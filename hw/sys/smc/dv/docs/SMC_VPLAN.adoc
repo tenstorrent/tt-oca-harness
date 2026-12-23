@@ -1695,7 +1695,7 @@ recorded.
 direction and interrupt outcomes that the GPIO register descriptions state, with the reset words
 logged as a control.
 |`smc_gpio_irq_latency_test` |3 |A pad edge reaches the pad's own `tb_gpio_interrupt` bit exactly three synchronizer stages plus one register later on eight drawn pads, for the rising, falling and level types; an edge is detected with register readback unselected while `pad2core` reads 0.
-|`smc_gpio_default_direction_test` |3 |`INPUT_BY_DEFAULT` on the pad vectors: RX on 60 pads and off on pads 59-62 and 64-66 with TX off and data 0, forced on all 67 controllers while a cold reset is asserted after two pads were programmed as outputs.
+|`smc_gpio_default_direction_test` |3 |`INPUT_BY_DEFAULT` on the pad vectors: RX on 60 pads and off on 7 with TX off and data 0, forced on all 67 controllers while a cold reset is asserted after two pads were programmed as outputs.
 |===
 
 ==== IRQ
@@ -1934,7 +1934,7 @@ states.
 |`smc_uart_log_engine_reg_rw_test` |3 |Run UART/log-engine register write/readback/restore checks.
 |`smc_uart_loopback_test` |2 |AXI-program UART0 THR and capture the byte on pad12 TX.
 |`smc_uart_pad_mux_enable_test` |3 |UART0 THR frame on pad 12 with CTRL.UART_EN set, held at 0 with it cleared, and the frame again after it is set.
-|`smc_uart_pad_bus_idle_test` |3 |UART1 to UART3 pad select, driver and data bits with CTRL.UART_EN clear and set, the idle receive and CTS inputs with it clear, and pads 52 and 58 to 61 undriven at reset.
+|`smc_uart_pad_bus_idle_test` |3 |UART1 to UART3 pad select, driver and data bits with CTRL.UART_EN clear and set, the idle receive and CTS inputs with it clear, and pads 59 to 61 undriven at reset.
 |`smc_uart_sanity_test` |1 |UART pad-cross byte exchange on pairs 0→3 and 1→2.
 |`smc_uart_spi_log_engine_test` |1 |Run the UART/log-engine representative CSR precheck.
 |`smc_uart_fifo_control_depth_test` |3 |UART0 FIFO enable change, depth, trigger fields and read order.
@@ -37483,7 +37483,7 @@ reserved pads); every other stimulus value is pinned.
 
 * `hw/ip/gpio/doc/architecture.adoc` (Interrupts): the input passes through a three-stage synchronizer before interrupt detection; the selected condition is registered on `clk_i` and gated by `interrupt_enable` at `interrupt_o`; detection uses the synchronized input independently of whether register readback is selected. (Input Readback): `pad2core` returns the synchronized input only when `interface_enable` or `use_reg_rx` selects readback. `interface.adoc` (Interrupt Specifications) gives 2-3 clock cycles; the leaf grades the architecture figure, 4 rises, and reports the measured one.
 * On each drawn pad, with RX enabled through `interface_enable` and the interrupt enabled: a 0 -> 1 edge under the rising type, a 1 -> 0 edge under the falling type and a 0 -> 1 edge under the active-high level type each raise exactly this pad's bit 4 rises after the drive; the edge pulses hold one rise; `pad2core` reads 0 with the pad low and 1 with the pad high.
-* On the first drawn pad with only `interrupt_enable` and the rising type set (no `interface_enable`, no `use_reg_rx`): `pad2core_en` is 1 from `INPUT_BY_DEFAULT`, the edge raises the bit 4 rises later for one rise, and `pad2core` reads 0 with the pad high.
+* On the first drawn pad with only `interrupt_enable` and the rising type set (no `interface_enable`, no `use_reg_rx`): the edge raises the bit 4 rises later for one rise, and `pad2core` reads 0 with the pad high. The pad's `pad2core_en` bit is recorded and not compared.
 * Every wait for the interrupt is bounded by 16 rises and its expiry fails; no sample before the interrupt may show any other bit.
 
 *Test Procedure*:
@@ -37498,12 +37498,12 @@ reserved pads); every other stimulus value is pinned.
 |===
 |Checker |Description
 |`CHK-GPIO-IRQ-LATENCY` |On eight drawn pads, 24 pad edges (rising, falling and active-high level on each) raise the pad's own `tb_gpio_interrupt` bit exactly 4 `clk_smc_i` rises after the drive (3-stage synchronizer + 1 register) with no other bit set, and the edge pulses hold exactly 1 rise; `pad2core` reads the pad level with readback selected. Fails on any latency other than 4, a stretched or missing pulse, another instance's bit, or a wrong readback
-|`CHK-GPIO-IRQ-WITHOUT-READBACK` |With `interrupt_enable` and the rising type set and neither `interface_enable` nor `use_reg_rx`, the pad's input enable reads 1, a 0 -> 1 edge raises the pad's bit 4 rises later for 1 rise, and `pad2core` reads 0 with the pad high. Fails on no interrupt, another latency, or a `pad2core` of 1
+|`CHK-GPIO-IRQ-WITHOUT-READBACK` |With `interrupt_enable` and the rising type set and neither `interface_enable` nor `use_reg_rx`, a 0 -> 1 edge raises the pad's bit 4 rises later for 1 rise, and `pad2core` reads 0 with the pad high. Fails on no interrupt, another latency, or a `pad2core` of 1
 |===
 
 *Pass Criteria*: `CHK-GPIO-IRQ-LATENCY`, `CHK-GPIO-IRQ-WITHOUT-READBACK` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`, `gpio`.
 
-*Scope limit*: None stated.
+*Scope limit*: No document lists the pads whose receiver is on by default, so the input enable of the readback-free leg is recorded as `OBS-GPIO-DEFAULT-INPUT-ENABLE` and is not graded (specification question #4317).
 
 '''''
 
@@ -37524,15 +37524,15 @@ reserved pads); every other stimulus value is pinned.
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: `INPUT_BY_DEFAULT` per instance on the pad vectors: RX on 60 pads and off on pads 59-62 and 64-66, TX off and data 0, forced on all 67 controllers while a cold reset is asserted and holding on the free pads in operation.
+*Objective*: `INPUT_BY_DEFAULT` on the pad vectors: RX on 60 of 67 pads and off on 7, TX off and data 0, forced on all 67 controllers while a cold reset is asserted, with the same RX enables on the free pads in operation.
 
 *Test Coverage*:
 
-* `periphs.adoc` (parameter table): `INPUT_BY_DEFAULT` per instance from `smc_padring_pkg::DefaultDirectionMap`, input on 60 of 67 GPIOs and output on the remaining 7; the package the document delegates to names them as pads 59-62 and 64-66. `gpio` `architecture.adoc` (Data and Direction Ownership, priority 4): with no owner, output data 0, TX disabled, RX set by `INPUT_BY_DEFAULT`; (Reset and Strap Capture): `rst_cold_ni` forces controller outputs to data 0, TX disabled and RX = `INPUT_BY_DEFAULT`.
-* In operation the map is graded on the pads whose `lsio_interface_select` is 0: every one has RX on (all free pads are inputs in the map), TX off and data 0, at entry and again after the cold reset's release.
-* Pads 1 and 2 (SPI lanes 1 and 2, no LSIO owner at reset) are programmed as register-owned outputs driving 1 with RX off before the reset, so the forcing has state to undo: with the cold reset asserted `core2pad_en_o` is 0 on all 67 pads, `core2pad_o` is 0 on all 67 and `pad2core_en_o` equals the map, 60 ones with pads 59-62 and 64-66 off, LSIO-owned pads included.
-* After the release the fuse sense is waited for, the free pads read the map again and the two programmed DATA_CTRL words read 0.
-* Strap pads: `straps.rdl` lists the assigned bits of `STRAPS_LO` (straps 0 - 31) and `STRAPS_HI` (straps 32 - 62) and keeps them in step with the pad each strap sits on; `gpio` `architecture.adoc` (Reset and Strap Capture): the strap latch follows the pad while the cold reset is asserted, only with `INPUT_BY_DEFAULT` = 1. The 15 assigned strap bits are read from `straps.rdl` and graded on the vectors sampled under the cold reset: each must index a pad with RX on and TX off, and none may be one of pads 59-62 and 64-66. This is a consistency check of the RDL strap list against the pad direction map, not a DUT check: `CHK-GPIO-DEFAULT-DIRECTION-MAP` already holds the DUT's vectors to the map, so the row can fail only on the strap list. That strap bit N sits on pad N rests on `straps.rdl` alone; the GPIO pin table has no strap column.
+* `periphs.adoc` (parameter table): `INPUT_BY_DEFAULT` per instance, input on 60 of 67 GPIOs and output on the remaining 7; the document does not name the 7. `gpio` `architecture.adoc` (Data and Direction Ownership, priority 4): with no owner, output data 0, TX disabled, RX set by `INPUT_BY_DEFAULT`; (Reset and Strap Capture): `rst_cold_ni` forces controller outputs to data 0, TX disabled and RX = `INPUT_BY_DEFAULT`.
+* In operation the pads whose `lsio_interface_select` is 0 are graded at entry and again after the cold reset's release: each has the RX enable the cold reset forces on it, TX off and data 0.
+* Pads 1 and 2 (SPI lanes 1 and 2, no LSIO owner at reset) are programmed as register-owned outputs driving 1 with RX off before the reset, so the forcing has state to undo: with the cold reset asserted `core2pad_en_o` is 0 on all 67 pads, `core2pad_o` is 0 on all 67 and `pad2core_en_o` has 60 ones, LSIO-owned pads included. The pads that read 0 are recorded as `OBS-GPIO-OUTPUT-BY-DEFAULT-PADS`.
+* After the release the fuse sense is waited for, the free pads show the forced RX enables again and the two programmed DATA_CTRL words read 0.
+* Strap pads: `straps.rdl` lists the assigned bits of `STRAPS_LO` (straps 0 - 31) and `STRAPS_HI` (straps 32 - 62) and keeps them in step with the pad each strap sits on; `gpio` `architecture.adoc` (Reset and Strap Capture): the strap latch follows the pad while the cold reset is asserted, only with `INPUT_BY_DEFAULT` = 1. The 15 assigned strap bits are read from `straps.rdl` and graded on the vectors sampled under the cold reset: each must index a pad with RX on and TX off. `CHK-GPIO-DEFAULT-DIRECTION-MAP` grades only how many pads are inputs, so this row is what requires the strap pads to be among them. That strap bit N sits on pad N rests on `straps.rdl` alone; the GPIO pin table has no strap column.
 * The reset agent's WAIT_STATE handshakes bound the cold assertion and release; the pad-vector waits are bounded by 64 rises; expiry fails.
 
 *Test Procedure*:
@@ -37546,13 +37546,13 @@ draws nothing from the seed.
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-GPIO-DEFAULT-DIRECTION-MAP` |With the cold reset asserted after two pads were programmed as outputs driving 1 with RX off: `pad2core_en_o` == `DefaultDirectionMap` (popcount 60, off exactly on pads 59-62 and 64-66), `core2pad_en_o` == 0 and `core2pad_o` == 0 on all 65; at entry and after the release every pad with `lsio_interface_select` 0 has RX on, TX off and data 0, and the programmed DATA_CTRL words read 0 after the release. Fails on any pad off the map under reset, an output enable or data 1 under reset, a free pad off the map in operation, or a register that survived the reset
-|`CHK-GPIO-STRAP-PADS-INPUT` |With the cold reset asserted, every strap bit `straps.rdl` assigns in `STRAPS_LO` and `STRAPS_HI` indexes a pad whose `pad2core_en_o` bit is 1 and whose `core2pad_en_o` bit is 0, and none is on pads 59-62 or 64-66. An RDL-to-pad-map consistency check: with `CHK-GPIO-DEFAULT-DIRECTION-MAP` holding the vectors to the map, it fails only on a strap bit `straps.rdl` assigns to an output-by-default pad or beyond the pads
+|`CHK-GPIO-DEFAULT-DIRECTION-MAP` |With the cold reset asserted after two pads were programmed as outputs driving 1 with RX off: `pad2core_en_o` has 60 ones, `core2pad_en_o` == 0 and `core2pad_o` == 0 on all 67; at entry and after the release every pad with `lsio_interface_select` 0 has the RX enable it had under the reset, TX off and data 0, and the programmed DATA_CTRL words read 0 after the release. Fails on another number of input pads under reset, an output enable or data 1 under reset, a free pad whose RX enable differs from the forced one, or a register that survived the reset
+|`CHK-GPIO-STRAP-PADS-INPUT` |With the cold reset asserted, every strap bit `straps.rdl` assigns in `STRAPS_LO` and `STRAPS_HI` indexes a pad whose `pad2core_en_o` bit is 1 and whose `core2pad_en_o` bit is 0. Fails on a strap pad that is not an input by default, a strap pad driven under reset, or a strap bit assigned beyond the pads
 |===
 
 *Pass Criteria*: `CHK-GPIO-DEFAULT-DIRECTION-MAP`, `CHK-GPIO-STRAP-PADS-INPUT` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`, `gpio`.
 
-*Scope limit*: The captured strap value is not graded: the open integration has no pad block behind the GPIO_CTRL window, so no strap latch exists in this bench, and its `STRAPS_LO` / `STRAPS_HI` inputs are tied to 0.
+*Scope limit*: Which 7 pads are outputs by default is not documented, so the pad numbers are recorded and not graded: a direction map with the right count, the strap pads as inputs and the wrong other pads passes (specification question #4317). The captured strap value is not graded: the open integration has no pad block behind the GPIO_CTRL window, so no strap latch exists in this bench, and its `STRAPS_LO` / `STRAPS_HI` inputs are tied to 0.
 
 '''''
 
@@ -48095,7 +48095,7 @@ draws nothing from the seed.
 
 *Objective*: The pads of UART1, UART2 and UART3 are released while `CTRL.UART_EN` of the instance
 is clear and carry the UART while it is set, each instance moves only its own four pads, and a
-UART without its pads sees the serial idle level on its receive and CTS inputs. Pads 52 and 58 to
+UART without its pads sees the serial idle level on its receive and CTS inputs. Pads 59 to
 61 have no LSIO owner and no enabled driver at reset.
 
 *Test Coverage*:
@@ -48123,16 +48123,17 @@ UART without its pads sees the serial idle level on its receive and CTS inputs. 
 * `uart_16550_main.rdl` `LSR.BI` (the receive input at 0 for an entire frame's time) and `LSR.DR`:
   with `UART_EN` set the same low level on the RX pad sets both, the positive control of the idle
   input compare.
-* `ocah_gpio_table` pads 52 (Thermal Emergency N), 58 (OCCP Interface) and 59 to 61 (PWM[0] to
-  PWM[2]); `hw/sys/smc/doc/periphs.adoc` (PWM Registers: `CTRL.PAD_EN` resets to 0 and a pad whose
+* `ocah_gpio_table` pads 59 to 61 (PWM[0] to PWM[2]); `hw/sys/smc/doc/periphs.adoc` (PWM Registers: `CTRL.PAD_EN` resets to 0 and a pad whose
   bit is clear is ordinary software GPIO) and `hw/ip/gpio/doc/architecture.adoc` (no owner: TX
-  disabled): before any write the five pads read `tb_lsio_interface_select` 0 and
-  `tb_core2pad_en_o` 0 on 64 cycles.
+  disabled): before any write the three pads read `tb_lsio_interface_select` 0 and
+  `tb_core2pad_en_o` 0 on 64 cycles. For pads 52 (Thermal Emergency N) and 58 (OCCP Interface) no
+  document states whether a function selects them at reset, so the selection is recorded as
+  `OBS-GPIO-UNDRIVEN-DEFAULT-PADS`; an unselected one must have its driver off.
 
 *Test Procedure*:
 
 [arabic]
-. Require `tb_lsio_interface_select` and `tb_core2pad_en_o` of pads 52 and 58 to 61 at 0 on 64
+. Require `tb_lsio_interface_select` and `tb_core2pad_en_o` of pads 59 to 61 at 0 on 64
   `clk_smc_i` cycles. Read `CLOCK_GATE_CONTROL` and clear `UART_CG_EN`; read `CTRL` of the four
   wrappers as the restore values and write `UART_EN` 0 to each, read back; program UART1 to UART3
   with divisor 1 and 8N1 through `LCR.DLAB`, `DLL` and `DLM`; stamp S1.
@@ -48161,7 +48162,7 @@ UART without its pads sees the serial idle level on its receive and CTS inputs. 
 |===
 |Checker |Description
 |`CHK-GPIO-UNDRIVEN-DEFAULT-PADS` |Before any write, `tb_lsio_interface_select` and
-  `tb_core2pad_en_o` of pads 52, 58, 59, 60 and 61 read 0 on all 64 cycles; a selected pad or an
+  `tb_core2pad_en_o` of pads 59, 60 and 61 read 0 on all 64 cycles; a selected pad or an
   enabled driver fails
 |`CHK-UART-PADBUS-RELEASED` |For UART1, UART2 and UART3 with `UART_EN` read back 0, the select
   bits of the four pads and the driver enables of the TX and RTS pads read 0 on all 64 cycles:
@@ -48190,7 +48191,8 @@ UART without its pads sees the serial idle level on its receive and CTS inputs. 
 
 *Pass Criteria*: all checkers hold after their compares. Enrolled in: `all`.
 
-*Scope limit*: The pad buses are read at the bench observation points, before the pad cells; the
+*Scope limit*: No document states who owns pads 52 and 58 at reset, so they are not graded. The
+pad buses are read at the bench observation points, before the pad cells; the
 TX path is graded at idle and under `LCR.SET_BREAK`, not with a frame (`smc_uart_sanity_test`
 carries bytes across the pads of the four instances). The idle level of the I2C and I3C inputs
 with their pads deselected is not observed. Not in `hosted`: the leaf has no Verilator run yet.

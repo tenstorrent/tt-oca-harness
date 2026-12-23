@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""Pad bus bits and idle inputs of UART1 to UART3, and pads 52 and 58 to 61 undriven."""
+"""Pad bus bits and idle inputs of UART1 to UART3, and pads 59 to 61 undriven."""
 
 from __future__ import annotations
 

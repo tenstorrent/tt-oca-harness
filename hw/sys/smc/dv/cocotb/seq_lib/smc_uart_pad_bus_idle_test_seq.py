@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""The pad bus bits and the idle inputs of UART1, UART2 and UART3, and five undriven pads.
+"""The pad bus bits and the idle inputs of UART1, UART2 and UART3, and three undriven pads.
 
 `smc_uart_pad_mux_enable_test` grades the pads of UART0 only. This sequence grades the other three
 wrapper instances at the pad buses the bench exposes (`tb_lsio_interface_select`,
@@ -13,7 +13,7 @@ Sources:
   pads follow the GPIO selection and the receive and CTS inputs read high, the serial idle level,
   so the receiver sees no start bit and `MSR.CTS` reads 0.
 * `hw/sys/smc/doc/periphs.adoc`, "Peripheral Parameter Settings": `LSIO_PAD2CORE_IDLE` is 1 on the
-  UART RX and CTS pads; `INPUT_BY_DEFAULT` from `smc_padring_pkg::DefaultDirectionMap`.
+  UART RX and CTS pads.
 * `hw/ip/gpio/doc/architecture.adoc`, "Data and Direction Ownership": a hardware LSIO request
   outranks the register sources, and with no owner the controller gives output data 0 and TX
   disabled.
@@ -21,7 +21,7 @@ Sources:
   the `tx_o` output to `0`"), `LSR.BI` (the receive input at 0 for an entire frame's time) and
   `LSR.DR`.
 * `doc/integrator/meta/ocah_gpio_table.csv`: the pads of `UART[n].RX`, `.TX`, `.RTS`, `.CTS`, and
-  pads 52 (Thermal Emergency N), 58 (OCCP Interface) and 59 to 61 (PWM[0] to PWM[2]).
+  pads 59 to 61 (PWM[0] to PWM[2]).
 * `hw/sys/smc/doc/periphs.adoc`, "PWM Registers": `CTRL.PAD_EN` resets to 0 and a pad whose bit is
   clear is ordinary software GPIO.
 
@@ -34,9 +34,12 @@ the CTS pad in opposite polarity; the same low level on the RX pad raises `LSR.B
 Meanwhile no pad of the three other instances is selected or driven. After `UART_EN` is cleared the
 four pads are released again.
 
-Before any write, pads 52 and 58 to 61 are not LSIO selected and their drivers are off on 64
-cycles: the direction map leaves the driver of a pad nobody owns off, and no function claims these
-five pads at reset.
+Before any write, pads 59 to 61 are not LSIO selected and their drivers are off on 64 cycles: with
+`PAD_EN` at its reset value the PWM claims none of them, and a pad without an owner has its driver
+off. No document states whether a function owns pads 52 (Thermal Emergency N) and 58 (OCCP
+Interface) at reset, so their selection is recorded as `OBS-GPIO-UNDRIVEN-DEFAULT-PADS`. While it is
+0, with `DATA_CTRL` and `DATA_CTRL_ENABLE` at their reset value 0, no row of the ownership table but
+the last applies, so their drivers have to be off; that is compared.
 """
 
 from __future__ import annotations
@@ -62,9 +65,12 @@ UART_COUNT = smc_addr(f"{_WRAP}_NUM")
 #: The instances this sequence grades; instance 0 is graded by `smc_uart_pad_mux_enable_test`.
 INSTANCES = tuple(range(1, UART_COUNT))
 PAD_ROLES = ("RX", "TX", "RTS", "CTS")
-#: Pads no function owns at reset, by their function in the integrator pad table.
-UNDRIVEN_FUNCTIONS = ("Thermal Emergency N", "OCCP Interface", "PWM[0]", "PWM[1]", "PWM[2]")
+#: Pads the PWM leaves to software GPIO while `CTRL.PAD_EN` holds its reset value 0.
+UNDRIVEN_FUNCTIONS = ("PWM[0]", "PWM[1]", "PWM[2]")
 UNDRIVEN_PADS = tuple(pad_index(function) for function in UNDRIVEN_FUNCTIONS)
+#: Pads whose owner at reset no document states: the selection is recorded, the driver is
+#: compared while the pad is not selected.
+RECORDED_FUNCTIONS = ("Thermal Emergency N", "OCCP Interface")
 
 UART_EN = uart_log_engine_ctrl_u32("UART_LOG_ENGINE_CTRL__CTRL__UART_EN_bm")
 LCR_SET_BREAK = uart_16550_main_u32("UART_16550_MAIN__LCR__SET_BREAK_bm")
@@ -214,6 +220,21 @@ class smc_uart_pad_bus_idle_test_seq(SmcCsrSeq):
             f"pads {list(UNDRIVEN_PADS)} ({', '.join(UNDRIVEN_FUNCTIONS)}): lsio_select=0 and "
             f"core2pad_en=0 on each of {PAD_BOUND} clk_smc_i cycles before any write"
         )
+        for function in RECORDED_FUNCTIONS:
+            pad = pad_index(function)
+            select, driver = self._bus_bit(SELECT, pad), self._bus_bit(DRIVER, pad)
+            assert select or not driver, (
+                f"pad {pad} ({function}) is driven before any write although no LSIO function "
+                f"selects it; a pad without an owner has its driver off"
+            )
+            cocotb.log.info(
+                "OBS-GPIO-UNDRIVEN-DEFAULT-PADS: pad %d (%s): lsio_select=%d (not graded) "
+                "core2pad_en=%d before any write",
+                pad,
+                function,
+                select,
+                driver,
+            )
         periph_ns = int(getattr(self.cfg, "periph_clk_period_ns", 10) or 10)
         self.break_ns = BREAK_BITS * BIT_PERIPH_CLOCKS * periph_ns
         self.cg_saved = await self.csr_read("UART_CG_SAVE", CLOCK_GATE_CONTROL)
