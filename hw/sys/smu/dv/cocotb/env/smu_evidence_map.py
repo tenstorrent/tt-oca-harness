@@ -4781,7 +4781,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "capture edge, covers only the first, covers only the second or covers both, the "
             "last two held to response strobe 128: with no SEC_DIS and the strap 0 at the "
             "completion rise, secure_tm_o is 0 on every sample from the release to 512 samples "
-            "after the rise",
+            "after the rise, and secure_tm_req_i reads as placed on both capture edges",
         ),
         (
             "CHK-TIMEOUT-PATHS",

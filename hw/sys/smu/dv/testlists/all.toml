@@ -1982,8 +1982,7 @@ module = "smu_isolation_ack_exit_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-# S4 acknowledges 32 lanes one at a time; the leaf took 1490 s of a 1800 s limit on Verilator.
-timeout_sec = 2700
+timeout_sec = 1800
 tags = ["no_sep", "reset", "smc", "isolation"]
 run_modes = ["sep_rtl"]
 args = [

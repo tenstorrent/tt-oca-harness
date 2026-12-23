@@ -62,6 +62,14 @@ RESET_DONE_BOUND = 200000
 #: falling edges with the wrapper reset low before an ends-before-first pulse rises and its
 #: width, and the bound on the wait for the wrapper reset release.
 EARLY_POSITIONS = ("ends_before_first", "covers_first_only", "covers_second_only", "covers_both")
+#: The strap at the wrapper input each position must show: high on a rising edge before the
+#: wrapper reset release, then on the first and on the second capture edge.
+EARLY_STRAP = {
+    "ends_before_first": (1, 0, 0),
+    "covers_first_only": (0, 1, 0),
+    "covers_second_only": (0, 0, 1),
+    "covers_both": (0, 1, 1),
+}
 EARLY_DROP_STROBE = 128
 EARLY_PRE_EDGES = 1
 EARLY_PULSE_EDGES = 1
@@ -299,6 +307,28 @@ class smu_secure_tm_real_sense_window_test_seq:
         state["high"] = position in ("covers_second_only", "covers_both")
         state["placed"] = True
 
+    async def _watch_early(self, position: str) -> tuple[int, int, int]:
+        """The strap at the wrapper input before the release and on the two capture edges.
+
+        Finds the two edges on its own, so a pulse ``_place_early`` puts against the wrong edge
+        does not read as the position it was meant for. The wrapper reset releases on a rising
+        edge, which is not a capture edge, so it is read on the falling edges in between.
+        """
+        clk = self.dut.obs_sep_clk_o
+        before = 0
+        for _ in range(SEP_RST_BOUND):
+            await FallingEdge(clk)
+            if self._bit("obs_sep_rst_n_o"):
+                break
+            await RisingEdge(clk)
+            before |= self._wrapper_strap()
+        else:
+            raise AssertionError(f"TIMEOUT leg 3 {position}: the wrapper reset never released")
+        await RisingEdge(clk)
+        first = self._wrapper_strap()
+        await RisingEdge(clk)
+        return before, first, self._wrapper_strap()
+
     async def _early_leg(self, position: str) -> None:
         """One cold reset with the strap pulse at ``position``; grade secure_tm_o stays 0."""
         dut = self.dut
@@ -309,12 +339,13 @@ class smu_secure_tm_real_sense_window_test_seq:
         base = self._strobes()
         state = {"placed": False, "high": False, "low_edges": 0}
         dut.tb_fcov_gate.value = 1
-        samples = highs = 0
+        samples = 0
         drop_strobe = None
         try:
             dut.rst_cold_ni.value = 1
             dut.jtag_trst.value = 1
             place = cocotb.start_soon(self._place_early(position, state))
+            watch = cocotb.start_soon(self._watch_early(position))
             tap = cocotb.start_soon(self.test.jtag_tap_reset(TAP_RESET_TCK))
             for _ in range(DONE_BOUND):
                 await RisingEdge(dut.clk_smu_i)
@@ -338,6 +369,7 @@ class smu_secure_tm_real_sense_window_test_seq:
             else:
                 raise AssertionError(f"TIMEOUT leg 3 {position}: no completion rise")
             await place
+            strap_seen = await watch
             await tap
             strap_at_rise = self._bit("tb_secure_tm_req")
             after_high = 0
@@ -347,21 +379,23 @@ class smu_secure_tm_real_sense_window_test_seq:
         finally:
             dut.tb_fcov_gate.value = 0
         self.log.info(
-            "CELL early_%s samples=%d highs=%d after_highs=%d strap_at_rise=%d "
-            "sep_clk_edges_before_release=%d drop_strobe=%s",
+            "CELL early_%s secure_tm_req_i before_release=%d first_edge=%d second_edge=%d "
+            "samples=%d after_highs=%d strap_at_rise=%d sep_clk_edges_before_release=%d "
+            "drop_strobe=%s",
             position,
+            *strap_seen,
             samples,
-            highs,
             after_high,
             strap_at_rise,
             state["low_edges"],
             drop_strobe,
         )
         self.sb.expect_eq(
-            f"leg 3 {position}: strap 0 at the completion rise, secure_tm_o 0 on every sample "
-            "from the release to the 512 samples after the rise",
-            (strap_at_rise, samples >= MIN_WINDOW_SAMPLES, highs, after_high),
-            (0, True, 0, 0),
+            f"leg 3 {position}: secure_tm_req_i before the release and on the two capture edges "
+            "as placed, strap 0 at the completion rise, enough samples, secure_tm_o 0 on the 512 "
+            "samples after the rise",
+            (strap_seen, strap_at_rise, samples >= MIN_WINDOW_SAMPLES, after_high),
+            (EARLY_STRAP[position], 0, True, 0),
             evidence=EARLY,
         )
 

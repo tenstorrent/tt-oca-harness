@@ -88,6 +88,8 @@ PATTERN_KEEP = 0x5EC1_0A7E
 PATTERN_REFUSED = 0x0BAD_F00D
 SEP_PATTERN = 0x3C5A_A5C3
 INJECT_TAKE_CYCLES = 16
+#: clk_smu_i cycles with the inject low between two rails of the walk.
+REARM_IDLE_CYCLES = 2
 HOLD_MAX_CYCLES = 4095
 #: The pinned window on every seed: a drive of 1, the n rail of LC_STATE bit 0, hold 0.
 PINNED_INJECT = INJECT_ARM
@@ -256,6 +258,9 @@ class smu_lc_sigint_fail_closed_seq(smu_otp_prod_error_resp_seq):
                 raised,
                 cleared,
             )
+            # The bench saves the pair to invert on each clock with the inject low, and can save
+            # the still-broken pair on the clock that releases it.
+            await ClockCycles(self.dut.clk_smu_i, REARM_IDLE_CYCLES)
             got.append((label, raised, cleared))
             want.append((label, 1, 0))
         self.test.env.scoreboard.expect_eq(
