@@ -33406,6 +33406,8 @@ handshake).
   (`hw/sys/smc/doc/port_table.adoc`, port rows; `doc/integrator/src/smu-smc.adoc`, eFuse Interface).
 * The fuse reset is one term of the warm reset equation and holds warm reset until the fuse-control
   path releases it (`hw/sys/smc/doc/clk_rst.adoc`, reset sources table and reset equations).
+* Each cold reset restarts the fuse sense: `tb_fuse_sense_done` reads 0 between the assertion and the
+  sense done that the later compares are timed from.
 * With the boot gate held low the delayed fuse reset stays 0 through sense done and 64 further
   edges, while `STATUS.efuse_sense_done` reads 1 and then stays 1
   (`hw/ip/efuse/regs/efuse_interface_ctrl.rdl`).
@@ -33427,21 +33429,24 @@ handshake).
 . Collect 8 samples and require `tb_fuse_reset_n` and the boot gate to read 0 on all of them and
   sense done to be 1.
 . Run cold reset 1 (assert, check the reset state, wait for `rst_primary_smc_clk_no` low, release,
-  wait for the release), start the `STATUS` read stream, wait for sense done, collect 64 more edges,
+  wait for the release), start the `STATUS` read stream, wait for sense done, require
+  sense done to have read 0 on at least one edge since the assertion, collect 64 more edges,
   and require `tb_fuse_reset_n` and the boot gate to read 0 on every edge from the assertion to the
   end of that window. Stop the stream after a `STATUS` read of 1 and require every later read to
   be 1.
 . Set `tb_hold_ext_boot` to 0, wait up to 16 edges for the boot gate to read 1 and up to 2000 edges
   for `tb_fuse_reset_n` to rise; require it to read 0 from the edge before the write up to the rise
   and the rise to come at least 16 edges after the boot gate. Record the warm reset edge.
-. Run cold reset 2 with the boot gate still high, wait for sense done and for the rise of
+. Run cold reset 2 with the boot gate still high, wait for sense done, require it to have read 0
+  since the assertion, and wait for the rise of
   `tb_fuse_reset_n`; require the boot gate to read 1 from the release to the rise, the fuse reset to
   read 0 before it, the rise to come after sense done and at least 16 edges later; print the count
   next to the earlier one without comparing them.
 . Set `tb_hold_ext_boot` to 1, wait up to 16 edges for the boot gate to read 0, collect 64 edges
   with the boot gate low and record the levels of `tb_fuse_reset_n` and the first change edge.
 . Run cold reset 3 and require `tb_fuse_reset_n` to read 0 within 256 edges of the assertion and
-  on every edge until the release; wait for sense done, collect 32 quiet edges with the fuse reset
+  on every edge until the release; wait for sense done, require it to have read 0 since the
+  assertion, collect 32 quiet edges with the fuse reset
   and boot gate both 0, set `tb_hold_ext_boot` to 0 and wait for the boot gate to rise and then the
   fuse reset to rise; require the rise to be after both sense done and the boot gate and the fuse
   reset to read 0 before it.
@@ -33456,17 +33461,19 @@ handshake).
 |Checker |Description
 |`CHK-FRST-HELD-LOW` |`tb_fuse_reset_n` reads 0 on every sampled edge from the cold reset
 assertion through sense done and 64 further edges with the boot gate held low, and
-`STATUS.efuse_sense_done` reads 1 in that window and never returns to 0.
+`STATUS.efuse_sense_done` reads 1 in that window and never returns to 0. Sense done has to read 0
+between the assertion and that sense done.
 |`CHK-FRST-16-STAGE` |After the boot gate rises, `tb_fuse_reset_n` is 0 on every earlier edge
 and rises at least 16 edges later (the 16 pipeline stages of `smc_fuse_reset_n_delayed_o`); the
 exact edge count and the warm reset edge are measured and printed.
-|`CHK-FRST-EARLY-BOOT` |With the boot gate high from the cold-reset release, `tb_fuse_reset_n`
-stays 0 until sense done and rises at least 16 edges after it; the count is printed beside the
+|`CHK-FRST-EARLY-BOOT` |With the boot gate high from the cold-reset release, sense done falls after
+the assertion, and `tb_fuse_reset_n` stays 0 until sense done rises again and rises at least 16 edges after it; the count is printed beside the
 count after the boot gate without being compared with it.
 |`CHK-FRST-BOOT-DROP` |After `tb_hold_ext_boot` is set to 1 the boot gate reads 0 and stays 0 for
 64 edges; the level of `tb_fuse_reset_n` over that window is recorded without comparing it to an
 expected level, because the specification does not state the value.
-|`CHK-FRST-COLD-REARM` |Under the third cold reset `tb_fuse_reset_n` reads 0 and stays 0 to the
+|`CHK-FRST-COLD-REARM` |Under the third cold reset sense done falls and rises again,
+`tb_fuse_reset_n` reads 0 and stays 0 to the
 release, through sense done and 32 quiet edges with the boot gate low, and rises again only after
 the second sense done and the raised boot gate.
 |`CHK-NONVAC` |The ordered fence (cold assert, sense done with boot low, boot rise, fuse reset
@@ -54057,6 +54064,7 @@ draws nothing from the seed.
 * A third program of the same bit with PSLVERR forced on the SHIM's write-phase response. The reference SHIM reports a write PSLVERR in the program status (`architecture.adoc`), and the verify read alone cannot see it because the bit already reads 1.
 ** It must complete with `PROGRAM_STATUS` set and without `EFUSE_REQ_ERROR`.
 ** The word must be unchanged.
+* Every read and program request is shown to have landed before its result is graded. The done bit is "cleared when the next `efuse_read_go` is accepted; a refused request leaves it set and updates `read_status`", and the same for a program (`efuse_interface_ctrl.rdl`), so a done bit reading 1 may belong to the request before. An accepted request has to clear the done output; a refused one has to raise the status bit or `EFUSE_REQ_ERROR` from 0.
 * The two locks hold until reset and are left set.
 * With `EFUSE_REQ_ERROR` still set, which "must be cleared by writing 1" (`efuse_interface_ctrl.rdl`), a read and a program of SPARE_TAIL[0] must both be refused, and the program must not burn.
 * Timeouts configured but not reached. A program with the program timeout enabled at its reset length, and another with the timeout disabled and its length 0, must both complete; each timeout register written for these legs is read back and required equal to the written word. A program with no data bit must fail. A read with the read timeout disabled at length 0 must return exactly the two bits programmed.
@@ -54065,11 +54073,11 @@ draws nothing from the seed.
 
 [arabic]
 . Wait for sense, check that the two locks are clear, and clear `EFUSE_REQ_ERROR`.
-. Error injection. Point: the read interface, with SPARE[0]'s read lock set through `LOCKS`. Kind: a read of a read-locked word. Expected response: the read completes with `READ_STATUS` set and `EFUSE_REQ_ERROR` raised, and does not return the word. Before the lock: program one bit of SPARE[0] and read the word.
-. Error injection. Point: the program interface, with SPARE[1]'s write lock set. Kind: a program of a bit the asset holds at 0 in a write-locked field. Expected response: `PROGRAM_STATUS` set and `EFUSE_REQ_ERROR` raised, and a read of the word afterwards still returns the asset value.
+. Error injection. Point: the read interface, with SPARE[0]'s read lock set through `LOCKS`. Kind: a read of a read-locked word. Expected response: the read completes with `READ_STATUS` set and `EFUSE_REQ_ERROR` raised, and does not return the word. Before the lock: program one bit of SPARE[0] and read the word. For every request of the leaf: read the control and status words, count the clocks the done output (`tb_efuse_read_done`, `tb_efuse_program_done`) is low from before the GO write, and require a low clock, or the status bit or `EFUSE_REQ_ERROR` risen.
+. Error injection. Point: the program interface, with SPARE[1]'s write lock set. Kind: a program of a bit the asset holds at 0 in a write-locked field. Expected response: `PROGRAM_STATUS` set and `EFUSE_REQ_ERROR` raised, and a read of the word afterwards still returns the asset value. The word is also read before the lock is set, which leaves `READ_STATUS` at 0 for the refused read below.
 . Program one SPARE[2] bit, read the word, and program the same bit again.
 . Error injection. Point: the reference SHIM's write-phase response, after its read/program demux (`tb_efuse_write_pslverr_inject`). Kind: PSLVERR on the write of a third program of the SPARE[2] bit, already set. Expected response: the program completes with `PROGRAM_STATUS` set, and without `EFUSE_REQ_ERROR`, although its verify read finds the bit set, and the word is unchanged.
-. Error injection. Point: both interfaces, with `EFUSE_REQ_ERROR` still set from the locked read. Kind: a read and a program of SPARE_TAIL[0] issued before the error is cleared. Expected response: both refused, and the program does not burn.
+. Error injection. Point: both interfaces, with `EFUSE_REQ_ERROR` still set. Kind: a program of SPARE_TAIL[0] issued after the read-locked read and a read of it issued after the write-locked program, each before the error is cleared. Expected response: both refused, and the program does not burn.
 . Error injection. Point: the program interface. Kind: a program with no data bit. Expected response: the program fails. Also program two SPARE_TAIL[0] bits under the two timeout settings, each timeout register read back as written, which must both complete, and read the word with the read timeout disabled at length 0.
 
 *Checkers*:
@@ -54081,7 +54089,7 @@ draws nothing from the seed.
 |`CHK-EFUSE-GUARD-PROGRAM-TARGET` |A program of a write-locked SPARE field failed with `EFUSE_REQ_ERROR`, and the word still read its asset value
 |`CHK-EFUSE-PROGRAM-VERIFY` |A program of one bit completed without error, the read interface then showed the bit burnt, and a second program of the same bit, whose verify read finds it already set, completed without error
 |`CHK-EFUSE-PROGRAM-WRITE-PSLVERR` |A program of a bit already set, whose write phase answered PSLVERR, completed with `PROGRAM_STATUS` set, and the word was unchanged
-|`CHK-EFUSE-QUIET-TIMEOUTS` |Requests under `EFUSE_REQ_ERROR` were refused, programs completed under an enabled and a disabled timeout, a no-data program failed, and the word held exactly the two programmed bits
+|`CHK-EFUSE-QUIET-TIMEOUTS` |Requests under `EFUSE_REQ_ERROR` were refused, programs completed under an enabled and a disabled timeout, a no-data program failed, and the word held exactly the two programmed bits; the line lists how every request of the leaf was seen to land, and one that shows no sign of landing fails
 |===
 
 *Pass Criteria*: all five checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
