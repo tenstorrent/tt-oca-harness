@@ -256,20 +256,38 @@ class smc_dfd_ext_debug_bus_transport_test_seq(smc_dfd_cla_live_bus_test_seq):
             f"AVS state probe never showed {name} within {AVS_STATE_WAIT_CYCLES} cycles"
         )
 
-    async def _avs_lane_read(self, label: str, want_name: str | None = None) -> None:
-        """Read lane 26 while the AVS FSM holds one state; grade it by the dfd.adoc rule."""
+    async def _avs_watch(self, code: int, moved: list[int]) -> None:
+        """Record every AVS state probe sample that is not ``code``, until cancelled."""
+        dut = cocotb.top
+        while True:
+            await RisingEdge(dut.clk_periph_i)
+            raw = dut.tb_avsbus_cur_state_debug.value
+            now = int(raw) if raw.is_resolvable else -1
+            if now != code:
+                moved.append(now)
+
+    async def _avs_lane_read(self, label: str, name: str) -> None:
+        """Read lane 26 while the AVS FSM stays in ``name``; grade it by the dfd.adoc rule.
+
+        The controller resyncs the slave periodically, so a read during which the state probe
+        moves is dropped and taken again.
+        """
         for attempt in range(AVS_READ_TRIES):
+            await self._wait_avs_state(name)
             before = await self._avs_code()
-            name = AVS_CODE_NAME[before]
-            if want_name is not None:
-                assert name == want_name, f"AVS {label}: the FSM holds {name}, expected {want_name}"
+            if AVS_CODE_NAME[before] != name:
+                continue
+            moved: list[int] = []
+            watch = cocotb.start_soon(self._avs_watch(before, moved))
             await ClockCycles(cocotb.top.clk_smc_i, SETTLE_CYCLES)
             bus = await traced_bus(self, f"avs_{label}{attempt}")
-            if await self._avs_code() == before:
+            after = await self._avs_code()
+            watch.cancel()
+            if after == before and not moved:
                 break
         else:
             raise AssertionError(
-                f"AVS {label}: the FSM did not hold one state around any of {AVS_READ_TRIES} "
+                f"AVS {label}: the FSM did not stay in {name} across any of {AVS_READ_TRIES} "
                 "snapshots"
             )
         lane = (bus >> AVS_LANE_SHIFT) & AVS_LANE_MASK
@@ -282,15 +300,14 @@ class smc_dfd_ext_debug_bus_transport_test_seq(smc_dfd_cla_live_bus_test_seq):
         self.avs_reads.append((name, lane))
 
     async def _avs_lane(self) -> None:
-        """Read the AVS state lane in the FSM's resting state and in a forced slave resync."""
+        """Read the AVS state lane in AVS_IDLE and in a forced slave resync."""
         self.avs_route = lane_route(AVS_WINDOW_FIRST_LANE)
         await self._program_route(self.avs_route, "avs")
-        await self._avs_lane_read("rest")
+        await self._avs_lane_read("idle", "AVS_IDLE")
         cfg1 = await self.csr_read("AVS_CFG_1_SAVE", AVS_CFG_1)
         slow = cfg1 | AVS_DIVIDER_BM
         await self.csr_write("AVS_CFG_1_SLOW", AVS_CFG_1, slow)
         await self.csr_write("AVS_CFG_1_FORCE", AVS_CFG_1, slow | AVS_FORCE_BM)
-        await self._wait_avs_state("AVS_SLAVE_RESYNC")
         await self._avs_lane_read("resync", "AVS_SLAVE_RESYNC")
         await self._wait_avs_state("AVS_IDLE")
         await self.csr_write("AVS_CFG_1_RESTORE", AVS_CFG_1, cfg1)

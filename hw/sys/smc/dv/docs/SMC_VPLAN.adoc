@@ -30275,7 +30275,7 @@ draws nothing from the seed.
   `AVS_CFG_1.FORCE_SLAVE_RESYNC_OPERATION` with the largest `CLK_DIVIDER_VALUE` so the state
   holds across the read (`hw/ip/avsbus_controller/doc/architecture.adoc`, AVS Protocol Engine and
   Protocol State Machine). The controller also resyncs periodically, so a read during which the
-  state moves is taken again, up to four times. The expected lane is the state's bit index from that state table;
+  state moves is taken again, up to four attempts in all. The expected lane is the state's bit index from that state table;
   `AVS_CFG_1` is written back.
 * The muxes, the CLA mux, the pair, the CLA control and `DEBUG_CTRL` are written back to their
   reset values and the bus is driven back to 0.
