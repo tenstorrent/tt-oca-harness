@@ -55,7 +55,10 @@ def _resolvable(*sigs) -> bool:
 
 
 class smu_smc_sram_init_sampler:
-    """Per-clk_smu_i record of the done pin and the two bench counters."""
+    """Per-clk_smu_i record of the done pin, the core resets and the bench counters.
+
+    The counters are the zero-fill writes, the writes of the least-written bank and the ROM reads.
+    """
 
     def __init__(self) -> None:
         dut = cocotb.top
