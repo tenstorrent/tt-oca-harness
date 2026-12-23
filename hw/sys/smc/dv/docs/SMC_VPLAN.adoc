@@ -52907,7 +52907,7 @@ the register description.
 
 * Each SMC register block decodes an address together with a direction: a read-only register's decode term is the address and a read, a write-only one's is the address and a write. The half of each term that pairs the address with the other direction -- a write at a read-only register, a read at a write-only one -- is driven by no other leaf, and neither is a read of the few registers no leaf reads at all.
 * A write to a read-only register takes no effect, by the access class in the register description and, for the blocks it lists, by `memmap.adoc` (Generated Register Blocks: it "answers `OKAY` and has no effect on those bits"). Of the blocks driven, that list covers NDM reset, chip configuration, the reset unit and DFX control, so their writes must answer OKAY; the response of the other blocks is logged as `OBS-CPUIF-WRITE-RESPONSE`. No document gives the answer to a read of a write-only register in these blocks, so its response and data are logged as `OBS-CPUIF-READ-WRITE-ONLY`. Where the register holds still at idle and reading it has no side effect it must read the same value before and after a write of the complement of that value, so a write that reached any field would show in every bit; every register no other leaf reads must return its RDL reset at idle; and around each block's accesses the block's probe register must read the same value, so no wrong-direction access changed something writable.
-* Registers that need care: `RDATA`, `ACQDATA` and `AVS_READBACK` pop a FIFO when read, so they are written but not read back and their block's FIFO level register is read either side instead. `TIMER_COUNT_LO` and `TIMER_COUNT_HI` run freely, so they rely on the probe guard. `LSR` and `MSR` clear their error bits and deltas on any read, so each is read once to settle those before the baseline. `TARGET_NACK_COUNT` clears when read but holds zero at idle, so the read clears nothing and must return zero. `TARGET_ACK_CTRL` takes a write of zero at idle, where hardware holds its `NBYTES` write enable off and a zero on the write-only `NACK` is no NACK; the write carries nothing the register could take, so it is driven but not counted among the writes shown to take no effect.
+* Registers that need care: `RDATA`, `ACQDATA` and `AVS_READBACK` pop a FIFO when read, so they are written but not read back and their block's FIFO level register is read either side instead; the FIFOs are empty at idle, so an added entry shows and a pop does not. `TIMER_COUNT_LO` and `TIMER_COUNT_HI` are live halves of a count that only goes up, so the write flips the top bit of the word read before it and the word read after it may be higher by less than 2^24. `LSR` and `MSR` clear their error bits and deltas on any read, so each is read once to settle those before the baseline. `TARGET_NACK_COUNT` clears when read but holds zero at idle, so the read clears nothing and must return zero. `TARGET_ACK_CTRL` takes a write of zero at idle, where hardware holds its `NBYTES` write enable off and a zero on the write-only `NACK` is no NACK; the write carries nothing the register could take, so it is driven but not counted among the writes shown to take no effect.
 * Three UART rows are not driven because the UART's own demux never presents those accesses to the block they belong to: `uart_16550.sv` routes every write at the `THR` and `FCR` addresses to the write-only block, so the main block never sees a write at `RBR` or `IIR`, and it routes no read to the write-only block, so that block never sees a read at `FCR`.
 
 *Test Procedure*:
@@ -52919,7 +52919,7 @@ Drive `smc_cpuif_wrong_direction_test_seq`. Each checker below is a named compar
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-CPUIF-WRITE-READ-ONLY` |Every write at a read-only register took no effect, and answered OKAY in the four blocks `memmap.adoc` gives that response for -- each register that holds still at idle read the same before and after a write of the complement of what it held, each FIFO whose data register pops on read kept its level -- and no block's probe register moved; the write of zero at `TARGET_ACK_CTRL` is not counted among them
+|`CHK-CPUIF-WRITE-READ-ONLY` |No write at a read-only register showed an effect, and each answered OKAY in the four blocks `memmap.adoc` gives that response for -- each register that holds still at idle read the same before and after a write of the complement of what it held, each half of the live timer count went up by less than 2^24 across a write that flips its top bit -- and no block's probe register moved; at `RDATA`, `ACQDATA` and `AVS_READBACK` only the FIFO level is compared, which shows an added entry and not a pop of the empty FIFO; the write of zero at `TARGET_ACK_CTRL` is not counted among them
 |`CHK-CPUIF-UNREAD-RESET` |Every register no other leaf reads returned its RDL reset at idle; another word fails it
 |===
 
@@ -52930,7 +52930,8 @@ at a read-only register outside the four blocks above, are logged, not compared.
 Three UART rows are not driven, because the UART's own demux never presents a write
 at `RBR` or `IIR` to the main block or a read at `FCR` to the write-only block. The write of zero at
 `TARGET_ACK_CTRL` is driven but not counted among the writes shown to take no effect, since it
-carries nothing the register could take.
+carries nothing the register could take. A write that popped the FIFO behind `RDATA`, `ACQDATA` or
+`AVS_READBACK` is not detected, because the FIFOs are empty.
 
 '''''
 

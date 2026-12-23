@@ -22,8 +22,8 @@ from smc_base_test import smc_base_test
 #
 # 40 targets at one access at least, plus the before/after probe reads that
 # bracket each of the 11 blocks (22). Every write carries two further reads --
-# the register or its FIFO level either side -- except the two free-running
-# timer counters, so the real count is higher; the floor counts the minimum.
+# the register or its FIFO level either side -- so the real count is higher; the
+# floor counts the minimum.
 CPUIF_WRONG_DIRECTION_MIN_CSR_ACCESSES = 40 + 22
 
 

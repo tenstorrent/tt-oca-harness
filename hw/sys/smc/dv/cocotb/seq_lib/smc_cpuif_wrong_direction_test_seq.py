@@ -33,9 +33,12 @@ Some registers need care, and the card records each choice:
 
 * `RDATA`, `ACQDATA` (I2C) and `AVS_READBACK` pop a FIFO when read, so they are
   written but not read back; the FIFO level registers of the same block are
-  read either side instead and must not move.
-* `TIMER_COUNT_LO` and `TIMER_COUNT_HI` run freely, so equality before and after
-  would not mean anything; they rely on the probe guard.
+  read either side instead and must not move. The FIFOs are empty at idle, so
+  that shows a write that added an entry and not one that popped.
+* `TIMER_COUNT_LO` and `TIMER_COUNT_HI` are live halves of a count that only goes
+  up, so equality before and after would not mean anything. The write flips the
+  top bit of the word read before it, and the word read after it may be higher
+  by the time that passed only, far less than the 2^31 the written word is away.
 * `LSR` and `MSR` clear their error bits and deltas on any read, so each is read
   once to settle those before the baseline the write is held against.
 * `TARGET_NACK_COUNT` clears when read. At idle it holds zero, so the read that
@@ -67,12 +70,12 @@ _READ = "read"
 _WRITE_ZERO = "write_zero"
 
 # Checks after the access: the register read the same before and after; the
-# register is not read back because reading it changes state; the register runs
-# freely so equality means nothing.
+# register is not read back because reading it changes state; the register is a
+# live count, so it may move up a little.
 _STABLE = "stable"
 _SETTLE = "settle"
 _NO_READ = "no_read"
-_FREE = "free"
+_COUNT = "count"
 
 _TELEMETRY = "smc_telemetry_receiver_wrap/telemetry_receiver"
 _I2C = "smc_i2c_wrap/i2c"
@@ -92,8 +95,8 @@ _TARGETS: tuple[tuple[str, str, str, str], ...] = (
     ("reset_unit", "smc_reset_unit/SS_RESET_COMPLETE", _WRITE_RO, _STABLE),
     ("reset_unit", "smc_reset_unit/ISOLATE_REQ_VIS", _WRITE_RO, _STABLE),
     ("system_timer_octs", "smc_system_timer_octs/STATUS", _WRITE_RO, _STABLE),
-    ("system_timer_octs", "smc_system_timer_octs/TIMER_COUNT_LO", _WRITE_RO, _FREE),
-    ("system_timer_octs", "smc_system_timer_octs/TIMER_COUNT_HI", _WRITE_RO, _FREE),
+    ("system_timer_octs", "smc_system_timer_octs/TIMER_COUNT_LO", _WRITE_RO, _COUNT),
+    ("system_timer_octs", "smc_system_timer_octs/TIMER_COUNT_HI", _WRITE_RO, _COUNT),
     ("avsbus_controller", f"{_AVS}/AVS_CMD", _READ_WO, _STABLE),
     ("avsbus_controller", f"{_AVS}/AVS_READBACK", _WRITE_RO, _NO_READ),
     ("avsbus_controller", f"{_AVS}/AVS_DEBUG_READBACK", _WRITE_RO, _STABLE),
@@ -145,10 +148,15 @@ _LEVEL_REGS = {
 # memmap.adoc (Generated Register Blocks) gives OKAY.
 _OKAY_BLOCKS = frozenset({"ndm_reset", "chip_config", "reset_unit", "dfx_ctrl_status"})
 
-# Word written where the register itself is not read back: a FIFO pop or a
-# free-running count. A register that is read back takes the complement of
-# what it held instead.
+# Word written where the register itself is not read back because a read pops a
+# FIFO. A register that is read back takes the complement of what it held, and a
+# live count the word it held with the top bit flipped.
 _WRITE_PATTERN = 0xFFFF_FFFF_FFFF_FFFF
+
+# Most a 32-bit half of the live timer count may move up between the read before
+# the write and the read after it: far above a few register accesses, far below
+# the 2^31 a stored write would move it.
+_COUNT_MOVE_MAX = 1 << 24
 
 
 class smc_cpuif_wrong_direction_test_seq(SmcCsrSeq):
@@ -157,6 +165,8 @@ class smc_cpuif_wrong_direction_test_seq(SmcCsrSeq):
     def __init__(self, name: str = "smc_cpuif_wrong_direction_test_seq") -> None:
         super().__init__(name)
         self.writes_ignored = 0
+        self.level_writes = 0
+        self.count_writes = 0
         self.zero_writes = 0
         self.write_only_reads: list[str] = []
         self.okay_writes = 0
@@ -223,7 +233,7 @@ class smc_cpuif_wrong_direction_test_seq(SmcCsrSeq):
             # any read of their register, so the first read settles them and the
             # second is the baseline the write is held against.
             await self.csr_read(f"{block}_{name}_SETTLE", reg.addr, length=width)
-        if check in (_STABLE, _SETTLE):
+        if check in (_STABLE, _SETTLE, _COUNT):
             before = await self.csr_read(f"{block}_{name}_BEFORE", reg.addr, length=width)
         elif check == _NO_READ:
             assert level is not None, f"{block}: {name} has no level register to watch"
@@ -233,6 +243,8 @@ class smc_cpuif_wrong_direction_test_seq(SmcCsrSeq):
             data = 0
         elif check in (_STABLE, _SETTLE):
             data = ~before & mask
+        elif check == _COUNT:
+            data = before ^ (1 << (width * 8 - 1))
         else:
             data = _WRITE_PATTERN & mask
         if block in _OKAY_BLOCKS:
@@ -256,6 +268,16 @@ class smc_cpuif_wrong_direction_test_seq(SmcCsrSeq):
                 f"{name} and 0x{after:x} after it; a write there reaches no writable "
                 f"field, so the FIFO had to stay where it was"
             )
+            self.level_writes += 1
+        elif check == _COUNT:
+            after = await self.csr_read(f"{block}_{name}_AFTER", reg.addr, length=width)
+            moved = (after - before) & mask
+            assert moved < _COUNT_MOVE_MAX, (
+                f"{block}: {name} read 0x{before:x} before a write of 0x{data:x} and "
+                f"0x{after:x} after it, 0x{moved:x} higher; the count goes up by the time "
+                f"between the reads only, so the write changed it"
+            )
+            self.count_writes += 1
         if action == _WRITE_ZERO:
             self.zero_writes += 1
         else:
@@ -304,15 +326,21 @@ class smc_cpuif_wrong_direction_test_seq(SmcCsrSeq):
 
         cocotb.log.info(
             "CHK-CPUIF-WRITE-READ-ONLY: %d writes at read-only registers across %d "
-            "register blocks took no effect, %d of them in the blocks memmap.adoc gives OKAY "
+            "register blocks showed no effect, %d of them in the blocks memmap.adoc gives OKAY "
             "for and answered so -- each register that holds "
             "still at idle read the same before and after a write of the complement of what "
-            "it held, each FIFO whose data register pops on read kept its level -- and no "
-            "block's probe register moved; the %d write of zero at TARGET_ACK_CTRL, which "
-            "carries nothing its fields could take, is not among them",
+            "it held, and %d live timer count halves went up by less than 0x%x across a write "
+            "that flips their top bit -- and no block's probe register moved; %d of the writes "
+            "are at FIFO data registers a read would pop, where only the FIFO level is "
+            "compared: the FIFO is empty, so an added entry shows and a pop does not; the %d "
+            "write of zero at TARGET_ACK_CTRL, which carries nothing its fields could take, is "
+            "not among them",
             self.writes_ignored,
             self.blocks_guarded,
             self.okay_writes,
+            self.count_writes,
+            _COUNT_MOVE_MAX,
+            self.level_writes,
             self.zero_writes,
         )
         cocotb.log.info(
