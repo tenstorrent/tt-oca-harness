@@ -9,6 +9,9 @@ exactly its gpio_interrupt_o lanes and sets DATA_CTRL.PAD2CORE on each of its
 interfaces, and both follow the pads back down. In between, each bit pattern
 of the pads' index in the half and its complement raises exactly the driven
 pads' gpio_interrupt_o lanes, so no two pads of the half can trade lanes.
+Last, the first pad of each bank in the half, acknowledged and masked,
+raises its own gpio_bank_interrupt_o lane alone, holds it after the pad
+falls, and drops it on the acknowledge.
 The lower half is
 smu_smc_boundary_lane_sweep_gpio_lo_test.
 
