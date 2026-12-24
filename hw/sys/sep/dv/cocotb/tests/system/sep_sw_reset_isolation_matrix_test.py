@@ -126,7 +126,8 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     pins, one W beat with WSTRB 0xF0, the fill on bits 6:0 and
                     the store data on bits 63:32. The other stores with
                     reserved bits and the halfword store log
-                    ``CTRL-SWRST-PINS``: their W beats, strobes and strobed data.
+                    ``CTRL-SWRST-PINS``: their AW address and size, W beats,
+                    strobes and strobed data.
   CHK-SWRST-WORD    after the RDL reset value is written back, a 4-byte
                     LSU-shaped read of ``SW_RESET_N`` (AxCACHE 0, AxPROT 0b001,
                     AxLEN 0) answers OKAY with bits 6:0 equal to the written
@@ -732,7 +733,9 @@ class Plan:
         probe = PROBES_B[d][0]
         writes = []
         for s in (4, rng.choice(SIZES)):
-            val = other_value(rng, probe.mask, (probe.reset,))
+            # A shadowed register takes a value only from two equal writes.
+            if not (writes and probe.shadowed):
+                val = other_value(rng, probe.mask, (probe.reset,))
             addr = probe.addr & ~(s - 1)
             lane = (probe.addr - addr) * 8
             writes.append((s, addr, (val << lane) & ((1 << (8 * s)) - 1)))
@@ -1193,15 +1196,25 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                 )
 
     @contextlib.asynccontextmanager
-    async def _store_pins(self, what: str, stores: list[tuple[int, int, int]]):
-        """CTRL-SWRST-PINS: the ``(addr, size, data)`` stores issued in the block are the
-        only W beats on the s_axi pins, in order, with their own strobes and data."""
+    async def _store_pins(
+        self, what: str, stores: list[tuple[int, int, int]], ctl: str = "CTRL-SWRST-PINS"
+    ):
+        """Control ``ctl``: the ``(addr, size, data)`` stores issued in the block are the
+        only writes on the s_axi pins, in order, each as one beat with its own address,
+        size, strobes and data."""
         beats: list = []
-        watch = cocotb.start_soon(self._watch_w_beats(beats))
+        aws: list = []
+        watch = [
+            cocotb.start_soon(self._watch_w_beats(beats)),
+            cocotb.start_soon(self._watch_ax("aw", aws)),
+        ]
         try:
             yield
         finally:
-            watch.kill()
+            for t in watch:
+                t.kill()
+        aw_got = [(a["addr"], 1 << a["size"], a["len"]) for a in aws]
+        aw_want = [(addr, size, 0) for addr, size, _ in stores]
         want, got = [], []
         for addr, size, data in stores:
             lane = addr & 7
@@ -1210,23 +1223,28 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             mask = sum(0xFF << (8 * i) for i in range(8) if (strb >> i) & 1)
             got.append((strb, data & mask))
         self._ctl(
-            "CTRL-SWRST-PINS",
-            got == want,
-            f"{what} beats(wstrb,strobed_wdata)=["
+            ctl,
+            got == want and aw_got == aw_want,
+            f"{what} aw(addr,bytes,len)=["
+            + ", ".join(f"(0x{a:08x}, {s}, {n})" for a, s, n in aw_got)
+            + f"] aw_ok={int(aw_got == aw_want)} beats(wstrb,strobed_wdata)=["
             + ", ".join(f"(0x{s:02x}, 0x{d:x})" for s, d in got)
             + "] issued=["
             + ", ".join(f"(0x{s:02x}, 0x{d:x})" for s, d in want)
             + "]",
         )
 
-    async def _watch_ar(self, out: list) -> None:
-        """Record addr, len, size, prot and cache of every s_axi AR handshake."""
+    async def _watch_ax(self, ch: str, out: list) -> None:
+        """Record addr, len, size, prot and cache of every s_axi ``ch`` (ar, aw) handshake."""
         dut = cocotb.top
         while True:
             await RisingEdge(dut.clk_i)
             await ReadOnly()
-            if dut.s_axi_arvalid.value == 1 and dut.s_axi_arready.value == 1:
-                out.append({f: self.rd(getattr(dut, f"s_axi_ar{f}")) for f in AR_SHAPE_FIELDS})
+            if (
+                getattr(dut, f"s_axi_{ch}valid").value == 1
+                and getattr(dut, f"s_axi_{ch}ready").value == 1
+            ):
+                out.append({f: self.rd(getattr(dut, f"s_axi_{ch}{f}")) for f in AR_SHAPE_FIELDS})
 
     async def _hi32_store(self, acc, data: int, fields: int, leg: str) -> SepAxiAccessSeq:
         """A 4-byte store of ``data`` to bits 63:32 of SW_RESET_N with the complement
@@ -1306,7 +1324,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         await self._lsu_acc(SepAxiOp.WRITE, SW, 4, SW_DEFAULT)
         self.sw = SW_DEFAULT & SW_FIELDS
         ar: list = []
-        watch = cocotb.start_soon(self._watch_ar(ar))
+        watch = cocotb.start_soon(self._watch_ax("ar", ar))
         try:
             rd = await self._lsu_acc(SepAxiOp.READ, SW, 4)
         finally:
@@ -2250,7 +2268,10 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                 )
         self._ar_shape_ctl("CTRL-ISO-READ-AR", ar_pins, what=f"pass={pd.name} ")
         for size, addr, data in pd.writes:
-            seq = await self._acc(SepAxiOp.WRITE, addr, size, data)
+            async with self._store_pins(
+                f"pass={pd.name}", [(addr, size, data)], "CTRL-ISO-WRITE-PINS"
+            ):
+                seq = await self._acc(SepAxiOp.WRITE, addr, size, data)
             res["n"] += 1
             res["writes"] += 1
             res["slverr"] += int(seq.resp_code == RESP_SLVERR)
