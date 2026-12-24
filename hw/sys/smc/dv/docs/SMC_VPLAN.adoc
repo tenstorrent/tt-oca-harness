@@ -14917,21 +14917,24 @@ value.
   (`memmap.adoc`, Generated Register Blocks, which lists `smc_reset_unit`: an exclusive access to a
   register "is performed as a normal access and answers `OKAY`"; OKAY for a normal access is an
   inference from this sentence) and
-  leave the register at the last value written; `ss_config_o` is "the `SS_CONFIG` register itself"
-  (`port_table.adoc`). The order comes from the AMBA AXI and ACE Protocol Specification, ARM
-  IHI 0022, Issue H. SEP_IN up to the peripheral crossbar is AXI4 with IDs (`fabric.adoc`, External
-  AXI Input Ports and AXI ID Widths by Fabric Stage): "Transaction requests on the same channel,
+  leave the register at the last value written. The register description gives the value: the field
+  is `sw=rw`, `hw=r`, so a read returns the last value written, and `ss_config_o` is "the
+  `SS_CONFIG` register itself" (`port_table.adoc`). Which write is the last one comes from the
+  write ordering of the AMBA AXI and ACE Protocol Specification, ARM IHI 0022, Issue H.
+  SEP_IN up to the peripheral crossbar is AXI4 with IDs (`fabric.adoc`, External AXI Input Ports
+  and AXI ID Widths by Fabric Stage): "Transaction requests on the same channel,
   with the same ID and destination are guaranteed to remain in order" (A6.1), and an interconnect
   must issue a write W1 before a later write W2 "with the same ID, to the same or overlapping
   locations" (A6.6.2). The peripheral crossbar and its targets are AXI4-Lite (`memmap.adoc`,
   Register Interface Standards), and the reset unit is one of them (`fabric.adoc`, figure SMC local
   fabric and peripheral islands). AXI4-Lite "does not support AXI IDs. This means that all
-  transactions must be in order" (B1.1.4). The accesses carry AxCACHE 0b0011, a Normal type, and A6.3 leaves the
-  result of a Normal access to a Peripheral region implementation defined; the compare takes
-  `SS_CONFIG` as a Memory location (A6.2), an inference from its `sw=rw`, `hw=r` field.
-* The read of that group returns the value held before the writes or one of the three: A6.1 gives no
-  ordering guarantee between "Read and write transactions". The read after the group is ordered by
-  the write responses (A6.5.2).
+  transactions must be in order" (B1.1.4). Assumption: the accesses carry AxCACHE 0b0011, a Normal
+  type, and the bus specification gives no guarantee for a Normal access to a Peripheral region
+  (A6.3: the result is implementation defined). The compare assumes that the register behaves as
+  its description says for these accesses too.
+* The read of that group returns the held value or one of the written values: A6.1 gives no ordering
+  guarantee between "Read and write transactions". The read after the group is ordered by the
+  write responses (A6.5.2).
 * A 4-beat INCR read at the eFuse-shim window is followed by 64 `clk_smc_i` cycles with all three
   probes at 0.
 
@@ -14957,7 +14960,7 @@ eFuse-shim write of 0xF0+i; require every eFuse-shim response OKAY, each eFuse-s
 0xE7 and at least one concurrent cycle.
 . Read `SS_CONFIG` as H; issue one group of three writes to `SS_CONFIG` under one AXI ID, of H XOR
 0x5A5A_A5A5, H XOR 0xA5A5_5A5A and H XOR 0xC33C_3CC3, followed by a read; require OKAY of all four
-and the read to return H or one of the three values; read `SS_CONFIG` once more and require
+and the read to return the held value H or one of the written values; read `SS_CONFIG` once more and require
 H XOR 0xC33C_3CC3; write H back and read it, requiring H.
 . Issue a 4-beat INCR read (AxLEN=3, AxSIZE=2) at the eFuse-shim window, wait 64 more cycles,
 locate the last R handshake with RLAST, and require all three probes to be 0 in each of the 64
@@ -14985,8 +14988,8 @@ compared.
 0xE7, each eFuse-shim write answers OKAY and at least one cycle has two downstream ports active;
 the external-window responses and data are printed, not compared.
 |`CHK-AXLWS-EXT-WRITE-PENDING` |All four requests of the `SS_CONFIG` group complete within the
-guard with OKAY, the read of the group returns H, the value held before the writes, or one of the
-three written values, `SS_CONFIG` then reads the last value written, which differs from H and from
+guard with OKAY, the read of the group returns the held value H or one of the written values
+(which one is not compared), `SS_CONFIG` then reads the last value written, which differs from H and from
 the other two, and reads H after H is written back.
 |`CHK-AXLWS-IDLE-AFTER-BURST` |The 4-beat read completes within the guard and the three probes
 read 0 in each of the 64 `clk_smc_i` cycles after its last R beat; the burst's response code is

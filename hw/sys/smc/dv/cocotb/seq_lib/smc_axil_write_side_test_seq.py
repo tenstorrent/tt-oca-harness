@@ -9,7 +9,9 @@ exclusive access "is performed as a normal access and answers OKAY"; OKAY for a 
 an inference from this sentence), fabric.adoc Topology (AXI-Lite network), AMBA
 no-VALID-when-idle rule.
 
-Order of the SS_CONFIG writes, AMBA AXI and ACE Protocol Specification, ARM IHI 0022, Issue H:
+Value of SS_CONFIG after the group: the register description gives it. The field is sw=rw, hw=r, so
+a read returns the last value written. Which write is the last one comes from the write ordering
+of the AMBA AXI and ACE Protocol Specification, ARM IHI 0022, Issue H:
 * SEP_IN up to the peripheral crossbar is AXI4 with IDs (fabric.adoc, External AXI Input Ports and
   AXI ID Widths by Fabric Stage). A6.1: "Transaction requests on the same channel, with the same
   ID and destination are guaranteed to remain in order." A6.6.2, interconnect: "A write W1 request
@@ -21,12 +23,12 @@ Order of the SS_CONFIG writes, AMBA AXI and ACE Protocol Specification, ARM IHI 
   conversion in front of each block". B1.1.4: "AXI4-Lite does not support AXI IDs. This means
   that all transactions must be in order".
 * A6.1 gives no ordering guarantee between "Read and write transactions", so the read of the group
-  may return the held value or any written one. A6.5.2: a write response guarantees that the write
+  returns the held value or one of the written values. A6.5.2: a write response guarantees that the write
   "is observable to a subsequent read or write request from any master", which orders the read
   after the group.
-The accesses carry AxCACHE 0b0011, a Normal type. A6.3 leaves the result of a Normal access to a
-Peripheral region implementation defined, so the last-value compare takes SS_CONFIG as a Memory
-location (A6.2): an inference from its sw=rw, hw=r field, which reads back what was written.
+Assumption: the accesses carry AxCACHE 0b0011, a Normal type, and the bus specification gives no
+guarantee for a Normal access to a Peripheral region (A6.3: the result is implementation defined).
+The compare assumes that the register behaves as its description says for these accesses too.
 """
 
 from __future__ import annotations
