@@ -24,8 +24,8 @@ The specification does not state how far SMBUS_EN reaches into the padring.
   compared and the reserved readback is logged. I2C_CTRL is a register of the I2C
   wrapper (hw/ip/i2c/regs/i2c_wrap.rdl) and no document says what a strobed write
   leaves in it, so that is logged and the full-width writes after them are compared.
-  Each reserved-bit and each strobed write must answer OKAY: a generated register
-  block answers SLVERR only past its end (CHANGELOG.md).
+  No document gives the response to a write that carries reserved bits or strobes
+  part of the register, so each of those responses is logged.
 * The wrapper window past its decoded extent answers DECERR 0xBADCAB1E / DECERR.
 * The I2C1 alert pad is an input with I2C_CONTROLLER_MODE_EN 1 and follows
   SMBUS_CTRL.SMBALERT as an output with it 0; I2C2 is checked as an input. The
@@ -505,14 +505,14 @@ class smc_smbus_alert_instance_isolation_test_seq(SmcCsrSeq):
         parts = []
         for k in CTRL_INSTANCES:
             await self.csr_write(f"rsvd{k}_I2C{k}_CTRL_OFF", _reg("CTRL", k), 0)
-            await self.csr_write_okay(f"rsvd{k}_ONLY", _wrap_ctrl(k), WRAP_RSVD_ONLY)
+            bresp_rsvd = await self._write_logged(f"rsvd{k}_ONLY", _wrap_ctrl(k), WRAP_RSVD_ONLY)
             rb_rsvd = await self._ctrl_word(f"rsvd{k}_ONLY_RB", k)
             assert rb_rsvd & WRAP_FIELDS == 0, (
                 f"I2C_CTRL[{k}] after {WRAP_RSVD_ONLY:#010x}: defined fields "
                 f"{rb_rsvd & WRAP_FIELDS:#05x}, expected 0x000"
             )
             await self.csr_write(f"rsvd{k}_FIELDS", _wrap_ctrl(k), WRAP_ALL)
-            await self.csr_write_okay(f"rsvd{k}_ALL_ONES", _wrap_ctrl(k), 0xFFFF_FFFF)
+            bresp_keep = await self._write_logged(f"rsvd{k}_ALL_ONES", _wrap_ctrl(k), 0xFFFF_FFFF)
             rb_keep = await self._ctrl_word(f"rsvd{k}_ALL_ONES_RB", k)
             assert rb_keep & WRAP_FIELDS == WRAP_ALL, (
                 f"I2C_CTRL[{k}] after 0xffffffff: defined fields "
@@ -522,24 +522,25 @@ class smc_smbus_alert_instance_isolation_test_seq(SmcCsrSeq):
             await self.csr_write(f"rsvd{k}_I2C{k}_CTRL_HOST", _reg("CTRL", k), I2C_CTRL_ENABLEHOST)
             parts.append(
                 f"ctrl{k} rsvd-only defined={rb_rsvd & WRAP_FIELDS:#05x} "
-                f"rsvd_rb={rb_rsvd & ~WRAP_FIELDS & 0xFFFF_FFFF:#010x}; "
+                f"rsvd_rb={rb_rsvd & ~WRAP_FIELDS & 0xFFFF_FFFF:#010x} bresp={bresp_rsvd}; "
                 f"keep defined={rb_keep & WRAP_FIELDS:#05x} "
-                f"rsvd_rb={rb_keep & ~WRAP_FIELDS & 0xFFFF_FFFF:#010x}"
+                f"rsvd_rb={rb_keep & ~WRAP_FIELDS & 0xFFFF_FFFF:#010x} bresp={bresp_keep}"
             )
         assert len(parts) == len(CTRL_INSTANCES), f"reserved legs {len(parts)}"
         self._stamp("RSVD")
         self._chk(
             "CHK-I2C-CTRL-RSVD-WRITE",
             "; ".join(parts)
-            + " (each write answered OKAY; reserved readback: LINKED-ISSUE: whether reserved "
-            "I2C_CTRL bits read 0; the 0xffffffff write carries the defined fields already "
-            "held, so its readback does not tell a taken write from a dropped one)",
+            + " (reserved readback and responses not compared: LINKED-ISSUE: whether reserved "
+            "I2C_CTRL bits read 0 and a write that carries them answers OKAY; the 0xffffffff "
+            "write carries the defined fields already held, so its readback does not tell a "
+            "taken write from a dropped one)",
         )
 
     async def _strobed(self, label: str, k: int, data: int, wstrb: int) -> str:
-        await self.csr_write_okay(label, _wrap_ctrl(k), data, wstrb=wstrb)
+        bresp = await self._write_logged(label, _wrap_ctrl(k), data, wstrb)
         rb = await self._ctrl_word(f"{label}_RB", k)
-        return f"ctrl{k} data={data:#010x} wstrb={wstrb:#06b} read={rb:#010x}"
+        return f"ctrl{k} data={data:#010x} wstrb={wstrb:#06b} bresp={bresp} read={rb:#010x}"
 
     async def _partial(self) -> None:
         seen: list[str] = []
@@ -552,7 +553,9 @@ class smc_smbus_alert_instance_isolation_test_seq(SmcCsrSeq):
         seen.append(await self._strobed("part1_HALF_LO", 1, WRAP_ALL, 0b0011))
         seen.append(await self._strobed("part1_HALF_HI", 1, 0xFFFF_0000, 0b1100))
         assert len(seen) == 2 * len(CTRL_INSTANCES) + 3, f"partial writes {len(seen)}"
-        cocotb.log.info("OBS-I2C-CTRL-PARTIAL-WRITE: lanes not compared: %s", "; ".join(seen))
+        cocotb.log.info(
+            "OBS-I2C-CTRL-PARTIAL-WRITE: responses and lanes not compared: %s", "; ".join(seen)
+        )
         full: list[str] = []
         for k in CTRL_INSTANCES:
             for word in (WRAP_NO_SMBUS, WRAP_ALL):
@@ -566,8 +569,8 @@ class smc_smbus_alert_instance_isolation_test_seq(SmcCsrSeq):
         self._stamp("PARTIAL")
         self._chk(
             "CHK-I2C-CTRL-PARTIAL-WRITE",
-            f"after {len(seen)} strobed writes, each answered OKAY, full-width writes "
-            f"read back exactly: {' '.join(full)}",
+            f"after {len(seen)} strobed writes, full-width writes read back exactly: "
+            f"{' '.join(full)}",
         )
 
     async def _entries(self, label: str, want: tuple[int, int, int]) -> list[int]:

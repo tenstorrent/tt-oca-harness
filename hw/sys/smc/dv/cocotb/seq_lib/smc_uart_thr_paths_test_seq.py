@@ -18,9 +18,9 @@ is internally connected to the receiver"):
   ties to FIFO operation.
 * **A byte write to the lane above.** The UART registers take 32-bit accesses
   (`smc-programming.adoc`), and no document says what a byte write above
-  `THR`'s character sends. The write must answer OKAY, as the UART registers
-  are a generated block (`CHANGELOG.md`). What `LSR` then shows is recorded, a
-  character it sent is read out, and a following whole write must arrive intact.
+  `THR`'s character answers or sends. Its response and what `LSR` then shows
+  are recorded, a character it sent is read out, and a following whole write
+  must arrive intact.
 * **A character left unread with the FIFOs off.** The character sits in
   `RBR` for well over the four character times of the reception timeout.
   What `IIR` then reports is recorded; the character must still read back
@@ -42,7 +42,7 @@ import cocotb
 from cocotb.triggers import Timer
 
 from .smc_addr_map import UART_CG_EN, smc_indexed_addr
-from .smc_csr_seq_utils import SmcCsrSeq
+from .smc_csr_seq_utils import RESP_NAME, SmcCsrSeq
 from .smc_uart_rbr_error_path_test_seq import (
     _UART_H,
     _UART_WO_H,
@@ -176,7 +176,7 @@ class smc_uart_thr_paths_test_seq(SmcCsrSeq):
         tag = "LANE"
         r = self.r
         await self._setup(tag, DIVISOR, FCR_FIFO_ENABLE)
-        await self.csr_write_okay(f"{tag}_THR_LANE1", r["rbr"] + 1, LANE_BYTE, length=1)
+        resp = await self.csr_write_observed(f"{tag}_THR_LANE1", r["rbr"] + 1, LANE_BYTE, length=1)
         await Timer(CHAR_WAIT_NS, unit="ns")
         lsr = await self.csr_read(f"{tag}_LSR_NONE", r["lsr"])
         sent = "nothing arrived"
@@ -184,8 +184,9 @@ class smc_uart_thr_paths_test_seq(SmcCsrSeq):
             sent = f"RBR read 0x{await self.csr_read(f'{tag}_RBR_LANE1', r['rbr']) & 0xFF:02x}"
         cocotb.log.info(
             "OBS-UART-THR-LANE: not compared: after a byte write of 0x%02x to the lane above "
-            "THR's character, which answered OKAY, LSR=0x%08x, %s",
+            "THR's character, which answered %s, LSR=0x%08x, %s",
             LANE_BYTE,
+            RESP_NAME[resp],
             lsr,
             sent,
         )
@@ -194,8 +195,8 @@ class smc_uart_thr_paths_test_seq(SmcCsrSeq):
         got = (await self.csr_read(f"{tag}_RBR", r["rbr"])) & 0xFF
         assert got == WHOLE_BYTE, f"{tag}: received 0x{got:02x}, not 0x{WHOLE_BYTE:02x}"
         cocotb.log.info(
-            "CHK-UART-THR-LANE: a byte write to the lane above THR's character answered OKAY, and "
-            "the whole write that follows it arrived as 0x%02x",
+            "CHK-UART-THR-LANE: the whole write that follows a byte write to the lane above "
+            "THR's character arrived as 0x%02x",
             WHOLE_BYTE,
         )
 

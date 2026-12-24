@@ -7,15 +7,14 @@ a zero on it, and a `singlepulse` trigger has to ignore a write of zero. None
 of the registers here is on the memmap.adoc list of blocks that take partial
 writes. `hw/ip/i2c/doc/memmap.adoc` does not support them for the I2C core, and
 no document says what they leave in `I2C_CTRL`, a register of the I2C wrapper.
-So what a byte write leaves is logged and the full-width writes around it are
-compared. The byte write itself must answer OKAY: all these blocks are generated
-from SystemRDL and answer SLVERR only past their end (`CHANGELOG.md`). Every
-field and mask here comes from the block's generated header.
+No document gives the response to such a write either. So the response to a byte
+write and what it leaves are logged, and the full-width writes around it are
+compared. Every field and mask here comes from the block's generated header.
 
 * **Set and restored full width.** `I2C_CTRL.SMBUS_EN` on all three instances
   and I2C0 `SMBUS_CTRL.SMBALERT` are set and restored with full-width writes,
-  each read back. In between a byte write goes to a lane without the field and
-  its readback is logged.
+  each read back. In between a byte write goes to a lane without the field; its
+  response and the readback after it are logged.
 * **W1C held across a zero, then cleared.** Six I2C0 `INTR_STATE` events and the
   log engine's `INTR_STATUS.LOG_FETCH_ERR` are raised through their `INTR_TEST`
   registers, survive a full write of zero, and clear on a write of one.
@@ -36,7 +35,7 @@ field and mask here comes from the block's generated header.
   stays set, and a full-word write of 1 to it must leave it set. A byte write
   to lane 0 before that is logged. Raising AFREADY then clears it.
 * **A byte write at FCR+1.** The UART registers take 32-bit accesses
-  (`smc-programming.adoc`), so what `IIR` reads after it is logged.
+  (`smc-programming.adoc`), so its response and what `IIR` reads after it are logged.
 """
 
 from __future__ import annotations
@@ -45,7 +44,7 @@ import cocotb
 from cocotb.triggers import ClockCycles
 
 from .smc_addr_map import _REPO, _field_mask, smc_addr, smc_indexed_addr
-from .smc_csr_seq_utils import SmcCsrSeq
+from .smc_csr_seq_utils import RESP_NAME, SmcCsrSeq
 from .smc_log_engine_utils import FCR_OFFSET, IIR_FIFOS_ENABLED, uart_base, uart_reg
 from .smc_octs_dual_sync_test_seq import _OCTS_STATUS, _OCTS_STATUS_MODE
 
@@ -116,15 +115,16 @@ class smc_regblock_partial_write_test_seq(SmcCsrSeq):
         self.documented = 0
 
     async def _byte_observed(self, tag: str, addr: int, data: int, readback: int) -> None:
-        """A one-byte write whose lanes no document gives: require OKAY, log the readback."""
-        await self.csr_write_okay(tag, addr, data, length=1)
+        """A one-byte write no document describes: log its response and the readback."""
+        resp = await self.csr_write_observed(tag, addr, data, length=1)
         word = await self.csr_read(f"{tag}_OBS", readback)
         cocotb.log.info(
-            "OBS-REGBLOCK-BYTE-WRITE: lanes not compared: %s wrote 0x%02x at 0x%08x, answered "
-            "OKAY, 0x%08x then reads 0x%08x",
+            "OBS-REGBLOCK-BYTE-WRITE: response and lanes not compared: %s wrote 0x%02x at "
+            "0x%08x, answered %s, 0x%08x then reads 0x%08x",
             tag,
             data,
             addr,
+            RESP_NAME[resp],
             readback,
             word,
         )

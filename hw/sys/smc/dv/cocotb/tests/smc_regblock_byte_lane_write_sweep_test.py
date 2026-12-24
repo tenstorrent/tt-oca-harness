@@ -9,9 +9,10 @@ timer) takes a preload that sets its writable fields, then 1-byte writes at
 every lane, 2-byte writes at offsets 0 and 2, and 4-byte writes with one lane
 unstrobed. In the reset unit and the AVSBus controller, whose documents give the
 effect of a partial write, every readback must hold the lane image. In the other
-blocks a full-width complement of the preload is compared, and each partial
-write must answer OKAY while the lanes it leaves are logged. A neighbour register must not change, and a full-width restore must
-read back the saved word.
+blocks a full-width complement of the preload is compared and the lanes a partial
+write leaves are logged. The response to a partial write is compared in the system
+timer, whose document gives it, and logged elsewhere. A neighbour register must
+not change, and a full-width restore must read back the saved word.
 
 Run:
     python3 tools/dv/run_dv.py --dut smc --items smc_regblock_byte_lane_write_sweep_test --tool vcs

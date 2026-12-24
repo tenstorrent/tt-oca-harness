@@ -10,7 +10,7 @@ write of zero and clear on a one. Zero writes to log-engine `INTR_TEST`, OCTS
 `CREDIT_EXPIRED` reads 0 before and after a write of 0 with `STATUS.MODE` read
 PRIMARY, and I2C0 `TARGET_NACK_COUNT` reads 0 at idle.
 Telemetry `TX_FLUSH` must stay set across a full-width rewrite of 1 while AFREADY
-is held low. Each byte write must answer OKAY; what it leaves is logged.
+is held low. The response to each byte write and what it leaves are logged.
 """
 
 from __future__ import annotations

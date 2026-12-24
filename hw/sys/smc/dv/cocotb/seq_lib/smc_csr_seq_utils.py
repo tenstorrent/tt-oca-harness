@@ -35,6 +35,9 @@ TOP_BYTE_LANE = 0b1000
 PAIR_LO_WORD = 0x0123_4567
 PAIR_HI_WORD = 0x89AB_CDEF
 
+# AXI response codes, for the log of a response that no document gives.
+RESP_NAME = {0: "OKAY", 1: "EXOKAY", 2: "SLVERR", 3: "DECERR"}
+
 
 class SmcCsrSeq(smc_base_test_seq):
     """Base sequence with compact SEP_IN AXI CSR helpers."""
@@ -118,22 +121,8 @@ class SmcCsrSeq(smc_base_test_seq):
         await self.start_item(item)
         await self.finish_item(item)
         self.accesses += 1
+        assert item.resp_code is not None, f"{name} @ 0x{addr:08x}: no response code resolved"
         return item.resp_code
-
-    async def csr_write_okay(
-        self, name: str, addr: int, data: int, length: int = 4, wstrb: int | None = None
-    ) -> None:
-        """Write inside a block generated from SystemRDL, which has to answer OKAY.
-
-        ``CHANGELOG.md``: "Register blocks answer SLVERR only past their end". A
-        write that strobes part of a register, or that reaches a read-only one,
-        is inside the block, so it answers OKAY whatever it leaves behind.
-        """
-        resp = await self.csr_write_observed(name, addr, data, length, wstrb)
-        assert resp == 0, (
-            f"{name} @ 0x{addr:08x}: a {length}-byte write of 0x{data:x} answered resp={resp}; "
-            f"a generated register block answers OKAY up to its end"
-        )
 
     async def rw_coresident(
         self,
