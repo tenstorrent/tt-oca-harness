@@ -136,7 +136,7 @@ Checkers:
                   (``ocah_past_extent_resp`` bresp SLVERR;
                   ``ocah_past_extent_note`` "Up to offset 0x7F the <unit> ...
                   also latches PERIPH_BUS_ERR_STATUS.<unit>");
-                  ``sep_cpu_ctrl.rdl:400-407`` "The faulting access also
+                  ``sep_cpu_ctrl.rdl:410-414`` "The faulting access also
                   received SLVERR synchronously";
                   ``hw/sys/sep/doc/interrupts.adoc:252-256`` (source 43 is the
                   OR of the per-block bits, CSRNG and EDN included).
@@ -148,7 +148,7 @@ Checkers:
                   the leaf's latch model of PERIPH_BUS_ERR_STATUS after the
                   status read of the refused write (that block's bit 1, the
                   other 0) and after the status read of its clear (both 0).
-                  Sources: ``sep_cpu_ctrl.rdl:400-407`` (the bit latches on the
+                  Sources: ``sep_cpu_ctrl.rdl:410-414`` (the bit latches on the
                   faulting access and is held until its clear bit is written);
                   ``hw/sys/sep/doc/port_table.adoc:131`` (``sep_ras_o`` carries
                   the per-block sticky register-bridge faults, indexed by
@@ -209,7 +209,7 @@ Checkers:
                   "Secure DMA bridge fault status. Each bit is latched in
                   hardware and held until the corresponding DMA_BUS_ERR_CLEAR
                   write. These bits also drive dedicated PIC sources.";
-                  ``hw/sys/sep/doc/interrupts.adoc:245-246`` source 42 "DMA
+                  ``hw/sys/sep/doc/interrupts.adoc:246-247`` source 42 "DMA
                   host-path integrity/bus fault";
                   ``hw/sys/sep/doc/dma.adoc:148-149`` "Status completion and
                   error bits are write-one-to-clear". Control: the next cell
@@ -226,7 +226,9 @@ Checkers:
                   in ``INFO-RACE-TRIAL`` (``wr=``) and not graded; control
                   ``CTRL-RACE-CLR-TAKEN`` requires the clear pulse of the trial
                   on ``sep_cpu_ctrl_err_pulse_probe_o``, which shows that the
-                  register took the write.
+                  register took the write. Control ``CTRL-RACE-LATCHED``
+                  requires the status register to read the raced bit as 1
+                  before the clear and the fault of every trial.
   CHK-BRIDGE-HOLE-SI
                   an SI 32-bit read of a drawn unbacked HMAC word, through an
                   inbound entry that allows it, answers SLVERR with 0xFFFFFFFF
@@ -249,15 +251,16 @@ per-clock compare through the leg.
   CHK-WDT-MAXI-EXCL
                   an exclusive read (ARLOCK = 1) and an exclusive write
                   (AWLOCK = 1) with one ID and no other access between them to
-                  ``WDOG_BITE_THOLD``: the exclusive read returns the stored
-                  value, and a normal read then answers OKAY with the value of
-                  the exclusive write (AMBA AXI protocol specification
-                  (IHI 0022 Issue E), A7.2: with no access between them the
-                  exclusive write updates the location, with or without
-                  exclusive support at the slave). No SEP document states whether the
-                  watchdog supports exclusive access, so the response codes of
-                  the exclusive read and write are logged as
-                  ``INFO-WDT-MAXI-EXCL-RESP`` and not graded. The register is
+                  ``WDOG_BITE_THOLD``: the exclusive read answers OKAY with the
+                  stored value, the exclusive write answers OKAY, and a normal
+                  read then answers OKAY with the value of the exclusive write
+                  (AMBA AXI protocol specification (IHI 0022 Issue E), A7.2:
+                  with no access between them the exclusive write updates the
+                  location, with or without exclusive support at the slave).
+                  The port is converted to AXI4-Lite
+                  (``hw/sys/sep/doc/watchdog.adoc:19``), which has no exclusive
+                  access (IHI 0022 B1.1), and a slave without exclusive support
+                  answers an exclusive access OKAY (A7.2.5). The register is
                   then written back to its RDL reset and read back. Control
                   ``CTRL-WDT-MAXI-LOCK``: the AR and AW handshakes on ``m_axi``
                   carry ARLOCK = 1 and AWLOCK = 1.
@@ -1074,6 +1077,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             "CHK-DMA-HOST-HOLD": 1,
             "CHK-RACE": len(TAPPED_BLOCKS) + 1,
             "CTRL-RACE-CLR-TAKEN": len(TAPPED_BLOCKS),
+            "CTRL-RACE-LATCHED": len(TAPPED_BLOCKS) + 1,
         }
         exp.update({f"CHK-SRC{src}-RISE": 1 for src in RISE_SRC})
         return exp
@@ -2203,6 +2207,10 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             if not self.latched & BIT[b] or not (await self._periph()) & BIT[b]:
                 self.race_wr_faults += 1
                 await self._fault(b, "wr")
+            pre = await self._periph()
+            pre_line = f"kind=periph block={b} trial={trial} status_before=0x{pre & PERIPH_MASK:02x}"
+            if not pre & BIT[b]:
+                self._fail("CTRL-RACE-LATCHED", pre_line)
             tried.add(d)
             mk = self.pulses.mark()
             wr = self._vip_wr(PERIPH_CLEAR_ADDR, BIT[b])
@@ -2235,6 +2243,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             if not clrs:
                 self._fail("CTRL-RACE-CLR-TAKEN", clr_line)
             if coin:
+                self._pass("CTRL-RACE-LATCHED", pre_line)
                 self._pass("CTRL-RACE-CLR-TAKEN", clr_line)
                 await self._open()
                 st = await self._periph()
@@ -2287,6 +2296,10 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
                 self._fail("CHK-RACE", f"kind=dma latch copy did not error: {st.fmt()}")
             await self._w1c_error()
             await self._idle_check(f"race trial {trial} second copy")
+            pre = await self._dma()
+            pre_line = f"kind=dma trial={trial} status_before=0x{pre & DMA_MASK:02x}"
+            if not pre & DMA_HOST_PATH_BIT:
+                self._fail("CTRL-RACE-LATCHED", pre_line)
             await self.dma.program_transfer(src=src, dst=DST, total=4, chunk=4)
             mk = self.pulses.mark()
             dut.smn_outbound_rd_slverr_i.value = 1
@@ -2312,6 +2325,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
                 s2.error,
             )
             if coin:
+                self._pass("CTRL-RACE-LATCHED", pre_line)
                 await self._open()
                 dst_ = await self._dma()
                 vec = await self._vec()
@@ -2411,18 +2425,10 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             f"{tag} pre=0x{pre:08x} rdata=0x{rdata & mask:08x} rresp={RESP_NAME.get(rresp, rresp)} "
             f"wdata=0x{new:08x} bresp={RESP_NAME.get(bresp, bresp)} readback=0x{got & mask:08x} "
             f"nresp={RESP_NAME.get(nresp, nresp)} restore={restore or 'ok'} "
-            "expect=rdata==pre,readback==wdata,nresp=OKAY"
-        )
-        self.logger.info(
-            "INFO-WDT-MAXI-EXCL-RESP LOG seed=%d %s rresp=%s bresp=%s "
-            "reason=no_spec_sentence_states_exclusive_support",
-            self.c.seed,
-            tag,
-            RESP_NAME.get(rresp, rresp),
-            RESP_NAME.get(bresp, bresp),
+            "expect=rdata==pre,readback==wdata,rresp=bresp=nresp=OKAY"
         )
         if (
-            nresp != RESP_OKAY
+            any(r != RESP_OKAY for r in (rresp, bresp, nresp))
             or (rdata & mask) != (pre & mask)
             or (got & mask) != (new & mask)
             or restore is not None
