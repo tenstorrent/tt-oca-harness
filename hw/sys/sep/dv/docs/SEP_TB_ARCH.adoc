@@ -1279,7 +1279,8 @@ Observation probe groups:
 ** PR-DMACSR (`pr_dmacsr_*`): the request at the DMA CSR target port
    (`dma_csr_req`), AW and AR address. Owner:
    `sep_fabric_dma_endpoint_matrix_test`; also read by
-   `sep_dma_transfer_matrix_rand_test` (CTRL-DMA-RW1C-W0, CTRL-DMA-RO-HOLD-AW).
+   `sep_dma_transfer_matrix_rand_test` (CTRL-DMA-RW1C-W0, CTRL-DMA-RO-HOLD-AW)
+   and `sep_dma_irq_error_lock_rand_test` (CTRL-DMA-WRITE-REACH).
 ** PR-INFLT (`pr_inflt_*`): the request out of the inbound filter
    (`u_inbound_filter`, net `smn_inbound_filtered_axi_req`), before the
    global-to-local remap: AW and AR address, global, and AxUSER (the filter
