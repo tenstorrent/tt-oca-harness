@@ -1064,21 +1064,19 @@ with primary high (`clk_rst.adoc`, Reset Architecture, the reset equations), gra
 `tb_rst_warm_smc_clk_n`; `tb_fcov_gate` |`smc_reset_mid_transaction_rand_test` |live
 |`cp_kind_domain` |reset kind (4) x register class (cold-only: the isolation registers and the FLR
 counters; primary: `SS_CONFIG`, `SS_COLD_RESET_N`, `CPU_CTRL.RESET_VECTOR[0]`,
-`CPU_CTRL.SCRATCH[0]`; warm scratch: `misc_wrap.SCRATCH_COLD_WARM(0)`: 3); 8 cells plus 4 recorded bins (`rec_*`); the value
-after the reset is the stated function of the cell for the 8 cells of the first two classes (the
-cold reset clears both; the cool pin and the FLR clear the primary class and keep the cold-only
+`CPU_CTRL.SCRATCH[0]`; warm scratch: `misc_wrap.SCRATCH_COLD_WARM(0)`: 3); 12 cells; the value
+after the reset is the stated function of the cell (the
+cold reset clears the first two classes; the cool pin and the FLR clear the primary class and keep the cold-only
 class; the watchdog keeps both, the CPU control registers being on the primary reset and keeping
-their values across a warm reset), and the 4 cells of `misc_wrap.SCRATCH_COLD_WARM(0)` are
-recorded bins (`clk_rst.adoc`, Reset Architecture, states that `rst_warm_smc_clk_no` resets "the
-warm scratch register" without naming which register it is; the Blocked features row of
-SMC_VPLAN); one tuple coverpoint `{kind, class}`; each class is sampled once per pass, at the
+their values across a warm reset; every kind clears the warm scratch class, because each asserts
+the warm reset and `rst_warm_ni` of `smc_misc_wrap` "resets the cold-and-warm scratch registers",
+TRM RTL Modules Reference, a page generated from the RTL port comments); one tuple coverpoint `{kind, class}`; each class is sampled once per pass, at the
 SEP_IN read after the window's first assertion that completes the class (the kind is that of the
 window's first assertion, which arms the class tracker whether or not `cp_kind_op_phase` samples
 it), when every register of
 the class has been read in the window and each read returned OKAY with that function (the RDL
 reset value where the kind clears the class, the pattern last written over SEP_IN where it keeps
-it); one read of a member that misses keeps the class unsampled for the pass; a recorded bin is
-sampled at the OKAY read of its register; the reads before the reset and
+it); one read of a member that misses keeps the class unsampled for the pass; the reads before the reset and
 the restore after the compare fall outside the gate
 (`clk_rst.adoc`, Primary and Warm Reset, Isolation Controls, Reset Architecture) |register fields
 read back by the owner after the reset, decoded from `sep_axi_in_req_i` and `sep_axi_in_resp_o`

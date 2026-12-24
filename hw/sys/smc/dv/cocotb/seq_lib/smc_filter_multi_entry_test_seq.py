@@ -363,7 +363,8 @@ _SKEWS: tuple[tuple[str, AxiTimingProfile | None, bool], ...] = (
 )
 # Held groups: sixteen reads behind a held RREADY, then sixteen write-backs
 # behind a held BREADY. The hold runs from the start of the group, not from each
-# response, so it has to outlast the path to the slowest target.
+# response, so it has to outlast the path to the slowest target. Its length is a
+# bench value; no document gives the latency of that path.
 _HOLD_DEPTH = 16
 _READY_HOLD = 128
 _R_HOLD = AxiTimingProfile(r_ready_delay=_READY_HOLD)
@@ -829,8 +830,8 @@ class smc_filter_multi_entry_test_seq(SmcCsrSeq):
             self._px_resp[name] = (first.resp_code, wb.resp_code, again.resp_code)
             cocotb.log.info(
                 "PXBAR %s @0x%08x width=%d value=0x%x rresp=%s bresp=%s rresp2=%s "
-                "(observed; LINKED-ISSUE: the peripheral-crossbar target list, registers and "
-                "response codes)",
+                "(target list: the request ports of smc_periph_axi_lite_xbar, RTL Modules Reference; "
+                "a non-OKAY answer fails the access)",
                 name,
                 addr,
                 width,
@@ -1007,8 +1008,8 @@ class smc_filter_multi_entry_test_seq(SmcCsrSeq):
             "CHK-HS-PXBAR: responding targets=%d (DTP CSR excluded) single once-each "
             "rb==first; depth-16 groups %d once-each; overlap %d; held 16R+16W x %d "
             "once-each, READY held %d clocks, fewest clocks with a response waiting R=%d B=%d; "
-            "resp per target %s (LINKED-ISSUE: the peripheral-crossbar target list, "
-            "registers and response codes)",
+            "resp per target %s (target list: the request ports of smc_periph_axi_lite_xbar, "
+            "RTL Modules Reference; a non-OKAY answer fails the access)",
             len(targets),
             self._px_groups,
             self._px_overlap,

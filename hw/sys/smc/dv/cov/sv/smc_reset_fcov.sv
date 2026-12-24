@@ -538,8 +538,7 @@ module smc_reset_fcov #(
   // at the OKAY read that completes the class, when every member of the class
   // has been read in the window and each read OKAY with the stated function of
   // the kind: the RDL reset value where the kind clears the class, the pattern
-  // last written over SEP_IN where it keeps it. The warm scratch cells are
-  // recorded: any OKAY read counts.
+  // last written over SEP_IN where it keeps it.
   localparam logic [55:0] AddrSsColdResetN = 56'(SMC_TOP_SMC_RESET_UNIT_SS_COLD_RESET_N_BASE_ADDR);
   localparam logic [55:0] AddrResetVector0 = 56'(SMC_TOP_SMC_CPU_CTRL_RESET_VECTOR_BASE_ADDR(0));
   localparam logic [55:0] AddrScratch0 = 56'(SMC_TOP_SMC_CPU_CTRL_SCRATCH_BASE_ADDR(0));
@@ -633,12 +632,14 @@ module smc_reset_fcov #(
   wire rb_read = sep_r_last_acc && (rb_idx != RegNone);
   // clk_rst.adoc, Reset Architecture: the cold reset clears both classes, the
   // cool pin and the FLR cool reset clear the primary class, and the watchdog
-  // warm reset clears neither.
-  wire rb_cleared = (dom_kind_q == KindCold)
+  // warm reset clears neither. The warm scratch register is on the warm reset
+  // (smc_misc_wrap, rst_warm_ni, TRM RTL Modules Reference), which every kind
+  // asserts (Primary and Warm Reset, rst_warm_n).
+  wire rb_cleared = (dom_kind_q == KindCold) || (rb_cls == ClsWarmScratch)
       || ((rb_cls == ClsPrimary) && ((dom_kind_q == KindCool) || (dom_kind_q == KindFlr)));
   wire [63:0] rb_reset = (rb_idx == 4'd1) ? ResetVectorReset : 64'd0;
-  wire rb_function = (rb_cls == ClsWarmScratch)
-      || (rb_cleared ? (rb_value === rb_reset) : (rb_value === pattern_q[rb_idx[2:0]]));
+  wire rb_function =
+      rb_cleared ? (rb_value === rb_reset) : (rb_value === pattern_q[rb_idx[2:0]]);
 
   wire rb_match = (sep_rresp_i === 2'b00) && rb_function;
 
@@ -733,8 +734,7 @@ module smc_reset_fcov #(
       ignore_bins wdt_spm = {7'b11_000_00, 7'b11_000_01, 7'b11_000_10,
                              7'b11_001_00, 7'b11_001_01, 7'b11_001_10};
     }
-    // {kind, class}: 8 goal cells and 4 recorded bins (rec_*: the warm
-    // scratch register, whose reset clk_rst.adoc does not name).
+    // {kind, class}: 12 goal cells.
     cp_kind_domain: coverpoint {
       dom_kind, cls
     } {
@@ -746,10 +746,10 @@ module smc_reset_fcov #(
       bins flr_primary = {4'b10_01};
       bins wdt_cold_only = {4'b11_00};
       bins wdt_primary = {4'b11_01};
-      bins rec_cold_warm_scratch = {4'b00_10};
-      bins rec_cool_warm_scratch = {4'b01_10};
-      bins rec_flr_warm_scratch = {4'b10_10};
-      bins rec_wdt_warm_scratch = {4'b11_10};
+      bins cold_warm_scratch = {4'b00_10};
+      bins cool_warm_scratch = {4'b01_10};
+      bins flr_warm_scratch = {4'b10_10};
+      bins wdt_warm_scratch = {4'b11_10};
     }
   endgroup
 

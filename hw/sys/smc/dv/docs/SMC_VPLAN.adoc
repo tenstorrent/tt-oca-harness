@@ -8986,8 +8986,8 @@ Drive `smc_filter_field_sweep_test_seq`. Each checker below is a named compare t
 * Register sweep: `START_ADDR` and `END_ADDR` of the 32 filter entries and every register of the 8 alias, 8 M-mode and 8 Xvisor remap region blocks take a pattern unique to (family, instance, register) in RW field bits only (reserved bits 0, `valid` and `locked` never set; `FILTER_CONFIG` not written), all writes first, then every register read back (`filter_ctrl.rdl`, `alias_remap.rdl`, `output_remap.rdl`). A filter's `START_ADDR` and `END_ADDR` patterns lie in different granules, so the same-granule write-back of the filter document never applies.
 * Outstanding groups: per block one group of 8 writes and 8 reads kept outstanding together. The writes alternate distinct patterns into two registers of the block, each register's writes under one AXI ID so the last one sticks (an output-remap block's single `region_attrs` written 8 times). The reads alternate between a register the group does not write (`FILTER_CONFIG`, `region_attrs`, or for an output-remap block the previous region) and a register of the previous block (for an output-remap block, the region two back). A reads-only group of depth 2 follows. Every read returns the value its register held, and `FILTER_CONFIG` reads its RDL reset (`locked` 0, `data_bus_width` 0x3).
 * Overlapped pairs: per block a write and a read of one register presented together, the AW/AR skew rotating over AW first (`ar_delay` 4), AR first (`aw_delay` 4) and the same cycle; the read returns exactly the pre-write or the post-write word and the next read the post-write word.
-* Held ready: per block 16 reads of the block's registers with RREADY held 128 cycles from the start of the group (`AxiTimingProfile` `r_ready_delay`), then 16 write-backs of the values the registers hold with BREADY held 128 cycles; each response arrives once with OKAY and the expected word, and at least one clock of each held group has a response waiting at SEP_IN on the held ready.
-* Peripheral crossbar: reset unit, SMC scratch (miscellaneous wrapper), GPIO interface, AVSBus, I2C, UART, eFuse map, eFuse interface control, telemetry receiver, OCTS system timer, DFX control, I3C and the AXI-Lite extension window's straps word each take a read, a write-back of the value read and a second read, then one depth-16 group (8 reads, 8 write-backs) per target and two depth-16 groups spread over all targets mixing the peripheral-clock targets (AVSBus, I2C, UART, I3C) with non-crossing ones, an overlapped pair, and 16 reads with RREADY held 128 cycles followed by 16 write-backs with BREADY held 128 cycles, each held group with at least one clock of a response waiting on the held ready. The DTP CSR window is excluded: its response channel is tied idle at this bench. The target list, each register and each response code are logged.
+* Held ready: per block 16 reads of the block's registers with RREADY held 128 cycles from the start of the group (`AxiTimingProfile` `r_ready_delay`; the length is a bench value, no document gives the latency of the path to the slowest target), then 16 write-backs of the values the registers hold with BREADY held 128 cycles; each response arrives once with OKAY and the expected word, and at least one clock of each held group has a response waiting at SEP_IN on the held ready.
+* Peripheral crossbar: reset unit, SMC scratch (miscellaneous wrapper), GPIO interface, AVSBus, I2C, UART, eFuse map, eFuse interface control, telemetry receiver, OCTS system timer, DFX control, I3C and the AXI-Lite extension window's straps word each take a read, a write-back of the value read and a second read, then one depth-16 group (8 reads, 8 write-backs) per target and two depth-16 groups spread over all targets mixing the peripheral-clock targets (AVSBus, I2C, UART, I3C) with non-crossing ones, an overlapped pair, and 16 reads with RREADY held 128 cycles followed by 16 write-backs with BREADY held 128 cycles, each held group with at least one clock of a response waiting on the held ready. The DTP CSR window is excluded: its response channel is tied idle at this bench. The target list is that of the request ports of `smc_periph_axi_lite_xbar` (TRM, RTL Modules Reference; that page is generated from the RTL port comments). Each register and each response code are logged; a response other than OKAY fails the access.
 * Restore: every touched register written back to its RDL reset in writes-only groups of depth 3 and 1 and read back. Every group's latency is logged against the per-access TB bound.
 
 *Test Procedure*:
@@ -21117,11 +21117,15 @@ leave the bench answering OKAY once the resets release.
 * Equation: `rst_warm_n` is `rst_primary_n` AND `rst_wdt_n` AND `fuse_reset_ni`, so warm is low
   whenever primary is low, and a watchdog reset asserts warm with primary high (`clk_rst.adoc`,
   Primary and Warm Reset).
-* Measured and logged only: the warm-reset domain of `misc_wrap.SCRATCH_COLD_WARM(0)`, programmed
-  non-zero before each reset and printed after it, not compared (the question is in
-  <<smc-vplan-phase3-blocked>>, the row on the reset domain of `SCRATCH_COLD_WARM`; `clk_rst.adoc`,
-  Reset Architecture, states that `rst_warm_smc_clk_no` resets "the warm scratch register" without
-  naming which register it is).
+* Warm scratch register: `misc_wrap.SCRATCH_COLD_WARM(0)`, programmed non-zero before each reset,
+  reads its RDL reset value 0 (`scratch.rdl`) after every kind. The warm reset resets it: port
+  `rst_warm_ni` of `smc_misc_wrap`, "resets the cold-and-warm scratch registers" (TRM, RTL Modules
+  Reference; that page is generated from the RTL port comments). Each kind asserts the warm reset
+  (`clk_rst.adoc`, table SMC reset sources and effects): the cool pin, "Filtered pin request feeds
+  primary reset", the FLR sequence, "Reference-domain timed reset feeds primary reset", and the cold
+  reset, "Filtered and extended cold reset feeds primary reset", through the primary reset, which is
+  a term of `rst_warm_n` (Primary and Warm Reset); the external watchdog reset, "Assert the watchdog
+  reset term, which also asserts warm reset".
 * Recovery: after the resets release, a write then read of `CPU_CTRL.RESET_VECTOR[0]` answers OKAY
   with the word written (`cpu_ctrl.rdl`, `RESET_VECTOR`, `sw=rw`).
 
@@ -21160,9 +21164,9 @@ whether it was inside the reset, issued with its address handshake done and its 
 returned, then its response, reset abort or timeout; for the engine, busy at the assertion, for the
 FLR kind at the last `clk_ref_i` edge before the FLR cool reset fell, `DONE_0`, `STATUS_0` or
 `CTRL_STATUS` and the bytes moved).
-. Read the three register sets back and compare each with the golden of the reset kind: reset value
-where the block is in that reset's domain, the programmed pattern otherwise; print
-`SCRATCH_COLD_WARM(0)` as measured.
+. Read the three register sets and `SCRATCH_COLD_WARM(0)` back and compare each with the golden of
+the reset kind: reset value where the block is in that reset's domain, the programmed pattern
+otherwise.
 . Write then read `CPU_CTRL.RESET_VECTOR[0]` with the drawn recovery word, require OKAY and the word
 written, restore every register to its reset value and read it back, clear `ISOLATE_REQ_SMC_REG`
 when the FLR edge set it, and restore filter entry 0 to its reset words.
@@ -21199,8 +21203,9 @@ Verilator, the simulator of the scheduled runs, the line prints it as not graded
 (<<smc-vplan-phase3-blocked-legs>>).
 |`CHK-RMT-RECOVERY` |After the resets release the `CPU_CTRL.RESET_VECTOR[0]`
 write-then-read answers OKAY with the word written.
-|`CHK-RMT-SCRATCH-LOGGED` |The line carries, per pass, `misc_wrap.SCRATCH_COLD_WARM(0)` before
-and after the reset; nothing is compared.
+|`CHK-RMT-WARM-SCRATCH-RESET` |After every reset of any of the four kinds
+`misc_wrap.SCRATCH_COLD_WARM(0)` reads its RDL reset value 0; the line carries, per pass, the
+non-zero pattern read back before the reset and the value after it.
 |`CHK-NONVAC` |The step stamps are in increasing time order (S1, then S2 to S6 once per pass;
 step 7, which prints the checker lines and runs this fence, takes no simulation time and is not
 stamped), the 7 checker lines above were printed after the last pass in the order of this table,
@@ -21216,7 +21221,8 @@ it is a printed report with no compare, each wait raising its own failure when i
 |===
 
 *Pass Criteria*: `CHK-RMT-PRIMARY-RESET-VALUES`, `CHK-RMT-COLD-ONLY-RETAIN`, `CHK-RMT-WARM-RETAIN`,
-`CHK-RMT-WARM-EQUATION`, `CHK-RMT-ALLZERO-X-FREE`, `CHK-RMT-RECOVERY`, `CHK-RMT-SCRATCH-LOGGED`,
+`CHK-RMT-WARM-EQUATION`, `CHK-RMT-ALLZERO-X-FREE`, `CHK-RMT-RECOVERY`,
+`CHK-RMT-WARM-SCRATCH-RESET`,
 `CHK-NONVAC` and `CHK-TIMEOUT-PATHS` are all printed; every compared register is reset or kept as
 the domain of the drawn reset states, warm follows primary at every sample, and the bench answers
 OKAY after release. The X-resolution leg of the all-zero compares is printed on Verilator and
@@ -21224,8 +21230,7 @@ graded only on a four-state simulator, none of which is in the scheduled runs, s
 grades it (<<smc-vplan-phase3-blocked-legs>>). Enrolled in: `all`,
 `hosted`, `reset`.
 
-*Scope limit*: The warm-reset domain of `misc_wrap.SCRATCH_COLD_WARM(0)` and the fate of the
-interrupted operation are printed, not compared. Whether an SPM
+*Scope limit*: The fate of the interrupted operation is printed, not compared. Whether an SPM
 burst was inside its reset (issued into the cluster, response not returned) is printed per pass and
 required of one pass per seed, not of every pass: a drawn burst is launched 0 to 8 rises before the
 assertion and may not have issued its address yet, or (for the FLR kind, whose cool reset falls a
@@ -57194,10 +57199,6 @@ Where a test uses part of a blocked feature, the note says what the test does.
 |The mailbox clock gate closes during an idle gap while `CLOCK_GATE_CONTROL.mailbox_cg_en` is set.
 |Blocked: the specification does not state whether the gate closes on an idle gap with the enable set, nor after how many idle cycles. Source: `hw/sys/smc/regs/blocks/smc_base_config/smc_base_config.rdl` (`CLOCK_GATE_CONTROL.mailbox_cg_en`, "Clockgate enable for the mailbox"); `hw/sys/smc/doc/clk_rst.adoc` (Subsystem Controls and Clock Gating).
 |`smc_mailbox_register_map_reset_test` sets the enable and grades that every aperture still answers, and logs the completion latency of the first write after the idle gap; `smc_mailbox_irq_ack_output_test` holds the gate enabled through its 512-cycle idle window. The bench has no gated-clock observation for the mailbox, so no entry grades the gate itself.
-|<<smc-vplan-area-reset,RESET>>
-|The reset domain of `SCRATCH_COLD_WARM` of the misc wrap across a watchdog warm reset.
-|Blocked: the specification does not state whether `SCRATCH_COLD_WARM` is the register it calls the warm scratch register. Source: `hw/sys/smc/doc/clk_rst.adoc` ("Reset Architecture": `rst_warm_smc_clk_no` resets "the warm scratch register" without naming which register it is); `hw/sys/smc/regs/blocks/misc_wrap/misc_wrap.rdl` (`scratch_cold_warm`).
-|`smc_reset_mid_transaction_rand_test` programs it non-zero before each drawn reset and prints it after the reset without comparing it (`CHK-RMT-SCRATCH-LOGGED`); `CPU_CTRL.SCRATCH[0]` is graded in the primary class, because "Reset Architecture" of `clk_rst.adoc` places the CPU control registers on the primary reset.
 |===
 
 [[smc-vplan-phase3-blocked-legs]]
