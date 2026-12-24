@@ -31,7 +31,14 @@ ports) may change in any release; the notes list what an adopter must change.
   arm, acknowledge and then unmask each pin, and to acknowledge each serviced
   pin through `INTERRUPT_STATUS.pending`. `smc`, `smu` and their wrappers gain
   the output `gpio_bank_interrupt_o[NumGpioBanks-1:0]`, the held level of each
-  bank; `gpio_interrupt_o` is unchanged.
+  bank; `gpio_interrupt_o` is unchanged. Each `gpio_intf` register map grows
+  from 12 to 16 bytes, so a map that places another block at offset `0xC`
+  after a `gpio_intf` now overlaps `INTERRUPT_STATUS` and must move that block:
+  the SEP LC handoff test's PVT GPIO control address moves from `0xC040581C`
+  to `0xC0405830`. The `gpio` module gains four outputs: `interrupt_pending_o`,
+  `interrupt_pending_enable_o`, `access_filter_read_enable_o` and
+  `access_filter_arprot_requirement_o[2:0]`. An adopter that instantiates
+  `gpio` outside the SMC may leave them unconnected.
 
 ### Fixed
 

@@ -1672,6 +1672,13 @@ sets `pending` again. Complete the PLIC claim after the pins are acknowledged.
 polling. A summary bit reads 0 when its pin's read filter rejects the read's
 `ARPROT`.
 
+The access filters do not mask the bank line. Set `interrupt_pending_enable`
+on a filtered pin only if the master that handles the bank line can read and
+acknowledge that pin: its reads must pass the pin's read filter and its writes
+the pin's write filter. Otherwise a pending pin holds the line high while the
+handler reads its `ACTIVE[b]` bit as 0 or cannot clear `pending` or the mask,
+so the PLIC source fires again after each completion.
+
 The interrupt detector is not gated by the pad receiver enable. Keep the pin
 disarmed (`DATA_CTRL.interrupt_enable` clear) while the pin's receiver is
 disabled, whichever owner disables it, including an LSIO function that drives

@@ -216,6 +216,17 @@ as the GPIO table shows, or from another stable source.
 
 The adopter may choose to instantiate additional pads (with or without
 supporting instances of the OCAH `gpio` module) to support custom features.
+Besides `interrupt_o`, each `gpio` instance drives `interrupt_pending_o`, the
+pin's held `INTERRUPT_STATUS.pending`; `interrupt_pending_enable_o`, its
+`DATA_CTRL.interrupt_pending_enable` mask; and `access_filter_read_enable_o`
+and `access_filter_arprot_requirement_o[2:0]`, its read filter. An adopter
+instance does not reach the SMC's GPIO interrupt summary or
+`gpio_bank_interrupt_o` (see <<smc-interrupt-integration>>), so these outputs
+may be left unconnected. An interrupt consumer that needs the event held until
+software acknowledges it takes `interrupt_pending_o` AND
+`interrupt_pending_enable_o` rather than `interrupt_o`. The instance's
+interface register map is 16 bytes, with `INTERRUPT_STATUS` at offset `0xC`,
+so no other register may be placed at that offset.
 
 Configuration straps are independent of the GPIO table, and how they are
 sourced and captured is up to the adopter. Whatever the mechanism, the
@@ -732,6 +743,7 @@ or the isolation sequence latch is set, to bypass repair for rapid reset
 sequences. Normal cold
 reset sequences always execute repair unless isolation is already asserted.
 
+[[smc-interrupt-integration]]
 == Interrupt Integration
 
 The SMC aggregates interrupts from multiple sources into `cpu_interrupts_o`, which feeds
