@@ -32415,7 +32415,7 @@ Run the body of `cocotb/tests/smc_efuse_jtag_lc_negative_test.py`; it holds the 
 
 *Pass Criteria*: `CHK-CPU-JTAG-DTMCS`, `CHK-CPU-JTAG-IDCODE`, `CHK-CPU-JTAG-SCAN-ACTIVITY`, `CHK-EFUSE-JTAG-LC-NEG` hold after their compares. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The `I2C_I3C_ID` word above the identity window has no TEST_DEV read in this leaf, so its PROD block is not shown to be the lifecycle gate's. The word below the window is 0 in the leaf's image (a lock word the hardware consumes), so its TEST_DEV read compares 0 with 0 and rests on the OKAY response and on not reading `0xBADCAB1E`.
+*Scope limit*: The `I2C_I3C_ID` word above the identity window has no TEST_DEV read in this leaf, so its PROD block is not shown to be the lifecycle gate's. The word below the window is 0 in the leaf's image (a lock word the hardware consumes), so its TEST_DEV read compares 0 with 0 and rests on the OKAY response and on not reading `0xBADCAB1E`. The `LOCKS` write in TEST_DEV is graded only as not SLVERR; DECERR would pass, because no document states the code.
 '''''
 
 
