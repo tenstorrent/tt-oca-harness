@@ -46,8 +46,9 @@ TYPE_FALLING = 3 << _TYPE_BP
 #: Readback selected: RX enabled through the register path, the interrupt enabled.
 CFG_READBACK = _RX_ENABLE | _IF_ENABLE | _IRQ_ENABLE
 #: Readback unselected: neither `interface_enable` nor `use_reg_rx`; the pad is an input by
-#: default and only the interrupt is enabled. The `smc_padring_pkg` page of the TRM (RTL Modules
-#: Reference) gives the default direction: "GPIO 59-62 and 64-66 output, all others input".
+#: default and only the interrupt is enabled. `doc/integrator/src/smu-smc.adoc` (GPIO Pad
+#: Integration): "Default input/output direction is defined by
+#: `smc_padring_pkg::DefaultDirectionMap`", which has only pads 59-62 and 64-66 as outputs.
 CFG_NO_READBACK = _IRQ_ENABLE
 
 SYNC_STAGES = 3

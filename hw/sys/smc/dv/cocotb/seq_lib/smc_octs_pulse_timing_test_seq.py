@@ -17,10 +17,7 @@ Crossing) and `regs/system_timer_octs.rdl` (TIMER_GPIO_ENABLE):
   inactive;
 * `TIMER_GPIO_ENABLE.GPIO_ENABLE` enables the GPIO pad LSIO interface for the timer, which
   `smc_padring` places on pads 55 (sync load) and 56 (credit): driven on a primary, sampled on
-  a secondary. The `smc_padring` page of the TRM (RTL Modules Reference, which the build
-  generates from the port comments) says of `chiplet_is_primary_i`: "Timer pad direction: high
-  drives GPIO 55 and 56 from the timer inputs, low samples them." The direction is one or the
-  other, so the receivers of a primary's two pads are off and those of a secondary are on.
+  a secondary.
 
 The bench samples `tb_octs_sync_load_from_dut` (pad 55 data), `tb_octs_cnt_credit_from_dut`
 (pad 56 data), the timer's own pulse ports on either side of the padring

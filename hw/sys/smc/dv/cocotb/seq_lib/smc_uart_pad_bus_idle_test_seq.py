@@ -24,11 +24,6 @@ Sources:
   pads 52 (Thermal Emergency N), 58 (OCCP Interface) and 59 to 61 (PWM[0] to PWM[2]).
 * `hw/sys/smc/doc/periphs.adoc`, "PWM Registers": `CTRL.PAD_EN` resets to 0 and a pad whose bit is
   clear is ordinary software GPIO.
-* The `smc_padring` page of the TRM (RTL Modules Reference, which the build generates from the module
-  header and the port comments): the module "Assigns fixed pads to SPI, UART, I3C, I2C, AVSBus, PWM,
-  the system timer, and the isolate-request, boot-stall and cool-reset pins", and the select of a
-  pad is "high where a peripheral function claims the pad". Neither the thermal emergency nor the
-  OCCP interface is among these functions, so nothing claims pads 52 and 58.
 
 Per instance, with `UART_EN` clear and `MCR.RTS` set: none of the four pads is LSIO selected and the
 TX and RTS drivers are off on 64 cycles; `MSR.CTS` reads 0 with the CTS pad low and with it high;
@@ -40,7 +35,8 @@ Meanwhile no pad of the three other instances is selected or driven. After `UART
 four pads are released again.
 
 Before any write, pads 52 and 58 to 61 are not LSIO selected and their drivers are off on 64
-cycles: a pad nobody owns has its driver off, and no function claims these five pads at reset.
+cycles: the direction map leaves the driver of a pad nobody owns off, and no function claims these
+five pads at reset.
 """
 
 from __future__ import annotations

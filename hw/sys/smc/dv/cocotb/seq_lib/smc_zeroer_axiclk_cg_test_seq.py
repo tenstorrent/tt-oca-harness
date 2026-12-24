@@ -22,10 +22,8 @@ evidence token carries a `*_scored` field per cell naming the verdict it scored:
 A deassert gap STRICTLY BETWEEN the two busy pulses is permitted and logged. The
 clock is compared with busy over the busy window of the P1 flow and over the whole
 P2 sweep: `zeroer.adoc` runs axi_clk while the zeroer is busy and names no idle
-cycles after it, and the `zeroer` page of the TRM (RTL Modules Reference, which the
-build generates from the module header) says that "the clear FSM clock runs only while
-busy". So it has an edge at every clk_smc_i rise with busy high and at no other rise,
-the gap included.
+cycles after it, so it has an edge at every clk_smc_i rise with busy high and at no
+other rise, the gap included.
 
 CHK-ZEROER-AXICLK-NOGLITCH is scoped to the busy spans, not to the whole
 busy-to-idle boundary: the 3-write DEST_ADDR->SIZE->CTRL_STATUS trigger protocol

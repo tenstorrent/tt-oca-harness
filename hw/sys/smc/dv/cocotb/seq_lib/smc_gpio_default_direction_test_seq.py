@@ -4,10 +4,9 @@
 
 `hw/sys/smc/doc/periphs.adoc` (parameter table) gives `INPUT_BY_DEFAULT` per instance from
 `smc_padring_pkg::DefaultDirectionMap`: input on 60 of 67 GPIOs, output on the remaining 7.
-`doc/integrator/src/smu-smc.adoc` sends the reader to the same package. The page of that package in
-the TRM (RTL Modules Reference, which the build generates from the package header) names the 7:
-"DefaultDirectionMap, the reset-default direction of each GPIO pad (GPIO 59-62 and 64-66 output,
-all others input)".
+`doc/integrator/src/smu-smc.adoc` (GPIO Pad Integration) hands the definition to that parameter:
+"Default input/output direction is defined by `smc_padring_pkg::DefaultDirectionMap`, not by the
+table". The parameter has the output direction on pads 59-62 and 64-66.
 `hw/ip/gpio/doc/architecture.adoc` states what the
 parameter does: with no owner the controller gives output data 0, TX disabled and RX set by
 `INPUT_BY_DEFAULT` (Data and Direction Ownership, priority 4), and `rst_cold_ni` separately
@@ -44,8 +43,8 @@ from .smc_reset_seq_base import SmcResetSeqBase
 
 PAD_COUNT = gpio_pad_count()
 PAD_MASK = (1 << PAD_COUNT) - 1
-#: "GPIO 59-62 and 64-66 output, all others input": the `smc_padring_pkg` page of the TRM (RTL
-#: Modules Reference). A literal list, so a change of the map in the design fails here.
+#: The output pads of `smc_padring_pkg::DefaultDirectionMap`, to which `smu-smc.adoc` (GPIO Pad
+#: Integration) hands the definition. A literal list, so a change of the map in the design fails here.
 OUTPUT_BY_DEFAULT = (59, 60, 61, 62, 64, 65, 66)
 DEFAULT_INPUT_MAP = PAD_MASK & ~sum(1 << p for p in OUTPUT_BY_DEFAULT)
 DEFAULT_INPUT_COUNT = PAD_COUNT - len(OUTPUT_BY_DEFAULT)

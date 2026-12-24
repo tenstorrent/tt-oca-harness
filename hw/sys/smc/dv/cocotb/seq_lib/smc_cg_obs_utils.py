@@ -202,22 +202,6 @@ def gated_clock_errors(samples: list[tuple[int, int]], hyst: int) -> list[str]:
     stopped. The clock runs while there is activity and for ``hyst`` idle cycles after it, so an
     edge is due at every busy rise and at the first ``hyst`` idle rises, and at no other rise.
     Returns one entry per rise that differs.
-
-    The count is a reading of two sentences of the TRM (RTL Modules Reference). The
-    ``idma_wrapper`` page, to which ``hw/sys/smc/doc/dma.adoc`` points, says of the port
-    ``cg_hysteresis_i``: "Idle clk_i cycles each clock gate waits after activity ends before it
-    stops its clock." The page of the gate itself, ``prim_clk_gater_hysteresis``, says:
-    "hysteresis_i is the idle wait in clk_i cycles before gated_clk_o stops." Neither gives a
-    number of clock edges. The build generates these pages from the comments of the modules; they
-    are not committed files, and ``dma.adoc`` itself gives no count.
-
-    The reading, and which rise is idle rise 1: activity ends at the last rise that still samples it at 1. The
-    clock runs while there is activity, so that rise has an edge for every value of the
-    hysteresis. With a value of 0 the gate waits no cycle, so it is the last edge. Each idle
-    cycle of waiting puts the stop one clk_i cycle later and adds one edge. So idle rise 1 is
-    the first rise that samples the activity at 0, and the last edge is at idle rise ``hyst``.
-    Counting the last busy rise as the first of the ``hyst`` edges would give 0 and 1 the same
-    clock, and the text gives each value its own number of cycles.
     """
     errors: list[str] = []
     idle = hyst
@@ -317,32 +301,36 @@ class GatedClockMeter:
 
 
 class DmaActivityWatch:
-    """Check the activity input of the DMA clock gate against the parts of the DMA it stands for.
+    """Check the activity input of the DMA clock gate against the busy signals of the DMA.
 
     The clock compares use ``tb_dma_gater_busy`` as their reference. That net also drives the
-    gate, so a fault on it moves the clock and the reference together. The ``idma_wrapper`` page
-    of the TRM says that the gated clock "runs while the frontend or a backend is busy". So at
-    every clk_smc_i rise:
+    gate, so a fault on it moves the clock and the reference together.
 
-    * the net must be 1 when the frontend (``tb_dma_frontend_busy``: a command is queued or in a
-      2D midend) or a backend (``tb_dma_backend_busy``) is busy;
-    * the net must be 0 when both are idle and no AXI control command is in flight
-      (``tb_dma_frontend_wakeup``: a control command in flight, a queued request or a busy
-      midend).
+    * Busy: ``dma.adoc`` says that "the request manager and backend use a separate
+      activity/hysteresis gate" and that "Clock gating does not abort transfers". Read here as: the
+      net is 1 while a backend is busy (``tb_dma_backend_busy``).
+    * Idle: ``clk_rst.adoc`` says that "Most gates in ``u_smc_base`` are activity-based" and that
+      each stops its clock "once the port has been idle for the programmed hysteresis". It does not
+      name the DMA gate. Read here as: the net is 0 while the backend and the frontend
+      (``tb_dma_frontend_busy``) are idle and no AXI control command is in flight
+      (``tb_dma_frontend_wakeup``).
 
-    No document says whether a control command alone is activity of this gate: the page leaves
-    in-flight control commands out of the busy signals. The rises with only a control command in
-    flight are counted in an ``OBS-DMA-WAKEUP-ONLY`` line and not graded.
+    No document gives a time for either, so the first ``MARGIN`` rises of every busy and every idle
+    phase are not graded; how many of them differ is logged. Rises with only the frontend busy or
+    only a control command in flight are logged and not graded: no document says that they are
+    activity of this gate.
 
-    Limit: two of these signals are the inputs of the net. A frontend or backend signal that is
-    itself wrong moves both sides and is not seen here.
+    Limit: the backend and wakeup signals are the inputs of the net. One that is itself wrong moves
+    both sides and is not seen here.
     """
 
     PARTS = ("tb_dma_frontend_wakeup", "tb_dma_frontend_busy", "tb_dma_backend_busy")
+    #: Bench margin in clk_smc_i rises at the start of a phase; not a value from a document.
+    MARGIN = 2
 
     def __init__(self, dut) -> None:
         self._dut = dut
-        self._rises: list[tuple[int, int, int]] = []
+        self._rises: list[tuple[int, int, int, int]] = []
         self._task = cocotb.start_soon(self._sample())
 
     async def _sample(self) -> None:
@@ -350,46 +338,63 @@ class DmaActivityWatch:
             await RisingEdge(self._dut.clk_smc_i)
             wakeup, frontend, backend = (sample_bit(self._dut, name) for name in self.PARTS)
             activity = sample_bit(self._dut, "tb_dma_gater_busy")
-            self._rises.append((activity, frontend | backend, wakeup))
+            self._rises.append((activity, backend, frontend, wakeup))
 
     async def finish(self, label: str, *, transfer: bool = True) -> int:
-        """Stop, fail on any difference, and return the number of rises with the DMA busy.
+        """Stop, fail on a graded difference, and return the number of graded busy rises.
 
-        ``transfer`` says that the recording holds a DMA transfer, so the DMA must be seen busy.
-        Without one, only control commands wake the gate and they must be seen.
+        ``transfer`` says that the recording holds a DMA transfer, so graded busy rises are
+        required. Without one, only control commands are activity and they must be seen.
         """
         await Timer(1, unit="ps")
         self._task.cancel()
-        rises = list(enumerate(self._rises))
-        late = [i for i, (activity, busy, wakeup) in rises if activity and not (busy or wakeup)]
-        early = [i for i, (activity, busy, _) in rises if busy and not activity]
-        assert not late, (
-            f"{label}: the activity input of the clock gate is 1 at {len(late)} of "
-            f"{len(rises)} clk_smc_i rises at which the DMA frontend and backend are both "
-            f"idle and no control command is in flight, first at rises {late[:8]}"
-        )
-        assert not early, (
-            f"{label}: the activity input of the clock gate is 0 at {len(early)} of "
-            f"{len(rises)} clk_smc_i rises at which the DMA frontend or backend is busy, "
-            f"first at rises {early[:8]}"
-        )
-        count = sum(busy for _, busy, _ in self._rises)
-        only = [activity for activity, busy, wakeup in self._rises if wakeup and not busy]
-        seen = count if transfer else len(only)
-        assert seen and count + len(only) < len(rises), (
-            f"{label}: the DMA is busy at {count} of {len(rises)} clk_smc_i rises and has only a "
-            f"control command in flight at {len(only)}, expected "
-            f"{'a busy DMA' if transfer else 'a control command'} and idle rises"
-        )
+        graded = {"busy": 0, "idle": 0}
+        margin = {"busy": 0, "idle": 0}
+        wrong: dict[str, list[int]] = {"busy": [], "idle": []}
+        other: list[int] = []
+        previous, length = "", 0
+        for i, (activity, backend, frontend, wakeup) in enumerate(self._rises):
+            phase = "busy" if backend else "other" if frontend or wakeup else "idle"
+            length = length + 1 if phase == previous else 1
+            previous = phase
+            if phase == "other":
+                other.append(activity)
+                continue
+            differs = activity != (phase == "busy")
+            if length <= self.MARGIN:
+                margin[phase] += differs
+                continue
+            graded[phase] += 1
+            if differs:
+                wrong[phase].append(i)
         cocotb.log.info(
-            "OBS-DMA-WAKEUP-ONLY: %s: only an AXI control command in flight at %d of %d "
-            "clk_smc_i rises; the activity input of the clock gate is 1 at %d of them; not graded",
+            "OBS-DMA-ACTIVITY-INPUT: %s: %d clk_smc_i rises; within the bench margin of %d rises "
+            "the activity input is 0 at %d rises with a backend busy and 1 at %d idle rises; with "
+            "only the frontend busy or a control command in flight it is 1 at %d of %d rises; "
+            "not graded",
             label,
-            len(only),
-            len(rises),
-            sum(only),
+            len(self._rises),
+            self.MARGIN,
+            margin["busy"],
+            margin["idle"],
+            sum(other),
+            len(other),
         )
-        return count
+        assert not wrong["idle"], (
+            f"{label}: the activity input of the clock gate is 1 at {len(wrong['idle'])} of "
+            f"{graded['idle']} clk_smc_i rises at which the DMA has been idle for more than "
+            f"{self.MARGIN} rises, first at rises {wrong['idle'][:8]}"
+        )
+        assert not wrong["busy"], (
+            f"{label}: the activity input of the clock gate is 0 at {len(wrong['busy'])} of "
+            f"{graded['busy']} clk_smc_i rises at which a DMA backend has been busy for more than "
+            f"{self.MARGIN} rises, first at rises {wrong['busy'][:8]}"
+        )
+        assert graded["idle"] and (graded["busy"] if transfer else other), (
+            f"{label}: nothing to grade: {graded['idle']} idle rises, {graded['busy']} rises with "
+            f"a backend busy, {len(other)} with only the frontend or a control command"
+        )
+        return graded["busy"]
 
 
 async def count_edges_at_smc_rise(

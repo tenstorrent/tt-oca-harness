@@ -18,12 +18,8 @@ Every other leaf reaches the `*_FIFO_ERROR` bits through `INTR_TEST`. Here
 the fault is real, on the controller TX (FMT) FIFO of I2C0:
 
 * **Parity.** With the controller disabled one format entry is queued, so it
-  stays at the head. The stored entry must be the queued data with its odd
-  parity bit: the `prim_fifo_sync_parity` page of the TRM (RTL Modules
-  Reference, which the build generates from the module header) says that
-  `SECURE` "stores an odd parity bit with each entry and checks it on read",
-  and `i2c_core` sets `SECURE` on its four FIFOs. That bit is then flipped by a
-  deposit into the published storage
+  stays at the head. The stored parity bit of that entry is flipped by a
+  deposit into the published `prim_fifo_sync_parity` storage
   (`tb/smc_public_scope.vlt`); the entry's data bits are untouched, and only
   that slot is read, since the entry array has no reset and the other slots
   are X on a four-state simulator. `tb_i2c_intg_err[0]`,
@@ -127,9 +123,8 @@ FMT_FIFO_WPTR_COPY = (
     f"{_I2C0_CORE}.u_controller_tx_fifo.gen_normal_fifo.u_fifo_cnt"
     ".gen_secure_ptrs.u_wptr.gen_cnts[1].u_cnt_flop.q_o"
 )
-# One entry is the FDATA fields up to NAKOK plus the odd-parity bit. The page
-# of the FIFO does not say where in the entry that bit is; the bench deposits
-# and reads it above the data.
+# One entry is the FDATA fields up to NAKOK plus the odd-parity bit stored
+# above them.
 ENTRY_WIDTH = _field_mask(_I2C_H, "I2C__FDATA__NAKOK_bp") + 1
 ENTRY_BITS = ENTRY_WIDTH + 1
 
@@ -146,7 +141,6 @@ _POLL_CYCLES = 50
 
 
 def _odd_parity(data: int, width: int) -> int:
-    """The bit that makes the number of ones in ``data`` and the bit together odd."""
     return 1 ^ (bin(data & ((1 << width) - 1)).count("1") & 1)
 
 
@@ -258,7 +252,7 @@ class smc_i2c_fifo_integrity_fault_test_seq(SmcCsrSeq):
         await hold_level(self._irq0, 0, _HOLD, f"{label}: tb_i2c_irq[0] with INTR_ENABLE clear")
         self.irq_with_enable_clear = self._irq0()
         cocotb.log.info(
-            "CHK-I2C-FIFO-INTG-REAL: parity: the stored odd-parity bit of the queued FMT entry "
+            "CHK-I2C-FIFO-INTG-REAL: parity: one stored parity bit of the queued FMT entry "
             "flipped at %s bit %d; tb_i2c_intg_err=0x%x (I2C0 only), tb_ras_i2c_intg_err=1 and "
             "INTR_STATE.CONTROLLER_TX_FIFO_ERROR=1 with INTR_ENABLE=0, tb_i2c_irq[0] held 0 for "
             "%d clk_periph cycles: the error output is independent of INTR_ENABLE",
@@ -382,8 +376,8 @@ class smc_i2c_fifo_integrity_fault_test_seq(SmcCsrSeq):
         await hold_level(self._ras, 0, _HOLD, f"{label}: tb_ras_i2c_intg_err after FMTRST")
         cocotb.log.info(
             "CHK-I2C-FIFO-INTG-REAL: pointer clear: FIFO_CTRL.FMTRST returned the pointer copy "
-            "to its value before the flip, 0x%x, tb_i2c_intg_err[0]=0, tb_ras_i2c_intg_err=0 and a W1C leaves the status "
-            "bit clear: the pointer error holds until the FIFO is cleared",
+            "to its value before the flip, 0x%x, tb_i2c_intg_err[0]=0, tb_ras_i2c_intg_err=0 and a "
+            "W1C leaves the status bit clear: the pointer error holds until the FIFO is cleared",
             restored,
         )
 

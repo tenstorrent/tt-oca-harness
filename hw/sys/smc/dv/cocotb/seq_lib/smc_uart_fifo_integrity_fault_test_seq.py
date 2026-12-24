@@ -16,16 +16,11 @@ four as `uart_intg_err`, a level that ignores the interrupt enables.
 Every other leaf reaches ID 7 through `ITR.TFEI`. Here the fault is real:
 
 * **Parity.** With the transmitter disabled (divisor 0) one character is
-  queued in the TX FIFO, so its entry stays at the head. The stored entry must
-  be the character with its odd parity bit: the `prim_fifo_sync_parity` page of
-  the TRM (RTL Modules Reference, which the build generates from the module
-  header) says that `SECURE` "stores an odd parity bit with each entry and
-  checks it on read", and `uart_core` sets `SECURE` on both FIFOs. That bit is
-  then flipped by a deposit into the published storage
-  (`tb/smc_public_scope.vlt`); the
-  character's own bits are untouched; only that slot is read, since the
-  entry array has no reset and the other slots are X on a four-state
-  simulator.
+  queued in the TX FIFO, so its entry stays at the head. The stored parity bit
+  of that entry is flipped by a deposit into the published
+  `prim_fifo_sync_parity` storage (`tb/smc_public_scope.vlt`); the entry's
+  data bits are untouched; only that slot is read, since the entry array has
+  no reset and the other slots are X on a four-state simulator.
   `tb_uart_err_raw[0]` (`uart_err_o` of UART0) and `tb_ras_uart_intg_err`
   must rise, and so must `tb_uart_irq_combined[0]` (peripheral interrupt 18),
   held low before the fault, while `IER.EFEI` is still clear, since the SMC
@@ -130,9 +125,7 @@ TX_FIFO_RPTR_COPY = (
     f"{_UART0_CORE}.u_uart_txfifo.gen_normal_fifo.u_fifo_cnt"
     ".gen_secure_ptrs.u_rptr.gen_cnts[1].u_cnt_flop.q_o"
 )
-# One entry is the THR character plus the odd-parity bit. The page of the FIFO
-# does not say where in the entry that bit is; the bench deposits and reads it
-# above the character.
+# One entry is the THR character plus the odd-parity bit stored above it.
 ENTRY_WIDTH = _field_mask(_UART_WO_H, "UART_16550_MAIN_WO__THR__DATA_bw")
 ENTRY_BITS = ENTRY_WIDTH + 1
 CHARACTER = 0xA5
@@ -151,7 +144,6 @@ _RESET_SETTLE = 32
 
 
 def _odd_parity(data: int, width: int) -> int:
-    """The bit that makes the number of ones in ``data`` and the bit together odd."""
     return 1 ^ (bin(data & ((1 << width) - 1)).count("1") & 1)
 
 
@@ -299,7 +291,7 @@ class smc_uart_fifo_integrity_fault_test_seq(SmcCsrSeq):
         assert err == 1, f"{label}: tb_uart_err_raw=0x{err:x}, only UART0 carries the fault"
         await wait_level(self._ras, 1, _ERR_BOUND, f"{label}: tb_ras_uart_intg_err")
         cocotb.log.info(
-            "CHK-UART-FIFO-INTG-REAL: parity: the stored odd-parity bit of the queued TX entry "
+            "CHK-UART-FIFO-INTG-REAL: parity: one stored parity bit of the queued TX entry "
             "flipped at %s bit %d; tb_uart_err_raw=0x%x (UART0 err_o high, the other three "
             "low) and tb_ras_uart_intg_err=1 within %d cycles",
             TX_FIFO_STORAGE,
