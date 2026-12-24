@@ -889,7 +889,7 @@ Response faults on warm `SCRATCH_3_` (seed 1): the register answers SLVERR to it
 
 *Evidence*: each probe that answers a code or read word other than the stated one, or times out, logs `CHK-DEADSPACE-REFUSE FAIL [anchor]` or `[rand]` with the reason; each probe that moves a live register, cannot re-read one, or reads back a live value logs `CHK-DEADSPACE-NO-ALIAS FAIL [anchor]` or `[rand]`. After the probe loop each checker logs its own verdict: a `CHK-DEADSPACE-REFUSE FAIL` summary that counts the accepted and the wrong-code probes, and a `CHK-DEADSPACE-NO-ALIAS FAIL` summary that counts the no-alias lines and the probes that moved a live register, or the PASS line of each (`CHK-DEADSPACE-NO-ALIAS PASS: no allocated register moved across any probe; no read in the TRNG window returned a live value; other windows graded on the stated word (CHK-DEADSPACE-REFUSE)`). Each cell-pass probe logs `CHK-DEADSPACE-NO-ALIAS PASS: <window> <r\|w> 0x<addr> resp=<code> rdata=0x<v>\|n/a (cell\|graded window) no live register moved`, and a TRNG-window read adds ` and the read returned no live value`. A probe that only aliases fails CHK-DEADSPACE-NO-ALIAS alone. The leaf then raises once if either failed.
 
-*Negative controls*: each check in the table fails on a planted fault on VCS. The CHK-CI rows plant the fault in a copy of the test; the other rows change the design. Each row gives the fault and the check's FAIL line shortened to its key values (the check is in the first column; hex values without leading zeros). No planted fault is recorded for CHK-CI-WFIRST, CHK-CI-NARROW-DEAD, CHK-CI-NARROW-TRNG, CHK-CI-COMPLETE, CHK-CI-WSTRB-FULL, CHK-CI-WSTRB, CHK-CI-ID, CHK-CI-ATTR and CHK-CI-WIDE-NONMOD. CTRL-DEADSPACE-RAND, CTRL-TRNG-RSP-DRIVE, CTRL-TRNG-RSP-OFF, CTRL-TRNG-ALIAS-ARMED and the CTRL-CI lines guard the bench's own stimulus and responder: a broken bench fails them, not a broken DUT, so they take no fault row. The INFO lines grade nothing.
+*Negative controls*: each check in the table fails on a planted fault on VCS. The CHK-CI rows plant the fault in a copy of the test; the other rows change the design. Each row gives the fault and the check's FAIL line shortened to its key values (the check is in the first column; hex values without leading zeros). No planted fault is recorded for CHK-CI-WFIRST, CHK-CI-NARROW-TRNG, CHK-CI-COMPLETE, CHK-CI-WSTRB-FULL, CHK-CI-WSTRB and CHK-CI-WIDE-NONMOD. CTRL-DEADSPACE-RAND, CTRL-TRNG-RSP-DRIVE, CTRL-TRNG-RSP-OFF, CTRL-TRNG-ALIAS-ARMED and the CTRL-CI lines guard the bench's own stimulus and responder: a broken bench fails them, not a broken DUT, so they take no fault row. The INFO lines grade nothing.
 
 [cols="3,6,5",options="header"]
 |===
@@ -984,6 +984,18 @@ Response faults on warm `SCRATCH_3_` (seed 1): the register answers SLVERR to it
 |CHK-CI-NARROW-DEAD-DATA
 |Bit 0 of the data of the first graded ABR read is inverted before the compare. The FAIL line is formatted before the fault, so it shows the word that the design returned.
 |`abr r 0x1094c649 size=0 resp=2 rdata=0xab expected 0xab`
+
+|CHK-CI-ATTR, write that lands
+|Before the read-back of the AES register, two writes store the inverted value of the bit that the graded write sets, as a write that never lands would leave it.
+|`aes w 0x10910078 size=2 id=0 prot=0b111 cache=0xe lock=0x1 qos=0xf region=0x6 wdata=0x0 resp=0 did not land: readback aes-landed r 0x10910078 size=2 id=0 resp=0 rdata=0x1`
+
+|CHK-CI-NARROW-DEAD
+|Between the narrow accesses and the register compare, a write stores the last narrow write data in the AES register that the dead word would alias.
+|`aes m_axi narrow aes changed live register(s) +0x7c:0x1->0x0`
+
+|CHK-CI-ID
+|Between the ID walk and the register compare, a write stores the data of a dead-span write in the lifecycle register that the dead word would alias.
+|`lifecycle LSU id lifecycle changed live register(s) +0x8:0x0->0xffffffff`
 
 |CHK-TRNG-SPLIT-WR, port shape
 |After the first TRNG port response that is not DECERR, the second port write of a 64-bit write split for the TRNG AXI-Lite port is accepted and answered OKAY on the SEP side and never reaches the port (`sep_crypto_axi_interconnect.sv`).
@@ -2999,7 +3011,7 @@ The open tests keep the rest. Functional coverage: `sep_filter_match_cg` (`cp_fa
 
 *Scope limit*: The leaf grades the cells that Test Coverage lists, and the open tests named there keep every other cell. It does not grade the Forwarded rows (AP, STEE) or the adopter-defined cells (TRNG, SEP External), except the TRNG window with no TRNG fitted and the forwarding of SEP External accesses in the target attribute leg; the response of a SEP External access is logged. It does not grade the response of a burst to a register region outside the crypto region and the SPI host extent, because the specification states none; of the SPI crossing burst it grades the class of each past beat and logs the code. It does not grade an AxSIZE 3 access except the response of the entropy source straddle cell (CHK-ROW-SIZE3) and the cells of CHK-ROW-WIDTH; every AxSIZE 3 access is logged (`INFO-ROW-SIZE3 LOG: row=<row> kind=<kind> dir=<R\|W> size=3 resp=<code> rdata=0x<v> graded=<0\|1>[ chk=<check>]`). The LSU response of a cell that the SEP CPU does not see as an error is not graded. The live-word cell is a read. An in-extent write is made only at the reference registers, the hole neighbours, the burst control registers and the Key Manager mailbox `SEP_IRQ_ENABLE` of the baseline control. The LSU single read that completes SLVERR at the HMAC CSR and FIFO gap, the KMAC gap and the OTBN CSR and IMEM gap stays with `sep_irq_ip_to_aggregator_test`; this leaf grades only the new hole cells. Outside CHK-ROW-WIDTH and the target legs, it does not grade the response of a 1-byte or 2-byte SI access to a Reserved, Past Extent or Hole cell (INFO-ROW-NARROW), because the memory map states these cells for a 32-bit access only.
 
-*Negative controls*: each DUT checker fails on a planted fault on VCS (2026-12-13), in five runs: run B repeats the rows whose check run A did not reach, runs C and D hold the faults of the hole-neighbour, live-word, burst, baseline, `FEAT_CTRL` and AxSIZE 3 write compares, and run E holds the `FEAT_CTRL` fault again for the lifecycle-controller live word. Each row gives the fault, the run and the check's FAIL line shortened to its key values (the check is in the first column; hex values without leading zeros). The stimulus and reach controls (CTRL-ROW-RAND, CTRL-ROW-SPI-DEEP-BURST, CTRL-REG-SUBWORD-SHAPE, CTRL-OTBN-CRC-LIVE, CTRL-OTBN-SUBWORD-TL, CTRL-ROW-ATTR, CTRL-ROW-NARROW, CTRL-ROW-FILTER-RANGE) prove that the stimulus reached its cell; a broken bench fails them, not a broken DUT, so they take no fault row; CTRL-REG-SUBWORD-LAND has one because a DUT that drops the strobed byte fails it, and CTRL-ROW-SIZE3 has one because a block that refuses an AxSIZE 3 access to a hole word fails it.
+*Negative controls*: each DUT checker in the table fails on a planted fault on VCS; the other DUT checkers have no planted fault in this table. The faults of runs A to E change the design (2026-12-13), and those of run F change the response or the data in a copy of the test (2026-12-24). Run B repeats the rows whose check run A did not reach, runs C and D hold the faults of the hole-neighbour, live-word, burst, baseline, `FEAT_CTRL` and AxSIZE 3 write compares, and run E holds the `FEAT_CTRL` fault again for the lifecycle-controller live word. Each row gives the fault, the run and the check's FAIL line shortened to its key values (the check is in the first column; hex values without leading zeros). The stimulus and reach controls (CTRL-ROW-RAND, CTRL-ROW-SPI-DEEP-BURST, CTRL-REG-SUBWORD-SHAPE, CTRL-OTBN-CRC-LIVE, CTRL-OTBN-SUBWORD-TL, CTRL-ROW-ATTR, CTRL-ROW-NARROW, CTRL-ROW-FILTER-RANGE) prove that the stimulus reached its cell; a broken bench fails them, not a broken DUT, so they take no fault row; CTRL-REG-SUBWORD-LAND has one because a DUT that drops the strobed byte fails it, and CTRL-ROW-SIZE3 has one because a block that refuses an AxSIZE 3 access to a hole word fails it.
 
 [cols="3,6,1,5",options="header"]
 |===
@@ -3142,6 +3154,41 @@ The open tests keep the rest. Functional coverage: `sep_filter_match_cg` (`cp_fa
 |An SI read of either word of the lifecycle controller `FEAT_CTRL` (`0x10918000`) goes to the word 8 bytes above it (`sep.sv`, ahead of the inbound probe).
 |C
 |`target=lc_feat_ctrl addr=0x10918000 lsu_rb=0x0 si_resp=OKAY,OKAY si_rdata=0x0 ext_ar=0 expect=0xf000000000000000,ext_ar=2`
+
+|CHK-ROW-WIDTH, reset controller
+|The response code of a 1-byte access past the last register is replaced by OKAY before the compare.
+|F
+|`row=reset_ctrl kind=past init=LSU dir=W size=0 addr=0x10803370 resp=OKAY rdata=na expect=SLVERR`
+
+|CHK-ROW-WIDTH, register window
+|The response code of an AxSIZE 3 read past the DMA register window is replaced by OKAY before the compare.
+|F
+|`row=dma kind=past init=SI dir=R size=3 addr=0x108006e0 resp=OKAY rdata=0xbadcab1ebadcab1e expect=SLVERR`
+
+|CHK-ROW-WIDTH, ABR hole
+|The response code of an AxSIZE 3 access to an ABR hole is replaced by SLVERR before the compare.
+|F
+|`row=abr kind=hole init=SI dir=R size=3 addr=0x10943f90 resp=SLVERR rdata=0x0 expect=OKAY`
+
+|CHK-REG-SUBWORD-BRIDGE
+|The write response of a sub-word write to HMAC `INTR_ENABLE` is replaced by OKAY before the compare.
+|F
+|`target=hmac_intr_enable addr=0x10911005 size=0 rd_resp=OKAY wr_resp=OKAY expect=OKAY/SLVERR`
+
+|CHK-ROW-ATTR-WRITE
+|The write response of the `CSID` write with drawn attributes is replaced by SLVERR before the compare.
+|F
+|`row=spi_host reg=CSID addr=0x10b0001c ... bresp=SLVERR wdata=0x8568c562 before=0x7a973a9d readback=0x8568c562 expect=OKAY/0x8568c562`
+
+|CHK-ROW-LSU-ID
+|The response code of an LSU write to the entropy pool is replaced by OKAY before the compare.
+|F
+|`row=pool dir=W size=2 addr=0x10950018 axid=1 resp_id=1 resp=OKAY expect_resp=SLVERR`
+
+|CHK-ROW-EXT-SHIM
+|The response code of an SI access to an eFuse shim register is replaced by SLVERR before the compare.
+|F
+|`dir=W addr=0x20000000 id=0x27 ... wdata=0x21 before=0x20 si_rdata=na lsu_after=0x21 resp=SLVERR expect=OKAY/0x21 field_mask=0xffffffff`
 
 |CTRL-ROW-SIZE3, write leg
 |The entropy source answers B SLVERR to an AxSIZE 3 write to a hole word; the straddle write still answers SLVERR.
