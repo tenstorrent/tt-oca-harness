@@ -1109,7 +1109,7 @@ uncore reset pulse.
 |`smc_gpio_data_ctrl_field_test` |3 |Each software-writable DATA_CTRL field of one idle GPIO instance driven on its own, with the pad's output enable measured after every write: 0, or the PWM[1] idle drive while `lsio_select` is set.
 |`smc_alias_remap_region_attrs_test` |3 |One alias-remap region marked cacheable and valid over an empty window, with both bits held across a write of the other half of the register.
 |`smc_cpuif_handshake_test` |3 |Every register block's AXI-Lite front end driven with outstanding, W-first and backpressured traffic on a side-effect-free probe register.
-|`smc_cpuif_external_stall_test` |3 |Requests presented to each register block while one of its external registers is still pending.
+|`smc_cpuif_external_stall_test` |3 |A read and a write of an ordinary register of each block outstanding together with a read of one of its external registers, each answered with the data and response of its register; the two data values differ on every block but the reset unit, whose external register is also the ordinary one.
 |`smc_cpuif_wrong_direction_test` |3 |Writes at read-only registers, reads of write-only ones and reads of the unread, held to the generated block's contract.
 |`smc_filter_field_sweep_test` |2 |Per-filter 3-field sweep x 4 entries x 2 dirs.
 |`smc_filter_multi_entry_test` |2 |Filter 16 inbound + 16 outbound CONFIG sweep.
@@ -2068,8 +2068,8 @@ SEP_IN and SYS_IN shape leaves establish.
 |`smc_jtag_axi_addr_bits_test` |3 |JTAG AXI address bits above the map leave on the output port intact; bit 27 falls after a CLINT-address read sets it.
 |`smc_i2c_window_landing_test` |3 |Aim I2C0 `CTRL` writes, and a second timeout, at I2C clocks where a bus-monitor or target decision
 rests on a one- or two-clock condition. No other leaf times a register write to the I2C clock.
-|`smc_uart_window_landing_test` |3 |Place UART0 register writes on the clock the transmit FIFO empties and on the clock the receive
-timeout fires. No other leaf times a register write to the UART clock.
+|`smc_uart_window_landing_test` |3 |Sweep UART0 register writes across the transmit FIFO running empty and across the receive
+timeout, from before each event to after it. No other leaf times a register write to the UART clock.
 |`smc_fw_i3c5_csr_access_test` |3 |The SMC CPU reads `HCI_VERSION` and `HC_CONTROL` in the CSR window of I3C instance 5 and sets and
 restores `HC_CONTROL.BUS_ENABLE`; the accesses are counted at the I3C cores' CSR ports.
 |===
@@ -16356,14 +16356,19 @@ JTAG accesses issued; print `CHK-RAND-OUT-DEEP` and `CHK-RAND-OUT-OTHER-PORTS-DE
 . Four responder profiles (delay 1 to 8, delay 32 to 64, AW and AR stall 16, delay 0 to 64 with
 depth 8), each a JTAG group of 12 writes and 12 reads at OUT2; require the AW and AR address sets
 at the responder to equal the sets issued, the counters to advance by 12 and 12, the stall profile
-to have held AWREADY and ARREADY low with a request valid, and each delay profile's shortest
-AW-to-B and AR-to-RLAST at the responder to be at least its fewest delay cycles; print
+to have held AWREADY and ARREADY low with a request valid, and the shortest AW-to-B and AR-to-RLAST
+at the responder under the first two profiles to be at least their fewest delay cycles; under the
+last profile, whose first drawn delay is 56 to 64 and whose second is 0 to 8 on another ID, require,
+in each direction, the longest one to be at least the largest delay drawn, more than one request
+outstanding, and at least one response to overtake an earlier request of another ID; print
 `CHK-RAND-RESP-TIMING`.
 . Error injection. Point: the SYS_OUT responder (`inject_error`), with `allow_slverr` and
 `allow_decerr` set on the output monitor. Kind: three rounds of one-shot SLVERR and DECERR
 injections on a JTAG write and on a read with `capture_resp_id`, each followed by an ordinary
 write-then-read; a JTAG group of 24 with a seeded third injected; the same under delay, ready stall
-and reorder with 12 local accesses outstanding on each of SYS_IN and SEP_IN. Expected response: the
+and reorder with 12 local accesses outstanding on each of SYS_IN and SEP_IN, for which the longest
+response, the outstanding requests and the overtaking are required as in step 10 and AWREADY and
+ARREADY to have been held low with a request valid. Expected response: the
 response ID and the injected code of each one-shot at the JTAG port, the injected code on each
 injected group member and OKAY on the others, the monitor tally equal to the injected codes, the
 ordinary pairs OKAY with the word written and every local access OKAY; print
@@ -16412,15 +16417,19 @@ the JTAG group still returned its own words and IDs.
 |`CHK-RAND-RESP-TIMING` |Under the four responder profiles all 96 JTAG accesses completed within the
 guard, per AxID the B count and returned words match the requests, the AW and AR address sets at
 the responder equal the sets issued, the counters advanced by 24 per profile, the stall profile
-held AWREADY and ARREADY low with a request valid, and each delay profile's shortest AW-to-B and
-AR-to-RLAST at the responder is at least its fewest delay cycles; the response order is printed,
-not asserted.
+held AWREADY and ARREADY low with a request valid, and the shortest AW-to-B and AR-to-RLAST at the
+responder under delay 1 to 8 and 32 to 64 is at least the fewest delay cycles. Under delay 0 to 64
+the longest one in each direction is at least the largest delay drawn, and in each direction more
+than one request is outstanding and a response overtakes an earlier request of another ID. The
+response order at the JTAG port is printed, not asserted.
 |`CHK-RAND-RESP-ERRORS-ECHO` |The 12 one-shot injections and the injected third of the group of 24
 each completed at the JTAG port with its own ID and the injected code, the other members of the
 group answered OKAY, the responder monitor counted exactly the injected codes, and each ordinary
 write-then-read after an injection answered OKAY with the word written.
 |`CHK-RAND-RESP-COMBINED` |With delay, ready stall, reorder and injected errors on the JTAG group of
-24, all 24 SYS_IN and SEP_IN local accesses answered OKAY at their own port with the golden word of
+24, each measured at the responder during the group (longest response against the largest delay,
+READY held low with a request valid, outstanding requests above 1, a response overtaking an earlier
+request), all 24 SYS_IN and SEP_IN local accesses answered OKAY at their own port with the golden word of
 their own address, every JTAG access completed with its own ID and the code the responder
 returned, and every OKAY JTAG read word equals the responder word of its address.
 |`CHK-NONVAC` |The step stamps S1 to S12 are in increasing time order, the eleven checker lines
@@ -21740,7 +21749,9 @@ draws nothing from the seed.
 
 *Test Coverage*:
 
-* One zero operation on the LIVE gaters: Zeroer busy ungates the AXI clock within a cycle, a register access ungates the register clock within its bound, the idle register clock shows no edge once the gate-off latency has elapsed, and every bounded wait on the gate-off, busy, done and re-gate path completes inside its ceiling.
+* One zero operation on the LIVE gaters: Zeroer busy ungates the AXI clock within a cycle, and a register access ungates the register clock within its bound. The idle register clock and the AXI clock with `zeroer_busy_o` low show no edge in a 16-cycle window right before the operation and in one after it (`zeroer.adoc`, clock gating control table).
+* From the first register write of the operation to the end of the last idle window the AXI clock is also sampled on every `clk_smc` edge. Until busy rises it is off on every edge that has `zeroer_busy_o` low on it and on the edge before. After busy falls it is off from the second edge on. The table states when the clock runs and gives no stop latency; the one edge in between is the bench's allowance for a registered gate enable, and its sample is logged and not graded.
+* Every bounded wait on the gate-off, busy, done and re-gate path completes inside its ceiling.
 
 *Test Procedure*:
 
@@ -21752,11 +21763,11 @@ Drive `smc_cg_zeroer_activity_bringup_test_seq`. Each checker below is a named c
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-BUSY-UNGATES-AXI-CLK` |Zeroer activity re-enables the gated AXI clock within one cycle of busy and the clock toggles on every cycle of the post-resume window; a late resume or a missing edge fails
+|`CHK-BUSY-UNGATES-AXI-CLK` |Zeroer activity re-enables the gated AXI clock within one cycle of busy and the clock toggles on every cycle of the post-resume window; the same probe shows 4 of 4 enabled samples with the gate disabled and 0 of 16 with busy low before and after the operation. From the first register write until busy rises the clock is off on every edge with busy low on it and on the edge before, and after busy falls it is off from the second edge on; the first edge after the fall is a bench allowance, since the document gives no stop latency. A late resume, a missing edge or a clock running on one of the graded idle edges fails
 |`CHK-NONVAC` |Non-vacuity count in `smc_cg_zeroer_activity_bringup_test_seq.py`
-|`CHK-REG-ACCESS-UNGATES-REG-CLK` |A register access re-enables the gated register clock within the bound and the clock toggles for the access; a register clock still gated across the access fails
+|`CHK-REG-ACCESS-UNGATES-REG-CLK` |A register access re-enables the gated register clock within the bound and the clock toggles for the access; the clock shows 0 of 16 enabled samples right before the first write; a register clock still gated across the access fails
 |`CHK-REG-CLK-IDLE-GATED` |With `zeroer_cg_en`=1 and the zeroer idle the register clock shows zero toggles across the sample window once the gate-off latency has elapsed; any edge fails
-|`CHK-TIMEOUT-PATHS` |Every bounded wait on the proof path (gate-off, busy, done, re-gate) completed inside its ceiling, logged per window; an expired wait raises before the token
+|`CHK-TIMEOUT-PATHS` |Every bounded wait on the proof path (gate-off, busy, done, re-gate) completed inside its ceiling; the token prints the measured gate-off latency of both clocks before and after the operation and the operation length beside their bounds; an expired wait raises before the token
 |===
 
 
@@ -22849,7 +22860,7 @@ draws nothing from the seed.
 
 *Test Coverage*:
 
-* `_p2_extension` sweeps the pending-access-while-gated race across three cells (at the gate-off boundary with the gap to the access measured and bounded, long after gate, back-to-back across the gate boundary) after the base steps, whose evidence tokens are emitted unchanged. `register_activity` asserts on any AXI4-Lite access, and the specification gives no maximum wait for servicing a pending access, so the bound is the leaf's own declared bounded wait.
+* `_p2_extension` sweeps the pending-access-while-gated race across three cells (at the gate-off boundary with the gap to the access measured and bounded, long after gate, back-to-back across the gate boundary with the gap between the two accesses measured and bounded and `reg_clk` seen gated between them) after the base steps, whose evidence tokens are emitted unchanged. `register_activity` asserts on any AXI4-Lite access, and the specification gives no maximum wait for servicing a pending access, so the bound is the leaf's own declared bounded wait.
 
 *Test Procedure*:
 
@@ -22865,7 +22876,7 @@ Drive `smc_zeroer_regclk_cg_test_seq`. Each checker below is a named compare the
 |`CHK-NONVAC-P2` |Named compare in `smc_zeroer_regclk_cg_test_seq.py`; the run fails if it mismatches
 |`CHK-TIMEOUT-PATHS` |Named compare in `smc_zeroer_regclk_cg_test_seq.py`; the run fails if it mismatches
 |`CHK-ZEROER-REGCLK-ACCESS-COMPLETE` |Named compare in `smc_zeroer_regclk_cg_test_seq.py`; the run fails if it mismatches
-|`CHK-ZEROER-REGCLK-UNGATE` |Three pending-access cells each re-enable the register clock within the ungate bound. The first cell's write is issued on the clock sample that shows `reg_clk` gated after a wake read; the gap from that sample to the write's `bus_active` is measured in SMC cycles and bounded at 16, a bench bound on the frontdoor's issue latency that no specification states, kept below the 40 idle cycles of the long-after cell. The gap and the bound are in the token
+|`CHK-ZEROER-REGCLK-UNGATE` |Three pending-access cells each re-enable the register clock within the ungate bound. The first cell's write is issued on the clock sample that shows `reg_clk` gated after a wake read; the gap from that sample to the write's `bus_active` is measured in SMC cycles and bounded at 16, a bench bound on the frontdoor's issue latency that no specification states, kept below the 40 idle cycles of the long-after cell. The two writes of the back-to-back cell are separated by a measured gap from the first one's `bus_active` falling to the second one's rising, bounded at 32 SMC cycles, and `reg_clk` reads gated on the sample before the second `bus_active`; a wider gap, or no gating between the two, fails. The gaps and the bounds are in the token
 |`CHK-ZREG-ACTIVITY-ENABLE` |A register access re-enables the gated register clock within one cycle and the clock toggles on every cycle of the post-resume window; a late resume or a missing edge fails
 |`CHK-ZREG-DISABLE-CG` |With the Zeroer register clock gate disabled the clock toggles on every cycle of the observation window
 |`CHK-ZREG-GATE-OFF-IDLE` |With no register access, the register clock gates off within one cycle of the gate enable's own rising edge (`tb_zeroer_cg_en`, sampled by a task started before the enable write) and shows zero toggles across the idle observation window
@@ -22877,8 +22888,11 @@ Drive `smc_zeroer_regclk_cg_test_seq`. Each checker below is a named compare the
 
 *Scope limit*: The specification gives no maximum wait for servicing a pending register access, so
 the ungate bound is the leaf's own declared bounded wait; the gap from the gated sample to the write
-is bounded at 16 SMC cycles as a bench bound on the frontdoor's issue latency that no specification
-states.
+is bounded at 16 SMC cycles, and the gap between the two back-to-back writes at 32, as bench bounds
+on the frontdoor's latency that no specification states. `zeroer.adoc` gives the levels at which
+`reg_clk` runs and no latency, so the one-cycle limit on the idle gate-off and on the resume is a
+bench bound too.
+
 '''''
 
 [[sec-182-smc_clock_domain_connectivity_test]]
@@ -26421,7 +26435,7 @@ are testbench pins into the bound `smc_cpu_mem_dv` collateral, not product ports
 
 *Randomization*: RAND-REP; the seed draws the inject pin armed first (`tb_cpu_ecc_inject_sbe` or
 `tb_cpu_ecc_inject_dbe`, the other pin armed second while the fill is in flight), the arm point
-against the counted reads (before the boot release or after the first counted read), the fire count
+against the counted bank 0 reads (before the boot release or after the first counted read), the fire count
 at which the first pin is cleared (1 to 3) and whether four 8-byte SEP_IN reads of bank 0 through
 the SPM window join the hold half (those reads are stimulus of the hold half only, issued on the
 existing SEP_IN driver once the `RECOVERY` wait has counted the core's fetches past the clear, so
@@ -26439,7 +26453,7 @@ firmware tier; 3 seeds per regression (`reseed = 3`).
 *Test Coverage*:
 
 * ECC SBE/DBE inject hooks on scratch bank0.
-* DEFENDS: with inject armed, a real scratch bank0 read advances tb_cpu_ecc_inject_fire_count via DUT cpu_scratch0_inject_fire; clearing inject holds that counter while further scratch reads are still arriving. The claim is the contrast between those two halves of the run -- the hold on its own is true for every DUT state, because both inject pins are TB inputs and both are 0.
+* DEFENDS: with inject armed, a real scratch bank0 read advances tb_cpu_ecc_inject_fire_count via DUT cpu_scratch0_inject_fire; clearing inject holds that counter while further bank 0 reads are still arriving. Every read count of the leaf is the bank 0 counter of `tb_cpu_scratch_bank_read_count`, since a read of any other bank cannot fire the hook. The claim is the contrast between those two halves of the run -- the hold on its own is true for every DUT state, because both inject pins are TB inputs and both are 0.
 * DOES NOT DEFEND: Rocket ECC syndrome CSR / precise RAS recovery FW policy. Nor any DUT SECDED behaviour: the hook counts qualifying reads and corrupts no data -- there is no force on the macro response in this bench.
 
 *Test Procedure*:
@@ -26447,7 +26461,7 @@ firmware tier; 3 seeds per regression (`reseed = 3`).
 The inject pins arm a hook in the bound DV memory collateral that counts
 qualifying bank0 reads; the hook writes nothing into DUT state and forces no
 DUT signal. The claim is scored on the hook's own fire counter against the
-CPU's real scratch reads, so no DUT SECDED behaviour is claimed here -- the
+CPU's real bank 0 reads, so no DUT SECDED behaviour is claimed here -- the
 stored-codeword vehicles `smc_ecc_codeword_sec_test` and
 `smc_ecc_codeword_ded_test` carry that.
 
@@ -26459,9 +26473,9 @@ Drive `smc_ecc_fault_inject_test_seq`. Each checker below is a named compare the
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-ECC-INJECT` |Emitted only after three asserted compares on `tb_cpu_ecc_inject_fire_count`: it advanced while the drawn first pin was armed, up to the drawn clear count, held while both inject pins were clear across further scratch reads (and the drawn SEP_IN reads of bank 0), and advanced again while the second pin was armed (`smc_ecc_fault_inject_test_seq.py`); any of the three failing fails the run before the token
+|`CHK-ECC-INJECT` |Emitted only after three asserted compares on `tb_cpu_ecc_inject_fire_count`: it advanced while the drawn first pin was armed, up to the drawn clear count, held while both inject pins were clear across further bank 0 reads (and the drawn SEP_IN reads of bank 0), and advanced again while the second pin was armed (`smc_ecc_fault_inject_test_seq.py`); any of the three failing fails the run before the token
 |`CHK-ECC-INJECT-NO-DUT-SECDED` |Carries no compare of its own: a scope statement that this leaf proves the inject hook and its enable gating, not the DUT's SECDED detector, which `smc_ecc_codeword_corrupt_test` covers
-|`CHK-ECC-INJECT-RECOVERY` |Reports both halves of the contrast: the armed advance and the cleared hold, with the scratch-read counts they were taken over (the `RECOVERY` wait counts the core's fetches before any drawn SEP_IN read is issued), and whether the drawn SEP_IN reads of bank 0, issued afterwards with the fire count read across them (printed, not compared: with both inject pins at 0 it cannot move), were counted
+|`CHK-ECC-INJECT-RECOVERY` |Reports both halves of the contrast: the armed advance and the cleared hold, with the bank 0 read counts they were taken over (the `RECOVERY` wait counts the core's fetches before any drawn SEP_IN read is issued), and whether the drawn SEP_IN reads of bank 0, issued afterwards with the fire count read across them (printed, not compared: with both inject pins at 0 it cannot move), were counted
 |===
 
 
@@ -30748,7 +30762,8 @@ draws nothing from the seed.
   `dfx_ctrl_status.rdl` descriptions and `dfd.adoc` say these fields have no effect in the SMC.
 * With every no-effect field set, `cg_en`, `force_clk_en` and bit 0 of `xtrig_clk_halt_mask`
   (register bit 7), the fields with an effect, read 0.
-* After a cold reset `DEBUG_CTRL` reads 0, and after a write of all ones register bit 31, which
+* After a cold reset `DEBUG_CTRL` reads 0, and after a write of all ones every declared field reads
+  its ones (0x7FFFFFFF, the union of the generated field masks) while register bit 31, which
   no `DEBUG_CTRL` field covers in `dfx_ctrl_status.rdl`, reads 0 because no field stores it. The
   documents state no value for that bit, and the leaf requires 0; the `DEBUG_CTRL` storage leaf
   (card 450) writes the same bit and only prints the readback.
@@ -30778,7 +30793,8 @@ draws nothing from the seed.
 . Drive `rst_cold_ni` low, wait (bounded) for the powergood, cold and primary levels to show the
   assertion and require `tb_fuse_sense_done` to read 0; release `rst_cold_ni`, wait (bounded) for
   all resets to release and the fuse sense to finish; read `DEBUG_CTRL` and require 0; write
-  0xFFFFFFFF, read it back and require bit 31 to read 0; write 0 and compare.
+  0xFFFFFFFF, read it back and require every declared field set and bit 31 to read 0; write 0 and
+  compare.
 . Write every no-effect field again, sample `tb_cla_clock_stop` and `tb_cla_halt_clock_global` on
   256 consecutive rising edges of `clk_smc_i` and require both to stay 0.
 . Write 0, then issue the `DEBUG_BUS_MUX` 8-byte read and the `DEBUG_CTRL` `cg_en` write as one
@@ -30799,8 +30815,9 @@ draws nothing from the seed.
 value exactly with every other field 0; any other value fails it
 |`CHK-DEBUGCTRL-EFFECT-CLEAR` |With every no-effect field set, `DEBUG_CTRL` reads the written word
 and `cg_en`, `force_clk_en` and `xtrig_clk_halt_mask` bit 0 read 0; any of them reading 1 fails it
-|`CHK-DEBUGCTRL-RESET-BIT31` |`DEBUG_CTRL` reads 0 after the cold reset and register bit 31 reads
-0 after 0xFFFFFFFF is written; a non-zero reset read or bit 31 reading 1 fails it
+|`CHK-DEBUGCTRL-RESET-BIT31` |`DEBUG_CTRL` reads 0 after the cold reset and, after 0xFFFFFFFF is
+written, reads every declared field set and register bit 31 as 0; a non-zero reset read, a field bit
+that did not take the write or bit 31 reading 1 fails it
 |`CHK-DEBUGCTRL-NO-OBSERVABLE` |`tb_cla_clock_stop` and `tb_cla_halt_clock_global` stay 0 for 256
 `clk_smc_i` cycles with every no-effect field set; either probe rising fails it. The leg is
 measured: no positive control shows that either probe can rise
@@ -33431,6 +33448,8 @@ handshake).
   (`hw/sys/smc/doc/port_table.adoc`, port rows; `doc/integrator/src/smu-smc.adoc`, eFuse Interface).
 * The fuse reset is one term of the warm reset equation and holds warm reset until the fuse-control
   path releases it (`hw/sys/smc/doc/clk_rst.adoc`, reset sources table and reset equations).
+* Each cold reset restarts the fuse sense: `tb_fuse_sense_done` reads 0 between the assertion and the
+  sense done that the later compares are timed from.
 * With the boot gate held low the delayed fuse reset stays 0 through sense done and 64 further
   edges, while `STATUS.efuse_sense_done` reads 1 and then stays 1
   (`hw/ip/efuse/regs/efuse_interface_ctrl.rdl`).
@@ -33452,21 +33471,24 @@ handshake).
 . Collect 8 samples and require `tb_fuse_reset_n` and the boot gate to read 0 on all of them and
   sense done to be 1.
 . Run cold reset 1 (assert, check the reset state, wait for `rst_primary_smc_clk_no` low, release,
-  wait for the release), start the `STATUS` read stream, wait for sense done, collect 64 more edges,
+  wait for the release), start the `STATUS` read stream, wait for sense done, require
+  sense done to have read 0 on at least one edge since the assertion, collect 64 more edges,
   and require `tb_fuse_reset_n` and the boot gate to read 0 on every edge from the assertion to the
   end of that window. Stop the stream after a `STATUS` read of 1 and require every later read to
   be 1.
 . Set `tb_hold_ext_boot` to 0, wait up to 16 edges for the boot gate to read 1 and up to 2000 edges
   for `tb_fuse_reset_n` to rise; require it to read 0 from the edge before the write up to the rise
   and the rise to come at least 16 edges after the boot gate. Record the warm reset edge.
-. Run cold reset 2 with the boot gate still high, wait for sense done and for the rise of
+. Run cold reset 2 with the boot gate still high, wait for sense done, require it to have read 0
+  since the assertion, and wait for the rise of
   `tb_fuse_reset_n`; require the boot gate to read 1 from the release to the rise, the fuse reset to
   read 0 before it, the rise to come after sense done and at least 16 edges later; print the count
   next to the earlier one without comparing them.
 . Set `tb_hold_ext_boot` to 1, wait up to 16 edges for the boot gate to read 0, collect 64 edges
   with the boot gate low and record the levels of `tb_fuse_reset_n` and the first change edge.
 . Run cold reset 3 and require `tb_fuse_reset_n` to read 0 within 256 edges of the assertion and
-  on every edge until the release; wait for sense done, collect 32 quiet edges with the fuse reset
+  on every edge until the release; wait for sense done, require it to have read 0 since the
+  assertion, collect 32 quiet edges with the fuse reset
   and boot gate both 0, set `tb_hold_ext_boot` to 0 and wait for the boot gate to rise and then the
   fuse reset to rise; require the rise to be after both sense done and the boot gate and the fuse
   reset to read 0 before it.
@@ -33481,17 +33503,19 @@ handshake).
 |Checker |Description
 |`CHK-FRST-HELD-LOW` |`tb_fuse_reset_n` reads 0 on every sampled edge from the cold reset
 assertion through sense done and 64 further edges with the boot gate held low, and
-`STATUS.efuse_sense_done` reads 1 in that window and never returns to 0.
+`STATUS.efuse_sense_done` reads 1 in that window and never returns to 0. Sense done has to read 0
+between the assertion and that sense done.
 |`CHK-FRST-16-STAGE` |After the boot gate rises, `tb_fuse_reset_n` is 0 on every earlier edge
 and rises at least 16 edges later (the 16 pipeline stages of `smc_fuse_reset_n_delayed_o`); the
 exact edge count and the warm reset edge are measured and printed.
-|`CHK-FRST-EARLY-BOOT` |With the boot gate high from the cold-reset release, `tb_fuse_reset_n`
-stays 0 until sense done and rises at least 16 edges after it; the count is printed beside the
+|`CHK-FRST-EARLY-BOOT` |With the boot gate high from the cold-reset release, sense done falls after
+the assertion, and `tb_fuse_reset_n` stays 0 until sense done rises again and rises at least 16 edges after it; the count is printed beside the
 count after the boot gate without being compared with it.
 |`CHK-FRST-BOOT-DROP` |After `tb_hold_ext_boot` is set to 1 the boot gate reads 0 and stays 0 for
 64 edges; the level of `tb_fuse_reset_n` over that window is recorded without comparing it to an
 expected level, because the specification does not state the value.
-|`CHK-FRST-COLD-REARM` |Under the third cold reset `tb_fuse_reset_n` reads 0 and stays 0 to the
+|`CHK-FRST-COLD-REARM` |Under the third cold reset sense done falls and rises again,
+`tb_fuse_reset_n` reads 0 and stays 0 to the
 release, through sense done and 32 quiet edges with the boot gate low, and rises again only after
 the second sense done and the raised boot gate.
 |`CHK-NONVAC` |The ordered fence (cold assert, sense done with boot low, boot rise, fuse reset
@@ -41817,7 +41841,11 @@ and the START, `CMD_COMPLETE` and FDATA consumption that follow are recorded.
   times that value at the address acknowledge sets `CONTROLLER_EVENTS.BUS_TIMEOUT` within twice that
   value, `INTR_STATE.CONTROLLER_HALT` reads 1 and `INTR_STATE.STRETCH_TIMEOUT` stays 0 (`i2c.rdl`
   TIMEOUT_CTRL, CONTROLLER_EVENTS, INTR_STATE).
-* While halted the controller consumes no format FIFO entry and sends no data byte.
+* While halted the controller consumes no format FIFO entry and sends no data byte, and entries of the
+  halted transfer are still queued.
+* Each recovery lands: `FMTLVL` goes from non-zero to 0, `BUS_TIMEOUT` and `CONTROLLER_HALT` from 1 to
+  0 ("Clearing the `CONTROLLER_EVENTS` flags clears this interrupt", `i2c.rdl`), and `CMD_COMPLETE`
+  reads 0 after its written 1.
 * Recovery arm A writes `FIFO_CTRL.FMTRST` and a written 1 to `BUS_TIMEOUT` with `CTRL.ENABLEHOST`
   left set; arm B clears `ENABLEHOST` first, writes both, then sets it (`i2c.rdl` FIFO_CTRL).
 * After each arm one START-flagged write is queued and a bounded window records whether a START
@@ -41841,10 +41869,11 @@ and the START, `CMD_COMPLETE` and FDATA consumption that follow are recorded.
   at offset 1, and queue START with 0xA0, 0x01 and 0x02 with STOP.
 . Poll `CONTROLLER_EVENTS` until `BUS_TIMEOUT` is set within two times VAL cycles of the hold start;
   require `CONTROLLER_HALT` 1 and `STRETCH_TIMEOUT` 0; release the hold, read FMTLVL twice 2 x TLOW
-  apart and require equal values, the EEPROM data byte count and offset 1 unchanged and exactly one
+  apart and require equal non-zero values, the EEPROM data byte count and offset 1 unchanged and exactly one
   START seen by the EEPROM.
 . Repro A: write 1 to `CMD_COMPLETE` and read `INTR_STATE`, write `FIFO_CTRL.FMTRST`, write 1 to
-  `BUS_TIMEOUT`, snapshot STATUS, FMTLVL, `INTR_STATE`, events; open the pad window (40 x VAL
+  `BUS_TIMEOUT`, wait (bounded) for `CONTROLLER_HALT` 0, snapshot STATUS, FMTLVL, `INTR_STATE` and
+  events and require FMTLVL, `BUS_TIMEOUT` and `CONTROLLER_HALT` 0; open the pad window (40 x VAL
   peripheral cycles by default), queue START with 0xA0 and 0x33 with STOP and read FMTLVL; at the
   window end read `INTR_STATE`, FMTLVL, STATUS and events and print the START, `CMD_COMPLETE` and
   FDATA facts.
@@ -41854,8 +41883,9 @@ and the START, `CMD_COMPLETE` and FDATA consumption that follow are recorded.
   same external SCL hold at the address acknowledge. Expected response: as in step 3, `BUS_TIMEOUT`
   within two times VAL cycles, `CONTROLLER_HALT` 1, `STRETCH_TIMEOUT` 0, FMTLVL steady, offset 1
   unchanged and exactly one START seen by the EEPROM.
-. Repro B: set `CTRL` 0, write `FIFO_CTRL.FMTRST`, write 1 to `BUS_TIMEOUT` and to `CMD_COMPLETE`,
-  wait for HOSTIDLE, set `ENABLEHOST`, then repeat the window, queue and fact lines of step 4.
+. Repro B: set `CTRL` 0, write `FIFO_CTRL.FMTRST`, write 1 to `BUS_TIMEOUT`, wait for
+  HOSTIDLE, write 1 to `CMD_COMPLETE` (the STOP that ends the transfer raises it before HOSTIDLE), read
+  it 0, set `ENABLEHOST`, then repeat the recovery compares, window, queue and fact lines of step 4.
 . Check the ordered fence of the six stages SETUP, HALT-A, REPRO-A, CLEANUP, HALT-B and
   REPRO-B in that order.
 
@@ -41864,6 +41894,9 @@ and the START, `CMD_COMPLETE` and FDATA consumption that follow are recorded.
 [cols="1,2",options="header",]
 |===
 |Checker |Description
+|`CHK-FMTRST-RECOVERED` |Arm A: after the recovery FMTLVL, `BUS_TIMEOUT` and `CONTROLLER_HALT` read 0,
+each non-zero while halted, and `CMD_COMPLETE` read 0 after its written 1; any of them still set fails.
+|`CHK-FMTRST-RECOVERED-CTRL` |Arm B: the same compares.
 |`CHK-FMTRST-REPRO-START-SEEN` |Arm A: whether a START is decoded on the pads inside the window is
 measured and printed with its time, the SCL and STOP counts and the EEPROM START count, without
 comparing.
@@ -41881,7 +41914,8 @@ measured and printed without comparing.
 increasing time stamps before the final PASS mark.
 |===
 
-*Pass Criteria*: `CHK-NONVAC` holds after its compares, and every sequence assert holds: the setup
+*Pass Criteria*: `CHK-NONVAC`, `CHK-FMTRST-RECOVERED` and `CHK-FMTRST-RECOVERED-CTRL` hold after their
+compares, and every sequence assert holds: the setup
 reads, `BUS_TIMEOUT` within twice VAL, `CONTROLLER_HALT` 1, `STRETCH_TIMEOUT` 0, FMTLVL steady, and
 no EEPROM data byte while halted, in both halts. The six `CHK-FMTRST-REPRO-*` ids record
 measurements only and carry no pass or fail from their values. Enrolled in: `all`, `hosted`.
@@ -41945,7 +41979,8 @@ neighbouring peripheral and CPU interrupt bits do not move.
 [arabic]
 . Ungate the I2C peripheral clock and sample the neighbour bits (peripheral 22 and 26, CPU 278 and
   282) as the baseline.
-. Require `tb_i2c_irq` and `tb_cpu_interrupts[281:279]` 0 and `INTR_ENABLE` 0 on all instances; for
+. Require `tb_i2c_irq` and `tb_cpu_interrupts[281:279]` 0 and `INTR_ENABLE` and `INTR_STATE` 0 on
+  all instances, all before the first `INTR_*` write; for
   each instance write the all-ones enable, read it back, record `tb_i2c_irq`, write 0 and read 0;
   wait for `tb_i2c_irq` 0.
 . For n = 0, 1, 2: enable `CMD_COMPLETE`, raise it through `INTR_TEST`, poll `tb_i2c_interrupt` to
@@ -41981,7 +42016,7 @@ neighbouring peripheral and CPU interrupt bits do not move.
 |===
 |Checker |Description
 |`CHK-I2C-IRQ-RESET-LOW` |`tb_i2c_irq` and `tb_cpu_interrupts[281:279]` read 0 before any write,
-`INTR_ENABLE` reads 0 at reset and reads back the all-ones write on all three instances and then 0,
+`INTR_ENABLE` and `INTR_STATE` read 0 at reset on all three instances, `INTR_ENABLE` reads back the all-ones write on all three instances and then 0,
 and each `tb_i2c_irq` bit later rises in step 3, so the zero is fail-capable.
 |`CHK-I2C-IRQ-PERIPH-ONEHOT` |After an enabled `INTR_TEST.CMD_COMPLETE` of instance n only
 `tb_i2c_irq[n]` reads 1 within 512 cycles, the other two bits read 0 and peripheral bits 22 and 26
@@ -51161,7 +51196,7 @@ draws nothing from the seed.
 * Every other DMA leaf leaves `CONFIG.DECOUPLE_RW` at its reset and runs the backend legalizer's coupled arm, where the read and the write machine advance together. This leaf runs the decoupled arm, where either may advance alone, and is the only leaf that queues a second descriptor while the legalizer is busy.
 * The golden for the field is the generated header, not the RTL: `dma_ctrl.h` gives `DMA_CTRL__CONFIG__DECOUPLE_RW_bm` the value `0x2` and its reset `0x0`, and `dma_ctrl.rdl` makes it `sw = rw`. The leaf reads `CONFIG` first and fails if the field is already set, writes it, and requires it to read back before running anything through it.
 * **Two transfers whose channels have different work to do.** Decoupling only shows if the two sides are not in step, so each transfer is two-dimensional with a stride on one side only: a scatter, where the source rows are contiguous and the destination rows are a stride apart, so the read side issues one long run and the write side many short ones; and a gather, the other way round, so the fragmented side is the read. Both move the same four distinct rows and every row is compared against its source at the stride that should have placed it, so a transfer that dropped, duplicated or misplaced a row fails rather than passing quietly.
-* **Two descriptors back to back.** `dma_ctrl.rdl` says of `NEXT_ID` that "Reading this register starts the DMA transfer and returns its transfer ID" and that "IDs start at 2, advance by one per command and never read 0", and of `DONE` that it is the "Retirement counter for the stream" which "adds 1 per retirement" and that "A command retires once" unless it has `CONFIG.ENABLED_ND` set with a `LENGTH` of 0, which neither descriptor here has. The second descriptor is therefore programmed and submitted without waiting for the first, and the leaf requires both ids to be non-zero and rising, `DONE` to have advanced by two, and each destination to hold its own payload rather than the other's or the sentinel.
+* **Two descriptors back to back.** `dma_ctrl.rdl` says of `NEXT_ID` that "Reading this register starts the DMA transfer and returns its transfer ID" and that "IDs start at 2, advance by one per command and never read 0", and of `DONE` that it is the "Retirement counter for the stream" which "adds 1 per retirement" and that "A command retires once" unless it has `CONFIG.ENABLED_ND` set with a `LENGTH` of 0, which neither descriptor here has. The SYS_OUT responder holds ARREADY low from before the first submit, so the first descriptor cannot read its source and cannot retire. The second is programmed and submitted behind it, and `DONE` read after the second submit must still read its value from before the first. With ARREADY released, the leaf requires both ids to be non-zero and rising, `DONE` to have advanced by two, and each destination to hold its own payload rather than the other's or the sentinel.
 * Every destination is seeded with a sentinel that is none of the payload rows, so a transfer that never ran reads as the sentinel and fails.
 * **Transfers into a stalled SYS_OUT.** The legalizer issues a read or write request only while the backend's request ready for that side is high. Those readies come back from SYS_OUT through the AR register, the coupler's AW store, the write last-flag FIFO and the data FIFOs, and an always-ready responder never drops them. The leaf turns on the SYS_OUT responder's `enable_backpressure`, which holds READY low for 64 cycles out of every 65, and runs six 128-row 2D transfers of single-beat rows: the read side stalled (`ar`), the write side (`aw`, `w`), and both, first coupled and then decoupled. `CONFIG.ENABLED_ND` is set, so each row is a burst of its own; with it clear, the repetition count is forced to one and only the first row is copied.
 * The bench counts cycles at the SYS_OUT boundary with VALID high and READY low, and requires a count on every stalled channel. The rows are seeded and compared in the responder's memory directly, each transfer with rows of its own, and every row must match its source.
@@ -51170,7 +51205,7 @@ draws nothing from the seed.
 * **The same splits with the channels decoupled.** With `CONFIG.DECOUPLE_RW` set, reads and writes split only at their own page boundary, so the source-split row becomes two read bursts and one write burst, and the destination-split row one read burst and two write bursts. The source split must put exactly one AW on SYS_OUT and the destination split exactly two, all inside their destinations, and both must arrive intact. A coupled source split runs between them and must put only its own two AWs on SYS_OUT.
 * **Partial words, a queue behind a stall, and NEXT_ID writes.**
 ** A 29-byte row runs from a source 3 bytes into a bus word to a destination 5 bytes in, so both ends of the row are partial. It must arrive intact, and the eight bytes on either side must stay untouched.
-** A second descriptor is offered while a 128-row transfer is held up by the stalled responder. It must get a higher id, and both must complete with their own data.
+** A second descriptor is offered while a 128-row transfer is held up by the stalled responder. During the submit access itself an ARVALID must be seen waiting at SYS_OUT while the responder holds ARREADY low; a wait on its full request queue does not count. By the end of the transfer an AWVALID and a WVALID must have waited on theirs. `DONE` read after its submit must still read its value from before the first, it must get a higher id, and both must complete with their own data.
 ** Writes of 0 to the read-triggered `NEXT_ID_2..14` must leave `DONE` and `STATUS` as they were.
 * The read request ready is driven low in the coupled and decoupled modes. The write request ready stays high in all three. The legalizer loads the next row only when both machines are done and both readies are high, and a stalled write fills the backend's three-beat data buffer, which stops the reads. So the read side saturates before 32 writes are outstanding, whatever channel the responder stalls. Driving the write ready low needs a responder that keeps accepting reads while their data waits, and this bench does not have one.
 * `CONFIG` is restored to its reset and read back. The leaf writes no other DMA field, and touches no fuse.
@@ -51187,8 +51222,8 @@ Drive `smc_dma_decouple_rw_test_seq`. Each checker below is a named compare the 
 |`CHK-DMA-DECOUPLE-RW` |CONFIG.DECOUPLE_RW read back set from the mask the generated header gives it, and both transfers ran with the channels decoupled -- a scatter whose write side was the fragmented one and a gather whose read side was -- with every row landing where its stride puts it and matching its source; CONFIG was restored to its reset and read back
 |`CHK-DMA-PAGE-SPLIT` |A 256-byte row whose source crossed a 4 KB page and whose destination did not, and one the other way round, each arrived intact and put exactly two AWs on SYS_OUT, both inside its destination
 |`CHK-DMA-DECOUPLE-RW-PAGE-SPLIT` |With `DECOUPLE_RW` set, the source-split row (two read bursts, one write burst) put exactly one AW on SYS_OUT and the destination-split row (one read burst, two write bursts) exactly two, all inside their destinations; both rows arrived intact, and the coupled split run between them put only its own two AWs on SYS_OUT
-|`CHK-DMA-QUEUED-DESCRIPTORS` |A second descriptor was programmed and submitted without waiting for the first, both NEXT_ID reads returned a non-zero and rising id, DONE advanced by two, and each destination held its own payload
-|`CHK-DMA-UNALIGNED-QUEUED` |The 29-byte partial-word row arrived intact with its neighbours untouched, the descriptor queued behind the stalled transfer got a higher id and both completed with their own data, and the `NEXT_ID_2..14` writes left `DONE` and `STATUS` unchanged
+|`CHK-DMA-QUEUED-DESCRIPTORS` |A second descriptor was programmed and submitted while the first was held at its read request, with `DONE` unchanged after the second submit; both NEXT_ID reads returned a non-zero and rising id, DONE advanced by two, and each destination held its own payload
+|`CHK-DMA-UNALIGNED-QUEUED` |The 29-byte partial-word row arrived intact with its neighbours untouched, the descriptor queued behind the transfer was submitted while an AR was seen waiting at SYS_OUT with the responder holding ARREADY low, with `DONE` unchanged, got a higher id and both completed with their own data, and the `NEXT_ID_2..14` writes left `DONE` and `STATUS` unchanged
 |`CHK-DMA-LEGALIZER-BACKPRESSURE` |Nine 128-row 2D transfers ran into the backpressured SYS_OUT responder -- read side, write side and both, coupled, decoupled and with `DECOUPLE_AW`. Every stalled channel showed VALID high with READY low at the boundary, and every row of every transfer matched its own source
 |===
 
@@ -52837,15 +52872,15 @@ draws nothing from the seed.
 *Test Coverage*:
 
 * Each SMC register block sits behind the same generated AXI-Lite interface: it keeps up to two transactions in flight, alternates reads and writes, captures AW and W in separate registers, and holds a response until BREADY or RREADY. `smc_sep_in_axi_flow_control_test` drives that interface with outstanding and backpressured traffic, but only on the scratch registers, so no other leaf drives the parts below on any other block.
-* **An accept in the same cycle a response is acknowledged.** The in-flight counter increments on an accept and decrements on an acknowledge; the cycle that does both needs a request already waiting as the previous response goes out, which serial traffic never has. Each block takes an outstanding group of interleaved reads and writes, deep enough that both the read-side and the write-side accept meet an acknowledge.
+* **Several requests outstanding at once.** The in-flight counter increments on an accept and decrements on an acknowledge, and serial traffic never has a request waiting as the previous response goes out. Each block takes an outstanding group of interleaved reads and writes. A monitor on SEP_IN requires at least two AR accepted before the first R and at least two AW before the first B.
 * **Write data ahead of its address.** An `AxiTimingProfile` with `aw_delay` set presents W before AW at SEP_IN for every block; `cpu_ctrl` and `zeroer_ctrl` also take a write with `w_delay` set. The skew does not survive the path. Every AXI-Lite demux in front of a block routes W only once it has forwarded that write's AW, and the AXI-to-AXI-Lite converter in front of `cpu_ctrl` and `zeroer_ctrl` does the same. So no block ever registers W with no AW, and on `cpu_ctrl` and `zeroer_ctrl` AW and W were seen to arrive in the same cycle under both skews. The front end's W-alone row is not claimed on any block, and its AW-alone row is not claimed on those two.
-* **A response held against a low ready.** `b_ready_delay` and `r_ready_delay` hold BREADY and RREADY low on SEP_IN, but the interconnect in front of each block buffers responses and keeps the block's own ready high until that buffer is full. Each block therefore takes sixteen writes and then sixteen reads outstanding against a 32-cycle hold, which backs the responses up far enough to drop the block's ready. Behind `smc_misc_wrap` (chip_config, ndm_reset, scratch) and behind the straps window the path buffers more than that and the block's ready is never seen to drop; those blocks still take the traffic and are held to the same checks, but that row is not claimed for them.
+* **A response held against a low ready.** `b_ready_delay` and `r_ready_delay` hold BREADY and RREADY low on SEP_IN, but the interconnect in front of each block buffers responses and keeps the block's own ready high until that buffer is full. Each block therefore takes sixteen writes and then sixteen reads outstanding against a ready held low for 128 clocks from the start of the group. At SEP_IN a response must be seen waiting on the low ready, with at least three requests of its direction, its own included, accepted before the first response is taken. Behind `smc_misc_wrap` (chip_config, ndm_reset, scratch) and behind the straps window the path buffers more than that and the block's ready is never seen to drop; those blocks still take the traffic and are held to the same checks, but that row is not claimed for them.
 * **Every access targets one probe register per block, and every write carries back the value it just read.** A probe is a plain read-write register, where a write of the value already held changes nothing, or a read-only one, which a write does not reach. The sequence checks each probe against the generated contract before issuing anything -- no field may carry a read action, a modified-write action or write-only access -- so a regenerated map cannot turn a probe into a trigger unnoticed. `FILTER_CONFIG` fails that check, since its write-once `locked` field is a modified write, so the filter block's probe is `START_ADDR`.
-* The claim for each block is what a pipelined, skewed, backpressured manager is owed: every read in every group returns the value the block held, every write is answered, and the register still holds that value at the end. A front end that dropped, reordered or mis-paired an outstanding access returns the wrong word or loses the write.
+* The claim for each block is what a pipelined, skewed, backpressured manager is owed: every read in every group returns the value the block held, every write is answered, and the register still holds that value at the end. A front end that leaves an access unanswered, returns another word or changes the register fails. All accesses to a probe carry the one value it holds, so a write that is answered but never reaches the register, or two reads answered in each other's place, is not claimed here; `smc_cpuif_handshake_instances_test` writes distinct values on the families whose registers allow it.
 * Three blocks need their own handling. `straps` sits in the mandatory region of the adopter external window; `memmap.adoc` places `STRAPS_LO` at BASE + 0x040_3000 and `straps.rdl` makes it `sw = r`, so it is a read-only probe reached by address. `uart_16550_dl` is decoded only while `LCR.DLAB` is set, so its leg sets DLAB, reads `LCR` back with the bit set (`uart_16550_main.rdl`: `DLAB` is `sw = rw`), probes `DLL` and restores `LCR`. `uart_16550_main_wo` has no read side -- `uart_16550.sv` routes no read to it -- so it takes writes only, of `FCR = 0`, which at reset changes nothing, and `IIR.FIFOS_ENABLED` is read afterwards to show the FIFOs never turned on.
 
 * **A read arriving on a held write.** The front end dispatches a waiting read ahead of a waiting write when the last access was a write. So a read that reaches the block in the cycle it registers AW and W holds that write for a cycle, and the next write's AW, if it is already behind, sees AWREADY low. Every block with a read side takes a pair of writes and a read with the read's arrival swept over twelve offsets. It also takes a single write and a read over the same offsets, which lines a read accept up with a write's acknowledge.
-* **Mixed groups against a held response.** Eight writes and a read against a held BREADY, and eight reads and a write against a held RREADY, queue the opposite access behind two unacknowledged ones.
+* **Mixed groups against a held response.** Eight writes and a read against a held BREADY, and eight reads and a write against a held RREADY, have the opposite access issued together with the held group. At SEP_IN a response of the held direction must be seen waiting on the low ready. The opposite access must be answered; whether that comes before the held direction is released is not graded, since AXI does not order the two.
 * **Where the held write cannot be seen.** A read holds a registered write for one cycle at most: the cycle after the read is dispatched goes to the write. A second in-flight access cannot hold it longer, because every demux in front of a block admits one write and one read at a time, and a write still waiting for its response keeps the next W out. So AWREADY is seen low only where the next AW reaches the block within one cycle of the previous W, which is where a single demux stage sits in front of it. Behind two stages -- `filter_ctrl`, `log_engine`, `uart_log_engine_ctrl` -- the next AW arrives two cycles after W, in the cycle the held write is dispatched and AWREADY is high again. Behind three -- `uart_16550_main`, `uart_16550_dl` -- it arrives four cycles after W. On `cpu_ctrl` and `zeroer_ctrl` the converter's burst splitter admits one write and one read at a time, since its per-ID counters are one bit wide for a depth of two or one. The next AW, AR or W reaches the block only in the cycle after the previous response, so no AW, AR or W is seen waiting on a low ready there. The row is not claimed for these seven blocks.
 
 *Test Procedure*:
@@ -52857,14 +52892,15 @@ Drive `smc_cpuif_handshake_test_seq`. Each checker below is a named compare the 
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-CPUIF-PIPELINED` |Every register block took an outstanding group of interleaved reads and writes on its probe deep enough that an accept met an acknowledge on both sides, and every read in every group returned the value the block held
-|`CHK-CPUIF-WRITE-SKEW` |Every block took a write with W presented ahead of AW at SEP_IN, and cpu_ctrl and zeroer_ctrl also one with AW ahead of W; each carried back the held value and was answered, and the probe held it afterwards
-|`CHK-CPUIF-READY-BACKPRESSURE` |Every block answered sixteen outstanding writes with BREADY held low and, where it has a read side, sixteen outstanding reads with RREADY held low; every read returned the held value and the probe read the same value before and after all three shapes
+|`CHK-CPUIF-PIPELINED` |Every register block took an outstanding group on its probe, of interleaved reads and writes or, on `uart_16550_main_wo`, of writes, with at least two AR accepted at SEP_IN before the first R of every group with reads and at least two AW before the first B, and every read in every group returned the value the block held
+|`CHK-CPUIF-WRITE-SKEW` |Every block took a write with `WVALID` at least four clocks ahead of `AWVALID` at SEP_IN, and cpu_ctrl and zeroer_ctrl also one with `AWVALID` at least four clocks ahead of `WVALID`, both measured at the port; each was answered, and the probe of every block with a read side read the same value before and after
+|`CHK-CPUIF-READY-BACKPRESSURE` |Every block answered sixteen outstanding writes with BREADY held low and, where it has a read side, sixteen outstanding reads with RREADY held low; a response was seen waiting on each low ready with at least three requests of its direction, its own included, accepted before the first response was taken; in the two mixed groups of every block with a read side a response was seen waiting on the low ready; every read returned the held value and the probe read the same value before and after all three shapes
 |===
 
 *Pass Criteria*: `CHK-CPUIF-PIPELINED`, `CHK-CPUIF-READY-BACKPRESSURE`, `CHK-CPUIF-WRITE-SKEW` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: Three front-end rows are not claimed, because the path in front of the blocks never
+*Scope limit*: The shapes are measured at SEP_IN. The cycle in which a block accepts one request and
+acknowledges another, and the block's own ready, are not observed. Three front-end rows are not claimed, because the path in front of the blocks never
 presents them: the W-alone row on any block and the AW-alone row on `cpu_ctrl` and `zeroer_ctrl`,
 since every demux and the AXI-to-AXI-Lite converter forward W only after that write's AW; the
 ready-drop row behind `smc_misc_wrap` and the straps window, whose paths buffer more responses than
@@ -52891,14 +52927,14 @@ Those blocks still take the traffic and are held to the same checks.
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: Present requests to each register block while one of its external registers is still pending.
+*Objective*: Overlap a read of each register block's external register with accesses to an ordinary register of the block.
 
 *Test Coverage*:
 
-* Six SMC register blocks carry an external register: an access to it is handed to logic outside the generated block, and until that logic acknowledges, the block holds `external_pending` and stalls every further request. Serial traffic never presents a second request in that window, so no other leaf makes the stall hold a request back.
-* Each block takes one outstanding group that opens with an access to its external register and follows it at once with a read and a write of the block's probe -- the same side-effect-free register `smc_cpuif_handshake_test` uses -- so both arrive while the external access is pending and both the read-side and the write-side stall hold a request back. A second external access closes the group. The claim is what a stalled manager is owed: every held-back request is answered once the stall lifts, the probe read returns the value the block held, each external read returns what its contract gives it, and the probe keeps its value.
-* The external access is chosen so that it changes nothing. `AVS_CMD` and `FDATA` are write-only, so a read returns zero and pushes no command or format byte. `RESET_CTRL` holds the core resets and is only read. `CREDIT_EXPIRED` clears on a write, so it is only read. `RBR` pops the receiver on a read, but the receiver is empty at idle, so the read returns zero and `LSR.DR` is read afterwards and must still be clear. `SS_CONFIG` is plain read-write and is its own probe.
-* The branch that raises `external_pending` is the witness that the stall happens: it is taken once for each `RESET_CTRL` read in `cpu_ctrl` and once for every access to `SS_CONFIG` in `reset_unit`, so the external acknowledge is not same-cycle and the probe requests queued behind it are presented while the block is pending.
+* Six SMC register blocks carry an external register: an access to it is handed to logic outside the generated block, which supplies the data and the acknowledge. When accesses to ordinary registers of the block are outstanding around it, the external read still has to return its own data, and so do they, which serial traffic never shows. Data of one given to the other fails on five of the blocks, where the two values differ. The reset unit's external register is its own probe, so there only the data is checked, not which read it answers. The two external reads of a group expect the same data, as do the two probe reads, so a swap within either pair does not show.
+* Each block takes one outstanding group that opens with a read of its external register and follows it at once with a read and a write of the block's probe, the same side-effect-free register `smc_cpuif_handshake_test` uses. A second external read and a second probe read close the group. A monitor on SEP_IN requires the first external read, the probe read and the probe write all accepted before the first response of the group. Every access is answered, the probe read returns the value the block held, each external read returns the value given for its register below, and the probe keeps its value.
+* Four probes reset to the value their external register reads, 0, so each is first written with a non-zero value, read back, and restored after the group. Nothing documented reacts to the value. `HOST_FIFO_CONFIG` takes `RX_THRESH` only: that interrupt is asserted while the RX FIFO level is greater than the setting, which an empty FIFO never is, and `FMT_THRESH` stays 0 because a non-zero setting would assert its interrupt (`i2c.rdl`). `TIMER_PRESET_LO` is committed only by a write of `TIMER_PRESET_HI`, which is not written, and `STATUS.RUNNING` must read 0 first (`system_timer_octs.rdl`). `SCR` "holds user data" (`uart_16550_main.rdl`). `SS_CONFIG` drives `ss_config_o`, whose use is integration-specific (`reset_unit.rdl`); nothing on this bench acts on it.
+* The external read is chosen so that it leaves no state behind. `AVS_READBACK` on an empty readback FIFO "returns 0 with an error response" and raises `READBACK_UNDERFLOW_INT` (AVSBus `architecture.adoc`), so the two external reads must be the two error responses of that group. They must be SLVERR; the code rests on two documents together, that error response and "Decode Response Codes" in `doc/trm/src/memory_map.adoc`, where SLVERR is "The component that owns the address refuses the access". The flag must read clear before, set after, and clear again once `AVS_INTERRUPT_CLEAR` is written. `RDATA` pops the I2C controller RX FIFO. `HOST_FIFO_STATUS.RXLVL` must read 0 first, and nothing has been received since reset, so `RDATA` must read its reset value in `i2c.rdl`, 0. `HOST_FIFO_STATUS` must read the same after. `RESET_CTRL` holds the core resets, is only read, and must read its reset value. `CREDIT_EXPIRED` clears on a write, so it is only read; `system_timer_octs.rdl` has it "If PRIMARY, this field is always 0", so it must read 0 once `STATUS.MODE` has read 0, PRIMARY. `RBR` pops the receiver on a read, but the receiver is empty at idle, so the read returns zero and `LSR.DR` is read afterwards and must still be clear. `SS_CONFIG` is plain read-write and is its own probe, so its external reads must return the held value.
 * `uart_16550_main_wo` is left out: its only external register is `THR`, which transmits whatever is written to it, so no access to it leaves the block as it was.
 
 *Test Procedure*:
@@ -52910,12 +52946,15 @@ Drive `smc_cpuif_external_stall_test_seq`. Each checker below is a named compare
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-CPUIF-EXTERNAL-STALL` |On six register blocks an access to the external register was followed at once by a read and a write of the block's probe presented while the external access was pending; every held-back request was answered, the probe read returned the held value, each external read returned what its contract gives it, and the probe kept its value
+|`CHK-CPUIF-EXTERNAL-STALL` |On six register blocks a read of the external register, a read of the block's probe and a write of it were all accepted at SEP_IN before the first response of their group; every access was answered, the two empty `AVS_READBACK` reads with 0 and SLVERR and all others OKAY, the probe read returned the held value, `RDATA` and `RESET_CTRL` read their reset value, `CREDIT_EXPIRED` of the PRIMARY timer and `RBR` read 0, `SS_CONFIG` read its held value, and the probe kept its value; on every block but the reset unit that value differs from the external register's
 |===
 
 *Pass Criteria*: `CHK-CPUIF-EXTERNAL-STALL` holds after its compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: `uart_16550_main_wo` is left out, since its only external register is `THR`, which
+*Scope limit*: The generated block stalls further requests behind an external access whose acknowledge
+comes late. The logic behind every external register of these blocks acknowledges in the cycle of the
+request (`cov/config/vcs/README.md`, A8), so no request is held back and that stall is not claimed.
+`uart_16550_main_wo` is left out, since its only external register is `THR`, which
 transmits whatever is written to it, so no access to it leaves the block as it was.
 
 '''''
@@ -53345,8 +53384,8 @@ draws nothing from the seed.
 * `CTRL.BUFFER_POP` written to an empty buffer, which the RDL says has no effect. The buffer must stay empty and not full, and the next message must read back its own probe ID.
 * One beat short of the most a message can hold, an unfinished message must complete nothing and raise no `MISSING_LAST`. A flush written while a beat is presented on the ATB port, and a second flush, must leave the next message reading back its own probe ID.
 * Receivers 1 and 2, queue full and overflow. Eight messages fill the `BUFFER_DEPTH` = 8 queue: `STATUS` reads 0x00 after each of the first seven and 0x10 after the eighth, with the first message in `TELEMETRY_PROBE_ID`. A ninth drops the oldest, the eight pops present the survivors in order, the empty queue reads `STATUS` = 0x01 and `PROBE_ID` = 0, and one more pop leaves both unchanged.
-* Receivers 1 and 2, a push meeting a pop. With the queue full, `CTRL.BUFFER_POP` is written at each offset from -4 to +4 `clk_periph_i` cycles around the last beat of one more message. The drain must be every message after the oldest, or one fewer, in order; which one each offset gives is logged, because the documents do not decide it.
-* Receivers 1 and 2, `CTRL.TELEMETRY_TX_FLUSH` with three messages queued. The bench holds `afready_i` of these receivers high and does not publish their `afvalid_o`, so the flush runs with `afready_i` at that level: the request must self-clear within the poll bound, `STATUS` must read 0x00 with the first queued message in `TELEMETRY_PROBE_ID`, and the three messages must drain in order. The handshake with `afready_i` low is not reachable on this bench.
+* Receivers 1 and 2, a push meeting a pop. With the queue full, `CTRL.BUFFER_POP` is written at each offset from -4 to +4 `clk_periph_i` cycles around the last beat of one more message. The drain must be every message after the oldest, or one fewer, in order; which one each offset gives is logged, because the documents do not decide it. Before the sweep the two orders are run apart, where the documents decide the drain: a pop written once the ninth message is seen queued must leave one message fewer, and a pop seen to land before the ninth is sent must leave every message after the oldest.
+* Receivers 1 and 2, `CTRL.TELEMETRY_TX_FLUSH` with three messages queued. `architecture.adoc`: the bit "requests a flush from the upstream transmitter through `afvalid_o`". The bench holds `afready_i` of these receivers high, so the flush runs at that level: `afvalid_o` must be low over 64 `clk_smc_i` cycles before the write and high for at least one after it, the request must self-clear within the poll bound, `STATUS` must read 0x00 with the first queued message in `TELEMETRY_PROBE_ID`, and the three messages must drain in order. The handshake with `afready_i` low is not reachable on this bench.
 * Receivers 1 and 2, `MISSING_LAST`. Beats without the last-packet marker are sent one at a time until `INTR_STATUS.MISSING_LAST` sets, first with `INTR_ENABLE` = 0x00 and then 0x01. `peripheral_interrupts_o[8+r]` must stay 0 while disabled and rise while enabled, and a written one clears the status and the line. The next complete message must read back its own probe ID. The beat count is logged, not compared.
 * Receivers 1 and 2, `INTR_TEST.MISSING_LAST`. It must raise `peripheral_interrupts_o[8+r]` with the enable on and leave it 0 with the enable off. `INTR_STATUS` after the test write is logged.
 
@@ -53361,8 +53400,9 @@ draws nothing from the seed.
 . Flush, send one beat fewer than the assembly buffer holds without the last-packet flag, then flush with a beat held valid, flush again and send one message.
 . On receivers 1 and 2, flush and require `STATUS` = 0x01, `INTR_STATUS` = 0x00 and the interrupt line at 0.
 . Send eight messages, then a ninth; pop nine times, reading `STATUS` and `TELEMETRY_PROBE_ID` around each pop.
+. Refill to full, send one more message, wait until the head is the second message, pop and drain; then refill, pop, check `STATUS` and the head, send one more message and drain.
 . For each offset from -4 to +4, refill to full, send one more message with `CTRL.BUFFER_POP` written at that offset from its last beat, and drain.
-. Queue three messages and write `CTRL.TELEMETRY_TX_FLUSH` with `afready_i` high; poll the bit until it clears and drain.
+. Queue three messages and write `CTRL.TELEMETRY_TX_FLUSH` with `afready_i` high, counting the cycles `afvalid_o` is high; poll the bit until it clears and drain.
 . With `INTR_ENABLE` off and then on, send beats without the last marker until `MISSING_LAST` sets, check the line and clear the status; send one complete message.
 . Write `INTR_TEST.MISSING_LAST` with `INTR_ENABLE` on and off and check the line.
 
@@ -53385,8 +53425,8 @@ parameter's default of 4, but neither gives a packet count
 |`CHK-TELEMETRY-PARTIAL-FLUSH` |A message one beat short completed nothing and raised nothing, and after a flush with a beat presented the next message read back intact
 |`CHK-TELEM12-FULL` |On receivers 1 and 2, eight messages gave `STATUS` = 0x10 with the first probe ID visible, not before the eighth, and the first pop after the overflow gave `STATUS` = 0x00
 |`CHK-TELEM12-OVERFLOW-ORDER` |On receivers 1 and 2, the ninth message dropped the oldest; the eight pops presented the survivors in order, then `STATUS` = 0x01 and `PROBE_ID` = 0, which an extra pop left unchanged
-|`CHK-TELEM12-PUSH-POP-WINDOW` |On receivers 1 and 2, for every pop offset the drain was the no-drop or the one-drop run in order; which one is logged per offset
-|`CHK-TELEM12-TX-FLUSH` |On receivers 1 and 2, with `afready_i` at its bench level (high), `CTRL.TELEMETRY_TX_FLUSH` self-cleared within the bound, `STATUS` read 0x00 with the first queued probe ID, and the three queued messages drained in order; the `afready_i`-low handshake is not reachable on this bench
+|`CHK-TELEM12-PUSH-POP-WINDOW` |On receivers 1 and 2, a pop after the ninth message was queued gave the one-drop run and a pop before it was sent the no-drop run; for every pop offset the drain was the no-drop or the one-drop run in order; which one is logged per offset
+|`CHK-TELEM12-TX-FLUSH` |On receivers 1 and 2, with `afready_i` at its bench level (high), `CTRL.TELEMETRY_TX_FLUSH` raised `afvalid_o`, low before the write, and self-cleared within the bound, `STATUS` read 0x00 with the first queued probe ID, and the three queued messages drained in order; the `afready_i`-low handshake is not reachable on this bench
 |`CHK-TELEM12-MISSING-LAST` |On receivers 1 and 2, `MISSING_LAST` set with the line following `INTR_ENABLE`, a written one cleared status and line, and the next message read back intact; the beat count is logged
 |`CHK-TELEM12-INTR-TEST` |On receivers 1 and 2, `INTR_TEST.MISSING_LAST` raised the line with the enable on and left it 0 with the enable off; `INTR_STATUS` after the write is logged
 |`CHK-TIMEOUT-PATHS` |Every bounded wait of the receiver 1 and 2 legs is listed with its bound, its unit and the last state it saw
@@ -53395,7 +53435,7 @@ parameter's default of 4, but neither gives a packet count
 
 *Pass Criteria*: all fifteen checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The push-against-pop offsets on receivers 1 and 2 log which of the two document-consistent drains each offset produced, not compared.
+*Scope limit*: The push-against-pop offsets on receivers 1 and 2 log which of the two document-consistent drains each offset produced, not compared. In the sweep a pop that is ignored drains like one that lost no message, so only the two ordered runs show that the pop takes effect.
 
 '''''
 
@@ -54100,6 +54140,7 @@ draws nothing from the seed.
 * A third program of the same bit with PSLVERR forced on the SHIM's write-phase response. The reference SHIM reports a write PSLVERR in the program status (`architecture.adoc`), and the verify read alone cannot see it because the bit already reads 1.
 ** It must complete with `PROGRAM_STATUS` set and without `EFUSE_REQ_ERROR`.
 ** The word must be unchanged.
+* Every read and program request is shown to have landed before its result is graded. The done bit is "cleared when the next `efuse_read_go` is accepted; a refused request leaves it set and updates `read_status`", and the same for a program (`efuse_interface_ctrl.rdl`), so a done bit reading 1 may belong to the request before. An accepted request has to clear the done output; a refused one has to raise the status bit or `EFUSE_REQ_ERROR` from 0.
 * The two locks hold until reset and are left set.
 * With `EFUSE_REQ_ERROR` still set, which "must be cleared by writing 1" (`efuse_interface_ctrl.rdl`), a read and a program of SPARE_TAIL[0] must both be refused, and the program must not burn.
 * Timeouts configured but not reached. A program with the program timeout enabled at its reset length, and another with the timeout disabled and its length 0, must both complete; each timeout register written for these legs is read back and required equal to the written word. A program with no data bit must fail. A read with the read timeout disabled at length 0 must return exactly the two bits programmed.
@@ -54108,11 +54149,11 @@ draws nothing from the seed.
 
 [arabic]
 . Wait for sense, check that the two locks are clear, and clear `EFUSE_REQ_ERROR`.
-. Error injection. Point: the read interface, with SPARE[0]'s read lock set through `LOCKS`. Kind: a read of a read-locked word. Expected response: the read completes with `READ_STATUS` set and `EFUSE_REQ_ERROR` raised, and does not return the word. Before the lock: program one bit of SPARE[0] and read the word.
-. Error injection. Point: the program interface, with SPARE[1]'s write lock set. Kind: a program of a bit the asset holds at 0 in a write-locked field. Expected response: `PROGRAM_STATUS` set and `EFUSE_REQ_ERROR` raised, and a read of the word afterwards still returns the asset value.
+. Error injection. Point: the read interface, with SPARE[0]'s read lock set through `LOCKS`. Kind: a read of a read-locked word. Expected response: the read completes with `READ_STATUS` set and `EFUSE_REQ_ERROR` raised, and does not return the word. Before the lock: program one bit of SPARE[0] and read the word. For every request of the leaf: read the control and status words, count the clocks the done output (`tb_efuse_read_done`, `tb_efuse_program_done`) is low from before the GO write, and require a low clock, or the status bit or `EFUSE_REQ_ERROR` risen.
+. Error injection. Point: the program interface, with SPARE[1]'s write lock set. Kind: a program of a bit the asset holds at 0 in a write-locked field. Expected response: `PROGRAM_STATUS` set and `EFUSE_REQ_ERROR` raised, and a read of the word afterwards still returns the asset value. The word is also read before the lock is set, which leaves `READ_STATUS` at 0 for the refused read below.
 . Program one SPARE[2] bit, read the word, and program the same bit again.
 . Error injection. Point: the reference SHIM's write-phase response, after its read/program demux (`tb_efuse_write_pslverr_inject`). Kind: PSLVERR on the write of a third program of the SPARE[2] bit, already set. Expected response: the program completes with `PROGRAM_STATUS` set, and without `EFUSE_REQ_ERROR`, although its verify read finds the bit set, and the word is unchanged.
-. Error injection. Point: both interfaces, with `EFUSE_REQ_ERROR` still set from the locked read. Kind: a read and a program of SPARE_TAIL[0] issued before the error is cleared. Expected response: both refused, and the program does not burn.
+. Error injection. Point: both interfaces, with `EFUSE_REQ_ERROR` still set. Kind: a program of SPARE_TAIL[0] issued after the read-locked read and a read of it issued after the write-locked program, each before the error is cleared. Expected response: both refused, and the program does not burn.
 . Error injection. Point: the program interface. Kind: a program with no data bit. Expected response: the program fails. Also program two SPARE_TAIL[0] bits under the two timeout settings, each timeout register read back as written, which must both complete, and read the word with the read timeout disabled at length 0.
 
 *Checkers*:
@@ -54124,7 +54165,7 @@ draws nothing from the seed.
 |`CHK-EFUSE-GUARD-PROGRAM-TARGET` |A program of a write-locked SPARE field failed with `EFUSE_REQ_ERROR`, and the word still read its asset value
 |`CHK-EFUSE-PROGRAM-VERIFY` |A program of one bit completed without error, the read interface then showed the bit burnt, and a second program of the same bit, whose verify read finds it already set, completed without error
 |`CHK-EFUSE-PROGRAM-WRITE-PSLVERR` |A program of a bit already set, whose write phase answered PSLVERR, completed with `PROGRAM_STATUS` set, and the word was unchanged
-|`CHK-EFUSE-QUIET-TIMEOUTS` |Requests under `EFUSE_REQ_ERROR` were refused, programs completed under an enabled and a disabled timeout, a no-data program failed, and the word held exactly the two programmed bits
+|`CHK-EFUSE-QUIET-TIMEOUTS` |Requests under `EFUSE_REQ_ERROR` were refused, programs completed under an enabled and a disabled timeout, a no-data program failed, and the word held exactly the two programmed bits; the line lists how every request of the leaf was seen to land, and one that shows no sign of landing fails
 |===
 
 *Pass Criteria*: all five checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
@@ -55232,7 +55273,7 @@ refused on a Stretch Timeout while the ACQ FIFO had too little room.
 
 *Source Module*: `smc_uart_window_landing_test`
 
-*BFM / Model*: the UART0 TX pad wired back to its RX pad by the bench for the transmit sweep, and the RX pad driven by the bench from chosen UART clock edges for the receive sweep; observation on `LSR` and `RBR`
+*BFM / Model*: the UART0 TX pad wired back to its RX pad by the bench for the transmit sweep, and the RX pad driven by the bench from chosen UART clock edges for the receive sweep; observation on `tb_uart_irq_raw`, `IIR`, `LSR` and `RBR`
 
 *Run mode*: one testlist entry in `testlists/uart.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `ci`, `uart`; seed 1; tool Verilator (cocotb).
@@ -55240,34 +55281,39 @@ refused on a Stretch Timeout while the ACQ FIFO had too little room.
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: Place UART0 register writes on the clock the transmit FIFO empties and on the clock the receive timeout fires. No other leaf times a register write to the UART clock.
+*Objective*: Sweep UART0 register writes across the clock the transmit FIFO empties and the clock the receive timeout fires. No other leaf times a register write to the UART clock.
 
 *Test Coverage*:
 
 * The register path from SEP_IN to UART0 crosses into the UART clock, so its length depends on the run's clock periods. It is measured first: a write setting `LCR.SET_BREAK` drives the TX pad low one clock after it takes effect.
-* THR write on the empty clock. With divisor 1 and 8N1, two bytes are queued and the transmit FIFO empties as the second moves to the transmitter, 144 clocks after the first byte's start bit reaches the TX pad. A third THR write is placed at each of two clocks either side of that clock. `uart_core.sv` clears the THR-empty interrupt's cleared flag on the empty clock and sets it on a THR write, so the on-clock write leaves a byte queued with the flag clear. With the TX pad wired back to RX, all three bytes of every point must arrive in order.
-* FCR write on the timeout clock. The bench drives a byte on the RX pad, and the timeout count reaches its limit of 40 bit ticks 797 clocks after the start bit begins. A write clearing `FCR.FIFO_ENABLE` is placed at each of two clocks either side of that clock. After each point the FIFO is enabled again and a byte driven on RX must read back intact.
+* Each event is timed once without a write near it, by the clock UART0's interrupt request (`tb_uart_irq_raw`) rises, counted from the start bit of the byte that leads to it. The write is then swept over four clocks either side of that clock, in steps of one. The request shows on which side of the event each write landed: a write ahead of it suppresses the rise, one behind it does not. The earliest point must show no rise and the latest a rise, so the sweep crosses the event; the points between are logged.
+* THR write across the empty clock, with `IER.ETBEI` set. `architecture.adoc`: "Write THR ... to clear its latch. A subsequent transition back to empty re-arms it". With divisor 1 and 8N1, two bytes are queued and the request must rise once inside the first byte's frame, as the second moves to the transmitter. The third THR write is swept across that clock. With the TX pad wired back to RX, all three bytes of every point must arrive in order.
+* FCR write across the timeout clock, with `IER.ERBFI` set and `FCR.RCVR_TRIGGER` at four characters, so that the one byte driven on RX can raise the request only through the timeout. `architecture.adoc`: the timeout comes when the FIFO "holds data and its occupancy has not changed for roughly four character times", and "a change of `FCR.FIFO_ENABLE` also clears it". The timed rise must come five character times after the start bit, give or take 2.5 bits, with ID 0x6 in `IIR`. A write clearing `FCR.FIFO_ENABLE` is swept across that clock. After each point `IIR.FIFOS_ENABLED` must read 0x0, then 0x3 once the FIFO is enabled again. Both reads must also show no request pending: a change of `FCR.FIFO_ENABLE` clears the timeout, both FIFOs and the single-character holding state, and `IER.ERBFI` enables no source other than received data and the timeout. A byte driven on RX afterwards must read back intact.
 
 *Test Procedure*:
 
 [arabic]
 . Enable UART0 without loopback at divisor 1, 8N1, FIFOs on, and measure the register path through `LCR.SET_BREAK`.
-. For each offset, queue two bytes, call the third THR write at the offset from the first start bit, and read three bytes from the wired-back receiver.
-. For each offset, drive a byte on RX with the FCR write called at the offset from its start bit, enable the FIFO again, drive another byte, and read it.
+. Queue two bytes with `IER.ETBEI` set and time the rise of the interrupt request from the first start bit.
+. For each offset, queue two bytes, call the third THR write at the offset from that clock, record the request, and read three bytes from the wired-back receiver.
+. Drive a byte on RX with `IER.ERBFI` set and the trigger at four characters, time the rise of the request from the start bit, and read `IIR` and the byte.
+. For each offset, drive a byte on RX with the FCR write called at the offset from that clock, record the request, read `IIR`, enable the FIFO again, read `IIR`, drive another byte, and read it.
 
 *Checkers*:
 
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-UART-THR-ON-EMPTY` |A THR write placed around the clock the transmit FIFO empties delivered all three bytes of every point in order
-|`CHK-UART-FCR-ON-TIMEOUT` |After an FCR write placed around the clock the receive timeout fires, a byte received with the FIFO enabled again read back intact at every point
+|`CHK-UART-THR-ON-EMPTY` |The transmit-empty request rose once inside the first byte's frame; a THR write swept across that clock suppressed the rise at the earliest point and not at the latest, and all three bytes of every point arrived in order
+|`CHK-UART-FCR-ON-TIMEOUT` |The timeout request rose in its documented window with ID 0x6 in `IIR`; an FCR write swept across that clock suppressed the rise at the earliest point and not at the latest; `IIR.FIFOS_ENABLED` followed both FCR writes with no request pending after either, and a byte received with the FIFO enabled again read back intact at every point
 |===
 
 *Pass Criteria*: both checkers hold after their compares and every sequence assert holds.
 Enrolled in: `all`, `hosted`.
 
-*Scope limit*: None stated.
+*Scope limit*: The request brackets the event to one step of the sweep; no signal reports that a write took
+effect on the very clock of the event. The points between the first and the last are logged, not
+compared.
 
 '''''
 
