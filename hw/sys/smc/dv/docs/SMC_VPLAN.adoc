@@ -32802,7 +32802,14 @@ carries the drawn order); 3 seeds per regression (`reseed = 3`).
   program path and the read path independently. No document gives the encodings,
   so the leaf reads them from the legal baseline operation of each interface: the
   state before the request is idle, and the values the operation never shows are
-  the unused ones; per interface the seed assigns
+  the unused ones. The leaf requires exactly two states in that operation. For the
+  read FSM the document gives that number (`hw/ip/efuse/doc/architecture.adoc`,
+  State Machine Architecture: "a simple two-state sequence"). For the program FSM it
+  gives none, so two is what the leaf observes: a used program state that the legal
+  operation never enters would be injected as unused, and the leaf then fails at the
+  compares after the injection, unless that state reacts as an unused one does. The
+  state taken as idle is tied to a document only through busy: at that sample the
+  busy output must be low (`program_busy`, `read_busy`: "in progress"). Per interface the seed assigns
   one encoding to the idle injection and the other to the live one, and draws
   which of the two comes first.
 * The same-cycle claim is the point of the live case -- the drawn live encoding

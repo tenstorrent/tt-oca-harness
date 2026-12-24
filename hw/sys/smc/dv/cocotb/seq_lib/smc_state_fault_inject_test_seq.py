@@ -201,6 +201,9 @@ class smc_state_fault_inject_test_seq(SmcCsrSeq):
     def _efuse_cells(self, kind: str) -> tuple[int, int, bool]:
         """The drawn cells as encodings: the values the baseline operation did not show."""
         unused = [v for v in EFUSE_STATE_VALUES if v not in self.efuse_used[kind]]
+        # Two used states: for the read FSM this is the "simple two-state sequence" of
+        # hw/ip/efuse/doc/architecture.adoc, State Machine Architecture. That section gives no
+        # number for the program FSM, so there two is what the legal operation shows.
         assert len(unused) == 2, (
             f"{kind}: the legal operation showed states {sorted(self.efuse_used[kind])}, so the "
             f"walk has {len(unused)} unused encodings to inject and needs two"
