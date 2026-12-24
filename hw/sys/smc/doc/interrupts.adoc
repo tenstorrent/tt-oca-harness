@@ -89,7 +89,9 @@ condition occurs:
 
 * The telemetry, I3C, UART/log-engine, I2C and GPIO interrupt enables reset to
   0, and the AVSBus `AVS_INTERRUPT_MASK` disable bits reset to 1, so every
-  maskable condition is masked out of reset. The UART error term of bits
+  maskable condition is masked out of reset. A GPIO pin reaches bits 284 and
+  285 only with both its `DATA_CTRL.interrupt_enable` arm and its
+  `DATA_CTRL.interrupt_pending_enable` mask set; both reset to 0. The UART error term of bits
   274-277 has no enable; it is low unless the UART detects a FIFO or
   holding-register integrity error.
 * Bit 283 is high only during the access phase of a shadow-map access that a
@@ -399,16 +401,21 @@ rst_ext_wdt_smc_clk`.
 locked_field_access_interrupt`, sourced from the eFuse controller path.
 
 |`284`
-|GPIO interrupt OR, lower half
-|OR-reduction across GPIO interrupt sources 0-31
+|GPIO bank 0
+|Held level of GPIO bank 0 (pins 0-31): high while any pin of the bank has
+`INTERRUPT_STATUS.pending` and `DATA_CTRL.interrupt_pending_enable` both set.
+`GPIO_INTR_SUMMARY.ACTIVE[0]` names the pins; writing 1 to each pin's
+`INTERRUPT_STATUS.pending` clears it.
 |`smc_peripherals.sv` drives `peripheral_interrupts_o[28] =
-\|gpio_interrupt[GpioIrqSplit-1:0]`.
+gpio_bank_interrupt[0]`.
 
 |`285`
-|GPIO interrupt OR, upper half
-|OR-reduction across GPIO interrupt sources 32-66
+|GPIO banks 1-2
+|OR of the held levels of GPIO banks 1 (pins 32-63) and 2 (pins 64-66).
+`GPIO_INTR_SUMMARY.ACTIVE[1]` and `ACTIVE[2]` name the pins; writing 1 to each
+pin's `INTERRUPT_STATUS.pending` clears it.
 |`smc_peripherals.sv` drives `peripheral_interrupts_o[29] =
-\|gpio_interrupt[smc_pkg::NumGpioWraps-1:GpioIrqSplit]`.
+\|gpio_bank_interrupt[smc_pkg::NumGpioBanks-1:1]`.
 
 |`286`
 |AXI hang detector OR

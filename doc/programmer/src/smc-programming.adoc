@@ -740,9 +740,12 @@ inner-most source first (peripheral first, then PLIC), akin to popping the stack
 that narrowed in on the interrupt condition.
 ====
 
-Several PLIC sources are OR-combinations: the GPIO halves, each UART with its
-Log Engine, and the AXI hang detectors. For these, inspect every contributing
-local status that can keep the line asserted before completing. Claim and
+Several PLIC sources are OR-combinations: the GPIO bank lines, each UART with
+its Log Engine, and the AXI hang detectors. For these, inspect every contributing
+local status that can keep the line asserted before completing. A GPIO line is
+the held level of one or more 32-pin banks: read `GPIO_INTR_SUMMARY.ACTIVE[b]`
+of each bank behind it (bank 0 for PLIC ID 285, banks 1 and 2 for ID 286) to
+find the pins, as <<smc-gpio-interrupts>> describes. Claim and
 complete do not clear a peripheral's own sticky status, and they do not make
 short or repeated pulses lossless: DMA and zeroer completions are pulses, not
 counted queues, so track DMA retirement with `DONE_0` rather than by counting
@@ -1530,6 +1533,10 @@ should be left at `0`.
 #define GPIO_REG_DATA_CTRL(pin)        (GPIO_PIN_BASE(pin) + 0x0)
 #define GPIO_REG_DATA_CTRL_ENABLE(pin) (GPIO_PIN_BASE(pin) + 0x4)
 #define GPIO_REG_ACCESS_FILTER(pin)    (GPIO_PIN_BASE(pin) + 0x8)
+#define GPIO_REG_INTERRUPT_STATUS(pin) (GPIO_PIN_BASE(pin) + 0xC)
+#define GPIO_INTR_SUMMARY_BASE         (GPIO_BASE + 0x800)
+#define GPIO_INTR_SUMMARY_PENDING(bank) (GPIO_INTR_SUMMARY_BASE + ((bank) * 0x4))
+#define GPIO_INTR_SUMMARY_ACTIVE(bank)  (GPIO_INTR_SUMMARY_BASE + 0x10 + ((bank) * 0x4))
 
 // Register constants.
 #define GPIO_DATA_CTRL_CORE2PAD         0x1
@@ -1538,7 +1545,9 @@ should be left at `0`.
 #define GPIO_DATA_CTRL_INTERFACE_ENABLE 0x10000
 #define GPIO_DATA_CTRL_INTERRUPT_ENABLE 0x40000
 #define GPIO_DATA_CTRL_INTR_RISING_EDGE 0x200000
+#define GPIO_DATA_CTRL_INTR_PENDING_ENABLE 0x400000
 #define GPIO_DATA_CTRL_PAD2CORE         0x80000000
+#define GPIO_INTERRUPT_STATUS_PENDING   0x1
 ----
 
 .GPIO example C configuration and usage.
@@ -1573,9 +1582,26 @@ bool gpio_read(size_t pin) {
 }
 
 void gpio_configure_interrupt(size_t pin) {
-    write32(GPIO_REG_DATA_CTRL(pin),
-            GPIO_DATA_CTRL_INTERFACE_ENABLE | GPIO_DATA_CTRL_ENABLE_RX_TX_RX
-              | GPIO_DATA_CTRL_INTERRUPT_ENABLE | GPIO_DATA_CTRL_INTR_RISING_EDGE);
+    // Configure disarmed, arm, discard any event the change produced, then unmask.
+    uint32_t gpio_ctrl = GPIO_DATA_CTRL_INTERFACE_ENABLE | GPIO_DATA_CTRL_ENABLE_RX_TX_RX
+                         | GPIO_DATA_CTRL_INTR_RISING_EDGE;
+    write32(GPIO_REG_DATA_CTRL(pin), gpio_ctrl);
+    gpio_ctrl |= GPIO_DATA_CTRL_INTERRUPT_ENABLE;
+    write32(GPIO_REG_DATA_CTRL(pin), gpio_ctrl);
+    write32(GPIO_REG_INTERRUPT_STATUS(pin), GPIO_INTERRUPT_STATUS_PENDING);
+    write32(GPIO_REG_DATA_CTRL(pin), gpio_ctrl | GPIO_DATA_CTRL_INTR_PENDING_ENABLE);
+}
+
+void gpio_handle_edge_interrupts(size_t bank) {
+    // Bit i of ACTIVE[bank] is pin 32 * bank + i, pending with its mask set.
+    uint32_t active = read32(GPIO_INTR_SUMMARY_ACTIVE(bank));
+    while (active != 0) {
+        size_t pin = 32 * bank + __builtin_ctz(active);
+        // Acknowledge first: an edge that arrives while the pin is serviced sets it again.
+        write32(GPIO_REG_INTERRUPT_STATUS(pin), GPIO_INTERRUPT_STATUS_PENDING);
+        // Service the event on `pin` here.
+        active &= active - 1;
+    }
 }
 ----
 
@@ -1616,21 +1642,40 @@ strap.
 [[smc-gpio-interrupts]]
 ===== Enabling Interrupts
 
-. Clear `DATA_CTRL.interrupt_enable` while configuring the input.
+. Clear `DATA_CTRL.interrupt_enable` and `DATA_CTRL.interrupt_pending_enable`
+  while configuring the input.
 . Ensure the selected owner enables the pad receiver. For register control,
   use `interface_enable = 1` and `enable_rx_tx = 10`.
 . Set `DATA_CTRL.interrupt_type` from the table above.
-. Configure the receiving interrupt controller for the GPIO request, then set
-  `DATA_CTRL.interrupt_enable = 1`.
+. Set `DATA_CTRL.interrupt_enable = 1` to arm the pin.
+. Write 1 to `INTERRUPT_STATUS.pending` to discard any event the configuration
+  produced.
+. Configure the receiving interrupt controller for the pin's bank line (PLIC
+  ID 285 for pins 0-31, ID 286 for pins 32-66), then set
+  `DATA_CTRL.interrupt_pending_enable = 1` to unmask the pin.
 
-A level interrupt can assert as soon as it is enabled if the selected level is
-already present. The block has no pending-event queue or software-clear bit:
-handle or mask the condition at its source.
+An armed pin sets `INTERRUPT_STATUS.pending` whenever its condition occurs,
+masked or not; the mask decides only whether the pin raises its bank line. A
+level that is already present sets `pending` as soon as the pin is armed, and
+sets it again in every cycle that it holds. Follow the same sequence to change
+`interrupt_type` on an armed pin.
 
-The interrupt detector is not gated by the pad receiver enable. Keep
-`DATA_CTRL.interrupt_enable` clear while the pin's receiver is disabled,
-whichever owner disables it, including an LSIO function that drives the pin as
-an output.
+To handle a GPIO interrupt, read `GPIO_INTR_SUMMARY.ACTIVE[b]` of each bank
+behind the claimed line; bit i is pin 32·b + i. For an edge, write 1 to the
+pin's `INTERRUPT_STATUS.pending` and then service the event; an edge that
+arrives during or after that write sets `pending` again, so no event is lost.
+For a level, clear the pin's `interrupt_pending_enable`, service the source
+until the level is gone, then write 1 to `pending` and set
+`interrupt_pending_enable` again; acknowledging while the level holds only
+sets `pending` again. Complete the PLIC claim after the pins are acknowledged.
+`PENDING[b]` reports the pending pins of bank b whatever their masks, for
+polling. A summary bit reads 0 when its pin's read filter rejects the read's
+`ARPROT`.
+
+The interrupt detector is not gated by the pad receiver enable. Keep the pin
+disarmed (`DATA_CTRL.interrupt_enable` clear) while the pin's receiver is
+disabled, whichever owner disables it, including an LSIO function that drives
+the pin as an output.
 
 [[smc-gpio-lsio]]
 ===== Selecting and Reclaiming LSIO

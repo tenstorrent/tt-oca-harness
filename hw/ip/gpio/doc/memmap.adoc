@@ -18,9 +18,11 @@ endif::backend-html5[]
 
 === Memory Map
 
-The controller's interface bank contains `DATA_CTRL`, `DATA_CTRL_ENABLE`
-and `ACCESS_FILTER`; the shim's control bank contains `CONTROL`.
-The generated `gpio_intf` and `gpio_ctrl` maps in
+The controller's interface bank contains `DATA_CTRL`, `DATA_CTRL_ENABLE`,
+`ACCESS_FILTER` and `INTERRUPT_STATUS`; the shim's control bank contains
+`CONTROL`. The interrupt summary's `PENDING` and `ACTIVE` registers, one of
+each per bank of 32 pins, answer at offset `0x800` of the GPIO window.
+The generated `gpio_intf`, `gpio_ctrl` and `gpio_intr_summary` maps in
 <<gpio-detailed-register-map>> define their register offsets, and `gpio_wrap`
 defines the bank placement within the composite aperture. The enclosing
 padring determines their system addresses.
@@ -35,7 +37,9 @@ endif::backend-html5[]
 
 `ACCESS_FILTER` resets to `0x00010100`: read and write filters are disabled,
 with each stored protection requirement set to `3'b001`. `DATA_CTRL` and
-`DATA_CTRL_ENABLE` software controls reset to zero. Default pad direction
+`DATA_CTRL_ENABLE` software controls reset to zero, so every pin resets
+disarmed and masked. `INTERRUPT_STATUS` and the summary registers reset to
+zero. Default pad direction
 and post-reset LSIO ownership are described in <<gpio-ownership>> and
 <<gpio-reset-straps>>; zeroed software controls do not imply that every
 pad path is disabled.
@@ -59,6 +63,7 @@ ifdef::backend-html5[]
 include::partial$gpio/regs/gen/html/gpio_intf.html[]
 include::partial$gpio/regs/gen/html/gpio_ctrl.html[]
 include::partial$gpio/regs/gen/html/gpio_wrap.html[]
+include::partial$gpio/regs/gen/html/gpio_intr_summary.html[]
 ++++
 endif::backend-html5[]
 
@@ -66,4 +71,5 @@ ifdef::backend-pdf[]
 include::../regs/gen/adoc/gpio_intf.adoc[leveloffset=+2]
 include::../regs/gen/adoc/gpio_ctrl.adoc[leveloffset=+2]
 include::../regs/gen/adoc/gpio_wrap.adoc[leveloffset=+2]
+include::../regs/gen/adoc/gpio_intr_summary.adoc[leveloffset=+2]
 endif::backend-pdf[]

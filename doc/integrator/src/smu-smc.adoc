@@ -757,8 +757,10 @@ Do not connect an external interrupt controller to `sync_irq_o`.
 External interrupt sources visible to the adopter are `smc_ext_interrupts_i` (SMC
 external interrupt input vector, width `NUM_INT_TO_SMC`),
 `smc_ext_mailbox_interrupts_o` (outbound mailbox notifications, width
-`NumMailboxes`), `gpio_interrupt_o` (GPIO edge/level events, width
-`NumGpioWraps`), `uart_interrupt_o` (UART TX/RX events, width `NumUart`),
+`NumMailboxes`), `gpio_interrupt_o` (GPIO edge/level events, raw and not
+held, width `NumGpioWraps`), `gpio_bank_interrupt_o` (one held level per 32-pin
+GPIO bank, high while a pin of the bank is pending with its mask set until
+software acknowledges it, width `NumGpioBanks`), `uart_interrupt_o` (UART TX/RX events, width `NumUart`),
 `i2c_interrupt_o` (one per I2C instance, width `NumI2c`) and `i3c_interrupt_o`
 (one per I3C instance, width `NumI3c`).
 Drive `smc_ext_interrupts_i` as an active-high level or as a pulse that stays
@@ -766,6 +768,11 @@ high long enough to be sampled on `clk_smc`. The pin is three-flop
 synchronized; a short asynchronous pulse can be lost. There is no
 edge-triggered mode. For the full PLIC source map see the SMC Technical
 Reference Manual.
+
+`gpio_interrupt_o` and `gpio_bank_interrupt_o` are registered on the SMC core
+clock; synchronize them at a consumer in another clock domain. An edge-type
+pin's `gpio_interrupt_o` bit is a one-cycle pulse, so a consumer that needs the
+event should take `gpio_bank_interrupt_o`, which holds it.
 
 `uart_interrupt_o`, `i2c_interrupt_o` and `i3c_interrupt_o` are on the
 peripheral clock. Each bit is combinational from the instance's interrupt

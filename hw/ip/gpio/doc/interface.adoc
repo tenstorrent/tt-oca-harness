@@ -43,18 +43,55 @@ bidirectional capabilities.
 
 === Interrupt Interface
 
-The interrupt interface provides event notification capabilities with
-configurable trigger modes.
+Each `gpio` instance drives three interrupt outputs, all active-high and
+registered on `clk_i`:
+
+* `interrupt_o`, the armed condition the pin's `interrupt_type` selects: a
+  level for the two level types and a one-cycle pulse for the two edge types;
+* `interrupt_pending_o`, the pin's `INTERRUPT_STATUS.pending`, held until
+  software writes 1 to it;
+* `interrupt_pending_enable_o`, the pin's `DATA_CTRL.interrupt_pending_enable`
+  mask.
+
+It also presents its `ACCESS_FILTER.read_filter_enable` and
+`arprot_requirement` on `access_filter_read_enable_o` and
+`access_filter_arprot_requirement_o`, so the summary can apply the pin's read
+filter to the pin's summary bits.
 
 The strap-capture output `captured_strap_o` is a port of `gpio_shim`, not of `gpio`; it
 holds the pad value captured when the cold reset is released.
 
+[[gpio-intr-summary-ports]]
+=== Interrupt Summary Ports
+
+`gpio_intr_summary` gathers those outputs from every instance into per-bank
+registers and interrupts. `NUM_PINS` sets the pin count and the number of
+32-pin banks, `NUM_PINS / 32` rounded up.
+
+[cols="2,1,2,5",options="header"]
+.gpio_intr_summary ports
+|===
+|Port |Direction |Width |Description
+|`clk_i` |input |1 |SMC core clock, rising-edge triggered.
+|`rst_ni` |input |1 |Asynchronous reset, active-low; clears the bank interrupts.
+|`axil_req_i` |input |`gpio_axil_req_t` |AXI-Lite request to the `PENDING` and `ACTIVE` registers.
+|`axil_resp_o` |output |`gpio_axil_resp_t` |AXI-Lite response; reads are taken one at a time.
+|`pin_interrupt_pending_i` |input |`NUM_PINS` |`interrupt_pending_o` of each pin.
+|`pin_interrupt_pending_enable_i` |input |`NUM_PINS` |`interrupt_pending_enable_o` of each pin.
+|`pin_read_filter_enable_i` |input |`NUM_PINS` |`access_filter_read_enable_o` of each pin.
+|`pin_arprot_requirement_i` |input |`NUM_PINS` x 3 |`access_filter_arprot_requirement_o` of each pin.
+|`bank_interrupt_o` |output |banks |Interrupt of each bank, active-high, registered on `clk_i`; high while any pin of the bank is pending with its mask set. Not affected by the read filters.
+|===
+
 === Interrupt Specifications
 
 * *Polarity*: Active high (asserted when high)
-* *Duration*: Level-sensitive, remains asserted based on configuration
+* *Duration*: `interrupt_o` follows the armed condition; `interrupt_pending_o`
+and `bank_interrupt_o` hold until software writes 1 to `INTERRUPT_STATUS.pending`
+or clears the mask
 * *Trigger Modes*: Level (active-high/low) and edge (rising/falling)
 detection
-* *Clearing*: Automatic clearing based on trigger mode and pad state
+* *Clearing*: Write 1 to `INTERRUPT_STATUS.pending`; a level condition that
+still holds sets it again
 * *Latency*: Interrupt assertion within 2-3 clock cycles of triggering
-event
+event; `bank_interrupt_o` one clock cycle after `interrupt_pending_o`

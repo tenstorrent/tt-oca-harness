@@ -9,6 +9,22 @@ ports) may change in any release; the notes list what an adopter must change.
 
 ## [Unreleased]
 
+### Changed
+
+- GPIO interrupts are sticky. Each pin latches its armed condition in the new
+  `INTERRUPT_STATUS.pending` (offset `0xC` of its interface slot, write 1 to
+  clear; `test` sets it), and the new `DATA_CTRL.interrupt_pending_enable`
+  masks the pin from its bank interrupt. The new interrupt summary at offset
+  `0x800` of the GPIO window reads the pending (`PENDING[b]`) and pending and
+  unmasked (`ACTIVE[b]`) pins of each 32-pin bank, each bit subject to its
+  pin's read filter. SMC PLIC raw sources 284 (bank 0) and 285 (banks 1 and 2)
+  now carry these held bank levels; the mask resets to 0, so arming a pin with
+  `DATA_CTRL.interrupt_enable` alone no longer raises them. Update firmware to
+  arm, acknowledge and then unmask each pin, and to acknowledge each serviced
+  pin through `INTERRUPT_STATUS.pending`. `smc`, `smu` and their wrappers gain
+  the output `gpio_bank_interrupt_o[NumGpioBanks-1:0]`, the held level of each
+  bank; `gpio_interrupt_o` is unchanged.
+
 ### Fixed
 
 - The entropy source repetition-count test counted the first sample after it
