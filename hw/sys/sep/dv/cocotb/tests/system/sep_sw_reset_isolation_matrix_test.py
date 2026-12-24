@@ -1018,6 +1018,12 @@ class PassView:
         f = w.fall_clks_since(self.m[f"ip_rst_{i}"])
         return f[0] if f else None
 
+    def ip_edge(self, i: int, level: int) -> int | None:
+        """Clock of the first ``ip_rst_n[i]`` edge to ``level`` after the mark."""
+        w, m = self.taps.ip_rst[i], self.m[f"ip_rst_{i}"]
+        c = w.rise_clks_since(m) if level else w.fall_clks_since(m)
+        return c[0] if c else None
+
     def ip_rise_after(self, i: int, c: int) -> int | None:
         w = self.taps.ip_rst[i]
         r = [x for x in w.rise_clks_since(self.m[f"ip_rst_{i}"]) if x > c]
@@ -1696,8 +1702,8 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         moves once for every write that changes ``F`` and never otherwise, so
         a field that a write does not target, a reserved bit that sets a field
         for one write, or a dropped write, changes an edge count. With the
-        order check of the caller (each edge after its own write's AW handshake
-        and before the edge of the next write) the state of every field after
+        order check of the caller (each edge after its own write's AW handshake,
+        each isolate request edge before that of the next write) the state of every field after
         every write equals the written value.
         """
         for d in doms:
@@ -1756,7 +1762,8 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                 # the requests of the later domains still read their old level. Each
                 # write's field shows on the isolate request of its own domain (it
                 # rises on an assert and falls on a release) after that write's AW
-                # handshake and before the edge of the next domain, so no write
+                # handshake and before the edge of the next domain, and the reset
+                # tap of the domain moves after that AW handshake too, so no write
                 # changes a field it does not carry and none is dropped.
                 for d in st.doms:
                     await self._wait_ip(IPRST[d], level, f"step {st.idx} {phase} {d}")
@@ -1768,15 +1775,17 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                     else:
                         e = view.req_rise(HOST_MASK[d], view.m["iso_req"].clk)
                     aw_k = aws[k][0] if k < len(aws) else None
-                    edges.append((d, aw_k, e))
-                for k, (d, aw_k, e) in enumerate(edges):
-                    after_own = aw_k is not None and e is not None and e > aw_k
+                    r = view.ip_edge(IPRST[d], level)
+                    edges.append((d, aw_k, e, r))
+                for k, (d, aw_k, e, r) in enumerate(edges):
+                    after_own = None not in (aw_k, e, r) and min(e, r) > aw_k
                     before_next = k + 1 == len(edges) or (
                         e is not None and edges[k + 1][2] is not None and e < edges[k + 1][2]
                     )
                     effect_ok &= after_own and before_next
                 effect = f" later_moved_at_gate=[{','.join(moved)}] write_effects=" + ",".join(
-                    f"{d}:aw={aw_k}->req_{'fall' if level else 'rise'}={e}" for d, aw_k, e in edges
+                    f"{d}:aw={aw_k}->req_{'fall' if level else 'rise'}={e}->rst={r}"
+                    for d, aw_k, e, r in edges
                 )
                 fields_ok, fields_log = await self._grade_write_fields(
                     view, sw_before, fields_seq, st.doms, level

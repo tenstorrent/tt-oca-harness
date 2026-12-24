@@ -645,8 +645,9 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
                 got_s = (settled >> IPRST[d]) & 1
                 got_h = (held >> IPRST[d]) & 1
                 ok = got_s == exp and got_h == exp
+                v = pair.val(d) if pair.en(d) else "-"
                 vals = (
-                    f"pass={n} pair={pair.idx} dom={d} E={pair.en(d)} V={pair.val(d)} "
+                    f"pass={n} pair={pair.idx} dom={d} E={pair.en(d)} V={v} "
                     f"sw_bit={sw_bits[d]} ip_rst_n={got_s} held={got_h} expected={exp} "
                     f"edges_from_apply={moved[d]}"
                 )

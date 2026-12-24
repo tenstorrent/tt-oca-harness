@@ -1959,7 +1959,7 @@ Phase 4 held-response legs: `s_axi` sends several 32-bit accesses to one apertur
 |CHK-WIDE-SIDEBAND-RD
 |Each sideband read answers OKAY. Same source.
 |CTRL-AES-ERRSLV-PIPE
-|Reach control. On the `s_axi` pins: at least one AW and no W handshake while W was held, and at least two writes outstanding (AW accepted, no B taken) at the end of the B hold, with B stalled. The line logs the outstanding and stall counts. A VALID or READY sample on a counted channel that is not 0 or 1 ends the leaf with `CTRL-MISSING HELD-PIPE-HS`.
+|Reach control. On the `s_axi` pins: at least one AW and no W handshake while W was held, and at least two writes outstanding (AW accepted, no B taken) at the end of the B hold, with B stalled. The line logs the outstanding and stall counts. A VALID or READY sample on the counted W channel that is not 0 or 1 ends the leaf with `CTRL-MISSING HELD-PIPE-HS`.
 |GUARD-AES-IDLE
 |Precondition. After the entropy stack is up and before the AES held-write legs, AES `STATUS.IDLE` reads 1 within the poll bound; otherwise `GUARD-AES-IDLE FAIL` ends the leaf. AES takes IV writes only while idle, and it leaves the reset reseed only when EDN delivers. Source: `vendor/lowRISC/opentitan/overlay/regs/aes/regs/aes.rdl:159`, `:168`; `vendor/lowRISC/opentitan/upstream/hw/ip/aes/data/aes.hjson:546`, `:877-879`.
 |CTRL-AES-IV-PRIME
