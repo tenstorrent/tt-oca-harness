@@ -602,7 +602,7 @@ module smc_padring #(
 
   `OCAH_ASSERT_STATIC(
       GpioBankCountMatchesSummary_A,
-      smc_pkg::NumGpioBanks == smc_top_addrmap_pkg::SMC_TOP_GPIO_INTF_WRAP_GPIO_INTR_SUMMARY_PENDING_NUM)
+      64'(smc_pkg::NumGpioBanks) == smc_top_addrmap_pkg::SMC_TOP_GPIO_INTF_WRAP_GPIO_INTR_SUMMARY_PENDING_NUM)
 
   gpio_intr_summary #(
     .NUM_PINS(smc_pkg::NumGpioWraps)
