@@ -65,12 +65,16 @@ WSTRB enables no lane:
   bound. reset_unit.rdl says it leaves the field unchanged, but the field is 0 here
   and a written 1 clears it, so it reads 0 either way: the value is logged.
 
-Every write to a read-only CHIP_CONFIG or NDM_RESET register must answer OKAY:
-memmap.adoc, Generated Register Blocks, "A write to a read-only register ... answers
-`OKAY`". For a write that strobes part of a writable register that section gives the
-effect and no response, so the effect is compared and the response is logged. The
-zero-strobe write above has neither compared. No document gives the response to a write
-at the adopter strap registers; it is logged too.
+memmap.adoc, Generated Register Blocks, says "A write to a read-only register, or to
+the read-only fields of a register, answers `OKAY` and has no effect on those bits". So
+OKAY is required of every write to a read-only CHIP_CONFIG or NDM_RESET register, and of
+every half-register write whose strobed half holds read-only fields and no other field
+(`_RO_HALF_REGS`). The sentence does not settle a write that also acts on writable
+fields, with or without read-only ones beside them. For that write the section gives the
+effect, which is compared, and no response, which is logged; the response to a write of a
+half that no field occupies is logged with it. The zero-strobe write above has neither
+compared. No document gives the response to a write at the adopter strap registers; it is
+logged too.
 """
 
 from __future__ import annotations
@@ -248,6 +252,12 @@ _STRAPS_BLOCK = "smc_external/mandatory/straps"
 _STRAPS_REGS = ("STRAPS_LO", "STRAPS_HI")
 _STRAPS_WRITE_PATTERN = 0xFFFF_FFFF
 
+# Swept registers with a half that holds read-only fields and no other field
+# (cpu_ctrl.rdl: `core_resets_done`, and the live status fields of
+# RESET_TIMEOUT). The cycle writes that half three times: ones, low, restore.
+_RO_HALF_REGS = ("smc_cpu_ctrl/CORE_RESET_PULSE_COUNT", "smc_cpu_ctrl/RESET_TIMEOUT")
+_RO_HALF_WRITES = 3
+
 # A software load of REFERENCE_COUNTER crosses into the reference-clock domain
 # and the count returns through the synchroniser, so the readback that first
 # shows the loaded value is some accesses after the write. The contract is
@@ -355,8 +365,10 @@ class smc_rdl_field_sweep_test_seq(SmcCsrSeq):
         self.fence: list[tuple[str, int, int]] = []
         self.waits: list[tuple[str, int, bool, bool, str]] = []
         self.strobe_compares = 0
-        # Responses to the writes that strobe part of a writable register.
+        # Responses to the partial writes whose response no document gives.
         self.partial_resps: Counter[str] = Counter()
+        # Half-register writes that answered OKAY on read-only fields alone, per register.
+        self.ro_half_writes: Counter[str] = Counter()
         self.zero_strobe_wait: tuple[str, int, bool, bool, str] | None = None
 
     # -- checking --------------------------------------------------------
@@ -397,6 +409,22 @@ class smc_rdl_field_sweep_test_seq(SmcCsrSeq):
         """Write part of a writable register; count the response, which no document gives."""
         self.partial_resps[RESP_NAME[await self.csr_write_observed(name, addr, data, length)]] += 1
 
+    async def _half_write(self, reg: RdlReg, tag: str, offset: int, data: int, width: int) -> None:
+        """Write one half; require OKAY where the half holds read-only fields only."""
+        name = f"{reg.path}:{tag}@{offset}"
+        gmask = ((1 << (width * 8)) - 1) << (offset * 8)
+        strobed = [field.access for field in reg.fields if field.mask & gmask]
+        if not strobed or any(access != "read-only" for access in strobed):
+            await self._partial_write(name, reg.addr + offset, data, width)
+            return
+        resp = await self.csr_write_observed(name, reg.addr + offset, data, width)
+        assert resp == 0, (
+            f"{name} @ 0x{reg.addr + offset:08x}: a write whose strobed bytes hold read-only "
+            f"fields only answered {RESP_NAME[resp]}; a write to the read-only fields of a "
+            f"register answers OKAY (memmap.adoc, Generated Register Blocks)"
+        )
+        self.ro_half_writes[reg.path] += 1
+
     async def _granule_cycle(self, reg: RdlReg, low_value: int) -> None:
         """Half-register writes with the other half's byte lanes deasserted."""
         half = reg.width_bytes // 2
@@ -408,23 +436,15 @@ class smc_rdl_field_sweep_test_seq(SmcCsrSeq):
             for offset, width in granules:
                 gmask = ((1 << (width * 8)) - 1) << (offset * 8)
                 touched = reg.rw_mask & gmask
-                await self._partial_write(
-                    f"{reg.path}:{tag}@{offset}",
-                    reg.addr + offset,
-                    (pattern & gmask) >> (offset * 8),
-                    width,
-                )
+                await self._half_write(reg, tag, offset, (pattern & gmask) >> (offset * 8), width)
                 model = (model & ~touched) | (pattern & touched)
                 self.write_groups += 1
                 await self._read_check(reg, f"{tag}@{offset}", model)
 
         for offset, width in granules:
             gmask = ((1 << (width * 8)) - 1) << (offset * 8)
-            await self._partial_write(
-                f"{reg.path}:restore@{offset}",
-                reg.addr + offset,
-                (reg.reset_word & gmask) >> (offset * 8),
-                width,
+            await self._half_write(
+                reg, "restore", offset, (reg.reset_word & gmask) >> (offset * 8), width
             )
         await self._read_check(reg, "restore", reg.reset_word)
 
@@ -866,6 +886,17 @@ class smc_rdl_field_sweep_test_seq(SmcCsrSeq):
             self.value_checks,
         )
 
+        assert dict(self.ro_half_writes) == dict.fromkeys(_RO_HALF_REGS, _RO_HALF_WRITES), (
+            f"half-register writes to read-only fields alone: {dict(self.ro_half_writes)}, "
+            f"expected {_RO_HALF_WRITES} at each of {_RO_HALF_REGS}"
+        )
+        cocotb.log.info(
+            "CHK-RDL-RO-HALF: %d half-register writes whose strobed bytes hold read-only fields "
+            "only answered OKAY: %s",
+            self.ro_half_writes.total(),
+            ", ".join(f"{path} x{n}" for path, n in sorted(self.ro_half_writes.items())),
+        )
+
         await self._wdt_timeout_reset()
         await self._mutex()
         await self._semaphore()
@@ -892,8 +923,8 @@ class smc_rdl_field_sweep_test_seq(SmcCsrSeq):
         await self._isolate_zero_strobe()
 
         cocotb.log.info(
-            "OBS-RDL-PARTIAL-WRITE-RESPONSE: not compared: %d writes that strobe part of a "
-            "writable register answered %s",
+            "OBS-RDL-PARTIAL-WRITE-RESPONSE: not compared: %d other writes that strobe part of "
+            "a writable register answered %s",
             sum(self.partial_resps.values()),
             ", ".join(f"{name}={n}" for name, n in sorted(self.partial_resps.items())),
         )

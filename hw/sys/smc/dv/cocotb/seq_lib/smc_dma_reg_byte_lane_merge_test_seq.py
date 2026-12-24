@@ -2,9 +2,10 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """Full-width and half-register writes at every writable DMA register.
 
-``CHANGELOG.md`` says of the DMA control interface "A sub-word write is merged
-and answered OKAY, where it was refused with an error". Each writable register
-takes:
+The one sentence on a half-register write to this block is in ``CHANGELOG.md``, DMA
+control interface: "A sub-word write is merged and answered OKAY, where it was refused
+with an error". No .adoc file or register description states it. Each writable
+register takes:
 
 1. a full-width read, which records what the register holds;
 2. a full-width write of 0xBEEFC0DE, then a read that must hold the pattern in
