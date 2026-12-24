@@ -49,24 +49,20 @@ S2  The compare ``CMP.wdogcmp0`` is drawn from the seed over the whole 16-bit
     ``FIRST_TIMEOUT_BOUND_NS``. The measured latency is logged.
 
 S3  ``CPU_CTRL.WDT_TIMEOUT`` is the "Number of cycles after a core's 1st stage
-    watchdog timeout at which the 2nd stage watchdog timeout occurs"
+    watchdog timeout at which the 2nd stage watchdog timeout occurs. A value of
+    0 raises the 2nd stage timeout as soon as the 1st stage timeout occurs"
     (``cpu_ctrl.rdl``), "in SMC clock cycles"
     (``doc/programmer/src/smc-programming.adoc``); ``clk_smc_i`` is SMU
-    ``clk_smu_i`` (``doc/integrator/src/smu-composition.adoc``). The
-    ``smc_cpu_ctrl_wrap`` page of the TRM RTL Modules Reference, which is
-    generated from the port comments of the RTL, gives the count at that
-    module's ports: while ``wdt_timeout_cluster_i`` is high the counter "counts
-    down, and while low it reloads from WDT_TIMEOUT", and
-    ``wdt_second_timeout_o`` is "Registered", "high while any core's
-    first-stage timeout is high and its counter is zero". The counter is zero
-    ``WDT_TIMEOUT`` cycles after the first timeout rises and the register adds
-    one, so the two ports have to rise exactly ``WDT_TIMEOUT + 1`` cycles
-    apart. ``cpu_ctrl.rdl`` alone could be read as ``WDT_TIMEOUT`` cycles at
-    the output; this leaf reads its number as the count and takes the register
-    from the port comment. No document states the delay from the port to
-    ``smc_ras_o.wdt_second_timeout``, so the pin must not rise earlier than
-    that and must rise within the bench bound ``SECOND_TIMEOUT_BOUND_NS``. The
-    first timeout does not reach the reset logic and the second one asserts the
+    ``clk_smu_i`` (``doc/integrator/src/smu-composition.adoc``). So
+    ``smc_ras_o.wdt_second_timeout`` has to rise that many cycles after
+    ``smc_ras_o.wdt_first_timeout``: not earlier, and not later than
+    ``SECOND_TIMEOUT_MARGIN`` cycles above it. The margin is a bench margin, not
+    a documented value. Open question: these sentences read as ``WDT_TIMEOUT``
+    cycles, and the design takes one cycle more. The leaf does not decide which
+    is right. It logs the same distance at the ``smc_cpu_ctrl_wrap`` ports and
+    compares nothing there.
+
+    The first timeout does not reach the reset logic and the second one asserts the
     watchdog reset, which asserts the warm reset (``hw/sys/smc/doc/clk_rst.adoc``,
     "Reset Architecture" and the ``rst_wdt_n`` and ``rst_warm_n`` equations), so
     ``rst_wdt_smc_clk_no`` and the SMC warm reset have to stay high until that
@@ -145,10 +141,14 @@ R_COUNT_PIN = "dtp_smc_dbg_r_count_o"
 READ_BOUND_NS = 650_000
 # Bench bound on the second timeout, in time; the wait converts it to clk_smu cycles.
 SECOND_TIMEOUT_BOUND_NS = 330_000
+# Bench margin above WDT_TIMEOUT, in clk_smu cycles; no document states a value for it. It is
+# far below the count itself, so a second stage that counts at half rate fails.
+SECOND_TIMEOUT_MARGIN = 1024
 WARM_RESET_PATH = "u_smc.rst_warm_smc_clk_n"
 WDT_RESET_PATH = "u_smc.rst_wdt_smc_clk_no"
 CPU_PATH = "u_smc.u_smc_cpu_wrapper.u_smc_cpu"
-# The nets on the wdt_timeout_cluster_i and wdt_second_timeout_o ports of smc_cpu_ctrl_wrap.
+# The nets on the wdt_timeout_cluster_i and wdt_second_timeout_o ports of smc_cpu_ctrl_wrap,
+# logged and not compared.
 FIRST_PORT_PATH = "u_smc.u_smc_cpu_wrapper.wdt_timeout_cluster"
 SECOND_PORT_PATH = "u_smc.u_smc_cpu_wrapper.wdt_second_timeout_o"
 CORE0_BM = 1
@@ -537,35 +537,19 @@ class smu_smc_wdt_boundary_timeout_seq:
             warm_low,
             first_low,
         )
-        if self.port_first_rose is None or self.port_second_rose is None:
-            raise AssertionError(
-                f"TIMEOUT smc_cpu_ctrl_wrap ports: first timeout rose at {self.port_first_rose}, "
-                f"second at {self.port_second_rose}, while both pins rose"
-            )
-        pin_second = self.second_rose - self.port_first_rose
-        port_second = self.port_second_rose - self.port_first_rose
+        # Not graded: the RDL reads as WDT_TIMEOUT cycles and the design takes one more.
+        port_seen = None not in (self.port_first_rose, self.port_second_rose)
         self.log.info(
-            "OBSERVATION clk_smu after the first timeout at the smc_cpu_ctrl_wrap port: second "
-            "timeout rose %d at the port, %d at the pin",
-            port_second,
-            pin_second,
+            "OBSERVATION at the smc_cpu_ctrl_wrap ports the second timeout rose %s clk_smu after "
+            "the first, WDT_TIMEOUT %d",
+            self.port_second_rose - self.port_first_rose if port_seen else None,
+            second_stage,
         )
-        # The counter reaches zero after WDT_TIMEOUT cycles; the registered output shows it one
-        # cycle later.
-        expected = second_stage + 1
         self.sb.expect_eq(
-            f"smc_ras_o.wdt_second_timeout rises no earlier than WDT_TIMEOUT + 1 = {expected} "
-            f"clk_smu after the first timeout at the smc_cpu_ctrl_wrap port ({pin_second} "
-            f"clk_smu) {drawn}",
-            pin_second >= expected,
+            f"the second timeout rises WDT_TIMEOUT={second_stage} to {second_stage} + "
+            f"{SECOND_TIMEOUT_MARGIN} clk_smu after the first ({second} clk_smu) {drawn}",
+            second_stage <= second <= second_stage + SECOND_TIMEOUT_MARGIN,
             True,
-            evidence="CHK-SMU-WDT-SECOND",
-        )
-        self.sb.expect_eq(
-            f"at the smc_cpu_ctrl_wrap ports the second timeout rises exactly WDT_TIMEOUT + 1 "
-            f"clk_smu after the first {drawn}",
-            port_second,
-            expected,
             evidence="CHK-SMU-WDT-SECOND",
         )
         self.sb.expect_eq(

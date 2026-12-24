@@ -35,10 +35,9 @@ SRC_ACK_PATS = (*(1 << lane for lane in range(8)), 0x3C)
 #
 # The ack of lane 7 is a synchronised handshake, not a combinational remap, so the
 # property is settle-and-hold: within SETTLE_CYCLES ack[7] must reach req[7]
-# and must then stay there for ACK_WINDOW cycles. The TRM RTL Modules Reference
-# gives two synchronizer flops on the request (ctp_synchronizer) and registered
-# pad outputs (ctp_handshake_ctrl), but no document states the total latency of
-# the acknowledge, so SETTLE_CYCLES is a bench bound on every leg.
+# and must then stay there for ACK_WINDOW cycles. No hand-written
+# document or RDL gives the total latency of the acknowledge, so SETTLE_CYCLES is
+# a bench bound on every leg.
 SETTLE_CYCLES = 64
 ACK_WINDOW = 12
 HANDSHAKE_LANE = 0x80

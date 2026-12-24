@@ -29,11 +29,9 @@ PAT_B = 0x5A
 # The req/ack lane and the ack bit that answers it.
 ACK_LANE_REQ = 0x80
 ACK_LANE_BIT = 0x80
-# Bench bound on every pin that follows a pin. The TRM RTL Modules Reference gives
-# two synchronizer flops on the request (ctp_synchronizer) and registered pad
-# outputs (ctp_handshake_ctrl), but no document states the total latency of the
-# acknowledge. Each leg waits this long, and the ack must then hold for
-# ACK_WINDOW cycles.
+# Bench bound on every pin that follows a pin: no hand-written document or RDL gives
+# the total latency of the acknowledge. Each leg waits this long, and the ack must
+# then hold for ACK_WINDOW cycles.
 SETTLE_CYCLES = 64
 ACK_WINDOW = 12
 
