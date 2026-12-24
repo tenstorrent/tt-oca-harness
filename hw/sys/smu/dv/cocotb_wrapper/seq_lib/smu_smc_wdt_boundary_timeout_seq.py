@@ -14,8 +14,8 @@ S1  With the watchdog disarmed, both ``smc_ras_o.wdt_first_timeout`` and
     ``smc_ras_o.wdt_second_timeout`` read low and ``WDOGIP0`` is clear -- a
     starting point the checks below can move away from.
 
-S2  The compare ``CMP.wdogcmp0`` is drawn from the seed over the whole 16-bit
-    field (1 to 0xFFFF; ``wdt.rdl``), written after the KEY unlock and read
+S2  The compare ``CMP.wdogcmp0`` is drawn from the seed, 512 to the maximum of
+    the 16-bit field (0xFFFF; ``wdt.rdl``), written after the KEY unlock and read
     back masked to the field. Two legs check the counter through its registers
     only:
 
@@ -45,8 +45,11 @@ S2  The compare ``CMP.wdogcmp0`` is drawn from the seed over the whole 16-bit
     implementation-defined. The pin is polled every ``clk_smu``: it must not
     rise earlier than ``cmp`` cycles after the AW handshake of the arming
     write on the DTP's SMC debug port (the bench counter
-    ``dtp_smc_dbg_aw_count_o``), and it must rise within the bench bound
-    ``FIRST_TIMEOUT_BOUND_NS``. The measured latency is logged.
+    ``dtp_smc_dbg_aw_count_o``), and not later than ``FIRST_TIMEOUT_MARGIN``
+    cycles above that count. The margin is a bench margin for the
+    implementation-defined time, not a documented value. The smallest drawn
+    compare is twice the margin, so a pin that takes ``2 * cmp`` cycles is late
+    at every drawn compare. The measured latency is logged.
 
 S3  ``CPU_CTRL.WDT_TIMEOUT`` is the "Number of cycles after a core's 1st stage
     watchdog timeout at which the 2nd stage watchdog timeout occurs. A value of
@@ -131,10 +134,16 @@ WDT_TIMEOUT_BM = cpu_ctrl_bm("CPU_CTRL__WDT_TIMEOUT__DATA_bm")
 # and the JTAG read of the pending bit lands inside it.
 WDT_TIMEOUT_5NS_CYCLES = 16384
 WDT_TIMEOUT_RESET = c_header_u32(_CPU_CTRL_H, "CPU_CTRL__WDT_TIMEOUT__DATA_reset")
-# Bench bound on the first timeout, in time; the poll converts it to clk_smu
-# cycles. It covers the JTAG round trip of the arming write and the largest
-# compare, 65,535 cycles, and is not a latency the design has to meet.
+# Bench bound on the arming write, in time; the poll converts it to clk_smu cycles and adds the
+# drawn compare's maximum and FIRST_TIMEOUT_MARGIN in cycles, so the wait covers every compare at
+# every clk_smu period. It only ends the wait; the limit on the timeout is the margin below.
 FIRST_TIMEOUT_BOUND_NS = 650_000
+# Bench margin above cmp, in clk_smu cycles, for the time from the arming write's AW handshake to
+# the pin. watchdog.adoc calls the part up to the CTRL update implementation-defined; no document
+# states a value.
+FIRST_TIMEOUT_MARGIN = 256
+# Smallest drawn compare. Twice the margin, so that a timeout at 2 * cmp exceeds cmp + margin.
+CMP_MIN = 2 * FIRST_TIMEOUT_MARGIN
 AW_COUNT_PIN = "dtp_smc_dbg_aw_count_o"
 AR_COUNT_PIN = "dtp_smc_dbg_ar_count_o"
 R_COUNT_PIN = "dtp_smc_dbg_r_count_o"
@@ -161,9 +170,7 @@ class smu_smc_wdt_boundary_timeout_seq:
         self.sb = test.env.scoreboard
         self.seed = test.random_seed()
         self.rng = random.Random(self.seed)
-        # The whole field; a compare of 0 raises the timeout on the arming
-        # write, a leg the checkers do not have.
-        self.cmp = self.rng.randint(1, WDT_CMP_BM)
+        self.cmp = self.rng.randint(CMP_MIN, WDT_CMP_BM)
         # Cycle numbers _watch records, None until seen.
         self.armed_at: int | None = None
         self.first_rose: int | None = None
@@ -433,7 +440,11 @@ class smu_smc_wdt_boundary_timeout_seq:
             raise AssertionError(f"WDT unlock status={status}")
         warm = hier(smu_scope(dut), WARM_RESET_PATH)
         wdt_reset = hier(smu_scope(dut), WDT_RESET_PATH)
-        first_bound = int(FIRST_TIMEOUT_BOUND_NS / self.cfg.smu_clk_period_ns)
+        first_bound = (
+            int(FIRST_TIMEOUT_BOUND_NS / self.cfg.smu_clk_period_ns)
+            + WDT_CMP_BM
+            + FIRST_TIMEOUT_MARGIN
+        )
         second_bound = int(SECOND_TIMEOUT_BOUND_NS / self.cfg.smu_clk_period_ns)
         self.first_done = Event()
         watch = cocotb.start_soon(self._watch(first_bound, second_bound, warm, wdt_reset))
@@ -475,6 +486,13 @@ class smu_smc_wdt_boundary_timeout_seq:
             f"the first timeout rises no earlier than cmp clk_smu after the arming write's AW "
             f"handshake ({cycles} clk_smu) {drawn}",
             cycles >= self.cmp,
+            True,
+            evidence="CHK-SMU-WDT-FIRST",
+        )
+        self.sb.expect_eq(
+            f"the first timeout rises no later than cmp + {FIRST_TIMEOUT_MARGIN} clk_smu after the "
+            f"arming write's AW handshake ({cycles} clk_smu) {drawn}",
+            cycles <= self.cmp + FIRST_TIMEOUT_MARGIN,
             True,
             evidence="CHK-SMU-WDT-FIRST",
         )
@@ -560,7 +578,7 @@ class smu_smc_wdt_boundary_timeout_seq:
         self.sb.expect_eq(
             f"CHK-SMU-WDT-RELEASE the first timeout does not fall before the warm reset drops "
             f"({first_low}, {warm_low} clk_smu) {drawn}",
-            first_low is not None and first_low >= warm_low,
+            None not in (first_low, warm_low) and first_low >= warm_low,
             True,
             evidence="CHK-SMU-WDT-RELEASE",
         )

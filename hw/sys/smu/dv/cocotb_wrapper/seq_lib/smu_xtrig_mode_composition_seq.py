@@ -18,7 +18,9 @@ which is what +xtrig_int_ct_mode states.
 The evidence is the live leg. Each external CTM lane is requested in turn and
 the ack pins are sampled on every clk_smu_i: port_table.adoc states the ack
 ports are "Used only by point-to-point lanes; low in wire-OR and toggle mode",
-so a point-to-point lane must acknowledge and hold, a wire-OR lane must stay low
+so a point-to-point lane must acknowledge and hold (``smu_xtrig_ack_hold`` cites the
+handshake), with no change after the ack first reaches the level of the request, on
+the request and on its release; a wire-OR lane must stay low
 on every sample from its request on, and the number of lanes at which an ack was
 *observed* must come to the number of point-to-point lanes. A DTP that
 ignored the mode vector fails all three.
@@ -41,6 +43,7 @@ from seq_lib.smu_compose_helpers import (
     sample,
 )
 from seq_lib.smu_tb_pins import smu_scope
+from seq_lib.smu_xtrig_ack_hold import ack_changes_after_settle
 
 # Bench bounds on a point-to-point lane: no hand-written document or RDL gives the
 # total latency of the acknowledge. A lane that must stay low is held to 0 on every
@@ -148,6 +151,16 @@ class smu_xtrig_mode_composition_seq:
                     f"lane {lane} (mode bit 1) dst_ack holds {want_ack:#04x}",
                     next((v for v in hold if v != want_ack), want_ack),
                     want_ack,
+                    evidence="CHK-SMU-XTRIG-MODE-S2",
+                )
+                sb.expect_eq(
+                    f"lane {lane} (mode bit 1) dst_ack does not change again after it rises for "
+                    "the request, nor after it falls for the release",
+                    (
+                        ack_changes_after_settle(trace, want_ack, want_ack),
+                        ack_changes_after_settle(release, want_ack, 0),
+                    ),
+                    ([], []),
                     evidence="CHK-SMU-XTRIG-MODE-S2",
                 )
             sb.expect_eq(f"lane {lane} dst_ack returns to idle", release[-1], 0)

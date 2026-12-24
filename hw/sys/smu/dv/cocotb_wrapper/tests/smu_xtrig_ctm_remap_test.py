@@ -4,8 +4,10 @@
 
 Proves SMU glue on real TB ports (same class as clock-stop remap):
 
-  1. xtrig_ctm_dst_req[7:0] -> dtp_xtrig_ctm_dst_req[9:2]; SMC[1:0] stay 0
-  2. xtrig_ctm_dst_ack[7] follows dst_req[7] within a settle window and holds:
+  1. xtrig_ctm_dst_req[7:0] -> dtp_xtrig_ctm_dst_req[9:2]; SMC[1:0] stay 0 on
+     every clk_smu_i sample from the first request to the end of the leaf
+  2. xtrig_ctm_dst_ack[7] follows dst_req[7] within a settle window and holds,
+     with no change after it first reaches the level of the request:
      lane 7 is the one lane the TB configures for req/ack handshaking
      (XTRIG_INT_CT_MODE[7].mode = MODE_POINT_TO_POINT). Lanes 0-6 are wire-OR,
      and port_table.adoc keeps the ack "low in wire-OR and toggle mode", so
@@ -21,6 +23,7 @@ import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, RisingEdge
 from seq_lib.smu_tb_pins import smu_scope
+from seq_lib.smu_xtrig_ack_hold import ack_changes_after_settle
 from smu_base_test import smu_base_test
 
 DEST_PATS = (0x01, 0x80, 0xA5, 0x5A)
@@ -35,7 +38,8 @@ SRC_ACK_PATS = (*(1 << lane for lane in range(8)), 0x3C)
 #
 # The ack of lane 7 is a synchronised handshake, not a combinational remap, so the
 # property is settle-and-hold: within SETTLE_CYCLES ack[7] must reach req[7]
-# and must then stay there for ACK_WINDOW cycles. No hand-written
+# and must then stay there for ACK_WINDOW cycles, and from the first sample at that level
+# on it must not change (smu_xtrig_ack_hold cites the handshake). No hand-written
 # document or RDL gives the total latency of the acknowledge, so SETTLE_CYCLES is
 # a bench bound on every leg.
 SETTLE_CYCLES = 64
@@ -75,12 +79,32 @@ class smu_xtrig_ctm_remap_test(smu_base_test):
         dtp_dst_req = smu_scope(dut).u_sep_dtp_wrap.dtp_xtrig_ctm_dst_req
         dtp_src_ack = smu_scope(dut).u_sep_dtp_wrap.dtp_xtrig_ctm_src_ack
 
-        async def _ack_trace(cycles: int, label: str) -> list[int]:
-            """The ack pins on each of the next ``cycles`` edges; lanes 0-6 must read 0 on all."""
+        async def _ack_trace(cycles: int, label: str, want_ack7: int = 0) -> list[int]:
+            """The ack pins on each of the next ``cycles`` edges.
+
+            On every edge the acks of lanes 0-6 and the SMC lanes [1:0] into the DTP read 0, and
+            ack[7] does not leave ``want_ack7``, the level of its request, once it is there.
+            """
             trace = []
-            for _ in range(cycles):
+            smc_lanes = []
+            for number in range(1, cycles + 1):
                 await RisingEdge(dut.clk_smu_i)
                 trace.append(_u8(dut.xtrig_ctm_dst_ack, "xtrig_ctm_dst_ack"))
+                smc = _bits(dtp_dst_req, "dtp_xtrig_ctm_dst_req") & 0x3
+                if smc:
+                    smc_lanes.append((number, smc))
+            sb.expect_eq(
+                f"{label}: SMC[1:0] into the DTP idle on each of {cycles} samples",
+                smc_lanes,
+                [],
+                evidence="XT_CTM_REMAP",
+            )
+            sb.expect_eq(
+                f"{label}: ack[7] does not change again after it first reads {want_ack7 >> 7}",
+                ack_changes_after_settle(trace, HANDSHAKE_LANE, want_ack7),
+                [],
+                evidence="XT_CTM_REMAP",
+            )
             sb.expect_eq(
                 f"{label}: no wire-OR lane acknowledges on any of {cycles} samples",
                 [(n, f"{v:#04x}") for n, v in enumerate(trace, start=1) if v & ~HANDSHAKE_LANE],
@@ -97,7 +121,8 @@ class smu_xtrig_ctm_remap_test(smu_base_test):
 
         for pat in DEST_PATS:
             dut.xtrig_ctm_dst_req.value = pat
-            trace = await _ack_trace(SETTLE_CYCLES + ACK_WINDOW, f"dst_req pat={pat:#x}")
+            want_ack7 = pat & HANDSHAKE_LANE
+            trace = await _ack_trace(SETTLE_CYCLES + ACK_WINDOW, f"dst_req pat={pat:#x}", want_ack7)
             dtp = _bits(dtp_dst_req, "dtp_xtrig_ctm_dst_req")
             sb.expect_eq(
                 f"dst_req pat={pat:#x} -> DTP[9:2]",
@@ -105,9 +130,6 @@ class smu_xtrig_ctm_remap_test(smu_base_test):
                 pat,
                 evidence="XT_CTM_REMAP",
             )
-            sb.expect_eq(f"dst_req pat={pat:#x} SMC[1:0] idle", dtp & 0x3, 0)
-
-            want_ack7 = pat & HANDSHAKE_LANE
             self.logger.info(
                 "OBSERVATION dst_req pat=%#x: ack[7] first high on sample %s after the request",
                 pat,

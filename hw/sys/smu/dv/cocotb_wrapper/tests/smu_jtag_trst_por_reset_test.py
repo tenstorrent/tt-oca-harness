@@ -12,13 +12,13 @@ holds the controller in Test-Logic-Reset without TCK, and Test-Logic-Reset loads
 instruction register, so the decoded instruction is the one-hot 64'h2 (bit 1, the IDCODE
 opcode) and a DR scan returns the IDCODE 0x0000_0001. A TMS-low TCK is the first one that leaves
 Test-Logic-Reset. The samples of jtag_tdo and jtag_tdo_oen after TRST_n, after power-on reset and
-after both are compared with each other and logged. Scope limit: TDO is not driven in
-Test-Logic-Reset (doc/integrator/src/smu-dtp.adoc, the "JTAG TDO pad" item), so the inactive level
-of jtag_tdo_oen is documented there, and this test does not grade it: no hand-written document found
-gives the polarity of jtag_tdo_oen at the SMU or PTAP pin. No document gives a reset value of
-jtag_tdo. A 32-stage reference-clock synchronizer produces powergood_stable from the
-power-good input (hw/sys/smc/doc/clk_rst.adoc, "Power-Good and Cold Reset"); the test does not
-grade that depth.
+after both are compared with each other and logged. TDO is not driven in Test-Logic-Reset
+(doc/integrator/src/smu-dtp.adoc, the "JTAG TDO pad" item). Before each reset the TAP shifts, so
+TDO is driven, and jtag_tdo_oen must have the other level while the reset is held and after its
+release. Scope limit: no hand-written document found gives the polarity of jtag_tdo_oen at the SMU
+or PTAP pin, so no level is compared with a constant. No document gives a reset value of jtag_tdo.
+A 32-stage reference-clock synchronizer produces powergood_stable from the power-good input
+(hw/sys/smc/doc/clk_rst.adoc, "Power-Good and Cold Reset"); the test does not grade that depth.
 """
 
 from __future__ import annotations
@@ -249,7 +249,7 @@ class smu_jtag_trst_por_reset_test(smu_base_test):
         # S7 RSTH_TDO_RST
         legs = {}
         pre_pairs = {}
-        await self._park_shift_dr(jtag)
+        await self._park_driving_tdo(jtag)
         pre_pairs["trst"] = await self._tdo_pair(dut)
         await jtag.assert_trst(tck_cycles=0)
         await self._wait_tap_ref(dut, TLR, "s7_trst_tlr")
@@ -259,7 +259,7 @@ class smu_jtag_trst_por_reset_test(smu_base_test):
         legs["trst"] = (low, await self._tdo_pair(dut))
 
         await jtag.goto_state(OcahJtagState.RUN_TEST_IDLE)
-        await self._park_shift_dr(jtag)
+        await self._park_driving_tdo(jtag)
         pre_pairs["por"] = await self._tdo_pair(dut)
         dut.powergood_i.value = 0
         await self._wait_tap_ref(dut, TLR, "s7_por_tlr")
@@ -269,7 +269,7 @@ class smu_jtag_trst_por_reset_test(smu_base_test):
         legs["por"] = (low, await self._tdo_pair(dut))
 
         await jtag.goto_state(OcahJtagState.RUN_TEST_IDLE)
-        await self._park_shift_dr(jtag)
+        await self._park_driving_tdo(jtag)
         pre_pairs["both"] = await self._tdo_pair(dut)
         await jtag.assert_trst(tck_cycles=0)
         dut.powergood_i.value = 0
@@ -285,6 +285,13 @@ class smu_jtag_trst_por_reset_test(smu_base_test):
             "a constant",
             pre_pairs,
             legs,
+        )
+        unchanged = [leg for leg, (_, oen) in pre_pairs.items() if oen in {p[1] for p in legs[leg]}]
+        sb.expect_eq(
+            "each reset takes jtag_tdo_oen off its level in Shift-DR, while held and after release",
+            unchanged,
+            [],
+            evidence="RSTH_TDO_RST",
         )
         sb.expect_eq(
             f"jtag_tdo/jtag_tdo_oen equal after TRST_n, power-on reset and both: {legs}",
@@ -346,6 +353,11 @@ class smu_jtag_trst_por_reset_test(smu_base_test):
         if pre == TLR:
             raise AssertionError("pre-reset state is already Test-Logic-Reset; the cell is vacuous")
         return pre
+
+    async def _park_driving_tdo(self, jtag) -> None:
+        """Park in Shift-DR and clock once more there, so TDO is driven for the shift."""
+        await self._park_shift_dr(jtag)
+        await jtag.step_tms(0)
 
     async def _dr_scan(self, jtag, where: str) -> int:
         """DR scan from Shift-DR under the current IR; TDO must be resolvable while driven."""

@@ -3677,7 +3677,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-RSTH-TDO-RST",
             "RSTH_TDO_RST",
             "the (jtag_tdo, jtag_tdo_oen) pair after TRST_n equals the pair after power-on reset "
-            "and after both",
+            "and after both, and each reset takes jtag_tdo_oen off its level in Shift-DR",
         ),
         ("CHK-TIMEOUT-PATHS", "CHK-TIMEOUT-PATHS", "bounded JTAG waits with last TAP state"),
     ],
@@ -4948,10 +4948,10 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-SMU-WDT-FIRST",
             "CHK-SMU-WDT-FIRST",
             "CORE0 armed with WDOGRSTEN as well as WDOGENALWAYS and WDOGZEROCMP and wdogscale 0, "
-            "the four fields read back, its CMP.wdogcmp0 the seed-drawn 1 to 0xFFFF written after"
-            " the KEY unlock and read back, raises smc_ras_o.wdt_first_timeout within 650 us and "
-            "no earlier than cmp clk_smu after the arming write's AW handshake on the DTP SMC "
-            "debug port; WDOGIP0 reads set afterwards, while the first timeout is held, and both "
+            "the four fields read back, its CMP.wdogcmp0 the seed-drawn 512 to 0xFFFF written "
+            "after the KEY unlock and read back, raises smc_ras_o.wdt_first_timeout no earlier "
+            "than cmp and at most cmp + 256 clk_smu (a bench margin) after the arming write's AW "
+            "handshake on the DTP SMC debug port; WDOGIP0 reads set afterwards, while the first timeout is held, and both "
             "are clear beforehand",
         ),
         (
@@ -5906,7 +5906,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SMU-XTRIG-MODE-S2",
             "CHK-SMU-XTRIG-MODE-S2",
-            "a point-to-point lane acknowledges within the 64-cycle bench bound and holds; the "
+            "a point-to-point lane acknowledges within the 64-cycle bench bound, holds and does "
+            "not change again while its request is stable, nor after the release; the "
             "observed ack-lane count is the mode popcount",
         ),
     ],
@@ -6020,10 +6021,20 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         ),
     ],
     "smu_xtrig_ctm_illegal_phase_test": [
-        ("CHK-XT-ILLEGAL", "XT_ILLEGAL_PHASE", "DTP[9:2] follows abort/double-req pins, ack 0"),
+        (
+            "CHK-XT-ILLEGAL",
+            "XT_ILLEGAL_PHASE",
+            "lane 7 acknowledges and releases once each; DTP[9:2] follows abort/double-req pins "
+            "with ack 0 and the SMC lanes [1:0] 0 on every sample",
+        ),
     ],
     "smu_xtrig_ctm_remap_test": [
-        ("CHK-XT-CTM-REMAP", "XT_CTM_REMAP", "product-pin CTM remap, wire-OR lane acks 0"),
+        (
+            "CHK-XT-CTM-REMAP",
+            "XT_CTM_REMAP",
+            "product-pin CTM remap; ack[7] follows its request with no further change; wire-OR "
+            "lane acks and the SMC lanes [1:0] 0 on every sample",
+        ),
     ],
     "smu_xtrig_ctm_select_walk_test": [
         (
