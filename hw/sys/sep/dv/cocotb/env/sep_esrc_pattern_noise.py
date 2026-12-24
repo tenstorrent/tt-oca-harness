@@ -25,7 +25,9 @@ Patterns. Each lane carries one pattern, a function of the word index n:
 * ``Ones(name, positions)``: 1 at the word positions (mod 64) in the set;
   ``bias_lane`` draws 45 (``bias70``) or 19 (``bias30``) positions;
 * ``Square(length, phase)``: runs of exactly ``length`` zeros and ones;
-* ``Alternate(start)``: the bit changes on every word.
+* ``Alternate(start)``: the bit changes on every word;
+* ``SeededBits(table, period, salt)``: bit n mod ``period`` of a drawn table;
+  ``seeded_lanes`` draws one table per lane from its own stream.
 
 ``balanced_lanes`` draws 12 different odd-weight 6-bit masks and one
 permutation of 0 to 63. The XOR of two odd-weight masks has even weight, so no
@@ -154,6 +156,27 @@ class Alternate(LanePattern):
 
     def describe(self) -> str:
         return f"alternate(start={self.start & 1})"
+
+
+@dataclass(frozen=True)
+class SeededBits(LanePattern):
+    """Bit n mod ``period`` of a table drawn from the run seed XOR ``salt``."""
+
+    table: int
+    period: int
+    salt: int
+
+    def bit(self, n: int) -> int:
+        return (self.table >> (n % self.period)) & 1
+
+    def describe(self) -> str:
+        return f"seeded(salt=0x{self.salt:08x},period={self.period})"
+
+
+def seeded_lanes(seed: int, salt: int, period: int) -> tuple[SeededBits, ...]:
+    """The 12 lane tables of the stream ``seed`` XOR ``salt``; it moves no other draw."""
+    rng = SepSeededRng(seed ^ salt)
+    return tuple(SeededBits(rng.getrandbits(period), period, salt) for _ in range(NUM_LANES))
 
 
 def balanced_lanes(rng: SepSeededRng, lanes: int = NUM_LANES) -> list[Balanced]:

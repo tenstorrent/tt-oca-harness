@@ -351,8 +351,11 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-SMC-WINDOW-HELD-TRAIN",
             "CHK-SMC-WINDOW-HELD-TRAIN",
             "sixty-four reads and sixty-four writes launched together with responses held at "
-            "the external target and at the DTP CONFIG word all complete, and the DTP word "
-            "is unchanged",
+            "the external target and at the DTP CONFIG word all complete; at the DTP word, which "
+            "is unchanged, the single-beat reads and the writes are OKAY and each eight-beat read "
+            "is OKAY on every beat or SLVERR on every beat, with one outcome for all thirty-two; "
+            "the DTP reads around the trains and "
+            "the eFuse SPARE[0] read after them are OKAY",
         ),
         (
             "CHK-SMC-WINDOW-COOL-RESET",
@@ -1319,7 +1322,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-AXIIN-DEPTH",
             "the inbound port accepts at least two address handshakes before it returns "
             "the first response, on the read train under the seed-drawn distinct ARIDs and on "
-            "each write train under a pinned AWID, wherever the seed places the unsupported "
+            "each write train under a pinned AWID, wherever the seed places the register "
             "bursts, and every read returns the VERSION_LO RDL reset value with OKAY",
         ),
         (
@@ -1331,14 +1334,18 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-AXIIN-BURST",
             "CHK-AXIIN-BURST",
-            "INCR bursts of the seed-drawn two or four beats at the register targets are OKAY "
-            "and a WRAP burst read of the same shape is refused with SLVERR",
+            "INCR and WRAP register burst reads and an INCR register burst write of the seed-drawn "
+            "two or four beats, and INCR and WRAP reads of four distinct scratch words, complete: "
+            "a read answers SLVERR on every beat, or OKAY on every beat with the register words; "
+            "the write answers SLVERR and changes no word, or OKAY and its beats land; bursts of "
+            "one direction, type and length, the two issues of each included, get the same outcome",
         ),
         (
             "CHK-AXIIN-BURST-FIXED",
             "CHK-AXIIN-BURST-FIXED",
             "an inbound FIXED burst write of the seed-drawn two or four beats at a register "
-            "target is refused with SLVERR",
+            "target completes: SLVERR with no word changed, or OKAY with its last beat in the "
+            "word; it is issued twice and gets the same outcome",
         ),
     ],
     "smu_axi_concurrent_initiators_stall_test": [
@@ -5130,8 +5137,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SRCID-CONJ-FLIP",
             "CHK-SRCID-CONJ-FLIP",
-            "entry_enabled, range, allow_ns, src_id and allow_burst each flipped alone refuse AR "
-            "and AW with DECERR and the restored term admits both",
+            "entry_enabled, range, allow_ns, src_id and, against a four-beat SPM burst, "
+            "allow_burst each flipped alone refuse AR and AW with DECERR and the restored term "
+            "admits both",
         ),
         (
             "CHK-SRCID-PERM-CHANNEL",
