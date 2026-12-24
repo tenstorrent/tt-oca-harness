@@ -4969,9 +4969,10 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-SMU-WDT-SECOND",
             "CHK-SMU-WDT-SECOND",
             "the held first timeout at the seed-drawn compare runs the CPU_CTRL.WDT_TIMEOUT "
-            "counter out to smc_ras_o.wdt_second_timeout, no earlier than that count and at "
-            "most 1024 clk_smu after it, and the SMC watchdog reset and the warm reset stay "
-            "released until that count and then drop",
+            "counter out: at the smc_cpu_ctrl_wrap ports the second timeout rises exactly "
+            "WDT_TIMEOUT + 1 clk_smu after the first, smc_ras_o.wdt_second_timeout rises no "
+            "earlier than that and within the 330 us bench bound, and the SMC watchdog reset "
+            "and the warm reset stay released until that count and then drop",
         ),
     ],
     "smu_smc_wdt_sanity_test": [

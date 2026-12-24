@@ -42,7 +42,9 @@ from seq_lib.smu_compose_helpers import (
 )
 from seq_lib.smu_tb_pins import smu_scope
 
-# Bench bounds on a point-to-point lane: no document states the latency of the
+# Bench bounds on a point-to-point lane. The TRM RTL Modules Reference gives two
+# synchronizer flops on the request (ctp_synchronizer) and registered pad outputs
+# (ctp_handshake_ctrl), but no document states the total latency of the
 # acknowledge. A lane that must stay low is held to 0 on every sample instead.
 ACK_SETTLE = 64
 ACK_HOLD = 8
