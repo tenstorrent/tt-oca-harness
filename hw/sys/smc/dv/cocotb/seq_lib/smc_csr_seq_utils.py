@@ -156,9 +156,10 @@ class SmcCsrSeq(smc_base_test_seq):
     # (``hw/ip/efuse/doc/architecture.adoc``, JTAG access control: "the error
     # slave returns an SLVERR response with data value 0xbadcab1e") and the RDL
     # ``LOCKS`` description for a locked SMC_EFUSE_MAP shadow access;
-    # ``EFUSE_BLOCKED_READ_DATA`` is the DV-owned copy of that word. Expecting
-    # it from the other error-terminated windows the sweeps probe is a DV-owned
-    # assumption, declared here rather than cited.
+    # ``EFUSE_BLOCKED_READ_DATA`` is the DV-owned copy of that word. memmap.adoc
+    # gives the same word for an address between unit apertures and for a
+    # clock-gated peripheral window. Where the documents give a response code
+    # alone, use ``csr_read_expect_error`` and log the word.
     ERR_SLAVE_SIGNATURE = EFUSE_BLOCKED_READ_DATA
 
     async def csr_read_err_signature(
@@ -172,9 +173,9 @@ class SmcCsrSeq(smc_base_test_seq):
         """Read a window terminated by an AXI error slave and
         DETERMINISTICALLY assert its known error signature: the access must
         complete with an error response (SLVERR/DECERR, or exactly ``resp``
-        when the scenario states the code) AND return ``ERR_SLAVE_SIGNATURE``,
-        the data word every error slave in the design returns. Used for TB-side
-        terminators (e.g. DTP CSR) and design-side error slaves."""
+        when the scenario states the code) AND return ``ERR_SLAVE_SIGNATURE``.
+        For windows whose read data the documents give; a window documented by
+        its response code alone takes ``csr_read_expect_error``."""
         mask = (1 << (length * 8)) - 1
         item = SmcSysAxiItem(f"rd_{name}")
         item.op = SmcSysAxiOp.READ
@@ -237,13 +238,17 @@ class SmcCsrSeq(smc_base_test_seq):
         assert got == 0, f"{name} @ 0x{addr:08x}: expected rdata=0, got 0x{got:0{length * 2}x}"
         return item.rdata
 
-    async def csr_read_expect_error(self, name: str, addr: int, length: int = 4) -> int:
+    async def csr_read_expect_error(
+        self, name: str, addr: int, length: int = 4, resp: int | None = None, prot: int = 0
+    ) -> int:
         """Read a window that deterministically returns an AXI error response
-        (SLVERR/DECERR) without asserting a data signature."""
+        (SLVERR/DECERR, or exactly ``resp`` when the scenario states the code)
+        without asserting a data signature."""
         item = SmcSysAxiItem(f"rd_{name}")
         item.op = SmcSysAxiOp.READ
         item.addr = addr
         item.length = length
+        item.prot = prot
         item.allow_error = True
         item.expect_error = True  # scoreboard also enforces the error response
         await self.start_item(item)
@@ -252,6 +257,10 @@ class SmcCsrSeq(smc_base_test_seq):
         assert item.resp_code is not None and item.resp_code > 1, (
             f"{name} @ 0x{addr:08x}: expected an error response (SLVERR/DECERR), "
             f"got resp={item.resp_code} (rdata=0x{item.rdata:x})"
+        )
+        assert resp is None or item.resp_code == resp, (
+            f"{name} @ 0x{addr:08x}: expected resp={resp}, got resp={item.resp_code} "
+            f"(rdata=0x{item.rdata:x})"
         )
         return item.rdata
 

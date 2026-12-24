@@ -644,8 +644,10 @@ on Verilator. Verilator numbers auto and array bins by position (`auto_0`,
 `cg_map_access` grades a completion against a refusal rather than the
 response code: `memmap.adoc` and `fabric.adoc` say an address is refused but
 fix no code. `cg_sep_in_shape` crosses every AxSIZE with every burst type;
-`smc_sep_in_axi_shape_test` issues FIXED and WRAP bursts at each size, which
-the SEP_IN path refuses, and the cells record the refusal at that size.
+`smc_sep_in_axi_shape_test` issues FIXED and WRAP bursts at each size. A burst to
+a register region can answer `SLVERR` or reach the registers one beat at a time
+(`memmap.adoc`, Single-Beat Register Access), and the cells record the burst at
+that size whichever of the two it gets.
 
 A gated clock is observed through a flop it toggles itself, and the gate
 terms it is paired with are taken one sample late, because a movement seen at

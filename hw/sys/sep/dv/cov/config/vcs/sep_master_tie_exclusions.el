@@ -978,7 +978,7 @@ Toggle kpv_hwif_out.KEY_ENTRY[61].addr [1:0] "logic kpv_hwif_out.KEY_ENTRY[61].a
 Toggle kpv_hwif_out.KEY_ENTRY[62].addr [1:0] "logic kpv_hwif_out.KEY_ENTRY[62].addr[5:0]"
 Toggle kpv_hwif_out.KEY_ENTRY[63].addr [1:0] "logic kpv_hwif_out.KEY_ENTRY[63].addr[5:0]"
 
-CHECKSUM: "4188337468 3447009668"
+CHECKSUM: "879984431 677426069"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox
 ANNOTATION: "SEP-KM-CPU-ADDR-ALIGN: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). picorv32 forms every address with [1:0] = 2'b00 (vendor/tenstorrent/tt-picorv32/upstream/picorv32.sv:431,643), and the adapter, the wrapper and the crossbar pass it unchanged (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:53,57; hw/ip/key_manager/rtl/picorv32_wrapper.sv:631, :647, :660, :673, :689); efuse_req_o keeps these page-offset bits (hw/ip/key_manager/rtl/key_manager.sv:347-350). Address bits [1:0] hold 0. NOT waived: address bits [31:2], and the SEP-side mailbox address (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
 Toggle km_axil_req_i.aw.addr [1:0] "logic km_axil_req_i.aw.addr[31:0]"
@@ -1159,7 +1159,7 @@ Toggle km_axil_req_i.ar.prot [1:0] "logic km_axil_req_i.ar.prot[2:0]"
 Toggle km_reg_awprot "logic km_reg_awprot[2:0]"
 Toggle km_reg_arprot [1:0] "logic km_reg_arprot[2:0]"
 
-CHECKSUM: "4188337468 3447009668"
+CHECKSUM: "879984431 677426069"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox
 ANNOTATION: "SEP-KM-CPU-PROT-TIE: the KM CPU is the only initiator on the KM AXI-Lite bus (NoSlvPorts 1 at hw/ip/key_manager/rtl/km_axi_lite_xbar.sv:94; hw/ip/key_manager/rtl/key_manager.sv:317, :330). The picorv32 AXI adapter ties AWPROT to 3'b000 and drives ARPROT as mem_instr ? 3'b100 : 3'b000 (vendor/tenstorrent/tt-picorv32/upstream/picorv32_axi_adapter.sv:54,58); the wrapper and every module on the path pass prot unchanged (hw/ip/key_manager/rtl/picorv32_wrapper.sv:648, :661, :674, :690). aw.prot[2:0] and ar.prot[1:0] hold 0. NOT waived: ar.prot[2], and the SEP-side mailbox prot (mbox_sep_req_i, u_mailbox sep_* nets, u_mailbox.u_sep_regs)."
 Toggle km_axil_req_i.aw.prot "logic km_axil_req_i.aw.prot[2:0]"

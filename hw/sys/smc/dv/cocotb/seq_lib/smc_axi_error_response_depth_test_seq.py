@@ -44,22 +44,24 @@ for _base in (LOCAL_BASE_RESET, GLOBAL_BASE_RESET):
     )
 
 # EXTERNAL_MANDATORY GPIO_CTRL is a DECERR probe: the OSS tree carries no GPIO
-# pad block behind that window (memmap.adoc lists it as technology-specific),
-# and the reference integration terminates it with an error slave.
+# pad block behind that window, and memmap.adoc (AXI-Lite External Window)
+# states that the reference integration this bench instantiates "terminates
+# unclaimed accesses in the window with a DECERR response".
 # OCA_I3C_WRAP is a real core and answers OKAY, so it is not a DECERR probe.
 _GPIO_CTRL0 = external_gpio_ctrl_addr(0)
 
-# Data expected alongside the error response: ``ERR_SLAVE_SIGNATURE`` is the
-# word every error slave in the design returns, whether it is the fabric's
-# own (unmapped-gap and above-aperture probes) or the reference integration's
-# GPIO_CTRL terminator.
-ERR_SLAVE_SIGNATURE = SmcCsrSeq.ERR_SLAVE_SIGNATURE
+# Data documented alongside the error response. memmap.adoc gives it for an
+# address between unit apertures ("A read there answers DECERR with data
+# 0xBADCAB1E"). For an address outside both apertures and for an unclaimed
+# access in the adopter window it gives DECERR alone, so those probes carry no
+# data expectation and their word is logged.
+_GAP_RDATA = 0xBADCAB1E
 
-# (name, addr, expected AXI resp, expected rdata)
-ERROR_PROBES: list[tuple[str, int, int, int]] = [
-    ("UNMAPPED_BELOW_MMODE", _UNMAPPED_BELOW_MMODE, AXI_RESP_DECERR, ERR_SLAVE_SIGNATURE),
-    ("ABOVE_APERTURE_WINDOW_CHECK", _ABOVE_APERTURE, AXI_RESP_DECERR, ERR_SLAVE_SIGNATURE),
-    ("GPIO_CTRL_ERR_SLAVE", _GPIO_CTRL0, AXI_RESP_DECERR, ERR_SLAVE_SIGNATURE),
+# (name, addr, expected AXI resp, documented rdata or None)
+ERROR_PROBES: list[tuple[str, int, int, int | None]] = [
+    ("UNMAPPED_BELOW_MMODE", _UNMAPPED_BELOW_MMODE, AXI_RESP_DECERR, _GAP_RDATA),
+    ("ABOVE_APERTURE_WINDOW_CHECK", _ABOVE_APERTURE, AXI_RESP_DECERR, None),
+    ("GPIO_CTRL_ERR_SLAVE", _GPIO_CTRL0, AXI_RESP_DECERR, None),
 ]
 
 
@@ -69,11 +71,13 @@ class smc_axi_error_response_depth_test_seq(SmcCsrSeq):
     def __init__(self, name: str = "smc_axi_error_response_depth_test_seq") -> None:
         super().__init__(name)
         self.error_responses = 0
+        #: Read words the documents do not give, logged and not compared.
+        self.undocumented_words: list[str] = []
         #: Sentinel word read before the probes, re-pinned after them.
         self.sentinel_word: int | None = None
 
     async def _error_probe(
-        self, name: str, addr: int, expected_resp: int, expected_rdata: int
+        self, name: str, addr: int, expected_resp: int, expected_rdata: int | None
     ) -> None:
         item = SmcSysAxiItem(f"err_rd_{name}")
         item.op = SmcSysAxiOp.READ
@@ -93,10 +97,13 @@ class smc_axi_error_response_depth_test_seq(SmcCsrSeq):
             f"{name} @ 0x{addr:08x}: resp={item.resp_code}, expected {expected_resp}"
         )
         got = item.rdata & 0xFFFF_FFFF
-        assert got == expected_rdata, (
-            f"{name} @ 0x{addr:08x}: error-slave data 0x{got:08x}, expected "
-            f"0x{expected_rdata:08x} (resp={item.resp_code})"
-        )
+        if expected_rdata is None:
+            self.undocumented_words.append(f"{name}@0x{addr:08x}=0x{got:08x}")
+        else:
+            assert got == expected_rdata, (
+                f"{name} @ 0x{addr:08x}: error data 0x{got:08x}, expected "
+                f"0x{expected_rdata:08x} (resp={item.resp_code})"
+            )
         self.error_responses += 1
 
     async def body(self) -> None:
@@ -141,14 +148,21 @@ class smc_axi_error_response_depth_test_seq(SmcCsrSeq):
             "baseline/recovery compare never ran"
         )
         cocotb.log.info(
-            "CHK-AXI-ERR-DEPTH: %d probe(s) answered resp=%d with the exact "
-            "err-slave data (%s); ALIVE_SENTINEL @ 0x%08x returned 0x%08x "
+            "CHK-AXI-ERR-DEPTH: %d probe(s) answered resp=%d (%s), with the documented "
+            "data where a word is shown; ALIVE_SENTINEL @ 0x%08x returned 0x%08x "
             "before the probes and the same word after (value-checked); "
             "scoreboard value_checks=%d",
             len(ERROR_PROBES),
             AXI_RESP_DECERR,
-            ", ".join(f"{n}@0x{a:08x}=0x{d:08x}" for n, a, _r, d in ERROR_PROBES),
+            ", ".join(
+                f"{n}@0x{a:08x}" + ("" if d is None else f"=0x{d:08x}")
+                for n, a, _r, d in ERROR_PROBES
+            ),
             ALIVE_SENTINEL,
             baseline,
             sb.sys_axi_value_checks_seen,
+        )
+        cocotb.log.info(
+            "OBS-AXI-ERR-RDATA: read words no document gives, not compared: %s",
+            ", ".join(self.undocumented_words),
         )
