@@ -285,6 +285,8 @@ Checkers:
                     SIZE_ERROR alone, its clear and the recovery copy; the
                     encoding-2 hash control of the same opcode completes
                     (``CTRL-DMA-SIZE-ERR``). The opcode is on both lines.
+                    Control: the sizes and the width read back the values of
+                    the kind before the GO, so the fault has one cause.
                     Also kind copy_w3: a copy at TRANSFER_WIDTH encoding 3
                     ends with STATUS.ERROR=1 and ERROR_CODE.SIZE_ERROR=1.
   CHK-DMA-OPCODE-ERR a copy with a drawn CONTROL.OPCODE in 6..15 ends with
@@ -427,8 +429,9 @@ Checkers:
                     Control: RANGE_REGWEN read 0x6 before the lock write.
   CHK-DMA-REGWEN-NONMUBI after a cold reset, a first RANGE_REGWEN write of a
                     drawn value that is neither 0x6 nor 0x9: RANGE_REGWEN
-                    reads back the written value and a following BASE write
-                    does not land (``secure_dma.rdl:149-150``).
+                    reads back the written value, and BASE reads the value
+                    written before it both after that write and after a
+                    following BASE write (``secure_dma.rdl:149-150``).
                     Control: RANGE_REGWEN reads 0x6 before the write, a
                     BASE write after the same cold reset and before it
                     lands, and BASE before the later write differs from
@@ -688,6 +691,7 @@ MULTI_ERR_PAIRS = tuple(combinations(MULTI_ERR_BIT, 2))
 # bench ties to DECERR (port_table.adoc, axi_extension_axi_resp_i).
 EXT_SRC = sym("SEP_EXTERNAL_XIP_REGION_MEM_BASE_ADDR")
 EVENT_INTR = {"done": INTR_DONE, "chunk": INTR_CHUNK_DONE, "error": INTR_ERROR}
+WIDTH_MASK = _D.field_mask("TRANSFER_WIDTH", "transaction_width")
 REGWEN_MASK = _D.field_mask("RANGE_REGWEN", "regwen")
 _REGWEN_LSB = _D.field_lsb("RANGE_REGWEN", "regwen")
 _REGWEN_ALL = REGWEN_MASK >> _REGWEN_LSB
@@ -1372,6 +1376,24 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
             self._pass("CHK-DMA-IRQ-SINGLE", line)
 
     # ---- L2 ------------------------------------------------------------------
+    async def _fault_config(
+        self, ctrl: str, trial: str, *, total: int, chunk: int, width_enc: int
+    ) -> None:
+        """Read back the sizes and the width of a trial before its GO.
+
+        The size registers reset to 0, so a size write that does not land adds a
+        second size fault that sets the same ERROR_CODE bit.
+        """
+        got = [await self.ops.rd(a) for a in (TOTAL_DATA_SIZE, CHUNK_DATA_SIZE, TRANSFER_WIDTH)]
+        want = [total, chunk, transfer_width_word(width_enc)]
+        line = (
+            f"{trial} programmed total=0x{got[0]:x}/0x{want[0]:x} "
+            f"chunk=0x{got[1]:x}/0x{want[1]:x} width=0x{got[2]:x}/0x{want[2]:x}"
+        )
+        self.logger.info("%s LOG seed=%d %s", ctrl, self.cfg_t.seed, line)
+        if [*got[:2], got[2] & WIDTH_MASK] != want:
+            self._ctrl_missing(ctrl, line)
+
     async def _l2_fault(self, kind: str, *, graded: bool = True):
         """From a cold reset, the size fault of ``kind`` up to ERROR, with the graded
         window open when ``graded``; returns the STATUS that showed ERROR,
@@ -1393,6 +1415,13 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
             await ops.wr(CHUNK_DATA_SIZE, 0)
         if kind.startswith("hash"):
             await ops.wr(TRANSFER_WIDTH, transfer_width_word(int(kind[-1])))
+        await self._fault_config(
+            "CTRL-DMA-SIZE-ERR",
+            f"kind={kind}",
+            total=0 if kind in ("total", "both") else size,
+            chunk=0 if kind in ("chunk", "both") else size,
+            width_enc=int(kind[-1]) if kind.startswith("hash") else 2,
+        )
         await ops.go(opcode=opcode, initial=1)
         st, seen = await self._wait_error(ERR_POLL_BOUND)
         if not seen:
@@ -1690,6 +1719,13 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         dst = c.dst + 2 if "align" in kinds and bad else c.dst
         total = 0 if "total" in kinds and bad else size
         await ops.program_transfer(src=c.src, dst=dst, total=total, chunk=size, width_enc=width)
+        await self._fault_config(
+            "CTRL-DMA-CFG-ERR",
+            f"kind={'+'.join(kinds)} fault={int(bad)}",
+            total=total,
+            chunk=size,
+            width_enc=width,
+        )
         tap = SepDmaTap().start()
         await ClockCycles(cocotb.top.clk_i, 1)
         m = tap.mark()
@@ -2415,15 +2451,16 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         line = (
             f"regwen_before=0x{regwen_pre:x}/0x{REGWEN_TRUE:x} open_base=0x{base_open:08x}/0x{ub:08x} "
             f"written=0x{c.nonmubi:x} "
-            f"regwen=0x{regwen:x} write_resp={resp_rw} base_before=0x{base_pre:08x} "
-            f"base_written=0x{nb:08x} base=0x{base:08x} base_resp={resp_b} "
+            f"regwen=0x{regwen:x} write_resp={resp_rw} "
+            f"base_before=0x{base_pre:08x}/0x{ub:08x} "
+            f"base_written=0x{nb:08x} base=0x{base:08x}/0x{ub:08x} base_resp={resp_b} "
             f"base_landed={int(base == nb)}"
         )
         if regwen_pre != REGWEN_TRUE or base_open != ub or base_pre == nb:
             self._ctrl_missing("CTRL-DMA-REGWEN-NONMUBI", f"CHK-DMA-REGWEN-NONMUBI control: {line}")
         # secure_dma.rdl:149-150: a write from the reset value stores the written
         # value, and any value other than True locks the range.
-        if regwen != regwen_after_write(REGWEN_TRUE, c.nonmubi) or base == nb:
+        if regwen != regwen_after_write(REGWEN_TRUE, c.nonmubi) or (base_pre, base) != (ub, ub):
             self._fail("CHK-DMA-REGWEN-NONMUBI", line)
         self._pass("CHK-DMA-REGWEN-NONMUBI", line)
 
