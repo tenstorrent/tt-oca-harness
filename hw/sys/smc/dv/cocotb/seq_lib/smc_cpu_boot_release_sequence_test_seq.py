@@ -309,7 +309,7 @@ class smc_cpu_boot_release_sequence_test_seq(SmcResetSeqBase):
         cocotb.log.info(
             "OBS-INIT-ZEROFILL-STATES: zero-fill state (tb_cpu_mem_zero_state) from the cold reset "
             "assert (edge %d) to one edge after init-done (edge %d), (edge, value) at each change: "
-            "%s; not compared",
+            "%s; not compared; spec question: which states does a bypassed zero-fill pass through?",
             a_cold,
             init_first,
             [(a_cold + k, hex(v)) for k, v in enumerate(zero) if k == 0 or v != zero[k - 1]],

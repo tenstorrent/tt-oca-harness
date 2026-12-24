@@ -27446,7 +27446,8 @@ draws nothing from the seed.
   require it to read 1 on every recorded edge on which a bit of `tb_cpu_tile_resets_n` reads 1, and
   require at least one such edge. Require `tb_cpu_scratch_write_count` 0 on every
   edge from the cold reset release to init-done. Log each change of `tb_cpu_mem_zero_state` as
-  `OBS-INIT-ZEROFILL-STATES`.
+  `OBS-INIT-ZEROFILL-STATES`, not compared, with the open spec question: which states does a
+  bypassed zero-fill pass through?
 . Require `tb_cpu_cluster_isolate` 1 at the first edge after `rst_primary_smc_clk_no` released and
   on every edge until it falls (bound 2000 cycles); require the fall after the latest of init-done,
   core release and uncore release.
@@ -30344,7 +30345,9 @@ Drive `smc_dfd_ext_debug_bus_transport_test_seq`. Each checker below is a named 
 *Scope limit*: The three-cycle delay behind lanes 0 to 31 is not measured: each value is held for
 16 cycles before it is read. A value that changes while it is sampled is not driven; `dfd.adoc`
 states the bits of such a value are synchronized separately. The route is the one `dfd.adoc`
-gives; other select values that reach the same lanes are not walked.
+gives; other select values that reach the same lanes are not walked. The `AVS_SLAVE_RESYNC` read
+of lane 26 can fall in a periodic resync instead of the forced one: the leaf requires the state on
+the probe, not its cause, so it does not show that the force write works.
 
 '''''
 
