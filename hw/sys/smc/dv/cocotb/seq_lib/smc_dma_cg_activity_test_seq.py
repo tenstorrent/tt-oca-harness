@@ -16,12 +16,15 @@ Modules Reference), to which hw/sys/smc/doc/dma.adoc points, says that the gated
 clock "runs while the frontend or a backend is busy", and of cg_hysteresis_i: "Idle
 clk_i cycles each clock gate waits after activity ends before it stops its clock."
 The build generates that page from the comments of idma_wrapper; it is not a
-committed file, and dma.adoc itself gives no count. So after the activity input of the
-gate falls the gated clock runs for exactly the programmed number of clk_smc_i cycles,
-and while that input is high it runs at every cycle, whatever the hysteresis.
-cg.gated_clock_errors states which rise is the first idle one and why.
-cg.DmaActivityWatch checks that the activity input of the gate, the reference of the
-clock compares, is the frontend or a backend being busy.
+committed file, and dma.adoc itself gives no count. Read as a number of clk_smc_i
+cycles: after the activity input of the gate falls the gated clock runs for exactly the
+programmed number of cycles, and while that input is high it runs at every cycle,
+whatever the hysteresis. cg.gated_clock_errors gives this reading and which rise is the
+first idle one. cg.DmaActivityWatch checks the activity input of the gate, the reference
+of the clock compares: it is 1 while the frontend or a backend is busy and 0 while the
+DMA is idle. The hysteresis sweep and the race use register reads of the DMA as activity.
+No document says that a control command alone has to raise that input; these legs need it
+as their stimulus and fail when it does not.
 
 Sweep gaps {0, 1, 32, 63, 64} plus seed extras are all driven and all compared;
 only {32, 63, 64} are booked as covered cells, and P2_LOW_BAND_EXCLUSION_REASON
@@ -649,7 +652,7 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
         _, late_rise, t4 = await _run_pulse("P2_RACE_TRIGGER_4_LATE")
         for _ in range(hyst_value + P2_RACE_FINAL_MARGIN):
             await _cycle()
-        await activity.finish("race")
+        await activity.finish("race", transfer=False)
 
         # Idle cycles before each reassertion. The activity must return while the countdown
         # runs, or the clock may stop and the race is not exercised.
@@ -744,7 +747,7 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
                 trail_margin=P2_SWEEP_TRAIL_MARGIN,
             )
             label = f"gap={gap}(hyst_field={actual_hyst})"
-            await activity.finish(label)
+            await activity.finish(label, transfer=False)
             t0 = self._find_last_deassert(timeline, 0, label)
             observed = sum(edge for _, edge in timeline[t0:])
             # The first idle cycle is the first clk_smc_i rise that samples the
@@ -1052,8 +1055,8 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
             samples = await meter.finish()
             busy_out = [level for level, _ in await busy_meter.finish()]
             # The clock is compared with the activity input of its gate, so that input is checked
-            # first: it must not be 0 while the DMA reports busy, and it must be 1 at exactly the
-            # rises at which the frontend or a backend is busy.
+            # first: it must not be 0 while the DMA reports busy, and it must agree with the
+            # frontend and backend signals at every rise.
             pairs = zip(samples, busy_out)
             unseen = [i for i, ((work, _), busy) in enumerate(pairs) if busy and not work]
             assert not unseen, (
@@ -1087,8 +1090,9 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
             f"edges_before_be={obs['edges_before_be']} be_at={obs['be_at']}); over the "
             f"whole transfer an edge at each of the {active} rises with activity, "
             f"idle_rises={len(transfer) - active} idle_edges={idle_edges} stopped_rises={stopped}; "
-            f"activity seen at all {sum(busy_out)} rises with DMA busy and at exactly the "
-            f"{dma_busy_rises} rises with the frontend or a backend busy",
+            f"activity seen at all {sum(busy_out)} rises with DMA busy and at all "
+            f"{dma_busy_rises} rises with the frontend or a backend busy, and at none with the DMA "
+            f"idle",
         )
         self._mark_fence("backend-only-keep-enabled-observed")
 

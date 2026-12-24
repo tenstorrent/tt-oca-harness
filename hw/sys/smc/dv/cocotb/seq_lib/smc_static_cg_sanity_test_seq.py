@@ -27,9 +27,9 @@ from .smc_csr_seq_utils import SmcCsrSeq
 # the frontend or a backend is busy", and of `cg_hysteresis_i`: "Idle clk_i cycles
 # each clock gate waits after activity ends before it stops its clock." The build
 # generates that page from the comments of `idma_wrapper`; it is not a committed
-# file, and `dma.adoc` itself gives no count. So after the activity ends the clock
-# runs for exactly the programmed number of `clk_smc_i` cycles.
-# `cg.gated_clock_errors` states which rise is the first idle one and why.
+# file, and `dma.adoc` itself gives no count. Read as a number of cycles: after the
+# activity ends the clock runs for exactly the programmed number of `clk_smc_i` cycles.
+# `cg.gated_clock_errors` gives this reading and which rise is the first idle one.
 # smc_clk_multi_window_test_seq.HYST_LOW_EXCLUSION records the 0..8 band this
 # sequence does not exercise.
 THRESH_MIN = 9
@@ -228,7 +228,7 @@ class smc_static_cg_sanity_test_seq(SmcCsrSeq):
                 f"with {sum(tail)} gated edges, hyst={hyst}"
             )
         samples = await meter.finish()
-        # The reference of the compares below: the frontend or a backend being busy.
+        # The reference of the compares below: 1 with the frontend or a backend busy, 0 while idle.
         await activity.finish(step_id)
         self.bounded_waits.append((f"{step_id}/threshold-quiet", quiet_used, GATE_OFF_TIMEOUT_SMC))
         # The first idle cycle is the first clk_smc_i rise that samples the activity input of

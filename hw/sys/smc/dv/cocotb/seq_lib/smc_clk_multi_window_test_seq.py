@@ -28,12 +28,13 @@ from .smc_csr_seq_utils import SmcCsrSeq
 # points, says that this clock "runs while the frontend or a backend is busy", and of
 # `cg_hysteresis_i`: "Idle clk_i cycles each clock gate waits after activity ends
 # before it stops its clock." The build generates that page from the comments of
-# `idma_wrapper`; it is not a committed file, and `dma.adoc` itself gives no count. So
-# after the activity ends the clock runs for exactly the programmed number of
-# `clk_smc_i` cycles. `cg.gated_clock_errors` states which rise is the first idle one
-# and why. `cg.DmaActivityWatch` checks that the activity input of the gate, the
-# reference of the clock compares, is the frontend or a backend being busy; a frontend
-# or backend busy signal that is itself wrong is not seen.
+# `idma_wrapper`; it is not a committed file, and `dma.adoc` itself gives no count. Read
+# as a number of cycles: after the activity ends the clock runs for exactly the
+# programmed number of `clk_smc_i` cycles. `cg.gated_clock_errors` gives this reading
+# and which rise is the first idle one. `cg.DmaActivityWatch` checks the activity input
+# of the gate, the reference of the clock compares: 1 while the frontend or a backend is
+# busy, 0 while the DMA is idle; a frontend or backend busy signal that is itself wrong
+# is not seen.
 #
 # Programmed range this measure path draws from. No document makes 0..8
 # illegal, so the low bound is a stimulus exclusion, not a legality boundary:
