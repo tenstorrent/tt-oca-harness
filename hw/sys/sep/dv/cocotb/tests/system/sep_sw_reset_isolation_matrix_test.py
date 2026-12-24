@@ -134,11 +134,14 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     "Transaction Ordering").
   CHK-SWRST-PIPE-WR pipelined leg: every write answers one OKAY B with the ID of
                     its AW, and a 64-bit read after each phase returns the
-                    fields of the last write. The writes of a phase toggle the
-                    Key Manager field, so the last write differs from the held
-                    value and from the write before it; a write of the held
-                    value then answers OKAY and reads back before the next
-                    phase. Phase 1 holds RREADY low while twelve
+                    fields of the last write. Only the last write of a phase
+                    changes the Key Manager field; every write before it
+                    carries the held value, so a DUT that loses the last write
+                    or holds an earlier one fails. The readback cannot show
+                    the loss of a write before the last. The writes of one
+                    phase share one AWID, so they land in order (IHI 0022E A6,
+                    "Transaction Ordering"). A write of the held value then
+                    answers OKAY and reads back before the next phase. Phase 1 holds RREADY low while twelve
                     8-byte reads and then four 4-byte writes go out; phase 2
                     holds BREADY low while twelve writes go out; phase 3 holds
                     BREADY low while twelve writes and then eight reads go
@@ -146,9 +149,9 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     held response channel stalled with a response valid and
                     the request channel named in the line waited with VALID
                     high and READY low on ``s_axi``.
-                    ``+sep_neg_swrst_pipe=wr`` repeats the next-to-last value
-                    in the last write of phase 2 (CHK-SWRST-PIPE-WR fails on the
-                    readback); ``+sep_neg_swrst_pipe=rd`` makes one phase-3
+                    ``+sep_neg_swrst_pipe=wr`` gives the last write of phase 2
+                    the held value, as a DUT that loses it would leave
+                    (CHK-SWRST-PIPE-WR fails on the readback); ``+sep_neg_swrst_pipe=rd`` makes one phase-3
                     read a 4-byte read of bits 63:32, which hold no field
                     (CHK-SWRST-PIPE-RD fails).
   CHK-SWRST-SCOPE   ``ip_rst_n[6:1]`` are stable on every cycle of the
@@ -166,9 +169,10 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
   CHK-ISO-WR-SLVERR HMAC, TRNG: every write of the isolated window completes
                     SLVERR while ``ip_rst_n[D]`` is still low; a window
                     without a write fails.
-  CHK-ISO-REL       the ``ip_rst_n[D]`` rise and the isolate-complete fall of
-                    D both follow the release write of D, inside the wait
-                    bound. The first read of D's probe, issued when the
+  CHK-ISO-REL       the ``ip_rst_n[D]`` rise and the fall of every
+                    isolate-complete bit of D, counted from the first rise of
+                    that bit in the pass, follow the release write of D,
+                    inside the wait bound. The first read of D's probe, issued when the
                     release write's response returns with no wait on the
                     taps, answers OKAY with its RDL default, and so does
                     the read after the release. No order or cycle bound
@@ -181,8 +185,8 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     the same way.
   CHK-ISO-PAIR      in each pair pass each victim's tap falls at or after the
                     cycle its host isolate-complete bits are high,
-                    and its tap rises and its isolate-complete bits fall only
-                    after its own write of 1. The first read of each
+                    and its tap rises and each of its isolate-complete bits
+                    falls only after its own write of 1. The first read of each
                     victim's probe after its release write's response
                     answers OKAY with its RDL default. In both pair passes
                     the second release write waits until the first victim's
@@ -519,13 +523,18 @@ AR_SHAPE_FIELDS = ("addr", "len", "size", "prot", "cache")
 REL_SETTLE = 6  # clocks after the last release edge before a pass is graded
 
 
-def _released_after(aw, rise, afall) -> bool:
-    """The ip_rst_n rise and the isolate-complete fall both follow the release write.
+def _released_after(aw, rise, falls: dict[str, int | None]) -> bool:
+    """The ip_rst_n rise and every isolate-complete fall follow the release write.
 
     reset_controller.adoc: firmware writes 1 and reset and isolation are released
     together. No order or cycle bound between the two edges is graded.
     """
-    return None not in (aw, rise, afall) and rise > aw and afall > aw
+    clks = [rise, *falls.values()]
+    return bool(falls) and None not in (aw, *clks) and min(clks) > aw
+
+
+def _fall_txt(falls: dict[str, int | None]) -> str:
+    return ",".join(f"{name}@{clk}" for name, clk in falls.items())
 
 
 TAP_BOUND = 4_000
@@ -985,8 +994,17 @@ class PassView:
     def req_fall(self, mask: int, after: int) -> int | None:
         return self._first_fall(self.taps.iso_req, mask, after)
 
-    def ack_fall(self, mask: int, after: int) -> int | None:
-        return self._first_fall(self.taps.iso_ack, mask, after)
+    def ack_falls(self, mask: int, after: int) -> dict[str, int | None]:
+        """Per bit of ``mask``, the first isolate-complete fall after that bit's own
+        first rise after ``after`` (None if the bit never rose or never fell)."""
+        w = self.taps.iso_ack
+        out: dict[str, int | None] = {}
+        for x in self._bits(mask):
+            name = iso_name(x)
+            up = next((c for c in w.rise_clks_since(self.m[w.name], name) if c > after), None)
+            down = w.fall_clks_since(self.m[w.name], name) if up is not None else []
+            out[name] = next((c for c in down if c > up), None)
+        return out
 
     def req_rose(self) -> int:
         """Bits of the isolate request vector that rose after the mark."""
@@ -1263,19 +1281,17 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         )
 
     def _pipe_vals(self, n: int) -> list[int]:
-        """Writes of one group: the Key Manager field alternates and the last write sets it
-        opposite to the held value, so the last write differs from the value before the
-        phase and from the write before it."""
-        return [self.sw ^ (KM_BIT if (n - 1 - i) % 2 == 0 else 0) for i in range(n)]
+        """Writes of one group: the held value, then one write that inverts the Key Manager
+        field, so only the last write of the group leaves the graded value."""
+        return [self.sw] * (n - 1) + [self.sw ^ KM_BIT]
 
     def _pipe_group(self, phase: str, kind: str, n: int, neg: str | None) -> list[PipeAccess]:
         if kind == "w":
             vals = self._pipe_vals(n)
             if neg == "wr" and phase == "P2":
                 vals[-1] = vals[-2]
-            return [
-                PipeAccess(SW, i % PIPE_IDS, 2, v.to_bytes(4, "little")) for i, v in enumerate(vals)
-            ]
+            awid = int(phase[1:])
+            return [PipeAccess(SW, awid, 2, v.to_bytes(4, "little")) for v in vals]
         accs = [PipeAccess(SW, i % PIPE_IDS, 3, nbytes=8) for i in range(n)]
         if neg == "rd" and phase == "P3":
             accs[n // 2] = PipeAccess(SW + 4, accs[n // 2].axi_id, 2, nbytes=4)
@@ -1286,9 +1302,10 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
 
         Golden: sep_reset_ctrl.rdl:10-27 (fields 6:0, sw=rw) and
         reset_controller.adoc:94-110; one response per request with the ID of
-        the request (IHI 0022E A3.2.1, A5.3). The writes of a phase toggle the
-        Key Manager field (``_pipe_vals``); the readback after the phase equals
-        the last write, and a write of the held value then restores it before
+        the request (IHI 0022E A3.2.1, A5.3). The writes of a phase share one
+        AWID, so they land in order (IHI 0022E A6, "Transaction Ordering"), and
+        only the last one changes a field (``_pipe_vals``); the readback after
+        the phase equals the last write, and a write of the held value then restores it before
         the next phase. AXI orders no read against a write on the other
         channel (IHI 0022E A6, "Transaction Ordering"), so a read of a phase
         with writes may return the held value or any value written in that
@@ -1421,20 +1438,24 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
     def _ip(self, i: int) -> int:
         return self.rd_known(getattr(cocotb.top, IP_RST_PORTS[i]))
 
-    def _obs_skew(self, dom: str, name: str, rise, afall) -> None:
+    def _obs_skew(self, dom: str, name: str, rise, falls: dict[str, int | None]) -> None:
         """Signed release skew of one CHK-ISO-REL or CHK-ISO-PAIR sample.
 
         The specification says reset and isolation are released together and
         states neither the sign nor the bound of the skew.
         """
-        skew = afall - rise if afall is not None and rise is not None else "na"
+        clks = list(falls.values())
+        known = bool(clks) and None not in (rise, *clks)
+        first, last = (min(clks), max(clks)) if known else ("na", "na")
         self.logger.info(
-            "OBS-ISO-REL-SKEW: dom=%s pass=%s rst_rise=%s ack_fall=%s ack_fall-rst_rise=%s",
+            "OBS-ISO-REL-SKEW: dom=%s pass=%s rst_rise=%s ack_fall_first=%s ack_fall_last=%s "
+            "ack_fall_last-rst_rise=%s",
             dom,
             name,
             rise,
-            afall,
-            skew,
+            first,
+            last,
+            last - rise if known else "na",
         )
 
     async def _wait_ip(self, i: int, level: int, what: str) -> None:
@@ -2487,8 +2508,8 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         for v, aw_idx in rel_marks:
             aw_c = aw_all[aw_idx][0] if aw_idx < len(aw_all) else None
             rise = view.ip_rise_after(IPRST[v], fall[v])
-            afall = view.ack_fall(TABLE[v] & ~baseline, fall[v])
-            rel[v] = (aw_c, rise, afall)
+            falls = view.ack_falls(TABLE[v] & ~baseline, first_write - 1)
+            rel[v] = (aw_c, rise, falls)
         # Post-release probe reads (control: the path answers again).
         post_ok: dict[str, list[tuple[bool, str]]] = {}
         for v in pd.victims:
@@ -2497,13 +2518,13 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         for v in pd.victims:
             self._obs_skew(v, pd.name, rel[v][1], rel[v][2])
         if len(pd.victims) == 1:
-            aw_c, rise, afall = rel[d]
+            aw_c, rise, falls = rel[d]
             probe_ok = all(ok for ok, _ in post_ok[d])
             first_ok, first_desc = self.rel_first[pd.name][d]
             self._chk(
                 "CHK-ISO-REL",
-                _released_after(aw_c, rise, afall) and first_ok and probe_ok,
-                f"dom={d} release_aw={aw_c} rst_rise={rise} ack_fall={afall} "
+                _released_after(aw_c, rise, falls) and first_ok and probe_ok,
+                f"dom={d} release_aw={aw_c} rst_rise={rise} ack_falls={_fall_txt(falls)} "
                 f"first_access_ok={int(first_ok)} ({first_desc}) "
                 f"probe_default={int(probe_ok)} {'; '.join(desc for _, desc in post_ok[d])}",
             )
@@ -2537,7 +2558,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                 )
                 + " ".join(
                     f"{v}:host_iso={host_hi[v]},fall={fall[v]},rel_aw={rel[v][0]},"
-                    f"rise={rel[v][1]},ack_fall={rel[v][2]}"
+                    f"rise={rel[v][1]},ack_falls={_fall_txt(rel[v][2])}"
                     for v in pd.victims
                 )
                 + f" first_access_ok={int(first_ok)} ("
@@ -2664,13 +2685,13 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             f"dom=km ack_cycle={a} rst_assert_cycle={fall} r-a={(fall - a) if ok else 'na'}",
         )
         rise = view.ip_rise_after(IPRST["km"], fall)
-        afall = view.ack_fall(KM_SET, fall)
+        falls = view.ack_falls(KM_SET, first_write - 1)
         rel_aw = aw[aw_idx][0] if aw_idx < len(aw) else None
-        self._obs_skew("km", "km", rise, afall)
+        self._obs_skew("km", "km", rise, falls)
         self._chk(
             "CHK-ISO-REL",
-            _released_after(rel_aw, rise, afall) and a is not None,
-            f"dom=km release_aw={rel_aw} rst_rise={rise} ack_fall={afall} "
+            _released_after(rel_aw, rise, falls) and a is not None,
+            f"dom=km release_aw={rel_aw} rst_rise={rise} ack_falls={_fall_txt(falls)} "
             f"control_ack_rise_cycle={a} before rst_assert_cycle={fall} release_aw={rel_aw}",
         )
 

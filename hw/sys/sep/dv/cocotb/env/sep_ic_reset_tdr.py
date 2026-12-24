@@ -19,7 +19,8 @@ Sources, both DV-owned transcriptions of the spec:
   reset value.
 
 Pin writes use ``Immediate`` so that each value is on the pin before the TCK
-edge that samples it, on both simulators.
+edge that samples it, on both simulators. The update stage loads on the
+falling edge of TCK, so the strobes change only after that edge has settled.
 """
 
 from __future__ import annotations
@@ -83,6 +84,7 @@ class SepIcResetTdr:
         self._set("jtag_ic_reset_tck_i", 1)
         await Timer(TCK_HALF_NS, unit="ns")
         self._set("jtag_ic_reset_tck_i", 0)
+        await ReadWrite()
 
     async def _shift(self, value: int) -> int:
         """Shift ``value`` LSB first with shift enable on; returns the bits shifted out."""
