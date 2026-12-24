@@ -11,14 +11,17 @@ activity-reassert race. CG_HYSTERESIS_W is 6 (hw/sys/smc/doc/dma.adoc), so
 gap=64 exercises the field's own truncation (64 & 0x3F == 0) and is graded as
 the truncated value 0.
 
-What the documents state about the hysteresis: hw/sys/smc/doc/clk_rst.adoc has a
-gate stop its clock "once the port has been idle for the programmed hysteresis".
-hw/sys/smc/doc/zeroer.adoc gives the full run condition of the zeroer register
-clock: it runs with a transaction in flight "and for `cg_hysteresis_i` idle cycles
-after it". One field, CLOCK_GATE_CONTROL.cg_hysteresis (smc_base_config.rdl), feeds
-that gate and the DMA gate. So after the activity ends the gated clock runs for
-exactly the programmed number of clk_smc_i cycles. While the activity lasts it runs at
-every cycle, whatever the hysteresis.
+What the documents state about this gate: the idma_wrapper page of the TRM (RTL
+Modules Reference), to which hw/sys/smc/doc/dma.adoc points, says that the gated
+clock "runs while the frontend or a backend is busy", and of cg_hysteresis_i: "Idle
+clk_i cycles each clock gate waits after activity ends before it stops its clock."
+The build generates that page from the comments of idma_wrapper; it is not a
+committed file, and dma.adoc itself gives no count. So after the activity ends the
+gated clock runs for exactly the programmed number of clk_smc_i cycles, and while the
+activity lasts it runs at every cycle, whatever the hysteresis.
+cg.gated_clock_errors states which rise is the first idle one and why.
+cg.DmaActivityWatch checks that the activity input of the gate, the reference of the
+clock compares, is the frontend or a backend being busy.
 
 Sweep gaps {0, 1, 32, 63, 64} plus seed extras are all driven and all compared;
 only {32, 63, 64} are booked as covered cells, and P2_LOW_BAND_EXCLUSION_REASON
@@ -623,6 +626,7 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
             rise = next(i for i in range(start, fall) if timeline[i][0] == 1)
             return start, rise, fall
 
+        activity = cg.DmaActivityWatch(self._dut())
         _, first_busy, t1 = await _run_pulse("P2_RACE_TRIGGER_1_INIT")
         for _ in range(early_offset):
             await _cycle()
@@ -645,6 +649,7 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
         _, late_rise, t4 = await _run_pulse("P2_RACE_TRIGGER_4_LATE")
         for _ in range(hyst_value + P2_RACE_FINAL_MARGIN):
             await _cycle()
+        await activity.finish("race")
 
         # Idle cycles before each reassertion. The activity must return while the countdown
         # runs, or the clock may stop and the race is not exercised.
@@ -732,12 +737,14 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
         sweep_results: dict[int, tuple[int, int]] = {}
         for gap in sweep_gaps:
             actual_hyst = await self._program_cg_field(enable=True, hyst_value=gap)
+            activity = cg.DmaActivityWatch(self._dut())
             timeline = await self._scan_activity_and_gate(
                 self.csr_read(f"P2_HYST_SWEEP_GAP_{gap}", DMA_CTRL_STATUS_0),
                 max_cycles=P2_SWEEP_MAX_CYCLES,
                 trail_margin=P2_SWEEP_TRAIL_MARGIN,
             )
             label = f"gap={gap}(hyst_field={actual_hyst})"
+            await activity.finish(label)
             t0 = self._find_last_deassert(timeline, 0, label)
             observed = sum(edge for _, edge in timeline[t0:])
             # The first idle cycle is the first clk_smc_i rise that samples the
@@ -892,6 +899,7 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
             "tb_dma_frontend_busy",
             "tb_dma_backend_busy",
             "tb_dma_gater_busy",
+            "tb_dma_frontend_wakeup",
         ):
             assert hasattr(dut, port), f"missing TB observation port {port}"
 
@@ -950,13 +958,15 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
         # Descriptors may wake the gater; re-settle so NEXT_ID is the wakeup edge.
         await self._wait_gated_off(HYST_CYCLES)
 
-        # The recording starts on the stopped clock and covers the launch. Only CHANGELOG.md
-        # states when this gate opens: "SMC DMA clock gate waited for its busy hysteresis instead
-        # of opening as soon as the DMA had work". The "bus-aware wakeup" of clk_rst.adoc is the
+        # The recording starts on the stopped clock and covers the launch. CHANGELOG.md states
+        # when this gate opens: "SMC DMA clock gate waited for its busy hysteresis instead
+        # of opening as soon as the DMA had work". It agrees with the idma_wrapper page, where the
+        # clock "runs while the frontend or a backend is busy". The "bus-aware wakeup" of clk_rst.adoc is the
         # frontend gate. So the first clk_smc_i rise that finds the DMA with work must already be
         # a gated rise, and the DMA has work no later than its busy output rises.
         meter = cg.GatedClockMeter(dut, "tb_dma_gated_clk", "tb_dma_gater_busy")
         busy_meter = cg.GatedClockMeter(dut, "tb_dma_gated_clk", "tb_dma_busy")
+        activity = cg.DmaActivityWatch(dut)
         # The read that starts the DMA runs beside the recording and is judged after it: a lost
         # clock edge can keep the read from returning.
         launch = cocotb.start_soon(self._start_dma())
@@ -999,6 +1009,7 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
             f"the activity input of the clock gate rose at rise {work_at}, after the DMA busy "
             f"output at rise {busy_at}"
         )
+        await activity.finish("DMA start")
         self._emit_chk(
             "CHK-DMA-WAKEUP-FRONTEND",
             f"CHK-DMA-WAKEUP-FRONTEND: from a stopped clock, cycles lost between the DMA having "
@@ -1029,6 +1040,7 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
         # whole transfer is recorded as well, up to a clock that has stopped after it.
         meter = cg.GatedClockMeter(dut, "tb_dma_gated_clk", "tb_dma_gater_busy")
         busy_meter = cg.GatedClockMeter(dut, "tb_dma_gated_clk", "tb_dma_busy")
+        activity = cg.DmaActivityWatch(dut)
         try:
             await self._start_dma()
             obs = await self._observe_backend_only_keep_enabled(S3_MEASURE_WINDOW)
@@ -1039,8 +1051,8 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
             samples = await meter.finish()
             busy_out = [level for level, _ in await busy_meter.finish()]
             # The clock is compared with the activity input of its gate, so that input is checked
-            # first: it must not be 0 while the DMA reports busy. No document states this
-            # relation; it is a consistency check of the reference.
+            # first: it must not be 0 while the DMA reports busy, and it must be 1 at exactly the
+            # rises at which the frontend or a backend is busy.
             pairs = zip(samples, busy_out)
             unseen = [i for i, ((work, _), busy) in enumerate(pairs) if busy and not work]
             assert not unseen, (
@@ -1048,6 +1060,7 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
                 f"{sum(busy_out)} clk_smc_i rises at which the DMA reports busy, first at rises "
                 f"{unseen[:8]}"
             )
+            dma_busy_rises = await activity.finish("DMA transfer")
             # Before the first activity the clock may still run down from the descriptor writes.
             first_work = next((i for i, (busy, _) in enumerate(samples) if busy), len(samples))
             transfer = samples[first_work:]
@@ -1073,7 +1086,8 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
             f"edges_before_be={obs['edges_before_be']} be_at={obs['be_at']}); over the "
             f"whole transfer an edge at each of the {active} rises with activity, "
             f"idle_rises={len(transfer) - active} idle_edges={idle_edges} stopped_rises={stopped}; "
-            f"activity seen at all {sum(busy_out)} rises with DMA busy",
+            f"activity seen at all {sum(busy_out)} rises with DMA busy and at exactly the "
+            f"{dma_busy_rises} rises with the frontend or a backend busy",
         )
         self._mark_fence("backend-only-keep-enabled-observed")
 

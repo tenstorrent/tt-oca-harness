@@ -202,6 +202,20 @@ def gated_clock_errors(samples: list[tuple[int, int]], hyst: int) -> list[str]:
     stopped. The clock runs while there is activity and for ``hyst`` idle cycles after it, so an
     edge is due at every busy rise and at the first ``hyst`` idle rises, and at no other rise.
     Returns one entry per rise that differs.
+
+    The count is the text of the published ``idma_wrapper`` page (TRM, RTL Modules Reference;
+    ``hw/sys/smc/doc/dma.adoc`` points to it), port ``cg_hysteresis_i``: "Idle clk_i cycles each
+    clock gate waits after activity ends before it stops its clock." The build generates that page
+    from the port comments of ``idma_wrapper``; it is not a committed file, and ``dma.adoc``
+    itself gives no count.
+
+    Which rise is idle rise 1: activity ends at the last rise that still samples it at 1. The
+    clock runs while there is activity, so that rise has an edge for every value of the
+    hysteresis. With a value of 0 the gate waits no cycle, so it is the last edge. Each idle
+    cycle of waiting puts the stop one clk_i cycle later and adds one edge. So idle rise 1 is
+    the first rise that samples the activity at 0, and the last edge is at idle rise ``hyst``.
+    Counting the last busy rise as the first of the ``hyst`` edges would give 0 and 1 the same
+    clock, and the text gives each value its own number of cycles.
     """
     errors: list[str] = []
     idle = hyst
@@ -298,6 +312,58 @@ class GatedClockMeter:
         for task in self._tasks:
             task.cancel()
         return self._match(self._rises, get_sim_time("step") + 1)
+
+
+class DmaActivityWatch:
+    """Check the activity input of the DMA clock gate against the parts of the DMA it stands for.
+
+    The clock compares use ``tb_dma_gater_busy`` as their reference. That net also drives the
+    gate, so a fault on it moves the clock and the reference together. The published
+    ``idma_wrapper`` page says that the gated clock "runs while the frontend or a backend is
+    busy". So the net has to be 1 at exactly the clk_smc_i rises at which the frontend
+    (``tb_dma_frontend_wakeup``: an AXI control command in flight, a queued request or a busy
+    midend; ``tb_dma_frontend_busy``: the same without the control command) or a backend
+    (``tb_dma_backend_busy``) is busy. No cycle of difference is allowed: the page names none.
+
+    Limit: two of these signals are the inputs of the net. A frontend or backend signal that is
+    itself wrong moves both sides and is not seen here.
+    """
+
+    PARTS = ("tb_dma_frontend_wakeup", "tb_dma_frontend_busy", "tb_dma_backend_busy")
+
+    def __init__(self, dut) -> None:
+        self._dut = dut
+        self._rises: list[tuple[int, int]] = []
+        self._task = cocotb.start_soon(self._sample())
+
+    async def _sample(self) -> None:
+        while True:
+            await RisingEdge(self._dut.clk_smc_i)
+            busy = max(sample_bit(self._dut, name) for name in self.PARTS)
+            self._rises.append((sample_bit(self._dut, "tb_dma_gater_busy"), busy))
+
+    async def finish(self, label: str) -> int:
+        """Stop, fail on any difference, and return the number of rises with the DMA busy."""
+        await Timer(1, unit="ps")
+        self._task.cancel()
+        late = [i for i, (activity, busy) in enumerate(self._rises) if activity and not busy]
+        early = [i for i, (activity, busy) in enumerate(self._rises) if busy and not activity]
+        assert not late, (
+            f"{label}: the activity input of the clock gate is 1 at {len(late)} of "
+            f"{len(self._rises)} clk_smc_i rises at which the DMA frontend and backend are both "
+            f"idle, first at rises {late[:8]}"
+        )
+        assert not early, (
+            f"{label}: the activity input of the clock gate is 0 at {len(early)} of "
+            f"{len(self._rises)} clk_smc_i rises at which the DMA frontend or backend is busy, "
+            f"first at rises {early[:8]}"
+        )
+        count = sum(busy for _, busy in self._rises)
+        assert 0 < count < len(self._rises), (
+            f"{label}: the DMA is busy at {count} of {len(self._rises)} clk_smc_i rises, "
+            f"expected both busy and idle rises"
+        )
+        return count
 
 
 async def count_edges_at_smc_rise(

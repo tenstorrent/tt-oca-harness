@@ -21,14 +21,15 @@ from .smc_csr_seq_utils import SmcCsrSeq
 # ([EVIDENCE-TOKEN-CONDITIONAL]).
 
 # Enable threshold and hysteresis control are the same programmable field.
-# `hw/sys/smc/doc/clk_rst.adoc`: a gate stops its clock "once the port has been
-# idle for the programmed hysteresis". `hw/sys/smc/doc/zeroer.adoc` gives the full
-# run condition of the zeroer register clock: it runs with a transaction in flight
-# "and for `cg_hysteresis_i` idle cycles after it". One field,
-# `CLOCK_GATE_CONTROL.cg_hysteresis` (`smc_base_config.rdl`), feeds that gate and
-# the DMA gate measured here (`hw/sys/smc/doc/dma.adoc`, the activity/hysteresis
-# gate of the request manager and backend). So after the activity ends the clock
+# The DMA gate measured here is the activity/hysteresis gate of the request manager
+# and backend (`hw/sys/smc/doc/dma.adoc`). The `idma_wrapper` page of the TRM (RTL
+# Modules Reference), to which `dma.adoc` points, says that this clock "runs while
+# the frontend or a backend is busy", and of `cg_hysteresis_i`: "Idle clk_i cycles
+# each clock gate waits after activity ends before it stops its clock." The build
+# generates that page from the comments of `idma_wrapper`; it is not a committed
+# file, and `dma.adoc` itself gives no count. So after the activity ends the clock
 # runs for exactly the programmed number of `clk_smc_i` cycles.
+# `cg.gated_clock_errors` states which rise is the first idle one and why.
 # smc_clk_multi_window_test_seq.HYST_LOW_EXCLUSION records the 0..8 band this
 # sequence does not exercise.
 THRESH_MIN = 9
@@ -209,6 +210,7 @@ class smc_static_cg_sanity_test_seq(SmcCsrSeq):
         await self._gate_off(f"{step_id}/gate-off-armed", hyst)
 
         meter = cg.GatedClockMeter(dut, "tb_dma_gated_clk", "tb_dma_gater_busy")
+        activity = cg.DmaActivityWatch(dut)
         await self._start_dma()
         await self._wait_dma_done(baseline, step_id)
         # Observe past the last idle rise that is due an edge, until the clock is quiet.
@@ -226,6 +228,8 @@ class smc_static_cg_sanity_test_seq(SmcCsrSeq):
                 f"with {sum(tail)} gated edges, hyst={hyst}"
             )
         samples = await meter.finish()
+        # The reference of the compares below: the frontend or a backend being busy.
+        await activity.finish(step_id)
         self.bounded_waits.append((f"{step_id}/threshold-quiet", quiet_used, GATE_OFF_TIMEOUT_SMC))
         # The first idle cycle is the first clk_smc_i rise that samples the activity input of
         # the gate at 0, and that rise is counted as 1. Every edge after the activity is counted,
@@ -254,6 +258,7 @@ class smc_static_cg_sanity_test_seq(SmcCsrSeq):
             "tb_dma_cg_en",
             "tb_dma_gated_clk",
             "tb_dma_gater_busy",
+            *cg.DmaActivityWatch.PARTS,
             "tb_zeroer_cg_en",
             "tb_zeroer_gated_axi_clk",
             "tb_zeroer_gated_reg_clk",
