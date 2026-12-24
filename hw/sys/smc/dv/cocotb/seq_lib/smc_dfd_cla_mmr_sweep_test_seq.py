@@ -20,6 +20,11 @@ write side of the same contract:
   write enable from a whole-register one;
 * restore the RDL reset a half at a time and read the register back.
 
+Each swept register is 64 bits wide and each half is one full-width access of the
+window's bus: ``hw/sys/smc/doc/fabric.adoc`` gives the CLA register window "a 32-bit
+data bus", on which "a 64-bit access is two 32-bit accesses and is not atomic".
+The sweep refuses a register of another width.
+
 Registers with no software-writable field are hardware-driven status
 (``CDbgEapStatus``, the 32 signal-snapshot registers, the free-running
 timestamp and its capture). Their read value is not pinned by the RDL once time
@@ -180,6 +185,10 @@ class smc_dfd_cla_mmr_sweep_test_seq(SmcCsrSeq):
 
     async def _granule_cycle(self, reg: RdlReg) -> None:
         """Half-register writes with the other half's byte lanes deasserted."""
+        assert reg.width_bytes == 8, (
+            f"{reg.path} is {reg.width_bytes} bytes wide; half of it is not a full access of "
+            f"the 32-bit CLA register window"
+        )
         half = reg.width_bytes // 2
         granules = ((0, half), (half, half))
         model = reg.reset_word

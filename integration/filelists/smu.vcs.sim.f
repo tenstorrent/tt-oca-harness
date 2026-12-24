@@ -1302,6 +1302,9 @@ vendor/chipsalliance/caliptra-rtl/upstream/src/keyvault/rtl/kv_read_rule_check.s
 vendor/chipsalliance/caliptra-rtl/upstream/src/keyvault/rtl/kv_write_rule_check.sv
 vendor/chipsalliance/caliptra-rtl/upstream/src/keyvault/rtl/kv_read_client.sv
 vendor/chipsalliance/caliptra-rtl/upstream/src/keyvault/rtl/kv_write_client.sv
+vendor/chipsalliance/caliptra-rtl/overlay/caliptra_prim_generic_flop.sv
+vendor/chipsalliance/caliptra-rtl/overlay/caliptra_prim_flop.sv
+vendor/chipsalliance/caliptra-rtl/upstream/src/caliptra_prim/rtl/caliptra_prim_sparse_fsm_flop.sv
 vendor/chipsalliance/adams-bridge/upstream/src/abr_top/rtl/abr_params_pkg.sv
 vendor/chipsalliance/adams-bridge/upstream/src/abr_top/rtl/abr_reg_pkg.sv
 vendor/chipsalliance/adams-bridge/upstream/src/abr_sampler_top/rtl/abr_sampler_pkg.sv
