@@ -130,10 +130,10 @@ shadow words whose value is not in ``shadow_efuse_values_n0_scan``; the
 specification does not state that every Class-1 word carries the name),
 OBS-SCAN-SHADOW-WR (a ``SIP_DIS``
 shadow write with ``test_en_i`` = 1 at strap 0, after the control write),
-INFO-SCAN-SECRET0 (per strap-0 session, the samples on which the secret shadow
+OBS-SCAN-SECRET0 (per strap-0 session, the samples on which the secret shadow
 outputs equal the staged words),
 INFO-SCAN-KM-COPY (the three Key Manager OTP copy signals through each session)
-and INFO-SCAN-SECDIS-GO (the match code and ``security_disable_o`` of the
+and OBS-SCAN-SECDIS-GO (the match code and ``security_disable_o`` of the
 SEC_DIS go of CHK-SCAN-SECDIS-FREEZE). ``INFO-SCAN-FEAT-ORIENT`` prints the PROD profile words of DEMOTE
 0/0 and 1/1 (model values) for orientation. The
 specification does not state these values under a scan reset.
@@ -901,7 +901,7 @@ class sep_scan_mode_state_hold_test(sep_base_test):
             self.secret0 = (sum(ctl), len(ctl), staged[0])
             same = sum(1 for x in win if x["secret"] == staged)
             self.logger.info(
-                "INFO-SCAN-SECRET0: leg=%s secure_tm_o=0 samples=%d equal_staged=%d",
+                "OBS-SCAN-SECRET0: leg=%s secure_tm_o=0 samples=%d equal_staged=%d",
                 leg,
                 len(win),
                 same,
@@ -965,7 +965,7 @@ class sep_scan_mode_state_hold_test(sep_base_test):
             f"strap=0 sec_dis=1 secure_tm_o=0 samples={len(win)} strap_move_samples={s['flips']}"
         )
 
-        # CHK-SCAN-SECDIS-FREEZE and INFO-SCAN-SECDIS-GO: a go with test_en_i = 1.
+        # CHK-SCAN-SECDIS-FREEZE and OBS-SCAN-SECDIS-GO: a go with test_en_i = 1.
         await RisingEdge(dut.clk_i)
         dut.test_en_i.value = 1
         await ClockCycles(dut.clk_i, PIN_BOUND)
@@ -1025,7 +1025,7 @@ class sep_scan_mode_state_hold_test(sep_base_test):
         dut.test_en_i.value = 0
         await ClockCycles(dut.clk_i, H)
         self.logger.info(
-            "INFO-SCAN-SECDIS-GO: test_en_i=1 token=TOKEN_OTHER mismatch_code_seen=%d "
+            "OBS-SCAN-SECDIS-GO: test_en_i=1 token=TOKEN_OTHER mismatch_code_seen=%d "
             "reads=%d last_code=%s security_disable_o=%s",
             int(code_te is not None),
             reads_te,
