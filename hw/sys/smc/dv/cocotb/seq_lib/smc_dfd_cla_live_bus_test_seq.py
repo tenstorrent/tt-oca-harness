@@ -65,8 +65,9 @@ The actions are then driven with an activating pair:
 * the pair's two custom-action enables are each set on its own;
 * ``CDbgClaTimestampConfig.Resync`` is set with no cross trigger arriving.
 
-The CLA mux is then put in normal mode with ``Finegraintime`` set and moved
-to its identifier mode; the snapshot has to move with each.
+The CLA mux is then put in normal mode with ``Finegraintime`` set, which has to
+move the snapshot, and in its identifier mode, whose snapshot is logged: the
+description names the mode and does not give the word it puts on the bus.
 
 Node 0's other three pairs then select the first match event under a
 relation the match phase measured activating on it, with the bus left in the
@@ -1234,18 +1235,20 @@ class smc_dfd_cla_live_bus_test_seq(SmcCsrSeq):
         await self._custom_and_resync(logical_op)
         await self._cla_mux_modes()
         fine, ident = self.mux_snapshots
-        assert fine != self.states[1] and ident != fine, (
+        assert fine != self.states[1], (
             f"the node 0 pair 0 snapshot read 0x{fine:016x} with the CLA mux in normal mode and "
-            f"fine-grain time on, against 0x{self.states[1]:016x} with it off, and 0x{ident:016x} "
-            f"in identifier mode; each mode change has to move the bus"
+            f"fine-grain time on, the word it read with it off; Finegraintime has to move the bus"
         )
         self.value_checks += 1
         cocotb.log.info(
             "CHK-CLA-LIVE-MUXMODES: with the CLA mux in normal mode and Finegraintime set the "
-            "snapshot read 0x%016x, not the 0x%016x measured with it clear, and with the mux "
-            "then in identifier mode it read 0x%016x",
+            "snapshot read 0x%016x, not the 0x%016x measured with it clear",
             fine,
             self.states[1],
+        )
+        cocotb.log.info(
+            "OBS-CLA-LIVE-IDENT-MODE: with the CLA mux in identifier mode the snapshot read "
+            "0x%016x; no document gives the word, so it is not compared",
             ident,
         )
         await self._leave_node()

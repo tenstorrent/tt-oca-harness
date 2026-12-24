@@ -68,8 +68,8 @@ if { [sizeof_collection $cdc_fifo_rptr] > 0 } {
 ################################################################################
 # prim_fifo_async PER-INSTANCE CDC CONSTRAINTS
 ################################################################################
-# prim_fifo_async (vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_fifo_async.sv, TT delta applied via
-# vendor/lowRISC/opentitan/patches/prim_fifo_async_ptrdiff.patch) is the OpenTitan-style
+# prim_fifo_async (vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_fifo_async.sv, with the TT
+# pointer-difference delta from the tenstorrent/tt-opentitan fork) is the OpenTitan-style
 # dual-clock FIFO with gray-coded pointer synchronization. Its pointer syncs are
 # prim_flop_2sync, already UDS-listed in flows/cdc/cdc_rdc_setup.tcl.
 #

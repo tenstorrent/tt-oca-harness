@@ -642,8 +642,10 @@ on Verilator. Verilator numbers auto and array bins by position (`auto_0`,
 `cg_map_access` grades a completion against a refusal rather than the
 response code: `memmap.adoc` and `fabric.adoc` say an address is refused but
 fix no code. `cg_sep_in_shape` crosses every AxSIZE with every burst type;
-`smc_sep_in_axi_shape_test` issues FIXED and WRAP bursts at each size, which
-the SEP_IN path refuses, and the cells record the refusal at that size.
+`smc_sep_in_axi_shape_test` issues FIXED and WRAP bursts at each size. A burst to
+a register region can answer `SLVERR` or reach the registers one beat at a time
+(`memmap.adoc`, Single-Beat Register Access), and the cells record the burst at
+that size whichever of the two it gets.
 
 A gated clock is observed through a flop it toggles itself, and the gate
 terms it is paired with are taken one sample late, because a movement seen at
@@ -1081,9 +1083,9 @@ the class has been read in the window and each read returned OKAY with that func
 reset value where the kind clears the class, the pattern last written over SEP_IN where it keeps
 it); one read of a member that misses keeps the class unsampled for the pass; a recorded bin is
 sampled at the OKAY read of its register; the reads before the reset and
-the restore after the compare fall outside the gate; `SS_CONFIG` is in no class (the owner prints
-it; its reset domain is stated, the primary reset of `clk_rst.adoc`, Reset Architecture, and only
-whether it stores a software write is open, the Blocked legs row of SMC_VPLAN on `SS_CONFIG`)
+the restore after the compare fall outside the gate; `SS_CONFIG` is in no class (the owner
+prints it and does not compare it, although `reset_unit.rdl` declares it `sw = rw` with reset 0 and
+`port_table.adoc`, `ss_config_o`, resets it with the primary reset)
 (`clk_rst.adoc`, Primary and Warm Reset, Isolation Controls, Reset Architecture) |register fields
 read back by the owner after the reset, decoded from `sep_axi_in_req_i` and `sep_axi_in_resp_o`
 (`s_axi_*`): `ISOLATE_REQ_SMCEN_REG`, `ISOLATE_REQ_FLR_COUNTER_VALUE`,
@@ -1102,8 +1104,8 @@ function (the failing outcome of the owner's compare; such a read samples nothin
 the interrupted operation (printed); the mailbox push, the UART frame, the JTAG reset overrides and
 the power-good path (the owner's Scope limit); holds below 40 reference cycles (the owner's filter;
 the de-glitcher is the cell of `smc_deglitch_cg`); `SS_CONFIG` as a member of the primary class
-(printed by the owner; its primary reset domain is stated by `clk_rst.adoc`, Reset Architecture,
-and its storage is the Blocked legs row of SMC_VPLAN on `SS_CONFIG`).
+(printed and not compared by the owner; `smc_reset_unit_lock_test` grades its stored writes and its
+clear on the cool-pin reset).
 
 ==== `smc_deglitch_cg`
 *Description*: Cool-reset pin pulse width against the 32-cycle de-glitch filter, and the overlap of
@@ -1234,8 +1236,8 @@ of the four illegal Zeroer encodings, and the order of the eight live Zeroer leg
 [cols="2,6,3,3,2",options="header"]
 |===
 |Coverpoint |Bins and crosses |Sampled signal |Owning tests |Reach
-|`cp_block_enc` |block x encoding x phase of the injection cycle (idle, during the request or start, during the response or data wait: 3): zeroer (the unused codes `3'b011`, `3'b101`, `3'b110`, `3'b111`: 4) x phase (3) = 12; eFuse read interface (the two encodings outside the two documented states: 2) x phase (3) = 6; eFuse program interface (2) x phase (3) = 6; 24 cells (`zeroer.adoc`, State Machine; `efuse` `architecture.adoc`, State Machine Architecture, the two-state sequence of the read interface only; the program interface has a capture-data state, `efuse_interface_ctrl.rdl`, `EFUSE_PROGRAM_INTERFACE_READ_DATA`, and the 2 unused encodings of each eFuse interface rest on the owner's walk, entry 101: `0b00` and `0b11` on the 2-bit `tb_efuse_read_state` and `tb_efuse_program_state` taps); each seed reaches 16 of the 24 and the seeds together up to 20: the Zeroer is injected from `IDLE` (its 4 idle cells) and from `ST_ISSUE_ADDR` and `ST_ISSUE_DATA` of a live clear, on a rising edge at which the AW or W channel completes a handshake (its 8 request and wait cells); each eFuse interface takes one encoding while idle and the other inside the request-valid window (`tb_efuse_read_req_valid`, `tb_efuse_program_req_valid`), the during-the-request phase (its 4 idle and request cells); the 4 response-wait cells of the eFuse interfaces are not reached, since an interface holds its request valid for the whole span its busy is set, and stay counted in the row, the plan change proposed and not applied (the left-out table) |`tb_zeroer_state_inject`, `tb_efuse_read_state_inject`, `tb_efuse_program_state_inject` with their `_en` hooks (the encoding at the hook's rise); the phase on the falling edge before the rise: `tb_zeroer_state` with `tb_zeroer_busy` clear for the idle cell (`ST_IDLE`, `ST_ISSUE_ADDR`, `ST_ISSUE_DATA` of `zeroer.adoc`, State Machine), and per eFuse interface `tb_efuse_read_req_valid` / `tb_efuse_program_req_valid` with `tb_efuse_read_busy` / `tb_efuse_program_busy` agreeing (during the request: the request line and busy high; the response or data wait: busy with no request; idle: neither; the `read_busy` and `program_busy` fields of `efuse_interface_ctrl.rdl`); a request line and busy that disagree, or an idle Zeroer state with busy high, sample no cell |`smc_state_fault_inject_test` |live
-|`cp_recovery` |zeroer: stays busy until the cold reset (1 cell, the stated outcome: `ST_ERROR` holds the zeroer busy with no interrupt until reset); eFuse read interface, eFuse program interface: returns to idle with done and error set (2 recorded bins: the eFuse chapter states no outcome of an illegal encoding; the existing entry's `CHK-STATE-FAULT` grades it) (`zeroer.adoc`, `ST_ERROR`; `efuse` `architecture.adoc`, State Machine Architecture) |`tb_zeroer_state`, `tb_zeroer_busy`, `tb_zeroer_intp` at the gate fall before the cold reset (`ST_ERROR`, busy high, no interrupt); `EFUSE_READ_CTRL` and `EFUSE_PROGRAM_CTRL` as the owner reads them back over SEP_IN (`sep_axi_in_req_i`, `sep_axi_in_resp_o`: `s_axi_araddr`, `s_axi_rdata`, `s_axi_rresp`; done and status set, busy clear, by the generated field masks), with `tb_efuse_read_busy` / `_done` / `_error` and `tb_efuse_program_busy` / `_done` / `_error` agreeing |`smc_state_fault_inject_test` |live
+|`cp_block_enc` |block x encoding x phase of the injection cycle (idle, during the request or start, during the response or data wait: 3): zeroer (the unused codes `3'b011`, `3'b101`, `3'b110`, `3'b111`: 4) x phase (3) = 12; eFuse read interface (the two encodings outside the two documented states: 2) x phase (3) = 6; eFuse program interface (2) x phase (3) = 6; 24 cells (`zeroer.adoc`, State Machine; `efuse` `architecture.adoc`, State Machine Architecture, the two-state sequence of the read interface only, no document gives a number for the program interface; the 2 unused encodings of each eFuse interface are the values its legal baseline operation never shows, entry 101: `0b00` and `0b11` on the 2-bit `tb_efuse_read_state` and `tb_efuse_program_state` taps); each seed reaches 16 of the 24 and the seeds together up to 20: the Zeroer is injected from `IDLE` (its 4 idle cells) and from `ST_ISSUE_ADDR` and `ST_ISSUE_DATA` of a live clear, on a rising edge at which the AW or W channel completes a handshake (its 8 request and wait cells); each eFuse interface takes one encoding while idle and the other inside the request-valid window (`tb_efuse_read_req_valid`, `tb_efuse_program_req_valid`), the during-the-request phase (its 4 idle and request cells); the 4 response-wait cells of the eFuse interfaces are not reached, since an interface holds its request valid for the whole span its busy is set, and stay counted in the row, the plan change proposed and not applied (the left-out table) |`tb_zeroer_state_inject`, `tb_efuse_read_state_inject`, `tb_efuse_program_state_inject` with their `_en` hooks (the encoding at the hook's rise); the phase on the falling edge before the rise: `tb_zeroer_state` with `tb_zeroer_busy` clear for the idle cell (`ST_IDLE`, `ST_ISSUE_ADDR`, `ST_ISSUE_DATA` of `zeroer.adoc`, State Machine), and per eFuse interface `tb_efuse_read_req_valid` / `tb_efuse_program_req_valid` with `tb_efuse_read_busy` / `tb_efuse_program_busy` agreeing (during the request: the request line and busy high; the response or data wait: busy with no request; idle: neither; the `read_busy` and `program_busy` fields of `efuse_interface_ctrl.rdl`); a request line and busy that disagree, or an idle Zeroer state with busy high, sample no cell |`smc_state_fault_inject_test` |live
+|`cp_recovery` |zeroer: stays busy until the cold reset (1 cell, the stated outcome: `ST_ERROR` holds the zeroer busy with no interrupt until reset); eFuse read interface, eFuse program interface: returns to idle with done and error set (2 recorded bins: an interface found in an encoding it does not use returns to idle and completes with `done` 1 and status 1; `CHK-STATE-FAULT` grades it) (`zeroer.adoc`, `ST_ERROR`; `efuse` `architecture.adoc`, State Machine Architecture) |`tb_zeroer_state`, `tb_zeroer_busy`, `tb_zeroer_intp` at the gate fall before the cold reset (`ST_ERROR`, busy high, no interrupt); `EFUSE_READ_CTRL` and `EFUSE_PROGRAM_CTRL` as the owner reads them back over SEP_IN (`sep_axi_in_req_i`, `sep_axi_in_resp_o`: `s_axi_araddr`, `s_axi_rdata`, `s_axi_rresp`; done and status set, busy clear, by the generated field masks), with `tb_efuse_read_busy` / `_done` / `_error` and `tb_efuse_program_busy` / `_done` / `_error` agreeing |`smc_state_fault_inject_test` |live
 |===
 
 *Ignore bins*: zeroer x returns to idle without a reset (`zeroer.adoc` holds `ST_ERROR` until reset;
@@ -1505,8 +1507,8 @@ and the reads of the hold half.
 
 *Tool*: Verilator and VCS. *Class*: planned (owner `smc_ecc_fault_inject_test` is an existing entry
 that draws its cells; no sampler exists). Owner's draw: "the seed draws the inject pin armed first
-(`tb_cpu_ecc_inject_sbe` or `tb_cpu_ecc_inject_dbe`), the arm point against the counted reads
-(before the boot release or after the first counted read), the fire count at which the pin is
+(`tb_cpu_ecc_inject_sbe` or `tb_cpu_ecc_inject_dbe`), the arm point against the counted bank 0
+reads (before the boot release or after the first counted read), the fire count at which the pin is
 cleared and whether SEP_IN reads of bank 0 through the SPM window join the core's fetches in the
 hold half"; the counted reads are the core's fetches of the fixed boot image, which no seed
 controls.
@@ -1514,8 +1516,8 @@ controls.
 [cols="2,6,3,3,2",options="header"]
 |===
 |Coverpoint |Bins and crosses |Sampled signal |Owning tests |Reach
-|`cp_inject` |armed pin (`tb_cpu_ecc_inject_sbe`, `tb_cpu_ecc_inject_dbe`: 2) x arm point (before the boot release, after the first counted read: 2) x fire count at the clear (1, 2 and above: 2); 8 cells; the hook's fire counter advances by the armed reads and holds while both inject pins are clear is the stated outcome (`cpu.adoc`, Local Memory, the Local SRAM/Scratchpad row of the SMC cache and memory hierarchy table, 32 banks with SECDED; the owner's `CHK-ECC-INJECT`) |`tb_cpu_ecc_inject_sbe`, `tb_cpu_ecc_inject_dbe`, `tb_cpu_ecc_inject_fire_count`, `tb_cpu_scratch_read_count` |`smc_ecc_fault_inject_test` |planned
-|`cp_hold_reads` |reads of the hold half (the core's fetches alone, the core's fetches with SEP_IN reads of bank 0 through the SPM window: 2); 2 cells; the SEP_IN reads are stimulus of the hold half only; the fire counter holds on both while both inject pins are clear (the owner's `CHK-ECC-INJECT`, the hold half of its contrast) |`tb_cpu_ecc_inject_fire_count`, `tb_cpu_scratch_read_count`; `sep_axi_in_req_i` AR handshakes to the scratch window |`smc_ecc_fault_inject_test` |planned
+|`cp_inject` |armed pin (`tb_cpu_ecc_inject_sbe`, `tb_cpu_ecc_inject_dbe`: 2) x arm point (before the boot release, after the first counted bank 0 read: 2) x fire count at the clear (1, 2 and above: 2); 8 cells; the hook's fire counter advances by the armed reads and holds while both inject pins are clear is the stated outcome (`cpu.adoc`, Local Memory, the Local SRAM/Scratchpad row of the SMC cache and memory hierarchy table, 32 banks with SECDED; the owner's `CHK-ECC-INJECT`) |`tb_cpu_ecc_inject_sbe`, `tb_cpu_ecc_inject_dbe`, `tb_cpu_ecc_inject_fire_count`, `tb_cpu_scratch_bank_read_count[0]` |`smc_ecc_fault_inject_test` |planned
+|`cp_hold_reads` |reads of the hold half (the core's fetches alone, the core's fetches with SEP_IN reads of bank 0 through the SPM window: 2); 2 cells; the SEP_IN reads are stimulus of the hold half only; the fire counter holds on both while both inject pins are clear (the owner's `CHK-ECC-INJECT`, the hold half of its contrast) |`tb_cpu_ecc_inject_fire_count`, `tb_cpu_scratch_bank_read_count[0]`; `sep_axi_in_req_i` AR handshakes to the scratch window |`smc_ecc_fault_inject_test` |planned
 |===
 
 *Ignore bins*: banks 1 to 31 (the inject hook reaches a bank 0 entry only and the owner draws no

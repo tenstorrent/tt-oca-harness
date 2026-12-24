@@ -794,9 +794,9 @@ target = "lsu_stub_all_live"
 args = ["+sep_shard=4"]
 
 [[tests]]
-# Shard 5 of 6 of sep_dma_irq_error_lock_rand_test: the size fault of the drawn err_w0_kind and a write
-# of 0 to STATUS in its error state, alone. The regression runs the shards; the shards together
-# grade every check of the whole leaf (env/sep_shard.py).
+# Shard 5 of 6 of sep_dma_irq_error_lock_rand_test: the size fault of the drawn err_w0_kind and, in
+# its error state, the STATUS writes that leave the ERROR bit at 0, alone. The regression runs the
+# shards; the shards together grade every check of the whole leaf (env/sep_shard.py).
 name = "sep_dma_irq_error_lock_rand_test_err_w0"
 module = "system.sep_dma_irq_error_lock_rand_test"
 seed = 1

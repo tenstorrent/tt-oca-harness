@@ -29,7 +29,9 @@ S6: entry group_id 1, 15 and 8 each admit a transaction whose group_id lane carr
     refuses.
 S7: src_id 0 admits every AxUSER value 0..15 on AR and AW.
 S8: entry_enabled, range, allow_ns, src_id and allow_burst each flipped alone refuse AR and AW; the
-    restored term admits both.
+    restored term admits both. The allow_burst flip runs with the entry moved to a page of the SMC
+    SPM, which supports bursts; a register region may refuse them itself
+    (``hw/sys/smc/doc/memmap.adoc``, "Single-Beat Register Access").
 S9: read_allowed and write_allowed act on their own channel only.
 S10: allow_ns against prot[1] on AR and AW; prot[2] and prot[0] change no outcome.
 S11: every bounded wait reports its bound and last state.
@@ -128,6 +130,11 @@ WORD_BYTES = 4
 PROBE_ADDR = smc_addr("SMC_TOP_SMC_MISC_WRAP_SCRATCH_COLD_BASE_ADDR")
 PROBE_ADDR_2 = PROBE_ADDR + WORD_BYTES
 PROBE_RESET_VALUE = 0x0
+# hw/sys/smc/doc/memmap.adoc "Single-Beat Register Access": bursts are supported to the scratchpad
+# RAM, while a burst to a register region may answer SLVERR, so the allow_burst term is probed here.
+SPM_PROBE_ADDR = smc_addr("SMC_TOP_SPM_MEMORY_BASE_ADDR") + (1 << FILTER_BURST_GRANULE_BITS)
+# XORed into PATTERN_A for the burst written before the allow_burst flip.
+SPM_SEED_TAG = 0x38
 # Written values: non-zero, distinct from the reset value and from each other.
 PATTERN_A = 0xA5C3_0F1E
 PATTERN_A2 = 0x3C69_96D2
@@ -140,8 +147,8 @@ DECERR = resp_name(RESP_DECERR)
 
 J2A_POLL_LIMIT = 128
 # Entry reprogramming (3 registers) plus readback, the aperture write and read, and the flips.
-J2A_ACCESS_COUNT = 33
-J2A_ACCESS_BUDGET = 34
+J2A_ACCESS_COUNT = 37
+J2A_ACCESS_BUDGET = 38
 APERTURE_J2A_ACCESSES = 2
 IDLE_CYCLES = 4
 STEPS = ("S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10", "S11")
@@ -160,7 +167,11 @@ def _require_probe_map() -> None:
             SMC_APERTURE_LOCAL_BASE <= OUTSIDE_ADDR < SMC_APERTURE_LOCAL_BASE + region,
             "the outside register is not in the SMC aperture",
         ),
-        (PROBE_ADDR % (BURST_BEATS * WORD_BYTES) == 0, "the probe is not burst aligned"),
+        (SPM_PROBE_ADDR % (BURST_BEATS * WORD_BYTES) == 0, "the SPM probe is not burst aligned"),
+        (
+            SMC_APERTURE_LOCAL_BASE <= SPM_PROBE_ADDR < SMC_APERTURE_LOCAL_BASE + region,
+            "the SPM probe is not in the SMC aperture",
+        ),
         (SRC_ID_VALUES == 16 and GROUP_ID_MAX == 15, "unexpected source or group ID width"),
         (
             all(0 < tx <= GROUP_ID_MAX and tx != entry for entry, tx in GROUP_LEGS)
@@ -182,6 +193,11 @@ def _require_probe_map() -> None:
 
 
 _require_probe_map()
+
+
+def _beat_bytes(value: int, beats: int) -> bytes:
+    """``beats`` words, each ``value`` XOR its beat index, so every beat of a burst differs."""
+    return b"".join((int(value) ^ idx).to_bytes(WORD_BYTES, "little") for idx in range(beats))
 
 
 def _config(
@@ -235,6 +251,7 @@ class smu_sys_in_filter_src_id_rule_test_seq:
             enabled=1,
         )
         self.page_lo, self.page_hi = page_align_window(PROBE_ADDR, PROBE_ADDR_2)
+        self.spm_lo, self.spm_hi = page_align_window(SPM_PROBE_ADDR, SPM_PROBE_ADDR)
         self.off_lo = self.page_hi + 1
         self.off_hi = self.off_lo + (1 << FILTER_BURST_GRANULE_BITS) - 1
         self.bound_clk = math.ceil(AXI_TIMEOUT_NS / self.cfg.smu_clk_period_ns)
@@ -320,7 +337,7 @@ class smu_sys_in_filter_src_id_rule_test_seq:
         value: int = 0,
         beats: int = 1,
     ) -> tuple[str, int]:
-        """One AR or AW with ``user`` as AxUSER; returns (response name, first data word)."""
+        """One AR or AW with ``user`` as AxUSER; returns (response name, read data)."""
         name = f"ext_{'wr' if write else 'rd'}_{self.step}"
         t0 = get_sim_time("ns")
         kwargs = {"user": user, "prot": prot, "check_response": False}
@@ -329,7 +346,7 @@ class smu_sys_in_filter_src_id_rule_test_seq:
             kwargs["size"] = BURST_BEAT_SIZE
         nbytes = WORD_BYTES * beats
         if write:
-            payload = int(value).to_bytes(WORD_BYTES, "little") * beats
+            payload = _beat_bytes(value, beats)
             result = await self.master.write_bytes_result(addr, payload, **kwargs)
         else:
             result = await self.master.read_bytes_result(addr, nbytes, **kwargs)
@@ -342,7 +359,7 @@ class smu_sys_in_filter_src_id_rule_test_seq:
             )
         used = math.ceil((get_sim_time("ns") - t0) / self.cfg.smu_clk_period_ns)
         resp = resp_name(result.resp)
-        data = 0 if write else int(result.data) & 0xFFFF_FFFF
+        data = 0 if write else int.from_bytes(bytes(result.data_bytes)[:nbytes], "little")
         self._site(name, self.bound_clk, used, f"resp={resp} addr=0x{addr:08x} user={user}", "clk")
         self.step_access[self.step]["ext"] += 1
         await ClockCycles(self.clk, IDLE_CYCLES)
@@ -543,22 +560,24 @@ class smu_sys_in_filter_src_id_rule_test_seq:
         )
         await self._set_config("src_id_restore", src_id=ENTRY_SRC_ID)
 
-    async def _flip(self, name: str, flip, restore, *, beats: int = 1, tag: int) -> dict:
+    async def _flip(
+        self, name: str, flip, restore, *, tag: int, addr: int = PROBE_ADDR, beats: int = 1
+    ) -> dict:
         await flip()
-        ar_flip = (await self._rd(PROBE_ADDR, user=ENTRY_SRC_ID, beats=beats))[0]
-        aw_flip = await self._wr(PROBE_ADDR, PATTERN_B, user=ENTRY_SRC_ID, beats=beats)
+        ar_flip = (await self._rd(addr, user=ENTRY_SRC_ID, beats=beats))[0]
+        aw_flip = await self._wr(addr, PATTERN_B, user=ENTRY_SRC_ID, beats=beats)
         await restore()
-        ar_back, data_back = await self._rd(PROBE_ADDR, user=ENTRY_SRC_ID, beats=beats)
+        ar_back, data_back = await self._rd(addr, user=ENTRY_SRC_ID, beats=beats)
         value = PATTERN_A ^ tag
-        aw_back = await self._wr(PROBE_ADDR, value, user=ENTRY_SRC_ID, beats=beats)
-        ar_new, data_new = await self._rd(PROBE_ADDR, user=ENTRY_SRC_ID, beats=beats)
+        aw_back = await self._wr(addr, value, user=ENTRY_SRC_ID, beats=beats)
+        ar_new, data_new = await self._rd(addr, user=ENTRY_SRC_ID, beats=beats)
         prior = self.value
         self.value = value
         cell = {
             "flip": (ar_flip, aw_flip),
             "restore": (ar_back, aw_back, ar_new),
-            "kept": data_back == prior,
-            "written": data_new == value,
+            "kept": data_back == int.from_bytes(_beat_bytes(prior, beats), "little"),
+            "written": data_new == int.from_bytes(_beat_bytes(value, beats), "little"),
         }
         self._log(f"CHK-SRCID-CONJ-FLIP: flip={name} {cell}")
         return cell
@@ -569,24 +588,31 @@ class smu_sys_in_filter_src_id_rule_test_seq:
 
         flips = {}
         steps = (
-            ("entry_enabled", lambda: cfg(enabled=0), lambda: cfg(enabled=1), 1),
+            ("entry_enabled", lambda: cfg(enabled=0), lambda: cfg(enabled=1)),
             (
                 "range",
                 lambda: self._set_range("flip_range", self.off_lo, self.off_hi),
                 lambda: self._set_range("restore_range", self.page_lo, self.page_hi),
-                1,
             ),
-            ("allow_ns", lambda: cfg(allow_ns=1), lambda: cfg(allow_ns=0), 1),
-            ("src_id", lambda: cfg(src_id=OTHER_SRC_ID), lambda: cfg(src_id=ENTRY_SRC_ID), 1),
-            (
-                "allow_burst",
-                lambda: cfg(allow_burst=0),
-                lambda: cfg(allow_burst=1),
-                BURST_BEATS,
-            ),
+            ("allow_ns", lambda: cfg(allow_ns=1), lambda: cfg(allow_ns=0)),
+            ("src_id", lambda: cfg(src_id=OTHER_SRC_ID), lambda: cfg(src_id=ENTRY_SRC_ID)),
         )
-        for tag, (name, flip, restore, beats) in enumerate(steps, start=0x30):
-            flips[name] = await self._flip(name, flip, restore, beats=beats, tag=tag)
+        for tag, (name, flip, restore) in enumerate(steps, start=0x30):
+            flips[name] = await self._flip(name, flip, restore, tag=tag)
+
+        await self._set_range("spm_page", self.spm_lo, self.spm_hi)
+        register_value, self.value = self.value, PATTERN_A ^ SPM_SEED_TAG
+        spm_seed = await self._wr(SPM_PROBE_ADDR, self.value, user=ENTRY_SRC_ID, beats=BURST_BEATS)
+        flips["allow_burst"] = await self._flip(
+            "allow_burst",
+            lambda: cfg(allow_burst=0),
+            lambda: cfg(allow_burst=1),
+            tag=0x34,
+            addr=SPM_PROBE_ADDR,
+            beats=BURST_BEATS,
+        )
+        self.value = register_value
+        await self._set_range("register_page", self.page_lo, self.page_hi)
         cell_want = {
             "flip": (DECERR, DECERR),
             "restore": (OKAY, OKAY, OKAY),
@@ -597,11 +623,11 @@ class smu_sys_in_filter_src_id_rule_test_seq:
             sb,
             "CHK-SRCID-CONJ-FLIP",
             "single-term flips refuse and restores admit",
-            flips,
-            {name: cell_want for name in FLIP_NAMES},
+            (spm_seed, flips),
+            (OKAY, {name: cell_want for name in FLIP_NAMES}),
             "entry_enabled, range, allow_ns against prot[1] 0, src_id 6 against AxUSER 5 and "
-            "allow_burst 0 against AxLEN 3 each answer DECERR on AR and AW when flipped alone and "
-            "OKAY on both once restored (five flips, ten refusals, ten restores)",
+            "allow_burst 0 against AxLEN 3 in the SPM each answer DECERR on AR and AW when flipped "
+            "alone and OKAY on both once restored (five flips, ten refusals, ten restores)",
         )
 
     async def _s9(self, sb) -> None:
