@@ -161,17 +161,6 @@ module secure_dma
     .q_o   ( sw_reg_wr2 )
   );
 
-  // delay error.q by one cycle to match delay of error.qe
-  logic status_error_wr;
-  prim_flop #(
-    .Width(1)
-  ) aff_reg_status_error_wr (
-    .clk_i ( clk_i      ),
-    .rst_ni( rst_ni     ),
-    .d_i   ( reg2hw.status.error.q  ),
-    .q_o   ( status_error_wr )
-  );
-
   // Stretch out CR writes to make sure new value can propagate through logic
   logic sw_reg_wr_extended;
   assign sw_reg_wr_extended = sw_reg_wr || sw_reg_wr1 || sw_reg_wr2;
@@ -1408,8 +1397,8 @@ module secure_dma
       end
     end
 
-    // Clear the error code if the error flag is cleared (RW1C)
-    if (reg2hw.status.error.qe & status_error_wr) begin
+    // Clear the error code while STATUS.error is clear, unless a new error is recorded this cycle
+    if (!reg2hw.status.error.q && !set_error_code) begin
       // Clear all errors
       hw2reg.error_code.src_addr_error.de = 1'b1;
       hw2reg.error_code.dst_addr_error.de = 1'b1;

@@ -24,7 +24,8 @@ each word alone and that capture is the reference. The identity words read are
 those whose captured value no other of them holds, so a response swapped
 between two of them is a mismatch. A 64-bit access is graded per word.
 Partial-word writes are mixed in and must answer SLVERR without
-moving their register.
+moving their register; each stream holds at least one, and the s_axi stream at
+least one 64-bit write.
 
 After both streams drain, every read-write register must hold the last value
 its owner wrote. Registers are restored to their entry values at the end.
@@ -148,6 +149,12 @@ _MIX = (
     ("rd64", 100),
 )
 
+# Write kinds every stream holds at least once, placed where accesses overlap.
+FLOOR_TAGS: dict[str, tuple[str, ...]] = {
+    "s_axi": ("wr_partial", "wr64"),
+    "m_axi": ("wr_partial",),
+}
+
 # Share of reads that name a read-write register rather than an identity word.
 RW_READ_PCT = 60
 
@@ -202,9 +209,15 @@ class SepAbrConcurrentRwCfg:
         rw = [w.addr for w in RW_WORDS]
         identity = [w.addr for w in self.pool]
         identity_granules = list(self.granules)
+        # The first MIN_DEEP_DEPTH ops of the second half are issued together,
+        # so a kind placed there always overlaps other accesses.
+        slots = list(range(LOCKSTEP_OPS, LOCKSTEP_OPS + MIN_DEEP_DEPTH))
+        placed = {}
+        for tag in FLOOR_TAGS[bus]:
+            placed[slots.pop(rng.randrange(len(slots)))] = tag
         for k in range(OPS_PER_MASTER):
             roll = rng.randrange(100)
-            kind = next(name for name, edge in _MIX if roll < edge)
+            kind = placed.get(k) or next(name for name, edge in _MIX if roll < edge)
             if kind == "wr64" and bus != "s_axi":
                 kind = "wr32"
             rid = k % n_ids
@@ -422,13 +435,22 @@ class sep_abr_concurrent_rw_test(sep_base_test):
             f"CHK-ABR-CRW-WRITE-RESP FAIL: {len(bad)} write(s) answered the wrong "
             f"response; first: {bad[0]}"
         )
+        floors = {
+            f"{bus}:{tag}": sum(a.bus == bus and a.tag == tag for a in every)
+            for bus, tags in FLOOR_TAGS.items()
+            for tag in tags
+        }
+        assert all(floors.values()), (
+            f"CHK-ABR-CRW-WRITE-RESP FAIL: graded writes {floors}, expected at least one of each"
+        )
         n_full = sum(a.tag in ("wr32", "wr64") for a in every)
         n_part = sum(a.tag == "wr_partial" for a in every)
         self.logger.info(
             "CHK-ABR-CRW-WRITE-RESP PASS: %d full-word writes answered OKAY and %d "
-            "partial-word writes answered SLVERR under concurrent traffic",
+            "partial-word writes answered SLVERR under concurrent traffic, %s",
             n_full,
             n_part,
+            " ".join(f"{k}={v}" for k, v in floors.items()),
         )
 
     def _legal(
