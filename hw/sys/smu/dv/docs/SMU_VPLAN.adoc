@@ -5312,7 +5312,7 @@ sticky DMI status the bridge presents.
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`.
 
-*Scope limit*: `doc/integrator/src/smu-dtp.adoc` (the "JTAG TDO pad" item) states that TDO is not driven in Test-Logic-Reset, so the inactive level of `jtag_tdo_oen` is documented there. The leaf does not grade it: `CHK-RSTH-TDO-RST` compares the three resets with each other only, so an output enable that is active after all of them passes. No hand-written document found gives the polarity of `jtag_tdo_oen` at the SMU or PTAP pin.
+*Scope limit*: `doc/integrator/src/smu-dtp.adoc` (the "JTAG TDO pad" item) states that TDO is not driven in Test-Logic-Reset, so the inactive level of `jtag_tdo_oen` is documented there. The leaf does not grade it: `CHK-RSTH-TDO-RST` compares the three resets with each other only, so an output enable that is active after all of them passes. No hand-written document found gives the polarity of `jtag_tdo_oen` at the SMU or PTAP pin. The pair also reads (0, 0) before each reset, so the compare does not show that a reset changes it.
 
 '''''
 
