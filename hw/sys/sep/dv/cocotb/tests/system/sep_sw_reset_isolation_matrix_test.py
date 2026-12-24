@@ -46,7 +46,9 @@ DECERR); ``hw/ip/key_manager/doc/index.adoc:63`` and
 Stimulus. All accesses go out on the CPU-LSU master (``s_axi``). Leg A walks a
 drawn partition of the six engine domains (at least one step with two or more
 domains) in a drawn order, with one write per step or one write per domain at
-a drawn spacing, drawn reserved bits and a drawn write shape, after a
+a drawn spacing, drawn reserved bits and a drawn write shape. When no step
+writes three or more domains with TRNG among them one at a time, one more
+such step follows (TRNG and two drawn engines). The walk comes after a
 reserved-only leg that writes bits 63:7 in the 64-bit, high-half and low-half
 shapes. A subset write uses the 64-bit lane or the low half, because a
 high-half write carries no field bit. Leg B releases the Key Manager with the boot write of the open Key
@@ -97,7 +99,9 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
   CHK-SUBSET        each leg A step with two or more domains: the domains of S
                     read their RDL default after the release, every other
                     probe and unrelated register keeps its armed value.
-                    Single-domain steps log ``CTRL-SUBSET``.
+                    Single-domain steps log ``CTRL-SUBSET``. The leaf fails
+                    without ``CTRL-SUBSET-SPACED``: a step of one write per
+                    domain over three or more domains with TRNG.
   CHK-SUBSET-COVER  the partition drops every one of the six taps at least once.
   CHK-SWRST-RSVD    after each write with bits 63:7 set a response arrives and
                     the 64-bit readback answers OKAY with bits 6:0 equal to the
@@ -119,7 +123,10 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     CHK-SWRST-HOLD line, store=half); its response is logged
                     (OBS-SWRST-HALF).
                     Both bits 63:32 stores log ``CTRL-SWRST-FILL``: on the s_axi
-                    pins, one W beat with WSTRB 0xF0 and the fill on bits 6:0.
+                    pins, one W beat with WSTRB 0xF0, the fill on bits 6:0 and
+                    the store data on bits 63:32. The other stores with
+                    reserved bits and the halfword store log
+                    ``CTRL-SWRST-PINS``: their W beats, strobes and strobed data.
   CHK-SWRST-WORD    after the RDL reset value is written back, a 4-byte
                     LSU-shaped read of ``SW_RESET_N`` (AxCACHE 0, AxPROT 0b001,
                     AxLEN 0) answers OKAY with bits 6:0 equal to the written
@@ -306,6 +313,7 @@ and adds ``+sep_swiso_km_key_beat``, which runs leg C.
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -594,6 +602,15 @@ class StepDraw:
     shapes: list[str] = field(default_factory=list)  # per write: "w64" or "lo32"
     rsvd: list[int] = field(default_factory=list)  # per write: reserved bits
 
+    @property
+    def spaced_trng(self) -> bool:
+        """One write per domain over three or more domains, TRNG among them."""
+        return self.style == "per" and len(self.doms) >= 3 and "trng" in self.doms
+
+    @property
+    def gap(self) -> str:
+        return str(self.spacing) if self.style == "per" else "n/a"
+
 
 @dataclass
 class PassDraw:
@@ -638,6 +655,10 @@ class Plan:
         multi = [st for st in self.steps if len(st.doms) >= 2]
         if not any(st.style == "one" for st in multi):
             multi[0].style = "one"
+        if not any(st.spaced_trng for st in self.steps):
+            doms = ["trng", *rng.sample([d for d in DOMS if d != "trng"], 2)]
+            rng.shuffle(doms)
+            self.steps.append(StepDraw(len(parts), tuple(doms), "per", rng.randrange(0, 9)))
         for st in self.steps:
             n_writes = 2 * (1 if st.style == "one" else len(st.doms))
             for _ in range(n_writes):
@@ -646,7 +667,7 @@ class Plan:
                 st.rsvd.append(_rsvd_w64(rng) if shape == "w64" else _rsvd_w32(rng))
             self.lines.append(
                 f"DRAW legA step={st.idx} S={','.join(st.doms)} style={st.style} "
-                f"spacing={st.spacing} shapes={','.join(st.shapes)} "
+                f"spacing={st.gap} shapes={','.join(st.shapes)} "
                 f"rsvd={','.join(hex(r) for r in st.rsvd)}"
             )
         self.rsvd_leg = {"w64": _rsvd_w64(rng), "hi32": 0, "lo32": _rsvd_w32(rng)}
@@ -1171,6 +1192,33 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                     )
                 )
 
+    @contextlib.asynccontextmanager
+    async def _store_pins(self, what: str, stores: list[tuple[int, int, int]]):
+        """CTRL-SWRST-PINS: the ``(addr, size, data)`` stores issued in the block are the
+        only W beats on the s_axi pins, in order, with their own strobes and data."""
+        beats: list = []
+        watch = cocotb.start_soon(self._watch_w_beats(beats))
+        try:
+            yield
+        finally:
+            watch.kill()
+        want, got = [], []
+        for addr, size, data in stores:
+            lane = addr & 7
+            want.append((((1 << size) - 1) << lane, data << (8 * lane)))
+        for strb, _, data in beats:
+            mask = sum(0xFF << (8 * i) for i in range(8) if (strb >> i) & 1)
+            got.append((strb, data & mask))
+        self._ctl(
+            "CTRL-SWRST-PINS",
+            got == want,
+            f"{what} beats(wstrb,strobed_wdata)=["
+            + ", ".join(f"(0x{s:02x}, 0x{d:x})" for s, d in got)
+            + "] issued=["
+            + ", ".join(f"(0x{s:02x}, 0x{d:x})" for s, d in want)
+            + "]",
+        )
+
     async def _watch_ar(self, out: list) -> None:
         """Record addr, len, size, prot and cache of every s_axi AR handshake."""
         dut = cocotb.top
@@ -1199,13 +1247,13 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         finally:
             watch.kill()
             lane_fill.restore()
-        ok = len(beats) == 1 and beats[0][0] == HI32_WSTRB and beats[0][1] == fill
+        ok = len(beats) == 1 and beats[0][:2] == (HI32_WSTRB, fill) and beats[0][2] >> 32 == data
         self._ctl(
             "CTRL-SWRST-FILL",
             ok,
             f"leg={leg} fields=0b{fields:07b} fill=0b{fill:07b} "
             f"beats=[{', '.join(f'(0x{b:02x}, 0x{d:x})' for b, _, d in beats)}] expected one beat "
-            f"WSTRB=0x{HI32_WSTRB:02x} with bits 6:0 = fill",
+            f"WSTRB=0x{HI32_WSTRB:02x} with bits 6:0 = fill and bits 63:32 = 0x{data:x}",
         )
         return seq
 
@@ -1234,7 +1282,8 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             f"readback_resp={RESP_NAME.get(rd.resp_code, rd.resp_code)} "
             f"readback_fields=0b{fields:07b}",
         )
-        half = await self._lsu_acc(SepAxiOp.WRITE, SW + 2, 2, 0xFFFF)
+        async with self._store_pins("hold store=half", [(SW + 2, 2, 0xFFFF)]):
+            half = await self._lsu_acc(SepAxiOp.WRITE, SW + 2, 2, 0xFFFF)
         self.logger.info("CTRL-SWRST-HALF LOG: halfword store at 0x%08x answered", SW + 2)
         rd = await self._lsu_acc(SepAxiOp.READ, SW, 8)
         self.logger.info(
@@ -1561,6 +1610,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         await self._gate(True)
         scope = await self._rsvd_leg()
         falls: dict[str, int] = {d: 0 for d in DOMS}
+        self.spaced: list[str] = []
         for st in self.plan.steps:
             if len(st.doms) == 1:
                 await self._gate(False)
@@ -1588,6 +1638,12 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                 )
                 scope = None
             await self._gate(True)
+        self._ctl(
+            "CTRL-SUBSET-SPACED",
+            len(self.spaced) >= 2,
+            "one write per domain over three or more domains with TRNG, asserted and released: "
+            + "; ".join(self.spaced),
+        )
         self._chk(
             "CHK-SUBSET-COVER",
             all(falls[d] >= 1 for d in DOMS),
@@ -1604,13 +1660,17 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         for shape in ("w64", "hi32", "lo32"):
             rs = self.plan.rsvd_leg[shape]
             if shape == "w64":
-                seq = await self._acc(SepAxiOp.WRITE, SW, 8, (rs << RSVD_LSB) | fields)
+                word = (rs << RSVD_LSB) | fields
+                async with self._store_pins("rsvd shape=w64", [(SW, 8, word)]):
+                    seq = await self._acc(SepAxiOp.WRITE, SW, 8, word)
                 hi = rs
             elif shape == "hi32":
                 seq = await self._hi32_store(self._acc, rs, fields, "rsvd")
                 hi = rs << RSVD_W32
             else:
-                seq = await self._acc(SepAxiOp.WRITE, SW, 4, (rs << RSVD_LSB) | fields)
+                word = (rs << RSVD_LSB) | fields
+                async with self._store_pins("rsvd shape=lo32", [(SW, 4, word)]):
+                    seq = await self._acc(SepAxiOp.WRITE, SW, 4, word)
                 hi = rs
             n_writes += 1
             n_resp += seq.resp_code >= 0
@@ -1754,7 +1814,8 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                 wi += 1
             await RisingEdge(cocotb.top.clk_i)
             view = PassView(self.taps, self.chan, self.off)
-            evs, moved = await self._issue_writes(words, st.doms, level, st.spacing)
+            async with self._store_pins(f"subset step={st.idx} phase={phase}", words):
+                evs, moved = await self._issue_writes(words, st.doms, level, st.spacing)
             effect_ok, effect = not moved, ""
             if st.style == "per":
                 # One write per domain: each write goes out the drawn spacing after
@@ -1792,6 +1853,17 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                 )
                 effect_ok &= fields_ok
                 effect += fields_log
+                gaps = [
+                    edges[k + 1][1] - edges[k][2]
+                    for k in range(len(edges) - 1)
+                    if None not in (edges[k + 1][1], edges[k][2])
+                ]
+                if st.spaced_trng and len(gaps) == len(edges) - 1 and min(gaps) > 0:
+                    self.spaced.append(
+                        f"step={st.idx} phase={phase} spacing={st.spacing} "
+                        f"aw={','.join(f'{d}:{aw}' for d, aw, _, _ in edges)} "
+                        f"clocks_from_request_edge_to_next_aw={gaps}"
+                    )
             codes = [
                 int(max(ev.data.resp))
                 if isinstance(ev.data.resp, (list, tuple))
@@ -1834,7 +1906,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         s_bits = sum(1 << IPRST[d] for d in st.doms)
         vals = (
             f"step={st.idx} S=0b{s_bits:07b} probes_reset={n_reset}/{len(st.doms)} "
-            f"others_retained={n_kept}/{n_other} style={st.style} spacing={st.spacing}"
+            f"others_retained={n_kept}/{n_other} style={st.style} spacing={st.gap}"
             + (f" mismatch={bad}" if bad else "")
         )
         ok = n_reset == len(st.doms) and n_kept == n_other

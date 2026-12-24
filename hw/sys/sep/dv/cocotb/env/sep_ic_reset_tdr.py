@@ -10,7 +10,7 @@ a shift of every bit LSB first, then Update-DR.
 
 Sources, both DV-owned transcriptions of the spec:
 
-* Port order: ``doc/integrator/src/smu.adoc``, SEP slice (TDI to TDO). The
+* Port order: ``doc/integrator/src/smu-composition.adoc``, SEP slice (TDI to TDO). The
   first name is nearest TDI, so the last name is port 0.
 * Field layout: ``hw/ip/jtag/jtag_ptap/doc/architecture.adoc``, IC_RESET
   field table. Bit 0 is ``reset_hold``. Port ``n`` stores ``reset_enable`` at

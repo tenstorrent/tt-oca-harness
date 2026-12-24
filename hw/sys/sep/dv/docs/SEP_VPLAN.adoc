@@ -216,7 +216,9 @@ A missing control fails the leaf. A `CTRL-` line that does not show the
 healthy behaviour logs `CTRL-MISSING <NAME>` and is a recorded failure
 (`SepChkLog.ctrl` in `cocotb/env/sep_chk_log.py`; a leaf that does not use
 `SepChkLog` logs the same text and raises). A check whose control is missing
-proves nothing, so the leaf cannot pass on it.
+proves nothing, so the leaf cannot pass on it. The one exception is a control
+that the test contract names as stimulus reach: its `CTRL-MISSING` line is
+logged, and the leaf claims nothing for that row.
 
 [[bench-assertion-waiver]]
 ==== Bench-scope assertion waiver
@@ -1874,7 +1876,7 @@ Also relevant, owned by <<phase2-mailbox-irq-pic,Mailbox, IRQ, PIC>>: <<sep_spi_
 |4
 |no_cpu, +skip_fuse_sense, `km_rom_iso` KM ROM
 |as the `_keypath` shard
-|Proves `CHK-KOV-NOISO` and `CHK-KOV-RESTART` on three Key Manager override pulses per sequence. Per key CSR block, read first and write first, a stranded access is followed by single accesses and two more overrides, so the fourth access meets the AR wait or the W wait (`CTRL-KOV-AR-WAIT-<DEST>`, `CTRL-KOV-W-WAIT-<DEST>`). The outcome of each single access (completed, hung, stale data) is logged only (`OBS-KOV-SEQ-<DEST>`).
+|Proves `CHK-KOV-NOISO` and `CHK-KOV-RESTART` on three Key Manager override pulses per sequence. Per key CSR block, read first and write first, a stranded access is followed by single accesses and two more overrides, so the fourth access meets the AR wait or the W wait (`CTRL-KOV-AR-WAIT-<DEST>`, `CTRL-KOV-W-WAIT-<DEST>`). The outcome of each single access (completed, hung, stale data) has no specification source and is logged (`OBS-KOV-SEQ-<DEST>`); the planned outcome is a required set-up condition of the fourth access, so another outcome fails the leaf on its control.
 
 |<<sep_wdt_aon_timer_internals_test_p4_alert_integ_leg,`sep_wdt_aon_timer_internals_test`>> (extension leg)
 |4

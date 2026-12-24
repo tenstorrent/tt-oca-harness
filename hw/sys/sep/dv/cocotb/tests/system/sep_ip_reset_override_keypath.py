@@ -221,7 +221,7 @@ class Pulse:
 
 
 class SepKeyPathLegs:
-    """The shard 2, 3 and 4 legs. ``test`` is the running leaf; it grades through ``_chk``."""
+    """The shard 2 and 3 legs. ``test`` is the running leaf; it grades through ``_chk``."""
 
     def __init__(self, test, tdr) -> None:
         self.t = test
@@ -697,10 +697,15 @@ class SepKeyPathLegs:
             if hit:
                 self.ctrl("W-ALONE", d, hit, f"engine reset released at {p.rise}; {self.state(d)}")
                 await self.cycles(HANG_BOUND // 4)
+                ev = self._events(d, p.rise)
                 self.log.info(
-                    "OBS-KOV-W-ALONE-HANG-%s: the store whose AW the engine reset dropped gets no "
-                    "B; the KM CPU waits on it; key CSR %s; %s",
+                    "OBS-KOV-W-ALONE-HANG-%s: in the %d clocks after the engine reset released, "
+                    "the store whose AW the reset dropped: %s; new AW handshakes=%d; "
+                    "key CSR %s; %s",
                     d.name.upper(),
+                    self.tap.cycle - p.rise,
+                    f"B at clock {ev['b'][0]}" if ev["b"] else "no B",
+                    len(ev["aw"]),
                     self.state(d),
                     SPEC_SILENT,
                 )
@@ -810,7 +815,7 @@ class SepKeyPathLegs:
                 "AW-WAIT",
                 d,
                 self.hits(d, mark, "AW-WAIT"),
-                "W4 of the three-reset sequence",
+                "in the three-reset sequence",
                 required=True,
             )
         await self.cold_restart(f"{d.name} after {row}")

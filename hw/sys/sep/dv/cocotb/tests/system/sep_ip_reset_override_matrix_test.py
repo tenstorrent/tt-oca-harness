@@ -428,9 +428,6 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
     def _host_iso_now(self, d: str) -> int:
         return min(self.taps.iso_ack.level(iso_name(x)) or 0 for x in HOST_ISO[d])
 
-    def _host_iso_any(self, d: str) -> int:
-        return max(self.taps.iso_ack.level(iso_name(x)) or 0 for x in HOST_ISO[d])
-
     async def _shift(self, word: int, what: str) -> int:
         self.logger.info("TDR %s word=0x%05x", what, word)
         return await self.tdr.capture_shift_update(word)
