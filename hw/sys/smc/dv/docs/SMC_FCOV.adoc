@@ -642,8 +642,10 @@ on Verilator. Verilator numbers auto and array bins by position (`auto_0`,
 `cg_map_access` grades a completion against a refusal rather than the
 response code: `memmap.adoc` and `fabric.adoc` say an address is refused but
 fix no code. `cg_sep_in_shape` crosses every AxSIZE with every burst type;
-`smc_sep_in_axi_shape_test` issues FIXED and WRAP bursts at each size, which
-the SEP_IN path refuses, and the cells record the refusal at that size.
+`smc_sep_in_axi_shape_test` issues FIXED and WRAP bursts at each size. A burst to
+a register region can answer `SLVERR` or reach the registers one beat at a time
+(`memmap.adoc`, Single-Beat Register Access), and the cells record the burst at
+that size whichever of the two it gets.
 
 A gated clock is observed through a flop it toggles itself, and the gate
 terms it is paired with are taken one sample late, because a movement seen at
@@ -1077,9 +1079,9 @@ the class has been read in the window and each read returned OKAY with that func
 reset value where the kind clears the class, the pattern last written over SEP_IN where it keeps
 it); one read of a member that misses keeps the class unsampled for the pass; a recorded bin is
 sampled at the OKAY read of its register; the reads before the reset and
-the restore after the compare fall outside the gate; `SS_CONFIG` is in no class (the owner prints
-it; its reset domain is stated, the primary reset of `clk_rst.adoc`, Reset Architecture, and only
-whether it stores a software write is open, the Blocked legs row of SMC_VPLAN on `SS_CONFIG`)
+the restore after the compare fall outside the gate; `SS_CONFIG` is in no class (the owner
+prints it and does not compare it, although `reset_unit.rdl` declares it `sw = rw` with reset 0 and
+`port_table.adoc`, `ss_config_o`, resets it with the primary reset)
 (`clk_rst.adoc`, Primary and Warm Reset, Isolation Controls, Reset Architecture) |register fields
 read back by the owner after the reset, decoded from `sep_axi_in_req_i` and `sep_axi_in_resp_o`
 (`s_axi_*`): `ISOLATE_REQ_SMCEN_REG`, `ISOLATE_REQ_FLR_COUNTER_VALUE`,
@@ -1098,8 +1100,8 @@ function (the failing outcome of the owner's compare; such a read samples nothin
 the interrupted operation (printed); the mailbox push, the UART frame, the JTAG reset overrides and
 the power-good path (the owner's Scope limit); holds below 40 reference cycles (the owner's filter;
 the de-glitcher is the cell of `smc_deglitch_cg`); `SS_CONFIG` as a member of the primary class
-(printed by the owner; its primary reset domain is stated by `clk_rst.adoc`, Reset Architecture,
-and its storage is the Blocked legs row of SMC_VPLAN on `SS_CONFIG`).
+(printed and not compared by the owner; `smc_reset_unit_lock_test` grades its stored writes and its
+clear on the cool-pin reset).
 
 ==== `smc_deglitch_cg`
 *Description*: Cool-reset pin pulse width against the 32-cycle de-glitch filter, and the overlap of

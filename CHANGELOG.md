@@ -9,8 +9,24 @@ ports) may change in any release; the notes list what an adopter must change.
 
 ## [Unreleased]
 
+### Changed
+
+- Vendored caliptra-rtl pins caliptra-rtl-fork `7c579296` for both the
+  key-vault subset and the i3c-core copy, and both `patches/` directories are
+  empty. The key-vault subset takes upstream `dd8d8a0f`: `kv_fsm` uses a
+  sparse state encoding, and an invalid encoding parks it in an error state
+  that only reset leaves, with the Adams Bridge key-vault status reporting
+  `ERROR` = `0x04`. It also takes upstream #1388 and #1402: a key-vault error
+  response ends a `kv_fsm` transfer at that dword. The flops under its sparse
+  state flop come from a vendor overlay that instantiates `prim_flop` (#4610).
+
 ### Fixed
 
+- A Test-Logic-Reset or TRST of the DTP TAP, while the JTAG boot-stall override
+  held a stall that the pad-57 strap also requested, could release boot stall
+  until the next primary reset. The override select and value now cross into
+  the SMC clock on their own synchronizers, and boot stall releases only on a
+  selection that reads 0 on two consecutive SMC clocks (#4517).
 - The entropy source repetition-count test counted the first sample after it
   started as 2 when that sample was 0, so a first run of C - 1 zeros failed at
   `HEALTH_TEST_CTRL.REPETITION_LIMIT` = C. The first sample now counts as 1, as
@@ -25,11 +41,11 @@ ports) may change in any release; the notes list what an adopter must change.
   tenstorrent/tt-axi, together with the tt-axi `TerminateResp` and `AtopResp`
   parameters, whose defaults keep the SLVERR response, and the full-bandwidth read
   ID queue of `axi_dw_downsizer` (#4630).
-- A Test-Logic-Reset or TRST of the DTP TAP, while the JTAG boot-stall override
-  held a stall that the pad-57 strap also requested, could release boot stall
-  until the next primary reset. The override select and value now cross into
-  the SMC clock on their own synchronizers, and boot stall releases only on a
-  selection that reads 0 on two consecutive SMC clocks (#4517).
+- A write to the SEP secure DMA `STATUS` register that left `STATUS.ERROR`
+  set, such as a write of 0, cleared `ERROR_CODE`, so software saw an error
+  with no source. `ERROR_CODE` now clears only once `STATUS.ERROR` is clear.
+  Vendored OpenTitan takes the clear condition of lowRISC/opentitan#31950
+  (#3742).
 
 ## [0.8.1] - 2026-12-23 (Beta)
 
