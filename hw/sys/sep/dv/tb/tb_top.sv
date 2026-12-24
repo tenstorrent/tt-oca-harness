@@ -3247,9 +3247,10 @@ module sep_uvm_top
     // stimulus. Scope: the two state registers named below, for one cycle at
     // a time. Seeing the injected encoding on *_state_o confirms the force
     // landed; it is not fail-closed evidence. The owner grades the error
-    // output and status field after each release; the recovered encoding,
-    // the in-flight command withdraw and the done/busy/data values are
-    // logged, not graded. The legal encodings 2'b01 idle and 2'b10 wait are
+    // output, the status and done fields, the read-back data register and the
+    // bank request after each release; the recovered encoding, the in-flight
+    // command withdraw and the busy output on the release edge are logged,
+    // not graded. The legal encodings 2'b01 idle and 2'b10 wait are
     // the design's state encoding in efuse_read_interface.sv and
     // efuse_program_interface.sv; the inject uses their complement. Owner:
     // sep_efuse_illegal_state_fail_closed_test.

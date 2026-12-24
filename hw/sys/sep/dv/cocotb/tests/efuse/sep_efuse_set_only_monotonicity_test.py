@@ -195,13 +195,7 @@ class sep_efuse_set_only_monotonicity_test(sep_base_test):
         img = self.select_efuse_image(lc_raw=LC_TEST_DEV, fixed=cfg.image_fixed())
         self.write_efuse_image(img)
         await self.bring_up_and_wait_fuse_sense(max_cycles=_MAX_SENSE_CYCLES)
-        walked = list(
-            dict.fromkeys(
-                [f.name for f in cfg.fields]
-                + [f.name for f in cfg.lock_fields]
-                + [w.name for w in cfg.writable]
-            )
-        )
+        walked = cfg.walked_registers()
         # The sequence reads SEP_FUSE_SENSE_STATUS, then every word of each walked row.
         reads = 1 + sum(len(img.expected_field(name)) for name in walked)
         mark = self.sb_mark()
@@ -210,7 +204,7 @@ class sep_efuse_set_only_monotonicity_test(sep_base_test):
         judged = self.env.scoreboard.value_checks - mark[1]
         assert judged == reads, f"CHK-SENSE-WALK FAIL: scoreboard judged {judged} of {reads} reads"
         self.logger.info(
-            "CHK-SENSE-WALK PASS: rows=%d judged=%d/%d reads", len(walked), judged, reads
+            "CHK-SENSE-WALK PASS: regs=%d judged=%d/%d reads", len(walked), judged, reads
         )
 
         shadow = SepEfuseShadow(self)
@@ -225,12 +219,13 @@ class sep_efuse_set_only_monotonicity_test(sep_base_test):
             await self._collect(self._check_field(shadow, field))
             if field.name == "LOCKS":
                 await self._collect(self._check_mixed_write(shadow, field, mixed_rng))
+        failures = len(self._failures) + self.chk.failures
         self.chk.ok(
             "RANDCFG",
-            not self._failures,
+            failures == 0,
             set_only=len(cfg.fields),
             lock_cells=len(cfg.lock_fields),
             writable=len(cfg.writable),
-            failures=len(self._failures),
+            failures=failures,
         )
         self.chk.finish()

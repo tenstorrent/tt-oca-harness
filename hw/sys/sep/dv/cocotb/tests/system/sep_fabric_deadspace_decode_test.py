@@ -2,7 +2,8 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """Intra-block dead-space decode: a wrap past a block's extent must be refused.
 
-Run mode: no_cpu with +skip_fuse_sense and +sep_ext_trng_axil_responder.
+Run mode: no_cpu with +skip_fuse_sense, +sep_ext_trng_axil_responder and
++sep_trng_errslv_assert_waive.
 RANDCFG: known wrap-offset anchors every seed, plus seed-selected dead offsets
 inside each block window; the TRNG passthrough legs draw their addresses, data,
 leg order, burst length and split-beat code pairs from the seed.
@@ -157,8 +158,10 @@ CTRL-CI-HELD (stimulus reach): in the CSRNG, EDN and watchdog timer miss pages
 (from the end of the Past Extent note span to the window end) and in the TRNG
 window, 48
 writes and then 48 reads on rotating IDs are issued together while BREADY
-or RREADY is held low; each write holds its W a drawn number of clocks behind
-its AW. At least four
+or RREADY is held low. The first W is held a drawn number of clocks behind the
+first AW, so write addresses reach the fabric before any write data; the lag
+from the first AWVALID to the first WVALID on the pins is at least the drawn
+one. At least four
 requests are accepted, at least one is not (the request channel is
 back-pressured), a response waits on the master and none is taken before the
 release. In CSRNG and EDN the later requests alternate with writes and reads of
@@ -1338,8 +1341,10 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                 hold = rng.randrange(*CI_HELD_HOLD_RANGE)
                 w_lead = rng.randrange(*CI_W_LEAD_RANGE) if op == "w" else 0
                 results, reach = await bus.held(reqs, hold, w_lead)
+                w_lag = reach["w_lag"]
+                w_txt = f"w_lead={w_lead} first_w_lag={w_lag} " if op == "w" else ""
                 ctl = (
-                    f"{name} op={op} n={reach['n']} hold={hold} w_lead={w_lead} "
+                    f"{name} op={op} n={reach['n']} hold={hold} {w_txt}"
                     f"accepted_before_release={reach['accepted']} floor={CI_HELD_FLOOR} "
                     f"resp_waiting_clocks={reach['waited']} resp_taken_during_hold={reach['early']} "
                     f"resp_presented={int(reach['reached'])}"
@@ -1349,37 +1354,37 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                     and CI_HELD_FLOOR <= reach["accepted"] < reach["n"]
                     and reach["waited"] >= 1
                     and reach["early"] == 0
+                    and (op == "r" or (w_lag is not None and w_lag >= w_lead))
                 )
                 if not ok:
                     msg = (
                         f"CTRL-CI-HELD FAIL: CTRL-MISSING {ctl}; the requests did not queue "
-                        "behind a held ready with the request channel back-pressured"
+                        "behind a held ready with the request channel back-pressured, or the "
+                        "first W did not lag the first AW by the drawn clocks"
                     )
                     self.logger.error(msg)
                     raise AssertionError(msg)
                 self.logger.info("CTRL-CI-HELD PASS: %s", ctl)
                 fails = [f for r in results if (f := r.fail())]
-                if op == "w":
-                    # INTR_ENABLE is compared against the value the last held
-                    # write carried; every other watched register against
-                    # its snapshot.
-                    expect = dict(snaps[name])
-                    if ie_vals:
-                        expect[ie] = ie_vals[slots[-1]]
-                    fails += await dead.changed_registers(win, expect, f"m_axi held writes {name}")
+                # INTR_ENABLE is compared against the value the last held write
+                # carried; every other watched register against its snapshot.
+                expect = dict(snaps[name])
+                if ie_vals:
+                    expect[ie] = ie_vals[slots[-1]]
+                fails += await dead.changed_registers(win, expect, f"m_axi held {op} {name}")
                 self._ci_raise("CHK-CI-HELD", fails, f"{name} {op} finding(s)")
                 codes = sorted({r.resp for r in results})
                 self.logger.info(
                     "CHK-CI-HELD PASS: %s op=%s %d accesses (%d window) completed after the "
                     "release with codes %s; every miss access answered the memory-map code%s, "
-                    "every window access OKAY%s",
+                    "every window access OKAY%s, no live register moved",
                     name,
                     op,
                     len(results),
                     sum(1 for r in reqs if r.label.endswith("window")),
                     [_rname(c) for c in codes],
                     " and read word" if op == "r" else "",
-                    " with the written value" if op == "r" else ", no live register moved",
+                    " with the written value" if op == "r" else "",
                 )
             if ie is not None:
                 await dead._access(SepAxiOp.WRITE, ie, wdata=snaps[name][ie])
@@ -1822,8 +1827,10 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         rng = SepSeededRng(cfg.seed ^ _CI_WIDE_SALT)
         kw = {"prot": _CI_WIDE_PROT, "attrs": {"cache": 0}}
         results = []
+        n_reads = n_loads = 0
 
         async def lsu_read(addr: int, what: str) -> int:
+            nonlocal n_reads
             resp, data, timed_out = await dead._access(SepAxiOp.READ, addr)
             if timed_out or resp != RESP_OKAY:
                 msg = (
@@ -1832,6 +1839,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                 )
                 self.logger.error(msg)
                 raise AssertionError(msg)
+            n_reads += 1
             return data
 
         for label, lo in _CI_WIDE_PAIRS:
@@ -1873,6 +1881,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                 )
                 self.logger.error(msg)
                 raise AssertionError(msg)
+            n_loads += len(check)
             res = await bus.issue(CiReq("r", lo, 3, 0, 0, RESP_OKAY, None, f"{label}-wide-r", **kw))
             results.append(res)
             data = 0 if res.data is None else res.data
@@ -1886,6 +1895,13 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
             )
             for k in (0, 1):
                 await dead._access(SepAxiOp.WRITE, lo + 4 * k, wdata=held[k])
+        self.logger.info(
+            "CTRL-CI-WIDE-LSU PASS: %d register pair(s): %d LSU reads answered OKAY, %d LSU loads "
+            "read back as written, every pair admitted two distinguishable drawn words",
+            len(_CI_WIDE_PAIRS),
+            n_reads,
+            n_loads,
+        )
         self._ci_issue_ctl("CTRL-CI-WIDE-ISSUE", "64-bit AxCACHE 0", results)
 
     @staticmethod

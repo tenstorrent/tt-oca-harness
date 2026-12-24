@@ -47,14 +47,14 @@ strobe of the last word); ``hw/sys/sep/regs/gen/adoc/blocks/sep_efuse_map.adoc``
 bit and the READ command encoding; the reference SHIM sets the status on a write or
 read-back PSLVERR); ``doc/integrator/src/smu-smc.adoc`` (a set status ends a firmware
 read or program command with an error); ``doc/programmer/src/smc-programming.adoc``
-(poll until busy clears and done is set; lines 1809-1811, the timeout applies only when
+(poll until busy clears and done is set; lines 1846-1850, the timeout applies only when
 it is enabled); ``hw/ip/efuse/regs/efuse_interface_ctrl.rdl`` (``EFUSE_PROGRAM_REQ_TIMEOUT``
 ``sw = rw``, no AxPROT qualifier); ``hw/ip/efuse/dv/models/regs/efuse_shim_ctrl.rdl``
 (``EFUSE_BANK_INIT_TIME``, ``sw = rw``, reset 0x20); ``hw/ip/efuse/doc/architecture.adoc``
-(lines 206-207, the SHIM control register is an AXI4-Lite interface) with AMBA AXI
+(lines 231-233, the SHIM control register is an AXI4-Lite interface) with AMBA AXI
 IHI 0022 (no ordering between transactions of different managers);
-``hw/sys/sep/doc/fabric.adoc`` (lines 245-253, the inbound filter matches NS and source
-ID only, and blocks traffic that matches no entry; lines 343-353, external masters reach
+``hw/sys/sep/doc/fabric.adoc`` (lines 250-258, the inbound filter matches NS and source
+ID only, and blocks traffic that matches no entry; lines 358-368, external masters reach
 the system CSRs only through an enabled inbound filter entry).
 
 Image: fixed TEST_DEV image of ``env/sep_efuse_plan.py`` (non-zero distinct words in
@@ -117,7 +117,7 @@ Checkers:
                     (``hw/sys/sep/doc/otp_fuse_controller.adoc:105-107``: a strobe with
                     its status bit set advances the counter and leaves its word
                     unwritten; word 255 is graded the same way).
-                    ``CTRL-SENSE-STATUS-CTRLWORD-DRAW`` logs, on every seed, the drawn
+                    ``INFO-SENSE-STATUS-CTRLWORD-DRAW`` logs, on every seed, the drawn
                     word and ``drawn_255`` (1 when the drawn word is 255).
   CHK-SENSE-STATUS-CTRLWORD-FEAT  the same sense, every drawn word (255 included):
                     ``lcc_feat_ctrl_probe_o`` equals the profile row of the sensed
@@ -145,7 +145,7 @@ Checkers:
                     ``program_done`` 1 and ``program_status`` 1. A program that times out
                     fails, and a failed program completes with its done and status bits
                     set (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:96``;
-                    ``doc/programmer/src/smc-programming.adoc:1799,1819-1821``).
+                    ``doc/programmer/src/smc-programming.adoc:1824-1825,1846-1850``).
                     Control (``CTRL-PROG-TIMEOUT-PRE``): ``EFUSE_PROGRAM_CTRL`` shows
                     ``program_done`` and ``program_status`` 0 before the go, so a done or
                     status bit left from before the go cannot pass. A refused go also
@@ -161,7 +161,7 @@ Checkers:
   CHK-READ-BANK-ERR-STATUS  the same ``EFUSE_READ_CTRL`` read shows ``read_status`` 1.
                     A read that fails completes with its done and status bits set, and
                     an error from the eFuse macro is a failure that reaches the bank
-                    (``doc/programmer/src/smc-programming.adoc:1799,1819-1821``).
+                    (``doc/programmer/src/smc-programming.adoc:1824-1825,1846-1850``).
                     No done fails. Control (``CTRL-READ-BANK-ERR-PRE``):
                     ``EFUSE_READ_CTRL`` shows ``read_done``, ``read_busy`` and
                     ``read_status`` 0 before the go, so a status bit left from before
@@ -208,7 +208,7 @@ Checkers:
   CHK-SHIM-EXCL     in each of the two exclusive pairs (step 13c) the SMN-inbound read
                     and write with ARLOCK and AWLOCK 1 get OKAY, the read returns the
                     value before the pair, and the CPU-LSU read after it returns the
-                    value the pair writes (``hw/ip/efuse/doc/architecture.adoc:216-217``:
+                    value the pair writes (``hw/ip/efuse/doc/architecture.adoc:231-233``:
                     the register sits on an AXI4-Lite interface, which has no exclusive
                     access, AMBA AXI IHI 0022 B1.1; a subordinate without exclusive
                     support answers OKAY and performs the access, IHI 0022 A7.2.5).
@@ -247,7 +247,7 @@ Checkers:
                     ``efuse_req_error``, ``efuse_program_addr_error`` and
                     ``efuse_read_addr_error`` 0 after the done. A command that exceeds
                     its timeout sets only its status bit, so no write-1-to-clear bit
-                    needs a clear (``doc/programmer/src/smc-programming.adoc:1819-1821``).
+                    needs a clear (``doc/programmer/src/smc-programming.adoc:1846-1850``).
   CHK-TMO-LONG-NEXT  ``leg=read``: the READ after it, with the timeout disabled, ends with
                     ``read_done`` 1 and ``read_status`` 0, and ``efuse_read_done_o``
                     is 0 on at least one clock between its go and its done
@@ -278,7 +278,7 @@ Checkers:
                     ``lsu_attrs`` AxCACHE, AxREGION, AxQOS and AxLOCK; one W
                     handshake with WSTRB 0x3, WLAST 1 and WUSER the SEP source ID, bench
                     shaping: WUSER has no defined attribute
-                    (``doc/integrator/src/smu-composition.adoc:213-215``).
+                    (``doc/integrator/src/smu-composition.adoc:238-240``).
                     ``CTRL-SHIM-HALF-RESTORE``: the register reads 0x20 after the leg.
   CHK-SENSE-STATUS-CTRLWORD and CHK-SENSE-STATUS-CTRLWORD-FEAT also run with
                     ``case=lc_state`` on every seed (``LC_STATE`` word, staged away from
@@ -296,22 +296,22 @@ Checkers:
                     ``program_done`` 1, ``program_status`` 0 and ``program_busy`` 0, and
                     bit d reads 1 at the direct OTP read: the SHIM sends no response for
                     the withdrawn command and runs the next command from its start
-                    (``doc/integrator/src/smu-smc.adoc:463-469``). Bit c at the same
+                    (``doc/integrator/src/smu-smc.adoc:467-473``). Bit c at the same
                     read is logged (``INFO-PROG-AFTER-TIMEOUT-C``): how the bank access
                     of a withdrawn command ends is the SHIM's choice.
   CHK-TMO-LONG-LATE  ``leg=read`` and ``leg=prog``: no SHIM response strobe reaches the
                     ``sep`` input from the timeout done to W - T + the poll bound clocks
                     after it, so the withdrawn command gets no response
-                    (``doc/integrator/src/smu-smc.adoc:463-467``).
+                    (``doc/integrator/src/smu-smc.adoc:467-471``).
   CHK-TMO-LONG-BANK  ``leg=prog``: the OTP bank at ``otp_bank_probe_o`` after the
                     program that follows the timed program equals the bank before the
                     timed program. Both commands program bit b, which reads 1 before
                     them, so a write anywhere else uses an address that was not the
                     payload when its command started
-                    (``doc/integrator/src/smu-smc.adoc:457-458``).
+                    (``doc/integrator/src/smu-smc.adoc:461-462``).
   CHK-TMO-LONG-PROG-NEXT  ``leg=prog``: that program of bit b ends with ``program_done``
                     1, ``program_status`` 0 and ``program_busy`` 0
-                    (``doc/integrator/src/smu-smc.adoc:463-469``).
+                    (``doc/integrator/src/smu-smc.adoc:467-473``).
                     Controls: ``CTRL-TMO-LONG-HOOK`` (the timed command reached the SHIM
                     command tap), ``CTRL-PROG-AFTER-TIMEOUT-OFF`` (the timeout register
                     reads the enable 0 before the program of bit d).
@@ -1962,14 +1962,13 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         ``LC_STATE`` word, on every seed). Grades ``CHK-SENSE-STATUS-CTRLWORD-FEAT``,
         ``CHK-SENSE-STATUS-CTRLWORD`` (every word, 255 included) and the control
         ``CTRL-SENSE-STATUS-CTRLWORD-INJ``; the drawn case also logs
-        ``CTRL-SENSE-STATUS-CTRLWORD-DRAW``.
+        ``INFO-SENSE-STATUS-CTRLWORD-DRAW``.
         """
         dut = cocotb.top
         staged = self.p.image.words
         if case == "drawn":
-            self._ctrl(
+            self.chk.info(
                 "SENSE-STATUS-CTRLWORD-DRAW",
-                True,
                 drawn_word=cw,
                 drawn_255=int(cw == _N_WORDS - 1),
             )
@@ -2281,8 +2280,8 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         self.burned.append(b)
         self._set_golden()
 
-        # Step 10: timeout cell. Before T graded at the program taps; after T done and
-        # status graded at the frontdoor, busy logged.
+        # Step 10: timeout cell. Before T graded at the program taps; after T done,
+        # status and busy graded at the frontdoor.
         await self.pulse_rst_ni(max_sense_cycles=sense_bound)
         tmo_want = _TMO_EN | (t_cyc & _TMO_CYC)
         await self._wr(_PG_TMO_ADDR, tmo_want)

@@ -14,7 +14,8 @@
 # reports what IRQ_STATUS says about it. One leg per inbound mailbox word:
 #
 #   word != 0  bits [31:2] are a KM bus word address (a destination key
-#              aperture); bit 0 selects the access: 0 a store of 0, 1 a load.
+#              aperture or an eFuse register); bit 0 selects the access: 0 a
+#              store of 0, 1 a load.
 #              Bit 1 set selects a loop instead: with bit 0 clear the image
 #              publishes the loop marker and then loads from the address
 #              forever; with bit 0 set it publishes the store-loop marker and

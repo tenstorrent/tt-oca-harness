@@ -86,7 +86,7 @@ Checkers:
   CHK-LOCK-READ-DONE lock leg and the single-bit image with a read-lock, one line per
                     read-interface request on a read-locked field: after the full W
                     the request reads ``read_done`` 1 and ``read_status`` 1 (Error)
-                    (``hw/ip/efuse/doc/architecture.adoc:275-277``: a locked target
+                    (``hw/ip/efuse/doc/architecture.adoc:281-283``: a locked target
                     completes the operation with an error;
                     ``efuse_interface_ctrl.rdl:127`` ``read_done``, ``:133``
                     ``read_status``). The line prints both values, the expected 1,
@@ -133,7 +133,7 @@ Checkers:
                     returns it to 0, with no bank bit change, no program command at
                     the post-guard tap and no valid or ``psel`` pulse from the go to the
                     disable write (``efuse_interface_ctrl.rdl:24, 43, 76``;
-                    ``hw/ip/efuse/doc/architecture.adoc:275-277``). The status reads,
+                    ``hw/ip/efuse/doc/architecture.adoc:281-283``). The status reads,
                     the clears and the disable write are frontdoor. When no write-locked
                     shadow-write word has a used 0 bit (``no_wlocked_field``) or no twin
                     word has one (``no_twin_bit``), the leaf logs ``INFO-BLOCKED
@@ -149,7 +149,7 @@ Checkers:
                     (``jtag_wlock_prog_twin``) has one of the two kinds; the other twin
                     is the lowest slot of the other kind and its lowest used 0 bank bit,
                     with no draw. The refused program then moves ``program_status`` from 0
-                    to 1 and ends with ``program_done`` 1 (``hw/ip/efuse/doc/architecture.adoc:275-277``:
+                    to 1 and ends with ``program_done`` 1 (``hw/ip/efuse/doc/architecture.adoc:281-283``:
                     a locked target completes the operation with an error;
                     ``efuse_interface_ctrl.rdl:90-101``; the field is read-only and holds its value
                     until the next program completes, so ``pre_status`` is read before the go). Logged, not
@@ -173,7 +173,7 @@ Checkers:
                     frontdoor ``LC_STATE`` word and the sensed-shadow word equal
                     ``{~r, r}`` with r = PROD (4'b0001, bit 0) or PROD_END
                     (4'b1000, bit 3), and ``FEAT_CTRL`` and its probe equal the
-                    profile row of r (``otp_fuse_controller.adoc:9-11, 117-118,
+                    profile row of r (``otp_fuse_controller.adoc:9-11, 126-127,
                     215-216``; ``lifecycle_controller.adoc:118-131``;
                     ``sep_efuse_map.adoc`` ``LC_STATE``).
   CHK-LOCK-EXEMPT-WR exempt cell, before the program of CHK-LOCK-EXEMPT-PROG: a
@@ -248,7 +248,7 @@ Checkers:
                     read-lock blocks reads and a write-lock blocks programming; the
                     two locks act independently (``otp_fuse_controller.adoc:115-116``
                     and the fuse fields table rows ``CHIPLET_UID``, ``SIP_UID``, ``SYS_UID``;
-                    ``hw/ip/efuse/doc/architecture.adoc:256-257``;
+                    ``hw/ip/efuse/doc/architecture.adoc:272-273``;
                     ``efuse_interface_ctrl.rdl:96-97`` ``program_status``). Every
                     other leaf logs ``CHK-UID-RDLOCK-PROG N/A`` with the reason (the
                     leaf kind, or ``no_unlocked_uid_slot``); a lock leg whose UID
@@ -434,7 +434,7 @@ _RD_DATA_ADDR = EFUSE_INTERFACE_CTRL.addr("EFUSE_READ_INTERFACE_READ_DATA")
 # A locked target completes the operation with an error: ``read_done`` 1 and
 # ``read_status`` 1 (Error).
 _READ_DONE_CONTRACT = (
-    "efuse/doc/architecture.adoc:275-277(Hardware_vs_Software_Locks),"
+    "efuse/doc/architecture.adoc:281-283(Hardware_vs_Software_Locks),"
     "efuse_interface_ctrl.rdl:127,133(EFUSE_READ_CTRL.read_done,read_status)"
 )
 
@@ -1832,7 +1832,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
 
     async def _exempt_prog(self) -> None:
         """CHK-LOCK-EXEMPT-PROG: program ``LC_STATE`` bit 0 or bit 3 with every lock bit
-        burned, then resense (``otp_fuse_controller.adoc:9-11, 117-118, 278-279``)."""
+        burned, then resense (``otp_fuse_controller.adoc:9-11, 126-127, 286-287``)."""
         p = self.plan
         b = p.draw.choice("exempt_prog_bit", tuple(_EXEMPT_PROG_RAW))
         raw = _EXEMPT_PROG_RAW[b]

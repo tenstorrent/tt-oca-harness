@@ -70,9 +70,9 @@ port" (``hw/sys/sep/doc/memory_map.adoc:71-74``), so the leaf grades every
 probe and tail cell on the SMN inbound master (m_axi). One inbound filter
 entry, ``ADMIT_ENTRY``, admits that master to every probed address; it is
 programmed from the CPU-LSU splice, which the filter does not see. On the
-CPU-LSU path only the cells whose spec text holds for every initiator are
-graded (``lsu_spec_source``); the leaf logs the other LSU cells as
-``INFO-UNMAPPED-LSU``.
+CPU-LSU path the leaf grades every cell whose spec text holds for every
+initiator (``lsu_spec_source``). Only the holes of the mailbox row have no such
+text; the leaf logs them as ``INFO-UNMAPPED-LSU``.
 """
 
 from __future__ import annotations
@@ -283,26 +283,39 @@ def reaches_syscsr(addr: int) -> bool:
 WRAPPER_PAST_RDATA = 0xBADCAB1E
 
 
+MAILBOX_BASE = sym("AXIL_MAILBOX_REG_MAP_BASE_ADDR")
+
+
 def lsu_spec_source(addr: int, e: Expected, group: str | None) -> tuple[str, bool] | None:
     """The spec text that states the cell of ``addr`` for the CPU-LSU path too, or None.
 
-    The map cells are the inbound-port view. Three kinds of cell are stated for
-    every initiator: the peripheral crossbar's DECERR span, the SPI controller
-    page (the controller answers past its extent itself), and the SLVERR a
-    register block gives past its last register. The flag says whether that text
-    also states the read data: the SPI page row, and the SLVERR with
-    ``WRAPPER_PAST_RDATA`` of a vendored block's wrapper. The DECERR span and a
-    generated block's SLVERR state the response code only.
+    The map cells are the inbound-port view. The decode rules of the TRM
+    (doc/trm/src/memory_map.adoc, Address Ownership and Responses Inside a
+    Window) describe the component that answers, so they hold for every
+    initiator, as does the peripheral crossbar's DECERR span. No such text
+    states the mailbox wrapper's gap response, so a cell in the mailbox row
+    outside that span gives None. The flag says whether the text also states
+    the read data. It does for OKAY and SLVERR; the DECERR definition states the
+    response code only.
     """
     lo, hi = PERIPH_DECERR_SPAN
     if lo <= addr <= hi and not reaches_syscsr(addr):
         return "fabric.adoc:145-152", False
+    if sep_map_row(addr).base == MAILBOX_BASE:
+        return None
     if group == GROUP_SPI:
         return "sep_memory_map.rdl:47-48", True
-    if e.column == "Past Extent" and e.resp == RESP_SLVERR:
+    if e.resp == RESP_SLVERR and e.column == "Past Extent":
         if e.rdata == WRAPPER_PAST_RDATA:
             return "doc/trm/src/memory_map.adoc:102-105", True
-        return "memory_map.adoc:83-84", False
+        if not e.rdata:
+            return "doc/trm/src/memory_map.adoc:139", True
+    if e.resp == RESP_OKAY and not e.rdata:
+        return "doc/trm/src/memory_map.adoc:137-138, 148-150", True
+    if e.resp == RESP_DECERR:
+        if group == GROUP_RESERVED:
+            return "doc/trm/src/memory_map.adoc:90-92", False
+        return "doc/trm/src/memory_map.adoc:112-113", False
     return None
 
 
@@ -845,9 +858,10 @@ class SepUnmappedCfg:
         """``lsu_source[(addr, op)]``: the spec text that grades the cell on the CPU-LSU path,
         and whether that text also states the read data (``lsu_rdata``).
 
-        A cell with no such text is an observation there. A cell in the
-        peripheral crossbar's DECERR span must be DECERR in the map, or the map
-        and fabric.adoc disagree and the leaf refuses to build.
+        A mailbox-row cell with no such text is an observation there; any other
+        cell with none stops the build. A cell in the peripheral crossbar's
+        DECERR span must be DECERR in the map, or the map and fabric.adoc
+        disagree and the leaf refuses to build.
         """
         groups = {p.addr: p.group for p in self.probes}
         self.lsu_source: dict[tuple[int, str], str] = {}
@@ -856,6 +870,11 @@ class SepUnmappedCfg:
         for (addr, op), e in self.expect.items():
             hit = lsu_spec_source(addr, e, groups.get(addr))
             if hit is None:
+                if sep_map_row(addr).base != MAILBOX_BASE:
+                    raise RuntimeError(
+                        f"{op} 0x{addr:08x}: no spec text states {e.cell!r} ({e.row}, "
+                        f"{e.column}) for the CPU-LSU path"
+                    )
                 continue
             src, states_rdata = hit
             if lo <= addr <= hi and not reaches_syscsr(addr) and e.resp != RESP_DECERR:

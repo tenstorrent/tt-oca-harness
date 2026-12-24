@@ -422,6 +422,12 @@ def fuse_dft_disable_expected(feat_ctrl: int) -> dict[str, int]:
     to disable polarity. ``smc_fuse_dft_disable`` is Case 2 AND
     ``smc_fuse_dbg`` (bit 3), inverted. A granular bit is an additional
     term, not a substitute for its case.
+
+    Level: ``doc/integrator/src/smu-sep.adoc:322-325`` names the port value 1
+    "disabled", so 1 is a closed path and 0 an open one. Composition:
+    ``hw/sys/sep/doc/port_table.adoc:113-114`` and
+    ``hw/sys/sep/doc/lifecycle_controller.adoc:815``, ``:818`` (DTP path
+    feature gates).
     """
     _case1, case2, case3 = _dbg_cases(feat_ctrl)
     sep_fuse_dbg = (feat_ctrl >> SEP_FUSE_DBG_BIT) & 1

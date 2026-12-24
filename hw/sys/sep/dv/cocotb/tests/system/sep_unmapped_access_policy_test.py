@@ -18,9 +18,9 @@ port" (hw/sys/sep/doc/memory_map.adoc:71-74). The leaf therefore walks every
 probe and tail twice: first on the CPU-LSU splice, then on the SMN inbound
 master (m_axi). The cell checks below (the refusal checks, CHK-ARRAY-TAIL,
 CHK-UNMAPPED-CODE, CHK-CPU-CTRL-BASE-CODE) grade the m_axi walk. On the
-CPU-LSU walk a cell is graded only where a spec text states it for every
-initiator (CHK-UNMAPPED-LSU-CODE); the leaf logs every other CPU-LSU cell as
-INFO-UNMAPPED-LSU with the inbound-port cell next to it.
+CPU-LSU walk CHK-UNMAPPED-LSU-CODE grades every cell that a spec text states
+for every initiator. Only the holes of the mailbox row have no such text; the
+leaf logs them as INFO-UNMAPPED-LSU with the inbound-port cell next to them.
 
 CTRL-UNMAPPED-INBOUND-ADMIT: inbound filter entry ADMIT_ENTRY admits m_axi
 reads and writes from its slot's programmed START_ADDR to the last probed word.
@@ -45,14 +45,23 @@ timeout). The CHK-MBOX-UPPER-REFUSE set also holds the first word past the
 mailbox extent and the last word of the mailbox row, which answer SLVERR, 0x0
 (``sep_memory_map.rdl:42``, the mailbox past-extent response).
 
-CHK-UNMAPPED-LSU-CODE: every CPU-LSU probe and tail access whose cell a spec
-text states for every initiator answers that cell, and no CPU-LSU access times
-out. Those cells are the peripheral crossbar's DECERR span outside the mailbox
-and system CSR pages (hw/sys/sep/doc/fabric.adoc:145-152: the SEP_LOCAL
-initiator reaches the same decode), the SPI controller page past its extent
-(sep_memory_map.rdl:47-48), and the SLVERR a generated register block gives
-past its last register (hw/sys/sep/doc/memory_map.adoc:83-84). The config
-refuses to build if a cell in the DECERR span is not DECERR in the map.
+CHK-UNMAPPED-LSU-CODE: every CPU-LSU probe and tail access outside the holes of
+the mailbox row answers the cell of its address, and no CPU-LSU access times
+out. The spec texts that state those cells for every initiator are:
+the peripheral crossbar's DECERR span outside the mailbox and system CSR pages
+(hw/sys/sep/doc/fabric.adoc:145-152: the SEP_LOCAL initiator reaches the same
+decode); the SPI controller page past its extent (sep_memory_map.rdl:47-48);
+and the decode rules of doc/trm/src/memory_map.adoc: an address no component
+owns answers DECERR (:90-92, :112-113), a vendored block's wrapper answers the
+rest of its page with SLVERR, 0xBADCAB1E (:102-105), a word between registers or
+in the padding of an array element answers OKAY with read data 0 (:137-138,
+:148-150), and a word past a block's last register answers SLVERR with read data
+0 (:139). The re-read of an in-extent tail after its write answers OKAY with
+zero. The three accesses of CHK-CPU-CTRL-BASE-CODE, repeated on the CPU-LSU,
+answer the same cells. The walk must grade every access whose cell has such a
+text. A DECERR read is graded on the response code, and its read data is logged
+as INFO-UNMAPPED-LSU. The config refuses to build if a cell in the DECERR span is
+not DECERR in the map, or if a cell outside the mailbox row has no spec text.
 
 CHK-SYSCSR-HOLE-DECODE: a system-CSR hole or reserved-row probe reaches the
 system-CSR AXI-Lite port exactly when it lies in the scratch page or a system
@@ -127,8 +136,8 @@ response, hw/sys/sep/regs/include/sep_memory_map.rdl:16 (OKAY, 0x0 / OKAY,
 defined at :11), and doc/trm/src/memory_map.adoc:172-173 (the Hole in Extent
 column covers an unbacked offset inside the decoded extent) with :83-85 (an
 OKAY read returns the listed data and a write has no effect). The word is not
-an in-extent hole probe, so CHK-UNMAPPED-CODE does not grade it. The same
-accesses on the CPU-LSU splice are logged as INFO-UNMAPPED-LSU.
+an in-extent hole probe, so CHK-UNMAPPED-CODE does not grade it.
+CHK-UNMAPPED-LSU-CODE grades the same accesses on the CPU-LSU splice.
 
 CHK-UNMAPPED-NO-ALIAS: on either master, no refused read returns a programmed
 value and no probe write moves a watched live word, and a closing re-read of
@@ -265,8 +274,9 @@ class _Walk:
     n_in: int = 0
     n_past: int = 0
     n_reread: int = 0
-    # CPU-LSU walk: accesses graded by an initiator-independent cell, and the
-    # observed cells, with how many matched the map.
+    # CPU-LSU walk: accesses graded by an initiator-independent cell, the
+    # observed cells with how many matched the map, and the graded reads whose
+    # read data is logged only.
     lsu: list[str] = field(default_factory=list)
     n_lsu: int = 0
     n_obs: int = 0
@@ -487,19 +497,22 @@ class sep_unmapped_access_policy_test(sep_base_test):
                 "their read data lane-checked for X/Z"
             )
         verdict["CHK-UNMAPPED-CODE"] = si.code
-        if w.n_lsu == 0:
-            w.lsu.append("no CPU-LSU access had an initiator-independent cell to grade")
-        verdict["CHK-UNMAPPED-LSU-CODE"] = w.lsu
+        walked = [(p.addr, p.op) for p in cfg.probes]
+        walked += [(t.addr, op) for t in cfg.tails for op in ("r", "w")]
+        n_lsu_want = sum(a in cfg.lsu_source for a in walked)
+        if w.n_lsu != n_lsu_want or n_lsu_want == 0:
+            w.lsu.append(f"{w.n_lsu} of {n_lsu_want} CPU-LSU access(es) with a cell were graded")
+        n_reread_want = sum(t.in_extent for t in cfg.tails)
+        if w.n_reread != n_reread_want or n_reread_want == 0:
+            w.lsu.append(
+                f"{w.n_reread} of {n_reread_want} CPU-LSU in-extent tail re-read(s) were graded"
+            )
         err_reads = ua.err_reads
 
         base_fail, base_log = await self._cpu_ctrl_base_chk(cfg, ua, ext=True)
         verdict["CHK-CPU-CTRL-BASE-CODE"] = base_fail
         lsu_base_fail, lsu_base_log = await self._cpu_ctrl_base_chk(cfg, ua, ext=False)
-        self.logger.info(
-            "INFO-UNMAPPED-LSU: %s; %s",
-            lsu_base_log,
-            "matches the map" if not lsu_base_fail else "differs: " + "; ".join(lsu_base_fail),
-        )
+        verdict["CHK-UNMAPPED-LSU-CODE"] = w.lsu + lsu_base_fail
         await ua.close_inbound()
 
         # --- closing full compare (outside the window) ---------------------
@@ -546,11 +559,12 @@ class sep_unmapped_access_policy_test(sep_base_test):
                 "read(s) on both masters were lane-checked for X/Z"
             ),
             "CHK-UNMAPPED-LSU-CODE": (
-                f"{w.n_lsu} CPU-LSU access(es) whose cell holds for every initiator "
-                "(fabric.adoc:145-152 DECERR span, SPI controller page, past-extent SLVERR) "
-                f"answered the map, {w.n_obs_rdata} of the reads graded on the response "
-                f"code only with the read data logged as INFO; {w.n_obs} other CPU-LSU "
-                f"cell(s) logged as INFO, {w.n_obs_match} of them matching the map"
+                f"{w.n_lsu}/{n_lsu_want} CPU-LSU probe and tail access(es) answered the cell "
+                f"of their address, {w.n_obs_rdata} DECERR read(s) among them graded on the "
+                f"response code only with the read data logged as INFO; "
+                f"{w.n_reread}/{n_reread_want} re-read(s) of an in-extent tail after its write "
+                f"answered OKAY with zero; {lsu_base_log}; {w.n_obs} mailbox-row hole "
+                f"access(es) logged as INFO, {w.n_obs_match} of them matching the map"
             ),
             "CHK-CPU-CTRL-BASE-CODE": base_log,
             "CHK-UNMAPPED-NO-ALIAS": (
@@ -650,8 +664,9 @@ class sep_unmapped_access_policy_test(sep_base_test):
     ) -> bool:
         """Grade a CPU-LSU cell that holds for every initiator, else log it as INFO.
 
-        Where the spec text states the response code only, the code is graded and
-        the read data is logged as INFO. Returns True when the cell was graded.
+        Where the spec text states the response code only (DECERR), the code is
+        graded and the read data is logged as INFO. Returns True when the cell was
+        graded.
         """
         src = cfg.lsu_source.get((addr, op))
         f = _grade(cfg, where, addr, op, resp, rdata) if (addr, op) in cfg.expect else None
@@ -693,10 +708,10 @@ class sep_unmapped_access_policy_test(sep_base_test):
     ):
         """Every probe in walk order on one master, each graded before the next starts.
 
-        On m_axi every cell is graded. On the CPU-LSU path only the cells in
-        ``cfg.lsu_source`` and the route watchers are graded; a timeout fails
-        on either path. A held FCOV row cell is released only for a graded
-        response cell.
+        On m_axi every cell is graded. On the CPU-LSU path the cells in
+        ``cfg.lsu_source`` (all but the holes of the mailbox row) and the route
+        watchers are graded; a timeout fails on either path. A held FCOV row
+        cell is released only for a graded response cell.
         """
         path = "m_axi" if ext else "lsu"
         for p in cfg.probes:
@@ -799,9 +814,9 @@ class sep_unmapped_access_policy_test(sep_base_test):
     ):
         """Every array tail word on one master, read then write, each graded before the next.
 
-        The extent rule (CHK-ARRAY-TAIL) is graded on m_axi. On the CPU-LSU path
-        a tail cell is graded only when ``cfg.lsu_source`` holds it, and is
-        logged as INFO otherwise.
+        CHK-ARRAY-TAIL grades the m_axi walk. On the CPU-LSU path
+        CHK-UNMAPPED-LSU-CODE grades each access against its map cell and the
+        re-read of an in-extent tail against the read cell of that tail.
         """
         path = "m_axi" if ext else "lsu"
         for t in cfg.tails:
@@ -824,18 +839,14 @@ class sep_unmapped_access_policy_test(sep_base_test):
                         graded = self._lsu_cell(cfg, w, where, t.addr, op, resp, rdata)
                     if reread is not None:
                         r_resp, r_data, r_to = reread
+                        again = f"{where} re-read after the write"
                         if r_to:
-                            w.lsu.append(f"{where} re-read after the write timed out")
-                            graded = True
+                            w.lsu.append(f"{again} timed out")
                         else:
-                            self.logger.info(
-                                "INFO-UNMAPPED-LSU: %s re-read after the write answered %s, "
-                                "0x%08x inside the %s",
-                                where,
-                                _code(r_resp),
-                                r_data,
-                                extent,
-                            )
+                            w.n_reread += 1
+                            f = _grade(cfg, again, t.addr, "r", r_resp, r_data)
+                            if f:
+                                w.lsu.append(f)
                     if not to and not t.in_extent and op == "r" and resp != RESP_OKAY:
                         hit = ua.read_alias(rdata)
                         if hit is not None:

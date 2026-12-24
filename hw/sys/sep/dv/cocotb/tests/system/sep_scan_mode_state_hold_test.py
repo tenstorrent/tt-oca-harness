@@ -41,7 +41,7 @@ Contract:
   secret shadow outputs ``CHIPLET_UID``, ``SIP_UID``, ``SYS_UID`` and
   ``CLASS_KEY`` read zero downstream.
 * ``hw/sys/sep/doc/otp_fuse_controller.adoc:222-224`` (Shadow Register Updates
-  and Test-Mode Protection) and ``hw/sys/sep/doc/test_mode.adoc:54-55``
+  and Test-Mode Protection) and ``hw/sys/sep/doc/test_mode.adoc:55-56``
   (Protection While Active): while ``SECURE_TM`` = 1 the shadows of ``LOCKS``,
   ``LOCKS_SPARE``, ``LC_STATE``, ``SIP_DIS`` and ``SYS_DIS`` take no update from
   any source. Of that set the leaf writes ``SIP_DIS`` word 0 only.
@@ -56,9 +56,9 @@ Contract:
   hash completion.
 
 Checkers:
-  CTRL-SCAN-REACH        each pulse drives all 14 replaced reset nets low on
-                        every clk_i edge with scan_rst_ni low (the nets of
-                        sep_scan_reset_override_test, all high before).
+  CTRL-SCAN-REACH        each pulse drives 14 of the 16 replaced reset nets of
+                        sep_scan_reset_override_test low on every clk_i edge
+                        with scan_rst_ni low (all high before).
   CHK-SCAN-TM-HOLD      secure_tm_o keeps the leg strap value (0 and 1) on
                         every sample of the session while the strap moves
                         (no cold reset and no fuse-sense completion, so no
@@ -94,11 +94,17 @@ Checkers:
   CTRL-SECDIS-FREEZE-GO  the eight token writes and the go write of that
                         frozen go each answer OKAY, so the go reached the
                         token block.
-  CTRL-SECDIS-FREEZE-LIVE after the test_en_i fall, the same TOKEN_OTHER go
-                        with test_en_i = 0 clears the valid bit on at least
-                        one clock (``token_processing.adoc:52``: a new start
-                        clears validity), so the engine that the frozen go
+  CTRL-SECDIS-FREEZE-LIVE after the test_en_i fall and the eight TOKEN_OTHER
+                        word writes, just before the go write, test_en_i is
+                        0, the valid bit is 1 and the digest is the bound
+                        TOKEN_ZERO digest; the go then clears the valid bit
+                        on at least one clock (``token_processing.adoc:52``:
+                        a new start clears validity). So the clear comes
+                        from this go, and the engine that the frozen go
                         reached is live.
+  CTRL-SCAN-SHADOW-WR-TE  for each of the four shadow writes below, the DUT
+                        input test_en_i reads the value the leg names just
+                        before the read before and just after the read after.
   CHK-SCAN-SHADOW-WR    strap-1 leg, after the boot, secure_tm_o = 1: with
                         test_en_i = 0 and then with test_en_i = 1, a
                         frontdoor write of SIP_DIS word 0 with its lowest 0
@@ -180,9 +186,11 @@ from env.sep_efuse_plan import (
     field_word,
     poll_code,
     shadow_addr,
+    token_go,
     token_go_op,
     token_write_ops,
     words_token,
+    write_token,
 )
 from env.sep_efuse_test_lib import (
     SepEfuseFd,
@@ -204,10 +212,10 @@ from seq_lib.sep_sw_reset_seq import SepSwReset
 
 TEST = "sep_scan_mode_state_hold_test"
 
-# The 14 replaced nets and their tb_top taps (bit 0 of km_cond_rst_probe_o is
+# 14 of the 16 replaced nets of sep_scan_reset_override_test (all but
+# sep_wdt_reset_n and efuse_rst_sync) and their tb_top taps (bit 0 of km_cond_rst_probe_o is
 # rst_warm_sync_n, bit 1 rst_cold_aasd_n; bit 0 of refcnt_rst_n_probe_o is the
-# clk_i side of the reference counter, bit 1 the clk_ref_i side), as
-# sep_scan_reset_override_test reads them.
+# clk_i side of the reference counter, bit 1 the clk_ref_i side).
 NETS: tuple[tuple[str, str, int], ...] = (
     ("sep_reset_n", "dbg_sep_reset_n_o", 0),
     ("sep_cpu_reset_n", "sep_cpu_reset_n_o", 0),
@@ -235,7 +243,7 @@ _SIP_DIS_ADDR = shadow_addr("SIP_DIS")
 # LC_STATE, SIP_DIS and SYS_DIS. The leaf writes SIP_DIS word 0 only.
 _SHADOW_WR_CONTRACT = (
     "set=otp_fuse_controller.adoc:222-224(Shadow_Register_Updates_and_Test-Mode_Protection),"
-    "test_mode.adoc:54-55(Protection_While_Active) graded_member=SIP_DIS.word0"
+    "test_mode.adoc:55-56(Protection_While_Active) graded_member=SIP_DIS.word0"
 )
 
 H = 32  # hold of each session step, clk_i cycles (test parameter)
@@ -472,13 +480,18 @@ class sep_scan_mode_state_hold_test(sep_base_test):
         self.logger.info("CTRL-SCAN-PRE seen: %s", line)
 
     async def _shadow_write(self, test_en: int) -> dict[str, int]:
-        """Read, set the lowest 0 bit of, and read back SIP_DIS word 0 with ``test_en_i``."""
+        """Read, set the lowest 0 bit of, and read back SIP_DIS word 0 with ``test_en_i``.
+
+        CTRL-SCAN-SHADOW-WR-TE samples the DUT input ``test_en_i`` before the
+        first read and after the last one.
+        """
         dut: Any = cocotb.top
         await RisingEdge(dut.clk_i)
         dut.test_en_i.value = test_en
         await ClockCycles(dut.clk_i, PIN_BOUND)
         await ReadOnly()
         stm = _bit(sig_bits(dut.secure_tm_o))
+        te_before = _bit(sig_bits(dut.u_dut.test_en_i))
         await RisingEdge(dut.clk_i)
         r0, before = await self.fd.rd_graded_by_data(_SIP_DIS_ADDR)
         bit = next(i for i in range(32) if not (before >> i) & 1) if before != M32 else 0
@@ -486,6 +499,14 @@ class sep_scan_mode_state_hold_test(sep_base_test):
         wresp = await self.fd.wr_graded_by_readback(_SIP_DIS_ADDR, new)
         r1, after = await self.fd.rd_graded_by_data(_SIP_DIS_ADDR)
         await RisingEdge(dut.clk_i)
+        await ReadOnly()
+        te_after = _bit(sig_bits(dut.u_dut.test_en_i))
+        await RisingEdge(dut.clk_i)
+        line = f"u_dut.test_en_i want={test_en} before={te_before} after={te_after}"
+        if not te_before == te_after == test_en:
+            self.logger.error("CTRL-MISSING SCAN-SHADOW-WR-TE: %s", line)
+            raise AssertionError(f"CTRL-MISSING SCAN-SHADOW-WR-TE: {line}")
+        self.logger.info("CTRL-SCAN-SHADOW-WR-TE seen: %s", line)
         dut.test_en_i.value = 0
         await ClockCycles(dut.clk_i, H)
         return {
@@ -496,12 +517,13 @@ class sep_scan_mode_state_hold_test(sep_base_test):
             "r1": r1,
             "wresp": wresp,
             "stm": stm,
+            "te": te_after,
         }
 
     @staticmethod
-    def _wr_line(strap: int, test_en: int, r: dict[str, int]) -> str:
+    def _wr_line(strap: int, r: dict[str, int]) -> str:
         return (
-            f"strap={strap} test_en_i={test_en} secure_tm_o={r['stm']} field=SIP_DIS word=0 "
+            f"strap={strap} test_en_i={r['te']} secure_tm_o={r['stm']} field=SIP_DIS word=0 "
             f"staged=0x{_SIP_DIS_W0:08x} "
             f"before=0x{r['before']:08x} wrote=0x{r['new']:08x} after=0x{r['after']:08x} "
             f"rresp={r['r0']},{r['r1']} wresp={r['wresp']}"
@@ -510,7 +532,7 @@ class sep_scan_mode_state_hold_test(sep_base_test):
     async def _shadow_write_strap0(self) -> None:
         """CTRL-SCAN-SHADOW-WR-LIVE (test_en_i = 0), then CHK-SCAN-SHADOW-WR-OPEN (1)."""
         ctl = await self._shadow_write(0)
-        line = self._wr_line(0, 0, ctl)
+        line = self._wr_line(0, ctl)
         # Same text as SepChkLog.ctrl(): CHK-SCAN-SHADOW-WR at strap 1 needs a write
         # that lands on the same word at SECURE_TM = 0 with no write-lock.
         if not (
@@ -523,7 +545,7 @@ class sep_scan_mode_state_hold_test(sep_base_test):
         self.shadow_wr_ctl = line
         self.logger.info("CTRL-SCAN-SHADOW-WR-LIVE seen: %s", line)
         r = await self._shadow_write(1)
-        line = f"{self._wr_line(0, 1, r)} exp_after=wrote exp_wresp=0"
+        line = f"{self._wr_line(0, r)} exp_after=wrote exp_wresp=0"
         assert (
             r["stm"] == 0
             and r["r0"] == r["r1"] == r["wresp"] == 0
@@ -544,7 +566,7 @@ class sep_scan_mode_state_hold_test(sep_base_test):
         lines = []
         for test_en in (0, 1):
             r = await self._shadow_write(test_en)
-            line = self._wr_line(1, test_en, r)
+            line = self._wr_line(1, r)
             assert (
                 r["stm"] == 1
                 and r["r0"] == r["r1"] == 0
@@ -1044,7 +1066,8 @@ class sep_scan_mode_state_hold_test(sep_base_test):
             go["secdis"],
         )
 
-        # CTRL-SECDIS-FREEZE-LIVE: the same go with test_en_i = 0 clears the valid bit.
+        # CTRL-SECDIS-FREEZE-LIVE: the same go with test_en_i = 0 clears the valid bit,
+        # which is 1 with the bound digest just before the go write.
         cleared: list = []
         n_live = [0]
 
@@ -1058,16 +1081,30 @@ class sep_scan_mode_state_hold_test(sep_base_test):
                     cleared.append(x["t"])
 
         await RisingEdge(dut.clk_i)
+        await write_token(self.fd.wr, CH_SEC_DIS, TOKEN_OTHER, range(8))
+        await RisingEdge(dut.clk_i)
+        await ReadOnly()
+        pre_live = self._sample()
+        ctl = (
+            f"test_en_i={pre_live['te']} valid_before={pre_live['dvalid']} "
+            f"digest_before={_hex(pre_live['digest'], 64)}"
+        )
+        assert pre_live["te"] == 0 and pre_live["dvalid"] == 1 and pre_live["digest"] == bound, (
+            f"CTRL-MISSING SECDIS-FREEZE-LIVE: {ctl} bound={_hex(bound, 64)}, expected "
+            "test_en_i=0, valid 1 and the bound digest just before the go"
+        )
+        await RisingEdge(dut.clk_i)
         watch = cocotb.start_soon(_watch_clear())
-        code_live, reads_live = await sec_dis_go(
-            self.fd, TOKEN_OTHER, CODE_MISMATCH, max_reads=MATCH_READS
+        await token_go(self.fd.wr, CH_SEC_DIS)
+        code_live, reads_live = await poll_code(
+            self.fd.rd, CH_SEC_DIS, max_reads=MATCH_READS, until=CODE_MISMATCH
         )
         await ClockCycles(dut.clk_i, H)
         await ReadOnly()
         end = self._sample()
         watch.kill()
         live = (
-            f"test_en_i=0 token=TOKEN_OTHER samples={n_live[0]} valid_low_samples={len(cleared)} "
+            f"{ctl} token=TOKEN_OTHER samples={n_live[0]} valid_low_samples={len(cleared)} "
             f"mismatch_code_seen={int(code_live is not None)} reads={reads_live} "
             f"valid_end={end['dvalid']} digest_end={_hex(end['digest'], 64)}"
         )

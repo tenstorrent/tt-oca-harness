@@ -40,9 +40,9 @@ field of ``sep_io_spi_req_o`` (``sep_io_spi_irq_w`` in ``tb_top``),
                    no high clock from ``ia`` to ``ie``, while the done lines of
                    HMAC, KMAC and OTBN (vector bits 17, 20 and 29, their
                    ``INTR_ENABLE.done`` at 1 in the window) each rise at least
-                   once (``interrupts.adoc:125-127, 137-139, 173-175``, "SEP CPU Interrupt
+                   once (``interrupts.adoc:126-128, 138-140, 174-176``, "SEP CPU Interrupt
                    Vector Map" rows for sources 18, 21 and 30;
-                   ``hw/sys/sep/doc/crypto.adoc:152-155``: source 33 is
+                   ``hw/sys/sep/doc/crypto.adoc:154-157``: source 33 is
                    the OR of the receiver pulses, the integrity fails and the
                    adapter ``err_o``; native interrupts are not in it). The
                    three engines read busy before and after the hold window.
@@ -50,15 +50,20 @@ field of ``sep_io_spi_req_o`` (``sep_io_spi_irq_w`` in ``tb_top``),
                    rise: the check fails); ``+sep_neg_alert_idle=alert`` writes
                    the HMAC ``ALERT_TEST`` in the window (bit 32 high: the
                    check fails).
-* CHK-SRC17, CHK-IDLE-BAND  source 17 and the band above 43 stay 0 with
-                   ``meie`` and ``meipl`` armed; live source 24 reads 1.
+* CHK-SRC17, CHK-IDLE-BAND  source 17 and the band above 43 read 0 in
+                   ``meip``; live source 24 reads 1. A pending bit shows in
+                   ``meip`` whatever its enable and priority are
+                   (CHK-MASKED-VISIBLE). ``CTRL-BAND-ARM`` reads ``meie`` and
+                   ``meipl`` of source 17 and of sources 44 to 255 back at 1.
 * CHK-SRC39        vector bit 38 (source 39, the entropy pool pointer fault)
                    is 0 with no X on every clock from the reset release to
                    the end on which ``STATUS.pool_error`` of the entropy pool
                    reads 0 (``hw/sys/sep/doc/interrupts.adoc``, source 39: tied
                    to zero; ``hw/sys/sep/doc/entropy_pool.adoc``: the PIC line
                    follows ``pool_error``; both readings give 0 there).
-                   ``CTRL-POOL-ERROR``: the number of those clocks; 0 clocks,
+                   ``CTRL-POOL-ERROR``: the number of those clocks, and the
+                   clocks sampled with ``rst_ni`` low before the first
+                   release (the watch starts before the release). 0 of either,
                    an X on ``pool_error`` on any clock, or ``pool_error`` = 1
                    on any clock fails the leaf. The leaf injects no pool
                    fault, and ``pool_error`` reports only a FIFO integrity
@@ -78,7 +83,7 @@ field of ``sep_io_spi_req_o`` (``sep_io_spi_irq_w`` in ``tb_top``),
                    ``LC_STATE`` shadow, which ignores its lock bits
                    (``hw/sys/sep/doc/otp_fuse_controller.adoc:126-127``,
                    ``:286-287``), and source 34 pulses for a shadow access
-                   that a field lock blocks (``hw/sys/sep/doc/interrupts.adoc:198-204``;
+                   that a field lock blocks (``hw/sys/sep/doc/interrupts.adoc:199-205``;
                    ``otp_fuse_controller.adoc:117-120``).
 * CHK-ALERT-MEIP   meip[1] bit 1 (edge source 33) reads 1 after each alert
                    kind, before its meigwclr write.
@@ -87,7 +92,7 @@ field of ``sep_io_spi_req_o`` (``sep_io_spi_irq_w`` in ``tb_top``),
                    for each source (VeeR EL2 PRM
                    ``docs/source/interrupts.md:504`` at the ``veer_el2``
                    ``rev`` in ``Bender.yml`` (upstream ``tt-Cores-VeeR-EL2``):
-                   disabled requests are reported by default; ``:160``,
+                   disabled requests are reported by default; ``:159``,
                    step 5 before the priority and enable steps). Control:
                    ``CTRL-PICIO`` reads ``picio=1`` (``:343``), else
                    ``CTRL-MISSING PICIO``.
@@ -143,7 +148,7 @@ field of ``sep_io_spi_req_o`` (``sep_io_spi_irq_w`` in ``tb_top``),
                    vector bit 31 read 0. After the reset hold source 31 and
                    vector bit 30 read 0: the reset cell grades the trap clear
                    only, because the ROM has already cleared
-                   ``RECOVERABLE_ERR`` (``hw/sys/sep/doc/interrupts.adoc:177-183``;
+                   ``RECOVERABLE_ERR`` (``hw/sys/sep/doc/interrupts.adoc:178-184``;
                    ``hw/ip/key_manager/regs/km_csr.rdl:661-669``;
                    ``hw/ip/key_manager/doc/architecture.adoc:782-785,790-799``:
                    EBREAK with the interrupt masked traps, the trap signal
@@ -156,7 +161,7 @@ field of ``sep_io_spi_req_o`` (``sep_io_spi_irq_w`` in ``tb_top``),
 * CHK-EXT-ALL      every bit of ``sep_ext_interrupts_i`` asserted at once
                    shows as pending on exactly the sources 44 to 255, the
                    slots the PIC reserves for the boundary inputs
-                   (``hw/sys/sep/doc/interrupts.adoc:33-37,266-268``); the port
+                   (``hw/sys/sep/doc/interrupts.adoc:33-38,267-269``); the port
                    is as wide as that band, the assigned sources stay at their
                    baseline, and the band drops to 0 at the release.
 * CHK-GW-L2E       an event source held at its active level in level mode
@@ -186,11 +191,11 @@ field of ``sep_io_spi_req_o`` (``sep_io_spi_irq_w`` in ``tb_top``),
                    gateway: ``meip`` bit 17 reads 0 before a pulse of the
                    drawn width (at least two clocks), 1 after the input
                    drops, 1 after the drawn hold with the input low, and 0
-                   after the ``meigwclr`` write (``hw/sys/sep/doc/interrupts.adoc:120-122``).
+                   after the ``meigwclr`` write (``hw/sys/sep/doc/interrupts.adoc:120-123``).
 * CHK-SRC17-LEVEL  source 17 in an active-high level gateway: ``meip`` bit 17
                    reads 0 with the input low, 1 with the input high, 1 after
                    a ``meigwclr`` write with the input high, 1 after the
-                   drawn hold, and 0 after the input drops (``interrupts.adoc:115-119``:
+                   drawn hold, and 0 after the input drops (``interrupts.adoc:116-119``:
                    the source follows the input, with no edge detection or
                    pulse stretching; PRM ``interrupts.md:69``). Control:
                    ``CTRL-SRC17-DRIVE`` (on the ``pic_rd_data_probe_o`` copies
@@ -287,7 +292,8 @@ EDN adapter fault legs (the last of the leaf; only ``rst_ni`` ends the fault).
 register to an illegal encoding (``edn_ack_sm_inj_sel``); the crypto adapter
 leg forces one seeded endpoint of four, the pool adapter leg its one endpoint.
 After the crypto leg the other three crypto endpoints are forced in seeded
-order, so every crypto endpoint holds a fault. A cold reset (``rst_ni``, CPU
+order, and CTRL-EDN-FAULT-HELD reads that every crypto endpoint keeps its fault
+state up to the reset. A cold reset (``rst_ni``, CPU
 held off, no second boot) follows each adapter, so each adapter fault has its
 own held interval and its own reset:
 
@@ -312,8 +318,16 @@ own held interval and its own reset:
                    line also logs the field's high runs from the start write
                    and the high clocks of the adapter ``err_o``.
 * CTRL-EDN-FAULT-REST  each of the other three crypto endpoints reads the
-                   injected value on the clock after its start write; a miss
-                   fails the leaf. Reach only, not graded.
+                   injected value on the clock after its start write, so the
+                   force reached its state register; a miss fails the leaf.
+* CTRL-EDN-FAULT-HELD  with every force released, on each of the last 64
+                   clocks before ``rst_ni`` falls, the four crypto fields of
+                   ``edn_ack_sm_state_o`` hold one common value with no X. That
+                   value is the held state of the drawn endpoint, whose fault
+                   shows as ``err_o`` and source 33 at 1 on the same clocks. It
+                   is not the injected value and not the state of any of the
+                   four endpoints before the first force. No state encoding is
+                   an expected value. A miss fails the leaf.
 * CHK-EDN-FAULT-RESET-CLEAR  after each cold reset (one line per adapter),
                    source 33, ``sep_ras_o.crypto_alert`` and both adapter
                    ``err_o`` bits read 0 with no X, with ``rst_ni`` at 1, on
@@ -487,6 +501,7 @@ CELLS = ("LH", "LL", "EH", "EL")
 CELL_MODEL = {"LH": (0, 1, 0), "LL": (1, 0, 1), "EH": (0, 1, 1)}
 CLR_DIRECTED = (0x0, 0x1, 0x8000_0000, 0xFFFF_FFFF)
 FIRST_BAND = 44
+LAST_SRC = 255
 # Test parameters (clocks; FIFO writes).
 HOLD_CLK = 2000
 SETTLE_CLK = 64
@@ -579,7 +594,7 @@ IDLE_DONE_SRCS = (18, 21, 30)
 # bit of sep_ext_interrupts_i per step, spread over the port.
 WALK_BITS = (19, 20, 36, 51, 52, 68, 83, 84, 100, 115, 116, 132, 147, 148, 164, 179, 180, 196, 211)
 WALK_STEP0 = 8
-# Key Manager error sources (interrupts.adoc:177-183).
+# Key Manager error sources (interrupts.adoc:178-184).
 SRC_KM_UNREC = 31
 SRC_KM_REC = 32
 KM_ROM_HEX = "km_rom_err_src.parhex"
@@ -993,8 +1008,10 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
         Vector bit 38 and the RAS level are counted only on clocks where
         ``pool_error`` reads 0; a clock with ``pool_error`` X or 1 is counted
         apart, and CTRL-POOL-ERROR fails on it. Clocks with ``rst_ni`` low are
-        counted apart and not graded. The tap runs from the reset release
-        through the EDN adapter fault legs.
+        counted apart and not graded. The tap starts before the first reset
+        release, so its first graded clock is the release clock, and runs
+        through the EDN adapter fault legs. ``pre_release`` counts the clocks
+        with ``rst_ni`` low before that release.
         """
         status = self.pool_status
         rst_ni = self.dut.rst_ni
@@ -1008,7 +1025,9 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
             rst, rstx = _value_bits(rst_ni)
             if not rst & ~rstx & 1:
                 pe["rst_low"] += 1
+                pe["pre_release"] += int(not pe["released"])
                 continue
+            pe["released"] = 1
             st, sxm = _value_bits(status)
             if sxm & POOL_ERROR:
                 pe["pool_error_x"] += 1
@@ -1029,9 +1048,10 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
         pe = self.pool_err
         ctrl = (
             f"pool_error0_clk={pe['clk']} pool_error1_clk={pe['pool_error_1']} "
-            f"pool_error_x_clk={pe['pool_error_x']} rst_low_clk={pe['rst_low']}"
+            f"pool_error_x_clk={pe['pool_error_x']} rst_low_clk={pe['rst_low']} "
+            f"pre_release_clk={pe['pre_release']}"
         )
-        if pe["clk"] == 0 or pe["pool_error_x"] or pe["pool_error_1"]:
+        if pe["pre_release"] == 0 or pe["clk"] == 0 or pe["pool_error_x"] or pe["pool_error_1"]:
             raise AssertionError(f"CTRL-POOL-ERROR FAIL seed={self.wc.seed} {ctrl}")
         self.logger.info("CTRL-POOL-ERROR seed=%d %s", self.wc.seed, ctrl)
         self._ras(
@@ -1444,7 +1464,19 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
             f"otbn:0x{st['before']['otbn']:x}",
         )
 
+    def _ctrl_band_arm(self) -> None:
+        """CTRL-BAND-ARM: ``meie`` and ``meipl`` of source 17 and of the band read back 1."""
+        recs = [kv for _, kv in self._lines("CTRL-BAND-ARM")]
+        got = [tuple(int(kv[k]) for k in ("src17", "band", "band_n")) for kv in recs]
+        n = LAST_SRC - FIRST_BAND + 1
+        if got != [(1, n, n)]:
+            raise AssertionError(
+                f"CTRL-MISSING BAND-ARM seed={self.wc.seed} src17,band,band_n={got} "
+                f"want=[(1, {n}, {n})]"
+            )
+
     def _chk_ctrl_window(self) -> None:
+        self._ctrl_band_arm()
         _, words = self._meip("ctrl")
         live = (words[0] >> SRC_CTRL) & 1
         b17v, b17x_ok, b17x_txt = self._vec_bit_x("ctrl", vec_bit(SRC_TIED))
@@ -2214,6 +2246,15 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
             )
 
     # ---- EDN adapter fault legs (last; only rst_ni ends a fault) ----
+    def _edn_states(self) -> dict[int, tuple[int, int]]:
+        """(state with X/Z bits as 0, 1 when a bit is X/Z) of each crypto endpoint, by select."""
+        st, xm = _value_bits(self.dut.edn_ack_sm_state_o)
+        mask = (1 << EDN_STATE_W) - 1
+        return {
+            s: ((st >> sh) & mask, int((xm >> sh) & mask != 0))
+            for s, sh in ((s, EDN_STATE_W * (s - 1)) for s in EDN_CRYPTO_SELS)
+        }
+
     def _edn_fault_sample(self, sel: int) -> dict[str, int]:
         """One ``clk_i`` sample of the fault leg signals; a bit that reads X or Z counts as 0."""
         d = self.dut
@@ -2255,6 +2296,8 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
             pre["src33"] += s["src33"]
             pre["src33_x"] += s["src33_x"]
             pre["err"] += int(s["err"] != 0 or s["err_x"] != 0)
+        if adapter == "crypto":
+            self.edn_before = self._edn_states()
         await RisingEdge(clk)
         dut.edn_ack_sm_inj_sel.value = sel
         release = FAULT_FORCE_CLK + 1
@@ -2350,8 +2393,8 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
     async def _edn_fault_rest(self) -> None:
         """Force each crypto endpoint the leg did not draw, ``FAULT_FORCE_CLK`` clocks each.
 
-        Every endpoint of the crypto adapter then holds a fault, so the reset
-        after the leg ends a fault in each of them.
+        The read on the clock after the start write is of the forced register, so
+        it shows that the force arrived; ``_edn_fault_held`` reads the hold.
         """
         dut, clk, seed = self.dut, self.dut.clk_i, self.wc.seed
         val, _ = _value_bits(dut.edn_ack_sm_inj_val)
@@ -2379,6 +2422,47 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
             ",".join(seen),
         )
 
+    async def _edn_fault_held(self) -> None:
+        """CTRL-EDN-FAULT-HELD: every crypto endpoint keeps its fault state up to the reset.
+
+        No force is active. Samples ``FAULT_PRE_CLK`` clocks, from ``FAULT_BOUND``
+        clocks after the call, and returns in the read-only phase of the last
+        one; ``pulse_rst_ni`` drops ``rst_ni`` at the next clock.
+        """
+        clk, drawn = self.dut.clk_i, self.wc.edn_sel
+        inj, _ = _value_bits(self.dut.edn_ack_sm_inj_val)
+        seen: dict[int, set] = {s: set() for s in EDN_CRYPTO_SELS}
+        n = Counter()
+        for i in range(FAULT_BOUND + FAULT_PRE_CLK):
+            await RisingEdge(clk)
+            await ReadOnly()
+            if i < FAULT_BOUND:
+                continue
+            n["clk"] += 1
+            for sel, state in self._edn_states().items():
+                seen[sel].add(state)
+            s = self._edn_fault_sample(drawn)
+            n["fault"] += int(s["rst"] and s["src33"] and s["err"] & 1)
+        held = min(seen[drawn])
+        before = self.edn_before
+        ok = (
+            n["fault"] == n["clk"]
+            and held[1] == 0
+            and held[0] != inj
+            and all(seen[s] == {held} for s in EDN_CRYPTO_SELS)
+            and all(x == 0 and state != held[0] for state, x in before.values())
+        )
+        text = (
+            f"seed={self.wc.seed} drawn_sel={drawn} clk={n['clk']} "
+            f"err_and_src33_high_clk={n['fault']} inj_val=0x{inj:03x} sel:before:x="
+            + ",".join(f"{s}:0x{st:03x}:{x}" for s, (st, x) in before.items())
+            + " sel:held:x="
+            + ",".join(f"{s}:0x{st:03x}:{x}" for s in seen for st, x in sorted(seen[s]))
+        )
+        if not ok:
+            raise AssertionError(f"CTRL-MISSING EDN-FAULT-HELD {text}")
+        self.logger.info("CTRL-EDN-FAULT-HELD LOG %s", text)
+
     async def _edn_fault_reset(self, adapter: str) -> None:
         """Cold reset with the CPU held off after the ``adapter`` fault, then grade the clear.
 
@@ -2391,6 +2475,8 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
         retired = self.cpu_trace_mon.trace_count
         await RisingEdge(clk)
         dut.mpc_reset_run_req.value = 0
+        if adapter == "crypto":
+            await self._edn_fault_held()
         por = await self.pulse_rst_ni()
         self.logger.info(
             "INFO-EDN-FAULT-POR LOG seed=%d adapter=%s cpu_run_after_reset=0 "
@@ -2582,14 +2668,13 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
         tasks = []
 
         async def _after_release() -> None:
-            # The watchers start once the reset is released; the first REQ comes later.
+            # These watchers start once the CPU runs; the first REQ comes later.
             self.w.start()
             self.wa.start()
             self.wv.start()
             self.wr.start()
             tasks.append(cocotb.start_soon(self._rd_tap()))
             tasks.append(cocotb.start_soon(self._gwclr_tap()))
-            self.pool_tap = cocotb.start_soon(self._pool_err_tap())
 
         self.sb.expected_line = _BANNER
         self.con = SepFwConsole(self, graded_test=_TEST).start()
@@ -2608,6 +2693,7 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
         # The firmware brings the entropy stack up for the AES and OTBN runs; the
         # ring oscillators take their raw noise from this driver (+esrc_noise_force).
         noise = self.start_esrc_noise_driver()
+        self.pool_tap = cocotb.start_soon(self._pool_err_tap())
         try:
             await self.boot_firmware(
                 self.sb,

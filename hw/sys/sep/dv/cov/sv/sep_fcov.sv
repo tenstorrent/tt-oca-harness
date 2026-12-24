@@ -41135,8 +41135,8 @@ module sep_fcov (
     // with SEC_DIS 0; port 0 dbg_disable, 1 sep_fuse_dft_disable, 2
     // smc_fuse_dft_disable. dbg_disable has a stated level: every gated path
     // 1 under conditions 0 and 2, every path 0 under condition 1; another
-    // level is illegal. No document states the level of the fuse DFT ports,
-    // so their cells record the condition only.
+    // level is illegal. The fuse DFT cells record the condition only; the
+    // owning tests grade the port level (1 = path disabled).
     x_cond_gate: coverpoint s.cg iff (s.cg_v) {
       bins cells[] = {5'd0, 5'd1, 5'd2, 5'd4, 5'd5, 5'd6, 5'd8, 5'd9, 5'd10};
       illegal_bins dbg_disable_wrong_level = {5'd16, 5'd20, 5'd24};

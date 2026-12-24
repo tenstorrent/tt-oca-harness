@@ -135,7 +135,7 @@ Checks:
                        at the value it wrote before the pulse. ``ndmreset``
                        resets the core complex only; the system and scratch
                        registers and the watchdog keep their state
-                       (cpu.adoc:350-365). Control CTRL-NDMRESET-SCOPE-ARMED:
+                       (cpu.adoc:367-374). Control CTRL-NDMRESET-SCOPE-ARMED:
                        the last routine pass before the pulse compared all
                        four true, and each written value differs from the RDL
                        reset value of its register.
@@ -181,14 +181,18 @@ Checks:
                        ``sberror`` of the write and of each read must be 0,
                        since only addresses outside the 64-byte register window
                        answer SLVERR (``hw/sys/sep/doc/watchdog.adoc:19``). The
-                       BRESP and RRESP codes are logged (INFO-WDT-STORE-RESP).
+                       BRESP and RRESP codes of these writes and 32-bit reads
+                       are logged (INFO-WDT-STORE-RESP).
                        Graded only in the ``_wdt_store`` entries.
   CHK-WDT-SB64-READ  : after those reads, one 64-bit system-bus read of the
                        ``WKUP_THOLD`` pair and one of the ``WKUP_COUNT`` pair,
                        counters disabled: the R beat and ``sbdata1:sbdata0``
                        carry the high word in bits 31:0 and the low word in
                        bits 63:32 (``watchdog.adoc:19``), as (a) wrote them,
-                       RRESP is OKAY and ``sberror`` 0. The two words of a pair
+                       RRESP is OKAY, the AXI response of a normal access that
+                       succeeds (AMBA AXI IHI 0022 Issue E A3.4.4; the port is a
+                       64-bit AXI slave, ``watchdog.adoc:19``), and ``sberror``
+                       is 0. The two words of a pair
                        differ, and so do the two pairs, so swapped halves or a
                        stale ``sbdata`` fail. Graded only in the ``_wdt_store``
                        entries; every entry logs INFO-WDT-SB64-READ.
@@ -207,7 +211,7 @@ Checks:
                        debug master before the fabric): one line per beat and a
                        summary per field and channel; an AW count other than
                        one per pair, or an AR count other than two per pair
-                       plus the logged 64-bit read, fails.
+                       plus the two 64-bit reads, fails.
   CHK-TDOEN-SHIFT    : ``jtag_tdoEn_o`` reads 1 at every TDO sample that the
                        JTAG driver takes in Shift-DR and in Shift-IR, over every
                        scan of the leaf. port_table.adoc:32-33 routes
@@ -312,13 +316,13 @@ Controller), and fuse-sense done is in the cold reset domain
 
 Entries. Each fuse image has two entries. The main entry runs every leg
 except the CPU stores (b) and (c) and grades every checker but
-CHK-WDT-STORE-RESP; it parks the core in a store routine with no store and
-then runs the system-bus accesses (a) for CHK-DBG-AXBURST,
+CHK-WDT-STORE-RESP and CHK-WDT-SB64-READ; it parks the core in a store
+routine with no store and then runs the system-bus accesses (a) for CHK-DBG-AXBURST,
 CHK-DBG-AXLOCK, CHK-DBG-AXQOS and CHK-DBG-AXCACHE and does not grade their
 data or response. The ``_wdt_store`` entry (``+sep_reset_entry_leg=wdt_store``)
 runs the first cold reset, releases ``jtag_trst_ni``, waits for a routine pass
 and then runs the WDT store leg, (b), (c) and (a), and grades only
-CHK-WDT-STORE-RESP. It writes no TDR value and grades neither
+CHK-WDT-STORE-RESP and CHK-WDT-SB64-READ. It writes no TDR value and grades neither
 ``sep_fuse_sense_done_o`` nor the SEP core debug permission; it stages the
 image because the leaf requires real fuse sense.
 
@@ -446,7 +450,7 @@ DBG_ATTR = (
 # hw/sys/sep/doc/cpu.adoc:125: "Instruction fetches carry `0b1111`".
 IFU_ARCACHE = 0b1111
 DBG_ATTR_CITE = "EL2 PRM core complex signals, sb_axi_aw*/sb_axi_ar* hardwired (cpu.adoc:23)"
-NDM_SCOPE_CITE = "cpu.adoc:350-365, ndmreset resets the core complex only"
+NDM_SCOPE_CITE = "cpu.adoc:367-374, ndmreset resets the core complex only"
 
 # The mailbox address has bit 55 clear, so the SMU path delivers it non-secure.
 FILTER_CFG_OPEN = (

@@ -90,8 +90,10 @@ outstanding read is not observable.
 
 Logged only: ``INFO-DMA-RESET-INFLIGHT`` (the open beats at the ``rst_ni`` fall,
 the AR, AW, W and B handshakes from the fall to t_clean clocks after the reset
-release, and STATUS and CONTROL after the release; no text states the fate of a
-transfer in flight at reset), ``INFO-DMA-ABORT chk=CHK-DMA-ABORT,CHK-DMA-ABORT-BEATS``
+release, and STATUS and CONTROL after the release; no text states how much of the
+destination a transfer in flight at reset has written, and CHK-DMA-RESET-POINT grades
+the register reset values and the absence of later beats, ``reset_controller.adoc:45-50``,
+``secure_dma.rdl:253``, ``dma.adoc:84-85``), ``INFO-DMA-ABORT chk=CHK-DMA-ABORT,CHK-DMA-ABORT-BEATS``
 (BUSY, GO, DONE and ERROR after the abort, which the register description does
 not state; the stated part, ABORTED set and no further beats, is graded by
 CHK-DMA-ABORT and CHK-DMA-ABORT-BEATS) and the destination content after the
@@ -849,7 +851,8 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
             f"landing_repeats={landing} recovery_len={n_msg} done={res.status.done} "
             f"error={st.error} digest_valid={st.digest_valid} error_code[{fc_e.fields()}] "
             f"digest_mismatch_words={len(bad)} "
-            f"digest={','.join(f'0x{w:08x}' for w in got)}"
+            f"digest={','.join(f'0x{w:08x}' for w in got)} "
+            f"digest_before_go={','.join(f'0x{w:08x}' for w in pre)}"
         )
         if pre == want:
             self._ctrl_missing(
@@ -982,7 +985,8 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
         fc_e = field_compare(ecode, 0, ERROR_CODE_MASK)
         line = (
             f"{head} ar_beats={k} last_beat={last.ch} clks_since_last_beat={since} "
-            f"clks_since_last_ar={since_ar} aborted={st.aborted} bound={ABORT_POLL_BOUND} "
+            f"clks_since_last_ar={since_ar} busy_at_abort={w_hs['busy']} "
+            f"aborted={st.aborted} bound={ABORT_POLL_BOUND} "
             f"aborted_after_w1c={st_a.aborted} recovery_done={res.status.done} "
             f"recovery_error={res.status.error} error_code[{fc_e.fields()}] "
             f"mem_mismatch={bad} tail_ok={int(tail_ok)}"
@@ -1304,9 +1308,10 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
         if bad_ctl:
             self._ctrl_missing(f"CHK-DMA-RESET-POINT point={kind} controls {bad_ctl}")
         got = {r: (await ops.rd(_D.addr(r))) & _D.mask32(r) for r in POINT_RESET_REGS}
-        line = f"point={kind} period={out['p']} delta={delta} " + " ".join(
-            f"{r}=0x{got[r]:x}/0x{expect[r]:x}" for r in POINT_RESET_REGS
-        )
+        line = (
+            f"point={kind} period={out['p']} delta={delta} delta_ref={self.rst_delta} "
+            f"busy_at_fall={out['busy']} ar_to_aw={out['g']} late_rises={len(out['late'])} "
+        ) + " ".join(f"{r}=0x{got[r]:x}/0x{expect[r]:x}" for r in POINT_RESET_REGS)
         if any(got[r] != expect[r] for r in POINT_RESET_REGS):
             self._fail("CHK-DMA-RESET-POINT", line)
         await ClockCycles(cocotb.top.clk_i, out["p"] * PHASE_WORDS)

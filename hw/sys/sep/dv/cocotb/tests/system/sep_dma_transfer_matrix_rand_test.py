@@ -191,7 +191,7 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL seed=<n> ...``):
                       address.
   CHK-DMA-CHUNK1      width 1 with CHUNK_DATA_SIZE 1 (the stated minimum) on a
                       drawn 2 to 16 bytes: image, beat counts, addresses and
-                      WSTRB equal the model, n-1 to n CHUNK_DONE rises, n-1
+                      WSTRB equal the model, n-1 CHUNK_DONE rises, n-1
                       stop reads and n GO writes; the Leg A checks follow.
   CHK-DMA-RW1C        per Leg D continuation stop and at the block-stop stop:
                       a STATUS write of 0,
@@ -335,16 +335,19 @@ cap or poll bound is aborted and must reach BUSY=0.
                       DONE=1 BUSY=0, entirely at ``dma_busy_probe_o`` = 0,
                       shows kMultiBitBool4True (0x6). Each read is the control
                       of the other. A long transfer with no read at BUSY=1
-                      fails as CTRL-MISSING.
+                      is logged and not graded; a leaf with no graded
+                      transfer fails as CTRL-MISSING.
   CHK-DMA-DONE-CLR    Leg B totals of 1024 bytes or more after the first: a
                       STATUS read with BUSY=1 shows DONE=0. Control: DONE=1 on
                       the read just before GO.
   CHK-DMA-CHUNKDONE   Leg B single-chunk transfers read CHUNK_DONE=0 on every
                       poll. Control: the multi-chunk transfers show
                       CHUNK_DONE=1 on a poll or a rise of PIC source 10.
-  CHK-DMA-CHUNKRISE   per Leg A and Leg B transfer: n-1 to n CHUNK_DONE rises
-                      (none for one chunk), each of the first n-1 followed by a
-                      hardware fall, no STATUS write in the window.
+  CHK-DMA-CHUNKRISE   per Leg A and Leg B transfer: exactly n-1 CHUNK_DONE
+                      rises (none for one chunk), each followed by a hardware
+                      fall, no STATUS write in the window. "The chunk that
+                      completes `TOTAL_DATA_SIZE` sets `STATUS.DONE` instead of
+                      `STATUS.CHUNK_DONE`" (``sep-programming.adoc:782-783``).
   CHK-DMA-DONE-ORDER  per Leg A and Leg B transfer: B count equals AW count,
                       and no DONE rise comes before the last B handshake.
   CHK-DMA-GO-CHUNKS   per Leg A and Leg B transfer of n >= 2 chunks: exactly
@@ -1730,30 +1733,18 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
         falls = ev.falls("chunk_done")
         done_rises = ev.rises("done")
         r = len(rises)
-        need = min(r, n - 1)
         hw_falls = 0
-        for i in range(need):
-            c = rises[i]
+        for i, c in enumerate(rises):
             nxt = [x for x in rises[i + 1 :] + done_rises if x > c]
             end = min(nxt) if nxt else rec.clk1 + 1
             if any(c < f < end for f in falls):
                 hw_falls += 1
         sw = self.ops.status_writes(rec.clk0, rec.clk1)
-        ok_count = (r == 0) if n == 1 else (n - 1 <= r <= n)
-        ok = ok_count and hw_falls >= need and sw == 0
-        self.logger.info(
-            "INFO-DMA-LAST-CHUNKDONE seed=%d n=%d rises=%d last_rise_exempt=%d %s "
-            "chk=CHK-DMA-CHUNKRISE",
-            self.seed,
-            n,
-            r,
-            int(n > 1 and r == n),
-            tag,
-        )
+        ok = r == n - 1 and hw_falls == r and sw == 0
         self._pass(
             "CHK-DMA-CHUNKRISE",
             ok,
-            f"n={n} rises={r} hw_falls={hw_falls} last_rise_exempt={int(n > 1 and r == n)} "
+            f"n={n} rises={r} expect_rises={n - 1} hw_falls={hw_falls} "
             f"status_writes_in_window={sw} {tag} rise_clks={rises} fall_clks={falls}",
         )
 
@@ -3564,7 +3555,7 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
         """CHK-DMA-CHUNK1: width 1, CHUNK_DATA_SIZE 1 (the stated minimum).
 
         One chunk per byte: the image, the AR/AW/W counts, addresses and WSTRB
-        equal the model, n-1 to n CHUNK_DONE rises and n-1 stop reads, one GO
+        equal the model, n-1 CHUNK_DONE rises and n-1 stop reads, one GO
         per chunk.
         """
         cd = plan.chunk1
@@ -3583,7 +3574,7 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
             and meas["fer"].ok
             and addr_mm == 0
             and strb_mm == 0
-            and n - 1 <= rises <= n
+            and rises == n - 1
             and stops == n - 1
             and res.go_writes == n
         )

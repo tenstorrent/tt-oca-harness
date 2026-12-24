@@ -15,8 +15,8 @@ three sub-blocks (SLVERR), and the Reserved row ``0x1093_1000`` to ``0x1093_FFFF
 Sources: ``hw/sys/sep/regs/sep.rdl:104``,
 ``hw/sys/sep/regs/blocks/sep_efuse_wrap/sep_efuse_wrap.rdl:20-33`` (interface control,
 token and shadow windows of the eFuse wrapper page, and the SLVERR past each register
-extent) and ``hw/sys/sep/regs/include/sep_memory_map.rdl:14,50`` (the 4 KiB page, and
-the DECERR of the Reserved row after it);
+extent) and ``hw/sys/sep/regs/include/sep_memory_map.rdl:13,17`` (the
+DECERR of the Reserved row after the page);
 ``hw/ip/efuse/regs/gen/adoc/efuse_interface_ctrl.adoc``
 (reset and access columns); ``hw/ip/efuse/regs/gen/adoc/efuse_mmr.adoc`` (token arrays,
 ``TOKEN_MATCH_FAULT``); ``hw/sys/sep/regs/gen/adoc/blocks/sep_lifecycle_ctrl.adoc``
@@ -80,7 +80,7 @@ Checkers:
                   lifecycle filter of the OTP JTAG port refuses every JTAG access
                   outside the token block with SLVERR and read data ``0xBADCAB1E``
                   (``hw/sys/sep/doc/otp_fuse_controller.adoc:158-168``;
-                  ``hw/ip/efuse/doc/architecture.adoc:380-384``). Two accesses are
+                  ``hw/ip/efuse/doc/architecture.adoc:406-408``). Two accesses are
                   graded: the first OTP JTAG read of word i after the step 21 cold
                   reset (``part=rd``: SLVERR, read data ``0xBADCAB1E``) and the first
                   access after the first cold reset of step 22, an OTP JTAG write of

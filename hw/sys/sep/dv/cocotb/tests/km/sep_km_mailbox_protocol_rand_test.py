@@ -254,7 +254,10 @@ Checkers:
                latency is exactly the unaimed latency + 1. The later skew runs
                W1 and the read without W2 (a W2 AW would delay W1's B there)
                and must show the unaimed W1 latency, the read AR exactly one
-               clock later, and the same read AR-to-R clocks. One search serves
+               clock later, and the same read AR-to-R clocks. Every attempt also
+               requires the W beats on the s_axi pins to match its writes:
+               WSTRB covers the written bytes only (0x02 for the strb0_off W2)
+               and every other lane carries 0. One search serves
                both variants; each variant repeats the contrast and the aimed
                run. A miss fails as CTRL-MISSING KMBOX-FLUSH-B2B-AIM
   INFO-KMBOX-FLUSH-B2B-SEARCH the write latency and every attempt of the
@@ -435,6 +438,14 @@ _NEG_FLUSH_B2B_MODES = ("noflush",)
 def _spread(draw: int, bits: tuple[int, ...]) -> int:
     """Map the low bits of ``draw`` onto the register bits ``bits``."""
     return sum(b for i, b in enumerate(bits) if draw >> i & 1)
+
+
+def _wr_beat(acc: PipeAccess) -> tuple[int, int]:
+    """(WSTRB, WDATA) of a single-beat s_axi write: the written bytes strobed and
+    0 on every other lane."""
+    lane = acc.addr % _S_AXI_BYTES
+    strb = ((1 << len(acc.data)) - 1) << lane
+    return strb, int.from_bytes(acc.data, "little") << (8 * lane)
 
 
 def _pack_status(
@@ -1373,7 +1384,7 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
         return fails
 
     async def _watch_fill_beat(self, obs: dict) -> None:
-        """Sample the s_axi pins for one fill store.
+        """Sample the s_axi pins until killed.
 
         Records the first cycle AWVALID and WVALID are high and every W
         handshake as (WSTRB, WDATA).
@@ -1869,7 +1880,8 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
         between the B handshakes of W1 and W2 on s_axi (-1 without W2). ``b1_lat``: clocks from the AW
         handshake to the B handshake of W1 on s_axi. ``ar_off``: clocks from the AW
         handshake of W1 to the AR handshake of the read. ``ar_r``: clocks from the AR
-        handshake to the R handshake of the read.
+        handshake to the R handshake of the read. ``w``: the (WSTRB, WDATA) of
+        each W handshake on s_axi; ``valid`` requires the beats of ``writes``.
         """
         pre = _spread(cfg.fb2b_pre, _CTRL_RESP_BITS)
         for i, word in enumerate(fill, start=1):
@@ -1888,20 +1900,35 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
         aw0, ar0, b0, r0 = len(rec.aw), len(rec.ar), len(rec.b), len(rec.r)
         read = PipeAccess(KM_MBOX_BASE + KM_MBOX_CTRL, _FB2B_RD_ID, 2, nbytes=4)
         writes = self._fb2b_pair(cfg, variant, flush=flush)[: 2 if w2 else 1]
-        wevs, revs = await skewed_burst(drv, writes, [read], skew)
-        self._fb2b_require(
-            variant, skew, [*wevs, *revs], ("W1 B", "W2 B")[: len(wevs)] + ("SEP_CTRL read R",)
-        )
-        await ClockCycles(cocotb.top.clk_i, 2)
+        obs = {"aw": None, "w": None, "beats": []}
+        w_watch = cocotb.start_soon(self._watch_fill_beat(obs))
+        try:
+            wevs, revs = await skewed_burst(drv, writes, [read], skew)
+            self._fb2b_require(
+                variant, skew, [*wevs, *revs], ("W1 B", "W2 B")[: len(wevs)] + ("SEP_CTRL read R",)
+            )
+            await ClockCycles(cocotb.top.clk_i, 2)
+        finally:
+            w_watch.kill()
+        beats = obs["beats"]
+        want_beats = [_wr_beat(a) for a in writes]
         aws, ars, bs, rs = rec.aw[aw0:], rec.ar[ar0:], rec.b[b0:], rec.r[r0:]
         n = len(writes)
-        valid = len(aws) == n and len(ars) == 1 and len(bs) == n and len(rs) == 1
+        valid = (
+            len(aws) == n
+            and len(ars) == 1
+            and len(bs) == n
+            and len(rs) == 1
+            and beats == want_beats
+        )
         rdata = int.from_bytes(bytes(revs[0].data.data[:4]), "little")
         return {
             "skew": skew,
             "valid": valid,
             "hit": rdata == pre,
             "rdata": rdata,
+            "w": [(f"0x{s:02x}", f"0x{d:016x}") for s, d in beats],
+            "w_want": [(f"0x{s:02x}", f"0x{d:016x}") for s, d in want_beats],
             "gap": bs[1][0] - bs[0][0] if valid and w2 else -1,
             "b1_lat": bs[0][0] - aws[0][0] if valid else -1,
             "ar_off": ars[0][0] - aws[0][0] if valid else None,
@@ -1949,6 +1976,7 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
                 hi = mid
         tries = [
             f"s{r['skew']}:h{int(r['hit'])}:g{r['gap']}:l{r['b1_lat']}:o{r['ar_off']}:r{r['ar_r']}"
+            + ("" if r["valid"] else f":w{r['w']}(want {r['w_want']})")
             for r in log
         ]
         self.logger.info(
@@ -2032,7 +2060,8 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
         )
         rows = {
             k: f"read_first={r['hit']} ar_off={r['ar_off']} w1_lat={r['b1_lat']} "
-            f"ar_r={r['ar_r']} b_gap={r['gap']} valid={r['valid']}"
+            f"ar_r={r['ar_r']} b_gap={r['gap']} valid={r['valid']} "
+            f"w_beats={r['w']} (want {r['w_want']})"
             for k, r in (("aim", aim), ("contrast", contrast))
         }
         if not hit:
@@ -2047,7 +2076,8 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             "returns the pre value 0x%08x (served before W1); without W2 at %d it returns "
             "0x%08x (served after W1), its AR one clock later; W1 AW-to-B %d clocks at %d and "
             "%d at %d (unaimed %d); read AR-to-R %d clocks at both; W1/W2 B handshakes on "
-            "s_axi %d clock apart at %d, so W2 was served in the clock after W1%s",
+            "s_axi %d clock apart at %d, so W2 was served in the clock after W1%s; W beats "
+            "(WSTRB, WDATA) sampled on s_axi at %d: %s",
             variant,
             lo,
             aim["rdata"],
@@ -2064,6 +2094,8 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             " (aimed W1 FLUSH=0 under the negative control)"
             if neg
             else ", while FLUSH held W1's 1",
+            lo,
+            aim["w"],
         )
 
         x = _spread(cfg.fb2b_x, _CTRL_RESP_BITS)
@@ -2104,7 +2136,8 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             variant,
             len(fill),
             x | (1 << KM_CTRL_FLUSH),
-            "byte 1 = 0x00 (strobe 0x2)" if variant == "strb0_off" else "full word",
+            ("byte 1 = 0x00" if variant == "strb0_off" else "full word")
+            + f" (sampled WSTRB {aim['w'][1][0]})",
             aim["wresp"],
             aim["rresp"],
             ctrl,

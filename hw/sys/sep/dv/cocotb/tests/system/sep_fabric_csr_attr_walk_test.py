@@ -26,10 +26,11 @@ Contract:
   from 0 to 7 and that ID with bits 2:0 inverted.
   The targets are a word of SRAM and one plain-storage register of the Secure
   DMA, the watchdog, the crypto block (HMAC), the SPI host, the reset controller,
-  a scratch word and the eFuse shim. Every written value differs from the
-  register's RDL reset value, so a dropped write fails the read. On the Secure
-  DMA, watchdog, HMAC, SPI host and eFuse shim registers the second ID's value
-  also differs from the first ID's, so a dropped second-ID write fails too.
+  a scratch word and the eFuse shim. Every register value differs from the
+  register's RDL reset value, so a dropped write fails the read. The second ID's
+  value also differs from the first ID's, so a dropped second-ID write fails
+  too. The SRAM words have no RDL reset; each ID has its own word, and the two
+  written values are non-zero and differ.
 * A write and a read on each of the same two IDs at the extension port window
   each answer with their own ID (IHI 0022 A5.2). The response code and the read
   data are adopter-defined (``hw/sys/sep/doc/memory_map.adoc``, External
@@ -124,9 +125,10 @@ Logged, not graded:
                         ``SW_RESET_N`` + 2; no text states the response of a
                         partial write to the reset controller.
 Controls (not counted):
-  CTRL-CSRATTR-ATTR   the AW, W and AR handshakes on ``s_axi`` of each attribute
-                      access carry the LSU AxLEN, AxBURST, AxSIZE, AxLOCK,
-                      AxCACHE, AxREGION, AxQOS, AxPROT, AxUSER and WUSER.
+  CTRL-CSRATTR-ATTR   the AW, W and AR handshakes on ``s_axi`` of the first write
+                      and the first read of each CHK-CSRATTR-SINGLE pass carry
+                      the LSU AxLEN, AxBURST, AxSIZE, AxLOCK, AxCACHE, AxREGION,
+                      AxQOS, AxPROT, AxUSER and WUSER.
   CTRL-CSRATTR-ID     per target, the B and R handshakes on ``s_axi`` carry each
                       of the two IDs once, so ID bits 2:0 are each 0 on one and 1
                       on the other.
@@ -249,12 +251,18 @@ class _Cfg:
         self.scratch_idx = rng.randrange(0, N_SCRATCH)
         self.scratch_addr = SCRATCH.addr(f"SCRATCH_{self.scratch_idx}_")
         self.scratch_mask = SCRATCH.mask32(f"SCRATCH_{self.scratch_idx}_")
-        self.scratch_data = rng.getrandbits(32) & self.scratch_mask
+        # SCRATCH resets to 0. The CHK-CSRATTR-SINGLE value and the two ID values
+        # each differ from 0 and from the value written before them.
+        assert self.scratch_mask == 0xFFFF_FFFF, "SCRATCH is not 32 plain RW bits"
+        assert SCRATCH.reset32(f"SCRATCH_{self.scratch_idx}_") == 0, "SCRATCH reset is not 0"
+        self.scratch_data = _draw_avoiding(rng, self.scratch_mask, (0,))
         self.attr_id = rng.randrange(0, 8)
         first_id = rng.randrange(0, 8)
         self.id_pair = (first_id, first_id ^ 0b111)
-        self.sram = tuple(rng.getrandbits(32) for _ in self.id_pair)
-        self.id_scratch = tuple(rng.getrandbits(32) & self.scratch_mask for _ in self.id_pair)
+        v0 = _draw_avoiding(rng, 0xFFFF_FFFF, (0,))
+        self.sram = (v0, _draw_avoiding(rng, 0xFFFF_FFFF, (0, v0)))
+        v0 = _draw_avoiding(rng, self.scratch_mask, (0, self.scratch_data))
+        self.id_scratch = (v0, _draw_avoiding(rng, self.scratch_mask, (0, v0)))
         self.ext = tuple(rng.getrandbits(32) for _ in self.id_pair)
         self.id_values = {}
         for name, block, reg in ID_REGS:

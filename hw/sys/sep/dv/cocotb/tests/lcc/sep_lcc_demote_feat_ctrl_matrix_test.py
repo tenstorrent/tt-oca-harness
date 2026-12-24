@@ -18,16 +18,13 @@ contract recorded in ``seq_lib/sep_lcc_inbound_filter_gating_seq.py``
 disabled; paths: ``hw/sys/dtp/doc/jtag.adoc``, Debug Disable; cases:
 ``lifecycle_controller.adoc``, Debug and Test Port Path Gating).
 
-``CHK-FUSE-DFT-DIS`` is class-relative. A fuse DFT port is in its open class when
-Case 3 AND SEP_FUSE_DBG (``sep_fuse_dft_disable_o``) or Case 2 AND SMC_FUSE_DBG
-(``smc_fuse_dft_disable_o``) holds for the FEAT_CTRL of the cell, and in its
-closed class otherwise (``lifecycle_controller.adoc``, DTP path feature gates).
-No document states the level of either class, so the first cell of each class
-is its control: every cell equals the control of its class, and the two
-controls of a port differ. The walk reaches both classes (TEST_DEV with DIS 0
-is open, PROD undemoted with DIS 0 is closed); a leaf that does not fails.
-``OBS-DTP-PORT-LEVEL`` logs the open and closed level of each port once both
-are known.
+``CHK-FUSE-DFT-DIS`` requires a fuse DFT port to read 0 (path open) when Case 3 AND
+SEP_FUSE_DBG (``sep_fuse_dft_disable_o``) or Case 2 AND SMC_FUSE_DBG
+(``smc_fuse_dft_disable_o``) holds for the FEAT_CTRL of the cell, and 1 (path
+disabled) otherwise (composition: ``lifecycle_controller.adoc``, DTP path feature
+gates; level: ``doc/integrator/src/smu-sep.adoc:322-325``, "1 (disabled)"). The
+walk reaches both levels (TEST_DEV with DIS 0 is open, PROD undemoted with DIS 0
+is closed); ``CTRL-FUSE-DFT-CLASSES`` fails a leaf that does not.
 
 ``sep_efuse_lcc_lc_state_stitch_test`` covers the end-to-end LC -> FEAT_CTRL
 path. This test covers the LC x DEMOTE x DIS product.
@@ -165,48 +162,30 @@ class sep_lcc_demote_feat_ctrl_matrix_test(sep_base_test):
             )
 
     def _check_fuse_dft_disable(self, feat_ctrl: int, tag: str) -> None:
-        """DFT-inserted fuse-path disables for this same FEAT_CTRL, class-relative.
+        """DFT-inserted fuse-path disables for this same FEAT_CTRL.
 
-        The ports have no CSR mirror. ``fuse_dft_disable_expected`` gives 0 exactly
-        when Case 3 AND sep_fuse_dbg (Case 2 AND smc_fuse_dbg) holds; only that
-        class is used, not its level. The first cell of each class is the control
-        of that class; each cell equals the control of its class, and the open and
-        closed controls of a port differ.
+        The ports have no CSR mirror. ``fuse_dft_disable_expected`` gives 0 (open)
+        exactly when Case 3 AND sep_fuse_dbg (Case 2 AND smc_fuse_dbg) holds, and
+        1 (disabled) otherwise.
         """
-        open_cls = {name: int(v == 0) for name, v in fuse_dft_disable_expected(feat_ctrl).items()}
         got = {
             name: self.rd_known(getattr(cocotb.top, f"{name}_o")) & 1 for name in _FUSE_DFT_PORTS
         }
+        want = fuse_dft_disable_expected(feat_ctrl)
         for name in _FUSE_DFT_PORTS:
-            ctl = self._dft_ctl[name]
-            cls = open_cls[name]
-            if ctl[cls] is None:
-                ctl[cls] = (got[name], tag)
-            want, want_tag = ctl[cls]
-            other = ctl[1 - cls]
-            ok = got[name] == want and (other is None or other[0] != want)
+            self._dft_levels[name].add(want[name])
             fields = (
-                f"{tag} port={name} got={got[name]} class={'open' if cls else 'closed'} "
-                f"control={want} control_cell={want_tag} "
-                f"other_control={other[0] if other else 'na'} "
+                f"{tag} port={name} got={got[name]} exp={want[name]} "
+                f"class={'closed' if want[name] else 'open'} "
                 f"(sep_fuse_dbg={(feat_ctrl >> SEP_FUSE_DBG_BIT) & 1} "
                 f"smc_fuse_dbg={(feat_ctrl >> SMC_FUSE_DBG_BIT) & 1} "
                 f"sep_dbg={feat_ctrl & 1} chiplet_dbg={(feat_ctrl >> 1) & 1} "
                 f"sip_dbg={(feat_ctrl >> SIP_DBG_BIT) & 1})"
             )
-            assert ok, f"CHK-FUSE-DFT-DIS FAIL: {fields} FEAT_CTRL=0x{feat_ctrl:016x}"
-            self.logger.info("CHK-FUSE-DFT-DIS PASS: %s", fields)
-        known = all(c[k] is not None for c in self._dft_ctl.values() for k in (0, 1))
-        if known and not self._dft_level_logged:
-            self._dft_level_logged = True
-            sep, smc = (self._dft_ctl[n] for n in _FUSE_DFT_PORTS)
-            self.logger.info(
-                "OBS-DTP-PORT-LEVEL sep_open=%d sep_closed=%d smc_open=%d smc_closed=%d",
-                sep[1][0],
-                sep[0][0],
-                smc[1][0],
-                smc[0][0],
+            assert got[name] == want[name], (
+                f"CHK-FUSE-DFT-DIS FAIL: {fields} FEAT_CTRL=0x{feat_ctrl:016x}"
             )
+            self.logger.info("CHK-FUSE-DFT-DIS PASS: %s", fields)
 
     async def _check_cell(
         self,
@@ -418,10 +397,8 @@ class sep_lcc_demote_feat_ctrl_matrix_test(sep_base_test):
 
     async def run_scenario(self) -> None:
         cfg = SepLccDemoteMatrixCfg(self.random_seed())
-        self._dft_ctl: dict[str, dict[int, tuple[int, str] | None]] = {
-            name: {0: None, 1: None} for name in _FUSE_DFT_PORTS
-        }
-        self._dft_level_logged = False
+        # Expected levels that the graded cells of each port reached.
+        self._dft_levels: dict[str, set[int]] = {name: set() for name in _FUSE_DFT_PORTS}
         self.logger.info("lcc demote matrix: %s", cfg.summary())
 
         sip0, sys0 = cfg.dis_zero
@@ -473,12 +450,15 @@ class sep_lcc_demote_feat_ctrl_matrix_test(sep_base_test):
         await self._check_lock(image, group=cfg.lock_group)
 
         missing = [
-            f"{name}:{'open' if k else 'closed'}"
-            for name, c in self._dft_ctl.items()
-            for k in (0, 1)
-            if c[k] is None
+            f"{name}:{'closed' if level else 'open'}"
+            for name, levels in self._dft_levels.items()
+            for level in (0, 1)
+            if level not in levels
         ]
         assert not missing, (
-            f"CHK-FUSE-DFT-DIS FAIL: the walk reached no cell of {', '.join(missing)}; "
-            "a class-relative check needs both classes of each port"
+            f"CTRL-MISSING FUSE-DFT-CLASSES: the walk graded no cell of {', '.join(missing)}"
+        )
+        self.logger.info(
+            "CTRL-FUSE-DFT-CLASSES PASS: the walk graded an open and a closed cell of %s",
+            ", ".join(_FUSE_DFT_PORTS),
         )

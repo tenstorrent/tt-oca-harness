@@ -11,12 +11,15 @@
 // named fields.
 //
 // Checks:
-//   CHK-RESET      : DMA config registers read their documented reset values
-//                    (named fields).
+//   CHK-RESET      : every DMA config register, the 11 words of INTR_SRC_ADDR
+//                    and of INTR_SRC_WR_VAL included, reads its documented reset
+//                    value (named fields).
 //   CHK-RANGE-REGWEN: an unconfigured range raises range_valid_error alone, and
-//                    a limit below the base raises base_limit_error alone; then a
-//                    full valid range is locked, one-way until reset, and a range
-//                    write is rejected.
+//                    a limit below the base raises base_limit_error alone, each
+//                    without STATUS.done and with STATUS.error=0 after its W1C;
+//                    then a full valid range is locked, one-way until reset, and
+//                    a base write is rejected: BASE, LIMIT and RANGE_VALID read
+//                    the locked values.
 //   CHK-CFG-REGWEN : the config lock engages while BUSY, so a config write does
 //                    not land: SRC_ADDR_LO does not read the written 0xDEADBEEF
 //                    or that value advanced by up to the transfer length
@@ -30,9 +33,8 @@
 //   CHK-CHUNK-DONE : the two-chunk WRAP copy of CHK-COPY-MODE raises
 //                    STATUS.chunk_done, without done or error, after its
 //                    non-final chunk, and a write of 1 to chunk_done reads back
-//                    0 before the next GO and before the first GO. The bit after
-//                    the final chunk is logged (INFO-CHUNK-DONE-FINAL): no text
-//                    states whether the chunk that ends the transfer raises it.
+//                    0 before the next GO and before the first GO. The final
+//                    chunk sets done and leaves chunk_done 0.
 //   CHK-WIDTH      : copy integrity for 1B/2B/4B transfer widths.
 //   CHK-DONE-RW1C  : STATUS.done observed -> W1C -> reads back 0 (polled status).
 //   CHK-ERR-OPCODE : an invalid opcode raises opcode_error alone and STATUS.error;
@@ -40,7 +42,9 @@
 //                    a subsequent good copy recovers.
 //   CHK-ERR-ADDR   : four misaligned descriptors each raise STATUS.error and
 //                    the ERROR_CODE bit of the misaligned side, no non-address
-//                    bit and no STATUS.done; a subsequent good copy recovers.
+//                    bit and no STATUS.done; TRANSFER_WIDTH reads the width of
+//                    the cell, and STATUS reads error=0 after each W1C; a
+//                    subsequent good copy recovers.
 //                    The other address bit is logged (INFO-ERR-ADDR-OTHER): the
 //                    source and destination differ in alignment, and no text
 //                    names the bit that the same-alignment rule raises.
@@ -154,7 +158,8 @@ static uint32_t dma_run(uint32_t src, uint32_t dst, uint32_t total, uint32_t chu
 // STATUS.chunk_done record of the last dma_run_chunked() call, graded by
 // chk_chunk_done(): the chunks that stopped with chunk_done and neither done nor
 // error, the STATUS reads after each write of 1 to chunk_done that still show the
-// bit, and the STATUS of the last of those reads and of the end of the transfer.
+// bit, the STATUS of the last of those reads, and STATUS read once more after the
+// poll that ended the transfer, before any write to it.
 static struct {
     uint32_t raised;
     uint32_t w1c_held;
@@ -236,7 +241,7 @@ static uint32_t dma_run_chunked(uint32_t src, uint32_t dst, uint32_t total, uint
         chunk_done_w1c(); // arm the next chunk
         initial = 0;
     }
-    chunk_obs.final_st = st;
+    chunk_obs.final_st = rd(SEP_TOP_SECURE_DMA_STATUS_BASE_ADDR);
     return st;
 }
 
@@ -273,6 +278,11 @@ static void clear_dst_words(uint32_t n, uint32_t sentinel) {
     (DMA_FRST(CONTROL, OPCODE) | DMA_FRST(CONTROL, HARDWARE_HANDSHAKE_ENABLE) | \
      DMA_FRST(CONTROL, DIGEST_SWAP) | DMA_FRST(CONTROL, INITIAL_TRANSFER) | \
      DMA_FRST(CONTROL, ABORT) | DMA_FRST(CONTROL, GO))
+#define DMA_ADDR_SPACE_ID_RESET \
+    (DMA_FRST(ADDR_SPACE_ID, SRC_ASID) | DMA_FRST(ADDR_SPACE_ID, DST_ASID))
+#define DMA_INTR_ENABLE_RESET \
+    (DMA_FRST(INTR_ENABLE, DMA_DONE) | DMA_FRST(INTR_ENABLE, DMA_CHUNK_DONE) | \
+     DMA_FRST(INTR_ENABLE, DMA_ERROR))
 #define DMA_SRC_CONFIG_RESET (DMA_FRST(SRC_CONFIG, INCREMENT) | DMA_FRST(SRC_CONFIG, WRAP))
 #define DMA_DST_CONFIG_RESET (DMA_FRST(DST_CONFIG, INCREMENT) | DMA_FRST(DST_CONFIG, WRAP))
 #define DMA_STATUS_RESET \
@@ -292,6 +302,11 @@ static void clear_dst_words(uint32_t n, uint32_t sentinel) {
     (SECURE_DMA__CONTROL__OPCODE_bm | SECURE_DMA__CONTROL__HARDWARE_HANDSHAKE_ENABLE_bm | \
      SECURE_DMA__CONTROL__DIGEST_SWAP_bm | SECURE_DMA__CONTROL__INITIAL_TRANSFER_bm | \
      SECURE_DMA__CONTROL__ABORT_bm | SECURE_DMA__CONTROL__GO_bm)
+#define DMA_ADDR_SPACE_ID_FIELDS \
+    (SECURE_DMA__ADDR_SPACE_ID__SRC_ASID_bm | SECURE_DMA__ADDR_SPACE_ID__DST_ASID_bm)
+#define DMA_INTR_ENABLE_FIELDS \
+    (SECURE_DMA__INTR_ENABLE__DMA_DONE_bm | SECURE_DMA__INTR_ENABLE__DMA_CHUNK_DONE_bm | \
+     SECURE_DMA__INTR_ENABLE__DMA_ERROR_bm)
 #define DMA_SRC_CONFIG_FIELDS \
     (SECURE_DMA__SRC_CONFIG__INCREMENT_bm | SECURE_DMA__SRC_CONFIG__WRAP_bm)
 #define DMA_DST_CONFIG_FIELDS \
@@ -300,6 +315,25 @@ static void clear_dst_words(uint32_t n, uint32_t sentinel) {
     (SECURE_DMA__STATUS__BUSY_bm | SECURE_DMA__STATUS__DONE_bm | SECURE_DMA__STATUS__ABORTED_bm | \
      SECURE_DMA__STATUS__ERROR_bm | SECURE_DMA__STATUS__SHA2_DIGEST_VALID_bm | \
      SECURE_DMA__STATUS__CHUNK_DONE_bm)
+
+// Compare the named fields of one register with its reset value; returns 1 on a mismatch.
+static int chk_reset_reg(const char *name, uint32_t addr, uint32_t exp, uint32_t fields) {
+    uint32_t raw = rd(addr);
+    uint32_t got = raw & fields;
+    if (got == exp) {
+        return 0;
+    }
+    sep_mbx_puts("FAIL: CHK-RESET ");
+    sep_mbx_puts(name);
+    sep_mbx_puts(" at ");
+    sep_mbx_puthex(addr);
+    sep_mbx_puts(" got ");
+    sep_mbx_puthex(got);
+    sep_mbx_puts(" exp ");
+    sep_mbx_puthex(exp);
+    sep_mbx_putc('\n');
+    return 1;
+}
 
 static int chk_reset(void) {
     int e = 0;
@@ -310,9 +344,8 @@ static int chk_reset(void) {
         uint32_t fields;
     } regs[] = {
         // Single-field registers use the generated field reset and mask.
-        // Multi-field CONTROL / SRC_CONFIG / DST_CONFIG / STATUS / ERROR_CODE
-        // have only per-field resets, so the expectation is their OR
-        // (DMA_*_RESET above) over the named fields (DMA_*_FIELDS).
+        // Multi-field registers have only per-field resets, so the expectation
+        // is their OR (DMA_*_RESET above) over the named fields (DMA_*_FIELDS).
         {"TRANSFER_WIDTH", SEP_TOP_SECURE_DMA_TRANSFER_WIDTH_BASE_ADDR,
          SECURE_DMA__TRANSFER_WIDTH__TRANSACTION_WIDTH_reset,
          SECURE_DMA__TRANSFER_WIDTH__TRANSACTION_WIDTH_bm},
@@ -334,28 +367,50 @@ static int chk_reset(void) {
          SECURE_DMA__SRC_ADDR_LO__SRC_ADDR_LO_reset, SECURE_DMA__SRC_ADDR_LO__SRC_ADDR_LO_bm},
         {"DST_ADDR_LO", SEP_TOP_SECURE_DMA_DST_ADDR_LO_BASE_ADDR,
          SECURE_DMA__DST_ADDR_LO__DST_ADDR_LO_reset, SECURE_DMA__DST_ADDR_LO__DST_ADDR_LO_bm},
+        {"SRC_ADDR_HI", SEP_TOP_SECURE_DMA_SRC_ADDR_HI_BASE_ADDR,
+         SECURE_DMA__SRC_ADDR_HI__SRC_ADDR_HI_reset, SECURE_DMA__SRC_ADDR_HI__SRC_ADDR_HI_bm},
+        {"DST_ADDR_HI", SEP_TOP_SECURE_DMA_DST_ADDR_HI_BASE_ADDR,
+         SECURE_DMA__DST_ADDR_HI__DST_ADDR_HI_reset, SECURE_DMA__DST_ADDR_HI__DST_ADDR_HI_bm},
+        {"ADDR_SPACE_ID", SEP_TOP_SECURE_DMA_ADDR_SPACE_ID_BASE_ADDR, DMA_ADDR_SPACE_ID_RESET,
+         DMA_ADDR_SPACE_ID_FIELDS},
+        {"ENABLED_MEMORY_RANGE_BASE", SEP_TOP_SECURE_DMA_ENABLED_MEMORY_RANGE_BASE_BASE_ADDR,
+         SECURE_DMA__ENABLED_MEMORY_RANGE_BASE__BASE_reset,
+         SECURE_DMA__ENABLED_MEMORY_RANGE_BASE__BASE_bm},
+        {"ENABLED_MEMORY_RANGE_LIMIT", SEP_TOP_SECURE_DMA_ENABLED_MEMORY_RANGE_LIMIT_BASE_ADDR,
+         SECURE_DMA__ENABLED_MEMORY_RANGE_LIMIT__LIMIT_reset,
+         SECURE_DMA__ENABLED_MEMORY_RANGE_LIMIT__LIMIT_bm},
+        {"INTR_ENABLE", SEP_TOP_SECURE_DMA_INTR_ENABLE_BASE_ADDR, DMA_INTR_ENABLE_RESET,
+         DMA_INTR_ENABLE_FIELDS},
+        {"HANDSHAKE_INTR_ENABLE", SEP_TOP_SECURE_DMA_HANDSHAKE_INTR_ENABLE_BASE_ADDR,
+         SECURE_DMA__HANDSHAKE_INTR_ENABLE__MASK_reset, SECURE_DMA__HANDSHAKE_INTR_ENABLE__MASK_bm},
+        {"CLEAR_INTR_SRC", SEP_TOP_SECURE_DMA_CLEAR_INTR_SRC_BASE_ADDR,
+         SECURE_DMA__CLEAR_INTR_SRC__SOURCE_reset, SECURE_DMA__CLEAR_INTR_SRC__SOURCE_bm},
+        {"CLEAR_INTR_BUS", SEP_TOP_SECURE_DMA_CLEAR_INTR_BUS_BASE_ADDR,
+         SECURE_DMA__CLEAR_INTR_BUS__BUS_reset, SECURE_DMA__CLEAR_INTR_BUS__BUS_bm},
         {"TOTAL_DATA_SIZE", SEP_TOP_SECURE_DMA_TOTAL_DATA_SIZE_BASE_ADDR,
          SECURE_DMA__TOTAL_DATA_SIZE__DATA_SIZE_reset, SECURE_DMA__TOTAL_DATA_SIZE__DATA_SIZE_bm},
         {"CHUNK_DATA_SIZE", SEP_TOP_SECURE_DMA_CHUNK_DATA_SIZE_BASE_ADDR,
          SECURE_DMA__CHUNK_DATA_SIZE__DATA_SIZE_reset, SECURE_DMA__CHUNK_DATA_SIZE__DATA_SIZE_bm},
     };
-    for (unsigned i = 0; i < sizeof(regs) / sizeof(regs[0]); i++) {
-        uint32_t raw = rd(regs[i].addr);
-        uint32_t got = raw & regs[i].fields;
-        if (got != regs[i].exp) {
-            sep_mbx_puts("FAIL: CHK-RESET ");
-            sep_mbx_puts(regs[i].name);
-            sep_mbx_puts(" got ");
-            sep_mbx_puthex(got);
-            sep_mbx_puts(" exp ");
-            sep_mbx_puthex(regs[i].exp);
-            sep_mbx_putc('\n');
-            e++;
-        }
+    const uint32_t nregs = (uint32_t)(sizeof(regs) / sizeof(regs[0]));
+    for (uint32_t i = 0; i < nregs; i++) {
+        e += chk_reset_reg(regs[i].name, regs[i].addr, regs[i].exp, regs[i].fields);
+    }
+    for (uint32_t i = 0; i < SEP_TOP_SECURE_DMA_INTR_SRC_ADDR_0_NUM; i++) {
+        e += chk_reset_reg("INTR_SRC_ADDR", SEP_TOP_SECURE_DMA_INTR_SRC_ADDR_0_BASE_ADDR(i),
+                           SECURE_DMA__INTR_SRC_ADDR_0__ADDR_0_reset,
+                           SECURE_DMA__INTR_SRC_ADDR_0__ADDR_0_bm);
+    }
+    for (uint32_t i = 0; i < SEP_TOP_SECURE_DMA_INTR_SRC_WR_VAL_0_NUM; i++) {
+        e += chk_reset_reg("INTR_SRC_WR_VAL", SEP_TOP_SECURE_DMA_INTR_SRC_WR_VAL_0_BASE_ADDR(i),
+                           SECURE_DMA__INTR_SRC_WR_VAL_0__WR_VAL_0_reset,
+                           SECURE_DMA__INTR_SRC_WR_VAL_0__WR_VAL_0_bm);
     }
     if (!e) {
-        sep_mbx_puts("CHK-RESET PASS: DMA config registers, named fields at documented reset "
-                     "values\n");
+        sep_mbx_puts("CHK-RESET PASS: ");
+        sep_mbx_puthex(nregs + SEP_TOP_SECURE_DMA_INTR_SRC_ADDR_0_NUM +
+                       SEP_TOP_SECURE_DMA_INTR_SRC_WR_VAL_0_NUM);
+        sep_mbx_puts(" DMA config register words, named fields at documented reset values\n");
     }
     return e;
 }
@@ -455,7 +510,12 @@ static int chk_range_regwen(void) {
         sep_mbx_puts(")\n");
         e++;
     }
-    wr(SEP_TOP_SECURE_DMA_STATUS_BASE_ADDR, STATUS_RW1C); // clear the error
+    // A refused start completes no transfer.
+    if (st & SECURE_DMA__STATUS__DONE_bm) {
+        sep_mbx_puts("FAIL: CHK-RANGE-REGWEN RANGE_VALID=0 set STATUS.done\n");
+        e++;
+    }
+    const uint32_t w1c_valid = error_w1c("CHK-RANGE-REGWEN RANGE_VALID=0", &e);
 
     // (a2) An inverted range: limit below base raises base_limit_error. This has
     // to run here, while the range registers are still writable -- RANGE_REGWEN
@@ -485,7 +545,7 @@ static int chk_range_regwen(void) {
         sep_mbx_puts("FAIL: CHK-RANGE-REGWEN inverted range set STATUS.done\n");
         e++;
     }
-    wr(SEP_TOP_SECURE_DMA_STATUS_BASE_ADDR, STATUS_RW1C);
+    const uint32_t w1c_inverted = error_w1c("CHK-RANGE-REGWEN inverted range", &e);
 
     // (b) Program a full valid range, then lock it via RANGE_REGWEN rw0c.
     // Positive control first: write a NON-reset value and prove it lands. Otherwise the
@@ -506,15 +566,37 @@ static int chk_range_regwen(void) {
     }
     // (c) A range-register write must now be rejected (one-way until reset).
     wr(SEP_TOP_SECURE_DMA_ENABLED_MEMORY_RANGE_BASE_BASE_ADDR, 0xCAFE0000u);
-    if (rd(SEP_TOP_SECURE_DMA_ENABLED_MEMORY_RANGE_BASE_BASE_ADDR) != 0x0u) {
-        sep_mbx_puts("FAIL: CHK-RANGE-REGWEN range write not rejected after lock\n");
+    // The testbench finds this write and the BASE read after it on the LSU bus
+    // (CTRL-DMA-REFUSED-WR). The other two reads show that the whole range is
+    // the locked one, not a value left from the inverted range above.
+    const uint32_t base = rd(SEP_TOP_SECURE_DMA_ENABLED_MEMORY_RANGE_BASE_BASE_ADDR);
+    const uint32_t limit = rd(SEP_TOP_SECURE_DMA_ENABLED_MEMORY_RANGE_LIMIT_BASE_ADDR);
+    const uint32_t valid =
+        rd(SEP_TOP_SECURE_DMA_RANGE_VALID_BASE_ADDR) & SECURE_DMA__RANGE_VALID__RANGE_VALID_bm;
+    if (base != 0x0u || limit != 0xFFFFFFFFu || valid != 0x1u) {
+        sep_mbx_puts("FAIL: CHK-RANGE-REGWEN locked range got BASE ");
+        sep_mbx_puthex(base);
+        sep_mbx_puts(" LIMIT ");
+        sep_mbx_puthex(limit);
+        sep_mbx_puts(" RANGE_VALID ");
+        sep_mbx_puthex(valid);
+        sep_mbx_puts(" exp 0x00000000 0xffffffff 0x00000001\n");
         e++;
     }
     if (!e) {
         sep_mbx_puts("CHK-RANGE-REGWEN PASS: RANGE_VALID=0 raised range_valid_error "
-                     "exclusively, "
-                     "limit-below-base raised base_limit_error exclusively with no "
-                     "STATUS.done, full range locked rw0c (range write rejected)\n");
+                     "exclusively, limit-below-base raised base_limit_error exclusively, "
+                     "both with no STATUS.done, STATUS after W1C ");
+        sep_mbx_puthex(w1c_valid);
+        sep_mbx_putc(' ');
+        sep_mbx_puthex(w1c_inverted);
+        sep_mbx_puts(" (error=0); locked rw0c, after a refused BASE write BASE ");
+        sep_mbx_puthex(base);
+        sep_mbx_puts(" LIMIT ");
+        sep_mbx_puthex(limit);
+        sep_mbx_puts(" RANGE_VALID ");
+        sep_mbx_puthex(valid);
+        sep_mbx_putc('\n');
     }
     return e;
 }
@@ -580,7 +662,9 @@ static int run_mode(const char *tag, uint32_t total, uint32_t chunk, uint32_t sr
 // "Transfer of a single chunk is complete. Only raised for multi-chunk
 // memory-to-memory transfers.", onwrite = woclr. Each of the nchunks - 1
 // non-final chunks stops with chunk_done and neither done nor error, and each
-// write of 1 to chunk_done reads back 0.
+// write of 1 to chunk_done reads back 0. The final chunk stops with done and
+// without chunk_done: "The chunk that completes TOTAL_DATA_SIZE sets STATUS.DONE
+// instead of STATUS.CHUNK_DONE" (doc/programmer/src/sep-programming.adoc:782-783).
 static int chk_chunk_done(uint32_t nchunks) {
     int e = 0;
     if (chunk_obs.raised != nchunks - 1u) {
@@ -601,17 +685,22 @@ static int chk_chunk_done(uint32_t nchunks) {
         sep_mbx_putc('\n');
         e++;
     }
-    sep_mbx_puts("INFO-CHUNK-DONE-FINAL chunk_done=");
-    sep_mbx_puthex((chunk_obs.final_st & SECURE_DMA__STATUS__CHUNK_DONE_bm) ? 1u : 0u);
-    sep_mbx_puts(" final_status=");
-    sep_mbx_puthex(chunk_obs.final_st);
-    sep_mbx_putc('\n');
+    if ((chunk_obs.final_st & (SECURE_DMA__STATUS__DONE_bm | SECURE_DMA__STATUS__CHUNK_DONE_bm)) !=
+        SECURE_DMA__STATUS__DONE_bm) {
+        sep_mbx_puts("FAIL: CHK-CHUNK-DONE final chunk did not set done alone, status ");
+        sep_mbx_puthex(chunk_obs.final_st);
+        sep_mbx_putc('\n');
+        e++;
+    }
     if (!e) {
         sep_mbx_puts("CHK-CHUNK-DONE PASS: chunk_done on ");
         sep_mbx_puthex(chunk_obs.raised);
         sep_mbx_puts(" of ");
         sep_mbx_puthex(nchunks);
-        sep_mbx_puts(" chunks without done or error; each write of 1 reads back 0\n");
+        sep_mbx_puts(" chunks without done or error; each write of 1 reads back 0; "
+                     "final chunk done=1 chunk_done=0, status ");
+        sep_mbx_puthex(chunk_obs.final_st);
+        sep_mbx_putc('\n');
     }
     return e;
 }
@@ -773,12 +862,17 @@ static int chk_err_addr(void) {
     };
     const uint32_t ncells = (uint32_t)(sizeof(cells) / sizeof(cells[0]));
     const uint32_t nwords = copy_bytes / 4u;
+    uint32_t w1c_st[sizeof(cells) / sizeof(cells[0])];
 
     for (uint32_t c = 0; c < ncells; c++) {
         uint32_t st = dma_run(cells[c].src, cells[c].dst, copy_bytes, copy_bytes, cells[c].width,
                               SECURE_DMA__SRC_CONFIG__INCREMENT_bm,
                               SECURE_DMA__DST_CONFIG__INCREMENT_bm, SEP_DMA_OPCODE_COPY);
         uint32_t err = rd_err();
+        // An odd address is misaligned at 4B too, so only the readback shows that
+        // a 2B cell ran at 2B.
+        uint32_t width = rd(SEP_TOP_SECURE_DMA_TRANSFER_WIDTH_BASE_ADDR) &
+                         SECURE_DMA__TRANSFER_WIDTH__TRANSACTION_WIDTH_bm;
         uint32_t other = DMA_ADDR_ERR_BITS & ~cells[c].want;
         sep_mbx_puts("INFO-ERR-ADDR-OTHER LOG cell=");
         sep_mbx_puthex(c);
@@ -788,7 +882,19 @@ static int chk_err_addr(void) {
         sep_mbx_puthex(err);
         sep_mbx_puts(" other_bit=");
         sep_mbx_putc((err & other) ? '1' : '0');
+        sep_mbx_puts(" width=");
+        sep_mbx_puthex(width);
         sep_mbx_putc('\n');
+        if (width != cells[c].width) {
+            sep_mbx_puts("FAIL: CHK-ERR-ADDR ");
+            sep_mbx_puts(cells[c].name);
+            sep_mbx_puts(" TRANSFER_WIDTH readback ");
+            sep_mbx_puthex(width);
+            sep_mbx_puts(" != written ");
+            sep_mbx_puthex(cells[c].width);
+            sep_mbx_putc('\n');
+            e++;
+        }
         if (!(st & SECURE_DMA__STATUS__ERROR_bm) || !(err & cells[c].want) ||
             (err & ~DMA_ADDR_ERR_BITS)) {
             sep_mbx_puts("FAIL: CHK-ERR-ADDR ");
@@ -808,7 +914,7 @@ static int chk_err_addr(void) {
             sep_mbx_puts(" set STATUS.done on a refused transfer\n");
             e++;
         }
-        wr(SEP_TOP_SECURE_DMA_STATUS_BASE_ADDR, STATUS_RW1C);
+        w1c_st[c] = error_w1c("CHK-ERR-ADDR", &e);
     }
 
     // Prove the engine still copies after the refusals. The range registers are
@@ -839,9 +945,14 @@ static int chk_err_addr(void) {
     if (!e) {
         sep_mbx_puts("CHK-ERR-ADDR PASS: 4 misaligned descriptors, covering the "
                      "source and destination alignment checks at both 4-byte and "
-                     "2-byte width, each set STATUS.error and the ERROR_CODE bit of "
-                     "the misaligned side with no non-address bit, none set "
-                     "STATUS.done, and the engine copied correctly afterwards\n");
+                     "2-byte width (TRANSFER_WIDTH read back per cell), each set "
+                     "STATUS.error and the ERROR_CODE bit of the misaligned side with "
+                     "no non-address bit, none set STATUS.done, STATUS after W1C");
+        for (uint32_t c = 0; c < ncells; c++) {
+            sep_mbx_putc(' ');
+            sep_mbx_puthex(w1c_st[c]);
+        }
+        sep_mbx_puts(" (error=0), and the engine copied correctly afterwards\n");
     }
     return e;
 }
@@ -1046,7 +1157,8 @@ static int chk_host_fabric(void) {
     // through host_path_err (hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl),
     // not a response code: the local crossbar has no path from the DMA to the DMA
     // CSR port, and no spec sentence states the response to such a request. The
-    // host logs it (INFO-DMA-PAST-EXTENT-RESP).
+    // host requires a non-OKAY B of this write (CHK-HOSTFABRIC-BRESP) and logs its
+    // code (INFO-DMA-PAST-EXTENT-RESP).
     const uint32_t dead = SEP_TOP_SECURE_DMA_BASE_ADDR + SEP_TOP_SECURE_DMA_SIZE;
 
     uint32_t bus = rd(status_addr);

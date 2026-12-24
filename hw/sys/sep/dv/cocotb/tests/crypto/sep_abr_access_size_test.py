@@ -24,7 +24,9 @@ interface (``abr_ahb_slv_sif``) zero-extends a narrow write, so a partial write
 that got through would overwrite the rest of the register. Every refused write
 therefore targets a register primed with a value that has a set bit in every
 byte it holds, and writes the complement: a write that lands on any byte
-changes the readback.
+changes the readback. ``CTRL-ABR-SIZE-WSTRB`` samples WSTRB at the ``s_axi`` W
+handshake of every write of the size, unpopulated-offset, in-extent hole and
+``MLDSA_NAME0`` legs and requires one beat with the strobe the leg names.
 
 Narrow reads, and 64-bit reads at addr[2]=1, are graded on the whole 64-bit R
 beat that ``AbrBusWatch`` records on the ``s_axi`` pins as well as through the
@@ -69,9 +71,10 @@ there must leave every graded register unchanged.
 of the leaf: "ABR never drives ``hresp`` to error" (``adams_bridge.adoc``
 lines 104-105), so the bench count of clocks with ``hresp`` not 0 (high,
 X or Z; ``abr_ahb_err_count_o``) does not move across any access, the refused ones
-included. Control ``CTRL-ABR-AHB-TAP``: each full-word access with an OKAY
-response at a word that an ABR register or memory window owns raises the
-bench transfer count (``abr_ahb_xfer_count_o``) by at least 1, so the tap
+included, and holds at the end of the leaf the value it had after the bring-up, so
+a clock between two accesses counts too. Control ``CTRL-ABR-AHB-TAP``: each
+full-word access with an OKAY response at a word that an ABR register or memory
+window owns raises the bench transfer count (``abr_ahb_xfer_count_o``) by at least 1, so the tap
 watches a live bus. ``INFO-ABR-AHB-RESP`` logs, per access, the transfer count
 and the wait clocks (``abr_ahb_wait_count_o``) it added: no text states the
 wait states of an ABR access.
@@ -106,12 +109,12 @@ AxSIZE=2 from the SMN inbound master (``m_axi``, through an inbound filter
 entry opened over the ABR aperture), with seeded AWUSER, WUSER, AWREGION,
 AWQOS, AWPROT[2] and [0] (NS kept) and AWCACHE (modifiable kept), the second
 write carrying the complement of every drawn bit. The CPU LSU issues only the
-AxCACHE and AxREGION values ``cpu.adoc`` lines 121-125 list (AxCACHE by the
+AxCACHE and AxREGION values ``cpu.adoc`` lines 123-127 list (AxCACHE by the
 ``mrac`` side-effect bit, AxREGION from the address), so the system side is the
 master that can send these values. The inbound filter matches only NS and the
 source ID (``hw/sys/sep/doc/fabric.adoc`` lines 256-257), the filters ignore
 AxUSER[11:4] and WUSER carries no defined attribute
-(``doc/integrator/src/smu-composition.adoc`` lines 212-215),
+(``doc/integrator/src/smu-composition.adoc`` lines 237-240),
 ``[[abr-access-size]]`` states no attribute condition on a 32-bit write (line
 67), and the register block applies no permission check (lines 90-91), so
 each write answers OKAY and the register (``sw = rw``) reads back the value
@@ -140,19 +143,20 @@ ML-DSA or ML-KEM operation. ``CTRL-ABR-WRSTALL-PAIR`` proves on the ``s_axi``
 pins that the write's AW was accepted before the read's R beat, and on the
 bench AHB counter that both reached ``abr_top``. ``INFO-ABR-WRSTALL`` logs the
 read data of each pair and its wait clocks against those of the same read and
-write issued alone; CHK-ABR-CRW-READ of ``sep_abr_concurrent_rw_test`` grades the
-read data of concurrent accesses on registers with known values.
+write issued alone. No check grades these values. A related check,
+CHK-ABR-CRW-READ of ``sep_abr_concurrent_rw_test``, grades the read data of
+concurrent accesses on registers with known values.
 
 ``CHK-ABR-WRAP-RD`` / ``-WR`` send a 2-beat WRAP burst at AxSIZE=2 to the
 ``global_intr_en_r`` / ``error_intr_en_r`` granule from the SMN inbound master
 (``m_axi``), the one master that may issue bursts (``hw/sys/sep/doc/fabric.adoc``
 lines 38-39), through an inbound filter entry with ``allow_burst`` set (lines
-261-262). ``CTRL-ABR-WRAP-ALLOW`` reads the entry's ``FILTER_CONFIG`` back and
+265-267). ``CTRL-ABR-WRAP-ALLOW`` reads the entry's ``FILTER_CONFIG`` back and
 requires ``allow_burst`` set before the bursts: a burst no entry admits gets
 DECERR from the filter (``hw/ip/axi_filter/doc/index.adoc`` lines 63, 148-153).
 The ``sep_crypto`` demux answers an access whose AxLEN is non-zero with DECERR
 on every beat and no beat reaches an accelerator (``crypto.adoc`` lines
-173-179, ``adams_bridge.adoc`` lines 105-110). The read must return two R beats,
+178-181, ``adams_bridge.adoc`` lines 105-110). The read must return two R beats,
 each DECERR, RLAST on the second; the write one DECERR B. No AHB transfer may
 reach ``abr_top`` across either burst, and the write, which carries the
 complement of both registers, must leave both unchanged. A single-beat read of
@@ -163,10 +167,13 @@ each burst's ``m_axi`` handshake with the issued shape, and the W beat count of
 the write, before the check that grades the burst, and requires AxBURST INCR
 and AxLEN 0 on each single-beat access before the check that uses it. The register reads of this leg
 use ``s_axi`` with the LSU attributes ``cpu.adoc`` states for a side-effect
-region: AxPROT ``0b001`` (lines 83-92), AxCACHE ``0b0000`` and AxREGION
-address[31:28] (lines 120-123), and ``SepSourceId`` in AxUSER (lines 48-49).
+region: AxPROT ``0b001`` (lines 86-95), AxCACHE ``0b0000`` and AxREGION
+address[31:28] (lines 123-127), and ``SepSourceId`` in AxUSER (lines 48-49).
 WUSER carries ``SepSourceId`` as bench shaping: it has no defined attribute
-(``doc/integrator/src/smu-composition.adoc`` lines 213-215).
+(``doc/integrator/src/smu-composition.adoc`` lines 237-240). ``CTRL-ABR-LSU-AX``
+samples AxADDR, AxSIZE, AxUSER, AxPROT, AxCACHE and AxREGION at the ``s_axi``
+handshake of each of these accesses, reads and writes, and requires the issued
+values.
 
 ``CHK-ABR-KV-FIELD-WR`` writes, at AxSIZE=2 on ``s_axi`` with the same LSU
 attributes and the enable bit 0,
@@ -314,6 +321,8 @@ CACHE_DRAWN = 0b1111 & ~CACHE_MODIFIABLE
 PROT_DRAWN = 0b101
 # AW fields CTRL-ABR-SIDEBAND-AW compares at the m_axi handshake.
 SIDEBAND_AW = ("user", "region", "qos", "prot", "cache", "lock")
+# LSU attributes CTRL-ABR-LSU-AX compares at the s_axi handshake.
+LSU_AX = ("user", "prot", "cache", "region")
 # Clocks between issuing the read and the write of one CHK-ABR-WRSTALL pair.
 WRSTALL_GAPS = (0, 1, 2, 3)
 # Memory windows of the CHK-ABR-WRSTALL pairs: the read target and the two
@@ -610,6 +619,23 @@ async def _capture_axsize(channel: str) -> int:
             return int(size.value)
 
 
+async def _capture_wstrb() -> list[str]:
+    """WSTRB on the ``s_axi`` DUT port at each W handshake, up to the beat with WLAST set.
+
+    One bit string per beat, so a strobe bit that is X or Z stays visible.
+    """
+    dut = cocotb.top
+    valid, ready = dut.s_axi_wvalid, dut.s_axi_wready
+    beats: list[str] = []
+    while True:
+        await RisingEdge(dut.clk_i)
+        await ReadOnly()
+        if valid.value == 1 and ready.value == 1:
+            beats.append(str(dut.s_axi_wstrb.value))
+            if dut.s_axi_wlast.value != 0:
+                return beats
+
+
 @pyuvm.test()
 class sep_abr_access_size_test(sep_base_test):
     """ABR 64-bit, narrow and partial-strobe accesses follow [[abr-access-size]]."""
@@ -767,9 +793,11 @@ class sep_abr_access_size_test(sep_base_test):
         self, addr: int, data: int, nbytes: int = 4, size: int = 2, *, expect: int = RESP_OKAY
     ) -> AbrAccess:
         ax = cocotb.start_soon(_capture_axsize("aw")) if size == 3 else None
+        w_task = cocotb.start_soon(_capture_wstrb())
         acc = await self._one(AbrAccess(BUS, "wr", addr, nbytes, size, wdata=data), expect)
         self._check_axsize(ax, "aw", size, acc)
-        self.logger.info("INFO-ABR-SIZE %s strb=0x%02x", acc.describe(), _strobe(addr, nbytes))
+        self._check_wstrb(w_task, acc)
+        self.logger.info("INFO-ABR-SIZE %s", acc.describe())
         return acc
 
     def _check_axsize(self, task, channel: str, size: int, acc: AbrAccess) -> None:
@@ -789,6 +817,31 @@ class sep_abr_access_size_test(sep_base_test):
                 f"CTRL-MISSING ABR-SIZE-AX: {channel} {acc.describe()} issued AxSIZE={size}, "
                 f"s_axi_{channel}size at the handshake was {seen}"
             )
+
+    def _check_wstrb(self, task, acc: AbrAccess) -> None:
+        """CTRL-ABR-SIZE-WSTRB: the write is one W beat with the strobe of its address and length."""
+        want = f"{_strobe(acc.addr, acc.nbytes):08b}"
+        seen = take_handshake(task)
+        line = f"{acc.describe()} wstrb={want} port_wstrb={seen}"
+        if seen != [want]:
+            raise AssertionError(
+                f"CTRL-MISSING ABR-SIZE-WSTRB: {line}, expected one s_axi W beat with wstrb={want}"
+            )
+        self.logger.info("CTRL-ABR-SIZE-WSTRB seen: %s", line)
+
+    def _check_lsu_ax(self, task, channel: str, acc: AbrAccess, sb: dict[str, int]) -> None:
+        """CTRL-ABR-LSU-AX: the ``s_axi`` handshake carried the LSU attributes of ``sb``."""
+        want = {"addr": acc.addr, "size": acc.size, **{f: sb[f] for f in LSU_AX}}
+        hs = take_handshake(task)
+        seen = None if hs is None else {f: hs[f] for f in want}
+
+        def text(v: dict[str, int] | None) -> str:
+            return "none" if v is None else ",".join(f"{k}=0x{x:x}" for k, x in v.items())
+
+        line = f"{acc.op} {channel} port[{text(seen)}] issued[{text(want)}]"
+        if seen != want:
+            raise AssertionError(f"CTRL-MISSING ABR-LSU-AX: {line}")
+        self.logger.info("CTRL-ABR-LSU-AX seen: %s", line)
 
     async def _rd_beat(
         self, addr: int, nbytes: int, size: int, *, expect: int = RESP_OKAY
@@ -828,6 +881,7 @@ class sep_abr_access_size_test(sep_base_test):
         cfg = SepAbrAccessSizeCfg(self.random_seed())
         self.logger.info("abr access size: %s", cfg.summary())
         await self.bring_up_no_cpu()
+        err_start = self._ahb_counts()[2]
         self._ahb_accesses = 0
         self._ahb_live = 0
         self.abr = SepAbrBus(self)
@@ -887,10 +941,16 @@ class sep_abr_access_size_test(sep_base_test):
             "CTRL-ABR-AHB-TAP seen: %d full-word accesses each raised the transfer count",
             self._ahb_live,
         )
-        self.logger.info(
-            "CHK-ABR-AHB-HRESP PASS: %d accesses, the hresp error count did not move",
-            self._ahb_accesses,
-        )
+        # The count from right after the bring-up, so a clock between two
+        # accesses is graded as well as the clocks of each access.
+        err_end = self._ahb_counts()[2]
+        line = f"accesses={self._ahb_accesses} hresp_err_count start={err_start} end={err_end}"
+        if err_end != err_start:
+            raise AssertionError(
+                f"CHK-ABR-AHB-HRESP FAIL: {line}, expected end equal to start (ABR never drives "
+                "hresp to error)"
+            )
+        self.logger.info("CHK-ABR-AHB-HRESP PASS: %s", line)
 
     async def _reads(self, cfg: SepAbrAccessSizeCfg) -> None:
         # --- CHK-ABR-SIZE-RD32 ------------------------------------------------
@@ -1035,10 +1095,10 @@ class sep_abr_access_size_test(sep_base_test):
         )
         cnt = await self._word(ERROR_COUNT, chk="CHK-ABR-SIZE-WR64-FULL")
         wide = await self._rd(ERROR_COUNT.addr, nbytes=8, size=3)
-        assert acc.resp == RESP_OKAY and cnt == cfg.count_prime and wide.data == cnt, (
+        assert acc.resp == wide.resp == RESP_OKAY and cnt == cfg.count_prime and wide.data == cnt, (
             f"CHK-ABR-SIZE-WR64-FULL FAIL: 64-bit write of 0x{cfg.count_prime:08x} to "
             f"{ERROR_COUNT.name} answered {acc.resp_name}; counter reads 0x{cnt:08x}, "
-            f"64-bit read 0x{wide.data:016x}"
+            f"64-bit read {wide.resp_name} 0x{wide.data:016x}, expected OKAY on both"
         )
         self.logger.info(
             "CHK-ABR-SIZE-WR64-FULL PASS: a full-strobe 64-bit write lands both words of "
@@ -1089,10 +1149,11 @@ class sep_abr_access_size_test(sep_base_test):
             f"CHK-ABR-SIZE-WR32-HI FAIL: AxSIZE=2 WSTRB=0xF0 write at 0x{hi_reg.addr:08x} "
             f"answered {acc.resp_name}; pair reads lo=0x{pair[0]:x} hi=0x{pair[1]:x}"
         )
-        await self._wr(hi_reg.addr, 0, nbytes=4, size=2)
+        clear = await self._wr(hi_reg.addr, 0, nbytes=4, size=2)
         pair = await self._pair(chk="CHK-ABR-SIZE-WR32-HI")
-        assert pair == (lo_reg.mask, 0), (
-            f"CHK-ABR-SIZE-WR32-HI FAIL: clearing {hi_reg.name} left pair {pair}"
+        assert clear.resp == RESP_OKAY and pair == (lo_reg.mask, 0), (
+            f"CHK-ABR-SIZE-WR32-HI FAIL: clearing {hi_reg.name} answered {clear.resp_name}, "
+            f"expected OKAY, and left pair {pair}, expected ({lo_reg.mask}, 0)"
         )
         self.logger.info(
             "CHK-ABR-SIZE-WR32-HI PASS: AxSIZE=2 writes at addr[2]=1 (WSTRB=0xF0) set and "
@@ -1509,7 +1570,7 @@ class sep_abr_access_size_test(sep_base_test):
         # The inbound filter matches only NS and the source ID
         # (hw/sys/sep/doc/fabric.adoc:255-257), the filters ignore AxUSER[11:4]
         # and WUSER carries no defined attribute
-        # (doc/integrator/src/smu-composition.adoc:212-215).
+        # (doc/integrator/src/smu-composition.adoc:237-240).
         # adams_bridge.adoc:67 (a 32-bit access writes one register) and
         # :90-91 (no permission check) state no attribute condition; the
         # counter is sw = rw over 32 bits (abr_reg.rdl intr_count_t, lines
@@ -1681,7 +1742,7 @@ class sep_abr_access_size_test(sep_base_test):
             2 * n,
             max(WRSTALL_GAPS),
         )
-        self.logger.info("INFO-ABR-WRSTALL: %s chk=CHK-ABR-CRW-READ", " | ".join(pairs))
+        self.logger.info("INFO-ABR-WRSTALL: %s", " | ".join(pairs))
 
     def _grade_wrstall(self, acc: AbrAccess, err_clocks: int) -> None:
         """CHK-ABR-WRSTALL-RD / -WR on one access, and CHK-ABR-AHB-HRESP on its window.
@@ -1713,11 +1774,12 @@ class sep_abr_access_size_test(sep_base_test):
     ) -> AbrAccess:
         """One access through the SEP sequencer of ``acc.bus``; ``burst`` None keeps INCR.
 
-        On s_axi it carries the LSU attributes cpu.adoc states for a side-effect
+        On s_axi it carries, and CTRL-ABR-LSU-AX checks at the handshake, the
+        LSU attributes cpu.adoc states for a side-effect
         region (``lsu_attrs``): AxPROT 0b001 (cpu.adoc:86-95), AxCACHE 0b0000 and
-        AxREGION = address[31:28] (:122-125), and SepSourceId in AxUSER (:48-49).
+        AxREGION = address[31:28] (:123-127), and SepSourceId in AxUSER (:48-49).
         WUSER carries SepSourceId as bench shaping: it has no defined attribute
-        (doc/integrator/src/smu-composition.adoc:213-215). On m_axi it carries
+        (doc/integrator/src/smu-composition.adoc:237-240). On m_axi it carries
         the AxUSER, AxPROT, AxLOCK, AxCACHE, AxQOS, AxREGION and WUSER of ``sb``;
         an absent key keeps the VIP default, and the caller grades the access.
         ``tap=False`` skips CTRL-ABR-AHB-TAP, for an access whose landing no
@@ -1753,7 +1815,11 @@ class sep_abr_access_size_test(sep_base_test):
                 acc.data = seq.rdata
             return acc
 
+        channel = "ar" if acc.op == "rd" else "aw"
+        ax = cocotb.start_soon(capture_ax(channel, BUS)) if lsu else None
         acc = await self._one(acc, RESP_OKAY, issue=issue, tap=tap)
+        if lsu:
+            self._check_lsu_ax(ax, channel, acc, sb)
         self.logger.info("INFO-ABR-SIZE %s burst=%s sideband=%s", acc.describe(), burst, sb)
         return acc
 
@@ -1802,7 +1868,7 @@ class sep_abr_access_size_test(sep_base_test):
         # crypto.adoc:178-181 and adams_bridge.adoc:105-110: the demux answers
         # an access whose AxLEN is non-zero with DECERR on every beat, and no
         # beat reaches an accelerator. fabric.adoc:38-39 lets only the System
-        # Interface (m_axi) issue bursts; :265-266 make the entry admit them.
+        # Interface (m_axi) issue bursts; :265-267 make the entry admit them.
         regs = {r.addr: r for r in (GLOBAL_INTR_EN, ERROR_INTR_EN)}
         beats = _wrap_beats(cfg.wrap_start)
         rid, wid = cfg.wrap_ids

@@ -69,7 +69,10 @@ lands, so that read can show a change (CTRL-SECDIS-FD-WR-LIVE). A JTAG read of
 the token block answers OKAY with the retained MATCH code before and after the
 denied accesses (CTRL-SECDIS-JTAG-LIVE). The external debug bus is watched
 around the writes and in a quiet window on each side of them and logged
-(INFO-SECDIS-DBG-BUS): no specification puts eFuse state on that bus.
+(INFO-SECDIS-DBG-BUS). SEP lane 15, bits [255:240], carries the eFuse controller
+flags and the read, program and sense FSM codes (hw/sys/smc/doc/dfd.adoc:175-176,
+:203); no text states the meaning of a flag bit or the value of an FSM code, so
+the line has no verdict.
 
 Before sense and before any token, on the first ``clk_i`` edge with ``rst_ni``
 high, ``lc_state_o`` reads the ``LC_STATE`` reset value 0x0F, the INVALID
@@ -77,12 +80,11 @@ encoding (CHK-LC-STATE-PORT). The debug and test gate ports are read in two
 windows with sense still open: before the token (SEC_DIS 0, the INVALID
 profile, every feature closed) and after the stopped-sense match (SEC_DIS 1,
 every feature open). ``dbg_disable_<path>_o`` has a stated level in both
-(CHK-DBG-DISABLE). No document states the level of ``sep_fuse_dft_disable_o``
-and ``smc_fuse_dft_disable_o``, so they are graded against two controls of the
-same leaf, read after the full sense: the fail-closed PROD profile (closed) and
-the post-sense match (open). The pre-sense read equals the closed control, the
-stopped-sense SEC_DIS read equals the open control, and the two controls differ
-(CHK-FUSE-DFT-CLASS); OBS-DTP-PORT-LEVEL logs the levels.
+(CHK-DBG-DISABLE). ``sep_fuse_dft_disable_o`` and ``smc_fuse_dft_disable_o`` read
+1 when their path is disabled (doc/integrator/src/smu-sep.adoc:322-325, "1
+(disabled)") and 0 when it is open. They are graded in those two windows and in
+two more after the full sense, the fail-closed PROD profile (closed, 1) and the
+post-sense match (open, 0) (CHK-FUSE-DFT-CLASS).
 
 ``dbg_disable_o`` leaves ``sep_lifecycle_ctrl`` from flops on ``clk_i`` that
 reset to disabled; the two OTP JTAG2AXIL bits are constant 0 outside the flop
@@ -105,7 +107,7 @@ two accesses then run with the SEC_DIS match held, and the locks still refuse
 them (CHK-SECDIS-LOCK-ACCESS, hw/sys/sep/doc/otp_fuse_controller.adoc:117-120).
 
 Checks (``CHK-<ID>`` and ``CTRL-<ID>`` PASS lines; every failure raises;
-INFO-SECDIS-DBG-BUS and OBS-DTP-PORT-LEVEL are log lines):
+INFO-SECDIS-DBG-BUS is a log line):
 
   CHK-LC-STATE-PORT      first clk_i edge after the rst_ni release, sense open:
                          lc_state_o == LC_STATE reset value 0x0F (INVALID)
@@ -169,8 +171,8 @@ INFO-SECDIS-DBG-BUS and OBS-DTP-PORT-LEVEL are log lines):
                          SLVERR with 0xBADCAB1E; acc=wr SLVERR, probe word and
                          read-back keep the staged word; source 34 rises once each
   CTRL-SECDIS-LOCK-WR-RB the read-back of the written SYS_UID word answers OKAY
-  CHK-FUSE-DFT-CLASS     each fuse DFT port: pre-sense read == closed control,
-                         stopped-sense SEC_DIS read == open control, controls differ
+  CHK-FUSE-DFT-CLASS     each fuse DFT port: 1 before sense and at the sensed PROD
+                         profile, 0 under the stopped-sense and the post-sense match
   CHK-DEACTIVATE, CHK-RESTORE    mismatch code and the PROD FEAT_CTRL again
 
 FCOV owner windows (``env/sep_fcov_gate.py``). The sampler holds each owned
@@ -702,45 +704,26 @@ class sep_sec_dis_override_test(sep_base_test):
 
         lifecycle_controller.adoc (Debug and Test Port Path Gating) and
         port_table.adoc: ``sep_fuse_dft_disable_o`` follows Case 3 AND
-        SEP_FUSE_DBG, ``smc_fuse_dft_disable_o`` Case 2 AND SMC_FUSE_DBG. No
-        text states the port level, so each window is compared with the same
-        leaf's closed control (the sensed fail-closed PROD profile) and open
-        control (the sensed match). The INVALID profile before sense closes
-        every case; the stopped-sense match opens every feature (SEC_DIS =
-        1). OBS-DTP-PORT-LEVEL logs the levels.
+        SEP_FUSE_DBG, ``smc_fuse_dft_disable_o`` Case 2 AND SMC_FUSE_DBG.
+        doc/integrator/src/smu-sep.adoc:322-325: the value 1 is "disabled". So
+        a closed window reads 1 and an open window reads 0. The INVALID profile
+        before sense and the sensed fail-closed PROD profile close every case;
+        each match opens every feature (SEC_DIS = 1).
         """
         label = "CHK-FUSE-DFT-CLASS"
-        for window, opened in (("presense", 0), ("sec_dis", 1), ("closed", 0), ("open", 1)):
+        want = {}
+        for window, level in (("presense", 1), ("sec_dis", 0), ("closed", 1), ("open", 0)):
             feat = self._gates[window][1]
-            klass = {n: int(fuse_dft_disable_expected(feat)[n] == 0) for n in _FUSE_DFT_PORTS}
-            assert set(klass.values()) == {opened}, (
+            want[window] = fuse_dft_disable_expected(feat)
+            assert set(want[window].values()) == {level}, (
                 f"test bug: window={window} feat=0x{feat:016x} does not put both fuse DFT "
-                f"ports in the {'open' if opened else 'closed'} class: {klass}"
+                f"ports in the {'closed' if level else 'open'} class: {want[window]}"
             )
-        lv = {w: self._gates[w][0] for w in ("presense", "sec_dis", "closed", "open")}
-        self.logger.info(
-            "OBS-DTP-PORT-LEVEL: sep_open=%d sep_closed=%d smc_open=%d smc_closed=%d "
-            "sep_presense=%d sep_sec_dis=%d smc_presense=%d smc_sec_dis=%d",
-            *(lv[w][n] for n in _FUSE_DFT_PORTS for w in ("open", "closed")),
-            *(lv[w][n] for n in _FUSE_DFT_PORTS for w in ("presense", "sec_dis")),
-        )
         for n in _FUSE_DFT_PORTS:
-            closed, opened = lv["closed"][n], lv["open"][n]
-            pre, sdis = lv["presense"][n], lv["sec_dis"][n]
-            assert closed != opened and pre == closed and sdis == opened, (
-                f"{label} FAIL: {n}_o closed_ctl={closed} open_ctl={opened} "
-                f"presense={pre} (want closed_ctl) sec_dis={sdis} (want open_ctl)"
-            )
-            self.logger.info(
-                "%s PASS: %s_o presense=%d == closed_ctl=%d, sec_dis=%d == open_ctl=%d, "
-                "controls differ",
-                label,
-                n,
-                pre,
-                closed,
-                sdis,
-                opened,
-            )
+            got = {w: self._gates[w][0][n] for w in want}
+            line = f"{n}_o " + " ".join(f"{w}={got[w]} exp={want[w][n]}" for w in want)
+            assert all(got[w] == want[w][n] for w in want), f"{label} FAIL: {line}"
+            self.logger.info("%s PASS: %s", label, line)
 
     async def _check_override_alone(self) -> None:
         """The override input releases reset and leaves feature control closed.
@@ -1181,8 +1164,10 @@ class sep_sec_dis_override_test(sep_base_test):
         OKAY with the RDL reset word 0x0000000f.
 
         CTRL-SECDIS-SHADOW-WR: SEC_DIS stays 1 and sense stays stopped around
-        the debug-bus watch and both JTAG writes. No specification puts eFuse
-        state on ``ext_debug_bus_o`` (port_table.adoc names the port only), so
+        the debug-bus watch and both JTAG writes. SEP lane 15 of
+        ``ext_debug_bus_o``, bits [255:240], carries the eFuse controller flags
+        and FSM codes (hw/sys/smc/doc/dfd.adoc:175-176, :203), but no text
+        states the meaning of a flag bit or the value of an FSM code, so
         INFO-SECDIS-DBG-BUS logs the bits that change while the two JTAG writes
         run and in a quiet window before them and one after them, without a
         verdict. The frontdoor write keeps its new bit until the rst_ni pulse

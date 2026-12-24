@@ -113,9 +113,15 @@ The in-extent beats answer OKAY with the register values (staged values, or the
 RDL reset of ``ERROR_STATUS``); every beat past the extent answers the code and
 data of its generated memory-map cell (``rr.expected_cell``) and carries none of
 the staged non-zero register values. A write burst lands its in-extent beats,
-answers the B code of the map cell of the first past-extent word, and changes no
-other stable SPI host register (``hw/sys/sep/doc/peripheral_subsystem.adoc:43-45``:
-``sep_io`` answers the rest of the SPI host page with SLVERR). The
+answers the B code of the map cell of the first past-extent word, and lands no
+past-extent beat (``hw/sys/sep/doc/peripheral_subsystem.adoc:43-45``: ``sep_io``
+answers the rest of the SPI host page with SLVERR). No other stable SPI host
+register, ``STATUS`` or ``ERROR_STATUS`` changes, ``INTR_STATE.ERROR`` is 0 before
+and after the burst, and ``INTR_STATE.SPI_EVENT`` equals the OR of the ``STATUS``
+levels that ``EVENT_ENABLE`` selects (``hw/sys/sep/doc/spi.adoc:79-87``). Bit 0 of
+every past-extent write word is 1, so a word that lands on ``INTR_TEST`` sets
+``INTR_STATE.ERROR``. A word that lands on ``COMMAND`` or ``TXDATA`` shows only in
+``STATUS`` or ``ERROR_STATUS``; one that lands on ``ALERT_TEST`` is not observed. The
 past-beat codes and data are also logged as ``INFO-ROW-SPI-BURST-CODE``.
 CHK-ROW-SPI-BURST-CONTROL: the same burst shape wholly inside the extent answers
 OKAY on every beat and lands every beat.
@@ -253,7 +259,7 @@ INFO-ROW-REGPAGE-BURST: the per-beat
 response codes and read data of every register-page burst
 are logged, not graded: register regions accept single beats only, and the later
 beats of a burst "may be answered with errors or reach other registers"
-(``hw/sys/sep/doc/memory_map.adoc:97-101``). The DMA, SPI host
+(``hw/sys/sep/doc/memory_map.adoc:99-103``). The DMA, SPI host
 and mailbox register paths are AXI-Lite (``hw/sys/sep/doc/dma.adoc:58-60``,
 ``hw/sys/sep/doc/assets/sep-local-fabric.svg`` description,
 ``hw/sys/sep/doc/mailbox.adoc:24``), which has no exclusive access (IHI 0022
@@ -276,7 +282,7 @@ Target attribute leg (after the register-page legs, window closed). The leg adds
 with ``allow_ns`` 0) and entries 3 and 4 over the SEP External window (``allow_ns``
 1 and 0), and resets all three after it. Each access draws AxPROT (both NS
 values), AxUSER (all bits; AxUSER[11:4] are reserved and the filters ignore them,
-``doc/integrator/src/smu-composition.adoc:212-215``), AxQOS, AxREGION, AxID and
+``doc/integrator/src/smu-composition.adoc:237-240``), AxQOS, AxREGION, AxID and
 WUSER and then inverts them; AxCACHE takes a complementary non-reserved pair and
 AxLOCK is 0. The rounds alternate the two sets, so every field bit moves both ways
 on each target. The leg's filter model (``env/sep_filter_model.py``) gives the
@@ -357,7 +363,9 @@ single beat, AxCACHE 0 at AxSIZE <= 2 and 0b1111 at an aligned AxSIZE 3.
 CHK-ROW-SRAM-WRAP: four SI WRAP bursts issued together with distinct AxIDs to
 four SRAM windows are refused: each write answers SLVERR and leaves SRAM
 unchanged, and every read beat answers SLVERR
-(``hw/sys/sep/doc/fabric.adoc:62-65``).
+(``hw/sys/sep/doc/fabric.adoc:62-65``). CTRL-ROW-SRAM-WRAP: per direction, at
+least SRAM_WRAP_MIN_OUTSTANDING of the bursts are outstanding together on the SI
+pins.
 
 CHK-ROW-WDT-PIPE: an LSU write of the bark bit to the watchdog ``INTR_TEST``
 sets that bit in ``INTR_STATE``
@@ -496,7 +504,15 @@ from env.sep_mbox_golden import WIRQT as MBOX_WIRQT
 from env.sep_seeded_rng import SepSeededRng
 from ocah_axi_vip import AxiTimingProfile
 from sep_base_test import sep_base_test
-from sep_reg_meta import KM_MAILBOX_SEP, KMAC, OTBN, SEP_RESET_CTRL, WDT_TIMER, sep_reg
+from sep_reg_meta import (
+    KM_MAILBOX_SEP,
+    KMAC,
+    OTBN,
+    SEP_RESET_CTRL,
+    SPI_CONTROLLER,
+    WDT_TIMER,
+    sep_reg,
+)
 from seq_lib import sep_row_response_seq as rr
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, capture_addr_handshake, take_handshake
 from seq_lib.sep_fabric_csr_bank_seq import (
@@ -558,6 +574,28 @@ SPI_CSID = sep_reg.SPI_CONTROLLER_CSID_REG_ADDR
 SPI_ERROR_ENABLE = sep_reg.SPI_CONTROLLER_ERROR_ENABLE_REG_ADDR
 SPI_ERROR_STATUS = sep_reg.SPI_CONTROLLER_ERROR_STATUS_REG_ADDR
 SPI_EVENT_ENABLE = sep_reg.SPI_CONTROLLER_EVENT_ENABLE_REG_ADDR
+SPI_STATUS = sep_reg.SPI_CONTROLLER_STATUS_REG_ADDR
+SPI_INTR_STATE = sep_reg.SPI_CONTROLLER_INTR_STATE_REG_ADDR
+SPI_IST_ERROR = SPI_CONTROLLER.field_mask("INTR_STATE", "ERROR")
+SPI_IST_EVENT = SPI_CONTROLLER.field_mask("INTR_STATE", "SPI_EVENT")
+# EVENT_ENABLE source: (enable bit, STATUS bit, level of that bit that is the event)
+# (vendor/lowRISC/opentitan/overlay/regs/spi_controller/regs/spi_controller.rdl,
+# EVENT_ENABLE field descriptions).
+SPI_EVENT_LEVELS = {
+    name: (
+        SPI_CONTROLLER.field_mask("EVENT_ENABLE", name),
+        SPI_CONTROLLER.field_mask("STATUS", status),
+        level,
+    )
+    for name, status, level in (
+        ("RXFULL", "RXFULL", 1),
+        ("TXEMPTY", "TXEMPTY", 1),
+        ("RXWM", "RXWM", 1),
+        ("TXWM", "TXWM", 1),
+        ("READY", "READY", 1),
+        ("IDLE", "ACTIVE", 0),
+    )
+}
 # The crossing bursts start two beats and one beat below the extent end; the
 # control burst starts at ERROR_ENABLE and ends on the last byte of the extent.
 # No register these bursts touch has a read side effect (checked at run time).
@@ -789,6 +827,7 @@ TGT_LSU_IDS = (1, 2, 3, 0)
 # Concurrent SI WRAP bursts to SRAM: 4 beats of 8 bytes each, one window each.
 SRAM_WRAP_BURSTS = 4
 SRAM_WRAP_SPAN = 32
+SRAM_WRAP_MIN_OUTSTANDING = 2
 # Separates the target-leg stream from the other streams of the same seed.
 _TGT_SALT = 0x5447_4154
 # Stream of the seeded WKUP_THOLD_LO value of the watchdog pipeline leg.
@@ -2379,6 +2418,12 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                 diff.append(f"0x{a:08x}:0x{v & m:x}!=0x{self._expect_reg(a) & m:x}")
         return not diff, diff
 
+    async def _spi_state(self) -> tuple[int, int]:
+        """LSU read of the SPI host STATUS and INTR_STATE, under their field masks."""
+        _r, st = await self._lsu(SepAxiOp.READ, SPI_STATUS)
+        _r, ist = await self._lsu(SepAxiOp.READ, SPI_INTR_STATE)
+        return st & SPI_CONTROLLER.mask32("STATUS"), ist & SPI_CONTROLLER.mask32("INTR_STATE")
+
     async def _spi_control(self) -> None:
         """CHK-ROW-SPI-BURST-CONTROL: the burst wholly inside the extent (window closed)."""
         start = SPI_INSIDE_START
@@ -2442,13 +2487,15 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         if op is SepAxiOp.WRITE:
             for i, a in enumerate(addrs):
                 if i >= n_in:
-                    words.append((~live_words[(i - n_in) % len(live_words)]) & 0xFFFF_FFFF)
+                    # Bit 0 set: INTR_TEST.ERROR, should the word land there.
+                    words.append((~live_words[(i - n_in) % len(live_words)]) & 0xFFFF_FFFF | 1)
                 elif a == SPI_ERROR_STATUS:
                     words.append(0)
                 else:
                     words.append(self._new_value(a))
         else:
             words = [0] * nbeats
+        pre_st, pre_ist = await self._spi_state() if op is SepAxiOp.WRITE else (0, 0)
         self.logger.info(
             "INFO-ROW-RAND LOG: spi cross dir=%s start=0x%08x in_beats=%d len=%d",
             d,
@@ -2508,15 +2555,30 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                 a = addrs[i]
                 self.regval[a] = rr.write_readback(a, self._expect_reg(a), words[i])[0]
             same, diff = await self._spi_after()
+            post_st, post_ist = await self._spi_state()
+            evt_en = self._expect_reg(SPI_EVENT_ENABLE)
+            sources = [
+                name
+                for name, (en, bit, level) in SPI_EVENT_LEVELS.items()
+                if evt_en & en and bool(post_st & bit) == bool(level)
+            ]
+            state_ok = (
+                post_st == pre_st
+                and not (pre_ist | post_ist) & SPI_IST_ERROR
+                and bool(post_ist & SPI_IST_EVENT) == bool(sources)
+            )
             exp_b = rr.expected_cell(addrs[n_in], "w")
             b_match = s.resp_code == exp_b.resp
-            ok = shape and b_match and same
+            ok = shape and b_match and same and state_ok
             line = (
                 f"init=SI dir=W start=0x{start:08x} size=2 len={nbeats - 1} "
                 f"bresp={_RN.get(s.resp_code, s.resp_code)} exp_b={_RN[exp_b.resp]} "
                 f"in_wdata={[hex(w) for w in words[:n_in]]} "
                 f"past_wdata={[hex(w) for w in words[n_in:]]} landed_and_unchanged={int(same)} "
-                f"diff={diff} ax={ax}"
+                f"diff={diff} status=0x{pre_st:08x}->0x{post_st:08x} "
+                f"intr_state=0x{pre_ist:x}->0x{post_ist:x} event_enable=0x{evt_en:02x} "
+                f"event_sources={sources} expect_error=0 expect_spi_event={int(bool(sources))} "
+                f"ax={ax}"
             )
             self.logger.info(
                 "INFO-ROW-SPI-BURST-CODE: dir=W start=0x%08x bresp=%s chk=CHK-ROW-SPI-BURST",
@@ -3185,7 +3247,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         The target field is ``sw = rw`` in its RDL, and the inbound filter
         matches on the address, AxPROT[1], the source ID in AxUSER[3:0] and AxLEN only
         (``hw/ip/axi_filter/doc/index.adoc``, Match, Then Permit;
-        ``doc/integrator/src/smu-composition.adoc:212-215``), so no other drawn field
+        ``doc/integrator/src/smu-composition.adoc:237-240``), so no other drawn field
         changes the access. Each write
         answers OKAY and the LSU read-back is the RDL write result of the complement
         of the previous value.
@@ -3293,7 +3355,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         INFO-ROW-REGPAGE-BURST: the per-beat codes and read data. Register regions
         accept single beats only and "the later beats of a burst to a register
         region may be answered with errors or reach other registers"
-        (``hw/sys/sep/doc/memory_map.adoc:97-101``), so no beat value is graded.
+        (``hw/sys/sep/doc/memory_map.adoc:99-103``), so no beat value is graded.
         INFO-ROW-REGPAGE-KEEP (write wholly in the unbacked rest): the LSU
         snapshot of the stable registers of the page before and after the burst.
         Only the SI master issues these bursts (``fabric.adoc:37-39``).
@@ -4301,8 +4363,9 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         together with distinct AxIDs to four SRAM windows, are refused: each write
         answers BRESP=SLVERR and leaves SRAM unchanged, and every read beat answers
         RRESP=SLVERR (hw/sys/sep/doc/fabric.adoc:62-65). The writes run first. The
-        bursts bypass the sequencer so that they are in flight together;
-        CHK-SI-ID-ECHO grades their response IDs from the SI pins."""
+        bursts bypass the sequencer; CTRL-ROW-SRAM-WRAP shows on the SI pins that
+        they are outstanding together, and CHK-SI-ID-ECHO grades their response
+        IDs there."""
         axi = self.env.ext_axi_agent.driver.axi
         mon = self.env.ext_axi_monitor
         r = self.tgt_rng
@@ -4328,26 +4391,30 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             if rd:
                 mon.open_error_rdata_window()
                 mon.start_beat_capture()
-            id_log, id_watch = self._batch_start()
+
+            def burst(k: int):
+                start = wins[k] + SRAM_WRAP_SPAN // 2
+                if rd:
+                    return axi.read_bytes_result(start, SRAM_WRAP_SPAN, id=ids[k], **common)
+                payload = b"".join(
+                    ((~before[wins[k] + 8 * j]) & ((1 << 64) - 1)).to_bytes(8, "little")
+                    for j in range(SRAM_WRAP_SPAN // 8)
+                )
+                return axi.write_bytes_result(start, payload, id=ids[k], **common)
+
             try:
-                tasks = []
-                for w, i in zip(wins, ids):
-                    start = w + SRAM_WRAP_SPAN // 2
-                    if rd:
-                        coro = axi.read_bytes_result(start, SRAM_WRAP_SPAN, id=i, **common)
-                    else:
-                        payload = b"".join(
-                            ((~before[w + 8 * j]) & ((1 << 64) - 1)).to_bytes(8, "little")
-                            for j in range(SRAM_WRAP_SPAN // 8)
-                        )
-                        coro = axi.write_bytes_result(start, payload, id=i, **common)
-                    tasks.append(cocotb.start_soon(coro))
-                res = [await t for t in tasks]
+                res, obs = await self._pipe_batch(AxiTimingProfile(), burst, ids, "sram_wrap", op)
             finally:
                 if rd:
                     beats = list(mon.take_beat_capture())
                     mon.close_error_rdata_window()
-            await self._batch_ids("sram_wrap", op, ids, id_log, id_watch)
+            depth = obs["rd_max" if rd else "wr_max"]
+            ctrl = self._ctrl(
+                "ROW-SRAM-WRAP",
+                depth >= SRAM_WRAP_MIN_OUTSTANDING,
+                f"dir={'R' if rd else 'W'} {'reads' if rd else 'writes'}_outstanding={depth} "
+                f"issued={len(ids)} min={SRAM_WRAP_MIN_OUTSTANDING}",
+            )
             changed = []
             if not rd:
                 for a in words:
@@ -4363,11 +4430,11 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                 f"axid={ids} observed_id(info)={[x.observed_id for x in res]} "
                 f"resp={[_RN.get(x.resp) for x in res]} "
                 f"beats={len(beats) if rd else 'na'} words_compared={len(words)} "
-                f"changed={changed[:4]} expect=SLVERR"
+                f"changed={changed[:4]} outstanding={depth} expect=SLVERR"
             )
-            if ok:
+            if ok and ctrl:
                 self.logger.info("CHK-ROW-SRAM-WRAP PASS: %s", line)
-            else:
+            elif not ok:
                 self._fail("CHK-ROW-SRAM-WRAP", line)
 
     async def _wdt_pipe_leg(self) -> None:

@@ -47,6 +47,8 @@
 //   MASKED src=33 meie12=.. pri12=.. meie33=.. pri33=.. meip1_bit1=.. src12_bit=..
 //                             the masked report read, with the meie and meipl
 //                             readbacks of sources 12 and 33
+//   CTRL-BAND-ARM src17=.. band=.. band_n=..  source 17, and the sources 44 to
+//                             255, whose meie and meipl both read back 1
 //   UNMASKED meie12=.. pri12=.. meie33=.. pri33=..  the readbacks after re-arming
 //   INFO-FIFO-EMPTY t=.. intr_state_kmac=..  KMAC INTR_STATE after a FIFO-empty step
 //   EXTW k=.. n=..            boundary walk step k: the band count after the drive,
@@ -351,6 +353,12 @@ static void pic_rec_arm(void) {
     rec_num("pri12", pic_read_priority(12u) & EL2_PIC__MEIPL__INTPRIORITY_bm);
     rec_num("meie33", pic_read_source_enable(33u) & EL2_PIC__MEIE__INTEN_bm);
     rec_num("pri33", pic_read_priority(33u) & EL2_PIC__MEIPL__INTPRIORITY_bm);
+}
+
+// 1 when meie and meipl of the source both read back 1.
+static uint32_t armed(uint32_t src) {
+    return (pic_read_source_enable(src) & EL2_PIC__MEIE__INTEN_bm) != 0u &&
+           (pic_read_priority(src) & EL2_PIC__MEIPL__INTPRIORITY_bm) == 1u;
 }
 
 static uint32_t meip_bit(uint32_t src) {
@@ -1469,6 +1477,15 @@ int main(void) {
         pic_set_priority(s, 1u);
         pic_enable_source(s);
     }
+    uint32_t band_armed = 0;
+    for (uint32_t s = FIRST_BAND; s <= LAST_SRC; s++) {
+        band_armed += armed(s);
+    }
+    rec_ctl("BAND-ARM");
+    rec_num("src17", armed(SRC17));
+    rec_num("band", band_armed);
+    rec_num("band_n", LAST_SRC - FIRST_BAND + 1u);
+    rec_end();
     wait_clk(g_p[P_SETTLE]);
     req_tag("vec", "ctrl");
     dump_meip("ctrl");

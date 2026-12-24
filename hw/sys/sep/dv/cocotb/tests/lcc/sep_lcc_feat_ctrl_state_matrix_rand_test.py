@@ -133,12 +133,12 @@ OR-merged with the writes of the leaf).
                     read the staged 0 and ``FEAT_CTRL`` the undemoted row.
   CHK-DTP-FEAT      leg E: ``FEAT_CTRL`` bit k is the inverse of ``SIP_DIS`` bit k for
                     SEP_DBG 0, CHIPLET_DBG 1, SEP_FUSE_DBG 2, SMC_FUSE_DBG 3, SIP_DBG 24.
-  CHK-DTP-PORT      leg E: ``sep_fuse_dft_disable_o`` takes the value of the all-open
-                    control cell exactly on the cells where SIP_DBG, CHIPLET_DBG,
-                    SEP_DBG and SEP_FUSE_DBG are open, and the value of the all-closed
-                    control cell elsewhere; ``smc_fuse_dft_disable_o`` the same with
-                    SIP_DBG, CHIPLET_DBG and SMC_FUSE_DBG. No level is named. Control:
-                    the two control cells differ on each port.
+  CHK-DTP-PORT      leg E: ``sep_fuse_dft_disable_o`` reads 0 (path open) exactly on the
+                    cells where SIP_DBG, CHIPLET_DBG, SEP_DBG and SEP_FUSE_DBG are
+                    open, and 1 (path disabled) elsewhere; ``smc_fuse_dft_disable_o``
+                    the same with SIP_DBG, CHIPLET_DBG and SMC_FUSE_DBG
+                    (``doc/integrator/src/smu-sep.adoc:322-325``, "1 (disabled)").
+                    Control: the all-open and the all-closed cell differ on each port.
   CHK-LCC-PAST-END  leg A, before the fill: 32-bit and 1-byte reads and writes past
                     ``DEMOTE_2`` with nonzero write data answer SLVERR (32-bit read data 0)
                     with the AxID of the access and change no register.
@@ -1292,13 +1292,6 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
             ctl_open=f"{ctl_open['sep']},{ctl_open['smc']}",
             ctl_closed=f"{ctl_closed['sep']},{ctl_closed['smc']}",
         )
-        self.chk.obs(
-            "DTP-PORT-LEVEL",
-            sep_open=ctl_open["sep"],
-            sep_closed=ctl_closed["sep"],
-            smc_open=ctl_open["smc"],
-            smc_closed=ctl_closed["smc"],
-        )
         for c in cells:
             bits = "".join(str((c["sip"] >> b) & 1) for b in LEG_E_ORDER)
             fbits = "".join(str((c["feat"] >> b) & 1) for b in LEG_E_ORDER)
@@ -1314,15 +1307,17 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
             )
             sep_open = all(not (c["sip"] >> b) & 1 for b in SEP_CASE_BITS)
             smc_open = all(not (c["sip"] >> b) & 1 for b in SMC_CASE_BITS)
-            sep_want = ctl_open["sep"] if sep_open else ctl_closed["sep"]
-            smc_want = ctl_open["smc"] if smc_open else ctl_closed["smc"]
+            sep_want = 0 if sep_open else 1
+            smc_want = 0 if smc_open else 1
             self.chk.ok(
                 "DTP-PORT",
                 ctl_ok and c["sep"] == sep_want and c["smc"] == smc_want,
                 bits=f"0b{bits}",
                 sep_port=c["sep"],
+                sep_exp=sep_want,
                 sep_class="open_case" if sep_open else "other",
                 smc_port=c["smc"],
+                smc_exp=smc_want,
                 smc_class="open_case" if smc_open else "other",
             )
 

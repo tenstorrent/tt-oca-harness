@@ -1220,7 +1220,7 @@ CI_HELD_FLOOR = 4
 CI_HELD_HOLD_RANGE = (48, 97)
 # Clocks to wait for the first response to be presented and not taken.
 CI_HELD_WAIT_BOUND = 400
-# Each AW leads its W by this many clocks on the held writes.
+# The first AW leads the first W by at least this many clocks on the held writes.
 CI_W_LEAD_RANGE = (24, 49)
 # W leads AW by this many clocks on the W-first write.
 CI_AW_LAG_RANGE = (4, 17)
@@ -1430,12 +1430,13 @@ class SepCryptoIcBus:
         BREADY held low; release after the first response waits plus ``hold``
         clocks.
 
-        ``w_lead`` arms ``AxiTimingProfile.w_delay``: each W is held that many
-        clocks behind its AW, so write addresses reach the fabric ahead of
-        their write data. Returns the
-        results and the reach record: requests accepted before the release,
-        clocks a response waited on the master, and responses taken during
-        the hold.
+        ``w_lead`` arms ``AxiTimingProfile.w_delay``: the first W is held that
+        many clocks behind the first AW, so write addresses reach the fabric
+        before any write data. Returns the results and the reach record:
+        requests accepted before the release, clocks a response waited on the
+        master, responses taken during the hold, and ``w_lag``, the clocks from
+        the first AWVALID to the first WVALID on the pins (None for reads, or
+        when one of them was not seen).
         """
         op = reqs[0].op
         resp_ch, req_ch = ("r", "ar") if op == "r" else ("b", "aw")
@@ -1445,6 +1446,7 @@ class SepCryptoIcBus:
         mark = self.mon.mark()
         wait0 = self.mon.waiting_clocks(resp_ch)
         budget = CI_HELD_WAIT_BOUND + hold + w_lead + CI_DRAIN_CYCLES
+        first, watch = self._watch_first_valid()
         tasks = [cocotb.start_soon(self.issue(r, budget)) for r in reqs]
         reached = True
         try:
@@ -1454,6 +1456,7 @@ class SepCryptoIcBus:
                 reached = False
             await ClockCycles(cocotb.top.clk_i, hold)
             await ReadOnly()
+            seen = op == "w" and None not in first.values()
             reach = {
                 "reached": reached,
                 "accepted": self.mon.count(mark, req_ch),
@@ -1462,20 +1465,22 @@ class SepCryptoIcBus:
                 "n": len(reqs),
                 "hold": hold,
                 "w_lead": w_lead,
+                "w_lag": first["w"] - first["aw"] if seen else None,
             }
             await RisingEdge(cocotb.top.clk_i)
         finally:
+            watch.kill()
             self.hold.release(resp_ch)
             if w_lead:
                 self.drv.set_timing(AxiTimingProfile())
         results = [await t for t in tasks]
         return results, reach
 
-    async def w_first(self, req: CiReq, aw_lag: int) -> tuple[CiResult, int | None, int | None]:
-        """Write with W presented ``aw_lag`` clocks before AW.
+    def _watch_first_valid(self):
+        """Watch the m_axi pins for the first WVALID and the first AWVALID.
 
-        Returns the result and the first clock on which WVALID and AWVALID
-        were seen high on the m_axi pins.
+        Returns the record of the clock each was first seen high on (None until
+        then) and the watching task, which the caller kills.
         """
         top = cocotb.top
         first: dict[str, int | None] = {"w": None, "aw": None}
@@ -1492,7 +1497,15 @@ class SepCryptoIcBus:
                     if first[ch] is None and v.is_resolvable and int(v) == 1:
                         first[ch] = clk
 
-        task = cocotb.start_soon(watch())
+        return first, cocotb.start_soon(watch())
+
+    async def w_first(self, req: CiReq, aw_lag: int) -> tuple[CiResult, int | None, int | None]:
+        """Write with W presented ``aw_lag`` clocks before AW.
+
+        Returns the result and the first clock on which WVALID and AWVALID
+        were seen high on the m_axi pins.
+        """
+        first, task = self._watch_first_valid()
         self.drv.set_timing(AxiTimingProfile(aw_delay=aw_lag))
         try:
             res = await self.issue(req, CI_DRAIN_CYCLES + aw_lag)

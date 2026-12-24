@@ -59,13 +59,13 @@ Requirements; ``doc/integrator/src/smu-sep.adoc``, ``dbg_disable_o`` polarity):
   CHK-DBG-DISABLE   in each epoch, every ``dbg_disable_<name>_o`` port of a gated
                     path (Case 1, 2 or 3 of the path table) reads 1. Control: under
                     the leg B ``TOKEN_ZERO`` match every gated port reads 0.
-  CHK-FUSE-DFT-CLASS ``sep_fuse_dft_disable_o`` and ``smc_fuse_dft_disable_o`` read
-                    their closed control in every epoch. Controls from the same leaf:
-                    closed is the value at the first clock after the bring-up
+  CHK-FUSE-DFT-CLASS ``sep_fuse_dft_disable_o`` and ``smc_fuse_dft_disable_o`` read 1
+                    (path disabled) in every epoch, 0 (path open) under the leg B
+                    ``TOKEN_ZERO`` match, 1 at the first clock after the bring-up
                     ``rst_ni`` release with fuse sense running, SEC_DIS 0 and the
-                    port at 0 or 1; open is the
-                    value under the leg B ``TOKEN_ZERO`` match; the two differ. The
-                    levels are logged (``OBS-DTP-PORT-LEVEL``) and not graded.
+                    port at 0 or 1, and before each walk the level of the profile
+                    row of that walk. Level: ``doc/integrator/src/smu-sep.adoc:322-325``,
+                    "1 (disabled)"; composition: DTP path feature gates.
   CHK-SIGINT-SECDIS with the inject raised again on every pair (both rails 0, the
                     drawn demotion still set), a ``TOKEN_ZERO`` SEC_DIS match
                     gives an all-ones ``FEAT_CTRL`` with ``sep_ras_o.lc_sigint_err`` = 1, and
@@ -106,7 +106,7 @@ Requirements; ``doc/integrator/src/smu-sep.adoc``, ``dbg_disable_o`` polarity):
   CHK-LC-PORT-SIGINT in each epoch ``lc_state_o`` (``lc_state_probe_o``) reads the
                     complementary shadow codeword ``{~n, n}`` of the staged nibble:
                     the port is the differentially encoded LC_STATE shadow
-                    (``doc/integrator/src/smu-sep.adoc:287``), which the decoder-input
+                    (``doc/integrator/src/smu-sep.adoc:288``), which the decoder-input
                     inject does not reach.
   CHK-LC-SIGINT-RELEASE once, after the first epoch of the first walk: when the inject falls the
                     decoder input holds no broken pair, ``sep_ras_o.lc_sigint_err`` reads
@@ -162,7 +162,11 @@ from env.sep_efuse_test_lib import (
 )
 from env.sep_fabric_common import RESP_SLVERR
 from env.sep_fcov_gate import close_graded_window, open_graded_window
-from env.sep_lcc_golden import DBG_DISABLE_FIELDS, dbg_disable_expected
+from env.sep_lcc_golden import (
+    DBG_DISABLE_FIELDS,
+    dbg_disable_expected,
+    fuse_dft_disable_expected,
+)
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
 from sep_reg_meta import EFUSE_INTERFACE_CTRL, SEP_LIFECYCLE_CTRL
@@ -189,6 +193,14 @@ EPOCH_HOLD = 16
 # dbg_disable ports of a gated path: the ones that FEAT_CTRL = 0 closes.
 GATED_DBG = tuple(k for k, v in dbg_disable_expected(0).items() if v == 1)
 FUSE_PORTS = {"sep": "sep_fuse_dft_disable_o", "smc": "smc_fuse_dft_disable_o"}
+
+
+def _fuse_want(feat: int) -> dict[str, int]:
+    """Level of each fuse DFT port for the ``FEAT_CTRL`` golden ``feat`` (1 = disabled)."""
+    exp = fuse_dft_disable_expected(feat)
+    return {k: exp[sig.removesuffix("_o")] for k, sig in FUSE_PORTS.items()}
+
+
 _WALK_SALT = 0x5349_4749_4E54_5741
 _READS_SALT = 0x4A54_4147_5245_4144
 NIBBLE_CONTROL = 0b0111
@@ -270,12 +282,15 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
             if got["sense_done"] != 0 or (got["sdis"] == 0 and known) or clk > SENSE_BOUND:
                 return got
 
-    async def _gate_levels(self, label: str) -> None:
-        """Gated ``dbg_disable`` ports and fuse DFT ports before a walk, after ``ReadOnly``."""
+    async def _gate_levels(self, label: str, feat: int) -> None:
+        """Gated ``dbg_disable`` ports and fuse DFT ports before a walk, after ``ReadOnly``.
+
+        ``feat`` is the ``FEAT_CTRL`` golden of the walk.
+        """
         await RisingEdge(cocotb.top.clk_i)
         await ReadOnly()
         dbg = {k: self._port(f"dbg_disable_{k}_o") for k in GATED_DBG}
-        self.pre_levels.append((label, dbg, self._fuse_ports()))
+        self.pre_levels.append((label, dbg, self._fuse_ports(), _fuse_want(feat)))
         await RisingEdge(cocotb.top.clk_i)
 
     # -- checks --------------------------------------------------------------
@@ -552,8 +567,8 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
         self.epoch_fuse: list[tuple[str, dict]] = []
         self.epoch_dbg: list[tuple[str, dict]] = []
         self.release_logged = False
-        self.pre_levels: list[tuple[str, dict, dict]] = []
-        await self._gate_levels("none")
+        self.pre_levels: list[tuple[str, dict, dict, dict]] = []
+        await self._gate_levels("none", ctl_row.value)
         walk = {
             "n": n,
             "sip": sip,
@@ -602,7 +617,7 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
             ).value,
             last=True,
         )
-        await self._gate_levels(d["label"])
+        await self._gate_levels(d["label"], walk["pre_exp"])
         await self._walk(walk)
         self.chk.ctrl(
             "SIGINT-EPOCHS",
@@ -688,7 +703,7 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
             if any(d[k] != 1 for k in GATED_DBG)
         ]
         open_bad = [f"{k}={opened[k]}" for k in GATED_DBG if opened[k] != 0]
-        pre_open = [f"{lbl}:{k}" for lbl, d, _f in self.pre_levels for k in GATED_DBG if d[k] == 0]
+        pre_open = [f"{lbl}:{k}" for lbl, d, *_ in self.pre_levels for k in GATED_DBG if d[k] == 0]
         if not pre_open:
             self.chk.info(
                 "DBG-DISABLE-NODISC",
@@ -708,41 +723,41 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
         )
 
     def _fuse_class(self, opened: dict, open_sdis: int) -> None:
-        """Each fuse DFT port under the error against its same-leaf controls."""
+        """Each fuse DFT port: disabled before sense and in every epoch, open under
+        the leg B match, and before each walk at the level of its profile row."""
         closed = self.closed_ctl
         presense_ok = closed["sense_done"] == 0 and closed["sdis"] == 0 and open_sdis == 1
-        self.chk.obs(
-            "DTP-PORT-LEVEL",
-            stage="sigint",
-            sep_open=opened["sep"],
-            sep_closed=closed["sep"],
-            smc_open=opened["smc"],
-            smc_closed=closed["smc"],
-        )
+        exp_closed, exp_open = _fuse_want(0), _fuse_want(ALL_ONES)
         for k in FUSE_PORTS:
-            bad = [tag for tag, f in self.epoch_fuse if f[k] is None or f[k] != closed[k]]
-            moved = [
-                lbl for lbl, _d, f in self.pre_levels if f[k] is not None and f[k] != closed[k]
+            bad = [tag for tag, f in self.epoch_fuse if f[k] != exp_closed[k]]
+            pre_bad = [
+                f"{lbl}:got={f[k]},exp={want[k]}"
+                for lbl, _d, f, want in self.pre_levels
+                if f[k] != want[k]
             ]
+            moved = [lbl for lbl, _d, f, _w in self.pre_levels if f[k] == exp_open[k]]
             if not moved:
                 self.chk.info(
                     "FUSE-DFT-NODISC",
                     port=FUSE_PORTS[k],
-                    reason="the port read its closed control before both walks",
+                    reason="the port did not read open before either walk",
                     walks=len(self.pre_levels),
                 )
             self.chk.ok(
                 "FUSE-DFT-CLASS",
                 presense_ok
-                and closed[k] is not None
-                and opened[k] is not None
-                and closed[k] != opened[k]
+                and closed[k] == exp_closed[k]
+                and opened[k] == exp_open[k]
                 and len(self.epoch_fuse) == self.epochs_exp
-                and not bad,
+                and not bad
+                and len(self.pre_levels) == 2
+                and not pre_bad,
                 stage="sigint",
                 port=FUSE_PORTS[k],
                 closed=closed[k],
+                exp_closed=exp_closed[k],
                 open=opened[k],
+                exp_open=exp_open[k],
                 epochs=len(self.epoch_fuse),
                 mismatches=len(bad),
                 first_bad=bad[0] if bad else "none",
@@ -750,6 +765,7 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
                 closed_sdis=closed["sdis"],
                 closed_clk=closed["clk"],
                 pre_open_walks=len(moved),
+                pre_bad=";".join(pre_bad) or "none",
             )
 
     # -- leg C ---------------------------------------------------------------
