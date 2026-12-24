@@ -3,9 +3,10 @@
 """Downstream AXI-Lite write-side traffic and the idle windows around it.
 
 Spec sources: smc_external_mandatory.rdl efuse_shim_ctrl, regblock_udps.rdl external
-registers, reset_unit.rdl SS_CONFIG (sw=rw, reset 0), memmap.adoc Generated Register Blocks
-(only an offset past a block's last register answers SLVERR), fabric.adoc Topology (AXI-Lite
-network), AMBA no-VALID-when-idle rule and same-ID write ordering.
+registers, reset_unit.rdl SS_CONFIG (sw=rw, reset 0), port_table.adoc ss_config_o (the output is
+the SS_CONFIG register itself), memmap.adoc Generated Register Blocks (lists the reset unit; an
+exclusive access "is performed as a normal access and answers OKAY", so a normal one does too),
+fabric.adoc Topology (AXI-Lite network), AMBA no-VALID-when-idle rule and same-ID write ordering.
 """
 
 from __future__ import annotations
@@ -372,10 +373,10 @@ class smc_axil_write_side_test_seq(SmcCsrSeq):
         codes = [m.resp_code for m in members]
         assert all(code == 0 for code in codes), f"SS_CONFIG group responses {codes}, want all OKAY"
         # AXI does not order the read against the writes outstanding with it.
-        during = members[-1].rdata & 0xFFFFFFFF
-        assert during in (held, *values), (
-            f"SS_CONFIG reads 0x{during:08x} during the writes, neither the held 0x{held:08x} "
-            f"nor a written value {[hex(v) for v in values]}"
+        group_read = members[-1].rdata & 0xFFFFFFFF
+        assert group_read in (held, *values), (
+            f"the SS_CONFIG read of the group returned 0x{group_read:08x}, neither the held "
+            f"0x{held:08x} nor a written value {[hex(v) for v in values]}"
         )
         after = await self._run_item(
             self._item("SS_CONFIG_AFTER", SmcSysAxiOp.READ, SS_CONFIG, expected=values[-1])
@@ -396,9 +397,9 @@ class smc_axil_write_side_test_seq(SmcCsrSeq):
         self.bounded_waits.append(("axi_access_S5", f"{AXI_TIMEOUT_NS}ns", self.last_access))
         self._s5 = (
             f"all 4 group requests answered OKAY; SS_CONFIG held H=0x{held:08x}, was written "
-            f"{[f'0x{v:08x}' for v in values]} under one AXI ID, read 0x{during:08x} during the "
-            f"writes (H or a written value) and 0x{got:08x} after them (the last value written), "
-            f"and reads 0x{restored:08x} after H is written back"
+            f"{[f'0x{v:08x}' for v in values]} under one AXI ID; the read of the group returned "
+            f"0x{group_read:08x} (H or a written value), a read after the group 0x{got:08x} (the "
+            f"last value written), and a read after H is written back 0x{restored:08x}"
         )
 
     async def _step_burst(self) -> None:

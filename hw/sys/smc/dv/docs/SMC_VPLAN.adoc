@@ -14915,10 +14915,11 @@ value.
   active.
 * Three writes of distinct values to the reset-unit `SS_CONFIG` (`reset_unit.rdl`, `sw=rw`,
   reset 0), under one AXI ID in one outstanding group with a read, each answer OKAY
-  (`memmap.adoc`, Generated Register Blocks: `SLVERR` answers only an offset past the end of the
-  block's last register) and leave the register at the last value written, because AXI
-  keeps writes of one ID in order. The read, which AXI does not order against the writes, returns
-  the value held before them or one of the three.
+  (`memmap.adoc`, Generated Register Blocks, which lists `smc_reset_unit`: an exclusive access to a
+  register "is performed as a normal access and answers `OKAY`", so a normal one does too) and
+  leave the register at the last value written, because AXI keeps writes of one ID in order and
+  `ss_config_o` is "the `SS_CONFIG` register itself" (`port_table.adoc`). The read, which AXI does
+  not order against the writes, returns the value held before them or one of the three.
 * A 4-beat INCR read at the eFuse-shim window is followed by 64 `clk_smc_i` cycles with all three
   probes at 0.
 
@@ -14998,7 +14999,8 @@ writes and then its restored value, and exactly 38 SEP_IN accesses are issued. E
 external-window writes, the external-window responses and data of the mixed group and the response
 code of the 4-beat read are printed and not compared; the external window's answer is
 adopter-defined. The first two writes of the `SS_CONFIG` group are graded by their OKAY response
-only: the last write covers their values, so the read-back does not show that each was stored.
+only: the last write covers their values, so the read-back does not show that each was stored. The
+leaf does not show that the read of the group overlapped a write at the register.
 
 '''''
 
