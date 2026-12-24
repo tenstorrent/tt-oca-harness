@@ -461,7 +461,7 @@ ANNOTATION: "SEP-KM-MBOX-READ-DATA-ZERO: hw/ip/key_manager/regs/gen/sv/km_mailbo
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox.u_sep_regs
 Toggle hwif_out.SEP_READ_DATA.data.value [31:0] "logic hwif_out.SEP_READ_DATA.data.value[31:0]"
 
-CHECKSUM: "4188337468 3447009668"
+CHECKSUM: "879984431 677426069"
 ANNOTATION: "SEP-KM-MBOX-READ-DATA-ZERO: hw/ip/key_manager/regs/gen/sv/km_mailbox_km_reg.sv:486 and hw/ip/key_manager/regs/gen/sv/km_mailbox_sep_reg.sv:486 assign hwif_out.*_READ_DATA.data.value to literal 32'h0; hw/ip/key_manager/rtl/km_mailbox.sv carries it to km_hwif_out/sep_hwif_out unchanged. NOT waived: the FIFO read data path."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox
 Toggle sep_hwif_out.SEP_READ_DATA.data.value [31:0] "logic sep_hwif_out.SEP_READ_DATA.data.value[31:0]"
@@ -521,7 +521,7 @@ INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_kmcsr.u_
 Branch 89 "3190549693" "(decoded_reg_strb.SRAM_WRITE_LOCK_VIOLATION && decoded_req_is_wr)" (2) "(decoded_reg_strb.SRAM_WRITE_LOCK_VIOLATION && decoded_req_is_wr) 0,0,1"
 Block 498 "705384465" "next_c = '1;"
 
-CHECKSUM: "4188337468 3447009668"
+CHECKSUM: "879984431 677426069"
 ANNOTATION: "SEP-KM-MBOX-FLUSH-NEXT: km_mailbox drives KM_CTRL.flush.next = km_flush_active ? 1'b0 : flush.value with km_flush_active = flush.value (hw/ip/key_manager/rtl/km_mailbox.sv:416-417,687), and SEP_CTRL.flush.next the same way (:433-434,688), so both next values are 0 for every flush value. They reach the regblocks unchanged (:336,677). NOT waived: the flush field value and its software write."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox
 Toggle sep_hwif_in.SEP_CTRL.flush.next "logic sep_hwif_in.SEP_CTRL.flush.next"
