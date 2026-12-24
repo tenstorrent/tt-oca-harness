@@ -7,12 +7,15 @@
 .ocah-reg-html th{background:#81BCE5;text-align:left}
 </style>
 <h2 id="regmap-gpio_intf_wrap">GPIO Interface Wrapper Address Map</h2>
-<p>Wrapper address map instantiating one GPIO interface register block per pad.</p>
+<p>Wrapper address map instantiating one GPIO interface register block per pad and the<br>per-bank interrupt summary of those pads.</p>
 <p><strong>Register Arrays:</strong></p>
 <ul>
 <li><strong>gpio_intf[67].DATA_CTRL</strong>: 67 registers, base 0x0, stride 0x10</li>
 <li><strong>gpio_intf[67].DATA_CTRL_ENABLE</strong>: 67 registers, base 0x4, stride 0x10</li>
 <li><strong>gpio_intf[67].ACCESS_FILTER</strong>: 67 registers, base 0x8, stride 0x10</li>
+<li><strong>gpio_intf[67].INTERRUPT_STATUS</strong>: 67 registers, base 0xC, stride 0x10</li>
+<li><strong>PENDING[3]</strong>: 3 registers, base 0x800, stride 0x4</li>
+<li><strong>ACTIVE[3]</strong>: 3 registers, base 0x810, stride 0x4</li>
 </ul>
 <p><strong>Register List:</strong></p>
 <table>
@@ -20,6 +23,9 @@
 <tr><td>0x0 - 0x420</td><td><a href="#gpio_intf_67_.DATA_CTRL">gpio_intf[67].DATA_CTRL</a></td><td>RW</td><td>-</td></tr>
 <tr><td>0x4 - 0x424</td><td><a href="#gpio_intf_67_.DATA_CTRL_ENABLE">gpio_intf[67].DATA_CTRL_ENABLE</a></td><td>RW</td><td>-</td></tr>
 <tr><td>0x8 - 0x428</td><td><a href="#gpio_intf_67_.ACCESS_FILTER">gpio_intf[67].ACCESS_FILTER</a></td><td>RW</td><td>GPIO Access Filter Register. WARNING: please read back this register to ensure the filter was written correctly. If you do not do so<br>the filter may not update before your next transaction, causing unexpected behavior.</td></tr>
+<tr><td>0xC - 0x42C</td><td><a href="#gpio_intf_67_.INTERRUPT_STATUS">gpio_intf[67].INTERRUPT_STATUS</a></td><td>RW</td><td>Interrupt Status Register. Holds this pin&#x27;s sticky interrupt pending bit and its test trigger.</td></tr>
+<tr><td>0x800 - 0x808</td><td><a href="#PENDING_3_">PENDING[3]</a></td><td>R</td><td>Bank Interrupt Pending Register.</td></tr>
+<tr><td>0x810 - 0x818</td><td><a href="#ACTIVE_3_">ACTIVE[3]</a></td><td>R</td><td>Bank Interrupt Active Register.</td></tr>
 </table>
 <p><strong>Register Details:</strong></p>
 <h3 id="gpio_intf_67_.DATA_CTRL">gpio_intf[67].DATA_CTRL</h3>
@@ -28,10 +34,11 @@
 <tr><td>31</td><td>pad2core</td><td>R</td><td>0x0</td><td>PAD2SOC Value</td></tr>
 <tr><td>30:26</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
 <tr><td>25</td><td>lsio_enable</td><td>R</td><td>0x0</td><td>LSIO hardware request status. Set while lsio_interface_select_i is asserted and<br>lsio_disable is clear. Because the hardware LSIO request outranks interface_enable,<br>a set value also means the LSIO plane is driving this pad&#x27;s data and direction.<br>This field does not reflect a software-forced selection via lsio_select, which ranks<br>below the register interface - it reads 0 in that case even when LSIO drives the pad.</td></tr>
-<tr><td>24:22</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>24:23</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>22</td><td>interrupt_pending_enable</td><td>RW</td><td>0x0</td><td>Interrupt Pending Enable. While set, a set INTERRUPT_STATUS.pending raises this<br>pin&#x27;s bank interrupt and its bit in the interrupt summary&#x27;s ACTIVE register.<br>It masks only those outputs: INTERRUPT_STATUS.pending is set while this bit is<br>clear as well.</td></tr>
 <tr><td>21:20</td><td>interrupt_type</td><td>RW</td><td>0x0</td><td>Interrupt type - 0: active-high level, 1: active-low level, 2: rising edge, 3: falling edge</td></tr>
 <tr><td>19</td><td>lsio_disable</td><td>RW</td><td>0x0</td><td>When set, LSIO accesses will be blocked from the GPIO interface</td></tr>
-<tr><td>18</td><td>interrupt_enable</td><td>RW</td><td>0x0</td><td>Interrupt Enable.</td></tr>
+<tr><td>18</td><td>interrupt_enable</td><td>RW</td><td>0x0</td><td>Interrupt Arm. While set, the condition selected by interrupt_type sets<br>INTERRUPT_STATUS.pending and drives the pin&#x27;s raw interrupt output. While clear,<br>the pin&#x27;s condition sets nothing and the raw interrupt output is low.</td></tr>
 <tr><td>17</td><td>lsio_select</td><td>RW</td><td>0x0</td><td>Force the LSIO interface to be used from software, when no hardware LSIO request is<br>present on this pad. interface_enable has higher priority over this bit. This ranking<br>applies to this software force bit only: the hardware lsio_interface_select_i input<br>outranks interface_enable. Use lsio_disable to gate both.</td></tr>
 <tr><td>16</td><td>interface_enable</td><td>RW</td><td>0x0</td><td>Register Interface Enable. Setting this chooses register values to drive the PAD. This includes core2pad, enable_rx_tx, and pad2core</td></tr>
 <tr><td>15:6</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
@@ -58,5 +65,22 @@
 <tr><td>7:2</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
 <tr><td>1</td><td>read_filter_enable</td><td>RW</td><td>0x0</td><td>Read Filter Enable. When set, reads require an exact match between AXI ARPROT and arprot_requirement. When clear, reads are unfiltered. PROT does not identify the initiator.<br>WARNING: please read back this register to ensure the filter was written correctly. If you do not do so<br>the filter may not update before your next transaction, causing unexpected behavior.</td></tr>
 <tr><td>0</td><td>write_filter_enable</td><td>RW</td><td>0x0</td><td>Write Filter Enable. When set, writes require an exact match between AXI AWPROT and awprot_requirement. When clear, writes are unfiltered. PROT does not identify the initiator.<br>WARNING: please read back this register to ensure the filter was written correctly. If you do not do so<br>the filter may not update before your next transaction, causing unexpected behavior.</td></tr>
+</table>
+<h3 id="gpio_intf_67_.INTERRUPT_STATUS">gpio_intf[67].INTERRUPT_STATUS</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:2</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
+<tr><td>1</td><td>test</td><td>W 1P</td><td>0x0</td><td>Interrupt Test. Writing 1 sets pending, as an armed condition does. Reads 0.</td></tr>
+<tr><td>0</td><td>pending</td><td>RW1C</td><td>0x0</td><td>Interrupt Pending. Set while DATA_CTRL.interrupt_enable is set and the condition<br>selected by DATA_CTRL.interrupt_type holds, or by a write of 1 to test, whatever<br>the value of DATA_CTRL.interrupt_pending_enable. Software writes 1 to clear. A<br>write of 0, or a write whose byte strobes do not select this field, leaves it<br>unchanged; a condition or test in the same cycle as a clearing write wins. A level<br>condition sets it again in every cycle while the condition holds and the pin is<br>armed.</td></tr>
+</table>
+<h3 id="PENDING_3_">PENDING[3]</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:0</td><td>pending</td><td>R</td><td>0x0</td><td>Bit i is INTERRUPT_STATUS.pending of pin 32*b+i, where b is this register&#x27;s<br>index. Bits with no pin read 0. Writes leave it unchanged.</td></tr>
+</table>
+<h3 id="ACTIVE_3_">ACTIVE[3]</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:0</td><td>active</td><td>R</td><td>0x0</td><td>Bit i is INTERRUPT_STATUS.pending AND DATA_CTRL.interrupt_pending_enable of pin<br>32*b+i, where b is this register&#x27;s index. The bank&#x27;s interrupt is raised while<br>any bit is set. Bits with no pin read 0. Writes leave it unchanged.</td></tr>
 </table>
 </div>

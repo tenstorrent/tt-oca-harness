@@ -37,7 +37,7 @@ localparam int unsigned GPIO_WRAP_REG_MAP_SIZE                                  
 
 
 localparam int unsigned GPIO_INTF_REG_MAP_BASE_ADDR                                                               = 32'h00000000;
-localparam int unsigned GPIO_INTF_REG_MAP_SIZE                                                                    = 32'h0000000C;
+localparam int unsigned GPIO_INTF_REG_MAP_SIZE                                                                    = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_DATA_CTRL_REG_OFFSET                                                            = 32'h00000000;
@@ -46,6 +46,8 @@ localparam int unsigned GPIO_INTF_DATA_CTRL_ENABLE_REG_OFFSET                   
 localparam int unsigned GPIO_INTF_DATA_CTRL_ENABLE_REG_ADDR                                                       = 32'h00000004;
 localparam int unsigned GPIO_INTF_ACCESS_FILTER_REG_OFFSET                                                        = 32'h00000008;
 localparam int unsigned GPIO_INTF_ACCESS_FILTER_REG_ADDR                                                          = 32'h00000008;
+localparam int unsigned GPIO_INTF_INTERRUPT_STATUS_REG_OFFSET                                                     = 32'h0000000C;
+localparam int unsigned GPIO_INTF_INTERRUPT_STATUS_REG_ADDR                                                       = 32'h0000000C;
 
 
 //==============================================================================
@@ -68,6 +70,7 @@ localparam int unsigned GPIO_CTRL_CONTROL_REG_ADDR                              
 localparam longint unsigned GPIO_INTF_DATA_CTRL_REG_DEFAULT                                                       = 32'h00000000;
 localparam longint unsigned GPIO_INTF_DATA_CTRL_ENABLE_REG_DEFAULT                                                = 32'h00000000;
 localparam longint unsigned GPIO_INTF_ACCESS_FILTER_REG_DEFAULT                                                   = 32'h00010100;
+localparam longint unsigned GPIO_INTF_INTERRUPT_STATUS_REG_DEFAULT                                                = 32'h00000000;
 localparam longint unsigned GPIO_CTRL_CONTROL_REG_DEFAULT                                                         = 32'h00000002;
 
 
@@ -97,6 +100,9 @@ localparam int unsigned GPIO_INTF_DATA_CTRL_LSIO_DISABLE_SHIFT                  
 localparam int unsigned GPIO_INTF_DATA_CTRL_INTERRUPT_TYPE_MASK                                                   = 32'h300000;
 localparam int unsigned GPIO_INTF_DATA_CTRL_INTERRUPT_TYPE_SHIFT                                                  = 20;
 
+localparam int unsigned GPIO_INTF_DATA_CTRL_INTERRUPT_PENDING_ENABLE_MASK                                         = 32'h400000;
+localparam int unsigned GPIO_INTF_DATA_CTRL_INTERRUPT_PENDING_ENABLE_SHIFT                                        = 22;
+
 localparam int unsigned GPIO_INTF_DATA_CTRL_LSIO_ENABLE_MASK                                                      = 32'h2000000;
 localparam int unsigned GPIO_INTF_DATA_CTRL_LSIO_ENABLE_SHIFT                                                     = 25;
 
@@ -123,6 +129,12 @@ localparam int unsigned GPIO_INTF_ACCESS_FILTER_AWPROT_REQUIREMENT_SHIFT        
 
 localparam int unsigned GPIO_INTF_ACCESS_FILTER_ARPROT_REQUIREMENT_MASK                                           = 32'h70000;
 localparam int unsigned GPIO_INTF_ACCESS_FILTER_ARPROT_REQUIREMENT_SHIFT                                          = 16;
+
+localparam int unsigned GPIO_INTF_INTERRUPT_STATUS_PENDING_MASK                                                   = 32'h1;
+localparam int unsigned GPIO_INTF_INTERRUPT_STATUS_PENDING_SHIFT                                                  = 0;
+
+localparam int unsigned GPIO_INTF_INTERRUPT_STATUS_TEST_MASK                                                      = 32'h2;
+localparam int unsigned GPIO_INTF_INTERRUPT_STATUS_TEST_SHIFT                                                     = 1;
 
 localparam int unsigned GPIO_CTRL_CONTROL_DRIVE_STRENGTH_MASK                                                     = 32'h7;
 localparam int unsigned GPIO_CTRL_CONTROL_DRIVE_STRENGTH_SHIFT                                                    = 0;
@@ -162,7 +174,8 @@ typedef struct packed {
     logic [0:0]   pad2core ;
     logic [4:0]   rsvd_3 ;
     logic [0:0]   lsio_enable ;
-    logic [2:0]   rsvd_2 ;
+    logic [1:0]   rsvd_2 ;
+    logic [0:0]   interrupt_pending_enable ;
     logic [1:0]   interrupt_type ;
     logic [0:0]   lsio_disable ;
     logic [0:0]   interrupt_enable ;
@@ -193,6 +206,13 @@ typedef struct packed {
     logic [0:0]   read_filter_enable ;
     logic [0:0]   write_filter_enable ;
 } gpio_intf_access_filter_reg_t;
+
+
+
+typedef struct packed {
+    logic [0:0]   test ;
+    logic [0:0]   pending ;
+} gpio_intf_interrupt_status_reg_t;
 
 
 

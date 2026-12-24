@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+`ifndef GPIO_INTR_SUMMARY_RDL
+`define GPIO_INTR_SUMMARY_RDL
+
+addrmap gpio_intr_summary #(
+    longint unsigned NUM_BANKS = 3
+) {
+    name = "GPIO Interrupt Summary Address Map";
+    desc = "Read-only per-bank view of the GPIO pins' interrupt pending bits. Bank b holds pins
+            32*b to 32*b+31; bit i of a bank's register belongs to pin 32*b+i. A pin's bit reads 0
+            when that pin's read filter is enabled and the read's protection attribute differs
+            from the pin's required value.";
+
+    reg PENDING {
+        desc = "Bank Interrupt Pending Register.";
+
+        field {
+            sw = r;
+            hw = w;
+            desc = "Bit i is INTERRUPT_STATUS.pending of pin 32*b+i, where b is this register's
+                    index. Bits with no pin read 0. Writes leave it unchanged.";
+        } pending[31:0] = 0x0;
+    };
+
+    reg ACTIVE {
+        desc = "Bank Interrupt Active Register.";
+
+        field {
+            sw = r;
+            hw = w;
+            desc = "Bit i is INTERRUPT_STATUS.pending AND DATA_CTRL.interrupt_pending_enable of pin
+                    32*b+i, where b is this register's index. The bank's interrupt is raised while
+                    any bit is set. Bits with no pin read 0. Writes leave it unchanged.";
+        } active[31:0] = 0x0;
+    };
+
+    /////////////////
+    // Address Map //
+    /////////////////
+
+    PENDING    PENDING[NUM_BANKS]    @0x0  += 0x4;
+    ACTIVE     ACTIVE[NUM_BANKS]     @0x10 += 0x4;
+};
+
+`endif

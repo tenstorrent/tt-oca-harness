@@ -231,6 +231,7 @@ module gpio_intf_reg (
         logic DATA_CTRL;
         logic DATA_CTRL_ENABLE;
         logic ACCESS_FILTER;
+        logic INTERRUPT_STATUS;
     } decoded_reg_strb_t;
     decoded_reg_strb_t decoded_reg_strb;
     logic decoded_err;
@@ -248,6 +249,7 @@ module gpio_intf_reg (
         decoded_reg_strb.DATA_CTRL = cpuif_req_masked & (cpuif_addr == 4'h0);
         decoded_reg_strb.DATA_CTRL_ENABLE = cpuif_req_masked & (cpuif_addr == 4'h4);
         decoded_reg_strb.ACCESS_FILTER = cpuif_req_masked & (cpuif_addr == 4'h8);
+        decoded_reg_strb.INTERRUPT_STATUS = cpuif_req_masked & (cpuif_addr == 4'hc);
         decoded_err = '0;
     end
 
@@ -291,6 +293,10 @@ module gpio_intf_reg (
                 logic [1:0] next;
                 logic load_next;
             } interrupt_type;
+            struct {
+                logic next;
+                logic load_next;
+            } interrupt_pending_enable;
         } DATA_CTRL;
         struct {
             struct {
@@ -324,6 +330,16 @@ module gpio_intf_reg (
                 logic load_next;
             } arprot_requirement;
         } ACCESS_FILTER;
+        struct {
+            struct {
+                logic next;
+                logic load_next;
+            } pending;
+            struct {
+                logic next;
+                logic load_next;
+            } test;
+        } INTERRUPT_STATUS;
     } field_combo_t;
     field_combo_t field_combo;
 
@@ -350,6 +366,9 @@ module gpio_intf_reg (
             struct {
                 logic [1:0] value;
             } interrupt_type;
+            struct {
+                logic value;
+            } interrupt_pending_enable;
         } DATA_CTRL;
         struct {
             struct {
@@ -376,6 +395,14 @@ module gpio_intf_reg (
                 logic [2:0] value;
             } arprot_requirement;
         } ACCESS_FILTER;
+        struct {
+            struct {
+                logic value;
+            } pending;
+            struct {
+                logic value;
+            } test;
+        } INTERRUPT_STATUS;
     } field_storage_t;
     field_storage_t field_storage;
 
@@ -540,6 +567,29 @@ module gpio_intf_reg (
         end
     end
     assign hwif_out.DATA_CTRL.interrupt_type.value = field_storage.DATA_CTRL.interrupt_type.value;
+    // Field: gpio_intf.DATA_CTRL.interrupt_pending_enable
+    always_comb begin
+        automatic logic [0:0] next_c;
+        automatic logic load_next_c;
+        next_c = field_storage.DATA_CTRL.interrupt_pending_enable.value;
+        load_next_c = '0;
+        if(decoded_reg_strb.DATA_CTRL && decoded_req_is_wr) begin // SW write
+            next_c = (field_storage.DATA_CTRL.interrupt_pending_enable.value & ~decoded_wr_biten[22:22]) | (decoded_wr_data[22:22] & decoded_wr_biten[22:22]);
+            load_next_c = '1;
+        end
+        field_combo.DATA_CTRL.interrupt_pending_enable.next = next_c;
+        field_combo.DATA_CTRL.interrupt_pending_enable.load_next = load_next_c;
+    end
+    always_ff @(posedge clk or negedge arst_n) begin
+        if(~arst_n) begin
+            field_storage.DATA_CTRL.interrupt_pending_enable.value <= 1'h0;
+        end else begin
+            if(field_combo.DATA_CTRL.interrupt_pending_enable.load_next) begin
+                field_storage.DATA_CTRL.interrupt_pending_enable.value <= field_combo.DATA_CTRL.interrupt_pending_enable.next;
+            end
+        end
+    end
+    assign hwif_out.DATA_CTRL.interrupt_pending_enable.value = field_storage.DATA_CTRL.interrupt_pending_enable.value;
     // Field: gpio_intf.DATA_CTRL_ENABLE.use_reg_core2pad
     always_comb begin
         automatic logic [0:0] next_c;
@@ -701,6 +751,60 @@ module gpio_intf_reg (
         end
     end
     assign hwif_out.ACCESS_FILTER.arprot_requirement.value = field_storage.ACCESS_FILTER.arprot_requirement.value;
+    // Field: gpio_intf.INTERRUPT_STATUS.pending
+    always_comb begin
+        automatic logic [0:0] next_c;
+        automatic logic load_next_c;
+        next_c = field_storage.INTERRUPT_STATUS.pending.value;
+        load_next_c = '0;
+        if(hwif_in.INTERRUPT_STATUS.pending.next) begin // stickybit
+            next_c = '1;
+            load_next_c = '1;
+        end else if(decoded_reg_strb.INTERRUPT_STATUS && decoded_req_is_wr) begin // SW write 1 clear
+            next_c = field_storage.INTERRUPT_STATUS.pending.value & ~(decoded_wr_data[0:0] & decoded_wr_biten[0:0]);
+            load_next_c = '1;
+        end
+        field_combo.INTERRUPT_STATUS.pending.next = next_c;
+        field_combo.INTERRUPT_STATUS.pending.load_next = load_next_c;
+    end
+    always_ff @(posedge clk or negedge arst_n) begin
+        if(~arst_n) begin
+            field_storage.INTERRUPT_STATUS.pending.value <= 1'h0;
+        end else begin
+            if(field_combo.INTERRUPT_STATUS.pending.load_next) begin
+                field_storage.INTERRUPT_STATUS.pending.value <= field_combo.INTERRUPT_STATUS.pending.next;
+            end
+        end
+    end
+    assign hwif_out.INTERRUPT_STATUS.pending.value = field_storage.INTERRUPT_STATUS.pending.value;
+    // Field: gpio_intf.INTERRUPT_STATUS.test
+    always_comb begin
+        automatic logic [0:0] next_c;
+        automatic logic load_next_c;
+        next_c = field_storage.INTERRUPT_STATUS.test.value;
+        load_next_c = '0;
+        if(decoded_reg_strb.INTERRUPT_STATUS && decoded_req_is_wr) begin // SW write
+            next_c = (field_storage.INTERRUPT_STATUS.test.value & ~decoded_wr_biten[1:1]) | (decoded_wr_data[1:1] & decoded_wr_biten[1:1]);
+            load_next_c = '1;
+        end else begin // singlepulse clears back to 0
+            next_c = '0;
+            load_next_c = '1;
+        end
+        field_combo.INTERRUPT_STATUS.test.next = next_c;
+        field_combo.INTERRUPT_STATUS.test.load_next = load_next_c;
+    end
+    always_ff @(posedge clk or negedge arst_n) begin
+        if(~arst_n) begin
+            field_storage.INTERRUPT_STATUS.test.value <= 1'h0;
+        end else begin
+            if(field_combo.INTERRUPT_STATUS.test.load_next) begin
+                field_storage.INTERRUPT_STATUS.test.value <= field_combo.INTERRUPT_STATUS.test.next;
+            end
+        end
+    end
+    assign hwif_out.INTERRUPT_STATUS.test.value = field_storage.INTERRUPT_STATUS.test.value;
+    assign hwif_out.INTERRUPT_STATUS.intr =
+        |field_storage.INTERRUPT_STATUS.pending.value;
 
     //--------------------------------------------------------------------------
     // Write response
@@ -730,6 +834,7 @@ module gpio_intf_reg (
             readback_data_var[18] = field_storage.DATA_CTRL.interrupt_enable.value;
             readback_data_var[19] = field_storage.DATA_CTRL.lsio_disable.value;
             readback_data_var[21:20] = field_storage.DATA_CTRL.interrupt_type.value;
+            readback_data_var[22] = field_storage.DATA_CTRL.interrupt_pending_enable.value;
             readback_data_var[25] = hwif_in.DATA_CTRL.lsio_enable.next;
             readback_data_var[31] = hwif_in.DATA_CTRL.pad2core.next;
         end
@@ -743,6 +848,9 @@ module gpio_intf_reg (
             readback_data_var[1] = field_storage.ACCESS_FILTER.read_filter_enable.value;
             readback_data_var[10:8] = field_storage.ACCESS_FILTER.awprot_requirement.value;
             readback_data_var[18:16] = field_storage.ACCESS_FILTER.arprot_requirement.value;
+        end
+        if(rd_mux_addr == 4'hc) begin
+            readback_data_var[0] = field_storage.INTERRUPT_STATUS.pending.value;
         end
         readback_data = readback_data_var;
         readback_done = decoded_req & ~decoded_req_is_wr;
