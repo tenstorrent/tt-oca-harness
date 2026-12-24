@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""The 60/7 GPIO default direction split at the pads, in operation and under a cold reset."""
+"""The 60/7 GPIO default direction map at the pads, in operation and under a cold reset."""
 
 from __future__ import annotations
 

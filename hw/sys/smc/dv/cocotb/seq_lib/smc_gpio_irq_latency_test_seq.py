@@ -45,7 +45,9 @@ TYPE_FALLING = 3 << _TYPE_BP
 
 #: Readback selected: RX enabled through the register path, the interrupt enabled.
 CFG_READBACK = _RX_ENABLE | _IF_ENABLE | _IRQ_ENABLE
-#: Readback unselected: neither `interface_enable` nor `use_reg_rx`, only the interrupt enabled.
+#: Readback unselected: neither `interface_enable` nor `use_reg_rx`; the pad is an input by
+#: default and only the interrupt is enabled. The `smc_padring_pkg` page of the TRM (RTL Modules
+#: Reference) gives the default direction: "GPIO 59-62 and 64-66 output, all others input".
 CFG_NO_READBACK = _IRQ_ENABLE
 
 SYNC_STAGES = 3
@@ -180,14 +182,8 @@ class smc_gpio_irq_latency_test_seq(SmcCsrSeq):
 
     async def _without_readback(self, pad: int) -> None:
         dut = cocotb.top
-        # No document lists the pads whose receiver is on by default, so the bit is recorded;
-        # the interrupt below is what shows that the pad is received.
-        cocotb.log.info(
-            "OBS-GPIO-DEFAULT-INPUT-ENABLE: pad %d pad2core_en=%s with every DATA_CTRL field "
-            "clear; not graded",
-            pad,
-            str(dut.tb_pad2core_en_o.value)[-1 - pad],
-        )
+        input_enable = int(dut.tb_pad2core_en_o.value) >> pad & 1
+        assert input_enable, f"pad {pad} pad2core_en is 0 with every DATA_CTRL field clear"
         drive_gpio_pad(dut, pad, 0)
         got = await self._program(pad, CFG_NO_READBACK | TYPE_RISING, f"P{pad}_NORB")
         assert not got & _PAD2CORE, f"pad {pad} pad2core reads 1 with the pad driven 0"
@@ -206,7 +202,7 @@ class smc_gpio_irq_latency_test_seq(SmcCsrSeq):
         self._chk(
             "CHK-GPIO-IRQ-WITHOUT-READBACK",
             f"pad {pad}: DATA_CTRL=0x{CFG_NO_READBACK | TYPE_RISING:08x} (interrupt_enable + "
-            f"rising edge, no interface_enable, no use_reg_rx); a "
+            f"rising edge, no interface_enable, no use_reg_rx), pad2core_en={input_enable}; a "
             f"0 -> 1 pad edge raised tb_gpio_interrupt[{pad}] {latency} rises later for {pulse} "
             f"rise while DATA_CTRL.pad2core read {high_rb >> 31 & 1} with the pad high; with "
             f"readback selected the same pad read pad2core 1",

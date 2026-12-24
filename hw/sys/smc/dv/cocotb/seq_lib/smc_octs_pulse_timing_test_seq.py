@@ -17,7 +17,10 @@ Crossing) and `regs/system_timer_octs.rdl` (TIMER_GPIO_ENABLE):
   inactive;
 * `TIMER_GPIO_ENABLE.GPIO_ENABLE` enables the GPIO pad LSIO interface for the timer, which
   `smc_padring` places on pads 55 (sync load) and 56 (credit): driven on a primary, sampled on
-  a secondary.
+  a secondary. The `smc_padring` page of the TRM (RTL Modules Reference, which the build
+  generates from the port comments) says of `chiplet_is_primary_i`: "Timer pad direction: high
+  drives GPIO 55 and 56 from the timer inputs, low samples them." The direction is one or the
+  other, so the receivers of a primary's two pads are off and those of a secondary are on.
 
 The bench samples `tb_octs_sync_load_from_dut` (pad 55 data), `tb_octs_cnt_credit_from_dut`
 (pad 56 data), the timer's own pulse ports on either side of the padring
@@ -25,8 +28,8 @@ The bench samples `tb_octs_sync_load_from_dut` (pad 55 data), `tb_octs_cnt_credi
 `clk_smc_i` rise, the clock the timer counts on, so a pulse width, a credit spacing and a
 count step are cycle counts of that trace. The role masks are graded where each sentence
 places them: a SECONDARY's outputs at the timer ports and at the pads; a PRIMARY's inputs by
-the count, with the samples on which the pulses reached the timer's input ports reported,
-because the timer's own mask is exercised only by a pulse that gets that far. A match's
+the count, with the pulses that reached the timer's input ports reported, since the padring
+disables the pad receivers of a PRIMARY before the timer masks a synchronized edge. A match's
 cycle is read from the trace as the cycle the count equals the preset, so no leg depends on
 the latency of the AXI writes that carry the preset.
 
@@ -412,17 +415,9 @@ class smc_octs_pulse_timing_test_seq(SmcCsrSeq):
         assert all(
             primary[f"tb_lsio_interface_select[{p}]"] == 1
             and primary[f"tb_core2pad_en_o[{p}]"] == 1
+            and primary[f"tb_pad2core_en_o[{p}]"] == 0
             for p in (SYNC_PAD, CREDIT_PAD)
         ), f"PRIMARY pads with TIMER_GPIO_ENABLE set are not timer outputs: {primary}"
-        cocotb.log.info(
-            "OBS-OCTS-PRIMARY-PAD-RECEIVERS: with TIMER_GPIO_ENABLE set under the PRIMARY strap "
-            "pad2core_en of pads %d/%d reads %d/%d; no document states the receiver enable of a "
-            "PRIMARY's pads, so it is recorded and not compared",
-            SYNC_PAD,
-            CREDIT_PAD,
-            primary[f"tb_pad2core_en_o[{SYNC_PAD}]"],
-            primary[f"tb_pad2core_en_o[{CREDIT_PAD}]"],
-        )
         mark = trace.cycle
         await ClockCycles(clk, 2 * SHORT_CREDIT + 4)
         end = trace.cycle
@@ -443,7 +438,7 @@ class smc_octs_pulse_timing_test_seq(SmcCsrSeq):
             f"{match} left them at 1 ({low} low samples, {off_rises} rises over "
             f"{2 * SHORT_CREDIT} clk_smc_i) while the timer's own sync-load and credit outputs "
             f"were high on {core_load} and {core_credit} samples; "
-            f"GPIO_ENABLE=1 PRIMARY: select=1/1, core2pad_en=1/1, pad "
+            f"GPIO_ENABLE=1 PRIMARY: select=1/1, core2pad_en=1/1, pad2core_en=0/0, pad "
             f"{CREDIT_PAD} carried {len(credit_rises)} credit rises and pad {SYNC_PAD} stayed 0 "
             f"over {end - mark} clk_smc_i with DATA_CTRL still 0x{REG_DRIVES_ONE:x}; "
             f"secondary state {secondary}",
@@ -614,7 +609,7 @@ class smc_octs_pulse_timing_test_seq(SmcCsrSeq):
             f"{end - mark} count steps == 1 (count 0x{trace.count[mark]:x} -> "
             f"0x{trace.count[end]:x}), STATUS=0x{status:08x}, own credit rises {len(rises)} "
             f"spaced {sorted(set(gaps))}; the timer's sync_load/credit input ports were high on "
-            f"{reached} samples; the same pins "
+            f"{reached} samples (the padring disables a PRIMARY's pad receivers); the same pins "
             f"loaded the SECONDARY count earlier in this run",
         )
 
