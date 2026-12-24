@@ -21,8 +21,8 @@
 ///
 /// 2) write transactions with non-zero `aw_atop` on the `slv` port are handled in conformance with
 ///    the AXI standard by replying to such write transactions with the proper B and R responses.
-///    The response code on atomic operations that reach this module is always SLVERR
-///    (implementation-specific, not defined in the AXI standard).
+///    The response code on atomic operations that reach this module is `AtopResp`, SLVERR by
+///    default (implementation-specific, not defined in the AXI standard).
 ///
 /// ## Intended usage
 /// This module is intended to be placed between masters that may issue ATOPs and slaves that do not
@@ -39,6 +39,8 @@ module axi_atop_filter #(
   parameter int unsigned AxiIdWidth = 0,
   /// Maximum number of in-flight AXI write transactions
   parameter int unsigned AxiMaxWriteTxns = 0,
+  /// Response code of the B and R responses to a filtered ATOP: SLVERR or DECERR
+  parameter axi_pkg::resp_t AtopResp = axi_pkg::RESP_SLVERR,
   /// AXI request type
   parameter type axi_req_t  = logic,
   /// AXI response type
@@ -219,7 +221,7 @@ module axi_atop_filter #(
         // observe any ordering and can immediately inject on the B channel.
         slv_resp_o.b = '0;
         slv_resp_o.b.id = id_q;
-        slv_resp_o.b.resp = axi_pkg::RESP_SLVERR;
+        slv_resp_o.b.resp = AtopResp;
         slv_resp_o.b_valid = 1'b1;
         if (slv_req_i.b_ready) begin
           // If not all beats of the R response have been injected, wait for them. Otherwise, return
@@ -286,7 +288,7 @@ module axi_atop_filter #(
         mst_req_o.r_ready  = 1'b0;
         slv_resp_o.r       = '0;
         slv_resp_o.r.id    = id_q;
-        slv_resp_o.r.resp  = axi_pkg::RESP_SLVERR;
+        slv_resp_o.r.resp  = AtopResp;
         slv_resp_o.r.last  = (r_beats_q == '0);
         slv_resp_o.r_valid = 1'b1;
         if (slv_req_i.r_ready) begin
@@ -366,6 +368,8 @@ module axi_atop_filter #(
     assert (AxiIdWidth >= 1) else $fatal(1, "AXI ID width must be at least 1!");
     assert (AxiMaxWriteTxns >= 1)
       else $fatal(1, "Maximum number of outstanding write transactions must be at least 1!");
+    assert (AtopResp inside {axi_pkg::RESP_SLVERR, axi_pkg::RESP_DECERR})
+      else $fatal(1, "AtopResp must be SLVERR or DECERR!");
   end
 `endif
 // pragma translate_on
@@ -385,7 +389,9 @@ module axi_atop_filter_intf #(
   /// AXI user signal width
   parameter int unsigned AXI_USER_WIDTH = 0,
   /// Maximum number of in-flight AXI write transactions
-  parameter int unsigned AXI_MAX_WRITE_TXNS = 0
+  parameter int unsigned AXI_MAX_WRITE_TXNS = 0,
+  /// Response code of the B and R responses to a filtered ATOP: SLVERR or DECERR
+  parameter axi_pkg::resp_t ATOP_RESP = axi_pkg::RESP_SLVERR
 ) (
   /// Rising-edge clock of both ports
   input  logic    clk_i,
@@ -424,6 +430,7 @@ module axi_atop_filter_intf #(
     .AxiIdWidth      ( AXI_ID_WIDTH       ),
   // Maximum number of AXI write bursts outstanding at the same time
     .AxiMaxWriteTxns ( AXI_MAX_WRITE_TXNS ),
+    .AtopResp        ( ATOP_RESP          ),
   // AXI request & response type
     .axi_req_t       ( axi_req_t          ),
     .axi_resp_t      ( axi_resp_t         )
