@@ -32778,10 +32778,10 @@ for the constant-driven secure-test input; a bench limit, not a cell); the order
 illegal Zeroer encodings; and the order of the eight live Zeroer legs (each illegal encoding
 injected in `ST_ISSUE_ADDR` and in `ST_ISSUE_DATA` of a clear); every encoding is walked in
 every run, from `IDLE` and both issue states on the Zeroer; each cell is graded by
-`CHK-STATE-FAULT` (the request
-suppressed in the
-corrupted cycle, the fail-closed state, the recovery and the legal operation afterwards; its line
-carries the drawn cells), a Zeroer cell by its own `CHK-ZEROER-START-CONTROL` first (its line
+`CHK-STATE-FAULT` (on each
+eFuse interface the unused encoding injected live dropped a request that was valid one cycle
+earlier, and the one injected idle raised no request; the fail-closed state, the recovery and the
+legal operation afterwards; its line carries the drawn cells), a Zeroer cell by its own `CHK-ZEROER-START-CONTROL` first (its line
 carries the drawn order); 3 seeds per regression (`reseed = 3`).
 
 *Objective*: Every unused state encoding in the eFuse interface controller and in the Zeroer fails closed, and the block recovers.
