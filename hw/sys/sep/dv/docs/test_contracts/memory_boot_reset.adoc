@@ -3596,7 +3596,7 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 |As shard 2, on every Key Manager override pulse of the shard.
 |`reset_controller.adoc:187-189`
 |CTRL-KOV-<ROW>-<DEST>
-|Required control: `CTRL-MISSING KOV-<ROW>-<DEST>` fails the leaf (`SEP_VPLAN.adoc`, "A missing control fails the leaf"). Shard 2 keeps its rows as stimulus reach.
+|Required control: `CTRL-MISSING KOV-<ROW>-<DEST>` fails the leaf (`SEP_VPLAN.adoc`, "A missing control fails the leaf"). In shard 2 a missing row does not fail the leaf.
 |stimulus reach
 |OBS-KOV-SEQ-*
 |Bench record, not graded: the outcome of each single access of the sequence and the key CSR state after it.

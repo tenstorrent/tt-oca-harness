@@ -217,8 +217,8 @@ healthy behaviour logs `CTRL-MISSING <NAME>` and is a recorded failure
 (`SepChkLog.ctrl` in `cocotb/env/sep_chk_log.py`; a leaf that does not use
 `SepChkLog` logs the same text and raises). A check whose control is missing
 proves nothing, so the leaf cannot pass on it. The one exception is a control
-that the test contract names as stimulus reach: its `CTRL-MISSING` line is
-logged, and the leaf claims nothing for that row.
+whose test contract row states that `CTRL-MISSING` does not fail the leaf: the
+line is logged, and the leaf claims nothing for that row.
 
 [[bench-assertion-waiver]]
 ==== Bench-scope assertion waiver
