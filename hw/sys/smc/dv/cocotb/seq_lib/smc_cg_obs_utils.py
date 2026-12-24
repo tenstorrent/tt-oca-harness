@@ -214,39 +214,126 @@ def gated_clock_errors(samples: list[tuple[int, int]], hyst: int) -> list[str]:
     return errors
 
 
-class GatedClockMeter:
-    """Record ``(busy, edge)`` of a gated clock at every clk_smc_i rise.
+def _check_edge_times(gated_clk_name: str, edges: list[int], rises: set[int]) -> None:
+    """A gated clock has its rising edges at clk_smc_i rises only; any other edge fails."""
+    stray = [time for time in edges if time not in rises]
+    assert not stray, (
+        f"{gated_clk_name} rose {len(stray)} time(s) away from a clk_smc_i rise, first at "
+        f"simulation steps {stray[:8]}"
+    )
 
+
+async def clock_step(dut, gated_clk_name: str, busy_name: str) -> tuple[int, int]:
+    """Advance to the next clk_smc_i rise; return ``(busy, edge)`` of that rise.
+
+    ``busy`` is the signal sampled at the rise and ``edge`` is 1 when the gated clock rose with
+    it, matched by time. A gated edge at any other time since the previous step fails. Returns
+    one time step after the rise.
+    """
+    gated = getattr(dut, gated_clk_name)
+    entry = get_sim_time("step")
+    edges: list[int] = []
+
+    async def _watch() -> None:
+        while True:
+            await RisingEdge(gated)
+            edges.append(get_sim_time("step"))
+
+    watcher = cocotb.start_soon(_watch())
+    await RisingEdge(dut.clk_smc_i)
+    rise = get_sim_time("step")
+    busy = sample_bit(dut, busy_name)
+    # The two tasks wake in no fixed order at the rise.
+    await Timer(1, unit="ps")
+    watcher.cancel()
+    # An edge at the entry time belongs to the rise before this step.
+    _check_edge_times(gated_clk_name, edges, {entry, rise})
+    return busy, int(rise in edges)
+
+
+class GatedClockMeter:
+    """Record ``(level, edge)`` of a gated clock at every clk_smc_i rise.
+
+    ``level_name`` is a signal sampled at each rise, for example the activity input of the gate.
     A gated edge falls on the same time as its clk_smc_i rise and the two tasks wake in no fixed
-    order, so an edge is matched to its rise by time.
+    order, so an edge is matched to its rise by time. An edge at any other time fails.
     """
 
-    def __init__(self, dut, gated_clk_name: str, busy_name: str) -> None:
+    def __init__(self, dut, gated_clk_name: str, level_name: str) -> None:
         self._dut = dut
-        self._gated = getattr(dut, gated_clk_name)
-        self._busy_name = busy_name
+        self._gated_name = gated_clk_name
+        self._level_name = level_name
         self._rises: list[tuple[int, int]] = []
-        self._edges: set[int] = set()
-        self._tasks = [cocotb.start_soon(self._sample_busy()), cocotb.start_soon(self._watch())]
+        self._edges: list[int] = []
+        self._tasks = [cocotb.start_soon(self._sample_level()), cocotb.start_soon(self._watch())]
 
-    async def _sample_busy(self) -> None:
+    async def _sample_level(self) -> None:
         while True:
             await RisingEdge(self._dut.clk_smc_i)
-            self._rises.append((get_sim_time("step"), sample_bit(self._dut, self._busy_name)))
+            self._rises.append((get_sim_time("step"), sample_bit(self._dut, self._level_name)))
 
     async def _watch(self) -> None:
+        gated = getattr(self._dut, self._gated_name)
         while True:
-            await RisingEdge(self._gated)
-            self._edges.add(get_sim_time("step"))
+            await RisingEdge(gated)
+            self._edges.append(get_sim_time("step"))
+
+    def _match(self, rises: list[tuple[int, int]], end: int) -> list[tuple[int, int]]:
+        if not rises:
+            return []
+        edges = [time for time in self._edges if rises[0][0] <= time < end]
+        _check_edge_times(self._gated_name, edges, {time for time, _ in rises})
+        with_edge = set(edges)
+        return [(level, int(time in with_edge)) for time, level in rises]
 
     def samples(self) -> list[tuple[int, int]]:
         """Every complete rise so far; the newest is left out, its edge may not be recorded yet."""
-        return [(busy, int(time in self._edges)) for time, busy in self._rises[:-1]]
+        if not self._rises:
+            return []
+        return self._match(self._rises[:-1], self._rises[-1][0])
 
-    def stop(self) -> list[tuple[int, int]]:
+    async def finish(self) -> list[tuple[int, int]]:
+        """Stop recording one time step later and return every rise, the newest included."""
+        await Timer(1, unit="ps")
         for task in self._tasks:
             task.cancel()
-        return self.samples()
+        return self._match(self._rises, get_sim_time("step") + 1)
+
+
+async def count_edges_at_smc_rise(
+    dut, gated_clk_names: tuple[str, ...], smc_cycles: int
+) -> tuple[int, ...]:
+    """Count the rising edges of each gated clock over ``smc_cycles`` clk_smc_i rises.
+
+    Every edge has to fall on one of the rises. A clock that is stuck at 1 has no edge and
+    counts 0, where :func:`count_enabled_at_smc_rise` samples its level and counts every rise.
+    """
+    meters = [GatedClockMeter(dut, name, "clk_smc_i") for name in gated_clk_names]
+    await ClockCycles(dut.clk_smc_i, smc_cycles)
+    counts = []
+    for meter in meters:
+        samples = await meter.finish()
+        assert len(samples) == smc_cycles, f"recorded {len(samples)} rises, not {smc_cycles}"
+        counts.append(sum(edge for _, edge in samples))
+    return tuple(counts)
+
+
+def split_at_enable(
+    samples: list[tuple[int, int]], enable_name: str
+) -> tuple[list[int], list[int]]:
+    """Edge flags before and after the gate enable rises.
+
+    ``samples`` comes from a :class:`GatedClockMeter` whose level is the enable. The first rise
+    that samples the enable at 1 is the first one the gate can act on, so it opens the second
+    list. The enable must be 0 at the first rise and must not fall again.
+    """
+    levels = [level for level, _ in samples]
+    assert 1 in levels, f"{enable_name} did not rise in {len(samples)} clk_smc_i rises"
+    at = levels.index(1)
+    assert at > 0, f"{enable_name} is already 1 at the first rise, so its rise was not seen"
+    assert all(levels[at:]), f"{enable_name} fell again in the recorded window"
+    edges = [edge for _, edge in samples]
+    return edges[:at], edges[at:]
 
 
 def idle_tail(samples: list[tuple[int, int]]) -> list[int]:

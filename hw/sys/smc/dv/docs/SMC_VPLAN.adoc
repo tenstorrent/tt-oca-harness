@@ -21828,7 +21828,7 @@ Drive `smc_clk_multi_window_test_seq`. Each checker below is a named compare the
 |===
 |Checker |Description
 |`CHK-DMA-PAYLOAD-GOLDEN` |The DMA destination read back over JTAG-AXI equals the predicted payload for every repetition, as a scoreboard memory-model CHECK compare
-|`CHK-HYST-WINDOW` |In each of the eight windows the gated DMA clock has an edge at each of the programmed number of idle `clk_smc_i` cycles after the activity ends, at every rise with activity, and at no other rise, and over all windows ordered by programmed hysteresis each measured delay is longer than the one before it. Every edge is counted. Fails on a clock that stops one cycle early or late, or never, or that skips cycles in the countdown
+|`CHK-HYST-WINDOW` |In each of the eight windows the gated DMA clock has an edge at each of the programmed number of idle `clk_smc_i` cycles after the activity ends, at every rise with activity, and at no other rise recorded from before the DMA start until the clock has been quiet for 4 rises after the countdown, and over all windows ordered by programmed hysteresis each measured delay is longer than the one before it. Every edge is counted, and an edge away from a `clk_smc` rise fails. Fails on a clock that stops one cycle early or late, or never, or that skips cycles in the countdown
 |`CHK-NONVAC` |Non-vacuity count in `smc_clk_multi_window_test_seq.py`
 |`CHK-TIMEOUT-PATHS` |Named compare in `smc_clk_multi_window_test_seq.py`; the run fails if it mismatches
 |===
@@ -22797,8 +22797,8 @@ Drive `smc_zeroer_axiclk_cg_test_seq`. Each checker below is a named compare the
 |`CHK-NONVAC-P2` |Named compare in `smc_zeroer_axiclk_cg_test_seq.py`; the run fails if it mismatches
 |`CHK-TIMEOUT-PATHS` |Named compare in `smc_zeroer_axiclk_cg_test_seq.py`; the run fails if it mismatches
 |`CHK-ZAXI-BUSY-ENABLE` |The gated AXI clock runs while the Zeroer is busy (`zeroer.adoc`, clock gating control table): the first clock edge after busy rises is on and so is every later one until busy falls; a late resume or a missing edge fails
-|`CHK-ZAXI-DISABLE-CG` |With the Zeroer AXI clock gate disabled the clock toggles on every cycle of the observation window
-|`CHK-ZAXI-GATE-OFF-IDLE` |With the zeroer idle, the AXI clock is off from the first clock edge after the gate enable rises (`tb_zeroer_cg_en`, sampled by a task started before the enable write) and shows zero toggles across the idle observation window; the post-reset re-gate latency in `CHK-NONVAC` is timed from the same origin
+|`CHK-ZAXI-DISABLE-CG` |With the Zeroer AXI clock gate disabled the clock has a rising edge at every `clk_smc` rise of the observation window; edges are counted, so a clock stuck at 1 fails
+|`CHK-ZAXI-GATE-OFF-IDLE` |With the zeroer idle, the AXI clock has an edge at every `clk_smc` rise before the gate enable rises (`tb_zeroer_cg_en`) and none from the first rise after it to 16 rises after the readback of the enable. The recording starts before the enable write; the post-reset count in `CHK-NONVAC` is taken the same way
 |`CHK-ZAXI-RESET-OVERRIDE` |The primary reset asserts within 33 reference-clock cycles of the cool-reset pin falling: the 32-sample de-glitcher of `clk_rst.adoc` plus one cycle for the phase at which the pin falls, and with the zeroer held in reset the gated AXI clock toggles on every cycle of the observation window; `tb_zeroer_cg_en` at both ends of the window is part of the line
 |`CHK-ZEROER-AXICLK-COMPLETION` |Named compare in `smc_zeroer_axiclk_cg_test_seq.py`; the run fails if it mismatches
 |`CHK-ZEROER-AXICLK-NOGLITCH` |Named compare in `smc_zeroer_axiclk_cg_test_seq.py`; the run fails if it mismatches
