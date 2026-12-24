@@ -9,19 +9,23 @@ write-only one it is the address *and* a write.
 This leaf drives the other half of each term -- a write at a read-only
 register, a read at a write-only one -- and reads the few registers nothing
 else reads. A write at a read-only register takes no effect, which is what its
-RDL access class says. Every block here is generated from its RDL, and such a
-block answers an access at one of its registers with OKAY: ``CHANGELOG.md``
-says "Register blocks answer SLVERR only past their end", and for four of them
-``memmap.adoc`` (Generated Register Blocks) says so for a write at a read-only
-register. No document gives the data of a read of a write-only register, so
-that is logged:
+RDL access class says. Its response is compared only where a document gives it:
 
-* a write at a read-only register must answer OKAY, and where the register
-  holds still at idle and reading it has no side effect, it must read the same
-  value before and after a write of the complement of that value, so a write
-  that reached any field would show in every bit;
-* every read of a write-only register must answer OKAY; its data is logged, not
-  compared;
+* ``memmap.adoc`` (Generated Register Blocks) lists `smc_misc_wrap`,
+  `smc_reset_unit` and `dfx_ctrl` and says such a write "answers `OKAY` and has
+  no effect on those bits";
+* the system timer's ``interface.adoc`` says "Every access to a register in the
+  map completes with OKAY in either mode, including a write that has no effect".
+
+No document gives it for the other blocks, and none gives the response or the
+data of a read of a write-only register, so those are logged. What is graded:
+
+* where a read-only register holds still at idle and reading it has no side
+  effect, it must read the same value before and after a write of the
+  complement of that value, so a write that reached any field would show in
+  every bit;
+* every read of a write-only register must complete, and one at a register that
+  writes a FIFO (`FDATA`, `TXDATA`, `AVS_CMD`) must leave that FIFO empty;
 * the registers no other leaf reads must return their RDL reset at idle;
 * around each block's accesses the block's probe register -- the same plain or
   read-only register `smc_cpuif_handshake_test` uses -- must read the same
@@ -66,6 +70,7 @@ from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
 from .smc_cpuif_handshake_test_seq import _PROBES
 from .smc_csr_seq_utils import SmcCsrSeq
 from .smc_rdl_regmap import rdl_contract
+from .smc_regblock_field_sweep_utils import RESP_NAME
 
 _WRITE_RO = "write_ro"
 _READ_WO = "read_wo"
@@ -139,12 +144,26 @@ _TARGETS: tuple[tuple[str, str, str, str], ...] = (
     ("uart_16550_main", "smc_uart_wrap/uart_log_engine_wrap/uart/MSR", _WRITE_RO, _SETTLE),
 )
 
+# The blocks whose response to a write at a read-only register a document gives, OKAY
+# in each case, with that document. The response of the others is logged.
+_MEMMAP = "memmap.adoc (Generated Register Blocks)"
+_OKAY_SOURCE = {
+    "ndm_reset": _MEMMAP,
+    "chip_config": _MEMMAP,
+    "reset_unit": _MEMMAP,
+    "dfx_ctrl_status": _MEMMAP,
+    "system_timer_octs": "system_timer_octs interface.adoc",
+}
+
 # The FIFO level registers read either side of a write at a register whose read
-# pops its FIFO.
+# pops its FIFO, and of a read at one whose write pushes to it.
 _LEVEL_REGS = {
     f"{_I2C}/RDATA": f"{_I2C}/HOST_FIFO_STATUS",
     f"{_I2C}/ACQDATA": f"{_I2C}/TARGET_FIFO_STATUS",
     f"{_AVS}/AVS_READBACK": f"{_AVS}/AVS_FIFOS_STATUS",
+    f"{_I2C}/FDATA": f"{_I2C}/HOST_FIFO_STATUS",
+    f"{_I2C}/TXDATA": f"{_I2C}/TARGET_FIFO_STATUS",
+    f"{_AVS}/AVS_CMD": f"{_AVS}/AVS_FIFOS_STATUS",
 }
 
 # Word written where the register itself is not read back because a read pops a
@@ -168,6 +187,9 @@ class smc_cpuif_wrong_direction_test_seq(SmcCsrSeq):
         self.count_words: list[str] = []
         self.zero_writes = 0
         self.write_only_reads: list[str] = []
+        self.level_reads = 0
+        self.okay_writes = 0
+        self.logged_writes: list[str] = []
         self.plain_reads = 0
         self.blocks_guarded = 0
 
@@ -175,22 +197,15 @@ class smc_cpuif_wrong_direction_test_seq(SmcCsrSeq):
         reg = rdl_contract(path)
         return await self.csr_read(label, reg.addr, length=reg.width_bytes)
 
-    async def _read_observed(self, label: str, addr: int, length: int) -> tuple[int, int]:
-        """Read without the agent's own response check; the caller compares the code."""
-        item = SmcSysAxiItem(f"rd_{label}")
-        item.op = SmcSysAxiOp.READ
-        item.addr = addr
-        item.length = length
-        item.allow_error = True
-        await self.start_item(item)
-        await self.finish_item(item)
-        self.accesses += 1
-        return item.resp_code, item.rdata
+    async def _observed(
+        self, op: SmcSysAxiOp, label: str, addr: int, length: int, data: int = 0
+    ) -> tuple[str, int]:
+        """Access without the agent's own response check: the response name and read data.
 
-    async def _write_okay(self, label: str, addr: int, data: int, length: int) -> None:
-        """Write at a register of a generated block, which answers OKAY."""
-        item = SmcSysAxiItem(f"wr_{label}")
-        item.op = SmcSysAxiOp.WRITE
+        The access still has to complete.
+        """
+        item = SmcSysAxiItem(f"{'rd' if op is SmcSysAxiOp.READ else 'wr'}_{label}")
+        item.op = op
         item.addr = addr
         item.length = length
         item.wdata = data
@@ -198,10 +213,34 @@ class smc_cpuif_wrong_direction_test_seq(SmcCsrSeq):
         await self.start_item(item)
         await self.finish_item(item)
         self.accesses += 1
-        assert item.resp_code == 0, (
-            f"{label} @ 0x{addr:08x}: a write of 0x{data:x} answered resp={item.resp_code}; the "
-            f"address is a register of a generated block, which answers OKAY"
+        assert item.resp_code is not None, f"{label} @ 0x{addr:08x}: no response"
+        return RESP_NAME[item.resp_code], item.rdata
+
+    async def _write_read_only(
+        self, block: str, name: str, addr: int, data: int, length: int
+    ) -> None:
+        """Write at a read-only register; compare the response where a document gives it."""
+        resp, _ = await self._observed(SmcSysAxiOp.WRITE, f"{block}_{name}_WR", addr, length, data)
+        source = _OKAY_SOURCE.get(block)
+        if source is None:
+            self.logged_writes.append(f"{block}/{name} {resp}")
+            return
+        assert resp == "OKAY", (
+            f"{block}: a write of 0x{data:x} at the read-only {name} @ 0x{addr:08x} answered "
+            f"{resp}; {source} gives OKAY"
         )
+        self.okay_writes += 1
+
+    async def _empty_level(self, label: str, block: str, name: str, level: str) -> int:
+        """Read a FIFO level register, which must read as an empty FIFO."""
+        got = await self._read(label, level)
+        # HOST_FIFO_STATUS declares no reset; the contract then gives 0, its empty level.
+        empty = rdl_contract(level).reset_word
+        assert got == empty, (
+            f"{block}: the FIFO level register {level.split('/')[-1]} read 0x{got:x} at the "
+            f"access to {name} ({label}); an empty FIFO reads 0x{empty:x}"
+        )
+        return got
 
     async def _access(self, block: str, path: str, action: str, check: str) -> None:
         reg = rdl_contract(path)
@@ -213,12 +252,16 @@ class smc_cpuif_wrong_direction_test_seq(SmcCsrSeq):
             assert all(f.access == "write-only" for f in reg.fields), (
                 f"{block}: {name} is expected to be write-only in the contract"
             )
-            resp, got = await self._read_observed(f"{block}_{name}_RD_WO", reg.addr, width)
-            assert resp == 0, (
-                f"{block}: a read of the write-only {name} answered resp={resp}; the address is "
-                f"a register of a generated block, which answers OKAY"
+            level = _LEVEL_REGS.get(path)
+            if level is not None:
+                await self._empty_level(f"{block}_{name}_LEVEL_BEFORE", block, name, level)
+            resp, got = await self._observed(
+                SmcSysAxiOp.READ, f"{block}_{name}_RD_WO", reg.addr, width
             )
-            self.write_only_reads.append(f"{block}/{name} data=0x{got:x}")
+            if level is not None:
+                await self._empty_level(f"{block}_{name}_LEVEL_AFTER", block, name, level)
+                self.level_reads += 1
+            self.write_only_reads.append(f"{block}/{name} {resp} data=0x{got:x}")
             return
 
         if action == _READ:
@@ -241,14 +284,7 @@ class smc_cpuif_wrong_direction_test_seq(SmcCsrSeq):
             before = await self.csr_read(f"{block}_{name}_BEFORE", reg.addr, length=width)
         elif check == _NO_READ:
             assert level is not None, f"{block}: {name} has no level register to watch"
-            before = await self._read(f"{block}_{name}_LEVEL_BEFORE", level)
-            # HOST_FIFO_STATUS declares no reset; the contract then gives 0, its empty level.
-            empty = rdl_contract(level).reset_word
-            assert before == empty, (
-                f"{block}: the FIFO level register {level.split('/')[-1]} read 0x{before:x} "
-                f"before the write at {name}; an empty FIFO reads "
-                f"0x{empty:x}"
-            )
+            before = await self._empty_level(f"{block}_{name}_LEVEL_BEFORE", block, name, level)
 
         if action == _WRITE_ZERO:
             data = 0
@@ -258,7 +294,11 @@ class smc_cpuif_wrong_direction_test_seq(SmcCsrSeq):
             data = before ^ (1 << (width * 8 - 1))
         else:
             data = _WRITE_PATTERN & mask
-        await self._write_okay(f"{block}_{name}_WR", reg.addr, data, width)
+        if action == _WRITE_ZERO:
+            # A whole-register write of a register with writable fields: an ordinary access.
+            await self.csr_write(f"{block}_{name}_WR", reg.addr, data, length=width)
+        else:
+            await self._write_read_only(block, name, reg.addr, data, width)
 
         if check in (_STABLE, _SETTLE):
             after = await self.csr_read(f"{block}_{name}_AFTER", reg.addr, length=width)
@@ -320,15 +360,21 @@ class smc_cpuif_wrong_direction_test_seq(SmcCsrSeq):
             self.writes_ignored + self.zero_writes + len(self.write_only_reads) + self.plain_reads
         )
         assert total == len(_TARGETS), f"{total} of {len(_TARGETS)} accesses completed"
+        assert self.okay_writes + len(self.logged_writes) == self.writes_ignored, (
+            f"{self.okay_writes} compared and {len(self.logged_writes)} logged responses for "
+            f"{self.writes_ignored} writes at read-only registers"
+        )
         sb = getattr(getattr(self, "env", None), "scoreboard", None)
         assert sb is not None, "no scoreboard on this sequence's env"
 
         cocotb.log.info(
             "CHK-CPUIF-WRITE-READ-ONLY: %d writes at read-only registers across %d "
-            "register blocks answered OKAY and showed no effect -- each register that holds "
+            "register blocks showed no effect -- each register that holds "
             "still at idle read the same before and after a write of the complement of what "
             "it held, and the live timer count halves moved up by less than 2^24, or not at all, "
-            "across a write that flips their top bit (%s) -- and no block's probe register moved; %d of the writes "
+            "across a write that flips their top bit (%s) -- and no block's probe register "
+            "moved; the %d of them in blocks whose document gives the response answered OKAY; "
+            "%d of the writes "
             "are at FIFO data registers a read would pop, where only the FIFO level is "
             "compared: it read as an empty FIFO first, so an added entry shows and a "
             "pop does not; the %d "
@@ -337,6 +383,7 @@ class smc_cpuif_wrong_direction_test_seq(SmcCsrSeq):
             self.writes_ignored,
             self.blocks_guarded,
             ", ".join(self.count_words),
+            self.okay_writes,
             self.level_writes,
             self.zero_writes,
         )
@@ -346,8 +393,16 @@ class smc_cpuif_wrong_direction_test_seq(SmcCsrSeq):
             self.plain_reads,
         )
         cocotb.log.info(
-            "CHK-CPUIF-READ-WRITE-ONLY: %d reads of write-only registers answered OKAY; no "
-            "document gives their data, so it is not compared: %s",
+            "CHK-CPUIF-READ-WRITE-ONLY: %d reads of write-only registers completed and no "
+            "block's probe register moved; the FIFO level read empty before and after the %d "
+            "reads at registers that write a FIFO",
             len(self.write_only_reads),
+            self.level_reads,
+        )
+        cocotb.log.info(
+            "OBS-CPUIF-RESPONSE: no document gives the response of a write at a read-only "
+            "register in these blocks, or the response and data of a read of a write-only "
+            "register, so they are not compared: writes %s; reads %s",
+            ", ".join(self.logged_writes),
             ", ".join(self.write_only_reads),
         )

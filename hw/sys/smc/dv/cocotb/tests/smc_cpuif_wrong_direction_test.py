@@ -4,9 +4,11 @@
 
 Writes at read-only registers, reads of write-only ones, and reads of the few
 registers no leaf reads, across eleven register blocks. Each write must show no
-effect; every access must answer OKAY; each register no leaf reads must return
-its RDL reset; and each block's probe register must read the same value around
-its accesses. The data of the reads of write-only registers is logged.
+effect, and answer OKAY where a document gives that response; each register no
+leaf reads must return its RDL reset; each block's probe register must read the
+same value around its accesses; and a read at a register that writes a FIFO must
+leave the FIFO empty. The other responses, and the data of the reads of
+write-only registers, are logged.
 """
 
 from __future__ import annotations
@@ -21,10 +23,11 @@ from smc_base_test import smc_base_test
 # sequence that silently stopped issuing accesses.
 #
 # 40 targets at one access at least, plus the before/after probe reads that
-# bracket each of the 11 blocks (22). Every write carries two further reads --
-# the register or its FIFO level either side -- so the real count is higher; the
-# floor counts the minimum.
-CPUIF_WRONG_DIRECTION_MIN_CSR_ACCESSES = 40 + 22
+# bracket each of the 11 blocks (22) and the FIFO level reads either side of the
+# three reads at registers that write a FIFO (6). Every write carries two further
+# reads -- the register or its FIFO level either side -- so the real count is
+# higher; the floor counts the minimum.
+CPUIF_WRONG_DIRECTION_MIN_CSR_ACCESSES = 40 + 22 + 6
 
 
 @pyuvm.test()
