@@ -21,7 +21,7 @@ vendor_package:
   # OpenTitan: prim, per-IP rtl/hjson, reference figures, and reggen/mubi.
   - name: opentitan
     target_dir: vendor/lowRISC/opentitan/upstream
-    upstream: { git: "https://github.com/tenstorrent/tt-opentitan.git", rev: "0acb53ba4e34df37c3031457ed9f1be11888fcec" }
+    upstream: { git: "https://github.com/tenstorrent/tt-opentitan.git", rev: "f857ff6c75dd07aa44019b5205ac63418c4a67be" }
     include_from_upstream:
       # Core reference figures used by the TRM.
       - "hw/ip/aes/doc/aes_block_diagram.svg"
@@ -256,10 +256,11 @@ vendor_package:
 
   # Caliptra KeyVault: only the client-side helpers Adams Bridge uses under
   # `ifdef CALIPTRA`. The vault itself and its registers are not vendored;
-  # sep_abr_kv_shim serves the key-vault read/write instead.
+  # sep_abr_kv_shim serves the key-vault read/write instead. overlay/ holds
+  # the flops caliptra_prim_sparse_fsm_flop instantiates, built on prim_flop.
   - name: caliptra_keyvault
     target_dir: "vendor/chipsalliance/caliptra-rtl/upstream"
-    upstream: { git: "https://github.com/chipsalliance/caliptra-rtl.git", rev: "ec349a89a0fe7bbe24f16c6bb05f9779d5a3d4c6" }
+    upstream: { git: "https://github.com/tenstorrent/caliptra-rtl-fork.git", rev: "d5105c61d3cc43706a4d2f4af2d8a1055df06907" }
     include_from_upstream:
       - "LICENSE"
       - "src/keyvault/rtl/kv_macros.svh"
@@ -276,6 +277,7 @@ vendor_package:
       - "src/caliptra_prim/rtl/caliptra_prim_assert_yosys_macros.svh"
       - "src/caliptra_prim/rtl/caliptra_prim_assert_sec_cm.svh"
       - "src/caliptra_prim/rtl/caliptra_prim_flop_macros.sv"
+      - "src/caliptra_prim/rtl/caliptra_prim_sparse_fsm_flop.sv"
     patch_dir: "vendor/chipsalliance/caliptra-rtl/patches"
 
   # VeeR EL2 core; config snapshots live in overlay/.
@@ -359,7 +361,7 @@ vendor_package:
 
   - name: i3c-core-caliptra-rtl
     target_dir: "vendor/chipsalliance/i3c-core/upstream/third_party/caliptra-rtl"
-    upstream: { git: "https://github.com/tenstorrent/caliptra-rtl-fork.git", rev: "8bd654eba57cfaa0688f9c4804b23253d0235dfc" }
+    upstream: { git: "https://github.com/tenstorrent/caliptra-rtl-fork.git", rev: "d5105c61d3cc43706a4d2f4af2d8a1055df06907" }
     include_from_upstream:
       - "LICENSE"
       - "src/axi/rtl/axi_addr.v"
@@ -1059,7 +1061,7 @@ sources:
       # =====================================================================
       # Adams Bridge PQC (ML-DSA-87 / ML-KEM-1024) + Caliptra KV client helpers
       #   vendor/chipsalliance/adams-bridge : chipsalliance/adams-bridge @ e59eba9
-      #   vendor/chipsalliance/caliptra-rtl : caliptra-rtl @ ec349a89 (KV clients only;
+      #   vendor/chipsalliance/caliptra-rtl : caliptra-rtl-fork @ d5105c61 (KV clients only;
       #                               kv.sv vault NOT compiled -- sep_abr_kv_shim replaces it)
       # Defines, deliberately set together here so they can never disagree:
       #   CALIPTRA   - required BY THE VENDORED RTL; gates abr_top's Caliptra
@@ -1115,6 +1117,11 @@ sources:
           - vendor/chipsalliance/caliptra-rtl/upstream/src/keyvault/rtl/kv_write_rule_check.sv
           - vendor/chipsalliance/caliptra-rtl/upstream/src/keyvault/rtl/kv_read_client.sv
           - vendor/chipsalliance/caliptra-rtl/upstream/src/keyvault/rtl/kv_write_client.sv
+          # kv_fsm's sparse state flop. The overlay flops keep the vendor module
+          # names and instantiate prim_flop (`not(synth)` / `-t synth`).
+          - vendor/chipsalliance/caliptra-rtl/overlay/caliptra_prim_generic_flop.sv
+          - vendor/chipsalliance/caliptra-rtl/overlay/caliptra_prim_flop.sv
+          - vendor/chipsalliance/caliptra-rtl/upstream/src/caliptra_prim/rtl/caliptra_prim_sparse_fsm_flop.sv
           # --- Adams Bridge packages ---
           - vendor/chipsalliance/adams-bridge/upstream/src/abr_top/rtl/abr_params_pkg.sv
           - vendor/chipsalliance/adams-bridge/upstream/src/abr_top/rtl/abr_reg_pkg.sv
