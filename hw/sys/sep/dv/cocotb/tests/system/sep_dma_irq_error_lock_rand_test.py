@@ -4,16 +4,17 @@
 
 Run mode: no_cpu (``lsu_stub_all_live``), real fuse sense with a PROD image
 and zero disable vectors, because the leaf pulses ``rst_ni``. Every trial
-starts from a cold reset. All five legs run on every simulator.
+starts from a cold reset, except the slow-response runs of shard 6, which share
+one. All five legs run on every simulator.
 
 Shards (``env/sep_shard.py``): ``+sep_shard=1`` runs L1 and the L2 size-error
 kinds with their hash-width controls and their grading; ``+sep_shard=2`` runs
 the rest of L2 (the release trials, the INTR_TEST release, the size edge, the
 configuration errors, the two-fault pairs, the extension-port source and the
 width-1 alignment copy); ``+sep_shard=3`` runs L3 and L4; ``+sep_shard=4`` runs
-L5; ``+sep_shard=5`` runs the STATUS write of 0 in the error state of
-``err_w0_kind`` (CHK-DMA-ERR-W0) and nothing else; ``+sep_shard=6`` runs the
-both-tied starts (CHK-DMA-TIEOFF-BOTH) and the slow write response of an
+L5; ``+sep_shard=5`` runs, in the error state of ``err_w0_kind``, the STATUS
+writes that leave the ERROR bit at 0 (CHK-DMA-ERR-W0) and nothing else;
+``+sep_shard=6`` runs the both-tied starts (CHK-DMA-TIEOFF-BOTH) and the slow write response of an
 inline hash (CHK-DMA-HASH-SLOW-B). Each shard draws the whole
 plan and grades the checks of its parts. A shard outside 1 to 6 fails before
 any stimulus. Without the plusarg the leaf runs every leg.
@@ -21,7 +22,8 @@ any stimulus. Without the plusarg the leaf runs every leg.
 Entries: ``sep_dma_irq_error_lock_rand_test_shard1`` to ``_shard4`` run shards
 1 to 4 and ``sep_dma_irq_error_lock_rand_test_err_w0`` runs shard 5, so
 CHK-DMA-ERR-W0 is graded in its own entry and no other entry writes STATUS
-with 0. ``sep_dma_irq_error_lock_rand_test_tieoff_hash`` runs shard 6.
+with the ERROR bit at 0 in the error state.
+``sep_dma_irq_error_lock_rand_test_tieoff_hash`` runs shard 6.
 
 Shard 6, both-tied starts: "Address-space ID ``0x7`` selects the core's
 internal host port, the only route in this wrapper. The upstream SoC control
@@ -35,7 +37,8 @@ status tap watches each start for TIEOFF_WINDOW_MULT times the clocks its
 control, the same copy with ASID 0x7 from a cold reset, takes from GO to the
 DONE rise; no AXI read runs in the window. Then the start is aborted as in L5,
 ABORTED is cleared by a write of 1, and the destination and its guards are
-read back.
+read back. The DMA master tap counts the AR, AW and W beats from GO to the
+read after that write: ASID 0x7 is the only route to the port, so there is none.
 
 Shard 6, slow write response of an inline hash: a SHA-256 copy of
 ``SLOW_B_WORDS`` words from the SEP SRAM to a drawn address in a window of the
@@ -90,8 +93,10 @@ STATUS.ERROR, with no reset, ERROR and ERROR_CODE read 0 and a legal copy
 completes with the destination equal to the source. Control: the hash of the
 same opcode at encoding 2 completes with ERROR clear.
 In the error state, before that write, each kind writes all-ones and then 0 to
-INTR_STATE, all-ones and then 0 to ERROR_CODE, and, on the one kind drawn per
-seed, 0 to STATUS, reading the register back after each write. INTR_STATE and ERROR_CODE are ``sw = r``
+INTR_STATE and all-ones and then 0 to ERROR_CODE, reading the register back
+after each write. Shard 5 raises the size fault of one drawn kind in its own
+trial and writes 0, then 1 to every write-one-to-clear bit except ERROR, to
+STATUS, with the same read-back and no write of 1 to STATUS.ERROR after them. INTR_STATE and ERROR_CODE are ``sw = r``
 (``secure_dma.rdl:9-20``, ``:336-373``; ``doc/trm/src/register-field-access.adoc:42-44``)
 and STATUS.ERROR is RW1C (``secure_dma.rdl``, STATUS;
 ``register-field-access.adoc:61``, "writing 0 leaves it"), so none of these
@@ -278,22 +283,28 @@ Checkers:
                     CHUNK_DONE stop; done and error: at the end); CHK-DMA-IRQ
                     grades its line low. Control (CTRL-DMA-INTR-STATE-UNGATED,
                     else CTRL-MISSING): in the twin with the bit set, the same
-                    INTR_STATE bit reads 1 and the line rose.
+                    INTR_STATE bit reads 1 and the line rose, and both chunk
+                    trials took their read at the first CHUNK_DONE stop.
   CHK-DMA-SIZE-ERR  per L2 kind: the error response with ERROR_CODE equal to
                     SIZE_ERROR alone, its clear and the recovery copy; the
                     encoding-2 hash control of the same opcode completes
                     (``CTRL-DMA-SIZE-ERR``). The opcode is on both lines.
+                    Control: the sizes and the width read back the values of
+                    the kind before the GO, so the fault has one cause.
                     Also kind copy_w3: a copy at TRANSFER_WIDTH encoding 3
-                    ends with STATUS.ERROR=1 and ERROR_CODE.SIZE_ERROR=1.
+                    ends with STATUS.ERROR=1 and ERROR_CODE equal to
+                    SIZE_ERROR alone. The recovery destination holds the
+                    sentinel before its GO (else CTRL-MISSING).
   CHK-DMA-OPCODE-ERR a copy with a drawn CONTROL.OPCODE in 6..15 ends with
-                    STATUS.ERROR=1 and ERROR_CODE.OPCODE_ERROR=1.
+                    STATUS.ERROR=1 and ERROR_CODE equal to OPCODE_ERROR
+                    alone.
   CHK-DMA-ASID-ERR  a copy with a drawn reserved source or destination ASID
-                    ends with STATUS.ERROR=1, ERROR_CODE.ASID_ERROR=1 and no
-                    DMA AR or AW beat.
+                    ends with STATUS.ERROR=1, ERROR_CODE equal to ASID_ERROR
+                    alone and no DMA AR, AW or W beat.
   CHK-DMA-ALIGN-ERR a copy at width 4 from an aligned source to a
                     destination 2 bytes off alignment ends with STATUS.ERROR=1,
-                    ERROR_CODE equal to DST_ADDR_ERROR alone and no DMA AR or
-                    AW beat. DST_ADDR_LO "Must be aligned to the transfer
+                    ERROR_CODE equal to DST_ADDR_ERROR alone and no DMA AR, AW
+                    or W beat. DST_ADDR_LO "Must be aligned to the transfer
                     width. Source and destination address must have the same
                     alignment." and SRC_ADDR_LO states only the width rule
                     (``secure_dma.rdl:90-92``, ``:73-74``); DST_ADDR_ERROR
@@ -305,25 +316,25 @@ Checkers:
                     Control of the four checks: the same copy with the legal
                     value (encoding 2, COPY, ASID 0x7, aligned destination)
                     ends with DONE=1, ERROR=0, ERROR_CODE=0 and at least one
-                    DMA AR and one AW beat (CTRL-DMA-CFG-ERR), so a dead DMA
+                    DMA AR, AW and W beat (CTRL-DMA-CFG-ERR), so a dead DMA
                     master tap fails the control.
   CHK-DMA-ERR-MULTI each of the six pairs of four faults, each copy from a cold
                     reset: the drawn reserved CONTROL.OPCODE, the drawn
                     reserved ASID on its drawn side, TOTAL_DATA_SIZE 0 and a
                     destination 2 bytes off alignment at width 4. The copy
                     ends with STATUS.ERROR=1, ERROR_CODE equal to the OR of the
-                    two single-fault bits and no DMA AR or AW beat: the
+                    two single-fault bits and no DMA AR, AW or W beat: the
                     controller checks the configuration "before starting a
                     transfer" and "reports all detected errors in the
                     ERROR_CODE register" (OpenTitan DMA
                     ``programmers_guide.md:102-103``). The single-fault checks
-                    of the same seed (CHK-DMA-OPCODE-ERR, CHK-DMA-ASID-ERR,
-                    CHK-DMA-ALIGN-ERR and CHK-DMA-SIZE-ERR kind total) are the
-                    live control of each bit; the line logs their ERROR_CODE.
-                    With ``+sep_shard``, the pairs and the opcode, ASID and
-                    alignment controls run in shard 2, and the kind-total
-                    control runs in shard 1, whose line the shard-2 line logs
-                    as ``-``.
+                    (CHK-DMA-OPCODE-ERR, CHK-DMA-ASID-ERR, CHK-DMA-ALIGN-ERR
+                    and CHK-DMA-SIZE-ERR kind total) are the live control of
+                    each bit. With ``+sep_shard``, the pairs and the opcode,
+                    ASID and alignment controls run in shard 2, whose line
+                    logs the ERROR_CODE of those controls, and the kind-total
+                    control runs in shard 1 with its own seed, which the
+                    shard-2 line logs as ``-``.
   INFO-DMA-ERR-PREC  a copy with the drawn reserved opcode from a source in the
                     AXI extension aperture outside the eFuse shim CSR window,
                     which goes "out of SEP on the AXI extension port"
@@ -366,14 +377,24 @@ Checkers:
                     before within IRQ_LEVEL_BOUND clocks of that readback, and
                     has no edge from the write to the sample
                     (``src11_edges=0/0``). The pending case is the live control
-                    of the hold.
+                    of the hold; CTRL-DMA-WRITE-REACH shows both writes.
   CHK-DMA-RO-HOLD   per L2 kind: ERROR_CODE reads its SIZE_ERROR value after a
-                    write of all-ones and after a write of 0.
+                    write of all-ones and after a write of 0;
+                    CTRL-DMA-WRITE-REACH shows both writes.
+  CTRL-DMA-WRITE-REACH for each check that a write changes nothing
+                    (CHK-DMA-INTR-RO, CHK-DMA-RO-HOLD, CHK-DMA-ERR-W0,
+                    CHK-DMA-LOCK with CHK-DMA-LOCK-READBACK,
+                    CHK-DMA-REGWEN-NONMUBI and CHK-DMA-CFG-LOCK): the AW
+                    addresses at the DMA register port, in order, are the
+                    registers the leaf wrote, else CTRL-MISSING. So a write
+                    that stops before the DMA cannot pass as a refused one.
   CHK-DMA-ERR-W0    shard 5 only: from a cold reset, the size fault of one
                     L2 kind per seed (``err_w0_kind`` on the INFO-DRAW line)
-                    raises ERROR; then a write of 0 to STATUS in the error
-                    state returns OKAY (``resp=`` on the line), then
-                    STATUS.ERROR reads 1 and ERROR_CODE is unchanged.
+                    raises ERROR; then a write of 0 to STATUS and a write of
+                    1 to DONE, ABORTED and CHUNK_DONE with ERROR 0, one line
+                    each (``wr=``), return OKAY (``resp=`` on the line), and
+                    after each STATUS.ERROR reads 1 and ERROR_CODE is
+                    unchanged.
                     Control, else CTRL-MISSING (CTRL-DMA-ERR-W0): before the
                     write STATUS.ERROR reads 1 and ERROR_CODE equals
                     SIZE_ERROR alone. A FAIL is logged at once and raised at
@@ -398,7 +419,8 @@ Checkers:
                     destination equals the source. Control: the zero fill into the same
                     outside region ends with ERROR=1 and DST_ADDR_ERROR=1 and
                     leaves the region unchanged; BASE, LIMIT and RANGE_VALID
-                    of each copy trial read back the values written before GO.
+                    of each copy trial read back the values written, and its
+                    destination holds the sentinel, before GO.
   CHK-DMA-LOCK      per L3 lock write and unlock attempt, in both contexts:
                     BASE and LIMIT read the values written before the lock
                     and RANGE_VALID reads 1. Source: "Used by firmware to lock
@@ -423,8 +445,9 @@ Checkers:
                     Control: RANGE_REGWEN read 0x6 before the lock write.
   CHK-DMA-REGWEN-NONMUBI after a cold reset, a first RANGE_REGWEN write of a
                     drawn value that is neither 0x6 nor 0x9: RANGE_REGWEN
-                    reads back the written value and a following BASE write
-                    does not land (``secure_dma.rdl:149-150``).
+                    reads back the written value, and BASE reads the value
+                    written before it both after that write and after a
+                    following BASE write (``secure_dma.rdl:149-150``).
                     Control: RANGE_REGWEN reads 0x6 before the write, a
                     BASE write after the same cold reset and before it
                     lands, and BASE before the later write differs from
@@ -483,23 +506,27 @@ Checkers:
                     ("The comportable registers ... are NOT locked during the
                     DMA operation", ``dma.hjson:355``); no pre-write read
                     equals its complement; STATUS.BUSY reads 1 and CFG_REGWEN
-                    False after the writes; and once per seed, from a cold
+                    False after the writes (``leg=busy_after``); and once per seed, from a cold
                     reset with CFG_REGWEN True, every complement lands (each
                     of the four ADDR_SPACE_ID complements in turn).
-  INFO-DMA-CFG-LOCK-RESP per L5 trial: the write response of each refused
+  INFO-DMA-CFG-LOCK-RESP per L5 trial with the SRAM address: the write response of each refused
                     protected write, logged; no text states it.
-  CHK-DMA-TIEOFF-BOTH shard 6, per both-tied start: the status tap shows no
-                    DONE rise in the window, a STATUS read inside
+  CHK-DMA-TIEOFF-BOTH shard 6, per both-tied start: from GO to the STATUS
+                    read after the write of 1 to STATUS.ABORTED, which holds
+                    the window and the abort, the status tap shows no DONE
+                    rise and the DMA master tap no AR, AW or W beat; a STATUS
+                    read inside
                     ABORT_POLL_BOUND after CONTROL.ABORT shows ABORTED=1, a
                     write of 1 to STATUS.ABORTED reads back ABORTED=0
                     (``secure_dma.rdl`` STATUS.ABORTED, woclr), and every
                     destination and guard word holds the sentinel. Controls
                     (CTRL-DMA-TIEOFF-BOTH, else CTRL-MISSING): the ASID 0x7
                     copy from a cold reset raises DONE on the status tap
-                    with no ERROR and copies the source, and sets the
-                    window; per start,
-                    ADDR_SPACE_ID, the addresses, CHUNK_DATA_SIZE and the range
-                    read back with each side on a tied ASID, both addresses
+                    with no ERROR, copies the source with AR, AW and W beats
+                    on the DMA master tap, and sets the window; per start,
+                    ADDR_SPACE_ID reads back the value written, and the
+                    addresses, CHUNK_DATA_SIZE and the range read back with
+                    each side on a tied ASID, both addresses
                     inside the range and both ADDR_HI 0 (the line logs the
                     terms of both range checks against 1,0,0), and a STATUS
                     read just before the ABORT shows BUSY=1, DONE=0 and
@@ -516,9 +543,10 @@ Checkers:
                     SHA-256 (FIPS 180-4, Python ``hashlib``) of the source
                     words, read at DIGEST_SWAP 0 (``secure_dma.rdl:228-229``);
                     the DMA master tap shows one AW per word at the
-                    destination address plus 4k, and the data of each W beat
-                    on the lanes of its address equals the source word (the
-                    copy runs along with the hash, ``programmers_guide.md:89``);
+                    destination address plus 4k, and each W beat strobes the
+                    four lanes of its address alone, with data equal to the
+                    source word (the copy runs along with the hash,
+                    ``programmers_guide.md:89``);
                     after a write of 1 to STATUS.DONE, DONE reads 0
                     (``secure_dma.rdl`` STATUS.DONE, woclr). Control
                     (CTRL-DMA-HASH-SLOW-B, else CTRL-MISSING): the digest
@@ -548,6 +576,7 @@ from env.sep_axi_agent import SepAxiOp
 from env.sep_bit_watch import BitWatchTimeout, SepBitWatch
 from env.sep_dma_model import BUS_BYTES, draw_source_words
 from env.sep_dma_tap import DmaTapMark, SepDmaTap, SepDmaWdataSampler
+from env.sep_fabric_tap import SepFabricTap, TapMark
 from env.sep_fcov_gate import (
     close_graded_window,
     open_graded_window,
@@ -684,6 +713,7 @@ MULTI_ERR_PAIRS = tuple(combinations(MULTI_ERR_BIT, 2))
 # bench ties to DECERR (port_table.adoc, axi_extension_axi_resp_i).
 EXT_SRC = sym("SEP_EXTERNAL_XIP_REGION_MEM_BASE_ADDR")
 EVENT_INTR = {"done": INTR_DONE, "chunk": INTR_CHUNK_DONE, "error": INTR_ERROR}
+WIDTH_MASK = _D.field_mask("TRANSFER_WIDTH", "transaction_width")
 REGWEN_MASK = _D.field_mask("RANGE_REGWEN", "regwen")
 _REGWEN_LSB = _D.field_lsb("RANGE_REGWEN", "regwen")
 _REGWEN_ALL = REGWEN_MASK >> _REGWEN_LSB
@@ -782,6 +812,8 @@ TEST_EVENTS = {
     ),
     "error": (_D.field_mask("INTR_TEST", "dma_error"), ST_ERROR, INTR_ERROR, "src11"),
 }
+# STATUS writes that leave the write-one-to-clear ERROR bit at 0 (CHK-DMA-ERR-W0).
+ERR_W0_VALUES = (0, ST_DONE | ST_ABORTED | ST_CHUNK_DONE)
 RELEASE_STEPS = ("status_w1c", "intr_test_0", "none")
 # Both-tied starts (shard 6): (SRC_ASID, DST_ASID) with no ASID 0x7 side, each
 # address on the SEP SRAM inside the enabled range.
@@ -824,8 +856,8 @@ NEG_SLOW_B = "sep_neg_dma_hash_slow_b"
 
 
 # Shards (env/sep_shard.py): 1 = L1 and the L2 size-error kinds, 2 = the rest of
-# L2, 3 = L3 and L4, 4 = L5, 5 = the STATUS write of 0 in the error state,
-# 6 = the both-tied starts and the slow write response of an inline hash.
+# L2, 3 = L3 and L4, 4 = L5, 5 = the STATUS writes with ERROR 0 in the error
+# state, 6 = the both-tied starts and the slow write response of an inline hash.
 SHARD_EVIDENCE = {
     1: (
         "CHK-DMA-IRQ",
@@ -951,7 +983,7 @@ class _Cfg:
             o = list(RELEASE_STEPS)
             arng.shuffle(o)
             self.test_order[ev] = tuple(o)
-        # The one L2 kind that writes 0 to STATUS in the error state (CHK-DMA-ERR-W0).
+        # The one L2 kind that writes STATUS with ERROR 0 in the error state (CHK-DMA-ERR-W0).
         self.err_w0_kind = SepSeededRng(seed ^ ERR_W0_SALT).choice(L2_KINDS)
         crng = SepSeededRng(seed ^ COMP_SALT)
         # L4: a second ADDR_HI per side, the complement of the first, so every
@@ -1137,6 +1169,35 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         msg = f"CTRL-MISSING {name} seed={self.cfg_t.seed} {line}"
         self.logger.error(msg)
         raise AssertionError(msg)
+
+    @staticmethod
+    async def _reach_start() -> tuple[SepFabricTap, TapMark]:
+        """A tap on the DMA register port, running, with a mark. No reset may follow before its check."""
+        tap = SepFabricTap("PR-DMACSR").start()
+        await ClockCycles(cocotb.top.clk_i, 1)
+        return tap, tap.mark()
+
+    async def _reach_check(
+        self, reach: tuple[SepFabricTap, TapMark], chk: str, ctx: str, regs: list[int]
+    ) -> None:
+        """The writes since ``_reach_start`` arrived at the DMA register port, in order, and stop it."""
+        tap, m = reach
+        got = [None if a is None else a & 0xFFF for a in tap.addrs(m, "aw")]
+        await tap.stop()
+        want = [a & 0xFFF for a in regs]
+
+        def fmt(offs: list) -> str:
+            return ",".join("X" if o is None else f"0x{o:x}" for o in offs) or "-"
+
+        line = f"chk={chk} {ctx} aw={len(got)}/{len(want)} got={fmt(got)} expect={fmt(want)}"
+        if got != want:
+            self._ctrl_missing("CTRL-DMA-WRITE-REACH", line)
+        self.logger.info("CTRL-DMA-WRITE-REACH PASS seed=%d %s", self.cfg_t.seed, line)
+
+    async def _sentinel_words(self, addr: int, n_words: int) -> int:
+        """Words of the ``n_words`` at ``addr`` that hold the sentinel."""
+        img = await self.mem.read(addr, n_words)
+        return sum(1 for w in img if w == _word(self.cfg_t.sentinel))
 
     async def _cold_reset(self) -> None:
         close_graded_window(self.logger)
@@ -1329,7 +1390,8 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
                 f"control_intr_en=0x{on:x} control_intr_state_bit={twin_bit} "
                 f"control_line={twin_line} read_at={read_at} control_read_at={twin_read_at}"
             )
-            if (twin_bit, twin_line) != (1, 1):
+            stop = "first_chunk_done" if event == "chunk" else "end"
+            if (twin_bit, twin_line, read_at, twin_read_at) != (1, 1, stop, stop):
                 self._ctrl_missing(
                     "CTRL-DMA-INTR-STATE-UNGATED", f"CHK-DMA-INTR-STATE-UNGATED control: {line}"
                 )
@@ -1366,6 +1428,24 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
             self._pass("CHK-DMA-IRQ-SINGLE", line)
 
     # ---- L2 ------------------------------------------------------------------
+    async def _fault_config(
+        self, ctrl: str, trial: str, *, total: int, chunk: int, width_enc: int
+    ) -> None:
+        """Read back the sizes and the width of a trial before its GO.
+
+        The size registers reset to 0, so a size write that does not land adds a
+        second size fault that sets the same ERROR_CODE bit.
+        """
+        got = [await self.ops.rd(a) for a in (TOTAL_DATA_SIZE, CHUNK_DATA_SIZE, TRANSFER_WIDTH)]
+        want = [total, chunk, transfer_width_word(width_enc)]
+        line = (
+            f"{trial} programmed total=0x{got[0]:x}/0x{want[0]:x} "
+            f"chunk=0x{got[1]:x}/0x{want[1]:x} width=0x{got[2]:x}/0x{want[2]:x}"
+        )
+        self.logger.info("%s LOG seed=%d %s", ctrl, self.cfg_t.seed, line)
+        if [*got[:2], got[2] & WIDTH_MASK] != want:
+            self._ctrl_missing(ctrl, line)
+
     async def _l2_fault(self, kind: str, *, graded: bool = True):
         """From a cold reset, the size fault of ``kind`` up to ERROR, with the graded
         window open when ``graded``; returns the STATUS that showed ERROR,
@@ -1387,6 +1467,13 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
             await ops.wr(CHUNK_DATA_SIZE, 0)
         if kind.startswith("hash"):
             await ops.wr(TRANSFER_WIDTH, transfer_width_word(int(kind[-1])))
+        await self._fault_config(
+            "CTRL-DMA-SIZE-ERR",
+            f"kind={kind}",
+            total=0 if kind in ("total", "both") else size,
+            chunk=0 if kind in ("chunk", "both") else size,
+            width_enc=int(kind[-1]) if kind.startswith("hash") else 2,
+        )
         await ops.go(opcode=opcode, initial=1)
         st, seen = await self._wait_error(ERR_POLL_BOUND)
         if not seen:
@@ -1442,6 +1529,13 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         await ops.clean_state()
         await ops.wr(CONTROL, control_word())
         await self._sentinel_dst()
+        filled = await self._sentinel_words(c.dst, rsize // 4)
+        if filled != rsize // 4:
+            self._ctrl_missing(
+                "CTRL-DMA-SIZE-ERR",
+                f"CHK-DMA-SIZE-ERR recovery control: kind={kind} "
+                f"recovery_dst_sentinel_before={filled}/{rsize // 4}",
+            )
         await ops.program_transfer(src=c.src, dst=c.dst, total=rsize, chunk=rsize)
         await ops.go(opcode=OP_COPY, initial=1)
         res = await ops.run_to_done(rsize, busy=self.busy, tag=f" L2 {kind} recovery")
@@ -1461,6 +1555,7 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
             f"intr_dma_error={int(bool(istate & INTR_ERROR))} src11={src11} "
             f"error_cleared={int(fc_errc.ok)} code_cleared={int(fc_codec.ok)} "
             f"recovery_done={int(rec_ok)} @@CTRL@@ size={size} recovery_size={rsize} "
+            f"recovery_dst_sentinel_before={filled}/{rsize // 4} "
             f"recovery_mismatch={mism} error_code=0x{ecode:x} code_mask=0x{SIZE_ERR_MASK:x} "
             f"intr_state=0x{istate:x} intr_mask=0x{INTR_ERROR:x} "
             f"error_code_before_w1c=0x{ecode_pre:x} "
@@ -1496,6 +1591,7 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
                 f"CHK-DMA-INTR-RO control: kind={kind} intr_state=0x{istate:x} src11={line}",
             )
         got = []
+        reach = await self._reach_start()
         for v in (ALL_ONES, 0):
             m = self.irq.mark()
             resp = await self._wr_log(INTR_STATE, v)
@@ -1505,6 +1601,9 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
             lvl = self.irq.level("src11")
             edges = self.irq.rises_since(m, "src11") + len(self.irq.fall_clks_since(m, "src11"))
             got.append((v, resp, rb, lvl, edges))
+        await self._reach_check(
+            reach, "CHK-DMA-INTR-RO", f"kind={kind} case={case}", [INTR_STATE] * 2
+        )
         text = (
             f"kind={kind} case={case} intr_state_before=0x{istate:x} src11_before={line} "
             + " ".join(
@@ -1519,9 +1618,11 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
     async def _ro_hold(self, kind: str, ecode: int) -> None:
         """Writes of all-ones and 0 to ERROR_CODE leave its SIZE_ERROR value."""
         got = []
+        reach = await self._reach_start()
         for v in (ALL_ONES, 0):
             resp = await self._wr_log(ERROR_CODE, v)
             got.append((v, resp, await self.ops.rd(ERROR_CODE)))
+        await self._reach_check(reach, "CHK-DMA-RO-HOLD", f"kind={kind}", [ERROR_CODE] * 2)
         text = f"kind={kind} reg=ERROR_CODE before=0x{ecode:x} " + " ".join(
             f"wr=0x{v:x}:resp={r}:readback=0x{rb:x}" for v, r, rb in got
         )
@@ -1534,7 +1635,7 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         c = self.cfg_t
         kind = c.err_w0_kind
         # The size-error cells of this kind sample in shard 1, where CHK-DMA-SIZE-ERR
-        # grades them, so this leg keeps the graded window closed.
+        # grades them, so the graded window is closed up to the STATUS writes.
         st, ecode, _ = await self._l2_fault(kind, graded=False)
         fc_code = field_compare(ecode, SIZE_ERR_MASK, ERROR_CODE_MASK)
         line = (
@@ -1544,15 +1645,20 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         if not (st.error and fc_code.ok):
             self._ctrl_missing("CTRL-DMA-ERR-W0", f"CHK-DMA-ERR-W0 control: {line}")
         self.logger.info("CTRL-DMA-ERR-W0 LOG seed=%d %s", c.seed, line)
-        await self._err_w0(kind, ecode)
+        open_graded_window(TEST, self.logger)
+        for value in ERR_W0_VALUES:
+            await self._err_w0(kind, ecode, value)
+        close_graded_window(self.logger)
 
-    async def _err_w0(self, kind: str, ecode: int) -> None:
-        """An OKAY write of 0 to STATUS in the error state leaves ERROR=1 and ERROR_CODE."""
-        resp = await self._wr_log(STATUS, 0)
+    async def _err_w0(self, kind: str, ecode: int, value: int) -> None:
+        """An OKAY STATUS write with ERROR 0 in the error state leaves ERROR=1 and ERROR_CODE."""
+        reach = await self._reach_start()
+        resp = await self._wr_log(STATUS, value)
         st = await self.ops.read_status()
         code = await self.ops.rd(ERROR_CODE)
+        await self._reach_check(reach, "CHK-DMA-ERR-W0", f"kind={kind} wr=0x{value:x}", [STATUS])
         text = (
-            f"kind={kind} wr=0x0:resp={resp} error_after_w0={st.error} "
+            f"kind={kind} wr=0x{value:x}:resp={resp} error_after_w0={st.error} "
             f"error_code_after_w0=0x{code:x} error_code_before=0x{ecode:x} {st.fmt()}"
         )
         if not (resp == 0 and st.error and code == ecode):
@@ -1661,12 +1767,12 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
 
     async def _cfg_err_run(
         self, kinds: tuple[str, ...], bad: bool, *, graded: bool = False
-    ) -> tuple[DmaStatus, bool, int, int, int]:
+    ) -> tuple[DmaStatus, bool, int, int, int, int]:
         """One copy with the faults of ``kinds`` (``bad``) or their legal values.
 
         The copy size is that of the first kind. ``graded`` opens the graded
         window from the GO write to the ERROR_CODE read. Returns (last STATUS,
-        DONE or ERROR seen, ERROR_CODE, AR beats, AW beats).
+        DONE or ERROR seen, ERROR_CODE, AR beats, AW beats, W beats).
         """
         c = self.cfg_t
         ops = self.ops
@@ -1681,6 +1787,13 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         dst = c.dst + 2 if "align" in kinds and bad else c.dst
         total = 0 if "total" in kinds and bad else size
         await ops.program_transfer(src=c.src, dst=dst, total=total, chunk=size, width_enc=width)
+        await self._fault_config(
+            "CTRL-DMA-CFG-ERR",
+            f"kind={'+'.join(kinds)} fault={int(bad)}",
+            total=total,
+            chunk=size,
+            width_enc=width,
+        )
         tap = SepDmaTap().start()
         await ClockCycles(cocotb.top.clk_i, 1)
         m = tap.mark()
@@ -1696,14 +1809,14 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         await tap.stop()
         await ops.clean_state()
         await ops.wr(CONTROL, control_word())
-        return st, ended, ecode, len(ev.ar), len(ev.aw)
+        return st, ended, ecode, len(ev.ar), len(ev.aw), len(ev.w)
 
     async def _leg_cfg_err(self) -> None:
         """Invalid TRANSFER_WIDTH, opcode, ASID and destination alignment end in ERROR."""
         c = self.cfg_t
         for kind in CFG_ERR_KINDS:
             chk = CFG_ERR_CHK[kind]
-            cst, cended, ccode, car, caw = await self._cfg_err_run((kind,), bad=False)
+            cst, cended, ccode, car, caw, cw = await self._cfg_err_run((kind,), bad=False)
             ctl_ok = (
                 cended
                 and cst.done
@@ -1711,15 +1824,18 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
                 and (ccode & ERROR_CODE_MASK) == 0
                 and car > 0
                 and caw > 0
+                and cw > 0
             )
             self.logger.info(
-                "CTRL-DMA-CFG-ERR LOG seed=%d kind=%s legal_done=%d error_code=0x%x ar=%d aw=%d %s",
+                "CTRL-DMA-CFG-ERR LOG seed=%d kind=%s legal_done=%d error_code=0x%x ar=%d aw=%d "
+                "w=%d %s",
                 c.seed,
                 kind,
                 int(ctl_ok),
                 ccode,
                 car,
                 caw,
+                cw,
                 cst.fmt(),
             )
             if not ctl_ok:
@@ -1727,7 +1843,7 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
                     "CTRL-DMA-CFG-ERR",
                     f"{chk} control: kind={kind} legal run did not complete clean",
                 )
-            st, ended, ecode, n_ar, n_aw = await self._cfg_err_run((kind,), bad=True)
+            st, ended, ecode, n_ar, n_aw, n_w = await self._cfg_err_run((kind,), bad=True)
             self.err_codes[kind] = ecode
             if kind == "copy_w3":
                 bit, need_quiet = SIZE_ERR_MASK, False
@@ -1740,7 +1856,7 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
             line = (
                 f"kind={kind} size={c.cfg_err_size[kind]} ended={int(ended)} error={st.error} "
                 f"done={st.done} error_code=0x{ecode:x} bit_mask=0x{bit:x} "
-                f"bit={int(bool(ecode & bit))} ar={n_ar} aw={n_aw}"
+                f"bit={int(bool(ecode & bit))} ar={n_ar} aw={n_aw} w={n_w}"
             )
             if kind == "opc":
                 line += f" opcode={c.bad_opcode}"
@@ -1750,7 +1866,7 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
                 line += " dst_offset=2"
             ok = ended and st.error and (ecode & ERROR_CODE_MASK) == bit
             if need_quiet:
-                ok = ok and n_ar == 0 and n_aw == 0
+                ok = ok and n_ar == 0 and n_aw == 0 and n_w == 0
             if not ok:
                 self._fail(chk, line)
             self._pass(chk, line)
@@ -1759,13 +1875,14 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         """A start with two configuration faults reports both ERROR_CODE bits and no beat."""
         c = self.cfg_t
         for pair in MULTI_ERR_PAIRS:
-            st, ended, ecode, n_ar, n_aw = await self._cfg_err_run(pair, bad=True, graded=True)
+            st, ended, ecode, n_ar, n_aw, n_w = await self._cfg_err_run(pair, bad=True, graded=True)
             expect = MULTI_ERR_BIT[pair[0]] | MULTI_ERR_BIT[pair[1]]
             line = (
                 f"pair={'+'.join(pair)} ended={int(ended)} error={st.error} done={st.done} "
-                f"error_code=0x{ecode:x} expect=0x{expect:x} ar={n_ar} aw={n_aw} "
-                f"size={c.cfg_err_size[pair[0]]} opcode={c.bad_opcode} "
-                f"asid={c.bad_asid_side}:0x{c.bad_asid:x} "
+                f"error_code=0x{ecode:x} expect=0x{expect:x} ar={n_ar} aw={n_aw} w={n_w} "
+                f"size={c.cfg_err_size[pair[0]]} "
+                f"opcode={c.bad_opcode if 'opc' in pair else '-'} "
+                f"asid={f'{c.bad_asid_side}:0x{c.bad_asid:x}' if 'asid' in pair else '-'} "
                 + " ".join(
                     f"single_{k}_error_code="
                     + (f"0x{self.err_codes[k]:x}" if k in self.err_codes else "-")
@@ -1773,7 +1890,7 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
                 )
             )
             ok = ended and st.error and (ecode & ERROR_CODE_MASK) == expect
-            if not (ok and n_ar == 0 and n_aw == 0):
+            if not (ok and n_ar == 0 and n_aw == 0 and n_w == 0):
                 self._fail("CHK-DMA-ERR-MULTI", line)
             self._pass("CHK-DMA-ERR-MULTI", line)
 
@@ -2171,10 +2288,11 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
 
     async def _l3_outside(
         self, base: int, limit: int
-    ) -> tuple[DmaStatus, bool, int, int, tuple[int, int, int]]:
+    ) -> tuple[DmaStatus, bool, int, int, tuple[int, int, int], int]:
         """The outside-range copy with the range BASE..LIMIT.
 
-        Returns (last STATUS, ended, ERROR_CODE, mismatches, range read-back before GO).
+        Returns (last STATUS, ended, ERROR_CODE, mismatches, range read-back
+        before GO, destination words that hold the sentinel before GO).
         """
         c = self.cfg_t
         ops = self.ops
@@ -2190,6 +2308,7 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         await ops.wr(_D.addr("ADDR_SPACE_ID"), ASID_SEP)
         await self.mem.fill(src, c.words[: size // 4])
         await self.mem.fill(dst, [_word(c.sentinel)] * (size // 4))
+        filled = await self._sentinel_words(dst, size // 4)
         open_graded_window(TEST, self.logger)
         await ops.program_transfer(src=src, dst=dst, total=size, chunk=size)
         await ops.go(opcode=OP_COPY, initial=1)
@@ -2198,7 +2317,7 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         out_img = await self.mem.read(dst, size // 4)
         close_graded_window(self.logger)
         out_mism = sum(1 for g, w in zip(out_img, c.words) if g != w)
-        return st, ended, ecode, out_mism, rng
+        return st, ended, ecode, out_mism, rng, filled
 
     async def _l3_zero_control(self) -> tuple[DmaStatus, bool, int, int]:
         """Zero fill into the outside region; returns (STATUS, ended, ERROR_CODE, changed)."""
@@ -2223,11 +2342,12 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
     async def _grade_l3_outside(self) -> None:
         c = self.cfg_t
         base, limit, out_start, src, dst = self._l3_regions()
-        st, ended, ecode, out_mism, rng = await self._l3_outside(base, limit)
+        st, ended, ecode, out_mism, rng, filled = await self._l3_outside(base, limit)
         zst, zended, zcode, zchanged = await self._l3_zero_control()
         src_err = int(bool(ecode & SRC_ERR_MASK))
         dst_err = int(bool(ecode & DST_ERR_MASK))
         zdst_err = int(bool(zcode & DST_ERR_MASK))
+        n_words = c.l3_size // 4
         zero_ok = int(zended and zst.error == 1 and zdst_err == 1 and zchanged == 0)
         line = (
             f"side={c.out_side} dir={c.out_dir} dist={c.out_dist} ended={int(ended)} "
@@ -2237,13 +2357,15 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
             f"base=0x{base:08x} limit=0x{limit:08x} src=0x{src:08x} dst=0x{dst:08x} "
             f"zero_dst=0x{out_start:08x} size={c.l3_size} error_code=0x{ecode:x} "
             f"control_zero_error_code=0x{zcode:x} "
-            f"range_rb=0x{rng[0]:08x}/0x{rng[1]:08x}/{rng[2]}"
+            f"range_rb=0x{rng[0]:08x}/0x{rng[1]:08x}/{rng[2]} "
+            f"dst_sentinel_before={filled}/{n_words}"
         )
         if not zero_ok:
             self._ctrl_missing("CTRL-DMA-RANGE-OUT", f"CHK-DMA-RANGE-OUT control: {line}")
-        if rng != (base, limit, 1):
+        if rng != (base, limit, 1) or filled != n_words:
             self._ctrl_missing(
-                "CTRL-DMA-RANGE-OUT", f"CHK-DMA-RANGE-OUT range read-back before GO: {line}"
+                "CTRL-DMA-RANGE-OUT",
+                f"CHK-DMA-RANGE-OUT range or destination read-back before GO: {line}",
             )
         # dma.adoc:123: the range does not bound a copy between internal addresses.
         if not (ended and st.done and not st.error and (src_err, dst_err, out_mism) == (0, 0, 0)):
@@ -2256,19 +2378,22 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         self, idx: int, base: int, limit: int, src: int, dst: int, zero_ok: int
     ) -> None:
         """A copy with both regions outside a range that lies outside the SEP SRAM."""
-        st, ended, ecode, out_mism, rng = await self._l3_outside(base, limit)
+        st, ended, ecode, out_mism, rng, filled = await self._l3_outside(base, limit)
         src_err = int(bool(ecode & SRC_ERR_MASK))
         dst_err = int(bool(ecode & DST_ERR_MASK))
+        n_words = self.cfg_t.l3_size // 4
         line = (
             f"case=far{idx} ended={int(ended)} done={st.done} error={st.error} "
             f"src_err={src_err} dst_err={dst_err} mismatch={out_mism} control_zero_ok={zero_ok} "
             f"base=0x{base:08x} limit=0x{limit:08x} src=0x{src:08x} dst=0x{dst:08x} "
             f"size={self.cfg_t.l3_size} error_code=0x{ecode:x} "
-            f"range_rb=0x{rng[0]:08x}/0x{rng[1]:08x}/{rng[2]}"
+            f"range_rb=0x{rng[0]:08x}/0x{rng[1]:08x}/{rng[2]} "
+            f"dst_sentinel_before={filled}/{n_words}"
         )
-        if rng != (base, limit, 1):
+        if rng != (base, limit, 1) or filled != n_words:
             self._ctrl_missing(
-                "CTRL-DMA-RANGE-OUT", f"CHK-DMA-RANGE-OUT range read-back before GO: {line}"
+                "CTRL-DMA-RANGE-OUT",
+                f"CHK-DMA-RANGE-OUT range or destination read-back before GO: {line}",
             )
         if not (ended and st.done and not st.error and (src_err, dst_err, out_mism) == (0, 0, 0)):
             self._fail("CHK-DMA-RANGE-OUT", line)
@@ -2283,6 +2408,7 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         async def attempt(name: str, regwen_val: int) -> None:
             nonlocal expect
             expect = regwen_after_write(expect, regwen_val)
+            reach = await self._reach_start()
             resp_rw = await self._wr_log(RANGE_REGWEN, regwen_val << _REGWEN_LSB)
             nb, nl = next(vals)
             if nb == pre[0] or nl == pre[1]:
@@ -2300,6 +2426,12 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
             base = await ops.rd(RANGE_BASE)
             limit = await ops.rd(RANGE_LIMIT)
             valid = (await ops.rd(RANGE_VALID) & VALID_MASK) >> _VALID_LSB
+            await self._reach_check(
+                reach,
+                "CHK-DMA-LOCK",
+                f"ctx={ctx} attempt={name}",
+                [RANGE_REGWEN, RANGE_BASE, RANGE_LIMIT, RANGE_VALID],
+            )
             rb_line = f"ctx={ctx} attempt={name} regwen=0x{regwen:x}/0x{expect:x} written=0x{regwen_val:x}"
             if regwen != expect:
                 self._fail("CHK-DMA-LOCK-READBACK", rb_line)
@@ -2401,20 +2533,25 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         regwen = (await ops.rd(RANGE_REGWEN) & REGWEN_MASK) >> _REGWEN_LSB
         base_pre = await ops.rd(RANGE_BASE)
         nb = c.lock_vals[0][0]
+        reach = await self._reach_start()
         resp_b = await self._wr_log(RANGE_BASE, nb)
         base = await ops.rd(RANGE_BASE)
+        await self._reach_check(
+            reach, "CHK-DMA-REGWEN-NONMUBI", f"written=0x{c.nonmubi:x}", [RANGE_BASE]
+        )
         line = (
             f"regwen_before=0x{regwen_pre:x}/0x{REGWEN_TRUE:x} open_base=0x{base_open:08x}/0x{ub:08x} "
             f"written=0x{c.nonmubi:x} "
-            f"regwen=0x{regwen:x} write_resp={resp_rw} base_before=0x{base_pre:08x} "
-            f"base_written=0x{nb:08x} base=0x{base:08x} base_resp={resp_b} "
+            f"regwen=0x{regwen:x} write_resp={resp_rw} "
+            f"base_before=0x{base_pre:08x}/0x{ub:08x} "
+            f"base_written=0x{nb:08x} base=0x{base:08x}/0x{ub:08x} base_resp={resp_b} "
             f"base_landed={int(base == nb)}"
         )
         if regwen_pre != REGWEN_TRUE or base_open != ub or base_pre == nb:
             self._ctrl_missing("CTRL-DMA-REGWEN-NONMUBI", f"CHK-DMA-REGWEN-NONMUBI control: {line}")
         # secure_dma.rdl:149-150: a write from the reset value stores the written
         # value, and any value other than True locks the range.
-        if regwen != regwen_after_write(REGWEN_TRUE, c.nonmubi) or base == nb:
+        if regwen != regwen_after_write(REGWEN_TRUE, c.nonmubi) or (base_pre, base) != (ub, ub):
             self._fail("CHK-DMA-REGWEN-NONMUBI", line)
         self._pass("CHK-DMA-REGWEN-NONMUBI", line)
 
@@ -2494,6 +2631,12 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         )
         if digest_pre == gold[size]:
             self._ctrl_missing("CTRL-DMA-SIZE-EDGE-HASH", f"digest before GO equals golden {line}")
+        self.logger.info(
+            "CTRL-DMA-SIZE-EDGE-HASH PASS seed=%d size=%d eq_golden_before=0/0 digest_before=%s",
+            c.seed,
+            size,
+            ",".join(f"0x{w:08x}" for w in digest_pre),
+        )
         if st.error or not st.digest_valid or digest != gold[size]:
             self._fail("CHK-DMA-SIZE-EDGE-HASH", line)
         self._pass("CHK-DMA-SIZE-EDGE-HASH", line)
@@ -2727,7 +2870,9 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         self.logger.info("CTRL-DMA-CFG-LOCK-OPEN PASS seed=%d %s", c.seed, open_line)
         word = self.l5_written["ADDR_SPACE_ID"]
         got = []
-        for name, addr, mask, comp in self._cfg_lock_plan(word):
+        plan = self._cfg_lock_plan(word)
+        reach = await self._reach_start()
+        for name, addr, mask, comp in plan:
             pre = await ops.rd(addr)
             if pre & mask == comp:
                 self._ctrl_missing(
@@ -2737,6 +2882,7 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
                 )
             resp = await self._wr_log(addr, comp)
             got.append((name, mask, comp, pre, resp, await ops.rd(addr)))
+        await self._reach_check(reach, "CHK-DMA-CFG-LOCK", ctx, [addr for _, addr, _, _ in plan])
         st = await ops.read_status()
         regwen = (await ops.rd(CFG_REGWEN) & CFG_REGWEN_MASK) >> _CFG_REGWEN_LSB
         if not st.busy or regwen != CFG_REGWEN_FALSE:
@@ -2745,6 +2891,14 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
                 f"CHK-DMA-CFG-LOCK {ctx}: the start left BUSY or CFG_REGWEN changed during "
                 f"the protected writes cfg_regwen=0x{regwen:x} {st.fmt()}",
             )
+        self.logger.info(
+            "CTRL-DMA-CFG-LOCK-OPEN PASS seed=%d leg=busy_after %s busy=%d/1 cfg_regwen=0x%x/0x%x",
+            c.seed,
+            ctx,
+            st.busy,
+            regwen,
+            CFG_REGWEN_FALSE,
+        )
         self.logger.info(
             "INFO-DMA-CFG-LOCK-RESP LOG seed=%d %s %s",
             c.seed,
@@ -2869,8 +3023,8 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         """The L5 copy with both ASID 0x7 from a cold reset.
 
         Returns whether it raised DONE inside TIEOFF_CTL_BOUND clocks with no
-        ERROR and copied the source, and the clocks from the mark before GO to
-        the DONE rise.
+        ERROR and copied the source with AR, AW and W beats on the DMA master
+        tap, and the clocks from the mark before GO to the DONE rise.
         """
         c = self.cfg_t
         await self._cold_reset()
@@ -2881,18 +3035,22 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         done = self._rises(m, "done")
         err = self._rises(m, "error")
         mism = await self._l5_image()
+        ev = self.tap.since(m)
         await self.tap.stop()
         clocks = done[0] - m.clk if done else None
-        ok = bool(done) and not err and mism == 0
+        ok = bool(done and ev.ar and ev.aw and ev.w) and not err and mism == 0
         self.logger.info(
             "CTRL-DMA-TIEOFF-BOTH LOG seed=%d control asid_word=0x%02x size=%d done_clocks=%s "
-            "error_rises=%d mismatch=%d bound=%d",
+            "error_rises=%d mismatch=%d ar=%d aw=%d w=%d bound=%d",
             c.seed,
             ASID_SEP,
             c.hi_size,
             clocks,
             len(err),
             mism,
+            len(ev.ar),
+            len(ev.aw),
+            len(ev.w),
             TIEOFF_CTL_BOUND,
         )
         return ok, clocks
@@ -2909,7 +3067,6 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         await self._base_config(c.hi_size // 4)
         m, rb = await self._tieoff_copy(word)
         await ClockCycles(cocotb.top.clk_i, window)
-        done = self._rises(m, "done")
         err_rises = self._rises(m, "error")
         asid_rb = await ops.rd(_D.addr("ADDR_SPACE_ID")) & _D.mask32("ADDR_SPACE_ID")
         base = await ops.rd(RANGE_BASE) & _D.mask32("ENABLED_MEMORY_RANGE_BASE")
@@ -2922,7 +3079,9 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         ab, ab_at, _ = await self._wait_aborted()
         await ops.wr(STATUS, ST_ABORTED)
         ab_clr = await ops.read_status()
+        ev = self.tap.since(m)
         await self.tap.stop()
+        done = ev.rises("done")
         g = c.guard
         img = await self.mem.read(c.dst - g, (c.hi_size + 2 * g) // 4)
         changed = sum(1 for w in img if w != _word(c.sentinel))
@@ -2942,9 +3101,10 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
             f"{head} size={c.hi_size} done_rises={len(done)}/0 window_clocks={window} "
             f"aborted_read={ab_at} bound={ABORT_POLL_BOUND} "
             f"aborted_after_w1c={ab_clr.aborted}/0 "
+            f"ar={len(ev.ar)}/0 aw={len(ev.aw)}/0 w={len(ev.w)}/0 "
             f"dst_changed_words={changed}/0 dst_words={len(img)}"
         )
-        if done or ab_at is None or ab_clr.aborted or changed:
+        if done or ab_at is None or ab_clr.aborted or ev.ar or ev.aw or ev.w or changed:
             self._fail("CHK-DMA-TIEOFF-BOTH", line)
         self._pass("CHK-DMA-TIEOFF-BOTH", line)
         t_dst, t_src = range_terms(
@@ -2959,7 +3119,8 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
             f"expect=1,0,0 before_abort[{pre.fmt()}]"
         )
         hit = (
-            t_dst == (1, 0, 0)
+            asid_rb == word
+            and t_dst == (1, 0, 0)
             and t_src == (1, 0, 0)
             and rb["SRC_ADDR_HI"] == 0
             and rb["DST_ADDR_HI"] == 0
@@ -2983,8 +3144,8 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         if not ok or clocks is None:
             self._ctrl_missing(
                 "CTRL-DMA-TIEOFF-BOTH",
-                f"CHK-DMA-TIEOFF-BOTH control: the ASID 0x7 copy done_clocks={clocks} "
-                f"bound={TIEOFF_CTL_BOUND}",
+                f"CHK-DMA-TIEOFF-BOTH control: the ASID 0x7 copy is not clean, "
+                f"done_clocks={clocks} bound={TIEOFF_CTL_BOUND}",
             )
         window = TIEOFF_WINDOW_MULT * clocks
         for src_asid, dst_asid in TIEOFF_BOTH:
@@ -3081,6 +3242,11 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         exp_aw = [c.slow_b_dst + 4 * k for k in range(SLOW_B_WORDS)]
         got_aw = [x.addr for x in ev.aw]
         data_bad = 0
+        strb_bad = sum(
+            1
+            for k, beat in enumerate(ev.w[:SLOW_B_WORDS])
+            if beat.strb != 0xF << ((c.slow_b_dst + 4 * k) % BUS_BYTES)
+        )
         for k, lanes in enumerate(beats[:SLOW_B_WORDS]):
             o = (c.slow_b_dst + 4 * k) % BUS_BYTES
             if tuple(lanes[o : o + 4]) != tuple(words[k].to_bytes(4, "little")):
@@ -3093,10 +3259,17 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
             f"error={st.error}/0 error_code=0x{ecode:x}/0x0 digest_valid={st.digest_valid}/1 "
             f"eq_sha256={int(digest == gold)}/1 aw_ok={int(got_aw == exp_aw)}/1 "
             f"w_beats={len(beats)}/{SLOW_B_WORDS} data_bad_words={data_bad}/0 "
+            f"strb_bad_beats={strb_bad}/0 "
             f"done_after_w1c={st_clr.done}/0 digest={','.join(f'0x{w:08x}' for w in digest)}"
         )
         if digest_pre == gold:
             self._ctrl_missing("CTRL-DMA-HASH-SLOW-B", f"digest before GO equals golden {line}")
+        self.logger.info(
+            "CTRL-DMA-HASH-SLOW-B PASS seed=%d run=%s eq_golden_before=0/0 digest_before=%s",
+            c.seed,
+            tag,
+            ",".join(f"0x{w:08x}" for w in digest_pre),
+        )
         ok = (
             end_seen
             and st.done == 1
@@ -3106,7 +3279,9 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
             and digest == gold
             and got_aw == exp_aw
             and len(beats) == SLOW_B_WORDS
+            and len(ev.w) == SLOW_B_WORDS
             and data_bad == 0
+            and strb_bad == 0
             and st_clr.done == 0
         )
         if not ok:
@@ -3248,7 +3423,8 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
             "ADDR_HI=0 control, L5 4 tied-off ASID starts with %d CFG_REGWEN-protected writes "
             "each + %d tied-side address starts + ASID 0x7 control + ABORT control + idle "
             "landing control, shard 6 2 both-tied starts + ASID 0x7 control and up to %d "
-            "SHA-256 copies with a held write response; every trial from a cold reset",
+            "SHA-256 copies with a held write response; every trial from a cold reset, the "
+            "SHA-256 copies from one",
             seed,
             len(MULTI_ERR_PAIRS),
             len(CFG_LOCK_WORDS),

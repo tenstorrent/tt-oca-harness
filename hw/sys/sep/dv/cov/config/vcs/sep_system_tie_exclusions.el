@@ -645,7 +645,7 @@ Branch 16 "2160096988" "ENABLE_DATA_INTG_GEN" (1) "ENABLE_DATA_INTG_GEN 0"
 
 CHECKSUM: "19608585 1288181950"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_tlul_to_axi_lite_dma
-ANNOTATION: "SEP-DMA-HOST-DREADY-TIED: tl_i is host_tl_h_o (hw/sys/sep/rtl/sep_dma_wrap.sv:286), driven by tlul_adapter_host u_dma_host_tlul_host in secure_dma (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:252), and hw/common/tlul/rtl/tlul_adapter_host.sv:118 ties d_ready to 1, so the TL_D_RESP arm that waits on d_ready = 0 (hw/common/axi/tlul_to_axi_lite.sv:251) cannot occur. NOT waived: the d_ready = 1 arm."
+ANNOTATION: "SEP-DMA-HOST-DREADY-TIED: tl_i is host_tl_h_o (hw/sys/sep/rtl/sep_dma_wrap.sv:286), driven by tlul_adapter_host u_dma_host_tlul_host in secure_dma (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:241), and hw/common/tlul/rtl/tlul_adapter_host.sv:118 ties d_ready to 1, so the TL_D_RESP arm that waits on d_ready = 0 (hw/common/axi/tlul_to_axi_lite.sv:251) cannot occur. NOT waived: the d_ready = 1 arm."
 Branch 14 "255991702" "state_q" (18) "state_q TL_D_RESP ,-,-,-,-,-,-,-,-,-,0"
 
 CHECKSUM: "1765219151 2977108010"
@@ -3338,7 +3338,7 @@ Toggle fast_spi_en "logic fast_spi_en"
 
 CHECKSUM: "273157280 2807605799"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap
-ANNOTATION: "SEP-DMA-ADDR-WORD-ALIGNED: hw/common/tlul/rtl/tlul_adapter_host.sv:115 drives a_address[1:0] to 0 (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:248,258); hw/common/axi/tlul_to_axi_lite.sv:158,181,204 copy it (reset :100); vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:41,58 copy it with burst FIXED (:44,61) and cache 0 (hw/sys/sep/rtl/sep_dma_wrap.sv:310-311), so vendor/pulp-platform/axi/upstream/src/axi_dw_upsizer.sv:390,527,652,702 hold the address unchanged (reset '0 at :373,683). NOT waived: address bits [31:2], and dma_req_o.Ax.addr, which the sw-writable SEP_LOCAL_BASE_ADDR moves through the remap."
+ANNOTATION: "SEP-DMA-ADDR-WORD-ALIGNED: hw/common/tlul/rtl/tlul_adapter_host.sv:115 drives a_address[1:0] to 0 (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:237,247); hw/common/axi/tlul_to_axi_lite.sv:158,181,204 copy it (reset :100); vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:41,58 copy it with burst FIXED (:44,61) and cache 0 (hw/sys/sep/rtl/sep_dma_wrap.sv:310-311), so vendor/pulp-platform/axi/upstream/src/axi_dw_upsizer.sv:390,527,652,702 hold the address unchanged (reset '0 at :373,683). NOT waived: address bits [31:2], and dma_req_o.Ax.addr, which the sw-writable SEP_LOCAL_BASE_ADDR moves through the remap."
 Toggle axi_lite_mst_req.ar.addr [1:0] "logic axi_lite_mst_req.ar.addr[31:0]"
 Toggle axi_lite_mst_req.aw.addr [1:0] "logic axi_lite_mst_req.aw.addr[31:0]"
 Toggle axi32_mst_req.ar.addr [1:0] "logic axi32_mst_req.ar.addr[31:0]"
@@ -3354,7 +3354,7 @@ Toggle slv_req_i.aw.addr [1:0] "logic slv_req_i.aw.addr[31:0]"
 
 CHECKSUM: "19608585 1152219882"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_tlul_to_axi_lite_dma
-ANNOTATION: "SEP-DMA-ADDR-WORD-ALIGNED: hw/common/tlul/rtl/tlul_adapter_host.sv:115 drives a_address[1:0] to 0 (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:248,258); hw/common/axi/tlul_to_axi_lite.sv:158,181,204 copy it into req_addr and the AXI-Lite request, reset 0 at :100. NOT waived: req_addr_q/d and axi_lite_req_o.Ax.addr bits [31:2]."
+ANNOTATION: "SEP-DMA-ADDR-WORD-ALIGNED: hw/common/tlul/rtl/tlul_adapter_host.sv:115 drives a_address[1:0] to 0 (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:237,247); hw/common/axi/tlul_to_axi_lite.sv:158,181,204 copy it into req_addr and the AXI-Lite request, reset 0 at :100. NOT waived: req_addr_q/d and axi_lite_req_o.Ax.addr bits [31:2]."
 Toggle axi_lite_req_o.ar.addr [1:0] "logic axi_lite_req_o.ar.addr[31:0]"
 Toggle axi_lite_req_o.aw.addr [1:0] "logic axi_lite_req_o.aw.addr[31:0]"
 Toggle req_addr_q [1:0] "logic req_addr_q[31:0]"
@@ -4268,7 +4268,7 @@ Toggle axi_lite_mst_prot_req.aw.prot "logic axi_lite_mst_prot_req.aw.prot[2:0]"
 
 CHECKSUM: "273157280 2807605799"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap
-ANNOTATION: "SEP-DMA-MST-ADDR-WORD: hw/common/tlul/rtl/tlul_adapter_host.sv:115 drives a_address[1:0] to 0 for the DMA host port (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:248,270); hw/common/axi/tlul_to_axi_lite.sv:158, :100 and :204 copy it into axi_lite_mst_req.aw.addr, and :158, :100, :121, :140 and :181 copy it into axi_lite_mst_req.ar.addr; hw/sys/sep/rtl/sep_dma_wrap.sv:295-297 copy both into axi_lite_mst_prot_req and override only prot. NOT waived: aw.addr[31:2] and ar.addr[31:2]."
+ANNOTATION: "SEP-DMA-MST-ADDR-WORD: hw/common/tlul/rtl/tlul_adapter_host.sv:115 drives a_address[1:0] to 0 for the DMA host port (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:237,259); hw/common/axi/tlul_to_axi_lite.sv:158, :100 and :204 copy it into axi_lite_mst_req.aw.addr, and :158, :100, :121, :140 and :181 copy it into axi_lite_mst_req.ar.addr; hw/sys/sep/rtl/sep_dma_wrap.sv:295-297 copy both into axi_lite_mst_prot_req and override only prot. NOT waived: aw.addr[31:2] and ar.addr[31:2]."
 Toggle axi_lite_mst_prot_req.ar.addr [1:0] "logic axi_lite_mst_prot_req.ar.addr[31:0]"
 Toggle axi_lite_mst_prot_req.aw.addr [1:0] "logic axi_lite_mst_prot_req.aw.addr[31:0]"
 

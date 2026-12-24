@@ -17,6 +17,14 @@ ports) may change in any release; the notes list what an adopter must change.
   selects only one 32-bit register. These bridges answered it with SLVERR,
   set the block bit of `PERIPH_BUS_ERR_STATUS` or
   `DMA_BUS_ERR_STATUS.reg_path_err`, and raised the bus-error interrupt (#4426).
+- Vendored caliptra-rtl pins caliptra-rtl-fork `7c579296` for both the
+  key-vault subset and the i3c-core copy, and both `patches/` directories are
+  empty. The key-vault subset takes upstream `dd8d8a0f`: `kv_fsm` uses a
+  sparse state encoding, and an invalid encoding parks it in an error state
+  that only reset leaves, with the Adams Bridge key-vault status reporting
+  `ERROR` = `0x04`. It also takes upstream #1388 and #1402: a key-vault error
+  response ends a `kv_fsm` transfer at that dword. The flops under its sparse
+  state flop come from a vendor overlay that instantiates `prim_flop` (#4610).
 
 ### Fixed
 
@@ -34,6 +42,11 @@ ports) may change in any release; the notes list what an adopter must change.
   tenstorrent/tt-axi, together with the tt-axi `TerminateResp` and `AtopResp`
   parameters, whose defaults keep the SLVERR response, and the full-bandwidth read
   ID queue of `axi_dw_downsizer` (#4630).
+- A write to the SEP secure DMA `STATUS` register that left `STATUS.ERROR`
+  set, such as a write of 0, cleared `ERROR_CODE`, so software saw an error
+  with no source. `ERROR_CODE` now clears only once `STATUS.ERROR` is clear.
+  Vendored OpenTitan takes the clear condition of lowRISC/opentitan#31950
+  (#3742).
 
 ## [0.8.1] - 2026-12-23 (Beta)
 

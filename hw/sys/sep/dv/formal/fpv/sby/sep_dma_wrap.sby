@@ -17,13 +17,13 @@
 # See ../../README.md.
 
 [tasks]
-ast_dma_send_read_to_error_1014
-ast_dma_send_read_to_send_write_1022
-ast_dma_send_write_to_addr_setup_1072
-ast_dma_send_write_to_error_1041
-ast_dma_send_write_to_sha_finalize_1057
-ast_dma_send_write_to_sha_wait_1052
-ast_dma_clear_intr_src_to_error_763
+ast_dma_send_read_to_error_1003
+ast_dma_send_read_to_send_write_1011
+ast_dma_send_write_to_addr_setup_1061
+ast_dma_send_write_to_error_1030
+ast_dma_send_write_to_sha_finalize_1046
+ast_dma_send_write_to_sha_wait_1041
+ast_dma_clear_intr_src_to_error_752
 tw_dma_send_read
 tw_dma_send_write
 tw_dma_clear_intr_src
@@ -70,13 +70,13 @@ cutpoint sep_dma_wrap/w:u_secure_dma.sha2_digest
 chformal -assume -remove t:$assume t:$check %u n:*asm_* %d
 select -assert-count 2 t:$assume t:$check %u n:*asm_* %i
 select -set asserts t:$assert t:$check %u
-ast_dma_send_read_to_error_1014: select -set keep @asserts n:*ast_dma_send_read_to_error_1014* %i
-ast_dma_send_read_to_send_write_1022: select -set keep @asserts n:*ast_dma_send_read_to_send_write_1022* %i
-ast_dma_send_write_to_addr_setup_1072: select -set keep @asserts n:*ast_dma_send_write_to_addr_setup_1072* %i
-ast_dma_send_write_to_error_1041: select -set keep @asserts n:*ast_dma_send_write_to_error_1041* %i
-ast_dma_send_write_to_sha_finalize_1057: select -set keep @asserts n:*ast_dma_send_write_to_sha_finalize_1057* %i
-ast_dma_send_write_to_sha_wait_1052: select -set keep @asserts n:*ast_dma_send_write_to_sha_wait_1052* %i
-ast_dma_clear_intr_src_to_error_763: select -set keep @asserts n:*ast_dma_clear_intr_src_to_error_763* %i
+ast_dma_send_read_to_error_1003: select -set keep @asserts n:*ast_dma_send_read_to_error_1003* %i
+ast_dma_send_read_to_send_write_1011: select -set keep @asserts n:*ast_dma_send_read_to_send_write_1011* %i
+ast_dma_send_write_to_addr_setup_1061: select -set keep @asserts n:*ast_dma_send_write_to_addr_setup_1061* %i
+ast_dma_send_write_to_error_1030: select -set keep @asserts n:*ast_dma_send_write_to_error_1030* %i
+ast_dma_send_write_to_sha_finalize_1046: select -set keep @asserts n:*ast_dma_send_write_to_sha_finalize_1046* %i
+ast_dma_send_write_to_sha_wait_1041: select -set keep @asserts n:*ast_dma_send_write_to_sha_wait_1041* %i
+ast_dma_clear_intr_src_to_error_752: select -set keep @asserts n:*ast_dma_clear_intr_src_to_error_752* %i
 tw_dma_send_read: select -set keep @asserts n:*tw_dma_send_read* %i
 tw_dma_send_write: select -set keep @asserts n:*tw_dma_send_write* %i
 tw_dma_clear_intr_src: select -set keep @asserts n:*tw_dma_clear_intr_src* %i

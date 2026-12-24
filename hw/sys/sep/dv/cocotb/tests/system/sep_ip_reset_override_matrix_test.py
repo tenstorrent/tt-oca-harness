@@ -8,16 +8,19 @@ released (value 1), whatever ``SW_RESET_N`` holds, and does not run the
 isolation sequence. The domain returns when the override releases. With
 ``rst_ni`` high, the override that forces ``sep_reset_n`` low resets every
 ``sep_reset_n``-domain block and every sequenced engine domain, and leaves the
-``rst_ni``-domain blocks intact (``sep_fuse_sense_done_o``, ``aon_rst_n``, the
-life cycle controller and the watchdog register path).
+blocks outside that domain intact (``sep_fuse_sense_done_o``, ``aon_rst_n``, the
+life cycle controller and the aon_timer registers).
 
 ``sep_reset_n`` targets graded: the SPI host, the DMA, the engine probes, the
 Key Manager cold domain (``KM_MAILBOX_SEP.SEP_IRQ_ENABLE``, the SEP-facing
 mailbox side) and the SRAM and boot ROM interfaces (their ``rst_ni`` taps).
-``rst_ni``-only targets graded: the life cycle controller (``DEMOTE_2``) and the
-watchdog register path (``WDOG_BARK_THOLD`` with the timer disabled). Two
+Targets graded outside that domain: the life cycle controller (``DEMOTE_2``), on
+``rst_ni``, and the aon_timer registers (``WDOG_BARK_THOLD`` with the timer
+disabled), on the watchdog reset, which only ``rst_ni`` and ``wdt_rst_ni``
+assert (``hw/sys/sep/doc/clk_rst.adoc``, Reset Architecture). Three
 ``rst_ni``-only blocks have no graded target: the crossbar has no register and
-no tap that holds state, and the TRNG reset that the override asserts clears
+no tap that holds state; the watchdog register path holds no state that a read
+on an idle bus can show; and the TRNG reset that the override asserts clears
 the entropy pool (``hw/sys/sep/doc/crypto.adoc``, ``trng_entropy_clear_o``), so
 the pool cannot keep a value across the override.
 
@@ -64,8 +67,10 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
   CHK-OVR-IP        each pass, pair and domain: after the settle the tap is 0
                     for E=1 V=0, 1 for E=1 V=1, and the software bit for E=0;
                     the tap reads that value after the settle and at the end
-                    of the hold (hw/sys/sep/doc/reset_controller.adoc:60-66,
-                    hw/ip/jtag/jtag_ptap/doc/architecture.adoc:537-538).
+                    of the hold (hw/sys/sep/doc/reset_controller.adoc,
+                    ``sep_crypto_gated_rst_no`` in SEP Reset Controller;
+                    hw/ip/jtag/jtag_ptap/doc/architecture.adoc, table PTAP
+                    IC_RESET fields).
                     Control ``CTRL-OVR-APPLIED``: the Capture-DR of the shift
                     that removes a pair returns the word that pair applied, so
                     the cells whose expected tap equals the no-override value
@@ -254,8 +259,8 @@ RST_NI_HOLD = 16  # rst_ni control pulse, clk_i cycles (at least 8)
 TRST_HOLD = 64
 # Graded clk_i cycles before the TRST fall, with the override still applied.
 PRE_TRST = 4
-# aon_rst_n release after rst_ni: 16 clk_wdt_i periods of 5000 ns, plus one, in
-# clk_i cycles of 1.25 ns.
+# aon_rst_n release after the last rst_ni or wdt_rst_ni release: 16 clk_wdt_i
+# periods of 5000 ns, plus one, in clk_i cycles of 1.25 ns.
 AON_BOUND = 17 * 4_000
 N_RANDOM_PAIRS = 8
 N_PROBE_VALUES = 4
@@ -422,9 +427,6 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
 
     def _host_iso_now(self, d: str) -> int:
         return min(self.taps.iso_ack.level(iso_name(x)) or 0 for x in HOST_ISO[d])
-
-    def _host_iso_any(self, d: str) -> int:
-        return max(self.taps.iso_ack.level(iso_name(x)) or 0 for x in HOST_ISO[d])
 
     async def _shift(self, word: int, what: str) -> int:
         self.logger.info("TDR %s word=0x%05x", what, word)
@@ -640,8 +642,9 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
                 got_s = (settled >> IPRST[d]) & 1
                 got_h = (held >> IPRST[d]) & 1
                 ok = got_s == exp and got_h == exp
+                v = pair.val(d) if pair.en(d) else "-"
                 vals = (
-                    f"pass={n} pair={pair.idx} dom={d} E={pair.en(d)} V={pair.val(d)} "
+                    f"pass={n} pair={pair.idx} dom={d} E={pair.en(d)} V={v} "
                     f"sw_bit={sw_bits[d]} ip_rst_n={got_s} held={got_h} expected={exp} "
                     f"edges_from_apply={moved[d]}"
                 )
@@ -840,7 +843,10 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
                 m2 = self.taps.mark()
                 await self._sw_write(self.sw | (1 << IPRST[d]))
             await self._wait_tap(d, 1, f"priority {d} second release")
-            rises_all = len(self.taps.ip_rst[IPRST[d]].rise_clks_since(m[key]))
+            # A drop and a second rise right after the first one are in the count.
+            await self._cycles(SETTLE)
+            rise_clks = self.taps.ip_rst[IPRST[d]].rise_clks_since(m[key])
+            rises_all = len(rise_clks)
             rises_second = len(self.taps.ip_rst[IPRST[d]].rise_clks_since(m2[key]))
             gap_ok = rises_all == 1 and rises_second == 1
             p = PROBE[d]
@@ -855,6 +861,7 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
                 f"tap_after_first_release={0 if first_ok else 1} (rises={rose} "
                 f"high_cycles={high} over {SETTLE + hold}) tap_after_second=1 "
                 f"rises_from_first_release={rises_all} rises_after_second_release={rises_second} "
+                f"second_release_clk={m2[key].clk} rise_clks={rise_clks} "
                 f"probe_default: {fc.fields()}",
             )
             await self._arm(d)
@@ -863,8 +870,9 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
     async def _seprst_leg(self) -> None:
         dut = cocotb.top
         # aon_rst_n leaves reset through a 16-stage synchronizer on clk_wdt_i, so it
-        # reads 1 only some 16 watchdog periods after the rst_ni release. The leg
-        # starts once it reads 1, so a fall during the override can show.
+        # reads 1 only some 16 watchdog periods after the last rst_ni or wdt_rst_ni
+        # release, here the wdt_rst_ni pulse of the pulse leg. The leg starts once it
+        # reads 1, so a fall during the override can show.
         aon = self.taps.resets["aon_rst_n"]
         start = aon.clk
         at = await aon.wait_level(1, AON_BOUND)
