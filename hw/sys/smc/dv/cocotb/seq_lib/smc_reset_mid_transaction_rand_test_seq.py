@@ -98,10 +98,11 @@ PASSES = 6
 # Domains per clk_rst.adoc Reset Architecture: "primary" is reset by the cool pin, the FLR cool
 # reset and the stable cold reset; "cold" only by the stable cold reset; neither by a warm reset.
 # "warm" is reset by the warm reset: Reset Architecture says "`rst_warm_smc_clk_no` resets the warm
-# scratch register", its figure names the instance u_smc_scratch_reg_cold_warm, and misc_wrap.rdl
-# has one scratch bank with "warm" in its name, scratch_cold_warm. Every kind asserts it: Primary and Warm Reset gives rst_warm_n = rst_primary_n AND rst_wdt_n AND
-# fuse_reset_ni, with the cold, cool-pin and FLR resets as the terms of rst_primary_n and the SEP
-# watchdog as a term of rst_wdt_n.
+# scratch register". The sentence does not name the register; the name comes from the figure of
+# that section, u_smc_scratch_reg_cold_warm, which is scratch_cold_warm of misc_wrap.rdl. Every
+# kind asserts the warm reset: Primary and Warm Reset gives rst_warm_n = rst_primary_n AND
+# rst_wdt_n AND fuse_reset_ni, with the cold, cool-pin and FLR resets as the terms of
+# rst_primary_n and the SEP watchdog as a term of rst_wdt_n.
 REGS = {
     "SS_COLD_RESET_N": (
         SS_COLD_RESET_N,

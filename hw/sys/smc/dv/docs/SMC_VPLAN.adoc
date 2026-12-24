@@ -8987,7 +8987,7 @@ Drive `smc_filter_field_sweep_test_seq`. Each checker below is a named compare t
 * Outstanding groups: per block one group of 8 writes and 8 reads kept outstanding together. The writes alternate distinct patterns into two registers of the block, each register's writes under one AXI ID so the last one sticks (an output-remap block's single `region_attrs` written 8 times). The reads alternate between a register the group does not write (`FILTER_CONFIG`, `region_attrs`, or for an output-remap block the previous region) and a register of the previous block (for an output-remap block, the region two back). A reads-only group of depth 2 follows. Every read returns the value its register held, and `FILTER_CONFIG` reads its RDL reset (`locked` 0, `data_bus_width` 0x3).
 * Overlapped pairs: per block a write and a read of one register presented together, the AW/AR skew rotating over AW first (`ar_delay` 4), AR first (`aw_delay` 4) and the same cycle; the read returns exactly the pre-write or the post-write word and the next read the post-write word.
 * Held ready: per block 16 reads of the block's registers with RREADY held 128 cycles from the start of the group (`AxiTimingProfile` `r_ready_delay`; the length is a bench value, no document gives the latency of the path to the slowest target), then 16 write-backs of the values the registers hold with BREADY held 128 cycles; each response arrives once with OKAY and the expected word, and at least one clock of each held group has a response waiting at SEP_IN on the held ready.
-* Peripheral crossbar: reset unit, SMC scratch (miscellaneous wrapper), GPIO interface, AVSBus, I2C, UART, eFuse map, eFuse interface control, telemetry receiver, OCTS system timer, DFX control, I3C and the AXI-Lite extension window's straps word each take a read, a write-back of the value read and a second read, then one depth-16 group (8 reads, 8 write-backs) per target and two depth-16 groups spread over all targets mixing the peripheral-clock targets (AVSBus, I2C, UART, I3C) with non-crossing ones, an overlapped pair, and 16 reads with RREADY held 128 cycles followed by 16 write-backs with BREADY held 128 cycles, each held group with at least one clock of a response waiting on the held ready. The DTP CSR window is excluded: its response channel is tied idle at this bench. The target list is that of the request ports of `smc_periph_axi_lite_xbar` (TRM, RTL Modules Reference; that page is generated from the RTL port comments). Each register and each response code are logged; a response other than OKAY fails the access.
+* Peripheral crossbar: reset unit, SMC scratch (miscellaneous wrapper), GPIO interface, AVSBus, I2C, UART, eFuse map, eFuse interface control, telemetry receiver, OCTS system timer, DFX control, I3C and the AXI-Lite extension window's straps word are thirteen probes of one register each, chosen by DV; each takes a read, a write-back of the value read and a second read, then one depth-16 group (8 reads, 8 write-backs) per probe and two depth-16 groups spread over all probes mixing the peripheral-clock targets (AVSBus, I2C, UART, I3C) with non-crossing ones, an overlapped pair, and 16 reads with RREADY held 128 cycles followed by 16 write-backs with BREADY held 128 cycles, each held group with at least one clock of a response waiting on the held ready. The peripheral crossbar has 14 targets (`fabric.adoc`, Fabric Topology; `overview.adoc`). Twelve of the probes reach 11 of them, because the eFuse map and the eFuse interface control share one target; the DFX control probe is behind the internal CSR crossbar (`overview.adoc`: the DFX CSRs are in `smc_internal_regs`). Three targets are not probed: the PWM window, the eFuse shim window and the DTP CSR window, whose response channel is tied idle at this bench. Each register and each response code are logged; a response other than OKAY fails the access.
 * Restore: every touched register written back to its RDL reset in writes-only groups of depth 3 and 1 and read back. Every group's latency is logged against the per-access TB bound.
 
 *Test Procedure*:
@@ -9006,7 +9006,7 @@ Drive `smc_filter_multi_entry_test_seq`. Each checker below is a named compare t
 |`CHK-HS-ALIAS-REGS` |The same compares on the 8 alias remap region blocks (`region_start`, `region_end`, `region_attrs`), restore 0x0
 |`CHK-HS-ORMP-MMODE` |The same compares on the 8 M-mode output remap region blocks (`region_attrs`), the last of eight same-ID writes sticking, restore 0x0
 |`CHK-HS-ORMP-XVISOR` |The same compares on the 8 Xvisor output remap region blocks
-|`CHK-HS-PXBAR` |Every responding peripheral-crossbar target's second read equals its first after the write-back, and every member of the depth-16 outstanding groups, the overlapped pairs and the two 16-deep held groups (RREADY, then BREADY, held 128 cycles) is answered once with that value; every held group has at least one clock of a response waiting on the held ready (the fewest seen is printed); response codes logged per target
+|`CHK-HS-PXBAR` |The second read of each of the thirteen probes equals its first after the write-back, and every member of the depth-16 outstanding groups, the overlapped pairs and the two 16-deep held groups (RREADY, then BREADY, held 128 cycles) is answered once with that value; every held group has at least one clock of a response waiting on the held ready (the fewest seen is printed); response codes logged per probe
 |`CHK-TIMEOUT-PATHS` |Every single access and group member waits within the TB AXI bound and an expiry raises; the count, the bound, the longest group and the last state are printed, 0 expired
 |`CHK-NONVAC` |Ordered fence SETUP<CONFIG_SWEEP<REG_SWEEP<OUTSTANDING<OVERLAP<HELD<PXBAR_SINGLE<PXBAR_OUT<PXBAR_OVERLAP<PXBAR_HELD<RESTORE, every term after SETUP with a non-zero access count, with its count and sim time
 |===
@@ -14915,7 +14915,8 @@ value.
 * Three writes of distinct values to the reset-unit `SS_CONFIG` (`reset_unit.rdl`, `sw=rw`,
   reset 0), under one AXI ID in one outstanding group with a read, each answer OKAY
   (`memmap.adoc`, Generated Register Blocks, which lists `smc_reset_unit`: an exclusive access to a
-  register "is performed as a normal access and answers `OKAY`", so a normal one does too) and
+  register "is performed as a normal access and answers `OKAY`"; OKAY for a normal access is an
+  inference from this sentence) and
   leave the register at the last value written, because AXI keeps writes of one ID in order and
   `ss_config_o` is "the `SS_CONFIG` register itself" (`port_table.adoc`). The read, which AXI does
   not order against the writes, returns the value held before them or one of the three.
@@ -21119,9 +21120,9 @@ leave the bench answering OKAY once the resets release.
   Primary and Warm Reset).
 * Warm scratch register: `misc_wrap.SCRATCH_COLD_WARM(0)`, programmed non-zero before each reset,
   reads its RDL reset value 0 (`scratch.rdl`) after every kind. The warm reset resets it:
-  "`rst_warm_smc_clk_no` resets the warm scratch register" (`clk_rst.adoc`, Reset Architecture; the
-  figure of that section names the instance `u_smc_scratch_reg_cold_warm`, and `misc_wrap.rdl` has
-  one scratch bank with "warm" in its name, `scratch_cold_warm`). Each kind asserts the warm reset
+  "`rst_warm_smc_clk_no` resets the warm scratch register" (`clk_rst.adoc`, Reset
+  Architecture). The sentence does not name the register; the name comes from the figure of that
+  section, `u_smc_scratch_reg_cold_warm`, which is `scratch_cold_warm` of `misc_wrap.rdl`. Each kind asserts the warm reset
   (`clk_rst.adoc`, table SMC reset sources and effects): the cool pin, "Filtered pin request feeds
   primary reset", the FLR sequence, "Reference-domain timed reset feeds primary reset", and the cold
   reset, "Filtered and extended cold reset feeds primary reset", through the primary reset, which is

@@ -27,7 +27,7 @@ also carries reset-value evidence for every slot.
 
 After the CONFIG sweep the same SEP_IN manager drives the AXI-Lite front ends
 of every filter entry block, every alias, M-mode and Xvisor remap region block
-and the peripheral-crossbar targets that answer on this bench:
+and thirteen peripheral register probes (`_PXBAR_PROBES` and the straps word):
 
 * a co-resident register sweep of START_ADDR / END_ADDR and every remap
   register, patterns encoding (family, instance, register) in RW field bits
@@ -39,9 +39,9 @@ and the peripheral-crossbar targets that answer on this bench:
 * per block sixteen reads under a 128-cycle RREADY hold, then sixteen
   write-backs under a 128-cycle BREADY hold; every held group needs at least one
   clock with a response waiting at SEP_IN on the held ready;
-* per peripheral target a read, a write-back of the value read and a second
+* per peripheral probe a read, a write-back of the value read and a second
   read, then a depth-16 outstanding group, two depth-16 groups spread over all
-  targets, an overlapped pair and the same two 16-deep held groups;
+  probes, an overlapped pair and the same two 16-deep held groups;
 * a restore of every touched register to its RDL reset in writes-only groups of
   depth 3 and 1, read back.
 
@@ -376,13 +376,15 @@ _GROUP_WRITES = 8
 _PX_DEPTH = 16
 _PX_SPREAD_GROUPS = 2
 
-# Peripheral-crossbar targets probed on this bench: the units fabric.adoc names
-# in the peripheral island and the memory map's system and peripheral control
-# group, one documented register each, every write carrying back the value the
-# register just returned. The DTP CSR window is left out: its response channel
-# is tied idle at this bench, so an access there never completes. The list and
-# register choice are a DV reading pending the peripheral-crossbar target list,
-# registers and response codes.
+# Peripheral register probes: one documented register each, every write carrying
+# back the value the register just returned. The choice of units and registers is
+# a DV choice, not a list a document gives. The peripheral crossbar has 14 targets
+# (fabric.adoc, Fabric Topology; overview.adoc). Twelve of the thirteen probes
+# reach 11 of them: the eFuse map and the eFuse interface control share one target.
+# The thirteenth, dfx_ctrl, is behind the internal CSR crossbar (overview.adoc: the
+# DFX CSRs are in smc_internal_regs). Three targets are not probed: the PWM window,
+# the eFuse shim window and the DTP CSR window, whose response channel is tied idle
+# at this bench, so an access there never completes.
 _PXBAR_PROBES: tuple[tuple[str, str, bool], ...] = (
     ("reset_unit", "smc_reset_unit/SS_CONFIG", False),
     ("misc_scratch", "smc_misc_wrap/scratch_cold/SCRATCH[0]", False),
@@ -830,8 +832,7 @@ class smc_filter_multi_entry_test_seq(SmcCsrSeq):
             self._px_resp[name] = (first.resp_code, wb.resp_code, again.resp_code)
             cocotb.log.info(
                 "PXBAR %s @0x%08x width=%d value=0x%x rresp=%s bresp=%s rresp2=%s "
-                "(target list: the request ports of smc_periph_axi_lite_xbar, RTL Modules Reference; "
-                "a non-OKAY answer fails the access)",
+                "(the probes are a DV choice; a non-OKAY answer fails the access)",
                 name,
                 addr,
                 width,
@@ -1005,11 +1006,12 @@ class smc_filter_multi_entry_test_seq(SmcCsrSeq):
         assert self._px_groups == len(targets) + _PX_SPREAD_GROUPS, f"{self._px_groups} groups"
         assert self._px_held == len(targets), f"pxbar held {self._px_held}"
         cocotb.log.info(
-            "CHK-HS-PXBAR: responding targets=%d (DTP CSR excluded) single once-each "
+            "CHK-HS-PXBAR: probes=%d single once-each "
             "rb==first; depth-16 groups %d once-each; overlap %d; held 16R+16W x %d "
             "once-each, READY held %d clocks, fewest clocks with a response waiting R=%d B=%d; "
-            "resp per target %s (target list: the request ports of smc_periph_axi_lite_xbar, "
-            "RTL Modules Reference; a non-OKAY answer fails the access)",
+            "resp per probe %s (a DV choice: 11 of the 14 peripheral-crossbar targets, and "
+            "dfx_ctrl on the internal CSR crossbar; not probed: PWM, eFuse shim, DTP CSR; "
+            "a non-OKAY answer fails the access)",
             len(targets),
             self._px_groups,
             self._px_overlap,

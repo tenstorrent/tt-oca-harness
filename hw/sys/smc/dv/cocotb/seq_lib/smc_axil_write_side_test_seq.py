@@ -5,8 +5,9 @@
 Spec sources: smc_external_mandatory.rdl efuse_shim_ctrl, regblock_udps.rdl external
 registers, reset_unit.rdl SS_CONFIG (sw=rw, reset 0), port_table.adoc ss_config_o (the output is
 the SS_CONFIG register itself), memmap.adoc Generated Register Blocks (lists the reset unit; an
-exclusive access "is performed as a normal access and answers OKAY", so a normal one does too),
-fabric.adoc Topology (AXI-Lite network), AMBA no-VALID-when-idle rule and same-ID write ordering.
+exclusive access "is performed as a normal access and answers OKAY"; OKAY for a normal access is
+an inference from this sentence), fabric.adoc Topology (AXI-Lite network), AMBA
+no-VALID-when-idle rule and same-ID write ordering.
 """
 
 from __future__ import annotations

@@ -293,7 +293,7 @@ class smc_reset_unit_lock_test_seq(SmcResetSeqBase, SmcCsrSeq):
         )
         self._chk(
             f"CHK-LOCK-{label}-MASKED-RESP",
-            "%d writes that touch locked bits answered OKAY (reset_unit.adoc: a write to %s "
+            "%d inverting writes answered OKAY (reset_unit.adoc: a write to %s "
             "that touches locked bits completes with OKAY)",
             mask_writes,
             tname,

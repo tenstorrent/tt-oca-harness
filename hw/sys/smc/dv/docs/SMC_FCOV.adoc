@@ -1070,7 +1070,8 @@ cold reset clears the first two classes; the cool pin and the FLR clear the prim
 class; the watchdog keeps both, the CPU control registers being on the primary reset and keeping
 their values across a warm reset; every kind clears the warm scratch class, because each asserts
 the warm reset and "`rst_warm_smc_clk_no` resets the warm scratch register", Reset Architecture;
-`scratch_cold_warm` of `misc_wrap.rdl`); one tuple coverpoint `{kind, class}`; each class is sampled once per pass, at the
+the sentence does not name the register, the name comes from the figure of that section,
+`u_smc_scratch_reg_cold_warm`, which is `scratch_cold_warm` of `misc_wrap.rdl`); one tuple coverpoint `{kind, class}`; each class is sampled once per pass, at the
 SEP_IN read after the window's first assertion that completes the class (the kind is that of the
 window's first assertion, which arms the class tracker whether or not `cp_kind_op_phase` samples
 it), when every register of

@@ -218,10 +218,12 @@ class smc_efuse_jtag_lc_negative_test(smc_base_test):
             expect_block=False,
             expect_data=self._sensed(SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY),
         )
-        # Live control for "did not land": the same write to LOCKS completes
-        # OKAY in TEST_DEV and, LOCKS being set-only over the sensed 0, reads
-        # back as written in all 32 bits; a JTAG write to LOCKS that never commits
-        # would make the PROD readback above insensitive to the gate.
+        # Live control for "did not land": the same write to LOCKS is not
+        # answered with SLVERR in TEST_DEV (architecture.adoc, SMC JTAG Policy:
+        # "Allowed", with no response code stated) and, LOCKS being set-only over
+        # the sensed 0, reads back as written in all 32 bits; a JTAG write to LOCKS
+        # that never commits would make the PROD readback above insensitive to the
+        # gate.
         await self._check_write("TEST_DEV", "NON_ID", SMC_EFUSE_MAP_LOCKS, expect_block=False)
         await self._check_read(
             "TEST_DEV",
@@ -249,7 +251,7 @@ class smc_efuse_jtag_lc_negative_test(smc_base_test):
             "window read OKAY without 0x%08x (its sensed word is 0x%08x in this image, so "
             "only the response and the absent block signature are graded there, not the "
             "data), and the LOCKS write of "
-            "0x%08x completed OKAY and read back in all 32 bits",
+            "0x%08x was not answered with SLVERR and read back OKAY in all 32 bits",
             SMC_EFUSE_MAP_BELOW_IDENTITY,
             BLOCK_SIGNATURE,
             self._sensed(SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY),
@@ -277,8 +279,8 @@ class smc_efuse_jtag_lc_negative_test(smc_base_test):
                 "words after fuse sense, on an image with every lock clear; TEST_DEV LOCKS "
                 "and identity read OKAY with the sensed words, the word below the window "
                 "read OKAY without the block signature (response only, its sensed word is 0), "
-                "LOCKS write OKAY and read "
-                "back; "
+                "LOCKS write not SLVERR and read "
+                "back OKAY; "
                 "CHIP_CONFIG_LC_STATE exact; CPU JTAG pins checked"
             ),
         )
