@@ -300,7 +300,8 @@ module axi_dw_downsizer #(
   assign idx_ar_downsizer = (|id_clash_downsizer) ? idx_id_clash_downsizer : idx_idle_downsizer;
 
   // This ID queue is used to resolve which downsizer is handling
-  // each outstanding read transaction.
+  // each outstanding read transaction. In full-bandwidth mode, its
+  // lookup for an R beat does not depend on the push of an AR.
 
   logic     [AxiMaxReads-1:0] idqueue_push;
   logic     [AxiMaxReads-1:0] idqueue_pop;
@@ -310,6 +311,7 @@ module axi_dw_downsizer #(
   cc_id_queue #(
     .IdWidth ( AxiIdWidth ),
     .Capacity ( AxiMaxReads ),
+    .FullBw  ( 1'b1      ),
     .data_t  (tran_id_t  )
   ) i_read_id_queue (
     .clk_i           (clk_i           ),

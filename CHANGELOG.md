@@ -9,6 +9,39 @@ ports) may change in any release; the notes list what an adopter must change.
 
 ## [Unreleased]
 
+### Changed
+
+- Vendored caliptra-rtl pins caliptra-rtl-fork `main` at `d5105c61` for both
+  the key-vault subset and the i3c-core copy, and both `patches/` directories
+  are empty. The key-vault subset takes upstream `dd8d8a0f`: `kv_fsm` uses a
+  sparse state encoding, and an invalid encoding parks it in an error state
+  that only reset leaves, with the Adams Bridge key-vault status reporting
+  `ERROR` = `0x04`. It also takes upstream #1388 and #1402: a key-vault error
+  response ends a `kv_fsm` transfer at that dword. The flops under its sparse
+  state flop come from a vendor overlay that instantiates `prim_flop` (#4610).
+
+### Fixed
+
+- The entropy source repetition-count test counted the first sample after it
+  started as 2 when that sample was 0, so a first run of C - 1 zeros failed at
+  `HEALTH_TEST_CTRL.REPETITION_LIMIT` = C. The first sample now counts as 1, as
+  SP 800-90B 4.4.1 states, and a run of C - 1 identical samples no longer
+  fails. The test starts at a 0-to-1 transition of `CTRL.MODULE_ENABLE` or of
+  `HEALTH_TEST_CTRL.ENABLE` bit 0; from a start or a clear until the first
+  sample, `REPETITION_TEST_COUNT` reads 0, not 1. Vendored OpenTitan takes the
+  tester change of lowRISC/opentitan#32084 (#4567).
+- An exclusive write (AWLOCK = 1) to SEP SRAM with every byte strobe low answered
+  EXOKAY, though no exclusive read had armed it. It now answers OKAY. Vendored
+  axi takes the `axi_to_detailed_mem` fix of pulp-platform/axi#479 from
+  tenstorrent/tt-axi, together with the tt-axi `TerminateResp` and `AtopResp`
+  parameters, whose defaults keep the SLVERR response, and the full-bandwidth read
+  ID queue of `axi_dw_downsizer` (#4630).
+- A write to the SEP secure DMA `STATUS` register that left `STATUS.ERROR`
+  set, such as a write of 0, cleared `ERROR_CODE`, so software saw an error
+  with no source. `ERROR_CODE` now clears only once `STATUS.ERROR` is clear.
+  Vendored OpenTitan takes the clear condition of lowRISC/opentitan#31950
+  (#3742).
+
 ## [0.8.1] - 2026-12-23 (Beta)
 
 This patch release carries interface changes. Before you update from 0.8.0:
