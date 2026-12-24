@@ -917,7 +917,7 @@ Condition 69 "3644610539" "(slot_valid && slot_is_data && prefetched_valid && (s
 Condition 69 "3644610539" "(slot_valid && slot_is_data && prefetched_valid && (state_q == ST_IDLE) && (state_d == ST_IDLE)) 1 -1" (5 "11110")
 Condition 39 "810416008" "((prefetch_state_q == ST_IDLE) && ((!prefetched_valid)) && ((!prefetch_pending))) 1 -1" (1 "011")
 
-CHECKSUM: "4188337468 4097361296"
+CHECKSUM: "879984431 2647836983"
 ANNOTATION: "SEP-KM-MBOX-SEP-DECODE-SPLIT: the SEP-side mailbox decode defines sep_aw_is_reg_block = !sep_aw_is_write_data and sep_ar_is_reg_block = !sep_ar_is_read_data (hw/ip/key_manager/rtl/km_mailbox.sv:156-159), so for any address exactly one of each pair is 1. The last arm of the aw_ready ternary (:346-347) and of the ar_ready ternary (:358-359), taken when both terms are 0, is never taken. NOT waived: the register-block and FIFO arms of both ternaries."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox
 Branch 0 "3503555535" "sep_aw_is_reg_block" (2) "sep_aw_is_reg_block 0,0"
