@@ -14917,9 +14917,21 @@ value.
   (`memmap.adoc`, Generated Register Blocks, which lists `smc_reset_unit`: an exclusive access to a
   register "is performed as a normal access and answers `OKAY`"; OKAY for a normal access is an
   inference from this sentence) and
-  leave the register at the last value written, because AXI keeps writes of one ID in order and
-  `ss_config_o` is "the `SS_CONFIG` register itself" (`port_table.adoc`). The read, which AXI does
-  not order against the writes, returns the value held before them or one of the three.
+  leave the register at the last value written; `ss_config_o` is "the `SS_CONFIG` register itself"
+  (`port_table.adoc`). The order comes from the AMBA AXI and ACE Protocol Specification, ARM
+  IHI 0022, Issue H. SEP_IN up to the peripheral crossbar is AXI4 with IDs (`fabric.adoc`, External
+  AXI Input Ports and AXI ID Widths by Fabric Stage): "Transaction requests on the same channel,
+  with the same ID and destination are guaranteed to remain in order" (A6.1), and an interconnect
+  must issue a write W1 before a later write W2 "with the same ID, to the same or overlapping
+  locations" (A6.6.2). The peripheral crossbar and its targets are AXI4-Lite (`memmap.adoc`,
+  Register Interface Standards), and the reset unit is one of them (`fabric.adoc`, figure SMC local
+  fabric and peripheral islands). AXI4-Lite "does not support AXI IDs. This means that all
+  transactions must be in order" (B1.1.4). The accesses carry AxCACHE 0b0011, a Normal type, and A6.3 leaves the
+  result of a Normal access to a Peripheral region implementation defined; the compare takes
+  `SS_CONFIG` as a Memory location (A6.2), an inference from its `sw=rw`, `hw=r` field.
+* The read of that group returns the value held before the writes or one of the three: A6.1 gives no
+  ordering guarantee between "Read and write transactions". The read after the group is ordered by
+  the write responses (A6.5.2).
 * A 4-beat INCR read at the eFuse-shim window is followed by 64 `clk_smc_i` cycles with all three
   probes at 0.
 

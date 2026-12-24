@@ -7,7 +7,26 @@ registers, reset_unit.rdl SS_CONFIG (sw=rw, reset 0), port_table.adoc ss_config_
 the SS_CONFIG register itself), memmap.adoc Generated Register Blocks (lists the reset unit; an
 exclusive access "is performed as a normal access and answers OKAY"; OKAY for a normal access is
 an inference from this sentence), fabric.adoc Topology (AXI-Lite network), AMBA
-no-VALID-when-idle rule and same-ID write ordering.
+no-VALID-when-idle rule.
+
+Order of the SS_CONFIG writes, AMBA AXI and ACE Protocol Specification, ARM IHI 0022, Issue H:
+* SEP_IN up to the peripheral crossbar is AXI4 with IDs (fabric.adoc, External AXI Input Ports and
+  AXI ID Widths by Fabric Stage). A6.1: "Transaction requests on the same channel, with the same
+  ID and destination are guaranteed to remain in order." A6.6.2, interconnect: "A write W1 request
+  must be issued before a write W2 request, where W2 is received after W1, with the same ID, to the
+  same or overlapping locations."
+* The peripheral crossbar and its targets are AXI4-Lite (memmap.adoc, Register Interface
+  Standards). The figure SMC local fabric and peripheral islands (fabric.adoc) draws the reset
+  unit as one of them, and memmap.adoc, Generated Register Blocks, puts an "AXI-to-AXI-Lite
+  conversion in front of each block". B1.1.4: "AXI4-Lite does not support AXI IDs. This means
+  that all transactions must be in order".
+* A6.1 gives no ordering guarantee between "Read and write transactions", so the read of the group
+  may return the held value or any written one. A6.5.2: a write response guarantees that the write
+  "is observable to a subsequent read or write request from any master", which orders the read
+  after the group.
+The accesses carry AxCACHE 0b0011, a Normal type. A6.3 leaves the result of a Normal access to a
+Peripheral region implementation defined, so the last-value compare takes SS_CONFIG as a Memory
+location (A6.2): an inference from its sw=rw, hw=r field, which reads back what was written.
 """
 
 from __future__ import annotations
@@ -364,7 +383,7 @@ class smc_axil_write_side_test_seq(SmcCsrSeq):
         members = []
         for i, value in enumerate(values):
             wr = self._item(f"SS_CONFIG_WR_{i}", SmcSysAxiOp.WRITE, SS_CONFIG, wdata=value)
-            # One AXI ID, so AXI orders the writes and the last one is the value that stays.
+            # One AXI ID, so the writes stay in order (IHI 0022H A6.1) and the last one stays.
             wr.axi_id = PENDING_AXI_ID
             members.append(wr)
         members.append(self._item("SS_CONFIG_GRP_RD", SmcSysAxiOp.READ, SS_CONFIG))
@@ -373,7 +392,7 @@ class smc_axil_write_side_test_seq(SmcCsrSeq):
         await self._run_group("axlws_ss_config_group", members)
         codes = [m.resp_code for m in members]
         assert all(code == 0 for code in codes), f"SS_CONFIG group responses {codes}, want all OKAY"
-        # AXI does not order the read against the writes outstanding with it.
+        # AXI does not order the read against the writes outstanding with it (IHI 0022H A6.1).
         group_read = members[-1].rdata & 0xFFFFFFFF
         assert group_read in (held, *values), (
             f"the SS_CONFIG read of the group returned 0x{group_read:08x}, neither the held "
