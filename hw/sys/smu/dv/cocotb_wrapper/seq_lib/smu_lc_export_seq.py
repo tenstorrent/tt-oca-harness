@@ -99,7 +99,8 @@ FEAT_CTRL_FUNCTION_ONLY = 0xFFFF_0000_0000_0000
 FEAT_CTRL_RESET = 0
 #: hw/sys/sep/doc/lifecycle_controller.adoc, "DTP path feature gates": the DFT-inserted SMC fuse
 #: path is open under "Case 2 ``& SMC_FUSE_DBG``", and hw/sys/smu/doc/index.adoc exports its gate
-#: as ``smc_fuse_dft_disable_o``. The port is a disable: 1 closes the path and 0 opens it.
+#: as ``smc_fuse_dft_disable_o``. 1 closes the path (doc/integrator/src/smu-sep.adoc: the two
+#: fuse DFT disables "gate DFT-inserted OTP access" and are "reset to 1 (disabled)"); 0 opens it.
 #: FEAT_CTRL_ALL_ENABLED opens every DBG_1 and DBG_2 term, so the path; FEAT_CTRL_FUNCTION_ONLY
 #: closes it.
 SMC_FUSE_DFT_DISABLE = {FEAT_CTRL_ALL_ENABLED: 0, FEAT_CTRL_FUNCTION_ONLY: 1}

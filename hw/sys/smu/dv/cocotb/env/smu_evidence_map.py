@@ -2777,16 +2777,23 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SEPRST-KM-ROM-FETCH",
             "CHK-SEPRST-KM-ROM-FETCH",
-            "after SW_RESET_N bit 0 releases the Key Manager, the requests on "
-            "sep_km_rom_mem_req_o walk ROM words 0 to 38 in order within the bench bound of "
-            "20000 clk_smu_i cycles from the start of the scan that launches the release, "
-            "and each returns, on the next ROM clock edge, the 36-bit +km_rom_hex word",
+            "after SW_RESET_N bit 0 releases the Key Manager, sep_km_rom_mem_req_o carries a "
+            "request within the bench bound of 20000 clk_smu_i cycles from the start of the scan "
+            "that launches the release, and each of the first 39 requests returns, on the next "
+            "ROM clock edge, the 36-bit +km_rom_hex word at the address it requested",
         ),
         (
             "CHK-SEPRST-KM-ROM-REHOLD",
             "CHK-SEPRST-KM-ROM-REHOLD",
             "with SW_RESET_N bit 0 written and read back as 0 again, sep_km_rom_mem_req_o "
             "carries no request until the scan that launches the second release starts",
+        ),
+        (
+            "CHK-SEPRST-KM-ROM-RESTART",
+            "CHK-SEPRST-KM-ROM-RESTART",
+            "after the second release of SW_RESET_N bit 0, the first request on "
+            "sep_km_rom_mem_req_o comes within the same bench bound and has the address of the "
+            "first request after the first release",
         ),
         (
             "CHK-SEPRST-NEVER-ISO",
