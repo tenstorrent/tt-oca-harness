@@ -32,8 +32,8 @@ sequence must emit them:
                        pad still matches the configuration.
   CHK-PWM-PAD-RELEASE  clearing PAD_EN with PWM_EN still set deselects and stops driving
                        all four pads.
-  CHK-PAD-MOVED        pad 64 (Cool Reset Out) is selected, drives 0 and is output-enabled
-                       while cool reset is asserted.
+  CHK-PAD-MOVED        pad 64 (Cool Reset Out) is selected, drives 0 and has its output
+                       enable at 0 while cool reset is not asserted, the only state driven.
 Logged and not compared: OBS-PWM-STROBE, the answer to a single-lane (wstrb=0b0001) write
 to PWM_PARAM_0 and the word it leaves, and OBS-PAD-COOL-RESET-IN, the select of pad 63
 (Cool Reset In).
