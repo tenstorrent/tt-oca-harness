@@ -8,11 +8,25 @@ with the run mode leaving
 The observers are armed before bring-up; this sequence scores what they
 recorded: smc_fuse_sense_done_o rises once, after the SMC primary reset released
 and after eFuse read traffic appeared at the SMU boundary, and
-smc_fuse_reset_n_delayed_o releases after that rise rather than with the cold
-reset.
+smc_fuse_reset_n_delayed_o releases at least 16 clk_smu after that rise rather
+than with the cold reset.
 
-Only the ordering is asserted. The delay on smc_fuse_reset_n_delayed_o is unstated
-and so is the sense duration, so both are logged rather than compared.
+Sources of the last compare: the fuse reset "releases once fuse sensing
+completes, the qualified ``ext_boot_seq_done_i`` is set and any boot stall ends",
+and drives smc_fuse_reset_n_delayed_o (``hw/sys/smc/doc/clk_rst.adoc``, "Reset
+Architecture"); that output comes "16 SMC clock pipeline stages after the fuse
+reset" (``hw/sys/smu/doc/port_table.adoc``). ``clk_smc_i`` is SMU ``clk_smu_i``
+(``doc/integrator/src/smu-composition.adoc``). smc_fuse_sense_done_o indicates
+when the sensing completes (``doc/integrator/src/smu-smc.adoc``); no document
+gives a delay from the end of sensing to this pin, so the pin is the start point.
+The leaf drives no JTAG fuse-reset override, which would release the output
+without the sense.
+
+The count is the clk_smu rising edges after the one on which
+smc_fuse_sense_done_o rises, up to and including the one on which
+smc_fuse_reset_n_delayed_o rises. The documents add the other release conditions
+and synchronizers to the 16 stages and give no total, so 16 is a lower bound and
+the count is logged. The sense duration depends on the eFuse model and is logged.
 """
 
 from __future__ import annotations
@@ -26,6 +40,9 @@ SENSE_BOUND_CYCLES = 200_000
 DELAY_BOUND_CYCLES = 20_000
 POLL_CYCLES = 64
 SETTLE_CYCLES = 8
+# hw/sys/smu/doc/port_table.adoc, smc_fuse_reset_n_delayed_o: "16 SMC clock pipeline stages after
+# the fuse reset".
+FUSE_RESET_DELAY_STAGES = 16
 
 
 class smu_smc_fuse_sense_sequence_seq:
@@ -89,6 +106,12 @@ class smu_smc_fuse_sense_sequence_seq:
             probe.rises["smc_fuse_reset_n_delayed_o"],
         )
 
+        delay = round((t_delayed - t_done) / (self.test.cfg.smu_clk_period_ns * 1000))
+        self.log.info(
+            "OBSERVATION smc_fuse_reset_n_delayed_o rose %d clk_smu after smc_fuse_sense_done_o",
+            delay,
+        )
+
         # SMU-FUSE-SENSE.S1
         sb.expect_eq(
             "smc_fuse_sense_done_o rises once and stays asserted",
@@ -126,8 +149,9 @@ class smu_smc_fuse_sense_sequence_seq:
             evidence="CHK-SMU-FUSE-SENSE-S3",
         )
         sb.expect_true(
-            "smc_fuse_reset_n_delayed_o releases after smc_fuse_sense_done_o asserts",
-            t_delayed > t_done,
+            f"smc_fuse_reset_n_delayed_o releases at least {FUSE_RESET_DELAY_STAGES} clk_smu "
+            f"after smc_fuse_sense_done_o asserts ({delay} clk_smu)",
+            delay >= FUSE_RESET_DELAY_STAGES,
             evidence="CHK-SMU-FUSE-SENSE-S3",
         )
         sb.expect_true(

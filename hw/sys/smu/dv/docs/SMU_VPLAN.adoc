@@ -5922,11 +5922,11 @@ TDO-resolved checks run on cocotb only.
 
 *Randomization*: RAND-NONE: directed, the leaf only scores what the observers recorded of the single bring-up sense (one rising edge of `smc_fuse_sense_done_o` and the delayed fuse reset after it); nothing is drawn, and the seed sets only the bench bring-up timing in `smu_base_test`.
 
-*Objective*: SMC fuse sense completes once after the primary reset released and after eFuse read traffic appeared, and the delayed fuse reset releases after that rise rather than with the cold reset.
+*Objective*: SMC fuse sense completes once after the primary reset released and after eFuse read traffic appeared, and the delayed fuse reset releases at least 16 `clk_smu` after that rise rather than with the cold reset.
 
 *Test Coverage*:
 
-* Measured against the `smc_fuse_sense_done_o` and `smc_fuse_reset_n_delayed_o` rows of `port_table.adoc`; the table names the two ports but not their relative order, so the ordering leg is a check on the elaborated design with no document behind it, recorded as such.
+* The fuse reset "releases once fuse sensing completes, the qualified `ext_boot_seq_done_i` is set and any boot stall ends", and drives `smc_fuse_reset_n_delayed_o` (`hw/sys/smc/doc/clk_rst.adoc`, "Reset Architecture"). That output comes "16 SMC clock pipeline stages after the fuse reset" (`hw/sys/smu/doc/port_table.adoc`), and `clk_smc_i` is SMU `clk_smu_i` (`doc/integrator/src/smu-composition.adoc`). So it must rise at least 16 `clk_smu` after the sensing completes, which `smc_fuse_sense_done_o` indicates (`doc/integrator/src/smu-smc.adoc`). The leaf drives no JTAG fuse-reset override, which would release the output without the sense.
 * eFuse traffic is recognised on the SMU eFuse shim command port by the `valid` bit of the command structs as `hw/ip/efuse/doc/interface.adoc` ("Fuse Command Protocol") lays them out.
 
 *Test Procedure*:
@@ -5934,7 +5934,7 @@ TDO-resolved checks run on cocotb only.
 [arabic]
 . Arm the edge and eFuse-command observers ahead of bring-up.
 . After the SMC primary reset releases, require SMC eFuse read traffic and then exactly one rising edge of `smc_fuse_sense_done_o`, after both.
-. Require `smc_fuse_reset_n_delayed_o` to release after that rise and not at the cold-reset release.
+. Count the `clk_smu` rising edges after the one on which `smc_fuse_sense_done_o` rises, up to and including the one on which `smc_fuse_reset_n_delayed_o` rises. Log the count, require it to be at least 16, and require the release to come after the cold-reset release.
 
 *Checkers*:
 
@@ -5942,12 +5942,12 @@ TDO-resolved checks run on cocotb only.
 |===
 |Checker |Description
 |`CHK-SMU-FUSE-SENSE-S1` |smc_fuse_sense_done_o rises once, after reset release and after SMC eFuse traffic
-|`CHK-SMU-FUSE-SENSE-S3` |smc_fuse_reset_n_delayed_o releases after that rise, not with the cold reset
+|`CHK-SMU-FUSE-SENSE-S3` |smc_fuse_reset_n_delayed_o releases at least 16 clk_smu after that rise, not with the cold reset
 |===
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: None stated.
+*Scope limit*: 16 `clk_smu` is a lower bound. No document gives the total from `smc_fuse_sense_done_o` to `smc_fuse_reset_n_delayed_o`, which also holds the synchronizers of the fuse reset, so the count is logged; a delay that is too short by no more cycles than those add passes, and so does one that is too long. No document gives a delay from the end of the sensing to the `smc_fuse_sense_done_o` pin, so the pin is the start point.
 
 '''''
 [[sec-076-smu_smc_rom_boot_min_pass_test]]
