@@ -307,9 +307,11 @@ class smc_zeroer_strobe_error_status_test_seq(output_fabric_pass_all_cfg_seq):
             )
             legs.append(
                 f"WSTRB {strobe} word 0x{word:x} {answer}: "
-                f"{primed}/{_STROBE_SIZE} bytes poisoned, 1 trigger strobe, 1 AW, STATUS 1 with that AW outstanding ({held_out}) and no B "
+                f"{primed}/{_STROBE_SIZE} bytes poisoned, 1 trigger strobe, 1 AW, "
+                f"STATUS 1 with that AW outstanding ({held_out}) and no B "
                 f"while the response was held ({busy} busy rises, {busy_polls} polls of 1 after "
-                f"the release), 1 B, {_STROBE_SIZE} bytes zero, INT_EN {before & INT_EN_BM} before and "
+                f"the release), 1 B, {_STROBE_SIZE} bytes zero, "
+                f"INT_EN {before & INT_EN_BM} before and "
                 f"{int_en} after ({'as written' if wstrb is None else 'not compared'}), {intp} "
                 f"completion pulse"
             )

@@ -1558,7 +1558,7 @@ generated reset words and written patterns, with each measured period equal to t
 |`smc_dfd_trace_packet_decode_test` |3 |A predicted debug bus traced through the CLA and DST, and the sink RAM frame decoded packet by packet against `dfd.adoc` Trace RAM Format.
 |`smc_dfd_sink_mmr_sweep_test` |3 |Every register of the DST, sink and funnel MMR sub-blocks written against its generated RDL contract and restored.
 |`smc_dfd_ro_mmr_write_test` |3 |Every read-only DFD MMR written, with the write required to be ignored.
-|`smc_dfd_mmr_lane_test` |3 |Every DST, DST-sink and funnel MMR written one byte at a time, unmapped offsets of each block read and written, and the addresses past the SMC_CLA window refused with DECERR, and the sink's scratch pair read and written as 64-bit AxCACHE 0 accesses.
+|`smc_dfd_mmr_lane_test` |3 |Every DST, DST-sink and funnel MMR but the sink's RAM data port given one logged one-byte store and then a compared whole write-back, unmapped offsets of each block read and written, and the addresses past the SMC_CLA window refused with DECERR, and the sink's scratch pair read and written as 64-bit AxCACHE 0 accesses.
 |`smc_dfd_cla_live_bus_test` |2 |The CLA's signal event generators, counters and actions driven on a debug bus that moves between two measured states.
 |`smc_dfd_ext_debug_bus_transport_test` |3 |Every bit of `ext_debug_bus_i`, driven from the bench, read on debug-bus lanes 32 to 63 through the mux tree at the bit position `dfd.adoc` gives it.
 |`smc_dfd_trace_flush_corner_test` |3 |The DST's trace control driven through stream lengths, start/stop action loops, timestamp phases and memory-mode sink flushes.
@@ -29933,7 +29933,7 @@ Drive `smc_dfd_ro_mmr_write_test_seq`. Each checker below is a named compare the
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: Every DST, DST-sink and funnel MMR written one byte at a time, unmapped offsets of each block read and written, and the addresses past the SMC_CLA window refused with DECERR, and the sink's scratch pair read and written as 64-bit AxCACHE 0 accesses.
+*Objective*: Every DST, DST-sink and funnel MMR but the sink's RAM data port given one logged one-byte store and then a compared whole write-back, unmapped offsets of each block read and written, and the addresses past the SMC_CLA window refused with DECERR, and the sink's scratch pair read and written as 64-bit AxCACHE 0 accesses.
 
 *Test Coverage*:
 
@@ -29953,7 +29953,7 @@ Drive `smc_dfd_mmr_lane_test_seq`. Each checker below is a named compare the DUT
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-DFD-MMR-BYTE` |After a one-byte store of its low byte's complement every swept register was written back whole and its software-writable bits read the value written; a register that a one-byte store leaves unable to take a whole write fails it
+|`CHK-DFD-MMR-BYTE` |After a one-byte store of its low byte's complement every swept register was written back whole and its software-writable bits read the value written; a write-back that corrupts a software-writable bit fails it; where the register ignored the store, a lost write-back does not (see Scope limit)
 |`CHK-DFD-MMR-FULL-WIDTH-NONMOD` |The 64-bit AxCACHE 0 read of the sink's ScratchLo/ScratchHi answered OKAY with the two loaded words in their halves, and the 64-bit AxCACHE 0 write of them swapped read back swapped in the two registers; an error response, a dropped or swapped half fails it
 |`CHK-DFD-MMR-PAST-WINDOW` |The reads and writes past the SMC_CLA window each answered DECERR, and every swept register read the same value before and after; a hang, any other response or a moved register fails it
 |`CHK-DFD-MMR-UNMAPPED` |The read and the write to each unmapped offset completed, the read returned 0 when it completed without error, and the neighbouring registers held their values; a hang, a non-zero read or a moved neighbour fails it
@@ -29966,7 +29966,7 @@ Drive `smc_dfd_mmr_lane_test_seq`. Each checker below is a named compare the DUT
 
 *Pass Criteria*: `CHK-DFD-MMR-BYTE`, `CHK-DFD-MMR-FULL-WIDTH-NONMOD`, `CHK-DFD-MMR-PAST-WINDOW`, `CHK-DFD-MMR-UNMAPPED` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The register contract pins neither what a partial-lane store does to a swept register nor whether an unmapped offset inside a block completes OKAY, so the store is logged and the unmapped-offset check accepts either outcome. Where the register ignored the store, the write-back repeats the value it holds and cannot show a lost whole write; `smc_dfd_sink_mmr_sweep_test` writes these registers with changed values. The window-limit legality check that acts on the funnel's unmapped offsets 0x10 to 0x1C has no observable effect, because those offsets hold no funnel register.
+*Scope limit*: The register contract pins neither what a partial-lane store does to a swept register nor whether an unmapped offset inside a block completes OKAY, so the store is logged and the unmapped-offset check accepts either outcome. Where the register ignored the store, the write-back repeats the value it holds and cannot show a lost whole write; `smc_dfd_sink_mmr_sweep_test` writes these registers with changed values and compares the written bits in the 11 of its 24 registers whose readback the RDL pins. The window-limit legality check that acts on the funnel's unmapped offsets 0x10 to 0x1C has no observable effect, because those offsets hold no funnel register.
 '''''
 
 [[sec-222-smc_dfd_dbm_mode_lock_test]]
@@ -49750,7 +49750,7 @@ Drive `smc_regblock_byte_lane_write_sweep_test_seq`. Each checker below is a nam
 |Checker |Description
 |`CHK-LANE-RESET-UNIT` |Every lane, half-word and strobed write to `ISOLATE_REQ_FLR_COUNTER_VALUE` complements the lanes it enables only and reads back the lane image; the restore reads back the saved word
 |`CHK-LANE-GPIO` |The full-width preload and complement of GPIO interface 5 `DATA_CTRL` read back as written over `core2pad`, `enable_rx_tx`, `interface_enable`, `lsio_disable` and `interrupt_type` with `interrupt_enable` and `lsio_select` at 0; the restore reads back the saved word
-|`CHK-LANE-AVSBUS` |Every write to `AVS_CFG_1` reads back the lane image over its plain fields and the restore reads back the saved word; every `AVS_INTERRUPT_CLEAR` write answers OKAY and the register reads back the word it read before the leg
+|`CHK-LANE-AVSBUS` |Every write to `AVS_CFG_1` reads back the lane image over its plain fields and the restore reads back the saved word; every full-width `AVS_INTERRUPT_CLEAR` write answers OKAY, and the register reads back the word it read before the leg after every write; the responses to the partial writes are logged
 |`CHK-LANE-I2C-CTRL` |The full-width preload and complement of `I2C_CTRL[0]` read back as written over `I2C_EN`, `I2C_CONTROLLER_MODE_EN` and `SMBUS_EN`; the restore reads back the saved word
 |`CHK-LANE-I2C` |The full-width preload and complement of I2C0 `INTR_TEST` read back as written over its read-write bits and the restore reads back the saved word; every full-width `FIFO_CTRL` write answers OKAY and the register reads back the word it read before the leg
 |`CHK-LANE-EFUSE-CTRL` |The full-width preload and complement of `EFUSE_PROGRAM_ADDR` read back as written over `efuse_addr` and of `EFUSE_PROGRAM_CTRL` over `efuse_data` with `program_enable` at 0, both restores read back the saved words, and `EFUSE_READ_ADDR` and `EFUSE_READ_CTRL` read the same word before and after the compared writes; every full-width `EFUSE_INTERFACE_CTRL_STATUS` write answers OKAY and the register reads back the word it read before the leg
