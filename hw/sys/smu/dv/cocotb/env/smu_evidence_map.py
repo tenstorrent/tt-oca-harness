@@ -4951,8 +4951,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "the four fields read back, its CMP.wdogcmp0 the seed-drawn 512 to 0xFFFF written "
             "after the KEY unlock and read back, raises smc_ras_o.wdt_first_timeout no earlier "
             "than cmp and at most cmp + 256 clk_smu (a bench margin) after the arming write's AW "
-            "handshake on the DTP SMC debug port; WDOGIP0 reads set afterwards, while the first timeout is held, and both "
-            "are clear beforehand",
+            "handshake on the DTP SMC debug port; WDOGIP0 reads set afterwards, while the first "
+            "timeout is held, and both are clear beforehand",
         ),
         (
             "CHK-SMU-WDT-COUNT",
