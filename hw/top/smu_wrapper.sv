@@ -279,6 +279,7 @@ module smu_wrapper #(
   input  logic [127:0]  ext_debug_bus_i,
 
   output logic [smc_pkg::NumGpioWraps-1:0]   gpio_interrupt_o,
+  output logic [smc_pkg::NumGpioBanks-1:0]   gpio_bank_interrupt_o,
   output logic [smc_config_pkg::NumUart-1:0] uart_interrupt_o,
   output logic [smc_config_pkg::NumI2c-1:0]  i2c_interrupt_o,
   output logic [smc_config_pkg::NumI3c-1:0]  i3c_interrupt_o,
@@ -563,6 +564,7 @@ module smu_wrapper #(
     .gated_clk_periph_i3c_o,
     .ext_debug_bus_i,
     .gpio_interrupt_o,
+    .gpio_bank_interrupt_o,
     .uart_interrupt_o,
     .i2c_interrupt_o,
     .i3c_interrupt_o,

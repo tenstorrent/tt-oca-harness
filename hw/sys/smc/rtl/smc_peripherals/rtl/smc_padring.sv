@@ -3,12 +3,12 @@
 
 // Mux SMC peripheral digital I/O onto chiplet pads.
 //
-// Instantiates one gpio interface per pad behind an AXI-Lite demux that routes each pad
-// its own window and answers an address past the last pad's window with DECERR and read
-// data 0xBADCAB1E. Assigns fixed pads to SPI, UART, I3C, I2C, AVSBus, PWM, the system
-// timer, and the isolate-request, boot-stall and cool-reset pins; each function's enable
-// drives the pad's LSIO select, which the gpio registers can disable. The pad mapping is
-// combinational.
+// Instantiates one gpio interface per pad and the per-bank interrupt summary of those
+// interfaces behind an AXI-Lite demux that routes each pad and the summary its own window
+// and answers every other address with DECERR and read data 0xBADCAB1E. Assigns fixed pads
+// to SPI, UART, I3C, I2C, AVSBus, PWM, the system timer, and the isolate-request, boot-stall
+// and cool-reset pins; each function's enable drives the pad's LSIO select, which the gpio
+// registers can disable. The pad mapping is combinational.
 
 `include "ocah_assert.svh"
 
@@ -212,9 +212,15 @@ module smc_padring #(
                                                              // pad's default direction
                                                              // during cold reset.
 
-  output logic [smc_pkg::NumGpioWraps-1:0] gpio_interrupt_o    // Interrupt from each gpio
+  output logic [smc_pkg::NumGpioWraps-1:0] gpio_interrupt_o,   // Interrupt from each gpio
                                                                // interface, active-high,
                                                                // registered on clk_i.
+  output logic [smc_pkg::NumGpioBanks-1:0] gpio_bank_interrupt_o    // Interrupt of each
+                                                                    // 32-pin bank,
+                                                                    // active-high, registered
+                                                                    // on clk_i; held while a
+                                                                    // pin of the bank is
+                                                                    // pending and enabled.
 
 );
 
@@ -222,25 +228,38 @@ module smc_padring #(
   // AXI-Lite Demux //
   ////////////////////
 
-  // Each GPIO interface owns the addresses up to the next one; an address past the last
-  // interface's window answers DECERR with read data 0xBADCAB1E.
-  localparam int unsigned NumIntfRanges = smc_pkg::NumGpioWraps;
+  // Each GPIO interface owns the addresses up to the next one, and the interrupt summary
+  // owns the window its registers decode; every other address answers DECERR with read data
+  // 0xBADCAB1E.
+  localparam int unsigned SummaryRange  = smc_pkg::NumGpioWraps;
+  localparam int unsigned NumIntfRanges = smc_pkg::NumGpioWraps + 1;
 
   typedef logic [gpio_pkg::AddrWidth-1:0] intf_range_addr_t[NumIntfRanges];
 
   function automatic intf_range_addr_t intf_range_base();
     intf_range_addr_t base;
-    for (int unsigned i = 0; i < NumIntfRanges; i++) begin
+    for (int unsigned i = 0; i < smc_pkg::NumGpioWraps; i++) begin
       base[i] = GPIO_INTF_BASE_ADDR + gpio_pkg::AddrWidth'(
           i * smc_top_addrmap_pkg::SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_STRIDE);
     end
+    base[SummaryRange] = GPIO_INTF_BASE_ADDR + gpio_pkg::AddrWidth'(
+        smc_top_addrmap_pkg::SMC_TOP_GPIO_INTF_WRAP_GPIO_INTR_SUMMARY_BASE_ADDR -
+        smc_top_addrmap_pkg::SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_BASE_ADDR(0));
     return base;
   endfunction
 
+  function automatic intf_range_addr_t intf_range_size();
+    intf_range_addr_t size;
+    for (int unsigned i = 0; i < smc_pkg::NumGpioWraps; i++) begin
+      size[i] = gpio_pkg::AddrWidth'(smc_top_addrmap_pkg::SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_STRIDE);
+    end
+    size[SummaryRange] = gpio_pkg::AddrWidth'(
+        1 << gpio_intr_summary_reg_pkg::GPIO_INTR_SUMMARY_REG_MIN_ADDR_WIDTH);
+    return size;
+  endfunction
+
   localparam intf_range_addr_t IntfRangeBase = intf_range_base();
-  localparam intf_range_addr_t IntfRangeSize = '{
-      default: gpio_pkg::AddrWidth'(smc_top_addrmap_pkg::SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_STRIDE)
-  };
+  localparam intf_range_addr_t IntfRangeSize = intf_range_size();
 
   gpio_pkg::gpio_axil_req_t  [NumIntfRanges-1:0] axil_reqs_to_intf;
   gpio_pkg::gpio_axil_resp_t [NumIntfRanges-1:0] axil_resps_from_intf;
@@ -521,6 +540,11 @@ module smc_padring #(
   // GPIOs //
   ///////////
 
+  logic [smc_pkg::NumGpioWraps-1:0] gpio_intr_summary_pin_interrupt_pending;
+  logic [smc_pkg::NumGpioWraps-1:0] gpio_intr_summary_pin_interrupt_pending_enable;
+  logic [smc_pkg::NumGpioWraps-1:0] gpio_intr_summary_pin_read_filter_enable;
+  logic [smc_pkg::NumGpioWraps-1:0][2:0] gpio_intr_summary_pin_arprot_requirement;
+
   // Generate GPIO interfaces
   for (genvar i = 0; i < smc_pkg::NumGpioWraps; i++) begin : gen_gpio_intf
 
@@ -559,6 +583,10 @@ module smc_padring #(
 
       // GPIO Interrupts
       .interrupt_o            (gpio_interrupt_o[i]),
+      .interrupt_pending_o    (gpio_intr_summary_pin_interrupt_pending[i]),
+      .interrupt_pending_enable_o(gpio_intr_summary_pin_interrupt_pending_enable[i]),
+      .access_filter_read_enable_o(gpio_intr_summary_pin_read_filter_enable[i]),
+      .access_filter_arprot_requirement_o(gpio_intr_summary_pin_arprot_requirement[i]),
 
       .core2pad_o             (core2pad_o[i]),
       .core2pad_en_o          (core2pad_en_o[i]),
@@ -567,5 +595,27 @@ module smc_padring #(
 
     );
   end
+
+  ////////////////////////////
+  // GPIO Interrupt Summary //
+  ////////////////////////////
+
+  `OCAH_ASSERT_STATIC(
+      GpioBankCountMatchesSummary_A,
+      smc_pkg::NumGpioBanks == smc_top_addrmap_pkg::SMC_TOP_GPIO_INTF_WRAP_GPIO_INTR_SUMMARY_PENDING_NUM)
+
+  gpio_intr_summary #(
+    .NUM_PINS(smc_pkg::NumGpioWraps)
+  ) u_gpio_intr_summary (
+    .clk_i                          (clk_i),
+    .rst_ni                         (rst_primary_ni),
+    .axil_req_i                     (axil_reqs_to_intf[SummaryRange]),
+    .axil_resp_o                    (axil_resps_from_intf[SummaryRange]),
+    .pin_interrupt_pending_i        (gpio_intr_summary_pin_interrupt_pending),
+    .pin_interrupt_pending_enable_i (gpio_intr_summary_pin_interrupt_pending_enable),
+    .pin_read_filter_enable_i       (gpio_intr_summary_pin_read_filter_enable),
+    .pin_arprot_requirement_i       (gpio_intr_summary_pin_arprot_requirement),
+    .bank_interrupt_o               (gpio_bank_interrupt_o)
+  );
 
 endmodule
