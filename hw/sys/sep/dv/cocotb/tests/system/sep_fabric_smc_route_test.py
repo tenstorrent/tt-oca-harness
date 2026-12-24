@@ -72,7 +72,7 @@ DECERR, SLVERR and OKAY, each with a seeded response user or its complement.
   the originating master, DECERR the no-slave error; SEP data interfaces are
   AXI4, doc/starting/src/guidelines.adoc:24, and no SEP document changes either
   code on the SMC path). CTRL-SMC-RESP-REACH: each access shows one PR-SMC
-  address beat. OBS-SMC-RESP-USER logs the BUSER or RUSER the initiator sees
+  address beat. INFO-SMC-RESP-USER logs the BUSER or RUSER the initiator sees
   against the responder's: no document states the response user of the SMC
   path.
 
@@ -1040,7 +1040,7 @@ class sep_fabric_smc_route_test(sep_base_test):
                 "CHK-SMC-RESP-CODE OK: %s initiator_resp=%s", tag, RESP_NAME[seq.resp_code]
             )
             self.logger.info(
-                "OBS-SMC-RESP-USER: %s responder_user=0x%03x initiator_%suser=%s",
+                "INFO-SMC-RESP-USER: %s responder_user=0x%03x initiator_%suser=%s",
                 tag,
                 u,
                 d.lower() if write else "r",

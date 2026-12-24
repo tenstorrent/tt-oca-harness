@@ -122,17 +122,18 @@ Checkers:
                         non-Class-1 word to a non-zero value that no Class-1
                         word holds.
 
-Logged, not graded: OBS-SCAN-SENSE-HOLD (``sep_fuse_sense_done_o``),
-OBS-SCAN-FEAT-HOLD (``FEAT_CTRL``, the DEMOTE state and lock bits and the
-``LC_STATE`` shadow word), OBS-SCAN-CLASS1-NAME (storage names that carry
+Logged, not graded: INFO-SCAN-SENSE-HOLD (``sep_fuse_sense_done_o``),
+INFO-SCAN-FEAT-HOLD (``FEAT_CTRL``, the DEMOTE state and lock bits and the
+``LC_STATE`` shadow word), INFO-SCAN-CLASS1-NAME (storage names that carry
 ``_n0_scan``, ``demote`` or ``sense_done``), OBS-SCAN-N0-COMPLETE (the Class-1
 shadow words whose value is not in ``shadow_efuse_values_n0_scan``; the
 specification does not state that every Class-1 word carries the name),
 OBS-SCAN-SHADOW-WR (a ``SIP_DIS``
-shadow write with ``test_en_i`` = 1 at strap 0, after the control write), OBS-SCAN-SECRET0 (per strap-0
-session, the samples on which the secret shadow outputs equal the staged words),
+shadow write with ``test_en_i`` = 1 at strap 0, after the control write),
+INFO-SCAN-SECRET0 (per strap-0 session, the samples on which the secret shadow
+outputs equal the staged words),
 INFO-SCAN-KM-COPY (the three Key Manager OTP copy signals through each session)
-and OBS-SCAN-SECDIS-GO (the match code and ``security_disable_o`` of the
+and INFO-SCAN-SECDIS-GO (the match code and ``security_disable_o`` of the
 SEC_DIS go of CHK-SCAN-SECDIS-FREEZE). ``INFO-SCAN-FEAT-ORIENT`` prints the PROD profile words of DEMOTE
 0/0 and 1/1 (model values) for orientation. The
 specification does not state these values under a scan reset.
@@ -670,7 +671,7 @@ class sep_scan_mode_state_hold_test(sep_base_test):
         win = s["win"]
         done = [x["done"] for x in win]
         self.logger.info(
-            "OBS-SCAN-SENSE-HOLD: leg=%s strap=%d before=%s samples=%d ones=%d zeros=%d x=%d",
+            "INFO-SCAN-SENSE-HOLD: leg=%s strap=%d before=%s samples=%d ones=%d zeros=%d x=%d",
             leg,
             strap,
             base["done"],
@@ -683,7 +684,7 @@ class sep_scan_mode_state_hold_test(sep_base_test):
         moved = {k: sum(1 for x in win if x[k] != base[k]) for k in keys}
         feats = sorted({_hex(x["feat"], 16) for x in win})
         self.logger.info(
-            "OBS-SCAN-FEAT-HOLD: leg=%s strap=%d before feat=%s demote=%s/%s lock=%s/%s "
+            "INFO-SCAN-FEAT-HOLD: leg=%s strap=%d before feat=%s demote=%s/%s lock=%s/%s "
             "lc_state_word=%s; samples=%d moved %s; feat values %s",
             leg,
             strap,
@@ -738,9 +739,9 @@ class sep_scan_mode_state_hold_test(sep_base_test):
             if h is not None:
                 visit(h, f"u_dut.u_sep.u_sep_crypto.{inst}", 0)
         for p in sorted(set(found)):
-            self.logger.info("OBS-SCAN-CLASS1-NAME: %s", p)
+            self.logger.info("INFO-SCAN-CLASS1-NAME: %s", p)
         self.logger.info(
-            "OBS-SCAN-CLASS1-NAME: names=%d n0_scan=%d demote=%d sense_done=%d",
+            "INFO-SCAN-CLASS1-NAME: names=%d n0_scan=%d demote=%d sense_done=%d",
             len(set(found)),
             sum(1 for p in set(found) if "_n0_scan" in p.lower()),
             sum(1 for p in set(found) if "demote" in p.lower()),
@@ -900,7 +901,7 @@ class sep_scan_mode_state_hold_test(sep_base_test):
             self.secret0 = (sum(ctl), len(ctl), staged[0])
             same = sum(1 for x in win if x["secret"] == staged)
             self.logger.info(
-                "OBS-SCAN-SECRET0: leg=%s secure_tm_o=0 samples=%d equal_staged=%d",
+                "INFO-SCAN-SECRET0: leg=%s secure_tm_o=0 samples=%d equal_staged=%d",
                 leg,
                 len(win),
                 same,
@@ -964,7 +965,7 @@ class sep_scan_mode_state_hold_test(sep_base_test):
             f"strap=0 sec_dis=1 secure_tm_o=0 samples={len(win)} strap_move_samples={s['flips']}"
         )
 
-        # CHK-SCAN-SECDIS-FREEZE and OBS-SCAN-SECDIS-GO: a go with test_en_i = 1.
+        # CHK-SCAN-SECDIS-FREEZE and INFO-SCAN-SECDIS-GO: a go with test_en_i = 1.
         await RisingEdge(dut.clk_i)
         dut.test_en_i.value = 1
         await ClockCycles(dut.clk_i, PIN_BOUND)
@@ -1024,7 +1025,7 @@ class sep_scan_mode_state_hold_test(sep_base_test):
         dut.test_en_i.value = 0
         await ClockCycles(dut.clk_i, H)
         self.logger.info(
-            "OBS-SCAN-SECDIS-GO: test_en_i=1 token=TOKEN_OTHER mismatch_code_seen=%d "
+            "INFO-SCAN-SECDIS-GO: test_en_i=1 token=TOKEN_OTHER mismatch_code_seen=%d "
             "reads=%d last_code=%s security_disable_o=%s",
             int(code_te is not None),
             reads_te,

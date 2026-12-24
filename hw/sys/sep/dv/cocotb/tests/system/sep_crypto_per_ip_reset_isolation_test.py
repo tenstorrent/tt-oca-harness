@@ -133,7 +133,7 @@ Isolation proof (both directions, then the remaining isolated bits):
                     same ID. The first clock with ARVALID high and the AR
                     handshake of each read on the slave port of the HMAC host
                     isolate stage, and the isolate request at each, are logged
-                    only (OBS-HOST-DRAIN-STAGE): no spec states where the
+                    only (INFO-HOST-DRAIN-STAGE): no spec states where the
                     isolate stage accepts a read.
   * CHK-DRAIN-ARRIVAL  a further read is issued on the first cycle the isolate
                     request is seen, with an empty AR queue and its own AXI ID.
@@ -161,7 +161,7 @@ Isolation proof (both directions, then the remaining isolated bits):
                     events must drain OKAY. The CHK-HOST-DRAIN s_axi timing
                     and SLVERR data terms apply. The first ARVALID clock and the
                     AR handshake of each read at the ABR host isolate stage are
-                    logged only (OBS-ABR-HOST-DRAIN-STAGE).
+                    logged only (INFO-ABR-HOST-DRAIN-STAGE).
   * CHK-ABR-DRAIN-ARRIVAL  the CHK-DRAIN-ARRIVAL contract on the ABR full-AXI
                     isolate: the arrival AR is accepted on s_axi while the
                     request is up and the gated reset is released, and it
@@ -201,7 +201,7 @@ Isolation proof (both directions, then the remaining isolated bits):
                     stage still reports not isolated, and the host gets OKAY; the stage
                     reports isolated only after it (reset_controller.adoc:139-145,
                     :158).
-  * OBS-TRNG-ISO-DRAIN-ORDER-<P>  the clocks at which the other two TRNG paths
+  * INFO-TRNG-ISO-DRAIN-ORDER-<P>  the clocks at which the other two TRNG paths
                     reported isolated, relative to the drained stage. The spec
                     states no order of the isolated reports across the domain's
                     paths, so this is logged, not graded.
@@ -1437,8 +1437,8 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         request rises cannot be withdrawn, so such a read may complete OKAY or
         SLVERR. Its first ARVALID clock and its AR handshake at the stage
         (``rec["stage_hs"]``), and the request at each, are logged as
-        ``OBS-HOST-DRAIN-STAGE`` (HMAC) or
-        ``OBS-ABR-HOST-DRAIN-STAGE`` (ABR) and not graded.
+        ``INFO-HOST-DRAIN-STAGE`` (HMAC) or
+        ``INFO-ABR-HOST-DRAIN-STAGE`` (ABR) and not graded.
         """
         rows = []
         for i, event in enumerate(rec["drain"]):
@@ -1481,9 +1481,10 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             f"request ({detail})"
         )
         self.logger.info(
-            "%s: %s drain AR handshakes at the %s isolate stage, %d of %d seen (no spec "
+            "%s: chk=%s %s drain AR handshakes at the %s isolate stage, %d of %d seen (no spec "
             "states where the stage accepts a read; not graded): %s",
-            chk.replace("CHK-", "OBS-").replace("-HOST-DRAIN", "-HOST-DRAIN-STAGE"),
+            chk.replace("CHK-", "INFO-").replace("-HOST-DRAIN", "-HOST-DRAIN-STAGE"),
+            chk,
             name,
             rec["stage"],
             len(rec["stage_hs"]),
@@ -4060,12 +4061,13 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         # domain's paths and no time by which an idle path reports isolated, so
         # the order of the isolated reports is observed, not graded.
         self.logger.info(
-            "OBS-TRNG-ISO-DRAIN-ORDER-%s: stage %d isolated at clock %s; other TRNG paths "
-            "isolated at %s; isolated_last=%s; the spec states no order of the isolated "
-            "reports across the domain's paths",
+            "INFO-TRNG-ISO-DRAIN-ORDER-%s: stage %d isolated at clock %s chk=CHK-TRNG-ISO-DRAIN-%s; "
+            "other TRNG paths isolated at %s; isolated_last=%s; the spec states no order of the "
+            "isolated reports across the domain's paths",
             name,
             st,
             x_rise,
+            name,
             others,
             int(last),
         )

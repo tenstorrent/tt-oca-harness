@@ -193,7 +193,7 @@ AXI-adapter write capture to show exactly these 20 stores with their strobes;
 ``CTRL-KEYCSR-FULLWORD`` requires the same capture to show the full-word
 writes to the shared-key KEY_CTRL and IRQ_STATUS (strobes 0xf) in their order;
 ``CTRL-KEYCSR-STATE`` requires the field state before each store and the
-restored state after the leg. ``OBS-KEYCSR-SUBWORD`` logs per store the field
+restored state after the leg. ``INFO-KEYCSR-SUBWORD`` logs per store the field
 read before and after, the observed W data of the store, the two outcome values
 and the store response; the response is not graded. The KM key buses are
 AXI4-Lite (``hw/sys/sep/doc/crypto.adoc:28,37,92``,
@@ -1343,7 +1343,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
         1 and 0, and last the shared-key KEY_CTRL with key_valid 1. AXI4-Lite
         (IHI0022, "Write strobes") lets a subordinate use, ignore or reject
         strobes and no register text chooses, so bit 0 after each sub-word
-        store is logged (``OBS-KEYCSR-SUBWORD``); the read-only reserved bits
+        store is logged (``INFO-KEYCSR-SUBWORD``); the read-only reserved bits
         are graded on all 20 read-backs, whatever the store response.
         """
         rng = SepSeededRng(self.plan.seed ^ _KEYCSR_SALT)
@@ -1553,7 +1553,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
                     keep_graded += 1
                     if got != merged or not _ok(pre) or not _ok(rb):
                         keep_bad.append(f"{name}:{int(bool(got))}")
-            self.chk.obs(
+            self.chk.info(
                 "KEYCSR-SUBWORD",
                 reg=name,
                 before=int(bool(before)),
@@ -1566,6 +1566,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
                 whole_word="X" if whole is None else int(bool(whole)),
                 store_resp=_resp(st),
                 keep=keep,
+                **({"chk": "CHK-KEYCSR-SUBWORD-KEEP"} if keep == "graded" else {}),
             )
             if rb.value & rsvd or not _ok(rb):
                 rsvd_bad.append(f"{name}:{_h(rb.value)}")

@@ -1435,7 +1435,13 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
                 f"dst={ASID_NAME[da]}:0x{dh:x}_{dl:08x} bytes={nbytes} "
                 f"range=0x{SOC_BASE:08x}-0x{SOC_LIMIT:08x}"
             )
-            self.logger.info("OBS-TCM-SOC: %s %s error_code=0x%x", desc, st.fmt(), ecode)
+            self.logger.info(
+                "INFO-TCM-SOC: %s %s error_code=0x%x chk=%s",
+                desc,
+                st.fmt(),
+                ecode,
+                "CHK-TCM-SOC-SYS-HI" if kind in ("src_hi", "dst_hi") else _soc_chk(kind),
+            )
             if kind != "size_err" and ecode & EC_SIZE:
                 size_other.append(name)
             if kind == "size_err":

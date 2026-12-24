@@ -1823,8 +1823,8 @@ class sep_base_test(uvm_test):
         ``strict=True`` makes the scoreboard ``report()`` raise on any golden
         mismatch or under-evidence stream. ``score_km`` defaults to True:
         CHK5_km grades every Key Manager word as a member of the CHK4-verified
-        genbits words and logs the beat order as OBS-KM-BEAT-ORDER (open
-        specification question). Set ``score_km="observe"`` for a consumer
+        genbits words and logs the beat order as INFO-KM-BEAT-ORDER.
+        Set ``score_km="observe"`` for a consumer
         whose pull order is not golden-predictable (e.g. real ``rom_main``): CHK1..CHK4
         stay strict, and CHK5 requires real KM tvalid&&tready beats without a
         bit-exact value compare.

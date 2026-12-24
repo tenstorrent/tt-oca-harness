@@ -167,7 +167,7 @@ both straps after every CHK-STM-JTAG and CHK-STM-JTAG-CTL line, the denied JTAG
 write after its CHK-STM-JTAG-DENY line.
 
 The response code of a strap-0 target write is logged and not graded. Log-only:
-``OBS-DIGEST-PROG-STATE`` (a strap-0 program of a 0 bit of a drawn digest field: the
+``INFO-DIGEST-PROG-STATE`` (a strap-0 program of a 0 bit of a drawn digest field: the
 OTP bit, the program commands at the tap and ``efuse_req_error``; the specification
 does not state in which states it lands). The demotion
 leg's resenses restore ``LC_STATE`` from OTP after the strap-0 ``LC_STATE`` write,
@@ -495,14 +495,14 @@ class sep_efuse_secure_tm_matrix_rand_test(StrapHold, sep_base_test):
     async def _digest_program(self, state: str, w_prog: int) -> None:
         """Strap 0: a program of a 0 bit of a drawn RMA token digest field, logged only.
 
-        ``OBS-DIGEST-PROG-STATE``: the specification does not state in which states a
+        ``INFO-DIGEST-PROG-STATE``: the specification does not state in which states a
         program of a token digest lands.
         """
         p = self.p
         f = p.draw.choice("digest_prog_field", DIGEST_FIELDS)
         zeros = zero_bits(p.image, f)
         if not zeros:
-            self.chk.obs("DIGEST-PROG-STATE", state=state, field=f, reason="no_zero_bit")
+            self.chk.info("DIGEST-PROG-STATE", state=state, field=f, reason="no_zero_bit")
             return
         k, b = p.draw.choice("digest_prog_bit", zeros)
         addr = bit_address(f, k, b)
@@ -518,7 +518,7 @@ class sep_efuse_secure_tm_matrix_rand_test(StrapHold, sep_base_test):
             await self.fd.wr(STATUS_ADDR, _REQ_ERR_CLEAR)
         # The bank tap, not a read request: the read interface may refuse a digest word.
         word = SepEfuseBank().read()[field_word(f) + k]
-        self.chk.obs(
+        self.chk.info(
             "DIGEST-PROG-STATE",
             state=state,
             field=f,

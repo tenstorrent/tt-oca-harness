@@ -121,7 +121,7 @@ AWLOCK=1 write with no exclusive read before it answers OKAY (the port is an
 AXI4 slave, line 53; AMBA AXI IHI 0022 Issue E A7.2.3 and A7.2.5 give the
 response, A7.2.4 the exclusive-legal address); ``CTRL-ABR-SIDEBAND-LOCK-AW``
 requires AWLOCK=1 at that write's ``m_axi`` AW handshake before the check.
-``OBS-ABR-SIDEBAND-LOCK`` logs
+``INFO-ABR-SIDEBAND-LOCK`` logs
 whether that write updated the register. The wrapper path is AXI4-Lite to AHB
 (lines 57-59), and AXI4-Lite has no exclusive access (IHI 0022 B1.1), but no
 SEP document states whether the fabric before the wrapper has an exclusive
@@ -173,7 +173,7 @@ every bit of the entry field of ``kv_mldsa_seed_rd_ctrl``,
 destination-valid fields of ``kv_mlkem_sharedkey_wr_ctrl``, then zero, then the
 entry value. Each write and each read-back answers OKAY: a 32-bit access inside
 the extent reads or writes one register with no bus error (``adams_bridge.adoc``
-lines 67, 104-105, 112). ``OBS-ABR-KV-FIELD`` logs each read-back: every field
+lines 67, 104-105, 112). ``INFO-ABR-KV-FIELD`` logs each read-back: every field
 has a software write enable input (``swwe``, ``integration/rdl/sep/kv_def.rdl``
 lines 45 and 61), and no SEP
 document states when it is set or what ``sep_abr_kv_shim`` does with the fields
@@ -1552,14 +1552,14 @@ class sep_abr_access_size_test(sep_base_test):
             " | ".join(lines),
         )
 
-        # --- CHK-ABR-SIDEBAND-LOCK / OBS-ABR-SIDEBAND-LOCK --------------------
+        # --- CHK-ABR-SIDEBAND-LOCK / INFO-ABR-SIDEBAND-LOCK --------------------
         # adams_bridge.adoc:53 makes the port an AXI4 slave. AMBA AXI IHI 0022
         # Issue E: an exclusive write with no matching exclusive read answers
         # OKAY, from a slave with an exclusive monitor (A7.2.3) and from one
         # without (A7.2.5); the word is exclusive-legal (A7.2.4). The wrapper path is AXI4-Lite
         # to AHB (adams_bridge.adoc:57-59) and AXI4-Lite has no exclusive access (IHI 0022
         # B1.1). Whether the write updates the register depends on an exclusive monitor in
-        # the fabric before the wrapper, which no SEP document states, so the landing is OBS.
+        # the fabric before the wrapper, which no SEP document states, so the landing is INFO.
         data = cfg.sb_data[2]
         if not exclusive_legal(reg.addr, 4, 1):
             raise AssertionError(f"AWLOCK leg: 0x{reg.addr:08x} is not an exclusive-legal word")
@@ -1594,7 +1594,7 @@ class sep_abr_access_size_test(sep_base_test):
             reg.name,
         )
         self.logger.info(
-            "OBS-ABR-SIDEBAND-LOCK: after the AWLOCK=1 write of 0x%08x, %s reads 0x%08x (%s)",
+            "INFO-ABR-SIDEBAND-LOCK: after the AWLOCK=1 write of 0x%08x, %s reads 0x%08x (%s)",
             data,
             reg.name,
             got,
@@ -1932,13 +1932,13 @@ class sep_abr_access_size_test(sep_base_test):
         )
 
     async def _kv_fields(self) -> None:
-        # --- CHK-ABR-KV-FIELD-WR / OBS-ABR-KV-FIELD ---------------------------
+        # --- CHK-ABR-KV-FIELD-WR / INFO-ABR-KV-FIELD ---------------------------
         # adams_bridge.adoc:67, 104-105 and 112: a 32-bit access inside the
         # extent reads or writes one register with no bus error. Every field
         # has a software write enable input (swwe, integration/rdl/sep/kv_def.rdl:45,
         # 61), and no SEP
         # document states when it is set or what the shim does with the fields
-        # while the enable bit is 0, so the read-back is OBS.
+        # while the enable bit is 0, so the read-back is INFO.
         obs: list[str] = []
         writes = 0
         for reg, _enable, fields in KV_FIELDS:
@@ -1965,4 +1965,4 @@ class sep_abr_access_size_test(sep_base_test):
             "registers, each with its read-back, answered OKAY",
             writes,
         )
-        self.logger.info("OBS-ABR-KV-FIELD: written->read-back %s", " | ".join(obs))
+        self.logger.info("INFO-ABR-KV-FIELD: written->read-back %s", " | ".join(obs))

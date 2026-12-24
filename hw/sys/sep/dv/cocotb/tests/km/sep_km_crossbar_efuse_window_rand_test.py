@@ -146,10 +146,10 @@ of the first word of the five key windows, whose read data CHK-XBAR-SHARE-ZERO
 grades),
 ``CTRL-XBAR`` (cells another open test grades: 0x4000, 0x13108 store),
 ``INFO-EFW-PROG`` / ``INFO-EFW-DENY`` (the host path line of each
-program check), ``OBS-EFW-TM-TUPLE`` (the secure test program done, busy and
+program check), ``INFO-EFW-TM-TUPLE`` (the secure test program done, busy and
 efuse_req_error values and the read done, status and word; efuse_req_error is
-stated for lock refusals only; CHK-EFW-TM-READ-STATUS grades the read done and
-status).
+stated for lock refusals only; CHK-EFW-TM grades the done and busy levels at the
+taps and the read word, and CHK-EFW-TM-READ-STATUS the read done and status).
 
 Every drawn value is a pure function of the seed (``SepSeededRng``), and each
 draw is logged on a ``DRAW`` line.
@@ -2281,13 +2281,15 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
             out[path] = await self._tm_path_goes(path, tgt, out["trace"], out["aw"])
         for path in ("km", "host"):
             r = out[path]
-            # program_status is graded in CHK-EFW-TM and the read done and
-            # status in CHK-EFW-TM-READ-STATUS (efuse_interface_ctrl.rdl:115).
+            # program_status, the done and busy levels at the taps and the read
+            # word are graded in CHK-EFW-TM, and the read done and status in
+            # CHK-EFW-TM-READ-STATUS (efuse_interface_ctrl.rdl:115).
             # efuse_req_error is stated for lock refusals only
             # (efuse_interface_ctrl.rdl:24), so it is logged.
             self.logger.info(
-                "OBS-EFW-TM-TUPLE path=%s done_before=%d done=%d req_err=%d busy=%d "
-                "read_done=%d read_status=%d read_word=0x%08x read_cmds=%s",
+                "INFO-EFW-TM-TUPLE path=%s done_before=%d done=%d req_err=%d busy=%d "
+                "read_done=%d read_status=%d read_word=0x%08x read_cmds=%s "
+                "chk=CHK-EFW-TM,CHK-EFW-TM-READ-STATUS",
                 path,
                 r["done_before"],
                 r["done"],

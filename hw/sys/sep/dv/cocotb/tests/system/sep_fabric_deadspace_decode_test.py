@@ -116,7 +116,7 @@ still crosses the extent). AES ignores writes to ``IV_0..3``,
 go idle after reset. When the AES snapshot shows ``STATUS.IDLE`` = 0, those
 registers do not count as armed, in CHK-WINDOW-LIVE or for the write burst.
 The AES write burst then covers no armed register: it logs
-OBS-DEADSPACE-BURST-UNARMED with the ``STATUS`` value and grades its BRESP
+INFO-DEADSPACE-BURST-UNARMED with the ``STATUS`` value and grades its BRESP
 only, and its no-store compare is not graded.
 
 CTRL-DEADSPACE-BURST-ARMED (bench control, before each write burst): the write
@@ -126,7 +126,7 @@ all-ones or all-zeros beat would change (a read-write bit, not
 hardware-updating, not shadowed; in the TRNG window the ESRC register at the
 same offset). The PASS line names each covered word per window; a window whose
 write burst covers none fails the leaf (CTRL-MISSING), except the AES burst
-while the AES snapshot shows the unit not idle (OBS-DEADSPACE-BURST-UNARMED).
+while the AES snapshot shows the unit not idle (INFO-DEADSPACE-BURST-UNARMED).
 In AES and entropy_src each covered register is also written with the
 complement of the burst word on its read-write bits and read back before each
 issue (the read-write bits must hold the written value), and the snapshot
@@ -189,9 +189,10 @@ to an access past its last register (``hw/sys/sep/doc/memory_map.adoc:83-84``).
 CHK-CI-NARROW-TRNG: the same shapes in the TRNG window answer DECERR
 (``memory_map.adoc:91-93``: single-beat reads and writes with no TRNG fitted).
 The map cells state the answer to a 32-bit access only
-(``doc/trm/src/memory_map.adoc:72-73``), so the code of a narrow access to a
-DECERR word and the read lanes of every narrow access are logged on
-OBS-CI-NARROW-DEAD / OBS-CI-NARROW-TRNG with that open spec question.
+(``doc/trm/src/memory_map.adoc:72-73``), so OBS-CI-NARROW-DEAD logs the code of a
+narrow access to a DECERR word and the read lanes with that open spec question.
+In the TRNG window CHK-CI-NARROW-TRNG grades the code, and INFO-CI-NARROW-TRNG
+logs the read lanes, which no text states for a narrow access.
 CTRL-CI-NARROW-ISSUE: each of these requests shows its byte or halfword AxSIZE
 on the AW or AR handshake of the m_axi pins.
 
@@ -212,7 +213,7 @@ has address bit [2] set, so WSTRB ``0xF0``) answers OKAY and clears every
 read-write bit (CHK-CI-WSTRB-FULL), so the port is shown to forward a write. A
 byte write of 0 to each of lanes 0, 1, 2 and 3 and a halfword write of 0 to
 lanes 2-3 each answer SLVERR and leave every read-write bit set (CHK-CI-WSTRB).
-OBS-CI-WSTRB logs the strobed lanes. The register then gets its snapshot value
+INFO-CI-WSTRB logs the strobed lanes. The register then gets its snapshot value
 back.
 
 CHK-CI-ID: CPU-LSU accesses with the LSU's own attributes on every AxID 0 to 7
@@ -313,7 +314,7 @@ with bit 7 set, the second with bit 7 clear. CTRL-TRNG-RSP-DRIVE and
 CHK-TRNG-REPLY grade both reads as above. CTRL-TRNG-RDATA-B7 (bench control):
 the port R beat of the first read carries bit 7 at 1 and that of the second at
 0; a read with no single port R beat, or another bit pattern, fails the leaf.
-OBS-TRNG-RDATA (logged only): the port word and the initiator read data of each
+INFO-TRNG-RDATA (logged only): the port word and the initiator read data of each
 of the two reads. ``doc/integrator/src/smu-sep.adoc`` (External TRNG) states
 that SEP forwards every access and returns the response code of an errored
 read verbatim, but no text states that the read data of an OKAY read reaches
@@ -930,7 +931,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
             "CHK-DEADSPACE-BURST PASS: in %d crypto-region window(s) no read-burst beat "
             "returned a live value, %d of %d write bursts issued answered DECERR and moved "
             "no armed register; a single beat at a burst address answered OKAY in %s. Write burst "
-            "with no armed register, BRESP graded only (OBS-DEADSPACE-BURST-UNARMED): %s. "
+            "with no armed register, BRESP graded only (INFO-DEADSPACE-BURST-UNARMED): %s. "
             "Not graded, outside the crypto region (memory_map.adoc, Single-Beat Register "
             "Access): %s",
             len(burst_graded),
@@ -988,7 +989,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         read-write register. Returns the registers the burst arms first: the
         covered registers of a window with its own write-burst start.
 
-        Returns None, with an OBS-DEADSPACE-BURST-UNARMED line, when no beat is
+        Returns None, with an INFO-DEADSPACE-BURST-UNARMED line, when no beat is
         armed only because the snapshot shows the unit not idle and the unit
         ignores writes to the burst's registers in that state: no stored beat
         can show there, so only the BRESP of that burst is graded."""
@@ -1014,7 +1015,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         if place and not cover and any(b in ignored for b in beats):
             status = snap.get(AES_STATUS_ADDR)
             self.logger.info(
-                "OBS-DEADSPACE-BURST-UNARMED: %s; STATUS=%s shows the unit not idle, and it "
+                "INFO-DEADSPACE-BURST-UNARMED: %s; STATUS=%s shows the unit not idle, and it "
                 "ignores writes to %s (aes.hjson), so a stored beat cannot show and the "
                 "write burst grades its BRESP only",
                 line,
@@ -1428,7 +1429,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         for name in _CI_NARROW_DEAD + ("trng",):
             win = cfg.windows[name]
             chk = "CHK-CI-NARROW-TRNG" if win.adopter else "CHK-CI-NARROW-DEAD"
-            obs = "OBS-CI-NARROW-TRNG" if win.adopter else "OBS-CI-NARROW-DEAD"
+            obs = "INFO-CI-NARROW-TRNG" if win.adopter else "OBS-CI-NARROW-DEAD"
             results = []
             cells = []
             for size, off in _CI_NARROW_SHAPES:
@@ -1448,13 +1449,17 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
             for r, (cell, cell_data) in zip(results, cells, strict=True):
                 lanes = "-" if cell_data is None else f"0x{cell_data:0{2 * r.req.nbytes}x}"
                 self.logger.info(
-                    "%s LOG: %s; 32-bit map cell %s, read word lanes %s; open spec question: "
-                    "the code and read data of a byte or halfword access past the extent "
+                    "%s LOG: %s; 32-bit map cell %s, read word lanes %s; %s "
                     "(doc/trm/src/memory_map.adoc:72-73 states a 32-bit access only)",
                     obs,
                     r.fmt(),
                     _rname(cell),
                     lanes,
+                    "chk=CHK-CI-NARROW-TRNG for the code; no text states the read data of a byte "
+                    "or halfword access"
+                    if win.adopter
+                    else "open spec question: the code and read data of a byte or halfword access "
+                    "past the extent",
                 )
             fails = [f for r in results if (f := r.fail())]
             fails += [
@@ -1553,7 +1558,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                 )
                 rresp, got, rto = await dead._access(SepAxiOp.READ, addr)
                 self.logger.info(
-                    "OBS-CI-WSTRB LOG: %s strobed lanes read 0x%08x",
+                    "INFO-CI-WSTRB LOG: %s strobed lanes read 0x%08x chk=CHK-CI-WSTRB",
                     res.fmt(),
                     got & strobed,
                 )
@@ -2412,7 +2417,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         self._trng_raise("CHK-TRNG-REPLY", reply_fails, "read-data read finding(s)")
         for c, d in zip(reads, port_d):
             self.logger.info(
-                "OBS-TRNG-RDATA: %s port_rdata=0x%08x init_rdata=0x%016x (no text states "
+                "INFO-TRNG-RDATA: %s port_rdata=0x%08x init_rdata=0x%016x (no text states "
                 "that OKAY read data reaches the initiator unchanged; not graded)",
                 self._trng_tag(c),
                 d,

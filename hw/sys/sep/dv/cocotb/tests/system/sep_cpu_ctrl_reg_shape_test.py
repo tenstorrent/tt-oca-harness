@@ -33,9 +33,9 @@ Contract (``hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc``,
   all ones and after a high-half write. A write of all ones to the ``sw=r``
   registers ``TIMEOUT_INTERRUPT``, ``DMA_BUS_ERR_STATUS`` and
   ``PERIPH_BUS_ERR_STATUS`` leaves them at their RDL reset 0; no access of
-  this leaf raises a bus fault. No TT text states what a read of the ``sw=w``
-  registers ``TIMEOUT_CLEAR`` and ``TIMEOUT_MODE`` returns, so
-  ``OBS-CC-WO-READ`` logs its response and data.
+  this leaf raises a bus fault. A read of each ``sw=w`` register
+  ``TIMEOUT_CLEAR`` and ``TIMEOUT_MODE`` must get a response; its code and data
+  are not graded.
 * ``REFERENCE_COUNTER.rc`` (RW, 63:0): after a write, polling reads it back at
   or just above the written value ("Write once, then poll this register until
   the readback reflects the written value"). Two writes run: one with bits 63:32
@@ -658,9 +658,6 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
             await self.start_seq(seq)
             if seq.timed_out:
                 raise AssertionError(f"read of {name} got no response")
-            self.logger.info(
-                "OBS-CC-WO-READ reg=%s resp=%d rdata=0x%016x", name, seq.resp_code, seq.rdata & M64
-            )
 
     async def _csr_conc_rw(self) -> None:
         """CHK-CSR-CONC-RW on sep_cpu_ctrl_reg, with the graded window closed."""
