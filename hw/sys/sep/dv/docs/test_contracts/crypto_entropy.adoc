@@ -1501,7 +1501,10 @@ the graded registers only, not every populated ABR register.
 
 *Randomization*: RANDCFG -- the op mix, addresses, data, per-master
 second-half depth (3 to 6 per master; the first half of each stream runs at depth 1), AWIDs and the RREADY / BREADY throttle patterns come from the
-run seed (`SepAbrConcurrentRwCfg`); `reseed = 3`.
+run seed (`SepAbrConcurrentRwCfg`); `reseed = 3`. Every draw places one
+partial-word write in each stream and one 64-bit write in the `s_axi` stream, at
+seeded positions among the first three accesses of the second half, which are
+issued together.
 
 *Objective*: Proves the statement in `adams_bridge.adoc` that any number of
 reads and writes may be outstanding on the aperture from any mix of masters,
@@ -1547,7 +1550,7 @@ the drawn number (3 to 6) outstanding.
 |CHK-ABR-ID-REF
 |As <<sep_abr_pipelined_read_matrix_test>>.
 |CHK-ABR-CRW-WRITE-RESP
-|Every full-word write answers OKAY and every partial-word write SLVERR.
+|Every full-word write answers OKAY and every partial-word write SLVERR. At least one partial-word write per master and one 64-bit write from `s_axi` are graded, else FAIL.
 |CHK-ABR-CRW-READ
 |Every read answers OKAY. An identity word returns its captured reference exactly. A read-write word returns a value inside its owner's write window: the last write whose response came back before the read was issued, or any later write issued before the read returned. At least one read-write word had a single legal value and at least one cross-master read observed a value the other master wrote.
 |CHK-ABR-CRW-STRESS
