@@ -16,7 +16,8 @@ registers a write carries the pattern in the read-only bits and the read value i
 bit, except `Trdstramvendorframelength` (software-written, not hardware-driven), which takes a
 frame length from the set its description allows, 1, 2, 4 and 8, and is read back; the read-only
 fields and the response to these writes are printed, not graded, so a write the block refused
-passes too.
+passes too. The response to a write of one 32-bit lane of a counter is printed as
+`OBS-DFDR-LANE-RESPONSE` and not graded either; the lane's effect is.
 
 Pinned cells, run on every seed before the draw: on each CLA counter an all-ones upper-lane
 write, a lower-lane write of 0xFFFFFFFE and an all-zeros upper-lane write, so each lane takes a
@@ -35,6 +36,7 @@ every read comes from a model of the graded bits that the pinned and drawn write
 from __future__ import annotations
 
 import random
+from collections import Counter
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -42,7 +44,7 @@ import cocotb
 from cocotb.utils import get_sim_time
 
 from .smc_cla_regmap import cla_field, cla_register
-from .smc_csr_seq_utils import SmcCsrSeq
+from .smc_csr_seq_utils import RESP_NAME, SmcCsrSeq
 from .smc_rdl_regmap import RdlReg, rdl_registers_under
 
 FUSE_SENSE_BOUND = 200_000
@@ -272,6 +274,7 @@ class smc_dfd_mmr_rand_test_seq(SmcCsrSeq):
     def __init__(self, name: str = "smc_dfd_mmr_rand_test_seq", *, seed: int) -> None:
         super().__init__(name)
         self.seed = seed
+        self.lane_resps: Counter[str] = Counter()
         self.pinned: list[Cell] = []
         self.drawn: list[Cell] = []
         self.order: list[str] = []
@@ -313,15 +316,17 @@ class smc_dfd_mmr_rand_test_seq(SmcCsrSeq):
             )
         self.ro_log.append(f"{label}: {', '.join(parts)}")
 
+    async def _lane_write(self, name: str, addr: int, data: int) -> None:
+        """Write one 32-bit lane of a 64-bit counter; count the response no document gives."""
+        self.lane_resps[RESP_NAME[await self.csr_write_observed(name, addr, data)]] += 1
+
     async def _write_cell(self, cell: Cell) -> None:
         reg = dfd_registers()[cell.reg]
         masks = owned_masks()
         if cell.reg in COUNTERS:
             rsvd_lane = (cla_field(reg, "Rsvd").mask >> (32 * cell.lane)) & LANE_MASK
             data = cell.word & ~rsvd_lane & LANE_MASK
-            await self.csr_write(
-                f"{cell.reg}:lane{cell.lane}", reg.addr + 4 * cell.lane, data, length=4
-            )
+            await self._lane_write(f"{cell.reg}:lane{cell.lane}", reg.addr + 4 * cell.lane, data)
             got = await self._read(cell.reg, f"lane{cell.lane}_rb")
             mask = masks[cell.reg]
             lane_mask = LANE_MASK << (32 * cell.lane)
@@ -453,8 +458,8 @@ class smc_dfd_mmr_rand_test_seq(SmcCsrSeq):
         for name in COUNTERS:
             reg = regs[name]
             reset = reg.reset_word
-            await self.csr_write(f"{name}:restore_lo", reg.addr, reset & LANE_MASK, length=4)
-            await self.csr_write(f"{name}:restore_hi", reg.addr + 4, reset >> 32, length=4)
+            await self._lane_write(f"{name}:restore_lo", reg.addr, reset & LANE_MASK)
+            await self._lane_write(f"{name}:restore_hi", reg.addr + 4, reset >> 32)
         for _, name in SINK_FUNNEL:
             reg = regs[name]
             await self.csr_write(f"{name}:restore", reg.addr, reg.reset_word, length=4)
@@ -469,6 +474,12 @@ class smc_dfd_mmr_rand_test_seq(SmcCsrSeq):
             )
             self.restored.add(name)
         self._mark("S6")
+        cocotb.log.info(
+            "OBS-DFDR-LANE-RESPONSE: not compared: %d writes of one 32-bit lane of a counter "
+            "answered %s",
+            sum(self.lane_resps.values()),
+            ", ".join(f"{name}={n}" for name, n in sorted(self.lane_resps.items())),
+        )
         bound = self.cfg.axi_timeout_ns
         self.waits.append(f"axi_access<={bound} ns per access ({self.accesses} accesses)")
         cocotb.log.info(

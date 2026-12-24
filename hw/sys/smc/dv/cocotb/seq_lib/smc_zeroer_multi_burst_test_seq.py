@@ -40,6 +40,7 @@ from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
 
 from ._one_shot import _OneShot
 from .smc_addr_map import DMA_CONFIG_ENABLED_ND, smc_addr
+from .smc_csr_seq_utils import RESP_NAME
 from .smc_output_fabric_vip_utils import (
     OUTPUT_FABRIC_ADDR,
     OUTPUT_FABRIC_MODEL_BASE,
@@ -427,8 +428,8 @@ class smc_zeroer_multi_burst_test_seq(output_fabric_pass_all_cfg_seq):
         # Any write of CTRL_STATUS starts the job, whichever lanes it strobes
         # (zeroer_ctrl.rdl). DEST_ADDR and SIZE still describe this leaf's own
         # job, so each write below re-runs it over the region already zeroed.
-        # No document says what INT_EN takes from a write that strobes half of
-        # the register, so the readback of each half write is logged. The
+        # No document says what a write that strobes half of the register
+        # answers or what INT_EN takes from it, so both are logged. The
         # full-width writes between set INT_EN again, and leave it at its RDL
         # reset of 0.
         observed = []
@@ -441,14 +442,16 @@ class smc_zeroer_multi_burst_test_seq(output_fabric_pass_all_cfg_seq):
             ("FULL_END", 0, 0, 8, 0),
         ):
             what = f"a {length}-byte write of 0x{data:x} at offset {offset} of the register"
-            await self.csr_write(
-                f"ZEROER_CTRL_STATUS_{tag}", ZEROER_CTRL_STATUS + offset, data, length=length
-            )
+            name, addr = f"ZEROER_CTRL_STATUS_{tag}", ZEROER_CTRL_STATUS + offset
+            if want is None:
+                resp = RESP_NAME[await self.csr_write_observed(name, addr, data, length)]
+            else:
+                await self.csr_write(name, addr, data, length=length)
             await self._await_rerun(what)
             word = await self.csr_read(f"ZEROER_CTRL_STATUS_{tag}_RB", ZEROER_CTRL_STATUS, length=8)
             int_en = word & ZEROER_CTRL_STATUS_START
             if want is None:
-                observed.append(f"{what}: INT_EN {int_en}")
+                observed.append(f"{what}: {resp}, INT_EN {int_en}")
             else:
                 assert int_en == want, (
                     f"CTRL_STATUS reads 0x{word:x} after {what}; INT_EN has to read {want}"

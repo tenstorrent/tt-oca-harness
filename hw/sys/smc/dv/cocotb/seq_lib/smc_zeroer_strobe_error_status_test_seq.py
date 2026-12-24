@@ -12,10 +12,11 @@ with no interrupt, until reset).
   DEST_ADDR and SIZE and the B response held (``tb_output_axi_resp_hold``), an 8-byte
   CTRL_STATUS write with WSTRB 0x00, 0x0F and 0xF0 each raises one trigger strobe, issues one
   AW that stays outstanding with no B handshake while the hold lasts, reads STATUS 1 in that
-  window and zeroes the 64 bytes once the hold is released. No document says
-  what INT_EN takes from a strobed write: it is logged. The completion pulses once when INT_EN reads 1 after the write and not at all when it
-  reads 0. The full-strobe start that precedes them, with INT_EN written 1, is the control for
-  the same compares, for INT_EN and for the live interrupt.
+  window and zeroes the 64 bytes once the hold is released. No document says what a
+  strobed write answers or what INT_EN takes from it: both are logged. The completion
+  pulses once when INT_EN reads 1 after the write and not at all when it reads 0. The
+  full-strobe start that precedes them, with INT_EN written 1, is the control for the
+  same compares, for INT_EN and for the live interrupt.
 * **STATUS in ST_ERROR through the CSR.** With INT_EN set beforehand (a CTRL_STATUS write while
   SIZE is 0, which starts nothing) and the state flop forced to an illegal encoding
   (``tb_zeroer_state_inject``), the machine enters ST_ERROR; a CTRL_STATUS read then has STATUS 1
@@ -34,6 +35,7 @@ from cocotb.triggers import ClockCycles, FallingEdge, NextTimeStep, RisingEdge
 from cocotb.utils import get_sim_time
 
 from .smc_addr_map import _REPO, reg_field_encode
+from .smc_csr_seq_utils import RESP_NAME
 from .smc_output_fabric_vip_utils import (
     OUTPUT_FABRIC_ADDR,
     output_fabric_pass_all_cfg_seq,
@@ -257,14 +259,13 @@ class smc_zeroer_strobe_error_status_test_seq(output_fabric_pass_all_cfg_seq):
             trig0, aw0, b0, busy0, intp0 = wire.mark()
             await self._hold(1)
             try:
+                name = f"ZEROER_START_{label}"
                 if wstrb is None:
-                    await self.csr_write(
-                        f"ZEROER_START_{label}", ZEROER_CTRL_STATUS, word, length=8
-                    )
+                    await self.csr_write(name, ZEROER_CTRL_STATUS, word, length=8)
+                    answer = "answered OKAY"
                 else:
-                    await self.csr_write_strobed(
-                        f"ZEROER_START_{label}", ZEROER_CTRL_STATUS, word, wstrb, length=8
-                    )
+                    resp = await self.csr_write_observed(name, ZEROER_CTRL_STATUS, word, 8, wstrb)
+                    answer = f"answered {RESP_NAME[resp]}, not compared"
                 await self._wait(
                     f"the AW of the {label} start with its response held",
                     lambda: wire.aw > aw0 and self._sig("tb_zeroer_outstanding") >= 1,
@@ -305,8 +306,8 @@ class smc_zeroer_strobe_error_status_test_seq(output_fabric_pass_all_cfg_seq):
                 f"{int_en}"
             )
             legs.append(
-                f"WSTRB {strobe} word 0x{word:x}: {primed}/{_STROBE_SIZE} bytes poisoned, 1 "
-                f"trigger strobe, 1 AW, STATUS 1 with that AW outstanding ({held_out}) and no B "
+                f"WSTRB {strobe} word 0x{word:x} {answer}: "
+                f"{primed}/{_STROBE_SIZE} bytes poisoned, 1 trigger strobe, 1 AW, STATUS 1 with that AW outstanding ({held_out}) and no B "
                 f"while the response was held ({busy} busy rises, {busy_polls} polls of 1 after "
                 f"the release), 1 B, {_STROBE_SIZE} bytes zero, INT_EN {before & INT_EN_BM} before and "
                 f"{int_en} after ({'as written' if wstrb is None else 'not compared'}), {intp} "
