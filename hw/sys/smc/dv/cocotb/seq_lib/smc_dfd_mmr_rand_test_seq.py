@@ -17,7 +17,15 @@ bit, except `Trdstramvendorframelength` (software-written, not hardware-driven),
 frame length from the set its description allows, 1, 2, 4 and 8, and is read back; the read-only
 fields and the response to these writes are printed, not graded, so a write the block refused
 passes too. The response to a write of one 32-bit lane of a counter is printed as
-`OBS-DFDR-LANE-RESPONSE` and not graded either; the lane's effect is.
+`OBS-DFDR-LANE-RESPONSE` and not graded either.
+
+The effect of a lane write is graded in both lanes. No document states it for these registers;
+it is derived from two that do speak. `memmap.adoc` (SMC Register Interface Standards) and
+`fabric.adoc` give the CLA window a 32-bit data bus on which "a 64-bit access is two 32-bit
+accesses", and `dfd_cla.rdl` makes the counters 64 bits wide with fields that software writes
+(`sw = rw`). So a 32-bit write at one of the two word addresses is one half of an ordinary write
+of the register: it has to store its own word, and it must not change the software-written fields
+at the other word address, or the two halves could not store a 64-bit value.
 
 Pinned cells, run on every seed before the draw: on each CLA counter an all-ones upper-lane
 write, a lower-lane write of 0xFFFFFFFE and an all-zeros upper-lane write, so each lane takes a

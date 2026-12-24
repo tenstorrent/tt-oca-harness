@@ -32090,7 +32090,13 @@ descriptions state, with the reset values and the read-only holds logged as cont
   `CDbgClaCounter0Cfg` to `CDbgClaCounter3Cfg`): the counter registers are read-write and read 0 at
   reset in every field (a logged control); a drawn pattern written to one 32-bit lane reads back in
   the fields that software owns and the hardware does not drive (`Target`, `ResetOnTarget`,
-  `UpperTarget`), and the other lane keeps its value in those fields.
+  `UpperTarget`), and the other lane keeps its value in those fields. No document states this for a
+  32-bit write; it is derived. `hw/sys/smc/doc/memmap.adoc` (SMC Register Interface Standards) and
+  `hw/sys/smc/doc/fabric.adoc` give the CLA window a 32-bit data bus, on which "a 64-bit access is
+  two 32-bit accesses", and `dfd_cla.rdl` makes these registers 64 bits wide with `sw = rw` fields.
+  A 32-bit write is therefore one half of an ordinary register write, and the two halves can store a
+  64-bit value only if neither changes the fields at the other word address. The response to such a
+  write is logged.
 * Sink empty bit and component type (`dfd_dst_sink.rdl`, `Trdstramempty` and `Trdstramcomptype`):
   `Trdstramempty` reads 1 and `Trdstramcomptype` reads 0x9 before any write, and both keep that
   value after any drawn write, because software only reads them; a logged control.
@@ -32163,7 +32169,7 @@ the frame length written (the pinned 8 and the drawn one of 1, 2, 4 and 8); the 
 cells that changed a graded bit, each counter lane and the disinput mask having a pinned write that
 changes every graded bit and the frame length a pinned 8 that differs from its reset value 1.
 |`CHK-DFDR-LANE` |After every write to one 32-bit lane of a CLA counter register the graded bits of
-the other lane read their previous value; the response to each lane write is printed as
+the other lane read their previous value (derived, see Test Coverage); the response to each lane write is printed as
 `OBS-DFDR-LANE-RESPONSE` and not compared, since no document gives it; the line counts the cells
 that found the other lane non-zero and different from the written word, which a pinned write gives
 each lane of each counter.

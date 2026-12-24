@@ -67,10 +67,10 @@ WSTRB enables no lane:
 
 Every write to a read-only CHIP_CONFIG or NDM_RESET register must answer OKAY:
 memmap.adoc, Generated Register Blocks, "A write to a read-only register ... answers
-`OKAY`". For a write that strobes part of a writable register, or no lane of it, that
-section gives the effect and no response, so the effect is compared and the response
-is logged. No document gives the response to a write at the adopter strap registers;
-it is logged too.
+`OKAY`". For a write that strobes part of a writable register that section gives the
+effect and no response, so the effect is compared and the response is logged. The
+zero-strobe write above has neither compared. No document gives the response to a write
+at the adopter strap registers; it is logged too.
 """
 
 from __future__ import annotations
