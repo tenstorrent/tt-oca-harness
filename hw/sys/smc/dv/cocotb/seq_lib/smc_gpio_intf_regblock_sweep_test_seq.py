@@ -6,14 +6,14 @@
 this sequence drives the other two registers of the same block, in both
 directions, on every instance. Every graded write strobes the whole register: no
 document gives the partial-strobe behaviour of the block. One half-register write
-of DATA_CTRL_ENABLE is driven: it must answer OKAY, and the word it leaves is
-logged, not compared.
+of DATA_CTRL_ENABLE is driven: its response and the word it leaves are logged,
+not compared.
 
 DATA_CTRL_ENABLE takes the generic cycle: its three fields are
 per-field overrides that route core2pad and the two direction bits from
 DATA_CTRL onto the pad. DATA_CTRL keeps its reset word throughout, so the
 override window drives the pad with the reset data and direction, and it lasts
-from the ones write to the zeros write two accesses later.
+from the ones write to the zeros write four accesses later.
 
 ACCESS_FILTER gates the block's own register interface on AxPROT, so the order
 of its cycle is what keeps the sequence able to reach the register again:
@@ -72,14 +72,14 @@ _PROT_ZERO = 0
 # match an armed filter.
 _AXI_RESP_DECERR = 3
 
-_ACCESSES_PER_DATA_CTRL_ENABLE = 7
+_ACCESSES_PER_DATA_CTRL_ENABLE = 9
 _ACCESSES_PER_ACCESS_FILTER = 14
 _ACCESSES_PER_PARTIAL_OBS = 4
-# Contract compares per instance: the four reads of the DATA_CTRL_ENABLE cycle
+# Contract compares per instance: the five reads of the DATA_CTRL_ENABLE cycle
 # and the seven admitted reads of the ACCESS_FILTER cycle. Every one of them
 # carries a fully predicted word, so the scoreboard books one exact compare
 # each, independently of this sequence's own counters.
-_PREDICTED_READS_PER_INSTANCE = 11
+_PREDICTED_READS_PER_INSTANCE = 12
 
 # Per-instance terms of the CHK-NONVAC fence, after DATA-CTRL-ENABLE-CYCLE.
 _INSTANCE_FENCE_TERMS = ("ARMED", "READ-LEGS", "WRITE-DENY", "RESTORE")
@@ -236,8 +236,8 @@ class smc_gpio_intf_regblock_sweep_test_seq(SmcRegblockFieldSweepSeq):
         self._mark("DATA-CTRL-ENABLE-CYCLE", -1, self.accesses - start)
         cocotb.log.info(
             "CHK-GPIO-INTF-DATA-CTRL-ENABLE-SWEEP: %d GPIO_INTF DATA_CTRL_ENABLE instances "
-            "each read their RDL reset, took the all-ones and all-zeros pattern of their "
-            "three override fields through full-width writes, and were restored to that "
+            "each read their RDL reset, took the all-ones, a mixed and the all-zeros pattern of "
+            "their three override fields through full-width writes, and were restored to that "
             "reset; %d contract compares so far",
             instances,
             self.value_checks,
@@ -293,8 +293,8 @@ class smc_gpio_intf_regblock_sweep_test_seq(SmcRegblockFieldSweepSeq):
 
         observed = await self.observe_partial_write(enables[0])
         cocotb.log.info(
-            "OBS-GPIO-INTF-PARTIAL-STROBE: %s; it answered OKAY; no document gives the "
-            "stored lanes of a partial-strobe write to this block, so they are not compared",
+            "OBS-GPIO-INTF-PARTIAL-STROBE: %s; no document gives the response or the stored "
+            "lanes of a partial-strobe write to this block, so neither is compared",
             observed,
         )
 

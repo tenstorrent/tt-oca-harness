@@ -17,9 +17,13 @@ time with the byte lanes over the other half deasserted, since the controller's
 ``memmap.adoc`` says "Stored registers honour byte strobes, so a partial write
 updates only the addressed byte lanes", and so is the DMA configuration, since
 ``CHANGELOG.md`` says of the DMA control interface "A sub-word write is merged
-and answered OKAY". No document says what a partial-strobe write leaves in the
-other blocks, so their registers are written whole and one half-register write
-per block is driven: it must answer OKAY, and the word it leaves is logged.
+and answered OKAY". The AVSBus memory map does not give the response of such a
+write, so that is logged. No document says what a partial-strobe write leaves in
+the other blocks, so their registers are written whole, with one more pattern
+whose halves differ, and one half-register write per block is driven. The word it
+leaves is logged, and so is its response, except at the system timer, whose
+``interface.adoc`` says "Every access to a register in the map completes with
+OKAY".
 Only fields the contract makes plain read-write are driven, so a `singlepulse`
 trigger, a `oneToClear` event or a hardware-driven status is never written by
 the generic cycle.
@@ -46,7 +50,7 @@ Three registers need more than that, and say so at the call site:
   than PULSE_WIDTH" and `PULSE_WIDTH` "must be less than CREDIT_VAL", and the
   RTL holds a run-time assertion to it. All ones makes the two equal and all
   zeros makes `CREDIT_VAL` zero, so both would break the constraint. The
-  register therefore takes two constrained cycles instead, whose four patterns
+  register therefore takes two constrained cycles instead, whose patterns
   between them drive every bit of all four fields to 0 and to 1 while keeping
   `CREDIT_VAL` above `PULSE_WIDTH` in every word written, including the
   rounding the RDL gives a `PULSE_WIDTH` of 0 ("a value of 0 will be rounded up
@@ -164,19 +168,23 @@ _LOG_ENGINE_REGS = ("LOG_REGION_SIZE", "LOG_REGION_ADDR", "LOG_WRITE_ADDR", "CTR
 # The blocks a document gives the stored lanes of a partial-strobe write for:
 # the AVSBus memory map and CHANGELOG.md ("A sub-word write is merged and answered OKAY").
 _PARTIAL_WRITE_BLOCKS = ("smc_avsbus_controller/", "dma_ctrl/")
-# One register of each block without such a document, for the logged half-register write.
+# The one of the two whose document also gives the response.
+_PARTIAL_RESPONSE_BLOCK = "dma_ctrl/"
+# One register of each block without such a document, for the logged half-register write,
+# with the document that gives its response where there is one.
 _PARTIAL_OBS_SINGLE = (
-    "smc_system_timer_octs/TIMER_PRESET_LO",
-    "smc_efuse_wrap/efuse_interface_ctrl/EFUSE_READ_REQ_TIMEOUT",
+    ("smc_system_timer_octs/TIMER_PRESET_LO", "system_timer_octs interface.adoc"),
+    ("smc_efuse_wrap/efuse_interface_ctrl/EFUSE_READ_REQ_TIMEOUT", ""),
 )
 _PARTIAL_OBS_TELEMETRY = "INTR_ENABLE"
 _PARTIAL_OBS_LOG_ENGINE = "LOG_REGION_SIZE"
 
-# Reset read, two patterns and a restore: with half-register writes and with whole ones.
+# Reset read, two patterns and a restore with half-register writes; reset read, three
+# patterns and a restore with whole ones.
 _ACCESSES_PER_HALF_CYCLE = 12
 _READS_PER_HALF_CYCLE = 6
-_ACCESSES_PER_WHOLE_CYCLE = 7
-_READS_PER_WHOLE_CYCLE = 4
+_ACCESSES_PER_WHOLE_CYCLE = 9
+_READS_PER_WHOLE_CYCLE = 5
 # The logged half-register write, its readback, the restore write and its readback.
 _ACCESSES_PER_PARTIAL_OBS = 4
 # The telemetry interrupt leg: the idle read; the force write, its readback,
@@ -216,6 +224,11 @@ def _timer_ctrl_words(inst: RegInstance) -> tuple[tuple[int, int], ...]:
     for index, (ones, low) in enumerate(_TIMER_CTRL_LEGS):
         legal(ones, f"leg {index} ones")
         legal(low, f"leg {index} low")
+        halves = SmcRegblockFieldSweepSeq.distinct_halves_word(inst)
+        legal(
+            {n: (halves >> f.offset) & ((1 << f.width) - 1) for n, f in by_name.items()},
+            f"leg {index} distinct halves",
+        )
         out.append(
             (
                 SmcRegblockFieldSweepSeq.pack_fields(inst, **ones),
@@ -413,7 +426,10 @@ class smc_periph_regblock_sweep_test_seq(SmcRegblockFieldSweepSeq):
 
         for inst, hold in singles:
             await self.granule_cycle(
-                inst, hold_fields=hold, whole_register=not _partial_documented(inst)
+                inst,
+                hold_fields=hold,
+                whole_register=not _partial_documented(inst),
+                half_response_stated=inst.label.startswith(_PARTIAL_RESPONSE_BLOCK),
             )
         for ones, low in timer_words:
             await self.granule_cycle(
@@ -427,11 +443,12 @@ class smc_periph_regblock_sweep_test_seq(SmcRegblockFieldSweepSeq):
             "of the fields the contract pins, drove no bit outside the declared fields, and were "
             "restored; the %d AVSBus and DMA registers took the patterns through half-register "
             "writes "
-            "that left the other half unchanged, the others through whole-register writes; the "
+            "that left the other half unchanged, the others through whole-register writes and "
+            "with one more pattern whose halves differ; the "
             "eFuse program-enable bit was held at its reset throughout, so "
             "nothing this leg wrote could arm a fuse burn; the OCTS system "
             "timer CTRL took %d constrained cycles instead, every word of which keeps "
-            "CREDIT_VAL above the effective PULSE_WIDTH its RDL requires while the four "
+            "CREDIT_VAL above the effective PULSE_WIDTH its RDL requires while the "
             "patterns between them still drive every writable bit both ways",
             len(singles),
             half_cycles,
@@ -470,17 +487,21 @@ class smc_periph_regblock_sweep_test_seq(SmcRegblockFieldSweepSeq):
         )
 
         observed = [
-            await self.observe_partial_write(inst)
-            for inst in (
-                *(single_reg_instance(path) for path in _PARTIAL_OBS_SINGLE),
-                telemetry[_PARTIAL_OBS_TELEMETRY][0],
-                log_engine[_PARTIAL_OBS_LOG_ENGINE][0],
+            await self.observe_partial_write(inst, okay_source)
+            for inst, okay_source in (
+                *((single_reg_instance(path), source) for path, source in _PARTIAL_OBS_SINGLE),
+                (telemetry[_PARTIAL_OBS_TELEMETRY][0], ""),
+                (log_engine[_PARTIAL_OBS_LOG_ENGINE][0], ""),
             )
         ]
         cocotb.log.info(
-            "OBS-PERIPH-PARTIAL-STROBE: %s; each answered OKAY; no document gives the stored "
-            "lanes of a partial-strobe write to these blocks, so they are not compared",
+            "OBS-PERIPH-PARTIAL-STROBE: %s; no document gives the stored lanes of a "
+            "partial-strobe write to these blocks, so they are not compared; the response is "
+            "compared with OKAY at the system timer only, whose interface.adoc gives it; the "
+            "half-register writes to the AVSBus registers, whose memory map gives the stored "
+            "lanes and not the response, answered %s",
             "; ".join(observed),
+            ", ".join(f"{name} x{n}" for name, n in sorted(self.half_write_responses.items())),
         )
 
         cycles = (

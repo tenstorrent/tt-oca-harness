@@ -23,16 +23,16 @@ from smc_base_test import smc_base_test
 # `seq.accesses`: a floor derived from the sequence's own counter shrinks with a
 # sequence that silently stopped issuing accesses.
 #
-# 67 GPIO_INTF instances, 21 SEP_IN AXI accesses each:
+# 67 GPIO_INTF instances, 23 SEP_IN AXI accesses each:
 #   DATA_CTRL_ENABLE cycle: reset read, then a full-width write and a readback
-#     for the ones pattern, the zeros pattern and the restore                 7
+#     for the ones, the mixed and the zeros pattern and the restore           9
 #   ACCESS_FILTER cycle: reset read, and a write plus a readback for each of
 #     the arprot-ones, armed, arprot-zeros, awprot-ones and restore steps,
 #     plus the refused read of the armed state, and the refused AWPROT=7
 #     write of the armed state with its readback                             14
 # and, once, the observed half-register write, its readback, the restore write
 # and the restore read -- 4.
-GPIO_INTF_REGBLOCK_SWEEP_MIN_CSR_ACCESSES = 67 * 21 + 4
+GPIO_INTF_REGBLOCK_SWEEP_MIN_CSR_ACCESSES = 67 * 23 + 4
 
 
 @pyuvm.test()

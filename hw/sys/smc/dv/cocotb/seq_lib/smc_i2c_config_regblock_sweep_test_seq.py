@@ -9,8 +9,8 @@ three instances, and restores the RDL reset.
 
 The writes strobe the whole register because ``hw/ip/i2c/doc/memmap.adoc`` says the
 block takes 32-bit operations only: "Byte and halfword accesses are not
-supported". One half-register write is driven on an idle timing register: it must
-answer OKAY, and the word it leaves is logged, not compared.
+supported". One half-register write is driven on an idle timing register: its
+response and the word it leaves are logged, not compared.
 
 **The block stays idle throughout.** `CTRL.ENABLEHOST` and `CTRL.ENABLETARGET`
 are the two fields that start the controller and the target, so they are held
@@ -27,8 +27,8 @@ values.
 `OVRD.SDAVAL` the sense "0 - Pull the line low, 1 - Release the line", and
 `TXOVRDEN` enables both. All three sit in the same byte, so one write moves
 them together: the ones pattern releases both lines while enabling the
-override, and the zero pattern clears `TXOVRDEN` in the same write that clears
-the values. The sequence checks that for every word it is about to write, and
+override, the pattern after it leaves `TXOVRDEN` clear, and the zero pattern
+clears all three in one write. The sequence checks that for every word it is about to write, and
 fails rather than drive a line low under an override.
 
 **The all-zeros leg restores the reset.** `i2c.rdl` says of `TIMING0.THIGH`
@@ -90,10 +90,10 @@ _REGISTERS: tuple[tuple[str, frozenset[str]], ...] = (
 )
 
 # Accesses one full-width `granule_cycle` issues: the reset read, then the ones,
-# zeros and restore writes with a readback each.
-_ACCESSES_PER_GRANULE_CYCLE = 7
-# Reads of those seven, each one a contract compare.
-_READS_PER_GRANULE_CYCLE = 4
+# distinct-halves, zeros and restore writes with a readback each.
+_ACCESSES_PER_GRANULE_CYCLE = 9
+# Reads of those nine, each one a contract compare.
+_READS_PER_GRANULE_CYCLE = 5
 # Register of instance 0 that takes the one observed half-register write.
 _PARTIAL_OBS = "TIMING1"
 
@@ -129,7 +129,8 @@ class smc_i2c_config_regblock_sweep_test_seq(SmcRegblockFieldSweepSeq):
         """Every word the full-width `granule_cycle` leaves resident."""
         _held, driven = cls._held_and_driven(inst, hold)
         reset = inst.reg.reset_word
-        return (reset, reset | driven, reset & ~driven, reset)
+        idle = reset & ~driven
+        return (reset, reset | driven, idle | cls.distinct_halves_word(inst, hold), idle, reset)
 
     def _check_register(self, inst: RegInstance, hold: frozenset[str]) -> None:
         """Refuse the cycle unless every word it writes leaves the block idle."""
@@ -226,9 +227,9 @@ class smc_i2c_config_regblock_sweep_test_seq(SmcRegblockFieldSweepSeq):
             "CHK-I2C-CONFIG-REG-SWEEP: %d I2C instances each drove %d configuration "
             "registers -- the control register, the five timing registers, both FIFO "
             "threshold registers, the three timeout controls, the NACK handler timeout, "
-            "the target identity, the bus override and the SMBus control -- to all-ones "
-            "and all-zeros over the fields their RDL pins, through full-width writes, and "
-            "were restored to their reset; %d contract compares",
+            "the target identity, the bus override and the SMBus control -- to all-ones, "
+            "a pattern with distinct halves and all-zeros over the fields their RDL pins, "
+            "through full-width writes, and were restored to their reset; %d contract compares",
             self.instances,
             len(_REGISTERS),
             self.value_checks,
@@ -245,7 +246,7 @@ class smc_i2c_config_regblock_sweep_test_seq(SmcRegblockFieldSweepSeq):
 
         observed = await self.observe_partial_write(groups[_PARTIAL_OBS][0])
         cocotb.log.info(
-            "OBS-I2C-CONFIG-PARTIAL-STROBE: %s; it answered OKAY; the I2C memory map does "
-            "not support halfword accesses, so the stored lanes are not compared",
+            "OBS-I2C-CONFIG-PARTIAL-STROBE: %s; the I2C memory map does not support halfword "
+            "accesses and gives no response for one, so neither is compared",
             observed,
         )

@@ -20,10 +20,10 @@ from smc_base_test import smc_base_test
 # `seq.accesses`: a floor derived from the sequence's own counter shrinks with a
 # sequence that silently stopped issuing accesses.
 #
-# 3 I2C instances, 32 SEP_IN AXI accesses each:
+# 3 I2C instances, 36 SEP_IN AXI accesses each:
 #   INTR_ENABLE and INTR_TEST cycles: reset read, then a full-width write and a
-#     readback for the ones pattern, the zeros pattern and the restore -- 7
-#     each                                                                   14
+#     readback for the ones pattern, the pattern with distinct halves, the
+#     zeros pattern and the restore -- 9 each                                18
 #   INTR_TEST pulse leg: the clear-state read, the test write, the raised read,
 #     the clearing write and the cleared read                                 5
 #   CONTROLLER_EVENTS and TARGET_EVENTS legs: the clear-state read, the write
@@ -32,7 +32,7 @@ from smc_base_test import smc_base_test
 #   read-mux tail: the STATUS read plus the two tail register reads            3
 # and, once, the observed half-register write, its readback, the restore write
 # and the restore read -- 4.
-I2C_INTR_REG_SWEEP_MIN_CSR_ACCESSES = 3 * 32 + 4
+I2C_INTR_REG_SWEEP_MIN_CSR_ACCESSES = 3 * 36 + 4
 
 
 @pyuvm.test()

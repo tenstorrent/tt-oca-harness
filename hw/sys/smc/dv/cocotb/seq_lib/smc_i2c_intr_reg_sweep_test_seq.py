@@ -8,7 +8,7 @@ three instances while the controller and target stay disabled at their reset
 configuration. Every graded write strobes the whole register, because
 ``hw/ip/i2c/doc/memmap.adoc`` says the block takes 32-bit operations only: "Byte
 and halfword accesses are not supported". One half-register write of INTR_ENABLE is
-driven: it must answer OKAY, and the word it leaves is logged, not compared.
+driven: its response and the word it leaves are logged, not compared.
 
 * INTR_ENABLE takes the generic cycle with full-width writes.
 * INTR_TEST takes that cycle over the fields the contract pins, and then a
@@ -62,7 +62,7 @@ _STATUS = _spec("STATUS")
 _TARGET_ACK_CTRL = _spec("TARGET_ACK_CTRL")
 _ACQ_FIFO_NEXT_DATA = _spec("ACQ_FIFO_NEXT_DATA")
 
-_ACCESSES_PER_GRANULE_CYCLE = 7
+_ACCESSES_PER_GRANULE_CYCLE = 9
 _ACCESSES_PER_PARTIAL_OBS = 4
 _ACCESSES_PER_PULSE_LEG = 5
 _ACCESSES_PER_EVENT_LEG = 5
@@ -210,8 +210,9 @@ class smc_i2c_intr_reg_sweep_test_seq(SmcRegblockFieldSweepSeq):
             await self._intr_test_pulse(tests[idx], states[idx])
         cocotb.log.info(
             "CHK-I2C-INTR-REG-SWEEP: %d I2C instances each drove INTR_ENABLE and INTR_TEST "
-            "to all-ones and all-zeros over the fields their RDL pins, through full-width "
-            "writes, and were restored to their reset; %d contract compares",
+            "to all-ones, a pattern with distinct halves and all-zeros over the fields their "
+            "RDL pins, through full-width writes, and were restored to their reset; %d contract "
+            "compares",
             count,
             self.value_checks,
         )
@@ -244,8 +245,8 @@ class smc_i2c_intr_reg_sweep_test_seq(SmcRegblockFieldSweepSeq):
 
         observed = await self.observe_partial_write(enables[0])
         cocotb.log.info(
-            "OBS-I2C-INTR-PARTIAL-STROBE: %s; it answered OKAY; the I2C memory map does "
-            "not support halfword accesses, so the stored lanes are not compared",
+            "OBS-I2C-INTR-PARTIAL-STROBE: %s; the I2C memory map does not support halfword "
+            "accesses and gives no response for one, so neither is compared",
             observed,
         )
 
@@ -269,9 +270,9 @@ class smc_i2c_intr_reg_sweep_test_seq(SmcRegblockFieldSweepSeq):
         assert self.tail_reads == 2 * count, (
             f"{self.tail_reads} tail reads for {2 * count} registers"
         )
-        # Predicted words per instance: the four reads of the INTR_ENABLE cycle,
+        # Predicted words per instance: the five reads of the INTR_ENABLE cycle,
         # the six of the two event legs and the three tail reads; the observed
         # half-register write adds its restore read once. The INTR_TEST cycle and
         # the INTR_STATE reads carry hardware-driven fields, so their
         # whole word is not predicted and they book no scoreboard compare.
-        self.assert_value_checks(sb_before, count * 13 + 1, "I2C_INTR_REG_SWEEP")
+        self.assert_value_checks(sb_before, count * 14 + 1, "I2C_INTR_REG_SWEEP")

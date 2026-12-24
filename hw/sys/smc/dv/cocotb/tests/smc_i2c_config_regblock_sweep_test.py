@@ -25,9 +25,10 @@ from smc_base_test import smc_base_test
 #
 # 3 I2C instances, 15 configuration registers each, and one full-width cycle per
 # register: the reset read, then a write and a readback for the ones pattern, the
-# zeros pattern and the restore -- 7 accesses per cycle. The observed half-register
-# write adds itself, its readback, the restore write and the restore read -- 4.
-I2C_CONFIG_REG_SWEEP_MIN_CSR_ACCESSES = 3 * 15 * 7 + 4
+# pattern with distinct halves, the zeros pattern and the restore -- 9 accesses per
+# cycle. The observed half-register write adds itself, its readback, the restore write
+# and the restore read -- 4.
+I2C_CONFIG_REG_SWEEP_MIN_CSR_ACCESSES = 3 * 15 * 9 + 4
 
 
 @pyuvm.test()
