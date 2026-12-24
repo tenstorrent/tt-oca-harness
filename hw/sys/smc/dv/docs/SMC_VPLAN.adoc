@@ -21114,11 +21114,10 @@ leave the bench answering OKAY once the resets release.
   <<smc-vplan-phase3-blocked>>, the row on the reset domain of `SCRATCH_COLD_WARM`; `clk_rst.adoc`,
   Reset Architecture, states that `rst_warm_smc_clk_no` resets "the warm scratch register" without
   naming which register it is); and `SS_CONFIG`, programmed non-zero before each reset and printed
-  after it, not compared: its reset domain is stated (`clk_rst.adoc`, Reset Architecture:
-  `SS_CONFIG` and `SS_COLD_RESET_N` are reset by `rst_primary_smc_clk_no`), and only whether it
-  stores a software write or reflects an external value is open, the question in
-  <<smc-vplan-phase3-blocked-legs>>, the row "`SS_CONFIG` is a read-write register";
-  `reset_unit.rdl` declares it `external` with an integration-specific usage.
+  after it, not compared here. Its behavior is documented: it is a read-write register with reset
+  value 0 (`reset_unit.rdl`, `sw = rw`) that `ss_config_o` carries out and that resets to 0 with
+  the primary reset (`port_table.adoc`, `ss_config_o`; `clk_rst.adoc`, Reset Architecture).
+  `smc_reset_unit_lock_test` grades that it stores a write and that a cool-pin reset clears it.
 * Recovery: after the resets release, a write then read of `CPU_CTRL.RESET_VECTOR[0]` answers OKAY
   with the word written (`cpu_ctrl.rdl`, `RESET_VECTOR`, `sw=rw`).
 
@@ -57270,10 +57269,6 @@ the leg is graded only on a four-state simulator.
 |A read of a write-only register.
 |What a read of a write-only or unreadable register returns. Source: `hw/ip/uart/log_engine/regs/log_engine.rdl` (`INTR_TEST`); `hw/ip/avsbus_controller/regs/avsbus_controller.rdl` (`AVS_INTERRUPT_CLEAR`).
 |`smc_cpuif_ro_wo_edge_test` requires completion within the guard and the `SCRATCH_COLD` recovery read, and logs the response and data; `smc_uart_log_engine_reg_map_test` requires only that each `INTR_TEST` read answers, and logs the code and data at reset and after a write of 0x11.
-|<<smc-vplan-area-reset,RESET>>
-|`SS_CONFIG` is a read-write register.
-|Whether `SS_CONFIG` stores a software write or reflects an external value: `hw/sys/smc/regs/blocks/reset_unit/reset_unit.rdl` declares it `sw=rw`, and the write-side entry treats it as externally sourced. Source: `hw/sys/smc/regs/blocks/reset_unit/reset_unit.rdl` (`SS_CONFIG`).
-|`smc_axil_write_side_test` writes the value `SS_CONFIG` already holds and grades the response and the unchanged read-back; neither reading is distinguished.
 |<<smc-vplan-area-reset,RESET>>
 |After a reset that resets them, the registers whose RDL reset value is 0 read 0 with every bit
 resolved.
