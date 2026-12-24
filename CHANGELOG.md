@@ -36,6 +36,11 @@ ports) may change in any release; the notes list what an adopter must change.
   tenstorrent/tt-axi, together with the tt-axi `TerminateResp` and `AtopResp`
   parameters, whose defaults keep the SLVERR response, and the full-bandwidth read
   ID queue of `axi_dw_downsizer` (#4630).
+- A write to the SEP secure DMA `STATUS` register that left `STATUS.ERROR`
+  set, such as a write of 0, cleared `ERROR_CODE`, so software saw an error
+  with no source. `ERROR_CODE` now clears only once `STATUS.ERROR` is clear.
+  Vendored OpenTitan takes the clear condition of lowRISC/opentitan#31950
+  (#3742).
 
 ## [0.8.1] - 2026-12-23 (Beta)
 

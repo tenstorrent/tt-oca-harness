@@ -950,9 +950,11 @@ Observation probe groups:
   CHK-DMA-ZERO-WIN-LOCK, CHK-DMA-ZERO-OPC, CHK-DMA-ZERO-HS,
   CHK-DMA-ZERO-ABORT, CHK-DMA-ALIAS-FORM and CHK-DMA-ZF-BASELIM; no AR, AW
   or W of the rejected fill of CHK-DMA-ZERO-SRC-ASID, and the AW count of its
-  control fill), `sep_dma_irq_error_lock_rand_test` (the AR and AW counts of
-  the L2 configuration-error, two-fault, extension-aperture and size-edge copies,
-  logged; the AW addresses and W beats of CHK-DMA-HASH-SLOW-B and the B and AR
+  control fill), `sep_dma_irq_error_lock_rand_test` (no AR, AW
+  or W of CHK-DMA-ASID-ERR, CHK-DMA-ALIGN-ERR, CHK-DMA-ERR-MULTI and
+  CHK-DMA-TIEOFF-BOTH, and the AR, AW and W counts of their controls; the beat
+  counts of the other L2 configuration-error, extension-aperture and size-edge
+  copies, logged; the AW addresses and W beats of CHK-DMA-HASH-SLOW-B and the B and AR
   clocks of CTRL-DMA-HASH-SLOW-B-AIM), `sep_spi_dma_handshake_rand_test` (the
   clear-stage AW and W beats of CHK-HS-CLR and CHK-HS-CLR-IDX, with the AW
   address and size of each clear write, the destination AW clocks that the
@@ -1278,7 +1280,8 @@ Observation probe groups:
 ** PR-DMACSR (`pr_dmacsr_*`): the request at the DMA CSR target port
    (`dma_csr_req`), AW and AR address. Owner:
    `sep_fabric_dma_endpoint_matrix_test`; also read by
-   `sep_dma_transfer_matrix_rand_test` (CTRL-DMA-RW1C-W0, CTRL-DMA-RO-HOLD-AW).
+   `sep_dma_transfer_matrix_rand_test` (CTRL-DMA-RW1C-W0, CTRL-DMA-RO-HOLD-AW)
+   and `sep_dma_irq_error_lock_rand_test` (CTRL-DMA-WRITE-REACH).
 ** PR-INFLT (`pr_inflt_*`): the request out of the inbound filter
    (`u_inbound_filter`, net `smn_inbound_filtered_axi_req`), before the
    global-to-local remap: AW and AR address, global, and AxUSER (the filter
