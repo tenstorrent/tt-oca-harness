@@ -32,7 +32,8 @@ on: with `lsio_select` set the pad drives the channel's idle level, the
 `lsio_select` step, so a pad that drove during any other step fails here.
 
 The order still puts the fields that cannot touch the pad mux first --
-`interrupt_enable`, `interrupt_type`, `core2pad`, `enable_rx_tx` -- then
+`interrupt_enable`, `interrupt_type`, `interrupt_pending_enable`, `core2pad`,
+`enable_rx_tx` -- then
 `lsio_disable`, which only ever withdraws LSIO ownership, then `lsio_select`
 and `interface_enable` last.
 """
@@ -64,12 +65,13 @@ _PWM_CHANNEL = 1
 PWM_PAD_LSIO_TX_ENABLE = 1
 PWM_PAD_IDLE_LEVEL = (pwm_reset_word("INVERT") >> _PWM_CHANNEL) & 1
 
-# Fields in the order they are driven: the four that cannot reach the pad mux,
+# Fields in the order they are driven: the five that cannot reach the pad mux,
 # then the LSIO ownership fields with `lsio_disable` -- which only withdraws
 # ownership -- ahead of `lsio_select` and `interface_enable`.
 _ORDER = (
     "interrupt_enable",
     "interrupt_type",
+    "interrupt_pending_enable",
     "core2pad",
     "enable_rx_tx",
     "lsio_disable",

@@ -767,7 +767,8 @@ sources)
 |`periphs.adoc` SMC Peripheral Summary, GPIO; `doc/integrator/src/smu-smc.adoc` GPIO Pad Integration
 |`smc_gpio_irq_active_test`, `smc_gpio_ctrl_full_sweep_test`, `smc_gpio_irq_type_matrix_test`,
 `smc_gpio_pad_input_readback_test`, `smc_gpio_output_driveback_test`, `smc_gpio_boot_stall_test`,
-`smc_gpio_irq_latency_test`, `smc_gpio_default_direction_test`
+`smc_gpio_irq_latency_test`, `smc_gpio_default_direction_test`, `smc_gpio_irq_pending_test`,
+`smc_gpio_irq_summary_test`
 |`smc_gpio_fcov` (`c_pad_output_low`, `c_per_instance_default_matches_map`,
 `c_default_input_count`); `smc_periph_fcov` (`c_irq_gpio`, `c_gpio_core2pad_active`,
 `c_gpio_pad2core_en_active`, `c_gpio_boot_stall_pad_high`); `smc_map_fcov` (`c_gpio_instance_0`,
@@ -1687,7 +1688,7 @@ completes without waiting for sense completion.
 |`smc_gpio_filter_reg_fields_test` |3 |ACCESS_FILTER requirement fields and enable bits read back.
 |`smc_gpio_intf_decode_map_test` |3 |GPIO interface instances decode without aliasing.
 |`smc_gpio_intf_reset_writeback_test` |3 |Reset words written back read as reset on all instances.
-|`smc_gpio_irq_or_test` |2 |GPIO interrupt OR halves drive PLIC sources 284 and 285; wraps 61 to 64 each raise the upper half at raw source 285.
+|`smc_gpio_irq_or_test` |2 |GPIO bank interrupts drive PLIC sources 284 and 285 and hold until each pin is acknowledged; wraps 61 to 64 each raise raw source 285.
 |`smc_gpio_rst_primary_test` |3 |Primary reset clears GPIO interrupt state; an in-flight access is
 recorded.
 |`smc_gpio_irq_mask_deassert_test` |3 |Clearing DATA_CTRL.interrupt_enable must de-assert interrupt_o.
@@ -1696,6 +1697,8 @@ direction and interrupt outcomes that the GPIO register descriptions state, with
 logged as a control.
 |`smc_gpio_irq_latency_test` |3 |A pad edge reaches the pad's own `tb_gpio_interrupt` bit exactly three synchronizer stages plus one register later on eight drawn pads, for the rising, falling and level types; an edge is detected with register readback unselected while `pad2core` reads 0.
 |`smc_gpio_default_direction_test` |3 |`INPUT_BY_DEFAULT` on the pad vectors: RX on 60 pads and off on pads 59-62 and 64-66 with TX off and data 0, forced on all 67 controllers while a cold reset is asserted after two pads were programmed as outputs.
+|`smc_gpio_irq_pending_test` |3 |`INTERRUPT_STATUS.pending` latches an armed pin's condition whatever its mask, the mask alone raises the bank level, a write of 1 clears only that pin, and a condition in the clearing cycle wins.
+|`smc_gpio_irq_summary_test` |3 |One read of `PENDING[b]` or `ACTIVE[b]` names the pending pins of a bank its ARPROT may see, `ACTIVE` follows the masks, and the bank levels and PLIC sources 284 and 285 follow `\|ACTIVE`.
 |===
 
 ==== IRQ
@@ -2622,9 +2625,10 @@ extent and its declared error response past it.
   peripheral clock-gate enable clear) read OKAY and equal their reset values in
   `smc_base_config.rdl`, so the probe table is exercised at the aperture and gate state it assumes;
   the probe table built from the generated memory map must equal the sweep's own table of first,
-  last decoded, past-extent and aperture-end offsets (for `MISC` and `I2C` the last decoded word is
-  the last register of the last sub-block, 4 bytes below the end of its 0x10 window; the word
-  between them is not probed by this leaf) and of each island's declared past-extent write
+  last decoded, past-extent and aperture-end offsets (for `MISC`, `I2C` and `GPIO` the last decoded
+  word is the last register of the last sub-block, 4 bytes below the end of its window, 0x10 for
+  `MISC` and `I2C` and 0x20 for the GPIO interrupt summary; the word between them is not probed by
+  this leaf) and of each island's declared past-extent write
   response (`smc.rdl` `ocah_past_extent_resp`).
 * First word of each island: reads answer OKAY, a declared hole (`RESET` first word) reads 0; every
   first word that is read-write or a hole takes a write of the value just read with an OKAY write
@@ -2633,10 +2637,10 @@ extent and its declared error response past it.
   read-only first words (`DFX`, `AVS`, `I2C`, `EFUSE_MAP`, `EFUSE_IF`, `TELEM`, `OCTS`,
   `INFLT`, `OUTFLT`) are read only.
 * Last decoded word of each island (last word of the last instance for arrays): reads answer OKAY,
-  declared holes (`GPIO`, `ALIAS`, `INFLT`, `OUTFLT`) read 0, and read-write or hole words take the
+  declared holes (`ALIAS`, `INFLT`, `OUTFLT`) read 0, and read-write or hole words take the
   identity write and read back unchanged; the reset unit's last word, `ISOLATE_REQ_ACK_CAPTURE`
   (`sw=r`), takes a write of the complement of the value read, answers OKAY and reads the value
-  read; read-only or side-effect words (`ZEROER`, `MISC`, `I2C`, `TELEM`) are read only; the
+  read; read-only or side-effect words (`ZEROER`, `MISC`, `GPIO`, `I2C`, `TELEM`) are read only; the
   watchdog state after the write is printed.
 * First past-extent word and aperture-end word of every island: reads answer the island's RDL
   past-extent response, 46 of 46 words (`smc.rdl` `ocah_past_extent_resp`,
@@ -13273,7 +13277,9 @@ per-beat outcome (Known Limitations).
   (`awprot_requirement`, `arprot_requirement`), with `interface_enable`, `enable_rx_tx` and both
   filter enables 0, each differing in its seeded fields from both halves of every beat, and
   restored afterwards. Every slot register outside the write footprint is compared with its
-  reference, the seed read-back. `DATA_CTRL` `pad2core` and `lsio_enable` are read-only fields
+  reference, the seed read-back. Each slot's `INTERRUPT_STATUS` is never seeded or restored, since
+  its `pending` bit is write-1-to-clear and its `test` bit sets `pending`: every beat carries 0 to
+  it, and it must read 0 after the write, inside and outside the footprint. `DATA_CTRL` `pad2core` and `lsio_enable` are read-only fields
   that the pad and LSIO hardware drive, so every unchanged `DATA_CTRL` compare (bank and slot 66)
   excludes them.
 * Scratchpad: INCR write and read with AxLEN 0, 7 and 255 crossing 64-byte stripes in one page,
@@ -13370,7 +13376,8 @@ its reset value); WSTRB=0x0F: +0 takes D[31:0], +4 kept; WSTRB=0x30: +0 kept; CP
 `SCRATCH` reads bits [63:32]=0 and its value in [31:0]; the 64-bit pair read assembles +0 and +4
 |`CHK-BT-GPIO` |GPIO burst protocol as above; an INCR write that answers OKAY leaves each footprint
 register holding its beat's value in its seeded fields; every register of the seeded slots k-1..k+3
-(19..23) outside the write footprint keeps its reference, which no beat carries; liveness OKAY
+(19..23) outside the write footprint keeps its reference, which no beat carries, and every
+`INTERRUPT_STATUS` of those slots reads 0; liveness OKAY
 |`CHK-BT-SPM` |INCR: OKAY and every beat reads the data written; WRAP and FIXED: protocol held and
 the guard words outside the window or the neighbouring words kept; narrow and strobed writes change
 only the strobed bytes with OKAY; the ROM write answers one B with its ID, not X and not EXOKAY (no SMC document states the code; the observed BRESP is printed in `OBS-BT-SPM`) and the ROM words, which no payload
@@ -36535,10 +36542,10 @@ register description.
 *Test Coverage*:
 
 * `DATA_CTRL.lsio_enable` (bit 25) and `DATA_CTRL.pad2core` (bit 31) are software read-only,
-  hardware-written fields, and the software-writable bits of the register are 0x003F_0031
+  hardware-written fields, and the software-writable bits of the register are 0x007F_0031
   (`core2pad` bit 0, `enable_rx_tx` bits 5:4, `interface_enable` bit 16, `lsio_select` bit 17,
-  `interrupt_enable` bit 18, `lsio_disable` bit 19 and `interrupt_type` bits 21:20)
-  (`hw/ip/gpio/regs/gpio_intf.rdl`, reg `DATA_CTRL`).
+  `interrupt_enable` bit 18, `lsio_disable` bit 19, `interrupt_type` bits 21:20 and
+  `interrupt_pending_enable` bit 22) (`hw/ip/gpio/regs/gpio_intf.rdl`, reg `DATA_CTRL`).
 * A software write of 1 to bit 25 on instance 60 does not set it; on any pad whose bit 25 reads 1
   (a hardware LSIO request, set while `lsio_interface_select_i` is asserted and `lsio_disable` is
   clear), a software write of 0 does not clear it. The response code of those writes is printed,
@@ -36557,7 +36564,7 @@ register description.
 
 [arabic]
 . Wait for fuse sense done and check the register shape: 67 `DATA_CTRL` instances, writable mask
-  0x003F_0031, declared mask equal to the writable mask plus bits 25 and 31, reset word 0 and the
+  0x007F_0031, declared mask equal to the writable mask plus bits 25 and 31, reset word 0 and the
   `use_reg_rx` mask 0x20.
 . Read `DATA_CTRL` of all 67 instances, record the pads whose bit 25 reads 1 and require the
   writable bits of instance 60 to read the reset value.
@@ -36573,7 +36580,7 @@ register description.
   `enable_rx_tx` = 2'b10, set `use_reg_rx`, read `DATA_CTRL_ENABLE` back and require `use_reg_rx`
   set; drive pad 60 to 0 and require bit 31 to read 0, drive it to 1 and require bit 31 to read 1,
   then release the drive; clear `use_reg_rx` and `DATA_CTRL` and require bit 31 to read 0.
-. Write 0xFFFF_FFFF and require the writable bits to read 0x003F_0031, bit 25 as before and no
+. Write 0xFFFF_FFFF and require the writable bits to read 0x007F_0031, bit 25 as before and no
   undeclared bit set; write 0 and require the writable bits to read 0 and bit 25 as before.
 . Restore the reset value, require the writable bits at reset and bit 25 as before, require
   `DATA_CTRL_ENABLE` at its reset value; require the six steps in order with increasing time stamps
@@ -36591,7 +36598,7 @@ write response is printed without being compared.
 the receive path unselected; with `enable_rx_tx` = 2'b10 and `use_reg_rx` set it follows the driven pad level, reading 0 with
 the pad driven 0 and 1 with the pad driven 1; after both are cleared it reads 0.
 |`CHK-GPIO-DATA-CTRL-WRITE-ALL-ONES` |After a write of 0xFFFF_FFFF the writable bits read
-0x003F_0031 with bit 25 unchanged and no undeclared bit set, and after a write of 0 the writable
+0x007F_0031 with bit 25 unchanged and no undeclared bit set, and after a write of 0 the writable
 bits read 0; the bit 31 level is printed.
 |`CHK-NONVAC` |The ordered fence (bring-up, pad scan, lsio_enable write, pad2core write, all-ones
 write, restore read-back) with increasing time stamps and each checker line printed after its step
@@ -36599,7 +36606,7 @@ ended.
 |===
 
 *Pass Criteria*: all four checkers hold: bits 25 and 31 of `DATA_CTRL` never change because of a
-software write, the writable bits read exactly 0x003F_0031 after all ones and 0 after zeros, and no
+software write, the writable bits read exactly 0x007F_0031 after all ones and 0 after zeros, and no
 undeclared bit sets. The write response codes and the set of pads with a hardware LSIO request are
 recorded only. Enrolled in: `all`, `hosted`.
 
@@ -36637,16 +36644,17 @@ draws nothing from the seed.
 
 * The software-writable fields of `DATA_CTRL` are `core2pad` (bit 0), `enable_rx_tx` (bits 5:4),
   `interface_enable` (bit 16), `lsio_select` (bit 17), `interrupt_enable` (bit 18), `lsio_disable`
-  (bit 19) and `interrupt_type` (bits 21:20), all resetting to 0
+  (bit 19), `interrupt_type` (bits 21:20) and `interrupt_pending_enable` (bit 22), all resetting
+  to 0
   (`hw/ip/gpio/regs/gpio_intf.rdl`, reg `DATA_CTRL`).
 * Each of the four values of `enable_rx_tx` (2'b00 neither, 2'b01 TX, 2'b10 RX, 2'b11 both) and of
   `interrupt_type` (0 active-high level, 1 active-low level, 2 rising edge, 3 falling edge) reads
   back exactly as written with no other writable bit set.
-* A read-modify-write that changes one field leaves the other six fields at their base values, for
-  all seven fields.
-* The six constants of the Programmer's Guide GPIO example (0x1 `core2pad`, 0x10 and 0x20 the two
+* A read-modify-write that changes one field leaves the other seven fields at their base values,
+  for all eight fields.
+* The seven constants of the Programmer's Guide GPIO example (0x1 `core2pad`, 0x10 and 0x20 the two
   `enable_rx_tx` bits, 0x10000 `interface_enable`, 0x40000 `interrupt_enable`, 0x200000 the rising
-  edge `interrupt_type`) each read back as exactly themselves, setting only the named field
+  edge `interrupt_type`, 0x400000 `interrupt_pending_enable`) each read back as exactly themselves, setting only the named field
   (`doc/programmer/src/smc-programming.adoc`, GPIO).
 * Instance 60 is the PWM[1] pad (`doc/integrator/meta/ocah_gpio_table.csv`); with PWM `CTRL.PAD_EN` at its reset 0 the
   pad is register-controlled GPIO. The
@@ -36664,12 +36672,12 @@ draws nothing from the seed.
   `tb_core2pad_en_o[60]`.
 . Do the same for each `interrupt_type` value 0 to 3.
 . Write a base pattern (every one-bit field 1, `enable_rx_tx` 1, `interrupt_type` 2) and require it.
-  For each of the seven fields: read the register and require the base pattern, write it with only
+  For each of the eight fields: read the register and require the base pattern, write it with only
   that field changed (`core2pad` 0, `enable_rx_tx` 2, `interface_enable` 0, `lsio_select` 0,
-  `interrupt_enable` 0, `lsio_disable` 0, `interrupt_type` 1), read back and require the new value
-  in that field and the six other fields unchanged; rewrite the base pattern. Restore the reset
+  `interrupt_enable` 0, `lsio_disable` 0, `interrupt_type` 1, `interrupt_pending_enable` 0), read
+  back and require the new value in that field and the seven other fields unchanged; rewrite the base pattern. Restore the reset
   value.
-. Write each of the six Programmer's Guide constants, require it to read back as exactly itself with
+. Write each of the seven Programmer's Guide constants, require it to read back as exactly itself with
   only the named field set, and restore the reset value after each.
 . Read `DATA_CTRL` and require the reset value; require the six steps in order with increasing time
   stamps and the checker line order.
@@ -36683,9 +36691,9 @@ draws nothing from the seed.
 values with no other writable bit set; the `core2pad_en_o` bit 60 level is printed.
 |`CHK-GPIO-DATA-CTRL-INTERRUPT-TYPE-VALUES` |`interrupt_type` reads back exactly the written value
 for all four values with no other writable bit set.
-|`CHK-GPIO-DATA-CTRL-RMW-ISOLATION` |Each of the seven fields changes alone from the base pattern
-in a read-modify-write while the other six read unchanged.
-|`CHK-GPIO-DATA-CTRL-PG-CONSTANTS` |Each of the six Programmer's Guide constants reads back as
+|`CHK-GPIO-DATA-CTRL-RMW-ISOLATION` |Each of the eight fields changes alone from the base pattern
+in a read-modify-write while the other seven read unchanged.
+|`CHK-GPIO-DATA-CTRL-PG-CONSTANTS` |Each of the seven Programmer's Guide constants reads back as
 exactly itself inside its named field and sets no other field.
 |`CHK-NONVAC` |The ordered fence (bring-up, `enable_rx_tx` values, `interrupt_type` values,
 read-modify-write isolation, constants, restore read-back) with increasing time stamps and each
@@ -36889,21 +36897,25 @@ filter they arm.
 
 *BFM / Model*: SEP_IN AXI driver for the CSR accesses; `DATA_CTRL`, `DATA_CTRL_ENABLE` and
 `ACCESS_FILTER` of all 67 GPIO interface instances (the generated SMC address symbols for the
-`gpio_intf` register arrays and their field masks and bit positions, 32-bit accesses); the
-scoreboard's SEP_IN value-check count; no pad pin is driven and no output is probed
+`gpio_intf` register arrays and their field masks and bit positions, 32-bit accesses);
+`INTERRUPT_STATUS` of pins 0, 32, 64 and 66 at the formula address; the interrupt summary window at
+0xC000_3800 and the wrapper's error responder around it; the scoreboard's SEP_IN value-check count;
+no pad pin is driven and no output is probed
 
 *Run mode*: one testlist entry in `testlists/gpio.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 3600; tags `ci`, `gpio`; seed 1; tool Verilator (cocotb).
 
 *Randomization*: RAND-NONE: directed, the leaf walks the whole cell set in one run.
 
-*Objective*: GPIO interface instances decode without aliasing.
+*Objective*: GPIO interface instances decode without aliasing, and the interrupt summary answers in
+its own window.
 
 *Test Coverage*:
 
 * The GPIO block holds one interface instance per pad, 67 in all, each with `DATA_CTRL` at offset
-  0x0, `DATA_CTRL_ENABLE` at 0x4 and `ACCESS_FILTER` at 0x8, at the base 0xC000_3000 plus 0x10 per
-  pin (`doc/programmer/src/smc-programming.adoc`, GPIO; `hw/ip/gpio/regs/gpio_intf.rdl`).
+  0x0, `DATA_CTRL_ENABLE` at 0x4, `ACCESS_FILTER` at 0x8 and `INTERRUPT_STATUS` at 0xC, at the base
+  0xC000_3000 plus 0x10 per pin (`doc/programmer/src/smc-programming.adoc`, GPIO;
+  `hw/ip/gpio/regs/gpio_intf.rdl`).
 * The first and last instances (0 and 66) answer at the three offsets, and a different pattern
   written to each register reads back at its own offset.
 * A distinct pattern written to the `ACCESS_FILTER` and `DATA_CTRL_ENABLE` of every instance reads
@@ -36917,7 +36929,13 @@ scoreboard's SEP_IN value-check count; no pad pin is driven and no output is pro
 * The Programmer's Guide address formula, base plus pin times 0x10 plus the register offset, equals
   the generated address of each register for pins 0, 32, 64 and 66, and `ACCESS_FILTER` read at the
   formula address returns its reset word 0x0001_0100 (both requirement fields reset to 1,
-  `gpio_intf.rdl`).
+  `gpio_intf.rdl`); `INTERRUPT_STATUS` read at the formula address returns 0.
+* The interrupt summary sits at 0xC000_3800 (`hw/ip/gpio/regs/gpio_intf_wrap.rdl`,
+  `gpio_intr_summary.rdl`): its `PENDING` and `ACTIVE` words and the hole between them answer OKAY,
+  the address after the last `ACTIVE` word inside its 0x20 window answers an error with data 0,
+  and the gap after the last interface instance, the word before the summary, the word after its
+  window and the last word of the 4 KiB GPIO window answer DECERR with the error-slave word
+  (`hw/common/regs/gen/windows.json`).
 
 *Test Procedure*:
 
@@ -36940,7 +36958,12 @@ scoreboard's SEP_IN value-check count; no pad pin is driven and no output is pro
   write require all three registers to read the held values with only the written register changed;
   restore the snapshot values and require them.
 . For pins 0, 32, 64 and 66 require the formula address of each register to equal the generated address,
-  and read `ACCESS_FILTER` at the formula address and require the reset word.
+  read `ACCESS_FILTER` at the formula address and require the reset word, and read
+  `INTERRUPT_STATUS` there and require 0.
+. Require the generated summary base to equal 0xC000_3800; read `PENDING[0]`, `ACTIVE[0]`, the last
+  `ACTIVE` word and the hole at +0xC and require OKAY 0; read +0x1C and require an error with data
+  0; read 0xC000_3430, 0xC000_37FC, 0xC000_3820 and 0xC000_3FFC and require DECERR with the
+  error-slave word.
 . Require the steps in order with increasing time stamps and the checker line order; print the
   fence.
 
@@ -36958,17 +36981,22 @@ differ, and all registers restore.
 |`CHK-GPIO-DECODE-REG-DISTINCT` |On instance 60, writing any one of `DATA_CTRL`, `DATA_CTRL_ENABLE`
 and `ACCESS_FILTER` leaves the other two at their earlier values.
 |`CHK-GPIO-DECODE-PG-FORMULA` |The Programmer's Guide formula 0xC000_3000 plus 0x10 per pin plus
-0x0, 0x4 or 0x8 equals the generated address of `DATA_CTRL`, `DATA_CTRL_ENABLE` and `ACCESS_FILTER`
-for pins 0, 32, 64 and 66, and `ACCESS_FILTER` read at the formula address returns its reset word.
+0x0, 0x4, 0x8 or 0xC equals the generated address of `DATA_CTRL`, `DATA_CTRL_ENABLE`,
+`ACCESS_FILTER` and `INTERRUPT_STATUS` for pins 0, 32, 64 and 66, `ACCESS_FILTER` read at the
+formula address returns its reset word and `INTERRUPT_STATUS` returns 0.
+|`CHK-GPIO-DECODE-SUMMARY-WINDOW` |The summary answers OKAY at 0xC000_3800, +0x10, +0x18 and the hole
+at +0xC, an error with data 0 at +0x1C, and the gap before it, the word after its window and the
+end of the GPIO window answer DECERR with the error-slave word.
 |`CHK-NONVAC` |The ordered fence (snapshot, endpoint patterns, co-resident writes, co-resident
-read-backs, register distinct, formula compare) with increasing time stamps and each checker line
-printed after its step ended.
+read-backs, register distinct, formula compare, summary window) with increasing time stamps and
+each checker line printed after its step ended.
 |===
 
-*Pass Criteria*: all five checkers hold: every instance keeps the `ACCESS_FILTER` and
+*Pass Criteria*: all six checkers hold: every instance keeps the `ACCESS_FILTER` and
 `DATA_CTRL_ENABLE` pattern written to it and reads back distinct from its neighbours, the three
-registers of an instance do not alias, and the Programmer's Guide formula matches the generated
-addresses. Enrolled in: `all`, `hosted`.
+registers of an instance do not alias, the Programmer's Guide formula matches the generated
+addresses, and the summary window decodes as the window table states. Enrolled in: `all`,
+`hosted`.
 
 *Scope limit*: None stated.
 
@@ -37051,14 +37079,14 @@ and are not compared, because the pad state they reflect is not specified here.
 
 *Source Module*: `smc_gpio_irq_or_test`
 
-*BFM / Model*: SEP_IN AXI driver for the `DATA_CTRL` accesses of GPIO interface instances 4, 31, 32,
-60 and 61 to 64 (the generated SMC address symbols for the `gpio_intf` register array and the
-`DATA_CTRL` field masks); the bench external-pin path `tb_gpio_ext_drive_en` /
-`tb_gpio_ext_drive_value` (one bit per pad, bits 4, 31, 32, 60 and 61 to 64); the raw per-wrap
-interrupt vector `tb_gpio_interrupt`; the peripheral interrupt vector `tb_peripheral_interrupts`,
-bit 28 (lower half, PLIC source 284) and bit 29 (upper half, PLIC source 285), and the raw CPU
-interrupt vector `tb_cpu_interrupts`, bits 284 and 285, sampled once per `clk_smc_i` cycle;
-`tb_spi_enable` (required low); no firmware image
+*BFM / Model*: SEP_IN AXI driver for the `DATA_CTRL` and `INTERRUPT_STATUS` accesses of GPIO
+interface instances 4, 31, 32, 60 and 61 to 64 (the generated SMC address symbols for the
+`gpio_intf` register array and the `DATA_CTRL` and `INTERRUPT_STATUS` field masks); the bench
+external-pin path `tb_gpio_ext_drive_en` / `tb_gpio_ext_drive_value` (one bit per pad, bits 4, 31,
+32, 60 and 61 to 64); the raw per-wrap interrupt vector `tb_gpio_interrupt`; the peripheral
+interrupt vector `tb_peripheral_interrupts`, bit 28 (bank 0, PLIC source 284) and bit 29 (banks 1
+and 2, PLIC source 285), and the raw CPU interrupt vector `tb_cpu_interrupts`, bits 284 and 285,
+sampled once per `clk_smc_i` cycle; `tb_spi_enable` (required low); no firmware image
 
 *Run mode*: one testlist entry in `testlists/gpio.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `ci`, `gpio`; seed 1; tool Verilator (cocotb).
@@ -37066,30 +37094,35 @@ interrupt vector `tb_cpu_interrupts`, bits 284 and 285, sampled once per `clk_sm
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: GPIO interrupt OR halves drive PLIC sources 284 and 285; wraps 61 to 64 each raise
-the upper half at raw source 285.
+*Objective*: GPIO bank interrupts drive PLIC sources 284 (bank 0) and 285 (banks 1 and 2) from the
+masked pending bits and hold until each pin is acknowledged; wraps 61 to 64 each raise source 285.
 
 *Test Coverage*:
 
-* The GPIO interrupt sources are OR-reduced into two lines: sources 0 to 31 raise PLIC source 284
-  (`tb_peripheral_interrupts[28]`) and sources 32 to 66 raise PLIC source 285
-  (`tb_peripheral_interrupts[29]`) (`hw/sys/smc/doc/interrupts.adoc`, the 284 and 285 rows).
-* A pad interrupt on wrap 4 or 31 asserts only the lower line, and on wrap 32 or 60 only the upper
-  line, within a bound of 64 cycles and while the pad is held.
-* The last wraps of the upper half, 61 to 64, one at a time: the wrap's bit is the only bit of
-  `tb_gpio_interrupt`, line 29 is 1 and line 28 is 0, and raw sources 285 and 284 of
+* Each armed pin's condition sets its `INTERRUPT_STATUS.pending`; a pending pin with
+  `DATA_CTRL.interrupt_pending_enable` set raises its bank level, bank 0 (pins 0 to 31) drives PLIC
+  source 284 (`tb_peripheral_interrupts[28]`) and banks 1 and 2 (pins 32 to 66) drive PLIC source
+  285 (`tb_peripheral_interrupts[29]`) (`hw/sys/smc/doc/interrupts.adoc`, the 284 and 285 rows;
+  `hw/ip/gpio/regs/gpio_intf.rdl`).
+* A pad interrupt on wrap 4 or 31 asserts only line 28, and on wrap 32 or 60 only line 29, within a
+  bound of 64 cycles and while the pad is held; once the pad is released the line stays high until
+  the pin is acknowledged with a write of 1 to `INTERRUPT_STATUS.pending`.
+* The last wraps of bank 2 and the top of bank 1, 61 to 64, one at a time: the wrap's bit is the
+  only bit of `tb_gpio_interrupt`, line 29 is 1 and line 28 is 0, and raw sources 285 and 284 of
   `tb_cpu_interrupts` read 1 and 0, within 64 cycles and on each of 16 held cycles; both lines and
-  both raw sources return to 0 when the pad is released. Pads 61, 62 and 64 are outputs by default
-  (`smc_padring_pkg::DefaultDirectionMap`) and are programmed as RX-only inputs like the others.
-* A line stays asserted while any contributing wrap is asserted and drops only after the last
-  contributor clears, in the clearing order 4, 32, 31, 60.
-* With no wrap interrupt-enabled and the pads low, both lines and the raw vector stay 0.
-* An edge-type interrupt (`interrupt_type` 2, rising edge) is a one clock-cycle pulse per detected
-  edge, and the OR line carries the pulse for as many cycles as the raw bit without stretching it
-  (`hw/ip/gpio/doc/architecture.adoc`, Interrupts). The absolute pulse width is an open question and
-  is printed.
-* `DATA_CTRL.interrupt_enable` gates the interrupt, and the level types 0 (active-high) and 2
-  (rising edge) are the types used (`hw/ip/gpio/regs/gpio_intf.rdl`, reg `DATA_CTRL`).
+  both raw sources return to 0 after the release and the acknowledge. Pads 61, 62 and 64 are outputs
+  by default (`smc_padring_pkg::DefaultDirectionMap`) and are programmed as RX-only inputs like the
+  others.
+* A line stays asserted while any contributing wrap is pending and drops only after the last
+  contributor is acknowledged, in the order 4, 32, 31, 60.
+* With `interrupt_enable` clear and the mask set, a pad driven high leaves the line 0; with the pads
+  low both lines and the raw vector stay 0.
+* An edge-type interrupt (`interrupt_type` 2, rising edge) is a one-cycle pulse on the raw bit, and
+  the bank line rises after it and holds until the acknowledge (`hw/ip/gpio/doc/architecture.adoc`,
+  Interrupts). The pulse width and the lag of the line are printed.
+* `DATA_CTRL.interrupt_enable` arms the pin and `DATA_CTRL.interrupt_pending_enable` masks its
+  pending bit onto the bank; the types used are 0 (active-high level) and 2 (rising edge)
+  (`hw/ip/gpio/regs/gpio_intf.rdl`, reg `DATA_CTRL`).
 
 *Test Procedure*:
 
@@ -37100,31 +37133,34 @@ the upper half at raw source 285.
   `tb_peripheral_interrupts[29:28]`, the raw vector `tb_gpio_interrupt` and raw sources 284 and 285
   of `tb_cpu_interrupts` to be 0.
 . For wraps 4 and 31 in turn: program `DATA_CTRL` with RX enabled (`enable_rx_tx` 2'b10),
-  `interface_enable` and `interrupt_enable` set and `interrupt_type` 0, drive the pad high, wait up
-  to 64 cycles for the wrap's raw bit and for line 28, hold 16 cycles requiring line 28 high and
-  line 29 low, drive the pad low, wait for line 28 to clear, require both lines 0, and disarm the
-  wrap.
+  `interface_enable`, `interrupt_enable` and `interrupt_pending_enable` set and `interrupt_type` 0,
+  drive the pad high, wait up to 64 cycles for the wrap's raw bit and for line 28, hold 16 cycles
+  requiring line 28 high and line 29 low, drive the pad low, wait for the raw bit to clear, require
+  line 28 to stay high for 16 cycles, acknowledge the wrap, wait for line 28 to clear, require both
+  lines 0, and disarm the wrap.
 . Do the same for wraps 32 and 60 with line 29 as the asserted line and line 28 as the line that
   must stay 0.
 . Do the same for wraps 61, 62, 63 and 64 with line 29 as the asserted line; in addition wait up to
   64 cycles for raw sources 284 and 285 to read 0 and 1, require those values and
   `tb_gpio_interrupt` equal to the one wrap's bit on each of the 16 held cycles, and after the
-  release wait for both raw sources to read 0.
-. Arm and drive all four wraps high and wait for both lines. Clear the wraps in the order 4, 32,
-  31, 60; after each clear wait for its raw bit to drop, require the line of the half that still has
-  a contributor to stay high for 16 cycles, wait for a half whose last contributor cleared to drop,
-  require the other half to stay high while it has a contributor, and finally require both lines 0;
-  disarm all four.
-. Arm and release wraps 4 and 60 once as a positive control; then with `interrupt_enable` clear on
-  all four wraps and the pads low require the raw vector 0 and `tb_peripheral_interrupts[29:28]` 0
-  on each of 64 cycles.
-. For wraps 4 and 60: program `interrupt_type` 2 with the interrupt enabled, require the raw bit and
-  its line 0, drive the pad high, sample every cycle until the raw bit and the line have each pulsed
-  and returned to 0 (bound 64 cycles) and then for 32 more cycles; require exactly one pulse on the
-  raw bit and on the line, the line pulse width equal to the raw pulse width, the other line 0
-  throughout and the line 0 for the last 32 cycles; print the width. Release the pad and disarm.
-. Clear both bench drive vectors, write `DATA_CTRL` 0 on the eight wraps and require the writable
-  bits to read 0.
+  acknowledge wait for both raw sources to read 0.
+. Arm and drive all four wraps high and wait for both lines. Release and acknowledge the wraps in the
+  order 4, 32, 31, 60; after each release wait for its raw bit to drop and require its line to stay
+  high for 16 cycles, then acknowledge it; require the line of the half that still has a pending
+  contributor to stay high for 16 cycles, wait for a half whose last contributor was acknowledged to
+  drop, require the other half to stay high while it has a contributor, and finally require both
+  lines 0; disarm all four.
+. Arm, drive, release and acknowledge wraps 4 and 60 once as a positive control; then with
+  `interrupt_enable` clear and `interrupt_pending_enable` set drive each pad high for 32 cycles and
+  require its line 0 throughout; with the pads low require the raw vector 0 and
+  `tb_peripheral_interrupts[29:28]` 0 on each of 64 cycles.
+. For wraps 4 and 60: program `interrupt_type` 2 armed and masked, require the raw bit and its line
+  0, drive the pad high, sample every cycle until the raw bit has pulsed and returned to 0 with the
+  line high (bound 64 cycles) and then for 32 more cycles; require exactly one raw pulse, the line
+  high on every sample from its rise, and the other line 0 throughout; print the pulse width and
+  the line lag. Acknowledge the wrap and wait for the line to fall; release the pad and disarm.
+. Clear both bench drive vectors, write `DATA_CTRL` 0 and acknowledge each of the eight wraps, and
+  require the writable bits to read 0.
 . Require the eight steps in order with increasing time stamps, the checker lines in order and every
   access to have completed; print the fence.
 
@@ -37134,35 +37170,37 @@ the upper half at raw source 285.
 |===
 |Checker |Description
 |`CHK-OR-LOWER` |An interrupt on wrap 4 and on wrap 31 asserts `tb_peripheral_interrupts[28]` within
-64 cycles, holds it for 16 cycles with `[29]` low, and releases it when the pad is released.
+64 cycles, holds it for 16 cycles with `[29]` low, keeps it after the pad is released, and releases
+it when the pin is acknowledged.
 |`CHK-OR-UPPER` |An interrupt on wrap 32 and on wrap 60 asserts `tb_peripheral_interrupts[29]`
-within 64 cycles, holds it for 16 cycles with `[28]` low, and releases it when the pad is released.
+within 64 cycles, holds it for 16 cycles with `[28]` low, keeps it after the pad is released, and
+releases it when the pin is acknowledged.
 |`CHK-OR-UPPER-TAIL` |An interrupt on each of wraps 61, 62, 63 and 64 alone asserts
 `tb_peripheral_interrupts[29]` and raw source 285 of `tb_cpu_interrupts` within 64 cycles and holds
 them for 16 cycles with `[28]` and raw source 284 low and `tb_gpio_interrupt` equal to that wrap's
-bit, and releases both when the pad is released; a wrap outside the upper OR, on the lower line or
+bit, and releases both after the acknowledge; a wrap outside banks 1 and 2, on the lower line or
 raising another wrap's bit fails it.
-|`CHK-OR-HOLD-UNTIL-ALL-CLEAR` |Each line stays 1 while any contributing wrap is asserted and drops
-within 64 cycles only after the last contributor clears, with the other line unaffected, in the
-clearing order 4, 32, 31, 60.
-|`CHK-OR-IDLE` |With every wrap's `interrupt_enable` clear, a pad driven high on wrap 4 and then
+|`CHK-OR-HOLD-UNTIL-ALL-CLEAR` |Each line stays 1 while any contributing wrap is pending and drops
+within 64 cycles only after the last contributor is acknowledged, with the other line unaffected, in
+the order 4, 32, 31, 60.
+|`CHK-OR-IDLE` |With `interrupt_enable` clear and the mask set, a pad driven high on wrap 4 and then
 on wrap 60 leaves its line 0 for 32 cycles each, and with the pads low both lines and the raw vector
 read 0 on all 64 cycles, after positive controls on wraps 4 and 60 set and released the lines.
-|`CHK-OR-EDGE-PULSE` |A rising-edge interrupt on wrap 4 and on wrap 60 pulses the OR line exactly
-once with a width equal to the raw bit's width, never wider, and the line is 0 afterwards; the
-width in cycles is printed without comparing it to an absolute value.
-|`CHK-NONVAC` |The ordered fence (baseline, lower, upper, upper tail, hold, idle, edge pulse,
+|`CHK-OR-EDGE-LATCH` |A rising-edge interrupt on wrap 4 and on wrap 60 pulses the raw bit exactly
+once, and the bank line rises after the pulse, stays 1 for at least 32 cycles after it and falls
+only after the acknowledge; the pulse width and the lag are printed without comparing them to an
+absolute value.
+|`CHK-NONVAC` |The ordered fence (baseline, lower, upper, upper tail, hold, idle, edge latch,
 restore) with increasing time stamps and each checker line printed after its step ended.
 |===
 
-*Pass Criteria*: all seven checkers hold: each half asserts only for its own wraps, wraps 61 to 64
-reach raw source 285, each half holds until the
-last contributor clears, stays 0 when idle, and carries an edge pulse once with the raw width, all
-within the 64-cycle bounds. The absolute edge pulse width is recorded only. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: all seven checkers hold: each line asserts only for its own banks, wraps 61 to 64
+reach raw source 285, each line holds until the last contributor is acknowledged, stays 0 when
+disarmed, and holds an edge interrupt until the acknowledge, all within the 64-cycle bounds.
+Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The absolute width of the rising-edge interrupt pulse is an open question and is
-printed without being compared to an absolute value; only equality with the raw bit's width is
-required.
+*Scope limit*: The absolute width of the rising-edge interrupt pulse and the lag from the pulse to
+the line are printed without being compared to an absolute value.
 
 '''''
 
@@ -37596,6 +37634,224 @@ draws nothing from the seed.
 *Pass Criteria*: `CHK-GPIO-DEFAULT-DIRECTION-MAP`, `CHK-GPIO-STRAP-PADS-INPUT` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`, `gpio`.
 
 *Scope limit*: The captured strap value is not graded: the open integration has no pad block behind the GPIO_CTRL window, so no strap latch exists in this bench, and its `STRAPS_LO` / `STRAPS_HI` inputs are tied to 0.
+
+'''''
+
+[[sec-631-smc_gpio_irq_pending_test]]
+===== 631 `smc_gpio_irq_pending_test`
+
+*Phase*: 3
+
+*Area*: GPIO
+
+*Source Module*: `smc_gpio_irq_pending_test`
+
+*BFM / Model*: SEP_IN AXI driver for `DATA_CTRL` and `INTERRUPT_STATUS` of GPIO interface instances
+4, 32 and 64, one per bank (the generated SMC address symbols and `gpio_intf` field masks), with one
+strobed write and one acknowledge launched from a forked task while `s_axi_awvalid` is sampled; the
+bench external-pin path `tb_gpio_ext_drive_en` / `tb_gpio_ext_drive_value`, bits 4, 32 and 64; the
+raw per-pin vector `tb_gpio_interrupt`, the per-pin pending vector `tb_gpio_interrupt_pending`, the
+bank levels `tb_gpio_bank_interrupt`, `tb_peripheral_interrupts` bits 28 and 29 and
+`tb_cpu_interrupts` bits 284 and 285, sampled once per `clk_smc_i` cycle; no firmware image
+
+*Run mode*: one testlist entry in `testlists/gpio.toml`; groups `all`, `hosted`, `gpio`; `run_modes`
+`smoke`; `timeout_sec` 1800; tags `ci`, `gpio`; seed 1; tool Verilator (cocotb).
+
+*Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
+draws nothing from the seed.
+
+*Objective*: `INTERRUPT_STATUS.pending` latches an armed pin's condition whatever its mask, the mask
+alone decides the bank level, a write of 1 clears only the written pin, and a condition in the
+clearing cycle wins.
+
+*Test Coverage*:
+
+* `DATA_CTRL.interrupt_enable` arms the pin: while it is set the condition selected by
+  `interrupt_type` sets `INTERRUPT_STATUS.pending`; while it is clear nothing is set
+  (`hw/ip/gpio/regs/gpio_intf.rdl`, `interrupt_enable`, `pending`).
+* `pending` is set whatever `DATA_CTRL.interrupt_pending_enable` holds; the mask decides only the
+  bank level and the summary's `ACTIVE` bit (`interrupt_pending_enable`).
+* Software writes 1 to clear; a write of 0, or a write whose byte strobes do not select the field,
+  leaves it unchanged; a condition or test in the same cycle as a clearing write wins; a level
+  condition sets it again in every cycle while it holds and the pin is armed (`pending`).
+* Writing 1 to `test` sets `pending` and `test` reads 0 (`test`).
+* The bank levels drive PLIC sources 284 (bank 0) and 285 (banks 1 and 2)
+  (`hw/sys/smc/doc/interrupts.adoc`).
+
+*Test Procedure*:
+
+[arabic]
+. Require the probes, clear both bench drive vectors, write `DATA_CTRL` 0 on pins 4, 32 and 64 and
+  take each from LSIO when `lsio_enable` reads 1; require `INTERRUPT_STATUS` 0, every pending bit,
+  bank level and line 0, and raw sources 284 and 285 0.
+. Arm the three pins for a rising edge with the mask clear; drive each pad high in turn, wait for
+  its raw pulse to end and for its pending bit, require the bank levels and lines 0 for 32 cycles,
+  and read `INTERRUPT_STATUS` 1.
+. Set the mask on each pin in turn and wait for the bank levels and lines to follow the pending
+  bits under the masks set so far, with raw sources 284 and 285 equal to the lines.
+. On pin 32 write 0 to `INTERRUPT_STATUS` and write 1 with byte lane 0 disabled; read 1 and require
+  every pending bit and the three bank levels unchanged for 32 cycles.
+. Acknowledge pins 32, 64 and 4 in turn; after each wait for the pending bits, bank levels and lines
+  to follow, hold for 32 cycles, and read every pin's `INTERRUPT_STATUS`.
+. Disarm pin 4 with the mask set, write `test`, wait for pending, bank 0 and line 28, read
+  `INTERRUPT_STATUS` 1, acknowledge and wait for all to clear.
+. Arm pin 64 active-high with the mask set and its pad high; acknowledge it from a forked task while
+  sampling its pending bit on every cycle until 16 cycles after the write completes, require it 1 on
+  every sample and `INTERRUPT_STATUS` 1 afterwards; drive the pad low, wait for the raw bit to clear,
+  acknowledge and wait for everything to clear.
+. Arm pin 32 for a rising edge with the mask set and measure the cycles from a pad rise to its raw
+  pulse. Set `pending` with `test` and acknowledge from a forked task with no edge; the first sample
+  that reads 0, less one, is the clearing cycle. For five edge offsets around the one whose pulse
+  lands on that cycle, set `pending` with `test`, acknowledge from a forked task, drive the pad high
+  on the offset, and record the sampled pulse and the pending trace; repeat the edge-free control.
+. Disarm the three pins with the mask set; drive their pads high under the active-high type and
+  then low and high again under the rising type, and require the raw bits, pending bits and lines 0
+  for 32 cycles each; arm pin 4 for a rising edge, drive one edge, wait for it to latch, and
+  acknowledge.
+. Disarmed with the mask set, step pin 32 through the types active-low, active-high, falling,
+  rising and active-high with its pad moving between them; require the raw bit, pending bits and
+  lines 0 for 32 cycles after each step and `INTERRUPT_STATUS` 0 at the end.
+. Release the pads, write `DATA_CTRL` 0 and acknowledge each pin; require the writable bits 0 and
+  every pending bit, bank level and line 0. Require the steps in order with increasing time stamps
+  and the checker lines in order; print the fence.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-GPIO-PEND-LATCH-UNMASKED` |With the mask clear, a rising edge on pins 4, 32 and 64 sets each
+pin's pending bit and `INTERRUPT_STATUS` reads 1 after the raw pulse ended, while every bank level
+and lines 28 and 29 stay 0 for 32 cycles.
+|`CHK-GPIO-PEND-MASK-RAISES` |Setting the mask on a pending pin raises its bank level and line with
+no pad activity: bank 0 and line 28 for pin 4, bank 1 and line 29 for pin 32, bank 2 with line 29
+for pin 64; raw sources 284 and 285 equal the lines.
+|`CHK-GPIO-PEND-WRITE-ZERO` |A write of 0, and a write of 1 with the byte lane of `pending` disabled,
+leave `INTERRUPT_STATUS` 1, every pending bit and all three bank levels unchanged.
+|`CHK-GPIO-PEND-W1C-ONE` |A write of 1 clears only the written pin; line 29 stays 1 while pin 64 is
+pending after pin 32 is acknowledged, and falls when pin 64 is.
+|`CHK-GPIO-PEND-TEST-SETS` |On a disarmed pin with the mask set, writing `test` sets `pending`,
+raises bank 0 and line 28, reads back as `pending` 1 with `test` 0, and the acknowledge clears it.
+|`CHK-GPIO-PEND-LEVEL-RESET` |With an armed active-high pin and its pad high, `pending` reads 1 on
+every cycle across an acknowledge and after it; with the pad low the acknowledge clears it.
+|`CHK-GPIO-PEND-SET-WINS` |Across the edge sweep, an edge whose pulse lands before the clearing
+cycle is cleared, the edge whose pulse lands on it leaves `pending` set on every sample, and a later
+one sets it again after a gap equal to its distance from the clearing cycle; exactly one edge lands
+on it and both edge-free controls give the same clearing cycle.
+|`CHK-GPIO-PEND-DISARMED` |With `interrupt_enable` clear and the mask set, a high level and then a
+rising edge on all three pads leave the raw bits, pending bits and lines 0 for 32 cycles each; once
+armed, pin 4's next edge latches.
+|`CHK-GPIO-PEND-TYPE-CHANGE` |On a disarmed pin, changing `interrupt_type` through all four types
+with the pad moving between them latches nothing.
+|`CHK-NONVAC` |The ordered fence (baseline, latch unmasked, mask raises, write zero, acknowledge one,
+test sets, level reset, set wins, disarmed, type change, restore) with increasing time stamps and
+each checker line printed after its step ended.
+|===
+
+*Pass Criteria*: all ten checkers hold after their compares and every sequence assert holds.
+Enrolled in: `all`, `hosted`, `gpio`.
+
+*Scope limit*: One pin per bank is exercised; the summary words are graded by
+`smc_gpio_irq_summary_test`.
+
+'''''
+
+[[sec-632-smc_gpio_irq_summary_test]]
+===== 632 `smc_gpio_irq_summary_test`
+
+*Phase*: 3
+
+*Area*: GPIO
+
+*Source Module*: `smc_gpio_irq_summary_test`
+
+*BFM / Model*: SEP_IN AXI driver for `DATA_CTRL` and `INTERRUPT_STATUS` of all 67 GPIO interface
+instances and for the `PENDING` and `ACTIVE` words of the interrupt summary (the generated SMC
+address symbols, `gpio_intf` and `gpio_intr_summary` field masks), with groups of six summary reads
+kept outstanding together, each under its own ARPROT; `ACCESS_FILTER` of seven instances; the
+per-pin pending vector
+`tb_gpio_interrupt_pending`, the bank levels `tb_gpio_bank_interrupt`, `tb_peripheral_interrupts`
+bits 28 and 29 and `tb_cpu_interrupts` bits 284 and 285; no pad is driven; no firmware image
+
+*Run mode*: one testlist entry in `testlists/gpio.toml`; groups `all`, `hosted`, `gpio`; `run_modes`
+`smoke`; `timeout_sec` 1800; tags `ci`, `gpio`; seed 1; tool Verilator (cocotb).
+
+*Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
+draws nothing from the seed.
+
+*Objective*: one read of `PENDING[b]` or `ACTIVE[b]` names the pending pins of bank b that the
+read's ARPROT may see, `ACTIVE` follows each pin's mask, and the bank levels and PLIC sources 284
+and 285 follow `|ACTIVE` whatever the read filters hold.
+
+*Test Coverage*:
+
+* Bit i of `PENDING[b]` is pin 32·b + i's `INTERRUPT_STATUS.pending`, and bit i of `ACTIVE[b]` is
+  that bit ANDed with the pin's `DATA_CTRL.interrupt_pending_enable`; bits with no pin read 0, so
+  `PENDING[2]` and `ACTIVE[2]` hold bits 2:0 only; writes leave both words unchanged
+  (`hw/ip/gpio/regs/gpio_intr_summary.rdl`).
+* Each bank's level is the OR of its `ACTIVE` word; bank 0 drives PLIC source 284 and banks 1 and 2
+  drive PLIC source 285 (`hw/sys/smc/doc/interrupts.adoc`).
+* `test` sets `pending` on any pin without a pad condition (`hw/ip/gpio/regs/gpio_intf.rdl`).
+* A pin's bit reads 0 when the pin's read filter is enabled and the read's ARPROT differs from its
+  `ACCESS_FILTER.arprot_requirement`; the bank levels are not filtered
+  (`hw/ip/gpio/regs/gpio_intr_summary.rdl`).
+
+*Test Procedure*:
+
+[arabic]
+. Wait for fuse sense done; snapshot `DATA_CTRL` of every pin and require its mask clear; require
+  every pending bit, bank level and line 0 and every summary word 0.
+. Set `pending` with `test` on the pins whose number modulo 7 is 0 or 3, and on 31, 32, 63, 64 and
+  66; read the six summary words and require `PENDING` to equal the pattern bank by bank and
+  `ACTIVE` 0.
+. Set `pending` on every other pin; require `PENDING` 0xFFFF_FFFF, 0xFFFF_FFFF and 0x7.
+. Set the mask on pins 0, 5, 31, 33, 40, 63 and 65 and require `ACTIVE` to name them; acknowledge
+  pins 5 and 40 and require both words to drop them; clear every mask and require `ACTIVE` 0 with
+  `PENDING` unchanged.
+. With every pin pending, set the masks to pin 40, then 65, then 0, then 0 and 65, then none; after
+  each require the summary words, the bank levels, lines 28 and 29 and raw sources 284 and 285 to
+  follow.
+. With masks on pins 0, 40 and 65, write all-ones and then 0 to every `PENDING` and `ACTIVE` word
+  and require both words, the pending bits and the bank levels unchanged.
+. With the same masks, arm the read filter of pins 0, 33, 34, 41, 50, 63 and 65 for ARPROT 3, 0, 1,
+  2, 5, 7 and 6; require the bank levels and lines unchanged. Issue eight groups of the six summary
+  reads kept outstanding together, read k of group r under ARPROT (r + k) mod 8, and require each to
+  return its word with the filtered pins whose requirement differs from its ARPROT cleared, and at
+  least one read to hide a pin. Restore each `ACCESS_FILTER` reset value and require every word
+  whole again.
+. Clear the masks by restoring the snapshot, acknowledge every pin, and require everything 0.
+  Require the steps in order with increasing time stamps and the checker lines in order; print the
+  fence.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-GPIO-SUM-PENDING` |One read of each `PENDING` word returns exactly the pending pins of that
+bank, bit i for pin 32·b + i, with `ACTIVE` 0 while every mask is clear.
+|`CHK-GPIO-SUM-BANK2-WIDTH` |With all 67 pins pending, `PENDING` reads 0xFFFF_FFFF, 0xFFFF_FFFF and
+0x7: bank 2 holds bits 2:0 only.
+|`CHK-GPIO-SUM-ACTIVE-MASK` |`ACTIVE` names exactly the pending pins whose mask is set; an
+acknowledge removes a pin from both words and clearing a mask removes it from `ACTIVE` only.
+|`CHK-GPIO-SUM-BANK-LINES` |Each bank level, line 28 for bank 0, line 29 for banks 1 and 2, and raw
+sources 284 and 285 follow the OR of `ACTIVE` as the masks move between banks.
+|`CHK-GPIO-SUM-WRITE-IGNORED` |Writes of all-ones and 0 to every `PENDING` and `ACTIVE` word answer
+OKAY and change neither word, the pending bits nor the bank levels.
+|`CHK-GPIO-SUM-FILTER` |With read filters on seven pins across the three banks, every pipelined
+summary read returns exactly the pending (or active) pins its ARPROT may see while the reads around
+it carry other ARPROT values; the bank levels and lines stay at the unfiltered `ACTIVE` words; with
+the filters restored every word reads whole.
+|`CHK-NONVAC` |The ordered fence (baseline, pending banks, bank 2 width, active mask, bank lines,
+write ignored, read filter, restore) with increasing time stamps and each checker line printed after its step
+ended.
+|===
+
+*Pass Criteria*: all seven checkers hold after their compares and every sequence assert holds.
+Enrolled in: `all`, `hosted`, `gpio`.
+
+*Scope limit*: No pad is driven; pending bits come from `test`, whose equivalence to an armed
+condition `smc_gpio_irq_pending_test` grades.
 
 '''''
 
@@ -50169,7 +50425,7 @@ draws nothing from the seed.
 
 *Test Coverage*:
 
-* This leaf writes `DATA_CTRL` on every instance: `lsio_select` on its own, then `core2pad`, `enable_rx_tx` (receiver only), `interface_enable`, `lsio_disable` and `interrupt_enable` with each `interrupt_type` value, and the reset word last.
+* This leaf writes `DATA_CTRL` on every instance: `lsio_select` with `interrupt_pending_enable` beside it and the interrupt unarmed, so no bank line can rise, then `core2pad`, `enable_rx_tx` (receiver only), `interface_enable`, `lsio_disable` and `interrupt_enable` with each `interrupt_type` value, and the reset word last.
 * Every readback after the reset read is a fully predicted word. `lsio_enable` is recorded at the reset read, must read the same under `lsio_select` (the software select ranks below the hardware request), 0 under `lsio_disable` on every pad, and the recorded value again after the restore. `pad2core` must read 0 while the register does not own the receiver and the driven pad level while it does.
 * Under register control the pad is driven from the bench: the active-high and active-low level types must follow the pad both ways and hold, the rising and falling edge types must pulse once on their edge and then clear with the pad held, a cleared `interrupt_enable` must keep the interrupt clear while the active-low level is active, and the next write that sets it must raise the interrupt. Every poll reads the per-instance `tb_gpio_interrupt` vector and requires that instance's bit alone, so an interrupt on any other instance fails the leaf.
 * `pad2core_en_o` must carry the receiver enable, `core2pad_o` the `core2pad` field and `core2pad_en_o` 0 on the instance under test: the register samples the pad and never drives it.
@@ -50184,7 +50440,7 @@ Drive `smc_gpio_intf_data_ctrl_write_sweep_test_seq`. Each checker below is a na
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-GPIO-INTF-DATA-CTRL-WRITE-SWEEP` |All 67 DATA_CTRL instances read their RDL reset, carried `lsio_select` alone and then every other software-writable field with each `interrupt_type` value, matched the predicted word including `lsio_enable` and `pad2core` after every write, and returned to that reset; the scoreboard booked an exact compare for every predicted readback
+|`CHK-GPIO-INTF-DATA-CTRL-WRITE-SWEEP` |All 67 DATA_CTRL instances read their RDL reset, carried `lsio_select` with `interrupt_pending_enable` and then every other software-writable field with each `interrupt_type` value, matched the predicted word including `lsio_enable` and `pad2core` after every write, and returned to that reset; the scoreboard booked an exact compare for every predicted readback
 |`CHK-GPIO-INTF-IRQ-TYPE-SWEEP` |On each of the 67 instances the interrupt bit of that instance alone followed the pad both ways as active-high and as active-low level, pulsed once on the rising edge and once on the falling edge, stayed clear with `interrupt_enable` clear while the active-low level was active, and rose when the next write set `interrupt_enable`
 |`CHK-GPIO-INTF-PAD-RECEIVER-SWEEP` |On each of the 67 instances under register control `DATA_CTRL.pad2core` read the bench-driven pad level both ways, `pad2core_en_o` carried the receiver enable, `core2pad_o` carried the `core2pad` field at 0 and at 1 and `core2pad_en_o` stayed 0
 |===
@@ -51278,11 +51534,11 @@ draws nothing from the seed.
 
 *Test Coverage*:
 
-* `smc_gpio_intf_regblock_sweep_test` cycles `DATA_CTRL_ENABLE` and `ACCESS_FILTER` on every GPIO_INTF instance but leaves `DATA_CTRL` at its reset word, because writing it moves the pad mux and can drive the pad. This leaf owns the write side of its seven software-writable fields.
+* `smc_gpio_intf_regblock_sweep_test` cycles `DATA_CTRL_ENABLE` and `ACCESS_FILTER` on every GPIO_INTF instance but leaves `DATA_CTRL` at its reset word, because writing it moves the pad mux and can drive the pad. This leaf owns the write side of its eight software-writable fields.
 * The footprint is the smallest that reaches them: **one instance, one field at a time, each field set and put straight back to its reset with a read-back on either side, and nothing held between fields.** At no point is more than one field off its reset value, and the register is read against its RDL reset before the first field and after the last.
 * **Which instance, and why it is safe.** The integrator pad table (`doc/integrator/meta/ocah_gpio_table.csv`) gives index 60 to PWM[1]; the leaf checks that row before it starts. PWM `CTRL.PAD_EN` and `PWM_EN` reset to 0, so the channel neither claims the pad nor runs, and the bench never drives it. The leaf also reads the register first and fails if it is not at its reset, so an instance somebody else had taken would stop it.
 * **What the pad does during the cycle is measured.** The GPIO ownership table (`hw/ip/gpio/doc/architecture.adoc`, "Data and Direction Ownership") gives the transmit enable to a hardware LSIO request first, then to `enable_rx_tx[0]` when `interface_enable` or `use_reg_tx` selects the register, then to the LSIO inputs when `lsio_select` forces them, and otherwise disables it. With one field off its reset at a time the register row needs two fields at once and is unreachable, and the bench raises no hardware LSIO request. The `lsio_select` step hands the pad to its LSIO inputs, the PWM[1] channel (`periphs.adoc`, PWM), which always drives: with `PWM_EN` clear the pad carries the channel's idle level, the `INVERT[1]` reset (`PWM_PAD_LSIO_TX_ENABLE = 1`, `PWM_PAD_IDLE_LEVEL` from `pwm.h`). The sequence samples the pad's `core2pad_en_o` bit on `tb_core2pad_en_o` after every write and its `core2pad_o` bit on `tb_core2pad_o` during the `lsio_select` step, so a pad that drove during any other step fails.
-* The order still puts the fields that cannot reach the pad mux first -- `interrupt_enable`, `interrupt_type`, `core2pad`, `enable_rx_tx` -- then `lsio_disable`, which only ever withdraws LSIO ownership, then `lsio_select` and `interface_enable` last.
+* The order still puts the fields that cannot reach the pad mux first -- `interrupt_enable`, `interrupt_type`, `interrupt_pending_enable`, `core2pad`, `enable_rx_tx` -- then `lsio_disable`, which only ever withdraws LSIO ownership, then `lsio_select` and `interface_enable` last.
 * The set of fields the leaf drives is compared against the generated contract, so a regenerated map that adds or removes a software-writable field stops the leaf rather than silently skipping it.
 
 *Test Procedure*:
@@ -51294,7 +51550,7 @@ Drive `smc_gpio_data_ctrl_field_test_seq`. Each checker below is a named compare
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-GPIO-DATA-CTRL-FIELDS` |On GPIO instance 60, the PWM[1] pad, each of the seven software-writable DATA_CTRL fields was set on its own and put straight back to its reset, with the whole register read and the pad's `core2pad_en_o` bit read 0 after every write except with `lsio_select` set, where `core2pad_en_o` reads 1 and `core2pad_o` the PWM[1] idle level, no bit outside the declared fields driven, and the register at its RDL reset before the first field and after the last
+|`CHK-GPIO-DATA-CTRL-FIELDS` |On GPIO instance 60, the PWM[1] pad, each of the eight software-writable DATA_CTRL fields was set on its own and put straight back to its reset, with the whole register read and the pad's `core2pad_en_o` bit read 0 after every write except with `lsio_select` set, where `core2pad_en_o` reads 1 and `core2pad_o` the PWM[1] idle level, no bit outside the declared fields driven, and the register at its RDL reset before the first field and after the last
 |===
 
 *Pass Criteria*: `CHK-GPIO-DATA-CTRL-FIELDS` holds after its compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
@@ -54389,7 +54645,7 @@ draws nothing from the seed.
 
 * Each probe is the word halfway between the end of the block's decoded extent and the end of its 4 KiB page, both from the generated memory map as data (`regs/gen/py/smc_memory_map.py`), and is checked to lie in no unit's decoded extent and inside the block's own page.
 * Misc: 0xC000_D908, past the misc wrapper's decoded extent ending at 0xC000_D210, inside the page ending 0xC000_E000. The live register is `SCRATCH_COLD` 0. The map gives DECERR for the read and the write, with read data 0xBADCAB1E.
-* GPIO: 0xC000_3A18, past the 67th GPIO interface ending at 0xC000_3430, inside the page ending 0xC000_4000. The live register is `DATA_CTRL` of GPIO 66. The map gives DECERR for the read and the write, with read data 0xBADCAB1E.
+* GPIO: 0xC000_3C10, past the interrupt summary window ending at 0xC000_3820, inside the page ending 0xC000_4000. The live register is `DATA_CTRL` of GPIO 66. The map gives DECERR for the read and the write, with read data 0xBADCAB1E.
 * DMA: 0xC003_889C, past the DMA's 336 B decoded extent ending at 0xC003_8150, inside the page ending 0xC003_9000. The live register is the DMA's `DST_ADDRESS_LO`. The map gives SLVERR for the read and the write, with read data 0xBADCAB1E.
 * For each, the live register is seeded and read back first, so a stray write can show. The unmapped read and the unmapped write must answer the response and the read data the generated map gives the block past its decoded extent; the write must leave the seed in place, and the read must not return it.
 
@@ -54406,7 +54662,7 @@ draws nothing from the seed.
 |===
 |Checker |Description
 |`CHK-DECODE-HOLE-MISC` |An unmapped write and read in the tail of the misc page answered DECERR with read data 0xBADCAB1E, left `SCRATCH_COLD` 0 holding its seed and did not read it back
-|`CHK-DECODE-HOLE-GPIO` |An unmapped write and read past the last GPIO interface answered DECERR with read data 0xBADCAB1E, left `DATA_CTRL` of GPIO 66 holding its seed and did not read it back
+|`CHK-DECODE-HOLE-GPIO` |An unmapped write and read past the GPIO interrupt summary answered DECERR with read data 0xBADCAB1E, left `DATA_CTRL` of GPIO 66 holding its seed and did not read it back
 |`CHK-DECODE-HOLE-DATA_ACCEL` |An unmapped write and read past the DMA's decoded extent answered SLVERR with read data 0xBADCAB1E, left the DMA's `DST_ADDRESS_LO` holding its seed and did not read it back
 |===
 

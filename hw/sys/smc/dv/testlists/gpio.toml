@@ -88,6 +88,22 @@ timeout_sec = 1800
 tags = ["ci", "gpio"]
 run_modes = ["smoke"]
 
+[[tests]]
+name = "smc_gpio_irq_pending_test"
+module = "smc_gpio_irq_pending_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci", "gpio"]
+run_modes = ["smoke"]
+
+[[tests]]
+name = "smc_gpio_irq_summary_test"
+module = "smc_gpio_irq_summary_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci", "gpio"]
+run_modes = ["smoke"]
+
 [[groups]]
 name = "gpio"
 tests = [
@@ -104,6 +120,8 @@ tests = [
     "smc_gpio_pad_config_rand_test",
     "smc_gpio_irq_latency_test",
     "smc_gpio_default_direction_test",
+    "smc_gpio_irq_pending_test",
+    "smc_gpio_irq_summary_test",
 ]
 
 [[tests]]
