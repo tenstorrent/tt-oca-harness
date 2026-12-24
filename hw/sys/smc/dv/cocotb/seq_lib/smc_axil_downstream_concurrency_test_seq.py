@@ -10,20 +10,22 @@ a request to one is not serialised behind a request to another, and each answer
 comes from its own window.
 
 Accesses to two of the windows are issued as one outstanding group, alternating
-between them, and the two answers are different in both response code and data:
+between them, and the two answers are different:
 
 * the eFuse shim window is a real register, EFUSE_BANK_INIT_TIME, which must
   return its generated reset value with OKAY;
-* the external window is terminated by the reference integration's
-  AXI-Lite error slave, which must answer DECERR with the error-slave word
-  0xBADCAB1E (the same expectation ``smc_external_window_pad_ctrl_decode_test``
-  makes of it).
+* the external window has no block behind the address, and ``memmap.adoc``
+  (AXI-Lite External Window) states that the reference integration this bench
+  instantiates "terminates unclaimed accesses in the window with a DECERR
+  response". It states no read data, so the word is logged and not compared.
 
-Crossing the two routes therefore fails on the response code and on the data,
-not only on a count. The cycles in which two activity probes were high together
-are counted as well, so a run in which the group was serialised after all --
-and never actually presented the concurrency this sequence is named for --
-fails instead of passing.
+Crossing the two routes therefore fails twice: an eFuse read routed out of the
+external port answers DECERR instead of OKAY and the reset value, and an
+external read routed to the eFuse bank answers OKAY instead of DECERR. The
+cycles in which two activity probes were high together are counted as well, so
+a run in which the group was serialised after all -- and never actually
+presented the concurrency this sequence is named for -- fails instead of
+passing.
 """
 
 from __future__ import annotations
@@ -40,16 +42,13 @@ from .smc_efuse_vip_utils import EFUSE_BANK_INIT_TIME_RESET, EFUSE_SHIM_CTRL_WIN
 # port, and this one carries no side effects.
 EXTERNAL_WINDOW = smc_addr("SMC_TOP_SMC_EXTERNAL_SUPPLEMENTARY_GPIO_EXTRA_CTRL_BASE_ADDR")
 AXI_RESP_DECERR = 3
-# The reference integration terminates the adopter window with an error slave
-# that answers with the word every error slave in the design returns.
-TERMINATOR_RDATA = SmcCsrSeq.ERR_SLAVE_SIGNATURE
 
 # Alternating pairs in the outstanding group. Deep enough that the two ports
 # overlap even when each answers in a couple of cycles.
 CONCURRENCY_PASSES = 16
 EXPECTED_ACCESSES = 2 * CONCURRENCY_PASSES
-# Only the eFuse half carries a scoreboard value compare: an error response
-# returns before the data compare, so the external half is compared here.
+# Only the eFuse half carries a scoreboard value compare; the external half is
+# held to its response code.
 MIN_VALUE_CHECKS = CONCURRENCY_PASSES
 
 
@@ -152,10 +151,10 @@ class smc_axil_downstream_concurrency_test_seq(SmcCsrSeq):
         self.active_cycles = dict(watch.active)
 
         for index, item in enumerate(external_reads):
-            assert item.rdata == TERMINATOR_RDATA, (
-                f"external-window read {index} answered DECERR carrying data "
-                f"0x{item.rdata:08x} instead of the terminator's 0x{TERMINATOR_RDATA:08x}, "
-                f"so another responder answered it"
+            assert item.resp_code == AXI_RESP_DECERR, (
+                f"external-window read {index} answered resp={item.resp_code}; an "
+                f"unclaimed access in the window must answer DECERR even while the "
+                f"eFuse-bank port is busy"
             )
         for index, item in enumerate(efuse_reads):
             assert item.resp_code == 0, (
@@ -174,14 +173,18 @@ class smc_axil_downstream_concurrency_test_seq(SmcCsrSeq):
         )
         cocotb.log.info(
             "CHK-AXIL-DOWNSTREAM-CONCURRENCY: %d outstanding accesses alternating between the "
-            "eFuse-shim window 0x%08x (OKAY, 0x%08x) and the external window 0x%08x (DECERR, "
-            "0x%08X) kept two downstream manager ports active together for %d cycle(s); "
+            "eFuse-shim window 0x%08x (OKAY, 0x%08x) and the external window 0x%08x (DECERR) "
+            "kept two downstream manager ports active together for %d cycle(s); "
             "per-probe active cycles %s",
             EXPECTED_ACCESSES,
             EFUSE_SHIM_CTRL_WINDOW,
             EFUSE_BANK_INIT_TIME_RESET,
             EXTERNAL_WINDOW,
-            TERMINATOR_RDATA,
             self.concurrent_cycles,
             self.active_cycles,
+        )
+        cocotb.log.info(
+            "OBS-AXIL-EXTERNAL-RDATA: the DECERR reads of the external window carried %s; "
+            "no document gives the word, so it is not compared",
+            sorted({f"0x{item.rdata:08x}" for item in external_reads}),
         )

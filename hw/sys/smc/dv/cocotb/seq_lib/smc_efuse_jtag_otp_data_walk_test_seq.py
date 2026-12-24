@@ -26,7 +26,8 @@ field access types are those of ``efuse_interface_ctrl.adoc``.
   so without a GO EFUSE_INTERFACE_CTRL_STATUS, read after the walks, must show no address
   error (the out-of-range read and program leaves prove that an address error sets and
   clears). One more write sets every RW field of EFUSE_PROGRAM_CTRL together with its
-  reserved bit 18, which must read back 0. One JTAG read of each register follows.
+  reserved bit 18: the RW fields must read back, and the reserved bit is logged, since
+  its read value is open. One JTAG read of each register follows.
 * S3 writes EFUSE_PROGRAM_ADDR full-width 0x1234, with WSTRB 0x1 and data 0x0801_FFA5,
   with WSTRB 0x2 and the same data, then full-width 0. Both strobed readbacks and
   responses are logged; the response and stored lanes of a partial-strobe write are
@@ -126,7 +127,7 @@ TMO_RESET_P = efuse_ifc_u32(
 
 #: Contract S2 words: every RW field set and the documented timeout reset.
 PROG_ALL_RW = 0x0801_0000
-#: Reserved bit of EFUSE_PROGRAM_CTRL: a written 1 must read back 0.
+#: Reserved bit of EFUSE_PROGRAM_CTRL (`efuse_interface_ctrl.rdl`): written 1, logged.
 PROG_RESERVED = 1 << 18
 READ_ALL_RW = 0x1000_0000
 ADDR_ALL_RW = 0xFFFF_FFFF
@@ -410,10 +411,9 @@ class smc_efuse_jtag_otp_data_walk_test_seq(SmcCsrSeq):
             "S2_PROGRAM_CTRL_RESERVED", PROGRAM_CTRL, PROG_ALL_RW | PROG_RESERVED
         )
         rb_reserved = await self._sep_read("S2_PROGRAM_CTRL_RESERVED_RB", PROGRAM_CTRL)
-        assert rb_reserved & PROG_RW == PROG_ALL_RW and rb_reserved & PROG_RESERVED == 0, (
+        assert rb_reserved & PROG_RW == PROG_ALL_RW, (
             f"S2 PROGRAM_CTRL: wrote 0x{PROG_ALL_RW | PROG_RESERVED:08x}, SEP_IN read "
-            f"0x{rb_reserved:08x}; the RW fields must hold 0x{PROG_ALL_RW:08x} and reserved bit "
-            f"0x{PROG_RESERVED:08x} must read 0"
+            f"0x{rb_reserved:08x}; the RW fields must hold 0x{PROG_ALL_RW:08x}"
         )
         finals = []
         for name, addr in (("READ_TO", READ_TMO), ("PROG_TO", PROG_TMO)):
@@ -446,10 +446,10 @@ class smc_efuse_jtag_otp_data_walk_test_seq(SmcCsrSeq):
         self._chk(
             "CHK-EFUSE-JTAG-WALK",
             "PROGRAM_CTRL %d/%d, READ_CTRL %d/%d, PROGRAM_ADDR %d/%d, READ_ADDR %d/%d, READ_TO "
-            "%d/%d, PROG_TO %d/%d masked match, status idle; PROGRAM_CTRL reserved bit 0x%08x "
-            "read 0 after a write of 1 (0x%08x); final timeouts 0x%08x/0x%08x; STATUS=0x%08x "
-            "after the out-of-range address walks without GO (no address error latched); JTAG "
-            "writes OKAY; reserved bits read %s (LINKED-ISSUE: whether reserved register bits "
+            "%d/%d, PROG_TO %d/%d masked match, status idle; PROGRAM_CTRL RW fields held "
+            "with reserved bit 0x%08x written 1 (read 0x%08x, reserved bit logged); final timeouts "
+            "0x%08x/0x%08x; STATUS=0x%08x after the out-of-range address walks without GO (no "
+            "address error latched); JTAG writes OKAY; reserved bits read %s (LINKED-ISSUE: whether reserved register bits "
             "read 0 and ignore writes); JTAG reads logged %s",
             counts["PROGRAM_CTRL"],
             WALK_COUNTS["PROGRAM_CTRL"],
