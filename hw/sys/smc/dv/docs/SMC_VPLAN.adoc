@@ -22781,7 +22781,7 @@ draws nothing from the seed.
 *Test Coverage*:
 
 * COMPLETION -- the follow-on op must start and complete a write to its own destination `P2_DEST_OP2`, at every swept timing including the 1-cycle-before overlap (`completion_scored=1`).
-* MID-BUSY GLITCH -- while zeroer_busy_o==1 for either operation, axi_clk_enable must stay asserted, at every swept timing (`mid_busy_glitch_scored=1`).
+* MID-BUSY GLITCH -- from the first edge after zeroer_busy_o rises until it falls, for either operation, the gated AXI clock must have a rising edge at every `clk_smc` rise, at every swept timing (`mid_busy_glitch_scored=1`).
 
 *Test Procedure*:
 

@@ -15,9 +15,9 @@ evidence token carries a `*_scored` field per cell naming the verdict it scored:
 * COMPLETION -- the follow-on op must start and complete a write to its own
   destination `P2_DEST_OP2`, at every swept timing including the
   1-cycle-before overlap (`completion_scored=1`).
-* MID-BUSY GLITCH -- while zeroer_busy_o==1 for either operation,
-  axi_clk_enable must stay asserted, at every swept timing
-  (`mid_busy_glitch_scored=1`).
+* MID-BUSY GLITCH -- from the first edge after zeroer_busy_o rises until it
+  falls, for either operation, axi_clk must have a rising edge at every
+  clk_smc_i rise, at every swept timing (`mid_busy_glitch_scored=1`).
 
 A deassert gap STRICTLY BETWEEN the two busy pulses is permitted and logged,
 never scored.
@@ -27,7 +27,7 @@ busy-to-idle boundary: the 3-write DEST_ADDR->SIZE->CTRL_STATUS trigger protocol
 has a multi-cycle turnaround through this frontdoor, so a deassert gap between
 the two busy pulses is inherent at every swept timing regardless of the DUT.
 
-`_p2_race_cell` classifies every deasserted (enable==0) sample as either
+`_p2_race_cell` classifies every clk_smc_i rise without an axi_clk edge as either
 mid-busy (busy==1 at that sample: scored) or an inter-busy gap (busy==0,
 strictly between op1's busy-fall and op2's busy-reassert: logged with start
 cycle, end cycle and duration), independent of the swept timing.
@@ -457,8 +457,8 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
 
         # Mid-busy glitch scope: op1's own busy tail (resume_idx..fall_idx-1)
         # plus, if observed, op2's own busy span from ITS resume sample
-        # (op2_resume_idx..last_busy_idx). A deassert sample here means
-        # axi_clk_enable==0 WHILE zeroer_busy_o==1 (post turn-on) for one of
+        # (op2_resume_idx..last_busy_idx). A miss here means a
+        # clk_smc_i rise without an axi_clk edge WHILE zeroer_busy_o==1 (post turn-on) for one of
         # the two operations -- exactly what CHK-ZEROER-AXICLK-NOGLITCH's
         # scored claim forbids at every swept timing, no carve-out.
         mid_busy_ranges = [range(resume_idx, fall_idx)]
