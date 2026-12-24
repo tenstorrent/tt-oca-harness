@@ -529,6 +529,16 @@ tags = ["cpu", "mem"]
 run_modes = ["smoke"]
 
 [[tests]]
+# Bank 0 returns an uncorrectable word, the uncore resets, and the bank is then
+# written with no read since the reset: cluster_ded must stay low.
+name = "smc_ecc_scratch_write_after_reset_test"
+module = "smc_ecc_scratch_write_after_reset_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci"]
+run_modes = ["smoke"]
+
+[[tests]]
 # The four cores run ecc_load_loop: each stores to and loads a scratchpad word
 # of its own in a loop, so it keeps an I-cache and a dirty D-cache line in use,
 # and publishes its bus error unit in CPU_CTRL scratch registers. Stored cache
