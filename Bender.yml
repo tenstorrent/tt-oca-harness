@@ -260,7 +260,7 @@ vendor_package:
   # the flops caliptra_prim_sparse_fsm_flop instantiates, built on prim_flop.
   - name: caliptra_keyvault
     target_dir: "vendor/chipsalliance/caliptra-rtl/upstream"
-    upstream: { git: "https://github.com/tenstorrent/caliptra-rtl-fork.git", rev: "7c579296aacc72046a3c1878b8da21162b9f9a62" }
+    upstream: { git: "https://github.com/tenstorrent/caliptra-rtl-fork.git", rev: "d5105c61d3cc43706a4d2f4af2d8a1055df06907" }
     include_from_upstream:
       - "LICENSE"
       - "src/keyvault/rtl/kv_macros.svh"
@@ -361,7 +361,7 @@ vendor_package:
 
   - name: i3c-core-caliptra-rtl
     target_dir: "vendor/chipsalliance/i3c-core/upstream/third_party/caliptra-rtl"
-    upstream: { git: "https://github.com/tenstorrent/caliptra-rtl-fork.git", rev: "7c579296aacc72046a3c1878b8da21162b9f9a62" }
+    upstream: { git: "https://github.com/tenstorrent/caliptra-rtl-fork.git", rev: "d5105c61d3cc43706a4d2f4af2d8a1055df06907" }
     include_from_upstream:
       - "LICENSE"
       - "src/axi/rtl/axi_addr.v"
@@ -1061,7 +1061,7 @@ sources:
       # =====================================================================
       # Adams Bridge PQC (ML-DSA-87 / ML-KEM-1024) + Caliptra KV client helpers
       #   vendor/chipsalliance/adams-bridge : chipsalliance/adams-bridge @ e59eba9
-      #   vendor/chipsalliance/caliptra-rtl : caliptra-rtl-fork @ 7c579296 (KV clients only;
+      #   vendor/chipsalliance/caliptra-rtl : caliptra-rtl-fork @ d5105c61 (KV clients only;
       #                               kv.sv vault NOT compiled -- sep_abr_kv_shim replaces it)
       # Defines, deliberately set together here so they can never disagree:
       #   CALIPTRA   - required BY THE VENDORED RTL; gates abr_top's Caliptra
