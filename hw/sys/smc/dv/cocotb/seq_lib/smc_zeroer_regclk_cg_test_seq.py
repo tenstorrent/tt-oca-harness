@@ -28,8 +28,11 @@ from .smc_csr_seq_utils import SmcCsrSeq
 
 # zeroer.adoc (Clock Gating Control) runs reg_clk while cg_enable_i is low, or while the
 # control bus has a transaction in flight and for cg_hysteresis_i idle cycles after it. With
-# a hysteresis of 0 no idle cycle is owed, so an idle clock has no reason to run. The table
-# states levels and no latency: the one-cycle allowance of these checks is a bench bound.
+# a hysteresis of 0 no idle cycle is owed. clk_rst.adoc bounds the stop from the other side:
+# the gate stops the clock once the port has been idle for the programmed hysteresis, so an
+# idle clock has to be off. The checks sample the condition and the clock at every clk_smc_i
+# edge. A condition sampled at edge T shows in the gated clock at edge T+1: the 1 in them is
+# that sampling offset, not an allowance.
 HYST = 0
 IDLE_OBSERVE = 16
 GATE_OFF_TIMEOUT_SMC = 256
@@ -47,7 +50,10 @@ ZEROER_CTRL_DEST_ADDR = _addr.ZEROER_CTRL_DEST_ADDR
 
 # P2 (SMC_CG_P2_003) cells: pending-access-while-gated race sweep.
 P2_LONG_IDLE_CYCLES = 40
-P2_UNGATE_BOUND_SMC = 32
+# zeroer.adoc (Clock Gating Control) runs reg_clk while the control bus has a transaction in
+# flight, so the clock has to be on at the first edge after bus_active rises, whatever the time
+# since the gate closed. The 1 is the sampling offset described above.
+P2_UNGATE_BOUND_SMC = 1
 P2_SERVICE_BOUND_SMC = 128
 # Cell 1 issues its write on the sample that shows reg_clk gated; bus_active
 # then follows after the SYS AXI driver's and the fabric's issue latency, which
@@ -318,8 +324,8 @@ class smc_zeroer_regclk_cg_test_seq(SmcCsrSeq):
             f"the gate boundary"
         )
         assert meas["delta"] <= P2_UNGATE_BOUND_SMC, (
-            f"{label}: reg_clk_enable did not rise within {P2_UNGATE_BOUND_SMC} "
-            f"cycles of the access: delta={meas['delta']}"
+            f"{label}: reg_clk was off on the first edge after bus_active rose: "
+            f"delta={meas['delta']}"
         )
         assert rb == val, f"{label}: write not reflected: wrote {val:#x} read {rb:#x}"
         results[label] = {
@@ -355,8 +361,8 @@ class smc_zeroer_regclk_cg_test_seq(SmcCsrSeq):
         )
         rb = await self.csr_read("P2_ZREG_LONG_RB", ZEROER_CTRL_DEST_ADDR, expected=val, length=8)
         assert meas["delta"] <= P2_UNGATE_BOUND_SMC, (
-            f"{label}: reg_clk_enable did not rise within {P2_UNGATE_BOUND_SMC} "
-            f"cycles of the access: delta={meas['delta']}"
+            f"{label}: reg_clk was off on the first edge after bus_active rose: "
+            f"delta={meas['delta']}"
         )
         assert rb == val, f"{label}: write not reflected: wrote {val:#x} read {rb:#x}"
         results[label] = {
@@ -387,8 +393,8 @@ class smc_zeroer_regclk_cg_test_seq(SmcCsrSeq):
             self.csr_write("P2_ZREG_B2B_A_WR", ZEROER_CTRL_DEST_ADDR, P2_B2B_FIRST_VALUE, length=8)
         )
         assert meas_a["delta"] <= P2_UNGATE_BOUND_SMC, (
-            f"{label}: first (ungating) access did not resume reg_clk within "
-            f"{P2_UNGATE_BOUND_SMC} cycles: delta={meas_a['delta']}"
+            f"{label}: reg_clk was off on the first edge after the first (ungating) access's "
+            f"bus_active rose: delta={meas_a['delta']}"
         )
         meas_b = await self._p2_timed_access(
             self.csr_write("P2_ZREG_B2B_B_WR", ZEROER_CTRL_DEST_ADDR, val_b, length=8)
@@ -407,8 +413,8 @@ class smc_zeroer_regclk_cg_test_seq(SmcCsrSeq):
         # Back-to-back: the LAST write wins, so the readback must equal val_b.
         rb = await self.csr_read("P2_ZREG_B2B_RB", ZEROER_CTRL_DEST_ADDR, expected=val_b, length=8)
         assert meas_b["delta"] <= P2_UNGATE_BOUND_SMC, (
-            f"{label}: second (back-to-back) access did not resume reg_clk "
-            f"within {P2_UNGATE_BOUND_SMC} cycles: delta={meas_b['delta']}"
+            f"{label}: reg_clk was off on the first edge after the second (back-to-back) "
+            f"access's bus_active rose: delta={meas_b['delta']}"
         )
         assert rb == val_b, f"{label}: last write not reflected: wrote {val_b:#x} read {rb:#x}"
         results[label] = {
@@ -598,7 +604,7 @@ class smc_zeroer_regclk_cg_test_seq(SmcCsrSeq):
         ):
             assert hasattr(dut, port), f"missing TB port {port}"
 
-        # ---- S1: idle gate-off within 1 cycle of idle establishment ----
+        # ---- S1: idle gate-off from the first edge after the gate enable rises ----
         cg.log_step("S1", "disable_cg=0, no reg activity, observe reg_clk gates off")
         # Positive control: free-run via disable_cg, then establish idle gating.
         await self._program_cg(zeroer_en=False)
@@ -624,7 +630,7 @@ class smc_zeroer_regclk_cg_test_seq(SmcCsrSeq):
         enable_at, gate_off_lat = await gate_off
         assert cg.sample_bit(dut, "tb_zeroer_cg_en") == 1
         assert gate_off_lat <= 1, (
-            f"reg_clk gate-off not within 1 cycle of tb_zeroer_cg_en rising: latency={gate_off_lat}"
+            f"reg_clk still on at the first edge after tb_zeroer_cg_en rose: latency={gate_off_lat}"
         )
         idle_enabled = await cg.count_enabled_at_smc_rise(
             dut, "tb_zeroer_gated_reg_clk", IDLE_OBSERVE
@@ -648,7 +654,7 @@ class smc_zeroer_regclk_cg_test_seq(SmcCsrSeq):
             "issue AXI4-Lite read to Zeroer DEST_ADDR; observe reg_clk resume",
         )
         delta, enabled_hits, post_resume = await self._measure_access_window()
-        assert delta <= 1, f"reg_clk resume not within 1 cycle of bus_active: delta={delta}"
+        assert delta <= 1, f"reg_clk was off on the first edge after bus_active rose: delta={delta}"
         assert post_resume > 0, "access window empty after resume"
         assert enabled_hits == post_resume, (
             f"reg_clk missing toggles in access window: hits={enabled_hits} "

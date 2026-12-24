@@ -280,9 +280,13 @@ class smc_zeroer_cg_indep_test_seq(SmcCsrSeq):
             "S2 violated axi-idle: zeroer_busy asserted during register access"
         )
         assert state["resume_at"] >= 0, "reg_clk did not resume after access (S2)"
+        # `zeroer.adoc`, clock gating control table: reg_clk "runs while" the control bus has a
+        # transaction in flight. Bus activity and the clock are sampled at every clk_smc_i edge.
+        # Activity sampled at edge T shows in the gated clock at edge T+1: a delta of 1 is the
+        # sampling offset, not an allowance.
         resume_delta = max(0, state["resume_at"] - state["active_at"])
         assert resume_delta <= 1, (
-            f"S2 reg_clk resume not within 1 cycle of bus_active: delta={resume_delta}"
+            f"S2 reg_clk was off on the first edge after bus_active rose: delta={resume_delta}"
         )
         assert state["done"], (
             "TIMEOUT waiting S2 bus_active clear during dual-clock monitor "
