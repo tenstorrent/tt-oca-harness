@@ -155,6 +155,21 @@ SHIM_WORD0 = EFUSE_SHIM_CTRL_WINDOW
 # two apart.
 SHIM_PROBE_XOR = 0x5A5A_0000
 
+# Addresses outside the three windows of the JTAG port. hw/sys/sep/doc/otp_fuse_controller.adoc:
+# sep_efuse_wrapper and smc_efuse_wrapper send the eFuse register page, the supplementary fuse
+# window and the shim CSR window to their targets, "and any other or blocked access answers
+# SLVERR with read data 0xBADCAB1E". Both addresses come from the generated map: the base of
+# another unit, between the eFuse page and the shim window, and the first address past the slot
+# that holds the supplementary fuse window.
+UNMAPPED_ADDRS = (
+    ("BELOW_SHIM", smc_addr("SMC_TOP_SMC_TELEMETRY_RECEIVER_WRAP_BASE_ADDR")),
+    (
+        "ABOVE_SUPPLEMENTARY",
+        smc_addr("SMC_TOP_SMC_EXTERNAL_SUPPLEMENTARY_FUSE_BASE_ADDR")
+        + smc_addr("SMC_TOP_SMC_EXTERNAL_SUPPLEMENTARY_FUSE_SIZE"),
+    ),
+)
+
 
 class _ShimCpuSeq(SmcCsrSeq):
     """One SEP_IN access to shim word 0 for the JTAG shim leg."""
@@ -253,8 +268,9 @@ class smc_efuse_jtag_lc_access_matrix_test(smc_base_test):
         "CHK-EFUSE-JTAG-LC-SIGINT",
         "CHK-EFUSE-JTAG-LC-TEST_DEV",
         "CHK-EFUSE-JTAG-SHIM-ROUTE",
+        "CHK-EFUSE-JTAG-UNMAPPED-ERR",
     )
-    min_evidence = 10
+    min_evidence = 11
 
     auto_protocol_vip = False
 
@@ -342,6 +358,7 @@ class smc_efuse_jtag_lc_access_matrix_test(smc_base_test):
         )
         # After the coverage gate falls, so the lifecycle covergroup samples only the matrix.
         await self._shim_leg()
+        await self._unmapped_leg()
 
         # Anti-vacuity gate. The AXI response code is the discriminator, and
         # this requires it to have taken BOTH values on the same address in the
@@ -489,6 +506,24 @@ class smc_efuse_jtag_lc_access_matrix_test(smc_base_test):
             base,
             probe,
             base,
+        )
+
+    async def _unmapped_leg(self) -> None:
+        """JTAG reads outside the page, supplementary and shim windows in TEST_DEV."""
+        for name, addr in UNMAPPED_ADDRS:
+            self.checks += 1
+            rdata, code = await self._read(addr)
+            assert code == RESP_SLVERR and rdata == BLOCK_SIGNATURE, (
+                f"JTAG read of unmapped {name} @0x{addr:08x} in TEST_DEV: resp={code} rdata="
+                f"{'none' if rdata is None else f'0x{rdata:08x}'}, expected SLVERR with "
+                f"0x{BLOCK_SIGNATURE:08x} (otp_fuse_controller.adoc)"
+            )
+        self.chk_seen.add("CHK-EFUSE-JTAG-UNMAPPED-ERR")
+        cocotb.log.info(
+            "CHK-EFUSE-JTAG-UNMAPPED-ERR: in TEST_DEV, JTAG reads of %s, outside the eFuse page, "
+            "the supplementary fuse window and the shim window, answered SLVERR with 0x%08x",
+            ", ".join(f"{name}@0x{addr:08x}" for name, addr in UNMAPPED_ADDRS),
+            BLOCK_SIGNATURE,
         )
 
     def _resolve_lc_probe(self):

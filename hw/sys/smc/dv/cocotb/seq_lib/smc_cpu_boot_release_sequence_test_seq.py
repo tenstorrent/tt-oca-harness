@@ -24,7 +24,7 @@ _CHK_ORDER = (
     "CHK-FUSE-HELD-WITHOUT-EXT-BOOT",
     "CHK-FUSE-RELEASE-BOTH-TERMS",
     "CHK-INIT-MEM-DONE-BYPASS",
-    "CHK-INIT-ZEROFILL-BYPASS-STATES",
+    "CHK-INIT-ZEROFILL-BYPASS-NO-WRITES",
     "CHK-COLD-SELF-ISOLATE-HELD",
     "CHK-COLD-SELF-ISOLATE-RELEASE",
     "CHK-COLD-SELF-ISOLATE-FOUR-CYCLES",
@@ -36,7 +36,7 @@ _CHK_STEP = {
     "CHK-FUSE-RELEASE-BOTH-TERMS": "S4",
     "CHK-FUSE-EXT-BOOT-MID-SENSE": "S7",
     "CHK-INIT-MEM-DONE-BYPASS": "S5",
-    "CHK-INIT-ZEROFILL-BYPASS-STATES": "S5",
+    "CHK-INIT-ZEROFILL-BYPASS-NO-WRITES": "S5",
     "CHK-COLD-SELF-ISOLATE-HELD": "S6",
     "CHK-COLD-SELF-ISOLATE-RELEASE": "S6",
     "CHK-COLD-SELF-ISOLATE-FOUR-CYCLES": "S6",
@@ -53,7 +53,7 @@ _ISOLATE_BOUND_CYCLES = 2_000
 # cycles after SRAM initialization completes and the uncore is out of reset". The probes
 # of the terms and the isolate are sampled on the same rise, so the count is the four.
 _ISOLATE_RELEASE_RISES = 4
-(_RST, _SENSE, _FRST, _WARM, _EXT, _CORES, _UNC, _INIT, _ISO, _REQ, _TILES, _ZERO) = range(12)
+(_RST, _SENSE, _FRST, _WARM, _EXT, _CORES, _UNC, _INIT, _ISO, _REQ, _TILES, _ZERO, _SWR) = range(13)
 _PROBES = (
     "rst_primary_smc_clk_no",
     "tb_fuse_sense_done",
@@ -67,20 +67,14 @@ _PROBES = (
     "tb_cpu_isolate_req",
     "tb_cpu_tile_resets_n",
     "tb_cpu_mem_zero_state",
+    "tb_cpu_scratch_write_count",
 )
-# cpu.adoc, "Reset and Boot": smc_disable_sram_auto_init_i "bypasses" the zero-fill. The
-# bench ties it to 1, so the zero-fill state machine (dfd.adoc debug-bus lane 9 [5:3]) goes
-# from the state its reset leaves it in to the state that reports completion and never
-# enters the state that writes zeros: it takes exactly two values from the cold reset to
-# init-done, and changes once after the reset takes it. clk_rst.adoc, "Reset Architecture": the
-# fuse reset holds the zero-fill. tb_fuse_reset_n is smc_fuse_reset_n_delayed_o, "16
-# clk_smc_i pipeline stages after the fuse reset" (port_table.adoc), so the fuse reset itself
-# is asserted from 16 edges before the start of a tb_fuse_reset_n low run to 16 edges before
-# its end. The window starts at the first edge of the last low run before init-done, which a
-# run longer than the delay places inside the reset. The encodings are not documented, so
-# the check counts values and changes, not codes.
-_ZERO_BYPASS_VALUES = 2
-_FUSE_RST_DELAY = 16
+# cpu.adoc, "Reset and Boot": the zero-fill sequencer "writes zeros across the scratchpad banks"
+# and smc_disable_sram_auto_init_i "bypasses this operation". The bench ties that input to 1, so
+# the scratch banks take no write before init-done. tb_cpu_scratch_write_count counts the clocks on
+# which a scratch macro request carries a write; the primary reset clears it.
+# The zero-fill state (dfd.adoc, debug-bus lane 9 [5:3]) is logged and not compared: no document
+# gives the states a bypassed zero-fill passes through.
 
 
 class smc_cpu_boot_release_sequence_test_seq(SmcResetSeqBase):
@@ -311,47 +305,31 @@ class smc_cpu_boot_release_sequence_test_seq(SmcResetSeqBase):
         tile_first = up[0]
         core_rel = next(i for i in range(a_cold, len(rec)) if rec[i][_CORES] == self._core_full)
         unc_rel = next(i for i in range(a_cold, len(rec)) if rec[i][_UNC] == self._unc_full)
-        # The zero-fill state from the first edge of the last fuse-reset low run to two edges
-        # past init-done.
-        frst = [i for i in range(a_cold, init_first) if rec[i][_FRST] == 0]
-        assert frst, (
-            f"tb_fuse_reset_n never read 0 between the cold reset assert (edge {a_cold}) and "
-            f"init-done (edge {init_first}): no zero-fill reset in the record"
+        zero = [t[_ZERO] for t in rec[a_cold : init_first + 2]]
+        cocotb.log.info(
+            "OBS-INIT-ZEROFILL-STATES: zero-fill state (tb_cpu_mem_zero_state) from the cold reset "
+            "assert (edge %d) to one edge after init-done (edge %d), (edge, value) at each change: "
+            "%s; not compared",
+            a_cold,
+            init_first,
+            [(a_cold + k, hex(v)) for k, v in enumerate(zero) if k == 0 or v != zero[k - 1]],
         )
-        z0 = frst[-1]
-        while z0 - 1 >= a_cold and rec[z0 - 1][_FRST] == 0:
-            z0 -= 1
-        run = frst[-1] - z0 + 1
-        assert run > _FUSE_RST_DELAY, (
-            f"tb_fuse_reset_n low run at edges {z0}..{frst[-1]} is {run} edges, not longer than "
-            f"its {_FUSE_RST_DELAY}-stage delay: its first edge is not inside the fuse reset"
-        )
-        zero = [t[_ZERO] for t in rec[z0 : init_first + 2]]
-        values = sorted(set(zero))
-        reset_code = zero[0]
-        held = next((z0 + k for k, v in enumerate(zero) if v != reset_code), None)
-        changes = sum(1 for a, b in zip(zero, zero[1:]) if a != b)
-        steps = [(z0 + k, hex(v)) for k, v in enumerate(zero) if k == 0 or v != zero[k - 1]]
-        assert len(values) == _ZERO_BYPASS_VALUES and changes == 1, (
-            f"zero-fill state took {len(values)} values {[hex(v) for v in values]} with "
-            f"{changes} changes from the first edge {z0} of the last tb_fuse_reset_n low run "
-            f"to init-done (edge {init_first}); a bypassed zero-fill goes from its reset state "
-            f"to its done state once, {_ZERO_BYPASS_VALUES} values; (edge, value) at each "
-            f"change: {steps}"
+        # A write on the edge before init-done shows in the count at init-done.
+        writes = [(i, rec[i][_SWR]) for i in range(rel, init_first + 1) if rec[i][_SWR] != 0]
+        assert init_first > rel and not writes, (
+            f"scratch write count not 0 between the cold reset release (edge {rel}) and init-done "
+            f"(edge {init_first}) with smc_disable_sram_auto_init_i at 1: first (edge, count) "
+            f"{writes[:1]}, last {writes[-1:]}; cpu.adoc: the input bypasses the zero-fill"
         )
         self._done("S5")
         self._stash(
-            "CHK-INIT-ZEROFILL-BYPASS-STATES",
-            "zero-fill state (tb_cpu_mem_zero_state) took %d values %s from the first edge of the "
-            "last tb_fuse_reset_n low run %d to init-done (edge %d): its reset value 0x%x, then "
-            "0x%x from edge %d with no other value (bypass, cpu.adoc)",
-            len(values),
-            [f"0x{v:x}" for v in values],
-            z0,
+            "CHK-INIT-ZEROFILL-BYPASS-NO-WRITES",
+            "the scratch banks took no write (tb_cpu_scratch_write_count 0) on all %d recorded "
+            "edges from the cold reset release (edge %d) to init-done (edge %d) with "
+            "smc_disable_sram_auto_init_i held 1 by the bench (bypass, cpu.adoc)",
+            init_first + 1 - rel,
+            rel,
             init_first,
-            reset_code,
-            rec[held][_ZERO],
-            held,
         )
         self._stash(
             "CHK-INIT-MEM-DONE-BYPASS",

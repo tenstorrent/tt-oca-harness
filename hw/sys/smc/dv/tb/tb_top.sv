@@ -779,8 +779,8 @@ module smc_uvm_top
                                  !u_dut.u_smc.core2pad_o[I2c1SdaPad];
     assign tb_i2c1_scl = !(tb_i2c1_scl_pad_low || tb_i2c1_scl_ext_low);
     assign tb_i2c1_sda = !(tb_i2c1_sda_pad_low || tb_i2c1_sda_ext_low);
-    // SMBus sideband open-drain resolve: wrap *_no is 0 while that controller
-    // asserts the open-drain line.
+    // SMBus sideband open-drain resolve. SMBALERT# only: wrap *_no is 0 while that
+    // controller asserts the open-drain line. SMBSUS# is taken from the pads, below.
     logic tb_i2c0_smbalert_dut_low;
     logic tb_i2c1_smbalert_dut_low;
     logic tb_i2c2_smbalert_dut_low;

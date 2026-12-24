@@ -27392,7 +27392,7 @@ time 0 and the sequence driving it to 0 and back to 1; a passive sampler of thes
 `~tb_hold_ext_boot`: stimulus, not a DUT probe; the sequence samples `1 - tb_hold_ext_boot`), `tb_cpu_core_resets_n` (all core
 bits), `tb_cpu_tile_resets_n` (the per-core resets inside `u_smc_cpu`, after the AND with zero-fill
 completion), `tb_cpu_uncore_reset_n`, `smc_init_mem_done_o`, `tb_cpu_mem_zero_state` (the scratch
-zero-fill state), `tb_cpu_cluster_isolate` and `tb_cpu_isolate_req`; `smc_disable_sram_auto_init_i` is held 1 by the bench. No AXI VIP and no
+zero-fill state), `tb_cpu_scratch_write_count` (clocks with a write on a scratch macro request), `tb_cpu_cluster_isolate` and `tb_cpu_isolate_req`; `smc_disable_sram_auto_init_i` is held 1 by the bench. No AXI VIP and no
 firmware image.
 
 *Run mode*: one testlist entry in `testlists/cpu.toml`; groups `all`, `hosted`; `run_modes` `smoke`;
@@ -27444,9 +27444,9 @@ draws nothing from the seed.
   read fully released.
 . Wait for `smc_init_mem_done_o` to read 1 (bound 20000 cycles from the first cold reset assert);
   require it to read 1 on every recorded edge on which a bit of `tb_cpu_tile_resets_n` reads 1, and
-  require at least one such edge. From the first edge of the last `tb_fuse_reset_n` low run before
-  init-done to two edges after init-done, require `tb_cpu_mem_zero_state` to take exactly two values
-  with one change.
+  require at least one such edge. Require `tb_cpu_scratch_write_count` 0 on every
+  edge from the cold reset release to init-done. Log each change of `tb_cpu_mem_zero_state` as
+  `OBS-INIT-ZEROFILL-STATES`.
 . Require `tb_cpu_cluster_isolate` 1 at the first edge after `rst_primary_smc_clk_no` released and
   on every edge until it falls (bound 2000 cycles); require the fall after the latest of init-done,
   core release and uncore release.
@@ -27477,14 +27477,10 @@ draws nothing from the seed.
 |`CHK-INIT-MEM-DONE-BYPASS` |`smc_init_mem_done_o` must read 1 on every recorded edge on which a tile
   reset (`tb_cpu_tile_resets_n`) reads 1, with initialization bypassed; the first edge it reads 1 and
   the number of edges a wrapper CPU reset output led it are printed.
-|`CHK-INIT-ZEROFILL-BYPASS-STATES` |From the first edge of the last `tb_fuse_reset_n` low run
-  before init-done to two edges after init-done, the scratch zero-fill state (`tb_cpu_mem_zero_state`) must take exactly two values with
-  one change: with `smc_disable_sram_auto_init_i` set the zero-fill is bypassed (`cpu.adoc`, Reset
-  and Boot), and the fuse reset resets it (`clk_rst.adoc`, Reset Architecture), so it goes from its
-  reset state straight to done. `tb_fuse_reset_n` is `smc_fuse_reset_n_delayed_o`, 16 `clk_smc_i`
-  stages after the fuse reset (`port_table.adoc`), so a low run longer than 16 edges, which the
-  leaf requires, starts inside the fuse reset. The encodings are not documented, so the check counts values and
-  changes; a pass through a busy state gives three.
+|`CHK-INIT-ZEROFILL-BYPASS-NO-WRITES` |With `smc_disable_sram_auto_init_i` at 1 the scratch banks
+  take no write from the cold reset release to init-done: `tb_cpu_scratch_write_count` must read 0 on
+  every recorded edge of that window. The zero-fill sequencer "writes zeros across the scratchpad
+  banks" and the input "bypasses this operation" (`cpu.adoc`, Reset and Boot).
 |`CHK-COLD-SELF-ISOLATE-HELD` |`tb_cpu_cluster_isolate` must read 1 from the first edge after the
   primary reset releases until it falls; the `tb_cpu_isolate_req` values around the fall are
   printed.
@@ -27510,7 +27506,9 @@ the mid-sense release are measured and printed and not compared, because the spe
 state the values. The levels of
 `tb_fuse_reset_n` and `tb_rst_warm_smc_clk_n` in the hold window, the first edge on which
 `smc_init_mem_done_o` reads 1 and the `tb_cpu_isolate_req` values around the isolate fall are
-printed.
+printed. The zero-fill state is logged and not compared: no document gives the states a bypassed
+zero-fill passes through, so a sequencer that enters its busy state for a cycle without writing is
+not rejected.
 
 '''''
 
@@ -32373,14 +32371,17 @@ Run the body of `cocotb/tests/smc_efuse_jtag_lc_access_matrix_test.py`; the test
 |`CHK-EFUSE-JTAG-LC-RMA_SOP_ALT` |Named compare in `smc_efuse_jtag_lc_access_matrix_test.py` at the drawn image position, operation order and non-identity register; the run fails if it mismatches
 |`CHK-EFUSE-JTAG-LC-SIGINT` |Named compare in `smc_efuse_jtag_lc_access_matrix_test.py` at the drawn image position, operation order and non-identity register; the run fails if it mismatches
 |`CHK-EFUSE-JTAG-LC-TEST_DEV` |Named compare in `smc_efuse_jtag_lc_access_matrix_test.py` at the drawn image position, operation order and non-identity register; the run fails if it mismatches
-|`CHK-EFUSE-JTAG-SHIM-ROUTE` |After the matrix, in TEST_DEV: the wrapper merges its shim crossbar port with JTAG accesses to the shim window (`hw/ip/efuse/doc/interface.adoc`, Fuse Bank Control Interface). A JTAG read of shim word 0 (`EFUSE_SHIM_CTRL_WINDOW`) must equal the CPU read of the same word; a JTAG write of that value XOR `0x5A5A0000` must read back over JTAG and over the CPU; the value is then restored over JTAG. A shim access routed to the register block or to the error slave fails it. Unmapped addresses are not read: their response is not documented
+|`CHK-EFUSE-JTAG-SHIM-ROUTE` |After the matrix, in TEST_DEV: the wrapper merges its shim crossbar port with JTAG accesses to the shim window (`hw/ip/efuse/doc/interface.adoc`, Fuse Bank Control Interface). A JTAG read of shim word 0 (`EFUSE_SHIM_CTRL_WINDOW`) must equal the CPU read of the same word; a JTAG write of that value XOR `0x5A5A0000` must read back over JTAG and over the CPU; the value is then restored over JTAG. A shim access routed to the register block or to the error slave fails it
+|`CHK-EFUSE-JTAG-UNMAPPED-ERR` |After the shim step, in TEST_DEV: a JTAG read of the telemetry receiver base, between the eFuse page and the shim window, and one of the first address past the supplementary fuse slot, both from the generated map, must answer SLVERR with `0xBADCAB1E` (`hw/sys/sep/doc/otp_fuse_controller.adoc`: "any other or blocked access answers SLVERR with read data `0xBADCAB1E`"). An unmapped read routed to the shim answers OKAY and fails it
 |===
 
 
-*Pass Criteria*: `CHK-EFUSE-JTAG-SHIM-ROUTE`, `CHK-EFUSE-JTAG-LC-INVALID`, `CHK-EFUSE-JTAG-LC-PROD`, `CHK-EFUSE-JTAG-LC-PROD_END`, `CHK-EFUSE-JTAG-LC-RMA_CHIPLET`, `CHK-EFUSE-JTAG-LC-RMA_CHIPLET_ALT`, `CHK-EFUSE-JTAG-LC-RMA_SOP`, `CHK-EFUSE-JTAG-LC-RMA_SOP_ALT`, `CHK-EFUSE-JTAG-LC-SIGINT`, `CHK-EFUSE-JTAG-LC-TEST_DEV` hold after their compares. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `CHK-EFUSE-JTAG-SHIM-ROUTE`, `CHK-EFUSE-JTAG-UNMAPPED-ERR`, `CHK-EFUSE-JTAG-LC-INVALID`, `CHK-EFUSE-JTAG-LC-PROD`, `CHK-EFUSE-JTAG-LC-PROD_END`, `CHK-EFUSE-JTAG-LC-RMA_CHIPLET`, `CHK-EFUSE-JTAG-LC-RMA_CHIPLET_ALT`, `CHK-EFUSE-JTAG-LC-RMA_SOP`, `CHK-EFUSE-JTAG-LC-RMA_SOP_ALT`, `CHK-EFUSE-JTAG-LC-SIGINT`, `CHK-EFUSE-JTAG-LC-TEST_DEV` hold after their compares. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: one INVALID code is driven per seed, so a regression of 3 seeds drives at most
-three of the nine; the other listed encodings are driven in every run.
+three of the nine; the other listed encodings are driven in every run. An unmapped JTAG read that is
+routed to the eFuse controller is not told from the error slave: the controller's own decode answers
+SLVERR with `0xBADCAB1E` too. Only reads go to unmapped addresses.
 '''''
 
 [[sec-091-smc_efuse_jtag_lc_negative_test]]

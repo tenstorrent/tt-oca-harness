@@ -25,7 +25,7 @@ class smc_cpu_boot_release_sequence_test(smc_base_test):
         "CHK-FUSE-HELD-WITHOUT-EXT-BOOT",
         "CHK-FUSE-RELEASE-BOTH-TERMS",
         "CHK-INIT-MEM-DONE-BYPASS",
-        "CHK-INIT-ZEROFILL-BYPASS-STATES",
+        "CHK-INIT-ZEROFILL-BYPASS-NO-WRITES",
         "CHK-NONVAC",
     )
     min_evidence = 10
