@@ -25,8 +25,9 @@ from .smc_csr_seq_utils import SmcCsrSeq
 # The DMA gate measured here is the activity/hysteresis gate of the request manager
 # and backend, with a 6-bit input (`hw/sys/smc/doc/dma.adoc`, `CG_HYSTERESIS_W`).
 # `clk_rst.adoc` says of "most gates in `u_smc_base`" that each stops its clock "once the
-# port has been idle for the programmed hysteresis". It does not name the DMA gate and no
-# hand-written document gives an exact number of idle cycles for it, so the measured number
+# port has been idle for the programmed hysteresis", and of the clock-gating controls of the
+# blocks: "DMA uses a six-bit hysteresis input and bus-aware wakeup". No hand-written
+# document gives an exact number of idle cycles for the DMA gate, so the measured number
 # may differ from the programmed one by one cycle; both are in the WINDOW line. Read from
 # the same sentence, the clock runs without a gap until it stops and stops once.
 # `cg.DmaActivityWatch` checks the activity input of the gate, the reference of the measure.
@@ -273,10 +274,15 @@ class smc_clk_multi_window_test_seq(SmcCsrSeq):
         tail = cg.idle_tail(samples)
         delay = max((n for n, edge in enumerate(tail, 1) if edge), default=0)
 
-        # The clock stays stopped for IDLE_OBSERVE more rises.
+        # The clock stays stopped for IDLE_OBSERVE more rises, and it is stopped at 0: a clock
+        # that is parked at 1 has no edge either.
         (post,) = await cg.count_edges_at_smc_rise(dut, ("tb_dma_gated_clk",), IDLE_OBSERVE)
         assert post == 0, (
             f"gated clock runs again after idle: {post} edges in {IDLE_OBSERVE} clk_smc_i rises"
+        )
+        high = await cg.count_enabled_at_smc_rise(dut, "tb_dma_gated_clk", IDLE_OBSERVE)
+        assert high == 0, (
+            f"gated clock is high at {high} of {IDLE_OBSERVE} clk_smc_i rises while it is stopped"
         )
 
         # The first idle cycle is the first clk_smc_i rise that samples the activity input of
@@ -408,7 +414,7 @@ class smc_clk_multi_window_test_seq(SmcCsrSeq):
             "CHK-HYST-WINDOW",
             "CHK-HYST-WINDOW: in every window the gated clock ran without a gap for the programmed "
             "number of idle cycles, within one, after activity ended, and the delay grows from the "
-            "low to the middle to the high value: (hyst, delay)="
+            "low to the middle to the high value, and it is stopped at 0 after each: (hyst, delay)="
             f"{scale} extras={extras} seed={seed} "
             f"cells={','.join(self.required_cells_hit)}",
         )

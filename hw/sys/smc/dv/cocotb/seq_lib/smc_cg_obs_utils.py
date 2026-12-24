@@ -310,18 +310,21 @@ class DmaActivityWatch:
       activity/hysteresis gate" and that "Clock gating does not abort transfers". Read here as: the
       net is 1 while a backend is busy (``tb_dma_backend_busy``).
     * Idle: ``clk_rst.adoc`` says that "Most gates in ``u_smc_base`` are activity-based" and that
-      each stops its clock "once the port has been idle for the programmed hysteresis". It does not
-      name the DMA gate. Read here as: the net is 0 while the backend and the frontend
-      (``tb_dma_frontend_busy``) are idle and no AXI control command is in flight
-      (``tb_dma_frontend_wakeup``).
+      each stops its clock "once the port has been idle for the programmed hysteresis". It gives
+      the DMA as the example of a block with "activity detection and hysteresis controls": "DMA
+      uses a six-bit hysteresis input and bus-aware wakeup". Read here as: the net is 0 while the
+      backend and the frontend (``tb_dma_frontend_busy``) are idle and no AXI control command is
+      in flight (``tb_dma_frontend_wakeup``).
 
     No document gives a time for either, so the first ``MARGIN`` rises of every busy and every idle
     phase are not graded; how many of them differ is logged. Rises with only the frontend busy or
     only a control command in flight are logged and not graded: no document says that they are
     activity of this gate.
 
-    Limit: the backend and wakeup signals are the inputs of the net. One that is itself wrong moves
-    both sides and is not seen here.
+    Limits: the backend and wakeup signals are the inputs of the net. One that is itself wrong moves
+    both sides and is not seen here, and a net that is late by up to ``MARGIN`` rises passes. A
+    design that stops the backend clock while a transfer is stalled for long would fail the busy
+    side, although no document forbids it in so many words.
     """
 
     PARTS = ("tb_dma_frontend_wakeup", "tb_dma_frontend_busy", "tb_dma_backend_busy")

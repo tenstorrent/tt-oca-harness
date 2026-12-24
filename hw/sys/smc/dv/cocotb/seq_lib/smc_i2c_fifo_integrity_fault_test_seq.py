@@ -30,13 +30,22 @@ the fault is real, on the controller TX (FMT) FIFO of I2C0:
   persists; enabling the controller pops
   the entry (the byte goes out with START and STOP and `NAKOK`, so the
   unanswered address ends the transfer) and the error must fall with it.
-* **Pointer.** With the FIFO empty, one bit of the redundant copy of the
-  write pointer is flipped. The error must rise with the FIFO empty, hold,
-  and fall on `FIFO_CTRL.FMTRST`, after which the copy must read what it read
-  before the flip. The status bit
+* **Pointer.** With the FIFO empty, one bit of the secondary copy of the
+  write pointer (`prim_count` keeps two copies whose sum is constant) is
+  flipped off its reset value. The error must rise with the FIFO empty, hold,
+  and fall on `FIFO_CTRL.FMTRST`, which reloads both copies. The status bit
   must be set under the pointer fault with the FIFO empty, and a W1C while
   the fault persists must leave it set: the field reports the pointer
   mismatch and holds until the FIFO reset.
+
+The pointer copy follows the header of the vendored OpenTitan `prim_count.sv`
+(lines 7 to 14): "The sum of both counters must remain constant and equal to
+2**Width-1 or otherwise an err_o will be asserted", and a clear returns the
+primary counter to its reset value, 0 here, and the secondary to match. So the
+secondary copy of a cleared pointer is all ones. That the FIFO pointers are
+`prim_count` instances is a reading: no hand-written document states it.
+`hw/ip/i2c/doc/index.adoc`: "The pointer error holds until the FIFO is cleared
+or reset".
 
 Tokens `CHK-I2C-FIFO-INTG-REAL` (the output, the RAS bit, the interrupt line
 and the clearing) and `CHK-I2C-FIFO-INTG-STATUS` (the status bit after a W1C
@@ -115,8 +124,8 @@ INTR_ALL = 0xFFFF_FFFF
 ABSENT_ADDR = 0x51
 FMT_ENTRY = (ABSENT_ADDR << 1) | I2C_FDATA_START | I2C_FDATA_STOP | FDATA_NAKOK
 
-# Bench fault targets: the controller TX (FMT) FIFO entry array of I2C0 and
-# the redundant copy of its write pointer.
+# The controller TX (FMT) FIFO of I2C0 and the secondary copy of its write
+# pointer.
 _I2C0_CORE = f"{SMC_PERIPH}.u_i2c_wrap.gen_i2cs[0].u_i2c.u_i2c_core"
 FMT_FIFO_STORAGE = f"{_I2C0_CORE}.u_controller_tx_fifo.gen_normal_fifo.storage"
 FMT_FIFO_WPTR_COPY = (
@@ -317,22 +326,29 @@ class smc_i2c_fifo_integrity_fault_test_seq(SmcCsrSeq):
 
     async def _pointer_leg(self) -> None:
         label = "POINTER"
-        # The FIFO is cleared here and again after the fault, so the copy must
-        # read the same value after the second clear as before the flip.
+        # The reset reloads both pointer copies (the primary to zero, the
+        # secondary to all ones, their sum constant), so the flip below lands
+        # off the reset value and the restore compare after the second reset
+        # can fail.
         await self.csr_write(f"{label}_FMTRST_PRE", I2C0_FIFO_CTRL, I2C_FIFO_CTRL_FMTRST)
         await self._quiet_baseline(label)
         level = await self._fmtlvl(f"{label}_EMPTY")
         assert level == 0, f"{label}: HOST_FIFO_STATUS.FMTLVL={level}, the FMT FIFO is not empty"
 
         wptr_copy = hier(FMT_FIFO_WPTR_COPY)
-        before, after = await flip_bit(wptr_copy, 0, f"{label}: redundant write-pointer copy")
+        all_ones = (1 << len(wptr_copy)) - 1
+        before, after = await flip_bit(wptr_copy, 0, f"{label}: secondary write-pointer copy")
+        assert before == all_ones and after != all_ones, (
+            f"{label}: secondary pointer copy 0x{before:x} -> 0x{after:x}, expected the flip to "
+            f"leave its reset value 0x{all_ones:x}"
+        )
 
         await wait_level(self._intg0, 1, _ERR_BOUND, f"{label}: tb_i2c_intg_err[0]")
         await wait_level(self._ras, 1, _ERR_BOUND, f"{label}: tb_ras_i2c_intg_err")
         self.ras_pointer_fault = self._ras()
         await hold_level(self._ras, 1, _HOLD, f"{label}: tb_ras_i2c_intg_err holding")
         cocotb.log.info(
-            "CHK-I2C-FIFO-INTG-REAL: pointer: one bit of the redundant write-pointer copy "
+            "CHK-I2C-FIFO-INTG-REAL: pointer: one bit of the secondary write-pointer copy "
             "flipped at %s (0x%x -> 0x%x) with the FIFO empty; tb_i2c_intg_err[0]=1 and "
             "tb_ras_i2c_intg_err=1, held for %d clk_periph cycles",
             FMT_FIFO_WPTR_COPY,
@@ -366,18 +382,18 @@ class smc_i2c_fifo_integrity_fault_test_seq(SmcCsrSeq):
         await wait_level(self._ras, 0, _ERR_BOUND, f"{label}: tb_ras_i2c_intg_err after FMTRST")
         self.ras_after_fmtrst = self._ras()
         restored = read_int(wptr_copy)
-        assert restored == before, (
-            f"{label}: redundant pointer copy reads 0x{restored:x} after FIFO_CTRL.FMTRST, but "
-            f"0x{before:x} after the same clear before the fault"
+        assert restored == all_ones, (
+            f"{label}: secondary pointer copy reads 0x{restored:x} after FIFO_CTRL.FMTRST, "
+            f"expected its reset value 0x{all_ones:x}"
         )
         await self.csr_write(f"{label}_W1C", I2C0_INTR_STATE, INTR_CONTROLLER_TX_FIFO_ERROR)
         bit = await self._status_bit(f"{label}_CLEARED")
         assert bit == 0, f"{label}: INTR_STATE.CONTROLLER_TX_FIFO_ERROR re-set after FMTRST"
         await hold_level(self._ras, 0, _HOLD, f"{label}: tb_ras_i2c_intg_err after FMTRST")
         cocotb.log.info(
-            "CHK-I2C-FIFO-INTG-REAL: pointer clear: FIFO_CTRL.FMTRST returned the pointer copy "
-            "to its value before the flip, 0x%x, tb_i2c_intg_err[0]=0, tb_ras_i2c_intg_err=0 and a "
-            "W1C leaves the status bit clear: the pointer error holds until the FIFO is cleared",
+            "CHK-I2C-FIFO-INTG-REAL: pointer clear: FIFO_CTRL.FMTRST restored the pointer copy "
+            "to 0x%x, tb_i2c_intg_err[0]=0, tb_ras_i2c_intg_err=0 and a W1C leaves the status "
+            "bit clear: the pointer error holds until the FIFO is cleared",
             restored,
         )
 

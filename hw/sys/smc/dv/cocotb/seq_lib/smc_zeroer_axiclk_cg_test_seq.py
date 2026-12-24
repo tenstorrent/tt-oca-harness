@@ -162,24 +162,25 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
         """
         return int(self._dut().tb_output_axi_last_addr.value)
 
-    async def _edges_after_enable(self) -> tuple[int, int]:
-        """Raise tb_zeroer_cg_en on an idle zeroer; return (axi_clk edges, rises) from then on.
+    async def _clock_after_enable(self) -> tuple[int, int, int]:
+        """Raise tb_zeroer_cg_en on an idle zeroer; return (axi_clk edges, rises, high samples).
 
         The recording starts before the enable write and ends IDLE_OBSERVE rises after its
         readback, so no edge in between goes unseen. axi_clk has to run at every rise before
-        the enable.
+        the enable. The last IDLE_OBSERVE rises also sample the level of the clock, since a
+        clock that is parked at 1 has no edge.
         """
         dut = self._dut()
         meter = cg.GatedClockMeter(dut, "tb_zeroer_gated_axi_clk", "tb_zeroer_cg_en")
         await self._program_cg(zeroer_en=True)
-        await ClockCycles(dut.clk_smc_i, IDLE_OBSERVE)
+        high = await cg.count_enabled_at_smc_rise(dut, "tb_zeroer_gated_axi_clk", IDLE_OBSERVE)
         assert cg.sample_bit(dut, "tb_zeroer_busy") == 0
         before, after = cg.split_at_enable(await meter.finish(), "tb_zeroer_cg_en")
         assert all(before), (
             f"axi_clk has {sum(before)} edges in the {len(before)} clk_smc_i rises before the "
             f"gate enable, expected one at each"
         )
-        return sum(after), len(after)
+        return sum(after), len(after), high
 
     async def _wait_zeroer_idle(self) -> None:
         dut = self._dut()
@@ -742,16 +743,20 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
         (free,) = await cg.count_edges_at_smc_rise(dut, ("tb_zeroer_gated_axi_clk",), 4)
         assert free == 4, f"axi_clk not free-running under disable_cg: {free}"
         assert cg.sample_bit(dut, "tb_zeroer_busy") == 0
-        idle_enabled, idle_rises = await self._edges_after_enable()
+        idle_enabled, idle_rises, idle_high = await self._clock_after_enable()
         assert idle_enabled == 0, (
             f"axi_clk gave {idle_enabled} edges in the {idle_rises} clk_smc_i rises after "
             f"tb_zeroer_cg_en rose on an idle zeroer, expected none"
+        )
+        assert idle_high == 0, (
+            f"axi_clk is high at {idle_high} of {IDLE_OBSERVE} clk_smc_i rises while it is stopped"
         )
         cg.emit_chk(
             self.chk_seen,
             "CHK-ZAXI-GATE-OFF-IDLE",
             f"CHK-ZAXI-GATE-OFF-IDLE: edges_after_enable={idle_enabled} "
-            f"rises_after_enable={idle_rises} origin=tb_zeroer_cg_en_rise",
+            f"rises_after_enable={idle_rises} high_samples={idle_high}/{IDLE_OBSERVE} "
+            f"origin=tb_zeroer_cg_en_rise",
         )
         cg.mark_fence(self.fence, "idle-gate-off-observed")
 
@@ -887,7 +892,11 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
         assert cg.sample_bit(dut, "tb_zeroer_cg_en") == 0
         assert cg.sample_bit(dut, "tb_zeroer_busy") == 0
         # Same window as S1: from the enable's own rising edge on.
-        post_reset_idle_enabled, post_reset_rises = await self._edges_after_enable()
+        (
+            post_reset_idle_enabled,
+            post_reset_rises,
+            post_reset_high,
+        ) = await self._clock_after_enable()
         cg.mark_fence(self.fence, "post-reset-regate-observed")
 
         # `assert_fence_progress` requires strictly increasing simulation
@@ -914,6 +923,10 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
             f"release with the Zeroer idle and zeroer_cg_en=1, "
             f"post_reset_idle_enabled={post_reset_idle_enabled}/{post_reset_rises}"
         )
+        assert post_reset_high == 0, (
+            f"after the reset axi_clk is high at {post_reset_high} of {IDLE_OBSERVE} clk_smc_i "
+            f"rises while it is stopped"
+        )
         # `idle_enabled == 0` restates S1's assert, `disable_cg_enabled ==
         # IDLE_OBSERVE` restates S3's, and `enabled_hits == post_resume_cycles`
         # restates S2's; the token below carries these measured contrasts.
@@ -934,7 +947,8 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
             "< post-reset-regate-observed@{}ns < PASS "
             "idle_enabled={}/{} busy_enabled={}/{} disable_cg_enabled={}/{} "
             "reset_override_enabled={}/{} "
-            "post_reset_idle_enabled={}/{} (from the rise of tb_zeroer_cg_en)".format(
+            "post_reset_idle_enabled={}/{} (from the rise of tb_zeroer_cg_en) "
+            "post_reset_high_samples={}/{}".format(
                 fence_times[0],
                 fence_times[1],
                 fence_times[2],
@@ -950,6 +964,8 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
                 IDLE_OBSERVE,
                 post_reset_idle_enabled,
                 post_reset_rises,
+                post_reset_high,
+                IDLE_OBSERVE,
             ),
         )
         cg.mark_fence(self.fence, "PASS")

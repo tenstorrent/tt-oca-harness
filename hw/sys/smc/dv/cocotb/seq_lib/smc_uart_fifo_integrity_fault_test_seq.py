@@ -29,22 +29,26 @@ Every other leaf reaches ID 7 through `ITR.TFEI`. Here the fault is real:
   with `IER.EFEI` clear; with it set IIR must read `0xCE` (pending, ID 7,
   FIFOs enabled) and `tb_uart_irq_raw[0]` must rise; a second and a third IIR
   read must still show ID 7 with `err_o` high; enabling the transmitter pops
-  the entry, which `LSR.THRE` must report.
-* **Pointer.** With the FIFO empty, one bit of the redundant copy of the read
-  pointer is flipped. `err_o` must rise although the FIFO is empty, ID 7 must
-  report under `IER.EFEI`, and the error must hold.
+  the entry and `err_o` must fall.
+* **Pointer.** With the FIFO empty, one bit of the secondary copy of the read
+  pointer (`prim_count` keeps two copies whose sum is constant) is flipped off
+  its reset value.
+  `err_o` must rise although the FIFO is empty, ID 7 must report under
+  `IER.EFEI`, the error must hold, and `FCR.XMIT_FIFO_RESET` (which clears
+  both copies) must drop it.
 
-`hw/sys/smc/doc/interrupts.adoc` says that the UART error term "is low unless
-the UART detects a FIFO or holding-register integrity error". It does not say
-whether the term stays high once the fault is gone, so the level of `err_o`
-after the pop and after `FCR.XMIT_FIFO_RESET` is recorded and not graded. A cool
-reset separates the two legs. If that reset clears `err_o`, a level that stays
-high after the parity fault does not reach the quiet baseline of the pointer
-leg. If it does not, the pointer leg fails at its quiet baseline: no document
-says that a cool reset has to clear the level.
+The pointer copy follows the header of the vendored OpenTitan `prim_count.sv`
+(lines 7 to 14): "The sum of both counters must remain constant and equal to
+2**Width-1 or otherwise an err_o will be asserted", and a clear returns the
+primary counter to its reset value, 0 here, and the secondary to match. So the
+secondary copy of a cleared pointer is all ones. That the FIFO pointers are
+`prim_count` instances is a reading: no hand-written document states it.
+`uart_16550_main_wo.rdl`: "Writing `1` clears the TX FIFO". `hw/sys/smc/doc/interrupts.adoc`: the UART
+error term "is low unless the UART detects a FIFO or holding-register integrity
+error". That `err_o` falls after the clear is a reading of these texts.
 
 Token `CHK-UART-FIFO-INTG-REAL`, one line per clause, emitted after each
-compare holds. `OBS-UART-FIFO-INTG-CLEAR` carries the two recorded levels.
+compare holds.
 """
 
 from __future__ import annotations
@@ -52,9 +56,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import cocotb
-from cocotb.triggers import ClockCycles, RisingEdge
+from cocotb.triggers import ClockCycles
 
-from . import smc_cg_obs_utils as cg
 from .smc_addr_map import UART_CG_EN, _field_mask, smc_addr, smc_indexed_addr
 from .smc_csr_seq_utils import SmcCsrSeq
 from .smc_fifo_fault_inject import (
@@ -114,8 +117,7 @@ ID_FIFO_ERROR = 0x7
 # is active-low, the id sits at [3:1], FIFOS_ENABLED reads 2'b11.
 IIR_FIFO_ERROR_PENDING = (ID_FIFO_ERROR << IIR_INTERRUPT_ID_BP) | IIR_FIFOS_ENABLED
 
-# Bench fault targets: the TX FIFO entry array of UART0 and the redundant copy
-# of its read pointer.
+# The TX FIFO of UART0 and the secondary copy of its read pointer.
 _UART0_CORE = (
     f"{SMC_PERIPH}.u_uart_wrap.gen_uart_log_engine_wraps[0]"
     ".u_uart_log_engine_wrap.u_uart_16550.u_uart_core"
@@ -137,10 +139,6 @@ _ERR_BOUND = 64
 _HOLD = 32
 # The transmitter at divisor 1 takes the entry within a few hundred cycles.
 _POP_BOUND = 4096
-# Release of the primary reset after the cool-reset pin, and the settle after it, in clk_smc_i
-# cycles; both are bench bounds.
-_RESET_RELEASE_BOUND = 256
-_RESET_SETTLE = 32
 
 
 def _odd_parity(data: int, width: int) -> int:
@@ -164,8 +162,9 @@ class smc_uart_fifo_integrity_fault_test_seq(SmcCsrSeq):
         self.iir_masked: int | None = None
         self.iir_enabled: int | None = None
         self.iir_reread: tuple[int, ...] = ()
-        self.thre_after_pop: bool = False
+        self.err_after_pop: int | None = None
         self.err_pointer_fault: int | None = None
+        self.err_after_fifo_reset: int | None = None
 
     @staticmethod
     def _err() -> int:
@@ -186,22 +185,6 @@ class smc_uart_fifo_integrity_fault_test_seq(SmcCsrSeq):
     @staticmethod
     def _irq_combined0() -> int:
         return read_int(cocotb.top.tb_uart_irq_combined) & 1
-
-    async def _observe_clear(self, label: str, bound: int) -> None:
-        """Record whether err_o and the RAS bit fall within ``bound`` cycles; no verdict."""
-        waited = 0
-        while waited < bound and (self._err0() or self._ras()):
-            await RisingEdge(cocotb.top.clk_periph)
-            waited += 1
-        cocotb.log.info(
-            "OBS-UART-FIFO-INTG-CLEAR: %s: tb_uart_err_raw[0]=%d tb_ras_uart_intg_err=%d after "
-            "%d clk_periph cycles (bound %d); no document states the clear condition, not graded",
-            label,
-            self._err0(),
-            self._ras(),
-            waited,
-            bound,
-        )
 
     async def _set_divisor(self, label: str, divisor: int) -> None:
         await self.csr_write(f"{label}_LCR_DLAB", UART_LCR, LCR_WLS | LCR_DLAB)
@@ -237,12 +220,6 @@ class smc_uart_fifo_integrity_fault_test_seq(SmcCsrSeq):
         return iir
 
     async def _quiet_baseline(self, label: str) -> None:
-        """Setup requirement of a leg: nothing reports before the fault is injected.
-
-        A failure here says the leg cannot attribute a rise to its own fault. Each leg
-        starts from a reset, so an earlier fault can cause it only if the cool reset does
-        not clear the level.
-        """
         await self.csr_write(f"{label}_IER0", UART_IER, 0)
         await self.csr_write(f"{label}_ITR0", UART_ITR, 0)
         for n in range(8):
@@ -352,33 +329,41 @@ class smc_uart_fifo_integrity_fault_test_seq(SmcCsrSeq):
 
         # Divisor 1 enables the transmitter, which pops the head entry.
         await self._set_divisor(f"{label}_POP", 1)
-        await self._observe_clear("after the pop", _POP_BOUND)
+        await wait_level(self._err0, 0, _POP_BOUND, f"{label}: tb_uart_err_raw[0] after the pop")
+        self.err_after_pop = self._err0()
+        await wait_level(self._ras, 0, _ERR_BOUND, f"{label}: tb_ras_uart_intg_err after the pop")
         lsr = 0
         for n in range(64):
             lsr = await self.csr_read(f"{label}_LSR_POPPED{n}", UART_LSR)
             if lsr & LSR_THRE:
                 break
-        assert lsr & LSR_THRE, f"{label}: LSR=0x{lsr:02x} THRE clear with the transmitter enabled"
-        self.thre_after_pop = True
+        assert lsr & LSR_THRE, f"{label}: LSR=0x{lsr:02x} THRE clear after the entry popped"
         slot0 = read_field(storage, 0, ENTRY_BITS)
         cocotb.log.info(
-            "CHK-UART-FIFO-INTG-REAL: pop: enabling the transmitter took the faulted entry out "
-            "of the FIFO: LSR=0x%02x THRE=1; slot 0 of the storage reads 0x%03x",
-            lsr,
+            "CHK-UART-FIFO-INTG-REAL: pop: enabling the transmitter popped the faulted entry; "
+            "tb_uart_err_raw[0]=0 and tb_ras_uart_intg_err=0 with LSR.THRE=1; slot 0 still "
+            "reads 0x%03x (the storage keeps the flipped bit, the empty FIFO stops reporting it)",
             slot0,
         )
 
     async def _pointer_leg(self) -> None:
         label = "POINTER"
-        # `FCR.XMIT_FIFO_RESET` clears the TX FIFO, so the flip below lands on
-        # the pointer of an empty FIFO.
+        # The reset reloads both pointer copies (the primary to zero, the
+        # secondary to all ones, their sum constant), so the flip below lands
+        # off the reset value and the restore compare after the second reset
+        # can fail.
         await self._fifo_reset(f"{label}_PRE")
         await self._quiet_baseline(label)
         lsr = await self.csr_read(f"{label}_LSR_EMPTY", UART_LSR)
         assert lsr & LSR_THRE, f"{label}: LSR=0x{lsr:02x} the TX FIFO is not empty"
 
         rptr_copy = hier(TX_FIFO_RPTR_COPY)
-        before, after = await flip_bit(rptr_copy, 0, f"{label}: redundant read-pointer copy")
+        all_ones = (1 << len(rptr_copy)) - 1
+        before, after = await flip_bit(rptr_copy, 0, f"{label}: secondary read-pointer copy")
+        assert before == all_ones and after != all_ones, (
+            f"{label}: secondary pointer copy 0x{before:x} -> 0x{after:x}, expected the flip to "
+            f"leave its reset value 0x{all_ones:x}"
+        )
 
         await wait_level(self._err0, 1, _ERR_BOUND, f"{label}: tb_uart_err_raw[0]")
         self.err_pointer_fault = self._err0()
@@ -387,7 +372,7 @@ class smc_uart_fifo_integrity_fault_test_seq(SmcCsrSeq):
         iir = await self._require_id7(f"{label}_ENABLED")
         await hold_level(self._err0, 1, _HOLD, f"{label}: tb_uart_err_raw[0] holding")
         cocotb.log.info(
-            "CHK-UART-FIFO-INTG-REAL: pointer: one bit of the redundant read-pointer copy "
+            "CHK-UART-FIFO-INTG-REAL: pointer: one bit of the secondary read-pointer copy "
             "flipped at %s (0x%x -> 0x%x) with the FIFO empty; tb_uart_err_raw[0]=1, "
             "tb_ras_uart_intg_err=1, IIR=0x%02x under IER.EFEI, and err_o held for %d clk_periph "
             "cycles",
@@ -399,50 +384,30 @@ class smc_uart_fifo_integrity_fault_test_seq(SmcCsrSeq):
         )
 
         await self._fifo_reset(label)
-        await self._observe_clear("after FCR.XMIT_FIFO_RESET", _ERR_BOUND)
-        iir = await self.csr_read(f"{label}_CLEARED_IIR", UART_IIR)
+        await wait_level(self._err0, 0, _ERR_BOUND, f"{label}: tb_uart_err_raw[0] after FCR reset")
+        self.err_after_fifo_reset = self._err0()
+        await wait_level(self._ras, 0, _ERR_BOUND, f"{label}: tb_ras_uart_intg_err after FCR reset")
+        restored = read_int(rptr_copy)
+        assert restored == all_ones, (
+            f"{label}: secondary pointer copy reads 0x{restored:x} after FCR.XMIT_FIFO_RESET, "
+            f"expected its reset value 0x{all_ones:x}"
+        )
+        await self._require_no_id7(f"{label}_CLEARED", reads=2)
         await self.csr_write(f"{label}_IER_OFF", UART_IER, 0)
         cocotb.log.info(
-            "OBS-UART-FIFO-INTG-CLEAR: after FCR.XMIT_FIFO_RESET the pointer copy reads 0x%x "
-            "(0x%x before the flip) and IIR=0x%02x with IER.EFEI=1; not graded",
-            read_int(rptr_copy),
-            before,
-            iir,
+            "CHK-UART-FIFO-INTG-REAL: pointer clear: FCR.XMIT_FIFO_RESET restored the pointer "
+            "copy to 0x%x, tb_uart_err_raw[0]=0, tb_ras_uart_intg_err=0 and IIR reports no id "
+            "0x%x",
+            restored,
+            ID_FIFO_ERROR,
         )
 
-    async def _enable_uart(self) -> None:
-        gates = await self.csr_read("UART_CG", CLOCK_GATE_CONTROL)
-        await self.csr_write("UART_UNGATE", CLOCK_GATE_CONTROL, gates & ~UART_CG_EN)
+    async def body(self) -> None:
+        cg = await self.csr_read("UART_CG", CLOCK_GATE_CONTROL)
+        await self.csr_write("UART_UNGATE", CLOCK_GATE_CONTROL, cg & ~UART_CG_EN)
         await self.csr_write("UART_EN", UART_CTRL, UART_EN)
         await ClockCycles(cocotb.top.clk_smc_i, 8)
 
-    async def _cool_reset(self) -> None:
-        """Pulse the cool-reset pin; the primary reset it feeds also resets the UARTs."""
-        dut = cocotb.top
-        dut.rst_cool_ni.value = 0
-        await cg.wait_reset_asserted(
-            dut,
-            "rst_primary_smc_clk_no",
-            ref_cycles=cg.COOL_RESET_ASSERT_BOUND_REF_CYCLES,
-            ref_period_ns=self.cfg.ref_clk_period_ns,
-        )
-        await ClockCycles(dut.clk_periph, _HOLD)
-        dut.rst_cool_ni.value = 1
-        for _ in range(_RESET_RELEASE_BOUND):
-            if read_int(dut.rst_primary_smc_clk_no) == 1:
-                break
-            await RisingEdge(dut.clk_smc_i)
-        else:
-            raise AssertionError(
-                f"TIMEOUT waiting rst_primary_smc_clk_no release within {_RESET_RELEASE_BOUND} "
-                f"clk_smc_i cycles after rst_cool_ni"
-            )
-        await ClockCycles(dut.clk_smc_i, _RESET_SETTLE)
-
-    async def body(self) -> None:
-        await self._enable_uart()
         await self._parity_leg()
-        await self._cool_reset()
-        await self._enable_uart()
         await self._pointer_leg()
         await self._set_divisor("RESTORE", 0)
