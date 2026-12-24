@@ -21764,7 +21764,7 @@ Drive `smc_cg_zeroer_activity_bringup_test_seq`. Each checker below is a named c
 |Checker |Description
 |`CHK-BUSY-UNGATES-AXI-CLK` |The gated AXI clock runs while the Zeroer is busy (`zeroer.adoc`, clock gating control table): the first clock edge after busy rises is on and so is every later one until busy falls; the same probe shows 4 of 4 enabled samples with the gate disabled and 0 of 16 with busy low before and after the operation. From the first register write until busy rises the clock is off on every edge with busy low on it and on the edge before, and after busy falls it is off from the first edge on. A late resume, a missing edge, a late stop or a clock running on another idle edge fails
 |`CHK-NONVAC` |Non-vacuity count in `smc_cg_zeroer_activity_bringup_test_seq.py`
-|`CHK-REG-ACCESS-UNGATES-REG-CLK` |The gated register clock shows at least one enabled edge while the three register writes that start the operation are in flight, and 0 of 16 enabled samples right before the first of them; a register clock that stays gated across all three writes fails. How soon the clock resumes is not graded here; `CHK-ZREG-ACTIVITY-ENABLE` grades it
+|`CHK-REG-ACCESS-UNGATES-REG-CLK` |The gated register clock shows at least one enabled edge while the three register writes that start the operation are in flight, and 0 of 16 enabled samples right before the first of them; a register clock that stays gated across all three writes fails. How soon the clock resumes is not graded here; `CHK-ZREG-ACTIVITY-ENABLE` of `smc_zeroer_regclk_cg_test` grades it
 |`CHK-REG-CLK-IDLE-GATED` |With `zeroer_cg_en`=1 and the zeroer idle the register clock shows zero toggles across the sample window once the gate-off latency has elapsed; any edge fails
 |`CHK-TIMEOUT-PATHS` |Every bounded wait on the proof path (gate-off, busy, done, re-gate) completed inside its ceiling; the token prints the measured gate-off latency of both clocks before and after the operation and the operation length beside their bounds; an expired wait raises before the token
 |===
@@ -21772,7 +21772,8 @@ Drive `smc_cg_zeroer_activity_bringup_test_seq`. Each checker below is a named c
 
 *Pass Criteria*: `CHK-BUSY-UNGATES-AXI-CLK`, `CHK-NONVAC`, `CHK-REG-ACCESS-UNGATES-REG-CLK`, `CHK-REG-CLK-IDLE-GATED`, `CHK-TIMEOUT-PATHS` hold after their compares. Enrolled in: `all`, `hosted`, `clock`.
 
-*Scope limit*: None stated.
+*Scope limit*: The origin of the resume compare is the design's own `zeroer_busy_o`; the *Scope limit*
+of `smc_zeroer_regclk_cg_test` states what that leaves out.
 
 '''''
 
@@ -22792,7 +22793,8 @@ Drive `smc_zeroer_axiclk_cg_test_seq`. Each checker below is a named compare the
 
 *Pass Criteria*: `CHK-NONVAC`, `CHK-NONVAC-P2`, `CHK-TIMEOUT-PATHS`, `CHK-ZAXI-BUSY-ENABLE`, `CHK-ZAXI-DISABLE-CG`, `CHK-ZAXI-GATE-OFF-IDLE` (and 3 more) hold after their compares. Enrolled in: `all`, `hosted`, `clock`.
 
-*Scope limit*: None stated.
+*Scope limit*: The origin of the resume compare is the design's own `zeroer_busy_o`; the *Scope limit*
+of `smc_zeroer_regclk_cg_test` states what that leaves out.
 '''''
 
 [[sec-067-smc_zeroer_cg_indep_test]]
@@ -22896,7 +22898,8 @@ hysteresis, which is 0 in those checks. The one cycle in their compares is the s
 The resume compares of the four zeroer clock gate leaves (this one, `smc_zeroer_axiclk_cg_test`,
 `smc_zeroer_cg_indep_test` and `smc_cg_zeroer_activity_bringup_test`) start from the design's own
 `zeroer_bus_active_o` or `zeroer_busy_o`. An activity detector that raises its output late against
-`AWVALID` or `ARVALID`, with the clock equally late, is not seen by them.
+`AWVALID` or `ARVALID`, with the clock equally late, is not seen by them. Nor is a `zeroer_busy_o`
+that rises late after the start write, with the AXI clock equally late.
 
 '''''
 

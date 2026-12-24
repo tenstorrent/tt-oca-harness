@@ -169,7 +169,7 @@ class smc_cg_zeroer_activity_bringup_test_seq(SmcCsrSeq):
                     state["idle_edges_before"] += 1
                     state["idle_hits_before"] += int(axi_on)
                 elif state["busy_at"] >= 0 and low_edges == 2:
-                    state["stop_edge_on"] = int(axi_on)
+                    state["stop_edge_on"] = max(state["stop_edge_on"], int(axi_on))
                 elif state["busy_at"] >= 0 and low_edges > 2:
                     state["idle_edges_after"] += 1
                     state["idle_hits_after"] += int(axi_on)
