@@ -575,9 +575,9 @@ class smc_smbus_alert_instance_isolation_test_seq(SmcCsrSeq):
 
     async def _entries(self, label: str, want: tuple[int, int, int]) -> list[int]:
         got = [await self._ctrl_word(f"{label}_ctrl{i}", i) for i in INSTANCES]
-        assert tuple(got) == want, (
+        assert tuple(v & WRAP_FIELDS for v in got) == want, (
             f"{label}: I2C_CTRL[0..2] read {[hex(v) for v in got]}, "
-            f"expected {[hex(v) for v in want]}"
+            f"expected {[hex(v) for v in want]} over {WRAP_FIELDS:#05x}"
         )
         return got
 
@@ -595,7 +595,8 @@ class smc_smbus_alert_instance_isolation_test_seq(SmcCsrSeq):
             f"after ctrl1={WRAP_SMBUS_ONLY:#05x} -> "
             + "/".join(f"{v:#05x}" for v in after1)
             + f"; after ctrl2={WRAP_MODE_ONLY:#05x} -> "
-            + "/".join(f"{v:#05x}" for v in after2),
+            + "/".join(f"{v:#05x}" for v in after2)
+            + f", compared over the defined fields {WRAP_FIELDS:#05x}",
         )
 
     async def _window(self) -> None:

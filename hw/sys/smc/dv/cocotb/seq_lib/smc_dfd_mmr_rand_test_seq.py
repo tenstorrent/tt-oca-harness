@@ -15,9 +15,10 @@ out of every pattern. On `Trfunneldisinput` the 16-bit source disable mask is gr
 registers a write carries the pattern in the read-only bits and the read value in every other
 bit, except `Trdstramvendorframelength` (software-written, not hardware-driven), which takes a
 frame length from the set its description allows, 1, 2, 4 and 8, and is read back; the read-only
-fields and the response to these writes are printed, not graded, so a write the block refused
-passes too. The response to a write of one 32-bit lane of a counter is printed as
-`OBS-DFDR-LANE-RESPONSE` and not graded either.
+fields are printed, not graded. These are full-width writes of a writable register and must
+answer OKAY, except at `Trfunnelimpl`: all its fields are read-only and no document gives the
+response there, so it is printed and a refused write passes. The response to a write of one
+32-bit lane of a counter is printed as `OBS-DFDR-LANE-RESPONSE` and not graded either.
 
 The effect of a lane write is graded in both lanes. No document states it for these registers;
 it is derived from two that do speak. `memmap.adoc` (SMC Register Interface Standards) and
@@ -66,6 +67,8 @@ SINK_FUNNEL = (
     ("funnel", "Trfunneldisinput"),
 )
 DISINPUT = "Trfunneldisinput"
+# The registers with read-only fields. Trfunnelimpl has no other, so a write to it is a write at
+# a read-only register; the other three also have fields that software writes.
 RO_REGS = ("Trdstramcontrol", "Trdstramimpl", "Trfunnelcontrol", "Trfunnelimpl")
 # Read-only fields printed as controls, with the register that holds each.
 RO_FIELDS = (
@@ -74,6 +77,7 @@ RO_FIELDS = (
     ("Trfunnelcontrol", "Trfunnelempty"),
     ("Trfunnelimpl", "Trfunnelcomptype"),
 )
+RO_ONLY = "Trfunnelimpl"
 PATTERN_KINDS = ("ones", "zeros", "alt", "random")
 # Pinned counter cells: (lane, pattern word) in issue order; lane 0 is bits 31:0. The
 # lower-lane word keeps bit 0 (`Counter`) clear so its copy in the upper lane differs from the
@@ -328,6 +332,13 @@ class smc_dfd_mmr_rand_test_seq(SmcCsrSeq):
         """Write one 32-bit lane of a 64-bit counter; count the response no document gives."""
         self.lane_resps[RESP_NAME[await self.csr_write_observed(name, addr, data)]] += 1
 
+    async def _word_write(self, name: str, reg: RdlReg, data: int) -> str:
+        """Write a sink or funnel register whole; OKAY is required unless it is read-only."""
+        if reg.path.rsplit("/", 1)[1] == RO_ONLY:
+            return RESP_NAME[await self.csr_write_observed(name, reg.addr, data)]
+        await self.csr_write(name, reg.addr, data, length=4)
+        return "OKAY"
+
     async def _write_cell(self, cell: Cell) -> None:
         reg = dfd_registers()[cell.reg]
         masks = owned_masks()
@@ -362,14 +373,14 @@ class smc_dfd_mmr_rand_test_seq(SmcCsrSeq):
                 frame_mask = _field_mask(reg, FRAME_LENGTH)
                 offset = _field_offset(reg, FRAME_LENGTH)
                 data = (data & ~frame_mask) | (cell.frame << offset)
-            resp = await self.csr_write_observed(f"{cell.reg}:ro_write", reg.addr, data)
+            resp = await self._word_write(f"{cell.reg}:ro_write", reg, data)
             if cell.frame >= 0:
                 got = _field_value(reg, FRAME_LENGTH, await self._read(cell.reg, "frame_rb"))
                 assert got == cell.want, (
                     f"CHK-DFDR-RW {cell.tag()}: {FRAME_LENGTH} reads {got}, want the written "
                     f"frame length {cell.want} (dfd_dst_sink.rdl, sw rw, hw r)"
                 )
-            await self._ro_snapshot(f"after {cell.tag()} (write resp {resp})")
+            await self._ro_snapshot(f"after {cell.tag()} (write answered {resp})")
         self.visited.add(cell.reg)
 
     # -- steps ------------------------------------------------------------
@@ -470,7 +481,7 @@ class smc_dfd_mmr_rand_test_seq(SmcCsrSeq):
             await self._lane_write(f"{name}:restore_hi", reg.addr + 4, reset >> 32)
         for _, name in SINK_FUNNEL:
             reg = regs[name]
-            await self.csr_write(f"{name}:restore", reg.addr, reg.reset_word, length=4)
+            await self._word_write(f"{name}:restore", reg, reg.reset_word)
         for name, reg in regs.items():
             pinned_bits = owned_masks()[name] | reg.rw_mask
             if name in COUNTERS:

@@ -6,8 +6,8 @@ One register of each register block whose cpuif carries 32 bits (reset unit,
 GPIO interface, AVSBus, I2C control, I2C, eFuse interface, UART main and
 write-only maps, UART wrapper control, log engine, telemetry receiver, system
 timer) takes a preload that sets its writable fields, then 1-byte writes at
-every lane, 2-byte writes at offsets 0 and 2, and 4-byte writes with one lane
-unstrobed. In the reset unit and the AVSBus controller, whose documents give the
+every lane, two rounds of 2-byte writes at offsets 0 and 2, and 4-byte writes with
+one lane unstrobed. In the reset unit and the AVSBus controller, whose documents give the
 effect of a partial write, every readback must hold the lane image. In the other
 blocks a full-width complement of the preload is compared and the lanes a partial
 write leaves are logged. The response to a partial write is compared in the system
