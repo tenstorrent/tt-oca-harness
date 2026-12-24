@@ -73,11 +73,20 @@ class smu_xtrig_ctm_illegal_phase_test(smu_base_test):
             port_table.adoc: xtrig_ctm_dst_ack_o is "low in wire-OR and toggle mode".
             """
             stray = []
+            changes = []
+            last = _u8(dut.xtrig_ctm_dst_ack, "xtrig_ctm_dst_ack")
             for cycle in range(1, SETTLE_CYCLES + 1):
                 await RisingEdge(dut.clk_smu_i)
                 ack = _u8(dut.xtrig_ctm_dst_ack, "xtrig_ctm_dst_ack")
                 if ack & ~may_ack:
                     stray.append((cycle, f"{ack:#04x}"))
+                if ack != last:
+                    changes.append((cycle, f"{ack:#04x}"))
+                    last = ack
+            if may_ack:
+                self.logger.info(
+                    "OBSERVATION %s: ack changes (sample, value) %s after the drive", label, changes
+                )
             sb.expect_eq(
                 f"{label}: no wire-OR lane acknowledges on any of {SETTLE_CYCLES} samples",
                 stray,
@@ -89,8 +98,8 @@ class smu_xtrig_ctm_illegal_phase_test(smu_base_test):
             await _settle(label, may_ack=ACK_LANE_BIT)
             trace = []
             for _ in range(ACK_WINDOW):
-                trace.append(_u8(dut.xtrig_ctm_dst_ack, "xtrig_ctm_dst_ack"))
                 await RisingEdge(dut.clk_smu_i)
+                trace.append(_u8(dut.xtrig_ctm_dst_ack, "xtrig_ctm_dst_ack"))
             bad = next((v for v in trace if v != want), want)
             self.logger.info("%s: ack trace %s", label, [f"{v:#04x}" for v in trace])
             sb.expect_eq(

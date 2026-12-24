@@ -4951,16 +4951,18 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CORE0 armed with WDOGRSTEN as well as WDOGENALWAYS and WDOGZEROCMP, its "
             "CMP.wdogcmp0 the seed-drawn 1 to 0xFFFF written after the KEY unlock and read "
             "back, raises smc_ras_o.wdt_first_timeout within 650 us and no earlier than cmp "
-            "clk_smu after the arming write's AW handshake on the DTP SMC debug port, with "
-            "WDOGIP0 set at the same time and both clear beforehand",
+            "clk_smu after the arming write's AW handshake on the DTP SMC debug port; WDOGIP0 "
+            "reads set afterwards, while the first timeout is held, and both are clear "
+            "beforehand",
         ),
         (
             "CHK-SMU-WDT-COUNT",
             "CHK-SMU-WDT-COUNT",
             "with the counter stopped WDOGIP0 reads 0 at COUNT = cmp - 1 and 1 at COUNT = "
-            "cmp; a feed returns COUNT to 0 and WDOGIP0 then clears; with WDOGENALWAYS set, "
-            "the difference of two COUNT reads lies between the shortest and the longest "
-            "clk_smu count that their AR and R handshakes allow",
+            "cmp; a feed returns COUNT to 0 and WDOGIP0 then clears; with the arming word in "
+            "CTRL and CMP at 0xFFFF, the difference of two COUNT reads lies between the "
+            "shortest and the longest clk_smu count that their AR and R handshakes allow, and "
+            "the first timeout reads low after the leg",
         ),
         (
             "CHK-SMU-WDT-SECOND",
@@ -5640,8 +5642,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-WR-W-FIRST",
             "CHK-WR-W-FIRST",
-            "a single-beat write at M whose W beat is offered before AW gets exactly one B after "
-            "both handshakes, DECERR with BID 0x5A, and no second B within 2000 cycles",
+            "a single-beat write at M whose W beat is offered at least 32 cycles before AW gets "
+            "exactly one B after both handshakes, DECERR with BID 0x5A, and no second B within "
+            "2000 cycles",
         ),
         (
             "CHK-WR-BURST",

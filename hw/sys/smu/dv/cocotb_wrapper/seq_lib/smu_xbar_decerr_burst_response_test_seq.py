@@ -606,8 +606,9 @@ class smu_xbar_decerr_burst_response_test_seq:
             {
                 "w_hs": len(w),
                 "aw_hs": len(aw),
-                # Stimulus: the bench drove WVALID before AWVALID.
-                "w_offered_first": None not in (w_offer, aw_offer) and w_offer < aw_offer,
+                # Stimulus: the bench drove WVALID at least the lead before AWVALID.
+                "w_offered_first": None not in (w_offer, aw_offer)
+                and aw_offer - w_offer >= W_FIRST_LEAD_CYCLES,
                 "b_total": len(b),
                 "b_after_w_and_aw": len(b_after),
                 "bresp": _rn(b_after[0]["bresp"]) if b_after else "none",
@@ -622,8 +623,8 @@ class smu_xbar_decerr_burst_response_test_seq:
                 "bresp": _rn(RESP_DECERR),
                 "bid": _hx(W_FIRST_AWID),
             },
-            "the W beat is offered before AW, both are accepted and exactly one DECERR B follows "
-            "both handshakes",
+            f"the W beat is offered at least {W_FIRST_LEAD_CYCLES} cycles before AW, both are "
+            "accepted and exactly one DECERR B follows both handshakes",
         )
         self._mark("WR_SINGLE_DONE")
         self.steps["S5"] = True

@@ -9,7 +9,8 @@ Proves SMU glue on real TB ports (same class as clock-stop remap):
      lane 7 is the one lane the TB configures for req/ack handshaking
      (XTRIG_INT_CT_MODE[7].mode = MODE_POINT_TO_POINT). Lanes 0-6 are wire-OR,
      and port_table.adoc keeps the ack "low in wire-OR and toggle mode", so
-     their acks are 0 on every clk_smu_i sample from the request on
+     their acks are 0 on every clk_smu_i sample from the first request to the
+     end of the leaf, the src_ack patterns included
   3. xtrig_ctm_src_ack[7:0] -> dtp_xtrig_ctm_src_ack[9:2]; ack[1:0] hardwired 0
   4. TB xtrig_ctm_src_req stays idle (0) while only ack is driven (no DTP peer)
 """
@@ -74,9 +75,6 @@ class smu_xtrig_ctm_remap_test(smu_base_test):
         dtp_dst_req = smu_scope(dut).u_sep_dtp_wrap.dtp_xtrig_ctm_dst_req
         dtp_src_ack = smu_scope(dut).u_sep_dtp_wrap.dtp_xtrig_ctm_src_ack
 
-        async def _settle() -> None:
-            await ClockCycles(dut.clk_smu_i, SETTLE_CYCLES)
-
         async def _ack_trace(cycles: int, label: str) -> list[int]:
             """The ack pins on each of the next ``cycles`` edges; lanes 0-6 must read 0 on all."""
             trace = []
@@ -110,6 +108,11 @@ class smu_xtrig_ctm_remap_test(smu_base_test):
             sb.expect_eq(f"dst_req pat={pat:#x} SMC[1:0] idle", dtp & 0x3, 0)
 
             want_ack7 = pat & HANDSHAKE_LANE
+            self.logger.info(
+                "OBSERVATION dst_req pat=%#x: ack[7] first high on sample %s after the request",
+                pat,
+                next((n for n, v in enumerate(trace, start=1) if v & HANDSHAKE_LANE), None),
+            )
             held = [v & HANDSHAKE_LANE for v in trace[SETTLE_CYCLES:]]
             bad = next((v for v in held if v != want_ack7), want_ack7)
             sb.expect_eq(
@@ -124,7 +127,7 @@ class smu_xtrig_ctm_remap_test(smu_base_test):
 
         for pat in SRC_ACK_PATS:
             dut.xtrig_ctm_src_ack.value = pat
-            await _settle()
+            await _ack_trace(SETTLE_CYCLES, f"src_ack pat={pat:#x}")
             ack = _bits(dtp_src_ack, "dtp_xtrig_ctm_src_ack")
             sb.expect_eq(
                 f"src_ack pat={pat:#x} -> DTP[9:2]",
@@ -139,6 +142,6 @@ class smu_xtrig_ctm_remap_test(smu_base_test):
                 0,
             )
         dut.xtrig_ctm_src_ack.value = 0
-        await _settle()
+        await _ack_trace(SETTLE_CYCLES, "src_ack release")
 
         self.logger.info("smu_xtrig_ctm_remap_test: product-pin CTM remap OK")

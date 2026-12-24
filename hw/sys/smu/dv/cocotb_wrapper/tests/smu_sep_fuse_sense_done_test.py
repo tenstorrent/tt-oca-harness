@@ -40,8 +40,9 @@ class smu_sep_fuse_sense_done_test(smu_base_test):
     async def bring_up(self) -> None:
         """Arm the fuse-sense observers, then run the shared bring-up.
 
-        The sense starts when the SEP leaves reset, which happens inside the
-        bring-up sequence, so the observers cannot wait for run_scenario.
+        The sense runs after the cold reset releases, while the SEP is still in
+        reset. That is inside the bring-up sequence, so the observers cannot
+        wait for run_scenario.
         """
         dut = cocotb.top
         self.fuse_probe = SmuFuseSenseProbe(

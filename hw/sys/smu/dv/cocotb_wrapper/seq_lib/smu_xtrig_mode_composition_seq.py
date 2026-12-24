@@ -137,6 +137,11 @@ class smu_xtrig_mode_composition_seq:
                 evidence="CHK-SMU-XTRIG-MODE-S1",
             )
             if want_ack:
+                self.log.info(
+                    "OBSERVATION lane %d: dst_ack first high on sample %s after the request",
+                    lane,
+                    next((n for n, v in enumerate(trace, start=1) if v & want_ack), None),
+                )
                 hold = trace[ACK_SETTLE:]
                 sb.expect_eq(
                     f"lane {lane} (mode bit 1) dst_ack holds {want_ack:#04x}",

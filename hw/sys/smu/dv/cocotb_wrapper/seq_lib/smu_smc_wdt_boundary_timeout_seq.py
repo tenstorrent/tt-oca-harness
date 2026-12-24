@@ -17,22 +17,26 @@ S1  With the watchdog disarmed, both ``smc_ras_o.wdt_first_timeout`` and
 S2  The compare ``CMP.wdogcmp0`` is drawn from the seed over the whole 16-bit
     field (1 to 0xFFFF; ``wdt.rdl``), written after the KEY unlock and read
     back masked to the field. Two legs check the counter through its registers
-    only, with WDOGRSTEN clear:
+    only:
 
-    * with both count enables clear ``COUNT`` holds its value (``wdt.rdl``,
+    * with ``CTRL`` 0, so with both count enables clear, ``COUNT`` holds its value (``wdt.rdl``,
       ``wdogenalways``), and hardware sets ``wdogip0`` "on every cycle the
       scaled count is at or above ``CMP``" (``hw/sys/smc/doc/watchdog.adoc``,
       "Operation"). A ``COUNT`` of ``cmp - 1`` has to leave the bit clear and
       a ``COUNT`` of ``cmp`` has to set it, which tells the programmed compare
       from its neighbours without a latency;
-    * with WDOGENALWAYS set ``COUNT`` "increments on every clock cycle"
-      (``watchdog.adoc``). Each of two reads takes the count between its AR
+    * with the same ``CTRL`` word as the timeout leg below ``COUNT``
+      "increments on every clock cycle" (``watchdog.adoc``). ``CMP`` is at its
+      field maximum for this leg only, so that the count stays below it. The
+      first timeout, which WDOGRSTEN would latch, has to read low after the
+      leg. Each of two reads takes the count between its AR
       and its R handshake, so the difference has to lie between the shortest
       and the longest time those four handshakes allow.
 
     ``smc_ras_o.wdt_first_timeout`` is the CPU cluster watchdog's first timeout
     (``hw/sys/smc/doc/port_table.adoc``), so arming CORE0 with WDOGRSTEN has
-    to raise it, and ``WDOGIP0`` has to be set at the same time. The count
+    to raise it, and ``WDOGIP0`` has to read set afterwards, while the first
+    timeout is held. The count
     starts after the arming write updates ``CTRL``, and ``watchdog.adoc``
     calls the time from the write's bus handshake to that update
     implementation-defined. The pin is polled every ``clk_smu``: it must not
@@ -102,6 +106,7 @@ WDT_ZEROCMP_BM = wdt_bm("WDT__CTRL__WDOGZEROCMP_bm")
 WDT_RSTEN_BM = wdt_bm("WDT__CTRL__WDOGRSTEN_bm")
 WDT_CMP_BM = wdt_bm("WDT__CMP__WDOGCMP0_bm")
 WDT_COUNT_BM = wdt_bm("WDT__COUNT__WDOGCOUNT_bm")
+WDT_ARM = WDT_ALWAYS_BM | WDT_ZEROCMP_BM | WDT_RSTEN_BM
 # wdt.rdl, FEED: "Writing 0xD09F00D will reset the counter value back to 0".
 WDT_FEED_MAGIC = 0xD09F00D
 WDT_TIMEOUT_BM = cpu_ctrl_bm("CPU_CTRL__WDT_TIMEOUT__DATA_bm")
@@ -204,6 +209,17 @@ class smu_smc_wdt_boundary_timeout_seq:
             raise AssertionError(f"WDT unlock status={status}")
         await self._wr32(addr, data, what)
 
+    async def _wr_cmp(self, value: int, drawn: str) -> None:
+        """Write CMP and read it back."""
+        await self._wr_wdt(WDT_CMP, value, "CORE0 WDT CMP")
+        cmp_rb = await self._rd32(WDT_CMP, "CORE0 WDT CMP")
+        self.sb.expect_eq(
+            f"the compare value 0x{value:04x} holds {drawn}",
+            cmp_rb & WDT_CMP_BM,
+            value,
+            evidence="CHK-SMU-WDT-FIRST",
+        )
+
     async def _stop_and_clear(self, drawn: str) -> None:
         """Stop the counter, feed it and clear WDOGIP0; the next leg starts from reset values."""
         await self._wr_wdt(WDT_CTRL, 0, "CORE0 WDT CTRL")
@@ -247,9 +263,14 @@ class smu_smc_wdt_boundary_timeout_seq:
         raise AssertionError(f"TIMEOUT COUNT read: AR and R times {seen} within {bound} clk_smu")
 
     async def _rate_leg(self, drawn: str) -> None:
-        """Two COUNT reads of the running counter against the time between their handshakes."""
+        """Two COUNT reads of the armed counter against the time between their handshakes.
+
+        CMP is at its field maximum: the reads and the write that stops the counter take
+        fewer cycles than that, so the armed watchdog raises no timeout here.
+        """
         bound = int(READ_BOUND_NS / self.cfg.smu_clk_period_ns)
-        await self._wr_wdt(WDT_CTRL, WDT_ALWAYS_BM, "CORE0 WDT CTRL")
+        await self._wr_cmp(WDT_CMP_BM, drawn)
+        await self._wr_wdt(WDT_CTRL, WDT_ARM, "CORE0 WDT CTRL")
         reads = []
         for _ in range(2):
             timer = cocotb.start_soon(self._time_read(bound))
@@ -266,6 +287,14 @@ class smu_smc_wdt_boundary_timeout_seq:
             True,
             evidence="CHK-SMU-WDT-COUNT",
         )
+        await self._stop_and_clear(drawn)
+        self.sb.expect_eq(
+            f"the first timeout reads low after COUNT ran below CMP=0x{WDT_CMP_BM:04x} {drawn}",
+            self._bit("tb_smc_wdt_first_timeout"),
+            0,
+            evidence="CHK-SMU-WDT-COUNT",
+        )
+        await self._wr_cmp(self.cmp, drawn)
 
     async def _watch(self, first_bound: int, second_bound: int, warm, wdt_reset) -> None:
         """Poll every clk_smu from before the arming write and record the first cycle of its AW
@@ -347,19 +376,11 @@ class smu_smc_wdt_boundary_timeout_seq:
         second_stage = int(WDT_TIMEOUT_5NS_CYCLES * 5 / self.cfg.smu_clk_period_ns)
         await self._wr32(CPU_CTRL_WDT_TIMEOUT, second_stage, "CPU_CTRL WDT_TIMEOUT")
 
-        # S2: the compare and the counter through the registers, WDOGRSTEN clear.
-        await self._wr_wdt(WDT_CMP, self.cmp, "CORE0 WDT CMP")
-        cmp_rb = await self._rd32(WDT_CMP, "CORE0 WDT CMP")
-        self.sb.expect_eq(
-            f"the compare value holds {drawn}",
-            cmp_rb & WDT_CMP_BM,
-            self.cmp,
-            evidence="CHK-SMU-WDT-FIRST",
-        )
+        # S2: the compare and the counter through the registers.
+        await self._wr_cmp(self.cmp, drawn)
         await self._threshold_leg(drawn)
         await self._stop_and_clear(drawn)
         await self._rate_leg(drawn)
-        await self._stop_and_clear(drawn)
 
         # Arm CORE0 with the reset enable the pending-bit leaf omits.
         status = await wdt_unlock(self.jtag)
@@ -371,7 +392,7 @@ class smu_smc_wdt_boundary_timeout_seq:
         second_bound = int(SECOND_TIMEOUT_BOUND_NS / self.cfg.smu_clk_period_ns)
         self.first_done = Event()
         watch = cocotb.start_soon(self._watch(first_bound, second_bound, warm, wdt_reset))
-        await self._wr32(WDT_CTRL, WDT_ALWAYS_BM | WDT_ZEROCMP_BM | WDT_RSTEN_BM, "CORE0 WDT CTRL")
+        await self._wr32(WDT_CTRL, WDT_ARM, "CORE0 WDT CTRL")
         armed = await self._rd32(WDT_CTRL, "CORE0 WDT CTRL")
         self.log.info(
             "CORE0 WDT CTRL after arming = 0x%08x (rsten=%d always=%d zerocmp=%d)",
@@ -382,8 +403,8 @@ class smu_smc_wdt_boundary_timeout_seq:
         )
         self.sb.expect_eq(
             "CORE0 WDT CTRL holds the arming word, WDOGRSTEN included",
-            armed & (WDT_ALWAYS_BM | WDT_ZEROCMP_BM | WDT_RSTEN_BM),
-            WDT_ALWAYS_BM | WDT_ZEROCMP_BM | WDT_RSTEN_BM,
+            armed & WDT_ARM,
+            WDT_ARM,
             evidence="CHK-SMU-WDT-FIRST",
         )
         await self.first_done.wait()
@@ -420,7 +441,7 @@ class smu_smc_wdt_boundary_timeout_seq:
         )
         ctrl = await self._rd32(WDT_CTRL, "CORE0 WDT CTRL")
         self.sb.expect_eq(
-            f"the same timeout shows as the watchdog's pending bit {drawn}",
+            f"WDOGIP0 reads set while the first timeout is held {drawn}",
             ctrl & WDT_IP0_BM,
             WDT_IP0_BM,
             evidence="CHK-SMU-WDT-FIRST",

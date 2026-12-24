@@ -1410,7 +1410,7 @@ above the window are graded by `CHK-FILTER-EDGE-BELOW` and `CHK-FILTER-EDGE-ABOV
 *Test Coverage*:
 
 * xtrig_ctm_dst_req[7:0] -> dtp_xtrig_ctm_dst_req[9:2]; SMC[1:0] stay 0
-* xtrig_ctm_dst_ack[7] follows dst_req[7] within a settle window and holds: lane 7 is the one lane the TB configures for req/ack handshaking (`XTRIG_INT_CT_MODE[7].mode = MODE_POINT_TO_POINT`). Lanes 0-6 are wire-OR, and `port_table.adoc` keeps `xtrig_ctm_dst_ack_o` "low in wire-OR and toggle mode", so their acks must read 0 on every `clk_smu_i` sample from each request on and for 64 cycles after the release
+* xtrig_ctm_dst_ack[7] follows dst_req[7] within a settle window and holds: lane 7 is the one lane the TB configures for req/ack handshaking (`XTRIG_INT_CT_MODE[7].mode = MODE_POINT_TO_POINT`). Lanes 0-6 are wire-OR, and `port_table.adoc` keeps `xtrig_ctm_dst_ack_o` "low in wire-OR and toggle mode", so their acks must read 0 on every `clk_smu_i` sample from the first request to the end of the leaf, the src_ack patterns included
 * xtrig_ctm_src_ack[7:0] -> dtp_xtrig_ctm_src_ack[9:2]; ack[1:0] hardwired 0
 * TB xtrig_ctm_src_req stays idle (0) while only ack is driven (no DTP peer)
 
@@ -1426,7 +1426,7 @@ above the window are graded by `CHK-FILTER-EDGE-BELOW` and `CHK-FILTER-EDGE-ABOV
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-XT-CTM-REMAP` |Evidence token `XT_CTM_REMAP`: dst_req[7:0] lands on the DTP lanes [9:2] with the SMC lanes idle, src_ack[7:0] lands on [9:2] with [1:0] hardwired 0, and ack[7] follows req[7] on the point-to-point lane within the 64-cycle bench bound; the acks of the wire-OR lanes 0-6 are 0 on every `clk_smu_i` sample
+|`CHK-XT-CTM-REMAP` |Evidence token `XT_CTM_REMAP`: dst_req[7:0] lands on the DTP lanes [9:2] with the SMC lanes idle, src_ack[7:0] lands on [9:2] with [1:0] hardwired 0, and ack[7] follows req[7] on the point-to-point lane within the 64-cycle bench bound; the acks of the wire-OR lanes 0-6 are 0 on every `clk_smu_i` sample from the first request to the end of the leaf
 |===
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `dtp_under_smu`, `hosted`.
@@ -6013,8 +6013,8 @@ TDO-resolved checks run on cocotb only.
 
 *Test Coverage*:
 
-* <<sec-074-smu_smc_wdt_timeout_irq_test>> stops at the watchdog's pending bit because it never sets WDOGRSTEN, which "enables a sticky reset signal to outputted to top level" (`wdt.rdl`); this leaf sets it, with `CMP.wdogcmp0` at a seed-drawn value of 1 to 0xFFFF written after the KEY unlock and read back, and follows the timeout out to `smc_ras_o.wdt_first_timeout`, with WDOGIP0 set at the same time and both clear beforehand; the pin is polled every `clk_smu` from before the arming write, and it must not rise earlier than `cmp` cycles after that write's AW handshake on the DTP's SMC debug port and must rise within the 650 us bench bound. The latency above `cmp` is logged: `watchdog.adoc`, "Operation", calls the time from the handshake to the `CTRL` update implementation-defined.
-* The compare and the count rate are graded through the registers, where that latency plays no part. With both count enables clear `COUNT` holds its value (`wdt.rdl`, `wdogenalways`), so WDOGIP0 must read 0 at a `COUNT` of `cmp` - 1 and 1 at `cmp` (`watchdog.adoc`: "Hardware sets it on every cycle the scaled count is at or above `CMP`"). With WDOGENALWAYS set and WDOGRSTEN clear, `COUNT` is read twice, and because it "increments on every clock cycle" the difference must lie between the shortest and the longest time that the AR and R handshakes of the two reads allow.
+* <<sec-074-smu_smc_wdt_timeout_irq_test>> stops at the watchdog's pending bit because it never sets WDOGRSTEN, which "enables a sticky reset signal to outputted to top level" (`wdt.rdl`); this leaf sets it, with `CMP.wdogcmp0` at a seed-drawn value of 1 to 0xFFFF written after the KEY unlock and read back, and follows the timeout out to `smc_ras_o.wdt_first_timeout`; WDOGIP0 must read set afterwards, while the first timeout is held, and both must be clear beforehand; the pin is polled every `clk_smu` from before the arming write, and it must not rise earlier than `cmp` cycles after that write's AW handshake on the DTP's SMC debug port and must rise within the 650 us bench bound. The latency above `cmp` is logged: `watchdog.adoc`, "Operation", calls the time from the handshake to the `CTRL` update implementation-defined.
+* The compare and the count rate are graded through the registers, where that latency plays no part. With both count enables clear `COUNT` holds its value (`wdt.rdl`, `wdogenalways`), so WDOGIP0 must read 0 at a `COUNT` of `cmp` - 1 and 1 at `cmp` (`watchdog.adoc`: "Hardware sets it on every cycle the scaled count is at or above `CMP`"). With the arming word of the timeout leg in `CTRL` (WDOGRSTEN, WDOGENALWAYS and WDOGZEROCMP) and `CMP` at 0xFFFF, so that the count stays below it, `COUNT` is read twice, and because it "increments on every clock cycle" the difference must lie between the shortest and the longest time that the AR and R handshakes of the two reads allow. The first timeout, which WDOGRSTEN would latch, must read low after the leg.
 * The held first timeout runs the CPU_CTRL.WDT_TIMEOUT count (`cpu_ctrl.rdl`: "Number of cycles after a core's 1st stage watchdog timeout at which the 2nd stage watchdog timeout occurs"; "in SMC clock cycles", `doc/programmer/src/smc-programming.adoc`; `clk_smc_i` is SMU `clk_smu_i`, `doc/integrator/src/smu-composition.adoc`) out to `smc_ras_o.wdt_second_timeout`, which must rise no earlier than that count after the first timeout and no later than 1024 `clk_smu` cycles above it. No document states the path from the end of the count to the pin, so the 1024 cycles are a bench margin; a second stage that counts at half rate exceeds it. The first timeout does not reach the reset logic and the second one asserts the watchdog reset and through it the warm reset (`hw/sys/smc/doc/clk_rst.adoc`, "Reset Architecture" and the `rst_wdt_n` and `rst_warm_n` equations), so both resets must stay released until that count has passed and then drop; the cycles are logged.
 * The warm reset covers the per-core watchdog timers (`clk_rst.adoc`, "Warm Reset"), and a request latched through `wdogrsten` stays latched until then (`watchdog.adoc`), so the first timeout must hold until the warm reset drops and fall after it. The second timeout is cleared by the reset it causes, and the watchdog reset releases after it (`clk_rst.adoc`), so the second timeout must return low with both resets released.
 
@@ -6023,9 +6023,9 @@ TDO-resolved checks run on cocotb only.
 [arabic]
 . Draw `CMP.wdogcmp0` from the seed and log it; read both timeout pins and WDOGIP0 clear; unlock the watchdog, write the drawn compare and read it back.
 . With the counter stopped, write `COUNT` = `cmp` - 1 and read WDOGIP0 clear, then write `COUNT` = `cmp` and read WDOGIP0 set. Feed the watchdog and clear WDOGIP0.
-. Set WDOGENALWAYS alone, read `COUNT` twice and compare the difference with the time between the handshakes of the two reads. Stop the counter, feed the watchdog and clear WDOGIP0.
-. Arm CORE0 with WDOGRSTEN, WDOGENALWAYS and WDOGZEROCMP. Poll both timeout pins and both SMC resets every `clk_smu` from before that write.
-. Require the first timeout within the bench bound and not earlier than `cmp` cycles after the AW handshake of the arming write, and read WDOGIP0 set at the same time.
+. Write `CMP` = 0xFFFF and the arming word (WDOGRSTEN, WDOGENALWAYS and WDOGZEROCMP), read `COUNT` twice and compare the difference with the time between the handshakes of the two reads. Stop the counter, feed the watchdog, clear WDOGIP0 and read the first timeout low. Write the drawn compare again and read it back.
+. Arm CORE0 with the same word. Poll both timeout pins and both SMC resets every `clk_smu` from before that write.
+. Require the first timeout within the bench bound and not earlier than `cmp` cycles after the AW handshake of the arming write, then read WDOGIP0 set while the first timeout is held.
 . Require the second timeout `WDT_TIMEOUT` to `WDT_TIMEOUT` + 1024 `clk_smu` cycles after the first, and the watchdog reset and the warm reset to drop within the bench bound and not earlier than `WDT_TIMEOUT` cycles after the first timeout.
 . Require the first timeout to fall no earlier than the warm reset, and the second timeout low with both resets released.
 
@@ -6034,8 +6034,8 @@ TDO-resolved checks run on cocotb only.
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-SMU-WDT-FIRST` |CORE0 armed with WDOGRSTEN as well as WDOGENALWAYS and WDOGZEROCMP, its CMP.wdogcmp0 the seed-drawn 1 to 0xFFFF written after the KEY unlock and read back, raises smc_ras_o.wdt_first_timeout within 650 us and no earlier than cmp clk_smu after the arming write's AW handshake on the DTP SMC debug port, with WDOGIP0 set at the same time and both clear beforehand
-|`CHK-SMU-WDT-COUNT` |with the counter stopped WDOGIP0 reads 0 at COUNT = cmp - 1 and 1 at COUNT = cmp; a feed returns COUNT to 0 and WDOGIP0 then clears; with WDOGENALWAYS set, the difference of two COUNT reads lies between the shortest and the longest clk_smu count that their AR and R handshakes allow
+|`CHK-SMU-WDT-FIRST` |CORE0 armed with WDOGRSTEN as well as WDOGENALWAYS and WDOGZEROCMP, its CMP.wdogcmp0 the seed-drawn 1 to 0xFFFF written after the KEY unlock and read back, raises smc_ras_o.wdt_first_timeout within 650 us and no earlier than cmp clk_smu after the arming write's AW handshake on the DTP SMC debug port; WDOGIP0 reads set afterwards, while the first timeout is held, and both are clear beforehand
+|`CHK-SMU-WDT-COUNT` |with the counter stopped WDOGIP0 reads 0 at COUNT = cmp - 1 and 1 at COUNT = cmp; a feed returns COUNT to 0 and WDOGIP0 then clears; with the arming word in CTRL and CMP at 0xFFFF, the difference of two COUNT reads lies between the shortest and the longest clk_smu count that their AR and R handshakes allow, and the first timeout reads low after the leg
 |`CHK-SMU-WDT-SECOND` |the held first timeout at the seed-drawn compare runs the CPU_CTRL.WDT_TIMEOUT counter out to smc_ras_o.wdt_second_timeout, no earlier than that count and at most 1024 clk_smu after it, and the SMC watchdog reset and the warm reset stay released until that count and then drop
 |`CHK-SMU-WDT-RELEASE` |at the seed-drawn compare, smc_ras_o.wdt_first_timeout holds until the warm reset drops and falls after it, and the second timeout then reads low with both resets released
 |===
@@ -11757,7 +11757,7 @@ grade.
 |`CHK-RD-BURST` |INCR reads of ARLEN 1, 7, 15 and 255 at M return ARLEN + 1 beats with RLAST on the last only, RID equal to ARID and DECERR on every beat; no subordinate counter and no `sep_in` AR tap count moves
 |`CHK-RD-WRAP-FIXED` |WRAP reads of ARLEN 1, 3, 7 and 15 and FIXED reads of ARLEN 3 and 15 at M return ARLEN + 1 beats with RLAST on the last only, RID echoed and DECERR on every beat
 |`CHK-DECERR-RDATA-BURST` |every beat of every S3 and S4 read carries RDATA `0xBADC_AB1E_BADC_AB1E`
-|`CHK-WR-W-FIRST` |a single-beat write at M whose WVALID rises before its AWVALID (stimulus, read from the pins) has one W and one AW handshake, in either order, and gets exactly one B, after both, DECERR with BID 0x5A, and no second B within 2000 cycles; `OBS-WR-W-FIRST-ORDER` logs which handshake came first
+|`CHK-WR-W-FIRST` |a single-beat write at M whose WVALID rises at least 32 `clk_smu_i` cycles before its AWVALID (stimulus, read from the pins) has one W and one AW handshake, in either order, and gets exactly one B, after both, DECERR with BID 0x5A, and no second B within 2000 cycles; `OBS-WR-W-FIRST-ORDER` logs which handshake came first
 |`CHK-WR-BURST` |INCR writes of AWLEN 1, 7, 15 and 255 at M have every W beat accepted, no B before WLAST, and exactly one DECERR B with BID equal to AWID; no subordinate counter moves
 |`CHK-WR-GAPS` |the AWLEN 15 write with a seeded WVALID gap before each beat has sixteen W handshakes, each after its logged gap, then one DECERR B with BID 0x3F
 |`CHK-NO-SIDE-EFFECT` |SCRATCH_COLD written with Q through the SMC window answers OKAY and is counted at `smc_in`, the bit-55 alias write of P is DECERR and counted nowhere, and SCRATCH_COLD reads back Q with OKAY

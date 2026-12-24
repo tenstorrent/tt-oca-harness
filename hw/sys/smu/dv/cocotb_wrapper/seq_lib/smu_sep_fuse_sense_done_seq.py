@@ -15,8 +15,8 @@ logged.
 ``doc/integrator/src/smu-sep.adoc`` ("eFuse and Lifecycle") has the SMU wire
 ``smc_fuse_sense_done_o`` into the SEP's ``smc_fuse_sense_done_i``. The wire
 monitor armed with the observers compares the two on every ``clk_smu_i`` sample
-from before the cold reset to the SEP sense. ("Bring-Up Considerations")
-has the SEP leave reset "once its own fuse sensing completes" and
+from before the cold reset releases until both sense outputs and
+``sep_reset_n_o`` have risen. "Bring-Up Considerations" has the SEP leave reset "once its own fuse sensing completes" and
 ``ext_boot_seq_done_i`` is passed on. ``sep_fuse_sense_done_o`` indicates that
 completion (``doc/integrator/src/smu-smc.adoc``), and the SEP synchronizes the
 AND of both terms into its reset (``hw/sys/sep/doc/reset_controller.adoc``), so
