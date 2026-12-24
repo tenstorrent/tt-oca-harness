@@ -321,13 +321,13 @@ Checkers:
                     transfer" and "reports all detected errors in the
                     ERROR_CODE register" (OpenTitan DMA
                     ``programmers_guide.md:102-103``). The single-fault checks
-                    of the same seed (CHK-DMA-OPCODE-ERR, CHK-DMA-ASID-ERR,
-                    CHK-DMA-ALIGN-ERR and CHK-DMA-SIZE-ERR kind total) are the
-                    live control of each bit; the line logs their ERROR_CODE.
-                    With ``+sep_shard``, the pairs and the opcode, ASID and
-                    alignment controls run in shard 2, and the kind-total
-                    control runs in shard 1, whose line the shard-2 line logs
-                    as ``-``.
+                    (CHK-DMA-OPCODE-ERR, CHK-DMA-ASID-ERR, CHK-DMA-ALIGN-ERR
+                    and CHK-DMA-SIZE-ERR kind total) are the live control of
+                    each bit. With ``+sep_shard``, the pairs and the opcode,
+                    ASID and alignment controls run in shard 2, whose line
+                    logs the ERROR_CODE of those controls, and the kind-total
+                    control runs in shard 1 with its own seed, which the
+                    shard-2 line logs as ``-``.
   INFO-DMA-ERR-PREC  a copy with the drawn reserved opcode from a source in the
                     AXI extension aperture outside the eFuse shim CSR window,
                     which goes "out of SEP on the AXI extension port"
@@ -1809,8 +1809,9 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
             line = (
                 f"pair={'+'.join(pair)} ended={int(ended)} error={st.error} done={st.done} "
                 f"error_code=0x{ecode:x} expect=0x{expect:x} ar={n_ar} aw={n_aw} "
-                f"size={c.cfg_err_size[pair[0]]} opcode={c.bad_opcode} "
-                f"asid={c.bad_asid_side}:0x{c.bad_asid:x} "
+                f"size={c.cfg_err_size[pair[0]]} "
+                f"opcode={c.bad_opcode if 'opc' in pair else '-'} "
+                f"asid={f'{c.bad_asid_side}:0x{c.bad_asid:x}' if 'asid' in pair else '-'} "
                 + " ".join(
                     f"single_{k}_error_code="
                     + (f"0x{self.err_codes[k]:x}" if k in self.err_codes else "-")
