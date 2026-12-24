@@ -246,6 +246,10 @@ class smc_i2c_intr_output_path_test_seq(SmcCsrSeq):
         )
         rst_en = [await self._enable(n, "RST") for n in range(_NUM_I2C)]
         assert rst_en == [0] * _NUM_I2C, f"INTR_ENABLE at reset {[hex(v) for v in rst_en]}"
+        # i2c.rdl resets every INTR_STATE field to 0, and the level fields stay 0 because
+        # the FIFO thresholds reset to 0. Read before the first INTR write.
+        rst_state = [await self._state(n, "RST") for n in range(_NUM_I2C)]
+        assert rst_state == [0] * _NUM_I2C, f"INTR_STATE at reset {[hex(v) for v in rst_state]}"
         ones_back: list[int] = []
         ones_irq: list[int] = []
         for n in range(_NUM_I2C):
@@ -323,6 +327,7 @@ class smc_i2c_intr_output_path_test_seq(SmcCsrSeq):
             )
         self._step("S3")
         reset_low = (
+            f"INTR_STATE reset={[hex(v) for v in rst_state]} "
             f"INTR_ENABLE reset={[hex(v) for v in rst_en]} all_ones_readback="
             f"{[hex(v) for v in ones_back]} then 0x0; tb_i2c_irq=0b{irq0:03b} "
             f"cpu[281:279]=0b{cpu0:03b} before any write; each bit rose in S3 "

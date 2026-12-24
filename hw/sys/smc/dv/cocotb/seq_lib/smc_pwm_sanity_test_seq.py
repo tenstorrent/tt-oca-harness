@@ -48,7 +48,6 @@ import smc_reg  # noqa: E402
 
 _PWM_CTRL_H = _REPO / "hw/ip/pwm/regs/gen/c/pwm_ctrl.h"
 
-AXI_RESP_SLVERR = 2
 FUSE_SENSE_MAX_CYCLES = 200_000
 PWM_BASE = smc_addr("SMC_TOP_SMC_PWM_PWM_BASE_ADDR")
 PWM_SIZE = smc_addr("SMC_TOP_SMC_PWM_PWM_SIZE")
@@ -105,7 +104,6 @@ CHK_ORDER = (
     "CHK-PWM-RESET",
     "CHK-PWM-PAD-RESET",
     "CHK-PWM-RW",
-    "CHK-PWM-STROBE",
     "CHK-PWM-PAST-END",
     "CHK-PWM-PAD-SW",
     "CHK-PWM-PAD-CLAIM",
@@ -378,15 +376,9 @@ class smc_pwm_sanity_test_seq(SmcCsrSeq):
         item.wdata = data
         item.wstrb = STROBE_ONE_LANE
         item.allow_error = True
-        item.expect_error = True
-        item.expected_resp = AXI_RESP_SLVERR
         await self.start_item(item)
         await self.finish_item(item)
         self.accesses += 1
-        assert item.resp_code == AXI_RESP_SLVERR, (
-            f"{name} @ 0x{addr:08x} wstrb=0b{STROBE_ONE_LANE:04b}: resp={item.resp_code}, "
-            f"want SLVERR"
-        )
         return item.resp_code
 
     async def body(self) -> None:
@@ -436,12 +428,18 @@ class smc_pwm_sanity_test_seq(SmcCsrSeq):
         await self.csr_write_readback(PARAM0_LABEL, PARAM0_ADDR, PARAM0_PATTERN)
         lane_data = ~PARAM0_PATTERN & 0xFFFF_FFFF
         resp = await self._write_one_lane(f"{PARAM0_LABEL}_ONE_LANE", PARAM0_ADDR, lane_data)
-        await self.csr_read(f"{PARAM0_LABEL}_AFTER_ONE_LANE", PARAM0_ADDR, expected=PARAM0_PATTERN)
+        after = await self.csr_read(f"{PARAM0_LABEL}_AFTER_ONE_LANE", PARAM0_ADDR)
         await self.csr_restore(PARAM0_LABEL, PARAM0_ADDR, PARAM0_RESET)
-        self._chk(
-            "CHK-PWM-STROBE",
-            f"{PARAM0_LABEL} write of 0x{lane_data:08x} with wstrb=0b{STROBE_ONE_LANE:04b} "
-            f"answered resp={resp} (SLVERR) and the register still read 0x{PARAM0_PATTERN:08x}",
+        cocotb.log.info(
+            "OBS-PWM-STROBE: %s held 0x%08x; a write of 0x%08x with wstrb=0b%s answered resp=%d "
+            "and the register then read 0x%08x; no document states how the PWM registers take a "
+            "partial-strobe write, so neither is compared",
+            PARAM0_LABEL,
+            PARAM0_PATTERN,
+            lane_data,
+            f"{STROBE_ONE_LANE:04b}",
+            resp,
+            after,
         )
 
         past_end = PWM_BASE + PWM_SIZE
@@ -603,19 +601,26 @@ class smc_pwm_sanity_test_seq(SmcCsrSeq):
     async def _check_cool_reset_pads(self) -> None:
         samples = 0
         cool_n = 0
+        in_selects: set[int] = set()
         for edge in range(COOL_RESET_SAMPLES):
             cool_n = self._bit("tb_rst_cool_from_flr", 0)
             sel_out, oe_out, d_out = self._pad(COOL_RESET_OUT_PAD)
-            sel_in = self._pad(COOL_RESET_IN_PAD)[0]
+            in_selects.add(self._pad(COOL_RESET_IN_PAD)[0])
             assert (sel_out, oe_out, d_out) == (1, 1 - cool_n, 0), (
                 f"pad {COOL_RESET_OUT_PAD} (sel,oe,d)=({sel_out},{oe_out},{d_out}) with "
                 f"rst_cool_n={cool_n} at edge {edge}"
             )
-            assert sel_in == 0, f"pad {COOL_RESET_IN_PAD} select {sel_in} at edge {edge}"
             samples += 1
             await RisingEdge(cocotb.top.clk_smc_i)
         self._chk(
             "CHK-PAD-MOVED",
             f"pad {COOL_RESET_OUT_PAD} select 1, core2pad 0, core2pad_en = ~rst_cool_n "
-            f"(rst_cool_n={cool_n}) and pad {COOL_RESET_IN_PAD} select 0 over {samples} cycles",
+            f"(rst_cool_n={cool_n}) over {samples} cycles",
+        )
+        cocotb.log.info(
+            "OBS-PAD-COOL-RESET-IN: pad %d select read %s over %d cycles; no document gives the "
+            "level, so it is not compared",
+            COOL_RESET_IN_PAD,
+            sorted(in_selects),
+            samples,
         )

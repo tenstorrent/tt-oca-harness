@@ -24,6 +24,7 @@ module axi_err_slv #(
   parameter int unsigned          RespWidth   = 32'd64,               // Data response width, gets zero extended or truncated to r.data.
   parameter logic [RespWidth-1:0] RespData    = 64'hBADCAB1EBADCAB1E, // Hexvalue for data return value, the same word in each 32-bit half
   parameter bit                   ATOPs       = 1'b1,                 // Activate support for ATOPs.  Set to 1 if this slave could ever get an atomic AXI transaction.
+  parameter axi_pkg::resp_t       AtopResp    = axi_pkg::RESP_SLVERR, // Error the ATOP filter returns for an atomic transaction, if `ATOPs` is set.
   parameter int unsigned          MaxTrans    = 1                     // Maximum # of accepted transactions before stalling
 ) (
   input  logic      clk_i,   // Clock
@@ -45,6 +46,7 @@ module axi_err_slv #(
     axi_atop_filter #(
       .AxiIdWidth       ( AxiIdWidth  ),
       .AxiMaxWriteTxns  ( MaxTrans    ),
+      .AtopResp         ( AtopResp    ),
       .axi_req_t        ( axi_req_t   ),
       .axi_resp_t       ( axi_resp_t  )
     ) i_atop_filter (
