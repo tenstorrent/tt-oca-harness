@@ -17847,13 +17847,13 @@ the register description.
 
 *Test Coverage*:
 
-* `RESET_UNIT.SS_COLD_RESET_LOCK`, which no other cocotb testcase reads; `fw/tests/cold_reset_lock_sanity` exercises the same two properties from firmware, and this testcase covers them without a firmware dependency.
-* `RESET_UNIT.SS_CONFIG_LOCK`, which no other testcase names or drives.
+* `RESET_UNIT.SS_COLD_RESET_LOCK` over all 32 bits; `fw/tests/cold_reset_lock_sanity` exercises the same two properties from firmware, and this testcase covers them without a firmware dependency.
+* `RESET_UNIT.SS_CONFIG_LOCK` over all 32 bits.
 * `reset_unit.rdl` declares both lock fields (`SS_COLD_RESET_LOCK`, `SS_CONFIG_LOCK`) as `sw = rw; hw = r; onwrite = woset;` reset 0, so a taken lock cannot be released by software.
-* Each lock's RDL description names the register it guards and the per-bit hold: `SS_CONFIG_LOCK` "lock[s] down SS config. If bit 0 is written, then bit 0 of other SS config cannot be written to again" (`reset_unit.rdl`), and `SS_COLD_RESET_LOCK` the same for SS cold reset. The RDL does not state the bus response to a write that hits locked bits; `CHK-CSR-RESP` requires OKAY there as the bench's working assumption. `cool_reset_isolate_cfg` records the cold-reset half from the other side, as its reason for *not* comparing that register, so the masking is asserted here and nowhere else.
+* Each lock's RDL description names the register it guards and the per-bit hold: `SS_CONFIG_LOCK` "Writing 1 to bit i sets it, and SS_CONFIG bit i then ignores writes until the primary reset clears the lock. A write to SS_CONFIG that touches locked bits completes with OKAY: the locked bits keep their value and the unlocked bits of the same write apply" (`reset_unit.rdl`), and `SS_COLD_RESET_LOCK` the same for `SS_COLD_RESET_N`. The `CHK-LOCK-*-MASKED-RESP` checkers and `CHK-CSR-RESP` require that OKAY. `cool_reset_isolate_cfg` records the cold-reset half from the other side, as its reason for *not* comparing that register, so the masking of all 32 bits is asserted here.
 * One testcase rather than two: the registers have the same declaration and the same gate, so a second would differ only in two addresses. The three checkers run once per pair and are tagged with it, and the sequence requires all six tokens, so a pair silently dropped from the list fails rather than shrinking the test.
 * cocotb, testcase contract `SMC_COV_B1_002` revision 2: every bit of both locks is set by its own write and kept through an all-zeroes write and a repeated write, so each lock bit toggles 0->1 and the lock reads 0xFFFFFFFF at the end of its walk (bits [31:2] included).
-* cocotb: every bit of `SS_CONFIG` and `SS_COLD_RESET_N` is attempted against its lock in one direction (1->0 on even bits, 0->1 on odd bits) while the unlocked bits of the same write must follow it; the response code of each such write is logged and must be uniform, since the register documentation does not state it.
+* cocotb: every bit of `SS_CONFIG` and `SS_COLD_RESET_N` is attempted against its lock in one direction (1->0 on even bits, 0->1 on odd bits) while the unlocked bits of the same write must follow it; each such write must answer OKAY, as the lock descriptions state.
 * cocotb: a cool-reset pulse with the cold reset inactive takes both locks 1->0 on every bit and both targets back to 0x00000000; the targets then accept 0xA5A5A5A5. The first-access latency after release is measured and logged (no stated bound; the bound from primary reset release to the first accepted write is waived by proxy). Expected values: `reset_unit.adoc` (RW / RW1S, reset 0x0), `register-field-access.adoc` (1S), `clk_rst.adoc` (the register interface and both targets are reset by the primary reset, which includes the stable cool reset).
 
 *Test Procedure*:
@@ -17867,7 +17867,7 @@ cocotb (`SMC_COV_B1_002`):
 [arabic]
 . SETUP: cold reset, wait for fuse sense done.
 . UNLOCKED: read both locks (0x00000000), then write each target with 0xFFFFFFFF and 0x00000000, reading back after each.
-. CONFIG WALK and MASKING: for i = 0..31, write `SS_CONFIG` so bit i is 1 for even i and 0 for odd i (the first iteration is `CHK-RESET-LOCK-ARM`); write `SS_CONFIG_LOCK` = 1<<i, 0x00000000, 1<<i, reading back mask(0..i) after each (`CHK-RESET-LOCK-WOSET` at i = 1); write `SS_CONFIG` with every bit inverted from its readback and require the locked bits to hold the even/odd pattern and the unlocked bits to equal the write (`CHK-RESET-LOCK-MASKS-WRITE` at i = 1), logging the response code.
+. CONFIG WALK and MASKING: for i = 0..31, write `SS_CONFIG` so bit i is 1 for even i and 0 for odd i (the first iteration is `CHK-RESET-LOCK-ARM`); write `SS_CONFIG_LOCK` = 1<<i, 0x00000000, 1<<i, reading back mask(0..i) after each (`CHK-RESET-LOCK-WOSET` at i = 1); write `SS_CONFIG` with every bit inverted from its readback and require the locked bits to hold the even/odd pattern and the unlocked bits to equal the write (`CHK-RESET-LOCK-MASKS-WRITE` at i = 1), every write answering OKAY.
 . COLD-RESET WALK and MASKING: the same on `SS_COLD_RESET_LOCK` / `SS_COLD_RESET_N`.
 . PRIMARY RESET: with both locks at 0xFFFFFFFF and both targets at 0x55555555, pulse the cool-reset pin with the cold reset inactive; bounded waits on the asserted and released reset levels, the warm release and the first reset-unit read.
 . POST RESET: both locks and both targets read 0x00000000; each target takes 0xA5A5A5A5 and reads it back.
@@ -17893,21 +17893,21 @@ SV-UVM, for each of the two (target, lock) pairs:
 |`CHK-LOCK-COLD-W1S` |The same 96 readbacks on `SS_COLD_RESET_LOCK`, closed by its post-cool-reset 0 readback
 |`CHK-LOCK-CONFIG-MASKS` |After each of the 32 inverting writes, every locked bit of `SS_CONFIG` keeps its pre-write value (16 attempts 1->0, 16 attempts 0->1) and every unlocked bit equals the written value
 |`CHK-LOCK-COLD-MASKS` |The same on `SS_COLD_RESET_N` under `SS_COLD_RESET_LOCK`
-|`CHK-LOCK-CONFIG-MASKED-RESP` |Measure and log: the response code of the 32 masked `SS_CONFIG` writes, required to be uniform and resolvable; the code itself is not compared (LINKED-ISSUE: the response to a write that hits locked bits)
-|`CHK-LOCK-COLD-MASKED-RESP` |Measure and log: the same for the 32 masked `SS_COLD_RESET_N` writes (LINKED-ISSUE: the response to a write that hits locked bits)
+|`CHK-LOCK-CONFIG-MASKED-RESP` |Each of the 32 inverting `SS_CONFIG` writes, all of which touch locked bits, answers OKAY (`reset_unit.rdl`, `SS_CONFIG_LOCK`)
+|`CHK-LOCK-COLD-MASKED-RESP` |The same for the 32 inverting `SS_COLD_RESET_N` writes (`reset_unit.rdl`, `SS_COLD_RESET_LOCK`)
 |`CHK-LOCK-CONFIG-PRIMARY-RESET` |After the cool-reset pulse with the cold reset inactive, `SS_CONFIG_LOCK` reads 0x00000000 (was 0xFFFFFFFF), `SS_CONFIG` reads 0x00000000 and then accepts 0xA5A5A5A5; the first-access latency is logged
 |`CHK-LOCK-COLD-PRIMARY-RESET` |The same for `SS_COLD_RESET_LOCK` and `SS_COLD_RESET_N`
 |`CHK-TIMEOUT-PATHS` |cocotb: the cool assert and release waits, the warm release and the first post-reset access each carry a finite bound that fails the run with the last state on expiry; the line lists bound and last state per wait
 |`CHK-LOCK-TARGET-WRITABLE` |SV-UVM shape only (`--framework uvm`): positive control: the target accepts a write at this pass's bit while the lock is still clear, so "unchanged" later cannot be satisfied by a register that never changes
 |`CHK-LOCK-SET` |SV-UVM shape only (`--framework uvm`): the written bit appears in the lock register, which accumulates the bits earlier passes locked
 |`CHK-LOCK-STICKY` |SV-UVM shape only (`--framework uvm`): an all-zeroes write does not release any set lock bit, per `onwrite = woset`
-|`CHK-LOCK-MASKS-TARGET` |SV-UVM shape only (`--framework uvm`): after the lock is taken, a write clearing the locked bit leaves it set -- per the lock's RDL description in `reset_unit.rdl`, the same bit of the guarded register "cannot be written to again"
+|`CHK-LOCK-MASKS-TARGET` |SV-UVM shape only (`--framework uvm`): after the lock is taken, a write clearing the locked bit leaves it set -- per the lock's RDL description in `reset_unit.rdl`, the same bit of the guarded register "then ignores writes until the primary reset clears the lock"
 |`CHK-LOCK-FREE-BIT-MOVED` |SV-UVM shape only (`--framework uvm`): the same write carries never-locked bit 0, and that bit is required to change in both directions -- so "unchanged" cannot be explained by the write being dropped
 |`CHK-CSR-RESP` |SV-UVM shape only (`--framework uvm`): every SEP_IN CSR access completes with an OKAY response
 |`CHK-FUSE-SENSE-DONE` |SV-UVM shape only (`--framework uvm`): warm-reset domain release after fuse sense completes
 |`CHK-NONVAC` |cocotb: ordered fence SETUP < UNLOCKED < CONFIG-WALK < CONFIG-MASK < COLD-WALK < COLD-MASK < PRIMARY-RESET < POST-RESET-WRITE, each term with its own sim time and a non-zero compare count. SV-UVM (`--framework uvm`): reconciles the accesses the body issued against its own loop bounds -- a control-flow invariant that catches a truncated pass, not a DUT-failable compare. `CHK-SB-MIN-ACTIVITY` is the observed-side counterpart
 |`CHK-SB-MIN-ACTIVITY` |SV-UVM shape only (`--framework uvm`): the `lock_csr` feature's comparison count, taken from the always-on scoreboard fed by the PASSIVE monitor, is at or above the floor the completed passes imply (five predicted reads per lock pair per pass)
-|`CHK-SB-LOCK-CSR` |SV-UVM shape only (`--framework uvm`): always-on scoreboard, feature `lock_csr`: `smc_lock_csr_ref_model` applies `woset` to the lock and lock-filtered bit-enables to the guarded register, rebuilt from the traffic the passive monitor saw rather than from the sequence's own bookkeeping. Both rules are RDL-sourced: `woset` from the two lock field declarations in `reset_unit.rdl` and the per-bit hold from the same lock descriptions ("bit 0 of other SS config cannot be written to again"). It corroborates; the primary proof of masking is the sequence-side `CHK-LOCK-MASKS-TARGET`, whose expectation comes from the bench's own accumulation
+|`CHK-SB-LOCK-CSR` |SV-UVM shape only (`--framework uvm`): always-on scoreboard, feature `lock_csr`: `smc_lock_csr_ref_model` applies `woset` to the lock and lock-filtered bit-enables to the guarded register, rebuilt from the traffic the passive monitor saw rather than from the sequence's own bookkeeping. Both rules are RDL-sourced: `woset` from the two lock field declarations in `reset_unit.rdl` and the per-bit hold from the same lock descriptions ("SS_CONFIG bit i then ignores writes until the primary reset clears the lock"). It corroborates; the primary proof of masking is the sequence-side `CHK-LOCK-MASKS-TARGET`, whose expectation comes from the bench's own accumulation
 |===
 
 *Pass Criteria*: under cocotb, every checker above that is not marked SV-UVM shape only holds after its compares: `CHK-NONVAC`, `CHK-TIMEOUT-PATHS`, the three `CHK-RESET-LOCK-*` checkers per pair and the ten `CHK-LOCK-*` checkers. Each lock ends its walk at 0xFFFFFFFF with its target at 0x55555555, and the cool reset returns all four registers to 0x00000000.
@@ -17927,9 +17927,7 @@ difference is part of the claim:
 Under `--framework uvm` the governing checker set is the SV-UVM one in the table above (the cocotb ids named at the head of this Pass Criteria do not run there), and
 `+SMC_LOCK_SCOREBOARD_NEGATIVE` must fail the run. Enrolled in: `all`, `hosted`, `reset`.
 
-*Scope limit*: The register description does not state the bus response to a write that hits locked
-bits; the SV-UVM `CHK-CSR-RESP` requires OKAY there as the bench's working assumption, not as a
-specified value.
+*Scope limit*: None stated.
 
 '''''
 
