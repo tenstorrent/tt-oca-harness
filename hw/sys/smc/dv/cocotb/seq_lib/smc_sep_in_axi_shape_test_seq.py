@@ -123,8 +123,6 @@ DRAWN_SHAPES = 6
 SCRATCH_PAIR_BYTES = 8
 # Accesses of one scratch burst: the write and the readback of every word.
 SCRATCH_SHAPE_ACCESSES = 1 + len(SCRATCH_SPAN)
-# Byte lanes of the 64-bit SEP_IN write data bus: the lane the manager drives a beat in.
-SEP_IN_BYTE_LANES = 8
 SPM_DRAW_PAGE = smc_addr("SMC_TOP_SPM_MEMORY_BASE_ADDR") + 0x3_1000
 SPM_PAGE_BYTES = 0x1000
 SHAPE_KINDS = ("incr_scratch", "incr_spm", "fixed", "wrap")
@@ -138,11 +136,8 @@ def _model_burst(
 
     An INCR burst fills consecutive addresses, a FIXED burst repeats one address and a WRAP
     burst fills its aligned window from the offset and wraps (AMBA AXI, burst addressing).
-
-    The cocotbext manager places beat k's data and strobes in the lanes of offset + k * size,
-    as for INCR, whatever the burst type (`AxiMasterWrite._process_write`), so a correct
-    subordinate stores a beat only when the lane of the address the burst type gives that beat
-    is the lane the manager drove; the other beats carry a zero strobe at that address.
+    The manager drives every beat in the byte lanes of that beat's address, so every beat
+    lands at its address and a later beat at the same address replaces an earlier one.
     """
     if burst == BURST_INCR:
         model[offset : offset + beats * size] = payload.to_bytes(beats * size, "little")
@@ -152,8 +147,6 @@ def _model_burst(
     for beat in range(beats):
         data = (payload >> (8 * size * beat)) & ((1 << (8 * size)) - 1)
         at = offset if burst == BURST_FIXED else base + (offset - base + beat * size) % window
-        if at % SEP_IN_BYTE_LANES != (offset + beat * size) % SEP_IN_BYTE_LANES:
-            continue
         model[at : at + size] = data.to_bytes(size, "little")
     assert len(model) == SCRATCH_SPAN_BYTES, "a beat landed outside the modelled registers"
 
