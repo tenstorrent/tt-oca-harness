@@ -3,7 +3,9 @@
 """Downstream AXI-Lite write-side traffic and the idle windows around it.
 
 Spec sources: smc_external_mandatory.rdl efuse_shim_ctrl, regblock_udps.rdl external
-registers, fabric.adoc Topology (AXI-Lite network), AMBA no-VALID-when-idle rule.
+registers, reset_unit.rdl SS_CONFIG (sw=rw, reset 0), memmap.adoc Generated Register Blocks
+(only an offset past a block's last register answers SLVERR), fabric.adoc Topology (AXI-Lite
+network), AMBA no-VALID-when-idle rule and same-ID write ordering.
 """
 
 from __future__ import annotations
@@ -32,7 +34,11 @@ AXI_TIMEOUT_NS = 50_000
 WRITE_PASSES = 8
 INTERLEAVE_LAST = 0xE0 + WRITE_PASSES - 1
 CONCURRENCY_PASSES = WRITE_PASSES
-EXPECTED_ACCESSES = 2 + (2 * WRITE_PASSES + 1) + 8 + 6 + 1 + 2
+# Written to SS_CONFIG over the value it holds: non-zero and pairwise distinct, so the three
+# written values differ from the held one and from each other.
+PENDING_XOR = (0x5A5A_A5A5, 0xA5A5_5A5A, 0xC33C_3CC3)
+PENDING_AXI_ID = 1
+EXPECTED_ACCESSES = 2 + (2 * WRITE_PASSES + 1) + 8 + 8 + 1 + 2
 
 _STEPS = ("S1", "S2", "S3", "S4", "S5", "S6", "S7")
 _CHECKERS = (
@@ -204,7 +210,7 @@ class smc_axil_write_side_test_seq(SmcCsrSeq):
     async def body(self) -> None:
         await self._wait_fuse_sense()
         self.env.axi_monitor.expected_decerr_addrs.update(
-            {EXTERNAL_WINDOW, PLL_WRAP_WINDOW, SS_CONFIG, EFUSE_SHIM_CTRL_WINDOW}
+            {EXTERNAL_WINDOW, PLL_WRAP_WINDOW, EFUSE_SHIM_CTRL_WINDOW}
         )
 
         idle_high, idle_dtp = await self._idle_window(IDLE_RESET_CYCLES, "S1")
@@ -351,30 +357,48 @@ class smc_axil_write_side_test_seq(SmcCsrSeq):
     async def _step_pending(self) -> None:
         first = await self._run_item(self._item("SS_CONFIG_H", SmcSysAxiOp.READ, SS_CONFIG))
         held = first.rdata & 0xFFFFFFFF
-        members = [
-            self._item(
-                f"SS_CONFIG_WR_{i}",
-                SmcSysAxiOp.WRITE,
-                SS_CONFIG,
-                wdata=held,
-                tolerate_error=True,
-            )
-            for i in range(3)
-        ]
-        members.append(
-            self._item("SS_CONFIG_GRP_RD", SmcSysAxiOp.READ, SS_CONFIG, tolerate_error=True)
-        )
+        values = [held ^ x for x in PENDING_XOR]
+        assert len({held, *values}) == 1 + len(PENDING_XOR), f"values {values} not distinct"
+        members = []
+        for i, value in enumerate(values):
+            wr = self._item(f"SS_CONFIG_WR_{i}", SmcSysAxiOp.WRITE, SS_CONFIG, wdata=value)
+            # One AXI ID, so AXI orders the writes and the last one is the value that stays.
+            wr.axi_id = PENDING_AXI_ID
+            members.append(wr)
+        members.append(self._item("SS_CONFIG_GRP_RD", SmcSysAxiOp.READ, SS_CONFIG))
+        for item in members:
+            item.expected_resp = 0
         await self._run_group("axlws_ss_config_group", members)
+        codes = [m.resp_code for m in members]
+        assert all(code == 0 for code in codes), f"SS_CONFIG group responses {codes}, want all OKAY"
+        # AXI does not order the read against the writes outstanding with it.
+        during = members[-1].rdata & 0xFFFFFFFF
+        assert during in (held, *values), (
+            f"SS_CONFIG reads 0x{during:08x} during the writes, neither the held 0x{held:08x} "
+            f"nor a written value {[hex(v) for v in values]}"
+        )
         after = await self._run_item(
-            self._item("SS_CONFIG_AFTER", SmcSysAxiOp.READ, SS_CONFIG, expected=held)
+            self._item("SS_CONFIG_AFTER", SmcSysAxiOp.READ, SS_CONFIG, expected=values[-1])
         )
         got = after.rdata & 0xFFFFFFFF
-        assert got == held, f"SS_CONFIG reads 0x{got:08x} after the writes of 0x{held:08x}"
+        assert got == values[-1], (
+            f"SS_CONFIG reads 0x{got:08x} after the group, want the last value written "
+            f"0x{values[-1]:08x}"
+        )
+        await self._run_item(
+            self._item("SS_CONFIG_RESTORE", SmcSysAxiOp.WRITE, SS_CONFIG, wdata=held)
+        )
+        back = await self._run_item(
+            self._item("SS_CONFIG_RESTORE_RD", SmcSysAxiOp.READ, SS_CONFIG, expected=held)
+        )
+        restored = back.rdata & 0xFFFFFFFF
+        assert restored == held, f"SS_CONFIG reads 0x{restored:08x} after the restore of H"
         self.bounded_waits.append(("axi_access_S5", f"{AXI_TIMEOUT_NS}ns", self.last_access))
         self._s5 = (
-            f"all 4 group requests answered (write resp {[m.resp_code for m in members[:3]]}, "
-            f"read resp {members[3].resp_code} rdata 0x{members[3].rdata & 0xFFFFFFFF:08x}); "
-            f"SS_CONFIG H=0x{held:08x} reads 0x{got:08x} after the group"
+            f"all 4 group requests answered OKAY; SS_CONFIG held H=0x{held:08x}, was written "
+            f"{[f'0x{v:08x}' for v in values]} under one AXI ID, read 0x{during:08x} during the "
+            f"writes (H or a written value) and 0x{got:08x} after them (the last value written), "
+            f"and reads 0x{restored:08x} after H is written back"
         )
 
     async def _step_burst(self) -> None:
