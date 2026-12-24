@@ -2208,7 +2208,9 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
                 self.race_wr_faults += 1
                 await self._fault(b, "wr")
             pre = await self._periph()
-            pre_line = f"kind=periph block={b} trial={trial} status_before=0x{pre & PERIPH_MASK:02x}"
+            pre_line = (
+                f"kind=periph block={b} trial={trial} status_before=0x{pre & PERIPH_MASK:02x}"
+            )
             if not pre & BIT[b]:
                 self._fail("CTRL-RACE-LATCHED", pre_line)
             tried.add(d)
