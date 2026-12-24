@@ -2121,9 +2121,12 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             post_probe = POST_PROBE[d]
             ev = self.axi.init_read(address=post_probe.addr, length=4, size=2, arid=POST_RD_ID)
             host_evs.append(("rd", POST_RD_ID, ev))
+            # A shadowed register takes a value only from two equal writes, so this
+            # write and the two window writes carry the same value.
+            post_val = pd.writes[0][2] if post_probe.shadowed else self.armed[post_probe.name]
             ev = self.axi.init_write(
                 address=post_probe.addr,
-                data=self.armed[post_probe.name].to_bytes(4, "little"),
+                data=post_val.to_bytes(4, "little"),
                 size=2,
                 awid=POST_WR_ID,
             )
