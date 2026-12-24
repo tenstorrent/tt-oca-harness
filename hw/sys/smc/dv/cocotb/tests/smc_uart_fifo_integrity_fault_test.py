@@ -6,8 +6,9 @@ The 16550's only hardware-detected fault is the storage integrity extension
 (`architecture.adoc`, Error Handling): a parity or pointer failure drives
 `err_o`, reports IIR id 7 under `IER.EFEI`, and is not repaired by an IIR
 read. Every other leaf reaches id 7 through `ITR.TFEI`; this one flips a
-stored bit. What clears `err_o` is not documented, so its level after the pop
-and after the FIFO reset is recorded by the sequence and not gated here.
+stored bit. No document says whether `err_o` stays high once the fault is gone,
+so its level after the pop and after the FIFO reset is recorded by the sequence
+and not gated here; a cool reset separates the two legs.
 """
 
 from __future__ import annotations

@@ -37600,7 +37600,7 @@ reserved pads); every other stimulus value is pinned.
 
 *Pass Criteria*: `CHK-GPIO-IRQ-LATENCY`, `CHK-GPIO-IRQ-WITHOUT-READBACK` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`, `gpio`.
 
-*Scope limit*: No document lists the pads whose receiver is on by default, so the input enable of the readback-free leg is recorded as `OBS-GPIO-DEFAULT-INPUT-ENABLE` and is not graded (specification question #4317).
+*Scope limit*: No document lists the pads whose receiver is on by default, so the input enable of the readback-free leg is recorded as `OBS-GPIO-DEFAULT-INPUT-ENABLE` and is not graded (specification question open).
 
 '''''
 
@@ -37649,7 +37649,7 @@ draws nothing from the seed.
 
 *Pass Criteria*: `CHK-GPIO-DEFAULT-DIRECTION-MAP`, `CHK-GPIO-STRAP-PADS-INPUT` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`, `gpio`.
 
-*Scope limit*: Which 7 pads are outputs by default is not documented, so the pad numbers are recorded and not graded: a direction map with the right count, the strap pads as inputs and the wrong other pads passes (specification question #4317). The captured strap value is not graded: the open integration has no pad block behind the GPIO_CTRL window, so no strap latch exists in this bench, and its `STRAPS_LO` / `STRAPS_HI` inputs are tied to 0.
+*Scope limit*: Which 7 pads are outputs by default is not documented, so the pad numbers are recorded and not graded: a direction map with the right count, the strap pads as inputs and the wrong other pads passes (specification question open). The captured strap value is not graded: the open integration has no pad block behind the GPIO_CTRL window, so no strap latch exists in this bench, and its `STRAPS_LO` / `STRAPS_HI` inputs are tied to 0.
 
 '''''
 
@@ -54996,8 +54996,8 @@ draws nothing from the seed.
 *Test Coverage*:
 
 * Parity: with the transmitter disabled (divisor 0) one character is queued in the UART0 TX FIFO, so its entry stays at the head. The check bit stored beside the character is flipped in place; the character's bits are untouched. `tb_uart_err_raw` must read exactly `0001` and `tb_ras_uart_intg_err` 1 within the bound. With `IER.EFEI` clear four IIR reads must report no id 7 and `tb_uart_irq_raw[0]` must be 0, while `tb_uart_irq_combined[0]` (peripheral interrupt 18), held 0 for 32 cycles before the fault, must already be 1: the SMC ORs `uart_err_o` into that line (`hw/ip/uart/uart_16550/doc/index.adoc`, Integration), so the mask hides the UART's own request and not the system interrupt. With `IER.EFEI` set IIR must read `0xCE` (pending, id 7, FIFOs enabled) and `tb_uart_irq_raw[0]` must be 1. Two further IIR reads must still return `0xCE` with `err_o` high after each. Clearing `IER.EFEI` must remove id 7 while `err_o` stays high. Enabling the transmitter (divisor 1) pops the entry: `LSR.THRE` must set. The levels of `err_o` and the RAS bit after the pop, and the storage slot, are recorded and not compared.
-* Pointer: after an `FCR.XMIT_FIFO_RESET`, one bit of the redundant copy of the hardened read pointer is flipped with the FIFO empty. `err_o` and the RAS bit must rise although the FIFO is empty, IIR must read `0xCE` under `IER.EFEI`, and `err_o` must hold for 32 cycles. The levels of `err_o`, the RAS bit, the pointer copy and IIR after a second `FCR.XMIT_FIFO_RESET` are recorded and not compared.
-* Every poke lands on a `clk_periph` edge and is read back after the next edge of that clock; it must differ in exactly the flipped bit, so a refused, optimised-away or overwritten deposit fails the leg instead of leaving the report ungraded. Bounds and holds count `clk_periph` cycles. Before each leg `err_o`, the RAS bit, `tb_uart_irq_raw[0]`, `tb_uart_irq_combined[0]` and IIR must be quiet for 32 cycles, and `err_o` again after the entry is queued and before the flip. Only the queued slot of the entry array is read: the array has no reset, so every other slot is X on a four-state simulator.
+* Pointer: after a cool reset and an `FCR.XMIT_FIFO_RESET`, one bit of the redundant copy of the hardened read pointer is flipped with the FIFO empty. `err_o` and the RAS bit must rise although the FIFO is empty, IIR must read `0xCE` under `IER.EFEI`, and `err_o` must hold for 32 cycles. The levels of `err_o`, the RAS bit, the pointer copy and IIR after a second `FCR.XMIT_FIFO_RESET` are recorded and not compared.
+* Every poke lands on a `clk_periph` edge and is read back after the next edge of that clock; it must differ in exactly the flipped bit, so a refused, optimised-away or overwritten deposit fails the leg instead of leaving the report ungraded. Bounds and holds count `clk_periph` cycles. The cool-reset pin is pulsed between the two legs, so an `err_o` that stays high after the parity fault does not fail the pointer leg. Before each leg `err_o`, the RAS bit, `tb_uart_irq_raw[0]`, `tb_uart_irq_combined[0]` and IIR must be quiet for 32 cycles, and `err_o` again after the entry is queued and before the flip. Only the queued slot of the entry array is read: the array has no reset, so every other slot is X on a four-state simulator.
 
 *Test Procedure*:
 
@@ -55013,7 +55013,7 @@ Drive `smc_uart_fifo_integrity_fault_test_seq`. The faults are the FIFO-integrit
 
 *Pass Criteria*: every clause of `CHK-UART-FIFO-INTG-REAL` holds, the test module's gates on the measured IIR values and `err_o` levels hold, and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The UART documents state what raises `err_o` and not what clears it, so the clearing is recorded as `OBS-UART-FIFO-INTG-CLEAR` and is not graded (specification question #4317). UART0's TX FIFO is the vehicle; the RX FIFO and the holding registers carry the same cell and are not faulted here. The character the pop transmits is not sampled on the pad: the claim is the integrity report, not the data path. The deposit reaches the storage through the Verilator public scope, so the leaf is Verilator-only by construction and its testlist entry carries `tools = ["verilator"]`: a VCS run of `hosted` skips it (`skipped_wrong_tool`).
+*Scope limit*: `interrupts.adoc` says that the UART error term "is low unless the UART detects a FIFO or holding-register integrity error". No document says whether it stays high once the fault is gone, so the clearing is recorded as `OBS-UART-FIFO-INTG-CLEAR` and is not graded (specification question open). UART0's TX FIFO is the vehicle; the RX FIFO and the holding registers carry the same cell and are not faulted here. The character the pop transmits is not sampled on the pad: the claim is the integrity report, not the data path. The deposit reaches the storage through the Verilator public scope, so the leaf is Verilator-only by construction and its testlist entry carries `tools = ["verilator"]`: a VCS run of `hosted` skips it (`skipped_wrong_tool`).
 
 '''''
 

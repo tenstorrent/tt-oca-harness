@@ -35,8 +35,12 @@ Every other leaf reaches ID 7 through `ITR.TFEI`. Here the fault is real:
   pointer is flipped. `err_o` must rise although the FIFO is empty, ID 7 must
   report under `IER.EFEI`, and the error must hold.
 
-No document states what clears `err_o` once the fault is gone, so its level
-after the pop and after `FCR.XMIT_FIFO_RESET` is recorded and not graded.
+`hw/sys/smc/doc/interrupts.adoc` says that the UART error term "is low unless
+the UART detects a FIFO or holding-register integrity error". It does not say
+whether the term stays high once the fault is gone, so the level of `err_o`
+after the pop and after `FCR.XMIT_FIFO_RESET` is recorded and not graded. A cool
+reset separates the two legs, so an `err_o` that stays high after the parity
+fault does not reach the quiet baseline of the pointer leg.
 
 Token `CHK-UART-FIFO-INTG-REAL`, one line per clause, emitted after each
 compare holds. `OBS-UART-FIFO-INTG-CLEAR` carries the two recorded levels.
@@ -49,6 +53,7 @@ from pathlib import Path
 import cocotb
 from cocotb.triggers import ClockCycles, RisingEdge
 
+from . import smc_cg_obs_utils as cg
 from .smc_addr_map import UART_CG_EN, _field_mask, smc_addr, smc_indexed_addr
 from .smc_csr_seq_utils import SmcCsrSeq
 from .smc_fifo_fault_inject import (
@@ -131,6 +136,10 @@ _ERR_BOUND = 64
 _HOLD = 32
 # The transmitter at divisor 1 takes the entry within a few hundred cycles.
 _POP_BOUND = 4096
+# Release of the primary reset after the cool-reset pin, and the settle after it, in clk_smc_i
+# cycles; both are bench bounds.
+_RESET_RELEASE_BOUND = 256
+_RESET_SETTLE = 32
 
 
 def _iir_pending(iir: int) -> bool:
@@ -225,8 +234,8 @@ class smc_uart_fifo_integrity_fault_test_seq(SmcCsrSeq):
     async def _quiet_baseline(self, label: str) -> None:
         """Setup requirement of a leg: nothing reports before the fault is injected.
 
-        A failure here says the leg cannot attribute a rise to its own fault;
-        it is not a verdict on what cleared an earlier one.
+        A failure here says the leg cannot attribute a rise to its own fault. Each leg
+        starts from a reset, so no earlier fault can cause it.
         """
         await self.csr_write(f"{label}_IER0", UART_IER, 0)
         await self.csr_write(f"{label}_ITR0", UART_ITR, 0)
@@ -394,12 +403,39 @@ class smc_uart_fifo_integrity_fault_test_seq(SmcCsrSeq):
             iir,
         )
 
-    async def body(self) -> None:
-        cg = await self.csr_read("UART_CG", CLOCK_GATE_CONTROL)
-        await self.csr_write("UART_UNGATE", CLOCK_GATE_CONTROL, cg & ~UART_CG_EN)
+    async def _enable_uart(self) -> None:
+        gates = await self.csr_read("UART_CG", CLOCK_GATE_CONTROL)
+        await self.csr_write("UART_UNGATE", CLOCK_GATE_CONTROL, gates & ~UART_CG_EN)
         await self.csr_write("UART_EN", UART_CTRL, UART_EN)
         await ClockCycles(cocotb.top.clk_smc_i, 8)
 
+    async def _cool_reset(self) -> None:
+        """Pulse the cool-reset pin; the primary reset it feeds also resets the UARTs."""
+        dut = cocotb.top
+        dut.rst_cool_ni.value = 0
+        await cg.wait_reset_asserted(
+            dut,
+            "rst_primary_smc_clk_no",
+            ref_cycles=cg.COOL_RESET_ASSERT_BOUND_REF_CYCLES,
+            ref_period_ns=self.cfg.ref_clk_period_ns,
+        )
+        await ClockCycles(dut.clk_periph, _HOLD)
+        dut.rst_cool_ni.value = 1
+        for _ in range(_RESET_RELEASE_BOUND):
+            if read_int(dut.rst_primary_smc_clk_no) == 1:
+                break
+            await RisingEdge(dut.clk_smc_i)
+        else:
+            raise AssertionError(
+                f"TIMEOUT waiting rst_primary_smc_clk_no release within {_RESET_RELEASE_BOUND} "
+                f"clk_smc_i cycles after rst_cool_ni"
+            )
+        await ClockCycles(dut.clk_smc_i, _RESET_SETTLE)
+
+    async def body(self) -> None:
+        await self._enable_uart()
         await self._parity_leg()
+        await self._cool_reset()
+        await self._enable_uart()
         await self._pointer_leg()
         await self._set_divisor("RESTORE", 0)
