@@ -50923,8 +50923,8 @@ draws nothing from the seed.
 *Test Coverage*:
 
 * Every `dma_ctrl` register the generated map gives a writable field -- the configuration word, the transfer descriptor, the compute, MX and scale registers -- takes nine accesses: a full-width read that records what it holds; a full-width write of 0xBEEFC0DE and a read; a two-byte write over the upper half and a read; a two-byte write over the lower half and a read; a full-width write of the recorded word and a read.
-* The full-width readback must hold the pattern in the writable bits and the recorded word everywhere else, so a byte that lands on the wrong lane or is dropped, or a bit outside the writable fields that moves, fails the compare. Every register must change under the write, so a pass cannot come from a pattern a register already held.
-* The two-byte writes carry the complemented pattern. The one sentence on such a write is in `CHANGELOG.md`, DMA control interface: "A sub-word write is merged and answered OKAY, where it was refused with an error"; no .adoc file or register description states it. Each must answer OKAY, and the read after it must hold the complement in the writable bits of the written half and the earlier word everywhere else.
+* The register description, `dma_ctrl.rdl` of the vendored iDMA overlay, declares the written fields `sw=rw`. The full-width readback must hold the pattern in the writable bits and the recorded word everywhere else, so a byte that lands on the wrong lane or is dropped, or a bit outside the writable fields that moves, fails the compare. Every register must change under the write, so a pass cannot come from a pattern a register already held.
+* The two-byte writes carry the complemented pattern. No .adoc file or register description states the answer to a half-register write here. `CHANGELOG.md`, DMA control interface, is the only text that does. The leaf compares that each answers OKAY and that the read after it holds the complement in the writable bits of the written half and the earlier word everywhere else.
 * The restore leaves the descriptor state as the sequence found it. No transfer is started -- the launch is a read of a `NEXT_ID` register, which is read-only and outside the set this leaf touches.
 * The DST_ADDRESS_LO/HI pair is then loaded with 0x01234567 and 0x89ABCDEF by 32-bit writes, read and written, each as one 64-bit access with AxCACHE 0, and restored with a readback. The 32-bit register port takes each as two 32-bit accesses: the 64-bit read has to answer OKAY with each word in its half, and a 64-bit write of the two words swapped has to land each in its register.
 
@@ -50937,8 +50937,8 @@ Drive `smc_dma_reg_byte_lane_merge_test_seq`. Each checker below is a named comp
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-DMA-REG-FULL-WRITE` |Each writable DMA register read back a full-width write of 0xBEEFC0DE in its writable bits with every other bit as it was, and each changed
-|`CHK-DMA-REG-BYTE-LANE-MERGE` |Each two-byte write answered OKAY and replaced the writable bits of its own half only; an error response, a lost write, a write on the other half or a cleared other half fails it
+|`CHK-DMA-REG-FULL-WRITE` |Each writable DMA register (`dma_ctrl.rdl`, `sw=rw`) read back a full-width write of 0xBEEFC0DE in its writable bits with every other bit as it was, and each changed
+|`CHK-DMA-REG-BYTE-LANE-MERGE` |Compared behaviour: each two-byte write answered OKAY and replaced the writable bits of its own half only; an error response, a lost write, a write on the other half or a cleared other half fails it. No .adoc file or register description states this answer; `CHANGELOG.md`, DMA control interface, is the only text that does
 |`CHK-DMA-REG-BYTE-LANE-RESTORE` |Every one of those registers took a full-width write of the word it held before the leg and read that word back
 |`CHK-DMA-REG-FULL-WIDTH-NONMOD` |The 64-bit AxCACHE 0 read of DST_ADDRESS_LO/HI answered OKAY with the two loaded words in their halves, and the 64-bit AxCACHE 0 write of them swapped read back swapped in the two registers; an error response, a dropped or swapped half fails it
 |===
