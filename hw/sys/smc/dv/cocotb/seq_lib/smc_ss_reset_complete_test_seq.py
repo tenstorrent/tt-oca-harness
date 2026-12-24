@@ -38,7 +38,8 @@ WALKING_ONES = tuple(1 << b for b in range(WALK_BITS))
 PATTERN_VECTORS = (0x0000_0000, ALL_ONES_WORD, 0x5555_5555, 0xAAAA_AAAA, *WALKING_ONES)
 RO_HOLD_VECTOR = 0xA5A5_A5A5
 RO_WRITE_WORDS = (ALL_ONES_WORD, 0x0000_0000)
-RESP_NAMES = {0: "OKAY", 1: "EXOKAY", 2: "SLVERR", 3: "DECERR"}
+RESP_OKAY = 0
+RESP_NAMES = {RESP_OKAY: "OKAY", 1: "EXOKAY", 2: "SLVERR", 3: "DECERR"}
 FENCE_TERMS = (
     "ALL-ZERO",
     *(t for b in range(WALK_BITS) for t in (f"ASSERT-{b}", f"RELEASE-{b}")),
@@ -133,17 +134,25 @@ class smc_ss_reset_complete_test_seq(SmcCsrSeq):
         )
 
     async def _ro_write(self, label: str, data: int) -> int:
-        """Write SS_RESET_COMPLETE and return BRESP; any code is accepted, none compared."""
+        """Write SS_RESET_COMPLETE, require OKAY and return BRESP.
+
+        `memmap.adoc`, Generated Register Blocks, lists `smc_reset_unit` and
+        states: "A write to a read-only register, or to the read-only fields of
+        a register, answers `OKAY` and has no effect on those bits."
+        """
         item = SmcSysAxiItem(f"wr_{label}")
         item.op = SmcSysAxiOp.WRITE
         item.addr = SS_COMPLETE
         item.length = 4
         item.wdata = data
-        item.allow_error = True
+        item.allow_error = True  # the exact response is compared below
         await self.start_item(item)
         await self.finish_item(item)
         self.accesses += 1
-        assert item.resp_code is not None, f"{label}: write of 0x{data:08x} got no BRESP"
+        assert item.resp_code == RESP_OKAY, (
+            f"{label}: write of 0x{data:08x} to the read-only SS_RESET_COMPLETE answered "
+            f"{RESP_NAMES.get(item.resp_code, item.resp_code)}, memmap.adoc gives OKAY"
+        )
         return item.resp_code
 
     async def _vector_legs(self, dut) -> None:
@@ -205,14 +214,13 @@ class smc_ss_reset_complete_test_seq(SmcCsrSeq):
             self.ro_readbacks.append(rb)
         cocotb.log.info(
             "CHK-SSRC-RO-WRITE: rb after 0x%08x write=0x%08x, after 0x%08x write=0x%08x, "
-            "BRESP=%s/%s (measured, not compared; LINKED-ISSUE: the response to a write to a "
-            "read-only register)",
+            "BRESP=%s/%s",
             RO_WRITE_WORDS[0],
             self.ro_readbacks[0],
             RO_WRITE_WORDS[1],
             self.ro_readbacks[1],
-            RESP_NAMES.get(self.ro_bresps[0], str(self.ro_bresps[0])),
-            RESP_NAMES.get(self.ro_bresps[1], str(self.ro_bresps[1])),
+            RESP_NAMES[self.ro_bresps[0]],
+            RESP_NAMES[self.ro_bresps[1]],
         )
         self._term("RO-WRITE", len(self.ro_readbacks))
 

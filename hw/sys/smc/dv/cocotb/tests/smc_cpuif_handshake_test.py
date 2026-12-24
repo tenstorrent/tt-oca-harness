@@ -2,12 +2,14 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """Every register block's AXI-Lite front end, pipelined, skewed and backpressured.
 
-On a side-effect-free probe register in each of 24 register blocks: an
-outstanding group of interleaved reads and writes deep enough that an accept
-meets an acknowledge on both sides, a write with W ahead of AW (and on cpu_ctrl
-and zeroer_ctrl one with AW ahead of W), and sixteen writes and sixteen reads
-outstanding against a held BREADY and RREADY. Every write carries back the value the probe held;
-every read must return it, and the probe must still hold it afterwards.
+On a probe register in each of 24 register blocks, and on a second one where the
+block has it: an outstanding group of interleaved reads and
+writes deep enough that an accept meets an acknowledge on both sides, a write
+with W ahead of AW (and on cpu_ctrl and zeroer_ctrl one with AW ahead of W), and
+sixteen writes and sixteen reads outstanding against a held BREADY and RREADY.
+Every write of a group to a register that allows it carries a new value; every read must
+return a value its own register held in that group, and after each group each
+register must hold the last value written to it.
 """
 
 from __future__ import annotations
@@ -21,18 +23,27 @@ from smc_base_test import smc_base_test
 # `seq.accesses`: a floor derived from the sequence's own counter shrinks with a
 # sequence that silently stopped issuing accesses.
 #
-# 23 blocks with a read side -- the 21 probes, straps and uart_16550_dl -- at 41
-# SEP_IN AXI accesses each: the held read, a pipelined group of three reads and
-# three writes, the W-first write, sixteen writes against a held BREADY and
-# sixteen reads against a held RREADY, and the closing read; then 78 more: twelve
-# write-write-read groups (36), twelve write-read groups (24), eight writes and a
-# read against a held BREADY (9) and eight reads and a write against a held
-# RREADY (9). On top of those:
-# the AW-first write on cpu_ctrl and zeroer_ctrl (2), the LCR read, DLAB write,
-# DLAB readback, restore write and restore read around uart_16550_dl (5), and
-# uart_16550_main_wo's three pipelined writes, W-first write and sixteen
-# BREADY-held writes with the IIR read after them (21).
-CPUIF_HANDSHAKE_MIN_CSR_ACCESSES = 23 * (41 + 78) + 2 + 5 + 21
+# SEP_IN AXI accesses of a block with a read side that runs on R registers:
+#   held read, readback after the first values, closing readback         3R
+#   pipelined group of four reads and four writes, readback           8 + R
+#   W-first write, readback                                           1 + R
+#   sixteen writes against a held BREADY, readback                   16 + R
+#   sixteen reads against a held RREADY                              16
+#   twelve write-write-read groups, each with a readback       12 * (3 + R)
+#   twelve write-read groups, each with a readback             12 * (2 + R)
+#   eight writes and a read against a held BREADY, readback           9 + R
+#   eight reads and a write against a held RREADY, readback           9 + R
+_TWO_REGISTER_BLOCK = 119 + 2 * 32
+_ONE_REGISTER_BLOCK = 119 + 32
+CPUIF_HANDSHAKE_MIN_CSR_ACCESSES = (
+    20 * _TWO_REGISTER_BLOCK
+    + 3 * _ONE_REGISTER_BLOCK  # output_remap, uart_log_engine_ctrl, straps
+    + 38 * 2  # first value and restore of each register that takes new values
+    + 2 * 3  # AW-first write on cpu_ctrl and zeroer_ctrl, readback of two registers
+    + 21  # enables, status and interrupt flags and the cluster count, read first
+    + 5  # LCR read, DLAB write and readback, restore write and readback
+    + 22  # uart_16550_main_wo: four, one and sixteen writes, then the IIR read
+)
 
 
 @pyuvm.test()
