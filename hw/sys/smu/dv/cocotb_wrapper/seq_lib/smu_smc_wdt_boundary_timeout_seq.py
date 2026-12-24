@@ -25,11 +25,14 @@ S2  The compare ``CMP.wdogcmp0`` is drawn from the seed over the whole 16-bit
       "Operation"). A ``COUNT`` of ``cmp - 1`` has to leave the bit clear and
       a ``COUNT`` of ``cmp`` has to set it, which tells the programmed compare
       from its neighbours without a latency;
-    * with the same ``CTRL`` word as the timeout leg below ``COUNT``
+    * with the enables of the timeout leg below, WDOGRSTEN included, ``COUNT``
       "increments on every clock cycle" (``watchdog.adoc``). ``CMP`` is at its
-      field maximum for this leg only, so that the count stays below it. The
-      first timeout, which WDOGRSTEN would latch, has to read low after the
-      leg. Each of two reads takes the count between its AR
+      field maximum and ``wdogscale`` at 2 for this leg only. The scale "only
+      shifts the value compared with ``CMP``" (``watchdog.adoc``), so ``COUNT``
+      still advances every clock and the timeout moves to 262,140 cycles, well
+      after the leg stops the counter. On every ``clk_smu`` from the enabling
+      write until the stopping write completes, the first timeout has to stay
+      low and the warm reset released. Each of two reads takes the count between its AR
       and its R handshake, so the difference has to lie between the shortest
       and the longest time those four handshakes allow.
 
@@ -107,6 +110,12 @@ WDT_RSTEN_BM = wdt_bm("WDT__CTRL__WDOGRSTEN_bm")
 WDT_CMP_BM = wdt_bm("WDT__CMP__WDOGCMP0_bm")
 WDT_COUNT_BM = wdt_bm("WDT__COUNT__WDOGCOUNT_bm")
 WDT_ARM = WDT_ALWAYS_BM | WDT_ZEROCMP_BM | WDT_RSTEN_BM
+# CTRL.wdogscale of the count-rate leg. The leg stops the counter after about 90,000
+# clk_smu at the slowest JTAG period the seed draws, which is past the largest compare
+# at scale 0.
+WDT_RATE_SCALE = 2
+WDT_SCALE_BM = wdt_bm("WDT__CTRL__WDOGSCALE_bm")
+WDT_RATE_CTRL = WDT_ARM | (WDT_RATE_SCALE * (WDT_SCALE_BM & -WDT_SCALE_BM))
 # wdt.rdl, FEED: "Writing 0xD09F00D will reset the counter value back to 0".
 WDT_FEED_MAGIC = 0xD09F00D
 WDT_TIMEOUT_BM = cpu_ctrl_bm("CPU_CTRL__WDT_TIMEOUT__DATA_bm")
@@ -262,15 +271,35 @@ class smu_smc_wdt_boundary_timeout_seq:
                 return seen[0], seen[1]
         raise AssertionError(f"TIMEOUT COUNT read: AR and R times {seen} within {bound} clk_smu")
 
+    async def _watch_quiet(self) -> tuple[int, int | None, int | None]:
+        """Sample the first timeout and the warm reset on every clk_smu until rate_stopped.
+
+        Returns the samples taken and the first one with the timeout high and with the reset low.
+        """
+        warm = hier(smu_scope(self.dut), WARM_RESET_PATH)
+        cycle = 0
+        first_high: int | None = None
+        warm_low: int | None = None
+        while not self.rate_stopped.is_set():
+            await RisingEdge(self.dut.clk_smu_i)
+            cycle += 1
+            if first_high is None and self._bit("tb_smc_wdt_first_timeout"):
+                first_high = cycle
+            if warm_low is None and sample(warm, WARM_RESET_PATH) == 0:
+                warm_low = cycle
+        return cycle, first_high, warm_low
+
     async def _rate_leg(self, drawn: str) -> None:
         """Two COUNT reads of the armed counter against the time between their handshakes.
 
-        CMP is at its field maximum: the reads and the write that stops the counter take
-        fewer cycles than that, so the armed watchdog raises no timeout here.
+        CMP at its field maximum and WDT_RATE_SCALE keep the timeout out of the leg;
+        _watch_quiet requires that from the enabling write to the stopping one.
         """
         bound = int(READ_BOUND_NS / self.cfg.smu_clk_period_ns)
         await self._wr_cmp(WDT_CMP_BM, drawn)
-        await self._wr_wdt(WDT_CTRL, WDT_ARM, "CORE0 WDT CTRL")
+        self.rate_stopped = Event()
+        quiet = cocotb.start_soon(self._watch_quiet())
+        await self._wr_wdt(WDT_CTRL, WDT_RATE_CTRL, "CORE0 WDT CTRL")
         reads = []
         for _ in range(2):
             timer = cocotb.start_soon(self._time_read(bound))
@@ -287,13 +316,24 @@ class smu_smc_wdt_boundary_timeout_seq:
             True,
             evidence="CHK-SMU-WDT-COUNT",
         )
-        await self._stop_and_clear(drawn)
+        await self._wr_wdt(WDT_CTRL, 0, "CORE0 WDT CTRL")
+        self.rate_stopped.set()
+        cycles, first_high, warm_low = await quiet
         self.sb.expect_eq(
-            f"the first timeout reads low after COUNT ran below CMP=0x{WDT_CMP_BM:04x} {drawn}",
-            self._bit("tb_smc_wdt_first_timeout"),
-            0,
+            f"the first timeout stays low and the SMC warm reset released on each of {cycles} "
+            f"clk_smu samples of the count-rate leg {drawn}",
+            (cycles > 0, first_high, warm_low),
+            (True, None, None),
             evidence="CHK-SMU-WDT-COUNT",
         )
+        held = await self._rd32(WDT_COUNT, "CORE0 WDT COUNT")
+        self.log.info(
+            "OBSERVATION the count-rate leg stopped the counter at COUNT %d of %d, jtag_tck %s ns",
+            held & WDT_COUNT_BM,
+            WDT_CMP_BM << WDT_RATE_SCALE,
+            self.cfg.jtag_period_ns,
+        )
+        await self._stop_and_clear(drawn)
         await self._wr_cmp(self.cmp, drawn)
 
     async def _watch(self, first_bound: int, second_bound: int, warm, wdt_reset) -> None:

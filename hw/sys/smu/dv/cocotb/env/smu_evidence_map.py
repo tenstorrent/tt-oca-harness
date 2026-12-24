@@ -4958,11 +4958,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SMU-WDT-COUNT",
             "CHK-SMU-WDT-COUNT",
-            "with the counter stopped WDOGIP0 reads 0 at COUNT = cmp - 1 and 1 at COUNT = "
-            "cmp; a feed returns COUNT to 0 and WDOGIP0 then clears; with the arming word in "
-            "CTRL and CMP at 0xFFFF, the difference of two COUNT reads lies between the "
-            "shortest and the longest clk_smu count that their AR and R handshakes allow, and "
-            "the first timeout reads low after the leg",
+            "with the counter stopped WDOGIP0 reads 0 at COUNT = cmp - 1 and 1 at COUNT = cmp; a "
+            "feed returns COUNT to 0 and WDOGIP0 then clears; with the arming word at wdogscale 2 "
+            "in CTRL and CMP at 0xFFFF, the difference of two COUNT reads lies between the "
+            "shortest and the longest clk_smu count that their AR and R handshakes allow, and the "
+            "first timeout stays low and the warm reset released on every clk_smu from the write "
+            "that starts the counter until the one that stops it completes",
         ),
         (
             "CHK-SMU-WDT-SECOND",
