@@ -37,9 +37,8 @@ and the peripheral-crossbar targets that answer on this bench:
 * per block a write and a read of one register presented together, the AW/AR
   skew rotating over AW first, AR first and the same cycle;
 * per block sixteen reads under a 128-cycle RREADY hold, then sixteen
-  write-backs under a 128-cycle BREADY hold, deep enough that the responses back
-  up behind the crossbar in front of the block; every held group needs at least
-  one clock with a response waiting on the held ready;
+  write-backs under a 128-cycle BREADY hold; every held group needs at least one
+  clock with a response waiting at SEP_IN on the held ready;
 * per peripheral target a read, a write-back of the value read and a second
   read, then a depth-16 outstanding group, two depth-16 groups spread over all
   targets, an overlapped pair and the same two 16-deep held groups;
@@ -364,8 +363,7 @@ _SKEWS: tuple[tuple[str, AxiTimingProfile | None, bool], ...] = (
 )
 # Held groups: sixteen reads behind a held RREADY, then sixteen write-backs
 # behind a held BREADY. The hold runs from the start of the group, not from each
-# response, so it has to outlast the path to the slowest target: a single access to
-# the UART takes up to about 70 clocks.
+# response, so it has to outlast the path to the slowest target.
 _HOLD_DEPTH = 16
 _READY_HOLD = 128
 _R_HOLD = AxiTimingProfile(r_ready_delay=_READY_HOLD)
@@ -461,7 +459,6 @@ class smc_filter_multi_entry_test_seq(SmcCsrSeq):
         super().__init__(name)
         #: Scoreboard-measured exact-value compares booked by this sweep.
         self.value_checks_measured = 0
-        self._stall_watch: SmcRawRStallWatch | None = None
 
     @staticmethod
     def _slot_table() -> list[tuple[str, int, int, int]]:
@@ -598,10 +595,13 @@ class smc_filter_multi_entry_test_seq(SmcCsrSeq):
         A hold that ends before the first response arrives holds nothing back, so at
         least one clock with a response waiting on the held READY is required.
         """
-        assert self._stall_watch is not None
-        before = self._stall_watch.stalls[channel]
-        latency = await self._group(name, items, _R_HOLD if channel == "r" else _B_HOLD)
-        stalled = self._stall_watch.stalls[channel] - before
+        watch = SmcRawRStallWatch(cocotb.top, "s_axi", "tb_sep_axi_r_raw_valid")
+        watcher = cocotb.start_soon(watch.run())
+        try:
+            latency = await self._group(name, items, _R_HOLD if channel == "r" else _B_HOLD)
+        finally:
+            watcher.cancel()
+        stalled = watch.stalls[channel]
         assert stalled >= 1, (
             f"{name}: no clock had a {channel.upper()} response waiting at SEP_IN on "
             f"{channel.upper()}READY held for {_READY_HOLD} clocks"
@@ -932,34 +932,28 @@ class smc_filter_multi_entry_test_seq(SmcCsrSeq):
                 if blk.config is not None:
                     self._model[blk.config.addr] = blk.config.reset
 
-        self._stall_watch = SmcRawRStallWatch(cocotb.top, "s_axi", "tb_sep_axi_r_raw_valid")
-        stall_task = cocotb.start_soon(self._stall_watch.run())
-        try:
-            for term, leg in (
-                ("REG_SWEEP", self._reg_sweep),
-                ("OUTSTANDING", self._outstanding),
-                ("OVERLAP", self._overlap),
-                ("HELD", self._held),
-            ):
-                before = self.accesses
-                await leg(fams)
-                self._stamp(term, before)
+        for term, leg in (
+            ("REG_SWEEP", self._reg_sweep),
+            ("OUTSTANDING", self._outstanding),
+            ("OVERLAP", self._overlap),
+            ("HELD", self._held),
+        ):
+            before = self.accesses
+            await leg(fams)
+            self._stamp(term, before)
 
-            targets = self._pxbar_targets()
-            for term, leg in (
-                ("PXBAR_SINGLE", self._pxbar_single),
-                ("PXBAR_OUT", self._pxbar_outstanding),
-                ("PXBAR_OVERLAP", self._pxbar_overlap),
-                ("PXBAR_HELD", self._pxbar_held),
-            ):
-                before = self.accesses
-                await leg(targets)
-                if term == "PXBAR_HELD":
-                    await self._pxbar_final(targets)
-                self._stamp(term, before)
-        finally:
-            self._stall_watch.stop = True
-            await stall_task
+        targets = self._pxbar_targets()
+        for term, leg in (
+            ("PXBAR_SINGLE", self._pxbar_single),
+            ("PXBAR_OUT", self._pxbar_outstanding),
+            ("PXBAR_OVERLAP", self._pxbar_overlap),
+            ("PXBAR_HELD", self._pxbar_held),
+        ):
+            before = self.accesses
+            await leg(targets)
+            if term == "PXBAR_HELD":
+                await self._pxbar_final(targets)
+            self._stamp(term, before)
 
         before = self.accesses
         await self._restore(fams)
