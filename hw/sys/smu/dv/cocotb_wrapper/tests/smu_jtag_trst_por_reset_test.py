@@ -12,9 +12,9 @@ holds the controller in Test-Logic-Reset without TCK, and Test-Logic-Reset loads
 instruction register, so the decoded instruction is the one-hot 64'h2 (bit 1, the IDCODE
 opcode) and a DR scan returns the IDCODE 0x0000_0001. A TMS-low TCK is the first one that leaves
 Test-Logic-Reset. The reset values of jtag_tdo and jtag_tdo_oen are not documented: the samples
-after TRST_n, after power-on reset and after both are compared with each other and logged. How
-powergood_stable is derived is not documented: the test drives powergood_i and observes the TAP
-only.
+after TRST_n, after power-on reset and after both are compared with each other and logged. A
+32-stage reference-clock synchronizer produces powergood_stable from the power-good input
+(hw/sys/smc/doc/clk_rst.adoc, "Power-Good and Cold Reset"); the test does not grade that depth.
 """
 
 from __future__ import annotations

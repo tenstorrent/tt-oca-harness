@@ -24,9 +24,14 @@ without the sense.
 
 The count is the clk_smu rising edges after the one on which
 smc_fuse_sense_done_o rises, up to and including the one on which
-smc_fuse_reset_n_delayed_o rises. The documents add the other release conditions
-and synchronizers to the 16 stages and give no total, so 16 is a lower bound and
-the count is logged. The sense duration depends on the eFuse model and is logged.
+smc_fuse_reset_n_delayed_o rises. The documents give the parts of the path: the
+eFuse controller releases its reset "two ``clk_i`` cycles after fuse sense
+completes" (``hw/ip/efuse/doc/architecture.adoc``), ``smc_reset_sync`` has four
+stages (``clk_rst.adoc``, "Reset Synchronization"), and the output adds 16. Their
+sum is 22. The bound stays at 16 because of the missing delay for the
+smc_fuse_sense_done_o pin, so a path up to 6 cycles short passes, for example one
+without the four-stage synchronizer. The count is logged. The sense duration
+depends on the eFuse model and is logged.
 """
 
 from __future__ import annotations
