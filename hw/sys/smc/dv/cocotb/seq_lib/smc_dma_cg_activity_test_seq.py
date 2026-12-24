@@ -165,6 +165,8 @@ RESUME_TIMEOUT_SMC = 64
 BACKEND_ONLY_TIMEOUT_SMC = 512
 # Rises graded after the read that starts the DMA has returned.
 WAKEUP_WINDOW = 4
+# S3: rises recorded after DONE has been read, enough for the countdown and 8 stopped rises.
+TRANSFER_TAIL = HYST_CYCLES + 8
 # S3: observe every-cycle toggles across a multi-cycle backend-only window.
 S3_MEASURE_WINDOW = 8
 
@@ -1024,33 +1026,54 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
         # START is the prior activity wake that leaves the shared clock free-running.
         # Do not wait for gated-off before START.
         # The window below opens some cycles after the backend becomes busy and is short, so the
-        # whole transfer is recorded as well.
+        # whole transfer is recorded as well, up to a clock that has stopped after it.
         meter = cg.GatedClockMeter(dut, "tb_dma_gated_clk", "tb_dma_gater_busy")
-        await self._start_dma()
-        obs = await self._observe_backend_only_keep_enabled(S3_MEASURE_WINDOW)
+        busy_meter = cg.GatedClockMeter(dut, "tb_dma_gated_clk", "tb_dma_busy")
         try:
+            await self._start_dma()
+            obs = await self._observe_backend_only_keep_enabled(S3_MEASURE_WINDOW)
             await self._wait_dma_done(baseline_done)
+            await ClockCycles(dut.clk_smc_i, TRANSFER_TAIL)
         finally:
-            # Judged even when DONE does not come: a lost clock edge can be the cause.
+            # Judged even when a step above fails: a lost clock edge can be the cause.
             samples = await meter.finish()
+            busy_out = [level for level, _ in await busy_meter.finish()]
+            # The clock is compared with the activity input of its gate, so that input is checked
+            # first: it must not be 0 while the DMA reports busy. No document states this
+            # relation; it is a consistency check of the reference.
+            pairs = zip(samples, busy_out)
+            unseen = [i for i, ((work, _), busy) in enumerate(pairs) if busy and not work]
+            assert not unseen, (
+                f"DMA transfer: the activity input of the clock gate is 0 at {len(unseen)} of "
+                f"{sum(busy_out)} clk_smc_i rises at which the DMA reports busy, first at rises "
+                f"{unseen[:8]}"
+            )
             # Before the first activity the clock may still run down from the descriptor writes.
             first_work = next((i for i, (busy, _) in enumerate(samples) if busy), len(samples))
             transfer = samples[first_work:]
             errors = cg.gated_clock_errors(transfer, HYST_CYCLES)
-            assert transfer and not errors, (
+            assert not errors, (
                 f"DMA transfer: the gated clock differs from its run condition at {len(errors)} "
                 f"of {len(transfer)} clk_smc_i rises: {errors[:8]}"
             )
+        active = sum(busy for busy, _ in transfer)
+        idle_edges = sum(edge for busy, edge in transfer if not busy)
+        # With no error, a rise without an edge is one at which the clock had to be stopped.
+        stopped = sum(not edge for _, edge in transfer)
+        assert sum(busy_out) and stopped, (
+            f"DMA transfer: DMA busy at {sum(busy_out)} rises and the clock stopped at {stopped}, "
+            f"expected both in the recording"
+        )
         self._emit_chk(
             "CHK-DMA-WAKEUP-BACKEND",
             "CHK-DMA-WAKEUP-BACKEND: during a backend-only window "
             "(backend_busy=1 && frontend_busy=0), the shared DMA clock toggles "
             f"every cycle for the entire observed window "
             f"(edges={obs['edges']} window={obs['window']} "
-            f"edges_before_be={obs['edges_before_be']} be_at={obs['be_at']}); from the start of "
-            f"the transfer to its DONE an edge at each of the {sum(b for b, _ in transfer)} rises "
-            f"with activity and {sum(e for b, e in transfer if not b)} edges at idle rises, "
-            f"as the run condition requires",
+            f"edges_before_be={obs['edges_before_be']} be_at={obs['be_at']}); over the "
+            f"whole transfer an edge at each of the {active} rises with activity, "
+            f"idle_rises={len(transfer) - active} idle_edges={idle_edges} stopped_rises={stopped}; "
+            f"activity seen at all {sum(busy_out)} rises with DMA busy",
         )
         self._mark_fence("backend-only-keep-enabled-observed")
 
