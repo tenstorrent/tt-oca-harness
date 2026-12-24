@@ -516,6 +516,16 @@ args = [
 ]
 
 [[tests]]
+# Bank 0 returns an uncorrectable word, the uncore resets, and the bank is then
+# written with no read since the reset: cluster_ded must stay low.
+name = "smc_ecc_scratch_write_after_reset_test"
+module = "smc_ecc_scratch_write_after_reset_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci"]
+run_modes = ["smoke"]
+
+[[tests]]
 # Every scratch bank, not bank 0 alone: one and two stored bits flipped in a
 # codeword of each bank, read over SEP_IN with the cores held.
 # VCS only, as the two cache leaves below: the every-word flip of the bound
@@ -526,16 +536,6 @@ seed = 1
 timeout_sec = 1800
 tools = ["vcs"]
 tags = ["cpu", "mem"]
-run_modes = ["smoke"]
-
-[[tests]]
-# Bank 0 returns an uncorrectable word, the uncore resets, and the bank is then
-# written with no read since the reset: cluster_ded must stay low.
-name = "smc_ecc_scratch_write_after_reset_test"
-module = "smc_ecc_scratch_write_after_reset_test"
-seed = 1
-timeout_sec = 1800
-tags = ["ci"]
 run_modes = ["smoke"]
 
 [[tests]]
