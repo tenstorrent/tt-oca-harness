@@ -6,11 +6,8 @@ DV-CARD: SMCCGP0_002 ANCHOR: smc_static_cg_sanity_test
 
 from __future__ import annotations
 
-from bisect import bisect_right
-
 import cocotb
 from cocotb.triggers import ClockCycles, RisingEdge
-from cocotb.utils import get_sim_time
 from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
 
 from . import smc_addr_map as _addr
@@ -38,6 +35,8 @@ THRESH_MIN = 9
 THRESH_MAX = 63
 HYST_IDLE = 8
 IDLE_OBSERVE = 16
+# Rises without a gated edge that end the re-gate measurement.
+QUIET_OBSERVE = 4
 GATE_OFF_TIMEOUT_SMC = 512
 
 # Authoritative map (also re-exported via smc_cg_obs_utils).
@@ -209,69 +208,40 @@ class smc_static_cg_sanity_test_seq(SmcCsrSeq):
         await self._program_dma_descriptors()
         await self._gate_off(f"{step_id}/gate-off-armed", hyst)
 
-        state = {"busy_seen": False, "busy_fall_at": -1, "last_edge_at": -1, "smc": 0}
-        stop = {"done": False}
-        # Time of each clk_smc_i rise. A gated edge falls on the same time as its
-        # clk_smc_i rise and the two tasks wake in no fixed order, so an edge is
-        # numbered by its time and not by the running count.
-        rises: list[int] = []
-        last_edge_time = {"step": -1}
-
-        async def _meter() -> None:
-            while not stop["done"]:
-                await RisingEdge(dut.clk_smc_i)
-                state["smc"] += 1
-                rises.append(get_sim_time("step"))
-                busy = cg.sample_bit(dut, "tb_dma_gater_busy") == 1
-                if busy:
-                    state["busy_seen"] = True
-                    state["busy_fall_at"] = -1
-                elif state["busy_seen"] and state["busy_fall_at"] < 0:
-                    state["busy_fall_at"] = state["smc"]
-
-        async def _edge_watch() -> None:
-            while not stop["done"]:
-                await RisingEdge(dut.tb_dma_gated_clk)
-                if not stop["done"]:
-                    last_edge_time["step"] = get_sim_time("step")
-                    state["last_edge_at"] = state["smc"]
-
-        meter = cocotb.start_soon(_meter())
-        edges = cocotb.start_soon(_edge_watch())
+        meter = cg.GatedClockMeter(dut, "tb_dma_gated_clk", "tb_dma_gater_busy")
         await self._start_dma()
         await self._wait_dma_done(baseline, step_id)
+        # Observe past the last idle rise that is due an edge, until the clock is quiet.
         quiet_used = 0
         for _ in range(GATE_OFF_TIMEOUT_SMC):
             quiet_used += 1
-            if (
-                state["busy_fall_at"] >= 0
-                and state["last_edge_at"] >= state["busy_fall_at"]
-                and state["smc"] - state["last_edge_at"] >= 4
-            ):
+            tail = cg.idle_tail(meter.samples())
+            if len(tail) >= hyst + QUIET_OBSERVE and not any(tail[-QUIET_OBSERVE:]):
                 break
             await RisingEdge(dut.clk_smc_i)
         else:
-            stop["done"] = True
-            meter.kill()
-            edges.kill()
+            tail = cg.idle_tail(meter.stop())
             raise AssertionError(
-                f"TIMEOUT waiting threshold quiet {step_id}: "
-                f"fall={state['busy_fall_at']} last={state['last_edge_at']} hyst={hyst}"
+                f"TIMEOUT waiting threshold quiet {step_id}: {len(tail)} idle clk_smc_i rises "
+                f"with {sum(tail)} gated edges, hyst={hyst}"
             )
-        stop["done"] = True
-        meter.kill()
-        edges.kill()
+        samples = meter.stop()
         self.bounded_waits.append((f"{step_id}/threshold-quiet", quiet_used, GATE_OFF_TIMEOUT_SMC))
-        assert state["busy_seen"] and state["busy_fall_at"] >= 0
-        state["last_edge_at"] = bisect_right(rises, last_edge_time["step"])
-        delay = max(0, state["last_edge_at"] - state["busy_fall_at"] + 1)
         # The first idle cycle is the first clk_smc_i rise that samples the activity input of
-        # the gate at 0. That rise is counted as 1, and the last gated rise is the last one
-        # counted. Equality has no slack: one cycle more or fewer fails.
+        # the gate at 0, and that rise is counted as 1. Every edge after the activity is counted,
+        # so a clock that skips cycles in the countdown fails as well as one that stops at
+        # another cycle.
+        tail = cg.idle_tail(samples)
+        delay = sum(tail)
         assert delay == hyst, (
-            f"{step_id}: the gated clock ran for {delay} clk_smc_i cycles after the activity "
-            f"ended, expected exactly the {hyst} idle cycles programmed "
-            f"(first idle rise {state['busy_fall_at']}, last gated rise {state['last_edge_at']})"
+            f"{step_id}: the gated clock gave {delay} edges after the activity ended, expected "
+            f"one at each of the {hyst} idle cycles programmed; idle rises with an edge: "
+            f"{[n for n, edge in enumerate(tail, 1) if edge]}"
+        )
+        errors = cg.gated_clock_errors(samples, hyst)
+        assert not errors, (
+            f"{step_id}: the gated clock differs from its run condition at {len(errors)} of "
+            f"{len(samples)} clk_smc_i rises: {errors[:8]}"
         )
         self.measured[cell] = delay
         self.required_cells_hit.append(cell)

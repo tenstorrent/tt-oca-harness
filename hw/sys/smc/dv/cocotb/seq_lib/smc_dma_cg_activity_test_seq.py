@@ -17,7 +17,8 @@ hw/sys/smc/doc/zeroer.adoc gives the full run condition of the zeroer register
 clock: it runs with a transaction in flight "and for `cg_hysteresis_i` idle cycles
 after it". One field, CLOCK_GATE_CONTROL.cg_hysteresis (smc_base_config.rdl), feeds
 that gate and the DMA gate. So after the activity ends the gated clock runs for
-exactly the programmed number of clk_smc_i cycles.
+exactly the programmed number of clk_smc_i cycles. While the activity lasts it runs at
+every cycle, whatever the hysteresis.
 
 Sweep gaps {0, 1, 32, 63, 64} plus seed extras are all driven and all compared;
 only {32, 63, 64} are booked as covered cells, and P2_LOW_BAND_EXCLUSION_REASON
@@ -37,6 +38,7 @@ from cocotb.utils import get_sim_time
 from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
 
 from . import smc_addr_map as _addr
+from . import smc_cg_obs_utils as cg
 from ._one_shot import _OneShot
 from .smc_csr_seq_utils import SmcCsrSeq
 from .smc_output_fabric_vip_utils import PASS_ALL_CONFIG
@@ -201,6 +203,8 @@ P2_RACE_HYST_DEFAULT = 40
 P2_RACE_EARLY_OFFSET_DEFAULT = 4
 P2_RACE_B2B_OFFSET_DEFAULT = 1
 P2_RACE_LATE_MARGIN_DEFAULT = 5
+# Most idle cycles that may be left of the countdown when the late reassertion arrives.
+P2_RACE_LATE_LEFT_MAX = 12
 # Extra cycles beyond the programmed hysteresis allowed for the final
 # countdown to expire after the last re-assert (countdown restart + settle).
 P2_RACE_FINAL_MARGIN = 20
@@ -219,13 +223,11 @@ def _p2_seeded_knobs(seed: int) -> tuple[tuple[int, ...], int, int, int, int]:
         if gap not in anchors and gap not in extras:
             extras.append(gap)
     sweep = tuple(list(anchors) + extras)
-    race_hyst = rng.randint(24, 55)
+    # The late reassertion needs room for the read latency before it (`_race_trial`).
+    race_hyst = rng.randint(40, 62)
     early = rng.randint(2, 8)
     b2b = rng.randint(1, 3)
     late_margin = rng.randint(4, 8)
-    # late_wait needs hyst - late_margin - already_elapsed >= 1
-    if race_hyst - late_margin < 12:
-        late_margin = max(4, race_hyst - 12)
     return sweep, race_hyst, early, b2b, late_margin
 
 
@@ -260,43 +262,19 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
             raise AssertionError(f"{name} sample is X/Z (unobservable)")
         return int(val)
 
-    async def _count_gated_rising(self, smc_cycles: int) -> int:
-        """Count rising edges on tb_dma_gated_clk over ~smc_cycles of clk_smc_i.
-
-        Uses a concurrent edge counter on the gated clock itself to avoid
-        same-edge sampling races against clk_smc_i.
-        """
-        edges = {"n": 0}
-        stop = {"done": False}
-
-        async def _edge_counter() -> None:
-            while not stop["done"]:
-                await RisingEdge(self._dut().tb_dma_gated_clk)
-                if not stop["done"]:
-                    edges["n"] += 1
-
-        counter = cocotb.start_soon(_edge_counter())
-        await ClockCycles(self._dut().clk_smc_i, smc_cycles)
-        stop["done"] = True
-        # Unblock the counter if it is waiting on a gated edge that never comes.
-        await Timer(1, unit="ps")
-        counter.kill()
-        return edges["n"]
-
-    async def _wait_gated_off(self, hyst: int) -> tuple[int, int]:
+    async def _wait_gated_off(self, hyst: int) -> None:
         """Wait until IDLE_OBSERVE consecutive smc cycles show zero gated rising edges."""
-        last_toggle_at = -1
         for cyc in range(0, GATE_OFF_TIMEOUT_SMC, IDLE_OBSERVE):
-            edges = await self._count_gated_rising(IDLE_OBSERVE)
+            edges = await cg.count_enabled_at_smc_rise(
+                self._dut(), "tb_dma_gated_clk", IDLE_OBSERVE
+            )
             if edges == 0 and cyc >= hyst:
-                return cyc + IDLE_OBSERVE, last_toggle_at
-            if edges > 0:
-                last_toggle_at = cyc + IDLE_OBSERVE
+                return
         busy = self._sample_bit("tb_dma_busy")
-        cg = self._sample_bit("tb_dma_cg_en")
+        cg_en = self._sample_bit("tb_dma_cg_en")
         raise AssertionError(
-            f"TIMEOUT waiting DMA gated clock off: last_toggle_at={last_toggle_at} "
-            f"tb_dma_busy={busy} tb_dma_cg_en={cg} hyst={hyst}"
+            f"TIMEOUT waiting DMA gated clock off: tb_dma_busy={busy} tb_dma_cg_en={cg_en} "
+            f"hyst={hyst}"
         )
 
     async def _program_cg(self, *, enable: bool, hyst: int) -> None:
@@ -617,32 +595,6 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
             )
         return result
 
-    def _count_consecutive_edges(
-        self, timeline: list[tuple[int, int]], start_idx: int, label: str
-    ) -> int:
-        observed = 0
-        for i in range(start_idx, len(timeline)):
-            if timeline[i][1] == 1:
-                observed += 1
-            else:
-                return observed
-        raise AssertionError(
-            f"{label}: gated clock never deasserted within the recorded window "
-            f"(start={start_idx} window={len(timeline) - start_idx} "
-            f"observed_so_far={observed})"
-        )
-
-    def _assert_no_glitch(
-        self, timeline: list[tuple[int, int]], start_idx: int, end_idx: int, label: str
-    ) -> None:
-        for i in range(start_idx, end_idx):
-            busy, edge = timeline[i]
-            if not edge:
-                raise AssertionError(
-                    f"{label}: missing gated-clock edge at timeline index {i} "
-                    f"(busy={busy}) -- clock-enable glitched during the race window"
-                )
-
     @staticmethod
     def _assert_delay_grows(measured: dict[str, tuple[int, int]]) -> None:
         """Of any two measurements the larger field value gives the longer delay.
@@ -669,17 +621,20 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
         b2b_offset: int = P2_RACE_B2B_OFFSET_DEFAULT,
         late_margin: int = P2_RACE_LATE_MARGIN_DEFAULT,
     ) -> dict:
-        """Activity-reassert race (SMC-CG-DMA-HYST.S2): reassert early in the
-        countdown, back-to-back with that reassertion's own clear, then again
-        just before expiry -- proving zero glitch throughout, and that the
-        final, uninterrupted countdown restarts from the full window."""
+        """Activity-reassert race (SMC-CG-DMA-HYST.S2): activity returns three times inside the
+        countdown, the third time in its last cycles, and the final countdown then runs without
+        a disturbance. Every clk_smc_i rise from the first activity on is graded."""
         timeline: list[tuple[int, int]] = []
 
         async def _cycle() -> None:
             busy, edge = await self._cycle_step()
             timeline.append((busy, int(edge)))
 
-        async def _run_pulse(label: str, margin: int = 3, bound: int = P2_RACE_PULSE_BOUND) -> None:
+        async def _run_pulse(
+            label: str, margin: int = 3, bound: int = P2_RACE_PULSE_BOUND
+        ) -> tuple[int, int, int]:
+            """One CSR read; returns the index it started at and where busy rose and last fell."""
+            start = len(timeline)
             task = cocotb.start_soon(self.csr_read(label, DMA_CTRL_STATUS_0))
             waited = 0
             while not task.done():
@@ -691,59 +646,78 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
                 waited += 1
             for _ in range(margin):
                 await _cycle()
+            fall = self._find_last_deassert(timeline, start, label)
+            rise = next(i for i in range(start, fall) if timeline[i][0] == 1)
+            return start, rise, fall
 
-        await _run_pulse("P2_RACE_TRIGGER_1_INIT")
-        t1 = self._find_last_deassert(timeline, 0, "race-init")
-
+        _, first_busy, t1 = await _run_pulse("P2_RACE_TRIGGER_1_INIT")
         for _ in range(early_offset):
             await _cycle()
-        self._assert_no_glitch(timeline, t1, len(timeline), "race-pre-early-reassert")
-        early_offset_actual = len(timeline) - t1
-
-        await _run_pulse("P2_RACE_TRIGGER_2_EARLY")
-        t2 = self._find_last_deassert(timeline, t1, "race-early-reassert-clear")
-
+        _, early_rise, t2 = await _run_pulse("P2_RACE_TRIGGER_2_EARLY")
         for _ in range(b2b_offset):
             await _cycle()
-        self._assert_no_glitch(timeline, t2, len(timeline), "race-pre-back-to-back")
-        b2b_gap_actual = len(timeline) - t2
+        start3, b2b_rise, t3 = await _run_pulse("P2_RACE_TRIGGER_3_B2B")
 
-        await _run_pulse("P2_RACE_TRIGGER_3_B2B")
-        t3 = self._find_last_deassert(timeline, t2, "race-back-to-back-clear")
-
-        # `_run_pulse`'s own trailing settle margin already advances the
-        # timeline a few cycles past t3 before we get here; account for that
-        # so the total wait from t3 lands at (hyst_value - LATE_MARGIN), not
-        # (already_elapsed + LATE_MARGIN) cycles past it.
-        already_elapsed = len(timeline) - t3
-        late_wait = hyst_value - late_margin - already_elapsed
+        # The activity of a read reaches the gate some cycles after the read starts, so the last
+        # read starts that much before the countdown cycle it aims at. The delay of the read just
+        # done stands for it; the cycle really hit is measured and checked below.
+        latency = b2b_rise - start3
+        late_wait = hyst_value - late_margin - latency - (len(timeline) - t3)
         assert late_wait >= 1, (
-            f"race hyst {hyst_value} too small for late margin "
-            f"{late_margin} + already-elapsed {already_elapsed}"
+            f"race hyst {hyst_value} too small for late margin {late_margin} + read latency "
+            f"{latency} + already-elapsed {len(timeline) - t3}"
         )
         for _ in range(late_wait):
             await _cycle()
-        self._assert_no_glitch(timeline, t3, len(timeline), "race-pre-late-reassert")
-        late_offset_actual = len(timeline) - t3
-        assert 0 < late_offset_actual < hyst_value, (
-            f"late reassert offset {late_offset_actual} not inside "
-            f"(0, {hyst_value}) of the countdown"
-        )
-
-        await _run_pulse("P2_RACE_TRIGGER_4_LATE")
-        t4 = self._find_last_deassert(timeline, t3, "race-late-reassert-clear")
-
+        _, late_rise, t4 = await _run_pulse("P2_RACE_TRIGGER_4_LATE")
         for _ in range(hyst_value + P2_RACE_FINAL_MARGIN):
             await _cycle()
-        final_countdown = self._count_consecutive_edges(
-            timeline, t4, "race-final-uninterrupted-countdown"
+
+        # Idle cycles before each reassertion. The activity must return while the countdown
+        # runs, or the clock may stop and the race is not exercised.
+        idle = {
+            "early": early_rise - t1,
+            "back-to-back": b2b_rise - t2,
+            "late": late_rise - t3,
+        }
+        for name, cycles in idle.items():
+            assert 0 < cycles < hyst_value, (
+                f"race {name} reassertion came after {cycles} idle cycles, not inside the "
+                f"countdown of {hyst_value}"
+            )
+        late_left = hyst_value - idle["late"]
+        assert late_left <= P2_RACE_LATE_LEFT_MAX, (
+            f"the late reassertion left {late_left} cycles of the countdown, more than "
+            f"{P2_RACE_LATE_LEFT_MAX} (drawn margin {late_margin})"
+        )
+
+        # From the first activity to the last busy fall no idle stretch outlasts the
+        # hysteresis, so every rise is due a gated edge.
+        missing = [i for i in range(first_busy, t4) if not timeline[i][1]]
+        assert not missing, (
+            f"the gated clock misses {len(missing)} of {t4 - first_busy} edges between the first "
+            f"activity (index {first_busy}) and the last busy fall (index {t4}); busy fell at "
+            f"{[t1, t2, t3]} and rose at {[early_rise, b2b_rise, late_rise]}; missing at "
+            f"(index, busy) {[(i, timeline[i][0]) for i in missing[:8]]}"
+        )
+        final_countdown = sum(edge for _, edge in timeline[t4:])
+        assert final_countdown == hyst_value, (
+            "post-clear countdown did not restart from the full window: "
+            f"exactly {hyst_value} expected, observed {final_countdown}"
+        )
+        errors = cg.gated_clock_errors(timeline, hyst_value)
+        assert not errors, (
+            f"race: the gated clock differs from its run condition at {len(errors)} of "
+            f"{len(timeline)} clk_smc_i rises: {errors[:8]}"
         )
 
         return {
             "hyst": hyst_value,
-            "early_offset": early_offset_actual,
-            "b2b_gap": b2b_gap_actual,
-            "late_offset": late_offset_actual,
+            "missing_edges": len(missing),
+            "graded_edges": t4 - first_busy,
+            "early_offset": idle["early"],
+            "b2b_gap": idle["back-to-back"],
+            "late_offset": idle["late"],
             "final_countdown": final_countdown,
         }
 
@@ -792,15 +766,15 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
             )
             label = f"gap={gap}(hyst_field={actual_hyst})"
             t0 = self._find_last_deassert(timeline, 0, label)
-            observed = self._count_consecutive_edges(timeline, t0, label)
+            observed = sum(edge for _, edge in timeline[t0:])
             # The first idle cycle is the first clk_smc_i rise that samples the
             # activity input of the gate at 0, and that rise is counted as 1. Equality
             # has no slack: one cycle more or fewer fails. CG_HYSTERESIS is a 6-bit
             # field, so gap=64 truncates to `actual_hyst == 0`, and a gate that clamps
             # it to a large value fails this compare.
             assert observed == actual_hyst, (
-                f"{label}: the gated clock ran for {observed} clk_smc_i cycles after the "
-                f"last activity de-assert, expected exactly the {actual_hyst} idle cycles "
+                f"{label}: the gated clock gave {observed} edges after the last activity "
+                f"de-assert, expected one at each of the {actual_hyst} idle cycles "
                 f"programmed"
                 + (
                     f" (programmed gap {gap} truncates to {actual_hyst} in the "
@@ -809,7 +783,14 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
                     else ""
                 )
             )
-            # Recorded ONLY after the compare passed above.
+            # The clock also runs at every rise with activity, whatever the hysteresis: with a
+            # field value of 0 the count above is met by a gate that never opens.
+            errors = cg.gated_clock_errors(timeline, actual_hyst)
+            assert not errors, (
+                f"{label}: the gated clock differs from its run condition at {len(errors)} of "
+                f"{len(timeline)} clk_smc_i rises: {errors[:8]}"
+            )
+            # Recorded ONLY after the compares passed above.
             sweep_results[gap] = (actual_hyst, observed)
         # Implied by the equality above; an extra compare over the swept values.
         self._assert_delay_grows({f"gap={g}": m for g, m in sweep_results.items()})
@@ -846,7 +827,7 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
         self._log_step(
             "P2-S3",
             "ACTION/RESPONSE/EFFECT for SMC-CG-DMA-HYST.S2: activity-reassert "
-            "race (early-in-countdown, back-to-back, last-cycle-before-expiry)",
+            "race (three reassertions inside the countdown, the last one shortly before expiry)",
         )
         race_hyst = await self._program_cg_field(enable=True, hyst_value=race_hyst_val)
         await self._p2_settle_idle(P2_SETTLE_TIMEOUT_SMC)
@@ -856,18 +837,17 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
             b2b_offset=b2b_off,
             late_margin=late_margin,
         )
-        assert race["final_countdown"] == race_hyst, (
-            "post-clear countdown did not restart from the full window: "
-            f"exactly {race_hyst} expected, observed {race['final_countdown']}"
-        )
         self._assert_delay_grows(
             {f"gap={g}": m for g, m in sweep_results.items()}
             | {"race": (race_hyst, race["final_countdown"])}
         )
         self._emit_chk(
             "CHK-DMA-HYST-RACE",
-            "CHK-DMA-HYST-RACE: zero_glitches=1 hyst={} early_offset={} "
+            "CHK-DMA-HYST-RACE: zero_glitches={} missing_edges={}/{} hyst={} early_offset={} "
             "b2b_gap={} late_offset={} final_countdown_restarted_full={}".format(
+                int(race["missing_edges"] == 0),
+                race["missing_edges"],
+                race["graded_edges"],
                 race["hyst"],
                 race["early_offset"],
                 race["b2b_gap"],
@@ -953,23 +933,41 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
 
         # ---- S1: gate-off while idle, cg enabled ----
         self._log_step("S1", "enable dma_cg_en, idle, observe shared DMA clock gates off")
+        # The hysteresis is programmed while gating is still disabled: the count of the gate
+        # reloads until the enable rises, so it starts from this value.
+        await self._program_cg(enable=False, hyst=HYST_CYCLES)
+        free = await cg.count_enabled_at_smc_rise(dut, "tb_dma_gated_clk", IDLE_OBSERVE)
+        assert free == IDLE_OBSERVE, (
+            f"gated clock not free-running before the enable: edges={free}/{IDLE_OBSERVE}"
+        )
+        assert self._sample_bit("tb_dma_gater_busy") == 0
+        gate_off = cocotb.start_soon(
+            cg.measure_gate_off_from_enable(
+                dut,
+                "tb_dma_cg_en",
+                "tb_dma_gated_clk",
+                enable_wait_smc=GATE_OFF_TIMEOUT_SMC,
+                max_smc=GATE_OFF_TIMEOUT_SMC,
+                diag_names=("tb_dma_gater_busy", "tb_dma_cg_en"),
+            )
+        )
         await self._program_cg(enable=True, hyst=HYST_CYCLES)
         assert self._sample_bit("tb_dma_cg_en") == 1
-        quiet_at, last_toggle = await self._wait_gated_off(HYST_CYCLES)
-        edges = await self._count_gated_rising(IDLE_OBSERVE)
+        _, off_at = await gate_off
+        # The port has been idle since before the enable, so the clock stops no later than the
+        # hysteresis after it (clk_rst.adoc). Sample 0 is the rise after which the enable first
+        # reads 1; the gate can act from the next rise on, so `off_at - 1` edges follow it.
+        edges_after_enable = off_at - 1
+        assert edges_after_enable <= HYST_CYCLES, (
+            f"the gated clock gave {edges_after_enable} edges after gating was enabled on an idle "
+            f"DMA, expected at most the hysteresis of {HYST_CYCLES}"
+        )
+        edges = await cg.count_enabled_at_smc_rise(dut, "tb_dma_gated_clk", IDLE_OBSERVE)
         assert edges == 0, f"idle window still toggling: edges={edges}"
-        # last_toggle == -1 means no toggle after enable (already gated); OK.
-        if last_toggle >= 0:
-            assert last_toggle <= (HYST_CYCLES + IDLE_OBSERVE), (
-                f"last toggle not within hyst window: last_toggle={last_toggle} "
-                f"quiet_at={quiet_at} hyst={HYST_CYCLES}"
-            )
-        # Carry the measured last_toggle, not the bound it was compared against;
-        # -1 means the clock was already gated when CG was enabled.
         self._emit_chk(
             "CHK-DMA-GATE-OFF",
-            f"CHK-DMA-GATE-OFF: last_toggle_within_hyst={last_toggle} "
-            f"zero_toggles_idle={IDLE_OBSERVE} quiet_at={quiet_at}",
+            f"CHK-DMA-GATE-OFF: edges_after_enable={edges_after_enable} "
+            f"hyst={HYST_CYCLES} zero_toggles_idle={IDLE_OBSERVE}",
         )
         self._mark_fence("gate-off-observed")
 
@@ -1023,12 +1021,11 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
         assert cycles["work_at"] <= cycles["busy_at"], (
             f"the activity input of the clock gate rose after the DMA busy output: {cycles}"
         )
-        # One edge of slack covers clk_smc_i/gated-clk phase alignment at the
-        # window boundary; a looser bound is also met by a clock resuming at
-        # half rate or re-gating inside the window ([EXACT-EXPECTATION]).
+        # Every clk_smc_i rise of the window samples the gated clock, so there is no phase slack
+        # to allow for: one missing edge fails ([EXACT-EXPECTATION]).
         wakeup_window = 4
-        edges = await self._count_gated_rising(wakeup_window)
-        assert edges >= wakeup_window - 1, (
+        edges = await cg.count_enabled_at_smc_rise(dut, "tb_dma_gated_clk", wakeup_window)
+        assert edges == wakeup_window, (
             f"clock not continuously toggling after frontend wakeup: "
             f"{edges} rising edge(s) in a {wakeup_window}-cycle window"
         )
@@ -1075,14 +1072,14 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
         await self._program_cg(enable=False, hyst=HYST_CYCLES)
         assert self._sample_bit("tb_dma_cg_en") == 0
         await ClockCycles(dut.clk_smc_i, HYST_CYCLES + 4)
-        edges = await self._count_gated_rising(IDLE_OBSERVE)
-        # Continuously enabled ⇒ nearly every smc cycle produces a gated rising edge.
-        assert edges >= (IDLE_OBSERVE - 1), (
+        edges = await cg.count_enabled_at_smc_rise(dut, "tb_dma_gated_clk", IDLE_OBSERVE)
+        # Continuously enabled: every clk_smc_i rise has a gated rising edge.
+        assert edges == IDLE_OBSERVE, (
             f"gated intervals while cg disabled: edges={edges} window={IDLE_OBSERVE}"
         )
         self._emit_chk(
             "CHK-DMA-GATING-DISABLED",
-            f"CHK-DMA-GATING-DISABLED: toggles_every_cycle=1 edges={edges} window={IDLE_OBSERVE}",
+            f"CHK-DMA-GATING-DISABLED: toggles_every_cycle={int(edges == IDLE_OBSERVE)} edges={edges} window={IDLE_OBSERVE}",
         )
         self._mark_fence("gating-disabled-observed")
 
