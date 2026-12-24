@@ -1077,9 +1077,9 @@ the class has been read in the window and each read returned OKAY with that func
 reset value where the kind clears the class, the pattern last written over SEP_IN where it keeps
 it); one read of a member that misses keeps the class unsampled for the pass; a recorded bin is
 sampled at the OKAY read of its register; the reads before the reset and
-the restore after the compare fall outside the gate; `SS_CONFIG` is in no class (the owner prints
-it; its reset domain is stated, the primary reset of `clk_rst.adoc`, Reset Architecture, and only
-whether it stores a software write is open, the Blocked legs row of SMC_VPLAN on `SS_CONFIG`)
+the restore after the compare fall outside the gate; `SS_CONFIG` is in no class (the owner
+prints it and does not compare it, although `reset_unit.rdl` declares it `sw = rw` with reset 0 and
+`port_table.adoc`, `ss_config_o`, resets it with the primary reset)
 (`clk_rst.adoc`, Primary and Warm Reset, Isolation Controls, Reset Architecture) |register fields
 read back by the owner after the reset, decoded from `sep_axi_in_req_i` and `sep_axi_in_resp_o`
 (`s_axi_*`): `ISOLATE_REQ_SMCEN_REG`, `ISOLATE_REQ_FLR_COUNTER_VALUE`,
@@ -1098,8 +1098,8 @@ function (the failing outcome of the owner's compare; such a read samples nothin
 the interrupted operation (printed); the mailbox push, the UART frame, the JTAG reset overrides and
 the power-good path (the owner's Scope limit); holds below 40 reference cycles (the owner's filter;
 the de-glitcher is the cell of `smc_deglitch_cg`); `SS_CONFIG` as a member of the primary class
-(printed by the owner; its primary reset domain is stated by `clk_rst.adoc`, Reset Architecture,
-and its storage is the Blocked legs row of SMC_VPLAN on `SS_CONFIG`).
+(printed and not compared by the owner; `smc_reset_unit_lock_test` grades its stored writes and its
+clear on the cool-pin reset).
 
 ==== `smc_deglitch_cg`
 *Description*: Cool-reset pin pulse width against the 32-cycle de-glitch filter, and the overlap of
