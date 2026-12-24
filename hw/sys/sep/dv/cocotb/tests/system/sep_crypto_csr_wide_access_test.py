@@ -90,7 +90,8 @@ these addresses to the SEP local crossbar (``hw/sys/sep/doc/memory_map.adoc``
 lines 114-115), the filter matches only NS and the source ID
 (``hw/sys/sep/doc/fabric.adoc`` lines 256-257), the filters ignore AxUSER[11:4]
 and WUSER carries no defined attribute
-(``doc/integrator/src/smu-composition.adoc`` lines 212-215), and the crypto
+(``doc/integrator/src/smu-composition.adoc``, the reserved AxUSER and WUSER
+paragraph after the source ID table), and the crypto
 region refuses only a non-zero AxLEN (``hw/sys/sep/doc/crypto.adoc`` lines
 178-181). So every access answers OKAY and the register reads back the value
 written: HMAC and KMAC ``INTR_ENABLE`` are ``sw = rw``
@@ -200,7 +201,11 @@ Checkers:
   CHK-AES-ERRSLV-PIPE-WR64  CHK-AES-ERRSLV-PIPE-WR for 64-bit held writes, each
                    covering two past-extent words
   CTRL-TRNG-PIPE   on s_axi: at least two reads accepted before the first R
-                   with R stalled, and the write counts of CTRL-AES-ERRSLV-PIPE
+                   with R stalled, and the write counts of
+                   CTRL-AES-ERRSLV-PIPE; at the TRNG port (tap PR-TRNG): the
+                   AR and AW handshakes carry the issued window offsets, each
+                   once and no other, so the DECERR comes from the port and
+                   not from a decode ahead of it
   CHK-TRNG-PIPE-RD each held TRNG read answers DECERR with 0xBADCAB1E
   CHK-TRNG-PIPE-WR each held TRNG write answers DECERR; the bus monitor saw
                    one DECERR beat per TRNG access
@@ -209,12 +214,14 @@ Checkers:
 from __future__ import annotations
 
 import re
+from collections import Counter
 
 import cocotb
 import pyuvm
 from cocotb.triggers import ReadOnly, RisingEdge, with_timeout
 from env.sep_axi_agent import SepAxiOp
 from env.sep_decode_resp import RESP_CODE, expected_unbacked, sep_map_row
+from env.sep_fabric_tap import start_taps, stop_taps
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_seeded_rng import SepSeededRng
 from env.sep_spec_tables import CRYPTO_CONCURRENT_READS
@@ -1074,12 +1081,30 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
         n_err = len(reads) + len(writes)
         seen0 = mon.expected_decerr_seen
         mon.arm_expected_decerr(n_err)
+        taps = start_taps("PR-TRNG")
+        port = taps["PR-TRNG"]
+        mark = port.mark()
         try:
             rec, rd_evs, wr = await self._held(reads, writes)
         finally:
             seen = mon.expected_decerr_seen - seen0
             mon.release_expected_decerr(n_err - seen)
+            await stop_taps(taps)
         ctrl = self._held_ctrl("TRNG-PIPE", rec, wr, reads=True)
+        # An error slave ahead of the port answers the same code and data, so the
+        # port handshakes show where the accesses went. The offsets compare as a
+        # multiset: the IDs differ, so no text orders them at the port.
+        off = row.end - row.base
+        for ch, issued in (("ar", [a for a, _i in reads]), ("aw", [a for a, _i, _d in writes])):
+            got = [None if a is None else a & off for a in port.addrs(mark, ch)]
+            want = [a & off for a in issued]
+            txt = ",".join("X" if o is None else f"0x{o:03x}" for o in got)
+            if Counter(got) != Counter(want):
+                raise AssertionError(
+                    f"CTRL-MISSING TRNG-PIPE: TRNG port {ch} offsets [{txt}], issued "
+                    f"[{','.join(f'0x{o:03x}' for o in want)}]"
+                )
+            ctrl += f" port_{ch}={len(got)} port_{ch}_offsets={txt}"
         self.logger.info("CTRL-TRNG-PIPE seen: %s", ctrl)
 
         fails = []

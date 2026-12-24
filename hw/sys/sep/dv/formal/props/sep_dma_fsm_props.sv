@@ -19,21 +19,21 @@
 // target state is reachable by another path, and the wait-state twins show a bus response does
 // reach the FSM in this model.
 //
-// Abort and busy claims. The FSM always_comb (secure_dma.sv:640-1126) drives clear_go, chunk_done
-// and ctrl_state_d, and the register update block from :1244 reads them. cfg_abort_en sets
-// clear_go and ctrl_state_d = DmaIdle ahead of the state case (:700-702), and chunk_done is 0 by
-// default (:670) and set only inside the case arms (:1069, 1095). STATUS.busy is read-only to
+// Abort and busy claims. The FSM always_comb (secure_dma.sv:629-1115) drives clear_go, chunk_done
+// and ctrl_state_d, and the register update block from :1233 reads them. cfg_abort_en sets
+// clear_go and ctrl_state_d = DmaIdle ahead of the state case (:689-691), and chunk_done is 0 by
+// default (:659) and set only inside the case arms (:1058, 1084). STATUS.busy is read-only to
 // software (vendor/lowRISC/opentitan/upstream/hw/ip/dma/data/dma.hjson:612-615); the FSM sets it
-// when it leaves DmaIdle and clears it only with clear_go or abort (:1306-1310), and every
-// clear_go goes with ctrl_state_d = DmaIdle (:702, 1059-1060, 1068-1070, 1094-1096, 1107-1108,
-// 1115-1116). The gated clock runs while ctrl_state_q is not DmaIdle (:179-183), so the state and
+// when it leaves DmaIdle and clears it only with clear_go or abort (:1295-1299), and every
+// clear_go goes with ctrl_state_d = DmaIdle (:691, 1048-1049, 1057-1059, 1083-1085, 1096-1097,
+// 1104-1105). The gated clock runs while ctrl_state_q is not DmaIdle (:168-172), so the state and
 // busy move on the same edge.
-//   ast_dma_abort_clears_go      cfg_abort_en 1 with clear_go 0 never occurs (:1252 row
-//                                "clear_go || cfg_abort_en" [0 1]; :1306 row [0 0 1]).
-//   ast_dma_abort_no_chunk       cfg_abort_en 1 with chunk_done 1 never occurs (:1334 row
+//   ast_dma_abort_clears_go      cfg_abort_en 1 with clear_go 0 never occurs (:1241 row
+//                                "clear_go || cfg_abort_en" [0 1]; :1295 row [0 0 1]).
+//   ast_dma_abort_no_chunk       cfg_abort_en 1 with chunk_done 1 never occurs (:1323 row
 //                                "!cfg_abort_en && chunk_done" [0 1]).
 //   ast_dma_busy_when_active     ctrl_state_q other than DmaIdle with STATUS.busy 0 never occurs
-//                                (:1313 row [0 1 1]).
+//                                (:1302 row [0 1 1]).
 //   tw_dma_abort_seen            cfg_abort_en is 1 at some step.
 //   tw_dma_chunk_done_seen       chunk_done is 1 at some step.
 //   tw_dma_busy_set              STATUS.busy is 1 at some step.
@@ -58,22 +58,22 @@ module sep_dma_fsm_props
   `OCAH_FV_INITIAL_RESET(clk_i, rst_ni)
 
   // verilog_format: off
-  `OCAH_FV_ASSERT(ast_dma_send_read_to_error_1014,
+  `OCAH_FV_ASSERT(ast_dma_send_read_to_error_1003,
                   !(ctrl_state_q_i == DmaSendRead && ctrl_state_d_i == DmaError), clk_i, rst_ni)
-  `OCAH_FV_ASSERT(ast_dma_send_read_to_send_write_1022,
+  `OCAH_FV_ASSERT(ast_dma_send_read_to_send_write_1011,
                   !(ctrl_state_q_i == DmaSendRead && ctrl_state_d_i == DmaSendWrite),
                   clk_i, rst_ni)
-  `OCAH_FV_ASSERT(ast_dma_send_write_to_addr_setup_1072,
+  `OCAH_FV_ASSERT(ast_dma_send_write_to_addr_setup_1061,
                   !(ctrl_state_q_i == DmaSendWrite && ctrl_state_d_i == DmaAddrSetup),
                   clk_i, rst_ni)
-  `OCAH_FV_ASSERT(ast_dma_send_write_to_error_1041,
+  `OCAH_FV_ASSERT(ast_dma_send_write_to_error_1030,
                   !(ctrl_state_q_i == DmaSendWrite && ctrl_state_d_i == DmaError), clk_i, rst_ni)
-  `OCAH_FV_ASSERT(ast_dma_send_write_to_sha_finalize_1057,
+  `OCAH_FV_ASSERT(ast_dma_send_write_to_sha_finalize_1046,
                   !(ctrl_state_q_i == DmaSendWrite && ctrl_state_d_i == DmaShaFinalize),
                   clk_i, rst_ni)
-  `OCAH_FV_ASSERT(ast_dma_send_write_to_sha_wait_1052,
+  `OCAH_FV_ASSERT(ast_dma_send_write_to_sha_wait_1041,
                   !(ctrl_state_q_i == DmaSendWrite && ctrl_state_d_i == DmaShaWait), clk_i, rst_ni)
-  `OCAH_FV_ASSERT(ast_dma_clear_intr_src_to_error_763,
+  `OCAH_FV_ASSERT(ast_dma_clear_intr_src_to_error_752,
                   !(ctrl_state_q_i == DmaClearIntrSrc && ctrl_state_d_i == DmaError), clk_i, rst_ni)
 
   // From-states of the seven arcs.
