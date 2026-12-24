@@ -118,13 +118,13 @@ class smc_cg_zeroer_activity_bringup_test_seq(SmcCsrSeq):
           produces (S3), through to completion (S4, bounded).
 
         `zeroer.adoc`, clock gating control table: with ``cg_enable_i`` high and no
-        reset, axi_clk "runs while" the zeroer is busy. Before the operation, a
-        clk_smc_i edge with busy low on it and on the edge before is an idle edge,
-        and the clock has to be off on it. After busy falls, the next edge is
-        recorded in ``stop_edge_on`` and not graded: the table gives no stop
-        latency, and this one edge is the bench's allowance for a registered gate
-        enable. Every later edge is an idle edge. The monitor keeps counting after
-        completion, so the caller cancels ``state["mon"]``.
+        reset, axi_clk "runs while" the zeroer is busy, so with busy low it has to be
+        off. The busy value sampled at one clk_smc_i edge shows in the gated clock at
+        the next, so an edge with busy low on it and on the edge before is an idle
+        edge. Until busy rises they are counted in ``idle_edges_before``. The first one
+        after busy falls is recorded in ``stop_edge_on`` and the later ones are counted
+        in ``idle_edges_after``. The clock has to be off on all of them. The monitor
+        keeps counting after completion, so the caller cancels ``state["mon"]``.
         """
         dut = self._dut()
         state = {
@@ -316,10 +316,7 @@ class smc_cg_zeroer_activity_bringup_test_seq(SmcCsrSeq):
         # edge, so a busy that rises after edge T can turn on edge T+1 at the earliest, and
         # that edge already falls inside busy: 1 is the sampling offset, not an allowance.
         delta = max(0, state["axi_resume_at"] - state["busy_at"])
-        assert delta <= 1, (
-            f"axi_clk was off for {delta} edges with zeroer_busy_o high; it runs while busy, so "
-            f"the first edge after busy rose has to be on"
-        )
+        assert delta <= 1, f"axi_clk was off on the first edge after busy rose: delta={delta}"
         assert state["post_resume_cycles"] > 0, "post-resume busy window empty"
         assert state["axi_enabled_hits"] == state["post_resume_cycles"], (
             f"axi_clk missing toggles during busy: hits={state['axi_enabled_hits']} "
@@ -346,6 +343,11 @@ class smc_cg_zeroer_activity_bringup_test_seq(SmcCsrSeq):
             dut, "tb_zeroer_gated_reg_clk", "tb_zeroer_gated_axi_clk", IDLE_OBSERVE
         )
         state["mon"].cancel()
+        # With busy low no row of the table runs axi_clk, so it is off from the first edge.
+        assert state["stop_edge_on"] == 0, (
+            f"axi_clk was on at the first edge after busy fell: "
+            f"first_edge_after_busy_fell_enabled={state['stop_edge_on']}"
+        )
         assert axi_after == 0, f"axi_clk still toggling after zeroer_busy_o fell: {axi_after}"
         assert state["idle_edges_after"] > 0 and state["idle_hits_after"] == 0, (
             f"axi_clk ran on {state['idle_hits_after']} of {state['idle_edges_after']} edges "
@@ -364,7 +366,7 @@ class smc_cg_zeroer_activity_bringup_test_seq(SmcCsrSeq):
             f"idle_enabled_after={axi_after}/{IDLE_OBSERVE} "
             f"busy_low_enabled_from_first_write={state['idle_hits_before']}/"
             f"{state['idle_edges_before']} "
-            f"first_edge_after_busy_fell_enabled={state['stop_edge_on']} (not graded) "
+            f"first_edge_after_busy_fell_enabled={state['stop_edge_on']} "
             f"later_edges_enabled={state['idle_hits_after']}/{state['idle_edges_after']} "
             f"disable_cg_enabled={free_axi}/4",
         )
