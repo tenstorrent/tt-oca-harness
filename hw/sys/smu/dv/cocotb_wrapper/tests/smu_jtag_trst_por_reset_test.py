@@ -11,10 +11,13 @@ encodings of the state machine table). The combined reset jtag_trst_n = pwr_on_r
 holds the controller in Test-Logic-Reset without TCK, and Test-Logic-Reset loads IDCODE into the
 instruction register, so the decoded instruction is the one-hot 64'h2 (bit 1, the IDCODE
 opcode) and a DR scan returns the IDCODE 0x0000_0001. A TMS-low TCK is the first one that leaves
-Test-Logic-Reset. The reset values of jtag_tdo and jtag_tdo_oen are not documented: the samples
-after TRST_n, after power-on reset and after both are compared with each other and logged. A
-32-stage reference-clock synchronizer produces powergood_stable from the power-good input
-(hw/sys/smc/doc/clk_rst.adoc, "Power-Good and Cold Reset"); the test does not grade that depth.
+Test-Logic-Reset. The samples of jtag_tdo and jtag_tdo_oen after TRST_n, after power-on reset and
+after both are compared with each other and logged. Scope limit: TDO is not driven in
+Test-Logic-Reset (doc/integrator/src/smu-dtp.adoc, the "JTAG TDO pad" item), so the inactive level
+of jtag_tdo_oen is documented there, and this test does not grade it. No document gives a reset
+value of jtag_tdo. A 32-stage reference-clock synchronizer produces powergood_stable from the
+power-good input (hw/sys/smc/doc/clk_rst.adoc, "Power-Good and Cold Reset"); the test does not
+grade that depth.
 """
 
 from __future__ import annotations

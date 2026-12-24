@@ -17,8 +17,12 @@ and drives smc_fuse_reset_n_delayed_o (``hw/sys/smc/doc/clk_rst.adoc``, "Reset
 Architecture"); that output comes "16 SMC clock pipeline stages after the fuse
 reset" (``hw/sys/smu/doc/port_table.adoc``). ``clk_smc_i`` is SMU ``clk_smu_i``
 (``doc/integrator/src/smu-composition.adoc``). smc_fuse_sense_done_o indicates
-when the sensing completes (``doc/integrator/src/smu-smc.adoc``); no document
-gives a delay from the end of sensing to this pin, so the pin is the start point.
+when the sensing completes (``doc/integrator/src/smu-smc.adoc``). The documents
+time the eFuse controller's signal: fuse_sense_done rises one cycle after the
+sense FSM moves to ST_FINISHED (the same file, "Fuse sensing protocol", and
+``hw/sys/sep/doc/otp_fuse_controller.adoc``, "Fuse Sensing and Boot Sequencing").
+None says whether a stage lies between that signal and the SMU pin, so the pin
+is the start point.
 The leaf drives no JTAG fuse-reset override, which would release the output
 without the sense.
 
@@ -28,10 +32,11 @@ smc_fuse_reset_n_delayed_o rises. The documents give the parts of the path: the
 eFuse controller releases its reset "two ``clk_i`` cycles after fuse sense
 completes" (``hw/ip/efuse/doc/architecture.adoc``), ``smc_reset_sync`` has four
 stages (``clk_rst.adoc``, "Reset Synchronization"), and the output adds 16. Their
-sum is 22. The bound stays at 16 because of the missing delay for the
-smc_fuse_sense_done_o pin, so a path up to 6 cycles short passes, for example one
-without the four-stage synchronizer. The count is logged. The sense duration
-depends on the eFuse model and is logged.
+sum is 22, counted from the controller's signal. The bound is the 16 stages of the
+port_table.adoc row alone, because a stage between that signal and the
+smc_fuse_sense_done_o pin would shorten the count at the pins. So a path up to 6
+cycles short passes, for example one without the four-stage synchronizer. The
+count is logged. The sense duration depends on the eFuse model and is logged.
 """
 
 from __future__ import annotations

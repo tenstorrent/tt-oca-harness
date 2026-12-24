@@ -5281,7 +5281,7 @@ sticky DMI status the bridge presents.
 * With both resets asserted, with `TRST_n` released first and with the power-on reset released first, the state must hold 16'h0001 across TMS-low TCKs while either reset is asserted, and the first TMS-low TCK after both are released must give 16'h0002.
 * After release, eight TMS-high TCKs must keep 16'h0001 with IDCODE decoded after a DEBUG_CONTROL instruction was loaded, the first TMS-low TCK must give 16'h0002, and a DR scan before any IR scan must return IDCODE.
 * For each of BYPASS, DEBUG_CONTROL, JTAG_CAPS, IC_RESET, TAP_3DCR, SELECT_IJTAG and TMP_STATUS loaded first, Test-Logic-Reset reached by TMS must decode IDCODE and a DR scan must return IDCODE.
-* The reset values of `jtag_tdo` and `jtag_tdo_oen` are not documented; the leaf logs the pair before, during and after each reset and compares only that the pair after `TRST_n`, after power-on reset and after both are equal to each other.
+* No document gives a reset value of `jtag_tdo`, and the leaf does not grade the level of `jtag_tdo_oen` (see the scope limit). The leaf logs the pair before, during and after each reset and compares only that the pair after `TRST_n`, after power-on reset and after both are equal to each other.
 * A 32-stage reference-clock synchronizer produces `powergood_stable` (`hw/sys/smc/doc/clk_rst.adoc`, "Power-Good and Cold Reset"). The leaf drives `powergood_i` and observes the TAP; it does not grade that depth.
 
 *Test Procedure*:
@@ -5312,7 +5312,7 @@ sticky DMI status the bridge presents.
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`.
 
-*Scope limit*: None stated.
+*Scope limit*: `doc/integrator/src/smu-dtp.adoc` (the "JTAG TDO pad" item) states that TDO is not driven in Test-Logic-Reset, so the inactive level of `jtag_tdo_oen` is documented there. The leaf does not grade it: `CHK-RSTH-TDO-RST` compares the three resets with each other only, so an output enable that is active after all of them passes.
 
 '''''
 
@@ -5947,7 +5947,7 @@ TDO-resolved checks run on cocotb only.
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: 16 `clk_smu` is a lower bound, and the count is logged. The documents give the parts of the path: the eFuse controller releases its reset "two `clk_i` cycles after fuse sense completes" (`hw/ip/efuse/doc/architecture.adoc`), `smc_reset_sync` has four stages (`hw/sys/smc/doc/clk_rst.adoc`, "Reset Synchronization"), and the output adds 16; their sum is 22. No document gives a delay from the end of the sensing to the `smc_fuse_sense_done_o` pin, so the pin is the start point and the bound stays at 16. A path up to 6 cycles short therefore passes, for example one without the four-stage synchronizer, and so does one that is too long.
+*Scope limit*: 16 `clk_smu` is a lower bound, and the count is logged. The documents give the parts of the path: the eFuse controller releases its reset "two `clk_i` cycles after fuse sense completes" (`hw/ip/efuse/doc/architecture.adoc`), `smc_reset_sync` has four stages (`hw/sys/smc/doc/clk_rst.adoc`, "Reset Synchronization"), and the output adds 16; their sum is 22. The 22 count from the controller's signal: `fuse_sense_done` rises one cycle after the sense FSM moves to `ST_FINISHED` (`doc/integrator/src/smu-smc.adoc`, "Fuse sensing protocol", and `hw/sys/sep/doc/otp_fuse_controller.adoc`, "Fuse Sensing and Boot Sequencing"). No document says whether a stage lies between that signal and the `smc_fuse_sense_done_o` pin, and such a stage would shorten the count at the pins. So the pin is the start point, and the bound is the 16 stages of the `port_table.adoc` row alone. A path up to 6 cycles short therefore passes, for example one without the four-stage synchronizer, and so does one that is too long.
 
 '''''
 [[sec-076-smu_smc_rom_boot_min_pass_test]]
