@@ -26,7 +26,8 @@ ports) may change in any release; the notes list what an adopter must change.
   could raise `smc_ras_o.cluster_ded` with no memory error, and the flag then
   stayed high until a read of that bank. One of the two read-data registers of
   the bank had no reset, so the write moved its power-up value, or the last word
-  read before the reset, into the error check. Both registers now reset to 0.
+  read before the reset, into the error check. Both registers now reset to 0
+  (#4646).
 - The entropy source repetition-count test counted the first sample after it
   started as 2 when that sample was 0, so a first run of C - 1 zeros failed at
   `HEALTH_TEST_CTRL.REPETITION_LIMIT` = C. The first sample now counts as 1, as
