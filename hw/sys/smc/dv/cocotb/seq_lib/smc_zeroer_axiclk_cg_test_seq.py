@@ -19,8 +19,11 @@ evidence token carries a `*_scored` field per cell naming the verdict it scored:
   falls, for either operation, axi_clk must have a rising edge at every
   clk_smc_i rise, at every swept timing (`mid_busy_glitch_scored=1`).
 
-A deassert gap STRICTLY BETWEEN the two busy pulses is permitted and logged,
-never scored.
+A deassert gap STRICTLY BETWEEN the two busy pulses is permitted and logged. The
+clock is compared with busy over the busy window of the P1 flow and over the whole
+P2 sweep: `zeroer.adoc` runs axi_clk while the zeroer is busy and names no idle
+cycles after it, so it has an edge at every clk_smc_i rise with busy high and at no
+other rise, the gap included.
 
 CHK-ZEROER-AXICLK-NOGLITCH is scoped to the busy spans, not to the whole
 busy-to-idle boundary: the 3-write DEST_ADDR->SIZE->CTRL_STATUS trigger protocol
@@ -30,7 +33,8 @@ the two busy pulses is inherent at every swept timing regardless of the DUT.
 `_p2_race_cell` classifies every clk_smc_i rise without an axi_clk edge as either
 mid-busy (busy==1 at that sample: scored) or an inter-busy gap (busy==0,
 strictly between op1's busy-fall and op2's busy-reassert: logged with start
-cycle, end cycle and duration), independent of the swept timing.
+cycle, end cycle and duration), independent of the swept timing. A clock that runs
+on in the gap is caught by the compare over the sweep.
 """
 
 from __future__ import annotations
@@ -200,6 +204,27 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
         dut = self._dut()
         _, edge = await cg.clock_step(dut, "tb_zeroer_gated_axi_clk", "tb_zeroer_busy")
         return cg.sample_bit(dut, "tb_zeroer_busy"), edge
+
+    @staticmethod
+    def _check_run_condition(samples: list[tuple[int, int]], label: str) -> tuple[int, int]:
+        """axi_clk has an edge at exactly the rises with busy high (`zeroer.adoc`, table).
+
+        The recording starts with the gate enabled and busy low. Returns the number of rises
+        with busy high, and of the idle ones after the first of them.
+        """
+        errors = cg.gated_clock_errors(samples, 0)
+        assert not errors, (
+            f"{label}: axi_clk differs from zeroer_busy_o at {len(errors)} of {len(samples)} "
+            f"clk_smc_i rises: {errors[:8]}"
+        )
+        levels = [busy for busy, _ in samples]
+        busy_rises = sum(levels)
+        idle_after = len(levels) - levels.index(1) - busy_rises if busy_rises else 0
+        assert busy_rises and idle_after >= IDLE_OBSERVE, (
+            f"{label}: {busy_rises} busy rises and {idle_after} idle rises after the first of "
+            f"them, expected both in the recording"
+        )
+        return busy_rises, idle_after
 
     async def _measure_busy_window_toggles(self) -> tuple[int, int, int]:
         """Resume delta + every-cycle enable count from resume through busy clear.
@@ -552,6 +577,7 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
             timeout_smc=GATE_OFF_TIMEOUT_SMC,
             diag_names=("tb_zeroer_busy",),
         )
+        meter = cg.GatedClockMeter(self._dut(), "tb_zeroer_gated_axi_clk", "tb_zeroer_busy")
         busy_hold = await self._p2_measure_busy_hold()
         cg.mark_fence(self.fence, "FIRST-OP-BUSY")
 
@@ -564,6 +590,9 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
         results: dict[str, dict] = {}
         for label, offset in P2_CELLS:
             results[label] = await self._p2_race_cell(label, offset, busy_hold)
+        await self._wait_zeroer_idle()
+        await ClockCycles(self._dut().clk_smc_i, IDLE_OBSERVE)
+        sweep_samples = await meter.finish()
         cg.mark_fence(self.fence, "BOUNDARY-SWEEP(3-cells)")
         cg.mark_fence(self.fence, "FOLLOWON-OBSERVED")
 
@@ -645,6 +674,8 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
             "cells (full per-cell evidence above in CHK-ZEROER-AXICLK-NOGLITCH/"
             "-COMPLETION lines): " + " | ".join(violations)
         )
+        # Over the whole sweep, the gaps between two busy pulses included.
+        sweep_busy, sweep_idle = self._check_run_condition(sweep_samples, "P2 sweep")
         # Measured contrast carried inside the token: every swept cell must have
         # actually observed its follow-on write-address phase and completed at
         # least one write, and busy_hold must be a real, non-zero measurement.
@@ -665,7 +696,8 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
             "CHK-NONVAC-P2",
             "CHK-NONVAC-P2: SETUP@{}ns < FIRST-OP-BUSY@{}ns < "
             "BOUNDARY-SWEEP(3-cells)@{}ns (FOLLOWON-OBSERVED@{}ns) < PASS "
-            "busy_hold={} cells={} completed={} writes_delta_total={}".format(
+            "busy_hold={} cells={} completed={} writes_delta_total={} "
+            "sweep_busy_rises={} sweep_idle_rises={} sweep_idle_edges=0".format(
                 p2_times[0],
                 p2_times[1],
                 p2_times[2],
@@ -674,6 +706,8 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
                 len(results),
                 cells_completed,
                 cells_writes,
+                sweep_busy,
+                sweep_idle,
             ),
         )
         cg.mark_fence(self.fence, "PASS")
@@ -724,6 +758,7 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
         # ---- S2: busy enables clock every cycle for entire busy window ----
         cg.log_step("S2", "trigger zeroer; axi_clk resumes for busy window")
         start_writes = self._write_count()
+        meter = cg.GatedClockMeter(dut, "tb_zeroer_gated_axi_clk", "tb_zeroer_busy")
         delta, enabled_hits, post_resume_cycles = await self._measure_busy_window_toggles()
         assert delta <= 1, f"axi_clk was off on the first edge after busy rose: delta={delta}"
         assert post_resume_cycles > 0, "post-resume busy window empty"
@@ -736,6 +771,10 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
                 break
             await ClockCycles(dut.clk_smc_i, 1)
         await self._wait_zeroer_idle()
+        await ClockCycles(dut.clk_smc_i, IDLE_OBSERVE)
+        busy_rises, idle_rises_after = self._check_run_condition(
+            await meter.finish(), "busy window"
+        )
         resume_ok = int(delta <= 1)
         every_ok = int(enabled_hits == post_resume_cycles)
         cg.emit_chk(
@@ -743,7 +782,8 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
             "CHK-ZAXI-BUSY-ENABLE",
             f"CHK-ZAXI-BUSY-ENABLE: resume_within_1cyc={resume_ok} resume_cyc={delta} "
             f"toggles_every_cycle={every_ok} enabled_hits={enabled_hits} "
-            f"post_resume_cycles={post_resume_cycles}",
+            f"post_resume_cycles={post_resume_cycles} "
+            f"idle_edges_after_busy=0/{idle_rises_after} edges_while_busy={busy_rises}/{busy_rises}",
         )
         cg.mark_fence(self.fence, "busy-enable-observed")
 

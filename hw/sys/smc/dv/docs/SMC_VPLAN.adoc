@@ -22795,7 +22795,7 @@ Drive `smc_zeroer_axiclk_cg_test_seq`. Each checker below is a named compare the
 |`CHK-NONVAC` |Non-vacuity count in `smc_zeroer_axiclk_cg_test_seq.py`
 |`CHK-NONVAC-P2` |Named compare in `smc_zeroer_axiclk_cg_test_seq.py`; the run fails if it mismatches
 |`CHK-TIMEOUT-PATHS` |Named compare in `smc_zeroer_axiclk_cg_test_seq.py`; the run fails if it mismatches
-|`CHK-ZAXI-BUSY-ENABLE` |The gated AXI clock runs while the Zeroer is busy (`zeroer.adoc`, clock gating control table): the first clock edge after busy rises is on and so is every later one until busy falls; a late resume or a missing edge fails
+|`CHK-ZAXI-BUSY-ENABLE` |The gated AXI clock runs while the Zeroer is busy (`zeroer.adoc`, clock gating control table): from the start of the trigger writes to 16 or more rises after busy has fallen it has an edge at every `clk_smc` rise with busy high and at no other. The table names no idle cycles after busy for this clock, so none is allowed; a late resume, a missing edge or a clock that runs on after busy falls fails. The same compare over the whole back-to-back sweep, the gaps between two busy pulses included, is part of `CHK-NONVAC-P2`
 |`CHK-ZAXI-DISABLE-CG` |With the Zeroer AXI clock gate disabled the clock has a rising edge at every `clk_smc` rise of the observation window; edges are counted, so a clock stuck at 1 fails
 |`CHK-ZAXI-GATE-OFF-IDLE` |With the zeroer idle, the AXI clock has an edge at every `clk_smc` rise before the gate enable rises (`tb_zeroer_cg_en`) and none from the first rise after it to 16 rises after the readback of the enable. The recording starts before the enable write; the post-reset count in `CHK-NONVAC` is taken the same way
 |`CHK-ZAXI-RESET-OVERRIDE` |The primary reset asserts within 33 reference-clock cycles of the cool-reset pin falling: the 32-sample de-glitcher of `clk_rst.adoc` plus one cycle for the phase at which the pin falls, and with the zeroer held in reset the gated AXI clock toggles on every cycle of the observation window; `tb_zeroer_cg_en` at both ends of the window is part of the line
@@ -22807,7 +22807,9 @@ Drive `smc_zeroer_axiclk_cg_test_seq`. Each checker below is a named compare the
 *Pass Criteria*: `CHK-NONVAC`, `CHK-NONVAC-P2`, `CHK-TIMEOUT-PATHS`, `CHK-ZAXI-BUSY-ENABLE`, `CHK-ZAXI-DISABLE-CG`, `CHK-ZAXI-GATE-OFF-IDLE` (and 3 more) hold after their compares. Enrolled in: `all`, `hosted`, `clock`.
 
 *Scope limit*: The origin of the resume compare is the design's own `zeroer_busy_o`; the *Scope limit*
-of `smc_zeroer_regclk_cg_test` states what that leaves out.
+of `smc_zeroer_regclk_cg_test` states what that leaves out: a `zeroer_busy_o` that rises late
+after the start write, with the AXI clock equally late, is not seen. Nor is a `zeroer_busy_o` that
+falls late, since the end of the clock is compared with the same signal.
 The AXI clock runs while `cg_enable_i` is low, the zeroer is busy or `rst_ni` is asserted
 (`zeroer.adoc`). The cool reset that asserts `rst_ni` also returns `zeroer_cg_en` to its reset value
 0, so `CHK-ZAXI-RESET-OVERRIDE` shows that the clock runs during the reset and not that the reset
