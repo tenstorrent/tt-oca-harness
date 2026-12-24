@@ -561,16 +561,16 @@ class smc_smbus_alert_instance_isolation_test_seq(SmcCsrSeq):
             for word in (WRAP_NO_SMBUS, WRAP_ALL):
                 await self.csr_write(f"part{k}_FULL_{word:X}", _wrap_ctrl(k), word)
                 got = await self._ctrl_word(f"part{k}_FULL_{word:X}_RB", k)
-                assert got == word, (
+                assert got & WRAP_FIELDS == word, (
                     f"I2C_CTRL[{k}] reads {got:#010x} after a full-width write of {word:#05x} "
-                    f"that follows the strobed writes"
+                    f"that follows the strobed writes, compared over {WRAP_FIELDS:#05x}"
                 )
                 full.append(f"ctrl{k}={got:#05x}")
         self._stamp("PARTIAL")
         self._chk(
             "CHK-I2C-CTRL-PARTIAL-WRITE",
-            f"after {len(seen)} strobed writes, full-width writes read back exactly: "
-            f"{' '.join(full)}",
+            f"after {len(seen)} strobed writes, full-width writes read back as written over the "
+            f"defined fields {WRAP_FIELDS:#05x}: {' '.join(full)}",
         )
 
     async def _entries(self, label: str, want: tuple[int, int, int]) -> list[int]:

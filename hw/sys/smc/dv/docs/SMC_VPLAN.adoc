@@ -43348,7 +43348,8 @@ and `LLPBK` 0 again gives `SMBUS_STATUS.SMBALERT` 1 within the poll bound.
 (LINKED-ISSUE open: whether reserved I2C_CTRL bits read 0). The 0xFFFFFFFF write carries
 the defined fields already held, so its readback does not tell a taken write from a dropped one.
 |`CHK-I2C-CTRL-PARTIAL-WRITE` |After the seven strobed writes `I2C_CTRL[1]` and `[2]` each read
-0x011 after a full-width write of 0x011 and 0x111 after one of 0x111. The response to each strobed
+0x011 after a full-width write of 0x011 and 0x111 after one of 0x111, over the three defined
+fields (mask 0x111; no document states what the reserved bits read). The response to each strobed
 write and its readback are logged as `OBS-I2C-CTRL-PARTIAL-WRITE`.
 |`CHK-I2C-CTRL-ENTRY-ISOLATE` |After `I2C_CTRL[1]` = 0x100 the entries read 0x111, 0x100, 0x111;
 after `I2C_CTRL[2]` = 0x010 they read 0x111, 0x100, 0x010.
