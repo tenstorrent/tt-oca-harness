@@ -8,35 +8,42 @@ with the run mode leaving
 The observers are armed before bring-up; this sequence scores what they
 recorded: smc_fuse_sense_done_o rises once, after the SMC primary reset released
 and after eFuse read traffic appeared at the SMU boundary, and
-smc_fuse_reset_n_delayed_o releases at least 16 clk_smu after that rise rather
+smc_fuse_reset_n_delayed_o releases at least 21 clk_smu after that rise rather
 than with the cold reset.
 
 Sources of the last compare: the fuse reset "releases once fuse sensing
 completes, the qualified ``ext_boot_seq_done_i`` is set and any boot stall ends",
 and drives smc_fuse_reset_n_delayed_o (``hw/sys/smc/doc/clk_rst.adoc``, "Reset
-Architecture"); that output comes "16 SMC clock pipeline stages after the fuse
-reset" (``hw/sys/smu/doc/port_table.adoc``). ``clk_smc_i`` is SMU ``clk_smu_i``
-(``doc/integrator/src/smu-composition.adoc``). smc_fuse_sense_done_o indicates
-when the sensing completes (``doc/integrator/src/smu-smc.adoc``). The documents
-time the eFuse controller's signal: fuse_sense_done rises one cycle after the
-sense FSM moves to ST_FINISHED (the same file, "Fuse sensing protocol", and
+Architecture"). The documents give each part of the path from the end of the
+sense to that output:
+- the eFuse controller releases its reset "two ``clk_i`` cycles after fuse sense
+  completes" (``hw/ip/efuse/doc/architecture.adoc``);
+- ``smc_reset_sync`` has four stages (``clk_rst.adoc``, "Reset Synchronization");
+- the output comes "16 SMC clock pipeline stages after the fuse reset"
+  (``hw/sys/smu/doc/port_table.adoc``).
+``clk_smc_i`` is SMU ``clk_smu_i`` (``doc/integrator/src/smu-composition.adoc``).
+The start is the smc_fuse_sense_done_o pin, which is the sense-done output of the
+SMC eFuse controller: "Each controller also drives its own sense-done output to
+the ``smu.sv`` boundary" (``doc/integrator/src/smu-smc.adoc``).
+
+The parts add up to 22. The bound is 21, because "fuse sense completes" can mean
+two events one cycle apart: fuse_sense_done rises one cycle after the sense FSM
+moves to ST_FINISHED (the same file, "Fuse sensing protocol", and
 ``hw/sys/sep/doc/otp_fuse_controller.adoc``, "Fuse Sensing and Boot Sequencing").
-None says whether a stage lies between that signal and the SMU pin, so the pin
-is the start point.
-The leaf drives no JTAG fuse-reset override, which would release the output
-without the sense.
+Counted from ST_FINISHED, the two cycles leave one after the pin.
+
+There is no upper bound. The fuse reset also waits for the qualified
+``ext_boot_seq_done_i`` and for the end of any boot stall. The bench drives the
+input high before the cold reset releases and requests no stall, but no document
+gives the delay of the synchronizer that qualifies the input or of the boot-stall
+path, so none excludes that they add cycles. A release that comes too late
+passes. The leaf drives no JTAG fuse-reset override, which would release
+the output without the sense.
 
 The count is the clk_smu rising edges after the one on which
 smc_fuse_sense_done_o rises, up to and including the one on which
-smc_fuse_reset_n_delayed_o rises. The documents give the parts of the path: the
-eFuse controller releases its reset "two ``clk_i`` cycles after fuse sense
-completes" (``hw/ip/efuse/doc/architecture.adoc``), ``smc_reset_sync`` has four
-stages (``clk_rst.adoc``, "Reset Synchronization"), and the output adds 16. Their
-sum is 22, counted from the controller's signal. The bound is the 16 stages of the
-port_table.adoc row alone, because a stage between that signal and the
-smc_fuse_sense_done_o pin would shorten the count at the pins. So a path up to 6
-cycles short passes, for example one without the four-stage synchronizer. The
-count is logged. The sense duration depends on the eFuse model and is logged.
+smc_fuse_reset_n_delayed_o rises. It is logged, and so is the sense duration,
+which depends on the eFuse model.
 """
 
 from __future__ import annotations
@@ -50,9 +57,10 @@ SENSE_BOUND_CYCLES = 200_000
 DELAY_BOUND_CYCLES = 20_000
 POLL_CYCLES = 64
 SETTLE_CYCLES = 8
-# hw/sys/smu/doc/port_table.adoc, smc_fuse_reset_n_delayed_o: "16 SMC clock pipeline stages after
-# the fuse reset".
-FUSE_RESET_DELAY_STAGES = 16
+# Documented path from the end of the sense: 2 cycles in the eFuse controller, 4 synchronizer stages
+# and 16 pipeline stages. One cycle less, because the sense can be counted as complete at ST_FINISHED,
+# one cycle before smc_fuse_sense_done_o. The module docstring cites each part.
+FUSE_RESET_MIN_CYCLES = 2 + 4 + 16 - 1
 
 
 class smu_smc_fuse_sense_sequence_seq:
@@ -159,9 +167,9 @@ class smu_smc_fuse_sense_sequence_seq:
             evidence="CHK-SMU-FUSE-SENSE-S3",
         )
         sb.expect_true(
-            f"smc_fuse_reset_n_delayed_o releases at least {FUSE_RESET_DELAY_STAGES} clk_smu "
+            f"smc_fuse_reset_n_delayed_o releases at least {FUSE_RESET_MIN_CYCLES} clk_smu "
             f"after smc_fuse_sense_done_o asserts ({delay} clk_smu)",
-            delay >= FUSE_RESET_DELAY_STAGES,
+            delay >= FUSE_RESET_MIN_CYCLES,
             evidence="CHK-SMU-FUSE-SENSE-S3",
         )
         sb.expect_true(

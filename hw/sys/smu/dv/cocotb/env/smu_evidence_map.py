@@ -5566,7 +5566,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SMU-FUSE-SENSE-S3",
             "CHK-SMU-FUSE-SENSE-S3",
-            "smc_fuse_reset_n_delayed_o releases at least 16 clk_smu after that rise, not with the "
+            "smc_fuse_reset_n_delayed_o releases at least 21 clk_smu after that rise, not with the "
             "cold reset",
         ),
     ],

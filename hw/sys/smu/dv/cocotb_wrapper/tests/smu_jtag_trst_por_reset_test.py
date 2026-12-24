@@ -14,8 +14,9 @@ opcode) and a DR scan returns the IDCODE 0x0000_0001. A TMS-low TCK is the first
 Test-Logic-Reset. The samples of jtag_tdo and jtag_tdo_oen after TRST_n, after power-on reset and
 after both are compared with each other and logged. Scope limit: TDO is not driven in
 Test-Logic-Reset (doc/integrator/src/smu-dtp.adoc, the "JTAG TDO pad" item), so the inactive level
-of jtag_tdo_oen is documented there, and this test does not grade it. No document gives a reset
-value of jtag_tdo. A 32-stage reference-clock synchronizer produces powergood_stable from the
+of jtag_tdo_oen is documented there, and this test does not grade it: no hand-written document found
+gives the polarity of jtag_tdo_oen at the SMU or PTAP pin. No document gives a reset value of
+jtag_tdo. A 32-stage reference-clock synchronizer produces powergood_stable from the
 power-good input (hw/sys/smc/doc/clk_rst.adoc, "Power-Good and Cold Reset"); the test does not
 grade that depth.
 """
@@ -280,8 +281,8 @@ class smu_jtag_trst_por_reset_test(smu_base_test):
         legs["both"] = (low, await self._tdo_pair(dut))
         self.logger.info(
             "S7 (jtag_tdo, jtag_tdo_oen) before reset in Shift-DR under BYPASS: %s; "
-            "while reset held / after release: %s; the reset values are not documented and are not "
-            "compared with a constant",
+            "while reset held / after release: %s; the pairs are compared with each other, not with "
+            "a constant",
             pre_pairs,
             legs,
         )
