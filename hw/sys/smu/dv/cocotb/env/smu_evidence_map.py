@@ -4948,12 +4948,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SMU-WDT-FIRST",
             "CHK-SMU-WDT-FIRST",
-            "CORE0 armed with WDOGRSTEN as well as WDOGENALWAYS and WDOGZEROCMP, its "
-            "CMP.wdogcmp0 the seed-drawn 1 to 0xFFFF written after the KEY unlock and read "
-            "back, raises smc_ras_o.wdt_first_timeout within 650 us and no earlier than cmp "
-            "clk_smu after the arming write's AW handshake on the DTP SMC debug port; WDOGIP0 "
-            "reads set afterwards, while the first timeout is held, and both are clear "
-            "beforehand",
+            "CORE0 armed with WDOGRSTEN as well as WDOGENALWAYS and WDOGZEROCMP and wdogscale 0, "
+            "the four fields read back, its CMP.wdogcmp0 the seed-drawn 1 to 0xFFFF written after"
+            " the KEY unlock and read back, raises smc_ras_o.wdt_first_timeout within 650 us and "
+            "no earlier than cmp clk_smu after the arming write's AW handshake on the DTP SMC "
+            "debug port; WDOGIP0 reads set afterwards, while the first timeout is held, and both "
+            "are clear beforehand",
         ),
         (
             "CHK-SMU-WDT-COUNT",

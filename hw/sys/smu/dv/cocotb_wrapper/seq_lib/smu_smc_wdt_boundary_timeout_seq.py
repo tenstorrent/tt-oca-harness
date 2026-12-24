@@ -442,8 +442,8 @@ class smu_smc_wdt_boundary_timeout_seq:
             bool(armed & WDT_ZEROCMP_BM),
         )
         self.sb.expect_eq(
-            "CORE0 WDT CTRL holds the arming word, WDOGRSTEN included",
-            armed & WDT_ARM,
+            "CORE0 WDT CTRL holds the arming word, WDOGRSTEN included, with wdogscale 0",
+            armed & (WDT_ARM | WDT_SCALE_BM),
             WDT_ARM,
             evidence="CHK-SMU-WDT-FIRST",
         )
