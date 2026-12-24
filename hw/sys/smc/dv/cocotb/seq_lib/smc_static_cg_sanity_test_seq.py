@@ -220,12 +220,12 @@ class smc_static_cg_sanity_test_seq(SmcCsrSeq):
                 break
             await RisingEdge(dut.clk_smc_i)
         else:
-            tail = cg.idle_tail(meter.stop())
+            tail = cg.idle_tail(await meter.finish())
             raise AssertionError(
                 f"TIMEOUT waiting threshold quiet {step_id}: {len(tail)} idle clk_smc_i rises "
                 f"with {sum(tail)} gated edges, hyst={hyst}"
             )
-        samples = meter.stop()
+        samples = await meter.finish()
         self.bounded_waits.append((f"{step_id}/threshold-quiet", quiet_used, GATE_OFF_TIMEOUT_SMC))
         # The first idle cycle is the first clk_smc_i rise that samples the activity input of
         # the gate at 0, and that rise is counted as 1. Every edge after the activity is counted,
@@ -276,7 +276,7 @@ class smc_static_cg_sanity_test_seq(SmcCsrSeq):
         assert cg.sample_bit(dut, "tb_dma_cg_en") == 0
         await ClockCycles(dut.clk_smc_i, HYST_IDLE + 4)
         cg.log_step("S2", "sample dma_gated_clk free-run with cg disabled")
-        dma_edges_s1 = await cg.count_enabled_at_smc_rise(dut, "tb_dma_gated_clk", IDLE_OBSERVE)
+        (dma_edges_s1,) = await cg.count_edges_at_smc_rise(dut, ("tb_dma_gated_clk",), IDLE_OBSERVE)
         assert dma_edges_s1 == IDLE_OBSERVE, (
             f"DMA gated off while cg disabled: edges={dma_edges_s1} window={IDLE_OBSERVE}"
         )
@@ -306,11 +306,9 @@ class smc_static_cg_sanity_test_seq(SmcCsrSeq):
             "S4",
             "sample zeroer axi_clk + reg_clk free-run with disable_cg / cg off",
         )
-        dma_n, zaxi_n, zreg_n = await cg.count_enabled_triple_at_smc_rise(
+        dma_n, zaxi_n, zreg_n = await cg.count_edges_at_smc_rise(
             dut,
-            "tb_dma_gated_clk",
-            "tb_zeroer_gated_axi_clk",
-            "tb_zeroer_gated_reg_clk",
+            ("tb_dma_gated_clk", "tb_zeroer_gated_axi_clk", "tb_zeroer_gated_reg_clk"),
             IDLE_OBSERVE,
         )
         assert dma_n == 0, f"DMA should be gated: edges={dma_n}"
@@ -395,7 +393,7 @@ class smc_static_cg_sanity_test_seq(SmcCsrSeq):
         # `_measure_threshold`.
         #
         # Every term listed below is separated from its predecessor by at least
-        # one multi-cycle DUT wait: a `count_enabled_at_smc_rise` window between
+        # one multi-cycle DUT wait: a `count_edges_at_smc_rise` window between
         # the two free-run phases, and a full program/gate-off/DMA cycle before
         # each threshold measurement. Only phases with that property belong in
         # the list; a mark placed after an `emit_chk` alone would share its

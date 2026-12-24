@@ -33,7 +33,7 @@ import random
 from pathlib import Path
 
 import cocotb
-from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge, Timer
+from cocotb.triggers import ClockCycles, RisingEdge, Timer
 from cocotb.utils import get_sim_time
 from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
 
@@ -163,6 +163,8 @@ IDLE_OBSERVE = 16
 GATE_OFF_TIMEOUT_SMC = 256
 RESUME_TIMEOUT_SMC = 64
 BACKEND_ONLY_TIMEOUT_SMC = 512
+# Rises graded after the read that starts the DMA has returned.
+WAKEUP_WINDOW = 4
 # S3: observe every-cycle toggles across a multi-cycle backend-only window.
 S3_MEASURE_WINDOW = 8
 
@@ -203,7 +205,8 @@ P2_RACE_HYST_DEFAULT = 40
 P2_RACE_EARLY_OFFSET_DEFAULT = 4
 P2_RACE_B2B_OFFSET_DEFAULT = 1
 P2_RACE_LATE_MARGIN_DEFAULT = 5
-# Most idle cycles that may be left of the countdown when the late reassertion arrives.
+# Bound on the stimulus of the bench, from no document: most idle cycles that may be left of the
+# countdown when the late reassertion arrives.
 P2_RACE_LATE_LEFT_MAX = 12
 # Extra cycles beyond the programmed hysteresis allowed for the final
 # countdown to expire after the last re-assert (countdown restart + settle).
@@ -421,31 +424,16 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
                 f"fe_seen={state['fe_seen']} busy_seen={state['busy_seen']}"
             )
 
-        # Observe the entire backend-only window. Per-cycle: sample busy pair on
-        # each smc edge, and require a gated rising within that same smc period
-        # (keep-enabled / every-cycle — not a bulk counter that can lose the
-        # last edge to phase alignment).
+        # Observe the entire backend-only window. Per cycle, the busy pair is sampled before the
+        # clk_smc_i rise and a gated edge has to fall on that rise.
         edges = 0
         fe_seen = 0
         be_min = 1
         for cyc in range(window):
-            saw = {"v": False}
-
-            async def _one_gated_rise() -> None:
-                await RisingEdge(dut.tb_dma_gated_clk)
-                saw["v"] = True
-
-            watcher = cocotb.start_soon(_one_gated_rise())
-            await RisingEdge(dut.clk_smc_i)
-            fe = self._sample_bit("tb_dma_frontend_busy")
-            be = self._sample_bit("tb_dma_backend_busy")
-            fe_seen |= fe
-            be_min &= be
-            # Same-edge alignment: gated rise may land with this smc edge.
-            if not saw["v"]:
-                await Timer(1, unit="ps")
-            watcher.kill()
-            if not saw["v"]:
+            fe_seen |= self._sample_bit("tb_dma_frontend_busy")
+            be_min &= self._sample_bit("tb_dma_backend_busy")
+            _, edge = await self._cycle_step()
+            if not edge:
                 raise AssertionError(
                     f"missing toggle on DMA gated clock during backend-only "
                     f"window at cycle {cyc}: edges_so_far={edges} window={window}"
@@ -487,26 +475,9 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
     # accepted by the AXI4-Lite bridge and not yet answered) -- a short,
     # frontdoor, backend-free activity pulse, never a force/deposit.
 
-    async def _cycle_step(self) -> tuple[int, bool]:
-        """Advance exactly one clk_smc_i period.
-
-        Returns (gater_busy_level, gated_clk_edge_seen_this_period), using the
-        same same-edge-alignment technique as `_observe_backend_only_keep_enabled`.
-        """
-        dut = self._dut()
-        saw = {"v": False}
-
-        async def _one_rise() -> None:
-            await RisingEdge(dut.tb_dma_gated_clk)
-            saw["v"] = True
-
-        watcher = cocotb.start_soon(_one_rise())
-        await RisingEdge(dut.clk_smc_i)
-        busy = self._sample_bit("tb_dma_gater_busy")
-        if not saw["v"]:
-            await Timer(1, unit="ps")
-        watcher.kill()
-        return busy, saw["v"]
+    async def _cycle_step(self) -> tuple[int, int]:
+        """Advance to the next clk_smc_i rise; return (gater busy, gated clock edge) of it."""
+        return await cg.clock_step(self._dut(), "tb_dma_gated_clk", "tb_dma_gater_busy")
 
     async def _program_cg_field(self, *, enable: bool, hyst_value: int) -> int:
         """Program DMA_CG_EN / CG_HYSTERESIS via the generated field mask/shift
@@ -569,7 +540,7 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
         trailing = 0
         for _ in range(max_cycles):
             busy, edge = await self._cycle_step()
-            timeline.append((busy, int(edge)))
+            timeline.append((busy, edge))
             if task.done():
                 trailing += 1
                 if trailing >= trail_margin:
@@ -628,7 +599,7 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
 
         async def _cycle() -> None:
             busy, edge = await self._cycle_step()
-            timeline.append((busy, int(edge)))
+            timeline.append((busy, edge))
 
         async def _run_pulse(
             label: str, margin: int = 3, bound: int = P2_RACE_PULSE_BOUND
@@ -843,9 +814,8 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
         )
         self._emit_chk(
             "CHK-DMA-HYST-RACE",
-            "CHK-DMA-HYST-RACE: zero_glitches={} missing_edges={}/{} hyst={} early_offset={} "
+            "CHK-DMA-HYST-RACE: missing_edges={}/{} hyst={} early_offset={} "
             "b2b_gap={} late_offset={} final_countdown_restarted_full={}".format(
-                int(race["missing_edges"] == 0),
                 race["missing_edges"],
                 race["graded_edges"],
                 race["hyst"],
@@ -867,7 +837,7 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
             "CHK-TIMEOUT-PATHS",
             "CHK-TIMEOUT-PATHS: sweep_bound_smc_cycles={} settle_bound_smc_cycles={} "
             "race_pulse_bound_smc_cycles={} race_final_bound_smc_cycles={} "
-            "expired=0 last_gater_busy={} dma_cg_en={}".format(
+            "last_gater_busy={} dma_cg_en={}".format(
                 P2_SWEEP_MAX_CYCLES,
                 P2_SETTLE_TIMEOUT_SMC,
                 P2_RACE_PULSE_BOUND,
@@ -936,38 +906,38 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
         # The hysteresis is programmed while gating is still disabled: the count of the gate
         # reloads until the enable rises, so it starts from this value.
         await self._program_cg(enable=False, hyst=HYST_CYCLES)
-        free = await cg.count_enabled_at_smc_rise(dut, "tb_dma_gated_clk", IDLE_OBSERVE)
+        (free,) = await cg.count_edges_at_smc_rise(dut, ("tb_dma_gated_clk",), IDLE_OBSERVE)
         assert free == IDLE_OBSERVE, (
             f"gated clock not free-running before the enable: edges={free}/{IDLE_OBSERVE}"
         )
         assert self._sample_bit("tb_dma_gater_busy") == 0
-        gate_off = cocotb.start_soon(
-            cg.measure_gate_off_from_enable(
-                dut,
-                "tb_dma_cg_en",
-                "tb_dma_gated_clk",
-                enable_wait_smc=GATE_OFF_TIMEOUT_SMC,
-                max_smc=GATE_OFF_TIMEOUT_SMC,
-                diag_names=("tb_dma_gater_busy", "tb_dma_cg_en"),
-            )
-        )
+        # The recording starts before the enable write and ends IDLE_OBSERVE rises after the last
+        # one that may carry an edge, so no edge in between goes unseen.
+        meter = cg.GatedClockMeter(dut, "tb_dma_gated_clk", "tb_dma_cg_en")
         await self._program_cg(enable=True, hyst=HYST_CYCLES)
-        assert self._sample_bit("tb_dma_cg_en") == 1
-        _, off_at = await gate_off
-        # The port has been idle since before the enable, so the clock stops no later than the
-        # hysteresis after it (clk_rst.adoc). Sample 0 is the rise after which the enable first
-        # reads 1; the gate can act from the next rise on, so `off_at - 1` edges follow it.
-        edges_after_enable = off_at - 1
-        assert edges_after_enable <= HYST_CYCLES, (
-            f"the gated clock gave {edges_after_enable} edges after gating was enabled on an idle "
-            f"DMA, expected at most the hysteresis of {HYST_CYCLES}"
+        await ClockCycles(dut.clk_smc_i, HYST_CYCLES + IDLE_OBSERVE)
+        assert self._sample_bit("tb_dma_gater_busy") == 0
+        before, after = cg.split_at_enable(await meter.finish(), "tb_dma_cg_en")
+        assert all(before), (
+            f"the gated clock has {sum(before)} edges in the {len(before)} clk_smc_i rises "
+            f"before the enable, expected one at each"
         )
-        edges = await cg.count_enabled_at_smc_rise(dut, "tb_dma_gated_clk", IDLE_OBSERVE)
-        assert edges == 0, f"idle window still toggling: edges={edges}"
+        # The port has been idle since before the enable, so the clock stops no later than the
+        # hysteresis after it (clk_rst.adoc) and does not start again. Every edge is counted.
+        edges_after_enable = sum(after)
+        assert edges_after_enable <= HYST_CYCLES, (
+            f"the gated clock gave {edges_after_enable} edges in the {len(after)} clk_smc_i "
+            f"rises after gating was enabled on an idle DMA, expected at most the hysteresis "
+            f"of {HYST_CYCLES}"
+        )
+        assert not any(after[edges_after_enable:]), (
+            f"the gated clock stopped and ran again on an idle DMA after gating was enabled: "
+            f"edges at rises {[n for n, edge in enumerate(after, 1) if edge]}"
+        )
         self._emit_chk(
             "CHK-DMA-GATE-OFF",
             f"CHK-DMA-GATE-OFF: edges_after_enable={edges_after_enable} "
-            f"hyst={HYST_CYCLES} zero_toggles_idle={IDLE_OBSERVE}",
+            f"hyst={HYST_CYCLES} stopped_for={len(after) - edges_after_enable}",
         )
         self._mark_fence("gate-off-observed")
 
@@ -978,62 +948,61 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
         # Descriptors may wake the gater; re-settle so NEXT_ID is the wakeup edge.
         await self._wait_gated_off(HYST_CYCLES)
 
-        # Concurrent: wait for first gated rising after start; also track busy.
-        # Only CHANGELOG.md (#3516) states when this gate opens: "as soon as the DMA had work",
-        # without waiting for the busy hysteresis. The "bus-aware wakeup" of clk_rst.adoc is the
+        # The recording starts on the stopped clock and covers the launch. Only CHANGELOG.md
+        # states when this gate opens: "SMC DMA clock gate waited for its busy hysteresis instead
+        # of opening as soon as the DMA had work". The "bus-aware wakeup" of clk_rst.adoc is the
         # frontend gate. So the first clk_smc_i rise that finds the DMA with work must already be
-        # a gated rise, and the DMA has work no later than its busy output rises. Work is
-        # sampled at the falling edge before each rise, where every signal of the cycle has
-        # settled, and the gated clock right after the rise.
-        cycles = {"n": 0, "work_at": -1, "resume_at": -1, "busy_at": -1}
-
-        async def _monitor_frontend_resume() -> None:
-            # The NEXT_ID read wakes the clock before the latched launch raises
-            # busy, so keep sampling busy after the resume edge.
-            while min(cycles["work_at"], cycles["resume_at"], cycles["busy_at"]) < 0:
-                assert cycles["n"] < RESUME_TIMEOUT_SMC * 8, (
-                    f"DMA start: work, clock resume and DMA busy not all observed: {cycles}"
-                )
-                await FallingEdge(dut.clk_smc_i)
-                cycles["n"] += 1
-                if cycles["work_at"] < 0 and self._sample_bit("tb_dma_gater_busy") == 1:
-                    cycles["work_at"] = cycles["n"]
-                if cycles["busy_at"] < 0 and (
-                    self._sample_bit("tb_dma_frontend_busy") == 1
-                    or self._sample_bit("tb_dma_busy") == 1
-                ):
-                    cycles["busy_at"] = cycles["n"]
-                await RisingEdge(dut.clk_smc_i)
-                await ReadOnly()
-                if cycles["resume_at"] < 0 and self._sample_bit("tb_dma_gated_clk") == 1:
-                    cycles["resume_at"] = cycles["n"]
-
-        mon = cocotb.start_soon(_monitor_frontend_resume())
-        start_task_id = await self._start_dma()
-        await mon
-        lost_cycles = cycles["resume_at"] - cycles["work_at"]
+        # a gated rise, and the DMA has work no later than its busy output rises.
+        meter = cg.GatedClockMeter(dut, "tb_dma_gated_clk", "tb_dma_gater_busy")
+        busy_meter = cg.GatedClockMeter(dut, "tb_dma_gated_clk", "tb_dma_busy")
+        # The read that starts the DMA runs beside the recording and is judged after it: a lost
+        # clock edge can keep the read from returning.
+        launch = cocotb.start_soon(self._start_dma())
+        busy_seen = False
+        for _ in range(RESUME_TIMEOUT_SMC * 8):
+            await RisingEdge(dut.clk_smc_i)
+            busy_seen = busy_seen or self._sample_bit("tb_dma_busy") == 1
+            if launch.done() and busy_seen:
+                break
+        await ClockCycles(dut.clk_smc_i, WAKEUP_WINDOW)
+        samples = await meter.finish()
+        work = [level for level, _ in samples]
+        busy_out = [level for level, _ in await busy_meter.finish()]
+        clock = [edge for _, edge in samples]
+        assert 1 in work and 1 in clock, (
+            f"DMA start: work at {sum(work)} and gated edges at {sum(clock)} of {len(samples)} "
+            f"clk_smc_i rises, expected both"
+        )
+        work_at, resume_at = work.index(1), clock.index(1)
+        lost_cycles = resume_at - work_at
         assert lost_cycles == 0, (
             f"the gated clock resumed {lost_cycles} clk_smc_i cycle(s) after the first rise that "
-            f"found the DMA with work: {cycles}"
+            f"found the DMA with work (rise {work_at})"
         )
+        # From the stopped clock on, the clock follows its run condition at every rise.
+        errors = cg.gated_clock_errors(samples, HYST_CYCLES)
+        assert not errors, (
+            f"DMA start: the gated clock differs from its run condition at {len(errors)} of "
+            f"{len(samples)} clk_smc_i rises: {errors[:8]}; first work at rise {work_at}"
+        )
+        assert launch.done() and busy_seen, (
+            f"DMA start: read returned={launch.done()} DMA busy seen={busy_seen} within "
+            f"{RESUME_TIMEOUT_SMC * 8} clk_smc_i cycles"
+        )
+        start_task_id = await launch
         # The reference itself must not be late: a work signal that follows the busy output would
         # hide a gate that opens late.
-        assert cycles["work_at"] <= cycles["busy_at"], (
-            f"the activity input of the clock gate rose after the DMA busy output: {cycles}"
-        )
-        # Every clk_smc_i rise of the window samples the gated clock, so there is no phase slack
-        # to allow for: one missing edge fails ([EXACT-EXPECTATION]).
-        wakeup_window = 4
-        edges = await cg.count_enabled_at_smc_rise(dut, "tb_dma_gated_clk", wakeup_window)
-        assert edges == wakeup_window, (
-            f"clock not continuously toggling after frontend wakeup: "
-            f"{edges} rising edge(s) in a {wakeup_window}-cycle window"
+        busy_at = busy_out.index(1)
+        assert work_at <= busy_at, (
+            f"the activity input of the clock gate rose at rise {work_at}, after the DMA busy "
+            f"output at rise {busy_at}"
         )
         self._emit_chk(
             "CHK-DMA-WAKEUP-FRONTEND",
             f"CHK-DMA-WAKEUP-FRONTEND: from a stopped clock, cycles lost between the DMA having "
             f"work and the gated clock={lost_cycles} (DMA busy "
-            f"{cycles['busy_at'] - cycles['work_at']} cycles later) then edges={edges}/{wakeup_window} free-running "
+            f"{busy_at - work_at} cycles later), then edges={sum(clock)} at the "
+            f"{len(samples) - work_at} rises recorded from there on, as the run condition requires "
             f"start_id={start_task_id}",
         )
         self._mark_fence("frontend-wakeup-observed")
@@ -1072,14 +1041,14 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
         await self._program_cg(enable=False, hyst=HYST_CYCLES)
         assert self._sample_bit("tb_dma_cg_en") == 0
         await ClockCycles(dut.clk_smc_i, HYST_CYCLES + 4)
-        edges = await cg.count_enabled_at_smc_rise(dut, "tb_dma_gated_clk", IDLE_OBSERVE)
+        (edges,) = await cg.count_edges_at_smc_rise(dut, ("tb_dma_gated_clk",), IDLE_OBSERVE)
         # Continuously enabled: every clk_smc_i rise has a gated rising edge.
         assert edges == IDLE_OBSERVE, (
             f"gated intervals while cg disabled: edges={edges} window={IDLE_OBSERVE}"
         )
         self._emit_chk(
             "CHK-DMA-GATING-DISABLED",
-            f"CHK-DMA-GATING-DISABLED: toggles_every_cycle={int(edges == IDLE_OBSERVE)} edges={edges} window={IDLE_OBSERVE}",
+            f"CHK-DMA-GATING-DISABLED: edges={edges} window={IDLE_OBSERVE}",
         )
         self._mark_fence("gating-disabled-observed")
 
