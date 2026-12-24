@@ -55,7 +55,8 @@ from smc_base_test import smc_base_test
 #   2 custom-action enables and Resync, each write + readback                 6
 #   CLA mux modes: 2 x (64 mode writes and the two-word snapshot)           132
 #   CDbgMuxSelLo fields: 2 x (write and readback)                            4
-#   toggle mode: write and readback, 16 two-word snapshots                  34
+#   toggle mode: normal-mode write and two-word snapshot, then write and
+#     readback, 16 two-word snapshots                                       37
 #   64 CLA mux writes back to normal mode                                    64
 #   leaving the node: one relation try (write, status read), 3 destination
 #     writes, the move write and one CurrentNode read                         7
@@ -77,8 +78,8 @@ from smc_base_test import smc_base_test
 #   trace restore: CDbgMuxSelLo, Trdstcontrol, Trdstramcontrol and 8 sink
 #     pointers, each write + readback, then 4 reset writes                   26
 #                                                                         ------
-#                                                                          5408
-CLA_LIVE_BUS_MIN_CSR_ACCESSES = 5408
+#                                                                          5411
+CLA_LIVE_BUS_MIN_CSR_ACCESSES = 5411
 
 
 @pyuvm.test()

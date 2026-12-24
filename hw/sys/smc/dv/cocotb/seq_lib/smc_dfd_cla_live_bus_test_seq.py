@@ -79,14 +79,16 @@ ignores it.
 
 ``CDbgMuxSelLo`` is next written with a distinct non-zero value in every
 field and read back, then with the complement of each field and read back;
-every field is read-write, so each readback is the written word. It is then
-written in toggle mode under identifier 0, read back, and the node 0 pair 0
-snapshot is read 16 times while the pair still activates. ``fabric.adoc``
+every field is read-write, so each readback is the written word. The mux is
+put in normal mode, where the snapshot has to hold a word that toggle mode
+cannot give, so that a snapshot that stopped following the bus fails below. It
+is then written in toggle mode under identifier 0, read back, and the node 0
+pair 0 snapshot is read 16 times while the pair still activates. ``fabric.adoc``
 (Dual-Network Architecture) makes a 64-bit access to the CLA window two 32-bit accesses that
 are "not atomic", so each 32-bit half of a snapshot has to be 0 or all ones,
 and the two halves may differ. No document places a read against the cycle the
-mux is in, so the halves of each value are counted and logged, and a mux held
-at one of the two values passes.
+mux is in, so the halves of each value are counted and logged. That both values
+appear is required of the trace below, which does not depend on a read's cycle.
 
 The CLA mux is put back in normal mode. Node 0's other three pairs then select the first match event under a
 relation the match phase measured activating on it, with the bus left in the
@@ -116,8 +118,11 @@ hold (``hw/sys/smc/doc/dfd.adoc``):
   read from the limit; each sample is the start plus one word per read,
   modulo the window, so it wraps to the start once and ends where it began;
 * the 4096 words are summarised (distinct values, per-bit toggle counts over
-  bits 31:0, the first 16 words) and logged, not compared: they are the packet
-  stream of ``dfd.adoc`` (Trace RAM Format), which this leaf does not decode;
+  bits 31:0, the first 16 words) and logged. They have to hold a word of 0 and a
+  word of all ones: ``dfd.adoc`` (Trace RAM Format) stores every byte of every
+  sampled cycle in format 0, as eight consecutive bytes of the stream, and eight
+  bytes always cover one whole 4-byte word, while toggle mode alternates every
+  cycle between 0 and all ones. The packet stream itself is not decoded;
 * ``CDbgMuxSelLo``, ``Trdstcontrol``, ``Trdstramcontrol`` and the sink
   pointers are put back at their reset and read back.
 """
@@ -749,13 +754,24 @@ class smc_dfd_cla_live_bus_test_seq(SmcCsrSeq):
         )
 
     async def _toggle_mode(self) -> None:
-        """CDbgMuxSelLo in toggle mode under identifier 0, then 16 snapshots.
+        """CDbgMuxSelLo in normal mode, then in toggle mode, then 16 snapshots.
 
         Node 0 pair 0 has to be activating, so that its snapshot follows the bus.
         The gap before each read grows by one cycle, so that the reads do not all
         fall a fixed even number of cycles apart.
         """
         reg = cla_register("CDbgMuxSelLo")
+        await self._write(
+            reg, pack_fields(reg, {"Dbmmode": DBM_MODE_NORMAL, "Dbmid": 0}), "toggle_normal"
+        )
+        await ClockCycles(cocotb.top.clk_smc_i, _SETTLE_CYCLES)
+        before = await traced_bus(self, "toggle_normal")
+        assert any(h not in _TOGGLE_HALVES for h in (before & 0xFFFFFFFF, before >> 32)), (
+            f"the node 0 pair 0 snapshot read 0x{before:016x} with the CLA mux back in normal "
+            f"mode, a word toggle mode can give, so the toggle-mode snapshots would not show "
+            f"that the snapshot still follows the bus"
+        )
+        self.value_checks += 1
         word = pack_fields(reg, {"Dbmmode": _DBM_MODE_TOGGLE, "Dbmid": 0})
         await self._write(reg, word, "toggle")
         readback = await self._read(reg, "toggle_rb")
@@ -780,12 +796,13 @@ class smc_dfd_cla_live_bus_test_seq(SmcCsrSeq):
             self.value_checks += 1
         cocotb.log.info(
             "CHK-CLA-LIVE-TOGGLE-MODE: CDbgMuxSelLo rb Dbmmode=%d Dbmid=%d (0x%016x, every other "
-            "field 0); each 32-bit half of %d snapshots read 0 or all ones, %d halves 0 and %d "
-            "all ones (counts logged: a mux held at one of the two values passes); snapshots %s; "
+            "field 0); after a normal-mode snapshot of 0x%016x each 32-bit half of %d snapshots "
+            "read 0 or all ones, %d halves 0 and %d all ones (counts logged); snapshots %s; "
             "dfd.adoc Mux Programming read as covering the CLA mux",
             (readback & mode.mask) >> mode.offset,
             (readback & dbmid.mask) >> dbmid.offset,
             readback,
+            before,
             len(self.toggle_snapshots),
             halves.count(0),
             halves.count(0xFFFFFFFF),
@@ -1175,12 +1192,21 @@ class smc_dfd_cla_live_bus_test_seq(SmcCsrSeq):
             f"CDbgMuxSelLo reads 0x{mux_after:016x} after the read-out, not the toggle-mode word"
         )
         assert fmt_after == _DST_FORMAT_NONE, f"Trdstformat reads {fmt_after} after the read-out"
-        self.value_checks += 2
+        zeros, ones = (self.trace_words.count(value) for value in _TOGGLE_HALVES)
+        assert zeros and ones, (
+            f"the {len(self.trace_words)} words of the uncompressed toggle-mode trace hold "
+            f"{zeros} words of 0 and {ones} of all ones; dfd.adoc (Mux Programming), read as "
+            f"covering the CLA mux, alternates the bus between the two every cycle, and Trace "
+            f"RAM Format stores all eight bytes of every sampled cycle"
+        )
+        self.value_checks += 3
         cocotb.log.info(
-            "CHK-CLA-TOGGLE-TRACE-DATA: %d words, distinct=%d, toggles[31:0]=%s, head=%s; "
-            "captured with CDbgMuxSelLo=0x%x and Trdstformat=%d (words logged, not compared: "
-            "the packet stream of dfd.adoc Trace RAM Format is not decoded here)",
+            "CHK-CLA-TOGGLE-TRACE-DATA: %d words, %d of 0 and %d of all ones, distinct=%d, "
+            "toggles[31:0]=%s, head=%s; captured with CDbgMuxSelLo=0x%x and Trdstformat=%d (the "
+            "packet stream of dfd.adoc Trace RAM Format is not decoded here)",
             len(self.trace_words),
+            zeros,
+            ones,
             distinct,
             ",".join(str(toggles[bit]) for bit in range(31, -1, -1)),
             " ".join(f"{w:08x}" for w in self.trace_words[:_HEAD_WORDS]),
