@@ -26,7 +26,10 @@ from . import smc_addr_map as _addr
 from . import smc_cg_obs_utils as cg
 from .smc_csr_seq_utils import SmcCsrSeq
 
-# hyst=0 so card within-1-cycle idle gate-off matches axi_cg_snoop (DENY_DELAY=1).
+# zeroer.adoc (Clock Gating Control) runs reg_clk while cg_enable_i is low, or while the
+# control bus has a transaction in flight and for cg_hysteresis_i idle cycles after it. With
+# a hysteresis of 0 no idle cycle is owed, so an idle clock has no reason to run. The table
+# states levels and no latency: the one-cycle allowance of these checks is a bench bound.
 HYST = 0
 IDLE_OBSERVE = 16
 GATE_OFF_TIMEOUT_SMC = 256
@@ -52,6 +55,9 @@ P2_SERVICE_BOUND_SMC = 128
 # means the access was not issued at the boundary. It stays below
 # P2_LONG_IDLE_CYCLES so the cell is distinct from the long-after cell.
 P2_IMMEDIATE_GAP_BOUND_SMC = 16
+# Same kind of bound for the response of one access plus the issue of the next; also below
+# P2_LONG_IDLE_CYCLES.
+P2_B2B_GAP_BOUND_SMC = 32
 assert P2_IMMEDIATE_GAP_BOUND_SMC < P2_LONG_IDLE_CYCLES
 P2_ACCESS_VALUES = {
     "access-immediately-after-reg_clk-gates": 0xA5A5_0001,
@@ -141,7 +147,8 @@ class smc_zeroer_regclk_cg_test_seq(SmcCsrSeq):
         technique as `_measure_access_window`, generalised over an
         arbitrary access so it can be scheduled at each of the 3 required
         gate-boundary timings. Returns the resume delta (bus_active to
-        reg_clk_enable), the per-SMC-rise enable count over the access's own
+        reg_clk_enable), the times bus_active rose and fell, whether reg_clk
+        was gated on the sample before it rose, the per-SMC-rise enable count over the access's own
         post-resume window, and whether reg_clk_enable ever dropped again
         before the access's own bus_active window cleared. The verdict on
         those last two is applied once, at the `CHK-NONVAC-P2` site, over all
@@ -156,10 +163,13 @@ class smc_zeroer_regclk_cg_test_seq(SmcCsrSeq):
             "smc": 0,
             "seen_active": False,
             "done": False,
+            "idle_ns": -1.0,
+            "gated_before": None,
         }
         glitch = {"seen": False, "idx": -1}
 
         async def _mon() -> None:
+            prev_on = None
             while not state["done"] and state["smc"] < P2_SERVICE_BOUND_SMC * 4:
                 await RisingEdge(dut.clk_smc_i)
                 state["smc"] += 1
@@ -174,6 +184,8 @@ class smc_zeroer_regclk_cg_test_seq(SmcCsrSeq):
                     state["active_at"] = state["smc"]
                     state["active_ns"] = get_sim_time(unit="ns")
                     state["seen_active"] = True
+                    state["gated_before"] = prev_on is False
+                prev_on = gated_on
                 if state["active_at"] >= 0 and state["resume_at"] < 0 and gated_on:
                     state["resume_at"] = state["smc"]
                 elif state["resume_at"] >= 0 and not state["done"]:
@@ -189,6 +201,7 @@ class smc_zeroer_regclk_cg_test_seq(SmcCsrSeq):
                     glitch["seen"] = True
                     glitch["idx"] = state["smc"]
                 if state["seen_active"] and not active and state["resume_at"] >= 0:
+                    state["idle_ns"] = get_sim_time(unit="ns")
                     state["done"] = True
                     return
 
@@ -230,6 +243,8 @@ class smc_zeroer_regclk_cg_test_seq(SmcCsrSeq):
         return {
             "delta": delta,
             "active_ns": state["active_ns"],
+            "idle_ns": state["idle_ns"],
+            "gated_before": state["gated_before"],
             "service_cycles": state["smc"],
             "post_resume_cycles": state["post_resume_cycles"],
             "enabled_hits": state["enabled_hits"],
@@ -378,6 +393,17 @@ class smc_zeroer_regclk_cg_test_seq(SmcCsrSeq):
         meas_b = await self._p2_timed_access(
             self.csr_write("P2_ZREG_B2B_B_WR", ZEROER_CTRL_DEST_ADDR, val_b, length=8)
         )
+        # The second access has to follow the first closely and still find reg_clk gated;
+        # otherwise this cell repeats the long-after one, or never crosses the gate boundary.
+        gap_b2b = round((meas_b["active_ns"] - meas_a["idle_ns"]) / self.cfg.smc_clk_period_ns)
+        assert 0 < gap_b2b <= P2_B2B_GAP_BOUND_SMC, (
+            f"{label}: the second access's bus_active rose {gap_b2b} smc cycles after the "
+            f"first one's fell, outside (0, {P2_B2B_GAP_BOUND_SMC}]"
+        )
+        assert meas_b["gated_before"], (
+            f"{label}: reg_clk was not gated on the sample before the second access's "
+            f"bus_active rose, so the pair did not cross the gate boundary"
+        )
         # Back-to-back: the LAST write wins, so the readback must equal val_b.
         rb = await self.csr_read("P2_ZREG_B2B_RB", ZEROER_CTRL_DEST_ADDR, expected=val_b, length=8)
         assert meas_b["delta"] <= P2_UNGATE_BOUND_SMC, (
@@ -388,6 +414,7 @@ class smc_zeroer_regclk_cg_test_seq(SmcCsrSeq):
         results[label] = {
             "resume_delta_a": meas_a["delta"],
             "resume_delta_b": meas_b["delta"],
+            "gap_between": gap_b2b,
             "service_cycles_a": meas_a["service_cycles"],
             "service_cycles_b": meas_b["service_cycles"],
             "post_resume_cycles_a": meas_a["post_resume_cycles"],
@@ -412,7 +439,9 @@ class smc_zeroer_regclk_cg_test_seq(SmcCsrSeq):
             f"long-after(resume_delta={results['access-long-after-reg_clk-gates']['resume_delta']}) "
             "back-to-back("
             f"resume_delta_a={results['back-to-back-accesses-across-gate-boundary']['resume_delta_a']},"
-            f"resume_delta_b={results['back-to-back-accesses-across-gate-boundary']['resume_delta_b']}) "
+            f"resume_delta_b={results['back-to-back-accesses-across-gate-boundary']['resume_delta_b']},"
+            f"gap_between_smc={results['back-to-back-accesses-across-gate-boundary']['gap_between']},"
+            f"gap_bound_smc={P2_B2B_GAP_BOUND_SMC},reg_clk_gated_between=1) "
             f"ungate_bound_smc_cycles={P2_UNGATE_BOUND_SMC}",
         )
         cg.emit_chk(

@@ -19,6 +19,12 @@ ports) may change in any release; the notes list what an adopter must change.
   `HEALTH_TEST_CTRL.ENABLE` bit 0; from a start or a clear until the first
   sample, `REPETITION_TEST_COUNT` reads 0, not 1. Vendored OpenTitan takes the
   tester change of lowRISC/opentitan#32084 (#4567).
+- An exclusive write (AWLOCK = 1) to SEP SRAM with every byte strobe low answered
+  EXOKAY, though no exclusive read had armed it. It now answers OKAY. Vendored
+  axi takes the `axi_to_detailed_mem` fix of pulp-platform/axi#479 from
+  tenstorrent/tt-axi, together with the tt-axi `TerminateResp` and `AtopResp`
+  parameters, whose defaults keep the SLVERR response, and the full-bandwidth read
+  ID queue of `axi_dw_downsizer` (#4630).
 - A Test-Logic-Reset or TRST of the DTP TAP, while the JTAG boot-stall override
   held a stall that the pad-57 strap also requested, could release boot stall
   until the next primary reset. The override select and value now cross into
