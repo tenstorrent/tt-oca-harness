@@ -21104,8 +21104,10 @@ leave the bench answering OKAY once the resets release.
 
 * Primary-domain registers: the primary reset resets `u_smc_base`, most of `u_smc_peripherals` and
   the CPU control registers, and the cool pin, the FLR cool reset and the stable cold reset each
-  feed it, so `SS_COLD_RESET_N`, `CPU_CTRL.RESET_VECTOR[0]` and `CPU_CTRL.SCRATCH[0]` read their RDL
-  reset values after each of the three (`clk_rst.adoc`, Reset Architecture, Primary and Warm Reset).
+  feed it, so `SS_CONFIG`, `SS_COLD_RESET_N`, `CPU_CTRL.RESET_VECTOR[0]` and `CPU_CTRL.SCRATCH[0]`
+  read their RDL reset values after each of the three (`clk_rst.adoc`, Reset Architecture, Primary
+  and Warm Reset; for `SS_CONFIG` also `port_table.adoc`, `ss_config_o`: "Resets to 0 with the
+  primary reset").
 * Cold-only registers: the isolation registers and FLR counters are reset only by the stable cold
   reset, so `ISOLATE_REQ_SMCEN_REG` and both FLR counter registers keep their programmed values
   across a cool-pin or FLR reset and read their reset value after a cold reset (`clk_rst.adoc`,
@@ -21120,12 +21122,7 @@ leave the bench answering OKAY once the resets release.
   non-zero before each reset and printed after it, not compared (the question is in
   <<smc-vplan-phase3-blocked>>, the row on the reset domain of `SCRATCH_COLD_WARM`; `clk_rst.adoc`,
   Reset Architecture, states that `rst_warm_smc_clk_no` resets "the warm scratch register" without
-  naming which register it is); and `SS_CONFIG`, programmed non-zero before each reset and printed
-  after it, not compared: its reset domain is stated (`clk_rst.adoc`, Reset Architecture:
-  `SS_CONFIG` and `SS_COLD_RESET_N` are reset by `rst_primary_smc_clk_no`), and only whether it
-  stores a software write or reflects an external value is open, the question in
-  <<smc-vplan-phase3-blocked-legs>>, the row "`SS_CONFIG` is a read-write register";
-  `reset_unit.rdl` declares it `external` with an integration-specific usage.
+  naming which register it is).
 * Recovery: after the resets release, a write then read of `CPU_CTRL.RESET_VECTOR[0]` answers OKAY
   with the word written (`cpu_ctrl.rdl`, `RESET_VECTOR`, `sw=rw`).
 
@@ -21144,8 +21141,7 @@ resets asserted, a written 1 bit releases that subsystem's `ss_reset_ctrl_o` col
 and a 0 bit leaves it asserted; no written value asserts a cold reset the reset state does not
 already assert, no subsystem is attached in this bench, and `smc_cool_reset_recovery_test` writes
 0x5A5A_5A5A there today), allow 64 `clk_ref_i` cycles for the counts to cross into the reference
-domain, read all back (every compared register and `SCRATCH_COLD_WARM(0)` equal to the pattern,
-`SS_CONFIG` printed), and start the drawn in-flight operation: the SPM burst issued on its own, or
+domain, read all back (every register equal to its pattern), and start the drawn in-flight operation: the SPM burst issued on its own, or
 inbound and outbound filter entry 0 opened pass-all and the DMA copy launched with one `NEXT_ID_0`
 read or the zeroer job started.
 . Error injection. Point: the drawn reset source (`rst_cool_ni`, `tb_isolate_sequence_trigger`, the cold
@@ -21167,7 +21163,7 @@ FLR kind at the last `clk_ref_i` edge before the FLR cool reset fell, `DONE_0`, 
 `CTRL_STATUS` and the bytes moved).
 . Read the three register sets back and compare each with the golden of the reset kind: reset value
 where the block is in that reset's domain, the programmed pattern otherwise; print
-`SCRATCH_COLD_WARM(0)` and `SS_CONFIG` as measured.
+`SCRATCH_COLD_WARM(0)` as measured.
 . Write then read `CPU_CTRL.RESET_VECTOR[0]` with the drawn recovery word, require OKAY and the word
 written, restore every register to its reset value and read it back, clear `ISOLATE_REQ_SMC_REG`
 when the FLR edge set it, and restore filter entry 0 to its reset words.
@@ -21183,8 +21179,8 @@ first four; print `CHK-TIMEOUT-PATHS`, then run the fence that prints `CHK-NONVA
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-RMT-PRIMARY-RESET-VALUES` |After a cool-pin, FLR or cold reset `SS_COLD_RESET_N`,
-`CPU_CTRL.RESET_VECTOR[0]` (bits [55:0]) and `CPU_CTRL.SCRATCH[0]` (bits [31:0]) read their RDL
+|`CHK-RMT-PRIMARY-RESET-VALUES` |After a cool-pin, FLR or cold reset `SS_CONFIG`,
+`SS_COLD_RESET_N`, `CPU_CTRL.RESET_VECTOR[0]` (bits [55:0]) and `CPU_CTRL.SCRATCH[0]` (bits [31:0]) read their RDL
 reset values, each programmed to a different non-zero pattern before the reset; the line carries
 every graded pass's kind, operation, cycle, hold and values.
 |`CHK-RMT-COLD-ONLY-RETAIN` |The isolation and FLR counter registers (`ISOLATE_REQ_SMCEN_REG`,
@@ -21204,8 +21200,8 @@ Verilator, the simulator of the scheduled runs, the line prints it as not graded
 (<<smc-vplan-phase3-blocked-legs>>).
 |`CHK-RMT-RECOVERY` |After the resets release the `CPU_CTRL.RESET_VECTOR[0]`
 write-then-read answers OKAY with the word written.
-|`CHK-RMT-SCRATCH-LOGGED` |The line carries, per pass, `misc_wrap.SCRATCH_COLD_WARM(0)` and
-`SS_CONFIG` before and after the reset; nothing is compared.
+|`CHK-RMT-SCRATCH-LOGGED` |The line carries, per pass, `misc_wrap.SCRATCH_COLD_WARM(0)` before
+and after the reset; nothing is compared.
 |`CHK-NONVAC` |The step stamps are in increasing time order (S1, then S2 to S6 once per pass;
 step 7, which prints the checker lines and runs this fence, takes no simulation time and is not
 stamped), the 7 checker lines above were printed after the last pass in the order of this table,
@@ -21229,8 +21225,8 @@ graded only on a four-state simulator, none of which is in the scheduled runs, s
 grades it (<<smc-vplan-phase3-blocked-legs>>). Enrolled in: `all`,
 `hosted`, `reset`.
 
-*Scope limit*: The warm-reset domain of `misc_wrap.SCRATCH_COLD_WARM(0)`, the value of `SS_CONFIG`
-after each reset and the fate of the interrupted operation are printed, not compared. Whether an SPM
+*Scope limit*: The warm-reset domain of `misc_wrap.SCRATCH_COLD_WARM(0)` and the fate of the
+interrupted operation are printed, not compared. Whether an SPM
 burst was inside its reset (issued into the cluster, response not returned) is printed per pass and
 required of one pass per seed, not of every pass: a drawn burst is launched 0 to 8 rises before the
 assertion and may not have issued its address yet, or (for the FLR kind, whose cool reset falls a

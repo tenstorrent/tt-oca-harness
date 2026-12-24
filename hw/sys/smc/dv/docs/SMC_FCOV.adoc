@@ -1061,8 +1061,8 @@ with primary high (`clk_rst.adoc`, Reset Architecture, the reset equations), gra
 `tb_zeroer_busy`; `u_output_axi_if` handshakes, `wlast`, `rlast`; `rst_primary_smc_clk_no`,
 `tb_rst_warm_smc_clk_n`; `tb_fcov_gate` |`smc_reset_mid_transaction_rand_test` |live
 |`cp_kind_domain` |reset kind (4) x register class (cold-only: the isolation registers and the FLR
-counters; primary: `SS_COLD_RESET_N`, `CPU_CTRL.RESET_VECTOR[0]`, `CPU_CTRL.SCRATCH[0]`; warm
-scratch: `misc_wrap.SCRATCH_COLD_WARM(0)`: 3); 8 cells plus 4 recorded bins (`rec_*`); the value
+counters; primary: `SS_CONFIG`, `SS_COLD_RESET_N`, `CPU_CTRL.RESET_VECTOR[0]`,
+`CPU_CTRL.SCRATCH[0]`; warm scratch: `misc_wrap.SCRATCH_COLD_WARM(0)`: 3); 8 cells plus 4 recorded bins (`rec_*`); the value
 after the reset is the stated function of the cell for the 8 cells of the first two classes (the
 cold reset clears both; the cool pin and the FLR clear the primary class and keep the cold-only
 class; the watchdog keeps both, the CPU control registers being on the primary reset and keeping
@@ -1077,14 +1077,12 @@ the class has been read in the window and each read returned OKAY with that func
 reset value where the kind clears the class, the pattern last written over SEP_IN where it keeps
 it); one read of a member that misses keeps the class unsampled for the pass; a recorded bin is
 sampled at the OKAY read of its register; the reads before the reset and
-the restore after the compare fall outside the gate; `SS_CONFIG` is in no class (the owner prints
-it; its reset domain is stated, the primary reset of `clk_rst.adoc`, Reset Architecture, and only
-whether it stores a software write is open, the Blocked legs row of SMC_VPLAN on `SS_CONFIG`)
+the restore after the compare fall outside the gate
 (`clk_rst.adoc`, Primary and Warm Reset, Isolation Controls, Reset Architecture) |register fields
 read back by the owner after the reset, decoded from `sep_axi_in_req_i` and `sep_axi_in_resp_o`
 (`s_axi_*`): `ISOLATE_REQ_SMCEN_REG`, `ISOLATE_REQ_FLR_COUNTER_VALUE`,
-`ISOLATE_REQ_FLR_RESET_COUNTER_VALUE`, `SS_COLD_RESET_N`, `CPU_CTRL.RESET_VECTOR[0]`,
-`CPU_CTRL.SCRATCH[0]`, `misc_wrap.SCRATCH_COLD_WARM(0)`, with the patterns of the SEP_IN writes to
+`ISOLATE_REQ_FLR_RESET_COUNTER_VALUE`, `SS_CONFIG`, `SS_COLD_RESET_N`,
+`CPU_CTRL.RESET_VECTOR[0]`, `CPU_CTRL.SCRATCH[0]`, `misc_wrap.SCRATCH_COLD_WARM(0)`, with the patterns of the SEP_IN writes to
 them; `tb_fcov_gate` |`smc_reset_mid_transaction_rand_test` |live
 |===
 
@@ -1097,9 +1095,7 @@ samples no cell); the X-resolution leg of `CHK-RMT-ALLZERO-X-FREE`
 function (the failing outcome of the owner's compare; such a read samples nothing); the fate of
 the interrupted operation (printed); the mailbox push, the UART frame, the JTAG reset overrides and
 the power-good path (the owner's Scope limit); holds below 40 reference cycles (the owner's filter;
-the de-glitcher is the cell of `smc_deglitch_cg`); `SS_CONFIG` as a member of the primary class
-(printed by the owner; its primary reset domain is stated by `clk_rst.adoc`, Reset Architecture,
-and its storage is the Blocked legs row of SMC_VPLAN on `SS_CONFIG`).
+the de-glitcher is the cell of `smc_deglitch_cg`).
 
 ==== `smc_deglitch_cg`
 *Description*: Cool-reset pin pulse width against the 32-cycle de-glitch filter, and the overlap of

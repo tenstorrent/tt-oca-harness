@@ -148,9 +148,15 @@ REGS = {
         ),
         "cold",
     ),
+    "SS_CONFIG": (
+        SS_CONFIG,
+        4,
+        reset_unit_u32("RESET_UNIT__SS_CONFIG__SS_CONFIG_bm"),
+        reset_unit_u32("RESET_UNIT__SS_CONFIG__SS_CONFIG_reset"),
+        "primary",
+    ),
 }
 LOGGED = {
-    "SS_CONFIG": (SS_CONFIG, 4),
     "SCRATCH_COLD_WARM0": (SCRATCH_CW_0, 4),
 }
 PRIMARY_KINDS = ("COOL", "FLR", "COLD")
@@ -440,7 +446,7 @@ class smc_reset_mid_transaction_rand_test_seq(SmcResetSeqBase, SmcCsrSeq):
         pats["SMCEN"] = fresh(1, 0xFFFF_FFFF, REGS["SMCEN"][3])
         pats["FLR_DELAY"] = fresh(FLR_DELAY_MIN, FLR_DELAY_MAX, REGS["FLR_DELAY"][3])
         pats["FLR_HOLD"] = fresh(FLR_HOLD_MIN, FLR_HOLD_MAX, REGS["FLR_HOLD"][3])
-        p.logged["SS_CONFIG"] = fresh(1, 0xFFFF_FFFF, 0)
+        pats["SS_CONFIG"] = fresh(1, 0xFFFF_FFFF, REGS["SS_CONFIG"][3])
         p.logged["SCRATCH_COLD_WARM0"] = fresh(1, 0xFFFF_FFFF, 0)
         p.recovery = SPM_ROM_BASE + VECTOR_STEP * self.rng.randint(
             1, SPM_ROM_SIZE // VECTOR_STEP - 1
@@ -493,7 +499,6 @@ class smc_reset_mid_transaction_rand_test_seq(SmcResetSeqBase, SmcCsrSeq):
             )
         got = await self._rd(f"P{p.index}_SCRATCH_COLD_WARM0_RB", SCRATCH_CW_0)
         assert got == p.logged["SCRATCH_COLD_WARM0"], f"{p.cell()}: SCRATCH_COLD_WARM0 0x{got:x}"
-        p.logged["SS_CONFIG_RB"] = await self._rd(f"P{p.index}_SS_CONFIG_RB", SS_CONFIG)
 
     def _base(self, p: _Pass) -> int:
         return WINDOW + p.index * PASS_SPAN
@@ -746,7 +751,8 @@ class smc_reset_mid_transaction_rand_test_seq(SmcResetSeqBase, SmcCsrSeq):
         drawn = f"drawn={p.cell()}"
         if p.kind in PRIMARY_KINDS:
             vals = " ".join(
-                f"{n}=0x{p.after[n]:x}" for n in ("SS_COLD_RESET_N", "RESET_VECTOR0", "SCRATCH0")
+                f"{n}=0x{p.after[n]:x}"
+                for n in ("SS_CONFIG", "SS_COLD_RESET_N", "RESET_VECTOR0", "SCRATCH0")
             )
             self.texts["CHK-RMT-PRIMARY-RESET-VALUES"].append(f"{drawn}: {vals}")
             vals = " ".join(f"{n}=0x{p.after[n]:x}" for n in ("SMCEN", "FLR_DELAY", "FLR_HOLD"))
@@ -759,9 +765,7 @@ class smc_reset_mid_transaction_rand_test_seq(SmcResetSeqBase, SmcCsrSeq):
             self.texts["CHK-RMT-ALLZERO-X-FREE"].append(f"{drawn}: {' '.join(zero_parts)}")
         self.texts["CHK-RMT-SCRATCH-LOGGED"].append(
             f"{drawn}: SCRATCH_COLD_WARM0 0x{p.logged['SCRATCH_COLD_WARM0']:x} -> "
-            f"0x{p.logged_after['SCRATCH_COLD_WARM0']:x}, SS_CONFIG wrote "
-            f"0x{p.logged['SS_CONFIG']:x} read 0x{p.logged['SS_CONFIG_RB']:x} -> "
-            f"0x{p.logged_after['SS_CONFIG']:x}"
+            f"0x{p.logged_after['SCRATCH_COLD_WARM0']:x}"
         )
 
     async def _recover(self, p: _Pass) -> None:
