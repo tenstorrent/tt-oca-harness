@@ -40874,7 +40874,7 @@ Drive `smc_smbus_alert_suspend_test_seq`. Each checker below is a named compare 
 |`CHK-SMBUS-ALERT-SUS-ARA` |Named compare in `smc_smbus_alert_suspend_test_seq.py`; the run fails if it mismatches
 |`CHK-SMBUS-ALERT-SUS-BASIC` |Roll-up token printing the four legs' flags after each leg's raise-capable check has held; it carries no compare of its own
 |`CHK-SMBUS-ALERT-SUS-CLR` |Named compare in `smc_smbus_alert_suspend_test_seq.py`; the run fails if it mismatches
-|`CHK-SMBUS-ALERT-SUS-SUSPEND` |Named compare in `smc_smbus_alert_suspend_test_seq.py`; the run fails if it mismatches. The bench pulls the shared SMBSUS# line low only where the DUT's own SMBSUS# pad drives 0 (`core2pad_en_o` and `core2pad_o` of pads 40, 44 and 48), so the target's status follows the host's pad, not the I2C core output ahead of the padring
+|`CHK-SMBUS-ALERT-SUS-SUSPEND` |Named compare in `smc_smbus_alert_suspend_test_seq.py`; the run fails if it mismatches. The bench pulls the shared SMBSUS# line low only where the DUT's own SMBSUS# pad drives 0 (`core2pad_en_o` and `core2pad_o` of pads 40, 44 and 48), so the target's status follows the host's pad, not the I2C core output ahead of the padring. The status must follow each suspend edge within 50 polls, a bench bound; no document gives a latency
 |`CHK-SMBUS-ALERT-SUS-HOST-SMBSUS` |The host instance's `SMBUS_STATUS.SMBSUS` reads 0 while it drives suspend and after the release: the padring ties a controller instance's suspend input high (`hw/ip/i2c/doc/index.adoc`: "`SMBUS_STATUS.SMBSUS` therefore reads 0 on a controller instance")
 |===
 
