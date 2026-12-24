@@ -22616,8 +22616,8 @@ the drawn configuration.
 *Test Coverage*:
 
 * After the base steps, whose evidence tokens are emitted unchanged, `_p2_extension`, called once at the end of `body()`, adds the full-range hysteresis sweep {0,1,32,63,64} and the activity-reassert race.
-* CG_HYSTERESIS_W==6 (hw/sys/smc/doc/dma.adoc) -- gap=64 exercises the field's own truncation (64 & 0x3F == 0), not a TB special case, and its expectation is the truncated value 0, not a `<= 63` bound that no RTL can violate.
-* Sweep gaps {0, 1, 32, 63, 64} plus seed extras are all driven and all exactly asserted, but only {32, 63, 64} are BOOKED as covered cells: the 0..8 band is booked UNPROVEN and must not be counted as covered by any closure report -- see `P2_LOW_BAND_EXCLUSION_REASON` in `smc_dma_cg_activity_test_seq.py`.
+* CG_HYSTERESIS_W==6 (hw/sys/smc/doc/dma.adoc) -- gap=64 exercises the field's own truncation (64 & 0x3F == 0), not a TB special case. It is graded as the truncated value 0: its delay must be 0 cycles, so a gate that clamps the value fails.
+* Sweep gaps {0, 1, 32, 63, 64} plus seed extras are all driven and all compared, but only {32, 63, 64} are BOOKED as covered cells: the 0..8 band is booked UNPROVEN and must not be counted as covered by any closure report -- see `P2_LOW_BAND_EXCLUSION_REASON` in `smc_dma_cg_activity_test_seq.py`.
 
 *Test Procedure*:
 
@@ -22629,12 +22629,12 @@ Drive `smc_dma_cg_activity_test_seq`. Each checker below is a named compare the 
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-DMA-GATE-OFF` |After the DMA goes idle the gated clock's last toggle lies inside the hysteresis window and zero toggles follow across the idle observation window; a late or leaking gate fails
-|`CHK-DMA-GATING-DISABLED` |With DMA clock gating disabled the clock toggles on every cycle of the observation window
-|`CHK-DMA-HYST-RACE` |Named compare in `smc_dma_cg_activity_test_seq.py`; the run fails if it mismatches
-|`CHK-DMA-HYST-SWEEP` |Named compare in `smc_dma_cg_activity_test_seq.py`; the run fails if it mismatches
-|`CHK-DMA-WAKEUP-BACKEND` |Named compare in `smc_dma_cg_activity_test_seq.py`; the run fails if it mismatches
-|`CHK-DMA-WAKEUP-FRONTEND` |A new DMA start wakes the gated clock within one cycle of busy and the clock free-runs for the whole wake-up window; a late resume or a missing edge fails
+|`CHK-DMA-GATE-OFF` |With the DMA idle, the gated clock has an edge at all 16 `clk_smc` rises of a window before gating is enabled, at every rise recorded before the enable, and at most the programmed hysteresis (8) of edges in all from the enable to the end of the recording, 24 rises after the readback of the enable (`clk_rst.adoc`: a gate stops its clock once the port has been idle for the programmed hysteresis). Once stopped the clock does not run again; a late, leaking or reopening gate fails
+|`CHK-DMA-GATING-DISABLED` |With DMA clock gating disabled the clock has a rising edge at all 16 `clk_smc` rises of the observation window; edges are counted, so a clock stuck at 1 fails
+|`CHK-DMA-HYST-RACE` |Activity returns three times while the countdown runs, the first two after drawn waits and the third with at most 12 cycles of the countdown left, a bound on the bench stimulus (the idle cycles before each are measured at the activity input of the gate and must lie inside the countdown). The gated clock has an edge at every `clk_smc` rise from the first activity to the last busy fall; the token carries the counted number of missing edges. After the last activity it has an edge at exactly the programmed number of idle `clk_smc` cycles and none in the 20 or more rises recorded after them. An edge away from a `clk_smc` rise fails. Cycle 1 is the first `clk_smc` rise that samples the activity input of the gate at 0. As an extra compare, that delay is longer than the sweep's delay for every smaller value and shorter than for every larger one
+|`CHK-DMA-HYST-SWEEP` |For every swept value, over a recording from the start of a register read to 90 rises after it, the gated clock has an edge at every `clk_smc` rise with activity, at each of the first idle cycles up to the stored field value, and at no other time; with a stored value of 0 a gate that never opens misses the edges during the activity (`clk_rst.adoc`: a gate stops its clock once the port has been idle for the programmed hysteresis; `zeroer.adoc`: the zeroer register clock runs with a transaction in flight and for `cg_hysteresis_i` idle cycles after it; `CLOCK_GATE_CONTROL.cg_hysteresis` feeds both gates), and, as an extra compare, of any two swept values the larger gives the longer delay. Cycle 1 is the first `clk_smc` rise that samples the activity input of the gate at 0.
+|`CHK-DMA-WAKEUP-BACKEND` |Activity here is the activity input of the clock gate (`tb_dma_gater_busy`). From the first activity of a second DMA transfer to 16 rises after its DONE has been read, the gated clock has an edge at every `clk_smc` rise with activity, at each of the first 8 idle rises after it (the programmed hysteresis), and at no other time; the recording must hold at least one rise at which the clock has to be stopped, and the token carries the number of idle rises, idle edges and stopped rises. The exact count is an inference: `clk_rst.adoc` says only that a gate stops its clock once the port has been idle for the programmed hysteresis, and the nearest text on the count is that of another gate, `zeroer.adoc`, clock gating control table ("a transaction in flight and for `cg_hysteresis_i` idle cycles after it"). That the clock runs again without a lost cycle rests on `CHANGELOG.md` ("opening as soon as the DMA had work"). The activity input must also be 1 at every rise at which the DMA busy output is 1, so a gate input that drops the backend during the transfer fails; no document states this relation, and it is a consistency check of the bench. Inside the transfer a window of 8 rises with only the backend busy must exist and has an edge at each of them. A frontend or backend busy signal that itself falls too early is not seen, since the gate input and the busy output both use these signals
+|`CHK-DMA-WAKEUP-FRONTEND` |With the gated clock stopped, a DMA start wakes it: the first `clk_smc` rise that finds the DMA with work (`tb_dma_gater_busy`) is already a rise of the gated clock, the DMA has work no later than its busy output rises, and from the stopped clock to 4 rises after the start read has returned and the DMA is busy the clock has an edge at every rise with activity, at an idle rise only within the 8 cycles the hysteresis allows, and at no other time; the length of the countdown is left to `CHK-DMA-HYST-SWEEP` and `CHK-DMA-HYST-RACE`. A gate that opens late or drops an edge fails. `CHANGELOG.md` is the only source of the opening: "SMC DMA clock gate waited for its busy hysteresis instead of opening as soon as the DMA had work"
 |`CHK-NONVAC` |Non-vacuity count in `smc_dma_cg_activity_test_seq.py`
 |`CHK-NONVAC-P2` |Named compare in `smc_dma_cg_activity_test_seq.py`; the run fails if it mismatches
 |`CHK-TIMEOUT-PATHS` |Named compare in `smc_dma_cg_activity_test_seq.py`; the run fails if it mismatches
@@ -22730,8 +22730,8 @@ Drive `smc_static_cg_sanity_test_seq`. Each checker below is a named compare the
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-DMA-GATE-DISABLED-FREE-RUN` |Named compare in `smc_static_cg_sanity_test_seq.py`; the run fails if it mismatches
-|`CHK-ENABLE-THRESHOLD` |Named compare in `smc_static_cg_sanity_test_seq.py`; the run fails if it mismatches
+|`CHK-DMA-GATE-DISABLED-FREE-RUN` |With DMA clock gating disabled the gated DMA clock has a rising edge at all `clk_smc` rises of the observation window
+|`CHK-ENABLE-THRESHOLD` |With `CG_HYSTERESIS` 9 and 63 the gated DMA clock has an edge at each of that many idle `clk_smc` cycles after the activity ends, at every rise with activity, and at no other time from before the DMA start until the clock has been quiet for 4 rises after the countdown; every edge is counted, so a clock that skips cycles in the countdown fails (`clk_rst.adoc`: a gate stops its clock once the port has been idle for the programmed hysteresis; `zeroer.adoc`: the zeroer register clock runs with a transaction in flight and for `cg_hysteresis_i` idle cycles after it; `CLOCK_GATE_CONTROL.cg_hysteresis` feeds both gates), and, as an extra compare, 63 gives the longer delay. Cycle 1 is the first `clk_smc` rise that samples the activity input of the gate at 0.
 |`CHK-MODULE-GATING` |Named compare in `smc_static_cg_sanity_test_seq.py`; the run fails if it mismatches
 |`CHK-NONVAC` |Non-vacuity count in `smc_static_cg_sanity_test_seq.py`
 |`CHK-TIMEOUT-PATHS` |Every bounded wait on the proof path (gate-off, busy, done, re-gate) completed inside its ceiling, logged per window; an expired wait raises before the token
@@ -32770,7 +32770,8 @@ traffic
 `smoke`; `timeout_sec` 1800; tags `ci`; seed 1, `reseed` 3; tool Verilator (cocotb).
 
 *Randomization*: RAND-REP; the seed draws the order of the three blocks (program, read, zeroer);
-for each eFuse interface which of its two unused encodings (`0b00`, `0b11`) is forced with no
+for each eFuse interface which of its two unused encodings (the 2-bit values its baseline
+operation never shows, `0b00` and `0b11`) is forced with no
 request outstanding and which concurrently with a live operation, and which of the two comes
 first; the injection cycle of the live corruption, an offset inside the request window the
 baseline operation measured (the cycles `tb_efuse_*_req_valid` stays high, so the corruption
@@ -32784,10 +32785,10 @@ for the constant-driven secure-test input; a bench limit, not a cell); the order
 illegal Zeroer encodings; and the order of the eight live Zeroer legs (each illegal encoding
 injected in `ST_ISSUE_ADDR` and in `ST_ISSUE_DATA` of a clear); every encoding is walked in
 every run, from `IDLE` and both issue states on the Zeroer; each cell is graded by
-`CHK-STATE-FAULT` (the request
-suppressed in the
-corrupted cycle, the fail-closed state, the recovery and the legal operation afterwards; its line
-carries the drawn cells), a Zeroer cell by its own `CHK-ZEROER-START-CONTROL` first (its line
+`CHK-STATE-FAULT` (on each
+eFuse interface the unused encoding injected live dropped a request that was valid one cycle
+earlier, and the one injected idle raised no request; the fail-closed state, the recovery and the
+legal operation afterwards; its line carries the drawn cells), a Zeroer cell by its own `CHK-ZEROER-START-CONTROL` first (its line
 carries the drawn order); 3 seeds per regression (`reseed = 3`).
 
 *Objective*: Every unused state encoding in the eFuse interface controller and in the Zeroer fails closed, and the block recovers.
@@ -32797,7 +32798,17 @@ carries the drawn order); 3 seeds per regression (`reseed = 3`).
 * Directed fault injection into two state machines: the eFuse interface
   controller's program and read FSMs, and the Zeroer FSM.
 * eFuse: both unused 2-bit encodings (`0b00` and `0b11`) are injected, on the
-  program path and the read path independently; per interface the seed assigns
+  program path and the read path independently. No document gives the encodings,
+  so the leaf reads them from the legal baseline operation of each interface: the
+  state before the request is idle, and the values the operation never shows are
+  the unused ones. The leaf requires exactly two states in that operation. For the
+  read FSM the document gives that number (`hw/ip/efuse/doc/architecture.adoc`,
+  State Machine Architecture: "a simple two-state sequence"). For the program FSM it
+  gives none, so two is what the leaf observes: a used program state that the legal
+  operation never enters would be injected as unused, and the leaf then fails at the
+  compares after the injection, unless that state reacts as an unused one does. The
+  state taken as idle is tied to a document only through busy: at that sample the
+  busy output must be low (`program_busy`, `read_busy`: "in progress"). Per interface the seed assigns
   one encoding to the idle injection and the other to the live one, and draws
   which of the two comes first.
 * The same-cycle claim is the point of the live case -- the drawn live encoding
@@ -32806,8 +32817,9 @@ carries the drawn order); 3 seeds per regression (`reseed = 3`).
   asserts the request line is suppressed in that same cycle rather than one
   cycle later.
 * Recovery is scored, not just entry: after injection the FSM must return to
-  `IDLE` with request low, busy low, done high and error high, and the program
-  read-back must read the `0xBADCAB1E` illegal-state sentinel.
+  the idle state the baseline showed, with request low, busy low, done high and
+  error high, and the read-back must read the `0xBADCAB1E` illegal-state sentinel
+  (`hw/ip/efuse/doc/architecture.adoc`, State Machine Architecture).
 * Non-vacuity is a real baseline: a legal program runs first and the sequence
   asserts its read-back does *not* already equal the sentinel, so the
   post-injection compare could have failed.
