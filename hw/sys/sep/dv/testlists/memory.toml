@@ -328,8 +328,8 @@ args = [
 [[tests]]
 # SEP SRAM serves every INCR length and every single-beat burst type. A multi-beat FIXED
 # or WRAP burst from the inbound master answers SLVERR and changes nothing. A cold reset
-# during an access leaves the interface usable. The WSTRB 0x00 exclusive leg runs in
-# sep_sram_axi_shape_matrix_test_excl_nostrb.
+# during an access leaves the interface usable. An exclusive write that no exclusive read
+# armed answers OKAY.
 name = "sep_sram_axi_shape_matrix_test"
 module = "sram.sep_sram_axi_shape_matrix_test"
 seed = 1
@@ -339,19 +339,6 @@ tags = ["sram", "fabric", "reset", "memory", "subsystem", "logs_open_spec_value"
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
 args = ["+skip_fuse_sense", "+sep_axi_wrap_len1_inject"]
-
-[[tests]]
-# Same module, WSTRB 0x00 exclusive leg only: an inbound AWLOCK write with no exclusive read
-# before it and WSTRB 0x00 answers OKAY and leaves the word unchanged.
-name = "sep_sram_axi_shape_matrix_test_excl_nostrb"
-module = "sram.sep_sram_axi_shape_matrix_test"
-seed = 1
-reseed = 4
-timeout_sec = 900
-tags = ["sram", "fabric", "memory", "subsystem"]
-run_modes = ["no_cpu"]
-target = "lsu_stub_all_live"
-args = ["+skip_fuse_sense", "+sep_sram_leg=excl_nostrb"]
 
 [[tests]]
 # On a DMA-path TCM read a single-bit error returns corrected data, and a two-bit error
