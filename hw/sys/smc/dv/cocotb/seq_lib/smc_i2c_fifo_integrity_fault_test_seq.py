@@ -18,8 +18,12 @@ Every other leaf reaches the `*_FIFO_ERROR` bits through `INTR_TEST`. Here
 the fault is real, on the controller TX (FMT) FIFO of I2C0:
 
 * **Parity.** With the controller disabled one format entry is queued, so it
-  stays at the head. The check bit stored beside the entry is flipped by a
-  deposit into the published `prim_fifo_sync_parity` storage
+  stays at the head. The stored entry must be the queued data with its odd
+  parity bit: the `prim_fifo_sync_parity` page of the TRM (RTL Modules
+  Reference, which the build generates from the module header) says that
+  `SECURE` "stores an odd parity bit with each entry and checks it on read",
+  and `i2c_core` sets `SECURE` on its four FIFOs. That bit is then flipped by a
+  deposit into the published storage
   (`tb/smc_public_scope.vlt`); the entry's data bits are untouched, and only
   that slot is read, since the entry array has no reset and the other slots
   are X on a four-state simulator. `tb_i2c_intg_err[0]`,
@@ -123,8 +127,9 @@ FMT_FIFO_WPTR_COPY = (
     f"{_I2C0_CORE}.u_controller_tx_fifo.gen_normal_fifo.u_fifo_cnt"
     ".gen_secure_ptrs.u_wptr.gen_cnts[1].u_cnt_flop.q_o"
 )
-# One entry is the FDATA fields up to NAKOK plus one check bit stored above
-# them.
+# One entry is the FDATA fields up to NAKOK plus the odd-parity bit. The page
+# of the FIFO does not say where in the entry that bit is; the bench deposits
+# and reads it above the data.
 ENTRY_WIDTH = _field_mask(_I2C_H, "I2C__FDATA__NAKOK_bp") + 1
 ENTRY_BITS = ENTRY_WIDTH + 1
 
@@ -138,6 +143,11 @@ _HOLD = 64
 _POP_BOUND = 20_000
 _IDLE_POLLS = 400
 _POLL_CYCLES = 50
+
+
+def _odd_parity(data: int, width: int) -> int:
+    """The bit that makes the number of ones in ``data`` and the bit together odd."""
+    return 1 ^ (bin(data & ((1 << width) - 1)).count("1") & 1)
 
 
 class smc_i2c_fifo_integrity_fault_test_seq(SmcCsrSeq):
@@ -226,15 +236,16 @@ class smc_i2c_fifo_integrity_fault_test_seq(SmcCsrSeq):
         assert level == 1, f"{label}: HOST_FIFO_STATUS.FMTLVL={level}, expected 1"
 
         storage = hier(FMT_FIFO_STORAGE)
-        queued = read_field(storage, 0, ENTRY_WIDTH)
-        assert queued == FMT_ENTRY, (
-            f"{label}: setup: FMT FIFO slot 0 holds 0x{queued:04x}, not the queued FDATA "
-            f"0x{FMT_ENTRY:04x}, so the deposit would not hit the live entry"
+        entry = read_field(storage, 0, ENTRY_BITS)
+        expected_entry = (_odd_parity(FMT_ENTRY, ENTRY_WIDTH) << ENTRY_WIDTH) | FMT_ENTRY
+        assert entry == expected_entry, (
+            f"{label}: FMT FIFO slot 0 holds 0x{entry:04x}, expected 0x{expected_entry:04x} "
+            f"(FDATA 0x{FMT_ENTRY:04x} with its stored odd-parity bit)"
         )
         # A queued, intact entry raises nothing: the rise below is the flip's.
         await hold_level(self._intg, 0, _HOLD, f"{label}: tb_i2c_intg_err with the entry queued")
         await flip_bit(
-            storage, ENTRY_WIDTH, f"{label}: check bit of FMT FIFO slot 0", field=(0, ENTRY_BITS)
+            storage, ENTRY_WIDTH, f"{label}: parity bit of FMT FIFO slot 0", field=(0, ENTRY_BITS)
         )
 
         await wait_level(self._intg0, 1, _ERR_BOUND, f"{label}: tb_i2c_intg_err[0]")
@@ -247,7 +258,7 @@ class smc_i2c_fifo_integrity_fault_test_seq(SmcCsrSeq):
         await hold_level(self._irq0, 0, _HOLD, f"{label}: tb_i2c_irq[0] with INTR_ENABLE clear")
         self.irq_with_enable_clear = self._irq0()
         cocotb.log.info(
-            "CHK-I2C-FIFO-INTG-REAL: parity: the stored check bit of the queued FMT entry "
+            "CHK-I2C-FIFO-INTG-REAL: parity: the stored odd-parity bit of the queued FMT entry "
             "flipped at %s bit %d; tb_i2c_intg_err=0x%x (I2C0 only), tb_ras_i2c_intg_err=1 and "
             "INTR_STATE.CONTROLLER_TX_FIFO_ERROR=1 with INTR_ENABLE=0, tb_i2c_irq[0] held 0 for "
             "%d clk_periph cycles: the error output is independent of INTR_ENABLE",

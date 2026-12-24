@@ -8,7 +8,8 @@ The 16550's only hardware-detected fault is the storage integrity extension
 read. Every other leaf reaches id 7 through `ITR.TFEI`; this one flips a
 stored bit. No document says whether `err_o` stays high once the fault is gone,
 so its level after the pop and after the FIFO reset is recorded by the sequence
-and not gated here; a cool reset separates the two legs.
+and not gated here; a cool reset separates the two legs, which removes a level
+that stays high only if that reset clears it.
 """
 
 from __future__ import annotations

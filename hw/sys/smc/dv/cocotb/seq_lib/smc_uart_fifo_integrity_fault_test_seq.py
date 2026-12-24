@@ -16,9 +16,13 @@ four as `uart_intg_err`, a level that ignores the interrupt enables.
 Every other leaf reaches ID 7 through `ITR.TFEI`. Here the fault is real:
 
 * **Parity.** With the transmitter disabled (divisor 0) one character is
-  queued in the TX FIFO, so its entry stays at the head. The check bit
-  stored beside the character is flipped by a deposit into the published
-  `prim_fifo_sync_parity` storage (`tb/smc_public_scope.vlt`); the
+  queued in the TX FIFO, so its entry stays at the head. The stored entry must
+  be the character with its odd parity bit: the `prim_fifo_sync_parity` page of
+  the TRM (RTL Modules Reference, which the build generates from the module
+  header) says that `SECURE` "stores an odd parity bit with each entry and
+  checks it on read", and `uart_core` sets `SECURE` on both FIFOs. That bit is
+  then flipped by a deposit into the published storage
+  (`tb/smc_public_scope.vlt`); the
   character's own bits are untouched; only that slot is read, since the
   entry array has no reset and the other slots are X on a four-state
   simulator.
@@ -39,8 +43,10 @@ Every other leaf reaches ID 7 through `ITR.TFEI`. Here the fault is real:
 the UART detects a FIFO or holding-register integrity error". It does not say
 whether the term stays high once the fault is gone, so the level of `err_o`
 after the pop and after `FCR.XMIT_FIFO_RESET` is recorded and not graded. A cool
-reset separates the two legs, so an `err_o` that stays high after the parity
-fault does not reach the quiet baseline of the pointer leg.
+reset separates the two legs. If that reset clears `err_o`, a level that stays
+high after the parity fault does not reach the quiet baseline of the pointer
+leg. If it does not, the pointer leg fails at its quiet baseline: no document
+says that a cool reset has to clear the level.
 
 Token `CHK-UART-FIFO-INTG-REAL`, one line per clause, emitted after each
 compare holds. `OBS-UART-FIFO-INTG-CLEAR` carries the two recorded levels.
@@ -124,7 +130,9 @@ TX_FIFO_RPTR_COPY = (
     f"{_UART0_CORE}.u_uart_txfifo.gen_normal_fifo.u_fifo_cnt"
     ".gen_secure_ptrs.u_rptr.gen_cnts[1].u_cnt_flop.q_o"
 )
-# One entry is the THR character plus one check bit stored above it.
+# One entry is the THR character plus the odd-parity bit. The page of the FIFO
+# does not say where in the entry that bit is; the bench deposits and reads it
+# above the character.
 ENTRY_WIDTH = _field_mask(_UART_WO_H, "UART_16550_MAIN_WO__THR__DATA_bw")
 ENTRY_BITS = ENTRY_WIDTH + 1
 CHARACTER = 0xA5
@@ -140,6 +148,11 @@ _POP_BOUND = 4096
 # cycles; both are bench bounds.
 _RESET_RELEASE_BOUND = 256
 _RESET_SETTLE = 32
+
+
+def _odd_parity(data: int, width: int) -> int:
+    """The bit that makes the number of ones in ``data`` and the bit together odd."""
+    return 1 ^ (bin(data & ((1 << width) - 1)).count("1") & 1)
 
 
 def _iir_pending(iir: int) -> bool:
@@ -235,7 +248,8 @@ class smc_uart_fifo_integrity_fault_test_seq(SmcCsrSeq):
         """Setup requirement of a leg: nothing reports before the fault is injected.
 
         A failure here says the leg cannot attribute a rise to its own fault. Each leg
-        starts from a reset, so no earlier fault can cause it.
+        starts from a reset, so an earlier fault can cause it only if the cool reset does
+        not clear the level.
         """
         await self.csr_write(f"{label}_IER0", UART_IER, 0)
         await self.csr_write(f"{label}_ITR0", UART_ITR, 0)
@@ -268,15 +282,16 @@ class smc_uart_fifo_integrity_fault_test_seq(SmcCsrSeq):
         )
 
         storage = hier(TX_FIFO_STORAGE)
-        queued = read_field(storage, 0, ENTRY_WIDTH)
-        assert queued == CHARACTER, (
-            f"{label}: setup: TX FIFO slot 0 holds character 0x{queued:02x}, not the queued "
-            f"0x{CHARACTER:02x}, so the deposit would not hit the live entry"
+        entry = read_field(storage, 0, ENTRY_BITS)
+        expected_entry = (_odd_parity(CHARACTER, ENTRY_WIDTH) << ENTRY_WIDTH) | CHARACTER
+        assert entry == expected_entry, (
+            f"{label}: TX FIFO slot 0 holds 0x{entry:03x}, expected 0x{expected_entry:03x} "
+            f"(character 0x{CHARACTER:02x} with its stored odd-parity bit)"
         )
         # A queued, intact entry raises nothing: the rise below is the flip's.
         await hold_level(self._err, 0, _HOLD, f"{label}: tb_uart_err_raw with the entry queued")
         await flip_bit(
-            storage, ENTRY_WIDTH, f"{label}: check bit of TX FIFO slot 0", field=(0, ENTRY_BITS)
+            storage, ENTRY_WIDTH, f"{label}: parity bit of TX FIFO slot 0", field=(0, ENTRY_BITS)
         )
 
         await wait_level(self._err0, 1, _ERR_BOUND, f"{label}: tb_uart_err_raw[0]")
@@ -284,7 +299,7 @@ class smc_uart_fifo_integrity_fault_test_seq(SmcCsrSeq):
         assert err == 1, f"{label}: tb_uart_err_raw=0x{err:x}, only UART0 carries the fault"
         await wait_level(self._ras, 1, _ERR_BOUND, f"{label}: tb_ras_uart_intg_err")
         cocotb.log.info(
-            "CHK-UART-FIFO-INTG-REAL: parity: the stored check bit of the queued TX entry "
+            "CHK-UART-FIFO-INTG-REAL: parity: the stored odd-parity bit of the queued TX entry "
             "flipped at %s bit %d; tb_uart_err_raw=0x%x (UART0 err_o high, the other three "
             "low) and tb_ras_uart_intg_err=1 within %d cycles",
             TX_FIFO_STORAGE,
