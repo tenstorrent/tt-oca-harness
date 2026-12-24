@@ -1182,7 +1182,8 @@ Observation probe groups:
    strobe; and its replies (monitor PR-TRNG-RSP): B (`resp`) and R (`resp`,
    `data`) from `u_dut.ext_trng_axil_resp`, read after the force of the TRNG
    AXI-Lite passthrough responder, with READY from the request net. Users: the
-   dead-space decode entry of the fabric and remap area.
+   dead-space decode entry of the fabric and remap area,
+   `sep_fabric_row_response_matrix_test`, `sep_crypto_csr_wide_access_test`.
 ** PR-SRAM (`pr_sram_*`) and PR-ROM (`pr_rom_*`): the byte-addressed request
    stream inside `u_dut.u_sep.u_sram_memory_interface` and
    `u_dut.u_sep.u_boot_rom_memory_interface`, ahead of the macro port:
