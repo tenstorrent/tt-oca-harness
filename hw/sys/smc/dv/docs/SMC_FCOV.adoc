@@ -1504,8 +1504,8 @@ and the reads of the hold half.
 
 *Tool*: Verilator and VCS. *Class*: planned (owner `smc_ecc_fault_inject_test` is an existing entry
 that draws its cells; no sampler exists). Owner's draw: "the seed draws the inject pin armed first
-(`tb_cpu_ecc_inject_sbe` or `tb_cpu_ecc_inject_dbe`), the arm point against the counted reads
-(before the boot release or after the first counted read), the fire count at which the pin is
+(`tb_cpu_ecc_inject_sbe` or `tb_cpu_ecc_inject_dbe`), the arm point against the counted bank 0
+reads (before the boot release or after the first counted read), the fire count at which the pin is
 cleared and whether SEP_IN reads of bank 0 through the SPM window join the core's fetches in the
 hold half"; the counted reads are the core's fetches of the fixed boot image, which no seed
 controls.
@@ -1513,8 +1513,8 @@ controls.
 [cols="2,6,3,3,2",options="header"]
 |===
 |Coverpoint |Bins and crosses |Sampled signal |Owning tests |Reach
-|`cp_inject` |armed pin (`tb_cpu_ecc_inject_sbe`, `tb_cpu_ecc_inject_dbe`: 2) x arm point (before the boot release, after the first counted read: 2) x fire count at the clear (1, 2 and above: 2); 8 cells; the hook's fire counter advances by the armed reads and holds while both inject pins are clear is the stated outcome (`cpu.adoc`, Local Memory, the Local SRAM/Scratchpad row of the SMC cache and memory hierarchy table, 32 banks with SECDED; the owner's `CHK-ECC-INJECT`) |`tb_cpu_ecc_inject_sbe`, `tb_cpu_ecc_inject_dbe`, `tb_cpu_ecc_inject_fire_count`, `tb_cpu_scratch_read_count` |`smc_ecc_fault_inject_test` |planned
-|`cp_hold_reads` |reads of the hold half (the core's fetches alone, the core's fetches with SEP_IN reads of bank 0 through the SPM window: 2); 2 cells; the SEP_IN reads are stimulus of the hold half only; the fire counter holds on both while both inject pins are clear (the owner's `CHK-ECC-INJECT`, the hold half of its contrast) |`tb_cpu_ecc_inject_fire_count`, `tb_cpu_scratch_read_count`; `sep_axi_in_req_i` AR handshakes to the scratch window |`smc_ecc_fault_inject_test` |planned
+|`cp_inject` |armed pin (`tb_cpu_ecc_inject_sbe`, `tb_cpu_ecc_inject_dbe`: 2) x arm point (before the boot release, after the first counted bank 0 read: 2) x fire count at the clear (1, 2 and above: 2); 8 cells; the hook's fire counter advances by the armed reads and holds while both inject pins are clear is the stated outcome (`cpu.adoc`, Local Memory, the Local SRAM/Scratchpad row of the SMC cache and memory hierarchy table, 32 banks with SECDED; the owner's `CHK-ECC-INJECT`) |`tb_cpu_ecc_inject_sbe`, `tb_cpu_ecc_inject_dbe`, `tb_cpu_ecc_inject_fire_count`, `tb_cpu_scratch_bank_read_count[0]` |`smc_ecc_fault_inject_test` |planned
+|`cp_hold_reads` |reads of the hold half (the core's fetches alone, the core's fetches with SEP_IN reads of bank 0 through the SPM window: 2); 2 cells; the SEP_IN reads are stimulus of the hold half only; the fire counter holds on both while both inject pins are clear (the owner's `CHK-ECC-INJECT`, the hold half of its contrast) |`tb_cpu_ecc_inject_fire_count`, `tb_cpu_scratch_bank_read_count[0]`; `sep_axi_in_req_i` AR handshakes to the scratch window |`smc_ecc_fault_inject_test` |planned
 |===
 
 *Ignore bins*: banks 1 to 31 (the inject hook reaches a bank 0 entry only and the owner draws no

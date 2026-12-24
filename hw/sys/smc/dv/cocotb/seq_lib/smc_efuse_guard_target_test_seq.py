@@ -50,6 +50,14 @@ write-1-to-set:
   must fail; and a read with the read timeout disabled at length 0 must return
   exactly the two bits programmed.
 
+* **Every request is shown to land.** The done bit "cleared when the next ... go is
+  accepted; a refused request leaves it set and updates" the status
+  (`efuse_interface_ctrl.rdl`), so a done bit read as 1 may belong to the request
+  before. `_request` therefore watches the done output from before the GO write: an
+  accepted request has to clear it, and a refused one has to move the status bit or
+  `EFUSE_REQ_ERROR` from 0 to 1. The refused requests are ordered so that one of the two
+  reads 0 before each of them.
+
 Locks set through `HARNESS_LOCKS` hold until reset, so SPARE[0] and SPARE[1] are left
 locked; no other leaf in the run uses them.
 """
@@ -118,6 +126,10 @@ def _bit_addr(map_addr: int, bit: int = 0) -> int:
 class smc_efuse_guard_target_test_seq(SmcCsrSeq):
     """Read and program SPARE fields through the interfaces, unlocked and locked."""
 
+    def __init__(self, name: str = "smc_efuse_guard_target_test_seq") -> None:
+        super().__init__(name)
+        self.landed: list[tuple[str, str]] = []
+
     async def _wait(self, addr: int, mask: int, label: str) -> int:
         value = 0
         for _ in range(_POLL):
@@ -127,10 +139,59 @@ class smc_efuse_guard_target_test_seq(SmcCsrSeq):
             await RisingEdge(cocotb.top.clk_smc_i)
         raise AssertionError(f"{label}: 0x{mask:x} never set (0x{value:08x})")
 
+    async def _count_done_low(self, probe, count: list[int]) -> None:
+        """Count the clk_smc_i edges on which the done output `probe` reads 0."""
+        while True:
+            await RisingEdge(cocotb.top.clk_smc_i)
+            assert probe.value.is_resolvable, f"{probe._name} is X/Z"
+            count[0] += int(probe.value) == 0
+
+    async def _request(self, label: str, kind: str, cmd: int) -> int:
+        """Issue a GO, wait for done, require the request to have landed; return the control word."""
+        dut = cocotb.top
+        ctrl_addr, done, err, probe = {
+            "read": (READ_CTRL, READ_DONE, READ_ERR, dut.tb_efuse_read_done),
+            "program": (PROGRAM_CTRL, PROG_DONE, PROG_ERR, dut.tb_efuse_program_done),
+        }[kind]
+        ctrl0 = await self.csr_read(f"{label}_CTRL_BEFORE", ctrl_addr)
+        status0 = await self.csr_read(f"{label}_STATUS_BEFORE", STATUS)
+        low = [0]
+        watch = cocotb.start_soon(self._count_done_low(probe, low))
+        try:
+            await self.csr_write(f"{label}_GO", ctrl_addr, cmd)
+            ctrl = await self._wait(ctrl_addr, done, f"{label}_DONE")
+        finally:
+            watch.cancel()
+        status = await self.csr_read(f"{label}_STATUS_AFTER", STATUS)
+        if low[0]:
+            how = "accepted"
+        elif ctrl & err and not ctrl0 & err:
+            how = "refused_status_rose"
+        elif status & REQ_ERR and not status0 & REQ_ERR:
+            how = "refused_req_error_rose"
+        else:
+            raise AssertionError(
+                f"{label}: no sign that this {kind} request was taken: done stayed 1 from before "
+                f"the GO write, the control word went 0x{ctrl0:08x} -> 0x{ctrl:08x} and STATUS "
+                f"0x{status0:08x} -> 0x{status:08x}"
+            )
+        self.landed.append((label, how))
+        cocotb.log.info(
+            "LANDED %s: %s (done low on %d clk_smc_i edges, control 0x%08x -> 0x%08x, STATUS "
+            "0x%08x -> 0x%08x)",
+            label,
+            how,
+            low[0],
+            ctrl0,
+            ctrl,
+            status0,
+            status,
+        )
+        return ctrl
+
     async def _read(self, label: str, bit_addr: int) -> tuple[int, int]:
         await self.csr_write(f"{label}_ADDR", READ_ADDR, bit_addr)
-        await self.csr_write(f"{label}_GO", READ_CTRL, READ_GO | READ_EN)
-        ctrl = await self._wait(READ_CTRL, READ_DONE, f"{label}_DONE")
+        ctrl = await self._request(label, "read", READ_GO | READ_EN)
         data = await self.csr_read(f"{label}_DATA", READ_DATA)
         await self.csr_write(f"{label}_IDLE", READ_CTRL, 0)
         return ctrl, data
@@ -164,20 +225,22 @@ class smc_efuse_guard_target_test_seq(SmcCsrSeq):
     async def _program(self, label: str, bit_addr: int, data: int) -> int:
         await self.csr_write(f"{label}_ADDR", PROGRAM_ADDR, bit_addr)
         cmd = PROG_GO | PROG_EN | (PROG_DATA if data else 0)
-        await self.csr_write(f"{label}_GO", PROGRAM_CTRL, cmd)
-        ctrl = await self._wait(PROGRAM_CTRL, PROG_DONE, f"{label}_DONE")
+        ctrl = await self._request(label, "program", cmd)
         await self.csr_write(f"{label}_IDLE", PROGRAM_CTRL, 0)
         return ctrl
 
-    async def _blocked_while_error(self) -> None:
-        """With EFUSE_REQ_ERROR still set, a read and a program must both be refused."""
-        word = efuse_preload_word_at(QUIET_WORD_ADDR)
-        free = [b for b in range(32) if not (word >> b) & 1]
+    async def _read_blocked_while_error(self) -> None:
+        """With EFUSE_REQ_ERROR still set, a read must be refused."""
         ctrl, _ = await self._read("ERR_HELD_READ", _bit_addr(QUIET_WORD_ADDR))
         assert ctrl & READ_ERR, (
             f"with EFUSE_REQ_ERROR set, a read with READ_ENABLE completed without READ_STATUS "
             f"(READ_CTRL=0x{ctrl:08x}); the error masks the enable until it is cleared"
         )
+
+    async def _program_blocked_while_error(self) -> None:
+        """With EFUSE_REQ_ERROR still set, a program must be refused."""
+        word = efuse_preload_word_at(QUIET_WORD_ADDR)
+        free = [b for b in range(32) if not (word >> b) & 1]
         ctrl = await self._program("ERR_HELD_PROGRAM", _bit_addr(QUIET_WORD_ADDR, free[-1]), 1)
         assert ctrl & PROG_ERR, (
             f"with EFUSE_REQ_ERROR set, a program with PROGRAM_ENABLE completed without "
@@ -221,8 +284,9 @@ class smc_efuse_guard_target_test_seq(SmcCsrSeq):
             "refused; a program completed with the program timeout enabled at its "
             "reset length and another with it disabled at length 0; a program with no data bit "
             "failed; and a read with the read timeout disabled at length 0 returned 0x%08x, "
-            "exactly the two programmed bits",
+            "exactly the two programmed bits; every request of the leaf was seen to land: %s",
             want,
+            ", ".join(f"{label}={how}" for label, how in self.landed),
         )
 
     async def body(self) -> None:
@@ -237,10 +301,7 @@ class smc_efuse_guard_target_test_seq(SmcCsrSeq):
         asset_word = efuse_preload_word_at(READ_WORD_ADDR)
         free = [b for b in range(32) if not (asset_word >> b) & 1]
         assert free, f"SPARE[{READ_FIELD}] word 0 is all ones in the asset"
-        await self.csr_write("MARK_ADDR", PROGRAM_ADDR, _bit_addr(READ_WORD_ADDR, free[0]))
-        await self.csr_write("MARK_GO", PROGRAM_CTRL, PROG_DATA | PROG_GO | PROG_EN)
-        ctrl = await self._wait(PROGRAM_CTRL, PROG_DONE, "MARK_DONE")
-        await self.csr_write("MARK_IDLE", PROGRAM_CTRL, 0)
+        ctrl = await self._program("MARK", _bit_addr(READ_WORD_ADDR, free[0]), 1)
         assert not ctrl & PROG_ERR, (
             f"an unlocked program of SPARE[{READ_FIELD}] bit {free[0]} failed "
             f"(PROGRAM_CTRL=0x{ctrl:08x})"
@@ -264,7 +325,8 @@ class smc_efuse_guard_target_test_seq(SmcCsrSeq):
         assert data != read_word, (
             f"read-locked read of SPARE[{READ_FIELD}] returned the word 0x{data:08x}"
         )
-        await self._blocked_while_error()
+        # The last program completed without error, so a refusal shows as PROGRAM_STATUS rising.
+        await self._program_blocked_while_error()
         await self._clear_req_err("LOCKED")
         cocotb.log.info(
             "CHK-EFUSE-GUARD-READ-TARGET: after an unlocked program of one bit, a "
@@ -280,16 +342,20 @@ class smc_efuse_guard_target_test_seq(SmcCsrSeq):
         zero_bits = [b for b in range(32) if not (program_word >> b) & 1]
         assert zero_bits, f"SPARE[{PROGRAM_FIELD}] word 0 is all ones in the asset"
         program_bit = _bit_addr(PROGRAM_WORD_ADDR, zero_bits[0])
+        # Leaves READ_STATUS at 0, so the read refused below shows as READ_STATUS rising.
+        ctrl, data = await self._read("BEFORE", _bit_addr(PROGRAM_WORD_ADDR))
+        assert not ctrl & READ_ERR and data == program_word, (
+            f"SPARE[{PROGRAM_FIELD}] reads 0x{data:08x} (READ_CTRL=0x{ctrl:08x}) before the "
+            f"write-locked program; the asset holds 0x{program_word:08x}"
+        )
         await self._set_lock("WRITE_LOCK", WRITE_LOCK)
-        await self.csr_write("PROGRAM_ADDR", PROGRAM_ADDR, program_bit)
-        await self.csr_write("PROGRAM_GO", PROGRAM_CTRL, PROG_DATA | PROG_GO | PROG_EN)
-        ctrl = await self._wait(PROGRAM_CTRL, PROG_DONE, "PROGRAM_DONE")
+        ctrl = await self._program("PROGRAM", program_bit, 1)
         status = await self.csr_read("PROGRAM_STATUS", STATUS)
-        await self.csr_write("PROGRAM_IDLE", PROGRAM_CTRL, 0)
         assert ctrl & PROG_ERR and status & REQ_ERR, (
             f"write-locked program of SPARE[{PROGRAM_FIELD}]: PROGRAM_CTRL=0x{ctrl:08x} "
             f"STATUS=0x{status:08x}; PROGRAM_STATUS and EFUSE_REQ_ERROR must both set"
         )
+        await self._read_blocked_while_error()
         await self._clear_req_err("PROGRAM")
         ctrl, data = await self._read("AFTER", _bit_addr(PROGRAM_WORD_ADDR))
         assert not ctrl & READ_ERR and data == program_word, (
@@ -309,10 +375,7 @@ class smc_efuse_guard_target_test_seq(SmcCsrSeq):
         plain_free = [b for b in range(32) if not (plain_word >> b) & 1]
         assert plain_free, f"SPARE[{PLAIN_FIELD}] word 0 is all ones in the asset"
         plain_bit = _bit_addr(PLAIN_WORD_ADDR, plain_free[0])
-        await self.csr_write("PLAIN_ADDR", PROGRAM_ADDR, plain_bit)
-        await self.csr_write("PLAIN_GO", PROGRAM_CTRL, PROG_DATA | PROG_GO | PROG_EN)
-        ctrl = await self._wait(PROGRAM_CTRL, PROG_DONE, "PLAIN_DONE")
-        await self.csr_write("PLAIN_IDLE", PROGRAM_CTRL, 0)
+        ctrl = await self._program("PLAIN", plain_bit, 1)
         assert not ctrl & PROG_ERR, (
             f"a program of SPARE[{PLAIN_FIELD}] bit {plain_free[0]} failed "
             f"(PROGRAM_CTRL=0x{ctrl:08x})"
@@ -323,10 +386,7 @@ class smc_efuse_guard_target_test_seq(SmcCsrSeq):
             f"after the program SPARE[{PLAIN_FIELD}] reads 0x{data:08x} "
             f"(READ_CTRL=0x{ctrl:08x}); with the bit burnt it is 0x{want:08x}"
         )
-        await self.csr_write("PLAIN_CHECK_ADDR", PROGRAM_ADDR, plain_bit)
-        await self.csr_write("PLAIN_CHECK_GO", PROGRAM_CTRL, PROG_DATA | PROG_GO | PROG_EN)
-        ctrl = await self._wait(PROGRAM_CTRL, PROG_DONE, "PLAIN_CHECK_DONE")
-        await self.csr_write("PLAIN_CHECK_IDLE", PROGRAM_CTRL, 0)
+        ctrl = await self._program("PLAIN_CHECK", plain_bit, 1)
         assert not ctrl & PROG_ERR, (
             f"a second program of the bit just burnt reported a verify mismatch "
             f"(PROGRAM_CTRL=0x{ctrl:08x}); its verify read must find the bit set"

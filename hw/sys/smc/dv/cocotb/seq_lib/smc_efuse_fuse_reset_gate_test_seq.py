@@ -168,6 +168,19 @@ class smc_efuse_fuse_reset_gate_test_seq(SmcResetSeqBase, SmcCsrSeq):
     def _all(self, lo: int, hi: int, col: int, value: int) -> bool:
         return all(t[col] == value for t in self._rec[lo:hi])
 
+    def _sense_low(self, tag: str, start: int, end: int) -> tuple[int, int]:
+        """Return (first low edge, low edges) of sense done in [start, end); none is a failure.
+
+        `end` is the edge sense done read 1 at. Without a low sample before it, that 1 is
+        the level left by the previous sense and not a sense done of this reset.
+        """
+        low = [i for i in range(start, end) if self._rec[i][_SENSE] == 0]
+        assert low, (
+            f"{tag}: tb_fuse_sense_done read 1 on every edge from the cold reset assertion "
+            f"(edge {start}) to edge {end}, so the reset did not restart the fuse sense"
+        )
+        return low[0], len(low)
+
     async def _cold_reset_low(self, tag: str) -> tuple[int, int]:
         assert_edge = len(self._rec)
         await self._send(SmcResetOp.COLD_RST_LO)
@@ -248,6 +261,7 @@ class smc_efuse_fuse_reset_gate_test_seq(SmcResetSeqBase, SmcCsrSeq):
         sense = await self._wait_find(
             "sense_boot_low", _SENSE_BOUND_CYCLES, rel, lambda t, _i: t[_SENSE] == 1
         )
+        fall, low_edges = self._sense_low("cold1", a_cold, sense)
         window_end = sense + _WINDOW_EDGES
         await self._wait_edges("held_window", _RESET_BOUND_CYCLES, window_end + 1)
         assert self._all(a_cold, window_end + 1, _FRST, 0), (
@@ -273,12 +287,15 @@ class smc_efuse_fuse_reset_gate_test_seq(SmcResetSeqBase, SmcCsrSeq):
         self._chk(
             "CHK-FRST-HELD-LOW",
             "tb_fuse_reset_n 0 on every sampled edge from the cold reset assertion (edge %d) "
-            "through sense done at edge %d and the following %d edges to edge %d with "
+            "through sense done at edge %d (0 on %d earlier edges, first at edge %d) and the "
+            "following %d edges to edge %d with "
             "tb_hold_ext_boot=1 (ext_boot 0); %d bringup edges with the gate held read 0; "
             "STATUS.efuse_sense_done first read 1 at read %d of %d (edge %d) and %d later "
             "reads all 1",
             a_cold,
             sense,
+            low_edges,
+            fall,
             _WINDOW_EDGES,
             window_end,
             _HOLD_SAMPLES,
@@ -333,6 +350,7 @@ class smc_efuse_fuse_reset_gate_test_seq(SmcResetSeqBase, SmcCsrSeq):
         sense2 = await self._wait_find(
             "sense_early_boot", _SENSE_BOUND_CYCLES, rel2, lambda t, _i: t[_SENSE] == 1
         )
+        fall2, low_edges2 = self._sense_low("cold2", a_cold2, sense2)
         early = await self._wait_find(
             "frst_release_early", _FRST_RISE_BOUND_CYCLES, rel2, lambda t, _i: t[_FRST] == 1
         )
@@ -352,11 +370,14 @@ class smc_efuse_fuse_reset_gate_test_seq(SmcResetSeqBase, SmcCsrSeq):
         self._chk(
             "CHK-FRST-EARLY-BOOT",
             "ext_boot 1 on every edge from the release (edge %d) to the fuse reset rise "
-            "(edge %d); tb_fuse_reset_n 0 until sense done at edge %d; the rise came %d edges "
+            "(edge %d); sense done 0 on %d edges, first at edge %d; tb_fuse_reset_n 0 until "
+            "sense done at edge %d; the rise came %d edges "
             "after sense done (adoc minimum %d; S3 count after ext_boot was %d, equality is "
             "printed not asserted: %s)",
             rel2,
             early,
+            low_edges2,
+            fall2,
             sense2,
             count2,
             _PIPE_STAGES,
@@ -402,6 +423,7 @@ class smc_efuse_fuse_reset_gate_test_seq(SmcResetSeqBase, SmcCsrSeq):
         sense3 = await self._wait_find(
             "sense_rearm", _SENSE_BOUND_CYCLES, rel3, lambda t, _i: t[_SENSE] == 1
         )
+        fall3, low_edges3 = self._sense_low("cold3", a_cold3, sense3)
         quiet_end = sense3 + _REARM_QUIET_EDGES
         await self._wait_edges("rearm_quiet", _RESET_BOUND_CYCLES, quiet_end + 1)
         assert self._all(rel3, quiet_end + 1, _FRST, 0), (
@@ -424,12 +446,15 @@ class smc_efuse_fuse_reset_gate_test_seq(SmcResetSeqBase, SmcCsrSeq):
         self._chk(
             "CHK-FRST-COLD-REARM",
             "tb_fuse_reset_n read 0 %d edges after the cold reset assertion (edge %d) and on "
-            "every edge to the release (edge %d); 0 through sense done at edge %d and %d edges "
+            "every edge to the release (edge %d); sense done 0 on %d edges, first at edge %d; "
+            "fuse_reset_n 0 through sense done at edge %d and %d edges "
             "after (edge %d) with ext_boot 0; ext_boot rose at edge %d and fuse_reset_n rose at "
             "edge %d, %d edges later, after sense done and ext_boot",
             zero - a_cold3,
             a_cold3,
             rel3,
+            low_edges3,
+            fall3,
             sense3,
             _REARM_QUIET_EDGES,
             quiet_end,
