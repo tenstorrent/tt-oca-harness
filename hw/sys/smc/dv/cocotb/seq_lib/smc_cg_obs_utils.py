@@ -324,7 +324,7 @@ class DmaActivityWatch:
     Limits: the backend and wakeup signals are the inputs of the net. One that is itself wrong moves
     both sides and is not seen here, and a net that is late by up to ``MARGIN`` rises passes. A
     design that stops the backend clock while a transfer is stalled for long would fail the busy
-    side, although no document forbids it in so many words.
+    side; no document says so explicitly.
     """
 
     PARTS = ("tb_dma_frontend_wakeup", "tb_dma_frontend_busy", "tb_dma_backend_busy")

@@ -43,9 +43,10 @@ The pointer copy follows the header of the vendored OpenTitan `prim_count.sv`
 primary counter to its reset value, 0 here, and the secondary to match. So the
 secondary copy of a cleared pointer is all ones. That the FIFO pointers are
 `prim_count` instances is a reading: no hand-written document states it.
-`uart_16550_main_wo.rdl`: "Writing `1` clears the TX FIFO". `hw/sys/smc/doc/interrupts.adoc`: the UART
-error term "is low unless the UART detects a FIFO or holding-register integrity
-error". That `err_o` falls after the clear is a reading of these texts.
+`uart_16550_main_wo.rdl`: "Writing `1` clears the TX FIFO".
+`hw/sys/smc/doc/interrupts.adoc`: the UART error term "is low unless the UART
+detects a FIFO or holding-register integrity error". That `err_o` falls after
+the pop and after the clear is a reading of these texts.
 
 Token `CHK-UART-FIFO-INTG-REAL`, one line per clause, emitted after each
 compare holds.
