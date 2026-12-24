@@ -25,7 +25,11 @@ data of a read of a write-only register, so those are logged. What is graded:
   complement of that value, so a write that reached any field would show in
   every bit;
 * every read of a write-only register must complete, and one at a register that
-  writes a FIFO (`FDATA`, `TXDATA`, `AVS_CMD`) must leave that FIFO empty;
+  writes a FIFO (`FDATA`, `TXDATA`, `AVS_CMD`) must leave that FIFO reading
+  empty. The AVSBus engine runs from reset and can take a command out of its FIFO
+  before the level is read, so after the read of `AVS_CMD` `AVS_NORMAL_STATUS`
+  must also show the bus idle or in a slave resync: a command it took would still
+  be on the bus;
 * the registers no other leaf reads must return their RDL reset at idle;
 * around each block's accesses the block's probe register -- the same plain or
   read-only register `smc_cpuif_handshake_test` uses -- must read the same
@@ -166,6 +170,10 @@ _LEVEL_REGS = {
     f"{_AVS}/AVS_CMD": f"{_AVS}/AVS_FIFOS_STATUS",
 }
 
+# The `AVS_NORMAL_STATUS` bits of an AVSBus with no command on it
+# (`avsbus_controller.rdl`): idle, or in the resync the engine issues by itself.
+_AVS_QUIET = ("AVS_BUS_IS_IDLE", "AVS_SLAVE_IS_IN_RESYNC")
+
 # Word written where the register itself is not read back because a read pops a
 # FIFO. A register that is read back takes the complement of what it held, and a
 # live count the word it held with the top bit flipped.
@@ -188,6 +196,7 @@ class smc_cpuif_wrong_direction_test_seq(SmcCsrSeq):
         self.zero_writes = 0
         self.write_only_reads: list[str] = []
         self.level_reads = 0
+        self.avs_state = ""
         self.okay_writes = 0
         self.logged_writes: list[str] = []
         self.plain_reads = 0
@@ -242,6 +251,19 @@ class smc_cpuif_wrong_direction_test_seq(SmcCsrSeq):
         )
         return got
 
+    async def _avs_quiet(self, label: str, block: str, name: str) -> None:
+        """Require the AVSBus idle or in a resync, so with no command on it."""
+        path = f"{_AVS}/AVS_NORMAL_STATUS"
+        quiet = {f.name: f.mask for f in rdl_contract(path).fields if f.name in _AVS_QUIET}
+        assert len(quiet) == len(_AVS_QUIET), f"{path} declares {sorted(quiet)} of {_AVS_QUIET}"
+        got = await self._read(label, path)
+        self.avs_state = ", ".join(n for n, mask in quiet.items() if got & mask)
+        assert self.avs_state, (
+            f"{block}: AVS_NORMAL_STATUS read 0x{got:x} after the access to {name} ({label}), "
+            f"with none of {', '.join(_AVS_QUIET)} set; a command is on the bus and nothing "
+            f"wrote one"
+        )
+
     async def _access(self, block: str, path: str, action: str, check: str) -> None:
         reg = rdl_contract(path)
         name = path.split("/")[-1]
@@ -261,6 +283,9 @@ class smc_cpuif_wrong_direction_test_seq(SmcCsrSeq):
             if level is not None:
                 await self._empty_level(f"{block}_{name}_LEVEL_AFTER", block, name, level)
                 self.level_reads += 1
+            if path == f"{_AVS}/AVS_CMD":
+                # A command the engine already took is no longer in the FIFO level.
+                await self._avs_quiet(f"{block}_{name}_BUS_AFTER", block, name)
             self.write_only_reads.append(f"{block}/{name} {resp} data=0x{got:x}")
             return
 
@@ -395,9 +420,11 @@ class smc_cpuif_wrong_direction_test_seq(SmcCsrSeq):
         cocotb.log.info(
             "CHK-CPUIF-READ-WRITE-ONLY: %d reads of write-only registers completed and no "
             "block's probe register moved; the FIFO level read empty before and after the %d "
-            "reads at registers that write a FIFO",
+            "reads at registers that write a FIFO, and after the read of AVS_CMD the AVSBus had "
+            "no command on it (%s)",
             len(self.write_only_reads),
             self.level_reads,
+            self.avs_state,
         )
         cocotb.log.info(
             "OBS-CPUIF-RESPONSE: no document gives the response of a write at a read-only "

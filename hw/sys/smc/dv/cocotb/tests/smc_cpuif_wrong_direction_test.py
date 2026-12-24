@@ -23,11 +23,12 @@ from smc_base_test import smc_base_test
 # sequence that silently stopped issuing accesses.
 #
 # 40 targets at one access at least, plus the before/after probe reads that
-# bracket each of the 11 blocks (22) and the FIFO level reads either side of the
-# three reads at registers that write a FIFO (6). Every write carries two further
+# bracket each of the 11 blocks (22), the FIFO level reads either side of the
+# three reads at registers that write a FIFO (6) and the AVSBus status read after
+# the read of `AVS_CMD` (1). Every write carries two further
 # reads -- the register or its FIFO level either side -- so the real count is
 # higher; the floor counts the minimum.
-CPUIF_WRONG_DIRECTION_MIN_CSR_ACCESSES = 40 + 22 + 6
+CPUIF_WRONG_DIRECTION_MIN_CSR_ACCESSES = 40 + 22 + 6 + 1
 
 
 @pyuvm.test()
