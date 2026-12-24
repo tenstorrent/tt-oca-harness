@@ -65,10 +65,14 @@ S6  KM: the mailbox status word (offset 0xC) with bit 0 held from power-up, rele
     (``sep_km_rom_mem_req_o``) must carry no request, and again from the read back of the
     second hold to the start of the scan that ends it. Within the bench bound
     KM_ROM_FETCH_BOUND_CYCLES of the first of those scans the requests must walk the first
-    KM_ROM_FETCHES words of the ``+km_rom_hex`` image in order from word 0: PicoRV32
-    (``hw/ip/key_manager/doc/firmware.adoc``) is taken to fetch straight-line code in address
-    order. Each request returns, on the next ROM clock edge, the image word at its address
-    (``doc/integrator/src/smu-sep.adoc``: the macros "return read data on the next clock").
+    KM_ROM_FETCHES words of the ``+km_rom_hex`` image in order from word 0: a reset "restarts
+    ROM at its entry point" (``hw/ip/key_manager/doc/firmware.adoc``). Two assumptions: that
+    entry point is the ROM base, and PicoRV32 fetches straight-line code in address order.
+    GUARD-SEPRST-KM-ROM-ACTIVE is a stimulus guard, not a DUT requirement: the port still
+    carries requests just before the scan that launches the 0 write of the second hold, so the
+    quiet port after that write follows a busy one. Each request returns, on the next ROM clock
+    edge, the image word at its address (``doc/integrator/src/smu-sep.adoc``: the macros
+    "return read data on the next clock").
 S7  ALL_DOMAINS: a CPU egress load held across a system-bus SW_RESET_N = 0x00, read back as
     0x00, a CPU load into the SMC window, never-isolated targets with every domain held.
 S8  EARLY: 0 then 1 at gaps of 0 and 8 debug-bus operations for OTBN, AES and TRNG; the
@@ -232,10 +236,13 @@ POOL_LOCAL = _a("SEP_TOP_ENTROPY_POOL_BASE_ADDR")
 # and write the inbound data register (offset 0x0), both by their generated symbols.
 KM_STATUS_LOCAL = _a("SEP_TOP_KM_MAILBOX_SEP_SEP_STATUS_BASE_ADDR")
 KM_WRITE_LOCAL = _a("SEP_TOP_KM_MAILBOX_SEP_SEP_WRITE_DATA_BASE_ADDR")
-# Key Manager ROM words graded after the S6 release: the ROM base is byte address 0
-# (KEY_MANAGER_ROM_BASE_ADDR, hw/ip/key_manager/regs/gen/c/key_manager_addr.h), and the image
-# starts with 39 words of 32-bit straight-line code, which PicoRV32 is taken to fetch in address
-# order. Address bits [11:6] are 0 in all of them, so one of those bits stuck at 0 is not seen.
+# Key Manager ROM words graded after the S6 release. hw/ip/key_manager/doc/firmware.adoc: a reset
+# "restarts ROM at its entry point"; it gives no address. Assumption 1: the entry point is the ROM
+# base, byte address 0 (KEY_MANAGER_ROM_BASE_ADDR, hw/ip/key_manager/regs/gen/c/key_manager_addr.h).
+# hw/ip/key_manager/approm/prod/README.md draws "Reset Vector (0x0000)" for the production ROM,
+# which is not the image used here. Assumption 2: PicoRV32 fetches straight-line code in address
+# order; the image starts with 39 words of 32-bit straight-line code. Address bits [11:6] are 0 in
+# all of them, so one of those bits stuck at 0 is not seen.
 KM_ROM_FETCHES = 39
 # Opcodes that can leave or stall straight-line code: BRANCH, JALR, JAL, SYSTEM (traps) and
 # custom-0, which holds the PicoRV32 retirq and waitirq instructions. A word whose bits [1:0] are
@@ -1660,6 +1667,26 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
         )
         sw["released"] = await self._swrst_rd(jtag, "km_swrst_rd")
         reads["released"] = await self._rd(KM_STATUS_LOCAL, "km_rel_rd", nbytes=4, size=2)
+        # The activity guard covers the debug-module accesses that prepare the 0 write; the write
+        # is launched by a later scan. The image ends in a jump to itself (tests/km_fw/km_rom.S
+        # in the SEP bench), so a released Key Manager keeps fetching.
+        busy_from = self.cyc
+        up_before = sample(self.dut.tb_km_rom_req, "tb_km_rom_req")
+        await self._sb_target(jtag, "w", SWRST_LOCAL)
+        rehold = self.cyc
+        busy = [c for c in self.km_requests if busy_from < c <= rehold]
+        self._log(
+            f"GUARD-SEPRST-KM-ROM-ACTIVE: {up_before + len(busy)} request(s) on the Key Manager "
+            f"ROM port from cycle {busy_from} to the start of the scan that launches the bit 0 = 0 "
+            f"write of the second hold at cycle {rehold}, last one "
+            f"{rehold - busy[-1] if busy else 'none'} cycle(s) before it"
+        )
+        if not up_before + len(busy):
+            self._guard_fail(
+                "GUARD-SEPRST-KM-ROM-ACTIVE: the Key Manager ROM port carried no request just "
+                "before the bit 0 = 0 write of the second hold, so a quiet port after it proves "
+                "nothing; the stimulus is missing, not a reset fault"
+            )
         await self._swrst(jtag, SWRST_POR, "km_wr0")
         sw["held"] = await self._swrst_rd(jtag, "km_swrst_rd0")
         hold = self.cyc
