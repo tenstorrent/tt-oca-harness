@@ -137,7 +137,9 @@ Checkers:
                        push no word: STATUS and IRQ_STATUS stay at the empty
                        golden (``hw/ip/key_manager/doc/architecture.adoc:234-236``:
                        a write with some strobes set pushes nothing and returns
-                       SLVERR; ``km_mailbox_sep.rdl:30``).
+                       SLVERR; ``km_mailbox_sep.rdl:30``). Each failing write
+                       logs one FAIL line; the later legs still run, and the
+                       leaf raises after them.
   CHK-MBX-SUBWORD-FILL with both FIFOs empty, a 1-byte write of 0x00 to byte
                +1 of a register (+3 of SEP_STATUS) carries a fill on the
                register's unstrobed bytes and 0 on every other unstrobed lane.
@@ -609,11 +611,13 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
         if shard != 2:
             await self._chk_rdata_wr(cfg)
             await self._chk_wstrb()
-            await self._chk_subword(cfg)
+            subword_fails = await self._chk_subword(cfg)
             await self._chk_subword_fill(cfg)
             async with self.bp.m_axi_window():
                 await self._chk_unstrobed_lane(cfg)
             await self._chk_flush_b2b(cfg)
+            if subword_fails:
+                raise AssertionError("; ".join(subword_fails))
 
     def _mbox_wr_err_count(self) -> int:
         return self.rd(cocotb.top.km_mbox_sep_wr_err_count_o)
@@ -1300,11 +1304,18 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             "push, no sticky"
         )
 
-    async def _chk_subword(self, cfg: SepKmMboxProtoCfg) -> None:
+    async def _empty_mbox(self, where: str) -> None:
+        await self._flush(where)
+        await self.mb.write_status(_STICKY_STATUS)
+        await self.mb.write_irq_status(_STICKY_IRQ)
+
+    async def _chk_subword(self, cfg: SepKmMboxProtoCfg) -> list[str]:
+        """Grade the three sub-word writes; return the FAIL line of each failing one."""
         # Pre-state from _chk_wstrb: both FIFOs empty, both stickies clear. The
         # writes come first in _SUBWORD. No register text states the result of a
         # sub-word read of SEP_READ_DATA, so the reads are logged only.
-        writes = []
+        exp_status, exp_irq = _pack_status(inbound_depth=0), _pack_irq(inbound_depth=0)
+        writes, fails = [], []
         mon = self.env.axi_monitor
         for (reg, off, nbytes, is_wr), val in zip(_SUBWORD, cfg.subword, strict=True):
             mon.arm_expected_decerr(1)
@@ -1330,24 +1341,36 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
                 " chk=CHK-MBX-SUBWORD" if is_wr else "",
             )
             if is_wr:
-                where = f"CHK-MBX-SUBWORD FAIL ({nbytes}-byte write at SEP_WRITE_DATA+{off})"
-                assert resp == RESP_SLVERR, f"{where}: resp={resp}, expected {RESP_SLVERR} (SLVERR)"
-                await self._expect_status(where, inbound_depth=0)
-                await self._expect_irq(where, inbound_depth=0)
                 writes.append(f"+{off}/{nbytes}B:resp={resp},STATUS=0x{status:08x}")
+                status2, irq2 = await self.mb.read_status(), await self.mb.read_irq_status()
+                bad = [
+                    f"{name}=0x{got:x} expected 0x{exp:x}"
+                    for name, got, exp in (
+                        ("resp", resp, RESP_SLVERR),
+                        ("STATUS", status, exp_status),
+                        ("IRQ_STATUS", irq, exp_irq),
+                        ("STATUS second read", status2, exp_status),
+                        ("IRQ_STATUS second read", irq2, exp_irq),
+                    )
+                    if got != exp
+                ]
+                if bad:
+                    fails.append(
+                        f"CHK-MBX-SUBWORD FAIL ({nbytes}-byte write at SEP_WRITE_DATA+{off}): "
+                        + ", ".join(bad)
+                    )
+                    self.logger.error("%s", fails[-1])
+                    # The next write is graded from the empty state again.
+                    await self._empty_mbox("CHK-MBX-SUBWORD recovery")
         assert len(writes) == 3, f"CHK-MBX-SUBWORD FAIL: {len(writes)} writes graded, expected 3"
-        self.logger.info(
-            "CHK-MBX-SUBWORD PASS: sub-word writes at SEP_WRITE_DATA answered SLVERR and "
-            "pushed no word: %s",
-            " ".join(writes),
-        )
-        await self._flush("CHK-MBX-SUBWORD teardown")
-        await self.mb.write_status(
-            (1 << KM_STATUS_INBOUND_OVERFLOW) | (1 << KM_STATUS_OUTBOUND_UNDERFLOW)
-        )
-        await self.mb.write_irq_status(
-            (1 << KM_IRQ_INBOUND_OVERFLOW) | (1 << KM_IRQ_OUTBOUND_UNDERFLOW)
-        )
+        if not fails:
+            self.logger.info(
+                "CHK-MBX-SUBWORD PASS: sub-word writes at SEP_WRITE_DATA answered SLVERR and "
+                "pushed no word: %s",
+                " ".join(writes),
+            )
+        await self._empty_mbox("CHK-MBX-SUBWORD teardown")
+        return fails
 
     async def _watch_fill_beat(self, obs: dict) -> None:
         """Sample the s_axi pins for one fill store.

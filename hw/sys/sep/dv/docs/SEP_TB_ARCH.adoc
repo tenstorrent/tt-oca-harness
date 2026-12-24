@@ -940,7 +940,7 @@ Observation probe groups:
   `sep_dma_irq_error_lock_rand_test`, the W data of CHK-DMA-HASH-SLOW-B). Owners:
   `sep_dma_transfer_matrix_rand_test`,
   `sep_dma_abort_recovery_rand_test`, `sep_dma_basic_test` (the AW address and
-  B code of CHK-DMA-PAST-EXTENT-RESP), `sep_outbound_contention_rand_test`
+  B code of INFO-DMA-PAST-EXTENT-RESP), `sep_outbound_contention_rand_test`
   (the AR, AW and B handshakes of each DMA job, phase and run for CHK-B-COUNT,
   CHK-R-COUNT and CHK-RESP-ROUTE), `sep_fabric_dma_endpoint_matrix_test`
   (the pool read of CHK-DMA-NOTCONN, the filter-write AW and B of
