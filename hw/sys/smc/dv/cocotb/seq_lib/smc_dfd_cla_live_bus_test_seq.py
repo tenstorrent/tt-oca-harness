@@ -66,22 +66,33 @@ The actions are then driven with an activating pair:
 * ``CDbgClaTimestampConfig.Resync`` is set with no cross trigger arriving.
 
 The CLA mux is then put in normal mode with ``Finegraintime`` set, which has to
-move the snapshot, and in its identifier mode, whose snapshot is logged: the
-description names the mode and does not give the word it puts on the bus.
+move the snapshot, and in its identifier mode with ``Finegraintime`` clear,
+where the snapshot has to read 0. ``hw/sys/smc/doc/dfd.adoc`` (Mux Programming):
+"In mode 2 a mux drives its ID on its first output lane and 0 on the others,
+and in mode 3 its outputs alternate every cycle between that pattern and its
+bitwise inverse". The paragraph describes the DEBUG_BUS_MUX array. That it also
+holds for the CLA's own mux is a reading: ``dfd_cla.rdl`` (``CDbgMuxSelLo``)
+names the same two modes for this mux, "DBM ID output mode" and "Toggle Mode",
+and gives it the ID 0, so its pattern is 0 on all four lanes and the inverse is
+all ones. ``Finegraintime`` is clear because no document says that mode 2
+ignores it.
 
-Node 0's other three pairs then select the first match event under a
+``CDbgMuxSelLo`` is next written with a distinct non-zero value in every
+field and read back, then with the complement of each field and read back;
+every field is read-write, so each readback is the written word. It is then
+written in toggle mode under identifier 0, read back, and the node 0 pair 0
+snapshot is read 16 times while the pair still activates. ``fabric.adoc``
+(Dual-Network Architecture) makes a 64-bit access to the CLA window two 32-bit accesses that
+are "not atomic", so each 32-bit half of a snapshot has to be 0 or all ones,
+and the two halves may differ. No document places a read against the cycle the
+mux is in, so the halves of each value are counted and logged, and a mux held
+at one of the two values passes.
+
+The CLA mux is put back in normal mode. Node 0's other three pairs then select the first match event under a
 relation the match phase measured activating on it, with the bus left in the
 state that event follows, and all four pairs of node 0 name destination 1,
 so the chain moves to node 1 with node 0's pairs still holding, and pairs
 whose relation holds sit on a node that is not current.
-
-Last, ``CDbgMuxSelLo`` is written with a distinct non-zero value in every
-field and read back, then with the complement of each field and read back;
-every field is read-write, so each readback is the written word. It is then
-written in toggle mode under identifier 0, the identifier its description
-gives the mode, read back, and the node 0 pair 0 snapshot is read 16 times.
-The toggle-mode bus content is not described, so those snapshots are logged
-and not compared.
 
 With every CLA register back at its reset, the toggle-mode bus is then traced
 uncompressed into the trace sink over the whole 16 KiB the eight trace RAMs
@@ -105,8 +116,8 @@ hold (``hw/sys/smc/doc/dfd.adoc``):
   read from the limit; each sample is the start plus one word per read,
   modulo the window, so it wraps to the start once and ends where it began;
 * the 4096 words are summarised (distinct values, per-bit toggle counts over
-  bits 31:0, the first 16 words) and logged, not compared, since the
-  toggle-mode bus content is not described;
+  bits 31:0, the first 16 words) and logged, not compared: they are the packet
+  stream of ``dfd.adoc`` (Trace RAM Format), which this leaf does not decode;
 * ``CDbgMuxSelLo``, ``Trdstcontrol``, ``Trdstramcontrol`` and the sink
   pointers are put back at their reset and read back.
 """
@@ -167,6 +178,11 @@ _LOW_BYTE = 0xFF
 _WORD = (1 << 64) - 1
 # dfd_cla.rdl CDbgMuxSelLo.Dbmmode: 3 is toggle mode.
 _DBM_MODE_TOGGLE = 3
+# dfd.adoc, Mux Programming, read as covering the CLA's own mux, whose ID
+# dfd_cla.rdl gives as 0: mode 2 drives the ID on the first lane and 0 on the
+# others, mode 3 alternates between that pattern and its bitwise inverse.
+_CLA_MUX_ID_BUS = 0
+_TOGGLE_HALVES = (0, 0xFFFFFFFF)
 # CDbgMuxSelLo field values with every field non-zero and the eight segment
 # selects distinct; the second write is the complement of each field.
 _MUXSEL_FIELDS = {
@@ -205,6 +221,7 @@ _FENCE = (
     "EXISTING_LEGS",
     "FIELD_WRITE",
     "TOGGLE",
+    "NODE_MOVE",
     "RESTORE",
     "TOGGLE-CFG",
     "SINK-SETUP",
@@ -641,6 +658,9 @@ class smc_dfd_cla_live_bus_test_seq(SmcCsrSeq):
     async def _cla_mux_modes(self) -> None:
         """Take the CLA mux from normal mode with fine-grain time on to its identifier mode.
 
+        Fine-grain time is off in the identifier mode: no document says that the
+        mode ignores it.
+
         The mux takes a mode only under its own identifier, so each mode is
         written once per identifier value, and the snapshot is read after each.
         """
@@ -648,7 +668,7 @@ class smc_dfd_cla_live_bus_test_seq(SmcCsrSeq):
         dbmid = cla_field(reg, "Dbmid")
         for mode, fine, label in (
             (DBM_MODE_NORMAL, 1, "fine"),
-            (DBM_MODE_IDENTIFIER, 1, "ident"),
+            (DBM_MODE_IDENTIFIER, 0, "ident"),
         ):
             for identity in range(1 << dbmid.width):
                 await self._write(
@@ -658,7 +678,6 @@ class smc_dfd_cla_live_bus_test_seq(SmcCsrSeq):
                 )
             await ClockCycles(cocotb.top.clk_smc_i, _SETTLE_CYCLES)
             self.mux_snapshots.append(await traced_bus(self, f"clamux_{label}"))
-        await cla_mux_normal(self, "clamux_back")
 
     async def _leave_node(self) -> None:
         op = await self._activating_op(0)
@@ -730,7 +749,12 @@ class smc_dfd_cla_live_bus_test_seq(SmcCsrSeq):
         )
 
     async def _toggle_mode(self) -> None:
-        """CDbgMuxSelLo in toggle mode under identifier 0, then 16 snapshots."""
+        """CDbgMuxSelLo in toggle mode under identifier 0, then 16 snapshots.
+
+        Node 0 pair 0 has to be activating, so that its snapshot follows the bus.
+        The gap before each read grows by one cycle, so that the reads do not all
+        fall a fixed even number of cycles apart.
+        """
         reg = cla_register("CDbgMuxSelLo")
         word = pack_fields(reg, {"Dbmmode": _DBM_MODE_TOGGLE, "Dbmid": 0})
         await self._write(reg, word, "toggle")
@@ -743,14 +767,28 @@ class smc_dfd_cla_live_bus_test_seq(SmcCsrSeq):
         mode = cla_field(reg, "Dbmmode")
         dbmid = cla_field(reg, "Dbmid")
         for index in range(_TOGGLE_SNAPSHOTS):
+            await ClockCycles(cocotb.top.clk_smc_i, _SETTLE_CYCLES + index)
             self.toggle_snapshots.append(await traced_bus(self, f"toggle_snap{index}"))
+        halves = [h for v in self.toggle_snapshots for h in (v & 0xFFFFFFFF, v >> 32)]
+        for index, value in enumerate(self.toggle_snapshots):
+            assert all(h in _TOGGLE_HALVES for h in (value & 0xFFFFFFFF, value >> 32)), (
+                f"toggle-mode snapshot {index} of node 0 pair 0 read 0x{value:016x}; each 32-bit "
+                f"half has to be 0 or all ones: dfd.adoc (Mux Programming), read as covering the "
+                f"CLA mux, whose ID is 0, alternates mode 3 between the ID pattern and its "
+                f"bitwise inverse"
+            )
+            self.value_checks += 1
         cocotb.log.info(
             "CHK-CLA-LIVE-TOGGLE-MODE: CDbgMuxSelLo rb Dbmmode=%d Dbmid=%d (0x%016x, every other "
-            "field 0); snapshots %s (observed, not compared; LINKED-ISSUE: what each Dbmmode "
-            "value drives on the mux lanes; what debug-bus value toggle mode produces)",
+            "field 0); each 32-bit half of %d snapshots read 0 or all ones, %d halves 0 and %d "
+            "all ones (counts logged: a mux held at one of the two values passes); snapshots %s; "
+            "dfd.adoc Mux Programming read as covering the CLA mux",
             (readback & mode.mask) >> mode.offset,
             (readback & dbmid.mask) >> dbmid.offset,
             readback,
+            len(self.toggle_snapshots),
+            halves.count(0),
+            halves.count(0xFFFFFFFF),
             " ".join(f"{v & 0xFFFFFFFF:08x}:{v >> 32:08x}" for v in self.toggle_snapshots),
         )
 
@@ -1140,8 +1178,8 @@ class smc_dfd_cla_live_bus_test_seq(SmcCsrSeq):
         self.value_checks += 2
         cocotb.log.info(
             "CHK-CLA-TOGGLE-TRACE-DATA: %d words, distinct=%d, toggles[31:0]=%s, head=%s; "
-            "captured with CDbgMuxSelLo=0x%x and Trdstformat=%d (observed, not compared: "
-            "LINKED-ISSUE: what debug-bus value toggle mode produces)",
+            "captured with CDbgMuxSelLo=0x%x and Trdstformat=%d (words logged, not compared: "
+            "the packet stream of dfd.adoc Trace RAM Format is not decoded here)",
             len(self.trace_words),
             distinct,
             ",".join(str(toggles[bit]) for bit in range(31, -1, -1)),
@@ -1239,18 +1277,33 @@ class smc_dfd_cla_live_bus_test_seq(SmcCsrSeq):
             f"the node 0 pair 0 snapshot read 0x{fine:016x} with the CLA mux in normal mode and "
             f"fine-grain time on, the word it read with it off; Finegraintime has to move the bus"
         )
-        self.value_checks += 1
+        assert fine != 0, (
+            "the node 0 pair 0 snapshot read 0 with the CLA mux in normal mode, so a 0 in "
+            "identifier mode would not show that the mode reached the bus"
+        )
+        assert ident == _CLA_MUX_ID_BUS, (
+            f"the node 0 pair 0 snapshot read 0x{ident:016x} with the CLA mux in identifier mode "
+            f"and Finegraintime clear, expected 0x{_CLA_MUX_ID_BUS:016x}: dfd.adoc (Mux "
+            f"Programming), read as covering the CLA mux, drives the mux ID, 0, on the first "
+            f"lane and 0 on the others"
+        )
+        self.value_checks += 3
         cocotb.log.info(
             "CHK-CLA-LIVE-MUXMODES: with the CLA mux in normal mode and Finegraintime set the "
-            "snapshot read 0x%016x, not the 0x%016x measured with it clear",
+            "snapshot read 0x%016x, not the 0x%016x measured with it clear; in identifier mode "
+            "with Finegraintime clear it read 0x%016x, the mux ID 0 on the first lane and 0 on "
+            "the others (dfd.adoc Mux Programming read as covering the CLA mux)",
             fine,
             self.states[1],
-        )
-        cocotb.log.info(
-            "OBS-CLA-LIVE-IDENT-MODE: with the CLA mux in identifier mode the snapshot read "
-            "0x%016x; no document gives the word, so it is not compared",
             ident,
         )
+        self._mark("EXISTING_LEGS")
+        await self._muxsel_fields()
+        self._mark("FIELD_WRITE")
+        await self._toggle_mode()
+        self._mark("TOGGLE")
+
+        await cla_mux_normal(self, "clamux_back")
         await self._leave_node()
         cocotb.log.info(
             "CHK-CLA-LIVE-NODE: each custom-action enable of node 0 pair 0 was set on its own "
@@ -1259,11 +1312,7 @@ class smc_dfd_cla_live_bus_test_seq(SmcCsrSeq):
             "moved to node %d",
             self.node_after_move,
         )
-        self._mark("EXISTING_LEGS")
-        await self._muxsel_fields()
-        self._mark("FIELD_WRITE")
-        await self._toggle_mode()
-        self._mark("TOGGLE")
+        self._mark("NODE_MOVE")
 
         restore = [cla_register(f"CDbgNode0Eap{e}") for e in range(_EAPS)]
         restore += [cla_register(f"CDbgClaCounter{i}Cfg") for i in range(_COUNTERS)]

@@ -170,8 +170,9 @@ def duplex_pattern(index: int, pass_index: int = DUPLEX_PASSES - 1) -> int:
     return 0x0DD0_0000 | (pass_index << 16) | (index << 8) | (0xFF ^ index)
 
 
-# SEP_IN accesses: one configuration read per inbound entry, 3 admit writes + config readback, scratch readback, scratch
-# restore + readback, 2 duplex seeds, 2 duplex readbacks, 4 duplex restores,
+# SEP_IN accesses: one configuration read per inbound entry, 3 admit writes +
+# config readback, scratch readback, scratch restore + readback, 2 duplex
+# seeds, 2 duplex readbacks, 4 duplex restores,
 # 3 restore writes + config readback, filter arm, two filter readbacks and
 # its restore, mailbox clock read, enable and readback, restore and readback,
 # 8 scratch restores after the backpressure groups, and the read-only mailbox
