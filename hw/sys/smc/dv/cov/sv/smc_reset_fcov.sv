@@ -630,11 +630,11 @@ module smc_reset_fcov #(
   wire [1:0] rb_cls = reg_class(rb_idx);
   wire [63:0] rb_value = reg_value(rb_idx, rb_addr_q, sep_rdata_i);
   wire rb_read = sep_r_last_acc && (rb_idx != RegNone);
-  // clk_rst.adoc, Reset Architecture: the cold reset clears both classes, the
+  // clk_rst.adoc, Reset Architecture: the cold reset clears every class, the
   // cool pin and the FLR cool reset clear the primary class, and the watchdog
-  // warm reset clears neither. The warm scratch register is on the warm reset
-  // (smc_misc_wrap, rst_warm_ni, TRM RTL Modules Reference), which every kind
-  // asserts (Primary and Warm Reset, rst_warm_n).
+  // warm reset clears neither. The same section: "rst_warm_smc_clk_no resets
+  // the warm scratch register" (scratch_cold_warm of misc_wrap.rdl). Every kind
+  // asserts the warm reset (Primary and Warm Reset, rst_warm_n).
   wire rb_cleared = (dom_kind_q == KindCold) || (rb_cls == ClsWarmScratch)
       || ((rb_cls == ClsPrimary) && ((dom_kind_q == KindCool) || (dom_kind_q == KindFlr)));
   wire [63:0] rb_reset = (rb_idx == 4'd1) ? ResetVectorReset : 64'd0;

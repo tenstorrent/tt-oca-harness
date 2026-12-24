@@ -21118,9 +21118,10 @@ leave the bench answering OKAY once the resets release.
   whenever primary is low, and a watchdog reset asserts warm with primary high (`clk_rst.adoc`,
   Primary and Warm Reset).
 * Warm scratch register: `misc_wrap.SCRATCH_COLD_WARM(0)`, programmed non-zero before each reset,
-  reads its RDL reset value 0 (`scratch.rdl`) after every kind. The warm reset resets it: port
-  `rst_warm_ni` of `smc_misc_wrap`, "resets the cold-and-warm scratch registers" (TRM, RTL Modules
-  Reference; that page is generated from the RTL port comments). Each kind asserts the warm reset
+  reads its RDL reset value 0 (`scratch.rdl`) after every kind. The warm reset resets it:
+  "`rst_warm_smc_clk_no` resets the warm scratch register" (`clk_rst.adoc`, Reset Architecture; the
+  figure of that section names the instance `u_smc_scratch_reg_cold_warm`, and `misc_wrap.rdl` has
+  one scratch bank with "warm" in its name, `scratch_cold_warm`). Each kind asserts the warm reset
   (`clk_rst.adoc`, table SMC reset sources and effects): the cool pin, "Filtered pin request feeds
   primary reset", the FLR sequence, "Reference-domain timed reset feeds primary reset", and the cold
   reset, "Filtered and extended cold reset feeds primary reset", through the primary reset, which is

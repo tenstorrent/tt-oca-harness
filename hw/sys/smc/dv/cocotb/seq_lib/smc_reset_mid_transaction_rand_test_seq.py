@@ -4,9 +4,7 @@
 
 Specs: hw/sys/smc/doc/clk_rst.adoc (Reset Architecture; Power-Good and Cold Reset; Primary and
 Warm Reset), hw/sys/smc/regs/blocks/reset_unit/reset_unit.rdl, cpu_ctrl/cpu_ctrl.rdl,
-misc_wrap/misc_wrap.rdl and scratch/scratch.rdl; the smc_misc_wrap page of the TRM RTL Modules
-Reference, which is generated from the RTL port comments (rst_warm_ni: "resets the cold-and-warm
-scratch registers").
+misc_wrap/misc_wrap.rdl and scratch/scratch.rdl.
 
 Six passes. The first four passes take the four reset kinds (cool pin, FLR, cold, SEP watchdog)
 in a drawn order and the last two draw a kind each, so every kind runs on every seed. Each pass
@@ -99,8 +97,9 @@ PASSES = 6
 # name -> (address, access bytes, field mask, RDL reset value, reset domain)
 # Domains per clk_rst.adoc Reset Architecture: "primary" is reset by the cool pin, the FLR cool
 # reset and the stable cold reset; "cold" only by the stable cold reset; neither by a warm reset.
-# "warm" is reset by the warm reset (smc_misc_wrap rst_warm_ni, RTL Modules Reference), which every
-# kind asserts: Primary and Warm Reset gives rst_warm_n = rst_primary_n AND rst_wdt_n AND
+# "warm" is reset by the warm reset: Reset Architecture says "`rst_warm_smc_clk_no` resets the warm
+# scratch register", its figure names the instance u_smc_scratch_reg_cold_warm, and misc_wrap.rdl
+# has one scratch bank with "warm" in its name, scratch_cold_warm. Every kind asserts it: Primary and Warm Reset gives rst_warm_n = rst_primary_n AND rst_wdt_n AND
 # fuse_reset_ni, with the cold, cool-pin and FLR resets as the terms of rst_primary_n and the SEP
 # watchdog as a term of rst_wdt_n.
 REGS = {
