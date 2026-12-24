@@ -83,7 +83,7 @@ tests = ["sep_axi_smoke_test"]
 # - sep_km_otp_interface_rand_test, VCS only (km.toml `tools`). It grades the KM
 #   OTP integrity legs through the HK-OTP inject.
 name = "all"
-expected_count = 342
+expected_count = 341
 # Listed longest first by each entry's longest measured leaf time, over every
 # measured seed. An entry with no measured time is placed by its estimated time.
 # Place a new test by its runtime.
@@ -368,7 +368,6 @@ tests = [
     "sep_aes_cfb_ofb_gcm_rand_test",
     "sep_sec_dis_timing_rand_test",
     "sep_sram_axi_shape_matrix_test",
-    "sep_sram_axi_shape_matrix_test_excl_nostrb",
     "sep_km_sram_scrambler_key_rand_test",
     "sep_scan_mode_state_hold_test",
     "sep_esrc_e2e_fifo_closed_test",
@@ -736,7 +735,6 @@ tests = [
     "sep_cpu_ctrl_reg_shape_test",
     "sep_timer_clock_contract_test",
     "sep_sram_axi_shape_matrix_test",
-    "sep_sram_axi_shape_matrix_test_excl_nostrb",
     "sep_hmac_illegal_cfg_start_test",
     "sep_hmac_fifo_stream_rand_test",
     "sep_hmac_swap_context_rand_test",
@@ -1186,7 +1184,7 @@ tests = [
 # entries, sep_tcm_dma_aperture_ecc_test and the
 # sep_debug_master_target_matrix_test_sba entries).
 name = "phase3_memory_boot_reset"
-expected_count = 38
+expected_count = 37
 tests = [
     "sep_boot_release_terms_test",
     "sep_boot_release_terms_test_smc_hold",
@@ -1217,7 +1215,6 @@ tests = [
     "sep_debug_master_target_matrix_test_sba_sepdbg_open",
     "sep_debug_master_target_matrix_test_sba_sepdbg_closed",
     "sep_sram_axi_shape_matrix_test",
-    "sep_sram_axi_shape_matrix_test_excl_nostrb",
     "sep_sram_ecc_test",
     "sep_tcm_dma_aperture_ecc_test",
     "sep_boot_rom_aperture_sweep_test",

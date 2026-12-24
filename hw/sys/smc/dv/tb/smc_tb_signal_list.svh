@@ -691,6 +691,9 @@
 `SMC_TB_OUT(logic [31:0], tb_efuse_readback)
 `SMC_TB_OUT(logic [15:0], tb_efuse_read_addr)
 `SMC_TB_OUT(logic [15:0], tb_efuse_program_addr)
+`SMC_TB_OUT(logic, tb_efuse_apb_psel)
+`SMC_TB_OUT(logic, tb_efuse_apb_penable)
+`SMC_TB_OUT(logic [31:0], tb_efuse_apb_paddr)
 // eFuse bank-model response stall knob (efuse_bank_reg.sv): while the enable reads 1 the bank
 // holds a read or write request back for the given number of clock cycles before it answers.
 `SMC_TB_IN(logic, tb_efuse_bank_stall_en)

@@ -13,8 +13,8 @@
 # function, standard padding (0x80, zeros, 64-bit big-endian bit length) and a
 # big-endian digest with state[i] MSB-first. `hashlib.sha256` over the SAME byte
 # stream yields the identical digest and is the core compression function here;
-# the class keeps the architecture.adoc word/byte framing, and the self-test
-# re-derives the digest with a fully manual FIPS-180-4 transform.
+# the class keeps the FIPS 180-4 word/byte framing, and the self-test re-derives
+# the digest with a fully manual FIPS-180-4 transform.
 # ----------------------------------------------------------------------------
 
 GF_POLY = 0x1B  # AES reduction polynomial
@@ -31,6 +31,10 @@ class EntropyBiwModel:
 
     Lane-to-word mapping:
         out[i] = (b[i] * b[i+4]) + b[i+8], packed with out[0] as word MSB.
+
+    No specification states these lane roles or this byte order:
+    ``architecture.adoc`` (Decorrelation and BIW Mixing) states only four
+    y = a*b + c instances over the AES field reducing 12 bytes to one word.
     """
 
     @staticmethod
@@ -115,8 +119,10 @@ class EntropySha256Model:
     (16 words -> 512-bit block -> 8 digest words).
 
     Each accumulated 32-bit word is serialized BIG-ENDIAN
-    (w>>24, w>>16, w>>8, w) into the SHA input stream. This matches the
-    architecture.adoc conditioner framing (word MSB first).
+    (w>>24, w>>16, w>>8, w) into the SHA input stream, so each stream word is
+    one SHA-256 message word: FIPS 180-4 section 3.1 (big-endian word
+    convention), section 5.1.1 (padding) and section 5.2.1 (a 512-bit block is
+    sixteen 32-bit words).
 
     SHA -> output-word framing: the 32-byte digest is grouped big-endian into
     8 words; digest[0..3] form word[0]. get_digest_words() returns the same

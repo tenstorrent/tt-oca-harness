@@ -58,8 +58,10 @@ FETCH_BEAT_BYTES = 8
 FETCH_RAM_SIZE = 1 << 20
 REGION_ADDR = 0x1000
 
-# The wrapper's error responders answer unmapped addresses with DECERR and
-# this read payload.
+# A register block answers SLVERR with SLVERR_RDATA past its registers. The
+# wrapper's address demux answers DECERR with DECERR_RDATA outside every
+# instance window.
+SLVERR_RDATA = 0
 DECERR_RDATA = 0xBADC_AB1E
 
 
@@ -268,6 +270,7 @@ __all__ = [
     "NUM_UARTS",
     "REG",
     "REGION_ADDR",
+    "SLVERR_RDATA",
     "WINDOW_BASES",
     "WINDOW_STRIDE",
     "UartWrapTb",

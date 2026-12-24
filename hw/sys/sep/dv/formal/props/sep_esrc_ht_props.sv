@@ -13,7 +13,7 @@
 //                                    literal 0s (hw/ip/entropy_source/rtl/entropy_health_test.sv:
 //                                    119-128,157,176,200); every fail output is ANDed with active_i
 //                                    (vendor/lowRISC/opentitan/upstream/hw/ip/entropy_src/rtl/
-//                                    entropy_src_repcnt_ht.sv:129,
+//                                    entropy_src_repcnt_ht.sv:137,
 //                                    entropy_src_adaptp_ht.sv:134-135,
 //                                    entropy_src_markov_ht.sv:164-165). The gate is
 //                                    combinational, so it holds for every flop state.
