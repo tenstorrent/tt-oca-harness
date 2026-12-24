@@ -30,9 +30,9 @@ from .smc_csr_seq_utils import SmcCsrSeq
 # control bus has a transaction in flight and for cg_hysteresis_i idle cycles after it. With
 # a hysteresis of 0 no idle cycle is owed. clk_rst.adoc bounds the stop from the other side:
 # the gate stops the clock once the port has been idle for the programmed hysteresis, so an
-# idle clock has to be off. The checks sample the condition and the clock after the same
-# clk_smc_i edge, so a condition that changes after edge T first shows on edge T+1: the 1 in
-# them is that sampling offset, not an allowance.
+# idle clock has to be off. The checks sample the condition and the clock at every clk_smc_i
+# edge. A condition sampled at edge T shows in the gated clock at edge T+1: the 1 in them is
+# that sampling offset, not an allowance.
 HYST = 0
 IDLE_OBSERVE = 16
 GATE_OFF_TIMEOUT_SMC = 256
