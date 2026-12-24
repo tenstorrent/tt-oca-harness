@@ -204,7 +204,7 @@ async def measure_gate_off_latency(
     """Cycles from now until gated clock samples 0 at an SMC rise (then stays 0 once).
 
     Returns the cycle index of the first gated-off sample (0 = already off on the
-    first rise). Raises on timeout. Used for card within-1-cycle idle gate-off.
+    first rise). Raises on timeout. Used for the idle gate-off checks.
     """
     gated = getattr(dut, gated_clk_name)
     for cyc in range(max_smc):
