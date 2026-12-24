@@ -90,11 +90,11 @@ and the two halves may differ. No document places a read against the cycle the
 mux is in, so the halves of each value are counted and logged. That both values
 appear is required of the trace below, which does not depend on a read's cycle.
 
-The CLA mux is put back in normal mode. Node 0's other three pairs then select the first match event under a
-relation the match phase measured activating on it, with the bus left in the
-state that event follows, and all four pairs of node 0 name destination 1,
-so the chain moves to node 1 with node 0's pairs still holding, and pairs
-whose relation holds sit on a node that is not current.
+The CLA mux is put back in normal mode. Node 0's other three pairs then select
+the first match event under a relation the match phase measured activating on
+it, with the bus left in the state that event follows, and all four pairs of
+node 0 name destination 1, so the chain moves to node 1 with node 0's pairs
+still holding, and pairs whose relation holds sit on a node that is not current.
 
 With every CLA register back at its reset, the toggle-mode bus is then traced
 uncompressed into the trace sink over the whole 16 KiB the eight trace RAMs
@@ -122,7 +122,11 @@ hold (``hw/sys/smc/doc/dfd.adoc``):
   word of all ones: ``dfd.adoc`` (Trace RAM Format) stores every byte of every
   sampled cycle in format 0, as eight consecutive bytes of the stream, and eight
   bytes always cover one whole 4-byte word, while toggle mode alternates every
-  cycle between 0 and all ones. The packet stream itself is not decoded;
+  cycle between 0 and all ones. The same section lets a packet be lost when the
+  RAM cannot take it, so the compare assumes that lost packets do not always
+  remove the same one of the two values. One word covers at most four of the
+  eight bus bytes, so lanes that stay at one value while others toggle also
+  pass. The packet stream itself is not decoded;
 * ``CDbgMuxSelLo``, ``Trdstcontrol``, ``Trdstramcontrol`` and the sink
   pointers are put back at their reset and read back.
 """
