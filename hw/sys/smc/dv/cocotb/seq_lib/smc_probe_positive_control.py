@@ -540,7 +540,7 @@ _PAD_BUS_BOUND_CYCLES = 128
 def _pad_vec(dut, name: str) -> int:
     """Read a wide pad-bus vector, resolving X/Z bits to 0 (positions kept).
 
-    Same reader as ``smc_gpio_agent`` and ``smc_gpio_output_driveback_test_seq``:
+    Same reader as ``smc_gpio_output_driveback_test_seq``:
     VCS leaves undriven upper pad bits at X while Verilator zero-inits them, and
     every use here isolates GPIO wrap 0 by a single-bit delta, so an undriven X
     bit reading 0 is harmless. A *driven* bit that is X also reads 0, which makes
