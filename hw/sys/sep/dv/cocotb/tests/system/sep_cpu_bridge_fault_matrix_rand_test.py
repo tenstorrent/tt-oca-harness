@@ -266,10 +266,13 @@ per-clock compare through the leg.
                   writes to each of ``WDOG_BARK_THOLD``, ``WDOG_BITE_THOLD``,
                   ``WKUP_THOLD_HI`` and ``WKUP_THOLD_LO``, one drawn ID per
                   register, all answer OKAY after the release; with RREADY held
-                  low, as many reads answer OKAY with the last value written to
-                  their register (IHI 0022 Issue E, A3.2.1: a source holds VALID
-                  until READY; A6, transaction ordering: accesses with one ID to
-                  one address take effect and respond in issue order).
+                  low, as many reads, each ID moving to another register on
+                  every read, answer OKAY with the last value written to their
+                  register, and the four values differ (IHI 0022 Issue E,
+                  A3.2.1: a source holds VALID until READY; A6, transaction
+                  ordering: accesses with one ID to one address take effect in
+                  issue order, and the read data of one ID returns in issue
+                  order).
                   The four registers are then written back to their RDL reset
                   and read back. Control ``CTRL-WDT-MAXI-HOLD``: responses
                   wait with READY low for at least half of ``WDT_HOLD_QUEUE``
@@ -2251,6 +2254,8 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
                 self.latched = exp
                 self.ras_chk.info("RAS-PERIPH_BUS_ERR-RACE", block=b, level_after=self.ras.level(b))
                 self.ras.resume((b,))
+                # The status read ends the suspension of ``b``.
+                await self._periph()
                 return
             st = await self._periph()
             # The race outcome of ``b`` in a trial without a coincidence depends on
@@ -2409,7 +2414,8 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             "expect=rdata==pre,readback==wdata,nresp=OKAY"
         )
         self.logger.info(
-            "INFO-WDT-MAXI-EXCL-RESP LOG seed=%d %s rresp=%s bresp=%s",
+            "INFO-WDT-MAXI-EXCL-RESP LOG seed=%d %s rresp=%s bresp=%s "
+            "reason=no_spec_sentence_states_exclusive_support",
             self.c.seed,
             tag,
             RESP_NAME.get(rresp, rresp),
@@ -2484,12 +2490,14 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         chk = "CHK-WDT-MAXI-HOLD"
         width = len(cocotb.top.m_axi_awid)
         ids = dict(zip(WDT_HOLD_REGS, rng.sample(range(1 << width), len(WDT_HOLD_REGS))))
-        writes = [
-            (r, ids[r], rng.randrange(1, WDT_TIMER.mask32(r) + 1))
-            for _ in range(WDT_HOLD_PER_REG)
-            for r in WDT_HOLD_REGS
-        ]
-        final = {r: v for r, _, v in writes}
+        writes, final = [], {}
+        for _ in range(WDT_HOLD_PER_REG):
+            for r in WDT_HOLD_REGS:
+                v = rng.randrange(1, WDT_TIMER.mask32(r) + 1)
+                while v in final.values():
+                    v = rng.randrange(1, WDT_TIMER.mask32(r) + 1)
+                writes.append((r, ids[r], v))
+                final[r] = v
         self.logger.info(
             "INFO-DRAW wdt_maxi_hold ids=%s final=%s",
             ids,
@@ -2499,7 +2507,14 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         hold = SepAxiReadyHold(self, "m_axi")
         try:
             wr = await self._wdt_held(mon, hold, "b", writes)
-            reads = [(r, ids[r], final[r]) for _ in range(WDT_HOLD_PER_REG) for r in WDT_HOLD_REGS]
+            # Consecutive reads of one ID go to different registers, whose values
+            # differ, so read data returned out of order within the ID miscompares.
+            regs = WDT_HOLD_REGS
+            reads = [
+                (r, ids[regs[(k + n) % len(regs)]], final[r])
+                for n in range(WDT_HOLD_PER_REG)
+                for k, r in enumerate(regs)
+            ]
             rd = await self._wdt_held(mon, hold, "r", reads)
         finally:
             hold.release_all()
