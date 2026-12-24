@@ -17,9 +17,9 @@ ports) may change in any release; the notes list what an adopter must change.
   selects only one 32-bit register. These bridges answered it with SLVERR,
   set the block bit of `PERIPH_BUS_ERR_STATUS` or
   `DMA_BUS_ERR_STATUS.reg_path_err`, and raised the bus-error interrupt (#4426).
-- Vendored caliptra-rtl pins caliptra-rtl-fork `7c579296` for both the
-  key-vault subset and the i3c-core copy, and both `patches/` directories are
-  empty. The key-vault subset takes upstream `dd8d8a0f`: `kv_fsm` uses a
+- Vendored caliptra-rtl pins caliptra-rtl-fork `main` at `d5105c61` for both
+  the key-vault subset and the i3c-core copy, and both `patches/` directories
+  are empty. The key-vault subset takes upstream `dd8d8a0f`: `kv_fsm` uses a
   sparse state encoding, and an invalid encoding parks it in an error state
   that only reset leaves, with the Adams Bridge key-vault status reporting
   `ERROR` = `0x04`. It also takes upstream #1388 and #1402: a key-vault error
