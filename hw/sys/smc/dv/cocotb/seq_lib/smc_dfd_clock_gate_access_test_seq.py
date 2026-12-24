@@ -12,10 +12,14 @@ Three sentences are graded:
 * `dfx_ctrl_status.rdl` `DEBUG_CTRL.cg_en`: "1 stops the clock to the debug-bus
   muxes and the CLA unless force_clk_en is 1; 0 lets it run. ... While the
   clock is stopped, CLA and DST register accesses complete with an error and
-  reads return 0xBADCAB1E." With `cg_en` 1 and `force_clk_en` 0 a read of the
-  CLA `Scratch` register and of the DST `Trdstimpl` register answer an error
-  response carrying 0xBADCAB1E in every 32-bit lane, and a write of `Scratch`
-  answers an error and leaves the word; with `force_clk_en` 1, and again with
+  reads return 0xBADCAB1E." `CHANGELOG.md` names the error: DFD register accesses
+  with the clock stopped "now get SLVERR". With `cg_en` 1 and `force_clk_en` 0 a
+  read of the CLA `Scratch` register and of the DST `Trdstimpl` register answer
+  SLVERR with 0xBADCAB1E, and a write of `Scratch` answers SLVERR and leaves
+  the word. `Scratch` is 64 bits wide, and its read must carry the word in each
+  32-bit half. That rests on two sentences together: the one above, and
+  `fabric.adoc` on the CLA register window, which "has a 32-bit data bus", so "a
+  64-bit access is two 32-bit accesses". With `force_clk_en` 1, and again with
   `cg_en` 0, the same accesses answer OKAY and the word written.
 * `DEBUG_CTRL.force_clk_en`: "1 keeps the DFD clock running whatever the value
   of cg_en", together with "0 lets it run" above: with `DEBUG_CTRL` at 0 the
@@ -50,9 +54,10 @@ CHK_GATED = "CHK-DFD-CG-EN-GATED-ACCESS"
 CHK_UNFORCED = "CHK-DFD-CLOCK-RUNS-UNFORCED"
 CHK_ENABLE = "CHK-CLA-ENABLE-CLA-GATES"
 
-# dfx_ctrl_status.rdl DEBUG_CTRL.cg_en: the word every gated read returns.
+# dfx_ctrl_status.rdl DEBUG_CTRL.cg_en: the word every gated read returns. The
+# bus of the window is 32 bits wide (fabric.adoc), so each 32-bit half carries it.
 _GATED_WORD = 0xBADCAB1E
-_LANE = 0xFFFF_FFFF
+_GATED_WORD_BYTES = 4
 _SLVERR = 2
 _PATTERNS = (0x5A5A_0000_1234_ABCD, 0xA5A5_FFFF_0F0F_3C3C, 0x0123_4567_89AB_CDEF)
 # Bounded polls of the hardware-driven timestamp and of the status bit.
@@ -105,17 +110,16 @@ class smc_dfd_clock_gate_access_test_seq(SmcDfdClaActionSeq):
         self.responses.append(f"{label}={_RESP.get(item.resp_code)}")
         return item
 
-    def _lanes(self, word: int, width_bytes: int) -> list[int]:
-        return [(word >> (32 * i)) & _LANE for i in range(width_bytes // 4)]
-
     async def _gated_read(self, reg, label: str) -> None:
         item = await self._access(SmcSysAxiOp.READ, reg, label)
-        lanes = self._lanes(item.rdata, reg.width_bytes)
-        assert item.resp_code == _SLVERR and all(lane == _GATED_WORD for lane in lanes), (
+        want = 0
+        for offset in range(0, reg.width_bytes, _GATED_WORD_BYTES):
+            want |= _GATED_WORD << (8 * offset)
+        assert item.resp_code == _SLVERR and item.rdata == want, (
             f"{CHK_GATED} FAIL: {reg.path} @ 0x{reg.addr:08x} read with cg_en 1 and "
             f"force_clk_en 0 answers {_RESP.get(item.resp_code)} with "
-            f"0x{item.rdata:0{reg.width_bytes * 2}x}, want SLVERR with 0x{_GATED_WORD:08x} in "
-            f"every 32-bit lane"
+            f"0x{item.rdata:0{reg.width_bytes * 2}x}, want SLVERR with "
+            f"0x{want:0{reg.width_bytes * 2}x}"
         )
         self.value_checks += 1
 
@@ -212,8 +216,8 @@ class smc_dfd_clock_gate_access_test_seq(SmcDfdClaActionSeq):
         await self._okay_write(scratch, 0, "reopened_clear")
         cocotb.log.info(
             "%s: with cg_en 1 and force_clk_en 0 the CLA Scratch and DST Trdstimpl reads "
-            "answered SLVERR with 0x%08x in every lane and the Scratch write answered SLVERR "
-            "and left 0x%016x in place; with force_clk_en 1 the reads answered OKAY with the "
+            "answered SLVERR with 0x%08x in every 32-bit half and the Scratch write answered "
+            "SLVERR and left 0x%016x in place; with force_clk_en 1 the reads answered OKAY with the "
             "held words and a write of 0x%016x read back; with cg_en 0 the read answered OKAY "
             "with that word (%s)",
             CHK_GATED,

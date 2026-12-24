@@ -15,9 +15,10 @@ the JTAG port so the three managers are held to the same fabric behaviour:
 * The GPIO0 ACCESS_FILTER armed over SEP_IN with a privileged write. SEP_IN
   passes the AxPROT its initiator drives (``hw/sys/smc/doc/fabric.adoc``,
   "Initiator Protection Bits"), so an unprivileged SEP_IN write and read of the
-  same register are refused: the read with DECERR and the error-slave signature
-  (``doc/programmer/src/smc-programming.adoc``, "Configuring Access Filtering"),
-  the write with an error response whose code is reported, and a privileged
+  same register are refused: the read with DECERR
+  (``hw/ip/gpio/doc/architecture.adoc``, "Register Access Filtering") and without
+  the armed register word, the error responder's own word being logged because no
+  document gives it, the write with an error response whose code is reported, and a privileged
   readback shows the refused write took no effect. The JTAG-to-AXI bridge is an
   SMC initiator, which the input fabric gives AxPROT ``0x1`` whatever the bridge
   drives (same section, table "AxPROT of the SMC initiators"), and the filter's
@@ -251,10 +252,14 @@ class smc_jtag_axi_shape_test_seq(SmcCsrSeq):
         self.denied_write_resp = await self.csr_write_expect_error(
             "GPIO0_FILTER_UNPRIV_WR", GPIO0_FILTER, FILTER_RESET, prot=PROT_UNPRIV
         )
-        denied_rd = await self.csr_read_err_signature(
-            "GPIO0_FILTER_UNPRIV_RD", GPIO0_FILTER, prot=PROT_UNPRIV, resp=AXI_RESP_DECERR
+        denied_rd = await self.csr_read_expect_error(
+            "GPIO0_FILTER_UNPRIV_RD", GPIO0_FILTER, resp=AXI_RESP_DECERR, prot=PROT_UNPRIV
         )
         self.denied_read_data = denied_rd & 0xFFFF_FFFF
+        assert self.denied_read_data != FILTER_LOCK, (
+            f"the refused unprivileged SEP_IN read returned the armed register word "
+            f"0x{self.denied_read_data:08x}"
+        )
         # The refused write carried the disarm value; the filter must still be armed.
         await self.csr_read(
             "GPIO0_FILTER_STILL_LOCKED", GPIO0_FILTER, expected=FILTER_LOCK, prot=ARPROT_PRIV
@@ -348,14 +353,18 @@ class smc_jtag_axi_shape_test_seq(SmcCsrSeq):
             "CHK-JTAG-AXI-ERRORS: JTAG read and write of the unmapped page "
             "0x%08x answered %s and %s; with GPIO0 ACCESS_FILTER armed, the unprivileged "
             "SEP_IN write was refused with %s and took no effect, the unprivileged SEP_IN read "
-            "answered DECERR with 0x%08x, and the JTAG read (AxPROT 0x1 from the input "
+            "answered DECERR without the armed word, and the JTAG read (AxPROT 0x1 from the input "
             "fabric) answered OKAY with 0x%08x and the JTAG write restored the filter; the "
             "read of the empty inbound mailbox answered %s",
             UNIMPLEMENTED_ADDR,
             _RESP_NAME.get(self.unimplemented_resp, str(self.unimplemented_resp)),
             _RESP_NAME.get(self.unimplemented_write_resp, str(self.unimplemented_write_resp)),
             _RESP_NAME.get(self.denied_write_resp, str(self.denied_write_resp)),
-            self.denied_read_data,
             self.jtag_filter_read,
             _RESP_NAME.get(self.empty_mailbox_resp, str(self.empty_mailbox_resp)),
+        )
+        cocotb.log.info(
+            "OBS-JTAG-AXI-DENIED-RDATA: the refused SEP_IN read carried 0x%08x; no document "
+            "gives the word, so it is not compared",
+            self.denied_read_data,
         )
