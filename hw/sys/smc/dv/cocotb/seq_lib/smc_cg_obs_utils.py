@@ -194,6 +194,67 @@ async def count_enabled_triple_at_smc_rise(
     return hits_a, hits_b, hits_c
 
 
+def gated_clock_errors(samples: list[tuple[int, int]], hyst: int) -> list[str]:
+    """Compare a gated clock with its run condition at every clk_smc_i rise.
+
+    ``samples`` holds one ``(busy, edge)`` pair per rise: the activity input of the gate sampled
+    at the rise, and 1 when the gated clock rose with it. The recording starts with the clock
+    stopped. The clock runs while there is activity and for ``hyst`` idle cycles after it, so an
+    edge is due at every busy rise and at the first ``hyst`` idle rises, and at no other rise.
+    Returns one entry per rise that differs.
+    """
+    errors: list[str] = []
+    idle = hyst
+    for index, (busy, edge) in enumerate(samples):
+        idle = 0 if busy else idle + 1
+        due = idle <= hyst
+        if bool(edge) != due:
+            where = "busy" if busy else f"idle rise {idle}"
+            errors.append(f"{'missing' if due else 'extra'} edge at sample {index} ({where})")
+    return errors
+
+
+class GatedClockMeter:
+    """Record ``(busy, edge)`` of a gated clock at every clk_smc_i rise.
+
+    A gated edge falls on the same time as its clk_smc_i rise and the two tasks wake in no fixed
+    order, so an edge is matched to its rise by time.
+    """
+
+    def __init__(self, dut, gated_clk_name: str, busy_name: str) -> None:
+        self._dut = dut
+        self._gated = getattr(dut, gated_clk_name)
+        self._busy_name = busy_name
+        self._rises: list[tuple[int, int]] = []
+        self._edges: set[int] = set()
+        self._tasks = [cocotb.start_soon(self._sample_busy()), cocotb.start_soon(self._watch())]
+
+    async def _sample_busy(self) -> None:
+        while True:
+            await RisingEdge(self._dut.clk_smc_i)
+            self._rises.append((get_sim_time("step"), sample_bit(self._dut, self._busy_name)))
+
+    async def _watch(self) -> None:
+        while True:
+            await RisingEdge(self._gated)
+            self._edges.add(get_sim_time("step"))
+
+    def samples(self) -> list[tuple[int, int]]:
+        """Every complete rise so far; the newest is left out, its edge may not be recorded yet."""
+        return [(busy, int(time in self._edges)) for time, busy in self._rises[:-1]]
+
+    def stop(self) -> list[tuple[int, int]]:
+        for task in self._tasks:
+            task.cancel()
+        return self.samples()
+
+
+def idle_tail(samples: list[tuple[int, int]]) -> list[int]:
+    """The edge flags of the rises after the last busy one; empty when busy was never seen."""
+    last_busy = max((i for i, (busy, _) in enumerate(samples) if busy), default=len(samples))
+    return [edge for _, edge in samples[last_busy + 1 :]]
+
+
 async def measure_gate_off_latency(
     dut,
     gated_clk_name: str,

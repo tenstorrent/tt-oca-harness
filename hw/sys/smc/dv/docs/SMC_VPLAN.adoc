@@ -21828,7 +21828,7 @@ Drive `smc_clk_multi_window_test_seq`. Each checker below is a named compare the
 |===
 |Checker |Description
 |`CHK-DMA-PAYLOAD-GOLDEN` |The DMA destination read back over JTAG-AXI equals the predicted payload for every repetition, as a scoreboard memory-model CHECK compare
-|`CHK-HYST-WINDOW` |In each of the eight windows the gated DMA clock runs for exactly the programmed number of `clk_smc_i` cycles after the activity ends and stays stopped for the observation window, and over all windows ordered by programmed hysteresis each measured delay is longer than the one before it. Fails on a clock that stops one cycle early or late, or never
+|`CHK-HYST-WINDOW` |In each of the eight windows the gated DMA clock has an edge at each of the programmed number of idle `clk_smc_i` cycles after the activity ends, at every rise with activity, and at no other rise, and over all windows ordered by programmed hysteresis each measured delay is longer than the one before it. Every edge is counted. Fails on a clock that stops one cycle early or late, or never, or that skips cycles in the countdown
 |`CHK-NONVAC` |Non-vacuity count in `smc_clk_multi_window_test_seq.py`
 |`CHK-TIMEOUT-PATHS` |Named compare in `smc_clk_multi_window_test_seq.py`; the run fails if it mismatches
 |===
