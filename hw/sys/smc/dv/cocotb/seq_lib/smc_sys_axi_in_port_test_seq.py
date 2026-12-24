@@ -26,9 +26,14 @@ reads back the write targets and each read carries the value SEP_IN seeded, so a
 filter that blocked one direction while the other was in flight, or crossed the
 two decisions, fails on the response and on the data.
 
-The pre-admit SYS_IN read is issued with the error response tolerated and its
-response is reported, not asserted: the specification leaves the reset state
-of the sixteen inbound entries to the chiplet integration. No inbound port is
+Before entry 0 is programmed, SEP_IN reads the configuration word of all
+sixteen inbound entries and each must have ``entry_enabled`` 0. The Programmer's
+Guide (``doc/programmer/src/sep-smc-common.adoc``, "SEP & SMC AXI Filter
+Instances") lists unmatched SMC inbound traffic as blocked with no bypass, and
+the filter specification (Blocked Transactions) terminates a blocked
+transaction with ``DECERR``, so a SYS_IN read issued in that state must answer
+``DECERR``. The read back of the entries comes first because ``fabric.adoc``
+leaves the default filter configuration to the chiplet type. No inbound port is
 tied off in this bench (SEP_IN, SYS_IN and JTAG all carry agents), so this
 bench produces no "unused port tied idle" evidence.
 
@@ -54,6 +59,7 @@ from ._one_shot import _OneShot
 from .smc_addr_map import smc_addr, smc_indexed_addr
 from .smc_axi_port_watch import SmcAxiPortWatch
 from .smc_csr_seq_utils import SmcCsrSeq
+from .smc_filter_lock_window_test_seq import ENTRY_ENABLED
 from .smc_jtag_axi_shape_test_seq import (
     ARPROT_PRIV,
     AWPROT_PRIV,
@@ -94,6 +100,7 @@ def scratch_cold(index: int) -> int:
 
 VERSION_LO = smc_addr("SMC_TOP_SMC_MISC_WRAP_CHIP_CONFIG_VERSION_LO_BASE_ADDR")
 SCRATCH_COLD_0 = scratch_cold(0)
+INBOUND_ENTRIES = smc_addr("SMC_TOP_SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_FILTER_CONFIG_NUM")
 INBOUND_PASS_ALL_END = 0x00FF_FFFF_FFFF_FFFF
 SCRATCH_PATTERN = 0x5A5A_C0DE
 AXI_RESP_DECERR = 3
@@ -163,13 +170,13 @@ def duplex_pattern(index: int, pass_index: int = DUPLEX_PASSES - 1) -> int:
     return 0x0DD0_0000 | (pass_index << 16) | (index << 8) | (0xFF ^ index)
 
 
-# SEP_IN accesses: 3 admit writes + config readback, scratch readback, scratch
+# SEP_IN accesses: one configuration read per inbound entry, 3 admit writes + config readback, scratch readback, scratch
 # restore + readback, 2 duplex seeds, 2 duplex readbacks, 4 duplex restores,
 # 3 restore writes + config readback, filter arm, two filter readbacks and
 # its restore, mailbox clock read, enable and readback, restore and readback,
 # 8 scratch restores after the backpressure groups, and the read-only mailbox
 # leg.
-EXPECTED_SEP_ACCESSES = 36 + SLVERR_RO_SEP_ACCESSES
+EXPECTED_SEP_ACCESSES = INBOUND_ENTRIES + 36 + SLVERR_RO_SEP_ACCESSES
 # SYS_IN accesses the scoreboard must have completed: pre-admit read,
 # VERSION_LO read, scratch write, scratch read, the concurrent group, two
 # burst writes with their two burst reads, the unimplemented-region read and
@@ -412,10 +419,28 @@ class smc_sys_axi_in_port_test_seq(SmcCsrSeq):
         watch = _DuplexWatch(cocotb.top)
         watcher = cocotb.start_soon(watch.run())
 
+        # With no inbound entry enabled nothing can match, and unmatched SMC
+        # inbound traffic is blocked, which the initiator sees as DECERR.
+        for entry in range(INBOUND_ENTRIES):
+            config = await self.csr_read(
+                f"INBOUND{entry}_CONFIG_IDLE",
+                smc_indexed_addr(
+                    "SMC_TOP_SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_FILTER_CONFIG_BASE_ADDR",
+                    entry,
+                ),
+                length=8,
+            )
+            assert not config & ENTRY_ENABLED, (
+                f"inbound filter entry {entry} is enabled before the test programs it: 0x{config:x}"
+            )
         pre = await self._sys_in(
             "PRE_ADMIT_VERSION_LO", SmcSysAxiOp.READ, VERSION_LO, allow_error=True
         )
         self.pre_admit_resp = pre.resp_code
+        assert pre.resp_code == AXI_RESP_DECERR, (
+            f"sys_axi_in read with no inbound entry enabled answered "
+            f"{_RESP_NAME.get(pre.resp_code, pre.resp_code)}, expected DECERR"
+        )
 
         await self.csr_write("INBOUND0_START_PASS_ALL", INBOUND0_START, 0, length=8)
         await self.csr_write("INBOUND0_END_PASS_ALL", INBOUND0_END, INBOUND_PASS_ALL_END, length=8)
@@ -499,10 +524,10 @@ class smc_sys_axi_in_port_test_seq(SmcCsrSeq):
         # The GPIO access filter refuses an unprivileged sys_axi_in access the
         # way it refuses one from SEP_IN. hw/ip/gpio/doc/architecture.adoc
         # (Register Access Filtering): "A mismatch is sent to an error responder
-        # and completes with DECERR". The read is held to that code and to not
-        # carrying the armed register word, which only the register returns; the
-        # responder's own word is not stated and is logged. The write is held to
-        # an error response, and the armed filter is unchanged afterwards.
+        # and completes with DECERR". The write and the read are held to that
+        # code, and the read to not carrying the armed register word, which only
+        # the register returns; the responder's own word is not stated and is
+        # logged. The armed filter is unchanged afterwards.
         if monitor is not None:
             monitor.expected_decerr_addrs.add(GPIO0_FILTER)
         await self.csr_write("GPIO0_FILTER_LOCK", GPIO0_FILTER, FILTER_LOCK, prot=AWPROT_PRIV)
@@ -514,9 +539,9 @@ class smc_sys_axi_in_port_test_seq(SmcCsrSeq):
             allow_error=True,
         )
         self.denied_write_resp = denied_wr.resp_code
-        assert denied_wr.resp_code is not None and denied_wr.resp_code > 1, (
+        assert denied_wr.resp_code == AXI_RESP_DECERR, (
             f"unprivileged sys_axi_in write to the armed filter answered "
-            f"{_RESP_NAME.get(denied_wr.resp_code, denied_wr.resp_code)}, expected an error"
+            f"{_RESP_NAME.get(denied_wr.resp_code, denied_wr.resp_code)}, expected DECERR"
         )
         denied_rd = await self._sys_in(
             "FILTER_DENIED_RD", SmcSysAxiOp.READ, GPIO0_FILTER, allow_error=True
@@ -647,12 +672,10 @@ class smc_sys_axi_in_port_test_seq(SmcCsrSeq):
         )
         cocotb.log.info(
             "CHK-SYS-AXI-IN-READ: after inbound entry 0 admitted [0, 0x%x], a sys_axi_in read of "
-            "CHIP_CONFIG.VERSION_LO returned 0x%08x == generated reset 0x%x (pre-admit read of the "
-            "same address answered %s, reported not asserted)",
+            "CHIP_CONFIG.VERSION_LO returned 0x%08x == generated reset 0x%x",
             INBOUND_PASS_ALL_END,
             self.sys_read_word,
             CHIP_CONFIG_VERSION_LO_REG_DEFAULT,
-            _RESP_NAME.get(self.pre_admit_resp, str(self.pre_admit_resp)),
         )
         cocotb.log.info(
             "CHK-SYS-AXI-IN-WRITE: sys_axi_in wrote 0x%08x to SCRATCH_COLD_0; SEP_IN read it back "
@@ -677,11 +700,15 @@ class smc_sys_axi_in_port_test_seq(SmcCsrSeq):
             "carries an agent, none is tied to zero"
         )
         cocotb.log.info(
-            "CHK-SYS-AXI-IN-ERRORS: sys_axi_in write to the unmapped page "
+            "CHK-SYS-AXI-IN-ERRORS: with entry_enabled 0 in all %d inbound entries a sys_axi_in "
+            "read of 0x%08x answered %s; sys_axi_in write to the unmapped page "
             "0x%08x answered %s; with GPIO0 ACCESS_FILTER armed, the unprivileged sys_axi_in "
             "write was refused with %s and took no effect, the unprivileged read answered "
             "DECERR without the armed register word, and the read of the empty inbound mailbox "
             "answered %s",
+            INBOUND_ENTRIES,
+            VERSION_LO,
+            _RESP_NAME.get(self.pre_admit_resp, str(self.pre_admit_resp)),
             UNIMPLEMENTED_ADDR,
             _RESP_NAME.get(self.unimplemented_write_resp, str(self.unimplemented_write_resp)),
             _RESP_NAME.get(self.denied_write_resp, str(self.denied_write_resp)),
