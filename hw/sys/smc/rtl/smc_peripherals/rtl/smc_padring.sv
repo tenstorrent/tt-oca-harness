@@ -231,7 +231,7 @@ module smc_padring #(
   // Each GPIO interface owns the addresses up to the next one, and the interrupt summary
   // owns the window its registers decode; every other address answers DECERR with read data
   // 0xBADCAB1E.
-  localparam int unsigned SummaryRange  = smc_pkg::NumGpioWraps;
+  localparam int unsigned SummaryRange = smc_pkg::NumGpioWraps;
   localparam int unsigned NumIntfRanges = smc_pkg::NumGpioWraps + 1;
 
   typedef logic [gpio_pkg::AddrWidth-1:0] intf_range_addr_t[NumIntfRanges];
