@@ -132,6 +132,12 @@ Checkers:
                SEP_STATUS and SEP_IRQ_STATUS stay at the empty golden
                (km_mailbox_sep.rdl SEP_WRITE_DATA: a write with some strobes
                set pushes nothing and returns SLVERR)
+  CHK-MBX-SUBWORD      with both FIFOs empty, a byte write at SEP_WRITE_DATA+1 and
+                       +3 and a halfword write at +2 each answer SLVERR and
+                       push no word: STATUS and IRQ_STATUS stay at the empty
+                       golden (``hw/ip/key_manager/doc/architecture.adoc:234-236``:
+                       a write with some strobes set pushes nothing and returns
+                       SLVERR; ``km_mailbox_sep.rdl:30``).
   CHK-MBX-SUBWORD-FILL with both FIFOs empty, a 1-byte write of 0x00 to byte
                +1 of a register (+3 of SEP_STATUS) carries a fill on the
                register's unstrobed bytes and 0 on every other unstrobed lane.
@@ -264,8 +270,8 @@ Logged only: which of OKAY and SLVERR the SEP_READ_DATA write answers
 (INFO-MBX-RDATA-WR), the
 read data of the held empty reads (INFO-MBX-BP-RD), and every sub-word or
 unaligned access to SEP_WRITE_DATA+1..3 and SEP_READ_DATA+1..3 with its
-response, data and the STATUS it leaves (OBS-MBX-SUBWORD). No register text
-states the result of a sub-word mailbox access; it is an open spec question.
+response, data and the STATUS it leaves (INFO-MBX-SUBWORD; CHK-MBX-SUBWORD
+grades the writes). No register text states the result of a sub-word read.
 
 Randomization: the run seed selects the 16 inbound fill words and the
 overflow word, which differs from every fill word. A separate salted stream of the same seed selects the armed
@@ -561,6 +567,7 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             "CHK-MBX-BP-REG",
             "CHK-MBX-RDATA-WR",
             "CHK-MBX-WSTRB",
+            "CHK-MBX-SUBWORD",
             "CHK-MBX-SUBWORD-FILL",
             "CHK-KMBOX-UNSTROBED-LANE",
             "CHK-KMBOX-FLUSH-B2B",
@@ -602,7 +609,7 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
         if shard != 2:
             await self._chk_rdata_wr(cfg)
             await self._chk_wstrb()
-            await self._obs_subword(cfg)
+            await self._chk_subword(cfg)
             await self._chk_subword_fill(cfg)
             async with self.bp.m_axi_window():
                 await self._chk_unstrobed_lane(cfg)
@@ -1293,10 +1300,11 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             "push, no sticky"
         )
 
-    async def _obs_subword(self, cfg: SepKmMboxProtoCfg) -> None:
-        # No register text states the result of a sub-word or unaligned access to
-        # SEP_WRITE_DATA or SEP_READ_DATA (spec question). Each access is logged
-        # with the STATUS it leaves; nothing is graded.
+    async def _chk_subword(self, cfg: SepKmMboxProtoCfg) -> None:
+        # Pre-state from _chk_wstrb: both FIFOs empty, both stickies clear. The
+        # writes come first in _SUBWORD. No register text states the result of a
+        # sub-word read of SEP_READ_DATA, so the reads are logged only.
+        writes = []
         mon = self.env.axi_monitor
         for (reg, off, nbytes, is_wr), val in zip(_SUBWORD, cfg.subword, strict=True):
             mon.arm_expected_decerr(1)
@@ -1307,8 +1315,8 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             status = await self.mb.read_status()
             irq = await self.mb.read_irq_status()
             self.logger.info(
-                "OBS-MBX-SUBWORD %s %s+%d bytes=%d data=0x%x resp=%d rdata=0x%x "
-                "STATUS=0x%08x IRQ_STATUS=0x%08x head=0x%x",
+                "INFO-MBX-SUBWORD %s %s+%d bytes=%d data=0x%x resp=%d rdata=0x%x "
+                "STATUS=0x%08x IRQ_STATUS=0x%08x head=0x%x%s",
                 "write" if is_wr else "read",
                 "SEP_WRITE_DATA" if reg == KM_MBOX_WRITE_DATA else "SEP_READ_DATA",
                 off,
@@ -1319,8 +1327,21 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
                 status,
                 irq,
                 self.rd(cocotb.top.km_infifo_head_o, allow_unknown=True),
+                " chk=CHK-MBX-SUBWORD" if is_wr else "",
             )
-        await self._flush("OBS-MBX-SUBWORD teardown")
+            if is_wr:
+                where = f"CHK-MBX-SUBWORD FAIL ({nbytes}-byte write at SEP_WRITE_DATA+{off})"
+                assert resp == RESP_SLVERR, f"{where}: resp={resp}, expected {RESP_SLVERR} (SLVERR)"
+                await self._expect_status(where, inbound_depth=0)
+                await self._expect_irq(where, inbound_depth=0)
+                writes.append(f"+{off}/{nbytes}B:resp={resp},STATUS=0x{status:08x}")
+        assert len(writes) == 3, f"CHK-MBX-SUBWORD FAIL: {len(writes)} writes graded, expected 3"
+        self.logger.info(
+            "CHK-MBX-SUBWORD PASS: sub-word writes at SEP_WRITE_DATA answered SLVERR and "
+            "pushed no word: %s",
+            " ".join(writes),
+        )
+        await self._flush("CHK-MBX-SUBWORD teardown")
         await self.mb.write_status(
             (1 << KM_STATUS_INBOUND_OVERFLOW) | (1 << KM_STATUS_OUTBOUND_UNDERFLOW)
         )
@@ -1453,7 +1474,7 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
         )
 
     async def _chk_subword_fill(self, cfg: SepKmMboxProtoCfg) -> None:
-        # Pre-state from _obs_subword: both FIFOs empty, both stickies clear.
+        # Pre-state from _chk_subword: both FIFOs empty, both stickies clear.
         # SEP_CTRL and SEP_IRQ_ENABLE are written 0 here so the leg owns them.
         await self.mb.write_ctrl(0)
         await self.mb.write_irq_enable(0)

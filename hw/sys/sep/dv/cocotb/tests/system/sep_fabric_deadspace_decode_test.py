@@ -189,17 +189,28 @@ to an access past its last register (``hw/sys/sep/doc/memory_map.adoc:83-84``).
 CHK-CI-NARROW-TRNG: the same shapes in the TRNG window answer DECERR
 (``memory_map.adoc:91-93``: single-beat reads and writes with no TRNG fitted).
 The map cells state the answer to a 32-bit access only
-(``doc/trm/src/memory_map.adoc:72-73``), so OBS-CI-NARROW-DEAD logs the code of a
-narrow access to a DECERR word and the read lanes with that open spec question.
+(``doc/trm/src/memory_map.adoc:72-73``), so INFO-CI-NARROW-DEAD logs the code of a
+narrow access to a DECERR word and the read lanes. OBS-CI-NARROW-DEAD logs the
+read data of the CSRNG and EDN miss page: the memory map gives 0xBADCAB1E and the
+DRBG lane adapter text gives zero (``hw/ip/drbg/doc/architecture.adoc:87``).
+CHK-CI-NARROW-DEAD-DATA: a narrow read past the ABR extent that answers SLVERR
+returns the addressed bytes of 0xBADCAB1E: the ABR wrapper "answers every access
+past it with SLVERR and read data 0xBADCAB1E itself, whatever its size or
+strobes" (``hw/sys/sep/doc/adams_bridge.adoc:87-88``). The drawn words can all lie
+in the Reserved row above the ABR page; then the leaf logs graded=0 and no PASS.
 In the TRNG window CHK-CI-NARROW-TRNG grades the code, and INFO-CI-NARROW-TRNG
 logs the read lanes, which no text states for a narrow access.
 CTRL-CI-NARROW-ISSUE: each of these requests shows its byte or halfword AxSIZE
 on the AW or AR handshake of the m_axi pins.
 
-OBS-CI-NARROW-LIVE: byte and halfword reads of a live register of every crypto
-leg (OTBN, AES, HMAC, KMAC, CSRNG, EDN, ESRC, KM mailbox, lifecycle, ABR) and a
-read of the HMAC message FIFO window. No specification states the answer to a
-sub-word access to a crypto register, so code and data are logged.
+CHK-CI-NARROW-LIVE: byte (offsets 1 and 3) and halfword (offset 2) reads of a live
+register of OTBN, AES, HMAC, KMAC and ABR answer OKAY ("A narrow read inside a
+register returns OKAY", ``sep_cpu_ctrl.rdl:413-415``; ABR:
+``adams_bridge.adoc:78-79``, ``:112-113``), and the ABR read returns the addressed
+bytes of the register. INFO-CI-NARROW-LIVE logs the code and data of every such
+read, and of the reads of CSRNG, EDN (graded by CHK-REFUSE-DUT-READ of
+``sep_drbg_axil_adapter_refusal_test``), ESRC, the KM mailbox, lifecycle and the
+HMAC message FIFO window.
 CHK-CI-COMPLETE: every one of them completes.
 
 CTRL-CI-WSTRB / CHK-CI-WSTRB-FULL / CHK-CI-WSTRB: both ports sit behind the DRBG
@@ -499,6 +510,9 @@ _CI_NARROW_DEAD = ("aes", "abr", "csrng", "edn", "entropy_src", "km_mailbox", "l
 # Crypto legs that take a narrow read of a live register.
 _CI_LIVE = ("otbn", "aes", "csrng", "edn", "entropy_src", "km_mailbox", "lifecycle", "abr")
 _CI_LIVE_EXTRA = ("HMAC_REG_MAP_BASE_ADDR", "KMAC_REG_MAP_BASE_ADDR")
+# Legs whose narrow live read has a stated code (sep_cpu_ctrl.rdl:413-415,
+# adams_bridge.adoc:112-113).
+_CI_LIVE_GRADED = ("otbn", "aes", "hmac", "kmac", "abr")
 # (AxSIZE, byte offset in the word) of each narrow transfer.
 _CI_NARROW_SHAPES = ((0, 1), (0, 3), (1, 2))
 # (AxSIZE, byte offset) of each sub-word write.
@@ -1425,11 +1439,10 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
     async def _ci_narrow(
         self, bus: SepCryptoIcBus, cfg: SepDeadspaceCfg, dead: SepDeadspace, snaps: dict, rng
     ) -> None:
-        """CHK-CI-NARROW-DEAD / CHK-CI-NARROW-TRNG / OBS-CI-NARROW-LIVE."""
+        """CHK-CI-NARROW-DEAD, -DEAD-DATA, -TRNG and -LIVE."""
         for name in _CI_NARROW_DEAD + ("trng",):
             win = cfg.windows[name]
             chk = "CHK-CI-NARROW-TRNG" if win.adopter else "CHK-CI-NARROW-DEAD"
-            obs = "INFO-CI-NARROW-TRNG" if win.adopter else "OBS-CI-NARROW-DEAD"
             results = []
             cells = []
             for size, off in _CI_NARROW_SHAPES:
@@ -1448,18 +1461,22 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
             self._ci_issue_ctl("CTRL-CI-NARROW-ISSUE", name, results)
             for r, (cell, cell_data) in zip(results, cells, strict=True):
                 lanes = "-" if cell_data is None else f"0x{cell_data:0{2 * r.req.nbytes}x}"
+                if win.adopter:
+                    tag, note = "INFO-CI-NARROW-TRNG", "chk=CHK-CI-NARROW-TRNG for the code"
+                elif name in ("csrng", "edn") and r.req.op == "r":
+                    tag = "OBS-CI-NARROW-DEAD"
+                    note = "open spec question: read data 0 or 0xBADCAB1E in the miss page"
+                else:
+                    tag, note = "INFO-CI-NARROW-DEAD", "chk=CHK-CI-NARROW-DEAD for the code"
+                    if name == "abr" and r.req.op == "r" and cell == RESP_SLVERR:
+                        note += ", chk=CHK-CI-NARROW-DEAD-DATA for the read data"
                 self.logger.info(
-                    "%s LOG: %s; 32-bit map cell %s, read word lanes %s; %s "
-                    "(doc/trm/src/memory_map.adoc:72-73 states a 32-bit access only)",
-                    obs,
+                    "%s LOG: %s; 32-bit map cell %s, read word lanes %s; %s",
+                    tag,
                     r.fmt(),
                     _rname(cell),
                     lanes,
-                    "chk=CHK-CI-NARROW-TRNG for the code; no text states the read data of a byte "
-                    "or halfword access"
-                    if win.adopter
-                    else "open spec question: the code and read data of a byte or halfword access "
-                    "past the extent",
+                    note,
                 )
             fails = [f for r in results if (f := r.fail())]
             fails += [
@@ -1479,15 +1496,26 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                 n_code,
                 "; ".join(r.fmt() for r in results),
             )
+            if name == "abr":
+                self._ci_narrow_abr_data(results, cells)
         # Narrow reads of live registers and of the HMAC message FIFO window.
-        # No specification states the answer to a byte or halfword access to a
-        # crypto register, so each is logged; every one must complete.
+        # Every one must complete; the _CI_LIVE_GRADED blocks must answer OKAY.
         targets = [(n, cfg.windows[n].watch[0]) for n in _CI_LIVE]
         targets += [(s.split("_REG_MAP")[0].lower(), sym(s)) for s in _CI_LIVE_EXTRA]
         live = []
         for name, reg in targets:
             for size, off in _CI_NARROW_SHAPES:
-                req = CiReq("r", reg + off, size, 0, rng.randrange(CI_ID_SPACE), label=name)
+                req = CiReq(
+                    "r",
+                    reg + off,
+                    size,
+                    axi_id=rng.randrange(CI_ID_SPACE),
+                    want_resp=RESP_OKAY if name in _CI_LIVE_GRADED else None,
+                    want_data=lane(snaps[name][reg], reg + off, 1 << size)
+                    if name == "abr"
+                    else None,
+                    label=name,
+                )
                 live.append(await bus.issue(req))
         fifo = sym("HMAC_MSG_FIFO_MEM_BASE_ADDR")
         req = CiReq(
@@ -1499,7 +1527,10 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         )
         live.append(await bus.issue(req))
         for r in live:
-            self.logger.info("OBS-CI-NARROW-LIVE LOG: %s", r.fmt())
+            chk = {"csrng": "CHK-REFUSE-DUT-READ", "edn": "CHK-REFUSE-DUT-READ"}.get(r.req.label)
+            if r.req.label in _CI_LIVE_GRADED:
+                chk = "CHK-CI-NARROW-LIVE"
+            self.logger.info("INFO-CI-NARROW-LIVE LOG: %s%s", r.fmt(), f" chk={chk}" if chk else "")
         stuck = [r.fmt() for r in live if r.timed_out]
         self._grade(
             not stuck,
@@ -1508,6 +1539,35 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
             f"response: {'; '.join(stuck) or 'none'}",
             False,
         )
+        rows = [r for r in live if r.req.label in _CI_LIVE_GRADED]
+        bad = [f for r in rows if (f := r.fail())]
+        n_want = len(_CI_LIVE_GRADED) * len(_CI_NARROW_SHAPES)
+        self._grade(
+            len(rows) == n_want and not bad,
+            "CHK-CI-NARROW-LIVE",
+            f"{len(rows)}/{n_want} narrow reads inside a register of {', '.join(_CI_LIVE_GRADED)} "
+            f"expected OKAY, and from ABR the addressed register bytes; mismatches: "
+            f"{'; '.join(bad) or 'none'}; {'; '.join(r.fmt() for r in rows)}",
+            False,
+        )
+
+    def _ci_narrow_abr_data(self, results: list, cells: list) -> None:
+        """CHK-CI-NARROW-DEAD-DATA on the ABR reads whose word the wrapper answers."""
+        rows = [
+            (r, want)
+            for r, (cell, want) in zip(results, cells, strict=True)
+            if r.req.op == "r" and cell == RESP_SLVERR
+        ]
+        if not rows:
+            self.logger.info("INFO-CI-NARROW-DEAD: abr read data graded=0, no word in the ABR page")
+            return
+        text = [
+            f"{r.fmt()} expected 0x{want:0{2 * r.req.nbytes}x} (0xBADCAB1E lanes)"
+            for r, want in rows
+        ]
+        fails = [t for t, (r, want) in zip(text, rows, strict=True) if r.data != want]
+        self._ci_raise("CHK-CI-NARROW-DEAD-DATA", fails, "abr narrow read(s) with wrong data")
+        self.logger.info("CHK-CI-NARROW-DEAD-DATA PASS: graded=%d %s", len(rows), "; ".join(text))
 
     async def _ci_wstrb(
         self, bus: SepCryptoIcBus, cfg: SepDeadspaceCfg, dead: SepDeadspace, snaps: dict

@@ -167,6 +167,15 @@ Checkers:
                     ``read_status`` 0 before the go, so a status bit left from before
                     the go cannot pass. ``CTRL-BANK-ERR-INJ`` (``leg=read``) shows that
                     the read reached the bank, so a refused go cannot pass.
+  CHK-READ-BANK-ERR-DATA  ``EFUSE_READ_INTERFACE_READ_DATA`` reads 0 after a READ of
+                    word r with the bank error
+                    (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:153``), one line per
+                    leg: ``leg=after_reset`` (the read above) and
+                    ``leg=after_good_read`` (a second one, after a READ of the same
+                    word without the error). Control (``CTRL-READ-BANK-ERR-GOOD``):
+                    that good READ ends with ``read_status`` 0 and a non-zero word
+                    that holds every staged 1 bit, so a register that is never
+                    loaded with 0 fails.
   CHK-PROG-BANK-ERR  one line per leg: ``leg=write`` (bit e, write error),
                     ``leg=write_set`` (bit s, which reads 1 at the direct read before the
                     go, so the read-back passes; write error), ``leg=readback`` (bit f,
@@ -309,9 +318,6 @@ Checkers:
 
 Log-only: ``INFO-PROG-AFTER-TIMEOUT-C`` (bit c at the direct OTP read after the program of bit d).
 Bit d enters the shadow golden only when the direct read shows it programmed.
-``OBS-READ-BANK-ERR`` (``EFUSE_READ_INTERFACE_READ_DATA`` after the READ of word r with
-the bank error, and the staged word; the specification does not state the read data
-after a bank error).
 ``INFO-PROG-BANK-ERR-BIT`` (bits e and f at the direct read after their legs; the
 control ``CTRL-PROG-BANK-ERR-RB-BIT`` also requires bit f; a bit that reads 1 enters the
 shadow golden).
@@ -600,6 +606,7 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         "CHK-PROG-TIMEOUT-BUSY",
         "CHK-READ-BANK-ERR",
         "CHK-READ-BANK-ERR-STATUS",
+        "CHK-READ-BANK-ERR-DATA",
         "CHK-PROG-BANK-ERR",
         "CHK-AXPROT-WRITE",
         "CHK-SHIM-CONC",
@@ -2549,12 +2556,52 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
             done=int(rd is not None),
             status="none" if rd is None else _b(rd, _M_RD_STATUS),
         )
-        self.chk.obs(
-            "READ-BANK-ERR",
+        self._grade(
+            "READ-BANK-ERR-DATA",
+            rd is not None and rd_data == 0,
+            leg="after_reset",
             word=r,
             staged=f"0x{staged[r]:08x}",
+            done=int(rd is not None),
             read_data=f"0x{rd_data:08x}",
-            graded=0,
+            exp="0x00000000",
+        )
+
+        # The register is 0 after the reset, so the same READ runs again after a
+        # good one has loaded the word.
+        good = await self._otp_read_obs(r_addr, poll_bound)
+        self._ctrl(
+            "READ-BANK-ERR-GOOD",
+            good is not None and good[1] == 0 and good[2] != 0 and good[2] & staged[r] == staged[r],
+            word=r,
+            staged=f"0x{staged[r]:08x}",
+            done=int(good is not None),
+            status="none" if good is None else good[1],
+            read_data="none" if good is None else f"0x{good[2]:08x}",
+        )
+        resp = []
+        mon = cocotb.start_soon(self._resp_mon(resp))
+        dut.efuse_status_inject_read_i.value = 1
+        bad = await self._otp_read_obs(r_addr, poll_bound)
+        dut.efuse_status_inject_read_i.value = 0
+        mon.cancel()
+        self._ctrl(
+            "BANK-ERR-INJ",
+            resp == [1],
+            leg="read_after_good",
+            addr=r_addr,
+            resp_n=len(resp),
+            resp_status=",".join(map(str, resp)) or "none",
+        )
+        self._grade(
+            "READ-BANK-ERR-DATA",
+            bad is not None and bad[2] == 0,
+            leg="after_good_read",
+            word=r,
+            staged=f"0x{staged[r]:08x}",
+            done=int(bad is not None),
+            read_data="none" if bad is None else f"0x{bad[2]:08x}",
+            exp="0x00000000",
         )
 
         for leg, spare, mode in (

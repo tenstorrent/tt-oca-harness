@@ -107,6 +107,12 @@ Checkers:
                       ``SW_RESET_N`` answers OKAY with the written value under
                       the field mask, and the restore write and read of the RDL
                       reset value answer OKAY and return it.
+  CHK-CSRATTR-RST-HALF  a 2-byte write at ``SW_RESET_N`` + 2 (strobes 0b1100)
+                      changes no reset field: the next read answers OKAY with the
+                      value held before, the RDL reset value, under the field mask.
+                      Every field is in byte 0 (``sep_reset_ctrl.rdl:14-24``), and a
+                      byte lane with strobe 0 carries no data (IHI 0022, "Write
+                      strobes").
   CHK-CSRATTR-END     after the walk, a read of ``SEP_LOCAL_BASE_ADDR`` through
                       the CPU-LSU agent sequence answers OKAY and returns the
                       RDL reset value 0xD000_0000; the shared scoreboard judges
@@ -114,11 +120,9 @@ Checkers:
 Logged, not graded:
   INFO-CSRATTR-EXT-RESP  the response codes and read data of the extension port
                         accesses.
-  OBS-CSRATTR-RST-HALF  the response code of the 2-byte write at
-                        ``SW_RESET_N`` + 2 and the ``SW_RESET_N`` read after it:
-                        the write strobes only Reserved bytes, and no text
-                        states the response of a partial write to the reset
-                        controller.
+  INFO-CSRATTR-RST-HALF  the response code of the 2-byte write at
+                        ``SW_RESET_N`` + 2; no text states the response of a
+                        partial write to the reset controller.
 Controls (not counted):
   CTRL-CSRATTR-ATTR   the AW, W and AR handshakes on ``s_axi`` of each attribute
                       access carry the LSU AxLEN, AxBURST, AxSIZE, AxLOCK,
@@ -311,6 +315,7 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
         "CHK-CSRATTR-INFLIGHT",
         "CHK-CSRATTR-END",
         "CHK-CSRATTR-RST-ALIGNED",
+        "CHK-CSRATTR-RST-HALF",
     )
 
     # ---- access primitives ---------------------------------------------------
@@ -698,6 +703,10 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
         its RDL reset value."""
         rng = SepSeededRng(self.plan.seed ^ _RST_HALF_SALT)
         half = rng.getrandbits(16)
+        # A half word equal to the reset value in the field bits would hide a
+        # write that lands in byte 0.
+        if not (half ^ RST_VALUE) & RST_MASK:
+            half ^= 1
         self.logger.info("DRAW rst_half seed=%d half=0x%04x", self.plan.seed, half)
         fails: list[str] = []
         aw: dict = {}
@@ -724,15 +733,11 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
         hresp = worst_resp(getattr(raw, "resp", None))
         rr_h, after_half = await self._read(RST_ADDR, self.plan.attr_id)
         self.logger.info(
-            "OBS-CSRATTR-RST-HALF: seed=%d @0x%08x size=1 wdata=0x%04x bresp=%s "
-            "then SW_RESET_N rresp=%s rdata=0x%08x field_mask=0x%08x (no specification value)",
+            "INFO-CSRATTR-RST-HALF: seed=%d @0x%08x size=1 wdata=0x%04x bresp=%s",
             self.plan.seed,
             RST_HALF,
             half,
             RESP_NAME.get(hresp, hresp),
-            RESP_NAME.get(rr_h, rr_h),
-            after_half & RST_MASK,
-            RST_MASK,
         )
         before = after_half & RST_MASK
         rows = []
@@ -776,6 +781,17 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
         else:
             fails.append(f"CTRL-MISSING CSRATTR-RST-HALF: {ctrl}")
             self.logger.error(fails[-1])
+        half_line = (
+            f"seed={self.plan.seed} @0x{RST_HALF:08x} wdata=0x{half:04x} strb=0b1100 then "
+            f"SW_RESET_N rresp={RESP_NAME.get(rr_h, rr_h)} rdata=0x{before:08x} "
+            f"expect=OKAY,0x{RST_VALUE & RST_MASK:08x} mask=0x{RST_MASK:08x}"
+        )
+        if rr_h != OKAY or before != (RST_VALUE & RST_MASK):
+            fails.append(f"CHK-CSRATTR-RST-HALF FAIL: {half_line}")
+            self.logger.error(fails[-1])
+        elif ctrl_ok:
+            self.logger.info("CHK-CSRATTR-RST-HALF PASS: %s", half_line)
+            self.n_checks += 1
         rb_resp = await self._write(RST_ADDR, RST_VALUE, self.plan.attr_id)
         rr_resp, back = await self._read(RST_ADDR, self.plan.attr_id)
         back &= RST_MASK

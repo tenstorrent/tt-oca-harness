@@ -209,9 +209,10 @@ the pin pulse lies 0, 1 or 2 clocks before the write on ``pic_wr_probe_o``):
 ``meip`` after the write. PRM ``interrupts.md:75-76`` allows a request shorter
 than two PIC clocks to be dropped.
 
-Open-value leg (logged, not graded; its control fails the leaf):
+Malformed-pair leg (logged; its control fails the leaf, and
+CHK-RAS-DMA_ALERT-MODE2 grades the level under the force):
 
-* ``OBS-DMA-ALERT-INTEG`` the DMA alert receiver pair forced to one drawn value
+* ``INFO-DMA-ALERT-INTEG`` the DMA alert receiver pair forced to one drawn value
                    on both wires (``dma_alert_inject_i``; ``CTRL-DMA-ALERT-INJ``:
                    the pair reads that value while the input is 1): vector
                    bit 11 (``dma_alert``, which also drives
@@ -2080,7 +2081,7 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
                 exp=1,
             )
 
-    # ---- open-value legs (logged; the control fails the leaf) ----
+    # ---- malformed DMA alert pair (logged; the control fails the leaf) ----
     def _leg_dma_alert_integ(self) -> None:
         seed, v = self.wc.seed, self.wc.dinj_val
         recs = [kv for _, kv in self._lines("DINJ")]
@@ -2100,8 +2101,9 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
         m0, m1 = self._mark("di0")[0], self._mark("di1")[0]
         rises = [c for c in self.w.rise_clks_since(m0, "b11") if c <= m1.clk]
         self.logger.info(
-            "OBS-DMA-ALERT-INTEG LOG val=%d src12_high_clk=%d rise_clk=%d level_at_release=%d "
-            "release_high_clk=%d level_after=%d meip12_under=%d meip12_held=%d meip12_after_clr=%d",
+            "INFO-DMA-ALERT-INTEG LOG val=%d src12_high_clk=%d rise_clk=%d level_at_release=%d "
+            "release_high_clk=%d level_after=%d meip12_under=%d meip12_held=%d meip12_after_clr=%d "
+            "chk=CHK-RAS-DMA_ALERT-MODE2",
             v,
             self._high("di0", "di1", "b11"),
             rises[0] - m0.clk if rises else -1,

@@ -155,7 +155,7 @@ delay the other aborts map to it.
   CTRL-DMA-ABORT-SWEEP-COVER  ``since_ar`` took every value from 0 to
                        ``phase_p`` - 1 (else ``CTRL-MISSING``).
 
-Logged only: ``OBS-DMA-ABORT-SWEEP-BUSY``, STATUS.BUSY on the read that first
+Logged only: ``INFO-DMA-ABORT-SWEEP-BUSY``, STATUS.BUSY on the read that first
 shows ABORTED=1. The register text does not state BUSY after an abort.
 
 Reset points (every seed, after the in-flight reset): three cold resets, each
@@ -1064,7 +1064,7 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
                 tag=" sweep recovery",
             )
             self.logger.info(
-                "OBS-DMA-ABORT-SWEEP-BUSY seed=%d sweep=%d %s", c.seed, n, r["st"].fmt()
+                "INFO-DMA-ABORT-SWEEP-BUSY seed=%d sweep=%d %s", c.seed, n, r["st"].fmt()
             )
             if r["since_ar"] < p:
                 seen.setdefault(r["since_ar"], n)

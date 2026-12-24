@@ -455,7 +455,7 @@ Observation probe groups:
   frontdoor shows which storage holds a word: a register read returns the
   merged shadow view. It is monitor-only: it drives nothing and adds no force.
   VCS only: the leaf runs on VCS, and `sep_public_scope.vlt` does not expose
-  these nets. Owner: `sep_scan_mode_state_hold_test` (CHK-SCAN-N0-CLASS1).
+  these nets. Owner: `sep_scan_mode_state_hold_test` (CHK-SCAN-N0-CLASS1, CHK-SCAN-N0-COMPLETE).
 * Core JTAG and DMI outputs: `jtag_tdo_o` (core TAP TDO), `dmi_uncore_en_o`
   and `dmi_uncore_wr_en_o` (wrapper ports `dmi_uncore_en`,
   `dmi_uncore_wr_en`). Owner: `sep_debug_master_target_matrix_test`; also
@@ -940,7 +940,7 @@ Observation probe groups:
   `sep_dma_irq_error_lock_rand_test`, the W data of CHK-DMA-HASH-SLOW-B). Owners:
   `sep_dma_transfer_matrix_rand_test`,
   `sep_dma_abort_recovery_rand_test`, `sep_dma_basic_test` (the AW address and
-  B code of OBS-DMA-PAST-EXTENT-RESP), `sep_outbound_contention_rand_test`
+  B code of CHK-DMA-PAST-EXTENT-RESP), `sep_outbound_contention_rand_test`
   (the AR, AW and B handshakes of each DMA job, phase and run for CHK-B-COUNT,
   CHK-R-COUNT and CHK-RESP-ROUTE), `sep_fabric_dma_endpoint_matrix_test`
   (the pool read of CHK-DMA-NOTCONN, the filter-write AW and B of

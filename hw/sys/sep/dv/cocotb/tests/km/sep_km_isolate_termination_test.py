@@ -25,7 +25,9 @@ and, per destination (AES, KMAC, OTBN, HMAC, ABR key aperture), runs these legs.
 Every store goes to KEY_SHARE0 word 0 and every graded load to KEY_CTRL, which
 is sw = rw (``<dest>_wrapper_key.rdl``). No TT text states the
 response of a read of a write-only KEY_SHARE word, so the live leg also loads
-KEY_SHARE0 word 0 and logs its response and data (``OBS-KM-KEYSHARE-RD``):
+KEY_SHARE0 word 0 and logs its response (``OBS-KM-KEYSHARE-RD``) and its data
+(``INFO-KM-KEYSHARE-RD``; CHK-BANK-SHARES of ``sep_km_key_bank_register_rand_test``
+grades that the share words read 0 after non-zero writes):
 
   * CHK-KM-LOAD-LIVE-<DEST>   engine released: a load gets one R handshake on
                               the key isolate stage, OKAY, path not isolated,
@@ -428,7 +430,7 @@ class sep_km_isolate_termination_test(sep_base_test):
 
         Returns (pre bits, post bits, B events of a store or R events of a load
         on the stage, isolated-0 clocks on the stage, unknown-tap clocks) for
-        this leg only. A load also sets ``self.load_data``.
+        this leg only.
         """
         self.leg_no = (self.leg_no + 1) & 0xFF
         _, n0, low0, xz0, r0 = self.tap.mark()
@@ -439,9 +441,6 @@ class sep_km_isolate_termination_test(sep_base_test):
         _, n1, low1, xz1, r1 = self.tap.mark()
         src = self.tap.r_events[r0:r1] if load else self.tap.b_events[n0:n1]
         events = [e for e in src if e[1] == dest.stage]
-        if load:
-            self.load_data = self.rd(cocotb.top.km_sram_probe_o, _LOAD_MASK, allow_unknown=True)
-            self.load_data >>= 32
         pre = (word >> 8) & 0xFF
         post = word & 0xFF
         self.logger.info(
@@ -543,9 +542,16 @@ class sep_km_isolate_termination_test(sep_base_test):
         pre, post, events, _, xz = await self._store_leg(
             dest, "live_share_load", load=True, addr=dest.key_addr
         )
+        share = self.rd_known(dut.km_sram_probe_o, _LOAD_MASK) >> 32
+        self.logger.info(
+            "INFO-KM-KEYSHARE-RD dest=%s addr=0x%08x data=0x%08x chk=CHK-BANK-SHARES",
+            dest.name,
+            dest.key_addr,
+            share,
+        )
         self.logger.info(
             "OBS-KM-KEYSHARE-RD dest=%s addr=0x%08x resp,iso=%s r_hs=%d pre=0x%02x post=0x%02x "
-            "unknown_clocks=%d data=0x%08x",
+            "unknown_clocks=%d",
             dest.name,
             dest.key_addr,
             [(_resp_name(r), i) for _, _, r, i in events],
@@ -553,7 +559,6 @@ class sep_km_isolate_termination_test(sep_base_test):
             pre,
             post,
             xz,
-            self.load_data,
         )
 
         # Park, then wait for the key path to report isolated before the store,

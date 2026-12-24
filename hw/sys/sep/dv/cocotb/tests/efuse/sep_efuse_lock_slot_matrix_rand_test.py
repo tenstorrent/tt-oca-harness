@@ -74,8 +74,11 @@ Checkers:
                     ``CHK-LOCK-CELL-WR-RESP`` grades the response of a shadow write
                     that a write-lock blocks as SLVERR
                     (``otp_fuse_controller.adoc:117-120``);
-                    ``OBS-LOCK-CELL-WR-RESP`` logs the response of an unlocked
-                    shadow write: no TT text states it.
+                    ``CHK-LOCK-CELL-WR-RESP-OPEN`` grades the response of a shadow
+                    write with the write-lock clear as OKAY, frontdoor and JTAG
+                    (``path=frontdoor`` on every lock leaf, ``path=jtag`` for the
+                    twin write of CHK-LOCK-JTAG-WR): only a write that a lock
+                    blocks answers SLVERR (``:114-120``).
   CHK-LOCK-READ     lock leg, single-bit image with a read-lock and exempt cell
                     (``CLASS_KEY``), one line per word of a frontdoor read that a
                     read-lock blocks: the read completes with SLVERR and read
@@ -150,9 +153,7 @@ Checkers:
                     a locked target completes the operation with an error;
                     ``efuse_interface_ctrl.rdl:90-101``; the field is read-only and holds its value
                     until the next program completes, so ``pre_status`` is read before the go). Logged, not
-                    graded: ``twin_wr_resp`` (the response of the accepted twin write) and
-                    ``go_resp`` (the response of the program go write); no specification text
-                    states them.
+                    graded: ``go_resp`` (the response of the program go write).
   CHK-LOCK-EXEMPT   exempt cell: ``LC_STATE``, ``LOCKS`` and ``LOCKS_SPARE`` read their
                     staged values through the frontdoor with every assigned lock bit
                     burned, except the signing-policy lock bits, which read 0, and a
@@ -187,9 +188,11 @@ Checkers:
                     ``lifecycle_controller.adoc:86-92, 119, 127``;
                     ``sep_efuse_map.rdl:603-614``, ``sw = rw; onwrite = woset``).
                     The staged word reads TEST_DEV (CHK-LOCK-EXEMPT), so a refused
-                    write fails. ``INFO-LOCK-EXEMPT-WR-RESP`` logs the write
-                    response: no text states it. A resense then restores the
-                    staged word (base post-sense compare) before the program.
+                    write fails. ``CHK-LOCK-EXEMPT-WR-RESP`` grades the write
+                    response as OKAY, because the burned lock bits do not block
+                    it (``otp_fuse_controller.adoc:117-120, 126-127``). A resense
+                    then restores the staged word (base post-sense compare)
+                    before the program.
   CHK-LOCK-ORDER    order cell: the lock is a runtime write of the slot's write-lock bit
                     to the ``LOCKS`` shadow, and the lock bit survives a write of 0 to
                     ``LOCKS``. On ``SIP_DIS`` and ``SYS_DIS`` a shadow write lands only
@@ -202,15 +205,17 @@ Checkers:
                     response of every field write after the lock on ``SIP_DIS`` and
                     ``SYS_DIS`` as SLVERR (``otp_fuse_controller.adoc:117-120``); on
                     the two writable policy fields no write is blocked, and the line
-                    is ``CHK-LOCK-ORDER-RESP N/A``. No TT text states the response
-                    code of the legal writes (the field writes before the lock, the
-                    lock write, the zero writes to ``LOCKS`` and the post-lock writes
-                    of the two policy fields, ``after_lock_wr_resp``), so
-                    ``OBS-LOCK-ORDER-RESP`` logs them.
+                    is ``CHK-LOCK-ORDER-RESP N/A``. ``CHK-LOCK-ORDER-WR-RESP``
+                    grades every write that no lock blocks as OKAY: the field
+                    writes before the lock, the lock write and the zero writes to
+                    ``LOCKS`` (which has no lock slot, ``:125``), and the post-lock
+                    writes of the two policy fields (``:136-138``).
   CHK-LOCK-SLOT0-STORE order cell, after CHK-LOCK-ORDER: a write of ``LOCKS`` bits [1:0]
                     (slot 0, ``LC_STATE``) reads both bits 1, and a later write of 0
-                    leaves both 1 (``sep_efuse_map.rdl`` ``LOCKS``, woset);
-                    ``OBS-LOCK-SLOT0-RESP`` logs both response codes. The effect
+                    leaves both 1 (``sep_efuse_map.rdl`` ``LOCKS``, woset); no
+                    other bit of ``LOCKS`` changes. ``CHK-LOCK-SLOT0-RESP`` grades
+                    both responses as OKAY: ``LOCKS`` has no lock slot
+                    (``otp_fuse_controller.adoc:117-120, 125``). The effect
                     of the runtime-written bits on ``LC_STATE`` is not graded; the
                     exempt cell grades the burned bits (CHK-LOCK-EXEMPT).
                     Control: both bits read 0 before.
@@ -307,8 +312,7 @@ the shadow-write part runs), ``jtag_wlock_prog_locked``, ``jtag_wlock_prog_locke
 ``uid_rlock_bit`` (lock leg),
 ``exempt_prog_bit`` and ``exempt_write_bit`` (exempt cell).
 
-Observations: ``OBS-LOCK-CELL-WR-RESP`` and ``OBS-LOCK-ORDER-RESP`` log the response
-of a legal shadow write, which the specification does not state.
+Every response check compares the raw code, so EXOKAY is not OKAY.
 
 Time: W is ``_W_MULT`` times the sense time measured at the first sense. After the
 go of a program or read-interface request the leaf reads the control register by
@@ -447,14 +451,26 @@ _JTAG_PROG_TWIN_SKIP = frozenset(("SIP_DIS", "SYS_DIS", *DIGEST_FIELDS, *SECRET_
 _EVIDENCE = {
     "lock_leg": (
         "CHK-LOCK-CELL",
+        "CHK-LOCK-CELL-WR-RESP-OPEN",
         "CHK-LOCK-READ",
         "CHK-GUARD-NOPULSE",
         "CHK-LOCK-JTAG-RD",
         "CHK-LOCK-JTAG-WR",
     ),
     "single_bit": ("CHK-LOCK-CELL", "CHK-GUARD-NOPULSE"),
-    "exempt": ("CHK-LOCK-EXEMPT", "CHK-LOCK-READ", "CHK-LOCK-EXEMPT-WR", "CHK-LOCK-EXEMPT-PROG"),
-    "order": ("CHK-LOCK-ORDER", "CHK-LOCK-SLOT0-STORE"),
+    "exempt": (
+        "CHK-LOCK-EXEMPT",
+        "CHK-LOCK-READ",
+        "CHK-LOCK-EXEMPT-WR",
+        "CHK-LOCK-EXEMPT-WR-RESP",
+        "CHK-LOCK-EXEMPT-PROG",
+    ),
+    "order": (
+        "CHK-LOCK-ORDER",
+        "CHK-LOCK-ORDER-WR-RESP",
+        "CHK-LOCK-SLOT0-STORE",
+        "CHK-LOCK-SLOT0-RESP",
+    ),
     "chain": ("CHK-PROG-ROUND", "CHK-PROG-VERSION"),
 }
 _EVIDENCE = {k: (*v, "CHK-LOCK-POLICY-ZERO") for k, v in _EVIDENCE.items()}
@@ -592,11 +608,11 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
 
     async def _wr(self, addr: int, data: int, *, shadow: bool = False) -> int:
         """One 32-bit frontdoor write. A shadow write passes the scoreboard with any
-        response; its response is returned for the caller to grade or log."""
+        response; its raw response code is returned for the caller to grade or log."""
         seq = await self.fd.access(SepAxiOp.WRITE, addr, data & _WORD, unverified_write=shadow)
         if shadow:
             await ClockCycles(cocotb.top.clk_i, _WR_SETTLE)
-        return 0 if seq.resp_ok else seq.resp_code
+        return int(seq.resp_code)
 
     def _probe(self, name: str) -> list[int]:
         """Words of ``name`` and the later fields of its lock slot at the sensed-shadow
@@ -1174,8 +1190,15 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
                     exp_resp="SLVERR",
                 )
             else:
-                self.chk.obs(
-                    "LOCK-CELL-WR-RESP", slot=slot, field=name, locked=0, resp=resp_name(resp)
+                self._grade(
+                    "LOCK-CELL-WR-RESP-OPEN",
+                    resp == _RESP_OKAY,
+                    path="frontdoor",
+                    slot=slot,
+                    field=name,
+                    locked=0,
+                    resp=resp_name(resp),
+                    exp_resp="OKAY",
                 )
             if wl:
                 self.blocked_writes += 1
@@ -1595,7 +1618,16 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
                 part="shadow_write",
                 **f,
                 exp_after=f["data"],
-                twin_wr_resp=resp_name(resp),
+            )
+            ok &= self._grade(
+                "LOCK-CELL-WR-RESP-OPEN",
+                resp == _RESP_OKAY,
+                path="jtag",
+                field=f["field"],
+                word=f["word"],
+                locked=0,
+                resp=resp_name(resp),
+                exp_resp="OKAY",
             )
         for slot, bit_addr in progs[1:]:
             r, f = await self._jtag_prog(slot, bit_addr)
@@ -1777,7 +1809,13 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         exp = (staged & ~LC_FIELD_MASK) | lc_encode(_EXEMPT_PROG_RAW[b])
         close_graded_window(self.logger)
         resp = await self._wr(shadow_addr("LC_STATE"), 1 << b, shadow=True)
-        self.chk.info("LOCK-EXEMPT-WR-RESP", bit=b, resp=resp_name(resp))
+        self._grade(
+            "LOCK-EXEMPT-WR-RESP",
+            resp == _RESP_OKAY,
+            bit=b,
+            resp=resp_name(resp),
+            exp_resp="OKAY",
+        )
         got = await self._rd32(shadow_addr("LC_STATE"))
         probe = self._probe("LC_STATE")[0]
         self._grade(
@@ -1963,13 +2001,20 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         final = self._probe(name)
         third = (final[wc] >> bc) & 1
         ok &= lock_after_zero == 1 and locks_after == (1 << lock_bit) and final == gold
-        self.chk.obs(
-            "LOCK-ORDER-RESP",
+        allowed = [*legal_resps, lock_resp, *zero_resps, *(after_lock_resps if lands else ())]
+        ok &= self._grade(
+            "LOCK-ORDER-WR-RESP",
+            all(r == _RESP_OKAY for r in allowed),
             field=name,
-            legal_wr_resp="/".join(resp_name(r) for r in legal_resps),
+            exp_resp="OKAY",
+            n_allowed=len(allowed),
+            lands_under_lock=int(lands),
+            legal_wr_resp="/".join(resp_name(r) for r in legal_resps) or "none",
             lock_wr_resp=resp_name(lock_resp),
             zero_wr_resp="/".join(resp_name(r) for r in zero_resps),
-            after_lock_wr_resp="/".join(resp_name(r) for r in after_lock_resps) or "none",
+            after_lock_wr_resp="/".join(resp_name(r) for r in after_lock_resps)
+            if lands
+            else "blocked",
         )
         if lands:
             self.logger.info(
@@ -2012,8 +2057,9 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
 
         ``sep_efuse_map.rdl`` ``LOCKS``: ``LC_STATE_WRITE_LOCK`` [0] and
         ``LC_STATE_READ_LOCK`` [1] are ``sw = rw; onwrite = woset``, reset 0. A write of
-        both bits sets them; a later write of 0 clears neither. Their response codes are
-        logged (``OBS-LOCK-SLOT0-RESP``). The effect of these runtime-written bits on
+        both bits sets them; a later write of 0 clears neither, and no other bit of
+        ``LOCKS`` changes. CHK-LOCK-SLOT0-RESP grades both responses as OKAY: ``LOCKS``
+        has no lock slot. The effect of these runtime-written bits on
         ``LC_STATE`` is not graded; the exempt cell grades the effect of the same bits
         burned in the fuses, on the frontdoor and on the read-interface path
         (CHK-LOCK-EXEMPT).
@@ -2033,14 +2079,19 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         after_zero = await self._locks()
         self._grade(
             "LOCK-SLOT0-STORE",
-            after_set & slot0 == slot0 and after_zero & slot0 == slot0,
+            after_set == locks_before | slot0 and after_zero == after_set,
+            locks_before=f"0x{locks_before:016x}",
             bits_after_set=f"0b{(after_set & slot0):02b}",
             bits_after_zero=f"0b{(after_zero & slot0):02b}",
             locks_after_set=f"0x{after_set:016x}",
             locks_after_zero=f"0x{after_zero:016x}",
         )
-        self.chk.obs(
-            "LOCK-SLOT0-RESP", set_resp=resp_name(set_resp), zero_resp=resp_name(zero_resp)
+        self._grade(
+            "LOCK-SLOT0-RESP",
+            set_resp == _RESP_OKAY and zero_resp == _RESP_OKAY,
+            set_resp=resp_name(set_resp),
+            zero_resp=resp_name(zero_resp),
+            exp_resp="OKAY",
         )
 
     # --- chain leg (entry steps 12 to 16) -----------------------------------------

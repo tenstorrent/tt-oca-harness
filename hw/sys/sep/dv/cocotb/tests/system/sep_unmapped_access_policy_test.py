@@ -67,13 +67,16 @@ CHK-SYS-RESERVED-NO-LOOPBACK: no system-CSR hole probe and no reserved-row
 probe in 0x10A0_8000-0x10A4_FFFF arrives at the local crossbar's ext initiator.
 The peripheral crossbar answers that span itself with DECERR
 (hw/sys/sep/doc/fabric.adoc:148-152), so none of those probes returns there.
-The peripheral crossbar forwards every other address below 0x4000_0000 to the
-ext initiator (fabric.adoc:152-154), and no text states which local-crossbar
-target takes a reserved address above that span, so each such probe's arrival
-or non-arrival is logged as OBS-SYS-RESERVED-ROUTE with that open spec
-question. The walk must grade at least one probe. A watched write and read of
-the first External address, which takes that route, must each show their
-handshake at the ext initiator, so a watcher that sees nothing fails.
+On the m_axi walk every reserved-row probe of the config in that span is
+graded on the same rule. The LSU walk must grade at least one probe. A watched
+write and read of the first External address, which takes that route, must each
+show their handshake at the ext initiator, so a watcher that sees nothing fails.
+
+CHK-SYS-RESERVED-ROUTE: on m_axi, each reserved-row probe above 0x10A4_FFFF
+shows exactly one address handshake at the ext initiator: "Every remaining
+address below 0x4000_0000 is ... forwarded to the ext initiator of the local
+crossbar" (fabric.adoc:152-154). Every such probe of the config must be graded.
+INFO-SYS-RESERVED-ROUTE logs the arrival of the same probes on the CPU-LSU walk.
 
 CHK-TOKEN-FAULT-EXTENT: TOKEN_MATCH_FAULT, the last register the RDL gives the
 eFuse token MMR, reads OKAY with its RDL reset, and the first word after it is
@@ -227,6 +230,16 @@ def _grade(
     return f"{where} answered {got}; the map states {want} ({e.row}, {e.column})"
 
 
+def _reserved_in_span(p) -> bool:
+    """Whether ``p`` is a reserved-row probe the peripheral crossbar answers itself."""
+    return p.group == GROUP_RESERVED and loopback_refused(p.group, p.addr)
+
+
+def _routed_to_ext(p) -> bool:
+    """Whether the peripheral crossbar forwards ``p`` to the ext initiator (fabric.adoc:152-154)."""
+    return p.group == GROUP_RESERVED and not loopback_refused(p.group, p.addr)
+
+
 @dataclass
 class _Walk:
     """Failures and counts of one run. Each failure list feeds one CHK verdict."""
@@ -235,6 +248,7 @@ class _Walk:
     per_group: dict[str, list[str]] = field(default_factory=lambda: {g: [] for g in REFUSE_GROUPS})
     decode: list[str] = field(default_factory=list)
     loop: list[str] = field(default_factory=list)
+    route: list[str] = field(default_factory=list)
     tail: list[str] = field(default_factory=list)
     code: list[str] = field(default_factory=list)
     alias: list[str] = field(default_factory=list)
@@ -246,6 +260,7 @@ class _Walk:
     n_lite_in: int = 0
     n_loop_graded: int = 0
     n_route_obs: int = 0
+    n_route: int = 0
     n_hole: int = 0
     n_in: int = 0
     n_past: int = 0
@@ -259,8 +274,9 @@ class _Walk:
     n_obs_rdata: int = 0
 
     def failures(self) -> int:
-        lists = [self.tok, self.decode, self.loop, self.tail, self.code, self.alias, self.lsu]
-        return sum(len(f) for f in lists + list(self.per_group.values()))
+        lists = [self.tok, self.decode, self.loop, self.route, self.tail, self.code]
+        lists += [self.alias, self.lsu, *self.per_group.values()]
+        return sum(len(f) for f in lists)
 
 
 class _Gate:
@@ -439,7 +455,17 @@ class sep_unmapped_access_policy_test(sep_base_test):
         if w.n_loop_graded == 0:
             w.loop.append("no probe in the span the peripheral crossbar refuses was watched")
         verdict["CHK-SYSCSR-HOLE-DECODE"] = w.decode
-        verdict["CHK-SYS-RESERVED-NO-LOOPBACK"] = w.loop
+        n_span_want = sum(_reserved_in_span(p) for p in cfg.probes)
+        if si.n_loop_graded != n_span_want or n_span_want == 0:
+            si.loop.append(
+                f"{si.n_loop_graded} of {n_span_want} m_axi reserved-row probe(s) in the span "
+                "the peripheral crossbar refuses were graded"
+            )
+        verdict["CHK-SYS-RESERVED-NO-LOOPBACK"] = w.loop + si.loop
+        n_route_want = sum(_routed_to_ext(p) for p in cfg.probes)
+        if si.n_route != n_route_want or n_route_want == 0:
+            si.route.append(f"{si.n_route} of {n_route_want} routed m_axi probe(s) were graded")
+        verdict["CHK-SYS-RESERVED-ROUTE"] = si.route
         if si.n_in == 0 or si.n_past == 0:
             si.tail.append(
                 f"tail walk graded {si.n_in} in-extent and {si.n_past} past-extent access(es); "
@@ -550,9 +576,14 @@ class sep_unmapped_access_policy_test(sep_base_test):
         counts["CHK-SYS-RESERVED-NO-LOOPBACK"] = (
             f"the watcher saw the 0x{EXT_LOOPBACK_CTRL:08x} control write and read at the "
             f"local crossbar's ext initiator, and none of the {w.n_loop_graded} "
-            f"system-CSR hole and 0x10A0_8000-0x10A4_FFFF reserved-row probe(s) arrived "
-            f"there ({w.n_route_obs} reserved-row probe(s) above that span logged as "
-            f"OBS-SYS-RESERVED-ROUTE)"
+            f"CPU-LSU system-CSR hole and 0x10A0_8000-0x10A4_FFFF reserved-row probe(s) and "
+            f"none of the {si.n_loop_graded}/{n_span_want} m_axi reserved-row probe(s) in that "
+            f"span arrived there ({w.n_route_obs} reserved-row probe(s) above that span logged as "
+            f"INFO-SYS-RESERVED-ROUTE)"
+        )
+        counts["CHK-SYS-RESERVED-ROUTE"] = (
+            f"each of the {si.n_route}/{n_route_want} m_axi reserved-row probe(s) above "
+            "0x10A4_FFFF arrived exactly once at the local crossbar's ext initiator"
         )
         bad = []
         for chk, fails in verdict.items():
@@ -698,11 +729,23 @@ class sep_unmapped_access_policy_test(sep_base_test):
                 else:
                     w.n_route_obs += 1
                     self.logger.info(
-                        "OBS-SYS-RESERVED-ROUTE: %s %s the local crossbar's ext initiator; "
-                        "open spec question: which local-crossbar target takes a reserved "
-                        "address above 0x10A4_FFFF (hw/sys/sep/doc/fabric.adoc:148-154)",
+                        "INFO-SYS-RESERVED-ROUTE: %s %s the local crossbar's ext initiator",
                         where,
                         "arrived at" if r.ext_reached else "did not arrive at",
+                    )
+            if ext and _reserved_in_span(p):
+                w.n_loop_graded += 1
+                if r.ext_arrivals != 0:
+                    w.loop.append(
+                        f"{where} showed {r.ext_arrivals} handshake(s) at the local crossbar's "
+                        "ext initiator, expected 0"
+                    )
+            if ext and _routed_to_ext(p):
+                w.n_route += 1
+                if r.ext_arrivals != 1:
+                    w.route.append(
+                        f"{where} showed {r.ext_arrivals} handshake(s) at the local crossbar's "
+                        "ext initiator, expected 1"
                     )
             if not ext:
                 if r.timed_out:

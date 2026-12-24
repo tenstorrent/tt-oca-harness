@@ -23,13 +23,16 @@ LOCK walk is last, so the slot that the fresh bit locks takes no later access.
 Real fuse sense. ``SepEfuseSetOnlyCfg`` is the single source of truth
 for the image pins and the checker goldens.
 
-Write responses. No text states the bus response of a write to a set-only
-shadow row or a ``LOCK`` cell, so each write-0 to either logs
-``OBS-SETONLY-CLEAR-RESP`` with its response and the word before and after,
-and each set-1 write to a set-only row logs ``OBS-SETONLY-SET-RESP``. No check
-reads either record. A write that gets no B response fails the leaf at the bus
-timeout of the access. The set-1 writes to the ``LOCK`` cells and every write
-to a writable row keep the OKAY grade of the register driver.
+Write responses. A write that a lock blocks completes with SLVERR
+(``otp_fuse_controller.adoc:117-120``), a lock slot has only a write-lock and a
+read-lock bit (``:114``), and the LOCK registers have no lock slot (``:125``).
+Every row here has its locks clear with ``SECURE_TM`` 0, so each write is an
+allowed access and answers OKAY, also when it drives 0 over a set bit. The raw
+code of each write of 0 is graded by ``CHK-SETONLY-CLEAR-RESP`` and that of each
+set write and mixed write by ``CHK-SETONLY-SET-RESP``, on the set-only rows and
+the ``LOCK`` cells; EXOKAY fails. A write that gets no B response fails the leaf
+at the bus timeout of the access. Every write to a writable row keeps the grade
+of the register driver.
 """
 
 from __future__ import annotations
@@ -39,6 +42,7 @@ from env.sep_chk_log import SepChkLog
 from env.sep_efuse_image import LC_TEST_DEV
 from env.sep_efuse_set_only import WORD_BITS, SepEfuseSetOnlyCfg
 from env.sep_efuse_test_lib import SepEfuseFd
+from env.sep_fabric_common import RESP_OKAY
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
 from seq_lib.sep_efuse_set_only_seq import SepEfuseShadow
@@ -52,37 +56,49 @@ _MIXED_WR_SALT = 0x4D49_5845_4457_5254
 class sep_efuse_set_only_monotonicity_test(sep_base_test):
     """Sensed ones survive write-0; new ones stick; writable shadows overwrite."""
 
-    async def _write(self, shadow: SepEfuseShadow, field, data: int, *, set_only: bool) -> int:
-        """One shadow write: the response code of a set-only row, else 0 after an OKAY."""
+    required_evidence = ("CHK-SETONLY-CLEAR-RESP", "CHK-SETONLY-SET-RESP")
+
+    async def _set(self, shadow: SepEfuseShadow, field, before: int, wdata: int) -> int:
+        """Write new ones to a set-only row or a LOCK cell; grade OKAY; return the readback."""
         name, word = field.name, field.word_idx
-        if set_only:
-            return await self.fd.wr_graded_by_readback(shadow._addr(name, word), data)
-        await shadow.write_word(name, word, data)
-        return 0
+        addr = shadow._addr(name, word)
+        code = await self.fd.wr_graded_by_readback(addr, wdata)
+        after = await shadow.read_word(name, word)
+        self.chk.ok(
+            "SETONLY-SET-RESP",
+            code == RESP_OKAY,
+            field=name,
+            word=word,
+            addr=f"0x{addr:08x}",
+            before=f"0x{before:08x}",
+            wdata=f"0x{wdata:08x}",
+            resp=code,
+            exp_resp=RESP_OKAY,
+            after=f"0x{after:08x}",
+        )
+        return after
 
     async def _clear(self, shadow: SepEfuseShadow, field, before: int) -> int:
-        """Write 0 to a set-only row or a LOCK cell; log its response; return the readback.
-
-        No specification text states the bus response of this write, so
-        ``OBS-SETONLY-CLEAR-RESP`` logs it with the value before and after.
-        """
+        """Write 0 to a set-only row or a LOCK cell; grade OKAY; return the readback."""
         name, word = field.name, field.word_idx
         addr = shadow._addr(name, word)
         code = await self.fd.wr_graded_by_readback(addr, field.drive_word(0))
         after = await shadow.read_word(name, word)
-        self.chk.obs(
+        self.chk.ok(
             "SETONLY-CLEAR-RESP",
+            code == RESP_OKAY,
             field=name,
             word=word,
             addr=f"0x{addr:08x}",
             before=f"0x{before:08x}",
             wdata=f"0x{field.drive_word(0):08x}",
             resp=code,
+            exp_resp=RESP_OKAY,
             after=f"0x{after:08x}",
         )
         return after
 
-    async def _check_field(self, shadow: SepEfuseShadow, field, *, set_only: bool) -> None:
+    async def _check_field(self, shadow: SepEfuseShadow, field) -> None:
         name, word = field.name, field.word_idx
         got = await shadow.read_word(name, word)
         assert got == field.sensed, (
@@ -98,18 +114,7 @@ class sep_efuse_set_only_monotonicity_test(sep_base_test):
             )
             self.logger.info("CHK-CLEAR-REJECT PASS: %s[%d] write-0 left 0x%08x", name, word, got)
 
-        wdata = field.drive_word(field.set_bits)
-        code = await self._write(shadow, field, wdata, set_only=set_only)
-        got = await shadow.read_word(name, word)
-        if set_only:
-            self.chk.obs(
-                "SETONLY-SET-RESP",
-                field=name,
-                word=word,
-                addr=f"0x{shadow._addr(name, word):08x}",
-                wdata=f"0x{wdata:08x}",
-                set_resp=code,
-            )
+        got = await self._set(shadow, field, got, field.drive_word(field.set_bits))
         assert got == field.after_set, (
             f"CHK-SET-STICKS FAIL: {name}[{word}] = 0x{got:08x} "
             f"want 0x{field.after_set:08x} "
@@ -137,8 +142,7 @@ class sep_efuse_set_only_monotonicity_test(sep_base_test):
         clear = field.used_mask & ~field.after_set
         fresh = 1 << rng.choice([b for b in range(WORD_BITS) if clear >> b & 1])
         wdata = field.drive_word(fresh)
-        await shadow.write_word(name, word, wdata)
-        got = await shadow.read_word(name, word)
+        got = await self._set(shadow, field, field.after_set, wdata)
         want = field.after_set | fresh
         assert got == want, (
             f"CHK-LOCK-MIXED-WR FAIL: {name}[{word}] = 0x{got:08x} want 0x{want:08x} "
@@ -211,14 +215,14 @@ class sep_efuse_set_only_monotonicity_test(sep_base_test):
 
         shadow = SepEfuseShadow(self)
         for field in cfg.fields:
-            await self._collect(self._check_field(shadow, field, set_only=True))
+            await self._collect(self._check_field(shadow, field))
         for field in cfg.writable:
             await self._collect(self._check_writable_contrast(shadow, field))
         # Assigned lock bits write-lock the row they name, so both LOCK
         # windows run after every other shadow write in this invocation.
         mixed_rng = SepSeededRng(seed ^ _MIXED_WR_SALT)
         for field in cfg.lock_fields:
-            await self._collect(self._check_field(shadow, field, set_only=False))
+            await self._collect(self._check_field(shadow, field))
             if field.name == "LOCKS":
                 await self._collect(self._check_mixed_write(shadow, field, mixed_rng))
         self.chk.ok(

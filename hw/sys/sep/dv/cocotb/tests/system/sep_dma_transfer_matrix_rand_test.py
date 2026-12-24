@@ -235,11 +235,13 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL seed=<n> ...``):
                       transferred" (``secure_dma.rdl:172``, ``:199``);
                       CHUNK_DATA_SIZE is the "Size of each of the non-final
                       chunks" (OpenTitan DMA ``theory_of_operation.md:135``).
-                      The leaf writes one GO per stop it reads, up to n + 2.
-                      Whether CHUNK_DONE rises and a GO is needed after the
-                      last chunk is not stated: the GO count, the W beats per
-                      chunk, CHUNK_DONE and CONTROL.GO at the end are logged
-                      on OBS-DMA-SHORT-LAST-CHUNK.
+                      The leaf writes one GO per stop with CHUNK_DONE it reads,
+                      up to n + 2. The run takes exactly n GO writes and ends
+                      with CHUNK_DONE 0: the chunk that completes
+                      TOTAL_DATA_SIZE sets DONE instead of CHUNK_DONE, and no
+                      GO follows it (``sep-programming.adoc:777-783``).
+                      CONTROL.GO reads 0 at the end (``secure_dma.rdl:250``).
+                      INFO-DMA-SHORT-LAST-CHUNK logs the W beats per chunk.
   CHK-DMA-SIZE-LARGE  the copy at width encoding 2 (4 bytes) of 16388 to
                       65536 bytes: the destination words equal the model
                       image, both guard words keep the sentinel, and the AW
@@ -300,10 +302,19 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL seed=<n> ...``):
                       AW counts of the DMA master over the cell are logged on
                       INFO-DMA-WIDTH3 (no text states them).
 
+  CHK-DMA-CSR-64      64-bit m_axi accesses to a drawn DMA address register pair
+                      with the engine idle: a read, a full-strobe write and a
+                      second read each answer OKAY; bits 31:0 of the read data
+                      are the register at the lower address and bits 63:32 the
+                      one at the higher, and both registers read back the
+                      written words over 32-bit reads (``dma.adoc:60-61``: a
+                      64-bit access to a register pair is two 32-bit accesses).
+                      The second read returns the drawn word, so swapped halves
+                      or a high half stuck at 0 fail.
+
 Logged only (no stated value): INFO-DMA-CHUNK1-W4 (width 4 with
 CHUNK_DATA_SIZE 1), INFO-DMA-BASELIM-COPY (a copy with BASE = LIMIT),
-OBS-DMA-CSR-64 (64-bit m_axi read, write and half-strobe write of a DMA
-register pair) and INFO-DMA-BEAT-HOLD (a DMA read whose response the outbound
+OBS-DMA-CSR-64 (a 64-bit m_axi write of that pair with the strobes of one half) and INFO-DMA-BEAT-HOLD (a DMA read whose response the outbound
 responder holds for 20000 clocks). A run with the re-GO rule (the short last
 chunk, the large copy and these logged runs) that has not ended after its GO
 cap or poll bound is aborted and must reach BUSY=0.
@@ -506,6 +517,7 @@ from env.sep_dma_model import (
     words_to_bytes,
 )
 from env.sep_dma_tap import DmaTapEvents, DmaTapMark, SepDmaTap, SepDmaWdataSampler
+from env.sep_fabric_common import RESP_OKAY
 from env.sep_fabric_tap import SepFabricTap
 from env.sep_fcov_gate import (
     close_graded_window,
@@ -1511,6 +1523,7 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
         "CHK-DMA-FIXED-CHUNK-DST-ADDR",
         "CHK-DMA-FIXED-CHUNK-WRAP",
         "CHK-DMA-SHORT-LAST-CHUNK",
+        "CHK-DMA-CSR-64",
         "CHK-DMA-SIZE-LARGE",
         "CHK-DMA-SIZE-ONECHUNK",
         "CHK-DMA-HASH-BLOCK-STOP",
@@ -1617,7 +1630,7 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
             await self._info_chunk1_w4(plan)
             await self._info_baselim_copy(plan)
             await self._short_last_chunk(plan)
-            await self._obs_csr64(plan)
+            await self._csr64(plan)
             await self._info_beat_hold(plan)
             await self._narrow_copies(plan)
             await self._size_large(plan)
@@ -4185,9 +4198,10 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
             else -1
         )
         dst_ok = got == c.expected_dst()
+        ctl_go = int(bool(ctl & GO_MASK))
         self.logger.info(
-            "OBS-DMA-SHORT-LAST-CHUNK seed=%d total=%d chunk=%d tail=%d go_writes=%d "
-            "w_per_chunk=%s chunk_done=%d control_go=%d",
+            "INFO-DMA-SHORT-LAST-CHUNK seed=%d total=%d chunk=%d tail=%d go_writes=%d "
+            "w_per_chunk=%s chunk_done=%d control_go=%d chk=CHK-DMA-SHORT-LAST-CHUNK",
             self.seed,
             x.total,
             x.chunk,
@@ -4195,14 +4209,24 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
             len(go_clks),
             ",".join(per_chunk),
             int(st.chunk_done),
-            int(bool(ctl & GO_MASK)),
+            ctl_go,
         )
-        end_ok = ended == "done" and st.done and not st.error and err == 0
+        end_ok = (
+            ended == "done"
+            and st.done
+            and not st.error
+            and err == 0
+            and not st.chunk_done
+            and ctl_go == 0
+            and len(go_clks) == x.n_chunks
+        )
         self._pass(
             "CHK-DMA-SHORT-LAST-CHUNK",
             end_ok and dst_ok and tail_bytes == tail,
             f"total={x.total} chunk={x.chunk} n={x.n_chunks} ended={ended}/done "
             f"done={int(st.done)}/1 error={int(st.error)}/0 error_code=0x{err:x}/0x0 "
+            f"go_writes={len(go_clks)}/{x.n_chunks} chunk_done={int(st.chunk_done)}/0 "
+            f"control_go={ctl_go}/0 "
             f"last_chunk_bytes={tail_bytes}/{tail} dst_eq_model={int(dst_ok)}/1",
         )
         await ops.clean_state()
@@ -4226,8 +4250,11 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
                 seen["wstrb"] = self.rd(top.m_axi_wstrb)
                 return
 
-    async def _obs_csr64(self, plan: Plan) -> None:
-        """64-bit m_axi read, full-strobe write and half-strobe write of a DMA register pair."""
+    async def _csr64(self, plan: Plan) -> None:
+        """CHK-DMA-CSR-64: 64-bit m_axi reads and a full-strobe write of a DMA register pair.
+
+        The half-strobe write that follows is logged (OBS-DMA-CSR-64).
+        """
         ops = self.ops
         (lo_name, hi_name), full, half, strb = plan.csr64
         lo, hi = SECURE_DMA.addr(lo_name), SECURE_DMA.addr(hi_name)
@@ -4246,15 +4273,20 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
                 allow_ungraded_read_resp=op is SepAxiOp.READ,
             )
 
-        rseq = acc(SepAxiOp.READ)
-        mon.open_error_rdata_window()
-        try:
-            await self.start_ext_seq(rseq)
-        finally:
-            mon.close_error_rdata_window()
+        async def read64() -> SepAxiAccessSeq:
+            seq = acc(SepAxiOp.READ)
+            mon.open_error_rdata_window()
+            try:
+                await self.start_ext_seq(seq)
+            finally:
+                mon.close_error_rdata_window()
+            return seq
+
+        rseq = await read64()
         wseq = acc(SepAxiOp.WRITE, full)
         await self.start_ext_seq(wseq)
         after_full = (await ops.rd(lo), await ops.rd(hi))
+        rseq2 = await read64()
         seen: dict = {}
         drive = cocotb.start_soon(self._drive_strb(strb, seen))
         hseq = acc(SepAxiOp.WRITE, half)
@@ -4264,10 +4296,16 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
         await ops.wr(lo, pre[0])
         await ops.wr(hi, pre[1])
         restored = (await ops.rd(lo), await ops.rd(hi))
+        pre64 = pre[1] << 32 | pre[0]
+        full_rb = after_full[1] << 32 | after_full[0]
+        full_line = (
+            f"pair={lo_name}/{hi_name} read_resp={rseq.resp_code}/0 "
+            f"rdata=0x{int(rseq.rdata):016x}/0x{pre64:016x} full_bresp={wseq.resp_code}/0 "
+            f"after_full=0x{full_rb:016x}/0x{full:016x} read2_resp={rseq2.resp_code}/0 "
+            f"rdata2=0x{int(rseq2.rdata):016x}/0x{full:016x}"
+        )
         line = (
-            f"pair={lo_name}/{hi_name} read_resp={rseq.resp_code} read_ok={int(rseq.resp_ok)} "
-            f"rdata=0x{int(rseq.rdata):016x} pre=0x{pre[1]:08x}_{pre[0]:08x} "
-            f"full_wdata=0x{full:016x} full_bresp={wseq.resp_code} "
+            f"pair={lo_name}/{hi_name} "
             f"after_full=0x{after_full[1]:08x}_{after_full[0]:08x} half_wdata=0x{half:016x} "
             f"half_strb=0x{strb:02x} half_bresp={hseq.resp_code} "
             f"after_half=0x{after_half[1]:08x}_{after_half[0]:08x}"
@@ -4279,6 +4317,14 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
                 "OBS-DMA-CSR-64", f"restore read 0x{restored[1]:08x}_{restored[0]:08x}"
             )
         self.logger.info("OBS-DMA-CSR-64 seed=%d %s", self.seed, line)
+        self._pass(
+            "CHK-DMA-CSR-64",
+            rseq.resp_code == wseq.resp_code == rseq2.resp_code == RESP_OKAY
+            and int(rseq.rdata) == pre64
+            and full_rb == full
+            and int(rseq2.rdata) == full,
+            full_line,
+        )
 
     # ---- held outbound response -------------------------------------------------
     async def _info_beat_hold(self, plan: Plan) -> None:

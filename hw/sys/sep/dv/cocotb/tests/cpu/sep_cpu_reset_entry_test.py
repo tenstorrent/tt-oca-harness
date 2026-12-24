@@ -176,13 +176,22 @@ Checks:
                        64-bit access to a WDT register pair is two 32-bit
                        accesses, low word first, and is not atomic: the port
                        narrowing marks each single-beat access modifiable
-                       (watchdog.adoc:19). One 64-bit read of the first pair
-                       is logged (OBS-WDT-SB64-READ) and not graded.
+                       (watchdog.adoc:19). CHK-WDT-SB64-READ grades the 64-bit
+                       reads.
                        ``sberror`` of the write and of each read must be 0,
                        since only addresses outside the 64-byte register window
                        answer SLVERR (``hw/sys/sep/doc/watchdog.adoc:19``). The
                        BRESP and RRESP codes are logged (INFO-WDT-STORE-RESP).
                        Graded only in the ``_wdt_store`` entries.
+  CHK-WDT-SB64-READ  : after those reads, one 64-bit system-bus read of the
+                       ``WKUP_THOLD`` pair and one of the ``WKUP_COUNT`` pair,
+                       counters disabled: the R beat and ``sbdata1:sbdata0``
+                       carry the high word in bits 31:0 and the low word in
+                       bits 63:32 (``watchdog.adoc:19``), as (a) wrote them,
+                       RRESP is OKAY and ``sberror`` 0. The two words of a pair
+                       differ, and so do the two pairs, so swapped halves or a
+                       stale ``sbdata`` fail. Graded only in the ``_wdt_store``
+                       entries; every entry logs INFO-WDT-SB64-READ.
   CHK-IFU-AXCACHE    : every AR handshake on the PR-IFU tap (the IFU port of
                        the core, ``arvalid`` and ``arready`` high) in the whole
                        leaf carries ARCACHE ``0b1111``: instruction fetches
@@ -324,6 +333,7 @@ from dataclasses import dataclass, field
 import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge, Timer
+from env.sep_fabric_common import RESP_OKAY
 from env.sep_fabric_tap import SepFabricTap, check_axfield
 from env.sep_fcov_gate import close_graded_window, open_graded_window, set_rstvec_persist_pass
 from env.sep_mem_backdoor import sram_array, sram_ecc_word, wait_sram_init_done
@@ -420,6 +430,10 @@ SBA_ACCESSES = tuple(
     (pair[0], ((0x5A00_A001 | (p << 16)) << 32) | (0x5A00_A000 | (p << 16)))
     for p, pair in enumerate(WDT_PAIRS)
 )
+
+# The pairs that one 64-bit system-bus read each covers: WKUP_THOLD and WKUP_COUNT, whose
+# word order in a 64-bit access hw/sys/sep/doc/watchdog.adoc:19 states.
+SB64_READS = SBA_ACCESSES[:2]
 
 # Debug-master AXI side-band values that the EL2 PRM port table (cpu.adoc:23,
 # core complex signals) states as hardwired: (record, field, width, AW, AR).
@@ -1987,7 +2001,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
                             DBG_ATTR_CITE,
                             expect_count=len(SBA_ACCESSES)
                             if ch == "aw"
-                            else 2 * len(SBA_ACCESSES) + 1,
+                            else 2 * len(SBA_ACCESSES) + len(SB64_READS),
                         )
                     except AssertionError as exc:
                         fails = [f"{chk} FAIL: master=debug ch={ch} field={fld} {exc}"]
@@ -2050,11 +2064,12 @@ class sep_cpu_reset_entry_test(sep_base_test):
         self._fuse_mode()
         self._draw()
         self.st_rows: list[dict] = []
+        self.sb64_rows: list[dict] = []
         self.st_errors: list[str] = []
         wdt_store = cocotb.plusargs.get("sep_reset_entry_leg", "") == WDT_STORE_LEG
         self.store_accesses = CPU_ACCESSES if wdt_store else ()
         if wdt_store:
-            self.required_evidence = ("CHK-WDT-STORE-RESP",)
+            self.required_evidence = ("CHK-WDT-STORE-RESP", "CHK-WDT-SB64-READ")
             try:
                 await self._wdt_store_steps()
             except BaseException:
@@ -2478,8 +2493,8 @@ class sep_cpu_reset_entry_test(sep_base_test):
 
         All writes go first, then the reads in the same order, so before each
         read ``sbdata0`` holds another word and not the one the read must
-        capture. One 64-bit read of the first pair follows; its response is
-        logged only.
+        capture. One 64-bit read of each pair of ``SB64_READS`` follows, for
+        CHK-WDT-SB64-READ.
         """
         from env.sep_jtag_dmi import DM_DMCONTROL, DM_SBDATA0, DMCONTROL_DMACTIVE
 
@@ -2509,7 +2524,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
                 rd, rerr = await self.dmi.sba_read(raddr, size=4)
                 words.append({"addr": raddr, "exp": exp, "rd": rd, "rerr": rerr, "pre": pre})
             res.append((reg, addr, val, werr, words))
-        rd64, rerr64 = await self.dmi.sba_read(_WDT.addr(SBA_ACCESSES[0][0]), size=8)
+        sb64 = [await self.dmi.sba_read(_WDT.addr(reg), size=8) for reg, _ in SB64_READS]
         await ClockCycles(dut.clk_i, QUIET)
         self._tap_live(tap)
         self._tap_live(self.attr_tap)
@@ -2544,19 +2559,33 @@ class sep_cpu_reset_entry_test(sep_base_test):
                     "sberr": (werr, max(x["rerr"] for x in words)),
                 }
             )
-        n_rd = 2 * len(SBA_ACCESSES) + 1
-        ar64, r64 = wdt_rd[-1] if len(wdt_rd) == n_rd else (None, None)
-        self.logger.info(
-            "OBS-WDT-SB64-READ reg=%s ar_size=%s ar_len=%s rresp=%s rdata=%s sberror=%d "
-            "data=0x%016x (spec: two 32-bit reads, low word first, watchdog.adoc:19)",
-            SBA_ACCESSES[0][0],
-            "X" if ar64 is None else ar64.size,
-            "X" if ar64 is None else ar64.len,
-            "X" if r64 is None or r64.resp is None else r64.resp,
-            "X" if r64 is None or r64.data is None else f"0x{r64.data:016x}",
-            rerr64,
-            rd64,
+        n_rd = 2 * len(SBA_ACCESSES) + len(SB64_READS)
+        beats = (
+            wdt_rd[-len(SB64_READS) :] if len(wdt_rd) == n_rd else [(None, None)] * len(SB64_READS)
         )
+        for (reg, val), (rd64, rerr64), (ar64, r64) in zip(SB64_READS, sb64, beats, strict=True):
+            resp = None if r64 is None else r64.resp
+            data = None if r64 is None else r64.data
+            text = (
+                f"reg={reg}+next ar_addr={'X' if ar64 is None or ar64.addr is None else hex(ar64.addr)} "
+                f"ar_size={'X' if ar64 is None else ar64.size} "
+                f"ar_len={'X' if ar64 is None else ar64.len} "
+                f"rresp={'X' if resp is None else resp} "
+                f"rdata={'X' if data is None else f'0x{data:016x}'} sberror={rerr64} "
+                f"sbdata=0x{rd64:016x} exp=0x{val:016x}"
+            )
+            chk = " chk=CHK-WDT-SB64-READ" if self.store_accesses else ""
+            self.logger.info("INFO-WDT-SB64-READ %s%s", text, chk)
+            ok = (
+                ar64 is not None
+                and ar64.addr == _WDT.addr(reg)
+                and ar64.size == 3
+                and resp == RESP_OKAY
+                and data == val
+                and rd64 == val
+                and rerr64 == 0
+            )
+            self.sb64_rows.append({"ok": ok, "text": text})
         if len(wdt) != len(SBA_ACCESSES):
             self.st_errors.append(
                 f"{len(wdt)} WDT writes on PR-DBG-SB, expected {len(SBA_ACCESSES)}"
@@ -2574,7 +2603,8 @@ class sep_cpu_reset_entry_test(sep_base_test):
         read is what put the written word there. ``sberror`` of the write and
         of both reads must be 0, because only addresses outside the register
         window answer SLVERR (``hw/sys/sep/doc/watchdog.adoc:19``). The BRESP
-        and RRESP codes are logged (INFO-WDT-STORE-RESP).
+        and RRESP codes are logged (INFO-WDT-STORE-RESP). Then one
+        CHK-WDT-SB64-READ line per 64-bit read of ``SB64_READS``.
         """
 
         def word_ok(x, b) -> bool:
@@ -2653,6 +2683,8 @@ class sep_cpu_reset_entry_test(sep_base_test):
                 rresp,
             )
             self._grade("CHK-WDT-STORE-RESP", ok, text)
+        for row in self.sb64_rows:
+            self._grade("CHK-WDT-SB64-READ", row["ok"], row["text"])
 
     def _grade_memif_wdt_rst(self) -> None:
         cpu = [e for e in self.epochs if e.kind == "cpu"]

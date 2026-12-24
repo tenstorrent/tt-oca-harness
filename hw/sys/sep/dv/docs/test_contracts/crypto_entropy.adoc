@@ -7420,8 +7420,8 @@ AxUSER (`:48-49`). WUSER carries `SepSourceId` as bench shaping: it has no defin
 |Each 32-bit write to `MLKEM_MSG` or `MLDSA_PUBKEY` answers OKAY. Same source.
 |CTRL-ABR-WRSTALL-PAIR
 |Reach control. On the `s_axi` pins the write's AW is accepted before the read's first R beat, and the AHB transfer count into `abr_top` rises by at least 2 per pair.
-|OBS-ABR-WRSTALL
-|Not graded. The wait clocks of each pair against the lone read and the lone write; no document states ABR wait states.
+|INFO-ABR-WRSTALL
+|Not graded (`chk=CHK-ABR-CRW-READ`). The read data of each pair, and its wait clocks against the lone read and the lone write; no document states ABR wait states. CHK-ABR-CRW-READ of `sep_abr_concurrent_rw_test` grades that a concurrent read returns the value of the address it names (`adams_bridge.adoc:81-83`), on registers with known values.
 |CTRL-ABR-WRAP-ALLOW
 |Reach control. Entry 0's `FILTER_CONFIG` reads back with `allow_burst` set before the WRAP legs, so a DECERR they see is not the filter's answer to a blocked burst (`hw/ip/axi_filter/doc/index.adoc:63`, `:148-153`).
 |CHK-ABR-WRAP-RD

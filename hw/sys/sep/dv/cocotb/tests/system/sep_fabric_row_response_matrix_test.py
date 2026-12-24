@@ -243,12 +243,17 @@ on the last only, and RID and BID equal the AxID (IHI 0022 A3.4.1;
 page past its scratch banks and in AXI-Lite mailbox 7 past its registers, the
 WRAP burst with the AxPROT[0] and [2], AxUSER, AxQOS, AxREGION and WUSER
 complement of the INCR burst. One single-beat access with AxLOCK 1 per page
-and direction is graded on the same rules. OBS-ROW-REGPAGE-BURST: the per-beat
-response codes and read data of every register-page burst and exclusive access
+and direction is graded on the same rules.
+CHK-ROW-REGPAGE-LOCK: that single-beat 32-bit access with AxLOCK 1, in the
+unbacked rest of the page, answers the code the generated map gives the word:
+SLVERR past the last register of the DMA, SPI host and mailbox 7 pages
+(``doc/trm/src/memory_map.adoc:101-102``, ``:139``) and DECERR past both scratch
+banks (``:112-113``). INFO-ROW-REGPAGE-LOCK logs its read data.
+INFO-ROW-REGPAGE-BURST: the per-beat
+response codes and read data of every register-page burst
 are logged, not graded: register regions accept single beats only, and the later
 beats of a burst "may be answered with errors or reach other registers"
-(``hw/sys/sep/doc/memory_map.adoc:97-101``). The exclusive beats fall in the
-unbacked rest of each page and are logged with the burst beats. The DMA, SPI host
+(``hw/sys/sep/doc/memory_map.adoc:97-101``). The DMA, SPI host
 and mailbox register paths are AXI-Lite (``hw/sys/sep/doc/dma.adoc:58-60``,
 ``hw/sys/sep/doc/assets/sep-local-fabric.svg`` description,
 ``hw/sys/sep/doc/mailbox.adoc:24``), which has no exclusive access (IHI 0022
@@ -289,7 +294,7 @@ cell, entropy pool writes of AxSIZE 3, 0, 1 and 2 answer SLVERR
 SLVERR with zero data (``:47-48``).
 CHK-ROW-EXT-FWD: each drawn-attribute SI access above the eFuse shim word in the
 SEP External window leaves on the extension port once with the issued address;
-its code is adopter-defined and logged (OBS-ROW-EXT-RESP).
+its code is adopter-defined and logged (INFO-ROW-EXT-RESP).
 CHK-ROW-EXT-SHIM: drawn-attribute SI writes of the shim word's own value and SI
 reads of it never leave on the extension port, and the SI read and the LSU read
 after each access return the value the LSU read before them
@@ -1009,6 +1014,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         "CHK-REG-SUBWORD-WDT",
         "CHK-ROW-ATTR-WRITE",
         "CHK-ROW-REGPAGE-BURST-PROTO",
+        "CHK-ROW-REGPAGE-LOCK",
         "CHK-ROW-ATTR-CELL",
         "CHK-ROW-EXT-FWD",
         "CHK-ROW-EXT-SHIM",
@@ -3283,7 +3289,8 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         on the last beat only, and every RID and the BID equal the AxID (IHI 0022
         A3.4.1 and the ID rules; ``hw/sys/sep/doc/fabric.adoc:20-23``, the bridge
         "retains the AXI IDs needed for responses").
-        OBS-ROW-REGPAGE-BURST: the per-beat codes and read data. Register regions
+        CHK-ROW-REGPAGE-LOCK (``lock``): the code equals the map cell of the word.
+        INFO-ROW-REGPAGE-BURST: the per-beat codes and read data. Register regions
         accept single beats only and "the later beats of a burst to a register
         region may be answered with errors or reach other registers"
         (``hw/sys/sep/doc/memory_map.adoc:97-101``), so no beat value is graded.
@@ -3293,8 +3300,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
 
         ``attrs``: the request attributes; drawn from the page stream when None.
         ``lock``: one beat with AxLOCK 1, an exclusive-legal shape (IHI 0022
-        A7.2.4), placed in the unbacked rest of the page; its response is logged
-        like a burst beat.
+        A7.2.4), placed in the unbacked rest of the page.
         ``r_hold``: cycles the SI master holds RREADY low from the issue of the
         read (legal backpressure, IHI 0022 A3.2.1); CTRL-ROW-REGPAGE-RHOLD
         records that R beats waited on it.
@@ -3379,8 +3385,21 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             codes = ",".join(str(_RN.get(c, c)) for c in beats)
             data = ",".join(f"{g:x}" for g in got)
         self.logger.info(
-            "OBS-ROW-REGPAGE-BURST LOG: %s codes=%s rdata=%s graded=0", tag, codes, data
+            "%s LOG: %s codes=%s rdata=%s%s",
+            "INFO-ROW-REGPAGE-LOCK" if lock else "INFO-ROW-REGPAGE-BURST",
+            tag,
+            codes,
+            data,
+            " chk=CHK-ROW-REGPAGE-LOCK" if lock else " graded=0",
         )
+        if lock:
+            cell = rr.expected_cell(start, "w" if write else "r")
+            got_codes = [s.resp_code] if write else list(beats)
+            lline = f"{tag} code={codes} expect={_RN[cell.resp]} ({cell.row}, {cell.column})"
+            if got_codes == [cell.resp]:
+                self.logger.info("CHK-ROW-REGPAGE-LOCK PASS: %s", lline)
+            else:
+                self._fail("CHK-ROW-REGPAGE-LOCK", lline)
 
         if before is not None:
             after = await self._page_keep_snapshot(row)
@@ -3737,7 +3756,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         port once with the issued address (``hw/sys/sep/doc/memory_map.adoc``, SEP
         External row: the adopter's implementation answers; ``fabric.adoc:139-153``,
         the inbound path forwards addresses below 0x4000_0000 into the local
-        fabric). OBS-ROW-EXT-RESP: the response is adopter-defined, so its code is
+        fabric). INFO-ROW-EXT-RESP: the response is adopter-defined, so its code is
         logged. CHK-ROW-EXT-SHIM: SI accesses to the shim word never leave on the
         extension port (``hw/sys/sep/doc/memory_map.adoc:164-170``: the shim window
         is forwarded unchanged to the SHIM). Each SI write flips the lowest
@@ -3773,7 +3792,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                 else:
                     self._fail("CHK-ROW-EXT-FWD", line)
                 self.logger.info(
-                    "OBS-ROW-EXT-RESP LOG: %s resp=%s rdata=%s graded=0",
+                    "INFO-ROW-EXT-RESP LOG: %s resp=%s rdata=%s graded=0",
                     line,
                     _RN.get(s.resp_code),
                     "na" if write else f"0x{s.rdata & 0xFFFF_FFFF:08x}",
@@ -4983,7 +5002,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
     async def run_scenario(self) -> None:
         # The extension port responder answers every port access of the run, so
         # its reply inputs hold OKAY with zero read data outside the legs that set
-        # them; the legs that reach the port log its code (OBS-ROW-EXT-RESP).
+        # them; the legs that reach the port log its code (INFO-ROW-EXT-RESP).
         top = cocotb.top
         top.ext_port_rsp_bresp_i.value = OKAY
         top.ext_port_rsp_rresp_i.value = OKAY

@@ -138,8 +138,10 @@ both families are ``external mem`` in ``abr_reg.rdl``, and no SEP document or
 RDL description states what a read of them returns outside a completed
 ML-DSA or ML-KEM operation. ``CTRL-ABR-WRSTALL-PAIR`` proves on the ``s_axi``
 pins that the write's AW was accepted before the read's R beat, and on the
-bench AHB counter that both reached ``abr_top``. ``OBS-ABR-WRSTALL`` logs the
-wait clocks of each pair against those of the same read and write issued alone.
+bench AHB counter that both reached ``abr_top``. ``INFO-ABR-WRSTALL`` logs the
+read data of each pair and its wait clocks against those of the same read and
+write issued alone; CHK-ABR-CRW-READ of ``sep_abr_concurrent_rw_test`` grades the
+read data of concurrent accesses on registers with known values.
 
 ``CHK-ABR-WRAP-RD`` / ``-WR`` send a 2-beat WRAP burst at AxSIZE=2 to the
 ``global_intr_en_r`` / ``error_intr_en_r`` granule from the SMN inbound master
@@ -1606,7 +1608,7 @@ class sep_abr_access_size_test(sep_base_test):
 
         The accesses go straight to the VIP master so that they overlap; the
         SEP sequencer awaits each access. Each read and each write is first
-        issued alone, for the wait-clock reference of OBS-ABR-WRSTALL.
+        issued alone, for the wait-clock reference of INFO-ABR-WRSTALL.
         """
         lone: dict[tuple[int, str], int] = {}
 
@@ -1679,7 +1681,7 @@ class sep_abr_access_size_test(sep_base_test):
             2 * n,
             max(WRSTALL_GAPS),
         )
-        self.logger.info("OBS-ABR-WRSTALL: %s", " | ".join(pairs))
+        self.logger.info("INFO-ABR-WRSTALL: %s chk=CHK-ABR-CRW-READ", " | ".join(pairs))
 
     def _grade_wrstall(self, acc: AbrAccess, err_clocks: int) -> None:
         """CHK-ABR-WRSTALL-RD / -WR on one access, and CHK-ABR-AHB-HRESP on its window.

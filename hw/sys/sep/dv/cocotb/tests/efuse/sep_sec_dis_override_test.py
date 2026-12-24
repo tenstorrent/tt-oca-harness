@@ -149,8 +149,8 @@ INFO-SECDIS-DBG-BUS and OBS-DTP-PORT-LEVEL are log lines):
   CTRL-SECDIS-FD-WR-LIVE a frontdoor write of REQUIRED_SIGNERS in that release lands
   CHK-SECDIS-LC-WR       the JTAG write of PROD to the INVALID LC_STATE word answers
                          SLVERR; the frontdoor read reads 0x0000000f
-  OBS-SECDIS-JTAG-TOKEN-RESP  the JTAG token presentations: accesses not answered
-                         OKAY (no TT text states their response code)
+  CHK-SECDIS-JTAG-TOKEN-RESP  each JTAG token presentation: every token word write,
+                         the go write and every match read answers OKAY
   CHK-DROP               a mismatch drops SEC_DIS
   CHK-SENSE-CONTROL      a healthy sense finishes inside each stuck window
   CHK-MISMATCH, CHK-NO-OVERRIDE  mismatch code and the fail-closed PROD FEAT_CTRL
@@ -363,6 +363,10 @@ def _dbg_word(bits: dict[str, int]) -> str:
     return "".join(str(bits[n]) for n in DBG_DISABLE_FIELDS)
 
 
+# Eight token words, the go and at least one match read.
+_TOKEN_ACCESSES_MIN = 10
+
+
 class _CountedTokenSeq(SepRmaTokenMatchSeq):
     """Token presentation that counts the Idle (0x00) status reads after its go.
 
@@ -372,13 +376,15 @@ class _CountedTokenSeq(SepRmaTokenMatchSeq):
     one, gave the code it returns.
 
     With ``jtag`` set, every access goes through that JTAG AXI-Lite op instead
-    of the LSU sequencer, and each non-OKAY response is kept in ``bad_resp``.
+    of the LSU sequencer and is counted in ``jtag_accesses``, and each non-OKAY
+    response is kept in ``bad_resp``.
     """
 
     def __init__(self, kind: int, token: int, jtag=None) -> None:
         super().__init__(kind, token)
         self.idle_reads = 0
         self._jtag = jtag
+        self.jtag_accesses = 0
         self.bad_resp: list[tuple[str, int, int]] = []
 
     async def _write(self, addr: int, data: int, label: str) -> None:
@@ -386,6 +392,7 @@ class _CountedTokenSeq(SepRmaTokenMatchSeq):
             await super()._write(addr, data, label)
             return
         resp, _ = await self._jtag(write=True, addr=addr, wdata=data)
+        self.jtag_accesses += 1
         if resp != RESP_OKAY:
             self.bad_resp.append((label, addr, resp))
 
@@ -394,6 +401,7 @@ class _CountedTokenSeq(SepRmaTokenMatchSeq):
             raw = await super()._read(addr, label)
         else:
             resp, raw = await self._jtag(write=False, addr=addr)
+            self.jtag_accesses += 1
             if resp != RESP_OKAY:
                 self.bad_resp.append((label, addr, resp))
         if label == "token_match" and (raw & _STATUS_MASK) >> _STATUS_LSB == 0:
@@ -415,20 +423,29 @@ class sep_sec_dis_override_test(sep_base_test):
 
         otp_fuse_controller.adoc, Shadow Register and JTAG Access Control: the
         held INVALID state before sense restricts JTAG to the eFuse MMR token
-        block, and every token presentation access is inside that block. No TT
-        text states the response code of an access inside the block, so
-        ``OBS-SECDIS-JTAG-TOKEN-RESP`` logs every access that did not answer
-        OKAY. The match code the caller grades shows that the go reached the
-        block; CTRL-SECDIS-ZERO-LANDS shows that the token words reached it.
+        block, and every token presentation access is inside that block. Every
+        other JTAG access completes with SLVERR, so each of these answers OKAY
+        (CHK-SECDIS-JTAG-TOKEN-RESP). The match code the caller grades shows
+        that the go reached the block; CTRL-SECDIS-ZERO-LANDS shows that the
+        token words reached it.
         """
         seq = _CountedTokenSeq(TOKEN_SEC_DISABLE, token, jtag=self.jtag_axil_op)
-        await seq.body()
-        self.logger.info(
-            "OBS-SECDIS-JTAG-TOKEN-RESP %s non_okay=%d %s",
-            label,
-            len(seq.bad_resp),
-            ", ".join(f"({lb}, 0x{a:08x}, {r})" for lb, a, r in seq.bad_resp) or "-",
+
+        def _line() -> str:
+            bad = ", ".join(f"({lb}, 0x{a:08x}, {r})" for lb, a, r in seq.bad_resp) or "-"
+            return f"{label} accesses={seq.jtag_accesses} non_okay={len(seq.bad_resp)} {bad}"
+
+        try:
+            await seq.body()
+        except AssertionError:
+            # A refused access can also stop the match poll; name the refusal.
+            if seq.bad_resp:
+                self.logger.error("CHK-SECDIS-JTAG-TOKEN-RESP FAIL: %s", _line())
+            raise
+        assert seq.jtag_accesses >= _TOKEN_ACCESSES_MIN and not seq.bad_resp, (
+            f"CHK-SECDIS-JTAG-TOKEN-RESP FAIL: {_line()}"
         )
+        self.logger.info("CHK-SECDIS-JTAG-TOKEN-RESP PASS: %s", _line())
         return seq
 
     async def _check_feat(self, sec_dis: int, label: str) -> int:

@@ -92,8 +92,15 @@ Mechanism and Token Submission):
                     the window that the p read grades
                     (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:82-97``: done is
                     cleared only by an accepted go). The line logs the poll count and W.
-  OBS-JTAG-ALLOW-RESP  the response code of each token-block access: no TT text states
-                    the response of an access JTAG may make.
+  CHK-JTAG-ALLOW-RESP  every JTAG access to the token block in its RDL direction (the
+                    token words, ``TOKEN_EOP`` writes and the match registers) answers
+                    OKAY in the drawn restricted state: JTAG may reach the token block
+                    there, and only the other JTAG accesses answer SLVERR
+                    (``hw/sys/sep/doc/otp_fuse_controller.adoc:161-168``;
+                    ``hw/ip/efuse/doc/architecture.adoc:406-408``). The raw code is
+                    compared. One line per access; the match polls, the word
+                    read-backs and the token presentations give one line per group
+                    with ``accesses`` and ``non_okay``.
 
   CHK-JTAG-ATTR     after the end of the held matches, on a seeded stream of its own:
                     a drawn token word, written with ``AxPROT`` 0b101 and then with
@@ -488,6 +495,7 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         "CHK-JTAG-CONCURRENT",
         "CHK-JTAG-SHIM-DENY",
         "CHK-JTAG-SHIM-DENY-DATA",
+        "CHK-JTAG-ALLOW-RESP",
         "CHK-JTAG-ATTR",
         "CHK-JTAG-BP",
         "CHK-EFUSE-JTAG-RDHOLD",
@@ -535,15 +543,30 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         )
 
     def _allow_resp(self, acc: dict, resp: int) -> None:
-        """OBS-JTAG-ALLOW-RESP: the response code of a token-block access. No TT text
-        states the response code of an access JTAG may make, so it is logged."""
-        self.chk.obs(
+        """CHK-JTAG-ALLOW-RESP: a token-block access answers OKAY."""
+        self.chk.ok(
             "JTAG-ALLOW-RESP",
+            resp == OKAY,
             state=self.state,
             op=acc["op"],
             tgt=acc["cls"],
             addr=f"0x{acc['addr']:08x}",
             resp=resp,
+            exp_resp=OKAY,
+        )
+
+    def _allow_group(self, group: str, resps: list[int]) -> None:
+        """CHK-JTAG-ALLOW-RESP over a group of token-block accesses: each answers OKAY."""
+        non_okay = [r for r in resps if r != OKAY]
+        self.chk.ok(
+            "JTAG-ALLOW-RESP",
+            bool(resps) and not non_okay,
+            state=self.state,
+            group=group,
+            accesses=len(resps),
+            non_okay=len(non_okay),
+            bad_resps=non_okay[:4],
+            exp_resp=OKAY,
         )
 
     # -- denied accesses -----------------------------------------------------
@@ -858,6 +881,7 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         after = (await self._jpipe([OcahAxiPipelineOp.read(a["addr"], prot=PROT_DEFAULT)])).results[
             0
         ]
+        self._allow_resp({"op": "rd", "cls": "token_word", "addr": a["addr"]}, after.resp)
         self.chk.ok(
             "JTAG-BP",
             not bad
@@ -896,9 +920,8 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         its write. CTRL-EFUSE-JTAG-HOLD: on the j_axi pins at least ``HOLD_ACCESSES``
         reads and writes were outstanding together, a response waited on READY, and
         after the release at least ``HOLD_RUN`` R and B handshakes came on
-        consecutive clocks; the target-side READY is not probed. The response codes
-        are logged as ``OBS-JTAG-ALLOW-RESP``: no TT text states the code of an
-        access JTAG may make. CTRL-EFUSE-JTAG-RESTORE: every touched word reads back
+        consecutive clocks; the target-side READY is not probed. CHK-JTAG-ALLOW-RESP
+        grades every response as OKAY. CTRL-EFUSE-JTAG-RESTORE: every touched word reads back
         its value from before the leg.
         """
         rng = SepSeededRng(self.random_seed() ^ HOLD_SALT)
@@ -1041,7 +1064,8 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
             others = [c for c in codes if c not in (CODE_IDLE, golden)]
             # The go golden is computed from last_wr, so each word of the array must
             # read back as written (``efuse_mmr.rdl``: the token words are sw = rw).
-            back = [(await self._jrd(TOKEN_ARRAY_ADDR[ch][k]))[1] for k in range(8)]
+            back_rds = [await self._jrd(TOKEN_ARRAY_ADDR[ch][k]) for k in range(8)]
+            back = [data for _, data in back_rds]
             words_equal = back == content
             ok = (
                 code == golden
@@ -1051,6 +1075,8 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
                 and words_equal
             )
             self._allow_resp(acc, resp)
+            self._allow_group("match_poll", resps)
+            self._allow_group("word_readback", [r for r, _ in back_rds])
             self.last_result[ch] = golden
             self._jtag_line(
                 ok,
@@ -1430,6 +1456,7 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         feat2, probe2 = await self._feat_dbg()
         self.last_result[CH_SIP] = CODE_MATCH
         resps = pre_resps + t1_resps + poll_resps
+        self._allow_group("token_match", resps)
         self.chk.ok(
             "JTAG-TOKEN",
             (not pre_ran or pre_code == CODE_MISMATCH)
@@ -1475,6 +1502,7 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
             if self.last_result.get(ch) != CODE_MATCH:
                 continue
             resps = await self._jtag_token(ch, TOKEN_OTHER)
+            self._allow_group("match_end", resps)
             got = None
             reads = 0
             for reads in range(1, MATCH_READS + 1):

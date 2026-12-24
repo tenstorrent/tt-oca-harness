@@ -166,10 +166,11 @@ a write that landed. ``INFO-SHIM-INIT-MARGIN`` logs, for the ``INIT`` cut, the
 ``INIT`` samples before and after the go retired and the ``INIT`` length the other
 cuts sampled.
 
-``CHK-CSR-DATA``: after the cold reset, before any program,
-``EFUSE_PROGRAM_INTERFACE_READ_DATA`` answers OKAY and reads 0, its reset value
-(``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:144``, ``:149``). On a 2-state run
-the line grades the response only and ``INFO-CSR-DATA LOG`` logs the data, and
+``CHK-CSR-DATA``: after the cold reset, before any program or read request,
+``EFUSE_PROGRAM_INTERFACE_READ_DATA`` and ``EFUSE_READ_INTERFACE_READ_DATA`` each
+answer OKAY and read 0, the reset value
+(``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:144``, ``:149``; ``:153``, ``:158``). On a 2-state run
+each line grades the response only and ``INFO-CSR-DATA LOG`` logs the data, and
 the CHK-TOKEN-FAULT line grades ``fault_after`` only and ``INFO-TOKEN-FAULT LOG``
 logs ``fault_before``: an unreset flop reads 0 there.
 ``CHK-TOKEN-FAULT``: ``TOKEN_MATCH_FAULT`` reads 0 after the reset reads and again
@@ -183,10 +184,9 @@ registers and of the ``LC_STATE`` write; CHK-WIN-DECODE and CHK-CSR-RW grade the
 effect of each access.
 
 Log-only: the response and data of a ``TOKEN_EOP`` read (``INFO-WIN-RESP LOG``),
-``EFUSE_READ_INTERFACE_READ_DATA`` (``OBS-CSR-DATA LOG``), the match registers (in
-the CHK-TOKEN-FAULT line), the response of the ``FEAT_CTRL`` write
+the match registers (in the CHK-TOKEN-FAULT line), the response of the ``FEAT_CTRL`` write
 (``INFO-LCC-WR-RESP LOG``), the seven interface-control reset reads repeated with a
-seeded AxPROT and AxCACHE (``OBS-EFUSE-AXATTR LOG``; AxLOCK, AxUSER and AxATOP keep
+seeded AxPROT and AxCACHE (``INFO-EFUSE-AXATTR LOG``; AxLOCK, AxUSER and AxATOP keep
 the bench default), and, after the status write of step 19, a byte write, a halfword
 write and an unaligned halfword read on ``EFUSE_PROGRAM_ADDR`` and on one ``SYS_DIS``
 shadow word (``INFO-EFUSE-SUBWORD LOG``: response, data, the word before and after).
@@ -283,8 +283,7 @@ _GRADED = (
     (_PA, PROGRAM_ADDR_ADDR),
     (_RA, READ_ADDR_ADDR),
 )
-_PG_IF_DATA = "EFUSE_PROGRAM_INTERFACE_READ_DATA"
-_DATA_REGS = (_PG_IF_DATA, "EFUSE_READ_INTERFACE_READ_DATA")
+_DATA_REGS = ("EFUSE_PROGRAM_INTERFACE_READ_DATA", "EFUSE_READ_INTERFACE_READ_DATA")
 # Step 8 draws the two timeout patterns from a stream of its own, so the plan
 # draws keep their values.
 _TMO_SALT = 0x544D_4F57
@@ -910,7 +909,7 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
                 )
             )
             self._log(
-                "OBS-EFUSE-AXATTR",
+                "INFO-EFUSE-AXATTR",
                 reg=name,
                 prot=prot,
                 cache=f"0x{cache:x}",
@@ -920,32 +919,27 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
             )
         fault_before, _ok, _c = await self._rd(TOKEN_MATCH_FAULT_ADDR)
 
-        # Step 5: the two read-data registers; the program one is graded at reset.
+        # Step 5: the two read-data registers at their reset value.
         open_graded_window(TEST, self.logger)
         for name in _DATA_REGS:
             got, ok, code = await self._rd(_IC.addr(name), ungraded=True)
-            if name == _PG_IF_DATA:
-                if four_state:
-                    self.chk.ok(
-                        "CSR-DATA",
-                        ok and got == 0,
-                        reg=name,
-                        resp=_RESP.get(code, code),
-                        rdata=f"0x{got:08x}",
-                        exp="0x00000000",
-                    )
-                else:
-                    self.chk.ok("CSR-DATA", ok, reg=name, resp=_RESP.get(code, code))
-                    self._log(
-                        "INFO-CSR-DATA",
-                        reg=name,
-                        rdata=f"0x{got:08x}",
-                        exp="0x00000000",
-                        reason="zero_reset_row_two_state",
-                    )
+            if four_state:
+                self.chk.ok(
+                    "CSR-DATA",
+                    ok and got == 0,
+                    reg=name,
+                    resp=_RESP.get(code, code),
+                    rdata=f"0x{got:08x}",
+                    exp="0x00000000",
+                )
             else:
+                self.chk.ok("CSR-DATA", ok, reg=name, resp=_RESP.get(code, code))
                 self._log(
-                    "OBS-CSR-DATA", reg=name, resp=_RESP.get(code, code), rdata=f"0x{got:08x}"
+                    "INFO-CSR-DATA",
+                    reg=name,
+                    rdata=f"0x{got:08x}",
+                    exp="0x00000000",
+                    reason="zero_reset_row_two_state",
                 )
         close_graded_window(self.logger)
 

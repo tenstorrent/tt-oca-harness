@@ -411,8 +411,8 @@ args = [
 ]
 
 [[tests]]
-# Same module and fuse image, WDT store leg only (CHK-WDT-STORE-RESP), after the first cold
-# reset.
+# Same module and fuse image, WDT store leg only (CHK-WDT-STORE-RESP,
+# CHK-WDT-SB64-READ), after the first cold reset.
 name = "sep_cpu_reset_entry_test_wdt_store"
 module = "cpu.sep_cpu_reset_entry_test"
 seed = 1
@@ -456,7 +456,7 @@ args = [
 
 [[tests]]
 # Same module with real fuse sense of an RMA_SiP image, WDT store leg only
-# (CHK-WDT-STORE-RESP), after the first cold reset.
+# (CHK-WDT-STORE-RESP, CHK-WDT-SB64-READ), after the first cold reset.
 name = "sep_cpu_reset_entry_test_rma_sip_wdt_store"
 module = "cpu.sep_cpu_reset_entry_test"
 seed = 1

@@ -246,9 +246,8 @@ def loopback_refused(group: str, addr: int) -> bool:
 
     The peripheral crossbar answers 0x10A0_8000-0x10A4_FFFF itself
     (hw/sys/sep/doc/fabric.adoc:148-152), so a system-CSR hole or a reserved
-    address in that span never returns to the ext initiator. No text states
-    which local-crossbar target takes a reserved address above that span, so
-    its arrival at the ext initiator is logged only.
+    address in that span never returns to the ext initiator. It forwards every
+    remaining address below 0x4000_0000 there (fabric.adoc:152-154).
     """
     lo, hi = PERIPH_DECERR_SPAN
     return group == GROUP_SYSCSR or lo <= addr <= hi
@@ -934,6 +933,8 @@ class ProbeResult:
     timed_out: bool
     lite_reached: bool | None = None
     ext_reached: bool | None = None
+    # Handshakes at the ext initiator on the probe's 8-byte word.
+    ext_arrivals: int | None = None
     alias: str | None = None
     changed: tuple[str, ...] = ()
 
@@ -1237,23 +1238,28 @@ class SepUnmappedAccess:
         return None
 
     async def probe(self, p: Probe, *, ext: bool = False) -> ProbeResult:
-        watch = p.group in LITE_WATCHED and not ext
-        if watch:
+        watch_lite = p.group in LITE_WATCHED and not ext
+        watch_ext = watch_lite or p.group == GROUP_RESERVED
+        if watch_lite:
             task, lite = self.test.watch_sys_csr_lite(write=p.op == "w")
-            ext_task, ext = self.test.watch_xbar_ext_in(write=p.op == "w")
+        if watch_ext:
+            ext_task, ext_seen = self.test.watch_xbar_ext_in(write=p.op == "w")
         try:
             addr = self.redirect.get(p.addr, p.addr)
             resp, rdata, to = await self.access(
                 p.op, addr, wdata=PROBE_WDATA, may_refuse=True, ext=ext
             )
         finally:
-            if watch:
+            if watch_lite:
                 task.kill()
+            if watch_ext:
                 ext_task.kill()
         res = ProbeResult(p, resp, rdata, to)
-        if watch:
+        if watch_lite:
             res.lite_reached = any((a & ~0x7) == (p.addr & ~0x7) for a in lite)
-            res.ext_reached = any((a & ~0x7) == (p.addr & ~0x7) for a in ext)
+        if watch_ext:
+            res.ext_arrivals = sum((a & ~0x7) == (p.addr & ~0x7) for a in ext_seen)
+            res.ext_reached = res.ext_arrivals > 0
         if p.op == "r" and not to:
             res.alias = self.read_alias(rdata)
         if p.op == "w":

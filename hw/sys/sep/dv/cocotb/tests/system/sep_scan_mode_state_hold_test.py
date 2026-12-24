@@ -109,6 +109,13 @@ Checkers:
                         (CTRL-SCAN-SHADOW-WR-LIVE, strap-0 leg, test_en_i =
                         0, no write-lock staged): the same write sets the
                         bit (``sep_efuse_map.rdl`` ``LC_DISABLE``, woset).
+  CHK-SCAN-SHADOW-WR-OPEN  strap-0 leg, secure_tm_o = 0 and test_en_i = 1:
+                        after the control write, a frontdoor write of the
+                        next 0 bit of SIP_DIS word 0 answers OKAY and sets
+                        the bit. Only SECURE_TM = 1 blocks the shadow
+                        (``otp_fuse_controller.adoc:222-226``, a normative and
+                        exhaustive list), and a write that no lock blocks
+                        does not answer SLVERR (``:117-120``).
   CTRL-SCAN-N0-STAGED    after the first sense, the two shadow storage arrays
                         (shadow_efuse_values and shadow_efuse_values_n0_scan)
                         together hold the 256 staged shadow words, as a
@@ -121,17 +128,19 @@ Checkers:
                         identified by its value: the image stages every
                         non-Class-1 word to a non-zero value that no Class-1
                         word holds.
+  CHK-SCAN-N0-COMPLETE  the same array holds the staged value of each of the 56
+                        Class-1 shadow words (``otp_fuse_controller.adoc:22-25``:
+                        these fields are held in non-scannable storage;
+                        ``hw/sys/smc/doc/scan_protection.adoc:66-73``, ``:131-133``:
+                        ``efuse_shadow_regs`` names that array with the
+                        ``_n0_scan`` suffix, and only the name carries the
+                        exclusion).
 
 Logged, not graded: INFO-SCAN-SENSE-HOLD (``sep_fuse_sense_done_o``),
 INFO-SCAN-FEAT-HOLD (``FEAT_CTRL``, the DEMOTE state and lock bits and the
 ``LC_STATE`` shadow word), INFO-SCAN-CLASS1-NAME (storage names that carry
-``_n0_scan``, ``demote`` or ``sense_done``), OBS-SCAN-N0-COMPLETE (the Class-1
-shadow words whose value is not in ``shadow_efuse_values_n0_scan``; the
-specification does not state that every Class-1 word carries the name),
-OBS-SCAN-SHADOW-WR (a ``SIP_DIS``
-shadow write with ``test_en_i`` = 1 at strap 0, after the control write),
-OBS-SCAN-SECRET0 (per strap-0 session, the samples on which the secret shadow
-outputs equal the staged words),
+``_n0_scan``, ``demote`` or ``sense_done``), OBS-SCAN-SECRET0 (per strap-0
+session, the samples on which the secret shadow outputs equal the staged words),
 INFO-SCAN-KM-COPY (the three Key Manager OTP copy signals through each session)
 and OBS-SCAN-SECDIS-GO (the match code and ``security_disable_o`` of the
 SEC_DIS go of CHK-SCAN-SECDIS-FREEZE). ``INFO-SCAN-FEAT-ORIENT`` prints the PROD profile words of DEMOTE
@@ -351,7 +360,9 @@ class sep_scan_mode_state_hold_test(sep_base_test):
         "CHK-SCAN-SECDIS-HOLD",
         "CHK-SCAN-SECDIS-FREEZE",
         "CHK-SCAN-N0-CLASS1",
+        "CHK-SCAN-N0-COMPLETE",
         "CHK-SCAN-SHADOW-WR",
+        "CHK-SCAN-SHADOW-WR-OPEN",
     )
 
     # -- sampler ---------------------------------------------------------------
@@ -497,7 +508,7 @@ class sep_scan_mode_state_hold_test(sep_base_test):
         )
 
     async def _shadow_write_strap0(self) -> None:
-        """CTRL-SCAN-SHADOW-WR-LIVE (test_en_i = 0), then OBS-SCAN-SHADOW-WR (test_en_i = 1)."""
+        """CTRL-SCAN-SHADOW-WR-LIVE (test_en_i = 0), then CHK-SCAN-SHADOW-WR-OPEN (1)."""
         ctl = await self._shadow_write(0)
         line = self._wr_line(0, 0, ctl)
         # Same text as SepChkLog.ctrl(): CHK-SCAN-SHADOW-WR at strap 1 needs a write
@@ -512,9 +523,17 @@ class sep_scan_mode_state_hold_test(sep_base_test):
         self.shadow_wr_ctl = line
         self.logger.info("CTRL-SCAN-SHADOW-WR-LIVE seen: %s", line)
         r = await self._shadow_write(1)
-        self.logger.info(
-            "OBS-SCAN-SHADOW-WR: %s landed=%d", self._wr_line(0, 1, r), int(r["after"] == r["new"])
+        line = f"{self._wr_line(0, 1, r)} exp_after=wrote exp_wresp=0"
+        assert (
+            r["stm"] == 0
+            and r["r0"] == r["r1"] == r["wresp"] == 0
+            and r["before"] == ctl["new"]
+            and r["after"] == r["new"]
+        ), (
+            "CHK-SCAN-SHADOW-WR-OPEN FAIL: a SIP_DIS shadow write at secure_tm_o=0 with "
+            f"test_en_i=1 did not answer OKAY and set its bit: {line}"
         )
+        self.logger.info("CHK-SCAN-SHADOW-WR-OPEN PASS: %s", line)
 
     async def _shadow_write_strap1(self) -> None:
         """CHK-SCAN-SHADOW-WR: at SECURE_TM = 1 a SIP_DIS shadow write leaves the word.
@@ -768,7 +787,7 @@ class sep_scan_mode_state_hold_test(sep_base_test):
         return n0, nm
 
     async def _n0_scan_check(self) -> None:
-        """CTRL-SCAN-N0-STAGED, CHK-SCAN-N0-CLASS1 and OBS-SCAN-N0-COMPLETE after a sense."""
+        """CTRL-SCAN-N0-STAGED, CHK-SCAN-N0-CLASS1 and CHK-SCAN-N0-COMPLETE after a sense."""
         img = self.n0_img
         n0, nm = await self._storage("CHK-SCAN-N0-CLASS1")
         staged = [img.shadow_word(i) for i in range(NUM_FUSE_WORDS)]
@@ -815,28 +834,20 @@ class sep_scan_mode_state_hold_test(sep_base_test):
         )
 
         left = [v for v in n0 if v is not None]
-        missing: list[tuple[str, int, int]] = []
+        missing: list[str] = []
         for f, i in CLASS1_WORDS:
-            if staged[i] in left:
-                left.remove(staged[i])
-            else:
-                missing.append((f, i - field_word(f), staged[i]))
-        for f, k, v in missing:
-            self.logger.info(
-                "OBS-SCAN-N0-COMPLETE: field=%s word=%d value=%s not in "
-                "shadow_efuse_values_n0_scan; in shadow_efuse_values=%d",
-                f,
-                k,
-                f"sha:{word_digest(v)}" if f in SECRET_FIELDS or f in DIGEST_FIELDS else _hex(v),
-                int(v in nm),
-            )
-        self.logger.info(
-            "OBS-SCAN-N0-COMPLETE: class1_words=%d n0_scan_entries=%d missing=%d fields=%s",
-            len(CLASS1_WORDS),
-            len(n0),
-            len(missing),
-            ",".join(sorted({f for f, _k, _v in missing})) or "-",
+            v = staged[i]
+            if v in left:
+                left.remove(v)
+                continue
+            text = f"sha:{word_digest(v)}" if f in SECRET_FIELDS or f in DIGEST_FIELDS else _hex(v)
+            missing.append(f"{f}[{i - field_word(f)}]={text}")
+        line = f"class1_words={len(CLASS1_WORDS)} n0_scan_entries={len(n0)} missing={len(missing)}"
+        assert not missing, (
+            "CHK-SCAN-N0-COMPLETE FAIL: Class-1 shadow words are not in "
+            f"shadow_efuse_values_n0_scan: {line} {missing}"
         )
+        self.logger.info("CHK-SCAN-N0-COMPLETE PASS: %s", line)
 
     # -- legs ------------------------------------------------------------------
 

@@ -58,13 +58,13 @@ specification question. INFO-RAS-DMA_HOST_INTG_ERR-FALL logs the fall delay: gra
 CHK-RAS-DMA_HOST_INTG_ERR-CLEAR; no open specification question. The field in the past-extent
 leg is logged only (INFO-RAS-DMA_HOST_INTG_ERR-FABRIC): no document states it.
 
-OBS-DMA-PAST-EXTENT-RESP logs the BRESP of the DMA write to the first word past the
-DMA CSR window, read on ``dma_axi_req_probe_o`` (``env/sep_dma_tap.py``): logged
-only, open specification question. CHK-HOSTFABRIC grades a non-OKAY response
-through ``host_path_err``; no source states the code a past-extent cell returns to
-the DMA master. The line gives the first B handshake after the first AW to that
-word, and every B up to the next AW outside the past-extent words; BRESP X or Z
-logs as ``xz``, and no AW to that word by the firmware end logs ``not_seen``.
+CHK-DMA-PAST-EXTENT-RESP: each DMA write to the words past the DMA CSR window
+answers SLVERR on ``dma_axi_req_probe_o`` (``env/sep_dma_tap.py``;
+``doc/trm/src/memory_map.adoc:101-102``: every address in the page past the last
+register answers SLVERR; ``:158-161`` names the SEP DMA controller). It grades every B handshake from the
+first AW to the first such word up to the next AW outside the past-extent words. No
+AW to that word, no B after it, or BRESP X or Z fails. CHK-HOSTFABRIC grades the same
+refusal through ``host_path_err``.
 
 CTRL-HOSTINTG-ARM-PIN requires ``dma_host_intg_inject_i`` = 1 on the clock of the
 firmware control read of DMA_BUS_ERR_STATUS before GO and of the read after the
@@ -103,6 +103,7 @@ from env.sep_bit_watch import BitMark, BitWatchTimeout, SepBitWatch
 from env.sep_boot_scoreboard import SepBootScoreboard
 from env.sep_dma_tap import SepDmaTap
 from env.sep_dtcm_param_patch import patch_param_block
+from env.sep_fabric_common import RESP_SLVERR
 from env.sep_fabric_tap import SepFabricTap
 from env.sep_fcov_gate import (
     DMA_BASIC_PASS_ASID,
@@ -202,6 +203,7 @@ class sep_dma_basic_test(sep_base_test):
         "CHK-HOSTINTG-CLR",
         "CHK-ERR-CLASS",
         "CHK-RAND-REP",
+        "CHK-DMA-PAST-EXTENT-RESP",
         *(f"CHK-{_RAS}-{half}" for half in _RAS_HALVES),
     )
 
@@ -536,10 +538,10 @@ class sep_dma_basic_test(sep_base_test):
         await self._ras.stop()
         await self._pulse.stop()
 
-    async def _log_past_extent_resp(self) -> None:
-        """Log OBS-DMA-PAST-EXTENT-RESP; it never fails the leaf."""
+    async def _check_past_extent_resp(self) -> None:
+        """CHK-DMA-PAST-EXTENT-RESP: every DMA write past the DMA registers answers SLVERR."""
         why = "no DMA write to the address by the firmware end"
-        bresp, b_all = "not_seen", []
+        b_all: list = []
         tap = self._dma_tap
         if tap is None:
             why = "the CPU was not released"
@@ -563,16 +565,14 @@ class sep_dma_basic_test(sep_base_test):
                         for b in ev.b
                         if b.clk >= first.clk and (end is None or b.clk < end)
                     ]
-                    bresp = str(b_all[0]) if b_all else "not_seen"
                     why = "" if b_all else "no B handshake after the AW"
-        self.logger.info(
-            "OBS-DMA-PAST-EXTENT-RESP bresp=%s addr=0x%08x b_all=%s%s: the response code "
-            "of a past-extent cell to the DMA master is not stated by the spec",
-            bresp,
-            _PAST_EXTENT,
-            b_all,
-            f" ({why})" if why else "",
+        line = f"addr=0x{_PAST_EXTENT:08x} b_all={b_all} exp={RESP_SLVERR}" + (
+            f" ({why})" if why else ""
         )
+        if not b_all or any(b != RESP_SLVERR for b in b_all):
+            self.logger.error("CHK-DMA-PAST-EXTENT-RESP FAIL: %s", line)
+            raise AssertionError(f"CHK-DMA-PAST-EXTENT-RESP FAIL: {line}")
+        self.logger.info("CHK-DMA-PAST-EXTENT-RESP PASS: %s", line)
 
     def _class_release_mask(self, console: str) -> int:
         """CHK-ERR-CLASS: every firmware check that grades an error leg printed its PASS line."""
@@ -683,7 +683,7 @@ class sep_dma_basic_test(sep_base_test):
             if self._ras_task is not None:
                 self._status_task.cancel()
                 await self._lsu_tap.stop()
-            await self._log_past_extent_resp()
+            await self._check_past_extent_resp()
             mask = self._parse_console()
             if self._ras_chk.fails:
                 raise AssertionError(
