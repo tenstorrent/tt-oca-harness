@@ -57,10 +57,11 @@ S3  ``CPU_CTRL.WDT_TIMEOUT`` is the "Number of cycles after a core's 1st stage
     ``smc_ras_o.wdt_second_timeout`` has to rise that many cycles after
     ``smc_ras_o.wdt_first_timeout``: not earlier, and not later than
     ``SECOND_TIMEOUT_MARGIN`` cycles above it. The margin is a bench margin, not
-    a documented value. Open question: these sentences read as ``WDT_TIMEOUT``
-    cycles, and the design takes one cycle more. The leaf does not decide which
-    is right. It logs the same distance at the ``smc_cpu_ctrl_wrap`` ports and
-    compares nothing there.
+    a documented value. Specification question: these sentences read as
+    ``WDT_TIMEOUT`` cycles, and none says whether the stage adds cycles of
+    its own. The leaf does not decide the exact count: it logs the
+    distance between the two pins as an observation. Only a non-zero
+    ``WDT_TIMEOUT`` is driven, so the sentence on the value 0 is not exercised.
 
     The first timeout does not reach the reset logic and the second one asserts the
     watchdog reset, which asserts the warm reset (``hw/sys/smc/doc/clk_rst.adoc``,
@@ -70,9 +71,9 @@ S3  ``CPU_CTRL.WDT_TIMEOUT`` is the "Number of cycles after a core's 1st stage
 
 S4  The warm reset covers the per-core watchdog timers (``clk_rst.adoc``,
     "Warm Reset") and the request latched through ``wdogrsten`` stays latched
-    until then (``watchdog.adoc``), so the first timeout has to hold until the
-    warm reset drops and fall after it. The second timeout is cleared by the
-    reset it causes and the watchdog reset releases after it
+    until then (``watchdog.adoc``), so the first timeout must not fall before
+    the warm reset drops; a fall in the same cycle passes. The second timeout is
+    cleared by the reset it causes and the watchdog reset releases after it
     (``clk_rst.adoc``), so the second timeout has to return low with both
     resets released.
 """
@@ -147,11 +148,6 @@ SECOND_TIMEOUT_MARGIN = 1024
 WARM_RESET_PATH = "u_smc.rst_warm_smc_clk_n"
 WDT_RESET_PATH = "u_smc.rst_wdt_smc_clk_no"
 CPU_PATH = "u_smc.u_smc_cpu_wrapper.u_smc_cpu"
-# The nets on the wdt_timeout_cluster_i and wdt_second_timeout_o ports of smc_cpu_ctrl_wrap,
-# logged and not compared.
-FIRST_PORT_PATH = "u_smc.u_smc_cpu_wrapper.wdt_timeout_cluster"
-SECOND_PORT_PATH = "u_smc.u_smc_cpu_wrapper.wdt_second_timeout_o"
-CORE0_BM = 1
 
 
 class smu_smc_wdt_boundary_timeout_seq:
@@ -172,8 +168,6 @@ class smu_smc_wdt_boundary_timeout_seq:
         self.armed_at: int | None = None
         self.first_rose: int | None = None
         self.second_rose: int | None = None
-        self.port_first_rose: int | None = None
-        self.port_second_rose: int | None = None
         self.wdt_fell: int | None = None
         self.warm_fell: int | None = None
         self.first_fell: int | None = None
@@ -349,10 +343,7 @@ class smu_smc_wdt_boundary_timeout_seq:
 
     async def _watch(self, first_bound: int, second_bound: int, warm, wdt_reset) -> None:
         """Poll every clk_smu from before the arming write and record the first cycle of its AW
-        handshake, of each timeout's rise at the pin and at the smc_cpu_ctrl_wrap port, of each
-        reset's fall and of the first timeout's fall."""
-        first_port = hier(smu_scope(self.dut), FIRST_PORT_PATH)
-        second_port = hier(smu_scope(self.dut), SECOND_PORT_PATH)
+        handshake, of each timeout's rise, of each reset's fall and of the first timeout's fall."""
         aw_count = tb_pin(self.dut, AW_COUNT_PIN)
         aw_before = sample(aw_count, AW_COUNT_PIN)
         cycle = 0
@@ -363,11 +354,6 @@ class smu_smc_wdt_boundary_timeout_seq:
             first = self._bit("tb_smc_wdt_first_timeout")
             if self.armed_at is None and sample(aw_count, AW_COUNT_PIN) != aw_before:
                 self.armed_at = cycle
-            if self.port_first_rose is None:
-                if sample(first_port, FIRST_PORT_PATH) & CORE0_BM:
-                    self.port_first_rose = cycle
-            if self.port_second_rose is None and sample(second_port, SECOND_PORT_PATH):
-                self.port_second_rose = cycle
             if self.first_rose is None:
                 if first:
                     self.first_rose = cycle
@@ -537,14 +523,6 @@ class smu_smc_wdt_boundary_timeout_seq:
             warm_low,
             first_low,
         )
-        # Not graded: the RDL reads as WDT_TIMEOUT cycles and the design takes one more.
-        port_seen = None not in (self.port_first_rose, self.port_second_rose)
-        self.log.info(
-            "OBSERVATION at the smc_cpu_ctrl_wrap ports the second timeout rose %s clk_smu after "
-            "the first, WDT_TIMEOUT %d",
-            self.port_second_rose - self.port_first_rose if port_seen else None,
-            second_stage,
-        )
         self.sb.expect_eq(
             f"the second timeout rises WDT_TIMEOUT={second_stage} to {second_stage} + "
             f"{SECOND_TIMEOUT_MARGIN} clk_smu after the first ({second} clk_smu) {drawn}",
@@ -580,8 +558,8 @@ class smu_smc_wdt_boundary_timeout_seq:
             evidence="CHK-SMU-WDT-RELEASE",
         )
         self.sb.expect_eq(
-            f"CHK-SMU-WDT-RELEASE the first timeout holds until the warm reset drops and falls "
-            f"after it ({warm_low}, {first_low} clk_smu) {drawn}",
+            f"CHK-SMU-WDT-RELEASE the first timeout does not fall before the warm reset drops "
+            f"({first_low}, {warm_low} clk_smu) {drawn}",
             first_low is not None and first_low >= warm_low,
             True,
             evidence="CHK-SMU-WDT-RELEASE",

@@ -4941,9 +4941,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SMU-WDT-RELEASE",
             "CHK-SMU-WDT-RELEASE",
-            "at the seed-drawn compare, smc_ras_o.wdt_first_timeout holds until the warm reset "
-            "drops and falls after it, and the second timeout then reads low with both resets "
-            "released",
+            "at the seed-drawn compare, smc_ras_o.wdt_first_timeout falls, but not before the "
+            "warm reset drops, and the second timeout then reads low with both resets released",
         ),
         (
             "CHK-SMU-WDT-FIRST",
