@@ -26144,7 +26144,7 @@ draws nothing from the seed.
 *Test Procedure*:
 
 The four cores are released into `ecc_load_loop`, a scratchpad image whose loop stores to
-and loads a scratchpad word in a cache line of the core's own, reads the core's BEU
+one word and loads the next in a cache line of the core's own, reads the core's BEU
 `ACCRUED_ENABLE`, `CAUSE` and `PHYS_ADDR` and publishes them with a loop count in CPU_CTRL
 `SCRATCH[4 + core]` and `SCRATCH[8 + core]`, which SEP_IN reads (`REGION_SIZE` is fixed at 16 MiB,
 so SEP_IN cannot reach a BEU). While `SCRATCH[12]` is nonzero the loop clears `ACCRUED_ENABLE` and
@@ -26227,7 +26227,7 @@ draws nothing from the seed.
 *Test Procedure*:
 
 The four cores are released into `ecc_load_loop`, a scratchpad image whose loop stores to
-and loads a scratchpad word in a cache line of the core's own, reads the core's BEU
+one word and loads the next in a cache line of the core's own, reads the core's BEU
 `ACCRUED_ENABLE`, `CAUSE` and `PHYS_ADDR` and publishes them with a loop count in CPU_CTRL
 `SCRATCH[4 + core]` and `SCRATCH[8 + core]`, which SEP_IN reads (`REGION_SIZE` is fixed at 16 MiB,
 so SEP_IN cannot reach a BEU). While `SCRATCH[12]` is nonzero the loop clears `ACCRUED_ENABLE` and
@@ -26334,7 +26334,7 @@ draws nothing from the seed.
 
 [arabic]
 . With the cores held, write 1 to CPU_CTRL `SCRATCH[13]` and read it back: `ecc_load_loop` reads
-  it once before its loop and then only loads its scratchpad word, never stores to it.
+  it once before its loop and then only loads from its cache line, never stores to it.
 . Release the four cores; after the first scratch read and a settle require `ACCRUED_ENABLE` 0 and
   `CAUSE` 0 on the four BEUs and `tb_cluster_ded_seen` 0; request and confirm a clear.
 . Flip one stored bit in both codewords of every row of core 0's D-cache data bank.
