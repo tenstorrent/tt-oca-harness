@@ -21804,13 +21804,15 @@ the extra values; the order of the drawn values is the expected order of the mea
 
 *Test Coverage*:
 
-* `clk_rst.adoc` has a gate stop its clock "once the port has been idle for the programmed
-  hysteresis". `zeroer.adoc` gives the full run condition of the zeroer register clock: a
-  transaction in flight "and for `cg_hysteresis_i` idle cycles after it". One field,
-  `CLOCK_GATE_CONTROL.cg_hysteresis` (`smc_base_config.rdl`), feeds that gate and the DMA
-  activity/hysteresis gate (`dma.adoc`). For eight programmed values the gated request-manager and
-  backend clock must run for exactly the programmed number of `clk_smc_i` cycles after the DMA
-  activity ends. The first rise that samples the activity input of the gate at 0 is cycle 1.
+* The `idma_wrapper` page of the TRM (RTL Modules Reference), to which `dma.adoc` points, says that
+  the request-manager and backend clock "runs while the frontend or a backend is busy", and of
+  `cg_hysteresis_i`: "Idle clk_i cycles each clock gate waits after activity ends before it stops its
+  clock." The build generates that page from the comments of `idma_wrapper`; it is not a committed
+  file, and `dma.adoc` itself gives no count. For eight programmed values that clock must run for
+  exactly the programmed number of `clk_smc_i` cycles after the DMA activity ends. The first rise
+  that samples the activity input of the gate at 0 is cycle 1.
+* The activity input of the gate, the reference of these compares, must be 1 at exactly the
+  `clk_smc` rises at which the frontend or a backend is busy.
 * As an extra compare over all windows, the delay must grow strictly with the programmed value.
 * Hysteresis encodings are drawn from `HYST_LEGAL_LO..HYST_LEGAL_HI` in
   `smc_clk_multi_window_test_seq.py`; the 0..8 band is never programmed, so the
@@ -21827,7 +21829,7 @@ Drive `smc_clk_multi_window_test_seq`. Each checker below is a named compare the
 |===
 |Checker |Description
 |`CHK-DMA-PAYLOAD-GOLDEN` |The DMA destination read back over JTAG-AXI equals the predicted payload for every repetition, as a scoreboard memory-model CHECK compare
-|`CHK-HYST-WINDOW` |In each of the eight windows the gated DMA clock has an edge at each of the programmed number of idle `clk_smc_i` cycles after the activity ends, at every rise with activity, and at no other rise recorded from before the DMA start until the clock has been quiet for 4 rises after the countdown, and over all windows ordered by programmed hysteresis each measured delay is longer than the one before it. Every edge is counted, and an edge away from a `clk_smc` rise fails. Fails on a clock that stops one cycle early or late, or never, or that skips cycles in the countdown
+|`CHK-HYST-WINDOW` |In each of the eight windows the gated DMA clock has an edge at each of the programmed number of idle `clk_smc_i` cycles after the activity ends, at every rise with activity, and at no other rise recorded from before the DMA start until the clock has been quiet for 4 rises after the countdown, and over all windows ordered by programmed hysteresis each measured delay is longer than the one before it. Every edge is counted, and an edge away from a `clk_smc` rise fails. Fails on a clock that stops one cycle early or late, or never, or that skips cycles in the countdown, and on an activity input that stays high after the frontend and backend are idle or follows them late
 |`CHK-NONVAC` |Non-vacuity count in `smc_clk_multi_window_test_seq.py`
 |`CHK-TIMEOUT-PATHS` |Named compare in `smc_clk_multi_window_test_seq.py`; the run fails if it mismatches
 |===
@@ -21835,7 +21837,9 @@ Drive `smc_clk_multi_window_test_seq`. Each checker below is a named compare the
 
 *Pass Criteria*: `CHK-DMA-PAYLOAD-GOLDEN`, `CHK-HYST-WINDOW`, `CHK-NONVAC`, `CHK-TIMEOUT-PATHS` hold after their compares. Enrolled in: `all`, `hosted`, `clock`.
 
-*Scope limit*: Values 0 to 8 are never programmed, so nothing is claimed about them.
+*Scope limit*: Values 0 to 8 are never programmed, so nothing is claimed about them. A frontend or
+backend busy signal that is itself wrong is not seen, since it is an input of the gate and of the
+compare.
 '''''
 
 [[sec-062-smc_clk_running_test]]

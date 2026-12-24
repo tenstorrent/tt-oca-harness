@@ -16,9 +16,9 @@ Modules Reference), to which hw/sys/smc/doc/dma.adoc points, says that the gated
 clock "runs while the frontend or a backend is busy", and of cg_hysteresis_i: "Idle
 clk_i cycles each clock gate waits after activity ends before it stops its clock."
 The build generates that page from the comments of idma_wrapper; it is not a
-committed file, and dma.adoc itself gives no count. So after the activity ends the
-gated clock runs for exactly the programmed number of clk_smc_i cycles, and while the
-activity lasts it runs at every cycle, whatever the hysteresis.
+committed file, and dma.adoc itself gives no count. So after the activity input of the
+gate falls the gated clock runs for exactly the programmed number of clk_smc_i cycles,
+and while that input is high it runs at every cycle, whatever the hysteresis.
 cg.gated_clock_errors states which rise is the first idle one and why.
 cg.DmaActivityWatch checks that the activity input of the gate, the reference of the
 clock compares, is the frontend or a backend being busy.
@@ -961,9 +961,10 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
         # The recording starts on the stopped clock and covers the launch. CHANGELOG.md states
         # when this gate opens: "SMC DMA clock gate waited for its busy hysteresis instead
         # of opening as soon as the DMA had work". It agrees with the idma_wrapper page, where the
-        # clock "runs while the frontend or a backend is busy". The "bus-aware wakeup" of clk_rst.adoc is the
-        # frontend gate. So the first clk_smc_i rise that finds the DMA with work must already be
-        # a gated rise, and the DMA has work no later than its busy output rises.
+        # clock "runs while the frontend or a backend is busy". The "bus-aware wakeup" of
+        # clk_rst.adoc is the frontend gate. So the first clk_smc_i rise that finds the DMA with
+        # work must already be a gated rise, and the DMA has work no later than its busy output
+        # rises.
         meter = cg.GatedClockMeter(dut, "tb_dma_gated_clk", "tb_dma_gater_busy")
         busy_meter = cg.GatedClockMeter(dut, "tb_dma_gated_clk", "tb_dma_busy")
         activity = cg.DmaActivityWatch(dut)

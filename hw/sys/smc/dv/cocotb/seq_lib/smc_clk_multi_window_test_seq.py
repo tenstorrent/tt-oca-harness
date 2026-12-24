@@ -22,16 +22,18 @@ from .smc_csr_seq_utils import SmcCsrSeq
 # the SEED / WINDOW / CHK evidence written through one never reaches the kept
 # log ([EVIDENCE-TOKEN-CONDITIONAL]).
 
-# What the documents state about the hysteresis: `hw/sys/smc/doc/clk_rst.adoc`
-# has each gate stop its clock "once the port has been idle for the programmed
-# hysteresis". `hw/sys/smc/doc/zeroer.adoc` gives the full run condition of the
-# zeroer register clock: it runs with a transaction in flight "and for
-# `cg_hysteresis_i` idle cycles after it". One field,
-# `CLOCK_GATE_CONTROL.cg_hysteresis` (`smc_base_config.rdl`), feeds that gate and
-# the DMA gate measured here, which `hw/sys/smc/doc/dma.adoc` describes as a
-# separate activity/hysteresis gate for the request manager and backend with a
-# 6-bit input (`CG_HYSTERESIS_W`). So after the activity ends the clock runs for
-# exactly the programmed number of `clk_smc_i` cycles.
+# The DMA gate measured here is the activity/hysteresis gate of the request manager
+# and backend, with a 6-bit input (`hw/sys/smc/doc/dma.adoc`, `CG_HYSTERESIS_W`).
+# The `idma_wrapper` page of the TRM (RTL Modules Reference), to which `dma.adoc`
+# points, says that this clock "runs while the frontend or a backend is busy", and of
+# `cg_hysteresis_i`: "Idle clk_i cycles each clock gate waits after activity ends
+# before it stops its clock." The build generates that page from the comments of
+# `idma_wrapper`; it is not a committed file, and `dma.adoc` itself gives no count. So
+# after the activity ends the clock runs for exactly the programmed number of
+# `clk_smc_i` cycles. `cg.gated_clock_errors` states which rise is the first idle one
+# and why. `cg.DmaActivityWatch` checks that the activity input of the gate, the
+# reference of the clock compares, is the frontend or a backend being busy; a frontend
+# or backend busy signal that is itself wrong is not seen.
 #
 # Programmed range this measure path draws from. No document makes 0..8
 # illegal, so the low bound is a stimulus exclusion, not a legality boundary:
@@ -250,8 +252,10 @@ class smc_clk_multi_window_test_seq(SmcCsrSeq):
         )
         # The meter records the activity input of the gate and the gated clock at every
         # clk_smc_i rise from before the start, so no part of the countdown is missed while
-        # the sparse DONE poll runs. The activity input (not dma_busy_o) is the reference.
+        # the sparse DONE poll runs. The activity input (not dma_busy_o) is the reference, and
+        # it is itself compared with the frontend and backend busy signals.
         meter = cg.GatedClockMeter(dut, "tb_dma_gated_clk", "tb_dma_gater_busy")
+        activity = cg.DmaActivityWatch(dut)
         await self._start_dma()
         await self._wait_dma_done(baseline_done)
         # Observe past the last idle rise that is due an edge, until the clock is quiet.
@@ -269,6 +273,7 @@ class smc_clk_multi_window_test_seq(SmcCsrSeq):
                 f"with {sum(tail)} gated edges, hyst={hyst}"
             )
         samples = await meter.finish()
+        await activity.finish(step_id)
         tail = cg.idle_tail(samples)
         delay = sum(tail)
 
@@ -323,6 +328,7 @@ class smc_clk_multi_window_test_seq(SmcCsrSeq):
             "tb_dma_gated_clk",
             "tb_dma_busy",
             "tb_dma_gater_busy",
+            *cg.DmaActivityWatch.PARTS,
         ):
             assert hasattr(dut, port), f"missing TB observation port {port}"
 
