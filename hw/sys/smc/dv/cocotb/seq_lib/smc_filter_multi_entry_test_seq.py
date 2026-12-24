@@ -36,9 +36,10 @@ and the peripheral-crossbar targets that answer on this bench:
   reads-only group of depth 2;
 * per block a write and a read of one register presented together, the AW/AR
   skew rotating over AW first, AR first and the same cycle;
-* per block sixteen reads under a 32-cycle RREADY hold, then sixteen
-  write-backs under a 32-cycle BREADY hold, deep enough that the responses back
-  up behind the crossbar in front of the block;
+* per block sixteen reads under a 128-cycle RREADY hold, then sixteen
+  write-backs under a 128-cycle BREADY hold, deep enough that the responses back
+  up behind the crossbar in front of the block; every held group needs at least
+  one clock with a response waiting on the held ready;
 * per peripheral target a read, a write-back of the value read and a second
   read, then a depth-16 outstanding group, two depth-16 groups spread over all
   targets, an overlapped pair and the same two 16-deep held groups;
@@ -60,6 +61,7 @@ from env.smc_sys_axi_agent import SmcSysAxiGroupItem, SmcSysAxiItem, SmcSysAxiOp
 from ocah_axi_vip import AxiTimingProfile
 
 from .smc_addr_map import _REPO, reg_field_encode, smc_addr
+from .smc_axi_port_response_recorder import SmcRawRStallWatch
 from .smc_csr_seq_utils import SmcCsrSeq
 from .smc_rdl_regmap import rdl_contract
 
@@ -361,9 +363,11 @@ _SKEWS: tuple[tuple[str, AxiTimingProfile | None, bool], ...] = (
     ("same_cycle", None, True),
 )
 # Held groups: sixteen reads behind a held RREADY, then sixteen write-backs
-# behind a held BREADY.
+# behind a held BREADY. The hold runs from the start of the group, not from each
+# response, so it has to outlast the path to the slowest target: a single access to
+# the UART takes up to about 70 clocks.
 _HOLD_DEPTH = 16
-_READY_HOLD = 32
+_READY_HOLD = 128
 _R_HOLD = AxiTimingProfile(r_ready_delay=_READY_HOLD)
 _B_HOLD = AxiTimingProfile(b_ready_delay=_READY_HOLD)
 # Outstanding group: eight writes interleaved with eight reads.
@@ -446,6 +450,8 @@ class _FamilyTally:
         self.overlap_post = 0
         self.overlap_skews: set[str] = set()
         self.held = 0
+        # Fewest clocks any held group had a response waiting, per channel.
+        self.stalled: dict[str, int] = {}
         self.restore = 0
         self.max_group_ns = 0
 
@@ -455,6 +461,7 @@ class smc_filter_multi_entry_test_seq(SmcCsrSeq):
         super().__init__(name)
         #: Scoreboard-measured exact-value compares booked by this sweep.
         self.value_checks_measured = 0
+        self._stall_watch: SmcRawRStallWatch | None = None
 
     @staticmethod
     def _slot_table() -> list[tuple[str, int, int, int]]:
@@ -581,6 +588,25 @@ class smc_filter_multi_entry_test_seq(SmcCsrSeq):
             f"so a response was lost or duplicated"
         )
         self._note_wait(name, items, latency)
+        return latency
+
+    async def _held_group(
+        self, name: str, items: list[SmcSysAxiItem], channel: str, least: dict[str, int]
+    ) -> int:
+        """Run a group with `channel` ("r" or "b") READY held; return its latency in ns.
+
+        A hold that ends before the first response arrives holds nothing back, so at
+        least one clock with a response waiting on the held READY is required.
+        """
+        assert self._stall_watch is not None
+        before = self._stall_watch.stalls[channel]
+        latency = await self._group(name, items, _R_HOLD if channel == "r" else _B_HOLD)
+        stalled = self._stall_watch.stalls[channel] - before
+        assert stalled >= 1, (
+            f"{name}: no clock had a {channel.upper()} response waiting at SEP_IN on "
+            f"{channel.upper()}READY held for {_READY_HOLD} clocks"
+        )
+        least[channel] = min(stalled, least.get(channel, stalled))
         return latency
 
     def _note_wait(self, name: str, items: list[SmcSysAxiItem], latency: int) -> None:
@@ -729,7 +755,7 @@ class smc_filter_multi_entry_test_seq(SmcCsrSeq):
                     )
                     for j, r in ((j, regs[j % len(regs)]) for j in range(_HOLD_DEPTH))
                 ]
-                latency = await self._group(f"{blk.label}_held_r32", reads, _R_HOLD)
+                latency = await self._held_group(f"{blk.label}_held_r", reads, "r", tally.stalled)
                 self._okay(blk.label, reads)
                 writes = [
                     _item(
@@ -739,7 +765,10 @@ class smc_filter_multi_entry_test_seq(SmcCsrSeq):
                         (j, blk.writable[j % len(blk.writable)]) for j in range(_HOLD_DEPTH)
                     )
                 ]
-                latency = max(latency, await self._group(f"{blk.label}_held_b32", writes, _B_HOLD))
+                latency = max(
+                    latency,
+                    await self._held_group(f"{blk.label}_held_b", writes, "b", tally.stalled),
+                )
                 self._okay(blk.label, writes)
                 tally.held += 1
                 tally.max_group_ns = max(tally.max_group_ns, latency)
@@ -856,9 +885,9 @@ class smc_filter_multi_entry_test_seq(SmcCsrSeq):
     async def _pxbar_held(self, targets) -> None:
         for target in targets:
             reads = [self._px_rd(f"hr{j}", target) for j in range(_HOLD_DEPTH)]
-            await self._group(f"px_{target[0]}_held_r32", reads, _R_HOLD)
+            await self._held_group(f"px_{target[0]}_held_r", reads, "r", self._px_stalled)
             writes = [self._px_wr(f"hw{j}", target) for j in range(_HOLD_DEPTH)]
-            await self._group(f"px_{target[0]}_held_b32", writes, _B_HOLD)
+            await self._held_group(f"px_{target[0]}_held_b", writes, "b", self._px_stalled)
             self._px_held += 1
 
     async def _pxbar_final(self, targets) -> None:
@@ -880,6 +909,7 @@ class smc_filter_multi_entry_test_seq(SmcCsrSeq):
         self._px_groups = 0
         self._px_overlap = 0
         self._px_held = 0
+        self._px_stalled: dict[str, int] = {}
         self._restore_depths: list[int] = []
         bound_ns = self.cfg.axi_timeout_ns
 
@@ -902,28 +932,34 @@ class smc_filter_multi_entry_test_seq(SmcCsrSeq):
                 if blk.config is not None:
                     self._model[blk.config.addr] = blk.config.reset
 
-        for term, leg in (
-            ("REG_SWEEP", self._reg_sweep),
-            ("OUTSTANDING", self._outstanding),
-            ("OVERLAP", self._overlap),
-            ("HELD", self._held),
-        ):
-            before = self.accesses
-            await leg(fams)
-            self._stamp(term, before)
+        self._stall_watch = SmcRawRStallWatch(cocotb.top, "s_axi", "tb_sep_axi_r_raw_valid")
+        stall_task = cocotb.start_soon(self._stall_watch.run())
+        try:
+            for term, leg in (
+                ("REG_SWEEP", self._reg_sweep),
+                ("OUTSTANDING", self._outstanding),
+                ("OVERLAP", self._overlap),
+                ("HELD", self._held),
+            ):
+                before = self.accesses
+                await leg(fams)
+                self._stamp(term, before)
 
-        targets = self._pxbar_targets()
-        for term, leg in (
-            ("PXBAR_SINGLE", self._pxbar_single),
-            ("PXBAR_OUT", self._pxbar_outstanding),
-            ("PXBAR_OVERLAP", self._pxbar_overlap),
-            ("PXBAR_HELD", self._pxbar_held),
-        ):
-            before = self.accesses
-            await leg(targets)
-            if term == "PXBAR_HELD":
-                await self._pxbar_final(targets)
-            self._stamp(term, before)
+            targets = self._pxbar_targets()
+            for term, leg in (
+                ("PXBAR_SINGLE", self._pxbar_single),
+                ("PXBAR_OUT", self._pxbar_outstanding),
+                ("PXBAR_OVERLAP", self._pxbar_overlap),
+                ("PXBAR_HELD", self._pxbar_held),
+            ):
+                before = self.accesses
+                await leg(targets)
+                if term == "PXBAR_HELD":
+                    await self._pxbar_final(targets)
+                self._stamp(term, before)
+        finally:
+            self._stall_watch.stop = True
+            await stall_task
 
         before = self.accesses
         await self._restore(fams)
@@ -948,8 +984,8 @@ class smc_filter_multi_entry_test_seq(SmcCsrSeq):
             assert t.restore == regs, f"{fam.token}: restore {t.restore}/{regs}"
             cocotb.log.info(
                 "%s: blocks=%d sweep %d/%d rb==wr; 8W+8R groups %d accesses %d once-each; "
-                "overlap %d pre=%d post=%d skews=%s; held 16R(r32)+16W(b32) x %d once-each; "
-                "restore ok "
+                "overlap %d pre=%d post=%d skews=%s; held 16R+16W x %d once-each, READY held "
+                "%d clocks, fewest clocks with a response waiting R=%d B=%d; restore ok "
                 "%d regs at RDL reset; max group latency %d ns vs TB bound %d ns per access "
                 "(observed; LINKED-ISSUE: the latency bound of a register access group)",
                 fam.chk,
@@ -963,6 +999,9 @@ class smc_filter_multi_entry_test_seq(SmcCsrSeq):
                 t.overlap_post,
                 ",".join(sorted(t.overlap_skews)),
                 t.held,
+                _READY_HOLD,
+                t.stalled["r"],
+                t.stalled["b"],
                 t.restore,
                 t.max_group_ns,
                 bound_ns,
@@ -972,13 +1011,17 @@ class smc_filter_multi_entry_test_seq(SmcCsrSeq):
         assert self._px_held == len(targets), f"pxbar held {self._px_held}"
         cocotb.log.info(
             "CHK-HS-PXBAR: responding targets=%d (DTP CSR excluded) single once-each "
-            "rb==first; depth-16 groups %d once-each; overlap %d; held 16R(r32)+16W(b32) x %d "
-            "once-each; resp per target %s (LINKED-ISSUE: the peripheral-crossbar target list, "
+            "rb==first; depth-16 groups %d once-each; overlap %d; held 16R+16W x %d "
+            "once-each, READY held %d clocks, fewest clocks with a response waiting R=%d B=%d; "
+            "resp per target %s (LINKED-ISSUE: the peripheral-crossbar target list, "
             "registers and response codes)",
             len(targets),
             self._px_groups,
             self._px_overlap,
             self._px_held,
+            _READY_HOLD,
+            self._px_stalled["r"],
+            self._px_stalled["b"],
             ";".join(f"{n}=r{r[0]}/b{r[1]}/r{r[2]}" for n, r in self._px_resp.items()),
         )
 
