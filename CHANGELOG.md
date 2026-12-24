@@ -11,6 +11,14 @@ ports) may change in any release; the notes list what an adopter must change.
 
 ### Changed
 
+- Vendored caliptra-rtl pins caliptra-rtl-fork `main` at `d5105c61` for both
+  the key-vault subset and the i3c-core copy, and both `patches/` directories
+  are empty. The key-vault subset takes upstream `dd8d8a0f`: `kv_fsm` uses a
+  sparse state encoding, and an invalid encoding parks it in an error state
+  that only reset leaves, with the Adams Bridge key-vault status reporting
+  `ERROR` = `0x04`. It also takes upstream #1388 and #1402: a key-vault error
+  response ends a `kv_fsm` transfer at that dword. The flops under its sparse
+  state flop come from a vendor overlay that instantiates `prim_flop` (#4610).
 - GPIO interrupts are sticky. Each pin latches its armed condition in the new
   `INTERRUPT_STATUS.pending` (offset `0xC` of its interface slot, write 1 to
   clear; `test` sets it), and the new `DATA_CTRL.interrupt_pending_enable`
@@ -35,6 +43,17 @@ ports) may change in any release; the notes list what an adopter must change.
   `HEALTH_TEST_CTRL.ENABLE` bit 0; from a start or a clear until the first
   sample, `REPETITION_TEST_COUNT` reads 0, not 1. Vendored OpenTitan takes the
   tester change of lowRISC/opentitan#32084 (#4567).
+- An exclusive write (AWLOCK = 1) to SEP SRAM with every byte strobe low answered
+  EXOKAY, though no exclusive read had armed it. It now answers OKAY. Vendored
+  axi takes the `axi_to_detailed_mem` fix of pulp-platform/axi#479 from
+  tenstorrent/tt-axi, together with the tt-axi `TerminateResp` and `AtopResp`
+  parameters, whose defaults keep the SLVERR response, and the full-bandwidth read
+  ID queue of `axi_dw_downsizer` (#4630).
+- A write to the SEP secure DMA `STATUS` register that left `STATUS.ERROR`
+  set, such as a write of 0, cleared `ERROR_CODE`, so software saw an error
+  with no source. `ERROR_CODE` now clears only once `STATUS.ERROR` is clear.
+  Vendored OpenTitan takes the clear condition of lowRISC/opentitan#31950
+  (#3742).
 
 ## [0.8.1] - 2026-12-23 (Beta)
 

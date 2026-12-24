@@ -18,9 +18,9 @@
 ///
 /// ## Response
 ///
-/// If the `TerminateTransaction` parameter is set to `1'b1`, the module will return `SLVERR`
-/// responses for incoming transactions while the module isolates.  The data returned on the bus is
-/// `1501A7ED` (hexspeak for isolated), repeated in every 32-bit lane.
+/// If the `TerminateTransaction` parameter is set to `1'b1`, the module will return `TerminateResp`
+/// (`SLVERR` by default) for incoming transactions while the module isolates.  The data returned on
+/// the bus is `1501A7ED` (hexspeak for isolated), repeated in every 32-bit lane.
 ///
 /// If `TerminateTransaction` is set to `1'b0`, the transaction will block indefinitely until the
 /// module is de-isolated again.
@@ -30,6 +30,8 @@ module axi_lite_isolate #(
   /// Gracefully terminate all incoming transactions in case of isolation by returning proper
   /// error responses.
   parameter bit TerminateTransaction = 1'b0,
+  /// Response of a transaction terminated by the isolation.
+  parameter axi_pkg::resp_t TerminateResp = axi_pkg::RESP_SLVERR,
   /// Address width of all AXI4-Lite ports
   parameter int unsigned AxiAddrWidth = 32'd0,
   /// Data width of all AXI4-Lite ports
@@ -148,7 +150,7 @@ module axi_lite_isolate #(
     );
 
     // Error slave for the isolated demux port: accepts one transaction per direction at a time
-    // and responds with SLVERR.
+    // and responds with TerminateResp.
     localparam data_t IsolateErrorData = data_t'({(AxiDataWidth + 31) / 32 {32'h1501A7ED}});
 
     axi_lite_resp_t isolate_err_rsp;
@@ -163,10 +165,10 @@ module axi_lite_isolate #(
       isolate_err_rsp.aw_ready = ~aw_wait_q;
       isolate_err_rsp.w_ready  = ~w_wait_q;
       isolate_err_rsp.b_valid  = isolate_err_b_valid;
-      isolate_err_rsp.b.resp   = axi_pkg::RESP_SLVERR;
+      isolate_err_rsp.b.resp   = TerminateResp;
       isolate_err_rsp.ar_ready = ~ar_wait_q;
       isolate_err_rsp.r_valid  = isolate_err_r_valid;
-      isolate_err_rsp.r.resp   = axi_pkg::RESP_SLVERR;
+      isolate_err_rsp.r.resp   = TerminateResp;
       isolate_err_rsp.r.data   = IsolateErrorData;
     end
 
@@ -389,6 +391,8 @@ module axi_lite_isolate #(
 `ifndef VERILATOR
   initial begin
     assume (InnerPending > 0) else $fatal(1, "At least one pending transaction required.");
+    assert (TerminateResp inside {axi_pkg::RESP_SLVERR, axi_pkg::RESP_DECERR}) else
+      $fatal(1, "TerminateResp must be SLVERR or DECERR.");
   end
 `ifndef XILINX_SIMULATOR
   default disable iff (!rst_ni);
