@@ -8,7 +8,7 @@ package drives the SEP host port, so it reaches the ``host_*`` AXI-Lite paths
 and never the ``km_*`` ones -- the Key Manager masters those, so only code
 running on the KM CPU can present a transaction to them.
 
-Contract (hw/sys/sep/doc/crypto.adoc:94-95, hw/sys/sep/doc/reset_controller.adoc):
+Contract (hw/sys/sep/doc/crypto.adoc:96-97, hw/sys/sep/doc/reset_controller.adoc):
 
   * :142-144 new transactions on an isolated path complete with SLVERR and
     read data 0x1501A7ED in each 32-bit word;
@@ -101,7 +101,10 @@ the domain's reset asserts once all of its paths report isolated.
                                 isolated; the stage reports isolated only after
                                 it. The R handshakes on the stage are counted
                                 from that AR up to the next AR on the stage, or
-                                up to the KM gated reset fall (``r_count``).
+                                up to the KM gated reset fall (``r_count``). An R
+                                handshake while the stage reports isolated ends
+                                a new load, so it must be SLVERR; the line
+                                prints how many there were, which may be 0.
   * INFO-KM-ISO-DRAIN-ORDER-<DEST>  the clocks at which the other five Key
                                 Manager paths reported isolated, relative to
                                 the drained stage. The spec states no order of
@@ -116,11 +119,13 @@ the domain's reset asserts once all of its paths report isolated.
                                 for one clock.
 
 Both drain checks grade every attempt that has a load in flight at the request,
-the retried ones included.
+the retried ones included. On an attempt with no load in flight there is no
+drained load to grade, so they grade the rest: the SLVERR of each R handshake
+on the isolated stage, and all six paths requested and isolated when the reset
+falls.
 
 After each leg the host releases the Key Manager and waits for the ROM's boot
-marker. Later loads on the isolated stage are logged (INFO-KM-DRAIN-TERM); the
-SLVERR termination of a new transaction is graded by CHK-KM-ISO-LOAD.
+marker. INFO-KM-DRAIN-TERM lists the later R handshakes on the stage.
 
 Negative control ``+sep_neg_km_drain``: the host writes SW_RESET_N on the AXI
 master itself, so the write-to-request latency is fixed, and the parked
@@ -342,6 +347,15 @@ class _DrainTrace:
         ar = cand[0]
         end = next((c for c in self.ar if c > ar), self.fall)
         return sum(1 for c, _, _ in self.r if c > ar and (end is None or c <= end))
+
+    def bad_term(self) -> list[tuple[int, str]]:
+        """R handshakes other than SLVERR while the stage reports isolated
+        (reset_controller.adoc:142-144)."""
+        return [(c, _resp_name(resp)) for c, resp, iso in self.r if iso and resp != RESP_SLVERR]
+
+    def isolated_r_count(self) -> int:
+        """R handshakes on the stage while it reports isolated."""
+        return sum(1 for _, _, iso in self.r if iso)
 
     def drained(self) -> bool:
         """The last load accepted before the request had no R handshake up to it."""
@@ -894,6 +908,8 @@ class sep_km_isolate_termination_test(sep_base_test):
                 else:
                     if drained:
                         self._grade_drain(dest, trace)
+                    else:
+                        self._grade_undrained(name, attempt, trace)
                     landed = drained and trace.only_open >= want_open
                 if landed:
                     break
@@ -936,6 +952,24 @@ class sep_km_isolate_termination_test(sep_base_test):
             f"stimulus controls graded PASS={stim_passed} missing={missing} (want none)",
         )
 
+    def _grade_undrained(self, name: str, attempt: int, trace: _DrainTrace) -> None:
+        """Both drain checks on an attempt with no load open at the request."""
+        self._grade(
+            trace.xz == 0 and not trace.bad_term(),
+            f"CHK-KM-ISO-DRAIN-{name}",
+            f"attempt {attempt}, no load open at the request: {trace.isolated_r_count()} R "
+            f"handshakes while isolated, not SLVERR={trace.bad_term()} (want none); "
+            f"unknown_clocks={trace.xz}",
+        )
+        at_fall = "none" if trace.iso_at_fall is None else f"0x{trace.iso_at_fall:04x}"
+        self._grade(
+            trace.iso_at_fall == KM_DOMAIN_MASK and trace.req_seen == KM_DOMAIN_MASK,
+            f"CHK-KM-RST-ORDER-DRAIN-{name}",
+            f"attempt {attempt}, no load open at the request: km_gated_rst_n fell at clock "
+            f"{trace.fall} with KM paths isolated={at_fall} (want 0x{KM_DOMAIN_MASK:04x}); "
+            f"KM isolate requests seen=0x{trace.req_seen:04x} (want 0x{KM_DOMAIN_MASK:04x})",
+        )
+
     def _grade_drain(self, dest: KmLoadPath, trace: _DrainTrace) -> None:
         """Grade both drain checks on the last load accepted before the request.
 
@@ -959,6 +993,7 @@ class sep_km_isolate_termination_test(sep_base_test):
             and r_iso == 0
             and x_rise is not None
             and x_rise > r_cyc
+            and not trace.bad_term()
         )
         ok_order = (
             open_load
@@ -975,7 +1010,8 @@ class sep_km_isolate_termination_test(sep_base_test):
                 f"its R at clock {r_cyc} (want > {req}) resp="
                 f"{None if rresp is None else _resp_name(rresp)} (want OKAY) isolated={r_iso} "
                 f"(want 0); r_count={r_count} (want 1); stage isolated at clock {x_rise} "
-                f"(want > {r_cyc}); "
+                f"(want > {r_cyc}); {trace.isolated_r_count()} R handshakes while isolated, not "
+                f"SLVERR={trace.bad_term()} (want none); "
                 f"open_at_request={open_load}; unknown_clocks={trace.xz}",
             ),
             (

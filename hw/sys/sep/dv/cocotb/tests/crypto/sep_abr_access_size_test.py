@@ -27,6 +27,8 @@ byte it holds, and writes the complement: a write that lands on any byte
 changes the readback. ``CTRL-ABR-SIZE-WSTRB`` samples WSTRB at the ``s_axi`` W
 handshake of every write of the size, unpopulated-offset, in-extent hole and
 ``MLDSA_NAME0`` legs and requires one beat with the strobe the leg names.
+``CTRL-ABR-SIZE-AX`` samples AxSIZE at the ``s_axi`` AR or AW handshake of every
+read and write of these legs and requires the issued size.
 
 Narrow reads, and 64-bit reads at addr[2]=1, are graded on the whole 64-bit R
 beat that ``AbrBusWatch`` records on the ``s_axi`` pins as well as through the
@@ -78,6 +80,24 @@ window owns raises the bench transfer count (``abr_ahb_xfer_count_o``) by at lea
 watches a live bus. ``INFO-ABR-AHB-RESP`` logs, per access, the transfer count
 and the wait clocks (``abr_ahb_wait_count_o``) it added: no text states the
 wait states of an ABR access.
+
+``CHK-ABR-SIZE-XFER`` grades that transfer count on each access issued alone that
+gets its expected response, against the 32-bit accesses the text states for it
+(``_ahb_transfers``): 1 for a 32-bit access, a hole word included, 2 for a 64-bit access at an
+8-byte-aligned address, 1 for a 64-bit access at addr[2]=1, 1 for a 64-bit
+write that strobes one word, 1 for a narrow read ("performed as a read of the
+whole register"), and 0 past the extent, where the wrapper answers itself. A
+wrapper that also reads the lower register at addr[2]=1 and drops the data fails
+here. Not in this check:
+
+  * a write inside the extent with a partial word: the text states that the word
+    is not written and the SLVERR, and no transfer count. CHK-ABR-SIZE-WR-PARTIAL
+    and CHK-ABR-SIZE-WR64-MIXED grade the response and the readback;
+  * the outstanding accesses past the extent: CHK-ABR-ERRSLV-PIPE-RD / -WR
+    require 0 transfers;
+  * the overlapped pairs: CTRL-ABR-WRSTALL-PAIR requires 2 transfers per pair;
+  * the WRAP bursts: CHK-ABR-WRAP-RD / -WR require 0 transfers;
+  * the AWLOCK=1 write, whose landing no text states.
 
 ``CHK-ABR-NAME0-WRITE`` grades a write at offset 0x0 of the aperture, the
 read-only ``MLDSA_NAME0`` (``abr_reg.rdl`` lines 36-44, ``sw = r``). The
@@ -140,8 +160,9 @@ each write answers OKAY. The read data and the written words are not graded:
 both families are ``external mem`` in ``abr_reg.rdl``, and no SEP document or
 RDL description states what a read of them returns outside a completed
 ML-DSA or ML-KEM operation. ``CTRL-ABR-WRSTALL-PAIR`` proves on the ``s_axi``
-pins that the write's AW was accepted before the read's R beat, and on the
-bench AHB counter that both reached ``abr_top``. ``INFO-ABR-WRSTALL`` logs the
+pins that the write's AW was accepted before the read's R beat and that both
+accesses were outstanding at once, and on the bench AHB counter that the pair
+made two transfers into ``abr_top``. ``INFO-ABR-WRSTALL`` logs the
 read data of each pair and its wait clocks against those of the same read and
 write issued alone. No check grades these values. A related check,
 CHK-ABR-CRW-READ of ``sep_abr_concurrent_rw_test``, grades the read data of
@@ -206,6 +227,7 @@ values are fixed, every bit set and then cleared.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -420,6 +442,36 @@ MLDSA_NAME0 = IDENTITY_WORDS[0]
 def _strobe(addr: int, nbytes: int) -> int:
     """WSTRB on the 64-bit bus for ``nbytes`` at ``addr``."""
     return ((1 << nbytes) - 1) << (addr & 7)
+
+
+# Classes of CHK-ABR-SIZE-XFER. Every seed walks each one.
+XFER_CLASSES = (
+    "32-bit",
+    "64-bit aligned",
+    "64-bit read at addr[2]=1",
+    "64-bit write of one word",
+    "narrow read",
+    "past the extent",
+)
+
+
+def _ahb_transfers(acc: AbrAccess) -> tuple[str, int] | None:
+    """The CHK-ABR-SIZE-XFER class of ``acc`` and its 32-bit accesses into ABR.
+
+    adams_bridge.adoc:67 (32-bit), :87 (a hole word is forwarded to ABR too),
+    :68-70 (64-bit), :71-73 (one strobed word), :78 (narrow read), :87-88 (the
+    wrapper answers past the extent itself). None for a write inside the extent
+    with a partial word, whose transfer count no text states.
+    """
+    if acc.addr >= ABR_BASE + ABR_MAP_END:
+        return "past the extent", 0
+    if acc.nbytes == 8:
+        return "64-bit aligned", 2
+    if acc.nbytes == 4:
+        if acc.size == 2:
+            return "32-bit", 1
+        return ("64-bit read at addr[2]=1" if acc.op == "rd" else "64-bit write of one word"), 1
+    return ("narrow read", 1) if acc.op == "rd" else None
 
 
 def _in_lanes(addr: int, value: int) -> int:
@@ -670,6 +722,7 @@ class sep_abr_access_size_test(sep_base_test):
         "CHK-ABR-WRAP-WR",
         "CHK-ABR-KV-FIELD-WR",
         "CHK-ABR-AHB-HRESP",
+        "CHK-ABR-SIZE-XFER",
     )
 
     async def _name0_write(self) -> None:
@@ -737,8 +790,8 @@ class sep_abr_access_size_test(sep_base_test):
         """Issue ``acc``, tolerating exactly one monitor DECERR when ``expect`` is DECERR.
 
         ``issue`` performs the access when given; ``SepAbrBus.one`` otherwise.
-        Grades CHK-ABR-AHB-HRESP on the access, CTRL-ABR-AHB-TAP when ``tap``
-        is set, and logs INFO-ABR-AHB-RESP.
+        Grades CHK-ABR-AHB-HRESP on the access, CTRL-ABR-AHB-TAP and
+        CHK-ABR-SIZE-XFER when ``tap`` is set, and logs INFO-ABR-AHB-RESP.
         """
         mon = self.env.axi_monitor
         if expect == RESP_DECERR:
@@ -778,12 +831,28 @@ class sep_abr_access_size_test(sep_base_test):
                     "expected >= 1 for a full-word access"
                 )
             self._ahb_live += 1
+        # An unexpected response is the caller's check to fail.
+        if tap and acc.resp == expect:
+            self._grade_xfers(acc, x1 - x0)
         return acc
+
+    def _grade_xfers(self, acc: AbrAccess, seen: int) -> None:
+        """CHK-ABR-SIZE-XFER: ``acc`` made the stated number of AHB transfers into ``abr_top``."""
+        stated = _ahb_transfers(acc)
+        if stated is None:
+            return
+        name, want = stated
+        if seen != want:
+            raise AssertionError(
+                f"CHK-ABR-SIZE-XFER FAIL: {name}: {acc.describe()} made {seen} AHB transfers "
+                f"into abr_top, expected {want}"
+            )
+        self._xfers[name, seen] += 1
 
     async def _rd(
         self, addr: int, nbytes: int = 4, size: int = 2, *, expect: int = RESP_OKAY
     ) -> AbrAccess:
-        ax = cocotb.start_soon(_capture_axsize("ar")) if size == 3 else None
+        ax = cocotb.start_soon(_capture_axsize("ar"))
         acc = await self._one(AbrAccess(BUS, "rd", addr, nbytes, size), expect)
         self._check_axsize(ax, "ar", size, acc)
         self.logger.info("INFO-ABR-SIZE %s", acc.describe())
@@ -792,7 +861,7 @@ class sep_abr_access_size_test(sep_base_test):
     async def _wr(
         self, addr: int, data: int, nbytes: int = 4, size: int = 2, *, expect: int = RESP_OKAY
     ) -> AbrAccess:
-        ax = cocotb.start_soon(_capture_axsize("aw")) if size == 3 else None
+        ax = cocotb.start_soon(_capture_axsize("aw"))
         w_task = cocotb.start_soon(_capture_wstrb())
         acc = await self._one(AbrAccess(BUS, "wr", addr, nbytes, size, wdata=data), expect)
         self._check_axsize(ax, "aw", size, acc)
@@ -802,8 +871,6 @@ class sep_abr_access_size_test(sep_base_test):
 
     def _check_axsize(self, task, channel: str, size: int, acc: AbrAccess) -> None:
         """CTRL-ABR-SIZE-AX: the AxSIZE the DUT port carried equals the issued ``size``."""
-        if task is None:
-            return
         seen = take_handshake(task)
         self.logger.info(
             "CTRL-ABR-SIZE-AX seen: %s %s issued_size=%d port_size=%s",
@@ -884,6 +951,7 @@ class sep_abr_access_size_test(sep_base_test):
         err_start = self._ahb_counts()[2]
         self._ahb_accesses = 0
         self._ahb_live = 0
+        self._xfers: Counter[tuple[str, int]] = Counter()
         self.abr = SepAbrBus(self)
         await self.abr.capture_identity(BUS, lambda acc: self._one(acc, RESP_OKAY))
         top: Any = cocotb.top
@@ -940,6 +1008,14 @@ class sep_abr_access_size_test(sep_base_test):
         self.logger.info(
             "CTRL-ABR-AHB-TAP seen: %d full-word accesses each raised the transfer count",
             self._ahb_live,
+        )
+        # --- CHK-ABR-SIZE-XFER ------------------------------------------------
+        missing = [c for c in XFER_CLASSES if c not in {name for name, _ in self._xfers}]
+        if missing:
+            raise AssertionError(f"CTRL-MISSING ABR-SIZE-XFER: no access graded for {missing}")
+        self.logger.info(
+            "CHK-ABR-SIZE-XFER PASS: AHB transfers into abr_top per access: %s",
+            "; ".join(f"{name}: {seen} on {n} accesses" for (name, seen), n in self._xfers.items()),
         )
         # The count from right after the bring-up, so a clock between two
         # accesses is graded as well as the clocks of each access.
@@ -1678,6 +1754,7 @@ class sep_abr_access_size_test(sep_base_test):
             await self.abr.run(acc)
             x1, w1, e1 = self._ahb_counts()
             self._grade_wrstall(acc, e1 - e0)
+            self._grade_xfers(acc, x1 - x0)
             return w1 - w0
 
         for _fam, _gap, (raddr, rid), (waddr, wid, data) in cfg.wrstall:
@@ -1685,6 +1762,7 @@ class sep_abr_access_size_test(sep_base_test):
             lone[(waddr, "wr")] = await alone(AbrAccess(BUS, "wr", waddr, axi_id=wid, wdata=data))
 
         pairs: list[str] = []
+        offsets: set[int] = set()
         for fam, gap, (raddr, rid), (waddr, wid, data) in cfg.wrstall:
             rd = AbrAccess(BUS, "rd", raddr, axi_id=rid)
             wr = AbrAccess(BUS, "wr", waddr, axi_id=wid, wdata=data)
@@ -1707,17 +1785,27 @@ class sep_abr_access_size_test(sep_base_test):
             self._grade_wrstall(wr, 0)
 
             # --- CTRL-ABR-WRSTALL-PAIR ----------------------------------------
+            ar_at = rec.ar[0][0] if rec.ar else None
             aw_at = rec.aw[0][0] if rec.aw else None
             r_at = rec.r[0][0] if rec.r else None
             ctrl = (
-                f"{fam} gap={gap} aw_cycle={aw_at} first_r_cycle={r_at} "
+                f"{fam} gap={gap} ar_cycle={ar_at} aw_cycle={aw_at} first_r_cycle={r_at} "
                 f"max_outstanding={rec.max_outstanding} xfer_delta={x1 - x0}"
             )
-            if aw_at is None or r_at is None or aw_at >= r_at or x1 - x0 < 2:
+            if (
+                ar_at is None
+                or aw_at is None
+                or r_at is None
+                or aw_at >= r_at
+                or rec.max_outstanding < 2
+                or x1 - x0 != 2
+            ):
                 raise AssertionError(
                     f"CTRL-MISSING ABR-WRSTALL-PAIR: {ctrl}; expected the write's AW accepted "
-                    "before the read's R beat and at least two AHB transfers into abr_top"
+                    "before the read's R beat, at least two accesses outstanding at once and "
+                    "two AHB transfers into abr_top"
                 )
+            offsets.add(aw_at - ar_at)
             added = (w1 - w0) - lone[(raddr, "rd")] - lone[(waddr, "wr")]
             pairs.append(
                 f"{ctrl} rd=0x{raddr:08x} data=0x{rd.data:08x} wr=0x{waddr:08x} "
@@ -1728,7 +1816,8 @@ class sep_abr_access_size_test(sep_base_test):
         n = len(cfg.wrstall)
         self.logger.info(
             "CTRL-ABR-WRSTALL-PAIR seen: %d pairs, each write's AW accepted on s_axi before "
-            "the read's R beat, each pair two or more AHB transfers into abr_top",
+            "the read's R beat, at least two accesses outstanding at once, each pair two AHB "
+            "transfers into abr_top",
             n,
         )
         self.logger.info(
@@ -1738,9 +1827,10 @@ class sep_abr_access_size_test(sep_base_test):
         )
         self.logger.info(
             "CHK-ABR-WRSTALL-WR PASS: %d 32-bit writes to MLKEM_MSG and MLDSA_PUBKEY, alone "
-            "and issued 0 to %d clocks after a read, answered OKAY with no hresp error",
+            "and with a read in flight (AW accepted %s clocks after the AR), answered OKAY with "
+            "no hresp error",
             2 * n,
-            max(WRSTALL_GAPS),
+            sorted(offsets),
         )
         self.logger.info("INFO-ABR-WRSTALL: %s", " | ".join(pairs))
 
@@ -1782,8 +1872,8 @@ class sep_abr_access_size_test(sep_base_test):
         (doc/integrator/src/smu-composition.adoc:237-240). On m_axi it carries
         the AxUSER, AxPROT, AxLOCK, AxCACHE, AxQOS, AxREGION and WUSER of ``sb``;
         an absent key keeps the VIP default, and the caller grades the access.
-        ``tap=False`` skips CTRL-ABR-AHB-TAP, for an access whose landing no
-        source states.
+        ``tap=False`` skips CTRL-ABR-AHB-TAP and CHK-ABR-SIZE-XFER, for an access
+        whose landing no source states.
         """
         lsu = acc.bus == BUS
         if lsu:

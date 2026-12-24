@@ -78,7 +78,10 @@ the 56-byte FIPS 180-4 example message follows.
                        of digest bytes 4n..4n+3; golden from
                        ``env/sep_hmac_golden.py``). Control: the digest words
                        read before the recovery GO differ from that digest
-                       (``CTRL-MISSING`` otherwise).
+                       (``CTRL-MISSING`` otherwise). Control
+                       (``CTRL-DMA-ABORT-OPCODE``, else ``CTRL-MISSING``):
+                       CONTROL.OPCODE reads SHA-256 after the GO write of the
+                       aborted run (``secure_dma.rdl:205-210``, ``sw = rw``).
 
 In-flight reset (every seed, after the SHA run): a cold reset of ``rst_ni``
 while a copy is in flight. A sampler on ``dma_axi_req_probe_o`` and
@@ -127,9 +130,12 @@ handshake, and a summary line counts the aborts per (channel, clocks) pair.
                        `CONTROL.ABORT` and wait for `STATUS.ABORTED` before
                        reusing its buffers or configuration"). Control
                        (``CTRL-DMA-PHASE-REF``, else the leaf fails): the
-                       clean copy reads DONE=1 and ERROR=0, its destination
-                       equals the source and it shows at least two AR
-                       handshakes.
+                       clean copy reads DONE=1, ERROR=0 and ERROR_CODE 0, its
+                       destination equals the source, the word after it holds
+                       the sentinel and it shows at least two AR handshakes.
+                       Control of each SHA-256 abort
+                       (``CTRL-DMA-ABORT-OPCODE``, else ``CTRL-MISSING``):
+                       CONTROL.OPCODE reads SHA-256 after the GO write.
 
 Abort sweep (every seed, after the abort-phase leg, no reset): one copy abort
 for each delay d from 0 to ``phase_p`` - 1, in a seeded order, each on the
@@ -255,6 +261,8 @@ POLL_PER_KIB = 1_500
 CLASSES_RUN2 = ("first", "boundary", "final")
 
 CTRL_GO_MASK = _D.field_mask("CONTROL", "go")
+CTRL_OPCODE_MASK = _D.field_mask("CONTROL", "opcode")
+CTRL_OPCODE_LSB = _D.field_lsb("CONTROL", "opcode")
 STATUS = _D.addr("STATUS")
 VALID_POLL_BOUND = 200
 # Draws of the SHA abort point and the in-flight reset point come from this salted
@@ -429,6 +437,16 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
         self.logger.error(msg)
         raise AssertionError(msg)
 
+    async def _sha_opcode(self, what: str) -> int:
+        """CTRL-DMA-ABORT-OPCODE: CONTROL.OPCODE reads SHA-256 after the GO write."""
+        ctl = await self.ops.rd(CONTROL)
+        got = (ctl & CTRL_OPCODE_MASK) >> CTRL_OPCODE_LSB
+        line = f"{what} control=0x{ctl:08x} opcode_readback={got} expect={OP_SHA256}"
+        if got != OP_SHA256:
+            self._ctrl_missing(f"CTRL-DMA-ABORT-OPCODE {line}")
+        self.logger.info("CTRL-DMA-ABORT-OPCODE PASS seed=%d %s", self.cfg_t.seed, line)
+        return got
+
     @property
     def clk(self) -> int:
         return self.busy.clk
@@ -554,6 +572,9 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
         m_busy_go = self.busy.mark()
         await ops.go(opcode=opcode, initial=1)
         t0 = self.clk
+        if sha:
+            # The delay counts from t0, so the read does not move the ABORT write.
+            rec["opcode_readback"] = await self._sha_opcode(f"run={plan.idx} phase=sha")
         go_writes = await self._delay_with_rego(t0, d)
         t_ab0 = self.clk
         w_hs: dict = {}
@@ -611,7 +632,14 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
                 f"phase={plan.cls} busy_at_abort=1 aborted=0 aborted_before=0 "
                 f"bound={ABORT_POLL_BOUND} {st.fmt()}",
             )
-        rec.update(m_tap_go=m_tap_go, m_tap_ab=w_hs["mark"], k=k, d=d)
+        rec.update(
+            m_tap_go=m_tap_go,
+            m_tap_ab=w_hs["mark"],
+            k=k,
+            d=d,
+            busy=busy_at_abort,
+            aborted=st.aborted,
+        )
         return _Attempt("graded", d, k, 1)
 
     # ---- one graded run ------------------------------------------------------
@@ -742,7 +770,8 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
         # CHK-DMA-ABORT (the run reached ABORTED=1 in _attempt).
         self._pass(
             "CHK-DMA-ABORT",
-            f"phase={plan.cls} busy_at_abort=1 aborted=1 aborted_before={rec['aborted_before']} "
+            f"phase={plan.cls} busy_at_abort={rec['busy']} aborted={rec['aborted']} "
+            f"aborted_before={rec['aborted_before']} "
             f"dest_words_written={n_written} redraws={redraws} landing_repeats={landing} "
             f"d={rec['d']} ar_beats_at_abort={rec['k']}",
         )
@@ -846,7 +875,8 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
         fc_e = field_compare(ecode, 0, ERROR_CODE_MASK)
         bad = [i for i, (a, b) in enumerate(zip(got, want)) if a != b]
         line = (
-            f"opcode={OP_SHA256} phase=sha busy_at_abort=1 aborted={st_ab.aborted} "
+            f"opcode_readback={rec['opcode_readback']} phase=sha busy_at_abort={rec['busy']} "
+            f"aborted={st_ab.aborted} "
             f"ar_beats_at_abort={rec['k']} d={rec['d']} redraws={redraws} "
             f"landing_repeats={landing} recovery_len={n_msg} done={res.status.done} "
             f"error={st.error} digest_valid={st.digest_valid} error_code[{fc_e.fields()}] "
@@ -906,7 +936,14 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
             f"done={res.status.done} error={res.status.error} mismatch_words={bad} "
             f"ar_beats={len(clks)} tail_ok={int(tail_ok)} error_code=0x{ecode:x}"
         )
-        if not (res.status.done and not res.status.error and bad == 0 and len(gaps) >= 1):
+        if not (
+            res.status.done
+            and not res.status.error
+            and not ecode & ERROR_CODE_MASK
+            and bad == 0
+            and tail_ok
+            and len(gaps) >= 1
+        ):
             self._fail("CTRL-DMA-PHASE-REF", line)
         self.phase_p = max(1, gaps[len(gaps) // 2])
         self.logger.info(
@@ -934,9 +971,17 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
         c = self.cfg_t
         ops = self.ops
         top = cocotb.top
+        sha = opcode == OP_SHA256
         await self._phase_setup(words, opcode)
         m_go = self.tap.mark()
         await ops.go(opcode=opcode, initial=1)
+        op_field = ""
+        if sha:
+            # The ABORT write is timed from AR handshake ``anchor``, which comes
+            # after this read ends.
+            op_field = f" opcode_readback={await self._sha_opcode(head)}"
+            if len(self.tap.since(m_go).ar) >= anchor:
+                self._ctrl_missing(f"{chk} {head}: AR beat {anchor} before the CONTROL read ended")
         for _ in range(BUSY_RISE_BOUND + self.t_clean):
             await RisingEdge(top.clk_i)
             if len(self.tap.since(m_go).ar) >= anchor:
@@ -984,7 +1029,7 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
         res, ecode, bad, tail_ok = await self._phase_copy(rec_words, tag)
         fc_e = field_compare(ecode, 0, ERROR_CODE_MASK)
         line = (
-            f"{head} ar_beats={k} last_beat={last.ch} clks_since_last_beat={since} "
+            f"{head}{op_field} ar_beats={k} last_beat={last.ch} clks_since_last_beat={since} "
             f"clks_since_last_ar={since_ar} busy_at_abort={w_hs['busy']} "
             f"aborted={st.aborted} bound={ABORT_POLL_BOUND} "
             f"aborted_after_w1c={st_a.aborted} recovery_done={res.status.done} "

@@ -839,7 +839,7 @@ reset pair stay on the checker; this group samples `sep_cpu_reset_n` only.
 |===
 |Coverpoint |Bins
 |`cp_state` |TEST_DEV, PROD, PROD_END, and the RMA states as one bin
-|`cp_demote_1` / `cp_demote_2` |clear, set (set: the probe pair differs from the pair it held while `rst_ni` was low in the first reset of the run; no specification states which level of the pair is demoted)
+|`cp_demote_1` / `cp_demote_2` |clear, set (set: the probe pair differs from the pair it held while `rst_ni` was low in the first reset of the run; CHK-DEMOTE-PAIR-LEVEL grades the level)
 |`x_demote` |4 cells
 |===
 
@@ -5857,7 +5857,7 @@ that closed set (<<sep-fcov-parked>>); it blocks no cell. Each absent input is l
 |`efuse_lc_raw_i` |`efuse_shadow_probe_o`, word `ShadowIdxLcState`, low 4 bits |sensed lifecycle raw nibble |In the sampler
 |`secure_tm_i` |`secure_tm_o` |latched secure test mode |In the sampler
 |`sec_dis_i` |`lcc_security_disable_probe_o` (`security_disable_o`) |SEC_DIS state |In the sampler
-|`demote_1_i`, `demote_2_i` |`lcc_demote_state_1_probe_o`, `lcc_demote_state_2_probe_o` |demotion state, differential; a pair reads as demoted when it differs from the pair it held in the first reset of the run (cold reset clears demote, so every later reset gives the same pair), because no specification states which level is demoted |In the sampler
+|`demote_1_i`, `demote_2_i` |`lcc_demote_state_1_probe_o`, `lcc_demote_state_2_probe_o` |demotion state, differential; a pair reads as demoted when it differs from the pair it held in the first reset of the run (cold reset clears demote, so every later reset gives the same pair); CHK-DEMOTE-PAIR-LEVEL grades the level |In the sampler
 |`efuse_read_state_i`, `efuse_program_state_i` |`efuse_read_state_o`, `efuse_program_state_o` |interface FSM state |In the sampler
 |`cpu_reset_n_i`, `sep_reset_n_i`, `jtag_sep_reset_n_ovrd_i`, `jtag_sep_reset_n_val_i` |reset pair and IC_RESET override |reset release |In the sampler
 |Generated address constants `SEP_EFUSE_MAP_*`, `EFUSE_INTERFACE_CTRL_*`, `EFUSE_MMR_*`, `SEP_LIFECYCLE_CTRL_*` |`sep_reg.svh` |address decode |In the sampler (the sampler already uses constants of this family)
@@ -6298,7 +6298,7 @@ Integration").
 |`cp_assert_order` |DEMOTE_1 set first; DEMOTE_2 set first |executable; seed-dependent
 |`cp_reset_vector` |Before a cold reset, the vector (demote 1 as bit 3, lock 1, demote 2, lock 2 as bit 0), known on the last clock before `rst_ni` falls: values 0 to 15. The reset starts inside the owner window. After the reset release and sense done all four outputs are known and read 0. 16 cells. Vector 0 is a reset of a clear state: every leg B leaf takes one cold reset right after cell 00 (CHK-DEMOTE-RESET `stage=clear`). Leg B draws the other vectors from 1 to 15 |executable; seed-dependent
 |`x_otp_invariant` |State class (6: TEST_DEV, PROD, PROD_END, RMA_SIP, RMA_CHIPLET, INVALID) x demotion combination (4): the lifecycle raw nibble and the `LC_STATE` word are unchanged across the demotion. 24 cells, of which the 6 cells of demotion 00 are `ignore_bins` `to_undemoted` (not graded, see <<sep-fcov-p2-efuse-lifecycle-notdeclared>>). 18 graded cells. A program command at the shim is not part of the cell (CHK-DEMOTE-OTP grades that statement) |executable; seed-dependent
-|`x_export_codeword` |`lcc_demote_state_1_o` and `lcc_demote_state_2_o` x pair class {complementary, non-complementary}. 2 legal cells: complementary. The non-complementary class (`2'b00` and `2'b11`) is an `illegal_bins` entry. The specification states no polarity, so no bin names a value. Sampled at a settled feature change, with the owner window taken at the change that starts the settle and at the sample |executable; seed-dependent
+|`x_export_codeword` |`lcc_demote_state_1_o` and `lcc_demote_state_2_o` x pair class {complementary, non-complementary}. 2 legal cells: complementary. The non-complementary class (`2'b00` and `2'b11`) is an `illegal_bins` entry. No bin names a value; CHK-DEMOTE-PAIR-LEVEL grades the level. Sampled at a settled feature change, with the owner window taken at the change that starts the settle and at the sample |executable; seed-dependent
 |`cp_export_changes` |Per register: the pair after the demote write differs from the pair before it, sampled 9 clocks after the B (`EfWrSettle` clocks of settle, then the sample clock) with the owner window taken at the B. 2 bins |executable; seed-dependent
 |===
 
@@ -7672,7 +7672,7 @@ belongs to the owner of the leg. A CTRL line that fails writes no code, so its
 bin stays empty. The bin samples no DUT signal: the CTRL line grades the DUT
 value that shows the leg reached its state. A bin is a reach record, not a
 golden comparison. Where a leg also grades a stated part with a `CHK-`
-line, that line is its reach line and the bin samples after it passes (rows 15, 17, 27). Row 26 grades a stated part with a `CHK-` line too, but its CTRL line stays the reach line.
+line, that line is its reach line and the bin samples after it passes (rows 15, 17, 27). Rows 7 to 11 and 26 grade a stated part with a `CHK-` line too, but their CTRL line stays the reach line.
 Codes 19 (`sram_wstrb_sparse`) and 20 (`sram_wstrb_zero`) stay in
 `OPEN_VALUE_LEGS` and have no bin: CHK-SRAM-STRB grades every WSTRB value
 0x00 to 0x0F and the drawn 8-bit sparse strobe, `sep_sram_access_cg.cp_sram_wstrb`
@@ -7691,10 +7691,10 @@ each leg runs on every seed of its owner.
 |5 |`smc_aperture_change_quiet` |`sep_fabric_smc_route_test` |The SMC aperture inputs moved to the other configuration after reset with no LSU access in flight, and held the new pair on every clock of the two probe reads (CTRL-SMC-APERTURE-CHANGE).
 |6 |`smu_moved_irregular` |`sep_fabric_outbound_route_attr_test` |A moved SMU aperture whose size is not a power of two or whose base is not size-aligned, both registers read back as written (CTRL-SMU-MOVED).
 |7 |`row_attr_drawn_read` |`sep_fabric_row_response_matrix_test` |A System Interface read of a live row cell with drawn AR attributes, seen on the `m_axi` AR handshake (CTRL-ROW-ATTR), graded by CHK-ROW.
-|8 |`row_attr_pool_cell` |`sep_fabric_row_response_matrix_test` |A pool or ABR live cell read with drawn AR attributes, exclusive included (CTRL-ROW-ATTR).
-|9 |`row_narrow_unbacked` |`sep_fabric_row_response_matrix_test` |1- and 2-byte accesses to Reserved, Past and Hole cells, AxSIZE 0 and 1 seen on the `m_axi` handshake (CTRL-ROW-NARROW).
-|10 |`row_attr_drawn_write` |`sep_fabric_row_response_matrix_test` |A System Interface write with drawn AW attributes and WUSER, seen on the `m_axi` AW and W handshakes (CTRL-ROW-ATTR).
-|11 |`row_attr_spi_dma_cell` |`sep_fabric_row_response_matrix_test` |An SPI or DMA register live cell read with drawn attributes, exclusive included (CTRL-ROW-ATTR).
+|8 |`row_attr_pool_cell` |`sep_fabric_row_response_matrix_test` |A pool or ABR live cell read with drawn AR attributes, exclusive included (CTRL-ROW-ATTR), graded by CHK-ROW; the pool read data is logged.
+|9 |`row_narrow_unbacked` |`sep_fabric_row_response_matrix_test` |1- and 2-byte accesses to Reserved, Past and Hole cells, AxSIZE 0 and 1 seen on the `m_axi` handshake (CTRL-ROW-NARROW). CHK-ROW-WIDTH grades the response code of the cells that the text states for every width; the rest is logged.
+|10 |`row_attr_drawn_write` |`sep_fabric_row_response_matrix_test` |A System Interface write with drawn AW attributes and WUSER, seen on the `m_axi` AW and W handshakes (CTRL-ROW-ATTR), graded by CHK-ROW-ATTR-WRITE.
+|11 |`row_attr_spi_dma_cell` |`sep_fabric_row_response_matrix_test` |An SPI or DMA register live cell read with drawn attributes, exclusive included (CTRL-ROW-ATTR), graded by CHK-ROW.
 |12 |`slot_csr_prot_drawn` |`sep_fabric_slot_csr_strobe_rand_test` |Alias and output-remap slot register accesses with drawn AxPROT and a non-default AxCACHE, seen on the `s_axi` handshake (CTRL-SLOT-PROT).
 |13 |`syscsr_prot_drawn` |`sep_fabric_inbound_rebase_test` |System register accesses with drawn AxPROT[0] and AxPROT[2], seen on the `m_axi` handshake (CTRL-SYSCSR-PROT).
 |14 |`sram_in_excl_write` |`sep_sram_inbound_burst_attr_test` |An inbound SRAM write with AWLOCK 1 after an exclusive read of the same ID and address, both seen on the `m_axi` AR and AW handshakes (CTRL-SRAM-IN-ATTR), with CHK-SRAM-IN-EXCL-WR passed.

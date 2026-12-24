@@ -6,7 +6,9 @@ RAND-REP. The test walks TEST_DEV and PROD against (0,0)/(1,0)/(0,1)/(1,1) demot
 cells, first with DIS=0, then one PROD compose cell that closes
 ``sep_fuse_dbg`` / ``smc_fuse_dbg`` while the DTP cases stay open, then a
 seed-extended pinned DIS pair. ``feat_ctrl`` is checked against the
-spec-derived golden. One live inbound filter probe per cell follows
+spec-derived golden. ``CTRL-LCC-CELLS`` counts the distinct cells whose graded
+compares all passed and fails a leaf that did not grade the thirteen cells of
+the product. One live inbound filter probe per cell follows
 ``sep_debug`` (DECERR when 0, OKAY when 1); that rule is the specification
 contract recorded in ``seq_lib/sep_lcc_inbound_filter_gating_seq.py``
 (``lifecycle_controller.adoc``, ``fabric.adoc`` sep-traffic-filter-decode,
@@ -173,7 +175,6 @@ class sep_lcc_demote_feat_ctrl_matrix_test(sep_base_test):
         }
         want = fuse_dft_disable_expected(feat_ctrl)
         for name in _FUSE_DFT_PORTS:
-            self._dft_levels[name].add(want[name])
             fields = (
                 f"{tag} port={name} got={got[name]} exp={want[name]} "
                 f"class={'closed' if want[name] else 'open'} "
@@ -185,6 +186,7 @@ class sep_lcc_demote_feat_ctrl_matrix_test(sep_base_test):
             assert got[name] == want[name], (
                 f"CHK-FUSE-DFT-DIS FAIL: {fields} FEAT_CTRL=0x{feat_ctrl:016x}"
             )
+            self._dft_levels[name].add(got[name])
             self.logger.info("CHK-FUSE-DFT-DIS PASS: %s", fields)
 
     async def _check_cell(
@@ -202,9 +204,9 @@ class sep_lcc_demote_feat_ctrl_matrix_test(sep_base_test):
         # in advance: assert it and pass the literal.
         sec_dis = int(cocotb.top.lcc_security_disable_probe_o.value) & 0x1
         assert sec_dis == 0, (
-            "SEC_DIS is asserted but this test never presents a token; with it "
-            "set, FEAT_CTRL is all-ones regardless of LC state, the DIS vectors "
-            "and both DEMOTE bits, so every cell below would be vacuous"
+            f"CTRL-MISSING LCC-SEC-DIS: {tag}: SEC_DIS is asserted but this test never "
+            "presents a token; with it set, FEAT_CTRL is all-ones regardless of LC state, "
+            "the DIS vectors and both DEMOTE bits, so every cell below would be vacuous"
         )
         feat = feat_ctrl_expected(
             image.lc_raw(),
@@ -221,12 +223,13 @@ class sep_lcc_demote_feat_ctrl_matrix_test(sep_base_test):
         set_demote_pass(False, self.logger)
         open_graded_window(TEST, self.logger)
         try:
-            ctl = await self._graded_cell(feat, tag)
+            ctl, probe_resp = await self._graded_cell(feat, tag)
             set_demote_pass(True, self.logger)
             await ClockCycles(cocotb.top.clk_i, 2)
             set_demote_pass(False, self.logger)
         finally:
             close_graded_window(self.logger)
+        self._graded_tags.add(tag)
         self.logger.info(
             "CHK-FEAT-CTRL PASS: %s FEAT_CTRL=0x%016x sep_debug=%d",
             tag,
@@ -236,12 +239,15 @@ class sep_lcc_demote_feat_ctrl_matrix_test(sep_base_test):
         self.logger.info(
             "CHK-LIVE-GATE PASS: %s ext %s (sep_debug=%d)",
             tag,
-            "OKAY" if ctl.sep_debug else "DECERR",
+            {RESP_OKAY: "OKAY", RESP_DECERR: "DECERR"}[probe_resp],
             ctl.sep_debug,
         )
 
-    async def _graded_cell(self, feat: int, tag: str) -> SepLccFeatCtrlCheckSeq:
-        """FEAT_CTRL read, live filter probe, dbg_disable and fuse-path disables."""
+    async def _graded_cell(self, feat: int, tag: str) -> tuple[SepLccFeatCtrlCheckSeq, int]:
+        """FEAT_CTRL read, live filter probe, dbg_disable and fuse-path disables.
+
+        Returns the FEAT_CTRL read and the response code of the live probe.
+        """
         ctl = SepLccFeatCtrlCheckSeq(feat)
         mark = self.sb_mark()
         await self.start_seq(ctl)
@@ -261,7 +267,7 @@ class sep_lcc_demote_feat_ctrl_matrix_test(sep_base_test):
         )
         self._check_dbg_disable(ctl.feat_ctrl, tag)
         self._check_fuse_dft_disable(ctl.feat_ctrl, tag)
-        return ctl
+        return ctl, probe.resp_code
 
     async def _set_demote(self, group: int, tag: str) -> None:
         """Write ``demote`` to DEMOTE_<group>; CTRL-DEMOTE-RB requires the readback to show it.
@@ -291,25 +297,37 @@ class sep_lcc_demote_feat_ctrl_matrix_test(sep_base_test):
             raise AssertionError(f"CTRL-DEMOTE-CLEAR control not met: {line}")
         self.logger.info("CTRL-DEMOTE-CLEAR: %s", line)
 
-    async def _walk_demotes(self, image: SepEfuseImage, *, dis_tag: str) -> int:
-        n = 0
+    async def _walk_demotes(self, image: SepEfuseImage, *, dis_tag: str) -> None:
         lc = lc_state_name(image.lc_raw())
         await self._require_demotes_clear(f"{lc}/{dis_tag}/d00")
         await self._check_cell(image, demote_1=0, demote_2=0, tag=f"{lc}/{dis_tag}/d00")
-        n += 1
         await self._set_demote(1, f"{lc}/{dis_tag}/d10")
         await self._check_cell(image, demote_1=1, demote_2=0, tag=f"{lc}/{dis_tag}/d10")
-        n += 1
         await self.resense(max_cycles=_MAX_SENSE_CYCLES)
         await self._require_demotes_clear(f"{lc}/{dis_tag}/d00b")
         await self._check_cell(image, demote_1=0, demote_2=0, tag=f"{lc}/{dis_tag}/d00b")
         await self._set_demote(2, f"{lc}/{dis_tag}/d01")
         await self._check_cell(image, demote_1=0, demote_2=1, tag=f"{lc}/{dis_tag}/d01")
-        n += 1
         await self._set_demote(1, f"{lc}/{dis_tag}/d11")
         await self._check_cell(image, demote_1=1, demote_2=1, tag=f"{lc}/{dis_tag}/d11")
-        n += 1
-        return n
+
+    def _require_all_cells_graded(self, want: int) -> None:
+        """CTRL-LCC-CELLS: ``want`` distinct cells passed every graded compare.
+
+        ``d00b`` repeats the ``d00`` cell after the resense inside a walk, so it
+        is not counted.
+        """
+        cells = sorted(t for t in self._graded_tags if not t.endswith("/d00b"))
+        if len(cells) != want:
+            line = f"LCC-CELLS: graded {len(cells)} of {want} demote cells: {', '.join(cells)}"
+            self.logger.error("CTRL-MISSING %s", line)
+            raise AssertionError(f"CTRL-MISSING {line}")
+        self.logger.info(
+            "CTRL-LCC-CELLS seen: graded %d/%d demote cells: %s",
+            len(cells),
+            want,
+            ", ".join(cells),
+        )
 
     async def _program_dis_bits(self, image: SepEfuseImage, sip_mask: int, sys_mask: int) -> None:
         """W1S each mask into the matching SIP_DIS / SYS_DIS word of this image."""
@@ -334,11 +352,7 @@ class sep_lcc_demote_feat_ctrl_matrix_test(sep_base_test):
         lc = lc_state_name(image.lc_raw())
         tag = f"{lc}/lock_g{group}"
 
-        opened = SepLccDemoteSeq(group=group, value=DEMOTE_BIT)
-        await self.start_seq(opened)
-        assert opened.demote == 1 and opened.lock == 0, (
-            f"{tag}: unlocked demote write did not land (demote={opened.demote} lock={opened.lock})"
-        )
+        await self._set_demote(group, f"{tag}/unlocked")
         d1 = 1 if group == 1 else 0
         d2 = 1 if group == 2 else 0
         await self._check_cell(image, demote_1=d1, demote_2=d2, tag=f"{tag}/unlocked")
@@ -386,18 +400,21 @@ class sep_lcc_demote_feat_ctrl_matrix_test(sep_base_test):
         await self.resense(max_cycles=_MAX_SENSE_CYCLES)
         released = SepLccDemoteSeq(group=group, value=DEMOTE_BIT)
         await self.start_seq(released)
+        reset_fields = f"{tag} demote={int(released.demote)} lock={int(released.lock)}"
         assert released.demote == 1 and released.lock == 0, (
-            f"{tag}: post-rst_ni demote write did not land "
-            f"(demote={released.demote} lock={released.lock})"
+            f"CHK-DEMOTE-LOCK-RESET FAIL: {reset_fields} after rst_ni (expected demote=1 lock=0)"
         )
         await self._check_cell(image, demote_1=d1, demote_2=d2, tag=f"{tag}/released")
         self.logger.info(
-            "CHK-DEMOTE-LOCK-RESET PASS: %s rst_ni released the lock; demote write landed", tag
+            "CHK-DEMOTE-LOCK-RESET PASS: %s: rst_ni released the lock and the demote write landed",
+            reset_fields,
         )
 
     async def run_scenario(self) -> None:
         cfg = SepLccDemoteMatrixCfg(self.random_seed())
-        # Expected levels that the graded cells of each port reached.
+        # Tags of the cells whose graded compares all passed.
+        self._graded_tags: set[str] = set()
+        # Levels that the graded cells of each port read.
         self._dft_levels: dict[str, set[int]] = {name: set() for name in _FUSE_DFT_PORTS}
         self.logger.info("lcc demote matrix: %s", cfg.summary())
 
@@ -409,14 +426,13 @@ class sep_lcc_demote_feat_ctrl_matrix_test(sep_base_test):
         self.write_efuse_image(image)
         await self.bring_up_and_wait_fuse_sense(max_cycles=_MAX_SENSE_CYCLES)
 
-        cells = 0
-        cells += await self._walk_demotes(image, dis_tag="dis0")
+        await self._walk_demotes(image, dis_tag="dis0")
 
         await self.start_seq(sep_efuse_otp_program_seq(_LC_PROD_BIT))
         image.set_lc_state(LC_PROD)
         self.write_efuse_image(image)
         await self.resense(max_cycles=_MAX_SENSE_CYCLES)
-        cells += await self._walk_demotes(image, dis_tag="dis0")
+        await self._walk_demotes(image, dis_tag="dis0")
 
         # Close sep_fuse_dbg / smc_fuse_dbg while Case 2 and Case 3 stay open
         # (PROD + both demotes, sep_debug still 1). A golden that ignored
@@ -428,23 +444,17 @@ class sep_lcc_demote_feat_ctrl_matrix_test(sep_base_test):
         await self._set_demote(2, "PROD/dis_fuse_dbg/d11")
         await self._set_demote(1, "PROD/dis_fuse_dbg/d11")
         await self._check_cell(image, demote_1=1, demote_2=1, tag="PROD/dis_fuse_dbg/d11")
-        cells += 1
 
         sip1, sys1 = cfg.dis_pinned
         # W1S the remaining pinned DIS bits (fuse-dbg bits already burned).
         await self._program_dis_bits(image, sip1, sys1)
         self.write_efuse_image(image)
         await self.resense(max_cycles=_MAX_SENSE_CYCLES)
-        cells += await self._walk_demotes(image, dis_tag="dis_pinned")
+        await self._walk_demotes(image, dis_tag="dis_pinned")
 
         # TEST_DEV cannot be restored (OTP W1S). The zero-DIS TEST_DEV product
         # already ran; the fuse-dbg compose and pinned DIS product are at PROD.
-        assert cells == cfg.n_cells(), f"walked {cells} demote cells, expected {cfg.n_cells()}"
-        self.logger.info(
-            "CHK-RAND-REP PASS: walked %d demote cells "
-            "(TEST_DEV/PROD x dis0 + PROD fuse-dbg compose + PROD x pinned DIS)",
-            cells,
-        )
+        self._require_all_cells_graded(cfg.n_cells())
 
         await self.resense(max_cycles=_MAX_SENSE_CYCLES)
         await self._check_lock(image, group=cfg.lock_group)

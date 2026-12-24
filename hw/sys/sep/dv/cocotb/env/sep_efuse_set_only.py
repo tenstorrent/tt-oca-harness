@@ -274,7 +274,7 @@ def _selftest() -> None:
         assert (f.sensed & f.set_bits) == 0, f"{f.name}: sensed and set overlap"
         assert f.set_bits, f"{f.name}: empty set mask"
         assert (f.sensed | f.set_bits) & ~f.used_mask == 0, (
-            f"{f.name}: pattern outside the spec-stated used bits"
+            f"{f.name}: pattern outside the used mask"
         )
         if f.name not in ("LOCKS",):
             assert f.sensed, f"{f.name}: empty sensed mask"

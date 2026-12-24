@@ -13,7 +13,8 @@ compares them with the written values and stores a pass count (or a fail
 record with the mismatch mask). The marker and routine words are read on the
 PR-OUT tap (outbound write address and data). One sampler reads the CPU trace
 port, the ``rom_req`` and ``ifu_req`` taps and the ``sep_cpu_reset_n`` and
-``sep_reset_n`` taps on every ``clk_i`` rising edge for the whole leaf.
+``sep_reset_n`` taps on every ``clk_i`` rising edge from the power-on reset to the
+end of the last graded step, and again over the run-request 0 leg.
 
 In every vector check below, the first ``ifu_req`` read request after the
 ``sep_cpu_reset_n`` rise covers the expected vector (its address range
@@ -145,8 +146,10 @@ Checks:
                        is graded in CHK-NDMRESET-RESTART.
   CHK-NO-EARLY-FETCH : no ``rom_req`` or ``ifu_req`` request while the
                        ``sep_cpu_reset_n`` tap is low, in the same resets.
-                       Control: every reset shows an ``ifu_req`` request
-                       after the tap rise, and one reset a ``rom_req``.
+                       Control: every reset with run request 1 shows an
+                       ``ifu_req`` request after the tap rise, and one reset a
+                       ``rom_req``. The run-request 0 reset is exempt from this
+                       control only; its halted core has no fetch to show.
   CTRL-RUNREQ         : (control) the first retirement falls inside the
                        observation window after the tap rise, for the drawn
                        ``ext_boot_seq_done_i`` delay ``d`` after the power-on
@@ -180,9 +183,11 @@ Checks:
                        reads.
                        ``sberror`` of the write and of each read must be 0,
                        since only addresses outside the 64-byte register window
-                       answer SLVERR (``hw/sys/sep/doc/watchdog.adoc:19``). The
-                       BRESP and RRESP codes of these writes and 32-bit reads
-                       are logged (INFO-WDT-STORE-RESP).
+                       answer SLVERR (``hw/sys/sep/doc/watchdog.adoc:19``). For
+                       the same reason BRESP of every write and RRESP of every
+                       32-bit read is OKAY, the AXI response of a normal access
+                       that succeeds (AMBA AXI IHI 0022 Issue E A3.4.4), and no
+                       store of (b) and (c) raises a bus-error NMI.
                        Graded only in the ``_wdt_store`` entries.
   CHK-WDT-SB64-READ  : after those reads, one 64-bit system-bus read of the
                        ``WKUP_THOLD`` pair and one of the ``WKUP_COUNT`` pair,
@@ -196,11 +201,17 @@ Checks:
                        differ, and so do the two pairs, so swapped halves or a
                        stale ``sbdata`` fail. Graded only in the ``_wdt_store``
                        entries; every entry logs INFO-WDT-SB64-READ.
+  CHK-STORE-NO-ERR-NMI: the mailbox holds no NMI record of the staged NMI
+                       handler. Every store of the staged code goes to a mapped
+                       address that answers OKAY (AMBA AXI IHI 0022 Issue E
+                       A3.4.4), and the CPU raises the bus-error NMI for an
+                       error response (cpu.adoc:74-75). Graded in every entry.
   CHK-IFU-AXCACHE    : every AR handshake on the PR-IFU tap (the IFU port of
-                       the core, ``arvalid`` and ``arready`` high) in the whole
-                       leaf carries ARCACHE ``0b1111``: instruction fetches
+                       the core, ``arvalid`` and ``arready`` high) that the
+                       sampler sees carries ARCACHE ``0b1111``: instruction fetches
                        carry ``0b1111`` (cpu.adoc:125). Control: at least one
-                       handshake per reset epoch.
+                       handshake per reset epoch, except the run-request 0
+                       epoch, whose halted core has no fetch to show.
   CHK-DBG-AXBURST, CHK-DBG-AXLOCK, CHK-DBG-AXQOS, CHK-DBG-AXCACHE:
                        every AW and AR that the debug-module system bus issues
                        in the (a) accesses carries the side-band value that the
@@ -230,7 +241,7 @@ Checks:
                        ``wdt_rst_ni`` resets the SEP CPU and the SEP watchdog
                        only (port_table.adoc ``wdt_rst_ni``). Control: both
                        read 0 on at least one cycle of a cold reset.
-  CHK-RUNREQ0-HALT   : after every other grade, one more cold reset with
+  CHK-RUNREQ0-HALT   : after every other leg, one more cold reset with
                        ``mpc_reset_run_req`` 0: the ``sep_cpu_reset_n`` tap
                        rises and no instruction retires within W_obs of the
                        rise (EL2 PRM, Multi-Core Debug Control and Status
@@ -262,20 +273,19 @@ reset. ``ext_boot_seq_done_i`` rises ``d``
 ``clk_i`` cycles after the TRST fall, so ``d`` is the delay from the TAP reset
 to the last term of the CPU reset release. TRST stays low through the first
 cold reset and rises after it with TCK, TMS and TDI idle, so the second and
-third cold resets run with no TAP reset and grade the TDR default that the
-power-on TAP reset left. From step 7 the TAP is driven
+third cold resets run with no ``jtag_trst_ni`` pulse and no TCK edge, and grade
+the TDR default that the TAP reset of the cold reset gives (cpu.adoc Reset
+Vector: a SEP cold reset resets the TAP and the TDR). From step 7 the TAP is driven
 through ``env/sep_jtag_dmi`` on the shared ``OcahJtagMasterDriver``, with a TCK
 period of the drawn number of ``clk_i`` periods.
 
 The routine programs ``SEP_NMI_VEC`` with a handler in the SRAM before it arms
-the registers. The stores of this leaf get OKAY, so no NMI is expected. A
-store that ends in a bus error raises an NMI on VeeR EL2; the handler stores
-``mcause`` and ``mdseac`` to the mailbox, unlocks ``mdseac`` and returns, and
-the leaf logs the number of such records, 0 when every store gets OKAY, and
-each record with no verdict (``INFO-STORE-BUS-ERR``). The store bus error NMI
-and its ``mcause`` are graded by CHK-STORE-ERR-NMI in
-``sep_reset_wdt_sanity_test``. The retention
-compares, not the bus response, decide whether a register holds its value.
+the registers. A store that ends in a bus error raises an NMI on VeeR EL2; the
+handler stores ``mcause`` and ``mdseac`` to the mailbox, unlocks ``mdseac`` and
+returns. The stores of this leaf get OKAY, so a record of the handler fails the
+leaf (CHK-STORE-NO-ERR-NMI). ``sep_reset_wdt_sanity_test`` grades the NMI and
+the ``mcause`` of a store that does get an error response (CHK-STORE-ERR-NMI).
+The retention compares decide whether a register holds its value.
 
 The ``ndmreset`` leg runs after the last scope leg. The restarted core runs the
 ROM entry and the routine again, so the later legs start from a routine pass
@@ -322,7 +332,8 @@ CHK-DBG-AXLOCK, CHK-DBG-AXQOS and CHK-DBG-AXCACHE and does not grade their
 data or response. The ``_wdt_store`` entry (``+sep_reset_entry_leg=wdt_store``)
 runs the first cold reset, releases ``jtag_trst_ni``, waits for a routine pass
 and then runs the WDT store leg, (b), (c) and (a), and grades only
-CHK-WDT-STORE-RESP and CHK-WDT-SB64-READ. It writes no TDR value and grades neither
+CHK-WDT-STORE-RESP, CHK-WDT-SB64-READ and CHK-STORE-NO-ERR-NMI. It writes no
+TDR value and grades neither
 ``sep_fuse_sense_done_o`` nor the SEP core debug permission; it stages the
 image because the leaf requires real fuse sense.
 
@@ -642,8 +653,9 @@ def nmi_words() -> list[int]:
     """NMI handler: store mcause and mdseac to the mailbox, unlock mdseac, return.
 
     A store that ends in a bus error raises an NMI on VeeR EL2. The handler makes
-    each such error a mailbox record, which the leaf logs, and resumes the
-    routine. It uses only gp and t6, which the routine does not use.
+    each such error a mailbox record, which fails the leaf
+    (CHK-STORE-NO-ERR-NMI), and resumes the routine. It uses only gp and t6,
+    which the routine does not use.
     """
     w = _li(GP, MBX)
     w += [_csrr(T6, CSR_MCAUSE), _sw(T6, GP, OFF_NMI_CAUSE)]
@@ -728,8 +740,10 @@ class _Epoch:
     start_clk: int
     tap_low: int = 0
     sep_low: int = 0
-    # Samples with sep_fuse_sense_done_o not 1 (0, X or Z).
+    # Samples with sep_fuse_sense_done_o at 0 (X and Z do not count).
     sense_low: int = 0
+    # The cold reset with mpc_reset_run_req 0.
+    run_req0: bool = False
     rise_clk: int | None = None
     # dbg_disable_stap_sep_o on the sample of the tap rise (None when not 0 or 1).
     dis_at_rise: int | None = None
@@ -748,9 +762,10 @@ class _Epoch:
     ifu_req_in_window: int = 0
     # Cycles of the reset assertion (rst_ni low for a cold reset, wdt_rst_ni
     # low for a CPU reset) and, among them, the cycles with each memory-
-    # interface reset not 1: (sram, rom).
+    # interface reset not 1 (0, X or Z) and at 0: (sram, rom).
     rst_clk: int = 0
     memif_not1: list = field(default_factory=lambda: [0, 0])
+    memif_low: list = field(default_factory=lambda: [0, 0])
 
 
 @dataclass
@@ -1079,8 +1094,10 @@ class sep_cpu_reset_entry_test(sep_base_test):
             ep = self.epochs[-1]
             if (rst if ep.kind == "cold" else wdt) == 0:
                 ep.rst_clk += 1
-                ep.memif_not1[0] += self._rd_or_none(dut.pr_sram_memif_rst_n_o) != 1
-                ep.memif_not1[1] += self._rd_or_none(dut.pr_rom_memif_rst_n_o) != 1
+                for k, sig in enumerate((dut.pr_sram_memif_rst_n_o, dut.pr_rom_memif_rst_n_o)):
+                    lvl = self._rd_or_none(sig)
+                    ep.memif_not1[k] += lvl != 1
+                    ep.memif_low[k] += lvl == 0
             if cpu_tap == 0:
                 ep.tap_low += 1
                 if tv:
@@ -1092,7 +1109,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
                 ep.dis_at_rise = self._rd_or_none(dut.dbg_disable_stap_sep_o)
             if sep_tap == 0:
                 ep.sep_low += 1
-            if sense != 1:
+            if sense == 0:
                 ep.sense_low += 1
             if ep.rise_clk is not None and cpu_tap:
                 if tv:
@@ -1464,7 +1481,8 @@ class sep_cpu_reset_entry_test(sep_base_test):
         while self.clk - ep.rise_clk < W_OBS:
             await RisingEdge(cocotb.top.clk_i)
         self.logger.info(
-            "CTRL-RUNREQ: run_req=1 d=%d first_pc=0x%08x retired_in_window=%d window=%d",
+            "CTRL-RUNREQ: run_req=%d d=%d first_pc=0x%08x retired_in_window=%d window=%d",
+            self.rd(cocotb.top.mpc_reset_run_req),
             d,
             pc,
             ep.retired_in_window,
@@ -1475,14 +1493,15 @@ class sep_cpu_reset_entry_test(sep_base_test):
         )
 
     async def _run_req0_leg(self) -> None:
-        """CHK-RUNREQ0-HALT: one cold reset with run request 0, after every grade.
+        """CHK-RUNREQ0-HALT: one cold reset with run request 0, after every other leg.
 
         The EL2 PRM (cpu.adoc:23; Multi-Core Debug Control and Status Signals)
         states that ``mpc_reset_run_req`` 0 starts the core in Debug Mode
         halted, so no instruction retires in the W_obs window after the tap
         rise. No spec states the instruction fetch of a halted core, so the
-        PR-IFU request cycles are logged (INFO-RUNREQ0-FETCH). The run request
-        returns to 1 after the window.
+        PR-IFU request cycles are logged (INFO-RUNREQ0-FETCH). The epoch is
+        marked, so the two checks that need a fetch per epoch do not need one
+        here. The run request returns to 1 after the window.
         """
         dut = cocotb.top
         self._stop = False
@@ -1494,6 +1513,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
         n = len(self.epochs)
         dut.rst_ni.value = 0
         ep = await self._new_epoch(n)
+        ep.run_req0 = True
         cocotb.start_soon(self._stage_sram_after_init())
         await ClockCycles(dut.clk_i, RST_HOLD)
         dut.rst_ni.value = 1
@@ -1504,10 +1524,11 @@ class sep_cpu_reset_entry_test(sep_base_test):
         if ep.rise_clk is not None:
             while self.clk - ep.rise_clk < W_OBS:
                 await RisingEdge(dut.clk_i)
+        run_req = self._rd_or_none(dut.mpc_reset_run_req)
         self._grade(
             "CHK-RUNREQ0-HALT",
-            ep.rise_clk is not None and ep.retired_in_window == 0,
-            f"retired_in_window={ep.retired_in_window} window={W_OBS} "
+            ep.rise_clk is not None and ep.retired_in_window == 0 and run_req == 0,
+            f"run_req={run_req} retired_in_window={ep.retired_in_window} window={W_OBS} "
             f"rise={'none' if ep.rise_clk is None else 'seen'}",
         )
         self.logger.info("INFO-RUNREQ0-FETCH ifu_req_clk=%d window=%d", ep.ifu_req_in_window, W_OBS)
@@ -2073,13 +2094,18 @@ class sep_cpu_reset_entry_test(sep_base_test):
         wdt_store = cocotb.plusargs.get("sep_reset_entry_leg", "") == WDT_STORE_LEG
         self.store_accesses = CPU_ACCESSES if wdt_store else ()
         if wdt_store:
-            self.required_evidence = ("CHK-WDT-STORE-RESP", "CHK-WDT-SB64-READ")
+            self.required_evidence = (
+                "CHK-WDT-STORE-RESP",
+                "CHK-WDT-SB64-READ",
+                "CHK-STORE-NO-ERR-NMI",
+            )
             try:
                 await self._wdt_store_steps()
             except BaseException:
                 close_graded_window(self.logger)
                 raise
             self._grade_store_resp()
+            self._grade_no_err_nmi()
             if self.failures:
                 raise AssertionError("; ".join(self.failures))
             self.result_pass(TEST, self.random_seed(), self.n_checks)
@@ -2105,6 +2131,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
             "CHK-DBG-AXCACHE",
             "CHK-MEMIF-WDT-RST",
             "CHK-RUNREQ0-HALT",
+            "CHK-STORE-NO-ERR-NMI",
         )
 
         try:
@@ -2119,22 +2146,14 @@ class sep_cpu_reset_entry_test(sep_base_test):
                 "routine compare fail records: "
                 + " ".join(f"0x{r.val:08x}@{r.seq}" for r in late_fails)
             )
-        causes = [r for r in self._mbx() if r.off == OFF_NMI_CAUSE]
-        addrs = [r for r in self._mbx() if r.off == OFF_NMI_ADDR]
-        self.logger.info(
-            "INFO-STORE-BUS-ERR LOG nmi_records=%d %s (graded by CHK-STORE-ERR-NMI in "
-            "sep_reset_wdt_sanity_test)",
-            len(causes),
-            " ".join(
-                f"mcause=0x{c.val:08x}/mdseac=0x{a.val:08x}@{c.seq}" for c, a in zip(causes, addrs)
-            ),
-        )
-        self._grade_no_early()
-        self._grade_ifu_axcache()
+        self._grade_no_err_nmi()
         self._grade_memif_wdt_rst()
         self._grade_tdoen()
         self._grade_dbg_attr()
         await self._run_req0_leg()
+        # These two read every reset epoch of the leaf, the run-request 0 one included.
+        self._grade_no_early()
+        self._grade_ifu_axcache()
         if self.failures:
             raise AssertionError("; ".join(self.failures))
         self.result_pass(TEST, self.random_seed(), self.n_checks)
@@ -2144,14 +2163,17 @@ class sep_cpu_reset_entry_test(sep_base_test):
         dut = cocotb.top
         # Steps 4-6: three cold resets with the default TDR. The first applies
         # the power-on TAP reset before the CPU reset releases; TRST then rises
-        # with TCK idle, so the second and third run with no TAP reset.
+        # with TCK idle, so the second and third run with no jtag_trst_ni pulse and
+        # no TCK edge, and grade the TDR default that the TAP reset of the cold
+        # reset gives.
         ep, mark = await self._power_on()
         await self._run_req_leg(ep, mark, self.d, "cold1")
         self.control_sep_low = ep.sep_low
         dut.jtag_trst_n_i.value = 1
         await ClockCycles(dut.clk_i, 2)
         self.logger.info(
-            "INFO-TAP jtag_trst_ni=%d tck=%d tms=%d (no TAP reset from here to step 7)",
+            "INFO-TAP jtag_trst_ni=%d tck=%d tms=%d "
+            "(no jtag_trst_ni pulse and no TCK edge from here to step 7)",
             self.rd(dut.jtag_trst_n_i),
             self.rd(dut.jtag_tck_i),
             self.rd(dut.jtag_tms_i),
@@ -2597,6 +2619,30 @@ class sep_cpu_reset_entry_test(sep_base_test):
         if len(wdt_rd) != n_rd:
             self.st_errors.append(f"{len(wdt_rd)} WDT reads on PR-DBG-SB, expected {n_rd}")
 
+    def _grade_no_err_nmi(self) -> None:
+        """CHK-STORE-NO-ERR-NMI: the staged NMI handler stored no record in the leaf.
+
+        Every store of the staged code goes to a mapped address and gets OKAY
+        (AMBA AXI IHI 0022 Issue E A3.4.4); the CPU raises a bus-error NMI only
+        for an error response (cpu.adoc:74-75). ``mailbox_records`` counts the
+        words that the same path delivered.
+        """
+        recs = self._mbx()
+        nmi = [r for r in recs if r.off in (OFF_NMI_CAUSE, OFF_NMI_ADDR)]
+        causes = sum(r.off == OFF_NMI_CAUSE for r in nmi)
+        self._grade(
+            "CHK-STORE-NO-ERR-NMI",
+            not nmi and bool(recs),
+            f"nmi_records={causes} expect=0 mailbox_records={len(recs)} "
+            + (
+                " ".join(
+                    f"{'mcause' if r.off == OFF_NMI_CAUSE else 'mdseac'}=0x{r.val:08x}@{r.seq}"
+                    for r in nmi
+                )
+                or "-"
+            ),
+        )
+
     def _grade_store_resp(self) -> None:
         """One CHK-WDT-STORE-RESP line per access: the access reaches the port and the value reads back.
 
@@ -2606,8 +2652,9 @@ class sep_cpu_reset_entry_test(sep_base_test):
         returns. ``sbdata0`` must hold another value before each read, so the
         read is what put the written word there. ``sberror`` of the write and
         of both reads must be 0, because only addresses outside the register
-        window answer SLVERR (``hw/sys/sep/doc/watchdog.adoc:19``). The BRESP
-        and RRESP codes are logged (INFO-WDT-STORE-RESP). Then one
+        window answer SLVERR (``hw/sys/sep/doc/watchdog.adoc:19``). For the same
+        reason BRESP and each RRESP must be OKAY (AMBA AXI IHI 0022 Issue E
+        A3.4.4), and a CPU store must raise no bus-error NMI. Then one
         CHK-WDT-SB64-READ line per 64-bit read of ``SB64_READS``.
         """
 
@@ -2621,6 +2668,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
                 and ar.seq > b.seq
                 and ar.addr == x["addr"]
                 and ar.size == 2
+                and r.resp == RESP_OKAY
                 and r.data is not None
                 and r.data >> lanes & 0xFFFF_FFFF == x["exp"]
                 and x["rd"] == x["exp"]
@@ -2641,7 +2689,8 @@ class sep_cpu_reset_entry_test(sep_base_test):
                 aw is not None
                 and w is not None
                 and aw.addr == row["addr"]
-                and b is not None
+                and resp == RESP_OKAY
+                and not row["nmi"]
                 and row["rd"] == row["exp"]
                 and (row["kind"] != "a" or (aw.size == 3 and w.strb == 0xFF))
                 and (row["kind"] == "a" or (aw.size == 2 and w.strb == lane))
@@ -2661,7 +2710,6 @@ class sep_cpu_reset_entry_test(sep_base_test):
                 text += " nmi_mcause=" + ",".join(f"0x{c:08x}" for c in row["nmi"])
             if row["sberr"] is not None:
                 text += f" sberror_wr={row['sberr'][0]} sberror_rd={row['sberr'][1]}"
-            rresp = "na"
             if row["kind"] == "a":
                 text += f" wdata={h(None if w is None else w.data, 16)}"
                 for x in row["words"]:
@@ -2675,17 +2723,6 @@ class sep_cpu_reset_entry_test(sep_base_test):
                         f",rdata={h(None if r is None else r.data, 16)}"
                         f",expect={h(x['exp'])},sbdata0_pre={h(x['pre'])}"
                     )
-                rresp = ",".join(
-                    "X" if x["r"] is None or x["r"].resp is None else str(x["r"].resp)
-                    for x in row["words"]
-                )
-            self.logger.info(
-                "INFO-WDT-STORE-RESP access=(%s) reg=%s bresp=%s rresp=%s",
-                row["kind"],
-                row["reg"],
-                "X" if resp is None else resp,
-                rresp,
-            )
             self._grade("CHK-WDT-STORE-RESP", ok, text)
         for row in self.sb64_rows:
             self._grade("CHK-WDT-SB64-READ", row["ok"], row["text"])
@@ -2694,7 +2731,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
         cpu = [e for e in self.epochs if e.kind == "cpu"]
         cold = [e for e in self.epochs if e.kind == "cold"]
         bad = [(e.idx, *e.memif_not1) for e in cpu if any(e.memif_not1) or e.rst_clk == 0]
-        ctl = [e.idx for e in cold if e.memif_not1[0] and e.memif_not1[1]]
+        ctl = [e.idx for e in cold if all(e.memif_low)]
         self._grade(
             "CHK-MEMIF-WDT-RST",
             bool(cpu) and not bad and bool(ctl),
@@ -2704,7 +2741,8 @@ class sep_cpu_reset_entry_test(sep_base_test):
 
     def _grade_ifu_axcache(self) -> None:
         total = sum(self.ifu_ar_cache.values())
-        no_hs = [e.idx for e in self.epochs if e.ifu_ar_hs == 0]
+        exempt = [e.idx for e in self.epochs if e.run_req0]
+        no_hs = [e.idx for e in self.epochs if e.ifu_ar_hs == 0 and not e.run_req0]
         seen = ",".join(
             f"{'X' if k is None else f'0b{k:04b}'}:{n}"
             for k, n in sorted(
@@ -2716,6 +2754,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
             bool(self.epochs) and not no_hs and not self.ifu_ar_bad,
             f"expect=0b{IFU_ARCACHE:04b} handshakes={total} arcache_counts={seen or '-'} "
             f"epochs={len(self.epochs)} epochs_without_handshake={no_hs} "
+            f"exempt_run_req0={exempt} "
             f"first_mismatch(clk,addr,cache)={self.ifu_ar_bad[:4]}",
         )
 
@@ -2728,10 +2767,12 @@ class sep_cpu_reset_entry_test(sep_base_test):
         ctl_fetch = next(
             (e.first_rom_fetch_clk - e.start_clk for e in eps if e.first_rom_fetch_clk), None
         )
-        # Every reset fetches through the IFU after the tap rise (the ROM
-        # entry and the SRAM vectors both run the routine in the SRAM), so an
-        # epoch with no ifu_req after the rise shows a dead or unbound tap.
-        no_ifu = [e.idx for e in eps if e.first_ifu_fetch_clk is None]
+        # Every reset with run request 1 fetches through the IFU after the tap
+        # rise (the ROM entry and the SRAM vectors both run the routine in the
+        # SRAM), so such an epoch with no ifu_req after the rise shows a dead or
+        # unbound tap. A core halted by run request 0 need not fetch.
+        exempt = [e.idx for e in eps if e.run_req0]
+        no_ifu = [e.idx for e in eps if e.first_ifu_fetch_clk is None and not e.run_req0]
         ifu_after_rise = ",".join(
             f"{e.idx}:{e.kind}:"
             + ("none" if e.first_ifu_fetch_clk is None else str(e.first_ifu_fetch_clk - e.rise_clk))
@@ -2749,5 +2790,6 @@ class sep_cpu_reset_entry_test(sep_base_test):
             not fetch_bad and not no_low and ctl_fetch is not None and not no_ifu,
             f"resets={len(eps)} ({kinds}) fetch_before_release={len(fetch_bad)} "
             f"control_fetch_cycle={ctl_fetch} ifu_req_after_rise={ifu_after_rise} "
-            f"no_ifu_req={no_ifu} tap_never_low={no_low} first={fetch_bad[:4]}",
+            f"no_ifu_req={no_ifu} exempt_run_req0={exempt} tap_never_low={no_low} "
+            f"first={fetch_bad[:4]}",
         )

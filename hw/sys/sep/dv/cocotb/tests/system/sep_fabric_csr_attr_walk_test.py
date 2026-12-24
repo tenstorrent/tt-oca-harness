@@ -9,8 +9,9 @@ issues under the boot firmware's region setup (``env/sep_fabric_common.py``
 ``lsu_kw``): one 4-byte beat, INCR, AxLOCK 0, AxQOS 0, AxPROT 0b001
 (``hw/sys/sep/doc/cpu.adoc``, AxPROT table), AxREGION address bits 31:28,
 AxUSER and WUSER the SEP source ID, AxCACHE 0, BREADY and RREADY never held.
-Every target is in region 1, which ``fw/startup/crt0.s`` marks side-effect, so
-the LSU issues no 8-byte or cacheable access there.
+The targets are in regions 1 and 2, and the alias passes use regions 0xE and
+0xF. ``fw/startup/crt0.s`` marks all four regions side-effect, so the LSU
+issues no 8-byte or cacheable access there.
 
 Contract:
 
@@ -20,9 +21,9 @@ Contract:
   ``sep_reset_ctrl.rdl`` ``SW_RESET_N``, sw=rw; ``sep_scratch.rdl``
   ``SCRATCH``, sw=rw).
 * A single-beat write and read on each of two IDs answer OKAY with their own
-  ID, and the read returns the value written on the same ID (AMBA AXI (IHI 0022)
-  A5.2: a response carries the ID of its request). The LSU master carries 3-bit
-  IDs (``hw/sys/sep/doc/cpu.adoc``, CPU bus masters), so the two IDs are an ID
+  ID, and the read returns the value written on the same ID (AMBA AXI (IHI 0022
+  Issue E) A5.2: a response carries the ID of its request). The LSU master
+  carries 3-bit IDs (``hw/sys/sep/doc/cpu.adoc``, CPU bus masters), so the two IDs are an ID
   from 0 to 7 and that ID with bits 2:0 inverted.
   The targets are a word of SRAM and one plain-storage register of the Secure
   DMA, the watchdog, the crypto block (HMAC), the SPI host, the reset controller,
@@ -32,8 +33,8 @@ Contract:
   too. The SRAM words have no RDL reset; each ID has its own word, and the two
   written values are non-zero and differ.
 * A write and a read on each of the same two IDs at the extension port window
-  each answer with their own ID (IHI 0022 A5.2). The response code and the read
-  data are adopter-defined (``hw/sys/sep/doc/memory_map.adoc``, External
+  each answer with their own ID (IHI 0022 Issue E, A5.2). The response code and
+  the read data are adopter-defined (``hw/sys/sep/doc/memory_map.adoc``, External
   Window Reference Model), so they are logged only.
 * A 4-byte write of bits 31:0 of ``SEP_LOCAL_BASE_ADDR`` stores each legal value
   rounded down to 4 KiB (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl``,
@@ -112,8 +113,8 @@ Checkers:
                       changes no reset field: the next read answers OKAY with the
                       value held before, the RDL reset value, under the field mask.
                       Every field is in byte 0 (``sep_reset_ctrl.rdl:14-24``), and a
-                      byte lane with strobe 0 carries no data (IHI 0022, "Write
-                      strobes").
+                      byte lane with strobe 0 carries no data (IHI 0022 Issue E,
+                      "Write strobes").
   CHK-CSRATTR-END     after the walk, a read of ``SEP_LOCAL_BASE_ADDR`` through
                       the CPU-LSU agent sequence answers OKAY and returns the
                       RDL reset value 0xD000_0000; the shared scoreboard judges
@@ -772,10 +773,11 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
         }
         strb = aw.get("wstrb")
         lane = None if strb is None else (strb >> (RST_ADDR % 8)) & 0xF
+        lane_txt = "none" if lane is None else f"0b{lane:04b}"
         n_aw = 1 + len(RST_WALK_FIELDS)
         ctrl = (
             f"seed={self.plan.seed} half @0x{RST_HALF:08x} aw={aw} expect={exp},"
-            f"wuser={SEP_SOURCE_ID:#x} wstrb_lane={None if lane is None else bin(lane)} "
+            f"wuser={SEP_SOURCE_ID:#x} wstrb_lane={lane_txt} "
             f"expect=0b1100; aw_clks={aw_clk} expect={n_aw} AW handshakes"
         )
         ctrl_ok = (
@@ -790,7 +792,7 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
             fails.append(f"CTRL-MISSING CSRATTR-RST-HALF: {ctrl}")
             self.logger.error(fails[-1])
         half_line = (
-            f"seed={self.plan.seed} @0x{RST_HALF:08x} wdata=0x{half:04x} strb=0b1100 then "
+            f"seed={self.plan.seed} @0x{RST_HALF:08x} wdata=0x{half:04x} strb={lane_txt} then "
             f"SW_RESET_N rresp={RESP_NAME.get(rr_h, rr_h)} rdata=0x{before:08x} "
             f"expect=OKAY,0x{RST_VALUE & RST_MASK:08x} mask=0x{RST_MASK:08x}"
         )

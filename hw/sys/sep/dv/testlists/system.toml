@@ -989,8 +989,8 @@ name = "sep_scan_mode_state_hold_test"
 module = "system.sep_scan_mode_state_hold_test"
 seed = 1
 # No reseed: every run runs the strap-0, strap-1 and SEC_DIS legs; the seed selects
-# only the pulse width, its phase, the strap-leg order and the three strap-flip
-# cycles.
+# only the pulse width, its phase, the strap-leg order, the three strap-flip
+# cycles and the unpinned eFuse image words.
 timeout_sec = 900
 tags = ["reset", "dft", "scan", "efuse", "system", "subsystem", "scan_secure_tm", "harness_dv_holes", "sep_spec_log", "grades_spec_km_efuse_scan"]
 tools = ["vcs"]

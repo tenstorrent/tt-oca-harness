@@ -38,7 +38,8 @@ STATUS.chunk_done after its non-final chunk, its write-one-to-clear reads back 0
 before the next GO, and the final chunk raises STATUS.done with STATUS.chunk_done 0,
 ``doc/programmer/src/sep-programming.adoc:782-783``),
 CHK-WIDTH (1B/2B/4B), CHK-DONE-RW1C, CHK-ERR-OPCODE
-(opcode_error + recovery), CHK-ERR-ADDR (four misaligned descriptors, each
+(opcode_error, CONTROL.OPCODE read back as written, recovery),
+CHK-ERR-ADDR (four misaligned descriptors, each
 raising the ERROR_CODE bit of its misaligned side and no non-address bit, with
 TRANSFER_WIDTH read back as written, STATUS.done 0 and STATUS.error 0 after the W1C,
 then a recovery copy; the other address bit is logged as INFO-ERR-ADDR-OTHER), CHK-HOSTINTG
@@ -46,7 +47,8 @@ then a recovery copy; the other address bit is logged as INFO-ERR-ADDR-OTHER), C
 + aggregator [41], CLEAR, recovery copy), CHK-HOSTFABRIC (past-extent dest,
 non-OKAY response -> exclusive host_path_err with the pin low, CLEAR, recovery),
 CHK-ERR-ASID (unencoded
-ASID), CHK-ERR-SIZE (unencoded width), CHK-ICCM (SRAM->ICCM->SRAM round trip). The
+ASID on each side, ADDR_SPACE_ID read back as written), CHK-ERR-SIZE (unencoded width),
+CHK-ICCM (SRAM->ICCM->SRAM round trip, the source overwritten before the return leg). The
 scoreboard also checks the banner + ICCM execution. Every ERROR_CODE compare grades the
 named fields. CHK-RESET grades the named fields of each register.
 

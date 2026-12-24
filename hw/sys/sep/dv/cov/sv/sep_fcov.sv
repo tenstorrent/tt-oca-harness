@@ -3636,8 +3636,8 @@ module sep_fcov (
   wire  fuse_sense_episode = fuse_sense_seen_q;
 
   // --- eFuse FSM fail-closed ---------------------------------------------
-  // Both machines encode idle as 2'b01 and wait-for-response as 2'b10, so
-  // 2'b00 and 2'b11 are unreachable by design.
+  // Each machine has two legal encodings, idle and wait-for-response. No frontdoor
+  // stimulus reaches the other two codes.
   // sep_efuse_illegal_state_fail_closed_test injects them; ordinary traffic
   // scores nothing here because the legal encodings land in no bin.
   localparam logic [1:0] EfuseStIdle = 2'b01;
@@ -3698,9 +3698,9 @@ module sep_fcov (
   // A DEMOTE output pair reads as demoted when it differs from the pair it held
   // in the first reset of the run: cold reset clears `demote` (sep_lifecycle_ctrl.rdl,
   // reset 0; lifecycle_controller.adoc, "Reset Behavior"), so every later reset
-  // gives the same pair, and no specification states which level of the pair is
-  // demoted. An X or Z bit in the pair gives an unknown result. Before the first
-  // known reset pair, no pair reads as demoted.
+  // gives the same pair; CHK-DEMOTE-PAIR-LEVEL grades the level. An X or Z bit in
+  // the pair gives an unknown result. Before the first known reset pair, no pair
+  // reads as demoted.
   logic [1:0] ef_dclr1 = '0, ef_dclr2 = '0;
   logic ef_dclr_v = 1'b0;
   logic ef_dclr_lk = 1'b0;  // the first reset with a known pair has ended
@@ -4946,9 +4946,9 @@ module sep_fcov (
   // reset order (cp_km_iso_dest, cp_km_rst_ordered; owner
   // sep_km_isolate_termination_test). Bench isolate stages 8 km_otbn, 9 km_aes,
   // 11 km_kmac and 12 km_abr of iso_ack_i and of the iso_slv_* taps carry the
-  // Key Manager paths (hw/sys/sep/doc/crypto.adoc:93-95). A store terminates
+  // Key Manager paths (hw/sys/sep/doc/crypto.adoc:94-97). A store terminates
   // when the B response of its stage is SLVERR while the stage reports
-  // isolated (hw/sys/sep/doc/reset_controller.adoc:140-142: new transactions
+  // isolated (hw/sys/sep/doc/reset_controller.adoc:142-144: new transactions
   // on an isolated path complete with SLVERR). Destination code: 0 aes,
   // 1 kmac, 2 otbn, 3 abr.
   wire kiso_own = (graded_owner == FcovOwnSepKmIsolateTerminationTest);
@@ -47411,7 +47411,9 @@ module sep_fcov (
 
   // ---------------------------------------------------------------------
   // sep_open_value_leg_cg: stimulus legs that log a value no specification
-  // states (docs/SEP_FCOV.adoc, open-value stimulus legs).
+  // states (docs/SEP_FCOV.adoc, open-value stimulus legs). Codes 7 to 11 also have
+  // graded results: CHK-ROW (7, 8, 11), CHK-ROW-ATTR-WRITE (10) and, for some cells
+  // of code 9, CHK-ROW-WIDTH.
   // ---------------------------------------------------------------------
   // Bin k is the leg of code k (OPEN_VALUE_LEGS index k - 1 in
   // cocotb/env/sep_fcov_gate.py). Codes 19 and 20 have no bin: CHK-SRAM-STRB grades

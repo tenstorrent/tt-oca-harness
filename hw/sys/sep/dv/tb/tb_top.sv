@@ -3241,18 +3241,16 @@ module sep_uvm_top
     assign efuse_program_busy_o = `EFUSE_PG.program_busy_o;
     assign efuse_program_read_back_data_o = `EFUSE_PG.program_read_back_data_o;
     // ------------------------------------------------------------------
-    // Only legal encodings of these two FSMs are 2'b01 and 2'b10, and the
-    // sense and frontdoor paths can never present another, so the fail-closed
-    // recovery the RTL specifies for 2'b00 and 2'b11 has no frontdoor
-    // stimulus. Scope: the two state registers named below, for one cycle at
+    // The sense and frontdoor paths present only the idle and waiting encodings
+    // of these two FSMs, so the recovery from the two other codes has no
+    // frontdoor stimulus. Scope: the two state registers named below, for one cycle at
     // a time. Seeing the injected encoding on *_state_o confirms the force
     // landed; it is not fail-closed evidence. The owner grades the error
     // output, the status and done fields, the read-back data register and the
     // bank request after each release; the recovered encoding, the in-flight
     // command withdraw and the busy output on the release edge are logged,
-    // not graded. The legal encodings 2'b01 idle and 2'b10 wait are
-    // the design's state encoding in efuse_read_interface.sv and
-    // efuse_program_interface.sv; the inject uses their complement. Owner:
+    // not graded. The test injects the two codes that *_state_o does not show
+    // during its frontdoor controls; no encoding is fixed here. Owner:
     // sep_efuse_illegal_state_fail_closed_test.
     //
     // The registers are enum-typed and the injected encodings are not members

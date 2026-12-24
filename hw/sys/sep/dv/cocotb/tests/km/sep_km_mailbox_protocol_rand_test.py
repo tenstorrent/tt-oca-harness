@@ -62,7 +62,7 @@ Checkers:
                them, are graded by CHK-KMBOX-OVR-DRAIN in
                sep_km_mailbox_km_side_rand_test
   Aggregator [14] is the KM mailbox line of sep_internal_interrupts_probe_o
-  (hw/sys/sep/doc/interrupts.adoc:104-106, PIC source 15).
+  (hw/sys/sep/doc/interrupts.adoc:106-108, PIC source 15).
   CHK-IRQ      enabling the two error IRQs raises aggregator [14]; clearing
                the enable drops the pin while IRQ_STATUS stays; W1C drops both
   CHK-FLUSH    CTRL.FLUSH empties the full inbound FIFO, self-clears, and
@@ -103,7 +103,9 @@ Checkers:
                (CHK-KMBOX-BP-ORDER)
   CHK-MBX-BP-RD on m_axi: one and then two outstanding empty SEP_READ_DATA
                reads and a SEP_STATUS read with RREADY held: each OKAY with
-               outbound_underflow_resp=1, outbound_underflow latches
+               outbound_underflow_resp=1, outbound_underflow latches, and the
+               outstanding SEP_STATUS read returns the empty golden with
+               outbound_underflow set, which the first read latched
   CHK-MBX-BP-REG on m_axi: SEP_CTRL and SEP_IRQ_ENABLE written AW-first and
                W-first with BREADY held, then written again as two
                outstanding writes, then read with SEP_STATUS and
@@ -243,6 +245,10 @@ Checkers:
                full word (strb0_off; IHI 0022 B1.1; the master drives 0 on
                every lane of W2). A request of the leg
                without its response within the access timeout fails the check.
+               Every write and read of the latency, search and contrast
+               attempts is graded the same way: the responses above, and the
+               SEP_CTRL read, FLUSH masked, returns the value before the pair,
+               W1's bits, or the value W2 leaves
                ``+sep_neg_kmbox_flush_b2b=noflush``: the aimed W1 of each
                variant writes FLUSH=0, so the queued words stay and the check
                fails
@@ -1135,7 +1141,7 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
         )
         self.logger.info(
             "CHK-MBX-BP-FIFO PASS: %d SEP_WRITE_DATA writes with AW/W orders %s and BREADY "
-            "held, then 2 outstanding writes with BREADY held %d clocks: each OKAY, "
+            "held, then 2 outstanding writes with BREADY held (drawn hold %d clocks): each OKAY, "
             "inbound_depth stepped to %d, head word 0x%08x (first write)",
             n,
             [o for o, _d, _b, _w in cfg.bp_cells],
@@ -1168,20 +1174,27 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             f"held {cfg.bp_r_hold} clocks returned {got}, expected OKAY each with no timeout "
             "(outbound_underflow_resp=1)"
         )
+        # The single read above latched outbound_underflow before this STATUS read.
+        exp_status = _pack_status(inbound_depth=0, outbound_underflow=1)
+        assert res[2].data == exp_status, (
+            f"CHK-MBX-BP-RD FAIL: the SEP_STATUS read outstanding with the empty reads returned "
+            f"0x{res[2].data:08x}, expected 0x{exp_status:08x} (empty, outbound_underflow set)"
+        )
         await self._expect_status("CHK-MBX-BP-RD FAIL", inbound_depth=0, outbound_underflow=1)
         await self._expect_irq("CHK-MBX-BP-RD FAIL", inbound_depth=0, outbound_underflow=1)
         self.logger.info(
             "CHK-MBX-BP-RD PASS: 1 then 2 outstanding empty SEP_READ_DATA reads and a "
-            "SEP_STATUS read, RREADY held %d clocks: each OKAY with outbound_underflow_resp=1; "
+            "SEP_STATUS read, RREADY held (drawn hold %d clocks): each OKAY with "
+            "outbound_underflow_resp=1; the outstanding SEP_STATUS read 0x%08x; "
             "outbound_underflow latched in STATUS and IRQ_STATUS",
             cfg.bp_r_hold,
+            res[2].data,
         )
         self.logger.info(
-            "INFO-MBX-BP-RD read data 0x%08x, 0x%08x, 0x%08x; outstanding SEP_STATUS 0x%08x",
+            "INFO-MBX-BP-RD empty read data 0x%08x, 0x%08x, 0x%08x",
             data,
             res[0].data,
             res[1].data,
-            res[2].data,
         )
         await self.mb.write_ctrl(0)
         await self.mb.write_status(1 << KM_STATUS_OUTBOUND_UNDERFLOW)
@@ -1251,18 +1264,19 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             f"{[hex(v) for v in exp]}); aggregator [14]={agg} (expected 0, no sticky set)"
         )
         self.logger.info(
-            "CHK-MBX-BP-REG PASS: SEP_CTRL write (%s) and SEP_IRQ_ENABLE write (%s), %d clocks "
-            "apart, BREADY held %d: read 0x%08x / 0x%08x; then 2 outstanding writes "
-            "(0x%08x, 0x%08x) and 4 outstanding reads with RREADY held %d: all OKAY, reads "
-            "match the written values and the empty STATUS/IRQ_STATUS golden; aggregator 0",
+            "CHK-MBX-BP-REG PASS: SEP_CTRL write (%s) and SEP_IRQ_ENABLE write (%s), AW and W "
+            "at the drawn gap %d, BREADY held (drawn hold %d): read 0x%08x / 0x%08x; then 2 "
+            "outstanding writes and 4 outstanding reads with RREADY held (drawn hold %d): all "
+            "OKAY, reads 0x%08x / 0x%08x match the written values and 0x%08x / 0x%08x the empty "
+            "STATUS/IRQ_STATUS golden; aggregator %d",
             cfg.bp_reg_order,
             other,
             cfg.bp_reg_depth,
             hold,
             *first,
-            ctrl[1],
-            en[1],
             cfg.bp_r_hold,
+            *vals,
+            agg,
         )
         await self.mb.write_ctrl(0)
         await self.mb.write_irq_enable(0)
@@ -1860,6 +1874,20 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
                 f"not received within {ACCESS_TIMEOUT_CYCLES} clocks"
             )
 
+    @staticmethod
+    def _fb2b_resps(variant: str, skew: int, wresp: list[int], rresp: int | None) -> None:
+        """W1 and the read answer OKAY; W2 OKAY, or also SLVERR for ``strb0_off``."""
+        w2_ok = (RESP_OKAY,) if variant != "strb0_off" else (RESP_OKAY, RESP_SLVERR)
+        if (
+            wresp[0] != RESP_OKAY
+            or any(r not in w2_ok for r in wresp[1:])
+            or rresp not in (None, RESP_OKAY)
+        ):
+            raise AssertionError(
+                f"CHK-KMBOX-FLUSH-B2B FAIL: {variant} skew {skew}: W1/W2 resp={wresp} read "
+                f"resp={rresp}; expected W1 OKAY, W2 in {w2_ok}, read OKAY"
+            )
+
     async def _fb2b_try(
         self,
         cfg: SepKmMboxProtoCfg,
@@ -1874,7 +1902,8 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
     ) -> dict:
         """One attempt: optional inbound fill, SEP_CTRL = pre, then the pair (W1 only
         when ``w2`` is false) and a SEP_CTRL read ``skew`` clocks after W1 (before it
-        when negative).
+        when negative). Fails on a response or a read value of SEP_CTRL that no order
+        of the accesses gives.
 
         ``hit``: the read returned pre, so it was served before W1. ``gap``: clocks
         between the B handshakes of W1 and W2 on s_axi (-1 without W2). ``b1_lat``: clocks from the AW
@@ -1922,6 +1951,18 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             and beats == want_beats
         )
         rdata = int.from_bytes(bytes(revs[0].data.data[:4]), "little")
+        wresp = [worst_resp(getattr(ev.data, "resp", None)) for ev in wevs]
+        rresp = worst_resp(getattr(revs[0].data, "resp", None))
+        self._fb2b_resps(variant, skew, wresp, rresp)
+        allowed = [pre, _spread(cfg.fb2b_x, _CTRL_RESP_BITS)]
+        if w2:
+            # 0: a register block that ignores strobes writes the whole strb0_off beat.
+            allowed.append(0 if variant == "strb0_off" else _spread(cfg.fb2b_y, _CTRL_RESP_BITS))
+        if rdata & ~(1 << KM_CTRL_FLUSH) not in allowed:
+            raise AssertionError(
+                f"CHK-KMBOX-FLUSH-B2B FAIL: {variant} skew {skew}: SEP_CTRL read 0x{rdata:08x} "
+                f"beside the pair, allowed {[hex(v) for v in allowed]} with FLUSH masked"
+            )
         return {
             "skew": skew,
             "valid": valid,
@@ -1933,8 +1974,8 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             "b1_lat": bs[0][0] - aws[0][0] if valid else -1,
             "ar_off": ars[0][0] - aws[0][0] if valid else None,
             "ar_r": rs[0][0] - ars[0][0] if valid else None,
-            "wresp": [worst_resp(getattr(ev.data, "resp", None)) for ev in wevs],
-            "rresp": worst_resp(getattr(revs[0].data, "resp", None)),
+            "wresp": wresp,
+            "rresp": rresp,
         }
 
     async def _fb2b_aim(self, cfg: SepKmMboxProtoCfg, drv, rec) -> tuple[int, int, int]:
@@ -1950,6 +1991,9 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
         aw0, b0 = len(rec.aw), len(rec.b)
         wevs, _ = await skewed_burst(drv, self._fb2b_pair(cfg, "strb0_on", flush=False)[:1], [], 0)
         self._fb2b_require("latency", 0, wevs, ("W1 B",))
+        self._fb2b_resps(
+            "latency", 0, [worst_resp(getattr(ev.data, "resp", None)) for ev in wevs], None
+        )
         await ClockCycles(cocotb.top.clk_i, 2)
         if len(rec.aw) - aw0 != 1 or len(rec.b) - b0 != 1:
             raise AssertionError(
@@ -2099,13 +2143,6 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
         )
 
         x = _spread(cfg.fb2b_x, _CTRL_RESP_BITS)
-        w2_ok = (RESP_OKAY,) if variant == "strb0_on" else (RESP_OKAY, RESP_SLVERR)
-        assert (
-            aim["wresp"][0] == RESP_OKAY and aim["wresp"][1] in w2_ok and aim["rresp"] == RESP_OKAY
-        ), (
-            f"CHK-KMBOX-FLUSH-B2B FAIL: {variant}: W1/W2 resp={aim['wresp']} read "
-            f"resp={aim['rresp']}; expected W1 OKAY, W2 in {w2_ok}, read OKAY"
-        )
         for _ in range(_FB2B_POLL):
             ctrl = await self.mb.read_ctrl()
             if (ctrl & (1 << KM_CTRL_FLUSH)) == 0:

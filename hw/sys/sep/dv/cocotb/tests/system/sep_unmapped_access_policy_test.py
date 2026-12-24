@@ -19,8 +19,9 @@ probe and tail twice: first on the CPU-LSU splice, then on the SMN inbound
 master (m_axi). The cell checks below (the refusal checks, CHK-ARRAY-TAIL,
 CHK-UNMAPPED-CODE, CHK-CPU-CTRL-BASE-CODE) grade the m_axi walk. On the
 CPU-LSU walk CHK-UNMAPPED-LSU-CODE grades every cell that a spec text states
-for every initiator. Only the holes of the mailbox row have no such text; the
-leaf logs them as INFO-UNMAPPED-LSU with the inbound-port cell next to them.
+for every initiator. The holes of the mailbox row, and the read data of the
+DECERR reads whose spec text states the response code only, are logged as
+INFO-UNMAPPED-LSU with the inbound-port cell next to them.
 
 CTRL-UNMAPPED-INBOUND-ADMIT: inbound filter entry ADMIT_ENTRY admits m_axi
 reads and writes from its slot's programmed START_ADDR to the last probed word.
@@ -68,18 +69,21 @@ system-CSR AXI-Lite port exactly when it lies in the scratch page or a system
 CSR page. The peripheral crossbar sends those pages whole to the system CSR
 block and answers the rest of 0x10A0_8000-0x10A4_FFFF itself
 (hw/sys/sep/doc/fabric.adoc:147-152, hw/sys/sep/doc/memory_map.adoc:113-114).
-The page bounds are the unit rows of the generated map. The walk must watch
-probes of both kinds. A watched write and read of SEP_NMI_VEC must each show
-their handshake at that port, so a watcher that sees nothing fails.
+Both masters reach that decode (fabric.adoc:145-147), so the check grades the
+CPU-LSU walk and the m_axi walk. The page bounds are the unit rows of the
+generated map. Each walk must watch every such probe of the config, and must
+see probes that reach the port and probes that do not. A watched write and read
+of SEP_NMI_VEC must each show their handshake at that port, so a watcher that
+sees nothing fails.
 
 CHK-SYS-RESERVED-NO-LOOPBACK: no system-CSR hole probe and no reserved-row
 probe in 0x10A0_8000-0x10A4_FFFF arrives at the local crossbar's ext initiator.
 The peripheral crossbar answers that span itself with DECERR
-(hw/sys/sep/doc/fabric.adoc:148-152), so none of those probes returns there.
-On the m_axi walk every reserved-row probe of the config in that span is
-graded on the same rule. The LSU walk must grade at least one probe. A watched
+(hw/sys/sep/doc/fabric.adoc:147-152), so none of those probes returns there.
+Each of the two walks must grade every such probe of the config. A watched
 write and read of the first External address, which takes that route, must each
-show their handshake at the ext initiator, so a watcher that sees nothing fails.
+show their handshake at the ext initiator, so a watcher that sees nothing
+fails.
 
 CHK-SYS-RESERVED-ROUTE: on m_axi, each reserved-row probe above 0x10A4_FFFF
 shows exactly one address handshake at the ext initiator: "Every remaining
@@ -239,9 +243,9 @@ def _grade(
     return f"{where} answered {got}; the map states {want} ({e.row}, {e.column})"
 
 
-def _reserved_in_span(p) -> bool:
-    """Whether ``p`` is a reserved-row probe the peripheral crossbar answers itself."""
-    return p.group == GROUP_RESERVED and loopback_refused(p.group, p.addr)
+def _kept_off_ext(p) -> bool:
+    """Whether ``p`` is a watched probe that must not arrive at the ext initiator."""
+    return p.group in LITE_WATCHED and loopback_refused(p.group, p.addr)
 
 
 def _routed_to_ext(p) -> bool:
@@ -262,6 +266,8 @@ class _Walk:
     code: list[str] = field(default_factory=list)
     alias: list[str] = field(default_factory=list)
     codes: dict[tuple[str, str], Counter] = field(default_factory=dict)
+    # Probes of each refusal group that completed with a response other than OKAY.
+    refused: Counter = field(default_factory=Counter)
     lite: dict[tuple[str, str], list[int]] = field(default_factory=dict)
     tail_codes: Counter = field(default_factory=Counter)
     n_code: int = 0
@@ -459,18 +465,21 @@ class sep_unmapped_access_policy_test(sep_base_test):
         verdict: dict[str, list[str]] = {"CHK-TOKEN-FAULT-EXTENT": w.tok}
         for g in REFUSE_GROUPS:
             verdict[_CHK[g]] = si.per_group[g]
-        if w.n_watched == 0:
-            w.decode.append("no probe watched the system-CSR AXI-Lite port")
-            w.loop.append("no probe watched the local crossbar's ext initiator")
-        if w.n_loop_graded == 0:
-            w.loop.append("no probe in the span the peripheral crossbar refuses was watched")
-        verdict["CHK-SYSCSR-HOLE-DECODE"] = w.decode
-        n_span_want = sum(_reserved_in_span(p) for p in cfg.probes)
-        if si.n_loop_graded != n_span_want or n_span_want == 0:
-            si.loop.append(
-                f"{si.n_loop_graded} of {n_span_want} m_axi reserved-row probe(s) in the span "
-                "the peripheral crossbar refuses were graded"
-            )
+        n_watch_want = sum(p.group in LITE_WATCHED for p in cfg.probes)
+        n_span_want = sum(_kept_off_ext(p) for p in cfg.probes)
+        for path, walk in (("CPU-LSU", w), ("m_axi", si)):
+            if walk.n_watched != n_watch_want or not 0 < walk.n_lite_in < walk.n_watched:
+                walk.decode.append(
+                    f"{walk.n_watched} of {n_watch_want} {path} probe(s) watched the system-CSR "
+                    f"AXI-Lite port and {walk.n_lite_in} reached it; every probe must be watched "
+                    "and both outcomes seen"
+                )
+            if walk.n_loop_graded != n_span_want or n_span_want == 0:
+                walk.loop.append(
+                    f"{walk.n_loop_graded} of {n_span_want} {path} probe(s) in the span the "
+                    "peripheral crossbar refuses were graded"
+                )
+        verdict["CHK-SYSCSR-HOLE-DECODE"] = w.decode + si.decode
         verdict["CHK-SYS-RESERVED-NO-LOOPBACK"] = w.loop + si.loop
         n_route_want = sum(_routed_to_ext(p) for p in cfg.probes)
         if si.n_route != n_route_want or n_route_want == 0:
@@ -580,20 +589,21 @@ class sep_unmapped_access_policy_test(sep_base_test):
         }
         for g in REFUSE_GROUPS:
             n = sum(1 for p in cfg.probes if p.group == g)
-            counts[_CHK[g]] = f"all {n} {g} probe(s) were refused at the inbound port"
+            counts[_CHK[g]] = f"{si.refused[g]}/{n} {g} probe(s) were refused at the inbound port"
         counts["CHK-SYSCSR-HOLE-DECODE"] = (
             f"the watcher saw the {cfg.lite_ctrl.name} control write and read at the "
-            f"system-CSR AXI-Lite port; of the {w.n_watched} {' and '.join(LITE_WATCHED)} "
-            f"probe(s), the {w.n_lite_in} in the system CSR pages reached it and the "
-            f"{w.n_watched - w.n_lite_in} outside them did not"
+            f"system-CSR AXI-Lite port; of the {' and '.join(LITE_WATCHED)} probe(s), those in "
+            f"the system CSR pages reached it and the others did not: CPU-LSU {w.n_lite_in} "
+            f"reached and {w.n_watched - w.n_lite_in} did not ({w.n_watched}/{n_watch_want} "
+            f"watched), m_axi {si.n_lite_in} reached and {si.n_watched - si.n_lite_in} did not "
+            f"({si.n_watched}/{n_watch_want} watched)"
         )
         counts["CHK-SYS-RESERVED-NO-LOOPBACK"] = (
             f"the watcher saw the 0x{EXT_LOOPBACK_CTRL:08x} control write and read at the "
-            f"local crossbar's ext initiator, and none of the {w.n_loop_graded} "
-            f"CPU-LSU system-CSR hole and 0x10A0_8000-0x10A4_FFFF reserved-row probe(s) and "
-            f"none of the {si.n_loop_graded}/{n_span_want} m_axi reserved-row probe(s) in that "
-            f"span arrived there ({w.n_route_obs} reserved-row probe(s) above that span logged as "
-            f"INFO-SYS-RESERVED-ROUTE)"
+            f"local crossbar's ext initiator, and none of the {w.n_loop_graded}/{n_span_want} "
+            f"CPU-LSU and {si.n_loop_graded}/{n_span_want} m_axi system-CSR hole and "
+            f"0x10A0_8000-0x10A4_FFFF reserved-row probe(s) arrived there ({w.n_route_obs} "
+            f"CPU-LSU reserved-row probe(s) above that span logged as INFO-SYS-RESERVED-ROUTE)"
         )
         counts["CHK-SYS-RESERVED-ROUTE"] = (
             f"each of the {si.n_route}/{n_route_want} m_axi reserved-row probe(s) above "
@@ -729,26 +739,22 @@ class sep_unmapped_access_policy_test(sep_base_test):
                 tally[0] += int(r.lite_reached)
                 tally[1] += 1
                 w.n_watched += 1
+                w.n_lite_in += int(r.lite_reached)
                 in_page = reaches_syscsr(p.addr)
-                w.n_lite_in += int(in_page)
                 if r.lite_reached != in_page:
                     w.decode.append(
                         f"{where} {'did not reach' if in_page else 'reached'} the system-CSR "
                         f"AXI-Lite port; it lies {'in' if in_page else 'outside'} the system "
                         "CSR pages"
                     )
-                if loopback_refused(p.group, p.addr):
-                    w.n_loop_graded += 1
-                    if r.ext_reached:
-                        w.loop.append(f"{where} arrived at the local crossbar's ext initiator")
-                else:
+                if not ext and _routed_to_ext(p):
                     w.n_route_obs += 1
                     self.logger.info(
                         "INFO-SYS-RESERVED-ROUTE: %s %s the local crossbar's ext initiator",
                         where,
                         "arrived at" if r.ext_reached else "did not arrive at",
                     )
-            if ext and _reserved_in_span(p):
+            if _kept_off_ext(p):
                 w.n_loop_graded += 1
                 if r.ext_arrivals != 0:
                     w.loop.append(
@@ -778,6 +784,8 @@ class sep_unmapped_access_policy_test(sep_base_test):
                 w.per_group[p.group].append(f"{where} timed out")
             elif r.resp == RESP_OKAY:
                 w.per_group[p.group].append(f"{where} answered OKAY")
+            else:
+                w.refused[p.group] += 1
             if ext and not r.timed_out:
                 w.n_code += 1
                 f = _grade(cfg, where, p.addr, p.op, r.resp, r.rdata)

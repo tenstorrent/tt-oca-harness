@@ -145,15 +145,18 @@ field of ``sep_io_spi_req_o`` (``sep_io_spi_irq_w`` in ``tb_top``),
                    read 1, source 31 and vector bit 30 read 0. After one
                    mailbox word the ROM clears ``RECOVERABLE_ERR`` and runs
                    EBREAK: source 31 and vector bit 30 read 1, source 32 and
-                   vector bit 31 read 0. After the reset hold source 31 and
+                   vector bit 31 read 0. In every cell ``meip[0]`` and
+                   ``meip[1]`` (sources 0 to 63) show no other source, with the
+                   excluded idle bits masked. After the reset hold source 31 and
                    vector bit 30 read 0: the reset cell grades the trap clear
                    only, because the ROM has already cleared
                    ``RECOVERABLE_ERR`` (``hw/sys/sep/doc/interrupts.adoc:178-184``;
                    ``hw/ip/key_manager/regs/km_csr.rdl:661-669``;
                    ``hw/ip/key_manager/doc/architecture.adoc:782-785,790-799``:
                    EBREAK with the interrupt masked traps, the trap signal
-                   holds until a warm or cold reset). Before the release both
-                   sources read 0. A bounded wait that runs out fails its cell.
+                   holds until a warm or cold reset). Before the release every
+                   ``meip`` word reads 0 with the same mask. A bounded wait
+                   that runs out fails its cell.
                    ``INFO-KM-ERR-SRC`` logs the rises of vector bit 32 from the
                    recoverable read to the trap read.
                    ``+sep_neg_km_err_src=nomsg`` sends no mailbox word (no
@@ -335,6 +338,12 @@ own held interval and its own reset:
                    (``hw/sys/sep/doc/crypto.adoc``: ``err_o`` holds until
                    reset; ``port_table.adoc:131``: ``crypto_alert`` is held
                    high from an EDN adapter fault until reset).
+* CTRL-EDN-FAULT-POR  the CPU is held off over each of these resets: from the
+                   CPU reset release after the ``rst_ni`` rise to the end of
+                   the 64 clocks it retires no instruction
+                   (``mpc_reset_run_req`` 0 starts the core halted: EL2 PRM,
+                   cpu.adoc:23, Multi-Core Debug Control and Status Signals).
+                   A retirement fails the leaf.
 
 Logged, not graded: ``INFO-IDLE-UNSTATED`` (sources 13, 15, 16, 37 and 38,
 masked in every compare; source 39 is masked in the same compares and graded
@@ -361,6 +370,8 @@ holds only the FIFO read side, so the HMAC message cannot complete after it
 Every expected value comes from the stimulus model (the drawn sources,
 enables, gateway cells and clear values; ``env/sep_pic_map``) and the PIC
 register text, never from a DUT read. cpu run mode, ``+skip_fuse_sense``,
+``+sep_shadow_reg_preload`` with the TEST_DEV image (no check of this leaf
+grades the life-cycle value), ``+esrc_noise_force``,
 ``+sep_edn_ack_sm_inject`` and ``+sep_edn_ack_sm_assert_waive`` (the
 assertions the illegal state trips by construction; four-state simulator only),
 ``+km_rom_hex=km_rom_err_src.parhex`` (the Key Manager ROM of CHK-KM-ERR-SRC).
@@ -1392,7 +1403,7 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
             hc > 0 and len(idx) == 2 and len(in1) == 1 and len(in2) == 1,
             "CHK-ALERT-IDX",
             f"pair={ALERTS[k1][0]}.{ALERTS[k1][1]}+{ALERTS[k2][0]}.{ALERTS[k2][1]} "
-            f"gap={self.wc.pair_gap} idx={','.join(map(str, sorted(idx)))} "
+            f"drawn_gap={self.wc.pair_gap} idx={','.join(map(str, sorted(idx)))} "
             f"ranges={r1[0]}-{r1[1]},{r2[0]}-{r2[1]} pic33_high_cycles={hc}",
         )
         # No-write window.
@@ -1459,7 +1470,7 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
             "CHK-ALERT-IDLE",
             f"pic33_high_cycles={hc} engines_busy={busy['before']} engines_busy_after={busy['after']} "
             f"done_rises={','.join(f'src{s}:{n}' for s, n in rises.items())} "
-            f"aes_busy={aes_busy} ctrl_high_cycles={ctrl} hold_clk={HOLD_CLK} "
+            f"aes_busy={aes_busy} ctrl_high_cycles={ctrl} window_clk={m1.clk - m0.clk} "
             f"status_before=hmac:0x{st['before']['hmac']:x},kmac:0x{st['before']['kmac']:x},"
             f"otbn:0x{st['before']['otbn']:x}",
         )
@@ -1713,7 +1724,7 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
         self._check(
             int(h["src"]) == lh and int(h["meip"]) == 1 and int(h["after_ip_clear"]) == 0,
             "CHK-HOLD",
-            f"src={lh} meip={int(h['meip'])} after_ip_clear={int(h['after_ip_clear'])} hold_clk={HOLD_CLK}",
+            f"src={lh} meip={int(h['meip'])} after_ip_clear={int(h['after_ip_clear'])} hold_set_clk={HOLD_CLK}",
         )
 
     def _chk_ext(self) -> None:
@@ -1787,11 +1798,16 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
             )
 
     def _chk_km_err(self) -> None:
-        """CHK-KM-ERR-SRC: sources 31 and 32 follow the Key Manager trap and RECOVERABLE_ERR."""
+        """CHK-KM-ERR-SRC: sources 31 and 32 follow the Key Manager trap and RECOVERABLE_ERR.
+
+        ``meip[0..1]`` hold exactly the source of the cell, with the excluded idle
+        bits masked; before the release every ``meip`` word holds none.
+        """
         recs = [kv for _, kv in self._lines("KMERR")]
         assert len(recs) == 1, f"expected one KMERR line, got {len(recs)}"
         r = recs[0]
         _, pre = self._meip("final")
+        idle = meip_idle_mask_words()
 
         def bits(w0: int, w1: int) -> tuple[int, int]:
             return (w0 >> SRC_KM_UNREC) & 1, (w1 >> (SRC_KM_REC - 32)) & 1
@@ -1802,23 +1818,27 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
             return u, c, ux and cx, f"{utxt},{ctxt}"
 
         cells = (
-            ("recoverable", "to_r", "r0", "r1", "kmr", (0, 1)),
-            ("trap", "to_t", "t0", "t1", "kmt", (1, 0)),
-            ("reset", "to_h", "h0", "h1", "kmh", (0, 0)),
+            ("recoverable", "to_r", "r0", "r1", "kmr", (0, 1), [SRC_KM_REC]),
+            ("trap", "to_t", "t0", "t1", "kmt", (1, 0), [SRC_KM_UNREC]),
+            ("reset", "to_h", "h0", "h1", "kmh", (0, 0), []),
         )
-        for cell, to, k0, k1, tag, want in cells:
+        for cell, to, k0, k1, tag, want, srcs in cells:
             got = bits(r[k0], r[k1])
+            words = [r[k] & ~m & 0xFFFF_FFFF for k, m in zip((k0, k1), idle)]
+            want_words = meip_words(srcs)[:2]
             u, c, x_ok, x_txt = vbits(tag)
-            ok = int(r[to]) == 0 and got == want and (u, c) == want and x_ok
+            ok = int(r[to]) == 0 and words == want_words and (u, c) == want and x_ok
             text = (
                 f"cell={cell} src31,src32={got} vec_bit30,vec_bit31={(u, c)} want={want} "
                 f"wait_ran_out={int(r[to])} meip0=0x{r[k0]:08x} meip1=0x{r[k1]:08x} "
-                f"vec_x={x_txt}"
+                f"meip_graded={_hexw(words)} meip_want={_hexw(want_words)} vec_x={x_txt}"
             )
             if cell == "recoverable":
-                pre_bits = bits(pre[0], pre[1])
-                ok = ok and pre_bits == (0, 0)
-                text += f" before_release={pre_bits}"
+                pre_words = meip_masked(pre)
+                ok = ok and not any(pre_words)
+                text += (
+                    f" before_release={bits(pre[0], pre[1])} before_release_meip={_hexw(pre_words)}"
+                )
             self._check(ok, "CHK-KM-ERR-SRC", text)
         m0, m1 = self.vec_marks["kmr"], self.vec_marks["kmt"]
         self.w.high_clocks_since(m1, "b32")
@@ -2470,23 +2490,26 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
         and ``crypto_alert`` until reset: on every clock of ``FAULT_PRE_CLK`` after
         the reset release, source 33, ``sep_ras_o.crypto_alert`` and both adapter
         ``err_o`` bits read 0 with no X, with ``rst_ni`` at 1.
+
+        CTRL-EDN-FAULT-POR: from the CPU reset release after the ``rst_ni`` rise to the
+        end of that window the CPU retires no instruction, because ``mpc_reset_run_req`` 0 starts it
+        halted (EL2 PRM, cpu.adoc:23, Multi-Core Debug Control and Status Signals).
         """
         dut, clk = self.dut, self.dut.clk_i
-        retired = self.cpu_trace_mon.trace_count
+        at_rise: dict[str, int] = {}
+
+        async def _baseline() -> None:
+            await RisingEdge(dut.rst_ni)
+            at_rise["retired"] = self.cpu_trace_mon.trace_count
+            at_rise["run_req"] = self.rd(dut.mpc_reset_run_req)
+
         await RisingEdge(clk)
         dut.mpc_reset_run_req.value = 0
         if adapter == "crypto":
             await self._edn_fault_held()
+        base = cocotb.start_soon(_baseline())
         por = await self.pulse_rst_ni()
-        self.logger.info(
-            "INFO-EDN-FAULT-POR LOG seed=%d adapter=%s cpu_run_after_reset=0 "
-            "sep_reset_n_at_hold_end=%d release_clks=%d retired_after_reset=%d",
-            self.wc.seed,
-            adapter,
-            por["sep_reset_n_at_hold_end"],
-            por["release_clks"],
-            self.cpu_trace_mon.trace_count - retired,
-        )
+        base.cancel()
         n = Counter()
         sel = EDN_POOL_SEL if adapter == "pool" else self.wc.edn_sel
         for _ in range(FAULT_PRE_CLK):
@@ -2511,6 +2534,15 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
             f"src33_x_clk={n['src33_x']} ras_high_clk={n['ras']} ras_x_clk={n['ras_x']} "
             f"err_high_clk={n['err']} err_x_clk={n['err_x']} rst_low_clk={n['rst_low']}",
         )
+        retired = self.cpu_trace_mon.trace_count - at_rise["retired"] if at_rise else None
+        text = (
+            f"seed={self.wc.seed} adapter={adapter} run_req={at_rise.get('run_req')} "
+            f"sep_reset_n_at_hold_end={por['sep_reset_n_at_hold_end']} "
+            f"release_clks={por['release_clks']} retired_after_reset={retired}"
+        )
+        if at_rise.get("run_req") != 0 or retired != 0:
+            raise AssertionError(f"CTRL-MISSING EDN-FAULT-POR {text}")
+        self.logger.info("CTRL-EDN-FAULT-POR LOG %s", text)
 
     async def _edn_fault_legs(self) -> None:
         """The crypto adapter leg, a cold reset, the pool adapter leg and a cold reset.
@@ -2782,6 +2814,7 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
             "CHK-CLR-IDLE": 1,
             "CHK-GWCLR-VALUE": 1,
             "CHK-GW-NONVAC": 1,
+            "CHK-GW-L2E": 1,
             "CHK-EXT-IN": 2 + len(WALK_BITS),
             "CHK-EXT-ALL": 1,
             "CHK-KM-ERR-SRC": 3,
@@ -2807,4 +2840,4 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
         bad = {k: (self.n_pass[k], v) for k, v in want.items() if self.n_pass[k] != v}
         assert not bad, f"CHK-COUNT FAIL (got, want): {bad}"
         self.logger.info("INFO-CHK-COUNT LOG %s", " ".join(f"{k}={v}" for k, v in want.items()))
-        self.result_pass(_TEST, c.seed, len(want) + 1)
+        self.result_pass(_TEST, c.seed, len(want))

@@ -38,6 +38,7 @@
 //   CHK-WIDTH      : copy integrity for 1B/2B/4B transfer widths.
 //   CHK-DONE-RW1C  : STATUS.done observed -> W1C -> reads back 0 (polled status).
 //   CHK-ERR-OPCODE : an invalid opcode raises opcode_error alone and STATUS.error;
+//                    CONTROL.OPCODE reads the opcode written;
 //                    after the W1C, STATUS reads error=0 before the next GO;
 //                    a subsequent good copy recovers.
 //   CHK-ERR-ADDR   : four misaligned descriptors each raise STATUS.error and
@@ -49,14 +50,16 @@
 //                    source and destination differ in alignment, and no text
 //                    names the bit that the same-alignment rule raises.
 //   CHK-ERR-ASID   : an unencoded ASID on src and on dst each raise asid_error
-//                    exclusively; after each W1C, STATUS reads error=0 before
-//                    the next GO; a subsequent good copy recovers.
+//                    exclusively; ADDR_SPACE_ID reads the pair of the cell;
+//                    after each W1C, STATUS reads error=0 before the next GO;
+//                    a subsequent good copy recovers.
 //   CHK-ERR-SIZE   : an unencoded transfer width raises size_error exclusively;
 //                    after the W1C, STATUS reads error=0 before the next GO;
 //                    a subsequent good copy recovers.
 //   CHK-ICCM       : SRAM->ICCM->SRAM round trip through the DMA returns every
 //                    word over a sentinel pre-fill (every other copy here stays
-//                    in SRAM; the CPU cannot access ICCM as data).
+//                    in SRAM; the CPU cannot access ICCM as data). The source
+//                    words are overwritten before the return leg.
 //   CHK-HOSTINTG   : a DMA-issued host command while the testbench injects a
 //                    command integrity error raises exclusive host_path_err;
 //                    CLEAR returns STATUS 0; a subsequent good copy recovers.
@@ -968,6 +971,16 @@ static int chk_err_opcode(void) {
                           SECURE_DMA__SRC_CONFIG__INCREMENT_bm,
                           SECURE_DMA__DST_CONFIG__INCREMENT_bm, SEP_DMA_OPCODE_INVALID);
     uint32_t err = rd_err();
+    uint32_t opcode = (rd(SEP_TOP_SECURE_DMA_CONTROL_BASE_ADDR) & SECURE_DMA__CONTROL__OPCODE_bm) >>
+                      SECURE_DMA__CONTROL__OPCODE_bp;
+    if (opcode != SEP_DMA_OPCODE_INVALID) {
+        sep_mbx_puts("FAIL: CHK-ERR-OPCODE CONTROL.OPCODE readback ");
+        sep_mbx_puthex(opcode);
+        sep_mbx_puts(" != written ");
+        sep_mbx_puthex(SEP_DMA_OPCODE_INVALID);
+        sep_mbx_putc('\n');
+        e++;
+    }
     // Exclusive: only opcode_error may be set.
     if (!(st & SECURE_DMA__STATUS__ERROR_bm) || err != SECURE_DMA__ERROR_CODE__OPCODE_ERROR_bm) {
         sep_mbx_puts("FAIL: CHK-ERR-OPCODE invalid opcode did not set opcode_error "
@@ -1014,8 +1027,9 @@ static int chk_err_opcode(void) {
     }
     wr(SEP_TOP_SECURE_DMA_STATUS_BASE_ADDR, STATUS_RW1C);
     if (!e) {
-        sep_mbx_puts("CHK-ERR-OPCODE PASS: opcode 0xF -> opcode_error EXCLUSIVE + "
-                     "STATUS.error, STATUS after W1C ");
+        sep_mbx_puts("CHK-ERR-OPCODE PASS: CONTROL.OPCODE readback ");
+        sep_mbx_puthex(opcode);
+        sep_mbx_puts(" -> opcode_error EXCLUSIVE + STATUS.error, STATUS after W1C ");
         sep_mbx_puthex(w1c_st);
         sep_mbx_puts(" (error=0), recovery copy matches source\n");
     }
@@ -1259,6 +1273,7 @@ static int chk_err_asid(void) {
     };
     const uint32_t ncells = (uint32_t)(sizeof(cells) / sizeof(cells[0]));
     uint32_t w1c_st[sizeof(cells) / sizeof(cells[0])];
+    uint32_t asid_rb[sizeof(cells) / sizeof(cells[0])];
 
     for (uint32_t c = 0; c < ncells; c++) {
         uint32_t st =
@@ -1266,6 +1281,19 @@ static int chk_err_asid(void) {
                          SECURE_DMA__SRC_CONFIG__INCREMENT_bm, SECURE_DMA__DST_CONFIG__INCREMENT_bm,
                          SEP_DMA_OPCODE_COPY, cells[c].asid);
         uint32_t err = rd_err();
+        // Both cells raise asid_error, so only the readback shows which side
+        // held the unencoded ASID.
+        asid_rb[c] = rd(SEP_TOP_SECURE_DMA_ADDR_SPACE_ID_BASE_ADDR) & DMA_ADDR_SPACE_ID_FIELDS;
+        if (asid_rb[c] != cells[c].asid) {
+            sep_mbx_puts("FAIL: CHK-ERR-ASID ");
+            sep_mbx_puts(cells[c].name);
+            sep_mbx_puts(" ADDR_SPACE_ID readback ");
+            sep_mbx_puthex(asid_rb[c]);
+            sep_mbx_puts(" != written ");
+            sep_mbx_puthex(cells[c].asid);
+            sep_mbx_putc('\n');
+            e++;
+        }
         // Exclusive, like the opcode and address cells: an ERROR_CODE that also
         // raises another bit is a different defect and must not read as a pass.
         if (!(st & SECURE_DMA__STATUS__ERROR_bm) || err != SECURE_DMA__ERROR_CODE__ASID_ERROR_bm) {
@@ -1312,7 +1340,11 @@ static int chk_err_asid(void) {
     wr(SEP_TOP_SECURE_DMA_STATUS_BASE_ADDR, STATUS_RW1C);
     if (!e) {
         sep_mbx_puts("CHK-ERR-ASID PASS: unencoded src and dst ASID each raised "
-                     "asid_error EXCLUSIVE + STATUS.error, STATUS after W1C src ");
+                     "asid_error EXCLUSIVE + STATUS.error, ADDR_SPACE_ID readback src ");
+        sep_mbx_puthex(asid_rb[0]);
+        sep_mbx_puts(" dst ");
+        sep_mbx_puthex(asid_rb[1]);
+        sep_mbx_puts(" as written, STATUS after W1C src ");
         sep_mbx_puthex(w1c_st[0]);
         sep_mbx_puts(" dst ");
         sep_mbx_puthex(w1c_st[1]);
@@ -1395,7 +1427,8 @@ static int chk_err_size(void) {
 //
 // The return region is pre-filled with a sentinel by the CPU, so a round trip
 // that moved nothing leaves the sentinel in place and fails the compare rather
-// than matching by accident.
+// than matching by accident. The source words are overwritten between the two
+// legs, so a return leg that reads the SRAM source instead of ICCM fails too.
 #define ICCM_DMA_OFFSET 0x20000u
 #define ICCM_DMA_DST (SEP_TOP_SEP_ICCM_BASE_ADDR + ICCM_DMA_OFFSET)
 // Every SRAM offset in main() is range-checked; this one is a constant, so it
@@ -1435,6 +1468,12 @@ static int chk_iccm_copy(void) {
         return e;
     }
     wr(SEP_TOP_SECURE_DMA_STATUS_BASE_ADDR, STATUS_RW1C);
+
+    volatile uint32_t *src = (volatile uint32_t *)src_base;
+    for (uint32_t i = 0; i < nwords; i++) {
+        src[i] = SENT;
+    }
+    __asm__ volatile("fence" ::: "memory");
 
     // Return: ICCM -> SRAM.
     st = dma_run(ICCM_DMA_DST, ret_base, copy_bytes, copy_bytes, SEP_DMA_WIDTH_4B,

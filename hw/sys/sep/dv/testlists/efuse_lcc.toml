@@ -253,7 +253,8 @@ args = ["+secure_tm_lock"]
 
 [[tests]]
 # Both eFuse FSMs fail closed from an illegal state encoding. No frontdoor
-# stimulus reaches 2'b00 or 2'b11, so the test forces each for one cycle.
+# stimulus reaches the two codes outside the idle and waiting encodings, so the
+# test forces each for one cycle.
 name = "sep_efuse_illegal_state_fail_closed_test"
 module = "efuse.sep_efuse_illegal_state_fail_closed_test"
 seed = 1

@@ -64,7 +64,11 @@ Mechanism and Token Submission):
                     makes it read 0.
   CHK-JTAG-TOKEN    with every DBG_1 and DBG_2 bit of ``FEAT_CTRL`` at 0 (register and
                     probe), a JTAG write of ``TOKEN_T1`` into the SIP array and a go
-                    give the SIP match 0x15 at a frontdoor read.
+                    give the SIP match 0x15 at a frontdoor read. Every JTAG poll of
+                    the match register after a go reads Idle or the code of that go,
+                    from the first read on: a start clears the retained digest
+                    validity, so the compare returns idle until the new digest is
+                    available (``hw/sys/sep/doc/token_processing.adoc:108-111``).
   CHK-JTAG-CONCURRENT  the concurrent pair, after every other graded access and before
                     the deny-write controls: JTAG response SLVERR, JTAG read data
                     0xBADCAB1E, frontdoor data equal to the staged word.
@@ -85,8 +89,9 @@ Mechanism and Token Submission):
                     reaches no register (``hw/sys/sep/doc/otp_fuse_controller.adoc:46-50``;
                     ``hw/ip/efuse/doc/architecture.adoc:406-408``). The line logs the
                     region of each drawn address.
-  CTRL-JTAG-DENY-IDLE  from the response of the last denied access for W clocks of
-                    ``clk_i``, back-to-back frontdoor reads of ``EFUSE_PROGRAM_CTRL``
+  CTRL-JTAG-DENY-IDLE  after the frontdoor read that follows the last denied access,
+                    for W clocks of ``clk_i``, back-to-back frontdoor reads of
+                    ``EFUSE_PROGRAM_CTRL``
                     read ``program_busy`` 0 and ``program_done`` and ``program_status``
                     as the control program of c left them, so no program started in
                     the window that the p read grades
@@ -687,9 +692,9 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
 
     async def _deny_idle_window(self, w: int, pg: int) -> None:
         """CTRL-JTAG-DENY-IDLE: back-to-back frontdoor reads of ``EFUSE_PROGRAM_CTRL``
-        for ``w`` clocks of ``clk_i`` from the response of the last denied access read
-        ``program_busy`` 0 and ``program_done`` and ``program_status`` as the control
-        program ``pg`` left them."""
+        for ``w`` clocks of ``clk_i``, after the frontdoor read that follows the last
+        denied access, read ``program_busy`` 0 and ``program_done`` and
+        ``program_status`` as the control program ``pg`` left them."""
         clk = cocotb.top.clk_i
         clocks = 0
 
@@ -1479,6 +1484,7 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         c_word = await direct_word(self, field_word(c_bit["field"]) + c_bit["word"])
         p_word0 = await direct_word(self, field_word(p_bit["field"]) + p_bit["word"])
         ctl_bit_read = (c_word >> c_bit["bit"]) & 1
+        prog_status = int(bool(pg & PROGRAM_STATUS))
         if not ctl_cmd:
             hook_fail(
                 self.chk,
@@ -1487,8 +1493,12 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
             )
         self.chk.ctrl(
             "JTAG-PROGRAM",
-            bool(pg & PROGRAM_DONE) and ctl_bit_read == 1 and (p_word0 >> p_bit["bit"]) & 1 == 0,
+            bool(pg & PROGRAM_DONE)
+            and prog_status == 0
+            and ctl_bit_read == 1
+            and (p_word0 >> p_bit["bit"]) & 1 == 0,
             program_ctrl=f"0x{pg:08x}",
+            prog_status=prog_status,
             ctl_bit_read=ctl_bit_read,
             p_bit_read=(p_word0 >> p_bit["bit"]) & 1,
         )
@@ -1519,12 +1529,15 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         pre_resps: list[int] = []
         pre_ran = self.last_result.get(CH_SIP) != CODE_MISMATCH
         pre_code = None
+        others: list[int] = []
         if pre_ran:
             pre_resps = await self._jtag_token(CH_SIP, TOKEN_OTHER)
-            pre_code, _codes, more = await self._jtag_poll(CH_SIP, CODE_MISMATCH)
+            pre_code, pre_codes, more = await self._jtag_poll(CH_SIP, CODE_MISMATCH)
             pre_resps += more
+            others += [c for c in pre_codes if c not in (CODE_IDLE, CODE_MISMATCH)]
         t1_resps = await self._jtag_token(CH_SIP, TOKEN_T1)
         code, codes, poll_resps = await self._jtag_poll(CH_SIP, CODE_MATCH)
+        others += [c for c in codes if c not in (CODE_IDLE, CODE_MATCH)]
         fd_match = await self.fd.rd(MATCH_ADDR[CH_SIP]) & MATCH_STATUS_MASK
         feat2, probe2 = await self._feat_dbg()
         self.last_result[CH_SIP] = CODE_MATCH
@@ -1534,6 +1547,7 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
             "JTAG-TOKEN",
             (not pre_ran or pre_code == CODE_MISMATCH)
             and code == CODE_MATCH
+            and not others
             and fd_match == CODE_MATCH
             and feat & DBG_MASK == 0
             and feat2 & DBG_MASK == 0
@@ -1547,6 +1561,7 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
             else ("none" if pre_code is None else f"0x{pre_code:02x}"),
             sip_match=f"0x{fd_match:02x}",
             jtag_polls=len(codes),
+            other_codes=",".join(f"0x{c:02x}" for c in others[:4]) or "none",
             non_okay=sum(1 for r in resps if r != OKAY),
         )
         close_graded_window(self.logger)

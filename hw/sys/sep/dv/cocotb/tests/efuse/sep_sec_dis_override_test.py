@@ -158,9 +158,10 @@ INFO-SECDIS-DBG-BUS is a log line):
   CHK-MISMATCH, CHK-NO-OVERRIDE  mismatch code and the fail-closed PROD FEAT_CTRL
   CTRL-SECDIS-LOCK-LIVE  SEC_DIS 0, both lock bits set at the shadow probe: the
                          SIP_UID word-0 read answers SLVERR with 0xBADCAB1E and the
-                         word is unchanged (acc=rd); the SYS_UID word-0 write answers
-                         SLVERR, the word is unchanged, and its read-back answers
-                         OKAY with the stored word (acc=wr)
+                         probe word equals the staged image word before and after it
+                         (acc=rd); the SYS_UID word-0 write answers SLVERR, the probe
+                         word equals the staged image word before and after it, and
+                         its read-back answers OKAY with that word (acc=wr)
   CHK-MATCH, CHK-OVERRIDE        match code and the all-ones FEAT_CTRL
   CHK-OVERRIDE-TM0       at CHK-OVERRIDE with the strap at 0 (control: CHK-HOOK):
                          FEAT_CTRL == lcc_feat_ctrl_probe_o == all ones, secure_tm_o == 0
@@ -168,17 +169,21 @@ INFO-SECDIS-DBG-BUS is a log line):
                          SEC_DIS 1 and the lock bit set right before and after the
                          SIP_UID read and the SYS_UID write
   CHK-SECDIS-LOCK-ACCESS with the match held, both locks still refuse: acc=rd
-                         SLVERR with 0xBADCAB1E; acc=wr SLVERR, probe word and
-                         read-back keep the staged word; source 34 rises once each
+                         SLVERR with 0xBADCAB1E; acc=wr SLVERR, and the read-back
+                         equals the staged image word; the probe word equals the
+                         staged image word before and after each access, and source 34
+                         rises once each
   CTRL-SECDIS-LOCK-WR-RB the read-back of the written SYS_UID word answers OKAY
   CHK-FUSE-DFT-CLASS     each fuse DFT port: 1 before sense and at the sensed PROD
                          profile, 0 under the stopped-sense and the post-sense match
   CHK-DEACTIVATE, CHK-RESTORE    mismatch code and the PROD FEAT_CTRL again
 
-FCOV owner windows (``env/sep_fcov_gate.py``). The sampler holds each owned
-event as pending and samples it only on the rise of its bit of the pass label
-``ovr_pass``, which the leaf writes after the check of that event passes. A
-FAIL closes the window before the label, which drops the pending event.
+FCOV owner windows (``env/sep_fcov_gate.py``). ``cp_alone`` ``override_open``
+and ``x_secdis_stm_feat`` ``secure_tm_0`` are held as pending and sample only on
+the rise of their bit of the pass label ``ovr_pass``, which the leaf writes after
+the check of that event passes. A FAIL closes the window before the label, which
+drops the pending event. ``cp_presense_port`` and the ``x_cond_gate`` cells sample
+at their condition while the owner window is open.
 
 * From before the first ``rst_ni`` release to the stopped-sense gate read: the
   port value at the first clock after the release
@@ -271,8 +276,8 @@ _WITHHELD_LC = 0xF
 _TB_SEC_DIS_DIGEST = 0x66687AADF862BD776C8FC18B8E9F8E20089714856EE233B3902A591D0D5F2925
 _M32 = 0xFFFF_FFFF
 # Cycles the debug bus is watched after the last JTAG write of the event window,
-# and the floor of each quiet window (a quiet window is also at least twice the
-# event window).
+# the first quiet window, and the floor of the second (the second is also at least
+# twice the event window).
 _DBG_SETTLE_CYCLES = 16
 _DBG_QUIET_CYCLES = 256
 # Clocks the stopped-sense SEC_DIS condition holds before the gate ports are read;
@@ -1539,14 +1544,21 @@ class sep_sec_dis_override_test(sep_base_test):
         await watch.stop()
         return result, rises
 
-    async def _locked_read(self) -> tuple[int, str, int, int, int]:
+    def _staged_word(self, name: str) -> int:
+        """Word 0 of field ``name`` as the staged image senses it."""
+        return self._efuse_compare_image.shadow_word(field_word(name)) & _M32
+
+    async def _locked_read(self) -> tuple[int, str, int, int, int, int]:
         """Frontdoor read of ``SIP_UID`` word 0.
 
-        Returns (address, response name, data, probe word, source 34 rises).
+        Returns (address, response name, data, probe word before, probe word
+        ``_WR_SETTLE`` clocks after the R, source 34 rises).
         """
         addr = shadow_addr("SIP_UID")
+        idx = field_word("SIP_UID")
+        before = shadow_word(self, idx)
         (resp, rdata), rises = await self._irq_rises(self._read_back(addr))
-        return addr, resp, rdata, shadow_word(self, field_word("SIP_UID")), rises
+        return addr, resp, rdata, before, shadow_word(self, idx), rises
 
     async def _locked_write(self) -> tuple[int, int, str, int, int, int]:
         """Frontdoor write of ``SYS_UID`` word 0 with ``_write_data`` of its probe word.
@@ -1572,51 +1584,59 @@ class sep_sec_dis_override_test(sep_base_test):
         """CTRL-SECDIS-LOCK-LIVE: with SEC_DIS 0 the two staged locks are in force.
 
         otp_fuse_controller.adoc, Shadow Register and JTAG Access Control: a read
-        of a read-locked shadow completes with SLVERR and read data ``0xBADCAB1E``;
-        a write to a write-locked shadow completes with SLVERR and leaves it
-        unchanged, and each pulses the locked-field interrupt (PIC source 34) once,
+        of a read-locked shadow completes with SLVERR and read data ``0xBADCAB1E``,
+        a write to a write-locked shadow completes with SLVERR, and each leaves the
+        shadow unchanged and pulses the locked-field interrupt (PIC source 34) once,
         which an APB decode error does not. ``SYS_UID`` is not read-locked, so its
         read-back answers OKAY with the stored word. These are the controls of the
-        same two accesses under SEC_DIS.
+        same two accesses under SEC_DIS. ``staged`` is the word of the staged image;
+        the probe word before the access must equal it, so a shadow that lost the
+        word fails.
         """
         label = "CTRL-SECDIS-LOCK-LIVE"
+        staged = self._staged_word("SIP_UID")
         sec_dis, lock = self._lock_state(_SIP_UID_READ_LOCK)
-        addr, resp, rdata, _, rises = await self._locked_read()
+        addr, resp, rdata, before, after, rises = await self._locked_read()
         msg = (
             f"acc=rd sec_dis={sec_dis} lock={lock} addr=0x{addr:08x} resp={resp} "
-            f"rdata=0x{rdata:08x} src34_rises={rises}"
+            f"rdata=0x{rdata:08x} staged=0x{staged:08x} probe_before=0x{before:08x} "
+            f"probe_after=0x{after:08x} src34_rises={rises}"
         )
         assert (
             sec_dis == 0
             and lock == 1
             and resp == resp_name(RESP_SLVERR)
             and rdata == DENY_DATA_MARKER
+            and before == staged
+            and after == before
             and rises == 1
         ), (
             f"{label} FAIL: {msg}; want sec_dis=0 lock=1 resp=SLVERR "
-            f"rdata=0x{DENY_DATA_MARKER:08x} src34_rises=1"
+            f"rdata=0x{DENY_DATA_MARKER:08x} probe_before=probe_after=staged src34_rises=1"
         )
         self.logger.info("%s PASS: %s", label, msg)
 
+        staged = self._staged_word("SYS_UID")
         sec_dis, lock = self._lock_state(_SYS_UID_WRITE_LOCK)
         addr, wdata, resp, before, after, rises = await self._locked_write()
         rb_resp, rb = await self._read_back(addr)
         msg = (
             f"acc=wr sec_dis={sec_dis} lock={lock} addr=0x{addr:08x} wdata=0x{wdata:08x} "
-            f"resp={resp} staged=0x{before:08x} probe_after=0x{after:08x} "
-            f"src34_rises={rises} rb_resp={rb_resp} rb=0x{rb:08x}"
+            f"resp={resp} staged=0x{staged:08x} probe_before=0x{before:08x} "
+            f"probe_after=0x{after:08x} src34_rises={rises} rb_resp={rb_resp} rb=0x{rb:08x}"
         )
         assert (
             sec_dis == 0
             and lock == 1
             and resp == resp_name(RESP_SLVERR)
+            and before == staged
             and after == before
             and rises == 1
             and rb_resp == resp_name(RESP_OKAY)
-            and rb == before
+            and rb == staged
         ), (
-            f"{label} FAIL: {msg}; want sec_dis=0 lock=1 resp=SLVERR probe_after=staged "
-            "src34_rises=1 rb_resp=OKAY rb=staged"
+            f"{label} FAIL: {msg}; want sec_dis=0 lock=1 resp=SLVERR "
+            "probe_before=probe_after=staged src34_rises=1 rb_resp=OKAY rb=staged"
         )
         self.logger.info("%s PASS: %s", label, msg)
 
@@ -1627,31 +1647,37 @@ class sep_sec_dis_override_test(sep_base_test):
         (hw/sys/sep/doc/otp_fuse_controller.adoc:117-120: a shadow write or read
         that a lock blocks completes with SLVERR and read data ``0xBADCAB1E``,
         leaves the shadow unchanged, and pulses PIC source 34). The ``SIP_UID``
-        read answers SLVERR with ``0xBADCAB1E`` and one source 34 rise (acc=rd);
-        the ``SYS_UID`` write answers SLVERR, the probe word and the read-back
-        keep the staged word, and source 34 rises once (acc=wr). Both legs are
+        read answers SLVERR with ``0xBADCAB1E``, the probe word equals the word of
+        the staged image before and after the access, and source 34 rises once
+        (acc=rd); the ``SYS_UID`` write answers SLVERR, the probe word before and
+        after it and the read-back equal the word of the staged image, and source
+        34 rises once (acc=wr). Both legs are
         graded and one FAIL line lists every failing leg. CTRL-SECDIS-LOCK-RD-REACH and
         CTRL-SECDIS-LOCK-WR-REACH sample SEC_DIS 1 and the lock bit set right
         before and right after each access. CTRL-SECDIS-LOCK-WR-RB: the read-back
         of the written ``SYS_UID`` word answers OKAY (security_disable.adoc: a
         read of the shadow map over the SEP bus completes with OKAY; the field is
-        not read-locked) with either the stored word or the written word, and the
+        not read-locked) with either the probe word before the write or the written word, and the
         shadow probe holds the same word.
         """
         label = "CTRL-SECDIS-LOCK-RD-REACH"
         pre = self._lock_state(_SIP_UID_READ_LOCK)
-        staged = shadow_word(self, field_word("SIP_UID"))
-        addr, resp, rdata, _, rises = await self._locked_read()
+        addr, resp, rdata, before, after, rises = await self._locked_read()
         post = self._lock_state(_SIP_UID_READ_LOCK)
         msg = f"(sec_dis, lock) pre={pre} post={post}"
         assert pre == (1, 1) and post == (1, 1), f"{label} FAIL: {msg}; want (1, 1) at both"
         self.logger.info("%s PASS: %s", label, msg)
         want_resp = resp_name(RESP_SLVERR)
+        staged = self._staged_word("SIP_UID")
         legs = {
             "rd": (
                 f"addr=0x{addr:08x} resp={resp} rdata=0x{rdata:08x} staged=0x{staged:08x} "
-                f"src34_rises={rises}",
-                resp == want_resp and rdata == DENY_DATA_MARKER and rises == 1,
+                f"probe_before=0x{before:08x} probe_after=0x{after:08x} src34_rises={rises}",
+                resp == want_resp
+                and rdata == DENY_DATA_MARKER
+                and before == staged
+                and after == before
+                and rises == 1,
             )
         }
 
@@ -1667,23 +1693,28 @@ class sep_sec_dis_override_test(sep_base_test):
         rb_resp, rb = await self._read_back(addr)
         msg = (
             f"read-back @0x{addr:08x} resp={rb_resp} rb=0x{rb:08x} probe_after=0x{after:08x} "
-            f"staged=0x{before:08x} wdata=0x{wdata:08x}"
+            f"probe_before=0x{before:08x} wdata=0x{wdata:08x}"
         )
         assert rb_resp == resp_name(RESP_OKAY) and rb == after and rb in (before, wdata), (
-            f"{label} FAIL: {msg}; want OKAY, rb=probe_after, rb in (staged, wdata)"
+            f"{label} FAIL: {msg}; want OKAY, rb=probe_after, rb in (probe_before, wdata)"
         )
         self.logger.info("%s PASS: %s", label, msg)
+        staged = self._staged_word("SYS_UID")
         legs["wr"] = (
-            f"addr=0x{addr:08x} wdata=0x{wdata:08x} resp={resp} staged=0x{before:08x} "
-            f"probe_after=0x{after:08x} rb=0x{rb:08x} landed={int(rb == wdata)} "
-            f"src34_rises={rises}",
-            resp == want_resp and after == before and rb == before and rises == 1,
+            f"addr=0x{addr:08x} wdata=0x{wdata:08x} resp={resp} staged=0x{staged:08x} "
+            f"probe_before=0x{before:08x} probe_after=0x{after:08x} rb=0x{rb:08x} "
+            f"landed={int(rb == wdata)} src34_rises={rises}",
+            resp == want_resp
+            and before == staged
+            and after == before
+            and rb == staged
+            and rises == 1,
         )
         bad = [f"acc={acc} {msg}" for acc, (msg, ok) in legs.items() if not ok]
         assert not bad, (
             f"CHK-SECDIS-LOCK-ACCESS FAIL: sec_dis=1 lock=1: {'; '.join(bad)}; want "
-            f"resp={want_resp} rdata=0x{DENY_DATA_MARKER:08x} (rd), probe_after=rb=staged "
-            "(wr), src34_rises=1 (both)"
+            f"resp={want_resp} rdata=0x{DENY_DATA_MARKER:08x} (rd), rb=staged (wr), "
+            "probe_before=probe_after=staged and src34_rises=1 (both)"
         )
         for acc, (msg, _) in legs.items():
             self.logger.info("CHK-SECDIS-LOCK-ACCESS PASS: sec_dis=1 lock=1 acc=%s %s", acc, msg)

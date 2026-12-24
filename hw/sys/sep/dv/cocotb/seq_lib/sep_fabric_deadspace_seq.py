@@ -1240,6 +1240,33 @@ def word_rw_mask(addr: int) -> int:
     return _word_rw_mask(addr)
 
 
+def byte_store_bits(addr: int, val: int) -> int:
+    """Read-write bits of byte 0 of the register word at ``addr``, holding
+    ``val``, that a stored write of the inverted byte changes: every bit with no
+    write side effect, a set bit that holds 0 and a write-0-to-clear bit that
+    holds 1."""
+    return 0xFF & (
+        _word_rw_mask(addr, plain=True)
+        | (_word_rw_mask(addr, "oneToSet") & ~val)
+        | (_word_rw_mask(addr, "zeroToClear") & val)
+    )
+
+
+def extent_step(win: DeadWindow) -> int:
+    """Smallest power of two that holds the allocated registers of ``win``."""
+    return 1 << (win.alloc - 1).bit_length()
+
+
+def alias_words(win: DeadWindow, reg: int, step: int) -> range:
+    """Dead words of the block's own memory-map row that reach ``reg`` when the
+    decode drops the offset bits from ``step`` up."""
+    row_end = min(win.dead_hi, sep_map_row(win.base).end + 1)
+    words = range(reg + step, row_end, step)
+    if not words or words[0] < miss_lo(win):
+        raise RuntimeError(f"{win.name}: no dead word 0x{step:x} steps above 0x{reg:08x}")
+    return words
+
+
 def miss_lo(win: DeadWindow) -> int:
     """First word of a window's dead span that answers the plain past-extent cell.
 
@@ -1284,7 +1311,7 @@ class CiReq:
 
 
 # Request-channel fields sampled at each m_axi AW and AR handshake.
-CI_AX_FIELDS = ("id", "addr", "size", "lock", "cache", "prot", "qos", "region")
+CI_AX_FIELDS = ("id", "addr", "size", "len", "lock", "cache", "prot", "qos", "region")
 
 
 @dataclass(frozen=True)
@@ -1299,12 +1326,13 @@ class CiResult:
 
     def issue_fail(self) -> str:
         """Empty when the handshake on the pins carries the requested size,
-        AxPROT and lock/cache/qos/region attributes; a field the request
-        leaves to the VIP default is logged, not graded."""
+        AxLEN 0 (every request is one beat), AxPROT and lock/cache/qos/region
+        attributes; a field the request leaves to the VIP default is logged, not
+        graded."""
         r = self.req
         if self.issued is None:
             return f"{r.fmt()} no AW/AR handshake on id={r.axi_id} word 0x{r.addr & ~3:08x}"
-        want = {"size": r.size, **(r.attrs or {})}
+        want = {"size": r.size, "len": 0, **(r.attrs or {})}
         if r.prot is not None:
             want["prot"] = r.prot
         bad = [

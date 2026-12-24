@@ -71,8 +71,9 @@ probe and tail cell on the SMN inbound master (m_axi). One inbound filter
 entry, ``ADMIT_ENTRY``, admits that master to every probed address; it is
 programmed from the CPU-LSU splice, which the filter does not see. On the
 CPU-LSU path the leaf grades every cell whose spec text holds for every
-initiator (``lsu_spec_source``). Only the holes of the mailbox row have no such
-text; the leaf logs them as ``INFO-UNMAPPED-LSU``.
+initiator (``lsu_spec_source``). The holes of the mailbox row, and the read data
+of the DECERR reads whose spec text states the response code only, are logged as
+``INFO-UNMAPPED-LSU``.
 """
 
 from __future__ import annotations
@@ -555,15 +556,17 @@ class SepUnmappedCfg:
         # The SystemRDL memory map (hw/sys/sep/regs/gen/py/sep_memory_map.py)
         # marks everything from the end of the SEP CPU control aperture up to
         # the external IO bridge as one reserved row. Walk it one 64 KiB page at
-        # a time, first and last word of each page.
+        # a time, first and last word of each page. The row starts inside a page,
+        # so the first step covers the part of that page the row owns.
         g = GROUP_RESERVED
         row_end = sym("SPI_CONTROLLER_REG_MAP_BASE_ADDR")
-        page = (self.cpu_img + PAGE - 1) & ~(PAGE - 1)
-        while page < row_end:
-            for addr in (page, page + PAGE - 4):
+        first = self.cpu_img
+        while first < row_end:
+            last = (first | (PAGE - 1)) - 3
+            for addr in (first, last):
                 for op in ("r", "w"):
-                    self.probes.append(Probe(g, addr, op, f"reserved page 0x{page:08x}"))
-            page += PAGE
+                    self.probes.append(Probe(g, addr, op, f"reserved page 0x{first:08x}"))
+            first = last + 4
 
     # --- mailbox upper half ------------------------------------------------
     def _build_mailbox(self) -> None:
@@ -1257,11 +1260,9 @@ class SepUnmappedAccess:
         return None
 
     async def probe(self, p: Probe, *, ext: bool = False) -> ProbeResult:
-        watch_lite = p.group in LITE_WATCHED and not ext
-        watch_ext = watch_lite or p.group == GROUP_RESERVED
-        if watch_lite:
+        watched = p.group in LITE_WATCHED
+        if watched:
             task, lite = self.test.watch_sys_csr_lite(write=p.op == "w")
-        if watch_ext:
             ext_task, ext_seen = self.test.watch_xbar_ext_in(write=p.op == "w")
         try:
             addr = self.redirect.get(p.addr, p.addr)
@@ -1269,14 +1270,12 @@ class SepUnmappedAccess:
                 p.op, addr, wdata=PROBE_WDATA, may_refuse=True, ext=ext
             )
         finally:
-            if watch_lite:
+            if watched:
                 task.kill()
-            if watch_ext:
                 ext_task.kill()
         res = ProbeResult(p, resp, rdata, to)
-        if watch_lite:
+        if watched:
             res.lite_reached = any((a & ~0x7) == (p.addr & ~0x7) for a in lite)
-        if watch_ext:
             res.ext_arrivals = sum((a & ~0x7) == (p.addr & ~0x7) for a in ext_seen)
             res.ext_reached = res.ext_arrivals > 0
         if p.op == "r" and not to:

@@ -405,7 +405,8 @@ GO value during a transfer is not graded.
                       exclusive refuses the first or the last write and fails.
                       Controls: the regions, the gap word and the guards read
                       the prefill before the first GO (CTRL-DMA-RANGE-PREFILL);
-                      the same fills with the wide range.
+                      the same fills with the wide range, which reads back
+                      as written before the GO (CTRL-DMA-RANGE-SET).
   CHK-DMA-HASH        per graded Leg D run: digest words equal the hashlib
                       golden for the swap value; the copy equals the source.
                       Control: the destination reads the sentinel just
@@ -633,8 +634,8 @@ M32 = 0xFFFF_FFFF
 # Draws added after the first stream come from a second stream on the same
 # seed, so every value of the first stream keeps its seed mapping.
 SALT = 0x5A17_C0DE
-# The narrow-width and large copies draw from a third stream, so every value of
-# the first two streams keeps its seed mapping.
+# The narrow-width and large copies draw from their own stream, so every value
+# of the other streams keeps its seed mapping.
 SIZE_SALT = 0x51CE_D4A7
 REBASE_SALT = 0x2EBA_5E17
 # The single-chunk copy above 32 KiB draws from its own stream, so every value
@@ -643,18 +644,17 @@ ONECHUNK_SALT = 0x0C4C_3200
 ONECHUNK_TOTAL_MIN = 32768
 ONECHUNK_TOTAL_MAX = 36864
 TAIL_SALT = 0x7A11_B10C
-# The block-stop message draws from its own stream, drawn last, so every value
-# of the earlier streams keeps its seed mapping.
+# The block-stop message draws from its own stream, so every value of the other
+# streams keeps its seed mapping.
 BLOCKSTOP_SALT = 0xB10C_5709
-# The chunk-step copies draw from their own stream, drawn last, so every value
-# of the earlier streams keeps its seed mapping.
+# The chunk-step copies draw from their own stream, so every value of the other
+# streams keeps its seed mapping.
 CHUNK_STEP_SALT = 0xC57E_0002
 # +sep_neg_dma_chunk_step=<cell> programs WRAP=1 on each INCREMENT=0 WRAP=0
 # side of that cell; the expected values stay those of WRAP=0.
 NEG_CHUNK_STEP = "sep_neg_dma_chunk_step"
 # The multi-chunk alias copy with INCREMENT=0 WRAP=0 alias sides draws from its
-# own stream, drawn last, so every value of the earlier streams keeps its seed
-# mapping.
+# own stream, so every value of the other streams keeps its seed mapping.
 ALIAS_HOLD_SALT = 0xA1A5_0D14
 # +sep_neg_dma_alias_hold programs WRAP=1 on each INCREMENT=0 WRAP=0 side of that
 # copy; the expected values stay those of WRAP=0.
@@ -1657,7 +1657,7 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
         chunk-done interrupt, inbound entry over the DMA registers."""
         ops = self.ops
         await self._check_digest_reset()
-        await ops.program_range(SRAM_BASE, SRAM_LIMIT, valid=True)
+        await self._set_range(SRAM_BASE, SRAM_LIMIT, "setup")
         await ops.set_asid(ASID, ASID)
         await ops.wr(SRC_ADDR_HI, 0)
         await ops.wr(DST_ADDR_HI, 0)
@@ -2783,7 +2783,7 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
             self._open()
             changed = await self._range_write(base, limit, tag)
         else:
-            await ops.program_range(base, limit, valid=True)
+            await self._set_range(base, limit, tag)
         runs = []
         for name, region in e.fills():
             await ops.program_transfer(
@@ -3669,7 +3669,7 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
 
     # ---- range and internal copies --------------------------------------------
     async def _set_range(self, base: int, limit: int, tag: str) -> None:
-        """Program BASE, LIMIT and RANGE_VALID=1 and read them back (else CTRL-MISSING)."""
+        """CTRL-DMA-RANGE-SET: BASE, LIMIT and RANGE_VALID=1 read back as written."""
         ops = self.ops
         await ops.program_range(base, limit, valid=True)
         got = (
@@ -3678,12 +3678,13 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
             await ops.rd(RANGE_VALID) & RANGE_VALID_MASK,
         )
         want = (base & RANGE_BASE_MASK, limit & RANGE_LIMIT_MASK, RANGE_VALID_MASK)
+        line = (
+            f"{tag} base/limit/valid read 0x{got[0]:08x}/0x{got[1]:08x}/{got[2]} "
+            f"expect 0x{want[0]:08x}/0x{want[1]:08x}/{want[2]}"
+        )
         if got != want:
-            self._ctrl_missing(
-                "RANGE-SET",
-                f"{tag} base/limit/valid read 0x{got[0]:08x}/0x{got[1]:08x}/{got[2]} "
-                f"expect 0x{want[0]:08x}/0x{want[1]:08x}/{want[2]}",
-            )
+            self._ctrl_missing("CTRL-DMA-RANGE-SET", line)
+        self.logger.info("CTRL-DMA-RANGE-SET PASS seed=%d %s", self.seed, line)
 
     async def _range_copy(self, plan: Plan) -> None:
         """CHK-DMA-RANGE-COPY: an SRAM copy whose destination leaves the range completes.

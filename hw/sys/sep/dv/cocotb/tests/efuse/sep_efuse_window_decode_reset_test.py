@@ -51,7 +51,8 @@ Checkers:
                   ``read_done`` and ``read_status`` 0, then a write of 0 as 0
                   (``efuse_interface_ctrl.rdl:106-141``); a write of 0x71 to the status register
                   leaves 0x1; with ``efuse_read_addr_error`` set, a write of 0x71 plus
-                  ``efuse_read_addr_error_clear`` leaves 0x1, so a lost write fails;
+                  ``efuse_read_addr_error_clear`` (``sw = w``) answers OKAY and leaves
+                  0x1, so a lost write fails;
                   ``EFUSE_PROGRAM_INTERFACE_READ_DATA`` and ``RMA_SIP_TOKEN_MATCH``
                   (``sw = r``) keep the value read before a write of its complement.
   CHK-TOKEN-RW    each token array reads back the eight words written in drawn order.
@@ -69,7 +70,8 @@ Checkers:
                   token match).
   CHK-WIN-LOCK    after a ``LOCKS_SPARE`` write sets the read-lock of one spare field
                   and the write-lock of another, a read of the read-locked word
-                  answers SLVERR with data 0xBADCAB1E, and a write of the complement
+                  answers SLVERR with data 0xBADCAB1E and leaves the word at its staged
+                  value (sensed-shadow probe), and a write of the complement
                   of the write-locked word answers SLVERR and leaves the word at its
                   staged value (``otp_fuse_controller.adoc``, Shadow Register and JTAG
                   Access Control). The read-locked field is the first spare field
@@ -144,9 +146,12 @@ A missing tap event fails the leaf, so CHK-FEAT-RO cannot pass on a write that
 never arrived. ``CTRL-STATUS-ERR-SET``: a read at the first bit address past the
 bank sets ``efuse_read_addr_error`` before the second status write, so that write
 has an effect a lost write cannot show. ``CTRL-RO-WR``: the 0x71 write to the status
-register gets an OKAY or SLVERR B response, so a mapped target answered it; which
-of the two is not graded. The second status write shows that the path reaches the
-register. ``CTRL-WIN-ALIAS-FLOOR``: the two drawn reserved addresses in the alias
+register, the writes to the two read-only registers and the ``LC_STATE`` write each get
+an OKAY B response. SLVERR and DECERR do not show reach: the unmapped words of the same
+page answer SLVERR (``hw/sys/sep/doc/otp_fuse_controller.adoc:51-53``). No text states the
+code of a write to a read-only field, so OKAY is a reach condition and not a graded
+value. The second status write shows that the path reaches the register.
+``CTRL-WIN-ALIAS-FLOOR``: the two drawn reserved addresses in the alias
 zones come out ``alias_graded=1``, so the alias half of CHK-WIN-DECODE cannot go
 silent. ``CTRL-WIN-RESET-LIVE``: on the rising-edge sample before the ``rst_ni``
 fall, the shadow APB response tap (``efuse_shadow_apb_pready_o``,
@@ -252,7 +257,13 @@ from env.sep_efuse_plan import (
     write_lock_bit,
     zero_bits,
 )
-from env.sep_efuse_test_lib import RST_HOLD, SepEfuseFd, clocks_to_sense, log_line
+from env.sep_efuse_test_lib import (
+    RST_HOLD,
+    SepEfuseFd,
+    clocks_to_sense,
+    log_line,
+    shadow_word,
+)
 from env.sep_fabric_common import RESP_OKAY, RESP_SLVERR
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_field_compare import field_compare
@@ -328,6 +339,8 @@ _STATUS_RO_CLEAR_WRITE = _STATUS_RO_WRITE | _IC.field_mask(_STATUS, "efuse_read_
 _OOB_READ_BIT = 32 * NUM_FUSE_WORDS
 # Bound of each STATUS poll of step 19, in frontdoor reads.
 _STATUS_POLL_READS = 64
+# Clocks from the response of the refused read of step 18c to the shadow probe sample.
+_LOCK_SETTLE = 16
 _FEAT_CTRL = SEP_LIFECYCLE_CTRL.addr("FEAT_CTRL")
 _FEAT_MASK = SEP_LIFECYCLE_CTRL.mask("FEAT_CTRL")
 _FEAT_OFFSET = SEP_LIFECYCLE_CTRL.offset("FEAT_CTRL")
@@ -419,15 +432,17 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         return bool(seq.resp_ok), int(seq.resp_code)
 
     def _ro_write_reached(self, reg: str, code: int) -> None:
-        """CTRL-RO-WR: a write graded as leaving its target unchanged got OKAY or SLVERR.
+        """CTRL-RO-WR: a write graded as leaving its target unchanged got OKAY.
 
-        A DECERR or a missing response fails the leaf, so the unchanged readback
-        cannot come from a write the decode dropped. Which of the two codes
-        answers has no stated value and is not graded.
+        SLVERR and DECERR do not show reach: the unmapped words of the same page answer
+        SLVERR (``otp_fuse_controller.adoc:51-53``). Any code other than OKAY, or a
+        missing response, fails the leaf, so the unchanged readback cannot come from a
+        write the decode dropped. No text states the code of a write to a read-only
+        field, so OKAY is a reach condition and not a graded value.
         """
         self.chk.ctrl(
             "RO-WR",
-            code in (0, 2),
+            code == RESP_OKAY,
             reg=reg,
             resp=_RESP.get(code, code),
         )
@@ -531,7 +546,11 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         return got, _STATUS_POLL_READS
 
     async def _status_write_with_error(self) -> None:
-        """Procedure step 19: the read-only STATUS write also clears a set error flag."""
+        """Procedure step 19: the read-only STATUS write also clears a set error flag.
+
+        ``efuse_read_addr_error_clear`` is ``sw = w``, so the write is an allowed access
+        and answers OKAY.
+        """
         mask = _IC.mask32(_STATUS)
         await self._wr(READ_ADDR_ADDR, read_addr_word(_OOB_READ_BIT))
         await self._wr(READ_CTRL_ADDR, read_ctrl_word())
@@ -553,7 +572,7 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         cmp = field_compare(got, _RESET_EXP[_STATUS], mask)
         self.chk.ok(
             "CSR-RW",
-            set_ok and cmp.ok,
+            set_ok and wr_code == RESP_OKAY and cmp.ok,
             reg="STATUS",
             pre=f"0x{pre:08x}",
             wr=f"0x{_STATUS_RO_CLEAR_WRITE:08x}",
@@ -669,9 +688,9 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         ``EFUSE_PROGRAM_INTERFACE_READ_DATA`` (``efuse_interface_ctrl.rdl:143-150``) and
         ``RMA_SIP_TOKEN_MATCH`` (``efuse_mmr.rdl:53-60``) are ``sw = r``, so a write of
         the complement of the value read before it leaves the register unchanged. Each
-        write answers OKAY or SLVERR (CTRL-RO-WR), so it reached a mapped target; which
-        of the two, and the response and data of the ``TOKEN_EOP`` read
-        (``efuse_mmr.rdl:29-50``, ``sw = w``), have no stated value and are logged.
+        write answers OKAY (CTRL-RO-WR), so it reached a mapped register. The response
+        and data of the ``TOKEN_EOP`` read (``efuse_mmr.rdl:29-50``, ``sw = w``) have no
+        stated value and are logged.
         """
         pg_data = "EFUSE_PROGRAM_INTERFACE_READ_DATA"
         for reg, addr, mask, src in (
@@ -718,8 +737,8 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
 
         ``LC_STATE`` bits are set-only, and bits [2:1] change only after a token match
         (``otp_fuse_controller.adoc:282-292``). The write sets no new bit, so the word
-        reads back the staged value. The write answers OKAY or SLVERR (CTRL-RO-WR), so it
-        reached a mapped target; which of the two has no stated value and is logged.
+        reads back the staged value. The write answers OKAY (CTRL-RO-WR), so it reached a
+        mapped word.
         """
         addr = shadow_addr("LC_STATE")
         exp = self.model[(addr - SHADOW_BASE) // 4]
@@ -783,7 +802,9 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         write-lock of another (``sep_efuse_map.rdl:494-572``, the SPARE0 to SPARE7 lock
         fields, ``onwrite = woset``). A shadow read or write that a lock blocks
         completes with SLVERR and read data 0xBADCAB1E and leaves the shadow unchanged
-        (``otp_fuse_controller.adoc:114-120``). A LOCKS shadow bit that firmware sets
+        (``otp_fuse_controller.adoc:114-120``). The read-locked word has no frontdoor
+        readback, so the sensed-shadow probe shows it ``_LOCK_SETTLE`` clocks after the
+        refused read. A LOCKS shadow bit that firmware sets
         clears on the next cold reset: the write-lock by ``otp_fuse_controller.adoc:151-153``,
         the read-lock because its shadow field resets to 0 (``sep_efuse_map.rdl``,
         ``SPARE*_READ_LOCK = 0x0``) and is reloaded at sense. Here the reset is step 21.
@@ -811,9 +832,13 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
 
         r_addr = SHADOW_BASE + 4 * r_word
         rdata, _ok, r_code = await self._unmapped(lambda: self._rd(r_addr, ungraded=True))
+        await ClockCycles(cocotb.top.clk_i, _LOCK_SETTLE)
+        r_after = shadow_word(self, r_word)
         self.chk.ok(
             "WIN-LOCK",
-            r_code == RESP_SLVERR and rdata == EFUSE_ERR_SLV_RDATA,
+            r_code == RESP_SLVERR
+            and rdata == EFUSE_ERR_SLV_RDATA
+            and r_after == self.model[r_word],
             lock="read",
             field=r_field,
             word=r_word,
@@ -822,6 +847,7 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
             rdata=f"0x{rdata:08x}",
             exp_rdata=f"0x{EFUSE_ERR_SLV_RDATA:08x}",
             staged=f"0x{self.model[r_word]:08x}",
+            probe_after=f"0x{r_after:08x}",
             contract="otp_fuse_controller.adoc:114-120",
         )
 
@@ -1028,7 +1054,7 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
                 contract="efuse_interface_ctrl.rdl:106-141",
             )
 
-        # Step 9: write of 1 to read-only status bits; response code not graded.
+        # Step 9: write of 1 to read-only status bits; OKAY is the reach condition.
         _ok_w, wr_code = await self._wr(STATUS_ADDR, _STATUS_RO_WRITE, ungraded=True)
         self._ro_write_reached("STATUS", wr_code)
         got, _ok, _c = await self._rd(STATUS_ADDR)
