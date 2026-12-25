@@ -14,7 +14,8 @@
 #   neither:         3, 4, 5, 7, 14, 24, 25, 26, 28, 34, 39
 #
 # The preload loads the twelve policy lock bits as 0 and every other bit as staged.
-# LC_STATE (slot 0) ignores its lock bits.
+# LC_STATE (slot 0) ignores its lock bits. Every word of a field that stays readable is
+# non-zero, so a word that the preload does not load differs from its staged value.
 #
 # Used by sep_efuse_shadow_preload_test_policy_locks, which grades the lock words.
 
@@ -26,3 +27,75 @@ value = 0x6480bdefcf6f102b
 
 [LOCKS_SPARE]
 value = 0x3f2787
+
+[SIP_DIS]
+value = 0xe3d19c6c292cf2e9
+
+[SYS_DIS]
+value = 0xa1246fff9f87a6e1
+
+[RMA_SIP_TOKEN_DIGEST]
+value = 0xbc414b3c55d3fe6a657a5165f0936b197a5ab12e58644c4275f592cb7aba0dba
+
+[RMA_CHIPLET_TOKEN_DIGEST]
+value = 0x4ccf97a2d077655950c4100348934ef880e7dc6ae8d053aca5f1ac9d43a6c87d
+
+[CLASS_KEY]
+value = 0x378350baebab9e4605c5bc5cff8cbb03a462bd3cf2cfb98c0ca722eb90196eb3
+
+[PUBK_REVOKE]
+value = 0xeaf78044
+
+[CHIPLET_UID]
+value = 0x5741264b8d8ebc1be6a822e7d0ee3312b3757cfd2f661a25406b06269bd8afd2
+
+[SYS_PUBK_HASH]
+value = 0x440df32e73e1680f66b142efa644da6bdf5b9b7fdb4e219cf93678f5553fa51
+
+[CHIPLET_PUBK_HASH1]
+value = 0xdd504b21601404c2340dd8b696befc1f0534ec4578a66afc1499b496ab7e0f01
+
+[REQUIRED_SIGNERS]
+value = 0x493ffc22ea4
+
+[REQUIRED_ALGS]
+value = 0xe7690f61af
+
+[CHIPLET_PUBK_PQC_HASH1]
+value = 0xbd3fac8fa6cf1f8b0bcd9a99b27caea2b07acf5b53a8c775f6affe2cc8cd822f
+
+[SIP_PUBK_PQC_HASH0]
+value = 0x6983d80dbc34725d785e4c61e413c3787b15c49e6ef0f1924f60d3a14e448249
+
+[SYS_PUBK_PQC_HASH]
+value = 0x1a6cbd111493feab159949c66bed4c0b74fad91e2e13fe0a9ae89acc95a1c1d
+
+[SIP_PUBK_PQC_HASH1]
+value = 0xec73ed8fe133bdbba08fb8580dab2cc30198e6921683fb0f54dc828c6cbefa7e
+
+[SEP_CHIPLET_ID]
+value = 0x31466e09b771ce8bcaa5520623d5c708a9aafb6b3eb0a01ddf5d5746d439ed80
+
+[SEP_SYS_ID]
+value = 0xc934476e508f61936865c1edeb87b78bfa570233e5cfbb0c1af2adddc292569f
+
+[SIGNATURE_REVOKE]
+value = 0xfd912de7ae
+
+[SPARE0]
+value = 0xa0f02ed2c783e00d314e0893d8a8ef97646d7515b8c0af4c92a790e1b2a07294
+
+[SPARE1]
+value = 0x4afad7f297284bb20118e43ec7e8317ec91c6a0f02d7af50080cf72be90806f7
+
+[SPARE4]
+value = 0x31f6272c0da621ca91d412c80f4dfcbd19eb93be44e89ad9be6fde86831a9c02
+
+[SPARE6]
+value = 0x81c2dbccdda8d308f834ad6500ed1246081f24aaed84a78230f8c3656d6416f9
+
+[VERIFIER_REVOKE]
+value = 0xbccb277193068628c4f9b8142c815c42
+
+[VERIFIER_VERSION]
+value = 0x3d9187e23ea4adb5

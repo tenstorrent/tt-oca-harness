@@ -30,8 +30,10 @@ The entry ``sep_efuse_shadow_preload_test_policy_locks`` preloads the image of
 the other lock bits. ``CHK-PRELOAD-POLICY-LOCKS`` reads each lock word: the policy lock bits
 are 0 and every other lock bit is as staged. The mix shows a swap of the two lock bits of
 each slot, a swap of two lock words, and a lock bit set because the other one of its slot is
-(``_check_lock_mix``). The leaf requires that evidence whenever the entry or the preload file
-names a policy lock bit.
+(``_check_lock_mix``). A lock bit staged at 0 cannot show a preload that clears it. Every
+graded word of the image is non-zero, so a word that is not loaded fails
+``CHK-PRELOAD-MAP``. The leaf requires the lock evidence whenever the entry or the preload
+file names a policy lock bit.
 """
 
 from __future__ import annotations
@@ -158,6 +160,17 @@ class sep_efuse_shadow_preload_test(sep_base_test):
             f"CHK-PRELOAD-MAP FAIL: the graded words of {path.name} equal the zero fill, so "
             "they cannot show the load"
         )
+        if policy_leg:
+            blank = [
+                f"0x{addr:08x}"
+                for n in seq.field_names
+                for addr, want in img.expected_field(n)
+                if not want
+            ]
+            assert not blank, (
+                f"test bug: {path.name} stages 0 at the graded words {blank}, so they cannot "
+                "show the load"
+            )
         await self.bring_up_no_cpu()
         self._check_bank_differs(img, seq.field_names, policy_leg)
         if policy_leg:
