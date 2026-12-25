@@ -343,9 +343,11 @@ block bit during its same-cycle trials (``INFO-RAS-PERIPH_BUS_ERR-RACE``) and
 the bits at 0 during the accesses to blocks outside the PERIPH_BUS_ERR_STATUS
 bits and from
 the SI (``INFO-RAS-PERIPH_BUS_ERR-HOLE``): no sentence states the field there.
-The csrng and edn bits are not compared on every clock: each is raised once, by
-CHK-PAST-EXT-WR, and graded at the status reads of that leg (CHK-RAS-PAST-EXT);
-their levels after each fault and clear and their high clocks are logged
+The csrng and edn bits are not compared on every clock: they are graded at the
+status reads of the CHK-PAST-EXT-WR leg only (CHK-RAS-PAST-EXT). The later
+faults of the clear-matrix, mask and re-trigger legs raise them again and are
+not graded on this tap. Their levels after each fault and clear of the
+CHK-PAST-EXT-WR leg and their high clocks over the run are logged
 (``INFO-RAS-PERIPH_BUS_ERR-CSRNG_EDN``). The delays from the fault access to
 the rise and from the clear pulse to the fall are logged as
 ``INFO-RAS-DMA_REG_BUS_ERR-DELAY`` and ``INFO-RAS-PERIPH_BUS_ERR-DELAY``.
