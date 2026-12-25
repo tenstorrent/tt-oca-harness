@@ -2698,7 +2698,7 @@ generates constrained-random eFuse contents from the test seed.
 [cols=",",options="header"]
 |===
 |Selector |Contents
-|`+sep_efuse_preload=<path>` |A specific fixed `.hex` / `.preload` image
+|`+sep_efuse_preload=<path>` |A specific fixed `.hex` / `.preload` image, or a `.toml` fuse configuration
 |`+sep_efuse_preload` (no path) |The committed default preload image (`tb/efuse_preloads/`)
 |(none) |A random image generated from the test seed
 |`+sep_efuse_hex=<path>` |Model-file override only; normal eFuse tests use the generated `out/sep_efuse.hex`. The two entries of `sep_efuse_shadow_preload_test` use it to give the OTP bank another image than the shadow preload

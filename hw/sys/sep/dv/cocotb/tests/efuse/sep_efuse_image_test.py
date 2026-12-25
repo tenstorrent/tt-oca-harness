@@ -56,8 +56,8 @@ CHK-SENSE-SHADOW, or on the first FAIL inside it. It owns
 sense-done) and ``sep_boot_milestone_cg.cp_sense_surface[status1_port1]``
 (SEP_FUSE_SENSE_STATUS read after sense-done). The sampler holds each read
 outcome as pending and samples it only when the pass label rises, which the
-leaf raises once the owning check has passed: a run whose check FAILs leaves
-both bins empty.
+leaf raises once the owning check has passed: a bin stays empty when its owning
+check FAILs.
 """
 
 from __future__ import annotations

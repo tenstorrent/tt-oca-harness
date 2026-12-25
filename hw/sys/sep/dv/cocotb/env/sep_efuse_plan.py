@@ -2712,6 +2712,8 @@ def _writable_mask(name: str, word: int) -> int:
 
 # Bits that otp_fuse_controller.adoc (Fuse Fields) names reserved inside an RDL field that
 # spans them: SIGNATURE_REVOKE bits [23:16] and [63:40], VERIFIER_REVOKE bits 0 and 64.
+# The reserved bits of PUBK_REVOKE and REQUIRED_ALGS stay in the cells: the RDL gives them
+# the write-one-to-set storage of the other bits of the word.
 _POLICY_SPEC_RESERVED: dict[str, int] = {
     "SIGNATURE_REVOKE": (0xFF << 16) | (((1 << 24) - 1) << 40),
     "VERIFIER_REVOKE": (1 << 0) | (1 << 64),
@@ -2719,8 +2721,8 @@ _POLICY_SPEC_RESERVED: dict[str, int] = {
 
 
 def _cell_mask(name: str) -> list[int]:
-    """Per word, the used bits that the RDL makes software-writable and the spec does not
-    name reserved."""
+    """Per word, the used bits that the RDL makes software-writable, without
+    ``_POLICY_SPEC_RESERVED``."""
     rsvd = _POLICY_SPEC_RESERVED.get(name, 0)
     return [
         u & _writable_mask(name, w) & ~(rsvd >> (WORD_BITS * w))
