@@ -31,7 +31,7 @@ before the deny-write controls, while no shadow write of the leaf has landed.
 CHK-JTAG-CONCURRENT grades the JTAG response SLVERR, the JTAG read data
 ``0xBADCAB1E`` and the frontdoor read data equal to the staged word, and logs the
 frontdoor response code; ``CTRL-JTAG-CONCURRENT-OVERLAP`` requires both AR handshakes
-before either read completes; ``OBS-EF-ARB-CONCURRENT`` logs the clock each read
+before either read completes; ``INFO-EF-ARB-CONCURRENT`` logs the clock each read
 completes on and the command count at the post-guard tap.
 
 Contract (``hw/sys/sep/doc/otp_fuse_controller.adoc``, section Shadow Register and
@@ -123,7 +123,7 @@ Mechanism and Token Submission):
   CTRL-JTAG-BP-HOLD  on the j_axi pins at least two reads and two writes of the
                     pipelines were outstanding together, and an R and a B response
                     waited on the held READY.
-  OBS-JTAG-BP-STALL  the cycles AWVALID, WVALID and ARVALID waited on a low READY in
+  INFO-JTAG-BP-STALL  the cycles AWVALID, WVALID and ARVALID waited on a low READY in
                     the two pipelines: AXI lets a slave accept or stall, so no stall
                     count is graded.
   CHK-EFUSE-JTAG-RDHOLD  after the backpressure leg, on a seeded stream of its own:
@@ -159,7 +159,7 @@ missing 0x2a fails CHK-JTAG-TOKEN); after a chiplet Match go, the end-of-leaf
 whose go is on the chiplet channel runs it too: the 0x15 of CHK-JTAG-TOKEN always
 follows a known 0x2a on the SIP channel.
 
-A match read of a channel with no go since power-on logs ``OBS-JTAG-MATCH-NOGO``.
+A match read of a channel with no go since power-on logs ``INFO-JTAG-MATCH-NOGO``.
 """
 
 from __future__ import annotations
@@ -791,7 +791,7 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         one channel in request order, IHI 0022 part B). ``CTRL-JTAG-BP-HOLD``: on the
         j_axi pins at least ``BP_MIN_DEPTH`` reads and ``BP_MIN_DEPTH`` writes were
         outstanding together, and an R and a B response waited on the held READY.
-        ``OBS-JTAG-BP-STALL`` logs the
+        ``INFO-JTAG-BP-STALL`` logs the
         cycles AWVALID, WVALID and ARVALID waited on a low READY: AXI lets a slave
         accept or stall, so the stall is not graded.
         """
@@ -874,7 +874,7 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
             want=f"0x{a['final']:08x}",
             b_hold=BP_HOLD,
         )
-        self.chk.obs(
+        self.chk.info(
             "JTAG-BP-STALL",
             state=self.state,
             ar_stall=rd.ar_stall_cycles,
@@ -1089,7 +1089,7 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
                     golden=f"0x{want:02x}",
                 )
             else:
-                self.chk.obs("JTAG-MATCH-NOGO", state=self.state, channel=ch, data=f"0x{code:02x}")
+                self.chk.info("JTAG-MATCH-NOGO", state=self.state, channel=ch, data=f"0x{code:02x}")
                 self._allow_resp(acc, resp)
 
     async def _status_clear_control(self, w: int) -> None:
@@ -1186,7 +1186,7 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         (``hw/sys/sep/doc/otp_fuse_controller.adoc:165-168``), and the
         frontdoor read returns the staged word, outside ``ignore_mask`` (the bit c when
         it shares the word). The frontdoor response code is logged in the same line.
-        ``OBS-EF-ARB-CONCURRENT`` logs the clock each read completes on and the command
+        ``INFO-EF-ARB-CONCURRENT`` logs the clock each read completes on and the command
         count at the post-guard tap: the specification does not state the arbitration of
         the two masters. ``CTRL-JTAG-CONCURRENT-OVERLAP`` requires that each read had
         its AR handshake (``s_axi_ar*``, ``j_axi_ar*``) no later than the clock the
@@ -1262,7 +1262,7 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
             staged=f"0x{staged:08x}",
             ignore=f"0x{ignore_mask:08x}",
         )
-        self.chk.obs(
+        self.chk.info(
             "EF-ARB-CONCURRENT",
             state=self.state,
             word=word,

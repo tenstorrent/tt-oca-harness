@@ -122,15 +122,16 @@ Checkers:
                         non-Class-1 word to a non-zero value that no Class-1
                         word holds.
 
-Logged, not graded: OBS-SCAN-SENSE-HOLD (``sep_fuse_sense_done_o``),
-OBS-SCAN-FEAT-HOLD (``FEAT_CTRL``, the DEMOTE state and lock bits and the
-``LC_STATE`` shadow word), OBS-SCAN-CLASS1-NAME (storage names that carry
+Logged, not graded: INFO-SCAN-SENSE-HOLD (``sep_fuse_sense_done_o``),
+INFO-SCAN-FEAT-HOLD (``FEAT_CTRL``, the DEMOTE state and lock bits and the
+``LC_STATE`` shadow word), INFO-SCAN-CLASS1-NAME (storage names that carry
 ``_n0_scan``, ``demote`` or ``sense_done``), OBS-SCAN-N0-COMPLETE (the Class-1
 shadow words whose value is not in ``shadow_efuse_values_n0_scan``; the
 specification does not state that every Class-1 word carries the name),
 OBS-SCAN-SHADOW-WR (a ``SIP_DIS``
-shadow write with ``test_en_i`` = 1 at strap 0, after the control write), OBS-SCAN-SECRET0 (per strap-0
-session, the samples on which the secret shadow outputs equal the staged words),
+shadow write with ``test_en_i`` = 1 at strap 0, after the control write),
+OBS-SCAN-SECRET0 (per strap-0 session, the samples on which the secret shadow
+outputs equal the staged words),
 INFO-SCAN-KM-COPY (the three Key Manager OTP copy signals through each session)
 and OBS-SCAN-SECDIS-GO (the match code and ``security_disable_o`` of the
 SEC_DIS go of CHK-SCAN-SECDIS-FREEZE). ``INFO-SCAN-FEAT-ORIENT`` prints the PROD profile words of DEMOTE
@@ -670,7 +671,7 @@ class sep_scan_mode_state_hold_test(sep_base_test):
         win = s["win"]
         done = [x["done"] for x in win]
         self.logger.info(
-            "OBS-SCAN-SENSE-HOLD: leg=%s strap=%d before=%s samples=%d ones=%d zeros=%d x=%d",
+            "INFO-SCAN-SENSE-HOLD: leg=%s strap=%d before=%s samples=%d ones=%d zeros=%d x=%d",
             leg,
             strap,
             base["done"],
@@ -683,7 +684,7 @@ class sep_scan_mode_state_hold_test(sep_base_test):
         moved = {k: sum(1 for x in win if x[k] != base[k]) for k in keys}
         feats = sorted({_hex(x["feat"], 16) for x in win})
         self.logger.info(
-            "OBS-SCAN-FEAT-HOLD: leg=%s strap=%d before feat=%s demote=%s/%s lock=%s/%s "
+            "INFO-SCAN-FEAT-HOLD: leg=%s strap=%d before feat=%s demote=%s/%s lock=%s/%s "
             "lc_state_word=%s; samples=%d moved %s; feat values %s",
             leg,
             strap,
@@ -738,9 +739,9 @@ class sep_scan_mode_state_hold_test(sep_base_test):
             if h is not None:
                 visit(h, f"u_dut.u_sep.u_sep_crypto.{inst}", 0)
         for p in sorted(set(found)):
-            self.logger.info("OBS-SCAN-CLASS1-NAME: %s", p)
+            self.logger.info("INFO-SCAN-CLASS1-NAME: %s", p)
         self.logger.info(
-            "OBS-SCAN-CLASS1-NAME: names=%d n0_scan=%d demote=%d sense_done=%d",
+            "INFO-SCAN-CLASS1-NAME: names=%d n0_scan=%d demote=%d sense_done=%d",
             len(set(found)),
             sum(1 for p in set(found) if "_n0_scan" in p.lower()),
             sum(1 for p in set(found) if "demote" in p.lower()),

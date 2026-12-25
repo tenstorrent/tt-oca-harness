@@ -71,7 +71,7 @@ Checkers:
                      it receive error responses
                      (hw/sys/sep/doc/memory_map.adoc:114-117). The text says
                      "error responses" without a code, so the leaf grades
-                     "not OKAY" and logs the codes (OBS-WALK-HIGH-RESP).
+                     "not OKAY" and logs the codes (INFO-WALK-HIGH-RESP).
                      GUARD-WALK-HIGH-REMAP: every probe address lies outside
                      the inbound remap window [SEP_GLOBAL_BASE_ADDR,
                      SEP_GLOBAL_BASE_ADDR + SEP_REGION_SIZE), read from the
@@ -411,8 +411,8 @@ class sep_fabric_inbound_filter_window_walk_test(sep_base_test):
             staged,
         )
         self.logger.info(
-            "OBS-WALK-HIGH-RESP: read codes=%s write codes=%s (memory_map.adoc states "
-            "error responses, no code)",
+            "INFO-WALK-HIGH-RESP: read codes=%s write codes=%s chk=CHK-WALK-HIGH "
+            "(memory_map.adoc states error responses, no code)",
             sorted(rd_codes),
             sorted(wr_codes),
         )

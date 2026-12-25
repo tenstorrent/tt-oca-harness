@@ -157,9 +157,9 @@ CHK-INVALID-TERM) record the preconditions of the hold cells.
 passes on the forced all-ones value.
 
 Log-only: every hold cell whose write a token gate or the terminal rule
-refuses (the CHK-GATE-* cells and CHK-INVALID-TERM): ``OBS-LC-UPPER``
+refuses (the CHK-GATE-* cells and CHK-INVALID-TERM): ``INFO-LC-UPPER``
 (LC_STATE[31:8] written, prior and read; no text states whether the refusal
-covers [31:8]) and ``OBS-LC-WR-REFUSED-RESP`` (the write response; no text
+covers [31:8]) and ``INFO-LC-WR-REFUSED-RESP`` (the write response; no text
 states the response of a refused write, so the scoreboard does not grade it).
 
 RANDCFG: the tokens and the LC_STATE[23:8] patterns come from the run seed
@@ -481,7 +481,7 @@ class sep_lcc_lc_state_transition_matrix_test(sep_base_test):
         byte-0 strobe low carries byte 0 of ``wdata`` on its unstrobed lane
         (``_write_strobed_out``) and expects the state before the write.
         ``grade=False`` keeps the reads, ``CTRL-LC-WR-LANDED``, CHK-LC-UPPER and
-        the OBS lines, and emits no other CHK line.
+        the INFO lines, and emits no other CHK line.
         """
         prev = self._cur
         # One [31:8] bit no earlier write or sense set: its readback shows that
@@ -513,7 +513,7 @@ class sep_lcc_lc_state_transition_matrix_test(sep_base_test):
 
         # A write that sets a lifecycle bit still 0 and leaves the state where it
         # was is one a token gate or the terminal rule refuses. No text states the
-        # response of a refused write, so it is logged (OBS-LC-WR-REFUSED-RESP).
+        # response of a refused write, so it is logged (INFO-LC-WR-REFUSED-RESP).
         refused = do_write and bool(wstrb & 1) and expected == prev and bool(wdata & 0xF & ~prev)
         seq = SepLcShadowWriteSeq(
             full_wdata,
@@ -534,7 +534,7 @@ class sep_lcc_lc_state_transition_matrix_test(sep_base_test):
             await self.start_seq(seq)
         if refused:
             self.logger.info(
-                "OBS-LC-WR-REFUSED-RESP tag=%s prev=%s wdata=0x%08x resp=%s",
+                "INFO-LC-WR-REFUSED-RESP tag=%s prev=%s wdata=0x%08x resp=%s",
                 tag,
                 lc_state_name(prev),
                 full_wdata,
@@ -609,7 +609,7 @@ class sep_lcc_lc_state_transition_matrix_test(sep_base_test):
         or_upper = self._upper | (written & LC_STATE_UPPER_MASK)
         if refused:
             self.logger.info(
-                "OBS-LC-UPPER LOG tag=%s wrote=0x%08x prior=0x%08x read=0x%08x "
+                "INFO-LC-UPPER LOG tag=%s wrote=0x%08x prior=0x%08x read=0x%08x "
                 "overwrite=%d or_merge=%d",
                 tag,
                 pattern,

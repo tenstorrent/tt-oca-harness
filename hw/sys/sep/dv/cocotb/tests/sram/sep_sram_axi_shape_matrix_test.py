@@ -87,7 +87,7 @@ Checkers:
                         0022, A7.2). Whether the word then holds the new data
                         depends on an exclusive monitor no SEP document
                         specifies; the readback is logged
-                        (OBS-SRAM-EXCL-FULL-DATA), not graded.
+                        (INFO-SRAM-EXCL-FULL-DATA), not graded.
   CHK-SRAM-EXCL-BURST   over 2 to 16 words written in full, one inbound INCR
                         write of 8-byte beats with AWLOCK = 1 and no exclusive
                         read before it, in two legs. ``mixed``: one drawn beat
@@ -1985,8 +1985,8 @@ class sep_sram_axi_shape_matrix_test(sep_base_test):
             # Whether the write lands depends on an exclusive monitor that no SEP
             # document specifies, so the data is logged and not graded.
             self.logger.info(
-                "OBS-SRAM-EXCL-FULL-DATA %s landed=%d unchanged=%d (open specification "
-                "question: does the SEP SRAM have an exclusive monitor?)",
+                "INFO-SRAM-EXCL-FULL-DATA %s landed=%d unchanged=%d (no SEP document "
+                "specifies an exclusive monitor)",
                 tag,
                 int(got == x["data"]),
                 int(got == x["pre"]),

@@ -121,7 +121,7 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     halfword store of all ones to bits 31:16, which strobes no
                     byte of bits 6:0, leaves them unchanged too (one more
                     CHK-SWRST-HOLD line, store=half); its response is logged
-                    (OBS-SWRST-HALF).
+                    (INFO-SWRST-HALF).
                     Both bits 63:32 stores log ``CTRL-SWRST-FILL``: on the s_axi
                     pins, one W beat with WSTRB 0xF0, the fill on bits 6:0 and
                     the store data on bits 63:32. The other stores with
@@ -289,7 +289,7 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     17 bits of ``KM_UNMAPPED_ALIAS`` select KMCSR ``VERSION``,
                     so a crossbar that drops the high bits answers OKAY there.
                     The loaded words are logged only
-                    (``OBS-KM-UNMAPPED-RDATA``). Control
+                    (``INFO-KM-UNMAPPED-RDATA``). Control
                     ``CTRL-KM-UNMAPPED-REACH``: the list completes with five
                     results, both addresses are outside every Key Manager CPU
                     map row, the low bits of ``KM_UNMAPPED_ALIAS`` fall in the
@@ -303,7 +303,7 @@ Environment choices (logged): the TRNG RREADY hold after the request
 and isolation are released together and states no order or cycle bound between
 the two edges, so CHK-ISO-REL and
 CHK-ISO-PAIR grade no bound on the skew and each sample logs its signed skew as
-``OBS-ISO-REL-SKEW``.
+``INFO-ISO-REL-SKEW``.
 
 Run mode: no_cpu (``lsu_stub_all_live``), ``+skip_fuse_sense``, with the Key
 Manager ROM image the open Key Manager tests stage (``km_rom``,
@@ -1283,7 +1283,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         64-bit read-back shows the same fields. A halfword store to bits 31:16
         strobes no byte of bits 6:0 either, so the read-back after it shows the
         same fields (CHK-SWRST-HOLD, store=half); its response, which no
-        document states, is logged (OBS-SWRST-HALF; CTRL-SWRST-HALF: it answers
+        document states, is logged (INFO-SWRST-HALF; CTRL-SWRST-HALF: it answers
         in the bounded wait). The leg writes the RDL reset value back and reads
         it with a 4-byte LSU-shaped read (CHK-SWRST-WORD).
         """
@@ -1305,8 +1305,8 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         self.logger.info("CTRL-SWRST-HALF LOG: halfword store at 0x%08x answered", SW + 2)
         rd = await self._lsu_acc(SepAxiOp.READ, SW, 8)
         self.logger.info(
-            "OBS-SWRST-HALF LOG: addr=0x%08x size=2 data=0xffff resp=%s readback_resp=%s "
-            "readback=0x%016x held_fields=0b%s",
+            "INFO-SWRST-HALF LOG: addr=0x%08x size=2 data=0xffff resp=%s readback_resp=%s "
+            "readback=0x%016x held_fields=0b%s chk=CHK-SWRST-HOLD",
             SW + 2,
             RESP_NAME.get(half.resp_code, half.resp_code),
             RESP_NAME.get(rd.resp_code, rd.resp_code),
@@ -1521,14 +1521,15 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         known = bool(clks) and None not in (rise, *clks)
         first, last = (min(clks), max(clks)) if known else ("na", "na")
         self.logger.info(
-            "OBS-ISO-REL-SKEW: dom=%s pass=%s rst_rise=%s ack_fall_first=%s ack_fall_last=%s "
-            "ack_fall_last-rst_rise=%s",
+            "INFO-ISO-REL-SKEW: dom=%s pass=%s rst_rise=%s ack_fall_first=%s ack_fall_last=%s "
+            "ack_fall_last-rst_rise=%s chk=%s",
             dom,
             name,
             rise,
             first,
             last,
             last - rise if known else "na",
+            "CHK-ISO-REL" if name == dom else "CHK-ISO-PAIR",
         )
 
     async def _wait_ip(self, i: int, level: int, what: str) -> None:
@@ -2916,7 +2917,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         )
         for k, a in enumerate(addrs):
             self.logger.info(
-                "OBS-KM-UNMAPPED-RDATA: load of 0x%08x returned 0x%08x", a, res[2 * k].value
+                "INFO-KM-UNMAPPED-RDATA: load of 0x%08x returned 0x%08x", a, res[2 * k].value
             )
         self._chk(
             "CHK-KM-UNMAPPED-RECOVER",

@@ -182,25 +182,25 @@ extent and in the reserved span, and the write response of the two read-only
 registers and of the ``LC_STATE`` write; CHK-WIN-DECODE and CHK-CSR-RW grade the
 effect of each access.
 
-Log-only: the response and data of a ``TOKEN_EOP`` read (``OBS-WIN-RESP LOG``),
+Log-only: the response and data of a ``TOKEN_EOP`` read (``INFO-WIN-RESP LOG``),
 ``EFUSE_READ_INTERFACE_READ_DATA`` (``OBS-CSR-DATA LOG``), the match registers (in
 the CHK-TOKEN-FAULT line), the response of the ``FEAT_CTRL`` write
-(``OBS-LCC-WR-RESP LOG``), the seven interface-control reset reads repeated with a
+(``INFO-LCC-WR-RESP LOG``), the seven interface-control reset reads repeated with a
 seeded AxPROT and AxCACHE (``OBS-EFUSE-AXATTR LOG``; AxLOCK, AxUSER and AxATOP keep
 the bench default), and, after the status write of step 19, a byte write, a halfword
 write and an unaligned halfword read on ``EFUSE_PROGRAM_ADDR`` and on one ``SYS_DIS``
-shadow word (``OBS-EFUSE-SUBWORD LOG``: response, data, the word before and after).
+shadow word (``INFO-EFUSE-SUBWORD LOG``: response, data, the word before and after).
 The outcome of the read the reset cut is logged (``INFO-WIN-CUT-READ LOG``). Before sense
 done the MAP-window sense gate is behind the lifecycle filter for JTAG, and the core is
 held in reset, so no initiator of this leaf reaches the sense gate before sense done
-(``OBS-WIN-PRESENSE-SENSE-GATE LOG``, once per graded pre-sense access).
+(``INFO-WIN-PRESENSE-SENSE-GATE LOG``, once per graded pre-sense access).
 No source states whether the target bit of a program cut by a cold reset is set in
-the fuse bank; each cut logs the bit after the next sense (``OBS-SHIM-CUT-BIT LOG``).
+the fuse bank; each cut logs the bit after the next sense (``INFO-SHIM-CUT-BIT LOG``).
 No eFuse document or SHIM RDL states the encoding of the SHIM write state on
 ``efuse_debug_bus_o`` (bits 11:8). The bench uses it to time each cut and logs, per
 cut, the sample before the ``rst_ni`` fall, the clocks to the fall and the sample
-with ``rst_ni`` low (``OBS-SHIM-CUT LOG``), and the number of write states sampled
-as cut targets (``OBS-SHIM-CUT-COUNT LOG``).
+with ``rst_ni`` low (``INFO-SHIM-CUT LOG``), and the number of write states sampled
+as cut targets (``INFO-SHIM-CUT-COUNT LOG``).
 The timeout write and readback is re-logged as ``INFO-CSR-RW LOG``; ``CHK-UNMAPPED-LIVE`` of
 ``sep_unmapped_access_policy_test`` grades it.
 The FCOV graded window is closed around these controls.
@@ -361,7 +361,7 @@ _SHIM_SALT = 0x5348_4D43
 # Write-state field of efuse_debug_bus_o (bits 11:8) and its codes, in the
 # declaration order of the reference SHIM write FSM. No eFuse document or SHIM RDL
 # states this encoding, so the codes only time the cut and the samples are logged
-# (OBS-SHIM-CUT, OBS-SHIM-CUT-COUNT); no graded value comes from them.
+# (INFO-SHIM-CUT, INFO-SHIM-CUT-COUNT); no graded value comes from them.
 _DBG_WR_LSB = 8
 _DBG_WR_MASK = 0xF
 _SHIM_WR_IDLE = 0
@@ -496,7 +496,7 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
             )
             after, _ok, _c = await self._rd(addr)
             self._log(
-                "OBS-EFUSE-SUBWORD",
+                "INFO-EFUSE-SUBWORD",
                 reg=reg,
                 op=kind,
                 addr=f"0x{addr + off:08x}",
@@ -512,7 +512,7 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
             lambda: self._axi(SepAxiOp.READ, addr + 1, length=2), beats=2
         )
         self._log(
-            "OBS-EFUSE-SUBWORD",
+            "INFO-EFUSE-SUBWORD",
             reg=reg,
             op="unaligned_half_rd",
             addr=f"0x{addr + 1:08x}",
@@ -706,7 +706,7 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
             )
         rdata, _ok, code = await self._unmapped(lambda: self._rd(TOKEN_EOP_ADDR, ungraded=True))
         self._log(
-            "OBS-WIN-RESP",
+            "INFO-WIN-RESP",
             win="tok_eop",
             addr=f"0x{TOKEN_EOP_ADDR:08x}",
             op="rd",
@@ -1113,7 +1113,7 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
             SepAxiOp.WRITE, _FEAT_CTRL, wr64, length=8, unverified_write=True
         )
         n1, tap_addr, tap_data = await self._lcc_tap()
-        self._log("OBS-LCC-WR-RESP", reg="FEAT_CTRL", resp=_RESP.get(seq.resp_code, seq.resp_code))
+        self._log("INFO-LCC-WR-RESP", reg="FEAT_CTRL", resp=_RESP.get(seq.resp_code, seq.resp_code))
         off_mask = (1 << len(dut.lcc_wr_addr_probe_o)) - 1
         count_delta = (n1 - n0) % (1 << len(dut.lcc_wr_count_probe_o))
         self.chk.ctrl(
@@ -1406,7 +1406,7 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         ``0xBADCAB1E`` for the read, ``sep_fuse_sense_done_o`` 0 at the response, and
         no shadow APB response tap sample with ``pready`` 1 from the issue to the
         response. Then CTRL-WIN-PRESENSE-TOKEN-PATH reads a token-block register over
-        JTAG, and OBS-WIN-PRESENSE-SENSE-GATE logs that the sense gate was not reached.
+        JTAG, and INFO-WIN-PRESENSE-SENSE-GATE logs that the sense gate was not reached.
         """
         dut = cocotb.top
         reach = {"n": 0, "pslverr": None}
@@ -1458,7 +1458,7 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
             data=f"0x{t_data & _WORD:08x}",
             sense_done_at_resp=t_sense,
         )
-        self.chk.obs(
+        self.chk.info(
             "WIN-PRESENSE-SENSE-GATE",
             part=part,
             word=idx,
@@ -1632,7 +1632,7 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
             done_seen=pg["done_seen"],
             busy_at_fall="none" if pg["busy"] is None else pg["busy"],
         )
-        self.chk.obs(
+        self.chk.info(
             "SHIM-CUT",
             state=state,
             bit=bit,
@@ -1696,7 +1696,7 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
             init_len_min=min(full) if full else "none",
             init_left=min(full) - sum(cut) if full else "none",
         )
-        self.chk.obs(
+        self.chk.info(
             "SHIM-CUT-COUNT",
             sampled=len(sampled),
             states=len(_SHIM_WR_CODE),
@@ -1722,7 +1722,7 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
                     got=f"0x{v & ~m:08x}",
                     exp=f"0x{exp:08x}",
                 )
-                self.chk.obs(
+                self.chk.info(
                     "SHIM-CUT-BIT",
                     state=state,
                     word=i,

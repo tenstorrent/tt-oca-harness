@@ -121,9 +121,9 @@ An epoch that finds the error still 1 or
 ``lcc_feat_ctrl_probe_o`` off the row of its walk first restores a clean start: a cold
 reset and, in the demoted walk, the demotion write again (``INFO-SIGINT-RESTORE``).
 ``CTRL-SIGINT-FRESH`` is the bench control of that start: the error at 0 and the probe at
-the row of the walk. Each DEMOTE write response is logged (``OBS-LCC-WR-RESP``), not
+the row of the walk. Each DEMOTE write response is logged (``INFO-LCC-WR-RESP``), not
 graded. In the read part of leg C the clocks
-from the inject fall to the filter error at 0 are logged (``OBS-JTAG-SIGINT-RELEASE``).
+from the inject fall to the filter error at 0 are logged (``INFO-JTAG-SIGINT-RELEASE``).
 """
 
 from __future__ import annotations
@@ -497,7 +497,7 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
         """64-bit write of ``written[r]`` to ``DEMOTE_<r>``; the response is logged only."""
         for r in (1, 2):
             resp = await self.fd.wr_graded_by_readback(DEMOTE_ADDR[r], written[r], length=8)
-            self.chk.obs("LCC-WR-RESP", reg=f"DEMOTE_{r}", wdata=f"0x{written[r]:016x}", resp=resp)
+            self.chk.info("LCC-WR-RESP", reg=f"DEMOTE_{r}", wdata=f"0x{written[r]:016x}", resp=resp)
 
     async def _set_demotion(self) -> dict:
         """Write the drawn demotion with one ``rsvd`` marker bit in each register."""
@@ -990,7 +990,7 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
         close_graded_window(self.logger)
         self._set_pin(dut, "jtag_filter_lc_sigint_inject_i", 0)
         released = await wait_bit(self, "jtag_filter_lc_sigint_err_probe_o", 0, SIGINT_BOUND)
-        self.chk.obs(
+        self.chk.info(
             "JTAG-SIGINT-RELEASE", release_clks=released if released is not None else "none"
         )
         await self._cold_reset()

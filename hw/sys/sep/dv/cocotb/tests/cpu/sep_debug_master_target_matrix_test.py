@@ -160,7 +160,7 @@ Checks:
                   Match Control Register, ``tdata2``, ``dcsr`` and ``dpc``
                   tables). Controls: CTRL-DBG-TRIG-PROG and
                   CTRL-DBG-TRIG-RESUME (the trigger cleared, the core resumes
-                  and retires). OBS-DBG-BRKPT logs ``ext_debug_bus_o[258]``;
+                  and retires). INFO-DBG-BRKPT logs ``ext_debug_bus_o[258]``;
                   no SEP document states that lane, so it is not graded.
   CHK-DMI-UNCORE: (entry C) with ``dmi_uncore_enable_i`` = 0,
                   ``dmi_uncore_en_o`` and ``dmi_uncore_wr_en_o`` are 0 on every
@@ -287,7 +287,7 @@ Checks:
                   (``hw/sys/sep/doc/fabric.adoc:172-175``); ``sberror`` is 0
                   and the LSU write answers OKAY, the responder code
                   (``hw/sys/sep/regs/include/sep_memory_map.rdl:50``, ADOPTER). The AWID
-                  of each on PR-EXT is logged on OBS-DBGID-EXT: no
+                  of each on PR-EXT is logged on INFO-DBGID-EXT: no
                   specification states it.
   CHK-DBGID-EXT-RD: (entry S, initiator-mix leg) with the bench responder set to
                   OKAY and a drawn reply word per read, a debug-master 64-bit
@@ -458,7 +458,7 @@ Checks:
                   each show one AR or AW at that word and one R or B beat on
                   PR-DBG-SB; the memory-map cell is stated at the SEP inbound AXI
                   port (``hw/sys/sep/doc/memory_map.adoc:71-74``),
-                  so OBS-DBG-SBA-CRYPTO-HOLE logs the code, the read lane and
+                  so INFO-DBG-SBA-CRYPTO-HOLE logs the code, the read lane and
                   ``sberror`` of the debug master.
   CHK-DBG-AXPROT: (entry S) every AR and AW of each debug-master instance on
                   PR-DBG-SB carries AxPROT 0b001
@@ -2254,7 +2254,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                 f"port_wstrb={_h(p_w[0].strb if p_w else None, 2)} {rsp_txt}",
             )
         self.logger.info(
-            "OBS-DBGID-EXT: port awid dbg=%s lsu=%s (no specification value)",
+            "INFO-DBGID-EXT: port awid dbg=%s lsu=%s (no specification value)",
             _h(ids["dbg"], 2),
             _h(ids["lsu"], 2),
         )
@@ -2604,7 +2604,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                 f"ABR_GLOBAL_INTR_EN=0x{ABR_GIE_RESET:08x} readback=0x{rb:08x}",
             )
         self.logger.info(
-            "OBS-DBG-ABR-ID: the debug-master ID on the ABR port has no tap; not graded"
+            "INFO-DBG-ABR-ID: the debug-master ID on the ABR port has no tap; not graded"
         )
 
     async def _nc_leg(self) -> None:
@@ -2729,7 +2729,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         each show one R or B beat on PR-DBG-SB with the memory-map code (the read
         also its word in the 32-bit lane) and ``sberror`` not 0. A read and a
         write of a drawn word of the Reserved row after OTBN each show one AR or
-        AW at that word and one R or B beat; OBS-DBG-SBA-CRYPTO-HOLE logs the
+        AW at that word and one R or B beat; INFO-DBG-SBA-CRYPTO-HOLE logs the
         code, lane and ``sberror``.
         """
         clk = cocotb.top.clk_i
@@ -2826,7 +2826,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                         f"a{d}={' '.join(_h(a, 8) for a in req) or '-'}",
                     )
                     self.logger.info(
-                        "OBS-DBG-SBA-CRYPTO-HOLE: dir=%s addr=0x%08x resp=%s lane=%s sberror=%d "
+                        "INFO-DBG-SBA-CRYPTO-HOLE: dir=%s addr=0x%08x resp=%s lane=%s sberror=%d "
                         "(memory_map.adoc states the cell at the SEP inbound AXI port only)",
                         d.upper(),
                         addr,
@@ -3598,7 +3598,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         (``allhalted`` and ``dcsr.cause`` 3 before the resume, ``tdata1`` and
         ``tdata2`` read back the trigger with ``hit`` 0) and CTRL-DBG-TRIG-RESUME (``tdata1``
         written 0 reads execute, store and load 0; after ``resumereq``
-        ``allresumeack`` reads 1 and a retirement follows). OBS-DBG-BRKPT logs the
+        ``allresumeack`` reads 1 and a retirement follows). INFO-DBG-BRKPT logs the
         high clocks, rises and falls of ``ext_debug_bus_o[258]``; no SEP
         document states that lane, so it is not graded.
         """
@@ -3672,7 +3672,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         await ClockCycles(cocotb.top.clk_i, SETTLE)
         brk["on"] = False
         self.logger.info(
-            "OBS-DBG-BRKPT: ext_debug_bus_o[%d] high_clk=%d rises=%d falls=%d over the "
+            "INFO-DBG-BRKPT: ext_debug_bus_o[%d] high_clk=%d rises=%d falls=%d over the "
             "trigger leg; not graded, no SEP document states the lane",
             BRKPT_BIT,
             brk["high"],

@@ -72,7 +72,7 @@ entry, ``ADMIT_ENTRY``, admits that master to every probed address; it is
 programmed from the CPU-LSU splice, which the filter does not see. On the
 CPU-LSU path only the cells whose spec text holds for every initiator are
 graded (``lsu_spec_source``); the leaf logs the other LSU cells as
-``OBS-UNMAPPED-LSU``.
+``INFO-UNMAPPED-LSU``.
 """
 
 from __future__ import annotations

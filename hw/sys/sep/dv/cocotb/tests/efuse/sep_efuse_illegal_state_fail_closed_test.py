@@ -34,9 +34,9 @@ value 0 (``efuse_interface_ctrl.rdl:97``).
 Logged, not graded: no authored text states the FSM encodings or the outputs
 of an interface after an illegal state. The withdrawal of the in-flight read
 command, the recovered state, the bank request after the release, and the
-done, busy and read-back data values are OBS lines (OBS-READ-SUPPRESS,
+done, busy and read-back data values are log lines (INFO-READ-SUPPRESS,
 OBS-READ-FAILCLOSED, OBS-PROGRAM-FAILCLOSED-STATUS), and so is the clock at
-which a new go clears the read error (OBS-READ-ERR-CLEAR-EDGE). The idle
+which a new go clears the read error (INFO-READ-ERR-CLEAR-EDGE). The idle
 program injection has no go pending, so its no-command term fails only if the
 illegal state itself issues a request; the error term carries that check.
 
@@ -176,7 +176,7 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
     async def _assert_read_alive(self, tag: str) -> None:
         """Positive control: a frontdoor OTP read presents a bank command.
 
-        Read on the same signal the OBS request terms log. Fuse sense does not
+        Read on the same signal the logged request terms use. Fuse sense does not
         drive this interface -- it serves the EFUSE_READ_CTRL frontdoor -- so
         only a real direct read is a control. After the injections it shows the
         read FSM still serves a new request.
@@ -290,7 +290,7 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         rd_data = await self._csr(SepAxiOp.READ, _READ_DATA)
         await self._csr(SepAxiOp.WRITE, _READ_CTRL, 0)
         self.logger.info(
-            "OBS-READ-ERR-CLEAR-EDGE err_after_cleanup=%d err_after_go=%d graded=0",
+            "INFO-READ-ERR-CLEAR-EDGE err_after_cleanup=%d err_after_go=%d graded=0",
             err_after_cleanup,
             err_after_go,
         )
@@ -616,7 +616,7 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
     async def _assert_request_held(self, which: str, bit_addr: int) -> int:
         """Control: measure how many cycles the bank request stays asserted.
 
-        OBS-READ-SUPPRESS logs whether the request drops while the illegal code
+        INFO-READ-SUPPRESS logs whether the request drops while the illegal code
         is held. That value means something only if a machine left alone keeps
         the request high across the same edge, so measure the hold first, on
         unforced outputs, and require it to outlast the one cycle the injection
@@ -723,7 +723,7 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         )
         if in_flight:
             self.logger.info(
-                "OBS-READ-SUPPRESS state=%#04x leg=%d req=%d graded=0", state, leg, req_held
+                "INFO-READ-SUPPRESS state=%#04x leg=%d req=%d graded=0", state, leg, req_held
             )
 
         # Release, then sample the interface on the following edge.

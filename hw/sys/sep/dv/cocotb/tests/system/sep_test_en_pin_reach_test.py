@@ -51,12 +51,12 @@ Checkers:
                     that holds 0 on both edges equals test_en_i after the 1 to
                     0 edge, so it fails the 0 to 1 edge only; the FAIL line
                     counts it in fail_pins and in stuck_0.
-  OBS-TEST-EN-DMA-SCANMODE  the Secure DMA ``scanmode_i`` value before the
+  INFO-TEST-EN-DMA-SCANMODE  the Secure DMA ``scanmode_i`` value before the
                     first edge and PIN_BOUND clk_i cycles after each edge.
-                    Open spec question: whether that input is in the
+                    No text states whether that input is in the
                     ``test_en_i`` contract (``port_table.adoc`` names the
                     clock-gater test enables and the VeeR ``scan_mode`` only)
-                    and its encoding.
+                    or its encoding.
   CHK-TEST-EN-CORE-SCAN-MODE  the VeeR core ``scan_mode`` input equals
                     test_en_i PIN_BOUND clk_i cycles after each edge. The line
                     also logs its value (0, 1 or X) before the first edge and
@@ -219,7 +219,7 @@ class sep_test_en_pin_reach_test(sep_base_test):
         for path, h in mubi:
             if h is None:
                 self.logger.info(
-                    "OBS-TEST-EN-DMA-SCANMODE: %s does not resolve on this build", path
+                    "INFO-TEST-EN-DMA-SCANMODE: %s does not resolve on this build", path
                 )
         mubi = [(path, h) for path, h in mubi if h is not None]
         in_inventory = {p.path for p in graded}
@@ -290,9 +290,9 @@ class sep_test_en_pin_reach_test(sep_base_test):
         )
         for path, _h in mubi:
             self.logger.info(
-                "OBS-TEST-EN-DMA-SCANMODE: %s test_en_i=0 base=%s test_en_i=1 at_bound=%s "
-                "test_en_i=0 at_bound=%s pin_bound=%d; open spec question: whether the Secure "
-                "DMA scan-mode input is in the test_en_i contract and its encoding "
+                "INFO-TEST-EN-DMA-SCANMODE: %s test_en_i=0 base=%s test_en_i=1 at_bound=%s "
+                "test_en_i=0 at_bound=%s pin_bound=%d; no text states whether the Secure "
+                "DMA scan-mode input is in the test_en_i contract or its encoding "
                 "(hw/sys/sep/doc/port_table.adoc names the clock-gater test enables and the "
                 "VeeR core scan_mode only)",
                 path,

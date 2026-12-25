@@ -252,7 +252,7 @@ unbacked rest of each page and are logged with the burst beats. The DMA, SPI hos
 and mailbox register paths are AXI-Lite (``hw/sys/sep/doc/dma.adoc:58-60``,
 ``hw/sys/sep/doc/assets/sep-local-fabric.svg`` description,
 ``hw/sys/sep/doc/mailbox.adoc:24``), which has no exclusive access (IHI 0022
-B1.1). OBS-ROW-REGPAGE-KEEP: for each write
+B1.1). INFO-ROW-REGPAGE-KEEP: for each write
 burst in the unbacked rest, the LSU snapshot of the stable registers of its page
 before and after the burst, and their difference, are logged, not graded.
 CHK-ROW-MBOX-UNLOCK: after the AxLOCK 1 accesses, two single-beat SI writes
@@ -293,7 +293,7 @@ its code is adopter-defined and logged (OBS-ROW-EXT-RESP).
 CHK-ROW-EXT-SHIM: drawn-attribute SI writes of the shim word's own value and SI
 reads of it never leave on the extension port, and the SI read and the LSU read
 after each access return the value the LSU read before them
-(``hw/sys/sep/doc/memory_map.adoc:164-170``); codes logged (OBS-ROW-EXT-SHIM-RESP).
+(``hw/sys/sep/doc/memory_map.adoc:164-170``); codes logged (INFO-ROW-EXT-SHIM-RESP).
 CTRL-ROW-EXT-ADDR29: the local crossbar's ext initiator sees AWADDR[29] set and
 then clear. CTRL-ROW-TGT-RAND: every access of the leg ran.
 
@@ -388,10 +388,10 @@ CTRL-ROW-EXT-LOCK: an SI exclusive read and write (AxLOCK 1), then a normal read
 and write (AxLOCK 0), to the extension port window: the SI handshake of each
 carried the issued address, AxID and AxLOCK, and each leaves on PR-EXT once at
 the issued address. PR-EXT carries no AxLOCK, so the lock bit is seen on the SI
-pins only. OBS-ROW-EXT-LOCK-RESP logs the initiator and port codes of each
+pins only. INFO-ROW-EXT-LOCK-RESP logs the initiator and port codes of each
 access: the codes are adopter-defined.
 
-OBS-ROW-SHIM-WRAP: an SI 2-beat WRAP write at the eFuse shim word, each beat the
+INFO-ROW-SHIM-WRAP: an SI 2-beat WRAP write at the eFuse shim word, each beat the
 LSU-read value of the word; the response code and the LSU read of the word after
 it are logged: no text states the response of a burst write to the shim.
 CTRL-ROW-SHIM-WRAP: the SI AW handshake carried the shim word, AxLEN 1 and
@@ -443,7 +443,7 @@ its ID (same-ID writes complete in order, IHI 0022 A6.2). CTRL-ROW-EFUSE-HOLD:
 all twenty writes were outstanding together on the SI pins and a write response
 waited on BREADY. INFO-ROW-HOLD logs the depth and the wait cycles.
 
-OBS-ROW-SHIM-LONG: an SI 128-beat 64-bit INCR write at the eFuse shim word,
+INFO-ROW-SHIM-LONG: an SI 128-beat 64-bit INCR write at the eFuse shim word,
 each 32-bit lane the LSU-read value of the word; the response code and the LSU
 read of the word after it are logged: the beats past the 4-byte shim window
 reach the adopter's shim, whose answer no text states. CTRL-ROW-SHIM-LONG: the
@@ -3287,7 +3287,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         accept single beats only and "the later beats of a burst to a register
         region may be answered with errors or reach other registers"
         (``hw/sys/sep/doc/memory_map.adoc:97-101``), so no beat value is graded.
-        OBS-ROW-REGPAGE-KEEP (write wholly in the unbacked rest): the LSU
+        INFO-ROW-REGPAGE-KEEP (write wholly in the unbacked rest): the LSU
         snapshot of the stable registers of the page before and after the burst.
         Only the SI master issues these bursts (``fabric.adoc:37-39``).
 
@@ -3388,7 +3388,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                 f"0x{w:08x}:0x{v:x}->0x{after[w]:x}" for w, v in before.items() if after[w] != v
             ]
             self.logger.info(
-                "OBS-ROW-REGPAGE-KEEP LOG: %s bresp=%s words_compared=%d changed=%d diff=%s "
+                "INFO-ROW-REGPAGE-KEEP LOG: %s bresp=%s words_compared=%d changed=%d diff=%s "
                 "graded=0",
                 tag,
                 _RN.get(s.resp_code),
@@ -3745,7 +3745,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         result; each SI read and the LSU read after it return the current value. The
         word values come from the reference SHIM register description
         (``efuse_shim_ctrl.rdl``), so they grade the bench SHIM model; the routing is
-        the DUT claim. The leg restores the word. OBS-ROW-EXT-SHIM-RESP logs the shim
+        the DUT claim. The leg restores the word. INFO-ROW-EXT-SHIM-RESP logs the shim
         codes."""
         r = self.attr_rng
         ext = EXT_BASE + AXI_PAGE + 4 * r.randrange((EXT_END + 1 - EXT_BASE - AXI_PAGE) // 4)
@@ -3822,7 +3822,9 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                 else:
                     self._fail("CHK-ROW-EXT-SHIM", line)
                 self.logger.info(
-                    "OBS-ROW-EXT-SHIM-RESP LOG: %s resp=%s graded=0", line, _RN.get(s.resp_code)
+                    "INFO-ROW-EXT-SHIM-RESP LOG: %s chk=CHK-ROW-EXT-SHIM resp=%s graded=0",
+                    line,
+                    _RN.get(s.resp_code),
                 )
                 self.page_counts["tgt_shim"] += 1
         await self._lsu_write_reg(SHIM_WORD, ref, "efuse_shim restore", lsu_shape=True)
@@ -4537,7 +4539,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         return wres, rres, rdata, ctrl
 
     async def _excl_ext(self, rng: SepSeededRng) -> None:
-        """CTRL-ROW-EXT-LOCK and OBS-ROW-EXT-LOCK-RESP: exclusive and normal reads and
+        """CTRL-ROW-EXT-LOCK and INFO-ROW-EXT-LOCK-RESP: exclusive and normal reads and
         writes to the extension port."""
         taps = start_taps("PR-EXT", "PR-EXT-RSP")
         req, rsp = taps["PR-EXT"], taps["PR-EXT-RSP"]
@@ -4576,14 +4578,14 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         finally:
             await stop_taps(taps)
         self.logger.info(
-            "OBS-ROW-EXT-LOCK-RESP LOG: addr=0x%08x axid=%d %s (adopter-defined)",
+            "INFO-ROW-EXT-LOCK-RESP LOG: addr=0x%08x axid=%d %s (adopter-defined)",
             EXT_PORT_ADDR,
             aid,
             " ".join(codes),
         )
 
     async def _shim_wrap(self, rng: SepSeededRng) -> None:
-        """OBS-ROW-SHIM-WRAP: a 2-beat WRAP write at the shim word, CTRL-ROW-SHIM-WRAP."""
+        """INFO-ROW-SHIM-WRAP: a 2-beat WRAP write at the shim word, CTRL-ROW-SHIM-WRAP."""
         _r, before = await self._lsu(SepAxiOp.READ, SHIM_WORD, lsu_shape=True)
         before &= 0xFFFF_FFFF
         hs = cocotb.start_soon(_capture_si("aw", ("addr", "len", "size", "burst")))
@@ -4608,7 +4610,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             f"seen=[{_attr_txt(seen)}] expect=addr 0x{SHIM_WORD:08x} len 1 size 2 burst WRAP",
         )
         self.logger.info(
-            "OBS-ROW-SHIM-WRAP LOG: addr=0x%08x beats=2 wdata=0x%08x,0x%08x bresp=%s "
+            "INFO-ROW-SHIM-WRAP LOG: addr=0x%08x beats=2 wdata=0x%08x,0x%08x bresp=%s "
             "lsu_before=0x%08x lsu_after=0x%08x (no specification value)",
             SHIM_WORD,
             before,
@@ -4854,7 +4856,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                 raise AssertionError(f"clean-up: 0x{a:08x} reads 0x{back & m:08x}, wrote 0x{b:08x}")
 
     async def _shim_long_write(self, rng: SepSeededRng) -> None:
-        """OBS-ROW-SHIM-LONG: a 128-beat 64-bit INCR write at the shim word, CTRL-ROW-SHIM-LONG."""
+        """INFO-ROW-SHIM-LONG: a 128-beat 64-bit INCR write at the shim word, CTRL-ROW-SHIM-LONG."""
         _r, before = await self._lsu(SepAxiOp.READ, SHIM_WORD, lsu_shape=True)
         before &= 0xFFFF_FFFF
         hs = cocotb.start_soon(_capture_si("aw", ("addr", "len", "size", "burst")))
@@ -4880,7 +4882,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             f"len {SHIM_LONG_BEATS - 1} size 3 burst INCR",
         )
         self.logger.info(
-            "OBS-ROW-SHIM-LONG LOG: addr=0x%08x beats=%d wdata=0x%08x bresp=%s "
+            "INFO-ROW-SHIM-LONG LOG: addr=0x%08x beats=%d wdata=0x%08x bresp=%s "
             "lsu_before=0x%08x lsu_after=0x%08x (adopter-defined)",
             SHIM_WORD,
             SHIM_LONG_BEATS,
@@ -4930,7 +4932,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
                 ("pool", POOL_BASE),
             ):
                 await self._tgt_bursts(key, page + UNBACKED_OFF, vecs)
-            # The shim takes read bursts here. Its one burst write is the OBS WRAP
+            # The shim takes read bursts here. Its one burst write is the INFO WRAP
             # write of _shim_wrap, which rewrites the current word value: the
             # offset of beat 2 is not defined by efuse_shim_ctrl.rdl, so nothing
             # is graded on it.

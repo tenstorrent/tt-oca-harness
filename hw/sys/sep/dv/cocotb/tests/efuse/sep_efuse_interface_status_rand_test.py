@@ -165,7 +165,7 @@ Checkers:
                    block, answers OKAY with ``sep_fuse_sense_done_o`` 0, so the JTAG
                    port is live and the refusal is the allow-list of the filter, not a
                    port that refuses every access before sense done.
-  OBS-IF-PRESENSE-SENSE-GATE  in the pre-sense case and in each JTAG leg: before
+  INFO-IF-PRESENSE-SENSE-GATE  in the pre-sense case and in each JTAG leg: before
                    sense done the sense gate of the program controls and of the MAP
                    window is behind the lifecycle filter for JTAG, and the core is held
                    in reset, so no initiator of this leaf reaches it before sense done.
@@ -184,7 +184,9 @@ to the pass label (``set_ef_hold_pass``) after every check of the step passed. A
 event outside a graded step is dropped.
 
 Log-only: the flags of the pre-sense and both-enables cases
-(``OBS-IF-STATUS-FLAGS``), the data of the lock-blocked read, the status flags, ``program_done``, ``program_status``
+(``INFO-IF-STATUS-FLAGS``; CHK-IF-PRESENSE-LC-DENY grades the refusal of the pre-sense
+go and CHK-IF-CMD the withheld read of the both-enables case), the data of the
+lock-blocked read, the status flags, ``program_done``, ``program_status``
 and bank diff of the in-range program after the out-of-range programs
 (``INFO-IF-OOR-PROG-TWIN``), and, after the lock-program case, a read held by
 ``program_enable`` with ``program_enable`` cleared first: the READ commands at
@@ -495,7 +497,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         )
 
     def _sense_gate_obs(self, case: str) -> None:
-        self.chk.obs(
+        self.chk.info(
             "IF-PRESENSE-SENSE-GATE",
             case=case,
             note="before sense done the sense gate is behind the lifecycle filter for "
@@ -790,11 +792,12 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         unchanged, rb = await self._presense_unchanged(addr_word, go)
         self._sense_gate_obs("pre_sense")
         f = await self._flags()
-        self.chk.obs(
+        self.chk.info(
             "IF-STATUS-FLAGS",
             case="pre_sense",
             addr=bit,
             go_resp=RESP_NAME.get(go_resp, go_resp),
+            chk="CHK-IF-PRESENSE-LC-DENY",
             status=self._s4(f),
             pg_done=f["pg_done"],
             pg_busy=f["pg_busy"],
@@ -1353,7 +1356,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
             done_status_after=post_ds,
         )
         landed = self._landed("both_enables", "EFUSE_PROGRAM_CTRL", pg_go, pg) and landed
-        self.chk.obs(
+        self.chk.info(
             "IF-STATUS-FLAGS",
             case="both_enables",
             addr=bit,

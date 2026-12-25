@@ -274,7 +274,7 @@ if any failed:
 ``INFO-RAS-<FIELD>-DELAY`` logs the clocks from the opening mark to the first
 rise, and the pulse count: not graded; no open specification question.
 
-Logged, not graded: ``OBS-RAS-DMA_ALERT-INTEG-FALL`` (the fall after the
+Logged, not graded: ``INFO-RAS-DMA_ALERT-INTEG-FALL`` (the fall after the
 pair release; no text states the fall delay), the rise delay after the first
 forced clock on the CHK-RAS-DMA_ALERT-MODE2 line (no text states it) and
 ``INFO-RAS-CRYPTO_ALERT-MODE2`` (no crypto alert pair force in this leaf, so
@@ -1981,7 +1981,7 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
             falls_before_release=drop[:4] or "none",
         )
         after = self.wr.fall_clks_since(m1, f)
-        self.ras_chk.obs(
+        self.ras_chk.info(
             "RAS-DMA_ALERT-INTEG-FALL", release_to_fall_clk=after[0] - m1.clk if after else "none"
         )
 
@@ -2038,7 +2038,7 @@ class sep_pic_pending_map_walk_rand_test(sep_base_test):
         )
 
     def _chk_ras(self) -> None:
-        """The CHK-RAS-<FIELD>-<HALF> checks of ``RAS_HALVES``, then the INFO-RAS and OBS-RAS lines.
+        """The CHK-RAS-<FIELD>-<HALF> checks of ``RAS_HALVES``, then the INFO-RAS lines.
 
         Each IDLE half covers every window of the leaf in which the cited text
         sends nothing on that field: the DMA alert is source 12 and no crypto

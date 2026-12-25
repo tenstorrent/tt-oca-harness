@@ -133,11 +133,11 @@ their own; the byte-lane placement is graded only by CHK-KMAC-NARROW-WRITE.
 Observations: ``INFO-KMAC-DONE-FALL`` logs vector bit 20 after the write-one
 clear; no text states the clock at which the line falls.
 ``INFO-KMAC-FIFO-DONE`` logs the whole ``STATUS`` word of the graded read.
-``OBS-KMAC-REGWEN-GATED-ERR`` logs ``INTR_STATE.kmac_err`` and ``ERR_CODE``
+``INFO-KMAC-REGWEN-GATED-ERR`` logs ``INTR_STATE.kmac_err`` and ``ERR_CODE``
 after the gated writes. The ``PREFIX`` text (registers.md lines 722-725) says
 that while the engine hashes it discards attempts to update "the secret keys"
-and reports an error, and states no code. Not graded: whether that error applies
-to a gated ``PREFIX`` write is open against the DUT. ``INFO-KMAC-REGWEN-GATED-RSVD`` logs the
+and reports an error, and states no code. Not graded: no text states whether that
+error applies to a gated ``PREFIX`` write. ``INFO-KMAC-REGWEN-GATED-RSVD`` logs the
 ENTROPY_PERIOD reserved bits, which have no stated value.
 ``INFO-KMAC-REGWEN-SQUEEZE`` logs ``CFG_REGWEN`` in squeeze and at idle after
 ``CMD.done`` of each cell, and ``regwen_return_clk``: the clocks from the
@@ -1194,7 +1194,7 @@ class sep_kmac_stream_cfg_rand_test(sep_base_test):
             expected=f"0x{p_pre:08x}",
             wr_resp=p_resp,
         )
-        self.chk.obs(
+        self.chk.info(
             "KMAC-REGWEN-GATED-ERR",
             **tag,
             kmac_err=_bits(intr, _KMAC_ERR),
