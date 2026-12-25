@@ -210,9 +210,10 @@ lie in the Reserved row above the ABR page; then the leaf logs graded=0 and no
 PASS. In the TRNG window CHK-CI-NARROW-TRNG grades the code, and
 INFO-CI-NARROW-TRNG logs the read lanes, which no text states for a narrow
 access.
-CTRL-CI-NARROW-ISSUE: each of these requests shows its byte or halfword AxSIZE
-and AxLEN 0 on the AW or AR handshake of the m_axi pins, and the inverted byte
-changes a read-write bit of the armed register if it stores.
+CTRL-CI-NARROW-ISSUE: each of these requests, and each read of CHK-CI-NARROW-LIVE,
+shows its byte address, its AxSIZE and AxLEN 0 on the AW or AR handshake of the
+m_axi pins, and the inverted byte changes a read-write bit of the armed register
+if it stores.
 
 CHK-CI-NARROW-LIVE: byte (offsets 1 and 3) and halfword (offset 2) reads of a live
 register of OTBN, AES, HMAC, KMAC and ABR answer OKAY ("A narrow read inside a
@@ -234,7 +235,15 @@ write of 0 there is seen). A full-lane write of 0 (AxSIZE 2; ``INTR_ENABLE``
 has address bit [2] set, so WSTRB ``0xF0``) answers OKAY and clears every
 read-write bit (CHK-CI-WSTRB-FULL), so the port is shown to forward a write. A
 byte write of 0 to each of lanes 0, 1, 2 and 3 and a halfword write of 0 to
-lanes 2-3 each answer SLVERR and leave every read-write bit set (CHK-CI-WSTRB).
+lanes 2-3 each answer SLVERR and leave every read-write bit set, and the adapter's
+AXI-Lite-32 request (``drbg_csrng_fwd_o``, ``drbg_edn_fwd_o``) stays low and known on
+every cycle of the access (CHK-CI-WSTRB). The code and the read-back alone show a
+forwarded write on lane 0 only: the register block itself refuses a write that misses
+byte 0 (``sep_cpu_ctrl.rdl:411-414``). CTRL-CI-WSTRB also requires, for each write, its
+address and AxSIZE at the m_axi AW handshake, its lane strobe at the m_axi W
+handshake, and the AW and W handshakes at the adapter input
+(``drbg_csrng_axil_chan_o``, ``drbg_edn_axil_chan_o``); after CHK-CI-WSTRB-FULL, the
+full-lane write must have raised the forward probe.
 INFO-CI-WSTRB logs the strobed lanes. The register then gets its snapshot value
 back.
 
@@ -266,9 +275,9 @@ access, so a register access answers OKAY, never EXOKAY, and each register write
 lands, the AES pair as one (read back, OKAY, under the field mask); a TRNG
 access answers DECERR and the read word ``0xBADCAB1E``. The registers then get
 their snapshot values back.
-CTRL-CI-ATTR-ISSUE: each of these requests shows its AxSIZE, AxLEN 0 and its
-step's AxLOCK, AxCACHE, AxQOS, AxREGION and AxPROT on the AW or AR handshake of
-the m_axi pins.
+CTRL-CI-ATTR-ISSUE: each of these requests shows its byte address, its AxSIZE,
+AxLEN 0 and its step's AxLOCK, AxCACHE, AxQOS, AxREGION and AxPROT on the AW or AR
+handshake of the m_axi pins.
 
 CHK-CI-WIDE-NONMOD: a 64-bit single beat (AxSIZE 3, AxLEN 0) with AxCACHE 0,
 which is not modifiable, reaches each 32-bit register block behind a 64-to-32
@@ -290,7 +299,7 @@ read-write mask; after the LSU writes two other drawn words, a read answers OKAY
 with them in their halves. Each drawn word differs, under the read-write mask,
 from the value its register held and from the other word of the pair, so a
 dropped half, a stale half or a swapped half fails. The pair is restored.
-CTRL-CI-WIDE-ISSUE: each of these requests shows AxSIZE 3, AxLEN 0,
+CTRL-CI-WIDE-ISSUE: each of these requests shows its byte address, AxSIZE 3, AxLEN 0,
 AxCACHE 0 and AxPROT 0b010 on the AW or AR handshake of the m_axi pins. CTRL-CI-WIDE-LSU:
 every LSU read of the leg answers OKAY, the LSU loads read back, and each pair
 admits two distinguishable drawn words; a miss fails the leaf (CTRL-MISSING).
@@ -380,9 +389,19 @@ from env.sep_fabric_common import SEP_SOURCE_ID, lsu_attrs
 from env.sep_fabric_tap import start_taps, stop_taps
 from env.sep_fcov_gate import close_graded_window, open_graded_window, set_row_pass
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import axi_lane_strobe
 from sep_base_test import sep_base_test
 from sep_reg_meta import AES, RegBlock, ot_reg_offsets, register_fields, sym
-from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
+from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, take_handshake
+from seq_lib.sep_drbg_adapter_port_seq import AW_VALID, W_VALID
+from seq_lib.sep_drbg_adapter_refusal_seq import (
+    DUT_LANES,
+    FWD_WRITE,
+    POST_RESP_CYCLES,
+    FwdWatch,
+    PortWatch,
+    _capture_w,
+)
 from seq_lib.sep_fabric_deadspace_seq import (
     AES_STATUS_ADDR,
     BURST_BEATS,
@@ -1300,15 +1319,15 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         return exp.resp, data
 
     def _ci_issue_ctl(self, ctl: str, what: str, results: list) -> None:
-        """Each m_axi request reached the pins with its requested size and attributes."""
+        """Each m_axi request reached the pins with its requested address, size and attributes."""
         fails = [f for r in results if (f := r.issue_fail())]
         for line in fails:
             self.logger.error("%s FAIL: CTRL-MISSING %s", ctl, line)
         if fails:
             raise AssertionError(f"{ctl} FAIL: {len(fails)} {what} request(s) off the pins")
         self.logger.info(
-            "%s PASS: %s %d request(s) carried the requested size and attributes on the "
-            "AW/AR handshake: %s",
+            "%s PASS: %s %d request(s) carried the requested address, size and attributes on "
+            "the AW/AR handshake: %s",
             ctl,
             what,
             len(results),
@@ -1580,6 +1599,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
             label="hmac-msg-fifo",
         )
         live.append(await bus.issue(req))
+        self._ci_issue_ctl("CTRL-CI-NARROW-ISSUE", "live", live)
         for r in live:
             chk = {"csrng": "CHK-REFUSE-DUT-READ", "edn": "CHK-REFUSE-DUT-READ"}.get(r.req.label)
             if r.req.label in _CI_LIVE_GRADED:
@@ -1667,6 +1687,37 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                 raise AssertionError(msg)
             self.logger.info("CTRL-CI-WSTRB seen: %s primed 0x%08x before %s", name, primed, shape)
 
+        async def watched_write(name: str, req: CiReq) -> tuple:
+            """One write with the adapter probes sampled on each cycle of the access."""
+            lane_probe = next(d for d in DUT_LANES if d.name == name)
+            fwd = FwdWatch(lane_probe.fwd_signal).start()
+            port = PortWatch(lane_probe.port_signal).start()
+            w_task = cocotb.start_soon(_capture_w("m_axi"))
+            res = await bus.issue(req)
+            fwd = await fwd.stop()
+            port = port.halt()
+            wstrb = take_handshake(w_task)
+            self._ci_issue_ctl("CTRL-CI-WSTRB", req.label, [res])
+            want = axi_lane_strobe(req.addr, req.nbytes)
+            line = (
+                f"{req.fmt()} m_axi WSTRB={wstrb if wstrb is None else hex(wstrb)} "
+                f"expected 0x{want:02x}; drbg_{name}_axil_chan_o {port.describe()}, expected AW "
+                f"and W; drbg_{name}_fwd_o {fwd.describe()}"
+            )
+            # The watches sample POST_RESP_CYCLES after the response, so a larger count
+            # shows samples during the access.
+            if (
+                wstrb != want
+                or port.bits & (AW_VALID | W_VALID) != AW_VALID | W_VALID
+                or port.unknown
+                or min(fwd.cycles, port.cycles) <= POST_RESP_CYCLES
+            ):
+                msg = f"CTRL-CI-WSTRB FAIL: CTRL-MISSING {line}"
+                self.logger.error(msg)
+                raise AssertionError(msg)
+            self.logger.info("CTRL-CI-WSTRB seen: %s", line)
+            return res, fwd
+
         for name, ip in _CI_INTR_ENABLE.items():
             addr = cfg.windows[name].base + dict(ot_reg_offsets(ip))["INTR_ENABLE"]
             mask = word_rw_mask(addr)
@@ -1676,7 +1727,9 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                 self.logger.error(msg)
                 raise AssertionError(msg)
             await prime(name, addr, mask, "the full-lane write")
-            res = await bus.issue(CiReq("w", addr, 2, 0, 0, None, None, f"{name}-intr-enable-full"))
+            res, fwd = await watched_write(
+                name, CiReq("w", addr, 2, 0, 0, None, None, f"{name}-intr-enable-full")
+            )
             rresp, got, rto = await dead._access(SepAxiOp.READ, addr)
             self._grade(
                 not res.timed_out
@@ -1690,11 +1743,20 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                 "expected 0x00000000",
                 False,
             )
+            live = (
+                f"{name} full-lane write drbg_{name}_fwd_o {fwd.describe()}, "
+                f"expected 0b{FWD_WRITE:02b}, 0 X/Z"
+            )
+            if fwd.bits != FWD_WRITE or fwd.unknown:
+                msg = f"CTRL-CI-WSTRB FAIL: CTRL-MISSING {live}"
+                self.logger.error(msg)
+                raise AssertionError(msg)
+            self.logger.info("CTRL-CI-WSTRB seen: %s", live)
             for size, off in _CI_WSTRB_SHAPES:
                 await prime(name, addr, mask, f"size={size} off={off}")
                 strobed = ((1 << (8 << size)) - 1) << (8 * off)
-                res = await bus.issue(
-                    CiReq("w", addr + off, size, 0, 0, None, None, f"{name}-intr-enable")
+                res, fwd = await watched_write(
+                    name, CiReq("w", addr + off, size, 0, 0, None, None, f"{name}-intr-enable")
                 )
                 rresp, got, rto = await dead._access(SepAxiOp.READ, addr)
                 self.logger.info(
@@ -1707,9 +1769,12 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                     and res.resp == RESP_SLVERR
                     and not rto
                     and rresp == RESP_OKAY
-                    and got & mask == mask,
+                    and got & mask == mask
+                    and fwd.bits == 0
+                    and fwd.unknown == 0,
                     "CHK-CI-WSTRB",
-                    f"{res.fmt()} expected SLVERR; read-back 0x{got:08x} resp={rresp}: "
+                    f"{res.fmt()} expected SLVERR; drbg_{name}_fwd_o {fwd.describe()} "
+                    f"expected 0b00, 0 X/Z; read-back 0x{got:08x} resp={rresp}: "
                     f"read-write bits 0x{got & mask:08x} expected 0x{mask:08x}",
                     False,
                 )

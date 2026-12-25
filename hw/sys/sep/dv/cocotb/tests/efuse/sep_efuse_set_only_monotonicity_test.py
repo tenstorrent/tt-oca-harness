@@ -33,7 +33,10 @@ Write responses. A write that a lock blocks completes with SLVERR
 (``otp_fuse_controller.adoc:117-120``), a lock slot has only a write-lock and a
 read-lock bit (``:114``), and the LOCK registers have no lock slot (``:125``).
 Every row here has its locks clear with ``SECURE_TM`` 0, so each write is an
-allowed access and answers OKAY, also when it drives 0 over a set bit. The raw
+allowed access and answers OKAY, also when it drives 0 over a set bit (AMBA AXI IHI
+0022 Issue E, A3.4.4: OKAY is the response of a normal access that succeeds, and EXOKAY
+answers only an exclusive access; the port is AXI, ``otp_fuse_controller.adoc:530-532``).
+The raw
 code of each write of 0 is graded by ``CHK-SETONLY-CLEAR-RESP`` and that of each
 set write, held write and mixed write by ``CHK-SETONLY-SET-RESP``, on the set-only
 rows and the ``LOCK`` cells; EXOKAY fails. A write that gets no B response fails the leaf

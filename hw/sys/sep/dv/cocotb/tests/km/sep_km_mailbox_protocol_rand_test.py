@@ -49,8 +49,9 @@ Checkers:
   CHK-FILL     16 seeded writes fill inbound; STATUS depth/full/empty and
                IRQ_STATUS.inbound_write_space_avail track the golden
   CHK-OVR      a 17th write -> SLVERR, inbound_overflow latches, depth stays 16
-  CHK-OVR-RESP SEP_CTRL.inbound_overflow_resp turns the next overrun into
-               OKAY; the sticky bit stays; depth stays 16
+  CHK-OVR-RESP with inbound_overflow cleared, SEP_CTRL.inbound_overflow_resp
+               turns the next overrun into OKAY; it sets the sticky bit again;
+               depth stays 16
   CHK-OVR-HEAD the head word of the inbound FIFO (KM-INFIFO tap) is the first
                fill word, separator 0, after the fill and after each of the two
                overruns: an overrun that writes into the full FIFO at the read
@@ -135,6 +136,9 @@ Checkers:
                SEP_STATUS and SEP_IRQ_STATUS stay at the empty golden
                (km_mailbox_sep.rdl SEP_WRITE_DATA: a write with some strobes
                set pushes nothing and returns SLVERR)
+  CTRL-MBX-WSTRB-PINS each partial write of CHK-MBX-WSTRB and CHK-MBX-SUBWORD
+               shows its byte address on s_axi AWADDR and one W beat with the
+               strobes of its bytes only
   CHK-MBX-SUBWORD      with both FIFOs empty, a byte write at SEP_WRITE_DATA+1 and
                        +3 and a halfword write at +2 each answer SLVERR and
                        push no word: STATUS and IRQ_STATUS stay at the empty
@@ -817,6 +821,10 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             KM_MBOX_DEPTH,
         )
 
+        await self.mb.write_status(1 << KM_STATUS_INBOUND_OVERFLOW)
+        await self.mb.write_irq_status(1 << KM_IRQ_INBOUND_OVERFLOW)
+        await self._expect_status("CHK-OVR-RESP FAIL (cleared)", inbound_depth=KM_MBOX_DEPTH)
+        await self._expect_irq("CHK-OVR-RESP FAIL (cleared)", inbound_depth=KM_MBOX_DEPTH)
         await self.mb.write_ctrl(1 << KM_CTRL_INBOUND_OVERFLOW_RESP)
         resp = await self.mb.write_data_raw(cfg.overflow_word)
         assert resp == RESP_OKAY, (
@@ -826,7 +834,8 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
         await self._expect_irq("CHK-OVR-RESP", inbound_depth=KM_MBOX_DEPTH, inbound_overflow=1)
         head["okay"] = self.rd_known(cocotb.top.km_infifo_head_o)
         self.logger.info(
-            "CHK-OVR-RESP PASS: resp-mode=OKAY on the next overrun; depth still %d",
+            "CHK-OVR-RESP PASS: resp-mode=OKAY on the next overrun; cleared sticky bit set again; "
+            "depth still %d",
             KM_MBOX_DEPTH,
         )
         await self.mb.write_ctrl(0)
@@ -1319,10 +1328,32 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
         )
         self.logger.info("INFO-MBX-RDATA-WR resp=%d", resp)
 
+    async def _partial_write(self, off: int, nbytes: int, data: int) -> int:
+        """One ``nbytes`` write at SEP_WRITE_DATA + ``off``; CTRL-MBX-WSTRB-PINS grades its
+        AWADDR and its one W beat on the s_axi pins. Returns the response."""
+        obs = {"aw": None, "w": None, "beats": []}
+        watch = cocotb.start_soon(self._watch_fill_beat(obs))
+        try:
+            resp, _ = await self.bp.ungraded(KM_MBOX_WRITE_DATA + off, nbytes, data)
+        finally:
+            watch.kill()
+        addr = self.mb.base + KM_MBOX_WRITE_DATA + off
+        strb = ((1 << nbytes) - 1) << (addr % _S_AXI_BYTES)
+        seen = [b for b, _ in obs["beats"]]
+        ok = obs.get("awaddr") == addr and seen == [strb]
+        line = (
+            f"CTRL-MBX-WSTRB-PINS {'PASS' if ok else 'FAIL'}: {nbytes}-byte write at "
+            f"SEP_WRITE_DATA+{off}: s_axi AWADDR={obs.get('awaddr', 0):#010x} (want {addr:#010x}), "
+            f"W beats WSTRB={[hex(b) for b in seen]} (want [{strb:#x}])"
+        )
+        assert ok, line
+        self.logger.info("%s", line)
+        return resp
+
     async def _chk_wstrb(self) -> None:
         # Pre-state from _chk_rdata_wr: both FIFOs empty, both stickies clear.
         for nbytes in (1, 2, 3):
-            resp, _ = await self.bp.ungraded(KM_MBOX_WRITE_DATA, nbytes, 0x5A5A)
+            resp = await self._partial_write(0, nbytes, 0x5A5A)
             assert resp == RESP_SLVERR, (
                 f"CHK-MBX-WSTRB FAIL: {nbytes}-byte write at SEP_WRITE_DATA answered "
                 f"resp={resp}, expected SLVERR"
@@ -1351,7 +1382,10 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
         for (reg, off, nbytes, is_wr), val in zip(_SUBWORD, cfg.subword, strict=True):
             mon.arm_expected_decerr(1)
             data = val & ((1 << (8 * nbytes)) - 1) if is_wr else None
-            resp, rdata = await self.bp.ungraded(reg + off, nbytes, data)
+            if is_wr:
+                resp, rdata = await self._partial_write(off, nbytes, data), 0
+            else:
+                resp, rdata = await self.bp.ungraded(reg + off, nbytes)
             if resp != RESP_DECERR:
                 mon.release_expected_decerr(1)
             status = await self.mb.read_status()
@@ -1406,8 +1440,8 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
     async def _watch_fill_beat(self, obs: dict) -> None:
         """Sample the s_axi pins until killed.
 
-        Records the first cycle AWVALID and WVALID are high and every W
-        handshake as (WSTRB, WDATA).
+        Records the first cycle AWVALID and WVALID are high, AWADDR in the first of
+        them, and every W handshake as (WSTRB, WDATA).
         """
         dut = cocotb.top
         cycle = 0
@@ -1416,6 +1450,7 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             cycle += 1
             if obs["aw"] is None and dut.s_axi_awvalid.value == 1:
                 obs["aw"] = cycle
+                obs["awaddr"] = self.rd(dut.s_axi_awaddr)
             if dut.s_axi_wvalid.value == 1:
                 if obs["w"] is None:
                     obs["w"] = cycle

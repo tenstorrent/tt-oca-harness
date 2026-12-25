@@ -303,8 +303,9 @@ reset. ``ext_boot_seq_done_i`` rises ``d``
 to the last term of the CPU reset release. TRST stays low through the first
 cold reset and rises after it with TCK, TMS and TDI idle, so the second and
 third cold resets run with no ``jtag_trst_ni`` pulse and no TCK edge, and grade
-the TDR default that the TAP reset of the cold reset gives (cpu.adoc Reset
-Vector: a SEP cold reset resets the TAP and the TDR). From step 7 the TAP is driven
+the start with the TDR at its default. CHK-RSTVEC-COLD-CLEAR grades that a cold
+reset resets a programmed TDR (cpu.adoc Reset Vector: a SEP cold reset resets the
+TAP and the TDR). From step 7 the TAP is driven
 through ``env/sep_jtag_dmi`` on the shared ``OcahJtagMasterDriver``, with a TCK
 period of the drawn number of ``clk_i`` periods.
 
@@ -2255,8 +2256,8 @@ class sep_cpu_reset_entry_test(sep_base_test):
         # Steps 4-6: three cold resets with the default TDR. The first applies
         # the power-on TAP reset before the CPU reset releases; TRST then rises
         # with TCK idle, so the second and third run with no jtag_trst_ni pulse and
-        # no TCK edge, and grade the TDR default that the TAP reset of the cold
-        # reset gives.
+        # no TCK edge, and grade the start with the TDR at its default
+        # (CHK-RSTVEC-COLD-CLEAR grades the reset of a programmed TDR).
         ep, mark = await self._power_on()
         await self._run_req_leg(ep, mark, self.d, "cold1")
         self.control_sep_low = ep.sep_low

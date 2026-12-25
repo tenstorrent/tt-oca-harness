@@ -18,6 +18,7 @@ from env.sep_lcc_golden import (
     DBG2_MASK,
     LC_PROD,
     LC_TEST_DEV,
+    SEP_DBG_BIT,
     SEP_FUSE_DBG_BIT,
     SMC_FUSE_DBG_BIT,
 )
@@ -66,13 +67,21 @@ class SepLccDemoteMatrixCfg:
         self.dis_zero = DIS_ZERO
         extra = (1 << self.extra_dbg1_bit) | (1 << self.extra_dbg2_bit)
         # SIP_DIS bit 0 disables sep_debug unless TEST_DEV demote_1 forces it.
-        self.dis_fuse_dbg = (FUSE_DBG_DIS_MASK, FUSE_DBG_DIS_MASK)
+        # At PROD with both demotes, dis_sep_dbg closes Case 3 alone and
+        # dis_sep_fuse closes sep_fuse_dbg alone, so the goldens of the two
+        # fuse DFT ports differ in each of these cells.
+        self.dis_sep_dbg = (1 << SEP_DBG_BIT, 0)
+        self.dis_sep_fuse = (1 << SEP_FUSE_DBG_BIT, 1 << SEP_FUSE_DBG_BIT)
+        self.dis_fuse_dbg = (FUSE_DBG_DIS_MASK, 1 << SEP_FUSE_DBG_BIT)
         self.dis_pinned = (extra | FUSE_DBG_DIS_MASK | 0x1, extra | FUSE_DBG_DIS_MASK)
 
     def summary(self) -> str:
         return (
             f"seed={self.seed} lc={self.lc_states} "
-            f"dis_zero={self.dis_zero} dis_fuse_dbg="
+            f"dis_zero={self.dis_zero} "
+            f"dis_sep_dbg=(0x{self.dis_sep_dbg[0]:x},0x{self.dis_sep_dbg[1]:x}) "
+            f"dis_sep_fuse=(0x{self.dis_sep_fuse[0]:x},0x{self.dis_sep_fuse[1]:x}) "
+            f"dis_fuse_dbg="
             f"(0x{self.dis_fuse_dbg[0]:x},0x{self.dis_fuse_dbg[1]:x}) "
             f"dis_pinned="
             f"(0x{self.dis_pinned[0]:016x},0x{self.dis_pinned[1]:016x}) "
@@ -81,9 +90,9 @@ class SepLccDemoteMatrixCfg:
         )
 
     def n_cells(self) -> int:
-        # TEST_DEV+PROD at DIS=0 (8), PROD compose cell for bits 2/3 (1),
-        # and PROD at the pinned DIS (4).
-        return 13
+        # TEST_DEV+PROD at DIS=0 (8), PROD compose cells for bit 0, bit 2 and
+        # bits 2/3 (3), and PROD at the pinned DIS (4).
+        return 15
 
 
 def _selftest() -> None:

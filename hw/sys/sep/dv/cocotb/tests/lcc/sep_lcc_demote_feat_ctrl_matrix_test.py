@@ -1,14 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""FEAT_CTRL and the inbound filter follow the golden for thirteen LC x DEMOTE_1/2 x DIS cells.
+"""FEAT_CTRL and the inbound filter follow the golden for fifteen LC x DEMOTE_1/2 x DIS cells.
 
 RAND-REP. The test walks TEST_DEV and PROD at DIS=0 through the
-(0,0)/(1,0)/(0,1)/(1,1) demote cells, then one PROD compose cell that closes
-``sep_fuse_dbg`` / ``smc_fuse_dbg`` while the DTP cases stay open, then the four
-demote cells at PROD with a seed-extended pinned DIS pair. ``feat_ctrl`` is
-checked against the spec-derived golden. ``CTRL-LCC-CELLS`` counts the distinct
+(0,0)/(1,0)/(0,1)/(1,1) demote cells, then three PROD compose cells with both
+demotes set, which close ``sep_debug`` alone (Case 3 closes, Case 2 stays open),
+then ``sep_fuse_dbg`` alone and ``sep_fuse_dbg`` with ``smc_fuse_dbg`` (both cases
+stay open), then the four demote cells at PROD with a seed-extended pinned DIS
+pair. ``feat_ctrl`` is checked against the spec-derived golden. ``CTRL-LCC-CELLS`` counts the distinct
 cells whose graded compares all passed and fails a leaf that did not grade these
-thirteen cells. ``CTRL-LCC-SEC-DIS`` requires SEC_DIS 0 before each cell: with it
+fifteen cells. ``CTRL-LCC-SEC-DIS`` requires SEC_DIS 0 before each cell: with it
 set, ``feat_ctrl`` is all ones in every cell. One live inbound filter probe per
 cell follows ``sep_debug`` (DECERR when 0, OKAY when 1); that rule is the
 specification contract recorded in ``seq_lib/sep_lcc_inbound_filter_gating_seq.py``
@@ -27,7 +28,9 @@ SEP_FUSE_DBG (``sep_fuse_dft_disable_o``) or Case 2 AND SMC_FUSE_DBG
 disabled) otherwise (composition: ``lifecycle_controller.adoc``, DTP path feature
 gates; level: ``doc/integrator/src/smu-sep.adoc:322-325``, "1 (disabled)"). The
 walk reaches both levels (TEST_DEV with DIS 0 is open, PROD undemoted with DIS 0
-is closed); ``CTRL-FUSE-DFT-CLASSES`` fails a leaf that does not.
+is closed); ``CTRL-FUSE-DFT-CLASSES`` fails a leaf that does not. The two ports have
+different goldens in the ``sep_debug`` cell (Case 3 closed, Case 2 open) and in the
+``sep_fuse_dbg`` cell, so a port with the case or the fuse bit of the other port fails.
 
 ``sep_efuse_lcc_lc_state_stitch_test`` covers the end-to-end LC -> FEAT_CTRL
 path. This test covers the demote cells of TEST_DEV at DIS=0 and of PROD at DIS=0
@@ -54,17 +57,22 @@ outside it.
 
 from __future__ import annotations
 
+import copy
+
 import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles
 from env.sep_efuse_image import LC_WORD_IDX, SepEfuseImage
+from env.sep_efuse_plan import shadow_addr
 from env.sep_efuse_test_lib import SepEfuseFd
 from env.sep_fcov_gate import close_graded_window, open_graded_window, set_demote_pass
 from env.sep_lcc_golden import (
+    CHIPLET_DBG_BIT,
     DBG_DISABLE_FIELDS,
     DBG_DISABLE_UNCLAIMED,
     LC_PROD,
     LC_TEST_DEV,
+    SEP_DBG_BIT,
     SEP_FUSE_DBG_BIT,
     SIP_DBG_BIT,
     SMC_FUSE_DBG_BIT,
@@ -145,7 +153,8 @@ class sep_lcc_demote_feat_ctrl_matrix_test(sep_base_test):
             f"CHK-DBG-DISABLE FAIL: {tag} dbg_disable=0b{got_w:0{width}b} "
             f"!= golden 0b{want_w:0{width}b} (wrong: {', '.join(wrong)}) for "
             f"FEAT_CTRL=0x{feat_ctrl:016x} "
-            f"(sep_dbg={feat_ctrl & 1} chiplet_dbg={(feat_ctrl >> 1) & 1} "
+            f"(sep_dbg={(feat_ctrl >> SEP_DBG_BIT) & 1} "
+            f"chiplet_dbg={(feat_ctrl >> CHIPLET_DBG_BIT) & 1} "
             f"sip_dbg={(feat_ctrl >> SIP_DBG_BIT) & 1})"
         )
         if DBG_DISABLE_UNCLAIMED:
@@ -183,7 +192,8 @@ class sep_lcc_demote_feat_ctrl_matrix_test(sep_base_test):
                 f"class={'closed' if want[name] else 'open'} "
                 f"(sep_fuse_dbg={(feat_ctrl >> SEP_FUSE_DBG_BIT) & 1} "
                 f"smc_fuse_dbg={(feat_ctrl >> SMC_FUSE_DBG_BIT) & 1} "
-                f"sep_dbg={feat_ctrl & 1} chiplet_dbg={(feat_ctrl >> 1) & 1} "
+                f"sep_dbg={(feat_ctrl >> SEP_DBG_BIT) & 1} "
+                f"chiplet_dbg={(feat_ctrl >> CHIPLET_DBG_BIT) & 1} "
                 f"sip_dbg={(feat_ctrl >> SIP_DBG_BIT) & 1})"
             )
             assert got[name] == want[name], (
@@ -351,6 +361,17 @@ class sep_lcc_demote_feat_ctrl_matrix_test(sep_base_test):
                     new_bits >>= 1
                     bit += 1
 
+    async def _close_sip_dis_shadow(self, image: SepEfuseImage, sip_dis: int) -> SepEfuseImage:
+        """Set ``sip_dis`` in the SIP_DIS shadow register; return the image of that shadow.
+
+        ``image`` stays the staged one: the next resense clears each bit that the
+        OTP does not hold.
+        """
+        await SepEfuseFd(self).wr64(shadow_addr("SIP_DIS"), sip_dis)
+        shadow = copy.deepcopy(image)
+        shadow.set_int("SIP_DIS", image.field_int("SIP_DIS") | sip_dis)
+        return shadow
+
     async def _check_lock(self, image: SepEfuseImage, *, group: int) -> None:
         """Lock DEMOTE_{group} at 0, reject a later set, then rst_ni releases it."""
         lc = lc_state_name(image.lc_raw())
@@ -439,26 +460,32 @@ class sep_lcc_demote_feat_ctrl_matrix_test(sep_base_test):
         await self.resense(max_cycles=_MAX_SENSE_CYCLES)
         await self._walk_demotes(image, dis_tag="dis0")
 
-        # Close sep_fuse_dbg / smc_fuse_dbg while Case 2 and Case 3 stay open
-        # (PROD + both demotes, sep_debug still 1). A golden that ignored
-        # those bits would still pass every DIS=0 cell.
-        fuse_sip, fuse_sys = cfg.dis_fuse_dbg
-        await self._program_dis_bits(image, fuse_sip, fuse_sys)
+        # The walk ends with both demotes set. Closing sep_debug closes Case 3
+        # and leaves Case 2 and both fuse-dbg bits open.
+        shadow = await self._close_sip_dis_shadow(image, cfg.dis_sep_dbg[0])
+        await self._check_cell(shadow, demote_1=1, demote_2=1, tag="PROD/dis_sep_dbg/d11")
+
+        # Close sep_fuse_dbg, then also smc_fuse_dbg, while Case 2 and Case 3
+        # stay open (PROD + both demotes, sep_debug still 1). A golden that
+        # ignored those bits would still pass every DIS=0 cell.
+        await self._program_dis_bits(image, *cfg.dis_sep_fuse)
         self.write_efuse_image(image)
         await self.resense(max_cycles=_MAX_SENSE_CYCLES)
-        await self._set_demote(2, "PROD/dis_fuse_dbg/d11")
-        await self._set_demote(1, "PROD/dis_fuse_dbg/d11")
-        await self._check_cell(image, demote_1=1, demote_2=1, tag="PROD/dis_fuse_dbg/d11")
+        await self._set_demote(2, "PROD/dis_sep_fuse/d11")
+        await self._set_demote(1, "PROD/dis_sep_fuse/d11")
+        await self._check_cell(image, demote_1=1, demote_2=1, tag="PROD/dis_sep_fuse/d11")
+        shadow = await self._close_sip_dis_shadow(image, cfg.dis_fuse_dbg[0])
+        await self._check_cell(shadow, demote_1=1, demote_2=1, tag="PROD/dis_fuse_dbg/d11")
 
         sip1, sys1 = cfg.dis_pinned
-        # W1S the remaining pinned DIS bits (fuse-dbg bits already burned).
+        # W1S the remaining pinned DIS bits (sep_fuse_dbg is already burned).
         await self._program_dis_bits(image, sip1, sys1)
         self.write_efuse_image(image)
         await self.resense(max_cycles=_MAX_SENSE_CYCLES)
         await self._walk_demotes(image, dis_tag="dis_pinned")
 
         # TEST_DEV cannot be restored (OTP W1S). The zero-DIS TEST_DEV walk
-        # already ran; the fuse-dbg compose cell and the pinned DIS walk are at PROD.
+        # already ran; the compose cells and the pinned DIS walk are at PROD.
         self._require_all_cells_graded(cfg.n_cells())
 
         await self.resense(max_cycles=_MAX_SENSE_CYCLES)

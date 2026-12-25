@@ -1448,7 +1448,7 @@ lands past the end and inside the window, and two seeded words.
 |CTRL-ABR-SIZE-WDATA
 |Reach control of the same writes. At that W handshake the strobed byte lanes of `s_axi` WDATA carry the issued bytes, byte i on lane (address mod 8) + i, so a write that must not land carries the complement of the register on the bus. Any other bit, or an X or Z, raises and fails the leaf. Evidence: `CTRL-ABR-SIZE-WDATA seen: <access> first_lane=<n> issued=<bits> port=<bits>`; failure: `CTRL-MISSING ABR-SIZE-WDATA: ...`.
 |CTRL-ABR-SIZE-AX
-|Reach control of the size, unpopulated-offset, in-extent hole and `MLDSA_NAME0` accesses. At the `s_axi` AR or AW handshake of each of these reads and writes, the AxSIZE on the DUT port is the issued one, so an AxSIZE=3 access is not carried as a narrower one. Any other value raises and fails the leaf. Evidence: `CTRL-ABR-SIZE-AX seen: <ar or aw> <access> issued_size=<n> port_size=<n>`; failure: `CTRL-MISSING ABR-SIZE-AX: ...`.
+|Reach control of the size, unpopulated-offset, in-extent hole and `MLDSA_NAME0` accesses. At the `s_axi` AR or AW handshake of each of these reads and writes, the AxSIZE and AxADDR on the DUT port are the issued ones, so an AxSIZE=3 access is not carried as a narrower one. Any other value raises and fails the leaf. Evidence: `CTRL-ABR-SIZE-AX seen: <ar or aw> <access> issued_size=<n> port_size=<n> port_addr=0x<a>`; failure: `CTRL-MISSING ABR-SIZE-AX: ...`.
 |CHK-ABR-SIZE-WR-PARTIAL
 |Each of the eight partial-word strobes (single bytes, both halfwords, both three-byte runs) on the low word, the upper word and the counter answers SLVERR and leaves the register unchanged.
 |CHK-ABR-SIZE-WR64-MIXED
@@ -7390,7 +7390,8 @@ AR handshake and every R beat of its ID, then a single-beat read of
 `MLDSA_NAME0`. Read both registers of the granule on `s_axi`, send the WRAP write with the
 complement of each, recording the AW handshake and the W beats, read both
 registers back, then write `error_internal_intr_count_r` with a single beat and
-read it back. Read the AHB transfer count into `abr_top` around each burst.
+read it back. Read the AHB transfer count into `abr_top` around each burst, and
+record the AR and AW handshakes at the filter output (tap PR-INFLT).
 Disable every inbound filter entry afterwards.
 . On `s_axi`, read each key-vault control register, write the field bits, read
 back, write 0, read back, and write back the entry value when it is not 0. Every
@@ -7407,7 +7408,7 @@ AxUSER (`:48-49`). WUSER carries `SepSourceId` as bench shaping: it has no defin
 |===
 |Checker |Contract
 |CTRL-ABR-ERRSLV-PIPE
-|Reach control. On the `s_axi` pins: at least two ARs accepted before the first R beat with R held; at least one AW and no W handshake while W was held; at least two writes outstanding (AW accepted, no B taken) at the end of the B hold, with B stalled. The line logs the outstanding and stall counts. A VALID or READY sample on the counted W channel that is not 0 or 1 ends the leaf with `CTRL-MISSING HELD-PIPE-HS`.
+|Reach control. On the `s_axi` pins: at least two ARs accepted before the first R beat with R held; at least one AW and no W handshake while W was held; at least two writes outstanding (AW accepted, no B taken) at the end of the B hold, with B stalled. Each AR and AW handshake carries the drawn ID and address, in issue order, and each W beat the drawn data. The line logs the outstanding and stall counts. A VALID or READY sample on the counted W channel that is not 0 or 1 ends the leaf with `CTRL-MISSING HELD-PIPE-HS`.
 |CHK-ABR-ERRSLV-PIPE-RD
 |Each read answers the SEP memory map's past-extent read code (SLVERR) with its read data (`0xBADCAB1E`) in both words, and the AHB transfer count does not move. Source: `adams_bridge.adoc:68-69`, `:81-83`, `:87-88`; `hw/sys/sep/regs/include/sep_memory_map.rdl:38`.
 |CHK-ABR-ERRSLV-PIPE-WR
@@ -7427,19 +7428,21 @@ AxUSER (`:48-49`). WUSER carries `SepSourceId` as bench shaping: it has no defin
 |CHK-ABR-WRSTALL-WR
 |Each 32-bit write to `MLKEM_MSG` or `MLDSA_PUBKEY` answers OKAY. Same source.
 |CTRL-ABR-WRSTALL-PAIR
-|Reach control. On the `s_axi` pins the write's AW is accepted before the read's first R beat and at least two accesses are outstanding at once, and the AHB transfer count into `abr_top` rises by exactly 2 per pair, one per 32-bit access (`adams_bridge.adoc:67`). Over the four pairs of each write target, the clocks from the AR handshake to the AW handshake take each of the values 0, 1, 2 and 3; a missing value fails.
+|Reach control. On the `s_axi` pins the write's AW is accepted before the read's first R beat and at least two accesses are outstanding at once, and the AHB transfer count into `abr_top` rises by exactly 2 per pair, one per 32-bit access (`adams_bridge.adoc:67`). Over the four pairs of each write target, the clocks from the AR handshake to the AW handshake take each of the values 0, 1, 2 and 3; a missing value fails. Each AR and AW handshake, of a pair or of an access issued alone, carries the drawn ID and address.
 |INFO-ABR-WRSTALL
 |Not graded. The read data of each pair, and its wait clocks against the lone read and the lone write; no document states ABR wait states. A related check, CHK-ABR-CRW-READ of `sep_abr_concurrent_rw_test`, grades that a concurrent read returns the value of the address it names (`adams_bridge.adoc:81-83`), on registers with known values.
 |CTRL-ABR-WRAP-ALLOW
 |Reach control. Entry 0's `FILTER_CONFIG` reads back with `allow_burst` set before the WRAP legs, so a DECERR they see is not the filter's answer to a blocked burst (`hw/ip/axi_filter/doc/index.adoc:63`, `:148-153`).
+|CTRL-ABR-WRAP-INFLT
+|Reach control. The filter output (tap PR-INFLT) shows exactly two AR handshakes, at the WRAP start word and at `MLDSA_NAME0`, and exactly two AW handshakes, at the WRAP start word and at `error_internal_intr_count_r`, so the filter admitted both bursts and their DECERR is not its own. The filter answers a request that it blocks with DECERR (`hw/ip/axi_filter/doc/index.adoc:63`, `:148-153`). Else `CTRL-MISSING ABR-WRAP-INFLT` fails the leaf.
 |CHK-ABR-WRAP-RD
 |The WRAP read returns two R beats, each DECERR, RLAST on the second; the AHB transfer count into `abr_top` does not move; the single-beat read of `MLDSA_NAME0` after it answers OKAY with the captured identity. Source: `crypto.adoc:178-181`, `adams_bridge.adoc:105-110`.
 |CHK-ABR-WRAP-WR
 |The WRAP write answers DECERR, the AHB transfer count does not move, and both registers of the granule read back unchanged; the single-beat write of `error_internal_intr_count_r` after it answers OKAY and reads back the value written. Same source; `abr_reg.rdl:624-654` for the counter.
 |CTRL-ABR-WRAP-AX
-|Reach control. AxADDR, AxID, AxBURST (WRAP), AxLEN (1) and AxSIZE (2) at each burst's `m_axi` handshake equal the issued shape and the write burst carries two W beats, checked before the check that grades the burst; each single-beat access after a burst carries AxBURST INCR and AxLEN 0, checked before the check that uses it.
+|Reach control. AxADDR, AxID, AxBURST (WRAP), AxLEN (1) and AxSIZE (2) at each burst's `m_axi` handshake equal the issued shape and the write burst carries two W beats with the complement of each register on its lanes, checked before the check that grades the burst; each single-beat access after a burst carries AxBURST INCR and AxLEN 0, checked before the check that uses it.
 |CTRL-ABR-LSU-AX
-|Reach control of the LSU-attribute accesses. At the `s_axi` AW or AR handshake of each `s_axi` access of the WRAP and key-vault legs, AxADDR, AxSIZE, AxUSER, AxPROT, AxCACHE and AxREGION equal the issued values. Evidence: `CTRL-ABR-LSU-AX seen: <rd or wr> <ar or aw> port[addr=0x<a>,size=0x2,user=0x<u>,prot=0x1,cache=0x0,region=0x<r>] issued[...]`; a miss raises `CTRL-MISSING ABR-LSU-AX: ...` and fails the leaf.
+|Reach control of the LSU-attribute accesses. At the `s_axi` AW or AR handshake of each `s_axi` access of the WRAP and key-vault legs, AxADDR, AxSIZE, AxUSER, AxPROT, AxCACHE and AxREGION equal the issued values, and the W beat of each write passes CTRL-ABR-SIZE-WSTRB and CTRL-ABR-SIZE-WDATA. Evidence: `CTRL-ABR-LSU-AX seen: <rd or wr> <ar or aw> port[addr=0x<a>,size=0x2,user=0x<u>,prot=0x1,cache=0x0,region=0x<r>] issued[...]`; a miss raises `CTRL-MISSING ABR-LSU-AX: ...` and fails the leaf.
 |CHK-ABR-KV-FIELD-WR
 |Each 32-bit write to a key-vault control register, each read-back and the entry read, with the LSU attributes, answer OKAY. Source: `adams_bridge.adoc:67`, `:104-105`, `:112`.
 |INFO-ABR-KV-FIELD

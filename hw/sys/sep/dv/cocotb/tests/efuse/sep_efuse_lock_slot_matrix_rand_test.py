@@ -472,7 +472,8 @@ _UID_SLOTS = tuple(SLOT_OF_FIELD[f] for f in ("CHIPLET_UID", "SIP_UID", "SYS_UID
 # the UIDs (``_uid_rlock_prog`` draws a 0 bit of one) and the class key.
 _JTAG_PROG_TWIN_SKIP = frozenset(("SIP_DIS", "SYS_DIS", *DIGEST_FIELDS, *SECRET_FIELDS))
 
-# Checks per leaf kind (checkers table of the entry). No check runs on every seed.
+# Checks per leaf kind (checkers table of the entry). CHK-LOCK-POLICY-ZERO runs on every seed;
+# the other checks depend on the leaf kind and its draws.
 _EVIDENCE = {
     "lock_leg": (
         "CHK-LOCK-CELL",
@@ -1079,7 +1080,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
             await self.shim.stop()
         self.chk.finish(f" kind={kind}")
 
-    # --- lock leg and single-bit image (entry steps 2 to 7) ----------------------
+    # --- lock leg and single-bit image (entry steps 2 to 9) ----------------------
     async def _cell(
         self,
         slot: int,
@@ -1090,7 +1091,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         shadow_bit: dict | None,
         fd_read: bool = True,
     ) -> dict[str, Any]:
-        """Steps 3 to 6 on one slot. Returns the cell result and its log fields."""
+        """Steps 3, 4, 5 and 8 on one slot. Returns the cell result and its log fields."""
         name = LOCK_SLOT_FIELD[slot]
         wl, rl = kind in _KIND_W, kind in _KIND_R
         w0 = field_word(name)
@@ -1205,7 +1206,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
             if r["diff"] and not diff_is_exactly(r["diff"], a):
                 f["diff_detail"] = diff_log(r["diff"])
 
-        # Step 6: shadow write of the staged value with one bit the shadow lacks.
+        # Step 8: shadow write of the staged value with one bit the shadow lacks.
         if shadow_bit is None:
             f["shadow_wr"] = "na"
         else:
@@ -1792,7 +1793,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         self._guard_live_ctrl()
         await self._pass(tag, ok)
 
-    # --- exempt cell (entry step 8) ---------------------------------------------
+    # --- exempt cell (entry step 10) --------------------------------------------
     async def _exempt(self) -> None:
         leg = self.plan.leg
         img = self.plan.image
@@ -1999,7 +2000,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
             set_lock_exempt_pass(False, self.logger)
         await self._pass(tag, ok)
 
-    # --- order cell (entry steps 9 to 11) ----------------------------------------
+    # --- order cell (entry steps 11 to 13) ---------------------------------------
     async def _locks(self) -> int:
         v = 0
         for k in range(field_n_words("LOCKS")):
@@ -2017,7 +2018,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         staged = [img.words[field_word(name) + k] & _WORD for k in range(n)]
         (wa, ba), (wb, bb), (wc, bc) = (tuple(x) for x in leg["bits_abc"])
 
-        # Step 9: control write on a second slot that the cell does not lock.
+        # Step 11: control write on a second slot that the cell does not lock.
         close_graded_window(self.logger)
         cslot, cbit = leg["control_slot"], leg["control_bit"]
         cname = LOCK_SLOT_FIELD[cslot]
@@ -2040,7 +2041,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         self._open_window()
         tag = self._step()
 
-        # Step 10: the three actions in the drawn permutation.
+        # Step 12: the three actions in the drawn permutation.
         lock_bit = write_lock_bit(slot)
         gold = list(staged)
         locked = False
@@ -2080,7 +2081,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
                     f"shadow={_hexf(name, shadow)}/exp={_hexf(name, gold)}/locks=0x{locks:016x}"
                 )
 
-        # Step 11: a zero write to LOCKS keeps the lock; a third-bit write is blocked.
+        # Step 13: a zero write to LOCKS keeps the lock; a third-bit write is blocked.
         for k in range(field_n_words("LOCKS")):
             zero_resps.append(await self._wr(shadow_addr("LOCKS", k), 0, shadow=True))
         self._control(
@@ -2196,12 +2197,12 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
             exp_resp="OKAY",
         )
 
-    # --- chain leg (entry steps 12 to 16) -----------------------------------------
+    # --- chain leg (entry steps 14 to 18) -----------------------------------------
     async def _chain(self) -> None:
         leg = self.plan.leg
         p = self.plan
         ref = [w & _WORD for w in p.image.words]
-        # Step 12: the first compare of all 256 sensed words with the staged image.
+        # Step 14: the first compare of all 256 sensed words with the staged image.
         first = self._probe_all()
         mism = _mismatched_words(first, ref)
         self.first_mismatch = len(mism)
@@ -2218,7 +2219,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         for k, rnd in enumerate(leg["rounds"], start=1):
             await self._round(k, rnd, ref)
 
-        # Steps 15 and 16: version round, then two resenses.
+        # Steps 17 and 18: version round, then two resenses.
         vb = leg["version_bit"]
         vname, a = vb["field"], vb["addr"]
         tag = self._step()
@@ -2252,7 +2253,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         await self._pass(tag, ok)
 
     async def _round(self, k: int, rnd: dict, ref: list[int]) -> None:
-        """Step 13 (program, unchanged shadow) and step 14 (resense, model compare)."""
+        """Step 15 (program, unchanged shadow) and step 16 (resense, model compare)."""
         name, a = rnd["field"], rnd["addr"]
         wi = field_word(name) + rnd["word"]
         old = ref[wi]

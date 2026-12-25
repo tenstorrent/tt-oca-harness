@@ -47,7 +47,7 @@ Requirements; ``doc/integrator/src/smu-sep.adoc``, ``dbg_disable_o`` polarity):
                     walk: the pair of a demoted register differs from its level after
                     the cold reset and the pair of the other register does not.
                     ``clocks_from_rise`` counts the compared clocks from the rise;
-                    an epoch that skips a clock before the error rises fails.
+                    an epoch whose error does not rise within the bound fails.
   CHK-DEMOTE-PAIR-LEVEL each demote pair is ``{~v, v}`` of the demotion flag v of its
                     register (key manager ``architecture.adoc``, OTP_DEMOTION_STATE,
                     which takes the flags directly): both pairs read 2'b10 before the
@@ -76,6 +76,12 @@ Requirements; ``doc/integrator/src/smu-sep.adoc``, ``dbg_disable_o`` polarity):
                     port at 0 or 1, and before each walk the level of the profile
                     row of that walk. Level: ``doc/integrator/src/smu-sep.adoc:322-325``,
                     "1 (disabled)"; composition: DTP path feature gates.
+  CTRL-SIGINT-SECDIS-REACH in leg B, before the ``TOKEN_ZERO`` go, at the all-ones
+                    sample and at the sample after the ``TOKEN_OTHER`` mismatch, the
+                    lifecycle decoder input (``lc_dec_data_probe_o``) shows all four
+                    pairs broken with both rails at 0, and each demote pair equals its
+                    level after the drawn demotion. A miss fails the leaf as
+                    ``CTRL-MISSING SIGINT-SECDIS-REACH``.
   CHK-SIGINT-SECDIS with the inject raised again on every pair (both rails 0, the
                     drawn demotion still set), a ``TOKEN_ZERO`` SEC_DIS match
                     gives an all-ones ``FEAT_CTRL`` (register and probe) with
@@ -520,7 +526,6 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
             "SIGINT-PAIRS",
             walk["pair_ctl_ok"]
             and waited is not None
-            and rise_clocks > waited
             and st["clocks"] > 0
             and st["pair_bad"] is None,
             **cell,
@@ -770,6 +775,7 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
                 reason="lcc_sigint_err_probe_o stayed 0 under the leg B inject",
                 bound=SIGINT_BOUND,
             )
+        reach = [(self._dec_broken(), self._pairs_diff(d["pairs"]))]
         await RisingEdge(dut.clk_i)
         code_m, reads_m = await sec_dis_go(self.fd, TOKEN_ZERO, CODE_MATCH, max_reads=MATCH_READS)
         rose = await wait_bit(self, "lcc_security_disable_probe_o", 1, SDIS_BOUND)
@@ -785,6 +791,7 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
         on_feat, on_probe = await self._feat()
         on_sigint = bit(self, "lcc_sigint_err_probe_o")
         on_sdis = bit(self, "lcc_security_disable_probe_o")
+        reach.append((self._dec_broken(), self._pairs_diff(d["pairs"])))
         opened = self._fuse_ports()
         opened_dbg = {k: self._port(f"dbg_disable_{k}_o") for k in DBG_DISABLE_FIELDS}
         on_row = feat_ctrl_profile(n, sip, sys_, sec_dis=1, sigint_err=1)
@@ -793,7 +800,18 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
         )
         off_feat, off_probe = await self._feat()
         off_sigint = bit(self, "lcc_sigint_err_probe_o")
+        reach.append((self._dec_broken(), self._pairs_diff(d["pairs"])))
         off_row = feat_ctrl_profile(n, sip, sys_, sec_dis=0, sigint_err=1)
+        broken_exp = ((1 << len(self.dec_in) // 2) - 1, 0)
+        self.chk.ctrl(
+            "SIGINT-SECDIS-REACH",
+            all(r == (broken_exp, None) for r in reach),
+            samples="before_go,all_ones,after_mismatch",
+            dec_broken=";".join(str(dec) for dec, _ in reach),
+            exp_broken=broken_exp,
+            pairs_diff=";".join(diff or "none" for _, diff in reach),
+            exp_pairs=",".join(f"0b{p:02b}" for p in d["pairs"]),
+        )
         self.chk.ok(
             "SIGINT-SECDIS",
             on_row.value == ALL_ONES

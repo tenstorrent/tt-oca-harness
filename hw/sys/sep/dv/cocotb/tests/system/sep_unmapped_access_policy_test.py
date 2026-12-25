@@ -18,10 +18,8 @@ port" (hw/sys/sep/doc/memory_map.adoc:71-74). The leaf therefore walks every
 probe and tail twice: first on the CPU-LSU splice, then on the SMN inbound
 master (m_axi). The cell checks below (the refusal checks, CHK-ARRAY-TAIL,
 CHK-UNMAPPED-CODE, CHK-CPU-CTRL-BASE-CODE) grade the m_axi walk. On the
-CPU-LSU walk CHK-UNMAPPED-LSU-CODE grades the same cells, each under a spec
-text that holds for every initiator. The read data of the DECERR reads, whose
-spec text states the response code only, is logged as INFO-UNMAPPED-LSU with
-the inbound-port cell next to it.
+CPU-LSU walk CHK-UNMAPPED-LSU-CODE grades the same cells, response code and
+read data, each under a spec text that holds for every initiator.
 
 CTRL-UNMAPPED-INBOUND-ADMIT: inbound filter entry ADMIT_ENTRY admits m_axi
 reads and writes from its slot's programmed START_ADDR to the last probed word.
@@ -67,8 +65,11 @@ in the padding of an array element answers OKAY with read data 0 (:137-138,
 0 (:139). The re-read of an in-extent tail after its write answers OKAY with
 zero. The three accesses of CHK-CPU-CTRL-BASE-CODE, repeated on the CPU-LSU,
 answer the same cells. The walk must grade every probe and tail access of the
-config. A DECERR read is graded on the response code, and its read data is logged
-as INFO-UNMAPPED-LSU. The config refuses to build if a cell in the DECERR span is
+config. The read data of a DECERR cell is 0xBADCAB1E
+(hw/sys/sep/regs/include/sep_memory_map.rdl:4-5, 13, 17;
+hw/sys/sep/regs/blocks/sep_remap_wrap/sep_remap_wrap.rdl:24, 27), which the RDL
+states for the address and for no single initiator. The config refuses to build
+if a cell in the DECERR span is
 not DECERR in the map, or if a cell has no such spec text.
 
 CHK-SYSCSR-HOLE-DECODE: a system-CSR hole or reserved-row probe reaches the
@@ -194,6 +195,7 @@ from seq_lib.sep_unmapped_access_seq import (
     LITE_WATCHED,
     PROBE_WDATA,
     REFUSE_GROUPS,
+    RESP_DECERR,
     RESP_NAME,
     RESP_OKAY,
     TOKEN_MATCH_FAULT,
@@ -229,22 +231,10 @@ def _code(resp: int) -> str:
     return RESP_NAME.get(resp, f"resp{resp}")
 
 
-def _grade(
-    cfg: SepUnmappedCfg,
-    where: str,
-    addr: int,
-    op: str,
-    resp: int,
-    rdata: int,
-    *,
-    with_rdata: bool = True,
-):
-    """Grade one access against the map; return a failure or None.
-
-    ``with_rdata`` False grades the response code only.
-    """
+def _grade(cfg: SepUnmappedCfg, where: str, addr: int, op: str, resp: int, rdata: int):
+    """Grade one access against the map; return a failure or None."""
     e = cfg.expect[(addr, op)]
-    graded = op == "r" and with_rdata
+    graded = op == "r"
     if resp == e.resp and (not graded or rdata == e.rdata):
         return None
     want = f"{_code(e.resp)}, 0x{e.rdata:08x}" if graded else _code(e.resp)
@@ -293,11 +283,10 @@ class _Walk:
     n_in: int = 0
     n_past: int = 0
     n_reread: int = 0
-    # CPU-LSU walk: graded accesses, and the reads among them whose read data is
-    # logged only.
+    # CPU-LSU walk: graded accesses, and the DECERR reads among them.
     lsu: list[str] = field(default_factory=list)
     n_lsu: int = 0
-    n_obs_rdata: int = 0
+    n_lsu_decerr: int = 0
 
     def failures(self) -> int:
         lists = [self.tok, self.decode, self.loop, self.route, self.tail, self.code]
@@ -570,9 +559,9 @@ class sep_unmapped_access_policy_test(sep_base_test):
                 "read(s) on both masters were lane-checked for X/Z"
             ),
             "CHK-UNMAPPED-LSU-CODE": (
-                f"{w.n_lsu}/{n_lsu_want} CPU-LSU probe and tail access(es) answered the cell "
-                f"of their address, {w.n_obs_rdata} DECERR read(s) among them graded on the "
-                f"response code only with the read data logged as INFO; "
+                f"{w.n_lsu}/{n_lsu_want} CPU-LSU probe and tail access(es) answered the "
+                f"response code and read data of the cell of their address, {w.n_lsu_decerr} "
+                f"DECERR read(s) with 0xbadcab1e among them; "
                 f"{w.n_reread}/{n_reread_want} re-read(s) of an in-extent tail after its write "
                 f"answered OKAY with zero; {lsu_base_log}"
             ),
@@ -674,30 +663,12 @@ class sep_unmapped_access_policy_test(sep_base_test):
     def _lsu_cell(
         self, cfg: SepUnmappedCfg, w: _Walk, where: str, addr: int, op: str, resp: int, rdata: int
     ) -> None:
-        """Grade a CPU-LSU access against the cell of its address.
-
-        Where the spec text states the response code only (DECERR), the code is
-        graded and the read data is logged as INFO.
-        """
-        src = cfg.lsu_source[(addr, op)]
+        """Grade a CPU-LSU access against the cell of its address."""
         w.n_lsu += 1
-        with_rdata = (addr, op) in cfg.lsu_rdata
-        f = _grade(cfg, where, addr, op, resp, rdata, with_rdata=with_rdata)
+        f = _grade(cfg, where, addr, op, resp, rdata)
         if f:
-            w.lsu.append(f"{f} [{src}]")
-        if op == "r" and not with_rdata:
-            w.n_obs_rdata += 1
-            e = cfg.expect[(addr, op)]
-            self.logger.info(
-                "INFO-UNMAPPED-LSU: %s read data 0x%08x (code graded under %s); the "
-                "inbound-port cell gives 0x%08x (%s, %s)",
-                where,
-                rdata,
-                src,
-                e.rdata,
-                e.row,
-                e.column,
-            )
+            w.lsu.append(f"{f} [{cfg.lsu_source[(addr, op)]}]")
+        w.n_lsu_decerr += op == "r" and (resp, rdata) == (RESP_DECERR, 0xBADCAB1E)
 
     async def _probe_walk(
         self, cfg: SepUnmappedCfg, ua: SepUnmappedAccess, w: _Walk, gate, *, ext: bool
@@ -764,7 +735,7 @@ class sep_unmapped_access_policy_test(sep_base_test):
                 else:
                     self._lsu_cell(cfg, w, where, p.addr, p.op, r.resp, r.rdata)
             elif p.group == GROUP_INEXTENT:
-                # Graded by CHK-UNMAPPED-CODE only: the map states OKAY for some.
+                # On m_axi, graded by CHK-UNMAPPED-CODE only: the map states OKAY for some.
                 if r.timed_out:
                     w.code.append(f"{where} timed out")
                 else:

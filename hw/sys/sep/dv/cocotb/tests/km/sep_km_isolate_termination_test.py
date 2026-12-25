@@ -56,6 +56,10 @@ grades that the share words read 0 after non-zero writes):
                               instance and starts only after the first passed.
   * CHK-KM-ISO-REOPEN-<DEST>  engine released again: as the live leg.
 
+  * CTRL-KM-ISO-ENGINE-RST-<DEST>  the engine is in reset for the isolated legs:
+                              its gated reset reads 0 after the key path reports
+                              isolated (:146), and 0 again after the isolated load.
+
 Every leg first requires both error bits clear after the ROM's W1C, so the
 bits a leg reports belong to that leg's store. The live and reopen legs are
 the controls that make the isolated leg discriminating: same instruction, same
@@ -491,9 +495,11 @@ class sep_km_isolate_termination_test(sep_base_test):
         )
         return pre, post, events, low1[dest.stage] - low0[dest.stage], xz1 - xz0
 
-    def _grade_open(self, chk: str, dest: KmDest, leg, data: int | None = None) -> None:
+    def _grade_open(
+        self, chk: str, dest: KmDest, leg, engine_rst: int, data: int | None = None
+    ) -> None:
         """One handshake (B of a store, R of a load), OKAY, stage not isolated;
-        IRQ_STATUS error bits 0."""
+        IRQ_STATUS error bits 0. ``engine_rst``: the engine reset read before the legs."""
         pre, post, events, _, xz = leg
         hs = "b_hs" if data is None else "r_hs"
         resp = [(_resp_name(r), i) for _, _, r, i in events]
@@ -512,7 +518,7 @@ class sep_km_isolate_termination_test(sep_base_test):
             f"addr=0x{dest.key_addr if data is None else dest.load_addr:08x} stage={dest.stage} "
             f"pre=0x{pre:02x} post=0x{post:02x} "
             f"(want 0x00, 0x00) {hs}={len(events)} (want 1) resp,iso={resp} "
-            f"(want [('OKAY', 0)]) unknown_clocks={xz}"
+            f"(want [('OKAY', 0)]) unknown_clocks={xz} engine_rst_n={engine_rst}"
             + ("" if data is None else f" data=0x{data:08x} (want 0x{dest.load_reset:08x})"),
         )
 
@@ -556,14 +562,15 @@ class sep_km_isolate_termination_test(sep_base_test):
         dut = cocotb.top
         gated = getattr(dut, dest.gated_rst_port)
         km_iso = getattr(dut, dest.km_iso_port)
-        assert self.rd(gated) == 1 and self.rd(km_iso) == 0, (
+        engine_rst = self.rd(gated)
+        assert engine_rst == 1 and self.rd(km_iso) == 0, (
             f"CHK-KM-PATH-LIVE-{dest.name.upper()} FAIL (precondition): "
-            f"engine reset {self.rd(gated)} / km path isolated {self.rd(km_iso)} "
+            f"engine reset {engine_rst} / km path isolated {self.rd(km_iso)} "
             "before the live leg, want released (1) and open (0)"
         )
 
         live = await self._store_leg(dest, "live")
-        self._grade_open("CHK-KM-PATH-LIVE", dest, live)
+        self._grade_open("CHK-KM-PATH-LIVE", dest, live, engine_rst)
         store_word1 = self.rd_known(dut.km_sram_probe_o, _LOAD_MASK) >> 32
         live_load = await self._store_leg(dest, "live_load", load=True)
         # The live load grades its data, so an unknown loaded word fails it.
@@ -574,7 +581,7 @@ class sep_km_isolate_termination_test(sep_base_test):
             f"KM SRAM word1=0x{store_word1:08x} after the live store leg "
             f"(want 0x{STORE_MARK:08x}), 0x{data:08x} after the live load",
         )
-        self._grade_open("CHK-KM-LOAD-LIVE", dest, live_load, data=data)
+        self._grade_open("CHK-KM-LOAD-LIVE", dest, live_load, engine_rst, data=data)
         pre, post, events, _, xz = await self._store_leg(
             dest, "live_share_load", load=True, addr=dest.key_addr
         )
@@ -607,6 +614,19 @@ class sep_km_isolate_termination_test(sep_base_test):
             dest.name,
             waited,
         )
+        # The host path isolates too, so the engine reset can fall after km_iso rises.
+        engine_chk = f"CTRL-KM-ISO-ENGINE-RST-{dest.name.upper()}"
+        for rst_wait in range(_MAX_ISO_CYCLES + 1):
+            if self.rd(gated) == 0:
+                break
+            await ClockCycles(dut.clk_i, 1)
+        else:
+            self._grade(
+                False,
+                engine_chk,
+                f"{dest.gated_rst_port} did not read 0 within {_MAX_ISO_CYCLES} clocks after "
+                "the KM path isolated",
+            )
 
         # First isolated store: graded with the window closed.
         self._grade_iso(dest, await self._store_leg(dest, "isolated"), AXI_SLVERR)
@@ -626,12 +646,20 @@ class sep_km_isolate_termination_test(sep_base_test):
             hs="r_hs",
             data=self.rd_known(dut.km_sram_probe_o, _LOAD_MASK) >> 32,
         )
+        rst_after = self.rd(gated)
+        self._grade(
+            rst_after == 0,
+            engine_chk,
+            f"{dest.gated_rst_port}=0 {rst_wait} clocks after the KM path isolated, "
+            f"{rst_after} after the isolated load (want 0, 0)",
+        )
 
         await self._set_reset(dest.rst_bit, held=False, tag=f"{dest.name}_release")
         await self._await_bit(gated, 1, f"{dest.name} engine reset released")
+        engine_rst = self.rd(gated)
         await self._await_bit(km_iso, 0, f"{dest.name} km path reopened")
         reopen = await self._store_leg(dest, "reopen")
-        self._grade_open("CHK-KM-ISO-REOPEN", dest, reopen)
+        self._grade_open("CHK-KM-ISO-REOPEN", dest, reopen, engine_rst)
 
     async def _km_reset_leg(self) -> None:
         """CHK-KM-RST-ORDER: the KM gated reset falls only with all six KM paths isolated."""
@@ -697,7 +725,8 @@ class sep_km_isolate_termination_test(sep_base_test):
             f"km_gated_rst_n fell at clock {trace['fall']} with KM paths isolated="
             f"0x{trace['iso_at_fall']:04x} (want 0x{KM_DOMAIN_MASK:04x}, stages "
             f"{', '.join(KM_DOMAIN_PATHS)}); all six isolated from clock "
-            f"{trace['all_isolated']}; KM isolate requests before the write=0x{req0:04x} "
+            f"{trace['all_isolated']}; before the write KM paths isolated=0x{iso0:04x} "
+            f"(want 0x0000), engine resets={engines} (want 1), KM isolate requests=0x{req0:04x} "
             f"(want 0x0000), seen after it=0x{trace['req_seen']:04x} "
             f"(want 0x{KM_DOMAIN_MASK:04x})",
         )

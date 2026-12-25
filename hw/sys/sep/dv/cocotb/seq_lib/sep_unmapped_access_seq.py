@@ -70,10 +70,8 @@ port" (``hw/sys/sep/doc/memory_map.adoc:71-74``), so the leaf grades every
 probe and tail cell on the SMN inbound master (m_axi). One inbound filter
 entry, ``ADMIT_ENTRY``, admits that master to every probed address; it is
 programmed from the CPU-LSU splice, which the filter does not see. On the
-CPU-LSU path the leaf grades the same cells, each under a spec text that holds
-for every initiator (``lsu_spec_source``). The read data of the DECERR reads,
-whose spec text states the response code only, is logged as
-``INFO-UNMAPPED-LSU``.
+CPU-LSU path the leaf grades the same cells, response code and read data, each
+under a spec text that holds for every initiator (``lsu_spec_source``).
 """
 
 from __future__ import annotations
@@ -229,9 +227,9 @@ REFUSE_GROUPS = (
     GROUP_EFUSE_MMR,
     GROUP_SPI,
 )
-# Holes inside a unit's Decoded Extent. The map states OKAY with zero for some
-# of them, so this group is graded by CHK-UNMAPPED-CODE only, not by a refusal
-# checker.
+# Holes inside a unit's Decoded Extent. The map states OKAY with zero for some of
+# them, so no refusal checker grades this group: CHK-UNMAPPED-CODE grades it on
+# m_axi and CHK-UNMAPPED-LSU-CODE on the CPU-LSU splice.
 GROUP_INEXTENT = "in_extent_hole"
 # Groups whose probes are watched at the system-CSR AXI-Lite port and at the
 # local crossbar's ext initiator. The peripheral crossbar sends the scratch page
@@ -286,8 +284,13 @@ WRAPPER_PAST_RDATA = 0xBADCAB1E
 
 MAILBOX_BASE = sym("AXIL_MAILBOX_REG_MAP_BASE_ADDR")
 
+# The RDL text that gives a DECERR cell its read data, for the address and for no
+# single initiator: the memory map, and the remap page for the gaps of that page.
+_DECERR_RDATA_SRC = "sep_memory_map.rdl:4-5, 13, 17"
+_DECERR_RDATA_SRC_REMAP = "sep_remap_wrap.rdl:24, 27"
 
-def lsu_spec_source(addr: int, e: Expected, group: str | None) -> tuple[str, bool] | None:
+
+def lsu_spec_source(addr: int, e: Expected, group: str | None) -> str | None:
     """The spec text that states the cell of ``addr`` for the CPU-LSU path too, or None.
 
     The map cells are the inbound-port view. The decode rules of the TRM
@@ -297,28 +300,29 @@ def lsu_spec_source(addr: int, e: Expected, group: str | None) -> tuple[str, boo
     interface chapter gives the result of any access to an unmapped offset of a
     mailbox aperture as the SEP map cell, which the mailbox RDL states, and local
     masters reach the mailboxes through the same decode as the inbound port
-    (hw/sys/sep/doc/fabric.adoc:145-149). The flag says whether the text also states
-    the read data. It does for OKAY and SLVERR; the DECERR definition states the
-    response code only.
+    (hw/sys/sep/doc/fabric.adoc:145-149). The read data of a DECERR cell is the
+    ``rdata`` of the RDL response, which the RDL states for the address.
     """
     lo, hi = PERIPH_DECERR_SPAN
     if lo <= addr <= hi and not reaches_syscsr(addr):
-        return "fabric.adoc:145-152", False
+        return f"fabric.adoc:145-152, {_DECERR_RDATA_SRC}"
     if sep_map_row(addr).base == MAILBOX_BASE:
-        return "interface.adoc:56, axil_mailbox.rdl:261-262, axil_mailbox_sep_wrap.rdl:35", True
+        return "interface.adoc:56, axil_mailbox.rdl:261-262, axil_mailbox_sep_wrap.rdl:35"
     if group == GROUP_SPI:
-        return "peripheral_subsystem.adoc:43-45, doc/trm/src/memory_map.adoc:158-161", True
+        return "peripheral_subsystem.adoc:43-45, doc/trm/src/memory_map.adoc:158-161"
     if e.resp == RESP_SLVERR and e.column == "Past Extent":
         if e.rdata == WRAPPER_PAST_RDATA:
-            return "doc/trm/src/memory_map.adoc:102-105", True
+            return "doc/trm/src/memory_map.adoc:102-105"
         if not e.rdata:
-            return "doc/trm/src/memory_map.adoc:139", True
+            return "doc/trm/src/memory_map.adoc:139"
     if e.resp == RESP_OKAY and not e.rdata:
-        return "doc/trm/src/memory_map.adoc:137-138, 148-150", True
+        return "doc/trm/src/memory_map.adoc:137-138, 148-150"
     if e.resp == RESP_DECERR:
         if group == GROUP_RESERVED:
-            return "doc/trm/src/memory_map.adoc:90-92", False
-        return "doc/trm/src/memory_map.adoc:112-113", False
+            return f"doc/trm/src/memory_map.adoc:90-92, {_DECERR_RDATA_SRC}"
+        base, end = SYSCSR_PAGES[SYSCSR_PAGE_KEYS.index("main:sep_remap_wrap")]
+        src = _DECERR_RDATA_SRC_REMAP if base <= addr <= end else _DECERR_RDATA_SRC
+        return f"doc/trm/src/memory_map.adoc:112-113, {src}"
     return None
 
 
@@ -860,8 +864,7 @@ class SepUnmappedCfg:
         self._build_admit()
 
     def _build_lsu_sources(self) -> None:
-        """``lsu_source[(addr, op)]``: the spec text that grades the cell on the CPU-LSU path,
-        and whether that text also states the read data (``lsu_rdata``).
+        """``lsu_source[(addr, op)]``: the spec text that grades the cell on the CPU-LSU path.
 
         A cell with no such text stops the build. A cell in the peripheral crossbar's
         DECERR span must be DECERR in the map, or the map and fabric.adoc
@@ -869,24 +872,20 @@ class SepUnmappedCfg:
         """
         groups = {p.addr: p.group for p in self.probes}
         self.lsu_source: dict[tuple[int, str], str] = {}
-        self.lsu_rdata: set[tuple[int, str]] = set()
         lo, hi = PERIPH_DECERR_SPAN
         for (addr, op), e in self.expect.items():
-            hit = lsu_spec_source(addr, e, groups.get(addr))
-            if hit is None:
+            src = lsu_spec_source(addr, e, groups.get(addr))
+            if src is None:
                 raise RuntimeError(
                     f"{op} 0x{addr:08x}: no spec text states {e.cell!r} ({e.row}, "
                     f"{e.column}) for the CPU-LSU path"
                 )
-            src, states_rdata = hit
             if lo <= addr <= hi and not reaches_syscsr(addr) and e.resp != RESP_DECERR:
                 raise RuntimeError(
                     f"{op} 0x{addr:08x}: fabric.adoc states DECERR, the map states "
                     f"{e.cell!r} ({e.row}, {e.column})"
                 )
             self.lsu_source[(addr, op)] = src
-            if states_rdata:
-                self.lsu_rdata.add((addr, op))
 
     def _build_admit(self) -> None:
         """The window of ``ADMIT_ENTRY``: from its slot's programmed START_ADDR to the

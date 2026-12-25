@@ -119,8 +119,19 @@ Checkers:
                   follows, ``EFUSE_INTERFACE_CTRL_STATUS``, ``EFUSE_PROGRAM_CTRL`` and
                   ``EFUSE_PROGRAM_ADDR`` read their reset values
                   (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl`` reset column; ``efuse_sense_done``
-                  1 after sense done). The go wrote ``program_enable``, ``efuse_data``
-                  and a non-zero address, so a register that keeps its value fails.
+                  1 after sense done). The go wrote ``program_enable`` and
+                  ``efuse_data``, and the address is non-zero, so a control or address
+                  register that keeps its value fails in every cut. The second cut holds
+                  ``efuse_read_addr_error`` set (``CTRL-SHIM-CUT-ERR-SET``), so a status
+                  register that keeps its value fails there. Before each other cut the
+                  status register reads 0x1, so its compare shows sense done and no new
+                  error flag.
+  CHK-WIN-RSVD-RESP  each read of a word of the Reserved row ``0x1093_1000`` to
+                  ``0x1093_FFFF`` answers the response code and read data of its map
+                  cell, DECERR with 0xBADCAB1E
+                  (``hw/sys/sep/regs/include/sep_memory_map.rdl:4-5, 13, 17``, through
+                  ``env/sep_decode_resp.py``); the RDL states the cell for the address and
+                  for no single initiator.
   CHK-SHIM-CUT-OTHERS  after the seven cut programs, every shadow word other than the
                   seven target words equals the staged image: the cold reset senses
                   the fuse bank into the shadow registers (``hw/sys/sep/doc/otp_fuse_controller.adoc``,
@@ -168,7 +179,9 @@ with both lock bits set (``sep_efuse_map.rdl``, ``LOCKS_SPARE``, ``onwrite = wos
 so CHK-WIN-LOCK grades a lock that is set. ``CTRL-SHIM-CUT-ADDR``: before each go,
 ``EFUSE_PROGRAM_ADDR`` reads back the drawn bit
 address, which is not its reset value, so the reset half of CHK-SHIM-CUT-RESET grades
-a write that landed. ``INFO-SHIM-INIT-MARGIN`` logs, for the ``INIT`` cut, the
+a write that landed. ``CTRL-SHIM-CUT-ERR-SET``: before the go of the second cut,
+the read of ``CTRL-STATUS-ERR-SET`` sets ``efuse_read_addr_error`` again, and the
+status register reads 0x41. ``INFO-SHIM-INIT-MARGIN`` logs, for the ``INIT`` cut, the
 ``INIT`` samples before and after the go retired and the ``INIT`` length the other
 cuts sampled.
 
@@ -184,13 +197,14 @@ after the token-word writes and reads of step 10 and the read-only register writ
 of step 10b: no go starts a comparison, and writing the token words alone launches
 none (``hw/sys/sep/doc/token_processing.adoc:111-113``); its bits reset to 0 and set
 only on a comparator disagreement (``hw/ip/efuse/regs/efuse_mmr.rdl:63``, ``:68``).
+The three match registers read the same after the token-word writes as before them.
 ``INFO-WIN-RESP LOG`` gives the response and read data of each access past the
 extent and in the reserved span, and the write response of the two read-only
 registers and of the ``LC_STATE`` write; CHK-WIN-DECODE and CHK-CSR-RW grade the
-effect of each access.
+effect of each access, and CHK-WIN-RSVD-RESP the reads of the Reserved row.
 
 Log-only: the response and data of a ``TOKEN_EOP`` read (``INFO-WIN-RESP LOG``),
-the match registers (in the CHK-TOKEN-FAULT line), the response of the ``FEAT_CTRL`` write
+the value of the match registers (in the CHK-TOKEN-FAULT line), the response of the ``FEAT_CTRL`` write
 (``INFO-LCC-WR-RESP LOG``), the seven interface-control reset reads repeated with a
 seeded AxPROT and AxCACHE (``INFO-EFUSE-AXATTR LOG``; AxLOCK, AxUSER and AxATOP keep
 the bench default), and, after the status write of step 19, a byte write, a halfword
@@ -220,6 +234,7 @@ from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge
 from cocotb.utils import get_sim_time
 from env.sep_axi_agent import SepAxiOp
 from env.sep_chk_log import SepChkLog
+from env.sep_decode_resp import expected_unbacked, sep_map_row
 from env.sep_efuse_image import NUM_FUSE_WORDS, SHADOW_BASE
 from env.sep_efuse_plan import (
     CHANNELS,
@@ -356,6 +371,8 @@ _PAST_EXTENT_PINNED = STATUS_ADDR + IFCTL_EXTENT
 _TOK_PAST_PINNED = sym("SEP_EFUSE_WRAP_EFUSE_MMR_REG_MAP_BASE_ADDR") + block_size(
     "SEP_EFUSE_WRAP_EFUSE_MMR"
 )
+# First word of the Reserved row after the eFuse wrapper page (sep_memory_map.rdl:17).
+_RSVD_ROW = sep_map_row(sep_map_row(_SHADOW_LAST).end + 1).base
 _ARRAY_TOKEN = {"sip": TOKEN_T1, "chiplet": TOKEN_T2, "sec_dis": TOKEN_OTHER}
 _ARRAY_TAG = {"sip": "sip", "chiplet": "chp", "sec_dis": "sdis"}
 _RESP = {0: "OKAY", 1: "EXOKAY", 2: "SLVERR", 3: "DECERR", -1: "NONE"}
@@ -408,6 +425,7 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         "CHK-TOKEN-FAULT",
         "CHK-FEAT-RO",
         "CHK-WIN-DECODE",
+        "CHK-WIN-RSVD-RESP",
         "CHK-WIN-LOCK",
         "CHK-WIN-PRESENSE-LC-DENY",
         "CHK-WIN-PRESENSE-RESET",
@@ -546,31 +564,35 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
                 return got, n
         return got, _STATUS_POLL_READS
 
-    async def _status_write_with_error(self) -> None:
-        """Procedure step 19: the read-only STATUS write also clears a set error flag.
-
-        ``efuse_read_addr_error_clear`` is ``sw = w``, so the write is an allowed access
-        and answers OKAY.
-        """
-        mask = _IC.mask32(_STATUS)
+    async def _set_read_addr_error(self, tag: str) -> tuple[bool, int]:
+        """Set ``efuse_read_addr_error`` with a read past the bank: (STATUS as expected, STATUS)."""
         await self._wr(READ_ADDR_ADDR, read_addr_word(_OOB_READ_BIT))
         await self._wr(READ_CTRL_ADDR, read_ctrl_word())
         _set, polls = await self._poll_status(lambda v: v & _RAE)
         await self._wr(READ_CTRL_ADDR, 0)
         pre, _ok, _c = await self._rd(STATUS_ADDR)
-        pre &= mask
+        pre &= _IC.mask32(_STATUS)
         pre_exp = _RESET_EXP[_STATUS] | _RAE
         set_ok = self.chk.ctrl(
-            "STATUS-ERR-SET",
+            tag,
             pre == pre_exp,
             read_bit=_OOB_READ_BIT,
             status=f"0x{pre:08x}",
             exp=f"0x{pre_exp:08x}",
             polls=polls,
         )
+        return set_ok, pre
+
+    async def _status_write_with_error(self) -> None:
+        """Procedure step 19: the read-only STATUS write also clears a set error flag.
+
+        ``efuse_read_addr_error_clear`` is ``sw = w``, so the write is an allowed access
+        and answers OKAY.
+        """
+        set_ok, pre = await self._set_read_addr_error("STATUS-ERR-SET")
         _ok_w, wr_code = await self._wr(STATUS_ADDR, _STATUS_RO_CLEAR_WRITE, ungraded=True)
         got, polls = await self._poll_status(lambda v: not v & _RAE)
-        cmp = field_compare(got, _RESET_EXP[_STATUS], mask)
+        cmp = field_compare(got, _RESET_EXP[_STATUS], _IC.mask32(_STATUS))
         self.chk.ok(
             "CSR-RW",
             set_ok and wr_code == RESP_OKAY and cmp.ok,
@@ -631,6 +653,17 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
                     resp=_RESP.get(code, code),
                     rdata=f"0x{rdata:08x}",
                 )
+                if addr >= _RSVD_ROW:
+                    cell = expected_unbacked(addr, "r")
+                    self.chk.ok(
+                        "WIN-RSVD-RESP",
+                        (code, rdata) == (cell.resp, cell.rdata),
+                        addr=f"0x{addr:08x}",
+                        resp=_RESP.get(code, code),
+                        rdata=f"0x{rdata:08x}",
+                        exp_resp=_RESP[cell.resp],
+                        exp_rdata=f"0x{cell.rdata:08x}",
+                    )
             else:
                 _ok, code = await self._unmapped(lambda: self._wr(addr, wdata, ungraded=True))
                 self._log(
@@ -1104,6 +1137,7 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         await self._ro_write_leg()
         close_graded_window(self.logger)
         fault_after, _ok, _c = await self._rd(TOKEN_MATCH_FAULT_ADDR)
+        match_after = [(await self._rd(MATCH_ADDR[ch]))[0] for ch in CHANNELS]
         before = {"fault_before": f"0x{fault_before:x}"} if four_state else {}
         if not four_state:
             self._log(
@@ -1114,11 +1148,14 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
             )
         self.chk.ok(
             "TOKEN-FAULT",
-            (fault_before == 0 or not four_state) and fault_after == 0,
+            (fault_before == 0 or not four_state)
+            and fault_after == 0
+            and match_after == match_vals,
             **before,
             fault_after=f"0x{fault_after:x}",
             exp="0x0",
-            match_logged=",".join(f"0x{v:x}" for v in match_vals),
+            match_before=",".join(f"0x{v:x}" for v in match_vals),
+            match_after=",".join(f"0x{v:x}" for v in match_after),
         )
 
         # Steps 11-12: FEAT_CTRL is read only. The write is one 64-bit access (the
@@ -1553,7 +1590,12 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         await FallingEdge(dut.clk_i)
 
     async def _shim_cut(
-        self, state: str, bit: int, init_skip: int, presense_write: bool = False
+        self,
+        state: str,
+        bit: int,
+        init_skip: int,
+        presense_write: bool = False,
+        read_error: bool = False,
     ) -> tuple[bool, int, int]:
         """One cut: a frontdoor program of ``bit``; ``rst_ni`` falls in write state ``state``.
 
@@ -1561,7 +1603,8 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         rising edge. Once the go has retired and the sample shows ``state`` (for
         ``INIT``, after ``init_skip`` more ``INIT`` samples), ``rst_ni`` falls at the
         next falling edge. With ``presense_write``, the first access after the release
-        is the pre-sense write of ``_presense_write``. After the hold and the sense, the
+        is the pre-sense write of ``_presense_write``. With ``read_error``,
+        ``efuse_read_addr_error`` is set before the go. After the hold and the sense, the
         three interface registers are graded.
         Returns (target state sampled, INIT samples before the go retired, INIT
         samples after it).
@@ -1579,6 +1622,8 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
             exp=f"0x{pa:08x}",
             reset=f"0x{_RESET_EXP[_PA]:08x}",
         )
+        if read_error:
+            await self._set_read_addr_error("SHIM-CUT-ERR-SET")
         go = cocotb.start_soon(self.fd.wr(PROGRAM_CTRL_ADDR, program_ctrl_word()))
         live = None
         skipped = 0
@@ -1690,6 +1735,7 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
             "SHIM-CUT-RESET",
             got == exp,
             state=state,
+            read_error_before_cut=int(read_error),
             got=",".join(f"0x{got[n]:08x}" for n in exp),
             exp=",".join(f"0x{exp[n]:08x}" for n in exp),
             regs="STATUS,PROGRAM_CTRL,PROGRAM_ADDR",
@@ -1707,7 +1753,9 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         sampled = set()
         init_len = {}
         for n, (state, bit) in enumerate(zip(order, bits)):
-            seen, pre, post = await self._shim_cut(state, bit, init_skip, presense_write=n == 0)
+            seen, pre, post = await self._shim_cut(
+                state, bit, init_skip, presense_write=n == 0, read_error=n == 1
+            )
             if seen:
                 sampled.add(state)
             init_len[state] = (pre, post)

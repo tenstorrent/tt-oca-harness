@@ -390,9 +390,11 @@ holds the FIFO read side and the word valid to the SHA-2 engine; the firmware
 releases it once the FIFO is full. The completion of that message is logged as
 ``INFO-HMAC-AFTER-STALL``, not graded.
 
-Every expected value comes from the stimulus model (the drawn sources,
-enables, gateway cells and clear values; ``env/sep_pic_map``) and the PIC
-register text, never from a DUT read. cpu run mode, ``+skip_fuse_sense``,
+Every expected value comes from the stimulus model (the drawn sources, enables,
+gateway cells and clear values; ``env/sep_pic_map``) and the PIC register text. Two
+checks grade a stated relation against a DUT value: CHK-RAS-CRYPTO_ALERT-PAIR against
+the alert receiver pulses, and CHK-MASKED-CLEAR against the reset ``meip`` read that
+CHK-BASE grades. cpu run mode, ``+skip_fuse_sense``,
 ``+sep_shadow_reg_preload`` with the TEST_DEV image (no check of this leaf
 grades the life-cycle value), ``+esrc_noise_force``,
 ``+sep_edn_ack_sm_inject`` and ``+sep_edn_ack_sm_assert_waive`` (the

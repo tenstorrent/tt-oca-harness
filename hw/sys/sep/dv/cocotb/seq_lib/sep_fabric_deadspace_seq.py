@@ -1326,14 +1326,14 @@ class CiResult:
     issued: dict[str, int | None] | None = None
 
     def issue_fail(self) -> str:
-        """Empty when the handshake on the pins carries the requested size,
+        """Empty when the handshake on the pins carries the requested address, size,
         AxLEN 0 (every request is one beat), AxPROT and lock/cache/qos/region
         attributes; a field the request leaves to the VIP default is logged, not
         graded."""
         r = self.req
         if self.issued is None:
             return f"{r.fmt()} no AW/AR handshake on id={r.axi_id} word 0x{r.addr & ~3:08x}"
-        want = {"size": r.size, "len": 0, **(r.attrs or {})}
+        want = {"addr": r.addr, "size": r.size, "len": 0, **(r.attrs or {})}
         if r.prot is not None:
             want["prot"] = r.prot
         bad = [

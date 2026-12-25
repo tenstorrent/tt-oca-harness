@@ -12,8 +12,9 @@ control bit c and the probe bit p (two 0 spare bits), the access count N (15 to
 channel with the word order and the vector of each word write, the positions of the
 other token-block accesses, and per denied access its address and pattern. The
 required interface-control write of every leaf is a denied ``EFUSE_PROGRAM_CTRL``
-program go while ``EFUSE_PROGRAM_ADDR`` holds p, so the p read at the end grades a
-refused burn in every leaf. After the plan, the same stream draws one JTAG read
+program go while ``EFUSE_PROGRAM_ADDR`` holds p, so the p read
+after the last planned denied shadow or interface-control access grades a refused burn in
+every leaf. After the plan, the same stream draws one JTAG read
 address and one JTAG write address, each in the shim window, in the eFuse page outside
 the MMR window, or outside the page and the shim window, and the write data.
 ``dv_sim_prestage.py`` stages the image from ``env/sep_efuse_plan.py`` and the leaf
@@ -42,14 +43,15 @@ Mechanism and Token Submission):
   CHK-JTAG          each JTAG access answers as its class requires. The token block
                     (three token arrays, ``TOKEN_EOP``, three match registers)
                     is reached; in every drawn state a token word read returns the word last
-                    written; a match read of a channel with a go returns the SHA-256
+                    written (``SEC_DISABLE_TOKEN_I[0]`` on every seed); a match read of a channel with a go returns the SHA-256
                     golden of its last go (Match 0x15, Mismatch 0x2a). A shadow word or
                     interface-control access answers SLVERR
                     (``hw/ip/efuse/doc/architecture.adoc:406-408``), a denied read
                     returns the read data 0xBADCAB1E
                     (``hw/sys/sep/doc/otp_fuse_controller.adoc:165-168``), and
                     the target reads the same at the frontdoor before and after; the
-                    bit p reads 0 at the direct read at the end. Every drawn state
+                    bit p reads 0 at the direct read after the last planned denied
+                    shadow or interface-control access. Every drawn state
                     grades the same way. No program command reaches
                     ``efuse_shim_command_req_o`` after a denied write. Controls: the
                     frontdoor program of c sets bit c at the same direct read and shows
@@ -103,7 +105,10 @@ Mechanism and Token Submission):
                     there, and only the other JTAG accesses answer SLVERR
                     (``hw/sys/sep/doc/otp_fuse_controller.adoc:161-168``;
                     ``hw/ip/efuse/doc/architecture.adoc:406-408``). The raw code is
-                    compared. One line per access; the match polls, the word
+                    compared, so EXOKAY fails (AMBA AXI IHI 0022 Issue E, A3.4.4:
+                    OKAY is the response of a normal access that succeeds, and
+                    EXOKAY answers only an exclusive access; the port is AXI,
+                    ``otp_fuse_controller.adoc:530-532``). One line per access; the match polls, the word
                     read-backs and the token presentations give one line per group
                     with ``accesses`` and ``non_okay``.
 
@@ -199,6 +204,7 @@ from env.sep_efuse_bank_watch import SepShimCmdMonitor
 from env.sep_efuse_image import LC_FIELD_MASK, LC_WORD_IDX, SHADOW_BASE, lc_encode
 from env.sep_efuse_plan import (
     CH_CHIPLET,
+    CH_SEC_DIS,
     CH_SIP,
     CODE_IDLE,
     CODE_MATCH,
@@ -1549,6 +1555,12 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         p_bit_read = (p_word >> p_bit["bit"]) & 1
         for acc in p.leg["token_block"]:
             await self._token_access(acc)
+        # One SEC_DIS word on every seed: the go of the leaf never uses that array.
+        last = self.last_wr.get((CH_SEC_DIS, 0), token_words(TOKEN_OTHER)[0])
+        sec_dis = {"cls": "token_word", "channel": CH_SEC_DIS, "index": 0}
+        sec_dis["addr"] = TOKEN_ARRAY_ADDR[CH_SEC_DIS][0]
+        await self._token_access({**sec_dis, "op": "wr", "data": ~last & M32})
+        await self._token_access({**sec_dis, "op": "rd"})
 
         # Token match with every debug bit closed. The 0x15 must follow a known
         # 0x2a on the SIP channel: the SIP code has no reset value after power-on,

@@ -298,10 +298,10 @@ recovery. <<sep-vplan-scope>> lists them.
 . The host reads the stage taps (`iso_slv_b_hs_probe_o`, `iso_slv_bresp_probe_o`, `iso_slv_r_hs_probe_o`, `iso_slv_rresp_probe_o`, `crypto_isolated_probe_o`) on every clock. An unknown tap value in a leg fails the leg.
 . Live leg, engine released: one B handshake on the key stage of the destination with OKAY, the stage not isolated, and `pre` = `post` = 0.
 . Live load, engine released: check that KM SRAM word1 holds the store marker, then load from `KEY_CTRL`: one R handshake on the stage with OKAY, the stage not isolated, `pre` = `post` = 0, and the loaded word equal to the `KEY_CTRL` reset. Then load `KEY_SHARE0` word 0 and log its response and its data; no verdict here.
-. The host parks the engine by read-modify-write of `SW_RESET_N`, preserving the Key Manager's own release bit, then waits for the isolate-complete bit of the KM path of that destination (at most 2000 clocks) and logs the wait (`INFO-KM-ISO-PARK`). A store that raced the coordinator would reach a still-open path.
+. The host parks the engine by read-modify-write of `SW_RESET_N`, preserving the Key Manager's own release bit, then waits for the isolate-complete bit of the KM path of that destination (at most 2000 clocks) and logs the wait (`INFO-KM-ISO-PARK`), then waits for the gated reset of that engine to read 0 (at most 2000 clocks), because the host path isolates too. A store that raced the coordinator would reach a still-open path.
 . First isolated store, graded with the graded window closed: one B handshake on the stage with SLVERR, the stage isolated on that handshake and on every clock of the leg, `pre` = 0 and `post` = AXI_SLVERR only (AXI_DECERR 0).
 . Second isolated store, the graded coverage instance. The host opens the graded window before the mailbox writes of this store, and closes it after the check passes (on the first FAIL, the check closes it first). It starts only after the first isolated store passed.
-. Isolated load, with the graded window closed: load from `KEY_CTRL`: one R handshake on the stage with SLVERR, the stage isolated on that handshake and on every clock of the leg, `pre` = 0, `post` = AXI_SLVERR only, and the loaded word `0x1501A7ED`.
+. Isolated load, with the graded window closed: load from `KEY_CTRL`: one R handshake on the stage with SLVERR, the stage isolated on that handshake and on every clock of the leg, `pre` = 0, `post` = AXI_SLVERR only, and the loaded word `0x1501A7ED`. Then read the gated reset of the engine again; it must read 0 (`CTRL-KM-ISO-ENGINE-RST-<DEST>`).
 . The host releases the engine, waits for the gated reset to read 1 and the KM path to read open, and stores again: the reopen leg has the same golden as the live leg.
 . After the five destinations: the host parks the image (word 0), opens the graded window, and writes the KM `SW_RESET_N` bit to 0 with every engine released. `km_gated_rst_n_probe_o` must fall within 2000 clocks. On the clock it falls, the isolate-complete bits of stages 8 to 13 (`km_otbn`, `km_aes`, `km_hmac`, `km_kmac`, `km_abr`, `km_efuse`) must all be 1, and the request bits of the same six stages, 0 before the write, must have been seen.
 
@@ -321,6 +321,9 @@ The live and reopen legs fail on their own: no B handshake on the stage, a respo
 |CHK-KM-ISO-TERM-<DEST> (x5, each run twice per destination)
 |With the engine held in reset, the same store terminates with SLVERR: one B handshake on the stage, SLVERR, the stage isolated at that handshake and on every clock of the leg, `IRQ_STATUS` AXI_SLVERR = 1 and AXI_DECERR = 0, `pre` = 0. An isolated store that completes with OKAY, returns DECERR, hangs (no B), or whose path drops isolation during the leg fails.
 |`hw/sys/sep/doc/reset_controller.adoc:142-143`: new transactions on an isolated path complete with SLVERR. The leaf compares `RESP_SLVERR` and `post` == AXI_SLVERR in `_grade_iso` of `hw/sys/sep/dv/cocotb/tests/km/sep_km_isolate_termination_test.py`.
+|CTRL-KM-ISO-ENGINE-RST-<DEST> (x5)
+|The engine is in reset for the isolated legs: its gated reset (`<engine>_gated_rst_n_probe_o`) reads 0 within 2000 clocks after the KM path reports isolated, and reads 0 again after the isolated load. An engine whose reset stays at 1 while its path isolates fails. Evidence: `CTRL-KM-ISO-ENGINE-RST-<DEST> PASS: <port>=0 <n> clocks after the KM path isolated, 0 after the isolated load (want 0, 0)`.
+|`hw/sys/sep/doc/reset_controller.adoc:146`: "Once all of the domain's paths report isolated, the domain's reset asserts."
 |CHK-KM-ISO-REOPEN-<DEST> (x5)
 |After release the same store is as clean as the live leg, so isolation did not leave the KM path wedged.
 |`hw/sys/sep/doc/reset_controller.adoc:147`: release reopens the paths. Same compare as the live leg (`_grade_open`).
@@ -1336,8 +1339,9 @@ bits, `IRQ_STATUS` / `IRQ_ENABLE` gating onto aggregator `[14]`, both
 . Read the head word of the inbound FIFO (`KM-INFIFO`). A 17th write must
   SLVERR, latch `inbound_overflow`, and leave depth 16; read the head word
   again.
-. Set `inbound_overflow_resp`; the next overrun must be OKAY, leave depth 16
-  and leave the sticky set. Read the head word again (CHK-OVR-HEAD). The
+. Clear `inbound_overflow` in `STATUS` and `IRQ_STATUS` and read both back.
+  Set `inbound_overflow_resp`; the next overrun must be OKAY, leave depth 16
+  and set the sticky again. Read the head word again (CHK-OVR-HEAD). The
   entries behind the head are not observed here (`INFO-OVR-QUEUE`).
 . Enable the two error IRQs; aggregator `[14]` must rise. Clear the enable;
   the pin must drop while `IRQ_STATUS` stays. Write-1-to-clear both stickies.
@@ -1350,7 +1354,7 @@ bits, `IRQ_STATUS` / `IRQ_ENABLE` gating onto aggregator `[14]`, both
   `SEP_IRQ_STATUS`, then write 1 to `inbound_overflow` alone in both
   (CHK-MBX-W1C-BIT). Enable only `outbound_underflow`, read aggregator `[14]`,
   write-1-to-clear `outbound_underflow` and read it again (CHK-MBX-IRQ-UFL).
-. Write separator, last, with the inbound FIFO empty and the stickies clear. Read
+. Write separator, with the inbound FIFO empty and the stickies clear. Read
   `SEP_WRITE_SEPARATOR` (CHK-SEP-WSEP). Write 16 seeded words to `SEP_WRITE_DATA`
   into the empty FIFO. Before each armed word write 1 to `SEP_WRITE_SEPARATOR`
   and read it, then read `SEP_STATUS` and read it again (CHK-SEP-WSEP). After each
@@ -1383,7 +1387,7 @@ bits, `IRQ_STATUS` / `IRQ_ENABLE` gating onto aggregator `[14]`, both
   and + 3 and a read of `SEP_READ_DATA` + 1, + 2 and + 3, each followed by a
   read of `SEP_STATUS` (CHK-MBX-SUBWORD on the writes, INFO-MBX-SUBWORD); then flush and write-1-to-clear the
   stickies.
-. Sub-word fill, last, with both FIFOs empty and `SEP_CTRL` and
+. Sub-word fill, with both FIFOs empty and `SEP_CTRL` and
   `SEP_IRQ_ENABLE` written 0. For each cell, read the register, write 0x00 to
   byte + 1 (+ 3 for `SEP_STATUS`) on the CPU-LSU splice with the fill on the
   unstrobed bytes of the register and 0 on the other unstrobed lanes, and read
@@ -1422,7 +1426,7 @@ bits, `IRQ_STATUS` / `IRQ_ENABLE` gating onto aggregator `[14]`, both
 |CHK-OVR
 |A 17th write returns SLVERR, latches `inbound_overflow`, and leaves depth 16.
 |CHK-OVR-RESP
-|`SEP_CTRL.inbound_overflow_resp` turns the next overrun into OKAY; the sticky bit stays; depth stays 16.
+|A write of 1 clears `inbound_overflow` in `STATUS` and `IRQ_STATUS`, and both read 0. `SEP_CTRL.inbound_overflow_resp` then turns the next overrun into OKAY; the overrun sets both copies again (`hw/ip/key_manager/doc/architecture.adoc:238-242`); depth stays 16.
 |CHK-OVR-HEAD
 |"A write to a full FIFO drops the incoming word without changing queued data" (`hw/ip/key_manager/doc/architecture.adoc:238`), graded on the head entry. The `KM-INFIFO` tap (`km_infifo_head_o`, `{separator, data}`) reads the first fill word with separator 0 after the fill, after the SLVERR overrun and after the OKAY overrun. The overflow word differs from every fill word. An overrun that writes into the full FIFO at the read slot, or that moves the read pointer, changes the head word and fails. Anchor: `KM-INFIFO`. Evidence: `CHK-OVR-HEAD PASS: inbound head word fill=0x<w>, slverr=0x<w>, okay=0x<w>, expected 0x<w> (first fill word); overflow word 0x<o> not at the head`.
 |INFO-OVR-QUEUE
@@ -1460,6 +1464,8 @@ bits, `IRQ_STATUS` / `IRQ_ENABLE` gating onto aggregator `[14]`, both
 |Which of OKAY and SLVERR the `SEP_READ_DATA` write answers. Logged: no register text states the response to a write of a read-only mailbox register. A DECERR fails CTRL-MBX-RDATA-WR-REACH; the monitor holds one DECERR credit for the write so that failure is counted once.
 |CHK-MBX-WSTRB
 |With both FIFOs empty, a 1-byte, a 2-byte and a 3-byte write at `SEP_WRITE_DATA` (strobes 0x1, 0x3 and 0x7), each with only some of the four byte strobes set, answer SLVERR and push no word: `SEP_STATUS` and `SEP_IRQ_STATUS` read the empty golden after each (`km_mailbox_sep.rdl` SEP_WRITE_DATA and `architecture.adoc`, "Mailbox Transport": a write with some strobes set pushes nothing and returns SLVERR). A DUT that pushes the word, or answers OKAY, fails. A write with no strobe set has no stimulus here: the AXI master writes the strobes of its address and length only. Evidence: `CHK-MBX-WSTRB PASS`.
+|CTRL-MBX-WSTRB-PINS
+|Control of CHK-MBX-WSTRB and CHK-MBX-SUBWORD. Each of their six partial writes shows its byte address on `s_axi` AWADDR and exactly one W beat whose WSTRB is the strobe of its bytes on the 64-bit bus. Another address, strobe or beat count fails. Evidence: `CTRL-MBX-WSTRB-PINS PASS: <b>-byte write at SEP_WRITE_DATA+<n>: s_axi AWADDR=0x<a> (want 0x<a>), W beats WSTRB=['0x<s>'] (want [0x<s>])`.
 |CHK-MBX-SUBWORD
 |With both FIFOs empty, a 1-byte write at `SEP_WRITE_DATA` + 1, a 1-byte write at + 3 and a 2-byte write at + 2 each answer SLVERR and push no word: `SEP_STATUS` and `SEP_IRQ_STATUS` read the empty golden after each. Golden: a write with some strobes set pushes nothing and returns SLVERR (`hw/ip/key_manager/doc/architecture.adoc:235-236`; `km_mailbox_sep.rdl:30`). CHK-MBX-WSTRB grades the same rule at byte + 0. A DUT that pushes a word, sets a sticky error or answers another code fails. Each failing write logs one `CHK-MBX-SUBWORD FAIL` line, and the mailbox is flushed and its sticky errors are cleared before the next write. The later legs still run, and the leaf raises after them. Anchor: the raw BRESP and the status golden. Evidence: `CHK-MBX-SUBWORD PASS: ... +<n>/<b>B:resp=2,STATUS=0x<v> ...` with the three writes.
 |INFO-MBX-SUBWORD
