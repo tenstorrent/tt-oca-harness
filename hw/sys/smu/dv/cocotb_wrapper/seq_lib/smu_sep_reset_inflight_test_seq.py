@@ -99,6 +99,13 @@ S10 BITE: the SEP watchdog bite with ext_in and a CPU egress load outstanding; t
     ``hw/sys/sep/doc/port_table.adoc:25-26``) and its R handshake follow it; the same
     conditional bring-up after the bite; the status readback, the watchdog registers and the
     egress accesses after the bite are bounded observation windows.
+    The bite comes with a register-bridge fault latched: the CPU stores one byte to the AES
+    register IV_0, which owns four. ``PERIPH_BUS_ERR_STATUS`` latches a block's bit on "a
+    partial write: a byte strobe that misses a byte the register owns", and "a write with no
+    byte strobe set latches no bit" (``hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc``).
+    GUARD-SEPRST-BITE-AES-FAULT, a stimulus guard and not a DUT requirement, requires the aes
+    bit 0 before the store and 1 after it; when it fails it fails the leaf, and
+    CHK-SEPRST-BITE-INFLIGHT prints no pass.
 S11 TIMEOUT: every proof-path wait is bounded and logged with its bound, the cycles used and its
     last state, and its sites per kind are compared with the step list; every observation
     window is listed separately by name with its bound, the cycles used and expired=<0|1>.
@@ -110,6 +117,7 @@ CCACHE_DISABLE=1 python3 tools/dv/run_dv.py --dut smu \\
 from __future__ import annotations
 
 import math
+import re
 from collections import Counter
 from itertools import pairwise
 from pathlib import Path
@@ -193,6 +201,15 @@ _DMA_H = _REPO / "vendor/lowRISC/opentitan/overlay/regs/secure_dma/regs/gen/c/se
 
 def _a(symbol: str) -> int:
     return c_header_u32(_SEP_ADDR_H, symbol)
+
+
+def _a0(symbol: str) -> int:
+    """Element 0 of a register array: ``#define SYMBOL(idx) (0xBASE + (idx * 0xSTRIDE))``."""
+    text = _SEP_ADDR_H.read_text(encoding="utf-8")
+    m = re.search(rf"^#define {symbol}\(\w+\) \((0x[0-9A-Fa-f]+) \+ ", text, re.MULTILINE)
+    if m is None:
+        raise KeyError(f"{symbol} is not an array macro in {_SEP_ADDR_H}")
+    return int(m.group(1), 16)
 
 
 # hw/sys/sep/doc/reset_controller.adoc:140-142: the isolation response word.
@@ -363,7 +380,10 @@ CSR_DPC = 0x7B1
 DCSR_EBREAKM_M = (1 << 15) | 0x3
 # sbcs.sbversion (bits 31:29) reads 0 while dmcontrol.dmactive is clear.
 SBCS_SBVERSION_SHIFT = 29
+# The S10 byte store goes to AES IV_0: aes.rdl gives IV one 32-bit field, so one byte is a partial
+# write and the AES register bridge latches a fault.
 STORE_BYTE = 0xA5
+STORE_ADDR = _a0("SEP_TOP_AES_IV_BASE_ADDR")
 
 # Bounds, in clk_smu_i cycles unless named otherwise.
 EXT_IN_BOUND = 4000
@@ -538,7 +558,7 @@ def _site_plan() -> dict[str, Counter]:
         "S10": Counter(
             dm_status=3,
             abstract=len(STUB) + 1 + 3 + 2 + 2,
-            sba_busy=len(DMA_REGS) + 2 + 2 + 1,
+            sba_busy=len(DMA_REGS) + 3 + 2 + 1,
             ext_in=2 + 1 + 2,
             egress_ar=1,
             responder_hold=1,
@@ -2316,7 +2336,8 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
             ("CONTROL", DMA_GO),
         ):
             await self._sbw(jtag, DMA_REGS[name], value, f"s10_dma_{name.lower()}")
-        await self._reg_write(jtag, REG_A0, DOMAIN_BY_NAME["aes"][1])
+        _, periph_idle = await self._sbr(jtag, PERIPH_ERR_STATUS, "s10_periph_err_idle")
+        await self._reg_write(jtag, REG_A0, STORE_ADDR)
         await self._reg_write(jtag, REG_A1, STORE_BYTE)
         await self._reg_write(jtag, CSR_DPC, STUB_STORE)
         self._slow_op()
@@ -2345,6 +2366,16 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
             f"DMA_BUS_ERR_STATUS=0x{dma_pre:x} PERIPH_BUS_ERR_STATUS=0x{periph_pre:x} "
             f"(aes={int(bool(periph_pre & PERIPH_AES_BM))}) before the bite"
         )
+        aes_bits = tuple(int(bool(v & PERIPH_AES_BM)) for v in (periph_idle, periph_pre))
+        aes_fault = aes_bits == (0, 1)
+        fault_line = (
+            f"GUARD-SEPRST-BITE-AES-FAULT: PERIPH_BUS_ERR_STATUS.aes before and after the CPU "
+            f"byte store to AES IV_0 (0x{STORE_ADDR:08x}) = {aes_bits}, wanted (0, 1)"
+        )
+        if aes_fault:
+            self._log(fault_line)
+        else:
+            self._guard_fail(f"{fault_line}: the bite has no register-bridge fault latched by it")
         ws_word = 0x5EB0_0000_0000_00A1
         sram = SRAM_LOCAL + 0x600
         sram_word = 0x5EB0_0000_0000_00A2
@@ -2485,7 +2516,7 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
         sram_lanes = _lanes(sram_word.to_bytes(8, "little"), 8)
         fresh_lanes = _lanes(fresh_word.to_bytes(8, "little"), 8)
         self.soft = False
-        self._verdict(
+        self._verdict_covered(
             "CHK-SEPRST-BITE-INFLIGHT",
             "CHK-SEPRST-BITE-INFLIGHT: req self-cleared; cpu restart; sram read accepted (AR) "
             "before rst_wdt_n low and OKAY with the written word on the R the bench held until "
@@ -2502,6 +2533,7 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
                 (True, RESP_OKAY, True),
                 (RESP_OKAY, RESP_OKAY, True),
             ),
+            aes_fault,
         )
         self.steps["S10"] = True
 

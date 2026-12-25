@@ -2841,7 +2841,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "handshake after the reset edge because the bench holds RREADY until then; "
             "a fresh SEP SRAM write and read after the release are OKAY with their data; the "
             "DMA / PERIPH bus-error status readback and the system-bus egress write and read "
-            "after the bite are logged as OBS-SEPRST-BITE-ORPHAN lines, never compared",
+            "after the bite are logged as OBS-SEPRST-BITE-ORPHAN lines, never compared; it passes "
+            "only when GUARD-SEPRST-BITE-AES-FAULT saw the CPU byte store latch "
+            "PERIPH_BUS_ERR_STATUS.aes before the bite",
         ),
         (
             "CHK-NONVAC",
