@@ -24,11 +24,11 @@ none, and that no other leaf probes:
 * the space past the SPI host extent, to the end of its aperture: the first two
   words lie in the span the SPI controller answers itself (the Past Extent
   note of its row), the rest past it;
-* a hole inside an extent: one word between two mailbox sub-blocks and one
-  word between two SEP CPU control registers, each read, written and read
-  again;
+* holes inside an extent: two words between two mailbox sub-blocks and two
+  words between SEP CPU control registers, one on each bus lane, each read,
+  written and read again;
 * the tail of every remap and filter array slot, where the slot stride is
-  wider than the slot's registers, and the first word past each array.
+  wider than the slot's registers, and the first word past each filter array.
 
 An array's extent is ``SEP_TOP_<ARRAY>_TOTAL_SIZE`` from the generated
 ``hw/sys/sep/regs/gen/c/sep_addr.h``: the RDL allocates the whole stride to
