@@ -37,6 +37,11 @@ ports) may change in any release; the notes list what an adopter must change.
   64 bits was lost, and the burst answered OKAY. Each write now gets the
   errors of its own accesses only. Vendored axi carries the `axi_dw_downsizer`
   fix of pulp-platform/axi#451 as a local patch (#4666).
+- A Test-Logic-Reset or TRST of the DTP TAP, while the JTAG boot-stall override
+  held a stall that the pad-57 strap also requested, could release boot stall
+  until the next primary reset. The override select and value now cross into
+  the SMC clock on their own synchronizers, and boot stall releases only on a
+  selection that reads 0 on two consecutive SMC clocks (#4517).
 - The entropy source repetition-count test counted the first sample after it
   started as 2 when that sample was 0, so a first run of C - 1 zeros failed at
   `HEALTH_TEST_CTRL.REPETITION_LIMIT` = C. The first sample now counts as 1, as
