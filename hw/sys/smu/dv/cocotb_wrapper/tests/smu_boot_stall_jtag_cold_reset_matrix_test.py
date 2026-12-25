@@ -11,32 +11,45 @@ Deepens smu_dft_dtp_boot_stall_test with an explicit TRST-clear contrast:
   5. Source priority with the GPIO pad driving as well: the SMC combines the
      two sources as ovrd ? jtag_val : pad, so an override reading 0 releases
      the gate while the pad is still driving 1
+  6. TAP reset with both sources requesting a stall, once by Test-Logic-Reset
+     with TRST deasserted and once by TRST with TMS low, each after its own cold
+     reset: both DEBUG_CONTROL bits clear and the gate stays shut on every
+     clk_smu, because "A stall that the strap and `boot_stall` both request
+     continues through each of these changes"
+     (doc/programmer/src/dtp-programming.adoc, Boot-Stall Override). The pad
+     then goes to 0 and the gate opens, so the pad held it
 
 The SMC eFuse sense runs for real on the wrapper: every fuse_reset compare is
 anchored on smc_fuse_sense_done_o for the primary reset it follows, and the
 release after the clear is bounded by the gate path, not the sense.
 
-Each release (bring-up, TRST clear, override low over the pad) is also followed to the
-SMC's first ROM read request: a passive per-clk_smu sampler requires a first read request
-at word address 0x0000 (byte 0xC0040000, the cold-reset vector at the base of the ROM)
-within a declared liveness bound. The ROM reads seen while the fuse reset is held are
-logged as an observation and not graded: the window counted here is not held by the fuse
-reset alone, and its fuse-only part is shorter than the first-fetch latency.
+Each release (bring-up, TRST clear, override low over the pad, pad low after each TAP
+reset) is also followed to the SMC's first ROM read request: a passive per-clk_smu
+sampler requires a first read request at word address 0x0000 (byte 0xC0040000, the
+cold-reset vector at the base of the ROM) within a declared liveness bound. The ROM reads
+seen while the fuse reset is held are logged as an observation and not graded: the window
+counted here is not held by the fuse reset alone, and its fuse-only part is shorter than
+the first-fetch latency.
 
-Must FAIL if sticky broken, if TRST fails to clear DEBUG_CONTROL, or if the
-GPIO pad holds the gate shut against an override that reads 0.
+Must FAIL if sticky broken, if TRST fails to clear DEBUG_CONTROL, if the
+GPIO pad holds the gate shut against an override that reads 0, or if a TAP
+reset opens the gate while the pad still requests the stall.
 """
 
 from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
 
 import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles
 from seq_lib.smu_axi_helpers import wait_signal_high
+from seq_lib.smu_compose_helpers import hier
 from seq_lib.smu_fuse_gate_helpers import (
     FUSE_GATE_HOLD_CYCLES,
     RomFetchSampler,
     arm_gate_release,
+    assert_hold_window_covers,
     expect_gate_held_after_sense,
     expect_gate_release,
     expect_no_regate,
@@ -44,12 +57,17 @@ from seq_lib.smu_fuse_gate_helpers import (
     hold_level,
 )
 from seq_lib.smu_jtag_helpers import make_smu_jtag_tap, pack_debug_control
-from seq_lib.smu_tb_pins import smc_primary_reset
+from seq_lib.smu_tb_pins import smc_primary_reset, smu_scope
 from smu_base_test import smu_base_test
 
 # The cold-reset vector is the first word of the ROM (hw/sys/smc/doc/cpu.adoc:145,
 # hw/sys/smc/doc/rom.adoc:9-10).
 FIRST_WORD_ADDR = 0x0000
+
+# The pad-57 strap as the SMC receives it from its pad ring.
+STRAP_PATH = "u_smc.u_smc_peripherals.boot_stall_from_bp"
+# TCK cycles of each TAP reset: five with TMS high reach Test-Logic-Reset from any state.
+TAP_RESET_TCKS = 5
 
 EXPECTED_FENCE = [
     "S2 bring-up release",
@@ -62,6 +80,14 @@ EXPECTED_FENCE = [
     "S6 both-sources hold",
     "S7 override-low release",
     "CHK-FIRST-FETCH-AFTER-RELEASE ovrd-low-over-pad",
+    "S8 tlr-under-pad hold",
+    "S8 tlr-under-pad kept",
+    "S8 tlr-under-pad pad release",
+    "CHK-FIRST-FETCH-AFTER-RELEASE tlr-under-pad",
+    "S9 trst-under-pad hold",
+    "S9 trst-under-pad kept",
+    "S9 trst-under-pad pad release",
+    "CHK-FIRST-FETCH-AFTER-RELEASE trst-under-pad",
 ]
 
 
@@ -275,9 +301,116 @@ class smu_boot_stall_jtag_cold_reset_matrix_test(smu_base_test):
         await sampler.check_first_fetch(
             sb, log, "ovrd-low-over-pad", expect_word_addr=FIRST_WORD_ADDR
         )
+
+        # --- TAP reset while the pad and DEBUG_CONTROL both request a stall ---
+        async def test_logic_reset() -> None:
+            for _ in range(TAP_RESET_TCKS):
+                await jtag.step(1)
+
+        async def trst_with_tms_low() -> None:
+            await jtag.assert_trst(tck_cycles=TAP_RESET_TCKS, tms=0)
+            await jtag.release_trst(tck_cycles=2, tms=0)
+
+        await self._tap_reset_leg(
+            sampler, jtag, "S8", "tlr-under-pad", test_logic_reset, "STALL_TLR_KEPT"
+        )
+        await self._tap_reset_leg(
+            sampler, jtag, "S9", "trst-under-pad", trst_with_tms_low, "STALL_TRST_KEPT"
+        )
         sampler.check_fence(sb, log, EXPECTED_FENCE)
 
         dut.gpio_boot_stall_drive_i.value = 0
         await jtag.write("DEBUG_CONTROL", 0)
         await ClockCycles(dut.clk_smu_i, 8)
-        log.info("smu_boot_stall_jtag_cold_reset_matrix_test: sticky+TRST+source-priority OK")
+        log.info(
+            "smu_boot_stall_jtag_cold_reset_matrix_test: sticky+TRST+source-priority+TAP-reset OK"
+        )
+
+    async def _tap_reset_leg(
+        self,
+        sampler: RomFetchSampler,
+        jtag,
+        step: str,
+        leg: str,
+        tap_reset: Callable[[], Awaitable[None]],
+        evidence: str,
+    ) -> None:
+        """Both sources stall across a cold reset; ``tap_reset`` must not open the gate."""
+        dut = cocotb.top
+        sb = self.env.scoreboard
+        log = self.logger
+        strap = hier(smu_scope(dut), STRAP_PATH)
+
+        dut.gpio_boot_stall_drive_i.value = 1
+        await jtag.write("DEBUG_CONTROL", pack_debug_control(boot_stall_ovrd=1, boot_stall=1))
+        await ClockCycles(dut.clk_smu_i, 8)
+        log.info("Cold reset with the GPIO pad and the JTAG override driving (%s)", leg)
+        dut.rst_cold_ni.value = 0
+        await ClockCycles(dut.clk_ref_i, 64)
+        dut.rst_cold_ni.value = 1
+        sampler.begin_leg(leg)
+        gate_held = cocotb.start_soon(
+            expect_gate_held_after_sense(
+                dut, sb, log, phase=leg, name=f"fuse_reset gated by both sources ({leg})"
+            )
+        )
+        await ClockCycles(dut.clk_ref_i, self.cfg.post_reset_settle_cycles)
+        await wait_signal_high(
+            smc_primary_reset(dut),
+            dut.clk_smu_i,
+            timeout_cycles=2000,
+            name=f"rst_primary after cold+both sources ({leg})",
+        )
+        await gate_held
+        sampler.mark(f"{step} {leg} hold")
+        sb.expect_eq(
+            f"both stall requests at the SMC before the TAP reset ({leg}): "
+            "(boot_stall_ovrd, boot_stall, pad-57 strap)",
+            (int(dut.jtag_boot_stall_ovrd.value), int(dut.jtag_boot_stall.value), int(strap.value)),
+            (1, 1, 1),
+        )
+
+        await tap_reset()
+        # The window starts at the clear edge inside the TAP reset, so this wait covers it.
+        await ClockCycles(dut.clk_smu_i, FUSE_GATE_HOLD_CYCLES + 1)
+        sb.expect_eq(
+            f"DEBUG_CONTROL stall bits cleared by the TAP reset ({leg}): "
+            "(boot_stall_ovrd, boot_stall)",
+            (int(dut.jtag_boot_stall_ovrd.value), int(dut.jtag_boot_stall.value)),
+            (0, 0),
+        )
+        held = sampler.check_held_through_clear(leg)
+        sb.expect_eq(
+            f"fuse_reset stays gated through the TAP reset ({leg})",
+            int(dut.smc_fuse_reset_n_delayed_o.value),
+            0,
+            evidence=evidence,
+        )
+        log.info(
+            "CHK-STALL-TAP-RESET: leg=%s gate=0 on every clk_smu edge since the cold reset, "
+            "%d of them after the clear edge (min %d) strap=%d PASS",
+            leg,
+            held,
+            FUSE_GATE_HOLD_CYCLES,
+            int(strap.value),
+        )
+        sampler.mark(f"{step} {leg} kept")
+
+        # The pad is the only request left: its release opens the gate.
+        armed_ns = arm_gate_release(dut, sb, name=f"fuse_reset high after the pad release ({leg})")
+        pad_low_at = sampler.cycle
+        dut.gpio_boot_stall_drive_i.value = 0
+        await expect_gate_release(
+            dut,
+            sb,
+            log,
+            armed_ns=armed_ns,
+            phase=f"pad release {leg}",
+            name=f"fuse_reset high after the pad release ({leg})",
+        )
+        assert_hold_window_covers(
+            sampler.legs[leg].release_at - pad_low_at, label=f"{leg} pad release", log=log
+        )
+        sampler.mark(f"{step} {leg} pad release")
+        sampler.check_held(log, leg)
+        await sampler.check_first_fetch(sb, log, leg, expect_word_addr=FIRST_WORD_ADDR)

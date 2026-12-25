@@ -1957,9 +1957,9 @@ response-order and ID checks of `smu_axi_in_random_id_stress_test`.
 
 *Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `dtp_under_smu`, `hosted`, `all`; `timeout_sec` 1800; tags `boot_stall`, `dtp`, `no_sep`; run mode `sep_rtl` (no `+skip_fuse_sense`); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`; plusargs `+smc_efuse_hex=hw/sys/smu/dv/build/firmware/preloads/smc_efuse_default.hex`, `+sep_efuse_hex=hw/sys/smu/dv/build/firmware/preloads/sep_efuse_default.hex`, `+sep_boot_rom_image=hw/sys/smu/dv/build/firmware/preloads/sep_boot_rom_default.hex`, `+sep_itcm_hex=hw/sys/smu/dv/build/firmware/preloads/sep_itcm_default.hex`, `+sep_dtcm_hex=hw/sys/smu/dv/build/firmware/preloads/sep_dtcm_default.hex`; module `{ cocotb, uvm }` (the enrolled groups run the cocotb view; `--framework uvm` on VCS or Verilator runs the SV-UVM view).
 
-*Randomization*: RAND-NONE: directed, the body walks the same fixed legs in every run (bring-up, stall held across a cold reset with TRST high, TRST clear, sticky re-assert, pad alone, both sources, override low over the pad) with fixed DEBUG_CONTROL values and bounds; nothing is drawn from the seed.
+*Randomization*: RAND-NONE: directed, the body walks the same fixed legs in every run (bring-up, stall held across a cold reset with TRST high, TRST clear, sticky re-assert, pad alone, both sources, override low over the pad; in the cocotb view also a TAP reset with both sources requesting a stall, by Test-Logic-Reset and by TRST) with fixed DEBUG_CONTROL values and bounds. In the cocotb view the seed selects only the environment's timing: the TCK period (32, 40 or 48 ns), the SEP watchdog clock period, the power-up reset waits and the post-reset settle wait (500 to 700 `clk_ref`).
 
-*Objective*: Boot-stall cold-reset sticky + TRST clear matrix.
+*Objective*: Boot-stall cold-reset sticky + TRST clear matrix; a TAP reset does not end a stall that the pad and DEBUG_CONTROL both request (cocotb view).
 
 *Test Coverage*:
 
@@ -1967,7 +1967,8 @@ response-order and ID checks of `smu_axi_in_random_id_stress_test`.
 * TRST pulse (reset_tap) clears DEBUG_CONTROL / boot-stall exports
 * fuse_reset releases after TRST clear
 * Sticky: re-assert stall without primary reset does not re-gate fuse_reset
-* After each fuse-reset release (bring-up, TRST clear, override low over the pad) the SMC CPU makes its first ROM request at word address 0x0000 (byte 0xC004_0000, inside 0xC004_0000..0xC005_FFFF) within the declared bound (`hw/sys/smc/doc/rom.adoc:9-10` and `:22-24`, `hw/sys/smc/doc/cpu.adoc:145`)
+* Cocotb view: with pad 57 and DEBUG_CONTROL `boot_stall_ovrd` and `boot_stall` all at 1, a Test-Logic-Reset (five TCK cycles with TMS high, TRST deasserted) and, after another cold reset, a TRST (five TCK cycles with TMS low) each clear both bits and leave the gate shut. "Test-Logic-Reset and TRST clear both bits, which also hands back to the strap. A stall that the strap and `boot_stall` both request continues through each of these changes." (`doc/programmer/src/dtp-programming.adoc:570-574`)
+* After each fuse-reset release (bring-up, TRST clear, override low over the pad, pad low after each TAP reset) the SMC CPU makes its first ROM request at word address 0x0000 (byte 0xC004_0000, inside 0xC004_0000..0xC005_FFFF) within the declared bound (`hw/sys/smc/doc/rom.adoc:9-10` and `:22-24`, `hw/sys/smc/doc/cpu.adoc:145`)
 
 *Test Procedure*:
 
@@ -1990,16 +1991,24 @@ response-order and ID checks of `smu_axi_in_random_id_stress_test`.
   the leg name and the measured latency; the bound is a test-declared liveness bound (32 x 4096
   zero-fill writes at one per cycle, times 4) and the specification states none. The ROM reads seen
   before the release edge are logged per leg (`OBS-NO-FETCH-WHILE-HELD`) and not graded.
+. For each TAP-reset leg (cocotb view), set both stall sources, pulse the cold reset and wait for
+  the gate to hold after the sense. Read 1 on both DEBUG_CONTROL exports and on the pad-57 strap at
+  the SMC, then reset the TAP. The per-`clk_smu` sampler must have read the gate at 0 on every edge
+  since the cold reset, at least 64 of them after the edge on which the two exports stop reading 1.
+  The 64 is a bench-chosen window; no document gives one. Then drive the pad to 0: the gate must
+  open within 256 `clk_smu` and in fewer than 64, so a stall lost at the TAP reset would have shown
+  inside the window.
 . Compare every access against its stated expectation in the scoreboard.
 . Emit the evidence tokens listed under Checkers.
 
 The scenario has two implementations that share this claim: the cocotb test body
 `smu_boot_stall_jtag_cold_reset_matrix_test.py` and the SV-UVM
 `smu_boot_stall_jtag_cold_reset_matrix_test_seq.svh` (`--framework uvm`). The SV-UVM
-shape runs the same eight legs per pass on the real sense (the testlist entry
+shape runs the legs up to the override-low release per pass on the real sense (the testlist entry
 carries no `+skip_fuse_sense` in either framework), including the GPIO-pad legs
 (pad alone, both sources, override low over the pad), with the sense-done and
-fuse-reset observables read through `smu_tb_if` and every bounded wait recorded.
+fuse-reset observables read through `smu_tb_if` and every bounded wait recorded. The two
+TAP-reset legs with both sources requesting a stall are in the cocotb view only.
 Independently of the sequence, `smu_debug_control_tdr_ref_model` predicts the
 capture of every DEBUG_CONTROL scan from the register shadow and the TAP resets it
 observes, and `smu_boot_gate_ref_model` requires the boot gate open and the sense
@@ -2013,8 +2022,9 @@ complete at every fuse-reset release `smu_reset_pin_monitor` observes.
 |`CHK-STALL-STICKY` |Evidence token `STALL_COLD_STICKY`: stall survives cold; the sensed `smc_fuse_reset_n_delayed_o` stays 0 for 64 `clk_smu` with `smc_fuse_sense_done_o` high
 |`CHK-STALL-TRST` |Evidence token `STALL_TRST_CLEAR`: TRST clears stall; with the sense already done, the release follows the clear within the gate path and stays released; in the cocotb view the per-`clk_smu` sampler times the release from the observed clear edge and requires the gate to read 1 on every sampled edge from the release edge, at least 64 of them; the same timing and hold check, under the same label, also grades the override-low release over the driving pad, timed from the edge where the override stops reading 1
 |`CHK-STALL-REASSERT` |Evidence token `STALL_REASSERT_STICKY`: re-assert sticky
+|`CHK-STALL-TAP-RESET` |Cocotb view only: evidence tokens `STALL_TLR_KEPT` and `STALL_TRST_KEPT`, one per leg. With pad 57 and DEBUG_CONTROL both requesting a stall, the TAP reset clears `boot_stall_ovrd` and `boot_stall`, and `smc_fuse_reset_n_delayed_o` reads 0 on every `clk_smu` edge since the cold reset, at least 64 of them after the clear. The two bits reach the SMC clock on the same edge here, so the row grades the rule at the SMU without skew; the skew between them is graded by `smc_jtag_boot_stall_sanity_test` (`CHK-JTAG-BOOT-STALL-TAP-RESET` for the clear, `CHK-JTAG-BOOT-STALL-TAKEOVER-OVRD-FIRST` for the set). Source: "A stall that the strap and `boot_stall` both request continues through each of these changes" (`doc/programmer/src/dtp-programming.adoc:570-574`)
 |`CHK-FIRST-FETCH-AFTER-RELEASE` |Cocotb view only: per release leg the first ROM macro request (`en`=1, `wmode`=0) arrives within 524288 `clk_smu` of the fuse-reset release at word address 0x0000 (byte 0xC004_0000, inside the 128 KiB ROM window); one line per leg with the measured latency
-|`CHK-NONVAC` |Cocotb view only: the fence labels the legs and the first-fetch checks append are compared, in order, against the expected list (bring-up, cold+stall hold, TRST-clear release, sticky re-assert, pad-only hold, both-sources hold, override-low release, one first-fetch line per leg), and their timestamps must be ordered
+|`CHK-NONVAC` |Cocotb view only: the fence labels the legs and the first-fetch checks append are compared, in order, against the expected list (bring-up, cold+stall hold, TRST-clear release, sticky re-assert, pad-only hold, both-sources hold, override-low release, then hold, kept stall and pad release of each TAP-reset leg, one first-fetch line per release), and their timestamps must be ordered
 |`CHK-TIMEOUT-PATHS` |Cocotb view only: the sense-done, gate-release and first-fetch waits each name a finite bound and log their last state on expiry; one first-fetch wait finished per leg and none expired
 |`CHK-STALL-BASELINE` |SV-UVM shape only (`--framework uvm`): after the TAP reset the fuse reset is released, the sense is done and the stall override idle
 |`CHK-DEBUG-CONTROL-READBACK` |SV-UVM shape only (`--framework uvm`): the written DEBUG_CONTROL image reads back on its four software-owned bits and on the SMC exports
@@ -2032,7 +2042,7 @@ complete at every fuse-reset release `smu_reset_pin_monitor` observes.
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `dtp_under_smu`, `hosted`. Under `--framework uvm` the SV-UVM rows above govern instead, and `+SMU_DEBUG_CONTROL_SCOREBOARD_NEGATIVE` and `+SMU_BOOT_GATE_SCOREBOARD_NEGATIVE` must each fail the run.
 
-*Scope limit*: The first-fetch checker is carried by the cocotb view only; the SV-UVM view does not carry it. No ROM read while the fuse reset alone holds the CPU is graded (the held window is logged only). The core that fetched is not identified, and the response word and the zero-fill completion order are not graded.
+*Scope limit*: The TAP-reset legs run without skew between the `boot_stall_ovrd` and `boot_stall` bits: one register updates and resets both, no delay separates them on the way to the SMC, and the Verilator `prim_sync3` stand-in models no crossing jitter. The legs grade the rule at the SMU for that case and not the two-sample release, which `smc_jtag_boot_stall_sanity_test` grades with one `clk_smc_i` rising edge between the two changes. The first-fetch checker is carried by the cocotb view only; the SV-UVM view does not carry it. No ROM read while the fuse reset alone holds the CPU is graded (the held window is logged only). The core that fetched is not identified, and the response word and the zero-fill completion order are not graded.
 
 '''''
 

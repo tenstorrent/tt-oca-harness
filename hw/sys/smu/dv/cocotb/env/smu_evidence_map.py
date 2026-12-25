@@ -1877,6 +1877,14 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         ("CHK-STALL-TRST", "STALL_TRST_CLEAR", "TRST clears stall"),
         ("CHK-STALL-REASSERT", "STALL_REASSERT_STICKY", "re-assert sticky"),
         (
+            "CHK-STALL-TAP-RESET",
+            "STALL_TLR_KEPT",
+            "with the pad and DEBUG_CONTROL both requesting a stall, Test-Logic-Reset with TRST "
+            "deasserted clears both bits and the gate reads 0 on every clk_smu edge since the "
+            "cold reset, at least 64 of them after the clear",
+        ),
+        ("CHK-STALL-TAP-RESET", "STALL_TRST_KEPT", "the same for TRST with TMS low"),
+        (
             "CHK-FIRST-FETCH-AFTER-RELEASE",
             "CHK-FIRST-FETCH-AFTER-RELEASE",
             "per release leg the first ROM macro request with en=1 and wmode=0 arrives within the "
@@ -1888,8 +1896,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-NONVAC",
             "CHK-NONVAC",
             "the legs ran in the order bring-up, cold+stall hold, TRST-clear release, sticky "
-            "re-assert, pad-only hold, both-sources hold, override-low release, with a "
-            "first-fetch line per leg",
+            "re-assert, pad-only hold, both-sources hold, override-low release, then per TAP-reset "
+            "leg (Test-Logic-Reset, TRST) the hold, the kept stall and the pad release, with a "
+            "first-fetch line per release",
         ),
     ],
     "smu_boot_stall_vs_ic_reset_priority_test": [
