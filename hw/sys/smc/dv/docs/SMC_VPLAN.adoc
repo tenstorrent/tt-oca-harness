@@ -8986,8 +8986,8 @@ Drive `smc_filter_field_sweep_test_seq`. Each checker below is a named compare t
 * Register sweep: `START_ADDR` and `END_ADDR` of the 32 filter entries and every register of the 8 alias, 8 M-mode and 8 Xvisor remap region blocks take a pattern unique to (family, instance, register) in RW field bits only (reserved bits 0, `valid` and `locked` never set; `FILTER_CONFIG` not written), all writes first, then every register read back (`filter_ctrl.rdl`, `alias_remap.rdl`, `output_remap.rdl`). A filter's `START_ADDR` and `END_ADDR` patterns lie in different granules, so the same-granule write-back of the filter document never applies.
 * Outstanding groups: per block one group of 8 writes and 8 reads kept outstanding together. The writes alternate distinct patterns into two registers of the block, each register's writes under one AXI ID so the last one sticks (an output-remap block's single `region_attrs` written 8 times). The reads alternate between a register the group does not write (`FILTER_CONFIG`, `region_attrs`, or for an output-remap block the previous region) and a register of the previous block (for an output-remap block, the region two back). A reads-only group of depth 2 follows. Every read returns the value its register held, and `FILTER_CONFIG` reads its RDL reset (`locked` 0, `data_bus_width` 0x3).
 * Overlapped pairs: per block a write and a read of one register presented together, the AW/AR skew rotating over AW first (`ar_delay` 4), AR first (`aw_delay` 4) and the same cycle; the read returns exactly the pre-write or the post-write word and the next read the post-write word.
-* Held ready: per block 16 reads of the block's registers with RREADY held 32 cycles (`AxiTimingProfile` `r_ready_delay`), then 16 write-backs of the values the registers hold with BREADY held 32 cycles, so the responses back up behind the internal CSR crossbar; each response arrives once with OKAY and the expected word.
-* Peripheral crossbar: reset unit, SMC scratch (miscellaneous wrapper), GPIO interface, AVSBus, I2C, UART, eFuse map, eFuse interface control, telemetry receiver, OCTS system timer, DFX control, I3C and the AXI-Lite extension window's straps word each take a read, a write-back of the value read and a second read, then one depth-16 group (8 reads, 8 write-backs) per target and two depth-16 groups spread over all targets mixing the peripheral-clock targets (AVSBus, I2C, UART, I3C) with non-crossing ones, an overlapped pair, and 16 reads with RREADY held 32 cycles followed by 16 write-backs with BREADY held 32 cycles. The DTP CSR window is excluded: its response channel is tied idle at this bench. The target list, each register and each response code are logged.
+* Held ready: per block 16 reads of the block's registers with RREADY held 128 cycles from the start of the group (`AxiTimingProfile` `r_ready_delay`; the length is a bench value, no document gives the latency of the path to the slowest target), then 16 write-backs of the values the registers hold with BREADY held 128 cycles; each response arrives once with OKAY and the expected word, and at least one clock of each held group has a response waiting at SEP_IN on the held ready.
+* Peripheral crossbar: reset unit, SMC scratch (miscellaneous wrapper), GPIO interface, AVSBus, I2C, UART, eFuse map, eFuse interface control, telemetry receiver, OCTS system timer, DFX control, I3C and the AXI-Lite extension window's straps word are thirteen probes of one register each, chosen by DV; each takes a read, a write-back of the value read and a second read, then one depth-16 group (8 reads, 8 write-backs) per probe and two depth-16 groups spread over all probes mixing the peripheral-clock targets (AVSBus, I2C, UART, I3C) with non-crossing ones, an overlapped pair, and 16 reads with RREADY held 128 cycles followed by 16 write-backs with BREADY held 128 cycles, each held group with at least one clock of a response waiting on the held ready. The peripheral crossbar has 14 targets (`fabric.adoc`, Fabric Topology; `overview.adoc`). Twelve of the probes reach 11 of them, because the eFuse map and the eFuse interface control share one target; the DFX control probe is behind the internal CSR crossbar (`overview.adoc`: the DFX CSRs are in `smc_internal_regs`). Three targets are not probed: the PWM window, the eFuse shim window and the DTP CSR window, whose response channel is tied idle at this bench. Each register and each response code are logged; a response other than OKAY fails the access.
 * Restore: every touched register written back to its RDL reset in writes-only groups of depth 3 and 1 and read back. Every group's latency is logged against the per-access TB bound.
 
 *Test Procedure*:
@@ -9001,12 +9001,12 @@ Drive `smc_filter_multi_entry_test_seq`. Each checker below is a named compare t
 |===
 |Checker |Description
 |`CHK-FILTER-MULTI-ENTRY-SLOT-IDENTITY` |Named compare in `smc_filter_multi_entry_test_seq.py`; the run fails if it mismatches
-|`CHK-HS-FILTER-IB` |The 16 inbound filter entry blocks: sweep readback equals the written word, every member of every 8W+8R and readback group answered once with OKAY and the expected word, overlapped reads pre- or post-write only, 16-read (RREADY held 32) and 16-write-back (BREADY held 32) groups answered once each, restore at the RDL reset (`START_ADDR` 0x0, `END_ADDR` 0x7)
+|`CHK-HS-FILTER-IB` |The 16 inbound filter entry blocks: sweep readback equals the written word, every member of every 8W+8R and readback group answered once with OKAY and the expected word, overlapped reads pre- or post-write only, 16-read (RREADY held 128) and 16-write-back (BREADY held 128) groups answered once each and each with at least one clock of a response waiting on the held ready (the fewest seen is printed), restore at the RDL reset (`START_ADDR` 0x0, `END_ADDR` 0x7)
 |`CHK-HS-FILTER-OB` |The same compares on the 16 outbound filter entry blocks
 |`CHK-HS-ALIAS-REGS` |The same compares on the 8 alias remap region blocks (`region_start`, `region_end`, `region_attrs`), restore 0x0
 |`CHK-HS-ORMP-MMODE` |The same compares on the 8 M-mode output remap region blocks (`region_attrs`), the last of eight same-ID writes sticking, restore 0x0
 |`CHK-HS-ORMP-XVISOR` |The same compares on the 8 Xvisor output remap region blocks
-|`CHK-HS-PXBAR` |Every responding peripheral-crossbar target's second read equals its first after the write-back, and every member of the depth-16 outstanding groups, the overlapped pairs and the two 16-deep held groups (RREADY, then BREADY, held 32 cycles) is answered once with that value; response codes logged per target
+|`CHK-HS-PXBAR` |The second read of each of the thirteen probes equals its first after the write-back, and every member of the depth-16 outstanding groups, the overlapped pairs and the two 16-deep held groups (RREADY, then BREADY, held 128 cycles) is answered once with that value; every held group has at least one clock of a response waiting on the held ready (the fewest seen is printed); response codes logged per probe
 |`CHK-TIMEOUT-PATHS` |Every single access and group member waits within the TB AXI bound and an expiry raises; the count, the bound, the longest group and the last state are printed, 0 expired
 |`CHK-NONVAC` |Ordered fence SETUP<CONFIG_SWEEP<REG_SWEEP<OUTSTANDING<OVERLAP<HELD<PXBAR_SINGLE<PXBAR_OUT<PXBAR_OVERLAP<PXBAR_HELD<RESTORE, every term after SETUP with a non-zero access count, with its count and sim time
 |===
@@ -14912,9 +14912,29 @@ value.
 * A mixed group of reads and writes to the two windows leaves each eFuse-shim read returning the
   value last written and each eFuse-shim write OKAY, again with at least one cycle of both ports
   active.
-* Writes to the reset-unit `SS_CONFIG` (`reset_unit.rdl`, `sw=rw`, reset 0) in one outstanding
-  group with a read, each answered whatever the code, leave the register at the value read before
-  them (`regblock_udps.rdl`, external register semantics).
+* Three writes of distinct values to the reset-unit `SS_CONFIG` (`reset_unit.rdl`, `sw=rw`,
+  reset 0), under one AXI ID in one outstanding group with a read, each answer OKAY
+  (`memmap.adoc`, Generated Register Blocks, which lists `smc_reset_unit`: an exclusive access to a
+  register "is performed as a normal access and answers `OKAY`"; OKAY for a normal access is an
+  inference from this sentence) and
+  leave the register at the last value written. The register description gives the value: the field
+  is `sw=rw`, `hw=r`, so a read returns the last value written, and `ss_config_o` is "the
+  `SS_CONFIG` register itself" (`port_table.adoc`). Which write is the last one comes from the
+  write ordering of the AMBA AXI and ACE Protocol Specification, ARM IHI 0022, Issue H.
+  SEP_IN up to the peripheral crossbar is AXI4 with IDs (`fabric.adoc`, External AXI Input Ports
+  and AXI ID Widths by Fabric Stage): "Transaction requests on the same channel,
+  with the same ID and destination are guaranteed to remain in order" (A6.1), and an interconnect
+  must issue a write W1 before a later write W2 "with the same ID, to the same or overlapping
+  locations" (A6.6.2). The peripheral crossbar and its targets are AXI4-Lite (`memmap.adoc`,
+  Register Interface Standards), and the reset unit is one of them (`fabric.adoc`, figure SMC local
+  fabric and peripheral islands). AXI4-Lite "does not support AXI IDs. This means that all
+  transactions must be in order" (B1.1.4). Assumption: the accesses carry AxCACHE 0b0011, a Normal
+  type, and the bus specification gives no guarantee for a Normal access to a Peripheral region
+  (A6.3: the result is implementation defined). The compare assumes that the register behaves as
+  its description says for these accesses too.
+* The read of that group returns the held value or one of the written values: A6.1 gives no ordering
+  guarantee between "Read and write transactions". The read after the group is ordered by the
+  write responses (A6.5.2).
 * A 4-beat INCR read at the eFuse-shim window is followed by 64 `clk_smc_i` cycles with all three
   probes at 0.
 
@@ -14922,7 +14942,7 @@ value.
 
 [arabic]
 . Wait for `tb_fuse_sense_done`, `tb_fuse_reset_n` and `tb_rst_warm_smc_clk_n`, each within 200000
-`clk_smc_i` rises; add the four window addresses to the monitor's expected-DECERR addresses; then
+`clk_smc_i` rises; add the eFuse-shim and the two external window addresses to the monitor's expected-DECERR addresses; then
 for 2000 consecutive `clk_smc_i` cycles sample the three probes and require every one to be 0 in
 every cycle (the DTP probe is sampled and reported).
 . Positive controls: require the three probes to be 0, read the eFuse-shim register on SEP_IN
@@ -14938,13 +14958,15 @@ one concurrent cycle and a readback of 0xE7.
 external-window write of 0xA5A5_1000+i, then two pairs of an external-window read with an
 eFuse-shim write of 0xF0+i; require every eFuse-shim response OKAY, each eFuse-shim read to return
 0xE7 and at least one concurrent cycle.
-. Read `SS_CONFIG` as H; issue one group of three writes of H to `SS_CONFIG` followed by a read,
-any response code accepted; read `SS_CONFIG` once more and require H.
+. Read `SS_CONFIG` as H; issue one group of three writes to `SS_CONFIG` under one AXI ID, of H XOR
+0x5A5A_A5A5, H XOR 0xA5A5_5A5A and H XOR 0xC33C_3CC3, followed by a read; require OKAY of all four
+and the read to return the held value H or one of the written values; read `SS_CONFIG` once more and require
+H XOR 0xC33C_3CC3; write H back and read it, requiring H.
 . Issue a 4-beat INCR read (AxLEN=3, AxSIZE=2) at the eFuse-shim window, wait 64 more cycles,
 locate the last R handshake with RLAST, and require all three probes to be 0 in each of the 64
 cycles after it; the response code is accepted.
 . Write the eFuse-shim register back to its reset value 0x20 and read it back, requiring 0x20.
-. Require 36 accesses with the scoreboard having checked at least as many SEP_IN items, print the
+. Require 38 accesses with the scoreboard having checked at least as many SEP_IN items, print the
 step 3 to 6 checker lines, then `CHK-NONVAC` and `CHK-TIMEOUT-PATHS`.
 
 *Checkers*:
@@ -14966,14 +14988,15 @@ compared.
 0xE7, each eFuse-shim write answers OKAY and at least one cycle has two downstream ports active;
 the external-window responses and data are printed, not compared.
 |`CHK-AXLWS-EXT-WRITE-PENDING` |All four requests of the `SS_CONFIG` group complete within the
-guard whatever their response code, and `SS_CONFIG` then reads the value H it held before the
-writes; the group's response codes are printed, not compared.
+guard with OKAY, the read of the group returns the held value H or one of the written values
+(which one is not compared), `SS_CONFIG` then reads the last value written, which differs from H and from
+the other two, and reads H after H is written back.
 |`CHK-AXLWS-IDLE-AFTER-BURST` |The 4-beat read completes within the guard and the three probes
 read 0 in each of the 64 `clk_smc_i` cycles after its last R beat; the burst's response code is
 printed, not compared.
 |`CHK-NONVAC` |The step stamps S1 to S7 are in increasing time order, the six checker lines above
 were printed in step order (`CHK-AXLWS-PROBE-ALIVE` ahead of the two idle checkers) each after its
-own step, and the scoreboard checked at least as many SEP_IN items as the 36 accesses issued.
+own step, and the scoreboard checked at least as many SEP_IN items as the 38 accesses issued.
 |`CHK-TIMEOUT-PATHS` |Reports each bounded wait with its bound and last observed value (the
 fuse-sense waits of 200000 `clk_smc_i` rises, the 32-sample probe fall waits, the fixed 2000-cycle
 and 64-cycle idle windows and the 50 us guard of every SEP_IN access); it is a printed report with
@@ -14984,13 +15007,15 @@ no compare, each wait raising its own failure when its bound expires.
 `CHK-AXLWS-WRITE-INTERLEAVE`, `CHK-AXLWS-MIXED-RDWR`, `CHK-AXLWS-EXT-WRITE-PENDING`,
 `CHK-AXLWS-IDLE-AFTER-BURST`, `CHK-NONVAC` and `CHK-TIMEOUT-PATHS` are all printed; the probes are
 0 for 2000 cycles after reset and 64 cycles after the burst, the eFuse-shim register reads 0xE7
-after the interleaved writes and 0x20 after the restore, `SS_CONFIG` is unchanged by the pending
-writes, and exactly 36 SEP_IN accesses are issued. Enrolled in: `all`, `hosted`.
+after the interleaved writes and 0x20 after the restore, `SS_CONFIG` reads the last of the pending
+writes and then its restored value, and exactly 38 SEP_IN accesses are issued. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The DTP activity probe is sampled and reported only. The response codes of the
-external-window writes, the external-window responses and data of the mixed group, the response
-codes of the `SS_CONFIG` group and the response code of the 4-beat read are printed and not
-compared; the external window's answer is adopter-defined.
+external-window writes, the external-window responses and data of the mixed group and the response
+code of the 4-beat read are printed and not compared; the external window's answer is
+adopter-defined. The first two writes of the `SS_CONFIG` group are graded by their OKAY response
+only: the last write covers their values, so the read-back does not show that each was stored. The
+leaf does not show that the read of the group overlapped a write at the register.
 
 '''''
 
@@ -17839,13 +17864,13 @@ the register description.
 
 *Test Coverage*:
 
-* `RESET_UNIT.SS_COLD_RESET_LOCK`, which no other cocotb testcase reads; `fw/tests/cold_reset_lock_sanity` exercises the same two properties from firmware, and this testcase covers them without a firmware dependency.
-* `RESET_UNIT.SS_CONFIG_LOCK`, which no other testcase names or drives.
+* `RESET_UNIT.SS_COLD_RESET_LOCK` over all 32 bits; `fw/tests/cold_reset_lock_sanity` exercises the same two properties from firmware, and this testcase covers them without a firmware dependency.
+* `RESET_UNIT.SS_CONFIG_LOCK` over all 32 bits.
 * `reset_unit.rdl` declares both lock fields (`SS_COLD_RESET_LOCK`, `SS_CONFIG_LOCK`) as `sw = rw; hw = r; onwrite = woset;` reset 0, so a taken lock cannot be released by software.
-* Each lock's RDL description names the register it guards and the per-bit hold: `SS_CONFIG_LOCK` "lock[s] down SS config. If bit 0 is written, then bit 0 of other SS config cannot be written to again" (`reset_unit.rdl`), and `SS_COLD_RESET_LOCK` the same for SS cold reset. The RDL does not state the bus response to a write that hits locked bits; `CHK-CSR-RESP` requires OKAY there as the bench's working assumption. `cool_reset_isolate_cfg` records the cold-reset half from the other side, as its reason for *not* comparing that register, so the masking is asserted here and nowhere else.
+* Each lock's RDL description names the register it guards and the per-bit hold: `SS_CONFIG_LOCK` "Writing 1 to bit i sets it, and SS_CONFIG bit i then ignores writes until the primary reset clears the lock. A write to SS_CONFIG that touches locked bits completes with OKAY: the locked bits keep their value and the unlocked bits of the same write apply" (`reset_unit.rdl`), and `SS_COLD_RESET_LOCK` the same for `SS_COLD_RESET_N`. The `CHK-LOCK-*-MASKED-RESP` checkers and `CHK-CSR-RESP` require that OKAY. `cool_reset_isolate_cfg` records the cold-reset half from the other side, as its reason for *not* comparing that register, so the masking of all 32 bits is asserted here.
 * One testcase rather than two: the registers have the same declaration and the same gate, so a second would differ only in two addresses. The three checkers run once per pair and are tagged with it, and the sequence requires all six tokens, so a pair silently dropped from the list fails rather than shrinking the test.
 * cocotb, testcase contract `SMC_COV_B1_002` revision 2: every bit of both locks is set by its own write and kept through an all-zeroes write and a repeated write, so each lock bit toggles 0->1 and the lock reads 0xFFFFFFFF at the end of its walk (bits [31:2] included).
-* cocotb: every bit of `SS_CONFIG` and `SS_COLD_RESET_N` is attempted against its lock in one direction (1->0 on even bits, 0->1 on odd bits) while the unlocked bits of the same write must follow it; the response code of each such write is logged and must be uniform, since the register documentation does not state it.
+* cocotb: every bit of `SS_CONFIG` and `SS_COLD_RESET_N` is attempted against its lock in one direction (1->0 on even bits, 0->1 on odd bits) while the unlocked bits of the same write must follow it; each such write must answer OKAY, as the lock descriptions state.
 * cocotb: a cool-reset pulse with the cold reset inactive takes both locks 1->0 on every bit and both targets back to 0x00000000; the targets then accept 0xA5A5A5A5. The first-access latency after release is measured and logged (no stated bound; the bound from primary reset release to the first accepted write is waived by proxy). Expected values: `reset_unit.adoc` (RW / RW1S, reset 0x0), `register-field-access.adoc` (1S), `clk_rst.adoc` (the register interface and both targets are reset by the primary reset, which includes the stable cool reset).
 
 *Test Procedure*:
@@ -17859,7 +17884,7 @@ cocotb (`SMC_COV_B1_002`):
 [arabic]
 . SETUP: cold reset, wait for fuse sense done.
 . UNLOCKED: read both locks (0x00000000), then write each target with 0xFFFFFFFF and 0x00000000, reading back after each.
-. CONFIG WALK and MASKING: for i = 0..31, write `SS_CONFIG` so bit i is 1 for even i and 0 for odd i (the first iteration is `CHK-RESET-LOCK-ARM`); write `SS_CONFIG_LOCK` = 1<<i, 0x00000000, 1<<i, reading back mask(0..i) after each (`CHK-RESET-LOCK-WOSET` at i = 1); write `SS_CONFIG` with every bit inverted from its readback and require the locked bits to hold the even/odd pattern and the unlocked bits to equal the write (`CHK-RESET-LOCK-MASKS-WRITE` at i = 1), logging the response code.
+. CONFIG WALK and MASKING: for i = 0..31, write `SS_CONFIG` so bit i is 1 for even i and 0 for odd i (the first iteration is `CHK-RESET-LOCK-ARM`); write `SS_CONFIG_LOCK` = 1<<i, 0x00000000, 1<<i, reading back mask(0..i) after each (`CHK-RESET-LOCK-WOSET` at i = 1); write `SS_CONFIG` with every bit inverted from its readback and require the locked bits to hold the even/odd pattern and the unlocked bits to equal the write (`CHK-RESET-LOCK-MASKS-WRITE` at i = 1), every write answering OKAY.
 . COLD-RESET WALK and MASKING: the same on `SS_COLD_RESET_LOCK` / `SS_COLD_RESET_N`.
 . PRIMARY RESET: with both locks at 0xFFFFFFFF and both targets at 0x55555555, pulse the cool-reset pin with the cold reset inactive; bounded waits on the asserted and released reset levels, the warm release and the first reset-unit read.
 . POST RESET: both locks and both targets read 0x00000000; each target takes 0xA5A5A5A5 and reads it back.
@@ -17885,21 +17910,21 @@ SV-UVM, for each of the two (target, lock) pairs:
 |`CHK-LOCK-COLD-W1S` |The same 96 readbacks on `SS_COLD_RESET_LOCK`, closed by its post-cool-reset 0 readback
 |`CHK-LOCK-CONFIG-MASKS` |After each of the 32 inverting writes, every locked bit of `SS_CONFIG` keeps its pre-write value (16 attempts 1->0, 16 attempts 0->1) and every unlocked bit equals the written value
 |`CHK-LOCK-COLD-MASKS` |The same on `SS_COLD_RESET_N` under `SS_COLD_RESET_LOCK`
-|`CHK-LOCK-CONFIG-MASKED-RESP` |Measure and log: the response code of the 32 masked `SS_CONFIG` writes, required to be uniform and resolvable; the code itself is not compared (LINKED-ISSUE: the response to a write that hits locked bits)
-|`CHK-LOCK-COLD-MASKED-RESP` |Measure and log: the same for the 32 masked `SS_COLD_RESET_N` writes (LINKED-ISSUE: the response to a write that hits locked bits)
+|`CHK-LOCK-CONFIG-MASKED-RESP` |Each of the 32 inverting `SS_CONFIG` writes, all of which touch locked bits, answers OKAY (`reset_unit.rdl`, `SS_CONFIG_LOCK`)
+|`CHK-LOCK-COLD-MASKED-RESP` |The same for the 32 inverting `SS_COLD_RESET_N` writes (`reset_unit.rdl`, `SS_COLD_RESET_LOCK`)
 |`CHK-LOCK-CONFIG-PRIMARY-RESET` |After the cool-reset pulse with the cold reset inactive, `SS_CONFIG_LOCK` reads 0x00000000 (was 0xFFFFFFFF), `SS_CONFIG` reads 0x00000000 and then accepts 0xA5A5A5A5; the first-access latency is logged
 |`CHK-LOCK-COLD-PRIMARY-RESET` |The same for `SS_COLD_RESET_LOCK` and `SS_COLD_RESET_N`
 |`CHK-TIMEOUT-PATHS` |cocotb: the cool assert and release waits, the warm release and the first post-reset access each carry a finite bound that fails the run with the last state on expiry; the line lists bound and last state per wait
 |`CHK-LOCK-TARGET-WRITABLE` |SV-UVM shape only (`--framework uvm`): positive control: the target accepts a write at this pass's bit while the lock is still clear, so "unchanged" later cannot be satisfied by a register that never changes
 |`CHK-LOCK-SET` |SV-UVM shape only (`--framework uvm`): the written bit appears in the lock register, which accumulates the bits earlier passes locked
 |`CHK-LOCK-STICKY` |SV-UVM shape only (`--framework uvm`): an all-zeroes write does not release any set lock bit, per `onwrite = woset`
-|`CHK-LOCK-MASKS-TARGET` |SV-UVM shape only (`--framework uvm`): after the lock is taken, a write clearing the locked bit leaves it set -- per the lock's RDL description in `reset_unit.rdl`, the same bit of the guarded register "cannot be written to again"
+|`CHK-LOCK-MASKS-TARGET` |SV-UVM shape only (`--framework uvm`): after the lock is taken, a write clearing the locked bit leaves it set -- per the lock's RDL description in `reset_unit.rdl`, the same bit of the guarded register "then ignores writes until the primary reset clears the lock"
 |`CHK-LOCK-FREE-BIT-MOVED` |SV-UVM shape only (`--framework uvm`): the same write carries never-locked bit 0, and that bit is required to change in both directions -- so "unchanged" cannot be explained by the write being dropped
 |`CHK-CSR-RESP` |SV-UVM shape only (`--framework uvm`): every SEP_IN CSR access completes with an OKAY response
 |`CHK-FUSE-SENSE-DONE` |SV-UVM shape only (`--framework uvm`): warm-reset domain release after fuse sense completes
 |`CHK-NONVAC` |cocotb: ordered fence SETUP < UNLOCKED < CONFIG-WALK < CONFIG-MASK < COLD-WALK < COLD-MASK < PRIMARY-RESET < POST-RESET-WRITE, each term with its own sim time and a non-zero compare count. SV-UVM (`--framework uvm`): reconciles the accesses the body issued against its own loop bounds -- a control-flow invariant that catches a truncated pass, not a DUT-failable compare. `CHK-SB-MIN-ACTIVITY` is the observed-side counterpart
 |`CHK-SB-MIN-ACTIVITY` |SV-UVM shape only (`--framework uvm`): the `lock_csr` feature's comparison count, taken from the always-on scoreboard fed by the PASSIVE monitor, is at or above the floor the completed passes imply (five predicted reads per lock pair per pass)
-|`CHK-SB-LOCK-CSR` |SV-UVM shape only (`--framework uvm`): always-on scoreboard, feature `lock_csr`: `smc_lock_csr_ref_model` applies `woset` to the lock and lock-filtered bit-enables to the guarded register, rebuilt from the traffic the passive monitor saw rather than from the sequence's own bookkeeping. Both rules are RDL-sourced: `woset` from the two lock field declarations in `reset_unit.rdl` and the per-bit hold from the same lock descriptions ("bit 0 of other SS config cannot be written to again"). It corroborates; the primary proof of masking is the sequence-side `CHK-LOCK-MASKS-TARGET`, whose expectation comes from the bench's own accumulation
+|`CHK-SB-LOCK-CSR` |SV-UVM shape only (`--framework uvm`): always-on scoreboard, feature `lock_csr`: `smc_lock_csr_ref_model` applies `woset` to the lock and lock-filtered bit-enables to the guarded register, rebuilt from the traffic the passive monitor saw rather than from the sequence's own bookkeeping. Both rules are RDL-sourced: `woset` from the two lock field declarations in `reset_unit.rdl` and the per-bit hold from the same lock descriptions ("SS_CONFIG bit i then ignores writes until the primary reset clears the lock"). It corroborates; the primary proof of masking is the sequence-side `CHK-LOCK-MASKS-TARGET`, whose expectation comes from the bench's own accumulation
 |===
 
 *Pass Criteria*: under cocotb, every checker above that is not marked SV-UVM shape only holds after its compares: `CHK-NONVAC`, `CHK-TIMEOUT-PATHS`, the three `CHK-RESET-LOCK-*` checkers per pair and the ten `CHK-LOCK-*` checkers. Each lock ends its walk at 0xFFFFFFFF with its target at 0x55555555, and the cool reset returns all four registers to 0x00000000.
@@ -17919,9 +17944,7 @@ difference is part of the claim:
 Under `--framework uvm` the governing checker set is the SV-UVM one in the table above (the cocotb ids named at the head of this Pass Criteria do not run there), and
 `+SMC_LOCK_SCOREBOARD_NEGATIVE` must fail the run. Enrolled in: `all`, `hosted`, `reset`.
 
-*Scope limit*: The register description does not state the bus response to a write that hits locked
-bits; the SV-UVM `CHK-CSR-RESP` requires OKAY there as the bench's working assumption, not as a
-specified value.
+*Scope limit*: None stated.
 
 '''''
 
@@ -21096,8 +21119,10 @@ leave the bench answering OKAY once the resets release.
 
 * Primary-domain registers: the primary reset resets `u_smc_base`, most of `u_smc_peripherals` and
   the CPU control registers, and the cool pin, the FLR cool reset and the stable cold reset each
-  feed it, so `SS_COLD_RESET_N`, `CPU_CTRL.RESET_VECTOR[0]` and `CPU_CTRL.SCRATCH[0]` read their RDL
-  reset values after each of the three (`clk_rst.adoc`, Reset Architecture, Primary and Warm Reset).
+  feed it, so `SS_CONFIG`, `SS_COLD_RESET_N`, `CPU_CTRL.RESET_VECTOR[0]` and `CPU_CTRL.SCRATCH[0]`
+  read their RDL reset values after each of the three (`clk_rst.adoc`, Reset Architecture, Primary
+  and Warm Reset; for `SS_CONFIG` also `port_table.adoc`, `ss_config_o`: "Resets to 0 with the
+  primary reset").
 * Cold-only registers: the isolation registers and FLR counters are reset only by the stable cold
   reset, so `ISOLATE_REQ_SMCEN_REG` and both FLR counter registers keep their programmed values
   across a cool-pin or FLR reset and read their reset value after a cold reset (`clk_rst.adoc`,
@@ -21108,15 +21133,16 @@ leave the bench answering OKAY once the resets release.
 * Equation: `rst_warm_n` is `rst_primary_n` AND `rst_wdt_n` AND `fuse_reset_ni`, so warm is low
   whenever primary is low, and a watchdog reset asserts warm with primary high (`clk_rst.adoc`,
   Primary and Warm Reset).
-* Measured and logged only: the warm-reset domain of `misc_wrap.SCRATCH_COLD_WARM(0)`, programmed
-  non-zero before each reset and printed after it, not compared (the question is in
-  <<smc-vplan-phase3-blocked>>, the row on the reset domain of `SCRATCH_COLD_WARM`; `clk_rst.adoc`,
-  Reset Architecture, states that `rst_warm_smc_clk_no` resets "the warm scratch register" without
-  naming which register it is); and `SS_CONFIG`, programmed non-zero before each reset and printed
-  after it, not compared here. Its behavior is documented: it is a read-write register with reset
-  value 0 (`reset_unit.rdl`, `sw = rw`) that `ss_config_o` carries out and that resets to 0 with
-  the primary reset (`port_table.adoc`, `ss_config_o`; `clk_rst.adoc`, Reset Architecture).
-  `smc_reset_unit_lock_test` grades that it stores a write and that a cool-pin reset clears it.
+* Warm scratch register: `misc_wrap.SCRATCH_COLD_WARM(0)`, programmed non-zero before each reset,
+  reads its RDL reset value 0 (`scratch.rdl`) after every kind. The warm reset resets it:
+  "`rst_warm_smc_clk_no` resets the warm scratch register" (`clk_rst.adoc`, Reset
+  Architecture). The sentence does not name the register; the name comes from the figure of that
+  section, `u_smc_scratch_reg_cold_warm`, which is `scratch_cold_warm` of `misc_wrap.rdl`. Each kind asserts the warm reset
+  (`clk_rst.adoc`, table SMC reset sources and effects): the cool pin, "Filtered pin request feeds
+  primary reset", the FLR sequence, "Reference-domain timed reset feeds primary reset", and the cold
+  reset, "Filtered and extended cold reset feeds primary reset", through the primary reset, which is
+  a term of `rst_warm_n` (Primary and Warm Reset); the external watchdog reset, "Assert the watchdog
+  reset term, which also asserts warm reset".
 * Recovery: after the resets release, a write then read of `CPU_CTRL.RESET_VECTOR[0]` answers OKAY
   with the word written (`cpu_ctrl.rdl`, `RESET_VECTOR`, `sw=rw`).
 
@@ -21135,8 +21161,7 @@ resets asserted, a written 1 bit releases that subsystem's `ss_reset_ctrl_o` col
 and a 0 bit leaves it asserted; no written value asserts a cold reset the reset state does not
 already assert, no subsystem is attached in this bench, and `smc_cool_reset_recovery_test` writes
 0x5A5A_5A5A there today), allow 64 `clk_ref_i` cycles for the counts to cross into the reference
-domain, read all back (every compared register and `SCRATCH_COLD_WARM(0)` equal to the pattern,
-`SS_CONFIG` printed), and start the drawn in-flight operation: the SPM burst issued on its own, or
+domain, read all back (every register equal to its pattern), and start the drawn in-flight operation: the SPM burst issued on its own, or
 inbound and outbound filter entry 0 opened pass-all and the DMA copy launched with one `NEXT_ID_0`
 read or the zeroer job started.
 . Error injection. Point: the drawn reset source (`rst_cool_ni`, `tb_isolate_sequence_trigger`, the cold
@@ -21156,9 +21181,9 @@ whether it was inside the reset, issued with its address handshake done and its 
 returned, then its response, reset abort or timeout; for the engine, busy at the assertion, for the
 FLR kind at the last `clk_ref_i` edge before the FLR cool reset fell, `DONE_0`, `STATUS_0` or
 `CTRL_STATUS` and the bytes moved).
-. Read the three register sets back and compare each with the golden of the reset kind: reset value
-where the block is in that reset's domain, the programmed pattern otherwise; print
-`SCRATCH_COLD_WARM(0)` and `SS_CONFIG` as measured.
+. Read the three register sets and `SCRATCH_COLD_WARM(0)` back and compare each with the golden of
+the reset kind: reset value where the block is in that reset's domain, the programmed pattern
+otherwise.
 . Write then read `CPU_CTRL.RESET_VECTOR[0]` with the drawn recovery word, require OKAY and the word
 written, restore every register to its reset value and read it back, clear `ISOLATE_REQ_SMC_REG`
 when the FLR edge set it, and restore filter entry 0 to its reset words.
@@ -21174,8 +21199,8 @@ first four; print `CHK-TIMEOUT-PATHS`, then run the fence that prints `CHK-NONVA
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-RMT-PRIMARY-RESET-VALUES` |After a cool-pin, FLR or cold reset `SS_COLD_RESET_N`,
-`CPU_CTRL.RESET_VECTOR[0]` (bits [55:0]) and `CPU_CTRL.SCRATCH[0]` (bits [31:0]) read their RDL
+|`CHK-RMT-PRIMARY-RESET-VALUES` |After a cool-pin, FLR or cold reset `SS_CONFIG`,
+`SS_COLD_RESET_N`, `CPU_CTRL.RESET_VECTOR[0]` (bits [55:0]) and `CPU_CTRL.SCRATCH[0]` (bits [31:0]) read their RDL
 reset values, each programmed to a different non-zero pattern before the reset; the line carries
 every graded pass's kind, operation, cycle, hold and values.
 |`CHK-RMT-COLD-ONLY-RETAIN` |The isolation and FLR counter registers (`ISOLATE_REQ_SMCEN_REG`,
@@ -21195,8 +21220,9 @@ Verilator, the simulator of the scheduled runs, the line prints it as not graded
 (<<smc-vplan-phase3-blocked-legs>>).
 |`CHK-RMT-RECOVERY` |After the resets release the `CPU_CTRL.RESET_VECTOR[0]`
 write-then-read answers OKAY with the word written.
-|`CHK-RMT-SCRATCH-LOGGED` |The line carries, per pass, `misc_wrap.SCRATCH_COLD_WARM(0)` and
-`SS_CONFIG` before and after the reset; nothing is compared.
+|`CHK-RMT-WARM-SCRATCH-RESET` |After every reset of any of the four kinds
+`misc_wrap.SCRATCH_COLD_WARM(0)` reads its RDL reset value 0; the line carries, per pass, the
+non-zero pattern read back before the reset and the value after it.
 |`CHK-NONVAC` |The step stamps are in increasing time order (S1, then S2 to S6 once per pass;
 step 7, which prints the checker lines and runs this fence, takes no simulation time and is not
 stamped), the 7 checker lines above were printed after the last pass in the order of this table,
@@ -21212,7 +21238,8 @@ it is a printed report with no compare, each wait raising its own failure when i
 |===
 
 *Pass Criteria*: `CHK-RMT-PRIMARY-RESET-VALUES`, `CHK-RMT-COLD-ONLY-RETAIN`, `CHK-RMT-WARM-RETAIN`,
-`CHK-RMT-WARM-EQUATION`, `CHK-RMT-ALLZERO-X-FREE`, `CHK-RMT-RECOVERY`, `CHK-RMT-SCRATCH-LOGGED`,
+`CHK-RMT-WARM-EQUATION`, `CHK-RMT-ALLZERO-X-FREE`, `CHK-RMT-RECOVERY`,
+`CHK-RMT-WARM-SCRATCH-RESET`,
 `CHK-NONVAC` and `CHK-TIMEOUT-PATHS` are all printed; every compared register is reset or kept as
 the domain of the drawn reset states, warm follows primary at every sample, and the bench answers
 OKAY after release. The X-resolution leg of the all-zero compares is printed on Verilator and
@@ -21220,8 +21247,7 @@ graded only on a four-state simulator, none of which is in the scheduled runs, s
 grades it (<<smc-vplan-phase3-blocked-legs>>). Enrolled in: `all`,
 `hosted`, `reset`.
 
-*Scope limit*: The warm-reset domain of `misc_wrap.SCRATCH_COLD_WARM(0)`, the value of `SS_CONFIG`
-after each reset and the fate of the interrupted operation are printed, not compared. Whether an SPM
+*Scope limit*: The fate of the interrupted operation is printed, not compared. Whether an SPM
 burst was inside its reset (issued into the cluster, response not returned) is printed per pass and
 required of one pass per seed, not of every pass: a drawn burst is launched 0 to 8 rises before the
 assertion and may not have issued its address yet, or (for the FLR kind, whose cool reset falls a
@@ -32381,7 +32407,7 @@ draws nothing from the seed.
 
 *Test Coverage*:
 
-* The lifecycle-gated JTAG eFuse policy is exercised end-to-end in the test via `tb_lc_state` + `ej_axi` (same ports as the access-matrix test): under PROD the reads of `LOCKS` (the low `HARNESS_LOCKS` word), of the high `HARNESS_LOCKS` word, of the map word just below the identity window (the high `SUPPLEMENTARY_LOCKS` word, at the window base minus 4) and of the `I2C_I3C_ID` word just above the identity window complete SLVERR with `0xBADCAB1E` (`hw/ip/efuse/doc/architecture.adoc`, SMC JTAG Policy: in PROD "JTAG reads are blocked except for JTAG_PUBLIC_IDENTITY"), the write to `LOCKS` and the write to `JTAG_PUBLIC_IDENTITY` complete SLVERR, and the first and the last word of `JTAG_PUBLIC_IDENTITY` read OKAY with the words the sensed image holds there; once the state moves to TEST_DEV, `LOCKS`, the word just below the identity window and the first identity word read OKAY as the sensed words (the leaf's image holds 0 in the word below the window, so that read is told from a blocked one by its OKAY response and by not returning `0xBADCAB1E`, not by a distinct data word), so neither refused write landed and the PROD block of the word below the window is the lifecycle gate's (the `I2C_I3C_ID` word above the window has no TEST_DEV read in this leaf), and the same `LOCKS` write of `0xA5A5_5A5A` is then not refused (its response is not SLVERR) and the following read completes OKAY and matches in the compared bits `0x5A5A_FFFF`, the live control that a JTAG write to `LOCKS` lands when the state allows it. The compared bits are the fields `smc_efuse_map.rdl` declares (bits 15:0), which must read the written value over the sensed 0, and every bit the pattern writes 0, which a write-1-to-set word must leave at its sensed value; the bits above 15 that the pattern writes 1 are not compared, because the RDL calls those lock slots reserved while `hw/ip/efuse/doc/architecture.adoc` calls the whole shadow copy write-1-to-set (#4316).
+* The lifecycle-gated JTAG eFuse policy is exercised end-to-end in the test via `tb_lc_state` + `ej_axi` (same ports as the access-matrix test): under PROD the reads of `LOCKS` (the low `HARNESS_LOCKS` word), of the high `HARNESS_LOCKS` word, of the map word just below the identity window (the high `SUPPLEMENTARY_LOCKS` word, at the window base minus 4) and of the `I2C_I3C_ID` word just above the identity window complete SLVERR with `0xBADCAB1E` (`hw/ip/efuse/doc/architecture.adoc`, SMC JTAG Policy: in PROD "JTAG reads are blocked except for JTAG_PUBLIC_IDENTITY"), the write to `LOCKS` and the write to `JTAG_PUBLIC_IDENTITY` complete SLVERR, and the first and the last word of `JTAG_PUBLIC_IDENTITY` read OKAY with the words the sensed image holds there; once the state moves to TEST_DEV, `LOCKS`, the word just below the identity window and the first identity word read OKAY as the sensed words (the leaf's image holds 0 in the word below the window, so that read is told from a blocked one by its OKAY response and by not returning `0xBADCAB1E`, not by a distinct data word), so neither refused write landed and the PROD block of the word below the window is the lifecycle gate's (the `I2C_I3C_ID` word above the window has no TEST_DEV read in this leaf), and the same `LOCKS` write of `0xA5A5_5A5A` is then not refused (its response is not SLVERR) and the following read completes OKAY with the written word over the sensed 0 in all 32 bits, the live control that a JTAG write to `LOCKS` lands when the state allows it. The word is set-only in every bit: `smc_efuse_map.rdl` declares write-1-to-set fields in bits 15:0 and says bits 63:16 "store and read back set-only like the declared lock bits".
 * The leaf senses its own image (`smc_efuse_jtag_lc_image`), every lock clear and a distinct known word in every `JTAG_PUBLIC_IDENTITY`, `I2C_I3C_ID` and `SPARE` word: a read-locked identity window answers SLVERR with `0xBADCAB1E` for the lock, the same response as the gate, so the exception could not be told from the block.
 * This module only holds PeakRDL addresses and the CHIP_CONFIG LC_STATE CSR probe used as a secondary observability check over SEP_IN.
 
@@ -32398,13 +32424,13 @@ Run the body of `cocotb/tests/smc_efuse_jtag_lc_negative_test.py`; it holds the 
 |`CHK-CPU-JTAG-DTMCS` |Named compare in `smc_jtag_vip_utils.py`; the run fails if it mismatches
 |`CHK-CPU-JTAG-IDCODE` |Named compare in `smc_jtag_vip_utils.py`; the run fails if it mismatches
 |`CHK-CPU-JTAG-SCAN-ACTIVITY` |Named compare in `smc_jtag_vip_utils.py`; the run fails if it mismatches
-|`CHK-EFUSE-JTAG-LC-NEG` |Under PROD the `LOCKS`, high `HARNESS_LOCKS` word, high `SUPPLEMENTARY_LOCKS` word (the word just below the identity window) and `I2C_I3C_ID` word 0 reads completed SLVERR with `0xBADCAB1E`, the writes to `LOCKS` and to `JTAG_PUBLIC_IDENTITY` completed SLVERR, and the first and the last `JTAG_PUBLIC_IDENTITY` word read OKAY with the sensed words; under TEST_DEV `LOCKS` and the first identity word read OKAY with the sensed words, the word just below the identity window read OKAY without `0xBADCAB1E` (its sensed word is 0 in this image, so only the response is graded there), and the `LOCKS` write was not answered with SLVERR and read back OKAY in the compared bits `0x5A5A_FFFF` (`smc_efuse_jtag_lc_negative_test.py`)
+|`CHK-EFUSE-JTAG-LC-NEG` |Under PROD the `LOCKS`, high `HARNESS_LOCKS` word, high `SUPPLEMENTARY_LOCKS` word (the word just below the identity window) and `I2C_I3C_ID` word 0 reads completed SLVERR with `0xBADCAB1E`, the writes to `LOCKS` and to `JTAG_PUBLIC_IDENTITY` completed SLVERR, and the first and the last `JTAG_PUBLIC_IDENTITY` word read OKAY with the sensed words; under TEST_DEV `LOCKS` and the first identity word read OKAY with the sensed words, the word just below the identity window read OKAY without `0xBADCAB1E` (its sensed word is 0 in this image, so only the response is graded there), and the `LOCKS` write was not answered with SLVERR and read back OKAY as written in all 32 bits (`smc_efuse_jtag_lc_negative_test.py`)
 |===
 
 
 *Pass Criteria*: `CHK-CPU-JTAG-DTMCS`, `CHK-CPU-JTAG-IDCODE`, `CHK-CPU-JTAG-SCAN-ACTIVITY`, `CHK-EFUSE-JTAG-LC-NEG` hold after their compares. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The `I2C_I3C_ID` word above the identity window has no TEST_DEV read in this leaf, so its PROD block is not shown to be the lifecycle gate's. The word below the window is 0 in the leaf's image (a lock word the hardware consumes), so its TEST_DEV read compares 0 with 0 and rests on the OKAY response and on not reading `0xBADCAB1E`.
+*Scope limit*: The `I2C_I3C_ID` word above the identity window has no TEST_DEV read in this leaf, so its PROD block is not shown to be the lifecycle gate's. The word below the window is 0 in the leaf's image (a lock word the hardware consumes), so its TEST_DEV read compares 0 with 0 and rests on the OKAY response and on not reading `0xBADCAB1E`. The `LOCKS` write in TEST_DEV is graded only as not SLVERR; DECERR would pass, because no document states the code.
 '''''
 
 
@@ -33190,7 +33216,7 @@ pattern (a fixed-cell variant of the image-pattern family).
 * Before the first reset releases, `efuse_preload/pattern_efuse.py --pattern alt55` writes a configuration that fills every schema field to full width and `generate_efuse_preload.py` turns it into the image the leaf's `+smc_efuse_hex` names in the run directory. Every field holds 0x5555...; the write-lock bit of each schema block is set, which is LOCKS slots 0-4 (the schema carries one lock pair for all of SPARE, so SPARE1, SPARE2 and SPARE_TAIL stay write-unlocked). Every read lock is clear, so every word compares content, and LOCKS is never zero, so sensing it is visible and a write of 0 to it is a real clear attempt.
 * Every expectation comes from that image and the generated map (`smc_addr.h`, `blocks/smc_efuse_map.h`), never from a DUT read: word `n` backs `SMC_EFUSE_MAP_BASE + 4*n`, and each word's region and lock bits come from the generated symbols. Lock semantics come from the RDL `LOCKS` description (a write-locked field "is not programmable", a read-locked shadow register "is not readable") and `architecture.adoc` (`lock[0] = 1` is read-locked); the RDL `LOCKS` description fixes the response of a locked access, SLVERR, with `0xBADCAB1E` on a read, and every locked access is graded on it.
 * After sense all 64 words are read. Each of the 60 words outside the four LOCKS words (`HARNESS_LOCKS` and `SUPPLEMENTARY_LOCKS`, two 32-bit words each) is written with its complement and read back: a write-unlocked word accepts the write (OKAY) and holds the complement, a write-locked one refuses it with SLVERR and still holds the image.
-* Each of the four LOCKS words is written with 0 and must read its sensed value in all 32 bits. It is then written with all-ones, after which the bits the RDL declares as fields (bits 15:0 of the low `HARNESS_LOCKS` word and all of `SUPPLEMENTARY_LOCKS`) must read 1, and then with 0 again, after which every bit that read 1 must still read 1. `smc_efuse_map.rdl` calls the `HARNESS_LOCKS` lock slots 8 to 31 reserved while `hw/ip/efuse/doc/architecture.adoc` calls the whole shadow copy write-1-to-set, so what the bits outside the declared fields read after each write is logged (`OBS-EFUSE-IMG-LOCKS-RESERVED`) and not compared with the written data (#4316). A sweep of all 64 words then requires the same hold of the four LOCKS words, and each of the 60 other words, read-locked, must answer SLVERR with `0xBADCAB1E`, which is neither its image word nor its complement.
+* Each of the four LOCKS words is written with 0 and must read its sensed value in all 32 bits. It is then written with all-ones, after which it must read `0xFFFF_FFFF`, and then with 0 again, after which it must still read `0xFFFF_FFFF`: `smc_efuse_map.rdl` declares write-1-to-set fields in bits 15:0 of `HARNESS_LOCKS` and in all of `SUPPLEMENTARY_LOCKS`, and says `HARNESS_LOCKS` bits 63:16 "store and read back set-only like the declared lock bits". A sweep of all 64 words then requires `0xFFFF_FFFF` of the four LOCKS words, and each of the 60 other words, read-locked, must answer SLVERR with `0xBADCAB1E`, which is neither its image word nor its complement.
 * A cold reset follows. `tb_fuse_sense_done` must read 0 under it and set again after release, and all 64 words must again equal the image, so the shadow writes and the LOCKS set are gone.
 * Proof class is transport and lock enforcement: the bank is the DV model of the OTP macro, and nothing here claims fuse programming.
 
@@ -33206,9 +33232,9 @@ Drive `smc_efuse_image_pattern_test_seq`. Each checker below is a named compare 
 |`CHK-EFUSE-IMG-IMAGE` |The schema the generator used matches the generated RDL map (block order, bit offsets and widths, LOCKS bit positions); the generated image has a non-zero LOCKS, at least one write-locked and one write-unlocked data word, a non-zero data word and no read lock, every data word equals the pattern word, and the bank model's word 0 equals image word 0, so the image reached the model
 |`CHK-EFUSE-IMG-SENSE` |All 64 SMC_EFUSE_MAP words read after the first sense equal the image
 |`CHK-EFUSE-IMG-WRITE` |After a complement write to each of the 60 words outside LOCKS, each write-unlocked word accepted the write and reads its complement, and each write-locked word refused it with SLVERR and still reads the image; each of the two counts is at least one
-|`CHK-EFUSE-IMG-LOCKS-SET-ONLY` |Each of the four LOCKS words reads its sensed value in all 32 bits after a write of 0; the bits the RDL declares as fields read all set after a write of all-ones; every bit of a LOCKS word that read 1 still reads 1 after the second write of 0 and in the sweep that follows; and each of the 60 other words read in that sweep, read-locked, returns neither its image word nor its complement, each with SLVERR and `0xBADCAB1E`
+|`CHK-EFUSE-IMG-LOCKS-SET-ONLY` |Each of the four LOCKS words reads its sensed value in all 32 bits after a write of 0; each reads `0xFFFF_FFFF` after a write of all-ones, after the second write of 0 and in the sweep that follows; and each of the 60 other words read in that sweep, read-locked, returns neither its image word nor its complement, each with SLVERR and `0xBADCAB1E`
 |`CHK-EFUSE-IMG-RESENSE` |`tb_fuse_sense_done` reads 0 under the cold reset and sets after release, and all 64 words again equal the image
-|`CHK-EFUSE-IMG-SCOREBOARD` |The scoreboard booked exactly the 188 exact-value compares the sequence issues through it (two 64-word content sweeps and 60 complement readbacks), derived from the RDL map size, and the sequence made at least 13 LOCKS compares of its own (4 full-word compares after the first write of 0 and 3 compares for each of the 3 LOCKS words with declared bits)
+|`CHK-EFUSE-IMG-SCOREBOARD` |The scoreboard booked exactly the 188 exact-value compares the sequence issues through it (two 64-word content sweeps and 60 complement readbacks), derived from the RDL map size, and the sequence made exactly 16 full-word LOCKS compares of its own (each of the 4 words after the first write of 0, after the write of all-ones, after the second write of 0 and in the locked sweep)
 |===
 
 *Pass Criteria*: `CHK-EFUSE-IMG-IMAGE`, `CHK-EFUSE-IMG-LOCKS-SET-ONLY`, `CHK-EFUSE-IMG-RESENSE`, `CHK-EFUSE-IMG-SCOREBOARD`, `CHK-EFUSE-IMG-SENSE`, `CHK-EFUSE-IMG-WRITE` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
@@ -33243,7 +33269,7 @@ pattern (a fixed-cell variant of the image-pattern family).
 * Before the first reset releases, `efuse_preload/pattern_efuse.py --pattern altaa` writes a configuration that fills every schema field to full width and `generate_efuse_preload.py` turns it into the image the leaf's `+smc_efuse_hex` names in the run directory. Every field holds 0xAAAA...; the write locks of the odd schema slots are set (bit `2i` of 0x4444..., since 0xAAAA... sets no even bit), which write-locks `I2C_I3C_ID` and `OCCP_TRANSPORT_TIMEOUT`. Every read lock is clear, so every word compares content, and LOCKS is never zero, so sensing it is visible and a write of 0 to it is a real clear attempt.
 * Every expectation comes from that image and the generated map (`smc_addr.h`, `blocks/smc_efuse_map.h`), never from a DUT read: word `n` backs `SMC_EFUSE_MAP_BASE + 4*n`, and each word's region and lock bits come from the generated symbols. Lock semantics come from the RDL `LOCKS` description (a write-locked field "is not programmable", a read-locked shadow register "is not readable") and `architecture.adoc` (`lock[0] = 1` is read-locked); the RDL `LOCKS` description fixes the response of a locked access, SLVERR, with `0xBADCAB1E` on a read, and every locked access is graded on it.
 * After sense all 64 words are read. Each of the 60 words outside the four LOCKS words (`HARNESS_LOCKS` and `SUPPLEMENTARY_LOCKS`, two 32-bit words each) is written with its complement and read back: a write-unlocked word accepts the write (OKAY) and holds the complement, a write-locked one refuses it with SLVERR and still holds the image.
-* Each of the four LOCKS words is written with 0 and must read its sensed value in all 32 bits. It is then written with all-ones, after which the bits the RDL declares as fields (bits 15:0 of the low `HARNESS_LOCKS` word and all of `SUPPLEMENTARY_LOCKS`) must read 1, and then with 0 again, after which every bit that read 1 must still read 1. `smc_efuse_map.rdl` calls the `HARNESS_LOCKS` lock slots 8 to 31 reserved while `hw/ip/efuse/doc/architecture.adoc` calls the whole shadow copy write-1-to-set, so what the bits outside the declared fields read after each write is logged (`OBS-EFUSE-IMG-LOCKS-RESERVED`) and not compared with the written data (#4316). A sweep of all 64 words then requires the same hold of the four LOCKS words, and each of the 60 other words, read-locked, must answer SLVERR with `0xBADCAB1E`, which is neither its image word nor its complement.
+* Each of the four LOCKS words is written with 0 and must read its sensed value in all 32 bits. It is then written with all-ones, after which it must read `0xFFFF_FFFF`, and then with 0 again, after which it must still read `0xFFFF_FFFF`: `smc_efuse_map.rdl` declares write-1-to-set fields in bits 15:0 of `HARNESS_LOCKS` and in all of `SUPPLEMENTARY_LOCKS`, and says `HARNESS_LOCKS` bits 63:16 "store and read back set-only like the declared lock bits". A sweep of all 64 words then requires `0xFFFF_FFFF` of the four LOCKS words, and each of the 60 other words, read-locked, must answer SLVERR with `0xBADCAB1E`, which is neither its image word nor its complement.
 * A cold reset follows. `tb_fuse_sense_done` must read 0 under it and set again after release, and all 64 words must again equal the image, so the shadow writes and the LOCKS set are gone.
 * Proof class is transport and lock enforcement: the bank is the DV model of the OTP macro, and nothing here claims fuse programming.
 
@@ -33259,9 +33285,9 @@ Drive `smc_efuse_image_pattern_test_seq`. Each checker below is a named compare 
 |`CHK-EFUSE-IMG-IMAGE` |The schema the generator used matches the generated RDL map (block order, bit offsets and widths, LOCKS bit positions); the generated image has a non-zero LOCKS, at least one write-locked and one write-unlocked data word, a non-zero data word and no read lock, every data word equals the pattern word, and the bank model's word 0 equals image word 0, so the image reached the model
 |`CHK-EFUSE-IMG-SENSE` |All 64 SMC_EFUSE_MAP words read after the first sense equal the image
 |`CHK-EFUSE-IMG-WRITE` |After a complement write to each of the 60 words outside LOCKS, each write-unlocked word accepted the write and reads its complement, and each write-locked word refused it with SLVERR and still reads the image; each of the two counts is at least one
-|`CHK-EFUSE-IMG-LOCKS-SET-ONLY` |Each of the four LOCKS words reads its sensed value in all 32 bits after a write of 0; the bits the RDL declares as fields read all set after a write of all-ones; every bit of a LOCKS word that read 1 still reads 1 after the second write of 0 and in the sweep that follows; and each of the 60 other words read in that sweep, read-locked, returns neither its image word nor its complement, each with SLVERR and `0xBADCAB1E`
+|`CHK-EFUSE-IMG-LOCKS-SET-ONLY` |Each of the four LOCKS words reads its sensed value in all 32 bits after a write of 0; each reads `0xFFFF_FFFF` after a write of all-ones, after the second write of 0 and in the sweep that follows; and each of the 60 other words read in that sweep, read-locked, returns neither its image word nor its complement, each with SLVERR and `0xBADCAB1E`
 |`CHK-EFUSE-IMG-RESENSE` |`tb_fuse_sense_done` reads 0 under the cold reset and sets after release, and all 64 words again equal the image
-|`CHK-EFUSE-IMG-SCOREBOARD` |The scoreboard booked exactly the 188 exact-value compares the sequence issues through it (two 64-word content sweeps and 60 complement readbacks), derived from the RDL map size, and the sequence made at least 13 LOCKS compares of its own (4 full-word compares after the first write of 0 and 3 compares for each of the 3 LOCKS words with declared bits)
+|`CHK-EFUSE-IMG-SCOREBOARD` |The scoreboard booked exactly the 188 exact-value compares the sequence issues through it (two 64-word content sweeps and 60 complement readbacks), derived from the RDL map size, and the sequence made exactly 16 full-word LOCKS compares of its own (each of the 4 words after the first write of 0, after the write of all-ones, after the second write of 0 and in the locked sweep)
 |===
 
 *Pass Criteria*: `CHK-EFUSE-IMG-IMAGE`, `CHK-EFUSE-IMG-LOCKS-SET-ONLY`, `CHK-EFUSE-IMG-RESENSE`, `CHK-EFUSE-IMG-SCOREBOARD`, `CHK-EFUSE-IMG-SENSE`, `CHK-EFUSE-IMG-WRITE` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
@@ -33296,7 +33322,7 @@ subset of blocks; the expected map content is a function of the image.
 * Before the first reset releases, `efuse_preload/pattern_efuse.py --pattern random` writes a configuration that fills every schema field to full width and `generate_efuse_preload.py` turns it into the image the leaf's `+smc_efuse_hex` names in the run directory. Every field holds a value drawn over its full width from the leaf seed, and the same seed picks which schema blocks are write-locked, never none and never all of them; the leaf passes for any seed because every compare is against the image the seed produced. Every read lock is clear, so every word compares content, and LOCKS is never zero, so sensing it is visible and a write of 0 to it is a real clear attempt.
 * Every expectation comes from that image and the generated map (`smc_addr.h`, `blocks/smc_efuse_map.h`), never from a DUT read: word `n` backs `SMC_EFUSE_MAP_BASE + 4*n`, and each word's region and lock bits come from the generated symbols. Lock semantics come from the RDL `LOCKS` description (a write-locked field "is not programmable", a read-locked shadow register "is not readable") and `architecture.adoc` (`lock[0] = 1` is read-locked); the RDL `LOCKS` description fixes the response of a locked access, SLVERR, with `0xBADCAB1E` on a read, and every locked access is graded on it.
 * After sense all 64 words are read. Each of the 60 words outside the four LOCKS words (`HARNESS_LOCKS` and `SUPPLEMENTARY_LOCKS`, two 32-bit words each) is written with its complement and read back: a write-unlocked word accepts the write (OKAY) and holds the complement, a write-locked one refuses it with SLVERR and still holds the image.
-* Each of the four LOCKS words is written with 0 and must read its sensed value in all 32 bits. It is then written with all-ones, after which the bits the RDL declares as fields (bits 15:0 of the low `HARNESS_LOCKS` word and all of `SUPPLEMENTARY_LOCKS`) must read 1, and then with 0 again, after which every bit that read 1 must still read 1. `smc_efuse_map.rdl` calls the `HARNESS_LOCKS` lock slots 8 to 31 reserved while `hw/ip/efuse/doc/architecture.adoc` calls the whole shadow copy write-1-to-set, so what the bits outside the declared fields read after each write is logged (`OBS-EFUSE-IMG-LOCKS-RESERVED`) and not compared with the written data (#4316). A sweep of all 64 words then requires the same hold of the four LOCKS words, and each of the 60 other words, read-locked, must answer SLVERR with `0xBADCAB1E`, which is neither its image word nor its complement.
+* Each of the four LOCKS words is written with 0 and must read its sensed value in all 32 bits. It is then written with all-ones, after which it must read `0xFFFF_FFFF`, and then with 0 again, after which it must still read `0xFFFF_FFFF`: `smc_efuse_map.rdl` declares write-1-to-set fields in bits 15:0 of `HARNESS_LOCKS` and in all of `SUPPLEMENTARY_LOCKS`, and says `HARNESS_LOCKS` bits 63:16 "store and read back set-only like the declared lock bits". A sweep of all 64 words then requires `0xFFFF_FFFF` of the four LOCKS words, and each of the 60 other words, read-locked, must answer SLVERR with `0xBADCAB1E`, which is neither its image word nor its complement.
 * A cold reset follows. `tb_fuse_sense_done` must read 0 under it and set again after release, and all 64 words must again equal the image, so the shadow writes and the LOCKS set are gone.
 * Proof class is transport and lock enforcement: the bank is the DV model of the OTP macro, and nothing here claims fuse programming.
 
@@ -33312,9 +33338,9 @@ Drive `smc_efuse_image_pattern_test_seq`. Each checker below is a named compare 
 |`CHK-EFUSE-IMG-IMAGE` |The schema the generator used matches the generated RDL map (block order, bit offsets and widths, LOCKS bit positions); the generated image has a non-zero LOCKS, at least one write-locked and one write-unlocked data word, a non-zero data word and no read lock, and the bank model's word 0 equals image word 0, so the image reached the model
 |`CHK-EFUSE-IMG-SENSE` |All 64 SMC_EFUSE_MAP words read after the first sense equal the image
 |`CHK-EFUSE-IMG-WRITE` |After a complement write to each of the 60 words outside LOCKS, each write-unlocked word accepted the write and reads its complement, and each write-locked word refused it with SLVERR and still reads the image; each of the two counts is at least one
-|`CHK-EFUSE-IMG-LOCKS-SET-ONLY` |Each of the four LOCKS words reads its sensed value in all 32 bits after a write of 0; the bits the RDL declares as fields read all set after a write of all-ones; every bit of a LOCKS word that read 1 still reads 1 after the second write of 0 and in the sweep that follows; and each of the 60 other words read in that sweep, read-locked, returns neither its image word nor its complement, each with SLVERR and `0xBADCAB1E`
+|`CHK-EFUSE-IMG-LOCKS-SET-ONLY` |Each of the four LOCKS words reads its sensed value in all 32 bits after a write of 0; each reads `0xFFFF_FFFF` after a write of all-ones, after the second write of 0 and in the sweep that follows; and each of the 60 other words read in that sweep, read-locked, returns neither its image word nor its complement, each with SLVERR and `0xBADCAB1E`
 |`CHK-EFUSE-IMG-RESENSE` |`tb_fuse_sense_done` reads 0 under the cold reset and sets after release, and all 64 words again equal the image
-|`CHK-EFUSE-IMG-SCOREBOARD` |The scoreboard booked exactly the 188 exact-value compares the sequence issues through it (two 64-word content sweeps and 60 complement readbacks), derived from the RDL map size, and the sequence made at least 13 LOCKS compares of its own (4 full-word compares after the first write of 0 and 3 compares for each of the 3 LOCKS words with declared bits)
+|`CHK-EFUSE-IMG-SCOREBOARD` |The scoreboard booked exactly the 188 exact-value compares the sequence issues through it (two 64-word content sweeps and 60 complement readbacks), derived from the RDL map size, and the sequence made exactly 16 full-word LOCKS compares of its own (each of the 4 words after the first write of 0, after the write of all-ones, after the second write of 0 and in the locked sweep)
 |===
 
 *Pass Criteria*: `CHK-EFUSE-IMG-IMAGE`, `CHK-EFUSE-IMG-LOCKS-SET-ONLY`, `CHK-EFUSE-IMG-RESENSE`, `CHK-EFUSE-IMG-SCOREBOARD`, `CHK-EFUSE-IMG-SENSE`, `CHK-EFUSE-IMG-WRITE` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
@@ -57188,10 +57214,6 @@ Where a test uses part of a blocked feature, the note says what the test does.
 |The mailbox clock gate closes during an idle gap while `CLOCK_GATE_CONTROL.mailbox_cg_en` is set.
 |Blocked: the specification does not state whether the gate closes on an idle gap with the enable set, nor after how many idle cycles. Source: `hw/sys/smc/regs/blocks/smc_base_config/smc_base_config.rdl` (`CLOCK_GATE_CONTROL.mailbox_cg_en`, "Clockgate enable for the mailbox"); `hw/sys/smc/doc/clk_rst.adoc` (Subsystem Controls and Clock Gating).
 |`smc_mailbox_register_map_reset_test` sets the enable and grades that every aperture still answers, and logs the completion latency of the first write after the idle gap; `smc_mailbox_irq_ack_output_test` holds the gate enabled through its 512-cycle idle window. The bench has no gated-clock observation for the mailbox, so no entry grades the gate itself.
-|<<smc-vplan-area-reset,RESET>>
-|The reset domain of `SCRATCH_COLD_WARM` of the misc wrap across a watchdog warm reset.
-|Blocked: the specification does not state whether `SCRATCH_COLD_WARM` is the register it calls the warm scratch register. Source: `hw/sys/smc/doc/clk_rst.adoc` ("Reset Architecture": `rst_warm_smc_clk_no` resets "the warm scratch register" without naming which register it is); `hw/sys/smc/regs/blocks/misc_wrap/misc_wrap.rdl` (`scratch_cold_warm`).
-|`smc_reset_mid_transaction_rand_test` programs it non-zero before each drawn reset and prints it after the reset without comparing it (`CHK-RMT-SCRATCH-LOGGED`); `CPU_CTRL.SCRATCH[0]` is graded in the primary class, because "Reset Architecture" of `clk_rst.adoc` places the CPU control registers on the primary reset.
 |===
 
 [[smc-vplan-phase3-blocked-legs]]
