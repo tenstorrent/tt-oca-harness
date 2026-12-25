@@ -18,12 +18,12 @@ Only"; ``vendor/lowRISC/opentitan/overlay/regs/secure_dma/regs/gen/adoc/secure_d
   (``periph_bus_err_e``: aes 0, hmac 1, kmac 2, otbn 3, csrng 4, edn 5, wdt 6,
   spi 7); source 43 (vector bit 42) is the OR of the bits;
 * a write of 1 to the SPI host ``ALERT_TEST.fatal_fault`` raises the SPI host
-  fatal alert, which latches the spi bit (``hw/sys/sep/doc/spi.adoc:100-103``).
+  fatal alert, which latches the spi bit (``hw/sys/sep/doc/spi.adoc:101-104``).
   No specification sentence states the response of that write, so it is
   logged as ``INFO-RESP`` and not graded; the alert is one-shot,
   so a clear leaves the bit at 0. The alert pair on ``spi_alert_tx_probe_o``
   reads idle before the write and fired within ``SPI_ALERT_WIN`` clocks of its
-  issue (``CTRL-SPI-ALERT-TX``, ``spi.adoc:100-101``), so the bit comes from the
+  issue (``CTRL-SPI-ALERT-TX``, ``spi.adoc:101-104``), so the bit comes from the
   alert. The bit sets after the alert handshake: the
   leaf waits up to ``SPI_ALERT_WIN`` clocks after the write response for the
   bit on ``sep_ras_probe_o``, and the status read after the wait grades it;
@@ -171,7 +171,7 @@ Checkers:
                   pair on ``spi_alert_tx_probe_o`` reads idle (complementary,
                   and the pair read before the first such write) before the write and the fired pair (both wires flipped) on a
                   clock of the ``SPI_ALERT_WIN`` window from the write issue
-                  (``hw/sys/sep/doc/spi.adoc:100-101``), before the status read
+                  (``hw/sys/sep/doc/spi.adoc:101-104``), before the status read
                   of CHK-LATCH.
   CHK-OR          vector bit 42 equals (status != 0).
   CHK-CLR-MATRIX  a clear bit clears only its own block: every status bit with
@@ -451,7 +451,7 @@ HOLE_RANGE = {
     "kmac": (kmac_reg_unmapped_addr(), sym("KMAC_STATE_MEM_BASE_ADDR")),
     "otbn": (otbn_reg_unmapped_addr(), sym("OTBN_IMEM_MEM_BASE_ADDR")),
 }
-# SPI host fault: a write of 1 to ALERT_TEST.fatal_fault (hw/sys/sep/doc/spi.adoc:100-103).
+# SPI host fault: a write of 1 to ALERT_TEST.fatal_fault (hw/sys/sep/doc/spi.adoc:101-104).
 SPI_ALERT_ADDR = SPI_CONTROLLER.addr("ALERT_TEST")
 SPI_ALERT_DATA = SPI_CONTROLLER.field_mask("ALERT_TEST", "fatal_fault")
 # clk_i cycles from the ALERT_TEST write issue to the fatal_fault alert on
@@ -1260,7 +1260,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
 
         The fault of spi is the ALERT_TEST write; it ignores ``op`` and logs the
         response as ``INFO-RESP`` without a grade. CTRL-SPI-ALERT-TX requires the
-        fatal_fault alert on spi_alert_tx_probe_o (``hw/sys/sep/doc/spi.adoc:100-101``)
+        fatal_fault alert on spi_alert_tx_probe_o (``hw/sys/sep/doc/spi.adoc:101-104``)
         within SPI_ALERT_WIN clocks of the write issue, and
         CTRL-SPI-ALERT-NO-BRIDGE-ERR requires a response other than SLVERR, so the
         spi bit that CHK-LATCH grades follows the alert and not a bridge error.
@@ -1276,7 +1276,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
                 SPI_ALERT_ADDR,
                 RESP_NAME.get(resp, resp),
             )
-            # spi.adoc:97-99: a bridge SLVERR also sets the spi bit, so the bit
+            # spi.adoc:99-100: a bridge SLVERR also sets the spi bit, so the bit
             # follows the alert only when the write does not answer SLVERR.
             resp_line = f"block=spi op=alert_test resp={RESP_NAME.get(resp, resp)}"
             if resp == RESP_SLVERR:
