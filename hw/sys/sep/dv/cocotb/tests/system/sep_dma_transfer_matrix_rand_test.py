@@ -312,9 +312,16 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL seed=<n> ...``):
                       The second read returns the drawn word, so swapped halves
                       or a high half stuck at 0 fail.
 
+  CHK-DMA-CSR-64-HALF A 64-bit m_axi write of that pair whose strobes select one
+                      drawn 4-byte half answers OKAY; the register of that half
+                      reads the new word, the other register keeps its word and
+                      DMA_BUS_ERR_STATUS stays 0 (``dma.adoc:60-62``: the half
+                      with all strobes clear completes with OKAY, sends no
+                      request and latches no fault).
+
 Logged only (no stated value): INFO-DMA-CHUNK1-W4 (width 4 with
-CHUNK_DATA_SIZE 1), INFO-DMA-BASELIM-COPY (a copy with BASE = LIMIT),
-OBS-DMA-CSR-64 (a 64-bit m_axi write of that pair with the strobes of one half) and INFO-DMA-BEAT-HOLD (a DMA read whose response the outbound
+CHUNK_DATA_SIZE 1), INFO-DMA-BASELIM-COPY (a copy with BASE = LIMIT)
+and INFO-DMA-BEAT-HOLD (a DMA read whose response the outbound
 responder holds for 20000 clocks). A run with the re-GO rule (the short last
 chunk, the large copy and these logged runs) that has not ended after its GO
 cap or poll bound is aborted and must reach BUSY=0.
@@ -1158,12 +1165,10 @@ class Plan:
         )
         # BASE at the source, LIMIT inside the destination: the copy leaves the range.
         self.range_limit = x.dst_base + 4 * rng.randrange(1, size // 4) - 1
-        self.csr64 = (
-            rng.choice(CSR64_PAIRS),
-            rng.getrandbits(64),
-            rng.getrandbits(64),
-            rng.choice((0x0F, 0xF0)),
-        )
+        csr64_pair, full, half = rng.choice(CSR64_PAIRS), rng.getrandbits(64), rng.getrandbits(64)
+        # Both words of the half-strobe data differ from the words the registers hold.
+        half ^= sum(1 << sh for sh in (0, 32) if not (half ^ full) >> sh & M32)
+        self.csr64 = (csr64_pair, full, half, rng.choice((0x0F, 0xF0)))
         hold_src = OUT_WIN_LO + 8 * rng.randrange(0x100)
         (hold_dst,) = place(rng, [8])
         self.hold = (hold_src, hold_dst, rng.randrange(256))
@@ -1527,6 +1532,7 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
         "CHK-DMA-FIXED-CHUNK-WRAP",
         "CHK-DMA-SHORT-LAST-CHUNK",
         "CHK-DMA-CSR-64",
+        "CHK-DMA-CSR-64-HALF",
         "CHK-DMA-SIZE-LARGE",
         "CHK-DMA-SIZE-ONECHUNK",
         "CHK-DMA-HASH-BLOCK-STOP",
@@ -4245,7 +4251,7 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
     async def _csr64(self, plan: Plan) -> None:
         """CHK-DMA-CSR-64: 64-bit m_axi reads and a full-strobe write of a DMA register pair.
 
-        The half-strobe write that follows is logged (OBS-DMA-CSR-64).
+        CHK-DMA-CSR-64-HALF grades the half-strobe write that follows.
         """
         ops = self.ops
         (lo_name, hi_name), full, half, strb = plan.csr64
@@ -4279,12 +4285,14 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
         await self.start_ext_seq(wseq)
         after_full = (await ops.rd(lo), await ops.rd(hi))
         rseq2 = await read64()
+        bus_pre = await ops.rd(DMA_BUS_ERR_STATUS)
         seen: dict = {}
         drive = cocotb.start_soon(self._drive_strb(strb, seen))
         hseq = acc(SepAxiOp.WRITE, half)
         await self.start_ext_seq(hseq)
         await drive
         after_half = (await ops.rd(lo), await ops.rd(hi))
+        bus_post = await ops.rd(DMA_BUS_ERR_STATUS)
         await ops.wr(lo, pre[0])
         await ops.wr(hi, pre[1])
         restored = (await ops.rd(lo), await ops.rd(hi))
@@ -4296,19 +4304,6 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
             f"after_full=0x{full_rb:016x}/0x{full:016x} read2_resp={rseq2.resp_code}/0 "
             f"rdata2=0x{int(rseq2.rdata):016x}/0x{full:016x}"
         )
-        line = (
-            f"pair={lo_name}/{hi_name} "
-            f"after_full=0x{after_full[1]:08x}_{after_full[0]:08x} half_wdata=0x{half:016x} "
-            f"half_strb=0x{strb:02x} half_bresp={hseq.resp_code} "
-            f"after_half=0x{after_half[1]:08x}_{after_half[0]:08x}"
-        )
-        if seen.get("wstrb") != strb:
-            self._ctrl_missing("OBS-DMA-CSR-64", f"strobe not on the bus seen={seen} {line}")
-        if restored != pre:
-            self._ctrl_missing(
-                "OBS-DMA-CSR-64", f"restore read 0x{restored[1]:08x}_{restored[0]:08x}"
-            )
-        self.logger.info("OBS-DMA-CSR-64 seed=%d %s", self.seed, line)
         self._pass(
             "CHK-DMA-CSR-64",
             rseq.resp_code == wseq.resp_code == rseq2.resp_code == RESP_OKAY
@@ -4317,6 +4312,29 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
             and int(rseq2.rdata) == full,
             full_line,
         )
+        half_rb = after_half[1] << 32 | after_half[0]
+        half_exp = half & M32 | full & ~M32 if strb == 0x0F else full & M32 | half & ~M32
+        half_line = (
+            f"pair={lo_name}/{hi_name} wdata=0x{half:016x} wstrb=0x{strb:02x} "
+            f"before=0x{full_rb:016x} bresp={hseq.resp_code}/0 "
+            f"after=0x{half_rb:016x}/0x{half_exp:016x} "
+            f"dma_bus_err_status=0x{bus_post:x}/0x0"
+        )
+        if seen.get("wstrb") != strb:
+            self._ctrl_missing("CHK-DMA-CSR-64-HALF", f"strobe seen={seen} {half_line}")
+        if bus_pre != 0:
+            self._ctrl_missing(
+                "CHK-DMA-CSR-64-HALF", f"DMA_BUS_ERR_STATUS before the write 0x{bus_pre:x}"
+            )
+        self._pass(
+            "CHK-DMA-CSR-64-HALF",
+            hseq.resp_code == RESP_OKAY and half_rb == half_exp and bus_post == 0,
+            half_line,
+        )
+        if restored != pre:
+            self._ctrl_missing(
+                "CHK-DMA-CSR-64-HALF", f"restore read 0x{restored[1]:08x}_{restored[0]:08x}"
+            )
 
     # ---- held outbound response -------------------------------------------------
     async def _info_beat_hold(self, plan: Plan) -> None:
