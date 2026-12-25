@@ -21,7 +21,7 @@ from seq_lib.smc_efuse_image_pattern_test_seq import (
     DATA_WORDS,
     EFUSE_MAP_WORDS,
     EXPECTED_ACCESSES,
-    EXPECTED_LOCKS_SET_CHECKS_MIN,
+    EXPECTED_LOCKS_CHECKS,
     EXPECTED_VALUE_CHECKS,
     check_schema_against_map,
     load_image,
@@ -173,14 +173,13 @@ class smc_efuse_image_pattern_base(smc_base_test):
             f"{EXPECTED_VALUE_CHECKS}"
         )
         locks_checks = seq.locks_unchanged_checks + seq.locks_set_checks + seq.locks_hold_checks
-        assert locks_checks >= EXPECTED_LOCKS_SET_CHECKS_MIN, (
-            f"the sequence made {locks_checks} LOCKS compares, fewer than "
-            f"{EXPECTED_LOCKS_SET_CHECKS_MIN}"
+        assert locks_checks == EXPECTED_LOCKS_CHECKS, (
+            f"the sequence made {locks_checks} LOCKS compares, expected {EXPECTED_LOCKS_CHECKS}"
         )
         cocotb.log.info(
             "CHK-EFUSE-IMG-SCOREBOARD: the scoreboard booked exactly %d exact-value "
             "compares, %d of them in the two %d-word content sweeps, and the sequence "
-            "made %d LOCKS full-word compares, %d LOCKS field compares, %d LOCKS hold "
+            "made %d LOCKS unchanged compares, %d LOCKS set compares, %d LOCKS hold "
             "compares and %d non-disclosure checks",
             measured,
             2 * EFUSE_MAP_WORDS,

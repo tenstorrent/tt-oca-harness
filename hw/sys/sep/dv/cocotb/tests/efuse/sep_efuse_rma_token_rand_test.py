@@ -19,7 +19,7 @@ issues no program command at ``efuse_shim_command_req_o`` and leaves the bit 0 a
 ``otp_bank_probe_o`` (``efuse_interface_ctrl.rdl:76``,
 ``otp_fuse_controller.adoc:181-182``); for CHK-TOKEN-REHASH-REVOKE that window also
 spans the legal re-match. No document states whether a token-gate refusal sets
-``efuse_req_error``, so its value is logged (``OBS-RMA-REQ-ERR``). Token values come from the run seed. Both SIP and CHIPLET kinds
+``efuse_req_error``, so its value is logged (``INFO-RMA-REQ-ERR``). Token values come from the run seed. Both SIP and CHIPLET kinds
 walk match and mismatch.
 
 After that walk, the same test covers the token-comparator redundancy fault
@@ -41,7 +41,7 @@ disagreement sets both (CHK-DISAGREE).
 Between the SIP and the CHIPLET walk, with LC_STATE at RMA_SIP, one zero bit of
 a spare field with no write lock in the image is programmed through
 ``EFUSE_PROGRAM_CTRL`` (read-back verify on). No document states whether RMA_SIP
-accepts that program, so it is logged, not graded (``OBS-PROG-RMA LOG``: the bit
+accepts that program, so it is logged, not graded (``INFO-PROG-RMA LOG``: the bit
 at ``otp_bank_probe_o`` before and after, the bank diff, ``program_status`` and
 ``efuse_req_error``). The bit as the bank then holds it goes into the image, so
 the later senses compare every other shadow word against the image. A resense
@@ -432,7 +432,7 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
 
         No document states whether a token-gate refusal sets ``efuse_req_error``
         (``efuse_interface_ctrl.rdl:24`` names a read lock or a program lock), so its
-        value before the go and at done is logged (``OBS-RMA-REQ-ERR``). A set bit is
+        value before the go and at done is logged (``INFO-RMA-REQ-ERR``). A set bit is
         cleared by write-one-to-clear before the next request.
         """
         dut = cocotb.top
@@ -448,7 +448,7 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
             status = prog.status or 0
             err_done = int(bool(await self._iface_status(f"{label}_st_done") & _REQ_ERROR))
             self.logger.info(
-                "OBS-RMA-REQ-ERR seed=%d ch=%s site=%s bit=%d efuse_req_error=%d->%d",
+                "INFO-RMA-REQ-ERR seed=%d ch=%s site=%s bit=%d efuse_req_error=%d->%d",
                 self.random_seed(),
                 name,
                 site,
@@ -634,7 +634,7 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
             for w, b in zero_bits(image, f)
         ]
         if not cands:
-            self.logger.info("OBS-PROG-RMA LOG seed=%d lc=%s candidates=0 programmed=0", seed, lc)
+            self.logger.info("INFO-PROG-RMA LOG seed=%d lc=%s candidates=0 programmed=0", seed, lc)
             return
         f, w, b = SepSeededRng(seed ^ _SPARE_SALT).choice(cands)
         addr = bit_address(f, w, b)
@@ -649,7 +649,7 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         req_err = int(bool(st.rdata & _REQ_ERROR))
         otp_bit = (post[addr >> 5] >> (addr & 31)) & 1
         self.logger.info(
-            "OBS-PROG-RMA LOG seed=%d lc=%s field=%s word=%d bit=%d addr=%d otp_before=%d "
+            "INFO-PROG-RMA LOG seed=%d lc=%s field=%s word=%d bit=%d addr=%d otp_before=%d "
             "otp_after=%d otp_diff=%s program_status=%d efuse_req_error=%d candidates=%d",
             seed,
             lc,
@@ -708,7 +708,7 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         gives. Without this grade a write that never reached the block passes the
         sticky check as a read-only field does. Every field is ``sw = r``
         (hw/ip/efuse/regs/efuse_mmr.rdl:62-81), but no text states whether the owner
-        answers OKAY or SLVERR to that write, so OBS-FAULT-WR-RESP logs the code.
+        answers OKAY or SLVERR to that write, so INFO-FAULT-WR-RESP logs the code.
         Returns the response code.
         """
         seq = SepAxiAccessSeq(
@@ -722,7 +722,8 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         await self.start_seq(seq)
         code = int(seq.resp_code)
         self.logger.info(
-            "OBS-FAULT-WR-RESP: TOKEN_MATCH_FAULT write 0x%08x BRESP=%s (OKAY or SLVERR not stated)",
+            "INFO-FAULT-WR-RESP: TOKEN_MATCH_FAULT write 0x%08x BRESP=%s chk=CHK-FAULT-WR-RESP "
+            "(OKAY or SLVERR not stated)",
             data,
             resp_name(code),
         )

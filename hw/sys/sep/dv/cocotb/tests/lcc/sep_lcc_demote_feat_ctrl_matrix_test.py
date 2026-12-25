@@ -39,7 +39,7 @@ DEMOTE_1/2), drawn with ``SepSeededRng``. ``CTRL-DEMOTE-LOCK-SET`` requires the
 lock write to read back ``demote`` 0 and ``lock`` 1; ``CTRL-DEMOTE-LOCK-WR-REACH``
 requires the marker bit in the readback of the blocked write, so the write is
 proven to reach the register; ``CHK-DEMOTE-LOCK`` requires ``demote`` 0 and
-``lock`` 1 in that readback. ``OBS-LCC-WR-RESP`` logs its response, which no document states.
+``lock`` 1 in that readback. ``INFO-LCC-WR-RESP`` logs its response, which no document states.
 
 FCOV: each cell runs once, inside the graded window. The sampler holds the
 legal ``sep_dtp_gating_ladder_cg`` ``x_path_case`` and ``x_prod_demote_case3``
@@ -379,7 +379,7 @@ class sep_lcc_demote_feat_ctrl_matrix_test(sep_base_test):
         wdata = DEMOTE_BIT | (1 << mark)
         resp = await fd.wr_graded_by_readback(DEMOTE_ADDR[group], wdata)
         self.logger.info(
-            "OBS-LCC-WR-RESP reg=DEMOTE_%d op=set_demote wdata=0x%08x resp=%d",
+            "INFO-LCC-WR-RESP reg=DEMOTE_%d op=set_demote wdata=0x%08x resp=%d",
             group,
             wdata,
             resp,

@@ -40,7 +40,7 @@ OR-merged with the writes of the leaf).
                     low. The RMA_CHIPLET SEC_DIS cell is logged ``ctl=1``. Each
                     leg C demotion cell also requires both DEMOTE registers equal
                     to the RW1S golden; its write response is logged
-                    (``OBS-LCC-WR-RESP``), not graded. Leg A also
+                    (``INFO-LCC-WR-RESP``), not graded. Leg A also
                     grades the cell after the SEC_DIS demotion step
                     (``after=sdis_demote_mismatch``): the DEMOTE_1 row of the state.
   CHK-LC-STATE-PORT every CHK-FEAT-CELL cell: the ``lc_state_o`` port (tap
@@ -148,7 +148,7 @@ OR-merged with the writes of the leaf).
   CTRL-BIND         (control, every leaf, before leg A) the SHA-256 of 32 zero
                     bytes equals the bench SEC_DIS digest.
 
-Logged, not graded: ``OBS-LCC-WR-RESP`` gives the response of every DEMOTE write with
+Logged, not graded: ``INFO-LCC-WR-RESP`` gives the response of every DEMOTE write with
 ``applied=0`` for a write the RW1S golden leaves without effect (no document states the
 response of a write the block does not apply).
 
@@ -555,7 +555,7 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
         register reads back the RW1S golden with every ``rsvd`` bit set, the response
         carries the AxID of the write, and ``FEAT_CTRL`` (register and probe) keeps its
         row (``sep_lifecycle_ctrl.rdl`` DEMOTE_1/2: ``rsvd`` is write-one-to-set and
-        "Not used"). The write response is logged (``OBS-LCC-WR-RESP``).
+        "Not used"). The write response is logged (``INFO-LCC-WR-RESP``).
         """
         lo, hi = LCC_PAST_END - LCC_ROW.base, LCC_ROW.end + 1 - LCC_ROW.base
         off = 4 * self.fill_rng.randrange(-(-lo // 4), hi // 4) | PAST_END_BITS
@@ -610,7 +610,7 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
             seq = await self.fd.access(
                 SepAxiOp.WRITE, DEMOTE_ADDR[reg], RSVD_MASK, length=8, unverified_write=True, **attr
             )
-            self.chk.obs(
+            self.chk.info(
                 "LCC-WR-RESP",
                 reg=f"DEMOTE_{reg}",
                 op="rsvd_fill",
@@ -796,7 +796,7 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
         is write-one-to-set with no lock, so the readback of bit k proves that the
         write reached the register (``CHK-DEMOTE-MARK``). ``mark`` adds the marker to a
         write that changes the register too. Returns that readback, or None for a write
-        with no marker. The response is logged, not graded (``OBS-LCC-WR-RESP``).
+        with no marker. The response is logged, not graded (``INFO-LCC-WR-RESP``).
         """
         before = self._dem_value(reg)
         self._apply_op(reg, op)
@@ -811,7 +811,7 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
             value = value | (1 << k)
             self.rsvd[reg] |= 1 << k
         resp = await self.fd.wr_graded_by_readback(DEMOTE_ADDR[reg], value, length=8)
-        self.chk.obs(
+        self.chk.info(
             "LCC-WR-RESP",
             reg=f"DEMOTE_{reg}",
             op=OP_NAME.get(op, op),
@@ -1087,7 +1087,7 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
 
         DEMOTE_1/2 read back the RW1S golden, so a lost write fails also in a state
         whose profile row does not depend on demotion. The write response is logged
-        (``OBS-LCC-WR-RESP``), not graded.
+        (``INFO-LCC-WR-RESP``), not graded.
         """
         await self._write_demote(reg_n, "demote")
         got = {r: await self.fd.rd64(DEMOTE_ADDR[r]) for r in (1, 2)}

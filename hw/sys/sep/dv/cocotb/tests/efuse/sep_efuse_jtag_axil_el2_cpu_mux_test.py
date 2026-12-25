@@ -30,7 +30,7 @@ Checkers (each logged):
   * CHK-JTAG-TOKEN-BLOCK: JTAG reads of a seeded ``SEC_DISABLE_TOKEN_I[0]`` and of
     ``SEC_DISABLE_TOKEN_MATCH`` return OKAY, and the token word reads back its seed. This
     samples the allow class; it does not walk every token word.
-  * OBS-JTAG-TOKEN-EOP-READ: the response and data of a JTAG read of ``TOKEN_EOP``. Every
+  * INFO-JTAG-TOKEN-EOP-READ: the response and data of a JTAG read of ``TOKEN_EOP``. Every
     field of that register is ``sw = w`` in ``efuse_mmr.rdl``, and no text states the response
     of a read of it, so the line grades nothing. No ``TOKEN_EOP`` write is issued, since that
     starts a compare.
@@ -446,7 +446,7 @@ class sep_efuse_jtag_axil_el2_cpu_mux_test(sep_base_test):
         # TOKEN_EOP is write-only (efuse_mmr.rdl): no text states the response of a read.
         code, rdata = await self.jtag_axil_op(write=False, addr=_EFUSE_MMR_TOKEN_EOP)
         self.logger.info(
-            "OBS-JTAG-TOKEN-EOP-READ addr=0x%08x resp=%d rdata=0x%08x",
+            "INFO-JTAG-TOKEN-EOP-READ addr=0x%08x resp=%d rdata=0x%08x",
             _EFUSE_MMR_TOKEN_EOP,
             code,
             rdata,

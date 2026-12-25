@@ -55,7 +55,7 @@ Checks:
   unchanged to the SHIM). The written byte always differs from the byte it
   replaces, so the change is the positive probe. The two lanes differ, so the
   word after both legs is not the SHIM reset value. The response codes are
-  logged only (``OBS-EXT-SHIM-BYTE-RESP``).
+  logged only (``INFO-EXT-SHIM-BYTE-RESP``).
 * CHK-EXT-SHIM-BURST: an SI INCR read burst and then an SI INCR write burst,
   AxSIZE 3 and seeded AxLEN 1 to 3, at the shim window base through the
   ``allow_burst`` entry (``doc/integrator/src/smu-sep.adoc:243-245``: SEP
@@ -76,7 +76,7 @@ Checks:
   value, so beat 0 reached the register on its low lanes only. The W
   handshakes carry WSTRB 0xFF on beat 0 and 0xF0 on the later beats.
   The response codes and the later read beats are logged only
-  (``OBS-EXT-SHIM-BURST-RESP``): the later beats go to the SHIM, and
+  (``INFO-EXT-SHIM-BURST-RESP``): the later beats go to the SHIM, and
   ``doc/integrator/src/smu-sep.adoc:234-237`` states their codes (SLVERR for an
   address that owns no SHIM register, no alias onto a live register) as a
   requirement on the adopter's SHIM, which is not OCAH RTL.
@@ -94,7 +94,7 @@ Checks:
   write response), each
   within ``SHIM_TERM_BOUND_NS``. A settle window after the response counts
   late extra beats. The response codes are logged only
-  (``OBS-EXT-SHIM-TERM-RESP``): ``doc/integrator/src/smu-sep.adoc:234-237``
+  (``INFO-EXT-SHIM-TERM-RESP``): ``doc/integrator/src/smu-sep.adoc:234-237``
   states the codes of the later beats (SLVERR for an address that owns no SHIM
   register, no alias onto a live register) as a requirement on the adopter's
   SHIM, which is not OCAH RTL. No SEP text states the code of one 64-bit beat
@@ -135,7 +135,7 @@ Checks:
   ARVALID high and ARREADY low in the read half, so the extension port cut was
   full. The cycles
   the crossbar held the port's B or R beat are logged only
-  (``OBS-EXT-PORT-RESP-STALL``).
+  (``INFO-EXT-PORT-RESP-STALL``).
 * CHK-EXT-LSU-QUEUE: an SI INCR read burst of 64 beats with RREADY held at the
   SI master, fifteen SI single reads on IDs 0 to 3 in round-robin order behind
   it, then four LSU
@@ -792,7 +792,7 @@ class sep_fabric_extension_port_window_test(sep_base_test):
         }
         # No spec states the SHIM response code of an owned register.
         self.logger.info(
-            "OBS-EXT-SHIM-BYTE-RESP: init=%s lane=%d pre_resp=%s wr_resp=%s post_resp=%s",
+            "INFO-EXT-SHIM-BYTE-RESP: init=%s lane=%d pre_resp=%s wr_resp=%s post_resp=%s",
             init,
             lane,
             RESP_NAME.get(pre.resp_code, pre.resp_code),
@@ -885,7 +885,7 @@ class sep_fabric_extension_port_window_test(sep_base_test):
         if op is SepAxiOp.READ:
             later = [(seq.rdata >> (64 * k)) & WORD_MASK for k in range(1, axlen + 1)]
         self.logger.info(
-            "OBS-EXT-SHIM-BURST-RESP: dir=%s len=%d init_resp=%s beats=%s later_words=%s",
+            "INFO-EXT-SHIM-BURST-RESP: dir=%s len=%d init_resp=%s beats=%s later_words=%s",
             d,
             axlen,
             RESP_NAME.get(seq.resp_code, seq.resp_code),
@@ -1018,7 +1018,7 @@ class sep_fabric_extension_port_window_test(sep_base_test):
             name = RESP_NAME.get(code, str(code))
             tally[name] = tally.get(name, 0) + 1
         self.logger.info(
-            "OBS-EXT-SHIM-TERM-RESP: dir=%s len=%d init_resp=%s r_beat_codes=%s",
+            "INFO-EXT-SHIM-TERM-RESP: dir=%s len=%d init_resp=%s r_beat_codes=%s",
             d,
             axlen,
             RESP_NAME.get(seq.resp_code, seq.resp_code),
@@ -1696,7 +1696,7 @@ class sep_fabric_extension_port_window_test(sep_base_test):
                 raise AssertionError(msg)
             self.logger.info("CTRL-EXT-PORT-STALL PASS: %s", line)
             self.logger.info(
-                "OBS-EXT-PORT-RESP-STALL LOG: dir=%s %s_stall=%d (cycles the crossbar held the "
+                "INFO-EXT-PORT-RESP-STALL LOG: dir=%s %s_stall=%d (cycles the crossbar held the "
                 "port's %s beat)",
                 d,
                 rsp_ch,

@@ -73,7 +73,7 @@ exact address and size, as the LSU issues it to a side-effect region.
                    ``PERIPH_BUS_ERR_STATUS`` reads 0: the bit "is held until the
                    matching PERIPH_BUS_ERR_CLEAR bit is written"
                    (sep_cpu_ctrl.rdl:410-415; crypto.adoc:156-159).
-  OBS-KMAC-MSGFIFO-RD : one 4-byte read of the KMAC MSG_FIFO window
+  INFO-KMAC-MSGFIFO-RD : one 4-byte read of the KMAC MSG_FIFO window
                    (``KMAC_MSG_FIFO_MEM_BASE_ADDR``) after the clear. kmac.rdl
                    declares the window and the OpenTitan register text calls it
                    write-only; no text states the response or data of a read,
@@ -521,7 +521,7 @@ class sep_axi_partial_lane_read_test(sep_base_test):
         return await self._periph_err_status(), part
 
     async def _obs_kmac_msgfifo_read(self) -> None:
-        """OBS-KMAC-MSGFIFO-RD: one 4-byte read of the MSG_FIFO window, logged only,
+        """INFO-KMAC-MSGFIFO-RD: one 4-byte read of the MSG_FIFO window, logged only,
         then PERIPH_BUS_ERR_CLEAR.kmac so the leg ends with the bit clear."""
         mon = self.env.axi_monitor
         mon.arm_expected_decerr(1)
@@ -530,7 +530,7 @@ class sep_axi_partial_lane_read_test(sep_base_test):
             mon.release_expected_decerr(1)
         status = await self._periph_err_status()
         self.logger.info(
-            "OBS-KMAC-MSGFIFO-RD: addr=0x%08x resp=%d data=0x%08x periph_bus_err_status=0x%08x "
+            "INFO-KMAC-MSGFIFO-RD: addr=0x%08x resp=%d data=0x%08x periph_bus_err_status=0x%08x "
             "(no SEP or KMAC text states the response of a MSG_FIFO read or whether it "
             "latches the kmac bit)",
             _KMAC_MSG_FIFO,

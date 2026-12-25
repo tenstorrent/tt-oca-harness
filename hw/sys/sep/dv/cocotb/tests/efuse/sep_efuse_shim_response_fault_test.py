@@ -260,7 +260,7 @@ Checkers:
                     ``CTRL-TMO-LONG-BITS-SET`` (bits a and b read 1 before the leg);
                     ``CTRL-TMO-LONG-RESTORE`` reads ``EFUSE_PROGRAM_REQ_TIMEOUT``.
   CTRL-SHIM-HALF-REACH  neither halfword access timed out or got DECERR, so both
-                    reached the SHIM; any other response is the SHIM's answer (OBS).
+                    reached the SHIM; any other response is the SHIM's answer (INFO).
   CTRL-SHIM-HALF-BUS  the halfword read and write of ``EFUSE_BANK_INIT_TIME`` (step 13d)
                     are LSU-legal ``lh`` and ``sh`` shapes at the ``s_axi`` port: one AR
                     and one AW handshake, each with the register address, AxLEN 0,
@@ -315,7 +315,7 @@ after a bank error).
 ``INFO-PROG-BANK-ERR-BIT`` (bits e and f at the direct read after their legs; the
 control ``CTRL-PROG-BANK-ERR-RB-BIT`` also requires bit f; a bit that reads 1 enters the
 shadow golden).
-``OBS-SHIM-INIT-TIME`` (``EFUSE_PROGRAM_CTRL``, the READ result, their clocks and bit h,
+``INFO-SHIM-INIT-TIME`` (``EFUSE_PROGRAM_CTRL``, the READ result, their clocks and bit h,
 for the program and the READ issued after the large value is written to
 ``EFUSE_BANK_INIT_TIME``; no text states when a written init time takes effect or how it
 bounds a command. Bit h enters the shadow golden only when the READ shows it
@@ -326,7 +326,7 @@ programmed).
 Step 17 runs after the last sense of the leaf, so a stray bank write changes no later
 step.
 
-``OBS-SHIM-HALF`` (the response codes and the read data of the halfword read and
+``INFO-SHIM-HALF`` (the response codes and the read data of the halfword read and
 write of the SHIM register, and the register value after them; the reference SHIM
 answers these, and no document states how its register takes a halfword access).
 
@@ -1364,7 +1364,7 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
 
         Both are CPU-LSU ``lh`` / ``sh`` shapes to ``EFUSE_BANK_INIT_TIME``. The
         reference SHIM answers them, so their responses, the read data and the
-        register value after them are logged (``OBS-SHIM-HALF``). Grades
+        register value after them are logged (``INFO-SHIM-HALF``). Grades
         ``CTRL-SHIM-HALF-REACH``, ``CTRL-SHIM-HALF-BUS`` and ``CTRL-SHIM-HALF-RESTORE``.
         """
         half = rng.getrandbits(8 * _HALF_BYTES)
@@ -1414,7 +1414,7 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         await self.start_seq(wr)
         mon.cancel()
         after = await self._rd(_SHIM_ADDR)
-        self.chk.obs(
+        self.chk.info(
             "SHIM-HALF",
             rresp=RESP_NAME.get(rd.resp_code, rd.resp_code),
             rdata=f"0x{rd.rdata & 0xFFFF:04x}",
@@ -1872,7 +1872,7 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
         ``EFUSE_PROGRAM_REQ_TIMEOUT`` first returns to its RDL reset value
         (``CTRL-TMO-RESTORE``). The READ runs only after the program shows done 1 and
         busy 0. Grades ``CHK-SHIM-INIT-TIME`` with controls ``CTRL-SHIM-INIT-CMDS`` and
-        ``CTRL-SHIM-INIT-RESTORE``; logs the command outcomes as ``OBS-SHIM-INIT-TIME``.
+        ``CTRL-SHIM-INIT-RESTORE``; logs the command outcomes as ``INFO-SHIM-INIT-TIME``.
         Spare bit ``h`` enters the shadow golden only when the READ shows it programmed.
         """
         dut = cocotb.top
@@ -1924,7 +1924,7 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
             init_time_after=f"0x{rb2:08x}",
         )
         bit_h = None if rd is None else (rd[2] >> h["bit"]) & 1
-        self.chk.obs(
+        self.chk.info(
             "SHIM-INIT-TIME",
             init_time=f"0x{init_time:08x}",
             bit_addr=h["addr"],

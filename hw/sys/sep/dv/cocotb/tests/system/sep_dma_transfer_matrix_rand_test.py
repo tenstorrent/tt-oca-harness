@@ -255,7 +255,7 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL seed=<n> ...``):
                       chunk and starts the next one with GO=1
                       (``sep-programming.adoc:777-779``). No text states
                       another maximum TOTAL_DATA_SIZE: the size and the
-                      chunking are logged on OBS-DMA-SIZE-LARGE.
+                      chunking are logged on INFO-DMA-SIZE-LARGE.
   CHK-DMA-SIZE-ONECHUNK the copy at width encoding 2 of 32768 to 36864
                       bytes with CHUNK_DATA_SIZE equal to TOTAL_DATA_SIZE, the
                       memory copy setting (``doc/programmer/src/
@@ -662,7 +662,7 @@ LOCAL_BASE_GRANULE = 0x1000
 # stay at or below NARROW_TOTAL_MAX. CHK-DMA-SIZE-LARGE grades the large copy
 # (above NARROW_TOTAL_MAX, up to LARGE_TOTAL_MAX); no text states a maximum
 # TOTAL_DATA_SIZE, so only its size and chunking are logged
-# (OBS-DMA-SIZE-LARGE).
+# (INFO-DMA-SIZE-LARGE).
 NARROW_TOTAL_MIN = 1028
 NARROW_TOTAL_MAX = 16384
 LARGE_TOTAL_MAX = 65536
@@ -3798,7 +3798,7 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
         sw = sentinel_word(c.sentinel)
         guard_ok = got[0] == sw and got[-1] == sw
         self.logger.info(
-            "OBS-DMA-SIZE-LARGE seed=%d total=%d chunk=%d n=%d width_enc=%d",
+            "INFO-DMA-SIZE-LARGE seed=%d total=%d chunk=%d n=%d width_enc=%d",
             self.seed,
             x.total,
             x.chunk,

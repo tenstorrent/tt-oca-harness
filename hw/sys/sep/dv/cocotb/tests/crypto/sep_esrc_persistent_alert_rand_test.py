@@ -82,7 +82,7 @@ Checkers:
                   is sticky, so it is logged on the line, not graded. Control:
                   ALERT read 1 before the wraps and both wraps came within one
                   window of words each; CTRL-PF-STREAM.
-  OBS-PF-HANG-COUNTS  the same leg: MAIN_SM_STATUS.ALERT_CNTR_CLR_OK,
+  INFO-PF-HANG-COUNTS  the same leg: MAIN_SM_STATUS.ALERT_CNTR_CLR_OK,
                   ALERT_FAIL_COUNTS and ANY_FAIL_COUNT before and after the
                   wraps. Logged, not graded: entropy_source.rdl:660 says a passing
                   window "may" clear the alert counters, which states no value
@@ -1781,7 +1781,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         write of one or the reset, so it reads 1 either way and is logged on the line,
         not graded. ALERT_CNTR_CLR_OK,
         ALERT_FAIL_COUNTS and ANY_FAIL_COUNT before and after the wraps are
-        OBS-PF-HANG-COUNTS: no text states their value in AlertHang.
+        INFO-PF-HANG-COUNTS: no text states their value in AlertHang.
         """
         sm0 = await self._rd(ESRC_MAIN_SM_STATUS)
         afc0 = await self._rd(ESRC_ALERT_FAIL_COUNTS)
@@ -1816,7 +1816,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             pf=int(st1 & M_PF != 0),
             wraps=wraps,
         )
-        self.chk.obs(
+        self.chk.info(
             "PF-HANG-COUNTS",
             thr=thr,
             clr_ok_before=int(sm0 & M_CLR_OK != 0),

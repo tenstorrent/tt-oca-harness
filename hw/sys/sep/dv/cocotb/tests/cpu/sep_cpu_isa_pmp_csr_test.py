@@ -127,7 +127,7 @@ counts the CPU trace retirements of the ``minstret`` block. It grades:
   trace only. The halt acknowledges and the halt status have no bench probe,
   and no cited specification places them on ``ext_debug_bus_o``
   (``port_table.adoc``: "24 lanes of 16 bits"; ``interrupts.adoc`` names only
-  ``[367:364]``). ``OBS-CPU-DBGLANE`` logs the clocks from each halt request
+  ``[367:364]``). ``INFO-CPU-DBGLANE`` logs the clocks from each halt request
   to bit 256 (MPC halt) and bit 260 (PMU halt) at the positions of
   ``hw/sys/sep/rtl/sep.sv``, and the rises of the logged bits; not graded.
 * CHK-PMU-HALT (host) then ``tb_cpu_halt_req`` the same way, and the wake-up
@@ -138,7 +138,7 @@ counts the CPU trace retirements of the ``minstret`` block. It grades:
   request on the rise and the acknowledge falls within ``ACK_BOUND`` clocks
   (PRM at bff44253, ``power.md``, ``cpu_run_req`` and ``cpu_run_ack`` row). Each leg ends
   before the firmware prints ``HALTSPIN``. ``cpu_halt_ack_o`` and
-  ``cpu_halt_status_o`` are logged in ``OBS-CPU-DBGLANE`` only.
+  ``cpu_halt_status_o`` are logged in ``INFO-CPU-DBGLANE`` only.
 * ``tb_dmi_uncore_rdata`` walks 0x5555_5555, 0xAAAA_AAAA, 0xFFFF_FFFF and 0
   during the halt spin. The input has no consumer while
   ``dmi_uncore_enable_i`` is 0 (``hw/sys/sep/doc/port_table.adoc``, DMI rows),
@@ -268,7 +268,7 @@ PERF_EVENTS = ((9, 10, 11, 12), (12, 9, 10, 11))
 # Third pass: reserved event 100 and 1000 (above the highest event, 516) on
 # mhpmevent4 and mhpmevent6, mhpmcounter5 held by its mcountinhibit bit.
 HPM_HOLD_EVENTS = (9, 100, 11, 1000)
-# ext_debug_bus_o bits logged in OBS-CPU-DBGLANE, with the clocks from each halt
+# ext_debug_bus_o bits logged in INFO-CPU-DBGLANE, with the clocks from each halt
 # request to its acknowledge bit. The positions are those of hw/sys/sep/rtl/sep.sv;
 # no cited specification states them (port_table.adoc: 24 lanes of 16 bits;
 # interrupts.adoc: only [367:364]), so no check reads them.
@@ -1138,7 +1138,7 @@ class sep_cpu_isa_pmp_csr_test(sep_base_test):
 
     def _obs_lane(self) -> None:
         self.logger.info(
-            "OBS-CPU-DBGLANE LOG rises %s mpc_req_to_ack(bit%d)=%s pmu_req_to_ack(bit%d)=%s: "
+            "INFO-CPU-DBGLANE LOG rises %s mpc_req_to_ack(bit%d)=%s pmu_req_to_ack(bit%d)=%s: "
             "ext_debug_bus_o bit positions of sep.sv, stated by no cited specification "
             "(port_table.adoc: 24 lanes of 16 bits; interrupts.adoc: only [367:364]); not graded",
             " ".join(f"{k}={v}" for k, v in self.lane_rises.items()),

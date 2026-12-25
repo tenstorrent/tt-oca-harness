@@ -238,7 +238,7 @@ Observation probe groups:
 * Local-crossbar `sep_external` target-port valids and readies
   (`xbar_sepext_*`, five channels): the slave side of the extension port cut.
   Owner: `sep_fabric_extension_port_window_test` (the stall cycles of the
-  port-stall leg, CTRL-EXT-PORT-STALL and OBS-EXT-PORT-RESP-STALL, and of the
+  port-stall leg, CTRL-EXT-PORT-STALL and INFO-EXT-PORT-RESP-STALL, and of the
   LSU-queue leg, CTRL-EXT-LSU-QUEUE).
 * Warm scratch bank port (`scratch_warm_axil_*`): the valids and readies of the
   AXI-Lite port of the warm scratch bank, `scratch_warm_arst_n_o`, the
@@ -265,7 +265,7 @@ Observation probe groups:
   request and done view;
   the eFuse SHIM `efuse_debug_bus_o` (users: `sep_efuse_interface_status_rand_test`,
   INFO-EFUSE-SHIM-DBG; `sep_efuse_window_decode_reset_test`, which samples the
-  write-state field, bits 11:8, to time its cold resets and log them as OBS-SHIM-CUT).
+  write-state field, bits 11:8, to time its cold resets and log them as INFO-SHIM-CUT).
 * Crypto reset-sequencer probes (`*_gated_rst_n_probe_o`,
   `*_isolated_probe_o`, `*_host_isolate_req_probe_o`,
   `trng_reset_active_probe_o`). `km_gated_rst_n_probe_o` is the Key Manager
@@ -960,9 +960,9 @@ Observation probe groups:
   address and size of each clear write, the destination AW clocks that the
   done interrupt rise of CHK-HS-GO is ordered against, the clear-word AW count
   of CHK-DMA-CLR-BUS0, the AR count of CTRL-DMA-CLR-BUS0, the clear-word AW
-  address and size of CTRL-DMA-CLR-BUS0-ADDR and OBS-DMA-CLR-UNALIGNED, the
+  address and size of CTRL-DMA-CLR-BUS0-ADDR and INFO-DMA-CLR-UNALIGNED, the
   clear AW and its B code of CHK-DMA-CLR-BUSERR, the AR count of
-  OBS-DMA-CLR-BUSERR-AR, and the clear-word AW and AR counts before the reset
+  INFO-DMA-CLR-BUSERR-AR, and the clear-word AW and AR counts before the reset
   fall of CTRL-DMA-CLR-WALK-RST), `sep_dma_zero_fill_continuation_test` (the AW
   addresses and WSTRB of each continuation beat of CHK-DMA-ZERO-CONT-LIMIT,
   CHK-DMA-ZERO-CONT-HS and CHK-DMA-ZERO-CONT-LOCK),
@@ -1227,7 +1227,7 @@ Observation probe groups:
    Owners: `sep_cpu_reset_entry_test`, `sep_cpu_demux_unmapped_fetch_test`,
    `sep_cpu_ifu_lsu_alias_remap_matrix_test` (AxLEN, CHK-IFU-SINGLE-BEAT;
    AR address, CHK-IFU-UBASE, CTRL-FETCH-CONTEND-OVERLAP and
-   OBS-FETCH-CONTEND), `sep_cpu_rom_ar_contention_test` (AR address, CTRL-ROM-AR-STALL; every AR
+   INFO-FETCH-CONTEND), `sep_cpu_rom_ar_contention_test` (AR address, CTRL-ROM-AR-STALL; every AR
    field but AxPROT, CHK-ROM-AR-HOLD).
 ** PR-IFU-XBAR (`pr_ifu_xbar_*`): the IFU demux port to the local crossbar
    (`sep.sv` `ifu_sram_axi_req`, with its response): AR address, ID, AxLEN,
@@ -2485,7 +2485,7 @@ health-test gate `u_health_test_clk_gate` and of the Secure DMA clock gate
 CHK-TEST-EN-PINS and CTRL-PIN-WALK in `sep_test_en_pin_reach_test`
 (`testlists/system.toml`), and `OBS_MUBI4_PINS` (1 pin, logged only:
 `u_sep_dma_wrap.u_secure_dma.scanmode_i`, read only through the hierarchy
-handle, on OBS-TEST-EN-DMA-SCANMODE, an open question). The walk also finds
+handle, on INFO-TEST-EN-DMA-SCANMODE). The walk also finds
 every clock-header gater of the VeeR core, whose
 test enables the core ties to 0; the leaf logs them with their group and
 grades none. The leaf grades the VeeR core
