@@ -859,6 +859,21 @@ Clock-stop request lane 0 is reserved for SMC. The SMU exposes the remaining
 DTP lanes, so the SMU `XTRIG_NUM_CLK_STOP_REQ` field is
 `smu_pkg::XtrigSmcClkStopLanes` less than DTP's.
 
+Each external `xtrig_clk_stop_req_i` lane must be a clean level. Drive the lane
+from a register output in the requester, and do not put logic that can glitch
+between that register and the port. Keep the lane high while the requester
+needs the stop.
+
+The DTP ORs all lanes with the DEBUG_CONTROL `jtag_clock_stop` bit, and one
+two-flop synchronizer samples the OR in `clk_smu_i`. The CDC waivers of this OR,
+`ocah_dtp_CDC_GLITCH_CTRL_ctn_clk_stop_or` in the DTP and
+`SMU_CDC_GLITCH_CTRL_dtp_clk_stop_or` in the SMU, rest on clean-level inputs.
+An OR of clean levels cannot pulse high, so it does not request a stop that no
+input requested. It can only dip low when one request falls as another rises.
+This dip has the same result as the two requests in the opposite order. A glitch
+on a lane breaks this argument, because the synchronizer can capture the glitch
+as a change that no requester made.
+
 [[xtrig-ctp-gpio-interface]]
 === Cross Trigger Port GPIO Interface
 
