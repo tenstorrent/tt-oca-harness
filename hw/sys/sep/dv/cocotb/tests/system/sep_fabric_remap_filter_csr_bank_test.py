@@ -22,7 +22,7 @@ write, and each written register reads back its last write. Alias-remap and
 filter blocks run on the LSU master with the two accesses on different 8-byte
 words; each AP and STEE region is one 8-byte word and runs on the SMN-inbound
 master through an inbound filter window, where the same-word concurrent read
-is logged (OBS-CSR-CONC-RD). CTRL-CSR-CONC-OVERLAP proves at the master port
+is logged (INFO-CSR-CONC-RD). CTRL-CSR-CONC-OVERLAP proves at the master port
 that each pair was outstanding together. Before the lock, one single-beat LSU
 read reaches each of
 an AP region, a STEE region and the SMU aperture, and one single-beat write and

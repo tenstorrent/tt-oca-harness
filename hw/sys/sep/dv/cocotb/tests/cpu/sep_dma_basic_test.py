@@ -23,24 +23,32 @@ continuous knobs come from the run seed (patched into the firmware param block).
 Firmware-self-checking: the firmware returns its error count and fw/startup/crt0.s emits
 the PASS (0xCAFEBABE) / FAIL (0xDEADBEEF) magic on the 0x8000_0000 mailbox, which
 the boot scoreboard gates on. The firmware self-checks (each with a positive PASS
-line in the console log): CHK-RESET (reset values), CHK-CFG-REGWEN (HW busy-lock:
+line in the console log): CHK-RESET (the named fields of every configuration register,
+with the address high words, the ASID register, the enabled range and the interrupt
+source tables, at their documented reset values), CHK-CFG-REGWEN (HW busy-lock:
 while BUSY, SRC_ADDR_LO reads outside 0xDEADBEEF to 0xDEADBEEF plus the transfer
 length, the written value and its hardware advance, and the PASS line prints the
 readback, since hardware also writes SRC_ADDR_LO), CHK-RANGE-REGWEN
 (an unconfigured range raises range_valid_error alone, an inverted range
-base_limit_error alone, then the rw0c lock), CHK-COPY-MODE (FIXED/INCR/WRAP
+base_limit_error alone, each with STATUS.done 0 and STATUS.error 0 after its W1C; then
+the RANGE_REGWEN lock, after which a BASE write leaves BASE, LIMIT and RANGE_VALID at the locked
+range), CHK-COPY-MODE (FIXED/INCR/WRAP
 expected images + neighbor), CHK-CHUNK-DONE (the two-chunk WRAP copy raises
-STATUS.chunk_done after its non-final chunk, and its write-one-to-clear reads back 0
-before the next GO; INFO-CHUNK-DONE-FINAL logs the bit after the final chunk),
+STATUS.chunk_done after its non-final chunk, its write-one-to-clear reads back 0
+before the next GO, and the final chunk raises STATUS.done with STATUS.chunk_done 0,
+``doc/programmer/src/sep-programming.adoc:782-783``),
 CHK-WIDTH (1B/2B/4B), CHK-DONE-RW1C, CHK-ERR-OPCODE
-(opcode_error + recovery), CHK-ERR-ADDR (four misaligned descriptors, each
-raising the ERROR_CODE bit of its misaligned side and no non-address bit, then a
-recovery copy; the other address bit is logged as INFO-ERR-ADDR-OTHER), CHK-HOSTINTG
+(opcode_error, CONTROL.OPCODE read back as written, recovery),
+CHK-ERR-ADDR (four misaligned descriptors, each
+raising the ERROR_CODE bit of its misaligned side and no non-address bit, with
+TRANSFER_WIDTH read back as written, STATUS.done 0 and STATUS.error 0 after the W1C,
+then a recovery copy; the other address bit is logged as INFO-ERR-ADDR-OTHER), CHK-HOSTINTG
 (DMA-issued command under dma_host_intg_inject_i -> exclusive host_path_err
 + aggregator [41], CLEAR, recovery copy), CHK-HOSTFABRIC (past-extent dest,
 non-OKAY response -> exclusive host_path_err with the pin low, CLEAR, recovery),
 CHK-ERR-ASID (unencoded
-ASID), CHK-ERR-SIZE (unencoded width), CHK-ICCM (SRAM->ICCM->SRAM round trip). The
+ASID on each side, ADDR_SPACE_ID read back as written), CHK-ERR-SIZE (unencoded width),
+CHK-ICCM (SRAM->ICCM->SRAM round trip, the source overwritten before the return leg). The
 scoreboard also checks the banner + ICCM execution. Every ERROR_CODE compare grades the
 named fields. CHK-RESET grades the named fields of each register.
 
@@ -58,13 +66,50 @@ specification question. INFO-RAS-DMA_HOST_INTG_ERR-FALL logs the fall delay: gra
 CHK-RAS-DMA_HOST_INTG_ERR-CLEAR; no open specification question. The field in the past-extent
 leg is logged only (INFO-RAS-DMA_HOST_INTG_ERR-FABRIC): no document states it.
 
-OBS-DMA-PAST-EXTENT-RESP logs the BRESP of the DMA write to the first word past the
-DMA CSR window, read on ``dma_axi_req_probe_o`` (``env/sep_dma_tap.py``): logged
-only, open specification question. CHK-HOSTFABRIC grades a non-OKAY response
-through ``host_path_err``; no source states the code a past-extent cell returns to
-the DMA master. The line gives the first B handshake after the first AW to that
-word, and every B up to the next AW outside the past-extent words; BRESP X or Z
-logs as ``xz``, and no AW to that word by the firmware end logs ``not_seen``.
+CHK-HOSTFABRIC-BRESP requires the B of the DMA write to the first word past the DMA CSR
+window, read on ``dma_axi_req_probe_o`` (``env/sep_dma_tap.py``), with a known code other
+than OKAY. ``host_path_err`` has two causes, a non-OKAY fabric response and a command
+integrity failure (``sep_cpu_ctrl.rdl:385-388``): this check and the low inject pin
+(CTRL-HOSTFABRIC-ARM-PIN) show that the response is the cause in the CHK-HOSTFABRIC leg.
+INFO-DMA-PAST-EXTENT-RESP logs which code it is. The choice of code is not
+graded: the local crossbar has no path from the DMA to the DMA CSR port
+(``sep_axi_connectivity.svg``) and no spec sentence states which refusal code such a
+request gets. The line gives the first
+B handshake after the first AW to that word, and every B up to the next AW outside the
+past-extent words; BRESP X or Z logs as ``xz``, and no AW to that word or no B after
+it by the firmware end logs ``not_seen``.
+
+CHK-ERR-NOBEAT requires no AR, AW or W handshake on ``dma_axi_req_probe_o`` in each of
+the ten commands that the engine refuses (``_REFUSED_CMDS``), from its CONTROL write to
+the next one: the engine checks the configuration "before starting a transfer"
+(``vendor/lowRISC/opentitan/upstream/hw/ip/dma/doc/programmers_guide.md:102``). A command
+before ``dma_host_intg_inject_i`` rises is refused when STATUS.error rises in it, and
+their count must be ten. Control: the recovery copy after the four CHK-ERR-ADDR cells has
+at least one AR, AW and W and no STATUS.error rise. An X or Z handshake or STATUS bit
+fails the leaf (``DMA-TAP-XZ FAIL``).
+
+CHK-WIDTH-BEATS requires, in each of the three CHK-WIDTH copies, size / width AR, AW and
+W handshakes on ``dma_axi_req_probe_o`` and as many strobed bytes in each W as the width:
+TRANSFER_WIDTH "Denotes the width of each transaction that the DMA shall issue"
+(``secure_dma.rdl:197``). A copy done at another width is byte-exact and fails here.
+
+CTRL-DMA-REFUSED-WR requires both writes that the locks refuse on the PR-LSU-XBAR tap:
+the SRC_ADDR_LO write of CHK-CFG-REGWEN after the CONTROL write and the STATUS and
+CFG_REGWEN reads, and the RANGE_BASE write of CHK-RANGE-REGWEN after the RANGE_REGWEN
+write and read, each with its B before the read that shows the refusal. The tap has no
+write data, so the line does not state it.
+
+CTRL-DMA-PREWRITE is a firmware line: each SRAM word that the firmware writes before a
+copy (source fill, destination clear, source overwrite of the ICCM leg) reads back as
+written before the DMA start that follows it. A word that does not read back fails the
+check that owns the copy.
+
+CHK-HOSTINTG-PIC requires sep_internal_interrupts[41] at a known 0 on every clock from
+the rise of ``dma_host_intg_inject_i`` to the CONTROL write that starts the injected
+copy, on the PR-LSU-XBAR tap, then at 1 before CHK-HOSTINTG-RELEASE, with bit 40 at 0.
+CHK-HOSTINTG-EXCL requires sep_internal_interrupts[40], the register-path bit, at 0 on
+every clock from the rise of bit 41 to CHK-HOSTINTG-HELD. CHK-HOSTINTG-CLR requires the
+first 0 of bit 41 to come after the DMA_BUS_ERR_CLEAR write on the PR-LSU-XBAR tap.
 
 CTRL-HOSTINTG-ARM-PIN requires ``dma_host_intg_inject_i`` = 1 on the clock of the
 firmware control read of DMA_BUS_ERR_STATUS before GO and of the read after the
@@ -82,9 +127,13 @@ does not show that the latch holds after the pin falls.
 FCOV: the graded window of this leaf opens when the CPU is released and closes after
 the host has parsed the console. ``cp_error_class_exclusive`` holds each cell at the
 ERROR_CODE read of its error leg; the firmware check of that leg also grades
-STATUS.done 0, the W1C clear and a recovery copy after that read, so the leaf
+STATUS.done 0 and the W1C clear of STATUS.error after that read, so the leaf
 releases a cell (``set_dma_basic_pass``) only when CHK-ERR-CLASS finds the PASS
-line of the firmware check that owns the cell.
+line of the firmware check that owns the cell. CHK-ERR-OPCODE owns no cell, and the
+firmware verdict grades it. A later copy shows that the engine
+recovers: the CHK-COPY-MODE copies for the two CHK-RANGE-REGWEN legs, the copy after
+the four cells in CHK-ERR-ADDR, the copy after both cells in CHK-ERR-ASID, and the
+copy after the one cell in CHK-ERR-SIZE.
 
 cpu / +skip_fuse_sense (no fuse data is read).
 """
@@ -101,9 +150,9 @@ from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
 from cocotb.utils import get_sim_time
 from env.sep_bit_watch import BitMark, BitWatchTimeout, SepBitWatch
 from env.sep_boot_scoreboard import SepBootScoreboard
-from env.sep_dma_tap import SepDmaTap
+from env.sep_dma_tap import DmaTapEvents, DmaTapMark, SepDmaTap
 from env.sep_dtcm_param_patch import patch_param_block
-from env.sep_fabric_tap import SepFabricTap
+from env.sep_fabric_tap import SepFabricTap, TapBeat, write_pairs
 from env.sep_fcov_gate import (
     DMA_BASIC_PASS_ASID,
     DMA_BASIC_PASS_BASE_LIMIT,
@@ -139,11 +188,47 @@ _PIC_POLL = 200_000
 _DMA_PATH_BITS = (1 << IRQ_DMA_HOST_PATH) | (1 << IRQ_DMA_REG_PATH)
 # DMA_BUS_ERR_STATUS is alone in its 8-byte word of the 64-bit LSU port.
 _STATUS_WORD = sym("SEP_CPU_CTRL_DMA_BUS_ERR_STATUS_REG_ADDR") // 8
+_CONTROL = sym("SECURE_DMA_CONTROL_REG_ADDR")
+_CLEAR_WORD = sym("SEP_CPU_CTRL_DMA_BUS_ERR_CLEAR_REG_ADDR") // 8
 # First word past the DMA CSR window: the destination of the CHK-HOSTFABRIC copy.
-_PAST_EXTENT = sym("SECURE_DMA_REG_MAP_BASE_ADDR") + sym("SECURE_DMA_REG_MAP_SIZE")
+_DMA_CSR_BASE = sym("SECURE_DMA_REG_MAP_BASE_ADDR")
+_PAST_EXTENT = _DMA_CSR_BASE + sym("SECURE_DMA_REG_MAP_SIZE")
 
-# The firmware check that grades each error leg, and the cp_error_class_exclusive
-# cells those legs hold. A cell is released only after that PASS line is found.
+# The DMA CSR accesses of the firmware around each write that a lock refuses, in order:
+# (channel, register). The refused write is the last entry but one, and the last entry is
+# the read that shows the refusal.
+_REFUSED_WRITES = {
+    "SRC_ADDR_LO": (
+        ("aw", "CONTROL"),
+        ("ar", "STATUS"),
+        ("ar", "CFG_REGWEN"),
+        ("aw", "SRC_ADDR_LO"),
+        ("ar", "SRC_ADDR_LO"),
+    ),
+    "ENABLED_MEMORY_RANGE_BASE": (
+        ("aw", "RANGE_REGWEN"),
+        ("ar", "RANGE_REGWEN"),
+        ("aw", "ENABLED_MEMORY_RANGE_BASE"),
+        ("ar", "ENABLED_MEMORY_RANGE_BASE"),
+    ),
+}
+
+# The commands of the firmware that the engine refuses, in order.
+_REFUSED_CMDS = (
+    "range_valid_0",
+    "range_inverted",
+    "opcode",
+    "src_4b",
+    "dst_4b",
+    "src_2b",
+    "dst_2b",
+    "asid_src",
+    "asid_dst",
+    "width",
+)
+
+# The four firmware checks whose error classes the cp_error_class_exclusive cells hold,
+# and those cells. A cell is released only after that PASS line is found.
 _CLASS_CHECKS = (
     ("CHK-RANGE-REGWEN PASS:", (DMA_BASIC_PASS_RANGE_VALID, DMA_BASIC_PASS_BASE_LIMIT)),
     ("CHK-ERR-ADDR PASS:", (DMA_BASIC_PASS_SRC, DMA_BASIC_PASS_DST)),
@@ -159,6 +244,19 @@ _RAS_HALVES = ("IDLE", "RISE", "SHAPE", "CLEAR")
 _PULSE_HALF = 9
 _PULSE_HOST_SET = _PULSE_HALF - 1
 _PULSE_HOST_CLR = 2 * _PULSE_HALF - 1
+
+
+def _find_sequence(
+    accesses: list[TapBeat], pattern: tuple[tuple[str, str], ...]
+) -> list[list[TapBeat]]:
+    """Every run of consecutive ``accesses`` that matches ``pattern``."""
+    want = [(ch, sym(f"SECURE_DMA_{reg}_REG_ADDR")) for ch, reg in pattern]
+    n = len(want)
+    return [
+        accesses[i : i + n]
+        for i in range(len(accesses) - n + 1)
+        if [(a.ch, a.addr) for a in accesses[i : i + n]] == want
+    ]
 
 
 @dataclass(frozen=True)
@@ -198,9 +296,13 @@ class sep_dma_basic_test(sep_base_test):
     # The leaf's own graded records; the base-class records do not count.
     required_evidence = (
         "CHK-HOSTINTG-PIC",
+        "CHK-HOSTINTG-EXCL",
         "CHK-HOSTINTG-STICKY",
         "CHK-HOSTINTG-CLR",
+        "CHK-HOSTFABRIC-BRESP",
         "CHK-ERR-CLASS",
+        "CHK-ERR-NOBEAT",
+        "CHK-WIDTH-BEATS",
         "CHK-RAND-REP",
         *(f"CHK-{_RAS}-{half}" for half in _RAS_HALVES),
     )
@@ -213,6 +315,9 @@ class sep_dma_basic_test(sep_base_test):
         self._ras_chk = RasChkLines(self.logger, self.random_seed())
         self._status_reads: list[tuple[int, int | None]] = []
         self._dma_tap: SepDmaTap | None = None
+        # DMA tap marks: one at each CONTROL write, one at the rise of the inject pin.
+        self._go_marks: list[DmaTapMark] = []
+        self._inject_mark: DmaTapMark | None = None
 
     def _stage_dtcm(self) -> str:
         cfg = SepDmaBasicCfg.from_seed(self.random_seed())
@@ -239,12 +344,27 @@ class sep_dma_basic_test(sep_base_test):
         self._dma_cfg = cfg
         return patched
 
+    def _host_path_level(self, clocks: int) -> int:
+        """Bit 41 now; CHK-HOSTINTG-EXCL fails when bit 40 is not 0 on this clock."""
+        # rd() raises on X/Z, so an unknown register-path bit cannot read as 0.
+        vec = self.rd(cocotb.top.sep_internal_interrupts_probe_o, mask=_DMA_PATH_BITS)
+        if (vec >> IRQ_DMA_REG_PATH) & 1:
+            line = (
+                f"CHK-HOSTINTG-EXCL FAIL: sep_internal_interrupts[40]=1, not 0, {clocks} clocks "
+                f"after the rise of bit 41 (vec=0x{vec:x})"
+            )
+            self.logger.error(line)
+            raise AssertionError(line)
+        return (vec >> IRQ_DMA_HOST_PATH) & 1
+
     async def _drive_host_intg_inject(self) -> None:
         """Drive ``dma_host_intg_inject_i`` for the integrity copy.
 
         Pin high from CHK-HOSTINTG-ARM until CHK-HOSTINTG-RELEASE.
-        Aggregator bit 41 must be 1 and exclusive of bit 40 while the pin
-        is high, and 0 after CLEAR.
+        Aggregator bit 41 must rise while the pin is high and after the CONTROL
+        write that starts the copy, be 1 from the pin release to CHK-HOSTINTG-HELD, and fall
+        after the CLEAR write. Bit 40 must be 0
+        on every clock from that rise to CHK-HOSTINTG-HELD.
         """
         dut = cocotb.top
         for _ in range(_MAX_RUN_CYCLES):
@@ -258,6 +378,7 @@ class sep_dma_basic_test(sep_base_test):
             raise AssertionError("firmware never printed CHK-HOSTINTG-ARM")
 
         dut.dma_host_intg_inject_i.value = 1
+        self._inject_mark = self._dma_tap.mark()
         self.logger.info("STEP host-intg: dma_host_intg_inject_i=1")
 
         # Bit 41 asserts only on a DMA-issued a_valid. RELEASE with the bit
@@ -270,26 +391,31 @@ class sep_dma_basic_test(sep_base_test):
             if (vec >> IRQ_DMA_HOST_PATH) & 1:
                 reg_bit = (vec >> IRQ_DMA_REG_PATH) & 1
                 assert reg_bit == 0, (
-                    f"register-path [40] is {reg_bit}, not 0, on host-path inject (vec=0x{vec:x})"
+                    f"CHK-HOSTINTG-PIC FAIL: register-path [40] is {reg_bit}, not 0, on "
+                    f"host-path inject (vec=0x{vec:x})"
                 )
-                self.logger.info(
-                    "CHK-HOSTINTG-PIC PASS: sep_internal_interrupts[41]=1 exclusive (vec=0x%x)",
-                    vec,
-                )
+                rise_ps, rise_vec = get_sim_time("ps"), vec
                 break
             if self.sb.fw_done or "CHK-HOSTINTG-RELEASE" in self.sb.console_text():
                 raise AssertionError(
-                    "sep_internal_interrupts[41] stayed 0 through the injected DMA command"
+                    "CHK-HOSTINTG-PIC FAIL: sep_internal_interrupts[41] stayed 0 through the "
+                    "injected DMA command"
                 )
         else:
-            raise AssertionError("sep_internal_interrupts[41] stayed 0 after host-path inject")
+            raise AssertionError(
+                "CHK-HOSTINTG-PIC FAIL: sep_internal_interrupts[41] stayed 0 after host-path inject"
+            )
 
+        # Clocks with bit 40 graded 0; the first is the clock of the rise.
+        excl_clocks = 1
         for _ in range(_MAX_RUN_CYCLES):
             if "CHK-HOSTINTG-RELEASE" in self.sb.console_text():
                 break
             if self.sb.fw_done:
                 raise AssertionError("firmware finished without printing CHK-HOSTINTG-RELEASE")
             await RisingEdge(dut.clk_i)
+            self._host_path_level(excl_clocks)
+            excl_clocks += 1
         else:
             raise AssertionError("firmware never printed CHK-HOSTINTG-RELEASE")
 
@@ -311,6 +437,27 @@ class sep_dma_basic_test(sep_base_test):
             self.logger.error(arm_line)
             raise AssertionError(arm_line)
         self.logger.info(arm_line)
+        # The first CONTROL write after the control read is the GO of the injected copy.
+        # The rise poll reads every clock from the pin rise, so its first 1 after that
+        # write shows bit 41 at a known 0 up to it.
+        go_ps = next(
+            (
+                b.t_ps
+                for b in self._lsu_tap.beats
+                if b.ch == "aw" and b.t_ps > ctrl[0] and b.addr == _CONTROL
+            ),
+            None,
+        )
+        pic_ok = go_ps is not None and rise_ps > go_ps
+        pic_line = (
+            f"CHK-HOSTINTG-PIC {'PASS' if pic_ok else 'FAIL'}: sep_internal_interrupts[41]=1 "
+            f"exclusive (vec=0x{rise_vec:x}) rise_ps={rise_ps} go_write_ps={go_ps} "
+            "exp=rise_after_go_write"
+        )
+        if not pic_ok:
+            self.logger.error(pic_line)
+            raise AssertionError(pic_line)
+        self.logger.info(pic_line)
         dut.dma_host_intg_inject_i.value = 0
         drop_ps = get_sim_time("ps")
         self.logger.info("STEP host-intg: dma_host_intg_inject_i=0")
@@ -321,12 +468,10 @@ class sep_dma_basic_test(sep_base_test):
         held_clocks = 0
         for _ in range(_MAX_RUN_CYCLES):
             await RisingEdge(dut.clk_i)
+            bit = self._host_path_level(excl_clocks)
+            excl_clocks += 1
             if "CHK-HOSTINTG-HELD" in self.sb.console_text():
                 break
-            bit = (
-                self.rd(dut.sep_internal_interrupts_probe_o, mask=1 << IRQ_DMA_HOST_PATH)
-                >> IRQ_DMA_HOST_PATH
-            )
             if bit != 1:
                 raise AssertionError(
                     f"CHK-HOSTINTG-STICKY FAIL: sep_internal_interrupts[41]={bit} "
@@ -365,6 +510,11 @@ class sep_dma_basic_test(sep_base_test):
             "pin release to CHK-HOSTINTG-HELD",
             held_clocks,
         )
+        self.logger.info(
+            "CHK-HOSTINTG-EXCL PASS: sep_internal_interrupts[40]=0 on %d clocks from the rise "
+            "of bit 41 to CHK-HOSTINTG-HELD",
+            excl_clocks,
+        )
 
         # rd() raises on X/Z, so only a known 0 counts as a cleared bit.
         bit = None
@@ -375,15 +525,31 @@ class sep_dma_basic_test(sep_base_test):
                 >> IRQ_DMA_HOST_PATH
             )
             if bit == 0:
-                self.logger.info(
-                    "CHK-HOSTINTG-CLR PASS: sep_internal_interrupts[41] resolved 0 "
-                    "after DMA_BUS_ERR_CLEAR"
-                )
-                return
-        raise AssertionError(
-            f"sep_internal_interrupts[41] not a resolved 0 after DMA_BUS_ERR_CLEAR "
-            f"(last value {bit!r})"
+                break
+        else:
+            raise AssertionError(
+                f"CHK-HOSTINTG-CLR FAIL: sep_internal_interrupts[41] not a resolved 0 after "
+                f"DMA_BUS_ERR_CLEAR (last value {bit!r})"
+            )
+        fall_ps = get_sim_time("ps")
+        clear_ps = next(
+            (
+                b.t_ps
+                for b in self._lsu_tap.beats
+                if b.ch == "aw" and b.t_ps > drop_ps and (b.addr or 0) // 8 == _CLEAR_WORD
+            ),
+            None,
         )
+        clr_ok = clear_ps is not None and fall_ps > clear_ps
+        clr_line = (
+            f"CHK-HOSTINTG-CLR {'PASS' if clr_ok else 'FAIL'}: sep_internal_interrupts[41] "
+            f"resolved 0 after DMA_BUS_ERR_CLEAR fall_ps={fall_ps} clear_write_ps={clear_ps} "
+            "exp=fall_after_clear_write"
+        )
+        if not clr_ok:
+            self.logger.error(clr_line)
+            raise AssertionError(clr_line)
+        self.logger.info(clr_line)
 
     async def _check_host_fabric_pin(self) -> None:
         """Require the integrity inject pin low at the past-extent arm."""
@@ -391,7 +557,9 @@ class sep_dma_basic_test(sep_base_test):
         for _ in range(_MAX_RUN_CYCLES):
             if "CHK-HOSTFABRIC-ARM" in self.sb.console_text():
                 pin = self.rd_known(dut.dma_host_intg_inject_i)
-                assert pin == 0, f"CHK-HOSTFABRIC-ARM: dma_host_intg_inject_i={pin}, expected 0"
+                assert pin == 0, (
+                    f"CTRL-MISSING HOSTFABRIC-ARM-PIN: dma_host_intg_inject_i={pin}, expected 0"
+                )
                 self.logger.info(
                     "CTRL-HOSTFABRIC-ARM-PIN PASS: dma_host_intg_inject_i=0 at firmware "
                     "CHK-HOSTFABRIC-ARM"
@@ -403,7 +571,8 @@ class sep_dma_basic_test(sep_base_test):
         raise AssertionError("firmware never printed CHK-HOSTFABRIC-ARM")
 
     async def _sample_status_reads(self, tap: SepFabricTap) -> None:
-        """Record the inject pin level on the edge of each CPU read of DMA_BUS_ERR_STATUS."""
+        """Record the inject pin level on the edge of each CPU read of DMA_BUS_ERR_STATUS,
+        and a DMA tap mark at each CONTROL write."""
         dut = cocotb.top
         pin_at: dict[int, int] = {}
         seen = 0
@@ -415,6 +584,8 @@ class sep_dma_basic_test(sep_base_test):
                 addr = beat.fields.get("addr")
                 if beat.ch == "ar" and addr is not None and addr // 8 == _STATUS_WORD:
                     self._status_reads.append((beat.t_ps, pin_at.get(beat.t_ps)))
+                if beat.ch == "aw" and addr == _CONTROL:
+                    self._go_marks.append(self._dma_tap.mark())
             seen = len(tap.beats)
             if len(pin_at) > 4:
                 del pin_at[next(iter(pin_at))]
@@ -433,7 +604,7 @@ class sep_dma_basic_test(sep_base_test):
         self._ras_task = cocotb.start_soon(self._check_ras_host_intg(self._ras.mark()))
         self._lsu_tap = SepFabricTap("PR-LSU-XBAR").start()
         self._status_task = cocotb.start_soon(self._sample_status_reads(self._lsu_tap))
-        self._dma_tap = SepDmaTap(xz_fail=False).start()
+        self._dma_tap = SepDmaTap().start()
         self._dma_mark = self._dma_tap.mark()
 
     def _ras_verdict(self, half: str, ok: bool, **fields) -> None:
@@ -536,8 +707,39 @@ class sep_dma_basic_test(sep_base_test):
         await self._ras.stop()
         await self._pulse.stop()
 
-    async def _log_past_extent_resp(self) -> None:
-        """Log OBS-DMA-PAST-EXTENT-RESP; it never fails the leaf."""
+    def _check_refused_writes(self) -> None:
+        """CTRL-DMA-REFUSED-WR: each write that a lock refuses reached the DMA CSR port."""
+        accesses = [
+            b
+            for b in self._lsu_tap.beats
+            if b.ch in ("aw", "ar")
+            and b.addr is not None
+            and _DMA_CSR_BASE <= b.addr < _PAST_EXTENT
+        ]
+        resp = {aw.seq: b for aw, b in write_pairs(self._lsu_tap)}
+        shown, bad = [], []
+        for reg, pattern in _REFUSED_WRITES.items():
+            hits = _find_sequence(accesses, pattern)
+            if len(hits) != 1:
+                bad.append(f"{reg}: {len(hits)} matches of the access sequence, expected 1")
+                continue
+            aw, ar = hits[0][-2:]
+            b = resp[aw.seq]
+            if b is None or b.seq > ar.seq:
+                bad.append(f"{reg}: no B before the readback, aw_ps={aw.t_ps} ar_ps={ar.t_ps}")
+                continue
+            shown.append(
+                f"{reg} aw=0x{aw.addr:08x} aw_ps={aw.t_ps} b_ps={b.t_ps} "
+                f"bresp={'xz' if b.resp is None else b.resp} readback_ps={ar.t_ps}"
+            )
+        if bad:
+            line = "CTRL-MISSING DMA-REFUSED-WR: " + "; ".join(bad + shown)
+            self.logger.error(line)
+            raise AssertionError(line)
+        self.logger.info("CTRL-DMA-REFUSED-WR PASS: %s", "; ".join(shown))
+
+    async def _check_past_extent_resp(self) -> None:
+        """Log INFO-DMA-PAST-EXTENT-RESP, then grade CHK-HOSTFABRIC-BRESP."""
         why = "no DMA write to the address by the firmware end"
         bresp, b_all = "not_seen", []
         tap = self._dma_tap
@@ -566,16 +768,71 @@ class sep_dma_basic_test(sep_base_test):
                     bresp = str(b_all[0]) if b_all else "not_seen"
                     why = "" if b_all else "no B handshake after the AW"
         self.logger.info(
-            "OBS-DMA-PAST-EXTENT-RESP bresp=%s addr=0x%08x b_all=%s%s: the response code "
-            "of a past-extent cell to the DMA master is not stated by the spec",
+            "INFO-DMA-PAST-EXTENT-RESP bresp=%s addr=0x%08x b_all=%s%s: which code is not "
+            "graded, the local crossbar has no path from the DMA to the DMA CSR port and no "
+            "spec sentence states which refusal code such a request gets; CHK-HOSTFABRIC-BRESP "
+            "grades that it is not OKAY",
             bresp,
             _PAST_EXTENT,
             b_all,
             f" ({why})" if why else "",
         )
+        ok = bool(b_all) and b_all[0] not in ("xz", 0)
+        line = (
+            f"CHK-HOSTFABRIC-BRESP {'PASS' if ok else 'FAIL'}: seed={self.random_seed()} "
+            f"addr=0x{_PAST_EXTENT:08x} bresp={bresp} exp=known_and_not_OKAY"
+            f"{f' ({why})' if why else ''}"
+        )
+        if not ok:
+            self.logger.error(line)
+            raise AssertionError(line)
+        self.logger.info(line)
+
+    def _check_refused_no_beat(self) -> None:
+        """CHK-ERR-NOBEAT: no DMA AR, AW or W handshake in any refused command."""
+        marks = [m for m in self._go_marks if m.clk < self._inject_mark.clk]
+        cmds = [
+            self._dma_tap.between(m0, m1) for m0, m1 in zip(marks, marks[1:] + [self._inject_mark])
+        ]
+        beats = [(len(c.ar), len(c.aw), len(c.w)) for c in cmds]
+        refused = [i for i, c in enumerate(cmds) if c.rises("error")]
+        cells = [f"{name}={beats[i]}" for name, i in zip(_REFUSED_CMDS, refused)]
+        # The command after the last CHK-ERR-ADDR cell is the recovery copy.
+        live_at = refused[6] + 1 if len(refused) == len(_REFUSED_CMDS) else None
+        live = beats[live_at] if live_at is not None else (0, 0, 0)
+        ok = (
+            live_at not in (None, *refused)
+            and all(live)
+            and not any(any(beats[i]) for i in refused)
+        )
+        line = (
+            f"CHK-ERR-NOBEAT {'PASS' if ok else 'FAIL'}: seed={self.random_seed()} "
+            f"commands={len(cmds)} refused={len(refused)} exp={len(_REFUSED_CMDS)} "
+            f"(AR, AW, W) {' '.join(cells)} exp=(0, 0, 0) recovery_copy={live} exp=all_nonzero"
+        )
+        if not ok:
+            self.logger.error(line)
+            raise AssertionError(line)
+        self.logger.info(line)
+        # The firmware runs the three width copies, the done_rw1c copy, then the opcode refusal.
+        self._check_width_beats(cmds[refused[2] - 4 : refused[2] - 1])
+
+    def _check_width_beats(self, copies: list[DmaTapEvents]) -> None:
+        """CHK-WIDTH-BEATS: each width copy issues transactions of its width."""
+        nbytes = self._dma_cfg.nbytes
+        got = [(len(c.ar), len(c.aw), [b.strb and b.strb.bit_count() for b in c.w]) for c in copies]
+        want = [(nbytes // w, nbytes // w, [w] * (nbytes // w)) for w in (1, 2, 4)]
+        line = (
+            f"CHK-WIDTH-BEATS {'PASS' if got == want else 'FAIL'}: seed={self.random_seed()} "
+            f"nbytes={nbytes} (AR, AW, bytes strobed per W) at 1B, 2B, 4B: {got} exp={want}"
+        )
+        if got != want:
+            self.logger.error(line)
+            raise AssertionError(line)
+        self.logger.info(line)
 
     def _class_release_mask(self, console: str) -> int:
-        """CHK-ERR-CLASS: every firmware check that grades an error leg printed its PASS line."""
+        """CHK-ERR-CLASS: each firmware check that owns a coverpoint cell printed its PASS line."""
         lines = console.splitlines()
         mask = 0
         for needle, cells in _CLASS_CHECKS:
@@ -683,7 +940,9 @@ class sep_dma_basic_test(sep_base_test):
             if self._ras_task is not None:
                 self._status_task.cancel()
                 await self._lsu_tap.stop()
-            await self._log_past_extent_resp()
+                self._check_refused_writes()
+            await self._check_past_extent_resp()
+            self._check_refused_no_beat()
             mask = self._parse_console()
             if self._ras_chk.fails:
                 raise AssertionError(

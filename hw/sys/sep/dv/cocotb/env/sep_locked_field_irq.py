@@ -135,9 +135,8 @@ def _nonzero_pattern(rng: SepSeededRng, forbidden: set[int]) -> int:
 # (otp_fuse_controller.adoc). LOCKS and LOCKS_SPARE are one 96-bit LOCK field.
 SECURE_TM_LOCK_FIELDS = spec_secure_tm_blocked()
 
-# LC_STATE bytes [31:8] (the RDL rsvd field) OR-merge as ordinary shadow bytes
-# and do not disturb the lifecycle nibble, so they are the safe payload for
-# this field.
+# LC_STATE bytes [31:8] (the RDL rsvd field) do not disturb the lifecycle
+# nibble, so they are the safe payload for this field.
 LC_STATE_UPPER_MASK = _EFUSE_MAP.field_mask("LC_STATE", "rsvd")
 
 # Lock slot 31 is SEP_SYS_ID (otp_fuse_controller.adoc); its write-lock is the

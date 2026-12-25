@@ -11,32 +11,53 @@ and a frontdoor program run, requires exactly two of them
 cycle, to the two codes outside that set. Those codes have no frontdoor. They
 are stimulus only: no graded term uses an encoding.
 
-Graded after each injection:
+Graded after each injection. Status, done and data are read after the interface
+settles, because no text states a recovery latency:
 
-* the interface reports an error (OCAH-HSR-SEP-011,
-  ``doc/trm/meta/ocah_hsr_table.adoc:38``): ``efuse_<read|program>_error_o``
-  is 1, and so is the field software reads it through,
+* the interface completes with status 1
+  (``hw/ip/efuse/doc/architecture.adoc:119-122``):
   ``EFUSE_READ_CTRL.read_status`` / ``EFUSE_PROGRAM_CTRL.program_status``
-  (``efuse_interface_ctrl.rdl:133``, ``:96``: "1: Error")
-  (CHK-READ-FAILCLOSED-ERR, CHK-PROGRAM-FAILCLOSED);
+  (``efuse_interface_ctrl.rdl:133``, ``:96``: "1: Error") reads 1, and so does
+  the internal error output behind that field,
+  ``efuse_<read|program>_error_o``
+  (CHK-READ-FAILCLOSED-ERR, CHK-PROGRAM-FAILCLOSED). This is the detection half
+  of OCAH-HSR-SEP-011 (``doc/trm/meta/ocah_hsr_table.adoc:38``). The half that
+  says an error signal is propagated outside of OCAH is not graded:
+  ``hw/sys/sep/doc/port_table.adoc`` names no boundary signal for these two FSMs;
+* the interface completes with ``read_done`` / ``program_done`` 1
+  (``hw/ip/efuse/doc/architecture.adoc:119-122``; CHK-READ-FAILCLOSED-DONE,
+  CHK-PROGRAM-FAILCLOSED-DONE);
+* ``EFUSE_READ_INTERFACE_READ_DATA`` / ``EFUSE_PROGRAM_INTERFACE_READ_DATA``
+  reads 0xBADCAB1E (``efuse_interface_ctrl.rdl:153``, ``:144``;
+  CHK-READ-FAILCLOSED-DATA, CHK-PROGRAM-FAILCLOSED-DATA);
+* no bank command is issued from the edge after the release of the read
+  injection until the read interface settles (``architecture.adoc:119-120``:
+  it returns to idle without issuing a fuse command; CHK-READ-FAILCLOSED-REQ);
+* each interface settles, busy and bank request both 0, within a bounded wait
+  with no new go. An expired wait fails the leaf. The clock count is printed as
+  ``settle_clks`` and has no golden;
 * the idle program interface issues no bank command: with no program go and
   no enable there is no program request (``efuse_interface_ctrl.rdl:76``,
   ``:102``; CHK-PROGRAM-FAILCLOSED);
 * the read interface serves a new request after both injections, and the
   program interface after each one (CHK-READ-ALIVE and CHK-PROGRAM-ALIVE
-  after; OCAH-HSR-SEP-010).
+  after; OCAH-HSR-SEP-010). The read returns the sensed control word
+  (``architecture.adoc:126-129``). The first program go completes with
+  ``program_status`` 0; a retry fails.
 
-Each injection enters with the error output at 0, and on the program interface
-with ``program_status`` at 0 (CTRL-<READ|PROGRAM>-FAILCLOSED-CLEAN). The second
-program leg follows a cold reset, which returns ``program_status`` to its reset
-value 0 (``efuse_interface_ctrl.rdl:97``).
+Each injection enters with the error and done outputs at 0, with read data that
+is not 0xBADCAB1E, and on the program interface with ``program_status`` at 0
+(CTRL-<READ|PROGRAM>-FAILCLOSED-CLEAN). A good read of the control word comes
+before each read leg. Each program leg follows a cold reset, which returns
+``program_done`` and ``program_status`` to their reset value 0
+(``efuse_interface_ctrl.rdl:91``, ``:97``).
 
-Logged, not graded: no authored text states the FSM encodings or the outputs
-of an interface after an illegal state. The withdrawal of the in-flight read
-command, the recovered state, the bank request after the release, and the
-done, busy and read-back data values are OBS lines (OBS-READ-SUPPRESS,
-OBS-READ-FAILCLOSED, OBS-PROGRAM-FAILCLOSED-STATUS), and so is the clock at
-which a new go clears the read error (OBS-READ-ERR-CLEAR-EDGE). The idle
+Logged, not graded: no authored text states the FSM encodings, the bank request
+while the illegal code is held, the busy output after it, or a recovery latency.
+The withdrawal of the in-flight read command (INFO-READ-SUPPRESS), the recovered
+state, busy and the outputs on the release edge (INFO-READ-FAILCLOSED,
+INFO-PROGRAM-FAILCLOSED-STATUS) are log lines, and so is the clock at
+which a new go clears the read error (INFO-READ-ERR-CLEAR-EDGE). The idle
 program injection has no go pending, so its no-command term fails only if the
 illegal state itself issues a request; the error term carries that check.
 
@@ -45,15 +66,28 @@ The leaf also grades the read-error lifecycle on the same interface:
 * a read of a spare word leaves that word in the read data, so a read with the
   timeout enabled at its reset count that completes without error and returns
   the sensed control word cannot pass on stale data; a read that outlives a short
-  EFUSE_READ_REQ_TIMEOUT retires with the error set, and the next legal read,
+  EFUSE_READ_REQ_TIMEOUT retires with the error set and loads 0 into the read
+  data register, which held a non-zero word before the go
+  (``efuse_interface_ctrl.rdl:153``), and the next legal read,
   of a different spare word staged with a different value, completes with no
   error and that word's sensed value, not the timed-out word; a second
   timed-out read sets the error again (CTRL-READ-ERR-SET), the error still reads
   1 after the cleanup writes (GUARD-READ-ERR-CLEAR-SUCCESS-ENTRY), and a retry of the
   timed-out word completes with no error and its sensed value
   (CHK-READ-ERR-TIMEOUT-ARMED, -TIMEOUT, -CLEAR-REQUEST, -CLEAR-SUCCESS);
-* with secure_tm latched, a read retires with the error set and zero data
-  (CHK-READ-ERR-BLOCKED).
+* with secure_tm latched, a read issues no bank command and retires with done
+  1, the error set and zero data at the interface outputs and at the registers
+  (``architecture.adoc:455-457``, ``:465-466``; CHK-READ-ERR-BLOCKED).
+
+Each no-command term counts the clocks on which either of two taps does not read
+0, so an X fails: the request of the interface before the guard
+(``efuse_read_cmd_req_valid_o`` or ``efuse_program_cmd_req_valid_o``, printed as
+``if_req_cycles``) and the command after the guard at the SHIM port
+(``efuse_shim_cmd_valid_o``, printed as ``shim_cmd_cycles``). CHK-READ-ALIVE and
+CHK-PROGRAM-ALIVE show that both taps move for a real command.
+
+Before the go of each read that the leaf starts itself, ``EFUSE_READ_ADDR`` reads
+back the written bit address (CTRL-READ-ADDR).
 
 Every check is on a DUT output. The injections are bracketed by a frontdoor OTP
 read that must move the machine: fuse sense does not use this FSM, so only a
@@ -116,9 +150,14 @@ _TIMEOUT_RESET_CYCLES = EFUSE_INTERFACE_CTRL.field_reset(
     "EFUSE_READ_REQ_TIMEOUT", "read_req_timeout_cycles"
 )
 _READ_DATA = EFUSE_INTERFACE_CTRL.addr("EFUSE_READ_INTERFACE_READ_DATA")
+_PROGRAM_DATA = EFUSE_INTERFACE_CTRL.addr("EFUSE_PROGRAM_INTERFACE_READ_DATA")
+# efuse_interface_ctrl.rdl:144, :153 and hw/ip/efuse/doc/architecture.adoc:119-122:
+# the word an illegal-state recovery loads into the read data register.
+_RECOVERY_DATA = 0xBADC_AB1E
 _RD_BUSY = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_READ_CTRL", "read_busy")
 _RD_DONE = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_READ_CTRL", "read_done")
 _RD_STATUS = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_READ_CTRL", "read_status")
+_PG_DONE = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_PROGRAM_CTRL", "program_done")
 _PG_STATUS = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_PROGRAM_CTRL", "program_status")
 
 
@@ -132,14 +171,7 @@ def _place(block, reg: str, field: str, value: int) -> int:
     return placed
 
 
-# The program interface is driven register-directly, not through
-# sep_efuse_otp_program_seq: the injection aborts the operation in flight, and
-# that sequence raises on the resulting PROGRAM_ERR rather than returning.
 _PROGRAM_CTRL = EFUSE_INTERFACE_CTRL.addr("EFUSE_PROGRAM_CTRL")
-_PROGRAM_ADDR = EFUSE_INTERFACE_CTRL.addr("EFUSE_PROGRAM_ADDR")
-_PG_GO = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_PROGRAM_CTRL", "efuse_program_go")
-_PG_ENABLE = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_PROGRAM_CTRL", "program_enable")
-_PG_DATA = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_PROGRAM_CTRL", "efuse_data")
 _IFACE_STATUS = EFUSE_INTERFACE_CTRL.addr("EFUSE_INTERFACE_CTRL_STATUS")
 _REQ_ERROR_CLEAR = EFUSE_INTERFACE_CTRL.field_mask(
     "EFUSE_INTERFACE_CTRL_STATUS", "efuse_req_error_clear"
@@ -147,18 +179,19 @@ _REQ_ERROR_CLEAR = EFUSE_INTERFACE_CTRL.field_mask(
 
 # The bank takes about 30 cycles to retire a command. After an aborted operation,
 # wait for the interface to go idle and then leave margin, so the next kick is
-# not swallowed by a channel that is still busy.
+# not swallowed by a channel that is still busy. An interface that is not idle
+# within the limit fails the leaf.
 _SETTLE_LIMIT = 400
 _SETTLE_CYCLES = 64
 
-# SPARE7 bits the program legs consume: the live control before the
-# injections, and per illegal encoding one injection and one live control.
-_PROGRAM_BITS_NEEDED = 1 + 2 * _ILLEGAL_STATE_COUNT
+# SPARE7 bits the program controls consume: one before the injections and one
+# after each program injection.
+_PROGRAM_BITS_NEEDED = 1 + _ILLEGAL_STATE_COUNT
 
 
 @pyuvm.test()
 class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
-    """An injected illegal state sets the interface error; both FSMs stay in service."""
+    """An injected illegal state sets the interface status; both FSMs stay in service."""
 
     required_evidence = (
         "CHK-READ-ALIVE",
@@ -169,40 +202,60 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         "CHK-READ-ERR-CLEAR-REQUEST",
         "CHK-READ-ERR-BLOCKED",
         "CHK-READ-FAILCLOSED-ERR",
+        "CHK-READ-FAILCLOSED-DONE",
+        "CHK-READ-FAILCLOSED-DATA",
+        "CHK-READ-FAILCLOSED-REQ",
         "CHK-PROGRAM-FAILCLOSED",
+        "CHK-PROGRAM-FAILCLOSED-DONE",
+        "CHK-PROGRAM-FAILCLOSED-DATA",
     )
-    min_evidence = 9
+    min_evidence = 14
 
     async def _assert_read_alive(self, tag: str) -> None:
         """Positive control: a frontdoor OTP read presents a bank command.
 
-        Read on the same signal the OBS request terms log. Fuse sense does not
-        drive this interface -- it serves the EFUSE_READ_CTRL frontdoor -- so
+        Read on the same two taps the no-command terms use. Fuse sense does not
+        drive the read interface -- it serves the EFUSE_READ_CTRL frontdoor -- so
         only a real direct read is a control. After the injections it shows the
         read FSM still serves a new request.
         """
-        seen_active = False
+        seen_active = seen_shim = False
         stop = Event()
 
         async def _watch() -> None:
-            nonlocal seen_active
+            nonlocal seen_active, seen_shim
             while not stop.is_set():
                 await RisingEdge(cocotb.top.clk_i)
                 await ReadOnly()
                 self._live_states["read"].add(int(cocotb.top.efuse_read_state_o.value))
                 if int(cocotb.top.efuse_read_cmd_req_valid_o.value):
                     seen_active = True
+                if int(cocotb.top.efuse_shim_cmd_valid_o.value):
+                    seen_shim = True
 
         task = cocotb.start_soon(_watch())
-        await self.start_seq(sep_efuse_direct_read_seq(self._control_word))
+        seq = sep_efuse_direct_read_seq(self._control_word)
+        await self.start_seq(seq)
         stop.set()
         await task
 
-        assert seen_active, (
+        fields = f"read_data={seq.rdata:#010x} exp={self._sensed_control_word:#010x}"
+        assert seen_active and seen_shim, (
             f"CHK-READ-ALIVE FAIL ({tag}): a frontdoor OTP read presented no command to "
-            "the fuse bank"
+            f"the fuse bank: if_req={int(seen_active)} shim_cmd={int(seen_shim)}"
         )
-        self.logger.info("CHK-READ-ALIVE PASS (%s): a frontdoor OTP read drove a bank command", tag)
+        assert seq.rdata == self._sensed_control_word, (
+            f"CHK-READ-ALIVE FAIL ({tag}): a frontdoor OTP read did not return the sensed "
+            f"control word: {fields}"
+        )
+        self.logger.info(
+            "CHK-READ-ALIVE PASS (%s): a frontdoor OTP read drove a bank command "
+            "if_req=%d shim_cmd=%d %s",
+            tag,
+            seen_active,
+            seen_shim,
+            fields,
+        )
 
     async def _csr(self, op: SepAxiOp, addr: int, data: int = 0) -> int:
         seq = SepAxiAccessSeq(
@@ -271,15 +324,16 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         await self._timed_out_read("CHK-READ-ERR-TIMEOUT")
 
         # The next legal read after the timed-out one completes with no error
-        # and the sensed word of its own address (architecture.adoc:108-113;
-        # efuse_interface_ctrl.rdl:127, :133; smc-programming.adoc:1860-1866).
+        # and the sensed word of its own address (architecture.adoc:126-129;
+        # efuse_interface_ctrl.rdl:127, :133; smc-programming.adoc:1883-1891).
         # It reads the recovery word, not the timed-out control word, so the
         # two expected words differ. The error of the timed-out read is the
         # precondition. When the flag clears is not stated; it is logged.
         await self._csr(SepAxiOp.WRITE, _READ_TIMEOUT, 0)
         await self._csr(SepAxiOp.WRITE, _READ_CTRL, 0)
+        timed_out_addr = self._read_addr
         _, _, err_after_cleanup, _ = await self._read_probe()
-        held = await self._kick_and_catch("read", self._recovery_word * 32)
+        held = await self._kick_and_catch(self._recovery_word * 32)
         assert held, (
             "CHK-READ-ERR-CLEAR-REQUEST FAIL: the read interface presented no bank "
             "command for the read after the timed-out one"
@@ -290,7 +344,7 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         rd_data = await self._csr(SepAxiOp.READ, _READ_DATA)
         await self._csr(SepAxiOp.WRITE, _READ_CTRL, 0)
         self.logger.info(
-            "OBS-READ-ERR-CLEAR-EDGE err_after_cleanup=%d err_after_go=%d graded=0",
+            "INFO-READ-ERR-CLEAR-EDGE err_after_cleanup=%d err_after_go=%d graded=0",
             err_after_cleanup,
             err_after_go,
         )
@@ -299,9 +353,9 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         rd_busy = int(bool(ctrl & _RD_BUSY))
         rd_status = int(bool(ctrl & _RD_STATUS))
         fields = (
-            f"timed_out_addr={self._control_word * 32:#x} "
+            f"timed_out_addr={timed_out_addr:#x} "
             f"timed_out_word={self._sensed_control_word:#010x} "
-            f"addr={self._recovery_word * 32:#x} done={done} busy={busy} err={err} "
+            f"addr={self._read_addr:#x} bank_req={int(held)} done={done} busy={busy} err={err} "
             f"read_done={rd_done} read_busy={rd_busy} read_status={rd_status} "
             f"data={data:#010x} read_data={rd_data:#010x} exp={sensed:#010x}"
         )
@@ -329,7 +383,7 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
             "GUARD-READ-ERR-CLEAR-SUCCESS-ENTRY PASS: read_error_o=%d before the retry",
             err_before,
         )
-        held = await self._kick_and_catch("read", self._control_word * 32)
+        held = await self._kick_and_catch(self._control_word * 32)
         assert held, (
             "CHK-READ-ERR-CLEAR-SUCCESS FAIL: the read interface presented no bank "
             "command for the retry of the timed-out word"
@@ -343,8 +397,8 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         rd_busy = int(bool(ctrl & _RD_BUSY))
         rd_status = int(bool(ctrl & _RD_STATUS))
         fields = (
-            f"addr={self._control_word * 32:#x} err_before={err_before} done={done} busy={busy} "
-            f"err={err} read_done={rd_done} read_busy={rd_busy} read_status={rd_status} "
+            f"addr={self._read_addr:#x} err_before={err_before} bank_req={int(held)} "
+            f"done={done} busy={busy} err={err} read_done={rd_done} read_busy={rd_busy} read_status={rd_status} "
             f"data={data:#010x} read_data={rd_data:#010x} exp={sensed:#010x}"
         )
         ok = (done, busy, err) == (1, 0, 0) and (rd_done, rd_busy, rd_status) == (1, 0, 0)
@@ -358,9 +412,11 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         """A read of the control word that outlives its timeout budget sets the error.
 
         It retires with done and the error set (efuse_interface_ctrl.rdl:133;
-        smc-programming.adoc:1799, 1821-1823). The budget is short enough that the
+        smc-programming.adoc:1824-1825, 1846-1850). The budget is short enough that the
         SHIM cannot answer inside it, and the read must present its bank
-        command, so the timeout decides the outcome.
+        command, so the timeout decides the outcome. The read data register is
+        loaded with 0 (efuse_interface_ctrl.rdl:153); it must hold a non-zero word
+        before the go, so an unchanged register fails.
         """
         timeout = (
             _place(
@@ -377,7 +433,12 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
             f"test bug: EFUSE_READ_REQ_TIMEOUT reads {timeout_rb:#010x} after writing "
             f"{timeout:#010x}, so the short timeout is not armed"
         )
-        held = await self._kick_and_catch("read", self._control_word * 32)
+        rd_data_before = await self._csr(SepAxiOp.READ, _READ_DATA)
+        assert rd_data_before != 0, (
+            f"CTRL-MISSING {tag}: EFUSE_READ_INTERFACE_READ_DATA reads 0 before the go, so "
+            "the 0 that a timed-out read loads would not show"
+        )
+        held = await self._kick_and_catch(self._control_word * 32)
         assert held, (
             f"{tag} FAIL: the read interface presented no bank command, "
             "so the read was not accepted and an error could not come from the timeout"
@@ -391,12 +452,14 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         fields = (
             f"t_cycles={_TIMEOUT_CYCLES:#x} t_reg={timeout_rb:#010x} done={done} busy={busy} "
             f"err={err} read_done={rd_done} read_busy={rd_busy} read_status={rd_status} "
-            f"data={data:#010x} read_data={rd_data:#010x}"
+            f"data={data:#010x} read_data_before={rd_data_before:#010x} "
+            f"read_data={rd_data:#010x} exp_read_data=0x00000000 "
+            f"addr={self._read_addr:#x} bank_req={int(held)}"
         )
         ok = (done, busy, err) == (1, 0, 1) and (rd_done, rd_busy, rd_status) == (1, 0, 1)
-        assert ok, (
+        assert ok and rd_data == 0, (
             f"{tag} FAIL: a read that outlived its timeout budget did not "
-            f"retire with done and the error set: {fields}"
+            f"retire with done, the error set and read data 0: {fields}"
         )
         self.logger.info("%s PASS: %s", tag, fields)
 
@@ -429,7 +492,7 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
             f"test bug: read_error_o={err_before} before the armed read, so an error "
             "after it could not be attributed to the timeout"
         )
-        held = await self._kick_and_catch("read", self._control_word * 32)
+        held = await self._kick_and_catch(self._control_word * 32)
         assert held, (
             "CHK-READ-ERR-TIMEOUT-ARMED FAIL: the read interface presented no bank "
             "command, so the read was not accepted and the timeout never ran"
@@ -443,7 +506,9 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         rd_busy = int(bool(ctrl & _RD_BUSY))
         rd_status = int(bool(ctrl & _RD_STATUS))
         fields = (
-            f"t_cycles={_TIMEOUT_RESET_CYCLES:#x} t_reg={timeout_rb:#010x} done={done} busy={busy} err={err} "
+            f"t_cycles={_TIMEOUT_RESET_CYCLES:#x} t_reg={timeout_rb:#010x} "
+            f"addr={self._read_addr:#x} err_before={err_before} bank_req={int(held)} "
+            f"done={done} busy={busy} err={err} "
             f"read_done={rd_done} read_busy={rd_busy} read_status={rd_status} "
             f"data={data:#010x} read_data={rd_data:#010x} exp={sensed:#010x}"
         )
@@ -455,25 +520,55 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         self.logger.info("CHK-READ-ERR-TIMEOUT-ARMED PASS: %s", fields)
 
     async def _read_blocked_by_secure_tm(self) -> None:
-        """A read refused by the guard retires as an error with zero data."""
-        cocotb.top.test_en_strap_i.value = 1
+        """A read refused by the guard retires as an error with zero data.
+
+        The refusal completes with done 1, status 1 and read data 0, and no fuse
+        command is issued (hw/ip/efuse/doc/architecture.adoc:455-457, :465-466).
+        From before the address write to the register reads, no clock may show a
+        request of the read interface before the guard (``efuse_read_cmd_req_valid_o``)
+        or a command at the SHIM port after it (``efuse_shim_cmd_valid_o``).
+        ``read_enable`` must read back 1, or the refusal could be that of a go
+        with the enable clear.
+        """
+        dut = cocotb.top
+        dut.test_en_strap_i.value = 1
         await self.resense(max_cycles=_MAX_SENSE_CYCLES)
-        assert int(cocotb.top.secure_tm_o.value) & 1 == 1, (
+        secure_tm = int(dut.secure_tm_o.value) & 1
+        assert secure_tm == 1, (
             "test bug: TEST_EN raised and resensed but secure_tm_o is still 0, so the "
             "guard is not blocking and the refusal below would not be under test"
         )
-        addr = _place(
-            EFUSE_INTERFACE_CTRL, "EFUSE_READ_ADDR", "efuse_addr", self._control_word * 32
-        )
-        await self._csr(SepAxiOp.WRITE, _READ_ADDR, addr)
-        await self._csr(SepAxiOp.WRITE, _READ_CTRL, _GO | _ENABLE)
+        req_stop = Event()
+        req_count = cocotb.start_soon(self._count_not_low(dut.efuse_read_cmd_req_valid_o, req_stop))
+        shim_count = cocotb.start_soon(self._count_not_low(dut.efuse_shim_cmd_valid_o, req_stop))
+        await self._kick(self._control_word * 32)
         done, busy, err, data = await self._await_read_done()
-        fields = f"done={done} busy={busy} err={err} data={data:#010x}"
-        assert (done, busy, err) == (1, 0, 1), (
-            f"CHK-READ-ERR-BLOCKED FAIL: a guard-blocked read reported {fields}, "
-            "expected done/busy/err 1/0/1"
+        ctrl = await self._csr(SepAxiOp.READ, _READ_CTRL)
+        rd_data = await self._csr(SepAxiOp.READ, _READ_DATA)
+        req_stop.set()
+        req_cycles = await req_count
+        shim_cycles = await shim_count
+        rd_done = int(bool(ctrl & _RD_DONE))
+        rd_busy = int(bool(ctrl & _RD_BUSY))
+        rd_status = int(bool(ctrl & _RD_STATUS))
+        rd_enable = int(bool(ctrl & _ENABLE))
+        fields = (
+            f"secure_tm={secure_tm} addr={self._read_addr:#x} read_enable={rd_enable} "
+            f"if_req_cycles={req_cycles} shim_cmd_cycles={shim_cycles} "
+            f"done={done} busy={busy} err={err} read_done={rd_done} "
+            f"read_busy={rd_busy} read_status={rd_status} data={data:#010x} "
+            f"read_data={rd_data:#010x}"
         )
-        assert data == 0, (
+        assert rd_enable == 1, (
+            f"CTRL-MISSING CHK-READ-ERR-BLOCKED: read_enable reads 0 after the go: {fields}, "
+            "so the refusal could come from the clear enable"
+        )
+        ok = (done, busy, err) == (1, 0, 1) and (rd_done, rd_busy, rd_status) == (1, 0, 1)
+        assert ok and req_cycles == 0 and shim_cycles == 0, (
+            f"CHK-READ-ERR-BLOCKED FAIL: a guard-blocked read reported {fields}, "
+            "expected done/busy/err 1/0/1, the same register fields and no bank command"
+        )
+        assert data == 0 and rd_data == 0, (
             f"CHK-READ-ERR-BLOCKED FAIL: a blocked read reported {fields}, expected "
             "zero data -- a refused read must not hand back fuse content"
         )
@@ -485,38 +580,53 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         )
 
     async def _assert_program_alive(self, bit_offset: int) -> None:
-        """Positive control for the program machine.
+        """Positive control for the program machine, on the two taps of the no-command term.
 
         The request half of CHK-PROGRAM-FAILCLOSED asserts that this interface
         presents no command. A machine that never issues one -- because nothing
         ever asks it to -- satisfies that on any RTL, so a real program must be
         shown to move it first.
+
+        The first go must complete with program_status 0. A program FSM that
+        loses the first go after an illegal state leaves done and status at 1,
+        and the sequence then programs the bit again (``retry_count``).
         """
-        seen_active = False
+        seen_active = seen_shim = False
         stop = Event()
 
         async def _watch() -> None:
-            nonlocal seen_active
+            nonlocal seen_active, seen_shim
             while not stop.is_set():
                 await RisingEdge(cocotb.top.clk_i)
                 await ReadOnly()
                 self._live_states["program"].add(int(cocotb.top.efuse_program_state_o.value))
                 if int(cocotb.top.efuse_program_cmd_req_valid_o.value):
                     seen_active = True
+                if int(cocotb.top.efuse_shim_cmd_valid_o.value):
+                    seen_shim = True
 
         task = cocotb.start_soon(_watch())
-        await self.start_seq(sep_efuse_otp_program_seq(_CONTROL_PROGRAM_WORD * 32 + bit_offset))
+        seq = sep_efuse_otp_program_seq(_CONTROL_PROGRAM_WORD * 32 + bit_offset)
+        await self.start_seq(seq)
         stop.set()
         await task
 
-        assert seen_active, (
+        assert seen_active and seen_shim, (
             "CHK-PROGRAM-ALIVE FAIL: a frontdoor OTP program presented no command to "
             "the fuse bank, so the no-command term of CHK-PROGRAM-FAILCLOSED would "
-            "hold on an interface that never issues one"
+            f"hold on a tap that never moves: if_req={int(seen_active)} shim_cmd={int(seen_shim)}"
+        )
+        assert seq.retry_count == 0, (
+            f"CHK-PROGRAM-ALIVE FAIL: the first go of a frontdoor OTP program did not complete "
+            f"with program_status 0: SPARE7 bit {bit_offset} retries={seq.retry_count}"
         )
         self.logger.info(
-            "CHK-PROGRAM-ALIVE PASS: a frontdoor OTP program drove a bank command (SPARE7 bit %d)",
+            "CHK-PROGRAM-ALIVE PASS: a frontdoor OTP program drove a bank command "
+            "(SPARE7 bit %d) retries=%d if_req=%d shim_cmd=%d",
             bit_offset,
+            seq.retry_count,
+            seen_active,
+            seen_shim,
         )
 
     def _illegal_states(self, which: str) -> tuple[int, ...]:
@@ -542,24 +652,32 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         )
         return illegal
 
-    async def _kick(self, which: str, bit_addr: int) -> None:
-        """Start one frontdoor operation and return without retiring it."""
-        if which == "read":
-            addr = _place(EFUSE_INTERFACE_CTRL, "EFUSE_READ_ADDR", "efuse_addr", bit_addr)
-            await self._csr(SepAxiOp.WRITE, _READ_ADDR, addr)
-            await self._csr(SepAxiOp.WRITE, _READ_CTRL, _GO | _ENABLE)
-        else:
-            addr = _place(EFUSE_INTERFACE_CTRL, "EFUSE_PROGRAM_ADDR", "efuse_addr", bit_addr)
-            await self._csr(SepAxiOp.WRITE, _PROGRAM_ADDR, addr)
-            await self._csr(SepAxiOp.WRITE, _PROGRAM_CTRL, _PG_GO | _PG_ENABLE | _PG_DATA)
+    async def _kick(self, bit_addr: int) -> None:
+        """Start one frontdoor read and return without retiring it.
 
-    async def _quiesce(self, which: str) -> None:
-        """Drop the enable and clear the sticky request error.
+        ``EFUSE_READ_ADDR`` must read back the written address before the go; the
+        readback stays in ``_read_addr`` for the log fields.
+        """
+        addr = _place(EFUSE_INTERFACE_CTRL, "EFUSE_READ_ADDR", "efuse_addr", bit_addr)
+        await self._csr(SepAxiOp.WRITE, _READ_ADDR, addr)
+        self._read_addr = await self._csr(SepAxiOp.READ, _READ_ADDR)
+        assert self._read_addr == addr, (
+            f"CTRL-MISSING READ-ADDR: EFUSE_READ_ADDR reads {self._read_addr:#x} after writing "
+            f"{addr:#x}, so the read would not be of the word under test"
+        )
+        self.logger.info("CTRL-READ-ADDR addr=%#x exp=%#x before the go", self._read_addr, addr)
+        await self._csr(SepAxiOp.WRITE, _READ_CTRL, _GO | _ENABLE)
+
+    async def _quiesce(self, which: str, chk: str) -> int:
+        """Drop the enable, clear the sticky request error, and wait for idle.
 
         An aborted operation leaves its enable asserted, which starves the
         shared command channel, and may leave efuse_req_error latched. Neither
         is graded here, but either would make the next leg fail for a reason
         that has nothing to do with the state machine.
+
+        Returns the clocks until busy and the bank request are both 0. An
+        interface that stays busy or keeps its request fails ``chk``.
         """
         await self._csr(SepAxiOp.WRITE, _READ_CTRL if which == "read" else _PROGRAM_CTRL, 0)
         await self._csr(SepAxiOp.WRITE, _IFACE_STATUS, _REQ_ERROR_CLEAR)
@@ -573,28 +691,37 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         # This leaf waits on the interface outputs it grades, and the legs that
         # follow each resense before they need the channel.
         dut = cocotb.top
-        for _ in range(_SETTLE_LIMIT):
+        for settle_clks in range(1, _SETTLE_LIMIT + 1):
             await RisingEdge(dut.clk_i)
             await ReadOnly()
-            if not int(getattr(dut, f"efuse_{which}_busy_o").value) and not int(
-                getattr(dut, f"efuse_{which}_cmd_req_valid_o").value
-            ):
+            busy = int(getattr(dut, f"efuse_{which}_busy_o").value)
+            req = int(getattr(dut, f"efuse_{which}_cmd_req_valid_o").value)
+            if not busy and not req:
                 break
+        else:
+            raise AssertionError(
+                f"{chk} FAIL: the {which} interface did not settle within {_SETTLE_LIMIT} "
+                f"clocks: busy_o={busy} cmd_req_valid_o={req}"
+            )
         await ClockCycles(dut.clk_i, _SETTLE_CYCLES)
+        return settle_clks
 
-    async def _count_cmd_req(self, which: str, stop: Event) -> int:
-        """Count the clocks on which the interface's bank request is high until ``stop``."""
-        dut = cocotb.top
-        req = getattr(dut, f"efuse_{which}_cmd_req_valid_o")
+    @staticmethod
+    def _not_low(sig) -> int:
+        """0 when ``sig`` reads 0; 1 when it reads 1, X or Z."""
+        return int(str(sig.value).strip() != "0")
+
+    async def _count_not_low(self, sig, stop: Event) -> int:
+        """Count the clocks on which ``sig`` does not read 0 until ``stop``."""
         cycles = 0
         while not stop.is_set():
-            await RisingEdge(dut.clk_i)
+            await RisingEdge(cocotb.top.clk_i)
             await ReadOnly()
-            cycles += int(req.value)
+            cycles += self._not_low(sig)
         return cycles
 
-    async def _kick_and_catch(self, which: str, bit_addr: int, limit: int = 400) -> bool:
-        """Start an operation and return on the cycle its bank request is up.
+    async def _kick_and_catch(self, bit_addr: int, limit: int = 400) -> bool:
+        """Start a read and return on the cycle its bank request is up.
 
         The watcher runs CONCURRENTLY with the register write. Kicking first and
         watching afterwards misses the window: the write retires through the AXI
@@ -602,29 +729,29 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         can already be over, leaving nothing in flight to inject into.
         """
         dut = cocotb.top
-        kick = cocotb.start_soon(self._kick(which, bit_addr))
+        kick = cocotb.start_soon(self._kick(bit_addr))
         try:
             for _ in range(limit):
                 await RisingEdge(dut.clk_i)
                 await ReadOnly()
-                if int(getattr(dut, f"efuse_{which}_cmd_req_valid_o").value):
+                if int(dut.efuse_read_cmd_req_valid_o.value):
                     return True
             return False
         finally:
             await kick
 
-    async def _assert_request_held(self, which: str, bit_addr: int) -> int:
+    async def _assert_request_held(self, bit_addr: int) -> None:
         """Control: measure how many cycles the bank request stays asserted.
 
-        OBS-READ-SUPPRESS logs whether the request drops while the illegal code
+        INFO-READ-SUPPRESS logs whether the request drops while the illegal code
         is held. That value means something only if a machine left alone keeps
         the request high across the same edge, so measure the hold first, on
         unforced outputs, and require it to outlast the one cycle the injection
         costs.
         """
-        held = await self._kick_and_catch(which, bit_addr)
+        held = await self._kick_and_catch(bit_addr)
         assert held, (
-            f"CTRL-{which.upper()}-HELD FAIL: the {which} interface never presented a "
+            "CTRL-READ-HELD FAIL: the read interface never presented a "
             "command to the fuse bank, so there is no in-flight window to inject into"
         )
         cycles = 1
@@ -632,21 +759,18 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         while cycles < 400:
             await RisingEdge(dut.clk_i)
             await ReadOnly()
-            if not int(getattr(dut, f"efuse_{which}_cmd_req_valid_o").value):
+            if not int(dut.efuse_read_cmd_req_valid_o.value):
                 break
             cycles += 1
-        await self._quiesce(which)
+        await self._quiesce("read", "CTRL-READ-HELD")
         assert cycles >= 2, (
-            f"CTRL-{which.upper()}-HELD FAIL: the bank request was asserted for only "
+            "CTRL-READ-HELD FAIL: the bank request was asserted for only "
             f"{cycles} cycle, so it would fall on its own across the injection edge"
         )
-        self.logger.info("CTRL-%s-HELD cycles=%d", which.upper(), cycles)
-        return cycles
+        self.logger.info("CTRL-READ-HELD cycles=%d", cycles)
 
-    async def _inject(
-        self, which: str, state: int, bit_addr: int, *, in_flight: bool = True, leg: int = 0
-    ) -> None:
-        """Force an illegal code for one cycle and grade the error it reports.
+    async def _inject(self, which: str, state: int, leg: int) -> None:
+        """Force an illegal code for one cycle and grade how the interface completes.
 
         The read leg injects while a real read is in flight with its request
         asserted. The program leg injects into an idle interface: the reference
@@ -658,13 +782,17 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         en = getattr(dut, f"efuse_{which}_state_inject_en_i")
         val = getattr(dut, f"efuse_{which}_state_inject_i")
         tag = which.upper()
+        in_flight = which == "read"
+        req_valid = getattr(dut, f"efuse_{which}_cmd_req_valid_o")
+        shim_valid = dut.efuse_shim_cmd_valid_o
 
-        if not in_flight and which != "program":
-            raise ValueError("test bug: the idle-window injection is a program-interface leg")
         if in_flight:
-            held = await self._kick_and_catch(which, bit_addr)
+            # The recovery word stays in the read data register after a leg; a
+            # good read replaces it, so each leg shows its own load.
+            await self.start_seq(sep_efuse_direct_read_seq(self._control_word))
+            held = await self._kick_and_catch(self._control_word * 32)
             assert held, (
-                f"test bug: the {which} interface presented no command, so the injection "
+                "test bug: the read interface presented no command, so the injection "
                 "would land in an idle window"
             )
 
@@ -679,15 +807,21 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         err_before = int(getattr(dut, f"efuse_{which}_error_o").value)
         done_before = int(getattr(dut, f"efuse_{which}_done_o").value)
         busy_before = int(getattr(dut, f"efuse_{which}_busy_o").value)
-        before = f"error_o={err_before}"
+        data_probe = dut.efuse_read_back_data_o if in_flight else dut.efuse_program_read_back_data_o
+        data_before = int(data_probe.value)
+        before = f"error_o={err_before} data={data_before:#010x}"
         if not in_flight:
             before += f" program_status={status_before}"
         assert err_before == 0 and status_before == 0, (
             f"CTRL-{tag}-FAILCLOSED-CLEAN FAIL: {before} before the leg {leg} injection, "
             "so an error after it could be a stale one"
         )
-        assert not in_flight or (busy_before == 1 and done_before == 0), (
-            f"CTRL-{tag}-FAILCLOSED-CLEAN FAIL: busy_o={busy_before} done_o={done_before} "
+        assert done_before == 0 and data_before != _RECOVERY_DATA, (
+            f"CTRL-{tag}-FAILCLOSED-CLEAN FAIL: done_o={done_before} {before} before the leg "
+            f"{leg} injection, so the done or the read data after it could be a stale one"
+        )
+        assert not in_flight or busy_before == 1, (
+            f"CTRL-{tag}-FAILCLOSED-CLEAN FAIL: busy_o={busy_before} "
             f"before the leg {leg} injection, so the read is not in flight"
         )
         self.logger.info(
@@ -702,9 +836,9 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         )
 
         req_stop = Event()
-        req_count = None
         if not in_flight:
-            req_count = cocotb.start_soon(self._count_cmd_req(which, req_stop))
+            req_count = cocotb.start_soon(self._count_not_low(req_valid, req_stop))
+            shim_count = cocotb.start_soon(self._count_not_low(shim_valid, req_stop))
         await NextTimeStep()
         val.value = state
         en.value = 1
@@ -723,7 +857,7 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         )
         if in_flight:
             self.logger.info(
-                "OBS-READ-SUPPRESS state=%#04x leg=%d req=%d graded=0", state, leg, req_held
+                "INFO-READ-SUPPRESS state=%#04x leg=%d req=%d graded=0", state, leg, req_held
             )
 
         # Release, then sample the interface on the following edge.
@@ -732,20 +866,20 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         await RisingEdge(dut.clk_i)
         await ReadOnly()
         recovered = int(getattr(dut, f"efuse_{which}_state_o").value)
-        req = int(getattr(dut, f"efuse_{which}_cmd_req_valid_o").value)
-        data_probe = (
-            dut.efuse_read_back_data_o if which == "read" else dut.efuse_program_read_back_data_o
-        )
+        req = self._not_low(req_valid)
+        shim = self._not_low(shim_valid)
         err = int(getattr(dut, f"efuse_{which}_error_o").value)
         done = int(getattr(dut, f"efuse_{which}_done_o").value)
         busy = int(getattr(dut, f"efuse_{which}_busy_o").value)
         data = int(data_probe.value)
+        if in_flight:
+            req_count = cocotb.start_soon(self._count_not_low(req_valid, req_stop))
+            shim_count = cocotb.start_soon(self._count_not_low(shim_valid, req_stop))
         ctrl = await self._csr(SepAxiOp.READ, _READ_CTRL if in_flight else _PROGRAM_CTRL)
-        status = int(bool(ctrl & (_RD_STATUS if in_flight else _PG_STATUS)))
 
         if in_flight:
             self.logger.info(
-                "OBS-READ-FAILCLOSED state=%#04x leg=%d recovered=%#04x req=%d err=%d "
+                "INFO-READ-FAILCLOSED state=%#04x leg=%d recovered=%#04x req=%d err=%d "
                 "done=%d busy=%d data=%#010x sensed=%#010x rd_ctrl=%#010x graded=0",
                 state,
                 leg,
@@ -758,14 +892,29 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
                 self._sensed_control_word,
                 ctrl,
             )
+            settle_clks = await self._quiesce(which, "CHK-READ-FAILCLOSED-REQ")
+            req_stop.set()
+            req_cycles = req + await req_count
+            shim_cycles = shim + await shim_count
+            err, status, reg_done, reg_data = await self._settled_outcome(which)
             fields = f"state={state:#04x} leg={leg} err={err} read_status={status}"
             assert (err, status) == (1, 1), (
                 f"CHK-READ-FAILCLOSED-ERR FAIL: an illegal read state reported no error: {fields}"
             )
             self.logger.info("CHK-READ-FAILCLOSED-ERR PASS: %s", fields)
+            fields = (
+                f"state={state:#04x} leg={leg} if_req_cycles={req_cycles} "
+                f"shim_cmd_cycles={shim_cycles} settle_clks={settle_clks}"
+            )
+            assert req_cycles == 0 and shim_cycles == 0, (
+                "CHK-READ-FAILCLOSED-REQ FAIL: the read interface issued a bank command "
+                f"after the recovery with no new go: {fields}"
+            )
+            self.logger.info("CHK-READ-FAILCLOSED-REQ PASS: %s", fields)
+            self._grade_recovery(tag, state, leg, done_before, reg_done, data_before, reg_data)
         else:
             self.logger.info(
-                "OBS-PROGRAM-FAILCLOSED-STATUS state=%#04x leg=%d recovered=%#04x "
+                "INFO-PROGRAM-FAILCLOSED-STATUS state=%#04x leg=%d recovered=%#04x "
                 "err_before=%d done_before=%d busy_before=%d err=%d done=%d busy=%d "
                 "data=%#010x pg_ctrl=%#010x graded=0",
                 state,
@@ -782,29 +931,76 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
             )
             # The request is counted on every clock from the force edge until
             # the interface settles, not only on the release edge.
-            await self._quiesce(which)
+            settle_clks = await self._quiesce(which, "CHK-PROGRAM-FAILCLOSED")
             req_stop.set()
             req_cycles = await req_count
+            shim_cycles = await shim_count
+            err, status, reg_done, reg_data = await self._settled_outcome(which)
             fields = (
-                f"state={state:#04x} leg={leg} req_cycles={req_cycles} "
+                f"state={state:#04x} leg={leg} if_req_cycles={req_cycles} "
+                f"shim_cmd_cycles={shim_cycles} settle_clks={settle_clks} "
                 f"err_before={err_before} err={err} program_status={status}"
             )
-            assert req_cycles == 0 and (err, status) == (1, 1), (
+            assert req_cycles == 0 and shim_cycles == 0 and (err, status) == (1, 1), (
                 "CHK-PROGRAM-FAILCLOSED FAIL: an illegal state on the idle program "
                 f"interface issued a bank command or reported no error: {fields}"
             )
             self.logger.info("CHK-PROGRAM-FAILCLOSED PASS: %s", fields)
-            return
-        await self._quiesce(which)
+            self._grade_recovery(tag, state, leg, done_before, reg_done, data_before, reg_data)
+
+    async def _settled_outcome(self, which: str) -> tuple[int, int, int, int]:
+        """Error output, status field, done field and read data register after ``_quiesce``.
+
+        No text states a recovery latency, so these are read once the interface has
+        settled. ``_quiesce`` changes none of them: it issues no go, and done holds until
+        the next accepted go (efuse_interface_ctrl.rdl:91, :127).
+        """
+        err = int(getattr(cocotb.top, f"efuse_{which}_error_o").value)
+        read = which == "read"
+        ctrl = await self._csr(SepAxiOp.READ, _READ_CTRL if read else _PROGRAM_CTRL)
+        data = await self._csr(SepAxiOp.READ, _READ_DATA if read else _PROGRAM_DATA)
+        status = int(bool(ctrl & (_RD_STATUS if read else _PG_STATUS)))
+        done = int(bool(ctrl & (_RD_DONE if read else _PG_DONE)))
+        return err, status, done, data
+
+    def _grade_recovery(
+        self,
+        tag: str,
+        state: int,
+        leg: int,
+        done_before: int,
+        done: int,
+        data_before: int,
+        data: int,
+    ) -> None:
+        """The interface completes with done 1 and the recovery word in its data register.
+
+        ``done`` and ``data`` are frontdoor reads after the interface settles.
+        ``done_before`` and ``data_before`` are the samples that
+        CTRL-<tag>-FAILCLOSED-CLEAN requires to be 0 and another word before the injection.
+        """
+        fields = f"state={state:#04x} leg={leg} done_before={done_before} done={done}"
+        assert done == 1, (
+            f"CHK-{tag}-FAILCLOSED-DONE FAIL: an illegal state did not complete with done: {fields}"
+        )
+        self.logger.info("CHK-%s-FAILCLOSED-DONE PASS: %s", tag, fields)
+        fields = (
+            f"state={state:#04x} leg={leg} data_before={data_before:#010x} "
+            f"data={data:#010x} exp={_RECOVERY_DATA:#010x}"
+        )
+        assert data == _RECOVERY_DATA, (
+            f"CHK-{tag}-FAILCLOSED-DATA FAIL: the read data register does not hold the "
+            f"recovery word after an illegal state: {fields}"
+        )
+        self.logger.info("CHK-%s-FAILCLOSED-DATA PASS: %s", tag, fields)
 
     def _pick_pg_bits(self, img) -> list[int]:
         """SPARE7 bit indices to use as program stimulus, taken from the image.
 
         Every bit returned is ALREADY SET in the golden, so the array cannot
-        change: the interface issues its bank command either way -- which is
-        the only thing these legs grade -- and an operation aborted halfway
-        cannot leave the OTP image disagreeing with the golden that the
-        end-of-test resense compares against.
+        change: the interface issues its bank command either way, which is
+        what CHK-PROGRAM-ALIVE grades, and the OTP image still matches the
+        golden that the next resense compares against.
 
         The image is randomized per seed, so these cannot be constants: a bit
         set in one seed's image can be clear in another's, and programming it
@@ -814,7 +1010,7 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         bits = [b for b in range(32) if (spare7 >> b) & 1]
         assert len(bits) >= _PROGRAM_BITS_NEEDED, (
             f"test bug: SPARE7 word 0 of this seed's image is {spare7:#010x}, which has "
-            f"only {len(bits)} bit(s) set, and the program legs need "
+            f"only {len(bits)} bit(s) set, and the program controls need "
             f"{_PROGRAM_BITS_NEEDED} already-set bits to avoid changing the array"
         )
         return bits[:_PROGRAM_BITS_NEEDED]
@@ -853,39 +1049,29 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
         program_illegal = self._illegal_states("program")
 
         # Establish the in-flight window before logging a withdrawal inside it.
-        await self._assert_request_held("read", self._control_word * 32)
+        await self._assert_request_held(self._control_word * 32)
 
         for leg, state in enumerate(read_illegal, start=1):
-            await self._inject("read", state, self._control_word * 32, leg=leg)
+            await self._inject("read", state, leg)
         # The read FSM serves a new request after the injections (OCAH-HSR-SEP-010).
         await self._assert_read_alive("after")
 
-        pg_leg_bits = zip(pg_bits[1::2], pg_bits[2::2])
-        for leg, (state, (inject_bit, alive_bit)) in enumerate(
-            zip(program_illegal, pg_leg_bits), start=1
-        ):
-            if leg > 1:
-                # The leg before left program_status at 1. A cold reset returns
-                # it to its reset value 0 (efuse_interface_ctrl.rdl:97), so this
-                # leg's error is set by its own injection. The alive check ends
-                # in ReadOnly; leave it before the reset drives rst_ni.
-                await RisingEdge(cocotb.top.clk_i)
-                await self.resense(max_cycles=_MAX_SENSE_CYCLES)
+        for leg, state in enumerate(program_illegal, start=1):
+            # A program that ran before leaves program_done at 1, and an earlier
+            # leg leaves program_status at 1. A cold reset returns both to their
+            # reset value 0 (efuse_interface_ctrl.rdl:91, :97), so this leg's
+            # done and error are set by its own injection. The alive check ends
+            # in ReadOnly; leave it before the reset drives rst_ni.
+            await RisingEdge(cocotb.top.clk_i)
+            await self.resense(max_cycles=_MAX_SENSE_CYCLES)
             # Idle window, not in flight. The reference SHIM completes the bank
             # access of a withdrawn program (hw/ip/efuse/doc/interface.adoc:120-126),
-            # so an in-flight injection would program its bit, and every later leg
-            # that resenses would read a shadow word the golden does not hold. The
-            # read leg is the one that logs a withdrawal.
-            await self._inject(
-                "program",
-                state,
-                _CONTROL_PROGRAM_WORD * 32 + inject_bit,
-                in_flight=False,
-                leg=leg,
-            )
+            # so an in-flight injection would program its bit. The read leg is the
+            # one that logs a withdrawal.
+            await self._inject("program", state, leg)
             # The program FSM serves a new request after this injection, before
             # any reset (OCAH-HSR-SEP-010).
-            await self._assert_program_alive(alive_bit)
+            await self._assert_program_alive(pg_bits[leg])
 
         # Error lifecycle on the same interface: set by a timed-out read, and
         # the next legal read completes cleanly.

@@ -559,8 +559,8 @@ class SepAbrBus:
 
 
 def _selftest() -> None:
-    # Pinned against the generated decoder in the vendored abr_reg.sv
-    # (decoded_reg_strb.intr_block_rf.*), so a layout change fails at import.
+    # Pinned to the offsets and field masks of
+    # integration/rdl/sep/abr_reg.rdl, so a layout change fails at import.
     base = ABR_WINDOW.base
     assert base == 0x1094_0000
     assert GLOBAL_INTR_EN.addr - base == 0x8100

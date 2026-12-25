@@ -24,11 +24,11 @@ none, and that no other leaf probes:
 * the space past the SPI host extent, to the end of its aperture: the first two
   words lie in the span the SPI controller answers itself (the Past Extent
   note of its row), the rest past it;
-* a hole inside an extent: one word between two mailbox sub-blocks and one
-  word between two SEP CPU control registers, each read, written and read
-  again;
+* holes inside an extent: two words between two mailbox sub-blocks and two
+  words between SEP CPU control registers, one on each bus lane, each read,
+  written and read again;
 * the tail of every remap and filter array slot, where the slot stride is
-  wider than the slot's registers, and the first word past each array.
+  wider than the slot's registers, and the first word past each filter array.
 
 An array's extent is ``SEP_TOP_<ARRAY>_TOTAL_SIZE`` from the generated
 ``hw/sys/sep/regs/gen/c/sep_addr.h``: the RDL allocates the whole stride to
@@ -70,9 +70,8 @@ port" (``hw/sys/sep/doc/memory_map.adoc:71-74``), so the leaf grades every
 probe and tail cell on the SMN inbound master (m_axi). One inbound filter
 entry, ``ADMIT_ENTRY``, admits that master to every probed address; it is
 programmed from the CPU-LSU splice, which the filter does not see. On the
-CPU-LSU path only the cells whose spec text holds for every initiator are
-graded (``lsu_spec_source``); the leaf logs the other LSU cells as
-``OBS-UNMAPPED-LSU``.
+CPU-LSU path the leaf grades the same cells, response code and read data, each
+under a spec text that holds for every initiator (``lsu_spec_source``).
 """
 
 from __future__ import annotations
@@ -228,9 +227,9 @@ REFUSE_GROUPS = (
     GROUP_EFUSE_MMR,
     GROUP_SPI,
 )
-# Holes inside a unit's Decoded Extent. The map states OKAY with zero for some
-# of them, so this group is graded by CHK-UNMAPPED-CODE only, not by a refusal
-# checker.
+# Holes inside a unit's Decoded Extent. The map states OKAY with zero for some of
+# them, so no refusal checker grades this group: CHK-UNMAPPED-CODE grades it on
+# m_axi and CHK-UNMAPPED-LSU-CODE on the CPU-LSU splice.
 GROUP_INEXTENT = "in_extent_hole"
 # Groups whose probes are watched at the system-CSR AXI-Lite port and at the
 # local crossbar's ext initiator. The peripheral crossbar sends the scratch page
@@ -246,9 +245,8 @@ def loopback_refused(group: str, addr: int) -> bool:
 
     The peripheral crossbar answers 0x10A0_8000-0x10A4_FFFF itself
     (hw/sys/sep/doc/fabric.adoc:148-152), so a system-CSR hole or a reserved
-    address in that span never returns to the ext initiator. No text states
-    which local-crossbar target takes a reserved address above that span, so
-    its arrival at the ext initiator is logged only.
+    address in that span never returns to the ext initiator. It forwards every
+    remaining address below 0x4000_0000 there (fabric.adoc:152-154).
     """
     lo, hi = PERIPH_DECERR_SPAN
     return group == GROUP_SYSCSR or lo <= addr <= hi
@@ -284,26 +282,47 @@ def reaches_syscsr(addr: int) -> bool:
 WRAPPER_PAST_RDATA = 0xBADCAB1E
 
 
-def lsu_spec_source(addr: int, e: Expected, group: str | None) -> tuple[str, bool] | None:
+MAILBOX_BASE = sym("AXIL_MAILBOX_REG_MAP_BASE_ADDR")
+
+# The RDL text that gives a DECERR cell its read data, for the address and for no
+# single initiator: the memory map, and the remap page for the gaps of that page.
+_DECERR_RDATA_SRC = "sep_memory_map.rdl:4-5, 13, 17"
+_DECERR_RDATA_SRC_REMAP = "sep_remap_wrap.rdl:24, 27"
+
+
+def lsu_spec_source(addr: int, e: Expected, group: str | None) -> str | None:
     """The spec text that states the cell of ``addr`` for the CPU-LSU path too, or None.
 
-    The map cells are the inbound-port view. Three kinds of cell are stated for
-    every initiator: the peripheral crossbar's DECERR span, the SPI controller
-    page (the controller answers past its extent itself), and the SLVERR a
-    register block gives past its last register. The flag says whether that text
-    also states the read data: the SPI page row, and the SLVERR with
-    ``WRAPPER_PAST_RDATA`` of a vendored block's wrapper. The DECERR span and a
-    generated block's SLVERR state the response code only.
+    The map cells are the inbound-port view. The decode rules of the TRM
+    (doc/trm/src/memory_map.adoc, Address Ownership and Responses Inside a
+    Window) describe the component that answers, so they hold for every
+    initiator, as does the peripheral crossbar's DECERR span. The mailbox
+    interface chapter gives the result of any access to an unmapped offset of a
+    mailbox aperture as the SEP map cell, which the mailbox RDL states, and local
+    masters reach the mailboxes through the same decode as the inbound port
+    (hw/sys/sep/doc/fabric.adoc:145-149). The read data of a DECERR cell is the
+    ``rdata`` of the RDL response, which the RDL states for the address.
     """
     lo, hi = PERIPH_DECERR_SPAN
     if lo <= addr <= hi and not reaches_syscsr(addr):
-        return "fabric.adoc:145-152", False
+        return f"fabric.adoc:145-152, {_DECERR_RDATA_SRC}"
+    if sep_map_row(addr).base == MAILBOX_BASE:
+        return "interface.adoc:56, axil_mailbox.rdl:261-262, axil_mailbox_sep_wrap.rdl:35"
     if group == GROUP_SPI:
-        return "sep_memory_map.rdl:47-48", True
-    if e.column == "Past Extent" and e.resp == RESP_SLVERR:
+        return "peripheral_subsystem.adoc:43-45, doc/trm/src/memory_map.adoc:158-161"
+    if e.resp == RESP_SLVERR and e.column == "Past Extent":
         if e.rdata == WRAPPER_PAST_RDATA:
-            return "doc/trm/src/memory_map.adoc:102-105", True
-        return "memory_map.adoc:83-84", False
+            return "doc/trm/src/memory_map.adoc:102-105"
+        if not e.rdata:
+            return "doc/trm/src/memory_map.adoc:139"
+    if e.resp == RESP_OKAY and not e.rdata:
+        return "doc/trm/src/memory_map.adoc:137-138, 148-150"
+    if e.resp == RESP_DECERR:
+        if group == GROUP_RESERVED:
+            return f"doc/trm/src/memory_map.adoc:90-92, {_DECERR_RDATA_SRC}"
+        base, end = SYSCSR_PAGES[SYSCSR_PAGE_KEYS.index("main:sep_remap_wrap")]
+        src = _DECERR_RDATA_SRC_REMAP if base <= addr <= end else _DECERR_RDATA_SRC
+        return f"doc/trm/src/memory_map.adoc:112-113, {src}"
     return None
 
 
@@ -543,15 +562,17 @@ class SepUnmappedCfg:
         # The SystemRDL memory map (hw/sys/sep/regs/gen/py/sep_memory_map.py)
         # marks everything from the end of the SEP CPU control aperture up to
         # the external IO bridge as one reserved row. Walk it one 64 KiB page at
-        # a time, first and last word of each page.
+        # a time, first and last word of each page. The row starts inside a page,
+        # so the first step covers the part of that page the row owns.
         g = GROUP_RESERVED
         row_end = sym("SPI_CONTROLLER_REG_MAP_BASE_ADDR")
-        page = (self.cpu_img + PAGE - 1) & ~(PAGE - 1)
-        while page < row_end:
-            for addr in (page, page + PAGE - 4):
+        first = self.cpu_img
+        while first < row_end:
+            last = (first | (PAGE - 1)) - 3
+            for addr in (first, last):
                 for op in ("r", "w"):
-                    self.probes.append(Probe(g, addr, op, f"reserved page 0x{page:08x}"))
-            page += PAGE
+                    self.probes.append(Probe(g, addr, op, f"reserved page 0x{first:08x}"))
+            first = last + 4
 
     # --- mailbox upper half ------------------------------------------------
     def _build_mailbox(self) -> None:
@@ -843,35 +864,28 @@ class SepUnmappedCfg:
         self._build_admit()
 
     def _build_lsu_sources(self) -> None:
-        """``lsu_source[(addr, op)]``: the spec text that grades the cell on the CPU-LSU path,
-        and whether that text also states the read data (``lsu_rdata``).
+        """``lsu_source[(addr, op)]``: the spec text that grades the cell on the CPU-LSU path.
 
-        A cell with no such text is an observation there. A cell in the
-        peripheral crossbar's DECERR span must be DECERR in the map, or the map
-        and fabric.adoc disagree and the leaf refuses to build.
+        A cell with no such text stops the build. A cell in the peripheral crossbar's
+        DECERR span must be DECERR in the map, or the map and fabric.adoc
+        disagree and the leaf refuses to build.
         """
         groups = {p.addr: p.group for p in self.probes}
         self.lsu_source: dict[tuple[int, str], str] = {}
-        self.lsu_rdata: set[tuple[int, str]] = set()
         lo, hi = PERIPH_DECERR_SPAN
         for (addr, op), e in self.expect.items():
-            hit = lsu_spec_source(addr, e, groups.get(addr))
-            if hit is None:
-                continue
-            src, states_rdata = hit
+            src = lsu_spec_source(addr, e, groups.get(addr))
+            if src is None:
+                raise RuntimeError(
+                    f"{op} 0x{addr:08x}: no spec text states {e.cell!r} ({e.row}, "
+                    f"{e.column}) for the CPU-LSU path"
+                )
             if lo <= addr <= hi and not reaches_syscsr(addr) and e.resp != RESP_DECERR:
                 raise RuntimeError(
                     f"{op} 0x{addr:08x}: fabric.adoc states DECERR, the map states "
                     f"{e.cell!r} ({e.row}, {e.column})"
                 )
             self.lsu_source[(addr, op)] = src
-            if states_rdata:
-                self.lsu_rdata.add((addr, op))
-        if (self.mmr_end, "r") not in self.lsu_source:
-            raise RuntimeError(
-                f"the first word past TOKEN_MATCH_FAULT 0x{self.mmr_end:08x} has no "
-                "initiator-independent cell, so CHK-TOKEN-FAULT-EXTENT cannot grade it on the LSU"
-            )
 
     def _build_admit(self) -> None:
         """The window of ``ADMIT_ENTRY``: from its slot's programmed START_ADDR to the
@@ -911,7 +925,6 @@ class SepUnmappedCfg:
         )
         n_in = sum(1 for t in self.tails if t.in_extent)
         return (
-            f"lsu-graded-cells={len(self.lsu_source)} of {len(self.expect)} "
             f"inbound-admit=entry{ADMIT_ENTRY}:0x{self.admit_start:08x}.."
             f"0x{self.admit_end | 0x7:08x} "
             f"live={len(self.live)} programmed={len(self.programmed)} "
@@ -932,8 +945,18 @@ class ProbeResult:
     resp: int
     rdata: int
     timed_out: bool
+    # Whether a system-CSR AXI-Lite handshake carried the probe's 8-byte word, and
+    # the addresses of all handshakes there during the access: on the probe's own
+    # address channel (AW of a write, AR of a read) and on the opposite one.
     lite_reached: bool | None = None
+    lite_addrs: tuple[int, ...] = ()
+    lite_other: tuple[int, ...] = ()
     ext_reached: bool | None = None
+    # Handshakes at the ext initiator during the access at any address, on AR and AW
+    # together, and their addresses on the own and on the opposite channel.
+    ext_arrivals: int | None = None
+    ext_addrs: tuple[int, ...] = ()
+    ext_other: tuple[int, ...] = ()
     alias: str | None = None
     changed: tuple[str, ...] = ()
 
@@ -1237,23 +1260,33 @@ class SepUnmappedAccess:
         return None
 
     async def probe(self, p: Probe, *, ext: bool = False) -> ProbeResult:
-        watch = p.group in LITE_WATCHED and not ext
-        if watch:
-            task, lite = self.test.watch_sys_csr_lite(write=p.op == "w")
-            ext_task, ext = self.test.watch_xbar_ext_in(write=p.op == "w")
+        """Issue ``p`` and, for a watched group, record both address channels at both ports.
+
+        The watch ends with the access, so it holds no handshake of the re-reads
+        that follow a write probe.
+        """
+        watched = p.group in LITE_WATCHED
+        watches = []
+        if watched:
+            own = p.op == "w"
+            for watch in (self.test.watch_sys_csr_lite, self.test.watch_xbar_ext_in):
+                watches += [watch(write=own), watch(write=not own)]
         try:
             addr = self.redirect.get(p.addr, p.addr)
             resp, rdata, to = await self.access(
                 p.op, addr, wdata=PROBE_WDATA, may_refuse=True, ext=ext
             )
         finally:
-            if watch:
+            for task, _seen in watches:
                 task.kill()
-                ext_task.kill()
         res = ProbeResult(p, resp, rdata, to)
-        if watch:
-            res.lite_reached = any((a & ~0x7) == (p.addr & ~0x7) for a in lite)
-            res.ext_reached = any((a & ~0x7) == (p.addr & ~0x7) for a in ext)
+        if watched:
+            res.lite_addrs, res.lite_other, res.ext_addrs, res.ext_other = (
+                tuple(seen) for _task, seen in watches
+            )
+            res.lite_reached = any((a & ~0x7) == (p.addr & ~0x7) for a in res.lite_addrs)
+            res.ext_arrivals = len(res.ext_addrs) + len(res.ext_other)
+            res.ext_reached = bool(res.ext_addrs)
         if p.op == "r" and not to:
             res.alias = self.read_alias(rdata)
         if p.op == "w":

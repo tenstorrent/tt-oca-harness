@@ -3636,8 +3636,8 @@ module sep_fcov (
   wire  fuse_sense_episode = fuse_sense_seen_q;
 
   // --- eFuse FSM fail-closed ---------------------------------------------
-  // Both machines encode idle as 2'b01 and wait-for-response as 2'b10, so
-  // 2'b00 and 2'b11 are unreachable by design.
+  // Each machine has two legal encodings, idle and wait-for-response. No frontdoor
+  // stimulus reaches the other two codes.
   // sep_efuse_illegal_state_fail_closed_test injects them; ordinary traffic
   // scores nothing here because the legal encodings land in no bin.
   localparam logic [1:0] EfuseStIdle = 2'b01;
@@ -3698,9 +3698,9 @@ module sep_fcov (
   // A DEMOTE output pair reads as demoted when it differs from the pair it held
   // in the first reset of the run: cold reset clears `demote` (sep_lifecycle_ctrl.rdl,
   // reset 0; lifecycle_controller.adoc, "Reset Behavior"), so every later reset
-  // gives the same pair, and no specification states which level of the pair is
-  // demoted. An X or Z bit in the pair gives an unknown result. Before the first
-  // known reset pair, no pair reads as demoted.
+  // gives the same pair; CHK-DEMOTE-PAIR-LEVEL grades the level. An X or Z bit in
+  // the pair gives an unknown result. Before the first known reset pair, no pair
+  // reads as demoted.
   logic [1:0] ef_dclr1 = '0, ef_dclr2 = '0;
   logic ef_dclr_v = 1'b0;
   logic ef_dclr_lk = 1'b0;  // the first reset with a known pair has ended
@@ -4946,9 +4946,9 @@ module sep_fcov (
   // reset order (cp_km_iso_dest, cp_km_rst_ordered; owner
   // sep_km_isolate_termination_test). Bench isolate stages 8 km_otbn, 9 km_aes,
   // 11 km_kmac and 12 km_abr of iso_ack_i and of the iso_slv_* taps carry the
-  // Key Manager paths (hw/sys/sep/doc/crypto.adoc:93-95). A store terminates
+  // Key Manager paths (hw/sys/sep/doc/crypto.adoc:94-97). A store terminates
   // when the B response of its stage is SLVERR while the stage reports
-  // isolated (hw/sys/sep/doc/reset_controller.adoc:140-142: new transactions
+  // isolated (hw/sys/sep/doc/reset_controller.adoc:142-144: new transactions
   // on an isolated path complete with SLVERR). Destination code: 0 aes,
   // 1 kmac, 2 otbn, 3 abr.
   wire kiso_own = (graded_owner == FcovOwnSepKmIsolateTerminationTest);
@@ -4979,7 +4979,7 @@ module sep_fcov (
   // (sep_reset_n high, Key Manager override off) while an engine domain is out
   // of reset. It may fall only when the five Key Manager key paths and the
   // eFuse path (stages 8 to 13) report isolated
-  // (hw/sys/sep/doc/reset_controller.adoc:144, :155).
+  // (hw/sys/sep/doc/reset_controller.adoc:146, :157).
   logic kiso_km_rst_q;
   always_ff @(posedge clk_i) kiso_km_rst_q <= (ip_rst_n_i[0] !== 1'b0);
   wire kiso_km_fall = !in_reset && kiso_km_rst_q && (ip_rst_n_i[0] === 1'b0) &&
@@ -5350,9 +5350,9 @@ module sep_fcov (
   covergroup sep_lc_demote_cg with function sample (logic [3:0] lc, logic d1, logic d2);
     option.per_instance = 1;
     option.name = "sep_lc_demote_cg";
-    // Demotion is volatile PROD debug state, so the state is recorded on its
-    // own and only the demote pair is crossed: crossing all seven states would
-    // declare 28 cells for a walk that only exercises the PROD rows.
+    // Demotion is volatile debug state, so the state is recorded on its own
+    // and only the demote pair is crossed: crossing all seven states would
+    // declare 28 cells for a walk that runs the TEST_DEV and PROD rows only.
     cp_state: coverpoint lc {
       bins test_dev = {LcTestDev};
       bins prod = {LcProd};
@@ -18635,7 +18635,7 @@ module sep_fcov (
     // with the client's request live on the last released clock, no
     // acknowledge on that clock and through the reset, and a committed word is
     // not acknowledged to any client afterwards
-    // (hw/sys/sep/doc/reset_controller.adoc:162-166). No text states the bus
+    // (hw/sys/sep/doc/reset_controller.adoc:164-168). No text states the bus
     // of a cancelled endpoint, so the cell does not read it.
     cp_sw_rst_edn_cancel: coverpoint s.ec iff (s.ec_v) {
       bins aes = {3'b0_00};
@@ -36220,8 +36220,9 @@ module sep_fcov (
     // Class 0: an access the register description offers, OKAY. Class 1: a
     // shadow access that a field lock blocks, SLVERR
     // (otp_fuse_controller.adoc, Shadow Register and JTAG Access Control).
-    // Class 2: an access whose response no source states, any response: a
-    // shadow write to LC_STATE, a shadow write to a secure test mode
+    // Class 2: any response: a shadow write to LC_STATE (accepted and refused
+    // writes are not separated), and an access whose response no source
+    // states: a shadow write to a secure test mode
     // protection shadow while secure_tm_i is not 0, a shadow access whose
     // lock bit changed between its address handshake and its completion (a
     // read of that kind fills no bin), a write to an access-R register and a
@@ -41135,8 +41136,8 @@ module sep_fcov (
     // with SEC_DIS 0; port 0 dbg_disable, 1 sep_fuse_dft_disable, 2
     // smc_fuse_dft_disable. dbg_disable has a stated level: every gated path
     // 1 under conditions 0 and 2, every path 0 under condition 1; another
-    // level is illegal. No document states the level of the fuse DFT ports,
-    // so their cells record the condition only.
+    // level is illegal. The fuse DFT cells record the condition only; the
+    // owning tests grade the port level (1 = path disabled).
     x_cond_gate: coverpoint s.cg iff (s.cg_v) {
       bins cells[] = {5'd0, 5'd1, 5'd2, 5'd4, 5'd5, 5'd6, 5'd8, 5'd9, 5'd10};
       illegal_bins dbg_disable_wrong_level = {5'd16, 5'd20, 5'd24};
@@ -47411,7 +47412,9 @@ module sep_fcov (
 
   // ---------------------------------------------------------------------
   // sep_open_value_leg_cg: stimulus legs that log a value no specification
-  // states (docs/SEP_FCOV.adoc, open-value stimulus legs).
+  // states (docs/SEP_FCOV.adoc, open-value stimulus legs). Codes 7 to 11 also have
+  // graded results: CHK-ROW (7, 8, 11), CHK-ROW-ATTR-WRITE (10) and, for some cells
+  // of code 9, CHK-ROW-WIDTH.
   // ---------------------------------------------------------------------
   // Bin k is the leg of code k (OPEN_VALUE_LEGS index k - 1 in
   // cocotb/env/sep_fcov_gate.py). Codes 19 and 20 have no bin: CHK-SRAM-STRB grades

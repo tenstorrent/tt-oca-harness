@@ -21,7 +21,7 @@ programmed.
 
 from __future__ import annotations
 
-from sep_reg_meta import SEP_LIFECYCLE_CTRL, sym
+from sep_reg_meta import SEP_LIFECYCLE_CTRL, RegBlock, sym
 
 # -- lifecycle-state raw encodings (lifecycle_controller.adoc) -----------------
 LC_TEST_DEV = 0x0
@@ -64,15 +64,31 @@ LCC_DEMOTE_2 = SEP_LIFECYCLE_CTRL.addr("DEMOTE_2")
 #   [47:24] DBG_2    bit 24 sip_debug, [47:25] reserved
 #   [63:48] Function func_reserved[15:0]
 # There is no DFT / test group. SECURE_TM does not qualify feature control.
+# FEAT_CTRL is one 64-bit field in the RDL; LC_DISABLE names the fields of this layout.
 M64 = (1 << 64) - 1
-DBG1_MASK = (1 << 24) - 1  # bits [23:0]
-DBG2_MASK = ((1 << 24) - 1) << 24  # bits [47:24]
-DEBUG_MASK = DBG1_MASK | DBG2_MASK  # bits [47:0]
-FUNC_MASK = ((1 << 16) - 1) << 48  # bits [63:48]
-SIP_DBG_BIT = 24
-SEP_FUSE_DBG_BIT = 2
-SMC_FUSE_DBG_BIT = 3
-ENTROPY_DBG_BIT = 4
+_EFUSE_MAP = RegBlock("SEP_EFUSE_WRAP_SEP_EFUSE_MAP")
+
+
+def _lcd_mask(*fields: str) -> int:
+    return sum(_EFUSE_MAP.field_mask("LC_DISABLE", f) for f in fields)
+
+
+def _lcd_bit(field: str) -> int:
+    return _EFUSE_MAP.field_lsb("LC_DISABLE", field)
+
+
+DBG1_MASK = _lcd_mask(
+    "sep_debug", "chiplet_dbg", "sep_fuse_dbg", "smc_fuse_dbg", "entropy_dbg", "debug_reserved_dbg1"
+)
+DBG2_MASK = _lcd_mask("sip_debug", "debug_reserved_dbg2")
+DEBUG_MASK = DBG1_MASK | DBG2_MASK
+FUNC_MASK = _lcd_mask("func_reserved")
+SEP_DBG_BIT = _lcd_bit("sep_debug")
+CHIPLET_DBG_BIT = _lcd_bit("chiplet_dbg")
+SEP_FUSE_DBG_BIT = _lcd_bit("sep_fuse_dbg")
+SMC_FUSE_DBG_BIT = _lcd_bit("smc_fuse_dbg")
+ENTROPY_DBG_BIT = _lcd_bit("entropy_dbg")
+SIP_DBG_BIT = _lcd_bit("sip_debug")
 
 
 def lc_state_name(raw: int) -> str:
@@ -326,13 +342,13 @@ def selftest() -> None:
         "stap_sep Case 3 vs Case 1 must diverge when only SIP_DBG is set"
     )
     # sip=1, chiplet=1, sep=0: Case 2 open, Case 3 still closed.
-    sip_chip = (1 << SIP_DBG_BIT) | (1 << 1)
+    sip_chip = (1 << SIP_DBG_BIT) | (1 << CHIPLET_DBG_BIT)
     got = dbg_disable_expected(sip_chip)
     assert got["stap_smc"] == 0
     assert got["dft_secure"] == 1
     assert got["stap_sep"] == 1
     assert lc_hw_debug_en_expected(sip_chip) == LC_TX_OFF
-    sip_chip_sep = sip_chip | 1
+    sip_chip_sep = sip_chip | (1 << SEP_DBG_BIT)
     got = dbg_disable_expected(sip_chip_sep)
     assert got["dft_secure"] == 0
     assert got["stap_sep"] == 0
@@ -408,8 +424,8 @@ DBG_DISABLE_UNCLAIMED: tuple[str, ...] = ()
 
 def _dbg_cases(feat_ctrl: int) -> tuple[int, int, int]:
     """Nested DTP cases as enable polarity (1 = case open)."""
-    sep_dbg = (feat_ctrl >> 0) & 1
-    chiplet_dbg = (feat_ctrl >> 1) & 1
+    sep_dbg = (feat_ctrl >> SEP_DBG_BIT) & 1
+    chiplet_dbg = (feat_ctrl >> CHIPLET_DBG_BIT) & 1
     sip_dbg = (feat_ctrl >> SIP_DBG_BIT) & 1
     case1 = sip_dbg
     case2 = sip_dbg & chiplet_dbg
@@ -424,6 +440,12 @@ def fuse_dft_disable_expected(feat_ctrl: int) -> dict[str, int]:
     to disable polarity. ``smc_fuse_dft_disable`` is Case 2 AND
     ``smc_fuse_dbg`` (bit 3), inverted. A granular bit is an additional
     term, not a substitute for its case.
+
+    Level: ``doc/integrator/src/smu-sep.adoc:322-325`` names the port value 1
+    "disabled", so 1 is a closed path and 0 an open one. Composition:
+    ``hw/sys/sep/doc/port_table.adoc:113-114`` and
+    ``hw/sys/sep/doc/lifecycle_controller.adoc:815``, ``:818`` (DTP path
+    feature gates).
     """
     _case1, case2, case3 = _dbg_cases(feat_ctrl)
     sep_fuse_dbg = (feat_ctrl >> SEP_FUSE_DBG_BIT) & 1

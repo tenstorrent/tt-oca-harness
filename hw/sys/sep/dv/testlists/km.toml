@@ -147,16 +147,17 @@ args = ["+skip_fuse_sense", "+km_rom_hex=km_rom_iso.parhex", "+sep_shard=1"]
 
 [[tests]]
 # Shard 2 of 2 of sep_km_isolate_termination_test: the Key Manager reset with a
-# load to each key path in flight, which the reset waits to drain.
+# load in flight on each of the five key paths and the eFuse path, which the
+# reset waits to drain.
 # The regression runs the shards; together they grade every check of the whole leaf (env/sep_shard.py).
 name = "sep_km_isolate_termination_test_drain"
 module = "km.sep_km_isolate_termination_test"
 firmware = { name = "km_rom_iso", mode = "km_rom_blob" }
 seed = 1
-# No reseed: every seed runs all five destinations; the seed selects their
+# No reseed: every seed runs all six destinations; the seed selects their
 # order and, per attempt, the phase of the Key Manager isolate request inside
-# the AR-to-R window of the load loop (0 to window - 2; one phase for a window
-# of 2 clocks).
+# the AR-to-R window of the load loop (0 to window - 3; one phase for a window
+# of 3 clocks or less).
 timeout_sec = 900
 tags = ["km", "isolate", "reset", "subsystem", "sep_spec_log"]
 run_modes = ["no_cpu"]

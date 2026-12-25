@@ -2,7 +2,8 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """Intra-block dead-space decode: a wrap past a block's extent must be refused.
 
-Run mode: no_cpu with +skip_fuse_sense and +sep_ext_trng_axil_responder.
+Run mode: no_cpu with +skip_fuse_sense, +sep_ext_trng_axil_responder and
++sep_trng_errslv_assert_waive.
 RANDCFG: known wrap-offset anchors every seed, plus seed-selected dead offsets
 inside each block window; the TRNG passthrough legs draw their addresses, data,
 leg order, burst length and split-beat code pairs from the seed.
@@ -32,11 +33,11 @@ is the block's Past Extent response
 follows (OTBN, ABR, lifecycle). A read must answer the stated code with the
 stated word, and a write the stated code. Where a Past Extent note states that
 the block answers up to an offset with read data ``0xFFFFFFFF`` and latches a
-bus-error flag (DMA, watchdog timer, AES, CSRNG, EDN; the SPI controller
-without a flag), a word in that span is graded against the note's code and
-word; the latched flag sits outside every watched window and is not graded
-here. The values are read from the generated ``regs/gen/py/sep_memory_map.py``
-(built from ``sep.rdl``) through ``env/sep_decode_resp.py``. For ABR
+bus-error flag (DMA, watchdog timer, AES, CSRNG, EDN, SPI controller), a word
+in that span is graded against the note's code and word; the latched flag sits
+outside every watched window and is not graded here. The values are read from the
+generated ``regs/gen/py/sep_memory_map.py`` (built from ``sep.rdl``) through
+``env/sep_decode_resp.py``. For ABR
 (``adams_bridge.adoc``, "abr-aperture-decode") and the SPI controller
 (``hw/sys/sep/doc/peripheral_subsystem.adoc:43-45``) the prose also states the
 past-extent response, SLVERR with read data ``0xBADCAB1E``, and the window
@@ -116,7 +117,7 @@ still crosses the extent). AES ignores writes to ``IV_0..3``,
 go idle after reset. When the AES snapshot shows ``STATUS.IDLE`` = 0, those
 registers do not count as armed, in CHK-WINDOW-LIVE or for the write burst.
 The AES write burst then covers no armed register: it logs
-OBS-DEADSPACE-BURST-UNARMED with the ``STATUS`` value and grades its BRESP
+INFO-DEADSPACE-BURST-UNARMED with the ``STATUS`` value and grades its BRESP
 only, and its no-store compare is not graded.
 
 CTRL-DEADSPACE-BURST-ARMED (bench control, before each write burst): the write
@@ -126,7 +127,7 @@ all-ones or all-zeros beat would change (a read-write bit, not
 hardware-updating, not shadowed; in the TRNG window the ESRC register at the
 same offset). The PASS line names each covered word per window; a window whose
 write burst covers none fails the leaf (CTRL-MISSING), except the AES burst
-while the AES snapshot shows the unit not idle (OBS-DEADSPACE-BURST-UNARMED).
+while the AES snapshot shows the unit not idle (INFO-DEADSPACE-BURST-UNARMED).
 In AES and entropy_src each covered register is also written with the
 complement of the burst word on its read-write bits and read back before each
 issue (the read-write bits must hold the written value), and the snapshot
@@ -146,10 +147,10 @@ crypto-region window. At least one window must answer a single beat at a burst
 address OKAY, which shows the refusal is the burst rule and not a dead address.
 
 Crypto interconnect on m_axi. After the burst checks, with the bench TRNG
-responder still off, the CPU-LSU master opens one inbound-filter allow entry
-over the crypto region and a second over the watchdog timer window, and the
-SMN-inbound master (``m_axi``) issues the
-accesses only it may issue: outstanding accesses with RREADY or BREADY held
+responder still off, the CPU-LSU master opens four inbound-filter allow
+entries, over the crypto region, the watchdog timer, the secure DMA and the SPI
+controller windows, and the SMN-inbound master (``m_axi``) issues the accesses
+only it may issue: outstanding accesses with RREADY or BREADY held
 (AMBA IHI 0022 A3.2.1), narrow transfers (A3.4.1) and a write whose W leads its
 AW (A3.3). Seeded from a salted stream.
 
@@ -157,8 +158,10 @@ CTRL-CI-HELD (stimulus reach): in the CSRNG, EDN and watchdog timer miss pages
 (from the end of the Past Extent note span to the window end) and in the TRNG
 window, 48
 writes and then 48 reads on rotating IDs are issued together while BREADY
-or RREADY is held low; each write holds its W a drawn number of clocks behind
-its AW. At least four
+or RREADY is held low. The first W is held a drawn number of clocks behind the
+first AW, so write addresses reach the fabric before any write data; the lag
+from the first AWVALID to the first WVALID on the pins is at least the drawn
+one. At least four
 requests are accepted, at least one is not (the request channel is
 back-pressured), a response waits on the master and none is taken before the
 release. In CSRNG and EDN the later requests alternate with writes and reads of
@@ -176,29 +179,55 @@ moves, and ``INTR_ENABLE`` holds that last value.
 
 CTRL-CI-WFIRST / CHK-CI-WFIRST: a write of the ESRC register
 ``HEALTH_TEST_WINDOW_SIZE`` with a drawn window size below the snapshot one
-(``FIPS_LOCK.LOCK`` 0, so software writes land) presents WVALID before AWVALID
-on the pins, answers OKAY, and the register reads back the drawn value. The
-snapshot value then goes back.
+(``FIPS_LOCK.LOCK`` 0, so software writes land) presents WVALID at least the
+drawn number of clocks before AWVALID on the pins, answers OKAY, and the register
+reads back the drawn value. The snapshot value then goes back.
 
 CHK-CI-NARROW-DEAD: byte (offsets 1 and 3) and halfword (offset 2) reads and
 writes past the extent of AES, ABR, CSRNG, EDN, ESRC, the KM mailbox and the
 lifecycle block (in CSRNG and EDN, in the miss page) are refused (a code other
-than OKAY) and no live register moves. Where the memory map gives the word
-SLVERR, the access answers SLVERR: a generated register block answers SLVERR
-to an access past its last register (``hw/sys/sep/doc/memory_map.adoc:83-84``).
+than OKAY) and no live register moves. One more byte write per window goes to
+offset 0 of a dead word whose low offset bits are those of an armed register
+(AES ``CTRL_AUX_REGWEN``, ABR ``ERROR_INTR_EN_R``, ``INTR_ENABLE`` of CSRNG, EDN
+and ESRC, KM mailbox ``SEP_IRQ_ENABLE``, lifecycle ``DEMOTE_1``) and carries the
+held byte inverted, so a refused write that still stores its strobed lane shows.
+Where the memory map gives the word SLVERR, the access answers SLVERR: a
+register block alone in its page answers SLVERR to every address past its last
+register, by itself when it is generated and through its wrapper when it is
+vendored (``doc/trm/src/memory_map.adoc:101-105``).
 CHK-CI-NARROW-TRNG: the same shapes in the TRNG window answer DECERR
 (``memory_map.adoc:91-93``: single-beat reads and writes with no TRNG fitted).
 The map cells state the answer to a 32-bit access only
-(``doc/trm/src/memory_map.adoc:72-73``), so the code of a narrow access to a
-DECERR word and the read lanes of every narrow access are logged on
-OBS-CI-NARROW-DEAD / OBS-CI-NARROW-TRNG with that open spec question.
-CTRL-CI-NARROW-ISSUE: each of these requests shows its byte or halfword AxSIZE
-on the AW or AR handshake of the m_axi pins.
+(``doc/trm/src/memory_map.adoc:72-73``), so INFO-CI-NARROW-DEAD logs the code of
+a narrow access to a DECERR word and the read lanes.
+CHK-CI-NARROW-DEAD-DATA: a narrow read past the ABR extent that answers SLVERR,
+or in the CSRNG or EDN miss page (offset 0x80 to the page end), returns the
+addressed bytes of 0xBADCAB1E. The ABR wrapper
+"answers every access past it with SLVERR and read data 0xBADCAB1E itself,
+whatever its size or strobes" (``hw/sys/sep/doc/adams_bridge.adoc:87-88``). The
+crypto interconnect passes CSRNG and EDN their 0x80 decoded bytes "and answers
+the rest of the page with SLVERR and read data 0xBADCAB1E"
+(``hw/sys/sep/doc/trng.adoc:246-248``), so these reads do not reach the DRBG lane
+adapter, whose rejected read returns zero
+(``hw/ip/drbg/doc/architecture.adoc:87``). All three CSRNG and all three EDN
+reads are graded on every seed. The drawn ABR words can all lie in the Reserved
+row above the ABR page; then the leaf logs graded=0 for ABR and no ABR PASS. In
+the TRNG window CHK-CI-NARROW-TRNG grades the code, and
+INFO-CI-NARROW-TRNG logs the read lanes, which no text states for a narrow
+access.
+CTRL-CI-NARROW-ISSUE: each of these requests, and each read of CHK-CI-NARROW-LIVE,
+shows its byte address, its AxSIZE and AxLEN 0 on the AW or AR handshake of the
+m_axi pins, and the inverted byte changes a read-write bit of the armed register
+if it stores.
 
-OBS-CI-NARROW-LIVE: byte and halfword reads of a live register of every crypto
-leg (OTBN, AES, HMAC, KMAC, CSRNG, EDN, ESRC, KM mailbox, lifecycle, ABR) and a
-read of the HMAC message FIFO window. No specification states the answer to a
-sub-word access to a crypto register, so code and data are logged.
+CHK-CI-NARROW-LIVE: byte (offsets 1 and 3) and halfword (offset 2) reads of a live
+register of OTBN, AES, HMAC, KMAC and ABR answer OKAY ("A narrow read inside a
+register returns OKAY", ``sep_cpu_ctrl.rdl:413-415``; ABR:
+``adams_bridge.adoc:78-79``, ``:112-113``), and the ABR read returns the addressed
+bytes of the register. INFO-CI-NARROW-LIVE logs the code and data of every such
+read, and of the reads of CSRNG, EDN (graded by CHK-REFUSE-DUT-READ of
+``sep_drbg_axil_adapter_refusal_test``), ESRC, the KM mailbox, lifecycle and the
+HMAC message FIFO window.
 CHK-CI-COMPLETE: every one of them completes.
 
 CTRL-CI-WSTRB / CHK-CI-WSTRB-FULL / CHK-CI-WSTRB: both ports sit behind the DRBG
@@ -211,35 +240,49 @@ write of 0 there is seen). A full-lane write of 0 (AxSIZE 2; ``INTR_ENABLE``
 has address bit [2] set, so WSTRB ``0xF0``) answers OKAY and clears every
 read-write bit (CHK-CI-WSTRB-FULL), so the port is shown to forward a write. A
 byte write of 0 to each of lanes 0, 1, 2 and 3 and a halfword write of 0 to
-lanes 2-3 each answer SLVERR and leave every read-write bit set (CHK-CI-WSTRB).
-OBS-CI-WSTRB logs the strobed lanes. The register then gets its snapshot value
+lanes 2-3 each answer SLVERR and leave every read-write bit set, and the adapter's
+AXI-Lite-32 request (``drbg_csrng_fwd_o``, ``drbg_edn_fwd_o``) stays low and known on
+every cycle of the access (CHK-CI-WSTRB). The code and the read-back alone show a
+forwarded write on lane 0 only: the register block itself refuses a write that misses
+byte 0 (``sep_cpu_ctrl.rdl:411-414``). CTRL-CI-WSTRB also requires, for each write, its
+address and AxSIZE at the m_axi AW handshake, its lane strobe at the m_axi W
+handshake, and the AW and W handshakes at the adapter input
+(``drbg_csrng_axil_chan_o``, ``drbg_edn_axil_chan_o``); after CHK-CI-WSTRB-FULL, the
+full-lane write must have raised the forward probe.
+INFO-CI-WSTRB logs the strobed lanes. The register then gets its snapshot value
 back.
 
 CHK-CI-ID: CPU-LSU accesses with the LSU's own attributes on every AxID 0 to 7
-in a seeded order (the LSU master carries 3-bit IDs, ``hw/sys/sep/doc/cpu.adoc``),
-each a write and a read of a Reserved-row word after OTBN
-(the crypto decode-error slave), of a lifecycle dead-span word and of the KM
-mailbox ``SEP_IRQ_ENABLE`` (sw=rw, a drawn value). Every response carries the
-issued ID (IHI 0022 A5.2), the Reserved-row and lifecycle accesses answer the
-code and read word of their memory-map cell, the KM write answers OKAY and the
-read returns the written value under the field mask, and no lifecycle register
-moves. ``SEP_IRQ_ENABLE`` then gets its snapshot value back.
+in a seeded order (the LSU master carries 3-bit IDs,
+``hw/sys/sep/doc/cpu.adoc``), each a write and a read of a Reserved-row word
+after OTBN (the crypto decode-error slave), of a word of the lifecycle dead
+span, of a past-extent word of the lifecycle row whose low offset bits are those
+of ``DEMOTE_1`` and of the KM mailbox ``SEP_IRQ_ENABLE`` (sw=rw, a drawn value).
+The writes to the dead words carry all ones, since the lifecycle read-write bits
+are write-1-to-set. Every response carries the issued ID (IHI 0022 A5.2), the
+Reserved-row and lifecycle accesses answer the code and read word of their
+memory-map cell, the KM write answers OKAY and the read returns the written
+value under the field mask, and no lifecycle register moves. ``SEP_IRQ_ENABLE``
+then gets its snapshot value back.
 
 CHK-CI-ATTR: m_axi accesses in three steps of AxLOCK, AxCACHE, AxQOS, AxREGION
 and AxPROT[2,0]: a drawn value, its inverse, then 0 (AxPROT[1] stays 1, which
-inbound-filter entry 0 matches; AxCACHE is 0b111x and then 0b000x, legal per
-IHI 0022 A4.4). Each step writes a drawn value to the read-write
-``INTR_ENABLE`` of OTBN, HMAC, KMAC and ESRC and to the KM mailbox
-``SEP_IRQ_ENABLE``, 0 to AES ``ALERT_TEST`` and to the TRNG window base, and
-reads OTBN, HMAC and KM back and the TRNG base. Every host target is an
-AXI4-Lite endpoint (``hw/sys/sep/doc/crypto.adoc:86-90``,
+inbound-filter entry 0 matches; AxCACHE is 0b111x and then 0b000x, legal per IHI
+0022 A4.4). Each step writes a drawn value to the read-write ``INTR_ENABLE`` of
+OTBN, HMAC, KMAC and ESRC and to the KM mailbox ``SEP_IRQ_ENABLE``, writes AES
+``CTRL_AUX_SHADOWED`` twice with the same word (``KEY_TOUCH_FORCES_RESEED``
+inverted; the register is shadowed and takes an equal pair, aes.hjson), writes 0
+to the TRNG window base, and reads OTBN, HMAC and KM back and the TRNG base.
+Every host target is an AXI4-Lite endpoint
+(``hw/sys/sep/doc/crypto.adoc:86-90``,
 ``hw/ip/key_manager/doc/architecture.adoc:258``) and AXI4-Lite has no exclusive
-access, so a register access answers OKAY, never EXOKAY, and each write lands
-(read back, OKAY, under the field mask); a TRNG access answers DECERR and the
-read word ``0xBADCAB1E``. The registers then get their snapshot values back.
-CTRL-CI-ATTR-ISSUE: each of these requests shows its AxSIZE and its step's
-AxLOCK, AxCACHE, AxQOS, AxREGION and AxPROT on the AW or AR handshake of the
-m_axi pins.
+access, so a register access answers OKAY, never EXOKAY, and each register write
+lands, the AES pair as one (read back, OKAY, under the field mask); a TRNG
+access answers DECERR and the read word ``0xBADCAB1E``. The registers then get
+their snapshot values back.
+CTRL-CI-ATTR-ISSUE: each of these requests shows its byte address, its AxSIZE,
+AxLEN 0 and its step's AxLOCK, AxCACHE, AxQOS, AxREGION and AxPROT on the AW or AR
+handshake of the m_axi pins.
 
 CHK-CI-WIDE-NONMOD: a 64-bit single beat (AxSIZE 3, AxLEN 0) with AxCACHE 0,
 which is not modifiable, reaches each 32-bit register block behind a 64-to-32
@@ -258,11 +301,13 @@ interrupt enables (ABR wrapper), ``WDOG_BARK_THOLD``/``WDOG_BITE_THOLD``
 ``CSID`` (SPI host). Per pair, a write of two drawn words answers OKAY and the
 CPU-LSU master then reads each word back in its own register under the
 read-write mask; after the LSU writes two other drawn words, a read answers OKAY
-with them in their halves. Each drawn word differs, under the read-write mask,
-from the value its register held and from the other word of the pair, so a
-dropped half, a stale half or a swapped half fails. The pair is restored.
-CTRL-CI-WIDE-ISSUE: each of these requests shows AxSIZE 3, AxCACHE 0 and
-AxPROT 0b010 on the AW or AR handshake of the m_axi pins. CTRL-CI-WIDE-LSU:
+with them in their halves; the load and the read run twice. Each drawn word
+differs, under the read-write mask, from the value its register held and from the
+other word of the pair, so each half is nonzero in at least one of the two reads,
+and a dropped half (read as 0), a stale half or a swapped half fails. The pair is
+restored.
+CTRL-CI-WIDE-ISSUE: each of these requests shows its byte address, AxSIZE 3, AxLEN 0,
+AxCACHE 0 and AxPROT 0b010 on the AW or AR handshake of the m_axi pins. CTRL-CI-WIDE-LSU:
 every LSU read of the leg answers OKAY, the LSU loads read back, and each pair
 admits two distinguishable drawn words; a miss fails the leaf (CTRL-MISSING).
 
@@ -284,7 +329,7 @@ CHK-TRNG-REPLY: a single-beat (AxSIZE 2) read and a single-beat write, each
 answered OKAY, SLVERR and DECERR at the port, reach the port as exactly one
 AXI-Lite access with exactly one reply beat, and the initiator receives the
 port code. SEP does not decode offsets inside the window
-(``doc/integrator/src/smu-sep.adoc:218-220``), so the address of that port
+(``doc/integrator/src/smu-sep.adoc:219-221``), so the address of that port
 access carries the issued window offset in its low 12 bits (the 4 KiB
 aperture). Besides the drawn offsets, every run issues a read and a write at
 the first word (offset 0x000), the last word (0xFFC) and one drawn interior
@@ -313,7 +358,7 @@ with bit 7 set, the second with bit 7 clear. CTRL-TRNG-RSP-DRIVE and
 CHK-TRNG-REPLY grade both reads as above. CTRL-TRNG-RDATA-B7 (bench control):
 the port R beat of the first read carries bit 7 at 1 and that of the second at
 0; a read with no single port R beat, or another bit pattern, fails the leaf.
-OBS-TRNG-RDATA (logged only): the port word and the initiator read data of each
+INFO-TRNG-RDATA (logged only): the port word and the initiator read data of each
 of the two reads. ``doc/integrator/src/smu-sep.adoc`` (External TRNG) states
 that SEP forwards every access and returns the response code of an errored
 read verbatim, but no text states that the read data of an OKAY read reaches
@@ -351,9 +396,19 @@ from env.sep_fabric_common import SEP_SOURCE_ID, lsu_attrs
 from env.sep_fabric_tap import start_taps, stop_taps
 from env.sep_fcov_gate import close_graded_window, open_graded_window, set_row_pass
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import axi_lane_strobe
 from sep_base_test import sep_base_test
-from sep_reg_meta import RegBlock, ot_reg_offsets, register_fields, sym
-from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
+from sep_reg_meta import AES, RegBlock, ot_reg_offsets, register_fields, sym
+from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, take_handshake
+from seq_lib.sep_drbg_adapter_port_seq import AW_VALID, W_VALID
+from seq_lib.sep_drbg_adapter_refusal_seq import (
+    DUT_LANES,
+    FWD_WRITE,
+    POST_RESP_CYCLES,
+    FwdWatch,
+    PortWatch,
+    _capture_w,
+)
 from seq_lib.sep_fabric_deadspace_seq import (
     AES_STATUS_ADDR,
     BURST_BEATS,
@@ -378,6 +433,9 @@ from seq_lib.sep_fabric_deadspace_seq import (
     SepCryptoIcBus,
     SepDeadspace,
     SepDeadspaceCfg,
+    alias_words,
+    byte_store_bits,
+    extent_step,
     in_crypto_region,
     lane,
     miss_lo,
@@ -395,7 +453,7 @@ _RESP_NAME = {
 }
 
 _TRNG_BASE = sym("TRNG_REG_MAP_BASE_ADDR")
-# Size of the TRNG aperture (4 KiB, doc/integrator/src/smu-sep.adoc:218); the
+# Size of the TRNG aperture (4 KiB, doc/integrator/src/smu-sep.adoc:219); the
 # port address carries the window offset in these low bits.
 _TRNG_SIZE = sym("TRNG_REG_MAP_SIZE")
 _TRNG_OFF_MASK = _TRNG_SIZE - 1
@@ -495,14 +553,38 @@ _CI_MISS_LEAD = 5
 # Windows past whose extent the narrow transfers go (crypto legs with a dead
 # span on their own leg).
 _CI_NARROW_DEAD = ("aes", "abr", "csrng", "edn", "entropy_src", "km_mailbox", "lifecycle")
+# Windows whose narrow read data past the extent is stated.
+_CI_NARROW_DATA = ("abr", "csrng", "edn")
+# Register that each window's directed byte write reaches when the decode drops
+# the upper offset bits: byte 0 holds a bit that a stored inverted byte changes.
+_CI_ALIAS_REG = {
+    name: (RegBlock(blk).addr(reg), reg)
+    for name, blk, reg in (
+        ("aes", "AES", "CTRL_AUX_REGWEN"),
+        ("abr", "ABR_INTR_BLOCK_RF", "ERROR_INTR_EN_R"),
+        ("csrng", "CSRNG", "INTR_ENABLE"),
+        ("edn", "EDN", "INTR_ENABLE"),
+        ("entropy_src", "ENTROPY_SOURCE", "INTR_ENABLE"),
+        ("km_mailbox", "KM_MAILBOX_SEP", "SEP_IRQ_ENABLE"),
+        ("lifecycle", "SEP_LIFECYCLE_CTRL", "DEMOTE_1"),
+    )
+}
+# The ABR row ends inside the power of two that holds its registers, so its dead
+# word differs from the register in offset bit 14.
+_CI_ALIAS_STEP = {"abr": 0x4000}
 # Crypto legs that take a narrow read of a live register.
 _CI_LIVE = ("otbn", "aes", "csrng", "edn", "entropy_src", "km_mailbox", "lifecycle", "abr")
 _CI_LIVE_EXTRA = ("HMAC_REG_MAP_BASE_ADDR", "KMAC_REG_MAP_BASE_ADDR")
+# Legs whose narrow live read has a stated code (sep_cpu_ctrl.rdl:413-415,
+# adams_bridge.adoc:112-113).
+_CI_LIVE_GRADED = ("otbn", "aes", "hmac", "kmac", "abr")
 # (AxSIZE, byte offset in the word) of each narrow transfer.
 _CI_NARROW_SHAPES = ((0, 1), (0, 3), (1, 2))
 # (AxSIZE, byte offset) of each sub-word write.
 _CI_WSTRB_SHAPES = ((0, 0), (0, 1), (0, 2), (0, 3), (1, 2))
 _CI_ATTR_SALT = 0x4349_4154
+# Separates the aliasing dead words from the other crypto-interconnect draws.
+_CI_ALIAS_SALT = 0x4349_414C
 _CI_WIDE_SALT = 0x4349_5744
 # One 8-byte aligned pair of read-write registers behind each 64-to-32
 # narrowing m_axi reaches: (label, address of the lower register).
@@ -532,8 +614,11 @@ _CI_RW = {
         ("km", "KM_MAILBOX_SEP", "SEP_IRQ_ENABLE"),
     )
 }
-# A write of 0 to ALERT_TEST raises no alert (every field is a write-1 test bit).
-_CI_AES_ALERT_TEST = sym("AES_ALERT_TEST_REG_ADDR")
+# The AES attribute target, writable while CTRL_AUX_REGWEN is 1. The register is
+# shadowed: two equal writes with no read between them change it (aes.hjson,
+# CTRL_AUX_SHADOWED).
+_CI_AES_AUX = (AES.addr("CTRL_AUX_SHADOWED"), AES.mask32("CTRL_AUX_SHADOWED"))
+_CI_AES_AUX_BIT = 1 << AES.field_lsb("CTRL_AUX_SHADOWED", "KEY_TOUCH_FORCES_RESEED")
 # The Reserved row between the OTBN window and AES: a word there reaches the
 # crypto interconnect's decode-error slave.
 _CI_HOLE = sym("OTBN_REG_MAP_BASE_ADDR") + sym("OTBN_REG_MAP_SIZE")
@@ -844,7 +929,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
             )
         else:
             self.logger.info(
-                "CHK-DEADSPACE-NO-ALIAS PASS: no allocated register moved across any "
+                "CHK-DEADSPACE-NO-ALIAS PASS: no compared register moved across any "
                 "probe; no read in the TRNG window returned a live value; other "
                 "windows graded on the stated word (CHK-DEADSPACE-REFUSE)"
             )
@@ -883,7 +968,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
             "write %s, as the memory map states with no external TRNG connected",
             len(adopter_probes),
             "/".join(_RESP_NAME[r] for r in trng_rd),
-            TRNG_UNOWNED_RDATA,
+            next(d for op, _a, _r, _ok, d in adopter_probes if op == "r"),
             "/".join(_RESP_NAME[r] for r in trng_wr),
         )
 
@@ -930,7 +1015,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
             "CHK-DEADSPACE-BURST PASS: in %d crypto-region window(s) no read-burst beat "
             "returned a live value, %d of %d write bursts issued answered DECERR and moved "
             "no armed register; a single beat at a burst address answered OKAY in %s. Write burst "
-            "with no armed register, BRESP graded only (OBS-DEADSPACE-BURST-UNARMED): %s. "
+            "with no armed register, BRESP graded only (INFO-DEADSPACE-BURST-UNARMED): %s. "
             "Not graded, outside the crypto region (memory_map.adoc, Single-Beat Register "
             "Access): %s",
             len(burst_graded),
@@ -988,7 +1073,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         read-write register. Returns the registers the burst arms first: the
         covered registers of a window with its own write-burst start.
 
-        Returns None, with an OBS-DEADSPACE-BURST-UNARMED line, when no beat is
+        Returns None, with an INFO-DEADSPACE-BURST-UNARMED line, when no beat is
         armed only because the snapshot shows the unit not idle and the unit
         ignores writes to the burst's registers in that state: no stored beat
         can show there, so only the BRESP of that burst is graded."""
@@ -1014,7 +1099,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         if place and not cover and any(b in ignored for b in beats):
             status = snap.get(AES_STATUS_ADDR)
             self.logger.info(
-                "OBS-DEADSPACE-BURST-UNARMED: %s; STATUS=%s shows the unit not idle, and it "
+                "INFO-DEADSPACE-BURST-UNARMED: %s; STATUS=%s shows the unit not idle, and it "
                 "ignores writes to %s (aes.hjson), so a stored beat cannot show and the "
                 "write burst grades its BRESP only",
                 line,
@@ -1243,15 +1328,15 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         return exp.resp, data
 
     def _ci_issue_ctl(self, ctl: str, what: str, results: list) -> None:
-        """Each m_axi request reached the pins with its requested size and attributes."""
+        """Each m_axi request reached the pins with its requested address, size and attributes."""
         fails = [f for r in results if (f := r.issue_fail())]
         for line in fails:
             self.logger.error("%s FAIL: CTRL-MISSING %s", ctl, line)
         if fails:
             raise AssertionError(f"{ctl} FAIL: {len(fails)} {what} request(s) off the pins")
         self.logger.info(
-            "%s PASS: %s %d request(s) carried the requested size and attributes on the "
-            "AW/AR handshake: %s",
+            "%s PASS: %s %d request(s) carried the requested address, size and attributes on "
+            "the AW/AR handshake: %s",
             ctl,
             what,
             len(results),
@@ -1323,8 +1408,10 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                 hold = rng.randrange(*CI_HELD_HOLD_RANGE)
                 w_lead = rng.randrange(*CI_W_LEAD_RANGE) if op == "w" else 0
                 results, reach = await bus.held(reqs, hold, w_lead)
+                w_lag = reach["w_lag"]
+                w_txt = f"w_lead={w_lead} first_w_lag={w_lag} " if op == "w" else ""
                 ctl = (
-                    f"{name} op={op} n={reach['n']} hold={hold} w_lead={w_lead} "
+                    f"{name} op={op} n={reach['n']} hold={hold} {w_txt}"
                     f"accepted_before_release={reach['accepted']} floor={CI_HELD_FLOOR} "
                     f"resp_waiting_clocks={reach['waited']} resp_taken_during_hold={reach['early']} "
                     f"resp_presented={int(reach['reached'])}"
@@ -1334,37 +1421,37 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                     and CI_HELD_FLOOR <= reach["accepted"] < reach["n"]
                     and reach["waited"] >= 1
                     and reach["early"] == 0
+                    and (op == "r" or (w_lag is not None and w_lag >= w_lead))
                 )
                 if not ok:
                     msg = (
                         f"CTRL-CI-HELD FAIL: CTRL-MISSING {ctl}; the requests did not queue "
-                        "behind a held ready with the request channel back-pressured"
+                        "behind a held ready with the request channel back-pressured, or the "
+                        "first W did not lag the first AW by the drawn clocks"
                     )
                     self.logger.error(msg)
                     raise AssertionError(msg)
                 self.logger.info("CTRL-CI-HELD PASS: %s", ctl)
                 fails = [f for r in results if (f := r.fail())]
-                if op == "w":
-                    # INTR_ENABLE is compared against the value the last held
-                    # write carried; every other watched register against
-                    # its snapshot.
-                    expect = dict(snaps[name])
-                    if ie_vals:
-                        expect[ie] = ie_vals[slots[-1]]
-                    fails += await dead.changed_registers(win, expect, f"m_axi held writes {name}")
+                # INTR_ENABLE is compared against the value the last held write
+                # carried; every other watched register against its snapshot.
+                expect = dict(snaps[name])
+                if ie_vals:
+                    expect[ie] = ie_vals[slots[-1]]
+                fails += await dead.changed_registers(win, expect, f"m_axi held {op} {name}")
                 self._ci_raise("CHK-CI-HELD", fails, f"{name} {op} finding(s)")
                 codes = sorted({r.resp for r in results})
                 self.logger.info(
                     "CHK-CI-HELD PASS: %s op=%s %d accesses (%d window) completed after the "
                     "release with codes %s; every miss access answered the memory-map code%s, "
-                    "every window access OKAY%s",
+                    "every window access OKAY%s, no live register moved",
                     name,
                     op,
                     len(results),
                     sum(1 for r in reqs if r.label.endswith("window")),
                     [_rname(c) for c in codes],
                     " and read word" if op == "r" else "",
-                    " with the written value" if op == "r" else ", no live register moved",
+                    " with the written value" if op == "r" else "",
                 )
             if ie is not None:
                 await dead._access(SepAxiOp.WRITE, ie, wdata=snaps[name][ie])
@@ -1398,8 +1485,11 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         )
         res, w_clk, aw_clk = await bus.w_first(req, lag)
         ctl = f"{req.fmt()} aw_lag={lag} first_wvalid={w_clk} first_awvalid={aw_clk}"
-        if w_clk is None or aw_clk is None or not w_clk < aw_clk:
-            msg = f"CTRL-CI-WFIRST FAIL: CTRL-MISSING {ctl}; W did not lead AW on the pins"
+        if w_clk is None or aw_clk is None or aw_clk - w_clk < lag:
+            msg = (
+                f"CTRL-CI-WFIRST FAIL: CTRL-MISSING {ctl}; the first W did not lead the "
+                "first AW by the drawn clocks on the pins"
+            )
             self.logger.error(msg)
             raise AssertionError(msg)
         self.logger.info("CTRL-CI-WFIRST PASS: %s", ctl)
@@ -1424,11 +1514,11 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
     async def _ci_narrow(
         self, bus: SepCryptoIcBus, cfg: SepDeadspaceCfg, dead: SepDeadspace, snaps: dict, rng
     ) -> None:
-        """CHK-CI-NARROW-DEAD / CHK-CI-NARROW-TRNG / OBS-CI-NARROW-LIVE."""
+        """CHK-CI-NARROW-DEAD, -DEAD-DATA, -TRNG and -LIVE."""
+        alias_rng = SepSeededRng(cfg.seed ^ _CI_ALIAS_SALT)
         for name in _CI_NARROW_DEAD + ("trng",):
             win = cfg.windows[name]
             chk = "CHK-CI-NARROW-TRNG" if win.adopter else "CHK-CI-NARROW-DEAD"
-            obs = "OBS-CI-NARROW-TRNG" if win.adopter else "OBS-CI-NARROW-DEAD"
             results = []
             cells = []
             for size, off in _CI_NARROW_SHAPES:
@@ -1444,17 +1534,27 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                     )
                     results.append(await bus.issue(req))
                     cells.append((cell, cell_data))
+            armed = ""
+            if name in _CI_ALIAS_REG:
+                req, armed = self._ci_alias_byte(win, snaps[name], alias_rng)
+                results.append(await bus.issue(req))
+                cells.append(self._ci_window_expect(win, req.addr, "w", 0))
             self._ci_issue_ctl("CTRL-CI-NARROW-ISSUE", name, results)
             for r, (cell, cell_data) in zip(results, cells, strict=True):
                 lanes = "-" if cell_data is None else f"0x{cell_data:0{2 * r.req.nbytes}x}"
+                if win.adopter:
+                    tag, note = "INFO-CI-NARROW-TRNG", "chk=CHK-CI-NARROW-TRNG for the code"
+                else:
+                    tag, note = "INFO-CI-NARROW-DEAD", "chk=CHK-CI-NARROW-DEAD for the code"
+                    if name in _CI_NARROW_DATA and r.req.op == "r" and cell == RESP_SLVERR:
+                        note += ", chk=CHK-CI-NARROW-DEAD-DATA for the read data"
                 self.logger.info(
-                    "%s LOG: %s; 32-bit map cell %s, read word lanes %s; open spec question: "
-                    "the code and read data of a byte or halfword access past the extent "
-                    "(doc/trm/src/memory_map.adoc:72-73 states a 32-bit access only)",
-                    obs,
+                    "%s LOG: %s; 32-bit map cell %s, read word lanes %s; %s",
+                    tag,
                     r.fmt(),
                     _rname(cell),
                     lanes,
+                    note,
                 )
             fails = [f for r in results if (f := r.fail())]
             fails += [
@@ -1467,22 +1567,34 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
             n_code = sum(1 for r in results if r.req.want_resp is not None)
             self.logger.info(
                 "%s PASS: %s %d narrow accesses past the extent were refused (%d answered the "
-                "stated code), no live register moved: %s",
+                "stated code), no live register moved%s: %s",
                 chk,
                 name,
                 len(results),
                 n_code,
+                f", {armed}" if armed else "",
                 "; ".join(r.fmt() for r in results),
             )
+            if name in _CI_NARROW_DATA:
+                self._ci_narrow_data(name, results, cells)
         # Narrow reads of live registers and of the HMAC message FIFO window.
-        # No specification states the answer to a byte or halfword access to a
-        # crypto register, so each is logged; every one must complete.
+        # Every one must complete; the _CI_LIVE_GRADED blocks must answer OKAY.
         targets = [(n, cfg.windows[n].watch[0]) for n in _CI_LIVE]
         targets += [(s.split("_REG_MAP")[0].lower(), sym(s)) for s in _CI_LIVE_EXTRA]
         live = []
         for name, reg in targets:
             for size, off in _CI_NARROW_SHAPES:
-                req = CiReq("r", reg + off, size, 0, rng.randrange(CI_ID_SPACE), label=name)
+                req = CiReq(
+                    "r",
+                    reg + off,
+                    size,
+                    axi_id=rng.randrange(CI_ID_SPACE),
+                    want_resp=RESP_OKAY if name in _CI_LIVE_GRADED else None,
+                    want_data=lane(snaps[name][reg], reg + off, 1 << size)
+                    if name == "abr"
+                    else None,
+                    label=name,
+                )
                 live.append(await bus.issue(req))
         fifo = sym("HMAC_MSG_FIFO_MEM_BASE_ADDR")
         req = CiReq(
@@ -1493,8 +1605,12 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
             label="hmac-msg-fifo",
         )
         live.append(await bus.issue(req))
+        self._ci_issue_ctl("CTRL-CI-NARROW-ISSUE", "live", live)
         for r in live:
-            self.logger.info("OBS-CI-NARROW-LIVE LOG: %s", r.fmt())
+            chk = {"csrng": "CHK-REFUSE-DUT-READ", "edn": "CHK-REFUSE-DUT-READ"}.get(r.req.label)
+            if r.req.label in _CI_LIVE_GRADED:
+                chk = "CHK-CI-NARROW-LIVE"
+            self.logger.info("INFO-CI-NARROW-LIVE LOG: %s%s", r.fmt(), f" chk={chk}" if chk else "")
         stuck = [r.fmt() for r in live if r.timed_out]
         self._grade(
             not stuck,
@@ -1502,6 +1618,68 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
             f"{len(live)} narrow live-register and message-FIFO reads, {len(stuck)} without a "
             f"response: {'; '.join(stuck) or 'none'}",
             False,
+        )
+        rows = [r for r in live if r.req.label in _CI_LIVE_GRADED]
+        bad = [f for r in rows if (f := r.fail())]
+        n_want = len(_CI_LIVE_GRADED) * len(_CI_NARROW_SHAPES)
+        self._grade(
+            len(rows) == n_want and not bad,
+            "CHK-CI-NARROW-LIVE",
+            f"{len(rows)}/{n_want} narrow reads inside a register of {', '.join(_CI_LIVE_GRADED)} "
+            f"expected OKAY, and from ABR the addressed register bytes; mismatches: "
+            f"{'; '.join(bad) or 'none'}; {'; '.join(r.fmt() for r in rows)}",
+            False,
+        )
+
+    def _ci_alias_byte(self, win, snap: dict[int, int], rng: SepSeededRng) -> tuple[CiReq, str]:
+        """Byte write to lane 0 of a dead word that aliases ``_CI_ALIAS_REG``.
+
+        The byte is the held one inverted, so a refused write that still stores
+        its strobed lane moves the register. Returns the request and the
+        register text of the log lines.
+        """
+        reg, reg_name = _CI_ALIAS_REG[win.name]
+        held = snap.get(reg)
+        bits = 0 if held is None or reg in win.hw_updating else byte_store_bits(reg, held)
+        text = (
+            f"lane-0 write aliases {reg_name} +0x{reg - win.base:x} held={_h32(held)} "
+            f"store_bits=0x{bits:02x}"
+        )
+        if not bits:
+            msg = f"CTRL-CI-NARROW-ISSUE FAIL: CTRL-MISSING {win.name} {text}"
+            self.logger.error(msg)
+            raise AssertionError(msg)
+        self.logger.info("CTRL-CI-NARROW-ISSUE PASS: %s %s", win.name, text)
+        words = alias_words(win, reg, _CI_ALIAS_STEP.get(win.name, extent_step(win)))
+        addr = words[rng.randrange(len(words))]
+        cell, _data = self._ci_window_expect(win, addr, "w", 0)
+        want = cell if cell == RESP_SLVERR else None
+        axi_id = rng.randrange(CI_ID_SPACE)
+        return CiReq("w", addr, 0, ~held & 0xFF, axi_id, want, None, win.name), text
+
+    def _ci_narrow_data(self, name: str, results: list, cells: list) -> None:
+        """CHK-CI-NARROW-DEAD-DATA on the reads of window ``name`` with an SLVERR cell."""
+        rows = [
+            (r, want)
+            for r, (cell, want) in zip(results, cells, strict=True)
+            if r.req.op == "r" and cell == RESP_SLVERR
+        ]
+        if name != "abr":
+            assert len(rows) == len(_CI_NARROW_SHAPES), (
+                f"CTRL-MISSING CI-NARROW-DEAD-DATA: {name} graded {len(rows)} read(s), "
+                f"expected {len(_CI_NARROW_SHAPES)}"
+            )
+        elif not rows:
+            self.logger.info("INFO-CI-NARROW-DEAD: abr read data graded=0, no word in the ABR page")
+            return
+        text = [
+            f"{r.fmt()} expected 0x{want:0{2 * r.req.nbytes}x} (0xBADCAB1E lanes)"
+            for r, want in rows
+        ]
+        fails = [t for t, (r, want) in zip(text, rows, strict=True) if r.data != want]
+        self._ci_raise("CHK-CI-NARROW-DEAD-DATA", fails, f"{name} narrow read(s) with wrong data")
+        self.logger.info(
+            "CHK-CI-NARROW-DEAD-DATA PASS: %s graded=%d %s", name, len(rows), "; ".join(text)
         )
 
     async def _ci_wstrb(
@@ -1522,6 +1700,37 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                 raise AssertionError(msg)
             self.logger.info("CTRL-CI-WSTRB seen: %s primed 0x%08x before %s", name, primed, shape)
 
+        async def watched_write(name: str, req: CiReq) -> tuple:
+            """One write with the adapter probes sampled on each cycle of the access."""
+            lane_probe = next(d for d in DUT_LANES if d.name == name)
+            fwd = FwdWatch(lane_probe.fwd_signal).start()
+            port = PortWatch(lane_probe.port_signal).start()
+            w_task = cocotb.start_soon(_capture_w("m_axi"))
+            res = await bus.issue(req)
+            fwd = await fwd.stop()
+            port = port.halt()
+            wstrb = take_handshake(w_task)
+            self._ci_issue_ctl("CTRL-CI-WSTRB", req.label, [res])
+            want = axi_lane_strobe(req.addr, req.nbytes)
+            line = (
+                f"{req.fmt()} m_axi WSTRB={wstrb if wstrb is None else hex(wstrb)} "
+                f"expected 0x{want:02x}; drbg_{name}_axil_chan_o {port.describe()}, expected AW "
+                f"and W; drbg_{name}_fwd_o {fwd.describe()}"
+            )
+            # The watches sample POST_RESP_CYCLES after the response, so a larger count
+            # shows samples during the access.
+            if (
+                wstrb != want
+                or port.bits & (AW_VALID | W_VALID) != AW_VALID | W_VALID
+                or port.unknown
+                or min(fwd.cycles, port.cycles) <= POST_RESP_CYCLES
+            ):
+                msg = f"CTRL-CI-WSTRB FAIL: CTRL-MISSING {line}"
+                self.logger.error(msg)
+                raise AssertionError(msg)
+            self.logger.info("CTRL-CI-WSTRB seen: %s", line)
+            return res, fwd
+
         for name, ip in _CI_INTR_ENABLE.items():
             addr = cfg.windows[name].base + dict(ot_reg_offsets(ip))["INTR_ENABLE"]
             mask = word_rw_mask(addr)
@@ -1531,7 +1740,9 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                 self.logger.error(msg)
                 raise AssertionError(msg)
             await prime(name, addr, mask, "the full-lane write")
-            res = await bus.issue(CiReq("w", addr, 2, 0, 0, None, None, f"{name}-intr-enable-full"))
+            res, fwd = await watched_write(
+                name, CiReq("w", addr, 2, 0, 0, None, None, f"{name}-intr-enable-full")
+            )
             rresp, got, rto = await dead._access(SepAxiOp.READ, addr)
             self._grade(
                 not res.timed_out
@@ -1540,20 +1751,29 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                 and rresp == RESP_OKAY
                 and got & mask == 0,
                 "CHK-CI-WSTRB-FULL",
-                f"{res.fmt()} WSTRB 0x{0xF0 if addr & 4 else 0x0F:02x} expected OKAY; "
+                f"{res.fmt()} requested WSTRB 0x{0xF0 if addr & 4 else 0x0F:02x} expected OKAY; "
                 f"read-back 0x{got:08x} resp={rresp}: read-write bits 0x{got & mask:08x} "
                 "expected 0x00000000",
                 False,
             )
+            live = (
+                f"{name} full-lane write drbg_{name}_fwd_o {fwd.describe()}, "
+                f"expected 0b{FWD_WRITE:02b}, 0 X/Z"
+            )
+            if fwd.bits != FWD_WRITE or fwd.unknown:
+                msg = f"CTRL-CI-WSTRB FAIL: CTRL-MISSING {live}"
+                self.logger.error(msg)
+                raise AssertionError(msg)
+            self.logger.info("CTRL-CI-WSTRB seen: %s", live)
             for size, off in _CI_WSTRB_SHAPES:
                 await prime(name, addr, mask, f"size={size} off={off}")
                 strobed = ((1 << (8 << size)) - 1) << (8 * off)
-                res = await bus.issue(
-                    CiReq("w", addr + off, size, 0, 0, None, None, f"{name}-intr-enable")
+                res, fwd = await watched_write(
+                    name, CiReq("w", addr + off, size, 0, 0, None, None, f"{name}-intr-enable")
                 )
                 rresp, got, rto = await dead._access(SepAxiOp.READ, addr)
                 self.logger.info(
-                    "OBS-CI-WSTRB LOG: %s strobed lanes read 0x%08x",
+                    "INFO-CI-WSTRB LOG: %s strobed lanes read 0x%08x chk=CHK-CI-WSTRB",
                     res.fmt(),
                     got & strobed,
                 )
@@ -1562,9 +1782,12 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                     and res.resp == RESP_SLVERR
                     and not rto
                     and rresp == RESP_OKAY
-                    and got & mask == mask,
+                    and got & mask == mask
+                    and fwd.bits == 0
+                    and fwd.unknown == 0,
                     "CHK-CI-WSTRB",
-                    f"{res.fmt()} expected SLVERR; read-back 0x{got:08x} resp={rresp}: "
+                    f"{res.fmt()} expected SLVERR; drbg_{name}_fwd_o {fwd.describe()} "
+                    f"expected 0b00, 0 X/Z; read-back 0x{got:08x} resp={rresp}: "
                     f"read-write bits 0x{got & mask:08x} expected 0x{mask:08x}",
                     False,
                 )
@@ -1601,9 +1824,11 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
     async def _ci_lsu_id(self, cfg: SepDeadspaceCfg, dead: SepDeadspace, snaps: dict) -> None:
         """CHK-CI-ID: LSU accesses on every 3-bit AxID, in a seeded order, to three crypto ports.
 
-        The decode-error slave (a Reserved-row word after OTBN), the lifecycle
-        controller (a word of its dead span) and the KM mailbox
-        (``SEP_IRQ_ENABLE``) each take a write and a read per ID. Each answer
+        A Reserved-row word after OTBN (the decode-error slave), a word of the
+        lifecycle dead span, a past-extent word of the lifecycle row that aliases
+        ``DEMOTE_1`` and the KM mailbox ``SEP_IRQ_ENABLE`` each take a write and
+        a read per ID. The dead writes carry all ones, which sets a lifecycle
+        write-1-to-set bit when a refused write still stores. Each answer
         carries the issued ID (IHI 0022 A5.2: RID and BID match the ARID and
         AWID of the transaction), the memory-map code and word of the cell, and
         for the KM mailbox OKAY with the value just written.
@@ -1616,6 +1841,8 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         life = cfg.windows["lifecycle"]
         hole = _CI_HOLE + 4 * rng.randrange(_CI_HOLE_WORDS)
         dword = 4 * rng.randrange(miss_lo(life) // 4, life.dead_hi // 4)
+        words = alias_words(life, _CI_ALIAS_REG["lifecycle"][0], extent_step(life))
+        alias = words[SepSeededRng(cfg.seed ^ _CI_ALIAS_SALT ^ 0x4944).randrange(len(words))]
         km, km_mask = _CI_RW["km"]
         code, km_snap, _rid = await self._ci_lsu("r", km, 0, 0, RESP_OKAY)
         if code != RESP_OKAY:
@@ -1630,10 +1857,10 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                 v = rng.getrandbits(32) & km_mask
             prev = v
             plan = []
-            for name, addr in (("hole", hole), ("lifecycle", dword)):
+            for name, addr in (("hole", hole), ("lifecycle", dword), ("lifecycle-alias", alias)):
                 for op in ("w", "r"):
                     cell = expected_unbacked(addr, op)
-                    plan.append((name, op, addr, cell.resp, cell.rdata, 0))
+                    plan.append((name, op, addr, cell.resp, cell.rdata, WRITE_PATTERNS[0]))
             plan += [("km", "w", km, RESP_OKAY, None, v), ("km", "r", km, RESP_OKAY, v, 0)]
             for name, op, addr, want, want_rd, wdata in plan:
                 code, rd, rid = await self._ci_lsu(op, addr, wdata, axi_id, want)
@@ -1641,7 +1868,11 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                 line = (
                     f"{name} {op} 0x{addr:08x} id={axi_id} resp_id={rid} resp={_rname(code)} "
                     f"expected {_rname(want)}"
-                    + ("" if op == "w" else f" rdata={_h32(rd)} expected {_h32(want_rd)}")
+                    + (
+                        f" wdata={_h32(wdata)}"
+                        if op == "w"
+                        else f" rdata={_h32(rd)} expected {_h32(want_rd)}"
+                    )
                 )
                 lines.append(line)
                 if rid != axi_id or code != want or (op == "r" and got != want_rd):
@@ -1651,7 +1882,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         self._ci_raise("CHK-CI-ID", fails, "ID finding(s)")
         self.logger.info(
             "CHK-CI-ID PASS: %d LSU accesses on IDs %s answered on the issued ID with the "
-            "memory-map cell or the written value: %s",
+            "memory-map cell or the written value, no lifecycle register moved: %s",
             len(lines),
             ids,
             "; ".join(lines),
@@ -1683,8 +1914,9 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
             ({k: (~x) & (1 if k == "lock" else 0xF) for k, x in v.items()}, prot_v ^ 0b101),
             ({k: 0 for k in v}, 0b010),
         )
+        regs = {**_CI_RW, "aes": _CI_AES_AUX}
         snap = {}
-        for name, (addr, _mask) in _CI_RW.items():
+        for name, (addr, _mask) in regs.items():
             r = await bus.issue(CiReq("r", addr, 2, label=f"{name}-snap"))
             if r.timed_out or r.resp != RESP_OKAY:
                 self._ci_raise("CHK-CI-ATTR", [f"snapshot {r.fmt()}"], "snapshot finding(s)")
@@ -1693,8 +1925,8 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         tw = trng.base
         t_wresp, _ = self._ci_window_expect(trng, tw, "w", 2)
         t_rresp, t_rdata = self._ci_window_expect(trng, tw, "r", 2)
-        last = {n: snap[n] & m for n, (_a, m) in _CI_RW.items()}
-        results, fails = [], []
+        last = {n: snap[n] & m for n, (_a, m) in regs.items()}
+        results, fails, landed = [], [], []
         for attrs, prot in steps:
             kw = {"prot": prot, "attrs": dict(attrs)}
             reqs = []
@@ -1704,7 +1936,11 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                     w = rng.getrandbits(32) & mask
                 last[name] = w
                 reqs.append(CiReq("w", addr, 2, w, 0, RESP_OKAY, label=name, **kw))
-            reqs.append(CiReq("w", _CI_AES_ALERT_TEST, 2, 0, 0, RESP_OKAY, label="aes", **kw))
+            last["aes"] ^= _CI_AES_AUX_BIT
+            reqs += [
+                CiReq("w", _CI_AES_AUX[0], 2, last["aes"], 0, RESP_OKAY, label=label, **kw)
+                for label in ("aes-first", "aes")
+            ]
             reqs.append(CiReq("w", tw, 2, 0, 0, t_wresp, label="trng", **kw))
             for name in _CI_ATTR_READS:
                 addr, mask = _CI_RW[name]
@@ -1720,9 +1956,10 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                         bad = (
                             f"{res.fmt()} expected 0x{last[req.label]:08x} under mask 0x{mask:08x}"
                         )
-                if not bad and req.op == "w" and req.label in _CI_RW:
+                if not bad and req.op == "w" and req.label in regs:
                     chk = await bus.issue(CiReq("r", req.addr, 2, label=f"{req.label}-landed"))
-                    mask = _CI_RW[req.label][1]
+                    mask = regs[req.label][1]
+                    landed.append(f"{req.label}={_h32(chk.data)}")
                     if (
                         chk.timed_out
                         or chk.resp != RESP_OKAY
@@ -1731,15 +1968,17 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                         bad = f"{res.fmt()} did not land: readback {chk.fmt()}"
                 if bad:
                     fails.append(bad)
-        for name, (addr, _mask) in _CI_RW.items():
+        for name, addr in [(n, a) for n, (a, _m) in regs.items()] + [("aes", _CI_AES_AUX[0])]:
             await bus.issue(CiReq("w", addr, 2, snap[name], 0, label=f"{name}-restore"))
         self._ci_issue_ctl("CTRL-CI-ATTR-ISSUE", "attribute-step", results)
         self._ci_raise("CHK-CI-ATTR", fails, "attribute finding(s)")
         self.logger.info(
             "CHK-CI-ATTR PASS: %d m_axi accesses in three attribute steps (drawn, inverse, "
-            "zero) answered OKAY (DECERR in TRNG), never EXOKAY, every write landed and every "
-            "read returned the last written value: %s",
+            "zero) answered OKAY (DECERR in TRNG), never EXOKAY, every register write landed "
+            "(AES as an equal pair; read back %s) and every register read returned the last "
+            "written value: %s",
             len(results),
+            " ".join(landed),
             "; ".join(r.fmt() for r in results),
         )
 
@@ -1757,8 +1996,10 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         rng = SepSeededRng(cfg.seed ^ _CI_WIDE_SALT)
         kw = {"prot": _CI_WIDE_PROT, "attrs": {"cache": 0}}
         results = []
+        n_reads = n_loads = 0
 
         async def lsu_read(addr: int, what: str) -> int:
+            nonlocal n_reads
             resp, data, timed_out = await dead._access(SepAxiOp.READ, addr)
             if timed_out or resp != RESP_OKAY:
                 msg = (
@@ -1767,6 +2008,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                 )
                 self.logger.error(msg)
                 raise AssertionError(msg)
+            n_reads += 1
             return data
 
         for label, lo in _CI_WIDE_PAIRS:
@@ -1797,30 +2039,45 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                 f"hi=0x{words[1]:08x}",
                 False,
             )
-            loaded = self._ci_wide_words(rng, masks, words)
-            for k in (0, 1):
-                await dead._access(SepAxiOp.WRITE, lo + 4 * k, wdata=loaded[k])
-            check = [await lsu_read(lo + 4 * k, f"{label} loaded") & masks[k] for k in (0, 1)]
-            if check != list(loaded):
-                msg = (
-                    f"CTRL-CI-WIDE-LSU FAIL: CTRL-MISSING {label} LSU load read "
-                    f"0x{check[0]:08x}/0x{check[1]:08x}, wrote 0x{loaded[0]:08x}/0x{loaded[1]:08x}"
+            # Each register changes between the two reads, so each half is nonzero in
+            # at least one of them, a one-bit register included.
+            prev = words
+            for _ in range(2):
+                loaded = self._ci_wide_words(rng, masks, prev)
+                for k in (0, 1):
+                    await dead._access(SepAxiOp.WRITE, lo + 4 * k, wdata=loaded[k])
+                check = [await lsu_read(lo + 4 * k, f"{label} loaded") & masks[k] for k in (0, 1)]
+                if check != list(loaded):
+                    msg = (
+                        f"CTRL-CI-WIDE-LSU FAIL: CTRL-MISSING {label} LSU load read "
+                        f"0x{check[0]:08x}/0x{check[1]:08x}, wrote 0x{loaded[0]:08x}/0x{loaded[1]:08x}"
+                    )
+                    self.logger.error(msg)
+                    raise AssertionError(msg)
+                n_loads += len(check)
+                res = await bus.issue(
+                    CiReq("r", lo, 3, 0, 0, RESP_OKAY, None, f"{label}-wide-r", **kw)
                 )
-                self.logger.error(msg)
-                raise AssertionError(msg)
-            res = await bus.issue(CiReq("r", lo, 3, 0, 0, RESP_OKAY, None, f"{label}-wide-r", **kw))
-            results.append(res)
-            data = 0 if res.data is None else res.data
-            halves = [data & masks[0], (data >> 32) & masks[1]]
-            self._grade(
-                not res.fail() and halves == list(loaded),
-                "CHK-CI-WIDE-NONMOD",
-                f"{res.fmt()} halves under masks lo=0x{halves[0]:08x} hi=0x{halves[1]:08x}, "
-                f"expected OKAY and lo=0x{loaded[0]:08x} hi=0x{loaded[1]:08x} (LSU-loaded)",
-                False,
-            )
+                results.append(res)
+                data = 0 if res.data is None else res.data
+                halves = [data & masks[0], (data >> 32) & masks[1]]
+                self._grade(
+                    not res.fail() and halves == list(loaded),
+                    "CHK-CI-WIDE-NONMOD",
+                    f"{res.fmt()} halves under masks lo=0x{halves[0]:08x} hi=0x{halves[1]:08x}, "
+                    f"expected OKAY and lo=0x{loaded[0]:08x} hi=0x{loaded[1]:08x} (LSU-loaded)",
+                    False,
+                )
+                prev = loaded
             for k in (0, 1):
                 await dead._access(SepAxiOp.WRITE, lo + 4 * k, wdata=held[k])
+        self.logger.info(
+            "CTRL-CI-WIDE-LSU PASS: %d register pair(s): %d LSU reads answered OKAY, %d LSU loads "
+            "read back as written, every pair admitted two distinguishable drawn words",
+            len(_CI_WIDE_PAIRS),
+            n_reads,
+            n_loads,
+        )
         self._ci_issue_ctl("CTRL-CI-WIDE-ISSUE", "64-bit AxCACHE 0", results)
 
     @staticmethod
@@ -1900,10 +2157,10 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
     ) -> dict:
         """One access to the TRNG window; returns the initiator and port record.
 
-        ``lsu_shape`` gives a single-beat access the attributes of a VeeR EL2 LSU
-        side-effect access: AxPROT 0b001, SEP's source ID, AxCACHE 0, AxREGION
-        addr[31:28], AxQOS 0, AxLOCK 0
-        (vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_bus_buffer.sv).
+        ``lsu_shape`` gives a single-beat access the attributes of a CPU LSU access
+        to an ``mrac`` side-effect region: AxPROT 0b001, SEP's source ID in AxUSER,
+        AxCACHE 0 and AxREGION addr[31:28] (hw/sys/sep/doc/cpu.adoc:48-49, 78-91,
+        123-127). AxQOS 0 and AxLOCK 0 are bench shaping (``lsu_attrs``).
 
         The port record of a burst stays open until the next access is issued,
         which closes it (``sealed``) before its own mark; the record of a
@@ -2080,8 +2337,8 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         if c["resp"] != rep.resp:
             return [
                 f"{tag} driven={_rname(c['codes'][0])} port={_rname(rep.resp)} "
-                f"init={_rname(c['resp'])}; smu-sep.adoc: the initiator receives the "
-                "endpoint code verbatim"
+                f"init={_rname(c['resp'])}; smu-sep.adoc, port_table.adoc: the "
+                "initiator receives the endpoint code"
             ]
         self.logger.info(
             "CHK-TRNG-REPLY PASS: %s driven=%s port=%s init=%s port_off=0x%03x issued_off=0x%03x "
@@ -2412,7 +2669,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         self._trng_raise("CHK-TRNG-REPLY", reply_fails, "read-data read finding(s)")
         for c, d in zip(reads, port_d):
             self.logger.info(
-                "OBS-TRNG-RDATA: %s port_rdata=0x%08x init_rdata=0x%016x (no text states "
+                "INFO-TRNG-RDATA: %s port_rdata=0x%08x init_rdata=0x%016x (no text states "
                 "that OKAY read data reaches the initiator unchanged; not graded)",
                 self._trng_tag(c),
                 d,
@@ -2428,6 +2685,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         if specs[-1].get("beats", 1) > 1:
             raise ValueError("the last access of the graded window must not be a burst")
         port_codes: dict[str, set[int]] = {"r": set(), "w": set()}
+        n_single = 0
         open_graded_window(TEST, self.logger)
         # A burst is graded once the next access has been issued, which closes
         # its port record; its held sample waits for that grade.
@@ -2450,6 +2708,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                         chk, fails = "CHK-TRNG-SPLIT-WR", self._chk_split(h)
                     else:
                         chk, fails = "CHK-TRNG-REPLY", self._chk_reply(h, port_codes)
+                        n_single += 1
                 if fails:
                     close_graded_window(self.logger)
                     set_row_pass(ROW_PASS_DROP, self.logger)
@@ -2462,7 +2721,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
             self._trng_raise("CHK-TRNG-REPLY", cover, "finding(s) in the graded window")
         close_graded_window(self.logger)
         self.logger.info(
-            "CHK-TRNG-REPLY PASS: %d access(es) repeated in the graded window, each graded "
-            "as it completed",
-            len(specs),
+            "CHK-TRNG-REPLY PASS: %d single-beat (AxSIZE 2) access(es) repeated in the graded "
+            "window, each graded as it completed",
+            n_single,
         )

@@ -3084,6 +3084,54 @@ args = [
   "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/default_sep_efuse_shadow_reg.preload",
 ]
 
+# TEST_DEV image, SYS_DIS CHIPLET_DBG set: stap_smc and stap_sep closed, so the subsystem, external
+# and SEP IC_RESET overrides do not act.
+[[tests]]
+name = "smu_ic_reset_gate_chiplet_dbg_test"
+module = "smu_ic_reset_gate_test"
+target = "compile_smu_chiplet"
+firmware = { name = "elaboration", mode = "elaboration" }
+seed = 1
+reseed = 1
+timeout_sec = 1800
+tags = ["dtp", "ic_reset", "sep", "real_rtl", "reset", "lifecycle"]
+run_modes = ["sep_rtl"]
+args = [
+  "+smc_efuse_hex=smc_efuse_default.hex",
+  "+sep_efuse_hex=sep_efuse_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
+  "+sep_itcm_hex=sep_itcm_default.hex",
+  "+sep_dtcm_hex=sep_dtcm_default.hex",
+  # +skip_fuse_sense: the per-test +sep_shadow_reg_preload image is the declared stimulus.
+  "+skip_fuse_sense",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev_sys_dis_chiplet_dbg.preload",
+]
+
+# TEST_DEV image, SIP_DIS SEP_DBG set: only stap_sep closed, so the subsystem and external IC_RESET
+# overrides act and the SEP overrides do not.
+[[tests]]
+name = "smu_ic_reset_gate_sep_dbg_test"
+module = "smu_ic_reset_gate_test"
+target = "compile_smu_chiplet"
+firmware = { name = "elaboration", mode = "elaboration" }
+seed = 1
+reseed = 1
+timeout_sec = 1800
+tags = ["dtp", "ic_reset", "sep", "real_rtl", "reset", "lifecycle"]
+run_modes = ["sep_rtl"]
+args = [
+  "+smc_efuse_hex=smc_efuse_default.hex",
+  "+sep_efuse_hex=sep_efuse_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
+  "+sep_itcm_hex=sep_itcm_default.hex",
+  "+sep_dtcm_hex=sep_dtcm_default.hex",
+  # +skip_fuse_sense: the per-test +sep_shadow_reg_preload image is the declared stimulus.
+  "+skip_fuse_sense",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev_sip_dis_sep_dbg.preload",
+]
+
 [[tests]]
 name = "smu_jtag2axi_vs_smn_same_csr_race_test"
 module = "smu_jtag2axi_vs_smn_same_csr_race_test"
@@ -4190,6 +4238,8 @@ tests = [
   "smu_efuse_command_test",
   "smu_dtp_smc_stap_smoke_test",
   "smu_ic_reset_dual_domain_illegal_test",
+  "smu_ic_reset_gate_chiplet_dbg_test",
+  "smu_ic_reset_gate_sep_dbg_test",
   "smu_ic_reset_smc_multi_domain_test",
   "smu_jtag2axi_vs_smn_same_csr_race_test",
   "smu_jtag_chain_enhanced_test",
@@ -4264,6 +4314,8 @@ tests = [
   "smu_fabric_reg_bar_wr_test",
   "smu_i3c_mem_port_connectivity_test",
   "smu_ic_reset_dual_domain_illegal_test",
+  "smu_ic_reset_gate_chiplet_dbg_test",
+  "smu_ic_reset_gate_sep_dbg_test",
   "smu_ic_reset_smc_multi_domain_test",
   "smu_ic_reset_ss_domain_matrix_test",
   "smu_jtag2axi_vs_smn_same_csr_race_test",
@@ -4401,7 +4453,7 @@ tests = [
   "smu_lc_disable_vector_matrix_prod_sip_sys_test",
   "smu_lc_disable_vector_matrix_prod_all_test",
 ]
-expected_count = 174
+expected_count = 176
 
 # The VCS run of record of the AXI protocol checkers in tb_wrapper_top.sv: the
 # leaves that drive the checked links, all but one of which name a checker with a
@@ -4504,6 +4556,8 @@ tests = [
   "smu_fabric_reg_bar_wr_test",
   "smu_i3c_mem_port_connectivity_test",
   "smu_ic_reset_dual_domain_illegal_test",
+  "smu_ic_reset_gate_chiplet_dbg_test",
+  "smu_ic_reset_gate_sep_dbg_test",
   "smu_ic_reset_smc_multi_domain_test",
   "smu_ic_reset_ss_domain_matrix_test",
   "smu_jtag2axi_vs_smn_same_csr_race_test",
@@ -4658,7 +4712,7 @@ tests = [
   "smu_axi_sep_lsu_initiator_stall_test",
   "smu_axi_sep_reset_in_flight_test",
 ]
-expected_count = 223
+expected_count = 225
 
 # Real SEP DV firmware as one group, so the firmware-driven leaves can be run
 # on their own. Every leaf here is also in `all`.

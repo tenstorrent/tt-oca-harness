@@ -18364,6 +18364,11 @@ draws nothing from the seed.
 *Test Coverage*:
 
 * JTAG override forces stall low while pad 57 is held (clears sticky).
+* Before the release, the override takes over the pad-57 stall with ovrd and val=1 set as one
+  Update-DR sets them, with one `clk_smc_i` rising edge between the ovrd and the val change.
+  Then ovrd and val clear as a Test-Logic-Reset or TRST clears them, with one `clk_smc_i` rising
+  edge between the val and the ovrd change. Then the override takes over again with val=1 and,
+  16 cycles later, ovrd. Boot stall holds through each step.
 
 *Test Procedure*:
 
@@ -18379,11 +18384,14 @@ Drive `smc_jtag_boot_stall_sanity_test_seq`. Each checker below is a named compa
 |`CHK-JTAG-BOOT-STALL-HOLD` |Named compare in `smc_jtag_boot_stall_sanity_test_seq.py`; the run fails if it mismatches
 |`CHK-JTAG-BOOT-STALL-LOCK` |Named compare in `smc_jtag_boot_stall_sanity_test_seq.py`; the run fails if it mismatches
 |`CHK-JTAG-BOOT-STALL-OVRD` |Named compare in `smc_jtag_boot_stall_sanity_test_seq.py`; the run fails if it mismatches
+|`CHK-JTAG-BOOT-STALL-TAKEOVER` |`tb_boot_stall_combined_o` reads 1 on each of 16 `clk_smc_i` edges after val=1 and then ovrd=1, with pad 57 held
+|`CHK-JTAG-BOOT-STALL-TAKEOVER-OVRD-FIRST` |`tb_boot_stall_combined_o` reads 1 on each of 16 `clk_smc_i` edges after ovrd sets half a cycle before a rising edge and val 1 ps after it, with pad 57 held
+|`CHK-JTAG-BOOT-STALL-TAP-RESET` |`tb_boot_stall_combined_o` reads 1 on each of 16 `clk_smc_i` edges after val clears half a cycle before a rising edge and ovrd 1 ps after it, with pad 57 held
 |`CHK-JTAG-BOOT-STALL-WARM` |Named compare in `smc_jtag_boot_stall_sanity_test_seq.py`; the run fails if it mismatches
 |===
 
 
-*Pass Criteria*: `CHK-JTAG-BOOT-STALL-BASIC`, `CHK-JTAG-BOOT-STALL-HOLD`, `CHK-JTAG-BOOT-STALL-LOCK`, `CHK-JTAG-BOOT-STALL-OVRD`, `CHK-JTAG-BOOT-STALL-WARM` hold after their compares. Enrolled in: `all`, `hosted`, `reset`.
+*Pass Criteria*: `CHK-JTAG-BOOT-STALL-BASIC`, `CHK-JTAG-BOOT-STALL-HOLD`, `CHK-JTAG-BOOT-STALL-LOCK`, `CHK-JTAG-BOOT-STALL-OVRD`, `CHK-JTAG-BOOT-STALL-TAKEOVER`, `CHK-JTAG-BOOT-STALL-TAKEOVER-OVRD-FIRST`, `CHK-JTAG-BOOT-STALL-TAP-RESET`, `CHK-JTAG-BOOT-STALL-WARM` hold after their compares. Enrolled in: `all`, `hosted`, `reset`.
 
 *Scope limit*: None stated.
 
@@ -26170,7 +26178,7 @@ draws nothing from the seed.
 *Test Procedure*:
 
 The four cores are released into `ecc_load_loop`, a scratchpad image whose loop stores to
-and loads a scratchpad word in a cache line of the core's own, reads the core's BEU
+one word and loads the next in a cache line of the core's own, reads the core's BEU
 `ACCRUED_ENABLE`, `CAUSE` and `PHYS_ADDR` and publishes them with a loop count in CPU_CTRL
 `SCRATCH[4 + core]` and `SCRATCH[8 + core]`, which SEP_IN reads (`REGION_SIZE` is fixed at 16 MiB,
 so SEP_IN cannot reach a BEU). While `SCRATCH[12]` is nonzero the loop clears `ACCRUED_ENABLE` and
@@ -26253,7 +26261,7 @@ draws nothing from the seed.
 *Test Procedure*:
 
 The four cores are released into `ecc_load_loop`, a scratchpad image whose loop stores to
-and loads a scratchpad word in a cache line of the core's own, reads the core's BEU
+one word and loads the next in a cache line of the core's own, reads the core's BEU
 `ACCRUED_ENABLE`, `CAUSE` and `PHYS_ADDR` and publishes them with a loop count in CPU_CTRL
 `SCRATCH[4 + core]` and `SCRATCH[8 + core]`, which SEP_IN reads (`REGION_SIZE` is fixed at 16 MiB,
 so SEP_IN cannot reach a BEU). While `SCRATCH[12]` is nonzero the loop clears `ACCRUED_ENABLE` and
@@ -26360,7 +26368,7 @@ draws nothing from the seed.
 
 [arabic]
 . With the cores held, write 1 to CPU_CTRL `SCRATCH[13]` and read it back: `ecc_load_loop` reads
-  it once before its loop and then only loads its scratchpad word, never stores to it.
+  it once before its loop and then only loads from its cache line, never stores to it.
 . Release the four cores; after the first scratch read and a settle require `ACCRUED_ENABLE` 0 and
   `CAUSE` 0 on the four BEUs and `tb_cluster_ded_seen` 0; request and confirm a clear.
 . Flip one stored bit in both codewords of every row of core 0's D-cache data bank.
@@ -61465,7 +61473,7 @@ member defined in `combined.toml`.
 |`smc_cold_reset_repeated_test` |none |as above
 |`smc_reset_recovery_matrix_test` |none |as above
 |`smc_gpio_boot_stall_test` |`u_boot_stall_combined_sync` |downstream: `boot_stall_sticky` hold, release and lockout, the fuse-reset gate
-|`smc_jtag_boot_stall_sanity_test` |`u_boot_stall_combined_sync` |downstream: JTAG override clears the sticky state
+|`smc_jtag_boot_stall_sanity_test` |`u_boot_stall_combined_sync` |downstream: JTAG override clears the sticky state; a set of ovrd and val=1 or a TAP-reset clear of both around one clock edge keeps it
 |`smc_mixed_boot_stall_test` |`u_boot_stall_combined_sync` |downstream: combined stall from GPIO pad 57, JTAG release, no re-stall
 |`smc_reset_unit_sanity_test` |`u_isolate_req_pin_sync`, `u_reset_complete_sync` |downstream and CSR side: `tb_isolate_req_o` after an `ISOLATE_REQ_REG` write, and the `SS_*` and scratch CSRs across the SEP WDT pulse; it reads neither `ISOLATE_REQ_VIS` nor `SS_RESET_COMPLETE`. The SEP WDT pulse it drives resets the unit through `rst_ext_wdt_ni` directly; only the interrupt copy crosses `u_rst_ext_wdt_irq_sync`.
 |`smc_ndm_reset_test` |`u_ndmreset_request_sync` |reads the crossing (`tb_ndmreset_irq` is the OR of its output) and downstream (`NDMRESET_PROCESS`, `tb_ndmreset_process`)

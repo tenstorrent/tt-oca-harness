@@ -158,8 +158,9 @@ Checkers:
                    B1.1, "Write strobes"); the leaf derives the values each allows
                    from the field rules and, for the whole word, from the W data
                    the tb write capture (``km_axi_wr_data_o``) observed for the
-                   store; a store whose W data was not observed fails. OBS-KPV-SCR-SUBWORD logs each
-                   response. Control CTRL-KPV-SCR-SUBWORD-STATE: ENABLE and LOCK
+                   store; a store whose W data was not observed fails.
+                   INFO-KPV-SCR-SUBWORD logs each response. Control
+                   CTRL-KPV-SCR-SUBWORD-STATE: ENABLE and LOCK
                    read 0 before the first set, ENABLE alone 1 before the second
                    and both 1 before the third.
   CTRL-KPV-SUBWORD-LAND  each POKE list that holds sub-word stores (CTRL and
@@ -1384,7 +1385,7 @@ class sep_km_kpv_rand_test(sep_base_test):
                 rdata=_h(after.value),
                 allowed="|".join(_h(v) for v in sorted(allowed)),
             )
-            self.chk.obs("KPV-SCR-SUBWORD", phase=phase, offset=off, size=size, slverr=slv)
+            self.chk.info("KPV-SCR-SUBWORD", phase=phase, offset=off, size=size, slverr=slv)
             prev = after
 
     async def _scr_ctrl_subword(self, locked: bool) -> None:

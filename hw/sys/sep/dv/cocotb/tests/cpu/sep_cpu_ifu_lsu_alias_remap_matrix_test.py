@@ -62,10 +62,10 @@ prints one record per leg (fw cpu_alias_remap_test.c header):
   the sled.
   Control (CTRL-UBASE-SLED): the call at b0 returns 10, the value the sled at s0
   loads (``c.li a0, 10``), and x1 - x0 - (held(b1) - b0) = s1 - s0, so the
-  call at b1 lands on the sled at s1. OBS-UBASE-IFU-RET logs the return of the
+  call at b1 lands on the sled at s1. INFO-UBASE-IFU-RET logs the return of the
   b1 call, the traps it took, the last mcause, the base register read back
   before and after the call (UBASE-IFU-B1 record) and the RRESP of the first
-  PR-IFU R beat on the ID of a1. OBS-UBASE-IFU-AR logs every PR-IFU read of
+  PR-IFU R beat on the ID of a1. INFO-UBASE-IFU-AR logs every PR-IFU read of
   the leg with its address, ID, the RRESP of its first R beat and its time.
 * CHK-DMA-UBASE: with b0 + 4 KiB + 4 written, the secure DMA copies 16 bytes
   from an alias to an SRAM buffer and from SRAM to an alias. Each copy ends
@@ -103,7 +103,7 @@ counting loop in the SRAM until the DMA is no longer busy.
   vendor/lowRISC/opentitan/upstream/hw/ip/dma/data/dma.hjson:606-608). At
   least one of the three was set before the write.
 * CTRL-FETCH-CONTEND-OVERLAP: at least one call ends with STATUS.BUSY read as
-  1, so the fetches overlap the copy. OBS-FETCH-CONTEND logs the PR-IFU reads
+  1, so the fetches overlap the copy. INFO-FETCH-CONTEND logs the PR-IFU reads
   inside the loop.
 
 The graded window opens after the CPU is released and closes when the run
@@ -419,8 +419,8 @@ class sep_cpu_ifu_lsu_alias_remap_matrix_test(sep_base_test):
             rs = [b for b in self._ifu.since(0, "r") if b.seq > ar1.seq and b.id == ar1.id]
             rresp = rs[0].resp if rs else None
         self.logger.info(
-            "OBS-UBASE-IFU-RET LOG base=%#010x b1pre=%#010x b1post=%#010x r1=%#010x traps=%d "
-            "mcause=%#x rresp=%s",
+            "INFO-UBASE-IFU-RET LOG base=%#010x b1pre=%#010x b1post=%#010x r1=%#010x traps=%d "
+            "mcause=%#x rresp=%s chk=CHK-IFU-UBASE",
             r["b1"],
             b1["b1pre"],
             b1["b1post"],
@@ -436,7 +436,8 @@ class sep_cpu_ifu_lsu_alias_remap_matrix_test(sep_base_test):
             return f"{fmt(b.addr)}/id{b.id}/{'-' if rsp is None else rsp}@{b.t_ps}ps"
 
         self.logger.info(
-            "OBS-UBASE-IFU-AR LOG n=%d ars=[%s] (every PR-IFU read in the leg: addr/id/rresp@t)",
+            "INFO-UBASE-IFU-AR LOG n=%d ars=[%s] chk=CHK-IFU-UBASE "
+            "(every PR-IFU read in the leg: addr/id/rresp@t)",
             len(ars),
             " ".join(ar_rec(b) for b in ars),
         )
@@ -522,7 +523,7 @@ class sep_cpu_ifu_lsu_alias_remap_matrix_test(sep_base_test):
             if b.addr is not None and _LOOP_PHYS <= b.addr < _LOOP_PHYS + _LOOP_BYTES
         )
         self.logger.info(
-            "OBS-FETCH-CONTEND LOG ifu_ar_in_loop=%d calls=%d busy_calls=%d",
+            "INFO-FETCH-CONTEND LOG ifu_ar_in_loop=%d calls=%d busy_calls=%d chk=CHK-FETCH-CONTEND",
             loop_ars,
             r["calls"],
             r["busy"],

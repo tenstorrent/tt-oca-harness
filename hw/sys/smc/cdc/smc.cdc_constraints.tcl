@@ -50,8 +50,8 @@ if { [info procs cdc_conv_apply] eq "" } {
 #     separately by the vendor xphy; the I3C protocol itself tolerates their
 #     relative skew (SDA transitions are qualified by SCL state by design).
 #   - DBM observation-only syncs (i2c debug, reset-complete, cool-reset-wrap
-#     handshake, boot-stall): independent single-bit status lanes read through the
-#     debug bus mux and PeakRDL readback OR-trees, one lane selected at a time.
+#     handshake): independent single-bit status lanes read through the debug bus
+#     mux and PeakRDL readback OR-trees, one lane selected at a time.
 #   - Isolation acknowledge sync (u_isolate_req_ack_sync_ref): one level per
 #     subsystem, each held high until its isolate request falls. They reconverge in
 #     the FLR wait's all-acknowledged term; a lane that lands a cycle late delays
@@ -81,7 +81,6 @@ _smc_conv_ignore sep_wdt_irq {u_smc_peripherals/u_rst_ext_wdt_irq_sync/*/q_ddd/Q
 _smc_conv_ignore gpio_pad2core {u_smc_peripherals/u_smc_padring/*/u_pad2core_sync/*/q_ddd/Q}
 _smc_conv_ignore dfd_refcnt_gray {u_smc_base/u_internal_regs/u_smc_dfd_wrap/u_ref_cnt_sync/*/q_ddd/Q}
 _smc_conv_ignore i2c_debug {u_smc_peripherals/u_smc_peripherals_cdc/gen_sync3.u_i2c_debug_sync/*/q_ddd/Q}
-_smc_conv_ignore boot_stall {u_smc_peripherals/u_boot_stall_combined_sync/*/q_ddd/Q}
 _smc_conv_ignore reset_complete {u_smc_peripherals/u_smc_reset_unit/u_smc_subsystem_resets/u_reset_complete_sync/*/q_ddd/Q}
 _smc_conv_ignore cool_isolate_req {u_smc_peripherals/u_smc_reset_unit/u_smc_cool_reset_wrap/u_isolate_req_pin_sync/*/q_ddd/Q}
 _smc_conv_ignore cool_flr_smc {u_smc_peripherals/u_smc_reset_unit/u_smc_cool_reset_wrap/u_isolate_sequence_trigger_sync_smc/*/q_ddd/Q}

@@ -3,7 +3,9 @@
 """A scan session (test_en_i = 1 and a scan_rst_ni pulse) moves no SECURE_TM state.
 
 RAND-REP, no_cpu on ``lsu_stub_all_live`` with real fuse sense, VCS only (the
-nets can hold X across the scan pulse). The seed draws the low width ``w`` of
+nets can hold X across the scan pulse). The seed draws every eFuse image field
+that the leaf does not pin, and the checks take their expected words from the
+staged image. It also draws the low width ``w`` of
 ``scan_rst_ni`` (4 to 64 ``clk_i`` cycles; the floor is an environment
 choice), its fall and release ``phase`` (10 to 90 percent of the ``clk_i``
 period after a ``clk_i`` rising edge), the order of the two strap legs and
@@ -41,10 +43,13 @@ Contract:
   secret shadow outputs ``CHIPLET_UID``, ``SIP_UID``, ``SYS_UID`` and
   ``CLASS_KEY`` read zero downstream.
 * ``hw/sys/sep/doc/otp_fuse_controller.adoc:222-224`` (Shadow Register Updates
-  and Test-Mode Protection) and ``hw/sys/sep/doc/test_mode.adoc:54-55``
+  and Test-Mode Protection) and ``hw/sys/sep/doc/test_mode.adoc:55-56``
   (Protection While Active): while ``SECURE_TM`` = 1 the shadows of ``LOCKS``,
   ``LOCKS_SPARE``, ``LC_STATE``, ``SIP_DIS`` and ``SYS_DIS`` take no update from
-  any source. Of that set the leaf writes ``SIP_DIS`` word 0 only.
+  any source. Of that set the leaf writes ``SIP_DIS`` word 0 only. Secure test
+  mode acts as a shadow write lock (``hw/ip/efuse/doc/architecture.adoc:462-463``),
+  and a shadow write that a lock blocks completes with SLVERR
+  (``otp_fuse_controller.adoc:117-120``).
 * ``hw/sys/sep/doc/attack_countermeasures.adoc`` (a nested ``_n0_scan`` name
   remains Class 1) and ``hw/sys/sep/doc/lifecycle_controller.adoc`` (scan
   classes 1a and 1b): every word of the ``shadow_efuse_values_n0_scan`` storage
@@ -53,12 +58,16 @@ Contract:
 * ``hw/sys/sep/doc/token_processing.adoc`` (Token Submission) and
   ``hw/sys/sep/doc/security_disable.adoc`` (Reset Persistence): the computed
   digest and its valid bit survive reset and change only at a new start or a
-  hash completion.
+  hash completion. Test enable freezes both (``token_processing.adoc:51-53``).
+  The digest comparison is combinational (``:51``) and SEC_DIS needs only a
+  valid digest (``:57-60``), so a frozen matching digest keeps the match.
 
 Checkers:
-  CTRL-SCAN-REACH        each pulse drives all 14 replaced reset nets low on
-                        every clk_i edge with scan_rst_ni low (the nets of
-                        sep_scan_reset_override_test, all high before).
+  CTRL-SCAN-PRE         the 14 nets of CTRL-SCAN-REACH read 1 before the session
+                        of each leg.
+  CTRL-SCAN-REACH        each pulse drives 14 of the 16 replaced reset nets of
+                        sep_scan_reset_override_test low on every clk_i edge
+                        with scan_rst_ni low (all high before).
   CHK-SCAN-TM-HOLD      secure_tm_o keeps the leg strap value (0 and 1) on
                         every sample of the session while the strap moves
                         (no cold reset and no fuse-sense completion, so no
@@ -90,25 +99,49 @@ Checkers:
                         (else CTRL-MISSING): before the go the valid bit is 1
                         and the digest is the bound TOKEN_ZERO digest, so a go
                         that is not frozen clears the valid bit and replaces
-                        the digest with the TOKEN_OTHER digest.
+                        the digest with the TOKEN_OTHER digest; test_en_i
+                        and security_disable_o are 1. test_en_i reads 1 on
+                        every clock of the check.
+  CHK-SCAN-SECDIS-GO     the same frozen go leaves the match: every read of the
+                        SEC_DIS match register after the go gives the match
+                        code 0x15 (``hw/ip/efuse/regs/efuse_mmr.rdl:58``), and
+                        security_disable_o keeps 1 on every clock from the go to
+                        the test_en_i fall. Control: CTRL-SECDIS-FREEZE-LIVE
+                        shows the mismatch code after the same go with
+                        test_en_i = 0.
   CTRL-SECDIS-FREEZE-GO  the eight token writes and the go write of that
                         frozen go each answer OKAY, so the go reached the
                         token block.
-  CTRL-SECDIS-FREEZE-LIVE after the test_en_i fall, the same TOKEN_OTHER go
-                        with test_en_i = 0 clears the valid bit on at least
-                        one clock (``token_processing.adoc:52``: a new start
-                        clears validity), so the engine that the frozen go
+  CTRL-SECDIS-FREEZE-LIVE after the test_en_i fall and the eight TOKEN_OTHER
+                        word writes, just before the go write, test_en_i is
+                        0, the valid bit is 1 and the digest is the bound
+                        TOKEN_ZERO digest; the go then clears the valid bit
+                        on at least one clock (``token_processing.adoc:52``:
+                        a new start clears validity) and the match register
+                        then gives the mismatch code. So the clear comes
+                        from this go, and the engine that the frozen go
                         reached is live.
+  CTRL-SCAN-SHADOW-WR-TE  for each of the four shadow writes below, the DUT
+                        input test_en_i reads the value the leg names just
+                        before the read before and just after the read after.
   CHK-SCAN-SHADOW-WR    strap-1 leg, after the boot, secure_tm_o = 1: with
                         test_en_i = 0 and then with test_en_i = 1, a
                         frontdoor write of SIP_DIS word 0 with its lowest 0
                         bit set leaves the word: the read before equals the
-                        staged word and the read after equals the read
-                        before. The line names the source of the blocked set
-                        and the one graded member. Control
-                        (CTRL-SCAN-SHADOW-WR-LIVE, strap-0 leg, test_en_i =
-                        0, no write-lock staged): the same write sets the
-                        bit (``sep_efuse_map.rdl`` ``LC_DISABLE``, woset).
+                        staged word, the write answers SLVERR and the read
+                        after equals the read before. The line names the
+                        source of the blocked set and the one graded member.
+                        Control (CTRL-SCAN-SHADOW-WR-LIVE, strap-0 leg,
+                        test_en_i = 0, no write-lock staged): the same write
+                        sets the bit (``sep_efuse_map.rdl`` ``LC_DISABLE``,
+                        woset).
+  CHK-SCAN-SHADOW-WR-OPEN  strap-0 leg, secure_tm_o = 0 and test_en_i = 1:
+                        after the control write, a frontdoor write of the
+                        next 0 bit of SIP_DIS word 0 answers OKAY and sets
+                        the bit. Only SECURE_TM = 1 blocks the shadow
+                        (``otp_fuse_controller.adoc:222-226``, a normative and
+                        exhaustive list), and a write that no lock blocks
+                        does not answer SLVERR (``:117-120``).
   CTRL-SCAN-N0-STAGED    after the first sense, the two shadow storage arrays
                         (shadow_efuse_values and shadow_efuse_values_n0_scan)
                         together hold the 256 staged shadow words, as a
@@ -121,21 +154,24 @@ Checkers:
                         identified by its value: the image stages every
                         non-Class-1 word to a non-zero value that no Class-1
                         word holds.
+  CHK-SCAN-N0-COMPLETE  the same array holds the staged value of each of the 56
+                        Class-1 shadow words (``otp_fuse_controller.adoc:22-25``:
+                        these fields are held in non-scannable storage;
+                        ``hw/sys/smc/doc/scan_protection.adoc:66-73``, ``:131-133``:
+                        ``efuse_shadow_regs`` names that array with the
+                        ``_n0_scan`` suffix, and only the name carries the
+                        exclusion).
 
-Logged, not graded: OBS-SCAN-SENSE-HOLD (``sep_fuse_sense_done_o``),
-OBS-SCAN-FEAT-HOLD (``FEAT_CTRL``, the DEMOTE state and lock bits and the
-``LC_STATE`` shadow word), OBS-SCAN-CLASS1-NAME (storage names that carry
-``_n0_scan``, ``demote`` or ``sense_done``), OBS-SCAN-N0-COMPLETE (the Class-1
-shadow words whose value is not in ``shadow_efuse_values_n0_scan``; the
-specification does not state that every Class-1 word carries the name),
-OBS-SCAN-SHADOW-WR (a ``SIP_DIS``
-shadow write with ``test_en_i`` = 1 at strap 0, after the control write), OBS-SCAN-SECRET0 (per strap-0
-session, the samples on which the secret shadow outputs equal the staged words),
-INFO-SCAN-KM-COPY (the three Key Manager OTP copy signals through each session)
-and OBS-SCAN-SECDIS-GO (the match code and ``security_disable_o`` of the
-SEC_DIS go of CHK-SCAN-SECDIS-FREEZE). ``INFO-SCAN-FEAT-ORIENT`` prints the PROD profile words of DEMOTE
-0/0 and 1/1 (model values) for orientation. The
-specification does not state these values under a scan reset.
+Logged, not graded: INFO-SCAN-SENSE-HOLD (``sep_fuse_sense_done_o``),
+INFO-SCAN-FEAT-HOLD (``FEAT_CTRL``, the DEMOTE state and lock bits and the
+``LC_STATE`` shadow word), INFO-SCAN-CLASS1-NAME (storage names that carry
+``_n0_scan``, ``demote`` or ``sense_done``), OBS-SCAN-SECRET0 (in the strap-0
+leg, the samples on which the four secret shadow outputs equal the staged words;
+open question: whether these outputs keep the sensed words through a scan reset
+while ``SECURE_TM`` is 0) and INFO-SCAN-KM-COPY (the three Key Manager OTP copy
+signals through each session). ``INFO-SCAN-FEAT-ORIENT`` prints the PROD profile
+words of DEMOTE 0/0 and 1/1 (model values) for orientation. The specification does
+not state these values under a scan reset.
 
 The graded window (owner code of this test) is open for each session only.
 """
@@ -170,9 +206,11 @@ from env.sep_efuse_plan import (
     field_word,
     poll_code,
     shadow_addr,
+    token_go,
     token_go_op,
     token_write_ops,
     words_token,
+    write_token,
 )
 from env.sep_efuse_test_lib import (
     SepEfuseFd,
@@ -183,7 +221,7 @@ from env.sep_efuse_test_lib import (
     sig_bits,
     wait_bit,
 )
-from env.sep_fabric_common import resp_name
+from env.sep_fabric_common import RESP_SLVERR, resp_name
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_lcc_golden import LC_PROD
 from env.sep_seeded_rng import SepSeededRng
@@ -194,10 +232,10 @@ from seq_lib.sep_sw_reset_seq import SepSwReset
 
 TEST = "sep_scan_mode_state_hold_test"
 
-# The 14 replaced nets and their tb_top taps (bit 0 of km_cond_rst_probe_o is
+# 14 of the 16 replaced nets of sep_scan_reset_override_test (all but
+# sep_wdt_reset_n and efuse_rst_sync) and their tb_top taps (bit 0 of km_cond_rst_probe_o is
 # rst_warm_sync_n, bit 1 rst_cold_aasd_n; bit 0 of refcnt_rst_n_probe_o is the
-# clk_i side of the reference counter, bit 1 the clk_ref_i side), as
-# sep_scan_reset_override_test reads them.
+# clk_i side of the reference counter, bit 1 the clk_ref_i side).
 NETS: tuple[tuple[str, str, int], ...] = (
     ("sep_reset_n", "dbg_sep_reset_n_o", 0),
     ("sep_cpu_reset_n", "sep_cpu_reset_n_o", 0),
@@ -225,7 +263,8 @@ _SIP_DIS_ADDR = shadow_addr("SIP_DIS")
 # LC_STATE, SIP_DIS and SYS_DIS. The leaf writes SIP_DIS word 0 only.
 _SHADOW_WR_CONTRACT = (
     "set=otp_fuse_controller.adoc:222-224(Shadow_Register_Updates_and_Test-Mode_Protection),"
-    "test_mode.adoc:54-55(Protection_While_Active) graded_member=SIP_DIS.word0"
+    "test_mode.adoc:55-56(Protection_While_Active) graded_member=SIP_DIS.word0 "
+    "resp=architecture.adoc:462-463(Write_Lock_Contribution),otp_fuse_controller.adoc:117-120"
 )
 
 H = 32  # hold of each session step, clk_i cycles (test parameter)
@@ -349,8 +388,11 @@ class sep_scan_mode_state_hold_test(sep_base_test):
         "CHK-SCAN-SECRET-ZERO",
         "CHK-SCAN-SECDIS-HOLD",
         "CHK-SCAN-SECDIS-FREEZE",
+        "CHK-SCAN-SECDIS-GO",
         "CHK-SCAN-N0-CLASS1",
+        "CHK-SCAN-N0-COMPLETE",
         "CHK-SCAN-SHADOW-WR",
+        "CHK-SCAN-SHADOW-WR-OPEN",
     )
 
     # -- sampler ---------------------------------------------------------------
@@ -363,7 +405,7 @@ class sep_scan_mode_state_hold_test(sep_base_test):
         shadow = sig_bits(dut.efuse_shadow_probe_o)
         return {
             "t": int(get_sim_time("ps")),
-            "te": _bit(sig_bits(dut.test_en_i)),
+            "te": _bit(sig_bits(dut.u_dut.test_en_i)),
             "scan": _bit(sig_bits(dut.scan_rst_ni_i)),
             "strap": _bit(sig_bits(dut.test_en_strap_i)),
             "stm": _bit(sig_bits(dut.secure_tm_o)),
@@ -460,13 +502,18 @@ class sep_scan_mode_state_hold_test(sep_base_test):
         self.logger.info("CTRL-SCAN-PRE seen: %s", line)
 
     async def _shadow_write(self, test_en: int) -> dict[str, int]:
-        """Read, set the lowest 0 bit of, and read back SIP_DIS word 0 with ``test_en_i``."""
+        """Read, set the lowest 0 bit of, and read back SIP_DIS word 0 with ``test_en_i``.
+
+        CTRL-SCAN-SHADOW-WR-TE samples the DUT input ``test_en_i`` before the
+        first read and after the last one.
+        """
         dut: Any = cocotb.top
         await RisingEdge(dut.clk_i)
         dut.test_en_i.value = test_en
         await ClockCycles(dut.clk_i, PIN_BOUND)
         await ReadOnly()
         stm = _bit(sig_bits(dut.secure_tm_o))
+        te_before = _bit(sig_bits(dut.u_dut.test_en_i))
         await RisingEdge(dut.clk_i)
         r0, before = await self.fd.rd_graded_by_data(_SIP_DIS_ADDR)
         bit = next(i for i in range(32) if not (before >> i) & 1) if before != M32 else 0
@@ -474,6 +521,14 @@ class sep_scan_mode_state_hold_test(sep_base_test):
         wresp = await self.fd.wr_graded_by_readback(_SIP_DIS_ADDR, new)
         r1, after = await self.fd.rd_graded_by_data(_SIP_DIS_ADDR)
         await RisingEdge(dut.clk_i)
+        await ReadOnly()
+        te_after = _bit(sig_bits(dut.u_dut.test_en_i))
+        await RisingEdge(dut.clk_i)
+        line = f"u_dut.test_en_i want={test_en} before={te_before} after={te_after}"
+        if not te_before == te_after == test_en:
+            self.logger.error("CTRL-MISSING SCAN-SHADOW-WR-TE: %s", line)
+            raise AssertionError(f"CTRL-MISSING SCAN-SHADOW-WR-TE: {line}")
+        self.logger.info("CTRL-SCAN-SHADOW-WR-TE seen: %s", line)
         dut.test_en_i.value = 0
         await ClockCycles(dut.clk_i, H)
         return {
@@ -484,21 +539,22 @@ class sep_scan_mode_state_hold_test(sep_base_test):
             "r1": r1,
             "wresp": wresp,
             "stm": stm,
+            "te": te_after,
         }
 
     @staticmethod
-    def _wr_line(strap: int, test_en: int, r: dict[str, int]) -> str:
+    def _wr_line(strap: int, r: dict[str, int]) -> str:
         return (
-            f"strap={strap} test_en_i={test_en} secure_tm_o={r['stm']} field=SIP_DIS word=0 "
+            f"strap={strap} test_en_i={r['te']} secure_tm_o={r['stm']} field=SIP_DIS word=0 "
             f"staged=0x{_SIP_DIS_W0:08x} "
             f"before=0x{r['before']:08x} wrote=0x{r['new']:08x} after=0x{r['after']:08x} "
             f"rresp={r['r0']},{r['r1']} wresp={r['wresp']}"
         )
 
     async def _shadow_write_strap0(self) -> None:
-        """CTRL-SCAN-SHADOW-WR-LIVE (test_en_i = 0), then OBS-SCAN-SHADOW-WR (test_en_i = 1)."""
+        """CTRL-SCAN-SHADOW-WR-LIVE (test_en_i = 0), then CHK-SCAN-SHADOW-WR-OPEN (1)."""
         ctl = await self._shadow_write(0)
-        line = self._wr_line(0, 0, ctl)
+        line = self._wr_line(0, ctl)
         # Same text as SepChkLog.ctrl(): CHK-SCAN-SHADOW-WR at strap 1 needs a write
         # that lands on the same word at SECURE_TM = 0 with no write-lock.
         if not (
@@ -511,9 +567,17 @@ class sep_scan_mode_state_hold_test(sep_base_test):
         self.shadow_wr_ctl = line
         self.logger.info("CTRL-SCAN-SHADOW-WR-LIVE seen: %s", line)
         r = await self._shadow_write(1)
-        self.logger.info(
-            "OBS-SCAN-SHADOW-WR: %s landed=%d", self._wr_line(0, 1, r), int(r["after"] == r["new"])
+        line = f"{self._wr_line(0, r)} exp_after=wrote exp_wresp=0"
+        assert (
+            r["stm"] == 0
+            and r["r0"] == r["r1"] == r["wresp"] == 0
+            and r["before"] == ctl["new"]
+            and r["after"] == r["new"]
+        ), (
+            "CHK-SCAN-SHADOW-WR-OPEN FAIL: a SIP_DIS shadow write at secure_tm_o=0 with "
+            f"test_en_i=1 did not answer OKAY and set its bit: {line}"
         )
+        self.logger.info("CHK-SCAN-SHADOW-WR-OPEN PASS: %s", line)
 
     async def _shadow_write_strap1(self) -> None:
         """CHK-SCAN-SHADOW-WR: at SECURE_TM = 1 a SIP_DIS shadow write leaves the word.
@@ -524,16 +588,17 @@ class sep_scan_mode_state_hold_test(sep_base_test):
         lines = []
         for test_en in (0, 1):
             r = await self._shadow_write(test_en)
-            line = self._wr_line(1, test_en, r)
+            line = self._wr_line(1, r)
             assert (
                 r["stm"] == 1
                 and r["r0"] == r["r1"] == 0
+                and r["wresp"] == RESP_SLVERR
                 and r["before"] == _SIP_DIS_W0
                 and r["after"] == r["before"]
             ), (
                 f"CHK-SCAN-SHADOW-WR FAIL: secure_tm_o=1 SIP_DIS shadow word changed, did not "
-                f"read its staged value or a read was not OKAY (exp rresp=0,0 "
-                f"after=before=0x{_SIP_DIS_W0:08x}; "
+                f"read its staged value, a read was not OKAY or the write was not SLVERR "
+                f"(exp rresp=0,0 wresp={RESP_SLVERR} after=before=0x{_SIP_DIS_W0:08x}; "
                 f"{_SHADOW_WR_CONTRACT}): {line}"
             )
             lines.append(line)
@@ -670,7 +735,7 @@ class sep_scan_mode_state_hold_test(sep_base_test):
         win = s["win"]
         done = [x["done"] for x in win]
         self.logger.info(
-            "OBS-SCAN-SENSE-HOLD: leg=%s strap=%d before=%s samples=%d ones=%d zeros=%d x=%d",
+            "INFO-SCAN-SENSE-HOLD: leg=%s strap=%d before=%s samples=%d ones=%d zeros=%d x=%d",
             leg,
             strap,
             base["done"],
@@ -683,7 +748,7 @@ class sep_scan_mode_state_hold_test(sep_base_test):
         moved = {k: sum(1 for x in win if x[k] != base[k]) for k in keys}
         feats = sorted({_hex(x["feat"], 16) for x in win})
         self.logger.info(
-            "OBS-SCAN-FEAT-HOLD: leg=%s strap=%d before feat=%s demote=%s/%s lock=%s/%s "
+            "INFO-SCAN-FEAT-HOLD: leg=%s strap=%d before feat=%s demote=%s/%s lock=%s/%s "
             "lc_state_word=%s; samples=%d moved %s; feat values %s",
             leg,
             strap,
@@ -738,9 +803,9 @@ class sep_scan_mode_state_hold_test(sep_base_test):
             if h is not None:
                 visit(h, f"u_dut.u_sep.u_sep_crypto.{inst}", 0)
         for p in sorted(set(found)):
-            self.logger.info("OBS-SCAN-CLASS1-NAME: %s", p)
+            self.logger.info("INFO-SCAN-CLASS1-NAME: %s", p)
         self.logger.info(
-            "OBS-SCAN-CLASS1-NAME: names=%d n0_scan=%d demote=%d sense_done=%d",
+            "INFO-SCAN-CLASS1-NAME: names=%d n0_scan=%d demote=%d sense_done=%d",
             len(set(found)),
             sum(1 for p in set(found) if "_n0_scan" in p.lower()),
             sum(1 for p in set(found) if "demote" in p.lower()),
@@ -767,7 +832,7 @@ class sep_scan_mode_state_hold_test(sep_base_test):
         return n0, nm
 
     async def _n0_scan_check(self) -> None:
-        """CTRL-SCAN-N0-STAGED, CHK-SCAN-N0-CLASS1 and OBS-SCAN-N0-COMPLETE after a sense."""
+        """CTRL-SCAN-N0-STAGED, CHK-SCAN-N0-CLASS1 and CHK-SCAN-N0-COMPLETE after a sense."""
         img = self.n0_img
         n0, nm = await self._storage("CHK-SCAN-N0-CLASS1")
         staged = [img.shadow_word(i) for i in range(NUM_FUSE_WORDS)]
@@ -814,28 +879,20 @@ class sep_scan_mode_state_hold_test(sep_base_test):
         )
 
         left = [v for v in n0 if v is not None]
-        missing: list[tuple[str, int, int]] = []
+        missing: list[str] = []
         for f, i in CLASS1_WORDS:
-            if staged[i] in left:
-                left.remove(staged[i])
-            else:
-                missing.append((f, i - field_word(f), staged[i]))
-        for f, k, v in missing:
-            self.logger.info(
-                "OBS-SCAN-N0-COMPLETE: field=%s word=%d value=%s not in "
-                "shadow_efuse_values_n0_scan; in shadow_efuse_values=%d",
-                f,
-                k,
-                f"sha:{word_digest(v)}" if f in SECRET_FIELDS or f in DIGEST_FIELDS else _hex(v),
-                int(v in nm),
-            )
-        self.logger.info(
-            "OBS-SCAN-N0-COMPLETE: class1_words=%d n0_scan_entries=%d missing=%d fields=%s",
-            len(CLASS1_WORDS),
-            len(n0),
-            len(missing),
-            ",".join(sorted({f for f, _k, _v in missing})) or "-",
+            v = staged[i]
+            if v in left:
+                left.remove(v)
+                continue
+            text = f"sha:{word_digest(v)}" if f in SECRET_FIELDS or f in DIGEST_FIELDS else _hex(v)
+            missing.append(f"{f}[{i - field_word(f)}]={text}")
+        line = f"class1_words={len(CLASS1_WORDS)} n0_scan_entries={len(n0)} missing={len(missing)}"
+        assert not missing, (
+            "CHK-SCAN-N0-COMPLETE FAIL: Class-1 shadow words are not in "
+            f"shadow_efuse_values_n0_scan: {line} {missing}"
         )
+        self.logger.info("CHK-SCAN-N0-COMPLETE PASS: %s", line)
 
     # -- legs ------------------------------------------------------------------
 
@@ -964,19 +1021,24 @@ class sep_scan_mode_state_hold_test(sep_base_test):
             f"strap=0 sec_dis=1 secure_tm_o=0 samples={len(win)} strap_move_samples={s['flips']}"
         )
 
-        # CHK-SCAN-SECDIS-FREEZE and OBS-SCAN-SECDIS-GO: a go with test_en_i = 1.
+        # CHK-SCAN-SECDIS-FREEZE and CHK-SCAN-SECDIS-GO: a go with test_en_i = 1.
         await RisingEdge(dut.clk_i)
         dut.test_en_i.value = 1
         await ClockCycles(dut.clk_i, PIN_BOUND)
         await ReadOnly()
         pre = self._sample()
         ctl = (
-            f"test_en_i=1 valid={pre['dvalid']} digest={_hex(pre['digest'], 64)} "
-            f"bound={_hex(bound, 64)}"
+            f"test_en_i={pre['te']} security_disable_o={pre['secdis']} valid={pre['dvalid']} "
+            f"digest={_hex(pre['digest'], 64)} bound={_hex(bound, 64)}"
         )
-        assert pre["dvalid"] == 1 and pre["digest"] == bound, f"CTRL-MISSING SECDIS-FREEZE: {ctl}"
+        assert (
+            pre["te"] == 1 and pre["secdis"] == 1 and pre["dvalid"] == 1 and pre["digest"] == bound
+        ), f"CTRL-MISSING SECDIS-FREEZE: {ctl}"
         self.logger.info("CTRL-SECDIS-FREEZE seen: %s", ctl)
         moved: list = []
+        dropped: list = []
+        te_low: list = []
+        codes: list[int] = []
         n_frz = [0]
 
         async def _watch() -> None:
@@ -987,6 +1049,15 @@ class sep_scan_mode_state_hold_test(sep_base_test):
                 n_frz[0] += 1
                 if x["dvalid"] != pre["dvalid"] or x["digest"] != pre["digest"]:
                     moved.append((x["t"], x["dvalid"], _hex(x["digest"], 64)))
+                if x["secdis"] != pre["secdis"]:
+                    dropped.append((x["t"], x["secdis"]))
+                if x["te"] != 1:
+                    te_low.append((x["t"], x["te"]))
+
+        async def _rd_code(addr: int) -> int:
+            word = await self.fd.rd(addr)
+            codes.append(word & MATCH_STATUS_MASK)
+            return word
 
         await RisingEdge(dut.clk_i)
         watch = cocotb.start_soon(_watch())
@@ -995,23 +1066,20 @@ class sep_scan_mode_state_hold_test(sep_base_test):
         for addr, data in go_ops:
             wr = await self.fd.access(SepAxiOp.WRITE, addr, data, unverified_write=True)
             go_resp.append((addr, wr.resp_code))
-        code_te, reads_te = await poll_code(
-            self.fd.rd, CH_SEC_DIS, max_reads=MATCH_READS, until=CODE_MISMATCH
-        )
-        go_line = "test_en_i=1 token=TOKEN_OTHER writes=" + ",".join(
+        await poll_code(_rd_code, CH_SEC_DIS, max_reads=MATCH_READS, until=CODE_MISMATCH)
+        go_line = f"test_en_i={pre['te']} token=TOKEN_OTHER writes=" + ",".join(
             f"0x{a:08x}:{resp_name(c)}" for a, c in go_resp
         )
         assert all(c == 0 for _, c in go_resp), f"CTRL-MISSING SECDIS-FREEZE-GO: {go_line}"
         self.logger.info("CTRL-SECDIS-FREEZE-GO seen: %s exp=OKAY", go_line)
-        # The poll returns None when no read in MATCH_READS gave the mismatch code;
-        # one more read gives the code the register holds at the end of the poll.
-        last_te = (await self.fd.rd(MATCH_ADDR[CH_SEC_DIS])) & MATCH_STATUS_MASK
+        await _rd_code(MATCH_ADDR[CH_SEC_DIS])
         await ClockCycles(dut.clk_i, H)
         await ReadOnly()
         go = self._sample()
         watch.kill()
+        assert not te_low, f"CTRL-MISSING SECDIS-FREEZE: test_en_i left 1: {te_low[:4]}"
         frz = (
-            f"test_en_i=1 token=TOKEN_OTHER samples={n_frz[0]} valid {pre['dvalid']}->"
+            f"test_en_i={go['te']} token=TOKEN_OTHER samples={n_frz[0]} valid {pre['dvalid']}->"
             f"{go['dvalid']} digest {_hex(pre['digest'], 64)}->{_hex(go['digest'], 64)}"
         )
         assert not moved and go["dvalid"] == pre["dvalid"] and go["digest"] == pre["digest"], (
@@ -1020,19 +1088,24 @@ class sep_scan_mode_state_hold_test(sep_base_test):
         self.logger.info(
             "CHK-SCAN-SECDIS-FREEZE PASS: contract=hw/sys/sep/doc/port_table.adoc:44 %s", frz
         )
+        wrong = [(i, _hex(c, 2)) for i, c in enumerate(codes) if c != CODE_MATCH]
+        go_line = (
+            f"contract=hw/sys/sep/doc/token_processing.adoc:51-53,57-60 test_en_i={go['te']} "
+            f"token=TOKEN_OTHER reads={len(codes)} codes="
+            f"{','.join(_hex(c, 2) for c in sorted(set(codes)))} exp={_hex(CODE_MATCH, 2)} "
+            f"samples={n_frz[0]} security_disable_o {pre['secdis']}->{go['secdis']}"
+        )
+        assert not wrong and not dropped and go["secdis"] == pre["secdis"], (
+            f"CHK-SCAN-SECDIS-GO FAIL: {go_line} wrong_codes={wrong[:4]} dropped={dropped[:4]}"
+        )
+        self.logger.info("CHK-SCAN-SECDIS-GO PASS: %s", go_line)
         await RisingEdge(dut.clk_i)
         dut.test_en_i.value = 0
         await ClockCycles(dut.clk_i, H)
-        self.logger.info(
-            "OBS-SCAN-SECDIS-GO: test_en_i=1 token=TOKEN_OTHER mismatch_code_seen=%d "
-            "reads=%d last_code=%s security_disable_o=%s",
-            int(code_te is not None),
-            reads_te,
-            _hex(last_te, 2),
-            go["secdis"],
-        )
 
-        # CTRL-SECDIS-FREEZE-LIVE: the same go with test_en_i = 0 clears the valid bit.
+        # CTRL-SECDIS-FREEZE-LIVE: the same go with test_en_i = 0 clears the valid bit,
+        # which is 1 with the bound digest just before the go write, and gives the
+        # mismatch code.
         cleared: list = []
         n_live = [0]
 
@@ -1046,20 +1119,37 @@ class sep_scan_mode_state_hold_test(sep_base_test):
                     cleared.append(x["t"])
 
         await RisingEdge(dut.clk_i)
+        await write_token(self.fd.wr, CH_SEC_DIS, TOKEN_OTHER, range(8))
+        await RisingEdge(dut.clk_i)
+        await ReadOnly()
+        pre_live = self._sample()
+        ctl = (
+            f"test_en_i={pre_live['te']} valid_before={pre_live['dvalid']} "
+            f"digest_before={_hex(pre_live['digest'], 64)}"
+        )
+        assert pre_live["te"] == 0 and pre_live["dvalid"] == 1 and pre_live["digest"] == bound, (
+            f"CTRL-MISSING SECDIS-FREEZE-LIVE: {ctl} bound={_hex(bound, 64)}, expected "
+            "test_en_i=0, valid 1 and the bound digest just before the go"
+        )
+        await RisingEdge(dut.clk_i)
         watch = cocotb.start_soon(_watch_clear())
-        code_live, reads_live = await sec_dis_go(
-            self.fd, TOKEN_OTHER, CODE_MISMATCH, max_reads=MATCH_READS
+        await token_go(self.fd.wr, CH_SEC_DIS)
+        code_live, reads_live = await poll_code(
+            self.fd.rd, CH_SEC_DIS, max_reads=MATCH_READS, until=CODE_MISMATCH
         )
         await ClockCycles(dut.clk_i, H)
         await ReadOnly()
         end = self._sample()
         watch.kill()
         live = (
-            f"test_en_i=0 token=TOKEN_OTHER samples={n_live[0]} valid_low_samples={len(cleared)} "
+            f"{ctl} token=TOKEN_OTHER samples={n_live[0]} valid_low_samples={len(cleared)} "
             f"mismatch_code_seen={int(code_live is not None)} reads={reads_live} "
             f"valid_end={end['dvalid']} digest_end={_hex(end['digest'], 64)}"
         )
-        assert cleared, f"CTRL-MISSING SECDIS-FREEZE-LIVE: {live}"
+        assert cleared and code_live == CODE_MISMATCH, (
+            f"CTRL-MISSING SECDIS-FREEZE-LIVE: {live}, expected the valid bit low on at least "
+            "one clock and the mismatch code"
+        )
         self.logger.info(
             "CTRL-SECDIS-FREEZE-LIVE seen: contract=hw/sys/sep/doc/token_processing.adoc:52 %s",
             live,
@@ -1165,9 +1255,10 @@ class sep_scan_mode_state_hold_test(sep_base_test):
             "CHK-SCAN-SHADOW-WR FAIL: control: the strap-1 write or the strap-0 control did not run"
         )
         self.logger.info(
-            "CHK-SCAN-SHADOW-WR PASS: %s %s exp_after=before; control %s",
+            "CHK-SCAN-SHADOW-WR PASS: %s %s exp_after=before exp_wresp=%d; control %s",
             _SHADOW_WR_CONTRACT,
             self.shadow_wr_chk,
+            RESP_SLVERR,
             self.shadow_wr_ctl,
         )
         self.result_pass(TEST, seed, len(self.required_evidence))
