@@ -138,6 +138,11 @@ This patch release carries interface changes. Before you update from 0.8.0:
 
 ### Changed
 
+- SMC documentation: resetting the debug module through `RESET_CTRL`
+  (`debug_reset_n`), or clearing `dmcontrol.dmactive`, during a debugger system
+  bus access corrupts that access, because the access engine is not reset with
+  the debug module. The software rule is in the CPU chapter; hardware is
+  unchanged (#4171).
 - The UART divides its clock by the divisor latch value, as a 16550 does: the
   rate is `clock / (16 * DL)` for DL = {`DLM`, `DLL`} of 1 or more, and DL = 1
   gives the maximum, `clock / 16`. It divided by DL + 1 before, so firmware that
