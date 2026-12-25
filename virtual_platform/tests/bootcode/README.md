@@ -192,7 +192,7 @@ Image facts:
   as the ROM copies it) and `bl1_copy_src` (the SEP SRAM address the ROM copies BL1 from). The
   BL1 facts need a cleartext slot.
 - An expression is a fact plus or minus integers and other facts, for example
-  `"primary.payload_end"` or `"4092 - primary.bl1_len"`. It can replace an integer in an
+  `"primary.payload_end"` or `"4096 - primary.bl1_len"`. It can replace an integer in an
   `image_asserts` range bound or `field`/`toc_field` value, an `spi_reads` bound or `bytes` total and
   `smc_sram_source`. Facts come from the image the case boots, and for `smc_sram_source` from
   `smc_sram_image`.

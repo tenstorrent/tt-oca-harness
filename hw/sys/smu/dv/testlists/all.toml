@@ -1402,7 +1402,7 @@ args = [
 ]
 
 [[tests]]
-# Thirty-three JTAG2AXI accesses program and reprogram entry 0; the external-master probes are
+# Thirty-seven JTAG2AXI accesses program and reprogram entry 0; the external-master probes are
 # cheap, so the span is set by the JTAG period.
 # +pll_sys_period_ns=10 runs the SMU core at 100 MHz, one of the two periods
 # pll_wrap offers, so the bench toggles the core clock an eighth as often over

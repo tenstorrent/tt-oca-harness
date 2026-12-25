@@ -6,8 +6,9 @@ The third inbound manager of the input fabric is held to the burst and
 error-response behaviour the SEP_IN and SYS_IN shape leaves establish: INCR
 bursts of three lengths into the SPM read back in order, outstanding accesses
 under a BREADY/RREADY hold stall the port and still read back, an unimplemented
-region answers DECERR, and the GPIO access filter refuses an unprivileged JTAG
-access the same way it refuses one from SEP_IN.
+region answers DECERR, and the armed GPIO access filter refuses an unprivileged
+SEP_IN access and admits the JTAG one, which the input fabric issues with the
+AxPROT of an SMC initiator.
 
 Run:
     CCACHE_DISABLE=1 python3 tools/dv/run_dv.py --dut smc \\

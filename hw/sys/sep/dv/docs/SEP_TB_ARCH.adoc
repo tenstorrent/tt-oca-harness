@@ -950,9 +950,11 @@ Observation probe groups:
   CHK-DMA-ZERO-WIN-LOCK, CHK-DMA-ZERO-OPC, CHK-DMA-ZERO-HS,
   CHK-DMA-ZERO-ABORT, CHK-DMA-ALIAS-FORM and CHK-DMA-ZF-BASELIM; no AR, AW
   or W of the rejected fill of CHK-DMA-ZERO-SRC-ASID, and the AW count of its
-  control fill), `sep_dma_irq_error_lock_rand_test` (the AR and AW counts of
-  the L2 configuration-error, two-fault, extension-aperture and size-edge copies,
-  logged; the AW addresses and W beats of CHK-DMA-HASH-SLOW-B and the B and AR
+  control fill), `sep_dma_irq_error_lock_rand_test` (no AR, AW
+  or W of CHK-DMA-ASID-ERR, CHK-DMA-ALIGN-ERR, CHK-DMA-ERR-MULTI and
+  CHK-DMA-TIEOFF-BOTH, and the AR, AW and W counts of their controls; the beat
+  counts of the other L2 configuration-error, extension-aperture and size-edge
+  copies, logged; the AW addresses and W beats of CHK-DMA-HASH-SLOW-B and the B and AR
   clocks of CTRL-DMA-HASH-SLOW-B-AIM), `sep_spi_dma_handshake_rand_test` (the
   clear-stage AW and W beats of CHK-HS-CLR and CHK-HS-CLR-IDX, with the AW
   address and size of each clear write, the destination AW clocks that the
@@ -1068,11 +1070,18 @@ Observation probe groups:
   the word the whitener accepts into its SHA-256 block
   (`u_sha256_whitener.sha_fifo_valid && sha_fifo_ready`) and that word
   (`u_sha256_whitener.sha_fifo_data.data`). Monitor only: read-only copies of
-  DUT nets that drive nothing and add no force. User: `SepDrbgScoreboard`
+  DUT nets that drive nothing and add no force. Users: `SepDrbgScoreboard`
   CHK2_sha, which runs SHA-256 (FIPS 180-4) on each 16 accepted words and grades
   the DUT conditioned words against the digest words
   (`hw/ip/entropy_source/doc/architecture.adoc`, SHA-256 Whitening); also
-  `_frame_biw` (the strobe only). No register exposes the whitener input in
+  `_frame_biw` (the strobe only). Users of the strobe only:
+  `sep_esrc_conditioning_matrix_rand_test` (CHK-COND-SHA,
+  CHK-COND-SHA-STATUS-READS, CHK-COND-CTRL-CELL),
+  `sep_esrc_health_pattern_rand_test` (CHK-HT-PRESHA),
+  `sep_esrc_startup_gate_rand_test` (CTRL-BOOT-TAPS, CHK-BOOT-BAD,
+  CHK-BOOT-TRANSIENT), `sep_rom_entropy_lock_order_test`
+  (CTRL-ESRC-GATE-LIVE, CHK-FIPS-LOCK-AFTER-HEALTH) and the stall report of
+  `sep_base_test` (log only). No register exposes the whitener input in
   every mode, so there is no frontdoor alternative; `BIW_OBS_RDATA` holds only
   the first 64 post-boot words, and only while the access gate is open.
 * ESRC decorrelator chain tap (`esrc_decor_sr_o[347:0]`): the 29-stage chain
@@ -1094,7 +1103,9 @@ Observation probe groups:
   once. Users: the ESRC conditioning entry
   of the crypto and entropy area (the lane enable clock of the period walk, and
   the clock of the held state in CHK-COND-LANES-OFF: the first clock the tap
-  reads 0), and
+  reads 0; the lane state of CTRL-COND-CLKDIV-CSR and CTRL-COND-DIV-HOLD),
+  `sep_rom_entropy_health_fail_terminal_test` (CTRL-NOISE-ZERO-WHOLE-RUN), the
+  stall report of `sep_base_test` (log only), and
   `SepDrbgScoreboard`, which compares it with the `RING_OSC_ENABLE.ENABLE`
   readback twice in every entropy bring-up, with the generators off (0) and on
   (0xFFF) (CHK-CHK1-RO-ENABLE).
@@ -1173,7 +1184,8 @@ Observation probe groups:
    strobe; and its replies (monitor PR-TRNG-RSP): B (`resp`) and R (`resp`,
    `data`) from `u_dut.ext_trng_axil_resp`, read after the force of the TRNG
    AXI-Lite passthrough responder, with READY from the request net. Users: the
-   dead-space decode entry of the fabric and remap area.
+   dead-space decode entry of the fabric and remap area,
+   `sep_fabric_row_response_matrix_test`, `sep_crypto_csr_wide_access_test`.
 ** PR-SRAM (`pr_sram_*`) and PR-ROM (`pr_rom_*`): the byte-addressed request
    stream inside `u_dut.u_sep.u_sram_memory_interface` and
    `u_dut.u_sep.u_boot_rom_memory_interface`, ahead of the macro port:
@@ -1268,7 +1280,8 @@ Observation probe groups:
 ** PR-DMACSR (`pr_dmacsr_*`): the request at the DMA CSR target port
    (`dma_csr_req`), AW and AR address. Owner:
    `sep_fabric_dma_endpoint_matrix_test`; also read by
-   `sep_dma_transfer_matrix_rand_test` (CTRL-DMA-RW1C-W0, CTRL-DMA-RO-HOLD-AW).
+   `sep_dma_transfer_matrix_rand_test` (CTRL-DMA-RW1C-W0, CTRL-DMA-RO-HOLD-AW)
+   and `sep_dma_irq_error_lock_rand_test` (CTRL-DMA-WRITE-REACH).
 ** PR-INFLT (`pr_inflt_*`): the request out of the inbound filter
    (`u_inbound_filter`, net `smn_inbound_filtered_axi_req`), before the
    global-to-local remap: AW and AR address, global, and AxUSER (the filter
@@ -1472,7 +1485,10 @@ Exceptions (a closed set):
   FIFO Access Gate) and have no frontdoor either. All inputs and the variable
   are 0 by default, so a leaf that does not write the variable targets the
   main FIFO, and each force is released when its input drops or the variable
-  names another FIFO. `INTR_STATUS`, `FIFO_STATUS`, `BIW_OBS_STATUS`,
+  names another FIFO. After the release of a pointer inject the two copies stay
+  apart, and the pointer error stays, until a TRNG reset or, on the raw-noise
+  observe FIFO, a flush; CHK-FIFO-PTR-BLOCK, CHK-FIFO-PTR-RESET and
+  CHK-FIFO-PTR-FLUSH use this state. `INTR_STATUS`, `FIFO_STATUS`, `BIW_OBS_STATUS`,
   `NOISE_OBS_STATUS` and the stream taps the checkers read stay frontdoor or
   read-only. Users: the ESRC FIFO entry of the crypto and entropy area.
 * *ESRC health-test counter-copy inject* — at the rise of `esrc_cntr_inject_i`

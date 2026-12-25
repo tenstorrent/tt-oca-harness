@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 //
 // secure_dma out-of-bound checks inside sep_dma_wrap (vendor/lowRISC/opentitan/upstream/hw/ip/dma/
-// rtl/secure_dma.sv:936-940 for the destination, :949-953 for the source). Each check is the OR of
+// rtl/secure_dma.sv:925-929 for the destination, :938-942 for the source). Each check is the OR of
 //   term 1  addr > limit
 //   term 2  addr < base
 //   term 3  (SYS_ADDR_WIDTH'(addr) + SYS_ADDR_WIDTH'(chunk_data_size)) > SYS_ADDR_WIDTH'(limit)
@@ -14,8 +14,8 @@
 // The ports have the 32-bit widths of the RTL operands, and the terms below are the RTL terms,
 // casts included, in the order urg numbers them. The asserts are checked at every clk_i posedge
 // with rst_ni high.
-//   ast_dma_bound_dst_934           destination [1 0 0] never occurs.
-//   ast_dma_bound_src_947           source [1 0 0] never occurs.
+//   ast_dma_bound_dst_923           destination [1 0 0] never occurs.
+//   ast_dma_bound_src_936           source [1 0 0] never occurs.
 // Each tw_ twin asserts that a vector never occurs and must fail; together they show every term
 // takes both values in this model.
 //   tw_dma_bound_<side>_above_limit     term 1 with term 2 0 occurs ([1 0 1]).
@@ -54,8 +54,8 @@ module sep_dma_bound_props
                    SYS_ADDR_WIDTH'(range_limit_i);
 
   // verilog_format: off
-  `OCAH_FV_ASSERT(ast_dma_bound_dst_934, !(dst_t1 && !dst_t2 && !dst_t3), clk_i, rst_ni)
-  `OCAH_FV_ASSERT(ast_dma_bound_src_947, !(src_t1 && !src_t2 && !src_t3), clk_i, rst_ni)
+  `OCAH_FV_ASSERT(ast_dma_bound_dst_923, !(dst_t1 && !dst_t2 && !dst_t3), clk_i, rst_ni)
+  `OCAH_FV_ASSERT(ast_dma_bound_src_936, !(src_t1 && !src_t2 && !src_t3), clk_i, rst_ni)
 
   `OCAH_FV_ASSERT(tw_dma_bound_dst_above_limit,    !(dst_t1 && !dst_t2),            clk_i, rst_ni)
   `OCAH_FV_ASSERT(tw_dma_bound_dst_below_base,     !dst_t2,                         clk_i, rst_ni)

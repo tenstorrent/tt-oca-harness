@@ -375,8 +375,12 @@
 -module skdecode_top
 -module skencode
 
-// chipsalliance/caliptra-rtl -- 5 modules.
-// Caliptra RTL. Third-party IP with its own upstream verification.
+// chipsalliance/caliptra-rtl -- 8 modules.
+// Caliptra RTL. Third-party IP with its own upstream verification. The two flops
+// come from the vendor overlay, under the same module names.
+-module caliptra_prim_flop
+-module caliptra_prim_generic_flop
+-module caliptra_prim_sparse_fsm_flop
 -module kv_fsm
 -module kv_read_client
 -module kv_read_rule_check

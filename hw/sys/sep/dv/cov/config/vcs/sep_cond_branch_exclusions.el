@@ -439,7 +439,7 @@ Branch 10 "2160096988" "ENABLE_DATA_INTG_GEN" (1) "ENABLE_DATA_INTG_GEN 0"
 
 CHECKSUM: "19608585 1288181950"
 MODULE: tlul_to_axi_lite
-ANNOTATION: "TLUL2AXI-INTG-GEN-PARAM: the only SEP instance (hw/sys/sep/rtl/sep_dma_wrap.sv:279-280) passes ENABLE_DATA_INTG_GEN, set to 1 at hw/sys/sep/rtl/sep.sv:1202, to ENABLE_RSP_INTG_GEN and ENABLE_DATA_INTG_GEN, so the else arms at hw/common/axi/tlul_to_axi_lite.sv:275/:285 are elaboration-dead. NOT waived: the generate-on arms at :265/:280."
+ANNOTATION: "TLUL2AXI-INTG-GEN-PARAM: the only SEP instance (hw/sys/sep/rtl/sep_dma_wrap.sv:280-281) passes ENABLE_DATA_INTG_GEN, set to 1 at hw/sys/sep/rtl/sep.sv:1202, to ENABLE_RSP_INTG_GEN and ENABLE_DATA_INTG_GEN, so the else arms at hw/common/axi/tlul_to_axi_lite.sv:275/:285 are elaboration-dead. NOT waived: the generate-on arms at :265/:280."
 Branch 15 "3993283767" "ENABLE_RSP_INTG_GEN" (1) "ENABLE_RSP_INTG_GEN 0"
 Branch 16 "2160096988" "ENABLE_DATA_INTG_GEN" (1) "ENABLE_DATA_INTG_GEN 0"
 
@@ -585,46 +585,6 @@ ANNOTATION: "SEP-EFUSE-SHADOW-LC-FORMAL: load_word_in_range is load_word_idx < N
 Condition 4 "1926437782" "(fuse_command_resp_i.valid && ((!fuse_command_resp_i.status)) && load_word_in_range && (load_word_idx == efuse_pkg::ShadowIdxLcState)) 1 -1" (3 "1101")
 
 CHECKSUM: "1041974501 3774724742"
-INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_aes_wrapper_s3c_scan.u_aes_axi_lite_to_tlul
-ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/aes_wrapper.sv:95-102), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements and its IDLE branch arm cannot occur. NOT waived: the TL_PUT_REQ write path, the PUT_PARTIAL_DATA path and every other IDLE arm."
-Block 30 "2970101142" "req_error_d = 1'b0;"
-
-CHECKSUM: "1041974501 3047409790"
-INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_aes_wrapper_s3c_scan.u_aes_axi_lite_to_tlul
-ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/aes_wrapper.sv:95-102), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements and its IDLE branch arm cannot occur. NOT waived: the TL_PUT_REQ write path, the PUT_PARTIAL_DATA path and every other IDLE arm."
-Branch 8 "3464338896" "state_q" (1) "state_q IDLE ,0,1,1,-,-,-,-,-,-,-,-,-"
-
-CHECKSUM: "1041974501 3774724742"
-INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_hmac_wrapper_s3c_scan.u_hmac_axi_lite_to_tlul
-ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/hmac_wrapper.sv:86-93), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements and its IDLE branch arm cannot occur. NOT waived: the TL_PUT_REQ write path, the PUT_PARTIAL_DATA path and every other IDLE arm."
-Block 30 "2970101142" "req_error_d = 1'b0;"
-
-CHECKSUM: "1041974501 3047409790"
-INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_hmac_wrapper_s3c_scan.u_hmac_axi_lite_to_tlul
-ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/hmac_wrapper.sv:86-93), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements and its IDLE branch arm cannot occur. NOT waived: the TL_PUT_REQ write path, the PUT_PARTIAL_DATA path and every other IDLE arm."
-Branch 8 "3464338896" "state_q" (1) "state_q IDLE ,0,1,1,-,-,-,-,-,-,-,-,-"
-
-CHECKSUM: "1041974501 3774724742"
-INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_kmac_wrapper_s3c_scan.u_kmac_axi_lite_to_tlul
-ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/kmac_wrapper.sv:96-103), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements and its IDLE branch arm cannot occur. NOT waived: the TL_PUT_REQ write path, the PUT_PARTIAL_DATA path and every other IDLE arm."
-Block 30 "2970101142" "req_error_d = 1'b0;"
-
-CHECKSUM: "1041974501 3047409790"
-INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_kmac_wrapper_s3c_scan.u_kmac_axi_lite_to_tlul
-ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/kmac_wrapper.sv:96-103), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements and its IDLE branch arm cannot occur. NOT waived: the TL_PUT_REQ write path, the PUT_PARTIAL_DATA path and every other IDLE arm."
-Branch 8 "3464338896" "state_q" (1) "state_q IDLE ,0,1,1,-,-,-,-,-,-,-,-,-"
-
-CHECKSUM: "1041974501 3774724742"
-INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_otbn_wrapper_s3c_scan.u_axi_lite_to_tlul
-ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/sep_crypto_otbn_wrapper.sv:77-84), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements and its IDLE branch arm cannot occur. NOT waived: the TL_PUT_REQ write path, the PUT_PARTIAL_DATA path and every other IDLE arm."
-Block 30 "2970101142" "req_error_d = 1'b0;"
-
-CHECKSUM: "1041974501 3047409790"
-INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_otbn_wrapper_s3c_scan.u_axi_lite_to_tlul
-ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/sep_crypto_otbn_wrapper.sv:77-84), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements and its IDLE branch arm cannot occur. NOT waived: the TL_PUT_REQ write path, the PUT_PARTIAL_DATA path and every other IDLE arm."
-Branch 8 "3464338896" "state_q" (1) "state_q IDLE ,0,1,1,-,-,-,-,-,-,-,-,-"
-
-CHECKSUM: "1041974501 3774724742"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_drbg_s3c_scan.u_csrng_axi_lite_to_tlul
 ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/ip/drbg/rtl/drbg.sv:246-251), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements and its IDLE branch arm cannot occur. NOT waived: the TL_PUT_REQ write path, the PUT_PARTIAL_DATA path and every other IDLE arm."
 Block 30 "2970101142" "req_error_d = 1'b0;"
@@ -646,25 +606,25 @@ Branch 8 "3464338896" "state_q" (1) "state_q IDLE ,0,1,1,-,-,-,-,-,-,-,-,-"
 
 CHECKSUM: "1041974501 3774724742"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_aes_wrapper_s3c_scan.u_aes_axi_lite_to_tlul
-ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN keep their default 1 for this instance (hw/common/axi/axi_lite_to_tlul.sv:29-30; hw/sys/sep/rtl/aes_wrapper.sv:95-102), so the else-arm assignments at hw/common/axi/axi_lite_to_tlul.sv:257/:267 that drive the all-ones integrity placeholder are dead by parameter. NOT waived: the generate-on arms at :245/:261."
+ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN keep their default 1 for this instance (hw/common/axi/axi_lite_to_tlul.sv:29-30; hw/sys/sep/rtl/aes_wrapper.sv:95-103), so the else-arm assignments at hw/common/axi/axi_lite_to_tlul.sv:257/:267 that drive the all-ones integrity placeholder are dead by parameter. NOT waived: the generate-on arms at :245/:261."
 Block 57 "915842203" "cmd_intg = {tlul_pkg::H2D_CMD_INTG_WIDTH {1'b1}};"
 Block 60 "2397383519" "data_intg = {tlul_pkg::DATA_INTG_WIDTH {1'b1}};"
 
 CHECKSUM: "1041974501 3774724742"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_hmac_wrapper_s3c_scan.u_hmac_axi_lite_to_tlul
-ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN keep their default 1 for this instance (hw/common/axi/axi_lite_to_tlul.sv:29-30; hw/sys/sep/rtl/hmac_wrapper.sv:86-93), so the else-arm assignments at hw/common/axi/axi_lite_to_tlul.sv:257/:267 that drive the all-ones integrity placeholder are dead by parameter. NOT waived: the generate-on arms at :245/:261."
+ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN keep their default 1 for this instance (hw/common/axi/axi_lite_to_tlul.sv:29-30; hw/sys/sep/rtl/hmac_wrapper.sv:86-94), so the else-arm assignments at hw/common/axi/axi_lite_to_tlul.sv:257/:267 that drive the all-ones integrity placeholder are dead by parameter. NOT waived: the generate-on arms at :245/:261."
 Block 57 "915842203" "cmd_intg = {tlul_pkg::H2D_CMD_INTG_WIDTH {1'b1}};"
 Block 60 "2397383519" "data_intg = {tlul_pkg::DATA_INTG_WIDTH {1'b1}};"
 
 CHECKSUM: "1041974501 3774724742"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_kmac_wrapper_s3c_scan.u_kmac_axi_lite_to_tlul
-ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN keep their default 1 for this instance (hw/common/axi/axi_lite_to_tlul.sv:29-30; hw/sys/sep/rtl/kmac_wrapper.sv:96-103), so the else-arm assignments at hw/common/axi/axi_lite_to_tlul.sv:257/:267 that drive the all-ones integrity placeholder are dead by parameter. NOT waived: the generate-on arms at :245/:261."
+ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN keep their default 1 for this instance (hw/common/axi/axi_lite_to_tlul.sv:29-30; hw/sys/sep/rtl/kmac_wrapper.sv:96-104), so the else-arm assignments at hw/common/axi/axi_lite_to_tlul.sv:257/:267 that drive the all-ones integrity placeholder are dead by parameter. NOT waived: the generate-on arms at :245/:261."
 Block 57 "915842203" "cmd_intg = {tlul_pkg::H2D_CMD_INTG_WIDTH {1'b1}};"
 Block 60 "2397383519" "data_intg = {tlul_pkg::DATA_INTG_WIDTH {1'b1}};"
 
 CHECKSUM: "1041974501 3774724742"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_otbn_wrapper_s3c_scan.u_axi_lite_to_tlul
-ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN keep their default 1 for this instance (hw/common/axi/axi_lite_to_tlul.sv:29-30; hw/sys/sep/rtl/sep_crypto_otbn_wrapper.sv:77-84), so the else-arm assignments at hw/common/axi/axi_lite_to_tlul.sv:257/:267 that drive the all-ones integrity placeholder are dead by parameter. NOT waived: the generate-on arms at :245/:261."
+ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN keep their default 1 for this instance (hw/common/axi/axi_lite_to_tlul.sv:29-30; hw/sys/sep/rtl/sep_crypto_otbn_wrapper.sv:77-85), so the else-arm assignments at hw/common/axi/axi_lite_to_tlul.sv:257/:267 that drive the all-ones integrity placeholder are dead by parameter. NOT waived: the generate-on arms at :245/:261."
 Block 57 "915842203" "cmd_intg = {tlul_pkg::H2D_CMD_INTG_WIDTH {1'b1}};"
 Block 60 "2397383519" "data_intg = {tlul_pkg::DATA_INTG_WIDTH {1'b1}};"
 
@@ -917,7 +877,7 @@ Condition 69 "3644610539" "(slot_valid && slot_is_data && prefetched_valid && (s
 Condition 69 "3644610539" "(slot_valid && slot_is_data && prefetched_valid && (state_q == ST_IDLE) && (state_d == ST_IDLE)) 1 -1" (5 "11110")
 Condition 39 "810416008" "((prefetch_state_q == ST_IDLE) && ((!prefetched_valid)) && ((!prefetch_pending))) 1 -1" (1 "011")
 
-CHECKSUM: "4188337468 4097361296"
+CHECKSUM: "879984431 2647836983"
 ANNOTATION: "SEP-KM-MBOX-SEP-DECODE-SPLIT: the SEP-side mailbox decode defines sep_aw_is_reg_block = !sep_aw_is_write_data and sep_ar_is_reg_block = !sep_ar_is_read_data (hw/ip/key_manager/rtl/km_mailbox.sv:156-159), so for any address exactly one of each pair is 1. The last arm of the aw_ready ternary (:346-347) and of the ar_ready ternary (:358-359), taken when both terms are 0, is never taken. NOT waived: the register-block and FIFO arms of both ternaries."
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_key_manager_s3c_scan.u_mailbox
 Branch 0 "3503555535" "sep_aw_is_reg_block" (2) "sep_aw_is_reg_block 0,0"
@@ -979,31 +939,31 @@ ANNOTATION: "SEP-EFUSE-SHIM-FSM-LITERAL: efuse_write_state_e is a plain int enum
 Branch 5 "1814021850" "efuse_write_state_q" (14) "efuse_write_state_q default,-,-,-,-,-"
 
 // ---- SEP-DMA-CTN-INTG-COND: CTN response integrity error term of the DMA alert ----
-CHECKSUM: "2074064173 3353008322"
+CHECKSUM: "465798178 624032690"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_secure_dma
-ANNOTATION: "SEP-DMA-CTN-INTG-COND: vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:225-228 ORs dma_ctn_tlul_rsp_intg_err into alerts[0]. That term is intg_err_o of u_dma_ctn_tlul_host (secure_dma.sv:279, :296), whose tl_i is ctn_tl_d2h_i (secure_dma.sv:298). hw/sys/sep/rtl/sep_dma_wrap.sv:169 connects ctn_tl_d2h_i to ctn_tl_d2h, and sep_dma_wrap.sv:368 assigns ctn_tl_d2h.d_valid = 1'b0. hw/common/tlul/rtl/tlul_adapter_host.sv:155 drives intg_err_o = intg_err_q | intg_err; intg_err is err_o of tlul_rsp_intg_chk (tlul_adapter_host.sv:135), which hw/common/tlul/rtl/tlul_rsp_intg_chk.sv:47 gates with tl_i.d_valid (0), and intg_err_q resets to 0 and sets only on intg_err (tlul_adapter_host.sv:141-146). So dma_ctn_tlul_rsp_intg_err is 0 from reset. The same tie-off is SEP-DMA-CTN-TIED in sep_unreachable_exclusions.el. Excluded: only the vector in which the CTN term alone is 1. NOT waived: the reg_intg_error, dma_host_tlul_rsp_intg_err and dma_state_error vectors and the all-zero vector."
-Condition 167 "3374595260" "(reg_intg_error || dma_host_tlul_rsp_intg_err || dma_ctn_tlul_rsp_intg_err || dma_state_error) 1 -1" (3 "0010")
+ANNOTATION: "SEP-DMA-CTN-INTG-COND: vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:214-217 ORs dma_ctn_tlul_rsp_intg_err into alerts[0]. That term is intg_err_o of u_dma_ctn_tlul_host (secure_dma.sv:268, :285), whose tl_i is ctn_tl_d2h_i (secure_dma.sv:287). hw/sys/sep/rtl/sep_dma_wrap.sv:169 connects ctn_tl_d2h_i to ctn_tl_d2h, and sep_dma_wrap.sv:369 assigns ctn_tl_d2h.d_valid = 1'b0. hw/common/tlul/rtl/tlul_adapter_host.sv:155 drives intg_err_o = intg_err_q | intg_err; intg_err is err_o of tlul_rsp_intg_chk (tlul_adapter_host.sv:135), which hw/common/tlul/rtl/tlul_rsp_intg_chk.sv:47 gates with tl_i.d_valid (0), and intg_err_q resets to 0 and sets only on intg_err (tlul_adapter_host.sv:141-146). So dma_ctn_tlul_rsp_intg_err is 0 from reset. The same tie-off is SEP-DMA-CTN-TIED in sep_unreachable_exclusions.el. Excluded: only the vector in which the CTN term alone is 1. NOT waived: the reg_intg_error, dma_host_tlul_rsp_intg_err and dma_state_error vectors and the all-zero vector."
+Condition 166 "3374595260" "(reg_intg_error || dma_host_tlul_rsp_intg_err || dma_ctn_tlul_rsp_intg_err || dma_state_error) 1 -1" (3 "0010")
 
 // ---- SEP-DMA-SYS-WRSP-COND: SYS write response terms ----
-CHECKSUM: "2074064173 3353008322"
+CHECKSUM: "465798178 624032690"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_secure_dma
-ANNOTATION: "SEP-DMA-SYS-WRSP-COND: vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:601 forms write_rsp_valid from sys_resp_q.grant_vec[SysCmdWrite] and sys_resp_q.error_vld. Those are q_o of prim_flop u_sys_gnt_vec (secure_dma.sv:1557-1564) and u_sys_read_error_valid (secure_dma.sv:1593-1600), with d_i = sys_i.grant_vec and sys_i.error_vld and no ResetValue override, so ResetValue is the default 0 (vendor/lowRISC/opentitan/upstream/hw/ip/prim_generic/rtl/prim_flop.sv:9, :27-33). hw/sys/sep/rtl/sep_dma_wrap.sv:173 ties sys_i to '0, so both flops hold 0 from reset. Excluded: the two vectors in which one term is 1. NOT waived: the all-zero vector."
+ANNOTATION: "SEP-DMA-SYS-WRSP-COND: vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:590 forms write_rsp_valid from sys_resp_q.grant_vec[SysCmdWrite] and sys_resp_q.error_vld. Those are q_o of prim_flop u_sys_gnt_vec (secure_dma.sv:1546-1553) and u_sys_read_error_valid (secure_dma.sv:1582-1589), with d_i = sys_i.grant_vec and sys_i.error_vld and no ResetValue override, so ResetValue is the default 0 (vendor/lowRISC/opentitan/upstream/hw/ip/prim_generic/rtl/prim_flop.sv:9, :27-33). hw/sys/sep/rtl/sep_dma_wrap.sv:173 ties sys_i to '0, so both flops hold 0 from reset. Excluded: the two vectors in which one term is 1. NOT waived: the all-zero vector."
 Condition 45 "2865537381" "(sys_resp_q.grant_vec[SysCmdWrite] | sys_resp_q.error_vld) 1 -1" (2 "01")
 Condition 45 "2865537381" "(sys_resp_q.grant_vec[SysCmdWrite] | sys_resp_q.error_vld) 1 -1" (3 "10")
 
 // ---- SEP-DMA-WRAP-FORMAL: abort and busy terms of the DMA register updates ----
-CHECKSUM: "2074064173 3353008322"
+CHECKSUM: "465798178 624032690"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_secure_dma
-ANNOTATION: "SEP-DMA-WRAP-FORMAL: in the FSM always_comb of vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv (:640-1126), cfg_abort_en sets clear_go and ctrl_state_d = DmaIdle ahead of the state case (:700-702), and chunk_done is 0 by default (:670) and set only inside the case arms (:1069, :1095). STATUS.busy is read-only to software (vendor/lowRISC/opentitan/upstream/hw/ip/dma/data/dma.hjson:612-615); the FSM sets it when it leaves DmaIdle and clears it only with clear_go or abort (secure_dma.sv:1306-1310), and every clear_go goes with ctrl_state_d = DmaIdle (:702, :1059-1060, :1068-1070, :1094-1096, :1107-1108, :1115-1116). So cfg_abort_en 1 with clear_go 0 (:1252 [0 1], :1306 [0 0 1]), cfg_abort_en 1 with chunk_done 1 (:1334 sub-expression [0 1]) and ctrl_state_q not DmaIdle with STATUS.busy 0 (:1313 [0 1 1]) never occur. Formal proof (SymbiYosys, abc pdr, unbounded), sep_dma_wrap with the parameters hw/sys/sep/rtl/sep.sv gives it, the clock modelled explicitly, every input free, the register TL-UL request, the host bridge AXI-Lite response and the SHA-2 ready, done and digest nets cut to free values, and only reset assumptions: ast_dma_abort_clears_go, ast_dma_abort_no_chunk and ast_dma_busy_when_active PASS; the twins tw_dma_abort_seen, tw_dma_chunk_done_seen, tw_dma_busy_set and tw_dma_busy_cleared FAIL, and each trace replays the failure. The asserts state settled-state facts of the RTL, and these rows stand on the proof; a coverage hit produced in a zero-width combinational settle is not a state the asserts describe. NOT waived: the other vectors of :1252, :1306, :1313 and :1334, and the done, error and aborted status terms. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_dma_wrap.sby, tasks ast_dma_abort_clears_go, ast_dma_abort_no_chunk, ast_dma_busy_when_active, tw_dma_abort_seen, tw_dma_chunk_done_seen, tw_dma_busy_set, tw_dma_busy_cleared."
-Condition 98 "4191788987" "(clear_go || cfg_abort_en) 1 -1" (2 "01")
-Condition 110 "3581531380" "(((ctrl_state_q == DmaIdle) && (ctrl_state_d != DmaIdle)) || clear_go || cfg_abort_en) 1 -1" (2 "001")
-Condition 118 "2867995726" "((ctrl_state_q == DmaIdle) && (ctrl_state_d != DmaIdle) && ((!reg2hw.status.busy.q))) 1 -1" (1 "011")
-Condition 135 "4232266654" "(((!cfg_abort_en)) && chunk_done) 1 -1" (1 "01")
+ANNOTATION: "SEP-DMA-WRAP-FORMAL: in the FSM always_comb of vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv (:629-1115), cfg_abort_en sets clear_go and ctrl_state_d = DmaIdle ahead of the state case (:689-691), and chunk_done is 0 by default (:659) and set only inside the case arms (:1058, :1084). STATUS.busy is read-only to software (vendor/lowRISC/opentitan/upstream/hw/ip/dma/data/dma.hjson:612-615); the FSM sets it when it leaves DmaIdle and clears it only with clear_go or abort (secure_dma.sv:1295-1299), and every clear_go goes with ctrl_state_d = DmaIdle (:691, :1048-1049, :1057-1059, :1083-1085, :1096-1097, :1104-1105). So cfg_abort_en 1 with clear_go 0 (:1241 [0 1], :1295 [0 0 1]), cfg_abort_en 1 with chunk_done 1 (:1323 sub-expression [0 1]) and ctrl_state_q not DmaIdle with STATUS.busy 0 (:1302 [0 1 1]) never occur. Formal proof (SymbiYosys, abc pdr, unbounded), sep_dma_wrap with the parameters hw/sys/sep/rtl/sep.sv gives it, the clock modelled explicitly, every input free, the register TL-UL request, the host bridge AXI-Lite response and the SHA-2 ready, done and digest nets cut to free values, and only reset assumptions: ast_dma_abort_clears_go, ast_dma_abort_no_chunk and ast_dma_busy_when_active PASS; the twins tw_dma_abort_seen, tw_dma_chunk_done_seen, tw_dma_busy_set and tw_dma_busy_cleared FAIL, and each trace replays the failure. The asserts state settled-state facts of the RTL, and these rows stand on the proof; a coverage hit produced in a zero-width combinational settle is not a state the asserts describe. NOT waived: the other vectors of :1241, :1295, :1302 and :1323, and the done, error and aborted status terms. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_dma_wrap.sby, tasks ast_dma_abort_clears_go, ast_dma_abort_no_chunk, ast_dma_busy_when_active, tw_dma_abort_seen, tw_dma_chunk_done_seen, tw_dma_busy_set, tw_dma_busy_cleared."
+Condition 97 "4191788987" "(clear_go || cfg_abort_en) 1 -1" (2 "01")
+Condition 109 "3581531380" "(((ctrl_state_q == DmaIdle) && (ctrl_state_d != DmaIdle)) || clear_go || cfg_abort_en) 1 -1" (2 "001")
+Condition 117 "2867995726" "((ctrl_state_q == DmaIdle) && (ctrl_state_d != DmaIdle) && ((!reg2hw.status.busy.q))) 1 -1" (1 "011")
+Condition 134 "4232266654" "(((!cfg_abort_en)) && chunk_done) 1 -1" (1 "01")
 
 // ---- SEP-DMA-BOUND-FORMAL: out-of-bound terms of the DMA memory range checks ----
-CHECKSUM: "2074064173 3353008322"
+CHECKSUM: "465798178 624032690"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_secure_dma
-ANNOTATION: "SEP-DMA-BOUND-FORMAL: the out-of-bound checks of vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv (:936-940 for the destination, :949-953 for the source) OR three terms: the address above the captured limit, the address below the captured base, and the 64-bit sum of the address and CHUNK_DATA_SIZE above the limit. The address, CHUNK_DATA_SIZE and the captured base and limit are 32 bits wide (secure_dma_reg_pkg.sv; secure_dma_pkg.sv:63-65) and SYS_ADDR_WIDTH is 64 (secure_dma_pkg.sv:112), so the sum does not wrap and an address above the limit gives an end address above the limit. So the vector with the first term 1 and the other two 0 (:934 [1 0 0], :947 [1 0 0]) is impossible for any operand values. Formal proof (SymbiYosys, abc pdr, unbounded), sep_dma_wrap with the parameters hw/sys/sep/rtl/sep.sv gives it, the clock modelled explicitly, every input free, the register TL-UL request, the host bridge AXI-Lite response and the SHA-2 ready, done and digest nets cut to free values, and only reset assumptions: ast_dma_bound_dst_934 and ast_dma_bound_src_947, the two terms written as the RTL writes them, PASS at every clock edge with reset released; the twins tw_dma_bound_dst_above_limit, tw_dma_bound_dst_below_base, tw_dma_bound_dst_end_past_limit, tw_dma_bound_dst_in_range and the four tw_dma_bound_src_ twins FAIL, and each trace replays the failure. NOT waived: the other vectors of the two out-of-bound sub-expressions, the outer conditions of :934 and :947, and the ASID sub-expressions. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_dma_bound.sby, tasks ast_dma_bound_dst_934, ast_dma_bound_src_947, tw_dma_bound_dst_above_limit, tw_dma_bound_dst_below_base, tw_dma_bound_dst_end_past_limit, tw_dma_bound_dst_in_range, tw_dma_bound_src_above_limit, tw_dma_bound_src_below_base, tw_dma_bound_src_end_past_limit, tw_dma_bound_src_in_range."
+ANNOTATION: "SEP-DMA-BOUND-FORMAL: the out-of-bound checks of vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv (:925-929 for the destination, :938-942 for the source) OR three terms: the address above the captured limit, the address below the captured base, and the 64-bit sum of the address and CHUNK_DATA_SIZE above the limit. The address, CHUNK_DATA_SIZE and the captured base and limit are 32 bits wide (secure_dma_reg_pkg.sv; secure_dma_pkg.sv:63-65) and SYS_ADDR_WIDTH is 64 (secure_dma_pkg.sv:112), so the sum does not wrap and an address above the limit gives an end address above the limit. So the vector with the first term 1 and the other two 0 (:923 [1 0 0], :936 [1 0 0]) is impossible for any operand values. Formal proof (SymbiYosys, abc pdr, unbounded), sep_dma_wrap with the parameters hw/sys/sep/rtl/sep.sv gives it, the clock modelled explicitly, every input free, the register TL-UL request, the host bridge AXI-Lite response and the SHA-2 ready, done and digest nets cut to free values, and only reset assumptions: ast_dma_bound_dst_923 and ast_dma_bound_src_936, the two terms written as the RTL writes them, PASS at every clock edge with reset released; the twins tw_dma_bound_dst_above_limit, tw_dma_bound_dst_below_base, tw_dma_bound_dst_end_past_limit, tw_dma_bound_dst_in_range and the four tw_dma_bound_src_ twins FAIL, and each trace replays the failure. NOT waived: the other vectors of the two out-of-bound sub-expressions, the outer conditions of :923 and :936, and the ASID sub-expressions. Proof: hw/sys/sep/dv/formal/fpv/sby/sep_dma_bound.sby, tasks ast_dma_bound_dst_923, ast_dma_bound_src_936, tw_dma_bound_dst_above_limit, tw_dma_bound_dst_below_base, tw_dma_bound_dst_end_past_limit, tw_dma_bound_dst_in_range, tw_dma_bound_src_above_limit, tw_dma_bound_src_below_base, tw_dma_bound_src_end_past_limit, tw_dma_bound_src_in_range."
 Condition 81 "3514129590" "((reg2hw.dst_addr_lo.q > control_q.enabled_memory_range_limit) || (reg2hw.dst_addr_lo.q < control_q.enabled_memory_range_base) || ((64'(reg2hw.dst_addr_lo.q) + 64'(reg2hw.chunk_data_size.q)) > 64'(control_q.enabled_memory_range_limit))) 1 -1" (4 "100")
 Condition 84 "1396103359" "((reg2hw.src_addr_lo.q > control_q.enabled_memory_range_limit) || (reg2hw.src_addr_lo.q < control_q.enabled_memory_range_base) || ((64'(reg2hw.src_addr_lo.q) + 64'(reg2hw.chunk_data_size.q)) > 64'(control_q.enabled_memory_range_limit))) 1 -1" (4 "100")
 

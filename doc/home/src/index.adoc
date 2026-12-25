@@ -129,7 +129,7 @@ used by the DTP JTAG2AXI bridges
 
 |Caliptra RTL
 |CHIPS Alliance
-|https://github.com/chipsalliance/caliptra-rtl[chipsalliance/caliptra-rtl]
+|https://github.com/tenstorrent/caliptra-rtl-fork[tenstorrent/caliptra-rtl-fork]
 |Key-vault client helpers for Adams Bridge
 
 |VeeR EL2
