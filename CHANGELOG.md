@@ -41,6 +41,9 @@ ports) may change in any release; the notes list what an adopter must change.
   with no source. `ERROR_CODE` now clears only once `STATUS.ERROR` is clear.
   Vendored OpenTitan takes the clear condition of lowRISC/opentitan#31950
   (#3742).
+- The SMC DV firmware driver returned only bits 7:0 of the Bus Error Unit
+  `PHYS_ADDR` from `metal_buserror_get_event_address()`. It now returns the
+  full address.
 
 ## [0.8.1] - 2026-12-23 (Beta)
 

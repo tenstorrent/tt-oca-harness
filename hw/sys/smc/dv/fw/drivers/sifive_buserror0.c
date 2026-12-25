@@ -139,7 +139,7 @@ uintptr_t metal_buserror_get_event_address(struct metal_buserror *beu) {
 
     uintptr_t value = base + METAL_SIFIVE_BUSERROR0_VALUE;
 
-    return __METAL_ACCESS_ONCE((__metal_io_u8 *)value);
+    return __METAL_ACCESS_ONCE((__metal_io_u64 *)value);
 }
 
 bool metal_buserror_is_event_accrued(struct metal_buserror *beu, metal_buserror_event_t events) {
