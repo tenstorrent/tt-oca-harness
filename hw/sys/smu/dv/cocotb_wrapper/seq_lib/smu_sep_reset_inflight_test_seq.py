@@ -540,7 +540,7 @@ def _site_plan() -> dict[str, Counter]:
         "S5": Counter({k: v * n_cells for k, v in cell.items()})
         + during
         + Counter(sba_busy=2, ext_in=2 * len(TRNG_PATHS) + 1 + 2 + len(TRNG_PATHS)),
-        "S6": Counter(sba_busy=6, ext_in=3),
+        "S6": Counter(sba_busy=6, ext_in=3, km_rom=2),
         # Halt, two ebreak waits; stub 4 + dcsr, a0/dpc twice, t0 once; never-isolated 8.
         "S7": Counter(
             dm_status=3,
@@ -1659,7 +1659,7 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
         sw = {}
         image = km_rom_image()
         launch, gate_rise = await self._km_release(jtag, "km_wr1")
-        graded = await self._km_rom_collect(fetches, launch, KM_ROM_FETCHES)
+        graded = await self._km_rom_collect(fetches, launch, KM_ROM_FETCHES, "km_wr1")
         watch.cancel()
         early = [c for c in self.km_requests if c <= launch]
         self._log(
@@ -1769,7 +1769,7 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
             0,
             active,
         )
-        restart = await self._km_rom_collect(fetches, final, 1)
+        restart = await self._km_rom_collect(fetches, final, 1, "km_wr1_final")
         watch.cancel()
         last = next((a for c, a, _w in reversed(before) if c <= hold), None)
         entry = restart[0][1] if restart else None
@@ -1844,13 +1844,30 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
         return launch, rise[0] if rise else None
 
     async def _km_rom_collect(
-        self, fetches: list[tuple[int, int, int]], launch: int, count: int
+        self, fetches: list[tuple[int, int, int]], launch: int, count: int, label: str
     ) -> list[tuple[int, int, int]]:
-        """The first ``count`` requests after cycle ``launch``, waiting at most the bench bound."""
+        """The first ``count`` requests after cycle ``launch``, waiting at most the bench bound.
+
+        The wait is one site of CHK-TIMEOUT-PATHS, counted from ``launch``. An expired one fails
+        that check at the end and does not stop the step, so the ROM port checks still report.
+        """
         deadline = launch + KM_ROM_FETCH_BOUND_CYCLES
         while sum(f[0] > launch for f in fetches) < count and self.cyc < deadline:
             await RisingEdge(self.dut.clk_smu_i)
-        return [f for f in fetches if launch < f[0] <= deadline][:count]
+        got = [f for f in fetches if launch < f[0] <= deadline][:count]
+        done = len(got) == count
+        used = got[-1][0] - launch if done else KM_ROM_FETCH_BOUND_CYCLES
+        soft, self.soft = self.soft, True
+        self._site(
+            "km_rom",
+            f"{label}_requests",
+            KM_ROM_FETCH_BOUND_CYCLES,
+            used,
+            f"requests={len(got)} of {count}",
+            not done,
+        )
+        self.soft = soft
+        return got
 
     async def _km_gate_watch(self, rise: list[int]) -> None:
         """The first cycle with the sequenced Key Manager reset high; logged, not compared."""
