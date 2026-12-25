@@ -200,7 +200,9 @@ around the vendored header when `SYNTHESIS` is also set.
 == Native DV extras
 
 An adopter that copies the native profile sees these in addition to
-`SIMULATION`. They are not required to elaborate OCAH RTL for silicon.
+`SIMULATION`. They are not required to elaborate OCAH RTL for silicon, but
+`RANDOMIZE_REG_INIT` and `RANDOMIZE_MEM_INIT` are required for any simulation of
+the SMC cluster that uses X-propagation or all-X start values (<<smc-defines-cluster>>).
 
 [cols="<30%,<70%",options="header"]
 |===
@@ -208,7 +210,8 @@ An adopter that copies the native profile sees these in addition to
 
 |`RANDOM=0`, `RANDOMIZE_MEM_INIT`, `RANDOMIZE_REG_INIT`, `RANDOMIZE_DELAY=0.02`
 |Chisel/FIRRTL random-init hooks on the generated SMC cluster. Native DV
-zero-fills rather than randomizing.
+zero-fills rather than randomizing. `RANDOMIZE_REG_INIT` and `RANDOMIZE_MEM_INIT`
+are required under X-propagation or all-X start values.
 
 |`UVM`
 |SV-UVM framework overlay. Assertion headers report through `uvm_report_error`.
@@ -372,11 +375,13 @@ reads none of the initialization macros.
 
 |`RANDOMIZE_REG_INIT`
 |Assigns every cluster register from `RANDOM` at time zero. Without it the
-registers hold X until their first clocked write.
+registers hold X until their first clocked write. Required for any simulation
+that uses X-propagation or all-X start values.
 
 |`RANDOMIZE_MEM_INIT`
 |Assigns every generated memory array from `RANDOM` at time zero. Without it a
-read before the first write returns X.
+read before the first write returns X. Required for any simulation that uses
+X-propagation or all-X start values.
 
 |`RANDOM`
 |The value both initializers assign. Defaults to `$random`; `RANDOM=0` makes
@@ -402,6 +407,18 @@ Defaults to 1.
 |Expression that gates the `$fatal` that follows each generated assertion
 failure. Defaults to 1.
 |===
+
+Without `RANDOMIZE_REG_INIT` and `RANDOMIZE_MEM_INIT`, a simulation with
+X-propagation (for example VCS `-xprop=tmerge`) or all-X start values hits two
+fatal generated assertions right after reset: `Plic.scala:298` ("completerDev
+should be consistent for all harts"), which reads an unreset queue memory, and
+`DCache.scala:1188`, which reads unreset core request registers. Both fire only
+when the start value is X, so they are not RTL defects; with random 0/1 start
+values and no X-propagation they do not fire.
+
+Define both macros, with `RANDOM` set (for example `RANDOM=0`), instead of
+turning X-propagation off for the cluster instance. Turning it off loses X
+coverage on the rest of the design.
 
 Each generated module also defines a default for `PRINTF_COND`, but the
 cluster contains no `printf`, so that macro has no effect.
