@@ -99,13 +99,21 @@ S10 BITE: the SEP watchdog bite with ext_in and a CPU egress load outstanding; t
     ``hw/sys/sep/doc/port_table.adoc:25-26``) and its R handshake follow it; the same
     conditional bring-up after the bite; the status readback, the watchdog registers and the
     egress accesses after the bite are bounded observation windows.
-    The bite comes with a register-bridge fault latched: the CPU stores one byte to the AES
-    register IV_0, which owns four. ``PERIPH_BUS_ERR_STATUS`` latches a block's bit on "a
-    partial write: a byte strobe that misses a byte the register owns", and "a write with no
-    byte strobe set latches no bit" (``hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc``).
-    GUARD-SEPRST-BITE-AES-FAULT, a stimulus guard and not a DUT requirement, requires the aes
-    bit 0 before the store and 1 after it; when it fails it fails the leaf, and
-    CHK-SEPRST-BITE-INFLIGHT prints no pass.
+    The bite comes with two bus faults latched, each by a cause that
+    ``hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc`` states. The Secure DMA reads the
+    reserved SEP-local 0x10050000, which answers DECERR
+    (``hw/sys/sep/regs/gen/adoc/memory_map.adoc``): ``DMA_BUS_ERR_STATUS.host_path_err`` is set
+    when "the fabric returned a non-OKAY AXI response to a DMA transfer". The CPU stores one byte
+    to the AES register IV_0, which owns four: ``PERIPH_BUS_ERR_STATUS`` latches a block's bit on
+    "a partial write: a byte strobe that misses a byte the register owns", and "A write with no
+    byte strobe set latches no bit".
+    Two stimulus guards, not DUT requirements, GUARD-SEPRST-BITE-DMA-FAULT and
+    GUARD-SEPRST-BITE-AES-FAULT, require the bit 0 before its stimulus and 1 before the bite; one
+    that fails also fails the leaf, and CHK-SEPRST-BITE-INFLIGHT prints no pass.
+    The NMI after the store is taken before the bite and logged only: ``PERIPH_BUS_ERR_STATUS``
+    feeds PIC source 43 and ``nmi_int`` is the watchdog bark
+    (``hw/sys/sep/doc/interrupts.adoc``), and no document says that a store answered with SLVERR
+    raises an NMI.
 S11 TIMEOUT: every proof-path wait is bounded and logged with its bound, the cycles used and its
     last state, and its sites per kind are compared with the step list; every observation
     window is listed separately by name with its bound, the cycles used and expired=<0|1>.
@@ -323,6 +331,7 @@ DMA_GO = c_header_u32(_DMA_H, "SECURE_DMA__CONTROL__GO_bm") | c_header_u32(
 DMA_RANGE_ALL = 0xFFFF_FFFF
 DMA_WORD = 4
 DMA_ERR_STATUS = _a("SEP_TOP_SEP_CPU_CTRL_DMA_BUS_ERR_STATUS_BASE_ADDR")
+DMA_HOST_BM = c_header_u32(_SEP_CPU_CTRL_H, "SEP_CPU_CTRL__DMA_BUS_ERR_STATUS__HOST_PATH_ERR_bm")
 PERIPH_ERR_STATUS = _a("SEP_TOP_SEP_CPU_CTRL_PERIPH_BUS_ERR_STATUS_BASE_ADDR")
 PERIPH_AES_BM = c_header_u32(_SEP_CPU_CTRL_H, "SEP_CPU_CTRL__PERIPH_BUS_ERR_STATUS__AES_bm")
 WDOG = {
@@ -558,7 +567,7 @@ def _site_plan() -> dict[str, Counter]:
         "S10": Counter(
             dm_status=3,
             abstract=len(STUB) + 1 + 3 + 2 + 2,
-            sba_busy=len(DMA_REGS) + 3 + 2 + 1,
+            sba_busy=len(DMA_REGS) + 4 + 2 + 1,
             ext_in=2 + 1 + 2,
             egress_ar=1,
             responder_hold=1,
@@ -2326,6 +2335,7 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
         wdt_rst = hier(smu_scope(dut), "rst_wdt_n")
         await self._halt(jtag, "s10")
         await self._install_stub(jtag)
+        _, dma_idle = await self._sbr(jtag, DMA_ERR_STATUS, "s10_dma_err_idle")
         for name, value in (
             ("ENABLED_MEMORY_RANGE_LIMIT", DMA_RANGE_ALL),
             ("RANGE_VALID", 1),
@@ -2366,16 +2376,32 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
             f"DMA_BUS_ERR_STATUS=0x{dma_pre:x} PERIPH_BUS_ERR_STATUS=0x{periph_pre:x} "
             f"(aes={int(bool(periph_pre & PERIPH_AES_BM))}) before the bite"
         )
-        aes_bits = tuple(int(bool(v & PERIPH_AES_BM)) for v in (periph_idle, periph_pre))
-        aes_fault = aes_bits == (0, 1)
-        fault_line = (
-            f"GUARD-SEPRST-BITE-AES-FAULT: PERIPH_BUS_ERR_STATUS.aes before and after the CPU "
-            f"byte store to AES IV_0 (0x{STORE_ADDR:08x}) = {aes_bits}, wanted (0, 1)"
-        )
-        if aes_fault:
-            self._log(fault_line)
-        else:
-            self._guard_fail(f"{fault_line}: the bite has no register-bridge fault latched by it")
+        faults_latched = True
+        for guard, field, mask, idle, pre, cause in (
+            (
+                "GUARD-SEPRST-BITE-DMA-FAULT",
+                "DMA_BUS_ERR_STATUS.host_path_err",
+                DMA_HOST_BM,
+                dma_idle,
+                dma_pre,
+                f"Secure DMA read of 0x{DMA_RESERVED_SRC:08x}",
+            ),
+            (
+                "GUARD-SEPRST-BITE-AES-FAULT",
+                "PERIPH_BUS_ERR_STATUS.aes",
+                PERIPH_AES_BM,
+                periph_idle,
+                periph_pre,
+                f"CPU byte store to 0x{STORE_ADDR:08x}",
+            ),
+        ):
+            bits = tuple(int(bool(v & mask)) for v in (idle, pre))
+            line = f"{guard}: {field} before and after the {cause} = {bits}, wanted (0, 1)"
+            if bits == (0, 1):
+                self._log(line)
+            else:
+                faults_latched = False
+                self._guard_fail(f"{line}: the bite does not come with this fault latched")
         ws_word = 0x5EB0_0000_0000_00A1
         sram = SRAM_LOCAL + 0x600
         sram_word = 0x5EB0_0000_0000_00A2
@@ -2533,7 +2559,7 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
                 (True, RESP_OKAY, True),
                 (RESP_OKAY, RESP_OKAY, True),
             ),
-            aes_fault,
+            faults_latched,
         )
         self.steps["S10"] = True
 

@@ -2842,8 +2842,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "a fresh SEP SRAM write and read after the release are OKAY with their data; the "
             "DMA / PERIPH bus-error status readback and the system-bus egress write and read "
             "after the bite are logged as OBS-SEPRST-BITE-ORPHAN lines, never compared; it passes "
-            "only when GUARD-SEPRST-BITE-AES-FAULT saw the CPU byte store latch "
-            "PERIPH_BUS_ERR_STATUS.aes before the bite",
+            "only when GUARD-SEPRST-BITE-DMA-FAULT and GUARD-SEPRST-BITE-AES-FAULT saw the DMA "
+            "read and the CPU byte store latch their bus-error status bits before the bite",
         ),
         (
             "CHK-NONVAC",
