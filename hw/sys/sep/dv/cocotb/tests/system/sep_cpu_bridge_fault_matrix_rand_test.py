@@ -73,7 +73,7 @@ Randomization (``SepSeededRng`` from the run seed): the block order of hmac,
 kmac, otbn and spi, the sweep order of hmac, kmac and otbn, the hole offset of
 each of those three blocks, the read-or-write choice of each re-fault, the
 clear order of all PERIPH_BUS_ERR_STATUS bits, the 1 to 3 clear masks (each
-with at least two set bits, one of them the bit of an unlatched block), the
+with at least two set bits, one of them the bit of aes, csrng, edn or wdt), the
 re-trigger blocks (the cleared one from hmac, kmac and otbn), the DMA source address inside the
 fixed outbound window and the copy size; then the order of the AES and
 watchdog partial writes and, for each, the byte range of the strobe (1 to 3
@@ -174,10 +174,12 @@ Checkers:
                   (``hw/sys/sep/doc/spi.adoc:100-101``), before the status read
                   of CHK-LATCH.
   CHK-OR          vector bit 42 equals (status != 0).
-  CHK-CLR-MATRIX  a clear bit clears only its own block (every status bit +
-                  drain).
+  CHK-CLR-MATRIX  a clear bit clears only its own block: every status bit with
+                  all eight bits latched, the drain of the eight bits, and the
+                  clear of each unlatched bit of ``REFUSED_WR_BLOCKS``.
   CTRL-NONVAC     each matrix and mask step starts with at least two bits.
-  CHK-MASK        a mask clear gives the faulted set AND NOT mask.
+  CHK-MASK        a mask clear gives the faulted set AND NOT mask: each mask with
+                  the four bits of ``BLOCKS`` latched, then with all eight.
   CTRL-CLR-TAKEN  each matrix, drain, mask, partial-write (aes, wdt) and
                   past-extent (csrng, edn) clear write shows, after the
                   write, the clear pulse on ``sep_cpu_ctrl_err_pulse_probe_o``
@@ -603,6 +605,8 @@ def _past_ext_word(block: str) -> tuple[int, int]:
 
 
 PAST_EXT = {b: _past_ext_word(b) for b in PAST_EXT_BLOCKS}
+# Blocks whose bit only a partial write or a past-extent write latches here.
+REFUSED_WR_BLOCKS = (*PARTIAL_BLOCKS, *PAST_EXT_BLOCKS)
 
 # Register blocks outside the PERIPH_BUS_ERR_STATUS bits, by generated
 # block name. Their unbacked word is a drawn in-extent hole where the generated
@@ -756,7 +760,7 @@ class _Cfg:
         order that the model holds clear, with the next refault op; a clear
         removes its bits; the re-trigger leg faults its two blocks with the next
         ops. A spi fault is the ALERT_TEST write, not a hole write, and takes an
-        op too. The partial-write legs set and clear their own bits only.
+        op too. The faults of ``REFUSED_WR_BLOCKS`` take no op and are not counted.
         """
         ops = itertools.cycle(self.refault_ops)
         latched = set(BLOCKS)
@@ -778,7 +782,7 @@ class _Cfg:
             latched.discard(b)
         restore()
         latched.clear()
-        for mk in self.masks:
+        for mk in (*self.masks, *self.masks):
             restore()
             latched.difference_update(n for n in PERIPH_BITS if mk & BIT[n])
         restore()
@@ -1065,11 +1069,12 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             "CHK-CLR-READ0": 1,
             "CHK-DMA-CLR": 4,
             "CTRL-DMA-CLR-WR0-TAKEN": 3,
-            "CTRL-NONVAC": n_bits + n_masks,
-            "CHK-CLR-MATRIX": n_bits + n_blk,
-            "CHK-MASK": n_masks,
-            "CTRL-CLR-TAKEN": sum(b in PROBE_CLR for b in (*PERIPH_BITS, *BLOCKS))
-            + sum(1 for mk in c.masks if mk & PULSED_CLR_MASK)
+            "CTRL-NONVAC": n_bits + len(REFUSED_WR_BLOCKS) + 2 * n_masks,
+            "CHK-CLR-MATRIX": 2 * n_bits + len(REFUSED_WR_BLOCKS),
+            "CHK-MASK": 2 * n_masks,
+            "CTRL-CLR-TAKEN": 2 * sum(b in PROBE_CLR for b in PERIPH_BITS)
+            + len(REFUSED_WR_BLOCKS)
+            + 2 * sum(1 for mk in c.masks if mk & PULSED_CLR_MASK)
             + len(PARTIAL_BLOCKS)
             + len(PAST_EXT),
             "CHK-AGAIN": 2,
@@ -1317,10 +1322,35 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         self.latched |= BIT[b]
         return resp
 
-    async def _restore_full(self) -> None:
+    async def _refused_write(self, b: str) -> None:
+        """Latch the bit of a ``REFUSED_WR_BLOCKS`` block; another response than SLVERR fails."""
+        if b in PARTIAL_REG:
+            self.ras.begin_rise(b)
+            blk, reg = PARTIAL_REG[b]
+            off, n, data = self.c.partial[b]
+            addr, exp = blk.addr(reg) + off, RESP_SLVERR
+        else:
+            (addr, exp), n = PAST_EXT[b], 4
+            data = 0xA5A5_0000 | (addr & 0xFFFF)
+        resp, _ = await self._acc(SepAxiOp.WRITE, addr, data, nbytes=n)
+        line = f"block={b} op=refused_wr addr=0x{addr:08x} resp={RESP_NAME.get(resp, resp)}"
+        if resp != exp:
+            self._ctrl_missing(f"CTRL-RESP {line} expect={RESP_NAME[exp]}")
+        self.logger.info("CTRL-RESP LOG seed=%d %s", self.c.seed, line)
+        self.latched |= BIT[b]
+
+    async def _restore(self) -> None:
+        """Latch every bit of ``BLOCKS`` that the model holds clear."""
         for b in self.c.block_order:
             if not self.latched & BIT[b]:
                 await self._fault(b, self._next_op())
+
+    async def _restore_all(self) -> None:
+        """Latch every PERIPH_BUS_ERR_STATUS bit that the model holds clear."""
+        await self._restore()
+        for b in REFUSED_WR_BLOCKS:
+            if not self.latched & BIT[b]:
+                await self._refused_write(b)
 
     def _set_names(self, v: int) -> str:
         return ",".join(n for n in PERIPH_BITS if v & BIT[n]) or "none"
@@ -1902,16 +1932,15 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         open_graded_window(TEST, self.logger)
         for b in self.c.clear_order:
             await self._arm()
-            await self._restore_full()
-            twin = "latched" if b in BLOCKS else "unlatched_twin=latched_bits"
-            await self._clear_step("CHK-CLR-MATRIX", BIT[b], f"cleared={b} {twin}")
+            await self._restore_all()
+            await self._clear_step("CHK-CLR-MATRIX", BIT[b], f"cleared={b} latched")
             await self._release()
         # Drain to zero, one latched bit at a time in the clear order. The
         # restore faults are graded by CHK-RESP and by the first drain step's
         # comparison of the status before the clear with the model.
         await self._arm()
-        await self._restore_full()
-        order = [b for b in self.c.clear_order if b in BLOCKS]
+        await self._restore_all()
+        order = self.c.clear_order
         for k, b in enumerate(order):
             if k:
                 await self._arm()
@@ -1921,18 +1950,31 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
                 self._fail("CHK-CLR-MATRIX", line)
             self._pass("CHK-CLR-MATRIX", line)
             await self._release()
+        # Clears of an unlatched bit beside the latched bits of BLOCKS.
+        for b in order:
+            if b in BLOCKS:
+                continue
+            await self._arm()
+            await self._restore()
+            await self._clear_step("CHK-CLR-MATRIX", BIT[b], f"cleared={b} unlatched")
+            await self._release()
 
     async def _leg_masks(self) -> None:
-        for k, mk in enumerate(self.c.masks):
-            await self._arm()
-            await self._restore_full()
-            await self._clear_step("CHK-MASK", mk, f"step={k + 1} mask=0x{mk:02x}")
-            await self._release()
+        # The bits of REFUSED_WR_BLOCKS are clear when the leg starts and stay
+        # clear through the first pass; the second pass latches all bits.
+        for latched, restore in (("blocks", self._restore), ("all", self._restore_all)):
+            for k, mk in enumerate(self.c.masks):
+                await self._arm()
+                await restore()
+                await self._clear_step(
+                    "CHK-MASK", mk, f"step={k + 1} latched={latched} mask=0x{mk:02x}"
+                )
+                await self._release()
 
     async def _leg_again(self) -> None:
         c = self.c
         await self._arm()
-        await self._restore_full()
+        await self._restore_all()
         exp_full = self.latched & PERIPH_MASK
         full = await self._periph()
         b = c.retrig_clear
