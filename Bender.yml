@@ -169,13 +169,15 @@ vendor_package:
       - { from: "src/apb_cdc.sv",     to: "apb_cdc.sv" }
       - { from: "include",            to: "include" }
 
-  # axi: pinned rev with in-place edits and extra modules applied via patch.
+  # axi: TT fork with in-place edits and extra modules; patches/ adds upstream fixes that the
+  # pinned rev does not have.
   - name: axi
     target_dir: "vendor/pulp-platform/axi/upstream"
     upstream: { git: "https://github.com/tenstorrent/tt-axi.git", rev: "a205512e7841dff65f0f2f79ef3d9fce89321dc7" }
     include_from_upstream:
       - "src"
       - "include"
+    patch_dir: "vendor/pulp-platform/axi/patches"
 
   # idma: vendored src; generated bundle lives in overlay/.
   - name: idma

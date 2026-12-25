@@ -28,6 +28,15 @@ ports) may change in any release; the notes list what an adopter must change.
 
 ### Fixed
 
+- A write to an SMC or SEP register behind a 64-bit to 32-bit converter could
+  get the DECERR or SLVERR response of an earlier write, also one of another
+  manager, when at least three writes were in flight. In the SMC, a core store
+  to an unmapped address during a DMA to registers made later stores to valid
+  registers report an error, and the bus-error unit of another core could
+  record it. An error in the first part of a burst of more than 128 beats of
+  64 bits was lost, and the burst answered OKAY. Each write now gets the
+  errors of its own accesses only. Vendored axi carries the `axi_dw_downsizer`
+  fix of pulp-platform/axi#451 as a local patch (#4666).
 - The entropy source repetition-count test counted the first sample after it
   started as 2 when that sample was 0, so a first run of C - 1 zeros failed at
   `HEALTH_TEST_CTRL.REPETITION_LIMIT` = C. The first sample now counts as 1, as
