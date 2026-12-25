@@ -23,12 +23,14 @@ beat asserts it for one cycle", and the scratchpad is its only other source.
 
 `REGION_SIZE` is fixed at 16 MiB (smc_base_config.rdl), so SEP_IN cannot reach
 the BEUs; each core reads its own. The four cores run `ecc_load_loop` from the
-scratchpad. Every pass of its loop stores to and loads one scratchpad word (so
-the core keeps one I-cache region in use and a D-cache line of its own in use
-and dirty: a data-cache data error is reported on the writeback of the line),
-reads the core's BEU and publishes it in CPU_CTRL scratch registers that SEP_IN reads:
+scratchpad. Every pass of its loop stores to one scratchpad word and loads the
+next one (so the core keeps one I-cache region in use and a D-cache line of its
+own in use and dirty: a data-cache data error is reported on the writeback of
+the line), reads the core's BEU and publishes it in CPU_CTRL scratch registers
+that SEP_IN reads. No store writes the loaded word: a store writes the whole
+codeword, which erases a flip that lands after the store has read the word.
 
-    lui  t0, 0xc0061; slli t0, t0, 32; srli t0, t0, 32   # the word the loop loads
+    lui  t0, 0xc0061; slli t0, t0, 32; srli t0, t0, 32   # the word the loop stores to
     lui  s0, 0xc0039; slli s0, s0, 32; srli s0, s0, 32   # CPU_CTRL
     lui  s1, 0xc8010; slli s1, s1, 32; srli s1, s1, 32   # BEU of core 0
     csrr a0, mhartid
@@ -41,7 +43,7 @@ reads the core's BEU and publishes it in CPU_CTRL scratch registers that SEP_IN 
     bnez s4, load
     sw   s3, 0(t0)                                       # keeps the D-cache line dirty
   load:
-    lw   t2, 0(t0)                                       # the D-cache load
+    lw   t2, 8(t0)                                       # the D-cache load
     addi s3, s3, 1
     ld   a2, 0x20(s1); ld a3, 0x00(s1); ld a4, 0x08(s1)  # ACCRUED_ENABLE, CAUSE, PHYS_ADDR
     slli a3, a3, 8;   or a2, a2, a3
@@ -129,7 +131,7 @@ EVT_DCACHE_UNCORRECTABLE = beu_u32("BUS_ERROR_UNIT__ENABLE__DCACHE_UNCORRECTABLE
 # The PHYS_ADDR value the loop writes on a clear, which no capture produces.
 PHYS_SENTINEL = 0x7C0
 
-# The scratchpad word of core 0 that the loop loads; core n's is one 64-byte
+# The scratchpad word of core 0 that the loop stores to; core n's is one 64-byte
 # line further per core, so (cpu.adoc bank formula) it lies in scratch bank n.
 _LOOP_WORD_OFFSET = 0x1000
 # A scratchpad word no core uses, for the planted double error of a control.

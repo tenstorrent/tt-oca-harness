@@ -1998,7 +1998,7 @@ def plan_lock_slot_matrix(seed: int) -> SepEfusePlan:
     ``CLASS_KEY`` bit and the ``LOCKS`` twin bit. Order: slot (``SIP_DIS``,
     ``SYS_DIS``, ``REQUIRED_SIGNERS``, ``REQUIRED_ALGS``), permutation, bits a, b, c,
     control slot and bit. Chain: round count, version field, index class and
-    index, then per round field, bit and read-back flag. Every kind but exempt, last:
+    index, then the field and bit of each round. Every kind but exempt, last:
     the fuse lock kind of each of the six policy slots, with at least one lock bit
     burned. The sense loads those bits as 0, so no leg treats a policy slot as locked.
     """
@@ -2406,7 +2406,8 @@ def plan_jtag_access(seed: int) -> SepEfusePlan:
         },
     )
     # The required interface-control write targets EFUSE_PROGRAM_CTRL, so every leaf
-    # makes one denied program of p and the end-of-leaf p read grades a refused burn.
+    # makes one denied program of p and the p read at the direct read after the last planned
+    # denied shadow or interface-control access grades a refused burn.
     denied: list[dict[str, Any]] = [
         {"cls": c, "op": o, **({"reg": "EFUSE_PROGRAM_CTRL"} if (c, o) == ("ifctl", "wr") else {})}
         for c, o in _REQUIRED_CELLS

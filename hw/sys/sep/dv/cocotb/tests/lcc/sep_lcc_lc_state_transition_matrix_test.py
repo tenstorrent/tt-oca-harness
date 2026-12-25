@@ -111,13 +111,20 @@ required checks; it grades nothing). Each walk names its required checks
 
 Every graded cell grades LC_STATE[7:0] against ``{~raw, raw}`` of the golden
 state. Every write cell, graded or not, grades ``CHK-LC-WR-NIBBLE``: bits [7:4] of
-the readback word equal the complement of its bits [3:0], whatever nibble the write
+the readback word equal the complement of its bits [3:0], not the nibble the write
 carried in bits [7:4] (``hw/sys/sep/doc/otp_fuse_controller.adoc:284-285``: the
-shadow encodes the state as ``{~raw[3:0], raw[3:0]}``). No text states the response
-of an LC_STATE write, so the line logs ``resp=`` and no check grades it.
+shadow encodes the state as ``{~raw[3:0], raw[3:0]}``). Each write that strobes byte
+0 carries 0xF in bits [7:4], and no walked state has the raw code 0, so a DUT that
+stores or ORs the written nibble fails. "A write of 0" in this test is a write with
+bits [3:0] = 0.
+Every write cell that no token gate and no terminal rule refuses, graded or not,
+grades ``CHK-LC-WR-RESP``: the write completes with OKAY. A shadow write that a
+lock blocks completes with SLVERR, and LC_STATE ignores its lock bits
+(``otp_fuse_controller.adoc:117-120``, ``:126-127``), so an accepted write is not
+an error.
 Every graded cell grades ``CHK-LC-STATE-PORT``: the ``lc_state_o`` port (tap
 ``lc_state_probe_o``) equals LC_STATE[7:0] at ``efuse_shadow_probe_o`` and
-``{~raw, raw}`` of the cell's golden state. ``doc/integrator/src/smu-sep.adoc:287``
+``{~raw, raw}`` of the cell's golden state. ``doc/integrator/src/smu-sep.adoc:288``
 gives ``lc_state_o`` as the differentially encoded LC_STATE shadow, and
 ``hw/sys/sep/doc/otp_fuse_controller.adoc:283-285`` (fuse fields table, row ``LC_STATE``) gives that encoding as
 ``{~raw[3:0], raw[3:0]}`` in bits [7:0].
@@ -149,6 +156,10 @@ requires the s_axi W handshake to carry it with the lane strobe low.
                          last write left in them"). The B13 cell of every leaf
                          clears bit 9, which the cell before it set, so a DUT
                          that ORs the write into the prior [31:8] fails.
+                         ``rsvd`` also has ``onwrite = woset``, and the fuse
+                         fields table gives LC_STATE as set-only
+                         (``otp_fuse_controller.adoc:283``); the check grades the
+                         field description.
 ``CTRL-TOKEN-MATCH`` (each token match), ``CTRL-GATE-SIP-FAULT`` (the
 collapsed comparator code) and ``CTRL-TOKEN-SIP-HELD`` (the SIP match before
 CHK-INVALID-TERM) record the preconditions of the hold cells.
@@ -159,7 +170,9 @@ passes on the forced all-ones value.
 Log-only: every hold cell whose write a token gate or the terminal rule
 refuses (the CHK-GATE-* cells and CHK-INVALID-TERM): ``INFO-LC-UPPER``
 (LC_STATE[31:8] written, prior and read; no text states whether the refusal
-covers [31:8]) and ``INFO-LC-WR-REFUSED-RESP`` (the write response; no text
+covers [31:8]; the exception is the one new bit that CTRL-LC-WR-LANDED requires
+as proof that the write arrived, so a DUT that refuses the whole word stops the
+leaf as CTRL-MISSING) and ``INFO-LC-WR-REFUSED-RESP`` (the write response; no text
 states the response of a refused write, so the scoreboard does not grade it).
 
 RANDCFG: the tokens and the LC_STATE[23:8] patterns come from the run seed
@@ -179,6 +192,7 @@ from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
 from env.sep_axi_agent import SepAxiOp
 from env.sep_efuse_image import LC_WORD_IDX, SepEfuseImage, lc_encode
 from env.sep_efuse_test_lib import shadow_word
+from env.sep_fabric_common import RESP_OKAY
 from env.sep_lc_transition import SIP_DIS, SYS_DIS, SepLcTransitionCfg
 from env.sep_lcc_golden import (
     LC_PROD,
@@ -280,9 +294,12 @@ _REQUIRED = {
     ),
     "transient-rma": ("CHK-TRANSIENT-NO-TOKEN", "CHK-TRANSIENT-INVALID", "CHK-W1S-NO-CLEAR"),
 }
-# Every walk grades the lc_state_o port in every cell and LC_STATE[31:8] in
-# every write cell that is not refused.
-_REQUIRED = {walk: (*ids, "CHK-LC-STATE-PORT", "CHK-LC-UPPER") for walk, ids in _REQUIRED.items()}
+# Every walk grades the lc_state_o port in every cell, LC_STATE[7:4] in every write
+# cell, and LC_STATE[31:8] and the response in every write cell that is not refused.
+_REQUIRED = {
+    walk: (*ids, "CHK-LC-STATE-PORT", "CHK-LC-WR-NIBBLE", "CHK-LC-UPPER", "CHK-LC-WR-RESP")
+    for walk, ids in _REQUIRED.items()
+}
 
 
 @pyuvm.test()
@@ -480,8 +497,9 @@ class sep_lcc_lc_state_transition_matrix_test(sep_base_test):
         ``wstrb`` selects the LC_STATE bytes the write carries. A write with the
         byte-0 strobe low carries byte 0 of ``wdata`` on its unstrobed lane
         (``_write_strobed_out``) and expects the state before the write.
-        ``grade=False`` keeps the reads, ``CTRL-LC-WR-LANDED``, CHK-LC-UPPER and
-        the INFO lines, and emits no other CHK line.
+        ``grade=False`` keeps the reads, ``CTRL-LC-WR-LANDED``, CHK-LC-UPPER,
+        CHK-LC-WR-NIBBLE, CHK-LC-WR-RESP and the INFO lines, and emits no other
+        CHK line.
         """
         prev = self._cur
         # One [31:8] bit no earlier write or sense set: its readback shows that
@@ -505,6 +523,9 @@ class sep_lcc_lc_state_transition_matrix_test(sep_base_test):
                 if wstrb & 1
                 else prev
             )
+            # No walked state encodes to 0xF in [7:4], so a stored or ORed nibble shows.
+            if wstrb & 1:
+                full_wdata |= 0xF0
         else:
             # Readback-only cell: the move was caused by something other than a
             # bus write, so the caller supplies the golden.
@@ -540,6 +561,13 @@ class sep_lcc_lc_state_transition_matrix_test(sep_base_test):
                 full_wdata,
                 seq.write_resp,
             )
+        elif do_write:
+            fields = (
+                f"tag={tag} prev={lc_state_name(prev)} wdata=0x{full_wdata:08x} "
+                f"wstrb=0x{wstrb:x} resp={seq.write_resp} exp_resp={RESP_OKAY}"
+            )
+            assert seq.write_resp == RESP_OKAY, f"CHK-LC-WR-RESP FAIL: {fields}"
+            self.logger.info("CHK-LC-WR-RESP PASS: %s", fields)
         observed = seq.observed_lc_raw
         assert observed is not None, "sequence did not publish an observed LC code"
         assert seq.observed_feat is not None, "sequence did not publish a FEAT_CTRL value"
@@ -648,7 +676,7 @@ class sep_lcc_lc_state_transition_matrix_test(sep_base_test):
             assert seq.observed_feat == want_feat, (
                 f"{tag} FAIL: FEAT_CTRL 0x{seq.observed_feat:016x} != golden 0x{want_feat:016x}"
             )
-            action = f"write 0x{wdata:x} wstrb=0x{wstrb:x}" if do_write else "no write"
+            action = f"write 0x{full_wdata:08x} wstrb=0x{wstrb:x}" if do_write else "no write"
             self.logger.info(
                 "%s PASS: %s + %s (sip_match=%d chiplet_match=%d demote=%d%d) -> %s",
                 tag,

@@ -96,6 +96,17 @@ the expected word (``shadow_sw_written``, from the RDL) shows the plain write of
   CHK-POLICY-RESENSE-OPEN   the reach-slot fields read again, a policy program lands and
                             a non-exempt policy shadow write lands.
   CHK-POLICY-RESENSE-CTL    the control slots still refuse.
+  CHK-POLICY-WR-RESP        each frontdoor shadow write that the locks allow answers
+                            OKAY: every policy field with its write lock clear,
+                            ``REQUIRED_SIGNERS`` and ``REQUIRED_ALGS`` under theirs,
+                            and each open neighbour slot under the policy locks.
+  CHK-POLICY-JTAG-WR-RESP   the same for each JTAG shadow write that the locks allow.
+  CHK-POLICY-LOCKS-WR-RESP  each write of a lock word answers OKAY: ``LOCKS`` and
+                            ``LOCKS_SPARE`` have no lock slot. That includes the write
+                            of 1 to the reserved read-lock bits and the write of 0 over
+                            set bits.
+
+The three response checks compare the raw code, so EXOKAY fails.
 """
 
 from __future__ import annotations
@@ -150,14 +161,6 @@ _IRQ_END = 200
 # Lock-vector word k is shadow (register, word) _LOCK_REGS[k].
 _LOCK_REGS = (("LOCKS", 0), ("LOCKS", 1), ("LOCKS_SPARE", 0))
 _POLICY_WRITE_LOCK_MASK = POLICY_LOCK_MASK & ~POLICY_READ_LOCK_MASK
-# Open questions of another leaf that hold the response code of a write the
-# specification does not refuse.
-_RESP_Q_LOCKS = "OBS-LOCK-ORDER-RESP(sep_efuse_lock_slot_matrix_rand_test).lock_wr_resp"
-# A field write with no write lock set, and a write that lands under the write lock.
-_RESP_Q_FIELD = {
-    "open": "OBS-LOCK-CELL-WR-RESP(sep_efuse_lock_slot_matrix_rand_test).locked=0",
-    "locked": "OBS-LOCK-ORDER-RESP(sep_efuse_lock_slot_matrix_rand_test).after_lock_wr_resp",
-}
 
 
 def _vword(vec: int, k: int) -> int:
@@ -206,6 +209,9 @@ class sep_efuse_policy_lock_test(sep_base_test):
         "CHK-POLICY-RESENSE-FIELDS",
         "CHK-POLICY-RESENSE-OPEN",
         "CHK-POLICY-RESENSE-CTL",
+        "CHK-POLICY-WR-RESP",
+        "CHK-POLICY-JTAG-WR-RESP",
+        "CHK-POLICY-LOCKS-WR-RESP",
     )
 
     # -- requests ------------------------------------------------------------
@@ -552,6 +558,18 @@ class sep_efuse_policy_lock_test(sep_base_test):
         off = field_offset(field) + 4 * rec["word"]
         return shadow_sw_written(off, old, data)
 
+    def _grade_wr_resp(self, field: str, resp: int, where: str, jtag: bool) -> None:
+        """An allowed shadow write answers OKAY; only a lock-blocked one answers SLVERR
+        (``otp_fuse_controller.adoc:117-120``, ``:132-138``)."""
+        self.chk.ok(
+            "POLICY-JTAG-WR-RESP" if jtag else "POLICY-WR-RESP",
+            resp == RESP_OKAY,
+            where=where,
+            field=field,
+            resp=resp,
+            exp_resp=RESP_OKAY,
+        )
+
     async def _shadow_lands(
         self, name: str, field: str, rec: dict, where: str, jtag: bool = False
     ) -> None:
@@ -570,13 +588,7 @@ class sep_efuse_policy_lock_test(sep_base_test):
             got=_hf(field, got),
             want=_hf(field, want),
         )
-        self.chk.obs(
-            "POLICY-JTAG-WR-RESP" if jtag else "POLICY-WR-RESP",
-            where=where,
-            field=field,
-            resp=resp,
-            question=_RESP_Q_FIELD["open"],
-        )
+        self._grade_wr_resp(field, resp, where, jtag)
         access = "jtag_write" if jtag else "write"
         self._grade_irq(self.wr_irq, False, access, where=where, field=field)
         self.shadow[self._otp_idx(field, rec["word"])] = got
@@ -618,25 +630,31 @@ class sep_efuse_policy_lock_test(sep_base_test):
         jp = self.leg["jtag_prog"]
         await self._prog_lands("POLICY-JTAG-PROG-OPEN", jp["field"], jp["open"], "open", jtag=True)
 
+    async def _write_lock_word(self, k: int, bits: int, where: str) -> None:
+        """Write lock word ``k`` with its part of ``bits`` and grade the write response."""
+        reg, w = _LOCK_REGS[k]
+        data = _vword(bits, k)
+        resp = await self._swr(reg, data, w)
+        self.chk.ok(
+            "POLICY-LOCKS-WR-RESP",
+            resp == RESP_OKAY,
+            where=where,
+            reg=reg,
+            word=w,
+            data=_h(data),
+            resp=resp,
+            exp_resp=RESP_OKAY,
+        )
+
     async def _write_lock_words(self, bits: int, where: str) -> list[tuple[int, int]]:
-        """Write each lock word with its part of ``bits``; return (want, got) per word."""
+        """Write each lock word with its part of ``bits``; return (readback resp, got) per
+        word."""
         out = []
         for k, (reg, w) in enumerate(_LOCK_REGS):
-            i = self._otp_idx(reg, w)
-            data = _vword(bits, k)
-            resp = await self._swr(reg, data, w)
-            self.chk.obs(
-                "POLICY-LOCKS-WR-RESP",
-                where=where,
-                reg=reg,
-                word=w,
-                data=_h(data),
-                resp=resp,
-                question=_RESP_Q_LOCKS,
-            )
+            await self._write_lock_word(k, bits, where)
             sresp, got = await self._srd(reg, w)
             out.append((sresp, got))
-            self.shadow[i] = got
+            self.shadow[self._otp_idx(reg, w)] = got
         return out
 
     def _rt_bits(self, read: bool) -> int:
@@ -747,18 +765,7 @@ class sep_efuse_policy_lock_test(sep_base_test):
         """Write the write-lock bit of ``field`` alone; the lock words gain only that bit."""
         bit = write_lock_bit(SLOT_OF_FIELD[field])
         k = bit // WORD_BITS
-        reg, w = _LOCK_REGS[k]
-        data = _vword(1 << bit, k)
-        resp = await self._swr(reg, data, w)
-        self.chk.obs(
-            "POLICY-LOCKS-WR-RESP",
-            where=where,
-            reg=reg,
-            word=w,
-            data=_h(data),
-            resp=resp,
-            question=_RESP_Q_LOCKS,
-        )
+        await self._write_lock_word(k, 1 << bit, where)
         for n, (sresp, got) in enumerate(await self._lock_words()):
             reg, w = _LOCK_REGS[n]
             i = self._otp_idx(reg, w)
@@ -898,13 +905,7 @@ class sep_efuse_policy_lock_test(sep_base_test):
             want=_h(want),
         )
         if exempt:
-            self.chk.obs(
-                "POLICY-JTAG-WR-RESP" if jtag else "POLICY-WR-RESP",
-                where=where,
-                field=f,
-                resp=resp,
-                question=_RESP_Q_FIELD["locked"],
-            )
+            self._grade_wr_resp(f, resp, where, jtag)
         self._grade_irq(
             self.wr_irq, not exempt, "jtag_write" if jtag else "write", where=where, field=f
         )

@@ -52,7 +52,10 @@ and JTAG Access Control, Shadow Register Updates and Test-Mode Protection;
                     demotion leg resenses, lands: bits [7:0] of the word and of the
                     probe read ``{~r, r}`` of the next state r, and bits [31:8] keep
                     their value. The response of both writes is logged
-                    (``INFO-STM-LC-WR-RESP``): no text states it.
+                    (``INFO-STM-LC-WR-RESP``): no text states the code of the
+                    blocked strap-1 write, and
+                    ``sep_lcc_lc_state_transition_matrix_test`` grades OKAY on an
+                    accepted write (``CHK-LC-WR-RESP``).
   CHK-STM-PROG      no strap-1 program changes its bank bit (direct read in the strap-0
                     epoch before any program of that epoch) and no ``PROGRAM`` command
                     reaches ``efuse_shim_command_req_o`` at strap 1.

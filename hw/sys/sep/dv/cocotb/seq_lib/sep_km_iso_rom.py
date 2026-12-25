@@ -6,8 +6,8 @@ The ROM is an access server on the Key Manager key bus. Per inbound mailbox
 word it issues one access to a destination key aperture, or enters a loop on
 that address, and publishes a result word to KM SRAM word0
 (``km_sram_word0_o``). This module holds the word encoding, the result layout,
-the five key destinations, and the two host steps every user needs: post one
-mailbox word and wait for the ROM to publish a leg.
+the five key destinations, the eFuse load path, and the two host steps every
+user needs: post one mailbox word and wait for the ROM to publish a leg.
 """
 
 from __future__ import annotations
@@ -62,7 +62,17 @@ KM_MAP = _km_addr_map()
 
 
 @dataclass(frozen=True)
-class KmDest:
+class KmLoadPath:
+    """One Key Manager path the ROM loads from: ``load_addr`` is a KM bus address
+    whose access crosses bench isolate stage ``stage``."""
+
+    name: str
+    load_addr: int
+    stage: int
+
+
+@dataclass(frozen=True)
+class KmDest(KmLoadPath):
     """One Key Manager key destination: its key aperture, reset bit and taps.
 
     ``tap`` is the index of the destination in the KM-BUS key-path vectors
@@ -70,12 +80,9 @@ class KmDest:
     ``load_reset`` is the RDL reset of the register at ``load_addr``.
     """
 
-    name: str
     rst_bit: int
     key_addr: int
-    load_addr: int
     load_reset: int
-    stage: int
     gated_rst_port: str
     km_iso_port: str
 
@@ -111,6 +118,14 @@ DESTS = (
     _dest("otbn", RST_OTBN),
     _dest("hmac", RST_HMAC),
     _dest("abr", RST_ABR, "MLDSA_SEED_", "SEED_CTRL_REG"),
+)
+
+# EFUSE_READ_ADDR is sw = rw and a load of it starts no fuse read
+# (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl``).
+EFUSE_PATH = KmLoadPath(
+    name="efuse",
+    load_addr=KM_MAP["KEY_MANAGER_OTP_EFUSE_CTRL_EFUSE_READ_ADDR_BASE_ADDR"],
+    stage=ISO_BENCH.index("km_efuse"),
 )
 
 

@@ -9,8 +9,9 @@ issues under the boot firmware's region setup (``env/sep_fabric_common.py``
 ``lsu_kw``): one 4-byte beat, INCR, AxLOCK 0, AxQOS 0, AxPROT 0b001
 (``hw/sys/sep/doc/cpu.adoc``, AxPROT table), AxREGION address bits 31:28,
 AxUSER and WUSER the SEP source ID, AxCACHE 0, BREADY and RREADY never held.
-Every target is in region 1, which ``fw/startup/crt0.s`` marks side-effect, so
-the LSU issues no 8-byte or cacheable access there.
+The targets are in regions 1 and 2, and the alias passes use regions 0xE and
+0xF. ``fw/startup/crt0.s`` marks all four regions side-effect, so the LSU
+issues no 8-byte or cacheable access there.
 
 Contract:
 
@@ -20,19 +21,23 @@ Contract:
   ``sep_reset_ctrl.rdl`` ``SW_RESET_N``, sw=rw; ``sep_scratch.rdl``
   ``SCRATCH``, sw=rw).
 * A single-beat write and read on each of two IDs answer OKAY with their own
-  ID, and the read returns the value written on the same ID (AMBA AXI (IHI 0022)
-  A5.2: a response carries the ID of its request). The LSU master carries 3-bit
-  IDs (``hw/sys/sep/doc/cpu.adoc``, CPU bus masters), so the two IDs are an ID
+  ID, and the read returns the value written on the same ID (AMBA AXI (IHI 0022
+  Issue E) A5.2: a response carries the ID of its request). The LSU master
+  carries 3-bit IDs (``hw/sys/sep/doc/cpu.adoc``, CPU bus masters), so the two IDs are an ID
   from 0 to 7 and that ID with bits 2:0 inverted.
   The targets are a word of SRAM and one plain-storage register of the Secure
   DMA, the watchdog, the crypto block (HMAC), the SPI host, the reset controller,
-  a scratch word and the eFuse shim. Every written value differs from the
-  register's RDL reset value, so a dropped write fails the read. On the Secure
-  DMA, watchdog, HMAC, SPI host and eFuse shim registers the second ID's value
-  also differs from the first ID's, so a dropped second-ID write fails too.
+  a scratch word and the eFuse shim. Every register value differs from the
+  register's RDL reset value, so a dropped write fails the read. The second ID's
+  value also differs from the first ID's, so a dropped second-ID write fails
+  too. The SRAM words have no RDL reset; each ID has its own word, and the two
+  written values are non-zero and differ.
 * A write and a read on each of the same two IDs at the extension port window
-  each answer with their own ID (IHI 0022 A5.2). The response code and the read
-  data are adopter-defined (``hw/sys/sep/doc/memory_map.adoc``, External
+  each answer with their own ID (IHI 0022 Issue E, A5.2), and each request
+  leaves on the extension port with its address: the ``sep_external`` target
+  sends every address of the external window above the eFuse shim window out of
+  SEP on that port (``hw/sys/sep/doc/fabric.adoc:172-175``). The response code and
+  the read data are adopter-defined (``hw/sys/sep/doc/memory_map.adoc``, External
   Window Reference Model), so they are logged only.
 * A 4-byte write of bits 31:0 of ``SEP_LOCAL_BASE_ADDR`` stores each legal value
   rounded down to 4 KiB (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl``,
@@ -83,6 +88,8 @@ Checkers:
   CHK-CSRATTR-ID-ECHO at the first extension port word above the eFuse shim
                       window, the B and R handshakes on ``s_axi`` carry the first
                       ID and then the second ID, once each.
+                      CTRL-CSRATTR-EXT-REACH shows that the accesses reach the
+                      port.
   CHK-CSRATTR-BASE    for each legal base value of a walk, the write of
                       ``SEP_LOCAL_BASE_ADDR`` bits 31:0 answers OKAY and the
                       read of bits 31:0 returns the value on the RDL field
@@ -107,6 +114,12 @@ Checkers:
                       ``SW_RESET_N`` answers OKAY with the written value under
                       the field mask, and the restore write and read of the RDL
                       reset value answer OKAY and return it.
+  CHK-CSRATTR-RST-HALF  a 2-byte write at ``SW_RESET_N`` + 2 (strobes 0b1100)
+                      changes no reset field: the next read answers OKAY with the
+                      value held before, the RDL reset value, under the field mask.
+                      Every field is in byte 0 (``sep_reset_ctrl.rdl:14-24``), and a
+                      byte lane with strobe 0 carries no data (IHI 0022 Issue E,
+                      "Write strobes").
   CHK-CSRATTR-END     after the walk, a read of ``SEP_LOCAL_BASE_ADDR`` through
                       the CPU-LSU agent sequence answers OKAY and returns the
                       RDL reset value 0xD000_0000; the shared scoreboard judges
@@ -114,18 +127,20 @@ Checkers:
 Logged, not graded:
   INFO-CSRATTR-EXT-RESP  the response codes and read data of the extension port
                         accesses.
-  OBS-CSRATTR-RST-HALF  the response code of the 2-byte write at
-                        ``SW_RESET_N`` + 2 and the ``SW_RESET_N`` read after it:
-                        the write strobes only Reserved bytes, and no text
-                        states the response of a partial write to the reset
-                        controller.
+  INFO-CSRATTR-RST-HALF  the response code of the 2-byte write at
+                        ``SW_RESET_N`` + 2; no text states the response of a
+                        partial write to the reset controller.
 Controls (not counted):
-  CTRL-CSRATTR-ATTR   the AW, W and AR handshakes on ``s_axi`` of each attribute
-                      access carry the LSU AxLEN, AxBURST, AxSIZE, AxLOCK,
-                      AxCACHE, AxREGION, AxQOS, AxPROT, AxUSER and WUSER.
+  CTRL-CSRATTR-ATTR   the AW, W and AR handshakes on ``s_axi`` of the first write
+                      and the first read of each CHK-CSRATTR-SINGLE pass carry
+                      the LSU AxLEN, AxBURST, AxSIZE, AxLOCK, AxCACHE, AxREGION,
+                      AxQOS, AxPROT, AxUSER and WUSER, and the drawn AxID.
   CTRL-CSRATTR-ID     per target, the B and R handshakes on ``s_axi`` carry each
                       of the two IDs once, so ID bits 2:0 are each 0 on one and 1
                       on the other.
+  CTRL-CSRATTR-EXT-REACH the AW and the AR handshakes on the extension port (tap
+                      PR-EXT) during the extension port accesses each carry the
+                      issued address twice, once per ID, and no other address.
   CTRL-CSRATTR-RST-HALF the AW handshake on ``s_axi`` of the 2-byte write
                       carries ``SW_RESET_N`` + 2, AxSIZE 1 and the LSU AxLEN,
                       AxBURST, AxLOCK, AxCACHE, AxREGION, AxQOS, AxPROT, AxID
@@ -133,7 +148,8 @@ Controls (not counted):
                       0b1100 in the 32-bit lane, and the AW handshakes of the
                       aligned writes follow it.
   CTRL-CSRATTR-INFLIGHT the AW and AR handshakes on ``s_axi`` of the issued pair
-                      both come before its first B or R handshake.
+                      both come before its first B or R handshake, one AW with
+                      the second ID and one AR with the first ID.
 
 The watchdog clock runs at 8 core clocks per period. Every access has a bounded
 completion wait. The walk restores the reset base before the next value, and
@@ -149,6 +165,7 @@ from env.sep_axi_agent import SepAxiOp
 from env.sep_axi_chan_mon import SepAxiChanMon
 from env.sep_decode_resp import expected_unbacked
 from env.sep_fabric_common import SEP_SOURCE_ID, lsu_attrs, lsu_kw
+from env.sep_fabric_tap import SepFabricTap
 from env.sep_seeded_rng import SepSeededRng
 from ocah_axi_vip import worst_resp
 from sep_base_test import sep_base_test
@@ -245,12 +262,18 @@ class _Cfg:
         self.scratch_idx = rng.randrange(0, N_SCRATCH)
         self.scratch_addr = SCRATCH.addr(f"SCRATCH_{self.scratch_idx}_")
         self.scratch_mask = SCRATCH.mask32(f"SCRATCH_{self.scratch_idx}_")
-        self.scratch_data = rng.getrandbits(32) & self.scratch_mask
+        # SCRATCH resets to 0. The CHK-CSRATTR-SINGLE value and the two ID values
+        # each differ from 0 and from the value written before them.
+        assert self.scratch_mask == 0xFFFF_FFFF, "SCRATCH is not 32 plain RW bits"
+        assert SCRATCH.reset32(f"SCRATCH_{self.scratch_idx}_") == 0, "SCRATCH reset is not 0"
+        self.scratch_data = _draw_avoiding(rng, self.scratch_mask, (0,))
         self.attr_id = rng.randrange(0, 8)
         first_id = rng.randrange(0, 8)
         self.id_pair = (first_id, first_id ^ 0b111)
-        self.sram = tuple(rng.getrandbits(32) for _ in self.id_pair)
-        self.id_scratch = tuple(rng.getrandbits(32) & self.scratch_mask for _ in self.id_pair)
+        v0 = _draw_avoiding(rng, 0xFFFF_FFFF, (0,))
+        self.sram = (v0, _draw_avoiding(rng, 0xFFFF_FFFF, (0, v0)))
+        v0 = _draw_avoiding(rng, self.scratch_mask, (0, self.scratch_data))
+        self.id_scratch = (v0, _draw_avoiding(rng, self.scratch_mask, (0, v0)))
         self.ext = tuple(rng.getrandbits(32) for _ in self.id_pair)
         self.id_values = {}
         for name, block, reg in ID_REGS:
@@ -311,6 +334,7 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
         "CHK-CSRATTR-INFLIGHT",
         "CHK-CSRATTR-END",
         "CHK-CSRATTR-RST-ALIGNED",
+        "CHK-CSRATTR-RST-HALF",
     )
 
     # ---- access primitives ---------------------------------------------------
@@ -422,6 +446,7 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
             "len": 0,
             "burst": 1,
             "size": 2,
+            "id": axi_id,
         }
         if region is not None:
             exp["region"] = region
@@ -514,10 +539,14 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
     async def _id_echo(self) -> list[str]:
         """Per ID of ``id_pair``, a write and a read at ``EXT_WORD`` on that ID; the
         B and R beats on ``s_axi`` carry the ID, and the codes and data are logged.
+        Each access must show its address on the extension port (PR-EXT): a decode
+        error inside SEP would echo the same IDs.
 
         The response code is adopter-defined, so each access arms one DECERR credit
         on the ``s_axi`` monitor."""
         ids = self.plan.id_pair
+        ext = SepFabricTap("PR-EXT").start()
+        ext_mark = ext.mark()
         mark = self.mon_s.mark()
         rows = []
         for v, i in zip(self.plan.ext, ids):
@@ -530,15 +559,28 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
         await ClockCycles(cocotb.top.clk_i, 2)
         tag = f"seed={self.plan.seed} target=sep_external @0x{EXT_WORD:08x} ids={ids}"
         self.logger.info("INFO-CSRATTR-EXT-RESP: %s %s", tag, " ".join(rows))
+        fails: list[str] = []
+        port = {ch: ext.addrs(ext_mark, ch) for ch in ("aw", "ar")}
+        await ext.stop()
+        ctrl = tag + "".join(
+            f" ext_{ch}=[{', '.join('X' if a is None else f'0x{a:08x}' for a in port[ch])}]"
+            for ch in ("aw", "ar")
+        )
+        ctrl += f" expect=[{', '.join([f'0x{EXT_WORD:08x}'] * len(ids))}] each"
+        if all(port[ch] == [EXT_WORD] * len(ids) for ch in ("aw", "ar")):
+            self.logger.info("CTRL-CSRATTR-EXT-REACH seen: %s", ctrl)
+        else:
+            fails.append(f"CTRL-MISSING CSRATTR-EXT-REACH: {ctrl}")
+            self.logger.error(fails[-1])
         seen = {ch: [b.axi_id for b in self.mon_s.since(mark, ch)] for ch in ("b", "r")}
         line = f"{tag} b_ids={seen['b']} r_ids={seen['r']} expect={list(ids)} each"
         if all(seen[ch] == list(ids) for ch in ("b", "r")):
             self.logger.info("CHK-CSRATTR-ID-ECHO PASS: %s", line)
             self.n_checks += 1
-            return []
-        msg = f"CHK-CSRATTR-ID-ECHO FAIL: {line}"
-        self.logger.error(msg)
-        return [msg]
+        else:
+            fails.append(f"CHK-CSRATTR-ID-ECHO FAIL: {line}")
+            self.logger.error(fails[-1])
+        return fails
 
     async def _restore(self, name, addr, mask, reset) -> list[str]:
         bresp = await self._write(addr, reset, 0)
@@ -643,14 +685,15 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
         await ClockCycles(cocotb.top.clk_i, 2)
         fails: list[str] = []
         clk = {ch: [b.clk for b in self.mon_s.since(mark, ch)] for ch in ("aw", "ar", "b", "r")}
+        req_ids = {ch: [b.axi_id for b in self.mon_s.since(mark, ch)] for ch in ("aw", "ar")}
         resp_first = min(clk["b"] + clk["r"], default=None)
         ctrl = (
             f"seed={self.plan.seed} aw_clk={clk['aw']} ar_clk={clk['ar']} "
-            f"b_clk={clk['b']} r_clk={clk['r']}"
+            f"b_clk={clk['b']} r_clk={clk['r']} aw_id={req_ids['aw']} ar_id={req_ids['ar']} "
+            f"expect=[{wid}],[{rid}]"
         )
         if (
-            len(clk["aw"]) == 1
-            and len(clk["ar"]) == 1
+            req_ids == {"aw": [wid], "ar": [rid]}
             and resp_first is not None
             and max(clk["aw"][0], clk["ar"][0]) < resp_first
         ):
@@ -698,6 +741,10 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
         its RDL reset value."""
         rng = SepSeededRng(self.plan.seed ^ _RST_HALF_SALT)
         half = rng.getrandbits(16)
+        # A half word equal to the reset value in the field bits would hide a
+        # write that lands in byte 0.
+        if not (half ^ RST_VALUE) & RST_MASK:
+            half ^= 1
         self.logger.info("DRAW rst_half seed=%d half=0x%04x", self.plan.seed, half)
         fails: list[str] = []
         aw: dict = {}
@@ -724,15 +771,11 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
         hresp = worst_resp(getattr(raw, "resp", None))
         rr_h, after_half = await self._read(RST_ADDR, self.plan.attr_id)
         self.logger.info(
-            "OBS-CSRATTR-RST-HALF: seed=%d @0x%08x size=1 wdata=0x%04x bresp=%s "
-            "then SW_RESET_N rresp=%s rdata=0x%08x field_mask=0x%08x (no specification value)",
+            "INFO-CSRATTR-RST-HALF: seed=%d @0x%08x size=1 wdata=0x%04x bresp=%s",
             self.plan.seed,
             RST_HALF,
             half,
             RESP_NAME.get(hresp, hresp),
-            RESP_NAME.get(rr_h, rr_h),
-            after_half & RST_MASK,
-            RST_MASK,
         )
         before = after_half & RST_MASK
         rows = []
@@ -759,10 +802,11 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
         }
         strb = aw.get("wstrb")
         lane = None if strb is None else (strb >> (RST_ADDR % 8)) & 0xF
+        lane_txt = "none" if lane is None else f"0b{lane:04b}"
         n_aw = 1 + len(RST_WALK_FIELDS)
         ctrl = (
             f"seed={self.plan.seed} half @0x{RST_HALF:08x} aw={aw} expect={exp},"
-            f"wuser={SEP_SOURCE_ID:#x} wstrb_lane={None if lane is None else bin(lane)} "
+            f"wuser={SEP_SOURCE_ID:#x} wstrb_lane={lane_txt} "
             f"expect=0b1100; aw_clks={aw_clk} expect={n_aw} AW handshakes"
         )
         ctrl_ok = (
@@ -776,6 +820,17 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
         else:
             fails.append(f"CTRL-MISSING CSRATTR-RST-HALF: {ctrl}")
             self.logger.error(fails[-1])
+        half_line = (
+            f"seed={self.plan.seed} @0x{RST_HALF:08x} wdata=0x{half:04x} strb={lane_txt} then "
+            f"SW_RESET_N rresp={RESP_NAME.get(rr_h, rr_h)} rdata=0x{before:08x} "
+            f"expect=OKAY,0x{RST_VALUE & RST_MASK:08x} mask=0x{RST_MASK:08x}"
+        )
+        if rr_h != OKAY or before != (RST_VALUE & RST_MASK):
+            fails.append(f"CHK-CSRATTR-RST-HALF FAIL: {half_line}")
+            self.logger.error(fails[-1])
+        elif ctrl_ok:
+            self.logger.info("CHK-CSRATTR-RST-HALF PASS: %s", half_line)
+            self.n_checks += 1
         rb_resp = await self._write(RST_ADDR, RST_VALUE, self.plan.attr_id)
         rr_resp, back = await self._read(RST_ADDR, self.plan.attr_id)
         back &= RST_MASK

@@ -11,7 +11,7 @@ from .smc_addr_map import smc_addr
 from .smc_csr_seq_utils import SmcCsrSeq
 from .smc_pad_table import BOOT_STALL_PAD as _BOOT_STALL_PAD
 
-# Live mux -> prim_sync3 (3) -> sticky flop (1). Window is fail-closed: a
+# prim_sync3 (3) -> two-sample release (1) -> sticky flop (1). Window is fail-closed: a
 # faulty re-assert would have reached tb_boot_stall_combined_o by then.
 _LOCKOUT_CYCLES = 16
 SCRATCH_COLD_WARM_0 = smc_addr("SMC_TOP_SMC_MISC_WRAP_SCRATCH_COLD_WARM_BASE_ADDR")
