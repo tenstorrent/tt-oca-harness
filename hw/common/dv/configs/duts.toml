@@ -72,6 +72,10 @@ root = "hw/common/ocah_prim/dv"
 [duts.prim_refclk_count_w_cdc]
 root = "hw/common/ocah_prim/dv"
 
+# AXI to narrower AXI-Lite converter unit bench: a third sim config in the same DV root.
+[duts.prim_axi_to_axil_dw]
+root = "hw/common/ocah_prim/dv"
+
 # Cross-trigger IP-level benches: the family nests one level below the
 # hw/ip/<name>/dv convention (hw/ip/cross_trigger/<name>/dv), so each IP is
 # registered here.

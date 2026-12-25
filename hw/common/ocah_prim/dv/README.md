@@ -4,13 +4,16 @@
 Primitive IP-level DV
 =====================
 
-IP-level cocotb benches for two primitives, running on the unified DV flow
+IP-level cocotb benches for three primitives, running on the unified DV flow
 (`tools/dv/run_dv.py`): the AXI-Lite address demux
 `hw/common/ocah_prim/rtl/prim_axil_addr_demux.sv` (DUT name
-`prim_axil_addr_demux`), described first, and the reference counter
+`prim_axil_addr_demux`), described first, the reference counter
 `hw/common/ocah_prim/rtl/prim_refclk_count_w_cdc.sv` (DUT name
-`prim_refclk_count_w_cdc`, see [Reference Counter CDC Bench](#reference-counter-cdc-bench)).
-The DV root sits outside the `hw/ip/<name>/dv` convention, so both DUTs are
+`prim_refclk_count_w_cdc`, see [Reference Counter CDC Bench](#reference-counter-cdc-bench))
+and the AXI to narrower AXI-Lite converter
+`hw/common/ocah_prim/rtl/prim_axi_to_axil_dw.sv` (DUT name
+`prim_axi_to_axil_dw`, see [AXI to AXI-Lite Converter Bench](#axi-to-axi-lite-converter-bench)).
+The DV root sits outside the `hw/ip/<name>/dv` convention, so the DUTs are
 registered in `hw/common/dv/configs/duts.toml`.
 
 Layout
@@ -122,3 +125,28 @@ which lets the synchronizer model delay each changing bit by one destination
 cycle at random, so a mixed capture also breaks the first rule. Below 2 the
 model can delay one bit over several cycles while the source keeps changing,
 which no flop does, so the 1 item runs without it and relies on the second rule.
+
+AXI to AXI-Lite Converter Bench
+-------------------------------
+
+* `prim_axi_to_axil_dw_sim_cfg.toml` — flow configuration. The Bender target
+  `prim_axi_to_axil_dw` selects the converter; `axi_rtl` and
+  `common_cells_rtl` bring its closure.
+* `tb/prim_axi_to_axil_dw_tb_top.sv` — one 64-bit to 32-bit converter. The
+  write channels of both ports are driven from cocotb.
+* `cocotb/tests/axi_to_axil_dw_bresp_test.py` — the write response tests.
+* `testlists/prim_axi_to_axil_dw.toml` — the testlist.
+
+```bash
+python3 tools/dv/run_dv.py --dut prim_axi_to_axil_dw --items all --tool verilator
+```
+
+`axi_to_axil_dw_bresp_test` checks that a write is answered with the errors of
+its own narrow writes and no others:
+
+* `error_stays_with_its_write` — SLVERR for one write and OKAY for the next
+  return while a third write still waits for its data. Only the first is
+  answered SLVERR.
+* `split_burst_keeps_its_error` — a 200-beat burst of 64-bit data leaves the
+  width converter as two bursts, with an error in the first. The burst is
+  answered SLVERR and the write after it OKAY.
