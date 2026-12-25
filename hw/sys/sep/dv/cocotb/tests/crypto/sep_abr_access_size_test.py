@@ -80,9 +80,10 @@ included, and holds at the end of the leaf the value it had after the bring-up, 
 a clock between two accesses counts too. Control ``CTRL-ABR-AHB-TAP``: each
 full-word access with an OKAY response at a word that an ABR register or memory
 window owns raises the bench transfer count (``abr_ahb_xfer_count_o``) by at least 1, so the tap
-watches a live bus. ``INFO-ABR-AHB-RESP`` logs, per access, the transfer count
-and the wait clocks (``abr_ahb_wait_count_o``) it added: no text states the
-wait states of an ABR access.
+watches a live bus. ``INFO-ABR-AHB-RESP`` logs the transfer count
+and the wait clocks (``abr_ahb_wait_count_o``) that an access added, for each access
+except those of the read-then-write leg (``INFO-ABR-WRSTALL``) and the pipelined
+accesses past the extent: no text states the wait states of an ABR access.
 
 ``CHK-ABR-SIZE-XFER`` grades that transfer count on each access issued alone that
 gets its expected response, against the 32-bit accesses the text states for it
@@ -91,7 +92,11 @@ gets its expected response, against the 32-bit accesses the text states for it
 write that strobes one word, 1 for a narrow read ("performed as a read of the
 whole register"), and 0 past the extent, where the wrapper answers itself. A
 wrapper that also reads the lower register at addr[2]=1 and drops the data fails
-here. Not in this check:
+here. The count does not show the size of a transfer. On VCS the assertion
+``TransferAligned_A`` of the wrapper's AXI4-Lite to AHB converter
+(``hw/common/axi/axi_lite_to_ahb.sv``) fails the leaf if a read transfer is not a
+32-bit transfer at a word-aligned address (``adams_bridge.adoc:65``, ``:78``). Not in
+this check:
 
   * a write inside the extent with a partial word: the text states that the word
     is not written and the SLVERR, and no transfer count. CHK-ABR-SIZE-WR-PARTIAL

@@ -3,10 +3,9 @@
 """A Key Manager store or load on an isolated key path ends with SLVERR; the KM reset waits for all six paths.
 
 no_cpu host-AXI test with a KM-CPU firmware image
-(``+km_rom_hex=km_rom_iso.parhex``). Every other isolation check in this
-package drives the SEP host port, so it reaches the ``host_*`` AXI-Lite paths
-and never the ``km_*`` ones -- the Key Manager masters those, so only code
-running on the KM CPU can present a transaction to them.
+(``+km_rom_hex=km_rom_iso.parhex``). The SEP host port reaches the
+``host_*`` AXI-Lite paths and never the ``km_*`` ones: the Key Manager masters
+those, so only code running on the KM CPU can present a transaction to them.
 
 Contract (hw/sys/sep/doc/crypto.adoc:96-97, hw/sys/sep/doc/reset_controller.adoc):
 
@@ -72,6 +71,10 @@ reset must fall, and on the clock it falls the isolate-complete vector of the
 six Key Manager paths must be all ones. The request vector of those six paths
 must read 0 before the write and must have reached all ones (the request reached
 the sequencer).
+
+The leaf needs ``+sep_shard``. Without it the drain legs follow the destination legs
+with no Key Manager reset between them, so the boot marker that the drain legs wait
+for is gone and the leaf fails.
 
 Drain legs (shard 2, ``+sep_shard=2``; env/sep_shard.py). The destinations are
 the five key paths in the seeded order and the eFuse path (EFUSE) at a seeded

@@ -74,8 +74,8 @@ not DECERR in the map, or if a cell has no such spec text.
 
 CHK-SYSCSR-HOLE-DECODE: a system-CSR hole or reserved-row probe reaches the
 system-CSR AXI-Lite port exactly when it lies in the scratch page or a system
-CSR page. During a probe outside those pages the port shows no handshake at any
-address. The peripheral crossbar sends those pages whole to the system CSR
+CSR page. During a probe outside those pages the port shows no AR and no AW
+handshake at any address. The peripheral crossbar sends those pages whole to the system CSR
 block and answers the rest of 0x10A0_8000-0x10A4_FFFF itself
 (hw/sys/sep/doc/fabric.adoc:147-152, hw/sys/sep/doc/memory_map.adoc:113-114).
 Both masters reach that decode (fabric.adoc:145-147), so the check grades the
@@ -87,7 +87,7 @@ sees nothing fails.
 
 CHK-SYS-RESERVED-NO-LOOPBACK: no system-CSR hole probe and no reserved-row
 probe in 0x10A0_8000-0x10A4_FFFF arrives at the local crossbar's ext initiator:
-it shows no handshake at any address during the access.
+it shows no AR and no AW handshake at any address during the access.
 The peripheral crossbar answers that span itself with DECERR
 (hw/sys/sep/doc/fabric.adoc:147-152), so none of those probes returns there.
 Each of the two walks must grade every such probe of the config. A watched
@@ -96,8 +96,9 @@ show their handshake at the ext initiator, so a watcher that sees nothing
 fails.
 
 CHK-SYS-RESERVED-ROUTE: on m_axi, each reserved-row probe above 0x10A4_FFFF
-shows exactly one address handshake at the ext initiator, at any address, during
-the access, and it carries the address of the probe: "Every remaining
+shows exactly one address handshake at the ext initiator, counted on AR and AW
+together at any address during the access, and it is on the channel of the probe and
+carries its address: "Every remaining
 address below 0x4000_0000 is ... forwarded to the ext initiator of the local
 crossbar" (fabric.adoc:152-154). Every such probe of the config must be graded.
 INFO-SYS-RESERVED-ROUTE logs the arrival of the same probes on the CPU-LSU walk.
@@ -244,6 +245,12 @@ def _grade(cfg: SepUnmappedCfg, where: str, addr: int, op: str, resp: int, rdata
 
 def _hexes(addrs: tuple[int, ...]) -> str:
     return f"[{', '.join(f'0x{a:08x}' for a in addrs)}]"
+
+
+def _seen(p, own: tuple[int, ...], other: tuple[int, ...]) -> str:
+    """Addresses seen on the address channel of ``p`` and on the opposite one."""
+    ch, opposite = ("AW", "AR") if p.op == "w" else ("AR", "AW")
+    return f"{ch} {_hexes(own)}, {opposite} {_hexes(other)}"
 
 
 def _kept_off_ext(p) -> bool:
@@ -583,7 +590,8 @@ class sep_unmapped_access_policy_test(sep_base_test):
         counts["CHK-SYSCSR-HOLE-DECODE"] = (
             f"the watcher saw the {cfg.lite_ctrl.name} control write and read at the "
             f"system-CSR AXI-Lite port; of the {' and '.join(LITE_WATCHED)} probe(s), those in "
-            f"the system CSR pages reached it and the others did not: CPU-LSU {w.n_lite_in} "
+            f"the system CSR pages reached it and the others showed 0 handshakes there on their "
+            f"own and on the opposite address channel: CPU-LSU {w.n_lite_in} "
             f"reached and {w.n_watched - w.n_lite_in} did not ({w.n_watched}/{n_watch_want} "
             f"watched), m_axi {si.n_lite_in} reached and {si.n_watched - si.n_lite_in} did not "
             f"({si.n_watched}/{n_watch_want} watched)"
@@ -592,13 +600,14 @@ class sep_unmapped_access_policy_test(sep_base_test):
             f"the watcher saw the 0x{EXT_LOOPBACK_CTRL:08x} control write and read at the "
             f"local crossbar's ext initiator, and none of the {w.n_loop_graded}/{n_span_want} "
             f"CPU-LSU and {si.n_loop_graded}/{n_span_want} m_axi system-CSR hole and "
-            f"0x10A0_8000-0x10A4_FFFF reserved-row probe(s) arrived there ({w.n_route_obs} "
+            f"0x10A0_8000-0x10A4_FFFF reserved-row probe(s) arrived there, with 0 handshakes on "
+            f"the opposite address channel ({w.n_route_obs} "
             f"CPU-LSU reserved-row probe(s) above that span logged as INFO-SYS-RESERVED-ROUTE)"
         )
         counts["CHK-SYS-RESERVED-ROUTE"] = (
             f"each of the {si.n_route}/{n_route_want} m_axi reserved-row probe(s) above "
             "0x10A4_FFFF arrived exactly once, with its address, at the local crossbar's "
-            "ext initiator"
+            "ext initiator, with 0 handshakes on the opposite address channel"
         )
         bad = []
         for chk, fails in verdict.items():
@@ -696,12 +705,12 @@ class sep_unmapped_access_policy_test(sep_base_test):
                     w.decode.append(
                         f"{where} {'did not reach' if in_page else 'reached'} the system-CSR "
                         f"AXI-Lite port; it lies {'in' if in_page else 'outside'} the system "
-                        f"CSR pages; addresses seen there {_hexes(r.lite_addrs)}"
+                        f"CSR pages; addresses seen there {_seen(p, r.lite_addrs, r.lite_other)}"
                     )
-                elif not in_page and r.lite_addrs:
+                elif not in_page and (r.lite_addrs or r.lite_other):
                     w.decode.append(
                         f"{where} lies outside the system CSR pages, but the system-CSR AXI-Lite "
-                        f"port showed handshake(s) at {_hexes(r.lite_addrs)}"
+                        f"port showed handshake(s) at {_seen(p, r.lite_addrs, r.lite_other)}"
                     )
                 if not ext and _routed_to_ext(p):
                     w.n_route_obs += 1
@@ -715,19 +724,21 @@ class sep_unmapped_access_policy_test(sep_base_test):
                 if r.ext_arrivals != 0:
                     w.loop.append(
                         f"{where} showed {r.ext_arrivals} handshake(s) at the local crossbar's "
-                        f"ext initiator, expected 0; addresses seen there {_hexes(r.ext_addrs)}"
+                        f"ext initiator, expected 0; addresses seen there "
+                        f"{_seen(p, r.ext_addrs, r.ext_other)}"
                     )
             if ext and _routed_to_ext(p):
                 w.n_route += 1
                 if r.ext_arrivals != 1:
                     w.route.append(
                         f"{where} showed {r.ext_arrivals} handshake(s) at the local crossbar's "
-                        f"ext initiator, expected 1; addresses seen there {_hexes(r.ext_addrs)}"
+                        f"ext initiator, expected 1; addresses seen there "
+                        f"{_seen(p, r.ext_addrs, r.ext_other)}"
                     )
                 elif r.ext_addrs != (p.addr,):
                     w.route.append(
                         f"{where} arrived at the local crossbar's ext initiator with address "
-                        f"0x{r.ext_addrs[0]:08x}"
+                        f"{_seen(p, r.ext_addrs, r.ext_other)}, expected {_seen(p, (p.addr,), ())}"
                     )
             if not ext:
                 if r.timed_out:

@@ -222,8 +222,9 @@ Checkers:
                    after a full-word write; SEP_STATUS keeps its value
                Every other bit keeps its value. Every store answers OKAY or
                SLVERR, never DECERR; after SLVERR the register keeps the value
-               it held. The cell PASS line names the outcome. A strobed write
-               of 1 then clears the sticky bits.
+               it held. The cell PASS line gives ``resp`` and an outcome text;
+               ``resp`` SLVERR is the error outcome, whatever the text says.
+               A strobed write of 1 then clears the sticky bits.
                ``+sep_neg_kmbox_unstrobed``: the SEP_IRQ_ENABLE store (held
                0x1F) carries WSTRB 0x9 with byte 0 at 0, so the register
                takes 0 and the check fails

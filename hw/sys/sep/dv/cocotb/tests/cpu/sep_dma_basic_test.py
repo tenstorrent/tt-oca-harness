@@ -91,7 +91,7 @@ fails the leaf (``DMA-TAP-XZ FAIL``).
 CHK-WIDTH-BEATS requires, in each of the three CHK-WIDTH copies, size / width AR, AW and
 W handshakes on ``dma_axi_req_probe_o`` and as many strobed bytes in each W as the width:
 TRANSFER_WIDTH "Denotes the width of each transaction that the DMA shall issue"
-(``secure_dma.rdl:198``). A copy done at another width is byte-exact and fails here.
+(``secure_dma.rdl:197``). A copy done at another width is byte-exact and fails here.
 
 CTRL-DMA-REFUSED-WR requires both writes that the locks refuse on the PR-LSU-XBAR tap:
 the SRC_ADDR_LO write of CHK-CFG-REGWEN after the CONTROL write and the STATUS and

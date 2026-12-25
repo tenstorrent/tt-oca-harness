@@ -4,8 +4,8 @@
 # KM ROM for sep_km_isolate_termination_test. Not rom_main: the contract is
 # what a KEY MANAGER master transaction receives when its own AXI-Lite path to
 # a destination engine is isolated, and only code running on the KM CPU can
-# issue that transaction. Every other isolation test in this package drives the
-# SEP host port, which reaches the host_* paths and never the km_* ones.
+# issue that transaction. The SEP host port reaches the host_* paths and never
+# the km_* ones.
 #
 # PicoRV32 is RV32E (x0-x15 only). Do not use x16+.
 #

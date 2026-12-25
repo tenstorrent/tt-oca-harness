@@ -107,8 +107,8 @@ Mechanism and Token Submission):
                     ``hw/ip/efuse/doc/architecture.adoc:406-408``). The raw code is
                     compared, so EXOKAY fails (AMBA AXI IHI 0022 Issue E, A3.4.4:
                     OKAY is the response of a normal access that succeeds, and
-                    EXOKAY answers only an exclusive access; the port is AXI,
-                    ``otp_fuse_controller.adoc:530-532``). One line per access; the match polls, the word
+                    EXOKAY answers only an exclusive access; the JTAG port is
+                    AXI4-Lite, ``otp_fuse_controller.adoc:533-534``). One line per access; the match polls, the word
                     read-backs and the token presentations give one line per group
                     with ``accesses`` and ``non_okay``.
 
@@ -1563,8 +1563,8 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         await self._token_access({**sec_dis, "op": "rd"})
 
         # Token match with every debug bit closed. The 0x15 must follow a known
-        # 0x2a on the SIP channel: the SIP code has no reset value after power-on,
-        # so only a graded Mismatch go of this leaf skips the TOKEN_OTHER step.
+        # 0x2a on the SIP channel: the SIP code after power-on is not stated
+        # (the retained digest has no reset value), so only a graded Mismatch go of this leaf skips the TOKEN_OTHER step.
         pre_resps: list[int] = []
         pre_ran = self.last_result.get(CH_SIP) != CODE_MISMATCH
         pre_code = None

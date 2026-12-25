@@ -946,13 +946,17 @@ class ProbeResult:
     rdata: int
     timed_out: bool
     # Whether a system-CSR AXI-Lite handshake carried the probe's 8-byte word, and
-    # the addresses of all handshakes there during the access.
+    # the addresses of all handshakes there during the access: on the probe's own
+    # address channel (AW of a write, AR of a read) and on the opposite one.
     lite_reached: bool | None = None
     lite_addrs: tuple[int, ...] = ()
+    lite_other: tuple[int, ...] = ()
     ext_reached: bool | None = None
-    # Handshakes at the ext initiator during the access at any address, and their addresses.
+    # Handshakes at the ext initiator during the access at any address, on AR and AW
+    # together, and their addresses on the own and on the opposite channel.
     ext_arrivals: int | None = None
     ext_addrs: tuple[int, ...] = ()
+    ext_other: tuple[int, ...] = ()
     alias: str | None = None
     changed: tuple[str, ...] = ()
 
@@ -1256,26 +1260,33 @@ class SepUnmappedAccess:
         return None
 
     async def probe(self, p: Probe, *, ext: bool = False) -> ProbeResult:
+        """Issue ``p`` and, for a watched group, record both address channels at both ports.
+
+        The watch ends with the access, so it holds no handshake of the re-reads
+        that follow a write probe.
+        """
         watched = p.group in LITE_WATCHED
+        watches = []
         if watched:
-            task, lite = self.test.watch_sys_csr_lite(write=p.op == "w")
-            ext_task, ext_seen = self.test.watch_xbar_ext_in(write=p.op == "w")
+            own = p.op == "w"
+            for watch in (self.test.watch_sys_csr_lite, self.test.watch_xbar_ext_in):
+                watches += [watch(write=own), watch(write=not own)]
         try:
             addr = self.redirect.get(p.addr, p.addr)
             resp, rdata, to = await self.access(
                 p.op, addr, wdata=PROBE_WDATA, may_refuse=True, ext=ext
             )
         finally:
-            if watched:
+            for task, _seen in watches:
                 task.kill()
-                ext_task.kill()
         res = ProbeResult(p, resp, rdata, to)
         if watched:
-            res.lite_reached = any((a & ~0x7) == (p.addr & ~0x7) for a in lite)
-            res.lite_addrs = tuple(lite)
-            res.ext_addrs = tuple(ext_seen)
-            res.ext_arrivals = len(res.ext_addrs)
-            res.ext_reached = res.ext_arrivals > 0
+            res.lite_addrs, res.lite_other, res.ext_addrs, res.ext_other = (
+                tuple(seen) for _task, seen in watches
+            )
+            res.lite_reached = any((a & ~0x7) == (p.addr & ~0x7) for a in res.lite_addrs)
+            res.ext_arrivals = len(res.ext_addrs) + len(res.ext_other)
+            res.ext_reached = bool(res.ext_addrs)
         if p.op == "r" and not to:
             res.alias = self.read_alias(rdata)
         if p.op == "w":

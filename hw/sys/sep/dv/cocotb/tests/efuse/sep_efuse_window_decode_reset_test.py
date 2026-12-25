@@ -223,7 +223,12 @@ with ``rst_ni`` low (``INFO-SHIM-CUT LOG``), and the number of write states samp
 as cut targets (``INFO-SHIM-CUT-COUNT LOG``).
 The timeout write and readback is re-logged as ``INFO-CSR-RW LOG``; ``CHK-UNMAPPED-LIVE`` of
 ``sep_unmapped_access_policy_test`` grades it.
-The FCOV graded window is closed around these controls.
+The FCOV graded window is closed for the match-register reads of step 6 and those after
+step 10b, the timeout writes of step 7, the AxPROT and AxCACHE reads, the
+``TOKEN_MATCH_FAULT`` reads, the status write of step 19, the ``EFUSE_PROGRAM_ADDR``
+sub-word accesses and steps 21 and 22. It is open for the timeout patterns of step 8, the match-register and ``TOKEN_EOP``
+reads of step 10b, the past-extent and reserved accesses and the ``SYS_DIS`` sub-word
+accesses.
 """
 
 from __future__ import annotations
@@ -1003,7 +1008,8 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
                 )
         close_graded_window(self.logger)
 
-        # Step 6: match registers, logged (retained digest, no reset value; no go).
+        # Step 6: match registers, logged: a retained digest can set the result again
+        # after reset; no token go.
         match_vals = []
         for ch in CHANNELS:
             v, _ok, _c = await self._rd(MATCH_ADDR[ch])

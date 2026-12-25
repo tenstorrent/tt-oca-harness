@@ -1000,7 +1000,9 @@ Observation probe groups:
 * Secure DMA status tap (`dma_status_probe_o`): the stored level of each
   STATUS bit (BUSY, DONE, ABORTED, ERROR, SHA2_DIGEST_VALID, CHUNK_DONE) on
   each clock. Owners: `sep_dma_transfer_matrix_rand_test`,
-  `sep_dma_abort_recovery_rand_test`, `sep_dma_zero_fill_rand_test`,
+  `sep_dma_abort_recovery_rand_test`, `sep_dma_basic_test` (the ERROR rises
+  that mark the refused commands of CHK-ERR-NOBEAT and locate the width copies
+  of CHK-WIDTH-BEATS), `sep_dma_zero_fill_rand_test`,
   `sep_dma_irq_error_lock_rand_test` (the
   DONE rise of the CHK-DMA-TIEOFF-BOTH window and its control, and the DONE or
   ERROR rise that ends each run of CHK-DMA-HASH-SLOW-B),
@@ -2146,7 +2148,9 @@ Exceptions (a closed set):
   the address and the write strobes of each DMA beat, and a CPU read cannot
   sample STATUS on each clock to order DONE, CHUNK_DONE and the last beat.
   Read-only; no force. Owners: `sep_dma_transfer_matrix_rand_test`,
-  `sep_dma_abort_recovery_rand_test`, `sep_dma_irq_error_lock_rand_test`,
+  `sep_dma_abort_recovery_rand_test`, `sep_dma_basic_test` (the DMA master
+  handshakes of CHK-ERR-NOBEAT, CHK-WIDTH-BEATS and CHK-HOSTFABRIC-BRESP, and
+  the ERROR rises of CHK-ERR-NOBEAT), `sep_dma_irq_error_lock_rand_test`,
   `sep_spi_dma_handshake_rand_test`, `sep_dma_zero_fill_continuation_test`
   (status tap read for X/Z only), `sep_outbound_contention_rand_test` (the
   DMA master AR, AW and B handshakes of each DMA job, phase and run for

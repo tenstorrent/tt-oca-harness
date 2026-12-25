@@ -5350,9 +5350,9 @@ module sep_fcov (
   covergroup sep_lc_demote_cg with function sample (logic [3:0] lc, logic d1, logic d2);
     option.per_instance = 1;
     option.name = "sep_lc_demote_cg";
-    // Demotion is volatile PROD debug state, so the state is recorded on its
-    // own and only the demote pair is crossed: crossing all seven states would
-    // declare 28 cells for a walk that only exercises the PROD rows.
+    // Demotion is volatile debug state, so the state is recorded on its own
+    // and only the demote pair is crossed: crossing all seven states would
+    // declare 28 cells for a walk that runs the TEST_DEV and PROD rows only.
     cp_state: coverpoint lc {
       bins test_dev = {LcTestDev};
       bins prod = {LcProd};
