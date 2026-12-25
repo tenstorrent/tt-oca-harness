@@ -87,7 +87,7 @@ class sep_efuse_lock_req_seq(uvm_sequence):
         *,
         poll_bound: int = 200,
         name: str = "lock_req",
-        wr: Callable[[int, int], Awaitable[object]] | None = None,
+        wr: Callable[[int, int], Awaitable[int]] | None = None,
     ) -> None:
         super().__init__(f"{name}_{kind}_{bit_addr}")
         if kind not in _REGS:
@@ -105,6 +105,7 @@ class sep_efuse_lock_req_seq(uvm_sequence):
         self.req_err: int | None = None
         self.data: int | None = None
         self.clr_req_err: int | None = None
+        self.wr_resps: list[int] = []  # responses of the address and go writes through ``wr``
 
     async def _access(self, op: SepAxiOp, addr: int, data: int = 0) -> int:
         item = SepAxiItem(f"{self.kind}_0x{addr:08x}")
@@ -120,7 +121,7 @@ class sep_efuse_lock_req_seq(uvm_sequence):
     async def _request_write(self, addr: int, data: int) -> None:
         """Address or go write: through ``wr`` when given, else the frontdoor."""
         if self.wr is not None:
-            await self.wr(addr, data)
+            self.wr_resps.append(await self.wr(addr, data))
         else:
             await self._access(SepAxiOp.WRITE, addr, data)
 

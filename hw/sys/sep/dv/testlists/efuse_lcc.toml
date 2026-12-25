@@ -34,9 +34,11 @@ tags = ["efuse"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
 # The shadow file takes the committed default image through the preload plusarg in
-# place of a sense; the leaf grades every readable shadow word against that image.
+# place of a sense; the leaf grades every readable shadow word against that image. The
+# OTP bank holds another image, so a sense of the bank does not pass.
 args = [
     "+skip_fuse_sense",
+    "+sep_efuse_hex={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/sep_efuse_lc_test_dev.hex",
     "+sep_shadow_reg_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/sep_efuse_default.hex",
 ]
 
@@ -49,10 +51,12 @@ tags = ["efuse", "lock"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
 # The pre-sim hook builds out/sep_efuse.hex from the configuration, and the shadow file
-# takes that file through the preload plusarg. It sets the twelve signing-policy lock bits
-# and the write lock of every other slot; the preload loads only the policy bits as 0.
+# takes that file through the preload plusarg. It sets both lock bits of every slot; the
+# preload loads only the bits of the signing-policy slots as 0. The OTP bank holds another
+# image, whose lock words are 0, so a sense of the bank does not pass.
 args = [
     "+skip_fuse_sense",
+    "+sep_efuse_hex={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/sep_efuse_default.hex",
     "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_policy_lock_preload.toml",
     "+sep_shadow_reg_preload=out/sep_efuse.hex",
 ]

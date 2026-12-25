@@ -218,8 +218,9 @@ class SepEfuseField:
 class SepEfuseImage:
     """A 256-word SEP fuse image plus the golden expected-shadow model.
 
-    Golden assumptions (must match the tb wiring): LOCKS unlocked, so every
-    field reads back verbatim except LC_STATE (differential-encoded). Under
+    Golden assumptions (must match the tb wiring): no read lock closes a graded
+    field, so every field reads back verbatim except LC_STATE (differential-encoded)
+    and the lock bits of the six signing-policy fields (0). Under
     ``secure_tm`` = 1 the four KM-secret fields read 0;
     ``check_efuse_shadow_backdoor`` grades them exactly 0 and does not take
     them from this golden.

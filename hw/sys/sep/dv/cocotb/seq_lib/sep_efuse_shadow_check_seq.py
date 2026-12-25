@@ -4,7 +4,8 @@
 
 After fuse-sense, reads the software-visible shadow-register block field-by-field
 over AXI and checks each word against the golden ``SepEfuseImage`` (which applies
-the LC_STATE differential-encode and reads every other readable field verbatim).
+the LC_STATE differential-encode, reads the lock bits of the six signing-policy
+fields as 0 and reads every other readable bit verbatim).
 A mismatch is recorded by the scoreboard value check and fails the test at
 check_phase. Fails when a shadow word does not match the golden field placement.
 """

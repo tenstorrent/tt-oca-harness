@@ -17,14 +17,17 @@ the encoding. The lock bits of the six signing-policy fields are the one excepti
 verbatim copy: the preload loads them as 0 whatever the file holds
 (``hw/ip/efuse/doc/architecture.adoc``, table eFuse lock-bit masks, rows
 ``TIED_ZERO_LOCKS`` and ``SENSE_ZERO_LOCKS``). The same check requires
-``sep_fuse_sense_done_o`` = 1 and at least one graded word whose golden differs from the zero
-fill of a skip without a preload, so a run in which the preload did not load cannot pass.
+``sep_fuse_sense_done_o`` at 1. A field whose read lock the file sets is not read.
 
-The testlist entry ``sep_efuse_shadow_preload_test_policy_locks`` builds the preload file
-from a configuration that sets the twelve policy lock bits and the write-lock bit of every
-other slot. ``CHK-PRELOAD-POLICY-LOCKS`` reads each lock word: the policy lock bits are 0
-and every other staged lock bit is kept. The leaf requires that evidence whenever the entry
-or the preload file names a policy lock bit.
+``CTRL-PRELOAD-BANK-DIFF`` shows that a sense of the OTP bank would not give the graded
+words: ``+sep_efuse_hex`` loads the bank from another image, and the bank words at
+``otp_bank_probe_o`` differ from the preload golden.
+
+The entry ``sep_efuse_shadow_preload_test_policy_locks`` preloads the image of
+``sep_efuse_policy_lock_preload.toml``, which sets both lock bits of every slot.
+``CHK-PRELOAD-POLICY-LOCKS`` reads each lock word: the policy lock bits are 0 and every
+other lock bit is kept. The leaf requires that evidence whenever the entry or the preload
+file names a policy lock bit.
 """
 
 from __future__ import annotations
@@ -35,8 +38,16 @@ import cocotb
 import pyuvm
 from env.sep_efuse_field_map import POLICY_LOCK_MASK
 from env.sep_efuse_image import SepEfuseImage
-from env.sep_efuse_plan import WORD_BITS, WORD_MASK, field_word, shadow_addr
-from env.sep_efuse_test_lib import SepEfuseFd
+from env.sep_efuse_plan import (
+    LOCK_SLOTS,
+    SLOT_OF_FIELD,
+    WORD_BITS,
+    WORD_MASK,
+    field_word,
+    read_lock_bit,
+    shadow_addr,
+)
+from env.sep_efuse_test_lib import SepEfuseFd, probe_words
 from env.sep_fabric_common import RESP_OKAY
 from sep_base_test import sep_base_test
 from seq_lib.sep_efuse_shadow_check_seq import sep_efuse_shadow_check_seq
@@ -44,12 +55,17 @@ from seq_lib.sep_efuse_shadow_check_seq import sep_efuse_shadow_check_seq
 _PLUSARG = "sep_shadow_reg_preload"
 # Set only by the entry whose preload file is built from a configuration.
 _CONFIG_PLUSARG = "sep_efuse_preload"
+# The image of the OTP bank model.
+_BANK_PLUSARG = "sep_efuse_hex"
 # (register, word) of each 32-bit word of the lock vector.
 _LOCK_REGS = (("LOCKS", 0), ("LOCKS", 1), ("LOCKS_SPARE", 0))
+_LOCK_WORDS = tuple(enumerate(_LOCK_REGS))
 _POLICY_BITS = {
     field_word(reg) + w: (POLICY_LOCK_MASK >> (WORD_BITS * k)) & WORD_MASK
-    for k, (reg, w) in enumerate(_LOCK_REGS)
+    for k, (reg, w) in _LOCK_WORDS
 }
+# Both lock bits of every assigned slot.
+_SLOT_BITS = sum(1 << b for _name, *bits in LOCK_SLOTS for b in bits)
 
 
 def _golden(path: Path) -> SepEfuseImage:
@@ -57,12 +73,26 @@ def _golden(path: Path) -> SepEfuseImage:
     return SepEfuseImage().load(path)
 
 
+def _readable_fields(img: SepEfuseImage) -> list[str]:
+    """The fields that no preloaded read lock closes. ``LC_STATE`` ignores its lock bits and
+    the read locks of the policy fields have no effect (``otp_fuse_controller.adoc``, Shadow
+    Register and JTAG Access Control)."""
+    vec = sum(img.shadow_word(field_word(r) + w) << (WORD_BITS * k) for k, (r, w) in _LOCK_WORDS)
+    return [
+        f
+        for f in img.check_fields()
+        if f == "LC_STATE"
+        or f not in SLOT_OF_FIELD
+        or not vec >> read_lock_bit(SLOT_OF_FIELD[f]) & 1
+    ]
+
+
 @pyuvm.test()
 class sep_efuse_shadow_preload_test(sep_base_test):
     """Every readable shadow word equals the preloaded image golden."""
 
     async def run_scenario(self) -> None:
-        for name in ("skip_fuse_sense", _PLUSARG):
+        for name in ("skip_fuse_sense", _PLUSARG, _BANK_PLUSARG):
             assert name in cocotb.plusargs, f"CHK-PRELOAD-MAP FAIL: +{name} is not set"
         path = Path(str(cocotb.plusargs[_PLUSARG]))
         img = _golden(path)
@@ -83,7 +113,10 @@ class sep_efuse_shadow_preload_test(sep_base_test):
         if policy_leg:
             self.required_evidence = type(self).required_evidence + ("CHK-PRELOAD-POLICY-LOCKS",)
         fill = SepEfuseImage()
-        seq = sep_efuse_shadow_check_seq(img, name="preload_check_seq", check_sense_status=False)
+        fields = _readable_fields(img)
+        seq = sep_efuse_shadow_check_seq(
+            img, name="preload_check_seq", fields=fields, check_sense_status=False
+        )
         words = sum(len(img.expected_field(n)) for n in seq.field_names)
         changed = sum(
             want != zero
@@ -95,6 +128,7 @@ class sep_efuse_shadow_preload_test(sep_base_test):
             "they cannot show the load"
         )
         await self.bring_up_no_cpu()
+        self._check_bank_differs(img, seq.field_names, policy_leg)
         if policy_leg:
             await self._check_policy_locks(raw)
 
@@ -104,25 +138,47 @@ class sep_efuse_shadow_preload_test(sep_base_test):
         done = int(self.rd(cocotb.top.sep_fuse_sense_done_o))
         assert done == 1, f"CHK-PRELOAD-MAP FAIL: sep_fuse_sense_done_o={done}"
         self.logger.info(
-            "CHK-PRELOAD-MAP PASS: file=%s judged=%d of %d shadow words "
+            "CHK-PRELOAD-MAP PASS: file=%s fields=%d judged=%d of %d shadow words "
             "graded words differing from the zero fill=%d sep_fuse_sense_done_o=%d",
             path.name,
+            len(fields),
             judged,
             words,
             changed,
             done,
         )
 
+    def _check_bank_differs(self, img: SepEfuseImage, fields: list[str], lock_words: bool) -> None:
+        """A sense of the OTP bank gives other words than the preload golden: at least one
+        graded word, and with ``lock_words`` each lock word."""
+        bank = SepEfuseImage()
+        bank.words = probe_words(self, cocotb.top.otp_bank_probe_o, len(bank.words))
+        differ = {
+            i
+            for f in fields
+            for i in range(field_word(f), field_word(f) + img.field(f).n_words)
+            if bank.shadow_word(i) != img.shadow_word(i)
+        }
+        locks = [int(field_word(reg) + w in differ) for reg, w in _LOCK_REGS]
+        ok = bool(differ) and (not lock_words or all(locks))
+        line = (
+            f"bank={Path(str(cocotb.plusargs[_BANK_PLUSARG])).name} graded words that a sense "
+            f"of the bank gives another value={len(differ)} lock_words_differ={locks}"
+        )
+        assert ok, f"CTRL-MISSING PRELOAD-BANK-DIFF: {line}"
+        self.logger.info("CTRL-PRELOAD-BANK-DIFF seen: %s", line)
+
     async def _check_policy_locks(self, raw: list[int]) -> None:
         """Each lock word reads its file word with the policy lock bits at 0."""
         fd = SepEfuseFd(self)
-        for reg, w in _LOCK_REGS:
+        for k, (reg, w) in _LOCK_WORDS:
             i = field_word(reg) + w
             policy = _POLICY_BITS[i]
             kept = raw[i] & ~policy
-            assert raw[i] & policy == policy and kept, (
+            every = (_SLOT_BITS >> (WORD_BITS * k)) & WORD_MASK
+            assert raw[i] == every, (
                 f"test bug: {reg} word {w} of the preload file is 0x{raw[i]:08x}; it must set "
-                f"every policy lock bit (0x{policy:08x}) and a lock bit of another slot"
+                f"both lock bits of every slot (0x{every:08x})"
             )
             resp, got = await fd.rd_graded_by_data(shadow_addr(reg, w))
             line = (

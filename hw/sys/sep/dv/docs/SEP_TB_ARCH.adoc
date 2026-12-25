@@ -653,7 +653,8 @@ Observation probe groups:
   `sep_crypto_shadow_update_err_rand_test`, `sep_dma_basic_test`,
   `sep_dma_irq_error_lock_rand_test`, `sep_dma_transfer_matrix_rand_test`,
   `sep_dma_zero_fill_rand_test`, `sep_drbg_cmd_sequence_rand_test`,
-  `sep_drbg_fatal_err_inject_rand_test`, `sep_efuse_rma_token_rand_test`,
+  `sep_drbg_fatal_err_inject_rand_test`, `sep_efuse_policy_lock_test`,
+  `sep_efuse_rma_token_rand_test`,
   `sep_efuse_token_fault_matrix_test`, `sep_entropy_pool_aperture_test`,
   `sep_esrc_alert_delivery_test`, `sep_esrc_autotune_detune_test`,
   `sep_esrc_csr_rw_walk_rand_test`, `sep_esrc_fifo_flow_rand_test`,
@@ -2443,11 +2444,13 @@ TAP also carries the TEST_DEV shadow preload above.
 `sep_efuse_shadow_preload_test` and its second entry
 `sep_efuse_shadow_preload_test_policy_locks` are outside this scope. Each also carries
 `+sep_shadow_reg_preload=<file>`, an RTL-owned plusarg
-(`hw/ip/efuse/rtl/efuse_shadow_regs.sv:65-66`, `:250-254`) that the path
-guard checks (`hw/sys/sep/dv/tb/tb_top.sv:967`,
-`hw/sys/sep/dv/cocotb/tests/sep_base_test.py:164`). With `+skip_fuse_sense`,
-it loads the shadow registers from the file in place of the fuse sense. The
-leaf grades the preloaded image, not the sense path.
+(`doc/integrator/src/defines.adoc`, `SIMULATION`; `PRELOAD_PLUSARG` in
+`hw/ip/efuse/rtl/efuse_shadow_regs.sv`) that the path guard checks
+(`path_plusarg_guard` in `hw/sys/sep/dv/tb/tb_top.sv`, `FILE_PLUSARGS` in
+`hw/sys/sep/dv/cocotb/tests/sep_base_test.py`). With `+skip_fuse_sense`,
+it loads the shadow registers from the file in place of the fuse sense. Each
+entry loads the OTP bank from another image with `+sep_efuse_hex`, so a sense
+does not pass for the preload. The leaf grades the preloaded image, not the sense path.
 |===
 
 [[sep-standin-test-en-inventory]]
@@ -2695,7 +2698,7 @@ generates constrained-random eFuse contents from the test seed.
 |`+sep_efuse_preload=<path>` |A specific fixed `.hex` / `.preload` image
 |`+sep_efuse_preload` (no path) |The committed default preload image (`tb/efuse_preloads/`)
 |(none) |A random image generated from the test seed
-|`+sep_efuse_hex=<path>` |Model-file override only; normal eFuse tests use the generated `out/sep_efuse.hex`
+|`+sep_efuse_hex=<path>` |Model-file override only; normal eFuse tests use the generated `out/sep_efuse.hex`. The two entries of `sep_efuse_shadow_preload_test` use it to give the OTP bank another image than the shadow preload
 |===
 
 The selected `SepEfuseImage` is the single source of truth. Because the generic

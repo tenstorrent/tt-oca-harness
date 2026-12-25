@@ -39,7 +39,8 @@ the expected word (``shadow_sw_written``, from the RDL) shows the plain write of
   CHK-POLICY-FUSE-PROG      a program of the unburned policy lock fuse is accepted and
                             lands in the OTP word, and the shadow lock bit stays 0.
   CHK-POLICY-OPEN-PROG      with no write lock set, a program of each policy field is
-                            accepted and lands exactly its bit.
+                            accepted, lands exactly its bit in the OTP word and leaves the
+                            shadow word.
   CHK-POLICY-OPEN-SHADOW    with no write lock set, a shadow write of each policy field
                             lands with its RDL write rule.
   CTRL-POLICY-JTAG-OPEN     with no write lock set, a JTAG shadow write of the drawn
@@ -264,6 +265,15 @@ class sep_efuse_policy_lock_test(sep_base_test):
         self, bit_addr: int, where: str, jtag: bool = False
     ) -> sep_efuse_lock_req_seq:
         r = await self._req("program", bit_addr, jtag)
+        if jtag:
+            addr_resp, go_resp = r.wr_resps
+            self.chk.info(
+                "POLICY-JTAG-PROG-WR-RESP",
+                where=where,
+                bit_addr=bit_addr,
+                addr_resp=addr_resp,
+                go_resp=go_resp,
+            )
         self._grade_clear(r, where)
         return r
 
@@ -461,18 +471,27 @@ class sep_efuse_policy_lock_test(sep_base_test):
     async def _prog_lands(
         self, name: str, field: str, rec: dict, where: str, jtag: bool = False
     ) -> None:
-        """A program of ``rec`` is accepted and its OTP word gains exactly that bit."""
+        """A program of ``rec`` is accepted, its OTP word gains exactly that bit and its shadow
+        word stays: a program does not change the shadow until the next sense."""
         i = self._otp_idx(field, rec["word"])
         want = self.otp[i] | 1 << rec["bit"]
         r = await self._program(rec["addr"], where, jtag)
         rd = await self._direct(i, where)
+        sresp, sgot = await self._srd(field, rec["word"])
         (self.chk.ctrl if jtag else self.chk.ok)(
             name,
-            self._accepted(r) and self._accepted(rd) and rd.data == want and want != self.otp[i],
+            self._accepted(r)
+            and self._accepted(rd)
+            and rd.data == want
+            and want != self.otp[i]
+            and sresp == RESP_OKAY
+            and sgot == self.shadow[i],
             where=where,
             field=field,
             otp=_hf(field, rd.data),
             want=_hf(field, want),
+            shadow=_hf(field, sgot),
+            shadow_want=_hf(field, self.shadow[i]),
             **self._req_fields(r),
             **self._rd_fields(rd),
         )
