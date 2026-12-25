@@ -18693,8 +18693,8 @@ module sep_fcov (
     cp_tap_instruction: coverpoint s.ti iff (s.ti_v) {
       // An IR capture of 0 selects BYPASS, 5'h1F
       // (vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/dmi/rvjtag_tap.v:153).
-      // hw/sys/sep/doc/cpu.adoc (Reset Vector) states opcode 0x18 only; one
-      // bin holds every other opcode.
+      // One bin holds every opcode other than 0x18, the reset-vector TDR
+      // (hw/sys/sep/doc/cpu.adoc, SEP core debug TAP).
       bins reset_vector_tdr = {5'h18};
       bins not_stated = {[5'h01 : 5'h17], [5'h19 : 5'h1F]};
     }
@@ -19175,7 +19175,7 @@ module sep_fcov (
   int unsigned mr_tdr_upd = 0;
   int unsigned mr_tlr_ev = 0;
   // An Update-DR under an IR other than 0x18 after the latest 0x18 Update-DR
-  // and with no TAP reset since; mr_ns_ir is that IR. The unstated-opcode bin
+  // and with no TAP reset since; mr_ns_ir is that IR. The `not_stated` bin
   // of cp_tap_instruction samples it only when rstvec_persist_pass rises,
   // that is after a persistence check showed the TDR kept its programmed value
   // (hw/sys/sep/doc/cpu.adoc, Reset Vector).
