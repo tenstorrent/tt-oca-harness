@@ -30,7 +30,7 @@ Only"; ``vendor/lowRISC/opentitan/overlay/regs/secure_dma/regs/gen/adoc/secure_d
 * a partial write (a byte strobe that misses a byte the register owns) to an
   AES or watchdog register answers SLVERR and latches that block's bit alone
   (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:410-414``); the register
-  value after it is logged as ``OBS-PARTIAL-KEPT`` and not graded;
+  value after it is logged as ``INFO-PARTIAL-KEPT`` and not graded;
 * an 8-byte write (AxSIZE 3) that strobes only the low word of a register
   pair sends the high word with no byte strobe; the AES, HMAC, KMAC, OTBN,
   watchdog and Secure DMA register bridges each store the low word and answer
@@ -103,7 +103,7 @@ Checkers:
                   0x1``; ``integration/rdl/sep/aon_timer.rdl:86``
                   ``threshold[31:0] = 0x0``). No specification sentence states
                   the register value after the refused write, so the read after
-                  it is logged as ``OBS-PARTIAL-KEPT`` and not graded. Sources:
+                  it is logged as ``INFO-PARTIAL-KEPT`` and not graded. Sources:
                   ``sep_cpu_ctrl.rdl:410-414`` "a partial write: a byte strobe
                   that misses a byte the register owns ... also received
                   SLVERR"; ``hw/sys/sep/doc/crypto.adoc:155-161`` (AES bridge
@@ -257,7 +257,7 @@ per-clock compare through the leg.
                   exclusive support at the slave). No SEP document states whether the
                   watchdog supports exclusive access, so the response codes of
                   the exclusive read and write are logged as
-                  ``OBS-WDT-MAXI-EXCL-RESP`` and not graded. The register is
+                  ``INFO-WDT-MAXI-EXCL-RESP`` and not graded. The register is
                   then written back to its RDL reset and read back. Control
                   ``CTRL-WDT-MAXI-LOCK``: the AR and AW handshakes on ``m_axi``
                   carry ARLOCK = 1 and AWLOCK = 1.
@@ -1409,7 +1409,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         # No specification sentence states the register value after a refused
         # partial write: the read after it is logged only.
         self.logger.info(
-            "OBS-PARTIAL-KEPT LOG seed=%d block=%s reg=%s pre=0x%08x post=0x%08x "
+            "INFO-PARTIAL-KEPT LOG seed=%d block=%s reg=%s pre=0x%08x chk=CHK-PARTIAL-WR post=0x%08x "
             "rdl_reset=0x%x field_mask=0x%x post_fields_equal_reset=%d",
             c.seed,
             b,
@@ -1422,7 +1422,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         )
         if fmask != 0xFFFF_FFFF:
             self.logger.info(
-                "OBS-PARTIAL-RSVD LOG seed=%d block=%s reg=%s pre_raw=0x%08x post_raw=0x%08x "
+                "INFO-PARTIAL-RSVD LOG seed=%d block=%s reg=%s pre_raw=0x%08x post_raw=0x%08x "
                 "reason=bits_outside_the_rdl_fields_have_no_stated_value",
                 c.seed,
                 b,
@@ -2409,7 +2409,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
             "expect=rdata==pre,readback==wdata,nresp=OKAY"
         )
         self.logger.info(
-            "OBS-WDT-MAXI-EXCL-RESP LOG seed=%d %s rresp=%s bresp=%s",
+            "INFO-WDT-MAXI-EXCL-RESP LOG seed=%d %s rresp=%s bresp=%s",
             self.c.seed,
             tag,
             RESP_NAME.get(rresp, rresp),

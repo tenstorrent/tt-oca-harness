@@ -592,7 +592,7 @@ accesses"):
                  register still reads the value written before them.
   CTRL-DRBG-LANE-PROT  a write with AWPROT 0b100 on the SMN inbound master (m_axi)
                  reached the adapter: m_axi presented AWPROT 0b100 and the adapter
-                 took the AW. ``OBS-DRBG-LANE-PROT`` logs its response, the
+                 took the AW. ``INFO-DRBG-LANE-PROT`` logs its response, the
                  readback, and the response, data and presented ARPROT of a read
                  with ARPROT 0b100 on m_axi: no text states how the CSRNG and EDN
                  registers treat an instruction access.
@@ -602,7 +602,7 @@ accesses"):
                  downstream response", :88; ``INTR_ENABLE`` is sw=rw in the RDL).
 ESRC: ``CTRL-ESRC-PROT`` a write with AWPROT 0b100 on m_axi to the entropy source
 ``INTR_ENABLE`` completes (no timeout) and m_axi presented AWPROT 0b100;
-``OBS-ESRC-PROT`` logs its response and the readback. The register is then written
+``INFO-ESRC-PROT`` logs its response and the readback. The register is then written
 back to the value read before it.
 The AxPROT 0b100 accesses run on m_axi because the CPU-LSU path presents AxPROT
 0b001 only. The inbound path forwards every address below 0x4000_0000 to the SEP
@@ -4203,7 +4203,7 @@ class sep_drbg_cmd_sequence_rand_test(sep_base_test):
         )
         wb_resp, wb_val = await self._lane_rd(f"{lane.name}_rd_after_prot", addr)
         pr_resp, pr_val, arprot = await self._prot_read(f"{lane.name}_rd_prot", addr)
-        self.chk.obs(
+        self.chk.info(
             "DRBG-LANE-PROT",
             lane=lane.name,
             bresp=seq.resp_code,
@@ -4230,7 +4230,7 @@ class sep_drbg_cmd_sequence_rand_test(sep_base_test):
         )
 
     async def _esrc_prot(self) -> None:
-        """CTRL-ESRC-PROT and OBS-ESRC-PROT, then the register is written back."""
+        """CTRL-ESRC-PROT and INFO-ESRC-PROT, then the register is written back."""
         orig = await self.reg._rd(ESRC_INTR_ENABLE)
         value = (orig ^ ESRC_INTR_ENABLE_MASK) & ESRC_INTR_ENABLE_MASK
         seq, prot, _port = await self._prot_write("esrc_wr_prot", ESRC_INTR_ENABLE, value)
@@ -4241,7 +4241,7 @@ class sep_drbg_cmd_sequence_rand_test(sep_base_test):
             expected_awprot=PROT_INSTR,
         )
         rresp, got = await self._lane_rd("esrc_rd_after_prot", ESRC_INTR_ENABLE)
-        self.chk.obs(
+        self.chk.info(
             "ESRC-PROT",
             bresp=seq.resp_code,
             written=f"0x{value:x}",

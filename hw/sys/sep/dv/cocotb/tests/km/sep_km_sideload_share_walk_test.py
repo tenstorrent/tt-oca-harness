@@ -157,7 +157,7 @@ check that reads the tap:
                 km-key-delivery-summary, says only "Seed read does not complete",
                 and kv_def.rdl says VALID means the flow is done; no text states
                 VALID for a read that ends with KV_READ_FAIL, so it is logged.
-  OBS-XFER-PAD  share0 ^ share1 words n..11 and the positions that are not 0.
+  INFO-XFER-PAD share0 ^ share1 words n..11 and the positions that are not 0.
                 firmware.adoc, "Crypto Engine Drivers", pads short keys with
                 DRBG words and states no pad position; the pad values are
                 random, so no value is graded.
@@ -1139,7 +1139,7 @@ class sep_km_sideload_share_walk_test(sep_base_test):
         await ClockCycles(cocotb.top.clk_i, 2)
         set_open_value_leg_pass(None, self.logger)
         self.logger.info(
-            "OBS-XFER-PAD n=%d pad_sha=%s nonzero=%s",
+            "INFO-XFER-PAD n=%d pad_sha=%s nonzero=%s",
             n,
             word_digest(got[n:]),
             [i for i in range(n, n_full) if got[i]],

@@ -1796,7 +1796,7 @@ class SepReadyPressure:
         try:
             wtasks = [cocotb.start_soon(self._write(bus, w.addr, v, i)) for w, i, v in plan]
             # Pacing only: the reads go out once two writes are accepted, or
-            # after half the hold. How many were accepted is the OBS line.
+            # after half the hold. How many were accepted is the INFO line.
             for _ in range(SYSCSR_HOLD_CYCLES // 2):
                 if len(watch.aw) >= SYSCSR_AW_BEFORE_READS:
                     break
@@ -1824,7 +1824,7 @@ class SepReadyPressure:
             )
         self.test.logger.info("CTRL-SYSCSR-PIN-HOLD PASS: b_stall=%d", watch.stall["b"])
         self.test.logger.info(
-            "OBS-SYSCSR-AR-STALL: before the first B the path accepted %d of %d AW and "
+            "INFO-SYSCSR-AR-STALL: before the first B the path accepted %d of %d AW and "
             "%d of %d AR and returned %d R; m_axi ar_stall=%d aw_stall=%d w_stall=%d",
             aw_held,
             len(cfg.sys_writes),

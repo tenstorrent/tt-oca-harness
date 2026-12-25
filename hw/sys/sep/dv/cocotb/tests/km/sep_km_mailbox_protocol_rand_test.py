@@ -31,7 +31,7 @@ Checkers:
   CHK-HELD     SW_RESET_N bit 0 reads 0: KM is held, so no firmware peer
   CHK-IDLE     reset STATUS and IRQ_STATUS match the empty golden
   CHK-UFL      empty SEP_READ_DATA -> SLVERR, outbound_underflow latches in
-               STATUS and IRQ_STATUS; the read data is logged as OBS-UFL-DATA,
+               STATUS and IRQ_STATUS; the read data is logged as INFO-UFL-DATA,
                since no spec text states it
   CHK-CTRL     a 32-bit SEP_CTRL write immediately after that underflow is
                OKAY and reads back; the register is not the FIFO error path.
@@ -261,7 +261,7 @@ CHK-HELD, CHK-IDLE and CHK-MBX-BP-REG. The two shards together require every
 check of the leaf.
 
 Logged only: which of OKAY and SLVERR the SEP_READ_DATA write answers
-(OBS-MBX-RDATA-WR), the
+(INFO-MBX-RDATA-WR), the
 read data of the held empty reads (INFO-MBX-BP-RD), and every sub-word or
 unaligned access to SEP_WRITE_DATA+1..3 and SEP_READ_DATA+1..3 with its
 response, data and the STATUS it leaves (OBS-MBX-SUBWORD). No register text
@@ -648,8 +648,8 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
         # architecture.adoc:238-240 states the response of an empty read, not its
         # data, so the data word is observed, not graded.
         self.logger.info(
-            "OBS-UFL-DATA resp_mode=SLVERR resp=%d data=0x%08x; the spec states no read "
-            "data for an empty-FIFO read",
+            "INFO-UFL-DATA resp_mode=SLVERR resp=%d chk=CHK-UFL data=0x%08x; the spec states "
+            "no read data for an empty-FIFO read",
             resp,
             data,
         )
@@ -741,8 +741,8 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             f"resp={resp} data=0x{data:08x}"
         )
         self.logger.info(
-            "OBS-UFL-DATA resp_mode=OKAY resp=%d data=0x%08x; the spec states no read "
-            "data for an empty-FIFO read",
+            "INFO-UFL-DATA resp_mode=OKAY resp=%d chk=CHK-UFL-RESP data=0x%08x; the spec "
+            "states no read data for an empty-FIFO read",
             resp,
             data,
         )
@@ -1275,7 +1275,7 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             "SEP_STATUS and SEP_IRQ_STATUS at the empty golden: no push, no sticky",
             cfg.rdata_wr,
         )
-        self.logger.info("OBS-MBX-RDATA-WR resp=%d", resp)
+        self.logger.info("INFO-MBX-RDATA-WR resp=%d", resp)
 
     async def _chk_wstrb(self) -> None:
         # Pre-state from _chk_rdata_wr: both FIFOs empty, both stickies clear.

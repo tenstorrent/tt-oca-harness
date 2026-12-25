@@ -440,7 +440,7 @@ Signoff Package; this table is the credit decision.
 |F1 boot-sequence gate |`smu_ext_boot_seq_gate_test` |`hosted`, `smoke` |`smu_boot_fcov` `c_ext_boot_seq_done`, `smu_rst_fcov` `c_reset_release_after_boot_seq_done` |`CHK-BOOT-SEQ-GATE` |YES
 |F1 mailbox IRQ export |`smu_smc_mailbox_int_test` |`hosted`, `smc_under_smu` |`smu_ext_fcov` `c_mailbox_irq_out_width_32` |`CHK-SMC-MBX-IRQ-EXT-S2` |YES
 |F2 Real SEP under SMU |`smu_sep_smoke_test` |`fw_boot`, `all` |none |`SEP_BOOT_ROM_OK` (F1 observe / F6 export on the wrapper) |NO. OUT of `hosted` credit: the leaf boots SEP firmware, so its `c_build` stage needs the RISC-V toolchain and it sits in `fw_boot` / `all`, which no workflow schedules; `regress.yml` schedules `hosted` alone
-|F3 DTP debug and test access |PTAP / STAP / BSR / JTAG2AXI / OTP / boot-stall / IC_RESET cluster |`hosted` |`smu_dbg_fcov` (`c_jtag2axi_write_reaches_smc_csr`, `c_jtag2axi_read_returns_csr_value`, `c_smc_otp_read_response_returned`, `g_sep.c_sep_otp_read_response_returned`), `smu_dtp_fcov` override slice (`c_ovrd_field_present`, `c_val_field_active_low`), `smu_boot_fcov` (`c_boot_stall_jtag_applied`, `c_boot_stall_jtag_released`, `g_sep.c_lc_sigint_err`) |`CHK-DTP-JTAG-PTAP-S1`, `STALL_COLD_STICKY`, `CHK-OTP-SMC-MAP-RW`, `CHK-LC-SIGINT-SMC-OTP-CLOSED`, `J2A_*` |YES
+|F3 DTP debug and test access |PTAP / STAP / BSR / JTAG2AXI / OTP / boot-stall / IC_RESET cluster |`hosted` |`smu_dbg_fcov` (`c_jtag2axi_write_reaches_smc_csr`, `c_jtag2axi_read_returns_csr_value`, `c_smc_otp_read_response_returned`, `g_sep.c_sep_otp_read_response_returned`), `smu_dtp_fcov` override slice (`c_ovrd_field_present`, `c_val_field_active_low`), `smu_boot_fcov` (`c_boot_stall_jtag_applied`, `c_boot_stall_jtag_released`, `g_sep.c_lc_sigint_err`) |`CHK-DTP-JTAG-PTAP-S1`, `STALL_COLD_STICKY`, `CHK-OTP-SMC-MAP-RW`, `CHK-LC-SIGINT-SMC-OTP-CLOSED`, `CHK-ICGATE-*`, `J2A_*` |YES
 |F4 AXI fabric |ID convert, filters, alias remap, fabric BAR |`hosted` |`smu_xbar_fcov` (`c_map_smc_base_programmed`, `c_axi_in_aw_accept`, `c_axi_in_rresp_okay`, `c_axi_in_bresp_decerr`, `c_no_route_ext_in_to_ext_out`), `smu_alias_fcov` (`g_sep.c_alias_path_bypasses_xbar`, `g_sep.c_sep_access_outside_window_observed_at_xbar`), `smu_ext_fcov` `c_inbound_id_width_8` |`AXI_ID_WIDTH_OK`, `AXI_NON_ATOP_OK` (non-ATOP path completes), `AXI_FILTER_OKAY` |YES for the SEP=1 fabric. The SEP=0 shape (`smu_axi_xbar` absent, direct ID converters) is OUT: no target elaborates it
 |F4 ATOP — OUT by contract |`smu_axi_atomic_operation_test` covers the non-ATOP path only |`hosted` |none |none — the `smu_axi_in` boundary contract (`doc/integrator/src/smu-composition.adoc`, AXI boundary contract) requires `AWATOP` = 0, and the SMU neither refuses nor answers an atomic (`hw/sys/smu/rtl/smu_axi_xbar.sv` builds the crossbar with `ATOPs(1'b0)`: an atomic is forwarded as an ordinary write and its read data never returns); `tb/tb_wrapper_top.sv` ties `smu_axi_in_req.aw.atop` to `'0` as the contract requires |OUT by contract: the SMU has no rejection to grade
 |AXI4 protocol on the SMU crossbar and boundary links |<<sec-113-smu_axi_out_addr_len_size_test,`smu_axi_out_addr_len_size_test`>>, <<sec-122-smu_smc_inbound_window_sweep_test,`smu_smc_inbound_window_sweep_test`>>, <<sec-050-smu_dtp_jtag2axi_smc_rw_matrix_test,`smu_dtp_jtag2axi_smc_rw_matrix_test`>>, <<sec-079-smu_wrapper_jtag_ptap_test,`smu_wrapper_jtag_ptap_test`>>, <<sec-093-smu_sep_bidirect_test,`smu_sep_bidirect_test`>> |`axi_sva`, `fabric`, `dtp_under_smu`, `sep_probe`, `sep_real_fw`, `hosted`, `all` |none (protocol checker, no coverage point) |`CHK-AXI-SVA-SMU-IN`, `CHK-AXI-SVA-SMU-OUT`, `CHK-AXI-SVA-XBAR-SEP-OUT`, `CHK-AXI-SVA-XBAR-SMC-OUT`, `CHK-AXI-SVA-XBAR-EXT-IN`, `CHK-AXI-SVA-XBAR-SEP-IN`, `CHK-AXI-SVA-XBAR-SMC-IN`, `CHK-AXI-SVA-XBAR-EXT-OUT`, `CHK-AXI-SVA-SEP-TO-SMC`, `CHK-AXI-SVA-DTP-DBG` |CONDITIONAL, on VCS only: YES for all ten ports for a candidate that carries the result of a VCS run of the `axi_sva` group (`--dut smu --tool vcs --items axi_sva`; the VCS `all` run includes it, <<smu-dv-functional-coverage-plan>>) made on that candidate, and NO otherwise. No workflow schedules `axi_sva` or `all` for `--dut smu`, and this tree records no such run: the X rules and the `+axi_sva_need_*` gates exist only on VCS, the `hosted` workflow runs on Verilator and grades the two-state rules only, and the `smu_wrapper_jtag_ptap_test` and `smu_sep_bidirect_test` drivers sit in `sep_probe` / `sep_real_fw`, OUT of `hosted` credit
@@ -569,6 +569,7 @@ read "3, parked", and none is); the Scenario column is the one-line intent.
 |`smu_dft_gpio_boot_stall_test` |reset |2 |GPIO pad boot-stall gates fuse_reset
 |`smu_ext_boot_seq_gate_test` |reset |1 |SMU P0 external boot-sequence gate (SMU_006)
 |`smu_ic_reset_dual_domain_illegal_test` |reset |3 |dual IC_RESET in one DR
+|`smu_ic_reset_gate_test` |reset |2 |IC_RESET overrides under the `stap_smc` and `stap_sep` debug levels (two lifecycle images)
 |`smu_ic_reset_smc_multi_domain_test` |reset |2 |IC_RESET SMC multi-domain
 |`smu_ic_reset_ss_domain_matrix_test` |reset |2 |IC_RESET SS cold/warm domains
 |`smu_jtag_reset_override_test` |reset |2 |IC_RESET TDR override of EXT/SMC slices
@@ -2346,6 +2347,7 @@ grade CHK-BOOT-SEQ-GATE-SEP (its pin map has no `sep_reset_n_o`) or CHK-BOOT-SEQ
 * Exercises SMC fuse/warm/cool/cold IC_RESET ports one at a time and checks hierarchical jtag_smc_reset_ctrl ovrd/val fields for mutual exclusion.
 * Port map on the wrapper (SEP=1, eight SEP ports): EXT@0, SEP@1..8, SMC fuse@9, warm@10, cool@11, cold@12 (`SMU_IC_RESET_SMC_*_PORT` in `smu_jtag_helpers`, derived from the slice widths in `doc/integrator/src/smu.adoc` "IC_RESET TDR Structure").
 * Must FAIL if wrong port toggles wrong reset domain.
+* The `stap_smc` debug level gates the fuse and warm overrides, and the cool and cold overrides have no gate. In the fuse and warm legs, the cool override asserts the primary reset. The reset closes the level with no clock edge, and the held fuse or warm override leaves the SMC port. The leaf clears the held pair before it releases cool, because the pair acts again when the level opens.
 
 *Test Procedure*:
 
@@ -2360,6 +2362,9 @@ grade CHK-BOOT-SEQ-GATE-SEP (its pin map has no `sep_reset_n_o`) or CHK-BOOT-SEQ
 |===
 |Checker |Description
 |`CHK-IC-DOMAIN` |Evidence token `IC_RESET_DOMAIN_EXCL`: one domain ovrd exclusive
+|`CHK-IC-GATED` |Evidence token `IC_RESET_GATED_UNDER_COOL`: the held fuse or warm override reads 0 at the SMC port while the primary reset of the cool override closes `stap_smc`
+|`CHK-IC-WRITE-BACK` |Evidence token `IC_RESET_PAIR_WRITE_BACK`: the IC_RESET readback shows the fuse or warm pair cleared while cool is held
+|`CHK-IC-FINAL-IDLE` |Evidence token `IC_RESET_FINAL_IDLE`: with the primary reset released and each debug level open, the four SMC overrides read 0 and IC_RESET reads its default
 |===
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `dtp_under_smu`, `hosted`.
@@ -12999,6 +13004,66 @@ grade.
 
 '''''
 
+[[sec-234-smu_ic_reset_gate_test]]
+===== 234 `smu_ic_reset_gate_test`
+
+*Phase*: 2
+
+*Area*: RESET
+
+*Source Module*: `smu_ic_reset_gate_test` (`cocotb_wrapper/tests/`; the sequence `smu_ic_reset_gate_test_seq` in `cocotb_wrapper/seq_lib/`; one module for the two testlist entries)
+
+*BFM / Model*: `ocah_jtag_vip` on the primary TAP; the bench observation outputs `lcc_feat_ctrl_o`, `lcc_dbg_disable_stap_smc_o`, `lcc_dbg_disable_stap_sep_o`, `jtag_ic_reset_ext_ovrd`, `jtag_ic_reset_ext_ctrl_n`, `tb_ss_cold_reset_n`, `tb_ss_warm_reset_n`, `sep_reset_n_o` and `rst_primary_smc_clk_n_o`; the SMC and SEP slices at the DTP outputs (`jtag_smc_reset_ctrl`, `jtag_sep_reset_ctrl`), read whole; the profile functions of `smu_lc_disable_vector_matrix_test_seq`, which give the expected levels from the words of the image file
+
+*Run mode*: two testlist entries (`testlists/all.toml`, `--dut smu`), each with its image as `+sep_shadow_reg_preload` under `+skip_fuse_sense`: `smu_ic_reset_gate_chiplet_dbg_test` with `sep_efuse_shadow_lc_test_dev_sys_dis_chiplet_dbg.preload`, and `smu_ic_reset_gate_sep_dbg_test` with `sep_efuse_shadow_lc_test_dev_sip_dis_sep_dbg.preload`; groups `dtp_under_smu`, `hosted`, `all`; `timeout_sec` 1800; tags `dtp`, `ic_reset`, `sep`, `real_rtl`, `reset`, `lifecycle`; run mode `sep_rtl`; firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`.
+
+*Randomization*: RAND-REP: the seed draws four patterns. Each pattern has one request bit and one `reset_control` bit for each of the 73 subsystem, external and SEP ports. Two directed patterns run first on every seed: each port requested with `reset_control` 0, then with `reset_control` 1. 1 seed per regression (`reseed` 1), because the directed patterns cover each port at both control values.
+
+*Objective*: Each IC_RESET override acts only while the debug level that gates it is open, with the gate settings of `smu_pkg::DefaultCfg`.
+
+*Test Coverage*:
+
+* The table gives the debug level that gates each override (`doc/integrator/src/smu-composition.adoc`, "Lifecycle gate of the overrides") and the result that each entry expects. A level at 1 is closed.
++
+[cols="3,2,2,2,2",options="header",]
+|===
+|Overrides |Debug level |`chiplet_dbg` entry |`sep_dbg` entry |Checker
+|SMC slice: 32 subsystem cold and 32 subsystem warm |`stap_smc` |closed: no override acts |open: each request acts |`CHK-ICGATE-SS`
+|SMC slice: fuse and warm |`stap_smc` |not requested |not requested |`CHK-IC-GATED` of <<sec-026-smu_ic_reset_smc_multi_domain_test>>
+|SMC slice: cool and cold |none |acts |acts |`CHK-ICGATE-UNGATED`
+|External slice |`stap_smc`, from `JTAG_IC_RESET_EXT_GATE` |closed: no override acts |open: the request acts |`CHK-ICGATE-EXT`
+|SEP slice: each of the 8 ports |`stap_sep` |closed: no override acts |closed: no override acts |`CHK-ICGATE-SEP`
+|===
+* The `sep_dbg` entry closes `stap_sep` and leaves `stap_smc` open. It fails if the subsystem overrides or the external slice take `stap_sep`. The `chiplet_dbg` entry cannot show this, because that image closes both levels.
+* The gate changes `.ovrd` only: `.val` and the IC_RESET readback show the written word at both levels.
+* A primary reset also closes each level. The test thus compares the feature-control word and both levels with those of the image while the primary reset is released. It does so at the start, after the gated patterns and after each cool or cold override.
+
+*Test Procedure*:
+
+[arabic]
+. Wait for the SMC primary reset release and for `sep_fuse_sense_done_o`. Compare `lcc_feat_ctrl_o`, `stap_smc` and `stap_sep` with the values of the image.
+. For each pattern, write the control bits with each override off, then write the requests in a second scan. After 16 `clk_smu_i` cycles, compare both slices, the external slice, the 64 subsystem reset outputs, `sep_reset_n_o` and the IC_RESET readback. Then turn the requests off.
+. Request the cool override alone, then the cold override alone. Within 256 `clk_smu_i` cycles, a bench bound, the SMC primary reset must be 0. Release the override and compare the levels again.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-ICGATE-POSTURE` |With the SMC primary reset released, `lcc_feat_ctrl_o`, `stap_smc` and `stap_sep` equal the values of the image
+|`CHK-ICGATE-SS` |The `.ovrd` half of the SMC slice carries exactly the requested subsystem overrides while `stap_smc` is open, and is 0 while it is closed. `.val` carries the written control bits. Each subsystem reset output takes the control value of an override that acts. Otherwise it keeps the reset value of its register (`SS_COLD_RESET_N`, `SS_WARM_RESET_N`), because no software writes the SMC reset unit
+|`CHK-ICGATE-EXT` |`jtag_ic_reset_ext_o.ovrd` carries the request while `stap_smc` is open, and is 0 while it is closed. `.val` carries the written control bit
+|`CHK-ICGATE-SEP` |With `stap_sep` closed, the `.ovrd` half of the SEP slice is 0 for each request, `.val` carries the written control bits and `sep_reset_n_o` stays 1
+|`CHK-ICGATE-READBACK` |The IC_RESET readback equals the written word for each pattern and for the cool and cold overrides
+|`CHK-ICGATE-UNGATED` |The cool override alone and the cold override alone each set exactly their `.ovrd` bit at the SMC and assert the SMC primary reset
+|===
+
+*Pass Criteria*: every checker above holds in both entries and the scoreboard reports zero errors. Enrolled in: `all`, `dtp_under_smu`, `hosted`.
+
+*Scope limit*: The bench builds `smu_pkg::DefaultCfg` only, so the `JTAG_IC_RESET_EXT_GATE` values of the other presets are not simulated. The lifecycle controller drives `stap_extra`, `dft_nonsecure` and `smc_jtag2axi` from the same term as `stap_smc`. No image can thus detect a preset that selects one of these levels in place of `stap_smc`. The SEP overrides with `stap_sep` open are graded by <<sec-028-smu_jtag_reset_override_test>>. A level that changes while an override acts is graded on the DTP bench (`dtp_jtag_ic_reset_gate_test`).
+
+'''''
+
 [[smu-vplan-phase3]]
 === Phase 3 Tests
 
@@ -14070,7 +14135,8 @@ emits; the map must not invent a checkbox the body cannot prove.
 |`smu_dtp_ptap_otp_instr_scan_test` |F3 |none: OUT, needs `smu #(.CFG(smu_pkg::NoSepCfg))`, which this package does not build (disposition record) |no credit
 |`smu_jtag_chain_enhanced_test` |F3 |dtp_under_smu, hosted |`JTAG_CHAIN_ENHANCED_OK`
 |`smu_boot_stall_jtag_cold_reset_matrix_test` |F3 |dtp_under_smu, hosted |`STALL_COLD_STICKY`
-|`smu_ic_reset_smc_multi_domain_test` |F3 |dtp_under_smu, hosted |`IC_RESET_DOMAIN_EXCL`
+|`smu_ic_reset_gate_test` |F3 |dtp_under_smu, hosted |`CHK-ICGATE-POSTURE`, `CHK-ICGATE-SS`, `CHK-ICGATE-EXT`, `CHK-ICGATE-SEP`, `CHK-ICGATE-READBACK`, `CHK-ICGATE-UNGATED`
+|`smu_ic_reset_smc_multi_domain_test` |F3 |dtp_under_smu, hosted |`IC_RESET_DOMAIN_EXCL`, `IC_RESET_GATED_UNDER_COOL`, `IC_RESET_PAIR_WRITE_BACK`, `IC_RESET_FINAL_IDLE`
 |`smu_ic_reset_dual_domain_illegal_test` |F3 |dtp_under_smu, hosted |`IC_RESET_DUAL_PACK`
 |`smu_boot_stall_vs_ic_reset_priority_test` |F3 |dtp_under_smu, hosted |`STALL_VS_IC_RESET`, `IC_RESET_TRST_CLEAR`, `IC_RESET_TLR_HOLD`
 |`smu_xtrig_ctm_illegal_phase_test` |F6 |dtp_under_smu, hosted |`XT_ILLEGAL_PHASE`

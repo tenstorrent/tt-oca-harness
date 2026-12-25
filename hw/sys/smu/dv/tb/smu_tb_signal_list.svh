@@ -75,6 +75,11 @@
 `SMU_TB_OUT(logic [11:0], tb_km_rom_addr)
 `SMU_TB_OUT(logic [31:0], tb_km_rom_rdata)
 `SMU_TB_OUT(logic [3:0], tb_km_rom_parity)
+// The two dbg_disable levels that gate IC_RESET overrides in the DTP. stap_smc
+// gates the external slice and the SMC slice except cool and cold. stap_sep
+// gates the SEP slice. 1 is closed.
+`SMU_TB_OUT(logic, lcc_dbg_disable_stap_smc_o)
+`SMU_TB_OUT(logic, lcc_dbg_disable_stap_sep_o)
 `SMU_TB_OUT(logic [7:0], smc_lc_state_in_o)  // as SMC receives it
 // LC_STATE pair fault inject; inert unless +lc_sigint_inject is present.
 // Bit 0 arms it, bits [2:1] select the LC_STATE bit and bit 3 the rail
