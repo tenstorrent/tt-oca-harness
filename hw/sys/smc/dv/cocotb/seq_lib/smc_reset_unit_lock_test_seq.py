@@ -12,17 +12,16 @@ Expected values come from the register documentation and the clock/reset
 chapter, never from the implementation:
 
 * `hw/sys/smc/regs/gen/adoc/blocks/reset_unit.adoc`: both targets are 31:0 RW
-  reset 0x0; both locks are 31:0 RW1S reset 0x0, and once bit i of a lock is
-  written, bit i of the guarded register "cannot be written to again".
+  reset 0x0; both locks are 31:0 RW1S reset 0x0. Writing 1 to bit i of a lock
+  sets it, and bit i of the guarded register "then ignores writes until the
+  primary reset clears the lock". A write that touches locked bits "completes
+  with OKAY: the locked bits keep their value and the unlocked bits of the same
+  write apply".
 * `doc/trm/src/register-field-access.adoc`: a 1S bit is set by writing 1, so a
   0-write leaves it.
 * `hw/sys/smc/doc/clk_rst.adoc`: the reset-unit register interface and both
   targets are reset by the primary reset, which includes the stable cool reset;
   the locks mask writes to the corresponding target bits.
-
-The bus response to a write that hits locked bits is not specified,
-so the masked writes accept any response code, log it, and require only that
-it is the same code for all 32 writes of a pair.
 
 Per pair the walk locks bit i = 0..31 in turn. Before bit i is locked the
 target is written with bit i = 1 for even i and 0 for odd i (`LOCK_PATTERN`);
@@ -48,7 +47,6 @@ from .smc_csr_seq_utils import ALL_ONES_WORD, SmcCsrSeq
 from .smc_reset_seq_base import SmcResetSeqBase
 
 OKAY = 0
-AXI_RESP_CODES = (0, 1, 2, 3)
 
 # (label, target register, lock register, spec citation for the lock field),
 # in the order the walk runs.
@@ -187,23 +185,6 @@ class smc_reset_unit_lock_test_seq(SmcResetSeqBase, SmcCsrSeq):
         self.accesses += 1
         assert item.resp_code == OKAY, f"{name} @ 0x{addr:x}: BRESP={item.resp_code}"
 
-    async def _wr_masked(self, name: str, addr: int, data: int) -> int:
-        """Write hitting locked bits; the response code is measured, not expected."""
-        item = SmcSysAxiItem(f"wr_{name}")
-        item.op = SmcSysAxiOp.WRITE
-        item.addr = addr
-        item.length = 4
-        item.wdata = data
-        item.allow_error = True
-        await self.start_item(item)
-        await self.finish_item(item)
-        self.accesses += 1
-        assert not item.timed_out, f"{name} @ 0x{addr:x}: no write response"
-        assert item.resp_code in AXI_RESP_CODES, (
-            f"{name} @ 0x{addr:x}: BRESP not a resolvable code ({item.resp_code})"
-        )
-        return item.resp_code
-
     # ---- S2 -------------------------------------------------------------
     async def _unlocked(self, label: str, target: int, lock: int) -> int:
         tname = TARGET_NAME[label]
@@ -228,8 +209,6 @@ class smc_reset_unit_lock_test_seq(SmcResetSeqBase, SmcCsrSeq):
         walk_rbs = 0
         mask_writes = 0
         dirs = {"1->0": 0, "0->1": 0}
-        bresps: list[int] = []
-        pre_bresps: set[int] = set()
         target_rb = 0
         t_first_set = t_walk = t_mask = 0
         for i in range(NBITS):
@@ -239,7 +218,7 @@ class smc_reset_unit_lock_test_seq(SmcResetSeqBase, SmcCsrSeq):
 
             # S4/S6 pre-lock: bit i takes its LOCK_PATTERN value while unlocked.
             pre = (target_rb & ~bit) | (LOCK_PATTERN & bit)
-            pre_bresps.add(await self._wr_masked(f"{tname}_PRE_{i}", target, pre))
+            await self._wr(f"{tname}_PRE_{i}", target, pre)
             exp = (LOCK_PATTERN & locked_before) | (pre & ~locked_before)
             target_rb = await self._rd(f"{tname}_PRE_{i}_RB", target, exp)
             if i == 0:
@@ -278,7 +257,7 @@ class smc_reset_unit_lock_test_seq(SmcResetSeqBase, SmcCsrSeq):
 
             # S4/S6 masking: invert every bit of the readback.
             inv = ~target_rb & ALL_ONES_WORD
-            bresps.append(await self._wr_masked(f"{tname}_INV_{i}", target, inv))
+            await self._wr(f"{tname}_INV_{i}", target, inv)
             exp = (LOCK_PATTERN & locked_after) | (inv & ~locked_after)
             target_rb = await self._rd(f"{tname}_INV_{i}_RB", target, exp)
             t_mask = int(get_sim_time("ps"))
@@ -312,18 +291,12 @@ class smc_reset_unit_lock_test_seq(SmcResetSeqBase, SmcCsrSeq):
             tname,
             target_rb,
         )
-        codes = sorted(set(bresps))
-        assert len(bresps) == NBITS and len(codes) == 1, (
-            f"{label}: masked-write BRESP codes {bresps} are not uniform over {NBITS} writes"
-        )
         self._chk(
             f"CHK-LOCK-{label}-MASKED-RESP",
-            "%d masked writes, BRESP=%d (uniform), LINKED-ISSUE: the response to a write "
-            "that hits locked bits (pre-lock writes "
-            "BRESP %s, logged only)",
-            len(bresps),
-            codes[0],
-            sorted(pre_bresps),
+            "%d inverting writes answered OKAY (reset_unit.rdl: a write to %s "
+            "that touches locked bits completes with OKAY)",
+            mask_writes,
+            tname,
         )
         self._term(f"{label}-MASK", mask_writes, t_mask)
 
