@@ -35,8 +35,8 @@ ports) may change in any release; the notes list what an adopter must change.
   registers report an error, and the bus-error unit of another core could
   record it. An error in the first part of a burst of more than 128 beats of
   64 bits was lost, and the burst answered OKAY. Each write now gets the
-  errors of its own accesses only. Vendored axi carries the `axi_dw_downsizer`
-  fix of pulp-platform/axi#451 as a local patch (#4666).
+  errors of its own accesses only. The vendored axi revision has the
+  `axi_dw_downsizer` fix of pulp-platform/axi#451 (#4666).
 - A Test-Logic-Reset or TRST of the DTP TAP, while the JTAG boot-stall override
   held a stall that the pad-57 strap also requested, could release boot stall
   until the next primary reset. The override select and value now cross into
