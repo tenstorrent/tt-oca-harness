@@ -182,6 +182,7 @@ class smu_ic_reset_smc_multi_domain_test(smu_base_test):
                     f"{ovrd_name} gated off under cool",
                     read_smc_reset_ctrl_bit(dut, ovrd_name),
                     0,
+                    evidence="IC_RESET_GATED_UNDER_COOL",
                 )
                 # Same section: a held pair acts again when the level opens,
                 # so write it back to reset_enable=1 while cool still holds
