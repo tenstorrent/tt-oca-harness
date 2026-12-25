@@ -983,6 +983,10 @@ Response faults on warm `SCRATCH_3_` (seed 1): the register answers SLVERR to it
 |Bit 0 of the data of the first graded ABR read is inverted before the compare. The FAIL line is formatted before the fault, so it shows the word that the design returned.
 |`abr r 0x1094c649 size=0 resp=2 rdata=0xab expected 0xab`
 
+|CHK-CI-NARROW-DEAD-DATA, CSRNG and EDN
+|One control per window: the data of its three reads is replaced by 0, the word of a read that the DRBG lane adapter rejects, before the compare. The FAIL line is formatted before the fault, so it shows the word that the design returned.
+|`csrng r 0x10915f3d size=0 id=3 resp=2 rdata=0xab expected 0xab`
+
 |CHK-CI-WSTRB
 |The DRBG lane adapter accepts and forwards a write at an address that is not 4-byte aligned (`write_supported` in `hw/ip/drbg/rtl/drbg_axil64_lane_adapter.sv`). The response stays SLVERR and the register does not change, so only the forward-probe term fails.
 |`csrng-intr-enable w 0x10915005 size=0 resp=2 expected SLVERR; drbg_csrng_fwd_o fwd=0b01 expected 0b00`
