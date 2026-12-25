@@ -1416,7 +1416,7 @@ lands past the end and inside the window, and two seeded words.
 . Inside the register map, at the upper neighbour of the counter (`+0x8204`) and at one seeded word that no generated register address and no memory window of the ABR block owns, read at AxSIZE=2, write all ones, read back, write zero, and read every graded register against its primed or captured value. The all-ones write shows that the word stores nothing, and the zero write clears bits of a primed register that the word aliases onto.
 . After the graded window closes, read `MLDSA_NAME0` (offset 0x0) at AxSIZE=2 against its `CHK-ABR-ID-REF` capture, write the complement of that value at AxSIZE=2 with a full strobe, and read it back.
 . Each of the five read-write registers in `RW_WORDS` is restored to its entry value.
-. Around every access of the leaf, the identity capture, the entry reads and the restore included, read the bench AHB counters into `abr_top` (`abr_ahb_xfer_count_o`, `abr_ahb_wait_count_o`, `abr_ahb_err_count_o`, `SEP_TB_ARCH.adoc`) before the request and after the response. The error count must not move (CHK-ABR-AHB-HRESP); a full-word access with an OKAY response at a word that a generated ABR register address or memory window owns must raise the transfer count (CTRL-ABR-AHB-TAP); the transfer and wait-clock deltas of each access are logged (INFO-ABR-AHB-RESP).
+. Around every access of the leaf, the identity capture, the entry reads and the restore included, read the bench AHB counters into `abr_top` (`abr_ahb_xfer_count_o`, `abr_ahb_wait_count_o`, `abr_ahb_err_count_o`, `SEP_TB_ARCH.adoc`) before the request and after the response. The error count must not move across an access, and at the end of the leaf it must hold the value read right after the bring-up (CHK-ABR-AHB-HRESP); a full-word access with an OKAY response at a word that a generated ABR register address or memory window owns must raise the transfer count (CTRL-ABR-AHB-TAP); each access issued alone that gets its expected response and whose transfer count the text states makes that number of transfers (CHK-ABR-SIZE-XFER); the transfer and wait-clock deltas of each access are logged (INFO-ABR-AHB-RESP), except for the accesses of the read-then-write leg (INFO-ABR-WRSTALL logs their wait clocks) and the pipelined accesses past the register map.
 
 *Checkers*:
 
@@ -1436,13 +1436,19 @@ lands past the end and inside the window, and two seeded words.
 |CHK-ABR-SIZE-WR32
 |32-bit writes land on each write target, walked to all-ones and back to zero on the enables and through seeded values on the counter.
 |CHK-ABR-SIZE-WR64-FULL
-|A full-strobe 64-bit write lands both words of the pair, and all 32 bits of the low word on the counter while the unpopulated upper word still reads zero.
+|A full-strobe 64-bit write answers OKAY and lands both words of the pair, and all 32 bits of the low word on the counter while the unpopulated upper word still reads zero. The 64-bit read that shows the counter case answers OKAY.
 |CHK-ABR-SIZE-WR64-LO
 |AxSIZE=3 with `WSTRB=0x0F` writes the low word alone, OKAY, the upper register unchanged.
 |CHK-ABR-SIZE-WR64-HI
 |AxSIZE=3 at `addr[2]=1` with `WSTRB=0xF0` writes the upper word alone, OKAY.
 |CHK-ABR-SIZE-WR32-HI
-|AxSIZE=2 at `addr[2]=1` (`WSTRB=0xF0`) sets and clears the upper register, OKAY, the lower unchanged.
+|AxSIZE=2 at `addr[2]=1` (`WSTRB=0xF0`) sets and clears the upper register, the set write and the clear write each answering OKAY, the lower unchanged.
+|CTRL-ABR-SIZE-WSTRB
+|Reach control of the size, unpopulated-offset, in-extent hole and `MLDSA_NAME0` writes. At the `s_axi` W handshake each of these writes shows one beat, with WLAST, whose WSTRB is the strobe of its address and length on the 64-bit bus. Any other beat count or strobe raises and fails the leaf. Evidence: `CTRL-ABR-SIZE-WSTRB seen: <access> wstrb=<8 bits> port_wstrb=['<8 bits>']`; failure: `CTRL-MISSING ABR-SIZE-WSTRB: ...`.
+|CTRL-ABR-SIZE-WDATA
+|Reach control of the same writes. At that W handshake the strobed byte lanes of `s_axi` WDATA carry the issued bytes, byte i on lane (address mod 8) + i, so a write that must not land carries the complement of the register on the bus. Any other bit, or an X or Z, raises and fails the leaf. Evidence: `CTRL-ABR-SIZE-WDATA seen: <access> first_lane=<n> issued=<bits> port=<bits>`; failure: `CTRL-MISSING ABR-SIZE-WDATA: ...`.
+|CTRL-ABR-SIZE-AX
+|Reach control of the size, unpopulated-offset, in-extent hole and `MLDSA_NAME0` accesses. At the `s_axi` AR or AW handshake of each of these reads and writes, the AxSIZE and AxADDR on the DUT port are the issued ones, so an AxSIZE=3 access is not carried as a narrower one. Any other value raises and fails the leaf. Evidence: `CTRL-ABR-SIZE-AX seen: <ar or aw> <access> issued_size=<n> port_size=<n> port_addr=0x<a>`; failure: `CTRL-MISSING ABR-SIZE-AX: ...`.
 |CHK-ABR-SIZE-WR-PARTIAL
 |Each of the eight partial-word strobes (single bytes, both halfwords, both three-byte runs) on the low word, the upper word and the counter answers SLVERR and leaves the register unchanged.
 |CHK-ABR-SIZE-WR64-MIXED
@@ -1462,11 +1468,13 @@ lands past the end and inside the window, and two seeded words.
 |CHK-ABR-NAME0-WRITE
 |Offset 0x0 lies inside the register map, so the wrapper forwards the access to ABR (`hw/sys/sep/doc/adams_bridge.adoc:86-88`), and a 32-bit access writes one register (`:67`) with no address or permission check (`:90-91`) and no AHB error response (`:104`). `MLDSA_NAME0` is read-only (`integration/rdl/sep/abr_reg.rdl:36-44`, `sw = r`). The identity read before the write answers OKAY with the `CHK-ABR-ID-REF` capture; the 32-bit full-strobe write of its complement answers B OKAY; the readback answers OKAY with the capture. A DUT that refuses the write (DECERR or SLVERR at offset 0x0) or stores the written value fails. Evidence: `CHK-ABR-NAME0-WRITE PASS: a 32-bit full-strobe write at offset 0x0 reaches the read-only MLDSA_NAME0, answers OKAY and leaves its value unchanged: resp=OKAY before=0x<v> wdata=0x<~v> after=OKAY 0x<v>`; failure (raises): `CHK-ABR-NAME0-WRITE FAIL: 32-bit full-strobe write at offset 0x0 (MLDSA_NAME0, 0x<a>): resp=<r> before=0x<v> wdata=0x<w> after=<r> 0x<d>; expected B OKAY and the identity unchanged`, or `CHK-ABR-NAME0-WRITE FAIL: identity read of MLDSA_NAME0 at 0x<a> returned <r> 0x<d>, expected OKAY with the captured 0x<v>`.
 |CHK-ABR-AHB-HRESP
-|"ABR never drives `hresp` to error, so the AHB error response its slave interface implements is unreachable" (`hw/sys/sep/doc/adams_bridge.adoc:104-105`). Over every access of the leaf (reads, full-word, partial-strobe and 64-bit writes, past-extent and in-extent hole accesses) the bench count of clocks with HRESP not 0 (high, X or Z) on the AHB-lite bus into `abr_top` (`abr_ahb_err_count_o`) does not change. A DUT that answers any access with an AHB error response, the SLVERR of a partial strobe included, or drives HRESP X or Z on any clock, fails; Verilator is 2-state, so the X and Z part is graded on VCS only. Anchor: the monitor-only counter on the wrapper AHB nets. Control: CTRL-ABR-AHB-TAP. Evidence: `CHK-ABR-AHB-HRESP PASS: <n> accesses, the hresp error count did not move`; failure (raises): `CHK-ABR-AHB-HRESP FAIL: addr=0x<a> <rd or wr> bytes=<b> size=<s> hresp_err_clocks=<k> transfers=<t>, expected 0 (ABR never drives hresp to error)`.
+|"ABR never drives `hresp` to error, so the AHB error response its slave interface implements is unreachable" (`hw/sys/sep/doc/adams_bridge.adoc:104-105`). Over every access of the leaf (reads, full-word, partial-strobe and 64-bit writes, past-extent and in-extent hole accesses) the bench count of clocks with HRESP not 0 (high, X or Z) on the AHB-lite bus into `abr_top` (`abr_ahb_err_count_o`) does not change, and at the end of the leaf it equals the value read right after the bring-up, so a clock between two accesses counts too. A DUT that answers any access with an AHB error response, the SLVERR of a partial strobe included, or drives HRESP X or Z on any clock, fails; Verilator is 2-state, so the X and Z part is graded on VCS only. Anchor: the monitor-only counter on the wrapper AHB nets. Control: CTRL-ABR-AHB-TAP. Evidence: `CHK-ABR-AHB-HRESP PASS: accesses=<n> hresp_err_count start=<k> end=<k>`; failure (raises): `CHK-ABR-AHB-HRESP FAIL: addr=0x<a> <rd or wr> bytes=<b> size=<s> hresp_err_clocks=<k> transfers=<t>, expected 0 (ABR never drives hresp to error)` or `CHK-ABR-AHB-HRESP FAIL: accesses=<n> hresp_err_count start=<k> end=<m>, expected end equal to start (ABR never drives hresp to error)`.
 |CTRL-ABR-AHB-TAP
 |Reach control of CHK-ABR-AHB-HRESP. Each full-word access (4 or 8 bytes, word-aligned) answered OKAY at a word that a generated ABR register address or memory window owns raises the transfer count (`abr_ahb_xfer_count_o`) by at least 1, so the counters watch the live bus; at least one such access runs (every seed walks them). A missing control raises and fails the leaf. Evidence: `CTRL-ABR-AHB-TAP seen: <n> full-word accesses each raised the transfer count`; failure: `CTRL-MISSING ABR-AHB-TAP: addr=0x<a> <op> bytes=<b> size=<s> xfer_delta=0, expected >= 1 for a full-word access`.
+|CHK-ABR-SIZE-XFER
+|Each access makes the number of 32-bit accesses into ABR that `hw/sys/sep/doc/adams_bridge.adoc` states, counted as AHB transfers into `abr_top` (`abr_ahb_xfer_count_o`): 1 for a 32-bit access (`:67`), a hole word inside the register map included (`:87`), 2 for a 64-bit access at an 8-byte-aligned address (`:68-69`), 1 for a 64-bit read at `addr[2]=1` (`:69-70`), 1 for a 64-bit write that strobes one word (`:71-73`), 1 for a narrow read (`:78`), 0 for any access past the register map (`:87-88`). Graded on every access issued alone that gets its expected response, the lone accesses of the outstanding-pair leg included, with the exceptions below; every class is graded at least once, or the leaf fails with `CTRL-MISSING ABR-SIZE-XFER`. Not in this check: a write inside the register map with a partial word (`:73-75` states that the word is not written and the SLVERR, and no transfer count; CHK-ABR-SIZE-WR-PARTIAL and CHK-ABR-SIZE-WR64-MIXED grade the response and the readback); the outstanding accesses past the register map (CHK-ABR-ERRSLV-PIPE-RD and -WR require 0 transfers); the overlapped pairs (CTRL-ABR-WRSTALL-PAIR requires 2 per pair); the WRAP bursts (CHK-ABR-WRAP-RD and -WR require 0); the AWLOCK=1 write, whose landing no text states. A DUT that also reads the lower register for a 64-bit read at `addr[2]=1` and drops the data fails. The count does not show the size of a transfer. On VCS the assertion `TransferAligned_A` of the wrapper's AXI4-Lite to AHB converter (`hw/common/axi/axi_lite_to_ahb.sv`) fails the leaf if a read transfer is not a 32-bit transfer at a word-aligned address (`:65`, `:78`). Evidence: `CHK-ABR-SIZE-XFER PASS: AHB transfers into abr_top per access: <class>: <t> on <n> accesses; ...`; failure (raises): `CHK-ABR-SIZE-XFER FAIL: <class>: <access> made <t> AHB transfers into abr_top, expected <n>`.
 |INFO-ABR-AHB-RESP
-|Not a graded check. No text states the AHB wait states of an ABR access (`adams_bridge.adoc:55-60` states only one transfer at a time). The leaf logs, per access, the AXI response, the transfer count and the clocks with HREADYOUT low that the access added. Evidence: `INFO-ABR-AHB-RESP addr=0x<a> <rd or wr> bytes=<b> size=<s> resp=<r> xfer_delta=<t> wait_clocks=<w>`.
+|Not a graded check. No text states the AHB wait states of an ABR access (`adams_bridge.adoc:55-60` states only one transfer at a time). The leaf logs, for each access except those of the read-then-write leg and the pipelined accesses past the register map, the AXI response, the transfer count and the clocks with HREADYOUT low that the access added. INFO-ABR-WRSTALL logs the wait clocks of the read-then-write leg. CHK-ABR-SIZE-XFER grades the transfer count. Evidence: `INFO-ABR-AHB-RESP addr=0x<a> <rd or wr> bytes=<b> size=<s> resp=<r> xfer_delta=<t> wait_clocks=<w>`.
 |===
 
 *Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
@@ -1479,9 +1487,9 @@ change a readback.
 *Not claimed*: concurrency, which <<sep_abr_pipelined_read_matrix_test>> and
 <<sep_abr_concurrent_rw_test>> own, and `m_axi`, except the Phase 4 legs of
 <<sep_abr_access_size_test_p4>>. The order of the two 32-bit
-accesses of a 64-bit access (`adams_bridge.adoc`: low address first): the test
-records only the host `s_axi` pins, and every outcome it grades is the same in
-either order. Unpopulated offsets between
+accesses of a 64-bit access (`adams_bridge.adoc`: low address first): the AHB
+counters into `abr_top` give the number of transfers and not their addresses, and
+every outcome that the test grades is the same in either order. Unpopulated offsets between
 populated objects below `0xC018` other than the two hole words are not walked; the no-alias compare covers
 the graded registers only, not every populated ABR register.
 
@@ -7324,7 +7332,7 @@ itself, whatever its size (`:87-88`); a 64-bit access is two 32-bit accesses
 (`:68-69`). AW/W sideband: the inbound filter matches only NS and the source
 ID (`hw/sys/sep/doc/fabric.adoc:255-257`), the filters ignore AxUSER[11:4] and
 WUSER carries no defined attribute
-(`doc/integrator/src/smu-composition.adoc:212-215`), and a 32-bit access
+(`doc/integrator/src/smu-composition.adoc:237-240`), and a 32-bit access
 writes one register (`:67`) with no permission check (`:90-91`), so a write
 with any AW/W attributes lands. The port is an AXI4 slave (`:53`), so an
 AWLOCK=1 write with no exclusive read before it answers OKAY (AMBA AXI IHI 0022
@@ -7335,7 +7343,7 @@ because the register map has no bus error inside its extent and ABR never
 drives `hresp` to error (`:67`, `:81-83`, `:87`, `:104-105`, `:112`). WRAP
 burst: only the System Interface may issue bursts
 (`hw/sys/sep/doc/fabric.adoc:38-39`), an inbound entry with `allow_burst` set
-admits them (`:265-266`), and the `sep_crypto` demux answers an access whose
+admits them (`:265-267`), and the `sep_crypto` demux answers an access whose
 AxLEN is non-zero with DECERR on every beat, whatever its address, with no beat
 reaching an accelerator (`hw/sys/sep/doc/crypto.adoc:178-181`,
 `adams_bridge.adoc:105-110`). Key-vault control: a 32-bit write and read of a
@@ -7382,15 +7390,16 @@ AR handshake and every R beat of its ID, then a single-beat read of
 `MLDSA_NAME0`. Read both registers of the granule on `s_axi`, send the WRAP write with the
 complement of each, recording the AW handshake and the W beats, read both
 registers back, then write `error_internal_intr_count_r` with a single beat and
-read it back. Read the AHB transfer count into `abr_top` around each burst.
+read it back. Read the AHB transfer count into `abr_top` around each burst, and
+record the AR and AW handshakes at the filter output (tap PR-INFLT).
 Disable every inbound filter entry afterwards.
 . On `s_axi`, read each key-vault control register, write the field bits, read
 back, write 0, read back, and write back the entry value when it is not 0. Every
 `s_axi` access of these two legs carries the LSU attributes `cpu.adoc` states
 for a side-effect region: AxPROT `0b001` (`hw/sys/sep/doc/cpu.adoc:86-95`),
-AxCACHE `0b0000` and AxREGION address[31:28] (`:122-125`), and `SepSourceId` in
+AxCACHE `0b0000` and AxREGION address[31:28] (`:123-127`), and `SepSourceId` in
 AxUSER (`:48-49`). WUSER carries `SepSourceId` as bench shaping: it has no defined attribute
-(`doc/integrator/src/smu-composition.adoc:213-215`).
+(`doc/integrator/src/smu-composition.adoc:237-240`).
 . CHK-ABR-SIZE-RESTORE then writes every register with default attributes.
 
 *Checkers*:
@@ -7399,7 +7408,7 @@ AxUSER (`:48-49`). WUSER carries `SepSourceId` as bench shaping: it has no defin
 |===
 |Checker |Contract
 |CTRL-ABR-ERRSLV-PIPE
-|Reach control. On the `s_axi` pins: at least two ARs accepted before the first R beat with R held; at least one AW and no W handshake while W was held; at least two writes outstanding (AW accepted, no B taken) at the end of the B hold, with B stalled. The line logs the outstanding and stall counts. A VALID or READY sample on the counted W channel that is not 0 or 1 ends the leaf with `CTRL-MISSING HELD-PIPE-HS`.
+|Reach control. On the `s_axi` pins: at least two ARs accepted before the first R beat with R held; at least one AW and no W handshake while W was held; at least two writes outstanding (AW accepted, no B taken) at the end of the B hold, with B stalled. Each AR and AW handshake carries the drawn ID and address, in issue order, and each W beat the drawn data. The line logs the outstanding and stall counts. A VALID or READY sample on the counted W channel that is not 0 or 1 ends the leaf with `CTRL-MISSING HELD-PIPE-HS`.
 |CHK-ABR-ERRSLV-PIPE-RD
 |Each read answers the SEP memory map's past-extent read code (SLVERR) with its read data (`0xBADCAB1E`) in both words, and the AHB transfer count does not move. Source: `adams_bridge.adoc:68-69`, `:81-83`, `:87-88`; `hw/sys/sep/regs/include/sep_memory_map.rdl:38`.
 |CHK-ABR-ERRSLV-PIPE-WR
@@ -7407,7 +7416,7 @@ AxUSER (`:48-49`). WUSER carries `SepSourceId` as bench shaping: it has no defin
 |CTRL-ABR-SIDEBAND-AW
 |Reach control. The AW fields (user, region, qos, prot, cache, lock) and WUSER at the `m_axi` handshake equal the draw.
 |CHK-ABR-SIDEBAND-WR
-|Each sideband write answers OKAY and `error_internal_intr_count_r` (`sw = rw`, `integration/rdl/sep/abr_reg.rdl:624-654`) reads back the value written; each value differs from the one the register held before. Source: `adams_bridge.adoc:67`, `:90-91`; `hw/sys/sep/doc/fabric.adoc:255-257`; `doc/integrator/src/smu-composition.adoc:212-215`.
+|Each sideband write answers OKAY and `error_internal_intr_count_r` (`sw = rw`, `integration/rdl/sep/abr_reg.rdl:624-654`) reads back the value written; each value differs from the one the register held before. Source: `adams_bridge.adoc:67`, `:90-91`; `hw/sys/sep/doc/fabric.adoc:255-257`; `doc/integrator/src/smu-composition.adoc:237-240`.
 |CHK-ABR-SIDEBAND-LOCK
 |An AWLOCK=1 32-bit write with no exclusive read before it answers OKAY. Source: `adams_bridge.adoc:53`, `:57-59` (the wrapper path is AXI4-Lite to AHB); AMBA AXI IHI 0022 Issue E B1.1 (AXI4-Lite has no exclusive access), A7.2.3 and A7.2.5 (response), A7.2.4 (exclusive-legal address).
 |CTRL-ABR-SIDEBAND-LOCK-AW
@@ -7419,17 +7428,21 @@ AxUSER (`:48-49`). WUSER carries `SepSourceId` as bench shaping: it has no defin
 |CHK-ABR-WRSTALL-WR
 |Each 32-bit write to `MLKEM_MSG` or `MLDSA_PUBKEY` answers OKAY. Same source.
 |CTRL-ABR-WRSTALL-PAIR
-|Reach control. On the `s_axi` pins the write's AW is accepted before the read's first R beat, and the AHB transfer count into `abr_top` rises by at least 2 per pair.
-|OBS-ABR-WRSTALL
-|Not graded. The wait clocks of each pair against the lone read and the lone write; no document states ABR wait states.
+|Reach control. On the `s_axi` pins the write's AW is accepted before the read's first R beat and at least two accesses are outstanding at once, and the AHB transfer count into `abr_top` rises by exactly 2 per pair, one per 32-bit access (`adams_bridge.adoc:67`). Over the four pairs of each write target, the clocks from the AR handshake to the AW handshake take each of the values 0, 1, 2 and 3; a missing value fails. Each AR and AW handshake, of a pair or of an access issued alone, carries the drawn ID and address.
+|INFO-ABR-WRSTALL
+|Not graded. The read data of each pair, and its wait clocks against the lone read and the lone write; no document states ABR wait states. A related check, CHK-ABR-CRW-READ of `sep_abr_concurrent_rw_test`, grades that a concurrent read returns the value of the address it names (`adams_bridge.adoc:81-83`), on registers with known values.
 |CTRL-ABR-WRAP-ALLOW
 |Reach control. Entry 0's `FILTER_CONFIG` reads back with `allow_burst` set before the WRAP legs, so a DECERR they see is not the filter's answer to a blocked burst (`hw/ip/axi_filter/doc/index.adoc:63`, `:148-153`).
+|CTRL-ABR-WRAP-INFLT
+|Reach control. The filter output (tap PR-INFLT) shows exactly two AR handshakes, at the WRAP start word and at `MLDSA_NAME0`, and exactly two AW handshakes, at the WRAP start word and at `error_internal_intr_count_r`, so the filter admitted both bursts and their DECERR is not its own. The filter answers a request that it blocks with DECERR (`hw/ip/axi_filter/doc/index.adoc:63`, `:148-153`). Else `CTRL-MISSING ABR-WRAP-INFLT` fails the leaf.
 |CHK-ABR-WRAP-RD
 |The WRAP read returns two R beats, each DECERR, RLAST on the second; the AHB transfer count into `abr_top` does not move; the single-beat read of `MLDSA_NAME0` after it answers OKAY with the captured identity. Source: `crypto.adoc:178-181`, `adams_bridge.adoc:105-110`.
 |CHK-ABR-WRAP-WR
 |The WRAP write answers DECERR, the AHB transfer count does not move, and both registers of the granule read back unchanged; the single-beat write of `error_internal_intr_count_r` after it answers OKAY and reads back the value written. Same source; `abr_reg.rdl:624-654` for the counter.
 |CTRL-ABR-WRAP-AX
-|Reach control. AxADDR, AxID, AxBURST (WRAP), AxLEN (1) and AxSIZE (2) at each burst's `m_axi` handshake equal the issued shape and the write burst carries two W beats, checked before the check that grades the burst; each single-beat access after a burst carries AxBURST INCR and AxLEN 0, checked before the check that uses it.
+|Reach control. AxADDR, AxID, AxBURST (WRAP), AxLEN (1) and AxSIZE (2) at each burst's `m_axi` handshake equal the issued shape and the write burst carries two W beats with the complement of each register on its lanes, checked before the check that grades the burst; each single-beat access after a burst carries AxBURST INCR and AxLEN 0, checked before the check that uses it.
+|CTRL-ABR-LSU-AX
+|Reach control of the LSU-attribute accesses. At the `s_axi` AW or AR handshake of each `s_axi` access of the WRAP and key-vault legs, AxADDR, AxSIZE, AxUSER, AxPROT, AxCACHE and AxREGION equal the issued values, and the W beat of each write passes CTRL-ABR-SIZE-WSTRB and CTRL-ABR-SIZE-WDATA. Evidence: `CTRL-ABR-LSU-AX seen: <rd or wr> <ar or aw> port[addr=0x<a>,size=0x2,user=0x<u>,prot=0x1,cache=0x0,region=0x<r>] issued[...]`; a miss raises `CTRL-MISSING ABR-LSU-AX: ...` and fails the leaf.
 |CHK-ABR-KV-FIELD-WR
 |Each 32-bit write to a key-vault control register, each read-back and the entry read, with the LSU attributes, answer OKAY. Source: `adams_bridge.adoc:67`, `:104-105`, `:112`.
 |INFO-ABR-KV-FIELD

@@ -4,12 +4,7 @@
 
 Write-policy and ``SECURE_TM`` membership come from ``_FIELD_ROWS``
 (``hw/sys/sep/doc/otp_fuse_controller.adoc`` fuse-field table). Widths and used
-bits are transcribed from the same table, with two exceptions.
-``REQUIRED_SIGNERS`` (32 bits, 2 used) and ``REQUIRED_ALGS`` (32 bits, 12 used)
-come from the 0.5 RDL fields
-(``hw/sys/sep/regs/blocks/sep_efuse_map/sep_efuse_map.rdl``): the table gives
-the 1.0 map, and the RDL and this build implement the 0.5 map (the NOTE on the
-0.5 map in the same chapter). For ``ROM_CTL`` ("32 (0 used)"), the
+bits are transcribed from the same table. For ``ROM_CTL`` ("32 (0 used)"), the
 walk mask is its one reserved rw field, the 32 bits of storage that the writable
 walk writes and reads back. Offsets come from the generated RDL
 header. The set-only, lock, and writable

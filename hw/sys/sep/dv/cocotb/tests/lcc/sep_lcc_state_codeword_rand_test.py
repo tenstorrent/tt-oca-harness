@@ -40,11 +40,14 @@ Requirements; ``doc/integrator/src/smu-sep.adoc``, ``dbg_disable_o`` polarity):
                     decoder input (``u_lc_state_dec.data_i`` shows exactly the pairs
                     of the epoch's mask broken, both rails at its bad value) equals
                     the number of epochs of the two walks (60).
-  CHK-SIGINT-PAIRS  in each epoch, on every clock, each demote pair
+  CHK-SIGINT-PAIRS  in each epoch, on every clock from the rise of the inject until it
+                    falls, each demote pair
                     (``lcc_demote_state_1_probe_o``, ``lcc_demote_state_2_probe_o``)
                     equals its own level read before the walk. Control of the demoted
                     walk: the pair of a demoted register differs from its level after
                     the cold reset and the pair of the other register does not.
+                    ``clocks_from_rise`` counts the compared clocks from the rise;
+                    an epoch whose error does not rise within the bound fails.
   CHK-DEMOTE-PAIR-LEVEL each demote pair is ``{~v, v}`` of the demotion flag v of its
                     register (key manager ``architecture.adoc``, OTP_DEMOTION_STATE,
                     which takes the flags directly): both pairs read 2'b10 before the
@@ -56,38 +59,55 @@ Requirements; ``doc/integrator/src/smu-sep.adoc``, ``dbg_disable_o`` polarity):
                     before the walk: the drawn demote bit and one drawn ``rsvd``
                     marker bit (``sep_lifecycle_ctrl.rdl``, ``rsvd`` is ``woset``), lock
                     0. The same readback before the walk shows the write landed.
-  CHK-DBG-DISABLE   in each epoch, every ``dbg_disable_<name>_o`` port of a gated
-                    path (Case 1, 2 or 3 of the path table) reads 1. Control: under
+  CHK-DBG-DISABLE   in each epoch, on every clock from the clock after the first clock
+                    the error reads 1 until the inject falls, every
+                    ``dbg_disable_<name>_o`` port of a gated path (Case 1, 2 or 3 of
+                    the path table) reads 1. The ports leave the lifecycle controller
+                    from flops on ``clk_i`` (``lifecycle_controller.adoc:865``), so
+                    they follow the error by one clock. Before each walk each port
+                    reads the level of the profile row of that walk. Control: under
                     the leg B ``TOKEN_ZERO`` match every gated port reads 0.
-  CHK-FUSE-DFT-CLASS ``sep_fuse_dft_disable_o`` and ``smc_fuse_dft_disable_o`` read
-                    their closed control in every epoch. Controls from the same leaf:
-                    closed is the value at the first clock after the bring-up
+  CHK-FUSE-DFT-CLASS ``sep_fuse_dft_disable_o`` and ``smc_fuse_dft_disable_o`` read 1
+                    (path disabled) on the same clocks of every epoch (flops on
+                    ``clk_i``, ``lifecycle_controller.adoc:877-878``), 0 (path open)
+                    under the leg B
+                    ``TOKEN_ZERO`` match, 1 at the first clock after the bring-up
                     ``rst_ni`` release with fuse sense running, SEC_DIS 0 and the
-                    port at 0 or 1; open is the
-                    value under the leg B ``TOKEN_ZERO`` match; the two differ. The
-                    levels are logged (``OBS-DTP-PORT-LEVEL``) and not graded.
+                    port at 0 or 1, and before each walk the level of the profile
+                    row of that walk. Level: ``doc/integrator/src/smu-sep.adoc:322-325``,
+                    "1 (disabled)"; composition: DTP path feature gates.
+  CTRL-SIGINT-SECDIS-REACH in leg B, before the ``TOKEN_ZERO`` go, at the all-ones
+                    sample and at the sample after the ``TOKEN_OTHER`` mismatch, the
+                    lifecycle decoder input (``lc_dec_data_probe_o``) shows all four
+                    pairs broken with both rails at 0, and each demote pair equals its
+                    level after the drawn demotion. A miss fails the leaf as
+                    ``CTRL-MISSING SIGINT-SECDIS-REACH``.
   CHK-SIGINT-SECDIS with the inject raised again on every pair (both rails 0, the
                     drawn demotion still set), a ``TOKEN_ZERO`` SEC_DIS match
-                    gives an all-ones ``FEAT_CTRL`` with ``sep_ras_o.lc_sigint_err`` = 1, and
-                    a ``TOKEN_OTHER`` mismatch returns it to 0. Control:
+                    gives an all-ones ``FEAT_CTRL`` (register and probe) with
+                    ``sep_ras_o.lc_sigint_err`` = 1, and a ``TOKEN_OTHER`` mismatch
+                    returns both to 0. Control:
                     ``security_disable_o`` rises on the match (else ``CHK-HOOK FAIL``).
   CHK-JTAG-SIGINT   leg C (n = 0000): while ``jtag_filter_lc_sigint_err_probe_o`` = 1
                     under ``jtag_filter_lc_sigint_inject_i``, a JTAG read of a shadow
                     word and of ``EFUSE_PROGRAM_CTRL``, a JTAG write to ``SIP_DIS`` and
                     a JTAG write to ``EFUSE_READ_REQ_TIMEOUT`` answer SLVERR and
-                    change nothing at the frontdoor (``hw/ip/efuse/doc/architecture.adoc:357``:
-                    a decode integrity error is a restricted state, ``:382-384``: a SEP
+                    change nothing at the frontdoor (``hw/ip/efuse/doc/architecture.adoc:380-381``:
+                    a decode integrity error is a restricted state, ``:406-408``: a SEP
                     JTAG access outside the MMR space in a restricted state is blocked
-                    with an SLVERR response); the token word
-                    writes, the token word read, the go and the match read answer
-                    OKAY. Control: the epoch without the inject answers OKAY to the two
+                    with an SLVERR response), and each denied read returns 0xBADCAB1E
+                    (``hw/sys/sep/doc/otp_fuse_controller.adoc:157-168``); the token word
+                    writes, the token word reads, the go and the match read answer
+                    OKAY, and each of the eight token words reads back the word written.
+                    Control (``CTRL-JTAG-SIGINT-CONTROL``): the epoch without the
+                    inject answers OKAY to the two
                     reads and to a JTAG write of the control bit and of c1, and the
                     frontdoor shows both writes landed. A probe that stays 0 under the
                     inject fails the leaf with ``CHK-HOOK FAIL``.
                     A leaf with another nibble runs the read part of leg C: under the
                     same inject, a JTAG read of a drawn shadow word and of
-                    ``EFUSE_PROGRAM_CTRL`` answers SLVERR and a JTAG read of a drawn
-                    ``RMA_SIP_TOKEN_I`` word answers OKAY with the seeded value the
+                    ``EFUSE_PROGRAM_CTRL`` answers SLVERR with 0xBADCAB1E and a JTAG
+                    read of a drawn ``RMA_SIP_TOKEN_I`` word answers OKAY with the seeded value the
                     leaf wrote to it over the CPU-LSU port before the reads (``sw =
                     rw``, ``hw/ip/efuse/regs/efuse_mmr.rdl:11-18``; the field has no
                     reset value). Control (``CTRL-JTAG-SIGINT-CONTROL``): the epoch
@@ -98,28 +118,40 @@ Requirements; ``doc/integrator/src/smu-sep.adoc``, ``dbg_disable_o`` polarity):
                     token block in every LC_STATE except TEST_DEV and RMA_CHIPLET
                     (``hw/sys/sep/doc/otp_fuse_controller.adoc:157-168``), so in PROD,
                     RMA_SIP and PROD_END (nibbles 0001, 0010, 0011, 1000) the two
-                    reads answer SLVERR and the token read OKAY; in RMA_CHIPLET
+                    reads answer SLVERR with 0xBADCAB1E and the token read OKAY; the
+                    token read returns the seeded value in every nibble; in RMA_CHIPLET
                     (0110, 0111) all three answer OKAY (the image sets no read lock,
                     ``otp_fuse_controller.adoc``, Shadow Register and JTAG Access
                     Control). In RMA_CHIPLET this is the positive probe of the SLVERR
                     under the inject.
-  CHK-LC-PORT-SIGINT in each epoch ``lc_state_o`` (``lc_state_probe_o``) reads the
-                    complementary shadow codeword ``{~n, n}`` of the staged nibble:
-                    the port is the differentially encoded LC_STATE shadow
-                    (``doc/integrator/src/smu-sep.adoc:287``), which the decoder-input
+  CHK-LC-PORT-SIGINT in each epoch, on every clock from the first clock the error
+                    reads 1 until the inject falls, ``lc_state_o``
+                    (``lc_state_probe_o``) reads the complementary shadow codeword
+                    ``{~n, n}`` of the staged nibble: the port is the
+                    differentially encoded LC_STATE shadow
+                    (``doc/integrator/src/smu-sep.adoc:288``), which the decoder-input
                     inject does not reach.
-  CHK-LC-SIGINT-RELEASE once, after the first epoch of the first walk: when the inject falls the
+  CHK-LC-SIGINT-RELEASE after the first epoch of the first walk, when the inject falls: the
                     decoder input holds no broken pair, ``sep_ras_o.lc_sigint_err`` reads
                     0 within the bound, and ``FEAT_CTRL`` and ``lcc_feat_ctrl_probe_o``
                     both equal the profile row of the walk: the error is raised on a
                     non-complementary codeword (``lifecycle_controller.adoc:42-43``).
-  CHK-LC-SIGINT-FILTER under the filter-side inject (leg C and its read part)
+                    After both walks a ``stage=walks`` line requires that every epoch
+                    released (no broken pair at the decoder input and the error at 0
+                    within the bound), that no epoch took a restore, and that one clock after
+                    the last release of each walk the error is 0 and
+                    ``lcc_feat_ctrl_probe_o`` equals the profile row of that walk.
+  CHK-LC-SIGINT-FILTER under the filter-side inject (leg C and its read part), on every
+                    clock from the first clock the filter error reads 1 until the
+                    inject falls,
                     ``sep_ras_o.lc_sigint_err`` reads 0: the lifecycle decoder input
                     keeps a complementary codeword (``lifecycle_controller.adoc:42-43``).
 
 An epoch that finds the error still 1 or
 ``lcc_feat_ctrl_probe_o`` off the row of its walk first restores a clean start: a cold
-reset and, in the demoted walk, the demotion write again (``INFO-SIGINT-RESTORE``).
+reset and, in the demoted walk, the demotion write again (``INFO-SIGINT-RESTORE``). The
+restore keeps the later epochs graded; the ``stage=walks`` line of
+``CHK-LC-SIGINT-RELEASE`` then fails.
 ``CTRL-SIGINT-FRESH`` is the bench control of that start: the error at 0 and the probe at
 the row of the walk. Each DEMOTE write response is logged (``INFO-LCC-WR-RESP``), not
 graded. In the read part of leg C the clocks
@@ -162,7 +194,11 @@ from env.sep_efuse_test_lib import (
 )
 from env.sep_fabric_common import RESP_SLVERR
 from env.sep_fcov_gate import close_graded_window, open_graded_window
-from env.sep_lcc_golden import DBG_DISABLE_FIELDS, dbg_disable_expected
+from env.sep_lcc_golden import (
+    DBG_DISABLE_FIELDS,
+    dbg_disable_expected,
+    fuse_dft_disable_expected,
+)
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
 from sep_reg_meta import EFUSE_INTERFACE_CTRL, SEP_LIFECYCLE_CTRL
@@ -189,10 +225,24 @@ EPOCH_HOLD = 16
 # dbg_disable ports of a gated path: the ones that FEAT_CTRL = 0 closes.
 GATED_DBG = tuple(k for k, v in dbg_disable_expected(0).items() if v == 1)
 FUSE_PORTS = {"sep": "sep_fuse_dft_disable_o", "smc": "smc_fuse_dft_disable_o"}
+
+
+def _fuse_want(feat: int) -> dict[str, int]:
+    """Level of each fuse DFT port for the ``FEAT_CTRL`` golden ``feat`` (1 = disabled)."""
+    exp = fuse_dft_disable_expected(feat)
+    return {k: exp[sig.removesuffix("_o")] for k, sig in FUSE_PORTS.items()}
+
+
 _WALK_SALT = 0x5349_4749_4E54_5741
 _READS_SALT = 0x4A54_4147_5245_4144
 NIBBLE_CONTROL = 0b0111
 OKAY = 0
+# Read data of a JTAG read outside the token block in a restricted state or on an
+# LC_STATE integrity error (hw/sys/sep/doc/otp_fuse_controller.adoc:157-168).
+DENY_RDATA = 0xBADCAB1E
+# First graded clock of the gate ports in an epoch, counted from the first clock the
+# error reads 1: the ports leave flops on clk_i (lifecycle_controller.adoc:865, :877-878).
+GATE_FIRST_CLK = 1
 # Bounds (clocks or reads). A timeout fails the check the wait feeds.
 SIGINT_BOUND = 200
 SDIS_BOUND = 200
@@ -270,27 +320,70 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
             if got["sense_done"] != 0 or (got["sdis"] == 0 and known) or clk > SENSE_BOUND:
                 return got
 
-    async def _gate_levels(self, label: str) -> None:
-        """Gated ``dbg_disable`` ports and fuse DFT ports before a walk, after ``ReadOnly``."""
+    async def _gate_levels(self, label: str, feat: int) -> None:
+        """Gated ``dbg_disable`` ports and fuse DFT ports before a walk, after ``ReadOnly``.
+
+        ``feat`` is the ``FEAT_CTRL`` golden of the walk.
+        """
         await RisingEdge(cocotb.top.clk_i)
         await ReadOnly()
         dbg = {k: self._port(f"dbg_disable_{k}_o") for k in GATED_DBG}
-        self.pre_levels.append((label, dbg, self._fuse_ports()))
+        self.pre_levels.append((label, dbg, self._fuse_ports(), feat))
         await RisingEdge(cocotb.top.clk_i)
 
     # -- checks --------------------------------------------------------------
 
-    async def _epoch_watch(self, st: dict) -> None:
-        """Every clock until ``st["stop"]``: the error, FEAT_CTRL and the demote pairs."""
-        dut = cocotb.top
+    @staticmethod
+    async def _watch(st: dict, sample) -> None:
+        """Call ``sample(st)`` on every clock until ``st["stop"]``.
+
+        The caller sets ``stop`` in the clock in which it lowers the inject, before
+        ``ReadOnly``, so that clock is not sampled.
+        """
         while True:
-            await RisingEdge(dut.clk_i)
+            await RisingEdge(cocotb.top.clk_i)
             await ReadOnly()
             if st["stop"]:
                 return
-            self._epoch_sample(st)
+            sample(st)
+
+    def _filter_sample(self, st: dict) -> None:
+        """One clock of CHK-LC-SIGINT-FILTER."""
+        sig = self._port("lcc_sigint_err_probe_o")
+        if st["bad"] is None and sig != 0:
+            st["bad"] = f"clk{st['clocks']}:lc_sigint_err={sig}"
+        st["clocks"] += 1
+
+    def _filter_watch(self) -> tuple[dict, cocotb.task.Task]:
+        """Start CHK-LC-SIGINT-FILTER in the ``ReadOnly`` phase of its first clock."""
+        st = {"stop": False, "clocks": 0, "bad": None}
+        self._filter_sample(st)
+        return st, cocotb.start_soon(self._watch(st, self._filter_sample))
+
+    async def _filter_grade(self, st: dict, task: cocotb.task.Task) -> None:
+        """Grade the window after ``stop``; returns in the ``ReadOnly`` phase."""
+        await task
+        self.chk.ok(
+            "LC-SIGINT-FILTER",
+            st["clocks"] > 0 and st["bad"] is None,
+            clocks=st["clocks"],
+            first_bad=st["bad"] or "none",
+        )
+
+    @staticmethod
+    def _pairs_diff(exp: tuple[int, int]) -> str | None:
+        """Both demote pairs when they differ from ``exp`` (``x`` for an X or Z), else None."""
+        pairs = tuple(
+            int(p.value) & 0x3 if p.value.is_resolvable else None
+            for p in (cocotb.top.lcc_demote_state_1_probe_o, cocotb.top.lcc_demote_state_2_probe_o)
+        )
+        if pairs == exp:
+            return None
+        return ",".join("x" if p is None else f"0b{p:02b}" for p in pairs)
 
     def _epoch_sample(self, st: dict) -> None:
+        """One clock of an epoch: the error, FEAT_CTRL, the demote pairs, ``lc_state_o``
+        and, from ``GATE_FIRST_CLK``, the gate ports."""
         clk = st["clocks"]
         st["clocks"] += 1
         sig = self._port("lcc_sigint_err_probe_o")
@@ -298,14 +391,23 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
         feat = int(v) if v.is_resolvable else None
         if st["bad"] is None and (sig != 1 or feat != 0):
             st["bad"] = f"clk{clk}:sigint={sig},feat={'x' if feat is None else hex(feat)}"
-        pairs = tuple(
-            int(p.value) & 0x3 if p.value.is_resolvable else None
-            for p in (cocotb.top.lcc_demote_state_1_probe_o, cocotb.top.lcc_demote_state_2_probe_o)
-        )
-        if st["pair_bad"] is None and pairs != st["exp_pairs"]:
-            st["pair_bad"] = f"clk{clk}:" + ",".join(
-                "x" if p is None else f"0b{p:02b}" for p in pairs
-            )
+        pairs = self._pairs_diff(st["exp_pairs"])
+        if st["pair_bad"] is None and pairs is not None:
+            st["pair_bad"] = f"clk{clk}:{pairs}"
+        pv = cocotb.top.lc_state_probe_o.value
+        st["port"] = int(pv) if pv.is_resolvable else None
+        if st["port_bad"] is None and st["port"] != st["legal"]:
+            st["port_bad"] = f"clk{clk}:{pv}"
+        if clk < GATE_FIRST_CLK:
+            return
+        st["gate_clocks"] += 1
+        dbg = {k: self._port(f"dbg_disable_{k}_o") for k in GATED_DBG}
+        fuse = self._fuse_ports()
+        if st["dbg_bad"] is None and any(v != 1 for v in dbg.values()):
+            st["dbg_bad"] = f"clk{clk}:" + ",".join(f"{k}={v}" for k, v in dbg.items() if v != 1)
+        for k, want in _fuse_want(0).items():
+            if fuse[k] != want:
+                st["fuse_bad"].setdefault(k, f"clk{clk}:{fuse[k]}")
 
     async def _epoch(self, mask: int, value: int, walk: dict) -> None:
         """One inject epoch: raise the error on the pairs of ``mask`` at ``value``."""
@@ -319,6 +421,7 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
         )
         pre_sigint, pre_feat = await self._pre_sample()
         if pre_sigint != 0 or pre_feat != walk["pre_exp"]:
+            self.restores += 1
             self.chk.info(
                 "SIGINT-RESTORE",
                 **cell,
@@ -336,8 +439,14 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
         self._set_pin(dut, "lc_sigint_bad_value_i", value)
         self._set_pin(dut, "lc_sigint_inject_i", 1)
         applied, waited = None, None
+        rise_bad = None
+        rise_clocks = 0
         for k in range(SIGINT_BOUND + 1):
             await ReadOnly()
+            pairs = self._pairs_diff(walk["exp_pairs"])
+            rise_clocks += 1
+            if rise_bad is None and pairs is not None:
+                rise_bad = f"rise+{k}:{pairs}"
             if applied is None and self._dec_broken() == (mask, value):
                 applied = k
             if waited is None and self._port("lcc_sigint_err_probe_o") == 1:
@@ -345,25 +454,30 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
             if applied is not None and waited is not None:
                 break
             await RisingEdge(dut.clk_i)
-        st = {"stop": False, "clocks": 0, "bad": None, "pair_bad": None}
-        st["exp_pairs"] = walk["exp_pairs"]
+        legal = (~n & 0xF) << 4 | n
+        st = {
+            "stop": False,
+            "clocks": 0,
+            "bad": None,
+            "pair_bad": rise_bad,
+            "exp_pairs": walk["exp_pairs"],
+            "legal": legal,
+            "port": None,
+            "port_bad": None,
+            "gate_clocks": 0,
+            "dbg_bad": None,
+            "fuse_bad": {},
+        }
         task = None
         if waited is not None:
             self._epoch_sample(st)
-            task = cocotb.start_soon(self._epoch_watch(st))
+            task = cocotb.start_soon(self._watch(st, self._epoch_sample))
         await ClockCycles(dut.clk_i, EPOCH_HOLD)
         feat, probe = await self._feat()
         last = walk["last"] and (mask, value) == walk["final"]
         if last:
             dem_rb = {r: await self.fd.rd64(DEMOTE_ADDR[r]) for r in (1, 2)}
-        await RisingEdge(dut.clk_i)
-        await ReadOnly()
-        dbg = {k: self._port(f"dbg_disable_{k}_o") for k in DBG_DISABLE_FIELDS}
-        fuse = self._fuse_ports()
-        pv = dut.lc_state_probe_o.value
-        port_v = int(pv) if pv.is_resolvable else None
-        port = f"0x{port_v:02x}" if port_v is not None else str(pv)
-        await RisingEdge(dut.clk_i)
+        await ClockCycles(dut.clk_i, 2)
         st["stop"] = True
         self._set_pin(dut, "lc_sigint_inject_i", 0)
         if task is not None:
@@ -371,6 +485,8 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
         await RisingEdge(dut.clk_i)
         released = await wait_bit(self, "lcc_sigint_err_probe_o", 0, SIGINT_BOUND)
         rel_dec = self._dec_broken()
+        if released is None or rel_dec is None or rel_dec[0] != 0:
+            self.unreleased.append(f"{mask:x}/{value}/{walk['dem_label']}")
 
         self.walk_count += 1
         if applied is not None:
@@ -408,18 +524,28 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
         )
         self.chk.ok(
             "SIGINT-PAIRS",
-            walk["pair_ctl_ok"] and st["clocks"] > 0 and st["pair_bad"] is None,
+            walk["pair_ctl_ok"]
+            and waited is not None
+            and st["clocks"] > 0
+            and st["pair_bad"] is None,
             **cell,
             clocks=st["clocks"],
+            # The last clock of the wait loop is also the first one of ``clocks``.
+            clocks_from_rise=max(rise_clocks - 1, 0) + st["clocks"],
             exp=",".join(f"0b{p:02b}" for p in walk["exp_pairs"]),
             first_bad=st["pair_bad"] or "none",
             ctl=walk["pair_ctl"],
         )
-        legal = (~n & 0xF) << 4 | n
-        self.chk.ok("LC-PORT-SIGINT", port_v == legal, **cell, port=port, legal=f"0x{legal:02x}")
-        tag = f"{mask:x}/{value}/{walk['dem_label']}"
-        self.epoch_fuse.append((tag, fuse))
-        self.epoch_dbg.append((tag, dbg))
+        self.chk.ok(
+            "LC-PORT-SIGINT",
+            st["clocks"] > 0 and st["port_bad"] is None,
+            **cell,
+            clocks=st["clocks"],
+            first_bad=st["port_bad"] or "none",
+            port="x" if st["port"] is None else f"0x{st['port']:02x}",
+            legal=f"0x{legal:02x}",
+        )
+        self.epoch_gates.append((f"{mask:x}/{value}/{walk['dem_label']}", st))
         if last:
             exp = walk["dem_written"]
             before = walk["dem_before"]
@@ -492,6 +618,8 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
         )
         for mask, value in order:
             await self._epoch(mask, value, walk)
+        end_sigint, end_feat = await self._pre_sample()
+        self.walk_ends.append((end_sigint, end_feat, walk["pre_exp"]))
 
     async def _write_demotion(self, written: dict[int, int]) -> None:
         """64-bit write of ``written[r]`` to ``DEMOTE_<r>``; the response is logged only."""
@@ -549,11 +677,13 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
         self.applied = 0
         self.epochs_exp = 0
         self.dec_in = dut.lc_dec_data_probe_o
-        self.epoch_fuse: list[tuple[str, dict]] = []
-        self.epoch_dbg: list[tuple[str, dict]] = []
+        self.epoch_gates: list[tuple[str, dict]] = []
+        self.unreleased: list[str] = []
+        self.restores = 0
+        self.walk_ends: list[tuple[int | None, int | None, int]] = []
         self.release_logged = False
-        self.pre_levels: list[tuple[str, dict, dict]] = []
-        await self._gate_levels("none")
+        self.pre_levels: list[tuple[str, dict, dict, int]] = []
+        await self._gate_levels("none", ctl_row.value)
         walk = {
             "n": n,
             "sip": sip,
@@ -602,7 +732,7 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
             ).value,
             last=True,
         )
-        await self._gate_levels(d["label"])
+        await self._gate_levels(d["label"], walk["pre_exp"])
         await self._walk(walk)
         self.chk.ctrl(
             "SIGINT-EPOCHS",
@@ -610,6 +740,24 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
             count=self.applied,
             exp=self.epochs_exp,
             epochs=self.walk_count,
+        )
+        self.chk.ok(
+            "LC-SIGINT-RELEASE",
+            self.walk_count == self.epochs_exp
+            and not self.unreleased
+            and self.restores == 0
+            and len(self.walk_ends) == 2
+            and all(sig == 0 and feat == exp for sig, feat, exp in self.walk_ends),
+            stage="walks",
+            epochs=self.walk_count,
+            unreleased=len(self.unreleased),
+            first_unreleased=self.unreleased[0] if self.unreleased else "none",
+            restores=self.restores,
+            **{
+                f"{name}_{k}": "x" if v is None else f"0x{v:x}"
+                for k, end in enumerate(self.walk_ends, 1)
+                for name, v in zip(("end_sigint", "end_feat", "end_exp"), end)
+            },
         )
 
         # Leg B: SEC_DIS over the integrity error on every pair, then a mismatch.
@@ -627,6 +775,7 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
                 reason="lcc_sigint_err_probe_o stayed 0 under the leg B inject",
                 bound=SIGINT_BOUND,
             )
+        reach = [(self._dec_broken(), self._pairs_diff(d["pairs"]))]
         await RisingEdge(dut.clk_i)
         code_m, reads_m = await sec_dis_go(self.fd, TOKEN_ZERO, CODE_MATCH, max_reads=MATCH_READS)
         rose = await wait_bit(self, "lcc_security_disable_probe_o", 1, SDIS_BOUND)
@@ -639,33 +788,49 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
                 reads=reads_m,
             )
         await RisingEdge(dut.clk_i)
-        on_feat, _on_probe = await self._feat()
+        on_feat, on_probe = await self._feat()
         on_sigint = bit(self, "lcc_sigint_err_probe_o")
         on_sdis = bit(self, "lcc_security_disable_probe_o")
+        reach.append((self._dec_broken(), self._pairs_diff(d["pairs"])))
         opened = self._fuse_ports()
         opened_dbg = {k: self._port(f"dbg_disable_{k}_o") for k in DBG_DISABLE_FIELDS}
         on_row = feat_ctrl_profile(n, sip, sys_, sec_dis=1, sigint_err=1)
         code_mm, reads_mm = await sec_dis_go(
             self.fd, TOKEN_OTHER, CODE_MISMATCH, max_reads=MATCH_READS
         )
-        off_feat, _off_probe = await self._feat()
+        off_feat, off_probe = await self._feat()
         off_sigint = bit(self, "lcc_sigint_err_probe_o")
+        reach.append((self._dec_broken(), self._pairs_diff(d["pairs"])))
         off_row = feat_ctrl_profile(n, sip, sys_, sec_dis=0, sigint_err=1)
+        broken_exp = ((1 << len(self.dec_in) // 2) - 1, 0)
+        self.chk.ctrl(
+            "SIGINT-SECDIS-REACH",
+            all(r == (broken_exp, None) for r in reach),
+            samples="before_go,all_ones,after_mismatch",
+            dec_broken=";".join(str(dec) for dec, _ in reach),
+            exp_broken=broken_exp,
+            pairs_diff=";".join(diff or "none" for _, diff in reach),
+            exp_pairs=",".join(f"0b{p:02b}" for p in d["pairs"]),
+        )
         self.chk.ok(
             "SIGINT-SECDIS",
             on_row.value == ALL_ONES
             and on_feat == on_row.value
+            and on_probe == on_row.value
             and on_sigint == 1
             and on_sdis == 1
             and code_mm == CODE_MISMATCH
             and off_feat == off_row.value
+            and off_probe == off_row.value
             and off_sigint == 1,
             n=f"0x{n:x}",
             demoted=d["label"],
             got_feat=f"0x{on_feat:016x}",
+            got_probe=f"0x{on_probe:016x}",
             sigint=on_sigint,
             sdis=on_sdis,
             after_mismatch=f"0x{off_feat:x}",
+            after_mismatch_probe=f"0x{off_probe:x}",
             after_mismatch_sigint=off_sigint,
             code_match=f"0x{code_m:02x}",
             code_mismatch=f"0x{(code_mm or 0):02x}",
@@ -681,14 +846,18 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
         await self._cold_reset()
 
     def _dbg_class(self, opened: dict, open_sdis: int) -> None:
-        """Gated ``dbg_disable`` ports: 1 in every epoch, 0 under the leg B match."""
-        bad = [
-            f"{tag}:" + ",".join(f"{k}={d[k]}" for k in GATED_DBG if d[k] != 1)
-            for tag, d in self.epoch_dbg
-            if any(d[k] != 1 for k in GATED_DBG)
+        """Gated ``dbg_disable`` ports: 1 on every graded clock of every epoch, 0 under the
+        leg B match, and before each walk at the level of its profile row."""
+        bad = [f"{tag}:{st['dbg_bad']}" for tag, st in self.epoch_gates if st["dbg_bad"]]
+        clocks_min = min(st["gate_clocks"] for _tag, st in self.epoch_gates)
+        pre_bad = [
+            f"{lbl}:{k}={d[k]}"
+            for lbl, d, _f, feat in self.pre_levels
+            for k in GATED_DBG
+            if d[k] != dbg_disable_expected(feat)[k]
         ]
         open_bad = [f"{k}={opened[k]}" for k in GATED_DBG if opened[k] != 0]
-        pre_open = [f"{lbl}:{k}" for lbl, d, _f in self.pre_levels for k in GATED_DBG if d[k] == 0]
+        pre_open = [f"{lbl}:{k}" for lbl, d, *_ in self.pre_levels for k in GATED_DBG if d[k] == 0]
         if not pre_open:
             self.chk.info(
                 "DBG-DISABLE-NODISC",
@@ -697,59 +866,74 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
             )
         self.chk.ok(
             "DBG-DISABLE",
-            open_sdis == 1 and not open_bad and len(self.epoch_dbg) == self.epochs_exp and not bad,
+            open_sdis == 1
+            and not open_bad
+            and len(self.epoch_gates) == self.epochs_exp
+            and clocks_min > 0
+            and not bad
+            and len(self.pre_levels) == 2
+            and not pre_bad,
             stage="sigint",
             gated=len(GATED_DBG),
-            epochs=len(self.epoch_dbg),
+            epochs=len(self.epoch_gates),
+            clocks_min=clocks_min,
             mismatches=len(bad),
             first_bad=bad[0] if bad else "none",
             open_ctl_bad=",".join(open_bad) or "none",
             pre_open=len(pre_open),
+            pre_bad=";".join(pre_bad) or "none",
         )
 
     def _fuse_class(self, opened: dict, open_sdis: int) -> None:
-        """Each fuse DFT port under the error against its same-leaf controls."""
+        """Each fuse DFT port: disabled before sense and on every graded clock of every
+        epoch, open under the leg B match, and before each walk at the level of its
+        profile row."""
         closed = self.closed_ctl
         presense_ok = closed["sense_done"] == 0 and closed["sdis"] == 0 and open_sdis == 1
-        self.chk.obs(
-            "DTP-PORT-LEVEL",
-            stage="sigint",
-            sep_open=opened["sep"],
-            sep_closed=closed["sep"],
-            smc_open=opened["smc"],
-            smc_closed=closed["smc"],
-        )
+        exp_closed, exp_open = _fuse_want(0), _fuse_want(ALL_ONES)
+        clocks_min = min(st["gate_clocks"] for _tag, st in self.epoch_gates)
         for k in FUSE_PORTS:
-            bad = [tag for tag, f in self.epoch_fuse if f[k] is None or f[k] != closed[k]]
-            moved = [
-                lbl for lbl, _d, f in self.pre_levels if f[k] is not None and f[k] != closed[k]
+            bad = [
+                f"{tag}:{st['fuse_bad'][k]}" for tag, st in self.epoch_gates if k in st["fuse_bad"]
             ]
+            pre_bad = [
+                f"{lbl}:got={f[k]},exp={_fuse_want(feat)[k]}"
+                for lbl, _d, f, feat in self.pre_levels
+                if f[k] != _fuse_want(feat)[k]
+            ]
+            moved = [lbl for lbl, _d, f, _feat in self.pre_levels if f[k] == exp_open[k]]
             if not moved:
                 self.chk.info(
                     "FUSE-DFT-NODISC",
                     port=FUSE_PORTS[k],
-                    reason="the port read its closed control before both walks",
+                    reason="the port did not read open before either walk",
                     walks=len(self.pre_levels),
                 )
             self.chk.ok(
                 "FUSE-DFT-CLASS",
                 presense_ok
-                and closed[k] is not None
-                and opened[k] is not None
-                and closed[k] != opened[k]
-                and len(self.epoch_fuse) == self.epochs_exp
-                and not bad,
+                and closed[k] == exp_closed[k]
+                and opened[k] == exp_open[k]
+                and len(self.epoch_gates) == self.epochs_exp
+                and clocks_min > 0
+                and not bad
+                and len(self.pre_levels) == 2
+                and not pre_bad,
                 stage="sigint",
                 port=FUSE_PORTS[k],
                 closed=closed[k],
+                exp_closed=exp_closed[k],
                 open=opened[k],
-                epochs=len(self.epoch_fuse),
+                exp_open=exp_open[k],
+                epochs=len(self.epoch_gates),
+                clocks_min=clocks_min,
                 mismatches=len(bad),
                 first_bad=bad[0] if bad else "none",
                 closed_sense_done=closed["sense_done"],
                 closed_sdis=closed["sdis"],
                 closed_clk=closed["clk"],
                 pre_open_walks=len(moved),
+                pre_bad=";".join(pre_bad) or "none",
             )
 
     # -- leg C ---------------------------------------------------------------
@@ -816,11 +1000,10 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
                 reason="jtag_filter_lc_sigint_err_probe_o stayed 0 under the inject",
                 bound=SIGINT_BOUND,
             )
-        filter_sigint = bit(self, "lcc_sigint_err_probe_o")
-        self.chk.ok("LC-SIGINT-FILTER", filter_sigint == 0, lc_sigint_err=filter_sigint)
+        filter_st, filter_task = self._filter_watch()
         sip_before = await self.fd.rd64(sip_addr)
 
-        def line(tgt: str, op: str, exp: str, resp: int, ok: bool, sip_now: int, **extra) -> None:
+        def line(tgt: str, op: str, exp: str, resp: int, ok: bool, **extra) -> None:
             err = bit(self, "jtag_filter_lc_sigint_err_probe_o")
             good = resp == (OKAY if exp == "allow" else RESP_SLVERR)
             self.chk.ok(
@@ -831,16 +1014,22 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
                 op=op,
                 exp=exp,
                 resp=resp,
-                sip_dis_before=f"0x{sip_ctl:016x}",
-                sip_dis_after=f"0x{sip_now:016x}",
                 **extra,
                 **ctl,
             )
 
-        resp, _ = await self._jtag(write=False, addr=shadow)
-        line("shadow", "rd", "deny", resp, True, sip_before, addr=f"0x{shadow:08x}")
-        resp, _ = await self._jtag(write=False, addr=PROGRAM_CTRL_ADDR)
-        line("ifctl", "rd", "deny", resp, True, sip_before, addr=f"0x{PROGRAM_CTRL_ADDR:08x}")
+        for tgt, addr in (("shadow", shadow), ("ifctl", PROGRAM_CTRL_ADDR)):
+            resp, data = await self._jtag(write=False, addr=addr)
+            line(
+                tgt,
+                "rd",
+                "deny",
+                resp,
+                data == DENY_RDATA,
+                addr=f"0x{addr:08x}",
+                data=f"0x{data:08x}",
+                exp_data=f"0x{DENY_RDATA:08x}",
+            )
 
         resp, _ = await self._jtag(
             write=True, addr=shadow_addr("SIP_DIS", drawn_bit // 32), wdata=1 << (drawn_bit % 32)
@@ -852,9 +1041,11 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
             "deny",
             resp,
             sip_after == sip_ctl and sip_before == sip_ctl and (sip_after >> drawn_bit) & 1 == 0,
-            sip_after,
             addr=f"0x{sip_addr:08x}",
             drawn_bit=drawn_bit,
+            sip_dis_ctl=f"0x{sip_ctl:016x}",
+            sip_dis_before=f"0x{sip_before:016x}",
+            sip_dis_after=f"0x{sip_after:016x}",
         )
 
         resp, _ = await self._jtag(write=True, addr=READ_TIMEOUT, wdata=c2)
@@ -865,7 +1056,6 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
             "deny",
             resp,
             cw_after & READ_TIMEOUT_FIELDS == c1,
-            sip_after,
             addr=f"0x{READ_TIMEOUT:08x}",
             reg=f"0x{cw_after & READ_TIMEOUT_FIELDS:08x}",
             exp_reg=f"0x{c1:08x}",
@@ -876,22 +1066,23 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
         for k in order:
             addr = TOKEN_ARRAY_ADDR[CH_SIP][k]
             resp, _ = await self._jtag(write=True, addr=addr, wdata=words[k])
-            line("token_word", "wr", "allow", resp, True, sip_after, addr=f"0x{addr:08x}", index=k)
-        first = TOKEN_ARRAY_ADDR[CH_SIP][order[0]]
-        resp, data = await self._jtag(write=False, addr=first)
-        line(
-            "token_word",
-            "rd",
-            "allow",
-            resp,
-            data == words[order[0]],
-            sip_after,
-            addr=f"0x{first:08x}",
-            data=f"0x{data:08x}",
-            exp_data=f"0x{words[order[0]]:08x}",
-        )
+            line("token_word", "wr", "allow", resp, True, addr=f"0x{addr:08x}", index=k)
+        for k in order:
+            addr = TOKEN_ARRAY_ADDR[CH_SIP][k]
+            resp, rb = await self._jtag(write=False, addr=addr)
+            line(
+                "token_word",
+                "rd",
+                "allow",
+                resp,
+                rb == words[k],
+                addr=f"0x{addr:08x}",
+                index=k,
+                data=f"0x{rb:08x}",
+                exp_data=f"0x{words[k]:08x}",
+            )
         resp, _ = await self._jtag(write=True, addr=TOKEN_EOP_ADDR, wdata=GO_MASK[CH_SIP])
-        line("eop", "wr", "allow", resp, True, sip_after, addr=f"0x{TOKEN_EOP_ADDR:08x}")
+        line("eop", "wr", "allow", resp, True, addr=f"0x{TOKEN_EOP_ADDR:08x}")
         await ClockCycles(dut.clk_i, 4)
         resp, data = await self._jtag(write=False, addr=MATCH_ADDR[CH_SIP])
         line(
@@ -900,13 +1091,14 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
             "allow",
             resp,
             True,
-            sip_after,
             addr=f"0x{MATCH_ADDR[CH_SIP]:08x}",
             data=f"0x{data & MATCH_STATUS_MASK:02x}",
         )
 
         close_graded_window(self.logger)
+        filter_st["stop"] = True
         self._set_pin(dut, "jtag_filter_lc_sigint_inject_i", 0)
+        await self._filter_grade(filter_st, filter_task)
         await self._cold_reset()
 
     async def _leg_c_reads(self, n: int, seed: int) -> None:
@@ -931,14 +1123,16 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
 
         # Control epoch, no inject.
         probe0 = bit(self, "jtag_filter_lc_sigint_err_probe_o")
-        r_sh, _ = await self._jtag(write=False, addr=shadow)
-        r_pg, _ = await self._jtag(write=False, addr=PROGRAM_CTRL_ADDR)
-        r_tk, _ = await self._jtag(write=False, addr=token)
+        r_sh, d_sh = await self._jtag(write=False, addr=shadow)
+        r_pg, d_pg = await self._jtag(write=False, addr=PROGRAM_CTRL_ADDR)
+        r_tk, d_tk = await self._jtag(write=False, addr=token)
         exp = (RESP_SLVERR, RESP_SLVERR, OKAY) if restricted else (OKAY, OKAY, OKAY)
         ctl_ok = self.chk.ctrl("JTAG-SIGINT-CONTROL", probe0 == 0, n=f"0x{n:x}", filter_err=probe0)
         policy_ok = self.chk.ok(
             "JTAG-LC-POLICY",
-            (r_sh, r_pg, r_tk) == exp,
+            (r_sh, r_pg, r_tk) == exp
+            and d_tk == token_value
+            and (not restricted or d_sh == d_pg == DENY_RDATA),
             n=f"0x{n:x}",
             restricted=int(restricted),
             shadow_word=word,
@@ -946,6 +1140,12 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
             resp_program_ctrl=r_pg,
             resp_token=r_tk,
             exp=",".join(str(r) for r in exp),
+            data_token=f"0x{d_tk:08x}",
+            **(
+                {"data_shadow": f"0x{d_sh:08x}", "data_program_ctrl": f"0x{d_pg:08x}"}
+                if restricted
+                else {}
+            ),
         )
 
         # Injection epoch.
@@ -959,11 +1159,10 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
                 reason="jtag_filter_lc_sigint_err_probe_o stayed 0 under the inject",
                 bound=SIGINT_BOUND,
             )
-        filter_sigint = bit(self, "lcc_sigint_err_probe_o")
-        self.chk.ok("LC-SIGINT-FILTER", filter_sigint == 0, lc_sigint_err=filter_sigint)
+        filter_st, filter_task = self._filter_watch()
         reads = (
-            ("shadow", shadow, RESP_SLVERR, None),
-            ("ifctl", PROGRAM_CTRL_ADDR, RESP_SLVERR, None),
+            ("shadow", shadow, RESP_SLVERR, DENY_RDATA),
+            ("ifctl", PROGRAM_CTRL_ADDR, RESP_SLVERR, DENY_RDATA),
             ("token_word", token, OKAY, token_value),
         )
         # In RMA_CHIPLET the no-inject responses are the positive probe of the SLVERR below.
@@ -976,7 +1175,7 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
                 continue
             self.chk.ok(
                 "JTAG-SIGINT",
-                ctl_ok and err == 1 and resp == want and (want_data is None or data == want_data),
+                ctl_ok and err == 1 and resp == want and data == want_data,
                 n=f"0x{n:x}",
                 filter_err=err,
                 tgt=tgt,
@@ -985,14 +1184,17 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
                 resp=resp,
                 addr=f"0x{addr:08x}",
                 data=f"0x{data:08x}",
+                exp_data=f"0x{want_data:08x}",
             )
 
         close_graded_window(self.logger)
+        filter_st["stop"] = True
         self._set_pin(dut, "jtag_filter_lc_sigint_inject_i", 0)
         released = await wait_bit(self, "jtag_filter_lc_sigint_err_probe_o", 0, SIGINT_BOUND)
         self.chk.info(
             "JTAG-SIGINT-RELEASE", release_clks=released if released is not None else "none"
         )
+        await self._filter_grade(filter_st, filter_task)
         await self._cold_reset()
 
     # -- scenario ------------------------------------------------------------

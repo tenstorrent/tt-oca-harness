@@ -3,12 +3,11 @@
 """A Key Manager store or load on an isolated key path ends with SLVERR; the KM reset waits for all six paths.
 
 no_cpu host-AXI test with a KM-CPU firmware image
-(``+km_rom_hex=km_rom_iso.parhex``). Every other isolation check in this
-package drives the SEP host port, so it reaches the ``host_*`` AXI-Lite paths
-and never the ``km_*`` ones -- the Key Manager masters those, so only code
-running on the KM CPU can present a transaction to them.
+(``+km_rom_hex=km_rom_iso.parhex``). The SEP host port reaches the
+``host_*`` AXI-Lite paths and never the ``km_*`` ones: the Key Manager masters
+those, so only code running on the KM CPU can present a transaction to them.
 
-Contract (hw/sys/sep/doc/crypto.adoc:94-95, hw/sys/sep/doc/reset_controller.adoc):
+Contract (hw/sys/sep/doc/crypto.adoc:96-97, hw/sys/sep/doc/reset_controller.adoc):
 
   * :142-144 new transactions on an isolated path complete with SLVERR and
     read data 0x1501A7ED in each 32-bit word;
@@ -25,7 +24,9 @@ and, per destination (AES, KMAC, OTBN, HMAC, ABR key aperture), runs these legs.
 Every store goes to KEY_SHARE0 word 0 and every graded load to KEY_CTRL, which
 is sw = rw (``<dest>_wrapper_key.rdl``). No TT text states the
 response of a read of a write-only KEY_SHARE word, so the live leg also loads
-KEY_SHARE0 word 0 and logs its response and data (``OBS-KM-KEYSHARE-RD``):
+KEY_SHARE0 word 0 and logs its response (``OBS-KM-KEYSHARE-RD``) and its data
+(``INFO-KM-KEYSHARE-RD``; CHK-BANK-SHARES of ``sep_km_key_bank_register_rand_test``
+grades that the share words read 0 after non-zero writes):
 
   * CHK-KM-LOAD-LIVE-<DEST>   engine released: a load gets one R handshake on
                               the key isolate stage, OKAY, path not isolated,
@@ -54,6 +55,10 @@ KEY_SHARE0 word 0 and logs its response and data (``OBS-KM-KEYSHARE-RD``):
                               instance and starts only after the first passed.
   * CHK-KM-ISO-REOPEN-<DEST>  engine released again: as the live leg.
 
+  * CTRL-KM-ISO-ENGINE-RST-<DEST>  the engine is in reset for the isolated legs:
+                              its gated reset reads 0 after the key path reports
+                              isolated (:146), and 0 again after the isolated load.
+
 Every leg first requires both error bits clear after the ROM's W1C, so the
 bits a leg reports belong to that leg's store. The live and reopen legs are
 the controls that make the isolated leg discriminating: same instruction, same
@@ -64,11 +69,19 @@ Last leg, CHK-KM-RST-ORDER: with every engine released and the ROM parked on a
 jump loop, the host writes the Key Manager SW_RESET_N bit to 0. The KM gated
 reset must fall, and on the clock it falls the isolate-complete vector of the
 six Key Manager paths must be all ones. The request vector of those six paths
-must have risen (the request reached the sequencer).
+must read 0 before the write and must have reached all ones (the request reached
+the sequencer).
 
-Drain legs (shard 2, ``+sep_shard=2``; env/sep_shard.py). Per destination, in
-the seeded order, the ROM runs its load loop on that destination's KEY_CTRL,
-so a load to that key path is in flight on most clocks, and the host writes the
+The leaf needs ``+sep_shard``. Without it the drain legs follow the destination legs
+with no Key Manager reset between them, so the boot marker that the drain legs wait
+for is gone and the leaf fails.
+
+Drain legs (shard 2, ``+sep_shard=2``; env/sep_shard.py). The destinations are
+the five key paths in the seeded order and the eFuse path (EFUSE) at a seeded
+place among them. Per destination, the ROM runs its load loop on that key
+path's KEY_CTRL, or on EFUSE_READ_ADDR for the eFuse path (sw = rw,
+efuse_interface_ctrl.rdl), so a load on that path is in flight on most clocks,
+and the host writes the
 Key Manager SW_RESET_N bit to 0. The contract is reset_controller.adoc:139-146:
 each isolate unit drains its accepted transactions, then reports isolated, and
 the domain's reset asserts once all of its paths report isolated.
@@ -83,28 +96,44 @@ the domain's reset asserts once all of its paths report isolated.
                                 load is in flight. Each attempt then times the
                                 write from that latency and the loop period and
                                 AR-to-R window measured on the running loop,
-                                with a seeded phase inside the window, and
-                                retries a miss (no load in flight at the
-                                request) up to four times. A miss on every
-                                attempt fails here, as stimulus.
+                                with a seeded phase inside the window. It also
+                                requires clocks on which the other five paths
+                                report isolated and this one does not: at least
+                                two on the eFuse path; on a key path at least
+                                one, and at least two when the window is wider
+                                than two clocks. A miss retries, up to four
+                                attempts. A miss on every attempt fails here
+                                as CTRL-MISSING, as stimulus.
   * CHK-KM-ISO-DRAIN-<DEST>     that load ends with exactly one R handshake,
                                 OKAY, while the stage still reports not
                                 isolated; the stage reports isolated only after
                                 it. The R handshakes on the stage are counted
                                 from that AR up to the next AR on the stage, or
-                                up to the KM gated reset fall (``r_count``).
+                                up to the KM gated reset fall (``r_count``). An R
+                                handshake while the stage reports isolated ends
+                                a new load, so it must be SLVERR; the line
+                                prints how many there were, which may be 0.
   * INFO-KM-ISO-DRAIN-ORDER-<DEST>  the clocks at which the other five Key
                                 Manager paths reported isolated, relative to
                                 the drained stage. The spec states no order of
                                 the isolated reports across the domain's paths,
-                                so this is logged, not graded.
+                                so no CHK grades it; the reach condition above
+                                needs the other five first.
   * CHK-KM-RST-ORDER-DRAIN-<DEST>  the Key Manager gated reset falls after that
                                 R handshake, with all six paths isolated, and
-                                the request reached all six.
+                                the request reached all six. A reset that ignores
+                                the state of one path alone is detected on the
+                                eFuse path only: a key path is the only open path
+                                for one clock.
+
+Both drain checks grade every attempt that has a load in flight at the request,
+the retried ones included. On an attempt with no load in flight there is no
+drained load to grade, so they grade the rest: the SLVERR of each R handshake
+on the isolated stage, and all six paths requested and isolated when the reset
+falls.
 
 After each leg the host releases the Key Manager and waits for the ROM's boot
-marker. Later loads on the isolated stage are logged (INFO-KM-DRAIN-TERM); the
-SLVERR termination of a new transaction is graded by CHK-KM-ISO-LOAD.
+marker. INFO-KM-DRAIN-TERM lists the later R handshakes on the stage.
 
 Negative control ``+sep_neg_km_drain``: the host writes SW_RESET_N on the AXI
 master itself, so the write-to-request latency is fixed, and the parked
@@ -142,12 +171,14 @@ from seq_lib.sep_crypto_reset_iso_seq import (
 from seq_lib.sep_km_iso_rom import (
     BOOT_MARK,
     DESTS,
+    EFUSE_PATH,
     LOOP_MARK,
     LOOP_SEL,
     PARK_MARK,
     PARK_WORD,
     STORE_MARK,
     KmDest,
+    KmLoadPath,
     await_iso_word,
     post_iso_word,
 )
@@ -183,6 +214,7 @@ _NEG_DRAIN_MAX_ATTEMPTS = 32
 KM_DOMAIN_PATHS = ("km_otbn", "km_aes", "km_hmac", "km_kmac", "km_abr", "km_efuse")
 KM_DOMAIN_MASK = sum(1 << ISO_BENCH.index(p) for p in KM_DOMAIN_PATHS)
 KM_STAGES = tuple(ISO_BENCH.index(p) for p in KM_DOMAIN_PATHS)
+_DRAIN_NAMES = ("AES", "KMAC", "OTBN", "HMAC", "ABR", "EFUSE")
 
 
 def _resp_name(code: int) -> str:
@@ -246,8 +278,9 @@ class _DrainTrace:
 
     Records the AR and R handshakes of ``stage`` and, for the six Key Manager
     paths, the first clock each request and isolate-complete bit reads 1, the
-    clock the Key Manager gated reset falls, and the isolate-complete vector on
-    that clock.
+    clock the Key Manager gated reset falls, the isolate-complete vector on
+    that clock, and the number of clocks after the request on which ``stage``
+    is the only path not isolated.
     """
 
     def __init__(self, test: sep_base_test, stage: int) -> None:
@@ -260,6 +293,7 @@ class _DrainTrace:
         self.req_rise: int | None = None
         self.req_seen = 0
         self.iso_rise: dict[int, int] = {}
+        self.only_open = 0
         self.fall: int | None = None
         self.iso_at_fall: int | None = None
         self.xz = 0
@@ -294,19 +328,22 @@ class _DrainTrace:
             for s in KM_STAGES:
                 if (iso >> s) & 1 and s not in self.iso_rise:
                     self.iso_rise[s] = self.cycle
+            if self.req_rise is not None and iso == KM_DOMAIN_MASK & ~(1 << st):
+                self.only_open += 1
             if rst == 0 and self.fall is None:
                 self.fall = self.cycle
                 self.iso_at_fall = iso
 
-    def candidate(self) -> tuple[int, tuple[int, int, int]] | None:
-        """The last load accepted (AR) before the request, and its R handshake."""
+    def candidate(self) -> tuple[int, tuple[int | None, int | None, int | None]] | None:
+        """The last load accepted (AR) before the request, and its R handshake
+        (three None when the trace ends with no R)."""
         if self.req_rise is None:
             return None
         before = [c for c in self.ar if c < self.req_rise]
         if not before:
             return None
         after = [e for e in self.r if e[0] > before[-1]]
-        return (before[-1], after[0]) if after else None
+        return before[-1], after[0] if after else (None, None, None)
 
     def r_count(self) -> int:
         """R handshakes on the stage after the candidate AR, up to and including
@@ -319,10 +356,19 @@ class _DrainTrace:
         end = next((c for c in self.ar if c > ar), self.fall)
         return sum(1 for c, _, _ in self.r if c > ar and (end is None or c <= end))
 
+    def bad_term(self) -> list[tuple[int, str]]:
+        """R handshakes other than SLVERR while the stage reports isolated
+        (reset_controller.adoc:142-144)."""
+        return [(c, _resp_name(resp)) for c, resp, iso in self.r if iso and resp != RESP_SLVERR]
+
+    def isolated_r_count(self) -> int:
+        """R handshakes on the stage while it reports isolated."""
+        return sum(1 for _, _, iso in self.r if iso)
+
     def drained(self) -> bool:
-        """The last load accepted before the request had its R handshake after it."""
+        """The last load accepted before the request had no R handshake up to it."""
         cand = self.candidate()
-        return cand is not None and cand[1][0] > self.req_rise
+        return cand is not None and (cand[1][0] is None or cand[1][0] > self.req_rise)
 
 
 @pyuvm.test()
@@ -359,14 +405,12 @@ class sep_km_isolate_termination_test(sep_base_test):
     )
     drain_evidence = tuple(
         f"{chk}-{name}"
-        for name in ("AES", "KMAC", "OTBN", "HMAC", "ABR")
+        for name in _DRAIN_NAMES
         for chk in ("CHK-KM-ISO-DRAIN", "CHK-KM-RST-ORDER-DRAIN")
     )
     # The evidence summary counts CHK records only, so the drain legs check
     # these stimulus controls themselves after the last destination.
-    drain_stim_evidence = tuple(
-        f"CTRL-KM-DRAIN-STIM-{name}" for name in ("AES", "KMAC", "OTBN", "HMAC", "ABR")
-    )
+    drain_stim_evidence = tuple(f"CTRL-KM-DRAIN-STIM-{name}" for name in _DRAIN_NAMES)
 
     def _grade(self, ok: bool, chk: str, detail: str) -> None:
         """Log one PASS/FAIL line; on FAIL log it, close the graded window, then raise."""
@@ -428,7 +472,7 @@ class sep_km_isolate_termination_test(sep_base_test):
 
         Returns (pre bits, post bits, B events of a store or R events of a load
         on the stage, isolated-0 clocks on the stage, unknown-tap clocks) for
-        this leg only. A load also sets ``self.load_data``.
+        this leg only.
         """
         self.leg_no = (self.leg_no + 1) & 0xFF
         _, n0, low0, xz0, r0 = self.tap.mark()
@@ -439,9 +483,6 @@ class sep_km_isolate_termination_test(sep_base_test):
         _, n1, low1, xz1, r1 = self.tap.mark()
         src = self.tap.r_events[r0:r1] if load else self.tap.b_events[n0:n1]
         events = [e for e in src if e[1] == dest.stage]
-        if load:
-            self.load_data = self.rd(cocotb.top.km_sram_probe_o, _LOAD_MASK, allow_unknown=True)
-            self.load_data >>= 32
         pre = (word >> 8) & 0xFF
         post = word & 0xFF
         self.logger.info(
@@ -457,9 +498,11 @@ class sep_km_isolate_termination_test(sep_base_test):
         )
         return pre, post, events, low1[dest.stage] - low0[dest.stage], xz1 - xz0
 
-    def _grade_open(self, chk: str, dest: KmDest, leg, data: int | None = None) -> None:
+    def _grade_open(
+        self, chk: str, dest: KmDest, leg, engine_rst: int, data: int | None = None
+    ) -> None:
         """One handshake (B of a store, R of a load), OKAY, stage not isolated;
-        IRQ_STATUS error bits 0."""
+        IRQ_STATUS error bits 0. ``engine_rst``: the engine reset read before the legs."""
         pre, post, events, _, xz = leg
         hs = "b_hs" if data is None else "r_hs"
         resp = [(_resp_name(r), i) for _, _, r, i in events]
@@ -478,7 +521,7 @@ class sep_km_isolate_termination_test(sep_base_test):
             f"addr=0x{dest.key_addr if data is None else dest.load_addr:08x} stage={dest.stage} "
             f"pre=0x{pre:02x} post=0x{post:02x} "
             f"(want 0x00, 0x00) {hs}={len(events)} (want 1) resp,iso={resp} "
-            f"(want [('OKAY', 0)]) unknown_clocks={xz}"
+            f"(want [('OKAY', 0)]) unknown_clocks={xz} engine_rst_n={engine_rst}"
             + ("" if data is None else f" data=0x{data:08x} (want 0x{dest.load_reset:08x})"),
         )
 
@@ -522,13 +565,15 @@ class sep_km_isolate_termination_test(sep_base_test):
         dut = cocotb.top
         gated = getattr(dut, dest.gated_rst_port)
         km_iso = getattr(dut, dest.km_iso_port)
-        assert self.rd(gated) == 1 and self.rd(km_iso) == 0, (
-            f"{dest.name}: engine reset {self.rd(gated)} / km path isolated {self.rd(km_iso)} "
+        engine_rst = self.rd(gated)
+        assert engine_rst == 1 and self.rd(km_iso) == 0, (
+            f"CHK-KM-PATH-LIVE-{dest.name.upper()} FAIL (precondition): "
+            f"engine reset {engine_rst} / km path isolated {self.rd(km_iso)} "
             "before the live leg, want released (1) and open (0)"
         )
 
         live = await self._store_leg(dest, "live")
-        self._grade_open("CHK-KM-PATH-LIVE", dest, live)
+        self._grade_open("CHK-KM-PATH-LIVE", dest, live, engine_rst)
         store_word1 = self.rd_known(dut.km_sram_probe_o, _LOAD_MASK) >> 32
         live_load = await self._store_leg(dest, "live_load", load=True)
         # The live load grades its data, so an unknown loaded word fails it.
@@ -539,13 +584,21 @@ class sep_km_isolate_termination_test(sep_base_test):
             f"KM SRAM word1=0x{store_word1:08x} after the live store leg "
             f"(want 0x{STORE_MARK:08x}), 0x{data:08x} after the live load",
         )
-        self._grade_open("CHK-KM-LOAD-LIVE", dest, live_load, data=data)
+        self._grade_open("CHK-KM-LOAD-LIVE", dest, live_load, engine_rst, data=data)
         pre, post, events, _, xz = await self._store_leg(
             dest, "live_share_load", load=True, addr=dest.key_addr
         )
+        share = self.rd_known(dut.km_sram_probe_o, _LOAD_MASK) >> 32
+        self.logger.info(
+            "INFO-KM-KEYSHARE-RD dest=%s addr=0x%08x data=0x%08x chk=CHK-BANK-SHARES",
+            dest.name,
+            dest.key_addr,
+            share,
+        )
         self.logger.info(
             "OBS-KM-KEYSHARE-RD dest=%s addr=0x%08x resp,iso=%s r_hs=%d pre=0x%02x post=0x%02x "
-            "unknown_clocks=%d data=0x%08x",
+            "unknown_clocks=%d; question: which response does a read of a write-only KEY_SHARE "
+            "word return?",
             dest.name,
             dest.key_addr,
             [(_resp_name(r), i) for _, _, r, i in events],
@@ -553,7 +606,6 @@ class sep_km_isolate_termination_test(sep_base_test):
             pre,
             post,
             xz,
-            self.load_data,
         )
 
         # Park, then wait for the key path to report isolated before the store,
@@ -565,6 +617,19 @@ class sep_km_isolate_termination_test(sep_base_test):
             dest.name,
             waited,
         )
+        # The host path isolates too, so the engine reset can fall after km_iso rises.
+        engine_chk = f"CTRL-KM-ISO-ENGINE-RST-{dest.name.upper()}"
+        for rst_wait in range(_MAX_ISO_CYCLES + 1):
+            if self.rd(gated) == 0:
+                break
+            await ClockCycles(dut.clk_i, 1)
+        else:
+            self._grade(
+                False,
+                engine_chk,
+                f"{dest.gated_rst_port} did not read 0 within {_MAX_ISO_CYCLES} clocks after "
+                "the KM path isolated",
+            )
 
         # First isolated store: graded with the window closed.
         self._grade_iso(dest, await self._store_leg(dest, "isolated"), AXI_SLVERR)
@@ -584,12 +649,20 @@ class sep_km_isolate_termination_test(sep_base_test):
             hs="r_hs",
             data=self.rd_known(dut.km_sram_probe_o, _LOAD_MASK) >> 32,
         )
+        rst_after = self.rd(gated)
+        self._grade(
+            rst_after == 0,
+            engine_chk,
+            f"{dest.gated_rst_port}=0 {rst_wait} clocks after the KM path isolated, "
+            f"{rst_after} after the isolated load (want 0, 0)",
+        )
 
         await self._set_reset(dest.rst_bit, held=False, tag=f"{dest.name}_release")
         await self._await_bit(gated, 1, f"{dest.name} engine reset released")
+        engine_rst = self.rd(gated)
         await self._await_bit(km_iso, 0, f"{dest.name} km path reopened")
         reopen = await self._store_leg(dest, "reopen")
-        self._grade_open("CHK-KM-ISO-REOPEN", dest, reopen)
+        self._grade_open("CHK-KM-ISO-REOPEN", dest, reopen, engine_rst)
 
     async def _km_reset_leg(self) -> None:
         """CHK-KM-RST-ORDER: the KM gated reset falls only with all six KM paths isolated."""
@@ -604,9 +677,11 @@ class sep_km_isolate_termination_test(sep_base_test):
         engines = {d.name: self.rd(getattr(dut, d.gated_rst_port)) for d in DESTS}
         km_rst0 = self.rd(dut.km_gated_rst_n_probe_o)
         iso0 = self.rd(dut.crypto_isolated_probe_o) & KM_DOMAIN_MASK
-        assert km_rst0 == 1 and iso0 == 0 and all(engines.values()), (
+        req0 = self.rd(dut.crypto_isolate_req_probe_o) & KM_DOMAIN_MASK
+        assert km_rst0 == 1 and iso0 == 0 and req0 == 0 and all(engines.values()), (
             f"CHK-KM-RST-ORDER FAIL (precondition): km_gated_rst_n={km_rst0} "
-            f"KM paths isolated=0x{iso0:04x} engines released={engines}"
+            f"KM paths isolated=0x{iso0:04x} KM isolate requests=0x{req0:04x} (want 0) "
+            f"engines released={engines}"
         )
 
         trace: dict[str, int | None] = {"fall": None, "iso_at_fall": None, "req_seen": 0}
@@ -653,7 +728,9 @@ class sep_km_isolate_termination_test(sep_base_test):
             f"km_gated_rst_n fell at clock {trace['fall']} with KM paths isolated="
             f"0x{trace['iso_at_fall']:04x} (want 0x{KM_DOMAIN_MASK:04x}, stages "
             f"{', '.join(KM_DOMAIN_PATHS)}); all six isolated from clock "
-            f"{trace['all_isolated']}; KM isolate requests seen=0x{trace['req_seen']:04x} "
+            f"{trace['all_isolated']}; before the write KM paths isolated=0x{iso0:04x} "
+            f"(want 0x0000), engine resets={engines} (want 1), KM isolate requests=0x{req0:04x} "
+            f"(want 0x0000), seen after it=0x{trace['req_seen']:04x} "
             f"(want 0x{KM_DOMAIN_MASK:04x})",
         )
         close_graded_window(self.logger)
@@ -747,7 +824,7 @@ class sep_km_isolate_termination_test(sep_base_test):
         return lat
 
     async def _drain_attempt(
-        self, dest: KmDest, attempt: int, rng: SepSeededRng, lat: int, neg: bool
+        self, dest: KmLoadPath, attempt: int, rng: SepSeededRng, lat: int, neg: bool
     ) -> tuple[_DrainTrace, int, int, int, int, int]:
         """One Key Manager reset with the ROM in its load loop on ``dest``.
 
@@ -799,8 +876,9 @@ class sep_km_isolate_termination_test(sep_base_test):
             phase = (attempt - 1) % period
             target = ars[-1] + window + 1 + phase
         else:
-            # Aim the request at an AR handshake + 1 + phase, inside the window.
-            phase = rng.randrange(max(1, window - 1))
+            # Aim the request at an AR handshake + 1 + phase, inside the window
+            # and, where the window allows it, two clocks or more before the R.
+            phase = rng.randrange(max(1, window - 2))
             target = ars[-1] + 1 + phase
         while target - lat <= trace.cycle + 2:
             target += period
@@ -810,7 +888,7 @@ class sep_km_isolate_termination_test(sep_base_test):
         issued, measured = await self._drain_reset(trace, want, f"{dest.name}_drain{attempt}", neg)
         return trace, issued, phase, period, window, measured
 
-    async def _drain_legs(self, order: list[KmDest]) -> None:
+    async def _drain_legs(self, key_order: list[KmDest]) -> None:
         neg = _NEG_DRAIN in cocotb.plusargs
         if neg:
             self.logger.info(
@@ -820,6 +898,9 @@ class sep_km_isolate_termination_test(sep_base_test):
                 _NEG_DRAIN,
             )
         rng = SepSeededRng(self.random_seed() ^ _DRAIN_SALT)
+        order: list[KmLoadPath] = list(key_order)
+        order.insert(rng.randrange(len(order) + 1), EFUSE_PATH)
+        self.logger.info("INFO-KM-DRAIN-ORDER: order=%s", [d.name for d in order])
         lat = await self._drain_latency(neg)
         stim_passed: list[str] = []
         for dest in order:
@@ -836,9 +917,16 @@ class sep_km_isolate_termination_test(sep_base_test):
                 if neg and attempt == 1:
                     limit = min(period, _NEG_DRAIN_MAX_ATTEMPTS)
                 drained = trace.drained()
+                # The Key Manager reset falls one clock after the last path it
+                # waits for. A reset that does not wait for this path falls with
+                # it still open only when it is the only open path for two clocks.
+                # A key path with a two-clock AR-to-R window leaves one. The eFuse
+                # path always needs two: its leg is the one that detects such a reset.
+                want_open = 2 if dest == EFUSE_PATH or window > 2 else 1
                 self.logger.info(
                     "INFO-KM-DRAIN-ATTEMPT: dest=%s attempt=%d write_clock=%d phase=%d "
-                    "period=%d window=%d latency=%d req_rise=%s load=%s drained=%s",
+                    "period=%d window=%d latency=%d req_rise=%s load=%s drained=%s "
+                    "only_open_clocks=%d (want >= %d)",
                     dest.name,
                     attempt,
                     issued,
@@ -849,8 +937,17 @@ class sep_km_isolate_termination_test(sep_base_test):
                     trace.req_rise,
                     trace.candidate(),
                     drained,
+                    trace.only_open,
+                    want_open,
                 )
-                landed = trace.candidate() is not None and not drained if neg else drained
+                if neg:
+                    landed = trace.candidate() is not None and not drained
+                else:
+                    if drained:
+                        self._grade_drain(dest, trace)
+                    else:
+                        self._grade_undrained(name, attempt, trace)
+                    landed = drained and trace.only_open >= want_open
                 if landed:
                     break
             cand = trace.candidate()
@@ -858,7 +955,8 @@ class sep_km_isolate_termination_test(sep_base_test):
                 f"attempt {attempt} phase={phase} period={period} window={window} "
                 f"latency={lat}: last AR before the isolate request at clock "
                 f"{cand[0] if cand else None}, request at clock {trace.req_rise}, its R at "
-                f"clock {cand[1][0] if cand else None}"
+                f"clock {cand[1][0] if cand else None}; clocks as the only KM path not isolated="
+                f"{trace.only_open} (want >= {want_open})"
             )
             if neg and not landed:
                 self.logger.error(
@@ -871,16 +969,17 @@ class sep_km_isolate_termination_test(sep_base_test):
                 raise AssertionError(f"CTRL-MISSING KM-DRAIN-NEG-{name}: {stim}")
             if neg:
                 self.logger.info("INFO-NEG-CONTROL dest=%s: %s", dest.name, stim)
+                self._grade_drain(dest, trace)
             else:
                 self._grade(
-                    drained,
+                    landed,
                     f"CTRL-KM-DRAIN-STIM-{name}",
                     stim
-                    if drained
-                    else f"STIM drain state not reached after {_DRAIN_ATTEMPTS} attempts: {stim}",
+                    if landed
+                    else f"CTRL-MISSING drain state not reached after {_DRAIN_ATTEMPTS} "
+                    f"attempts: {stim}",
                 )
                 stim_passed.append(f"CTRL-KM-DRAIN-STIM-{name}")
-            self._grade_drain(dest, trace)
         if neg:
             return
         missing = [c for c in self.drain_stim_evidence if c not in stim_passed]
@@ -890,7 +989,25 @@ class sep_km_isolate_termination_test(sep_base_test):
             f"stimulus controls graded PASS={stim_passed} missing={missing} (want none)",
         )
 
-    def _grade_drain(self, dest: KmDest, trace: _DrainTrace) -> None:
+    def _grade_undrained(self, name: str, attempt: int, trace: _DrainTrace) -> None:
+        """Both drain checks on an attempt with no load open at the request."""
+        self._grade(
+            trace.xz == 0 and not trace.bad_term(),
+            f"CHK-KM-ISO-DRAIN-{name}",
+            f"attempt {attempt}, no load open at the request: {trace.isolated_r_count()} R "
+            f"handshakes while isolated, not SLVERR={trace.bad_term()} (want none); "
+            f"unknown_clocks={trace.xz}",
+        )
+        at_fall = "none" if trace.iso_at_fall is None else f"0x{trace.iso_at_fall:04x}"
+        self._grade(
+            trace.iso_at_fall == KM_DOMAIN_MASK and trace.req_seen == KM_DOMAIN_MASK,
+            f"CHK-KM-RST-ORDER-DRAIN-{name}",
+            f"attempt {attempt}, no load open at the request: km_gated_rst_n fell at clock "
+            f"{trace.fall} with KM paths isolated={at_fall} (want 0x{KM_DOMAIN_MASK:04x}); "
+            f"KM isolate requests seen=0x{trace.req_seen:04x} (want 0x{KM_DOMAIN_MASK:04x})",
+        )
+
+    def _grade_drain(self, dest: KmLoadPath, trace: _DrainTrace) -> None:
         """Grade both drain checks on the last load accepted before the request.
 
         Both lines are logged before a failure ends the leaf.
@@ -903,7 +1020,7 @@ class sep_km_isolate_termination_test(sep_base_test):
         x_rise = trace.iso_rise.get(st)
         r_count = trace.r_count()
         others = {p: trace.iso_rise.get(s) for p, s in zip(KM_DOMAIN_PATHS, KM_STAGES) if s != st}
-        open_load = cand is not None and req is not None and r_cyc > req
+        open_load = trace.drained()
         last = x_rise is not None and all(c is not None and c < x_rise for c in others.values())
         ok_drain = (
             open_load
@@ -911,10 +1028,13 @@ class sep_km_isolate_termination_test(sep_base_test):
             and r_count == 1
             and rresp == RESP_OKAY
             and r_iso == 0
+            and x_rise is not None
             and x_rise > r_cyc
+            and not trace.bad_term()
         )
         ok_order = (
             open_load
+            and r_cyc is not None
             and trace.fall > r_cyc
             and trace.iso_at_fall == KM_DOMAIN_MASK
             and trace.req_seen == KM_DOMAIN_MASK
@@ -927,7 +1047,8 @@ class sep_km_isolate_termination_test(sep_base_test):
                 f"its R at clock {r_cyc} (want > {req}) resp="
                 f"{None if rresp is None else _resp_name(rresp)} (want OKAY) isolated={r_iso} "
                 f"(want 0); r_count={r_count} (want 1); stage isolated at clock {x_rise} "
-                f"(want > {r_cyc}); "
+                f"(want > {r_cyc}); {trace.isolated_r_count()} R handshakes while isolated, not "
+                f"SLVERR={trace.bad_term()} (want none); "
                 f"open_at_request={open_load}; unknown_clocks={trace.xz}",
             ),
             (
@@ -946,7 +1067,8 @@ class sep_km_isolate_termination_test(sep_base_test):
                 self.logger.error("%s FAIL: %s", chk, detail)
         # reset_controller.adoc:139-146 states no request timing across the
         # domain's paths and no time by which an idle path reports isolated, so
-        # the order of the isolated reports is observed, not graded.
+        # the order of the isolated reports is a reach condition of the
+        # stimulus (CTRL-KM-DRAIN-STIM), not a graded design rule.
         self.logger.info(
             "INFO-KM-ISO-DRAIN-ORDER-%s: stage %d isolated at clock %s chk=CHK-KM-ISO-DRAIN-%s; "
             "other KM paths isolated at %s; isolated_last=%s; the spec states no order of the "
