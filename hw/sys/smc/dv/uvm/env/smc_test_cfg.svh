@@ -33,7 +33,13 @@ class smc_test_cfg extends ocah_test_cfg;
   // Scenario-specific passive phase monitor, disabled for other leaves.
   bit enable_sep_in_reset_monitor;
 
+  // UART log cell selection and response hold in peripheral-clock cycles.
+  int unsigned uart_log_cg_last_cell;  // +SMC_UART_LOG_CG_LAST_CELL
+  int unsigned uart_log_cg_hold_periph_cycles;  // +SMC_UART_LOG_CG_HOLD_PERIPH_CYCLES
+
   // --- negative-validation switches (must FAIL the run when set) ---------
+  bit uart_log_cg_sequence_negative;  // +SMC_UART_LOG_CG_SEQUENCE_NEGATIVE
+  bit uart_log_stream_scoreboard_negative;  // +SMC_UART_LOG_STREAM_SCOREBOARD_NEGATIVE
   bit csr_scoreboard_negative;   // +SMC_CSR_SCOREBOARD_NEGATIVE
   bit default_reg_scoreboard_negative;  // +SMC_DEFAULT_REG_SCOREBOARD_NEGATIVE
   bit lock_scoreboard_negative;  // +SMC_LOCK_SCOREBOARD_NEGATIVE
@@ -65,6 +71,12 @@ class smc_test_cfg extends ocah_test_cfg;
   // sys period from the plusarg pll_wrap itself reads.
   function void read_knobs();
     void'($value$plusargs("pll_sys_period_ns=%f", smc_clk_period_ns));
+    uart_log_cg_sequence_negative = ocah_knobs::is_set("SMC_UART_LOG_CG_SEQUENCE_NEGATIVE");
+    uart_log_stream_scoreboard_negative =
+        ocah_knobs::is_set("SMC_UART_LOG_STREAM_SCOREBOARD_NEGATIVE");
+    uart_log_cg_last_cell = ocah_knobs::get_int("SMC_UART_LOG_CG_LAST_CELL", 4);
+    uart_log_cg_hold_periph_cycles =
+        ocah_knobs::get_int("SMC_UART_LOG_CG_HOLD_PERIPH_CYCLES", 32);
     csr_scoreboard_negative = ocah_knobs::is_set("SMC_CSR_SCOREBOARD_NEGATIVE");
     default_reg_scoreboard_negative =
             ocah_knobs::is_set("SMC_DEFAULT_REG_SCOREBOARD_NEGATIVE");

@@ -25,6 +25,8 @@
 //     stale response VALID across a reset epoch; it drives nothing;
 //   * a required-only passive SYS_OUT env, smc_zeroer_range_ref_model,
 //     smc_zeroer_burst_observer and smc_zeroer_range_sample transactions;
+//   * the required-only smc_uart_log_ref_model and smc_uart_log_observer,
+//     pairing declared payloads with UART RBR reads and tracking SYS_OUT reads;
 //   * one reference model per scoreboard feature on the SEP_IN stream
 //     (smc_scratch_csr_ref_model, smc_default_reg_ref_model,
 //     smc_lock_csr_ref_model, smc_mutex_sema_ref_model,
@@ -72,6 +74,9 @@ class smc_env extends ocah_env;
   smc_scoreboard            m_scoreboard;
   smc_sep_in_history m_sep_in_history;
   smc_virtual_sequencer     m_vseqr;
+
+  smc_uart_log_ref_model m_uart_log_ref_model;
+  smc_uart_log_observer m_uart_log_observer;
 
   function new(string name = "smc_env", uvm_component parent = null);
     super.new(name, parent);
@@ -129,11 +134,23 @@ class smc_env extends ocah_env;
     m_sep_in_history = smc_sep_in_history::type_id::create("m_sep_in_history", this);
 
     build_zeroer_range();
+    foreach (cfg.required_features[i]) begin
+      if (cfg.required_features[i] != SmcFeatureUartLogStream) continue;
+      m_uart_log_ref_model =
+          smc_uart_log_ref_model::type_id::create("m_uart_log_ref_model", this);
+      m_uart_log_observer = smc_uart_log_observer::type_id::create("m_uart_log_observer", this);
+      m_uart_log_observer.sys_out_vif = m_sys_out_slave_cfg.vif;
+    end
     m_vseqr = smc_virtual_sequencer::type_id::create("m_vseqr", this);
   endfunction
 
   function void connect_phase(uvm_phase phase);
     super.connect_phase(phase);
+    if (m_uart_log_ref_model != null) begin
+      m_sep_in_axi_env.item_ap.connect(m_uart_log_observer.analysis_export);
+      m_uart_log_ref_model.expected_ap.connect(m_scoreboard.uart_log_expected_export);
+      m_uart_log_observer.observed_ap.connect(m_scoreboard.uart_log_observed_export);
+    end
     m_vseqr.m_sep_in_seqr       = m_sep_in_master_env.m_sequencer;
     m_vseqr.m_sys_out_slave_seq = m_sys_out_slave_agent.seq;
     if (m_zeroer_range_ref_model != null) begin

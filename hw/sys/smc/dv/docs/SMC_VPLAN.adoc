@@ -60627,6 +60627,95 @@ demand.
 
 '''''
 
+[[sec-smc_uart_log_engine_clock_gate_test]]
+====== `smc_uart_log_engine_clock_gate_test`
+
+*Source Module*: `smc_uart_log_engine_clock_gate_test` (SV-UVM)
+
+*BFM / Model*: SEP_IN shared initiator, SYS_OUT shared responder, required-only
+`uart_log_stream` expected payload and passive RBR observation.
+
+*Objective*: Check that log fetches complete without byte loss after software
+requests and clears UART clock gating, including a read response returned
+while the gate request is set.
+
+*Expectation Sources*: `log_engine.rdl` defines entry lengths, completion,
+CTRL.EN disable and pending-entry restart. `smc_base_config.rdl` defines
+CLOCK_GATE_CONTROL.uart_cg_en and SLVERR for the gated register window.
+The log-engine architecture defines slot layout and UART transfer order.
+The `uart_cg_en` description requires that the UART peripheral clock stops
+only after handed-off accesses complete and "no log-engine fetch is
+outstanding".
+
+*Test Coverage*: C0 rejects a UART CSR while gated and reads it after
+ungate. C1 holds and releases a source response without gating. C2 ungates
+before releasing the response. C4 returns it while the request remains
+set, ungates, and requires the complete payload and a subsequent fresh
+transfer. `+SMC_UART_LOG_CG_LAST_CELL=3` exercises CTRL.EN restart
+separately from C4; `+SMC_UART_LOG_CG_LAST_CELL=2` stops after C2;
+`+SMC_UART_LOG_CG_LAST_CELL=4` selects C4 and fresh recovery. The testlist
+entry requests two passes. Wrapper selection and payload follow the seed;
+two passes do not cover all four wrappers. Lengths are pinned to 8 and
+64 bytes on the first two passes, and a one-pass run covers only the first
+length.
+
+*Test Procedure*: Require every engine disabled with empty entries. Save
+UART, filter and gate state, configure loopback and read configuration back.
+Check gated and ungated CSR access. For each cell declare the source image,
+hold SYS_OUT responses, submit one entry and require its source AR accepted
+with R still pending and UART receive data absent. Apply the cell's gate
+ordering, release the response and poll/drain RBR until the complete payload
+arrives and LOG_CTRL clears. Check line/error status and late-byte absence,
+then close the scoreboard sample. Restore configuration and read it back
+after successful cells.
+
+*Checkers*:
+
+[cols="1,2",options="header"]
+|===
+|Checker |Claim
+|`CHK-CSR-RESP` |Access guard outside sequence negative: ordinary CSR operations complete with OKAY
+|`CHK-MEM-RESP` |Access guard outside sequence negative: memory-width operations complete with OKAY
+|`CHK-FUSE-SENSE-DONE` |TB prerequisite outside sequence negative: fuse sensing completes within the bench bound
+|`CHK-ULOG-CG-SETUP` |Configuration and TB prerequisites outside sequence negative: handles, readbacks and baseline are valid; failure terminates
+|`CHK-ULOG-CG-PHASE` |Source AR accepted, R held, no UART byte and no unrelated SYS_OUT AR; failure terminates
+|`CHK-ULOG-CG-ACCESS` |Gated UART CSR returns SLVERR and signature; ungated CSR is readable
+|`CHK-ULOG-CG-DONE` |The named cell completes exactly its entry length and LOG_CTRL clears within a bench bound
+|`CHK-ULOG-CG-ENABLE` |C3 disable retains the pending entry length
+|`CHK-ULOG-CG-ERROR` |No observed UART line or log fetch/write error
+|`CHK-SB-UART-LOG-STREAM` |Declared payload and passive RBR sample pair with exact byte order/count and no error
+|`CHK-NONVAC` |TB accounting guard outside sequence negative: observed byte, source-read, comparison and SEP_IN transaction deltas are nonzero or exact as applicable
+|`CHK-ULOG-CG-RESTORE` |Cleanup guard outside sequence negative: filter, UART configuration and gate state have restore readback evidence
+|`CHK-ULOG-CG-PENDING` |TB lifetime guard outside sequence negative: the stream observer is not armed at check phase
+|===
+
+*Known Limitations*: C3 exercises restart independently and is selected with
+`+SMC_UART_LOG_CG_LAST_CELL=3`; it is not a default C4 requirement. A failing
+cell terminates the run, so subsequent cells and passes have no coverage.
+Internal loopback does not qualify pad timing. No frame is intentionally
+paused after transmission starts. SYS_OUT hold is global; background
+traffic invalidates the setup. No internal FSM/CDC/clock-stop signal is
+graded. C4 holds the response for 32 peripheral-clock cycles after requesting
+the gate. The specification keeps the clock running while a log fetch is
+outstanding; C4 grades the complete payload and LOG_CTRL returning to zero.
+Clock-stop timing is outside this scenario's checks.
+Observer arm/close/interface errors and sequence type errors are TB usage
+guards outside the negative controls. Bounds are bench limits. Direct
+invocation outside the testlist inherits the shared base's loop floor;
+the testlist explicitly requests two passes.
+
+*Pass Criteria*: Every enabled cell must complete with the declared payload,
+no scoreboard mismatch and no unpaired sample. On the default and C3 routes
+the sequence negative inverts every PHASE, ACCESS, DONE, ENABLE and ERROR
+verdict, including C4 and FRESH, without changing stimulus or wait
+conditions. Access guards, configuration prerequisites, accounting and
+cleanup checks retain their expectations. The stream negative corrupts one
+byte of the first declared payload and must cause a payload mismatch while
+sequence DUT verdicts retain their expectations. Both negative knobs together
+terminate at setup before a cell starts.
+
+'''''
+
 [[smc-deferred-disposition]]
 ==== SMC deferred and OUT disposition
 

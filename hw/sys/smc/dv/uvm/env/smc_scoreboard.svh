@@ -97,10 +97,17 @@
 `uvm_analysis_imp_decl(_smc_mailbox_fifo_observed)
 `uvm_analysis_imp_decl(_smc_mailbox_fifo_expected)
 
+`uvm_analysis_imp_decl(_smc_uart_log_expected)
+`uvm_analysis_imp_decl(_smc_uart_log_observed)
+
 class smc_scoreboard extends ocah_scoreboard;
   `uvm_component_utils(smc_scoreboard)
 
   smc_env_cfg cfg;
+  uvm_analysis_imp_smc_uart_log_expected #(smc_uart_log_sample, smc_scoreboard)
+      uart_log_expected_export;
+  uvm_analysis_imp_smc_uart_log_observed #(smc_uart_log_sample, smc_scoreboard)
+      uart_log_observed_export;
   uvm_analysis_imp_smc_zeroer_expected #(smc_zeroer_range_sample, smc_scoreboard)
       zeroer_expected_export;
   uvm_analysis_imp_smc_zeroer_observed #(smc_zeroer_range_sample, smc_scoreboard)
@@ -181,6 +188,9 @@ class smc_scoreboard extends ocah_scoreboard;
     mailbox_fifo_expected_export = new("mailbox_fifo_expected_export", this);
     add_feature(SmcFeatureMailboxFifo);
     add_feature(SmcFeatureZeroerRange);
+    add_feature(SmcFeatureUartLogStream);
+    uart_log_expected_export = new("uart_log_expected_export", this);
+    uart_log_observed_export = new("uart_log_observed_export", this);
     zeroer_expected_export = new("zeroer_expected_export", this);
     zeroer_observed_export = new("zeroer_observed_export", this);
     zeroer_declared_export = new("zeroer_declared_export", this);
@@ -528,11 +538,40 @@ class smc_scoreboard extends ocah_scoreboard;
         "mailbox=%0d inbound=%0b offset=0x%0h %s", mailbox, inbound, offset, direction_label));
   endfunction
 
+  function void write_smc_uart_log_expected(smc_uart_log_sample e);
+    push_expected(SmcFeatureUartLogStream, e, e.key);
+  endfunction
+  function void write_smc_uart_log_observed(smc_uart_log_sample o);
+    push_observed(SmcFeatureUartLogStream, o, o.key);
+  endfunction
+
   // The CSR features compare 32-bit register lanes within each 64-bit beat.
   // SPM and wide register-block features compare complete 64-bit beats.
   virtual function void compare_pair(string feature, uvm_object observed, uvm_object expected);
     ocah_axi_item obs, exp;
     bit [63:0] word_addr;
+    if (feature == SmcFeatureUartLogStream) begin
+      smc_uart_log_sample e, o;
+      bit passed;
+      int unsigned first_bad = 0;
+      if (!$cast(e, expected) || !$cast(o, observed)) begin
+        `uvm_fatal(get_type_name(), $sformatf("UART log pair type mismatch expected=%s observed=%s",
+                                              expected == null ? "null" : expected.get_type_name(),
+                                              observed == null ? "null" : observed.get_type_name()))
+      end
+      passed = e.key == o.key && e.bytes == o.bytes && !o.response_error && o.line_errors == 0;
+      while (first_bad < e.bytes.size() && first_bad < o.bytes.size() &&
+             e.bytes[first_bad] == o.bytes[first_bad])
+      first_bad++;
+      record_compare(feature, passed, e.convert2string(), o.convert2string(), $sformatf(
+                     "%s first_bad=%0d expected_byte=%h observed_byte=%h",
+                     o.key,
+                     first_bad,
+                     first_bad < e.bytes.size() ? e.bytes[first_bad] : 0,
+                     first_bad < o.bytes.size() ? o.bytes[first_bad] : 0
+                     ));
+      return;
+    end
     if (feature == SmcFeatureZeroerRange) begin
       compare_zeroer_pair(observed, expected);
       return;
