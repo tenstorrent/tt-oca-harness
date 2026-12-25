@@ -2337,8 +2337,8 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         if c["resp"] != rep.resp:
             return [
                 f"{tag} driven={_rname(c['codes'][0])} port={_rname(rep.resp)} "
-                f"init={_rname(c['resp'])}; smu-sep.adoc: the initiator receives the "
-                "endpoint code verbatim"
+                f"init={_rname(c['resp'])}; smu-sep.adoc, port_table.adoc: the "
+                "initiator receives the endpoint code"
             ]
         self.logger.info(
             "CHK-TRNG-REPLY PASS: %s driven=%s port=%s init=%s port_off=0x%03x issued_off=0x%03x "
