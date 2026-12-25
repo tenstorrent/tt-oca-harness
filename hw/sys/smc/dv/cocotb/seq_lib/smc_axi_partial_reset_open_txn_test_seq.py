@@ -704,7 +704,7 @@ class smc_axi_partial_reset_open_txn_test_seq(output_fabric_pass_all_cfg_seq):
             txn.edge = f"legB@{warm_ns}ns"
         cocotb.log.info(
             "OBS-G2-MISC-WARM-LEG: legB edge t=%d ns misc_warm_rst_n=%s tb_rst_warm_smc_clk_n=%s "
-            "(observation; open: whether the warm scratch leg follows the warm or primary reset)",
+            "(observation; clk_rst.adoc: the warm reset resets the warm scratch register)",
             warm_ns,
             _sample(dut.misc_warm_rst_n),
             _sample(dut.tb_rst_warm_smc_clk_n),

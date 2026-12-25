@@ -103,6 +103,7 @@ module smc_reset_fcov #(
 
   import smc_top_addrmap_pkg::SMC_TOP_SPM_MEMORY_BASE_ADDR;
   import smc_top_addrmap_pkg::SMC_TOP_SPM_MEMORY_SIZE;
+  import smc_top_addrmap_pkg::SMC_TOP_SMC_RESET_UNIT_SS_CONFIG_BASE_ADDR;
   import smc_top_addrmap_pkg::SMC_TOP_SMC_RESET_UNIT_SS_COLD_RESET_N_BASE_ADDR;
   import smc_top_addrmap_pkg::SMC_TOP_SMC_RESET_UNIT_ISOLATE_REQ_SMCEN_REG_BASE_ADDR;
   import smc_top_addrmap_pkg::SMC_TOP_SMC_RESET_UNIT_ISOLATE_REQ_FLR_COUNTER_VALUE_BASE_ADDR;
@@ -537,8 +538,7 @@ module smc_reset_fcov #(
   // at the OKAY read that completes the class, when every member of the class
   // has been read in the window and each read OKAY with the stated function of
   // the kind: the RDL reset value where the kind clears the class, the pattern
-  // last written over SEP_IN where it keeps it. The warm scratch cells are
-  // recorded: any OKAY read counts.
+  // last written over SEP_IN where it keeps it.
   localparam logic [55:0] AddrSsColdResetN = 56'(SMC_TOP_SMC_RESET_UNIT_SS_COLD_RESET_N_BASE_ADDR);
   localparam logic [55:0] AddrResetVector0 = 56'(SMC_TOP_SMC_CPU_CTRL_RESET_VECTOR_BASE_ADDR(0));
   localparam logic [55:0] AddrScratch0 = 56'(SMC_TOP_SMC_CPU_CTRL_SCRATCH_BASE_ADDR(0));
@@ -551,63 +551,65 @@ module smc_reset_fcov #(
       56'(SMC_TOP_SMC_MISC_WRAP_SCRATCH_COLD_WARM_SCRATCH_BASE_ADDR(
       0
   ));
+  localparam logic [55:0] AddrSsConfig = 56'(SMC_TOP_SMC_RESET_UNIT_SS_CONFIG_BASE_ADDR);
   // CPU_CTRL.RESET_VECTOR: a 56-bit field reset to 0xC004_0000 (cpu_ctrl.rdl;
   // CPU_CTRL__RESET_VECTOR__VECTOR_bm and _reset of the generated cpu_ctrl.h);
   // every other register here is a 32-bit field reset to 0.
   localparam logic [63:0] ResetVectorMask = 64'h00FF_FFFF_FFFF_FFFF;
   localparam logic [63:0] ResetVectorReset = 64'hC004_0000;
-  localparam int unsigned NumRegs = 7;
-  localparam logic [2:0] RegNone = 3'd7;
+  localparam int unsigned NumRegs = 8;
+  localparam logic [3:0] RegNone = 4'd15;
 
-  function automatic logic [2:0] reg_index(input logic [55:0] addr);
+  function automatic logic [3:0] reg_index(input logic [55:0] addr);
     case (addr)
-      AddrSsColdResetN: return 3'd0;
-      AddrResetVector0: return 3'd1;
-      AddrScratch0: return 3'd2;
-      AddrSmcen: return 3'd3;
-      AddrFlrDelay: return 3'd4;
-      AddrFlrHold: return 3'd5;
-      AddrScratchCw0: return 3'd6;
+      AddrSsColdResetN: return 4'd0;
+      AddrResetVector0: return 4'd1;
+      AddrScratch0: return 4'd2;
+      AddrSmcen: return 4'd3;
+      AddrFlrDelay: return 4'd4;
+      AddrFlrHold: return 4'd5;
+      AddrScratchCw0: return 4'd6;
+      AddrSsConfig: return 4'd7;
       default: return RegNone;
     endcase
   endfunction
 
-  function automatic logic [1:0] reg_class(input logic [2:0] idx);
-    if (idx <= 3'd2) return ClsPrimary;
-    if (idx <= 3'd5) return ClsColdOnly;
-    if (idx == 3'd6) return ClsWarmScratch;
+  function automatic logic [1:0] reg_class(input logic [3:0] idx);
+    if ((idx <= 4'd2) || (idx == 4'd7)) return ClsPrimary;
+    if (idx <= 4'd5) return ClsColdOnly;
+    if (idx == 4'd6) return ClsWarmScratch;
     return ClsNone;
   endfunction
 
   // The registers of a class, one bit per reg_index.
   function automatic logic [NumRegs-1:0] cls_members(input logic [1:0] cls);
     case (cls)
-      ClsPrimary: return 7'b000_0111;
-      ClsColdOnly: return 7'b011_1000;
-      ClsWarmScratch: return 7'b100_0000;
+      ClsPrimary: return 8'b1000_0111;
+      ClsColdOnly: return 8'b0011_1000;
+      ClsWarmScratch: return 8'b0100_0000;
       default: return '0;
     endcase
   endfunction
 
   // The field value of a beat: RESET_VECTOR is an 8-byte access, the others
   // are 4-byte accesses in the 32-bit lane the address selects.
-  function automatic logic [63:0] reg_value(input logic [2:0] idx, input logic [55:0] addr,
+  function automatic logic [63:0] reg_value(input logic [3:0] idx, input logic [55:0] addr,
                                             input logic [63:0] data);
-    if (idx == 3'd1) return data & ResetVectorMask;
+    if (idx == 4'd1) return data & ResetVectorMask;
     return {32'd0, (addr[2] ? data[63:32] : data[31:0])};
   endfunction
 
   logic [55:0] rb_addr_q, pat_addr_q;
   logic [63:0] pat_data_q;
   logic [63:0] pattern_q [NumRegs];
+  wire [3:0] pat_idx = reg_index(pat_addr_q);
   always_ff @(posedge clk_smc_i) begin
     if (!not_powered) begin
       if (sep_ar_acc) rb_addr_q <= sep_araddr_i;
       if (sep_aw_acc) pat_addr_q <= sep_awaddr_i;
       if (sep_w_last_acc) pat_data_q <= sep_wdata_i;
-      if (sep_b_acc && (sep_bresp_i === 2'b00) && (reg_index(pat_addr_q) != RegNone)) begin
-        pattern_q[reg_index(pat_addr_q)] <=
-            reg_value(reg_index(pat_addr_q), pat_addr_q, pat_data_q);
+      if (sep_b_acc && (sep_bresp_i === 2'b00) && (pat_idx != RegNone)) begin
+        pattern_q[pat_idx[2:0]] <= reg_value(pat_idx, pat_addr_q, pat_data_q);
       end
     end
   end
@@ -624,18 +626,20 @@ module smc_reset_fcov #(
     end
   end
 
-  wire [2:0] rb_idx = reg_index(rb_addr_q);
+  wire [3:0] rb_idx = reg_index(rb_addr_q);
   wire [1:0] rb_cls = reg_class(rb_idx);
   wire [63:0] rb_value = reg_value(rb_idx, rb_addr_q, sep_rdata_i);
   wire rb_read = sep_r_last_acc && (rb_idx != RegNone);
-  // clk_rst.adoc, Reset Architecture: the cold reset clears both classes, the
+  // clk_rst.adoc, Reset Architecture: the cold reset clears every class, the
   // cool pin and the FLR cool reset clear the primary class, and the watchdog
-  // warm reset clears neither.
-  wire rb_cleared = (dom_kind_q == KindCold)
+  // warm reset clears neither. The same section: "rst_warm_smc_clk_no resets
+  // the warm scratch register" (scratch_cold_warm of misc_wrap.rdl). Every kind
+  // asserts the warm reset (Primary and Warm Reset, rst_warm_n).
+  wire rb_cleared = (dom_kind_q == KindCold) || (rb_cls == ClsWarmScratch)
       || ((rb_cls == ClsPrimary) && ((dom_kind_q == KindCool) || (dom_kind_q == KindFlr)));
-  wire [63:0] rb_reset = (rb_idx == 3'd1) ? ResetVectorReset : 64'd0;
-  wire rb_function = (rb_cls == ClsWarmScratch)
-      || (rb_cleared ? (rb_value === rb_reset) : (rb_value === pattern_q[rb_idx]));
+  wire [63:0] rb_reset = (rb_idx == 4'd1) ? ResetVectorReset : 64'd0;
+  wire rb_function =
+      rb_cleared ? (rb_value === rb_reset) : (rb_value === pattern_q[rb_idx[2:0]]);
 
   wire rb_match = (sep_rresp_i === 2'b00) && rb_function;
 
@@ -730,8 +734,7 @@ module smc_reset_fcov #(
       ignore_bins wdt_spm = {7'b11_000_00, 7'b11_000_01, 7'b11_000_10,
                              7'b11_001_00, 7'b11_001_01, 7'b11_001_10};
     }
-    // {kind, class}: 8 goal cells and 4 recorded bins (rec_*: the warm
-    // scratch register, whose reset clk_rst.adoc does not name).
+    // {kind, class}: 12 goal cells.
     cp_kind_domain: coverpoint {
       dom_kind, cls
     } {
@@ -743,10 +746,10 @@ module smc_reset_fcov #(
       bins flr_primary = {4'b10_01};
       bins wdt_cold_only = {4'b11_00};
       bins wdt_primary = {4'b11_01};
-      bins rec_cold_warm_scratch = {4'b00_10};
-      bins rec_cool_warm_scratch = {4'b01_10};
-      bins rec_flr_warm_scratch = {4'b10_10};
-      bins rec_wdt_warm_scratch = {4'b11_10};
+      bins cold_warm_scratch = {4'b00_10};
+      bins cool_warm_scratch = {4'b01_10};
+      bins flr_warm_scratch = {4'b10_10};
+      bins wdt_warm_scratch = {4'b11_10};
     }
   endgroup
 
