@@ -23,7 +23,7 @@ import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, RisingEdge
 from seq_lib.smu_tb_pins import smu_scope
-from seq_lib.smu_xtrig_ack_hold import ack_changes_after_settle
+from seq_lib.smu_xtrig_ack_hold import ack_hold_errors
 from smu_base_test import smu_base_test
 
 PAT_A = 0x25
@@ -122,8 +122,8 @@ class smu_xtrig_ctm_illegal_phase_test(smu_base_test):
                 evidence="XT_ILLEGAL_PHASE",
             )
             sb.expect_eq(
-                f"{label}: ack does not change again after it first reads {want:#04x}",
-                ack_changes_after_settle(trace, ACK_LANE_BIT, want),
+                f"{label}: ack reaches {want:#04x} and does not change again",
+                ack_hold_errors(trace, ACK_LANE_BIT, want, request_moved=True),
                 [],
                 evidence="XT_ILLEGAL_PHASE",
             )

@@ -1410,7 +1410,7 @@ above the window are graded by `CHK-FILTER-EDGE-BELOW` and `CHK-FILTER-EDGE-ABOV
 *Test Coverage*:
 
 * xtrig_ctm_dst_req[7:0] -> dtp_xtrig_ctm_dst_req[9:2]; SMC[1:0] stay 0 on every `clk_smu_i` sample from the first request to the end of the leaf
-* xtrig_ctm_dst_ack[7] follows dst_req[7] within a settle window and holds, and once it reaches the level of the request it does not change again while the request is stable, high or low (the receiver transitions in `hw/ip/cross_trigger/cross_trigger_port/doc/architecture.adoc`, "Handshake State Machines"; `cross_trigger_network/doc/architecture.adoc`, "Internal CTP Signal Remapping", names the port's request and acknowledge as `ctm_dst_req_i` and `ctm_dst_ack_o`): lane 7 is the one lane the TB configures for req/ack handshaking (`XTRIG_INT_CT_MODE[7].mode = MODE_POINT_TO_POINT`). Lanes 0-6 are wire-OR, and `port_table.adoc` keeps `xtrig_ctm_dst_ack_o` "low in wire-OR and toggle mode", so their acks must read 0 on every `clk_smu_i` sample from the first request to the end of the leaf, the src_ack patterns included
+* xtrig_ctm_dst_ack[7] follows dst_req[7] within a settle window and holds, and once it reaches the level of the request it does not change again while the request is stable, high or low. Over a step that does not change dst_req[7], the src_ack patterns included, ack[7] reads the level of the request on every `clk_smu_i` sample (the receiver transitions in `hw/ip/cross_trigger/cross_trigger_port/doc/architecture.adoc`, "Handshake State Machines"; `cross_trigger_network/doc/architecture.adoc`, "Internal CTP Signal Remapping", names the port's request and acknowledge as `ctm_dst_req_i` and `ctm_dst_ack_o`): lane 7 is the one lane the TB configures for req/ack handshaking (`XTRIG_INT_CT_MODE[7].mode = MODE_POINT_TO_POINT`). Lanes 0-6 are wire-OR, and `port_table.adoc` keeps `xtrig_ctm_dst_ack_o` "low in wire-OR and toggle mode", so their acks must read 0 on every `clk_smu_i` sample from the first request to the end of the leaf, the src_ack patterns included
 * xtrig_ctm_src_ack[7:0] -> dtp_xtrig_ctm_src_ack[9:2]; ack[1:0] hardwired 0
 * TB xtrig_ctm_src_req stays idle (0) while only ack is driven (no DTP peer)
 
@@ -1426,7 +1426,7 @@ above the window are graded by `CHK-FILTER-EDGE-BELOW` and `CHK-FILTER-EDGE-ABOV
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-XT-CTM-REMAP` |Evidence token `XT_CTM_REMAP`: dst_req[7:0] lands on the DTP lanes [9:2] with the SMC lanes idle, src_ack[7:0] lands on [9:2] with [1:0] hardwired 0, and ack[7] follows req[7] on the point-to-point lane within the 64-cycle bench bound and does not change again while the request is stable; the acks of the wire-OR lanes 0-6 and the SMC lanes [1:0] into the DTP are 0 on every `clk_smu_i` sample from the first request to the end of the leaf
+|`CHK-XT-CTM-REMAP` |Evidence token `XT_CTM_REMAP`: dst_req[7:0] lands on the DTP lanes [9:2] with the SMC lanes idle, src_ack[7:0] lands on [9:2] with [1:0] hardwired 0, and ack[7] follows req[7] on the point-to-point lane within the 64-cycle bench bound and does not change again while the request is stable; over a step that does not change req[7], the src_ack patterns included, ack[7] reads the level of req[7] on every sample; the acks of the wire-OR lanes 0-6 and the SMC lanes [1:0] into the DTP are 0 on every `clk_smu_i` sample from the first request to the end of the leaf
 |===
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `dtp_under_smu`, `hosted`.
@@ -5281,7 +5281,7 @@ sticky DMI status the bridge presents.
 * With both resets asserted, with `TRST_n` released first and with the power-on reset released first, the state must hold 16'h0001 across TMS-low TCKs while either reset is asserted, and the first TMS-low TCK after both are released must give 16'h0002.
 * After release, eight TMS-high TCKs must keep 16'h0001 with IDCODE decoded after a DEBUG_CONTROL instruction was loaded, the first TMS-low TCK must give 16'h0002, and a DR scan before any IR scan must return IDCODE.
 * For each of BYPASS, DEBUG_CONTROL, JTAG_CAPS, IC_RESET, TAP_3DCR, SELECT_IJTAG and TMP_STATUS loaded first, Test-Logic-Reset reached by TMS must decode IDCODE and a DR scan must return IDCODE.
-* No document gives a reset value of `jtag_tdo`, so the leaf only compares that the (`jtag_tdo`, `jtag_tdo_oen`) pairs after `TRST_n`, after power-on reset and after both are equal to each other. TDO is not driven in Test-Logic-Reset (`doc/integrator/src/smu-dtp.adoc`, the "JTAG TDO pad" item), and the output enable is `jtag_ptap_client_tdo_oen_o` (the same item). Before each reset the TAP shifts, so TDO is driven, and `jtag_tdo_oen` must have the other level while the reset is held and after its release. The combined TRST, which is the TRST pin ANDed with the power-on reset, resets the TAP controller (`hw/sys/dtp/doc/clk_rst.adoc`), so no TCK edge is needed for the change.
+* The combined TRST resets the TDO retiming flop (`hw/sys/dtp/doc/clk_rst.adoc`, "Reset Distribution"), and TDO is that flop under every instruction but ZERO_LENGTH_BYPASS (`architecture.adoc`, "TDO Retiming"), so after a reset `jtag_tdo` has one level, whatever it had before. No document gives that level. The leaf applies `TRST_n`, the power-on reset and both, each once with `jtag_tdo` at 0 and once at 1 before the reset, and compares that the (`jtag_tdo`, `jtag_tdo_oen`) pairs of all six are equal to each other. TDO is not driven in Test-Logic-Reset (`doc/integrator/src/smu-dtp.adoc`, the "JTAG TDO pad" item), and the output enable is `jtag_ptap_client_tdo_oen_o` (the same item). Before each reset the TAP shifts, so TDO is driven, and `jtag_tdo_oen` must have the other level while the reset is held and after its release. The combined TRST, which is the TRST pin ANDed with the power-on reset, resets the TAP controller (`hw/sys/dtp/doc/clk_rst.adoc`), so no TCK edge is needed for the change.
 * A 32-stage reference-clock synchronizer produces `powergood_stable` (`hw/sys/smc/doc/clk_rst.adoc`, "Power-Good and Cold Reset"). The leaf drives `powergood_i` and observes the TAP; it does not grade that depth.
 
 *Test Procedure*:
@@ -5293,7 +5293,7 @@ sticky DMI status the bridge presents.
 . Assert `TRST_n` and drop `powergood_i` together, release `TRST_n` first, then assert both again and release `powergood_i` first, sampling the state and applying a TMS-low TCK while one reset is still asserted.
 . Load DEBUG_CONTROL, assert `TRST_n`, release it, hold TMS high for 8 TCKs, apply one TMS-low TCK and run a DR scan before any IR scan.
 . For each prior instruction load it, apply five TMS-high TCKs, sample the decoded instruction and run a DR scan.
-. For `TRST_n`, for power-on reset and for both, park in Shift-DR, clock once more there and sample `jtag_tdo` and `jtag_tdo_oen`, then sample them while the reset is held and after the release.
+. For `TRST_n`, for power-on reset and for both, park in Shift-DR under BYPASS, shift in a 0 and sample `jtag_tdo` and `jtag_tdo_oen`, then sample them while the reset is held and after the release, with no TCK in between. Repeat the three with a 1 shifted in.
 . Read the list of bounded waits and require that none expired.
 
 *Checkers*:
@@ -5306,13 +5306,13 @@ sticky DMI status the bridge presents.
 |`CHK-RSTH-RST-COMB` |Either reset alone holds Test-Logic-Reset across TMS-low TCKs, and the first TMS-low TCK after both are released gives Run-Test/Idle.
 |`CHK-RSTH-RST-RELEASE` |Test-Logic-Reset holds under TMS high after release, the first TMS-low TCK gives Run-Test/Idle and a DR scan returns IDCODE.
 |`CHK-RSTH-TLR-IDCODE` |Test-Logic-Reset loads IDCODE for each of seven prior instructions.
-|`CHK-RSTH-TDO-RST` |The (`jtag_tdo`, `jtag_tdo_oen`) pair read after `TRST_n` is the same pair read after power-on reset and after both, and each of the three takes `jtag_tdo_oen` off its level in Shift-DR, while the reset is held and after its release.
+|`CHK-RSTH-TDO-RST` |The (`jtag_tdo`, `jtag_tdo_oen`) pair read after `TRST_n` is the same pair read after power-on reset and after both, with `jtag_tdo` at 0 and at 1 before the reset, and each of the three takes `jtag_tdo_oen` off its level in Shift-DR, while the reset is held and after its release.
 |`CHK-TIMEOUT-PATHS` |Every bounded wait completes within its bound and records its last state; an expired wait raises in the wait helper.
 |===
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`.
 
-*Scope limit*: no hand-written document found gives the polarity of `jtag_tdo_oen` at the SMU or PTAP pin, so `CHK-RSTH-TDO-RST` compares its level in Test-Logic-Reset with its level in Shift-DR and not with a constant. No document gives a reset value of `jtag_tdo`, so that pin is compared between the three resets only.
+*Scope limit*: no hand-written document found gives the polarity of `jtag_tdo_oen` at the SMU or PTAP pin, so `CHK-RSTH-TDO-RST` compares its level in Test-Logic-Reset with its level in Shift-DR and not with a constant. No document gives a reset value of `jtag_tdo`, so that pin is compared between the resets only: a retiming flop that every reset sets to the same wrong level passes.
 
 '''''
 

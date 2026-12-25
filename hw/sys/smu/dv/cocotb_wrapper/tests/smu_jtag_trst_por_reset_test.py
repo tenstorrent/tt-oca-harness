@@ -15,8 +15,11 @@ Test-Logic-Reset. The samples of jtag_tdo and jtag_tdo_oen after TRST_n, after p
 after both are compared with each other and logged. TDO is not driven in Test-Logic-Reset
 (doc/integrator/src/smu-dtp.adoc, the "JTAG TDO pad" item). Before each reset the TAP shifts, so
 TDO is driven, and jtag_tdo_oen must have the other level while the reset is held and after its
-release. Scope limit: no hand-written document found gives the polarity of jtag_tdo_oen at the SMU
-or PTAP pin, so no level is compared with a constant. No document gives a reset value of jtag_tdo.
+release. The combined reset also resets the TDO retiming flop (clk_rst.adoc, "Reset
+Distribution"), so jtag_tdo must have one level after every reset: each reset is applied once with
+jtag_tdo at 0 and once at 1, set by the bit shifted through BYPASS. Scope limit: no hand-written
+document found gives the polarity of jtag_tdo_oen at the SMU or PTAP pin or the reset value of
+jtag_tdo, so no level is compared with a constant.
 A 32-stage reference-clock synchronizer produces powergood_stable from the power-good input
 (hw/sys/smc/doc/clk_rst.adoc, "Power-Good and Cold Reset"); the test does not grade that depth.
 """
@@ -45,7 +48,7 @@ BOUND_REF = 2000
 IDCODE_LEN = 32
 RELEASE_TMS_HIGH_TCKS = 8
 DEBUG_CONTROL_OPCODE = dtp_ir_opcode("DEBUG_CONTROL")
-EXPECTED_TIMEOUT_PATHS = 33
+EXPECTED_TIMEOUT_PATHS = 42
 
 # interface.adoc "Instruction encodings"
 PRIOR_INSTRUCTIONS = (
@@ -248,55 +251,38 @@ class smu_jtag_trst_por_reset_test(smu_base_test):
 
         # S7 RSTH_TDO_RST
         legs = {}
-        pre_pairs = {}
-        await self._park_driving_tdo(jtag)
-        pre_pairs["trst"] = await self._tdo_pair(dut)
-        await jtag.assert_trst(tck_cycles=0)
-        await self._wait_tap_ref(dut, TLR, "s7_trst_tlr")
-        low = await self._tdo_pair(dut)
-        await jtag.release_trst()
-        jtag.sync_model(OcahJtagState.TEST_LOGIC_RESET)
-        legs["trst"] = (low, await self._tdo_pair(dut))
-
-        await jtag.goto_state(OcahJtagState.RUN_TEST_IDLE)
-        await self._park_driving_tdo(jtag)
-        pre_pairs["por"] = await self._tdo_pair(dut)
-        dut.powergood_i.value = 0
-        await self._wait_tap_ref(dut, TLR, "s7_por_tlr")
-        low = await self._tdo_pair(dut)
-        await self._restore_powergood(dut, "s7_por")
-        jtag.sync_model(OcahJtagState.TEST_LOGIC_RESET)
-        legs["por"] = (low, await self._tdo_pair(dut))
-
-        await jtag.goto_state(OcahJtagState.RUN_TEST_IDLE)
-        await self._park_driving_tdo(jtag)
-        pre_pairs["both"] = await self._tdo_pair(dut)
-        await jtag.assert_trst(tck_cycles=0)
-        dut.powergood_i.value = 0
-        await self._wait_tap_ref(dut, TLR, "s7_both_tlr")
-        low = await self._tdo_pair(dut)
-        await self._restore_powergood(dut, "s7_both")
-        await jtag.release_trst()
-        jtag.sync_model(OcahJtagState.TEST_LOGIC_RESET)
-        legs["both"] = (low, await self._tdo_pair(dut))
+        before = {}
+        for level in (0, 1):
+            for reset in ("trst", "por", "both"):
+                before[reset, level], legs[reset, level] = await self._tdo_reset_leg(
+                    jtag, reset, level
+                )
         self.logger.info(
-            "S7 (jtag_tdo, jtag_tdo_oen) before reset in Shift-DR under BYPASS: %s; "
-            "while reset held / after release: %s; the pairs are compared with each other, not with "
-            "a constant",
-            pre_pairs,
+            "S7 (jtag_tdo, jtag_tdo_oen) per (reset, bit shifted through BYPASS): before the reset "
+            "in Shift-DR: %s; while the reset is held / after its release: %s; the pairs are "
+            "compared with each other, not with a constant",
+            before,
             legs,
         )
-        unchanged = [leg for leg, (_, oen) in pre_pairs.items() if oen in {p[1] for p in legs[leg]}]
+        sb.expect_eq(
+            "before each reset jtag_tdo carries the bit shifted through BYPASS, 0 and then 1",
+            [tdo for tdo, _ in before.values()],
+            [level for _, level in before],
+            evidence="RSTH_TDO_RST",
+        )
+        unchanged = [leg for leg, (_, oen) in before.items() if oen in {p[1] for p in legs[leg]}]
         sb.expect_eq(
             "each reset takes jtag_tdo_oen off its level in Shift-DR, while held and after release",
             unchanged,
             [],
             evidence="RSTH_TDO_RST",
         )
+        reference = legs["trst", 0]
         sb.expect_eq(
-            f"jtag_tdo/jtag_tdo_oen equal after TRST_n, power-on reset and both: {legs}",
-            (legs["trst"] == legs["por"], legs["por"] == legs["both"]),
-            (True, True),
+            "jtag_tdo/jtag_tdo_oen are the same after TRST_n, power-on reset and both, whichever "
+            f"level jtag_tdo had before the reset; legs that differ from {reference}",
+            {leg: pairs for leg, pairs in legs.items() if pairs != reference},
+            {},
             evidence="RSTH_TDO_RST",
         )
         await jtag.goto_state(OcahJtagState.RUN_TEST_IDLE)
@@ -354,10 +340,31 @@ class smu_jtag_trst_por_reset_test(smu_base_test):
             raise AssertionError("pre-reset state is already Test-Logic-Reset; the cell is vacuous")
         return pre
 
-    async def _park_driving_tdo(self, jtag) -> None:
-        """Park in Shift-DR and clock once more there, so TDO is driven for the shift."""
+    async def _tdo_reset_leg(
+        self, jtag, reset: str, level: int
+    ) -> tuple[tuple[int, int], tuple[tuple[int, int], tuple[int, int]]]:
+        """Drive ``level`` on TDO in Shift-DR under BYPASS, then apply and release ``reset``.
+
+        ``reset`` is ``trst``, ``por`` or ``both``. Returns the (jtag_tdo, jtag_tdo_oen) pair before
+        the reset, and the pairs while it is held and after its release, with no TCK in between.
+        """
+        dut = cocotb.top
+        label = f"s7_{reset}_tdo{level}"
         await self._park_shift_dr(jtag)
-        await jtag.step_tms(0)
+        await jtag.step(0, level)
+        before = await self._tdo_pair(dut)
+        if reset != "por":
+            await jtag.assert_trst(tck_cycles=0)
+        if reset != "trst":
+            dut.powergood_i.value = 0
+        await self._wait_tap_ref(dut, TLR, f"{label}_tlr")
+        held = await self._tdo_pair(dut)
+        if reset != "trst":
+            await self._restore_powergood(dut, label)
+        if reset != "por":
+            await jtag.release_trst()
+        jtag.sync_model(OcahJtagState.TEST_LOGIC_RESET)
+        return before, (held, await self._tdo_pair(dut))
 
     async def _dr_scan(self, jtag, where: str) -> int:
         """DR scan from Shift-DR under the current IR; TDO must be resolvable while driven."""

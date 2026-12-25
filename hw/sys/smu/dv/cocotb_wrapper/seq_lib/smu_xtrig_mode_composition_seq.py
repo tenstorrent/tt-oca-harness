@@ -43,7 +43,7 @@ from seq_lib.smu_compose_helpers import (
     sample,
 )
 from seq_lib.smu_tb_pins import smu_scope
-from seq_lib.smu_xtrig_ack_hold import ack_changes_after_settle
+from seq_lib.smu_xtrig_ack_hold import ack_hold_errors
 
 # Bench bounds on a point-to-point lane: no hand-written document or RDL gives the
 # total latency of the acknowledge. A lane that must stay low is held to 0 on every
@@ -154,11 +154,11 @@ class smu_xtrig_mode_composition_seq:
                     evidence="CHK-SMU-XTRIG-MODE-S2",
                 )
                 sb.expect_eq(
-                    f"lane {lane} (mode bit 1) dst_ack does not change again after it rises for "
-                    "the request, nor after it falls for the release",
+                    f"lane {lane} (mode bit 1) dst_ack rises for the request and falls for "
+                    "the release, and does not change again after either",
                     (
-                        ack_changes_after_settle(trace, want_ack, want_ack),
-                        ack_changes_after_settle(release, want_ack, 0),
+                        ack_hold_errors(trace, want_ack, want_ack, request_moved=True),
+                        ack_hold_errors(release, want_ack, 0, request_moved=True),
                     ),
                     ([], []),
                     evidence="CHK-SMU-XTRIG-MODE-S2",

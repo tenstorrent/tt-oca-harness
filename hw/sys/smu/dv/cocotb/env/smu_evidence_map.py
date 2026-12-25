@@ -3677,7 +3677,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-RSTH-TDO-RST",
             "RSTH_TDO_RST",
             "the (jtag_tdo, jtag_tdo_oen) pair after TRST_n equals the pair after power-on reset "
-            "and after both, and each reset takes jtag_tdo_oen off its level in Shift-DR",
+            "and after both, with jtag_tdo at 0 and at 1 before the reset, and each reset takes "
+            "jtag_tdo_oen off its level in Shift-DR",
         ),
         ("CHK-TIMEOUT-PATHS", "CHK-TIMEOUT-PATHS", "bounded JTAG waits with last TAP state"),
     ],
@@ -6032,8 +6033,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-XT-CTM-REMAP",
             "XT_CTM_REMAP",
-            "product-pin CTM remap; ack[7] follows its request with no further change; wire-OR "
-            "lane acks and the SMC lanes [1:0] 0 on every sample",
+            "product-pin CTM remap; ack[7] follows its request with no further change and keeps "
+            "its level while the request does not change; wire-OR lane acks and the SMC lanes "
+            "[1:0] 0 on every sample",
         ),
     ],
     "smu_xtrig_ctm_select_walk_test": [
