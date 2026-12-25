@@ -20,18 +20,18 @@ neither is fingerprinted.
 The bench, the CPU subtree and the library cells leave the VCS database, as
 they do in `hw/sys/sep/dv/cov/config/vcs/sep_cov_scope.hier`. The two scopes
 are not one definition, so their figures do not compare directly. SMC drops
-the whole of `ocah_prim` by source path, where SEP names the cells it drops
-and keeps the rest of that library graded. SEP drops the functional
-third-party IP its ownership scope lists. In SMC, functional third-party IP
-stays graded regardless of authorship, because SMC tests target it by name
-(the DMA, the debug and trace blocks); the I3C controllers are the exception
-("Why these exclusions"). VCS scopes by design unit or instance, and the
-library and interconnect cells are instantiated at hundreds of places inside
-SMC's own modules where no `-tree` reaches them, so the scope generator reads
-the build filelists, takes every module, interface and program compiled from
-the dropped trees,
-and writes one `-module` line per unit under the reason it leaves; the file is
-regenerated rather than kept by hand.
+`ocah_prim` by source path and keeps one named unit of it graded,
+`prim_axi_to_axil_dw`, where SEP names the cells it drops and keeps the rest
+of that library graded. SEP drops the functional third-party IP its ownership
+scope lists. In SMC, functional third-party IP stays graded regardless of
+authorship, because SMC tests target it by name (the DMA, the debug and trace
+blocks); the I3C controllers are the exception ("Why these exclusions"). VCS
+scopes by design unit or instance, and the library and interconnect cells are
+instantiated at hundreds of places inside SMC's own modules where no `-tree`
+reaches them, so the scope generator reads the build filelists, takes every
+module, interface and program compiled from the dropped trees, and writes one
+`-module` line per unit under the reason it leaves; the file is regenerated
+rather than kept by hand.
 
 The Verilator scope keeps the narrower owned-files set. Verilator's
 `coverage_off` takes source-path globs only, it does not apply to a file whose
@@ -88,10 +88,10 @@ it, and an exclusion accepted on another flow argues nothing on this one.
     // cpu subtree             the chipyard-generated CPU cluster, the same
                                argument SEP uses to drop sep_cpu
     // library cells           vendor/pulp-platform/common_cells, the OpenTitan
-                               prim library and the whole OCAH ocah_prim
-                               library, by source path, its functional units
-                               included ("Why these exclusions" says what
-                               that leaves out of the score)
+                               prim library and the OCAH ocah_prim library, by
+                               source path, functional units included, except
+                               prim_axi_to_axil_dw, which stays graded ("Why
+                               these exclusions")
     // interconnect cells      the vendored pulp AXI, APB, AXI-Stream and OBI
                                mux, demux, crossbar and converter children;
                                the SMC fabric wrappers that instantiate them
@@ -312,20 +312,22 @@ cells (pulp `common_cells`, OpenTitan `prim*`, OCAH `ocah_prim`) leave by
 source path, and the vendored interconnect cells (pulp AXI/APB mux, demux,
 crossbar and converter children) are a parameterised library inside the
 fabric; SMC's own fabric wrappers around them stay graded. Everything else
-the build compiles stays graded: the vendored DMA, debug and trace blocks, and the
-`hw/ip` and `hw/common` blocks SMC integrates, because SMC tests drive them
+the build compiles stays graded: the vendored DMA, debug and trace blocks, and
+the `hw/ip` and `hw/common` blocks SMC integrates, because SMC tests drive them
 by name and their reachability from the SMC boundary is part of what this
 bench claims. The Verilator public-CI scope keeps the narrower
 owned-files set for the reasons above.
 
-The path rule takes the functional units of `ocah_prim` with the leaf cells,
-so the SMC score does not show their branches. `prim_axi_to_axil_dw` is one:
-it narrows the peripheral and CLA register ports of `smc_local_xbar`, and it
-marks a request modifiable when `aw.len` or `ar.len` is zero. Both branches
-depend on the request, not on a parameter, and SMC tests reach them. SEP does
-not name the unit in its scope, so it stays graded there. What checks the
-zero-length arm is a 64-bit access with AxCACHE 0, which has to answer OKAY
-with both 32-bit halves right:
+The path rule takes the other functional units of `ocah_prim` with the leaf
+cells, so the SMC score does not show their branches. `prim_axi_to_axil_dw` is
+the one named exception and stays graded, as it does in SEP. It narrows the
+peripheral and CLA register ports of `smc_local_xbar`, and it marks a request
+modifiable when `aw.len` or `ar.len` is zero. Both branches depend on the
+request, not on a parameter, and SMC tests reach them. The `axi_dw_converter`
+and `axi_to_axi_lite` inside it are interconnect cells and leave; the nets
+between them belong to the primitive and stay. What checks the zero-length arm
+is a 64-bit access with AxCACHE 0, which has to answer OKAY with both 32-bit
+halves right:
 
 | Port of `smc_local_xbar` | Leaf | Access |
 | --- | --- | --- |
