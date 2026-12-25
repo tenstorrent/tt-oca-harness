@@ -3779,8 +3779,6 @@ MODULE: smc_local_xbar
 ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle xbar_out_smc_dfd_reg_req.ar.burst [1] "logic xbar_out_smc_dfd_reg_req.ar.burst[1:0]"
 Toggle xbar_out_smc_dfd_reg_req.aw.burst [1] "logic xbar_out_smc_dfd_reg_req.aw.burst[1:0]"
-Toggle smc_dfd_reg_stage1_req.ar.burst [1] "logic smc_dfd_reg_stage1_req.ar.burst[1:0]"
-Toggle smc_dfd_reg_stage1_req.aw.burst [1] "logic smc_dfd_reg_stage1_req.aw.burst[1:0]"
 
 CHECKSUM: "882638569 2933134181"
 MODULE: smc_output_fabric

@@ -26,11 +26,12 @@ is gated on it, and the class tables say which points each class takes.
 
 ## The rule
 
-The scope follows the rule `hw/sys/sep/dv/cov/config/vcs/sep_cov_scope.hier`
-states and `hw/sys/smc/dv/cov/config/vcs/smc_cov_scope.hier` applies, so the
-three subsystems' signoff figures are read on one definition: the bench and
-the library and interconnect cells leave the database, a block graded on a
-bench of its own leaves as an instance tree, and the rest stays graded.
+The scope follows the rule `hw/sys/smc/dv/cov/config/vcs/smc_cov_scope.hier`
+applies: the bench and the library and interconnect cells leave the database,
+a block graded on a bench of its own leaves as an instance tree, and the rest
+stays graded. `hw/sys/sep/dv/cov/config/vcs/sep_cov_scope.hier` is a different
+definition: it names the `ocah_prim` cells it drops and keeps the others
+graded, where SMC and SMU drop all of `ocah_prim` by source path.
 
 | Drop | Form | Why |
 |---|---|---|
@@ -39,7 +40,7 @@ bench of its own leaves as an instance tree, and the rest stays graded.
 | `u_dut.u_smc_ip_integration`, `u_dut.u_sep_ip_integration` | `-tree` | adopter-side collateral of SMC and SEP, owned by those packages |
 | `u_axi_out_bridge`, `u_axi_out_cut`, `u_axi_out_if` | `-tree` | bench-side AXI egress glue carrying the outbound port to the bench slave |
 | bench units (every unit compiled from a `dv/` directory: testbench tops, models, VIP and the `hw/common/dv/shims` wire models such as the open-drain cross-trigger wire) | `-module` | testbench code, wherever the bench instantiates it; no DUT source lives under `dv/`. A bench stand-in named like the product cell it replaces is listed once, as the product |
-| library cells (pulp `common_cells`, OpenTitan `prim*`, OCAH `ocah_prim`) | `-module` | leaf primitives whose behaviour is the same in every design; the same list SMC drops |
+| library cells (pulp `common_cells`, OpenTitan `prim*`, OCAH `ocah_prim`) | `-module` | dropped by source path, as the SMC scope does. `ocah_prim` holds functional units beside its leaf cells, and their branches leave the SMU score too. `prim_axi_to_axil_dw` is one; its instances are all inside the SMC and SEP trees, which the scope drops whole |
 | interconnect cells (vendored pulp AXI, APB, AXI-Stream, OBI) | `-module` | the pulp `axi_xbar` inside `smu_axi_xbar` and the `axi_iw_converter` ID adapters; `smu_axi_xbar`, which configures and wraps them, stays graded, so a decode fault lands on SMU's own module |
 | `axi_pkg` | `-module` | a package, which would report an assertion row with no logic behind it |
 | `cov/sv` monitors | `-module` inside `begin line+cond+fsm+branch+tgl` | bench code for the code and toggle metrics; outside that block they stay in the assertion metric, which carries their `cover property` points, and their covergroups are outside `-cm_hier` altogether |

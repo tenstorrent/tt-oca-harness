@@ -357,6 +357,7 @@
 -module prim_axi_lite_err_slv
 -module prim_axi_lite_to_apb_single
 -module prim_axi_snoop
+-module prim_axi_to_axil_dw
 -module prim_axi_user_override
 -module prim_axi_user_override_struct
 -module prim_axil_access_gate

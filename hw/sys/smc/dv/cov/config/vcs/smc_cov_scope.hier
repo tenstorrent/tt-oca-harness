@@ -32,6 +32,7 @@
 -module smc_axi_data_known_sva
 -module smc_cpu_ctrl_mutex_sva
 -module smc_cpu_mem_dv
+-module smc_cpu_mmio_epoch_sva
 -module smc_dual_inst
 -module smc_reset_sva
 -module smc_uvm_top
@@ -633,6 +634,7 @@
 -module prim_axi_lite_err_slv
 -module prim_axi_lite_to_apb_single
 -module prim_axi_snoop
+-module prim_axi_to_axil_dw
 -module prim_axi_user_override
 -module prim_axi_user_override_struct
 -module prim_axil_access_gate
