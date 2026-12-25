@@ -41,6 +41,23 @@ args = [
 ]
 
 [[tests]]
+name = "sep_efuse_shadow_preload_test_policy_locks"
+module = "efuse.sep_efuse_shadow_preload_test"
+seed = 1
+timeout_sec = 900
+tags = ["efuse", "lock"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+# The pre-sim hook builds out/sep_efuse.hex from the configuration, and the shadow file
+# takes that file through the preload plusarg. It sets the twelve signing-policy lock bits
+# and the write lock of every other slot; the preload loads only the policy bits as 0.
+args = [
+    "+skip_fuse_sense",
+    "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_policy_lock_preload.toml",
+    "+sep_shadow_reg_preload=out/sep_efuse.hex",
+]
+
+[[tests]]
 name = "sep_efuse_image_test"
 module = "efuse.sep_efuse_image_test"
 seed = 1
@@ -684,7 +701,10 @@ args = [
 # Policy-slot lock rules: the twelve policy lock fuses sense as 0, the policy read locks
 # read 0 and block nothing, firmware-set policy write locks are set-only and refuse
 # programs, and shadow writes except REQUIRED_SIGNERS and REQUIRED_ALGS; a resense
-# clears them. Real fuse sense. Every leaf grades all six policy slots; the seed draws
+# clears them. The locks are set one at a time, in a drawn order and its reverse, so each
+# policy lock closes only its own slot. JTAG reads, writes and programs follow the same
+# rules, and PIC source 34 pulses at blocked shadow writes only.
+# Real fuse sense. Every leaf grades all six policy slots; the seed draws
 # the control and reach slots, the unburned lock fuse, the field values and the bits.
 name = "sep_efuse_policy_lock_test"
 module = "efuse.sep_efuse_policy_lock_test"

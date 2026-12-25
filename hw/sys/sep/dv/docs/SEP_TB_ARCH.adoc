@@ -2440,7 +2440,8 @@ test that needs fuse or LC content omits the plusarg and states real sense in
 its contract.
 A leaf in the scope that boots through the TDR or drives the core debug
 TAP also carries the TEST_DEV shadow preload above.
-`sep_efuse_shadow_preload_test` is outside this scope. It also carries
+`sep_efuse_shadow_preload_test` and its second entry
+`sep_efuse_shadow_preload_test_policy_locks` are outside this scope. Each also carries
 `+sep_shadow_reg_preload=<file>`, an RTL-owned plusarg
 (`hw/ip/efuse/rtl/efuse_shadow_regs.sv:65-66`, `:250-254`) that the path
 guard checks (`hw/sys/sep/dv/tb/tb_top.sv:967`,

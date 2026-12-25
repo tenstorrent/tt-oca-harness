@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+# TEST_DEV image for the simulation preload of the shadow registers: the write-lock
+# bit of every lock slot, 0 to 42, and the read-lock bit of the six signing-policy
+# slots (8, 21, 22, 32, 41, 42). No other slot has its read lock, so every shadow
+# word stays readable.
+#
+# The preload loads the twelve policy lock bits as 0 and the 37 other bits as staged.
+#
+# Used by sep_efuse_shadow_preload_test_policy_locks, which grades the lock words.
+
+[LC_STATE]
+value = 0xf0
+
+[LOCKS]
+value = 0x55557d5555575555
+
+[LOCKS_SPARE]
+value = 0x3d5557
