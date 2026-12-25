@@ -301,9 +301,11 @@ interrupt enables (ABR wrapper), ``WDOG_BARK_THOLD``/``WDOG_BITE_THOLD``
 ``CSID`` (SPI host). Per pair, a write of two drawn words answers OKAY and the
 CPU-LSU master then reads each word back in its own register under the
 read-write mask; after the LSU writes two other drawn words, a read answers OKAY
-with them in their halves. Each drawn word differs, under the read-write mask,
-from the value its register held and from the other word of the pair, so a
-dropped half, a stale half or a swapped half fails. The pair is restored.
+with them in their halves; the load and the read run twice. Each drawn word
+differs, under the read-write mask, from the value its register held and from the
+other word of the pair, so each half is nonzero in at least one of the two reads,
+and a dropped half (read as 0), a stale half or a swapped half fails. The pair is
+restored.
 CTRL-CI-WIDE-ISSUE: each of these requests shows its byte address, AxSIZE 3, AxLEN 0,
 AxCACHE 0 and AxPROT 0b010 on the AW or AR handshake of the m_axi pins. CTRL-CI-WIDE-LSU:
 every LSU read of the leg answers OKAY, the LSU loads read back, and each pair
@@ -2037,29 +2039,36 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                 f"hi=0x{words[1]:08x}",
                 False,
             )
-            loaded = self._ci_wide_words(rng, masks, words)
-            for k in (0, 1):
-                await dead._access(SepAxiOp.WRITE, lo + 4 * k, wdata=loaded[k])
-            check = [await lsu_read(lo + 4 * k, f"{label} loaded") & masks[k] for k in (0, 1)]
-            if check != list(loaded):
-                msg = (
-                    f"CTRL-CI-WIDE-LSU FAIL: CTRL-MISSING {label} LSU load read "
-                    f"0x{check[0]:08x}/0x{check[1]:08x}, wrote 0x{loaded[0]:08x}/0x{loaded[1]:08x}"
+            # Each register changes between the two reads, so each half is nonzero in
+            # at least one of them, a one-bit register included.
+            prev = words
+            for _ in range(2):
+                loaded = self._ci_wide_words(rng, masks, prev)
+                for k in (0, 1):
+                    await dead._access(SepAxiOp.WRITE, lo + 4 * k, wdata=loaded[k])
+                check = [await lsu_read(lo + 4 * k, f"{label} loaded") & masks[k] for k in (0, 1)]
+                if check != list(loaded):
+                    msg = (
+                        f"CTRL-CI-WIDE-LSU FAIL: CTRL-MISSING {label} LSU load read "
+                        f"0x{check[0]:08x}/0x{check[1]:08x}, wrote 0x{loaded[0]:08x}/0x{loaded[1]:08x}"
+                    )
+                    self.logger.error(msg)
+                    raise AssertionError(msg)
+                n_loads += len(check)
+                res = await bus.issue(
+                    CiReq("r", lo, 3, 0, 0, RESP_OKAY, None, f"{label}-wide-r", **kw)
                 )
-                self.logger.error(msg)
-                raise AssertionError(msg)
-            n_loads += len(check)
-            res = await bus.issue(CiReq("r", lo, 3, 0, 0, RESP_OKAY, None, f"{label}-wide-r", **kw))
-            results.append(res)
-            data = 0 if res.data is None else res.data
-            halves = [data & masks[0], (data >> 32) & masks[1]]
-            self._grade(
-                not res.fail() and halves == list(loaded),
-                "CHK-CI-WIDE-NONMOD",
-                f"{res.fmt()} halves under masks lo=0x{halves[0]:08x} hi=0x{halves[1]:08x}, "
-                f"expected OKAY and lo=0x{loaded[0]:08x} hi=0x{loaded[1]:08x} (LSU-loaded)",
-                False,
-            )
+                results.append(res)
+                data = 0 if res.data is None else res.data
+                halves = [data & masks[0], (data >> 32) & masks[1]]
+                self._grade(
+                    not res.fail() and halves == list(loaded),
+                    "CHK-CI-WIDE-NONMOD",
+                    f"{res.fmt()} halves under masks lo=0x{halves[0]:08x} hi=0x{halves[1]:08x}, "
+                    f"expected OKAY and lo=0x{loaded[0]:08x} hi=0x{loaded[1]:08x} (LSU-loaded)",
+                    False,
+                )
+                prev = loaded
             for k in (0, 1):
                 await dead._access(SepAxiOp.WRITE, lo + 4 * k, wdata=held[k])
         self.logger.info(
@@ -2148,10 +2157,10 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
     ) -> dict:
         """One access to the TRNG window; returns the initiator and port record.
 
-        ``lsu_shape`` gives a single-beat access the attributes of a VeeR EL2 LSU
-        side-effect access: AxPROT 0b001, SEP's source ID, AxCACHE 0, AxREGION
-        addr[31:28], AxQOS 0, AxLOCK 0
-        (vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/lsu/el2_lsu_bus_buffer.sv).
+        ``lsu_shape`` gives a single-beat access the attributes of a CPU LSU access
+        to an ``mrac`` side-effect region: AxPROT 0b001, SEP's source ID in AxUSER,
+        AxCACHE 0 and AxREGION addr[31:28] (hw/sys/sep/doc/cpu.adoc:48-49, 78-91,
+        123-127). AxQOS 0 and AxLOCK 0 are bench shaping (``lsu_attrs``).
 
         The port record of a burst stays open until the next access is issued,
         which closes it (``sealed``) before its own mark; the record of a
