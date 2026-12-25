@@ -38,16 +38,13 @@ complement, a write-locked one refuses it with SLVERR and still holds the
 image. Every image senses a non-zero LOCKS, so
 a write of 0 is a real clear attempt: LOCKS must keep its sensed value, read
 all-ones after a write of all-ones, and keep all-ones across a second write of
-0. The set compare covers the bits the RDL declares: all of SUPPLEMENTARY_LOCKS and
-the sixteen HARNESS_LOCKS fields, whose other slots the RDL calls reserved while
-``architecture.adoc`` calls the whole shadow copy write-1-to-set; what the
-reserved bits read is logged. The write-of-0 compares cover every bit: the first
-write of 0 must leave each word at its sensed value, and after the write of 1 a
-bit of a LOCKS word that read 1 must still read 1 after a write of 0. A sweep of all 64 words then
-requires the same hold of the four LOCKS words and reads every other word without
-disclosing it. Cold
-reset, observe sense restart, and read all 64 words against the image once
-more -- the shadow writes above are gone because the shadow file is reloaded
+0. Every compare covers all 32 bits of each of the four words: the RDL declares
+write-1-to-set fields in all 64 bits of SUPPLEMENTARY_LOCKS and bits 15:0 of
+HARNESS_LOCKS, and says of HARNESS_LOCKS bits 63:16 that they "store and read back
+set-only like the declared lock bits". A sweep of all 64 words then requires
+all-ones of the four LOCKS words again and reads every other word without
+disclosing it. Cold reset, observe sense restart, and read all 64 words against
+the image once more -- the shadow writes above are gone because the shadow file is reloaded
 from the bank.
 """
 
@@ -64,7 +61,6 @@ from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
 from .smc_addr_map import (
     _REPO,
     _field_mask,
-    _parse_simple_defines,
     smc_addr,
     smc_indexed_addr,
 )
@@ -92,24 +88,6 @@ LOCKS_WORDS = range(
     )
     // 4,
 )
-_HARNESS_LOCKS_FIELDS = 0
-for _symbol, _value in _parse_simple_defines(_SMC_EFUSE_MAP_H).items():
-    if _symbol.startswith("SMC_EFUSE_MAP__HARNESS_LOCKS__") and _symbol.endswith("_bm"):
-        _HARNESS_LOCKS_FIELDS |= _value
-assert _HARNESS_LOCKS_FIELDS, f"no HARNESS_LOCKS field mask in {_SMC_EFUSE_MAP_H}"
-#: Per LOCKS word, the bits a write of 1 must set. smc_efuse_map.rdl declares
-#: HARNESS_LOCKS fields in bits 15:0 only and calls lock slots 8 to 31 reserved,
-#: while hw/ip/efuse/doc/architecture.adoc calls the whole shadow copy
-#: write-1-to-set; the two disagree on bits 63:16, so the set compare of the
-#: HARNESS_LOCKS words covers the declared fields. SUPPLEMENTARY_LOCKS declares
-#: all 64 bits. A mask of 0 means the word has no set compare.
-LOCKS_SET_MASKS = (
-    _HARNESS_LOCKS_FIELDS & _WORD_MASK,
-    (_HARNESS_LOCKS_FIELDS >> 32) & _WORD_MASK,
-    _WORD_MASK,
-    _WORD_MASK,
-)
-assert len(LOCKS_SET_MASKS) == len(LOCKS_WORDS)
 #: Every map word outside LOCKS.
 DATA_WORDS = tuple(w for w in range(EFUSE_MAP_WORDS) if w not in LOCKS_WORDS)
 #: AXI response of a locked shadow access (smc_efuse_map.rdl, LOCKS).
@@ -321,16 +299,10 @@ EXPECTED_ACCESSES = 3 * EFUSE_MAP_WORDS + 2 * len(DATA_WORDS) + 3 * 2 * len(LOCK
 #: non-LOCKS words are held to non-disclosure, and the LOCKS reads of the set-only
 #: leg are compared by the sequence.
 EXPECTED_VALUE_CHECKS = 2 * EFUSE_MAP_WORDS + len(DATA_WORDS)
-#: LOCKS words with a set compare (a non-zero LOCKS_SET_MASKS entry).
-_LOCKS_SET_WORDS = sum(1 for mask in LOCKS_SET_MASKS if mask)
-#: The fewest LOCKS compares one run makes in the set-only leg: every word in full
-#: against its sensed value after the first write of 0, and each word with a set
-#: compare three more times (its fields after the write of 1, and the hold of
-#: every bit that read 1 after the second write of 0 and again in the locked
-#: sweep). A HARNESS_LOCKS word whose reserved bits read 1 after the write of 1
-#: has the two hold compares as well, so a run can make more; the sequence counts
-#: what it made.
-EXPECTED_LOCKS_SET_CHECKS_MIN = len(LOCKS_WORDS) + 3 * _LOCKS_SET_WORDS
+#: The LOCKS compares one run makes in the set-only leg, each over all 32 bits: every
+#: word against its sensed value after the first write of 0, and against all-ones after
+#: the write of 1, after the second write of 0 and in the locked sweep.
+EXPECTED_LOCKS_CHECKS = 4 * len(LOCKS_WORDS)
 
 
 class smc_efuse_image_pattern_test_seq(SmcResetSeqBase, SmcCsrSeq):
@@ -428,55 +400,41 @@ class smc_efuse_image_pattern_test_seq(SmcResetSeqBase, SmcCsrSeq):
             f"{image.path.name} senses LOCKS = 0, so a write of 0 cannot tell a "
             "set-only LOCKS from a plain read-write register"
         )
-        # The sensed words were compared in full by the first sweep. A write of 0 changes
-        # no bit of a LOCKS word: the RDL fields are write-1-to-set, architecture.adoc
-        # calls the shadow copies write-1-to-set, and smc-programming.adoc says "Bits of
-        # the HARNESS_LOCKS register cannot be cleared once they are set by software". So
-        # the first write of 0 must leave every word equal to its sensed value in all 32
-        # bits, and after the write of 1 a bit of any LOCKS word that read 1 must still
-        # read 1 after a write of 0, whether or not the RDL declares a field there.
+        # The sensed words were compared in full by the first sweep. The LOCKS words are
+        # write-1-to-set in all 32 bits: architecture.adoc says so of the shadow copies,
+        # smc_efuse_map.rdl declares the fields woset and says of HARNESS_LOCKS bits 63:16,
+        # which hold no field, that they "store and read back set-only like the declared
+        # lock bits". So the first write of 0 leaves every word at its sensed value, the
+        # write of all-ones sets every bit, and the second write of 0 clears none.
         held = [image.words[w] for w in LOCKS_WORDS]
-        reserved_reads: list[tuple[str, int, int]] = []
         for label, data in (("CLEAR", 0), ("SET", _WORD_MASK), ("CLEAR_AFTER_SET", 0)):
             for word in LOCKS_WORDS:
                 await self.csr_write(f"LOCKS_{label}_W{word}", word_addr(word), data)
-            for index, (word, mask) in enumerate(zip(LOCKS_WORDS, LOCKS_SET_MASKS)):
+            for index, word in enumerate(LOCKS_WORDS):
                 got = await self.csr_read(f"LOCKS_{label}_RB_W{word}", word_addr(word))
+                want = held[index] | data
+                assert got == want, (
+                    f"LOCKS word {word} @ 0x{word_addr(word):08x} after {label} reads "
+                    f"0x{got:08x}, expected 0x{want:08x}: bits 0x{got ^ want:08x} differ from "
+                    f"the write-1-to-set value of 0x{data:08x} over 0x{held[index]:08x}"
+                )
+                held[index] = want
                 if label == "CLEAR":
-                    assert got == held[index], (
-                        f"LOCKS word {word} @ 0x{word_addr(word):08x} after {label} reads "
-                        f"0x{got:08x}, not its sensed 0x{held[index]:08x}: a write of 0 "
-                        f"changed bits 0x{got ^ held[index]:08x}"
-                    )
                     self.locks_unchanged_checks += 1
-                elif data == 0:
-                    if held[index]:
-                        assert got & held[index] == held[index], (
-                            f"LOCKS word {word} @ 0x{word_addr(word):08x} after {label} "
-                            f"reads 0x{got:08x}: bits 0x{held[index] & ~got:08x} that read "
-                            f"1 before the write of 0 (0x{held[index]:08x}) were cleared"
-                        )
-                        self.locks_hold_checks += 1
-                elif mask:
-                    assert got & mask == mask, (
-                        f"LOCKS word {word} @ 0x{word_addr(word):08x} after {label} reads "
-                        f"0x{got:08x}, expected its declared bits 0x{mask:08x} all set"
-                    )
+                elif data:
                     self.locks_set_checks += 1
-                held[index] |= got
-                reserved_reads.append((label, word, got & ~mask & _WORD_MASK))
+                else:
+                    self.locks_hold_checks += 1
 
         for word in range(EFUSE_MAP_WORDS):
             if word in LOCKS_WORDS:
                 index = word - LOCKS_WORDS[0]
                 got = await self.csr_read(f"LOCKED_W{word}", word_addr(word))
-                if held[index]:
-                    assert got & held[index] == held[index], (
-                        f"LOCKS word {word} @ 0x{word_addr(word):08x} reads 0x{got:08x} in "
-                        f"the locked sweep: bits 0x{held[index] & ~got:08x} that read 1 "
-                        f"earlier (0x{held[index]:08x}) were cleared"
-                    )
-                    self.locks_hold_checks += 1
+                assert got == held[index], (
+                    f"LOCKS word {word} @ 0x{word_addr(word):08x} reads 0x{got:08x} in the "
+                    f"locked sweep, expected 0x{held[index]:08x}"
+                )
+                self.locks_hold_checks += 1
                 continue
             got = await self._read_locked(f"LOCKED_W{word}", word)
             content = (image.words[word], ~image.words[word] & _WORD_MASK)
@@ -492,36 +450,26 @@ class smc_efuse_image_pattern_test_seq(SmcResetSeqBase, SmcCsrSeq):
         assert self.locks_unchanged_checks == len(LOCKS_WORDS), (
             f"{self.locks_unchanged_checks} full-word LOCKS compares, expected {len(LOCKS_WORDS)}"
         )
-        assert self.locks_set_checks == _LOCKS_SET_WORDS, (
-            f"{self.locks_set_checks} LOCKS field compares, expected {_LOCKS_SET_WORDS}"
+        assert self.locks_set_checks == len(LOCKS_WORDS), (
+            f"{self.locks_set_checks} LOCKS set compares, expected {len(LOCKS_WORDS)}"
         )
         locks_checks = self.locks_unchanged_checks + self.locks_set_checks + self.locks_hold_checks
-        assert locks_checks >= EXPECTED_LOCKS_SET_CHECKS_MIN, (
-            f"{locks_checks} LOCKS compares, fewer than {EXPECTED_LOCKS_SET_CHECKS_MIN}"
+        assert locks_checks == EXPECTED_LOCKS_CHECKS, (
+            f"{locks_checks} LOCKS compares, expected {EXPECTED_LOCKS_CHECKS}"
         )
         cocotb.log.info(
             "CHK-EFUSE-IMG-LOCKS-SET-ONLY: every LOCKS word read its sensed value in all 32 "
             "bits after a write of 0 (sensed lock slots 0x%016x), %d full-word compares; "
-            "the declared bits (per-word masks %s) read all set after a write of all-ones, "
-            "%d field compares; every bit of a LOCKS word that read 1 after that write, "
-            "declared or not, still read 1 after the second write of 0 and in the locked "
-            "sweep, %d hold compares; all %d other words, read-locked, then returned "
-            "neither their image word nor its complement, each with SLVERR and 0xBADCAB1E "
-            "(response codes seen: %s)",
+            "every LOCKS word read 0xffffffff after a write of all-ones, %d set compares, and "
+            "still after the second write of 0 and in the locked sweep, %d hold compares; all %d "
+            "other words, read-locked, then returned neither their image word nor its "
+            "complement, each with SLVERR and 0xBADCAB1E (response codes seen: %s)",
             image.locks,
             self.locks_unchanged_checks,
-            [f"0x{m:08x}" for m in LOCKS_SET_MASKS],
             self.locks_set_checks,
             self.locks_hold_checks,
             self.nondisclosure_checks,
             sorted(self.locked_read_resps),
-        )
-        cocotb.log.info(
-            "OBS-EFUSE-IMG-LOCKS-RESERVED: bits of the LOCKS words outside the declared "
-            "fields as read after each write, logged and not compared against the written "
-            "data (smc_efuse_map.rdl declares no field there and calls the slots reserved, "
-            "architecture.adoc calls the whole shadow copy write-1-to-set): %s",
-            ", ".join(f"{label} W{word}=0x{bits:08x}" for label, word, bits in reserved_reads),
         )
 
         await self._send(SmcResetOp.COLD_RST_LO)

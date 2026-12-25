@@ -181,7 +181,7 @@ Toggle target_base_i "logic target_base_i[31:0]"
 
 CHECKSUM: "2196427632 2116802384"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_dma_local_alias_remap
-ANNOTATION: "SEP-REMAP-CONST-PORT: region_size_i and target_base_i are the sep_pkg constants SepLocalAliasRegionSize/Base (sep_pkg.sv:532-533) at the instantiation (hw/sys/sep/rtl/sep_dma_wrap.sv:359-360). NOT waived: local_alias_base_i and the derived end/adjust nets, which SEP_LOCAL_BASE_ADDR moves."
+ANNOTATION: "SEP-REMAP-CONST-PORT: region_size_i and target_base_i are the sep_pkg constants SepLocalAliasRegionSize/Base (sep_pkg.sv:532-533) at the instantiation (hw/sys/sep/rtl/sep_dma_wrap.sv:360-361). NOT waived: local_alias_base_i and the derived end/adjust nets, which SEP_LOCAL_BASE_ADDR moves."
 Toggle region_size_i "logic region_size_i[31:0]"
 Toggle target_base_i "logic target_base_i[31:0]"
 
@@ -304,7 +304,7 @@ Toggle mst_req_o.r_ready "logic mst_req_o.r_ready"
 
 CHECKSUM: "2196427632 2116802384"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_dma_local_alias_remap
-ANNOTATION: "SEP-DMA-MASTER-TIED: only the secure DMA host port drives this path. axi_lite_to_axi.sv:39-67 set burst FIXED, size log2(4), wlast 1 and id, len, lock, qos, region, atop and user to 0; sep_dma_wrap.sv:309-310 feed cache 4'b0000; the upsizer and the remap pass them unchanged. SEP-DMA-SIZE-WORD and SEP-DMA-PROT-HIGH-ZERO waive size[0], size[2] and prot[2:1] of these nets. NOT waived: addr, size[1], prot[0] and the W data/strobe."
+ANNOTATION: "SEP-DMA-MASTER-TIED: only the secure DMA host port drives this path. axi_lite_to_axi.sv:39-67 set burst FIXED, size log2(4), wlast 1 and id, len, lock, qos, region, atop and user to 0; sep_dma_wrap.sv:310-311 feed cache 4'b0000; the upsizer and the remap pass them unchanged. SEP-DMA-SIZE-WORD and SEP-DMA-PROT-HIGH-ZERO waive size[0], size[2] and prot[2:1] of these nets. NOT waived: addr, size[1], prot[0] and the W data/strobe."
 Toggle slv_req_i.aw.id "logic slv_req_i.aw.id[2:0]"
 Toggle slv_req_i.aw.len "logic slv_req_i.aw.len[7:0]"
 Toggle slv_req_i.aw.burst "logic slv_req_i.aw.burst[1:0]"
@@ -472,7 +472,7 @@ Toggle tl_d_o.d_opcode [2:1] "logic tl_d_o.d_opcode[2:0]"
 
 CHECKSUM: "978324596 1601839323"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_wdt_wrap
-ANNOTATION: "SEP-WDT-ALERT-PING-TIED: sep_wdt_wrap.sv:215 ties ping_req_i to 1'b0 on the alert receiver, so the ping wires of its rx struct cannot move. NOT waived: alert_p and ack_p, which move when the timer raises an alert -- a fault-injection gap."
+ANNOTATION: "SEP-WDT-ALERT-PING-TIED: sep_wdt_wrap.sv:216 ties ping_req_i to 1'b0 on the alert receiver, so the ping wires of its rx struct cannot move. NOT waived: alert_p and ack_p, which move when the timer raises an alert -- a fault-injection gap."
 Toggle wdt_alert_rx[0].ping_p "logic wdt_alert_rx[0].ping_p"
 Toggle wdt_alert_rx[0].ping_n "logic wdt_alert_rx[0].ping_n"
 
@@ -484,7 +484,7 @@ Toggle sep_io_axi_resp_o.b.user "logic sep_io_axi_resp_o.b.user[11:0]"
 
 CHECKSUM: "273157280 2807605799"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap
-ANNOTATION: "SEP-DMA-MASTER-TIED: only the secure DMA host port drives this path. axi_lite_to_axi.sv:39-67 set burst FIXED, size log2(4), wlast 1 and id, len, lock, qos, region, atop and user to 0; sep_dma_wrap.sv:309-310 feed cache 4'b0000; the upsizer and the remap pass them unchanged. SEP-DMA-PROT-CONST waives prot on these nets. NOT waived: addr and the W data/strobe."
+ANNOTATION: "SEP-DMA-MASTER-TIED: only the secure DMA host port drives this path. axi_lite_to_axi.sv:39-67 set burst FIXED, size log2(4), wlast 1 and id, len, lock, qos, region, atop and user to 0; sep_dma_wrap.sv:310-311 feed cache 4'b0000; the upsizer and the remap pass them unchanged. SEP-DMA-PROT-CONST waives prot on these nets. NOT waived: addr and the W data/strobe."
 Toggle axi32_mst_req.aw.id "logic axi32_mst_req.aw.id[2:0]"
 Toggle axi32_mst_req.aw.len "logic axi32_mst_req.aw.len[7:0]"
 Toggle axi32_mst_req.aw.burst "logic axi32_mst_req.aw.burst[1:0]"
@@ -530,7 +530,7 @@ Toggle tl_d_o.d_opcode [2:1] "logic tl_d_o.d_opcode[2:0]"
 
 CHECKSUM: "273157280 2807605799"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap
-ANNOTATION: "SEP-DMA-HOST-TL-TIED: host_tl_h_o comes from tlul_adapter_host in secure_dma. tlul_adapter_host.sv:108-118 drive a_param 0, a_size WordSize, a_address[1:0] 0, d_ready 1 and opcode GET/PUT_FULL/PUT_PARTIAL (a_opcode[1] 0); MAX_REQS = NUM_MAX_OUTSTANDING_REQS = 1 (secure_dma_pkg.sv:105) ties a_source to 0 (tlul_adapter_host.sv:69-70); instr_type is MuBi4False and rsvd is TL_USER_RSVD = '0 (sep.sv:1204). host_tl_h_i comes from tlul_to_axi_lite.sv:135 and :246,248 (sep_dma_wrap.sv:286): d_param and d_sink 0, d_opcode ACCESS_ACK or ACCESS_ACK_DATA (d_opcode[2:1] 0). The TB host stall force (hw/sys/sep/dv/tb/tb_top.sv:3809-3811) drives the same fields to the same 0. NOT waived: address, data, mask, d_error, the response echo fields d_source and d_size, and the integrity fields."
+ANNOTATION: "SEP-DMA-HOST-TL-TIED: host_tl_h_o comes from tlul_adapter_host in secure_dma. tlul_adapter_host.sv:108-118 drive a_param 0, a_size WordSize, a_address[1:0] 0, d_ready 1 and opcode GET/PUT_FULL/PUT_PARTIAL (a_opcode[1] 0); MAX_REQS = NUM_MAX_OUTSTANDING_REQS = 1 (secure_dma_pkg.sv:105) ties a_source to 0 (tlul_adapter_host.sv:69-70); instr_type is MuBi4False and rsvd is TL_USER_RSVD = '0 (sep.sv:1204). host_tl_h_i comes from tlul_to_axi_lite.sv:135 and :246,248 (sep_dma_wrap.sv:287): d_param and d_sink 0, d_opcode ACCESS_ACK or ACCESS_ACK_DATA (d_opcode[2:1] 0). The TB host stall force (hw/sys/sep/dv/tb/tb_top.sv:3809-3811) drives the same fields to the same 0. NOT waived: address, data, mask, d_error, the response echo fields d_source and d_size, and the integrity fields."
 Toggle host_tl_h_o.a_user.instr_type "logic host_tl_h_o.a_user.instr_type[3:0]"
 Toggle host_tl_h_o.a_user.rsvd "logic host_tl_h_o.a_user.rsvd[9:0]"
 Toggle host_tl_h_o.a_address [1:0] "logic host_tl_h_o.a_address[31:0]"
@@ -545,7 +545,7 @@ Toggle host_tl_h_i.d_opcode [2:1] "logic host_tl_h_i.d_opcode[2:0]"
 
 CHECKSUM: "19608585 1152219882"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_tlul_to_axi_lite_dma
-ANNOTATION: "SEP-DMA-HOST-TL-TIED: host_tl_h_o comes from tlul_adapter_host in secure_dma. tlul_adapter_host.sv:108-118 drive a_param 0, a_size WordSize, a_address[1:0] 0, d_ready 1 and opcode GET/PUT_FULL/PUT_PARTIAL (a_opcode[1] 0); MAX_REQS = NUM_MAX_OUTSTANDING_REQS = 1 (secure_dma_pkg.sv:105) ties a_source to 0 (tlul_adapter_host.sv:69-70); instr_type is MuBi4False and rsvd is TL_USER_RSVD = '0 (sep.sv:1204); tl_i is host_tl_h_o (hw/sys/sep/rtl/sep_dma_wrap.sv:285). NOT waived: address, data, mask, the integrity fields and every tl_o response field."
+ANNOTATION: "SEP-DMA-HOST-TL-TIED: host_tl_h_o comes from tlul_adapter_host in secure_dma. tlul_adapter_host.sv:108-118 drive a_param 0, a_size WordSize, a_address[1:0] 0, d_ready 1 and opcode GET/PUT_FULL/PUT_PARTIAL (a_opcode[1] 0); MAX_REQS = NUM_MAX_OUTSTANDING_REQS = 1 (secure_dma_pkg.sv:105) ties a_source to 0 (tlul_adapter_host.sv:69-70); instr_type is MuBi4False and rsvd is TL_USER_RSVD = '0 (sep.sv:1204); tl_i is host_tl_h_o (hw/sys/sep/rtl/sep_dma_wrap.sv:286). NOT waived: address, data, mask, the integrity fields and every tl_o response field."
 Toggle tl_i.a_user.instr_type "logic tl_i.a_user.instr_type[3:0]"
 Toggle tl_i.a_user.rsvd "logic tl_i.a_user.rsvd[9:0]"
 Toggle tl_i.a_address [1:0] "logic tl_i.a_address[31:0]"
@@ -581,49 +581,17 @@ Condition 55 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
 
 CHECKSUM: "1041974501 3774724742"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_wdt_wrap.u_wdt_axi_lite_to_tlul
-ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/sep_wdt_wrap.sv:159-166), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements, its IDLE branch arm and the IDLE->AXI_B_RESP transition cannot occur. NOT waived: the PUT_PARTIAL_DATA path and every reset-to-IDLE transition."
-Block 30 "2970101142" "req_error_d = 1'b0;"
-
-CHECKSUM: "1041974501 3047409790"
-INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_wdt_wrap.u_wdt_axi_lite_to_tlul
-ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/sep_wdt_wrap.sv:159-166), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements, its IDLE branch arm and the IDLE->AXI_B_RESP transition cannot occur. NOT waived: the PUT_PARTIAL_DATA path and every reset-to-IDLE transition."
-Branch 8 "3464338896" "state_q" (1) "state_q IDLE ,0,1,1,-,-,-,-,-,-,-,-,-"
-
-CHECKSUM: "1041974501 3453034612"
-INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_wdt_wrap.u_wdt_axi_lite_to_tlul
-ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/sep_wdt_wrap.sv:159-166), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements, its IDLE branch arm and the IDLE->AXI_B_RESP transition cannot occur. NOT waived: the PUT_PARTIAL_DATA path and every reset-to-IDLE transition."
-Fsm state_q "3453034612"
-Transition IDLE->AXI_B_RESP "0->6"
-
-CHECKSUM: "1041974501 3774724742"
-INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_axi_lite_to_tlul_reg
-ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/sep_dma_wrap.sv:247-256), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements, its IDLE branch arm and the IDLE->AXI_B_RESP transition cannot occur. NOT waived: the PUT_PARTIAL_DATA path and every reset-to-IDLE transition."
-Block 30 "2970101142" "req_error_d = 1'b0;"
-
-CHECKSUM: "1041974501 3047409790"
-INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_axi_lite_to_tlul_reg
-ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/sep_dma_wrap.sv:247-256), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements, its IDLE branch arm and the IDLE->AXI_B_RESP transition cannot occur. NOT waived: the PUT_PARTIAL_DATA path and every reset-to-IDLE transition."
-Branch 8 "3464338896" "state_q" (1) "state_q IDLE ,0,1,1,-,-,-,-,-,-,-,-,-"
-
-CHECKSUM: "1041974501 3453034612"
-INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_axi_lite_to_tlul_reg
-ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/sep_dma_wrap.sv:247-256), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements, its IDLE branch arm and the IDLE->AXI_B_RESP transition cannot occur. NOT waived: the PUT_PARTIAL_DATA path and every reset-to-IDLE transition."
-Fsm state_q "3453034612"
-Transition IDLE->AXI_B_RESP "0->6"
-
-CHECKSUM: "1041974501 3774724742"
-INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_wdt_wrap.u_wdt_axi_lite_to_tlul
-ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (defaults at hw/common/axi/axi_lite_to_tlul.sv:29-30; no override at hw/sys/sep/rtl/sep_wdt_wrap.sv:159-166), so the else arms at hw/common/axi/axi_lite_to_tlul.sv:256/:266 and their all-ones placeholder assignments at :257/:267 are dead by parameter. NOT waived: the generate-on arms at :245/:261."
+ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (defaults at hw/common/axi/axi_lite_to_tlul.sv:29-30; no override at hw/sys/sep/rtl/sep_wdt_wrap.sv:159-167), so the else arms at hw/common/axi/axi_lite_to_tlul.sv:256/:266 and their all-ones placeholder assignments at :257/:267 are dead by parameter. NOT waived: the generate-on arms at :245/:261."
 Block 57 "915842203" "cmd_intg = {tlul_pkg::H2D_CMD_INTG_WIDTH {1'b1}};"
 
 CHECKSUM: "1041974501 3774724742"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_wdt_wrap.u_wdt_axi_lite_to_tlul
-ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (defaults at hw/common/axi/axi_lite_to_tlul.sv:29-30; no override at hw/sys/sep/rtl/sep_wdt_wrap.sv:159-166), so the else arms at hw/common/axi/axi_lite_to_tlul.sv:256/:266 and their all-ones placeholder assignments at :257/:267 are dead by parameter. NOT waived: the generate-on arms at :245/:261."
+ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (defaults at hw/common/axi/axi_lite_to_tlul.sv:29-30; no override at hw/sys/sep/rtl/sep_wdt_wrap.sv:159-167), so the else arms at hw/common/axi/axi_lite_to_tlul.sv:256/:266 and their all-ones placeholder assignments at :257/:267 are dead by parameter. NOT waived: the generate-on arms at :245/:261."
 Block 60 "2397383519" "data_intg = {tlul_pkg::DATA_INTG_WIDTH {1'b1}};"
 
 CHECKSUM: "1041974501 3047409790"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_wdt_wrap.u_wdt_axi_lite_to_tlul
-ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (defaults at hw/common/axi/axi_lite_to_tlul.sv:29-30; no override at hw/sys/sep/rtl/sep_wdt_wrap.sv:159-166), so the else arms at hw/common/axi/axi_lite_to_tlul.sv:256/:266 and their all-ones placeholder assignments at :257/:267 are dead by parameter. NOT waived: the generate-on arms at :245/:261."
+ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (defaults at hw/common/axi/axi_lite_to_tlul.sv:29-30; no override at hw/sys/sep/rtl/sep_wdt_wrap.sv:159-167), so the else arms at hw/common/axi/axi_lite_to_tlul.sv:256/:266 and their all-ones placeholder assignments at :257/:267 are dead by parameter. NOT waived: the generate-on arms at :245/:261."
 Branch 9 "1189517418" "ENABLE_CMD_INTG_GEN" (1) "ENABLE_CMD_INTG_GEN 0"
 Branch 10 "2160096988" "ENABLE_DATA_INTG_GEN" (1) "ENABLE_DATA_INTG_GEN 0"
 
@@ -661,23 +629,23 @@ Branch 10 "2160096988" "ENABLE_DATA_INTG_GEN" (1) "ENABLE_DATA_INTG_GEN 0"
 
 CHECKSUM: "19608585 2552128990"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_tlul_to_axi_lite_dma
-ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_RSP_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (hw/sys/sep/rtl/sep_dma_wrap.sv:279-280 from ENABLE_DATA_INTG_GEN = 1 at hw/sys/sep/rtl/sep.sv:1202), so the else arms at hw/common/axi/tlul_to_axi_lite.sv:275/:285 and their all-ones placeholder assignments at :276/:286 are dead by parameter. NOT waived: the generate-on arms at :265/:280."
+ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_RSP_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (hw/sys/sep/rtl/sep_dma_wrap.sv:280-281 from ENABLE_DATA_INTG_GEN = 1 at hw/sys/sep/rtl/sep.sv:1202), so the else arms at hw/common/axi/tlul_to_axi_lite.sv:275/:285 and their all-ones placeholder assignments at :276/:286 are dead by parameter. NOT waived: the generate-on arms at :265/:280."
 Block 76 "993725118" "rsp_intg = {tlul_pkg::D2H_RSP_INTG_WIDTH {1'b1}};"
 
 CHECKSUM: "19608585 2552128990"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_tlul_to_axi_lite_dma
-ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_RSP_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (hw/sys/sep/rtl/sep_dma_wrap.sv:279-280 from ENABLE_DATA_INTG_GEN = 1 at hw/sys/sep/rtl/sep.sv:1202), so the else arms at hw/common/axi/tlul_to_axi_lite.sv:275/:285 and their all-ones placeholder assignments at :276/:286 are dead by parameter. NOT waived: the generate-on arms at :265/:280."
+ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_RSP_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (hw/sys/sep/rtl/sep_dma_wrap.sv:280-281 from ENABLE_DATA_INTG_GEN = 1 at hw/sys/sep/rtl/sep.sv:1202), so the else arms at hw/common/axi/tlul_to_axi_lite.sv:275/:285 and their all-ones placeholder assignments at :276/:286 are dead by parameter. NOT waived: the generate-on arms at :265/:280."
 Block 79 "2397383519" "data_intg = {tlul_pkg::DATA_INTG_WIDTH {1'b1}};"
 
 CHECKSUM: "19608585 1288181950"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_tlul_to_axi_lite_dma
-ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_RSP_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (hw/sys/sep/rtl/sep_dma_wrap.sv:279-280 from ENABLE_DATA_INTG_GEN = 1 at hw/sys/sep/rtl/sep.sv:1202), so the else arms at hw/common/axi/tlul_to_axi_lite.sv:275/:285 and their all-ones placeholder assignments at :276/:286 are dead by parameter. NOT waived: the generate-on arms at :265/:280."
+ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_RSP_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (hw/sys/sep/rtl/sep_dma_wrap.sv:280-281 from ENABLE_DATA_INTG_GEN = 1 at hw/sys/sep/rtl/sep.sv:1202), so the else arms at hw/common/axi/tlul_to_axi_lite.sv:275/:285 and their all-ones placeholder assignments at :276/:286 are dead by parameter. NOT waived: the generate-on arms at :265/:280."
 Branch 15 "3993283767" "ENABLE_RSP_INTG_GEN" (1) "ENABLE_RSP_INTG_GEN 0"
 Branch 16 "2160096988" "ENABLE_DATA_INTG_GEN" (1) "ENABLE_DATA_INTG_GEN 0"
 
 CHECKSUM: "19608585 1288181950"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_tlul_to_axi_lite_dma
-ANNOTATION: "SEP-DMA-HOST-DREADY-TIED: tl_i is host_tl_h_o (hw/sys/sep/rtl/sep_dma_wrap.sv:285), driven by tlul_adapter_host u_dma_host_tlul_host in secure_dma (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:241), and hw/common/tlul/rtl/tlul_adapter_host.sv:118 ties d_ready to 1, so the TL_D_RESP arm that waits on d_ready = 0 (hw/common/axi/tlul_to_axi_lite.sv:251) cannot occur. NOT waived: the d_ready = 1 arm."
+ANNOTATION: "SEP-DMA-HOST-DREADY-TIED: tl_i is host_tl_h_o (hw/sys/sep/rtl/sep_dma_wrap.sv:286), driven by tlul_adapter_host u_dma_host_tlul_host in secure_dma (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:241), and hw/common/tlul/rtl/tlul_adapter_host.sv:118 ties d_ready to 1, so the TL_D_RESP arm that waits on d_ready = 0 (hw/common/axi/tlul_to_axi_lite.sv:251) cannot occur. NOT waived: the d_ready = 1 arm."
 Branch 14 "255991702" "state_q" (18) "state_q TL_D_RESP ,-,-,-,-,-,-,-,-,-,0"
 
 CHECKSUM: "1765219151 2977108010"
@@ -3157,7 +3125,7 @@ Toggle slv_req_i.aw.id [2] "logic slv_req_i.aw.id[2:0]"
 
 CHECKSUM: "2196427632 2116802384"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_dma_local_alias_remap
-ANNOTATION: "SEP-DMA-PROT-HIGH-ZERO: hw/sys/sep/rtl/sep_dma_wrap.sv:85 and :294-296 set the DMA AR/AW prot to DmaAxProt = 3'b001; vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:42,59 copy it, vendor/pulp-platform/axi/upstream/src/axi_dw_upsizer.sv:390,702 load it or hold the reset/idle '0 (:373,683), and hw/ip/axi_window_remap/rtl/axi_window_remap.sv:63,81 copy it, so prot[2:1] is 0. NOT waived: prot[0], which the upsizer moves between 0 and 1, and the DMA address, data, strobe and handshake nets."
+ANNOTATION: "SEP-DMA-PROT-HIGH-ZERO: hw/sys/sep/rtl/sep_dma_wrap.sv:85 and :295-297 set the DMA AR/AW prot to DmaAxProt = 3'b001; vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:42,59 copy it, vendor/pulp-platform/axi/upstream/src/axi_dw_upsizer.sv:390,702 load it or hold the reset/idle '0 (:373,683), and hw/ip/axi_window_remap/rtl/axi_window_remap.sv:63,81 copy it, so prot[2:1] is 0. NOT waived: prot[0], which the upsizer moves between 0 and 1, and the DMA address, data, strobe and handshake nets."
 Toggle slv_req_i.ar.prot [2:1] "logic slv_req_i.ar.prot[2:0]"
 Toggle slv_req_i.aw.prot [2:1] "logic slv_req_i.aw.prot[2:0]"
 Toggle mst_req_o.ar.prot [2:1] "logic mst_req_o.ar.prot[2:0]"
@@ -3370,7 +3338,7 @@ Toggle fast_spi_en "logic fast_spi_en"
 
 CHECKSUM: "273157280 2807605799"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap
-ANNOTATION: "SEP-DMA-ADDR-WORD-ALIGNED: hw/common/tlul/rtl/tlul_adapter_host.sv:115 drives a_address[1:0] to 0 (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:237,247); hw/common/axi/tlul_to_axi_lite.sv:158,181,204 copy it (reset :100); vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:41,58 copy it with burst FIXED (:44,61) and cache 0 (hw/sys/sep/rtl/sep_dma_wrap.sv:309-310), so vendor/pulp-platform/axi/upstream/src/axi_dw_upsizer.sv:390,527,652,702 hold the address unchanged (reset '0 at :373,683). NOT waived: address bits [31:2], and dma_req_o.Ax.addr, which the sw-writable SEP_LOCAL_BASE_ADDR moves through the remap."
+ANNOTATION: "SEP-DMA-ADDR-WORD-ALIGNED: hw/common/tlul/rtl/tlul_adapter_host.sv:115 drives a_address[1:0] to 0 (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:237,247); hw/common/axi/tlul_to_axi_lite.sv:158,181,204 copy it (reset :100); vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:41,58 copy it with burst FIXED (:44,61) and cache 0 (hw/sys/sep/rtl/sep_dma_wrap.sv:310-311), so vendor/pulp-platform/axi/upstream/src/axi_dw_upsizer.sv:390,527,652,702 hold the address unchanged (reset '0 at :373,683). NOT waived: address bits [31:2], and dma_req_o.Ax.addr, which the sw-writable SEP_LOCAL_BASE_ADDR moves through the remap."
 Toggle axi_lite_mst_req.ar.addr [1:0] "logic axi_lite_mst_req.ar.addr[31:0]"
 Toggle axi_lite_mst_req.aw.addr [1:0] "logic axi_lite_mst_req.aw.addr[31:0]"
 Toggle axi32_mst_req.ar.addr [1:0] "logic axi32_mst_req.ar.addr[31:0]"
@@ -3394,7 +3362,7 @@ Toggle req_addr_d [1:0] "logic req_addr_d[31:0]"
 
 CHECKSUM: "273157280 2807605799"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap
-ANNOTATION: "SEP-DMA-PROT-CONST: hw/common/axi/tlul_to_axi_lite.sv:140 sets axi_lite_req_o to '0 and no branch assigns prot, so axi_lite_mst_req prot is 0. hw/sys/sep/rtl/sep_dma_wrap.sv:85 and :294-296 override it with DmaAxProt = 3'b001, which vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:42,59 copy to axi32_mst_req. vendor/pulp-platform/axi/upstream/src/axi_dw_upsizer.sv:390,702 load that value or hold the reset/idle '0 (:373,683), and hw/ip/axi_window_remap/rtl/axi_window_remap.sv:63,81 copy it to dma_req_o, so prot[2:1] of dma_axi_req_raw and dma_req_o is 0. No TB force reaches this path. NOT waived: prot[0] of dma_axi_req_raw and dma_req_o, which the upsizer moves, and addr, size[1], valid and ready on the same channels."
+ANNOTATION: "SEP-DMA-PROT-CONST: hw/common/axi/tlul_to_axi_lite.sv:140 sets axi_lite_req_o to '0 and no branch assigns prot, so axi_lite_mst_req prot is 0. hw/sys/sep/rtl/sep_dma_wrap.sv:85 and :295-297 override it with DmaAxProt = 3'b001, which vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:42,59 copy to axi32_mst_req. vendor/pulp-platform/axi/upstream/src/axi_dw_upsizer.sv:390,702 load that value or hold the reset/idle '0 (:373,683), and hw/ip/axi_window_remap/rtl/axi_window_remap.sv:63,81 copy it to dma_req_o, so prot[2:1] of dma_axi_req_raw and dma_req_o is 0. No TB force reaches this path. NOT waived: prot[0] of dma_axi_req_raw and dma_req_o, which the upsizer moves, and addr, size[1], valid and ready on the same channels."
 Toggle axi_lite_mst_req.ar.prot "logic axi_lite_mst_req.ar.prot[2:0]"
 Toggle axi_lite_mst_req.aw.prot "logic axi_lite_mst_req.aw.prot[2:0]"
 Toggle axi32_mst_req.ar.prot "logic axi32_mst_req.ar.prot[2:0]"
@@ -4267,23 +4235,23 @@ Toggle axi_req.aw.id "logic axi_req.aw.id"
 
 CHECKSUM: "3049809943 465829741"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_io.u_sep_ot_spi_wrap
-ANNOTATION: "SEP-A2T-TL-ADDR-WORD: hw/common/axi/axi_lite_to_tlul.sv:86 builds tl_addr as {req_addr_q[31:2], 2'b00}, and tl_o.a_address is '0 by default (:126) or tl_addr (:168, :201), so a_address[1:0] is 0 on the DMA register bridge and the SPI bridge and on the TL-UL nets that carry their output (hw/sys/sep/rtl/sep_dma_wrap.sv:261 tl_d_i; hw/sys/sep/rtl/sep_ot_spi_wrap.sv:131 tl_req). NOT waived: a_address bits above [1:0]; byte lanes, which a_mask carries."
+ANNOTATION: "SEP-A2T-TL-ADDR-WORD: hw/common/axi/axi_lite_to_tlul.sv:86 builds tl_addr as {req_addr_q[31:2], 2'b00}, and tl_o.a_address is '0 by default (:126) or tl_addr (:168, :201), so a_address[1:0] is 0 on the DMA register bridge and the SPI bridge and on the TL-UL nets that carry their output (hw/sys/sep/rtl/sep_dma_wrap.sv:262 tl_d_i; hw/sys/sep/rtl/sep_ot_spi_wrap.sv:131 tl_req). NOT waived: a_address bits above [1:0]; byte lanes, which a_mask carries."
 Toggle tl_req.a_address [1:0] "logic tl_req.a_address[31:0]"
 
 CHECKSUM: "1041974501 502296590"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_io.u_sep_ot_spi_wrap.u_spi_axi_lite_to_tlul
-ANNOTATION: "SEP-A2T-TL-ADDR-WORD: hw/common/axi/axi_lite_to_tlul.sv:86 builds tl_addr as {req_addr_q[31:2], 2'b00}, and tl_o.a_address is '0 by default (:126) or tl_addr (:168, :201), so a_address[1:0] is 0 on the DMA register bridge and the SPI bridge and on the TL-UL nets that carry their output (hw/sys/sep/rtl/sep_dma_wrap.sv:261 tl_d_i; hw/sys/sep/rtl/sep_ot_spi_wrap.sv:131 tl_req). NOT waived: a_address bits above [1:0]; byte lanes, which a_mask carries."
+ANNOTATION: "SEP-A2T-TL-ADDR-WORD: hw/common/axi/axi_lite_to_tlul.sv:86 builds tl_addr as {req_addr_q[31:2], 2'b00}, and tl_o.a_address is '0 by default (:126) or tl_addr (:168, :201), so a_address[1:0] is 0 on the DMA register bridge and the SPI bridge and on the TL-UL nets that carry their output (hw/sys/sep/rtl/sep_dma_wrap.sv:262 tl_d_i; hw/sys/sep/rtl/sep_ot_spi_wrap.sv:131 tl_req). NOT waived: a_address bits above [1:0]; byte lanes, which a_mask carries."
 Toggle tl_o.a_address [1:0] "logic tl_o.a_address[31:0]"
 Toggle tl_addr [1:0] "logic tl_addr[31:0]"
 
 CHECKSUM: "273157280 2807605799"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap
-ANNOTATION: "SEP-A2T-TL-ADDR-WORD: hw/common/axi/axi_lite_to_tlul.sv:86 builds tl_addr as {req_addr_q[31:2], 2'b00}, and tl_o.a_address is '0 by default (:126) or tl_addr (:168, :201), so a_address[1:0] is 0 on the DMA register bridge and the SPI bridge and on the TL-UL nets that carry their output (hw/sys/sep/rtl/sep_dma_wrap.sv:261 tl_d_i; hw/sys/sep/rtl/sep_ot_spi_wrap.sv:131 tl_req). NOT waived: a_address bits above [1:0]; byte lanes, which a_mask carries."
+ANNOTATION: "SEP-A2T-TL-ADDR-WORD: hw/common/axi/axi_lite_to_tlul.sv:86 builds tl_addr as {req_addr_q[31:2], 2'b00}, and tl_o.a_address is '0 by default (:126) or tl_addr (:168, :201), so a_address[1:0] is 0 on the DMA register bridge and the SPI bridge and on the TL-UL nets that carry their output (hw/sys/sep/rtl/sep_dma_wrap.sv:262 tl_d_i; hw/sys/sep/rtl/sep_ot_spi_wrap.sv:131 tl_req). NOT waived: a_address bits above [1:0]; byte lanes, which a_mask carries."
 Toggle tl_d_i.a_address [1:0] "logic tl_d_i.a_address[31:0]"
 
 CHECKSUM: "1041974501 502296590"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_axi_lite_to_tlul_reg
-ANNOTATION: "SEP-A2T-TL-ADDR-WORD: hw/common/axi/axi_lite_to_tlul.sv:86 builds tl_addr as {req_addr_q[31:2], 2'b00}, and tl_o.a_address is '0 by default (:126) or tl_addr (:168, :201), so a_address[1:0] is 0 on the DMA register bridge and the SPI bridge and on the TL-UL nets that carry their output (hw/sys/sep/rtl/sep_dma_wrap.sv:261 tl_d_i; hw/sys/sep/rtl/sep_ot_spi_wrap.sv:131 tl_req). NOT waived: a_address bits above [1:0]; byte lanes, which a_mask carries."
+ANNOTATION: "SEP-A2T-TL-ADDR-WORD: hw/common/axi/axi_lite_to_tlul.sv:86 builds tl_addr as {req_addr_q[31:2], 2'b00}, and tl_o.a_address is '0 by default (:126) or tl_addr (:168, :201), so a_address[1:0] is 0 on the DMA register bridge and the SPI bridge and on the TL-UL nets that carry their output (hw/sys/sep/rtl/sep_dma_wrap.sv:262 tl_d_i; hw/sys/sep/rtl/sep_ot_spi_wrap.sv:131 tl_req). NOT waived: a_address bits above [1:0]; byte lanes, which a_mask carries."
 Toggle tl_o.a_address [1:0] "logic tl_o.a_address[31:0]"
 Toggle tl_addr [1:0] "logic tl_addr[31:0]"
 
@@ -4294,13 +4262,13 @@ Toggle tl_addr [31:6] "logic tl_addr[31:0]"
 
 CHECKSUM: "273157280 2807605799"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap
-ANNOTATION: "SEP-DMA-MST-AXPROT-CONST: hw/sys/sep/rtl/sep_dma_wrap.sv:294-296 assign AW and AR prot of axi_lite_mst_prot_req from the localparam DmaAxProt (:85, 3'b001). NOT waived: axi_lite_mst_req.Ax.prot before the override; the address and data fields."
+ANNOTATION: "SEP-DMA-MST-AXPROT-CONST: hw/sys/sep/rtl/sep_dma_wrap.sv:295-297 assign AW and AR prot of axi_lite_mst_prot_req from the localparam DmaAxProt (:85, 3'b001). NOT waived: axi_lite_mst_req.Ax.prot before the override; the address and data fields."
 Toggle axi_lite_mst_prot_req.ar.prot "logic axi_lite_mst_prot_req.ar.prot[2:0]"
 Toggle axi_lite_mst_prot_req.aw.prot "logic axi_lite_mst_prot_req.aw.prot[2:0]"
 
 CHECKSUM: "273157280 2807605799"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap
-ANNOTATION: "SEP-DMA-MST-ADDR-WORD: hw/common/tlul/rtl/tlul_adapter_host.sv:115 drives a_address[1:0] to 0 for the DMA host port (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:237,259); hw/common/axi/tlul_to_axi_lite.sv:158, :100 and :204 copy it into axi_lite_mst_req.aw.addr, and :158, :100, :121, :140 and :181 copy it into axi_lite_mst_req.ar.addr; hw/sys/sep/rtl/sep_dma_wrap.sv:294-296 copy both into axi_lite_mst_prot_req and override only prot. NOT waived: aw.addr[31:2] and ar.addr[31:2]."
+ANNOTATION: "SEP-DMA-MST-ADDR-WORD: hw/common/tlul/rtl/tlul_adapter_host.sv:115 drives a_address[1:0] to 0 for the DMA host port (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:237,259); hw/common/axi/tlul_to_axi_lite.sv:158, :100 and :204 copy it into axi_lite_mst_req.aw.addr, and :158, :100, :121, :140 and :181 copy it into axi_lite_mst_req.ar.addr; hw/sys/sep/rtl/sep_dma_wrap.sv:295-297 copy both into axi_lite_mst_prot_req and override only prot. NOT waived: aw.addr[31:2] and ar.addr[31:2]."
 Toggle axi_lite_mst_prot_req.ar.addr [1:0] "logic axi_lite_mst_prot_req.ar.addr[31:0]"
 Toggle axi_lite_mst_prot_req.aw.addr [1:0] "logic axi_lite_mst_prot_req.aw.addr[31:0]"
 
@@ -4646,7 +4614,7 @@ Toggle dbg_disable_o.smc_otp_jtag2axi "logic dbg_disable_o.smc_otp_jtag2axi"
 
 CHECKSUM: "2604508984 4120722024"
 INSTANCE: sep_uvm_top.u_dut.u_sep
-ANNOTATION: "SEP-DMA-PROT-SIZE-UCOPY: dma_axi_req comes only from the secure DMA host port through axi_lite_to_axi and the upsizer. hw/sys/sep/rtl/sep_dma_wrap.sv:85,294-296 set AxPROT to DmaAxProt = 3'b001, so prot[2:1] is 0; vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:36,43,60 set AxSIZE to clog2(32/8) = 2, so size[0] and size[2] are 0; the upsizer idles at '0. NOT waived: prot[0], size[1], addr, id and the handshakes."
+ANNOTATION: "SEP-DMA-PROT-SIZE-UCOPY: dma_axi_req comes only from the secure DMA host port through axi_lite_to_axi and the upsizer. hw/sys/sep/rtl/sep_dma_wrap.sv:85,295-297 set AxPROT to DmaAxProt = 3'b001, so prot[2:1] is 0; vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:36,43,60 set AxSIZE to clog2(32/8) = 2, so size[0] and size[2] are 0; the upsizer idles at '0. NOT waived: prot[0], size[1], addr, id and the handshakes."
 Toggle dma_axi_req.ar.prot [2:1] "logic dma_axi_req.ar.prot[2:0]"
 Toggle dma_axi_req.ar.size [0] "logic dma_axi_req.ar.size[2:0]"
 Toggle dma_axi_req.ar.size [2] "logic dma_axi_req.ar.size[2:0]"
@@ -4744,7 +4712,7 @@ Toggle sram_rsp.r.user "logic sram_rsp.r.user[11:0]"
 
 CHECKSUM: "2604508984 4120722024"
 INSTANCE: sep_uvm_top.u_dut.u_sep
-ANNOTATION: "SEP-XBAR-TCM-DMA-ONLY-UCOPY: crossbar target 0 (cpu_tcm) is reached only by the DMA initiator: bit 0 is clear in the lsu, dbg and ext rows and set in the dma row (hw/sys/sep/rtl/crossbars/sep_local_axi_xbar_pkg.sv:140-145). The DMA request fields are literals: vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:36-67 (burst FIXED, len, lock, qos, region, atop, user, id '0, size 2) and hw/sys/sep/rtl/sep_dma_wrap.sv:85,294-296,309-310 (prot 3'b001, cache 0). The crossbar prepends the initiator index, so id[4:3] moves and id[5] stays 0. Same chain as SEP-XBAR-TARGET-TIED. NOT waived: addr, prot[0], size[1], id[4:3], w.last and the handshakes."
+ANNOTATION: "SEP-XBAR-TCM-DMA-ONLY-UCOPY: crossbar target 0 (cpu_tcm) is reached only by the DMA initiator: bit 0 is clear in the lsu, dbg and ext rows and set in the dma row (hw/sys/sep/rtl/crossbars/sep_local_axi_xbar_pkg.sv:140-145). The DMA request fields are literals: vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:36-67 (burst FIXED, len, lock, qos, region, atop, user, id '0, size 2) and hw/sys/sep/rtl/sep_dma_wrap.sv:85,295-297,310-311 (prot 3'b001, cache 0). The crossbar prepends the initiator index, so id[4:3] moves and id[5] stays 0. Same chain as SEP-XBAR-TARGET-TIED. NOT waived: addr, prot[0], size[1], id[4:3], w.last and the handshakes."
 Toggle cpu_tcm_axi_req.aw.atop "logic cpu_tcm_axi_req.aw.atop[5:0]"
 
 CHECKSUM: "2604508984 4120722024"

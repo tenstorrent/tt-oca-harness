@@ -560,7 +560,7 @@ function automatic void smc_default_reg_catalog(ref smc_default_reg_entry_t entr
                     "reset_unit.rdl:44-49 sw=rw hw=r, default 0xFFFFFFFF (non-zero)"});
   // SS_CONFIG, SS_CONFIG_LOCK and SS_COLD_RESET_N are lock_csr registers: the
   // locks are `onwrite=woset` (a written 0 is inert) and a locked bit of a
-  // guarded register "cannot be written to again" (reset_unit.rdl), which the
+  // guarded register ignores writes (reset_unit.rdl), which the
   // plain shadow rule of this catalogue cannot predict.
 endfunction
 
@@ -591,10 +591,10 @@ endfunction
 // lock_csr: the reset unit's two write-once lock registers and the register
 // each one guards. Both locks are declared `sw=rw; hw=r; onwrite=woset;` with
 // reset 0 and one bit per subsystem, and each lock's RDL description names
-// its guarded register and the per-bit rule: SS_CONFIG_LOCK "lock[s] down SS
-// config. If bit 0 is written, then bit 0 of other SS config cannot be
-// written to again" (reset_unit.rdl SS_CONFIG_LOCK description);
-// SS_COLD_RESET_LOCK the same for SS cold reset (its own description). So a
+// its guarded register and the per-bit rule: writing 1 to bit i of
+// SS_CONFIG_LOCK sets it, "and SS_CONFIG bit i then ignores writes until the
+// primary reset clears the lock" (reset_unit.rdl SS_CONFIG_LOCK description);
+// SS_COLD_RESET_LOCK the same for SS_COLD_RESET_N (its own description). So a
 // write to the guarded register lands only on the bits that are strobed and
 // unlocked, and a locked bit keeps its value on read-back: that is the
 // property the lock_csr feature predicts. Both guarded registers reset to 0,
