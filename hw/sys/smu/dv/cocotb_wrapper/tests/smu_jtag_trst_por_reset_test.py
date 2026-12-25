@@ -15,7 +15,7 @@ Test-Logic-Reset. The samples of jtag_tdo and jtag_tdo_oen after TRST_n, after p
 after both are compared with each other and logged. TDO is not driven in Test-Logic-Reset
 (doc/integrator/src/smu-dtp.adoc, the "JTAG TDO pad" item). Before each reset the TAP shifts, so
 TDO is driven, and jtag_tdo_oen must have the other level while the reset is held and after its
-release. The combined reset also resets the TDO retiming flop (clk_rst.adoc, "Reset
+release. The combined reset also resets the TDO retiming flop (hw/sys/dtp/doc/clk_rst.adoc, "Reset
 Distribution"), so jtag_tdo must have one level after every reset: each reset is applied once with
 jtag_tdo at 0 and once at 1, set by the bit shifted through BYPASS. Scope limit: no hand-written
 document found gives the polarity of jtag_tdo_oen at the SMU or PTAP pin or the reset value of
