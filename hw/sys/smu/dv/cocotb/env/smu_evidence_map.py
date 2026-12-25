@@ -2772,28 +2772,32 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-SEPRST-KM-ROM-QUIET",
             "CHK-SEPRST-KM-ROM-QUIET",
             "with SW_RESET_N bit 0 held from power-up, sep_km_rom_mem_req_o carries no request "
-            "from the S1 setup to the start of the scan that launches the bit 0 release",
+            "from the S1 setup to the start of the scan that launches the bit 0 release, and "
+            "carries one after it",
         ),
         (
             "CHK-SEPRST-KM-ROM-FETCH",
             "CHK-SEPRST-KM-ROM-FETCH",
             "after SW_RESET_N bit 0 releases the Key Manager, sep_km_rom_mem_req_o carries a "
             "request within the bench bound of 20000 clk_smu_i cycles from the start of the scan "
-            "that launches the release, and each of the first 39 requests returns, on the next "
-            "ROM clock edge, the 36-bit +km_rom_hex word at the address it requested",
+            "that launches the release, and each of the first 39 requests was compared and "
+            "returned, on the next ROM clock edge, the 36-bit +km_rom_hex word at the address it "
+            "requested",
         ),
         (
             "CHK-SEPRST-KM-ROM-REHOLD",
             "CHK-SEPRST-KM-ROM-REHOLD",
             "with SW_RESET_N bit 0 written and read back as 0 again, sep_km_rom_mem_req_o "
-            "carries no request until the scan that launches the second release starts",
+            "carries no request until the scan that launches the second release starts, after "
+            "requests just before that write",
         ),
         (
             "CHK-SEPRST-KM-ROM-RESTART",
             "CHK-SEPRST-KM-ROM-RESTART",
             "after the second release of SW_RESET_N bit 0, the first request on "
             "sep_km_rom_mem_req_o comes within the same bench bound and has the address of the "
-            "first request after the first release",
+            "first request after the first release, which the last request before the second hold "
+            "did not have",
         ),
         (
             "CHK-SEPRST-NEVER-ISO",

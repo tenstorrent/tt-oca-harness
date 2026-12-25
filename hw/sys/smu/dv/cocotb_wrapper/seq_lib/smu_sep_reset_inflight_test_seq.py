@@ -72,12 +72,15 @@ S6  KM: the mailbox status word (offset 0xC) with bit 0 held from power-up, rele
     warm reset (``hw/sys/sep/doc/reset_controller.adoc``), and a warm reset "restarts ROM at its
     entry point" (``hw/ip/key_manager/doc/firmware.adoc``): the first request after the second
     release must have the address of the first request after the first one.
-    Three stimulus guards, not DUT requirements: GUARD-SEPRST-KM-ROM-IMAGE (KM_ROM_FETCHES
-    requests came and the image holds a word for each), GUARD-SEPRST-KM-ROM-ACTIVE (the port
-    still carries requests just before the scan that launches the 0 write of the second hold,
-    so the quiet port after that write follows a busy one) and GUARD-SEPRST-KM-ROM-MOVED (the
-    last request before the second hold has another address than the first one, so a Key Manager
-    that only paused does not pass for one that restarted).
+    Four stimulus guards, not DUT requirements: GUARD-SEPRST-KM-ROM-SEEN (a request rises after
+    the release, so the quiet port before it was a live one), GUARD-SEPRST-KM-ROM-IMAGE
+    (KM_ROM_FETCHES requests came and the image holds a word for each),
+    GUARD-SEPRST-KM-ROM-ACTIVE (the port still carries requests just before the scan that
+    launches the 0 write of the second hold, so the quiet port after that write follows a busy
+    one) and GUARD-SEPRST-KM-ROM-MOVED (the last request before the second hold has another
+    address than the first one, so a Key Manager that only paused does not pass for one that
+    restarted). A guard that fails also fails the leaf, and its check (QUIET, FETCH, REHOLD,
+    RESTART in that order) then prints no pass.
 S7  ALL_DOMAINS: a CPU egress load held across a system-bus SW_RESET_N = 0x00, read back as
     0x00, a CPU load into the SMC window, never-isolated targets with every domain held.
 S8  EARLY: 0 then 1 at gaps of 0 and 8 debug-bus operations for OTBN, AES and TRNG; the
@@ -654,6 +657,17 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
             self.sb.expect_eq(line, got, want, evidence=chk)
         except AssertionError as exc:
             self.failures.append(str(exc))
+
+    def _verdict_covered(self, chk: str, line: str, got, want, covered: bool) -> None:
+        """A compare that may pass only when its stimulus guard held.
+
+        A mismatch fails as in ``_verdict``. A match without the stimulus proves nothing: it
+        logs no evidence, so the token stays missing, and the guard has already failed the leaf.
+        """
+        if covered or got != want:
+            self._verdict(chk, line, got, want)
+        else:
+            self._log(f"NOT GRADED {chk}: its stimulus guard failed, so the match is no pass")
 
     def _g(self, local: int) -> int:
         return sep_global(local)
@@ -1624,12 +1638,19 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
             f"{self.km_quiet_from} to the start of the release scan at cycle {launch}, "
             f"first at {early[:1]}"
         )
-        self._verdict(
+        seen = any(c > launch for c in self.km_requests)
+        if not seen:
+            self._guard_fail(
+                "GUARD-SEPRST-KM-ROM-SEEN: no request rose on the Key Manager ROM port within the "
+                "bench bound after the release either, so the quiet port before it proves nothing"
+            )
+        self._verdict_covered(
             "CHK-SEPRST-KM-ROM-QUIET",
             "CHK-SEPRST-KM-ROM-QUIET: no request on the Key Manager ROM port of the SMU from the "
             "S1 setup to the start of the scan that launches the SW_RESET_N bit 0 release",
             len(early),
             0,
+            seen,
         )
         got = [(a, w) for _c, a, w in graded]
         first = got[0][0] if got else None
@@ -1647,7 +1668,8 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
             f"requests={len(got)} addr:word " + " ".join(f"{a:03x}:{w:09x}" for a, w in got)
         )
         outside = [a for a, _w in got if a not in image]
-        if len(got) < KM_ROM_FETCHES or outside:
+        covered = len(got) == KM_ROM_FETCHES and not outside
+        if not covered:
             self._guard_fail(
                 f"GUARD-SEPRST-KM-ROM-IMAGE: {len(got)} of {KM_ROM_FETCHES} requests came within "
                 f"the bench bound and {len(outside)} of them, first at word "
@@ -1656,7 +1678,7 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
                 "cover; no document gives a count or an address range"
             )
         held = [(a, w) for a, w in got if a in image]
-        self._verdict(
+        self._verdict_covered(
             "CHK-SEPRST-KM-ROM-FETCH",
             f"CHK-SEPRST-KM-ROM-FETCH: the released Key Manager requests its ROM on the SMU port "
             f"within the bench bound of {KM_ROM_FETCH_BOUND_CYCLES} clk_smu_i cycles of the start "
@@ -1664,6 +1686,7 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
             f"{KM_ROM_FETCHES} requests returns the +km_rom_hex word at the address it requested",
             (bool(got), held),
             (True, [(a, image[a]) for a, _w in held]),
+            covered,
         )
         sw["released"] = await self._swrst_rd(jtag, "km_swrst_rd")
         reads["released"] = await self._rd(KM_STATUS_LOCAL, "km_rel_rd", nbytes=4, size=2)
@@ -1683,7 +1706,8 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
             f"write of the second hold at cycle {rehold}, last one "
             f"{rehold - busy[-1] if busy else 'none'} cycle(s) before it"
         )
-        if not up_before + len(busy):
+        active = up_before + len(busy) > 0
+        if not active:
             self._guard_fail(
                 "GUARD-SEPRST-KM-ROM-ACTIVE: the Key Manager ROM port carried no request just "
                 "before the bit 0 = 0 write of the second hold, so a quiet port after it proves "
@@ -1706,13 +1730,14 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
             f"OBSERVATION S6 KM ROM port held again: {again} request(s) from cycle {hold} to the "
             f"start of the second release scan at cycle {final}"
         )
-        self._verdict(
+        self._verdict_covered(
             "CHK-SEPRST-KM-ROM-REHOLD",
             "CHK-SEPRST-KM-ROM-REHOLD: no request on the Key Manager ROM port of the SMU from the "
             "read back of SW_RESET_N bit 0 = 0 to the start of the scan that launches its second "
             "release",
             again,
             0,
+            active,
         )
         restart = await self._km_rom_collect(fetches, final, 1)
         watch.cancel()
@@ -1726,21 +1751,25 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
             f"{'not seen' if gate_rise is None else gate_rise - final}, first request "
             f"{restart[0][0] - final if restart else 'none'} (bound {KM_ROM_FETCH_BOUND_CYCLES})"
         )
-        if last is None or last == first:
+        moved = first is not None and last is not None and last != first
+        if not moved:
             self._guard_fail(
                 f"GUARD-SEPRST-KM-ROM-MOVED: the last request before the second hold is at word "
                 f"{_km_word(last)} and the first one after the first release at word "
                 f"{_km_word(first)}, so CHK-SEPRST-KM-ROM-RESTART cannot tell a restart from a "
                 "pause; the stimulus is missing, not a reset fault"
             )
-        self._verdict(
+        # Without a first address there is nothing to compare a later one with; a missing request
+        # after the second release fails in any case.
+        self._verdict_covered(
             "CHK-SEPRST-KM-ROM-RESTART",
             "CHK-SEPRST-KM-ROM-RESTART: within the bench bound of "
             f"{KM_ROM_FETCH_BOUND_CYCLES} clk_smu_i cycles of the start of the scan that launches "
             "the second bit 0 release, the first Key Manager ROM request on the SMU port has the "
             "address of the first request after the first release",
             (entry is not None, entry),
-            (True, first),
+            (True, entry if first is None else first),
+            moved,
         )
         sw["final"] = await self._swrst_rd(jtag, "km_swrst_rd_final")
         self._log(
