@@ -527,7 +527,6 @@ module smc_peripherals #(
 
   // Boot Stall
   logic boot_stall_from_bp;
-  logic boot_stall_combined;
   logic boot_stall_sticky;
   logic boot_stall_sticky_n;
   logic fuse_reset_stalled_n;
@@ -1431,27 +1430,38 @@ module smc_peripherals #(
     .locked_field_access_interrupt_o (locked_field_access_interrupt)
   );
 
-  // Glitch-free while both inputs are 1, so a select change cannot release the sticky stall.
-  prim_rst_mux2_hf_n u_boot_stall_ovrd_mux (
-    .rst0_ni (boot_stall_from_bp),
-    .rst1_ni (boot_stall_jtag_val_i),
-    .sel_i   (boot_stall_jtag_ovrd_i),
-    .rst_no  (boot_stall_combined)
+  logic boot_stall_jtag_ovrd_smc_clk;
+  logic boot_stall_jtag_val_smc_clk;
+  logic boot_stall_from_bp_smc_clk;
+  prim_sync3 #(
+    .WIDTH(3)
+  ) u_boot_stall_combined_sync (
+    .clk_i (clk_smc_i),
+    .d_i   ({boot_stall_jtag_ovrd_i, boot_stall_jtag_val_i, boot_stall_from_bp}),
+    .q_o   ({boot_stall_jtag_ovrd_smc_clk,
+             boot_stall_jtag_val_smc_clk,
+             boot_stall_from_bp_smc_clk})
   );
 
   logic boot_stall_combined_smc_clk;
-  prim_sync3 u_boot_stall_combined_sync (
-    .clk_i (clk_smc_i),
-    .d_i   (boot_stall_combined),
-    .q_o   (boot_stall_combined_smc_clk)
-  );
+  logic boot_stall_combined_smc_clk_q;
+  assign boot_stall_combined_smc_clk = boot_stall_jtag_ovrd_smc_clk ? boot_stall_jtag_val_smc_clk
+                                                                    : boot_stall_from_bp_smc_clk;
 
-  // Once boot stall is deasserted, it cannot be reasserted until next primary reset
+  always_ff @(posedge clk_smc_i) begin
+    boot_stall_combined_smc_clk_q <= boot_stall_combined_smc_clk;
+  end
+
+  // Once boot stall is deasserted, it cannot be reasserted until next primary reset.
+  // A TAP reset clears the JTAG override select and value on the same TCK edge, and their
+  // synchronizers can resolve that change one clock apart. The selection can then read the
+  // old select with the new value for one clock, so only a selection that reads 0 on two
+  // consecutive clocks releases boot stall.
   always_ff @(posedge clk_smc_i) begin
     if (~rst_primary_smc_clk_no) begin
       boot_stall_sticky <= boot_stall_combined_smc_clk;
     end else begin
-      if (~boot_stall_combined_smc_clk) begin
+      if (~(boot_stall_combined_smc_clk | boot_stall_combined_smc_clk_q)) begin
         boot_stall_sticky <= 1'b0;
       end else begin
         boot_stall_sticky <= boot_stall_sticky;

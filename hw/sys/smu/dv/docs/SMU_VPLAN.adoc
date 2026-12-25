@@ -1982,8 +1982,9 @@ response-order and ID checks of `smu_axi_in_random_id_stress_test`.
   bring-up the release must then follow within 256 `clk_smu`. With the stall held across the cold
   reset the gate must read `0` on every one of the 64 `clk_smu` after that rise, so the `0` is the
   gate and not a sense still in progress. After the stall clears, with the sense already done, the
-  release must arrive within 256 `clk_smu` (the `prim_sync3` + sticky flop + 16-stage pipe path,
-  not the sense latency) and stay released for 64 `clk_smu`.
+  release must arrive within 256 `clk_smu` (the 25-`clk_smc` path of `prim_sync3` + two-sample
+  release + sticky flop + 4-stage fuse-reset synchronizer + 16-stage pipe, not the sense latency)
+  and stay released for 64 `clk_smu`.
 . Arm a per-`clk_smu` sampler of `smc_rom_read_count_o` and the ROM macro request before the bring-up;
   per release leg require the first request (`en`=1, `wmode`=0) within 524288 `clk_smu` of the release at word address 0x0000, logging
   the leg name and the measured latency; the bound is a test-declared liveness bound (32 x 4096
@@ -2072,9 +2073,10 @@ complete at every fuse-reset release `smu_reset_pin_monitor` observes.
   reset the gate must read `0` on every one of the 64 `clk_smu` after that rise, so the `0` is the
   gate and not a sense still in progress. The stall is cleared by five TCK cycles with TMS high
   and TRST deasserted (step 4); with the sense already done, the release must arrive within 256
-  `clk_smu` of the end of those five cycles (a bench bound for the `prim_sync3` + sticky flop +
-  16-stage pipe path, not the sense latency; a level already high at that point counts) and stay
-  released for 64 `clk_smu`.
+  `clk_smu` of the end of those five cycles (a bench bound for the 25-`clk_smc` path of
+  `prim_sync3` + two-sample release + sticky flop + 4-stage fuse-reset synchronizer + 16-stage
+  pipe, not the sense latency; a level already high at that point counts) and stay released for
+  64 `clk_smu`.
 . After the override release leg, write IC_RESET with `reset_hold` 0 and with the warm and cold ports at `reset_enable` 0 and `reset_control` 1 (per port only the select moves, `doc/programmer/src/dtp-programming.adoc`, IC_RESET Overrides; `reset_hold` moves in the same scan). From 16 `clk_smu` after the scan require the SMC primary reset at 1 on each of 256 `clk_smu` edges: no document gives the latency from an override to that reset, and 256 is the bench bound the cold override leg of this leaf gives the same path, from the same point after its scan, to assert it. The wait of that leg fails beyond 256, so the latency it measured is never above the window; the log carries both numbers (`IC-RESET-ARMED-HOLD`). In the time step the hold ends, before any second scan, require both `.ovrd` at 1. Then scan IC_RESET again with the same word shifted in and require the word read to equal the arming word: the three fields are RW (`hw/ip/jtag/jtag_ptap/doc/architecture.adoc`, PTAP IC_RESET fields), and bit 0 of that word is `reset_hold`. The Update-DR of that scan writes the bits the TDR already holds; the primary reset is not watched during it. Sixteen `clk_smu` after it require both `.ovrd` and both `.val` at 1, the stall still set and `smc_fuse_reset_n_delayed_o` still 0; the sticky stall holds that output at 0 with or without the overrides, so the last term fails only on a release before the sample. Read `smc_fuse_reset_n_delayed_o` at 0, then drive five TCK cycles with TMS high and TRST deasserted, which reach Test-Logic-Reset from any TAP state; `smc_fuse_reset_n_delayed_o` must be 1 within 256 `clk_smu` of the end of those cycles and stay 1 for 64 (step 3). Drive ten more TCK cycles with TMS high, all inside Test-Logic-Reset and as many as the TAP reset clocks with TRST asserted; the two steps differ in TRST and in the TCK cycles spent in Test-Logic-Reset, since the TRST step adds its ten to those of the walk; 16 `clk_smu` later require both `.ovrd` still at 1 and `jtag_boot_stall_ovrd` and `jtag_boot_stall` at 0. Then pulse TRST with TMS high for ten TCK cycles and, 16 `clk_smu` after it ends, require both `.ovrd` at 0 and the stall still 0. The 16-cycle waits are bench settle bounds; no document gives the latency from the TDR or the TAP state to the stall and override outputs.
 . Compare every access against its stated expectation in the scoreboard.
 . Emit the evidence tokens listed under Checkers.
@@ -2132,8 +2134,9 @@ complete at every fuse-reset release `smu_reset_pin_monitor` observes.
   bring-up the release must then follow within 256 `clk_smu`. With the stall held across the cold
   reset the gate must read `0` on every one of the 64 `clk_smu` after that rise, so the `0` is the
   gate and not a sense still in progress. After the stall clears, with the sense already done, the
-  release must arrive within 256 `clk_smu` (the `prim_sync3` + sticky flop + 16-stage pipe path,
-  not the sense latency) and stay released for 64 `clk_smu`.
+  release must arrive within 256 `clk_smu` (the 25-`clk_smc` path of `prim_sync3` + two-sample
+  release + sticky flop + 4-stage fuse-reset synchronizer + 16-stage pipe, not the sense latency)
+  and stay released for 64 `clk_smu`.
 . Compare every access against its stated expectation in the scoreboard.
 . Emit the evidence tokens listed under Checkers.
 
@@ -2188,8 +2191,9 @@ complete at every fuse-reset release `smu_reset_pin_monitor` observes.
   bring-up the release must then follow within 256 `clk_smu`. With the stall held across the cold
   reset the gate must read `0` on every one of the 64 `clk_smu` after that rise, so the `0` is the
   gate and not a sense still in progress. After the stall clears, with the sense already done, the
-  release must arrive within 256 `clk_smu` (the `prim_sync3` + sticky flop + 16-stage pipe path,
-  not the sense latency) and stay released for 64 `clk_smu`.
+  release must arrive within 256 `clk_smu` (the 25-`clk_smc` path of `prim_sync3` + two-sample
+  release + sticky flop + 4-stage fuse-reset synchronizer + 16-stage pipe, not the sense latency)
+  and stay released for 64 `clk_smu`.
 . Compare every access against its stated expectation in the scoreboard.
 . Emit the evidence tokens listed under Checkers.
 
@@ -3070,8 +3074,9 @@ is in flight at a reset.
   bring-up the release must then follow within 256 `clk_smu`. With the stall held across the cold
   reset the gate must read `0` on every one of the 64 `clk_smu` after that rise, so the `0` is the
   gate and not a sense still in progress. After the stall clears, with the sense already done, the
-  release must arrive within 256 `clk_smu` (the `prim_sync3` + sticky flop + 16-stage pipe path,
-  not the sense latency) and stay released for 64 `clk_smu`.
+  release must arrive within 256 `clk_smu` (the 25-`clk_smc` path of `prim_sync3` + two-sample
+  release + sticky flop + 4-stage fuse-reset synchronizer + 16-stage pipe, not the sense latency)
+  and stay released for 64 `clk_smu`.
 . Compare every access against its stated expectation in the scoreboard.
 . Emit the evidence tokens listed under Checkers.
 
