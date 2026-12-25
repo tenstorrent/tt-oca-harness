@@ -17,7 +17,9 @@ the encoding. The lock bits of the six signing-policy fields are the one excepti
 verbatim copy: the preload loads them as 0 whatever the file holds
 (``hw/ip/efuse/doc/architecture.adoc``, table eFuse lock-bit masks, rows
 ``TIED_ZERO_LOCKS`` and ``SENSE_ZERO_LOCKS``). The same check requires
-``sep_fuse_sense_done_o`` at 1. A field whose read lock the file sets is not read.
+``sep_fuse_sense_done_o`` at 1. A field whose read lock the file sets is not read. Each
+read is a 4-byte beat: an 8-byte beat at ``PUBK_REVOKE`` would also read ``BL1_VERSION``,
+whose read lock the policy image sets.
 
 ``CTRL-PRELOAD-BANK-DIFF`` shows that a sense of the OTP bank would not give the graded
 words: ``+sep_efuse_hex`` loads the bank from another image, and the bank words at
@@ -115,7 +117,7 @@ class sep_efuse_shadow_preload_test(sep_base_test):
         fill = SepEfuseImage()
         fields = _readable_fields(img)
         seq = sep_efuse_shadow_check_seq(
-            img, name="preload_check_seq", fields=fields, check_sense_status=False
+            img, name="preload_check_seq", fields=fields, check_sense_status=False, size=2
         )
         words = sum(len(img.expected_field(n)) for n in seq.field_names)
         changed = sum(
