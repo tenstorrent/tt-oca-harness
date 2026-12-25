@@ -125,9 +125,9 @@ Checkers:
                    completion in the wait. A DUT that samples the strap in the
                    wait reads 1 and fails.
 
-``OBS-STM-CLEAR-NOCLK`` logs ``secure_tm_o`` after leg A when ``rst_ni`` falls with
-``clk_i`` stopped (strap 1): whether the clear takes effect with the clock stopped is
-an open specification question. A reset release and a sense with the strap at 1
+``INFO-STM-CLEAR-NOCLK`` logs ``secure_tm_o`` after leg A when ``rst_ni`` falls with
+``clk_i`` stopped (strap 1): the specification does not state whether the clear takes
+effect with the clock stopped. A reset release and a sense with the strap at 1
 follow before leg B. The leg-E token match is a control (``CTRL-STM-E-TOKEN``, code and
 ``security_disable``). The leg-A and leg-D0 sense captures are also the controls
 of CHK-STM-CLEAR, CHK-STM-RETAIN and CHK-STM-CAPTURE (``CTRL-STM-LEGA``,
@@ -378,9 +378,9 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
     async def _clear_no_clock(self) -> None:
         """``rst_ni`` falls while ``clk_i`` is stopped, strap 1; logged only.
 
-        ``OBS-STM-CLEAR-NOCLK``: ``secure_tm_o`` before the fall and while ``rst_ni``
-        is low with no ``clk_i`` edge. The clear timing with the clock stopped is an
-        open specification question. The clock then restarts, the reset is released
+        ``INFO-STM-CLEAR-NOCLK``: ``secure_tm_o`` before the fall and while ``rst_ni``
+        is low with no ``clk_i`` edge. The specification does not state the clear
+        timing with the clock stopped. The clock then restarts, the reset is released
         with the strap at 1, and the sense brings ``secure_tm_o`` back to 1.
         """
         dut = cocotb.top
@@ -397,7 +397,7 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
         stm = _bit(dut.secure_tm_o)
         strap = _bit(dut.test_en_strap_i)
         self.logger.info(
-            "OBS-STM-CLEAR-NOCLK secure_tm_o=%s strap=%s before=%s clk_stopped_ps=%d",
+            "INFO-STM-CLEAR-NOCLK secure_tm_o=%s strap=%s before=%s clk_stopped_ps=%d",
             stm,
             strap,
             before,

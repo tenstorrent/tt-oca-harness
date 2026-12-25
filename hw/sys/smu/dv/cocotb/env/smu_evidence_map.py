@@ -3519,8 +3519,65 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
     "smu_ic_reset_dual_domain_illegal_test": [
         ("CHK-IC-DUAL", "IC_RESET_DUAL_PACK", "dual packed ovrd; no bleed"),
     ],
+    "smu_ic_reset_gate_test": [
+        (
+            "CHK-ICGATE-POSTURE",
+            "CHK-ICGATE-POSTURE",
+            "with the SMC primary reset released, lcc_feat_ctrl_o, stap_smc and stap_sep equal the "
+            "values of the image, at the start, after the gated patterns and after each cool or "
+            "cold override",
+        ),
+        (
+            "CHK-ICGATE-SS",
+            "CHK-ICGATE-SS",
+            "the .ovrd half of the SMC slice carries the requested subsystem overrides only while "
+            "stap_smc is open, .val carries the written control bits at both levels, and the 64 "
+            "subsystem reset outputs follow an acting override and else keep the reset value of "
+            "their register",
+        ),
+        (
+            "CHK-ICGATE-EXT",
+            "CHK-ICGATE-EXT",
+            "jtag_ic_reset_ext_o.ovrd carries the requested override only while stap_smc is open, "
+            "and .val carries the written control bit at both levels",
+        ),
+        (
+            "CHK-ICGATE-SEP",
+            "CHK-ICGATE-SEP",
+            "with stap_sep closed the .ovrd half of the SEP slice is 0 for each request, .val "
+            "carries the written control bits and sep_reset_n_o stays 1",
+        ),
+        (
+            "CHK-ICGATE-READBACK",
+            "CHK-ICGATE-READBACK",
+            "the IC_RESET readback equals the written word for each gated and each ungated pattern",
+        ),
+        (
+            "CHK-ICGATE-UNGATED",
+            "CHK-ICGATE-UNGATED",
+            "the cool override alone and the cold override alone each set their .ovrd bit at the "
+            "SMC and assert the SMC primary reset",
+        ),
+    ],
     "smu_ic_reset_smc_multi_domain_test": [
         ("CHK-IC-DOMAIN", "IC_RESET_DOMAIN_EXCL", "one domain ovrd exclusive"),
+        (
+            "CHK-IC-GATED",
+            "IC_RESET_GATED_UNDER_COOL",
+            "the primary reset of the cool override closes stap_smc, which takes the held fuse or "
+            "warm override off the SMC port",
+        ),
+        (
+            "CHK-IC-WRITE-BACK",
+            "IC_RESET_PAIR_WRITE_BACK",
+            "the IC_RESET readback shows the fuse or warm pair cleared while cool is held",
+        ),
+        (
+            "CHK-IC-FINAL-IDLE",
+            "IC_RESET_FINAL_IDLE",
+            "with the primary reset released and each debug level open, the four SMC overrides are "
+            "0 and IC_RESET reads its default",
+        ),
     ],
     "smu_ic_reset_ss_domain_matrix_test": [
         (

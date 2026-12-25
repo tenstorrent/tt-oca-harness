@@ -485,7 +485,7 @@ typedef union {
 // a TL-UL error response (an unmapped offset, or a partial write: a byte
 // strobe that misses a byte the register owns). The faulting access also
 // received SLVERR synchronously. A narrow read inside a register returns
-// OKAY.
+// OKAY; a write with no byte strobe set returns OKAY and does not latch.
 #define SEP_CPU_CTRL__DMA_BUS_ERR_STATUS__REG_PATH_ERR_bm 0x1
 #define SEP_CPU_CTRL__DMA_BUS_ERR_STATUS__REG_PATH_ERR_bp 0
 #define SEP_CPU_CTRL__DMA_BUS_ERR_STATUS__REG_PATH_ERR_bw 1
@@ -504,7 +504,7 @@ typedef union {
         // a TL-UL error response (an unmapped offset, or a partial write: a byte
         // strobe that misses a byte the register owns). The faulting access also
         // received SLVERR synchronously. A narrow read inside a register returns
-        // OKAY.
+        // OKAY; a write with no byte strobe set returns OKAY and does not latch.
         uint64_t reg_path_err :1;
         // DMA-master-path fault: either the fabric returned a non-OKAY AXI response
         // to a DMA transfer, or a TL-UL command-integrity check failed on a command
@@ -540,8 +540,8 @@ typedef union {
 // (an unmapped offset, or a partial write: a byte strobe that misses a byte the
 // register owns), and is held until the matching PERIPH_BUS_ERR_CLEAR bit is
 // written. The faulting access also received SLVERR synchronously. A narrow
-// read inside a register returns OKAY. The spi bit also latches the SPI host
-// fatal alert.
+// read inside a register returns OKAY. A write with no byte strobe set
+// latches no bit. The spi bit also latches the SPI host fatal alert.
 // All bits OR together into a single PIC source, so read this register to
 // identify which block faulted.
 // No bit is cleared by a CPU-only reset (the WDT resets the CPU without

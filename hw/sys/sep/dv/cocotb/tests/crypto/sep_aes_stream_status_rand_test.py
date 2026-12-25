@@ -127,7 +127,7 @@ Checkers:
   only then do those outcomes sample.
   OUTPUT_LOST is not graded in automatic mode (aes.rdl STATUS.OUTPUT_LOST:
   "not meaningful if MANUAL_OPERATION=0"); its value is logged.
-Vector bits 36 and 37 (entropy pool sources) are logged as ``OBS-POOL-VEC``.
+Vector bits 36 and 37 (entropy pool sources) are logged as ``INFO-POOL-VEC``.
 OUTPUT_VALID after each word of the first DATA_OUT read that the streams make
 word by word is logged as ``INFO-AES-OV-PARTIAL``.
 ``INFO-AES-EARLY-READ``: in automatic ECB-256, one block is written; the access right
@@ -531,7 +531,7 @@ class sep_aes_stream_status_rand_test(sep_base_test):
         changes, pool, xs = self._vector_changes(vec, s0, t0_ps, t1_ps)
         seen, why = await self._hmac_control()
         self.chk.ctrl("AES-NOIRQ", seen, ctrl_hmac_done_seen=int(seen), helper=why)
-        self.chk.obs("POOL-VEC", bit36_changes=pool[0], bit37_changes=pool[1])
+        self.chk.info("POOL-VEC", bit36_changes=pool[0], bit37_changes=pool[1])
         self._grade(
             "AES-NOIRQ",
             changes == 0 and xs == 0,
