@@ -9773,9 +9773,8 @@ last beat and the whole burst read back), `CHK-SEP-IN-BURST-FIXED-WRAP` the FIXE
 (SLVERR leaves both words as the model; after an OKAY
 both words are read back against the model of the accepted burst, a FIXED burst leaving at
 the one address the last beat the manager drove in that address's lane and a WRAP burst filling
-its aligned window from the offset and wrapping, AMBA AXI burst addressing, each beat landing only
-where the manager's lane is the lane of the beat's address, since the cocotbext manager places
-beat k in the lanes of offset + k * AxSIZE for every burst type) and `CHK-SEP-IN-NARROW-STROBES` the zero-strobe beat (a drawn
+its aligned window from the offset and wrapping, AMBA AXI burst addressing, each beat landing at
+its address, since the manager drives every beat in the byte lanes of that beat's address) and `CHK-SEP-IN-NARROW-STROBES` the zero-strobe beat (a drawn
 AxSIZE, aligned
 offset and data through the explicit `wstrb` of `SmcSysAxiItem`, the existing bench hook
 `smc_rdl_field_sweep_test` drives with `CHK-RDL-ISO-ZERO-STROBE`; its BRESP is printed and both

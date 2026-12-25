@@ -10,9 +10,9 @@ container is offsets 2 and 3 and the second beat wraps to offset 2. It then
 reads the same burst back. The test judges WSTRB and the WDATA lane of both
 beats at the wires, the responder word through the backdoor (offsets 3 and
 2 take the two bytes in beat order, offsets 0 and 1 keep the preload), and
-the bytes the read returns in beat order. A master that advances its lanes
-past the container on the second beat fails the strobe, data, word and read
-checks.
+the bytes the read returns in beat order. A master that advances its write
+lanes past the container on the second beat fails the strobe check; one
+that does so only on the read fails the read check.
 """
 
 from __future__ import annotations
@@ -74,12 +74,11 @@ async def ocah_axi_wrap_burst_strobe_test(dut) -> None:
     )
 
     base = rng.getrandbits(32)
-    # Two different bytes that also differ from the bytes they replace, so a
-    # beat on the wrong lane or in the wrong order changes the word.
-    payload: list[int] = []
-    for lane in LANES:
-        old = (base >> (8 * lane)) & 0xFF
-        payload.append(rng.choice([b for b in range(256) if b != old and b not in payload]))
+    # Two different non-zero bytes that occur nowhere in the preloaded word,
+    # so a beat on the wrong lane or in the wrong order changes the word and a
+    # read of the wrong lane returns a byte that is not in the payload.
+    taken = {0} | {(base >> (8 * lane)) & 0xFF for lane in range(4)}
+    payload = rng.sample([b for b in range(256) if b not in taken], BEATS)
     log.info(
         "WRAP burst: addr=0x%08x size=0 beats=%d base=0x%08x bytes=%s",
         ADDR,
