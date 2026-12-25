@@ -1720,7 +1720,8 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
         reads["held"] = await self._rd(KM_STATUS_LOCAL, "km_held_rd", nbytes=4, size=2)
         watch.cancel()
         # A new list, so a first request that repeats the last one before the hold is not merged
-        # into it.
+        # into it. A Key Manager that keeps repeating one request through the hold gives one entry
+        # dated before the release, so the log then says that no request came after it.
         fetches = []
         watch = cocotb.start_soon(self._km_rom_watch(fetches))
         final, gate_rise = await self._km_release(jtag, "km_wr1_final")
