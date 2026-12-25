@@ -701,9 +701,10 @@ args = [
 # Policy-slot lock rules: the twelve policy lock fuses sense as 0, the policy read locks
 # read 0 and block nothing, firmware-set policy write locks are set-only and refuse
 # programs, and shadow writes except REQUIRED_SIGNERS and REQUIRED_ALGS; a resense
-# clears them. The locks are set one at a time, in a drawn order and its reverse, so each
-# policy lock closes only its own slot. JTAG reads, writes and programs follow the same
-# rules, and PIC source 34 pulses at blocked shadow writes only.
+# clears them. The locks are set one at a time, in a drawn order and its reverse, so a
+# policy lock that closes another policy slot fails, and with all six set the non-policy
+# neighbours still take accesses. JTAG reads, writes and programs follow the same rules, and
+# PIC source 34 pulses once per blocked shadow read or write over the whole run.
 # Real fuse sense. Every leaf grades all six policy slots; the seed draws
 # the control and reach slots, the unburned lock fuse, the field values and the bits.
 name = "sep_efuse_policy_lock_test"

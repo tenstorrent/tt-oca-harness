@@ -2665,6 +2665,14 @@ POLICY_CTL_SLOTS: tuple[int, ...] = tuple(
         }
     )
 )
+# Every non-policy neighbour of a policy slot. Slots 7 (CLASS_KEY) and 31 (SEP_SYS_ID) hold
+# no staged control lock but take a program and a shadow write. Slot 42 has no upper
+# neighbour: slots 43 to 47 are unassigned.
+POLICY_NEIGHBOUR_SLOTS: tuple[int, ...] = tuple(
+    sorted(
+        {n for s in POLICY_SLOTS for n in (s - 1, s + 1) if 0 < n < len(LOCK_SLOTS)} - POLICY_SLOTS
+    )
+)
 # Runtime reach slots of the three lock words (LOCKS word 0, word 1, LOCKS_SPARE): one
 # non-policy slot per word whose runtime read lock rides in the same write as the policy
 # read locks of that word.
@@ -2771,7 +2779,9 @@ def plan_policy_lock(seed: int) -> SepEfusePlan:
     the JTAG bit of each exempt field under the write lock; the field of the JTAG programs,
     its bit before and its bit under the write lock; the order in which the first lock walk
     sets the write locks (the second walk, after the resense, takes the reverse order), and
-    per policy field the bit each walk programs and writes while the field is still open.
+    per policy field the bit each walk programs and writes while the field is still open; the
+    program bit and the shadow-write bit of each ``POLICY_NEIGHBOUR_SLOTS`` slot other than
+    the write-lock control.
     """
     d = SepEfuseDraws(seed)
     ctl_w = d.choice("ctl_w_slot", POLICY_CTL_SLOTS)
@@ -2826,6 +2836,14 @@ def plan_policy_lock(seed: int) -> SepEfusePlan:
         }
         for k, fields in enumerate((order, order[::-1]))
     ]
+    neighbours = {
+        s: {
+            k: _pick_cell_bit(d, f"neighbour_{k}.{s}", img, LOCK_SLOT_FIELD[s], taken)
+            for k in ("prog", "sw")
+        }
+        for s in POLICY_NEIGHBOUR_SLOTS
+        if s != ctl_w
+    }
     reg, word, bit = lock_word_location(fresh)
     leg = {
         "ctl_w": ctl_w,
@@ -2846,6 +2864,7 @@ def plan_policy_lock(seed: int) -> SepEfusePlan:
         "jtag": jtag,
         "jtag_prog": jtag_prog,
         "walks": walks,
+        "neighbours": neighbours,
     }
     return _make_plan(T_POLICY_LOCK, seed, d, LC_TEST_DEV, FIXED_SIP_DIS, FIXED_SYS_DIS, img, leg)
 

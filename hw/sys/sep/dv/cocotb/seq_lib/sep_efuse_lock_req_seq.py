@@ -23,10 +23,10 @@ The sequence records what a lock check grades and leaves the verdict to the call
   (read requests only).
 * ``clr_req_err``: ``efuse_req_error`` read back after the write-one clear that follows
   a set flag, or None when the flag was clear.
-* ``go_resp``: the response code of the go write, or None for a frontdoor go. With
-  ``wr``, a coroutine ``wr(addr, data)`` that returns a response code, the address write
-  and the go write use it, for a request from another initiator. Every other access,
-  the readback of the address included, stays on the frontdoor.
+
+With ``wr``, a coroutine ``wr(addr, data)``, the address write and the go write use it, for
+a request from another initiator. Every other access, the readback of the address included,
+stays on the frontdoor.
 
 A refused request completes at once with done 1 and status 1, and sets the sticky
 ``efuse_req_error`` (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl``, fields
@@ -87,7 +87,7 @@ class sep_efuse_lock_req_seq(uvm_sequence):
         *,
         poll_bound: int = 200,
         name: str = "lock_req",
-        wr: Callable[[int, int], Awaitable[int]] | None = None,
+        wr: Callable[[int, int], Awaitable[object]] | None = None,
     ) -> None:
         super().__init__(f"{name}_{kind}_{bit_addr}")
         if kind not in _REGS:
@@ -96,7 +96,6 @@ class sep_efuse_lock_req_seq(uvm_sequence):
         self.bit_addr = bit_addr
         self.poll_bound = poll_bound
         self.wr = wr
-        self.go_resp: int | None = None
         self.pre_req_err: int | None = None
         self.done: int | None = None
         self.pre_done: int | None = None
@@ -118,12 +117,12 @@ class sep_efuse_lock_req_seq(uvm_sequence):
         await self.finish_item(item)
         return int(item.rdata or 0) & 0xFFFF_FFFF
 
-    async def _request_write(self, addr: int, data: int) -> int | None:
+    async def _request_write(self, addr: int, data: int) -> None:
         """Address or go write: through ``wr`` when given, else the frontdoor."""
         if self.wr is not None:
-            return await self.wr(addr, data)
-        await self._access(SepAxiOp.WRITE, addr, data)
-        return None
+            await self.wr(addr, data)
+        else:
+            await self._access(SepAxiOp.WRITE, addr, data)
 
     async def _clear_req_err(self) -> int:
         await self._access(SepAxiOp.WRITE, _STATUS_ADDR, _REQ_ERR_CLEAR)
@@ -148,7 +147,7 @@ class sep_efuse_lock_req_seq(uvm_sequence):
         busy_m = ifc.field_mask(ctrl_reg, busy_f)
         self.pre_done = int(bool(await self._access(SepAxiOp.READ, ctrl_addr) & done_m))
         self.busy_seen = 0
-        self.go_resp = await self._request_write(ctrl_addr, go)
+        await self._request_write(ctrl_addr, go)
         for _ in range(self.poll_bound):
             ctrl = await self._access(SepAxiOp.READ, ctrl_addr)
             if ctrl & busy_m or not ctrl & done_m:

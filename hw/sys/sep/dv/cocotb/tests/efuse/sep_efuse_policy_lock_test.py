@@ -61,6 +61,12 @@ the expected word (``shadow_sw_written``, from the RDL) shows the plain write of
                             next field of the order still takes both. A second walk after the
                             resense takes the reverse order, so each ordered pair of policy
                             slots is seen with the first locked and the second open.
+  CHK-POLICY-WLOCK-NEIGHBOUR with all six write locks set, each non-policy neighbour of a
+                            policy slot (7, 9, 20, 23, 31, 33, 40) takes a program and a
+                            shadow write. The write-locked control is closed by its own
+                            fuse and is not probed; the read-locked control takes the
+                            program only.
+  CHK-POLICY-WLOCK-CTL      with all six write locks set, the two control slots still refuse.
   CHK-POLICY-WLOCK-STICKY   a write of 0 to them leaves them 1.
   CTRL-POLICY-CLEAR-REACH   the reach-slot write-lock bit in that write reads 1.
   CHK-POLICY-WLOCK-PROG     each policy field refuses a program and its OTP word stays.
@@ -78,6 +84,10 @@ the expected word (``shadow_sw_written``, from the RDL) shows the plain write of
                             clock at each refused policy shadow write, from the frontdoor and
                             from JTAG, and stays low at each open write, each exempt write
                             under the lock and each policy read after the read-lock write.
+                            Each window ends ``_IRQ_TAIL`` clocks after the response.
+  CHK-POLICY-IRQ-TOTAL      over the whole run the interrupt rises once, for one clock, per
+                            shadow access that the leaf expects a lock to refuse, so a pulse
+                            outside every window counts too.
   CTRL-POLICY-IRQ-REACH     one pulse at each refused read of a reach-slot field.
   CHK-POLICY-RESENSE-LOCKS  after a cold reset the lock words read the OTP words with
                             the policy lock bits at 0, so the runtime locks are gone.
@@ -95,13 +105,14 @@ import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles
 from env.sep_bit_watch import BitMark, SepBitWatch
-from env.sep_chk_log import SepChkLog
+from env.sep_chk_log import SepChkLog, word_digest
 from env.sep_efuse_field_map import POLICY_LOCK_MASK, POLICY_READ_LOCK_MASK
 from env.sep_efuse_image import SepEfuseImage
 from env.sep_efuse_plan import (
     LOCK_SLOT_FIELD,
     POLICY_FIELDS,
     POLICY_SHADOW_WRITABLE,
+    SECRET_FIELDS,
     SLOT_OF_FIELD,
     T_POLICY_LOCK,
     WORD_BITS,
@@ -131,7 +142,10 @@ from seq_lib.sep_efuse_lock_req_seq import sep_efuse_lock_req_seq
 TEST = T_POLICY_LOCK
 _SENSE_CYCLES = 20_000
 _PASS_HOLD = 2  # clocks a step tag stays on the FCOV pass label
-_IRQ_TAIL = 4  # clocks sampled after the response of an access whose interrupt is graded
+# Clocks sampled after the response of an access whose interrupt is graded, and after the
+# last access of the leaf. Bench windows: no specification text states a latency.
+_IRQ_TAIL = 4
+_IRQ_END = 200
 # Lock-vector word k is shadow (register, word) _LOCK_REGS[k].
 _LOCK_REGS = (("LOCKS", 0), ("LOCKS", 1), ("LOCKS_SPARE", 0))
 _POLICY_WRITE_LOCK_MASK = POLICY_LOCK_MASK & ~POLICY_READ_LOCK_MASK
@@ -151,6 +165,11 @@ def _vword(vec: int, k: int) -> int:
 
 def _h(v: int | None) -> str:
     return "none" if v is None else f"0x{v:08x}"
+
+
+def _hf(field: str, v: int | None) -> str:
+    """``_h``, or a digest for a word of a secret field."""
+    return f"sha256:{word_digest(v)}" if field in SECRET_FIELDS and v is not None else _h(v)
 
 
 @pyuvm.test()
@@ -173,12 +192,15 @@ class sep_efuse_policy_lock_test(sep_base_test):
         "CHK-POLICY-JTAG-READ",
         "CHK-POLICY-WLOCK-SET",
         "CHK-POLICY-WLOCK-INDEP",
+        "CHK-POLICY-WLOCK-NEIGHBOUR",
+        "CHK-POLICY-WLOCK-CTL",
         "CHK-POLICY-WLOCK-STICKY",
         "CHK-POLICY-WLOCK-PROG",
         "CHK-POLICY-WLOCK-SHADOW",
         "CHK-POLICY-JTAG-WLOCK-SHADOW",
         "CHK-POLICY-JTAG-WLOCK-PROG",
         "CHK-POLICY-IRQ",
+        "CHK-POLICY-IRQ-TOTAL",
         "CHK-POLICY-RESENSE-LOCKS",
         "CHK-POLICY-RESENSE-FIELDS",
         "CHK-POLICY-RESENSE-OPEN",
@@ -275,6 +297,19 @@ class sep_efuse_policy_lock_test(sep_base_test):
             want=want,
         )
 
+    async def _grade_irq_total(self, start: BitMark) -> None:
+        """CHK-POLICY-IRQ-TOTAL: one one-clock pulse per refused shadow access of the run."""
+        await ClockCycles(cocotb.top.clk_i, _IRQ_END)
+        high, rises = self.irq.high_clocks_since(start), self.irq.rises_since(start)
+        want = self.refused_accesses
+        self.chk.ok(
+            "POLICY-IRQ-TOTAL",
+            want > 0 and (high, rises) == (want, want),
+            high_clocks=high,
+            rises=rises,
+            refused_accesses=want,
+        )
+
     async def _lock_words(self) -> list[tuple[int, int]]:
         return [await self._srd(reg, w) for reg, w in _LOCK_REGS]
 
@@ -295,13 +330,17 @@ class sep_efuse_policy_lock_test(sep_base_test):
         self.irq = SepBitWatch(
             cocotb.top.sep_internal_interrupts_probe_o, {"locked_field": IRQ_LOCKED_FIELD}
         ).start()
+        irq_start = self.irq.mark()
+        self.refused_accesses = 0  # shadow accesses that a lock refuses, by the golden
 
         await self._sense_step()
         await self._open_step()
         await self._read_lock_step()
         await self._write_lock_step()
+        await self._neighbour_step()
         await self._locked_step()
         await self._resense_step()
+        await self._grade_irq_total(irq_start)
         await self.irq.stop()
         self.chk.finish()
 
@@ -379,6 +418,7 @@ class sep_efuse_policy_lock_test(sep_base_test):
         """The fuse-locked controls refuse: read lock on ``ctl_r``, write lock on ``ctl_w``."""
         leg, chk = self.leg, self.chk
         fr = LOCK_SLOT_FIELD[leg["ctl_r"]]
+        self.refused_accesses += 2  # this read and the write of ``fw`` below
         resp, got = await self._srd(fr)
         r = await self._direct(self._otp_idx(fr), where)
         chk.ok(
@@ -431,8 +471,8 @@ class sep_efuse_policy_lock_test(sep_base_test):
             self._accepted(r) and self._accepted(rd) and rd.data == want and want != self.otp[i],
             where=where,
             field=field,
-            otp=_h(rd.data),
-            want=_h(want),
+            otp=_hf(field, rd.data),
+            want=_hf(field, want),
             **self._req_fields(r),
             **self._rd_fields(rd),
         )
@@ -506,10 +546,10 @@ class sep_efuse_policy_lock_test(sep_base_test):
             word=rec["word"],
             bit=rec["bit"],
             clr_bit="none" if clr is None else clr,
-            data=_h(data),
-            old=_h(old),
-            got=_h(got),
-            want=_h(want),
+            data=_hf(field, data),
+            old=_hf(field, old),
+            got=_hf(field, got),
+            want=_hf(field, want),
         )
         self.chk.obs(
             "POLICY-JTAG-WR-RESP" if jtag else "POLICY-WR-RESP",
@@ -624,6 +664,7 @@ class sep_efuse_policy_lock_test(sep_base_test):
         await self._check_readable("POLICY-RLOCK-NOEFFECT", "read_lock")
         for s in leg["rt"]:
             f = LOCK_SLOT_FIELD[s]
+            self.refused_accesses += 2  # the frontdoor and the JTAG read
             mark = self.irq.mark()
             resp, got = await self._srd(f)
             irq = await self._irq_since(mark)
@@ -728,7 +769,7 @@ class sep_efuse_policy_lock_test(sep_base_test):
             cell = self.leg["cells"][f]
             await self._prog_refused(name, f, cell["prog_b"], where)
             if f not in POLICY_SHADOW_WRITABLE:
-                await self._locked_shadow(f, cell["sw_b"], name=name)
+                await self._locked_shadow(f, cell["sw_b"], where, name=name)
             for nxt in order[n + 1 : n + 2]:
                 await self._prog_lands(name, nxt, walk["bits"][nxt], where)
                 await self._shadow_lands(name, nxt, walk["bits"][nxt], where)
@@ -762,11 +803,35 @@ class sep_efuse_policy_lock_test(sep_base_test):
                 want=_h(want),
             )
 
+    async def _neighbour_step(self) -> None:
+        """With all six policy write locks set, the slots beside the policy slots keep their
+        own rules: the open ones take accesses and the fuse-locked controls refuse."""
+        name = "POLICY-WLOCK-NEIGHBOUR"
+        for s, cell in self.leg["neighbours"].items():
+            f = LOCK_SLOT_FIELD[s]
+            if s != self.leg["ctl_r"]:
+                await self._prog_lands(name, f, cell["prog"], "locked")
+                await self._shadow_lands(name, f, cell["sw"], "locked")
+                continue
+            # The read lock of this slot closes both readbacks. The compare after the
+            # resense shows that the programmed bit landed.
+            r = await self._program(cell["prog"]["addr"], "locked")
+            self.chk.ok(
+                name,
+                self._accepted(r),
+                where="locked",
+                field=f,
+                otp="read_locked",
+                **self._req_fields(r),
+            )
+            self.otp[self._otp_idx(f, cell["prog"]["word"])] |= 1 << cell["prog"]["bit"]
+        await self._check_ctl("POLICY-WLOCK-CTL", "POLICY-WLOCK-CTL", "locked")
+
     async def _locked_step(self) -> None:
         chk = self.chk
         for f, cell in self.leg["cells"].items():
             await self._prog_refused("POLICY-WLOCK-PROG", f, cell["prog_b"], "locked")
-            await self._locked_shadow(f, cell["sw_b"])
+            await self._locked_shadow(f, cell["sw_b"], "locked")
         jp = self.leg["jtag_prog"]
         await self._prog_refused(
             "POLICY-JTAG-WLOCK-PROG", jp["field"], jp["locked"], "locked", jtag=True
@@ -779,7 +844,7 @@ class sep_efuse_policy_lock_test(sep_base_test):
             if graded:
                 open_graded_window(TEST, self.logger)
                 set_ef_hold_tag(tag, self.logger)
-            ok = await self._locked_shadow(f, rec, jtag=True)
+            ok = await self._locked_shadow(f, rec, "locked", jtag=True)
             if graded:
                 set_ef_hold_tag(0, self.logger)
                 if ok and chk.failures == 0:
@@ -789,17 +854,19 @@ class sep_efuse_policy_lock_test(sep_base_test):
                 close_graded_window(self.logger)
 
     async def _locked_shadow(
-        self, f: str, rec: dict, jtag: bool = False, name: str | None = None
+        self, f: str, rec: dict, where: str, jtag: bool = False, name: str | None = None
     ) -> bool:
         """Under the write lock an exempt field takes the shadow write, any other policy
         field refuses it with SLVERR and keeps its shadow."""
-        resp, sresp, got, old, data, clr = await self._shadow_write(f, rec, jtag)
         exempt = f in POLICY_SHADOW_WRITABLE
+        self.refused_accesses += not exempt
+        resp, sresp, got, old, data, clr = await self._shadow_write(f, rec, jtag)
         want = self._written(f, rec, old, data) if exempt else old
         ok = sresp == RESP_OKAY and got == want and (want != old if exempt else resp == RESP_SLVERR)
         self.chk.ok(
             name or ("POLICY-JTAG-WLOCK-SHADOW" if jtag else "POLICY-WLOCK-SHADOW"),
             ok,
+            where=where,
             field=f,
             exempt=exempt,
             word=rec["word"],
@@ -814,13 +881,13 @@ class sep_efuse_policy_lock_test(sep_base_test):
         if exempt:
             self.chk.obs(
                 "POLICY-JTAG-WR-RESP" if jtag else "POLICY-WR-RESP",
-                where="locked",
+                where=where,
                 field=f,
                 resp=resp,
                 question=_RESP_Q_FIELD["locked"],
             )
         self._grade_irq(
-            self.wr_irq, not exempt, "jtag_write" if jtag else "write", where="locked", field=f
+            self.wr_irq, not exempt, "jtag_write" if jtag else "write", where=where, field=f
         )
         self.shadow[self._otp_idx(f, rec["word"])] = got
         return ok

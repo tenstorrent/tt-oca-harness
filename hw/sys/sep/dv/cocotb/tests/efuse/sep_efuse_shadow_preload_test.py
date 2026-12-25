@@ -16,14 +16,15 @@ copy and an encoding copy give the same value for that word, so the check does n
 the encoding. The lock bits of the six signing-policy fields are the one exception to the
 verbatim copy: the preload loads them as 0 whatever the file holds
 (``hw/ip/efuse/doc/architecture.adoc``, table eFuse lock-bit masks, rows
-``TIED_ZERO_LOCKS`` and ``SENSE_ZERO_LOCKS``). The same check requires ``sep_fuse_sense_done_o`` = 1 and at least one
-graded word whose golden differs from the zero fill of a skip without a preload, so a run
-in which the preload did not load cannot pass.
+``TIED_ZERO_LOCKS`` and ``SENSE_ZERO_LOCKS``). The same check requires
+``sep_fuse_sense_done_o`` = 1 and at least one graded word whose golden differs from the zero
+fill of a skip without a preload, so a run in which the preload did not load cannot pass.
 
 The testlist entry ``sep_efuse_shadow_preload_test_policy_locks`` builds the preload file
 from a configuration that sets the twelve policy lock bits and the write-lock bit of every
 other slot. ``CHK-PRELOAD-POLICY-LOCKS`` reads each lock word: the policy lock bits are 0
-and every other staged lock bit is kept.
+and every other staged lock bit is kept. The leaf requires that evidence whenever the entry
+or the preload file names a policy lock bit.
 """
 
 from __future__ import annotations
@@ -75,6 +76,12 @@ class sep_efuse_shadow_preload_test(sep_base_test):
             f"test bug: {path.name} words {recoded} are not in their shadow form, so the "
             "golden is not the file word with the policy lock bits at 0"
         )
+        # A file with a policy lock bit, or the entry that must stage them, needs the check.
+        policy_leg = _CONFIG_PLUSARG in cocotb.plusargs or any(
+            raw[i] & bits for i, bits in _POLICY_BITS.items()
+        )
+        if policy_leg:
+            self.required_evidence = type(self).required_evidence + ("CHK-PRELOAD-POLICY-LOCKS",)
         fill = SepEfuseImage()
         seq = sep_efuse_shadow_check_seq(img, name="preload_check_seq", check_sense_status=False)
         words = sum(len(img.expected_field(n)) for n in seq.field_names)
@@ -88,7 +95,7 @@ class sep_efuse_shadow_preload_test(sep_base_test):
             "they cannot show the load"
         )
         await self.bring_up_no_cpu()
-        if _CONFIG_PLUSARG in cocotb.plusargs:
+        if policy_leg:
             await self._check_policy_locks(raw)
 
         mark = self.sb_mark()
