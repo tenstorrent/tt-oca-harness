@@ -553,10 +553,10 @@ cache refill that gets one captures the address of the 64-byte line. The
 register named `ACCRUED_ENABLE` is instead sticky event status:
 events accumulate independently of `ENABLE`, and ordinary software writes
 replace the bits. `PLIC_ENABLE` and `LOCAL_ENABLE` select from that accrued
-status for the PLIC and direct-core interrupt paths. Capture the diagnostic
-state before clearing status or rearming cause capture. The generated
-register map below lists the implemented fields. Delivery and clearing
-are described in
+status for the PLIC and direct-core interrupt paths. Read `CAUSE` and
+`PHYS_ADDR` before rearming cause capture, and `ACCRUED_ENABLE` before clearing
+it. The generated register map below lists the implemented fields. Delivery and
+clearing are described in
 ifdef::backend-html5[]
 xref:smc:interrupts.adoc#smc-interrupts-bus-error-unit-interrupts[Bus Error Units].
 endif::backend-html5[]

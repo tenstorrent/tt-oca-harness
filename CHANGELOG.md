@@ -44,6 +44,9 @@ ports) may change in any release; the notes list what an adopter must change.
 - The SMC DV firmware driver returned only bits 7:0 of the Bus Error Unit
   `PHYS_ADDR` from `metal_buserror_get_event_address()`. It now returns the
   full address.
+- The Bus Error Unit service sequence in the Programmer's Guide lost an error of
+  another type that arrived between the read and the clear of `ACCRUED_ENABLE`.
+  The sequence now clears `CAUSE` first and reads it again at the end.
 
 ## [0.8.1] - 2026-12-23 (Beta)
 
