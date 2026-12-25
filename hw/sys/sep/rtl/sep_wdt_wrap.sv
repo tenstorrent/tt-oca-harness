@@ -157,12 +157,13 @@ module sep_wdt_wrap (
 
   // Stage 3: AXI-Lite to TL-UL conversion
   axi_lite_to_tlul #(
-    .AXI_ADDR_WIDTH   (sep_pkg::SEP_32_32_6_12_ADDR_WIDTH),
-    .AXI_DATA_WIDTH   (sep_pkg::SEP_32_32_6_12_DATA_WIDTH),
-    .AXI_ID_WIDTH     (sep_pkg::SEP_32_32_6_12_ID_WIDTH),
-    .AXI_USER_WIDTH   (sep_pkg::SEP_32_32_6_12_USER_WIDTH),
-    .axi_lite_req_t   (sep_pkg::sep_32_32_axil_req_t),
-    .axi_lite_rsp_t   (sep_pkg::sep_32_32_axil_resp_t)
+    .AXI_ADDR_WIDTH        (sep_pkg::SEP_32_32_6_12_ADDR_WIDTH),
+    .AXI_DATA_WIDTH        (sep_pkg::SEP_32_32_6_12_DATA_WIDTH),
+    .AXI_ID_WIDTH          (sep_pkg::SEP_32_32_6_12_ID_WIDTH),
+    .AXI_USER_WIDTH        (sep_pkg::SEP_32_32_6_12_USER_WIDTH),
+    .axi_lite_req_t        (sep_pkg::sep_32_32_axil_req_t),
+    .axi_lite_rsp_t        (sep_pkg::sep_32_32_axil_resp_t),
+    .ACK_ZERO_STROBE_WRITE (1'b1)
   ) u_wdt_axi_lite_to_tlul (
     .clk_i           (clk_i),
     .rst_ni          (rst_ni),

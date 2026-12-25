@@ -11,6 +11,12 @@ ports) may change in any release; the notes list what an adopter must change.
 
 ### Changed
 
+- The SEP watchdog, Secure DMA, AES, HMAC, KMAC and OTBN register bridges
+  answer a write with no byte strobe set with OKAY and do not write the
+  register. Such a write is the unstrobed half of an 8-byte write that
+  selects only one 32-bit register. These bridges answered it with SLVERR,
+  set the block bit of `PERIPH_BUS_ERR_STATUS` or
+  `DMA_BUS_ERR_STATUS.reg_path_err`, and raised the bus-error interrupt (#4426).
 - Vendored caliptra-rtl pins caliptra-rtl-fork `main` at `d5105c61` for both
   the key-vault subset and the i3c-core copy, and both `patches/` directories
   are empty. The key-vault subset takes upstream `dd8d8a0f`: `kv_fsm` uses a
