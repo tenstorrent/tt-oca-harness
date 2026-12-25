@@ -988,8 +988,8 @@ Response faults on warm `SCRATCH_3_` (seed 1): the register answers SLVERR to it
 |`csrng r 0x10915f3d size=0 id=3 resp=2 rdata=0xab expected 0xab`
 
 |CHK-CI-WIDE-NONMOD, read
-|The upper half of the data of each ABR 64-bit read is replaced by 0 before the compare, as a narrowing that drops it would return. The read whose loaded upper word is 1 fails.
-|`abr-wide-r halves under masks lo=0x2 hi=0x0, expected OKAY and lo=0x2 hi=0x1 (LSU-loaded)`
+|The upper half of the data of each ABR 64-bit read is replaced by 0 before the compare, as a narrowing that drops it would return. The read whose loaded upper word is 1 fails. The request text is formatted from the design response, so it shows the upper word that the design returned.
+|`abr-wide-r r 0x10948100 size=3 id=0 prot=0b010 cache=0x0 resp=0 rdata=0x100000000 halves under masks lo=0x0 hi=0x0, expected OKAY and lo=0x0 hi=0x1 (LSU-loaded)`
 
 |CHK-CI-WSTRB
 |The DRBG lane adapter accepts and forwards a write at an address that is not 4-byte aligned (`write_supported` in `hw/ip/drbg/rtl/drbg_axil64_lane_adapter.sv`). The response stays SLVERR and the register does not change, so only the forward-probe term fails.
