@@ -1,16 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""FEAT_CTRL and the inbound filter follow the golden for every LC x DEMOTE_1/2 x DIS cell.
+"""FEAT_CTRL and the inbound filter follow the golden for thirteen LC x DEMOTE_1/2 x DIS cells.
 
-RAND-REP. The test walks TEST_DEV and PROD against (0,0)/(1,0)/(0,1)/(1,1) demote
-cells, first with DIS=0, then one PROD compose cell that closes
-``sep_fuse_dbg`` / ``smc_fuse_dbg`` while the DTP cases stay open, then a
-seed-extended pinned DIS pair. ``feat_ctrl`` is checked against the
-spec-derived golden. ``CTRL-LCC-CELLS`` counts the distinct cells whose graded
-compares all passed and fails a leaf that did not grade the thirteen cells of
-the product. One live inbound filter probe per cell follows
-``sep_debug`` (DECERR when 0, OKAY when 1); that rule is the specification
-contract recorded in ``seq_lib/sep_lcc_inbound_filter_gating_seq.py``
+RAND-REP. The test walks TEST_DEV and PROD at DIS=0 through the
+(0,0)/(1,0)/(0,1)/(1,1) demote cells, then one PROD compose cell that closes
+``sep_fuse_dbg`` / ``smc_fuse_dbg`` while the DTP cases stay open, then the four
+demote cells at PROD with a seed-extended pinned DIS pair. ``feat_ctrl`` is
+checked against the spec-derived golden. ``CTRL-LCC-CELLS`` counts the distinct
+cells whose graded compares all passed and fails a leaf that did not grade these
+thirteen cells. ``CTRL-LCC-SEC-DIS`` requires SEC_DIS 0 before each cell: with it
+set, ``feat_ctrl`` is all ones in every cell. One live inbound filter probe per
+cell follows ``sep_debug`` (DECERR when 0, OKAY when 1); that rule is the
+specification contract recorded in ``seq_lib/sep_lcc_inbound_filter_gating_seq.py``
 (``lifecycle_controller.adoc``, ``fabric.adoc`` sep-traffic-filter-decode,
 ``hw/ip/axi_filter/doc/index.adoc`` axi-traffic-filter-blocked).
 
@@ -29,9 +30,11 @@ walk reaches both levels (TEST_DEV with DIS 0 is open, PROD undemoted with DIS 0
 is closed); ``CTRL-FUSE-DFT-CLASSES`` fails a leaf that does not.
 
 ``sep_efuse_lcc_lc_state_stitch_test`` covers the end-to-end LC -> FEAT_CTRL
-path. This test covers the LC x DEMOTE x DIS product.
+path. This test covers the demote cells of TEST_DEV at DIS=0 and of PROD at DIS=0
+and at the pinned DIS pair; ``sep_lcc_feat_ctrl_state_matrix_rand_test`` (pin
+``test_dev_b``) grades TEST_DEV with non-zero DIS vectors.
 Real fuse sense. DEMOTE is write-once-set; resense returns the CSRs to 0.
-After the product walk, one seed-selected group is locked: a later demote
+After the walks, one seed-selected group is locked: a later demote
 write is ignored until rst_ni. That blocked write also sets one ``rsvd`` marker
 bit (write-one-to-set with no write enable, ``sep_lifecycle_ctrl.rdl``
 DEMOTE_1/2), drawn with ``SepSeededRng``. ``CTRL-DEMOTE-LOCK-SET`` requires the
@@ -116,7 +119,7 @@ def _dbg_disable_word(bits: dict[str, int]) -> int:
 
 @pyuvm.test()
 class sep_lcc_demote_feat_ctrl_matrix_test(sep_base_test):
-    """Every demote cell matches the feat_ctrl golden and gates one live filter probe."""
+    """Every walked demote cell matches the feat_ctrl golden and gates one live filter probe."""
 
     def _check_dbg_disable(self, feat_ctrl: int, tag: str) -> None:
         """dbg_disable against the DTP gating ladder, for this same FEAT_CTRL.
@@ -202,12 +205,13 @@ class sep_lcc_demote_feat_ctrl_matrix_test(sep_base_test):
         # every cell in the matrix -- the whole walk would pass with the decode
         # bypassed. This test presents no SEC_DIS token, so the value is known
         # in advance: assert it and pass the literal.
-        sec_dis = int(cocotb.top.lcc_security_disable_probe_o.value) & 0x1
+        sec_dis = self.rd_known(cocotb.top.lcc_security_disable_probe_o) & 0x1
         assert sec_dis == 0, (
             f"CTRL-MISSING LCC-SEC-DIS: {tag}: SEC_DIS is asserted but this test never "
             "presents a token; with it set, FEAT_CTRL is all-ones regardless of LC state, "
             "the DIS vectors and both DEMOTE bits, so every cell below would be vacuous"
         )
+        self.logger.info("CTRL-LCC-SEC-DIS: %s sec_dis=%d", tag, sec_dis)
         feat = feat_ctrl_expected(
             image.lc_raw(),
             image.field_int("SIP_DIS"),
@@ -406,7 +410,8 @@ class sep_lcc_demote_feat_ctrl_matrix_test(sep_base_test):
         )
         await self._check_cell(image, demote_1=d1, demote_2=d2, tag=f"{tag}/released")
         self.logger.info(
-            "CHK-DEMOTE-LOCK-RESET PASS: %s: rst_ni released the lock and the demote write landed",
+            "CHK-DEMOTE-LOCK-RESET PASS: %s: rst_ni released the lock and a later demote "
+            "write landed",
             reset_fields,
         )
 
@@ -452,8 +457,8 @@ class sep_lcc_demote_feat_ctrl_matrix_test(sep_base_test):
         await self.resense(max_cycles=_MAX_SENSE_CYCLES)
         await self._walk_demotes(image, dis_tag="dis_pinned")
 
-        # TEST_DEV cannot be restored (OTP W1S). The zero-DIS TEST_DEV product
-        # already ran; the fuse-dbg compose and pinned DIS product are at PROD.
+        # TEST_DEV cannot be restored (OTP W1S). The zero-DIS TEST_DEV walk
+        # already ran; the fuse-dbg compose cell and the pinned DIS walk are at PROD.
         self._require_all_cells_graded(cfg.n_cells())
 
         await self.resense(max_cycles=_MAX_SENSE_CYCLES)

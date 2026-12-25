@@ -62,8 +62,9 @@ Checkers:
                   the shadow word at address bits [9:0], graded where the RDL makes
                   that word software writable and a write of its complement would
                   change it (``alias_wr``: write-1-to-set bits take old OR written,
-                  other writable bits the written value); the control write of a
-                  ``SYS_DIS`` word reads back the RDL write result, all ones; the
+                  other writable bits the written value); a ``SYS_DIS`` word reads its
+                  staged value just before the control write and the RDL write result,
+                  all ones, after it; the
                   256-word sweep matches the model; a shadow write of the staged
                   ``LC_STATE`` word reads back the staged word (``otp_fuse_controller.adoc``,
                   Fuse Fields, row ``LC_STATE``: set-only, bits [2:1] only after a
@@ -1181,7 +1182,9 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         # Step 16: control reads after the last unmapped access.
         await self._control_reads("after")
 
-        # Step 17: legal set-only write of the complement of SYS_DIS word w.
+        # Step 17: legal set-only write of the complement of SYS_DIS word w. The write
+        # result is all ones for any old value, so the read before it is the only sample
+        # that shows a stray set bit in this word.
         ctl_addr = int(p.leg["ctl_word_addr"])
         w = int(p.draws["sys_dis_ctl_word"])
         if ctl_addr != shadow_addr("SYS_DIS", w):
@@ -1189,15 +1192,17 @@ class sep_efuse_window_decode_reset_test(sep_base_test):
         staged = self.model[(ctl_addr - SHADOW_BASE) // 4]
         wr = ~staged & _WORD
         exp = shadow_sw_written(ctl_addr - SHADOW_BASE, staged, wr)
+        pre, _ok, _c = await self._rd(ctl_addr)
         ok_w, code = await self._wr(ctl_addr, wr, ungraded=True)
         got, _ok, _c = await self._rd(ctl_addr)
         self.chk.ok(
             "WIN-DECODE",
-            ok_w and got == exp and exp != staged,
+            pre == staged and ok_w and got == exp and exp != staged,
             win="ctlwr",
             word=w,
             addr=f"0x{ctl_addr:08x}",
             staged=f"0x{staged:08x}",
+            pre=f"0x{pre:08x}",
             wr=f"0x{wr:08x}",
             exp=f"0x{exp:08x}",
             got=f"0x{got:08x}",

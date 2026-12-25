@@ -391,7 +391,7 @@ the encoding "True = 6; False = 9;"
 (``vendor/lowRISC/opentitan/overlay/regs/secure_dma/regs/secure_dma.rdl:158-159``).
 The CONTROL read with GO=1 at BUSY=1 is the control of CHK-DMA-GEOM only; the
 GO value during a transfer is not graded.
-  CHK-DMA-RANGE-WR    per Leg C cell, before its copy: with RANGE_REGWEN read
+  CHK-DMA-RANGE-WR    per Leg C cell, before its fills: with RANGE_REGWEN read
                       True (0x6, else CTRL-MISSING), RANGE_VALID reads 0 after
                       a write of 0, and BASE, LIMIT and RANGE_VALID read back
                       the values written next. Control: over Leg C at least

@@ -70,9 +70,9 @@ port" (``hw/sys/sep/doc/memory_map.adoc:71-74``), so the leaf grades every
 probe and tail cell on the SMN inbound master (m_axi). One inbound filter
 entry, ``ADMIT_ENTRY``, admits that master to every probed address; it is
 programmed from the CPU-LSU splice, which the filter does not see. On the
-CPU-LSU path the leaf grades every cell whose spec text holds for every
-initiator (``lsu_spec_source``). The holes of the mailbox row, and the read data
-of the DECERR reads whose spec text states the response code only, are logged as
+CPU-LSU path the leaf grades the same cells, each under a spec text that holds
+for every initiator (``lsu_spec_source``). The read data of the DECERR reads,
+whose spec text states the response code only, is logged as
 ``INFO-UNMAPPED-LSU``.
 """
 
@@ -293,9 +293,11 @@ def lsu_spec_source(addr: int, e: Expected, group: str | None) -> tuple[str, boo
     The map cells are the inbound-port view. The decode rules of the TRM
     (doc/trm/src/memory_map.adoc, Address Ownership and Responses Inside a
     Window) describe the component that answers, so they hold for every
-    initiator, as does the peripheral crossbar's DECERR span. No such text
-    states the mailbox wrapper's gap response, so a cell in the mailbox row
-    outside that span gives None. The flag says whether the text also states
+    initiator, as does the peripheral crossbar's DECERR span. The mailbox
+    interface chapter gives the result of any access to an unmapped offset of a
+    mailbox aperture as the SEP map cell, which the mailbox RDL states, and local
+    masters reach the mailboxes through the same decode as the inbound port
+    (hw/sys/sep/doc/fabric.adoc:145-149). The flag says whether the text also states
     the read data. It does for OKAY and SLVERR; the DECERR definition states the
     response code only.
     """
@@ -303,9 +305,9 @@ def lsu_spec_source(addr: int, e: Expected, group: str | None) -> tuple[str, boo
     if lo <= addr <= hi and not reaches_syscsr(addr):
         return "fabric.adoc:145-152", False
     if sep_map_row(addr).base == MAILBOX_BASE:
-        return None
+        return "interface.adoc:56, axil_mailbox.rdl:261-262, axil_mailbox_sep_wrap.rdl:35", True
     if group == GROUP_SPI:
-        return "sep_memory_map.rdl:47-48", True
+        return "peripheral_subsystem.adoc:43-45, doc/trm/src/memory_map.adoc:158-161", True
     if e.resp == RESP_SLVERR and e.column == "Past Extent":
         if e.rdata == WRAPPER_PAST_RDATA:
             return "doc/trm/src/memory_map.adoc:102-105", True
@@ -861,8 +863,7 @@ class SepUnmappedCfg:
         """``lsu_source[(addr, op)]``: the spec text that grades the cell on the CPU-LSU path,
         and whether that text also states the read data (``lsu_rdata``).
 
-        A mailbox-row cell with no such text is an observation there; any other
-        cell with none stops the build. A cell in the peripheral crossbar's
+        A cell with no such text stops the build. A cell in the peripheral crossbar's
         DECERR span must be DECERR in the map, or the map and fabric.adoc
         disagree and the leaf refuses to build.
         """
@@ -873,12 +874,10 @@ class SepUnmappedCfg:
         for (addr, op), e in self.expect.items():
             hit = lsu_spec_source(addr, e, groups.get(addr))
             if hit is None:
-                if sep_map_row(addr).base != MAILBOX_BASE:
-                    raise RuntimeError(
-                        f"{op} 0x{addr:08x}: no spec text states {e.cell!r} ({e.row}, "
-                        f"{e.column}) for the CPU-LSU path"
-                    )
-                continue
+                raise RuntimeError(
+                    f"{op} 0x{addr:08x}: no spec text states {e.cell!r} ({e.row}, "
+                    f"{e.column}) for the CPU-LSU path"
+                )
             src, states_rdata = hit
             if lo <= addr <= hi and not reaches_syscsr(addr) and e.resp != RESP_DECERR:
                 raise RuntimeError(
@@ -888,11 +887,6 @@ class SepUnmappedCfg:
             self.lsu_source[(addr, op)] = src
             if states_rdata:
                 self.lsu_rdata.add((addr, op))
-        if (self.mmr_end, "r") not in self.lsu_source:
-            raise RuntimeError(
-                f"the first word past TOKEN_MATCH_FAULT 0x{self.mmr_end:08x} has no "
-                "initiator-independent cell, so CHK-TOKEN-FAULT-EXTENT cannot grade it on the LSU"
-            )
 
     def _build_admit(self) -> None:
         """The window of ``ADMIT_ENTRY``: from its slot's programmed START_ADDR to the
@@ -932,7 +926,6 @@ class SepUnmappedCfg:
         )
         n_in = sum(1 for t in self.tails if t.in_extent)
         return (
-            f"lsu-graded-cells={len(self.lsu_source)} of {len(self.expect)} "
             f"inbound-admit=entry{ADMIT_ENTRY}:0x{self.admit_start:08x}.."
             f"0x{self.admit_end | 0x7:08x} "
             f"live={len(self.live)} programmed={len(self.programmed)} "
@@ -953,10 +946,14 @@ class ProbeResult:
     resp: int
     rdata: int
     timed_out: bool
+    # Whether a system-CSR AXI-Lite handshake carried the probe's 8-byte word, and
+    # the addresses of all handshakes there during the access.
     lite_reached: bool | None = None
+    lite_addrs: tuple[int, ...] = ()
     ext_reached: bool | None = None
-    # Handshakes at the ext initiator on the probe's 8-byte word.
+    # Handshakes at the ext initiator during the access at any address, and their addresses.
     ext_arrivals: int | None = None
+    ext_addrs: tuple[int, ...] = ()
     alias: str | None = None
     changed: tuple[str, ...] = ()
 
@@ -1276,7 +1273,9 @@ class SepUnmappedAccess:
         res = ProbeResult(p, resp, rdata, to)
         if watched:
             res.lite_reached = any((a & ~0x7) == (p.addr & ~0x7) for a in lite)
-            res.ext_arrivals = sum((a & ~0x7) == (p.addr & ~0x7) for a in ext_seen)
+            res.lite_addrs = tuple(lite)
+            res.ext_addrs = tuple(ext_seen)
+            res.ext_arrivals = len(res.ext_addrs)
             res.ext_reached = res.ext_arrivals > 0
         if p.op == "r" and not to:
             res.alias = self.read_alias(rdata)

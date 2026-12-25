@@ -33,11 +33,11 @@ is the block's Past Extent response
 follows (OTBN, ABR, lifecycle). A read must answer the stated code with the
 stated word, and a write the stated code. Where a Past Extent note states that
 the block answers up to an offset with read data ``0xFFFFFFFF`` and latches a
-bus-error flag (DMA, watchdog timer, AES, CSRNG, EDN; the SPI controller
-without a flag), a word in that span is graded against the note's code and
-word; the latched flag sits outside every watched window and is not graded
-here. The values are read from the generated ``regs/gen/py/sep_memory_map.py``
-(built from ``sep.rdl``) through ``env/sep_decode_resp.py``. For ABR
+bus-error flag (DMA, watchdog timer, AES, CSRNG, EDN, SPI controller), a word
+in that span is graded against the note's code and word; the latched flag sits
+outside every watched window and is not graded here. The values are read from the
+generated ``regs/gen/py/sep_memory_map.py`` (built from ``sep.rdl``) through
+``env/sep_decode_resp.py``. For ABR
 (``adams_bridge.adoc``, "abr-aperture-decode") and the SPI controller
 (``hw/sys/sep/doc/peripheral_subsystem.adoc:43-45``) the prose also states the
 past-extent response, SLVERR with read data ``0xBADCAB1E``, and the window
@@ -147,10 +147,10 @@ crypto-region window. At least one window must answer a single beat at a burst
 address OKAY, which shows the refusal is the burst rule and not a dead address.
 
 Crypto interconnect on m_axi. After the burst checks, with the bench TRNG
-responder still off, the CPU-LSU master opens one inbound-filter allow entry
-over the crypto region and a second over the watchdog timer window, and the
-SMN-inbound master (``m_axi``) issues the
-accesses only it may issue: outstanding accesses with RREADY or BREADY held
+responder still off, the CPU-LSU master opens four inbound-filter allow
+entries, over the crypto region, the watchdog timer, the secure DMA and the SPI
+controller windows, and the SMN-inbound master (``m_axi``) issues the accesses
+only it may issue: outstanding accesses with RREADY or BREADY held
 (AMBA IHI 0022 A3.2.1), narrow transfers (A3.4.1) and a write whose W leads its
 AW (A3.3). Seeded from a salted stream.
 
@@ -179,9 +179,9 @@ moves, and ``INTR_ENABLE`` holds that last value.
 
 CTRL-CI-WFIRST / CHK-CI-WFIRST: a write of the ESRC register
 ``HEALTH_TEST_WINDOW_SIZE`` with a drawn window size below the snapshot one
-(``FIPS_LOCK.LOCK`` 0, so software writes land) presents WVALID before AWVALID
-on the pins, answers OKAY, and the register reads back the drawn value. The
-snapshot value then goes back.
+(``FIPS_LOCK.LOCK`` 0, so software writes land) presents WVALID at least the
+drawn number of clocks before AWVALID on the pins, answers OKAY, and the register
+reads back the drawn value. The snapshot value then goes back.
 
 CHK-CI-NARROW-DEAD: byte (offsets 1 and 3) and halfword (offset 2) reads and
 writes past the extent of AES, ABR, CSRNG, EDN, ESRC, the KM mailbox and the
@@ -192,8 +192,9 @@ offset 0 of a dead word whose low offset bits are those of an armed register
 and ESRC, KM mailbox ``SEP_IRQ_ENABLE``, lifecycle ``DEMOTE_1``) and carries the
 held byte inverted, so a refused write that still stores its strobed lane shows.
 Where the memory map gives the word SLVERR, the access answers SLVERR: a
-generated register block answers SLVERR to an access past its last register
-(``hw/sys/sep/doc/memory_map.adoc:83-84``).
+register block alone in its page answers SLVERR to every address past its last
+register, by itself when it is generated and through its wrapper when it is
+vendored (``doc/trm/src/memory_map.adoc:101-105``).
 CHK-CI-NARROW-TRNG: the same shapes in the TRNG window answer DECERR
 (``memory_map.adoc:91-93``: single-beat reads and writes with no TRNG fitted).
 The map cells state the answer to a 32-bit access only
@@ -312,7 +313,7 @@ CHK-TRNG-REPLY: a single-beat (AxSIZE 2) read and a single-beat write, each
 answered OKAY, SLVERR and DECERR at the port, reach the port as exactly one
 AXI-Lite access with exactly one reply beat, and the initiator receives the
 port code. SEP does not decode offsets inside the window
-(``doc/integrator/src/smu-sep.adoc:218-220``), so the address of that port
+(``doc/integrator/src/smu-sep.adoc:219-221``), so the address of that port
 access carries the issued window offset in its low 12 bits (the 4 KiB
 aperture). Besides the drawn offsets, every run issues a read and a write at
 the first word (offset 0x000), the last word (0xFFC) and one drawn interior
@@ -426,7 +427,7 @@ _RESP_NAME = {
 }
 
 _TRNG_BASE = sym("TRNG_REG_MAP_BASE_ADDR")
-# Size of the TRNG aperture (4 KiB, doc/integrator/src/smu-sep.adoc:218); the
+# Size of the TRNG aperture (4 KiB, doc/integrator/src/smu-sep.adoc:219); the
 # port address carries the window offset in these low bits.
 _TRNG_SIZE = sym("TRNG_REG_MAP_SIZE")
 _TRNG_OFF_MASK = _TRNG_SIZE - 1
@@ -900,7 +901,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
             )
         else:
             self.logger.info(
-                "CHK-DEADSPACE-NO-ALIAS PASS: no allocated register moved across any "
+                "CHK-DEADSPACE-NO-ALIAS PASS: no compared register moved across any "
                 "probe; no read in the TRNG window returned a live value; other "
                 "windows graded on the stated word (CHK-DEADSPACE-REFUSE)"
             )
@@ -1456,8 +1457,11 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         )
         res, w_clk, aw_clk = await bus.w_first(req, lag)
         ctl = f"{req.fmt()} aw_lag={lag} first_wvalid={w_clk} first_awvalid={aw_clk}"
-        if w_clk is None or aw_clk is None or not w_clk < aw_clk:
-            msg = f"CTRL-CI-WFIRST FAIL: CTRL-MISSING {ctl}; W did not lead AW on the pins"
+        if w_clk is None or aw_clk is None or aw_clk - w_clk < lag:
+            msg = (
+                f"CTRL-CI-WFIRST FAIL: CTRL-MISSING {ctl}; the first W did not lead the "
+                "first AW by the drawn clocks on the pins"
+            )
             self.logger.error(msg)
             raise AssertionError(msg)
         self.logger.info("CTRL-CI-WFIRST PASS: %s", ctl)
@@ -1681,7 +1685,7 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                 and rresp == RESP_OKAY
                 and got & mask == 0,
                 "CHK-CI-WSTRB-FULL",
-                f"{res.fmt()} WSTRB 0x{0xF0 if addr & 4 else 0x0F:02x} expected OKAY; "
+                f"{res.fmt()} requested WSTRB 0x{0xF0 if addr & 4 else 0x0F:02x} expected OKAY; "
                 f"read-back 0x{got:08x} resp={rresp}: read-write bits 0x{got & mask:08x} "
                 "expected 0x00000000",
                 False,

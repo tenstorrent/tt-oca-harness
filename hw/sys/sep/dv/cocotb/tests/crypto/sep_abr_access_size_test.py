@@ -27,6 +27,9 @@ byte it holds, and writes the complement: a write that lands on any byte
 changes the readback. ``CTRL-ABR-SIZE-WSTRB`` samples WSTRB at the ``s_axi`` W
 handshake of every write of the size, unpopulated-offset, in-extent hole and
 ``MLDSA_NAME0`` legs and requires one beat with the strobe the leg names.
+``CTRL-ABR-SIZE-WDATA`` samples WDATA at the same handshake and requires the
+issued bytes on the strobed lanes, byte i on lane (address mod 8) + i, so a write
+that must not land carries the complement on the bus.
 ``CTRL-ABR-SIZE-AX`` samples AxSIZE at the ``s_axi`` AR or AW handshake of every
 read and write of these legs and requires the issued size.
 
@@ -162,7 +165,9 @@ RDL description states what a read of them returns outside a completed
 ML-DSA or ML-KEM operation. ``CTRL-ABR-WRSTALL-PAIR`` proves on the ``s_axi``
 pins that the write's AW was accepted before the read's R beat and that both
 accesses were outstanding at once, and on the bench AHB counter that the pair
-made two transfers into ``abr_top``. ``INFO-ABR-WRSTALL`` logs the
+made two transfers into ``abr_top``. It also requires that over the four pairs
+of each write target the clocks from the AR to the AW handshake take each of the
+values 0, 1, 2 and 3 (any pair may give any of them). ``INFO-ABR-WRSTALL`` logs the
 read data of each pair and its wait clocks against those of the same read and
 write issued alone. No check grades these values. A related check,
 CHK-ABR-CRW-READ of ``sep_abr_concurrent_rw_test``, grades the read data of
@@ -671,21 +676,27 @@ async def _capture_axsize(channel: str) -> int:
             return int(size.value)
 
 
-async def _capture_wstrb() -> list[str]:
-    """WSTRB on the ``s_axi`` DUT port at each W handshake, up to the beat with WLAST set.
+async def _capture_w() -> list[tuple[str, str]]:
+    """(WSTRB, WDATA) on the ``s_axi`` DUT port at each W handshake, up to the beat with WLAST set.
 
-    One bit string per beat, so a strobe bit that is X or Z stays visible.
+    Bit strings, so a bit that is X or Z stays visible.
     """
     dut = cocotb.top
     valid, ready = dut.s_axi_wvalid, dut.s_axi_wready
-    beats: list[str] = []
+    beats: list[tuple[str, str]] = []
     while True:
         await RisingEdge(dut.clk_i)
         await ReadOnly()
         if valid.value == 1 and ready.value == 1:
-            beats.append(str(dut.s_axi_wstrb.value))
+            beats.append((str(dut.s_axi_wstrb.value), str(dut.s_axi_wdata.value)))
             if dut.s_axi_wlast.value != 0:
                 return beats
+
+
+def _access_lanes(wdata: str, addr: int, nbytes: int) -> str:
+    """The bits of the ``nbytes`` byte lanes from lane ``addr`` mod 8 of a 64-bit WDATA string."""
+    hi = len(wdata) - 8 * (addr % 8)
+    return wdata[hi - 8 * nbytes : hi]
 
 
 @pyuvm.test()
@@ -862,10 +873,10 @@ class sep_abr_access_size_test(sep_base_test):
         self, addr: int, data: int, nbytes: int = 4, size: int = 2, *, expect: int = RESP_OKAY
     ) -> AbrAccess:
         ax = cocotb.start_soon(_capture_axsize("aw"))
-        w_task = cocotb.start_soon(_capture_wstrb())
+        w_task = cocotb.start_soon(_capture_w())
         acc = await self._one(AbrAccess(BUS, "wr", addr, nbytes, size, wdata=data), expect)
         self._check_axsize(ax, "aw", size, acc)
-        self._check_wstrb(w_task, acc)
+        self._check_w(w_task, acc)
         self.logger.info("INFO-ABR-SIZE %s", acc.describe())
         return acc
 
@@ -885,16 +896,27 @@ class sep_abr_access_size_test(sep_base_test):
                 f"s_axi_{channel}size at the handshake was {seen}"
             )
 
-    def _check_wstrb(self, task, acc: AbrAccess) -> None:
-        """CTRL-ABR-SIZE-WSTRB: the write is one W beat with the strobe of its address and length."""
+    def _check_w(self, task, acc: AbrAccess) -> None:
+        """CTRL-ABR-SIZE-WSTRB and -WDATA: one W beat with the strobe of the access and its bytes."""
         want = f"{_strobe(acc.addr, acc.nbytes):08b}"
-        seen = take_handshake(task)
+        beats = take_handshake(task) or []
+        seen = [strb for strb, _ in beats]
         line = f"{acc.describe()} wstrb={want} port_wstrb={seen}"
         if seen != [want]:
             raise AssertionError(
                 f"CTRL-MISSING ABR-SIZE-WSTRB: {line}, expected one s_axi W beat with wstrb={want}"
             )
         self.logger.info("CTRL-ABR-SIZE-WSTRB seen: %s", line)
+        bits = 8 * acc.nbytes
+        issued = f"{acc.wdata & ((1 << bits) - 1):0{bits}b}"
+        port = _access_lanes(beats[0][1], acc.addr, acc.nbytes)
+        line = f"{acc.describe()} first_lane={acc.addr % 8} issued={issued} port={port}"
+        if port != issued:
+            raise AssertionError(
+                f"CTRL-MISSING ABR-SIZE-WDATA: {line}, expected the issued bytes on the "
+                "strobed lanes of s_axi WDATA"
+            )
+        self.logger.info("CTRL-ABR-SIZE-WDATA seen: %s", line)
 
     def _check_lsu_ax(self, task, channel: str, acc: AbrAccess, sb: dict[str, int]) -> None:
         """CTRL-ABR-LSU-AX: the ``s_axi`` handshake carried the LSU attributes of ``sb``."""
@@ -1762,7 +1784,7 @@ class sep_abr_access_size_test(sep_base_test):
             lone[(waddr, "wr")] = await alone(AbrAccess(BUS, "wr", waddr, axi_id=wid, wdata=data))
 
         pairs: list[str] = []
-        offsets: set[int] = set()
+        offsets: dict[str, set[int]] = {fam: set() for fam in WRSTALL_FAMILIES}
         for fam, gap, (raddr, rid), (waddr, wid, data) in cfg.wrstall:
             rd = AbrAccess(BUS, "rd", raddr, axi_id=rid)
             wr = AbrAccess(BUS, "wr", waddr, axi_id=wid, wdata=data)
@@ -1805,7 +1827,7 @@ class sep_abr_access_size_test(sep_base_test):
                     "before the read's R beat, at least two accesses outstanding at once and "
                     "two AHB transfers into abr_top"
                 )
-            offsets.add(aw_at - ar_at)
+            offsets[fam].add(aw_at - ar_at)
             added = (w1 - w0) - lone[(raddr, "rd")] - lone[(waddr, "wr")]
             pairs.append(
                 f"{ctrl} rd=0x{raddr:08x} data=0x{rd.data:08x} wr=0x{waddr:08x} "
@@ -1814,11 +1836,18 @@ class sep_abr_access_size_test(sep_base_test):
             )
 
         n = len(cfg.wrstall)
+        gaps = " ".join(f"{fam}={sorted(seen)}" for fam, seen in offsets.items())
+        if any(seen != set(WRSTALL_GAPS) for seen in offsets.values()):
+            raise AssertionError(
+                f"CTRL-MISSING ABR-WRSTALL-PAIR: AR to AW handshake clocks {gaps}, expected "
+                f"{list(WRSTALL_GAPS)} for each write target"
+            )
         self.logger.info(
             "CTRL-ABR-WRSTALL-PAIR seen: %d pairs, each write's AW accepted on s_axi before "
             "the read's R beat, at least two accesses outstanding at once, each pair two AHB "
-            "transfers into abr_top",
+            "transfers into abr_top, AR to AW handshake clocks %s",
             n,
+            gaps,
         )
         self.logger.info(
             "CHK-ABR-WRSTALL-RD PASS: %d 32-bit reads of MLDSA_PUBKEY, alone and with a write "
@@ -1830,7 +1859,7 @@ class sep_abr_access_size_test(sep_base_test):
             "and with a read in flight (AW accepted %s clocks after the AR), answered OKAY with "
             "no hresp error",
             2 * n,
-            sorted(offsets),
+            sorted(set().union(*offsets.values())),
         )
         self.logger.info("INFO-ABR-WRSTALL: %s", " | ".join(pairs))
 
@@ -1916,7 +1945,10 @@ class sep_abr_access_size_test(sep_base_test):
     async def _lsu_word(self, reg: AbrWord) -> int:
         """A 32-bit LSU read of ``reg`` that must answer OKAY."""
         acc = await self._access(AbrAccess(BUS, "rd", reg.addr))
-        assert acc.resp == RESP_OKAY, f"readback of {reg.name} returned {acc.resp_name}"
+        assert acc.resp == RESP_OKAY, (
+            f"CHK-ABR-WRAP-WR FAIL: 32-bit LSU read of {reg.name} answered {acc.resp_name}, "
+            "expected OKAY"
+        )
         data: int = acc.data
         return data
 

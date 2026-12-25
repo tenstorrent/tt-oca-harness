@@ -28,7 +28,7 @@
 //   FE ip=.. ...              the FIFO-empty enable-clear cell of one IP
 //   SINGLE src=.. meip0=.. meip1=..  a single-source read (each map source
 //                             except 19 and 22, alone, in the pass 1 order)
-//   ALERT k=.. meip1=..       the meip[1] read after one alert kind
+//   ALERT k=.. pre1=.. meip1=..  the meip[1] reads before and after one alert kind
 //   IDLE-STATUS when=.. ...   the engine statuses of the idle window
 //   GW src=.. cell=.. ...     one gateway cell
 //   GWCLR v=.. held=.. after=..   one value of the clear-value corner
@@ -661,6 +661,7 @@ static void fe_cell(const char *ip, uint32_t src, uint32_t en, uint32_t bit) {
 
 // ---- Alerts ----
 static void alert_kind(uint32_t k) {
+    uint32_t pre1 = pic_read_meip(1);
     req_tag_n("m", "aq", k);
     wait_clk(g_p[P_SETTLE]);
     req_tag_n("m", "aw", k);
@@ -669,6 +670,7 @@ static void alert_kind(uint32_t k) {
     req_tag_n("m", "ae", k);
     sep_mbx_puts("ALERT");
     rec_num("k", k);
+    rec_hex("pre1", pre1);
     rec_hex("meip1", pic_read_meip(1));
     rec_end();
     gwclr_wr(33u, 0u);
@@ -1127,7 +1129,7 @@ static void src17_gateway(void) {
 
 // Idle window: HMAC and KMAC hold an open message, OTBN runs a loop longer than
 // the hold window and AES streams blocks. It runs before the FIFO-empty set-up,
-// because the HMAC drain stall leaves the HMAC message unable to complete.
+// which starts its own HMAC and KMAC messages.
 static void idle_window(void) {
     rec_mark(1, "alert_idle");
     uint32_t neg = g_p[P_NEG] & NEG_IDLE_MASK;
@@ -1345,9 +1347,8 @@ int main(void) {
     rec_mark(1, "fifo_empty");
     fe_cell("hmac", 19u, HM(ENABLE), HMAC__INTR_ENABLE__FIFO_EMPTY_bm);
     fe_cell("kmac", 22u, KM(ENABLE), KMAC__INTR_ENABLE__FIFO_EMPTY_bm);
-    // The drain stall holds only the FIFO read side, so the hash engine reads
-    // the FIFO head while the stall is on and the message cannot complete. The
-    // completion is logged, not graded.
+    // The drain stall is off here. The completion of the HMAC message is
+    // logged, not graded.
     uint32_t hdone = (uint32_t)hmac_finish(WAIT_ITERS / 16u);
     rec_info("HMAC-AFTER-STALL");
     rec_num("done", hdone);

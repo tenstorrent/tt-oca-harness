@@ -139,8 +139,8 @@ args = [
 ]
 
 [[tests]]
-# Lifecycle demote product: LC x DEMOTE_1/2 x a small DIS subset vs the FEAT_CTRL
-# golden. RAND-REP.
+# Lifecycle demote cells: LC x DEMOTE_1/2 x a small DIS subset (non-zero DIS at PROD
+# only) vs the FEAT_CTRL golden. RAND-REP.
 name = "sep_lcc_demote_feat_ctrl_matrix_test"
 module = "lcc.sep_lcc_demote_feat_ctrl_matrix_test"
 seed = 1

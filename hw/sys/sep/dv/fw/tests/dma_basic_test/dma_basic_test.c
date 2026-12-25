@@ -66,6 +66,9 @@
 //   CHK-HOSTFABRIC : a DMA transfer whose destination is past the DMA CSR
 //                    window completes a fabric non-OKAY and raises exclusive
 //                    host_path_err with the inject pin low; CLEAR; recovery.
+//   CTRL-DMA-PREWRITE: each source fill, destination clear and source overwrite
+//                    in SRAM reads back as written before the DMA start that
+//                    follows it; a lost word fails the check that owns the copy.
 
 #include <stdint.h>
 
@@ -248,24 +251,75 @@ static uint32_t dma_run_chunked(uint32_t src, uint32_t dst, uint32_t total, uint
     return st;
 }
 
-static void fill_src_words(uint32_t n, uint32_t *snap) {
+// SRAM pre-writes of the whole run, printed by CTRL-DMA-PREWRITE.
+static struct {
+    uint32_t fills;
+    uint32_t words;
+} prewrites;
+
+// Read one pre-written SRAM word back; a word that does not hold its pre-write
+// fails ``chk``, the check whose verdict depends on it. Returns 1 on a mismatch.
+static int prewrite_bad(const char *chk, uint32_t addr, uint32_t exp) {
+    uint32_t got = rd(addr);
+    prewrites.words++;
+    if (got == exp) {
+        return 0;
+    }
+    sep_mbx_puts("FAIL: ");
+    sep_mbx_puts(chk);
+    sep_mbx_puts(" pre-write at ");
+    sep_mbx_puthex(addr);
+    sep_mbx_puts(" got ");
+    sep_mbx_puthex(got);
+    sep_mbx_puts(" exp ");
+    sep_mbx_puthex(exp);
+    sep_mbx_putc('\n');
+    return 1;
+}
+
+static uint32_t next_fill(uint32_t lfsr) {
+    return lfsr * 1664525u + 1013904223u;
+}
+
+// Fill ``n`` source words from the seed and read them back for ``chk``.
+static int fill_src_words(const char *chk, uint32_t n, uint32_t *snap) {
     volatile uint32_t *s = (volatile uint32_t *)src_base;
     uint32_t lfsr = fill_seed;
     for (uint32_t i = 0; i < n; i++) {
-        lfsr = lfsr * 1664525u + 1013904223u;
+        lfsr = next_fill(lfsr);
         s[i] = lfsr;
         if (snap != 0) {
             snap[i] = lfsr;
         }
     }
+    __asm__ volatile("fence" ::: "memory");
+    int e = 0;
+    lfsr = fill_seed;
+    for (uint32_t i = 0; i < n; i++) {
+        lfsr = next_fill(lfsr);
+        e += prewrite_bad(chk, src_base + 4u * i, lfsr);
+    }
+    prewrites.fills++;
+    return e;
+}
+
+// Write ``value`` to ``n`` words at ``base`` and read them back for ``chk``.
+static int set_words(const char *chk, uint32_t base, uint32_t n, uint32_t value) {
+    for (uint32_t i = 0; i < n; i++) {
+        wr(base + 4u * i, value);
+    }
+    __asm__ volatile("fence" ::: "memory");
+    int e = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        e += prewrite_bad(chk, base + 4u * i, value);
+    }
+    prewrites.fills++;
+    return e;
 }
 
 // Clear ``n`` destination words to a sentinel so untouched-neighbor checks are real.
-static void clear_dst_words(uint32_t n, uint32_t sentinel) {
-    volatile uint32_t *d = (volatile uint32_t *)dst_base;
-    for (uint32_t i = 0; i < n; i++) {
-        d[i] = sentinel;
-    }
+static int clear_dst_words(const char *chk, uint32_t n, uint32_t sentinel) {
+    return set_words(chk, dst_base, n, sentinel);
 }
 
 // ---- CHK-RESET: read the documented reset values (call FIRST, before any write) ----
@@ -424,7 +478,7 @@ static int chk_cfg_regwen(void) {
     // A 256 B copy (64 beats) stays BUSY long enough for the CPU to observe the
     // lock on its very next CSR read, without bloating sim time.
     const uint32_t len = 0x100u;
-    fill_src_words(len / 4, 0);
+    e += fill_src_words("CHK-CFG-REGWEN", len / 4, 0);
     wr(SEP_TOP_SECURE_DMA_SRC_ADDR_LO_BASE_ADDR, src_base);
     wr(SEP_TOP_SECURE_DMA_SRC_ADDR_HI_BASE_ADDR, 0);
     wr(SEP_TOP_SECURE_DMA_DST_ADDR_LO_BASE_ADDR, dst_base);
@@ -492,7 +546,7 @@ static int chk_cfg_regwen(void) {
     return e;
 }
 
-// ---- CHK-RANGE-REGWEN: range gating + rw0c lock (one-way until reset) ----
+// ---- CHK-RANGE-REGWEN: range gating + RANGE_REGWEN lock (one-way until reset) ----
 static int chk_range_regwen(void) {
     int e = 0;
     // (a) Range gating: RANGE_VALID still 0 (reset) -> a transfer errors.
@@ -521,8 +575,8 @@ static int chk_range_regwen(void) {
     const uint32_t w1c_valid = error_w1c("CHK-RANGE-REGWEN RANGE_VALID=0", &e);
 
     // (a2) An inverted range: limit below base raises base_limit_error. This has
-    // to run here, while the range registers are still writable -- RANGE_REGWEN
-    // below is rw0c and one-way until reset, so after it latches, a write to
+    // to run here, while the range registers are still writable -- the
+    // RANGE_REGWEN lock below is one-way until reset, so after it latches, a write to
     // BASE or LIMIT is rejected and the range stays whatever was locked in.
     wr(SEP_TOP_SECURE_DMA_ENABLED_MEMORY_RANGE_BASE_BASE_ADDR, 0x00002000u);
     wr(SEP_TOP_SECURE_DMA_ENABLED_MEMORY_RANGE_LIMIT_BASE_ADDR, 0x00001000u);
@@ -550,7 +604,7 @@ static int chk_range_regwen(void) {
     }
     const uint32_t w1c_inverted = error_w1c("CHK-RANGE-REGWEN inverted range", &e);
 
-    // (b) Program a full valid range, then lock it via RANGE_REGWEN rw0c.
+    // (b) Program a full valid range, then close the RANGE_REGWEN lock.
     // Positive control first: write a NON-reset value and prove it lands. Otherwise the
     // post-lock "still reads the old value" check below is satisfied identically by a
     // working REGWEN, a read-only register, and a missing decode.
@@ -593,7 +647,7 @@ static int chk_range_regwen(void) {
         sep_mbx_puthex(w1c_valid);
         sep_mbx_putc(' ');
         sep_mbx_puthex(w1c_inverted);
-        sep_mbx_puts(" (error=0); locked rw0c, after a refused BASE write BASE ");
+        sep_mbx_puts(" (error=0); locked 0x9, after a refused BASE write BASE ");
         sep_mbx_puthex(base);
         sep_mbx_puts(" LIMIT ");
         sep_mbx_puthex(limit);
@@ -637,13 +691,12 @@ static int check_words(const uint32_t *expect, uint32_t n, uint32_t sentinel, co
 // the kept log names which mode failed and why.
 static int run_mode(const char *tag, uint32_t total, uint32_t chunk, uint32_t src_cfg,
                     uint32_t dst_cfg, const uint32_t *exp, uint32_t nexp, uint32_t sentinel) {
-    clear_dst_words(nexp + 1, sentinel);
+    int bad = clear_dst_words(tag, nexp + 1, sentinel);
     uint32_t st = (chunk < total)
                       ? dma_run_chunked(src_base, dst_base, total, chunk, SEP_DMA_WIDTH_4B, src_cfg,
                                         dst_cfg, SEP_DMA_OPCODE_COPY)
                       : dma_run(src_base, dst_base, total, chunk, SEP_DMA_WIDTH_4B, src_cfg,
                                 dst_cfg, SEP_DMA_OPCODE_COPY);
-    int bad = 0;
     if (!(st & SECURE_DMA__STATUS__DONE_bm) || (st & SECURE_DMA__STATUS__ERROR_bm)) {
         sep_mbx_puts("FAIL: ");
         sep_mbx_puts(tag);
@@ -717,7 +770,8 @@ static int chk_copy_mode(void) {
     const uint32_t nwords = copy_bytes / 4u;
     const uint32_t half = nwords / 2u;
 
-    fill_src_words(nwords, snap); // independent expected image, not re-read from SRAM
+    // snap is the independent expected image, computed and not re-read from SRAM.
+    e += fill_src_words("CHK-COPY-MODE", nwords, snap);
 
     // (1) INCR/INCR linear copy: dst[i] = src[i].
     for (uint32_t i = 0; i < nwords; i++) {
@@ -767,9 +821,9 @@ static int chk_width(void) {
     volatile uint8_t *db = (volatile uint8_t *)dst_base;
     uint32_t widths[3] = {SEP_DMA_WIDTH_1B, SEP_DMA_WIDTH_2B, SEP_DMA_WIDTH_4B};
 
-    fill_src_words(bytes / 4, 0);
+    e += fill_src_words("CHK-WIDTH", bytes / 4, 0);
     for (int w = 0; w < 3; w++) {
-        clear_dst_words(bytes / 4 + 1, SENT);
+        e += clear_dst_words("CHK-WIDTH", bytes / 4 + 1, SENT);
         uint32_t st = dma_run(src_base, dst_base, bytes, bytes, widths[w],
                               SECURE_DMA__SRC_CONFIG__INCREMENT_bm,
                               SECURE_DMA__DST_CONFIG__INCREMENT_bm, SEP_DMA_OPCODE_COPY);
@@ -811,8 +865,8 @@ static int chk_done_rw1c(void) {
     int e = 0;
     const uint32_t SENT = 0x33333333u;
     const uint32_t nwords = copy_bytes / 4u;
-    fill_src_words(nwords, 0);
-    clear_dst_words(nwords + 1, SENT);
+    e += fill_src_words("CHK-DONE-RW1C", nwords, 0);
+    e += clear_dst_words("CHK-DONE-RW1C", nwords + 1, SENT);
     uint32_t st = dma_run(src_base, dst_base, copy_bytes, copy_bytes, SEP_DMA_WIDTH_4B,
                           SECURE_DMA__SRC_CONFIG__INCREMENT_bm,
                           SECURE_DMA__DST_CONFIG__INCREMENT_bm, SEP_DMA_OPCODE_COPY);
@@ -924,8 +978,8 @@ static int chk_err_addr(void) {
     // locked by now, so they are left alone; the inverted-range leg lives in
     // CHK-RANGE-REGWEN, which runs while they are still writable.
     uint32_t snap[MAX_COPY_WORDS];
-    fill_src_words(nwords, snap);
-    clear_dst_words(nwords + 1, 0xA5A5A5A5u);
+    e += fill_src_words("CHK-ERR-ADDR", nwords, snap);
+    e += clear_dst_words("CHK-ERR-ADDR", nwords + 1, 0xA5A5A5A5u);
     uint32_t st = dma_run(src_base, dst_base, copy_bytes, copy_bytes, SEP_DMA_WIDTH_4B,
                           SECURE_DMA__SRC_CONFIG__INCREMENT_bm,
                           SECURE_DMA__DST_CONFIG__INCREMENT_bm, SEP_DMA_OPCODE_COPY);
@@ -966,7 +1020,7 @@ static int chk_err_opcode(void) {
     const uint32_t SENT = 0xC3C3C3C3u;
     const uint32_t nwords = copy_bytes / 4u;
     uint32_t snap[MAX_COPY_WORDS];
-    fill_src_words(nwords, snap);
+    e += fill_src_words("CHK-ERR-OPCODE", nwords, snap);
     uint32_t st = dma_run(src_base, dst_base, copy_bytes, copy_bytes, SEP_DMA_WIDTH_4B,
                           SECURE_DMA__SRC_CONFIG__INCREMENT_bm,
                           SECURE_DMA__DST_CONFIG__INCREMENT_bm, SEP_DMA_OPCODE_INVALID);
@@ -998,7 +1052,7 @@ static int chk_err_opcode(void) {
     const uint32_t w1c_st = error_w1c("CHK-ERR-OPCODE", &e);
 
     // Recovery: a subsequent good COPY succeeds with no error.
-    clear_dst_words(nwords + 1, SENT);
+    e += clear_dst_words("CHK-ERR-OPCODE", nwords + 1, SENT);
     st = dma_run(src_base, dst_base, copy_bytes, copy_bytes, SEP_DMA_WIDTH_4B,
                  SECURE_DMA__SRC_CONFIG__INCREMENT_bm, SECURE_DMA__DST_CONFIG__INCREMENT_bm,
                  SEP_DMA_OPCODE_COPY);
@@ -1054,8 +1108,8 @@ static int chk_host_intg(void) {
         return 1;
     }
 
-    fill_src_words(nwords, snap);
-    clear_dst_words(nwords + 1, SENT);
+    e += fill_src_words("CHK-HOSTINTG", nwords, snap);
+    e += clear_dst_words("CHK-HOSTINTG", nwords + 1, SENT);
 
     // The testbench raises the inject on this marker; it must be high before GO.
     sep_mbx_puts("CHK-HOSTINTG-ARM\n");
@@ -1121,7 +1175,7 @@ static int chk_host_intg(void) {
     }
     wr(SEP_TOP_SECURE_DMA_STATUS_BASE_ADDR, STATUS_RW1C);
 
-    clear_dst_words(nwords + 1, SENT);
+    e += clear_dst_words("CHK-HOSTINTG", nwords + 1, SENT);
     uint32_t st = dma_run(src_base, dst_base, copy_bytes, copy_bytes, SEP_DMA_WIDTH_4B,
                           SECURE_DMA__SRC_CONFIG__INCREMENT_bm,
                           SECURE_DMA__DST_CONFIG__INCREMENT_bm, SEP_DMA_OPCODE_COPY);
@@ -1170,9 +1224,9 @@ static int chk_host_fabric(void) {
     // so the engine issues the command. The check grades a non-OKAY response
     // through host_path_err (hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl),
     // not a response code: the local crossbar has no path from the DMA to the DMA
-    // CSR port, and no spec sentence states the response to such a request. The
-    // host requires a non-OKAY B of this write (CHK-HOSTFABRIC-BRESP) and logs its
-    // code (INFO-DMA-PAST-EXTENT-RESP).
+    // CSR port, and no spec sentence states which refusal code such a request gets.
+    // The host requires a non-OKAY B of this write (CHK-HOSTFABRIC-BRESP) and logs
+    // its code (INFO-DMA-PAST-EXTENT-RESP).
     const uint32_t dead = SEP_TOP_SECURE_DMA_BASE_ADDR + SEP_TOP_SECURE_DMA_SIZE;
 
     uint32_t bus = rd(status_addr);
@@ -1183,7 +1237,7 @@ static int chk_host_fabric(void) {
         return 1;
     }
 
-    fill_src_words(nwords, snap);
+    e += fill_src_words("CHK-HOSTFABRIC", nwords, snap);
     sep_mbx_puts("CHK-HOSTFABRIC-ARM\n");
     // As above: the transfer must terminate, or a wedged engine passes on a
     // latch the fabric raised from its first beat.
@@ -1218,7 +1272,7 @@ static int chk_host_fabric(void) {
     }
     wr(SEP_TOP_SECURE_DMA_STATUS_BASE_ADDR, STATUS_RW1C);
 
-    clear_dst_words(nwords + 1, SENT);
+    e += clear_dst_words("CHK-HOSTFABRIC", nwords + 1, SENT);
     uint32_t st = dma_run(src_base, dst_base, copy_bytes, copy_bytes, SEP_DMA_WIDTH_4B,
                           SECURE_DMA__SRC_CONFIG__INCREMENT_bm,
                           SECURE_DMA__DST_CONFIG__INCREMENT_bm, SEP_DMA_OPCODE_COPY);
@@ -1262,7 +1316,7 @@ static int chk_err_asid(void) {
     const uint32_t nwords = copy_bytes / 4u;
     const uint32_t ASID_BAD = SEP_DMA_ASID_INVALID;
     uint32_t snap[MAX_COPY_WORDS];
-    fill_src_words(nwords, snap);
+    e += fill_src_words("CHK-ERR-ASID", nwords, snap);
 
     struct {
         const char *name;
@@ -1314,7 +1368,7 @@ static int chk_err_asid(void) {
     }
 
     // Recovery: a good COPY at the legal ASID still succeeds.
-    clear_dst_words(nwords + 1, SENT);
+    e += clear_dst_words("CHK-ERR-ASID", nwords + 1, SENT);
     uint32_t st = dma_run(src_base, dst_base, copy_bytes, copy_bytes, SEP_DMA_WIDTH_4B,
                           SECURE_DMA__SRC_CONFIG__INCREMENT_bm,
                           SECURE_DMA__DST_CONFIG__INCREMENT_bm, SEP_DMA_OPCODE_COPY);
@@ -1363,7 +1417,7 @@ static int chk_err_size(void) {
     const uint32_t nwords = copy_bytes / 4u;
     const uint32_t WIDTH_BAD = SEP_DMA_WIDTH_INVALID;
     uint32_t snap[MAX_COPY_WORDS];
-    fill_src_words(nwords, snap);
+    e += fill_src_words("CHK-ERR-SIZE", nwords, snap);
 
     uint32_t st = dma_run(src_base, dst_base, copy_bytes, copy_bytes, WIDTH_BAD,
                           SECURE_DMA__SRC_CONFIG__INCREMENT_bm,
@@ -1383,7 +1437,7 @@ static int chk_err_size(void) {
     }
     const uint32_t w1c_st = error_w1c("CHK-ERR-SIZE", &e);
 
-    clear_dst_words(nwords + 1, SENT);
+    e += clear_dst_words("CHK-ERR-SIZE", nwords + 1, SENT);
     st = dma_run(src_base, dst_base, copy_bytes, copy_bytes, SEP_DMA_WIDTH_4B,
                  SECURE_DMA__SRC_CONFIG__INCREMENT_bm, SECURE_DMA__DST_CONFIG__INCREMENT_bm,
                  SEP_DMA_OPCODE_COPY);
@@ -1440,17 +1494,14 @@ static int chk_iccm_copy(void) {
     const uint32_t nwords = copy_bytes / 4u;
     const uint32_t SENT = 0x1CC11CC1u;
     uint32_t snap[MAX_COPY_WORDS];
-    fill_src_words(nwords, snap);
+    e += fill_src_words("CHK-ICCM", nwords, snap);
 
     // Return region, placed clear of dst_base so it cannot collide with the
     // untouched-neighbour word the later checkers inspect at dst_base. main()
     // guarantees dst_base + 0x100 is still inside SRAM.
     const uint32_t ret_base = dst_base + 0x80u;
     volatile uint32_t *ret = (volatile uint32_t *)ret_base;
-    for (uint32_t i = 0; i < nwords; i++) {
-        ret[i] = SENT;
-    }
-    __asm__ volatile("fence" ::: "memory");
+    e += set_words("CHK-ICCM", ret_base, nwords, SENT);
 
     // Outbound: SRAM -> ICCM.
     uint32_t st = dma_run(src_base, ICCM_DMA_DST, copy_bytes, copy_bytes, SEP_DMA_WIDTH_4B,
@@ -1469,11 +1520,7 @@ static int chk_iccm_copy(void) {
     }
     wr(SEP_TOP_SECURE_DMA_STATUS_BASE_ADDR, STATUS_RW1C);
 
-    volatile uint32_t *src = (volatile uint32_t *)src_base;
-    for (uint32_t i = 0; i < nwords; i++) {
-        src[i] = SENT;
-    }
-    __asm__ volatile("fence" ::: "memory");
+    e += set_words("CHK-ICCM", src_base, nwords, SENT);
 
     // Return: ICCM -> SRAM.
     st = dma_run(ICCM_DMA_DST, ret_base, copy_bytes, copy_bytes, SEP_DMA_WIDTH_4B,
@@ -1567,6 +1614,11 @@ int main(void) {
     errors += chk_host_fabric();
 
     if (errors == 0) {
+        sep_mbx_puts("CTRL-DMA-PREWRITE PASS: ");
+        sep_mbx_puthex(prewrites.words);
+        sep_mbx_puts(" SRAM words of ");
+        sep_mbx_puthex(prewrites.fills);
+        sep_mbx_puts(" fills each read back as written\n");
         sep_mbx_puts("PASS: DMA basic -- reset/cfg-regwen/range-regwen/copy-mode/"
                      "width/done-rw1c/err-opcode/err-addr/err-asid/err-size/iccm/"
                      "host-intg/host-fabric all OK\n");

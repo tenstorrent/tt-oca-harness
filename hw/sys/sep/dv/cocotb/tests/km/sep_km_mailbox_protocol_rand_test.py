@@ -113,8 +113,9 @@ Checkers:
                every response OKAY, every read the written value or the empty
                golden, aggregator [14] 0
   CTRL-MBX-BP-SHAPE for every profiled call of the three legs above, the
-               m_axi ports show the accesses outstanding together (two or
-               more for a concurrent call) and the response held with its
+               m_axi ports show the accesses outstanding together (2 for a
+               write pair, 3 for the CHK-MBX-BP-RD reads, 4 for the
+               CHK-MBX-BP-REG reads) and the response held with its
                valid at 1 and its ready at 0 for at least one clock; for
                each write call of CHK-MBX-BP-FIFO and CHK-MBX-BP-REG, the
                first AWVALID and WVALID samples show the drawn AW/W order,
@@ -454,6 +455,11 @@ def _wr_beat(acc: PipeAccess) -> tuple[int, int]:
     return strb, int.from_bytes(acc.data, "little") << (8 * lane)
 
 
+def _fail_tag(where: str) -> str:
+    """``where`` with the word FAIL, for the message of a failed compare."""
+    return where if "FAIL" in where else f"{where} FAIL"
+
+
 def _pack_status(
     *,
     inbound_depth: int,
@@ -646,12 +652,12 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
     async def _expect_status(self, where: str, **fields) -> None:
         got = await self.mb.read_status()
         exp = _pack_status(**fields)
-        assert got == exp, f"{where}: STATUS 0x{got:08x} != golden 0x{exp:08x}"
+        assert got == exp, f"{_fail_tag(where)}: STATUS 0x{got:08x} != golden 0x{exp:08x}"
 
     async def _expect_irq(self, where: str, **fields) -> None:
         got = await self.mb.read_irq_status()
         exp = _pack_irq(**fields)
-        assert got == exp, f"{where}: IRQ_STATUS 0x{got:08x} != golden 0x{exp:08x}"
+        assert got == exp, f"{_fail_tag(where)}: IRQ_STATUS 0x{got:08x} != golden 0x{exp:08x}"
 
     async def _chk_idle(self) -> None:
         await self._expect_status("CHK-IDLE", inbound_depth=0)
@@ -905,9 +911,9 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
         # clear neither: overflow by writing to the full inbound FIFO, underflow
         # by reading the empty outbound FIFO.
         resp = await self.mb.write_data_raw(0xA5A5_A5A5, expect_error=True)
-        assert resp == RESP_SLVERR, "CHK-FLUSH setup: write-to-full was not SLVERR"
+        assert resp == RESP_SLVERR, "CHK-FLUSH FAIL: setup: write-to-full was not SLVERR"
         resp, _data = await self.mb.read_data_raw(expect_error=True)
-        assert resp == RESP_SLVERR, "CHK-FLUSH setup: empty READ_DATA was not SLVERR"
+        assert resp == RESP_SLVERR, "CHK-FLUSH FAIL: setup: empty READ_DATA was not SLVERR"
         sticky = {"inbound_overflow": 1, "outbound_underflow": 1}
         await self._expect_status("CHK-FLUSH setup", inbound_depth=KM_MBOX_DEPTH, **sticky)
         await self._expect_irq("CHK-FLUSH setup", inbound_depth=KM_MBOX_DEPTH, **sticky)
@@ -1079,15 +1085,15 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
     def _ctrl_shape(
         self, leg: str, *, out: int, held: str, hold: int, order: str | None = None, depth: int = 0
     ) -> None:
-        """CTRL-MBX-BP-SHAPE: the call put ``out`` accesses outstanding at once
-        and held the ``held`` ready ("b" or "r") at 0 for at least one sample
-        with its valid at 1, as seen on the m_axi ports. For a write call with
+        """CTRL-MBX-BP-SHAPE: the call put at least ``out`` accesses outstanding
+        at once and held the ``held`` ready ("b" or "r") at 0 for at least one
+        sample with its valid at 1, as seen on the m_axi ports. For a write call with
         a drawn ``order``, the first AWVALID and WVALID samples of the call
         show that order, at least ``depth`` samples apart."""
         s = self.bp.shape
         ok, seen = self.bp.shape_check(out=out, held=held, order=order, depth=depth)
         assert ok, (
-            f"CTRL-MBX-BP-SHAPE FAIL: {leg}: {s.text()}; expected {out} outstanding, "
+            f"CTRL-MBX-BP-SHAPE FAIL: {leg}: {s.text()}; expected at least {out} outstanding, "
             f"{held.upper()}READY held at least 1 sample (drawn hold {hold}), no unknown sample"
             + (f", AW/W order {order} gap >= {depth} (observed {seen})" if order else "")
         )
@@ -1167,7 +1173,7 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             ],
             prof,
         )
-        self._ctrl_shape("BP-RD three", out=2, held="r", hold=cfg.bp_r_hold)
+        self._ctrl_shape("BP-RD three", out=3, held="r", hold=cfg.bp_r_hold)
         got = [(resp, False)] + [(r.resp, r.timed_out) for r in res]
         assert got == [(RESP_OKAY, False)] * 4, (
             f"CHK-MBX-BP-RD FAIL: empty SEP_READ_DATA reads and a SEP_STATUS read with RREADY "
@@ -1243,7 +1249,7 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
             ],
             profile_for("same", 0, r_ready=cfg.bp_r_hold),
         )
-        self._ctrl_shape("BP-REG read four", out=2, held="r", hold=cfg.bp_r_hold)
+        self._ctrl_shape("BP-REG read four", out=4, held="r", hold=cfg.bp_r_hold)
         agg = self._irq_agg()
         resps = [r1, r2] + [r.resp for r in wr + rd]
         stuck = any(r.timed_out for r in wr + rd)
@@ -1587,11 +1593,11 @@ class sep_km_mailbox_protocol_rand_test(sep_base_test):
         # flush empties inbound and keeps both stickies (CHK-FLUSH).
         for word in cfg.fill_words:
             resp = await self.mb.write_data_raw(word)
-            assert resp == RESP_OKAY, f"CHK-MBX-SUBWORD-FILL setup: fill write resp={resp}"
+            assert resp == RESP_OKAY, f"CHK-MBX-SUBWORD-FILL FAIL: setup: fill write resp={resp}"
         resp = await self.mb.write_data_raw(cfg.overflow_word, expect_error=True)
-        assert resp == RESP_SLVERR, f"CHK-MBX-SUBWORD-FILL setup: write-to-full resp={resp}"
+        assert resp == RESP_SLVERR, f"CHK-MBX-SUBWORD-FILL FAIL: setup: write-to-full resp={resp}"
         resp, _data = await self.mb.read_data_raw(expect_error=True)
-        assert resp == RESP_SLVERR, f"CHK-MBX-SUBWORD-FILL setup: empty READ_DATA resp={resp}"
+        assert resp == RESP_SLVERR, f"CHK-MBX-SUBWORD-FILL FAIL: setup: empty READ_DATA resp={resp}"
         await self._flush("CHK-MBX-SUBWORD-FILL setup")
         sticky = {"inbound_overflow": 1, "outbound_underflow": 1}
         irq_w1c = sum(

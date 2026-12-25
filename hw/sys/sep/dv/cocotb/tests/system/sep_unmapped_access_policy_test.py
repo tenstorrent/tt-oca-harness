@@ -18,10 +18,10 @@ port" (hw/sys/sep/doc/memory_map.adoc:71-74). The leaf therefore walks every
 probe and tail twice: first on the CPU-LSU splice, then on the SMN inbound
 master (m_axi). The cell checks below (the refusal checks, CHK-ARRAY-TAIL,
 CHK-UNMAPPED-CODE, CHK-CPU-CTRL-BASE-CODE) grade the m_axi walk. On the
-CPU-LSU walk CHK-UNMAPPED-LSU-CODE grades every cell that a spec text states
-for every initiator. The holes of the mailbox row, and the read data of the
-DECERR reads whose spec text states the response code only, are logged as
-INFO-UNMAPPED-LSU with the inbound-port cell next to them.
+CPU-LSU walk CHK-UNMAPPED-LSU-CODE grades the same cells, each under a spec
+text that holds for every initiator. The read data of the DECERR reads, whose
+spec text states the response code only, is logged as INFO-UNMAPPED-LSU with
+the inbound-port cell next to it.
 
 CTRL-UNMAPPED-INBOUND-ADMIT: inbound filter entry ADMIT_ENTRY admits m_axi
 reads and writes from its slot's programmed START_ADDR to the last probed word.
@@ -46,12 +46,19 @@ timeout). The CHK-MBOX-UPPER-REFUSE set also holds the first word past the
 mailbox extent and the last word of the mailbox row, which answer SLVERR, 0x0
 (``sep_memory_map.rdl:42``, the mailbox past-extent response).
 
-CHK-UNMAPPED-LSU-CODE: every CPU-LSU probe and tail access outside the holes of
-the mailbox row answers the cell of its address, and no CPU-LSU access times
-out. The spec texts that state those cells for every initiator are:
+CHK-UNMAPPED-LSU-CODE: every CPU-LSU probe and tail access answers the cell of
+its address, and no CPU-LSU access times out. The spec texts that state those
+cells for every initiator are:
 the peripheral crossbar's DECERR span outside the mailbox and system CSR pages
 (hw/sys/sep/doc/fabric.adoc:145-152: the SEP_LOCAL initiator reaches the same
-decode); the SPI controller page past its extent (sep_memory_map.rdl:47-48);
+decode); the mailbox interface chapter for the 10 accesses at the unmapped
+offsets of the mailbox pages (hw/ip/axi_lite_mailbox_unit/doc/interface.adoc:56,
+which points to the SEP map; SLVERR, 0x0 in
+hw/ip/axi_lite_mailbox_unit/regs/axil_mailbox.rdl:261-262 and
+axil_mailbox_sep_wrap.rdl:35); the SPI controller page past its extent
+(hw/sys/sep/doc/peripheral_subsystem.adoc:43-45: SLVERR, 0xBADCAB1E outside the
+register window; doc/trm/src/memory_map.adoc:158-161: SLVERR, 0xFFFFFFFF from the
+decoder of the SPI host; sep_memory_map.rdl:47-48 gives the offset that splits them);
 and the decode rules of doc/trm/src/memory_map.adoc: an address no component
 owns answers DECERR (:90-92, :112-113), a vendored block's wrapper answers the
 rest of its page with SLVERR, 0xBADCAB1E (:102-105), a word between registers or
@@ -59,14 +66,15 @@ in the padding of an array element answers OKAY with read data 0 (:137-138,
 :148-150), and a word past a block's last register answers SLVERR with read data
 0 (:139). The re-read of an in-extent tail after its write answers OKAY with
 zero. The three accesses of CHK-CPU-CTRL-BASE-CODE, repeated on the CPU-LSU,
-answer the same cells. The walk must grade every access whose cell has such a
-text. A DECERR read is graded on the response code, and its read data is logged
+answer the same cells. The walk must grade every probe and tail access of the
+config. A DECERR read is graded on the response code, and its read data is logged
 as INFO-UNMAPPED-LSU. The config refuses to build if a cell in the DECERR span is
-not DECERR in the map, or if a cell outside the mailbox row has no spec text.
+not DECERR in the map, or if a cell has no such spec text.
 
 CHK-SYSCSR-HOLE-DECODE: a system-CSR hole or reserved-row probe reaches the
 system-CSR AXI-Lite port exactly when it lies in the scratch page or a system
-CSR page. The peripheral crossbar sends those pages whole to the system CSR
+CSR page. During a probe outside those pages the port shows no handshake at any
+address. The peripheral crossbar sends those pages whole to the system CSR
 block and answers the rest of 0x10A0_8000-0x10A4_FFFF itself
 (hw/sys/sep/doc/fabric.adoc:147-152, hw/sys/sep/doc/memory_map.adoc:113-114).
 Both masters reach that decode (fabric.adoc:145-147), so the check grades the
@@ -77,7 +85,8 @@ of SEP_NMI_VEC must each show their handshake at that port, so a watcher that
 sees nothing fails.
 
 CHK-SYS-RESERVED-NO-LOOPBACK: no system-CSR hole probe and no reserved-row
-probe in 0x10A0_8000-0x10A4_FFFF arrives at the local crossbar's ext initiator.
+probe in 0x10A0_8000-0x10A4_FFFF arrives at the local crossbar's ext initiator:
+it shows no handshake at any address during the access.
 The peripheral crossbar answers that span itself with DECERR
 (hw/sys/sep/doc/fabric.adoc:147-152), so none of those probes returns there.
 Each of the two walks must grade every such probe of the config. A watched
@@ -86,7 +95,8 @@ show their handshake at the ext initiator, so a watcher that sees nothing
 fails.
 
 CHK-SYS-RESERVED-ROUTE: on m_axi, each reserved-row probe above 0x10A4_FFFF
-shows exactly one address handshake at the ext initiator: "Every remaining
+shows exactly one address handshake at the ext initiator, at any address, during
+the access, and it carries the address of the probe: "Every remaining
 address below 0x4000_0000 is ... forwarded to the ext initiator of the local
 crossbar" (fabric.adoc:152-154). Every such probe of the config must be graded.
 INFO-SYS-RESERVED-ROUTE logs the arrival of the same probes on the CPU-LSU walk.
@@ -101,8 +111,7 @@ SEP_TOP_<ARRAY>_TOTAL_SIZE, the size the RDL allocates. Every tail inside it,
 the last slot's tail included, reads zero and accepts a write with OKAY. The
 first word past it is refused where no other RDL block owns that word. A
 re-read of an in-extent tail after its write answers OKAY with zero, so the
-write was discarded. A tail write never moves a word of its own slot or of the
-next slot.
+write was discarded.
 
 CHK-UNMAPPED-CODE: every probe and tail access answers the response code the
 map states for that address and channel, and every read returns the stated
@@ -144,8 +153,9 @@ an in-extent hole probe, so CHK-UNMAPPED-CODE does not grade it.
 CHK-UNMAPPED-LSU-CODE grades the same accesses on the CPU-LSU splice.
 
 CHK-UNMAPPED-NO-ALIAS: on either master, no refused read returns a programmed
-value and no probe write moves a watched live word, and a closing re-read of
-every live word matches the snapshot.
+value, no probe write moves a watched live word and no tail write moves a word
+of its own slot or of the next slot, and a closing re-read of every live word
+matches the snapshot.
 
 CHK-UNMAPPED-PINS: the DECERR beats the s_axi monitor saw equal the DECERR
 responses the CPU-LSU master reported, and the DECERR R beats the m_axi monitor
@@ -153,8 +163,7 @@ saw equal the DECERR reads the inbound master reported.
 
 FCOV gate: the window of this leaf opens right before the CPU-LSU probe walk,
 only when no check has failed before it, and closes after the m_axi tail walk,
-before the closing re-read and the restore. A CPU-LSU access that no check
-grades drops its held cells. It closes at once when an access of the walk
+before the closing re-read and the restore. It closes at once when an access of the walk
 records a failure, so no later access samples. The sampler holds the row and
 array-tail cells of each access at the response beat and samples them only on
 the pass label ``row_pass``: the leaf drops the held cells at the start of
@@ -243,6 +252,10 @@ def _grade(
     return f"{where} answered {got}; the map states {want} ({e.row}, {e.column})"
 
 
+def _hexes(addrs: tuple[int, ...]) -> str:
+    return f"[{', '.join(f'0x{a:08x}' for a in addrs)}]"
+
+
 def _kept_off_ext(p) -> bool:
     """Whether ``p`` is a watched probe that must not arrive at the ext initiator."""
     return p.group in LITE_WATCHED and loopback_refused(p.group, p.addr)
@@ -280,13 +293,10 @@ class _Walk:
     n_in: int = 0
     n_past: int = 0
     n_reread: int = 0
-    # CPU-LSU walk: accesses graded by an initiator-independent cell, the
-    # observed cells with how many matched the map, and the graded reads whose
-    # read data is logged only.
+    # CPU-LSU walk: graded accesses, and the reads among them whose read data is
+    # logged only.
     lsu: list[str] = field(default_factory=list)
     n_lsu: int = 0
-    n_obs: int = 0
-    n_obs_match: int = 0
     n_obs_rdata: int = 0
 
     def failures(self) -> int:
@@ -333,11 +343,8 @@ class _Gate:
         open_graded_window(TEST, self.log)
         self.is_open = True
 
-    async def after(self, where: str, graded: bool = True) -> None:
-        """Release the cells of ``where``, or close the window when it recorded a failure.
-
-        The cells of an access no check graded are dropped.
-        """
+    async def after(self, where: str) -> None:
+        """Release the cells of ``where``, or close the window when it recorded a failure."""
         if not self.is_open:
             return
         if self.failures():
@@ -347,9 +354,6 @@ class _Gate:
             self.log.info("FCOV-GATE closed at the first failure: %s", where)
             await ClockCycles(cocotb.top.clk_i, _LABEL_CLOCKS)
             set_row_pass(0)
-            return
-        if not graded:
-            await self._label(ROW_PASS_DROP)
             return
         await self._label(ROW_PASS_RELEASE)
         self.released += 1
@@ -373,7 +377,7 @@ class sep_unmapped_access_policy_test(sep_base_test):
             ua.redirect[cfg.mbox_past] = cfg.mbox_live
             self.logger.info(
                 "INFO-NEG-CONTROL: +%s issues the probes of 0x%08x at 0x%08x; "
-                "CHK-MBOX-UPPER-REFUSE and CHK-UNMAPPED-CODE must fail",
+                "CHK-MBOX-UPPER-REFUSE, CHK-UNMAPPED-CODE and CHK-UNMAPPED-LSU-CODE must fail",
                 NEG_PAST_MBOX,
                 cfg.mbox_past,
                 cfg.mbox_live,
@@ -506,11 +510,9 @@ class sep_unmapped_access_policy_test(sep_base_test):
                 "their read data lane-checked for X/Z"
             )
         verdict["CHK-UNMAPPED-CODE"] = si.code
-        walked = [(p.addr, p.op) for p in cfg.probes]
-        walked += [(t.addr, op) for t in cfg.tails for op in ("r", "w")]
-        n_lsu_want = sum(a in cfg.lsu_source for a in walked)
+        n_lsu_want = len(cfg.probes) + 2 * len(cfg.tails)
         if w.n_lsu != n_lsu_want or n_lsu_want == 0:
-            w.lsu.append(f"{w.n_lsu} of {n_lsu_want} CPU-LSU access(es) with a cell were graded")
+            w.lsu.append(f"{w.n_lsu} of {n_lsu_want} CPU-LSU access(es) were graded")
         n_reread_want = sum(t.in_extent for t in cfg.tails)
         if w.n_reread != n_reread_want or n_reread_want == 0:
             w.lsu.append(
@@ -572,14 +574,13 @@ class sep_unmapped_access_policy_test(sep_base_test):
                 f"of their address, {w.n_obs_rdata} DECERR read(s) among them graded on the "
                 f"response code only with the read data logged as INFO; "
                 f"{w.n_reread}/{n_reread_want} re-read(s) of an in-extent tail after its write "
-                f"answered OKAY with zero; {lsu_base_log}; {w.n_obs} mailbox-row hole "
-                f"access(es) logged as INFO, {w.n_obs_match} of them matching the map"
+                f"answered OKAY with zero; {lsu_base_log}"
             ),
             "CHK-CPU-CTRL-BASE-CODE": base_log,
             "CHK-UNMAPPED-NO-ALIAS": (
                 f"no refused read on either master returned a programmed value, no probe "
-                f"write moved a watched word, and all {len(ua.snap)} live words match the "
-                "snapshot"
+                f"write moved a watched word, no tail write moved a word of its slot or of the "
+                f"next slot, and all {len(ua.snap)} live words match the snapshot"
             ),
             "CHK-UNMAPPED-PINS": (
                 f"{seen} DECERR beat(s) on s_axi match the {ua.decerr_reported} the CPU-LSU "
@@ -607,7 +608,8 @@ class sep_unmapped_access_policy_test(sep_base_test):
         )
         counts["CHK-SYS-RESERVED-ROUTE"] = (
             f"each of the {si.n_route}/{n_route_want} m_axi reserved-row probe(s) above "
-            "0x10A4_FFFF arrived exactly once at the local crossbar's ext initiator"
+            "0x10A4_FFFF arrived exactly once, with its address, at the local crossbar's "
+            "ext initiator"
         )
         bad = []
         for chk, fails in verdict.items():
@@ -671,57 +673,39 @@ class sep_unmapped_access_policy_test(sep_base_test):
 
     def _lsu_cell(
         self, cfg: SepUnmappedCfg, w: _Walk, where: str, addr: int, op: str, resp: int, rdata: int
-    ) -> bool:
-        """Grade a CPU-LSU cell that holds for every initiator, else log it as INFO.
+    ) -> None:
+        """Grade a CPU-LSU access against the cell of its address.
 
         Where the spec text states the response code only (DECERR), the code is
-        graded and the read data is logged as INFO. Returns True when the cell was
-        graded.
+        graded and the read data is logged as INFO.
         """
-        src = cfg.lsu_source.get((addr, op))
-        f = _grade(cfg, where, addr, op, resp, rdata) if (addr, op) in cfg.expect else None
-        if src is not None:
-            w.n_lsu += 1
-            with_rdata = (addr, op) in cfg.lsu_rdata
-            g = f if with_rdata else _grade(cfg, where, addr, op, resp, rdata, with_rdata=False)
-            if g:
-                w.lsu.append(f"{g} [{src}]")
-            if op == "r" and not with_rdata:
-                w.n_obs_rdata += 1
-                e = cfg.expect[(addr, op)]
-                self.logger.info(
-                    "INFO-UNMAPPED-LSU: %s read data 0x%08x (code graded under %s); the "
-                    "inbound-port cell gives 0x%08x (%s, %s)",
-                    where,
-                    rdata,
-                    src,
-                    e.rdata,
-                    e.row,
-                    e.column,
-                )
-            return True
-        w.n_obs += 1
-        w.n_obs_match += int((addr, op) in cfg.expect and f is None)
-        e = cfg.expect.get((addr, op))
-        want = f"{e.cell} ({e.row}, {e.column})" if e else "no map cell graded here"
-        self.logger.info(
-            "INFO-UNMAPPED-LSU: %s answered %s, 0x%08x; the inbound-port cell is %s",
-            where,
-            _code(resp),
-            rdata,
-            want,
-        )
-        return False
+        src = cfg.lsu_source[(addr, op)]
+        w.n_lsu += 1
+        with_rdata = (addr, op) in cfg.lsu_rdata
+        f = _grade(cfg, where, addr, op, resp, rdata, with_rdata=with_rdata)
+        if f:
+            w.lsu.append(f"{f} [{src}]")
+        if op == "r" and not with_rdata:
+            w.n_obs_rdata += 1
+            e = cfg.expect[(addr, op)]
+            self.logger.info(
+                "INFO-UNMAPPED-LSU: %s read data 0x%08x (code graded under %s); the "
+                "inbound-port cell gives 0x%08x (%s, %s)",
+                where,
+                rdata,
+                src,
+                e.rdata,
+                e.row,
+                e.column,
+            )
 
     async def _probe_walk(
         self, cfg: SepUnmappedCfg, ua: SepUnmappedAccess, w: _Walk, gate, *, ext: bool
     ):
         """Every probe in walk order on one master, each graded before the next starts.
 
-        On m_axi every cell is graded. On the CPU-LSU path the cells in
-        ``cfg.lsu_source`` (all but the holes of the mailbox row) and the route
-        watchers are graded; a timeout fails on either path. A held FCOV row
-        cell is released only for a graded response cell.
+        Every response cell is graded on both masters, with the route watchers; a
+        timeout fails on either path.
         """
         path = "m_axi" if ext else "lsu"
         for p in cfg.probes:
@@ -730,10 +714,6 @@ class sep_unmapped_access_policy_test(sep_base_test):
             key = (p.group, p.op)
             w.codes.setdefault(key, Counter())[_code(r.resp)] += 1
             where = f"{path} {p.op} 0x{p.addr:08x} ({p.note})"
-            # The held row cell is released only when the response cell is graded:
-            # on m_axi always, on the LSU only by _lsu_cell or a timeout. The route
-            # watchers grade the route, not the cell.
-            graded = ext
             if r.lite_reached is not None:
                 tally = w.lite.setdefault(key, [0, 0])
                 tally[0] += int(r.lite_reached)
@@ -745,7 +725,12 @@ class sep_unmapped_access_policy_test(sep_base_test):
                     w.decode.append(
                         f"{where} {'did not reach' if in_page else 'reached'} the system-CSR "
                         f"AXI-Lite port; it lies {'in' if in_page else 'outside'} the system "
-                        "CSR pages"
+                        f"CSR pages; addresses seen there {_hexes(r.lite_addrs)}"
+                    )
+                elif not in_page and r.lite_addrs:
+                    w.decode.append(
+                        f"{where} lies outside the system CSR pages, but the system-CSR AXI-Lite "
+                        f"port showed handshake(s) at {_hexes(r.lite_addrs)}"
                     )
                 if not ext and _routed_to_ext(p):
                     w.n_route_obs += 1
@@ -759,21 +744,25 @@ class sep_unmapped_access_policy_test(sep_base_test):
                 if r.ext_arrivals != 0:
                     w.loop.append(
                         f"{where} showed {r.ext_arrivals} handshake(s) at the local crossbar's "
-                        "ext initiator, expected 0"
+                        f"ext initiator, expected 0; addresses seen there {_hexes(r.ext_addrs)}"
                     )
             if ext and _routed_to_ext(p):
                 w.n_route += 1
                 if r.ext_arrivals != 1:
                     w.route.append(
                         f"{where} showed {r.ext_arrivals} handshake(s) at the local crossbar's "
-                        "ext initiator, expected 1"
+                        f"ext initiator, expected 1; addresses seen there {_hexes(r.ext_addrs)}"
+                    )
+                elif r.ext_addrs != (p.addr,):
+                    w.route.append(
+                        f"{where} arrived at the local crossbar's ext initiator with address "
+                        f"0x{r.ext_addrs[0]:08x}"
                     )
             if not ext:
                 if r.timed_out:
                     w.lsu.append(f"{where} timed out")
-                    graded = True
-                elif self._lsu_cell(cfg, w, where, p.addr, p.op, r.resp, r.rdata):
-                    graded = True
+                else:
+                    self._lsu_cell(cfg, w, where, p.addr, p.op, r.resp, r.rdata)
             elif p.group == GROUP_INEXTENT:
                 # Graded by CHK-UNMAPPED-CODE only: the map states OKAY for some.
                 if r.timed_out:
@@ -815,7 +804,7 @@ class sep_unmapped_access_policy_test(sep_base_test):
                         f"first word past TOKEN_MATCH_FAULT 0x{p.addr:08x} was not refused "
                         f"(resp={_code(r.resp)} timed_out={r.timed_out})"
                     )
-            await gate.after(f"{p.group} {where}", graded)
+            await gate.after(f"{p.group} {where}")
 
     async def _tail_walk(
         self, cfg: SepUnmappedCfg, ua: SepUnmappedAccess, w: _Walk, gate, *, ext: bool
@@ -838,13 +827,11 @@ class sep_unmapped_access_policy_test(sep_base_test):
                     f"(base + TOTAL_SIZE 0x{ext_size:x})"
                 )
                 w.tail_codes[(t.in_extent, op, _code(resp))] += 1
-                graded = ext
                 if not ext:
                     if to:
                         w.lsu.append(f"{where} timed out")
-                        graded = True
                     else:
-                        graded = self._lsu_cell(cfg, w, where, t.addr, op, resp, rdata)
+                        self._lsu_cell(cfg, w, where, t.addr, op, resp, rdata)
                     if reread is not None:
                         r_resp, r_data, r_to = reread
                         again = f"{where} re-read after the write"
@@ -861,7 +848,7 @@ class sep_unmapped_access_policy_test(sep_base_test):
                             w.alias.append(f"{where} returned the value of {hit}")
                     if changed:
                         w.alias.append(f"{where} moved " + ", ".join(changed))
-                    await gate.after(where, graded)
+                    await gate.after(where)
                     continue
                 if not to:
                     w.n_code += 1

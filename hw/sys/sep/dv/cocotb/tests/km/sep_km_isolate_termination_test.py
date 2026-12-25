@@ -66,7 +66,8 @@ Last leg, CHK-KM-RST-ORDER: with every engine released and the ROM parked on a
 jump loop, the host writes the Key Manager SW_RESET_N bit to 0. The KM gated
 reset must fall, and on the clock it falls the isolate-complete vector of the
 six Key Manager paths must be all ones. The request vector of those six paths
-must have risen (the request reached the sequencer).
+must read 0 before the write and must have reached all ones (the request reached
+the sequencer).
 
 Drain legs (shard 2, ``+sep_shard=2``; env/sep_shard.py). The destinations are
 the five key paths in the seeded order and the eFuse path (EFUSE) at a seeded
@@ -556,7 +557,8 @@ class sep_km_isolate_termination_test(sep_base_test):
         gated = getattr(dut, dest.gated_rst_port)
         km_iso = getattr(dut, dest.km_iso_port)
         assert self.rd(gated) == 1 and self.rd(km_iso) == 0, (
-            f"{dest.name}: engine reset {self.rd(gated)} / km path isolated {self.rd(km_iso)} "
+            f"CHK-KM-PATH-LIVE-{dest.name.upper()} FAIL (precondition): "
+            f"engine reset {self.rd(gated)} / km path isolated {self.rd(km_iso)} "
             "before the live leg, want released (1) and open (0)"
         )
 
@@ -644,9 +646,11 @@ class sep_km_isolate_termination_test(sep_base_test):
         engines = {d.name: self.rd(getattr(dut, d.gated_rst_port)) for d in DESTS}
         km_rst0 = self.rd(dut.km_gated_rst_n_probe_o)
         iso0 = self.rd(dut.crypto_isolated_probe_o) & KM_DOMAIN_MASK
-        assert km_rst0 == 1 and iso0 == 0 and all(engines.values()), (
+        req0 = self.rd(dut.crypto_isolate_req_probe_o) & KM_DOMAIN_MASK
+        assert km_rst0 == 1 and iso0 == 0 and req0 == 0 and all(engines.values()), (
             f"CHK-KM-RST-ORDER FAIL (precondition): km_gated_rst_n={km_rst0} "
-            f"KM paths isolated=0x{iso0:04x} engines released={engines}"
+            f"KM paths isolated=0x{iso0:04x} KM isolate requests=0x{req0:04x} (want 0) "
+            f"engines released={engines}"
         )
 
         trace: dict[str, int | None] = {"fall": None, "iso_at_fall": None, "req_seen": 0}
@@ -693,7 +697,8 @@ class sep_km_isolate_termination_test(sep_base_test):
             f"km_gated_rst_n fell at clock {trace['fall']} with KM paths isolated="
             f"0x{trace['iso_at_fall']:04x} (want 0x{KM_DOMAIN_MASK:04x}, stages "
             f"{', '.join(KM_DOMAIN_PATHS)}); all six isolated from clock "
-            f"{trace['all_isolated']}; KM isolate requests seen=0x{trace['req_seen']:04x} "
+            f"{trace['all_isolated']}; KM isolate requests before the write=0x{req0:04x} "
+            f"(want 0x0000), seen after it=0x{trace['req_seen']:04x} "
             f"(want 0x{KM_DOMAIN_MASK:04x})",
         )
         close_graded_window(self.logger)

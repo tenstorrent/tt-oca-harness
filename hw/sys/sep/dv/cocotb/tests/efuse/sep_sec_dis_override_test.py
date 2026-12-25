@@ -115,17 +115,21 @@ INFO-SECDIS-DBG-BUS is a log line):
                          FEAT_CTRL closed
   CHK-DBG-DISABLE        sense open: every gated dbg_disable path 1 and the ungated
                          paths 0 before the token; every path 0 under the match
-  CHK-DBG-DISABLE-LATENCY  every clk_i edge from before the match to two edges
-                         after CHK-FEAT-PRESENSE: each dbg_disable port equals the
+  CHK-DBG-DISABLE-LATENCY  every clk_i edge from before the match to the last edge
+                         of the 32-cycle window: each dbg_disable port equals the
                          decode of lcc_feat_ctrl_probe_o on the edge before; at least
                          one edge changes the decode (the match: old decode on that
                          edge, new decode one edge later)
   CTRL-SECDIS-ZERO-LANDS a marker token with every word nonzero answers MISMATCH
-                         with sec_dis 0; the zero token after it answers MATCH, so
-                         its eight zero words replaced the marker words
+                         with sec_dis 0 and all eight token words then read
+                         0xffffffff at token_sdis_words_o; the zero token after it
+                         answers MATCH and all eight words then read 0 there, so its
+                         eight zero words replaced the marker words
   CHK-SENSE-GATED-RESET  a match does not release the sense-gated reset: both
                          reset probes read 0 on every clk_i edge of a 32-cycle
-                         window with sense open (the cycle count is logged)
+                         window with sense open (the cycle count is logged), and on
+                         every clk_i edge from before the zero token to the last
+                         edge of the 32-cycle window, with the sec_dis rise inside
   CHK-FEAT-PRESENSE      at one clock after the match, with no override, sense not
                          done: lcc_feat_ctrl_probe_o all ones and
                          sep_cpu_reset_n_o = dbg_sep_reset_n_o = 0. Control window:
@@ -217,7 +221,7 @@ from env.sep_axi_agent import SepAxiOp
 from env.sep_bit_watch import SepBitWatch
 from env.sep_efuse_image import LC_FIELD_MASK, SepEfuseImage, lc_encode
 from env.sep_efuse_plan import field_word, shadow_addr
-from env.sep_efuse_test_lib import SepEfuseFd, shadow_word
+from env.sep_efuse_test_lib import SepEfuseFd, probe_word, shadow_word, sig_bits
 from env.sep_fabric_common import RESP_OKAY, RESP_SLVERR, resp_name
 from env.sep_fcov_gate import (
     OVR_PASS_ALONE_OPEN,
@@ -264,8 +268,9 @@ _SYS_DIS = 0x00FF_00FF_00FF_00FF
 _MATCH_TOKEN = 0
 _MISMATCH_TOKEN = 1
 # Every 32-bit word nonzero: a zero-token presentation that drops any word
-# write leaves a marker word in place and cannot hash to SHA-256(0).
+# write leaves a marker word in place, which the word readback shows.
 _MARKER_TOKEN = (1 << 256) - 1
+_TOKEN_WORDS = 8
 # hw/sys/sep/doc/lifecycle_controller.adoc: the OTP controller initializes
 # the shadow output to the INVALID encoding (4'b1111), and the life-cycle
 # controller produces the INVALID feature-control profile before sensing
@@ -433,8 +438,8 @@ class sep_sec_dis_override_test(sep_base_test):
         block, and every token presentation access is inside that block. Every
         other JTAG access completes with SLVERR, so each of these answers OKAY
         (CHK-SECDIS-JTAG-TOKEN-RESP). The match code the caller grades shows
-        that the go reached the block; CTRL-SECDIS-ZERO-LANDS shows that the
-        token words reached it.
+        that the go reached the block; CTRL-SECDIS-ZERO-LANDS reads the token
+        words of the marker and of the zero token back at the token registers.
         """
         seq = _CountedTokenSeq(TOKEN_SEC_DISABLE, token, jtag=self.jtag_axil_op)
 
@@ -887,6 +892,25 @@ class sep_sec_dis_override_test(sep_base_test):
             _STUCK_CYCLES,
         )
 
+    def _token_words_held(self, who: str, want: int) -> int:
+        """Require every SEC_DIS token word to read ``want``; return how many do.
+
+        ``SEC_DISABLE_TOKEN_I`` is ``sw = rw`` (hw/ip/efuse/regs/efuse_mmr.rdl), so
+        each word holds the value last written to it. ``token_sdis_words_o`` shows
+        the eight word registers, and a read of it takes no simulation time, so the
+        sense window and the clock edges that the later checks sample stay in place.
+        An X or Z bit is a miss.
+        """
+        bits = sig_bits(cocotb.top.token_sdis_words_o)
+        words = [probe_word(bits, k) for k in range(_TOKEN_WORDS)]
+        held = [k for k, w in enumerate(words) if w == want]
+        assert len(held) == _TOKEN_WORDS, (
+            f"CTRL-SECDIS-ZERO-LANDS FAIL: after the {who} token {len(held)} of "
+            f"{_TOKEN_WORDS} token words read 0x{want:08x}, words that do not: "
+            f"{[k for k in range(_TOKEN_WORDS) if k not in held]}"
+        )
+        return len(held)
+
     async def _pulse_rst(self) -> None:
         """Pulse ``rst_ni`` with the clocks running. Does not wait for sense."""
         dut = cocotb.top
@@ -906,6 +930,16 @@ class sep_sec_dis_override_test(sep_base_test):
             ports,
         )
 
+    def _reset_sample(self) -> tuple[int, int]:
+        """(``sep_cpu_reset_n_o``, ``dbg_sep_reset_n_o``)."""
+        dut = cocotb.top
+        return self.rd_known(dut.sep_cpu_reset_n_o), self.rd_known(dut.dbg_sep_reset_n_o)
+
+    def _match_sample(self) -> tuple[tuple, int, int, int]:
+        """(``_dbg_sample()``, ``sep_cpu_reset_n_o``, ``dbg_sep_reset_n_o``, sense done)."""
+        sense_done = self.rd_known(cocotb.top.sep_fuse_sense_done_o)
+        return (self._dbg_sample(), *self._reset_sample(), sense_done)
+
     async def _pulse_rst_dbg_disable(self) -> None:
         """Pulse ``rst_ni`` with the match retained and grade CHK-DBG-DISABLE-RST.
 
@@ -919,21 +953,28 @@ class sep_sec_dis_override_test(sep_base_test):
         both OTP bits read 0. The release is driven on a falling edge, so the next
         rising edge is the first that loads the flop: there each port reads the
         decode of the feature control sampled at the release.
+
+        Both reset probes read 0 on the same held edges and at the release
+        (CHK-RETAIN-RESET). The task returns on the first rising edge after the
+        release, in the read-only phase, and does not grade the reset probes there:
+        that edge is the first sample of the caller's CHK-RETAIN-RESET window.
         """
         label = "CHK-DBG-DISABLE-RST"
         dut = cocotb.top
         reset_level = {n: int(n in _GATED_DBG) for n in DBG_DISABLE_FIELDS}
         self.logger.info("Pulsing rst_ni")
         dut.rst_ni.value = 0
-        held = []
+        held, resets = [], []
         for _ in range(_RST_HOLD_CYCLES):
             await RisingEdge(dut.clk_i)
             await ReadOnly()
             held.append(self._dbg_sample())
+            resets.append(self._reset_sample())
         await FallingEdge(dut.clk_i)
         dut.rst_ni.value = 1
         await ReadOnly()
         release = self._dbg_sample()
+        resets.append(self._reset_sample())
         await RisingEdge(dut.clk_i)
         await ReadOnly()
         first = self._dbg_sample()
@@ -969,6 +1010,17 @@ class sep_sec_dis_override_test(sep_base_test):
             _dbg_word(reset_level),
             _dbg_word(first[3]),
             ",".join(DBG_DISABLE_FIELDS),
+        )
+        moved = [(k, *r) for k, r in enumerate(resets) if r != (0, 0)]
+        assert not moved, (
+            f"CHK-RETAIN-RESET FAIL: (sample, sep_cpu_reset_n_o, dbg_sep_reset_n_o)={moved[0]} "
+            f"is the first of {len(moved)} samples with a reset released while rst_ni is low "
+            f"(samples 0 to {len(held) - 1}) or at its release (sample {len(held)}), want 0/0"
+        )
+        self.logger.info(
+            "CHK-RETAIN-RESET PASS: sep_cpu_reset_n_o=0 dbg_sep_reset_n_o=0 on %d clk_i edges "
+            "with rst_ni low and at its release",
+            len(held),
         )
 
     def _check_dbg_disable_latency(self, rows: list) -> None:
@@ -1016,6 +1068,37 @@ class sep_sec_dis_override_test(sep_base_test):
                 _dbg_word(rows[n + 1][3]),
                 ",".join(DBG_DISABLE_FIELDS),
             )
+
+    def _check_reset_over_match(self, rows: list) -> None:
+        """CHK-SENSE-GATED-RESET on the edges around the match itself.
+
+        security_disable.adoc: "A match does not release the SEP reset, which stays
+        held until fuse sensing completes". ``rows`` starts before the zero token,
+        so the edge where ``sec_dis`` rises and the status reads that follow it are
+        in the trace. Both reset probes read 0 on every edge. A trace without
+        exactly one ``sec_dis`` rise, or with sense done, does not grade the match.
+        """
+        label = "CHK-SENSE-GATED-RESET"
+        sec_dis = [dbg[1] for dbg, *_ in rows]
+        rises = [k for k in range(1, len(rows)) if (sec_dis[k - 1], sec_dis[k]) == (0, 1)]
+        done = sum(row[3] for row in rows)
+        assert len(rises) == 1 and done == 0, (
+            f"{label} WINDOW-CLOSED: {len(rows)} edges, sec_dis rises at {rises} want one, "
+            f"sense done on {done} edges want 0"
+        )
+        moved = [(k, cpu, fabric) for k, (_d, cpu, fabric, _s) in enumerate(rows) if cpu or fabric]
+        assert not moved, (
+            f"{label} FAIL: (edge, sep_cpu_reset_n_o, dbg_sep_reset_n_o)={moved[0]} is the first "
+            f"of {len(moved)} edges with a reset released, sec_dis rises at edge {rises[0]}, want "
+            "0/0 on every edge -- the match released the reset"
+        )
+        self.logger.info(
+            "%s PASS: sep_cpu_reset_n_o=0 dbg_sep_reset_n_o=0 on every one of %d clk_i edges "
+            "around the match, sec_dis rises at edge %d, sense_done=0",
+            label,
+            len(rows),
+            rises[0],
+        )
 
     async def _healthy_sense_cycles(self) -> int:
         """Pulse ``rst_ni`` with SEC_DIS inactive and count cycles to sense-done."""
@@ -1361,30 +1444,38 @@ class sep_sec_dis_override_test(sep_base_test):
         # sense stays stopped runs inside an override release (_released).
         # The token words have no reset, and simulation reads unwritten words as
         # 0, so the zero token matches even if its word writes are dropped. A
-        # marker token first puts a nonzero value in every word.
+        # marker token first puts a nonzero value in every word, and both tokens
+        # are read back at the token registers.
         marker = await self._present_jtag(_MARKER_TOKEN, "CTRL-SECDIS-ZERO-LANDS")
         marker_sec_dis = int(cocotb.top.lcc_security_disable_probe_o.value) & 0x1
         assert marker.match_code == TOKEN_MISMATCH and marker_sec_dis == 0, (
             f"CTRL-SECDIS-ZERO-LANDS FAIL: marker token code=0x{(marker.match_code or 0):02x} "
             f"want MISMATCH 0x{TOKEN_MISMATCH:02x}, sec_dis={marker_sec_dis} want 0"
         )
+        marker_words = self._token_words_held("marker", _M32)
         self._require_sense_open("CTRL-SECDIS-ZERO-LANDS", sec_dis=0)
-        trace = _EdgeTrace(self._dbg_sample, cocotb.top.clk_i).start()
+        trace = _EdgeTrace(self._match_sample, cocotb.top.clk_i).start()
         pre = await self._present_jtag(_MATCH_TOKEN, "CHK-SENSE-GATED-RESET")
         assert pre.match_code == TOKEN_MATCH, (
             f"CTRL-SECDIS-ZERO-LANDS FAIL: zero token code=0x{(pre.match_code or 0):02x} "
             f"want MATCH 0x{TOKEN_MATCH:02x} before sense-done"
         )
+        zero_words = self._token_words_held("zero", 0)
         self.logger.info(
-            "CTRL-SECDIS-ZERO-LANDS PASS: marker token (every word 0xffffffff) "
-            "code=0x%02x sec_dis=0, then zero token code=0x%02x: the zero words "
-            "replaced the marker words",
+            "CTRL-SECDIS-ZERO-LANDS PASS: marker token code=0x%02x sec_dis=0 "
+            "words_0xffffffff=%d/%d, then zero token code=0x%02x words_0x00000000=%d/%d: "
+            "the zero words replaced the marker words",
             marker.match_code,
+            marker_words,
+            _TOKEN_WORDS,
             pre.match_code,
+            zero_words,
+            _TOKEN_WORDS,
         )
         await self._check_reset_stays_sense_gated(feat_label="CHK-FEAT-PRESENSE")
         await trace.stop()
-        self._check_dbg_disable_latency(trace.rows)
+        self._check_reset_over_match(trace.rows)
+        self._check_dbg_disable_latency([dbg for dbg, *_ in trace.rows])
         await ClockCycles(cocotb.top.clk_i, _GATE_SETTLE_CYCLES)
         self._require_sense_open("CHK-DBG-DISABLE", sec_dis=1)
         self._read_gates("sec_dis", feat_ctrl_expected(_WITHHELD_LC, 0, 0, sec_dis=1))
@@ -1398,7 +1489,6 @@ class sep_sec_dis_override_test(sep_base_test):
 
         # Recovery flow: reset with the token kept.
         await self._pulse_rst_dbg_disable()
-        await ClockCycles(cocotb.top.clk_i, 2)
         await self._check_reset_stays_sense_gated("CHK-RETAIN-RESET")
         await self._released("CHK-RETAIN-FEAT", self._check_window_feat(1, "CHK-RETAIN-FEAT"))
         lc_post_reset = await self._released(

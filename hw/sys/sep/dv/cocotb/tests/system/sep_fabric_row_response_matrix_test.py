@@ -408,12 +408,14 @@ with one AxID of ``INTR_STATE``, ``WKUP_THOLD_LO``, ``INTR_STATE``,
 ``WKUP_THOLD_LO``, issued together while RREADY is held, answer OKAY with the
 two goldens in issue order (one AxID keeps the responses in order, IHI 0022
 A6), and the LSU reads ``INTR_STATE`` at its golden; last, an LSU write of the
-bark bit to ``INTR_STATE`` clears it. CTRL-ROW-WDT-PIPE: on the ``m_axi`` pins at
-least three accesses of each batch were outstanding together and a response
-waited on READY.
+bark bit to ``INTR_STATE`` clears it. CTRL-ROW-WDT-PIPE: on the ``m_axi`` pins the
+four accesses of each batch were outstanding together, the master held READY low
+for at least WDT_PIPE_HOLD clocks before the first response handshake, and a
+response waited on READY.
 
 CHK-ROW-WDT-EXCL: an SI exclusive read (ARLOCK 1) of ``WKUP_THOLD_LO`` answers
-OKAY and returns the seeded value. The watchdog register path is AXI-Lite
+OKAY and returns the seeded value that the SI write batch of CHK-ROW-WDT-PIPE
+stored. The watchdog register path is AXI-Lite
 (``hw/sys/sep/doc/assets/sep-local-fabric.svg`` description: ``sep_wdt``
 "downsized to 32 bits, converted to AXI-Lite"), AXI-Lite has no exclusive access
 (IHI 0022 B1.1), and a target without exclusive support answers an exclusive
@@ -451,9 +453,11 @@ port read with a seeded code, OKAY or SLVERR with both present; the port
 returns those codes and the initiator receives them in issue order
 (``hw/sys/sep/doc/fabric.adoc:172-175``; one AxID keeps the responses in order,
 IHI 0022 A6).
-CTRL-ROW-SHIM-HOLD and CTRL-ROW-EXT-HOLD: on the ``m_axi`` pins at least three
-accesses of each batch were outstanding together and a response waited on
-READY. INFO-ROW-HOLD logs the outstanding depth and the READY wait cycles.
+CTRL-ROW-SHIM-HOLD and CTRL-ROW-EXT-HOLD: on the ``m_axi`` pins the four
+accesses of each batch were outstanding together, the master held READY low for
+at least WDT_PIPE_HOLD clocks before the first response handshake, and a
+response waited on READY. INFO-ROW-HOLD logs the outstanding depth and the READY
+wait cycles.
 
 eFuse register leg (after the extension leg, window closed, the target-leg
 entries still enabled; its draws come from their own stream):
@@ -478,8 +482,9 @@ and ``EFUSE_READ_ADDR`` registers (every field sw = rw, hw = r,
 words each, round robin over the IDs, all together under one BREADY hold. Every
 write returns OKAY, and an LSU read of each register returns the last word of
 its ID (same-ID writes complete in order, IHI 0022 A6.2). CTRL-ROW-EFUSE-HOLD:
-all twenty writes were outstanding together on the SI pins and a write response
-waited on BREADY. INFO-ROW-HOLD logs the depth and the wait cycles.
+all twenty writes were outstanding together on the SI pins, the master held
+BREADY low for at least EFUSE_B_HOLD clocks before the first B handshake, and a
+write response waited on BREADY. INFO-ROW-HOLD logs the depth and the wait cycles.
 
 INFO-ROW-SHIM-LONG: an SI 128-beat 64-bit INCR write at the eFuse shim word,
 each 32-bit lane the LSU-read value of the word; the response code and the LSU
@@ -686,7 +691,8 @@ _SEP_LOCAL = logical_region("logical:sep_local")
 REG_PAGES = (("dma", rr.ROW_BASE["dma"]), ("spi_host", SPI_BASE))
 # Attribute-leg targets: plain 32-bit sw = rw registers with no side effect
 # (TOTAL_DATA_SIZE: vendor/lowRISC/opentitan/overlay/regs/secure_dma/regs/
-# secure_dma.rdl:168-179; CSID: .../spi_controller/regs/spi_controller.rdl:250-256).
+# secure_dma.rdl:168-179; CSID: vendor/lowRISC/opentitan/overlay/regs/spi_controller/
+# regs/spi_controller.rdl:250-256).
 PAGE_ATTR_REGS = (("dma", sep_reg.SECURE_DMA_TOTAL_DATA_SIZE_REG_ADDR), ("spi_host", SPI_CSID))
 # An AXI burst does not cross a 4 KB boundary (IHI 0022 A3.4.1).
 AXI_PAGE = 0x1000
@@ -744,7 +750,9 @@ WDT_PIPE_HOLD = 256
 # error port.
 REGPAGE_R_HOLD = 400
 REGPAGE_W_HOLD = 200
-WDT_PIPE_MIN_OUTSTANDING = 3
+# Clocks armed on top of each READY hold: the master samples its pause setting one
+# clock before it drives READY, so the pins can show a shorter hold than the one armed.
+READY_HOLD_MARGIN = 2
 WDT_INTR_STATE = sep_reg.WDT_TIMER_INTR_STATE_REG_ADDR
 WDT_THOLD_LO = sep_reg.WDT_TIMER_WKUP_THOLD_LO_REG_ADDR
 # Targets of the held SI writes: four whole-word sw = rw thresholds
@@ -967,17 +975,25 @@ async def _capture_si(channel: str, fields: tuple[str, ...]) -> dict[str, int]:
             return {f: int(v.value) for f, v in sig.items()}
 
 
+def _si_obs() -> dict[str, int]:
+    """Zeroed counters of ``_watch_si_depth``."""
+    keys = ("rd_max", "wr_max", "r_wait", "b_wait", "r_low", "b_low", "aw_lead", "w_lag")
+    return dict.fromkeys(keys, 0)
+
+
 async def _watch_si_depth(obs: dict[str, int]) -> None:
     """Most accesses outstanding together on the SI pins, per direction, the
-    cycles a response waited on READY, and the cycles from the first AW handshake
-    to the first W handshake."""
+    cycles a response waited on READY, the cycles with RREADY and BREADY low before
+    the first R and B handshake (``r_low``, ``b_low``), and the cycles from the first
+    AW handshake to the first W handshake (``aw_lead``) and from the first AWVALID to
+    the first WVALID (``w_lag``)."""
     dut = cocotb.top
 
     def hi(name: str) -> bool:
         return getattr(dut, f"m_axi_{name}").value == 1
 
     rd = wr = 0
-    aw_seen = w_seen = False
+    aw_seen = w_seen = awvalid_seen = wvalid_seen = r_seen = b_seen = False
     while True:
         await RisingEdge(dut.clk_i)
         await ReadOnly()
@@ -985,10 +1001,18 @@ async def _watch_si_depth(obs: dict[str, int]) -> None:
         wr += hi("awvalid") and hi("awready")
         if aw_seen and not w_seen:
             obs["aw_lead"] += 1
+        if awvalid_seen and not wvalid_seen:
+            obs["w_lag"] += 1
+        awvalid_seen = awvalid_seen or hi("awvalid")
+        wvalid_seen = wvalid_seen or hi("wvalid")
         aw_seen = aw_seen or (hi("awvalid") and hi("awready"))
         w_seen = w_seen or (hi("wvalid") and hi("wready"))
         obs["rd_max"] = max(obs["rd_max"], rd)
         obs["wr_max"] = max(obs["wr_max"], wr)
+        r_seen = r_seen or (hi("rvalid") and hi("rready"))
+        b_seen = b_seen or (hi("bvalid") and hi("bready"))
+        obs["r_low"] += not r_seen and not hi("rready")
+        obs["b_low"] += not b_seen and not hi("bready")
         if hi("rvalid"):
             if hi("rready"):
                 rd -= hi("rlast")
@@ -3445,12 +3469,14 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         ``attrs``: the request attributes; drawn from the page stream when None.
         ``lock``: one beat with AxLOCK 1, an exclusive-legal shape (IHI 0022
         A7.2.4), placed in the unbacked rest of the page.
-        ``r_hold``: cycles the SI master holds RREADY low from the issue of the
-        read (legal backpressure, IHI 0022 A3.2.1); CTRL-ROW-REGPAGE-RHOLD
-        records that R beats waited on it.
+        ``r_hold``: least cycles the SI master holds RREADY low from the issue of
+        the read (legal backpressure, IHI 0022 A3.2.1); CTRL-ROW-REGPAGE-RHOLD
+        records that RREADY was low for that long before the first R handshake and
+        that R beats waited on it.
         ``w_hold``: cycles the SI master delays the first W beat of a write
         behind its AW (AW may lead W, IHI 0022 A3.3.1);
-        CTRL-ROW-REGPAGE-WHOLD records that the AW handshake came first.
+        CTRL-ROW-REGPAGE-WHOLD records that the AW handshake came first and that
+        the first WVALID lagged the first AWVALID by at least ``w_hold`` cycles.
         """
         write = op is SepAxiOp.WRITE
         d = "W" if write else "R"
@@ -3466,9 +3492,10 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         hold = {"r_wait": 0}
         if r_hold or w_hold:
             drv = self.env.ext_axi_agent.driver.axi.driver
-            obs = {"rd_max": 0, "wr_max": 0, "r_wait": 0, "b_wait": 0, "aw_lead": 0}
+            obs = _si_obs()
             watch = cocotb.start_soon(_watch_si_depth(obs))
-            drv.set_timing(AxiTimingProfile(r_ready_delay=r_hold, w_delay=w_hold))
+            r_arm = r_hold + READY_HOLD_MARGIN if r_hold else 0
+            drv.set_timing(AxiTimingProfile(r_ready_delay=r_arm, w_delay=w_hold))
             try:
                 s, beats, ax = await self._si_burst(op, start, nbeats, words, burst=burst, attrs=a)
             finally:
@@ -3489,14 +3516,16 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         if r_hold:
             self._ctrl(
                 "ROW-REGPAGE-RHOLD",
-                hold["r_wait"] > 0,
-                f"{tag} r_hold={r_hold} r_wait_cycles={hold['r_wait']}",
+                hold["r_wait"] > 0 and hold["r_low"] >= r_hold,
+                f"{tag} r_hold={r_hold} r_wait_cycles={hold['r_wait']} "
+                f"rready_low_cycles={hold['r_low']}",
             )
         if w_hold:
             self._ctrl(
                 "ROW-REGPAGE-WHOLD",
-                hold["aw_lead"] > 0,
-                f"{tag} w_hold={w_hold} aw_lead_cycles={hold['aw_lead']}",
+                hold["aw_lead"] > 0 and hold["w_lag"] >= w_hold,
+                f"{tag} w_hold={w_hold} aw_lead_cycles={hold['aw_lead']} "
+                f"w_lag_cycles={hold['w_lag']}",
             )
 
         exp_id = a.axi_id
@@ -4559,10 +4588,10 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         want_rd = [(state, thold)[k % 2] for k in range(WDT_PIPE_DEPTH)]
         batches = {}
         for name, profile in (
-            ("W", AxiTimingProfile(b_ready_delay=WDT_PIPE_HOLD)),
-            ("R", AxiTimingProfile(r_ready_delay=WDT_PIPE_HOLD)),
+            ("W", AxiTimingProfile(b_ready_delay=WDT_PIPE_HOLD + READY_HOLD_MARGIN)),
+            ("R", AxiTimingProfile(r_ready_delay=WDT_PIPE_HOLD + READY_HOLD_MARGIN)),
         ):
-            obs = {"rd_max": 0, "wr_max": 0, "r_wait": 0, "b_wait": 0, "aw_lead": 0}
+            obs = _si_obs()
             watch = cocotb.start_soon(_watch_si_depth(obs))
             id_log, id_watch = self._batch_start()
             drv.set_timing(profile)
@@ -4596,13 +4625,16 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         got_rd = [int.from_bytes(x.data_bytes, "little") if x.data_bytes else x.data for x in rres]
         ctrl = self._ctrl(
             "ROW-WDT-PIPE",
-            wobs["wr_max"] >= WDT_PIPE_MIN_OUTSTANDING
-            and robs["rd_max"] >= WDT_PIPE_MIN_OUTSTANDING
+            wobs["wr_max"] == WDT_PIPE_DEPTH
+            and robs["rd_max"] == WDT_PIPE_DEPTH
+            and wobs["b_low"] >= WDT_PIPE_HOLD
+            and robs["r_low"] >= WDT_PIPE_HOLD
             and wobs["b_wait"] > 0
             and robs["r_wait"] > 0,
             f"writes_outstanding={wobs['wr_max']} reads_outstanding={robs['rd_max']} "
             f"b_wait={wobs['b_wait']} r_wait={robs['r_wait']} "
-            f"min={WDT_PIPE_MIN_OUTSTANDING} hold={WDT_PIPE_HOLD}",
+            f"b_low={wobs['b_low']} r_low={robs['r_low']} "
+            f"expect_outstanding={WDT_PIPE_DEPTH} hold={WDT_PIPE_HOLD}",
         )
         ok = (
             before == state
@@ -4650,7 +4682,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         response IDs (CHK-SI-ID-ECHO) and returns the results and the SI depth and
         wait counts."""
         drv = self.env.ext_axi_agent.driver.axi.driver
-        obs = {"rd_max": 0, "wr_max": 0, "r_wait": 0, "b_wait": 0, "aw_lead": 0}
+        obs = _si_obs()
         watch = cocotb.start_soon(_watch_si_depth(obs))
         id_log, id_watch = self._batch_start()
         drv.set_timing(profile)
@@ -4676,14 +4708,14 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         }
         ids = [common["id"]] * WDT_PIPE_DEPTH
         wres, wobs = await self._pipe_batch(
-            AxiTimingProfile(b_ready_delay=WDT_PIPE_HOLD),
+            AxiTimingProfile(b_ready_delay=WDT_PIPE_HOLD + READY_HOLD_MARGIN),
             lambda k: master.write_bytes_result(addr, wdata[k].to_bytes(4, "little"), **common),
             ids,
             f"{key}_hold",
             SepAxiOp.WRITE,
         )
         rres, robs = await self._pipe_batch(
-            AxiTimingProfile(r_ready_delay=WDT_PIPE_HOLD),
+            AxiTimingProfile(r_ready_delay=WDT_PIPE_HOLD + READY_HOLD_MARGIN),
             lambda _k: master.read_bytes_result(addr, 4, **common),
             ids,
             f"{key}_hold",
@@ -4692,16 +4724,19 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
         line = (
             f"target={key} addr=0x{addr:08x} axid={common['id']} "
             f"writes_outstanding={wobs['wr_max']} reads_outstanding={robs['rd_max']} "
-            f"b_wait={wobs['b_wait']} r_wait={robs['r_wait']} hold={WDT_PIPE_HOLD}"
+            f"b_wait={wobs['b_wait']} r_wait={robs['r_wait']} "
+            f"b_low={wobs['b_low']} r_low={robs['r_low']} hold={WDT_PIPE_HOLD}"
         )
         self.logger.info("INFO-ROW-HOLD LOG: %s", line)
         ctrl = self._ctrl(
             f"ROW-{key.upper()}-HOLD",
-            wobs["wr_max"] >= WDT_PIPE_MIN_OUTSTANDING
-            and robs["rd_max"] >= WDT_PIPE_MIN_OUTSTANDING
+            wobs["wr_max"] == WDT_PIPE_DEPTH
+            and robs["rd_max"] == WDT_PIPE_DEPTH
+            and wobs["b_low"] >= WDT_PIPE_HOLD
+            and robs["r_low"] >= WDT_PIPE_HOLD
             and wobs["b_wait"] > 0
             and robs["r_wait"] > 0,
-            f"{line} min={WDT_PIPE_MIN_OUTSTANDING}",
+            f"{line} expect_outstanding={WDT_PIPE_DEPTH}",
         )
         rdata = [int.from_bytes(x.data_bytes, "little") if x.data_bytes else x.data for x in rres]
         return wres, rres, rdata, ctrl
@@ -4985,7 +5020,7 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             )
 
         wres, obs = await self._pipe_batch(
-            AxiTimingProfile(b_ready_delay=EFUSE_B_HOLD),
+            AxiTimingProfile(b_ready_delay=EFUSE_B_HOLD + READY_HOLD_MARGIN),
             write,
             [ids[k] for k, _v in seq],
             "efuse_hold",
@@ -4997,12 +5032,12 @@ class sep_fabric_row_response_matrix_test(sep_base_test):
             lsu.append(v & m)
         info = (
             f"target=efuse axids={ids} writes_outstanding={obs['wr_max']} "
-            f"b_wait={obs['b_wait']} hold={EFUSE_B_HOLD}"
+            f"b_wait={obs['b_wait']} b_low={obs['b_low']} hold={EFUSE_B_HOLD}"
         )
         self.logger.info("INFO-ROW-HOLD LOG: %s", info)
         ctrl = self._ctrl(
             "ROW-EFUSE-HOLD",
-            obs["wr_max"] == len(seq) and obs["b_wait"] > 0,
+            obs["wr_max"] == len(seq) and obs["b_low"] >= EFUSE_B_HOLD and obs["b_wait"] > 0,
             f"{info} expect_outstanding={len(seq)} (target-side BREADY not probed)",
         )
         last = [vals[-1] for vals in values]

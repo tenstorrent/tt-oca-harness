@@ -60,7 +60,10 @@ Checkers:
   CHK-DMA-RW1C         in runs 1 and 2, a write of 0 to STATUS returns OKAY
                        (``w0_resp``) and leaves ABORTED at 1, and the write
                        of 1 that follows clears it (STATUS.ABORTED is RW1C).
-  CHK-DMA-RECOVER      the recovery copy sets DONE, leaves ERROR and
+  CHK-DMA-RECOVER      RANGE_VALID reads 1 before the recovery GO with no
+                       write to the range registers since the abort (it resets
+                       to 0, ``secure_dma.rdl:137``, so a reset in between
+                       fails); the recovery copy sets DONE, leaves ERROR and
                        ERROR_CODE clear, copies the data and leaves the guards
                        and the rest of the destination at the sentinel.
 
@@ -740,6 +743,7 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
         await self.mem.fill(c.src, plan.rec_words)
         await self._fill_dst_sentinel()
         await ops.program_transfer(src=c.src, dst=c.dst, total=plan.rec_total, chunk=plan.rec_chunk)
+        range_valid = (await ops.rd(_D.addr("RANGE_VALID"))) & _D.mask32("RANGE_VALID")
         m_tap_rec = self.tap.mark()
         await ops.go(initial=1)
         res = await ops.run_to_done(
@@ -835,12 +839,18 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
         # CHK-DMA-RECOVER.
         fc_e = field_compare(ecode, 0, ERROR_CODE_MASK)
         rec_line = (
-            f"reset_between=0 done={res.status.done} error={res.status.error} "
+            f"range_valid_before_go={range_valid} done={res.status.done} "
+            f"error={res.status.error} "
             f"mem_mismatch={mem_bad} guard_ok={int(guard_bad == 0)} go_writes={res.go_writes} "
             f"error_code[{fc_e.fields()}]"
         )
         if not (
-            res.status.done and not res.status.error and fc_e.ok and mem_bad == 0 and guard_bad == 0
+            range_valid == 1
+            and res.status.done
+            and not res.status.error
+            and fc_e.ok
+            and mem_bad == 0
+            and guard_bad == 0
         ):
             self._fail("CHK-DMA-RECOVER", rec_line)
         self._pass("CHK-DMA-RECOVER", rec_line)
@@ -1143,6 +1153,7 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
         n = dict.fromkeys(_TAP_CH, 0)
         for t in range(1, bound + 1):
             await RisingEdge(top.clk_i)
+            base = self.tap.clk
             await ReadOnly()
             v = self.rd(top.dma_axi_req_probe_o, _TAP_HS_MASK)
             lvl = {k: (v >> _TAP_F[k][0]) & 1 for k in _TAP_HS}
@@ -1164,6 +1175,8 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
                     **{f"{ch}_stall": stall[ch] for ch in stall},
                     **{f"{ch}_count": n[ch] for ch in _TAP_CH},
                 )
+                # pulse_rst_ni() drives rst_ni low at the next edge.
+                out["fall_idx"] = base + 2
                 out["mark"] = self.tap.mark()
                 await self.pulse_rst_ni()
                 return
@@ -1186,6 +1199,7 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
             )
         await ClockCycles(cocotb.top.clk_i, self.t_clean)
         ev = self.tap.since(out["mark"])
+        late = {ch: sum(b.clk >= out["fall_idx"] for b in getattr(ev, ch)) for ch in _TAP_CH}
         st = await ops.read_status()
         ctl = await ops.rd(CONTROL)
         self.logger.info(
@@ -1208,10 +1222,10 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
             out["aw_count"],
             out["w_count"],
             out["b_count"],
-            len(ev.ar),
-            len(ev.aw),
-            len(ev.w),
-            len(ev.b),
+            late["ar"],
+            late["aw"],
+            late["w"],
+            late["b"],
             self.tap.clk - out["mark"].clk,
             st.fmt(),
             ctl,
@@ -1224,7 +1238,7 @@ class sep_dma_abort_recovery_rand_test(sep_base_test):
         for n in range(DELTA_BOUND + 1):
             await RisingEdge(top.clk_i)
             await ReadOnly()
-            if not self.rd(top.dbg_sep_reset_n_o, allow_unknown=True):
+            if not self.rd(top.dbg_sep_reset_n_o):
                 out["delta"] = n
                 return
 

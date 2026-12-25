@@ -3,7 +3,8 @@
 """Lifecycle demote product config: LC x DEMOTE_1/2 x a small DIS subset.
 
 RAND-REP. Discrete cells are walked every seed. DIS vectors are W1S-compatible
-so one OTP image can carry both: all-zero first, then the pinned non-zero pair.
+so one OTP image can carry both: all-zero first, then the pinned non-zero pair,
+which is walked at PROD only.
 Demote is write-once-set; a resense (rst_ni pulse) returns the CSRs to 0 so
 each LC can walk (0,0), (1,0), (0,1), (1,1). After that walk the same vehicle
 locks one seed-selected DEMOTE register, proves a later demote write is
@@ -56,8 +57,7 @@ class SepLccDemoteMatrixCfg:
     def __init__(self, seed: int) -> None:
         self.seed = seed
         rng = SepSeededRng(seed)
-        # Continuous knobs: which extra DIS bit (already covered by the pinned
-        # pair) is logged so two seeds are not identical silent copies.
+        # Seed-drawn DBG_1 and DBG_2 bits that the pinned DIS pair sets in both vectors.
         self.extra_dbg1_bit = rng.randrange(*EXTRA_DBG1_RANGE)
         self.extra_dbg2_bit = rng.randrange(*EXTRA_DBG2_RANGE)
         # Which DEMOTE_{1,2} register carries the lock-slice proof this seed.

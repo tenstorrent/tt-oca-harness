@@ -121,15 +121,19 @@ Mechanism and Token Submission):
                     reads (offset 0 to 3) or writes (drawn strobe) of the shim window,
                     a page word outside the MMR window (reads only) or an address
                     outside the page and the shim window, and one write above the
-                    shim window with address bits 30 and 24 set. A read at offset o answers
+                    shim window with address bits 30 and 24 set. After them, on every
+                    seed, three denied accesses to ``EFUSE_BANK_INIT_TIME`` in the shim
+                    window: a write with a drawn partial strobe and a read at a drawn
+                    offset 1 to 3, each with a drawn ``AxPROT`` other than 0b010, and a
+                    read at offset 0 with ``AxPROT`` 0b010. A read at offset o answers
                     SLVERR with bytes o to 3 of 0xBADCAB1E, a write answers SLVERR
                     (``hw/sys/sep/doc/otp_fuse_controller.adoc:165-168``).
   CTRL-JTAG-ATTR-PINS  each AW, W and AR handshake of the attribute leg on the j_axi
                     pins carries the byte address, ``AxPROT`` and strobe that the leg
                     drew for it, in issue order, with no request missing or added.
-  CHK-JTAG-BP       eight JTAG reads in flight with RREADY held low for 16 cycles after
-                    the first RVALID (seven denied, then the token word), and eight
-                    writes in flight with BREADY held the same way (seven denied, then
+  CHK-JTAG-BP       a pipeline of eight JTAG reads with RREADY held low for 16 cycles
+                    after the first RVALID (seven denied, then the token word), and one
+                    of eight writes with BREADY held the same way (seven denied, then
                     a full write of a drawn word to the token word): every access
                     completes, each denied read answers SLVERR with 0xBADCAB1E, each
                     denied write SLVERR, the token read returns the word the attribute
@@ -137,7 +141,7 @@ Mechanism and Token Submission):
                     word.
   CTRL-JTAG-BP-HOLD  on the j_axi pins at least two reads and two writes of the
                     pipelines were outstanding together, and an R and a B response
-                    waited on the held READY.
+                    waited on the held READY for at least the 16 cycles of the hold.
   INFO-JTAG-BP-STALL  the cycles AWVALID, WVALID and ARVALID waited on a low READY in
                     the two pipelines: AXI lets a slave accept or stall, so no stall
                     count is graded.
@@ -158,7 +162,8 @@ Mechanism and Token Submission):
   CTRL-EFUSE-JTAG-HOLD  on the j_axi pins at least five reads and five writes were
                     outstanding together (the four response slots of the JTAG access
                     demultiplexer and the controller multiplexer, plus one), a
-                    response waited on READY, and after the release at least four R
+                    response waited on READY for at least the 64 cycles of the hold on
+                    each channel, and after the release at least four R
                     and four B handshakes came on consecutive clocks: the APB bridge
                     answers one access at a time, so the third and fourth come from
                     the controller multiplexer spill. The target-side READY is not
@@ -394,7 +399,10 @@ def _attr_draw(seed: int) -> dict:
     writes (strobes 0x8 and 0x1 and two drawn), each read back, interleaved with denied
     accesses: one read at byte offset 3, three to five drawn reads (offset 0 to 3)
     or writes (drawn strobe), and one write (drawn strobe) above the shim window with
-    ``HIGH_ADDR_BITS`` set. Every access draws its AxPROT. Every byte written to the
+    ``HIGH_ADDR_BITS`` set. Each of these accesses draws its AxPROT. The last three steps
+    are denied accesses to ``SHIM_REG_ADDR``, so every seed has them whatever the region
+    draws give: a partial-strobe write and a read at offset 1 to 3, both with an AxPROT
+    other than ``PROT_DEFAULT``, and a plain aligned read. Every byte written to the
     token word is non-zero, so a write that ignored WSTRB would clear a byte, and every
     strobed byte is redrawn until it differs from the byte it replaces, so a write that
     did not land shows at the read-back. The
@@ -466,7 +474,7 @@ def _attr_draw(seed: int) -> dict:
         st["data"] = data
         mask = _byte_mask(st["strb"])
         cur = (cur & ~mask & M32) | (data & mask)
-    return {
+    draw = {
         "ch": ch,
         "index": index,
         "addr": TOKEN_ARRAY_ADDR[ch][index],
@@ -481,6 +489,20 @@ def _attr_draw(seed: int) -> dict:
         ],
         "final": _nonzero_bytes(rng),
     }
+    other_prot = [p for p in range(8) if p != PROT_DEFAULT]
+    shim = {"kind": "deny", "addr": SHIM_REG_ADDR}
+    steps += [
+        {
+            **shim,
+            "op": "wr",
+            "prot": rng.choice(other_prot),
+            "strb": rng.choice(PARTIAL_STRB),
+            "data": rng.getrandbits(32),
+        },
+        {**shim, "op": "rd", "prot": rng.choice(other_prot), "off": rng.randrange(1, 4)},
+        {**shim, "op": "rd", "prot": PROT_DEFAULT, "off": 0},
+    ]
+    return draw
 
 
 def _hold_depth(beats, req: str, rsp: str) -> int:
@@ -777,7 +799,9 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         are ``sw = rw`` in ``hw/ip/efuse/regs/efuse_mmr.rdl``). A denied read at byte
         offset o answers SLVERR with bytes o to 3 of ``DENY_RDATA``, and a denied
         write answers SLVERR (``hw/sys/sep/doc/otp_fuse_controller.adoc:165-168``: every
-        JTAG access outside the token block, whatever its AxPROT, strobe or offset).
+        JTAG access outside the token block, whatever its AxPROT, strobe or offset). The
+        last three steps put a partial strobe, a non-zero offset and a plain read on the
+        shim window on every seed.
         CTRL-JTAG-ATTR-PINS: the j_axi pins carry each request as drawn.
         """
         self.attr_req: dict[str, list] = {"aw": [], "w": [], "ar": []}
@@ -865,6 +889,7 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
                 tgt="deny",
                 op=st["op"],
                 addr=f"0x{addr:08x}",
+                region=_deny_region(addr),
                 prot=st["prot"],
                 resp=r.resp,
                 timed_out=int(r.timed_out),
@@ -873,7 +898,7 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         self.attr_cur = cur
 
     async def _bp_leg(self) -> None:
-        """JTAG reads, then writes, with ``BP_ACCESSES`` in flight under RREADY or
+        """A pipeline of ``BP_ACCESSES`` JTAG reads, then one of writes, under RREADY or
         BREADY held low for ``BP_HOLD`` cycles.
 
         CHK-JTAG-BP: every access completes; each denied read answers SLVERR with
@@ -883,7 +908,8 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         after the write pipeline returns ``final`` (AXI4-Lite returns the responses of
         one channel in request order, IHI 0022 part B). ``CTRL-JTAG-BP-HOLD``: on the
         j_axi pins at least ``BP_MIN_DEPTH`` reads and ``BP_MIN_DEPTH`` writes were
-        outstanding together, and an R and a B response waited on the held READY.
+        outstanding together, and an R and a B response waited on the held READY for at
+        least ``BP_HOLD`` clocks.
         ``INFO-JTAG-BP-STALL`` logs the
         cycles AWVALID, WVALID and ARVALID waited on a low READY: AXI lets a slave
         accept or stall, so the stall is not graded.
@@ -911,13 +937,14 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         wr_depth = _hold_depth([b for b in beats if b.ch in ("aw", "b")], "aw", "b")
         self.chk.ctrl(
             "JTAG-BP-HOLD",
-            rd_depth >= BP_MIN_DEPTH and wr_depth >= BP_MIN_DEPTH and r_wait > 0 and b_wait > 0,
+            min(rd_depth, wr_depth) >= BP_MIN_DEPTH and min(r_wait, b_wait) >= BP_HOLD,
             state=self.state,
             rd_depth=rd_depth,
             wr_depth=wr_depth,
             r_wait=r_wait,
             b_wait=b_wait,
             min_depth=BP_MIN_DEPTH,
+            hold=BP_HOLD,
         )
         *deny, tok = rd.results
         self._allow_resp({"op": "rd", "cls": "token_word", "addr": a["addr"]}, tok.resp)
@@ -992,11 +1019,11 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         transaction), and an LSU read of each word returns its write. A write lost,
         answered twice or sent to the wrong word fails.
         CTRL-EFUSE-JTAG-HOLD: on the j_axi pins at least ``HOLD_ACCESSES``
-        reads and writes were outstanding together, a response waited on READY, and
-        after the release at least ``HOLD_RUN`` R and B handshakes came on
-        consecutive clocks; the target-side READY is not probed. CHK-JTAG-ALLOW-RESP
-        grades every response as OKAY. CTRL-EFUSE-JTAG-RESTORE: every touched word reads back
-        its value from before the leg.
+        reads and writes were outstanding together, an R and a B response waited on READY
+        for at least ``HOLD_CYCLES`` clocks, and after the release at least ``HOLD_RUN`` R
+        and B handshakes came on consecutive clocks; the target-side READY is not probed.
+        CHK-JTAG-ALLOW-RESP grades every response as OKAY. CTRL-EFUSE-JTAG-RESTORE: every
+        touched word reads back its value from before the leg.
         """
         rng = SepSeededRng(self.random_seed() ^ HOLD_SALT)
         index: list[int] = []
@@ -1057,8 +1084,8 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
             "EFUSE-JTAG-HOLD",
             rd_depth >= HOLD_ACCESSES
             and wr_depth >= HOLD_ACCESSES
-            and r_wait > 0
-            and b_wait > 0
+            and r_wait >= HOLD_CYCLES
+            and b_wait >= HOLD_CYCLES
             and r_run >= HOLD_RUN
             and b_run >= HOLD_RUN,
             state=self.state,

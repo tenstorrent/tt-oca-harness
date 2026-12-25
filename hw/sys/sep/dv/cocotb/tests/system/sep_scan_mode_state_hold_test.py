@@ -63,6 +63,8 @@ Contract:
   valid digest (``:57-60``), so a frozen matching digest keeps the match.
 
 Checkers:
+  CTRL-SCAN-PRE         the 14 nets of CTRL-SCAN-REACH read 1 before the session
+                        of each leg.
   CTRL-SCAN-REACH        each pulse drives 14 of the 16 replaced reset nets of
                         sep_scan_reset_override_test low on every clk_i edge
                         with scan_rst_ni low (all high before).
@@ -163,12 +165,13 @@ Checkers:
 Logged, not graded: INFO-SCAN-SENSE-HOLD (``sep_fuse_sense_done_o``),
 INFO-SCAN-FEAT-HOLD (``FEAT_CTRL``, the DEMOTE state and lock bits and the
 ``LC_STATE`` shadow word), INFO-SCAN-CLASS1-NAME (storage names that carry
-``_n0_scan``, ``demote`` or ``sense_done``), OBS-SCAN-SECRET0 (per strap-0
-session, the samples on which the secret shadow outputs equal the staged words)
-and INFO-SCAN-KM-COPY (the three Key Manager OTP copy signals through each
-session). ``INFO-SCAN-FEAT-ORIENT`` prints the PROD profile words of DEMOTE 0/0 and
-1/1 (model values) for orientation. The specification does not state these values
-under a scan reset.
+``_n0_scan``, ``demote`` or ``sense_done``), OBS-SCAN-SECRET0 (in the strap-0
+leg, the samples on which the four secret shadow outputs equal the staged words;
+open question: whether these outputs keep the sensed words through a scan reset
+while ``SECURE_TM`` is 0) and INFO-SCAN-KM-COPY (the three Key Manager OTP copy
+signals through each session). ``INFO-SCAN-FEAT-ORIENT`` prints the PROD profile
+words of DEMOTE 0/0 and 1/1 (model values) for orientation. The specification does
+not state these values under a scan reset.
 
 The graded window (owner code of this test) is open for each session only.
 """

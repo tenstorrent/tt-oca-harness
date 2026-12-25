@@ -12,8 +12,14 @@ patterns. The LC_STATE nibble is graded by
 lcc/sep_lcc_lc_state_transition_matrix_test, and program x lock by
 efuse/sep_efuse_program_lock_matrix_test.
 
-Mixed write (``CHK-LOCK-MIXED-WR``). After CHK-OR-MERGE of ``LOCKS`` word 0 and
-word 1, one write carries 0 at the set bit and 1 at one fresh clear bit of the
+Held write (``CHK-SETONLY-HELD``). After CHK-OR-MERGE of each set-only cell and
+LOCK cell, one write carries 1 at every held bit and 0 elsewhere. The readback is
+the held word: set-only fields are write-1-to-set
+(``hw/sys/sep/doc/otp_fuse_controller.adoc:573-576``), so a 1 over a set bit
+keeps it set.
+
+Mixed write (``CHK-LOCK-MIXED-WR``). After CHK-SETONLY-HELD of ``LOCKS`` word 0
+and word 1, one write carries 0 at the set bit and 1 at one fresh clear bit of the
 word, drawn from a salted ``SepSeededRng`` stream of the seed. The readback is
 the OR of both (``sep_efuse_map.rdl`` ``LOCKS``, ``onwrite = woset``;
 ``hw/sys/sep/doc/otp_fuse_controller.adoc:573-576``: set-only fields are
@@ -29,8 +35,8 @@ read-lock bit (``:114``), and the LOCK registers have no lock slot (``:125``).
 Every row here has its locks clear with ``SECURE_TM`` 0, so each write is an
 allowed access and answers OKAY, also when it drives 0 over a set bit. The raw
 code of each write of 0 is graded by ``CHK-SETONLY-CLEAR-RESP`` and that of each
-set write and mixed write by ``CHK-SETONLY-SET-RESP``, on the set-only rows and
-the ``LOCK`` cells; EXOKAY fails. A write that gets no B response fails the leaf
+set write, held write and mixed write by ``CHK-SETONLY-SET-RESP``, on the set-only
+rows and the ``LOCK`` cells; EXOKAY fails. A write that gets no B response fails the leaf
 at the bus timeout of the access. Every write to a writable row keeps the grade
 of the register driver.
 """
@@ -54,12 +60,12 @@ _MIXED_WR_SALT = 0x4D49_5845_4457_5254
 
 @pyuvm.test()
 class sep_efuse_set_only_monotonicity_test(sep_base_test):
-    """Sensed ones survive write-0; new ones stick; writable shadows overwrite."""
+    """Sensed ones survive write-0; new and rewritten ones stick; writable shadows overwrite."""
 
-    required_evidence = ("CHK-SETONLY-CLEAR-RESP", "CHK-SETONLY-SET-RESP")
+    required_evidence = ("CHK-SETONLY-CLEAR-RESP", "CHK-SETONLY-SET-RESP", "CHK-SETONLY-HELD")
 
     async def _set(self, shadow: SepEfuseShadow, field, before: int, wdata: int) -> int:
-        """Write new ones to a set-only row or a LOCK cell; grade OKAY; return the readback."""
+        """Write ones to a set-only row or a LOCK cell; grade OKAY; return the readback."""
         name, word = field.name, field.word_idx
         addr = shadow._addr(name, word)
         code = await self.fd.wr_graded_by_readback(addr, wdata)
@@ -135,6 +141,19 @@ class sep_efuse_set_only_monotonicity_test(sep_base_test):
             f"0x{field.after_set:08x} -> 0x{got:08x}"
         )
         self.logger.info("CHK-OR-MERGE PASS: %s[%d] write-0 left OR 0x%08x", name, word, got)
+
+        wdata = field.drive_word(field.after_set)
+        after = await self._set(shadow, field, got, wdata)
+        self.chk.ok(
+            "SETONLY-HELD",
+            after == field.after_set,
+            field=name,
+            word=word,
+            held=f"0x{got:08x}",
+            wdata=f"0x{wdata:08x}",
+            after=f"0x{after:08x}",
+            exp=f"0x{field.after_set:08x}",
+        )
 
     async def _check_mixed_write(self, shadow: SepEfuseShadow, field, rng: SepSeededRng) -> None:
         """0 at the set bit and 1 at one fresh clear bit: the word keeps both."""

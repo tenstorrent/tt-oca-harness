@@ -51,7 +51,8 @@ the write-lock kind, and for ``uid_rdlock`` at least one UID slot with no lock; 
 ``CTRL-MISSING PIN-LEG`` and ends the leaf before its first DUT access.
 
 Checkers:
-  CHK-LOCK-CELL     lock leg and single-bit image, one line per read slot: the
+  CHK-LOCK-CELL     lock leg and single-bit image, one line per read slot, and one
+                    more for the target slot of the lock leg (``step=read_data``): the
                     sensed-shadow output equals the staged words (the sense ignores
                     locks); for a field staged at 0, its RDL reset, the compare
                     cannot show that the sense ran, so the line logs
@@ -103,6 +104,16 @@ Checkers:
                     read-locked slot with a read bit ahead of the first unlocked
                     one, so its first read-interface request is a blocked one
                     (``INFO-LOCK-READ-ORDER`` logs the move).
+  CHK-LOCK-READ-DATA lock leg, single-bit image with a read-lock and exempt cell
+                    (``CLASS_KEY``), one line per read-interface request on a
+                    read-locked field: after the full W
+                    ``EFUSE_READ_INTERFACE_READ_DATA`` reads 0
+                    (``efuse_interface_ctrl.rdl:153``: loaded with 0 when a read is
+                    refused for a locked target), and the bank word of the request
+                    is not 0. After its slot loop the lock leg makes an accepted
+                    request that loads a non-zero word
+                    (``CTRL-LOCK-READ-DATA-LIVE``) and one more request on the
+                    target slot, so that request must replace a non-zero word with 0.
   CHK-GUARD-NOPULSE lock leg and single-bit image, one line per blocked request (a
                     read-interface request on a read-locked field, a program on a
                     write-locked field): from the go write to the disable write, the
@@ -263,8 +274,11 @@ Checkers:
                     leaf kind, or ``no_unlocked_uid_slot``); a lock leg whose UID
                     field has no 0 bit fails the check.
 
-Controls: the unlocked neighbours of the target slot are the accepted read and
-landed program twins of the lock leg (``CTRL-LOCK-CELL-RD-TWIN``,
+Controls: ``CTRL-LOCK-READ-DATA-LIVE`` is the accepted request before the last
+request on the target slot: it ends with ``read_done`` 1 and ``read_status`` 0, and the
+read-data register reads the non-zero bank word before and after the disable write. The
+unlocked neighbours of the target slot are the accepted read and landed program twins of
+the lock leg (``CTRL-LOCK-CELL-RD-TWIN``,
 ``CTRL-LOCK-CELL-PROG-TWIN``); every accepted read and landed program of the same
 leaf, sampled in the same window by the same sampler, shows valid and ``psel`` 1 on
 at least one edge (``CTRL-GUARD-NOPULSE-LIVE``, one line per request kind); an
@@ -472,6 +486,7 @@ _EVIDENCE = {
     "exempt": (
         "CHK-LOCK-EXEMPT",
         "CHK-LOCK-READ",
+        "CHK-LOCK-READ-DATA",
         "CHK-LOCK-EXEMPT-WR",
         "CHK-LOCK-EXEMPT-WR-RESP",
         "CHK-LOCK-EXEMPT-PROG",
@@ -977,7 +992,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
             raise AssertionError(f"SETUP FAIL seed={seed} reason={p.setup_fail}")
         self.required_evidence = _EVIDENCE[kind]
         if kind == "lock_leg" or (kind == "single_bit" and p.leg["lock_kind"] == "read"):
-            self.required_evidence += ("CHK-LOCK-READ-DONE",)
+            self.required_evidence += ("CHK-LOCK-READ-DONE", "CHK-LOCK-READ-DATA")
         if kind == "single_bit" and p.leg["lock_kind"] == "read":
             self.required_evidence += ("CHK-LOCK-READ",)
         if kind == "order" and not p.leg["lands_under_lock"]:
@@ -1118,7 +1133,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
             f["rd_pre_req_err"] = "na"
             f["rd_clr_req_err"] = "na"
         else:
-            r = await self._read_if(read_bit["addr"])
+            r = await self._read_if(read_bit["addr"], data=rl)
             f["rd_if"] = "blocked" if rl else "accepted"
             f["rd_req_err"] = r["req_err"]
             f["rd_pre_req_err"] = r["pre_req_err"]
@@ -1151,6 +1166,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
                     exp_read_done=1,
                     exp_read_status=1,
                 )
+                self._refused_data(slot, name, read_bit["addr"], r)
             else:
                 ok &= r["busy"] == 0 and r["done"] == 1 and r["status"] == 0 and r["req_err"] == 0
                 self.accepted_reads += int(ok)
@@ -1230,6 +1246,22 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
                 self.or_writes += int(after == exp)
         return {"ok": ok, "fields": f}
 
+    def _refused_data(self, slot: int, name: str, bit_addr: int, r: dict[str, Any]) -> None:
+        """CHK-LOCK-READ-DATA: a request that a read-lock refuses loads 0 into the
+        read-data register; the bank word is not 0, so a returned word fails."""
+        bank_nonzero = self.bank.read()[bit_addr // WORD_BITS] != 0
+        self._grade(
+            "LOCK-READ-DATA",
+            r["data"] == 0 and bank_nonzero,
+            slot=slot,
+            field=name,
+            bit_addr=bit_addr,
+            bank_nonzero=int(bank_nonzero),
+            pre_nonzero=int(r["pre_data"] != 0),
+            data=_hexf(name, [r["data"]], "0x") if r["data"] else "0x00000000",
+            exp="0x00000000",
+        )
+
     def _reset_twin_counts(self) -> None:
         self.accepted_reads = 0
         self.landed_progs = 0
@@ -1280,6 +1312,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
             landed_with_shim_cmd=self.landed_progs,
             blocked=blocked_progs,
         )
+        await self._refused_after_accepted()
         self._guard_live_ctrl()
         if self.blocked_writes:
             self._control(
@@ -1292,6 +1325,46 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         await self._jtag_rlock()
         await self._jtag_wlock()
         await self._uid_rlock_prog()
+
+    async def _refused_after_accepted(self) -> None:
+        """An accepted request loads a non-zero word, then a request on the read-locked
+        target slot must load 0 over it (CHK-LOCK-READ-DATA)."""
+        leg = self.plan.leg
+        target, layout, read_bits = leg["target"], leg["layout"], leg["read_bits"]
+        bank = self.bank.read()
+        live = [
+            (slot, bit["addr"], bank[bit["addr"] // WORD_BITS])
+            for slot, bit in read_bits.items()
+            if layout.get(slot, "none") not in _KIND_R and bank[bit["addr"] // WORD_BITS]
+        ]
+        if not live:
+            self._control("LOCK-READ-DATA-LIVE", False, reason="no_unlocked_nonzero_word")
+            return
+        slot, addr, word = live[0]
+        r = await self._read_if(addr, data=True)
+        held = await self._rd32(_RD_DATA_ADDR)
+        self._guard_nopulse("read", r, False)
+        self._control(
+            "LOCK-READ-DATA-LIVE",
+            r["done"] == 1 and r["status"] == 0 and r["data"] == word and held == word,
+            slot=slot,
+            field=LOCK_SLOT_FIELD[slot],
+            bit_addr=addr,
+            done=r["done"],
+            status=r["status"],
+            data_eq_bank=int(r["data"] == word),
+            held_eq_bank=int(held == word),
+            bank_nonzero=1,
+        )
+        res = await self._cell(
+            target,
+            layout[target],
+            read_bit=read_bits[target],
+            prog_bit=None,
+            shadow_bit=None,
+            fd_read=False,
+        )
+        self._grade("LOCK-CELL", res["ok"], target=target, step="read_data", **res["fields"])
 
     async def _uid_rlock_prog(self) -> None:
         """Read-lock alone on one unlocked UID slot, then a program of a 0 bit of that UID.
@@ -1731,7 +1804,9 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         # Controls of the exempt reads: a blocked request on CLASS_KEY (read-lock burned)
         # and an accepted request on LOCKS (no lock slot).
         close_graded_window(self.logger)
-        ck = await self._read_if(leg["class_key_bit"]["addr"])
+        ck_addr = leg["class_key_bit"]["addr"]
+        ck = await self._read_if(ck_addr, data=True)
+        self._refused_data(SLOT_OF_FIELD["CLASS_KEY"], "CLASS_KEY", ck_addr, ck)
         lk = await self._read_if(leg["locks_bit"]["addr"])
         ck_fd = await self._fd_locked(SLOT_OF_FIELD["CLASS_KEY"], "CLASS_KEY")
         # LC_STATE bit 0: its read-lock bit is burned, and the request must still land.

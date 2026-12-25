@@ -1445,6 +1445,8 @@ lands past the end and inside the window, and two seeded words.
 |AxSIZE=2 at `addr[2]=1` (`WSTRB=0xF0`) sets and clears the upper register, the set write and the clear write each answering OKAY, the lower unchanged.
 |CTRL-ABR-SIZE-WSTRB
 |Reach control of the size, unpopulated-offset, in-extent hole and `MLDSA_NAME0` writes. At the `s_axi` W handshake each of these writes shows one beat, with WLAST, whose WSTRB is the strobe of its address and length on the 64-bit bus. Any other beat count or strobe raises and fails the leaf. Evidence: `CTRL-ABR-SIZE-WSTRB seen: <access> wstrb=<8 bits> port_wstrb=['<8 bits>']`; failure: `CTRL-MISSING ABR-SIZE-WSTRB: ...`.
+|CTRL-ABR-SIZE-WDATA
+|Reach control of the same writes. At that W handshake the strobed byte lanes of `s_axi` WDATA carry the issued bytes, byte i on lane (address mod 8) + i, so a write that must not land carries the complement of the register on the bus. Any other bit, or an X or Z, raises and fails the leaf. Evidence: `CTRL-ABR-SIZE-WDATA seen: <access> first_lane=<n> issued=<bits> port=<bits>`; failure: `CTRL-MISSING ABR-SIZE-WDATA: ...`.
 |CTRL-ABR-SIZE-AX
 |Reach control of the size, unpopulated-offset, in-extent hole and `MLDSA_NAME0` accesses. At the `s_axi` AR or AW handshake of each of these reads and writes, the AxSIZE on the DUT port is the issued one, so an AxSIZE=3 access is not carried as a narrower one. Any other value raises and fails the leaf. Evidence: `CTRL-ABR-SIZE-AX seen: <ar or aw> <access> issued_size=<n> port_size=<n>`; failure: `CTRL-MISSING ABR-SIZE-AX: ...`.
 |CHK-ABR-SIZE-WR-PARTIAL
@@ -1485,9 +1487,9 @@ change a readback.
 *Not claimed*: concurrency, which <<sep_abr_pipelined_read_matrix_test>> and
 <<sep_abr_concurrent_rw_test>> own, and `m_axi`, except the Phase 4 legs of
 <<sep_abr_access_size_test_p4>>. The order of the two 32-bit
-accesses of a 64-bit access (`adams_bridge.adoc`: low address first): the test
-records only the host `s_axi` pins, and every outcome it grades is the same in
-either order. Unpopulated offsets between
+accesses of a 64-bit access (`adams_bridge.adoc`: low address first): the AHB
+counters into `abr_top` give the number of transfers and not their addresses, and
+every outcome that the test grades is the same in either order. Unpopulated offsets between
 populated objects below `0xC018` other than the two hole words are not walked; the no-alias compare covers
 the graded registers only, not every populated ABR register.
 
@@ -7425,7 +7427,7 @@ AxUSER (`:48-49`). WUSER carries `SepSourceId` as bench shaping: it has no defin
 |CHK-ABR-WRSTALL-WR
 |Each 32-bit write to `MLKEM_MSG` or `MLDSA_PUBKEY` answers OKAY. Same source.
 |CTRL-ABR-WRSTALL-PAIR
-|Reach control. On the `s_axi` pins the write's AW is accepted before the read's first R beat and at least two accesses are outstanding at once, and the AHB transfer count into `abr_top` rises by exactly 2 per pair, one per 32-bit access (`adams_bridge.adoc:67`).
+|Reach control. On the `s_axi` pins the write's AW is accepted before the read's first R beat and at least two accesses are outstanding at once, and the AHB transfer count into `abr_top` rises by exactly 2 per pair, one per 32-bit access (`adams_bridge.adoc:67`). Over the four pairs of each write target, the clocks from the AR handshake to the AW handshake take each of the values 0, 1, 2 and 3; a missing value fails.
 |INFO-ABR-WRSTALL
 |Not graded. The read data of each pair, and its wait clocks against the lone read and the lone write; no document states ABR wait states. A related check, CHK-ABR-CRW-READ of `sep_abr_concurrent_rw_test`, grades that a concurrent read returns the value of the address it names (`adams_bridge.adoc:81-83`), on registers with known values.
 |CTRL-ABR-WRAP-ALLOW

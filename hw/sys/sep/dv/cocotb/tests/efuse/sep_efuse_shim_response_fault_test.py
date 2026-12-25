@@ -73,8 +73,8 @@ a PROGRAM, or of its read-back, to that word); ``efuse_shim_resp_hold_i`` (the s
 response of a program request is withheld while it is high).
 
 Checkers:
-  CHK-SENSE-STATUS  sense shape, graded in both senses (``sense=control``, then
-                    ``sense=injected``): from the ``rst_ni`` release to the
+  CHK-SENSE-STATUS  sense shape, graded in three senses (``sense=control``,
+                    ``sense=injected``, ``sense=injected_binned``): from the ``rst_ni`` release to the
                     ``sep_fuse_sense_done_o`` rise the post-guard command tap
                     (``efuse_shim_cmd_*_o``) shows exactly one READ command, the
                     response tap shows exactly one strobe per shadow word, and at the
@@ -351,7 +351,7 @@ stream ``SepSeededRng(seed ^ 0x53524652)``, and the halfword stream
 FCOV: the graded window is open over the second injected sense and the held program,
 each to its own grade. The control sense and the first injected sense are graded
 with the window closed, so the window opens on a sense only after the same check has
-passed. The bank-error legs and steps 13 to 16 run with the window closed and sample
+passed. The bank-error legs and steps 13 to 17 run with the window closed and sample
 nothing. Every sample of the leaf (``cp_sense_status_word``, ``cp_sense_shape``,
 ``x_prog_lifecycle``) is held with the tag of its graded step (``set_ef_hold_tag``) and
 samples only when the leaf writes that tag to the pass label (``set_ef_hold_pass``)
@@ -2677,7 +2677,7 @@ class sep_efuse_shim_response_fault_test(sep_base_test):
                     resp_bit="none" if resp_bit is None else resp_bit,
                 )
 
-        # Steps 13-15 run with the graded window closed and the hold tag 0. Their
+        # Steps 13 to 17 run with the graded window closed and the hold tag 0. Their
         # draws follow every draw above, so the earlier draws keep their values.
         taken = abcd | {e["addr"], s["addr"], f["addr"]}
         g = self._draw_spare("spare_bit_g", d_cands, taken)

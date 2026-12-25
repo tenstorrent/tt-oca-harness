@@ -11,14 +11,19 @@ and a frontdoor program run, requires exactly two of them
 cycle, to the two codes outside that set. Those codes have no frontdoor. They
 are stimulus only: no graded term uses an encoding.
 
-Graded after each injection:
+Graded after each injection. Status, done and data are read after the interface
+settles, because no text states a recovery latency:
 
-* the interface reports an error (OCAH-HSR-SEP-011,
-  ``doc/trm/meta/ocah_hsr_table.adoc:38``): ``efuse_<read|program>_error_o``
-  is 1, and so is the field software reads it through,
+* the interface completes with status 1
+  (``hw/ip/efuse/doc/architecture.adoc:119-122``):
   ``EFUSE_READ_CTRL.read_status`` / ``EFUSE_PROGRAM_CTRL.program_status``
-  (``efuse_interface_ctrl.rdl:133``, ``:96``: "1: Error")
-  (CHK-READ-FAILCLOSED-ERR, CHK-PROGRAM-FAILCLOSED);
+  (``efuse_interface_ctrl.rdl:133``, ``:96``: "1: Error") reads 1, and so does
+  the internal error output behind that field,
+  ``efuse_<read|program>_error_o``
+  (CHK-READ-FAILCLOSED-ERR, CHK-PROGRAM-FAILCLOSED). This is the detection half
+  of OCAH-HSR-SEP-011 (``doc/trm/meta/ocah_hsr_table.adoc:38``). The half that
+  says an error signal is propagated outside of OCAH is not graded:
+  ``hw/sys/sep/doc/port_table.adoc`` names no boundary signal for these two FSMs;
 * the interface completes with ``read_done`` / ``program_done`` 1
   (``hw/ip/efuse/doc/architecture.adoc:119-122``; CHK-READ-FAILCLOSED-DONE,
   CHK-PROGRAM-FAILCLOSED-DONE);
@@ -186,7 +191,7 @@ _PROGRAM_BITS_NEEDED = 1 + _ILLEGAL_STATE_COUNT
 
 @pyuvm.test()
 class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
-    """An injected illegal state sets the interface error; both FSMs stay in service."""
+    """An injected illegal state sets the interface status; both FSMs stay in service."""
 
     required_evidence = (
         "CHK-READ-ALIVE",
@@ -871,9 +876,6 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
             req_count = cocotb.start_soon(self._count_not_low(req_valid, req_stop))
             shim_count = cocotb.start_soon(self._count_not_low(shim_valid, req_stop))
         ctrl = await self._csr(SepAxiOp.READ, _READ_CTRL if in_flight else _PROGRAM_CTRL)
-        status = int(bool(ctrl & (_RD_STATUS if in_flight else _PG_STATUS)))
-        reg_done = int(bool(ctrl & (_RD_DONE if in_flight else _PG_DONE)))
-        reg_data = await self._csr(SepAxiOp.READ, _READ_DATA if in_flight else _PROGRAM_DATA)
 
         if in_flight:
             self.logger.info(
@@ -890,16 +892,16 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
                 self._sensed_control_word,
                 ctrl,
             )
+            settle_clks = await self._quiesce(which, "CHK-READ-FAILCLOSED-REQ")
+            req_stop.set()
+            req_cycles = req + await req_count
+            shim_cycles = shim + await shim_count
+            err, status, reg_done, reg_data = await self._settled_outcome(which)
             fields = f"state={state:#04x} leg={leg} err={err} read_status={status}"
             assert (err, status) == (1, 1), (
                 f"CHK-READ-FAILCLOSED-ERR FAIL: an illegal read state reported no error: {fields}"
             )
             self.logger.info("CHK-READ-FAILCLOSED-ERR PASS: %s", fields)
-            self._grade_recovery(tag, state, leg, done_before, reg_done, data_before, reg_data)
-            settle_clks = await self._quiesce(which, "CHK-READ-FAILCLOSED-REQ")
-            req_stop.set()
-            req_cycles = req + await req_count
-            shim_cycles = shim + await shim_count
             fields = (
                 f"state={state:#04x} leg={leg} if_req_cycles={req_cycles} "
                 f"shim_cmd_cycles={shim_cycles} settle_clks={settle_clks}"
@@ -909,6 +911,7 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
                 f"after the recovery with no new go: {fields}"
             )
             self.logger.info("CHK-READ-FAILCLOSED-REQ PASS: %s", fields)
+            self._grade_recovery(tag, state, leg, done_before, reg_done, data_before, reg_data)
         else:
             self.logger.info(
                 "INFO-PROGRAM-FAILCLOSED-STATUS state=%#04x leg=%d recovered=%#04x "
@@ -932,6 +935,7 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
             req_stop.set()
             req_cycles = await req_count
             shim_cycles = await shim_count
+            err, status, reg_done, reg_data = await self._settled_outcome(which)
             fields = (
                 f"state={state:#04x} leg={leg} if_req_cycles={req_cycles} "
                 f"shim_cmd_cycles={shim_cycles} settle_clks={settle_clks} "
@@ -943,6 +947,21 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
             )
             self.logger.info("CHK-PROGRAM-FAILCLOSED PASS: %s", fields)
             self._grade_recovery(tag, state, leg, done_before, reg_done, data_before, reg_data)
+
+    async def _settled_outcome(self, which: str) -> tuple[int, int, int, int]:
+        """Error output, status field, done field and read data register after ``_quiesce``.
+
+        No text states a recovery latency, so these are read once the interface has
+        settled. ``_quiesce`` changes none of them: it issues no go, and done holds until
+        the next accepted go (efuse_interface_ctrl.rdl:91, :127).
+        """
+        err = int(getattr(cocotb.top, f"efuse_{which}_error_o").value)
+        read = which == "read"
+        ctrl = await self._csr(SepAxiOp.READ, _READ_CTRL if read else _PROGRAM_CTRL)
+        data = await self._csr(SepAxiOp.READ, _READ_DATA if read else _PROGRAM_DATA)
+        status = int(bool(ctrl & (_RD_STATUS if read else _PG_STATUS)))
+        done = int(bool(ctrl & (_RD_DONE if read else _PG_DONE)))
+        return err, status, done, data
 
     def _grade_recovery(
         self,
@@ -956,9 +975,9 @@ class sep_efuse_illegal_state_fail_closed_test(sep_base_test):
     ) -> None:
         """The interface completes with done 1 and the recovery word in its data register.
 
-        ``done`` and ``data`` are frontdoor reads. ``done_before`` and ``data_before``
-        are the samples that CTRL-<tag>-FAILCLOSED-CLEAN requires to be 0 and another
-        word before the injection.
+        ``done`` and ``data`` are frontdoor reads after the interface settles.
+        ``done_before`` and ``data_before`` are the samples that
+        CTRL-<tag>-FAILCLOSED-CLEAN requires to be 0 and another word before the injection.
         """
         fields = f"state={state:#04x} leg={leg} done_before={done_before} done={done}"
         assert done == 1, (

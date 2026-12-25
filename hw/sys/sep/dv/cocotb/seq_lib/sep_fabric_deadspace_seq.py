@@ -834,9 +834,10 @@ class SepDeadspace:
         if beats > used:
             mon.release_expected_decerr(beats - used)
         words = [(seq.rdata >> (32 * i)) & 0xFFFF_FFFF for i in range(beats)]
-        # Single-beat the same four addresses. Beats 0-1 are inside the extent
-        # and must match; beats 2-3 are past it and are refused on their own, so
-        # the test holds a burst word there to the single-beat no-alias rule.
+        # Single-beat the same four addresses. Beats 0-1 can lie inside the
+        # extent and answer on their own; beats 2-3 are past it and are refused on
+        # their own, so the test holds a burst word there to the single-beat no-alias
+        # rule.
         singles = []
         for i in range(beats):
             past = start + 4 * i >= win.dead_lo

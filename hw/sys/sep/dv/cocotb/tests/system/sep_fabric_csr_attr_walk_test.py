@@ -33,7 +33,10 @@ Contract:
   too. The SRAM words have no RDL reset; each ID has its own word, and the two
   written values are non-zero and differ.
 * A write and a read on each of the same two IDs at the extension port window
-  each answer with their own ID (IHI 0022 Issue E, A5.2). The response code and
+  each answer with their own ID (IHI 0022 Issue E, A5.2), and each request
+  leaves on the extension port with its address: the ``sep_external`` target
+  sends every address of the external window above the eFuse shim window out of
+  SEP on that port (``hw/sys/sep/doc/fabric.adoc:172-175``). The response code and
   the read data are adopter-defined (``hw/sys/sep/doc/memory_map.adoc``, External
   Window Reference Model), so they are logged only.
 * A 4-byte write of bits 31:0 of ``SEP_LOCAL_BASE_ADDR`` stores each legal value
@@ -85,6 +88,8 @@ Checkers:
   CHK-CSRATTR-ID-ECHO at the first extension port word above the eFuse shim
                       window, the B and R handshakes on ``s_axi`` carry the first
                       ID and then the second ID, once each.
+                      CTRL-CSRATTR-EXT-REACH shows that the accesses reach the
+                      port.
   CHK-CSRATTR-BASE    for each legal base value of a walk, the write of
                       ``SEP_LOCAL_BASE_ADDR`` bits 31:0 answers OKAY and the
                       read of bits 31:0 returns the value on the RDL field
@@ -129,10 +134,13 @@ Controls (not counted):
   CTRL-CSRATTR-ATTR   the AW, W and AR handshakes on ``s_axi`` of the first write
                       and the first read of each CHK-CSRATTR-SINGLE pass carry
                       the LSU AxLEN, AxBURST, AxSIZE, AxLOCK, AxCACHE, AxREGION,
-                      AxQOS, AxPROT, AxUSER and WUSER.
+                      AxQOS, AxPROT, AxUSER and WUSER, and the drawn AxID.
   CTRL-CSRATTR-ID     per target, the B and R handshakes on ``s_axi`` carry each
                       of the two IDs once, so ID bits 2:0 are each 0 on one and 1
                       on the other.
+  CTRL-CSRATTR-EXT-REACH the AW and the AR handshakes on the extension port (tap
+                      PR-EXT) during the extension port accesses each carry the
+                      issued address twice, once per ID, and no other address.
   CTRL-CSRATTR-RST-HALF the AW handshake on ``s_axi`` of the 2-byte write
                       carries ``SW_RESET_N`` + 2, AxSIZE 1 and the LSU AxLEN,
                       AxBURST, AxLOCK, AxCACHE, AxREGION, AxQOS, AxPROT, AxID
@@ -140,7 +148,8 @@ Controls (not counted):
                       0b1100 in the 32-bit lane, and the AW handshakes of the
                       aligned writes follow it.
   CTRL-CSRATTR-INFLIGHT the AW and AR handshakes on ``s_axi`` of the issued pair
-                      both come before its first B or R handshake.
+                      both come before its first B or R handshake, one AW with
+                      the second ID and one AR with the first ID.
 
 The watchdog clock runs at 8 core clocks per period. Every access has a bounded
 completion wait. The walk restores the reset base before the next value, and
@@ -156,6 +165,7 @@ from env.sep_axi_agent import SepAxiOp
 from env.sep_axi_chan_mon import SepAxiChanMon
 from env.sep_decode_resp import expected_unbacked
 from env.sep_fabric_common import SEP_SOURCE_ID, lsu_attrs, lsu_kw
+from env.sep_fabric_tap import SepFabricTap
 from env.sep_seeded_rng import SepSeededRng
 from ocah_axi_vip import worst_resp
 from sep_base_test import sep_base_test
@@ -436,6 +446,7 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
             "len": 0,
             "burst": 1,
             "size": 2,
+            "id": axi_id,
         }
         if region is not None:
             exp["region"] = region
@@ -528,10 +539,14 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
     async def _id_echo(self) -> list[str]:
         """Per ID of ``id_pair``, a write and a read at ``EXT_WORD`` on that ID; the
         B and R beats on ``s_axi`` carry the ID, and the codes and data are logged.
+        Each access must show its address on the extension port (PR-EXT): a decode
+        error inside SEP would echo the same IDs.
 
         The response code is adopter-defined, so each access arms one DECERR credit
         on the ``s_axi`` monitor."""
         ids = self.plan.id_pair
+        ext = SepFabricTap("PR-EXT").start()
+        ext_mark = ext.mark()
         mark = self.mon_s.mark()
         rows = []
         for v, i in zip(self.plan.ext, ids):
@@ -544,15 +559,28 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
         await ClockCycles(cocotb.top.clk_i, 2)
         tag = f"seed={self.plan.seed} target=sep_external @0x{EXT_WORD:08x} ids={ids}"
         self.logger.info("INFO-CSRATTR-EXT-RESP: %s %s", tag, " ".join(rows))
+        fails: list[str] = []
+        port = {ch: ext.addrs(ext_mark, ch) for ch in ("aw", "ar")}
+        await ext.stop()
+        ctrl = tag + "".join(
+            f" ext_{ch}=[{', '.join('X' if a is None else f'0x{a:08x}' for a in port[ch])}]"
+            for ch in ("aw", "ar")
+        )
+        ctrl += f" expect=[{', '.join([f'0x{EXT_WORD:08x}'] * len(ids))}] each"
+        if all(port[ch] == [EXT_WORD] * len(ids) for ch in ("aw", "ar")):
+            self.logger.info("CTRL-CSRATTR-EXT-REACH seen: %s", ctrl)
+        else:
+            fails.append(f"CTRL-MISSING CSRATTR-EXT-REACH: {ctrl}")
+            self.logger.error(fails[-1])
         seen = {ch: [b.axi_id for b in self.mon_s.since(mark, ch)] for ch in ("b", "r")}
         line = f"{tag} b_ids={seen['b']} r_ids={seen['r']} expect={list(ids)} each"
         if all(seen[ch] == list(ids) for ch in ("b", "r")):
             self.logger.info("CHK-CSRATTR-ID-ECHO PASS: %s", line)
             self.n_checks += 1
-            return []
-        msg = f"CHK-CSRATTR-ID-ECHO FAIL: {line}"
-        self.logger.error(msg)
-        return [msg]
+        else:
+            fails.append(f"CHK-CSRATTR-ID-ECHO FAIL: {line}")
+            self.logger.error(fails[-1])
+        return fails
 
     async def _restore(self, name, addr, mask, reset) -> list[str]:
         bresp = await self._write(addr, reset, 0)
@@ -657,14 +685,15 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
         await ClockCycles(cocotb.top.clk_i, 2)
         fails: list[str] = []
         clk = {ch: [b.clk for b in self.mon_s.since(mark, ch)] for ch in ("aw", "ar", "b", "r")}
+        req_ids = {ch: [b.axi_id for b in self.mon_s.since(mark, ch)] for ch in ("aw", "ar")}
         resp_first = min(clk["b"] + clk["r"], default=None)
         ctrl = (
             f"seed={self.plan.seed} aw_clk={clk['aw']} ar_clk={clk['ar']} "
-            f"b_clk={clk['b']} r_clk={clk['r']}"
+            f"b_clk={clk['b']} r_clk={clk['r']} aw_id={req_ids['aw']} ar_id={req_ids['ar']} "
+            f"expect=[{wid}],[{rid}]"
         )
         if (
-            len(clk["aw"]) == 1
-            and len(clk["ar"]) == 1
+            req_ids == {"aw": [wid], "ar": [rid]}
             and resp_first is not None
             and max(clk["aw"][0], clk["ar"][0]) < resp_first
         ):

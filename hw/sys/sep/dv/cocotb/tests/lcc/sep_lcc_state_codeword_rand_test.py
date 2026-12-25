@@ -40,11 +40,14 @@ Requirements; ``doc/integrator/src/smu-sep.adoc``, ``dbg_disable_o`` polarity):
                     decoder input (``u_lc_state_dec.data_i`` shows exactly the pairs
                     of the epoch's mask broken, both rails at its bad value) equals
                     the number of epochs of the two walks (60).
-  CHK-SIGINT-PAIRS  in each epoch, on every clock, each demote pair
+  CHK-SIGINT-PAIRS  in each epoch, on every clock from the rise of the inject until it
+                    falls, each demote pair
                     (``lcc_demote_state_1_probe_o``, ``lcc_demote_state_2_probe_o``)
                     equals its own level read before the walk. Control of the demoted
                     walk: the pair of a demoted register differs from its level after
                     the cold reset and the pair of the other register does not.
+                    ``clocks_from_rise`` counts the compared clocks from the rise;
+                    an epoch that skips a clock before the error rises fails.
   CHK-DEMOTE-PAIR-LEVEL each demote pair is ``{~v, v}`` of the demotion flag v of its
                     register (key manager ``architecture.adoc``, OTP_DEMOTION_STATE,
                     which takes the flags directly): both pairs read 2'b10 before the
@@ -88,8 +91,10 @@ Requirements; ``doc/integrator/src/smu-sep.adoc``, ``dbg_disable_o`` polarity):
                     JTAG access outside the MMR space in a restricted state is blocked
                     with an SLVERR response), and each denied read returns 0xBADCAB1E
                     (``hw/sys/sep/doc/otp_fuse_controller.adoc:157-168``); the token word
-                    writes, the token word read, the go and the match read answer
-                    OKAY. Control: the epoch without the inject answers OKAY to the two
+                    writes, the token word reads, the go and the match read answer
+                    OKAY, and each of the eight token words reads back the word written.
+                    Control (``CTRL-JTAG-SIGINT-CONTROL``): the epoch without the
+                    inject answers OKAY to the two
                     reads and to a JTAG write of the control bit and of c1, and the
                     frontdoor shows both writes landed. A probe that stays 0 under the
                     inject fails the leaf with ``CHK-HOOK FAIL``.
@@ -359,6 +364,17 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
             first_bad=st["bad"] or "none",
         )
 
+    @staticmethod
+    def _pairs_diff(exp: tuple[int, int]) -> str | None:
+        """Both demote pairs when they differ from ``exp`` (``x`` for an X or Z), else None."""
+        pairs = tuple(
+            int(p.value) & 0x3 if p.value.is_resolvable else None
+            for p in (cocotb.top.lcc_demote_state_1_probe_o, cocotb.top.lcc_demote_state_2_probe_o)
+        )
+        if pairs == exp:
+            return None
+        return ",".join("x" if p is None else f"0b{p:02b}" for p in pairs)
+
     def _epoch_sample(self, st: dict) -> None:
         """One clock of an epoch: the error, FEAT_CTRL, the demote pairs, ``lc_state_o``
         and, from ``GATE_FIRST_CLK``, the gate ports."""
@@ -369,14 +385,9 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
         feat = int(v) if v.is_resolvable else None
         if st["bad"] is None and (sig != 1 or feat != 0):
             st["bad"] = f"clk{clk}:sigint={sig},feat={'x' if feat is None else hex(feat)}"
-        pairs = tuple(
-            int(p.value) & 0x3 if p.value.is_resolvable else None
-            for p in (cocotb.top.lcc_demote_state_1_probe_o, cocotb.top.lcc_demote_state_2_probe_o)
-        )
-        if st["pair_bad"] is None and pairs != st["exp_pairs"]:
-            st["pair_bad"] = f"clk{clk}:" + ",".join(
-                "x" if p is None else f"0b{p:02b}" for p in pairs
-            )
+        pairs = self._pairs_diff(st["exp_pairs"])
+        if st["pair_bad"] is None and pairs is not None:
+            st["pair_bad"] = f"clk{clk}:{pairs}"
         pv = cocotb.top.lc_state_probe_o.value
         st["port"] = int(pv) if pv.is_resolvable else None
         if st["port_bad"] is None and st["port"] != st["legal"]:
@@ -422,8 +433,14 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
         self._set_pin(dut, "lc_sigint_bad_value_i", value)
         self._set_pin(dut, "lc_sigint_inject_i", 1)
         applied, waited = None, None
+        rise_bad = None
+        rise_clocks = 0
         for k in range(SIGINT_BOUND + 1):
             await ReadOnly()
+            pairs = self._pairs_diff(walk["exp_pairs"])
+            rise_clocks += 1
+            if rise_bad is None and pairs is not None:
+                rise_bad = f"rise+{k}:{pairs}"
             if applied is None and self._dec_broken() == (mask, value):
                 applied = k
             if waited is None and self._port("lcc_sigint_err_probe_o") == 1:
@@ -436,7 +453,7 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
             "stop": False,
             "clocks": 0,
             "bad": None,
-            "pair_bad": None,
+            "pair_bad": rise_bad,
             "exp_pairs": walk["exp_pairs"],
             "legal": legal,
             "port": None,
@@ -501,9 +518,15 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
         )
         self.chk.ok(
             "SIGINT-PAIRS",
-            walk["pair_ctl_ok"] and st["clocks"] > 0 and st["pair_bad"] is None,
+            walk["pair_ctl_ok"]
+            and waited is not None
+            and rise_clocks > waited
+            and st["clocks"] > 0
+            and st["pair_bad"] is None,
             **cell,
             clocks=st["clocks"],
+            # The last clock of the wait loop is also the first one of ``clocks``.
+            clocks_from_rise=max(rise_clocks - 1, 0) + st["clocks"],
             exp=",".join(f"0b{p:02b}" for p in walk["exp_pairs"]),
             first_bad=st["pair_bad"] or "none",
             ctl=walk["pair_ctl"],
@@ -1026,18 +1049,20 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
             addr = TOKEN_ARRAY_ADDR[CH_SIP][k]
             resp, _ = await self._jtag(write=True, addr=addr, wdata=words[k])
             line("token_word", "wr", "allow", resp, True, addr=f"0x{addr:08x}", index=k)
-        first = TOKEN_ARRAY_ADDR[CH_SIP][order[0]]
-        resp, data = await self._jtag(write=False, addr=first)
-        line(
-            "token_word",
-            "rd",
-            "allow",
-            resp,
-            data == words[order[0]],
-            addr=f"0x{first:08x}",
-            data=f"0x{data:08x}",
-            exp_data=f"0x{words[order[0]]:08x}",
-        )
+        for k in order:
+            addr = TOKEN_ARRAY_ADDR[CH_SIP][k]
+            resp, rb = await self._jtag(write=False, addr=addr)
+            line(
+                "token_word",
+                "rd",
+                "allow",
+                resp,
+                rb == words[k],
+                addr=f"0x{addr:08x}",
+                index=k,
+                data=f"0x{rb:08x}",
+                exp_data=f"0x{words[k]:08x}",
+            )
         resp, _ = await self._jtag(write=True, addr=TOKEN_EOP_ADDR, wdata=GO_MASK[CH_SIP])
         line("eop", "wr", "allow", resp, True, addr=f"0x{TOKEN_EOP_ADDR:08x}")
         await ClockCycles(dut.clk_i, 4)
