@@ -199,15 +199,20 @@ CHK-CI-NARROW-TRNG: the same shapes in the TRNG window answer DECERR
 (``memory_map.adoc:91-93``: single-beat reads and writes with no TRNG fitted).
 The map cells state the answer to a 32-bit access only
 (``doc/trm/src/memory_map.adoc:72-73``), so INFO-CI-NARROW-DEAD logs the code of
-a narrow access to a DECERR word and the read lanes. OBS-CI-NARROW-DEAD logs the
-read data of the CSRNG and EDN miss page: the memory map gives 0xBADCAB1E and
-the DRBG lane adapter text gives zero (``hw/ip/drbg/doc/architecture.adoc:87``).
-CHK-CI-NARROW-DEAD-DATA: a narrow read past the ABR extent that answers SLVERR
-returns the addressed bytes of 0xBADCAB1E: the ABR wrapper "answers every access
-past it with SLVERR and read data 0xBADCAB1E itself, whatever its size or
-strobes" (``hw/sys/sep/doc/adams_bridge.adoc:87-88``). The drawn words can all
-lie in the Reserved row above the ABR page; then the leaf logs graded=0 and no
-PASS. In the TRNG window CHK-CI-NARROW-TRNG grades the code, and
+a narrow access to a DECERR word and the read lanes.
+CHK-CI-NARROW-DEAD-DATA: a narrow read past the ABR extent that answers SLVERR,
+or in the CSRNG or EDN miss page (offset 0x80 to the page end), returns the
+addressed bytes of 0xBADCAB1E. The ABR wrapper
+"answers every access past it with SLVERR and read data 0xBADCAB1E itself,
+whatever its size or strobes" (``hw/sys/sep/doc/adams_bridge.adoc:87-88``). The
+crypto interconnect passes CSRNG and EDN their 0x80 decoded bytes "and answers
+the rest of the page with SLVERR and read data 0xBADCAB1E"
+(``hw/sys/sep/doc/trng.adoc:246-248``), so these reads do not reach the DRBG lane
+adapter, whose rejected read returns zero
+(``hw/ip/drbg/doc/architecture.adoc:87``). All three CSRNG and all three EDN
+reads are graded on every seed. The drawn ABR words can all lie in the Reserved
+row above the ABR page; then the leaf logs graded=0 for ABR and no ABR PASS. In
+the TRNG window CHK-CI-NARROW-TRNG grades the code, and
 INFO-CI-NARROW-TRNG logs the read lanes, which no text states for a narrow
 access.
 CTRL-CI-NARROW-ISSUE: each of these requests, and each read of CHK-CI-NARROW-LIVE,
@@ -546,6 +551,8 @@ _CI_MISS_LEAD = 5
 # Windows past whose extent the narrow transfers go (crypto legs with a dead
 # span on their own leg).
 _CI_NARROW_DEAD = ("aes", "abr", "csrng", "edn", "entropy_src", "km_mailbox", "lifecycle")
+# Windows whose narrow read data past the extent is stated.
+_CI_NARROW_DATA = ("abr", "csrng", "edn")
 # Register that each window's directed byte write reaches when the decode drops
 # the upper offset bits: byte 0 holds a bit that a stored inverted byte changes.
 _CI_ALIAS_REG = {
@@ -1535,12 +1542,9 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                 lanes = "-" if cell_data is None else f"0x{cell_data:0{2 * r.req.nbytes}x}"
                 if win.adopter:
                     tag, note = "INFO-CI-NARROW-TRNG", "chk=CHK-CI-NARROW-TRNG for the code"
-                elif name in ("csrng", "edn") and r.req.op == "r":
-                    tag = "OBS-CI-NARROW-DEAD"
-                    note = "open spec question: read data 0 or 0xBADCAB1E in the miss page"
                 else:
                     tag, note = "INFO-CI-NARROW-DEAD", "chk=CHK-CI-NARROW-DEAD for the code"
-                    if name == "abr" and r.req.op == "r" and cell == RESP_SLVERR:
+                    if name in _CI_NARROW_DATA and r.req.op == "r" and cell == RESP_SLVERR:
                         note += ", chk=CHK-CI-NARROW-DEAD-DATA for the read data"
                 self.logger.info(
                     "%s LOG: %s; 32-bit map cell %s, read word lanes %s; %s",
@@ -1569,8 +1573,8 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
                 f", {armed}" if armed else "",
                 "; ".join(r.fmt() for r in results),
             )
-            if name == "abr":
-                self._ci_narrow_abr_data(results, cells)
+            if name in _CI_NARROW_DATA:
+                self._ci_narrow_data(name, results, cells)
         # Narrow reads of live registers and of the HMAC message FIFO window.
         # Every one must complete; the _CI_LIVE_GRADED blocks must answer OKAY.
         targets = [(n, cfg.windows[n].watch[0]) for n in _CI_LIVE]
@@ -1651,14 +1655,19 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
         axi_id = rng.randrange(CI_ID_SPACE)
         return CiReq("w", addr, 0, ~held & 0xFF, axi_id, want, None, win.name), text
 
-    def _ci_narrow_abr_data(self, results: list, cells: list) -> None:
-        """CHK-CI-NARROW-DEAD-DATA on the ABR reads whose word the wrapper answers."""
+    def _ci_narrow_data(self, name: str, results: list, cells: list) -> None:
+        """CHK-CI-NARROW-DEAD-DATA on the reads of window ``name`` with an SLVERR cell."""
         rows = [
             (r, want)
             for r, (cell, want) in zip(results, cells, strict=True)
             if r.req.op == "r" and cell == RESP_SLVERR
         ]
-        if not rows:
+        if name != "abr":
+            assert len(rows) == len(_CI_NARROW_SHAPES), (
+                f"CTRL-MISSING CI-NARROW-DEAD-DATA: {name} graded {len(rows)} read(s), "
+                f"expected {len(_CI_NARROW_SHAPES)}"
+            )
+        elif not rows:
             self.logger.info("INFO-CI-NARROW-DEAD: abr read data graded=0, no word in the ABR page")
             return
         text = [
@@ -1666,8 +1675,10 @@ class sep_fabric_deadspace_decode_test(sep_base_test):
             for r, want in rows
         ]
         fails = [t for t, (r, want) in zip(text, rows, strict=True) if r.data != want]
-        self._ci_raise("CHK-CI-NARROW-DEAD-DATA", fails, "abr narrow read(s) with wrong data")
-        self.logger.info("CHK-CI-NARROW-DEAD-DATA PASS: graded=%d %s", len(rows), "; ".join(text))
+        self._ci_raise("CHK-CI-NARROW-DEAD-DATA", fails, f"{name} narrow read(s) with wrong data")
+        self.logger.info(
+            "CHK-CI-NARROW-DEAD-DATA PASS: %s graded=%d %s", name, len(rows), "; ".join(text)
+        )
 
     async def _ci_wstrb(
         self, bus: SepCryptoIcBus, cfg: SepDeadspaceCfg, dead: SepDeadspace, snaps: dict

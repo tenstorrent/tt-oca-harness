@@ -36220,8 +36220,9 @@ module sep_fcov (
     // Class 0: an access the register description offers, OKAY. Class 1: a
     // shadow access that a field lock blocks, SLVERR
     // (otp_fuse_controller.adoc, Shadow Register and JTAG Access Control).
-    // Class 2: an access whose response no source states, any response: a
-    // shadow write to LC_STATE, a shadow write to a secure test mode
+    // Class 2: any response: a shadow write to LC_STATE (accepted and refused
+    // writes are not separated), and an access whose response no source
+    // states: a shadow write to a secure test mode
     // protection shadow while secure_tm_i is not 0, a shadow access whose
     // lock bit changed between its address handshake and its completion (a
     // read of that kind fills no bin), a write to an access-R register and a
