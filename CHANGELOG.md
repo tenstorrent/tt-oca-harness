@@ -1160,6 +1160,9 @@ RTL bugs fixed on `main` since v0.7.0, each with the pull request that fixed it.
   beat arrives after its address beat gets no response and stalls the requester
   (#4303). A FIFO push ignores the write strobes, so a byte or halfword write to
   `WRITE_DATA` pushes a full word (#4407).
+- ML-DSA signing counted hints in 8 bits, so a candidate with 256 or more
+  hints could pass the check against ω (75) and be released instead of
+  rejected. Honest signing stays far below 256; corrupted hint inputs need not.
 
 ## [0.7.0] - 2026-12-01 (Beta)
 

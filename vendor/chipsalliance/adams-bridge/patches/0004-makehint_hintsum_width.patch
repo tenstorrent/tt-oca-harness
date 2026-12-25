@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+# hintsum is wide enough for every hint bit of all MLDSA_K polynomials, so the check against
+# OMEGA sees the true count instead of the count modulo 256. Each per-polynomial count byte
+# written to the signature stays 8 bits.
+
+diff --git a/src/makehint/rtl/makehint.sv b/src/makehint/rtl/makehint.sv
+index bf414d9..12e1c5b 100644
+--- a/src/makehint/rtl/makehint.sv
++++ b/src/makehint/rtl/makehint.sv
+@@ -101,7 +101,7 @@ module makehint
+     logic arc_MH_WAIT_MH_FLUSH;
+ 
+     //Hint sum
+-    logic [7:0] hintsum;
++    logic [$clog2(MLDSA_K*MLDSA_N+1)-1:0] hintsum;
+     logic busy_reg;
+     logic latch_hintsum_addr;
+ 
+@@ -195,7 +195,7 @@ module makehint
+         else if (zeroize | makehint_done)
+             max_index_buffer <= '0;
+         else if (poly_done)
+-            max_index_buffer <= {hintsum, max_index_buffer[MLDSA_K-1:1]};
++            max_index_buffer <= {hintsum[7:0], max_index_buffer[MLDSA_K-1:1]};
+     end
+     assign max_index_buffer_data = max_index_buffer_rd_lo ? {max_index_buffer[0], 24'h0} : 
+                                    max_index_buffer_rd_mid ? max_index_buffer[4:1] :
