@@ -3,7 +3,7 @@
 #
 # Application-interface tie of the SEP KMAC (../../props/sep_kmac_app_tie_props.sv). Top
 # kmac_wrapper, which has no parameter and instantiates the OpenTitan KMAC at its defaults with
-# app_i tied to '0 (hw/sys/sep/rtl/kmac_wrapper.sv:187-212); the tie is the RTL literal, not an
+# app_i tied to '0 (hw/sys/sep/rtl/kmac_wrapper.sv:188-213); the tie is the RTL literal, not an
 # assumption. Every top input is free: both AXI-Lite requests, the wipe pulse, the EDN response
 # and the alert receivers. The top outputs are turned into internal nets after flatten, so the
 # model keeps only the cone of the bound properties. Only assumption: rst_ni low in the first
