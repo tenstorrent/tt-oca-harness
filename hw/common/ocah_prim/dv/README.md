@@ -133,7 +133,7 @@ AXI to AXI-Lite Converter Bench
   `prim_axi_to_axil_dw` selects the converter; `axi_rtl` and
   `common_cells_rtl` bring its closure.
 * `tb/prim_axi_to_axil_dw_tb_top.sv` — one 64-bit to 32-bit converter. The
-  write channels of both ports are driven from cocotb.
+  write channels of both ports are driven from cocotb, `s_bready` included.
 * `cocotb/tests/axi_to_axil_dw_bresp_test.py` — the write response tests.
 * `testlists/prim_axi_to_axil_dw.toml` — the testlist.
 
@@ -142,11 +142,20 @@ python3 tools/dv/run_dv.py --dut prim_axi_to_axil_dw --items all --tool verilato
 ```
 
 `axi_to_axil_dw_bresp_test` checks that a write is answered with the errors of
-its own narrow writes and no others:
+its own narrow writes and no others. In every test a response must hold until its
+handshake, and no further response may follow in the 32 cycles after the last
+expected one:
 
 * `error_stays_with_its_write` — SLVERR for one write and OKAY for the next
   return while a third write still waits for its data. Only the first is
   answered SLVERR.
+* `stalled_response_does_not_change` — the same writes, but each response waits
+  10 cycles for `s_bready`. The third write gets its data while the response of
+  the second one waits, and that response must stay OKAY.
 * `split_burst_keeps_its_error` — a 200-beat burst of 64-bit data leaves the
   width converter as two bursts, with an error in the first. The burst is
   answered SLVERR and the write after it OKAY.
+* `split_burst_merges_its_errors` — the same burst with an error in the second
+  part only, and with SLVERR and DECERR in the two parts in both orders. The
+  answer is the one `axi_pkg::resp_precedence` gives: DECERR before SLVERR before
+  OKAY.

@@ -5,8 +5,8 @@
 //
 // One 64-bit AXI to 32-bit AXI-Lite converter with room for eight writes. The write channels of
 // the AXI port (s_*) and of the AXI-Lite port (m_*) are driven from cocotb, which so decides when
-// each narrow write is accepted and answered. Every AW is an INCR burst marked modifiable, B is
-// always accepted on the AXI port, and the read channels are idle.
+// each narrow write is accepted and answered and when a response is taken. Every AW is an INCR
+// burst marked modifiable, and the read channels are idle.
 
 `timescale 1ns / 1ps
 
@@ -30,6 +30,7 @@ module prim_axi_to_axil_dw_tb_top (
   output wire        s_bvalid,
   output wire [3:0]  s_bid,
   output wire [1:0]  s_bresp,
+  input  wire        s_bready,
 
   output wire        m_awvalid,
   output wire [31:0] m_awaddr,
@@ -68,7 +69,7 @@ module prim_axi_to_axil_dw_tb_top (
     slv_req.w.strb   = '1;
     slv_req.w.last   = s_wlast;
     slv_req.w_valid  = s_wvalid;
-    slv_req.b_ready  = 1'b1;
+    slv_req.b_ready  = s_bready;
 
     mst_resp          = '0;
     mst_resp.aw_ready = m_awready;
