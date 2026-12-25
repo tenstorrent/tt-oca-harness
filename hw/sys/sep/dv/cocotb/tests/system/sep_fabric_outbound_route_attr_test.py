@@ -183,7 +183,7 @@ OKAY, each with a seeded response user and its complement and seeded read data.
                     changes either code on the outbound path). CTRL-OUT-RESP-REACH: each access leaves on
                     PR-OUT once.
   CHK-OUT-RESP-DATA each OKAY read returns the responder's read data.
-  OBS-OUT-RESP-USER the BUSER or RUSER the initiator sees against the one the
+  INFO-OUT-RESP-USER the BUSER or RUSER the initiator sees against the one the
                     responder gave: no document states the response user of
                     the outbound path.
 
@@ -990,7 +990,7 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
                 "CHK-OUT-RESP-CODE OK: %s initiator_resp=%s%s", tag, _rname(seq.resp_code), data_txt
             )
             self.logger.info(
-                "OBS-OUT-RESP-USER: %s responder_user=0x%03x initiator_%suser=%s",
+                "INFO-OUT-RESP-USER: %s responder_user=0x%03x initiator_%suser=%s",
                 tag,
                 u,
                 d.lower() if write else "r",

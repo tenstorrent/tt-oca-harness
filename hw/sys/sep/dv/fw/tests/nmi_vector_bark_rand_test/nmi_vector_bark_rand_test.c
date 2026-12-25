@@ -29,7 +29,7 @@
 // CHK-NMI-NOPIC (the bark moves no bit of
 // any of the eight meip words, source 13 (WDT alert) included; only the entropy
 // pool low and fill stall sources, which move on their own, are masked and
-// print on OBS-NMI-PIC-MOVING; the pending source delivers once after its gate
+// print on INFO-NMI-PIC-MOVING; the pending source delivers once after its gate
 // opens); CHK-NMI-IN-EXT (a bark fired
 // while the external handler of the pending source waits enters the locked
 // trampoline copy once, inside that handler; the return path is not graded);
@@ -583,7 +583,7 @@ static void meip_snap(uint32_t *out) {
 // (P_MOVE). Source 13 is graded: the WDT bark goes to the NMI pin, not to
 // that source (hw/sys/sep/doc/interrupts.adoc:97-99). diff_words has bit w
 // set when word w differs. Each word with masked bits prints them before and
-// after on OBS-NMI-PIC-MOVING.
+// after on INFO-NMI-PIC-MOVING.
 static void nopic_line(const char *cs, const uint32_t *before, int bark_ok, uint32_t delivery,
                        int deliver_ok, int extra_ok) {
     uint32_t diff = 0u;
@@ -593,7 +593,7 @@ static void nopic_line(const char *cs, const uint32_t *before, int bark_ok, uint
             diff |= 1u << w;
         }
         if (moving != 0u) {
-            rec_obs("NMI-PIC-MOVING");
+            rec_info("NMI-PIC-MOVING");
             rec_str("case", cs);
             rec_num("word", w);
             rec_hex("mask", moving);

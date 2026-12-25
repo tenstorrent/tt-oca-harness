@@ -46,7 +46,9 @@ DECERR); ``hw/ip/key_manager/doc/index.adoc:63`` and
 Stimulus. All accesses go out on the CPU-LSU master (``s_axi``). Leg A walks a
 drawn partition of the six engine domains (at least one step with two or more
 domains) in a drawn order, with one write per step or one write per domain at
-a drawn spacing, drawn reserved bits and a drawn write shape, after a
+a drawn spacing, drawn reserved bits and a drawn write shape. When no step
+writes three or more domains with TRNG among them one at a time, one more
+such step follows (TRNG and two drawn engines). The walk comes after a
 reserved-only leg that writes bits 63:7 in the 64-bit, high-half and low-half
 shapes. A subset write uses the 64-bit lane or the low half, because a
 high-half write carries no field bit. Leg B releases the Key Manager with the boot write of the open Key
@@ -97,7 +99,9 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
   CHK-SUBSET        each leg A step with two or more domains: the domains of S
                     read their RDL default after the release, every other
                     probe and unrelated register keeps its armed value.
-                    Single-domain steps log ``CTRL-SUBSET``.
+                    Single-domain steps log ``CTRL-SUBSET``. The leaf fails
+                    without ``CTRL-SUBSET-SPACED``: a step of one write per
+                    domain over three or more domains with TRNG.
   CHK-SUBSET-COVER  the partition drops every one of the six taps at least once.
   CHK-SWRST-RSVD    after each write with bits 63:7 set a response arrives and
                     the 64-bit readback answers OKAY with bits 6:0 equal to the
@@ -117,9 +121,13 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     halfword store of all ones to bits 31:16, which strobes no
                     byte of bits 6:0, leaves them unchanged too (one more
                     CHK-SWRST-HOLD line, store=half); its response is logged
-                    (OBS-SWRST-HALF).
+                    (INFO-SWRST-HALF).
                     Both bits 63:32 stores log ``CTRL-SWRST-FILL``: on the s_axi
-                    pins, one W beat with WSTRB 0xF0 and the fill on bits 6:0.
+                    pins, one W beat with WSTRB 0xF0, the fill on bits 6:0 and
+                    the store data on bits 63:32. The other stores with
+                    reserved bits and the halfword store log
+                    ``CTRL-SWRST-PINS``: their AW address and size, W beats,
+                    strobes and strobed data.
   CHK-SWRST-WORD    after the RDL reset value is written back, a 4-byte
                     LSU-shaped read of ``SW_RESET_N`` (AxCACHE 0, AxPROT 0b001,
                     AxLEN 0) answers OKAY with bits 6:0 equal to the written
@@ -134,11 +142,14 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     "Transaction Ordering").
   CHK-SWRST-PIPE-WR pipelined leg: every write answers one OKAY B with the ID of
                     its AW, and a 64-bit read after each phase returns the
-                    fields of the last write. The writes of a phase toggle the
-                    Key Manager field, so the last write differs from the held
-                    value and from the write before it; a write of the held
-                    value then answers OKAY and reads back before the next
-                    phase. Phase 1 holds RREADY low while twelve
+                    fields of the last write. Only the last write of a phase
+                    changes the Key Manager field; every write before it
+                    carries the held value, so a DUT that loses the last write
+                    or holds an earlier one fails. The readback cannot show
+                    the loss of a write before the last. The writes of one
+                    phase share one AWID, so they land in order (IHI 0022E A6,
+                    "Transaction Ordering"). A write of the held value then
+                    answers OKAY and reads back before the next phase. Phase 1 holds RREADY low while twelve
                     8-byte reads and then four 4-byte writes go out; phase 2
                     holds BREADY low while twelve writes go out; phase 3 holds
                     BREADY low while twelve writes and then eight reads go
@@ -146,9 +157,9 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     held response channel stalled with a response valid and
                     the request channel named in the line waited with VALID
                     high and READY low on ``s_axi``.
-                    ``+sep_neg_swrst_pipe=wr`` repeats the next-to-last value
-                    in the last write of phase 2 (CHK-SWRST-PIPE-WR fails on the
-                    readback); ``+sep_neg_swrst_pipe=rd`` makes one phase-3
+                    ``+sep_neg_swrst_pipe=wr`` gives the last write of phase 2
+                    the held value, as a DUT that loses it would leave
+                    (CHK-SWRST-PIPE-WR fails on the readback); ``+sep_neg_swrst_pipe=rd`` makes one phase-3
                     read a 4-byte read of bits 63:32, which hold no field
                     (CHK-SWRST-PIPE-RD fails).
   CHK-SWRST-SCOPE   ``ip_rst_n[6:1]`` are stable on every cycle of the
@@ -166,9 +177,10 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
   CHK-ISO-WR-SLVERR HMAC, TRNG: every write of the isolated window completes
                     SLVERR while ``ip_rst_n[D]`` is still low; a window
                     without a write fails.
-  CHK-ISO-REL       the ``ip_rst_n[D]`` rise and the isolate-complete fall of
-                    D both follow the release write of D, inside the wait
-                    bound. The first read of D's probe, issued when the
+  CHK-ISO-REL       the ``ip_rst_n[D]`` rise and the fall of every
+                    isolate-complete bit of D, counted from the first rise of
+                    that bit in the pass, follow the release write of D,
+                    inside the wait bound. The first read of D's probe, issued when the
                     release write's response returns with no wait on the
                     taps, answers OKAY with its RDL default, and so does
                     the read after the release. No order or cycle bound
@@ -181,8 +193,8 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     the same way.
   CHK-ISO-PAIR      in each pair pass each victim's tap falls at or after the
                     cycle its host isolate-complete bits are high,
-                    and its tap rises and its isolate-complete bits fall only
-                    after its own write of 1. The first read of each
+                    and its tap rises and each of its isolate-complete bits
+                    falls only after its own write of 1. The first read of each
                     victim's probe after its release write's response
                     answers OKAY with its RDL default. In both pair passes
                     the second release write waits until the first victim's
@@ -277,7 +289,7 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     17 bits of ``KM_UNMAPPED_ALIAS`` select KMCSR ``VERSION``,
                     so a crossbar that drops the high bits answers OKAY there.
                     The loaded words are logged only
-                    (``OBS-KM-UNMAPPED-RDATA``). Control
+                    (``INFO-KM-UNMAPPED-RDATA``). Control
                     ``CTRL-KM-UNMAPPED-REACH``: the list completes with five
                     results, both addresses are outside every Key Manager CPU
                     map row, the low bits of ``KM_UNMAPPED_ALIAS`` fall in the
@@ -291,7 +303,7 @@ Environment choices (logged): the TRNG RREADY hold after the request
 and isolation are released together and states no order or cycle bound between
 the two edges, so CHK-ISO-REL and
 CHK-ISO-PAIR grade no bound on the skew and each sample logs its signed skew as
-``OBS-ISO-REL-SKEW``.
+``INFO-ISO-REL-SKEW``.
 
 Run mode: no_cpu (``lsu_stub_all_live``), ``+skip_fuse_sense``, with the Key
 Manager ROM image the open Key Manager tests stage (``km_rom``,
@@ -302,6 +314,7 @@ and adds ``+sep_swiso_km_key_beat``, which runs leg C.
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -519,13 +532,18 @@ AR_SHAPE_FIELDS = ("addr", "len", "size", "prot", "cache")
 REL_SETTLE = 6  # clocks after the last release edge before a pass is graded
 
 
-def _released_after(aw, rise, afall) -> bool:
-    """The ip_rst_n rise and the isolate-complete fall both follow the release write.
+def _released_after(aw, rise, falls: dict[str, int | None]) -> bool:
+    """The ip_rst_n rise and every isolate-complete fall follow the release write.
 
     reset_controller.adoc: firmware writes 1 and reset and isolation are released
     together. No order or cycle bound between the two edges is graded.
     """
-    return None not in (aw, rise, afall) and rise > aw and afall > aw
+    clks = [rise, *falls.values()]
+    return bool(falls) and None not in (aw, *clks) and min(clks) > aw
+
+
+def _fall_txt(falls: dict[str, int | None]) -> str:
+    return ",".join(f"{name}@{clk}" for name, clk in falls.items())
 
 
 TAP_BOUND = 4_000
@@ -585,6 +603,15 @@ class StepDraw:
     shapes: list[str] = field(default_factory=list)  # per write: "w64" or "lo32"
     rsvd: list[int] = field(default_factory=list)  # per write: reserved bits
 
+    @property
+    def spaced_trng(self) -> bool:
+        """One write per domain over three or more domains, TRNG among them."""
+        return self.style == "per" and len(self.doms) >= 3 and "trng" in self.doms
+
+    @property
+    def gap(self) -> str:
+        return str(self.spacing) if self.style == "per" else "n/a"
+
 
 @dataclass
 class PassDraw:
@@ -629,6 +656,10 @@ class Plan:
         multi = [st for st in self.steps if len(st.doms) >= 2]
         if not any(st.style == "one" for st in multi):
             multi[0].style = "one"
+        if not any(st.spaced_trng for st in self.steps):
+            doms = ["trng", *rng.sample([d for d in DOMS if d != "trng"], 2)]
+            rng.shuffle(doms)
+            self.steps.append(StepDraw(len(parts), tuple(doms), "per", rng.randrange(0, 9)))
         for st in self.steps:
             n_writes = 2 * (1 if st.style == "one" else len(st.doms))
             for _ in range(n_writes):
@@ -637,7 +668,7 @@ class Plan:
                 st.rsvd.append(_rsvd_w64(rng) if shape == "w64" else _rsvd_w32(rng))
             self.lines.append(
                 f"DRAW legA step={st.idx} S={','.join(st.doms)} style={st.style} "
-                f"spacing={st.spacing} shapes={','.join(st.shapes)} "
+                f"spacing={st.gap} shapes={','.join(st.shapes)} "
                 f"rsvd={','.join(hex(r) for r in st.rsvd)}"
             )
         self.rsvd_leg = {"w64": _rsvd_w64(rng), "hi32": 0, "lo32": _rsvd_w32(rng)}
@@ -702,7 +733,9 @@ class Plan:
         probe = PROBES_B[d][0]
         writes = []
         for s in (4, rng.choice(SIZES)):
-            val = other_value(rng, probe.mask, (probe.reset,))
+            # A shadowed register takes a value only from two equal writes.
+            if not (writes and probe.shadowed):
+                val = other_value(rng, probe.mask, (probe.reset,))
             addr = probe.addr & ~(s - 1)
             lane = (probe.addr - addr) * 8
             writes.append((s, addr, (val << lane) & ((1 << (8 * s)) - 1)))
@@ -985,8 +1018,17 @@ class PassView:
     def req_fall(self, mask: int, after: int) -> int | None:
         return self._first_fall(self.taps.iso_req, mask, after)
 
-    def ack_fall(self, mask: int, after: int) -> int | None:
-        return self._first_fall(self.taps.iso_ack, mask, after)
+    def ack_falls(self, mask: int, after: int) -> dict[str, int | None]:
+        """Per bit of ``mask``, the first isolate-complete fall after that bit's own
+        first rise after ``after`` (None if the bit never rose or never fell)."""
+        w = self.taps.iso_ack
+        out: dict[str, int | None] = {}
+        for x in self._bits(mask):
+            name = iso_name(x)
+            up = next((c for c in w.rise_clks_since(self.m[w.name], name) if c > after), None)
+            down = w.fall_clks_since(self.m[w.name], name) if up is not None else []
+            out[name] = next((c for c in down if c > up), None)
+        return out
 
     def req_rose(self) -> int:
         """Bits of the isolate request vector that rose after the mark."""
@@ -999,6 +1041,12 @@ class PassView:
         w = self.taps.ip_rst[i]
         f = w.fall_clks_since(self.m[f"ip_rst_{i}"])
         return f[0] if f else None
+
+    def ip_edge(self, i: int, level: int) -> int | None:
+        """Clock of the first ``ip_rst_n[i]`` edge to ``level`` after the mark."""
+        w, m = self.taps.ip_rst[i], self.m[f"ip_rst_{i}"]
+        c = w.rise_clks_since(m) if level else w.fall_clks_since(m)
+        return c[0] if c else None
 
     def ip_rise_after(self, i: int, c: int) -> int | None:
         w = self.taps.ip_rst[i]
@@ -1147,14 +1195,56 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                     )
                 )
 
-    async def _watch_ar(self, out: list) -> None:
-        """Record addr, len, size, prot and cache of every s_axi AR handshake."""
+    @contextlib.asynccontextmanager
+    async def _store_pins(
+        self, what: str, stores: list[tuple[int, int, int]], ctl: str = "CTRL-SWRST-PINS"
+    ):
+        """Control ``ctl``: the ``(addr, size, data)`` stores issued in the block are the
+        only writes on the s_axi pins, in order, each as one beat with its own address,
+        size, strobes and data."""
+        beats: list = []
+        aws: list = []
+        watch = [
+            cocotb.start_soon(self._watch_w_beats(beats)),
+            cocotb.start_soon(self._watch_ax("aw", aws)),
+        ]
+        try:
+            yield
+        finally:
+            for t in watch:
+                t.kill()
+        aw_got = [(a["addr"], 1 << a["size"], a["len"]) for a in aws]
+        aw_want = [(addr, size, 0) for addr, size, _ in stores]
+        want, got = [], []
+        for addr, size, data in stores:
+            lane = addr & 7
+            want.append((((1 << size) - 1) << lane, data << (8 * lane)))
+        for strb, _, data in beats:
+            mask = sum(0xFF << (8 * i) for i in range(8) if (strb >> i) & 1)
+            got.append((strb, data & mask))
+        self._ctl(
+            ctl,
+            got == want and aw_got == aw_want,
+            f"{what} aw(addr,bytes,len)=["
+            + ", ".join(f"(0x{a:08x}, {s}, {n})" for a, s, n in aw_got)
+            + f"] aw_ok={int(aw_got == aw_want)} beats(wstrb,strobed_wdata)=["
+            + ", ".join(f"(0x{s:02x}, 0x{d:x})" for s, d in got)
+            + "] issued=["
+            + ", ".join(f"(0x{s:02x}, 0x{d:x})" for s, d in want)
+            + "]",
+        )
+
+    async def _watch_ax(self, ch: str, out: list) -> None:
+        """Record addr, len, size, prot and cache of every s_axi ``ch`` (ar, aw) handshake."""
         dut = cocotb.top
         while True:
             await RisingEdge(dut.clk_i)
             await ReadOnly()
-            if dut.s_axi_arvalid.value == 1 and dut.s_axi_arready.value == 1:
-                out.append({f: self.rd(getattr(dut, f"s_axi_ar{f}")) for f in AR_SHAPE_FIELDS})
+            if (
+                getattr(dut, f"s_axi_{ch}valid").value == 1
+                and getattr(dut, f"s_axi_{ch}ready").value == 1
+            ):
+                out.append({f: self.rd(getattr(dut, f"s_axi_{ch}{f}")) for f in AR_SHAPE_FIELDS})
 
     async def _hi32_store(self, acc, data: int, fields: int, leg: str) -> SepAxiAccessSeq:
         """A 4-byte store of ``data`` to bits 63:32 of SW_RESET_N with the complement
@@ -1175,13 +1265,13 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         finally:
             watch.kill()
             lane_fill.restore()
-        ok = len(beats) == 1 and beats[0][0] == HI32_WSTRB and beats[0][1] == fill
+        ok = len(beats) == 1 and beats[0][:2] == (HI32_WSTRB, fill) and beats[0][2] >> 32 == data
         self._ctl(
             "CTRL-SWRST-FILL",
             ok,
             f"leg={leg} fields=0b{fields:07b} fill=0b{fill:07b} "
             f"beats=[{', '.join(f'(0x{b:02x}, 0x{d:x})' for b, _, d in beats)}] expected one beat "
-            f"WSTRB=0x{HI32_WSTRB:02x} with bits 6:0 = fill",
+            f"WSTRB=0x{HI32_WSTRB:02x} with bits 6:0 = fill and bits 63:32 = 0x{data:x}",
         )
         return seq
 
@@ -1193,7 +1283,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         64-bit read-back shows the same fields. A halfword store to bits 31:16
         strobes no byte of bits 6:0 either, so the read-back after it shows the
         same fields (CHK-SWRST-HOLD, store=half); its response, which no
-        document states, is logged (OBS-SWRST-HALF; CTRL-SWRST-HALF: it answers
+        document states, is logged (INFO-SWRST-HALF; CTRL-SWRST-HALF: it answers
         in the bounded wait). The leg writes the RDL reset value back and reads
         it with a 4-byte LSU-shaped read (CHK-SWRST-WORD).
         """
@@ -1210,12 +1300,13 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             f"readback_resp={RESP_NAME.get(rd.resp_code, rd.resp_code)} "
             f"readback_fields=0b{fields:07b}",
         )
-        half = await self._lsu_acc(SepAxiOp.WRITE, SW + 2, 2, 0xFFFF)
+        async with self._store_pins("hold store=half", [(SW + 2, 2, 0xFFFF)]):
+            half = await self._lsu_acc(SepAxiOp.WRITE, SW + 2, 2, 0xFFFF)
         self.logger.info("CTRL-SWRST-HALF LOG: halfword store at 0x%08x answered", SW + 2)
         rd = await self._lsu_acc(SepAxiOp.READ, SW, 8)
         self.logger.info(
-            "OBS-SWRST-HALF LOG: addr=0x%08x size=2 data=0xffff resp=%s readback_resp=%s "
-            "readback=0x%016x held_fields=0b%s",
+            "INFO-SWRST-HALF LOG: addr=0x%08x size=2 data=0xffff resp=%s readback_resp=%s "
+            "readback=0x%016x held_fields=0b%s chk=CHK-SWRST-HOLD",
             SW + 2,
             RESP_NAME.get(half.resp_code, half.resp_code),
             RESP_NAME.get(rd.resp_code, rd.resp_code),
@@ -1233,7 +1324,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         await self._lsu_acc(SepAxiOp.WRITE, SW, 4, SW_DEFAULT)
         self.sw = SW_DEFAULT & SW_FIELDS
         ar: list = []
-        watch = cocotb.start_soon(self._watch_ar(ar))
+        watch = cocotb.start_soon(self._watch_ax("ar", ar))
         try:
             rd = await self._lsu_acc(SepAxiOp.READ, SW, 4)
         finally:
@@ -1263,19 +1354,17 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         )
 
     def _pipe_vals(self, n: int) -> list[int]:
-        """Writes of one group: the Key Manager field alternates and the last write sets it
-        opposite to the held value, so the last write differs from the value before the
-        phase and from the write before it."""
-        return [self.sw ^ (KM_BIT if (n - 1 - i) % 2 == 0 else 0) for i in range(n)]
+        """Writes of one group: the held value, then one write that inverts the Key Manager
+        field, so only the last write of the group leaves the graded value."""
+        return [self.sw] * (n - 1) + [self.sw ^ KM_BIT]
 
     def _pipe_group(self, phase: str, kind: str, n: int, neg: str | None) -> list[PipeAccess]:
         if kind == "w":
             vals = self._pipe_vals(n)
             if neg == "wr" and phase == "P2":
                 vals[-1] = vals[-2]
-            return [
-                PipeAccess(SW, i % PIPE_IDS, 2, v.to_bytes(4, "little")) for i, v in enumerate(vals)
-            ]
+            awid = int(phase[1:])
+            return [PipeAccess(SW, awid, 2, v.to_bytes(4, "little")) for v in vals]
         accs = [PipeAccess(SW, i % PIPE_IDS, 3, nbytes=8) for i in range(n)]
         if neg == "rd" and phase == "P3":
             accs[n // 2] = PipeAccess(SW + 4, accs[n // 2].axi_id, 2, nbytes=4)
@@ -1286,9 +1375,10 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
 
         Golden: sep_reset_ctrl.rdl:10-27 (fields 6:0, sw=rw) and
         reset_controller.adoc:94-110; one response per request with the ID of
-        the request (IHI 0022E A3.2.1, A5.3). The writes of a phase toggle the
-        Key Manager field (``_pipe_vals``); the readback after the phase equals
-        the last write, and a write of the held value then restores it before
+        the request (IHI 0022E A3.2.1, A5.3). The writes of a phase share one
+        AWID, so they land in order (IHI 0022E A6, "Transaction Ordering"), and
+        only the last one changes a field (``_pipe_vals``); the readback after
+        the phase equals the last write, and a write of the held value then restores it before
         the next phase. AXI orders no read against a write on the other
         channel (IHI 0022E A6, "Transaction Ordering"), so a read of a phase
         with writes may return the held value or any value written in that
@@ -1421,20 +1511,25 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
     def _ip(self, i: int) -> int:
         return self.rd_known(getattr(cocotb.top, IP_RST_PORTS[i]))
 
-    def _obs_skew(self, dom: str, name: str, rise, afall) -> None:
+    def _obs_skew(self, dom: str, name: str, rise, falls: dict[str, int | None]) -> None:
         """Signed release skew of one CHK-ISO-REL or CHK-ISO-PAIR sample.
 
         The specification says reset and isolation are released together and
         states neither the sign nor the bound of the skew.
         """
-        skew = afall - rise if afall is not None and rise is not None else "na"
+        clks = list(falls.values())
+        known = bool(clks) and None not in (rise, *clks)
+        first, last = (min(clks), max(clks)) if known else ("na", "na")
         self.logger.info(
-            "OBS-ISO-REL-SKEW: dom=%s pass=%s rst_rise=%s ack_fall=%s ack_fall-rst_rise=%s",
+            "INFO-ISO-REL-SKEW: dom=%s pass=%s rst_rise=%s ack_fall_first=%s ack_fall_last=%s "
+            "ack_fall_last-rst_rise=%s chk=%s",
             dom,
             name,
             rise,
-            afall,
-            skew,
+            first,
+            last,
+            last - rise if known else "na",
+            "CHK-ISO-REL" if name == dom else "CHK-ISO-PAIR",
         )
 
     async def _wait_ip(self, i: int, level: int, what: str) -> None:
@@ -1534,6 +1629,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         await self._gate(True)
         scope = await self._rsvd_leg()
         falls: dict[str, int] = {d: 0 for d in DOMS}
+        self.spaced: list[str] = []
         for st in self.plan.steps:
             if len(st.doms) == 1:
                 await self._gate(False)
@@ -1561,6 +1657,12 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                 )
                 scope = None
             await self._gate(True)
+        self._ctl(
+            "CTRL-SUBSET-SPACED",
+            len(self.spaced) >= 2,
+            "one write per domain over three or more domains with TRNG, asserted and released: "
+            + "; ".join(self.spaced),
+        )
         self._chk(
             "CHK-SUBSET-COVER",
             all(falls[d] >= 1 for d in DOMS),
@@ -1577,13 +1679,17 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         for shape in ("w64", "hi32", "lo32"):
             rs = self.plan.rsvd_leg[shape]
             if shape == "w64":
-                seq = await self._acc(SepAxiOp.WRITE, SW, 8, (rs << RSVD_LSB) | fields)
+                word = (rs << RSVD_LSB) | fields
+                async with self._store_pins("rsvd shape=w64", [(SW, 8, word)]):
+                    seq = await self._acc(SepAxiOp.WRITE, SW, 8, word)
                 hi = rs
             elif shape == "hi32":
                 seq = await self._hi32_store(self._acc, rs, fields, "rsvd")
                 hi = rs << RSVD_W32
             else:
-                seq = await self._acc(SepAxiOp.WRITE, SW, 4, (rs << RSVD_LSB) | fields)
+                word = (rs << RSVD_LSB) | fields
+                async with self._store_pins("rsvd shape=lo32", [(SW, 4, word)]):
+                    seq = await self._acc(SepAxiOp.WRITE, SW, 4, word)
                 hi = rs
             n_writes += 1
             n_resp += seq.resp_code >= 0
@@ -1675,8 +1781,8 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         moves once for every write that changes ``F`` and never otherwise, so
         a field that a write does not target, a reserved bit that sets a field
         for one write, or a dropped write, changes an edge count. With the
-        order check of the caller (each edge after its own write's AW handshake
-        and before the edge of the next write) the state of every field after
+        order check of the caller (each edge after its own write's AW handshake,
+        each isolate request edge before that of the next write) the state of every field after
         every write equals the written value.
         """
         for d in doms:
@@ -1727,7 +1833,8 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                 wi += 1
             await RisingEdge(cocotb.top.clk_i)
             view = PassView(self.taps, self.chan, self.off)
-            evs, moved = await self._issue_writes(words, st.doms, level, st.spacing)
+            async with self._store_pins(f"subset step={st.idx} phase={phase}", words):
+                evs, moved = await self._issue_writes(words, st.doms, level, st.spacing)
             effect_ok, effect = not moved, ""
             if st.style == "per":
                 # One write per domain: each write goes out the drawn spacing after
@@ -1735,7 +1842,8 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                 # the requests of the later domains still read their old level. Each
                 # write's field shows on the isolate request of its own domain (it
                 # rises on an assert and falls on a release) after that write's AW
-                # handshake and before the edge of the next domain, so no write
+                # handshake and before the edge of the next domain, and the reset
+                # tap of the domain moves after that AW handshake too, so no write
                 # changes a field it does not carry and none is dropped.
                 for d in st.doms:
                     await self._wait_ip(IPRST[d], level, f"step {st.idx} {phase} {d}")
@@ -1747,21 +1855,34 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                     else:
                         e = view.req_rise(HOST_MASK[d], view.m["iso_req"].clk)
                     aw_k = aws[k][0] if k < len(aws) else None
-                    edges.append((d, aw_k, e))
-                for k, (d, aw_k, e) in enumerate(edges):
-                    after_own = aw_k is not None and e is not None and e > aw_k
+                    r = view.ip_edge(IPRST[d], level)
+                    edges.append((d, aw_k, e, r))
+                for k, (d, aw_k, e, r) in enumerate(edges):
+                    after_own = None not in (aw_k, e, r) and min(e, r) > aw_k
                     before_next = k + 1 == len(edges) or (
                         e is not None and edges[k + 1][2] is not None and e < edges[k + 1][2]
                     )
                     effect_ok &= after_own and before_next
                 effect = f" later_moved_at_gate=[{','.join(moved)}] write_effects=" + ",".join(
-                    f"{d}:aw={aw_k}->req_{'fall' if level else 'rise'}={e}" for d, aw_k, e in edges
+                    f"{d}:aw={aw_k}->req_{'fall' if level else 'rise'}={e}->rst={r}"
+                    for d, aw_k, e, r in edges
                 )
                 fields_ok, fields_log = await self._grade_write_fields(
                     view, sw_before, fields_seq, st.doms, level
                 )
                 effect_ok &= fields_ok
                 effect += fields_log
+                gaps = [
+                    edges[k + 1][1] - edges[k][2]
+                    for k in range(len(edges) - 1)
+                    if None not in (edges[k + 1][1], edges[k][2])
+                ]
+                if st.spaced_trng and len(gaps) == len(edges) - 1 and min(gaps) > 0:
+                    self.spaced.append(
+                        f"step={st.idx} phase={phase} spacing={st.spacing} "
+                        f"aw={','.join(f'{d}:{aw}' for d, aw, _, _ in edges)} "
+                        f"clocks_from_request_edge_to_next_aw={gaps}"
+                    )
             codes = [
                 int(max(ev.data.resp))
                 if isinstance(ev.data.resp, (list, tuple))
@@ -1804,7 +1925,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         s_bits = sum(1 << IPRST[d] for d in st.doms)
         vals = (
             f"step={st.idx} S=0b{s_bits:07b} probes_reset={n_reset}/{len(st.doms)} "
-            f"others_retained={n_kept}/{n_other} style={st.style} spacing={st.spacing}"
+            f"others_retained={n_kept}/{n_other} style={st.style} spacing={st.gap}"
             + (f" mismatch={bad}" if bad else "")
         )
         ok = n_reset == len(st.doms) and n_kept == n_other
@@ -2001,9 +2122,12 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             post_probe = POST_PROBE[d]
             ev = self.axi.init_read(address=post_probe.addr, length=4, size=2, arid=POST_RD_ID)
             host_evs.append(("rd", POST_RD_ID, ev))
+            # A shadowed register takes a value only from two equal writes, so this
+            # write and the two window writes carry the same value.
+            post_val = pd.writes[0][2] if post_probe.shadowed else self.armed[post_probe.name]
             ev = self.axi.init_write(
                 address=post_probe.addr,
-                data=self.armed[post_probe.name].to_bytes(4, "little"),
+                data=post_val.to_bytes(4, "little"),
                 size=2,
                 awid=POST_WR_ID,
             )
@@ -2148,7 +2272,10 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                 )
         self._ar_shape_ctl("CTRL-ISO-READ-AR", ar_pins, what=f"pass={pd.name} ")
         for size, addr, data in pd.writes:
-            seq = await self._acc(SepAxiOp.WRITE, addr, size, data)
+            async with self._store_pins(
+                f"pass={pd.name}", [(addr, size, data)], "CTRL-ISO-WRITE-PINS"
+            ):
+                seq = await self._acc(SepAxiOp.WRITE, addr, size, data)
             res["n"] += 1
             res["writes"] += 1
             res["slverr"] += int(seq.resp_code == RESP_SLVERR)
@@ -2487,8 +2614,8 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         for v, aw_idx in rel_marks:
             aw_c = aw_all[aw_idx][0] if aw_idx < len(aw_all) else None
             rise = view.ip_rise_after(IPRST[v], fall[v])
-            afall = view.ack_fall(TABLE[v] & ~baseline, fall[v])
-            rel[v] = (aw_c, rise, afall)
+            falls = view.ack_falls(TABLE[v] & ~baseline, first_write - 1)
+            rel[v] = (aw_c, rise, falls)
         # Post-release probe reads (control: the path answers again).
         post_ok: dict[str, list[tuple[bool, str]]] = {}
         for v in pd.victims:
@@ -2497,13 +2624,13 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         for v in pd.victims:
             self._obs_skew(v, pd.name, rel[v][1], rel[v][2])
         if len(pd.victims) == 1:
-            aw_c, rise, afall = rel[d]
+            aw_c, rise, falls = rel[d]
             probe_ok = all(ok for ok, _ in post_ok[d])
             first_ok, first_desc = self.rel_first[pd.name][d]
             self._chk(
                 "CHK-ISO-REL",
-                _released_after(aw_c, rise, afall) and first_ok and probe_ok,
-                f"dom={d} release_aw={aw_c} rst_rise={rise} ack_fall={afall} "
+                _released_after(aw_c, rise, falls) and first_ok and probe_ok,
+                f"dom={d} release_aw={aw_c} rst_rise={rise} ack_falls={_fall_txt(falls)} "
                 f"first_access_ok={int(first_ok)} ({first_desc}) "
                 f"probe_default={int(probe_ok)} {'; '.join(desc for _, desc in post_ok[d])}",
             )
@@ -2537,7 +2664,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                 )
                 + " ".join(
                     f"{v}:host_iso={host_hi[v]},fall={fall[v]},rel_aw={rel[v][0]},"
-                    f"rise={rel[v][1]},ack_fall={rel[v][2]}"
+                    f"rise={rel[v][1]},ack_falls={_fall_txt(rel[v][2])}"
                     for v in pd.victims
                 )
                 + f" first_access_ok={int(first_ok)} ("
@@ -2664,13 +2791,13 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             f"dom=km ack_cycle={a} rst_assert_cycle={fall} r-a={(fall - a) if ok else 'na'}",
         )
         rise = view.ip_rise_after(IPRST["km"], fall)
-        afall = view.ack_fall(KM_SET, fall)
+        falls = view.ack_falls(KM_SET, first_write - 1)
         rel_aw = aw[aw_idx][0] if aw_idx < len(aw) else None
-        self._obs_skew("km", "km", rise, afall)
+        self._obs_skew("km", "km", rise, falls)
         self._chk(
             "CHK-ISO-REL",
-            _released_after(rel_aw, rise, afall) and a is not None,
-            f"dom=km release_aw={rel_aw} rst_rise={rise} ack_fall={afall} "
+            _released_after(rel_aw, rise, falls) and a is not None,
+            f"dom=km release_aw={rel_aw} rst_rise={rise} ack_falls={_fall_txt(falls)} "
             f"control_ack_rise_cycle={a} before rst_assert_cycle={fall} release_aw={rel_aw}",
         )
 
@@ -2790,7 +2917,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         )
         for k, a in enumerate(addrs):
             self.logger.info(
-                "OBS-KM-UNMAPPED-RDATA: load of 0x%08x returned 0x%08x", a, res[2 * k].value
+                "INFO-KM-UNMAPPED-RDATA: load of 0x%08x returned 0x%08x", a, res[2 * k].value
             )
         self._chk(
             "CHK-KM-UNMAPPED-RECOVER",

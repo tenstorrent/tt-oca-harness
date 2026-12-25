@@ -47,7 +47,7 @@ mailbox, entropy source and entropy pool pointer fault sources (13, 15, 16, 39)
 equal their value read before the stall. The entropy pool low and fill stall
 sources (37, 38) move on their own while the EDN fills the pool
 (``hw/sys/sep/doc/entropy_pool.adoc``, lines 25-28); their values before,
-during and after each stall print on ``OBS-TO-VEC-SELF`` and are not graded.
+during and after each stall print on ``INFO-TO-VEC-SELF`` and are not graded.
 The same watch samples ``timeout_interrupt_probe_o``, the read source of
 ``TIMEOUT_INTERRUPT`` (the field has no storage), and every sample must be 0.
 
@@ -137,7 +137,7 @@ Checkers:
                   baseline on the sources with a stated idle level and to the
                   read before the stall on sources 13, 15, 16 and 39, and the
                   stated response of the stalled access. Sources 37 and 38
-                  print on OBS-TO-VEC-SELF.
+                  print on INFO-TO-VEC-SELF.
   CHK-TO-INT-RO   after a 64-bit write of 1, a 64-bit read of TIMEOUT_INTERRUPT
                   answers OKAY with the field 0.
   CHK-TO-REG-DIR  each sw=rw timeout register reads (OKAY) 0 after a 64-bit
@@ -445,7 +445,7 @@ NEG_REG_WR = "sep_neg_to_reg_wr"
 # VEC_HELD: the other sources with no stated idle level (13, 15, 16, 39): equal
 # to the value read before the window. VEC_SELF: the entropy pool low and fill
 # stall sources, which move on their own while the EDN fills the pool; logged
-# per window on OBS-TO-VEC-SELF.
+# per window on INFO-TO-VEC-SELF.
 VEC_SELF = VEC_SELF_MOVING
 VEC_HELD = VEC_IDLE_MASK & ~VEC_SELF
 VEC_KNOWN = VEC_GRADED | VEC_HELD
@@ -851,7 +851,7 @@ class sep_cpu_ctrl_timeout_inert_rand_test(sep_base_test):
         match the same way. The same watch samples the read source of
         ``TIMEOUT_INTERRUPT`` on every clock, and any sample other than 0 fails.
         The ``VEC_SELF`` bits before the window, at its first change in the
-        hold and after release print on ``OBS-TO-VEC-SELF`` and are not graded.
+        hold and after release print on ``INFO-TO-VEC-SELF`` and are not graded.
         """
         await ClockCycles(cocotb.top.clk_i, QUIET)
         to_after = await self._lsu_rd(TO_INT)
@@ -879,7 +879,7 @@ class sep_cpu_ctrl_timeout_inert_rand_test(sep_base_test):
         )
         chg = watch.self_first_change
         self.logger.info(
-            "OBS-TO-VEC-SELF LOG seed=%d block=%s dir=%s mask=0x%011x before=0x%011x "
+            "INFO-TO-VEC-SELF LOG seed=%d block=%s dir=%s mask=0x%011x before=0x%011x "
             "first_change_in_hold=%s after=0x%011x",
             self.c.seed,
             block,

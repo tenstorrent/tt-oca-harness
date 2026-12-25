@@ -17,7 +17,7 @@ Specification (graded):
 * ``hw/sys/sep/doc/reset_controller.adoc`` (Resetting the Key Manager): the Key
   Manager reset drives its warm reset, which restarts its CPU.
 
-Not stated by any specification, so logged as OBS only: the response an access
+Not stated by any specification, so logged as INFO only: the response an access
 receives when the Key Manager side of its key path is reset while the access is
 open, whether a later access may receive it, and whether the KM CPU may wait
 forever. ``key_manager/doc/architecture.adoc`` (Reset) gives the warm reset no
@@ -221,7 +221,7 @@ class Pulse:
 
 
 class SepKeyPathLegs:
-    """The shard 2, 3 and 4 legs. ``test`` is the running leaf; it grades through ``_chk``."""
+    """The shard 2 and 3 legs. ``test`` is the running leaf; it grades through ``_chk``."""
 
     def __init__(self, test, tdr) -> None:
         self.t = test
@@ -634,7 +634,7 @@ class SepKeyPathLegs:
 
     # ---- shard 2 ------------------------------------------------------------
     async def _follow(self, d: KmDest, got: str) -> None:
-        """One single access after a stranded state; logs the CTRL rows and the OBS line."""
+        """One single access after a stranded state; logs the CTRL rows and the INFO line."""
         mark = self.tap.cycle
         if got == "strand_r":
             await self.post(f"{d.name}_load_after_strand", d.load_addr | SINGLE_LOAD)
@@ -647,7 +647,7 @@ class SepKeyPathLegs:
             self.ctrl(row, d, self.hits(d, mark, row), f"after {got}; key CSR {self.state(d)}")
         data = self.t.rd(self.dut.km_sram_probe_o, 0xFFFF_FFFF << 32, allow_unknown=True) >> 32
         self.log.info(
-            "OBS-KOV-%s-%s: the access the ROM issued after the KM override %s; word0=%s "
+            "INFO-KOV-%s-%s: the access the ROM issued after the KM override %s; word0=%s "
             "word1=0x%08x key CSR after it: %s; %s",
             {"strand_r": "STALE-R", "strand_b": "STALE-B", "aw_alone": "AW-PAIR"}[got],
             d.name.upper(),
@@ -697,10 +697,15 @@ class SepKeyPathLegs:
             if hit:
                 self.ctrl("W-ALONE", d, hit, f"engine reset released at {p.rise}; {self.state(d)}")
                 await self.cycles(HANG_BOUND // 4)
+                ev = self._events(d, p.rise)
                 self.log.info(
-                    "OBS-KOV-W-ALONE-HANG-%s: the store whose AW the engine reset dropped gets no "
-                    "B; the KM CPU waits on it; key CSR %s; %s",
+                    "INFO-KOV-W-ALONE-HANG-%s: in the %d clocks after the engine reset released, "
+                    "the store whose AW the reset dropped: %s; new AW handshakes=%d; "
+                    "key CSR %s; %s",
                     d.name.upper(),
+                    self.tap.cycle - p.rise,
+                    f"B at clock {ev['b'][0]}" if ev["b"] else "no B",
+                    len(ev["aw"]),
                     self.state(d),
                     SPEC_SILENT,
                 )
@@ -751,7 +756,7 @@ class SepKeyPathLegs:
         word = await self.leg_done(f"{d.name} {tag}", HANG_BOUND, must=False)
         done = word is not None
         self.log.info(
-            "OBS-KOV-SEQ-%s %s: ROM leg %s (%s); key CSR %s; %s",
+            "INFO-KOV-SEQ-%s %s: ROM leg %s (%s); key CSR %s; %s",
             d.name.upper(),
             tag,
             "completed" if done else f"hung for {HANG_BOUND} clocks",
@@ -810,7 +815,7 @@ class SepKeyPathLegs:
                 "AW-WAIT",
                 d,
                 self.hits(d, mark, "AW-WAIT"),
-                "W4 of the three-reset sequence",
+                "in the three-reset sequence",
                 required=True,
             )
         await self.cold_restart(f"{d.name} after {row}")

@@ -39,7 +39,7 @@ right token (CTRL-TOKEN-MULTI-GO), and one ``TOKEN_EOP`` write sets both go bits
 CHK-TOKEN-MULTI-GO grades a fresh Match on the rails and at the frontdoor of each
 channel: each go bit starts its own lane (``hw/ip/efuse/regs/efuse_mmr.rdl``,
 ``TOKEN_EOP``; ``token_processing.adoc``, one token array, go bit, SHA-256 engine and
-comparator per lane). ``OBS-TOKEN-MULTI-GO`` logs the clocks from the write to each
+comparator per lane). ``INFO-TOKEN-MULTI-GO`` logs the clocks from the write to each
 verdict.
 
 Partial refill: a drawn channel takes its right token with k drawn words
@@ -97,9 +97,10 @@ DIGEST words equal HMAC-SHA256 (RFC 2104 over FIPS 180-4) of the key and the
 message in the big-endian read of each word (``digest_swap`` = 0;
 ``env/sep_hmac_golden.py``, ``DSWAP_ORDER``). The same go with HMAC idle gives the same code (CTRL-TOKEN-HMAC-IDLE).
 
-The Match of the right token in the walk is logged (``OBS-TOKEN-DIGEST-LAYOUT``:
-no specification states the layout of the digest in the shadow words) and is the
-control ``CTRL-TOKEN-DIGEST-LAYOUT`` of the hold, idle-first and later legs, which
+The Match of the right token in the walk is logged (``INFO-TOKEN-DIGEST-LAYOUT``;
+CHK-TOKEN (independence, refill and right_after_drawn gos) and CHK-TOKEN-MULTI-GO
+grade the Match code with the same digest layout) and is the control
+``CTRL-TOKEN-DIGEST-LAYOUT`` of the hold, idle-first and later legs, which
 need that held Match.
 
 CHK-TOKEN-CODES ``scope=leaf`` grades every match-register read of the leaf, the
@@ -854,12 +855,13 @@ class sep_efuse_token_channel_rand_test(sep_base_test):
                     ctl_ok &= seen == decoy[k]
             await self._write(ch, tok, f"walk.{ch}")
 
-            # No specification states the layout of the digest in the shadow words, so
-            # the Match of the right token is logged and is a control of the later legs.
+            # The Match of the right token is logged here and is a control of the later
+            # legs; CHK-TOKEN (independence, refill and right_after_drawn gos) and
+            # CHK-TOKEN-MULTI-GO grade the Match code with the same digest layout.
             held_w = await self._code(ch)
             await token_go(self._wr, ch)
             run = await _read_run_from(self._rd, ch, held_w, max_reads=_RUN_READS)
-            self.chk.obs(
+            self.chk.info(
                 "TOKEN-DIGEST-LAYOUT",
                 ch=_CH_NAME[ch],
                 final="none" if run.final is None else f"0x{run.final:02x}",
@@ -1321,7 +1323,7 @@ class sep_efuse_token_channel_rand_test(sep_base_test):
         Each channel of the pair is settled to Mismatch, takes its right token and
         holds Mismatch (CTRL-TOKEN-MULTI-GO). One write then sets both go bits.
         CHK-TOKEN-MULTI-GO: per channel the rails clear and then show Match, and the
-        frontdoor code reads Match. ``OBS-TOKEN-MULTI-GO`` logs the clocks from the
+        frontdoor code reads Match. ``INFO-TOKEN-MULTI-GO`` logs the clocks from the
         write to the verdict of each channel.
         """
         pairs = [(a, b) for i, a in enumerate(CHANNELS) for b in CHANNELS[i + 1 :]]
@@ -1361,4 +1363,4 @@ class sep_efuse_token_channel_rand_test(sep_base_test):
         for w in watches.values():
             w.stop()
         self._grade("TOKEN-MULTI-GO", ok, exp="0x15", **fields)
-        self.chk.obs("TOKEN-MULTI-GO", **cycles)
+        self.chk.info("TOKEN-MULTI-GO", **cycles)

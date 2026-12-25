@@ -78,7 +78,7 @@ Checkers:
                     ``sep_fuse_sense_done_o`` and ``sep_reset_n`` both 0, so the
                     JTAG port is live and the refusal is the allow-list of the
                     filter, not a port that refuses every access before sensing.
-  OBS-PRESENSE-SENSE-GATE  per epoch: before sensing, the MAP-window sense gate
+  INFO-PRESENSE-SENSE-GATE  per epoch: before sensing, the MAP-window sense gate
                     is behind the lifecycle filter for JTAG, and the core load
                     path issues nothing before the release, so no initiator of
                     this leaf reaches the sense gate before sensing. The line
@@ -761,7 +761,7 @@ class sep_boot_release_terms_test(sep_base_test):
             "window"
         )
         self.logger.info(
-            "OBS-PRESENSE-SENSE-GATE epoch=%s probes_in_window=%d: before sensing the MAP-window "
+            "INFO-PRESENSE-SENSE-GATE epoch=%s probes_in_window=%d: before sensing the MAP-window "
             "sense gate is behind the lifecycle filter for JTAG, and the core load path issues "
             "nothing before the release, so no initiator reaches the sense gate (graded=0)",
             ep.kind,

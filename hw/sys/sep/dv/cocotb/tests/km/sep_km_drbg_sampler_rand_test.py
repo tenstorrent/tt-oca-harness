@@ -120,7 +120,7 @@ Checkers:
                   data ``km_axi_wr_data_o`` observed for the store; an
                   unobserved store fails); on SLVERR either of those or CFG
                   unchanged; never DECERR. The
-                  exact value is OBS-SMP-CFG-SUBWORD. Controls:
+                  exact value is INFO-SMP-CFG-SUBWORD. Controls:
                   CTRL-SMP-CFG-SUBWORD-SEED, the word write reads back;
                   CTRL-SMP-CFG-SUBWORD-RESTORE, a word write restores CFG and
                   at least one store had to change it.
@@ -211,7 +211,7 @@ Checkers:
                   reads (architecture.adoc:830-833). The text does not state
                   where each byte lands in the word, so the placement is not
                   graded: the line logs the placements that fit
-                  (``lane_maps``), and ``OBS-SMP-PACK-WORD`` logs each word
+                  (``lane_maps``), and ``INFO-SMP-PACK-WORD`` logs each word
                   beside the word with the first byte at bits 7:0.
   CHK-SMP-TO-ASM  with PREFETCH 0 and a drawn T of 4 to 20, one beat with 1 to 3
                   valid bytes and then no beat, the idle port showing TSTRB 0xF
@@ -228,7 +228,7 @@ Checkers:
                   IRQ_STATUS.DRBG_ERR 1 (0 before), one handshake
                   (architecture.adoc:862-865). The text does not state whether
                   a held prefetched word survives a stream error, so
-                  ``OBS-SMP-PRE-HELD-WD-WORD`` logs PREFETCHED and PREFETCH_DATA.
+                  ``INFO-SMP-PRE-HELD-WD-WORD`` logs PREFETCHED and PREFETCH_DATA.
                   Control: ``CTRL-SMP-PRE-HELD-WD-OFFER``, the second beat shows
                   TVALID 1 and TREADY 0 on the KM entropy taps before the
                   withdrawal.
@@ -282,13 +282,13 @@ start gives the withdrawal its TREADY-low clock: the text does not state
 whether that read ends through the stream error, so it is not graded; the
 line also carries the exact COUNT_BAD delta of CHK-SMP-PRE-WITHDRAW),
 ``INFO-SMP-STRM`` (TIMEOUT_ERR and the exact COUNT_BAD delta of a withdrawal in
-the first active cycle), ``OBS-SMP-NEXT-HELD``
+the first active cycle), ``INFO-SMP-NEXT-HELD``
 (whether the refilled word differs), ``INFO-SMP-LOOP`` (the read-loop data
 summary), ``INFO-SMP-STRM-CTRL-READS`` (the responses and data of the reads of
-CHK-SMP-STRM-CTRL, not graded there), ``OBS-SMP-PACK-WORD`` and
-``OBS-SMP-PRE-PARTIAL-WORD`` (each DATA word of CHK-SMP-PACK and
+CHK-SMP-STRM-CTRL, not graded there), ``INFO-SMP-PACK-WORD`` and
+``INFO-SMP-PRE-PARTIAL-WORD`` (each DATA word of CHK-SMP-PACK and
 CHK-SMP-PRE-PARTIAL beside the word with the first byte at bits 7:0; no text
-states the in-word byte position) and ``OBS-SMP-PRE-HELD-WD-WORD``.
+states the in-word byte position) and ``INFO-SMP-PRE-HELD-WD-WORD``.
 """
 
 from __future__ import annotations
@@ -1023,7 +1023,7 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         lane 1 to 3 stores must keep when the slave merges the strobed lanes.
         AXI also lets it write the whole bus word (the W data the tb write
         capture observed for the store), or answer an error
-        (``kp.stb_outcomes``). The exact value is OBS-SMP-CFG-SUBWORD. A word
+        (``kp.stb_outcomes``). The exact value is INFO-SMP-CFG-SUBWORD. A word
         write restores CFG.
         """
         before = (await self._run([kp.rd(pl.A_CFG, raw=True)]))[0]
@@ -1062,7 +1062,7 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
                 allowed=",".join(_h(v) for v in allowed),
                 rdata=_h(r.value),
             )
-            self.chk.obs(
+            self.chk.info(
                 "SMP-CFG-SUBWORD",
                 offset=off,
                 size=size,
@@ -1070,6 +1070,7 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
                 rdata=_h(r.value),
                 lanes_merged=_h(merged),
                 whole_word=_h(full),
+                chk="CHK-SMP-CFG-SUBWORD",
             )
             cur = r.value
         await self._status_subword()
@@ -1550,8 +1551,9 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
             timeout_err=pl.st(post, "TIMEOUT_ERR"),
             bad_responses=",".join(acc) or "none",
         )
-        self.chk.obs(
+        self.chk.info(
             "SMP-PACK-WORD",
+            chk="CHK-SMP-PACK",
             words=[_h(w) for w in words],
             byte0_first=[_h(w) for w in want],
             same=words == want,
@@ -1629,7 +1631,12 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
             )
         f["lane_maps"] = _maps(maps)
         self.pre_partial = {"ok": ok and bool(maps), "fields": f}
-        self.chk.obs("SMP-PRE-PARTIAL-WORD", data=f["data"], byte0_first=byte0_first)
+        self.chk.info(
+            "SMP-PRE-PARTIAL-WORD",
+            chk="CHK-SMP-PRE-PARTIAL",
+            data=f["data"],
+            byte0_first=byte0_first,
+        )
 
     async def _leg_strm_ctrl(self) -> None:
         """A full beat to the prefetch path and then TVALID low for the drawn gap;
@@ -1921,7 +1928,7 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
             drbg_err=[int(bool(irq_pre & pl.IRQ_DRBG_ERR)), int(bool(irq & pl.IRQ_DRBG_ERR))],
             bad_responses=",".join(acc) or "none",
         )
-        self.chk.obs(
+        self.chk.info(
             "SMP-PRE-HELD-WD-WORD",
             prefetched=pl.st(post, "PREFETCHED"),
             prefetch_data=_h(res[at["pdata"]].value),
@@ -2622,7 +2629,7 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         self.chk.ctrl("SMP-PRE-FED-HANDSHAKE", fed_ok, fed_handshakes=self.fed_hs)
         ps = self.pre_stalled
         next_differs = int(res[10].value != res[6].value)
-        self.chk.obs("SMP-NEXT-HELD", next_held_differs=next_differs)
+        self.chk.info("SMP-NEXT-HELD", next_held_differs=next_differs)
         self.chk.ok(
             "SMP-PRE",
             ps["ok"]

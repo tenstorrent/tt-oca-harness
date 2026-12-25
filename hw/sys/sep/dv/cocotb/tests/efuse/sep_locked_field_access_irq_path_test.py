@@ -74,7 +74,7 @@ CHK-SECTM-IRQ grades the one-clock pulse of [33]: low at the clock edge before
 each refused write, high at exactly one clock edge of its watched window, and low at every
 clock edge of the readback that follows. The same section lets an
 implementation block further fields, so no specification sentence states
-whether a spare takes a write at secure_tm=1: OBS-SECTM-CONTRAST logs the
+whether a spare takes a write at secure_tm=1: INFO-SECTM-CONTRAST logs the
 response, readback and [33] clocks of a spare write with the strap high and
 grades none of them.
 The strap-low half is the positive control: without it a DUT whose
@@ -338,7 +338,7 @@ class sep_locked_field_access_irq_path_test(sep_base_test):
             drv, cfg.unlocked_field, word_idx=cfg.unlocked_word
         )
         self.logger.info(
-            "OBS-SECTM-CONTRAST: %s[%d] at secure_tm=1 BRESP=%s before=0x%08x "
+            "INFO-SECTM-CONTRAST: %s[%d] at secure_tm=1 BRESP=%s before=0x%08x "
             "wdata=0x%08x readback=0x%08x landed=%d [33] high_clks write=%d readback=%d",
             cfg.unlocked_field,
             cfg.unlocked_word,

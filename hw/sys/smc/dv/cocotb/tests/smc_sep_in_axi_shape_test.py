@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""SEP_IN narrow transfers, byte strobes, INCR bursts and rejected burst types.
+"""SEP_IN narrow transfers, byte strobes, and INCR, FIXED and WRAP bursts.
 
 Run:
     CCACHE_DISABLE=1 python3 tools/dv/run_dv.py --dut smc \\
@@ -22,9 +22,9 @@ class smc_sep_in_axi_shape_test(smc_base_test):
     """Drive every SEP_IN transfer shape the local fabric has to resolve."""
 
     required_evidence = (
+        "CHK-SEP-IN-BURST-FIXED-WRAP",
         "CHK-SEP-IN-BURST-INCR",
         "CHK-SEP-IN-BURST-LONG",
-        "CHK-SEP-IN-BURST-UNSUPPORTED",
         "CHK-SEP-IN-DECERR-WRITE",
         "CHK-SEP-IN-NARROW-STROBES",
     )

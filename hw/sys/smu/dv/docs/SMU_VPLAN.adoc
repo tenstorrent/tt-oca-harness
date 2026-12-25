@@ -440,7 +440,7 @@ Signoff Package; this table is the credit decision.
 |F1 boot-sequence gate |`smu_ext_boot_seq_gate_test` |`hosted`, `smoke` |`smu_boot_fcov` `c_ext_boot_seq_done`, `smu_rst_fcov` `c_reset_release_after_boot_seq_done` |`CHK-BOOT-SEQ-GATE` |YES
 |F1 mailbox IRQ export |`smu_smc_mailbox_int_test` |`hosted`, `smc_under_smu` |`smu_ext_fcov` `c_mailbox_irq_out_width_32` |`CHK-SMC-MBX-IRQ-EXT-S2` |YES
 |F2 Real SEP under SMU |`smu_sep_smoke_test` |`fw_boot`, `all` |none |`SEP_BOOT_ROM_OK` (F1 observe / F6 export on the wrapper) |NO. OUT of `hosted` credit: the leaf boots SEP firmware, so its `c_build` stage needs the RISC-V toolchain and it sits in `fw_boot` / `all`, which no workflow schedules; `regress.yml` schedules `hosted` alone
-|F3 DTP debug and test access |PTAP / STAP / BSR / JTAG2AXI / OTP / boot-stall / IC_RESET cluster |`hosted` |`smu_dbg_fcov` (`c_jtag2axi_write_reaches_smc_csr`, `c_jtag2axi_read_returns_csr_value`, `c_smc_otp_read_response_returned`, `g_sep.c_sep_otp_read_response_returned`), `smu_dtp_fcov` override slice (`c_ovrd_field_present`, `c_val_field_active_low`), `smu_boot_fcov` (`c_boot_stall_jtag_applied`, `c_boot_stall_jtag_released`, `g_sep.c_lc_sigint_err`) |`CHK-DTP-JTAG-PTAP-S1`, `STALL_COLD_STICKY`, `CHK-OTP-SMC-MAP-RW`, `CHK-LC-SIGINT-SMC-OTP-CLOSED`, `J2A_*` |YES
+|F3 DTP debug and test access |PTAP / STAP / BSR / JTAG2AXI / OTP / boot-stall / IC_RESET cluster |`hosted` |`smu_dbg_fcov` (`c_jtag2axi_write_reaches_smc_csr`, `c_jtag2axi_read_returns_csr_value`, `c_smc_otp_read_response_returned`, `g_sep.c_sep_otp_read_response_returned`), `smu_dtp_fcov` override slice (`c_ovrd_field_present`, `c_val_field_active_low`), `smu_boot_fcov` (`c_boot_stall_jtag_applied`, `c_boot_stall_jtag_released`, `g_sep.c_lc_sigint_err`) |`CHK-DTP-JTAG-PTAP-S1`, `STALL_COLD_STICKY`, `CHK-OTP-SMC-MAP-RW`, `CHK-LC-SIGINT-SMC-OTP-CLOSED`, `CHK-ICGATE-*`, `J2A_*` |YES
 |F4 AXI fabric |ID convert, filters, alias remap, fabric BAR |`hosted` |`smu_xbar_fcov` (`c_map_smc_base_programmed`, `c_axi_in_aw_accept`, `c_axi_in_rresp_okay`, `c_axi_in_bresp_decerr`, `c_no_route_ext_in_to_ext_out`), `smu_alias_fcov` (`g_sep.c_alias_path_bypasses_xbar`, `g_sep.c_sep_access_outside_window_observed_at_xbar`), `smu_ext_fcov` `c_inbound_id_width_8` |`AXI_ID_WIDTH_OK`, `AXI_NON_ATOP_OK` (non-ATOP path completes), `AXI_FILTER_OKAY` |YES for the SEP=1 fabric. The SEP=0 shape (`smu_axi_xbar` absent, direct ID converters) is OUT: no target elaborates it
 |F4 ATOP — OUT by contract |`smu_axi_atomic_operation_test` covers the non-ATOP path only |`hosted` |none |none — the `smu_axi_in` boundary contract (`doc/integrator/src/smu-composition.adoc`, AXI boundary contract) requires `AWATOP` = 0, and the SMU neither refuses nor answers an atomic (`hw/sys/smu/rtl/smu_axi_xbar.sv` builds the crossbar with `ATOPs(1'b0)`: an atomic is forwarded as an ordinary write and its read data never returns); `tb/tb_wrapper_top.sv` ties `smu_axi_in_req.aw.atop` to `'0` as the contract requires |OUT by contract: the SMU has no rejection to grade
 |AXI4 protocol on the SMU crossbar and boundary links |<<sec-113-smu_axi_out_addr_len_size_test,`smu_axi_out_addr_len_size_test`>>, <<sec-122-smu_smc_inbound_window_sweep_test,`smu_smc_inbound_window_sweep_test`>>, <<sec-050-smu_dtp_jtag2axi_smc_rw_matrix_test,`smu_dtp_jtag2axi_smc_rw_matrix_test`>>, <<sec-079-smu_wrapper_jtag_ptap_test,`smu_wrapper_jtag_ptap_test`>>, <<sec-093-smu_sep_bidirect_test,`smu_sep_bidirect_test`>> |`axi_sva`, `fabric`, `dtp_under_smu`, `sep_probe`, `sep_real_fw`, `hosted`, `all` |none (protocol checker, no coverage point) |`CHK-AXI-SVA-SMU-IN`, `CHK-AXI-SVA-SMU-OUT`, `CHK-AXI-SVA-XBAR-SEP-OUT`, `CHK-AXI-SVA-XBAR-SMC-OUT`, `CHK-AXI-SVA-XBAR-EXT-IN`, `CHK-AXI-SVA-XBAR-SEP-IN`, `CHK-AXI-SVA-XBAR-SMC-IN`, `CHK-AXI-SVA-XBAR-EXT-OUT`, `CHK-AXI-SVA-SEP-TO-SMC`, `CHK-AXI-SVA-DTP-DBG` |CONDITIONAL, on VCS only: YES for all ten ports for a candidate that carries the result of a VCS run of the `axi_sva` group (`--dut smu --tool vcs --items axi_sva`; the VCS `all` run includes it, <<smu-dv-functional-coverage-plan>>) made on that candidate, and NO otherwise. No workflow schedules `axi_sva` or `all` for `--dut smu`, and this tree records no such run: the X rules and the `+axi_sva_need_*` gates exist only on VCS, the `hosted` workflow runs on Verilator and grades the two-state rules only, and the `smu_wrapper_jtag_ptap_test` and `smu_sep_bidirect_test` drivers sit in `sep_probe` / `sep_real_fw`, OUT of `hosted` credit
@@ -468,7 +468,7 @@ ROM's own rule is checked on its own testbench; the combined outcome is not.
 |Requirement |Status |Evidence today |Owner: what closes it
 |`SMU-BOOT-HW-010` |not verified |— |This plan: check that the SEP leaves reset on its own fuse sensing and the qualified boot-sequence done, and that boot stall does not hold it
 |`SMU-BOOT-HW-020` |verified |`smu_boot_stall_jtag_cold_reset_matrix_test` (sticky stall gates the fuse reset), `smu_ext_boot_seq_gate_test` (boot-sequence done gates it), `hosted` |This plan
-|`SMU-BOOT-HW-030` |not verified |`smu_sram_auto_init_done_test` and `smu_sram_auto_init_disabled_test` check the sweep and `smc_init_mem_done_o`, not the core hold |This plan: a checker that holds all four SMC core resets asserted for the whole zero-fill
+|`SMU-BOOT-HW-030` |verified |`smu_smc_sram_init_sequence_test` (`CHK-BOOT-INIT-CORE-HOLD`: all four SMC core resets asserted on every edge, and every zero-fill write edge, with `smc_init_mem_done_o` low; first release of all four harts at or after the done rise and after at least 4096 writes in every scratchpad bank, on two cold boots; writes are counted per bank, distinct entries are not checked), `hosted`, `all` |This plan
 |`SMU-BOOT-HW-040` |verified |`smu_smc_cpu_ctrl_boot_state_test` (`RESET_VECTOR[0..3]` and `RESET_CTRL` reset values), `hosted` |This plan
 |`SMU-BOOT-HW-050` |not verified |— |This plan, once the expected shadow contents are specified (the specification's known deviations)
 |`SMU-BOOT-ROLE-010` |component |`sep_boot_recovery_test` (`CHK-RECOVERY-NO-SPI`: zero flash reads with `BOOT_RECOVERY` set), the SPI boot tests (flash reads with `PRIMARY_CHIPLET` set), `sep_rom_smc_manifest_ready_wait_test` (`CHK-CONSUMED-PUBLISHED-OFFSET`: the manifest fetched from SMC SRAM on a secondary chiplet) |SEP ROM plan; this plan for the combined role, with both production ROMs
@@ -539,7 +539,7 @@ read "3, parked", and none is); the Scenario column is the one-line intent.
 |`smu_sys_in_filter_reprogram_shrink_test` |fabric |2 |wide, shrink, clear
 |`smu_sys_in_filter_window_edge_test` |fabric |2 |START and END page OKAY; adjacent page each side DECERR after an OKAY control
 |`smu_xtrig_ctm_remap_test` |fabric |2 |product-pin CTM remap
-|`smu_axi_in_burst_outstanding_test` |fabric |3 |The inbound SMN port carries several transfers in flight and refuses the burst types the register targets do not support.
+|`smu_axi_in_burst_outstanding_test` |fabric |3 |The inbound SMN port carries several transfers in flight, and a burst to a register target completes with one of the two outcomes the SMC memory map allows.
 |`smu_axi_in_attribute_sweep_test` |fabric |3 |Every AW/AR attribute the inbound SMN port carries is answered as the traffic-filter specification assigns, and one SMC write leaves the chiplet on `smu_axi_out`.
 |`smu_axi_in_sep_aperture_test` |fabric |3 |Inbound SMN traffic into the SEP aperture: SEP SRAM round trips under every id, qualifier, size, offset and burst swept, the SEP error responses, and every aperture address bit
 |`smu_smc_inbound_window_sweep_test` |fabric |3 |Inbound SMN traffic into the SMC eFuse shim, external target and DTP control window under every AxPROT, the external target at every size and low address bit, and SMC SPM writes under distinct IDs held in flight.
@@ -569,6 +569,7 @@ read "3, parked", and none is); the Scenario column is the one-line intent.
 |`smu_dft_gpio_boot_stall_test` |reset |2 |GPIO pad boot-stall gates fuse_reset
 |`smu_ext_boot_seq_gate_test` |reset |1 |SMU P0 external boot-sequence gate (SMU_006)
 |`smu_ic_reset_dual_domain_illegal_test` |reset |3 |dual IC_RESET in one DR
+|`smu_ic_reset_gate_test` |reset |2 |IC_RESET overrides under the `stap_smc` and `stap_sep` debug levels (two lifecycle images)
 |`smu_ic_reset_smc_multi_domain_test` |reset |2 |IC_RESET SMC multi-domain
 |`smu_ic_reset_ss_domain_matrix_test` |reset |2 |IC_RESET SS cold/warm domains
 |`smu_jtag_reset_override_test` |reset |2 |IC_RESET TDR override of EXT/SMC slices
@@ -582,7 +583,7 @@ read "3, parked", and none is); the Scenario column is the one-line intent.
 |`smu_smc_ss_reset_ctrl_sweep_test` |reset |3 |The seven SMC reset-unit registers that own the fields of `ss_reset_ctrl_o` drive the 32 subsystem elements lane for lane, every field bit is driven both ways, and a `SS_COLD_RESET_LOCK` bit blocks its own cold-reset lane while the rest of the write lands.
 |`smu_dtp_sysreset_stop_clks_test` |reset |3 |`dtp_stop_clks_o` reads 0 inside a primary reset with the JTAG clock-stop request still programmed and returns to 1 on the third `clk_smu_i` edge after the release (the documented request latency, applied by inference).
 |`smu_isolation_retention_test` |reset |3 |The isolation registers and both FLR counters keep their values across a cool reset and return to their reset values across a cold reset, with the pin-enable register clearing only while the isolation pin is low.
-|`smu_isolation_ack_exit_test` |reset |3 |An isolation sequence ends on the acknowledges when every enabled subsystem answers `isolate_req_o` on `isolate_req_ack_i`, and on its timeout when one does not; `cool_reset_cause` and `ISOLATE_REQ_ACK_CAPTURE` record which and who.
+|`smu_isolation_ack_exit_test` |reset |3 |An isolation sequence ends on the acknowledges when every enabled subsystem answers `isolate_req_o` on `isolate_req_ack_i`, and on its timeout when one does not; `cool_reset_cause` and `ISOLATE_REQ_ACK_CAPTURE` record which and who; with every lane enabled it does not end while the one lane the seed draws is held back.
 |`smu_ndm_reset_handshake_test` |reset |2 |`NDMRESET_REQUEST` mirrors the four cluster request pins, `NDMRESET_CLUSTER_COUNT` reads 4, and `NDMRESET_PROCESS` stores 32 bits while only bits 3:0 reach `smc_ndmreset_process_o`.
 |`smu_reset_csr_access_test` |reset |3 |The reset-unit and NDM registers read their reset values, mask random writes, keep their value under writes to read-only and unmapped offsets, and `SYNC_REG.sync` drives `sync_irq_o`.
 |`smu_reset_retention_matrix_rand_test` |reset |3 |Extends `smu_isolation_retention_test`, `smu_smc_warm_reset_register_retention_test` and `smu_reset_csr_access_test` with drawn cells only: the three reset kinds on every seed in a drawn order, a drawn pattern per register that differs from its reset value, a drawn JTAG2AXI operation run to completion before the reset, `SS_WARM_RESET_N` all ones after a cold reset, and `isolate_req_o` of a drawn set `ISOLATE_REQ_REG` bit held across a cool reset.
@@ -640,7 +641,7 @@ read "3, parked", and none is); the Scenario column is the one-line intent.
 |`smu_dtp_scan_chain_boundary_test` |dtp |2 |The iJTAG SIB hosts and the secondary TAPs leave and re-enter `smu_wrapper` at the pads, and the shift path runs through those boundary pins.
 |`smu_otp_bridges_under_dbg_disable_test` |dtp |3 |While the lifecycle posture has closed the SMC fabric bridge in PROD_END, the SMC and SEP OTP JTAG2AXI bridges refuse what the eFuse JTAG policy restricts and still answer the accesses it keeps.
 |`smu_otp_prod_error_resp_test` |dtp |3 |Under PROD the SMC and SEP eFuse JTAG policies refuse OTP bridge accesses with a bus error and `0xBADCAB1E`, and the accesses PROD keeps complete.
-|`smu_lc_sigint_fail_closed_test` |dtp |3 |A broken LC_STATE pair at the SMU raises `lc_sigint_err_o` and closes the SMC OTP bridge to every access while the SEP OTP bridge answers; the legal pair reopens it.
+|`smu_lc_sigint_fail_closed_test` |dtp |3 |A broken LC_STATE pair at the SMU raises `lc_sigint_err_o` and closes the SMC OTP bridge to every access while the SEP OTP bridge answers; the legal pair reopens it. Each of the eight rails raises the error in turn.
 |`smu_xtrig_ctp_pad_test` |dtp |2 |The four CTP pad groups of `smu_wrapper` follow the cross-trigger network's mode, handshake and matrix routing at the pads, and a wire-OR port receives cycle-exactly on its shared wire's assertion edge.
 |`smu_xtrig_mode_composition_test` |dtp |2 |The per-internal-CT mode vector reaches the DTP, and a handshake lane acknowledges where a pulse-sync lane does not.
 |`smu_jtag_ic_reset_ext_override_test` |dtp |3 |The external IC_RESET output follows the written enable and control bits after Update-DR only, and `reset_hold` decides whether Test-Logic-Reset restores them while `TRST_n` and power-on reset always do.
@@ -649,7 +650,7 @@ read "3, parked", and none is); the Scenario column is the one-line intent.
 |`smu_sep_smoke_test` |sep |1 |wrapper SEP RTL boot: ROM fetch, ICCM, 256 retires / 16 PCs, DCCM write, firmware PASS verdict in DCCM
 |`smu_sep_fuse_sense_done_test` |sep |2 |SEP fuse sense completes on the composition and reports on `sep_fuse_sense_done_o` after the cold reset released and after eFuse read traffic appeared; the SEP's `smc_fuse_sense_done_i` follows `smc_fuse_sense_done_o` and `sep_reset_n_o` rises only after it.
 |`smu_sep_secure_tm_test` |sep |2 |`secure_tm_req_i` is latched into `secure_tm_o` once per cold reset from the value it holds at the SEP fuse-sense-done edge, not the value it held when the reset asserted, and the strap is ignored between sampling windows.
-|`smu_secure_tm_real_sense_window_test` |sep |3 |`secure_tm_o` latches the strap at the SEP fuse-sense completion, clears under a second cold reset and stays 0 across the whole real sense that follows, including while the strap pulses.
+|`smu_secure_tm_real_sense_window_test` |sep |3 |`secure_tm_o` latches the strap at the SEP fuse-sense completion, clears under a second cold reset and stays 0 across the whole real sense that follows, including while the strap pulses, and across four more senses with the strap pulsed against the two early capture edges.
 |`smu_sep_cold_reassert_during_sense_test` |sep |3 |Re-asserting the cold reset after the SEP fuse sense and at chosen points inside a later sense resets the SEP, clears the done flag, aborts the partial sense and lets a full sense restart.
 |`smu_smc_mailbox_int_test` |smc |2 |smc_ext_mailbox_interrupts width plus mailbox 0 / 31 bit mapping (SMU_ALL_004)
 |`smu_smc_mailbox_sanity_test` |smc |1 |outbound-0 STATUS/IRQEN via fabric J2A
@@ -669,7 +670,7 @@ read "3, parked", and none is); the Scenario column is the one-line intent.
 |`smu_smc_mailbox_status_error_test` |smc |3 |Outbound mailbox 0 reports FIFO occupancy in STATUS, answers an empty read and a full write with SLVERR and the matching error flags, raises and drops its interrupt lane on enable and acknowledge, and refuses writes to its read-only registers.
 |`smu_smc_mailbox_threshold_lane_test` |smc |3 |The write-threshold interrupt of outbound mailbox 0 latches independently of IRQEN, reaches interrupt lane 0 only while enabled, returns to baseline on flush and acknowledge, and follows the clamped WIRQT threshold.
 |`smu_smc_reset_unit_state_test` |smc |3 |After boot the SMC reset unit registers read their documented reset values and the isolation, skip-repair and sync outputs are idle.
-|`smu_smc_sram_init_sequence_test` |smc |3 |`smc_init_mem_done_o` rises once per cold boot after the scratchpad zero-fill has written and before the SMC fetches from the ROM, and rises again after a second cold reset.
+|`smu_smc_sram_init_sequence_test` |smc |3 |`smc_init_mem_done_o` rises once per cold boot after the scratchpad zero-fill has written and before the SMC fetches from the ROM, and rises again after a second cold reset; on both boots the SMC core resets stay asserted until the zero-fill completes.
 |`smu_wrapper_elaboration_test` |wrapper |1 |SMU_ALL_001: the SEP=1 wrapper composes SMC+SEP+DTP+xbar on one clock/reset domain and exports the SEP lifecycle state.
 |`smu_wrapper_jtag_ptap_test` |wrapper |1 |The primary TAP answers on the production wrapper while the SEP is executing, and TAP access does not disturb it.
 |`smu_sep_boot_health_test` |wrapper |1 |The SEP boots the real DV boot-health image and parks in its own pass loop, with the boot order observed.
@@ -1448,17 +1449,17 @@ above the window are graded by `CHK-FILTER-EDGE-BELOW` and `CHK-FILTER-EDGE-ABOV
 
 *Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `fabric`, `hosted`, `all`; `timeout_sec` 1800; tags `fabric`, `no_sep`, `smn`, `tier_c`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 3, so three seeds per regression); tool Verilator on `target = "compile_smu_chiplet"`.
 
-*Randomization*: RAND-REP: the seed draws the ID set of the read train (sixty-four distinct ARIDs from the 8-bit ID width, with the all-zero and all-ones IDs, the minimum and maximum of the width, pinned into every drawn set), the write train running twice, once under each of the two pinned IDs as its one AWID and graded by `CHK-AXIIN-DEPTH-ORDER` each time, so both reach the inbound AWID; the burst shapes (the register-target INCR read and the INCR write each at AxLEN 1 or 3, two or four 32-bit beats, the lengths a WRAP burst admits inside the four CHIP_CONFIG registers and the first four SCRATCH_COLD words, the WRAP read at VERSION_LO and the FIXED write at SCRATCH_COLD each at the address, length and size of its INCR control), graded by `CHK-AXIIN-BURST` and `CHK-AXIIN-BURST-FIXED`; and the position of the unsupported-burst step on the inbound port (before the read train, between the trains or after the write trains), the read train returning the VERSION_LO reset value under every drawn ID and each write train leaving its last word as `CHK-AXIIN-DEPTH` and `CHK-AXIIN-DEPTH-ORDER` compare them. The eight-beat INCR burst into the SPM and the SPM size and address-walk cells keep their shapes; the outbound responder delays stay with `smu_axi_out_outstanding_test`. Every drawn cell is logged at the draw and in the PASS line of the checker that grades it; 3 seeds per regression (`reseed = 3`).
+*Randomization*: RAND-REP: the seed draws the ID set of the read train (sixty-four distinct ARIDs from the 8-bit ID width, with the all-zero and all-ones IDs, the minimum and maximum of the width, pinned into every drawn set), the write train running twice, once under each of the two pinned IDs as its one AWID and graded by `CHK-AXIIN-DEPTH-ORDER` each time, so both reach the inbound AWID; the burst shapes (the register-target INCR read and the INCR write each at AxLEN 1 or 3, two or four 32-bit beats, the lengths a WRAP burst admits inside the four CHIP_CONFIG registers and the first four SCRATCH_COLD words, with an INCR and a WRAP read of the four SCRATCH_COLD words at a fixed four beats, the WRAP read at VERSION_LO and the FIXED write at SCRATCH_COLD each at the address, length and size of the INCR burst of its direction, and each of the six bursts issued twice), graded by `CHK-AXIIN-BURST` and `CHK-AXIIN-BURST-FIXED`; and the position of the register-burst step on the inbound port (before the read train, between the trains or after the write trains), the read train returning the VERSION_LO reset value under every drawn ID and each write train leaving its last word as `CHK-AXIIN-DEPTH` and `CHK-AXIIN-DEPTH-ORDER` compare them. The eight-beat INCR burst into the SPM and the SPM size and address-walk cells keep their shapes; the outbound responder delays stay with `smu_axi_out_outstanding_test`. Every drawn cell is logged at the draw and in the PASS line of the checker that grades it; 3 seeds per regression (`reseed = 3`).
 
-*Objective*: The inbound SMN port carries several transfers in flight and refuses the burst types the register targets do not support.
+*Objective*: The inbound SMN port carries several transfers in flight, and a burst to a register target completes with one of the two outcomes the SMC memory map allows.
 
 *Test Coverage*:
 
 * With the SMC local aperture routed and an INBOUND0 window opened over JTAG2AXI, sixty-four reads of `VERSION_LO` under distinct ARIDs drawn from the seed, with the all-zero and all-ones IDs pinned into every set, are launched while RREADY is held low. The AR handshakes the port accepts before its first R handshake are counted on the `ext_in_*` pins, and at least two must be accepted: a port that serialises accepts one and fails here. Every read must then return the VERSION_LO RDL reset value with OKAY, so a dropped transfer fails on its bounded wait.
 * Sixty-four writes under one AWID, once under the all-zero and once under the all-ones ID, are launched against `SCRATCH_COLD` while BREADY is held low; the AW handshakes accepted before the first B handshake are counted the same way and at least two are required each time. The last value written is what a later read returns, which is the ordering AXI requires of same-ID transfers.
 * No specification document states the inbound port's outstanding depth (`doc/integrator/src/smu.adoc` "SMU Default Parameters" sizes no such queue), so the floor of two is a DV-owned rule and the accepted count the port reaches is logged with each depth check rather than compared against a stated depth.
-* A two- or four-beat (seed-drawn) 32-bit INCR burst read from VERSION_LO, inside the four CHIP_CONFIG registers, and one written inside the first four SCRATCH_COLD words are OKAY, and a WRAP burst read and a FIXED burst write of the same address, length and size are refused with SLVERR, so the refusal follows the burst type and not the length; the seed also places this step before, between or after the trains.
-* Spec gap: no SMC chapter states how the register path answers a non-incrementing or a multi-beat INCR burst (`hw/sys/smc/doc/fabric.adoc` names only the decode error of a deny entry); the SLVERR and OKAY expectations are the documentation item.
+* Two- or four-beat (seed-drawn) 32-bit bursts at register targets: an INCR and a WRAP read from VERSION_LO, inside the four CHIP_CONFIG registers, and an INCR and a FIXED write from the first SCRATCH_COLD word. Register regions support single-beat transactions only, and a burst to one answers `SLVERR` and leaves the registers unchanged, or its beats reach the registers one at a time (`hw/sys/smc/doc/memmap.adoc`, "Single-Beat Register Access"). Each burst must complete with one of these outcomes. The RRESP of every beat of a read is sampled on the `ext_in_*` pins: all beats answer `SLVERR`, or all answer `OKAY` and the VERSION_LO, VERSION_HI and CHIPLET_TYPE beats equal the VERSION_LO RDL reset value and single-beat reads of the other two registers. VERSION_HI and CHIPLET_TYPE can both read 0, so a four-beat INCR and a four-beat WRAP read of the first four SCRATCH_COLD words, which hold distinct known values, follow, and an `OKAY` answer must carry all four. The WRAP read starts at the second word, so its beats return words 1, 2, 3 and 0, an order an INCR burst does not give. After each write, single-beat reads of the first four SCRATCH_COLD words, written with known words beforehand, must match the response. The seed also places this step before, between or after the trains.
+* The same section says that the outcome depends on the unit and on the burst type, length and `AxCACHE`, and does not say which burst gets which, so the response of each register burst is logged and no single code is required. CHIP_CONFIG and SCRATCH_COLD are in one unit, `smc_misc_wrap` (`hw/sys/smc/doc/memmap.adoc`, "Generated Register Blocks"), and no burst sets `AxCACHE`, so bursts of one direction, type and length must get the same outcome. This compares the two issues of each of the six bursts and, when the seed draws four-beat reads, the VERSION_LO reads with the SCRATCH_COLD reads of the same type.
 * S3 takes the same window into the SMC SPM (`SMC_TOP_SPM_MEMORY_BASE_ADDR`/`_SIZE` in `smc_addr.h`): every AxSIZE with each of address bits [2:0] set and cleared between transfers, and a 32-bit write and read at every address bit the SPM leaves free, read back what was written; an eight-beat INCR burst reads back its beats, and a WRAP write followed by an INCR write complete, the INCR one OKAY.
 
 *Test Procedure*:
@@ -1468,7 +1469,7 @@ above the window are graded by `CHK-FILTER-EDGE-BELOW` and `CHK-FILTER-EDGE-ABOV
 . Draw the ID set, the burst beat counts and the position of the burst step from the seed and log them.
 . Arm an AR/R accept counter on the `ext_in_*` pins, hold RREADY low, issue sixty-four reads of `VERSION_LO` with the drawn distinct ARIDs; require at least two AR handshakes before the first R handshake, then compare each data word and response.
 . Arm an AW/B accept counter, hold BREADY low, issue sixty-four writes to `SCRATCH_COLD` under the all-zero AWID; require at least two AW handshakes before the first B handshake, then read the register back and compare against the last value written; repeat under the all-ones AWID.
-. At the drawn position, issue an INCR burst read and write of the drawn beat counts at the register targets and require OKAY. Error injection. Point: the same register targets on the inbound SMN port, through the open INBOUND0 window. Kind: a WRAP burst read and a FIXED multi-beat burst write of the same address, length and size as the INCR bursts, burst types the register targets do not support. Expected response: SLVERR on each.
+. At the drawn position, write known words to the first four SCRATCH_COLD registers and read them back. Error injection. Point: the register targets on the inbound SMN port, through the open INBOUND0 window. Kind: an INCR and a WRAP burst read of the drawn beat count from VERSION_LO, an INCR burst read of the four SCRATCH_COLD words from the first and a WRAP burst read of them from the second, the four reads issued twice, then an INCR and a FIXED burst write of the drawn beat count, each issued twice with new words, where the registers support single beats only. Expected response: a read answers SLVERR on every beat, or OKAY on every beat with the words that single-beat reads return; a write answers SLVERR with the four words unchanged, or OKAY with its beats in the words; bursts of one direction, type and length get the same outcome. Read the four words back after each write and log each response.
 . Write and read the SPM at every size cell and address-walk cell, write and read an INCR burst, then issue a WRAP write and an INCR write.
 
 *Checkers*:
@@ -1476,16 +1477,16 @@ above the window are graded by `CHK-FILTER-EDGE-BELOW` and `CHK-FILTER-EDGE-ABOV
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-AXIIN-DEPTH` |the inbound port accepts at least two address handshakes before it returns the first response, on the read train under the seed-drawn distinct ARIDs and on each write train under a pinned AWID, wherever the seed places the unsupported bursts, and every read returns the VERSION_LO RDL reset value with OKAY
+|`CHK-AXIIN-DEPTH` |the inbound port accepts at least two address handshakes before it returns the first response, on the read train under the seed-drawn distinct ARIDs and on each write train under a pinned AWID, wherever the seed places the register bursts, and every read returns the VERSION_LO RDL reset value with OKAY
 |`CHK-AXIIN-DEPTH-ORDER` |sixty-four inbound writes in flight under one AWID, the all-zero and then the all-ones ID, leave the last value written in SCRATCH_COLD each time
-|`CHK-AXIIN-BURST` |an inbound INCR burst read and write of the seed-drawn two or four beats at the register targets are OKAY, and a WRAP burst read of the same shape is refused with SLVERR
-|`CHK-AXIIN-BURST-FIXED` |an inbound FIXED burst write of the seed-drawn two or four beats at a register target is refused with SLVERR
+|`CHK-AXIIN-BURST` |an inbound INCR burst read, WRAP burst read and INCR burst write of the seed-drawn two or four beats at the register targets each complete within the bound; a read answers SLVERR on every beat, or OKAY on every beat with the VERSION_LO RDL reset value first and then the VERSION_HI and CHIPLET_TYPE words that single-beat reads return; a four-beat INCR read of the first four SCRATCH_COLD words and a four-beat WRAP read of them from the second word answer SLVERR on every beat, or OKAY on every beat with the four distinct words in the order of the burst type; the write answers SLVERR with the first four SCRATCH_COLD words unchanged, or OKAY with its beats in them. Each burst is issued twice, and all bursts of one direction, type and length get the same outcome, the four-beat reads at VERSION_LO and at SCRATCH_COLD included. The responses are logged
+|`CHK-AXIIN-BURST-FIXED` |an inbound FIXED burst write of the seed-drawn two or four beats at a register target completes within the bound and answers SLVERR with the first four SCRATCH_COLD words unchanged, or OKAY with its last beat in the first word. It is issued twice and gets the same outcome both times. The response is logged
 |`CHK-AXIIN-SPM-SWEEP` |every SPM size and address cell reads back OKAY with the bytes written, the INCR burst reads back its beats, and the INCR write after the WRAP write is OKAY
 |===
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `fabric`, `hosted`.
 
-*Scope limit*: None stated.
+*Scope limit*: which of the two outcomes a register burst gets is logged and not graded, because no document states it. The outcome of a read is not compared with that of a write of the same type and length, because the section does not name the direction. With two-beat reads drawn, the VERSION_LO reads are compared only with their repeats, because the SCRATCH_COLD reads have four beats. The data of a read that answers SLVERR is not compared, nor is the LC_STATE beat, the fourth, of a CHIP_CONFIG read that answers OKAY: LC_STATE returns the value SEP drives at that moment (`hw/sys/smc/regs/blocks/chip_config/chip_config.rdl`).
 
 '''''
 [[sec-018-smu_xbar_connectivity_matrix_test]]
@@ -2346,6 +2347,7 @@ grade CHK-BOOT-SEQ-GATE-SEP (its pin map has no `sep_reset_n_o`) or CHK-BOOT-SEQ
 * Exercises SMC fuse/warm/cool/cold IC_RESET ports one at a time and checks hierarchical jtag_smc_reset_ctrl ovrd/val fields for mutual exclusion.
 * Port map on the wrapper (SEP=1, eight SEP ports): EXT@0, SEP@1..8, SMC fuse@9, warm@10, cool@11, cold@12 (`SMU_IC_RESET_SMC_*_PORT` in `smu_jtag_helpers`, derived from the slice widths in `doc/integrator/src/smu.adoc` "IC_RESET TDR Structure").
 * Must FAIL if wrong port toggles wrong reset domain.
+* The `stap_smc` debug level gates the fuse and warm overrides, and the cool and cold overrides have no gate. In the fuse and warm legs, the cool override asserts the primary reset. The reset closes the level with no clock edge, and the held fuse or warm override leaves the SMC port. The leaf clears the held pair before it releases cool, because the pair acts again when the level opens.
 
 *Test Procedure*:
 
@@ -2360,6 +2362,9 @@ grade CHK-BOOT-SEQ-GATE-SEP (its pin map has no `sep_reset_n_o`) or CHK-BOOT-SEQ
 |===
 |Checker |Description
 |`CHK-IC-DOMAIN` |Evidence token `IC_RESET_DOMAIN_EXCL`: one domain ovrd exclusive
+|`CHK-IC-GATED` |Evidence token `IC_RESET_GATED_UNDER_COOL`: the held fuse or warm override reads 0 at the SMC port while the primary reset of the cool override closes `stap_smc`
+|`CHK-IC-WRITE-BACK` |Evidence token `IC_RESET_PAIR_WRITE_BACK`: the IC_RESET readback shows the fuse or warm pair cleared while cool is held
+|`CHK-IC-FINAL-IDLE` |Evidence token `IC_RESET_FINAL_IDLE`: with the primary reset released and each debug level open, the four SMC overrides read 0 and IC_RESET reads its default
 |===
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `dtp_under_smu`, `hosted`.
@@ -5479,11 +5484,11 @@ sticky DMI status the bridge presents.
 
 *Source Module*: `smu_secure_tm_real_sense_window_test` (`cocotb_wrapper/tests/`; the sequence `smu_secure_tm_real_sense_window_test_seq` in `cocotb_wrapper/seq_lib/`)
 
-*BFM / Model*: bench strap `tb_secure_tm_req` (the leaf's idle-input override drives it to 1 before the first cold reset), its read at the wrapper input `u_dut.secure_tm_req_i` on the pulse samples, and bench observation `tb_secure_tm` of `secure_tm_o` (`tb/tb_wrapper_top.sv`); `rst_cold_ni`, `jtag_trst`, `jtag_tck`, `obs_sep_rst_n_o`, `sep_fuse_sense_done_o`, `clk_smu_i`, `clk_ref_i`; the fuse-sense probe (`seq_lib/smu_fuse_sense_probe.py`), which records the rising edges of `sep_fuse_sense_done_o` and counts the `valid` strobes (bit 0) of `sep_efuse_shim_command_resp` under `u_dut`; SEP eFuse bank model inside the wrapper composition (declared in *Bench stand-ins and exceptions*); `elaboration` firmware mode under the `sep_rtl_fuse_sense` run mode, which leaves `+skip_fuse_sense` unset (the leaf fails if it is set); `+smc_efuse_hex`, `+sep_efuse_hex`, `+sep_boot_rom_image`, `+sep_itcm_hex` and `+sep_dtcm_hex` hex images
+*BFM / Model*: bench strap `tb_secure_tm_req` (the leaf's idle-input override drives it to 1 before the first cold reset), its read at the wrapper input `u_dut.secure_tm_req_i` on the pulse samples and on the `obs_sep_clk_o` edges around the release in leg 3, and bench observation `tb_secure_tm` of `secure_tm_o` (`tb/tb_wrapper_top.sv`); `rst_cold_ni`, `jtag_trst`, `jtag_tck`, `obs_sep_rst_n_o`, `sep_fuse_sense_done_o`, `clk_smu_i`, `clk_ref_i`; the fuse-sense probe (`seq_lib/smu_fuse_sense_probe.py`), which records the rising edges of `sep_fuse_sense_done_o` and counts the `valid` strobes (bit 0) of `sep_efuse_shim_command_resp` under `u_dut`; SEP eFuse bank model inside the wrapper composition (declared in *Bench stand-ins and exceptions*); `elaboration` firmware mode under the `sep_rtl_fuse_sense` run mode, which leaves `+skip_fuse_sense` unset (the leaf fails if it is set); `+smc_efuse_hex`, `+sep_efuse_hex`, `+sep_boot_rom_image`, `+sep_itcm_hex` and `+sep_dtcm_hex` hex images
 
 *Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `hosted`, `all`; `timeout_sec` 3600; tags `sep`, `efuse`, `real_rtl`; run mode `sep_rtl_fuse_sense` (real SMC and SEP fuse sense; no `+skip_fuse_sense`); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 3, so three seeds per regression); tool Verilator on `target = "compile_smu_chiplet"`.
 
-*Randomization*: RAND-REP: the seed draws the strap pulse position inside the second sense: the raise at a drawn response strobe count 1 to 253 and the drop at a later drawn count up to 254, both below 255, so the pulse ends before the fuse-sense completion rise that follows the 256th strobe, the strap is 0 at the rise and every drawn position has the stated outcome, not latched (`hw/sys/sep/doc/test_mode.adoc`, sampling table: a strap change is not a sampling event); the stays-0 compares of the second leg (`CHK-SEP-SECURE-TM-CLEAR-REAL` over the whole window, `CHK-SEP-SECURE-TM-NO-EARLY-FOLLOW` over the pulse samples and the 512 samples after the rise, its PASS lines carrying the drawn counts) run as before; under this filter the window cannot be missed (the probe counts one response strobe per `clk_smu_i` edge and the drop is drawn at or below 254, before the rise that follows the 256th strobe); a run whose strap is still 1 at the rise is logged as a missed window, its pulse leg is not claimed, and the run fails at the evidence-token gate because the `SEP_SECURE_TM_NO_EARLY_FOLLOW` token is then not logged; a pulse that covers the completion rise is not drawn, because the latched 1 after it is a leg with its own checker that this entry does not have (the first leg compares the 1 after the first sense only); the early capture is a sample point only with `SEC_DIS` asserted at the early capture point (`hw/sys/sep/doc/test_mode.adoc`, sampling table), which this entry does not hold, so every early position is measured and logged only (`secure_tm_o` logged; the two statements of that edge are in <<smu-vplan-phase3-blocked-legs>>); 3 seeds per regression (`reseed = 3`).
+*Randomization*: RAND-REP: the seed draws the strap pulse position inside the second sense: the raise at a drawn response strobe count 1 to 253 and the drop at a later drawn count up to 254, both below 255, so the pulse ends before the fuse-sense completion rise that follows the 256th strobe, the strap is 0 at the rise and every drawn position has the stated outcome, not latched (`hw/sys/sep/doc/test_mode.adoc`, sampling table: a strap change is not a sampling event); the stays-0 compares of the second leg (`CHK-SEP-SECURE-TM-CLEAR-REAL` over the whole window, `CHK-SEP-SECURE-TM-NO-EARLY-FOLLOW` over the pulse samples and the 512 samples after the rise, its PASS lines carrying the drawn counts) run as before; under this filter the window cannot be missed (the probe counts one response strobe per `clk_smu_i` edge and the drop is drawn at or below 254, before the rise that follows the 256th strobe); a run whose strap is still 1 at the rise is logged as a missed window, its pulse leg is not claimed, and the run fails at the evidence-token gate because the `SEP_SECURE_TM_NO_EARLY_FOLLOW` token is then not logged; a pulse that covers the completion rise is not drawn, because the latched 1 after it is a leg with its own checker that this entry does not have (the first leg compares the 1 after the first sense only); the early capture is a sample point only with `SEC_DIS` asserted at the early capture point (`hw/sys/sep/doc/test_mode.adoc`, sampling table), which this entry does not hold, so for this drawn pulse every early position is measured and logged only (`secure_tm_o` logged; the two statements of that edge are in <<smu-vplan-phase3-blocked-legs>>); 3 seeds per regression (`reseed = 3`).
 
 *Objective*: `secure_tm_o` latches the strap at the SEP fuse-sense completion, clears under a second cold reset and stays 0 across the whole real sense that follows, whatever the strap does before the completion.
 
@@ -5496,6 +5501,7 @@ sticky DMI status the bridge presents.
 * Strap pulse: inside that window the leaf raises the strap to 1 at a seed-drawn response strobe count and returns it to 0 at a later drawn count, both below 255; `secure_tm_o` reads 0 on every sample taken while the strap is high, because a strap change is not a sampling event. After the completion rise, with the strap at 0, `secure_tm_o` reads 0 on 512 further samples.
 * The number of response strobes seen at the completion rise and the final strap and `secure_tm_o` values are logged and not compared.
 * SEC_DIS is not observable at the SMU boundary, and the strap is 0 at the release and at the completion rise of leg 2, so this leaf does not tell the early capture point after release from the fuse-sense completion; the sampling of a 1 at the completion is proven by leg 1 only.
+* Leg 3: four more cold resets, each held as in leg 2 with the strap at 0, then released with a strap pulse placed on the falling edges of `obs_sep_clk_o` against the first and the second rising edge after `obs_sep_rst_n_o` rises, the two edges of the early capture (`hw/sys/sep/doc/security_disable.adoc`, "Reset Persistence"): a pulse that rises on the first falling edge with the wrapper reset low and falls on the next (ends before the first edge), one high across the first edge only, one high from the second edge, and one high across both; the last two are dropped once the response strobe count of the sense reaches 128. The early capture is a sampling event only with `SEC_DIS` asserted at the early capture point, which this leaf does not hold, and a strap change is not a sampling event (`hw/sys/sep/doc/test_mode.adoc`, sampling table), so with the strap 0 at the completion rise `secure_tm_o` reads 0 on every `clk_smu_i` sample from the release to the rise, over at least 1000 samples, and on the 512 samples after it. The `smu_secure_tm_window_cg` cells `ends_before_first`, `covers_first_only`, `covers_second_only`, `covers_both` and `drop_86_170` are reached on every seed.
 
 *Test Procedure*:
 
@@ -5506,6 +5512,7 @@ sticky DMI status the bridge presents.
 . Drop the strap to 0, release `rst_cold_ni` and `jtag_trst`, run the 16-pulse TAP reset walk, and sample `secure_tm_o` on every `clk_smu_i` until `sep_fuse_sense_done_o` rises, requiring at least 1000 samples, all 0.
 . Draw the raise and drop strobe counts from the seed and log them; in that window raise the strap at the drawn raise count and drop it at the drawn drop count, and require every sample while the strap is high to read 0. On each of those samples also read the wrapper input `u_dut.secure_tm_req_i` and require 1, so a pulse that did not reach the wrapper port fails the step.
 . After the completion rise take 512 samples with the strap at 0 and require every one to read 0.
+. Leg 3: for each of the four early positions, assert `rst_cold_ni` and `jtag_trst` until `obs_sep_rst_n_o` and `sep_fuse_sense_done_o` read low, hold 64 `clk_ref_i` cycles, raise `tb_fcov_gate`, release, run the TAP reset walk, place the pulse on the falling edges of `obs_sep_clk_o` (bound 200000 edges on the wait for the wrapper reset release), read the wrapper input `u_dut.secure_tm_req_i` on the rising edges before the release and on the two capture edges after it, counted apart from the placement, drop a pulse still high at response strobe 128, sample `secure_tm_o` on every `clk_smu_i` until the completion rise and on 512 samples after it, lower the gate, and require the strap at the wrapper input as the position states on each of those edges, the strap 0 at the rise, at least 1000 samples, and every sample 0.
 . Check that every bounded wait recorded a finite bound and a last observed state and none expired, and that the step stamps increase in simulation time up to the pass stamp.
 
 *Checkers*:
@@ -5515,6 +5522,7 @@ sticky DMI status the bridge presents.
 |Checker |Description
 |`CHK-SEP-SECURE-TM-CLEAR-REAL` |`secure_tm_o` reads 1 after the first sense, reads 0 on every sample of the second cold-reset hold, and reads 0 on every sample from the release to the completion rise over at least 1000 samples
 |`CHK-SEP-SECURE-TM-NO-EARLY-FOLLOW` |`secure_tm_o` reads 0 on every sample while the strap is at 1 between the two seed-drawn response strobe counts below 255, the wrapper input `secure_tm_req_i` reading 1 on each of those samples, and on every sample after the completion rise with the strap at 0
+|`CHK-SEP-SECURE-TM-EARLY-CLEAR` |in each of the four leg-3 senses, with the strap pulse ending before the first early capture edge, covering only the first, covering only the second or covering both, the wrapper input `secure_tm_req_i` reads the values of that position before the release and on the two capture edges, the strap is 0 at the completion rise and `secure_tm_o` reads 0 on every sample from the release to the rise, over at least 1000 samples, and on the 512 samples after it
 |`CHK-TIMEOUT-PATHS` |every bounded wait of the leaf, on the completion rises, the reset lows, the strobe counts and the TAP reset walk, records a finite bound and a last observed state and none expires
 |`CHK-NONVAC` |the step stamps of the leaf are strictly increasing in simulation time from the first step to the pass stamp
 |===
@@ -6559,13 +6567,13 @@ TDO-resolved checks run on cocotb only.
 
 *Source Module*: `smu_smc_sram_init_sequence_test` (`cocotb_wrapper/tests/`; the sequence `smu_smc_sram_init_sequence_test_seq` and the sampler class `smu_smc_sram_init_sampler` in `cocotb_wrapper/seq_lib/`)
 
-*BFM / Model*: the sampler, armed ahead of the shared bring-up, which reads `smc_init_mem_done_o`, the bench scratchpad write counter `smc_scratch_write_count_dv_o` (`u_smc_cpu_mem_dv` under `u_dut`) and the bench ROM read counter `smc_rom_read_count_o` (counts ROM read requests) on every `clk_smu_i` edge; stimulus `rst_cold_ni` for the second cold boot, held for 600 `clk_ref_i` edges, with `rst_primary_smc_clk_n_o` read during it; `elaboration` firmware mode under the `sep_rtl` run mode; `+smc_rom_image` set to the minimal-pass SMC ROM image, `+skip_fuse_sense` with the SMC and SEP shadow preloads, and no `+smc_scratch_ram_hex`, so the wrapper leaves `smc_disable_sram_auto_init_i` low
+*BFM / Model*: the sampler, armed ahead of the shared bring-up, which reads `smc_init_mem_done_o`, the bench scratchpad write counter `smc_scratch_write_count_dv_o` (`u_smc_cpu_mem_dv` under `u_dut`; clocks in which any bank is written), the count of the least-written bank `smc_scratch_bank_write_min_o`, the bench ROM read counter `smc_rom_read_count_o` (counts ROM read requests) and the per-hart core reset tap `smc_int_rst_core_n_o` on every `clk_smu_i` edge; stimulus `rst_cold_ni` for the second cold boot, held for 600 `clk_ref_i` edges, with `rst_primary_smc_clk_n_o` read during it; `elaboration` firmware mode under the `sep_rtl` run mode; `+smc_rom_image` set to the minimal-pass SMC ROM image, `+skip_fuse_sense` with the SMC and SEP shadow preloads, and no `+smc_scratch_ram_hex`, so the wrapper leaves `smc_disable_sram_auto_init_i` low
 
 *Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `hosted`, `all`; `timeout_sec` 1800; tags `smc`, `boot`, `cpu`, `no_sep`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`; plusargs `+smc_rom_image=hw/sys/smc/dv/assets/min_pass.rom.hex`.
 
-*Randomization*: RAND-NONE: directed, the only stimulus is a second cold reset of fixed length (600 `clk_ref_i` edges) and the verdict is the sampler's record of the done rises and the two counters; nothing is drawn, and the seed sets only the bench bring-up timing in `smu_base_test`.
+*Randomization*: RAND-NONE: directed, the only stimulus is a second cold reset of fixed length (600 `clk_ref_i` edges) and the verdict is the sampler's record of the done rises, the write and ROM read counters, the count of the least-written bank and the core resets; nothing is drawn, and the seed sets only the bench bring-up timing in `smu_base_test`.
 
-*Objective*: `smc_init_mem_done_o` rises once per cold boot after the scratchpad zero-fill has written, before the SMC fetches from the ROM, and rises again after a second cold reset.
+*Objective*: `smc_init_mem_done_o` rises once per cold boot after the scratchpad zero-fill has written, before the SMC fetches from the ROM, and rises again after a second cold reset. On both boots the four SMC core resets stay asserted until the zero-fill completes (SMU-BOOT-HW-030).
 
 *Test Coverage*:
 
@@ -6573,17 +6581,19 @@ TDO-resolved checks run on cocotb only.
 * First boot: `smc_init_mem_done_o` has exactly one rising edge, the scratchpad write count is above 0 at that edge and unchanged 64 `clk_smu_i` cycles later, and the pin reads 1.
 * The ROM read counter reads 0 at the rising edge and its first increment falls on a later cycle, because the cores are held in reset until initialization completes (`cpu.adoc`).
 * Second boot: `rst_cold_ni` is held low for 600 `clk_ref_i` edges and released; `smc_init_mem_done_o` then has a second rising edge, the pin reads 1 and the scratchpad write count at that edge exceeds the count read during the reset.
+* On both boots, the per-hart reset of each Rocket tile (`int_rst_core_n`, `hw/sys/smc/doc/clk_rst.adoc`; bench tap `smc_int_rst_core_n_o`) is 0 for all four harts on every sampled edge with `smc_init_mem_done_o` low and on every edge where the scratchpad write count rises with the pin low; the first release of any core reset falls on or after the done-rise edge, with the pin at 1 and the write count still the count at the rise (`hw/sys/smu/boot/doc/index.adoc`, SMU-BOOT-HW-030). The last write of the fill is counted on the done-rise edge, so it is not one of the edges sampled with the pin low.
+* On both boots, the first core release covers all four harts (SMU-BOOT-HW-040), every scratchpad bank has taken at least 4096 writes by then, and the write count is unchanged 64 `clk_smu_i` cycles after the done rise. The scratchpad has 32 banks of 4096 64-bit entries, one memory port each (`hw/sys/smc/doc/cpu.adoc`), so a complete fill writes each bank at least 4096 times. This bound does not use the done pin, so a fill that reports completion early fails it. The bench does not check that the writes of a bank go to different entries.
 * Measured and logged only: the level of `smc_init_mem_done_o`, the level of `rst_primary_smc_clk_n_o` and the scratchpad write count during the second reset, and the cycle numbers of both rises and of the first ROM read. The level of `smc_init_mem_done_o` while the cold reset is asserted is logged and not compared.
-* The bypass path with `smc_disable_sram_auto_init_i` high, memory repair and the scratchpad contents are out of scope: the leaf checks the indication and its order, not the data written.
+* The bypass path with `smc_disable_sram_auto_init_i` high, memory repair and the scratchpad contents are out of scope: the leaf checks the indication, its order, the core-reset hold and the number of writes of each bank, not the data written. Writes are counted per bank; that they go to different entries is not checked.
 
 *Test Procedure*:
 
 [arabic]
 . Wait for the reset-done event and require that no `+smc_scratch_ram_hex` image is set.
 . Wait for the first rise of `smc_init_mem_done_o` and 64 `clk_smu_i` cycles after it, then compare the rise count, the write count at the rise and 64 cycles later, and the pin level.
-. Wait for the first ROM read and compare the ROM read counter at the rise with 0 and the cycle order of the rise and the first read.
+. Wait for the first ROM read and compare the ROM read counter at the rise with 0 and the cycle order of the rise and the first read; compare the core-reset hold of the first boot.
 . Drive `rst_cold_ni` low for 600 `clk_ref_i` edges, log the done level, the primary reset level and the write count, release it and wait for the second rise.
-. Compare the rise count, the write count at the second rise against the count read in reset, and the pin level; stop the sampler.
+. Compare the rise count, the write count at the second rise against the count read in reset, and the pin level; wait for the first core release of the second boot and for 64 `clk_smu_i` cycles after its done rise, and compare its core-reset hold; stop the sampler.
 . Check that the sampler and every wait finished inside their bounds.
 
 *Checkers*:
@@ -6594,12 +6604,13 @@ TDO-resolved checks run on cocotb only.
 |`CHK-BOOT-INIT-DONE-ONCE` |`smc_init_mem_done_o` rises once on the first cold boot, with scratchpad writes above 0 at the rise and none in the next 64 `clk_smu_i` cycles
 |`CHK-BOOT-INIT-BEFORE-FETCH` |the ROM read counter is 0 at the done rise and first increments after it
 |`CHK-BOOT-INIT-REARM` |after a second cold reset `smc_init_mem_done_o` rises a second time with a scratchpad write count above the count read during that reset
-|`CHK-TIMEOUT-PATHS` |the sampler and the done-rise and ROM-read waits finish inside their bounds and no wait record shows an expiry
+|`CHK-BOOT-INIT-CORE-HOLD` |on both cold boots no edge has `smc_init_mem_done_o` low with a core reset released, every zero-fill write edge with the pin low has all four core resets asserted, the first core release comes at or after the done rise with the pin high and no write between the rise and that release, that release covers all four harts, every scratchpad bank has taken at least 4096 writes by then (one per entry, `cpu.adoc`), and the write count is unchanged 64 `clk_smu_i` cycles after the rise (SMU-BOOT-HW-030)
+|`CHK-TIMEOUT-PATHS` |the sampler, the done-rise, ROM-read and core-release waits finish inside their bounds and no wait record shows an expiry
 |===
 
-*Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`.
+*Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `hosted`, `all`.
 
-*Scope limit*: Measured and logged only: the level of `smc_init_mem_done_o`, the level of `rst_primary_smc_clk_n_o` and the scratchpad write count during the second reset, and the cycle numbers of both rises and of the first ROM read. The level of `smc_init_mem_done_o` while the cold reset is asserted is logged and not compared. The bypass path with `smc_disable_sram_auto_init_i` high, memory repair and the scratchpad contents are out of scope: the leaf checks the indication and its order, not the data written.
+*Scope limit*: Measured and logged only: the level of `smc_init_mem_done_o`, the level of `rst_primary_smc_clk_n_o` and the scratchpad write count during the second reset, and the cycle numbers of both rises and of the first ROM read. The level of `smc_init_mem_done_o` while the cold reset is asserted is logged and not compared. The bypass path with `smc_disable_sram_auto_init_i` high, memory repair and the scratchpad contents are out of scope: the leaf checks the indication, its order, the core-reset hold and the number of writes of each bank, not the data written. Writes are counted per bank; that they go to different entries is not checked.
 
 '''''
 ==== SMU_WRAPPER
@@ -8892,7 +8903,7 @@ sequence's own raise, outside the scoreboard
 * S1: under each of the eight AxPROT encodings ext_in reads the word at the base of the SMC external window, the external target 4 KiB above it, cross-trigger port 7's CONFIG register in the DTP control window and eFuse MAP SPARE[0], and writes each word read back to it. The window-base and DTP accesses are OKAY and their words read back unchanged; the external target's and the eFuse accesses complete. The eFuse controller's demux passes each access's address phase to its bank-control port as well (`efuse_interface_controller.sv`).
 * S2: every AxSIZE, with each of address bits [6:0] set and then cleared between accesses, writes and reads the external target; each completes.
 * S3: sixteen writes into the SMC SPM, each under its own AWID, are launched before the first response is taken while the master holds BREADY back 600 cycles; each is OKAY and every word reads back.
-* S4: sixty-four reads, alternately single and eight-beat INCR bursts, and sixty-four writes over sixteen IDs are launched together at the external target, and then at the DTP CONFIG word, before the first response is taken, with RREADY and BREADY held low for 20000 cycles from the start of each train; every one completes, and the DTP word written back is unchanged. A read and write-back of eFuse SPARE[0] at AxPROT 0 follow.
+* S4: sixty-four reads, alternately single and eight-beat INCR bursts, and sixty-four writes over sixteen IDs are launched together at the external target, and then at the DTP CONFIG word, before the first response is taken, with RREADY and BREADY held low for 20000 cycles from the start of each train; every one completes, and the DTP word written back is unchanged. At the DTP word the single-beat reads and the writes are OKAY. The SMC external and DTP windows are register regions, where a burst answers `SLVERR` and leaves the registers unchanged or its beats reach the registers one at a time (`hw/sys/smc/doc/memmap.adoc`, "Single-Beat Register Access"), so each eight-beat read there must answer OKAY on every beat or SLVERR on every beat, sampled per RID on the `ext_in_*` pins, and the outcomes are logged. The section makes the outcome depend on the unit and on the burst type, length and `AxCACHE`, and the thirty-two eight-beat reads differ only in ARID, so all of them must get the same one. The responses at the external target are not graded. A read and write-back of eFuse SPARE[0] at AxPROT 0 follow.
 * S5: holding the cool reset pin asserts the SMC primary reset, which the SMU crossbar and its ID converters also run on (`smu.sv`), and releasing it releases the SMC.
 
 *Test Procedure*:
@@ -8902,7 +8913,7 @@ sequence's own raise, outside the scoreboard
 . For each AxPROT, read, write back and read again the window-base word, the external target, the DTP CONFIG word and eFuse SPARE[0].
 . Write and read the external target at each AxSIZE and offset.
 . Launch the sixteen-write train with BREADY held back, collect the responses, and read every word back.
-. Launch the sixty-four-read and sixty-four-write trains together at the external target and then at the DTP CONFIG word with RREADY and BREADY held low, collect the responses, read the DTP word, and read and write back eFuse SPARE[0].
+. Launch the sixty-four-read and sixty-four-write trains together at the external target and then at the DTP CONFIG word with RREADY and BREADY held low, sample every R beat on the `ext_in_*` pins, collect the responses, read the DTP word, and read and write back eFuse SPARE[0].
 . Hold the cool reset pin, sample the SMC primary reset, release the pin and wait for the reset to release.
 
 *Checkers*:
@@ -8913,7 +8924,7 @@ sequence's own raise, outside the scoreboard
 |`CHK-SMC-WINDOW-PROT` |under every AxPROT the window-base and DTP reads and write-backs are OKAY and the words read back unchanged, and the external target's and eFuse accesses complete
 |`CHK-SMC-WINDOW-EXTERNAL-SIZE` |all ten size and offset cells at the external target complete
 |`CHK-SMC-WINDOW-AWID-TRAIN` |every write of the train is OKAY and every word reads back
-|`CHK-SMC-WINDOW-HELD-TRAIN` |all 128 held accesses at each target complete and the DTP word reads back unchanged
+|`CHK-SMC-WINDOW-HELD-TRAIN` |all 128 held accesses at each target complete and the DTP word reads back unchanged; at the DTP word every single-beat read and every write is OKAY, and each eight-beat read answers OKAY on every beat or SLVERR on every beat, with the same outcome for all thirty-two, so DECERR, a mix within a read or between reads, or a missing response fails; the DTP reads around the trains and the eFuse SPARE[0] read after them are OKAY
 |`CHK-SMC-WINDOW-COOL-RESET` |the SMC primary reset is low while the cool reset pin is held and high after its release
 |`CHK-AXI-SVA-SMU-IN` |the `ocah_axi_sva` rules (reset, handshake, X, burst, ID and response) hold on the SMU inbound boundary (`smu_axi_in_req` / `smu_axi_in_resp`) for every AW and AR handshake the leaf drives; `+axi_sva_need_smu_in` fails the leaf on VCS when no handshake was graded; protocol, not data
 |`CHK-AXI-SVA-XBAR-EXT-IN` |the `ocah_axi_sva` rules (reset, handshake, X, burst, ID and response) hold on the crossbar external inbound initiator port for every AW and AR handshake the leaf drives; `+axi_sva_need_xbar_ext_in` fails the leaf on VCS when no handshake was graded; protocol, not data
@@ -8923,7 +8934,7 @@ sequence's own raise, outside the scoreboard
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `fabric`, `hosted`.
 
-*Scope limit*: None stated.
+*Scope limit*: which of the two outcomes the eight-beat reads at the DTP CONFIG word get is logged and not graded, because no document states it. No read data of the held trains is compared, neither of the thirty-two eight-beat nor of the thirty-two single-beat reads at the DTP CONFIG word; that word is compared by the single reads before and after the train.
 
 '''''
 
@@ -9209,6 +9220,7 @@ sequence's own raise, outside the scoreboard
 * S2, the pinned window on every seed: `lc_sigint_inject_i` driven to 1, the n rail of LC_STATE bit 0 (`lc_state_o` `0xE0`), so the p rails keep TEST_DEV and all three refusals are the integrity error's: `lc_sigint_err_o` is 1, the SPARE[0] read is refused with `0xBADCAB1E`, and the write and the JTAG_PUBLIC_IDENTITY read are refused, and a SEP OTP read of SPARE0 returns SUCCESS with the S1 pattern while `lc_sigint_err_o` is still 1; driven to 0 at once (hold 0), `lc_sigint_err_o` is 0, SPARE[0] reads back the S1 pattern, the JTAG_PUBLIC_IDENTITY read returns SUCCESS with the image word and SEP SPARE0 reads the S1 pattern.
 * S3, the drawn window: once `lc_state_o` and the SMC's LC_STATE input carry the broken pair (a precondition, since both read the forced net), `lc_sigint_err_o` is 1; an SMC OTP read of SPARE[0] is refused with `0xBADCAB1E`, a write of a second pattern is refused, and the JTAG_PUBLIC_IDENTITY read is refused; a SEP OTP read of SPARE0 returns SUCCESS with the S1 pattern while `lc_sigint_err_o` is still 1, so the SEP bridge is live rather than answering zeros.
 * S4: with the pair released after the drawn hold, `lc_sigint_err_o` is 0, both LC_STATE observations carry the TEST_DEV word, SPARE[0] reads back the S1 pattern, so the refused write did not land, the JTAG_PUBLIC_IDENTITY read returns SUCCESS with the image word, and SEP SPARE0 still reads the S1 pattern.
+* S5, the rail walk on every seed: each of the eight rails of the exported pair, LC_STATE bit 0 to 3, n then p, is inverted in turn through `lc_sigint_inject_i`; once `lc_state_o` carries the broken pair (a precondition) `lc_sigint_err_o` is 1, and once the inject is driven to 0 and `lc_state_o` carries the TEST_DEV word again `lc_sigint_err_o` is 0. `smu_lc_sigint_cg` reaches all eight `cp_bit_rail` cells on every seed.
 
 *Test Procedure*:
 
@@ -9218,6 +9230,7 @@ sequence's own raise, outside the scoreboard
 . Pinned window, on every seed (S2): drive `lc_sigint_inject_i` to 1, the n rail of LC_STATE bit 0, and wait, at most 16 `clk_smu_i` cycles, for `lc_state_o` to carry `0xE0`; require `lc_sigint_err_o` 1, the SMC OTP read of SPARE[0] refused (SLVERR or DECERR) with `0xBADCAB1E`, the write of a second pattern and the JTAG_PUBLIC_IDENTITY read refused, and the SEP OTP read of SPARE0 returning SUCCESS with the S1 pattern while `lc_sigint_err_o` is still 1; drive the input to 0 at once (hold 0), wait under the same bound for the TEST_DEV word, and require `lc_sigint_err_o` 0, SPARE[0] reading the S1 pattern (the refused write did not land), the JTAG_PUBLIC_IDENTITY read returning SUCCESS with the image word and SEP SPARE0 the S1 pattern.
 . Error injection. Point: the bench's LC_STATE pair fault inject on smu's `sep_lc_state`, armed by `+lc_sigint_inject` and driven by `lc_sigint_inject_i`. Kind: the drawn rail of the drawn bit of the exported pair inverted, so the pair fails its differential check (the p rails keep the TEST_DEV state under an n-rail flip). Expected response: `lc_state_o` carries the broken pair within 16 `clk_smu_i` cycles, `lc_sigint_err_o` is 1, the SMC OTP read of SPARE[0] is refused (SLVERR or DECERR) with `0xBADCAB1E`, the write of a second pattern and the JTAG_PUBLIC_IDENTITY read are refused, and the SEP OTP read of SPARE0 returns SUCCESS with the S1 pattern while `lc_sigint_err_o` is still 1. Drive the drawn bit, rail and arm bit on `lc_sigint_inject_i` and wait, at most 16 `clk_smu_i` cycles, for `lc_state_o` to carry the broken pair; sample the observations and issue the S3 SMC and SEP OTP single operations.
 . Hold the inject for the drawn length and require `lc_sigint_err_o` still 1; lower `lc_sigint_inject_i` and wait, under the same bound, for `lc_state_o` to carry the TEST_DEV word; sample the observations and issue the S4 SMC and SEP OTP single operations.
+. Rail walk (S5): for each LC_STATE bit 0 to 3 and rail n then p, raise `tb_fcov_gate`, drive the bit, the rail and the arm bit on `lc_sigint_inject_i`, wait under the same bound for `lc_state_o` to carry the broken pair and sample `lc_sigint_err_o`; drive the input to 0, wait for the TEST_DEV word, sample `lc_sigint_err_o` again, lower the gate and leave the input at 0 for 2 more `clk_smu_i` cycles, so the bench saves the legal pair before the next rail; require the eight (raised, cleared) pairs to read (1, 0).
 
 *Checkers*:
 
@@ -9229,6 +9242,7 @@ sequence's own raise, outside the scoreboard
 |`CHK-LC-SIGINT-SMC-OTP-CLOSED` |in the pinned window (the n rail of LC_STATE bit 0, hold 0, on every seed) and under the drawn broken pair the SMC SPARE[0] read is refused with a bus error and `0xBADCAB1E`, the SPARE[0] write is refused, and the JTAG_PUBLIC_IDENTITY read is refused with `0xBADCAB1E` and not the identity word the image holds; under an n-rail flip the three refusals are the integrity error's, and under a p-rail flip (PROD, RMA_SIP_0, a nibble outside the state table, PROD_END: restricted states that still admit that read) the JTAG_PUBLIC_IDENTITY read's refusal is the integrity error's
 |`CHK-LC-SIGINT-SEP-OTP-OPEN` |in the pinned window (the n rail of LC_STATE bit 0, hold 0, on every seed) and under the drawn broken pair the SEP SPARE0 read returns SUCCESS with `0x3C5AA5C3` and `lc_sigint_err_o` is still 1 after it
 |`CHK-LC-SIGINT-RELEASED` |with the legal pair restored after the pinned window (hold 0) and after the seed-drawn hold, `lc_sigint_err_o` is 0, both LC_STATE observations are `0xF0`, the SPARE[0] read returns SUCCESS with the S1 pattern, the JTAG_PUBLIC_IDENTITY read returns SUCCESS with the word the SMC shadow image holds there, and the SEP SPARE0 read returns SUCCESS with `0x3C5AA5C3`
+|`CHK-LC-SIGINT-RAIL-WALK` |on every seed each of the eight rails of the exported pair, LC_STATE bit 0 to 3, n then p, inverted in turn: `lc_sigint_err_o` is 1 once `lc_state_o` carries the broken pair and 0 once the inject is driven to 0 and `lc_state_o` carries `0xF0`
 |assertion |LC sigint fail-closed sweep incomplete <steps>
 |===
 
@@ -10722,7 +10736,7 @@ sequence's own raise, outside the scoreboard
 
 *Source Module*: `smu_sys_in_filter_src_id_rule_test` (`cocotb_wrapper/tests/`; the sequence `smu_sys_in_filter_src_id_rule_test_seq` in `cocotb_wrapper/seq_lib/`)
 
-*BFM / Model*: `ocah_jtag_vip` (the primary TAP and the SMC fabric JTAG2AXI bridge: 8-byte writes of the three SYS_IN entry 0 registers and one FILTER_CONFIG read, used for setup and reprogramming, 33 JTAG2AXI accesses in all); `ocah_axi_vip` master on the external AXI input of the SMU with the primary reset `rst_primary_smc_clk_no` as its reset, issuing 4-byte reads and writes and 16-byte INCR bursts with AxUSER bits [3:0] set to the source ID and, in the group-ID step, AxUSER bits [7:4] set to a transaction group_id, every other AxUSER bit zero, through the `user` argument of `read_bytes_result` and `write_bytes_result` and the bench wiring of `ext_in_awuser` and `ext_in_aruser` (`tb/tb_wrapper_top.sv`); `elaboration` firmware mode under the `sep_rtl` run mode; `+skip_fuse_sense` with the default SMC and SEP shadow preloads, `+pll_sys_period_ns=10`, and the `+smc_efuse_hex`, `+sep_efuse_hex`, `+sep_boot_rom_image`, `+sep_itcm_hex` and `+sep_dtcm_hex` hex images; the register addresses and field masks come from the generated `smc_addr.h` and `filter_ctrl.h` of the register collateral
+*BFM / Model*: `ocah_jtag_vip` (the primary TAP and the SMC fabric JTAG2AXI bridge: 8-byte writes of the three SYS_IN entry 0 registers and one FILTER_CONFIG read, used for setup and reprogramming, 37 JTAG2AXI accesses in all); `ocah_axi_vip` master on the external AXI input of the SMU with the primary reset `rst_primary_smc_clk_no` as its reset, issuing 4-byte reads and writes of the registers and 16-byte INCR bursts to the SMC SPM with AxUSER bits [3:0] set to the source ID and, in the group-ID step, AxUSER bits [7:4] set to a transaction group_id, every other AxUSER bit zero, through the `user` argument of `read_bytes_result` and `write_bytes_result` and the bench wiring of `ext_in_awuser` and `ext_in_aruser` (`tb/tb_wrapper_top.sv`); `elaboration` firmware mode under the `sep_rtl` run mode; `+skip_fuse_sense` with the default SMC and SEP shadow preloads, `+pll_sys_period_ns=10`, and the `+smc_efuse_hex`, `+sep_efuse_hex`, `+sep_boot_rom_image`, `+sep_itcm_hex` and `+sep_dtcm_hex` hex images; the register addresses and field masks come from the generated `smc_addr.h` and `filter_ctrl.h` of the register collateral
 
 *Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `fabric`, `hosted`, `all`; `timeout_sec` 3000; tags `depth`, `fabric`, `no_sep`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`; plusargs `+pll_sys_period_ns=10`.
 
@@ -10739,7 +10753,7 @@ sequence's own raise, outside the scoreboard
 * Group ID: `hw/ip/axi_filter/doc/index.adoc` states group ID matching is disabled at build time on every instance, and `filter_ctrl.rdl` states a transaction whose group_id is 0 matches regardless of the field, so the leaf drives a non-zero transaction group_id that differs from the entry field, which group matching, were it enabled, would refuse: entry `group_id` 1 against transaction group_id 4, 15 against 2 and 8 against 11, each carried in AxUSER bits [7:4] beside the source ID 5, admit AR and AW and the read returns the written pattern; with `group_id` 8 and the entry disabled, and with `group_id` 8 and the range moved to the next page, AR and AW with transaction group_id 11 answer DECERR. No document states which AxUSER bits carry the group_id; the lane is the leaf's choice and has no positive control, since matching is disabled.
 * The source ID occupies AxUSER[3:0], the four bits the SMC inbound and outbound filters compare (`hw/sys/smc/doc/fabric.adoc`, "Output Remapping"; `doc/integrator/src/smu-composition.adoc`: the SMU ports carry AxUSER[3:0] unchanged); the leaf drives bits [3:0], and the S2/S3 pair (5 admitted, 6 and 0 refused) is the witness that the entry reads that lane.
 * Wildcard: with `src_id` 0 the entry admits AR and AW at each AxUSER value 0 to 15, after AxUSER 6 and 0 were refused under `src_id` 5.
-* Single-term flips, each followed by restoring the term: `entry_enabled` 0, the range moved to the next page, `allow_ns` 1 against `prot[1]` 0, `src_id` 6 against AxUSER 5, and `allow_burst` 0 against a four-beat INCR burst (AxLEN 3). Each flip answers DECERR on AR and AW, the first read after the restore returns the value the entry held before the refused write, and the restored term admits an AW and the AR that reads it back.
+* Single-term flips, each followed by restoring the term: `entry_enabled` 0, the range moved to the next page, `allow_ns` 1 against `prot[1]` 0, `src_id` 6 against AxUSER 5, and `allow_burst` 0 against a four-beat INCR burst (AxLEN 3). Each flip answers DECERR on AR and AW, the first read after the restore returns the value the target held before the refused write, and the restored term admits an AW and the AR that reads it back. The first four flips probe SCRATCH_COLD with single beats. For the `allow_burst` flip the entry is moved to the second 4 KB page of the SMC SPM and back, and a burst is written there first: bursts are supported to the scratchpad RAM, while a burst to a register region may itself answer SLVERR (`hw/sys/smc/doc/memmap.adoc`, "Single-Beat Register Access"). The four beats carry different words and all four are compared on both reads after the restore.
 * Permission bits: `read_allowed` 0 with `write_allowed` 1 refuses the AR and admits the AW; `write_allowed` 0 with `read_allowed` 1 refuses the AW, the register keeps the value the admitted AW wrote, and the AR is admitted.
 * `allow_ns` against `prot[1]`: with `allow_ns` 0, `prot[1]` 0 is admitted and `prot[1]` 1 refused; after one reprogramming to `allow_ns` 1 the result reverses, on AR and AW at every `prot[2]` and `prot[0]` value (32 cells), with the admitted cells reading back the written pattern.
 * The JTAG2AXI polls and external-response waits each record their bound, the clock cycles used and the last state; the bound of an external response is 200 us.
@@ -10756,7 +10770,7 @@ sequence's own raise, outside the scoreboard
 . Error injection. Point: the first SMC watchdog control register, on another page of the SMC aperture, AR and AW with AxUSER 5. Kind: an access outside the range of entry 0, matched by no entry. Expected response: both answer DECERR, with the in-range OKAY control earlier.
 . Program `group_id` 1, 15 and 8 and probe each with a different non-zero transaction group_id in AxUSER bits [7:4]. Error injection. Point: inbound filter entry 0 with `group_id` 8, AR and AW carrying transaction group_id 11 beside source ID 5. Kind: the entry disabled, then enabled with its range moved to the next page. Expected response: AR and AW answer DECERR in both cases, where the enabled in-range entry admitted the same accesses and the read returned the written pattern.
 . Restore the range, program `src_id` 0, write and read back at each AxUSER 0 to 15, then restore `src_id` 5.
-. Error injection. Point: inbound filter entry 0, one term flipped at a time: `entry_enabled` 0, the range moved to the next page, `allow_ns` 1 against `prot[1]` 0, `src_id` 6 against AxUSER 5, and `allow_burst` 0 against a four-beat INCR burst (AxLEN 3). Kind: a single match term broken while the others hold. Expected response: each flip answers DECERR on AR and AW (only the worst response of the blocked burst is compared), and after the restore the first read returns the value the entry held before the refused write and the restored term admits an AW and the AR that reads it back.
+. Error injection. Point: inbound filter entry 0, one term flipped at a time: `entry_enabled` 0, the range moved to the next page, `allow_ns` 1 against `prot[1]` 0, `src_id` 6 against AxUSER 5, each probed at one SCRATCH_COLD register, and `allow_burst` 0 against a four-beat INCR burst (AxLEN 3) at the start of the second 4 KB SPM page, with the entry moved to that page and back. Kind: a single match term broken while the others hold. Expected response: each flip answers DECERR on AR and AW (only the worst response of the blocked burst is compared), and after the restore the first read returns the value the target held before the refused write and the restored term admits an AW and the AR that reads it back.
 . Error injection. Point: inbound filter entry 0, AR and AW against the permission bits. Kind: `read_allowed` 0 with `write_allowed` 1, then `write_allowed` 0 with `read_allowed` 1. Expected response: `read_allowed` 0 refuses the AR with DECERR and admits the AW; `write_allowed` 0 refuses the AW with DECERR, the register keeps the value the admitted AW wrote, and the AR is admitted.
 . Restore both permissions. Error injection. Point: inbound filter entry 0, AR and AW at each `prot` value 0 to 7, first with `allow_ns` 0 and then, after one reprogramming, with `allow_ns` 1 (32 cells). Kind: `prot[1]` differing from `allow_ns` in half of the cells, at every `prot[2]` and `prot[0]` value. Expected response: with `allow_ns` 0 `prot[1]` 0 is admitted and `prot[1]` 1 refused with DECERR, with `allow_ns` 1 the reverse, on AR and AW with no change for any `prot[2]` or `prot[0]` value, and the admitted cells read back the written pattern.
 . Check every JTAG2AXI poll and external-response wait finished inside its bound with a recorded last state, the JTAG2AXI access count, and that the steps ran in order.
@@ -10773,7 +10787,7 @@ sequence's own raise, outside the scoreboard
 |`CHK-SRCID-BLOCK-OUTSIDE` |AR and AW with AxUSER 5 at a register outside the entry page answer DECERR, with the in-range OKAY control earlier
 |`CHK-SRCID-GROUPID-NOEFFECT` |entry group_id 1, 15 and 8 each admit AR and AW whose AxUSER[7:4] carries a different non-zero transaction group_id (4, 2 and 11) beside AxUSER[3:0] 5 and the read returns the written pattern, which group matching, were it enabled, would refuse; group_id 8 with the entry disabled and with the range moved off the page refuses AR and AW
 |`CHK-SRCID-WILDCARD` |src_id 0 admits AR and AW at every AxUSER value 0..15, after AxUSER 6 and 0 were refused under src_id 5
-|`CHK-SRCID-CONJ-FLIP` |entry_enabled, range, allow_ns, src_id and allow_burst each flipped alone refuse AR and AW with DECERR and the restored term admits both
+|`CHK-SRCID-CONJ-FLIP` |entry_enabled, range, allow_ns and src_id, probed at a register, and allow_burst, probed with a four-beat INCR burst in the SPM, each flipped alone refuse AR and AW with DECERR and the restored term admits both
 |`CHK-SRCID-PERM-CHANNEL` |read_allowed 0 refuses AR and admits AW; write_allowed 0 refuses AW with the register keeping its value and admits AR
 |`CHK-SRCID-ALLOWNS-MATRIX` |allow_ns 0 admits prot[1] 0 and refuses prot[1] 1, allow_ns 1 the reverse, on AR and AW, with no change for any prot[2] or prot[0] value
 |`CHK-NONVAC` |ordered step fence S1..S11 to the pass point with strictly increasing stamps and at least one access in each of S1..S10
@@ -12518,7 +12532,7 @@ grade.
 
 *Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `hosted`, `all`; `timeout_sec` 1800; tags `no_sep`, `reset`, `smc`, `isolation`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`.
 
-*Randomization*: RAND-NONE: directed, one enable mask (0x8001_0005, lanes 0, 2, 16 and 31), the timeouts 20000 and 600, the hold count 64 and the acknowledge delays 256 and 1 are fixed in every run; nothing is drawn from the seed.
+*Randomization*: RAND-REP: one enable mask (0x8001_0005, lanes 0, 2, 16 and 31), the timeouts 20000 and 600, the hold count 64 and the acknowledge delays 256 and 1 are fixed in every run; S4 enables every lane and the seed draws the one lane it holds back (the seed modulo 32); every draw has the same verdict, no reset until that lane rises. One regression runs one seed and so grades one lane; no cover point counts the lanes held back.
 
 *Objective*: At the SMU boundary the isolation sequence ends on the acknowledges of the enabled subsystems when all of them answer `isolate_req_o`, and on its timeout when one does not, and the SMC records which of the two happened and which subsystems had answered.
 
@@ -12527,6 +12541,7 @@ grade.
 * The sequence asserts the cool reset when every subsystem enabled in `ISOLATE_REQ_SMCEN_REG` raises `isolate_req_ack_i`, or when `ISOLATE_REQ_FLR_COUNTER_VALUE` expires, whichever is first (`hw/sys/smc/doc/clk_rst.adoc`, "Isolation Sequence and Cool Reset"); `isolate_req_ack_i` is the SMU wrapper input of that name and `isolate_req_o` carries the request to each subsystem (`hw/sys/smu/doc/port_table.adoc`).
 * The bench answers the way a subsystem does: it waits until `isolate_req_o` carries the enabled lanes after the trigger and then drives the acknowledge lanes from the `isolate_req_o` it sampled, masked by the lanes that answer in the leg.
 * `ISOLATE_REQ_VIS.cool_reset_cause` reads 2, seq_ack, or 3, seq_timeout, and `ISOLATE_REQ_ACK_CAPTURE` reads `isolate_req_ack_i` as captured when the sequence asserted the cool reset (`hw/sys/smc/regs/blocks/reset_unit/reset_unit.rdl`); both are read over JTAG2AXI after the reset released, with the acknowledges driven back to 0.
+* S4: `isolate_req_ack_i` bit i high "ends the isolation sequence's wait for subsystem i" (`hw/sys/smu/doc/port_table.adoc`, `isolate_req_ack_i` row). With every lane enabled the bench raises 31 acknowledges together and holds back the lane the seed draws for 512 `clk_ref_i` cycles, more than the 64-cycle allowance from an acknowledge to the reset. If the wait for that lane ends without its own acknowledge, the reset falls while it is held back. No acknowledge is lowered before the reset.
 * The cool reset is observed as the fall of the SMC primary reset `obs_smc_rst_n_o`, counted in `clk_ref_i` cycles from the first edge on which `isolate_req_o` carried the enabled lanes. The acknowledges are driven by the bench, not by a partner subsystem: this leaf proves the SMU port reaches the sequencer and the record is readable through the SMU. The hold length and the same-cycle arbitration of acknowledge and timeout are not graded here.
 
 *Test Procedure*:
@@ -12535,7 +12550,8 @@ grade.
 . S1: wait for the reset-done event, reset the TAP, require the IDCODE and the `tb_smc_jtag2axi_security_disable` gate open; hold GPIO 53, the trigger and the acknowledges low; read `ISOLATE_REQ_VIS` and `ISOLATE_REQ_ACK_CAPTURE` and require the cause none and the capture 0.
 . S2: write `ISOLATE_REQ_SMCEN_REG` 0x8001_0005, `ISOLATE_REQ_FLR_COUNTER_VALUE` 20000 and `ISOLATE_REQ_FLR_RESET_COUNTER_VALUE` 64, each read back; require `isolate_req_o` 0 and the primary reset high; raise the trigger and require `isolate_req_o` equal to the mask within 64 `clk_smu_i` edges; count `clk_ref_i` cycles from the first edge after that; on cycle 256 drive `isolate_req_ack_i` with every lane of `isolate_req_o`; count the cycles to the fall of `obs_smc_rst_n_o`; drive the acknowledges to 0, wait for the release (bound 8192 `clk_ref_i` cycles), drop the trigger, reopen the TAP, read both registers and clear `ISOLATE_REQ_SMC_REG`.
 . S3: the same with `ISOLATE_REQ_FLR_COUNTER_VALUE` 600 and the acknowledges of lanes 0, 2 and 31 only, driven on the first `clk_ref_i` cycle; lane 16 never answers.
-. Write the mask and both counters to 0 and read them back; check the step order S1, S2, S3.
+. S4: the same as S2 with `ISOLATE_REQ_SMCEN_REG` 0xFFFF_FFFF; on cycle 256 raise every acknowledge but the drawn lane's and on cycle 768 raise that one. Both values are driven masked by the `isolate_req_o` sampled on that cycle.
+. Write the mask and both counters to 0 and read them back; check the step order S1, S2, S3, S4.
 
 *Checkers*:
 
@@ -12544,11 +12560,12 @@ grade.
 |Checker |Description
 |`CHK-SMU-ISO-ACK-EARLY-EXIT` |with every enabled lane acknowledged 256 `clk_ref_i` cycles after `isolate_req_o` carried the enabled lanes and a timeout of 20000, the SMC primary reset falls 1 to 64 cycles after the acknowledge and before cycle 20000 of that count (a reset that falls before the acknowledge fails the checker), `cool_reset_cause` reads seq_ack and `ISOLATE_REQ_ACK_CAPTURE` reads 0x8001_0005
 |`CHK-SMU-ISO-ACK-TIMEOUT-CAPTURE` |with lane 16 unanswered and a timeout N of 600, the SMC primary reset falls within 32 cycles of N+1 (`reset_unit.rdl`, ISOLATE_REQ_FLR_COUNTER_VALUE), counted from the first `clk_ref_i` edge on which `isolate_req_o` carried the enabled lanes, `cool_reset_cause` reads seq_timeout, `ISOLATE_REQ_ACK_CAPTURE` reads 0x8000_0005 and `ISOLATE_REQ_SMCEN_REG & ~ISOLATE_REQ_ACK_CAPTURE` is lane 16 alone
+|`CHK-SMU-ISO-ACK-HELD-LANE` |with every lane enabled, a timeout of 20000 and the acknowledge of the seed-drawn lane held back 512 `clk_ref_i` cycles after the other 31, the SMC primary reset does not fall while that lane is held back (a reset that does fails the checker) and falls 1 to 64 cycles after it rises and before cycle 20000, `cool_reset_cause` reads seq_ack and `ISOLATE_REQ_ACK_CAPTURE` reads 0xFFFF_FFFF
 |===
 
-*Pass Criteria*: both checkers hold and the scoreboard reports zero errors. Enrolled in: `hosted`, `all`.
+*Pass Criteria*: the three checkers hold and the scoreboard reports zero errors. Enrolled in: `hosted`, `all`.
 
-*Scope limit*: one mask, one acknowledged and one timed-out sequence. The 64-cycle allowance from the acknowledge to the reset and the 32-cycle window around N+1 are the bench's bounds on the synchronizers between the SMU pins and the SMC sequencer, not specified latencies. The pin cool reset, the cause pin and the retention of the record across warm and cold resets are not driven by this leaf.
+*Scope limit*: two masks, two acknowledged sequences and one timed-out sequence. S4 grades one lane per run, the one the seed holds back: a sequence that does not wait for one of the other 31 lanes passes that run. Two lanes exchanged one for the other are not visible, because every acknowledge is high when the reset falls. Whether an acknowledge lowered before the reset still counts is stated in no document and is not driven. The 64-cycle allowance from the acknowledge to the reset and the 32-cycle window around N+1 are the bench's bounds on the synchronizers between the SMU pins and the SMC sequencer, not specified latencies. The pin cool reset, the cause pin and the retention of the record across warm and cold resets are not driven by this leaf.
 
 '''''
 
@@ -12972,6 +12989,66 @@ grade.
 
 '''''
 
+[[sec-234-smu_ic_reset_gate_test]]
+===== 234 `smu_ic_reset_gate_test`
+
+*Phase*: 2
+
+*Area*: RESET
+
+*Source Module*: `smu_ic_reset_gate_test` (`cocotb_wrapper/tests/`; the sequence `smu_ic_reset_gate_test_seq` in `cocotb_wrapper/seq_lib/`; one module for the two testlist entries)
+
+*BFM / Model*: `ocah_jtag_vip` on the primary TAP; the bench observation outputs `lcc_feat_ctrl_o`, `lcc_dbg_disable_stap_smc_o`, `lcc_dbg_disable_stap_sep_o`, `jtag_ic_reset_ext_ovrd`, `jtag_ic_reset_ext_ctrl_n`, `tb_ss_cold_reset_n`, `tb_ss_warm_reset_n`, `sep_reset_n_o` and `rst_primary_smc_clk_n_o`; the SMC and SEP slices at the DTP outputs (`jtag_smc_reset_ctrl`, `jtag_sep_reset_ctrl`), read whole; the profile functions of `smu_lc_disable_vector_matrix_test_seq`, which give the expected levels from the words of the image file
+
+*Run mode*: two testlist entries (`testlists/all.toml`, `--dut smu`), each with its image as `+sep_shadow_reg_preload` under `+skip_fuse_sense`: `smu_ic_reset_gate_chiplet_dbg_test` with `sep_efuse_shadow_lc_test_dev_sys_dis_chiplet_dbg.preload`, and `smu_ic_reset_gate_sep_dbg_test` with `sep_efuse_shadow_lc_test_dev_sip_dis_sep_dbg.preload`; groups `dtp_under_smu`, `hosted`, `all`; `timeout_sec` 1800; tags `dtp`, `ic_reset`, `sep`, `real_rtl`, `reset`, `lifecycle`; run mode `sep_rtl`; firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`.
+
+*Randomization*: RAND-REP: the seed draws four patterns. Each pattern has one request bit and one `reset_control` bit for each of the 73 subsystem, external and SEP ports. Two directed patterns run first on every seed: each port requested with `reset_control` 0, then with `reset_control` 1. 1 seed per regression (`reseed` 1), because the directed patterns cover each port at both control values.
+
+*Objective*: Each IC_RESET override acts only while the debug level that gates it is open, with the gate settings of `smu_pkg::DefaultCfg`.
+
+*Test Coverage*:
+
+* The table gives the debug level that gates each override (`doc/integrator/src/smu-composition.adoc`, "Lifecycle gate of the overrides") and the result that each entry expects. A level at 1 is closed.
++
+[cols="3,2,2,2,2",options="header",]
+|===
+|Overrides |Debug level |`chiplet_dbg` entry |`sep_dbg` entry |Checker
+|SMC slice: 32 subsystem cold and 32 subsystem warm |`stap_smc` |closed: no override acts |open: each request acts |`CHK-ICGATE-SS`
+|SMC slice: fuse and warm |`stap_smc` |not requested |not requested |`CHK-IC-GATED` of <<sec-026-smu_ic_reset_smc_multi_domain_test>>
+|SMC slice: cool and cold |none |acts |acts |`CHK-ICGATE-UNGATED`
+|External slice |`stap_smc`, from `JTAG_IC_RESET_EXT_GATE` |closed: no override acts |open: the request acts |`CHK-ICGATE-EXT`
+|SEP slice: each of the 8 ports |`stap_sep` |closed: no override acts |closed: no override acts |`CHK-ICGATE-SEP`
+|===
+* The `sep_dbg` entry closes `stap_sep` and leaves `stap_smc` open. It fails if the subsystem overrides or the external slice take `stap_sep`. The `chiplet_dbg` entry cannot show this, because that image closes both levels.
+* The gate changes `.ovrd` only: `.val` and the IC_RESET readback show the written word at both levels.
+* A primary reset also closes each level. The test thus compares the feature-control word and both levels with those of the image while the primary reset is released. It does so at the start, after the gated patterns and after each cool or cold override.
+
+*Test Procedure*:
+
+[arabic]
+. Wait for the SMC primary reset release and for `sep_fuse_sense_done_o`. Compare `lcc_feat_ctrl_o`, `stap_smc` and `stap_sep` with the values of the image.
+. For each pattern, write the control bits with each override off, then write the requests in a second scan. After 16 `clk_smu_i` cycles, compare both slices, the external slice, the 64 subsystem reset outputs, `sep_reset_n_o` and the IC_RESET readback. Then turn the requests off.
+. Request the cool override alone, then the cold override alone. Within 256 `clk_smu_i` cycles, a bench bound, the SMC primary reset must be 0. Release the override and compare the levels again.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-ICGATE-POSTURE` |With the SMC primary reset released, `lcc_feat_ctrl_o`, `stap_smc` and `stap_sep` equal the values of the image
+|`CHK-ICGATE-SS` |The `.ovrd` half of the SMC slice carries exactly the requested subsystem overrides while `stap_smc` is open, and is 0 while it is closed. `.val` carries the written control bits. Each subsystem reset output takes the control value of an override that acts. Otherwise it keeps the reset value of its register (`SS_COLD_RESET_N`, `SS_WARM_RESET_N`), because no software writes the SMC reset unit
+|`CHK-ICGATE-EXT` |`jtag_ic_reset_ext_o.ovrd` carries the request while `stap_smc` is open, and is 0 while it is closed. `.val` carries the written control bit
+|`CHK-ICGATE-SEP` |With `stap_sep` closed, the `.ovrd` half of the SEP slice is 0 for each request, `.val` carries the written control bits and `sep_reset_n_o` stays 1
+|`CHK-ICGATE-READBACK` |The IC_RESET readback equals the written word for each pattern and for the cool and cold overrides
+|`CHK-ICGATE-UNGATED` |The cool override alone and the cold override alone each set exactly their `.ovrd` bit at the SMC and assert the SMC primary reset
+|===
+
+*Pass Criteria*: every checker above holds in both entries and the scoreboard reports zero errors. Enrolled in: `all`, `dtp_under_smu`, `hosted`.
+
+*Scope limit*: The bench builds `smu_pkg::DefaultCfg` only, so the `JTAG_IC_RESET_EXT_GATE` values of the other presets are not simulated. The lifecycle controller drives `stap_extra`, `dft_nonsecure` and `smc_jtag2axi` from the same term as `stap_smc`. No image can thus detect a preset that selects one of these levels in place of `stap_smc`. The SEP overrides with `stap_sep` open are graded by <<sec-028-smu_jtag_reset_override_test>>. A level that changes while an override acts is graded on the DTP bench (`dtp_jtag_ic_reset_gate_test`).
+
+'''''
+
 [[smu-vplan-phase3]]
 === Phase 3 Tests
 
@@ -12987,7 +13064,7 @@ An entry whose test does not exist yet carries `*Status*: planned (no test yet)`
 |Area |Test numbers |Scope
 |FABRIC
 |12, 17, 18, 129 to 133, 205, 217, 218, 220, 221
-|Last writer on one map word over two bridges; several inbound transfers in flight and the refusal of unsupported burst types; DECERR on an address no aperture claims; alias remap transparency after reset and the AxCACHE of a hit and a miss; the filter and remap register sweeps; filter entry lock; past-extent, gap and remap-window responses of the SMC map. Responder error codes returned to the initiator on a pinned or drawn beat. Three initiators against a stalling `ext_out` with interleaved IDs, the forwarding and DECERR cells, and the aperture edges and programming limits from the crossbar ports; the SEP debug-module initiator (the hart's load/store unit and the system bus) on `sep_out` among them, with the per-link content of every checked link and the zero-size apertures.
+|Last writer on one map word over two bridges; several inbound transfers in flight and the outcome of register bursts; DECERR on an address no aperture claims; alias remap transparency after reset and the AxCACHE of a hit and a miss; the filter and remap register sweeps; filter entry lock; past-extent, gap and remap-window responses of the SMC map. Responder error codes returned to the initiator on a pinned or drawn beat. Three initiators against a stalling `ext_out` with interleaved IDs, the forwarding and DECERR cells, and the aperture edges and programming limits from the crossbar ports; the SEP debug-module initiator (the hart's load/store unit and the system bus) on `sep_out` among them, with the per-link content of every checked link and the zero-size apertures.
 |RESET
 |21, 25, 30, 32, 134, 135, 137, 206, 222, 223
 |Boot-stall precedence over IC_RESET; two IC_RESET domains in one data register; reset release on a domain clock edge; SRAM auto-initialisation held off; the clock-stop output under a primary reset; isolation and FLR retention across cool and cold resets; the reset-unit register sweep with random data, read-only and unmapped cells; register retention across cool, cold and warm resets; the SEP-facing crossbar links across one JTAG IC_RESET hold of `sep_reset_n` with SEP, `ext_in` and JTAG2AXI traffic in flight, and every route live again after the release and a TAP test-logic reset, the JTAG2AXI read after the hold observed only; the isolation sequence ended by the acknowledges on `isolate_req_ack_i` and by its timeout.
@@ -13030,7 +13107,7 @@ Every Phase 3 stimulus that has a legal matrix is a pure function of the run see
 |`smu_axi_in_burst_outstanding_test` (17)
 |FABRIC
 |RAND-REP
-|the ID set of the read train (sixty-four distinct ARIDs with the all-zero and all-ones IDs pinned; the write train runs once under each pinned AWID), the beat count of each INCR control (two or four, the lengths a WRAP burst admits inside the 16-byte register window; the WRAP read and FIXED write take their control's shape) and the position of the unsupported-burst step among the trains; the SPM cells keep their shapes; graded by `CHK-AXIIN-DEPTH`, `CHK-AXIIN-DEPTH-ORDER`, `CHK-AXIIN-BURST` and `CHK-AXIIN-BURST-FIXED`; 3 seeds per regression (`reseed = 3`).
+|the ID set of the read train (sixty-four distinct ARIDs with the all-zero and all-ones IDs pinned; the write train runs once under each pinned AWID), the beat count of the register burst reads and of the register burst writes (two or four, the lengths a WRAP burst admits inside the 16-byte register window) and the position of the register-burst step among the trains; the SPM cells keep their shapes; graded by `CHK-AXIIN-DEPTH`, `CHK-AXIIN-DEPTH-ORDER`, `CHK-AXIIN-BURST` and `CHK-AXIIN-BURST-FIXED`; 3 seeds per regression (`reseed = 3`).
 |`smu_xbar_connectivity_matrix_test` (18)
 |FABRIC
 |RAND-NONE
@@ -13085,8 +13162,8 @@ Every Phase 3 stimulus that has a legal matrix is a pure function of the run see
 |none; directed: the registers are programmed with fixed patterns (0xA5A5_A5A5, 0x5A5A_5A5A and 0x3C3C_3C3C under their field masks, the FLR counters 5 and 7) and walked through the same cool-reset, cold-reset and GPIO 53 low/high legs in every run; nothing is drawn from the seed.
 |`smu_isolation_ack_exit_test` (223)
 |RESET
-|RAND-NONE
-|none; directed: one enable mask, two timeouts, one hold count and two acknowledge delays are fixed, and the two legs (every enabled lane answers; one lane never answers) run in the same order in every run; nothing is drawn from the seed.
+|RAND-REP
+|the seed modulo 32 draws the one lane S4 holds back; the stated outcome of every draw is no reset while that lane is held back and the reset after it rises; one seed per regression, so one lane. The enable masks, the timeouts, the hold count and the acknowledge delays are fixed, and the three legs (every enabled lane answers; one lane never answers; every lane enabled and the drawn one held back) run in the same order in every run.
 |`smu_reset_csr_access_test` (137)
 |RESET
 |RAND-REP
@@ -13186,7 +13263,7 @@ Every Phase 3 stimulus that has a legal matrix is a pure function of the run see
 |`smu_secure_tm_real_sense_window_test` (154)
 |SEP
 |RAND-REP
-|the strap pulse position inside the second sense (the raise at a drawn response strobe count 1 to 253 and the drop at a later drawn count up to 254, so the pulse ends before the completion rise and the strap is 0 at the rise), graded by `CHK-SEP-SECURE-TM-NO-EARLY-FOLLOW` with `CHK-SEP-SECURE-TM-CLEAR-REAL` over the whole window; under the filter the window cannot be missed, and a run whose strap is still 1 at the rise is logged as a missed window, not claimed, and fails at the evidence-token gate; the early capture point stays measured only; 3 seeds per regression (`reseed = 3`).
+|the strap pulse position inside the second sense (the raise at a drawn response strobe count 1 to 253 and the drop at a later drawn count up to 254, so the pulse ends before the completion rise and the strap is 0 at the rise), graded by `CHK-SEP-SECURE-TM-NO-EARLY-FOLLOW` with `CHK-SEP-SECURE-TM-CLEAR-REAL` over the whole window; under the filter the window cannot be missed, and a run whose strap is still 1 at the rise is logged as a missed window, not claimed, and fails at the evidence-token gate; the early capture point stays measured only for this drawn pulse, and leg 3 places a pulse against it on every seed, graded by `CHK-SEP-SECURE-TM-EARLY-CLEAR`; 3 seeds per regression (`reseed = 3`).
 |`smu_sep_cold_reassert_during_sense_test` (155)
 |SEP
 |RAND-REP
@@ -13230,7 +13307,7 @@ Every Phase 3 stimulus that has a legal matrix is a pure function of the run see
 |`smu_smc_sram_init_sequence_test` (164)
 |SMC
 |RAND-NONE
-|none; directed: the only stimulus is a second cold reset of fixed length (600 `clk_ref_i` edges) and the verdict is the sampler's record of the done rises and the two counters; nothing is drawn, and the seed sets only the bench bring-up timing in `smu_base_test`.
+|none; directed: the only stimulus is a second cold reset of fixed length (600 `clk_ref_i` edges) and the verdict is the sampler's record of the done rises, the write and ROM read counters, the count of the least-written bank and the core resets; nothing is drawn, and the seed sets only the bench bring-up timing in `smu_base_test`.
 |`smu_smc_cool_reset_pin_test` (103)
 |SMU_WRAPPER
 |RAND-REP
@@ -13689,6 +13766,11 @@ The column "Tests that use it" names the entries whose checks read the tap.
 |Added bench observation output (`tb_efuse_shim_resp_valid` in `tb/smu_tb_signal_list.svh`, assigned from `u_dut.sep_efuse_shim_command_resp.valid` in `tb/tb_wrapper_top.sv`)
 |The response `valid` of the SEP eFuse SHIM's fuse-command interface at the wrapper (`hw/ip/efuse/doc/interface.adoc`, "Fuse Command Protocol"), whose rises the owner's fuse-sense probe counts as response strobes; the collector `smu_rst_fcov` counts them from the cold-reset release for `cp_sense_position` of `SMU_FCOV.adoc`.
 |`smu_secure_tm_real_sense_window_test` (through the collectors of `SMU_FCOV.adoc`)
+|SMU_WRAPPER
+|Per-hart SMC core reset after the zero-fill gate, and the write count of the least-written scratchpad bank
+|Read-only tap (`smc_int_rst_core_n_o`, `smc_scratch_bank_write_min_o`, `tb/tb_wrapper_top.sv`)
+|`int_rst_core_n`, the reset of each Rocket tile after the AND with zero-fill completion, and the lowest of the 32 per-bank write counts, so the core hold and the depth of the zero-fill are graded without the done pin.
+|`smu_smc_sram_init_sequence_test`
 |===
 
 [[smu-vplan-phase3-added-hooks]]
@@ -13712,7 +13794,7 @@ Each item is an added hook (an error inject or a top-port drive the bench did no
 |SMU_WRAPPER
 |`tb_fcov_gate`
 |Added hook (bench input through the signal list; no wrapper port)
-|The graded-window gate of the live covergroups of `SMU_FCOV.adoc` (Planned Groups): the owning leaf holds it 1 around its graded window and `smu_base_test` drives it 0 at bring-up; the collectors `smu_filter_fcov`, `smu_remap_fcov`, `smu_xbar_fcov`, `smu_ext_fcov`, `smu_lifecycle_fcov` and `smu_rst_fcov` sample their live groups only while it is 1. `smu_lc_disable_vector_matrix_test` holds it 1 from the first `clk_smu_i` edge of its bring-up to the end of its scenario, after the read-back, `smu_lc_sigint_fail_closed_test` from the start of each hold to the return of its drive of 0, twice per run with the gate 0 between the two windows, and `smu_secure_tm_real_sense_window_test` from its second cold-reset release to the 512 samples after the completion rise. `smu_lifecycle_fcov` credits a lifecycle image at the gate's fall only when the four observed path postures equal the ones the profile word states (a shut posture when the path showed no activity and the PTAP moved, an open posture when the path's own activity was seen), and of these three windows only that of `smu_lc_disable_vector_matrix_test` walks the four paths.
+|The graded-window gate of the live covergroups of `SMU_FCOV.adoc` (Planned Groups): the owning leaf holds it 1 around its graded window and `smu_base_test` drives it 0 at bring-up; the collectors `smu_filter_fcov`, `smu_remap_fcov`, `smu_xbar_fcov`, `smu_ext_fcov`, `smu_lifecycle_fcov` and `smu_rst_fcov` sample their live groups only while it is 1. `smu_lc_disable_vector_matrix_test` holds it 1 from the first `clk_smu_i` edge of its bring-up to the end of its scenario, after the read-back, `smu_lc_sigint_fail_closed_test` from the start of each of its two holds to the return of its drive of 0 and, in its rail walk, from the drive of each of the eight rails to the return of its drive of 0, ten windows per run with the gate 0 between them, and `smu_secure_tm_real_sense_window_test` from each cold-reset release after the first sense, one in leg 2 and four in leg 3, to the 512 samples after the completion rise that follows it. `smu_lifecycle_fcov` credits a lifecycle image at the gate's fall only when the four observed path postures equal the ones the profile word states (a shut posture when the path showed no activity and the PTAP moved, an open posture when the path's own activity was seen), and of the windows of these three leaves only that of `smu_lc_disable_vector_matrix_test` walks the four paths.
 |`smu_filter_match_priority_rand_test`, `smu_remap_attr_rand_test`, `smu_ext_in_error_inject_rand_test`, `smu_axi_in_random_id_stress_test`, `smu_axi_in_burst_outstanding_test`, `smu_lc_disable_vector_matrix_test`, `smu_lc_sigint_fail_closed_test`, `smu_secure_tm_real_sense_window_test`
 |SMU_WRAPPER
 |`+lc_sigint_inject` LC_STATE pair fault inject
@@ -14028,7 +14110,8 @@ emits; the map must not invent a checkbox the body cannot prove.
 |`smu_dtp_ptap_otp_instr_scan_test` |F3 |none: OUT, needs `smu #(.CFG(smu_pkg::NoSepCfg))`, which this package does not build (disposition record) |no credit
 |`smu_jtag_chain_enhanced_test` |F3 |dtp_under_smu, hosted |`JTAG_CHAIN_ENHANCED_OK`
 |`smu_boot_stall_jtag_cold_reset_matrix_test` |F3 |dtp_under_smu, hosted |`STALL_COLD_STICKY`
-|`smu_ic_reset_smc_multi_domain_test` |F3 |dtp_under_smu, hosted |`IC_RESET_DOMAIN_EXCL`
+|`smu_ic_reset_gate_test` |F3 |dtp_under_smu, hosted |`CHK-ICGATE-POSTURE`, `CHK-ICGATE-SS`, `CHK-ICGATE-EXT`, `CHK-ICGATE-SEP`, `CHK-ICGATE-READBACK`, `CHK-ICGATE-UNGATED`
+|`smu_ic_reset_smc_multi_domain_test` |F3 |dtp_under_smu, hosted |`IC_RESET_DOMAIN_EXCL`, `IC_RESET_GATED_UNDER_COOL`, `IC_RESET_PAIR_WRITE_BACK`, `IC_RESET_FINAL_IDLE`
 |`smu_ic_reset_dual_domain_illegal_test` |F3 |dtp_under_smu, hosted |`IC_RESET_DUAL_PACK`
 |`smu_boot_stall_vs_ic_reset_priority_test` |F3 |dtp_under_smu, hosted |`STALL_VS_IC_RESET`, `IC_RESET_TRST_CLEAR`, `IC_RESET_TLR_HOLD`
 |`smu_xtrig_ctm_illegal_phase_test` |F6 |dtp_under_smu, hosted |`XT_ILLEGAL_PHASE`

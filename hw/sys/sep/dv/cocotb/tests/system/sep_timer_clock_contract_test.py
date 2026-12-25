@@ -137,7 +137,7 @@ WDOG_BARK_THOLD" (``vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/README.md:
   the watchdog count reaches its own threshold", ``hw/sys/sep/doc/watchdog.adoc:27``),
   so an event that fires early fails with no allowance. ``A`` stays only in the
   bounds on the bus reads. No text states the latency from the threshold to
-  the rise at the taps: OBS-WDT-BITE-LAT logs, for each run of CHK-WDT-ORDER
+  the rise at the taps: INFO-WDT-BITE-LAT logs, for each run of CHK-WDT-ORDER
   and CHK-WDT-MAX, the count tap at the first bark and bite rise minus its
   threshold.
 
@@ -411,7 +411,7 @@ CTRL-WDT-THOLD-ZERO, CTRL-WDT-THOLD-BELOW, CTRL-WKUP-THOLD-ZERO, CTRL-WKUP-CARRY
 CTRL-CLKI-STOPPED, CTRL-REFCNT-SPACED, CTRL-WDT-PAUSE-RUN, CTRL-WDT-ALERT-RESP,
 CTRL-WDT-ALERT-REACH, CTRL-WDT-INTRTEST-WKUP-CAUSE.
 Observations (not graded): INFO-WDT-CLKSTOP-AFTER, INFO-BITE-CLEAR-EDGE,
-INFO-REFCNT-SPACED-LAT, OBS-WDT-BITE-LAT,
+INFO-REFCNT-SPACED-LAT, INFO-WDT-BITE-LAT,
 INFO-WDT-ALERT-RESP, INFO-WDT-INTRTEST-WKUP-CAUSE.
 
 The graded window (owner code of this test) opens at leg R and closes for the
@@ -1662,8 +1662,8 @@ class sep_timer_clock_contract_test(sep_base_test):
         # compare that fires one count late (">" for ">=") is not graded.
         above = {ev: rise[ev] - thr for ev, thr in (("bark", bx), ("bite", dx))}
         self.logger.info(
-            "OBS-WDT-BITE-LAT: seed=%d chk=%s run=%s bark_rise_minus_thold=%d "
-            "bite_rise_minus_thold=%d bark_thold=%d bite_thold=%d",
+            "INFO-WDT-BITE-LAT: seed=%d chk=CHK-WDT-FIRE-NOT-EARLY run_chk=%s run=%s "
+            "bark_rise_minus_thold=%d bite_rise_minus_thold=%d bark_thold=%d bite_thold=%d",
             self.tcfg.seed,
             chk,
             tag,

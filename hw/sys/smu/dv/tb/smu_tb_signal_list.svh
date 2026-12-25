@@ -66,6 +66,11 @@
 // The one dbg_disable path field the DTP specification ties to the SMC
 // fabric JTAG2AXI bridge, read by its spec name rather than by bit position.
 `SMU_TB_OUT(logic, lcc_dbg_disable_smc_jtag2axi_o)
+// The two dbg_disable levels that gate IC_RESET overrides in the DTP. stap_smc
+// gates the external slice and the SMC slice except cool and cold. stap_sep
+// gates the SEP slice. 1 is closed.
+`SMU_TB_OUT(logic, lcc_dbg_disable_stap_smc_o)
+`SMU_TB_OUT(logic, lcc_dbg_disable_stap_sep_o)
 `SMU_TB_OUT(logic [7:0], smc_lc_state_in_o)  // as SMC receives it
 // LC_STATE pair fault inject; inert unless +lc_sigint_inject is present.
 // Bit 0 arms it, bits [2:1] select the LC_STATE bit and bit 3 the rail
@@ -151,6 +156,7 @@
 `SMU_TB_OUT(logic [31:0], smc_scratch_9_o)
 `SMU_TB_OUT(logic [31:0], smc_reset_ctrl_o)
 `SMU_TB_OUT(logic, smc_core0_pulse_start_o)
+`SMU_TB_OUT(logic [3:0], smc_int_rst_core_n_o)
 `SMU_TB_OUT(logic [63:0], smc_hart_pc_0_o)
 `SMU_TB_OUT(logic [63:0], smc_hart_pc_1_o)
 `SMU_TB_OUT(logic [63:0], smc_hart_pc_2_o)
@@ -163,6 +169,7 @@
 `SMU_TB_OUT(logic [31:0], tb_sep_dccm_rd_data_o)
 `SMU_TB_OUT(logic [31:0], smc_scratch_read_count_o)
 `SMU_TB_OUT(logic [31:0], smc_scratch_write_count_dv_o)
+`SMU_TB_OUT(logic [31:0], smc_scratch_bank_write_min_o)
 `SMU_TB_OUT(logic [31:0], smc_scratch_write_count_o)
 `SMU_TB_OUT(logic, sep_trace_valid_o)
 `SMU_TB_OUT(logic [31:0], sep_pc_o)

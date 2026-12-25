@@ -20,7 +20,7 @@ master (m_axi). The cell checks below (the refusal checks, CHK-ARRAY-TAIL,
 CHK-UNMAPPED-CODE, CHK-CPU-CTRL-BASE-CODE) grade the m_axi walk. On the
 CPU-LSU walk a cell is graded only where a spec text states it for every
 initiator (CHK-UNMAPPED-LSU-CODE); the leaf logs every other CPU-LSU cell as
-OBS-UNMAPPED-LSU with the inbound-port cell next to it.
+INFO-UNMAPPED-LSU with the inbound-port cell next to it.
 
 CTRL-UNMAPPED-INBOUND-ADMIT: inbound filter entry ADMIT_ENTRY admits m_axi
 reads and writes from its slot's programmed START_ADDR to the last probed word.
@@ -125,7 +125,7 @@ defined at :11), and doc/trm/src/memory_map.adoc:172-173 (the Hole in Extent
 column covers an unbacked offset inside the decoded extent) with :83-85 (an
 OKAY read returns the listed data and a write has no effect). The word is not
 an in-extent hole probe, so CHK-UNMAPPED-CODE does not grade it. The same
-accesses on the CPU-LSU splice are logged as OBS-UNMAPPED-LSU.
+accesses on the CPU-LSU splice are logged as INFO-UNMAPPED-LSU.
 
 CHK-UNMAPPED-NO-ALIAS: on either master, no refused read returns a programmed
 value and no probe write moves a watched live word, and a closing re-read of
@@ -470,7 +470,7 @@ class sep_unmapped_access_policy_test(sep_base_test):
         verdict["CHK-CPU-CTRL-BASE-CODE"] = base_fail
         lsu_base_fail, lsu_base_log = await self._cpu_ctrl_base_chk(cfg, ua, ext=False)
         self.logger.info(
-            "OBS-UNMAPPED-LSU: %s; %s",
+            "INFO-UNMAPPED-LSU: %s; %s",
             lsu_base_log,
             "matches the map" if not lsu_base_fail else "differs: " + "; ".join(lsu_base_fail),
         )
@@ -523,8 +523,8 @@ class sep_unmapped_access_policy_test(sep_base_test):
                 f"{w.n_lsu} CPU-LSU access(es) whose cell holds for every initiator "
                 "(fabric.adoc:145-152 DECERR span, SPI controller page, past-extent SLVERR) "
                 f"answered the map, {w.n_obs_rdata} of the reads graded on the response "
-                f"code only with the read data logged as OBS; {w.n_obs} other CPU-LSU "
-                f"cell(s) logged as OBS, {w.n_obs_match} of them matching the map"
+                f"code only with the read data logged as INFO; {w.n_obs} other CPU-LSU "
+                f"cell(s) logged as INFO, {w.n_obs_match} of them matching the map"
             ),
             "CHK-CPU-CTRL-BASE-CODE": base_log,
             "CHK-UNMAPPED-NO-ALIAS": (
@@ -617,10 +617,10 @@ class sep_unmapped_access_policy_test(sep_base_test):
     def _lsu_cell(
         self, cfg: SepUnmappedCfg, w: _Walk, where: str, addr: int, op: str, resp: int, rdata: int
     ) -> bool:
-        """Grade a CPU-LSU cell that holds for every initiator, else log it as OBS.
+        """Grade a CPU-LSU cell that holds for every initiator, else log it as INFO.
 
         Where the spec text states the response code only, the code is graded and
-        the read data is logged as OBS. Returns True when the cell was graded.
+        the read data is logged as INFO. Returns True when the cell was graded.
         """
         src = cfg.lsu_source.get((addr, op))
         f = _grade(cfg, where, addr, op, resp, rdata) if (addr, op) in cfg.expect else None
@@ -634,7 +634,7 @@ class sep_unmapped_access_policy_test(sep_base_test):
                 w.n_obs_rdata += 1
                 e = cfg.expect[(addr, op)]
                 self.logger.info(
-                    "OBS-UNMAPPED-LSU: %s read data 0x%08x (code graded under %s); the "
+                    "INFO-UNMAPPED-LSU: %s read data 0x%08x (code graded under %s); the "
                     "inbound-port cell gives 0x%08x (%s, %s)",
                     where,
                     rdata,
@@ -649,7 +649,7 @@ class sep_unmapped_access_policy_test(sep_base_test):
         e = cfg.expect.get((addr, op))
         want = f"{e.cell} ({e.row}, {e.column})" if e else "no map cell graded here"
         self.logger.info(
-            "OBS-UNMAPPED-LSU: %s answered %s, 0x%08x; the inbound-port cell is %s",
+            "INFO-UNMAPPED-LSU: %s answered %s, 0x%08x; the inbound-port cell is %s",
             where,
             _code(resp),
             rdata,
@@ -758,7 +758,7 @@ class sep_unmapped_access_policy_test(sep_base_test):
 
         The extent rule (CHK-ARRAY-TAIL) is graded on m_axi. On the CPU-LSU path
         a tail cell is graded only when ``cfg.lsu_source`` holds it, and is
-        logged as OBS otherwise.
+        logged as INFO otherwise.
         """
         path = "m_axi" if ext else "lsu"
         for t in cfg.tails:
@@ -786,7 +786,7 @@ class sep_unmapped_access_policy_test(sep_base_test):
                             graded = True
                         else:
                             self.logger.info(
-                                "OBS-UNMAPPED-LSU: %s re-read after the write answered %s, "
+                                "INFO-UNMAPPED-LSU: %s re-read after the write answered %s, "
                                 "0x%08x inside the %s",
                                 where,
                                 _code(r_resp),

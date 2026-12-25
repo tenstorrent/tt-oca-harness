@@ -179,8 +179,8 @@ Checkers:
                    (entropy_source.rdl:320) and RCT_LIMIT is the SP 800-90B
                    cutoff C (:966), which fails at a run of C: runs of C - 1
                    and C are logged as OBS-REC-COPY-BOUNDARY with their result.
-                   A run of C - 1 can count one more when the tester enable
-                   lands inside it, so passes are graded at C - 2 only.
+                   A run of C - 1 counts no more than C - 1 wherever the tester
+                   enable lands inside it; passes are graded at C - 2 only.
                    Controls (CTRL-REC-COPY): the H readbacks, A + 1 within the
                    window, the cleared statuses and the ENABLE readback before
                    each trial.
@@ -288,14 +288,13 @@ Checkers:
                    period reads 8 clocks; per window the set-up reads back, the
                    statuses read 0 after the last gap wrap and W strobes lie between
                    the two wraps (esrc_window_wrap_o).
-  OBS-HT-FULL-TOP  HEALTH_TEST_STATUS and HT_WATERMARK (selector MARKOV_HI in
+  INFO-HT-FULL-TOP HEALTH_TEST_STATUS and HT_WATERMARK (selector MARKOV_HI in
                    window a, APT_HI in windows b and c, arbitrary) after each full
                    window, with no expected value: architecture.adoc:116 groups the
                    12 bytes into three sets of four but does not state which lanes
                    form a, b and c, so the 32-bit stream of a window has no
                    specified value, and entropy_source.rdl:792-794 does not state
-                   which tester instance the watermark tracks. The open
-                   specification question is the BIW byte-to-input map.
+                   which tester instance the watermark tracks.
 Logged only: INFO-HT-FULL-TOTALS, the five total-fail counters before and after
 each full window (not graded: entropy_source.rdl:820-867 do not state which tester
 instances the totals count; no open specification question).
@@ -417,7 +416,7 @@ FULL_MKV_LIMIT = FULL_WINDOW // 2 - 1
 # generator tests its own byte (architecture.adoc:123), so the graded statuses do
 # not depend on how the BIW stage combines the lane bytes. No specification text
 # states which lanes feed which BIW output byte (architecture.adoc:116), so the
-# 32-bit stream of a window has no specified value and its results are OBS lines.
+# 32-bit stream of a window has no specified value and its results are INFO lines.
 # The watermark selectors are arbitrary and no watermark value is graded; window c
 # keeps the selector of window b.
 FULL_PARTS = (
@@ -2448,7 +2447,7 @@ class sep_esrc_health_pattern_rand_test(sep_base_test):
                 gen_status=[f"0x{got[j]:02x}" for j in lanes],
                 want=[f"0x{want[j]:02x}" for j in lanes],
             )
-        self.chk.obs(
+        self.chk.info(
             "HT-FULL-TOP",
             part=part,
             ht_status=f"0x{status:02x}",

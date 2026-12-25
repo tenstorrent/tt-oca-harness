@@ -793,7 +793,7 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
             secdis_first_at=fc["sdis_at"],
             secdis_first_feat=fc["sdis_feat"],
         )
-        self.chk.obs(
+        self.chk.info(
             "SDIS-CLASS-C",
             window=w,
             reads_in_window=reads,

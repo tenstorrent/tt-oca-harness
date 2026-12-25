@@ -64,7 +64,7 @@ boot, follows the console live (``env/sep_fw_console``: graded window on
   (``hw/sys/sep/doc/interrupts.adoc:97-99``). Only the entropy pool low and
   fill stall sources (37, 38), which move on their own while the EDN fills the
   pool, are masked; their bits before and after print on
-  ``OBS-NMI-PIC-MOVING``. In case a and in drawn cases b and c, the meip bit
+  ``INFO-NMI-PIC-MOVING``. In case a and in drawn cases b and c, the meip bit
   of the pending source reads 1 before the bark (precondition), and the source
   delivers once after its gate opens.
 * CHK-BARK-VEC (host) with SEP_NMI_VEC at its RDL reset value the first retired

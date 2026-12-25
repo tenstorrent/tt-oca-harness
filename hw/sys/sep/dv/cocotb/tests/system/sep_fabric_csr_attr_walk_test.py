@@ -112,7 +112,7 @@ Checkers:
                       RDL reset value 0xD000_0000; the shared scoreboard judges
                       the value and rejects no access.
 Logged, not graded:
-  OBS-CSRATTR-EXT-RESP  the response codes and read data of the extension port
+  INFO-CSRATTR-EXT-RESP  the response codes and read data of the extension port
                         accesses.
   OBS-CSRATTR-RST-HALF  the response code of the 2-byte write at
                         ``SW_RESET_N`` + 2 and the ``SW_RESET_N`` read after it:
@@ -529,7 +529,7 @@ class sep_fabric_csr_attr_walk_test(sep_base_test):
             )
         await ClockCycles(cocotb.top.clk_i, 2)
         tag = f"seed={self.plan.seed} target=sep_external @0x{EXT_WORD:08x} ids={ids}"
-        self.logger.info("OBS-CSRATTR-EXT-RESP: %s %s", tag, " ".join(rows))
+        self.logger.info("INFO-CSRATTR-EXT-RESP: %s %s", tag, " ".join(rows))
         seen = {ch: [b.axi_id for b in self.mon_s.since(mark, ch)] for ch in ("b", "r")}
         line = f"{tag} b_ids={seen['b']} r_ids={seen['r']} expect={list(ids)} each"
         if all(seen[ch] == list(ids) for ch in ("b", "r")):

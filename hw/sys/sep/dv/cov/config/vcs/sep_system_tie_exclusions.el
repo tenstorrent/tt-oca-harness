@@ -124,7 +124,7 @@ Toggle ifu_axi_req_raw.r_ready "logic ifu_axi_req_raw.r_ready"
 
 CHECKSUM: "1406069112 395714351"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu
-ANNOTATION: "SEP-CPU-IFU-DECERR-CONST: port [2] of the IFU demux is the axi_err_slv at sep_cpu.sv:682-694 (Resp DECERR, default RespData). axi_err_slv.sv:192-196 drive r.data to the RespData constant and r.user to 0 on every cycle; :141-144 drive b.user 0 and b.resp DECERR. The IFU never issues AW or W (el2_ifu_mem_ctl.sv:1215-1231), so the B FIFO is never pushed (b_valid 0, b.id holds the tied AW id 0), the W FIFO stays empty (w_ready 0, axi_err_slv.sv:108-113) and aw_ready = ~w_fifo_full stays 1 (:87). NOT waived: ar_ready, r_valid, r.id and r.last, which an IFU fetch from an unmapped address moves. SEP-CPU-IFU-ERRSLV-RRESP-CONST waives r.resp, which the Resp parameter holds."
+ANNOTATION: "SEP-CPU-IFU-DECERR-CONST: port [2] of the IFU demux is the axi_err_slv at sep_cpu.sv:682-694 (Resp DECERR, default RespData). axi_err_slv.sv:194-198 drive r.data to the RespData constant and r.user to 0 on every cycle; :143-146 drive b.user 0 and b.resp DECERR. The IFU never issues AW or W (el2_ifu_mem_ctl.sv:1215-1231), so the B FIFO is never pushed (b_valid 0, b.id holds the tied AW id 0), the W FIFO stays empty (w_ready 0, axi_err_slv.sv:110-115) and aw_ready = ~w_fifo_full stays 1 (:89). NOT waived: ar_ready, r_valid, r.id and r.last, which an IFU fetch from an unmapped address moves. SEP-CPU-IFU-ERRSLV-RRESP-CONST waives r.resp, which the Resp parameter holds."
 Toggle ifu_demux_resp[2].r.data "logic ifu_demux_resp[2].r.data[63:0]"
 Toggle ifu_demux_resp[2].r.user "logic ifu_demux_resp[2].r.user[11:0]"
 Toggle ifu_demux_resp[2].b.user "logic ifu_demux_resp[2].b.user[11:0]"
@@ -181,7 +181,7 @@ Toggle target_base_i "logic target_base_i[31:0]"
 
 CHECKSUM: "2196427632 2116802384"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_dma_local_alias_remap
-ANNOTATION: "SEP-REMAP-CONST-PORT: region_size_i and target_base_i are the sep_pkg constants SepLocalAliasRegionSize/Base (sep_pkg.sv:532-533) at the instantiation (hw/sys/sep/rtl/sep_dma_wrap.sv:359-360). NOT waived: local_alias_base_i and the derived end/adjust nets, which SEP_LOCAL_BASE_ADDR moves."
+ANNOTATION: "SEP-REMAP-CONST-PORT: region_size_i and target_base_i are the sep_pkg constants SepLocalAliasRegionSize/Base (sep_pkg.sv:532-533) at the instantiation (hw/sys/sep/rtl/sep_dma_wrap.sv:360-361). NOT waived: local_alias_base_i and the derived end/adjust nets, which SEP_LOCAL_BASE_ADDR moves."
 Toggle region_size_i "logic region_size_i[31:0]"
 Toggle target_base_i "logic target_base_i[31:0]"
 
@@ -304,7 +304,7 @@ Toggle mst_req_o.r_ready "logic mst_req_o.r_ready"
 
 CHECKSUM: "2196427632 2116802384"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_dma_local_alias_remap
-ANNOTATION: "SEP-DMA-MASTER-TIED: only the secure DMA host port drives this path. axi_lite_to_axi.sv:39-67 set burst FIXED, size log2(4), wlast 1 and id, len, lock, qos, region, atop and user to 0; sep_dma_wrap.sv:309-310 feed cache 4'b0000; the upsizer and the remap pass them unchanged. SEP-DMA-SIZE-WORD and SEP-DMA-PROT-HIGH-ZERO waive size[0], size[2] and prot[2:1] of these nets. NOT waived: addr, size[1], prot[0] and the W data/strobe."
+ANNOTATION: "SEP-DMA-MASTER-TIED: only the secure DMA host port drives this path. axi_lite_to_axi.sv:39-67 set burst FIXED, size log2(4), wlast 1 and id, len, lock, qos, region, atop and user to 0; sep_dma_wrap.sv:310-311 feed cache 4'b0000; the upsizer and the remap pass them unchanged. SEP-DMA-SIZE-WORD and SEP-DMA-PROT-HIGH-ZERO waive size[0], size[2] and prot[2:1] of these nets. NOT waived: addr, size[1], prot[0] and the W data/strobe."
 Toggle slv_req_i.aw.id "logic slv_req_i.aw.id[2:0]"
 Toggle slv_req_i.aw.len "logic slv_req_i.aw.len[7:0]"
 Toggle slv_req_i.aw.burst "logic slv_req_i.aw.burst[1:0]"
@@ -354,7 +354,7 @@ Toggle readback_data [63:7] "logic readback_data[63:0]"
 
 CHECKSUM: "1571404525 161112288"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_reset_ctrl
-ANNOTATION: "SEP-RSTCTL-LITE-RDATA-TIED: axil_resp is the u_reg response. Its read data [63:7] is 0 (sep_reset_ctrl_reg.sv:500-519). SEP-RSTCTL-AXI-USER-TIED: sep_reset_ctrl_axi_resp_o comes from axi_to_axi_lite (sep_reset_ctrl.sv:100-120). Its B/R user is 0 on every source: axi_to_axi_lite.sv:160-173 default '0, axi_atop_filter.sv:220 and :287 inject '0, axi_err_slv.sv:141 and :192 inject '0. NOT waived: the full-AXI r.data and r/b resp, which the burst splitter error slave and the ATOP filter can drive."
+ANNOTATION: "SEP-RSTCTL-LITE-RDATA-TIED: axil_resp is the u_reg response. Its read data [63:7] is 0 (sep_reset_ctrl_reg.sv:500-519). SEP-RSTCTL-AXI-USER-TIED: sep_reset_ctrl_axi_resp_o comes from axi_to_axi_lite (sep_reset_ctrl.sv:100-120). Its B/R user is 0 on every source: axi_to_axi_lite.sv:160-173 default '0, axi_atop_filter.sv:222 and :289 inject '0, axi_err_slv.sv:143 and :194 inject '0. NOT waived: the full-AXI r.data and r/b resp, which the burst splitter error slave and the ATOP filter can drive."
 Toggle axil_resp.r.data [63:7] "logic axil_resp.r.data[63:0]"
 Toggle sep_reset_ctrl_axi_resp_o.r.user "logic sep_reset_ctrl_axi_resp_o.r.user[11:0]"
 Toggle sep_reset_ctrl_axi_resp_o.b.user "logic sep_reset_ctrl_axi_resp_o.b.user[11:0]"
@@ -451,7 +451,7 @@ Toggle axil_resp_o.b.resp [0] "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "978324596 1601839323"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_wdt_wrap
-ANNOTATION: "SEP-A2A-RESP-USER-TIED: the B/R user leaving axi_to_axi_lite is 0 on every source: axi_to_axi_lite.sv:160-173 default '0, axi_atop_filter.sv:220 and :287 inject '0, axi_err_slv.sv:141 and :192 inject '0; the 64-to-32 axi_dw_downsizer copies it (axi_dw_downsizer.sv:592, :735) or starts from '0 (:384, :559). Its resp[0] is 0 because the bridge below returns OKAY or SLVERR only (axi_lite_to_tlul.sv:54-55) and the injected errors are SLVERR. NOT waived: the resp at the downsizer output, which axi_dw_downsizer.sv:406 and :489 seed with EXOKAY."
+ANNOTATION: "SEP-A2A-RESP-USER-TIED: the B/R user leaving axi_to_axi_lite is 0 on every source: axi_to_axi_lite.sv:160-173 default '0, axi_atop_filter.sv:222 and :289 inject '0, axi_err_slv.sv:143 and :194 inject '0; the 64-to-32 axi_dw_downsizer copies it (axi_dw_downsizer.sv:594, :737) or starts from '0 (:386, :561). Its resp[0] is 0 because the bridge below returns OKAY or SLVERR only (axi_lite_to_tlul.sv:54-55) and the injected errors are SLVERR. NOT waived: the resp at the downsizer output, which axi_dw_downsizer.sv:408 and :491 seed with EXOKAY."
 Toggle axi_lite_resp.r.resp [0] "logic axi_lite_resp.r.resp[1:0]"
 Toggle axi_lite_resp.b.resp [0] "logic axi_lite_resp.b.resp[1:0]"
 Toggle sep_wdt_axi_resp_o.r.user "logic sep_wdt_axi_resp_o.r.user[11:0]"
@@ -472,19 +472,19 @@ Toggle tl_d_o.d_opcode [2:1] "logic tl_d_o.d_opcode[2:0]"
 
 CHECKSUM: "978324596 1601839323"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_wdt_wrap
-ANNOTATION: "SEP-WDT-ALERT-PING-TIED: sep_wdt_wrap.sv:215 ties ping_req_i to 1'b0 on the alert receiver, so the ping wires of its rx struct cannot move. NOT waived: alert_p and ack_p, which move when the timer raises an alert -- a fault-injection gap."
+ANNOTATION: "SEP-WDT-ALERT-PING-TIED: sep_wdt_wrap.sv:216 ties ping_req_i to 1'b0 on the alert receiver, so the ping wires of its rx struct cannot move. NOT waived: alert_p and ack_p, which move when the timer raises an alert -- a fault-injection gap."
 Toggle wdt_alert_rx[0].ping_p "logic wdt_alert_rx[0].ping_p"
 Toggle wdt_alert_rx[0].ping_n "logic wdt_alert_rx[0].ping_n"
 
 CHECKSUM: "2020324767 3364593788"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_io
-ANNOTATION: "SEP-A2A-RESP-USER-TIED: the B/R user leaving axi_to_axi_lite is 0 on every source: axi_to_axi_lite.sv:160-173 default '0, axi_atop_filter.sv:220 and :287 inject '0, axi_err_slv.sv:141 and :192 inject '0; the 64-to-32 axi_dw_downsizer copies it (axi_dw_downsizer.sv:592, :735) or starts from '0 (:384, :559)."
+ANNOTATION: "SEP-A2A-RESP-USER-TIED: the B/R user leaving axi_to_axi_lite is 0 on every source: axi_to_axi_lite.sv:160-173 default '0, axi_atop_filter.sv:222 and :289 inject '0, axi_err_slv.sv:143 and :194 inject '0; the 64-to-32 axi_dw_downsizer copies it (axi_dw_downsizer.sv:594, :737) or starts from '0 (:386, :561)."
 Toggle sep_io_axi_resp_o.r.user "logic sep_io_axi_resp_o.r.user[11:0]"
 Toggle sep_io_axi_resp_o.b.user "logic sep_io_axi_resp_o.b.user[11:0]"
 
 CHECKSUM: "273157280 2807605799"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap
-ANNOTATION: "SEP-DMA-MASTER-TIED: only the secure DMA host port drives this path. axi_lite_to_axi.sv:39-67 set burst FIXED, size log2(4), wlast 1 and id, len, lock, qos, region, atop and user to 0; sep_dma_wrap.sv:309-310 feed cache 4'b0000; the upsizer and the remap pass them unchanged. SEP-DMA-PROT-CONST waives prot on these nets. NOT waived: addr and the W data/strobe."
+ANNOTATION: "SEP-DMA-MASTER-TIED: only the secure DMA host port drives this path. axi_lite_to_axi.sv:39-67 set burst FIXED, size log2(4), wlast 1 and id, len, lock, qos, region, atop and user to 0; sep_dma_wrap.sv:310-311 feed cache 4'b0000; the upsizer and the remap pass them unchanged. SEP-DMA-PROT-CONST waives prot on these nets. NOT waived: addr and the W data/strobe."
 Toggle axi32_mst_req.aw.id "logic axi32_mst_req.aw.id[2:0]"
 Toggle axi32_mst_req.aw.len "logic axi32_mst_req.aw.len[7:0]"
 Toggle axi32_mst_req.aw.burst "logic axi32_mst_req.aw.burst[1:0]"
@@ -509,7 +509,7 @@ Toggle axi32_mst_req.w.last "logic axi32_mst_req.w.last"
 
 CHECKSUM: "273157280 2807605799"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap
-ANNOTATION: "SEP-A2A-RESP-USER-TIED: the B/R user leaving axi_to_axi_lite is 0 on every source: axi_to_axi_lite.sv:160-173 default '0, axi_atop_filter.sv:220 and :287 inject '0, axi_err_slv.sv:141 and :192 inject '0; the 64-to-32 axi_dw_downsizer copies it (axi_dw_downsizer.sv:592, :735) or starts from '0 (:384, :559). Its resp[0] is 0 because the bridge below returns OKAY or SLVERR only (axi_lite_to_tlul.sv:54-55) and the injected errors are SLVERR. NOT waived: the resp at the downsizer output, which axi_dw_downsizer.sv:406 and :489 seed with EXOKAY."
+ANNOTATION: "SEP-A2A-RESP-USER-TIED: the B/R user leaving axi_to_axi_lite is 0 on every source: axi_to_axi_lite.sv:160-173 default '0, axi_atop_filter.sv:222 and :289 inject '0, axi_err_slv.sv:143 and :194 inject '0; the 64-to-32 axi_dw_downsizer copies it (axi_dw_downsizer.sv:594, :737) or starts from '0 (:386, :561). Its resp[0] is 0 because the bridge below returns OKAY or SLVERR only (axi_lite_to_tlul.sv:54-55) and the injected errors are SLVERR. NOT waived: the resp at the downsizer output, which axi_dw_downsizer.sv:408 and :491 seed with EXOKAY."
 Toggle axi_lite_slv_resp.r.resp [0] "logic axi_lite_slv_resp.r.resp[1:0]"
 Toggle axi_lite_slv_resp.b.resp [0] "logic axi_lite_slv_resp.b.resp[1:0]"
 Toggle reg_resp_o.r.user "logic reg_resp_o.r.user[11:0]"
@@ -530,7 +530,7 @@ Toggle tl_d_o.d_opcode [2:1] "logic tl_d_o.d_opcode[2:0]"
 
 CHECKSUM: "273157280 2807605799"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap
-ANNOTATION: "SEP-DMA-HOST-TL-TIED: host_tl_h_o comes from tlul_adapter_host in secure_dma. tlul_adapter_host.sv:108-118 drive a_param 0, a_size WordSize, a_address[1:0] 0, d_ready 1 and opcode GET/PUT_FULL/PUT_PARTIAL (a_opcode[1] 0); MAX_REQS = NUM_MAX_OUTSTANDING_REQS = 1 (secure_dma_pkg.sv:105) ties a_source to 0 (tlul_adapter_host.sv:69-70); instr_type is MuBi4False and rsvd is TL_USER_RSVD = '0 (sep.sv:1204). host_tl_h_i comes from tlul_to_axi_lite.sv:135 and :246,248 (sep_dma_wrap.sv:286): d_param and d_sink 0, d_opcode ACCESS_ACK or ACCESS_ACK_DATA (d_opcode[2:1] 0). The TB host stall force (hw/sys/sep/dv/tb/tb_top.sv:3809-3811) drives the same fields to the same 0. NOT waived: address, data, mask, d_error, the response echo fields d_source and d_size, and the integrity fields."
+ANNOTATION: "SEP-DMA-HOST-TL-TIED: host_tl_h_o comes from tlul_adapter_host in secure_dma. tlul_adapter_host.sv:108-118 drive a_param 0, a_size WordSize, a_address[1:0] 0, d_ready 1 and opcode GET/PUT_FULL/PUT_PARTIAL (a_opcode[1] 0); MAX_REQS = NUM_MAX_OUTSTANDING_REQS = 1 (secure_dma_pkg.sv:105) ties a_source to 0 (tlul_adapter_host.sv:69-70); instr_type is MuBi4False and rsvd is TL_USER_RSVD = '0 (sep.sv:1204). host_tl_h_i comes from tlul_to_axi_lite.sv:135 and :246,248 (sep_dma_wrap.sv:287): d_param and d_sink 0, d_opcode ACCESS_ACK or ACCESS_ACK_DATA (d_opcode[2:1] 0). The TB host stall force (hw/sys/sep/dv/tb/tb_top.sv:3809-3811) drives the same fields to the same 0. NOT waived: address, data, mask, d_error, the response echo fields d_source and d_size, and the integrity fields."
 Toggle host_tl_h_o.a_user.instr_type "logic host_tl_h_o.a_user.instr_type[3:0]"
 Toggle host_tl_h_o.a_user.rsvd "logic host_tl_h_o.a_user.rsvd[9:0]"
 Toggle host_tl_h_o.a_address [1:0] "logic host_tl_h_o.a_address[31:0]"
@@ -545,7 +545,7 @@ Toggle host_tl_h_i.d_opcode [2:1] "logic host_tl_h_i.d_opcode[2:0]"
 
 CHECKSUM: "19608585 1152219882"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_tlul_to_axi_lite_dma
-ANNOTATION: "SEP-DMA-HOST-TL-TIED: host_tl_h_o comes from tlul_adapter_host in secure_dma. tlul_adapter_host.sv:108-118 drive a_param 0, a_size WordSize, a_address[1:0] 0, d_ready 1 and opcode GET/PUT_FULL/PUT_PARTIAL (a_opcode[1] 0); MAX_REQS = NUM_MAX_OUTSTANDING_REQS = 1 (secure_dma_pkg.sv:105) ties a_source to 0 (tlul_adapter_host.sv:69-70); instr_type is MuBi4False and rsvd is TL_USER_RSVD = '0 (sep.sv:1204); tl_i is host_tl_h_o (hw/sys/sep/rtl/sep_dma_wrap.sv:285). NOT waived: address, data, mask, the integrity fields and every tl_o response field."
+ANNOTATION: "SEP-DMA-HOST-TL-TIED: host_tl_h_o comes from tlul_adapter_host in secure_dma. tlul_adapter_host.sv:108-118 drive a_param 0, a_size WordSize, a_address[1:0] 0, d_ready 1 and opcode GET/PUT_FULL/PUT_PARTIAL (a_opcode[1] 0); MAX_REQS = NUM_MAX_OUTSTANDING_REQS = 1 (secure_dma_pkg.sv:105) ties a_source to 0 (tlul_adapter_host.sv:69-70); instr_type is MuBi4False and rsvd is TL_USER_RSVD = '0 (sep.sv:1204); tl_i is host_tl_h_o (hw/sys/sep/rtl/sep_dma_wrap.sv:286). NOT waived: address, data, mask, the integrity fields and every tl_o response field."
 Toggle tl_i.a_user.instr_type "logic tl_i.a_user.instr_type[3:0]"
 Toggle tl_i.a_user.rsvd "logic tl_i.a_user.rsvd[9:0]"
 Toggle tl_i.a_address [1:0] "logic tl_i.a_address[31:0]"
@@ -581,49 +581,17 @@ Condition 55 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
 
 CHECKSUM: "1041974501 3774724742"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_wdt_wrap.u_wdt_axi_lite_to_tlul
-ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/sep_wdt_wrap.sv:159-166), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements, its IDLE branch arm and the IDLE->AXI_B_RESP transition cannot occur. NOT waived: the PUT_PARTIAL_DATA path and every reset-to-IDLE transition."
-Block 30 "2970101142" "req_error_d = 1'b0;"
-
-CHECKSUM: "1041974501 3047409790"
-INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_wdt_wrap.u_wdt_axi_lite_to_tlul
-ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/sep_wdt_wrap.sv:159-166), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements, its IDLE branch arm and the IDLE->AXI_B_RESP transition cannot occur. NOT waived: the PUT_PARTIAL_DATA path and every reset-to-IDLE transition."
-Branch 8 "3464338896" "state_q" (1) "state_q IDLE ,0,1,1,-,-,-,-,-,-,-,-,-"
-
-CHECKSUM: "1041974501 3453034612"
-INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_wdt_wrap.u_wdt_axi_lite_to_tlul
-ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/sep_wdt_wrap.sv:159-166), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements, its IDLE branch arm and the IDLE->AXI_B_RESP transition cannot occur. NOT waived: the PUT_PARTIAL_DATA path and every reset-to-IDLE transition."
-Fsm state_q "3453034612"
-Transition IDLE->AXI_B_RESP "0->6"
-
-CHECKSUM: "1041974501 3774724742"
-INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_axi_lite_to_tlul_reg
-ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/sep_dma_wrap.sv:247-256), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements, its IDLE branch arm and the IDLE->AXI_B_RESP transition cannot occur. NOT waived: the PUT_PARTIAL_DATA path and every reset-to-IDLE transition."
-Block 30 "2970101142" "req_error_d = 1'b0;"
-
-CHECKSUM: "1041974501 3047409790"
-INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_axi_lite_to_tlul_reg
-ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/sep_dma_wrap.sv:247-256), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements, its IDLE branch arm and the IDLE->AXI_B_RESP transition cannot occur. NOT waived: the PUT_PARTIAL_DATA path and every reset-to-IDLE transition."
-Branch 8 "3464338896" "state_q" (1) "state_q IDLE ,0,1,1,-,-,-,-,-,-,-,-,-"
-
-CHECKSUM: "1041974501 3453034612"
-INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_axi_lite_to_tlul_reg
-ANNOTATION: "SEP-A2T-ACKZERO-OFF: this instance keeps ACK_ZERO_STROBE_WRITE at its default 0 (hw/common/axi/axi_lite_to_tlul.sv:31; hw/sys/sep/rtl/sep_dma_wrap.sv:247-256), so the zero-strobe early-OKAY path at hw/common/axi/axi_lite_to_tlul.sv:152-155 is dead by parameter: its statements, its IDLE branch arm and the IDLE->AXI_B_RESP transition cannot occur. NOT waived: the PUT_PARTIAL_DATA path and every reset-to-IDLE transition."
-Fsm state_q "3453034612"
-Transition IDLE->AXI_B_RESP "0->6"
-
-CHECKSUM: "1041974501 3774724742"
-INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_wdt_wrap.u_wdt_axi_lite_to_tlul
-ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (defaults at hw/common/axi/axi_lite_to_tlul.sv:29-30; no override at hw/sys/sep/rtl/sep_wdt_wrap.sv:159-166), so the else arms at hw/common/axi/axi_lite_to_tlul.sv:256/:266 and their all-ones placeholder assignments at :257/:267 are dead by parameter. NOT waived: the generate-on arms at :245/:261."
+ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (defaults at hw/common/axi/axi_lite_to_tlul.sv:29-30; no override at hw/sys/sep/rtl/sep_wdt_wrap.sv:159-167), so the else arms at hw/common/axi/axi_lite_to_tlul.sv:256/:266 and their all-ones placeholder assignments at :257/:267 are dead by parameter. NOT waived: the generate-on arms at :245/:261."
 Block 57 "915842203" "cmd_intg = {tlul_pkg::H2D_CMD_INTG_WIDTH {1'b1}};"
 
 CHECKSUM: "1041974501 3774724742"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_wdt_wrap.u_wdt_axi_lite_to_tlul
-ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (defaults at hw/common/axi/axi_lite_to_tlul.sv:29-30; no override at hw/sys/sep/rtl/sep_wdt_wrap.sv:159-166), so the else arms at hw/common/axi/axi_lite_to_tlul.sv:256/:266 and their all-ones placeholder assignments at :257/:267 are dead by parameter. NOT waived: the generate-on arms at :245/:261."
+ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (defaults at hw/common/axi/axi_lite_to_tlul.sv:29-30; no override at hw/sys/sep/rtl/sep_wdt_wrap.sv:159-167), so the else arms at hw/common/axi/axi_lite_to_tlul.sv:256/:266 and their all-ones placeholder assignments at :257/:267 are dead by parameter. NOT waived: the generate-on arms at :245/:261."
 Block 60 "2397383519" "data_intg = {tlul_pkg::DATA_INTG_WIDTH {1'b1}};"
 
 CHECKSUM: "1041974501 3047409790"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_wdt_wrap.u_wdt_axi_lite_to_tlul
-ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (defaults at hw/common/axi/axi_lite_to_tlul.sv:29-30; no override at hw/sys/sep/rtl/sep_wdt_wrap.sv:159-166), so the else arms at hw/common/axi/axi_lite_to_tlul.sv:256/:266 and their all-ones placeholder assignments at :257/:267 are dead by parameter. NOT waived: the generate-on arms at :245/:261."
+ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_CMD_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (defaults at hw/common/axi/axi_lite_to_tlul.sv:29-30; no override at hw/sys/sep/rtl/sep_wdt_wrap.sv:159-167), so the else arms at hw/common/axi/axi_lite_to_tlul.sv:256/:266 and their all-ones placeholder assignments at :257/:267 are dead by parameter. NOT waived: the generate-on arms at :245/:261."
 Branch 9 "1189517418" "ENABLE_CMD_INTG_GEN" (1) "ENABLE_CMD_INTG_GEN 0"
 Branch 10 "2160096988" "ENABLE_DATA_INTG_GEN" (1) "ENABLE_DATA_INTG_GEN 0"
 
@@ -661,23 +629,23 @@ Branch 10 "2160096988" "ENABLE_DATA_INTG_GEN" (1) "ENABLE_DATA_INTG_GEN 0"
 
 CHECKSUM: "19608585 2552128990"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_tlul_to_axi_lite_dma
-ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_RSP_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (hw/sys/sep/rtl/sep_dma_wrap.sv:279-280 from ENABLE_DATA_INTG_GEN = 1 at hw/sys/sep/rtl/sep.sv:1202), so the else arms at hw/common/axi/tlul_to_axi_lite.sv:275/:285 and their all-ones placeholder assignments at :276/:286 are dead by parameter. NOT waived: the generate-on arms at :265/:280."
+ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_RSP_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (hw/sys/sep/rtl/sep_dma_wrap.sv:280-281 from ENABLE_DATA_INTG_GEN = 1 at hw/sys/sep/rtl/sep.sv:1202), so the else arms at hw/common/axi/tlul_to_axi_lite.sv:275/:285 and their all-ones placeholder assignments at :276/:286 are dead by parameter. NOT waived: the generate-on arms at :265/:280."
 Block 76 "993725118" "rsp_intg = {tlul_pkg::D2H_RSP_INTG_WIDTH {1'b1}};"
 
 CHECKSUM: "19608585 2552128990"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_tlul_to_axi_lite_dma
-ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_RSP_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (hw/sys/sep/rtl/sep_dma_wrap.sv:279-280 from ENABLE_DATA_INTG_GEN = 1 at hw/sys/sep/rtl/sep.sv:1202), so the else arms at hw/common/axi/tlul_to_axi_lite.sv:275/:285 and their all-ones placeholder assignments at :276/:286 are dead by parameter. NOT waived: the generate-on arms at :265/:280."
+ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_RSP_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (hw/sys/sep/rtl/sep_dma_wrap.sv:280-281 from ENABLE_DATA_INTG_GEN = 1 at hw/sys/sep/rtl/sep.sv:1202), so the else arms at hw/common/axi/tlul_to_axi_lite.sv:275/:285 and their all-ones placeholder assignments at :276/:286 are dead by parameter. NOT waived: the generate-on arms at :265/:280."
 Block 79 "2397383519" "data_intg = {tlul_pkg::DATA_INTG_WIDTH {1'b1}};"
 
 CHECKSUM: "19608585 1288181950"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_tlul_to_axi_lite_dma
-ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_RSP_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (hw/sys/sep/rtl/sep_dma_wrap.sv:279-280 from ENABLE_DATA_INTG_GEN = 1 at hw/sys/sep/rtl/sep.sv:1202), so the else arms at hw/common/axi/tlul_to_axi_lite.sv:275/:285 and their all-ones placeholder assignments at :276/:286 are dead by parameter. NOT waived: the generate-on arms at :265/:280."
+ANNOTATION: "SEP-INTG-GEN-ON: ENABLE_RSP_INTG_GEN and ENABLE_DATA_INTG_GEN are 1 for this instance (hw/sys/sep/rtl/sep_dma_wrap.sv:280-281 from ENABLE_DATA_INTG_GEN = 1 at hw/sys/sep/rtl/sep.sv:1202), so the else arms at hw/common/axi/tlul_to_axi_lite.sv:275/:285 and their all-ones placeholder assignments at :276/:286 are dead by parameter. NOT waived: the generate-on arms at :265/:280."
 Branch 15 "3993283767" "ENABLE_RSP_INTG_GEN" (1) "ENABLE_RSP_INTG_GEN 0"
 Branch 16 "2160096988" "ENABLE_DATA_INTG_GEN" (1) "ENABLE_DATA_INTG_GEN 0"
 
 CHECKSUM: "19608585 1288181950"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_tlul_to_axi_lite_dma
-ANNOTATION: "SEP-DMA-HOST-DREADY-TIED: tl_i is host_tl_h_o (hw/sys/sep/rtl/sep_dma_wrap.sv:285), driven by tlul_adapter_host u_dma_host_tlul_host in secure_dma (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:252), and hw/common/tlul/rtl/tlul_adapter_host.sv:118 ties d_ready to 1, so the TL_D_RESP arm that waits on d_ready = 0 (hw/common/axi/tlul_to_axi_lite.sv:251) cannot occur. NOT waived: the d_ready = 1 arm."
+ANNOTATION: "SEP-DMA-HOST-DREADY-TIED: tl_i is host_tl_h_o (hw/sys/sep/rtl/sep_dma_wrap.sv:286), driven by tlul_adapter_host u_dma_host_tlul_host in secure_dma (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:241), and hw/common/tlul/rtl/tlul_adapter_host.sv:118 ties d_ready to 1, so the TL_D_RESP arm that waits on d_ready = 0 (hw/common/axi/tlul_to_axi_lite.sv:251) cannot occur. NOT waived: the d_ready = 1 arm."
 Branch 14 "255991702" "state_q" (18) "state_q TL_D_RESP ,-,-,-,-,-,-,-,-,-,0"
 
 CHECKSUM: "1765219151 2977108010"
@@ -1024,7 +992,7 @@ Toggle hwif_in.FILTER_CONFIG.data_bus_width.next "logic hwif_in.FILTER_CONFIG.da
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[0].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1034,7 +1002,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[1].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1044,7 +1012,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[2].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1054,7 +1022,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[3].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1064,7 +1032,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[4].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1074,7 +1042,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[5].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1084,7 +1052,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[6].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1094,7 +1062,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[7].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1104,7 +1072,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[8].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1114,7 +1082,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[9].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1124,7 +1092,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[10].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1134,7 +1102,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[11].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1144,7 +1112,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[12].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1154,7 +1122,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[13].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1164,7 +1132,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[14].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1174,7 +1142,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[15].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1184,7 +1152,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[16].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1194,7 +1162,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[17].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1204,7 +1172,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[18].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1214,7 +1182,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[19].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1224,7 +1192,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[20].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1234,7 +1202,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[21].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1244,7 +1212,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[22].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1254,7 +1222,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[23].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1264,7 +1232,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[24].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1274,7 +1242,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[25].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1284,7 +1252,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[26].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1294,7 +1262,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[27].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1304,7 +1272,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[28].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1314,7 +1282,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[29].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1324,7 +1292,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[30].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1334,7 +1302,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[31].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1344,7 +1312,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[0].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1354,7 +1322,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[1].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1364,7 +1332,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[2].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1374,7 +1342,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[3].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1384,7 +1352,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[4].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1394,7 +1362,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[5].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1404,7 +1372,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[6].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1414,7 +1382,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[7].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1424,7 +1392,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[8].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1434,7 +1402,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[9].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1444,7 +1412,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[10].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1454,7 +1422,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[11].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1464,7 +1432,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[12].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1474,7 +1442,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[13].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1484,7 +1452,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[14].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1494,7 +1462,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[15].u_err_slv
-ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193-195). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
+ANNOTATION: "SEP-FILTERREG-ERRSLV-NO-READ: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:520 and :664 tie slv_ar_select_i of each per-entry lock demux to 1'b0, so the demux (vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:375-396, r fifo :403-413, :447) never routes a read to port 1 and this error slave sees ar_valid = 0 and r_ready = 0. The read payload is the RESP and RESP_DATA parameters (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195-197). NOT waived: ar.addr and ar.prot, which the demux broadcasts to every port, the write channel, which locked-entry writes move, and r_valid, ar_ready and r.last, which hold only through error-slave state."
 Toggle axil_req_i.ar_valid "logic axil_req_i.ar_valid"
 Toggle axil_req_i.r_ready "logic axil_req_i.r_ready"
 Toggle axi_req.ar_valid "logic axi_req.ar_valid"
@@ -1507,7 +1475,7 @@ Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[63:0]"
 // SEP-ERRSLV-INTERNAL-TIED blocks.
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[0].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -1538,7 +1506,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[1].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -1569,7 +1537,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[2].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -1600,7 +1568,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[3].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -1631,7 +1599,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[4].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -1662,7 +1630,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[5].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -1693,7 +1661,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[6].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -1724,7 +1692,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[7].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -1755,7 +1723,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[8].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -1786,7 +1754,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[9].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -1817,7 +1785,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[10].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -1848,7 +1816,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[11].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -1879,7 +1847,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[12].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -1910,7 +1878,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[13].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -1941,7 +1909,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[14].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -1972,7 +1940,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[15].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -2003,7 +1971,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[16].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -2034,7 +2002,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[17].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -2065,7 +2033,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[18].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -2096,7 +2064,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[19].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -2127,7 +2095,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[20].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -2158,7 +2126,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[21].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -2189,7 +2157,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[22].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -2220,7 +2188,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[23].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -2251,7 +2219,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[24].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -2282,7 +2250,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[25].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -2313,7 +2281,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[26].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -2344,7 +2312,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[27].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -2375,7 +2343,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[28].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -2406,7 +2374,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[29].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -2437,7 +2405,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[30].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -2468,7 +2436,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_outbound_filter_reg[31].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -2499,7 +2467,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[0].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -2530,7 +2498,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[1].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -2561,7 +2529,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[2].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -2592,7 +2560,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[3].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -2623,7 +2591,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[4].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -2654,7 +2622,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[5].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -2685,7 +2653,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[6].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -2716,7 +2684,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[7].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -2747,7 +2715,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[8].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -2778,7 +2746,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[9].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -2809,7 +2777,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[10].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -2840,7 +2808,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[11].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -2871,7 +2839,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[12].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -2902,7 +2870,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[13].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -2933,7 +2901,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[14].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -2964,7 +2932,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.gen_inbound_filter_reg[15].u_err_slv
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: inside prim_axi_lite_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b.resp and r.resp from the Resp parameter, r.data from RespData and b/r user '0. NOT waived: addr, prot, data, strobe, every valid/ready and r.last, which access traffic or error-slave state moves, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axi_req.ar.user "logic axi_req.ar.user"
 Toggle axi_req.aw.user "logic axi_req.aw.user"
 Toggle axi_req.ar.region "logic axi_req.ar.region[3:0]"
@@ -2995,7 +2963,7 @@ Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1617802381 267237775"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_inbound_filter
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: hw/ip/axi_filter/rtl/axi_filter_wrap.sv:280-288 instantiate axi_err_slv with Resp RESP_DECERR, and vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:141-144 and :192-195 drive b.resp and r.resp from Resp, r.data from RespData and b/r user '0. NOT waived: err_slv_resp valid/ready, b.id/r.id and r.last, which blocked traffic moves."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: hw/ip/axi_filter/rtl/axi_filter_wrap.sv:280-288 instantiate axi_err_slv with Resp RESP_DECERR, and vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:143-146 and :194-197 drive b.resp and r.resp from Resp, r.data from RespData and b/r user '0. NOT waived: err_slv_resp valid/ready, b.id/r.id and r.last, which blocked traffic moves."
 Toggle err_slv_resp.r.resp "logic err_slv_resp.r.resp[1:0]"
 Toggle err_slv_resp.b.resp "logic err_slv_resp.b.resp[1:0]"
 Toggle err_slv_resp.r.data "logic err_slv_resp.r.data[63:0]"
@@ -3004,7 +2972,7 @@ Toggle err_slv_resp.b.user "logic err_slv_resp.b.user[11:0]"
 
 CHECKSUM: "1617802381 3871774440"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_outbound_filter
-ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: hw/ip/axi_filter/rtl/axi_filter_wrap.sv:280-288 instantiate axi_err_slv with Resp RESP_DECERR, and vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:141-144 and :192-195 drive b.resp and r.resp from Resp, r.data from RespData and b/r user '0. NOT waived: err_slv_resp valid/ready, b.id/r.id and r.last, which blocked traffic moves."
+ANNOTATION: "SEP-ERRSLV-INTERNAL-TIED: hw/ip/axi_filter/rtl/axi_filter_wrap.sv:280-288 instantiate axi_err_slv with Resp RESP_DECERR, and vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:143-146 and :194-197 drive b.resp and r.resp from Resp, r.data from RespData and b/r user '0. NOT waived: err_slv_resp valid/ready, b.id/r.id and r.last, which blocked traffic moves."
 Toggle err_slv_resp.r.resp "logic err_slv_resp.r.resp[1:0]"
 Toggle err_slv_resp.b.resp "logic err_slv_resp.b.resp[1:0]"
 Toggle err_slv_resp.r.data "logic err_slv_resp.r.data[63:0]"
@@ -3157,7 +3125,7 @@ Toggle slv_req_i.aw.id [2] "logic slv_req_i.aw.id[2:0]"
 
 CHECKSUM: "2196427632 2116802384"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_dma_local_alias_remap
-ANNOTATION: "SEP-DMA-PROT-HIGH-ZERO: hw/sys/sep/rtl/sep_dma_wrap.sv:85 and :294-296 set the DMA AR/AW prot to DmaAxProt = 3'b001; vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:42,59 copy it, vendor/pulp-platform/axi/upstream/src/axi_dw_upsizer.sv:390,702 load it or hold the reset/idle '0 (:373,683), and hw/ip/axi_window_remap/rtl/axi_window_remap.sv:63,81 copy it, so prot[2:1] is 0. NOT waived: prot[0], which the upsizer moves between 0 and 1, and the DMA address, data, strobe and handshake nets."
+ANNOTATION: "SEP-DMA-PROT-HIGH-ZERO: hw/sys/sep/rtl/sep_dma_wrap.sv:85 and :295-297 set the DMA AR/AW prot to DmaAxProt = 3'b001; vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:42,59 copy it, vendor/pulp-platform/axi/upstream/src/axi_dw_upsizer.sv:390,702 load it or hold the reset/idle '0 (:373,683), and hw/ip/axi_window_remap/rtl/axi_window_remap.sv:63,81 copy it, so prot[2:1] is 0. NOT waived: prot[0], which the upsizer moves between 0 and 1, and the DMA address, data, strobe and handshake nets."
 Toggle slv_req_i.ar.prot [2:1] "logic slv_req_i.ar.prot[2:0]"
 Toggle slv_req_i.aw.prot [2:1] "logic slv_req_i.aw.prot[2:0]"
 Toggle mst_req_o.ar.prot [2:1] "logic mst_req_o.ar.prot[2:0]"
@@ -3370,7 +3338,7 @@ Toggle fast_spi_en "logic fast_spi_en"
 
 CHECKSUM: "273157280 2807605799"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap
-ANNOTATION: "SEP-DMA-ADDR-WORD-ALIGNED: hw/common/tlul/rtl/tlul_adapter_host.sv:115 drives a_address[1:0] to 0 (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:248,258); hw/common/axi/tlul_to_axi_lite.sv:158,181,204 copy it (reset :100); vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:41,58 copy it with burst FIXED (:44,61) and cache 0 (hw/sys/sep/rtl/sep_dma_wrap.sv:309-310), so vendor/pulp-platform/axi/upstream/src/axi_dw_upsizer.sv:390,527,652,702 hold the address unchanged (reset '0 at :373,683). NOT waived: address bits [31:2], and dma_req_o.Ax.addr, which the sw-writable SEP_LOCAL_BASE_ADDR moves through the remap."
+ANNOTATION: "SEP-DMA-ADDR-WORD-ALIGNED: hw/common/tlul/rtl/tlul_adapter_host.sv:115 drives a_address[1:0] to 0 (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:237,247); hw/common/axi/tlul_to_axi_lite.sv:158,181,204 copy it (reset :100); vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:41,58 copy it with burst FIXED (:44,61) and cache 0 (hw/sys/sep/rtl/sep_dma_wrap.sv:310-311), so vendor/pulp-platform/axi/upstream/src/axi_dw_upsizer.sv:390,527,652,702 hold the address unchanged (reset '0 at :373,683). NOT waived: address bits [31:2], and dma_req_o.Ax.addr, which the sw-writable SEP_LOCAL_BASE_ADDR moves through the remap."
 Toggle axi_lite_mst_req.ar.addr [1:0] "logic axi_lite_mst_req.ar.addr[31:0]"
 Toggle axi_lite_mst_req.aw.addr [1:0] "logic axi_lite_mst_req.aw.addr[31:0]"
 Toggle axi32_mst_req.ar.addr [1:0] "logic axi32_mst_req.ar.addr[31:0]"
@@ -3386,7 +3354,7 @@ Toggle slv_req_i.aw.addr [1:0] "logic slv_req_i.aw.addr[31:0]"
 
 CHECKSUM: "19608585 1152219882"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_tlul_to_axi_lite_dma
-ANNOTATION: "SEP-DMA-ADDR-WORD-ALIGNED: hw/common/tlul/rtl/tlul_adapter_host.sv:115 drives a_address[1:0] to 0 (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:248,258); hw/common/axi/tlul_to_axi_lite.sv:158,181,204 copy it into req_addr and the AXI-Lite request, reset 0 at :100. NOT waived: req_addr_q/d and axi_lite_req_o.Ax.addr bits [31:2]."
+ANNOTATION: "SEP-DMA-ADDR-WORD-ALIGNED: hw/common/tlul/rtl/tlul_adapter_host.sv:115 drives a_address[1:0] to 0 (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:237,247); hw/common/axi/tlul_to_axi_lite.sv:158,181,204 copy it into req_addr and the AXI-Lite request, reset 0 at :100. NOT waived: req_addr_q/d and axi_lite_req_o.Ax.addr bits [31:2]."
 Toggle axi_lite_req_o.ar.addr [1:0] "logic axi_lite_req_o.ar.addr[31:0]"
 Toggle axi_lite_req_o.aw.addr [1:0] "logic axi_lite_req_o.aw.addr[31:0]"
 Toggle req_addr_q [1:0] "logic req_addr_q[31:0]"
@@ -3394,7 +3362,7 @@ Toggle req_addr_d [1:0] "logic req_addr_d[31:0]"
 
 CHECKSUM: "273157280 2807605799"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap
-ANNOTATION: "SEP-DMA-PROT-CONST: hw/common/axi/tlul_to_axi_lite.sv:140 sets axi_lite_req_o to '0 and no branch assigns prot, so axi_lite_mst_req prot is 0. hw/sys/sep/rtl/sep_dma_wrap.sv:85 and :294-296 override it with DmaAxProt = 3'b001, which vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:42,59 copy to axi32_mst_req. vendor/pulp-platform/axi/upstream/src/axi_dw_upsizer.sv:390,702 load that value or hold the reset/idle '0 (:373,683), and hw/ip/axi_window_remap/rtl/axi_window_remap.sv:63,81 copy it to dma_req_o, so prot[2:1] of dma_axi_req_raw and dma_req_o is 0. No TB force reaches this path. NOT waived: prot[0] of dma_axi_req_raw and dma_req_o, which the upsizer moves, and addr, size[1], valid and ready on the same channels."
+ANNOTATION: "SEP-DMA-PROT-CONST: hw/common/axi/tlul_to_axi_lite.sv:140 sets axi_lite_req_o to '0 and no branch assigns prot, so axi_lite_mst_req prot is 0. hw/sys/sep/rtl/sep_dma_wrap.sv:85 and :295-297 override it with DmaAxProt = 3'b001, which vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:42,59 copy to axi32_mst_req. vendor/pulp-platform/axi/upstream/src/axi_dw_upsizer.sv:390,702 load that value or hold the reset/idle '0 (:373,683), and hw/ip/axi_window_remap/rtl/axi_window_remap.sv:63,81 copy it to dma_req_o, so prot[2:1] of dma_axi_req_raw and dma_req_o is 0. No TB force reaches this path. NOT waived: prot[0] of dma_axi_req_raw and dma_req_o, which the upsizer moves, and addr, size[1], valid and ready on the same channels."
 Toggle axi_lite_mst_req.ar.prot "logic axi_lite_mst_req.ar.prot[2:0]"
 Toggle axi_lite_mst_req.aw.prot "logic axi_lite_mst_req.aw.prot[2:0]"
 Toggle axi32_mst_req.ar.prot "logic axi32_mst_req.ar.prot[2:0]"
@@ -3533,29 +3501,29 @@ Toggle csr_out_axil_resp_i.aw_ready "logic csr_out_axil_resp_i.aw_ready"
 
 CHECKSUM: "380814764 3742131456"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_boot_rom_memory_interface
-ANNOTATION: "SEP-MEMIF-ADDR-ALIGNED: vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:836-838 (align_addr with 8 data bytes) and :875 clear address bits [2:0] of every bank request, and :898 is the only source of the memory address, so axi_to_mem_addr[2:0] holds 0. NOT waived: axi_to_mem_addr[31:3]."
+ANNOTATION: "SEP-MEMIF-ADDR-ALIGNED: vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:846-848 (align_addr with 8 data bytes) and :885 clear address bits [2:0] of every bank request, and :908 is the only source of the memory address, so axi_to_mem_addr[2:0] holds 0. NOT waived: axi_to_mem_addr[31:3]."
 Toggle axi_to_mem_addr [2:0] "logic axi_to_mem_addr[31:0]"
 
 CHECKSUM: "380814764 3826865726"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sram_memory_interface
-ANNOTATION: "SEP-MEMIF-ADDR-ALIGNED: vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:836-838 (align_addr with 8 data bytes) and :875 clear address bits [2:0] of every bank request, and :898 is the only source of the memory address, so axi_to_mem_addr[2:0] holds 0. NOT waived: axi_to_mem_addr[31:3]."
+ANNOTATION: "SEP-MEMIF-ADDR-ALIGNED: vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:846-848 (align_addr with 8 data bytes) and :885 clear address bits [2:0] of every bank request, and :908 is the only source of the memory address, so axi_to_mem_addr[2:0] holds 0. NOT waived: axi_to_mem_addr[31:3]."
 Toggle axi_to_mem_addr [2:0] "logic axi_to_mem_addr[31:0]"
 
 CHECKSUM: "380814764 3742131456"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_boot_rom_memory_interface
-ANNOTATION: "SEP-MEMIF-NOERR: vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:547,556 drive b.user and r.user to the literal '0. NOT waived: b.resp, which is combinational (:544-546) and takes err from the response FIFO head (:513, :430; a fall-through cc_stream_fifo that presents its stored slot when empty, :951-971; vendor/pulp-platform/common_cells/upstream/src/cc_stream_fifo.sv:50 and cc_fifo.sv:72), so a ROM write after a parity-error read can show SLVERR; r.resp, which a parity error sets to SLVERR; r.data, r.id, b.id and r.last."
+ANNOTATION: "SEP-MEMIF-NOERR: vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:556,565 drive b.user and r.user to the literal '0. NOT waived: b.resp, which is combinational (:551-555) and takes err from the response FIFO head (:513, :430; a fall-through cc_stream_fifo that presents its stored slot when empty, :961-981; vendor/pulp-platform/common_cells/upstream/src/cc_stream_fifo.sv:50 and cc_fifo.sv:72), so a ROM write after a parity-error read can show SLVERR; r.resp, which a parity error sets to SLVERR; r.data, r.id, b.id and r.last."
 Toggle mem_axi_resp_o.r.user "logic mem_axi_resp_o.r.user[11:0]"
 Toggle mem_axi_resp_o.b.user "logic mem_axi_resp_o.b.user[11:0]"
 
 CHECKSUM: "380814764 3826865726"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sram_memory_interface
-ANNOTATION: "SEP-MEMIF-NOERR: vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:547,556 drive b.user and r.user to the literal '0. NOT waived: r.resp and b.resp, which an uncorrectable ECC error sets to SLVERR, r.data, r.id, b.id and r.last."
+ANNOTATION: "SEP-MEMIF-NOERR: vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:556,565 drive b.user and r.user to the literal '0. NOT waived: r.resp and b.resp, which an uncorrectable ECC error sets to SLVERR, r.data, r.id, b.id and r.last."
 Toggle mem_axi_resp_o.r.user "logic mem_axi_resp_o.r.user[11:0]"
 Toggle mem_axi_resp_o.b.user "logic mem_axi_resp_o.b.user[11:0]"
 
 CHECKSUM: "1406069112 395714351"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu
-ANNOTATION: "SEP-CPU-IFU-ROM-RESP-USER-TIED: the only R source of the ROM mux is u_boot_rom_memory_interface (hw/sys/sep/rtl/sep.sv:862-894). There vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:556 drives r.user to '0. ifu_demux_resp[0] is the same net (hw/sys/sep/rtl/sep_cpu.sv:676). NOT waived: r.resp, which a ROM parity error sets to SLVERR, r.last, r.data and r.id of the ROM response, and every SRAM-side and merged IFU response field. SEP-CPU-IFU-BUSER-CONST waives b.user on these nets."
+ANNOTATION: "SEP-CPU-IFU-ROM-RESP-USER-TIED: the only R source of the ROM mux is u_boot_rom_memory_interface (hw/sys/sep/rtl/sep.sv:862-894). There vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:565 drives r.user to '0. ifu_demux_resp[0] is the same net (hw/sys/sep/rtl/sep_cpu.sv:676). NOT waived: r.resp, which a ROM parity error sets to SLVERR, r.last, r.data and r.id of the ROM response, and every SRAM-side and merged IFU response field. SEP-CPU-IFU-BUSER-CONST waives b.user on these nets."
 Toggle ifu_rom_axi_resp_i.r.user "logic ifu_rom_axi_resp_i.r.user[11:0]"
 Toggle ifu_demux_resp[0].r.user "logic ifu_demux_resp[0].r.user[11:0]"
 
@@ -4171,7 +4139,7 @@ Toggle range_addr_map[0].idx "logic range_addr_map[0].idx[0:0]"
 
 CHECKSUM: "1782394001 4145407492"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_reg_addr_demux
-ANNOTATION: "SEP-REGDEMUX-ERRSLV-TIED: inside the miss-path error slave of prim_axil_addr_demux (hw/common/ocah_prim/rtl/prim_axil_addr_demux.sv:195-206), vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size to AxiSize, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b and r user '0, resp from the Resp parameter and r.data from RespData; prim_axi_lite_err_slv.sv:94-96 pass MISS_RESP (RESP_SLVERR at hw/sys/sep/rtl/sep_dma_wrap.sv:228 and hw/sys/sep/rtl/sep_io.sv:94) and RESP_DATA. demux_resps[1] is that response (prim_axil_addr_demux.sv:206). NOT waived: addr, prot, data, strobe, every valid/ready, r.last, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-REGDEMUX-ERRSLV-TIED: inside the miss-path error slave of prim_axil_addr_demux (hw/common/ocah_prim/rtl/prim_axil_addr_demux.sv:195-206), vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size to AxiSize, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b and r user '0, resp from the Resp parameter and r.data from RespData; prim_axi_lite_err_slv.sv:94-96 pass MISS_RESP (RESP_SLVERR at hw/sys/sep/rtl/sep_dma_wrap.sv:228 and hw/sys/sep/rtl/sep_io.sv:94) and RESP_DATA. demux_resps[1] is that response (prim_axil_addr_demux.sv:206). NOT waived: addr, prot, data, strobe, every valid/ready, r.last, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle demux_resps[1].r.resp "logic demux_resps[1].r.resp[1:0]"
 Toggle demux_resps[1].r.data "logic demux_resps[1].r.data[31:0]"
 Toggle demux_resps[1].b.resp "logic demux_resps[1].b.resp[1:0]"
@@ -4180,7 +4148,7 @@ Toggle demux_resps[1].b.resp "logic demux_resps[1].b.resp[1:0]"
 // slave, 2 objects (2 toggle bits) in the next SEP-REGDEMUX-ERRSLV-TIED block.
 CHECKSUM: "1038571269 2569679982"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_reg_addr_demux.u_err_slv
-ANNOTATION: "SEP-REGDEMUX-ERRSLV-TIED: inside the miss-path error slave of prim_axil_addr_demux (hw/common/ocah_prim/rtl/prim_axil_addr_demux.sv:195-206), vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size to AxiSize, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b and r user '0, resp from the Resp parameter and r.data from RespData; prim_axi_lite_err_slv.sv:94-96 pass MISS_RESP (RESP_SLVERR at hw/sys/sep/rtl/sep_dma_wrap.sv:228 and hw/sys/sep/rtl/sep_io.sv:94) and RESP_DATA. demux_resps[1] is that response (prim_axil_addr_demux.sv:206). NOT waived: addr, prot, data, strobe, every valid/ready, r.last, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-REGDEMUX-ERRSLV-TIED: inside the miss-path error slave of prim_axil_addr_demux (hw/common/ocah_prim/rtl/prim_axil_addr_demux.sv:195-206), vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size to AxiSize, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b and r user '0, resp from the Resp parameter and r.data from RespData; prim_axi_lite_err_slv.sv:94-96 pass MISS_RESP (RESP_SLVERR at hw/sys/sep/rtl/sep_dma_wrap.sv:228 and hw/sys/sep/rtl/sep_io.sv:94) and RESP_DATA. demux_resps[1] is that response (prim_axil_addr_demux.sv:206). NOT waived: addr, prot, data, strobe, every valid/ready, r.last, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axil_resp_o.r.resp "logic axil_resp_o.r.resp[1:0]"
 Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[31:0]"
 Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
@@ -4213,7 +4181,7 @@ Toggle axi_resp.b.resp "logic axi_resp.b.resp[1:0]"
 
 CHECKSUM: "1782394001 4145407492"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_io.u_addr_demux
-ANNOTATION: "SEP-REGDEMUX-ERRSLV-TIED: inside the miss-path error slave of prim_axil_addr_demux (hw/common/ocah_prim/rtl/prim_axil_addr_demux.sv:195-206), vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size to AxiSize, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b and r user '0, resp from the Resp parameter and r.data from RespData; prim_axi_lite_err_slv.sv:94-96 pass MISS_RESP (RESP_SLVERR at hw/sys/sep/rtl/sep_dma_wrap.sv:228 and hw/sys/sep/rtl/sep_io.sv:94) and RESP_DATA. demux_resps[1] is that response (prim_axil_addr_demux.sv:206). NOT waived: addr, prot, data, strobe, every valid/ready, r.last, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-REGDEMUX-ERRSLV-TIED: inside the miss-path error slave of prim_axil_addr_demux (hw/common/ocah_prim/rtl/prim_axil_addr_demux.sv:195-206), vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size to AxiSize, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b and r user '0, resp from the Resp parameter and r.data from RespData; prim_axi_lite_err_slv.sv:94-96 pass MISS_RESP (RESP_SLVERR at hw/sys/sep/rtl/sep_dma_wrap.sv:228 and hw/sys/sep/rtl/sep_io.sv:94) and RESP_DATA. demux_resps[1] is that response (prim_axil_addr_demux.sv:206). NOT waived: addr, prot, data, strobe, every valid/ready, r.last, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle demux_resps[1].r.resp "logic demux_resps[1].r.resp[1:0]"
 Toggle demux_resps[1].r.data "logic demux_resps[1].r.data[31:0]"
 Toggle demux_resps[1].b.resp "logic demux_resps[1].b.resp[1:0]"
@@ -4222,7 +4190,7 @@ Toggle demux_resps[1].b.resp "logic demux_resps[1].b.resp[1:0]"
 // address-demux error slaves, 6 objects (6 toggle bits) in the next 3 blocks.
 CHECKSUM: "1038571269 2569679982"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_io.u_addr_demux.u_err_slv
-ANNOTATION: "SEP-REGDEMUX-ERRSLV-TIED: inside the miss-path error slave of prim_axil_addr_demux (hw/common/ocah_prim/rtl/prim_axil_addr_demux.sv:195-206), vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size to AxiSize, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 and :193-196 drive b and r user '0, resp from the Resp parameter and r.data from RespData; prim_axi_lite_err_slv.sv:94-96 pass MISS_RESP (RESP_SLVERR at hw/sys/sep/rtl/sep_dma_wrap.sv:228 and hw/sys/sep/rtl/sep_io.sv:94) and RESP_DATA. demux_resps[1] is that response (prim_axil_addr_demux.sv:206). NOT waived: addr, prot, data, strobe, every valid/ready, r.last, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161)."
+ANNOTATION: "SEP-REGDEMUX-ERRSLV-TIED: inside the miss-path error slave of prim_axil_addr_demux (hw/common/ocah_prim/rtl/prim_axil_addr_demux.sv:195-206), vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size to AxiSize, burst FIXED and wlast 1 and default id, len, lock, qos, region, atop and user to '0, and hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache 0. vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144-146 and :195-198 drive b and r user '0, resp from the Resp parameter and r.data from RespData; prim_axi_lite_err_slv.sv:94-96 pass MISS_RESP (RESP_SLVERR at hw/sys/sep/rtl/sep_dma_wrap.sv:228 and hw/sys/sep/rtl/sep_io.sv:94) and RESP_DATA. demux_resps[1] is that response (prim_axil_addr_demux.sv:206). NOT waived: addr, prot, data, strobe, every valid/ready, r.last, and b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163)."
 Toggle axil_resp_o.r.resp "logic axil_resp_o.r.resp[1:0]"
 Toggle axil_resp_o.r.data "logic axil_resp_o.r.data[31:0]"
 Toggle axil_resp_o.b.resp "logic axil_resp_o.b.resp[1:0]"
@@ -4255,35 +4223,35 @@ Toggle axi_resp.b.resp "logic axi_resp.b.resp[1:0]"
 
 CHECKSUM: "1038571269 2569679982"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_wdt_wrap.u_wdt_addr_demux.u_err_slv
-ANNOTATION: "SEP-ERRSLV-ID-ZERO: hw/sys/sep/rtl/sep_wdt_wrap.sv:134-156 instantiate prim_axil_addr_demux, whose miss port is this prim_axi_lite_err_slv (hw/common/ocah_prim/rtl/prim_axil_addr_demux.sv:195-207). Its request axil_req_i is the AXI-Lite type sep_pkg::sep_32_32_axil_req_t (hw/sys/sep/rtl/sep_pkg.sv:205-206), whose aw and ar channels carry only addr and prot (vendor/pulp-platform/axi/upstream/include/axi/typedef.svh:172-176, :192-196), so no id enters the instance. The net axi_req (hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:67) has one driver, the axi_lite_to_axi mst_req_o (:86), and vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-47, :58-64 set axi_req.aw.id and axi_req.ar.id to the default '0, so both hold 0. NOT waived: b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161), and every other object of this instance."
+ANNOTATION: "SEP-ERRSLV-ID-ZERO: hw/sys/sep/rtl/sep_wdt_wrap.sv:134-156 instantiate prim_axil_addr_demux, whose miss port is this prim_axi_lite_err_slv (hw/common/ocah_prim/rtl/prim_axil_addr_demux.sv:195-207). Its request axil_req_i is the AXI-Lite type sep_pkg::sep_32_32_axil_req_t (hw/sys/sep/rtl/sep_pkg.sv:205-206), whose aw and ar channels carry only addr and prot (vendor/pulp-platform/axi/upstream/include/axi/typedef.svh:172-176, :192-196), so no id enters the instance. The net axi_req (hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:67) has one driver, the axi_lite_to_axi mst_req_o (:86), and vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-47, :58-64 set axi_req.aw.id and axi_req.ar.id to the default '0, so both hold 0. NOT waived: b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163), and every other object of this instance."
 Toggle axi_req.ar.id "logic axi_req.ar.id"
 Toggle axi_req.aw.id "logic axi_req.aw.id"
 
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.u_system_csr_addr_demux.u_err_slv
-ANNOTATION: "SEP-ERRSLV-ID-ZERO: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:200-221 instantiate prim_axil_addr_demux, whose miss port is this prim_axi_lite_err_slv (hw/common/ocah_prim/rtl/prim_axil_addr_demux.sv:195-207). Its request axil_req_i is the AXI-Lite type sep_pkg::sep_system_peripherals_system_csr_axi_lite_req_t (hw/sys/sep/rtl/sep_pkg.sv:644-647), whose aw and ar channels carry only addr and prot (vendor/pulp-platform/axi/upstream/include/axi/typedef.svh:172-176, :192-196), so no id enters the instance. The net axi_req (hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:67) has one driver, the axi_lite_to_axi mst_req_o (:86), and vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-47, :58-64 set axi_req.aw.id and axi_req.ar.id to the default '0, so both hold 0. NOT waived: b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:101, :161), and every other object of this instance."
+ANNOTATION: "SEP-ERRSLV-ID-ZERO: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:200-221 instantiate prim_axil_addr_demux, whose miss port is this prim_axi_lite_err_slv (hw/common/ocah_prim/rtl/prim_axil_addr_demux.sv:195-207). Its request axil_req_i is the AXI-Lite type sep_pkg::sep_system_peripherals_system_csr_axi_lite_req_t (hw/sys/sep/rtl/sep_pkg.sv:644-647), whose aw and ar channels carry only addr and prot (vendor/pulp-platform/axi/upstream/include/axi/typedef.svh:172-176, :192-196), so no id enters the instance. The net axi_req (hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:67) has one driver, the axi_lite_to_axi mst_req_o (:86), and vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-47, :58-64 set axi_req.aw.id and axi_req.ar.id to the default '0, so both hold 0. NOT waived: b.id and r.id, which echo the request id through the error-slave FIFOs (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:103, :163), and every other object of this instance."
 Toggle axi_req.ar.id "logic axi_req.ar.id"
 Toggle axi_req.aw.id "logic axi_req.aw.id"
 
 CHECKSUM: "3049809943 465829741"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_io.u_sep_ot_spi_wrap
-ANNOTATION: "SEP-A2T-TL-ADDR-WORD: hw/common/axi/axi_lite_to_tlul.sv:86 builds tl_addr as {req_addr_q[31:2], 2'b00}, and tl_o.a_address is '0 by default (:126) or tl_addr (:168, :201), so a_address[1:0] is 0 on the DMA register bridge and the SPI bridge and on the TL-UL nets that carry their output (hw/sys/sep/rtl/sep_dma_wrap.sv:261 tl_d_i; hw/sys/sep/rtl/sep_ot_spi_wrap.sv:131 tl_req). NOT waived: a_address bits above [1:0]; byte lanes, which a_mask carries."
+ANNOTATION: "SEP-A2T-TL-ADDR-WORD: hw/common/axi/axi_lite_to_tlul.sv:86 builds tl_addr as {req_addr_q[31:2], 2'b00}, and tl_o.a_address is '0 by default (:126) or tl_addr (:168, :201), so a_address[1:0] is 0 on the DMA register bridge and the SPI bridge and on the TL-UL nets that carry their output (hw/sys/sep/rtl/sep_dma_wrap.sv:262 tl_d_i; hw/sys/sep/rtl/sep_ot_spi_wrap.sv:131 tl_req). NOT waived: a_address bits above [1:0]; byte lanes, which a_mask carries."
 Toggle tl_req.a_address [1:0] "logic tl_req.a_address[31:0]"
 
 CHECKSUM: "1041974501 502296590"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_io.u_sep_ot_spi_wrap.u_spi_axi_lite_to_tlul
-ANNOTATION: "SEP-A2T-TL-ADDR-WORD: hw/common/axi/axi_lite_to_tlul.sv:86 builds tl_addr as {req_addr_q[31:2], 2'b00}, and tl_o.a_address is '0 by default (:126) or tl_addr (:168, :201), so a_address[1:0] is 0 on the DMA register bridge and the SPI bridge and on the TL-UL nets that carry their output (hw/sys/sep/rtl/sep_dma_wrap.sv:261 tl_d_i; hw/sys/sep/rtl/sep_ot_spi_wrap.sv:131 tl_req). NOT waived: a_address bits above [1:0]; byte lanes, which a_mask carries."
+ANNOTATION: "SEP-A2T-TL-ADDR-WORD: hw/common/axi/axi_lite_to_tlul.sv:86 builds tl_addr as {req_addr_q[31:2], 2'b00}, and tl_o.a_address is '0 by default (:126) or tl_addr (:168, :201), so a_address[1:0] is 0 on the DMA register bridge and the SPI bridge and on the TL-UL nets that carry their output (hw/sys/sep/rtl/sep_dma_wrap.sv:262 tl_d_i; hw/sys/sep/rtl/sep_ot_spi_wrap.sv:131 tl_req). NOT waived: a_address bits above [1:0]; byte lanes, which a_mask carries."
 Toggle tl_o.a_address [1:0] "logic tl_o.a_address[31:0]"
 Toggle tl_addr [1:0] "logic tl_addr[31:0]"
 
 CHECKSUM: "273157280 2807605799"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap
-ANNOTATION: "SEP-A2T-TL-ADDR-WORD: hw/common/axi/axi_lite_to_tlul.sv:86 builds tl_addr as {req_addr_q[31:2], 2'b00}, and tl_o.a_address is '0 by default (:126) or tl_addr (:168, :201), so a_address[1:0] is 0 on the DMA register bridge and the SPI bridge and on the TL-UL nets that carry their output (hw/sys/sep/rtl/sep_dma_wrap.sv:261 tl_d_i; hw/sys/sep/rtl/sep_ot_spi_wrap.sv:131 tl_req). NOT waived: a_address bits above [1:0]; byte lanes, which a_mask carries."
+ANNOTATION: "SEP-A2T-TL-ADDR-WORD: hw/common/axi/axi_lite_to_tlul.sv:86 builds tl_addr as {req_addr_q[31:2], 2'b00}, and tl_o.a_address is '0 by default (:126) or tl_addr (:168, :201), so a_address[1:0] is 0 on the DMA register bridge and the SPI bridge and on the TL-UL nets that carry their output (hw/sys/sep/rtl/sep_dma_wrap.sv:262 tl_d_i; hw/sys/sep/rtl/sep_ot_spi_wrap.sv:131 tl_req). NOT waived: a_address bits above [1:0]; byte lanes, which a_mask carries."
 Toggle tl_d_i.a_address [1:0] "logic tl_d_i.a_address[31:0]"
 
 CHECKSUM: "1041974501 502296590"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_axi_lite_to_tlul_reg
-ANNOTATION: "SEP-A2T-TL-ADDR-WORD: hw/common/axi/axi_lite_to_tlul.sv:86 builds tl_addr as {req_addr_q[31:2], 2'b00}, and tl_o.a_address is '0 by default (:126) or tl_addr (:168, :201), so a_address[1:0] is 0 on the DMA register bridge and the SPI bridge and on the TL-UL nets that carry their output (hw/sys/sep/rtl/sep_dma_wrap.sv:261 tl_d_i; hw/sys/sep/rtl/sep_ot_spi_wrap.sv:131 tl_req). NOT waived: a_address bits above [1:0]; byte lanes, which a_mask carries."
+ANNOTATION: "SEP-A2T-TL-ADDR-WORD: hw/common/axi/axi_lite_to_tlul.sv:86 builds tl_addr as {req_addr_q[31:2], 2'b00}, and tl_o.a_address is '0 by default (:126) or tl_addr (:168, :201), so a_address[1:0] is 0 on the DMA register bridge and the SPI bridge and on the TL-UL nets that carry their output (hw/sys/sep/rtl/sep_dma_wrap.sv:262 tl_d_i; hw/sys/sep/rtl/sep_ot_spi_wrap.sv:131 tl_req). NOT waived: a_address bits above [1:0]; byte lanes, which a_mask carries."
 Toggle tl_o.a_address [1:0] "logic tl_o.a_address[31:0]"
 Toggle tl_addr [1:0] "logic tl_addr[31:0]"
 
@@ -4294,13 +4262,13 @@ Toggle tl_addr [31:6] "logic tl_addr[31:0]"
 
 CHECKSUM: "273157280 2807605799"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap
-ANNOTATION: "SEP-DMA-MST-AXPROT-CONST: hw/sys/sep/rtl/sep_dma_wrap.sv:294-296 assign AW and AR prot of axi_lite_mst_prot_req from the localparam DmaAxProt (:85, 3'b001). NOT waived: axi_lite_mst_req.Ax.prot before the override; the address and data fields."
+ANNOTATION: "SEP-DMA-MST-AXPROT-CONST: hw/sys/sep/rtl/sep_dma_wrap.sv:295-297 assign AW and AR prot of axi_lite_mst_prot_req from the localparam DmaAxProt (:85, 3'b001). NOT waived: axi_lite_mst_req.Ax.prot before the override; the address and data fields."
 Toggle axi_lite_mst_prot_req.ar.prot "logic axi_lite_mst_prot_req.ar.prot[2:0]"
 Toggle axi_lite_mst_prot_req.aw.prot "logic axi_lite_mst_prot_req.aw.prot[2:0]"
 
 CHECKSUM: "273157280 2807605799"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap
-ANNOTATION: "SEP-DMA-MST-ADDR-WORD: hw/common/tlul/rtl/tlul_adapter_host.sv:115 drives a_address[1:0] to 0 for the DMA host port (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:248,270); hw/common/axi/tlul_to_axi_lite.sv:158, :100 and :204 copy it into axi_lite_mst_req.aw.addr, and :158, :100, :121, :140 and :181 copy it into axi_lite_mst_req.ar.addr; hw/sys/sep/rtl/sep_dma_wrap.sv:294-296 copy both into axi_lite_mst_prot_req and override only prot. NOT waived: aw.addr[31:2] and ar.addr[31:2]."
+ANNOTATION: "SEP-DMA-MST-ADDR-WORD: hw/common/tlul/rtl/tlul_adapter_host.sv:115 drives a_address[1:0] to 0 for the DMA host port (vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:237,259); hw/common/axi/tlul_to_axi_lite.sv:158, :100 and :204 copy it into axi_lite_mst_req.aw.addr, and :158, :100, :121, :140 and :181 copy it into axi_lite_mst_req.ar.addr; hw/sys/sep/rtl/sep_dma_wrap.sv:295-297 copy both into axi_lite_mst_prot_req and override only prot. NOT waived: aw.addr[31:2] and ar.addr[31:2]."
 Toggle axi_lite_mst_prot_req.ar.addr [1:0] "logic axi_lite_mst_prot_req.ar.addr[31:0]"
 Toggle axi_lite_mst_prot_req.aw.addr [1:0] "logic axi_lite_mst_prot_req.aw.addr[31:0]"
 
@@ -4323,13 +4291,13 @@ Branch 2 "2140968628" "PROT_NS_OVERRIDE_EN" (2) "PROT_NS_OVERRIDE_EN 0,0"
 
 CHECKSUM: "1765219151 2977108010"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_entropy_fifo
-ANNOTATION: "SEP-AXI2LITE-RESP-USER-ZERO: entropy_fifo_axi_resp_o is the slave response of u_axi_to_axi_lite (hw/sys/sep/rtl/sep_entropy_fifo.sv:90-107), and every response source in it drives user as a literal 0: the id-reflect default (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:157-176), the atop-filter inject (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:220,287) and the burst-splitter error slave (vendor/pulp-platform/axi/upstream/src/axi_burst_splitter_gran.sv:146-151; vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142,193). NOT waived: the B/R id, resp, data, last and valid fields."
+ANNOTATION: "SEP-AXI2LITE-RESP-USER-ZERO: entropy_fifo_axi_resp_o is the slave response of u_axi_to_axi_lite (hw/sys/sep/rtl/sep_entropy_fifo.sv:90-107), and every response source in it drives user as a literal 0: the id-reflect default (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:157-176), the atop-filter inject (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:222,289) and the burst-splitter error slave (vendor/pulp-platform/axi/upstream/src/axi_burst_splitter_gran.sv:146-151; vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144,195). NOT waived: the B/R id, resp, data, last and valid fields."
 Toggle entropy_fifo_axi_resp_o.r.user "logic entropy_fifo_axi_resp_o.r.user[11:0]"
 Toggle entropy_fifo_axi_resp_o.b.user "logic entropy_fifo_axi_resp_o.b.user[11:0]"
 
 CHECKSUM: "1765219151 2977108010"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_entropy_fifo
-ANNOTATION: "SEP-ENTROPY-POOL-RESP-BIT0: the pool answers only RESP_OKAY or RESP_SLVERR: rd_resp_next takes only those literals (hw/sys/sep/rtl/sep_entropy_fifo.sv:313,323-324,328), rd_resp_q loads only those literals or rd_resp_next (:343,350,355), s_axil_resp.r.resp is RESP_SLVERR or rd_resp_q (:367-368), and s_axil_resp.b.resp is the literal RESP_SLVERR (:414). u_axi_to_axi_lite passes that resp to entropy_fifo_axi_resp_o (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:162,170) or injects RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:222,289; vendor/pulp-platform/axi/upstream/src/axi_burst_splitter_gran.sv:150,260,282). So resp bit 0 holds 0 on every listed net, and s_axil_resp.b.resp bit 1 holds 1. NOT waived: r.resp bit 1 and the entropy_fifo_axi_resp_o b.resp bit 1, which a pool underflow, a clear or a write sets, and the B/R id, data and valid fields."
+ANNOTATION: "SEP-ENTROPY-POOL-RESP-BIT0: the pool answers only RESP_OKAY or RESP_SLVERR: rd_resp_next takes only those literals (hw/sys/sep/rtl/sep_entropy_fifo.sv:313,323-324,328), rd_resp_q loads only those literals or rd_resp_next (:343,350,355), s_axil_resp.r.resp is RESP_SLVERR or rd_resp_q (:367-368), and s_axil_resp.b.resp is the literal RESP_SLVERR (:414). u_axi_to_axi_lite passes that resp to entropy_fifo_axi_resp_o (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:162,170) or injects RESP_SLVERR (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:224,291; vendor/pulp-platform/axi/upstream/src/axi_burst_splitter_gran.sv:150,260,282). So resp bit 0 holds 0 on every listed net, and s_axil_resp.b.resp bit 1 holds 1. NOT waived: r.resp bit 1 and the entropy_fifo_axi_resp_o b.resp bit 1, which a pool underflow, a clear or a write sets, and the B/R id, data and valid fields."
 Toggle entropy_fifo_axi_resp_o.r.resp [0] "logic entropy_fifo_axi_resp_o.r.resp[1:0]"
 Toggle entropy_fifo_axi_resp_o.b.resp [0] "logic entropy_fifo_axi_resp_o.b.resp[1:0]"
 Toggle s_axil_resp.r.resp [0] "logic s_axil_resp.r.resp[1:0]"
@@ -4339,7 +4307,7 @@ Toggle rd_resp_next [0] "logic rd_resp_next[1:0]"
 
 CHECKSUM: "1406069112 395714351"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu
-ANNOTATION: "SEP-CPU-IFU-SRAM-RESP-USER-TIED: the IFU SRAM response comes from the local crossbar, where ifu_sram reaches only the sram target (hw/sys/sep/rtl/crossbars/sep_local_axi_xbar_pkg.sv:140). The sram path returns r.user '0 from axi_to_detailed_mem (vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:556; hw/sys/sep/rtl/sep.sv:799) or from the burst error slave (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193; hw/sys/sep/rtl/sep.sv:768-779), and the crossbar decode error slave sets r '0 except id, data and resp (vendor/pulp-platform/axi/upstream/src/axi_xbar_unmuxed.sv:196-200). hw/sys/sep/rtl/sep_cpu.sv:678-679 connect it to ifu_demux_resp[1]; the demux and the window remap pass r.user to ifu_axi_resp and ifu_axi_resp_raw (hw/sys/sep/rtl/sep_cpu.sv:642-670; hw/ip/axi_window_remap/rtl/axi_window_remap.sv:89). The IFU ROM and DECERR ports also return r.user '0 (vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:556; vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193). NOT waived: r.resp, r.id, r.data and r.last of the IFU response."
+ANNOTATION: "SEP-CPU-IFU-SRAM-RESP-USER-TIED: the IFU SRAM response comes from the local crossbar, where ifu_sram reaches only the sram target (hw/sys/sep/rtl/crossbars/sep_local_axi_xbar_pkg.sv:140). The sram path returns r.user '0 from axi_to_detailed_mem (vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:565; hw/sys/sep/rtl/sep.sv:799) or from the burst error slave (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195; hw/sys/sep/rtl/sep.sv:768-779), and the crossbar decode error slave sets r '0 except id, data and resp (vendor/pulp-platform/axi/upstream/src/axi_xbar_unmuxed.sv:196-200). hw/sys/sep/rtl/sep_cpu.sv:678-679 connect it to ifu_demux_resp[1]; the demux and the window remap pass r.user to ifu_axi_resp and ifu_axi_resp_raw (hw/sys/sep/rtl/sep_cpu.sv:642-670; hw/ip/axi_window_remap/rtl/axi_window_remap.sv:89). The IFU ROM and DECERR ports also return r.user '0 (vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:565; vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195). NOT waived: r.resp, r.id, r.data and r.last of the IFU response."
 Toggle ifu_sram_axi_resp_i.r.user "logic ifu_sram_axi_resp_i.r.user[11:0]"
 Toggle ifu_axi_resp.r.user "logic ifu_axi_resp.r.user[11:0]"
 Toggle ifu_axi_resp_raw.r.user "logic ifu_axi_resp_raw.r.user[11:0]"
@@ -4347,13 +4315,13 @@ Toggle ifu_demux_resp[1].r.user "logic ifu_demux_resp[1].r.user[11:0]"
 
 CHECKSUM: "2196427632 2116802384"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu.u_ifu_local_alias_remap
-ANNOTATION: "SEP-CPU-IFU-SRAM-RESP-USER-TIED: the IFU SRAM response comes from the local crossbar, where ifu_sram reaches only the sram target (hw/sys/sep/rtl/crossbars/sep_local_axi_xbar_pkg.sv:140). The sram path returns r.user '0 from axi_to_detailed_mem (vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:556; hw/sys/sep/rtl/sep.sv:799) or from the burst error slave (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193; hw/sys/sep/rtl/sep.sv:768-779), and the crossbar decode error slave sets r '0 except id, data and resp (vendor/pulp-platform/axi/upstream/src/axi_xbar_unmuxed.sv:196-200). hw/sys/sep/rtl/sep_cpu.sv:678-679 connect it to ifu_demux_resp[1]; the demux and the window remap pass r.user to ifu_axi_resp and ifu_axi_resp_raw (hw/sys/sep/rtl/sep_cpu.sv:642-670; hw/ip/axi_window_remap/rtl/axi_window_remap.sv:89). The IFU ROM and DECERR ports also return r.user '0 (vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:556; vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:193). NOT waived: r.resp, r.id, r.data and r.last of the IFU response."
+ANNOTATION: "SEP-CPU-IFU-SRAM-RESP-USER-TIED: the IFU SRAM response comes from the local crossbar, where ifu_sram reaches only the sram target (hw/sys/sep/rtl/crossbars/sep_local_axi_xbar_pkg.sv:140). The sram path returns r.user '0 from axi_to_detailed_mem (vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:565; hw/sys/sep/rtl/sep.sv:799) or from the burst error slave (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195; hw/sys/sep/rtl/sep.sv:768-779), and the crossbar decode error slave sets r '0 except id, data and resp (vendor/pulp-platform/axi/upstream/src/axi_xbar_unmuxed.sv:196-200). hw/sys/sep/rtl/sep_cpu.sv:678-679 connect it to ifu_demux_resp[1]; the demux and the window remap pass r.user to ifu_axi_resp and ifu_axi_resp_raw (hw/sys/sep/rtl/sep_cpu.sv:642-670; hw/ip/axi_window_remap/rtl/axi_window_remap.sv:89). The IFU ROM and DECERR ports also return r.user '0 (vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:565; vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:195). NOT waived: r.resp, r.id, r.data and r.last of the IFU response."
 Toggle slv_resp_o.r.user "logic slv_resp_o.r.user[11:0]"
 Toggle mst_resp_i.r.user "logic mst_resp_i.r.user[11:0]"
 
 CHECKSUM: "1406069112 395714351"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu
-ANNOTATION: "SEP-CPU-ROM-RESP-TIED: the only response source of the ROM mux is u_boot_rom_memory_interface (hw/sys/sep/rtl/sep.sv:817-894). Its axi_to_detailed_mem takes mem_exokay_i 1'b0 (hw/ip/memory_interface/rtl/memory_interface.sv:258; vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:433), so a read never returns EXOKAY (:516) and r.resp is OKAY or SLVERR (:555); b.user and r.user are '0 (:547,:556). The ROM mux copies them to ifu_rom_axi_resp_i and lsu_rom_axi_resp_i (hw/sys/sep/rtl/sep.sv:821,823), and hw/sys/sep/rtl/sep_cpu.sv:675-676 and the LSU demux connect them to ifu_demux_resp[0] and lsu_demux_resp[0]. NOT waived: r.resp bit 1, which a ROM parity error sets, b.resp, and r.id, r.data and r.last."
+ANNOTATION: "SEP-CPU-ROM-RESP-TIED: the only response source of the ROM mux is u_boot_rom_memory_interface (hw/sys/sep/rtl/sep.sv:817-894). Its axi_to_detailed_mem takes mem_exokay_i 1'b0 (hw/ip/memory_interface/rtl/memory_interface.sv:258; vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:433), so a read never returns EXOKAY (:516) and r.resp is OKAY or SLVERR (:564); b.user and r.user are '0 (:556,:565). The ROM mux copies them to ifu_rom_axi_resp_i and lsu_rom_axi_resp_i (hw/sys/sep/rtl/sep.sv:821,823), and hw/sys/sep/rtl/sep_cpu.sv:675-676 and the LSU demux connect them to ifu_demux_resp[0] and lsu_demux_resp[0]. NOT waived: r.resp bit 1, which a ROM parity error sets, b.resp, and r.id, r.data and r.last."
 Toggle ifu_rom_axi_resp_i.r.resp [0] "logic ifu_rom_axi_resp_i.r.resp[1:0]"
 Toggle lsu_rom_axi_resp_i.r.user "logic lsu_rom_axi_resp_i.r.user[11:0]"
 Toggle lsu_rom_axi_resp_i.r.resp [0] "logic lsu_rom_axi_resp_i.r.resp[1:0]"
@@ -4365,12 +4333,12 @@ Toggle lsu_demux_resp[0].b.user "logic lsu_demux_resp[0].b.user[11:0]"
 
 CHECKSUM: "1406069112 395714351"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu
-ANNOTATION: "SEP-CPU-IFU-ERRSLV-RRESP-CONST: port [2] of the IFU demux is the axi_err_slv at hw/sys/sep/rtl/sep_cpu.sv:682-694 with Resp = RESP_DECERR and ATOPs = 0; with ATOPs = 0 slv_resp_o is err_resp (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:59-60) and r.resp is the Resp parameter on every cycle (:193-196). ifu_demux_resp[2] is that slv_resp_o (sep_cpu.sv:693), so r.resp holds 2'b11. NOT waived: ar_ready, r_valid, r.id and r.last, which an IFU fetch from an unmapped address moves."
+ANNOTATION: "SEP-CPU-IFU-ERRSLV-RRESP-CONST: port [2] of the IFU demux is the axi_err_slv at hw/sys/sep/rtl/sep_cpu.sv:682-694 with Resp = RESP_DECERR and ATOPs = 0; with ATOPs = 0 slv_resp_o is err_resp (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:61-62) and r.resp is the Resp parameter on every cycle (:195-198). ifu_demux_resp[2] is that slv_resp_o (sep_cpu.sv:693), so r.resp holds 2'b11. NOT waived: ar_ready, r_valid, r.id and r.last, which an IFU fetch from an unmapped address moves."
 Toggle ifu_demux_resp[2].r.resp "logic ifu_demux_resp[2].r.resp[1:0]"
 
 CHECKSUM: "1406069112 395714351"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu
-ANNOTATION: "SEP-CPU-IFU-BUSER-CONST: every B source on the IFU path drives b.user to '0 and no block on the path echoes a request user into B. ROM: axi_to_detailed_mem.sv:544-548 through memory_interface.sv:239, the boot ROM axi_mux (axi_mux.sv:393,399-411) and axi_id_prepend (:99, id only) to ifu_rom_axi_resp (hw/sys/sep/rtl/sep.sv:821,852,878) and ifu_demux_resp[0] (sep_cpu.sv:676). SRAM: crossbar slave port 0 connects only target 1 by the Connectivity parameter (hw/sys/sep/rtl/crossbars/sep_local_axi_xbar_pkg.sv; axi_xbar_unmuxed.sv:216), and every other column and the decode-miss port is an axi_err_slv (axi_xbar_unmuxed.sv:196-211,236-250; axi_err_slv.sv:142-144 b.user '0); target 1 is u_sram_burst_demux over u_sram_memory_interface (axi_to_detailed_mem.sv:547) and u_sram_burst_err_slv (sep.sv:756-782,799), all b.user '0; xbar_slv_resp[0] reaches ifu_sram_resp_o (sep_local_axi_xbar.sv:229), the wrapper port and ifu_demux_resp[1] (sep.sv:442,685; sep_cpu.sv:679). Error port: sep_cpu.sv:682-694. ifu_axi_resp and ifu_axi_resp_raw are the IFU demux and window-remap pass-throughs (sep_cpu.sv:591-595,669-671; axi_window_remap.sv:56-70). NOT waived: b.id (axi_mux.sv:393 replicates other initiators' b.id onto the IFU port), b.resp, b_valid, aw_ready and w_ready."
+ANNOTATION: "SEP-CPU-IFU-BUSER-CONST: every B source on the IFU path drives b.user to '0 and no block on the path echoes a request user into B. ROM: axi_to_detailed_mem.sv:551-557 through memory_interface.sv:239, the boot ROM axi_mux (axi_mux.sv:393,399-411) and axi_id_prepend (:99, id only) to ifu_rom_axi_resp (hw/sys/sep/rtl/sep.sv:821,852,878) and ifu_demux_resp[0] (sep_cpu.sv:676). SRAM: crossbar slave port 0 connects only target 1 by the Connectivity parameter (hw/sys/sep/rtl/crossbars/sep_local_axi_xbar_pkg.sv; axi_xbar_unmuxed.sv:216), and every other column and the decode-miss port is an axi_err_slv (axi_xbar_unmuxed.sv:196-211,236-250; axi_err_slv.sv:144-146 b.user '0); target 1 is u_sram_burst_demux over u_sram_memory_interface (axi_to_detailed_mem.sv:556) and u_sram_burst_err_slv (sep.sv:756-782,799), all b.user '0; xbar_slv_resp[0] reaches ifu_sram_resp_o (sep_local_axi_xbar.sv:229), the wrapper port and ifu_demux_resp[1] (sep.sv:442,685; sep_cpu.sv:679). Error port: sep_cpu.sv:682-694. ifu_axi_resp and ifu_axi_resp_raw are the IFU demux and window-remap pass-throughs (sep_cpu.sv:591-595,669-671; axi_window_remap.sv:56-70). NOT waived: b.id (axi_mux.sv:393 replicates other initiators' b.id onto the IFU port), b.resp, b_valid, aw_ready and w_ready."
 Toggle ifu_rom_axi_resp_i.b.user "logic ifu_rom_axi_resp_i.b.user[11:0]"
 Toggle ifu_sram_axi_resp_i.b.user "logic ifu_sram_axi_resp_i.b.user[11:0]"
 Toggle ifu_axi_resp.b.user "logic ifu_axi_resp.b.user[11:0]"
@@ -4380,7 +4348,7 @@ Toggle ifu_demux_resp[1].b.user "logic ifu_demux_resp[1].b.user[11:0]"
 
 CHECKSUM: "2196427632 2116802384"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu.u_ifu_local_alias_remap
-ANNOTATION: "SEP-CPU-IFU-BUSER-CONST: every B source on the IFU path drives b.user to '0 and no block on the path echoes a request user into B. ROM: axi_to_detailed_mem.sv:544-548 through memory_interface.sv:239, the boot ROM axi_mux (axi_mux.sv:393,399-411) and axi_id_prepend (:99, id only) to ifu_rom_axi_resp (hw/sys/sep/rtl/sep.sv:821,852,878) and ifu_demux_resp[0] (sep_cpu.sv:676). SRAM: crossbar slave port 0 connects only target 1 by the Connectivity parameter (hw/sys/sep/rtl/crossbars/sep_local_axi_xbar_pkg.sv; axi_xbar_unmuxed.sv:216), and every other column and the decode-miss port is an axi_err_slv (axi_xbar_unmuxed.sv:196-211,236-250; axi_err_slv.sv:142-144 b.user '0); target 1 is u_sram_burst_demux over u_sram_memory_interface (axi_to_detailed_mem.sv:547) and u_sram_burst_err_slv (sep.sv:756-782,799), all b.user '0; xbar_slv_resp[0] reaches ifu_sram_resp_o (sep_local_axi_xbar.sv:229), the wrapper port and ifu_demux_resp[1] (sep.sv:442,685; sep_cpu.sv:679). Error port: sep_cpu.sv:682-694. ifu_axi_resp and ifu_axi_resp_raw are the IFU demux and window-remap pass-throughs (sep_cpu.sv:591-595,669-671; axi_window_remap.sv:56-70). NOT waived: b.id (axi_mux.sv:393 replicates other initiators' b.id onto the IFU port), b.resp, b_valid, aw_ready and w_ready."
+ANNOTATION: "SEP-CPU-IFU-BUSER-CONST: every B source on the IFU path drives b.user to '0 and no block on the path echoes a request user into B. ROM: axi_to_detailed_mem.sv:551-557 through memory_interface.sv:239, the boot ROM axi_mux (axi_mux.sv:393,399-411) and axi_id_prepend (:99, id only) to ifu_rom_axi_resp (hw/sys/sep/rtl/sep.sv:821,852,878) and ifu_demux_resp[0] (sep_cpu.sv:676). SRAM: crossbar slave port 0 connects only target 1 by the Connectivity parameter (hw/sys/sep/rtl/crossbars/sep_local_axi_xbar_pkg.sv; axi_xbar_unmuxed.sv:216), and every other column and the decode-miss port is an axi_err_slv (axi_xbar_unmuxed.sv:196-211,236-250; axi_err_slv.sv:144-146 b.user '0); target 1 is u_sram_burst_demux over u_sram_memory_interface (axi_to_detailed_mem.sv:556) and u_sram_burst_err_slv (sep.sv:756-782,799), all b.user '0; xbar_slv_resp[0] reaches ifu_sram_resp_o (sep_local_axi_xbar.sv:229), the wrapper port and ifu_demux_resp[1] (sep.sv:442,685; sep_cpu.sv:679). Error port: sep_cpu.sv:682-694. ifu_axi_resp and ifu_axi_resp_raw are the IFU demux and window-remap pass-throughs (sep_cpu.sv:591-595,669-671; axi_window_remap.sv:56-70). NOT waived: b.id (axi_mux.sv:393 replicates other initiators' b.id onto the IFU port), b.resp, b_valid, aw_ready and w_ready."
 Toggle slv_resp_o.b.user "logic slv_resp_o.b.user[11:0]"
 Toggle mst_resp_i.b.user "logic mst_resp_i.b.user[11:0]"
 
@@ -4519,7 +4487,7 @@ Toggle err_slv_req.aw.id [5] "logic err_slv_req.aw.id[7:0]"
 
 CHECKSUM: "1678643233 2570799614"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals
-ANNOTATION: "SEP-MBX-RESP-BIT0: response bit 0 is 0 on the mailbox response path. Each of the eight mailboxes (NumMailboxes at hw/sys/sep/rtl/sep_pkg.sv:267) assigns only RESP_OKAY or RESP_SLVERR: defaults at vendor/pulp-platform/axi/upstream/src/axi_lite_mailbox.sv:315,318, R codes at :366-390, B codes at :415-474, registered through spill registers at :503-542. The mailbox unit demux has sixteen master ports for its 4-bit select and no error slave, and passes the selected response or 0 (hw/ip/axi_lite_mailbox_unit/rtl/axi_lite_mailbox_unit.sv:70,86-113; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:357,439-442). The address fixer passes the response unchanged (hw/common/ocah_prim/rtl/prim_axil_addr_fixer.sv:53,57), which drives mailbox_axil_resp and mailbox_from_csr_axil_resp (hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv:578,604,673). The crossbar wrapper assigns it to mailbox_resp and the crossbar port (sep_system_peripherals_xbar_wrapper.sv:76,99), where it feeds only axi_to_axi_lite (sep_system_peripherals_xbar.sv:222,227; axi_to_axi_lite.sv:157-174). axi_atop_filter.sv:222,289 and axi_burst_splitter_gran.sv:150,260,282 inject only SLVERR, and the crossbar's DECERR error slaves answer on its slave side, not on this path. NOT waived: response bit 1."
+ANNOTATION: "SEP-MBX-RESP-BIT0: response bit 0 is 0 on the mailbox response path. Each of the eight mailboxes (NumMailboxes at hw/sys/sep/rtl/sep_pkg.sv:267) assigns only RESP_OKAY or RESP_SLVERR: defaults at vendor/pulp-platform/axi/upstream/src/axi_lite_mailbox.sv:315,318, R codes at :366-390, B codes at :415-474, registered through spill registers at :503-542. The mailbox unit demux has sixteen master ports for its 4-bit select and no error slave, and passes the selected response or 0 (hw/ip/axi_lite_mailbox_unit/rtl/axi_lite_mailbox_unit.sv:70,86-113; vendor/pulp-platform/axi/upstream/src/axi_lite_demux.sv:357,439-442). The address fixer passes the response unchanged (hw/common/ocah_prim/rtl/prim_axil_addr_fixer.sv:53,57), which drives mailbox_axil_resp and mailbox_from_csr_axil_resp (hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv:578,604,673). The crossbar wrapper assigns it to mailbox_resp and the crossbar port (sep_system_peripherals_xbar_wrapper.sv:76,99), where it feeds only axi_to_axi_lite (sep_system_peripherals_xbar.sv:222,227; axi_to_axi_lite.sv:157-174). axi_atop_filter.sv:224,291 and axi_burst_splitter_gran.sv:150,260,282 inject only SLVERR, and the crossbar's DECERR error slaves answer on its slave side, not on this path. NOT waived: response bit 1."
 Toggle mailbox_axil_resp.r.resp [0] "logic mailbox_axil_resp.r.resp[1:0]"
 Toggle mailbox_axil_resp.b.resp [0] "logic mailbox_axil_resp.b.resp[1:0]"
 Toggle mailbox_from_csr_axil_resp.r.resp [0] "logic mailbox_from_csr_axil_resp.r.resp[1:0]"
@@ -4529,7 +4497,7 @@ Toggle mailbox_from_csr_axil_resp.b.resp [0] "logic mailbox_from_csr_axil_resp.b
 
 CHECKSUM: "2020324767 3364593788"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_io
-ANNOTATION: "SEP-IODMA-RESP-BIT0: response bit 0 is 0 on the SEP I/O and DMA register AXI-Lite response paths. The only responders are axi_lite_to_tlul, which sets OKAY by default and then only OKAY or SLVERR (hw/common/axi/axi_lite_to_tlul.sv:121-123,189,228), and the address-demux miss slave with MISS_RESP = RESP_SLVERR (hw/sys/sep/rtl/sep_io.sv:94; hw/sys/sep/rtl/sep_dma_wrap.sv:228; hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv; vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv). The demux passes responses through (hw/common/ocah_prim/rtl/prim_axil_addr_demux.sv:162-189). On the sep_io axi_resp net, axi_to_axi_lite adds only SLVERR sources: axi_atop_filter.sv:222,289 and axi_burst_splitter_gran.sv:146-157,260,282, and passes the rest through (axi_to_axi_lite.sv:162,170). No EXOKAY or DECERR source is on these nets. NOT waived: response bit 1, and the axi_dw_downsizer outputs sep_io_axi_resp_o.r.resp and reg_resp_o.r.resp, which load RESP_EXOKAY (axi_dw_downsizer.sv:406,489)."
+ANNOTATION: "SEP-IODMA-RESP-BIT0: response bit 0 is 0 on the SEP I/O and DMA register AXI-Lite response paths. The only responders are axi_lite_to_tlul, which sets OKAY by default and then only OKAY or SLVERR (hw/common/axi/axi_lite_to_tlul.sv:121-123,189,228), and the address-demux miss slave with MISS_RESP = RESP_SLVERR (hw/sys/sep/rtl/sep_io.sv:94; hw/sys/sep/rtl/sep_dma_wrap.sv:228; hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv; vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv). The demux passes responses through (hw/common/ocah_prim/rtl/prim_axil_addr_demux.sv:162-189). On the sep_io axi_resp net, axi_to_axi_lite adds only SLVERR sources: axi_atop_filter.sv:224,291 and axi_burst_splitter_gran.sv:146-157,260,282, and passes the rest through (axi_to_axi_lite.sv:162,170). No EXOKAY or DECERR source is on these nets. NOT waived: response bit 1, and the axi_dw_downsizer outputs sep_io_axi_resp_o.r.resp and reg_resp_o.r.resp, which load RESP_EXOKAY (axi_dw_downsizer.sv:408,491)."
 Toggle axil_resp.r.resp [0] "logic axil_resp.r.resp[1:0]"
 Toggle axil_resp.b.resp [0] "logic axil_resp.b.resp[1:0]"
 Toggle spi_axil_resp.r.resp [0] "logic spi_axil_resp.r.resp[1:0]"
@@ -4537,7 +4505,7 @@ Toggle spi_axil_resp.b.resp [0] "logic spi_axil_resp.b.resp[1:0]"
 
 CHECKSUM: "1782394001 4145407492"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_reg_addr_demux
-ANNOTATION: "SEP-IODMA-RESP-BIT0: response bit 0 is 0 on the SEP I/O and DMA register AXI-Lite response paths. The only responders are axi_lite_to_tlul, which sets OKAY by default and then only OKAY or SLVERR (hw/common/axi/axi_lite_to_tlul.sv:121-123,189,228), and the address-demux miss slave with MISS_RESP = RESP_SLVERR (hw/sys/sep/rtl/sep_io.sv:94; hw/sys/sep/rtl/sep_dma_wrap.sv:228; hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv; vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv). The demux passes responses through (hw/common/ocah_prim/rtl/prim_axil_addr_demux.sv:162-189). On the sep_io u_axi_to_axi_lite.narrow_resp net (prim_axi_to_axil_dw.sv:58,112), axi_to_axi_lite adds only SLVERR sources: axi_atop_filter.sv:222,289 and axi_burst_splitter_gran.sv:146-157,260,282, and passes the rest through (axi_to_axi_lite.sv:162,170). No EXOKAY or DECERR source is on these nets. NOT waived: response bit 1, and the axi_dw_downsizer outputs sep_io_axi_resp_o.r.resp and reg_resp_o.r.resp, which load RESP_EXOKAY (axi_dw_downsizer.sv:406,489)."
+ANNOTATION: "SEP-IODMA-RESP-BIT0: response bit 0 is 0 on the SEP I/O and DMA register AXI-Lite response paths. The only responders are axi_lite_to_tlul, which sets OKAY by default and then only OKAY or SLVERR (hw/common/axi/axi_lite_to_tlul.sv:121-123,189,228), and the address-demux miss slave with MISS_RESP = RESP_SLVERR (hw/sys/sep/rtl/sep_io.sv:94; hw/sys/sep/rtl/sep_dma_wrap.sv:228; hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv; vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv). The demux passes responses through (hw/common/ocah_prim/rtl/prim_axil_addr_demux.sv:162-189). On the sep_io u_axi_to_axi_lite.narrow_resp net (prim_axi_to_axil_dw.sv:58,112), axi_to_axi_lite adds only SLVERR sources: axi_atop_filter.sv:224,291 and axi_burst_splitter_gran.sv:146-157,260,282, and passes the rest through (axi_to_axi_lite.sv:162,170). No EXOKAY or DECERR source is on these nets. NOT waived: response bit 1, and the axi_dw_downsizer outputs sep_io_axi_resp_o.r.resp and reg_resp_o.r.resp, which load RESP_EXOKAY (axi_dw_downsizer.sv:408,491)."
 Toggle slv_resp_o.r.resp [0] "logic slv_resp_o.r.resp[1:0]"
 Toggle slv_resp_o.b.resp [0] "logic slv_resp_o.b.resp[1:0]"
 Toggle mst_resps_i[0].r.resp [0] "logic mst_resps_i[0].r.resp[1:0]"
@@ -4547,7 +4515,7 @@ Toggle demux_resps[0].b.resp [0] "logic demux_resps[0].b.resp[1:0]"
 
 CHECKSUM: "1782394001 4145407492"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_io.u_addr_demux
-ANNOTATION: "SEP-IODMA-RESP-BIT0: response bit 0 is 0 on the SEP I/O and DMA register AXI-Lite response paths. The only responders are axi_lite_to_tlul, which sets OKAY by default and then only OKAY or SLVERR (hw/common/axi/axi_lite_to_tlul.sv:121-123,189,228), and the address-demux miss slave with MISS_RESP = RESP_SLVERR (hw/sys/sep/rtl/sep_io.sv:94; hw/sys/sep/rtl/sep_dma_wrap.sv:228; hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv; vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv). The demux passes responses through (hw/common/ocah_prim/rtl/prim_axil_addr_demux.sv:162-189). On the sep_io axi_resp net, axi_to_axi_lite adds only SLVERR sources: axi_atop_filter.sv:222,289 and axi_burst_splitter_gran.sv:146-157,260,282, and passes the rest through (axi_to_axi_lite.sv:162,170). No EXOKAY or DECERR source is on these nets. NOT waived: response bit 1, and the axi_dw_downsizer outputs sep_io_axi_resp_o.r.resp and reg_resp_o.r.resp, which load RESP_EXOKAY (axi_dw_downsizer.sv:406,489)."
+ANNOTATION: "SEP-IODMA-RESP-BIT0: response bit 0 is 0 on the SEP I/O and DMA register AXI-Lite response paths. The only responders are axi_lite_to_tlul, which sets OKAY by default and then only OKAY or SLVERR (hw/common/axi/axi_lite_to_tlul.sv:121-123,189,228), and the address-demux miss slave with MISS_RESP = RESP_SLVERR (hw/sys/sep/rtl/sep_io.sv:94; hw/sys/sep/rtl/sep_dma_wrap.sv:228; hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv; vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv). The demux passes responses through (hw/common/ocah_prim/rtl/prim_axil_addr_demux.sv:162-189). On the sep_io axi_resp net, axi_to_axi_lite adds only SLVERR sources: axi_atop_filter.sv:224,291 and axi_burst_splitter_gran.sv:146-157,260,282, and passes the rest through (axi_to_axi_lite.sv:162,170). No EXOKAY or DECERR source is on these nets. NOT waived: response bit 1, and the axi_dw_downsizer outputs sep_io_axi_resp_o.r.resp and reg_resp_o.r.resp, which load RESP_EXOKAY (axi_dw_downsizer.sv:408,491)."
 Toggle slv_resp_o.r.resp [0] "logic slv_resp_o.r.resp[1:0]"
 Toggle slv_resp_o.b.resp [0] "logic slv_resp_o.b.resp[1:0]"
 Toggle mst_resps_i[0].r.resp [0] "logic mst_resps_i[0].r.resp[1:0]"
@@ -4574,7 +4542,7 @@ Toggle host_tl_h_i.d_user.rsp_intg [6] "logic host_tl_h_i.d_user.rsp_intg[6:0]"
 
 CHECKSUM: "273157280 2807605799"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap
-ANNOTATION: "SEP-IODMA-RESP-BIT0: response bit 0 is 0 on the SEP I/O and DMA register AXI-Lite response paths. The only responders are axi_lite_to_tlul, which sets OKAY by default and then only OKAY or SLVERR (hw/common/axi/axi_lite_to_tlul.sv:121-123,189,228), and the address-demux miss slave with MISS_RESP = RESP_SLVERR (hw/sys/sep/rtl/sep_io.sv:94; hw/sys/sep/rtl/sep_dma_wrap.sv:228; hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv; vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv). The demux passes responses through (hw/common/ocah_prim/rtl/prim_axil_addr_demux.sv:162-189). On the sep_io u_axi_to_axi_lite.narrow_resp net (prim_axi_to_axil_dw.sv:58,112), axi_to_axi_lite adds only SLVERR sources: axi_atop_filter.sv:222,289 and axi_burst_splitter_gran.sv:146-157,260,282, and passes the rest through (axi_to_axi_lite.sv:162,170). No EXOKAY or DECERR source is on these nets. NOT waived: response bit 1, and the axi_dw_downsizer outputs sep_io_axi_resp_o.r.resp and reg_resp_o.r.resp, which load RESP_EXOKAY (axi_dw_downsizer.sv:406,489)."
+ANNOTATION: "SEP-IODMA-RESP-BIT0: response bit 0 is 0 on the SEP I/O and DMA register AXI-Lite response paths. The only responders are axi_lite_to_tlul, which sets OKAY by default and then only OKAY or SLVERR (hw/common/axi/axi_lite_to_tlul.sv:121-123,189,228), and the address-demux miss slave with MISS_RESP = RESP_SLVERR (hw/sys/sep/rtl/sep_io.sv:94; hw/sys/sep/rtl/sep_dma_wrap.sv:228; hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv; vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv). The demux passes responses through (hw/common/ocah_prim/rtl/prim_axil_addr_demux.sv:162-189). On the sep_io u_axi_to_axi_lite.narrow_resp net (prim_axi_to_axil_dw.sv:58,112), axi_to_axi_lite adds only SLVERR sources: axi_atop_filter.sv:224,291 and axi_burst_splitter_gran.sv:146-157,260,282, and passes the rest through (axi_to_axi_lite.sv:162,170). No EXOKAY or DECERR source is on these nets. NOT waived: response bit 1, and the axi_dw_downsizer outputs sep_io_axi_resp_o.r.resp and reg_resp_o.r.resp, which load RESP_EXOKAY (axi_dw_downsizer.sv:408,491)."
 Toggle axi_lite_reg_resp.r.resp [0] "logic axi_lite_reg_resp.r.resp[1:0]"
 Toggle axi_lite_reg_resp.b.resp [0] "logic axi_lite_reg_resp.b.resp[1:0]"
 
@@ -4646,7 +4614,7 @@ Toggle dbg_disable_o.smc_otp_jtag2axi "logic dbg_disable_o.smc_otp_jtag2axi"
 
 CHECKSUM: "2604508984 4120722024"
 INSTANCE: sep_uvm_top.u_dut.u_sep
-ANNOTATION: "SEP-DMA-PROT-SIZE-UCOPY: dma_axi_req comes only from the secure DMA host port through axi_lite_to_axi and the upsizer. hw/sys/sep/rtl/sep_dma_wrap.sv:85,294-296 set AxPROT to DmaAxProt = 3'b001, so prot[2:1] is 0; vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:36,43,60 set AxSIZE to clog2(32/8) = 2, so size[0] and size[2] are 0; the upsizer idles at '0. NOT waived: prot[0], size[1], addr, id and the handshakes."
+ANNOTATION: "SEP-DMA-PROT-SIZE-UCOPY: dma_axi_req comes only from the secure DMA host port through axi_lite_to_axi and the upsizer. hw/sys/sep/rtl/sep_dma_wrap.sv:85,295-297 set AxPROT to DmaAxProt = 3'b001, so prot[2:1] is 0; vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:36,43,60 set AxSIZE to clog2(32/8) = 2, so size[0] and size[2] are 0; the upsizer idles at '0. NOT waived: prot[0], size[1], addr, id and the handshakes."
 Toggle dma_axi_req.ar.prot [2:1] "logic dma_axi_req.ar.prot[2:0]"
 Toggle dma_axi_req.ar.size [0] "logic dma_axi_req.ar.size[2:0]"
 Toggle dma_axi_req.ar.size [2] "logic dma_axi_req.ar.size[2:0]"
@@ -4656,7 +4624,7 @@ Toggle dma_axi_req.aw.size [2] "logic dma_axi_req.aw.size[2:0]"
 
 CHECKSUM: "2604508984 4120722024"
 INSTANCE: sep_uvm_top.u_dut.u_sep
-ANNOTATION: "SEP-SRAM-BURST-ERRSLV-LITERAL: sram_demux_resp[1] is the response of u_sram_burst_err_slv, an axi_err_slv with Resp = RESP_SLVERR (hw/sys/sep/rtl/sep.sv:768-778). vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:140-142 set err_resp.b = '0 and :193-196 set err_resp.r = '0 with r.data = RespData and r.resp = Resp, both parameters; only the id fields echo the request. NOT waived: b.id, r.id, r.last and the handshakes."
+ANNOTATION: "SEP-SRAM-BURST-ERRSLV-LITERAL: sram_demux_resp[1] is the response of u_sram_burst_err_slv, an axi_err_slv with Resp = RESP_SLVERR (hw/sys/sep/rtl/sep.sv:768-778). vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142-144 set err_resp.b = '0 and :195-198 set err_resp.r = '0 with r.data = RespData and r.resp = Resp, both parameters; only the id fields echo the request. NOT waived: b.id, r.id, r.last and the handshakes."
 Toggle sram_demux_resp[1].b.resp "logic sram_demux_resp[1].b.resp[1:0]"
 Toggle sram_demux_resp[1].b.user "logic sram_demux_resp[1].b.user[11:0]"
 Toggle sram_demux_resp[1].r.data "logic sram_demux_resp[1].r.data[63:0]"
@@ -4736,7 +4704,7 @@ Toggle sep_region_size_o "logic sep_region_size_o[55:0]"
 
 CHECKSUM: "2604508984 4120722024"
 INSTANCE: sep_uvm_top.u_dut.u_sep
-ANNOTATION: "SEP-SRAM-RESP-USER: the SEP SRAM responses come from axi_to_detailed_mem inside memory_interface, which sets b.user and r.user to '0 (vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:544-556). sram_rsp and sram_demux_resp[0] carry that user field unchanged. NOT waived: resp, ids, data and handshakes."
+ANNOTATION: "SEP-SRAM-RESP-USER: the SEP SRAM responses come from axi_to_detailed_mem inside memory_interface, which sets b.user and r.user to '0 (vendor/pulp-platform/axi/upstream/src/axi_to_detailed_mem.sv:551-565). sram_rsp and sram_demux_resp[0] carry that user field unchanged. NOT waived: resp, ids, data and handshakes."
 Toggle sram_demux_resp[0].b.user "logic sram_demux_resp[0].b.user[11:0]"
 Toggle sram_demux_resp[0].r.user "logic sram_demux_resp[0].r.user[11:0]"
 Toggle sram_rsp.b.user "logic sram_rsp.b.user[11:0]"
@@ -4744,7 +4712,7 @@ Toggle sram_rsp.r.user "logic sram_rsp.r.user[11:0]"
 
 CHECKSUM: "2604508984 4120722024"
 INSTANCE: sep_uvm_top.u_dut.u_sep
-ANNOTATION: "SEP-XBAR-TCM-DMA-ONLY-UCOPY: crossbar target 0 (cpu_tcm) is reached only by the DMA initiator: bit 0 is clear in the lsu, dbg and ext rows and set in the dma row (hw/sys/sep/rtl/crossbars/sep_local_axi_xbar_pkg.sv:140-145). The DMA request fields are literals: vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:36-67 (burst FIXED, len, lock, qos, region, atop, user, id '0, size 2) and hw/sys/sep/rtl/sep_dma_wrap.sv:85,294-296,309-310 (prot 3'b001, cache 0). The crossbar prepends the initiator index, so id[4:3] moves and id[5] stays 0. Same chain as SEP-XBAR-TARGET-TIED. NOT waived: addr, prot[0], size[1], id[4:3], w.last and the handshakes."
+ANNOTATION: "SEP-XBAR-TCM-DMA-ONLY-UCOPY: crossbar target 0 (cpu_tcm) is reached only by the DMA initiator: bit 0 is clear in the lsu, dbg and ext rows and set in the dma row (hw/sys/sep/rtl/crossbars/sep_local_axi_xbar_pkg.sv:140-145). The DMA request fields are literals: vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:36-67 (burst FIXED, len, lock, qos, region, atop, user, id '0, size 2) and hw/sys/sep/rtl/sep_dma_wrap.sv:85,295-297,310-311 (prot 3'b001, cache 0). The crossbar prepends the initiator index, so id[4:3] moves and id[5] stays 0. Same chain as SEP-XBAR-TARGET-TIED. NOT waived: addr, prot[0], size[1], id[4:3], w.last and the handshakes."
 Toggle cpu_tcm_axi_req.aw.atop "logic cpu_tcm_axi_req.aw.atop[5:0]"
 
 CHECKSUM: "2604508984 4120722024"
@@ -4761,13 +4729,13 @@ Toggle wdt_debug_sleep_mode "logic wdt_debug_sleep_mode"
 
 CHECKSUM: "2604508984 4120722024"
 INSTANCE: sep_uvm_top.u_dut.u_sep
-ANNOTATION: "SEP-INTERNAL-SLAVE-RESP-USER-ZERO: every slave behind these target-side nets builds b.user and r.user as '0, and every hop forwards it. axi_to_axi_lite builds the response with default '0 (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:157-175; the AXI-Lite side has no user field), its burst splitter and atop filter forward it or answer from axi_err_slv with b/r = '0 (axi_burst_splitter_gran.sv:146-157; axi_err_slv.sv:142-144,193-196; axi_atop_filter.sv:220-222,287-289); axi_dw_downsizer forwards the slave user or '0 (axi_dw_downsizer.sv:113,361,384,559,592,735); axi_to_detailed_mem sets user '0 (axi_to_detailed_mem.sv:544-556). Instances: dma_csr_rsp hw/sys/sep/rtl/sep_dma_wrap.sv:188-217 to sep.sv:1223; efuse_shim_axi_resp hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:202-232 to sep.sv:920; entropy_fifo_axi_resp hw/sys/sep/rtl/sep_entropy_fifo.sv:90-105 to sep.sv:1066; sep_io_axi_resp hw/sys/sep/rtl/sep_io.sv:52-81 to sep.sv:1039; sep_wdt_axi_resp hw/sys/sep/rtl/sep_wdt_wrap.sv:99-128 to sep.sv:1157; sep_reset_ctrl_axi_resp hw/sys/sep/rtl/sep_reset_ctrl.sv:129-147 to sep.sv:1178; rom_axi_resp memory_interface to sep.sv:878, through the ROM axi_mux spill and id-prepend stages (axi_mux.sv:238,244,393,399-411,457,461-473) to rom_mux_resp[0/1] (sep.sv:852), ifu_rom_axi_resp and lsu_rom_axi_resp (sep.sv:821,823); sep_crypto_axi_resp is the demux of 13 ports, each an axi_err_slv, an axi_to_axi_lite (with downsizer) or an axi_isolate over the ABR wrapper (hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:296-341). The integrator inputs on these paths (efuse_bank_ctrl_resp_i, ext_trng_axil_resp_i) are AXI-Lite with no user field. The cpu stub replaces only sep_cpu, which drives none of these nets. NOT waived: initiator-side response user (dbg, dma, lsu_xbar, system peripherals, SMN inbound), which TB-driven responders can move."
+ANNOTATION: "SEP-INTERNAL-SLAVE-RESP-USER-ZERO: every slave behind these target-side nets builds b.user and r.user as '0, and every hop forwards it. axi_to_axi_lite builds the response with default '0 (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:157-175; the AXI-Lite side has no user field), its burst splitter and atop filter forward it or answer from axi_err_slv with b/r = '0 (axi_burst_splitter_gran.sv:146-157; axi_err_slv.sv:144-146,195-198; axi_atop_filter.sv:222-224,289-291); axi_dw_downsizer forwards the slave user or '0 (axi_dw_downsizer.sv:113,363,386,561,594,737); axi_to_detailed_mem sets user '0 (axi_to_detailed_mem.sv:551-565). Instances: dma_csr_rsp hw/sys/sep/rtl/sep_dma_wrap.sv:188-217 to sep.sv:1223; efuse_shim_axi_resp hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:202-232 to sep.sv:920; entropy_fifo_axi_resp hw/sys/sep/rtl/sep_entropy_fifo.sv:90-105 to sep.sv:1066; sep_io_axi_resp hw/sys/sep/rtl/sep_io.sv:52-81 to sep.sv:1039; sep_wdt_axi_resp hw/sys/sep/rtl/sep_wdt_wrap.sv:99-128 to sep.sv:1157; sep_reset_ctrl_axi_resp hw/sys/sep/rtl/sep_reset_ctrl.sv:129-147 to sep.sv:1178; rom_axi_resp memory_interface to sep.sv:878, through the ROM axi_mux spill and id-prepend stages (axi_mux.sv:238,244,393,399-411,457,461-473) to rom_mux_resp[0/1] (sep.sv:852), ifu_rom_axi_resp and lsu_rom_axi_resp (sep.sv:821,823); sep_crypto_axi_resp is the demux of 13 ports, each an axi_err_slv, an axi_to_axi_lite (with downsizer) or an axi_isolate over the ABR wrapper (hw/sys/sep/rtl/sep_crypto_axi_interconnect.sv:296-341). The integrator inputs on these paths (efuse_bank_ctrl_resp_i, ext_trng_axil_resp_i) are AXI-Lite with no user field. The cpu stub replaces only sep_cpu, which drives none of these nets. NOT waived: initiator-side response user (dbg, dma, lsu_xbar, system peripherals, SMN inbound), which TB-driven responders can move."
 Toggle rom_axi_resp.b.user "logic rom_axi_resp.b.user[11:0]"
 Toggle rom_axi_resp.r.user "logic rom_axi_resp.r.user[11:0]"
 
 CHECKSUM: "2604508984 4120722024"
 INSTANCE: sep_uvm_top.u_dut.u_sep
-ANNOTATION: "SEP-RSTCTL-RESP-NO-DECERR: sep_reset_ctrl_axi_resp b.resp[0] and r.resp[0] stay 0. The reset-control register block answers only 2'b00 or 2'b10 (hw/sys/sep/regs/gen/sv/blocks/sep_reset_ctrl_reg.sv:208-214, via sep_reset_ctrl.sv:168,176), axi_to_axi_lite copies it (axi_to_axi_lite.sv:162,170), and the burst splitter and atop filter add only SLVERR (axi_burst_splitter_gran.sv:150,256-260,278-282; axi_atop_filter.sv:222,289). NOT waived: resp[1], r.data (the burst splitter's axi_err_slv returns RespData on a split-rejected read), ids and handshakes."
+ANNOTATION: "SEP-RSTCTL-RESP-NO-DECERR: sep_reset_ctrl_axi_resp b.resp[0] and r.resp[0] stay 0. The reset-control register block answers only 2'b00 or 2'b10 (hw/sys/sep/regs/gen/sv/blocks/sep_reset_ctrl_reg.sv:208-214, via sep_reset_ctrl.sv:168,176), axi_to_axi_lite copies it (axi_to_axi_lite.sv:162,170), and the burst splitter and atop filter add only SLVERR (axi_burst_splitter_gran.sv:150,256-260,278-282; axi_atop_filter.sv:224,291). NOT waived: resp[1], r.data (the burst splitter's axi_err_slv returns RespData on a split-rejected read), ids and handshakes."
 Toggle sep_reset_ctrl_axi_resp.b.resp [0] "logic sep_reset_ctrl_axi_resp.b.resp[1:0]"
 Toggle sep_reset_ctrl_axi_resp.r.resp [0] "logic sep_reset_ctrl_axi_resp.r.resp[1:0]"
 
@@ -4788,7 +4756,7 @@ Toggle err_slv_req.ar.id [5] "logic err_slv_req.ar.id[7:0]"
 
 CHECKSUM: "1571404525 161112288"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_reset_ctrl
-ANNOTATION: "SEP-RSTCTL-RDATA-PATTERN-ZERO: sep_reset_ctrl_axi_resp_o.r.data is driven only by axi_to_axi_lite (hw/sys/sep/rtl/sep_reset_ctrl.sv:129-148), whose R data has three sources, plus the burst-splitter demux, which drives r = '0 when no beat is valid (vendor/pulp-platform/axi/upstream/src/axi_demux_simple.sv:474). (1) The AXI-Lite response, mst_resp_i.r.data (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:167-169), which is the u_reg read data (sep_reset_ctrl.sv:175); its bits [63:7] are 0 (hw/sys/sep/regs/gen/sv/blocks/sep_reset_ctrl_reg.sv:500-519). (2) The ATOP filter error beat, slv_resp_o.r = '0 (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:287). (3) The burst splitter error slave for unsupported bursts (vendor/pulp-platform/axi/upstream/src/axi_burst_splitter_gran.sv:146-158), which keeps the default RespData 64'hBADCAB1EBADCAB1E (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:25, :195). Every source holds 0 on the bits listed, which are the 0 bits of that constant in [63:7]. NOT waived: bits [6:0], and the other bits of [63:7], which the error slave pattern drives to 1."
+ANNOTATION: "SEP-RSTCTL-RDATA-PATTERN-ZERO: sep_reset_ctrl_axi_resp_o.r.data is driven only by axi_to_axi_lite (hw/sys/sep/rtl/sep_reset_ctrl.sv:129-148), whose R data has three sources, plus the burst-splitter demux, which drives r = '0 when no beat is valid (vendor/pulp-platform/axi/upstream/src/axi_demux_simple.sv:474). (1) The AXI-Lite response, mst_resp_i.r.data (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:167-169), which is the u_reg read data (sep_reset_ctrl.sv:175); its bits [63:7] are 0 (hw/sys/sep/regs/gen/sv/blocks/sep_reset_ctrl_reg.sv:500-519). (2) The ATOP filter error beat, slv_resp_o.r = '0 (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:289). (3) The burst splitter error slave for unsupported bursts (vendor/pulp-platform/axi/upstream/src/axi_burst_splitter_gran.sv:146-158), which keeps the default RespData 64'hBADCAB1EBADCAB1E (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:25, :197). Every source holds 0 on the bits listed, which are the 0 bits of that constant in [63:7]. NOT waived: bits [6:0], and the other bits of [63:7], which the error slave pattern drives to 1."
 Toggle sep_reset_ctrl_axi_resp_o.r.data [62] "logic sep_reset_ctrl_axi_resp_o.r.data[63:0]"
 Toggle sep_reset_ctrl_axi_resp_o.r.data [58] "logic sep_reset_ctrl_axi_resp_o.r.data[63:0]"
 Toggle sep_reset_ctrl_axi_resp_o.r.data [56] "logic sep_reset_ctrl_axi_resp_o.r.data[63:0]"
@@ -4811,7 +4779,7 @@ Toggle sep_reset_ctrl_axi_resp_o.r.data [7] "logic sep_reset_ctrl_axi_resp_o.r.d
 
 CHECKSUM: "3152025466 2591262699"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_io.u_axi_to_axi_lite
-ANNOTATION: "SEP-A2A-RESP-USER-TIED: inside prim_axi_to_axil_dw, narrow_resp is the slave response of u_axi_to_axi_lite (hw/common/ocah_prim/rtl/prim_axi_to_axil_dw.sv:58,96-115), which builds B and R with user from default '0 (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:157-175); the atop-filter inject (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:220, :287) and the error slave (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142, :193) also answer '0. slv_resp_o is the slave response of u_axi_dw_converter (hw/common/ocah_prim/rtl/prim_axi_to_axil_dw.sv:70-94), the 64-to-32 axi_dw_downsizer (vendor/pulp-platform/axi/upstream/src/axi_dw_converter.sv:81-82): vendor/pulp-platform/axi/upstream/src/axi_dw_downsizer.sv:592, :735 copy narrow_resp user, :384, :559 reset it to '0, and its internal error slave (:186-191) is the same axi_err_slv. NOT waived: the B/R id, resp, data, last and valid fields."
+ANNOTATION: "SEP-A2A-RESP-USER-TIED: inside prim_axi_to_axil_dw, narrow_resp is the slave response of u_axi_to_axi_lite (hw/common/ocah_prim/rtl/prim_axi_to_axil_dw.sv:58,96-115), which builds B and R with user from default '0 (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:157-175); the atop-filter inject (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:222, :289) and the error slave (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144, :195) also answer '0. slv_resp_o is the slave response of u_axi_dw_converter (hw/common/ocah_prim/rtl/prim_axi_to_axil_dw.sv:70-94), the 64-to-32 axi_dw_downsizer (vendor/pulp-platform/axi/upstream/src/axi_dw_converter.sv:81-82): vendor/pulp-platform/axi/upstream/src/axi_dw_downsizer.sv:594, :737 copy narrow_resp user, :386, :561 reset it to '0, and its internal error slave (:186-191) is the same axi_err_slv. NOT waived: the B/R id, resp, data, last and valid fields."
 Toggle slv_resp_o.r.user "logic slv_resp_o.r.user[11:0]"
 Toggle slv_resp_o.b.user "logic slv_resp_o.b.user[11:0]"
 Toggle narrow_resp.r.user "logic narrow_resp.r.user[11:0]"
@@ -4819,7 +4787,7 @@ Toggle narrow_resp.b.user "logic narrow_resp.b.user[11:0]"
 
 CHECKSUM: "3152025466 2591262699"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_wdt_wrap.u_wdt_axi_to_axi_lite
-ANNOTATION: "SEP-A2A-RESP-USER-TIED: inside prim_axi_to_axil_dw, narrow_resp is the slave response of u_axi_to_axi_lite (hw/common/ocah_prim/rtl/prim_axi_to_axil_dw.sv:58,96-115), which builds B and R with user from default '0 (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:157-175); the atop-filter inject (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:220, :287) and the error slave (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142, :193) also answer '0. slv_resp_o is the slave response of u_axi_dw_converter (hw/common/ocah_prim/rtl/prim_axi_to_axil_dw.sv:70-94), the 64-to-32 axi_dw_downsizer (vendor/pulp-platform/axi/upstream/src/axi_dw_converter.sv:81-82): vendor/pulp-platform/axi/upstream/src/axi_dw_downsizer.sv:592, :735 copy narrow_resp user, :384, :559 reset it to '0, and its internal error slave (:186-191) is the same axi_err_slv. NOT waived: the B/R id, resp, data, last and valid fields."
+ANNOTATION: "SEP-A2A-RESP-USER-TIED: inside prim_axi_to_axil_dw, narrow_resp is the slave response of u_axi_to_axi_lite (hw/common/ocah_prim/rtl/prim_axi_to_axil_dw.sv:58,96-115), which builds B and R with user from default '0 (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:157-175); the atop-filter inject (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:222, :289) and the error slave (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144, :195) also answer '0. slv_resp_o is the slave response of u_axi_dw_converter (hw/common/ocah_prim/rtl/prim_axi_to_axil_dw.sv:70-94), the 64-to-32 axi_dw_downsizer (vendor/pulp-platform/axi/upstream/src/axi_dw_converter.sv:81-82): vendor/pulp-platform/axi/upstream/src/axi_dw_downsizer.sv:594, :737 copy narrow_resp user, :386, :561 reset it to '0, and its internal error slave (:186-191) is the same axi_err_slv. NOT waived: the B/R id, resp, data, last and valid fields."
 Toggle slv_resp_o.r.user "logic slv_resp_o.r.user[11:0]"
 Toggle slv_resp_o.b.user "logic slv_resp_o.b.user[11:0]"
 Toggle narrow_resp.r.user "logic narrow_resp.r.user[11:0]"
@@ -4827,7 +4795,7 @@ Toggle narrow_resp.b.user "logic narrow_resp.b.user[11:0]"
 
 CHECKSUM: "3152025466 2591262699"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_axi_to_axi_lite_reg
-ANNOTATION: "SEP-A2A-RESP-USER-TIED: inside prim_axi_to_axil_dw, narrow_resp is the slave response of u_axi_to_axi_lite (hw/common/ocah_prim/rtl/prim_axi_to_axil_dw.sv:58,96-115), which builds B and R with user from default '0 (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:157-175); the atop-filter inject (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:220, :287) and the error slave (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:142, :193) also answer '0. slv_resp_o is the slave response of u_axi_dw_converter (hw/common/ocah_prim/rtl/prim_axi_to_axil_dw.sv:70-94), the 64-to-32 axi_dw_downsizer (vendor/pulp-platform/axi/upstream/src/axi_dw_converter.sv:81-82): vendor/pulp-platform/axi/upstream/src/axi_dw_downsizer.sv:592, :735 copy narrow_resp user, :384, :559 reset it to '0, and its internal error slave (:186-191) is the same axi_err_slv. NOT waived: the B/R id, resp, data, last and valid fields."
+ANNOTATION: "SEP-A2A-RESP-USER-TIED: inside prim_axi_to_axil_dw, narrow_resp is the slave response of u_axi_to_axi_lite (hw/common/ocah_prim/rtl/prim_axi_to_axil_dw.sv:58,96-115), which builds B and R with user from default '0 (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:157-175); the atop-filter inject (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:222, :289) and the error slave (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144, :195) also answer '0. slv_resp_o is the slave response of u_axi_dw_converter (hw/common/ocah_prim/rtl/prim_axi_to_axil_dw.sv:70-94), the 64-to-32 axi_dw_downsizer (vendor/pulp-platform/axi/upstream/src/axi_dw_converter.sv:81-82): vendor/pulp-platform/axi/upstream/src/axi_dw_downsizer.sv:594, :737 copy narrow_resp user, :386, :561 reset it to '0, and its internal error slave (:186-191) is the same axi_err_slv. NOT waived: the B/R id, resp, data, last and valid fields."
 Toggle slv_resp_o.r.user "logic slv_resp_o.r.user[11:0]"
 Toggle slv_resp_o.b.user "logic slv_resp_o.b.user[11:0]"
 Toggle narrow_resp.r.user "logic narrow_resp.r.user[11:0]"

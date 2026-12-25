@@ -174,6 +174,8 @@ module smu_wrapper_uvm_top
         .u_sep_lifecycle_ctrl.feat_ctrl_o);
   assign lcc_dbg_disable_o    = 16'(u_dut.u_smu.u_sep_dtp_wrap.sep_dbg_disable);
   assign lcc_dbg_disable_smc_jtag2axi_o = u_dut.u_smu.u_sep_dtp_wrap.sep_dbg_disable.smc_jtag2axi;
+  assign lcc_dbg_disable_stap_smc_o = u_dut.u_smu.u_sep_dtp_wrap.sep_dbg_disable.stap_smc;
+  assign lcc_dbg_disable_stap_sep_o = u_dut.u_smu.u_sep_dtp_wrap.sep_dbg_disable.stap_sep;
   assign dtp_smc_dbg_aw_valid_o = u_dut.u_smu.dtp_axi_smc_dbg_req.aw_valid;
   assign dtp_smc_dbg_w_valid_o  = u_dut.u_smu.dtp_axi_smc_dbg_req.w_valid;
   assign dtp_smc_dbg_ar_valid_o = u_dut.u_smu.dtp_axi_smc_dbg_req.ar_valid;
@@ -360,6 +362,17 @@ module smu_wrapper_uvm_top
         u_dut.u_smc_ip_integration.u_smc_cpu_mem_dv.scratch_ram_read_count_q;
   assign smc_scratch_write_count_dv_o =
         u_dut.u_smc_ip_integration.u_smc_cpu_mem_dv.scratch_ram_write_count_q;
+  // The write count of the least-written scratch bank.
+  always_comb begin
+    smc_scratch_bank_write_min_o = '1;
+    for (int unsigned b = 0; b < chipyard_4core_mem_pkg::NumSramBanks; b++) begin
+      if (u_dut.u_smc_ip_integration.u_smc_cpu_mem_dv.scratch_ram_bank_write_count_q[b] <
+          smc_scratch_bank_write_min_o) begin
+        smc_scratch_bank_write_min_o =
+            u_dut.u_smc_ip_integration.u_smc_cpu_mem_dv.scratch_ram_bank_write_count_q[b];
+      end
+    end
+  end
 
   // DV hooks for those absorbed memories: the scratch image backdoor,
   // the access counters and the firmware mailbox. hw/sys/smc/dv binds the
@@ -1071,6 +1084,10 @@ module smu_wrapper_uvm_top
   // RESET_CTRL does not store its pulse-start bits, so a hart 0 pulse shows only on this strobe.
   assign smc_core0_pulse_start_o =
         u_dut.u_smu.u_smc.u_smc_cpu_wrapper.u_smc_cpu_ctrl_wrap.core_resets_pulse_start[0];
+  // The per-hart reset of each Rocket tile (active low): core_reset_n ANDed with scratch RAM
+  // zero-fill completion and the debug hart reset request (smc clk_rst.adoc), for SMU-BOOT-HW-030.
+  assign smc_int_rst_core_n_o =
+        u_dut.u_smu.u_smc.u_smc_cpu_wrapper.u_smc_cpu.int_rst_core_n;
 
   // The PC each SMC hart last retired.
   assign smc_hart_pc_0_o = 64'(u_dut.u_smu.u_smc.u_smc_cpu_wrapper.u_smc_cpu.wb_reg_pc_raw[0]);

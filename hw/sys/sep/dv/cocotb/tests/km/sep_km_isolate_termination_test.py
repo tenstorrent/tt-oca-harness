@@ -93,7 +93,7 @@ the domain's reset asserts once all of its paths report isolated.
                                 it. The R handshakes on the stage are counted
                                 from that AR up to the next AR on the stage, or
                                 up to the KM gated reset fall (``r_count``).
-  * OBS-KM-ISO-DRAIN-ORDER-<DEST>  the clocks at which the other five Key
+  * INFO-KM-ISO-DRAIN-ORDER-<DEST>  the clocks at which the other five Key
                                 Manager paths reported isolated, relative to
                                 the drained stage. The spec states no order of
                                 the isolated reports across the domain's paths,
@@ -948,12 +948,13 @@ class sep_km_isolate_termination_test(sep_base_test):
         # domain's paths and no time by which an idle path reports isolated, so
         # the order of the isolated reports is observed, not graded.
         self.logger.info(
-            "OBS-KM-ISO-DRAIN-ORDER-%s: stage %d isolated at clock %s; other KM paths "
-            "isolated at %s; isolated_last=%s; the spec states no order of the isolated "
-            "reports across the domain's paths",
+            "INFO-KM-ISO-DRAIN-ORDER-%s: stage %d isolated at clock %s chk=CHK-KM-ISO-DRAIN-%s; "
+            "other KM paths isolated at %s; isolated_last=%s; the spec states no order of the "
+            "isolated reports across the domain's paths",
             name,
             st,
             x_rise,
+            name,
             others,
             int(last),
         )

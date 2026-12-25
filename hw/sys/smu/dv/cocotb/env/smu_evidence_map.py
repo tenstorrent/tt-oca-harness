@@ -351,8 +351,11 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-SMC-WINDOW-HELD-TRAIN",
             "CHK-SMC-WINDOW-HELD-TRAIN",
             "sixty-four reads and sixty-four writes launched together with responses held at "
-            "the external target and at the DTP CONFIG word all complete, and the DTP word "
-            "is unchanged",
+            "the external target and at the DTP CONFIG word all complete; at the DTP word, which "
+            "is unchanged, the single-beat reads and the writes are OKAY and each eight-beat read "
+            "is OKAY on every beat or SLVERR on every beat, with one outcome for all thirty-two; "
+            "the DTP reads around the trains and "
+            "the eFuse SPARE[0] read after them are OKAY",
         ),
         (
             "CHK-SMC-WINDOW-COOL-RESET",
@@ -1280,6 +1283,13 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "holds there, and SEP SPARE0 still reads the S1 "
             "pattern",
         ),
+        (
+            "CHK-LC-SIGINT-RAIL-WALK",
+            "CHK-LC-SIGINT-RAIL-WALK",
+            "on every seed each of the eight rails of the exported pair, LC_STATE bit 0 to 3, "
+            "n then p, inverted in turn raises lc_sigint_err_o to 1 once lc_state_o carries the "
+            "broken pair, and lc_sigint_err_o is 0 again once the inject is driven to 0",
+        ),
     ],
     "smu_smc_fabric_test": [
         (
@@ -1312,7 +1322,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-AXIIN-DEPTH",
             "the inbound port accepts at least two address handshakes before it returns "
             "the first response, on the read train under the seed-drawn distinct ARIDs and on "
-            "each write train under a pinned AWID, wherever the seed places the unsupported "
+            "each write train under a pinned AWID, wherever the seed places the register "
             "bursts, and every read returns the VERSION_LO RDL reset value with OKAY",
         ),
         (
@@ -1324,14 +1334,18 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-AXIIN-BURST",
             "CHK-AXIIN-BURST",
-            "INCR bursts of the seed-drawn two or four beats at the register targets are OKAY "
-            "and a WRAP burst read of the same shape is refused with SLVERR",
+            "INCR and WRAP register burst reads and an INCR register burst write of the seed-drawn "
+            "two or four beats, and INCR and WRAP reads of four distinct scratch words, complete: "
+            "a read answers SLVERR on every beat, or OKAY on every beat with the register words; "
+            "the write answers SLVERR and changes no word, or OKAY and its beats land; bursts of "
+            "one direction, type and length, the two issues of each included, get the same outcome",
         ),
         (
             "CHK-AXIIN-BURST-FIXED",
             "CHK-AXIIN-BURST-FIXED",
             "an inbound FIXED burst write of the seed-drawn two or four beats at a register "
-            "target is refused with SLVERR",
+            "target completes: SLVERR with no word changed, or OKAY with its last beat in the "
+            "word; it is issued twice and gets the same outcome",
         ),
     ],
     "smu_axi_concurrent_initiators_stall_test": [
@@ -3505,8 +3519,65 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
     "smu_ic_reset_dual_domain_illegal_test": [
         ("CHK-IC-DUAL", "IC_RESET_DUAL_PACK", "dual packed ovrd; no bleed"),
     ],
+    "smu_ic_reset_gate_test": [
+        (
+            "CHK-ICGATE-POSTURE",
+            "CHK-ICGATE-POSTURE",
+            "with the SMC primary reset released, lcc_feat_ctrl_o, stap_smc and stap_sep equal the "
+            "values of the image, at the start, after the gated patterns and after each cool or "
+            "cold override",
+        ),
+        (
+            "CHK-ICGATE-SS",
+            "CHK-ICGATE-SS",
+            "the .ovrd half of the SMC slice carries the requested subsystem overrides only while "
+            "stap_smc is open, .val carries the written control bits at both levels, and the 64 "
+            "subsystem reset outputs follow an acting override and else keep the reset value of "
+            "their register",
+        ),
+        (
+            "CHK-ICGATE-EXT",
+            "CHK-ICGATE-EXT",
+            "jtag_ic_reset_ext_o.ovrd carries the requested override only while stap_smc is open, "
+            "and .val carries the written control bit at both levels",
+        ),
+        (
+            "CHK-ICGATE-SEP",
+            "CHK-ICGATE-SEP",
+            "with stap_sep closed the .ovrd half of the SEP slice is 0 for each request, .val "
+            "carries the written control bits and sep_reset_n_o stays 1",
+        ),
+        (
+            "CHK-ICGATE-READBACK",
+            "CHK-ICGATE-READBACK",
+            "the IC_RESET readback equals the written word for each gated and each ungated pattern",
+        ),
+        (
+            "CHK-ICGATE-UNGATED",
+            "CHK-ICGATE-UNGATED",
+            "the cool override alone and the cold override alone each set their .ovrd bit at the "
+            "SMC and assert the SMC primary reset",
+        ),
+    ],
     "smu_ic_reset_smc_multi_domain_test": [
         ("CHK-IC-DOMAIN", "IC_RESET_DOMAIN_EXCL", "one domain ovrd exclusive"),
+        (
+            "CHK-IC-GATED",
+            "IC_RESET_GATED_UNDER_COOL",
+            "the primary reset of the cool override closes stap_smc, which takes the held fuse or "
+            "warm override off the SMC port",
+        ),
+        (
+            "CHK-IC-WRITE-BACK",
+            "IC_RESET_PAIR_WRITE_BACK",
+            "the IC_RESET readback shows the fuse or warm pair cleared while cool is held",
+        ),
+        (
+            "CHK-IC-FINAL-IDLE",
+            "IC_RESET_FINAL_IDLE",
+            "with the primary reset released and each debug level open, the four SMC overrides are "
+            "0 and IC_RESET reads its default",
+        ),
     ],
     "smu_ic_reset_ss_domain_matrix_test": [
         (
@@ -4768,11 +4839,20 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "at 0 after done leave secure_tm_o at 0",
         ),
         (
+            "CHK-SEP-SECURE-TM-EARLY-CLEAR",
+            "SEP_SECURE_TM_EARLY_CLEAR",
+            "four more cold resets, each with a strap pulse that ends before the first early "
+            "capture edge, covers only the first, covers only the second or covers both, the "
+            "last two held to response strobe 128: with no SEC_DIS and the strap 0 at the "
+            "completion rise, secure_tm_o is 0 on every sample from the release to 512 samples "
+            "after the rise, and secure_tm_req_i reads as placed on both capture edges",
+        ),
+        (
             "CHK-TIMEOUT-PATHS",
             "CHK_TIMEOUT_PATHS",
             "bounded done/reset/strobe/TAP waits with last state",
         ),
-        ("CHK-NONVAC", "CHK-NONVAC", "ordered sim-time fence S1<...<S7<PASS"),
+        ("CHK-NONVAC", "CHK-NONVAC", "ordered sim-time fence S1<...<S8<PASS"),
     ],
     "smu_sep_cold_reassert_during_sense_test": [
         (
@@ -4874,7 +4954,16 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "after a second cold reset done rises once more with a write count above the count "
             "read during the reset",
         ),
-        ("CHK-TIMEOUT-PATHS", "CHK_TIMEOUT_PATHS", "bounded done/ROM-read waits with last state"),
+        (
+            "CHK-BOOT-INIT-CORE-HOLD",
+            "BOOT_INIT_CORE_HOLD",
+            "on both cold boots all four SMC core resets stay asserted on every edge, and every "
+            "zero-fill write edge, with smc_init_mem_done_o low; the first core release comes at "
+            "or after the done rise with no write in between, releases all four harts, and finds "
+            "at least 4096 writes in every scratchpad bank (one per entry); the write count is "
+            "unchanged 64 clk_smu after the rise (SMU-BOOT-HW-030)",
+        ),
+        ("CHK-TIMEOUT-PATHS", "CHK_TIMEOUT_PATHS", "bounded done, ROM-read and release waits"),
     ],
     "smu_smc_ss_reset_ctrl_sweep_test": [
         (
@@ -5095,8 +5184,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SRCID-CONJ-FLIP",
             "CHK-SRCID-CONJ-FLIP",
-            "entry_enabled, range, allow_ns, src_id and allow_burst each flipped alone refuse AR "
-            "and AW with DECERR and the restored term admits both",
+            "entry_enabled, range, allow_ns, src_id and, against a four-beat SPM burst, "
+            "allow_burst each flipped alone refuse AR and AW with DECERR and the restored term "
+            "admits both",
         ),
         (
             "CHK-SRCID-PERM-CHANNEL",
