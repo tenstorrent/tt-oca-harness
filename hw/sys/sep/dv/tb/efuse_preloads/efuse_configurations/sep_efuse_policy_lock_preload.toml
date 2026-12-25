@@ -2,11 +2,19 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 
 # TEST_DEV image for the simulation preload of the shadow registers: the write-lock and
-# the read-lock bit of every lock slot, 0 to 42.
+# the read-lock bit of the six signing-policy slots (8, 21, 22, 32, 41, 42), and a mix of
+# the other lock bits. Among the other slots, each lock word has a slot with only the
+# write lock, one with only the read lock, one with both and one with neither, and the
+# three lock words differ. A swap of the two lock bits of each slot, a swap of two lock
+# words, or a lock bit set because the other one of its slot is, changes a graded word.
 #
-# The preload loads the twelve lock bits of the six signing-policy slots (8, 21, 22, 32,
-# 41, 42) as 0 and the 74 other bits as staged. LC_STATE (slot 0) ignores its lock bits,
-# so the readable fields are LOCKS, LOCKS_SPARE, LC_STATE and the six policy fields.
+#   write lock only: 6, 11, 20, 29, 31, 33, 37
+#   read lock only:  1, 2, 10, 18, 23, 27, 30, 35, 38
+#   both:            0, 9, 12, 13, 15, 16, 17, 19, 36, 40
+#   neither:         3, 4, 5, 7, 14, 24, 25, 26, 28, 34, 39
+#
+# The preload loads the twelve policy lock bits as 0 and every other bit as staged.
+# LC_STATE (slot 0) ignores its lock bits.
 #
 # Used by sep_efuse_shadow_preload_test_policy_locks, which grades the lock words.
 
@@ -14,7 +22,7 @@
 value = 0xf0
 
 [LOCKS]
-value = 0xffffffffffffffff
+value = 0x6480bdefcf6f102b
 
 [LOCKS_SPARE]
-value = 0x3fffff
+value = 0x3f2787

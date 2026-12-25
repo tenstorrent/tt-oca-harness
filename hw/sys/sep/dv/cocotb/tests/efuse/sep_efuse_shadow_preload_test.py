@@ -26,10 +26,12 @@ words: ``+sep_efuse_hex`` loads the bank from another image, and the bank words 
 ``otp_bank_probe_o`` differ from the preload golden.
 
 The entry ``sep_efuse_shadow_preload_test_policy_locks`` preloads the image of
-``sep_efuse_policy_lock_preload.toml``, which sets both lock bits of every slot.
-``CHK-PRELOAD-POLICY-LOCKS`` reads each lock word: the policy lock bits are 0 and every
-other lock bit is kept. The leaf requires that evidence whenever the entry or the preload
-file names a policy lock bit.
+``sep_efuse_policy_lock_preload.toml``, which sets the twelve policy lock bits and a mix of
+the other lock bits. ``CHK-PRELOAD-POLICY-LOCKS`` reads each lock word: the policy lock bits
+are 0 and every other lock bit is as staged. The mix shows a swap of the two lock bits of
+each slot, a swap of two lock words, and a lock bit set because the other one of its slot is
+(``_check_lock_mix``). The leaf requires that evidence whenever the entry or the preload file
+names a policy lock bit.
 """
 
 from __future__ import annotations
@@ -66,13 +68,40 @@ _POLICY_BITS = {
     field_word(reg) + w: (POLICY_LOCK_MASK >> (WORD_BITS * k)) & WORD_MASK
     for k, (reg, w) in _LOCK_WORDS
 }
-# Both lock bits of every assigned slot.
+# Every lock bit that a slot owns.
 _SLOT_BITS = sum(1 << b for _name, *bits in LOCK_SLOTS for b in bits)
 
 
 def _golden(path: Path) -> SepEfuseImage:
     """The golden of the staged preload file."""
     return SepEfuseImage().load(path)
+
+
+def _check_lock_mix(raw: list[int]) -> None:
+    """The staged lock words show a preload that swaps or couples lock bits.
+
+    Every policy lock bit is 1 and no bit outside a slot is. Among the other slots, each
+    lock word holds all four (write lock, read lock) pairs, so a swap of the two bits of a
+    pair, and one bit set because the other is, change a graded bit of that word. No lock
+    word equals another one under its policy mask, so a swap of two words shows too."""
+    words = [raw[field_word(r) + w] for r, w in _LOCK_REGS]
+    vec = sum(v << (WORD_BITS * k) for k, v in enumerate(words))
+    assert vec & POLICY_LOCK_MASK == POLICY_LOCK_MASK and not vec & ~_SLOT_BITS, (
+        f"test bug: lock vector 0x{vec:024x} of the preload file must set every policy lock "
+        "bit and no bit outside a slot"
+    )
+    for k, (reg, w) in _LOCK_WORDS:
+        pairs = {
+            (vec >> wl & 1, vec >> rl & 1)
+            for _name, wl, rl in LOCK_SLOTS
+            if wl // WORD_BITS == k and not POLICY_LOCK_MASK >> wl & 1
+        }
+        policy = _POLICY_BITS[field_word(reg) + w]
+        same = [j for j, v in enumerate(words) if j != k and not (v ^ words[k]) & ~policy]
+        assert len(pairs) == 4 and not same, (
+            f"test bug: {reg} word {w} of the preload file holds the lock pairs {sorted(pairs)} "
+            f"in its other slots, not all four, or equals lock word(s) {same}"
+        )
 
 
 def _readable_fields(img: SepEfuseImage) -> list[str]:
@@ -172,16 +201,12 @@ class sep_efuse_shadow_preload_test(sep_base_test):
 
     async def _check_policy_locks(self, raw: list[int]) -> None:
         """Each lock word reads its file word with the policy lock bits at 0."""
+        _check_lock_mix(raw)
         fd = SepEfuseFd(self)
-        for k, (reg, w) in _LOCK_WORDS:
+        for reg, w in _LOCK_REGS:
             i = field_word(reg) + w
             policy = _POLICY_BITS[i]
             kept = raw[i] & ~policy
-            every = (_SLOT_BITS >> (WORD_BITS * k)) & WORD_MASK
-            assert raw[i] == every, (
-                f"test bug: {reg} word {w} of the preload file is 0x{raw[i]:08x}; it must set "
-                f"both lock bits of every slot (0x{every:08x})"
-            )
             resp, got = await fd.rd_graded_by_data(shadow_addr(reg, w))
             line = (
                 f"reg={reg} word={w} resp={resp} got=0x{got:08x} want=0x{kept:08x} "

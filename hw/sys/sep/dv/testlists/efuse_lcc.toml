@@ -51,9 +51,10 @@ tags = ["efuse", "lock"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
 # The pre-sim hook builds out/sep_efuse.hex from the configuration, and the shadow file
-# takes that file through the preload plusarg. It sets both lock bits of every slot; the
-# preload loads only the bits of the signing-policy slots as 0. The OTP bank holds another
-# image, whose lock words are 0, so a sense of the bank does not pass.
+# takes that file through the preload plusarg. It sets both lock bits of every
+# signing-policy slot, which the preload loads as 0, and a mix of the other lock bits,
+# which it loads as staged. The OTP bank holds another image, whose lock words are 0, so a
+# sense of the bank does not pass.
 args = [
     "+skip_fuse_sense",
     "+sep_efuse_hex={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/sep_efuse_default.hex",
