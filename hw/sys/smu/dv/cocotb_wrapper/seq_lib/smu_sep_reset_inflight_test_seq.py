@@ -110,10 +110,10 @@ S10 BITE: the SEP watchdog bite with ext_in and a CPU egress load outstanding; t
     Two stimulus guards, not DUT requirements, GUARD-SEPRST-BITE-DMA-FAULT and
     GUARD-SEPRST-BITE-AES-FAULT, require the bit 0 before its stimulus and 1 before the bite; one
     that fails also fails the leaf, and CHK-SEPRST-BITE-INFLIGHT prints no pass.
-    The NMI after the store is taken before the bite and logged only: ``PERIPH_BUS_ERR_STATUS``
-    feeds PIC source 43 and ``nmi_int`` is the watchdog bark
-    (``hw/sys/sep/doc/interrupts.adoc``), and no document says that a store answered with SLVERR
-    raises an NMI.
+    The store also raises the CPU's store bus-error NMI, which ``hw/sys/sep/doc/cpu.adoc`` states
+    for DECERR (``mcause`` 0xF000_0000). ``sep_reset_wdt_sanity_test`` of the SEP bench grades it
+    for a DECERR and an SLVERR store. This leaf takes it before the bite and logs it only: it is
+    not part of the claim of the step.
 S11 TIMEOUT: every proof-path wait is bounded and logged with its bound, the cycles used and its
     last state, and its sites per kind are compared with the step list; every observation
     window is listed separately by name with its bound, the cycles used and expired=<0|1>.
@@ -2621,7 +2621,7 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
         )
         self._verdict(
             "CHK-TIMEOUT-PATHS",
-            f"CHK-TIMEOUT-PATHS: {len(self.sites)} waits in {len(kinds)} kinds, none expired "
+            f"CHK-TIMEOUT-PATHS: {len(self.sites)} waits in {len(kinds)} kinds, {expired} expired "
             f"(bound, used, last state per site); {len(self.windows)} observation windows listed "
             f"(expired=<0|1> each; {windows_expired} expired=1)",
             (expired, mismatched, dict(windows)),
