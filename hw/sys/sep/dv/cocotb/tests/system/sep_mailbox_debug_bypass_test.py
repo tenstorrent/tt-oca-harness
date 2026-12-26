@@ -336,6 +336,10 @@ class sep_mailbox_debug_bypass_test(sep_base_test):
                 probe,
                 written,
             )
+            # Coverage sampling window, not a DUT settle delay: the check above
+            # has its result. The sampler reads occupancy and line 16 clocks
+            # after the B response, and the next write restarts that count.
+            await ClockCycles(self._top().clk_i, QUIET_CLKS)
         final = await self._probe()
         final_txt = f"after_all_writes probe=0x{final:02x} exp=0x{written:02x}"
         if final != written:
