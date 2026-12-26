@@ -773,9 +773,13 @@ clears them. `ENABLE` gates capture of the first error's `CAUSE` and
 directly to the core, bypassing the PLIC, and `PLIC_ENABLE` selects the PLIC
 output; in machine mode, `mstatus.MIE = 0` still suppresses the local delivery.
 
-To service a BEU, capture `CAUSE`, `PHYS_ADDR` and `ACCRUED_ENABLE` first, then
-clear `ACCRUED_ENABLE` and rearm capture by writing `CAUSE` to zero. Both
-delivery paths select from the same accrued bits, so clearing them affects both.
+To service a BEU, read `CAUSE` and `PHYS_ADDR`, write zero to `CAUSE`, read
+`ACCRUED_ENABLE`, write zero to it, then read `CAUSE` again and, if it is not
+zero, repeat from the first read. With `ENABLE` at its reset value, `CAUSE`
+then holds an error that arrives between the read and the clear of
+`ACCRUED_ENABLE`. It holds only the first error since its own clear, so a
+second one in that interval can be lost. Both delivery paths select from the
+same accrued bits, so clearing them affects both.
 
 [[smc-watchdog]]
 ==== Watchdog Timers
