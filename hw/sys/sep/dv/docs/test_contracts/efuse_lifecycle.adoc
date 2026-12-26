@@ -2669,7 +2669,7 @@ Every request of the read and program interfaces clears `efuse_req_error` and re
 |CHK-POLICY-CTL-RLOCK
 |The shadow read of word 0 of the read-locked control completes with SLVERR and read data `0xBADCAB1E`, and its read-interface request is refused: done 1, status 1, `efuse_req_error` from 0 to 1 (`otp_fuse_controller.adoc:114-120`; `efuse_interface_ctrl.rdl:24`, `:115`). The positive control of `CHK-POLICY-READABLE`.
 |CHK-POLICY-CTL-WLOCK
-|The program of a zero bit of the write-locked control is refused (done 1, status 1, `efuse_req_error` from 0 to 1) and its OTP word and its shadow word, read back, are unchanged; the shadow write completes with SLVERR and the shadow word reads back unchanged (`otp_fuse_controller.adoc:114-120`, `:172-174`; `lifecycle_controller.adoc:1663-1664`; `efuse_interface_ctrl.rdl:76`). The positive control of `CHK-POLICY-OPEN-PROG` and `CHK-POLICY-OPEN-SHADOW`, which pass on fields whose write-lock fuses are burned.
+|The program of a zero bit of the write-locked control is refused (done 1, status 1, `efuse_req_error` from 0 to 1) and its OTP word and its shadow word, read back, are unchanged; the shadow write completes with SLVERR and the shadow word reads back unchanged (`otp_fuse_controller.adoc:114-120`, `:172-174`; `lifecycle_controller.adoc:1671-1672`; `efuse_interface_ctrl.rdl:76`). The positive control of `CHK-POLICY-OPEN-PROG` and `CHK-POLICY-OPEN-SHADOW`, which pass on fields whose write-lock fuses are burned.
 |CHK-POLICY-REQ-ERR-CLEAR
 |Before every request `efuse_req_error` reads 0 after the write-one clear, so a refusal is graded on a fresh flag; after every request that set it, the write of 1 to `efuse_req_error_clear` returns it to 0 (`efuse_interface_ctrl.rdl:24`).
 |CHK-POLICY-FUSE-PROG
