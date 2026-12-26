@@ -26,7 +26,8 @@ bite resets the CPU, and the watchdog reset drains nothing: an access hung acros
 until the cold reset (``doc/trm/src/reset.adoc``, ``doc/programmer/src/sep-programming.adoc``).
 With the warm-scratch read orphaned at the bite, the DMA_BUS_ERR_STATUS / PERIPH_BUS_ERR_STATUS
 readback and the egress write / read over the system bus are OBS-SEPRST-BITE-ORPHAN observation
-windows: whether they complete is never compared. A status read that completes without an error is
+windows: whether they complete is never compared. A status read that completes must complete
+without an error, because the documents allow a hang and state no error response, and is then
 compared: the watchdog reset clears no bit of the two registers (``sep_cpu_ctrl.adoc``).
 
 The VeeR EL2 debug module has no program buffer, so a CPU-issued ``sep_out`` access is made by a
@@ -113,8 +114,11 @@ S10 BITE: the SEP watchdog bite with ext_in and a CPU egress load outstanding; t
     that fails also fails the leaf, and CHK-SEPRST-BITE-INFLIGHT prints no pass.
     The register text says of each status register that no bit "is cleared by a CPU-only reset
     (the WDT resets the CPU without resetting" the DMA or the peripherals), so each of the two
-    bits must read 1 after the bite when its status read completes without an error. A read that
-    hangs or ends in an error is logged as not graded, because the watchdog reset drains nothing.
+    bits must read 1 after the bite when its status read completes. A read that hangs is logged
+    as not graded, because the watchdog reset drains nothing. A read that completes with a system
+    bus error fails: ``sep_cpu_ctrl.adoc`` gives both registers read access and keeps their bits
+    across a watchdog reset, and ``clk_rst.adoc`` states an SLVERR for the warm scratch registers
+    held in reset, so no document states an error response for these two.
     The store also raises the CPU's store bus-error NMI, which ``hw/sys/sep/doc/cpu.adoc`` states
     for DECERR (``mcause`` 0xF000_0000). ``sep_reset_wdt_sanity_test`` of the SEP bench grades it
     for a DECERR and an SLVERR store. This leaf takes it before the bite and logs it only: it is
@@ -2512,24 +2516,31 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
             self._log(
                 f"OBS-SEPRST-BITE-ORPHAN: leg={leg} done={done} sbcs=0x{sbcs:08x} "
                 f"value={'-' if value is None else f'0x{value:08x}'} bound={SBA_POLLS} "
-                f"used={used} ruling=#3341 expired={int(not done)} sberror={err}"
+                f"used={used} source=reset.adoc expired={int(not done)} sberror={err}"
             )
 
         await orphan_leg("status_dma", DMA_ERR_STATUS)
         await orphan_leg("status_periph", PERIPH_ERR_STATUS)
         held_faults = {}
+        status_errors = {}
         for leg, field, mask in (
             ("status_dma", "DMA_BUS_ERR_STATUS.host_path_err", DMA_HOST_BM),
             ("status_periph", "PERIPH_BUS_ERR_STATUS.aes", PERIPH_AES_BM),
         ):
-            value = orphan[leg][2]
-            if value is None:
-                self._log(
-                    f"NOT GRADED {field} after the bite: its status read did not complete without "
-                    f"an error (done={orphan[leg][0]} sberror={orphan[leg][1]})"
-                )
-            else:
+            done, err, value, sbcs, _ = orphan[leg]
+            if value is not None:
                 held_faults[field] = int(bool(value & mask))
+            elif done and (sbcs >> SBCS_SBERROR_SHIFT) & SBCS_SBERROR_MASK:
+                status_errors[field] = err
+            else:
+                why = (
+                    "the debug module reports an access started while busy (sbbusyerror)"
+                    if done
+                    else "its status read did not complete"
+                )
+                self._log(
+                    f"NOT GRADED {field} after the bite: {why} (done={done} sbcs=0x{sbcs:08x})"
+                )
         wdog = {}
         for name, addr in WDOG.items():
             _, _, value, _, _ = await self._sb_window(
@@ -2581,7 +2592,8 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
             "CHK-SEPRST-BITE-INFLIGHT",
             "CHK-SEPRST-BITE-INFLIGHT: req self-cleared; cpu restart; sram read accepted (AR) "
             "before rst_wdt_n low and OKAY with the written word on the R the bench held until "
-            "after it; fresh sram rw OKAY; latched fault bits still 1 after the bite, graded for "
+            "after it; fresh sram rw OKAY; no completed status read ends in a bus error; latched "
+            "fault bits still 1 after the bite, graded for "
             f"{sorted(held_faults) or 'no register: no status read completed'}; egress and "
             "hung reads OBS (doc/trm/src/reset.adoc)",
             (
@@ -2589,6 +2601,7 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
                 BOOT_ROM_LOCAL <= bite["pc"] < BOOT_ROM_END,
                 (sram_held, sram_at[0], sram_at[1] == sram_lanes),
                 (fw, fr, flanes == fresh_lanes),
+                status_errors,
                 held_faults,
             ),
             (
@@ -2596,6 +2609,7 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
                 True,
                 (True, RESP_OKAY, True),
                 (RESP_OKAY, RESP_OKAY, True),
+                {},
                 dict.fromkeys(held_faults, 1),
             ),
             faults_latched,

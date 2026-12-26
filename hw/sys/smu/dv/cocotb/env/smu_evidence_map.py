@@ -2850,9 +2850,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "handshake after the reset edge because the bench holds RREADY until then; "
             "a fresh SEP SRAM write and read after the release are OKAY with their data; the "
             "DMA and AES bus-error bits latched before the bite read 1 after it, each graded only "
-            "when its status read completes without an error; whether the status reads and the "
-            "system-bus egress write and read after the bite complete is logged as "
-            "OBS-SEPRST-BITE-ORPHAN lines, never compared; it passes "
+            "when its status read completes without sbbusyerror, which must be without a bus "
+            "error; whether the status reads and the system-bus egress write and read after the "
+            "bite complete is logged as OBS-SEPRST-BITE-ORPHAN lines, never compared; it passes "
             "only when GUARD-SEPRST-BITE-DMA-FAULT and GUARD-SEPRST-BITE-AES-FAULT saw the DMA "
             "read and the CPU byte store latch their bus-error status bits before the bite",
         ),
