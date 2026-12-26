@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+# Project 291 read (OSPO-1431).
+# A standard workflow that the agentic curator (ocah-project-curator) calls before its AI
+# job. It reads org Project 291 with a short-lived read token and gives the board state
+# as plain text in the output `board`. The AI job gets that text, never a token.
+#
+# The token comes from the OSPO Vault at run time. Only a job with the environment
+# board-read, in a run on main, can get it. OSPO sets which events get a token; this
+# file needs no change for that. Do not name this environment in another job. The token can read every
+# project of the organization, so the project is fixed in the script, not in an input:
+# org Project 291. This file has no input. Keep this job small: every action pinned by
+# full sha (vault-secrets by its release tag), no package install, no AI step, no step
+# that runs other code while the token exists.
+# What the script passes on becomes part of the AI prompt, and the curator prints its
+# prompt to the public run log. So the script passes on only open issues and open pull
+# requests of this repository, as numbers and board field values. The log of this job
+# shows totals only.
+# The logic and its tests: .github/scripts/project_291_read.py, project_291_board.py and
+# test_project_291_read.py. To ask for a change, open an OSPO ticket.
+
+name: Project 291 read
+
+on:
+  workflow_call:
+    outputs:
+      board:
+        description: Board state of Project 291 as plain text, for the prompt of the AI job.
+        value: ${{ jobs.read.outputs.board }}
+
+permissions: {}  # the job lists what it needs
+
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: board-read
+    permissions:
+      contents: read
+      id-token: write  # OSPO Vault sign-in only
+    outputs:
+      board: ${{ steps.read.outputs.board }}
+
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+
+      # Read token for the next step only: organization projects read, and issues and pull
+      # requests read on this repository. The script reads only Project 291.
+      - name: Get the board-read token
+        id: board_read_token
+        timeout-minutes: 10
+        uses: tenstorrent/.github/actions/vault-secrets@vault-secrets-v1.2.0
+        with:
+          role: board-read
+          github-token: board-read
+
+      - name: Read Project 291
+        id: read
+        env:
+          GH_TOKEN: ${{ steps.board_read_token.outputs.token }}
+        run: python3 .github/scripts/project_291_read.py
+
+      # Right after the last step that uses the token. The action does not revoke it.
+      - name: Revoke the board-read token
+        if: always() && steps.board_read_token.outputs.token != ''
+        env:
+          GH_TOKEN: ${{ steps.board_read_token.outputs.token }}
+        run: |
+          curl -fsS --max-time 30 -X DELETE \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/installation/token \
+            || echo "::warning::Token revoke failed; the token expires on its own."

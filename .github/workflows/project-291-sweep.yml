@@ -39,10 +39,12 @@ jobs:
     if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # Two sweeps never run at the same time. At most one run waits; a newer waiting run
-    # replaces an older one (no state is lost).
+    # The sweep and the write workflow (project-291-write.yml) share this group, so two
+    # jobs that change Project 291 never run at the same time. Each of them reads a field
+    # and then sets it; one group keeps the other writer out of that gap. At most one run
+    # waits; a newer waiting run replaces an older one. A later sweep does the work of a replaced one.
     concurrency:
-      group: project-291-sweep
+      group: project-291-writers
       cancel-in-progress: false
     permissions:
       contents: read
@@ -55,26 +57,20 @@ jobs:
           sparse-checkout: .github
 
       # Before any Vault step: any scheduled job with id-token: write can ask for this
-      # token. So no other workflow file may hold id-token: write or write-all, doc.yml
-      # (which has it on purpose) must stay without a schedule, and this file must grant it
-      # once (this job). A failure here means: fix that file, or ask OSPO (OSPO ticket).
+      # token. So id-token: write (or write-all) may only be on: this job; the one job of
+      # project-291-read.yml and of project-291-write.yml (both only on workflow_call); and
+      # in ocah-project-curator.lock.yml only the two jobs that call those two files
+      # (uses: only, no steps). doc.yml (which has it on purpose) must stay without a
+      # schedule. The script reads each workflow file as YAML and checks each job; the
+      # rules and their tests: .github/scripts/project_291_guard.py and
+      # test_project_291_guard.py. A failure here means: fix that file, or ask OSPO (OSPO
+      # ticket).
       - name: Check that no other workflow can ask for this token
-        run: |
-          set -uo pipefail
-          pat="^[^#]*[\"']?id-token[\"']?[[:space:]]*:[[:space:]]*[\"']?write|^[^#]*permissions[\"']?[[:space:]]*:[[:space:]]*[\"']?write-all"
-          hits=$(grep -lE "$pat" .github/workflows/*.y*ml); rc=$?
-          if [ "$rc" -gt 1 ]; then echo "::error::the workflow scan failed"; exit 1; fi
-          found=$(printf '%s\n' "$hits" | grep -vxE '\.github/workflows/(project-291-sweep|doc)\.yml' || true)
-          if grep -qE '^[^#]*schedule[[:space:]]*:' .github/workflows/doc.yml; then found="$found .github/workflows/doc.yml"; fi
-          if [ "$(grep -cE "$pat" .github/workflows/project-291-sweep.yml)" -ne 1 ]; then
-            found="$found .github/workflows/project-291-sweep.yml"
-          fi
-          found=$(printf '%s' "$found" | tr '\n' ' ' | sed 's/^ *//; s/ *$//')
-          if [ -n "$found" ]; then echo "::error::an id-token or write-all grant was found outside the sweep job; the sweep does not run: $found"; exit 1; fi
+        run: python3 .github/scripts/project_291_guard.py
 
       - name: Get a token for Project 291
         id: vault
-        uses: tenstorrent/.github/actions/vault-secrets@a697f1bb22ad8b488b0ac63f9a261e462179fe13 # vault-secrets-v1.0.0
+        uses: tenstorrent/.github/actions/vault-secrets@vault-secrets-v1.2.0
         with:
           role: tenstorrent--tt-oca-harness--projects
           github-token: tenstorrent--tt-oca-harness--projects-write
