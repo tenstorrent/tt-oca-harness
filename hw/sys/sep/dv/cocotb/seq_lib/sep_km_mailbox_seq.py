@@ -234,6 +234,7 @@ class SepKmMailbox:
         # Next expected response sequence. The firmware increments
         # rom_resp_seq_num on every frame, boot RESP_KM_READY included.
         self._resp_seq = 0
+        self.last_rc_word: int | None = None
 
     def reset_host_seq(self) -> None:
         """Resynchronize host counters with a KM that just reset its own.
@@ -396,6 +397,7 @@ class SepKmMailbox:
             raise AssertionError(
                 f"RESP_CMD echoed cmd_id 0x{echo_id:02x} != sent 0x{expected_cmd_id & 0xFF:02x}"
             )
+        self.last_rc_word = words[3]
         rc_raw = words[3] & 0xFF
         return_code = rc_raw - 256 if rc_raw >= 128 else rc_raw  # signed int8
         has_arg = payload_len >= 4 and len(words) >= 5

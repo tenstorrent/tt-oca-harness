@@ -46449,20 +46449,21 @@ module sep_fcov (
           else if (off < KmKpvWordBits'(sz)) cls = 3'd1;
           else if (off / KmKpvSlotWords < (sz + KmKpvSlotWords - 1) / KmKpvSlotWords) cls = 3'd3;
           else cls = 3'd7;
-          if ((cls <= 3'd2) && kq_fe_pend && (kq_fe_code == 8'hFF) && (rc == KqRcFail) && !has_arg &&
+          if ((cls <= 3'd2) && kq_fe_pend && (kq_fe_code == 8'hFF) &&
+              (kq_ev_w2 == 32'(KqRcFail)) && !has_arg &&
               kq_recov && !kq_ev_kvr)
             u_sep_km_cmd_reject_cg.sample(5'd3, 16'(cls));
-          if ((cls == 3'd3) && !kq_fe_pend && (rc == 8'h00))
+          if ((cls == 3'd3) && !kq_fe_pend && (kq_ev_w2 == 32'h0))
             u_sep_km_cmd_reject_cg.sample(5'd3, 16'd3);
         end
         // Image size (cp_image_bounds) and the stored size (cp_ho_fwsize).
         if (km_own_ho && valid && !m.recov && (m.id == KmCmdSramLoadExec)) begin
-          if ((rc == KqRcArg) && has_arg && (arg == 32'h0) && (m.p0 == 32'h0))
+          if ((kq_ev_w2 == 32'(KqRcArg)) && has_arg && (arg == 32'h0) && (m.p0 == 32'h0))
             u_sep_km_cmd_reject_cg.sample(5'd4, 16'd0);
-          if ((rc == KqRcArg) && has_arg && (arg == 32'h0) && (m.p0[31:16] == 16'h0) &&
+          if ((kq_ev_w2 == 32'(KqRcArg)) && has_arg && (arg == 32'h0) && (m.p0[31:16] == 16'h0) &&
               (m.p0[15:0] >= 16'd8192))
             u_sep_km_cmd_reject_cg.sample(5'd4, 16'd1);
-          if (rc == 8'h00) u_sep_km_cmd_reject_cg.sample(5'd4, 16'd2);
+          if (kq_ev_w2 == 32'h0) u_sep_km_cmd_reject_cg.sample(5'd4, 16'd2);
         end
         if (km_own_br && valid && !m.recov && (m.id == KmCmdSramExec) && (rc == KqRcArg) &&
             !has_arg && !kq_loaded)
@@ -46484,7 +46485,8 @@ module sep_fcov (
       // of cp_fr_recovery_handshake).
       if (kq_fe_pend) begin
         kq_fe_pend <= 1'b0;
-        if ((km_own_fi || km_own_cp) && (kq_fe_code == 8'hFF) && rcmd && (rc == KqRcFail))
+        if ((km_own_fi || km_own_cp) && (kq_fe_code == 8'hFF) && rcmd &&
+            (kq_ev_w2 == 32'(KqRcFail)))
           u_sep_km_fault_report_cg.sample(5'd7, 16'd0);
         if ((km_own_fi || km_own_cp) && (kq_fe_code inside {8'hFE, 8'hFB}) && rcmd && kq_ev_mv)
           u_sep_km_fault_report_cg.sample(5'd7, 16'd1);
