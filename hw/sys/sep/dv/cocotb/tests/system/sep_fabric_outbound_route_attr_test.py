@@ -99,7 +99,7 @@ Checkers:
                     so a PR-OUT beat outside every graded access fails.
   CHK-OUT-SRC-ID    AxUSER[3:0] of every SMU-path capture equals SEP's ID,
                     0xF, and AxUSER[11:4] is 0 (reserved, "the harness drives
-                    them as 0", ``smu-composition.adoc:212-213``, under the
+                    them as 0", ``smu-composition.adoc:237-238``, under the
                     table that gives 0xF), while the LSU issues non-zero
                     AxUSER[11:4]; the line gives the values seen and the beat
                     count. The issued AxUSER of the grade is the value

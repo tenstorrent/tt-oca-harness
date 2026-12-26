@@ -285,7 +285,7 @@
 // coverage hole. Scoping these out means the score does not point at them; the
 // tests that target them still run and still fail.
 //
-// 262 modules and 5 SystemVerilog interfaces (the interfaces carry the
+// 262 modules and 4 SystemVerilog interfaces (the interfaces carry the
 // third-party IP's own bus and memory ports). urg writes a `(x)` suffix on a
 // multi-instance module; that suffix is stripped before the name is matched,
 // or modules like kmac(x) and axi_dw_downsizer(x) silently miss their -module
@@ -524,13 +524,12 @@
 // pulp-platform APB infrastructure. Same reasoning as the pulp-platform AXI library below.
 -module apb_demux
 
-// pulp-platform/axi -- 36 modules and 1 interface.
+// pulp-platform/axi -- 34 modules.
 // pulp-platform AXI infrastructure. Third-party fabric IP with its own upstream
 // verification. NOTE the trade: SEP chooses these parameters (AxiMaxReads, the width
 // ratios) and integration defects DO surface inside this RTL. Scoping it out is an
 // ownership decision, not a claim that it cannot fail. The TT wrappers and
 // interconnect stay graded.
--module AXI_LITE
 -module axi_atop_filter
 -module axi_burst_splitter
 -module axi_burst_splitter_gran
@@ -555,7 +554,6 @@
 -module axi_lite_mailbox_slave
 -module axi_lite_mux
 -module axi_lite_to_apb
--module axi_lite_to_apb_intf
 -module axi_lite_to_axi
 -module axi_lite_xbar
 -module axi_multicut
@@ -563,7 +561,6 @@
 -module axi_to_axi_lite
 -module axi_to_axi_lite_id_reflect
 -module axi_to_detailed_mem
--module axi_to_mem
 -module axi_xbar
 -module axi_xbar_unmuxed
 -module mem_stream_to_banks_detailed

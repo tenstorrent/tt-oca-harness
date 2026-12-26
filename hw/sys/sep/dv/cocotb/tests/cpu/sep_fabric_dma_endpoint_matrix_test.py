@@ -31,7 +31,7 @@ model of the staged data and the fabric taps:
 * CHK-CPU-SRC-ID  AxUSER[3:0] of those SMU-path DMA beats and of the CPU store
                   equals SEP's ID, 0xF (``doc/integrator/src/smu-composition.adoc``,
                   SEP row), and AxUSER[11:4] is 0 (reserved, driven as 0 on
-                  ``smu_axi_out``, ``smu-composition.adoc:212-213``); the line
+                  ``smu_axi_out``, ``smu-composition.adoc:237-238``); the line
                   gives the values seen and the beat count.
 * CHK-DMA-EP-REG  SCRATCH[0], SPI CSID and SEP_SW_DEBUG at a fixed address in
                   both directions; the SW_RESET_N read: the DMA copy and the

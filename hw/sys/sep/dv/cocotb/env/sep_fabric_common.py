@@ -108,11 +108,11 @@ SRC_ID_MASK: int = 0xF
 # OTHERS is AxUSER zero, every bit of the field (hw/sys/sep/doc/fabric.adoc,
 # Transaction Routing).
 OTHERS_SOURCE_ID: int = 0
-# SEP's source ID on the SMU path (doc/integrator/src/smu-composition.adoc:207,
+# SEP's source ID on the SMU path (doc/integrator/src/smu-composition.adoc:232,
 # the SEP row of the outbound attributes table).
 SEP_SOURCE_ID: int = 0xF
 # AxUSER[11:4] are reserved and driven as 0 on the SMU path
-# (doc/integrator/src/smu-composition.adoc:212-213, under the same table).
+# (doc/integrator/src/smu-composition.adoc:237-238, under the same table).
 USER_RSVD_SHIFT: int = 4
 
 
@@ -181,7 +181,7 @@ class SepSrcIdGrade:
 
     * per beat (``note``): AxUSER[3:0] is known, is not OTHERS (0) and equals
       ``SEP_SOURCE_ID``, and the reserved AxUSER[11:4] is 0
-      (``smu-composition.adoc:212-213``);
+      (``smu-composition.adoc:237-238``);
     * per leaf (``finish``): every beat carries the same AxUSER[3:0], and the
       issued AxUSER[3:0] of the beats show the replacement. A constant output
       over two distinct issued values differs from at least one of them, so it
