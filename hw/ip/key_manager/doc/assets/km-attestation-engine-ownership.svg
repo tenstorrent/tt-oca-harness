@@ -3,7 +3,7 @@
 <!-- SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="1040" height="562" viewBox="0 0 1040 562" role="img" aria-labelledby="title desc">
 <title id="title">Crypto engine ownership</title>
-<desc id="desc">Ownership of one crypto engine, which is OTBN, Adams Bridge, HMAC, AES or KMAC. The SEP-side masters, which are the SEP CPU, the debug module, the DMA and the external port, reach the ownership switch through the SEP host path, and the SEP reset controller sends its reset request for the engine to the switch. The KM CPU reaches the switch through the new front-door path, and the ownership bit of the Key Manager, which a cold reset sets to SEP and which only the KM changes, selects the owner. While the SEP owns the engine the host path is open and the front door is closed. While the KM owns it the front door is open, the host path is closed and the SEP reset request is held off. The switch drives the host registers and memories of the engine and the engine reset. The key port from the KM CPU through the key port isolation to the key registers of the engine is unchanged.</desc>
+<desc id="desc">Ownership of one crypto engine, which is OTBN, Adams Bridge, HMAC, AES or KMAC. The SEP-side masters, which are the SEP CPU, the debug module, the DMA and the external port, reach the ownership switch through the SEP host path, and the SEP reset controller sends its reset request for the engine to the switch. The KM CPU reaches the switch through the new front-door path. Whether that path passes an isolation stage, as the key port does, is an open point and is drawn dashed. The ownership bit of the Key Manager, which a cold reset sets to SEP and which only the KM ROM changes, selects the owner. While the SEP owns the engine the host path is open and the front door is closed. While the KM owns it the front door is open, the host path is closed and the SEP reset request is held off. The switch drives the host registers and memories of the engine and the engine reset. The key port from the KM CPU through the key port isolation to the key registers of the engine is unchanged.</desc>
 <defs>
 <marker id="ae" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L10,4.5 L0,9 Z" fill="#103525"/></marker>
 <marker id="as" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="3" refY="4.5" orient="auto"><path d="M10,0 L0,4.5 L10,9 Z" fill="#103525"/></marker>
@@ -21,6 +21,7 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 .core { fill: #ffffff; stroke: #937027; stroke-width: 2; }
 .external { fill: #f2f2f2; stroke: #77736b; stroke-width: 1.5; }
 .new { fill: #e8f0e8; stroke: #336633; stroke-width: 2; }
+.open { fill: #ffffff; stroke: #336633; stroke-width: 2; stroke-dasharray: 6 4; }
 .key { fill: #e8f3ff; stroke: #42759b; stroke-width: 2; }
 .axi { fill: none; stroke: #103525; stroke-width: 2.5; marker-start: url(#as); marker-end: url(#ae); }
 .axin { fill: none; stroke: #336633; stroke-width: 2.5; stroke-dasharray: 8 5; marker-start: url(#ns); marker-end: url(#ne); }
@@ -43,21 +44,21 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 <text class="b" x="32" y="428" text-anchor="start">Key Manager</text>
 <rect class="new" x="36" y="252" width="168" height="66" rx="6"/>
 <text class="bs" x="120" y="272.5" text-anchor="middle">Ownership bit</text>
-<text class="s" x="120" y="290" text-anchor="middle">cold reset: SEP;</text>
-<text class="s" x="120" y="307" text-anchor="middle">changed by the KM only</text>
+<text class="s" x="120" y="290" text-anchor="middle">cold reset: SEP; changed</text>
+<text class="s" x="120" y="307" text-anchor="middle">by the KM ROM only</text>
 <rect class="core" x="36" y="336" width="168" height="60" rx="6"/>
 <text class="bs" x="120" y="370.5" text-anchor="middle">KM CPU</text>
 <rect class="fabric" x="330" y="30" width="300" height="440" rx="6"/>
 <text class="bs" x="342" y="458" text-anchor="start">Crypto interconnect</text>
-<rect class="new" x="360" y="60" width="240" height="216" rx="6"/>
-<text class="bs" x="480" y="113" text-anchor="middle">Ownership switch</text>
-<text class="s" x="480" y="130.5" text-anchor="middle">SEP owns:</text>
-<text class="s" x="480" y="147.5" text-anchor="middle">host path open,</text>
-<text class="s" x="480" y="164.5" text-anchor="middle">front door closed</text>
-<text class="s" x="480" y="181.5" text-anchor="middle">KM owns:</text>
-<text class="s" x="480" y="198.5" text-anchor="middle">front door open,</text>
-<text class="s" x="480" y="215.5" text-anchor="middle">host path closed,</text>
-<text class="s" x="480" y="232.5" text-anchor="middle">SEP reset request held off</text>
+<rect class="new" x="360" y="60" width="240" height="196" rx="6"/>
+<text class="bs" x="480" y="103" text-anchor="middle">Ownership switch</text>
+<text class="s" x="480" y="120.5" text-anchor="middle">SEP owns:</text>
+<text class="s" x="480" y="137.5" text-anchor="middle">host path open,</text>
+<text class="s" x="480" y="154.5" text-anchor="middle">front door closed</text>
+<text class="s" x="480" y="171.5" text-anchor="middle">KM owns:</text>
+<text class="s" x="480" y="188.5" text-anchor="middle">front door open,</text>
+<text class="s" x="480" y="205.5" text-anchor="middle">host path closed,</text>
+<text class="s" x="480" y="222.5" text-anchor="middle">SEP reset request held off</text>
 <rect class="core" x="360" y="346" width="240" height="56" rx="6"/>
 <text class="bs" x="480" y="370" text-anchor="middle">Key port isolation</text>
 <text class="s" x="480" y="387.5" text-anchor="middle">as today</text>
@@ -74,9 +75,13 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 <text class="s" x="275" y="90" text-anchor="middle">SEP host path</text>
 <path class="sigo" d="M220,181 L356,181"/>
 <text class="s" x="275" y="173" text-anchor="middle">reset request</text>
-<path class="sign" d="M204,285 L282,285 L282,222 L356,222"/>
-<text class="s" x="318" y="214" text-anchor="middle">owner</text>
-<path class="axin" d="M208,352 L300,352 L300,250 L356,250"/>
+<path class="sign" d="M204,285 L282,285 L282,212 L356,212"/>
+<text class="s" x="318" y="204" text-anchor="middle">owner</text>
+<rect class="open" x="360" y="284" width="240" height="44" rx="6"/>
+<text class="bs" x="480" y="303" text-anchor="middle">Front-door isolation</text>
+<text class="s" x="480" y="320" text-anchor="middle">open point</text>
+<path class="axin" d="M208,352 L300,352 L300,306 L356,306"/>
+<path class="axin" d="M480,280 L480,260"/>
 <text class="s" x="252" y="344" text-anchor="middle">front door</text>
 <path class="axi" d="M208,380 L356,380"/>
 <text class="s" x="270" y="398" text-anchor="middle">key port</text>
@@ -91,7 +96,7 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 <rect class="fabric" x="264.1" y="500" width="40" height="18" rx="4"/>
 <text class="s" x="312.1" y="514" text-anchor="start">Interconnect</text>
 <rect class="external" x="411.7" y="500" width="40" height="18" rx="4"/>
-<text class="s" x="459.7" y="514" text-anchor="start">Outside the Key Manager</text>
+<text class="s" x="459.7" y="514" text-anchor="start">Other SEP blocks</text>
 <path class="axi" d="M20,541 L56,541"/>
 <text class="s" x="70" y="546" text-anchor="start">Bus path today</text>
 <path class="axin" d="M188.8,541 L224.8,541"/>
@@ -100,4 +105,6 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 <text class="s" x="400.3" y="546" text-anchor="start">Signal today</text>
 <path class="sign" d="M499.8,541 L539.8,541"/>
 <text class="s" x="553.8" y="546" text-anchor="start">New signal</text>
+<rect class="open" x="650" y="532" width="40" height="18" rx="4"/>
+<text class="s" x="698" y="546" text-anchor="start">Open point</text>
 </svg>

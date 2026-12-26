@@ -13,8 +13,9 @@ ifdef::backend-html5[]
 :km-att-sep-rom-ref: xref:ocah-programmer-guide::index.adoc#sep-boot-rom[SEP Boot ROM appendix]
 :km-att-km-rom-ref: xref:ocah-programmer-guide::index.adoc#km-application-rom[Key Manager Application ROM appendix]
 :km-att-state-reset-ref: xref:ocah-programmer-guide::index.adoc#km-device-state-reset[A device-state change resets the KM]
-:km-att-slot-map-ref: xref:ocah-programmer-guide::index.adoc#km-kpv-slot-map[KPV slot map]
+:km-att-trng-ref: xref:sep:trng.adoc#sep-entropy-endpoint-routing[SEP entropy sink paths]
 :km-att-caps-ref: xref:ocah-programmer-guide::index.adoc#km-kdf-caps[CAPS bits]
+:km-att-kdf-lib-ref: xref:ocah-programmer-guide::index.adoc#km-firmware-kdf-library[Key Derivation Function Library]
 endif::backend-html5[]
 ifdef::backend-pdf[]
 :km-att-fuse-fields-ref: <<sep-fuse-fields-table>>
@@ -26,8 +27,9 @@ ifdef::backend-pdf[]
 :km-att-sep-rom-ref: https://tenstorrent.github.io/tt-oca-harness/ocah-programmer-guide/latest/index.html#sep-boot-rom[SEP Boot ROM appendix]
 :km-att-km-rom-ref: https://tenstorrent.github.io/tt-oca-harness/ocah-programmer-guide/latest/index.html#km-application-rom[Key Manager Application ROM appendix]
 :km-att-state-reset-ref: https://tenstorrent.github.io/tt-oca-harness/ocah-programmer-guide/latest/index.html#km-device-state-reset[A device-state change resets the KM]
-:km-att-slot-map-ref: https://tenstorrent.github.io/tt-oca-harness/ocah-programmer-guide/latest/index.html#km-kpv-slot-map[KPV slot map]
+:km-att-trng-ref: <<sep-entropy-endpoint-routing>>
 :km-att-caps-ref: https://tenstorrent.github.io/tt-oca-harness/ocah-programmer-guide/latest/index.html#km-kdf-caps[CAPS bits]
+:km-att-kdf-lib-ref: https://tenstorrent.github.io/tt-oca-harness/ocah-programmer-guide/latest/index.html#km-firmware-kdf-library[Key Derivation Function Library]
 endif::backend-pdf[]
 
 This chapter lists the hardware that the Key Manager needs so that the SEP can prove to a
@@ -35,15 +37,20 @@ remote verifier which firmware it booted and in which device state. It is a firs
 limited to the minimum hardware, and it is planned for a future release: none of it is
 implemented.
 
-NOTE: This chapter states requirements. It is not the architecture specification: it says
-what the hardware has to provide, not how the blocks are built. The architecture
-specification of this hardware is in preparation and will be added to this manual.
-
 The model is the layered Device Identifier Composition Engine (DICE) architecture of the
 Trusted Computing Group. Each boot stage measures the next stage before starting it. Each
 stage has a secret and a signing key that depend on every measurement up to that stage, and
 each key is certified by the key of the stage before it. The certificate profile and the
 protocol towards the verifier are firmware work and are not part of this chapter.
+
+This first version follows the DICE specifications of the Trusted Computing Group: the
+hardware requirements for a DICE (Family 2.0, Level 00, Revision 78) and the DICE Layering
+Architecture (Version 1.0, Revision 0.19). For the DICE key chain the hardware provides the
+attestation key vault and the DICE register.
+
+Attestation of the kind a Trusted Platform Module (TPM) gives, a signed report over PCRs, can
+be added in a later version. The hardware provides 32 PCRs for it now. What else it needs is
+not defined yet.
 
 A requirement carries a tag of the form `KM-ATT-<area>-<number>` and uses "shall". Text
 without a tag is informative. Firmware behavior is described only where it explains or sizes
@@ -56,17 +63,21 @@ the hardware; the Key Manager ROM and SEP boot ROM specifications define it.
 |===
 |Term |Meaning
 |Measurement |A 384-bit digest that describes a boot stage: its code and the settings that decide how it runs.
-|PCR |Platform Configuration Register. It accumulates measurements through the extend operation and cannot be written in any other way.
+|PCR |Platform Configuration Register. It accumulates measurements through the extend operation, which only the Key Manager ROM performs.
 |Extend |Replacing a PCR value with the SHA-384 digest of the old value followed by a measurement.
+|DICE register |A register of the PCR vault that holds the measurement of the current stage.
 |Device secret |`DEVICE_UID`, the fuse value at the start of the key chain.
 |Identity secret, identity key |The first secret of the chain and the signing key generated from it. The identity key identifies the part and does not change with the firmware.
 |Stage secret, stage key |The secret of one boot stage and the signing key generated from it.
 |Device state |The life-cycle state and the two demotion states.
 |Cold reset |The SEP cold reset, which resets the Key Manager cold domain.
-|SEP CPU reset |The watchdog reset of the SEP CPU. It restarts the CPU and clears its warm scratch registers; the rest of the SEP keeps its state.
+|Power-on reset |The reset at power-up of the part. A cold reset without a power cycle is not a power-on reset.
+|SEP CPU reset |The watchdog reset of the SEP CPU. It restarts the CPU, clears its warm scratch registers and sets the attestation-off bit; the rest of the SEP keeps its state.
+|Attestation-off bit |A bit of the SEP that turns attestation off until the next cold reset (<<km-att-off>>).
+|Promotion state |Set on a TEST_DEV part whose promotion strap was set at the cold reset. Debug access is then closed from the reset on (<<km-att-promotion>>).
 |KM restart |A warm reset of the Key Manager, requested by SEP software, by the KM itself or by a device-state change.
 |KM wipe |The wipe event of <<wipe-state>>.
-|ROM mode |The KM CPU executes its ROM, and `SRAM_EXEC_MODE.enable` is 0 (<<execute-permission-whitelist,Execute-Permission Whitelist>>).
+|ROM mode |The KM CPU executes the KM ROM, and `SRAM_EXEC_MODE.enable` is 0 (<<execute-permission-whitelist,Execute-Permission Whitelist>>).
 |SEP-side master |A bus master outside the Key Manager that reaches the crypto subsystem: the SEP CPU, its debug master, the secure DMA or the external inbound master.
 |===
 
@@ -77,38 +88,50 @@ the hardware; the Key Manager ROM and SEP boot ROM specifications define it.
 
 [[km-att-overview-figure]]
 .Key Manager additions for attestation
-image::km-attestation-overview.svg[alt="Key Manager with the parts that attestation adds: a PCR vault, a SHA-2 engine, an attestation key vault, a root key vault, a DEVICE_UID input, a device-state restart, and a front-door path with an ownership switch towards the crypto engines",width=100%,pdfwidth=100%]
+image::km-attestation-overview.svg[alt="Key Manager with the parts that attestation adds: on the KM-internal crossbar, the ownership bits, a PCR vault, a SHA-2 engine and an attestation key vault; a DEVICE_UID fuse that is delivered to the KMCSR registers; a device-state restart that drives the warm reset of the KM; an attestation-off bit of the SEP with its input to the Key Manager; and a front-door path from the crossbar to an ownership switch in the crypto interconnect, in front of the host registers of the crypto engines",width=100%,pdfwidth=100%]
 
-Green boxes and dashed lines are new. White boxes exist today, the cream box is
-interconnect, and grey boxes lie outside the Key Manager. The additions are:
+Green boxes and dashed lines are new. White boxes exist today, cream boxes are interconnect,
+and grey boxes are other blocks of the SEP. The additions are:
 
-. *PCR vault* (<<km-att-pcr-vault>>). 32 registers of 384 bits that hold measurements. A PCR
-  changes only through an extend that hardware computes, and it can be locked until the next
-  cold reset.
-. *SHA-2 engine* (<<km-att-sha>>). One hash engine inside the Key Manager. It computes the
-  extend, and the ROM uses it for its key derivations.
-. *Attestation key vault* (<<km-att-akv>>). 8 slots next to the PCR vault for the secrets of
-  the key chain, reachable in ROM mode only.
-. *Root key vault* (<<km-att-rkv>>). 8 slots that take the hardware and software roots out of
-  the general key vault.
+. *PCR vault* (<<km-att-pcr-vault>>). 33 registers of 384 bits: 32 PCRs that hold the
+  measurement history, and the DICE register that holds the measurement of the current stage.
+  Only the KM ROM can write them, and only a cold reset clears them.
+. *SHA-2 engine* (<<km-att-sha>>). One hash engine inside the Key Manager. The KM ROM uses it
+  for the extend and for its key derivations.
+. *Attestation key vault* (<<km-att-akv>>). At least 8 slots next to the PCR vault for the
+  secrets of the key chain, reachable in ROM mode only.
 . *Engine ownership* (<<km-att-engines>>). A path from the KM to the host registers of each
   crypto engine and an ownership bit per engine. While the KM owns an engine, the SEP can
   neither reach nor reset it.
 . *Identity fuse* (<<km-att-device-uid>>). `DEVICE_UID`, a secret fuse value per chiplet that
-  is delivered to the Key Manager only. The key chain starts from it.
+  is delivered to the Key Manager only. The key chain starts from it. After debug access has
+  been open, the Key Manager receives zero in its place.
 . *Device-state restart* (<<km-att-device-state>>). A change of the life-cycle or demotion
   state restarts the KM.
+. *Attestation-off bit* (<<km-att-off>>). A bit of the SEP that SEP software can set and that
+  a SEP CPU reset sets. While it is set, the Key Manager gives no attestation key.
+. *Promotion* (<<km-att-promotion>>). A strap of the SEP that closes debug access on a TEST_DEV
+  part from the reset on, so that its identity key can be certified there. The figure does not
+  show it.
 
 The requirements leave out, on purpose:
 
 * *A PCR clear.* PCRs clear only on a cold reset, so a boot is measured once per cold reset
   (<<km-att-reset-wipe>>).
-* *A boot-stage register and a reset input from the SEP CPU.* The PCR lock bits tell which
-  stages have finished.
-* *A hardware digest of a ROM.* The hash of the SEP boot ROM reaches the Key Manager through
-  a PCR (<<km-att-key-chain>>). Hardware digests are a future option
-  (<<km-att-future-options>>).
-* *A PCR-change interrupt.* Only the KM CPU can start an extend.
+* *A boot-stage register and a reset input from the SEP CPU.* The chain moves on with each
+  request for the next stage, and the KM ROM keeps its position with the secret. A SEP CPU
+  reset resets nothing in the Key Manager; it reaches the Key Manager only as the
+  attestation-off bit (<<km-att-off>>).
+* *A measurement of the SEP boot ROM.* It needs a read path from the Key Manager into the SEP
+  boot ROM. The SEP boot ROM is not measured in this version (<<km-att-key-chain>>); measuring
+  it is a future option (<<km-att-future-options>>).
+* *A hardware extend and PCR lock bits.* The KM ROM computes the extend, and a PCR needs no
+  lock (<<km-att-pcr-vault>>).
+* *A PCR-change interrupt.* Only the KM ROM performs an extend.
+* *A version check in the Key Manager.* Refusing old firmware is the task of secure boot: each
+  stage checks the security version of the next one against the fuses before it starts it. The
+  measurement of a stage can include its security version (DICE Layering Architecture, Version
+  1.0, Revision 0.19, 5.5), so that a certificate shows it.
 
 [[km-att-key-chain]]
 == Key Chain
@@ -118,145 +141,174 @@ derivation. SEP software receives public values only.
 
 [[km-att-key-chain-figure]]
 .Attestation key chain
-image::km-attestation-key-chain.svg[alt="Attestation key chain: DEVICE_UID and the ROM-identity PCR derive the identity secret; each later secret is derived from the secret before it, the PCR of its boot stage, and the life-cycle and demotion state; each secret yields a signing key, and each key signs the certificate of the next",width=100%,pdfwidth=100%]
+image::km-attestation-key-chain.svg[alt="Attestation key chain: the identity secret is derived from DEVICE_UID; the secret of each later stage is derived from the secret before it, the measurement of that stage, which the stage before it sends with its next-stage request, and the life-cycle and demotion state; each secret yields a signing key; a certificate authority certifies the identity key when the part is provisioned, and each key signs the certificate of the next",width=100%,pdfwidth=100%]
 
 The chain starts from `DEVICE_UID` and has one link per boot stage:
 
-* The identity secret is derived from `DEVICE_UID` and the ROM-identity PCR, which holds the
-  hash of the SEP boot ROM.
-* The secret of a stage is derived from the secret before it, the current PCR of that stage,
-  and the device state that the KM samples from its hardwired inputs.
+* The identity secret is derived from `DEVICE_UID` alone.
+* The secret of a stage is derived from the secret before it, the measurement of that stage,
+  and the device state that the KM samples from its hardwired inputs. The stage before it
+  sends the measurement with its request, before it starts the stage.
 * The signing key of a stage is generated from its secret. Its certificate is signed with the
-  key before it, and it carries the PCR value and the device state as the KM read them. How
+  key before it, and it carries the measurement and the device state as the KM read them. How
   the identity key is certified when the part is provisioned is outside this chapter.
 
-With `KDF` standing for the key derivation function of the ROM:
+`KDF` stands for the key derivation function of the KM ROM in its SHA-384 form: the
+counter-mode construction of NIST SP 800-108 with HMAC-SHA-384. The secrets and the
+measurements of the chain are 384 bits wide, so one hash serves the extend and the
+derivation.
 
 ----
-identity secret = KDF(DEVICE_UID, ROM-identity PCR)
-stage secret    = KDF(previous secret, current PCR of the stage, life cycle, demotion)
+identity secret = KDF(DEVICE_UID)
+stage secret    = KDF(previous secret, measurement of the stage, life cycle, demotion)
 ----
 
 Three properties follow:
 
 * A change in anything a stage measures changes the key of that stage and of every later
   stage.
-* A stage cannot use the key of an earlier stage: the ROM keeps only the secret of the
+* A stage cannot use the key of an earlier stage: the KM ROM keeps only the secret of the
   current stage and signs only with its key.
-* A change of the device state changes every stage key, because the KM restarts and derives
-  the chain again under the new state (<<km-att-device-state>>).
+* A change of the device state changes the key of the current stage and of every later
+  stage. The KM restarts, and the KM ROM derives a new secret from the current secret and the
+  new state (<<km-att-device-state>>, <<km-att-firmware-use>>).
 
 The boot firmware chooses what a stage measures. In DICE terms the inputs are the code of
 the next stage, its configuration, the authority that signed it and the mode the part is in.
+
+The chain has no owner. It starts from `DEVICE_UID`, which belongs to the part and to none of
+the chiplet, SiP and system owners, so one chain serves all of them. An owner that wants its
+own root of trust can issue its own certificate for a key of the chain.
+
+Neither ROM is measured in this version. The KM ROM and the SEP boot ROM are the immutable code
+that builds the chain. The DICE hardware requirements ask for a measurement of the first
+mutable code, which is BL1 here, and treat the engine before it as inherently trusted (TCG
+DICE hardware requirements, Revision 78, sections 1 and 6.4). A measurement of the SEP boot ROM
+by the Key Manager would also need a read path from the Key Manager into the SEP boot ROM,
+which only the SEP CPU reaches today. PCR0 holds the hash that BL0 reports about itself
+(SEP-ROM-ATT-060). It names the version of the SEP boot ROM and is not an independent
+measurement. Measuring the SEP boot ROM is a future option (<<km-att-future-options>>).
 
 <<km-att-pcr-map-table>> gives the intended use of the PCRs. The hardware treats all PCRs
 alike; the map is a firmware convention.
 
 [[km-att-pcr-map-table]]
-[cols="<27%,<31%,<18%,<24%",options="header"]
+[cols="<22%,<48%,<30%",options="header"]
 .Intended PCR use
 |===
-|PCR |Holds |Extended by |Locked by
-|ROM-identity PCR, one of PCR6 to PCR30 |Hash of the SEP boot ROM |BL0, as its first extend |BL0, right after the extend
-|PCR0 (current), PCR1 (journey) |Boot state and BL1 measurement |BL0 |BL0, before it starts BL1
-|PCR2 (current), PCR3 (journey) |BL2 measurement |BL1 |BL1, before it starts BL2
-|PCR4 (current), PCR5 (journey) |Measurement of BL3 or of the runtime |BL2 |BL2, before it starts that stage
-|PCR6 to PCR30 |Free for runtime measurements | |
-|PCR31 |Measurements stashed for a later stage | |
+|PCR |Holds |Extended by
+|PCR0 |Identity of the SEP boot ROM: its hash, as BL0 reports it |BL0, as its first extend
+|PCR1 |Boot state and BL1 measurement |BL0
+|PCR2 |BL2 measurement |BL1
+|PCR3 |Measurement of BL3 or of the runtime |BL2
+|PCR4 to PCR30 |Free for runtime measurements |
+|PCR31 |Measurements stashed for a later stage |
 |===
 
-Only a current PCR feeds a key. A journey PCR is evidence: it is meant to keep the history of
-every boot since the last cold reset. Because a PCR clears only on a cold reset and is locked
-after its first measurement, a journey PCR receives the same extends as its current PCR. The
-pairs stay in the map so that measuring again without a cold reset can be added later without
-a new map (<<km-att-future-options>>).
+PCR0 and PCR1 are the indices that SEP-ROM-ATT-050 intends for the two measurements of BL0.
+No PCR feeds a key. The PCRs hold the measurement history since the last cold reset. The key
+chain takes the measurement of a stage from the request, and the DICE register keeps the
+latest one (KM-ATT-PCR-010).
 
 [[km-att-pcr-vault]]
 == PCR Vault
 
-<<km-att-pcr-extend-figure>> shows the PCR vault and the path of an extend.
-
-[[km-att-pcr-extend-figure]]
-.PCR extend path
-image::km-attestation-pcr-extend.svg[alt="PCR extend path: the KM CPU writes a measurement and requests an extend; hardware feeds the old PCR value and the measurement to the SHA-2 engine and writes the digest back into the PCR bank; a set lock bit blocks the extend",width=100%,pdfwidth=100%]
-
-[[req-KM-ATT-PCR-010]]*[KM-ATT-PCR-010]* The Key Manager shall contain a PCR vault of 32
-PCRs, PCR0 to PCR31, each 384 bits wide.
+[[req-KM-ATT-PCR-010]]*[KM-ATT-PCR-010]* The Key Manager shall contain a PCR vault of 33
+registers, each 384 bits wide: PCR0 to PCR31 and the DICE register.
 
 [[req-KM-ATT-PCR-020]]*[KM-ATT-PCR-020]* The PCR vault shall be reachable only from the KM
 CPU, through the KM-internal crossbar. No SEP-side master shall have a bus path to it.
 
-[[req-KM-ATT-PCR-030]]*[KM-ATT-PCR-030]* A PCR value shall change in two ways only. A cold
-reset sets it to zero. An extend replaces it with `SHA-384(value || measurement)`, where
-`value` is the PCR value before the extend, `measurement` is a 384-bit value written by the
-KM CPU, and `||` is concatenation. No register write shall load or clear a PCR value.
+[[req-KM-ATT-PCR-030]]*[KM-ATT-PCR-030]* A register of the PCR vault shall change in two
+ways only. A cold reset sets it to zero. In ROM mode a write by the KM CPU replaces its
+value. Outside ROM mode a write shall have no effect.
 
-[[req-KM-ATT-PCR-040]]*[KM-ATT-PCR-040]* An extend shall be atomic. After it the PCR holds
+[[req-KM-ATT-PCR-040]]*[KM-ATT-PCR-040]* A write shall be atomic. After it the register holds
 either the value it had before or the complete new value, also when a KM restart or a KM wipe
-occurs during the extend.
+occurs during the write.
 
-[[req-KM-ATT-PCR-050]]*[KM-ATT-PCR-050]* Each PCR shall have a lock bit that the KM CPU can
-set and that only a cold reset clears. While the lock bit is set, an extend of that PCR shall
-leave the value unchanged and report an error to the KM CPU.
+[[req-KM-ATT-PCR-060]]*[KM-ATT-PCR-060]* The KM CPU shall be able to read every register of
+the PCR vault at any time.
 
-[[req-KM-ATT-PCR-060]]*[KM-ATT-PCR-060]* The KM CPU shall be able to read every PCR value
-and every lock bit at any time.
+The KM ROM computes an extend as `SHA-384(value || measurement)`, where `value` is the PCR
+value before the extend, `measurement` is 384 bits wide and `||` is concatenation, and writes
+the result into the PCR. It writes the measurement of a stage into the DICE register when it
+derives the secret of that stage. Mutable KM firmware cannot write a register, so SEP software
+cannot load code that rewrites a measurement. While the Key Manager runs mutable firmware, no
+PCR can be extended.
 
-The lock is what lets a verifier trust a measurement: once the measuring stage has locked a
-PCR, no later stage can add to it. SEP software can restart or wipe the KM whenever it likes,
-so neither event may clear a value or a lock (<<km-att-reset-wipe>>). Otherwise runtime code
-could empty a PCR and then measure a clean boot into it.
+A PCR has no lock bit, and none is needed. Three rules keep a measurement in place. An extend
+only adds: the new value depends on the old value and on the measurement, so software that runs
+later can neither remove a measurement nor bring the PCR to the value of a different boot. Only
+the KM ROM writes a PCR (KM-ATT-PCR-030), so no other software can load a value of its
+choosing. And no software can clear a PCR: only a cold reset does, and it also restarts the SEP
+CPU in the SEP boot ROM (<<km-att-reset-wipe>>). SEP software can restart or wipe the KM
+whenever it likes, so neither event may clear a value.
 
-PCR values are public. The vault therefore has no read protection, and it does not depend on
-whether the KM runs its ROM or mutable firmware. How a measurement shorter than 384 bits is
+What later software can do is extend a PCR further. The PCR then no longer has the expected
+value and the verifier rejects the report, which software can cause in any case. A TPM has
+no such lock either. The lock bit of Caliptra protects a PCR against a software clear, which
+this vault does not have.
+
+PCR values are public. The vault therefore has no read protection: the KM CPU can read it in
+ROM mode and while it runs mutable firmware. How a measurement shorter than 384 bits is
 brought to that width is a firmware rule.
+
+SEP software has no bus path to the vault (KM-ATT-PCR-020). It reads a PCR value or the DICE
+register through a request to the Key Manager, which the KM ROM or mutable KM firmware can
+serve. A value read in this way is for the use of SEP software itself. A value for a remote
+verifier has to be signed by the Key Manager.
 
 [[km-att-sha]]
 == SHA-2 Engine
 
 [[req-KM-ATT-SHA-010]]*[KM-ATT-SHA-010]* The Key Manager shall contain one SHA-2 engine that
-supports SHA-256 and SHA-384. It shall be reachable only from the KM CPU and from the PCR
-vault.
-
-[[req-KM-ATT-SHA-020]]*[KM-ATT-SHA-020]* For an extend, hardware shall initialize the engine,
-feed it the PCR value from the vault followed by the measurement, and write the digest into
-the PCR. No register shall let the KM CPU supply the old value, the initial hash state or the
-digest of an extend, and a hash that the CPU has started shall not be continued as an extend.
+supports SHA-256 and SHA-384. It shall be reachable only from the KM CPU.
 
 [[req-KM-ATT-SHA-030]]*[KM-ATT-SHA-030]* The KM CPU shall be able to hash a message of any
 length with either algorithm through a register interface of the engine.
 
-Because hardware computes the extend, no software can write a PCR value of its choosing, and
-that includes the KM ROM. The message of an extend is 768 bits long and fits one SHA-384
-block.
+The KM ROM computes the extend on this engine. The message of an extend is 768 bits long and
+fits one SHA-384 block.
 
-The register interface lets the ROM build its HMAC and its key derivation function on this
-engine in place of the software SHA-256 it has today. The HMAC engine of the SEP is not used
-for either purpose, because SEP software controls it.
+All hashing that the Key Manager does for itself runs on this engine: the extend, the HMAC of
+its key derivation functions in place of the software SHA-256 it has today, and the digest of
+a statement before it is signed. The KM does not use the HMAC engine of the SEP for this, even
+though it can own that engine (<<km-att-engines>>). The KM hashes at every start, including a
+restart that hardware produces, and SEP software may be in the middle of a hash on its engine
+then.
 
 [[km-att-akv]]
 == Attestation Key Vault
 
 [[req-KM-ATT-AKV-010]]*[KM-ATT-AKV-010]* The Key Manager shall contain an attestation key
-vault that is separate from the KPV and has its own address window, reachable only from the
-KM CPU. The number of slots shall be an RTL parameter with a minimum and a default of 8. The
-address window and every field that has one bit per slot shall be sized for 16 slots.
+vault that is separate from the KPV and reachable only from the KM CPU. It shall have at
+least 8 slots.
 
 [[req-KM-ATT-AKV-020]]*[KM-ATT-AKV-020]* Each slot shall hold 512 bits of key data and shall
-have the per-slot controls of a KPV slot (`lock_write`, `lock_use`, `erase` and `seal`) with
-the same behavior (<<key-and-policy-vault-kpv>>). Stored key data shall be protected as it is
-in the KPV (<<kpv-scrambling>>).
+behave towards the KM CPU as a slot of the KPV does (<<key-and-policy-vault-kpv>>). Stored key
+data shall be protected as it is in the KPV (<<kpv-scrambling>>). The vault shall share no key
+data and no control with the KPV.
 
 [[req-KM-ATT-AKV-030]]*[KM-ATT-AKV-030]* The attestation key vault shall be accessible in ROM
 mode only. From the moment `SRAM_EXEC_MODE.enable` is set until a KM restart or a cold reset
 clears it, every access shall be answered with an error: a read shall return zero and a write
 shall have no effect.
 
-The vault holds the secrets of the key chain and, if the ROM chooses to store them, the
+A slot of the KPV has controls of its own: a write lock, a use lock, an erase and a seal. A
+slot of the attestation key vault has the same controls (KM-ATT-AKV-020), and this chapter
+calls them the slot controls. No control of one vault acts on the other.
+
+The vault holds the secrets of the key chain and, if the KM ROM chooses to store them, the
 signing keys. Because it opens in ROM mode only, immutable code alone handles these secrets,
-and mutable KM firmware cannot attest. The ROM loads a key from this vault only into an
+and mutable KM firmware cannot attest. The KM ROM loads a key from this vault only into an
 engine that the KM owns (<<km-att-engines>>). A slot is wide enough for a 384-bit secret, an
 ECDSA P-384 private key or an ML-DSA seed.
+
+The KM ROM puts into the vault only what it derived itself for the chain. No command moves a
+key from the general key vault or from the host into it, so SEP software cannot choose the key
+that attests. The key-transfer model of the firmware specification, with `PRV_ATTEST` and the
+attestation-slot bitmap in the {km-att-caps-ref}, is not used for attestation.
 
 <<km-att-akv-sizing-table>> shows how many slots the chain uses. During a hand-off the
 entries of two stages exist at the same time.
@@ -273,30 +325,9 @@ entries of two stages exist at the same time.
 
 The first row is the expected use. An engine is wiped before it goes back to the SEP
 (<<km-att-engines>>), so a signing key is loaded again for every request and little is gained
-by storing it. Eight slots cover every row. Sixteen slots are what the key-transfer model of
-the firmware specification assumes (`PRV_ATTEST` and the attestation-slot bitmap in the
-{km-att-caps-ref}); whether that model stays next to this chain decides the final number
-(<<km-att-open-points>>).
-
-[[km-att-rkv]]
-== Root Key Vault
-
-[[req-KM-ATT-RKV-010]]*[KM-ATT-RKV-010]* The Key Manager shall contain a root key vault of 8
-slots that is separate from the KPV and has its own address window, reachable only from the
-KM CPU.
-
-[[req-KM-ATT-RKV-020]]*[KM-ATT-RKV-020]* Each slot shall have the format, the per-slot
-controls and the storage protection of a KPV slot.
-
-In the root design of <<root-keys-and-hierarchy>> the roots occupy KPV slots that a firmware
-constant selects ({km-att-slot-map-ref}), and nothing in hardware tells a root slot from a key
-slot. With a vault of its own, a command that takes a KPV slot number cannot reach a root.
-
-The vault takes the six hardware and software roots, one `HW_ROOT` and one `SW_ROOT` for
-each owner, and has two slots to spare. The three identity roots stay in the KPV. The root
-key vault is not limited to ROM mode, because the software roots stay available to mutable
-firmware. The `lock_use` and `seal` controls protect the hardware roots at the handover to
-mutable firmware, as the root design specifies.
+by storing it. Eight slots cover every row. The keys of a TPM-style report are not designed
+yet and can need more slots (<<km-att-open-points>>). The design of the vault should
+therefore leave room to grow to sixteen slots.
 
 [[km-att-engines]]
 == Crypto Engine Ownership
@@ -306,11 +337,24 @@ registers of an engine and nothing else; SEP software drives the engine. SEP sof
 drives an engine holding an attestation key could sign a statement of its own with that key,
 and on OTBN it could load a program that copies the key shares out. The KM therefore has to
 drive the engine itself and keep the SEP out while it does.
-<<km-att-engine-ownership-figure>> shows the arrangement for one engine.
+<<km-att-engine-ownership-figure>> shows the arrangement for one engine. The isolation stage
+on the front-door path is drawn dashed, because it is an open point (<<km-att-open-points>>).
 
 [[km-att-engine-ownership-figure]]
 .Crypto engine ownership
-image::km-attestation-engine-ownership.svg[alt="Crypto engine ownership: an ownership switch in the crypto interconnect opens either the SEP host path or the Key Manager front-door path to the host registers of an engine, selected by an ownership bit that only the Key Manager changes; the key port is unchanged",width=100%,pdfwidth=100%]
+image::km-attestation-engine-ownership.svg[alt="Crypto engine ownership: an ownership switch in the crypto interconnect opens either the SEP host path or the Key Manager front-door path to the host registers of an engine, selected by an ownership bit that only the KM ROM changes; while the KM owns the engine, the reset request of the SEP is held off; an isolation stage on the front-door path is drawn dashed as an open point; the key port is unchanged",width=100%,pdfwidth=100%]
+
+The hardware of this section is not limited to attestation. It lets the Key Manager run an
+operation on an engine itself, with a key that SEP software can then neither use for a
+purpose of its own nor copy. All five engines that have a key port get it, because hardware
+cannot be added later. Two uses exist:
+
+* *Attestation key chain.* The KM ROM signs on OTBN (ECDSA) and on Adams Bridge (ML-DSA). This
+  is the use that this chapter requires.
+* *Keys of the general key vault.* Today SEP software also loads the OTBN program when a
+  `PRV_OTBN` key or an identity key of `CMD_INVOKE_ID_KEY` is in the engine, so that program
+  can read the key shares. The KM ROM can run such an operation on an OTBN that it owns. No use
+  is defined yet for HMAC, AES and KMAC.
 
 [[req-KM-ATT-ENG-010]]*[KM-ATT-ENG-010]* For each of OTBN, Adams Bridge, HMAC, AES and KMAC,
 the KM CPU shall have a bus path to the host register interface of the engine, which for
@@ -330,9 +374,8 @@ This holds for every SEP-side master.
 [[req-KM-ATT-ENG-040]]*[KM-ATT-ENG-040]* While the KM owns an engine, a software reset
 request of the SEP for that engine (`SW_RESET_N`) shall not reset the engine.
 
-[[req-KM-ATT-ENG-050]]*[KM-ATT-ENG-050]* The ownership bits shall be in the cold reset domain
-of the Key Manager. A KM restart, a KM wipe and a halted KM CPU shall not return an engine
-to the SEP.
+[[req-KM-ATT-ENG-050]]*[KM-ATT-ENG-050]* A KM restart, a KM wipe and a halted KM CPU shall
+not change an ownership bit and shall not return an engine to the SEP.
 
 [[req-KM-ATT-ENG-060]]*[KM-ATT-ENG-060]* A change of owner shall not break the bus protocol
 on either path. A transaction in flight on the path that closes shall complete or be
@@ -341,14 +384,27 @@ answered with an error before the other path opens.
 [[req-KM-ATT-ENG-070]]*[KM-ATT-ENG-070]* Every scrambling-key request of OTBN shall be
 answered with a fresh, unpredictable key and nonce.
 
-[[req-KM-ATT-ROM-010]]*[KM-ATT-ROM-010]* The KM ROM shall be large enough for the attestation
-firmware and for every program that the KM runs on an engine it owns. The 16 KiB window
-reserved above the ROM (`0x0000_4000`–`0x0000_7FFF`) shall stay available for this growth.
+[[req-KM-ATT-ENG-080]]*[KM-ATT-ENG-080]* The ownership bits and the front-door paths shall be
+usable in ROM mode only. From the moment `SRAM_EXEC_MODE.enable` is set until a KM restart or
+a cold reset clears it, a write to an ownership bit shall have no effect, and an access on a
+front-door path shall be answered with an error and shall have no effect on the engine.
+
+[[req-KM-ATT-ROM-010]]*[KM-ATT-ROM-010]* The address space directly above the KM ROM shall
+stay reserved, so that the KM ROM can grow to twice its size of today. No other block shall
+be placed in it.
 
 The SEP owns every engine after a cold reset, so the SEP boot ROM can use OTBN for secure
-boot as it does today and does not depend on the Key Manager. The KM takes an engine only
-while it serves a request and returns it afterwards. The SEP cannot take an engine back; it
-gets the engine when the KM returns it.
+boot as it does today and does not depend on the Key Manager. The KM takes an engine in two
+cases only: while it serves a request, and at its start after a change of the device state,
+when it signs the certificate of the new key and no request is pending
+(<<km-att-firmware-use>>). In both cases it returns the engine when the operation is done. The
+SEP cannot take an engine back; it gets the engine when the KM returns it.
+
+Only the KM ROM takes an engine. SEP software loads mutable KM firmware, and the KM ROM checks
+it with a CRC only. That firmware keeps running across a SEP CPU reset (KM-ATT-RST-040). With
+ownership it could take OTBN from the SEP boot ROM while the SEP boot ROM verifies a signature,
+and it could read what SEP software left in an engine. It has no attestation key to sign with
+in any case (KM-ATT-AKV-030).
 
 The KM wipes an engine before it uses it and before it returns it, with the wipe functions
 the engine has. OTBN wipes a memory by replacing its scrambling key. The integration answers
@@ -356,14 +412,26 @@ every key request of OTBN with the same fixed key and nonce today, so the key af
 the key before it, and the wipe cannot be relied on to remove the contents. KM-ATT-ENG-070
 makes the wipe effective.
 
+The lock-out of the SEP covers the registers and memories of an engine. It does not cover
+the random numbers that the engine draws. They come from the random-number path of the SEP,
+and SEP software sets that path up: it selects the source of each stream until the selection
+is locked, and it reaches the control registers of the internal source and of the external
+generator ({km-att-trng-ref}). The Key Manager therefore takes from that path no value whose
+prediction would reveal a key. For a signature the KM ROM derives that value itself
+(<<km-att-firmware-use>>). The blinding values that an engine draws and the masks of the key
+shares still come from that path. They protect against physical measurement, and SEP software
+learns no key by predicting them, because it can read neither the key registers nor an engine
+that the KM owns.
+
 Because the ownership bits survive a KM restart, an engine that the KM held when it restarted
-or halted stays closed to the SEP. The ROM wipes and returns it at its next start
+or halted stays closed to the SEP. The KM ROM wipes and returns it at its next start
 (<<km-att-firmware-use>>).
 
 OTBN lets the program it runs read the key shares, so the KM may load only a program that it
-carries in its ROM or that it checks against a digest in its ROM. The ROM is 16 KiB today,
-and the tree has no OTBN program for ECDSA yet. The ROM size can be fixed once the
-attestation firmware has been sized.
+carries in the KM ROM or that it checks against a digest in the KM ROM. The KM ROM therefore
+has to hold the attestation firmware and every program that the KM runs on an engine it owns.
+It is 16 KiB today, and the tree has no OTBN program for ECDSA yet. The size of the KM ROM can
+be fixed once the attestation firmware has been sized (<<km-att-open-points>>).
 
 [[km-att-device-uid]]
 == Identity Fuse
@@ -377,17 +445,24 @@ attestation firmware has been sized.
 and while `secure_tm` is 1 the value driven to downstream logic shall be zero.
 
 [[req-KM-ATT-UID-030]]*[KM-ATT-UID-030]* The sensed `DEVICE_UID` shall be delivered to the
-Key Manager as a hardwired, dual-rail encoded member of the fuse bundle (<<otp>>), and to no
-other block. The Key Manager shall treat it as it treats the other secret fields: a local
-copy that clears on a cold reset and on a KM restart, readout words in KMCSR, the dual-rail
-integrity check and change detection.
+Key Manager as a hardwired member of the fuse bundle (<<otp>>), and to no other block. The Key
+Manager shall treat it as it treats the other secret fields of the fuse bundle: in its
+integrity check, in its readout by the KM CPU and at a cold reset and a KM restart.
 
 [[req-KM-ATT-UID-040]]*[KM-ATT-UID-040]* `OTP_READ_LOCK` and `OTP_READ_LOCK_COLD` shall each
 have a bit for `DEVICE_UID` with the behavior of the existing bits.
 
-NOTE: Using a separate `DEVICE_UID` instead of `CHIPLET_UID` as the device secret is a
-request of the security software team. The reason is not recorded yet and is still to be
-clarified (<<km-att-open-points>>). This chapter follows the request.
+[[req-KM-ATT-UID-050]]*[KM-ATT-UID-050]* From the first time that a bit of the two debug
+groups of the feature control output of the life-cycle controller is set, the value of
+`DEVICE_UID` that is delivered to the Key Manager shall be zero until the next power-on reset.
+
+The device secret is a fuse value of its own, `DEVICE_UID`, and not `CHIPLET_UID`:
+
+* It is dedicated to attestation. `CHIPLET_UID` already feeds the root keys.
+* It is not the secret of an owner. `CHIPLET_UID` belongs to the chiplet creator, and the
+  attestation chain serves all three owners.
+* It can be locked for the rest of the power cycle. The KM ROM reads it once and sets its cold
+  read lock (<<km-att-firmware-use>>), while it needs `CHIPLET_UID` again at every KM start.
 
 Software and JTAG are kept away from the field by its two lock fuse bits, `LOCKS_SPARE[1:0]`,
 which are programmed when the part is provisioned. From the next fuse sensing on, the field
@@ -395,8 +470,50 @@ and its shadow can be neither read nor programmed through the fuse controller. T
 path to the Key Manager remains, because a read lock does not blank that path. The SEP boot
 ROM does not have to lock the field at every boot.
 
-The cold read lock is the switch that turns attestation off: once the bit is set, the ROM
-cannot read `DEVICE_UID` and so cannot derive the chain until the next cold reset.
+The KM ROM sets the cold read lock of the field right after it has derived the identity secret
+(<<km-att-firmware-use>>). The device secret is then out of reach until the next cold reset,
+and the chain continues from the secret in the attestation key vault.
+
+`DEVICE_UID` reads all zero while the field is blank. The value that reaches the Key Manager
+is also zero while the part is in secure test mode (KM-ATT-UID-020) and after debug access has
+been open (KM-ATT-UID-050). The KM ROM makes no check for this and derives the chain from zero
+as from any other value. The general Key Manager has no such check for the owner UIDs either.
+A chain from zero is the same on every part, so its identity key is a known value that
+identifies no part. The provisioning flow has to refuse to certify that key. A part with blank
+fuses is also in TEST_DEV, and every certificate of the chain says so.
+
+KM-ATT-UID-050 follows the rule that a read of the device secret has to be denied or give an
+unrelated value while debug access is enabled (TCG DICE hardware requirements, Revision 78,
+6.2; NOTE 6 allows a constant such as all zeros). The rule ends at a power-on reset and not at
+a cold reset, because registers of the debug and test port keep their contents across a cold
+reset. A part on which debug access opens in a running session keeps its real identity for
+that session, since the KM ROM read `DEVICE_UID` before. After its next cold reset it has the
+zero identity until a power-on reset.
+
+[[km-att-promotion]]
+== Promotion
+
+[[req-KM-ATT-PRO-010]]*[KM-ATT-PRO-010]* The SEP shall have a promotion strap input. Hardware
+shall sample it after each release of the cold reset, before fuse sensing completes, and
+shall hold the sample until the next cold reset. Neither software nor a debug path shall be
+able to change the sample.
+
+[[req-KM-ATT-PRO-020]]*[KM-ATT-PRO-020]* The promotion state shall be set while the sample is
+set, the life-cycle state is TEST_DEV and security disable is not in effect. While it is set,
+every bit of the two debug groups of the feature control output of the life-cycle controller
+shall be zero.
+
+[[req-KM-ATT-PRO-030]]*[KM-ATT-PRO-030]* SEP software shall be able to read the promotion
+state and shall not be able to change it.
+
+Promotion lets the identity key be certified on a part that is still in TEST_DEV. With the
+strap set, debug access is closed from the reset on, the Key Manager receives the real
+`DEVICE_UID`, and the part derives the identity key that it will have in PROD. A part is
+promoted from a power-on reset: once debug access has been open, the Key Manager receives zero
+until the next power-on reset (KM-ATT-UID-050). Promotion is not part of the device state: the
+stage secrets and certificates of a promoted part carry TEST_DEV.
+
+What the SEP boot ROM does on a promoted part is listed in <<km-att-firmware-use>>.
 
 [[km-att-device-state]]
 == Device-State Restart
@@ -406,34 +523,127 @@ demotion state at the hardwired inputs of the Key Manager shall restart the Key 
 through its warm reset path. Hardware shall produce the restart, and neither SEP software nor
 KM firmware shall be able to mask, delay or cancel it.
 
-A demotion opens debug access ({km-att-demotion-ref}), and a life-cycle transition changes
-what the part permits. Both change the security policy of the part, and a key derived before
-such a change must not be usable after it. The restart makes that hold without help from
-firmware: the ROM starts again and derives every key under the new state.
+[[req-KM-ATT-DST-020]]*[KM-ATT-DST-020]* A change of the device state shall produce the
+restart once. A cold reset shall not produce it. A change during a KM restart shall produce it
+when that restart ends.
+
+[[req-KM-ATT-DST-030]]*[KM-ATT-DST-030]* The Key Manager shall have a device-state restart
+flag. Hardware shall set it when it produces the restart of KM-ATT-DST-010. A KM restart shall
+not clear the flag. The KM CPU shall be able to clear it.
+
+*Why the Key Manager restarts.* A demotion opens debug access ({km-att-demotion-ref}), and a
+life-cycle transition changes what the part permits. Both change the security policy of the
+part, so no key is allowed to outlive the device state under which it was derived. The
+restart makes that hold without help from firmware. It is not specific to attestation: it
+serves every key of the Key Manager.
+
+*What the restart does.* The KM ROM starts again and samples the new device state. It treats
+its two key chains differently:
+
+* *General Key Manager.* The KM ROM derives the roots again from fuse material under the new
+  state ({km-att-state-reset-ref}).
+* *Attestation chain.* The KM ROM does not read `DEVICE_UID` again. The field is under its
+  cold read lock, and a read of the device secret has to be denied while debug access is
+  enabled (TCG DICE hardware requirements, Revision 78, 6.2). The KM ROM derives a new stage
+  secret from the secret it kept and the new device state, signs the certificate of the new
+  key with the key from before the change, and erases the old secret and key
+  (<<km-att-firmware-use>>).
+
+A boot with a demotion therefore has one certificate more than a boot without one. That
+certificate carries the measurement of the certificate before it and the new device state.
+The identity key does not change.
+
+*More than one change.* A boot can change the device state more than once, for example when
+both demotion registers are written one after the other. No change is missed:
+
+* A demotion write goes to the life-cycle controller and not to the Key Manager. The Key
+  Manager receives the demotion states as levels on its hardwired inputs, and a demotion
+  state stays set until a cold reset.
+* The KM ROM acts on these levels. At every start it compares the device state that it
+  stored with the current secret against the state it samples (<<km-att-firmware-use>>).
+* Hardware keeps a change that arrives during a KM restart and restarts the KM again when
+  that restart ends (KM-ATT-DST-020).
+
+<<km-att-second-change-table>> gives the three cases for a second change.
+
+[[km-att-second-change-table]]
+[cols="<34%,<48%,<18%",options="header"]
+.A second device-state change
+|===
+|The second change arrives |What happens |Certificates added
+|While the KM restarts for the first change
+|Hardware restarts the KM once more when that restart ends. The KM ROM samples both changes at one start and makes one step.
+|One
+|After the KM ROM has finished its step for the first change
+|Hardware restarts the KM, and the KM ROM makes a second step.
+|Two
+|While the KM ROM is in the middle of its step for the first change
+|Hardware restarts the KM at once. The KM ROM continues from the valid secret in the vault.
+|One or two
+|===
+
+In every case the last certificate carries the final device state.
 
 The firmware specification already relies on this restart for the roots
 ({km-att-state-reset-ref}). The hardware does not produce it yet: a change sets
-`OTP_CHANGE_STATUS` and raises the `OTP_CHANGE` interrupt, which the ROM serves with a change
-hook (<<otp>>), and nothing restarts the KM.
+`OTP_CHANGE_STATUS` and raises the `OTP_CHANGE` interrupt, which the KM ROM serves with a
+change hook (<<otp>>), and nothing restarts the KM.
 
-PCR values do not change at such a restart. A PCR records which firmware was loaded, and a
-state change loads no firmware.
+KM-ATT-DST-020 and KM-ATT-DST-030 apply to the Key Manager as a whole and not only to
+attestation. The KM ROM needs the flag because it treats this restart differently from an
+ordinary one: it clears `sram_fw_size` ({km-att-state-reset-ref}). `OTP_CHANGE_STATUS` cannot
+tell it, since the restart clears that register.
+
+The registers of the PCR vault do not change at such a restart. They record which firmware
+was loaded, and a state change loads no firmware.
+
+[[km-att-off]]
+== Attestation-Off Bit
+
+[[req-KM-ATT-OFF-010]]*[KM-ATT-OFF-010]* The SEP shall have an attestation-off bit. SEP
+software shall be able to read it and to set it, and a SEP CPU reset shall set it. Once set,
+the bit shall stay set until a cold reset. No SEP-side master, register or debug path shall
+clear it.
+
+[[req-KM-ATT-OFF-020]]*[KM-ATT-OFF-020]* The bit shall reach the Key Manager as a hardwired
+input. The input shall be protected against a fault as a demotion state is, and a value that
+is not valid shall count as set. The KM CPU shall be able to read the input and shall not be
+able to change it.
+
+[[req-KM-ATT-OFF-030]]*[KM-ATT-OFF-030]* While the input is set, the Key Manager shall treat
+`DEVICE_UID` as it does while the cold read lock of the field is set (KM-ATT-UID-040).
+
+[[req-KM-ATT-OFF-040]]*[KM-ATT-OFF-040]* While the input is set, the attestation key vault
+shall be closed as it is outside ROM mode (KM-ATT-AKV-030).
+
+The bit turns attestation off until the next cold reset, and it needs no answer from the Key
+Manager. While it is set, the KM ROM can neither read `DEVICE_UID` nor reach a secret of the
+chain, so the Key Manager gives no attestation key, whatever firmware it runs. The registers of
+the PCR vault stay as they are (KM-ATT-RST-010), and no certificate can report them.
+
+Two events set the bit:
+
+* SEP software sets it to turn attestation off for the rest of the power cycle.
+* A SEP CPU reset sets it, in hardware. <<km-att-reset-wipe>> gives the reason.
+
+The life-cycle controller is a suitable place for the bit. Its demotion registers can already
+only be set until a cold reset, keep their value across a SEP CPU reset and reach the Key
+Manager as hardwired inputs ({km-att-demotion-ref}).
 
 [[km-att-reset-wipe]]
 == Reset and Wipe Behavior
 
-[[req-KM-ATT-RST-010]]*[KM-ATT-RST-010]* PCR values and PCR lock bits shall be cleared by a
-cold reset and by nothing else. A SEP CPU reset, a KM restart and a KM wipe shall leave them
-unchanged.
+[[req-KM-ATT-RST-010]]*[KM-ATT-RST-010]* The registers of the PCR vault shall be cleared by
+a cold reset and by nothing else. A SEP CPU reset, a KM restart and a KM wipe shall leave
+them unchanged.
 
 [[req-KM-ATT-RST-020]]*[KM-ATT-RST-020]* A KM wipe shall zero the key data and the slot
-controls of the root key vault and of the attestation key vault, and shall clear the state of
-the SHA-2 engine and the key registers of the five engines, in addition to what it clears in
-the KPV.
+controls of the attestation key vault, and shall clear the state of the SHA-2 engine, in
+addition to what it clears in the KPV.
 
 [[req-KM-ATT-RST-030]]*[KM-ATT-RST-030]* A KM restart shall clear the state of the SHA-2
-engine and the slot controls of both new vaults. It shall treat their key data as it treats
-the key data of the KPV.
+engine and the slot controls of the attestation key vault. It shall treat the key data of
+that vault as it treats the key data of the KPV.
 
 [[req-KM-ATT-RST-040]]*[KM-ATT-RST-040]* A SEP CPU reset shall change no state of the Key
 Manager.
@@ -445,30 +655,58 @@ Manager.
 .Effect of resets and of a wipe on the attestation hardware
 |===
 |State |Cold reset |SEP CPU reset |KM restart |KM wipe
-|PCR values and lock bits |Cleared |Unchanged |Unchanged |Unchanged
-|Root and attestation key vault: key data |No reset value, as in the KPV |Unchanged |Kept, as in the KPV |Zeroed
-|Root and attestation key vault: slot controls |Cleared |Unchanged |Cleared |Cleared
+|PCR values and the DICE register |Cleared |Unchanged |Unchanged |Unchanged
+|Attestation key vault: key data |No reset value, as in the KPV |Unchanged |Kept, as in the KPV |Zeroed
+|Attestation key vault: slot controls |Cleared |Unchanged |Cleared |Cleared
 |SHA-2 engine state |Cleared |Unchanged |Cleared |Cleared
 |Engine ownership bits |Set to SEP |Unchanged |Unchanged |Unchanged
 |`OTP_READ_LOCK` bit of `DEVICE_UID` |Cleared |Unchanged |Cleared |Unchanged
 |`OTP_READ_LOCK_COLD` bit of `DEVICE_UID` |Cleared |Unchanged |Unchanged |Unchanged
+|Device-state restart flag |Cleared |Unchanged |Not cleared |Unchanged
+|Attestation-off bit, in the SEP |Cleared |Set |Unchanged |Unchanged
+|Promotion sample, in the SEP |Taken again |Unchanged |Unchanged |Unchanged
+|Zero rule for `DEVICE_UID` (KM-ATT-UID-050) |Not cleared; a power-on reset clears it |Unchanged |Unchanged |Unchanged
 |===
 
 A wipe erases keys and leaves measurements alone. Keys need confidentiality, and erasing
 them protects it. PCR values are public and need integrity, and erasing them would allow a
-false history to be measured in. A cold reset also restarts the SEP CPU in its boot ROM, so
+false history to be measured in. A cold reset also restarts the SEP CPU in the SEP boot ROM, so
 the PCRs are never cleared under software that keeps running.
 
-Since a SEP CPU reset does not clear the PCRs, a boot that follows it is not measured: the
-PCRs are locked and describe the boot before the reset. The SEP boot ROM has two paths after
-such a reset. When it resumes a registered warm-reset handler, the software that runs is the
-software that was measured, and attestation continues. When it runs its full boot flow, it
-may start a different image, so it turns attestation off until the next cold reset
-(<<km-att-firmware-use>>). This chapter assumes that the platform follows a watchdog timeout
-with a cold reset, so the second case is short-lived.
+After a KM wipe the part cannot attest until the next cold reset. The wipe erases the secrets
+of the chain, and `DEVICE_UID` stays under its cold read lock, so the KM ROM cannot derive
+them again. The lock stays set because the standard requires it: access to the device secret
+has to be disabled before the first mutable code runs, and has to stay disabled until the next
+reset (TCG DICE hardware requirements, Revision 78, 6.4). This chapter takes the cold reset as
+that reset, because mutable SEP software keeps running across a KM wipe and a KM restart. A
+wipe can also follow a demotion, and a read of the device secret has to be denied while debug
+access is enabled (6.2 of the same document).
+
+A KM wipe clears the key-port registers of every engine (<<wipe-state>>). It does not clear
+what an engine holds inside while it works, its memories and its working registers. This needs
+no further hardware, because an attestation key is in an engine only while the KM owns that
+engine. The engine stays closed to the SEP across a wipe and a halted KM CPU (KM-ATT-ENG-050),
+until the KM ROM has started again, wiped the engine and returned it
+(<<km-att-firmware-use>>). The KM ROM also shreds every key port at each start.
+
+A SEP CPU reset ends attestation until the next cold reset (KM-ATT-OFF-010). After it the SEP
+boot ROM either resumes a registered warm-reset handler or runs its full boot flow. Any mutable
+stage can register the handler, and the SEP boot ROM has only its address, so nothing can
+measure the code that runs. Hardware therefore turns attestation off at the reset, on both
+paths. The SEP boot ROM cannot do this itself: on its full boot flow it cannot tell a SEP CPU
+reset from a cold reset. This chapter assumes that the platform follows a watchdog timeout with
+a cold reset, so the time without attestation is short.
+
+A reset of the SEP CPU by its debug module does not set the bit. A part with debug access open
+at reset starts its chain from zero (KM-ATT-UID-050). Debug access that opens later comes with
+a change of the device state, which the stage secrets and the certificates carry.
+
+Security disable is outside this chapter. It opens all debug access without a change of the
+device state, but it exists on first silicon only and is removed in later revisions, so a part
+that has it is not a final secure product.
 
 `secure_tm` is latched once per cold reset ({km-att-secure-tm-ref}), and a cold reset clears
-the PCR vault. A PCR value or lock that scan shifting changed in secure test mode therefore
+the PCR vault. A register of the vault that scan shifting changed in secure test mode therefore
 cannot reach a session that holds the real `DEVICE_UID`.
 
 [[km-att-firmware-use]]
@@ -479,72 +717,192 @@ assume.
 
 === Key Manager ROM
 
-*At every start* the ROM does the following before it serves a request:
+*At its first start after a cold reset* the KM ROM derives the identity secret from
+`DEVICE_UID`, stores it in the attestation key vault and sets the `DEVICE_UID` bit of
+`OTP_READ_LOCK_COLD`. The device secret is read once in each power cycle. If the
+attestation-off bit is set, the KM ROM derives nothing.
+
+*At every start* the KM ROM does the following before it serves a request:
 
 . It wipes every engine that it finds owned by the KM and returns it to the SEP.
-. It erases the attestation key vault.
-. If `DEVICE_UID` is readable, it derives the chain again as far as the locked PCRs allow:
-  the identity secret, then one stage secret for each stage whose current PCR is locked, each
-  with the device state it samples at that moment. Only the last secret stays in the vault.
+. It keeps the attestation key vault as it is. The secret of the current stage and the
+  measurement in the DICE register survive a KM restart.
+. It compares the device state that it stored with the secret against the state it samples
+  now. If they differ, it derives a new secret from the current secret and the new state,
+  signs the certificate of the new key with the current key, and erases the current secret
+  and key. The certificate carries the measurement from the DICE register and the new state.
 
-The stage that is current is the one whose PCRs were locked last. When a stage locks its
-PCRs, the ROM derives the next secret, signs the next certificate and erases the secret
-before it. Rebuilding at every start treats attestation keys as the ROM treats all other
-keys, and it needs no recovery logic for a restart in the middle of a hand-off. An
-alternative that keeps the stage secret across a restart is an open point
-(<<km-att-open-points>>); the hardware is the same for both.
+*When SEP software asks for the next stage* and gives its measurement, the KM ROM derives the
+next secret, writes the measurement into the DICE register, signs the next certificate and
+erases the secret before it. It stores with each secret the device state under which it
+derived it. The identity key is certified when the part is provisioned and is never
+replaced.
 
-*Device state in certificates.* The ROM writes the life-cycle and demotion state it sampled
+*A KM restart in the middle of a step.* A device-state change restarts the KM at once,
+whatever the KM ROM is doing (KM-ATT-DST-010). The KM ROM therefore orders the steps of both
+operations, the step to a new device state and the step to the next stage, so that a restart
+in the middle leaves one valid secret in the vault, with the device state under which it was
+derived. At its next start the KM ROM continues from that secret.
+
+*Device state in certificates.* The KM ROM writes the life-cycle and demotion state it sampled
 into every certificate it signs. SEP software therefore cannot obtain a certificate that
 states a device state other than the real one.
 
 *Signing* with an engine follows these steps:
 
 . SEP software sends a request that needs a signature.
-. The ROM sets the ownership bit of the engine, which closes the SEP host path.
-. The ROM wipes the engine.
-. The ROM loads its own program where the engine runs one, and loads the key through the key
+. The KM ROM sets the ownership bit of the engine, which closes the SEP host path.
+. The KM ROM wipes the engine.
+. The KM ROM loads its own program where the engine runs one, and loads the key through the key
   port.
-. The ROM runs the operation and reads the result.
-. The ROM wipes the engine again, key registers included.
-. The ROM clears the ownership bit, which opens the SEP host path.
-. The ROM answers the SEP with public data only.
+. The KM ROM runs the operation and reads the result.
+. The KM ROM wipes the engine again, key registers included.
+. The KM ROM clears the ownership bit, which opens the SEP host path.
+. The KM ROM answers the SEP with public data only.
 
-*Turning attestation off.* The ROM sets the `DEVICE_UID` bit of `OTP_READ_LOCK_COLD` and
-erases the attestation key vault. No key of the chain exists or can be derived until the next
-cold reset.
+*Random numbers in a signature.* An ECDSA signature needs a secret number for every
+signature, and whoever knows that number can compute the signing key from the signature. The
+standard asks that the number is protected like the key (FIPS 186-5, 6.3). A signing program
+that draws the number at random takes it from the random input of the engine, which SEP
+software can influence (<<km-att-engines>>). The KM ROM derives the number instead, from the
+signing key and the digest of the statement, as deterministic ECDSA does
+(FIPS 186-5, 6.3.2), and gives it to its program. This is secure for four reasons:
+
+* The number depends on the signing key. SEP software knows the digest and does not know the
+  key, so it can neither compute nor influence the number.
+* The number depends on the digest. Different statements get unrelated numbers. A statement
+  that is signed again gets the same number and the same signature, which tells an observer
+  nothing new.
+* The KM ROM computes the number on the SHA-2 engine of the Key Manager and loads it into the
+  signing engine only while the KM owns that engine. The wipe that follows removes it.
+* The standard approves the method for this case. It protects against attacks that arise
+  from too little randomness in the number and that would reveal the private key
+  (FIPS 186-5, 6.3.2).
+
+The standard also asks for care against side-channel and fault attacks, in particular for
+deterministic signatures (FIPS 186-5, 6). The random numbers that the engine draws still
+serve its protection against physical measurement.
+
+ML-DSA needs no such rule. It derives its signing randomness from the private key, the
+message and a random value (FIPS 204, 3.4), so a random value that SEP software knows does
+not reveal the key.
+
+*Turning attestation off* needs no request to the KM ROM. SEP software sets the attestation-off
+bit, and hardware closes the vault and the device secret (KM-ATT-OFF-030, KM-ATT-OFF-040).
 
 *Provisioning `DEVICE_UID`.* The value is meant to be generated on the part, so that it never
 exists outside it: the KM draws 256 bits from its DRBG sampler, sets and programs the read
 lock of the field, programs the value through its eFuse access path and programs the write
 lock. The Key Manager sees the value after the next fuse sensing, that is after the next
-cold reset.
+cold reset. The value is as good as the random-number source at that moment. The provisioning
+flow has to run a qualified source and lock the source selection before the KM draws the
+value. Provisioning software is trusted for this in any case: until the lock fuse bits of the
+field are programmed, it could write the field itself.
 
 === SEP Boot ROM Change Request
 
 The SEP boot ROM (BL0) keeps two software PCRs and has no Key Manager client, and the Key
-Manager stays in reset until later software releases it ({km-att-sep-rom-ref}). If BL1
-registered the measurements of BL0, BL1 would report its own measurement, and a BL1 that
-should not run could report the measurement of one that should. BL0 therefore has to send its
-measurements itself. The requested changes are listed below; the tags name the affected
-requirements of the SEP Boot ROM appendix. None of them changes hardware.
+Manager stays in reset until later software releases it ({km-att-sep-rom-ref}). If BL1 gave
+the Key Manager its own measurement, a BL1 that should not run could give the measurement of
+one that should. BL0 therefore has to send the measurement of BL1 itself, before it starts
+BL1. The requested changes are listed below; the tags name the affected requirements of the
+SEP Boot ROM appendix. They change the SEP boot ROM and not the SEP hardware, and they need the
+agreement of the SEP boot ROM owners (<<km-att-open-points>>).
 
-. Release the Key Manager from reset early in the boot (`SW_RESET_N.km_sw_rst_n`) and wait
-  until it reports ready.
-. Add a mailbox client for the extend, lock and attestation-off requests.
-. Extend the verified ROM self-hash (SEP-ROM-ATT-060) into the ROM-identity PCR as the first
-  extend, and lock that PCR.
-. Extend the boot-state record (SEP-ROM-ATT-030) and the BL1 measurement into PCR0 and PCR1,
-  and lock both before hand-off. Treat a failed extend or lock as fatal, as an enrollment
-  failure is today.
-. Allow for the restart that the `DEMOTE_1` write causes (KM-ATT-DST-010). BL0 finishes and
-  locks its extends before the write, which SEP-ROM-DEM-035 already places last, and waits
-  until the Key Manager reports ready again before hand-off.
-. On the full boot flow, detect that no cold reset came before the boot, which shows in PCRs
-  that are already locked, and turn attestation off. This is the watchdog reset without a
-  registered warm-reset handler (SEP-ROM-CPU-110).
-. Update SEP-ROM-ATT-040 and SEP-ROM-ATT-050: BL0 writes its measurements to the PCR vault
-  itself, and the PCR numbers follow <<km-att-pcr-map-table>>.
+. On the full boot flow, read the attestation-off bit first. When it is set, continue the
+  boot without attestation: do not wait for the Key Manager, send no next-stage request and
+  read nothing out. The second and the seventh step still apply. The bit is set when a SEP
+  CPU reset came before the boot (KM-ATT-OFF-010).
+. Release the Key Manager from reset (`SW_RESET_N.km_sw_rst_n`), whatever the
+  attestation-off bit holds, and before the request.
+. Add a mailbox client for the next-stage request.
+. After the manifest and payload have fully validated, ask for the next stage with the
+  measurement of BL1 and of the boot state (SEP-ROM-ATT-030). Do this before any write to a
+  demotion register, `DEMOTE_1` or `DEMOTE_2`, and before the hand-off.
+. Never let the Key Manager stop the boot. Set a timeout for each wait on the Key Manager:
+  for it to report ready, and for its answer to the request. The timeout is a constant of the
+  SEP boot ROM. If it expires or the request fails, report a status, set the attestation-off
+  bit and continue the boot. Hand off only when the request has succeeded or the bit is set.
+. Update SEP-ROM-ATT-040: BL0 sends the measurement of BL1 to the Key Manager itself. Its
+  software PCRs, SEP-ROM-ATT-030, SEP-ROM-ATT-050 and SEP-ROM-ATT-060 stay as they are.
+. Read the promotion state once (KM-ATT-PRO-030). On a promoted part:
+.. Treat the part as a part with chiplet debug disabled in the secure boot decision, so that
+   secure boot is enforced on it as in PROD.
+.. Accept only a manifest that states it is for a promoted part. Under secure boot that
+   manifest has to be signed with a key of the chiplet owner.
+.. Write both demotion registers as "not demoted" and lock them, whatever the manifest asks,
+   as BL0 does in PROD_END today.
+. Before the first write that sets a demotion state, read out from the Key Manager the
+  certificate that the request has produced and the public keys of the identity key, and hand
+  both to BL1. If this fails or its timeout expires, report a status, set the attestation-off
+  bit and continue the boot, as in the fifth step. When the manifest asks for both demotions,
+  write `DEMOTE_1` and `DEMOTE_2` one directly after the other, with no other work between the
+  two writes.
+
+The release of the second step does not depend on the attestation-off bit. SEP software uses
+the Key Manager for the KM key chain as well, and attestation off closes only the attestation
+key vault and the device secret (KM-ATT-OFF-030, KM-ATT-OFF-040). If the Key Manager is
+already out of reset, as after a SEP CPU reset, the write changes nothing.
+
+The rule of the fifth step keeps a boot without the Key Manager safe. If BL0 handed off with
+the chain at the identity key and the bit clear, later software could start the chain with a
+measurement of its choice.
+
+The request comes before a demotion write for two reasons. The KM ROM has then read
+`DEVICE_UID` and set its cold read lock before debug access opens, so no read of the device
+secret takes place while debug access is enabled (TCG DICE hardware requirements, Revision
+78, 6.2). And BL0 does not have to wait for the restart that a demotion write causes
+(KM-ATT-DST-010): the KM ROM continues the chain by itself after the restart
+(<<km-att-device-state>>).
+
+The eighth step keeps the certificates of the boot. The KM ROM holds one certificate at a
+time, the last one that it has signed. A readout removes nothing, and the next certificate
+that the KM ROM signs takes its place. The KM ROM keeps no certificate across a KM restart.
+The KM SRAM then needs no region that survives a KM restart, and it needs room for one
+certificate and the public keys of the identity key only. SEP software causes the demotion, so
+it can read out first. A demotion write restarts the Key Manager (KM-ATT-DST-010). The
+certificate that the request has produced is signed with the identity key, whose secret is
+erased, so nothing can sign it again. BL0 therefore reads it out before its first demotion
+write. It reads out the public keys of the identity key with it, because the KM ROM holds them
+in the same way. The same rule holds for every stage and for every write of SEP software that
+changes the device state: SEP software reads out every certificate that the Key Manager holds
+before it writes a demotion register or the shadow register of the life-cycle state,
+`LC_STATE` ({km-att-fuse-fields-ref}). A write to that shadow register changes the life-cycle
+state while the part runs, for example from TEST_DEV to PROD.
+
+BL0 writes both demotion registers one directly after the other for the same reason. The second
+write then arrives while the Key Manager restarts for the first, and the KM ROM makes one step
+for both (<<km-att-second-change-table>>). If the second write arrived after the KM ROM had
+finished its step for the first, the certificate of that step would be lost. BL0 cannot read
+it out in between, because it does not wait for the Key Manager after a demotion write.
+
+A certificate that is lost leaves a gap in the chain of certificates. No certificate then
+states anything false, but a verifier cannot check the chain until the next cold reset.
+
+One such loss is accepted. When the `TRANSIENT_RMA_EN` fuse is set, the life-cycle state
+changes as soon as an RMA token matches ({km-att-fuse-fields-ref}). A token that is submitted
+over JTAG gives SEP software no notice, so a certificate that the Key Manager holds at that
+moment is lost. The reason to accept this is that a part in an RMA state does not need to
+attest: it is under debug by the SiP owner in RMA_SIP and by the chiplet owner in RMA_CHIPLET.
+The TCG DICE hardware requirements do not ask such a part to attest. They ask that a read of
+the device secret is denied, or gives a value that is uncorrelated with the secret, while
+debug is enabled (Revision 78, 6.2). The cold read lock of `DEVICE_UID` and KM-ATT-UID-050
+provide that. A part in an RMA state cannot pass as a part in PROD in either case. With the
+whole chain, the certificate of the new stage key carries the RMA state. With a gap, a
+verifier cannot check the chain.
+
+This chapter does not depend on which stage writes which demotion register. A demotion that a
+later stage writes is handled in the same way and needs no step in BL0.
+
+The seventh step keeps unsigned software and a demotion away from a part whose identity key is
+being certified. BL0 has to read the promotion state, because it takes the debug lock from the
+fuse shadows and not from the feature control output, so the strap does not reach its secure
+boot decision by itself. The step applies also while the attestation-off bit is set: a SEP
+CPU reset does not end the promotion state, and secure boot does not depend on the Key
+Manager.
+
+The extends into PCR0 and PCR1 are not part of this request. They belong to the TPM part,
+which follows later (<<km-att-open-points>>).
 
 SEP-ROM-SB-110 is not affected. The Key Manager still takes no part in secure boot, and the
 SEP owns every engine after a cold reset.
@@ -562,30 +920,46 @@ adopted. This chapter does not change that text.
 |Location |Change
 |<<otp>>
 |The statement that a PCR vault and a PCR-change interrupt are not present; the readout
-register table and the two read-lock registers gain `DEVICE_UID`.
+register table, the two read-lock registers and `OTP_CHANGE_STATUS` gain `DEVICE_UID`.
 |<<wipe-state>>
-|The wipe also covers the two new vaults, the SHA-2 engine and the engine key registers.
+|The wipe also covers the attestation key vault and the SHA-2 engine.
 |<<km-scan-and-scan-dump-protection>>
 |`DEVICE_UID` becomes the fifth Class 1 source that secure test mode replaces with zero.
 |<<km-design-target-otp-inputs>> and <<key-revocation,Key revocation>>
-|The PCR-change interrupt is not needed: the ROM performs every extend and can revoke a
+|The PCR-change interrupt is not needed: the KM ROM performs every extend and can revoke a
 PCR-bound key as part of it.
 |<<remote-attestation-support-in-kpv-and-pcrv>>
 |Superseded. No endorsement or attestation key is stored in OTP or loaded into the KPV; the
-keys are derived from `DEVICE_UID` and the PCRs.
+keys are derived from `DEVICE_UID` and the measurements.
 |{km-att-km-rom-ref}
-|The KPV slot map: six roots move to the root key vault and three identity roots remain. The
-`PRV_ATTEST` capability and the attestation-slot bitmap depend on an open point
-(<<km-att-open-points>>). The device-state reset becomes KM-ATT-DST-010.
+|For an attestation signature the KM ROM derives the per-message secret number itself
+(<<km-att-firmware-use>>). The mask of `CMD_OTP_READ_LOCK_COLD` gains the bit of
+`DEVICE_UID`; today the command rejects bits [31:9]. The
+`PRV_ATTEST` capability and the attestation-slot bitmap are no longer used: the KM ROM derives
+the attestation keys, and no key is transferred into the attestation key vault. The
+device-state reset becomes KM-ATT-DST-010 to KM-ATT-DST-030.
 |{km-att-fuse-fields-ref} and the fuse chapter around it
 |`spare0` becomes `DEVICE_UID`. `CHIPLET_UID` is no longer "the UDS": the device secret of
 the attestation chain is `DEVICE_UID`. The Class 1a asset list and the Key Manager fuse
-bundle gain the new field.
+bundle gain the new field. After debug access has been open, the value delivered to the Key
+Manager is zero until the next power-on reset (KM-ATT-UID-050).
 |{km-att-reset-ctrl-ref} and the crypto chapters
 |A software reset request has no effect on an engine that the KM owns. The crypto
 interconnect gains the ownership switch, and the OTBN scrambling keys are no longer fixed.
+|{km-att-demotion-ref} and {km-att-reset-ctrl-ref}
+|The SEP gains the attestation-off bit, and a SEP CPU reset sets it (KM-ATT-OFF-010).
+|{km-att-demotion-ref} and the feature control text around it
+|The SEP gains the promotion strap and the promotion state. While the promotion state is set,
+both debug groups of the feature control output are zero (KM-ATT-PRO-010 to KM-ATT-PRO-030).
+|{km-att-kdf-lib-ref}
+|The library gains HMAC-SHA-384 as a second function and an input layout for the attestation
+chain.
+|<<key-manager-design-targets>>, introduction
+|It names the library with HMAC-SHA256 only.
 |{km-att-sep-rom-ref}
-|The change request of <<km-att-firmware-use>>.
+|The change request of <<km-att-firmware-use>>. It includes the secure boot decision, the
+manifest check and the demotion lock-out on a promoted part. The description of the PCRV in
+which the host enrolls attestation and endorsement keys is superseded.
 |===
 
 [[km-att-open-points]]
@@ -593,23 +967,22 @@ interconnect gains the ownership switch, and the OTBN scrambling keys are no lon
 
 *For the security software team:*
 
-. *Why `DEVICE_UID` and not `CHIPLET_UID`.* The reasons below are candidates to confirm or
-  correct.
-** One secret has one purpose: `CHIPLET_UID` already feeds the root keys.
-** A secret of its own can be locked for the rest of a boot without taking the roots away.
-** A secret of its own can be generated on the part, while the owners provision the UIDs and
-   may keep a copy.
 . *Whether the identity root of the chiplet owner and the identity key of
   `CMD_INVOKE_ID_KEY` are still needed* once the identity of the part comes from
   `DEVICE_UID`.
-. *Whether this chain replaces the key-transfer model* with `PRV_ATTEST` and 16 attestation
-  slots, or both stay. If both stay, the attestation key vault needs 16 slots.
-. *Rebuild or keep.* <<km-att-firmware-use>> rebuilds the chain at every KM start, which
-  leaves `DEVICE_UID` readable by the ROM for the whole boot. The alternative keeps the
-  stage secret across a restart and sets the cold read lock of `DEVICE_UID` after its first
-  use. The device secret is then out of reach early, but a stage secret that was derived
-  under the old device state survives a state change, and only the keys derived from it
-  afterwards carry the new state.
+. *Keys of a TPM-style report.* How many keys the TPM part holds and from which secret they
+  come. The chain erases its earlier secrets, so a key that signs reports for a whole boot
+  needs slots of its own.
+. *Certificates and a KM restart.* The KM ROM keeps no certificate across a KM restart, and SEP
+  software reads out every certificate before a write of its own that changes the device state
+  (<<km-att-firmware-use>>). The loss after an RMA token over JTAG is accepted there. One case
+  remains: a KM restart that the Key Manager causes itself can come before a certificate is
+  read out. To define: that the KM ROM causes no KM restart before SEP software has read out
+  the certificate that it holds, or that this loss is accepted too.
+. *Worst-case times of the KM ROM.* The time from the release of the Key Manager reset until
+  the KM ROM reports ready, and the time from a next-stage request to its answer. The SEP boot
+  ROM needs both to size its timeout (<<km-att-firmware-use>>). They are not known until the
+  attestation firmware and its engine programs exist.
 
 *For the RTL owners:*
 
@@ -618,41 +991,84 @@ interconnect gains the ownership switch, and the OTBN scrambling keys are no lon
   ({km-att-km-reset-ref}). The front-door paths are KM bus paths and need the same isolation.
 . *Engine wipe.* Whether the wipe functions of each engine remove all key material, in
   particular in the working memories of Adams Bridge after a cold reset. If not, the engine
-  needs a reset at each change of owner (<<km-att-future-options>>).
+  needs a reset at each change of owner (<<km-att-future-options>>). To confirm as well: that
+  a cold reset clears the key registers of the engines or their valid bits, because the SEP
+  owns every engine after a cold reset.
 . *Other paths to a KM-owned engine.* The JTAG reset override of an engine, and the
   interrupts and alerts that an engine raises towards the SEP while the KM runs it.
-. *Reset of the SEP CPU by its debug module.* The debug module can restart the core without
-  the SEP CPU reset. To the Key Manager this looks like a watchdog reset; confirm that the
-  same boot ROM rule covers it.
+. *Source of the OTBN scrambling key.* KM-ATT-ENG-070 asks for a fresh, unpredictable key and
+  nonce. They have to be unpredictable for SEP software too, so the random-number path of the
+  SEP does not qualify as long as SEP software sets it up. The Key Manager could supply them
+  while it owns the engine.
 . *Fuse command path during provisioning.* The fuse command registers are shared with the SEP
   host and JTAG, and `EFUSE_PROGRAM_CTRL` shows the bit address being programmed. A party
   that reads it while the KM programs `DEVICE_UID` learns the value. Either the provisioning
   flow excludes such a reader, or the KM needs sole use of the command path while it
   programs.
-. *KM ROM size*, once the attestation firmware and the OTBN programs have been sized.
-. *Slot width of the root key vault.* A root is 256 bits wide, so half of each 512-bit slot
-  is unused.
+. *Where the promotion strap and the zero rule are built.* The strap pin, the place of the
+  promotion state, for which the life-cycle controller is suitable, and the place of the gate
+  on `DEVICE_UID`; the fuse controller already replaces the secret fields with zero in secure
+  test mode. To confirm: that the flag behind KM-ATT-UID-050 is cleared by a power-on reset
+  only.
+. *Size of the KM ROM, the KM SRAM and the mailbox.* The KM ROM has to hold the attestation
+  firmware and the engine programs, which are not sized yet. A certificate with an ML-DSA-87
+  signature carries a signature of 4627 bytes and a public key of 2592 bytes (FIPS 204, Table
+  2). One mailbox message carries at most 1020 bytes, a limit of the message format, so
+  firmware sends a certificate in several messages. The certificate is built and held in the 32
+  KB SRAM, which the data of the KM ROM, the stack and a loaded firmware image share. To
+  confirm: that the SRAM has room for it in every case.
+
+*For the owners of the debug and DFT architecture:*
+
+. *Debug and test access to the Key Manager.* If debug access is open at reset, the Key
+  Manager receives zero in place of `DEVICE_UID` (KM-ATT-UID-050). If it opens later, the part
+  keeps its identity and the certificate chain records the change of the device state
+  (<<km-att-device-state>>). Such a certificate can be trusted only while
+  debug and test access cannot reach the Key Manager that signs it: its CPU, its memories,
+  its vaults, and an engine while the Key Manager owns it. This chapter does not state how
+  that is ensured. It depends on the debug and DFT architecture, which is being defined, and
+  has to be confirmed against it.
+
+*For the SEP boot ROM owners:*
+
+. *The change request of <<km-att-firmware-use>>.* It changes the ratified SEP-ROM-ATT-040 in
+  one point: BL0 gains a Key Manager client and sends the measurement of BL1 itself. The Key
+  Manager cannot stop the boot. Before a demotion write BL0 also reads out a certificate and
+  the public keys of the identity key, about 10,000 bytes, and hands them to BL1. To define:
+  where BL0 hands them over.
+. *Who extends PCR0 and PCR1* when the TPM part is added: BL0 before the hand-off, or BL1 from
+  the record of BL0, as SEP-ROM-ATT-040 has it today.
+. *The promoted part.* The seventh step of the change request changes the secure boot decision
+  and the demotion rules of the SEP boot ROM. How a manifest states that it is for a promoted
+  part is not defined yet.
 
 [[km-att-future-options]]
 == Future Options
 
 These are not required now. Each needs hardware beyond the minimum.
 
-* *Hardware digests of both ROMs.* Today only the hash of the SEP boot ROM enters the identity
-  secret, and the boot ROM reports that hash itself, so a ROM whose bits were changed can
-  report the hash of the original. An attacker who can change ROM bits can change those of
-  the KM ROM as well. A digest that hardware computes over the SEP boot ROM and over the KM
-  ROM, used as an input to the identity secret, closes this gap; the ROM controller of
-  OpenTitan feeds its key manager in this way. The SEP threat model counts changed ROM
-  contents as a supply-chain attack outside its protection, so this is not a requirement
-  today.
+* *Measuring the SEP boot ROM.* Today the SEP boot ROM is not measured, and the hash in PCR0 is
+  the one that BL0 reports about itself, so a SEP boot ROM whose bits were changed can report
+  the hash of the original. Two ways close this gap. The Key Manager ROM reads and hashes the
+  SEP boot ROM; this needs a read path into the SEP boot ROM, and nothing measures the Key
+  Manager ROM. Or hardware computes a digest over the SEP boot ROM and over the KM ROM and
+  gives it to the identity secret; the ROM controller of OpenTitan feeds its key manager in
+  this way. The SEP threat model counts changed contents of either ROM as a supply-chain attack
+  outside its protection, so neither is a requirement today.
 * *Measuring again without a cold reset.* A hardware indication that the SEP CPU has restarted
-  and runs its ROM would allow the current PCRs to be cleared and measured again after a SEP
-  CPU reset. Journey PCRs would then differ from current PCRs, and the locks of a boot would
-  no longer depend on the boot ROM alone.
+  and runs the SEP boot ROM would allow the PCRs to be cleared and measured again after a SEP
+  CPU reset.
+* *Attestation during triage.* After a SEP CPU reset the part cannot attest until the next
+  cold reset. Attesting the software that runs in between needs a SEP boot ROM that loads,
+  verifies and measures that software instead of resuming a handler address, and the hardware
+  of the option above.
 * *Engine reset at each change of owner.* Hardware resets an engine whenever its ownership
   bit changes, instead of relying on the wipe functions of the engine.
-* *Sixteen attestation key slots*, if the key-transfer model stays (<<km-att-open-points>>).
+* *A root key vault.* A vault of its own for the nine roots of the general key vault, so that
+  hardware keeps the roots apart from the derived keys. The attestation key chain does not use
+  the roots, so this chapter does not require it.
+* *More than eight attestation key slots*, if the TPM part needs them
+  (<<km-att-open-points>>).
 
 [[km-att-summary]]
 == Requirement Summary
@@ -665,21 +1081,65 @@ These are not required now. Each needs hardware beyond the minimum.
 |===
 |Need |Requirements
 |Registers for the measurement chain
-|<<req-KM-ATT-PCR-010,KM-ATT-PCR-010>> to <<req-KM-ATT-PCR-060,KM-ATT-PCR-060>>,
-<<req-KM-ATT-SHA-010,KM-ATT-SHA-010>> to <<req-KM-ATT-SHA-030,KM-ATT-SHA-030>>,
+|<<req-KM-ATT-PCR-010,KM-ATT-PCR-010>> to <<req-KM-ATT-PCR-040,KM-ATT-PCR-040>>,
+<<req-KM-ATT-PCR-060,KM-ATT-PCR-060>>, <<req-KM-ATT-SHA-010,KM-ATT-SHA-010>>,
+<<req-KM-ATT-SHA-030,KM-ATT-SHA-030>>,
 <<req-KM-ATT-RST-010,KM-ATT-RST-010>>, <<req-KM-ATT-RST-040,KM-ATT-RST-040>>
 |Storage for attestation keys, separate from general keys
 |<<req-KM-ATT-AKV-010,KM-ATT-AKV-010>> to <<req-KM-ATT-AKV-030,KM-ATT-AKV-030>>,
 <<req-KM-ATT-RST-020,KM-ATT-RST-020>>, <<req-KM-ATT-RST-030,KM-ATT-RST-030>>
 |Key Manager ownership of the crypto engines and their clean hand-back
-|<<req-KM-ATT-ENG-010,KM-ATT-ENG-010>> to <<req-KM-ATT-ENG-070,KM-ATT-ENG-070>>,
+|<<req-KM-ATT-ENG-010,KM-ATT-ENG-010>> to <<req-KM-ATT-ENG-080,KM-ATT-ENG-080>>,
 <<req-KM-ATT-ROM-010,KM-ATT-ROM-010>>
-|Storage for root keys, separate from other keys
-|<<req-KM-ATT-RKV-010,KM-ATT-RKV-010>>, <<req-KM-ATT-RKV-020,KM-ATT-RKV-020>>
-|Derivation inputs: device secret, ROM hash, measurements and policy
-|<<req-KM-ATT-UID-030,KM-ATT-UID-030>>, <<req-KM-ATT-PCR-060,KM-ATT-PCR-060>>,
-<<req-KM-ATT-DST-010,KM-ATT-DST-010>>. The ROM hash arrives through a PCR, and the
-life-cycle and demotion inputs exist today.
+|Derivation inputs: device secret, measurements and policy
+|<<req-KM-ATT-UID-030,KM-ATT-UID-030>>, <<req-KM-ATT-PCR-010,KM-ATT-PCR-010>>,
+<<req-KM-ATT-DST-010,KM-ATT-DST-010>> to <<req-KM-ATT-DST-030,KM-ATT-DST-030>>. The
+measurements arrive in requests, and the life-cycle and demotion inputs exist today.
 |A dedicated identity fuse
 |<<req-KM-ATT-UID-010,KM-ATT-UID-010>> to <<req-KM-ATT-UID-040,KM-ATT-UID-040>>
+|Certifying the identity key on a TEST_DEV part, and no device secret after debug access has been open
+|<<req-KM-ATT-PRO-010,KM-ATT-PRO-010>> to <<req-KM-ATT-PRO-030,KM-ATT-PRO-030>>,
+<<req-KM-ATT-UID-050,KM-ATT-UID-050>>
+|Attestation off until the next cold reset, set by SEP software or by a SEP CPU reset
+|<<req-KM-ATT-OFF-010,KM-ATT-OFF-010>> to <<req-KM-ATT-OFF-040,KM-ATT-OFF-040>>
+|===
+
+<<km-att-block-table>> shows which block has to implement each requirement. A requirement
+that two blocks share is listed under both, with the part that each one implements.
+
+[[km-att-block-table]]
+[cols="<30%,<70%",options="header"]
+.Requirements by block
+|===
+|Block |Requirements
+|Key Manager
+|<<req-KM-ATT-PCR-010,KM-ATT-PCR-010>> to <<req-KM-ATT-PCR-040,KM-ATT-PCR-040>>,
+<<req-KM-ATT-PCR-060,KM-ATT-PCR-060>>, <<req-KM-ATT-SHA-010,KM-ATT-SHA-010>>,
+<<req-KM-ATT-SHA-030,KM-ATT-SHA-030>>,
+<<req-KM-ATT-AKV-010,KM-ATT-AKV-010>> to <<req-KM-ATT-AKV-030,KM-ATT-AKV-030>>,
+<<req-KM-ATT-ENG-010,KM-ATT-ENG-010>> (the master port of the front-door path),
+<<req-KM-ATT-ENG-020,KM-ATT-ENG-020>>, <<req-KM-ATT-ENG-050,KM-ATT-ENG-050>>,
+<<req-KM-ATT-ENG-080,KM-ATT-ENG-080>>, <<req-KM-ATT-ROM-010,KM-ATT-ROM-010>>,
+<<req-KM-ATT-UID-030,KM-ATT-UID-030>> (the handling inside the Key Manager),
+<<req-KM-ATT-UID-040,KM-ATT-UID-040>>,
+<<req-KM-ATT-DST-010,KM-ATT-DST-010>> to <<req-KM-ATT-DST-030,KM-ATT-DST-030>>,
+<<req-KM-ATT-OFF-020,KM-ATT-OFF-020>> to <<req-KM-ATT-OFF-040,KM-ATT-OFF-040>>,
+<<req-KM-ATT-RST-010,KM-ATT-RST-010>> to <<req-KM-ATT-RST-040,KM-ATT-RST-040>>
+|SEP fuse controller
+|<<req-KM-ATT-UID-010,KM-ATT-UID-010>>, <<req-KM-ATT-UID-020,KM-ATT-UID-020>>,
+<<req-KM-ATT-UID-030,KM-ATT-UID-030>> (the delivery to the Key Manager),
+<<req-KM-ATT-UID-050,KM-ATT-UID-050>>
+|Crypto interconnect
+|<<req-KM-ATT-ENG-010,KM-ATT-ENG-010>> (the path to each engine),
+<<req-KM-ATT-ENG-030,KM-ATT-ENG-030>>, <<req-KM-ATT-ENG-060,KM-ATT-ENG-060>>
+|SEP reset controller
+|<<req-KM-ATT-ENG-040,KM-ATT-ENG-040>>. <<req-KM-ATT-DST-010,KM-ATT-DST-010>> as well,
+if the restart is built through its Key Manager reset sequencer (<<km-att-open-points>>).
+|OTBN wrapper
+|<<req-KM-ATT-ENG-070,KM-ATT-ENG-070>>
+|SEP, with the life-cycle controller as a suitable place
+|<<req-KM-ATT-OFF-010,KM-ATT-OFF-010>>,
+<<req-KM-ATT-PRO-010,KM-ATT-PRO-010>> to <<req-KM-ATT-PRO-030,KM-ATT-PRO-030>>
+|SEP boot ROM
+|The change request of <<km-att-firmware-use>>. It has no requirement tag in this chapter.
 |===
