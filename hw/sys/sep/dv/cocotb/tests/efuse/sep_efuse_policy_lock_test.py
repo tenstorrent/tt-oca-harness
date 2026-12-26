@@ -33,7 +33,8 @@ the expected word (``shadow_sw_written``, from the RDL) shows the plain write of
   CHK-POLICY-CTL-RLOCK      the read-locked control refuses the shadow read (SLVERR,
                             ``0xBADCAB1E``) and the read-interface request.
   CHK-POLICY-CTL-WLOCK      the write-locked control refuses the program, which leaves
-                            its OTP word, and the shadow write, which leaves its shadow.
+                            its OTP word and its shadow word, and the shadow write, which
+                            leaves its shadow.
   CHK-POLICY-REQ-ERR-CLEAR  after each refused request the write-one clear returns
                             ``efuse_req_error`` to 0; before each request it reads 0.
   CHK-POLICY-FUSE-PROG      a program of the unburned policy lock fuse is accepted and
@@ -49,7 +50,8 @@ the expected word (``shadow_sw_written``, from the RDL) shows the plain write of
   CHK-POLICY-RLOCK-TIED     after a write of 1 to the six policy read-lock bits, the lock
                             words read them 0.
   CTRL-POLICY-RLOCK-REACH   the reach-slot read-lock bit in the same write reads 1.
-  CHK-POLICY-RLOCK-NOEFFECT every policy field still reads through both paths.
+  CHK-POLICY-RLOCK-NOEFFECT every policy field still reads through both paths, and again in
+                            the interrupt window of its second frontdoor read.
   CHK-POLICY-RLOCK-CTL      each reach-slot field now refuses the shadow read.
   CTRL-POLICY-JTAG-RLOCK-REACH each reach-slot field refuses the JTAG shadow read too.
   CHK-POLICY-JTAG-READ      after that write every policy word reads its value through JTAG
@@ -58,8 +60,9 @@ the expected word (``shadow_sw_written``, from the RDL) shows the plain write of
                             write of one policy write-lock bit adds that bit and no other to
                             the three lock words.
   CHK-POLICY-WLOCK-INDEP    after each of these writes the field just locked refuses a
-                            program (and, for a non-exempt field, a shadow write), and the
-                            next field of the order still takes both. A second walk after the
+                            program, which leaves its OTP word and its shadow word (and, for
+                            a non-exempt field, a shadow write), and the next field of the
+                            order still takes both. A second walk after the
                             resense takes the reverse order, so each ordered pair of policy
                             slots is seen with the first locked and the second open.
   CHK-POLICY-WLOCK-NEIGHBOUR with all six write locks set, each non-policy neighbour of a
@@ -453,6 +456,7 @@ class sep_efuse_policy_lock_test(sep_base_test):
         i = self._otp_idx(fw, cp["word"])
         r = await self._program(cp["addr"], where)
         rd = await self._direct(i, where)
+        presp, pgot = await self._srd(fw, cp["word"])
         j = self._otp_idx(fw, cs["word"])
         wresp = await self._swr(fw, self.shadow[j] | 1 << cs["bit"], cs["word"])
         sresp, sgot = await self._srd(fw, cs["word"])
@@ -461,6 +465,8 @@ class sep_efuse_policy_lock_test(sep_base_test):
             self._refused(r)
             and self._accepted(rd)
             and rd.data == self.otp[i]
+            and presp == RESP_OKAY
+            and pgot == self.shadow[i]
             and wresp == RESP_SLVERR
             and sresp == RESP_OKAY
             and sgot == self.shadow[j],
@@ -469,6 +475,9 @@ class sep_efuse_policy_lock_test(sep_base_test):
             prog_bit=cp["addr"],
             otp=_h(rd.data),
             otp_want=_h(self.otp[i]),
+            prog_shadow_resp=presp,
+            prog_shadow=_h(pgot),
+            prog_shadow_want=_h(self.shadow[i]),
             wr_resp=wresp,
             shadow=_h(sgot),
             shadow_want=_h(self.shadow[j]),
@@ -498,6 +507,7 @@ class sep_efuse_policy_lock_test(sep_base_test):
             field=field,
             otp=_hf(field, rd.data),
             want=_hf(field, want),
+            shadow_resp=sresp,
             shadow=_hf(field, sgot),
             shadow_want=_hf(field, self.shadow[i]),
             **self._req_fields(r),
@@ -525,6 +535,7 @@ class sep_efuse_policy_lock_test(sep_base_test):
             field=field,
             otp=_h(rd.data),
             otp_want=_h(self.otp[i]),
+            shadow_resp=sresp,
             shadow=_h(sgot),
             shadow_want=_h(self.shadow[i]),
             **self._req_fields(r),
@@ -766,8 +777,18 @@ class sep_efuse_policy_lock_test(sep_base_test):
                     want=_h(want),
                 )
                 mark = self.irq.mark()
-                await self._srd(f, w)
+                fresp, fgot = await self._srd(f, w)
                 irq = await self._irq_since(mark)
+                self.chk.ok(
+                    "POLICY-RLOCK-NOEFFECT",
+                    fresp == RESP_OKAY and fgot == want,
+                    where="irq_window",
+                    field=f,
+                    word=w,
+                    shadow_resp=fresp,
+                    shadow=_h(fgot),
+                    shadow_want=_h(want),
+                )
                 self._grade_irq(irq, False, "read", where="read_lock", field=f, word=w)
                 self._grade_irq(jirq, False, "jtag_read", where="read_lock", field=f, word=w)
 
