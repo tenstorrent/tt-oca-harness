@@ -235,6 +235,7 @@ class sep_efuse_policy_lock_test(sep_base_test):
         return {
             "kind": r.kind,
             "bit_addr": r.bit_addr,
+            "addr_rb": r.addr_rb,
             "pre_req_err": r.pre_req_err,
             "pre_done": r.pre_done,
             "busy_seen": r.busy_seen,
@@ -257,15 +258,24 @@ class sep_efuse_policy_lock_test(sep_base_test):
     @staticmethod
     def _rd_fields(rd: sep_efuse_lock_req_seq) -> dict[str, Any]:
         """Freshness fields of the read that checks a program's OTP word."""
-        return {"rd_pre_done": rd.pre_done, "rd_busy_seen": rd.busy_seen, "rd_fresh": rd.fresh}
+        return {
+            "rd_addr_rb": rd.addr_rb,
+            "rd_pre_done": rd.pre_done,
+            "rd_busy_seen": rd.busy_seen,
+            "rd_fresh": rd.fresh,
+        }
 
     # A lost go exits the poll on the done and status of the previous request, so a
-    # verdict needs ``fresh``: the status comes from this go.
+    # verdict needs ``fresh``: the status comes from this go. ``addr_rb`` shows that the go
+    # targets the requested bit: a refusal at another locked bit looks the same.
+    def _sent(self, r: sep_efuse_lock_req_seq) -> bool:
+        return r.pre_req_err == 0 and r.addr_rb == r.bit_addr and r.fresh == 1
+
     def _accepted(self, r: sep_efuse_lock_req_seq) -> bool:
-        return r.pre_req_err == 0 and r.fresh == 1 and r.status == 0 and r.req_err == 0
+        return self._sent(r) and r.status == 0 and r.req_err == 0
 
     def _refused(self, r: sep_efuse_lock_req_seq) -> bool:
-        return r.pre_req_err == 0 and r.fresh == 1 and r.status == 1 and r.req_err == 1
+        return self._sent(r) and r.status == 1 and r.req_err == 1
 
     async def _direct(self, word: int, where: str) -> sep_efuse_lock_req_seq:
         r = await self._req("read", WORD_BITS * word)
