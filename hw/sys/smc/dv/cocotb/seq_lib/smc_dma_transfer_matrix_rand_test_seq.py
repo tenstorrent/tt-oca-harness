@@ -9,8 +9,14 @@ Sources and destinations sit in the SYS_OUT responder memory and are preloaded a
 through its backdoor. Each seed launches one copy per row-width class, row-count class and pair of
 start-offset classes, in a drawn order and with the values drawn inside the classes. Every AR and
 AW handshake of the exported SYS_OUT probes is recorded per clk_smc_i rise with the length and
-size from u_output_axi_if. One transfer runs at a time, and every burst recorded during it has to
-lie in its source or destination span.
+size from u_output_axi_if. One command runs at a time. Every burst recorded from its launch to its
+checks has to lie in the spans of the rows it copies, and a burst recorded at any other time fails.
+The zero-length command is held to the spans of the geometry it reuses: no document says whether a
+command that moves no data may issue a burst, so one inside those spans is logged, not failed.
+
+The four cores are out of reset and their boot ROM image is all zeros (dv/README.md, no
++smc_rom_image). No document says that such a core stays off SYS_OUT, so the leaf does not rely on
+it: a core burst outside the rows of the running command, or while none runs, fails the leaf.
 """
 
 from __future__ import annotations
@@ -90,6 +96,11 @@ MAX_BEATS = 256
 POLL_LIMIT = 3000
 DRAW_TRIES = 64
 POLL_CYCLES = 50
+# dma.adoc, DMA_MST_MAX_TXNS: the backend's limit of transactions in flight.
+MAX_TXNS = 32
+# Clocks a write that outlives its retirement gets before the last compare and before the last look
+# at the recorded bursts: one per data beat of the most writes in flight at the longest burst.
+DRAIN_CYCLES = MAX_TXNS * MAX_BEATS
 FUSE_SENSE_BOUND = 200_000
 ID_MASK = 0xFFFF_FFFF
 ID_CYCLE = 0xFFFF_FFFE
@@ -109,6 +120,7 @@ CHECKS = (
     ("S4", "CHK-DXM-ND-CLEAR"),
     ("S5", "CHK-DXM-ZERO-LENGTH"),
     ("S5", "CHK-DXM-ZERO-LENGTH-DONE"),
+    ("S6", "CHK-DXM-BURST-OWNER"),
 )
 
 _TB_SIGNALS = (
@@ -133,9 +145,12 @@ def _pattern(tag: int, row: int, col: int) -> int:
 
     The sum runs modulo 255 with factors that share no divisor with 255, and the result skips the
     sentinel. A copied byte therefore differs from an uncopied one, and at one byte position any
-    two rows of a slot and any two tags below 255 hold different values.
+    two rows of a slot and any two tags below 255 hold different values, as two neighbouring tags
+    do at adjacent positions. With tag factor 172 the last byte of a copy also differs from the
+    first byte of the next tag for each row width up to 24 bytes and row count up to 16; `_draw`
+    keeps wider copies apart.
     """
-    value = (91 * tag + 37 * row + 13 * col) % 255
+    value = (172 * tag + 37 * row + 13 * col) % 255
     return value + 1 if value >= SENTINEL else value
 
 
@@ -145,6 +160,13 @@ def _row_bytes(tag: int, row: int, length: int) -> bytes:
 
 def _last_byte(addr: int, beats: int, bytes_per_beat: int) -> int:
     return (addr & ~(bytes_per_beat - 1)) + beats * bytes_per_beat - 1
+
+
+def _show(bursts: list[Burst]) -> str:
+    return (
+        ", ".join(f"0x{addr:x} ({beats} beats of {bpb} bytes)" for addr, beats, bpb in bursts)
+        or "none"
+    )
 
 
 def _class_of(classes: tuple[tuple[int, int], ...], value: int) -> int:
@@ -256,8 +278,9 @@ class _Xfer:
         other.compares = 0
         return other
 
-    def span(self, stride: int) -> int:
-        return (self.reps - 1) * stride + self.length
+    def last_byte(self) -> int:
+        """The pattern value of the last byte of the last source row."""
+        return _pattern(self.idx, self.reps - 1, self.length - 1)
 
     def guarded_span(self, stride: int) -> int:
         """The span with the place of one more row at its stride, and the guard after it."""
@@ -333,6 +356,8 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
         self.launches = 0
         self.timeout_paths: list[str] = []
         self.binding: dict[str, list[str]] = {"AR": [], "AW": []}
+        # Per collected launch: its name and the (first, end) indices of its AR and AW bursts.
+        self.owned: list[tuple[str, tuple[int, int], tuple[int, int]]] = []
 
     # -- plumbing ---------------------------------------------------------
 
@@ -376,15 +401,27 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
                 _Xfer(i, self.rng, cell, shape)
                 for i, (cell, shape) in enumerate(zip(cells, shapes, strict=True))
             ]
-            if all(any(x.binding(side) for x in self.xfers) for side in ("src", "dst")):
+            binding = all(any(x.binding(side) for x in self.xfers) for side in ("src", "dst"))
+            # A byte left over from one copy has to show at the start of the next.
+            apart = all(
+                x.last_byte() != _pattern(nxt.idx, 0, 0)
+                for x, nxt in itertools.pairwise(self.xfers)
+            )
+            if binding and apart:
                 break
         else:
-            raise AssertionError(f"no draw held a binding reduce-set row per side in {DRAW_TRIES}")
+            raise AssertionError(
+                f"no draw of {DRAW_TRIES} held a binding reduce-set row per side and copies whose "
+                f"last byte differs from the first byte of the next copy"
+            )
         for x in self.xfers:
             x.check_filters()
         multi_row = [i for i, x in enumerate(self.xfers) if x.reps >= 2]
         assert multi_row, f"no copy of two or more rows: {[x.cells() for x in self.xfers]}"
-        self.nd_src = self.rng.choice(multi_row)
+        last = self.xfers[-1].last_byte()
+        self.nd_src = self.rng.choice(
+            [i for i in multi_row if _pattern(N_TRANSFERS + i, 0, 0) != last]
+        )
         self.zero_src = self.rng.choice(multi_row)
         cocotb.log.info(
             "RAND-SEED: %d; RAND-DRAW (attempt %d): %s; ENABLED_ND-0 launch on the geometry "
@@ -518,20 +555,40 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
         if done_compared:
             assert x.done_after == x.id, f"{label}: DONE_0 {x.done_after}, returned id {x.id}"
 
-    def _collect(self, x: _Xfer, ar0: int, aw0: int) -> None:
-        """Takes every burst recorded since the launch; one outside the span of `x` fails."""
+    def _collect(self, x: _Xfer, ar0: int, aw0: int, rows: int) -> None:
+        """Takes every burst recorded since the launch of `x`; one outside the span of its first
+        `rows` rows fails."""
         s = self._s
         x.ar, x.aw = s.ar[ar0:], s.aw[aw0:]
+        self.owned.append((x.name, (ar0, len(s.ar)), (aw0, len(s.aw))))
         for kind, bursts, start, stride in (
             ("AR", x.ar, x.src, x.src_stride),
             ("AW", x.aw, x.dst, x.dst_stride),
         ):
-            first, end = start & ~(WORD - 1), start + x.span(stride)
+            first, end = start & ~(WORD - 1), start + (rows - 1) * stride + x.length
             for addr, beats, bpb in bursts:
                 assert first <= addr and _last_byte(addr, beats, bpb) <= (end - 1) | (WORD - 1), (
                     f"CHK-DXM-BURST-BOUND FAIL: {x.name}: {kind} burst 0x{addr:x} of {beats} "
-                    f"beats lies outside the span 0x{start:x}..0x{end - 1:x}; {x.cells()}"
+                    f"beats lies outside the {rows}-row span 0x{start:x}..0x{end - 1:x}; "
+                    f"{x.cells()}"
                 )
+
+    def _check_owned(self) -> tuple[int, int]:
+        """Fails on a burst that no collected launch owns; returns the AR and AW counts."""
+        s = self._s
+        for kind, bursts, spans in (
+            ("AR", s.ar, [(name, ar) for name, ar, _ in self.owned]),
+            ("AW", s.aw, [(name, aw) for name, _, aw in self.owned]),
+        ):
+            after, end = "the start of the sampler", 0
+            for name, (first, last) in [*spans, ("the end", (len(bursts), len(bursts)))]:
+                assert first == end, (
+                    f"CHK-DXM-BURST-OWNER FAIL: {kind} bursts {_show(bursts[end:first])} from the "
+                    f"DMA or a CPU core recorded between {after} and {name}, with no command "
+                    f"running"
+                )
+                after, end = f"the checks of {name}", last
+        return len(s.ar), len(s.aw)
 
     @staticmethod
     def _bound(x: _Xfer, kind: str, bursts: list[Burst], reduce: int, llen: int) -> str:
@@ -576,8 +633,8 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
         s = self._s
         for x in self.xfers:
             self._seed_rows(x, x.idx)
-            ar0, aw0 = len(s.ar), len(s.aw)
             await self._program(x, x.config, x.length)
+            ar0, aw0 = len(s.ar), len(s.aw)
             await self._launch(x)
             await self._await_done(x)
             await ClockCycles(cocotb.top.clk_smc_i, 1)
@@ -587,7 +644,7 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
             )
             self._check_id(x, x.name)
             self._compare(x, x.idx, x.reps, x.name)
-            self._collect(x, ar0, aw0)
+            self._collect(x, ar0, aw0, x.reps)
             cocotb.log.info(
                 "%s retired: id %d DONE_0 %d->%d in %d polls, STATUS_0 0x%x (printed), AR %d AW %d",
                 x.cells(),
@@ -602,6 +659,7 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
         self._mark("S2")
 
     async def _s3(self) -> list[tuple[str, str]]:
+        await ClockCycles(cocotb.top.clk_smc_i, DRAIN_CYCLES)
         for x in self.xfers:
             self._compare(x, x.idx, x.reps, f"{x.name} after the last copy")
         bounds = []
@@ -613,7 +671,7 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
             "AR": [f"{x.name}({len(x.ar)} AR)" for x in self.xfers if x.binding("src") and x.ar],
             "AW": [f"{x.name}({len(x.aw)} AW)" for x in self.xfers if x.binding("dst") and x.aw],
         }
-        await ClockCycles(cocotb.top.clk_smc_i, 2)
+        self._check_owned()
         self._mark("S3")
         drawn = " ".join(x.cells() for x in self.xfers)
         ids = ", ".join(f"{x.name} {x.done_before}->{x.id} ({x.polls} polls)" for x in self.xfers)
@@ -622,7 +680,8 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
             (
                 "CHK-DXM-BYTE-EXACT",
                 f"all {N_TRANSFERS} destination spans equal the golden image byte for byte "
-                f"right after each retirement and again after the last, {sentinel} sentinel "
+                f"right after each retirement and again {DRAIN_CYCLES} clk_smc_i cycles after the "
+                f"last, {sentinel} sentinel "
                 f"bytes between and around the rows and at "
                 f"the place of one more row unchanged, every source row unchanged; "
                 f"drawn={drawn}",
@@ -635,7 +694,9 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
             ),
             (
                 "CHK-DXM-BURST-BOUND",
-                f"every AR and AW burst of each transfer stays inside its bound (reduce set: "
+                f"every AR and AW burst recorded from the launch of a transfer to its checks lies "
+                f"in the source or destination span of that transfer, no burst was recorded "
+                f"outside those windows, and each stays inside its bound (reduce set: "
                 f"at most 2^MAX_LLEN beats inside a 2^(MAX_LLEN+3)-byte block; reduce clear: at "
                 f"most {MAX_BEATS} beats inside a 2 KiB block): {'; '.join(bounds)}; binding "
                 f"reduce-set transfers, a row crossing a 2^(MAX_LLEN+3)-byte block boundary "
@@ -671,7 +732,13 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
             await self._await_settle(x, want)
             self._check_id(x, label, done_compared=False)
             self._compare(x, tag, 0, label)
-            self._collect(x, ar0, aw0)
+            self._collect(x, ar0, aw0, x.reps)
+            cocotb.log.info(
+                "OBS-DXM-ZERO-LENGTH-BURST: bursts from the LENGTH 0 launch to its checks, inside "
+                "the drawn spans, not graded: AR %s; AW %s",
+                _show(x.ar),
+                _show(x.aw),
+            )
             cocotb.log.info(
                 "ZERO_LENGTH DONE_0: returned id %d, DONE_0 before the launch %d, after %d "
                 "(delta %d), want %d, reads %s, drawn reps %d",
@@ -693,7 +760,9 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
             return (
                 f"launch read returned the non-zero id {x.id} = DONE_0 before the launch "
                 f"{x.done_before} plus one, all {GUARD + x.guarded_span(x.dst_stride)} destination "
-                f"bytes kept the sentinel and the source rows are unchanged after {x.polls} "
+                f"bytes kept the sentinel, the source rows are unchanged and none of the "
+                f"{len(x.ar)} AR and {len(x.aw)} AW bursts recorded lies outside the drawn spans, "
+                f"after {x.polls} "
                 f"DONE_0 reads that ended with two reads of {want} with tb_dma_busy low after "
                 f"each; NUM_REPETITIONS_LO read back {reps_rb} before the launch; "
                 f"launch read response {resp}, STATUS_0 0x{x.status:x}; CONFIG 0x{config:x} "
@@ -702,13 +771,14 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
         await self._await_done(x)
         self._check_id(x, label)
         self._compare(x, tag, 1, label)
-        self._collect(x, ar0, aw0)
+        self._collect(x, ar0, aw0, 1)
         return (
             f"launch read returned id {x.id} (DONE_0 before {x.done_before}), DONE_0 reached it "
             f"in {x.polls} polls (one retirement), the first {x.length}-byte destination row "
             f"equals the first source row and the other {x.reps - 1} rows and every gap of the "
             f"{GUARD + x.guarded_span(x.dst_stride)}-byte destination span kept the sentinel, the "
-            f"source rows are unchanged; NUM_REPETITIONS {x.reps}; printed: launch read "
+            f"source rows are unchanged, and the {len(x.ar)} AR and {len(x.aw)} AW bursts lie in "
+            f"the first source and destination row; NUM_REPETITIONS {x.reps}; printed: launch read "
             f"response {resp}, STATUS_0 0x{x.status:x}; CONFIG 0x{config:x} LENGTH {length}; "
             f"drawn={src.cells()}"
         )
@@ -748,8 +818,17 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
         finally:
             cocotb.top.tb_fcov_gate.value = 0
         assert self.launches == N_LAUNCHES, f"{self.launches} launches, want {N_LAUNCHES}"
-        await ClockCycles(cocotb.top.clk_smc_i, 2)
+        await ClockCycles(cocotb.top.clk_smc_i, DRAIN_CYCLES)
+        n_ar, n_aw = self._check_owned()
+        assert len(self.owned) == N_LAUNCHES, f"{len(self.owned)} launches collected"
         self._mark("S6")
+        self._chk(
+            "S6",
+            "CHK-DXM-BURST-OWNER",
+            f"each of the {n_ar} AR and {n_aw} AW bursts recorded at SYS_OUT from before the first "
+            f"launch to {DRAIN_CYCLES} clk_smc_i cycles after the last command belongs to one of "
+            f"the {N_LAUNCHES} launches and passed the span check of that launch",
+        )
         period = self.cfg.smc_clk_period_ns
         self.timeout_paths = [
             f"fuse sense <= {FUSE_SENSE_BOUND} clk_smc_i rises",
