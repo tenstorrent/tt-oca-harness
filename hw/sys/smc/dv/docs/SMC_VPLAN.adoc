@@ -1565,7 +1565,7 @@ generated reset words and written patterns, with each measured period equal to t
 |`smc_dfd_ro_mmr_write_test` |3 |Every read-only DFD MMR written, with the write required to be ignored.
 |`smc_dfd_mmr_lane_test` |3 |Every DST, DST-sink and funnel MMR but the sink's RAM data port given one logged one-byte store and then a compared whole write-back, unmapped offsets of each block read and written, and the addresses past the SMC_CLA window refused with DECERR, and the sink's scratch pair read and written as 64-bit AxCACHE 0 accesses.
 |`smc_dfd_cla_live_bus_test` |2 |The CLA's signal event generators, counters and actions driven on a debug bus that moves between two measured states.
-|`smc_dfd_ext_debug_bus_transport_test` |3 |Every bit of `ext_debug_bus_i`, driven from the bench, read on debug-bus lanes 32 to 63 through the mux tree at the bit position `dfd.adoc` gives it.
+|`smc_dfd_ext_debug_bus_transport_test` |3 |Every bit of `ext_debug_bus_i`, driven from the bench, read on debug-bus lanes 32 to 63 through the mux tree at the bit position `dfd.adoc` gives it; lane 26 carries the AVS state index in two states.
 |`smc_dfd_trace_flush_corner_test` |3 |The DST's trace control driven through stream lengths, start/stop action loops, timestamp phases and memory-mode sink flushes.
 |`smc_dfd_trace_reset_test` |3 |A cool reset taken while the DST is tracing, with the DFD required back at its RDL reset state.
 |`smc_dfd_trace_writeout_phase_test` |3 |Sink-mode and stop writes walked a cycle at a time across the memory-arm flush and the single memory write-out, after a stream parked under each supported frame length with the DST and sink lengths equal.
@@ -27497,8 +27497,8 @@ time 0 and the sequence driving it to 0 and back to 1; a passive sampler of thes
 `tb_rst_warm_smc_clk_n`, `tb_hold_ext_boot` and `ext_boot_seq_done` (`ext_boot_seq_done` is the bench assign
 `~tb_hold_ext_boot`: stimulus, not a DUT probe; the sequence samples `1 - tb_hold_ext_boot`), `tb_cpu_core_resets_n` (all core
 bits), `tb_cpu_tile_resets_n` (the per-core resets inside `u_smc_cpu`, after the AND with zero-fill
-completion), `tb_cpu_uncore_reset_n`, `smc_init_mem_done_o`, `tb_cpu_cluster_isolate` and
-`tb_cpu_isolate_req`; `smc_disable_sram_auto_init_i` is held 1 by the bench. No AXI VIP and no
+completion), `tb_cpu_uncore_reset_n`, `smc_init_mem_done_o`, `tb_cpu_mem_zero_state` (the scratch
+zero-fill state), `tb_cpu_scratch_write_count` (clocks with a write on a scratch macro request), `tb_cpu_cluster_isolate` and `tb_cpu_isolate_req`; `smc_disable_sram_auto_init_i` is held 1 by the bench. No AXI VIP and no
 firmware image.
 
 *Run mode*: one testlist entry in `testlists/cpu.toml`; groups `all`, `hosted`; `run_modes` `smoke`;
@@ -27550,7 +27550,10 @@ draws nothing from the seed.
   read fully released.
 . Wait for `smc_init_mem_done_o` to read 1 (bound 20000 cycles from the first cold reset assert);
   require it to read 1 on every recorded edge on which a bit of `tb_cpu_tile_resets_n` reads 1, and
-  require at least one such edge.
+  require at least one such edge. Require `tb_cpu_scratch_write_count` 0 on every
+  edge from the cold reset release to init-done. Log each change of `tb_cpu_mem_zero_state` as
+  `OBS-INIT-ZEROFILL-STATES`, not compared, with the open spec question: which states does a
+  bypassed zero-fill pass through?
 . Require `tb_cpu_cluster_isolate` 1 at the first edge after `rst_primary_smc_clk_no` released and
   on every edge until it falls (bound 2000 cycles); require the fall after the latest of init-done,
   core release and uncore release.
@@ -27581,6 +27584,10 @@ draws nothing from the seed.
 |`CHK-INIT-MEM-DONE-BYPASS` |`smc_init_mem_done_o` must read 1 on every recorded edge on which a tile
   reset (`tb_cpu_tile_resets_n`) reads 1, with initialization bypassed; the first edge it reads 1 and
   the number of edges a wrapper CPU reset output led it are printed.
+|`CHK-INIT-ZEROFILL-BYPASS-NO-WRITES` |With `smc_disable_sram_auto_init_i` at 1 the scratch banks
+  take no write from the cold reset release to init-done: `tb_cpu_scratch_write_count` must read 0 on
+  every recorded edge of that window. The zero-fill sequencer "writes zeros across the scratchpad
+  banks" and the input "bypasses this operation" (`cpu.adoc`, Reset and Boot).
 |`CHK-COLD-SELF-ISOLATE-HELD` |`tb_cpu_cluster_isolate` must read 1 from the first edge after the
   primary reset releases until it falls; the `tb_cpu_isolate_req` values around the fall are
   printed.
@@ -27589,7 +27596,7 @@ draws nothing from the seed.
 |`CHK-COLD-SELF-ISOLATE-FOUR-CYCLES` |That delay must be 4 `clk_smc_i` rises (`cpu.adoc` "CPU AXI
   Isolation": "releasing four cycles after SRAM initialization completes and the uncore is out of
   reset"); the terms and the isolate are sampled on the same rise.
-|`CHK-NONVAC` |The seven steps must stamp in order with strictly increasing time, the eight checker
+|`CHK-NONVAC` |The seven steps must stamp in order with strictly increasing time, the nine checker
   lines must print in step order and the fence edges must increase, with the init-done edge after
   the cold reset assert and not after the first tile reset release, so a truncated run fails.
 |===
@@ -27606,7 +27613,9 @@ the mid-sense release are measured and printed and not compared, because the spe
 state the values. The levels of
 `tb_fuse_reset_n` and `tb_rst_warm_smc_clk_n` in the hold window, the first edge on which
 `smc_init_mem_done_o` reads 1 and the `tb_cpu_isolate_req` values around the isolate fall are
-printed.
+printed. The zero-fill state is logged and not compared: no document gives the states a bypassed
+zero-fill passes through, so a sequencer that enters its busy state for a cycle without writing is
+not rejected.
 
 '''''
 
@@ -30378,7 +30387,8 @@ Drive `smc_dfd_trace_flush_corner_test_seq`. Each checker below is a named compa
 *BFM / Model*: ocah_axi_vip (AXI) on SEP_IN; `DFX_CTRL.DEBUG_CTRL` and `DFX_CTRL.DEBUG_BUS_MUX`;
 the CLA registers `CDbgClaCtrlStatus`, `CDbgNode0Eap0`, `CDbgEapStatus`, `CDbgMuxSelLo` and
 `CDbgSignalSnapshotNode0Eap0Lo` / `Hi`; the bench knob `tb_ext_debug_bus`, which drives the 512
-bits of `ext_debug_bus_i`
+bits of `ext_debug_bus_i`; the AVS controller register `AVS_CFG_1` and the passive probe
+`tb_avsbus_cur_state_debug` (the 17-bit one-hot AVS state), sampled on `clk_periph_i`
 
 *Run mode*: one testlist entry in `testlists/cpu.toml`; groups `all`, `hosted`; `run_modes` `smoke`;
 `timeout_sec` 1800; tags `ci`; seed 1; tool Verilator (cocotb).
@@ -30386,7 +30396,7 @@ bits of `ext_debug_bus_i`
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: Every bit of `ext_debug_bus_i`, driven from the bench, read on debug-bus lanes 32 to 63 through the mux tree at the bit position `dfd.adoc` gives it.
+*Objective*: Every bit of `ext_debug_bus_i`, driven from the bench, read on debug-bus lanes 32 to 63 through the mux tree at the bit position `dfd.adoc` gives it; and debug-bus lane 26 carrying the index of the AVS one-hot state in `AVS_IDLE` and in `AVS_SLAVE_RESYNC`.
 
 *Test Coverage*:
 
@@ -30408,6 +30418,17 @@ draws nothing from the seed.
   non-zero 16-bit value in each of the 32 lanes and then its complement (each reads the four lanes
   of the window, and the two reads are complements); each of the 64 bits of the window driven
   alone with the other 511 bits at 0 (reads exactly that bit).
+* AVS state lane (`dfd.adoc`, debug-bus lanes table): lane 26 carries "[4:0] index of the set
+  bit of the one-hot state, [5] state not one-hot" and 0 in its other bits. After the external
+  windows the lanes 24 to 27 are routed the same way (level-3 mux 10 selects 0, level-2 mux 4
+  selects 1 to 4, CLA selects 1 to 4), so lane 26 is bits [47:32] of the CLA bus. It is read with
+  the AVS state probe holding the state on every `clk_periph_i` edge from before the snapshot to
+  after it, once in `AVS_IDLE` and once in `AVS_SLAVE_RESYNC`, forced through
+  `AVS_CFG_1.FORCE_SLAVE_RESYNC_OPERATION` with the largest `CLK_DIVIDER_VALUE` so the state
+  holds across the read (`hw/ip/avsbus_controller/doc/architecture.adoc`, AVS Protocol Engine and
+  Protocol State Machine). The controller also resyncs periodically, so a read during which the
+  state moves is taken again, up to four attempts in all. The expected lane is the state's bit index from that state table;
+  `AVS_CFG_1` is written back.
 * The muxes, the CLA mux, the pair, the CLA control and `DEBUG_CTRL` are written back to their
   reset values and the bus is driven back to 0.
 
@@ -30423,14 +30444,17 @@ Drive `smc_dfd_ext_debug_bus_transport_test_seq`. Each checker below is a named 
 |`CHK-DFD-EXT-BUS-LANE-MAP` |In each of the eight windows the CLA bus equals bits [64w+63:64w] of the driven lane pattern and then of its complement; a lane taken from another lane, lanes in another order or a stuck bit fails it
 |`CHK-DFD-EXT-BUS-BIT-WALK` |Each of the 512 bits of `ext_debug_bus_i`, driven alone, reads as exactly that bit of the CLA bus in its window, 512 reads; a bit that reads at another position, at no position or with a second bit set fails it
 |`CHK-DFD-EXT-BUS-WINDOW-ZERO` |With the path of a window open, the bus at 0 and then 1 in every bit outside the window both read 0; a bit of another lane reaching the window fails it. The lane and bit reads of the same window are its non-zero control
+|`CHK-DFD-AVS-STATE-LANE` |Debug-bus lane 26 equals the bit index of the AVS one-hot state with the not-one-hot bit 0, in two states (`AVS_IDLE` and `AVS_SLAVE_RESYNC`); a wrong index, a not-one-hot bit set in a one-hot state or another lane in its place fails it, and so do an inverted bit test and a count that subtracts in the `smc_base` one-hot scan
 |===
 
-*Pass Criteria*: all three checkers hold, every `CDbgMuxSelLo` select write reads back exactly and every sequence assert holds. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: all four checkers hold, every `CDbgMuxSelLo` select write reads back exactly and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The three-cycle delay behind lanes 0 to 31 is not measured: each value is held for
 16 cycles before it is read. A value that changes while it is sampled is not driven; `dfd.adoc`
 states the bits of such a value are synchronized separately. The route is the one `dfd.adoc`
-gives; other select values that reach the same lanes are not walked.
+gives; other select values that reach the same lanes are not walked. The `AVS_SLAVE_RESYNC` read
+of lane 26 can fall in a periodic resync instead of the forced one: the leaf requires the state on
+the probe, not its cause, so it does not show that the force write works.
 
 '''''
 
@@ -32470,13 +32494,17 @@ Run the body of `cocotb/tests/smc_efuse_jtag_lc_access_matrix_test.py`; the test
 |`CHK-EFUSE-JTAG-LC-RMA_SOP_ALT` |Named compare in `smc_efuse_jtag_lc_access_matrix_test.py` at the drawn image position, operation order and non-identity register; the run fails if it mismatches
 |`CHK-EFUSE-JTAG-LC-SIGINT` |Named compare in `smc_efuse_jtag_lc_access_matrix_test.py` at the drawn image position, operation order and non-identity register; the run fails if it mismatches
 |`CHK-EFUSE-JTAG-LC-TEST_DEV` |Named compare in `smc_efuse_jtag_lc_access_matrix_test.py` at the drawn image position, operation order and non-identity register; the run fails if it mismatches
+|`CHK-EFUSE-JTAG-SHIM-ROUTE` |After the matrix, in TEST_DEV: the wrapper merges its shim crossbar port with JTAG accesses to the shim window (`hw/ip/efuse/doc/interface.adoc`, Fuse Bank Control Interface). A JTAG read of shim word 0 (`EFUSE_SHIM_CTRL_WINDOW`) must equal the CPU read of the same word; a JTAG write of that value XOR `0x5A5A0000` must read back over JTAG and over the CPU; the value is then restored over JTAG. A shim access routed to the register block or to the error slave fails it
+|`CHK-EFUSE-JTAG-UNMAPPED-ERR` |After the shim step, in TEST_DEV: a JTAG read of the telemetry receiver base, between the eFuse page and the shim window, and one of the first address past the supplementary fuse slot, both from the generated map, must answer SLVERR with `0xBADCAB1E` (`hw/sys/sep/doc/otp_fuse_controller.adoc`: "any other or blocked access answers SLVERR with read data `0xBADCAB1E`"). An unmapped read routed to the shim answers OKAY and fails it
 |===
 
 
-*Pass Criteria*: `CHK-EFUSE-JTAG-LC-INVALID`, `CHK-EFUSE-JTAG-LC-PROD`, `CHK-EFUSE-JTAG-LC-PROD_END`, `CHK-EFUSE-JTAG-LC-RMA_CHIPLET`, `CHK-EFUSE-JTAG-LC-RMA_CHIPLET_ALT`, `CHK-EFUSE-JTAG-LC-RMA_SOP`, `CHK-EFUSE-JTAG-LC-RMA_SOP_ALT`, `CHK-EFUSE-JTAG-LC-SIGINT`, `CHK-EFUSE-JTAG-LC-TEST_DEV` hold after their compares. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `CHK-EFUSE-JTAG-SHIM-ROUTE`, `CHK-EFUSE-JTAG-UNMAPPED-ERR`, `CHK-EFUSE-JTAG-LC-INVALID`, `CHK-EFUSE-JTAG-LC-PROD`, `CHK-EFUSE-JTAG-LC-PROD_END`, `CHK-EFUSE-JTAG-LC-RMA_CHIPLET`, `CHK-EFUSE-JTAG-LC-RMA_CHIPLET_ALT`, `CHK-EFUSE-JTAG-LC-RMA_SOP`, `CHK-EFUSE-JTAG-LC-RMA_SOP_ALT`, `CHK-EFUSE-JTAG-LC-SIGINT`, `CHK-EFUSE-JTAG-LC-TEST_DEV` hold after their compares. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: one INVALID code is driven per seed, so a regression of 3 seeds drives at most
-three of the nine; the other listed encodings are driven in every run.
+three of the nine; the other listed encodings are driven in every run. An unmapped JTAG read that is
+routed to the eFuse controller is not told from the error slave: the controller's own decode answers
+SLVERR with `0xBADCAB1E` too. Only reads go to unmapped addresses.
 '''''
 
 [[sec-091-smc_efuse_jtag_lc_negative_test]]
@@ -41010,11 +41038,12 @@ Drive `smc_smbus_alert_suspend_test_seq`. Each checker below is a named compare 
 |`CHK-SMBUS-ALERT-SUS-ARA` |Named compare in `smc_smbus_alert_suspend_test_seq.py`; the run fails if it mismatches
 |`CHK-SMBUS-ALERT-SUS-BASIC` |Roll-up token printing the four legs' flags after each leg's raise-capable check has held; it carries no compare of its own
 |`CHK-SMBUS-ALERT-SUS-CLR` |Named compare in `smc_smbus_alert_suspend_test_seq.py`; the run fails if it mismatches
-|`CHK-SMBUS-ALERT-SUS-SUSPEND` |Named compare in `smc_smbus_alert_suspend_test_seq.py`; the run fails if it mismatches
+|`CHK-SMBUS-ALERT-SUS-SUSPEND` |Named compare in `smc_smbus_alert_suspend_test_seq.py`; the run fails if it mismatches. The bench pulls the shared SMBSUS# line low only where the DUT's own SMBSUS# pad drives 0 (`core2pad_en_o` and `core2pad_o` of pads 40, 44 and 48), so the target's status follows the host's pad, not the I2C core output ahead of the padring. The status must follow each suspend edge within 50 polls, a bench bound; no document gives a latency
+|`CHK-SMBUS-ALERT-SUS-HOST-SMBSUS` |The host instance's `SMBUS_STATUS.SMBSUS` reads 0 while it drives suspend and after the release: the padring ties a controller instance's suspend input high (`hw/ip/i2c/doc/index.adoc`: "`SMBUS_STATUS.SMBSUS` therefore reads 0 on a controller instance")
 |===
 
 
-*Pass Criteria*: `CHK-SMBUS-ALERT-SUS-ALERT`, `CHK-SMBUS-ALERT-SUS-ARA`, `CHK-SMBUS-ALERT-SUS-BASIC`, `CHK-SMBUS-ALERT-SUS-CLR`, `CHK-SMBUS-ALERT-SUS-SUSPEND` hold after their compares. Enrolled in: `all`, `hosted`, `i2c`.
+*Pass Criteria*: `CHK-SMBUS-ALERT-SUS-ALERT`, `CHK-SMBUS-ALERT-SUS-ARA`, `CHK-SMBUS-ALERT-SUS-BASIC`, `CHK-SMBUS-ALERT-SUS-CLR`, `CHK-SMBUS-ALERT-SUS-HOST-SMBSUS`, `CHK-SMBUS-ALERT-SUS-SUSPEND` hold after their compares. Enrolled in: `all`, `hosted`, `i2c`.
 
 *Scope limit*: The roll-up token that prints the four legs' flags carries no compare of its own.
 '''''
@@ -43409,9 +43438,10 @@ pad is an input or an output by `I2C_CONTROLLER_MODE_EN`.
   on a write, and the neighbouring registers keep their values (`memory_map.adoc`).
 * The `I2C[1]` alert pad drives `SMBUS_STATUS.SMBALERT` with `I2C_CONTROLLER_MODE_EN` 1 and follows
   `SMBUS_CTRL.SMBALERT` with it 0; `I2C[2]` is checked as an input (`i2c_ctrl.adoc`, `i2c.adoc`).
-* The padring ties the SMBus input a mode does not read to the deasserted level (`smc_padring`
-  `gen_i2c_connections`: `i2c_smbus_alert_n_o` high in target mode, `i2c_smbus_n_o` high in host
-  mode; no document states it): the host-mode `I2C[1]` and `I2C[2]` read `SMBUS_STATUS.SMBSUS` 0 in
+* The padring ties the SMBus input a mode does not read to the deasserted level, also while the
+  instance drives that pad low (`hw/ip/i2c/doc/index.adoc`: suspend for a controller, alert for a
+  target; `SMBUS_STATUS.SMBSUS` reads 0 on a controller instance and `SMBUS_STATUS.SMBALERT` reads 0
+  on a target instance): the host-mode `I2C[1]` and `I2C[2]` read `SMBUS_STATUS.SMBSUS` 0 in
   16 of 16 reads with the suspend pad released and again while they drive it low, and the
   target-mode `I2C[1]` reads `SMBUS_STATUS.SMBALERT` 0 in 16 of 16 reads while it drives its alert
   pad low and again after it releases it.
