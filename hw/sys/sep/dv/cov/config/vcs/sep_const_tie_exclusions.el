@@ -3095,7 +3095,7 @@ Toggle shadow_regs_o.locks.locks [65] "logic shadow_regs_o.locks.locks[95:0]"
 Toggle shadow_regs_o.locks.locks [83] "logic shadow_regs_o.locks.locks[95:0]"
 Toggle shadow_regs_o.locks.locks [85] "logic shadow_regs_o.locks.locks[95:0]"
 
-CHECKSUM: "3996545397 2187268593"
+CHECKSUM: "717096898 3536806127"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto
 ANNOTATION: "SEP-EFUSE-TIED-ZERO-LOCKS: the u_efuse_shadow_regs entry of this tag cites how reset, preload, fuse sense and register write hold lock bits 17, 43, 45, 65, 83 and 85 at 0. shadow_regs_o is the eFuse wrapper output (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:502; hw/sys/sep/rtl/sep_crypto.sv:724), which is the shadow map or 0 (hw/ip/efuse/rtl/efuse_token_processing.sv:335-345). NOT waived: every other lock bit, and the policy write-lock bits 16, 42, 44, 64, 82 and 84. sep_efuse_policy_lock_test checks that the six bits read back 0."
 Toggle shadow_regs_o.fields.locks.reserved_17 "logic shadow_regs_o.fields.locks.reserved_17[0:0]"
@@ -3111,7 +3111,7 @@ Toggle shadow_regs_o.locks.locks [65] "logic shadow_regs_o.locks.locks[95:0]"
 Toggle shadow_regs_o.locks.locks [83] "logic shadow_regs_o.locks.locks[95:0]"
 Toggle shadow_regs_o.locks.locks [85] "logic shadow_regs_o.locks.locks[95:0]"
 
-CHECKSUM: "1559387311 103226523"
+CHECKSUM: "1157554304 3454958616"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_lifecycle_ctrl
 ANNOTATION: "SEP-EFUSE-TIED-ZERO-LOCKS: the u_efuse_shadow_regs entry of this tag cites how reset, preload, fuse sense and register write hold lock bits 17, 43, 45, 65, 83 and 85 at 0. shadow_regs_i is the eFuse wrapper output (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:502; hw/sys/sep/rtl/sep_crypto.sv:724,762), which is the shadow map or 0 (hw/ip/efuse/rtl/efuse_token_processing.sv:335-345). NOT waived: every other lock bit, and the policy write-lock bits 16, 42, 44, 64, 82 and 84. sep_efuse_policy_lock_test checks that the six bits read back 0."
 Toggle shadow_regs_i.fields.locks.reserved_17 "logic shadow_regs_i.fields.locks.reserved_17[0:0]"
