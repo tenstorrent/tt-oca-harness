@@ -116,7 +116,13 @@ module dtp
   parameter type  xtrig_axil_req_t = dtp_pkg::dtp_axil_32_32_req_t,  // Cross-trigger CSR AXI-Lite request type.
   parameter type  xtrig_axil_resp_t = dtp_pkg::dtp_axil_32_32_resp_t  // Cross-trigger CSR AXI-Lite response type.
 ) (
-  input  logic clk_i,                           // System clock for non-JTAG logic.
+  input  logic clk_i,                           // System clock for non-JTAG logic, the cross-trigger
+                                                // CSRs included.
+  input  logic clk_xtrig_i,                     // Cross-trigger clock for the cross-trigger ports,
+                                                // the matrix and the clock-stop control. It must
+                                                // come from the same source as clk_i; only clk_i can
+                                                // stop. Connect it to clk_i when no separate clock
+                                                // exists.
   input  logic rst_n_i,                         // Active-low reset for non-JTAG logic.
 
   input  logic pwr_on_rst_ni,                   // Power-on reset for JTAG logic, active-low.
@@ -697,6 +703,7 @@ module dtp
     .axil_resp_t      (xtrig_axil_resp_t)
   ) u_cross_trigger_network (
     .clk_i               (clk_i),
+    .clk_xtrig_i         (clk_xtrig_i),
     .rst_ni              (rst_n_i),
 
     // AXI-Lite CSR interface

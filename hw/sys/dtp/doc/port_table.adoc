@@ -23,7 +23,8 @@ endif::backend-html5[]
 |===
 |Interface Name |Type |Dir |Width |Description / Default |Connection
 
-|`clk_i` |`logic` |In |1 |System clock for cross trigger logic and JTAG2AXI bridges. |System clock
+|`clk_i` |`logic` |In |1 |System clock for the cross trigger CSRs and the JTAG2AXI bridges. |System clock
+|`clk_xtrig_i` |`logic` |In |1 |Cross-trigger clock for the cross trigger ports, the matrix and the clock-stop control. Must come from the same source as `clk_i`; only `clk_i` can stop. |System clock, or a clock from the same source that runs during a clock stop
 |`rst_n_i` |`logic` |In |1 |System reset (active low). Resets the cross trigger logic and the JTAG2AXI bridges; does not affect the TAP controller. |System reset
 |`pwr_on_rst_ni` |`logic` |In |1 |Power-on reset for JTAG state machine (active low, asynchronous). |Power-on reset
 |`dbg_disable_i` |`sep_lifecycle_ctrl_pkg::dbg_disable_t` |In |- |Per-path lifecycle controls for disabling debug and test interfaces. Active-high (1 = path disabled). DTP synchronizes the STAP and iJTAG fields into the JTAG TCK domain and the JTAG2AXI fields into the `clk_i` domain. The IC_RESET override gate and `sep_dmi_core_enable_o` use the levels with no synchronizer: drive each field from an off-scan flop that a primary reset sets to 1. |SEP lifecycle controller or adopter-equivalent policy source

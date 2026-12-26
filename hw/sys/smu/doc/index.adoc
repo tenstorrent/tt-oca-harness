@@ -40,7 +40,8 @@ ifdef::backend-pdf[]
 endif::backend-pdf[]
 
 [[smu-primary-reset-release]]
-These three subsystems share a single primary clock domain (`clk_smu_i`) and
+These three subsystems share a single primary clock domain (`clk_smu_i`; the DTP
+cross-trigger logic uses `clk_xtrig_i`, which has the same source) and
 one primary reset, `rst_primary_smc_clk_no`, which the SMC's reset unit
 generates. The SMC primary domain, the DTP, the SEP's early infrastructure and
 the SMU AXI crossbar leave that reset together, on the same `clk_smu_i` edge.

@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 <!-- SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc. -->
-<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="1062" viewBox="0 0 1040 1062" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="1090" viewBox="0 0 1040 1090" role="img" aria-labelledby="title desc">
 <title id="title">DTP clock distribution</title>
-<desc id="desc">Clock distribution in the DTP. Two clocks enter: clk_i, the system clock, which is clk_smu_i in the SMU, and the JTAG TCK on jtag_ptap_client_tap_ctrl_i.tck. clk_i clocks all of u_cross_trigger_network: the AXI-Lite CSR crossbar u_axil_xbar, the matrix u_ctm, the XTRIG_NUM_CTP external ports gen_ext_ctp[XTRIG_NUM_CTP-1:0].u_ctp and XTRIG_NUM_INT_CT internal ports gen_int_ctp[XTRIG_NUM_INT_CT-1:0].u_int_ctp_core, whose synchronisers bring the cross-trigger inputs onto clk_i, and u_clock_stop_ctrl, whose u_clk_stop_sync brings the clock-stop requests onto clk_i. In u_jtag_intf_unit, TCK clocks eight of the 11 dbg_disable_i synchronisers, the primary TAP u_jtag_ptap with its TAP controller, instruction register, TDRs, TDO retiming flop and the DEBUG_CONTROL TDR with its cla_clock_stop synchroniser, the I/O, SMC and SEP STAPs, the JTAG_NUM_EXTRA_STAPS extra STAPs gen_extra_staps.gen_extra_stap[JTAG_NUM_EXTRA_STAPS-1:0].u_stap_extra and the three SIBs. clk_i reaches u_jtag_intf_unit for the three dbg_disable_i synchronisers of the JTAG2AXI bridges and for the AXI side of the bridges u_smc_jtag2axi, u_smc_otp_jtag2axi and u_sep_otp_jtag2axi, each of which crosses between TCK and clk_i in its DMI request and response crossings u_cdc_req and u_cdc_resp. TCK leaves the DTP unchanged on the host TAP control of each STAP and on the host scan control of the boundary-scan, extended STAP, DFT and DFD ports.</desc>
+<desc id="desc">Clock distribution in the DTP. Three clocks enter: clk_i, the system clock, which is clk_smu_i in the SMU, clk_xtrig_i, the cross-trigger clock from the same source, and the JTAG TCK on jtag_ptap_client_tap_ctrl_i.tck. In u_cross_trigger_network, clk_i clocks the AXI-Lite CSR crossbar u_axil_xbar and the CSRs of the matrix u_ctm and of the external ports, and clk_xtrig_i clocks the routing registers of u_ctm, the XTRIG_NUM_CTP external ports gen_ext_ctp[XTRIG_NUM_CTP-1:0].u_ctp and XTRIG_NUM_INT_CT internal ports gen_int_ctp[XTRIG_NUM_INT_CT-1:0].u_int_ctp_core, whose synchronisers bring the cross-trigger inputs onto clk_xtrig_i, and u_clock_stop_ctrl, whose u_clk_stop_sync brings the clock-stop requests onto clk_xtrig_i. In u_jtag_intf_unit, TCK clocks eight of the 11 dbg_disable_i synchronisers, the primary TAP u_jtag_ptap with its TAP controller, instruction register, TDRs, TDO retiming flop and the DEBUG_CONTROL TDR with its cla_clock_stop synchroniser, the I/O, SMC and SEP STAPs, the JTAG_NUM_EXTRA_STAPS extra STAPs gen_extra_staps.gen_extra_stap[JTAG_NUM_EXTRA_STAPS-1:0].u_stap_extra and the three SIBs. clk_i reaches u_jtag_intf_unit for the three dbg_disable_i synchronisers of the JTAG2AXI bridges and for the AXI side of the bridges u_smc_jtag2axi, u_smc_otp_jtag2axi and u_sep_otp_jtag2axi, each of which crosses between TCK and clk_i in its DMI request and response crossings u_cdc_req and u_cdc_resp. TCK leaves the DTP unchanged on the host TAP control of each STAP and on the host scan control of the boundary-scan, extended STAP, DFT and DFD ports.</desc>
 <defs>
 <marker id="ae" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L10,4.5 L0,9 Z" fill="#103525"/></marker>
 <marker id="as" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="3" refY="4.5" orient="auto"><path d="M10,0 L0,4.5 L10,9 Z" fill="#103525"/></marker>
@@ -89,7 +89,7 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 
 </style>
 </defs>
-<rect width="1040" height="1062" fill="#ffffff"/>
+<rect width="1040" height="1090" fill="#ffffff"/>
 <rect class="smu" x="230" y="14" width="530" height="998" rx="8"/>
 <text class="b" x="240" y="1000" text-anchor="start">dtp</text>
 <text class="s" x="14" y="34" text-anchor="start">clk_i</text>
@@ -98,31 +98,36 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 <path class="n-jtag" d="M17,64 L246,64"/>
 <rect class="core" x="280" y="76" width="464" height="232" rx="6"/>
 <text class="bt" x="290" y="96" text-anchor="start">u_cross_trigger_network</text>
-<path class="a-smu" d="M262,40 L262,96 L279,96"/>
-<circle cx="262" cy="96" r="4" fill="#5b6670"/>
+<path class="a-smu" d="M262,40 L262,128 L279,128"/>
+<circle cx="262" cy="128" r="4" fill="#5b6670"/>
+<text class="s" x="14" y="82" text-anchor="start">clk_xtrig_i</text>
+<path class="n-tel" d="M17,88 L241,88 M251,88 L257,88"/>
+<path class="a-tel" d="M267,88 L279,88"/>
 <rect x="296" y="108" width="212" height="40" rx="4" fill="#e2efe6"/>
 <rect class="outl" x="296" y="108" width="212" height="40" rx="4"/>
 <text class="s" x="306" y="125" text-anchor="start">u_axil_xbar</text>
 <text class="si" x="306" y="141" text-anchor="start">AXI-Lite CSR crossbar</text>
-<rect x="516" y="108" width="212" height="40" rx="4" fill="#e2efe6"/>
+<rect x="517" y="109" width="105" height="38" rx="0" fill="#e2efe6"/>
+<rect x="622" y="109" width="105" height="38" rx="0" fill="#ece4f3"/>
 <rect class="outl" x="516" y="108" width="212" height="40" rx="4"/>
 <text class="s" x="526" y="125" text-anchor="start">u_ctm</text>
-<text class="si" x="526" y="141" text-anchor="start">cross-trigger matrix</text>
-<rect x="296" y="156" width="432" height="40" rx="4" fill="#e2efe6"/>
+<text class="si" x="526" y="141" text-anchor="start">CSRs, cross-trigger matrix</text>
+<rect x="297" y="157" width="215" height="38" rx="0" fill="#e2efe6"/>
+<rect x="512" y="157" width="215" height="38" rx="0" fill="#ece4f3"/>
 <rect class="outl" x="296" y="156" width="432" height="40" rx="4"/>
 <text class="s" x="306" y="173" text-anchor="start">gen_ext_ctp[XTRIG_NUM_CTP-1:0]</text>
-<text class="si" x="306" y="189" text-anchor="start">u_ctp: cross-trigger inputs to clk_i</text>
-<rect x="296" y="204" width="432" height="40" rx="4" fill="#e2efe6"/>
+<text class="si" x="306" y="189" text-anchor="start">u_ctp: CSRs; cross-trigger inputs to clk_xtrig_i</text>
+<rect x="296" y="204" width="432" height="40" rx="4" fill="#ece4f3"/>
 <rect class="outl" x="296" y="204" width="432" height="40" rx="4"/>
 <text class="s" x="306" y="221" text-anchor="start">gen_int_ctp[XTRIG_NUM_INT_CT-1:0]</text>
-<text class="si" x="306" y="237" text-anchor="start">u_int_ctp_core: cross-trigger inputs to clk_i</text>
-<rect x="296" y="252" width="432" height="40" rx="4" fill="#e2efe6"/>
+<text class="si" x="306" y="237" text-anchor="start">u_int_ctp_core: cross-trigger inputs to clk_xtrig_i</text>
+<rect x="296" y="252" width="432" height="40" rx="4" fill="#ece4f3"/>
 <rect class="outl" x="296" y="252" width="432" height="40" rx="4"/>
 <text class="s" x="306" y="269" text-anchor="start">u_clock_stop_ctrl</text>
-<text class="si" x="306" y="285" text-anchor="start">u_clk_stop_sync: clock-stop requests to clk_i</text>
+<text class="si" x="306" y="285" text-anchor="start">u_clk_stop_sync: clock-stop requests to clk_xtrig_i</text>
 <rect class="core" x="280" y="328" width="464" height="644" rx="6"/>
 <text class="bt" x="290" y="348" text-anchor="start">u_jtag_intf_unit</text>
-<path class="a-smu" d="M262,96 L262,342 L279,342"/>
+<path class="a-smu" d="M262,128 L262,342 L279,342"/>
 <path class="a-jtag" d="M246,64 L246,360 L279,360"/>
 <rect x="296" y="368" width="432" height="40" rx="4" fill="#e3eef8"/>
 <rect class="outl" x="296" y="368" width="432" height="40" rx="4"/>
@@ -192,6 +197,8 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 <text class="s" x="58" y="1045" text-anchor="start">clk_i</text>
 <path class="n-jtag" d="M110,1040 L146,1040"/>
 <text class="s" x="154" y="1045" text-anchor="start">TCK</text>
+<path class="n-tel" d="M14,1068 L50,1068"/>
+<text class="s" x="58" y="1073" text-anchor="start">clk_xtrig_i, from the same source as clk_i</text>
 <rect x="207" y="1032" width="19" height="16" rx="0" fill="#e3eef8"/>
 <rect x="226" y="1032" width="19" height="16" rx="0" fill="#e2efe6"/>
 <rect class="outl" x="206" y="1031" width="40" height="18" rx="4"/>

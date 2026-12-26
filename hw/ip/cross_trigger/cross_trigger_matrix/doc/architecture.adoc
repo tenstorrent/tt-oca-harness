@@ -59,7 +59,7 @@ endif::backend-html5[]
 |All selected pulses are OR-reduced: `ct_src_comb = \|selected_pulses`
 
 |Registration
-|The combinatorial result is registered on `clk_i` rising edge: `ct_src_o <= ct_src_comb`
+|The combinatorial result is registered on `clk_xtrig_i` rising edge: `ct_src_o <= ct_src_comb`
 |===
 
 ifdef::backend-html5[]

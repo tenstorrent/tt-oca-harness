@@ -21,6 +21,11 @@
 // the resolved wires, and each port's receive pulse is exposed for cycle
 // checks. In point-to-point mode a pad is push-pull and the core ignores the
 // pad input, so the wire model has no effect there.
+//
+// u_dut_nonstop is a second network with the inputs of u_dut, for the sanity
+// test of the separate cross-trigger clock (ctn_nonstop_clock_sanity_test; not
+// a DV test). Its clk_i stops while its own stop_clks_o is high, and its
+// clk_xtrig_i always runs. u_dut has one clock and is its reference. No CSR response of u_dut_nonstop reaches the AXI4-Lite master.
 
 `timescale 1ns / 1ps
 
@@ -60,6 +65,12 @@ module cross_trigger_network_tb_top
   input  wire                                jtag_clock_stop,
   output wire                                stop_clks,
   output wire                                cla_clock_stop,
+
+  // Second network with a separate cross-trigger clock (sanity test only)
+  output wire                                nonstop_clk_i,
+  output wire                                nonstop_stop_clks,
+  output wire [DefaultNumIntCt-1:0]          nonstop_ctm_src_req,
+  output wire [DefaultNumCtp-1:0]            nonstop_ctp_req_out_dout_en,
 
   // Internal cross trigger interface (CLA side of the internal CT ports)
   output wire [DefaultNumIntCt-1:0]       ctm_src_req,
@@ -181,6 +192,7 @@ module cross_trigger_network_tb_top
     .INT_CT_MODE(IntCtMode)
   ) u_dut (
     .clk_i                 (clk),
+    .clk_xtrig_i           (clk),
     .rst_ni                (rst_n),
 
     .axil_req_i            (axil_req),
@@ -215,6 +227,53 @@ module cross_trigger_network_tb_top
     .ctp_ack_out_dout_en_o (ctp_ack_out_dout_en),
     .ctp_ack_out_din_i     (ctp_ack_out_din),
     .ctp_ack_out_din_en_o  (ctp_ack_out_din_en)
+  );
+
+  // The clock gate of an integration: the enable changes only while clk is low.
+  logic nonstop_clk_en;
+  initial nonstop_clk_en = 1'b1;
+  always @(negedge clk) nonstop_clk_en <= (nonstop_stop_clks !== 1'b1);
+  assign nonstop_clk_i = clk & nonstop_clk_en;
+
+  cross_trigger_network #(
+    .INT_CT_MODE(IntCtMode)
+  ) u_dut_nonstop (
+    .clk_i                 (nonstop_clk_i),
+    .clk_xtrig_i           (clk),
+    .rst_ni                (rst_n),
+
+    .axil_req_i            (axil_req),
+    .axil_resp_o           (),
+
+    .clk_stop_req_i        (clk_stop_req),
+    .jtag_clock_stop_i     (jtag_clock_stop),
+    .stop_clks_o           (nonstop_stop_clks),
+    .cla_clock_stop_o      (),
+
+    .ctm_src_req_o         (nonstop_ctm_src_req),
+    .ctm_src_ack_i         (ctm_src_ack),
+    .ctm_dst_req_i         (ctm_dst_req),
+    .ctm_dst_ack_o         (),
+
+    .ctp_req_out_dout_o    (),
+    .ctp_req_out_dout_en_o (nonstop_ctp_req_out_dout_en),
+    .ctp_req_out_din_i     (ctp_req_out_din),
+    .ctp_req_out_din_en_o  (),
+
+    .ctp_req_in_dout_o     (),
+    .ctp_req_in_dout_en_o  (),
+    .ctp_req_in_din_i      (ctp_req_in_din),
+    .ctp_req_in_din_en_o   (),
+
+    .ctp_ack_in_dout_o     (),
+    .ctp_ack_in_dout_en_o  (),
+    .ctp_ack_in_din_i      (ctp_ack_in_din),
+    .ctp_ack_in_din_en_o   (),
+
+    .ctp_ack_out_dout_o    (),
+    .ctp_ack_out_dout_en_o (),
+    .ctp_ack_out_din_i     (ctp_ack_out_din),
+    .ctp_ack_out_din_en_o  ()
   );
 
 endmodule : cross_trigger_network_tb_top

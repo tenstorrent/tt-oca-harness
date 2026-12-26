@@ -25,8 +25,9 @@ if {![info exists dtp_jtag_enable]} { set dtp_jtag_enable 1 }
 
 # Boundary clocks: block-top only. At a parent these nets carry the parent's clocks.
 if {[cdc_is_block_top]} {
-# System clock
-create_clock -add -name DTPCLK -period $clock_periods(SYSCLK_PERIOD) [get_ports "clk_i"]
+# System clock. The cross-trigger clock port has the same source, so it is the same clock: the
+# paths between clk_i and clk_xtrig_i flops are synchronous and must meet timing.
+create_clock -add -name DTPCLK -period $clock_periods(SYSCLK_PERIOD) [get_ports {clk_i clk_xtrig_i}]
 
 # JTAG TCK (from tap_ctrl struct, or from the DMI TDR ports of an external JTAG block)
 if {$dtp_jtag_enable} {

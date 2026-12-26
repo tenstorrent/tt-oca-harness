@@ -25,6 +25,13 @@ ports) may change in any release; the notes list what an adopter must change.
   `ERROR` = `0x04`. It also takes upstream #1388 and #1402: a key-vault error
   response ends a `kv_fsm` transfer at that dword. The flops under its sparse
   state flop come from a vendor overlay that instantiates `prim_flop` (#4610).
+- `smu`, `dtp`, `cross_trigger_network`, `cross_trigger_matrix` and
+  `cross_trigger_port` have a new clock input `clk_xtrig_i` with no default. It
+  clocks the cross-trigger ports, the matrix and the clock-stop control; the
+  cross-trigger CSRs stay on the system clock. Connect it to the net that drives
+  the system clock input to keep the behavior of 0.8.1, or to a clock from the
+  same source that runs during a debug clock stop, so that cross triggers pass
+  while the system clock is stopped (#4624).
 
 ### Fixed
 
