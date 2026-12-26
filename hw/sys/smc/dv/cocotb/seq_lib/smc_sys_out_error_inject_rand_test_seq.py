@@ -106,6 +106,10 @@ FUSE_BOUND = 200_000
 ZEROER_POLLS = 40_000
 DMA_POLLS = 3000
 DMA_POLL_CYCLES = 50
+# dma.adoc, Retirement Counting: DONE_0 "resets to 1 and adds 1 for each retirement".
+DMA_DONE_RESET = 1
+# clk_smc_i cycles between the last pass and the last DONE_0 read; bench-chosen.
+DMA_QUIET_CYCLES = 1000
 _STEP_OF = {"JTAG": "S2", "ZEROER": "S3", "DMA": "S4"}
 _CHECKERS = (
     ("CHK-SOE-JTAG-CODE", "S2"),
@@ -185,8 +189,9 @@ class smc_sys_out_error_inject_rand_test_seq(output_fabric_pass_all_cfg_seq):
         self._chk_marks: list[tuple[str, int]] = []
         self._fuse_last: dict[str, int] = {}
         self._last = {"zeroer": "unused", "dma": "unused", "dma_err": "unused"}
-        # DONE_0 after the last copy: its reset value 1 plus one retirement per copy launched.
-        self.dma_retired = 0
+        # DONE_0 after the last copy: its reset value plus one retirement per copy launched.
+        self.dma_retired = DMA_DONE_RESET
+        self.dma_final = -1
         self._lines: dict[str, list[str]] = {c: [] for c, _ in _CHECKERS}
         self.sampler = _Sampler()
 
@@ -397,7 +402,12 @@ class smc_sys_out_error_inject_rand_test_seq(output_fabric_pass_all_cfg_seq):
     async def _dma_baseline(self) -> None:
         src = self._dma_seed(0xFF)
         ar0, aw0 = len(self.sampler.ar), len(self.sampler.aw)
+        reset = await self.csr_read("DMA_BASE_DONE_RESET", DMA_CTRL_DONE_0)
+        assert reset == DMA_DONE_RESET, (
+            f"DONE_0 {reset} before the first copy, want its reset value {DMA_DONE_RESET}"
+        )
         ident = await self._dma_launch("DMA_BASE")
+        assert ident == reset + 1, f"baseline copy id {ident}, DONE_0 was {reset}"
         ok, done = await self._dma_poll("DMA_BASE", ident, DMA_POLLS, "dma")
         assert ok, f"baseline copy id {ident}: DONE_0 {done} after {DMA_POLLS} polls"
         await ClockCycles(cocotb.top.clk_smc_i, 2)
@@ -408,6 +418,14 @@ class smc_sys_out_error_inject_rand_test_seq(output_fabric_pass_all_cfg_seq):
             )
         self._dma_compare("DMA_BASE", src)
         self.dma_retired = done
+
+    async def _dma_final_count(self) -> None:
+        await ClockCycles(cocotb.top.clk_smc_i, DMA_QUIET_CYCLES)
+        self.dma_final = await self.csr_read("DMA_FINAL_DONE", DMA_CTRL_DONE_0)
+        assert self.dma_final == self.dma_retired, (
+            f"DONE_0 {self.dma_final}, read {DMA_QUIET_CYCLES} clk_smc_i after the last pass, want "
+            f"{self.dma_retired}, {DMA_DONE_RESET} plus one retirement for each copy launched"
+        )
 
     async def _dma_pass(self, p: _Pass) -> None:
         bursts = self.dma_bursts[p.direction]
@@ -602,6 +620,7 @@ class smc_sys_out_error_inject_rand_test_seq(output_fabric_pass_all_cfg_seq):
             # exception; the gate is written after the next clock edge.
             await RisingEdge(cocotb.top.clk_smc_i)
             self._gate(0)
+        await self._dma_final_count()
 
         drawn = {c: "; ".join(lines) for c, lines in self._lines.items()}
         self._log_chk(
@@ -620,8 +639,10 @@ class smc_sys_out_error_inject_rand_test_seq(output_fabric_pass_all_cfg_seq):
         )
         self._log_chk(
             "CHK-SOE-DMA-RETIRES",
+            f"DONE_0 read {DMA_DONE_RESET} before the first copy; "
             f"every copy with an errored burst retired once (DONE_0 rose by 1 to its id within "
-            f"{DMA_POLLS} polls), and every recovery copy after it retired once, "
+            f"{DMA_POLLS} polls), and every recovery copy after it retired once (DONE_0 "
+            f"read {self.dma_final}, {DMA_QUIET_CYCLES} clk_smc_i after the last pass), "
             f"byte-exact; STATUS_0 read 0x{DMA_STATUS_IDLE:03x} once the errored copy had retired; "
             f"an errored read beat landed with the data the responder returned and the rest of that "
             f"copy as its source; the bursts beside an errored write burst landed as their source; "
