@@ -10,11 +10,13 @@ CCACHE_DISABLE=1 python3 tools/dv/run_dv.py --dut smu \\
 
 from __future__ import annotations
 
+import cocotb
 import pyuvm
 from seq_lib.smu_lc_export_seq import (
     FEAT_CTRL_ALL_ENABLED,
     LANE_ENABLED,
     ExportSpec,
+    SmcFuseDftResetProbe,
     smu_lc_export_seq,
 )
 from smu_base_test import smu_base_test
@@ -33,6 +35,11 @@ class smu_lc_export_rma_chiplet_0_test(smu_base_test):
     """The RMA_CHIPLET image exports 0x96 and leaves the lifecycle-gated paths in its posture."""
 
     use_shared_env = True
+
+    async def bring_up(self) -> None:
+        self.dft_reset_probe = SmcFuseDftResetProbe(cocotb.top)
+        self.dft_reset_probe_task = cocotb.start_soon(self.dft_reset_probe.run())
+        await super().bring_up()
 
     async def run_scenario(self) -> None:
         self.logger.info(

@@ -500,6 +500,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "lcc_feat_ctrl_o equals 64'hFFFF_FFFF_FFFF_FFFF and differs from the 64'h0 reset value",
         ),
         (
+            "CHK-LC-SMC-FUSE-DFT-TEST-DEV",
+            "CHK-LC-SMC-FUSE-DFT-TEST-DEV",
+            "smc_fuse_dft_disable_o reads its reset level 1 under the SEP reset and 0 after sense, "
+            "with the DFT-inserted SMC fuse path open (Case 2 & SMC_FUSE_DBG)",
+        ),
+        (
             "CHK-LC-LANE-SMC-JTAG2AXI-TEST-DEV",
             "CHK-LC-LANE-SMC-JTAG2AXI-TEST-DEV",
             "lcc_dbg_disable_smc_jtag2axi_o equals 1'b0, corroborated by the AR/AW/B launches",
@@ -546,6 +552,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-LC-FEATCTRL-PROD",
             "CHK-LC-FEATCTRL-PROD",
             "lcc_feat_ctrl_o equals 64'hFFFF_0000_0000_0000 and differs from the 64'h0 reset value",
+        ),
+        (
+            "CHK-LC-SMC-FUSE-DFT-PROD",
+            "CHK-LC-SMC-FUSE-DFT-PROD",
+            "smc_fuse_dft_disable_o reads its reset level 1 under the SEP reset and 1 after sense, "
+            "with the DFT-inserted SMC fuse path closed (Case 2 & SMC_FUSE_DBG)",
         ),
         (
             "CHK-LC-LANE-SMC-JTAG2AXI-PROD",
@@ -626,6 +638,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "lcc_feat_ctrl_o equals 64'hFFFF_0000_0000_0000 and differs from the 64'h0 reset value",
         ),
         (
+            "CHK-LC-SMC-FUSE-DFT-PROD-END",
+            "CHK-LC-SMC-FUSE-DFT-PROD-END",
+            "smc_fuse_dft_disable_o reads its reset level 1 under the SEP reset and 1 after sense, "
+            "with the DFT-inserted SMC fuse path closed (Case 2 & SMC_FUSE_DBG)",
+        ),
+        (
             "CHK-LC-FABRIC-NOLAUNCH-PROD-END",
             "CHK-LC-FABRIC-NOLAUNCH-PROD-END",
             "an SMC fabric JTAG2AXI read and write leave the AR, AW and B counters unchanged "
@@ -698,6 +716,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "lcc_feat_ctrl_o equals 64'hFFFF_FFFF_FFFF_FFFF and differs from the 64'h0 reset value",
         ),
         (
+            "CHK-LC-SMC-FUSE-DFT-RMA-SIP",
+            "CHK-LC-SMC-FUSE-DFT-RMA-SIP",
+            "smc_fuse_dft_disable_o reads its reset level 1 under the SEP reset and 0 after sense, "
+            "with the DFT-inserted SMC fuse path open (Case 2 & SMC_FUSE_DBG)",
+        ),
+        (
             "CHK-LC-FABRIC-LAUNCH-RMA-SIP",
             "CHK-LC-FABRIC-LAUNCH-RMA-SIP",
             "an SMC fabric JTAG2AXI read and write advance the DTP-to-SMC debug AXI AR, AW and "
@@ -741,6 +765,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-LC-FEATCTRL-RMA-CHIPLET",
             "CHK-LC-FEATCTRL-RMA-CHIPLET",
             "lcc_feat_ctrl_o equals 64'hFFFF_FFFF_FFFF_FFFF and differs from the 64'h0 reset value",
+        ),
+        (
+            "CHK-LC-SMC-FUSE-DFT-RMA-CHIPLET",
+            "CHK-LC-SMC-FUSE-DFT-RMA-CHIPLET",
+            "smc_fuse_dft_disable_o reads its reset level 1 under the SEP reset and 0 after sense, "
+            "with the DFT-inserted SMC fuse path open (Case 2 & SMC_FUSE_DBG)",
         ),
         (
             "CHK-LC-FABRIC-LAUNCH-RMA-CHIPLET",
@@ -2739,6 +2769,37 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "and SW_RESET_N reads 0x7F, 0x7E and 0x7F after the 1, 0 and 1 writes",
         ),
         (
+            "CHK-SEPRST-KM-ROM-QUIET",
+            "CHK-SEPRST-KM-ROM-QUIET",
+            "with SW_RESET_N bit 0 held from power-up, sep_km_rom_mem_req_o carries no request "
+            "from the S1 setup to the start of the scan that launches the bit 0 release, and "
+            "carries one after it",
+        ),
+        (
+            "CHK-SEPRST-KM-ROM-FETCH",
+            "CHK-SEPRST-KM-ROM-FETCH",
+            "after SW_RESET_N bit 0 releases the Key Manager, sep_km_rom_mem_req_o carries a "
+            "request within the bench bound of 20000 clk_smu_i cycles from the start of the scan "
+            "that launches the release, and each of the first 39 requests was compared and "
+            "returned, on the next ROM clock edge, the 36-bit +km_rom_hex word at the address it "
+            "requested",
+        ),
+        (
+            "CHK-SEPRST-KM-ROM-REHOLD",
+            "CHK-SEPRST-KM-ROM-REHOLD",
+            "with SW_RESET_N bit 0 written and read back as 0 again, sep_km_rom_mem_req_o "
+            "carries no request until the scan that launches the second release starts, after "
+            "requests just before that write",
+        ),
+        (
+            "CHK-SEPRST-KM-ROM-RESTART",
+            "CHK-SEPRST-KM-ROM-RESTART",
+            "after the second release of SW_RESET_N bit 0, the first request on "
+            "sep_km_rom_mem_req_o comes within the same bench bound and has the address of the "
+            "first request after the first release, which the last request before the second hold "
+            "did not have",
+        ),
+        (
             "CHK-SEPRST-NEVER-ISO",
             "CHK-SEPRST-NEVER-ISO",
             "with SW_RESET_N = 0x00, read back as 0x00, the KM mailbox status read (offset 0xC) "
@@ -2780,7 +2841,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "handshake after the reset edge because the bench holds RREADY until then; "
             "a fresh SEP SRAM write and read after the release are OKAY with their data; the "
             "DMA / PERIPH bus-error status readback and the system-bus egress write and read "
-            "after the bite are logged as OBS-SEPRST-BITE-ORPHAN lines, never compared",
+            "after the bite are logged as OBS-SEPRST-BITE-ORPHAN lines, never compared; it passes "
+            "only when GUARD-SEPRST-BITE-DMA-FAULT and GUARD-SEPRST-BITE-AES-FAULT saw the DMA "
+            "read and the CPU byte store latch their bus-error status bits before the bite",
         ),
         (
             "CHK-NONVAC",

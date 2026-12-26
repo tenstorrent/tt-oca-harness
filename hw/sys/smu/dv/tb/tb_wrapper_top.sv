@@ -1580,6 +1580,14 @@ module smu_wrapper_uvm_top
     end
   end
 
+  // The Key Manager ROM port where it leaves the SMU (sep_km_rom_mem_req_o and
+  // sep_km_rom_mem_rsp_i), for leaves that check the ROM fetches against the image.
+  assign tb_km_rom_clk    = u_dut.km_rom_mem_req.clk;
+  assign tb_km_rom_req    = u_dut.km_rom_mem_req.req;
+  assign tb_km_rom_addr   = u_dut.km_rom_mem_req.addr;
+  assign tb_km_rom_rdata  = u_dut.km_rom_mem_rsp.rdata;
+  assign tb_km_rom_parity = u_dut.km_rom_mem_rsp.parity;
+
   // ------------------------------------------------------------------
   // DTP / JTAG observation taps -- SEP-independent, and kept in their own
   // block so they stay separate from the sep_* observables above.
@@ -1986,7 +1994,7 @@ module smu_wrapper_uvm_top
     .lcc_demote_state_1_o (lcc_demote_state_1_o),
     .lcc_demote_state_2_o (lcc_demote_state_2_o),
     .sep_fuse_dft_disable_o (),
-    .smc_fuse_dft_disable_o (),
+    .smc_fuse_dft_disable_o (tb_smc_fuse_dft_disable),
     .sep_fuse_sense_done_o,
     .clk_sep_wdt_i,
     .secure_tm_o (secure_tm_w),
