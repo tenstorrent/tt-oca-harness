@@ -68,44 +68,45 @@ write-one-to-clear (CHK-EFUSE-SIP-SIGINT-READ). CTRL-EFUSE-SIP-SIGINT-TERM reads
 
 After the disagreement check, a cold reset cuts a hash in progress on each of
 the three token channels (RMA_SIP, RMA_CHIPLET, SEC_DISABLE). Each cut starts
-from a completed wrong-token hash (Mismatch held, CTRL-HASH-CUT-HELD), writes
-the legal token words, writes the go bit over the JTAG AXI-Lite port and asserts ``rst_ni`` a
-counted number of cycles after that write's AW and W handshakes, then
-re-senses. A cut before the start keeps the held Mismatch; a cut after the
-start and before the hash ends reads Idle, because a start clears the digest
-validity and reset does not restore it
+from a completed wrong-token hash (Mismatch held, CTRL-HASH-CUT-HELD, first read
+Idle, CTRL-TOKEN-GO-IDLE), writes the legal token words, writes the go bit over
+the JTAG AXI-Lite port and asserts ``rst_ni`` a counted number of cycles after
+that write's AW and W handshakes, then re-senses. A cut before the start keeps
+the held Mismatch; a cut after the start and before the hash ends reads Idle,
+because a start clears the digest validity and reset does not restore it
 (``hw/sys/sep/doc/token_processing.adoc``, Token Matching Mechanism and Token
 Submission). Before each go the eight legal words are read back
-(CTRL-HASH-CUT-WORDS). The offset walks up from 0 until the first Idle, which
-is the cut in the one cycle after the start (CHK-HASH-CUT-START); a second cut
-at a seeded offset 1 to 8 cycles later also reads Idle (CHK-HASH-CUT-MID; by
-the feeder timing that range lies while the token words stream, which is not
-graded). Neither half-hashed legal token gives a Match or turns SEC_DIS on.
-On the RMA channels the same go cut after the hash ends reads the retained
-Match (CTRL-HASH-CUT-RUNS), so the go starts a hash that runs. A full legal
-hash afterwards matches the FIPS 180-4 digest and a wrong-token hash drops
-SEC_DIS again (CHK-HASH-CUT-RECOVER).
+(CTRL-HASH-CUT-WORDS). The offset walks up from 0 until the first Idle, which is
+the cut in the one cycle after the start (CHK-HASH-CUT-START); a second cut at a
+seeded offset 1 to 8 cycles later also reads Idle (CHK-HASH-CUT-MID; by the
+feeder timing that range lies while the token words stream, which is not
+graded). Neither half-hashed legal token gives a Match or turns SEC_DIS on. On
+the RMA channels the same go cut after the hash ends reads the retained Match
+(CTRL-HASH-CUT-RUNS), so the go starts a hash that runs. A full legal hash
+afterwards matches the FIPS 180-4 digest and, on SEC_DISABLE, a wrong-token hash
+drops SEC_DIS again (CHK-HASH-CUT-RECOVER).
 
 Last, each comparator in turn gets a cold-reset re-sense and a finished compare
-with the inject off, which leaves its fault bit and the interrupt at 0
-(CTRL-COLLAPSE-ALL-PRE), and all three of its copies collapse with no new go:
-RMA_SIP and SEC_DISABLE at the rail level the seed draws, RMA_CHIPLET at the
-other level. The copies still agree, so only the collapsed-pair detector can
-raise the fault: each collapse gives 6'b111111, exactly its own fault bit and
-the interrupt (CHK-COLLAPSE-ALL).
+with the inject off, first read Idle (CTRL-TOKEN-GO-IDLE), which leaves its fault
+bit and the interrupt at 0 (CTRL-COLLAPSE-ALL-PRE), and all three of its copies
+collapse with no new go: RMA_SIP and SEC_DISABLE at the rail level the seed
+draws, RMA_CHIPLET at the other level. The copies still agree, so only the
+collapsed-pair detector can raise the fault: each collapse gives 6'b111111,
+exactly its own fault bit and the interrupt (CHK-COLLAPSE-ALL).
 
 CHK-LC-FEAT grades the LC_STATE shadow and LCC FEAT_CTRL after every re-sense:
 the PROD baseline, each walk re-sense, every cold-reset re-sense and every
 hash-cut re-sense. Each of these re-senses holds no SEC_DIS match (no cut
 completes a SEC_DIS hash), so the FEAT_CTRL golden takes SEC_DIS deasserted.
 
-The valid SIP retry after the collapse and each presentation of the hash-cut
-recovery read the match status once right after the go write's response, with
-no clock wait, and that read must be Idle ``0x00`` (CTRL-TOKEN-GO-IDLE): a start
-clears the retained digest validity, so the comparison returns Idle while the
-new digest is unavailable (``hw/sys/sep/doc/token_processing.adoc:109-111``). The
-code each of these graded presentations returns is therefore the result of its
-own go.
+The valid SIP retry after the collapse, the hash before each common-mode inject,
+the compare before each all-copies collapse, the wrong-token hash before each
+hash cut and each presentation of CHK-HASH-CUT-RECOVER read the match status once
+right after the go write's response, with no clock wait, and that read must be
+Idle ``0x00`` (CTRL-TOKEN-GO-IDLE): a start clears the retained digest validity,
+so the comparison returns Idle while the new digest is unavailable
+(``hw/sys/sep/doc/token_processing.adoc:109-111``). The code each of these
+presentations returns is therefore the result of its own go.
 
 The end-to-end LC stitch is graded by lcc/sep_efuse_lcc_lc_state_stitch_test.
 Real fuse sense. Starts in PROD so the SIP then CHIPLET walk is W1S-legal.
@@ -631,7 +632,8 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         rd_txt = (
             f"seed={seed} field={f} word={word} read_done={int(bool(st & _READ_DONE))} "
             f"read_status={int(bool(st & _READ_STATUS))} data=0x{got:08x} "
-            f"image=0x{image.words[word]:08x} efuse_req_error_after_w1c={err_clr} "
+            f"image=0x{image.words[word]:08x} "
+            f"efuse_req_error_after_w1c={err_clr if err_done else 'none'} "
             f"efuse_req_error={err_rd}"
         )
         rd_ok = st & _READ_DONE and not st & _READ_STATUS and got == image.words[word]
@@ -765,8 +767,13 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
     async def _present_sip(self, token: int) -> int:
         return await self._present_kind(TOKEN_RMA_SIP, token)
 
-    async def _present_kind(self, kind: int, token: int) -> int:
-        seq = SepRmaTokenMatchSeq(kind, token)
+    async def _present_kind(self, kind: int, token: int, idle_where: str | None = None) -> int:
+        """Present ``token`` and return its terminal code.
+
+        ``idle_where`` names the presentation and adds CTRL-TOKEN-GO-IDLE. Use it only
+        with the inject off: forced rails read non-Idle while no comparison is valid.
+        """
+        seq = SepRmaTokenMatchSeq(kind, token, read_first=idle_where is not None)
         await self.start_seq(seq)
         # The sequence raises if the status never settles, so reaching here means
         # a terminal code was observed.
@@ -774,6 +781,8 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
             f"token kind {kind} settled on 0x{seq.match_code:02x}, which is not a "
             "defined match status code"
         )
+        if idle_where is not None:
+            self._check_go_idle(seq, idle_where)
         return seq.match_code
 
     def _check_go_idle(self, seq: SepRmaTokenMatchSeq, where: str) -> None:
@@ -818,14 +827,16 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         (``token_processing.adoc:133-134``), so the fault check means something
         only on a valid comparison. A terminal code proves one (Idle ``0x00`` is
         no valid comparison, ``:119``), and it holds until the next go. The
-        token is presented with the inject off, and its hash code and a separate
-        status read must both be ``pre_want`` (``pre_ctrl``), so the comparator
-        holds a fresh digest of the token. Then the inject forces the other legal
-        code with no new go. A status read equal to the forced code proves the
-        forced pair reached the gated rails of a valid comparison (``ctrl``);
-        FAULT and irq39 are then read with the inject held.
+        token is presented with the inject off and its first status read must be Idle
+        (CTRL-TOKEN-GO-IDLE); its hash code and a separate status read must both be
+        ``pre_want`` (``pre_ctrl``), so the comparator holds a fresh digest of the
+        token. Then the inject forces the other legal code with no new go. A status read
+        equal to the forced code proves the forced pair reached the gated rails of a
+        valid comparison (``ctrl``); FAULT and irq39 are then read with the inject held.
         """
-        pre = await self._present_sip(token)
+        pre = await self._present_kind(
+            TOKEN_RMA_SIP, token, f"RMA_SIP hash before common-mode inject, want 0x{pre_want:02x}"
+        )
         held = SepRmaTokenStatusSeq(TOKEN_RMA_SIP)
         await self.start_seq(held)
         line = (
@@ -1117,7 +1128,9 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
             )
             level = 1 if rails_high else 0
             await self._cold_resense(cfg, f"collapse-all-{name}")
-            pre = await self._present_kind(kind, token)
+            pre = await self._present_kind(
+                kind, token, f"{name} compare before the all-copies collapse"
+            )
             fault_pre = await self._rd_fault()
             irq_pre = self._irq39()
             if pre != pre_want or fault_pre != 0 or irq_pre != 0:
@@ -1357,12 +1370,13 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         With SEC_DIS deasserted, CHK-LC-FEAT first grades the re-sense against
         ``image`` at RMA_CHIP_1; every caller fails a cut that asserts SEC_DIS.
         """
-        prior = SepRmaTokenMatchSeq(kind, legal ^ 1)
+        prior = SepRmaTokenMatchSeq(kind, legal ^ 1, read_first=True)
         await self.start_seq(prior)
         assert prior.match_code == TOKEN_MISMATCH, (
             f"CTRL-HASH-CUT-HELD FAIL: {name} offset {offset}: the wrong-token hash before the "
             f"cut read 0x{prior.match_code:02x}, want Mismatch 0x{TOKEN_MISMATCH:02x}"
         )
+        self._check_go_idle(prior, f"{name} wrong-token hash before the cut at offset {offset}")
         self.logger.info(
             "CTRL-HASH-CUT-HELD PASS: %s offset=%d wrong-token hash before the cut code=0x%02x",
             name,
@@ -1536,7 +1550,7 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
                 f"0x{good.match_code:02x} sec_dis={sec_on}, want Match 0x{TOKEN_MATCH:02x} "
                 f"and {want_on}"
             )
-            sec_off = 0
+            line = f"{name} legal hash after the cuts code=0x{good.match_code:02x} sec_dis={sec_on}"
             if kind == TOKEN_SEC_DISABLE:
                 drop = SepRmaTokenMatchSeq(kind, legal ^ 1, read_first=True)
                 await self.start_seq(drop)
@@ -1547,14 +1561,8 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
                     f"code=0x{drop.match_code:02x} sec_dis={sec_off}, want Mismatch "
                     f"0x{TOKEN_MISMATCH:02x} and 0"
                 )
-            self.logger.info(
-                "CHK-HASH-CUT-RECOVER PASS: %s legal hash after the cuts code=0x%02x "
-                "sec_dis=%d; after a wrong-token hash sec_dis=%d",
-                name,
-                good.match_code,
-                sec_on,
-                sec_off,
-            )
+                line += f"; after a wrong-token hash code=0x{drop.match_code:02x} sec_dis={sec_off}"
+            self.logger.info("CHK-HASH-CUT-RECOVER PASS: %s", line)
 
     async def run_scenario(self) -> None:
         cfg = SepRmaTokenCfg(self.random_seed())
