@@ -47,7 +47,10 @@ Checks (each anchored on a POKE readback or the POKE handler count):
                    reads return zero." (``architecture.adoc:291-292``). The
                    stored value after reset is undefined
                    (``aes_wrapper_key.rdl:38``) and is not observable on the bus
-  CHK-BANK-SHARES  all 136 share words read 0 after a non-zero write, key_valid 0
+  CHK-BANK-SHARES  all 136 share words read 0 after a non-zero write, key_valid 0.
+                   Its control ``CTRL-SHARE-WRITES`` requires every write accepted
+                   and all 136 stored words non-zero and known on
+                   ``km_share_nonzero_o`` before the reads
   CHK-BANK-VALID   KEY_CTRL.key_valid resets to 0, a write of 1 sets it (twice),
                    a write of 0 clears it, and no other bank moves
   CHK-BANK-SK      the encapsulation delivers the shared key: KEY_CTRL.key_valid 1,
@@ -766,6 +769,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             first_nonzero=rst_bad[:4] or "none",
         )
         await self._run_items(wr_items)
+        stored = self._share_words()
         await self._run_items(rd_items)
         post = _decode_state(await self._run(_state_ops(words=False)))
 
@@ -798,9 +802,13 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
         )
         self._control(
             "SHARE-WRITES",
-            written == pl.N_SHARE_WORDS and all(wr_ok.values()),
+            written == pl.N_SHARE_WORDS
+            and all(wr_ok.values())
+            and stored == (pl.ALL_SHARE_WORDS, 0),
             nonzero_written=written,
             write_ops=len(wr_ok),
+            stored_nonzero=stored[0].bit_count(),
+            stored_unknown=stored[1].bit_count(),
         )
         self._control("SHARES-VALID-0", post["vec"] == 0 and post["ok"], vector=_v(post["vec"]))
         self._grade(
@@ -1086,7 +1094,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             set_km_sk_pass(KM_SK_PASS_IRQ, self.logger)
             await ClockCycles(self.dut.clk_i, _LABEL_CLKS)
 
-    # ------------------------------------------- step 11: single-share leg
+    # ------------------------------------------- step 12: single-share leg
 
     async def _wipe_ctrl(self, value: int) -> None:
         seq = SepAxiAccessSeq(
@@ -1468,7 +1476,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             subword_writes=sub,
         )
 
-    # ------------------------------------------------- step 8: all set
+    # ------------------------------------------------- step 9: all set
 
     async def _all_set(self) -> None:
         ops = [*_stage_msg_ops(self.plan), kp.sync(), self._poll_sk()]
@@ -1799,7 +1807,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             )
         self.chk.info("KM-UNMAP-RDATA", addr=_h(addr), rdata=_h(res[0].value), known=res[0].known)
 
-    # ------------------------------------------------- step 9: engine resets
+    # ------------------------------------------------- step 10: engine resets
 
     async def _iso_read(self, eng: str) -> None:
         """CHK-KM-ISO-RD: a KM load from the engine's key bank while its key path is isolated."""
@@ -1941,7 +1949,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             )
             self.state = after
 
-    # ------------------------------------------------- step 10: KM PARK
+    # ------------------------------------------------- step 11: KM PARK
 
     async def _park(self) -> None:
         r = await self._run(_set_all_ops() + _ctrl_ops())

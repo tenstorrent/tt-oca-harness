@@ -750,8 +750,8 @@ Observation probe groups:
    returns 0 whatever the word holds, and a new share write replaces the word
    that a wipe must clear. An unknown word reads X and the check fails. The
    Adams Bridge bits read 0 in the build without Adams Bridge. User:
-   `sep_km_key_bank_register_rand_test` (CHK-BANK-WIPE-SHARES,
-   CTRL-BANK-WIPE-SHARES-LIVE, CTRL-SHARE-TAP-MAP).
+   `sep_km_key_bank_register_rand_test` (CTRL-SHARE-WRITES,
+   CHK-BANK-WIPE-SHARES, CTRL-BANK-WIPE-SHARES-LIVE, CTRL-SHARE-TAP-MAP).
 ** KM-KPV (`km_kpv_ctrl_o`, `km_kpv_words_o`): the 64 KPV `CTRL` registers
    (`CTRL[s]` at `[4*s +: 4]`, register bit order) and the 1024 stored KPV
    words in stored order. The stored words have no reset. Users:

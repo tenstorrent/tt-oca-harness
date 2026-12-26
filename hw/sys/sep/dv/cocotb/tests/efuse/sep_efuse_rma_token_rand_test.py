@@ -6,8 +6,9 @@ RANDCFG.
 
 A matching token authorizes the LC_STATE OTP bit and the resense shows the
 new lifecycle code plus the spec-derived FEAT_CTRL. Before each program the test
-expects refused, ``EFUSE_PROGRAM_CTRL`` reads ``program_done`` 0 or
-``program_status`` 0 (CTRL-PROG-FRESH), so the refusal read at done comes from that
+expects refused, ``EFUSE_PROGRAM_CTRL`` reads ``program_done`` 0 and
+``program_status`` 0 at ``site=mismatch``, and at least one of them 0 at
+``site=rehash`` (CTRL-PROG-FRESH), so the refusal read at done comes from that
 go and not from the done and status an earlier refusal left set. After the match, a hash of a
 wrong token on the same channel gives Mismatch and the program of the LC_STATE bit
 returns PROGRAM_ERR (CHK-TOKEN-REHASH-REVOKE, ``token_processing.adoc``: a new start
@@ -19,7 +20,8 @@ issues no program command at ``efuse_shim_command_req_o`` and leaves the bit 0 a
 ``otp_bank_probe_o`` (``efuse_interface_ctrl.rdl:76``,
 ``otp_fuse_controller.adoc:181-182``); for CHK-TOKEN-REHASH-REVOKE that window also
 spans the legal re-match. No document states whether a token-gate refusal sets
-``efuse_req_error``, so its value is logged (``INFO-RMA-REQ-ERR``). Token values come from the run seed. Both SIP and CHIPLET kinds
+``efuse_req_error``, so its value at done is logged (``INFO-RMA-REQ-ERR``); before
+the go it must be 0 (``CTRL-MISSING RMA-REQ-ERR-PRE``). Token values come from the run seed. Both SIP and CHIPLET kinds
 walk match and mismatch.
 
 After that walk, the same test covers the token-comparator redundancy fault
@@ -51,7 +53,7 @@ at ``otp_bank_probe_o`` before and after, the bank diff, ``program_status`` and
 the later senses compare every other shadow word against the image. A resense
 follows, as after every other program of the leaf, so the CHIPLET walk starts with
 ``program_done`` and ``program_status`` at 0 (``CTRL-PROG-FRESH`` requires both 0
-before each wrong-token program).
+before each ``site=mismatch`` program).
 
 In the CHIPLET walk, after the legal re-match and before the program that lands,
 the bench forces the guard copy of the sensed LC_STATE bit 1 pair to 2'b11 (a broken
@@ -444,8 +446,11 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
 
         No document states whether a token-gate refusal sets ``efuse_req_error``
         (``efuse_interface_ctrl.rdl:24`` names a read lock or a program lock), so its
-        value before the go and at done is logged (``INFO-RMA-REQ-ERR``). A set bit is
-        cleared by write-one-to-clear before the next request.
+        value at done is logged (``INFO-RMA-REQ-ERR``). Before the go it must be 0
+        (``CTRL-MISSING RMA-REQ-ERR-PRE``): with the bit set every request completes at
+        once with done 1 and status 1 (``efuse_interface_ctrl.rdl:102``), which reads
+        the same as a token refusal. A set bit is cleared by write-one-to-clear before
+        the next request.
         """
         dut = cocotb.top
         bank = SepEfuseBank(dut)
@@ -455,6 +460,10 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
             pre = bank.read()
             label = f"{name}_{site}"
             err_pre = int(bool(await self._iface_status(f"{label}_st_pre") & _REQ_ERROR))
+            if err_pre:
+                msg = f"CTRL-MISSING RMA-REQ-ERR-PRE: {label} efuse_req_error 1 before the go"
+                self.logger.error(msg)
+                raise AssertionError(msg)
             prog = sep_efuse_otp_program_once_seq(bit)
             await self.start_seq(prog)
             status = prog.status or 0
