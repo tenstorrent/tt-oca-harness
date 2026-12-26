@@ -61,11 +61,20 @@
 // them rather than merely existing on a port.
 `SMU_TB_OUT(logic [1:0], lcc_demote_state_1_o)
 `SMU_TB_OUT(logic [1:0], lcc_demote_state_2_o)
+// SMU boundary output gating the DFT-inserted SMC OTP access paths (smu index.adoc).
+`SMU_TB_OUT(logic, tb_smc_fuse_dft_disable)
 `SMU_TB_OUT(logic [63:0], lcc_feat_ctrl_o)
 `SMU_TB_OUT(logic [15:0], lcc_dbg_disable_o)  // to DTP
 // The one dbg_disable path field the DTP specification ties to the SMC
 // fabric JTAG2AXI bridge, read by its spec name rather than by bit position.
 `SMU_TB_OUT(logic, lcc_dbg_disable_smc_jtag2axi_o)
+// Key Manager ROM port at the SMU boundary: request clock, valid and word address out,
+// read data and byte parity back.
+`SMU_TB_OUT(logic, tb_km_rom_clk)
+`SMU_TB_OUT(logic, tb_km_rom_req)
+`SMU_TB_OUT(logic [11:0], tb_km_rom_addr)
+`SMU_TB_OUT(logic [31:0], tb_km_rom_rdata)
+`SMU_TB_OUT(logic [3:0], tb_km_rom_parity)
 // The two dbg_disable levels that gate IC_RESET overrides in the DTP. stap_smc
 // gates the external slice and the SMC slice except cool and cold. stap_sep
 // gates the SEP slice. 1 is closed.

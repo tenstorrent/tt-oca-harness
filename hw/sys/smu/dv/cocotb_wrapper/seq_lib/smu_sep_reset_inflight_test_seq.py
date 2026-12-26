@@ -60,7 +60,27 @@ S3  ISOLATED: new 64/32-bit reads and a write right after the 0 write reports co
 S4  RELEASE: the 1 write, a fresh read and write.
 S5  TRNG: the S2 cells on ESRC with bit 5, then ESRC/CSRNG/EDN, the pool, release.
 S6  KM: the mailbox status word (offset 0xC) with bit 0 held from power-up, released and
-    held again; SW_RESET_N is read back after each of the three writes.
+    held again; SW_RESET_N is read back after each of the three writes. From S1 to the start
+    of the scan that launches the release, the Key Manager ROM port of the SMU
+    (``sep_km_rom_mem_req_o``) must carry no request, and again from the read back of the
+    second hold to the start of the scan that ends it. Within the bench bound
+    KM_ROM_FETCH_BOUND_CYCLES of the first of those scans a request must come, and each of the
+    first KM_ROM_FETCHES must return, on the next ROM clock edge, the ``+km_rom_hex`` word at
+    the address it requested (``doc/integrator/src/smu-sep.adoc``: the macros "return read data
+    on the next clock"). No document gives the entry address or a fetch order, so
+    OBS-SEPRST-KM-ROM-WALK logs both and nothing compares them. Bit 0 drives the Key Manager's
+    warm reset (``hw/sys/sep/doc/reset_controller.adoc``), and a warm reset "restarts ROM at its
+    entry point" (``hw/ip/key_manager/doc/firmware.adoc``): the first request after the second
+    release must have the address of the first request after the first one.
+    Four stimulus guards, not DUT requirements: GUARD-SEPRST-KM-ROM-SEEN (a request rises after
+    the release, so the quiet port before it was a live one), GUARD-SEPRST-KM-ROM-IMAGE
+    (KM_ROM_FETCHES requests came and the image holds a word for each),
+    GUARD-SEPRST-KM-ROM-ACTIVE (the port still carries requests just before the scan that
+    launches the 0 write of the second hold, so the quiet port after that write follows a busy
+    one) and GUARD-SEPRST-KM-ROM-MOVED (the last request before the second hold has another
+    address than the first one, so a Key Manager that only paused does not pass for one that
+    restarted). A guard that fails also fails the leaf, and its check (QUIET, FETCH, REHOLD,
+    RESTART in that order) then prints no pass.
 S7  ALL_DOMAINS: a CPU egress load held across a system-bus SW_RESET_N = 0x00, read back as
     0x00, a CPU load into the SMC window, never-isolated targets with every domain held.
 S8  EARLY: 0 then 1 at gaps of 0 and 8 debug-bus operations for OTBN, AES and TRNG; the
@@ -79,6 +99,21 @@ S10 BITE: the SEP watchdog bite with ext_in and a CPU egress load outstanding; t
     ``hw/sys/sep/doc/port_table.adoc:25-26``) and its R handshake follow it; the same
     conditional bring-up after the bite; the status readback, the watchdog registers and the
     egress accesses after the bite are bounded observation windows.
+    The bite comes with two bus faults latched, each by a cause that
+    ``hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc`` states. The Secure DMA reads the
+    reserved SEP-local 0x10050000, which answers DECERR
+    (``hw/sys/sep/regs/gen/adoc/memory_map.adoc``): ``DMA_BUS_ERR_STATUS.host_path_err`` is set
+    when "the fabric returned a non-OKAY AXI response to a DMA transfer". The CPU stores one byte
+    to the AES register IV_0, which owns four: ``PERIPH_BUS_ERR_STATUS`` latches a block's bit on
+    "a partial write: a byte strobe that misses a byte the register owns", and "A write with no
+    byte strobe set latches no bit".
+    Two stimulus guards, not DUT requirements, GUARD-SEPRST-BITE-DMA-FAULT and
+    GUARD-SEPRST-BITE-AES-FAULT, require the bit 0 before its stimulus and 1 before the bite; one
+    that fails also fails the leaf, and CHK-SEPRST-BITE-INFLIGHT prints no pass.
+    The store also raises the CPU's store bus-error NMI, which ``hw/sys/sep/doc/cpu.adoc`` states
+    for DECERR (``mcause`` 0xF000_0000). ``sep_reset_wdt_sanity_test`` of the SEP bench grades it
+    for a DECERR and an SLVERR store. This leaf takes it before the bite and logs it only: it is
+    not part of the claim of the step.
 S11 TIMEOUT: every proof-path wait is bounded and logged with its bound, the cycles used and its
     last state, and its sites per kind are compared with the step list; every observation
     window is listed separately by name with its bound, the cycles used and expired=<0|1>.
@@ -90,11 +125,13 @@ CCACHE_DISABLE=1 python3 tools/dv/run_dv.py --dut smu \\
 from __future__ import annotations
 
 import math
+import re
 from collections import Counter
+from itertools import pairwise
 from pathlib import Path
 
 import cocotb
-from cocotb.triggers import ClockCycles, RisingEdge, with_timeout
+from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge, with_timeout
 from cocotb.utils import get_sim_time
 from ocah_axi_vip import RESP_DECERR, RESP_OKAY, RESP_SLVERR, resp_name, worst_resp
 
@@ -174,6 +211,15 @@ def _a(symbol: str) -> int:
     return c_header_u32(_SEP_ADDR_H, symbol)
 
 
+def _a0(symbol: str) -> int:
+    """Element 0 of a register array: ``#define SYMBOL(idx) (0xBASE + (idx * 0xSTRIDE))``."""
+    text = _SEP_ADDR_H.read_text(encoding="utf-8")
+    m = re.search(rf"^#define {symbol}\(\w+\) \((0x[0-9A-Fa-f]+) \+ ", text, re.MULTILINE)
+    if m is None:
+        raise KeyError(f"{symbol} is not an array macro in {_SEP_ADDR_H}")
+    return int(m.group(1), 16)
+
+
 # hw/sys/sep/doc/reset_controller.adoc:140-142: the isolation response word.
 ISO_WORD = 0x1501A7ED
 # hw/sys/sep/regs/gen/adoc/memory_map.adoc:41, :93: the DECERR read word.
@@ -189,6 +235,7 @@ def _swrst(field: str, suffix: str) -> int:
 SWRST_POR = sum(_swrst(f, "reset") << _swrst(f, "bp") for f in _SWRST_FIELDS)
 SWRST_ALL_HELD = 0x00
 SWRST_TRNG_BIT = _swrst("TRNG", "bp")
+SWRST_KM_BIT = _swrst("KM", "bp")
 SWRST_FIELD_MASK = sum(_swrst(f, "bm") for f in _SWRST_FIELDS)
 SWRST_ALL_RELEASED = SWRST_FIELD_MASK
 # sep_cpu_ctrl.h: SEP_GLOBAL_BASE_ADDR and SEP_REGION_SIZE reset values.
@@ -223,6 +270,37 @@ POOL_LOCAL = _a("SEP_TOP_ENTROPY_POOL_BASE_ADDR")
 # and write the inbound data register (offset 0x0), both by their generated symbols.
 KM_STATUS_LOCAL = _a("SEP_TOP_KM_MAILBOX_SEP_SEP_STATUS_BASE_ADDR")
 KM_WRITE_LOCAL = _a("SEP_TOP_KM_MAILBOX_SEP_SEP_WRITE_DATA_BASE_ADDR")
+# Key Manager ROM requests graded after the S6 release: a bench count, the number of words the
+# image holds before the jump to itself that ends it.
+KM_ROM_FETCHES = 39
+# Bench bound in clk_smu_i cycles, from the start of the scan that launches the release: no
+# document gives a fetch latency.
+KM_ROM_FETCH_BOUND_CYCLES = 20_000
+
+
+def km_rom_image() -> dict[int, int]:
+    """The ``+km_rom_hex`` image: word address to the 36-bit word, parity in [35:32]."""
+    path = str(cocotb.plusargs.get("km_rom_hex", ""))
+    assert path, "+km_rom_hex is required: S6 grades the Key Manager ROM fetches against it"
+    image: dict[int, int] = {}
+    addr = 0
+    for raw in Path(path).read_text().splitlines():
+        line = raw.split("//", 1)[0].strip()
+        if not line:
+            continue
+        if line.startswith("@"):
+            addr = int(line[1:], 16)
+            continue
+        image[addr] = int(line, 16)
+        addr += 1
+    assert image, f"{path} holds no ROM word"
+    return image
+
+
+def _km_word(addr: int | None) -> str:
+    return "none" if addr is None else f"0x{addr:03x}"
+
+
 # The eFuse MMR token-input words at the window base have no reset value (efuse_mmr.adoc), so
 # the MMR read targets RMA_SIP_TOKEN_MATCH, which has one.
 EFUSE_LOCALS = (
@@ -253,6 +331,7 @@ DMA_GO = c_header_u32(_DMA_H, "SECURE_DMA__CONTROL__GO_bm") | c_header_u32(
 DMA_RANGE_ALL = 0xFFFF_FFFF
 DMA_WORD = 4
 DMA_ERR_STATUS = _a("SEP_TOP_SEP_CPU_CTRL_DMA_BUS_ERR_STATUS_BASE_ADDR")
+DMA_HOST_BM = c_header_u32(_SEP_CPU_CTRL_H, "SEP_CPU_CTRL__DMA_BUS_ERR_STATUS__HOST_PATH_ERR_bm")
 PERIPH_ERR_STATUS = _a("SEP_TOP_SEP_CPU_CTRL_PERIPH_BUS_ERR_STATUS_BASE_ADDR")
 PERIPH_AES_BM = c_header_u32(_SEP_CPU_CTRL_H, "SEP_CPU_CTRL__PERIPH_BUS_ERR_STATUS__AES_bm")
 WDOG = {
@@ -310,7 +389,10 @@ CSR_DPC = 0x7B1
 DCSR_EBREAKM_M = (1 << 15) | 0x3
 # sbcs.sbversion (bits 31:29) reads 0 while dmcontrol.dmactive is clear.
 SBCS_SBVERSION_SHIFT = 29
+# The S10 byte store goes to AES IV_0: aes.rdl gives IV one 32-bit field, so one byte is a partial
+# write and the AES register bridge latches a fault.
 STORE_BYTE = 0xA5
+STORE_ADDR = _a0("SEP_TOP_AES_IV_BASE_ADDR")
 
 # Bounds, in clk_smu_i cycles unless named otherwise.
 EXT_IN_BOUND = 4000
@@ -372,6 +454,8 @@ ISO_REQ_FIELDS = (
     "km_abr",
     "km_efuse",
 )
+# The sequenced resets of sep_reset_ctrl (sep_pkg::sep_sw_rst_t, in the bit order of SW_RESET_N).
+KM_GATED_RST_PATH = f"{ISO_REQ_PATH.rsplit('.', 1)[0]}.sep_crypto_gated_rst_no"
 
 
 def _iso_mask(*fields: str) -> int:
@@ -456,7 +540,7 @@ def _site_plan() -> dict[str, Counter]:
         "S5": Counter({k: v * n_cells for k, v in cell.items()})
         + during
         + Counter(sba_busy=2, ext_in=2 * len(TRNG_PATHS) + 1 + 2 + len(TRNG_PATHS)),
-        "S6": Counter(sba_busy=6, ext_in=3),
+        "S6": Counter(sba_busy=6, ext_in=3, km_rom=2),
         # Halt, two ebreak waits; stub 4 + dcsr, a0/dpc twice, t0 once; never-isolated 8.
         "S7": Counter(
             dm_status=3,
@@ -483,7 +567,7 @@ def _site_plan() -> dict[str, Counter]:
         "S10": Counter(
             dm_status=3,
             abstract=len(STUB) + 1 + 3 + 2 + 2,
-            sba_busy=len(DMA_REGS) + 2 + 2 + 1,
+            sba_busy=len(DMA_REGS) + 4 + 2 + 1,
             ext_in=2 + 1 + 2,
             egress_ar=1,
             responder_hold=1,
@@ -532,6 +616,11 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
         self.soft = False
         self.r: dict[str, object] = {}
         self.done = False
+        self.last_launch = 0
+        # The cycle of each rise of the Key Manager ROM request.
+        self.km_requests: list[int] = []
+        self.km_quiet_from = 0
+        self._km_quiet_task = None
 
     # ---- bookkeeping ---------------------------------------------------------------------
 
@@ -597,6 +686,17 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
             self.sb.expect_eq(line, got, want, evidence=chk)
         except AssertionError as exc:
             self.failures.append(str(exc))
+
+    def _verdict_covered(self, chk: str, line: str, got, want, covered: bool) -> None:
+        """A compare that may pass only when its stimulus guard held.
+
+        A mismatch fails as in ``_verdict``. A match without the stimulus proves nothing: it
+        logs no evidence, so the token stays missing, and the guard has already failed the leaf.
+        """
+        if covered or got != want:
+            self._verdict(chk, line, got, want)
+        else:
+            self._log(f"NOT GRADED {chk}: its stimulus guard failed, so the match is no pass")
 
     def _g(self, local: int) -> int:
         return sep_global(local)
@@ -1553,15 +1653,154 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
     async def _km(self, jtag) -> None:
         self._enter("KM", "S6", "KM mailbox status word with bit 0 held, released and held")
         reads = {}
+        fetches: list[tuple[int, int, int]] = []
+        watch = cocotb.start_soon(self._km_rom_watch(fetches))
         reads["por-held"] = await self._rd(KM_STATUS_LOCAL, "km_por_rd", nbytes=4, size=2)
         sw = {}
-        await self._swrst(jtag, SWRST_ALL_RELEASED, "km_wr1")
+        image = km_rom_image()
+        launch, gate_rise = await self._km_release(jtag, "km_wr1")
+        graded = await self._km_rom_collect(fetches, launch, KM_ROM_FETCHES, "km_wr1")
+        watch.cancel()
+        early = [c for c in self.km_requests if c <= launch]
+        self._log(
+            f"OBSERVATION S6 KM ROM port held: {len(early)} request(s) from cycle "
+            f"{self.km_quiet_from} to the start of the release scan at cycle {launch}, "
+            f"first at {early[:1]}"
+        )
+        seen = any(c > launch for c in self.km_requests)
+        if not seen:
+            self._guard_fail(
+                "GUARD-SEPRST-KM-ROM-SEEN: no request rose on the Key Manager ROM port within the "
+                "bench bound after the release either, so the quiet port before it proves nothing"
+            )
+        self._verdict_covered(
+            "CHK-SEPRST-KM-ROM-QUIET",
+            "CHK-SEPRST-KM-ROM-QUIET: no request on the Key Manager ROM port of the SMU from the "
+            "S1 setup to the start of the scan that launches the SW_RESET_N bit 0 release",
+            len(early),
+            0,
+            seen,
+        )
+        got = [(a, w) for _c, a, w in graded]
+        first = got[0][0] if got else None
+        after = [c - launch for c, _a, _w in graded]
+        self._log(
+            f"OBSERVATION S6 KM ROM port released: cycles after the start of the release scan: "
+            f"Update-DR {self.last_launch - launch}, Key Manager reset release "
+            f"{'not seen' if gate_rise is None else gate_rise - launch}, first request "
+            f"{after[0] if after else 'none'}, request {len(after)} of {KM_ROM_FETCHES} "
+            f"{after[-1] if after else 'none'} (bound {KM_ROM_FETCH_BOUND_CYCLES})"
+        )
+        self._log(
+            f"OBS-SEPRST-KM-ROM-WALK: start_word={_km_word(first)} "
+            f"sequential={int(all(b[0] == a[0] + 1 for a, b in pairwise(got)))} "
+            f"requests={len(got)} addr:word " + " ".join(f"{a:03x}:{w:09x}" for a, w in got)
+        )
+        outside = [a for a, _w in got if a not in image]
+        covered = len(got) == KM_ROM_FETCHES and not outside
+        if not covered:
+            self._guard_fail(
+                f"GUARD-SEPRST-KM-ROM-IMAGE: {len(got)} of {KM_ROM_FETCHES} requests came within "
+                f"the bench bound and {len(outside)} of them, first at word "
+                f"{_km_word(outside[0] if outside else None)}, have no word in the +km_rom_hex "
+                "image, so CHK-SEPRST-KM-ROM-FETCH does not cover the requests it is meant to "
+                "cover; no document gives a count or an address range"
+            )
+        held = [(a, w) for a, w in got if a in image]
+        self._verdict_covered(
+            "CHK-SEPRST-KM-ROM-FETCH",
+            f"CHK-SEPRST-KM-ROM-FETCH: the released Key Manager requests its ROM on the SMU port "
+            f"within the bench bound of {KM_ROM_FETCH_BOUND_CYCLES} clk_smu_i cycles of the start "
+            "of the scan that launches the bit 0 release, and each of the first "
+            f"{KM_ROM_FETCHES} requests returns the +km_rom_hex word at the address it requested",
+            (bool(got), held),
+            (True, [(a, image[a]) for a, _w in held]),
+            covered,
+        )
         sw["released"] = await self._swrst_rd(jtag, "km_swrst_rd")
         reads["released"] = await self._rd(KM_STATUS_LOCAL, "km_rel_rd", nbytes=4, size=2)
+        # The activity guard covers the debug-module accesses that prepare the 0 write; the write
+        # is launched by a later scan. The image ends in a jump to itself (tests/km_fw/km_rom.S
+        # in the SEP bench), so a released Key Manager keeps fetching.
+        before: list[tuple[int, int, int]] = []
+        watch = cocotb.start_soon(self._km_rom_watch(before))
+        busy_from = self.cyc
+        up_before = sample(self.dut.tb_km_rom_req, "tb_km_rom_req")
+        await self._sb_target(jtag, "w", SWRST_LOCAL)
+        rehold = self.cyc
+        busy = [c for c in self.km_requests if busy_from < c <= rehold]
+        self._log(
+            f"GUARD-SEPRST-KM-ROM-ACTIVE: {up_before + len(busy)} request(s) on the Key Manager "
+            f"ROM port from cycle {busy_from} to the start of the scan that launches the bit 0 = 0 "
+            f"write of the second hold at cycle {rehold}, last one "
+            f"{rehold - busy[-1] if busy else 'none'} cycle(s) before it"
+        )
+        active = up_before + len(busy) > 0
+        if not active:
+            self._guard_fail(
+                "GUARD-SEPRST-KM-ROM-ACTIVE: the Key Manager ROM port carried no request just "
+                "before the bit 0 = 0 write of the second hold, so a quiet port after it proves "
+                "nothing; the stimulus is missing, not a reset fault"
+            )
         await self._swrst(jtag, SWRST_POR, "km_wr0")
         sw["held"] = await self._swrst_rd(jtag, "km_swrst_rd0")
+        hold = self.cyc
+        already_up = sample(self.dut.tb_km_rom_req, "tb_km_rom_req")
         reads["held"] = await self._rd(KM_STATUS_LOCAL, "km_held_rd", nbytes=4, size=2)
-        await self._swrst(jtag, SWRST_ALL_RELEASED, "km_wr1_final")
+        watch.cancel()
+        # A new list, so a first request that repeats the last one before the hold is not merged
+        # into it. A Key Manager that keeps repeating one request through the hold gives one entry
+        # dated before the release, so the log then says that no request came after it.
+        fetches = []
+        watch = cocotb.start_soon(self._km_rom_watch(fetches))
+        final, gate_rise = await self._km_release(jtag, "km_wr1_final")
+        self._km_quiet_task.cancel()
+        again = already_up + sum(hold < c <= final for c in self.km_requests)
+        self._log(
+            f"OBSERVATION S6 KM ROM port held again: {again} request(s) from cycle {hold} to the "
+            f"start of the second release scan at cycle {final}"
+        )
+        self._verdict_covered(
+            "CHK-SEPRST-KM-ROM-REHOLD",
+            "CHK-SEPRST-KM-ROM-REHOLD: no request on the Key Manager ROM port of the SMU from the "
+            "read back of SW_RESET_N bit 0 = 0 to the start of the scan that launches its second "
+            "release",
+            again,
+            0,
+            active,
+        )
+        restart = await self._km_rom_collect(fetches, final, 1, "km_wr1_final")
+        watch.cancel()
+        last = next((a for c, a, _w in reversed(before) if c <= hold), None)
+        entry = restart[0][1] if restart else None
+        self._log(
+            f"OBSERVATION S6 KM ROM restart: first request after the first release at word "
+            f"{_km_word(first)}, last one before the second hold at word {_km_word(last)}, first "
+            f"one after the second release at word {_km_word(entry)}; cycles after the start of "
+            f"the second release scan: Key Manager reset release "
+            f"{'not seen' if gate_rise is None else gate_rise - final}, first request "
+            f"{restart[0][0] - final if restart else 'none'} (bound {KM_ROM_FETCH_BOUND_CYCLES})"
+        )
+        moved = first is not None and last is not None and last != first
+        if not moved:
+            self._guard_fail(
+                f"GUARD-SEPRST-KM-ROM-MOVED: the last request before the second hold is at word "
+                f"{_km_word(last)} and the first one after the first release at word "
+                f"{_km_word(first)}, so CHK-SEPRST-KM-ROM-RESTART cannot tell a restart from a "
+                "pause; the stimulus is missing, not a reset fault"
+            )
+        # Without a first address there is nothing to compare a later one with; a missing request
+        # after the second release fails in any case.
+        self._verdict_covered(
+            "CHK-SEPRST-KM-ROM-RESTART",
+            "CHK-SEPRST-KM-ROM-RESTART: within the bench bound of "
+            f"{KM_ROM_FETCH_BOUND_CYCLES} clk_smu_i cycles of the start of the scan that launches "
+            "the second bit 0 release, the first Key Manager ROM request on the SMU port has the "
+            "address of the first request after the first release",
+            (entry is not None, entry),
+            (True, entry if first is None else first),
+            moved,
+        )
         sw["final"] = await self._swrst_rd(jtag, "km_swrst_rd_final")
         self._log(
             f"OBSERVATION S6 mailbox@0xC (0x{KM_STATUS_LOCAL:08x}; status value logged, not "
@@ -1586,6 +1825,87 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
             ),
         )
         self.steps["S6"] = True
+
+    async def _km_release(self, jtag, label: str) -> tuple[int, int | None]:
+        """The SW_RESET_N write that sets bit 0.
+
+        Returns the cycle at which the scan that launches the write starts, so no effect of the
+        write can come before it, and the cycle at which the Key Manager reset rises.
+        """
+        await self._sb_target(jtag, "w", SWRST_LOCAL)
+        rise: list[int] = []
+        gate = cocotb.start_soon(self._km_gate_watch(rise))
+        launch = self.cyc
+        self.last_launch = await self._sb_launch(jtag, SWRST_ALL_RELEASED)
+        err = await self._sb_status(jtag, await self._sb_poll(jtag, label))
+        gate.cancel()
+        if err:
+            raise AssertionError(f"system-bus write {label} 0x{SWRST_LOCAL:08x}: sberror={err}")
+        return launch, rise[0] if rise else None
+
+    async def _km_rom_collect(
+        self, fetches: list[tuple[int, int, int]], launch: int, count: int, label: str
+    ) -> list[tuple[int, int, int]]:
+        """The first ``count`` requests after cycle ``launch``, waiting at most the bench bound.
+
+        The wait is one site of CHK-TIMEOUT-PATHS, counted from ``launch``. An expired one fails
+        that check at the end and does not stop the step, so the ROM port checks still report.
+        """
+        deadline = launch + KM_ROM_FETCH_BOUND_CYCLES
+        while sum(f[0] > launch for f in fetches) < count and self.cyc < deadline:
+            await RisingEdge(self.dut.clk_smu_i)
+        got = [f for f in fetches if launch < f[0] <= deadline][:count]
+        done = len(got) == count
+        used = got[-1][0] - launch if done else KM_ROM_FETCH_BOUND_CYCLES
+        soft, self.soft = self.soft, True
+        self._site(
+            "km_rom",
+            f"{label}_requests",
+            KM_ROM_FETCH_BOUND_CYCLES,
+            used,
+            f"requests={len(got)} of {count}",
+            not done,
+        )
+        self.soft = soft
+        return got
+
+    async def _km_gate_watch(self, rise: list[int]) -> None:
+        """The first cycle with the sequenced Key Manager reset high; logged, not compared."""
+        gated = hier(smu_scope(self.dut), KM_GATED_RST_PATH)
+        while not rise:
+            await RisingEdge(self.dut.clk_smu_i)
+            if (sample(gated, KM_GATED_RST_PATH) >> SWRST_KM_BIT) & 1:
+                rise.append(self.cyc)
+
+    async def _km_quiet_watch(self) -> None:
+        """The cycle of each rise of the Key Manager ROM request, and of a request already up."""
+        req = self.dut.tb_km_rom_req
+        if sample(req, "tb_km_rom_req"):
+            self.km_requests.append(self.cyc)
+        while True:
+            await RisingEdge(req)
+            self.km_requests.append(self.cyc)
+
+    async def _km_rom_watch(self, fetches: list[tuple[int, int, int]]) -> None:
+        """Append each request on the SMU's Key Manager ROM port to ``fetches``: its cycle, its
+        word address and the word the next edge returns.
+
+        A repeat of the previous request that returns the same word is one entry.
+        """
+        dut = self.dut
+        pending: tuple[int, int] | None = None
+        while True:
+            await RisingEdge(dut.tb_km_rom_clk)
+            await ReadOnly()
+            if pending is not None:
+                cyc, addr = pending
+                word = (sample(dut.tb_km_rom_parity, "tb_km_rom_parity") << 32) | sample(
+                    dut.tb_km_rom_rdata, "tb_km_rom_rdata"
+                )
+                if not fetches or fetches[-1][1:] != (addr, word):
+                    fetches.append((cyc, addr, word))
+            req = sample(dut.tb_km_rom_req, "tb_km_rom_req")
+            pending = (self.cyc, sample(dut.tb_km_rom_addr, "tb_km_rom_addr")) if req else None
 
     # ---- S7 ------------------------------------------------------------------------------
 
@@ -2032,6 +2352,7 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
         wdt_rst = hier(smu_scope(dut), "rst_wdt_n")
         await self._halt(jtag, "s10")
         await self._install_stub(jtag)
+        _, dma_idle = await self._sbr(jtag, DMA_ERR_STATUS, "s10_dma_err_idle")
         for name, value in (
             ("ENABLED_MEMORY_RANGE_LIMIT", DMA_RANGE_ALL),
             ("RANGE_VALID", 1),
@@ -2042,7 +2363,8 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
             ("CONTROL", DMA_GO),
         ):
             await self._sbw(jtag, DMA_REGS[name], value, f"s10_dma_{name.lower()}")
-        await self._reg_write(jtag, REG_A0, DOMAIN_BY_NAME["aes"][1])
+        _, periph_idle = await self._sbr(jtag, PERIPH_ERR_STATUS, "s10_periph_err_idle")
+        await self._reg_write(jtag, REG_A0, STORE_ADDR)
         await self._reg_write(jtag, REG_A1, STORE_BYTE)
         await self._reg_write(jtag, CSR_DPC, STUB_STORE)
         self._slow_op()
@@ -2071,6 +2393,32 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
             f"DMA_BUS_ERR_STATUS=0x{dma_pre:x} PERIPH_BUS_ERR_STATUS=0x{periph_pre:x} "
             f"(aes={int(bool(periph_pre & PERIPH_AES_BM))}) before the bite"
         )
+        faults_latched = True
+        for guard, field, mask, idle, pre, cause in (
+            (
+                "GUARD-SEPRST-BITE-DMA-FAULT",
+                "DMA_BUS_ERR_STATUS.host_path_err",
+                DMA_HOST_BM,
+                dma_idle,
+                dma_pre,
+                f"Secure DMA read of 0x{DMA_RESERVED_SRC:08x}",
+            ),
+            (
+                "GUARD-SEPRST-BITE-AES-FAULT",
+                "PERIPH_BUS_ERR_STATUS.aes",
+                PERIPH_AES_BM,
+                periph_idle,
+                periph_pre,
+                f"CPU byte store to 0x{STORE_ADDR:08x}",
+            ),
+        ):
+            bits = tuple(int(bool(v & mask)) for v in (idle, pre))
+            line = f"{guard}: {field} before and after the {cause} = {bits}, wanted (0, 1)"
+            if bits == (0, 1):
+                self._log(line)
+            else:
+                faults_latched = False
+                self._guard_fail(f"{line}: the bite does not come with this fault latched")
         ws_word = 0x5EB0_0000_0000_00A1
         sram = SRAM_LOCAL + 0x600
         sram_word = 0x5EB0_0000_0000_00A2
@@ -2211,7 +2559,7 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
         sram_lanes = _lanes(sram_word.to_bytes(8, "little"), 8)
         fresh_lanes = _lanes(fresh_word.to_bytes(8, "little"), 8)
         self.soft = False
-        self._verdict(
+        self._verdict_covered(
             "CHK-SEPRST-BITE-INFLIGHT",
             "CHK-SEPRST-BITE-INFLIGHT: req self-cleared; cpu restart; sram read accepted (AR) "
             "before rst_wdt_n low and OKAY with the written word on the R the bench held until "
@@ -2228,6 +2576,7 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
                 (True, RESP_OKAY, True),
                 (RESP_OKAY, RESP_OKAY, True),
             ),
+            faults_latched,
         )
         self.steps["S10"] = True
 
@@ -2272,7 +2621,7 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
         )
         self._verdict(
             "CHK-TIMEOUT-PATHS",
-            f"CHK-TIMEOUT-PATHS: {len(self.sites)} waits in {len(kinds)} kinds, none expired "
+            f"CHK-TIMEOUT-PATHS: {len(self.sites)} waits in {len(kinds)} kinds, {expired} expired "
             f"(bound, used, last state per site); {len(self.windows)} observation windows listed "
             f"(expired=<0|1> each; {windows_expired} expired=1)",
             (expired, mismatched, dict(windows)),
@@ -2316,6 +2665,8 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
         assert self.s1_ok and self.s2_ok and self.s3_ok, "SEP debug bring-up incomplete"
         jtag = self.jtag
         tap = cocotb.start_soon(self._tap())
+        self.km_quiet_from = self.cyc
+        self._km_quiet_task = cocotb.start_soon(self._km_quiet_watch())
         try:
             await self._s1_setup(jtag)
             await self._domains(jtag)
@@ -2327,4 +2678,5 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
             await self._bite(jtag)
             await self._finish()
         finally:
+            self._km_quiet_task.cancel()
             tap.cancel()

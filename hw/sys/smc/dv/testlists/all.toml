@@ -719,8 +719,8 @@ name = "hosted"
 # The four stored-word flip leaves (smc_ecc_scratch_bank_ded_test,
 # smc_ecc_icache_parity_beu_test, smc_ecc_dcache_secded_beu_test,
 # smc_ecc_dcache_clean_line_sec_beu_test) stay out: they have run on VCS only.
-# smc_uart_pad_bus_idle_test and smc_isolate_pad_lsio_disable_idle_test stay
-# out for the same reason.
+# smc_isolate_pad_lsio_disable_idle_test stays out for the same reason.
+# smc_uart_pad_bus_idle_test passes on Verilator and is not enrolled here.
 expected_count = 623
 tests = [
     "smc_5agent_observability_test",

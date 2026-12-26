@@ -73,8 +73,8 @@ async def check_sideband_observability() -> None:
         f"one-hot encoded state must have exactly one"
     )
 
-    # (2) Quiescence. No caller configures or triggers an AVSBus or telemetry
-    # interrupt before this point -- callers issue CSR probes only --
+    # (2) Quiescence. Every caller reaches this point with no AVSBus or telemetry
+    # interrupt source left unmasked, and with the AVSBus sources it raised cleared,
     # so both aggregates must still be deasserted. A spuriously asserting IRQ
     # fails here instead of being logged and ignored.
     assert avs_irq == 0, (

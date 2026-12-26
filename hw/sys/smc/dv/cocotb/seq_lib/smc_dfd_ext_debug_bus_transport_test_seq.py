@@ -42,8 +42,9 @@ vendored RTL is not a source for any value this sequence programs or compares.
 from __future__ import annotations
 
 import cocotb
-from cocotb.triggers import ClockCycles
+from cocotb.triggers import ClockCycles, RisingEdge
 
+from .smc_avsbus_protocol_utils import AVS_CFG_1, AVS_CODE_NAME, AVS_STATE_BIT, avs_field
 from .smc_cla_regmap import cla_register
 from .smc_dfd_cla_live_bus_test_seq import smc_dfd_cla_live_bus_test_seq
 from .smc_dfd_trace_accumulator_fill_test_seq import (
@@ -74,6 +75,36 @@ EXT_MASK = (1 << EXT_BITS) - 1
 # three synchronizer stages plus the mux tree, with margin.
 SETTLE_CYCLES = 16
 
+# dfd.adoc Debug bus lanes: lane 26 carries the AVS bus controller state, "[4:0]
+# index of the set bit of the one-hot state, [5] state not one-hot"; the other
+# bits of the lane read 0. It is read in the window of lanes 24 to 27, where it
+# is bits [47:32] of the 64-bit CLA bus.
+AVS_LANE = 26
+AVS_WINDOW_FIRST_LANE = 24
+AVS_LANE_SHIFT = LANE_BITS * (AVS_LANE - AVS_WINDOW_FIRST_LANE)
+AVS_LANE_MASK = (1 << LANE_BITS) - 1
+AVS_NOT_ONE_HOT_BIT = 5
+# AVS_CFG_1 fields from the generated avsbus_controller.h. architecture.adoc
+# "AVS Protocol Engine": FORCE_SLAVE_RESYNC_OPERATION requests one
+# slave resync, during which the FSM stays in AVS_SLAVE_RESYNC for 35 AVS clock
+# periods; CLK_DIVIDER_VALUE sets that period in clk_reg_i cycles. The largest
+# divider holds the state for thousands of cycles, long enough for one snapshot.
+AVS_FORCE_BM = avs_field("AVSBUS_CONTROLLER__AVS_CFG_1__FORCE_SLAVE_RESYNC_OPERATION_bm")
+AVS_DIVIDER_BM = avs_field("AVSBUS_CONTROLLER__AVS_CFG_1__CLK_DIVIDER_VALUE_bm")
+# Bound, in clk_periph_i cycles, on each wait for the AVS state probe.
+AVS_STATE_WAIT_CYCLES = 200_000
+# clk_periph_i samples the probe must hold one code for, before and after a read.
+AVS_STABLE_SAMPLES = 8
+# Reads of one state retried when the FSM moves on around the snapshot (a
+# periodic resync may start at any time); the value read is never retried.
+AVS_READ_TRIES = 4
+
+
+def expected_avs_lane(code: int) -> int:
+    """Lane 26 for the one-hot AVS state ``code``, by the dfd.adoc rule."""
+    name = AVS_CODE_NAME[code]
+    return AVS_STATE_BIT[name]
+
 
 def _lane_value(k: int) -> int:
     """A 16-bit value for external lane ``k``, different in every lane."""
@@ -88,7 +119,11 @@ assert 0 not in {_lane_value(k) for k in range(EXT_LANES)}
 
 def window_route(window: int) -> dict[str, object]:
     """The mux programming dfd.adoc gives for external lanes 32+4w to 32+4w+3."""
-    first_lane = EXT_FIRST_LANE + MUX_OUTPUT_LANES * window
+    return lane_route(EXT_FIRST_LANE + MUX_OUTPUT_LANES * window)
+
+
+def lane_route(first_lane: int) -> dict[str, object]:
+    """The mux programming dfd.adoc gives for debug-bus lanes first_lane to first_lane+3."""
     level3 = first_lane // MUX_INPUT_LANES
     upper3 = first_lane % MUX_INPUT_LANES >= MUX_OUTPUT_LANES
     level2 = level3 // 2
@@ -121,6 +156,8 @@ class smc_dfd_ext_debug_bus_transport_test_seq(smc_dfd_cla_live_bus_test_seq):
         self.bit_reads = 0
         self.zero_reads = 0
         self.logical_op = -1
+        self.avs_route: dict[str, object] = {}
+        self.avs_reads: list[tuple[str, int]] = []
 
     async def _drive(self, ext_bus: int) -> None:
         cocotb.top.tb_ext_debug_bus.value = ext_bus & EXT_MASK
@@ -142,12 +179,14 @@ class smc_dfd_ext_debug_bus_transport_test_seq(smc_dfd_cla_live_bus_test_seq):
         return bus
 
     async def _program(self, window: int) -> None:
-        route = self.routes[window]
+        await self._program_route(self.routes[window], f"w{window}")
+
+    async def _program_route(self, route: dict[str, object], tag: str) -> None:
         for key, mux in (("level3", "l3"), ("level2", "l2")):
             identity = route[f"{key}_id"]
             # The mode is taken first; the lane selects are taken once it is 1.
             await set_dbm(
-                self, {"Dbmmode": DBM_MODE_NORMAL, "Dbmid": identity}, f"w{window}_{mux}_mode"
+                self, {"Dbmmode": DBM_MODE_NORMAL, "Dbmid": identity}, f"{tag}_{mux}_mode"
             )
             await set_dbm(
                 self,
@@ -156,11 +195,11 @@ class smc_dfd_ext_debug_bus_transport_test_seq(smc_dfd_cla_live_bus_test_seq):
                     "Dbmid": identity,
                     **{f"Muxselseg{n}": s for n, s in enumerate(route[f"{key}_selects"])},
                 },
-                f"w{window}_{mux}_sel",
+                f"{tag}_{mux}_sel",
             )
         cla_mux = cla_register("CDbgMuxSelLo")
         await self._write(
-            cla_mux, pack_fields(cla_mux, {"Dbmmode": DBM_MODE_NORMAL, "Dbmid": 0}), f"w{window}_m"
+            cla_mux, pack_fields(cla_mux, {"Dbmmode": DBM_MODE_NORMAL, "Dbmid": 0}), f"{tag}_m"
         )
         await self._write_check(
             cla_mux,
@@ -169,7 +208,7 @@ class smc_dfd_ext_debug_bus_transport_test_seq(smc_dfd_cla_live_bus_test_seq):
                 "Dbmid": 0,
                 **{f"Muxselseg{n}": s for n, s in enumerate(route["cla_selects"])},
             },
-            f"w{window}_sel",
+            f"{tag}_sel",
         )
 
     async def _window(self, window: int) -> None:
@@ -188,14 +227,110 @@ class smc_dfd_ext_debug_bus_transport_test_seq(smc_dfd_cla_live_bus_test_seq):
             await self._expect(1 << (base + bit), window, f"bit{bit}")
             self.bit_reads += 1
 
+    async def _avs_code(self) -> int:
+        """The AVS state probe once it has held one code for AVS_STABLE_SAMPLES samples."""
+        dut = cocotb.top
+        code, held = -1, 0
+        for _ in range(AVS_STATE_WAIT_CYCLES):
+            await RisingEdge(dut.clk_periph_i)
+            raw = dut.tb_avsbus_cur_state_debug.value
+            now = int(raw) if raw.is_resolvable else -1
+            held = held + 1 if now == code else 0
+            code = now
+            if held >= AVS_STABLE_SAMPLES and code in AVS_CODE_NAME:
+                return code
+        raise AssertionError(
+            f"AVS state probe did not hold a documented one-hot code for {AVS_STABLE_SAMPLES} "
+            f"samples within {AVS_STATE_WAIT_CYCLES} clk_periph_i cycles (last 0x{code:x})"
+        )
+
+    async def _wait_avs_state(self, name: str) -> None:
+        dut = cocotb.top
+        want = 1 << AVS_STATE_BIT[name]
+        for _ in range(AVS_STATE_WAIT_CYCLES):
+            await RisingEdge(dut.clk_periph_i)
+            raw = dut.tb_avsbus_cur_state_debug.value
+            if raw.is_resolvable and int(raw) == want:
+                return
+        raise AssertionError(
+            f"AVS state probe never showed {name} within {AVS_STATE_WAIT_CYCLES} cycles"
+        )
+
+    async def _avs_watch(self, code: int, moved: list[int]) -> None:
+        """Record every AVS state probe sample that is not ``code``, until cancelled."""
+        dut = cocotb.top
+        while True:
+            await RisingEdge(dut.clk_periph_i)
+            raw = dut.tb_avsbus_cur_state_debug.value
+            now = int(raw) if raw.is_resolvable else -1
+            if now != code:
+                moved.append(now)
+
+    async def _avs_lane_read(self, label: str, name: str) -> None:
+        """Read lane 26 while the AVS FSM stays in ``name``; grade it by the dfd.adoc rule.
+
+        The controller resyncs the slave periodically, so a read during which the state probe
+        moves is dropped and taken again.
+        """
+        for attempt in range(AVS_READ_TRIES):
+            await self._wait_avs_state(name)
+            before = await self._avs_code()
+            if AVS_CODE_NAME[before] != name:
+                continue
+            moved: list[int] = []
+            watch = cocotb.start_soon(self._avs_watch(before, moved))
+            await ClockCycles(cocotb.top.clk_smc_i, SETTLE_CYCLES)
+            bus = await traced_bus(self, f"avs_{label}{attempt}")
+            after = await self._avs_code()
+            watch.cancel()
+            if after == before and not moved:
+                break
+        else:
+            raise AssertionError(
+                f"AVS {label}: the FSM did not stay in {name} across any of {AVS_READ_TRIES} "
+                "snapshots"
+            )
+        lane = (bus >> AVS_LANE_SHIFT) & AVS_LANE_MASK
+        want = expected_avs_lane(before)
+        assert lane == want, (
+            f"AVS {label}: debug-bus lane {AVS_LANE} reads 0x{lane:04x} with the FSM in {name} "
+            f"(one-hot bit {AVS_STATE_BIT[name]}), expected 0x{want:04x}: [4:0] the index of the "
+            f"set bit, [{AVS_NOT_ONE_HOT_BIT}] state not one-hot = 0, other bits 0 (dfd.adoc)"
+        )
+        self.avs_reads.append((name, lane))
+
+    async def _avs_lane(self) -> None:
+        """Read the AVS state lane in AVS_IDLE and in a forced slave resync."""
+        self.avs_route = lane_route(AVS_WINDOW_FIRST_LANE)
+        await self._program_route(self.avs_route, "avs")
+        await self._avs_lane_read("idle", "AVS_IDLE")
+        cfg1 = await self.csr_read("AVS_CFG_1_SAVE", AVS_CFG_1)
+        slow = cfg1 | AVS_DIVIDER_BM
+        await self.csr_write("AVS_CFG_1_SLOW", AVS_CFG_1, slow)
+        await self.csr_write("AVS_CFG_1_FORCE", AVS_CFG_1, slow | AVS_FORCE_BM)
+        await self._avs_lane_read("resync", "AVS_SLAVE_RESYNC")
+        await self._wait_avs_state("AVS_IDLE")
+        await self.csr_write("AVS_CFG_1_RESTORE", AVS_CFG_1, cfg1)
+        names = {name for name, _ in self.avs_reads}
+        assert len(names) >= 2, f"AVS lane read in fewer than two states: {self.avs_reads}"
+        cocotb.log.info(
+            "CHK-DFD-AVS-STATE-LANE: debug-bus lane %d, read through the mux tree on lanes %d to "
+            "%d, gave the index of the set bit of the AVS one-hot state with the not-one-hot bit "
+            "0 in %d states (state, lane): %s",
+            AVS_LANE,
+            AVS_WINDOW_FIRST_LANE,
+            AVS_WINDOW_FIRST_LANE + MUX_OUTPUT_LANES - 1,
+            len(names),
+            " ".join(f"{name}:0x{lane:04x}" for name, lane in self.avs_reads),
+        )
+
     async def _restore_ext(self) -> None:
         await self._drive(0)
         cla_mux = cla_register("CDbgMuxSelLo")
         await self._write(cla_mux, cla_mux.reset_word, "restore")
         mux = dfd_register("dfx_ctrl/DEBUG_BUS_MUX")
-        for identity in sorted(
-            {r["level3_id"] for r in self.routes} | {r["level2_id"] for r in self.routes}
-        ):
+        routes = [*self.routes, *([self.avs_route] if self.avs_route else [])]
+        for identity in sorted({r["level3_id"] for r in routes} | {r["level2_id"] for r in routes}):
             await set_dbm(self, {"Dbmmode": DBM_MODE_OFF, "Dbmid": identity}, f"off{identity}")
         await self._write(mux, mux.reset_word, "restore")
         eap = cla_register("CDbgNode0Eap0")
@@ -239,4 +374,5 @@ class smc_dfd_ext_debug_bus_transport_test_seq(smc_dfd_cla_live_bus_test_seq):
             self.zero_reads,
         )
         assert len(self.lane_reads) == WINDOWS and self.bit_reads == EXT_BITS
+        await self._avs_lane()
         await self._restore_ext()

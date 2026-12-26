@@ -40,6 +40,7 @@ from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
 
 from ._one_shot import _OneShot
 from .smc_addr_map import DMA_CONFIG_ENABLED_ND, smc_addr
+from .smc_csr_seq_utils import RESP_NAME
 from .smc_output_fabric_vip_utils import (
     OUTPUT_FABRIC_ADDR,
     OUTPUT_FABRIC_MODEL_BASE,
@@ -52,7 +53,6 @@ from .smc_output_fabric_vip_utils import (
 from .smc_zeroer_dma_timeout_test_seq import (
     STATUS_BM,
     ZEROER_CTRL_STATUS,
-    ZEROER_CTRL_STATUS_ARMED,
     ZEROER_CTRL_STATUS_START,
     ZEROER_DEST_ADDR,
     ZEROER_SIZE,
@@ -107,7 +107,6 @@ class smc_zeroer_multi_burst_test_seq(output_fabric_pass_all_cfg_seq):
 
     def __init__(self, name: str = "smc_zeroer_multi_burst_test_seq") -> None:
         super().__init__(name)
-        self.int_en_held = 0
         self.checked_bytes = 0
         self.bursts_observed = 0
         #: CTRL_STATUS.STATUS level read with the zeroer idle. No meaning is
@@ -410,27 +409,6 @@ class smc_zeroer_multi_burst_test_seq(output_fabric_pass_all_cfg_seq):
             f"0x{witness:016x}; it sits immediately past the end of the job, so the zeroing "
             f"ran past the size it was given"
         )
-        # `ZEROER_CTRL_STATUS_START` is packed with `int_en=1`, so the start
-        # write above left `CTRL_STATUS.INT_EN` holding a one. The field is bit
-        # 0 of a 64-bit register, so a four-byte write at the upper half leaves
-        # its byte lane deasserted and a field that retains has to keep it.
-        # Any write of this register is also the zeroer's trigger, so the leg
-        # waits the operation out before reading.
-        await self.csr_write("ZEROER_CTRL_STATUS_UPPER_HALF", ZEROER_CTRL_STATUS + 4, 0, length=4)
-        await self._await_rerun("the upper-half write with INT_EN set")
-        word = await self.csr_read("ZEROER_CTRL_STATUS_INT_EN", ZEROER_CTRL_STATUS, length=8)
-        assert word & ZEROER_CTRL_STATUS_START, (
-            f"CTRL_STATUS reads 0x{word:x} after a four-byte write at its upper half; that "
-            f"write did not select the lane INT_EN sits in, so the bit the start write set "
-            f"has to still be there"
-        )
-        assert word & ~STATUS_BM & 0xFFFF_FFFF_FFFF_FFFF == ZEROER_CTRL_STATUS_ARMED, (
-            f"CTRL_STATUS reads 0x{word:x} outside the STATUS bit after the half write; "
-            f"the armed word this leaf left is 0x{ZEROER_CTRL_STATUS_ARMED:x}, so the "
-            f"write moved something it did not select"
-        )
-        self.int_en_held = 1
-
         cocotb.log.info(
             "CHK-ZEROER-MULTI-BURST-ZEROED: all %d probe words of the 0x%x-byte job read 0 "
             "(%d bytes compared), including the first and last word of each half, and the "
@@ -442,47 +420,52 @@ class smc_zeroer_multi_burst_test_seq(output_fabric_pass_all_cfg_seq):
         )
 
         armed = await self.csr_read("ZEROER_CTRL_STATUS_RB", ZEROER_CTRL_STATUS, length=8)
-        assert armed & ~STATUS_BM == ZEROER_CTRL_STATUS_ARMED, (
-            f"CTRL_STATUS reads 0x{armed & ~STATUS_BM:x} outside the STATUS bit, the RDL "
-            f"contract for the armed register is 0x{ZEROER_CTRL_STATUS_ARMED:x}"
+        assert armed & ZEROER_CTRL_STATUS_START == ZEROER_CTRL_STATUS_START, (
+            f"CTRL_STATUS reads 0x{armed:x} after the full-width write that set INT_EN"
         )
-        # INT_EN clear, then held clear. A four-byte write of 0 at the low half
-        # selects INT_EN's lane and clears it. A four-byte write of all ones at
-        # the upper half then carries a one in the bit position INT_EN takes in
-        # its own half; the only upper-half field is STATUS (sw = r), so a DUT
-        # that steered the upper word onto the low lanes or decoded +4 onto the
-        # low word would set INT_EN, and it has to stay clear. Both writes are
-        # triggers too, and DEST_ADDR and SIZE still describe this leaf's own
-        # job, so each re-runs the job over the region it has already zeroed.
-        # INT_EN ends at its RDL reset of 0.
-        for tag, addr, data, why in (
-            (
-                "LOW_HALF_CLEAR",
-                ZEROER_CTRL_STATUS,
-                0,
-                "a write of 0 at its low half, which selects INT_EN",
-            ),
-            (
-                "UPPER_HALF_ONES",
-                ZEROER_CTRL_STATUS + 4,
-                0xFFFF_FFFF,
-                "a write of all ones at its upper half, which does not select INT_EN",
-            ),
-        ):
-            await self.csr_write(f"ZEROER_CTRL_STATUS_{tag}", addr, data, length=4)
-            await self._await_rerun(why)
-            word = await self.csr_read(f"ZEROER_CTRL_STATUS_{tag}_RB", ZEROER_CTRL_STATUS, length=8)
-            assert word & ZEROER_CTRL_STATUS_START == 0, (
-                f"CTRL_STATUS reads 0x{word:x} after {why}; INT_EN has to read clear"
-            )
-        self.int_en_held = 2
+        undeclared = armed & ~(STATUS_BM | ZEROER_CTRL_STATUS_START)
         cocotb.log.info(
-            "CHK-ZEROER-INT-EN-HALF-WRITE: CTRL_STATUS.INT_EN held a one across a "
-            "four-byte write of 0 at the half of the 64-bit register it does not occupy, was "
-            "cleared by a four-byte write of 0 at the half it does, and held a zero across a "
-            "four-byte write of all ones at the other half; each write started this leaf's "
-            "own job (STATUS left its idle level and returned), and INT_EN ended at its RDL "
-            "reset",
+            "OBS-ZEROER-CTRL-STATUS-UNDECLARED: not compared: the bits of CTRL_STATUS that no "
+            "field occupies read 0x%x",
+            undeclared,
+        )
+        # Any write of CTRL_STATUS starts the job, whichever lanes it strobes
+        # (zeroer_ctrl.rdl). DEST_ADDR and SIZE still describe this leaf's own
+        # job, so each write below re-runs it over the region already zeroed.
+        # No document says what a write that strobes half of the register
+        # answers or what INT_EN takes from it, so both are logged. The
+        # full-width writes between set INT_EN again, and leave it at its RDL
+        # reset of 0.
+        observed = []
+        for tag, offset, data, length, want in (
+            ("FULL_CLEAR", 0, 0, 8, 0),
+            ("UPPER_HALF_ONES", 4, 0xFFFF_FFFF, 4, None),
+            ("FULL_SET", 0, ZEROER_CTRL_STATUS_START, 8, ZEROER_CTRL_STATUS_START),
+            ("UPPER_HALF_ZERO", 4, 0, 4, None),
+            ("LOW_HALF_ZERO", 0, 0, 4, None),
+            ("FULL_END", 0, 0, 8, 0),
+        ):
+            what = f"a {length}-byte write of 0x{data:x} at offset {offset} of the register"
+            name, addr = f"ZEROER_CTRL_STATUS_{tag}", ZEROER_CTRL_STATUS + offset
+            if want is None:
+                resp = RESP_NAME[await self.csr_write_observed(name, addr, data, length)]
+            else:
+                await self.csr_write(name, addr, data, length=length)
+            await self._await_rerun(what)
+            word = await self.csr_read(f"ZEROER_CTRL_STATUS_{tag}_RB", ZEROER_CTRL_STATUS, length=8)
+            int_en = word & ZEROER_CTRL_STATUS_START
+            if want is None:
+                observed.append(f"{what}: {resp}, INT_EN {int_en}")
+            else:
+                assert int_en == want, (
+                    f"CTRL_STATUS reads 0x{word:x} after {what}; INT_EN has to read {want}"
+                )
+        cocotb.log.info("OBS-ZEROER-INT-EN-HALF: not compared: %s", "; ".join(observed))
+        cocotb.log.info(
+            "CHK-ZEROER-INT-EN-HALF-WRITE: three four-byte writes, two at the upper half of "
+            "CTRL_STATUS and one at the lower, and three full-width writes each started this "
+            "leaf's own job (STATUS left its idle level and returned), and INT_EN read back as "
+            "each full-width write set it: 0, 1, 0",
         )
         await self._backpressured_job()
 

@@ -128,17 +128,12 @@ UART_EN = _field_mask(_UART_CTRL_H, "UART_LOG_ENGINE_CTRL__CTRL__UART_EN_bm")
 IER_ETBEI = _field_mask(_UART_H, "UART_16550_MAIN__IER__ETBEI_bm")
 ITR_TTBEI = _field_mask(_UART_H, "UART_16550_MAIN__ITR__TTBEI_bm")
 
-# The adopter external window, which HAS a real responder: `smc_external_req_o`
-# is absorbed by `smc_ip_integration` inside `smc_wrapper`
-# (hw/top/smc_ip_integration.sv), whose external-window demux routes window
-# offset 0x2000 to `pll_wrap`. `pll_wrap` terminates with
-# `prim_axi_lite_err_slv(RESP_OKAY, RESP_DATA='0)`, so the read completes OKAY
-# with data 0 -- an exact expectation. What this control proves is upstream of
-# that behavioural responder: `u_smc.smc_external_req_o.ar_valid` asserted, i.e.
-# `tb_axil_external_active` is alive. `pll_wrap` is a declared behavioural stub
-# (``[BEHAVIORAL-STUB-DECLARED]``); no claim is made here about PLL behaviour.
+# A register of the adopter external window. The integration this bench builds
+# puts a behavioural PLL stub behind it (``[BEHAVIORAL-STUB-DECLARED]``), so the
+# read data is recorded and not graded: no document gives a stub's value. What
+# this control proves is upstream of the responder: the SMC asserted a request
+# on its external port, i.e. `tb_axil_external_active` is alive.
 EXTERNAL_PLL_WRAP = smc_addr("SMC_TOP_SMC_EXTERNAL_MANDATORY_SMC_PLL_WRAP_BASE_ADDR")
-EXTERNAL_PLL_WRAP_EXPECTED = 0
 
 GPIO0_DATA_CTRL = smc_indexed_addr("SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_DATA_CTRL_BASE_ADDR", 0)
 # DATA_CTRL field bits by symbol from generated hw/ip/gpio/regs/gen/c/gpio_intf.h.
@@ -379,15 +374,10 @@ async def prove_i2c_cg_en_probe(seq: SmcCsrSeq) -> None:
 async def prove_axil_external_active_probe(seq: SmcCsrSeq) -> None:
     """Positive control for ``tb_axil_external_active`` (pulse at 1, then idle).
 
-    ``tb_top.sv`` ORs ``u_smc.smc_external_req_o.{aw,w,ar}_valid``.
-    The port is absorbed by ``smc_ip_integration`` inside ``smc_wrapper``, whose
-    external-window demux gives the adopter PLL/PVT/GPIO-ctrl window a real
-    responder, so a frontdoor CSR read into that window makes the master valid
-    and completes. ``smc_periph_axi_lite_xbar.sv`` routes
-    ``SMC_TOP_SMC_EXTERNAL_BASE_ADDR + EFUSE_SHIM_SIZE .. SMC_TOP_SMC_EXTERNAL_BASE_ADDR +
-    SMC_TOP_SMC_EXTERNAL_SIZE`` to the external port, and
-    ``smc_ip_integration.sv`` maps window offset 0x2000 to ``pll_wrap``, which
-    answers OKAY with data 0.
+    ``tb_top.sv`` ORs ``u_smc.smc_external_req_o.{aw,w,ar}_valid``. A frontdoor
+    CSR read of the external window (``smc_addr.h``) leaves the SMC on that port
+    and is answered by the integration's responder. The read must complete with
+    an OKAY response; its data is recorded only.
 
     The probe is pulse-shaped (high only while a request is outstanding), so it
     is sampled every ``clk_smc_i`` edge across the access rather than polled
@@ -404,7 +394,6 @@ async def prove_axil_external_active_probe(seq: SmcCsrSeq) -> None:
         rdata = await seq.csr_read(
             "EXTERNAL_PLL_WRAP",
             EXTERNAL_PLL_WRAP,
-            expected=EXTERNAL_PLL_WRAP_EXPECTED,
         )
         await ClockCycles(dut.clk_smc_i, _PULSE_DRAIN_CYCLES)
     finally:
@@ -425,14 +414,18 @@ async def prove_axil_external_active_probe(seq: SmcCsrSeq) -> None:
     cocotb.log.info(
         "CHK-PROBE-AXIL-EXTERNAL-ALIVE: tb_axil_external_active observed 1 for "
         "%d clk_smc_i cycle(s) during a frontdoor read of the adopter external "
-        "window @ 0x%08x (rdata=0x%08x == expected 0x%x), then back to 0 after "
+        "window @ 0x%08x that completed OKAY, then back to 0 after "
         "%d cycle(s); the probe reads both levels, so an idle "
         "tb_axil_external_active==0 compare is fail-capable",
         hits[0],
         EXTERNAL_PLL_WRAP,
-        rdata,
-        EXTERNAL_PLL_WRAP_EXPECTED,
         idle_cycles,
+    )
+    cocotb.log.info(
+        "OBS-PROBE-AXIL-EXTERNAL-RDATA: the read @ 0x%08x returned 0x%08x from the "
+        "integration's behavioural responder; recorded, not compared",
+        EXTERNAL_PLL_WRAP,
+        rdata,
     )
 
 

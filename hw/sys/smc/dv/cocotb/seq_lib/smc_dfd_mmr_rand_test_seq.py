@@ -15,7 +15,18 @@ out of every pattern. On `Trfunneldisinput` the 16-bit source disable mask is gr
 registers a write carries the pattern in the read-only bits and the read value in every other
 bit, except `Trdstramvendorframelength` (software-written, not hardware-driven), which takes a
 frame length from the set its description allows, 1, 2, 4 and 8, and is read back; the read-only
-fields are printed, not graded.
+fields are printed, not graded. These are full-width writes of a writable register and must
+answer OKAY, except at `Trfunnelimpl`: all its fields are read-only and no document gives the
+response there, so it is printed and a refused write passes. The response to a write of one
+32-bit lane of a counter is printed as `OBS-DFDR-LANE-RESPONSE` and not graded either.
+
+The effect of a lane write is graded in both lanes. No document states it for these registers;
+it is derived from two that do speak. `memmap.adoc` (SMC Register Interface Standards) and
+`fabric.adoc` give the CLA window a 32-bit data bus on which "a 64-bit access is two 32-bit
+accesses", and `dfd_cla.rdl` makes the counters 64 bits wide with fields that software writes
+(`sw = rw`). So a 32-bit write at one of the two word addresses is one half of an ordinary write
+of the register: it has to store its own word, and it must not change the software-written fields
+at the other word address, or the two halves could not store a 64-bit value.
 
 Pinned cells, run on every seed before the draw: on each CLA counter an all-ones upper-lane
 write, a lower-lane write of 0xFFFFFFFE and an all-zeros upper-lane write, so each lane takes a
@@ -34,6 +45,7 @@ every read comes from a model of the graded bits that the pinned and drawn write
 from __future__ import annotations
 
 import random
+from collections import Counter
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -41,7 +53,7 @@ import cocotb
 from cocotb.utils import get_sim_time
 
 from .smc_cla_regmap import cla_field, cla_register
-from .smc_csr_seq_utils import SmcCsrSeq
+from .smc_csr_seq_utils import RESP_NAME, SmcCsrSeq
 from .smc_rdl_regmap import RdlReg, rdl_registers_under
 
 FUSE_SENSE_BOUND = 200_000
@@ -55,6 +67,8 @@ SINK_FUNNEL = (
     ("funnel", "Trfunneldisinput"),
 )
 DISINPUT = "Trfunneldisinput"
+# The registers with read-only fields. Trfunnelimpl has no other, so a write to it is a write at
+# a read-only register; the other three also have fields that software writes.
 RO_REGS = ("Trdstramcontrol", "Trdstramimpl", "Trfunnelcontrol", "Trfunnelimpl")
 # Read-only fields printed as controls, with the register that holds each.
 RO_FIELDS = (
@@ -63,6 +77,7 @@ RO_FIELDS = (
     ("Trfunnelcontrol", "Trfunnelempty"),
     ("Trfunnelimpl", "Trfunnelcomptype"),
 )
+RO_ONLY = "Trfunnelimpl"
 PATTERN_KINDS = ("ones", "zeros", "alt", "random")
 # Pinned counter cells: (lane, pattern word) in issue order; lane 0 is bits 31:0. The
 # lower-lane word keeps bit 0 (`Counter`) clear so its copy in the upper lane differs from the
@@ -271,6 +286,7 @@ class smc_dfd_mmr_rand_test_seq(SmcCsrSeq):
     def __init__(self, name: str = "smc_dfd_mmr_rand_test_seq", *, seed: int) -> None:
         super().__init__(name)
         self.seed = seed
+        self.lane_resps: Counter[str] = Counter()
         self.pinned: list[Cell] = []
         self.drawn: list[Cell] = []
         self.order: list[str] = []
@@ -312,15 +328,24 @@ class smc_dfd_mmr_rand_test_seq(SmcCsrSeq):
             )
         self.ro_log.append(f"{label}: {', '.join(parts)}")
 
+    async def _lane_write(self, name: str, addr: int, data: int) -> None:
+        """Write one 32-bit lane of a 64-bit counter; count the response no document gives."""
+        self.lane_resps[RESP_NAME[await self.csr_write_observed(name, addr, data)]] += 1
+
+    async def _word_write(self, name: str, reg: RdlReg, data: int) -> str:
+        """Write a sink or funnel register whole; OKAY is required unless it is read-only."""
+        if reg.path.rsplit("/", 1)[1] == RO_ONLY:
+            return RESP_NAME[await self.csr_write_observed(name, reg.addr, data)]
+        await self.csr_write(name, reg.addr, data, length=4)
+        return "OKAY"
+
     async def _write_cell(self, cell: Cell) -> None:
         reg = dfd_registers()[cell.reg]
         masks = owned_masks()
         if cell.reg in COUNTERS:
             rsvd_lane = (cla_field(reg, "Rsvd").mask >> (32 * cell.lane)) & LANE_MASK
             data = cell.word & ~rsvd_lane & LANE_MASK
-            await self.csr_write(
-                f"{cell.reg}:lane{cell.lane}", reg.addr + 4 * cell.lane, data, length=4
-            )
+            await self._lane_write(f"{cell.reg}:lane{cell.lane}", reg.addr + 4 * cell.lane, data)
             got = await self._read(cell.reg, f"lane{cell.lane}_rb")
             mask = masks[cell.reg]
             lane_mask = LANE_MASK << (32 * cell.lane)
@@ -348,14 +373,14 @@ class smc_dfd_mmr_rand_test_seq(SmcCsrSeq):
                 frame_mask = _field_mask(reg, FRAME_LENGTH)
                 offset = _field_offset(reg, FRAME_LENGTH)
                 data = (data & ~frame_mask) | (cell.frame << offset)
-            await self.csr_write(f"{cell.reg}:ro_write", reg.addr, data, length=4)
+            resp = await self._word_write(f"{cell.reg}:ro_write", reg, data)
             if cell.frame >= 0:
                 got = _field_value(reg, FRAME_LENGTH, await self._read(cell.reg, "frame_rb"))
                 assert got == cell.want, (
                     f"CHK-DFDR-RW {cell.tag()}: {FRAME_LENGTH} reads {got}, want the written "
                     f"frame length {cell.want} (dfd_dst_sink.rdl, sw rw, hw r)"
                 )
-            await self._ro_snapshot(f"after {cell.tag()}")
+            await self._ro_snapshot(f"after {cell.tag()} (write answered {resp})")
         self.visited.add(cell.reg)
 
     # -- steps ------------------------------------------------------------
@@ -452,11 +477,11 @@ class smc_dfd_mmr_rand_test_seq(SmcCsrSeq):
         for name in COUNTERS:
             reg = regs[name]
             reset = reg.reset_word
-            await self.csr_write(f"{name}:restore_lo", reg.addr, reset & LANE_MASK, length=4)
-            await self.csr_write(f"{name}:restore_hi", reg.addr + 4, reset >> 32, length=4)
+            await self._lane_write(f"{name}:restore_lo", reg.addr, reset & LANE_MASK)
+            await self._lane_write(f"{name}:restore_hi", reg.addr + 4, reset >> 32)
         for _, name in SINK_FUNNEL:
             reg = regs[name]
-            await self.csr_write(f"{name}:restore", reg.addr, reg.reset_word, length=4)
+            await self._word_write(f"{name}:restore", reg, reg.reset_word)
         for name, reg in regs.items():
             pinned_bits = owned_masks()[name] | reg.rw_mask
             if name in COUNTERS:
@@ -468,6 +493,12 @@ class smc_dfd_mmr_rand_test_seq(SmcCsrSeq):
             )
             self.restored.add(name)
         self._mark("S6")
+        cocotb.log.info(
+            "OBS-DFDR-LANE-RESPONSE: not compared: %d writes of one 32-bit lane of a counter "
+            "answered %s",
+            sum(self.lane_resps.values()),
+            ", ".join(f"{name}={n}" for name, n in sorted(self.lane_resps.items())),
+        )
         bound = self.cfg.axi_timeout_ns
         self.waits.append(f"axi_access<={bound} ns per access ({self.accesses} accesses)")
         cocotb.log.info(

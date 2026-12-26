@@ -69,7 +69,9 @@ from env.smc_sys_axi_agent import idle_axil_master_inputs
 from ocah_axi_vip import OcahAxiLiteMasterAgent
 from seq_lib.smc_addr_map import smc_addr, smc_indexed_addr
 from seq_lib.smc_base_test_seq import wait_fuse_sense_done
+from seq_lib.smc_csr_seq_utils import SmcCsrSeq
 from seq_lib.smc_efuse_image_pattern_test_seq import EfuseImage
+from seq_lib.smc_efuse_vip_utils import EFUSE_SHIM_CTRL_WINDOW
 from smc_base_test import smc_base_test
 from smc_efuse_jtag_lc_image import word_index, write_unlocked_image
 
@@ -141,6 +143,46 @@ LC_IDENTITY_ADDRS = (EFUSE_MAP_JTAG_PUBLIC_IDENTITY,)
 
 RESP_OKAY = 0
 RESP_SLVERR = 2
+
+# The eFuse shim window over JTAG. hw/ip/efuse/doc/interface.adoc, "Fuse Bank Control
+# Interface": the SMC eFuse wrapper drives the shim's bank-control port, "merging its shim
+# crossbar port with JTAG accesses to the shim window", so in a lifecycle state that allows
+# JTAG a JTAG access to shim word 0 reaches the same register as the CPU path. Word 0 is
+# EFUSE_BANK_INIT_TIME of the bench's shim model (efuse_shim_ctrl.rdl, init_time sw=rw),
+# at the base of the shim carve-out (memmap.adoc, smc_external: "the eFuse SHIM at 0x0").
+SHIM_WORD0 = EFUSE_SHIM_CTRL_WINDOW
+# A value the leaf writes over JTAG; any value other than the one read before tells the
+# two apart.
+SHIM_PROBE_XOR = 0x5A5A_0000
+
+# Addresses outside the three windows of the JTAG port. hw/sys/sep/doc/otp_fuse_controller.adoc:
+# sep_efuse_wrapper and smc_efuse_wrapper send the eFuse register page, the supplementary fuse
+# window and the shim CSR window to their targets, "and any other or blocked access answers
+# SLVERR with read data 0xBADCAB1E". Both addresses come from the generated map: the base of
+# another unit, between the eFuse page and the shim window, and the first address past the slot
+# that holds the supplementary fuse window.
+UNMAPPED_ADDRS = (
+    ("BELOW_SHIM", smc_addr("SMC_TOP_SMC_TELEMETRY_RECEIVER_WRAP_BASE_ADDR")),
+    (
+        "ABOVE_SUPPLEMENTARY",
+        smc_addr("SMC_TOP_SMC_EXTERNAL_SUPPLEMENTARY_FUSE_BASE_ADDR")
+        + smc_addr("SMC_TOP_SMC_EXTERNAL_SUPPLEMENTARY_FUSE_SIZE"),
+    ),
+)
+
+
+class _ShimCpuSeq(SmcCsrSeq):
+    """One SEP_IN access to shim word 0 for the JTAG shim leg."""
+
+    def __init__(self, label: str, expected: int | None = None) -> None:
+        super().__init__(f"shim_cpu_{label}")
+        self.label = label
+        self.expected = expected
+        self.rdata: int | None = None
+
+    async def body(self) -> None:
+        self.rdata = await self.csr_read(self.label, SHIM_WORD0, expected=self.expected)
+
 
 # Bound for one JTAG-side AXI-Lite access. Expiry is a FAILURE, never a pass.
 JTAG_ACCESS_TIMEOUT_NS = 400
@@ -225,8 +267,10 @@ class smc_efuse_jtag_lc_access_matrix_test(smc_base_test):
         "CHK-EFUSE-JTAG-LC-RMA_SOP_ALT",
         "CHK-EFUSE-JTAG-LC-SIGINT",
         "CHK-EFUSE-JTAG-LC-TEST_DEV",
+        "CHK-EFUSE-JTAG-SHIM-ROUTE",
+        "CHK-EFUSE-JTAG-UNMAPPED-ERR",
     )
-    min_evidence = 9
+    min_evidence = 11
 
     auto_protocol_vip = False
 
@@ -312,6 +356,9 @@ class smc_efuse_jtag_lc_access_matrix_test(smc_base_test):
         assert not self.errors, "eFuse JTAG LC access-control matrix mismatch:\n" + "\n".join(
             self.errors
         )
+        # After the coverage gate falls, so the lifecycle covergroup samples only the matrix.
+        await self._shim_leg()
+        await self._unmapped_leg()
 
         # Anti-vacuity gate. The AXI response code is the discriminator, and
         # this requires it to have taken BOTH values on the same address in the
@@ -418,6 +465,66 @@ class smc_efuse_jtag_lc_access_matrix_test(smc_base_test):
         await self._set_lc_state(LC_TEST_DEV, False, "RESTORE")
 
     # --- lifecycle drive + optional white-box decode cross-check -------------
+
+    async def _cpu_shim(self, label: str, expected: int | None = None) -> int:
+        seq = _ShimCpuSeq(label, expected)
+        await self.start_seq(seq, self.env.sys_axi_agent.sequencer)
+        assert seq.rdata is not None, f"shim {label}: the SEP_IN read returned no data"
+        return seq.rdata
+
+    async def _shim_leg(self) -> None:
+        """JTAG reads and a write of shim word 0 in TEST_DEV, each against the CPU path."""
+        base = await self._cpu_shim("cpu_before")
+        self.checks += 1
+        rdata, code = await self._read(SHIM_WORD0)
+        assert code == RESP_OKAY and rdata == base, (
+            f"JTAG read of shim word 0 @0x{SHIM_WORD0:08x} in TEST_DEV: resp={code} rdata="
+            f"{'none' if rdata is None else f'0x{rdata:08x}'}, expected OKAY with 0x{base:08x}, "
+            "the word the CPU path reads (interface.adoc, Fuse Bank Control Interface)"
+        )
+        probe = base ^ SHIM_PROBE_XOR
+        self.checks += 1
+        code = await self._write(SHIM_WORD0, probe)
+        assert code == RESP_OKAY, f"JTAG write of shim word 0 in TEST_DEV: resp={code}"
+        self.checks += 1
+        rdata, code = await self._read(SHIM_WORD0)
+        assert code == RESP_OKAY and rdata == probe, (
+            f"JTAG read of shim word 0 after the JTAG write of 0x{probe:08x}: resp={code} "
+            f"rdata={'none' if rdata is None else f'0x{rdata:08x}'}"
+        )
+        await self._cpu_shim("cpu_probe", probe)
+        self.checks += 1
+        code = await self._write(SHIM_WORD0, base)
+        assert code == RESP_OKAY, f"JTAG restore write of shim word 0: resp={code}"
+        await self._cpu_shim("cpu_restored", base)
+        self.chk_seen.add("CHK-EFUSE-JTAG-SHIM-ROUTE")
+        cocotb.log.info(
+            "CHK-EFUSE-JTAG-SHIM-ROUTE: in TEST_DEV, JTAG reads of shim word 0 @0x%08x answered "
+            "OKAY with the CPU-path word 0x%08x and, after a JTAG write, with 0x%08x, which the "
+            "CPU path then read too; the JTAG restore of 0x%08x read back on the CPU path",
+            SHIM_WORD0,
+            base,
+            probe,
+            base,
+        )
+
+    async def _unmapped_leg(self) -> None:
+        """JTAG reads outside the page, supplementary and shim windows in TEST_DEV."""
+        for name, addr in UNMAPPED_ADDRS:
+            self.checks += 1
+            rdata, code = await self._read(addr)
+            assert code == RESP_SLVERR and rdata == BLOCK_SIGNATURE, (
+                f"JTAG read of unmapped {name} @0x{addr:08x} in TEST_DEV: resp={code} rdata="
+                f"{'none' if rdata is None else f'0x{rdata:08x}'}, expected SLVERR with "
+                f"0x{BLOCK_SIGNATURE:08x} (otp_fuse_controller.adoc)"
+            )
+        self.chk_seen.add("CHK-EFUSE-JTAG-UNMAPPED-ERR")
+        cocotb.log.info(
+            "CHK-EFUSE-JTAG-UNMAPPED-ERR: in TEST_DEV, JTAG reads of %s, outside the eFuse page, "
+            "the supplementary fuse window and the shim window, answered SLVERR with 0x%08x",
+            ", ".join(f"{name}@0x{addr:08x}" for name, addr in UNMAPPED_ADDRS),
+            BLOCK_SIGNATURE,
+        )
 
     def _resolve_lc_probe(self):
         """Resolve the wrapper decode handle once; an unresolvable path fails."""
