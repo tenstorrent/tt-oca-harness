@@ -1565,7 +1565,7 @@ generated reset words and written patterns, with each measured period equal to t
 |`smc_dfd_ro_mmr_write_test` |3 |Every read-only DFD MMR written, with the write required to be ignored.
 |`smc_dfd_mmr_lane_test` |3 |Every DST, DST-sink and funnel MMR but the sink's RAM data port given one logged one-byte store and then a compared whole write-back, unmapped offsets of each block read and written, and the addresses past the SMC_CLA window refused with DECERR, and the sink's scratch pair read and written as 64-bit AxCACHE 0 accesses.
 |`smc_dfd_cla_live_bus_test` |2 |The CLA's signal event generators, counters and actions driven on a debug bus that moves between two measured states.
-|`smc_dfd_ext_debug_bus_transport_test` |3 |Every bit of `ext_debug_bus_i`, driven from the bench, read on debug-bus lanes 32 to 63 through the mux tree at the bit position `dfd.adoc` gives it; lane 26 carries the AVS state index in two states.
+|`smc_dfd_ext_debug_bus_transport_test` |3 |Every bit of `ext_debug_bus_i`, driven from the bench, read on debug-bus lanes 32 to 63 through the mux tree at the bit position `dfd.adoc` gives it; lane 26 carries the AVS state index in four states.
 |`smc_dfd_trace_flush_corner_test` |3 |The DST's trace control driven through stream lengths, start/stop action loops, timestamp phases and memory-mode sink flushes.
 |`smc_dfd_trace_reset_test` |3 |A cool reset taken while the DST is tracing, with the DFD required back at its RDL reset state.
 |`smc_dfd_trace_writeout_phase_test` |3 |Sink-mode and stop writes walked a cycle at a time across the memory-arm flush and the single memory write-out, after a stream parked under each supported frame length with the DST and sink lengths equal.
@@ -30387,8 +30387,10 @@ Drive `smc_dfd_trace_flush_corner_test_seq`. Each checker below is a named compa
 *BFM / Model*: ocah_axi_vip (AXI) on SEP_IN; `DFX_CTRL.DEBUG_CTRL` and `DFX_CTRL.DEBUG_BUS_MUX`;
 the CLA registers `CDbgClaCtrlStatus`, `CDbgNode0Eap0`, `CDbgEapStatus`, `CDbgMuxSelLo` and
 `CDbgSignalSnapshotNode0Eap0Lo` / `Hi`; the bench knob `tb_ext_debug_bus`, which drives the 512
-bits of `ext_debug_bus_i`; the AVS controller register `AVS_CFG_1` and the passive probe
-`tb_avsbus_cur_state_debug` (the 17-bit one-hot AVS state), sampled on `clk_periph_i`
+bits of `ext_debug_bus_i`; the AVS controller registers `AVS_CFG_1`, `AVS_CMD`, `AVS_FIFOS_STATUS`,
+`AVS_READBACK` and `AVS_INTERRUPT_CLEAR`; the bench drive `tb_avs_sdata_ext` of the AVS sdata input,
+held at 0 for the reply to the one command; and the passive probe `tb_avsbus_cur_state_debug` (the
+17-bit one-hot AVS state), sampled on `clk_periph_i`
 
 *Run mode*: one testlist entry in `testlists/cpu.toml`; groups `all`, `hosted`; `run_modes` `smoke`;
 `timeout_sec` 1800; tags `ci`; seed 1; tool Verilator (cocotb).
@@ -30396,7 +30398,7 @@ bits of `ext_debug_bus_i`; the AVS controller register `AVS_CFG_1` and the passi
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: Every bit of `ext_debug_bus_i`, driven from the bench, read on debug-bus lanes 32 to 63 through the mux tree at the bit position `dfd.adoc` gives it; and debug-bus lane 26 carrying the index of the AVS one-hot state in `AVS_IDLE` and in `AVS_SLAVE_RESYNC`.
+*Objective*: Every bit of `ext_debug_bus_i`, driven from the bench, read on debug-bus lanes 32 to 63 through the mux tree at the bit position `dfd.adoc` gives it; and debug-bus lane 26 carrying the index of the AVS one-hot state in `AVS_IDLE`, `AVS_SLAVE_RESYNC`, `AVS_SHIFT_1ST_SUBFRAME` and `AVS_SHIFT_LAST_SUBFRAME`.
 
 *Test Coverage*:
 
@@ -30428,9 +30430,12 @@ draws nothing from the seed.
   `AVS_SHIFT_LAST_SUBFRAME`, the two 32-bit subframes of one read command, answered with an
   all-zero good reply that the leaf reads back out. The largest `CLK_DIVIDER_VALUE` makes the last
   three hold across the read (`hw/ip/avsbus_controller/doc/architecture.adoc`, AVS Protocol Engine
-  and Protocol State Machine). The controller also resyncs periodically, so a read during which the
-  state moves is taken again, up to four attempts in all. The expected lane is the state's bit index from that state table;
-  `AVS_CFG_1` is written back.
+  and Protocol State Machine). The controller also resyncs periodically, so a read in
+  `AVS_IDLE` or `AVS_SLAVE_RESYNC` during which the state moves is taken again, up to four attempts
+  in all. A shift state does not come back without another command, so a read in one of the two
+  during which the state moves is not taken again: the leaf fails at the bound of its next wait for
+  the state. The expected lane is the state's bit index from that state table; `AVS_CFG_1` is
+  written back.
 * The muxes, the CLA mux, the pair, the CLA control and `DEBUG_CTRL` are written back to their
   reset values and the bus is driven back to 0.
 
@@ -48383,7 +48388,7 @@ observed by this leaf.
 instances driven through `tb_gpio_ext_drive_en` and `tb_gpio_ext_drive_value`. No UART VIP is bound.
 
 *Run mode*: one testlist entry in `testlists/uart.toml`; group `all`; `run_modes` `smoke`;
-`timeout_sec` 1800; tags `ci`, `uart`; seed 1; tool VCS (cocotb).
+`timeout_sec` 1800; tags `ci`, `uart`; seed 1; tool Verilator or VCS (cocotb).
 
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
@@ -58578,7 +58583,9 @@ in <<smc-deferred-disposition>>.
 Every leaf defined in `testlists/holdout.toml`, plus the hours-long
 `smc_occp_dual_unsecure_boot_test` defined in `testlists/smc_rom.toml`.
 None is a member of `all`; each card below states what a run of the leaf must
-show and records no pass.
+show and records no pass. `smc_flr_counter_timing_obs_test` has no card: its row
+below and the paragraph after the cards state what it grades and that it passes.
+No row of this plan takes credit from it.
 
 The `sanity` group is held out for a different reason, and keeps its cards
 with the feature areas it exercises rather than below. Its three leaves --
@@ -61808,7 +61815,7 @@ which runs a `c_compile` stage, is run on demand with the toolchain image
 |`smc_ecc_icache_parity_beu_test` |`all` |`tools = ["vcs"]`, the same reason |As the row above
 |`smc_ecc_dcache_secded_beu_test` |`all` |`tools = ["vcs"]`, the same reason |As the row above
 |`smc_ecc_dcache_clean_line_sec_beu_test` |`all` |`tools = ["vcs"]`, the same reason |As the row above
-|`smc_uart_pad_bus_idle_test` |`all` |Outside `hosted` by the note in `testlists/all.toml`: the leaf has run on VCS only. Its entry carries no `tools` key, so nothing but the group list keeps it off the hosted runners |A Verilator run of the leaf is recorded and it joins `hosted`, whose `expected_count` rises by one
+|`smc_uart_pad_bus_idle_test` |`all` |Not enrolled in `hosted`, as the note in `testlists/all.toml` records: the leaf passes on Verilator and needs no toolchain. Its entry carries no `tools` key, so nothing but the group list keeps it off the hosted runners |The leaf is added to `hosted`, whose `expected_count` rises by one
 |`smc_isolate_pad_lsio_disable_idle_test` |`all` |Outside `hosted` by the note in `testlists/all.toml`: the leaf has run on VCS only; no `tools` key |A Verilator run of the leaf is recorded and it joins `hosted`, whose `expected_count` rises by one
 |`smc_flr_counter_timing_obs_test` |`held_out` |In `testlists/holdout.toml` (`held_out`), outside `all`, run on demand. It grades the FLR pre-delay and hold on `clk_ref_i` over a sweep of small counts; leaves of `all` grade the same rules at other counts |The sweep of small counts is wanted in every regression: the leaf joins `reset`
 |===
