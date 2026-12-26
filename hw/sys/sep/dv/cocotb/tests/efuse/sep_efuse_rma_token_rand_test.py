@@ -1295,7 +1295,7 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         # detector or the CSR read path -- a register block that returns 0 for
         # everything satisfies both. Re-arm once so the phase ends on a zero to
         # one transition rather than on a pair of zeroes.
-        await self._set_inject(TOKEN_CMP_INJECT_COLLAPSE)
+        await self._inject_fault(TOKEN_CMP_INJECT_COLLAPSE, TOKEN_CMP_SEL_SIP, "RMA_SIP")
         await self._present_sip(cfg.sip_token)
         fault = await self._rd_fault()
         irq = self._irq39()
