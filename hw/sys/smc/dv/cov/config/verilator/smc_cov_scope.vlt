@@ -10,7 +10,7 @@
 //
 // This file grades what SMC owns: hw/sys/smc/rtl, hw/sys/smc/regs, the hw/top
 // shells and the cov/sv points. The VCS scope in ../vcs/smc_cov_scope.hier is
-// wider -- it follows the SEP rule and keeps functional third-party IP graded
+// wider -- it also keeps functional third-party IP outside the I3C wrapper graded
 // -- so the two flows report different populations; ../vcs/README.md says why
 // the public-CI set stays narrow.
 //
