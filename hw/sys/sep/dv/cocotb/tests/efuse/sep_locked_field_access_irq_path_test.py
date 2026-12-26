@@ -66,7 +66,7 @@ readback equals the read before the write, and the sensed shadow word
 CTRL-SECTM-LATCH logs ``secure_tm_o`` after each sense and requires 0 before
 the control half and 1 before the deny half. A refused write is a write that a
 lock blocks: secure test mode adds a shadow write lock
-(hw/ip/efuse/doc/architecture.adoc:438-439) on the fields that
+(hw/ip/efuse/doc/architecture.adoc:462-463) on the fields that
 otp_fuse_controller.adoc:222-228 (section Shadow Register Updates and Test-Mode
 Protection) lists. So otp_fuse_controller.adoc:117-120
 applies: CHK-LOCK-WR-RESP (``case=sectm``) grades its BRESP as SLVERR, and

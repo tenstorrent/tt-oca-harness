@@ -485,6 +485,34 @@ class RomFetchSampler:
         )
         return cycles
 
+    def check_held_through_clear(self, name: str) -> int:
+        """CHK-STALL-TAP-RESET: the gate never opened, before or after the stall-clear edge.
+
+        The clear edge is the one ``check_clear_to_release`` uses. The gate must have read 0 on
+        every sampled edge from the start of the leg until this call, and at least
+        ``FUSE_GATE_HOLD_CYCLES`` of those edges must lie after the clear edge, a bench-chosen
+        window. Returns the edges sampled after the clear edge.
+        """
+        leg = self.legs[name]
+        if leg.error is not None:
+            raise AssertionError(f"CHK-STALL-TAP-RESET: leg={name} {leg.error}")
+        if leg.clear_at is None:
+            raise AssertionError(
+                f"CHK-STALL-TAP-RESET: leg={name} clear edge not seen last_state={leg.last_state}"
+            )
+        if leg.release_at is not None:
+            raise AssertionError(
+                f"CHK-STALL-TAP-RESET: leg={name} gate opened {leg.release_at - leg.clear_at} "
+                f"clk_smu after the clear edge last_state={leg.last_state}"
+            )
+        held = self.cycle - leg.clear_at
+        if held < FUSE_GATE_HOLD_CYCLES:
+            raise AssertionError(
+                f"CHK-STALL-TAP-RESET: leg={name} only {held} clk_smu sampled after the clear "
+                f"edge, hold needs {FUSE_GATE_HOLD_CYCLES}"
+            )
+        return held
+
     def check_held(self, log, name: str) -> None:
         """OBS-NO-FETCH-WHILE-HELD: log the held window; nothing here is graded.
 

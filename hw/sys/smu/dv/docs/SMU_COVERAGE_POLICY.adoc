@@ -98,7 +98,7 @@ followed by `tools/dv/fcov_owners.py` over its run directory, which writes
 `hw/sys/smu/dv/docs/SMU_FCOV_OWNERS.adoc`. No `regress.yml` tier collects
 coverage: both `smu` rows carry `coverage: false`
 |Commercial |line / condition / branch / toggle / assertion / group databases
-under the licensed flow. `smu_wrapper_cov_scope.hier` follows the rule the SEP and SMC scopes state: SMC,
+under the licensed flow. `smu_wrapper_cov_scope.hier` follows the rule the SMC scope applies: SMC,
 DTP and SEP leave as instance trees because each is graded on its own bench,
 as do the integration shells and the bench's AXI egress glue; bench units,
 library cells and the vendored interconnect cells leave by design unit; the

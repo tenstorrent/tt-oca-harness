@@ -195,8 +195,10 @@ Observation probe groups:
   handshake (valid, ready and a non-zero strobe in one clock), and the count
   of those handshakes whose strobes are not `4'hf`. No CSR shows the strobes
   or the W data of a KM CPU store. Users:
-  `sep_km_key_bank_register_rand_test` (also the address of an unmapped KM
-  store, CTRL-KM-UNMAP-REACH), `sep_km_mailbox_km_side_rand_test` (the
+  `sep_km_key_bank_register_rand_test` (the address, strobes and W data of the
+  key-CSR writes that must leave the field as it is: CTRL-BANK-VALID-WRITES,
+  CTRL-SK-IRQ-WRITES, CTRL-SK-CTRL-WRITES, CTRL-KEYCSR-FULLWORD; also the
+  address of an unmapped KM store, CTRL-KM-UNMAP-REACH), `sep_km_mailbox_km_side_rand_test` (the
   address, strobe and W data of the `KM_CTRL` lane store,
   CTRL-KMBOX-CTRL-LANE-REACH),
   `sep_km_kpv_rand_test` (CTRL-KPV-SUBWORD-LAND),
@@ -585,12 +587,14 @@ Observation probe groups:
   shadow word (CHK-LC-STATE-PORT). Owners:
   `sep_lcc_feat_ctrl_state_matrix_rand_test`,
   `sep_efuse_transient_rma_rand_test`, `sep_efuse_token_channel_rand_test`,
-  `sep_efuse_token_fault_matrix_test`, `sep_efuse_interface_status_rand_test`,
+  `sep_efuse_token_fault_matrix_test`, `sep_efuse_rma_token_rand_test`,
+  `sep_efuse_token_match_fault_pic_test`, `sep_efuse_interface_status_rand_test`,
   `sep_efuse_lock_slot_matrix_rand_test`,
   `sep_efuse_secure_tm_matrix_rand_test`, `sep_efuse_jtag_access_rand_test`,
   `sep_sec_dis_timing_rand_test`, `sep_lcc_state_codeword_rand_test`,
   `sep_efuse_field_layout_rand_test`, `sep_efuse_shim_response_fault_test`,
-  `sep_lcc_lc_state_transition_matrix_test`, `sep_sec_dis_override_test`.
+  `sep_efuse_shadow_preload_test`, `sep_lcc_lc_state_transition_matrix_test`,
+  `sep_sec_dis_override_test`.
 * eFuse shadow APB response tap (`efuse_shadow_apb_pready_o`,
   `efuse_shadow_apb_pslverr_o`, read-only, no force): `pready` and `pslverr`
   of the registered APB response of the shadow map (`apb_resp_q` of
@@ -679,7 +683,8 @@ Observation probe groups:
   `sep_crypto_shadow_update_err_rand_test`, `sep_dma_basic_test`,
   `sep_dma_irq_error_lock_rand_test`, `sep_dma_transfer_matrix_rand_test`,
   `sep_dma_zero_fill_rand_test`, `sep_drbg_cmd_sequence_rand_test`,
-  `sep_drbg_fatal_err_inject_rand_test`, `sep_efuse_rma_token_rand_test`,
+  `sep_drbg_fatal_err_inject_rand_test`, `sep_efuse_policy_lock_test`,
+  `sep_efuse_rma_token_rand_test`,
   `sep_efuse_token_fault_matrix_test`, `sep_entropy_pool_aperture_test`,
   `sep_esrc_alert_delivery_test`, `sep_esrc_autotune_detune_test`,
   `sep_esrc_csr_rw_walk_rand_test`, `sep_esrc_fifo_flow_rand_test`,
@@ -729,7 +734,7 @@ Observation probe groups:
   `sep_ras_o.km_correctable`, read on `sep_ras_probe_o`, CHK-RAS-KM_CORRECTABLE-IDLE, -RISE, -SHAPE and
   -CLEAR, and vector bit 31, CHK-PERSIST, CHK-RECOVER and CHK-RESET-CLR) and
   the sampler point `sep_km_fault_report_cg.cp_fr_err_out`.
-* Key Manager taps (KM-VALID, KM-KPV, KM-CSR, KM-SRAM, KM-BUS, KM-OUTFIFO,
+* Key Manager taps (KM-VALID, KM-SHARE, KM-KPV, KM-CSR, KM-SRAM, KM-BUS, KM-OUTFIFO,
   KM-FETCH of
   the Key Manager area of `docs/SEP_VPLAN.adoc`), read-only continuous reads of
   `u_key_manager_s3c_scan` and of the engine wrappers of `u_sep_crypto`:
@@ -743,6 +748,15 @@ Observation probe groups:
    `sep_km_key_transfer_rand_test`, `sep_km_handover_rand_test`,
    `sep_km_fault_inject_rand_test`, `sep_km_kpv_rand_test` (CHK-WIPE-SCOPE),
    `sep_km_sideload_share_walk_test` (CHK-REFUSE-KEEP, INFO-ABR-ZEROIZE-KM-VALID).
+** KM-SHARE (`km_share_nonzero_o`): one bit for each stored key-share word of
+   the eight engine key banks, the reduction OR of the word (136 bits; the bit
+   order is in `tb/sep_tb_signal_list.svh`). The tap carries no key value. The
+   frontdoor has no view of a stored share: a KM bus read of a share word
+   returns 0 whatever the word holds, and a new share write replaces the word
+   that a wipe must clear. An unknown word reads X and the check fails. The
+   Adams Bridge bits read 0 in the build without Adams Bridge. User:
+   `sep_km_key_bank_register_rand_test` (CTRL-SHARE-WRITES,
+   CHK-BANK-WIPE-SHARES, CTRL-BANK-WIPE-SHARES-LIVE, CTRL-SHARE-TAP-MAP).
 ** KM-KPV (`km_kpv_ctrl_o`, `km_kpv_words_o`): the 64 KPV `CTRL` registers
    (`CTRL[s]` at `[4*s +: 4]`, register bit order) and the 1024 stored KPV
    words in stored order. The stored words have no reset. Users:
@@ -1860,7 +1874,7 @@ Exceptions (a closed set):
   copies. The all-copies collapse patterns (`3'b101` both rails 0, `3'b110`
   both rails 1) force all three copies of the selected comparator to the same
   collapsed pair, so the copies agree and only the collapsed-pair detector can
-  raise the fault. The forces and releases run on the falling edge of `clk_i`. Drain
+  raise the fault. Readback: `token_cmp_match_{p,n}_o`. The forces and releases run on the falling edge of `clk_i`. Drain
   clock: on the first falling edge after the inject drops, the rails of the
   comparator that was forced are forced to the value of their own driver
   (`{3{compute_comparison_vld_i}} & match_*_raw`) for one clock and then
@@ -2491,13 +2505,16 @@ test that needs fuse or LC content omits the plusarg and states real sense in
 its contract.
 A leaf in the scope that boots through the TDR or drives the core debug
 TAP also carries the TEST_DEV shadow preload above.
-`sep_efuse_shadow_preload_test` is outside this scope. It also carries
+`sep_efuse_shadow_preload_test` and its second entry
+`sep_efuse_shadow_preload_test_policy_locks` are outside this scope. Each also carries
 `+sep_shadow_reg_preload=<file>`, an RTL-owned plusarg
-(`hw/ip/efuse/rtl/efuse_shadow_regs.sv:65-66`, `:250-254`) that the path
-guard checks (`hw/sys/sep/dv/tb/tb_top.sv:967`,
-`hw/sys/sep/dv/cocotb/tests/sep_base_test.py:164`). With `+skip_fuse_sense`,
-it loads the shadow registers from the file in place of the fuse sense. The
-leaf grades the preloaded image, not the sense path.
+(`doc/integrator/src/defines.adoc`, `SIMULATION`; `PRELOAD_PLUSARG` in
+`hw/ip/efuse/rtl/efuse_shadow_regs.sv`) that the path guard checks
+(`path_plusarg_guard` in `hw/sys/sep/dv/tb/tb_top.sv`, `FILE_PLUSARGS` in
+`hw/sys/sep/dv/cocotb/tests/sep_base_test.py`). With `+skip_fuse_sense`,
+it loads the shadow registers from the file in place of the fuse sense. Each
+entry loads the OTP bank from another image with `+sep_efuse_hex`, so a sense
+does not pass for the preload. The leaf grades the preloaded image, not the sense path.
 |===
 
 [[sep-standin-test-en-inventory]]
@@ -2590,7 +2607,7 @@ CHK-OUT-SRC-ID, CHK-CPU-SRC-ID, CHK-ATTR-SRC-ID, CHK-SAT-SRC-ID), or logs the
 FAIL line at ERROR and fails the leaf there. The same record grades the
 reserved AxUSER[11:4] of every such beat as 0: "AxUSER[11:4] are reserved: the
 harness drives them as 0 on `smu_axi_out`"
-(`doc/integrator/src/smu-composition.adoc:212-213`, under the table that gives
+(`doc/integrator/src/smu-composition.adoc:237-238`, under the table that gives
 SEP's ID). A check that compares the
 whole AxUSER with a stated value (OTHERS, AxUSER zero, on the AP and STEE
 paths and from the secure DMA; the initiator's AxUSER on the SMC path) does
@@ -2633,7 +2650,7 @@ then `grep -n -e 'CTRL-FULL-CPU:' -e 'CTRL-PIN-WALK:'` in any log of `sep_test_e
 |`1 1`, `CTRL-FULL-CPU: required=1 full_cpu=1` and `CTRL-PIN-WALK: graded=2 inventory=2 missing=0 class_mismatch=0 clock_gater=2 ...`; the CHK-TEST-EN-PINS line carries no `mubi4=`, `fail_mubi4=` or `mubi4_expect=` field.
 
 |Source ID carrier
-|`for f in hw/sys/smc/doc/assets/smc-traffic-filters.svg hw/ip/axi_filter/doc/index.adoc hw/sys/sep/doc/fabric.adoc; do git hash-object $f | cut -c1-9; done`,
+|`for f in hw/sys/smc/doc/assets/smc-traffic-filters.svg hw/ip/axi_filter/doc/index.adoc hw/sys/sep/doc/fabric.adoc; do git hash-object $f \| cut -c1-9; done`,
 then `grep -n 'AxUSER\[3:0\]' hw/sys/smc/doc/assets/smc-traffic-filters.svg`
 |`05a7a2ac6`, `b5ec812dd` and `ae073a06c` (a different hash is the review
 trigger of the entry), and the `axi_filter_wrap` description names
@@ -2742,10 +2759,10 @@ generates constrained-random eFuse contents from the test seed.
 [cols=",",options="header"]
 |===
 |Selector |Contents
-|`+sep_efuse_preload=<path>` |A specific fixed `.hex` / `.preload` image
+|`+sep_efuse_preload=<path>` |A specific fixed `.hex` / `.preload` image, or a `.toml` fuse configuration
 |`+sep_efuse_preload` (no path) |The committed default preload image (`tb/efuse_preloads/`)
 |(none) |A random image generated from the test seed
-|`+sep_efuse_hex=<path>` |Model-file override only; normal eFuse tests use the generated `out/sep_efuse.hex`
+|`+sep_efuse_hex=<path>` |Model-file override only; normal eFuse tests use the generated `out/sep_efuse.hex`. The two entries of `sep_efuse_shadow_preload_test` use it to give the OTP bank another image than the shadow preload
 |===
 
 The selected `SepEfuseImage` is the single source of truth. Because the generic
@@ -2783,9 +2800,10 @@ test uses the AXI front door, and either readout can run any source:
   `km_otp_sep_*_id_o` ports on every clock of the pre-sense window and grades
   that each identity field reaches them only at sense done, zero before
   (CHK-SHADOW-PRESENSE-WITHHELD).
-`sep_efuse_image_test`:: The *one* test that reads the shadow over the *AXI front
-  door* (exercising the real software read datapath), plus a resense cycle with a
-  fresh image. Runs the default (random) source.
+`sep_efuse_image_test`:: Of the pair, the one that reads the shadow over the *AXI
+  front door* (exercising the real software read datapath), plus a resense cycle of
+  the same bank after the test programs bits into it. Runs the default (random)
+  source.
 
 Other enrolled tests also run *real* fuse sense (no `+skip_fuse_sense`) for a
 different contract — lifecycle decode, inbound-filter `SEP_DBG` gating, public-ID
@@ -3033,8 +3051,8 @@ firmware `M G`, `M C` and `REQ` lines, and the firmware data records of
 `sep_pic_pending_map_walk_rand_test` (`MEIP`, `PARAMS`, `PARAMS2`, `FILL`, `FE`,
 `SINGLE`, `ALERT`, `GW`, `GWCLR`, `HOLD`, `CLRIDLE`, `IDLE-STATUS`, `MASKED`,
 `UNMASKED`) and of `sep_cpu_isa_pmp_csr_test` (`SEED`, `PARAMS`, `ROW`, `CROW`,
-`ZBS`, `PMP0`, `PMPC`, `PMPX`, `MSECCFG`, `MRAC`, `INSTRET`). A data
-record carries register reads and parameter echoes that the host parses and
+`ZBS`, `PMP0`, `PMPC`, `PMPX`, `MSECCFG`, `MRAC`, `INSTRET`, `PERF`, `PMPW`,
+`PMPE`, `FWHALT`, `HALTSPIN`, `SMPA`, `SMPC`). A data record carries register reads and parameter echoes that the host parses and
 grades in its own `CHK-` and `CTRL-` lines.
 
 === Coverage Strategy

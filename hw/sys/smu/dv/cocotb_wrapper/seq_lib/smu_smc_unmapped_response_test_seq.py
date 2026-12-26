@@ -15,8 +15,9 @@ the filter admits every probe and a DECERR can only come from the aperture. A po
 first: an `ext_in` read of REGION_SIZE itself, inside the aperture, answers OKAY with 16 MiB and
 moves the `smc_in` read count by exactly one, so the zero counts below are not a stuck counter.
 `ext_in` reads at the PLIC and CLINT bases answer DECERR without a request at `smc_in` (the
-crossbar's own response; its read data, which no document states, is logged and is observed to be
-0xBADCAB1E, the same as the SMC's between-unit data, so only the smc_in count tells the two apart). A JTAG2AXI write
+crossbar's own response; smu/doc/index.adoc, "SMU aperture decode and routing", states its read data, 0xBADCAB1E in each
+32-bit half, the same as the SMC's between-unit data, so only the smc_in count tells the two apart;
+the data is logged here and graded on this port by smu_xbar_decerr_burst_response_test). A JTAG2AXI write
 of 2^28 to REGION_SIZE is then ignored: the register reads back 16 MiB, `smc_region_size_o` holds
 16 MiB, and the PLIC and CLINT reads still answer DECERR with no `smc_in` request.
 

@@ -12,13 +12,12 @@ nothing behind the window is specified here and nothing behind it is credited.
 What the SMC side owns, and what is proven here, is the decode into the window:
 every access must drive ``smc_external_req_o`` (sampled as
 ``tb_axil_external_active`` on every ``clk_smc_i`` edge while the access is in
-flight) and complete with an error response rather than wedging or being
-answered by some other block. The data returned with that error is required to
-be the error-slave word ``0xBADCAB1E`` that every error slave in the design
-returns, so a live responder answering in the terminator's place fails on the
-data as well as on the response code. The per-pad stride is taken from the
-header and checked against the spec's 0x20 before the first and last instance
-are probed.
+flight) and complete with DECERR rather than wedging or being answered by some
+other block. ``memmap.adoc`` (AXI-Lite External Window) gives that response:
+the reference integration "terminates unclaimed accesses in the window with a
+DECERR response". It gives no read data for it, so the data of each read is
+logged and not compared. The per-pad stride is taken from the header and
+checked against the spec's 0x20 before the first and last instance are probed.
 """
 
 from __future__ import annotations
@@ -26,18 +25,11 @@ from __future__ import annotations
 import cocotb
 
 from .smc_addr_map import external_gpio_ctrl_addr, external_gpio_ctrl_indices, smc_addr
-from .smc_decode_probe_utils import SmcDecodeProbeSeq
+from .smc_decode_probe_utils import AXI_RESP_DECERR, SmcDecodeProbeSeq
 
 # memmap.adoc: "Per-Pad GPIO Control | BASE + ... + (N x 0x20) | 67 instances".
 SPEC_PER_PAD_STRIDE = 0x20
 SPEC_PER_PAD_INSTANCES = 67
-# The word the reference integration's window terminator returns with its
-# DECERR, shared by every error slave in the design; another word means a
-# live responder answered where only the terminator should. A bench golden:
-# memmap.adoc (AXI-Lite External Window) gives the reference integration's DECERR
-# for an unclaimed access, "one integration choice, not a requirement", and no
-# read data.
-TERMINATOR_RDATA = SmcDecodeProbeSeq.ERR_SLAVE_SIGNATURE
 
 _CONTROL_BLOCKS = (
     ("controller-wrap-decode", "CONTROLLER_WRAP"),
@@ -59,20 +51,16 @@ class smc_external_window_pad_ctrl_decode_test_seq(SmcDecodeProbeSeq):
         super().__init__(name)
         self.hits: dict[str, int] = {}
         self.write_resp: int | None = None
+        self.refused_rdata: dict[str, int] = {}
 
     async def _probe(self, cell: str, label: str, addr: int) -> None:
         rdata, hits = await self.read_external_routed(label, addr, decerr=True)
-        assert rdata == TERMINATOR_RDATA, (
-            f"{label} @ 0x{addr:08x}: the error response carried data 0x{rdata:08x} instead of "
-            f"the terminator's 0x{TERMINATOR_RDATA:08x}, so another responder answered in its "
-            f"place"
-        )
+        self.refused_rdata[label] = rdata
         self.hits[label] = hits
         self.close_cell(
             cell,
             f"0x{addr:08x} was presented on smc_external_req_o as a read request for {hits} "
-            f"clk_smc_i cycle(s) and was answered DECERR/0x{TERMINATOR_RDATA:08X} by the "
-            f"adopter-window terminator",
+            f"clk_smc_i cycle(s) and was answered DECERR",
         )
 
     async def body(self) -> None:
@@ -112,10 +100,14 @@ class smc_external_window_pad_ctrl_decode_test_seq(SmcDecodeProbeSeq):
 
         # The write channel of the same terminator: a write into the first
         # per-pad block must reach the port as a write request for that address
-        # and be refused, like the reads.
+        # and be answered DECERR, like the reads.
         pad0 = external_gpio_ctrl_addr(0)
         self.write_resp, wr_hits = await self.write_external_routed(
             "GPIO_CTRL_0_CONTROL_WR", pad0, 0xFFFF_FFFF
+        )
+        assert self.write_resp == AXI_RESP_DECERR, (
+            f"GPIO_CTRL_0_CONTROL_WR @ 0x{pad0:08x}: resp={self.write_resp}, expected DECERR "
+            f"for an access nothing in the window claims"
         )
         self.hits["GPIO_CTRL_0_CONTROL_WR"] = wr_hits
 
@@ -124,16 +116,17 @@ class smc_external_window_pad_ctrl_decode_test_seq(SmcDecodeProbeSeq):
         cocotb.log.info(
             "CHK-EXTERNAL-WINDOW-PAD-CTRL-DECODE: %d control-block and %d per-pad addresses each "
             "reached the adopter external AXI-Lite port as a request carrying that address "
-            "(request cycles %s) and completed DECERR "
-            "with the error-slave word 0x%08X, the terminator's answer for an address nothing "
-            "behind the window decodes; per-pad stride 0x%x, %d instances; a write to per-pad "
-            "block 0 reached the port as a write request for that address and was refused with "
-            "resp=%s",
+            "(request cycles %s) and completed DECERR, the reference integration's answer for "
+            "an unclaimed access in the window; per-pad stride 0x%x, %d instances; a write to "
+            "per-pad block 0 reached the port as a write request for that address and was "
+            "answered DECERR",
             len(_CONTROL_BLOCKS),
             3,
             sorted(self.hits.values()),
-            TERMINATOR_RDATA,
             stride,
             len(idxs),
-            self.write_resp,
+        )
+        cocotb.log.info(
+            "OBS-EXTWIN-REFUSED-RDATA: read data returned with DECERR, not compared: %s",
+            ", ".join(f"{label}=0x{word:08x}" for label, word in self.refused_rdata.items()),
         )

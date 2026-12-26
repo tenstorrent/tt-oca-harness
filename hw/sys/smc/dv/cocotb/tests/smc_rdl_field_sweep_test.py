@@ -64,12 +64,13 @@ class smc_rdl_field_sweep_test(smc_base_test):
         "CHK-RDL-NDM-ALLONES",
         "CHK-RDL-NDM-LANES",
         "CHK-RDL-NDM-RO",
+        "CHK-RDL-RO-HALF",
         "CHK-RDL-STRAPS-RO",
         "CHK-RDL-SWEEP-CYCLE",
         "CHK-RDL-SWEEP-SPECIAL",
         "CHK-TIMEOUT-PATHS",
     )
-    min_evidence = 11
+    min_evidence = 12
 
     auto_protocol_vip = False
 

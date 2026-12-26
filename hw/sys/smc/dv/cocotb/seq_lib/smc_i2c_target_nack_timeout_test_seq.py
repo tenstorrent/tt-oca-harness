@@ -19,9 +19,8 @@ short enough that nothing has to wait for it:
   SDA, which the bench reads as all ones. That leg also sets
   `CTRL.TX_STRETCH_CTRL_EN`, so the target records the read it stretched for
   in `TARGET_EVENTS.TX_PENDING`, and the register's own contract is checked
-  there: a word of zeros and a word of ones that strobes only the top byte
-  lane, so the field's lane carries a one it is not enabled to take, must
-  both leave it set, and only a written one clears it.
+  there: a word of zeros and a word with ones only in the events that are not
+  set must both leave it set, and only a written one clears it.
 
 Every instance is driven. `+smc_i2c_shared_bus` puts all three on one
 open-drain bus, so the bench controller on I2C0's pads reaches each of them by
@@ -53,7 +52,7 @@ from cocotb.triggers import ClockCycles, Timer
 from cocotb.utils import get_sim_time
 
 from .smc_addr_map import I2C_CG_EN, _field_mask, smc_addr, smc_indexed_addr
-from .smc_csr_seq_utils import ALL_ONES_WORD, TOP_BYTE_LANE, SmcCsrSeq
+from .smc_csr_seq_utils import SmcCsrSeq
 from .smc_i2c_field_masks import (
     _I2C_H,
     I2C_ACQ_SIGNAL_ERROR,
@@ -73,6 +72,7 @@ from .smc_i2c_field_masks import (
     I2C_FIFO_CTRL_TXRST,
     I2C_STATUS_ACK_CTRL_STRETCH,
     I2C_STATUS_ACQEMPTY,
+    I2C_TARGET_EVENTS_ALL,
     I2C_TARGET_EVENTS_TX_PENDING,
     I2C_TARGET_FIFO_STATUS_ACQLVL_BM,
     I2C_TARGET_FIFO_STATUS_ACQLVL_BP,
@@ -508,9 +508,8 @@ class smc_i2c_target_nack_timeout_test_seq(SmcCsrSeq):
         The read above sets it: with `CTRL.TX_STRETCH_CTRL_EN` the target
         records the read command it stretched for. Two writes that must not
         clear it are made first -- a word of zeros over the set bit, and a word
-        of ones that strobes only the top byte lane, so the lane carrying the
-        bit is disabled while carrying a one -- and each is read back against
-        the mask from the generated header.
+        with ones only in the events that are not set -- and each is read back
+        against the mask from the generated header.
         """
         set_by_dut = await self.csr_read(f"{label}_TXPEND", r["target_events"])
         assert set_by_dut & I2C_TARGET_EVENTS_TX_PENDING, (
@@ -523,14 +522,13 @@ class smc_i2c_target_nack_timeout_test_seq(SmcCsrSeq):
             f"{label}: TX_PENDING cleared on a word of zeros (0x{after_zero:08x}); the field "
             f"clears on a written one"
         )
-        await self.csr_write_strobed(
-            f"{label}_TXPEND_LANE", r["target_events"], ALL_ONES_WORD, wstrb=TOP_BYTE_LANE
-        )
-        after_lane = await self.csr_read(f"{label}_TXPEND_AFTER_LANE", r["target_events"])
-        assert after_lane & I2C_TARGET_EVENTS_TX_PENDING, (
-            f"{label}: TX_PENDING cleared on a word of ones that strobed only the top byte "
-            f"lane (0x{after_lane:08x}); its own lane was disabled, so the one it carried "
-            f"must not land"
+        others = I2C_TARGET_EVENTS_ALL & ~after_zero
+        assert others, f"{label}: every event is set, so no other event can take a one"
+        await self.csr_write(f"{label}_TXPEND_OTHERS", r["target_events"], others)
+        after_others = await self.csr_read(f"{label}_TXPEND_AFTER_OTHERS", r["target_events"])
+        assert after_others & I2C_TARGET_EVENTS_TX_PENDING, (
+            f"{label}: TX_PENDING cleared on a word with ones only in the other events "
+            f"(0x{others:08x}, read 0x{after_others:08x})"
         )
         await self.csr_write(
             f"{label}_TXPEND_CLEAR", r["target_events"], I2C_TARGET_EVENTS_TX_PENDING
@@ -655,9 +653,8 @@ class smc_i2c_target_nack_timeout_test_seq(SmcCsrSeq):
         cocotb.log.info(
             "CHK-I2C-TGT-EVENTS-RETAIN: on %d instances TARGET_EVENTS.TX_PENDING, set by the "
             "target itself on the read it stretched for, survived a word of zeros written "
-            "over it and a word of ones that strobed only the top byte lane, so its own lane "
-            "carried a one it was not enabled to take, and cleared only on a "
-            "written one: %s",
+            "over it and a word with ones only in the events that were not set, and cleared "
+            "on a written one: %s",
             len(self.retained),
             ", ".join(self.retained),
         )

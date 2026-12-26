@@ -187,6 +187,7 @@ localparam int unsigned FcovOwnSepKmSideloadShareWalkTest = 783;
 localparam int unsigned FcovOwnSepKmSramScramblerKeyRandTest = 737;
 localparam int unsigned FcovOwnSepKmDrbgSamplerTimeoutResetTest = 775;
 localparam int unsigned FcovOwnSepKmHandoverTest = 776;
+localparam int unsigned FcovOwnSepKmCommandSetRandTest = 793;
 localparam int unsigned FcovOwnSepKmCrcPcpiKatTest = 777;
 localparam int unsigned FcovOwnSepKmRomWriteErrTest = 778;
 localparam int unsigned FcovOwnSepEfuseKmPublicIdTest = 779;
