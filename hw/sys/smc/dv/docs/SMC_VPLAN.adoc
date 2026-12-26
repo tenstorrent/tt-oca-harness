@@ -1336,7 +1336,7 @@ of 1 to bit 0 and sets with a zero hold count.
 |`smc_wdt_timeout_zero_idle_test` |2 |`WDT_TIMEOUT` written to 0 with no first-stage timeout leaves `smc_ras_o.wdt_second_timeout` low and the warm reset released.
 |`smc_warm_domain_access_during_reset_test` |2, held out |After a `SCRATCH_COLD_WARM` read during the warm reset, every read on the peripheral crossbar after the release must complete; the in-reset response is recorded (#3408). The leaf presents that AR in the reset on purpose, so `+smc_misc_warm_in_reset_assertoff` holds `u_misc_warm_axil_sva` off on the warm-reset cycles where that AR is presented; it grades the leg in full after the release.
 |`smc_spm_write_cut_by_warm_reset_test` |2, held out |An SPM write burst cut by the watchdog warm reset after its AW handshake must receive a B after the release, and a fresh SPM write and a `CPU_CTRL` write with its AXI ID bits [2:0] must complete OKAY (#3510).
-|`smc_flr_counter_timing_obs_test` |3, held out |FLR pre-delay and hold measured on `clk_ref_i` for several counter values, recorded for #3423.
+|`smc_flr_counter_timing_obs_test` |3, held out |FLR pre-delay N+1 and hold M graded on `clk_ref_i` for several counter values, and a second trigger edge in the pre-delay is ignored.
 |`smc_reset_mid_transaction_rand_test` |3 |Seeded cool-pin, FLR, cold and watchdog resets,
 asserted at a drawn cycle of a drawn in-flight operation after programming non-zero values, on
 every seed at least one inside an SPM burst (issued into the cluster, response not returned),
@@ -21909,7 +21909,7 @@ Drive `smc_clk_multi_window_test_seq`. Each checker below is a named compare the
 |===
 |Checker |Description
 |`CHK-DMA-PAYLOAD-GOLDEN` |The DMA destination read back over JTAG-AXI equals the predicted payload for every repetition, as a scoreboard memory-model CHECK compare
-|`CHK-HYST-WINDOW` |In every window the last edge of the gated DMA clock is within one `clk_smc` cycle of the programmed number of idle cycles after the activity ends, every idle rise before it has an edge, and none follows it while the clock is watched; the clock is then stopped at 0, sampled at 4 more rises; the delays of the low, middle and high values grow strictly. Rises with activity and no edge are counted in the `WINDOW` line and not graded. Fails on a clock that stops two or more cycles early or late, or never, that skips a cycle in the countdown or runs again, on a clock that is parked at 1, and on an activity input that is wrong more than 2 rises into a phase
+|`CHK-HYST-WINDOW` |In every window the last edge of the gated DMA clock is within one `clk_smc` cycle of the programmed number of idle cycles after the activity ends, every idle rise before it has an edge, and none follows it while the clock is watched; the clock is then stopped at 0, sampled at 4 more rises; the delays of the low, middle and high values grow strictly. Rises with activity and no edge are counted in the `WINDOW` line and not graded. Fails on a clock that stops two or more cycles early or late, or never, that skips a cycle in the countdown or runs again, on a clock that is parked at 1, and on an activity input that is wrong more than 2 rises into a phase with a DMA backend busy or with the DMA idle. Rises with only the frontend busy or only a control command in flight are logged, not graded
 |`CHK-NONVAC` |Non-vacuity count in `smc_clk_multi_window_test_seq.py`
 |`CHK-TIMEOUT-PATHS` |Named compare in `smc_clk_multi_window_test_seq.py`; the run fails if it mismatches
 |===
@@ -30423,10 +30423,12 @@ draws nothing from the seed.
   windows the lanes 24 to 27 are routed the same way (level-3 mux 10 selects 0, level-2 mux 4
   selects 1 to 4, CLA selects 1 to 4), so lane 26 is bits [47:32] of the CLA bus. It is read with
   the AVS state probe holding the state on every `clk_periph_i` edge from before the snapshot to
-  after it, once in `AVS_IDLE` and once in `AVS_SLAVE_RESYNC`, forced through
-  `AVS_CFG_1.FORCE_SLAVE_RESYNC_OPERATION` with the largest `CLK_DIVIDER_VALUE` so the state
-  holds across the read (`hw/ip/avsbus_controller/doc/architecture.adoc`, AVS Protocol Engine and
-  Protocol State Machine). The controller also resyncs periodically, so a read during which the
+  after it, once in each of four states: `AVS_IDLE`; `AVS_SLAVE_RESYNC`, forced through
+  `AVS_CFG_1.FORCE_SLAVE_RESYNC_OPERATION`; and `AVS_SHIFT_1ST_SUBFRAME` and
+  `AVS_SHIFT_LAST_SUBFRAME`, the two 32-bit subframes of one read command, answered with an
+  all-zero good reply that the leaf reads back out. The largest `CLK_DIVIDER_VALUE` makes the last
+  three hold across the read (`hw/ip/avsbus_controller/doc/architecture.adoc`, AVS Protocol Engine
+  and Protocol State Machine). The controller also resyncs periodically, so a read during which the
   state moves is taken again, up to four attempts in all. The expected lane is the state's bit index from that state table;
   `AVS_CFG_1` is written back.
 * The muxes, the CLA mux, the pair, the CLA control and `DEBUG_CTRL` are written back to their
@@ -30444,7 +30446,7 @@ Drive `smc_dfd_ext_debug_bus_transport_test_seq`. Each checker below is a named 
 |`CHK-DFD-EXT-BUS-LANE-MAP` |In each of the eight windows the CLA bus equals bits [64w+63:64w] of the driven lane pattern and then of its complement; a lane taken from another lane, lanes in another order or a stuck bit fails it
 |`CHK-DFD-EXT-BUS-BIT-WALK` |Each of the 512 bits of `ext_debug_bus_i`, driven alone, reads as exactly that bit of the CLA bus in its window, 512 reads; a bit that reads at another position, at no position or with a second bit set fails it
 |`CHK-DFD-EXT-BUS-WINDOW-ZERO` |With the path of a window open, the bus at 0 and then 1 in every bit outside the window both read 0; a bit of another lane reaching the window fails it. The lane and bit reads of the same window are its non-zero control
-|`CHK-DFD-AVS-STATE-LANE` |Debug-bus lane 26 equals the bit index of the AVS one-hot state with the not-one-hot bit 0, in two states (`AVS_IDLE` and `AVS_SLAVE_RESYNC`); a wrong index, a not-one-hot bit set in a one-hot state or another lane in its place fails it, and so do an inverted bit test and a count that subtracts in the `smc_base` one-hot scan
+|`CHK-DFD-AVS-STATE-LANE` |Debug-bus lane 26 equals the bit index of the AVS one-hot state with the not-one-hot bit 0, in four states (`AVS_IDLE`, `AVS_SLAVE_RESYNC`, `AVS_SHIFT_1ST_SUBFRAME` and `AVS_SHIFT_LAST_SUBFRAME`: indexes 3, 1, 4 and 8, so each of the index bits [3:0] is read as 0 and as 1); a wrong index, a not-one-hot bit set in a one-hot state or another lane in its place fails it, and so do an inverted bit test and a count that subtracts in the `smc_base` one-hot scan
 |===
 
 *Pass Criteria*: all four checkers hold, every `CDbgMuxSelLo` select write reads back exactly and every sequence assert holds. Enrolled in: `all`, `hosted`.
@@ -30454,7 +30456,9 @@ Drive `smc_dfd_ext_debug_bus_transport_test_seq`. Each checker below is a named 
 states the bits of such a value are synchronized separately. The route is the one `dfd.adoc`
 gives; other select values that reach the same lanes are not walked. The `AVS_SLAVE_RESYNC` read
 of lane 26 can fall in a periodic resync instead of the forced one: the leaf requires the state on
-the probe, not its cause, so it does not show that the force write works.
+the probe, not its cause, so it does not show that the force write works. Index bit [4] is 1 only in
+`AVS_PROCESS_PREVIOUS_SDATA`, which is not read, so a bit [4] stuck at 0 passes. The controller
+gives no state that is not one-hot, so a not-one-hot bit stuck at 0 passes too.
 
 '''''
 
@@ -32495,7 +32499,7 @@ Run the body of `cocotb/tests/smc_efuse_jtag_lc_access_matrix_test.py`; the test
 |`CHK-EFUSE-JTAG-LC-SIGINT` |Named compare in `smc_efuse_jtag_lc_access_matrix_test.py` at the drawn image position, operation order and non-identity register; the run fails if it mismatches
 |`CHK-EFUSE-JTAG-LC-TEST_DEV` |Named compare in `smc_efuse_jtag_lc_access_matrix_test.py` at the drawn image position, operation order and non-identity register; the run fails if it mismatches
 |`CHK-EFUSE-JTAG-SHIM-ROUTE` |After the matrix, in TEST_DEV: the wrapper merges its shim crossbar port with JTAG accesses to the shim window (`hw/ip/efuse/doc/interface.adoc`, Fuse Bank Control Interface). A JTAG read of shim word 0 (`EFUSE_SHIM_CTRL_WINDOW`) must equal the CPU read of the same word; a JTAG write of that value XOR `0x5A5A0000` must read back over JTAG and over the CPU; the value is then restored over JTAG. A shim access routed to the register block or to the error slave fails it
-|`CHK-EFUSE-JTAG-UNMAPPED-ERR` |After the shim step, in TEST_DEV: a JTAG read of the telemetry receiver base, between the eFuse page and the shim window, and one of the first address past the supplementary fuse slot, both from the generated map, must answer SLVERR with `0xBADCAB1E` (`hw/sys/sep/doc/otp_fuse_controller.adoc`: "any other or blocked access answers SLVERR with read data `0xBADCAB1E`"). An unmapped read routed to the shim answers OKAY and fails it
+|`CHK-EFUSE-JTAG-UNMAPPED-ERR` |After the shim step, in TEST_DEV: JTAG reads of four addresses from the generated map must answer SLVERR with `0xBADCAB1E` (`hw/sys/sep/doc/otp_fuse_controller.adoc`: "any other or blocked access answers SLVERR with read data `0xBADCAB1E`"). The addresses are the telemetry receiver base, between the eFuse page and the shim window; the first GPIO control block, past the shim's 4 KiB slot; the last word below the supplementary fuse window; and the first address past the slot of that window. An unmapped read routed to the shim fails it, and so does a supplementary window whose base is one word low. The fuse controller decodes a JTAG address again and gives the same error, so a wrong bound in the JTAG access control alone that sends an unmapped word to that controller is not told. The size of the shim window is a parameter of the integration (`EFUSE_SHIM_SIZE`), so a shim window that ends too high inside its own slot is not told
 |===
 
 
@@ -53111,7 +53115,7 @@ draws nothing from the seed.
 * **Write data ahead of its address.** An `AxiTimingProfile` with `aw_delay` set presents W before AW at SEP_IN for every block; `cpu_ctrl` and `zeroer_ctrl` also take a write with `w_delay` set. The skew does not survive the path. Every AXI-Lite demux in front of a block routes W only once it has forwarded that write's AW, and the AXI-to-AXI-Lite converter in front of `cpu_ctrl` and `zeroer_ctrl` does the same. So no block ever registers W with no AW, and on `cpu_ctrl` and `zeroer_ctrl` AW and W were seen to arrive in the same cycle under both skews. The front end's W-alone row is not claimed on any block, and its AW-alone row is not claimed on those two.
 * **A response held against a low ready.** `b_ready_delay` and `r_ready_delay` hold BREADY and RREADY low on SEP_IN, but the interconnect in front of each block buffers responses and keeps the block's own ready high until that buffer is full. Each block therefore takes sixteen writes and then sixteen reads outstanding against a ready held low for 128 clocks from the start of the group. At SEP_IN a response must be seen waiting on the low ready, with at least three requests of its direction, its own included, accepted before the first response is taken. Behind `smc_misc_wrap` (chip_config, ndm_reset, scratch) and behind the straps window the path buffers more than that and the block's ready is never seen to drop; those blocks still take the traffic and are held to the same checks, but that row is not claimed for them.
 * **Every access targets a probe register, and a partner where the block has one.** They are read-write fields, driven only in bits whose value starts no operation and raises no interrupt while the block is idle, or read-only fields, which a write does not reach. The tables in the sequence name the reason for each. Where the reason depends on an enable, an activity bit, a FIFO level or an interrupt flag, the leg reads it first and it must be 0. `AVS_CFG_0` is driven in `MAX_RETRIES` only, because a small `RESYNC_INTERVAL` "requests a resync at once" (`avsbus_controller.rdl`). The reset unit runs on the two timeout counts of the isolation sequence, not on `SS_CONFIG`, whose value is an output (`port_table.adoc`).
-* **Three choices do more than store a value.** A write of `TIMER_PRESET_HI` commits the preset (`system_timer_octs.rdl`); a stopped primary timer uses it only when it is started, and `STATUS.RUNNING` and `STATUS.MODE` must read 0 first. A non-zero `DLL` or `DLM` enables the UART's transmitter and receiver (`uart_16550_dl.rdl`); nothing is written to send, and with `UART_EN` at 0 the receive input reads high, the idle level (`uart_log_engine_ctrl.rdl`). `I2C_CTRL.SMBUS_EN` unmasks the SMBus alert input and `I2C_CONTROLLER_MODE_EN` selects the direction of the alert and suspend pads (I2C `index.adoc`); with `I2C_EN` at 0 the block has no pads and the alert input reads high, deasserted (`smc-programming.adoc`).
+* **Three choices do more than store a value.** A write of `TIMER_PRESET_HI` commits the preset (`system_timer_octs.rdl`); a stopped primary timer uses it only when it is started, and `STATUS.RUNNING` and `STATUS.MODE` must read 0 first. A non-zero `DLL` or `DLM` enables the UART's transmitter and receiver (`uart_16550_dl.rdl`); nothing is written to send, and with `UART_EN` at 0 and no software LSIO selection on the pad the receive input reads high, the idle level (`uart_log_engine_ctrl.rdl`). `I2C_CTRL.SMBUS_EN` unmasks the SMBus alert input and `I2C_CONTROLLER_MODE_EN` selects the direction of the alert and suspend pads (I2C `index.adoc`); with `I2C_EN` at 0 the block has no pads and the alert input reads high, deasserted (`smc-programming.adoc`).
 * **What the contract check sees.** Before issuing anything the sequence checks the generated contract of each register: no field may carry a read action or a modified-write action, and no driven field may be write-only. `FILTER_CONFIG` fails that check, since its write-once `locked` field is a modified write, so the filter block runs on `START_ADDR` and `END_ADDR`. A field whose write triggers logic (`swmod` in the RDL) is not marked in the generated contract, so the check does not see it. `TIMER_PRESET_HI` is the only driven field of that kind.
 * **Every write carries a new value.** Each write of a group to a register with free bits carries a value the register does not hold, and the two registers of a block take their values from disjoint sets. The writes of a group share one AXI ID, so AXI orders them.
 * **A lost write.** After every group with writes each register must read the last value written to it. That value differs from the one before it and from the one held before the group, so losing the last write to a register, or all of them, fails. A write lost under a later write to the same register in one group is not told. The skewed writes and the two sweeps below have at most one write per register in a group, except the two-write sweep on `output_remap`, which writes its one register twice.
@@ -58339,7 +58343,7 @@ counts as evidence.
 |`axil`, `clock`, `combined`, `cpu`, `gpio`, `i2c`, `irq`, `reset`, `uart` |Feature subsets of `all` for a local run of one area; each lives in its feature testlist
 |`occp_rom` |60 of the 61 BL0/SMC ROM cases (`smc_occp_ring_buffer_stress_test` is left out for runtime), including the hours-long dual-SMC unsecure boot; run on demand
 |`occp_boot` |Runtime hold-out run on demand: the production ROM to its OCCP loop. Not in `all`
-|`held_out` |Leaves waiting on an RTL fix or ruling, run on demand to re-measure. Not in `all`
+|`held_out` |Leaves waiting on an RTL fix, and the FLR counter sweep, whose rules leaves of `all` also grade; run on demand. Not in `all`
 |===
 
 `README.md` owns the commands that run these groups (CI, nightly, hosted and
@@ -58587,14 +58591,14 @@ defect or a ruling: each passes on the dual bench. Issue #2479 tracks giving
 the package regression both elaborations, and these three rejoin `all` when it
 closes.
 
-Every leaf outside `all`, with the issue it reproduces or waits on:
+Every leaf outside `all`, with the issue it reproduces or whose ruling it grades:
 
 [cols="1,3,1,5",options="header",]
 |===
 |Issue |Leaf |Kind |Reason
 |#3408 |`smc_warm_domain_access_during_reset_test` |`rtl_issue` |A `SCRATCH_COLD_WARM` read during the warm reset is never answered and hangs the peripheral crossbar after the release; the leaf records the in-reset response and asserts every post-release read completes. Its `+smc_misc_warm_in_reset_assertoff` holds the leg's own-domain AXI-Lite checker off on the warm-reset cycles where the AR it presents on purpose would fire `OCAH_AXI_AR_VALID_RESET_LOW`; every other cycle and every other leaf keep the rule
 |#3510 |`smc_spm_write_cut_by_warm_reset_test` |`rtl_issue` |An SPM write burst from SEP_IN cut by the watchdog warm reset after its AW handshake receives no B after the release, and later SPM and `CPU_CTRL` writes with its AXI ID bits [2:0] never complete; the leaf arms the path, cuts one burst, and asserts the cut write's B and the two later writes completing OKAY
-|#3423 |`smc_flr_counter_timing_obs_test` |`held_out` |The FLR counters' clock and the N+1 pre-delay are not stated; the `OBS-FLR` lines record each (N, M) leg, the CHK line grades liveness only
+|#3423 |`smc_flr_counter_timing_obs_test` |`held_out` |Passes. Grades the rules `reset_unit.rdl` states for the FLR counters (pre-delay N+1, hold M, an edge before the hold ends ignored) over a sweep of small counts; `smc_isolate_ack_exit_test` and `smc_flr_hold_edge_requeue_test` grade the same rules in `all` at other counts, so it runs on demand
 |===
 
 The reproducers are the `rtl_issue` group:
@@ -59530,10 +59534,13 @@ Held out of `all` on runtime (hours of wall clock per run). Enrolled in: `occp_r
 
 '''''
 
-The observation leaf of `held_out` (`smc_flr_counter_timing_obs_test`) passes today: it logs
-`OBS-*` lines for the value its specification issue (#3423) has to rule on and grades nothing
-about it. When the ruling lands the `OBS-*` line becomes a `CHK-*` grade and the leaf joins its
-feature testlist.
+The leaf of `held_out` (`smc_flr_counter_timing_obs_test`) passes. It grades the FLR counter rules of
+`reset_unit.rdl` for N in 1, 2, 3 and 8 with M of 1 and 4, all in `clk_ref_i` cycles:
+`CHK-FLR-PRE-DELAY-CYCLES` (the cool reset asserts N+1 cycles after the synchronized trigger edge),
+`CHK-FLR-HOLD-CYCLES` (it stays asserted for M cycles, in one pulse) and, with N of 64,
+`CHK-FLR-SECOND-EDGE-IGNORED` (a second edge seen inside the pre-delay moves neither count and gives
+no second pulse). `smc_isolate_ack_exit_test` (timeout and hold) and
+`smc_flr_hold_edge_requeue_test` (ignored edges) grade the same rules in `all` at other counts.
 
 ===== SV-UVM held-out scenarios
 
@@ -61803,7 +61810,7 @@ which runs a `c_compile` stage, is run on demand with the toolchain image
 |`smc_ecc_dcache_clean_line_sec_beu_test` |`all` |`tools = ["vcs"]`, the same reason |As the row above
 |`smc_uart_pad_bus_idle_test` |`all` |Outside `hosted` by the note in `testlists/all.toml`: the leaf has run on VCS only. Its entry carries no `tools` key, so nothing but the group list keeps it off the hosted runners |A Verilator run of the leaf is recorded and it joins `hosted`, whose `expected_count` rises by one
 |`smc_isolate_pad_lsio_disable_idle_test` |`all` |Outside `hosted` by the note in `testlists/all.toml`: the leaf has run on VCS only; no `tools` key |A Verilator run of the leaf is recorded and it joins `hosted`, whose `expected_count` rises by one
-|`smc_flr_counter_timing_obs_test` |`held_out` |In `testlists/holdout.toml` (`held_out`), outside `all`, run on demand. It measures the FLR pre-delay and hold on `clk_ref_i` and grades nothing about them; #3423 asks `reset_unit.rdl` to name the clock and the offset |#3423 is ruled: the `OBS-FLR` lines become `CHK-FLR-PRE-DELAY-CYCLES` and `CHK-FLR-HOLD-CYCLES` grades and the leaf joins `reset`
+|`smc_flr_counter_timing_obs_test` |`held_out` |In `testlists/holdout.toml` (`held_out`), outside `all`, run on demand. It grades the FLR pre-delay and hold on `clk_ref_i` over a sweep of small counts; leaves of `all` grade the same rules at other counts |The sweep of small counts is wanted in every regression: the leaf joins `reset`
 |===
 
 `smc_rom.toml` is in the toolchain bucket: every leaf in it declares

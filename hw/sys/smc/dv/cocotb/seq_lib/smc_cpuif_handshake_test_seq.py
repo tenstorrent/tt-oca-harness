@@ -60,8 +60,8 @@ more than store a value:
   the preset only when it is started, so `STATUS.RUNNING` and `STATUS.MODE` must
   read 0 first; the restore commits the held value again;
 * a non-zero `DLL` or `DLM` enables the UART's transmitter and receiver. Nothing
-  is written to send, and while `UART_EN` is 0 the receive input is held high,
-  the idle level;
+  is written to send. While `UART_EN` is 0 and no software LSIO selection is on
+  the pad, the receive input reads high, the idle level;
 * `I2C_CTRL.SMBUS_EN` unmasks the SMBus alert input and
   `I2C_CONTROLLER_MODE_EN` selects the direction of the alert and suspend pads.
   While `I2C_EN` is 0 the block has no pads and the alert input reads high,
@@ -232,7 +232,8 @@ _PROBE_FREE: dict[str, tuple[str, ...] | int] = {
 # * telemetry_receiver: the threshold interrupt needs more messages than the
 #   threshold. The threshold resets to 0, so a clear interrupt is an empty buffer.
 # * uart_16550_main: the line format of a UART that has nothing to send and, with
-#   `UART_EN` at 0, a receive input held idle; `SET_BREAK` and `DLAB` stay 0.
+#   `UART_EN` at 0 and no software LSIO selection on the pad, an idle receive
+#   input; `SET_BREAK` and `DLAB` stay 0.
 # * system_timer_octs: the write commits the preset, which a stopped primary timer
 #   loads when it is started.
 # * dfx_ctrl_status: `debug_marker` "has no effect in the SMC".

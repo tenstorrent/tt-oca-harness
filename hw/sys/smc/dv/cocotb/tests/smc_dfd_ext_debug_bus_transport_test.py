@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """External debug bus transport: every bit of ext_debug_bus_i on the SMC debug bus.
 
-The leaf also reads the AVS bus controller state lane (lane 26) in two AVS states.
+The leaf also reads the AVS bus controller state lane (lane 26) in four AVS states.
 """
 
 from __future__ import annotations
@@ -23,13 +23,14 @@ from smc_base_test import smc_base_test
 #     complement, 64 single bits)                                          143
 #   8 windows x 143                                                       1144
 #   AVS state lane: 4 DEBUG_BUS_MUX writes, the CLA mux mode write, its
-#     select write + readback, two two-word snapshots, the AVS_CFG_1 save
-#     read, slow and force writes and the restore write                     15
+#     select write + readback, four two-word snapshots, the AVS_CFG_1 save
+#     read, slow, force and unforce writes and the restore write, the
+#     command, one occupancy read, the reply read and its flag clear        24
 #   restore: the CLA mux, 8 mux-off writes, DEBUG_BUS_MUX, the pair, the
 #     CLA control, DEBUG_CTRL                                               13
 #                                                                        -----
-#                                                                         1176
-EXT_DEBUG_BUS_MIN_CSR_ACCESSES = 1176
+#                                                                         1185
+EXT_DEBUG_BUS_MIN_CSR_ACCESSES = 1185
 
 
 @pyuvm.test()
