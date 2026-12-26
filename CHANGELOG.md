@@ -433,6 +433,12 @@ This patch release carries interface changes. Before you update from 0.8.0:
   PID[47:32] in `PID_LO` and PID[31:0] in `PID_HI`. Vendored i3c-core now pins
   tt-i3c-core `36206607`, which stores PID[47:16] in `PID_HI` and PID[15:0] in
   `PID_LO` as MIPI I3C HCI Table 131 lays them out (#4422).
+- A write of 1 to the I3C target `INTERRUPT_FORCE.TX_DATA_THLD_FORCE`,
+  `TX_DESC_THLD_FORCE` or `IBI_THLD_FORCE` left its status at 0 while the
+  queue's free space was at or above its ready threshold, which includes an
+  empty queue. Vendored i3c-core now pins tt-i3c-core `c7087100`, which
+  edge-detects the force separately from the interrupt source, so the force
+  sets the status at any queue level (#4429).
 
 - The documentation build fetched its UI bundle from a pinned job artifact that
   the hosting service had since expired, so every build failed; it now fetches

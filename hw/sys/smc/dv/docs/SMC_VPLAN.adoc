@@ -45060,28 +45060,17 @@ reset, access type and write-one-to-clear behaviour in each instance.
   through its force bit with its status enable set; where it sets it reads 1, stays latched after
   the force is dropped, clears on a write of 1 while a second pre-set bit of the same register keeps
   reading 1, and that second bit then clears. The RDL describes eighteen force fields with "Forces
-  the corresponding interrupt bit ... to be set to 1". Fifteen of their statuses have to set in
-  every instance, and one that stays 0 fails the sweep: `RX_DESC_THLD_STAT` and `RX_DATA_THLD_STAT`
-  of `INTERRUPT_STATUS` and the thirteen fields of `TARGET_ERR_INTR_STATUS`; the sequence finds
-  them by that text and requires the same set in each instance. The other three
-  (`IBI_THLD_STAT`, `TX_DESC_THLD_STAT`, `TX_DATA_THLD_STAT`) read 0 after the force with the
-  thresholds at reset and are
-  measured and printed, not failed, until issue #4429 is ruled: the same RDL describes them as
-  write-one-to-clear with no hardware auto-clear and gives their force fields the "set to 1"
-  text, and the issue asks whether the description or the RTL changes. The leaf grades the three
-  against the ruling once it is given. The remaining force fields carry the text "Enables the corresponding
-  interrupt bit ...", which does not say the status sets; a status of theirs that stays 0 is
-  measured and printed per instance and not failed (the set and not-set counts per block are
-  printed). Fields the RDL describes as not implemented are driven and printed, not asserted;
+  the corresponding interrupt bit ... to be set to 1". All eighteen of their statuses have to set in
+  every instance, and one that stays 0 fails the sweep: the five threshold statuses
+  `IBI_THLD_STAT`, `RX_DESC_THLD_STAT`, `TX_DESC_THLD_STAT`, `RX_DATA_THLD_STAT` and
+  `TX_DATA_THLD_STAT` of `INTERRUPT_STATUS` and the thirteen fields of `TARGET_ERR_INTR_STATUS`;
+  the sequence finds them by that text and requires the same set in each instance. The force runs
+  with the queue ready thresholds at reset and the queues empty, so the TX and IBI ready-threshold
+  conditions already hold when it is written. The remaining force fields carry the text "Enables
+  the corresponding interrupt bit ...", which does not say the status sets; a status of theirs that
+  stays 0 is measured and printed per instance and not failed (the set and not-set counts per block
+  are printed). Fields the RDL describes as not implemented are driven and printed, not asserted;
   self-clearing `singlepulse` fields read 0 after a write of 1.
-* Measured, not compared (`OBS-I3C-THLD-FORCE-ZERO`, the run issue #4429 names): in each instance
-  the force of each of the three threshold statuses is repeated with its enable set, once with the
-  ready threshold fields `IBI_THLD` and `TX_DESC_THLD` of `QUEUE_THLD_CTRL` and `TX_DATA_THLD` of
-  `DATA_BUFFER_THLD_CTRL` written to 0 and once with the thresholds as found; the threshold
-  read-back, the status before the enable and force writes, under the force and after the drop are
-  printed per instance.
-  No document sentence other than the force text under that ruling gives a value, so none is
-  compared.
 * Instance isolation: a distinct pattern written to a read-write register of each block in instance
   n leaves the same register in the other five instances at its reset, and is then restored.
 
@@ -45108,18 +45097,9 @@ reset, access type and write-one-to-clear behaviour in each instance.
   the field sets require it to read 1 and still read 1 after the force drop, pre-set a second bit
   where the register has one, write 1 to the field and require it clear with the second bit kept,
   then clear the second bit and restore the enable; where it stays 0 fail if its force text says
-  "set to 1" and it is not one of the three threshold statuses of issue #4429, else print it; print a field
-  that is not implemented; require the fifteen required statuses to have set in each instance and
-  the three of issue #4429 to carry the "set to 1" text; then write 1 to each `singlepulse` field and
-  require 0; stamp W1C_SWEPT.
-. Measured step, no compare of a DUT value. For each instance read `QUEUE_THLD_CTRL` and
-  `DATA_BUFFER_THLD_CTRL`, write them with `IBI_THLD`, `TX_DESC_THLD` and `TX_DATA_THLD` at 0 and
-  read them back; for each of the three threshold statuses read the status, set its enable, write
-  its force bit, read the status, drop the force, read the status, restore the enable and write 1
-  to what is set; write the thresholds back as found, read the status and write 1 to what is set;
-  then repeat the three forces with the thresholds as found. Bench guards, which fail the leaf: the
-  status reads 0 after each write of 1 and the two threshold registers read as found after the
-  restore. Print `OBS-I3C-THLD-FORCE-ZERO`.
+  "set to 1", else print it; print a field that is not implemented; require the eighteen required
+  statuses to have set in each instance; then write 1 to each `singlepulse` field and require 0;
+  stamp W1C_SWEPT.
 . For one read-write register of each of the TTI, SoC management and recovery blocks and each
   instance n write a distinct pattern, require it to read back where the register's read-write bits
   are all in scope, require every other instance's stable and writable fields at reset, restore and
@@ -45143,9 +45123,8 @@ before the write, so the sw=r bits do not follow the written value.
 are listed with the reason.
 |`CHK-I3C-SWEEP-W1C-CLEAR` |In every instance each `woclr` field whose force sets its status reads 1
 after the force with the enable set, still 1 after the force drop, and 0 after a write of 1 with the
-second pre-set bit kept, which then clears; each of the fifteen statuses whose force text says "set
-to 1" and that is not one of the three threshold statuses of issue #4429 sets in every instance,
-and one that stays 0 fails it; any other status that stays 0 after its force or a field not implemented is printed per instance
+second pre-set bit kept, which then clears; each of the eighteen statuses whose force text says "set
+to 1" sets in every instance, and one that stays 0 fails it; any other status that stays 0 after its force or a field not implemented is printed per instance
 without a compare; each `singlepulse` field reads 0 after a write of 1.
 |`CHK-I3C-SWEEP-INSTANCE-ISOLATION` |After a distinct pattern is written to one register of each
 block in instance n, the same register in each of the other five instances reads its reset in the
@@ -45156,29 +45135,21 @@ own step.
 |===
 
 *Pass Criteria*: `CHK-I3C-SWEEP-RESET-READ`, `CHK-I3C-SWEEP-RO-IGNORED`,
-`CHK-I3C-SWEEP-RW-ROUNDTRIP`, `CHK-I3C-SWEEP-W1C-CLEAR` (for the fields that set, the fifteen
+`CHK-I3C-SWEEP-RW-ROUNDTRIP`, `CHK-I3C-SWEEP-W1C-CLEAR` (for the fields that set, the eighteen
 required statuses among them in every instance) and
 `CHK-I3C-SWEEP-INSTANCE-ISOLATION` hold after their compares, with `CHK-NONVAC` printed at the end;
 the values of hardware-updated fields, the status fields whose force does not set them and whose
-force text does not require it, the three threshold statuses of issue #4429 (measured in the
-write-one-to-clear step and on `OBS-I3C-THLD-FORCE-ZERO`, which is an observation line and no
-checker), the fields
-the RDL marks not implemented, the pad effect of `SOC_PAD_CONF` and `SOC_PAD_ATTR`, and the action
+force text does not require it, the fields the RDL marks not implemented, the pad effect of `SOC_PAD_CONF` and `SOC_PAD_ATTR`, and the action
 registers are not claimed. Zero reset words cannot fail on an unknown value under a two-state
 simulator. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The values of the fields hardware can write are read and printed, not asserted. The
 response of the read-only step is printed, so a write the core refused passes that step too. A
 `woclr` status field that stays 0 after its force is measured and printed per instance and not
-failed when its force text is "Enables the corresponding interrupt bit ..." or it is one of the
-three threshold statuses of issue #4429 (`IBI_THLD_STAT`, `TX_DESC_THLD_STAT`, `TX_DATA_THLD_STAT`), so the
-latch and the clear of those fields are graded only where they set, and the three are not graded
-until that issue is ruled; the threshold-0 repeat of their force is printed, not compared, and its
-two bench guards (status clear, thresholds as found) are not a claim about the DUT. The
-status-clear guard writes 1 to every set bit of `INTERRUPT_STATUS` and requires 0, so it fails the
-leaf if issue #4429 is ruled toward an RTL that sets a threshold status from the level; the guard
-is reworked with that ruling. The fields the RDL describes
-as not implemented are driven and printed, not asserted. The force is written with the status
+failed when its force text is "Enables the corresponding interrupt bit ...", so the latch and the
+clear of those fields are graded only where they set. The threshold statuses are forced only with
+the ready thresholds at reset; a force with the threshold condition false is not graded. The fields
+the RDL describes as not implemented are driven and printed, not asserted. The force is written with the status
 enable set: whether the enable gates the force is not graded. `SOC_PAD_CONF` and `SOC_PAD_ATTR` are accessed as
 registers only and their effect on any pad is not observed. The TTI queue ports and the recovery
 `INDIRECT_FIFO_DATA` port are excluded because their accesses have side effects, and the action
@@ -57596,9 +57567,9 @@ burst with the watchdog warm reset and asserts the drain reading under `expect_f
 |Whether a pulse the controller drives also reports `SDA_UNSTABLE`, or a pulse it receives also reports `SDA_INTERFERENCE`. Source: `hw/ip/i2c/doc/index.adoc` (the adopted theory of operation); `hw/ip/i2c/regs/i2c.rdl` (`INTR_STATE`).
 |`smc_i2c_controller_control_symbol_test` grades the interrupt the theory of operation names for each pulse and logs the whole `INTR_STATE` word each pulse left.
 |<<smc-vplan-area-i3c,I3C>>
-|A write of bit n to a TTI `INTERRUPT_FORCE` register sets bit n of `INTERRUPT_STATUS`.
-|For the three threshold statuses `TX_DATA_THLD_STAT`, `TX_DESC_THLD_STAT` and `IBI_THLD_STAT`, whose force text says "set to 1" and which the same RDL describes as write-one-to-clear with no hardware auto-clear, the force leaves the status at 0 in every instance with the thresholds at reset: issue #4429 asks whether the register description or the RTL changes, and the three are measured until it is ruled. Separately, whether the enable gates the force of the error-interrupt register. Source: `vendor/chipsalliance/i3c-core/upstream/src/rdl/target_transaction_interface.rdl` (`INTERRUPT_FORCE`, `INTERRUPT_STATUS`, `TARGET_ERR_INTR_FORCE`).
-|`smc_i3c_csr_sweep_ext_test` grades the latch and the write-one-to-clear of every status its force sets, requires every status whose force text says "set to 1", that is implemented and that is not one of the three threshold statuses, to set (fifteen at this RDL; the number is logged, not compared), and logs per field whether the force set the status, without grading the three threshold statuses; it also logs, on `OBS-I3C-THLD-FORCE-ZERO`, the force of those three with the ready thresholds written to 0 and with the thresholds as found (the run issue #4429 names), without a compare.
+|A write of bit n to a TTI force register (`INTERRUPT_FORCE`, `TARGET_ERR_INTR_FORCE`) sets bit n of its status register.
+|Whether the enable gates the force of the error-interrupt register. Source: `vendor/chipsalliance/i3c-core/upstream/src/rdl/target_transaction_interface.rdl` (`TARGET_ERR_INTR_FORCE`).
+|`smc_i3c_csr_sweep_ext_test` grades the latch and the write-one-to-clear of every status its force sets, requires every status whose force text says "set to 1" and that is implemented to set (eighteen at this RDL; the number is logged, not compared), and logs per field whether the force set the status. It writes every force with the status enable set, so whether the enable gates the force is not graded.
 |<<smc-vplan-area-mailbox,MAILBOX>>
 |A `CTRL` write that sets both flush bits.
 |What a write of 0x3 (`wflush` and `rflush` together) does: its response and which FIFOs drain. Source: `hw/ip/axi_lite_mailbox_unit/regs/axil_mailbox.rdl` (`CTRL`); `hw/ip/axi_lite_mailbox_unit/doc/interface.adoc` (Access Results).
