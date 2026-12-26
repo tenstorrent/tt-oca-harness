@@ -46060,7 +46060,7 @@ module sep_fcov (
       bins key_generate[] = {5'b1000_0, 5'b1000_1};
       bins key_revoke[] = {5'b1001_0, 5'b1001_1};
       bins key_transfer[] = {5'b1010_0, 5'b1010_1};
-      bins engine_shred[] = {5'b1011_0};
+      bins engine_shred[] = {5'b1011_0, 5'b1011_1};
       bins key_load[] = {5'b1100_0, 5'b1100_1};
       bins abr_sk_transfer_nonsuccess = {5'b1101_1};
       bins otp_read_lock_cold[] = {5'b1110_0, 5'b1110_1};
@@ -46071,8 +46071,6 @@ module sep_fcov (
       // The specification gives CMD_HW_VER and CMD_STAT no failure response.
       ignore_bins hw_ver_nonsuccess = {5'b0000_1};
       ignore_bins stat_nonsuccess = {5'b0011_1};
-      // CMD_ENGINE_SHRED: no sentence names a refused argument, not graded.
-      ignore_bins engine_shred_nonsuccess = {5'b1011_1};
     }
     cp_ret_code: coverpoint v[7:0] iff (pt == 5'd1) {
       bins success = {8'h00};
@@ -46924,13 +46922,14 @@ module sep_fcov (
   logic km_inh = 1'b0, km_inh_warm = 1'b0, km_held_q = 1'b0;
   // cp_cmd_x_outcome, the refusals of sep_km_command_set_rand_test. Pass label
   // km_cmdset_pass: one bit per command, 0 CMD_KEY_GENERATE, 1 CMD_KEY_REVOKE,
-  // 2 CMD_KEY_TRANSFER, 3 CMD_KEY_LOAD, 4 CMD_OTP_READ_LOCK_COLD. The test
-  // writes a bit after the check of that refusal passes. km_cs_ref holds, per
-  // command, that the last frame that reached its handler in the window ended
-  // with the graded code; the cell samples only when the label bit rises. A
-  // RESP_CMD that pairs with no inbound frame clears every bit.
+  // 2 CMD_KEY_TRANSFER, 3 CMD_KEY_LOAD, 4 CMD_OTP_READ_LOCK_COLD,
+  // 5 CMD_ENGINE_SHRED (mask 0). The test writes a bit after the check of that
+  // refusal passes. km_cs_ref holds, per command, that the last frame that
+  // reached its handler in the window ended with the graded code; the cell
+  // samples only when the label bit rises. A RESP_CMD that pairs with no
+  // inbound frame clears every bit.
   int unsigned km_cmdset_pass = 0;
-  logic [4:0] km_cs_pass_q = '0, km_cs_ref = '0;
+  logic [5:0] km_cs_pass_q = '0, km_cs_ref = '0;
   // cp_ho_scramble.
   logic km_hs_on = 1'b0;
   logic [8191:0] km_hs_wr = '0;
@@ -47324,7 +47323,7 @@ module sep_fcov (
     end
 
     // ---- cp_cmd_x_outcome, the refusals of sep_km_command_set_rand_test ----
-    km_cs_pass_q <= 5'(km_cmdset_pass);
+    km_cs_pass_q <= 6'(km_cmdset_pass);
     if (kq_held || !km_own_cs) km_cs_ref <= '0;
     else if (kq_ev_done && (kq_ev_rid == KmRespCmd) && !kq_ev_mv) km_cs_ref <= '0;
     else if (kq_ev_done && kq_ev_mv && (kq_ev_rid == KmRespCmd) && (kq_first(
@@ -47336,17 +47335,19 @@ module sep_fcov (
         KmCmdTransfer: km_cs_ref[2] <= (kq_ev_w2 == 32'(KqRcFail));
         KqCmdLoad: km_cs_ref[3] <= (kq_ev_w2 == 32'(KqRcFail));
         KmCmdOtpLock: km_cs_ref[4] <= (kq_ev_w2 == 32'(KqRcArg));
+        KqCmdShred: km_cs_ref[5] <= (kq_ev_w2 == 32'(KqRcArg)) && (kq_ev_m.p0 == 32'h0);
         default: ;
       endcase
     end
-    for (int i = 0; i < 5; i++) begin
+    for (int i = 0; i < 6; i++) begin
       if (km_own_cs && km_cs_ref[i] && km_cmdset_pass[i] && !km_cs_pass_q[i]) begin
         case (i)
           0: u_sep_km_command_cg.sample(5'd0, 16'({kq_id_idx(KmCmdGenerate), 1'b1}));
           1: u_sep_km_command_cg.sample(5'd0, 16'({kq_id_idx(KqCmdRevoke), 1'b1}));
           2: u_sep_km_command_cg.sample(5'd0, 16'({kq_id_idx(KmCmdTransfer), 1'b1}));
           3: u_sep_km_command_cg.sample(5'd0, 16'({kq_id_idx(KqCmdLoad), 1'b1}));
-          default: u_sep_km_command_cg.sample(5'd0, 16'({kq_id_idx(KmCmdOtpLock), 1'b1}));
+          4: u_sep_km_command_cg.sample(5'd0, 16'({kq_id_idx(KmCmdOtpLock), 1'b1}));
+          default: u_sep_km_command_cg.sample(5'd0, 16'({kq_id_idx(KqCmdShred), 1'b1}));
         endcase
       end
     end

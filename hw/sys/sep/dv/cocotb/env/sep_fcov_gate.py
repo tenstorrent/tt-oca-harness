@@ -748,16 +748,16 @@ def set_km_cmdset_pass(cmd: int | None, log=None) -> bool:
 
     The pass label of the refusals that ``sep_km_command_set_rand_test`` grades
     for ``sep_km_command_cg.cp_cmd_x_outcome``. ``cmd`` is the command ID:
-    CMD_KEY_GENERATE, CMD_KEY_REVOKE, CMD_KEY_TRANSFER, CMD_KEY_LOAD or
-    CMD_OTP_READ_LOCK_COLD. Inside the window of that leaf the sampler holds
-    whether the last frame of each command that reached its handler ended with
-    the graded code, and samples the cell only when the bit rises. The leaf
-    writes the command after the check of its refusal and the ``CHK-ALIVE``
-    behind it pass, and None at least one ``clk_i`` edge later. Same rules as
-    ``graded_owner``: a no-op that returns False on Verilator. On VCS a sampler
-    without the variable is a testbench error.
+    CMD_KEY_GENERATE, CMD_KEY_REVOKE, CMD_KEY_TRANSFER, CMD_KEY_LOAD,
+    CMD_OTP_READ_LOCK_COLD or CMD_ENGINE_SHRED. Inside the window of that leaf
+    the sampler holds whether the last frame of each command that reached its
+    handler ended with the graded code, and samples the cell only when the bit
+    rises. The leaf writes the command after the check of its refusal and the
+    ``CHK-ALIVE`` behind it pass, and None at least one ``clk_i`` edge later.
+    Same rules as ``graded_owner``: a no-op that returns False on Verilator. On
+    VCS a sampler without the variable is a testbench error.
     """
-    value = 0 if cmd is None else 1 << (0x22, 0x23, 0x24, 0x26, 0x28).index(cmd)
+    value = 0 if cmd is None else 1 << (0x22, 0x23, 0x24, 0x26, 0x28, 0x25).index(cmd)
     return _set_bound("km_cmdset_pass", value, "FCOV-KM-CMDSET-PASS", log)
 
 

@@ -203,8 +203,12 @@ Checkers:
               RETURN_ARG 0, and with a reserved bit in DEST_VALID returns
               RC_INVALID_ARG with RETURN_ARG 1. Both responses must carry
               the RETURN_ARG word, so a missing one does not read as 0. The
-              five other reserved-bit and empty-mask frames are logged as
-              INFO-CMD-ARG-EDGE (no spec states their code or argument)
+              reserved-bit frames of REVOKE, TRANSFER and ENGINE_SHRED and
+              the TRANSFER mask 0 are logged as INFO-CMD-ARG-EDGE (no spec
+              states their code or argument)
+  CHK-SHRED-ARG
+              CMD_ENGINE_SHRED with mask 0 returns RC_INVALID_ARG with
+              RETURN_ARG 0 on the wire (firmware.adoc:538-540, :573-575)
   CHK-VAULT-FILL
               with F = KPV_SLOTS minus the slots of the leaf's live keys
               (each live key is at most 16 words, one slot), F single-slot
@@ -2001,8 +2005,9 @@ class sep_km_command_set_rand_test(sep_base_test):
         """Key commands with a reserved argument bit, an empty mask or an
         out-of-range field. Each targets the revoked handle or the unused ML-KEM
         message engine, so a command the KM accepts changes no state a later
-        check reads. The two CMD_KEY_GENERATE frames are graded (CHK-GEN-ARG);
-        the others are logged (INFO-CMD-ARG-EDGE)."""
+        check reads. The two CMD_KEY_GENERATE frames (CHK-GEN-ARG) and the
+        CMD_ENGINE_SHRED mask 0 (CHK-SHRED-ARG) are graded; the others are
+        logged (INFO-CMD-ARG-EDGE)."""
         cases = (
             ("revoke_rsvd", KM_CMD_KEY_REVOKE, [revoked | _ARG_RESERVED]),
             ("transfer_rsvd", KM_CMD_KEY_TRANSFER, [revoked | _ARG_RESERVED, KM_DEST_AES]),
@@ -2018,17 +2023,24 @@ class sep_km_command_set_rand_test(sep_base_test):
         )
         # firmware.adoc "0x22 - CMD_KEY_GENERATE" states RC_INVALID_ARG with the
         # index of the invalid payload word: 0 for REQ_SIZE, 1 for DEST_VALID.
-        graded_arg = {"generate_size": 0, "generate_dest": 1}
+        # "0x25 - CMD_ENGINE_SHRED" allows any nonzero subset of the engines and
+        # answers an invalid argument the same way; its mask is payload word 0.
+        graded = {
+            "generate_size": ("CHK-GEN-ARG", 0),
+            "generate_dest": ("CHK-GEN-ARG", 1),
+            "shred_mask0": ("CHK-SHRED-ARG", 0),
+        }
         for case, cmd, payload in cases:
-            if case in graded_arg:
+            if case in graded:
                 # The graded frames require a RETURN_ARG on the wire: a missing
-                # one would read as 0, which is the golden of generate_size.
+                # one would read as 0, which is the golden of generate_size and
+                # shred_mask0.
                 seq = await self.km.send_command(cmd, payload)
                 rc, arg = await self.km.recv_resp_cmd(cmd, seq, require_arg=True)
                 await self.km.check_outbound_empty(f"POST-RAW-0x{cmd:02x}")
             else:
                 rc, arg = await self._resp_cmd(cmd, payload)
-            if case not in graded_arg:
+            if case not in graded:
                 self.logger.info(
                     "INFO-CMD-ARG-EDGE LOG cmd=0x%02x case=%s code=%d arg=%s",
                     cmd,
@@ -2037,14 +2049,15 @@ class sep_km_command_set_rand_test(sep_base_test):
                     _arg_str(arg),
                 )
                 continue
-            exp_arg = graded_arg[case]
+            chk, exp_arg = graded[case]
             assert rc == KM_RC_INVALID_ARG and arg == exp_arg, (
-                f"CHK-GEN-ARG FAIL: case={case} code={rc} arg=0x{arg:08x}, expected "
+                f"{chk} FAIL: case={case} code={rc} arg=0x{arg:08x}, expected "
                 f"code={KM_RC_INVALID_ARG} (RC_INVALID_ARG) arg=0x{exp_arg:08x}"
             )
-            self.logger.info("CHK-GEN-ARG PASS: case=%s code=%d arg=0x%08x", case, rc, arg)
+            self.logger.info("%s PASS: case=%s code=%d arg=0x%08x", chk, case, rc, arg)
         await self._check_alive("post-arg-edge")
         await self._fcov_refusal(KM_CMD_KEY_GENERATE)
+        await self._fcov_refusal(KM_CMD_ENGINE_SHRED)
 
     async def _fcov_refusal(self, cmd: int) -> None:
         """Label the graded refusal of ``cmd`` as passed for the coverage sampler."""
