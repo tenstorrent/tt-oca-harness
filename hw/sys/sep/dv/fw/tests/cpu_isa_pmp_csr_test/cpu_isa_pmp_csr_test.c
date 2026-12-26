@@ -17,7 +17,7 @@
 //
 // This file is built for RV32I (fw.mk), so the only M, C, Zba, Zbb, Zbc or Zbs
 // encodings it retires are the explicit instruction words of exec_op(), of
-// the bset step and of perf_block(). Each such word is written as data
+// the bset step, of instret_block() and of perf_block(). Each such word is written as data
 // (.word / .half), so the assembler cannot replace it.
 //
 // Console lines:
@@ -35,7 +35,7 @@
 //                                          mhpmcounter5 inhibited)
 //   PMPW w= cfg= traps= mcause= mscause= mepc= rd= aword= dword=
 //                                          user-mode store pass (W bit w on the denied page)
-//   PMPE x= cfg= traps= mcause= mscause= mepc=
+//   PMPE x= cfg= addr1= traps= mcause= mscause= mepc=
 //                                          user-mode fetch pass (X bit x on the target page)
 //   REQ fwhalt / FWHALT c0= c1= mpmc=
 //                                          mcycle before the mpmc halt write and after
@@ -524,15 +524,16 @@ static uint32_t napot4k(uint32_t base) {
 static uint32_t g_ir[4];
 
 static void __attribute__((noinline)) instret_block(uint32_t *out) {
-    // 64 instructions between the two minstret reads, no branch: a dependent
-    // chain of 31 instructions, a load-use pair, and 31 independent
-    // instructions.
+    // 72 instructions between the two minstret reads, no branch: a dependent
+    // chain of 39 instructions, the last 8 of them compressed, a load-use pair,
+    // and 31 independent instructions.
     __asm__ volatile("mv t5, %0\n"
                      ".global isa_r1\n"
                      "isa_r1:\n"
                      "csrr t3, minstret\n"
                      "addi t1, zero, 3\n"
                      ".rept 30\n addi t1, t1, 5\n .endr\n"
+                     ".rept 8\n .half 0x0305\n .endr\n" // c.addi t1, 1
                      "lw t2, 0(t5)\n"
                      "addi t2, t2, 1\n"
                      ".rept 31\n xor t6, t1, t2\n .endr\n"
@@ -682,6 +683,7 @@ static void pmp_fetch_pass(uint32_t x) {
     CSR_WRITE(pmpaddr1, napot4k(target));
     CSR_WRITE(pmpcfg0, ((PMP_NAPOT | tperm) << 8) | (PMP_NAPOT | PMP_R | PMP_X));
     uint32_t cfg = CSR_READ(pmpcfg0);
+    uint32_t addr1 = CSR_READ(pmpaddr1);
     uint32_t n0 = g_ntrap;
     run_user(0u, target, (uint32_t)(uintptr_t)umode_fetch, 0u);
     uint32_t nt = g_ntrap - n0;
@@ -689,6 +691,7 @@ static void pmp_fetch_pass(uint32_t x) {
     sep_mbx_puts("PMPE");
     rec_hex("x", x);
     rec_hex("cfg", cfg);
+    rec_hex("addr1", addr1);
     rec_hex("traps", nt);
     rec_hex("mcause", g_mcause);
     rec_hex("mscause", g_mscause);
@@ -795,6 +798,7 @@ static void smepmp_leg(void) {
     CSR_WRITE(0x747, SEC_RLB);
     CSR_WRITE(pmpaddr0, lp_addr);
     CSR_WRITE(pmpcfg0, PMP_NAPOT | PMP_R);
+    smp_csr("open");
     smp_store("open_st", lp, ~lw);
     CSR_WRITE(pmpcfg0, PMP_L | PMP_NAPOT | PMP_R);
     smp_csr("lock");

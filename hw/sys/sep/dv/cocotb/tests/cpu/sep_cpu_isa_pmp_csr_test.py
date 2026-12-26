@@ -4,10 +4,10 @@
 
 Firmware ``cpu_isa_pmp_csr_test`` is built for RV32I. Its only M, C, Zba, Zbb,
 Zbc or Zbs encodings are the explicit instruction words of the table rows, of
-``bset`` and of the mul and div words of the performance-counter block (the
-crt0 start-up code before ``main`` and the completion code after it are
-outside the graded window). This test draws the operands, the 16
-``pmpaddr`` values, the four ``mrac`` values and the seeded SRAM words from the
+``bset``, of the ``c.addi`` words of the ``minstret`` block and of the mul and
+div words of the performance-counter block (the crt0 start-up code before
+``main`` and the completion code after it are outside the graded window). This
+test draws the operands, the 16 ``pmpaddr`` values, the four ``mrac`` values and the seeded SRAM words from the
 run seed, computes the expected result of every row with an instruction model
 written from the ratified ISA text (``env/sep_rv_isa_golden`` for M, Zba, Zbb
 and Zbc, ``_c_model`` below for the four C rows), patches operands and
@@ -56,7 +56,8 @@ counts the CPU trace retirements of the ``minstret`` block. It grades:
   ignores the write fails the readback.
 * CHK-TRACE-INSTRET (host) the ``minstret`` delta over the straight-line block
   equals the retirements that the trace monitor counts from the first
-  ``minstret`` read up to the second.
+  ``minstret`` read up to the second. The block spans fewer bytes than 4 times
+  that count, so it holds compressed instructions.
 * CHK-LOCKSTEP-INERT (host, VCS) while the instruction rows run inside the
   graded window, the bench drives the ``tb_top`` variable ``lockstep_ctrl_i``
   (wired to the ``sep_wrapper`` port) through all four values in a drawn
@@ -79,9 +80,9 @@ counts the CPU trace retirements of the ``minstret`` block. It grades:
   events 9, 10, 11, 12 on ``mhpmevent3``-``6``, pass 1 rotates them to 12, 9,
   10, 11. Each ``mhpmevent`` reads back the written event, each
   ``mhpmcounter`` low word equals the block count of its event and each high
-  word is 0. VeeR EL2 PRM (the PRM below: tt-Cores-VeeR-EL2 ``docs/source`` at the Bender pin bff44253
-  (``Bender.yml:295``; the PRM is not vendored)), ``performance.md``: counters
-  3 to 6 are functional, the event table (9 multiplications, 10 divisions and
+  word is 0. VeeR EL2 PRM (the PRM below: tt-Cores-VeeR-EL2 ``docs/source`` at
+  the Bender pin bff44253 (the ``veer_el2`` revision in ``Bender.yml``; the PRM
+  is not vendored)), ``performance.md``: counters 3 to 6 are functional, the event table (9 multiplications, 10 divisions and
   remainders, 11 loads, 12 stores committed; "IP, 0/1"), the selectors are
   WARL and a reserved value reads 0. The pinned RTL agrees
   (``vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/dec/el2_dec_tlu_ctl.sv``:
@@ -164,8 +165,10 @@ counts the CPU trace retirements of the ``minstret`` block. It grades:
   CTRL-PMP-EXEC-TWIN: with X = 1 in the same rule, the ``ecall`` at the same
   target executes (``mcause`` 8, ``mepc`` at the target). In user mode an
   address with no matching rule faults too, so each denied page has a rule with
-  R = 1 and one bit differs between the two passes. These checks grade no held
-  FCOV cell and release no bit.
+  R = 1 and one bit differs between the two passes. The load shows the match of
+  the store page; ``pmpcfg0`` and ``pmpaddr1`` must read back the written rule of
+  the fetch page in each pass. These checks grade no held FCOV cell and release
+  no bit.
 
 * Smepmp (host), the last leg of the firmware, all accesses in machine mode.
   Golden: RISC-V ISA Manual, release 20250508, ``src/smepmp.adoc`` ("Smepmp"
@@ -176,8 +179,8 @@ counts the CPU trace retirements of the ``minstret`` block. It grades:
   access does not trap. These checks grade no held FCOV cell.
 
   * CHK-SMEPMP-LOCK-MMODE a rule with R only lets a store land while L = 0
-    (control), and denies it with ``mcause`` 7 once L = 1; the word keeps the
-    first store. "When the L bit is set, these permissions are enforced for all
+    (control: ``pmpcfg0`` and ``pmpaddr0`` read back the rule), and denies it with
+    ``mcause`` 7 once L = 1; the word keeps the first store. "When the L bit is set, these permissions are enforced for all
     privilege modes. When the L bit is clear, any M-mode access matching the PMP
     entry will succeed".
   * CHK-SMEPMP-RLB-EDIT ``mseccfg.RLB`` reads 1 after the write; the locked rule
@@ -292,16 +295,24 @@ MCAUSE_ECALL_U = 8
 # mscause of a PMP access fault (VeeR EL2 PRM, physical-memory-protection.md).
 MSCAUSE_PMP = 3
 
-# Smepmp leg: mseccfg bits, pmpcfg bytes, the value that a denied load leaves in
-# its register, and the firmware records in order.
+# mseccfg bits, pmpcfg bytes, the low bits of a 4 KiB NAPOT pmpaddr, the value that
+# a denied load of the Smepmp leg leaves in its register, and the CSR records of
+# that leg in order.
 SEC_MML = 1 << 0
 SEC_MMWP = 1 << 1
 SEC_RLB = 1 << 2
+# RISC-V Privileged Architecture, pmpcfg layout: R bit 0, W bit 1, X bit 2, A
+# bits 4:3 (NAPOT = 3), L bit 7; pmpaddr holds address bits 33:2, and a NAPOT
+# region of 4 KiB has its 9 low bits at 1.
+CFG_R = 0x19  # NAPOT, R
+CFG_RX = 0x1D  # NAPOT, R, X
 CFG_L_R = 0x99  # L, NAPOT, R
 CFG_L_RW = 0x9B  # L, NAPOT, R, W
 CFG_RW = 0x1B  # NAPOT, R, W
+NAPOT_4K = 0x1FF
 MPROBE_NONE = 0xDEADC0DE
 SMP_CSR_STEPS = (
+    "open",
     "lock",
     "edit_cfg",
     "edit_addr",
@@ -815,11 +826,12 @@ class sep_cpu_isa_pmp_csr_test(sep_base_test):
         if win is None:
             raise AssertionError("CHK-TRACE-INSTRET FAIL: the trace never retired the block")
         n, events = win
+        size = sy["isa_r2"] - sy["isa_r1"]
         body = (
-            f"delta_instret={delta} trace_retires={n} trace_events={events} "
+            f"delta_instret={delta} trace_retires={n} trace_events={events} block_bytes={size} "
             f"r1=0x{int(kv['r1']):08x} r2=0x{int(kv['r2']):08x}"
         )
-        if delta != n or n == 0 or events:
+        if delta != n or n == 0 or events or size >= 4 * n:
             raise AssertionError(f"CHK-TRACE-INSTRET FAIL: {body}")
         self.logger.info("CHK-TRACE-INSTRET PASS: %s", body)
         return 1
@@ -1294,14 +1306,24 @@ class sep_cpu_isa_pmp_csr_test(sep_base_test):
             bad.append(f"w=0 aword=0x{wr[0]['aword']:x} want 0x{new[0]:x}")
         body += f" w0_aword=0x{wr[0]['aword']:x}"
         fails += self._grade("CTRL-PMP-STORE-TWIN", bad, body)
+        # pmpcfg0: entry 0 is the stub page (R, X), entry 1 the target page.
+        addr1 = (sy["umode_xtgt"] >> 2) | NAPOT_4K
         want = {
+            "cfg": CFG_R << 8 | CFG_RX,
+            "addr1": addr1,
             "traps": 1,
             "mcause": MCAUSE_FETCH_FAULT,
             "mscause": MSCAUSE_PMP,
             "mepc": sy["umode_xtgt"],
         }
         fails += self._grade("CHK-PMP-EXEC-DENY", *cmp(ex[0], want))
-        want = {"traps": 1, "mcause": MCAUSE_ECALL_U, "mepc": sy["umode_xtgt"]}
+        want = {
+            "cfg": CFG_RX << 8 | CFG_RX,
+            "addr1": addr1,
+            "traps": 1,
+            "mcause": MCAUSE_ECALL_U,
+            "mepc": sy["umode_xtgt"],
+        }
         fails += self._grade("CTRL-PMP-EXEC-TWIN", *cmp(ex[1], want))
         if fails:
             raise AssertionError("; ".join(fails))
@@ -1361,11 +1383,11 @@ class sep_cpu_isa_pmp_csr_test(sep_base_test):
             bad += [text for text, good in conds.items() if not good]
             body = " ".join(f"{s}={'/'.join(f'0x{x:x}' for x in acc[s])}" for s in want)
             regs = {
-                "CHK-SMEPMP-LOCK-MMODE": ("lock",),
+                "CHK-SMEPMP-LOCK-MMODE": ("open", "lock"),
                 "CHK-SMEPMP-RLB-EDIT": ("lock", "edit_cfg", "edit_addr", "rlb_clr"),
-                "CHK-SMEPMP-RLB-LOCKOUT": ("lock", "edit_cfg", "edit_addr", *SMP_CSR_STEPS[3:6]),
+                "CHK-SMEPMP-RLB-LOCKOUT": ("lock", "edit_cfg", "edit_addr", *SMP_CSR_STEPS[4:7]),
                 "CHK-SMEPMP-MMWP": ("rlb_again", "wp_set", "wp_clr"),
-                "CHK-SMEPMP-MML": SMP_CSR_STEPS[8:],
+                "CHK-SMEPMP-MML": SMP_CSR_STEPS[9:],
             }[name]
             body += " csr(sec/cfg0/cfg3/addr0): " + " ".join(
                 f"{s}=0x{sec[s]:x}/0x{c0[s]:02x}/0x{c3[s]:02x}/0x{a0[s]:08x}" for s in regs
@@ -1378,7 +1400,15 @@ class sep_cpu_isa_pmp_csr_test(sep_base_test):
             "the locked pmpaddr did not change with RLB=1": a0["edit_addr"] != a0["edit_cfg"],
             "the pmpaddr was not restored with RLB=1": a0["rlb_clr"] == a0["edit_cfg"],
         }
-        grade("CHK-SMEPMP-LOCK-MMODE", lock, {"the rule is not L,R": c0["lock"] == CFG_L_R})
+        grade(
+            "CHK-SMEPMP-LOCK-MMODE",
+            lock,
+            {
+                "the L=0 rule is not R": c0["open"] == CFG_R,
+                "the L=0 rule is not on the page": a0["open"] == ((DENY_REG >> 2) | NAPOT_4K),
+                "the rule is not L,R": c0["lock"] == CFG_L_R,
+            },
+        )
         grade("CHK-SMEPMP-RLB-EDIT", edit, edited)
         kept = (c0["rlb_clr"], a0["rlb_clr"])
         grade(
