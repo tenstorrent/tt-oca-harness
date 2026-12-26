@@ -989,6 +989,7 @@ class smc_cpuif_handshake_instances_test_seq(SmcCsrSeq):
             f"{x.name}: second register read 0x{got:x}, wrote the inverted free bits 0x{wc:x} "
             f"(compared under 0x{x.b_cmp:x})"
         )
+        self._bits("B2B-DIFF", (rb.rdata ^ got) & x.b_free, x.b_free)
         await self._write(x, "b2b_b_restore", ref_b, addr=x.b_addr, width=x.b_width)
         got = await self._read(x, "b2b_b_restore_rb", addr=x.b_addr, width=x.b_width)
         assert got & x.b_cmp == ref_b & x.b_cmp, (
@@ -996,6 +997,12 @@ class smc_cpuif_handshake_instances_test_seq(SmcCsrSeq):
         )
         await self._restore(x, ref, "b2b")
         self.tally["B2B-DIFF"].instances += 1
+
+    def _bits(self, term: str, both: int, driven: int) -> None:
+        """Count the driven bits read back both as 0 and as 1."""
+        extra = self.tally[term].extra
+        extra["both"] = extra.get("both", 0) + both.bit_count()
+        extra["driven"] = extra.get("driven", 0) + driven.bit_count()
 
     def _lead(self, label: str, evs: list[Ev], want: int) -> int:
         w = [e.cycle for e in evs if e.kind == "wstart"]
@@ -1023,6 +1030,7 @@ class smc_cpuif_handshake_instances_test_seq(SmcCsrSeq):
             f"{x.name}: free bits 0x{x.free & ~(ones & zeros):x} were not read back as both 0 "
             f"and 1, so a stuck one would pass"
         )
+        self._bits("W-AHEAD", ones & zeros & x.free, x.free)
         await self._restore(x, ref, "wa")
         self.tally["W-AHEAD"].instances += 1
 
@@ -1458,12 +1466,18 @@ class smc_cpuif_handshake_instances_test_seq(SmcCsrSeq):
             t["B2B-SAME"].instances,
         )
         cocotb.log.info(
-            "CHK-CPUIF-B2B-DIFF: %d instances, readA==wA readB==wB",
+            "CHK-CPUIF-B2B-DIFF: %d instances, readA==wA readB==wB, inverted wB read back, "
+            "%d/%d driven bits of the second register read as 0 and as 1",
             t["B2B-DIFF"].instances,
+            t["B2B-DIFF"].extra["both"],
+            t["B2B-DIFF"].extra["driven"],
         )
         cocotb.log.info(
-            "CHK-CPUIF-W-AHEAD: %d instances x leads {1,2,4}, BRESP OKAY, readback==written",
+            "CHK-CPUIF-W-AHEAD: %d instances x leads {1,2,4}, BRESP OKAY, readback==written, "
+            "%d/%d driven bits read as 0 and as 1",
             t["W-AHEAD"].instances,
+            t["W-AHEAD"].extra["both"],
+            t["W-AHEAD"].extra["driven"],
         )
         cocotb.log.info(
             "CHK-CPUIF-W-AHEAD-WRITEBACK: %d compared instances read==reference, %d logged-only",
