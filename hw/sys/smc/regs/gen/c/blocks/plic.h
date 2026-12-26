@@ -16,7 +16,7 @@ extern "C" {
 // reg - plic::PRIORITY
 // Priority of interrupt. The higher the set value, the higher the priority.
 // For interrupts with the same priority, the tie is broken by interrupt ID; interrupts with the lowest ID has highest effective priority.
-// Interrupts start counting at 1.
+// Entry s of the PRIORITY array is the priority of source ID s; entry 0 is not a source, reads 0 and ignores writes.
 #define PLIC__PRIORITY__VALUE_bm 0x7
 #define PLIC__PRIORITY__VALUE_bp 0
 #define PLIC__PRIORITY__VALUE_bw 3
@@ -24,7 +24,7 @@ typedef union {
     struct __attribute__ ((__packed__)) {
         // Priority of interrupt. The higher the set value, the higher the priority.
         // For interrupts with the same priority, the tie is broken by interrupt ID; interrupts with the lowest ID has highest effective priority.
-        // Interrupts start counting at 1.
+        // Entry s of the PRIORITY array is the priority of source ID s; entry 0 is not a source, reads 0 and ignores writes.
         uint32_t value :3;
         uint32_t :29;
     } f;
@@ -32,31 +32,31 @@ typedef union {
 } plic__PRIORITY_t;
 
 // reg - plic::PENDING
-// Set to 1 if interrupt source 1 is pending, regardless of its enable or priority setting.
-// Interrupts start counting at 1.
+// Pending bits of sources 1-336, 32 per word: bit n of word k is source ID 32k + n, so source ID s is bit s % 32 of word s / 32. A bit reads 1 while its source is pending, regardless of its enable or priority setting.
+// Bit 0 of word 0 and bits 17-31 of word 10 are not sources and read 0; source ID 0 means no interrupt.
 #define PLIC__PENDING__VALUE_bm 0xffffffff
 #define PLIC__PENDING__VALUE_bp 0
 #define PLIC__PENDING__VALUE_bw 32
 #define PLIC__PENDING__VALUE_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Set to 1 if interrupt source 1 is pending, regardless of its enable or priority setting.
-        // Interrupts start counting at 1.
+        // Pending bits of sources 1-336, 32 per word: bit n of word k is source ID 32k + n, so source ID s is bit s % 32 of word s / 32. A bit reads 1 while its source is pending, regardless of its enable or priority setting.
+        // Bit 0 of word 0 and bits 17-31 of word 10 are not sources and read 0; source ID 0 means no interrupt.
         uint32_t value :32;
     } f;
     uint32_t w;
 } plic__PENDING_t;
 
 // reg - plic::ENABLE
-// Set bits to 1 if interrupt should be enabled.
-// Interrupts start counting at 1.
+// Enable bits of sources 1-336 for this context, 32 per word: bit n of word k is source ID 32k + n, so source ID s is bit s % 32 of word s / 32.
+// Set a bit to 1 to enable its source in this context. Bit 0 of word 0 and bits 17-31 of word 10 are not sources: they read 0 and ignore writes.
 #define PLIC__ENABLE__VALUE_bm 0xffffffff
 #define PLIC__ENABLE__VALUE_bp 0
 #define PLIC__ENABLE__VALUE_bw 32
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Set bits to 1 if interrupt should be enabled.
-        // Interrupts start counting at 1.
+        // Enable bits of sources 1-336 for this context, 32 per word: bit n of word k is source ID 32k + n, so source ID s is bit s % 32 of word s / 32.
+        // Set a bit to 1 to enable its source in this context. Bit 0 of word 0 and bits 17-31 of word 10 are not sources: they read 0 and ignore writes.
         uint32_t value :32;
     } f;
     uint32_t w;

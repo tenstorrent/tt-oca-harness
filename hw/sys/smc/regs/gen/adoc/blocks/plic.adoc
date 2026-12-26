@@ -64,7 +64,7 @@ Platform-Level Interrupt Controller register interface.
 | 31:3 | `Reserved` | - | - a| Reserved
 | 2:0 | `value` | RW | - a| Priority of interrupt. The higher the set value, the higher the priority.
 For interrupts with the same priority, the tie is broken by interrupt ID; interrupts with the lowest ID has highest effective priority.
-Interrupts start counting at 1.
+Entry s of the PRIORITY array is the priority of source ID s; entry 0 is not a source, reads 0 and ignores writes.
 |===
 
 [#reg-{regmap-instance}-plic-PENDING-]
@@ -73,8 +73,8 @@ Interrupts start counting at 1.
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 31:0 | `value` | R | 0x0 a| Set to 1 if interrupt source 1 is pending, regardless of its enable or priority setting.
-Interrupts start counting at 1.
+| 31:0 | `value` | R | 0x0 a| Pending bits of sources 1-336, 32 per word: bit n of word k is source ID 32k + n, so source ID s is bit s % 32 of word s / 32. A bit reads 1 while its source is pending, regardless of its enable or priority setting.
+Bit 0 of word 0 and bits 17-31 of word 10 are not sources and read 0; source ID 0 means no interrupt.
 |===
 
 [#reg-{regmap-instance}-plic-CORE0_MEIP_ENABLE-]
@@ -83,8 +83,8 @@ Interrupts start counting at 1.
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 31:0 | `value` | RW | - a| Set bits to 1 if interrupt should be enabled.
-Interrupts start counting at 1.
+| 31:0 | `value` | RW | - a| Enable bits of sources 1-336 for this context, 32 per word: bit n of word k is source ID 32k + n, so source ID s is bit s % 32 of word s / 32.
+Set a bit to 1 to enable its source in this context. Bit 0 of word 0 and bits 17-31 of word 10 are not sources: they read 0 and ignore writes.
 |===
 
 [#reg-{regmap-instance}-plic-CORE1_MEIP_ENABLE-]
@@ -93,8 +93,8 @@ Interrupts start counting at 1.
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 31:0 | `value` | RW | - a| Set bits to 1 if interrupt should be enabled.
-Interrupts start counting at 1.
+| 31:0 | `value` | RW | - a| Enable bits of sources 1-336 for this context, 32 per word: bit n of word k is source ID 32k + n, so source ID s is bit s % 32 of word s / 32.
+Set a bit to 1 to enable its source in this context. Bit 0 of word 0 and bits 17-31 of word 10 are not sources: they read 0 and ignore writes.
 |===
 
 [#reg-{regmap-instance}-plic-CORE2_MEIP_ENABLE-]
@@ -103,8 +103,8 @@ Interrupts start counting at 1.
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 31:0 | `value` | RW | - a| Set bits to 1 if interrupt should be enabled.
-Interrupts start counting at 1.
+| 31:0 | `value` | RW | - a| Enable bits of sources 1-336 for this context, 32 per word: bit n of word k is source ID 32k + n, so source ID s is bit s % 32 of word s / 32.
+Set a bit to 1 to enable its source in this context. Bit 0 of word 0 and bits 17-31 of word 10 are not sources: they read 0 and ignore writes.
 |===
 
 [#reg-{regmap-instance}-plic-CORE3_MEIP_ENABLE-]
@@ -113,8 +113,8 @@ Interrupts start counting at 1.
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 31:0 | `value` | RW | - a| Set bits to 1 if interrupt should be enabled.
-Interrupts start counting at 1.
+| 31:0 | `value` | RW | - a| Enable bits of sources 1-336 for this context, 32 per word: bit n of word k is source ID 32k + n, so source ID s is bit s % 32 of word s / 32.
+Set a bit to 1 to enable its source in this context. Bit 0 of word 0 and bits 17-31 of word 10 are not sources: they read 0 and ignore writes.
 |===
 
 [#reg-{regmap-instance}-plic-CORE0_SEIP_ENABLE-]
@@ -123,8 +123,8 @@ Interrupts start counting at 1.
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 31:0 | `value` | RW | - a| Set bits to 1 if interrupt should be enabled.
-Interrupts start counting at 1.
+| 31:0 | `value` | RW | - a| Enable bits of sources 1-336 for this context, 32 per word: bit n of word k is source ID 32k + n, so source ID s is bit s % 32 of word s / 32.
+Set a bit to 1 to enable its source in this context. Bit 0 of word 0 and bits 17-31 of word 10 are not sources: they read 0 and ignore writes.
 |===
 
 [#reg-{regmap-instance}-plic-CORE1_SEIP_ENABLE-]
@@ -133,8 +133,8 @@ Interrupts start counting at 1.
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 31:0 | `value` | RW | - a| Set bits to 1 if interrupt should be enabled.
-Interrupts start counting at 1.
+| 31:0 | `value` | RW | - a| Enable bits of sources 1-336 for this context, 32 per word: bit n of word k is source ID 32k + n, so source ID s is bit s % 32 of word s / 32.
+Set a bit to 1 to enable its source in this context. Bit 0 of word 0 and bits 17-31 of word 10 are not sources: they read 0 and ignore writes.
 |===
 
 [#reg-{regmap-instance}-plic-CORE2_SEIP_ENABLE-]
@@ -143,8 +143,8 @@ Interrupts start counting at 1.
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 31:0 | `value` | RW | - a| Set bits to 1 if interrupt should be enabled.
-Interrupts start counting at 1.
+| 31:0 | `value` | RW | - a| Enable bits of sources 1-336 for this context, 32 per word: bit n of word k is source ID 32k + n, so source ID s is bit s % 32 of word s / 32.
+Set a bit to 1 to enable its source in this context. Bit 0 of word 0 and bits 17-31 of word 10 are not sources: they read 0 and ignore writes.
 |===
 
 [#reg-{regmap-instance}-plic-CORE3_SEIP_ENABLE-]
@@ -153,8 +153,8 @@ Interrupts start counting at 1.
 [cols="1,3,1,1,6", options="header"]
 |===
 | Bits | Field | Access | Reset | Description
-| 31:0 | `value` | RW | - a| Set bits to 1 if interrupt should be enabled.
-Interrupts start counting at 1.
+| 31:0 | `value` | RW | - a| Enable bits of sources 1-336 for this context, 32 per word: bit n of word k is source ID 32k + n, so source ID s is bit s % 32 of word s / 32.
+Set a bit to 1 to enable its source in this context. Bit 0 of word 0 and bits 17-31 of word 10 are not sources: they read 0 and ignore writes.
 |===
 
 [#reg-{regmap-instance}-plic-CORE0_MEIP_THRESHOLD]

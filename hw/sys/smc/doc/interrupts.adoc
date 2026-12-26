@@ -72,7 +72,9 @@ that every position is an active source.
 
 There are eight delivery contexts: machine contexts for cores 0–3, then
 supervisor contexts for cores 0–3. Priorities are shared per source; enable masks,
-thresholds and claim/complete registers are per context. A priority must exceed
+thresholds and claim/complete registers are per context. In the pending array
+and in each context's enable array, bit n of 32-bit word k is source ID 32k + n;
+bit 0 of word 0 is unused because ID 0 means no interrupt. A priority must exceed
 the context threshold to raise its external-interrupt output. Priority zero
 suppresses a source. See the generated map for context offsets and priority range.
 These settings route interrupts; they do not themselves enforce MMIO access policy.
