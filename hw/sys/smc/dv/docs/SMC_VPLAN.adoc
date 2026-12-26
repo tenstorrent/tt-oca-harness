@@ -1639,7 +1639,7 @@ controls.
 |`smc_efuse_map_concurrency_test` |3 |Overlapping SEP_IN and JTAG map accesses return exact data.
 |`smc_efuse_map_layout_decode_test` |3 |Map layout, read widths and past-extent decode match.
 |`smc_efuse_map_lock_field_enforce_test` |2 |Each field's write and read locks are enforced.
-|`smc_efuse_supplementary_region_test` |3 |The supplementary fuse region is sensed, served, written, programmed, locked and bounded as the eFuse architecture states.
+|`smc_efuse_supplementary_region_test` |3 |The supplementary fuse region is sensed, served, written, programmed, locked, bounded and re-sensed as the eFuse architecture states.
 |`smc_efuse_map_locks_register_test` |2 |HARNESS_LOCKS sets by write-one and each slot locks its field.
 |`smc_efuse_map_reset_persistence_test` |3 |Shadow words and locks survive warm reset, not cold.
 |`smc_efuse_map_sense_image_test` |3 |Sensed image words match the loaded file on every path.
@@ -35530,25 +35530,25 @@ because the offset visible at the port is not specified. The strobe spacing is l
 
 *BFM / Model*: SEP_IN AXI driver (32-bit reads and writes, items that allow an error response for
 the past-window read, the rejected writes and the hidden reads, and polls of the eFuse control
-registers); the wait probes `tb_fuse_sense_done` and `tb_fuse_reset_n`; the interrupt probe
+registers); the reset agent for the cold reset; the wait probes `tb_fuse_sense_done` and `tb_fuse_reset_n`; the interrupt probe
 `tb_efuse_locked_access_irq` (`peripheral_interrupts[27]`); the fuse-command probes
 `tb_efuse_program_req_valid` and `tb_efuse_read_req_valid` (the request valid of each interface
 towards the SHIM); the controller's APB request probes `tb_efuse_apb_psel`,
 `tb_efuse_apb_penable` and `tb_efuse_apb_paddr`; the eFuse bank is the DV model, loaded from a
 192-word image the leaf writes into the run directory under `+smc_efuse_hex` (64 harness words at
 0, 128 seeded supplementary words with the programmed bit cleared); the per-word software model of
-the supplementary shadow held by the sequence; an EFUSE protocol-VIP record is booked at the end
+the supplementary shadow and the one of the fuses, both held by the sequence; an EFUSE protocol-VIP record is booked at the end
 
 *Run mode*: one testlist entry in `testlists/efuse.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `ci`, `efuse`; seed 1; args
 `+smc_efuse_hex=smc_efuse_supplementary_region_test.hex`; tool Verilator (cocotb).
 
 *Randomization*: RAND-REP: the seed draws the 128 supplementary image words (pairwise distinct,
-neither 0, all ones nor `0xBADCAB1E`) and the 32-bit patterns the leaf writes; the programmed word and bit, the
+neither 0, all ones nor `0xBADCAB1E`, no word the complement of another) and the 32-bit patterns the leaf writes; the programmed word and bit, the
 lock regions and the window are fixed by the reference wrapper's configuration.
 
-*Objective*: The supplementary fuse region is sensed, served, written, programmed, locked and
-bounded as the eFuse architecture states.
+*Objective*: The supplementary fuse region is sensed, served, written, programmed, locked,
+bounded and re-sensed as the eFuse architecture states.
 
 *Test Coverage*:
 
@@ -35566,7 +35566,13 @@ bounded as the eFuse architecture states.
   word), which the reference integration terminates with an error slave
   (`hw/top/smc_ip_integration.sv`), so it answers DECERR on this bench.
 * With `SUPPLEMENTARY_LOCKS` clear every region is readable and writable in the shadow
-  (`architecture.adoc`, Supplementary Locks: "no static lock policy").
+  (`architecture.adoc`, Supplementary Locks: "no static lock policy"). A write through the window
+  changes the shadow word only; a fuse changes only by a program command.
+* "At cold reset release the controller issues one READ of 64 + `WORDS` words from bit 0"
+  (`architecture.adoc`, Sensing and Export), so after a cold reset every supplementary word holds
+  its fuses again, with the bits programmed since the first sense, and no earlier shadow write.
+  A set `SUPPLEMENTARY_LOCKS` shadow bit "locks until reset" (`architecture.adoc`, Supplementary
+  Locks).
 * `EFUSE_PROGRAM_ADDR` and `EFUSE_READ_ADDR` carry the full bit address, so a program at bit
   2048 + 32 x 70 + 5 burns that bit and a read at bit 2048 + 32 x 70 returns the word with the
   bit set (`hw/ip/efuse/regs/efuse_interface_ctrl.rdl`); the shadow word is unchanged until the
@@ -35608,6 +35614,9 @@ bounded as the eFuse architecture states.
   require no rise; read the first word past the 512-byte window and require at least one rise
   and DECERR.
 . Positive control: write a fresh pattern to the second word of each region and read it back.
+. Write the image word of the mirrored position (word 127 - n for word n) to each of the 128
+  supplementary words in ascending order, then read all 128 back. Write the complement of its own
+  image word to each of them in descending order, then read all 128 back.
 . Program bit 5 of supplementary word 70 through `EFUSE_PROGRAM_ADDR` and `EFUSE_PROGRAM_CTRL`
   while the program request valid is counted, require `program_status` 0 and at least one
   command cycle, read the word at bit 2048 + 32 x 70 through `EFUSE_READ_ADDR` and
@@ -35641,7 +35650,12 @@ bounded as the eFuse architecture states.
   2048 + 32 x 128 while the interface's request valid is counted. Expected response: done and
   status set, `efuse_program_addr_error` and `efuse_read_addr_error` set and no
   `efuse_req_error`, with 0 command cycles; the clear bits return the status to 0.
-. Require the eight steps in order with increasing time stamps, the checker lines in the order
+. Require every shadow word to differ from its fuse word, every bit outside the programmed bits
+  and words 64 and 96 to differ from its fuse, and `SUPPLEMENTARY_LOCKS` to be set.
+  Assert the cold reset, require `tb_fuse_sense_done` 0, release it and wait for the sense. Read
+  all 128 words against the image with the three programmed bits set (words 66, 70 and 98), and
+  the low word of `SUPPLEMENTARY_LOCKS` as 0.
+. Require the ten steps in order with increasing time stamps, the checker lines in the order
   printed and the SEP_IN access count at or above the call count; print the fence and the waits.
 
 *Checkers*:
@@ -35656,6 +35670,10 @@ raises the `smc_external_req_o` read-address valid (the window's last word does 
 the DECERR of the reference integration's external terminator.
 |`CHK-SUPP-SHADOW-WRITE` |With `SUPPLEMENTARY_LOCKS` 0 a new pattern written to one word of each
 region lands and reads back.
+|`CHK-SUPP-COMPLEMENT` |With `SUPPLEMENTARY_LOCKS` 0 all 128 words take the image word of the
+mirrored position in ascending order and the complement of their own image word in descending
+order, each pass read back after its last write. A write that also lands in an earlier word fails the
+first pass, one that lands in a later word the second.
 |`CHK-SUPP-PROGRAM-READ` |A program at a supplementary bit through `EFUSE_PROGRAM_ADDR` completes
 with status 0 while `tb_efuse_program_req_valid` rose, and a read at that word through
 `EFUSE_READ_ADDR` returns the image word with the bit set while `tb_efuse_read_req_valid` rose
@@ -35680,25 +35698,34 @@ supplementary word are issued with status 0 (eight).
 |`CHK-SUPP-ADDR-ERROR` |A program and a read at bit 2048 + 32 x WORDS complete with done and
 status and set the address errors, no request error, with no fuse command issued; the clears
 return the status to 0.
-|`CHK-NONVAC` |The ordered fence (sense, window end, shadow write, program, window steps, locks,
-guard, address error) with increasing time stamps and each checker line printed after its step
+|`CHK-SUPP-RESENSE` |After a cold reset all 128 words read their fuse word, the image with the
+programmed bits set, although each held another value before the reset; `SUPPLEMENTARY_LOCKS`
+reads 0 again.
+|`CHK-NONVAC` |The ordered fence (sense, window end, shadow write, complement, program, window
+steps, locks, guard, address error, re-sense) with increasing time stamps and each checker line printed after its step
 completed.
-|`CHK-TIMEOUT-PATHS` |The sense wait and every control-register poll are bounded and fail with an
-assertion on expiry; the bound and the last state are logged.
+|`CHK-TIMEOUT-PATHS` |The sense waits, the two reset waits and every control-register poll are
+bounded and fail with an assertion on expiry; the bound and the last state are logged.
 |===
 
-*Pass Criteria*: all twelve checkers hold: the window serves the sensed supplementary words and
-ends at 4 x WORDS, the open shadow accepts writes, the address registers program and read a
+*Pass Criteria*: all fourteen checkers hold: the window serves the sensed supplementary words and
+ends at 4 x WORDS, every open shadow word accepts two new values in
+two write orders, the address registers program and read a
 supplementary bit, back-to-back reads across the three windows return their own words, each lock
 pair rejects writes and hides reads of its region alone with the
-interrupt, and the guard and the region end refuse commands without a fuse command. Enrolled in:
+interrupt, the guard and the region end refuse commands without a fuse command, and a cold reset
+brings back the fuse values. Enrolled in:
 `all`, `hosted`.
 
 *Scope limit*: `SUPPLEMENTARY_LOCKS` bits are set-only and the walk sets every write lock before
 any read lock, so a guard whose program check also consulted the read lock is not distinguished.
 The `supplementary_shadow_regs_o` port is not connected on the bench and is not observed. The
-error response of the window before the sense completes and the re-sense of a programmed bit into
-the shadow are not exercised.
+error response of the window before the sense completes is not exercised. The fuse bank is a model
+that keeps its content over every reset, so the re-sense grades the controller, not the retention
+of real fuses.
+A bit that keeps its old value over the re-sense is not seen where that value already equals the
+fuse: about half of the bits of words 64 and 96, depending on the seed, and a programmed bit
+whose shadow already held 1.
 
 '''''
 [[sec-557-smc_efuse_security_disable_bypass_test]]
