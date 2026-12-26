@@ -2,30 +2,62 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """Byte-lane, half-word and lane-strobed writes to the register blocks whose cpuif is 32 bits wide.
 
+Two of the twelve blocks have a document that gives the effect of a partial
+write: the reset unit (`hw/sys/smc/doc/memmap.adoc`, Generated Register Blocks)
+and the AVSBus controller (`hw/ip/avsbus_controller/doc/memmap.adoc`: "a
+partial write updates only the addressed byte lanes"). Their legs compare every
+write below. For the other ten no document does, and the I2C, eFuse and UART
+documents ask for 32-bit accesses. Their legs compare the full-width writes:
+the preload, the complement of every plain bit, and the restore. The partial
+writes still go out, and the readback of each is logged as `OBS-LANE-<block>`
+and not compared.
+
+Only the system timer has a document that gives the response to a partial write:
+`hw/ip/system_timer_octs/doc/interface.adoc`, "Every access to a register in the
+map completes with OKAY". Its partial writes must answer OKAY. In the other
+eleven blocks, the reset unit and the AVSBus controller included, the response is
+logged under the same token.
+
 Each leg takes one register of a narrow-cpuif block, reads a neighbour register
 and the target's saved word, writes a preload that sets the target's writable
-fields, then complements the plain read-write bits of one lane at a time
-through 1-byte writes at every lane, of two lanes through 2-byte writes at
-offsets 0 and 2, and of three lanes through four 4-byte writes that each leave
-one lane unstrobed while every lane of the beat carries the complemented
-bits. After every write a target with plain read-write fields must read the
+fields, then complements the plain read-write bits of one lane at a time through
+1-byte writes at every lane, of two lanes through 2-byte writes at offsets 0 and
+2, and of three lanes through four 4-byte writes that each leave one lane
+unstrobed while every lane of the beat carries the complemented bits. Each
+half-word is written twice, with the complemented bits opposite. A write-only
+clear, reset or test bit, in which a 0 has no effect, is written 1 and 0 in turn
+the same way. The held fields, the FCR trigger level and the telemetry flush
+bits keep one value in every write.
+After every compared write a target with plain read-write fields must read the
 expected image: the lanes the write enabled carry the complement, every other
 lane the value it held, so a dropped write, a write on the wrong lane, a
 zero-filled lane and a strobe the block ignored each read back as a mismatch.
-The cpuif of the block sees,
-for every plain field, a write with that field's lane off while its storage
-holds a one, and a write whose unstrobed lane carries the opposite of the
-storage. A full-width restore must read back the saved word over the plain
-fields and the neighbour must read what it read before the leg. A target with
-no plain field (write-only clears) must read the same word after every write
-that it read before the leg, outside the field a write-only register is
-declared to drive; that compare alone cannot see a dropped or misplaced write.
-Two write-only targets are graded on their effect after every write instead:
-`FCR.FIFO_ENABLE` toggles on each write that enables lane 0 and
-`IIR.FIFOS_ENABLED` must follow it, and the log engine `INTR_TEST` bits must
-set `INTR_STATUS` after exactly the writes that strobe lane 0 with them set
-(the status is cleared after every read). The UART's read-only LSR and MSR
-take one byte write each and must not change.
+The cpuif of the block sees, for every plain field, a write with that field's
+lane off while its storage holds a one, and a write whose unstrobed lane carries
+the opposite of the storage. A full-width restore must read back the saved word
+over the plain fields. In every block the neighbour must read what it read
+before the leg after each partial write and again after the restore. It is read
+after each one because a later write can put back the value that an earlier one
+changed. Every neighbour is a register whose fields software writes and hardware
+only reads (its register description), so nothing else moves it, and in every leg
+at least one 1-byte, one 2-byte and one lane-strobed write carries a word that
+differs from what the neighbour holds. Bits of the neighbour that no field
+occupies are only required not to change. The `EFUSE_PROGRAM_CTRL` leg also
+compares `EFUSE_READ_CTRL` before the leg and after the restore: its
+`efuse_read_go` is the bit the leg writes as `efuse_data`, and a read request
+with `read_enable` 0 sets `read_done` and `read_status`. In the ten blocks the
+neighbour is also compared once before the first partial write, so a full-width
+write that moves it is told apart from a partial one.
+A target with no plain field (write-only clears) must read the same word after
+every write that it read before the leg, outside the field a write-only register
+is declared to drive; that compare alone cannot see a dropped or misplaced
+write. Two write-only targets are graded on their effect after every full-width
+write instead: `IIR.FIFOS_ENABLED` must follow `FCR.FIFO_ENABLE`, and the log
+engine `INTR_TEST` bits must set `INTR_STATUS` when written 1 (the status is
+cleared after every read). The UART's read-only LSR and MSR take one full-width
+write each, with every declared bit inverted from the word just read. It must
+leave the declared bits as they were; its response is logged, since no document
+gives it.
 
 The target of each block is a register whose preload has no effect on the bench
 while the SMC is idle:
@@ -35,9 +67,8 @@ while the SMC is idle:
 * GPIO interface 5 `DATA_CTRL`: pad 5 has no bench pull, probe or LSIO tie;
   `interrupt_enable` and `lsio_select` stay 0 through every write.
 * AVSBus `AVS_CFG_1` divider fields with `FORCE_SLAVE_RESYNC_OPERATION` 0
-  through every write, and
-  `AVS_INTERRUPT_CLEAR` with every clear bit set while no AVSBus interrupt is
-  pending.
+  through every write, and `AVS_INTERRUPT_CLEAR` with every clear bit written 1
+  and 0; `AVS_INTERRUPT` is read once before the leg and logged.
 * I2C control `I2C_CTRL[0]` enables (the I2C0 pads carry the bench pull-ups and
   no transaction is issued), I2C0 `INTR_TEST` read-write bits (restored to 0)
   and `FIFO_CTRL` FIFO resets on empty FIFOs.
@@ -63,7 +94,7 @@ import cocotb
 from cocotb.utils import get_sim_time
 
 from .smc_addr_map import CLOCK_GATE_CONTROL, TELEMETRY_CG_EN, UART_CG_EN
-from .smc_csr_seq_utils import SmcCsrSeq
+from .smc_csr_seq_utils import RESP_NAME, SmcCsrSeq
 from .smc_log_engine_utils import (
     FCR_FIFO_ENABLE,
     FCR_OFFSET,
@@ -77,16 +108,29 @@ from .smc_regblock_subword_strobe_sweep_test_seq import FUSE_BOUND
 
 LANES = (0, 1, 2, 3)
 HALVES = (0, 2)
+# Each half-word takes two writes whose toggled bits (`Leg.flip_mask`) are opposite, so that one of
+# them differs from whatever a neighbour register holds in those bits.
+HALF_STEPS = tuple((f"H{off}{tag}", off) for tag in ("", "B") for off in HALVES)
 STROBES = (0xE, 0xD, 0xB, 0x7)
-# Writes of one leg: the preload, one per lane, half-word and strobe, the restore.
-WRITES_PER_LEG = 1 + len(LANES) + len(HALVES) + len(STROBES) + 1
-# Accesses of one leg: two reads before the writes, a readback per write, the neighbour read.
-LEG_ACCESSES = 2 + 2 * WRITES_PER_LEG + 1
+# Writes of one leg: the preload, one per lane, two per half-word, one per strobe, the restore.
+PARTIAL_SIZES = {1, 2, 4}
+PARTIALS_PER_LEG = len(LANES) + len(HALF_STEPS) + len(STROBES)
+WRITES_PER_LEG = 1 + PARTIALS_PER_LEG + 1
+# Accesses of one leg: two reads before the writes, a readback per write, and a neighbour read
+# after each partial write and after the restore.
+LEG_ACCESSES = 2 + 2 * WRITES_PER_LEG + PARTIALS_PER_LEG + 1
+# Blocks whose documents give the effect of a partial write. A leg of any other
+# block takes one more full-width write, the complement of its plain bits, and one
+# more neighbour read, between the full-width and the partial writes.
+PARTIAL_DOCUMENTED = ("RESET-UNIT", "AVSBUS")
+# Blocks whose documents give the response to a partial write.
+RESPONSE_DOCUMENTED = ("TIMER",)
 # An observed level field is read after every write; an observed pulse field is
 # read, cleared and read again after every write.
 LEVEL_ACCESSES = 1
 PULSE_ACCESSES = 3
-UART_RO_ACCESSES = 6
+# LSR and MSR: the settling read, the reference read, the write and the read after it.
+UART_RO_ACCESSES = 2 * 4
 CG_ACCESSES = 5
 
 _UART = "smc_uart_wrap/uart_log_engine_wrap[0]/uart"
@@ -128,8 +172,14 @@ class Leg:
     flip_mask: int
     preload: int
     neighbour: int
+    neighbour_mask: int
     restore: int | None
     observe: Observe | None = None
+    # A register read once before the leg and logged: its label and address.
+    log_before: tuple[str, int] | None = None
+    # A register with a request bit, compared before the leg and after the restore: its label,
+    # its address and the status bits that a refused request sets.
+    request: tuple[str, int, int] | None = None
 
 
 def _word(reg: RdlReg, **values: int) -> int:
@@ -148,6 +198,13 @@ def _mask(reg: RdlReg, *names: str) -> int:
     return sum(fields[name].mask for name in names)
 
 
+def _neighbour(path: str) -> tuple[int, int]:
+    """Address and field mask of a neighbour, a register that only a software write changes."""
+    reg = rdl_register(path)
+    assert reg.rw_mask == reg.declared_mask, f"{path} has a field that is not plain read-write"
+    return reg.addr, reg.rw_mask
+
+
 def _leg(
     block: str,
     label: str,
@@ -156,7 +213,9 @@ def _leg(
     neighbour: str,
     hold: tuple[str, ...] = (),
     restore: int | None = None,
+    toggle: bool = False,
 ) -> Leg:
+    """One leg; `toggle` writes the preload's bits 1 and 0 in turn, where a 0 has no effect."""
     reg = rdl_register(path)
     assert reg.width_bytes == 4, f"{path} is {reg.width_bytes} bytes wide, the legs take 4"
     held = _mask(reg, *hold)
@@ -167,9 +226,9 @@ def _leg(
         label,
         reg.addr,
         reg.rw_mask,
-        reg.rw_mask & ~held,
+        word if toggle else reg.rw_mask & ~held,
         word,
-        rdl_register(neighbour).addr,
+        *_neighbour(neighbour),
         restore,
     )
 
@@ -178,6 +237,8 @@ def build_legs() -> tuple[Leg, ...]:
     iir = rdl_register(f"{_UART}/IIR")
     fcr = uart_base(0) + FCR_OFFSET
     assert fcr == iir.addr, f"FCR {fcr:#x} is not the write-only alias of IIR {iir.addr:#x}"
+    clear = rdl_register(f"{_AVS}/AVS_INTERRUPT_CLEAR")
+    read_ctrl = rdl_register(f"{_EFUSE}/EFUSE_READ_CTRL")
     log_status = rdl_register(f"{_LOG}/INTR_STATUS")
     log_test = rdl_register(f"{_LOG}/INTR_TEST")
     log_bits = _word(log_test, LOG_FETCH_ERR=1, LOG_WRITE_ERR=1)
@@ -215,23 +276,19 @@ def build_legs() -> tuple[Leg, ...]:
             },
             f"{_AVS}/AVS_CFG_0",
         ),
-        _leg(
-            "AVSBUS",
-            "AVS_INTR_CLEAR",
-            f"{_AVS}/AVS_INTERRUPT_CLEAR",
-            {
-                "CLEAR_AVS_SLAVE_ISSUED_INTERRUPT": 1,
-                "CLEAR_CMD_FIFO_FULL_INT": 1,
-                "CLEAR_READBACK_FIFO_FULL_INT": 1,
-                "CLEAR_READBACK_HAS_DATA_INT": 1,
-                "CLEAR_SLAVE_UNRESPONSIVE_INT": 1,
-                "CLEAR_MAX_RETRIES_ATTEMPTED_INT": 1,
-                "CLEAR_CMD_FIFO_OVERFLOW_INT": 1,
-                "CLEAR_READBACK_UNDERFLOW_INT": 1,
-                "CLEAR_READBACK_OVERFLOW_INT": 1,
-            },
-            f"{_AVS}/AVS_INTERRUPT",
-            restore=0,
+        # AVS_INTERRUPT_MASK resets with every bit set, so the clear bits are written 0 and 1
+        # in turn: the zeros are what would show in it.
+        replace(
+            _leg(
+                "AVSBUS",
+                "AVS_INTR_CLEAR",
+                clear.path,
+                {f.name: 1 for f in clear.fields},
+                f"{_AVS}/AVS_INTERRUPT_MASK",
+                restore=0,
+                toggle=True,
+            ),
+            log_before=("AVS_INTERRUPT", rdl_register(f"{_AVS}/AVS_INTERRUPT").addr),
         ),
         _leg(
             "I2C-CTRL",
@@ -262,6 +319,7 @@ def build_legs() -> tuple[Leg, ...]:
             {"RXRST": 1, "FMTRST": 1, "ACQRST": 1, "TXRST": 1},
             f"{_I2C0}/CTRL",
             restore=0,
+            toggle=True,
         ),
         _leg(
             "EFUSE-CTRL",
@@ -270,13 +328,20 @@ def build_legs() -> tuple[Leg, ...]:
             {"efuse_addr": 0x5A5A},
             f"{_EFUSE}/EFUSE_READ_ADDR",
         ),
-        _leg(
-            "EFUSE-CTRL",
-            "EFUSE_PROGRAM_CTRL",
-            f"{_EFUSE}/EFUSE_PROGRAM_CTRL",
-            {"efuse_data": 1},
-            f"{_EFUSE}/EFUSE_READ_CTRL",
-            hold=("program_enable", "efuse_program_go"),
+        replace(
+            _leg(
+                "EFUSE-CTRL",
+                "EFUSE_PROGRAM_CTRL",
+                f"{_EFUSE}/EFUSE_PROGRAM_CTRL",
+                {"efuse_data": 1},
+                f"{_EFUSE}/EFUSE_PROGRAM_ADDR",
+                hold=("program_enable", "efuse_program_go"),
+            ),
+            request=(
+                "EFUSE_READ_CTRL",
+                read_ctrl.addr,
+                _mask(read_ctrl, "read_done", "read_status"),
+            ),
         ),
         _leg(
             "EFUSE-CTRL",
@@ -289,6 +354,7 @@ def build_legs() -> tuple[Leg, ...]:
             },
             f"{_EFUSE}/EFUSE_READ_REQ_TIMEOUT",
             restore=0,
+            toggle=True,
         ),
         _leg("UART", "UART0_SCR", f"{_UART}/SCR", {"SCR": 0xA5}, f"{_UART}/MCR"),
         _leg(
@@ -306,7 +372,7 @@ def build_legs() -> tuple[Leg, ...]:
             0,
             FCR_FIFO_ENABLE,
             FCR_FIFO_ENABLE | (3 << FCR_RCVR_TRIGGER_SHIFT),
-            rdl_register(f"{_UART}/MCR").addr,
+            *_neighbour(f"{_UART}/MCR"),
             0,
             observe=Observe(
                 "UART0_IIR_FIFOS",
@@ -332,6 +398,7 @@ def build_legs() -> tuple[Leg, ...]:
                 {"LOG_FETCH_ERR": 1, "LOG_WRITE_ERR": 1},
                 f"{_LOG}/INTR_ENABLE",
                 restore=0,
+                toggle=True,
             ),
             observe=Observe(
                 "LOG0_INTR_STATUS",
@@ -387,10 +454,12 @@ CHECKERS = tuple(sorted(f"CHK-LANE-{b}" for b in BLOCKS)) + ("CHK-LANE-RESTORE",
 
 
 def leg_accesses(leg: Leg) -> int:
-    if leg.observe is None:
-        return LEG_ACCESSES
-    per_write = PULSE_ACCESSES if leg.observe.pulse else LEVEL_ACCESSES
-    return LEG_ACCESSES + WRITES_PER_LEG * per_write
+    extra = 0 if leg.block in PARTIAL_DOCUMENTED else 1
+    per_write = 0
+    if leg.observe is not None:
+        per_write = PULSE_ACCESSES if leg.observe.pulse else LEVEL_ACCESSES
+    once = (leg.log_before is not None) + 2 * (leg.request is not None)
+    return LEG_ACCESSES + 3 * extra + (WRITES_PER_LEG + extra) * per_write + once
 
 
 def planned_accesses(legs: tuple[Leg, ...]) -> int:
@@ -406,7 +475,7 @@ def _strobe_mask(wstrb: int) -> int:
 
 
 class smc_regblock_byte_lane_write_sweep_test_seq(SmcCsrSeq):
-    """Lane-off writes to one register of every narrow-cpuif register block."""
+    """Full-width and lane-off writes to one register of every narrow-cpuif register block."""
 
     def __init__(self, name: str = "smc_regblock_byte_lane_write_sweep_test_seq") -> None:
         super().__init__(name)
@@ -414,8 +483,10 @@ class smc_regblock_byte_lane_write_sweep_test_seq(SmcCsrSeq):
         self.legs: tuple[Leg, ...] = ()
         self.restores_ok = 0
         self.neighbours_ok = 0
+        self._shown: dict[str, set[int]] = {}
         self._stamps: list[tuple[str, int, int]] = []
         self._results: dict[str, list[str]] = {}
+        self._observed: dict[str, list[str]] = {}
 
     def _mark(self, term: str, count: int) -> None:
         assert count > 0, f"fence term {term} did nothing"
@@ -463,41 +534,161 @@ class smc_regblock_byte_lane_write_sweep_test_seq(SmcCsrSeq):
                 )
         return got
 
-    async def _run_leg(self, leg: Leg) -> None:
+    async def _neighbour_held(self, leg: Leg, nb: int, label: str, after: str) -> None:
+        got = await self.csr_read(f"{leg.label}_{label}", leg.neighbour)
+        assert got == nb, (
+            f"{leg.label}: neighbour {leg.neighbour:#x} read {nb:#x} before the leg and "
+            f"{got:#x} after {after}"
+        )
+
+    def _neighbour_done(self, leg: Leg) -> None:
+        """Require that a partial write of each size carried a word the neighbour did not hold."""
+        shown = self._shown.get(leg.label, set())
+        assert shown == PARTIAL_SIZES, (
+            f"{leg.label}: only the partial writes of {sorted(shown)} bytes would show in the "
+            f"neighbour {leg.neighbour:#x} if they landed there"
+        )
+        self.neighbours_ok += 1
+
+    async def _partial_response(
+        self,
+        leg: Leg,
+        nb: int,
+        label: str,
+        offset: int,
+        data: int,
+        length: int,
+        wstrb: int | None = None,
+    ) -> str:
+        """Issue one partial write and require the neighbour still reads `nb`.
+
+        Return the response, compared where a document gives it.
+        """
+        name = f"{leg.label}_{label}"
+        lanes = _lane_mask(offset, length) if wstrb is None else _strobe_mask(wstrb)
+        if ((data << (8 * offset)) ^ nb) & lanes & leg.neighbour_mask:
+            self._shown.setdefault(leg.label, set()).add(length)
+        resp = await self.csr_write_observed(name, leg.addr + offset, data, length, wstrb)
+        assert resp == 0 or leg.block not in RESPONSE_DOCUMENTED, (
+            f"{name} at {leg.addr + offset:#x}: a partial write answered {RESP_NAME[resp]}; "
+            f"the document of this block has every access in the map answer OKAY"
+        )
+        await self._neighbour_held(leg, nb, f"{label}_NB", f"partial write {label}")
+        return RESP_NAME[resp]
+
+    async def _partial(
+        self,
+        leg: Leg,
+        nb: int,
+        label: str,
+        offset: int,
+        data: int,
+        length: int,
+        wstrb: int | None = None,
+    ) -> None:
+        """One partial write whose lanes no document gives: log its response and the readback."""
+        name = f"{leg.label}_{label}"
+        resp = await self._partial_response(leg, nb, label, offset, data, length, wstrb)
+        text = f"{name}: {resp} read={await self.csr_read(f'{name}_RB', leg.addr):#x}"
+        obs = leg.observe
+        if obs is not None:
+            text += f" {obs.label}={await self.csr_read(f'{obs.label}_{label}', obs.addr):#x}"
+            if obs.pulse:
+                await self.csr_write(f"{obs.label}_{label}_CLR", obs.addr, obs.clear)
+                await self.csr_read(f"{obs.label}_{label}_CLR_RB", obs.addr)
+        self._observed.setdefault(leg.block, []).append(text)
+
+    async def _enter(self, leg: Leg) -> tuple[int, int]:
+        """Read what a leg compares besides its target: the neighbour and the request register."""
+        if leg.log_before is not None:
+            label, addr = leg.log_before
+            word = await self.csr_read(f"{leg.label}_{label}_PRE", addr)
+            self._observed.setdefault(leg.block, []).append(
+                f"{label} before {leg.label}: read={word:#x}"
+            )
         nb = await self.csr_read(f"{leg.label}_NB_PRE", leg.neighbour)
+        req = 0
+        if leg.request is not None:
+            label, addr, status = leg.request
+            req = await self.csr_read(f"{leg.label}_{label}_PRE", addr)
+            assert req & status == 0, (
+                f"{leg.label}: {label} reads {req:#x} before the leg, so a refused request "
+                f"would not show in {status:#x}"
+            )
+        return nb, req
+
+    async def _leave(self, leg: Leg, nb: int, req: int) -> None:
+        """Require that the neighbour and the request register read as before the leg."""
+        await self._neighbour_held(leg, nb, "NB_POST", "the restore")
+        self._neighbour_done(leg)
+        if leg.request is not None:
+            label, addr, _status = leg.request
+            got = await self.csr_read(f"{leg.label}_{label}_POST", addr)
+            assert got == req, (
+                f"{leg.label}: {label} at {addr:#x} read {req:#x} before the leg and "
+                f"{got:#x} after the restore"
+            )
+
+    async def _run_full_width_leg(self, leg: Leg) -> None:
+        nb, req = await self._enter(leg)
+        saved = await self.csr_read(f"{leg.label}_SAVE", leg.addr)
+        words = (("PRELOAD", leg.preload), ("COMPLEMENT", leg.preload ^ leg.flip_mask))
+        reads: list[str] = []
+        for label, word in words:
+            await self.csr_write(f"{leg.label}_{label}", leg.addr, word)
+            reads.append(f"{label}={await self._compare(leg, label, word, saved, word):#x}")
+        await self._neighbour_held(leg, nb, "NB_FULL", "the full-width writes")
+        for lane in LANES:
+            byte = (leg.preload >> (8 * lane)) & 0xFF
+            await self._partial(leg, nb, f"L{lane}", lane, byte, 1)
+        for i, (label, off) in enumerate(HALF_STEPS):
+            word = words[i // len(HALVES)][1]
+            await self._partial(leg, nb, label, off, (word >> (8 * off)) & 0xFFFF, 2)
+        for i, wstrb in enumerate(STROBES):
+            await self._partial(leg, nb, f"S{wstrb:X}", 0, words[i % 2][1], 4, wstrb)
+        restore = saved if leg.restore is None else leg.restore
+        await self.csr_write(f"{leg.label}_RESTORE", leg.addr, restore)
+        back = await self._compare(leg, "RESTORE", restore, saved, restore)
+        self.restores_ok += 1
+        await self._leave(leg, nb, req)
+        self._results.setdefault(leg.block, []).append(
+            f"{leg.label} saved={saved:#x} plain={leg.plain_mask:#x} flip={leg.flip_mask:#x} "
+            f"[{' '.join(reads)}] restore={back:#x}"
+            + (f" observed={leg.observe.label} per write" if leg.observe else "")
+        )
+
+    async def _run_leg(self, leg: Leg) -> None:
+        nb, req = await self._enter(leg)
         saved = await self.csr_read(f"{leg.label}_SAVE", leg.addr)
         image = leg.preload
         await self.csr_write(f"{leg.label}_PRELOAD", leg.addr, image)
         await self._compare(leg, "PRELOAD", image, saved, image)
         reads: list[str] = []
+        resps: list[str] = []
         for lane in LANES:
             image ^= leg.flip_mask & _lane_mask(lane)
             byte = (image >> (8 * lane)) & 0xFF
-            await self.csr_write(f"{leg.label}_L{lane}", leg.addr + lane, byte, length=1)
+            resps.append(await self._partial_response(leg, nb, f"L{lane}", lane, byte, 1))
             got = await self._compare(leg, f"L{lane}", image, saved, image & _lane_mask(lane))
             reads.append(f"L{lane}={got:#x}")
-        for off in HALVES:
+        for label, off in HALF_STEPS:
             image ^= leg.flip_mask & _lane_mask(off, 2)
             half = (image >> (8 * off)) & 0xFFFF
-            await self.csr_write(f"{leg.label}_H{off}", leg.addr + off, half, length=2)
-            got = await self._compare(leg, f"H{off}", image, saved, image & _lane_mask(off, 2))
-            reads.append(f"H{off}={got:#x}")
+            resps.append(await self._partial_response(leg, nb, label, off, half, 2))
+            got = await self._compare(leg, label, image, saved, image & _lane_mask(off, 2))
+            reads.append(f"{label}={got:#x}")
         for wstrb in STROBES:
             data = image ^ leg.flip_mask
             image ^= leg.flip_mask & _strobe_mask(wstrb)
-            await self.csr_write_strobed(f"{leg.label}_S{wstrb:X}", leg.addr, data, wstrb)
+            resps.append(await self._partial_response(leg, nb, f"S{wstrb:X}", 0, data, 4, wstrb))
             got = await self._compare(leg, f"S{wstrb:X}", image, saved, data & _strobe_mask(wstrb))
             reads.append(f"S{wstrb:X}={got:#x}")
         restore = saved if leg.restore is None else leg.restore
         await self.csr_write(f"{leg.label}_RESTORE", leg.addr, restore)
         back = await self._compare(leg, "RESTORE", restore, saved, restore)
         self.restores_ok += 1
-        nb_post = await self.csr_read(f"{leg.label}_NB_POST", leg.neighbour)
-        assert nb_post == nb, (
-            f"{leg.label}: neighbour {leg.neighbour:#x} read {nb:#x} before the leg and "
-            f"{nb_post:#x} after it"
-        )
-        self.neighbours_ok += 1
+        await self._leave(leg, nb, req)
+        self._observed.setdefault(leg.block, []).append(f"{leg.label}: {' '.join(resps)}")
         self._results.setdefault(leg.block, []).append(
             f"{leg.label} saved={saved:#x} preload={leg.preload:#x} "
             f"plain={leg.plain_mask:#x} flip={leg.flip_mask:#x} [{' '.join(reads)}] "
@@ -507,18 +698,28 @@ class smc_regblock_byte_lane_write_sweep_test_seq(SmcCsrSeq):
 
     async def _uart_ro_writes(self) -> None:
         regs = tuple(rdl_register(f"{_UART}/{r}") for r in ("LSR", "MSR"))
-        pre = [await self.csr_read(f"UART0_{r.base_path}_PRE", r.addr) for r in regs]
+        held: list[str] = []
         for r in regs:
-            await self.csr_write(f"UART0_{r.base_path}_WR", r.addr, 0, length=1)
-        for r, before in zip(regs, pre):
-            after = await self.csr_read(f"UART0_{r.base_path}_POST", r.addr)
+            # A read clears the LSR error bits and the MSR delta bits, so the
+            # second read is the reference. The line is idle and no modem input
+            # moves, so nothing sets them again.
+            name = f"UART0_{r.path.rsplit('/', 1)[-1]}"
+            await self.csr_read(f"{name}_SETTLE", r.addr)
+            word = await self.csr_read(f"{name}_PRE", r.addr)
+            before = word & r.declared_mask
+            data = before ^ r.declared_mask
+            resp = await self.csr_write_observed(f"{name}_WR", r.addr, data)
+            word_after = await self.csr_read(f"{name}_POST", r.addr)
+            after = word_after & r.declared_mask
+            reserved = (word | word_after) & ~r.declared_mask
+            masked = f"mask {r.declared_mask:#x}, reserved bits read {reserved:#x}, not compared"
             assert after == before, (
-                f"UART0 {r.path} read {before:#x} before and {after:#x} after a byte write"
+                f"{name} read {before:#x} before and {after:#x} after a write of {data:#x}; "
+                f"the register is read-only ({masked})"
             )
-        self._results.setdefault("UART", []).append(
-            "LSR/MSR byte writes answered OKAY and left "
-            + ", ".join(f"{r.base_path}={v:#x}" for r, v in zip(regs, pre))
-        )
+            held.append(f"{name}={before:#x} over a write of {data:#x} ({masked})")
+            self._observed.setdefault("UART", []).append(f"{name}_WR: {RESP_NAME[resp]}")
+        self._results.setdefault("UART", []).append("read-only: " + ", ".join(held))
 
     async def body(self) -> None:
         await self.wait_fuse_sense_done(FUSE_BOUND)
@@ -532,16 +733,28 @@ class smc_regblock_byte_lane_write_sweep_test_seq(SmcCsrSeq):
 
         for block in BLOCKS:
             legs = [leg for leg in self.legs if leg.block == block]
+            documented = block in PARTIAL_DOCUMENTED
             for leg in legs:
-                await self._run_leg(leg)
+                await (self._run_leg(leg) if documented else self._run_full_width_leg(leg))
             if block == "UART":
                 await self._uart_ro_writes()
             self._mark(block, sum(leg_accesses(leg) for leg in legs))
+            if documented:
+                graded = "every lane, half-word and lane-strobed write graded (lane image over"
+                logged = "responses to the partial writes"
+            else:
+                graded = "the full-width preload, complement and restore graded (the word over"
+                logged = "responses and lanes"
+            if block in RESPONSE_DOCUMENTED:
+                graded = f"every partial write answered OKAY, {graded}"
+                logged = "lanes"
+            cocotb.log.info(
+                "OBS-LANE-%s: %s not compared: %s", block, logged, "; ".join(self._observed[block])
+            )
             self._chk(
                 f"CHK-LANE-{block}",
-                f"{len(legs)} leg(s), every lane, half-word and lane-strobed write graded "
-                f"(lane image over the plain fields, the unchanged word otherwise, the "
-                f"observed field per write); " + "; ".join(self._results[block]),
+                f"{len(legs)} leg(s), {graded} the plain fields, the unchanged word otherwise, "
+                f"the observed field per write); " + "; ".join(self._results[block]),
             )
 
         await self.csr_write("CG_RESTORE", CLOCK_GATE_CONTROL, cg_saved, length=8)
@@ -553,7 +766,8 @@ class smc_regblock_byte_lane_write_sweep_test_seq(SmcCsrSeq):
         self._chk(
             "CHK-LANE-RESTORE",
             f"{self.restores_ok}/{len(self.legs)} targets restored and read back, "
-            f"{self.neighbours_ok}/{len(self.legs)} neighbours unchanged, "
+            f"{self.neighbours_ok}/{len(self.legs)} neighbours unchanged after every "
+            f"partial write and the restore, "
             f"CLOCK_GATE_CONTROL back at {cg_saved:#x}",
         )
         assert tuple(t for t, _c, _s in self._stamps) == TERMS, f"fence {self._stamps}"

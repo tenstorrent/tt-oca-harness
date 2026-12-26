@@ -183,8 +183,6 @@ TIMING_LAYOUT = (
     ("TIMING4", I2C0_TIMING4, "TSU_STO", 0x1AE1, "T_BUF", 0x1D2B),
 )
 FIELD_REWRITE_XOR = 0x0155
-LOW_HALF_LANES = 0b0011
-HIGH_HALF_LANES = 0b1100
 
 STEPS = ("S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8")
 CHK_BY_STEP = {
@@ -555,13 +553,9 @@ class smc_i2c_wire_timing_test_seq(SmcCsrSeq):
             rb_full = await self.csr_read(f"{name}_FIELDS_RB", addr, expected=lo_word | hi_word)
             lo_new = _i2c_field(name, lo, lo_val ^ FIELD_REWRITE_XOR)
             hi_new = _i2c_field(name, hi, hi_val ^ FIELD_REWRITE_XOR)
-            await self.csr_write_strobed(
-                f"{name}_LOW_REWRITE", addr, lo_new | hi_new, wstrb=LOW_HALF_LANES
-            )
+            await self.csr_write(f"{name}_LOW_REWRITE", addr, lo_new | hi_word)
             rb_low = await self.csr_read(f"{name}_LOW_REWRITE_RB", addr, expected=lo_new | hi_word)
-            await self.csr_write_strobed(
-                f"{name}_HIGH_REWRITE", addr, lo_word | hi_new, wstrb=HIGH_HALF_LANES
-            )
+            await self.csr_write(f"{name}_HIGH_REWRITE", addr, lo_new | hi_new)
             rb_high = await self.csr_read(f"{name}_HIGH_REWRITE_RB", addr, expected=lo_new | hi_new)
             self._field_lines.append(
                 f"{name} {lo}=0x{lo_val:x}->0x{lo_val ^ FIELD_REWRITE_XOR:x} "
@@ -860,8 +854,8 @@ class smc_i2c_wire_timing_test_seq(SmcCsrSeq):
             "reset-value leg on a two-state bench, nothing compared: TIMING0-4 read "
             + ",".join(f"0x{w:08x}" for w in self._reset_words)
             + " before any write; each field read back the distinct value written at its width "
-            "and a halfword-strobed rewrite of each low field then each high field left its "
-            "neighbour unchanged: " + "; ".join(self._field_lines),
+            "and a new value in the low field, then in the high field, read back beside the "
+            "value its neighbour kept: " + "; ".join(self._field_lines),
         )
 
         thigh_note = self._compare(

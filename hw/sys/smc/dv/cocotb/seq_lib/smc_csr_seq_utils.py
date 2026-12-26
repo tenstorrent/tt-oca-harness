@@ -35,6 +35,9 @@ TOP_BYTE_LANE = 0b1000
 PAIR_LO_WORD = 0x0123_4567
 PAIR_HI_WORD = 0x89AB_CDEF
 
+# AXI response codes, for the log of a response that no document gives.
+RESP_NAME = {0: "OKAY", 1: "EXOKAY", 2: "SLVERR", 3: "DECERR"}
+
 
 class SmcCsrSeq(smc_base_test_seq):
     """Base sequence with compact SEP_IN AXI CSR helpers."""
@@ -99,6 +102,27 @@ class SmcCsrSeq(smc_base_test_seq):
         await self.start_item(item)
         await self.finish_item(item)
         self.accesses += 1
+
+    async def csr_write_observed(
+        self, name: str, addr: int, data: int, length: int = 4, wstrb: int | None = None
+    ) -> int:
+        """Write where no document gives the response, and return the response code.
+
+        Nothing is compared: the caller logs the code. With `wstrb` the write
+        carries `data` on every lane, as `csr_write_strobed` does.
+        """
+        item = SmcSysAxiItem(f"wr_{name}")
+        item.op = SmcSysAxiOp.WRITE
+        item.addr = addr
+        item.length = length
+        item.wdata = data
+        item.wstrb = wstrb
+        item.allow_error = True
+        await self.start_item(item)
+        await self.finish_item(item)
+        self.accesses += 1
+        assert item.resp_code is not None, f"{name} @ 0x{addr:08x}: no response code resolved"
+        return item.resp_code
 
     async def rw_coresident(
         self,

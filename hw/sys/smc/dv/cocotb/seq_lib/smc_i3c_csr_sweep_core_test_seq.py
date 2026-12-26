@@ -11,12 +11,17 @@ The table holds every register of the four RDL files except the PIO queue ports 
 RESET_CONTROL. A field is hardware-updated when its hw access can write it, or it carries
 hwclr or hwset; such fields are read and printed, never asserted. Action fields stay at reset
 in the read-write step. Fields that read with hw access na or r are asserted against the RDL
-reset in every instance.
+reset in every instance. The I3C core is vendored and no document gives its response to a write
+at a read-only field, so the responses of the read-only step are printed, not asserted; a write
+the core refused passes that step too.
 
 The byte-lane steps use the register pair R_lo (offset 8k) and R_hi (offset 8k+4) of
 instance 0 whose fields are all hardware-stable and whose read-write scope masks reach every
 byte lane, taking the pair with the most in-scope bits. Their references are the read-write
 step's own readbacks; the bus is 64 bits wide with one write strobe per byte (fabric.adoc).
+A 4-byte write at R_hi has to leave R_lo as it was. The 8-byte beat with the lower half's strobes
+off is printed, not asserted: no document says what the I3C core does with a word whose strobes
+are clear.
 """
 
 from __future__ import annotations
@@ -378,11 +383,15 @@ class smc_i3c_csr_sweep_core_test_seq(SmcCsrSeq):
     async def _sweep_ro(self) -> str:
         targets = [r for r in self.order if r.mask_of(lambda f: f.sw == "r")]
         asserted = measured = 0
+        resps: Counter[int] = Counter()
         diffs: list[str] = []
         for n in self.inst_order:
             for reg in targets:
                 ro_mask = reg.mask_of(lambda f: f.sw == "r")
-                await self._wr("RO_FLIP", n, reg, reg.reset_word ^ ro_mask)
+                resp = await self.csr_write_observed(
+                    f"RO_FLIP_{reg.name}_I{n}", self._addr(n, reg), reg.reset_word ^ ro_mask
+                )
+                resps[resp] += 1
                 word = await self._rd(n, reg)
                 for f in reg.fields:
                     got = (word & f.mask) >> f.lsb
@@ -405,7 +414,8 @@ class smc_i3c_csr_sweep_core_test_seq(SmcCsrSeq):
             f"{self.instances} instances x {len(targets)} registers with sw=r bits written "
             f"reset XOR sw=r mask; {asserted} field reads with hw na/r equal their reset; "
             f"{measured} hardware-updated field reads measured, {len(diffs)} differ "
-            f"(reg.field=read/reset): {' '.join(diffs) or 'none'}; {per_block}"
+            f"(reg.field=read/reset): {' '.join(diffs) or 'none'}; write responses, not asserted: "
+            f"{', '.join(f'resp {r} x{c}' for r, c in sorted(resps.items()))}; {per_block}"
         )
 
     # S4
@@ -666,14 +676,26 @@ class smc_i3c_csr_sweep_core_test_seq(SmcCsrSeq):
             f"{lo.name}: deasserted-lane data 0x{blocked_lo:08x} equals its value "
             f"0x{before_lo:08x}; a lane leak cannot be seen"
         )
-        data = written_hi << 32 | blocked_lo
-        await self._wr64("UPPER_LANE", lo, data, _UPPER_STROBE)
-        got_lo = await self._rd(0, lo)
-        observed_hi = await self._rd(0, hi)
-        assert got_lo == before_lo, (
-            f"UPPER_LANE: {lo.name} reads 0x{got_lo:08x} after 64-bit data 0x{data:016x} "
-            f"wstrb 0x{_UPPER_STROBE:02x} (its lanes deasserted); before 0x{before_lo:08x}"
+        before_hi = await self._rd(0, hi)
+        ref_hi = self.rw_reads[(hi.name, "PAT")]
+        assert ref_hi != before_hi, (
+            f"{hi.name}: reference 0x{ref_hi:08x} equals its value; the write cannot be told "
+            f"from no write"
         )
+        await self._wr("UPPER_WORD", 0, hi, written_hi)
+        got_lo = await self._rd(0, lo)
+        got_hi = await self._rd(0, hi)
+        assert got_lo == before_lo and got_hi == ref_hi, (
+            f"UPPER_WORD: after a 4-byte write of 0x{written_hi:08x} at {hi.name} it reads "
+            f"0x{got_hi:08x}, want 0x{ref_hi:08x}, and {lo.name} reads 0x{got_lo:08x}, want "
+            f"0x{before_lo:08x}"
+        )
+        data = written_hi << 32 | blocked_lo
+        resp = await self.csr_write_observed(
+            "UPPER_LANE", self._addr(0, lo), data, length=8, wstrb=_UPPER_STROBE
+        )
+        observed_lo = await self._rd(0, lo)
+        observed_hi = await self._rd(0, hi)
         restored = []
         for reg in (lo, hi):
             await self._wr("LANE_RESTORE", 0, reg, reg.reset_word)
@@ -683,11 +705,11 @@ class smc_i3c_csr_sweep_core_test_seq(SmcCsrSeq):
             )
             restored.append(f"{reg.name}=0x{back:08x}")
         return (
-            f"wstrb=0x{_UPPER_STROBE:02X} BRESP OKAY, R_lo unchanged=0x{got_lo:08x}, "
-            f"R_hi observed=0x{observed_hi:08x} (written 0x{written_hi:08x}), restore at reset "
-            f"{' '.join(restored)}; R_hi not compared (measured, LINKED-ISSUE: what an "
-            f"upper-lane-only 64-bit write leaves in the upper register); "
-            f"data=0x{data:016x}"
+            f"4-byte write of 0x{written_hi:08x} at R_hi reads back 0x{got_hi:08x}, R_lo "
+            f"unchanged=0x{got_lo:08x}, restore at reset {' '.join(restored)}; not compared "
+            f"(LINKED-ISSUE: what an upper-lane-only 64-bit write leaves in the pair): 8-byte "
+            f"data=0x{data:016x} wstrb=0x{_UPPER_STROBE:02X} resp={resp} "
+            f"R_lo=0x{observed_lo:08x} R_hi=0x{observed_hi:08x}"
         )
 
     def _fence(self) -> None:
