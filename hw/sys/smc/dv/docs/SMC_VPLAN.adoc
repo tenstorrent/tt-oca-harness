@@ -7927,18 +7927,19 @@ zero-length launch each reuse, both among the transfers with `NUM_REPETITIONS` 2
 the `ENABLED_ND`-clear launch has rows it must not copy and the zero-length retirement count
 differs from one; every drawn point has a stated outcome. Filters, each asserted in the
 sequence: `ENABLED_ND` is set, `DECOUPLE_RW` is clear (it can deadlock), every stride is at least
-the row width so no row overlaps another, source and destination spans (with a 16-byte guard
-either side) do not overlap, and every address is below 2^40, far below 2^56; the 80 transfers are
-kept only when one with `SRC_REDUCE_LEN` set has a source row crossing its 2^(`SRC_MAX_LLEN`+3)-byte
-block and one with `DST_REDUCE_LEN` set has a destination row crossing its
-2^(`DST_MAX_LLEN`+3)-byte block (rows the reduced bound splits where the 2 KiB bound alone would
-not), redrawn on the same stream up to 64 times. No source pattern byte equals the 0xEE sentinel
-(a byte that would is written as 0xEF), so a copied byte always differs from an uncopied one. Each
+the row width so no row overlaps another, source and destination spans (each with the place of one
+more row and a 16-byte guard after it) lie apart inside the slot, and every address is below 2^40,
+far below 2^56; the 80 transfers are kept only when one with `SRC_REDUCE_LEN` set has a source row
+crossing its 2^(`SRC_MAX_LLEN`+3)-byte block and one with `DST_REDUCE_LEN` set has a destination row
+crossing its 2^(`DST_MAX_LLEN`+3)-byte block (rows the reduced bound splits where the 2 KiB bound
+alone would not), redrawn on the same stream up to 64 times. The source pattern takes the 255 values
+other than the 0xEE sentinel, so a copied byte always differs from an uncopied one, and at one byte
+position the rows of a transfer, and the same row of two transfers, hold different values. Each
 transfer has its own 128 KiB slot of the responder window, the source at the slot base plus its
 offset and the destination 64 KiB above. `CHK-DXM-BYTE-EXACT` and `CHK-DXM-DONE-ID` grade the
-geometry and the offsets, `CHK-DXM-BURST-BOUND` the `CONFIG` bits, and the PASS line of each
-carries the drawn cells; 3 seeds per regression (`reseed = 3`), which differ in the order, the
-values inside the classes and the pairing with the `CONFIG` bits.
+geometry and the offsets, `CHK-DXM-BURST-BOUND` the `CONFIG` bits, and the PASS line of each carries
+the drawn cells; 3 seeds per regression (`reseed = 3`), which differ in the order, the values inside
+the classes and the pairing with the `CONFIG` bits.
 
 *Objective*: Seeded DMA copy geometry, with a drawn row width, row count, strides, unaligned starts
 and burst-shaping `CONFIG`, copies the bytes exactly and retires the transfer ID, while a transfer
@@ -7960,8 +7961,10 @@ with `ENABLED_ND` clear copies only its first row and retires its ID once.
   ignored and a read burst is at most 256 beats and does not cross a 2 KiB-aligned boundary, each
   half stated by its own field description; the write bursts follow `DST_REDUCE_LEN` and
   `DST_MAX_LLEN` alike (`dma_ctrl.rdl`, `SRC_REDUCE_LEN` and `DST_REDUCE_LEN` for the reduce-clear
-  bound, `SRC_MAX_LLEN` and `DST_MAX_LLEN` for the reduce-set length and boundary). A burst is
-  attributed to a transfer by its address lying in that transfer's source or destination span.
+  bound, `SRC_MAX_LLEN` and `DST_MAX_LLEN` for the reduce-set length and boundary). One transfer
+  runs at a time, and every AR and AW burst sampled during it, or during one of the two special
+  launches, lies in its source or destination span widened to whole 64-bit words (`dma.adoc`,
+  Linear and Two-Dimensional Copies: every beat is 8 bytes wide and 8-byte aligned).
 * Completion: one `NEXT_ID_0` read launches a transfer and returns its ID, `DONE_0` counts
   retirements, and frontend readiness or a zero `STATUS_0` does not mean completion, so the
   leaf polls `DONE_0` and prints `STATUS_0` (`dma.adoc`, Submission and Completion); consecutive IDs
@@ -7995,13 +7998,15 @@ with `ENABLED_ND` clear copies only its first row and retires its ID once.
 . Wait for `tb_fuse_sense_done` within 200000 `clk_smc_i` rises; program the inbound and outbound
 filter windows pass-all; start the AR and AW handshake sampler; read `DONE_0` as the baseline and
 print it; draw the 80 transfers and print `RAND-SEED` with every drawn cell.
-. Per transfer, seed the source rows with a pattern, fill the destination span and a 16-byte guard
-either side with the sentinel, program `CONFIG`, the addresses, `LENGTH`, the strides and
+. Per transfer, seed the source rows and the place of one more row with a pattern, fill the
+destination span, the place of one more row and a 16-byte guard either side with the sentinel,
+program `CONFIG`, the addresses, `LENGTH`, the strides and
 `NUM_REPETITIONS`, read `NEXT_ID_0` once to launch, poll `DONE_0` to the returned ID within the
 bound and print `STATUS_0`; right after each retirement require the returned ID to be `DONE_0`
 before the launch plus one (zero skipped), `DONE_0` equal to it, `tb_dma_busy` low one rise later,
-the destination span equal to the golden image byte for byte, the sentinel intact elsewhere and the
-source rows unchanged.
+the destination span equal to the golden image byte for byte, the sentinel intact elsewhere, the
+place of one more row included, the source rows unchanged, and every sampled burst inside the
+spans of the transfer.
 . After the last retirement read every destination span and source row again and require the
 golden images; require each sampled AR and AW burst of each transfer inside the bound its `CONFIG`
 bits set, and at least one AR and one AW burst per transfer; print `CHK-DXM-BYTE-EXACT`,
@@ -8030,7 +8035,8 @@ compares; the `NEXT_ID_0` value,
 `STATUS_0` and the response code of the launch read are printed, not compared, as the place that
 error response may appear.
 . Require 82 launches; print `CHK-TIMEOUT-PATHS`, then run the fence that prints `CHK-NONVAC`,
-which requires a launched copy in each of the 80 geometry cells and a binding reduce-set transfer with observed bursts on each side.
+which requires a copy that passed both compares in each of the 80 geometry cells, and a binding
+reduce-set transfer with observed bursts on each side.
 
 *Checkers*:
 
@@ -8039,7 +8045,8 @@ which requires a launched copy in each of the 80 geometry cells and a binding re
 |Checker |Description
 |`CHK-DXM-BYTE-EXACT` |For each of the 80 transfers the destination span equals the golden image
 byte for byte right after its retirement and again after the last one, with the sentinel intact
-between and around the rows and the source unchanged; the PASS line carries the drawn cells.
+between and around the rows and at the place of the row after the last, and the source unchanged;
+the PASS line carries the drawn cells.
 |`CHK-DXM-DONE-ID` |After each of the 80 launches the ID its single `NEXT_ID_0` read returned is
 `DONE_0` before the launch plus one (zero skipped) and `DONE_0` equals that ID within the poll
 bound (`dma_ctrl.rdl`, `NEXT_ID` and `DONE`, the cumulative counts, the RDL reading the compare
@@ -8048,7 +8055,8 @@ takes as `CHK-DMA-2D-SINGLE-ID` of entry 348 does; the start at 2 and the wrap f
 |`CHK-DXM-BURST-BOUND` |Every sampled AR and AW burst of a transfer issued with its reduce bit set
 has at most 2^`*_MAX_LLEN` beats and stays inside the 2^(`*_MAX_LLEN`+3)-byte boundary, and every
 burst issued with it clear is at most 256 beats and stays inside a 2 KiB-aligned block, with at
-least one AR and one AW burst per transfer; the line lists the binding transfers, a reduce-set
+least one AR and one AW burst per transfer and no burst outside the spans of the transfer that
+runs; the line lists the binding transfers, a reduce-set
 transfer with a row crossing a 2^(`*_MAX_LLEN`+3)-byte block boundary that is not a 2 KiB boundary,
 per side (`dma_ctrl.rdl`, `SRC_REDUCE_LEN`, `DST_REDUCE_LEN`, `SRC_MAX_LLEN`, `DST_MAX_LLEN`).
 |`CHK-DXM-ND-CLEAR` |With `ENABLED_ND` clear on a drawn copy of two or more rows the launch returns
@@ -8069,14 +8077,15 @@ poll and the drawn cells (`dma.adoc`, Retirement Counting: the backend answers e
 with an error response marked as the command's last, so the command retires once per repetition;
 `dma_ctrl.rdl`, `DONE`).
 |`CHK-NONVAC` |The step stamps S1 to S6 are in increasing time order, the 6 checker lines above
-were printed in step order each after its own step, and 82 launches were issued: a copy in each of
-the 80 geometry cells, computed from the values programmed for the launch, each of the 8
-combinations of `SRC_REDUCE_LEN`, `DST_REDUCE_LEN` and `DECOUPLE_AW`, and at least one binding reduce-set transfer per side with its bursts observed (an AR
-burst of a transfer whose source row crosses a 2^(`SRC_MAX_LLEN`+3)-byte block boundary that is not
-a 2 KiB boundary with `SRC_REDUCE_LEN` set, and an AW burst of one whose destination row crosses
-such a 2^(`DST_MAX_LLEN`+3)-byte block boundary with `DST_REDUCE_LEN` set), so
-`CHK-DXM-BURST-BOUND` grades a reduced bound that a filter ignoring the reduce bit would break; a
-control-flow invariant, not a DUT compare.
+were printed in step order each after its own step, 82 launches were issued, and copies that passed
+both byte compares fill each of the 80 geometry cells, computed from the values programmed for the
+launch, and each of the 8 combinations of `SRC_REDUCE_LEN`, `DST_REDUCE_LEN` and `DECOUPLE_AW`. At
+least one binding reduce-set transfer per side had its bursts observed (an AR burst of a transfer
+whose source row crosses a 2^(`SRC_MAX_LLEN`+3)-byte block boundary that is not a 2 KiB boundary
+with `SRC_REDUCE_LEN` set, and an AW burst of one whose destination row crosses such a
+2^(`DST_MAX_LLEN`+3)-byte block boundary with `DST_REDUCE_LEN` set), so `CHK-DXM-BURST-BOUND`
+grades a reduced bound that a filter ignoring the reduce bit would break; a control-flow
+invariant, not a DUT compare.
 |`CHK-TIMEOUT-PATHS` |Reports every bounded wait with its bound (the fuse-sense wait of 200000
 `clk_smc_i` rises, the 50 us driver guard per register access and the `DONE_0` poll bound of 3000
 reads 50 `clk_smc_i` cycles apart per launch, the zero-length launch's settle poll included); it
