@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+<!-- SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1168" height="752" viewBox="0 0 1168 752" role="img" aria-labelledby="title desc">
+<title id="title">How long the state of attestation lives</title>
+<desc id="desc">Three nested boxes. The outer box is a power cycle, from the release of a power-on reset to the next power-on reset. It holds the zero rule for DEVICE_UID. Inside it is a cold-reset cycle, from the release of a cold reset to the next cold reset. It holds the PCR values and the DICE register, the current secret of the attestation key chain, the cold read lock of DEVICE_UID, the attestation-off bit, the promotion sample, the ownership bits of the five crypto engines and the device-state restart flag. Inside it is the time between two KM restarts. It holds the slot controls of the attestation key vault, the state of the SHA-2 engine, the warm read lock of DEVICE_UID, loaded KM firmware and what the KM ROM holds in the KM SRAM. A KM wipe also erases the current secret, the slot controls and the state of the SHA-2 engine. A SEP CPU reset ends none of the three and sets the attestation-off bit</desc>
+<defs>
+<style>
+text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
+.b { font-size: 17px; font-weight: bold; fill: #103525; }
+.bs { font-size: 15px; font-weight: bold; fill: #103525; }
+.s { font-size: 13px; fill: #484848; }
+.t { font-size: 12px; font-weight: bold; fill: #5a4310; }
+.c1 { fill: #ffffff; stroke: #103525; stroke-width: 2; }
+.c2 { fill: #f3f5f3; stroke: #103525; stroke-width: 1.5; }
+.c3 { fill: #e4e9e4; stroke: #103525; stroke-width: 1.5; }
+.item { fill: #ffffff; stroke: #5b6670; stroke-width: 1.2; }
+.wipe { fill: #fff3d6; stroke: #937027; stroke-width: 1.2; }
+</style>
+</defs>
+<rect width="1168" height="752" fill="#ffffff"/>
+<rect class="c1" x="16" y="14" width="1136" height="666" rx="10"/>
+<text class="b" x="32" y="40">Power cycle</text>
+<text class="s" x="32" y="59">from the release of a power-on reset to the next power-on reset</text>
+<rect class="item" x="32" y="70" width="544" height="46" rx="5"/>
+<text class="bs" x="44" y="90">Zero rule for DEVICE_UID</text>
+<text class="s" x="44" y="107">from the first time that debug access is open</text>
+<rect class="c2" x="32" y="132" width="1104" height="532" rx="8"/>
+<text class="b" x="48" y="158">Cold-reset cycle</text>
+<text class="s" x="48" y="177">from the release of a cold reset to the next cold reset; a power-on reset includes a cold reset</text>
+<rect class="item" x="48" y="188" width="528" height="46" rx="5"/>
+<text class="bs" x="60" y="208">PCR values and the DICE register</text>
+<text class="s" x="60" y="225">in the PCR vault</text>
+<rect class="item" x="592" y="188" width="528" height="46" rx="5"/>
+<text class="bs" x="604" y="208">Current secret of the attestation key chain</text>
+<text class="s" x="604" y="225">key data of the attestation key vault</text>
+<rect class="wipe" x="1036" y="194" width="76" height="20" rx="4"/>
+<text class="t" x="1074" y="208" text-anchor="middle">KM wipe</text>
+<rect class="item" x="48" y="244" width="528" height="46" rx="5"/>
+<text class="bs" x="60" y="264">Cold read lock of DEVICE_UID</text>
+<text class="s" x="60" y="281">from the moment the KM ROM sets it</text>
+<rect class="item" x="592" y="244" width="528" height="46" rx="5"/>
+<text class="bs" x="604" y="264">Attestation-off bit</text>
+<text class="s" x="604" y="281">from the moment it is set</text>
+<rect class="item" x="48" y="300" width="528" height="46" rx="5"/>
+<text class="bs" x="60" y="320">Promotion sample</text>
+<text class="s" x="60" y="337">taken after the release of the cold reset</text>
+<rect class="item" x="592" y="300" width="528" height="46" rx="5"/>
+<text class="bs" x="604" y="320">Ownership bits of the five crypto engines</text>
+<text class="s" x="604" y="337">the SEP owns every engine after a cold reset</text>
+<rect class="item" x="48" y="356" width="528" height="46" rx="5"/>
+<text class="bs" x="60" y="376">Device-state restart flag</text>
+<text class="s" x="60" y="393">from a change of the device state until the KM CPU clears it</text>
+<rect class="c3" x="48" y="418" width="1072" height="230" rx="8"/>
+<text class="b" x="64" y="444">Between two KM restarts</text>
+<text class="s" x="64" y="463">from a start of the KM ROM to the next KM restart or cold reset</text>
+<rect class="item" x="64" y="474" width="512" height="46" rx="5"/>
+<text class="bs" x="76" y="494">Slot controls of the attestation key vault</text>
+<text class="s" x="76" y="511">cleared as in the KPV</text>
+<rect class="wipe" x="492" y="480" width="76" height="20" rx="4"/>
+<text class="t" x="530" y="494" text-anchor="middle">KM wipe</text>
+<rect class="item" x="592" y="474" width="512" height="46" rx="5"/>
+<text class="bs" x="604" y="494">State of the SHA-2 engine</text>
+<text class="s" x="604" y="511">a hash in progress is lost</text>
+<rect class="wipe" x="1020" y="480" width="76" height="20" rx="4"/>
+<text class="t" x="1058" y="494" text-anchor="middle">KM wipe</text>
+<rect class="item" x="64" y="530" width="512" height="46" rx="5"/>
+<text class="bs" x="76" y="550">Warm read lock of DEVICE_UID</text>
+<text class="s" x="76" y="567">from the moment the KM CPU sets it</text>
+<rect class="item" x="592" y="530" width="512" height="46" rx="5"/>
+<text class="bs" x="604" y="550">Loaded KM firmware</text>
+<text class="s" x="604" y="567">a KM restart returns the Key Manager to ROM mode</text>
+<rect class="item" x="64" y="586" width="512" height="46" rx="5"/>
+<text class="bs" x="76" y="606">What the KM ROM holds in the KM SRAM</text>
+<text class="s" x="76" y="623">certificates that wait, and the public keys of the identity key</text>
+<rect class="wipe" x="16" y="696" width="76" height="20" rx="4"/>
+<text class="t" x="54" y="710" text-anchor="middle">KM wipe</text>
+<text class="s" x="104" y="711">A KM wipe also erases this state. A KM wipe is not a reset and ends none of the three.</text>
+<text class="s" x="16" y="738">A SEP CPU reset ends none of the three. It changes no state of the Key Manager, and hardware sets the attestation-off bit.</text>
+</svg>

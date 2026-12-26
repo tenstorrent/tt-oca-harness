@@ -1,0 +1,70 @@
+' SPDX-License-Identifier: CC-BY-4.0
+' SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+'
+' Source of km-attestation-flow-second-change.svg.
+' Rendered with PlantUML 1.2026.2 (plantuml -tsvg). After rendering, the SVG gets the font
+' family "Arial, sans-serif" and the two SPDX comments, and loses its textLength and
+' lengthAdjust attributes, so that it renders in the PDF like the other figures.
+@startuml
+skinparam defaultFontName Liberation Sans
+skinparam defaultFontSize 13
+skinparam shadowing false
+skinparam sequenceMessageAlign left
+skinparam maxMessageSize 185
+skinparam ParticipantPadding 2
+skinparam BoxPadding 2
+skinparam sequence {
+  ParticipantBackgroundColor #ffffff
+  ParticipantBorderColor #555555
+  LifeLineBorderColor #888888
+  ArrowColor #333333
+  GroupBorderColor #888888
+  GroupBackgroundColor #fdf6e3
+  GroupBodyBackgroundColor transparent
+  DividerBackgroundColor #e6f0f8
+  DividerBorderColor #888888
+  BoxBorderColor #aaaaaa
+  ReferenceBackgroundColor #ffffff
+  ReferenceBorderColor #888888
+}
+skinparam NoteBackgroundColor #f0f8e6
+skinparam NoteBorderColor #888888
+hide footbox
+autonumber "<b>0"
+box "SEP CPU" #f2f2f2
+participant "SEP software" as SW
+end box
+box "SEP hardware" #e6e6e6
+participant "Life-cycle\ncontroller" as LCC
+participant "SEP reset\ncontroller" as RST
+end box
+box "Key Manager" #ffffff
+participant "Key Manager\nhardware" as KMHW
+participant "KM ROM" as ROM
+end box
+== Case A: the second change arrives while the KM restarts for the first ==
+SW -> LCC : write DEMOTE_1
+KMHW -> RST : start a KM restart
+RST -> KMHW : assert the KM warm reset
+SW -> LCC : write DEMOTE_2
+RST -> KMHW : release the KM warm reset
+KMHW -> RST : start a KM restart,\nonce more
+RST -> KMHW : KM restart
+ROM -> ROM : one device-state step\nfor both changes
+== Case B: it arrives after the KM ROM has finished its step ==
+SW -> LCC : write DEMOTE_1
+RST -> KMHW : KM restart
+ROM -> ROM : device-state step\nfor the first change
+SW -> ROM : fetch requests
+ROM --> SW : the certificate of this step
+SW -> LCC : write DEMOTE_2
+RST -> KMHW : KM restart
+ROM -> ROM : device-state step\nfor the second change
+== Case C: it arrives while the KM ROM is in the middle of its step ==
+SW -> LCC : write DEMOTE_1
+RST -> KMHW : KM restart
+ROM -> ROM : device-state step for\nthe first change, not finished
+SW -> LCC : write DEMOTE_2
+RST -> KMHW : KM restart, at once
+ROM -> ROM : continue from the secret\nin the attestation key vault
+@enduml

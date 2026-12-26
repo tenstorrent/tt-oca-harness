@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+<!-- SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1168" height="368" viewBox="0 0 1168 368" role="img" aria-labelledby="title desc">
+<title id="title">The attestation-off bit</title>
+<desc id="desc">The attestation-off bit, with who reaches it and what each event does. The attestation-off bit is in the SEP, and the attestation-off input of the Key Manager carries its value. While it is set, the attestation key vault is closed and DEVICE_UID reads zero. The KM ROM and loaded KM firmware, on the KM CPU, read the input and cannot change it. SEP software reads the bit and sets it and cannot clear it. A debug path cannot clear the bit. A SEP CPU reset sets the bit in hardware. A cold reset clears the bit. A KM restart and a KM wipe do not change it. An input value that is not valid counts as set.</desc>
+<defs>
+<marker id="ae" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L10,4.5 L0,9 Z" fill="#103525"/></marker>
+<marker id="as" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="3" refY="4.5" orient="auto"><path d="M10,0 L0,4.5 L10,9 Z" fill="#103525"/></marker>
+<marker id="ge" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="7" refX="5" refY="3.5" orient="auto"><path d="M0,0 L8,3.5 L0,7 Z" fill="#5b6670"/></marker>
+<style>
+text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
+.b { font-size: 17px; font-weight: bold; fill: #103525; }
+.bs { font-size: 15px; font-weight: bold; fill: #103525; }
+.s { font-size: 13px; fill: #484848; }
+.h { font-size: 13px; font-weight: bold; fill: #5b6670; }
+.core { fill: #ffffff; stroke: #937027; stroke-width: 2; }
+.external { fill: #f2f2f2; stroke: #77736b; stroke-width: 1.5; }
+.new { fill: #e8f0e8; stroke: #336633; stroke-width: 2; }
+.inner { fill: #ffffff; stroke: #336633; stroke-width: 1.5; }
+.ev { fill: #ffffff; stroke: #5b6670; stroke-width: 1.5; }
+.axi { fill: none; stroke: #103525; stroke-width: 2.5; marker-start: url(#as); marker-end: url(#ae); }
+.rd { fill: none; stroke: #103525; stroke-width: 2.5; marker-start: url(#as); }
+.no { fill: none; stroke: #103525; stroke-width: 2.5; }
+.sigo { fill: none; stroke: #5b6670; stroke-width: 1.5; marker-end: url(#ge); }
+.sign { fill: none; stroke: #5b6670; stroke-width: 1.5; stroke-dasharray: 6 4; marker-end: url(#ge); }
+</style>
+</defs>
+<rect width="1168" height="368" fill="#ffffff"/>
+<text class="h" x="16" y="34">Who reaches the bit and the input</text>
+<text class="h" x="862" y="34">What an event does</text>
+<rect class="new" x="476" y="52" width="250" height="234" rx="8"/>
+<text class="b" x="601" y="80" text-anchor="middle">Attestation-off bit</text>
+<rect class="inner" x="494" y="96" width="214" height="46" rx="5"/>
+<text class="bs" x="601" y="116" text-anchor="middle">Attestation-off bit</text>
+<text class="s" x="601" y="133" text-anchor="middle">in the SEP</text>
+<rect class="inner" x="494" y="152" width="214" height="46" rx="5"/>
+<text class="bs" x="601" y="172" text-anchor="middle">Attestation-off input</text>
+<text class="s" x="601" y="189" text-anchor="middle">of the Key Manager</text>
+<text class="s" x="601" y="218" text-anchor="middle">while set: vault closed,</text>
+<text class="s" x="601" y="235" text-anchor="middle">DEVICE_UID reads zero</text>
+<rect class="core" x="16" y="52" width="290" height="66" rx="6"/>
+<text class="bs" x="161" y="81" text-anchor="middle">KM ROM and loaded KM firmware</text>
+<text class="s" x="161" y="100" text-anchor="middle">on the KM CPU</text>
+<path class="rd" d="M311,74 L476,74"/>
+<text class="s" x="391" y="67" text-anchor="middle">read the input</text>
+<path class="no" d="M306,104 L462,104 M462,95 L462,113"/>
+<text class="s" x="391" y="97" text-anchor="middle">cannot change it</text>
+<rect class="external" x="16" y="136" width="290" height="66" rx="6"/>
+<text class="bs" x="161" y="165" text-anchor="middle">SEP software</text>
+<text class="s" x="161" y="184" text-anchor="middle">and every other SEP-side master</text>
+<path class="axi" d="M311,158 L471,158"/>
+<text class="s" x="391" y="151" text-anchor="middle">reads and sets the bit</text>
+<path class="no" d="M306,188 L462,188 M462,179 L462,197"/>
+<text class="s" x="391" y="181" text-anchor="middle">cannot clear the bit</text>
+<rect class="external" x="16" y="220" width="290" height="66" rx="6"/>
+<text class="bs" x="161" y="249" text-anchor="middle">Debug path</text>
+<text class="s" x="161" y="268" text-anchor="middle">of the SEP</text>
+<path class="no" d="M306,259 L462,259 M462,250 L462,268"/>
+<text class="s" x="391" y="252" text-anchor="middle">cannot clear the bit</text>
+<rect class="ev" x="862" y="52" width="290" height="51" rx="5"/>
+<text class="bs" x="1007" y="74" text-anchor="middle">SEP CPU reset</text>
+<text class="s" x="1007" y="92" text-anchor="middle">hardware sets the bit</text>
+<path class="sigo" d="M862,77 L732,77"/>
+<rect class="ev" x="862" y="113" width="290" height="51" rx="5"/>
+<text class="bs" x="1007" y="135" text-anchor="middle">Cold reset</text>
+<text class="s" x="1007" y="153" text-anchor="middle">clears the bit</text>
+<path class="sigo" d="M862,138 L732,138"/>
+<rect class="ev" x="862" y="174" width="290" height="51" rx="5"/>
+<text class="bs" x="1007" y="196" text-anchor="middle">KM restart, KM wipe</text>
+<text class="s" x="1007" y="214" text-anchor="middle">no change</text>
+<rect class="ev" x="862" y="235" width="290" height="51" rx="5"/>
+<text class="bs" x="1007" y="257" text-anchor="middle">Input value that is not valid</text>
+<text class="s" x="1007" y="275" text-anchor="middle">counts as set</text>
+<path class="sigo" d="M862,260 L732,260"/>
+<rect class="new" x="16" y="306" width="40" height="18" rx="4"/>
+<text class="s" x="64" y="320">New parts</text>
+<rect class="core" x="150" y="306" width="40" height="18" rx="4"/>
+<text class="s" x="198" y="320">Code on the KM CPU</text>
+<rect class="external" x="346" y="306" width="40" height="18" rx="4"/>
+<text class="s" x="394" y="320">Outside the Key Manager</text>
+<rect class="ev" x="570" y="306" width="40" height="18" rx="4"/>
+<text class="s" x="618" y="320">Event</text>
+<path class="axi" d="M20,345 L56,345"/>
+<text class="s" x="70" y="350">Access that hardware allows</text>
+<path class="no" d="M346,345 L374,345 M374,336 L374,354"/>
+<text class="s" x="394" y="350">Access that hardware refuses</text>
+<path class="sigo" d="M606,345 L642,345"/>
+<text class="s" x="656" y="350">The event changes the bit</text>
+</svg>

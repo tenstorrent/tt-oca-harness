@@ -1,0 +1,43 @@
+' SPDX-License-Identifier: CC-BY-4.0
+' SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+'
+' Source of km-attestation-sep-rom-km-step.svg.
+' Rendered with PlantUML 1.2026.2 (plantuml -tsvg). After rendering, the SVG gets the font
+' family "Arial, sans-serif" and the two SPDX comments, and loses its textLength and
+' lengthAdjust attributes, so that it renders in the PDF like the other figures.
+@startuml
+skinparam defaultFontName Liberation Sans
+skinparam defaultFontSize 13
+skinparam shadowing false
+skinparam ArrowColor #333333
+skinparam activity {
+  BackgroundColor #ffffff
+  BorderColor #555555
+  DiamondBackgroundColor #fdf6e3
+  DiamondBorderColor #888888
+  StartColor #555555
+  EndColor #555555
+}
+skinparam partition {
+  BackgroundColor #f7f7f7
+  BorderColor #aaaaaa
+}
+skinparam NoteBackgroundColor #f0f8e6
+skinparam LegendBackgroundColor #f0f8e6
+skinparam LegendBorderColor #888888
+skinparam NoteBorderColor #888888
+start
+if (Attestation-off\nbit set?) then (yes)
+  :Skip the step;
+else (no)
+  :Take the step. Wait for the
+  Key Manager, with a timeout;<<#dbe9f8>>
+  if (Success\nin time?) then (yes)
+  else (no)
+    :Report a status. Set
+    the attestation-off bit;<<#fde4e1>>
+  endif
+endif
+:Continue the boot;
+stop
+@enduml

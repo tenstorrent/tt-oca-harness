@@ -1,0 +1,200 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+<!-- SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1168" height="800" viewBox="0 0 1168 800" role="img" aria-labelledby="title desc">
+<title id="title">The SEP and the Key Manager</title>
+<desc id="desc">Block diagram of the SEP with the Key Manager as one box. Two new inputs of the SEP, the promotion strap and the power-on reset, go to the life-cycle controller. Blocks of the SEP on the left, from top to bottom: the SEP fuse controller, with the new DEVICE_UID field of 256 bits and the new zero gate for DEVICE_UID; the life-cycle controller, with DEMOTE_1 and DEMOTE_2 and with the new attestation-off bit, promotion sample and state, and debug-was-open flag; the SEP reset controller, with SW_RESET_N, the engine resets and the KM restart, which is now also started by the restart request; the watchdog; the wipe bit KM_WIPE_CTRL; and the SEP CPU, which runs the SEP boot ROM, then BL1, BL2, BL3 or the runtime. Between these blocks: LC_STATE goes from the SEP fuse controller to the life-cycle controller, the new zero request goes from the life-cycle controller to the SEP fuse controller, the watchdog reset goes from the watchdog to the SEP reset controller, and the SEP CPU reset goes from the SEP reset controller to the SEP CPU and, new, to the life-cycle controller, where it sets the attestation-off bit. In the middle is the Key Manager with its KM CPU, KM ROM, KM SRAM, KMCSR, mailbox and vaults. From the SEP fuse controller to the Key Manager go the fuse bundle of today and, new, DEVICE_UID or zero; the eFuse access path is a bus path between the two. From the life-cycle controller to the Key Manager go the demotion states and, new, attestation-off. From the Key Manager to the SEP reset controller go, new, the restart request and the engine owner of each of the five engines; from the SEP reset controller to the Key Manager goes the KM warm reset. From the wipe bit to the Key Manager goes the wipe request. The mailbox is a bus path between the SEP CPU and the Key Manager. On the right is the crypto interconnect with, for each of the five engines, the key-port isolation, the new front-door isolation, the new ownership switch and the host isolation, and beside it the crypto engines OTBN, Adams Bridge, HMAC, AES and KMAC with their key registers and their host registers and memories. The key ports go from the Key Manager through the key-port isolation to the key registers. The new front-door paths go from the Key Manager through the front-door isolation to the ownership switch. The SEP host path goes from the SEP CPU through the host isolation to the ownership switch, and one path goes from the ownership switch to the host registers and memories. The new owner signals go from the Key Manager to the ownership switch, and the key wipe goes from the Key Manager to the key registers.</desc>
+<defs>
+<marker id="ae" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L10,4.5 L0,9 Z" fill="#103525"/></marker>
+<marker id="as" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="3" refY="4.5" orient="auto"><path d="M10,0 L0,4.5 L10,9 Z" fill="#103525"/></marker>
+<marker id="ne" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L10,4.5 L0,9 Z" fill="#336633"/></marker>
+<marker id="ns" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="3" refY="4.5" orient="auto"><path d="M10,0 L0,4.5 L10,9 Z" fill="#336633"/></marker>
+<marker id="ge" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="7" refX="5" refY="3.5" orient="auto"><path d="M0,0 L8,3.5 L0,7 Z" fill="#5b6670"/></marker>
+<style>
+text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
+.b { font-size: 17px; font-weight: bold; fill: #103525; }
+.bs { font-size: 15px; font-weight: bold; fill: #103525; }
+.s { font-size: 13px; fill: #484848; }
+.smu { fill: #ffffff; stroke: #77736b; stroke-width: 1.5; }
+.fabric { fill: #fff0cc; stroke: #937027; stroke-width: 2; }
+.core { fill: #ffffff; stroke: #937027; stroke-width: 2; }
+.external { fill: #f2f2f2; stroke: #77736b; stroke-width: 1.5; }
+.new { fill: #e8f0e8; stroke: #336633; stroke-width: 2; }
+.axi { fill: none; stroke: #103525; stroke-width: 2.5; marker-start: url(#as); marker-end: url(#ae); }
+.axin { fill: none; stroke: #336633; stroke-width: 2.5; stroke-dasharray: 8 5; marker-start: url(#ns); marker-end: url(#ne); }
+.sigo { fill: none; stroke: #5b6670; stroke-width: 1.5; marker-end: url(#ge); }
+.sign { fill: none; stroke: #5b6670; stroke-width: 1.5; stroke-dasharray: 6 4; marker-end: url(#ge); }
+</style>
+</defs>
+<rect width="1168" height="800" fill="#ffffff"/>
+
+<!-- SEP area -->
+<rect class="smu" x="132" y="16" width="1026" height="700" rx="8"/>
+<text class="b" x="148" y="42">SEP</text>
+
+<!-- New inputs of the SEP -->
+<rect class="new" x="10" y="282" width="110" height="28" rx="5"/>
+<text class="s" x="65" y="300" text-anchor="middle">Promotion strap</text>
+<path class="sign" d="M120,296 L156,296"/>
+<rect class="new" x="10" y="314" width="110" height="28" rx="5"/>
+<text class="s" x="65" y="332" text-anchor="middle">Power-on reset</text>
+<path class="sign" d="M120,328 L156,328"/>
+
+<!-- SEP fuse controller -->
+<rect class="external" x="160" y="56" width="250" height="96" rx="6"/>
+<text class="bs" x="285" y="78" text-anchor="middle">SEP fuse controller</text>
+<rect class="new" x="172" y="88" width="226" height="24" rx="4"/>
+<text class="s" x="285" y="105" text-anchor="middle">DEVICE_UID field, 256 bits</text>
+<rect class="new" x="172" y="118" width="226" height="24" rx="4"/>
+<text class="s" x="285" y="135" text-anchor="middle">zero gate for DEVICE_UID</text>
+
+<!-- Between the SEP fuse controller and the life-cycle controller -->
+<path class="sigo" d="M190,152 L190,196"/>
+<text class="s" x="198" y="181">LC_STATE</text>
+<path class="sign" d="M384,200 L384,156"/>
+<text class="s" x="377" y="181" text-anchor="end">zero request</text>
+
+<!-- Life-cycle controller -->
+<rect class="external" x="160" y="200" width="250" height="150" rx="6"/>
+<text class="bs" x="285" y="222" text-anchor="middle">Life-cycle controller</text>
+<text class="s" x="285" y="242" text-anchor="middle">DEMOTE_1, DEMOTE_2</text>
+<rect class="new" x="172" y="252" width="226" height="24" rx="4"/>
+<text class="s" x="285" y="269" text-anchor="middle">attestation-off bit</text>
+<rect class="new" x="172" y="284" width="226" height="24" rx="4"/>
+<text class="s" x="285" y="301" text-anchor="middle">promotion sample and state</text>
+<rect class="new" x="172" y="316" width="226" height="24" rx="4"/>
+<text class="s" x="285" y="333" text-anchor="middle">debug-was-open flag</text>
+
+<!-- Between the SEP reset controller and the life-cycle controller -->
+<path class="sign" d="M190,396 L190,354"/>
+<text class="s" x="198" y="370">SEP CPU reset: sets the</text>
+<text class="s" x="198" y="386">attestation-off bit</text>
+
+<!-- SEP reset controller -->
+<rect class="external" x="160" y="396" width="250" height="120" rx="6"/>
+<text class="bs" x="285" y="418" text-anchor="middle">SEP reset controller</text>
+<text class="s" x="285" y="438" text-anchor="middle">SW_RESET_N,</text>
+<text class="s" x="285" y="454" text-anchor="middle">engine resets</text>
+<rect class="new" x="172" y="464" width="226" height="42" rx="4"/>
+<text class="s" x="285" y="481" text-anchor="middle">KM restart, also started</text>
+<text class="s" x="285" y="497" text-anchor="middle">by the restart request</text>
+
+<!-- Watchdog and wipe bit -->
+<rect class="external" x="160" y="540" width="100" height="46" rx="6"/>
+<text class="bs" x="210" y="568" text-anchor="middle">Watchdog</text>
+<rect class="external" x="290" y="540" width="120" height="46" rx="6"/>
+<text class="bs" x="350" y="560" text-anchor="middle">Wipe bit</text>
+<text class="s" x="350" y="577" text-anchor="middle">KM_WIPE_CTRL</text>
+<path class="sigo" d="M180,540 L180,520"/>
+<text class="s" x="188" y="534">watchdog reset</text>
+<path class="sigo" d="M275,516 L275,626"/>
+<text class="s" x="283" y="612">SEP CPU reset</text>
+
+<!-- SEP CPU -->
+<rect class="external" x="160" y="630" width="250" height="76" rx="6"/>
+<text class="bs" x="285" y="654" text-anchor="middle">SEP CPU</text>
+<text class="s" x="285" y="673" text-anchor="middle">runs the SEP boot ROM, then BL1,</text>
+<text class="s" x="285" y="689" text-anchor="middle">BL2, BL3 or the runtime</text>
+
+<!-- Key Manager -->
+<rect class="core" x="580" y="56" width="200" height="544" rx="8"/>
+<text class="b" x="680" y="286" text-anchor="middle">Key Manager</text>
+<text class="s" x="680" y="308" text-anchor="middle">KM CPU, KM ROM, KM SRAM,</text>
+<text class="s" x="680" y="324" text-anchor="middle">KMCSR, mailbox and vaults</text>
+
+<!-- SEP fuse controller and the Key Manager -->
+<path class="sigo" d="M410,74 L576,74"/>
+<text class="s" x="495" y="68" text-anchor="middle">fuse bundle of today</text>
+<path class="sign" d="M410,102 L576,102"/>
+<text class="s" x="495" y="96" text-anchor="middle">DEVICE_UID, or zero</text>
+<path class="axi" d="M414,134 L576,134"/>
+<text class="s" x="495" y="126" text-anchor="middle">eFuse access path</text>
+
+<!-- Life-cycle controller to the Key Manager -->
+<path class="sigo" d="M410,226 L576,226"/>
+<text class="s" x="495" y="220" text-anchor="middle">demotion states</text>
+<path class="sign" d="M410,264 L576,264"/>
+<text class="s" x="495" y="258" text-anchor="middle">attestation-off</text>
+
+<!-- SEP reset controller and the Key Manager -->
+<path class="sign" d="M580,416 L414,416"/>
+<text class="s" x="495" y="410" text-anchor="middle">restart request</text>
+<path class="sigo" d="M410,448 L576,448"/>
+<text class="s" x="495" y="442" text-anchor="middle">KM warm reset</text>
+<path class="sign" d="M580,480 L414,480"/>
+<text class="s" x="495" y="474" text-anchor="middle">engine owner ×5</text>
+
+<!-- Wipe bit to the Key Manager -->
+<path class="sigo" d="M410,563 L576,563"/>
+<text class="s" x="495" y="557" text-anchor="middle">wipe request</text>
+
+<!-- Crypto interconnect -->
+<rect class="fabric" x="880" y="92" width="130" height="378" rx="6"/>
+<text class="bs" x="945" y="112" text-anchor="middle">Crypto</text>
+<text class="bs" x="945" y="129" text-anchor="middle">interconnect</text>
+<rect class="core" x="890" y="140" width="110" height="46" rx="5"/>
+<text class="s" x="945" y="159" text-anchor="middle">Key-port</text>
+<text class="s" x="945" y="175" text-anchor="middle">isolation ×5</text>
+<rect class="new" x="890" y="214" width="110" height="46" rx="5"/>
+<text class="s" x="945" y="233" text-anchor="middle">Front-door</text>
+<text class="s" x="945" y="249" text-anchor="middle">isolation ×5</text>
+<rect class="new" x="890" y="296" width="110" height="56" rx="5"/>
+<text class="s" x="945" y="320" text-anchor="middle">Ownership</text>
+<text class="s" x="945" y="336" text-anchor="middle">switch ×5</text>
+<rect class="core" x="890" y="394" width="110" height="46" rx="5"/>
+<text class="s" x="945" y="413" text-anchor="middle">Host</text>
+<text class="s" x="945" y="429" text-anchor="middle">isolation ×5</text>
+<path class="axin" d="M945,264 L945,292"/>
+<path class="axi" d="M945,390 L945,356"/>
+
+<!-- Crypto engines -->
+<rect class="external" x="1046" y="92" width="106" height="378" rx="6"/>
+<rect class="core" x="1054" y="140" width="90" height="46" rx="5"/>
+<text class="s" x="1099" y="159" text-anchor="middle">Key</text>
+<text class="s" x="1099" y="175" text-anchor="middle">registers</text>
+<text class="bs" x="1099" y="216" text-anchor="middle">Crypto</text>
+<text class="bs" x="1099" y="233" text-anchor="middle">engines</text>
+<text class="s" x="1099" y="252" text-anchor="middle">OTBN, Adams</text>
+<text class="s" x="1099" y="268" text-anchor="middle">Bridge, HMAC,</text>
+<text class="s" x="1099" y="284" text-anchor="middle">AES, KMAC</text>
+<rect class="core" x="1054" y="296" width="90" height="62" rx="5"/>
+<text class="s" x="1099" y="316" text-anchor="middle">Host</text>
+<text class="s" x="1099" y="332" text-anchor="middle">registers,</text>
+<text class="s" x="1099" y="348" text-anchor="middle">memories</text>
+<path class="axi" d="M1004,163 L1050,163"/>
+<path class="axi" d="M1004,324 L1050,324"/>
+
+<!-- Mailbox and SEP host path -->
+<path class="axi" d="M414,650 L680,650 L680,604"/>
+<text class="s" x="540" y="642" text-anchor="middle">mailbox</text>
+<path class="axi" d="M414,684 L945,684 L945,444"/>
+<text class="s" x="800" y="676" text-anchor="middle">SEP host path</text>
+
+<!-- Key Manager to the crypto interconnect and the engines -->
+<path class="sigo" d="M780,72 L1099,72 L1099,136"/>
+<text class="s" x="832" y="66" text-anchor="middle">key wipe</text>
+<path class="axi" d="M784,163 L886,163"/>
+<text class="s" x="832" y="155" text-anchor="middle">key ports ×5</text>
+<path class="axin" d="M784,237 L886,237"/>
+<text class="s" x="832" y="229" text-anchor="middle">front door ×5</text>
+<path class="sign" d="M780,324 L886,324"/>
+<text class="s" x="832" y="318" text-anchor="middle">owner ×5</text>
+
+<!-- Legend -->
+<rect class="new" x="16" y="734" width="40" height="18" rx="4"/>
+<text class="s" x="64" y="748">New</text>
+<rect class="core" x="116" y="734" width="40" height="18" rx="4"/>
+<text class="s" x="164" y="748">Exists today</text>
+<rect class="fabric" x="280" y="734" width="40" height="18" rx="4"/>
+<text class="s" x="328" y="748">Interconnect</text>
+<rect class="external" x="444" y="734" width="40" height="18" rx="4"/>
+<text class="s" x="492" y="748">Block of the SEP outside the Key Manager</text>
+<path class="axi" d="M20,775 L56,775"/>
+<text class="s" x="70" y="780">Bus path today</text>
+<path class="axin" d="M205,775 L241,775"/>
+<text class="s" x="255" y="780">New bus path</text>
+<path class="sigo" d="M375,775 L411,775"/>
+<text class="s" x="425" y="780">Hardwired signal today</text>
+<path class="sign" d="M618,775 L654,775"/>
+<text class="s" x="668" y="780">New hardwired signal</text>
+</svg>

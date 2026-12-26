@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+<!-- SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1168" height="640" viewBox="0 0 1168 640" role="img" aria-labelledby="title desc">
+<title id="title">The key that is certified at manufacturing, in five designs</title>
+<desc id="desc">Five rows, one for each design, each with the device secret, the key that is certified at manufacturing and the key that this key certifies, and with the place where the measurement of the first mutable code enters. In the DICE layering architecture the measurement of layer 0 enters the DeviceID key, which the manufacturer certifies. In this chapter the measurement of BL1 and the device state enter the stage key of BL1, which the identity key certifies. In Caliptra the measurement of the FMC and the security state enter the FMC alias key, which the IDevID key certifies through the LDevID key. In the Open Profile for DICE the code, configuration, authority and mode enter the CDI key pair, which the UDS key pair certifies. In OpenTitan the inputs that the OpenTitan ROM sets for ROM_EXT enter the Creator Identity key, which the Silicon Creator endorses.</desc>
+<defs>
+<marker id="ae" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L10,4.5 L0,9 Z" fill="#103525"/></marker>
+<marker id="ge" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="7" refX="5" refY="3.5" orient="auto"><path d="M0,0 L8,3.5 L0,7 Z" fill="#5b6670"/></marker>
+<marker id="ce" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="7" refX="5" refY="3.5" orient="auto"><path d="M0,0 L8,3.5 L0,7 Z" fill="#42759b"/></marker>
+<style>
+text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
+.bs { font-size: 15px; font-weight: bold; fill: #103525; }
+.s { font-size: 13px; fill: #484848; }
+.fabric { fill: #fff0cc; stroke: #937027; stroke-width: 2; }
+.core { fill: #ffffff; stroke: #937027; stroke-width: 2; }
+.key { fill: #e8f3ff; stroke: #42759b; stroke-width: 2; }
+.ckey { fill: #e8f3ff; stroke: #103525; stroke-width: 3; }
+.band { fill: #f4f8f4; stroke: none; }
+.sep { fill: none; stroke: #c8c8c8; stroke-width: 1; }
+.der { fill: none; stroke: #103525; stroke-width: 2.5; marker-end: url(#ae); }
+.sigo { fill: none; stroke: #5b6670; stroke-width: 1.5; marker-end: url(#ge); }
+.cert { fill: none; stroke: #42759b; stroke-width: 1.8; stroke-dasharray: 7 5; marker-end: url(#ce); }
+</style>
+</defs>
+<rect width="1168" height="640" fill="#ffffff"/>
+
+<text class="bs" x="16" y="30">Design</text>
+<text class="bs" x="350" y="30" text-anchor="middle">Device secret</text>
+<text class="bs" x="670" y="30" text-anchor="middle">Key certified at manufacturing</text>
+<text class="bs" x="1010" y="30" text-anchor="middle">Key that this key certifies</text>
+<path class="sep" d="M16,44 H1152"/>
+
+<rect class="band" x="16" y="150" width="1136" height="104"/>
+<path class="sep" d="M16,148 H1152"/>
+<path class="sep" d="M16,254 H1152"/>
+<path class="sep" d="M16,358 H1152"/>
+<path class="sep" d="M16,462 H1152"/>
+<path class="sep" d="M16,566 H1152"/>
+
+<!-- Row 1: DICE layering architecture -->
+<text class="bs" x="16" y="104">DICE layering architecture</text>
+<text class="s" x="16" y="123">Version 1.0, Revision 0.19</text>
+<rect class="core" x="270" y="86" width="160" height="50" rx="6"/>
+<text class="bs" x="350" y="116" text-anchor="middle">UDS</text>
+<rect class="fabric" x="540" y="50" width="260" height="22" rx="11"/>
+<text class="s" x="670" y="66" text-anchor="middle">measurement of layer 0</text>
+<rect class="ckey" x="540" y="86" width="260" height="50" rx="6"/>
+<text class="bs" x="670" y="107" text-anchor="middle">DeviceID key</text>
+<text class="s" x="670" y="125" text-anchor="middle">certified by the manufacturer</text>
+<rect class="key" x="880" y="86" width="260" height="50" rx="6"/>
+<text class="bs" x="1010" y="107" text-anchor="middle">Key of layer 1</text>
+<text class="s" x="1010" y="125" text-anchor="middle">measurement of layer 1</text>
+<path class="der" d="M430,111 H540"/>
+<path class="sigo" d="M670,72 V86"/>
+<path class="cert" d="M800,111 H880"/>
+
+<!-- Row 2: this chapter -->
+<text class="bs" x="16" y="208">This chapter</text>
+<rect class="core" x="270" y="190" width="160" height="50" rx="6"/>
+<text class="bs" x="350" y="220" text-anchor="middle">DEVICE_UID</text>
+<rect class="ckey" x="540" y="190" width="260" height="50" rx="6"/>
+<text class="bs" x="670" y="211" text-anchor="middle">Identity key</text>
+<text class="s" x="670" y="229" text-anchor="middle">certified by the certificate authority</text>
+<rect class="fabric" x="880" y="154" width="260" height="22" rx="11"/>
+<text class="s" x="1010" y="170" text-anchor="middle">measurement of BL1, device state</text>
+<rect class="key" x="880" y="190" width="260" height="50" rx="6"/>
+<text class="bs" x="1010" y="220" text-anchor="middle">Stage key of BL1</text>
+<path class="der" d="M430,215 H540"/>
+<path class="sigo" d="M1010,176 V190"/>
+<path class="cert" d="M800,215 H880"/>
+
+<!-- Row 3: Caliptra -->
+<text class="bs" x="16" y="312">Caliptra</text>
+<text class="s" x="16" y="331">main specification, Revision 2.1</text>
+<rect class="core" x="270" y="294" width="160" height="50" rx="6"/>
+<text class="bs" x="350" y="324" text-anchor="middle">UDS</text>
+<rect class="ckey" x="540" y="294" width="260" height="50" rx="6"/>
+<text class="bs" x="670" y="315" text-anchor="middle">IDevID key</text>
+<text class="s" x="670" y="333" text-anchor="middle">certified by the vendor</text>
+<rect class="fabric" x="880" y="258" width="260" height="22" rx="11"/>
+<text class="s" x="1010" y="274" text-anchor="middle">measurement of the FMC, security state</text>
+<rect class="key" x="880" y="294" width="260" height="50" rx="6"/>
+<text class="bs" x="1010" y="315" text-anchor="middle">FMC alias key</text>
+<text class="s" x="1010" y="333" text-anchor="middle">through the LDevID key</text>
+<path class="der" d="M430,319 H540"/>
+<path class="sigo" d="M1010,280 V294"/>
+<path class="cert" d="M800,319 H880"/>
+
+<!-- Row 4: Open Profile for DICE -->
+<text class="bs" x="16" y="416">Open Profile for DICE</text>
+<text class="s" x="16" y="435">v2.6</text>
+<rect class="core" x="270" y="398" width="160" height="50" rx="6"/>
+<text class="bs" x="350" y="428" text-anchor="middle">UDS</text>
+<rect class="ckey" x="540" y="398" width="260" height="50" rx="6"/>
+<text class="bs" x="670" y="419" text-anchor="middle">UDS key pair</text>
+<text class="s" x="670" y="437" text-anchor="middle">certified by an external authority</text>
+<rect class="fabric" x="880" y="362" width="260" height="22" rx="11"/>
+<text class="s" x="1010" y="378" text-anchor="middle">code, configuration, authority, mode</text>
+<rect class="key" x="880" y="398" width="260" height="50" rx="6"/>
+<text class="bs" x="1010" y="428" text-anchor="middle">CDI key pair</text>
+<path class="der" d="M430,423 H540"/>
+<path class="sigo" d="M1010,384 V398"/>
+<path class="cert" d="M800,423 H880"/>
+
+<!-- Row 5: OpenTitan -->
+<text class="bs" x="16" y="520">OpenTitan</text>
+<text class="s" x="16" y="539">Device Attestation specification</text>
+<rect class="core" x="270" y="502" width="160" height="50" rx="6"/>
+<text class="bs" x="350" y="532" text-anchor="middle">Root secrets</text>
+<rect class="fabric" x="540" y="466" width="260" height="22" rx="11"/>
+<text class="s" x="670" y="482" text-anchor="middle">ROM_EXT inputs from the OpenTitan ROM</text>
+<rect class="ckey" x="540" y="502" width="260" height="50" rx="6"/>
+<text class="bs" x="670" y="523" text-anchor="middle">Creator Identity key</text>
+<text class="s" x="670" y="541" text-anchor="middle">endorsed by the Silicon Creator</text>
+<rect class="key" x="880" y="502" width="260" height="50" rx="6"/>
+<text class="bs" x="1010" y="532" text-anchor="middle">Owner Identity key</text>
+<path class="der" d="M430,527 H540"/>
+<path class="sigo" d="M670,488 V502"/>
+<path class="cert" d="M800,527 H880"/>
+
+<!-- Legend -->
+<rect class="core" x="16" y="588" width="40" height="18" rx="4"/>
+<text class="s" x="64" y="602">Device secret</text>
+<rect class="ckey" x="176" y="588" width="40" height="18" rx="4"/>
+<text class="s" x="224" y="602">Key certified at manufacturing</text>
+<rect class="key" x="436" y="588" width="40" height="18" rx="4"/>
+<text class="s" x="484" y="602">Key certified on the part</text>
+<rect class="fabric" x="666" y="588" width="40" height="18" rx="9"/>
+<text class="s" x="714" y="602">Where the first mutable code enters</text>
+<path class="der" d="M16,626 H52"/>
+<text class="s" x="64" y="630">Derived from</text>
+<path class="cert" d="M176,626 H216"/>
+<text class="s" x="228" y="630">Certifies</text>
+<path class="sigo" d="M436,626 H472"/>
+<text class="s" x="484" y="630">Enters the derivation of this key</text>
+</svg>

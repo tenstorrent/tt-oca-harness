@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+<!-- SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1168" height="404" viewBox="0 0 1168 404" role="img" aria-labelledby="title desc">
+<title id="title">The ownership of one crypto engine</title>
+<desc id="desc">The ownership of one crypto engine, with who reaches the engine and what each event does to the ownership. Each of the five engines OTBN, Adams Bridge, HMAC, AES and KMAC has an ownership bit with the value SEP or KM and an ownership switch, which opens one of two paths to the host register interface of the engine. The KM ROM, on the KM CPU in ROM mode, sets the owner and reaches the engine on the front-door path while the Key Manager owns the engine. For loaded KM firmware, on the KM CPU outside ROM mode, a write to the ownership bit has no effect, and an access on the front-door path is answered with an error. SEP software and every other SEP-side master reach the engine on the SEP host path while the SEP owns the engine. After a cold reset the SEP owns the engine. A KM restart, a KM wipe, a halted KM CPU and a SEP CPU reset do not change the owner. A reset that SEP software requests for an engine does not reset the engine while the Key Manager owns it. When the Key Manager leaves ROM mode, the ownership bit and the front-door path close.</desc>
+<defs>
+<marker id="ae" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L10,4.5 L0,9 Z" fill="#103525"/></marker>
+<marker id="as" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="3" refY="4.5" orient="auto"><path d="M10,0 L0,4.5 L10,9 Z" fill="#103525"/></marker>
+<marker id="ge" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="7" refX="5" refY="3.5" orient="auto"><path d="M0,0 L8,3.5 L0,7 Z" fill="#5b6670"/></marker>
+<style>
+text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
+.b { font-size: 17px; font-weight: bold; fill: #103525; }
+.bs { font-size: 15px; font-weight: bold; fill: #103525; }
+.s { font-size: 13px; fill: #484848; }
+.h { font-size: 13px; font-weight: bold; fill: #5b6670; }
+.core { fill: #ffffff; stroke: #937027; stroke-width: 2; }
+.external { fill: #f2f2f2; stroke: #77736b; stroke-width: 1.5; }
+.new { fill: #e8f0e8; stroke: #336633; stroke-width: 2; }
+.inner { fill: #ffffff; stroke: #336633; stroke-width: 1.5; }
+.ev { fill: #ffffff; stroke: #5b6670; stroke-width: 1.5; }
+.axi { fill: none; stroke: #103525; stroke-width: 2.5; marker-start: url(#as); marker-end: url(#ae); }
+.rd { fill: none; stroke: #103525; stroke-width: 2.5; marker-start: url(#as); }
+.no { fill: none; stroke: #103525; stroke-width: 2.5; }
+.sigo { fill: none; stroke: #5b6670; stroke-width: 1.5; marker-end: url(#ge); }
+.sign { fill: none; stroke: #5b6670; stroke-width: 1.5; stroke-dasharray: 6 4; marker-end: url(#ge); }
+</style>
+</defs>
+<rect width="1168" height="404" fill="#ffffff"/>
+<text class="h" x="16" y="34">Who reaches the engine</text>
+<text class="h" x="862" y="34">What an event does to the ownership</text>
+<rect class="new" x="476" y="52" width="250" height="270" rx="8"/>
+<text class="b" x="601" y="80" text-anchor="middle">Ownership of one engine</text>
+<rect class="inner" x="494" y="96" width="214" height="46" rx="5"/>
+<text class="bs" x="601" y="116" text-anchor="middle">Ownership bit</text>
+<text class="s" x="601" y="133" text-anchor="middle">value SEP or KM</text>
+<rect class="inner" x="494" y="152" width="214" height="46" rx="5"/>
+<text class="bs" x="601" y="172" text-anchor="middle">Ownership switch</text>
+<text class="s" x="601" y="189" text-anchor="middle">opens one of two paths</text>
+<rect class="external" x="494" y="208" width="214" height="46" rx="5"/>
+<text class="bs" x="601" y="228" text-anchor="middle">Host register interface</text>
+<text class="s" x="601" y="245" text-anchor="middle">of the engine</text>
+<text class="s" x="601" y="274" text-anchor="middle">one set for each</text>
+<text class="s" x="601" y="291" text-anchor="middle">of the five engines</text>
+<rect class="core" x="16" y="52" width="290" height="78" rx="6"/>
+<text class="bs" x="161" y="87" text-anchor="middle">KM ROM</text>
+<text class="s" x="161" y="106" text-anchor="middle">on the KM CPU, in ROM mode</text>
+<path class="axi" d="M311,78 L471,78"/>
+<text class="s" x="391" y="71" text-anchor="middle">sets the owner</text>
+<path class="axi" d="M311,114 L471,114"/>
+<text class="s" x="391" y="107" text-anchor="middle">front-door path</text>
+<rect class="core" x="16" y="148" width="290" height="78" rx="6"/>
+<text class="bs" x="161" y="183" text-anchor="middle">Loaded KM firmware</text>
+<text class="s" x="161" y="202" text-anchor="middle">on the KM CPU, outside ROM mode</text>
+<path class="no" d="M306,174 L462,174 M462,165 L462,183"/>
+<text class="s" x="391" y="167" text-anchor="middle">ownership bit: no effect</text>
+<path class="no" d="M306,210 L462,210 M462,201 L462,219"/>
+<text class="s" x="391" y="203" text-anchor="middle">front-door path: error</text>
+<rect class="external" x="16" y="244" width="290" height="78" rx="6"/>
+<text class="bs" x="161" y="279" text-anchor="middle">SEP software</text>
+<text class="s" x="161" y="298" text-anchor="middle">and every other SEP-side master</text>
+<path class="axi" d="M311,289 L471,289"/>
+<text class="s" x="391" y="282" text-anchor="middle">SEP host path</text>
+<rect class="ev" x="862" y="52" width="290" height="46" rx="5"/>
+<text class="bs" x="1007" y="72" text-anchor="middle">Cold reset</text>
+<text class="s" x="1007" y="90" text-anchor="middle">the SEP owns the engine</text>
+<path class="sigo" d="M862,75 L732,75"/>
+<rect class="ev" x="862" y="108" width="290" height="46" rx="5"/>
+<text class="bs" x="1007" y="128" text-anchor="middle">KM restart, KM wipe</text>
+<text class="s" x="1007" y="146" text-anchor="middle">the owner does not change</text>
+<rect class="ev" x="862" y="164" width="290" height="46" rx="5"/>
+<text class="bs" x="1007" y="184" text-anchor="middle">Halted KM CPU, SEP CPU reset</text>
+<text class="s" x="1007" y="202" text-anchor="middle">the owner does not change</text>
+<rect class="ev" x="862" y="220" width="290" height="46" rx="5"/>
+<text class="bs" x="1007" y="240" text-anchor="middle">Reset request of SEP software</text>
+<text class="s" x="1007" y="258" text-anchor="middle">no reset of an engine that the KM owns</text>
+<rect class="ev" x="862" y="276" width="290" height="46" rx="5"/>
+<text class="bs" x="1007" y="296" text-anchor="middle">The Key Manager leaves ROM mode</text>
+<text class="s" x="1007" y="314" text-anchor="middle">ownership bit and front-door path close</text>
+<path class="sigo" d="M862,299 L732,299"/>
+<rect class="new" x="16" y="342" width="40" height="18" rx="4"/>
+<text class="s" x="64" y="356">New parts</text>
+<rect class="core" x="150" y="342" width="40" height="18" rx="4"/>
+<text class="s" x="198" y="356">Code on the KM CPU</text>
+<rect class="external" x="346" y="342" width="40" height="18" rx="4"/>
+<text class="s" x="394" y="356">Outside the Key Manager</text>
+<rect class="ev" x="570" y="342" width="40" height="18" rx="4"/>
+<text class="s" x="618" y="356">Event</text>
+<path class="axi" d="M20,381 L56,381"/>
+<text class="s" x="70" y="386">Access that hardware allows</text>
+<path class="no" d="M346,381 L374,381 M374,372 L374,390"/>
+<text class="s" x="394" y="386">Access that hardware refuses</text>
+<path class="sigo" d="M606,381 L642,381"/>
+<text class="s" x="656" y="386">The event changes the ownership</text>
+</svg>

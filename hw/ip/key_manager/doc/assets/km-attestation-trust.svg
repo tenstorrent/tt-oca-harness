@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+<!-- SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1168" height="400" viewBox="0 0 1168 400" role="img" aria-labelledby="title desc">
+<title id="title">What a verifier relies on</title>
+<desc id="desc">Three groups of actors. Trusted without a measurement: the hardware of the SEP and of the Key Manager, the KM ROM and the SEP boot ROM. Trusted through its measurement: BL1, BL2, and BL3 or the runtime. Not trusted: loaded KM firmware, code that runs after a SEP CPU reset, a debugger and every other SEP-side master. Outside the part: the certificate authority and the provisioning flow.</desc>
+<defs>
+<style>
+text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
+.b { font-size: 17px; font-weight: bold; fill: #103525; }
+.bs { font-size: 15px; font-weight: bold; fill: #103525; }
+.s { font-size: 13px; fill: #484848; }
+.c1 { fill: #e9f2ea; stroke: #103525; stroke-width: 1.5; }
+.c2 { fill: #e6eef8; stroke: #103525; stroke-width: 1.5; }
+.c3 { fill: #f8e9e6; stroke: #103525; stroke-width: 1.5; }
+.c4 { fill: #f3f5f3; stroke: #103525; stroke-width: 1.5; }
+.item { fill: #ffffff; stroke: #5b6670; stroke-width: 1.2; }
+</style>
+</defs>
+<rect width="1168" height="400" fill="#ffffff"/>
+<rect class="c1" x="16" y="14" width="368" height="312" rx="8"/>
+<text class="b" x="30" y="42">Trusted without a measurement</text>
+<text class="s" x="30" y="62">Immutable. No certificate states anything about it,</text>
+<text class="s" x="30" y="79">and a verifier cannot check it.</text>
+<rect class="item" x="28" y="96" width="344" height="46" rx="5"/>
+<text class="bs" x="40" y="116">Hardware of the SEP and of the Key Manager</text>
+<text class="s" x="40" y="133">stores the secrets and decides who reaches what</text>
+<rect class="item" x="28" y="152" width="344" height="46" rx="5"/>
+<text class="bs" x="40" y="172">KM ROM</text>
+<text class="s" x="40" y="189">the DICE engine, with that hardware: derives and signs</text>
+<rect class="item" x="28" y="208" width="344" height="46" rx="5"/>
+<text class="bs" x="40" y="228">SEP boot ROM</text>
+<text class="s" x="40" y="245">measures BL1 and starts it; the engine depends on it</text>
+<rect class="c2" x="400" y="14" width="368" height="312" rx="8"/>
+<text class="b" x="414" y="42">Trusted through its measurement</text>
+<text class="s" x="414" y="62">Mutable. A certificate states its measurement, and</text>
+<text class="s" x="414" y="79">a verifier compares it with the value that it expects.</text>
+<rect class="item" x="412" y="96" width="344" height="46" rx="5"/>
+<text class="bs" x="424" y="116">BL1</text>
+<text class="s" x="424" y="133">the first mutable code; the SEP boot ROM measures it</text>
+<rect class="item" x="412" y="152" width="344" height="46" rx="5"/>
+<text class="bs" x="424" y="172">BL2</text>
+<text class="s" x="424" y="189">BL1 measures it</text>
+<rect class="item" x="412" y="208" width="344" height="46" rx="5"/>
+<text class="bs" x="424" y="228">BL3 or the runtime</text>
+<text class="s" x="424" y="245">BL2 measures it</text>
+<rect class="c3" x="784" y="14" width="368" height="312" rx="8"/>
+<text class="b" x="798" y="42">Not trusted</text>
+<text class="s" x="798" y="62">Hardware keeps it away from the secrets of the</text>
+<text class="s" x="798" y="79">attestation key chain, whatever it does.</text>
+<rect class="item" x="796" y="96" width="344" height="46" rx="5"/>
+<text class="bs" x="808" y="116">Loaded KM firmware</text>
+<text class="s" x="808" y="133">cannot open the attestation key vault</text>
+<rect class="item" x="796" y="152" width="344" height="46" rx="5"/>
+<text class="bs" x="808" y="172">Code that runs after a SEP CPU reset</text>
+<text class="s" x="808" y="189">attestation is off until the next cold reset</text>
+<rect class="item" x="796" y="208" width="344" height="46" rx="5"/>
+<text class="bs" x="808" y="228">A debugger</text>
+<text class="s" x="808" y="245">the chain starts from zero, or states the device state</text>
+<rect class="item" x="796" y="264" width="344" height="46" rx="5"/>
+<text class="bs" x="808" y="284">Every other SEP-side master</text>
+<text class="s" x="808" y="301">has no bus path to the vaults or to the SHA-2 engine</text>
+<rect class="c4" x="16" y="340" width="1136" height="46" rx="8"/>
+<text class="bs" x="30" y="360">Outside the part: the certificate authority and the provisioning flow</text>
+<text class="s" x="30" y="377">A verifier trusts them for the certificate of the identity key, which states that the key belongs to a real part.</text>
+</svg>

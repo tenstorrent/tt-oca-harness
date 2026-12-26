@@ -1,0 +1,62 @@
+' SPDX-License-Identifier: CC-BY-4.0
+' SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+'
+' Source of km-attestation-flow-loaded-firmware.svg.
+' Rendered with PlantUML 1.2026.2 (plantuml -tsvg). After rendering, the SVG gets the font
+' family "Arial, sans-serif" and the two SPDX comments, and loses its textLength and
+' lengthAdjust attributes, so that it renders in the PDF like the other figures.
+@startuml
+skinparam defaultFontName Liberation Sans
+skinparam defaultFontSize 13
+skinparam shadowing false
+skinparam sequenceMessageAlign left
+skinparam maxMessageSize 185
+skinparam ParticipantPadding 2
+skinparam BoxPadding 2
+skinparam sequence {
+  ParticipantBackgroundColor #ffffff
+  ParticipantBorderColor #555555
+  LifeLineBorderColor #888888
+  ArrowColor #333333
+  GroupBorderColor #888888
+  GroupBackgroundColor #fdf6e3
+  GroupBodyBackgroundColor transparent
+  DividerBackgroundColor #e6f0f8
+  DividerBorderColor #888888
+  BoxBorderColor #aaaaaa
+  ReferenceBackgroundColor #ffffff
+  ReferenceBorderColor #888888
+}
+skinparam NoteBackgroundColor #f0f8e6
+skinparam NoteBorderColor #888888
+hide footbox
+autonumber "<b>0"
+box "SEP CPU" #f2f2f2
+participant "SEP software" as SW
+end box
+box "SEP hardware" #e6e6e6
+participant "SEP reset\ncontroller" as RST
+end box
+box "Key Manager" #ffffff
+participant "Key Manager\nhardware" as KMHW
+participant "KM ROM" as ROM
+participant "Loaded KM\nfirmware" as FW
+end box
+== Loading KM firmware ==
+SW -> ROM : fetch requests
+ROM --> SW : every certificate that waits in the KM SRAM
+SW -> ROM : CMD_SRAM_LOAD_EXEC and the image
+ROM -> KMHW : set SRAM_EXEC_MODE.enable
+KMHW -> KMHW : close the attestation key\nvault, the writes to the PCR\nvault, the ownership bits\nand the front-door paths
+ROM -> FW : start loaded\nKM firmware
+== While loaded KM firmware runs ==
+SW -> FW : next-stage request
+FW --> SW : not served
+== Return to ROM mode ==
+ref over SW, KMHW : Flow 5, steps 1 to 5: KM restart on request
+KMHW -> KMHW : the KM warm reset clears\nSRAM_EXEC_MODE.enable
+ROM -> KMHW : read the current secret\nand its device state;\nsample the device state:\nno change
+ROM --> SW : RESP_KM_READY
+SW -> ROM : next-stage request
+ROM --> SW : success
+@enduml

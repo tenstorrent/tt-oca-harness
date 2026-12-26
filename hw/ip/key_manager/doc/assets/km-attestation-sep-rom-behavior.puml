@@ -1,0 +1,75 @@
+' SPDX-License-Identifier: CC-BY-4.0
+' SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+'
+' Source of km-attestation-sep-rom-behavior.svg.
+' Rendered with PlantUML 1.2026.2 (plantuml -tsvg). After rendering, the SVG gets the font
+' family "Arial, sans-serif" and the two SPDX comments, and loses its textLength and
+' lengthAdjust attributes, so that it renders in the PDF like the other figures.
+@startuml
+skinparam defaultFontName Liberation Sans
+skinparam defaultFontSize 13
+skinparam shadowing false
+skinparam ArrowColor #333333
+skinparam activity {
+  BackgroundColor #ffffff
+  BorderColor #555555
+  DiamondBackgroundColor #fdf6e3
+  DiamondBorderColor #888888
+  StartColor #555555
+  EndColor #555555
+}
+skinparam partition {
+  BackgroundColor #f7f7f7
+  BorderColor #aaaaaa
+}
+skinparam NoteBackgroundColor #f0f8e6
+skinparam LegendBackgroundColor #f0f8e6
+skinparam LegendBorderColor #888888
+skinparam NoteBorderColor #888888
+start
+partition "Start of the SEP boot ROM" {
+  if (Warm-reset handler\nregistered?) then (yes)
+    :Resume the handler.
+    Take no step for attestation;
+    stop
+  else (no: full boot flow)
+  endif
+  :Read the attestation-off bit;
+  :Release the Key Manager from reset;
+  :Wait for RESP_KM_READY;<<#dbe9f8>>
+}
+partition "Validation and next-stage request" {
+  :Read the promotion state. Validate the manifest and BL1.
+  On a promoted part: enforce secure boot as in PROD, and
+  accept only a manifest for a promoted part;
+  :Send the next-stage request with the measurement
+  of BL1. Wait for the answer;<<#dbe9f8>>
+}
+partition "Demotion and start of BL1" {
+  if (Promoted\npart?) then (yes)
+    :Write both demotion registers as
+    "not demoted" and lock them;
+  (no) elseif (Demotion state\nto set?) then (yes)
+    :Fetch the certificate of the stage
+    key of BL1 and the public keys
+    of the identity key;<<#dbe9f8>>
+    :Write the demotion register.
+    Do not wait for the Key Manager;
+  else (no)
+    :Set no demotion state;
+  endif
+  :Start BL1, and hand over
+  what was fetched;
+}
+stop
+legend bottom
+  A blue box is a step with the Key Manager. The SEP boot ROM takes it only while the
+  attestation-off bit is clear, and each wait in it has a timeout.
+  The SEP boot ROM releases the Key Manager from reset on every full boot flow, also
+  while the attestation-off bit is set.
+  The SEP boot ROM starts BL1 only when its next-stage request has succeeded or the
+  attestation-off bit is set.
+  Not drawn: a manifest or a BL1 that does not validate. The SEP boot ROM then starts
+  no BL1 and sends no next-stage request.
+endlegend
+@enduml

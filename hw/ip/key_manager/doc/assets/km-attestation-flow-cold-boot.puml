@@ -1,0 +1,74 @@
+' SPDX-License-Identifier: CC-BY-4.0
+' SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+'
+' Source of km-attestation-flow-cold-boot.svg.
+' Rendered with PlantUML 1.2026.2 (plantuml -tsvg). After rendering, the SVG gets the font
+' family "Arial, sans-serif" and the two SPDX comments, and loses its textLength and
+' lengthAdjust attributes, so that it renders in the PDF like the other figures.
+@startuml
+skinparam defaultFontName Liberation Sans
+skinparam defaultFontSize 13
+skinparam shadowing false
+skinparam sequenceMessageAlign left
+skinparam maxMessageSize 185
+skinparam ParticipantPadding 2
+skinparam BoxPadding 2
+skinparam sequence {
+  ParticipantBackgroundColor #ffffff
+  ParticipantBorderColor #555555
+  LifeLineBorderColor #888888
+  ArrowColor #333333
+  GroupBorderColor #888888
+  GroupBackgroundColor #fdf6e3
+  GroupBodyBackgroundColor transparent
+  DividerBackgroundColor #e6f0f8
+  DividerBorderColor #888888
+  BoxBorderColor #aaaaaa
+  ReferenceBackgroundColor #ffffff
+  ReferenceBorderColor #888888
+}
+skinparam NoteBackgroundColor #f0f8e6
+skinparam NoteBorderColor #888888
+hide footbox
+autonumber "<b>0"
+box "SEP CPU" #f2f2f2
+participant "SEP boot ROM" as BL0
+participant "BL1" as BL1
+end box
+box "SEP hardware" #e6e6e6
+participant "Life-cycle\ncontroller" as LCC
+participant "SEP fuse\ncontroller" as FUSE
+participant "SEP reset\ncontroller" as RST
+end box
+box "Key Manager" #ffffff
+participant "Key Manager\nhardware" as KMHW
+participant "KM ROM" as ROM
+end box
+== Cold reset ==
+FUSE -> KMHW : fuse sensing is complete:\nDEVICE_UID and the life-cycle state
+BL0 -> LCC : read the attestation-off bit
+LCC --> BL0 : clear
+BL0 -> RST : write km_sw_rst_n = 1
+RST -> KMHW : release the KM warm reset
+== Start of the chain ==
+ROM -> KMHW : read DEVICE_UID
+ROM -> ROM : derive the identity secret
+ROM -> KMHW : store the identity secret;\nset the cold read lock\nof DEVICE_UID
+ROM --> BL0 : RESP_KM_READY
+== Next-stage step for BL1 ==
+BL0 -> BL0 : validate the manifest\nand BL1; measure BL1
+BL0 -> ROM : next-stage request with the measurement of BL1
+ROM -> KMHW : sample the device state
+ROM -> ROM : derive the stage secret\nof BL1; sign the certificate\nof its key with the\nidentity key
+ROM -> KMHW : write the DICE register;\nerase the identity secret
+ROM --> BL0 : success
+BL0 -> BL1 : start BL1
+== BL1, and in the same way every later boot stage ==
+BL1 -> ROM : fetch request
+ROM --> BL1 : certificate of the stage key of BL1
+BL1 -> BL1 : validate and\nmeasure BL2
+BL1 -> ROM : next-stage request with the measurement of BL2
+ROM -> ROM : next-stage step\nfor BL2, as steps\n12 to 14
+ROM --> BL1 : success
+[<- BL1 : start BL2
+@enduml
