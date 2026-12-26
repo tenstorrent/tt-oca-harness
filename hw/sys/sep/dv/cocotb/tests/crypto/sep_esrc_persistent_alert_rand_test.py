@@ -279,9 +279,11 @@ Checkers:
   CHK-PF-RECOVER  W1C: both bits 0; then, with clean noise and no FIFO pop,
                   HANG_WRAPS window wraps (``esrc_window_wrap_o``) and the hold
                   H: LEVEL reads 0 at every poll of H and
-                  ``esrc_compress_vld_o`` is silent from the write of one to
-                  the end of H. A DUT whose write of one ends AlertHang passes
-                  the boot gate within the wraps and restarts the output.
+                  ``esrc_compress_vld_o`` is silent from the readback of the
+                  two cleared bits to the end of H. A word pushed between the
+                  write of one and that readback stays in the FIFO, so LEVEL
+                  shows it. A DUT whose write of one ends AlertHang passes the
+                  boot gate within the wraps and restarts the output.
                   BOOT_PHASE_DONE is not read in this hold. A
                   MODULE_ENABLE cycle or a TRNG reset restarts the output
                   (BOOT_PHASE_DONE = 1, LEVEL rises); the reset clears both bits.
@@ -322,7 +324,7 @@ read below n - 1 was issued after word (n - 1) x W + 201 (``last_below_issue``,
 ``expect_last_below_issue_max``). The word is taken at the issue of the read, so
 the read latency is outside the bound. A DUT that drops one failing window
 reads n - 1 one wrap later and fails this bound when the first failing window
-ends after word 201.
+ends after word 202.
 Stuck0 stays until word o + W - W/8, then the break words and balanced. Window
 n holds at least 7W/8 >= 224 stuck words, a zero run above REPETITION_LIMIT =
 200 inside the window alone, so it fails. The break words end every
@@ -372,15 +374,15 @@ nothing when a control was logged absent since the previous grade, or when its
 own control (``CTRL-<check>``) is not logged as seen just before it. The trips
 of a block run before its no-trip and consecutive legs, and the threshold 0 runs
 after a trip block, so the controls of CHK-PF-NOTRIP, CHK-PF-CONSEC and
-CHK-PF-DISABLE are logged before those checks are graded. CHK-PF-TRIP-HOLD
-is graded at the end of its trip: its values are taken before the halt and exit
+CHK-PF-DISABLE are logged before those checks are graded. CHK-PF-TRIP-HOLD is
+graded at the end of its trip: its values are taken before the halt and exit
 legs, which it does not grade. The ``cp_sm_err`` cells set and reset_clears are
 held and released by ``ESRC_PA_SM_ERR`` after the CHK-SM-ERR line of that leg
-passes, and the w1c_clears cell after CHK-SM-ERR-W1C passes; the two INFO
-writes of the ERR leg run with the window closed. Each target leg releases its
-``cp_sm_err_target`` cell, and the ``cp_sm_err`` set cell, the same way (the
-``top_ht`` legs release only the set cell: ``cp_sm_err_target`` has no bin for
-target 7); a CTRL-SM-ERR-TARGET logged absent releases nothing.
+passes, and the w1c_clears and w0_keeps cells after CHK-SM-ERR-W1C passes; the
+two INFO writes of the ERR leg run with the window closed. Each target leg
+releases its ``cp_sm_err_target`` cell, and the ``cp_sm_err`` set cell, the same
+way (the ``top_ht`` legs release only the set cell: ``cp_sm_err_target`` has no
+bin for target 7); a CTRL-SM-ERR-TARGET logged absent releases nothing.
 """
 
 from __future__ import annotations
