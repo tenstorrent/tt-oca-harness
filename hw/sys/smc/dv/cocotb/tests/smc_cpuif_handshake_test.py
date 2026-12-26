@@ -8,8 +8,9 @@ writes deep enough that an accept meets an acknowledge on both sides, a write
 with W ahead of AW (and on cpu_ctrl and zeroer_ctrl one with AW ahead of W), and
 sixteen writes and sixteen reads outstanding against a held BREADY and RREADY.
 Every write of a group to a register that allows it carries a new value; every read must
-return a value its own register held in that group, and after each group each
-register must hold the last value written to it.
+return a value its own register held in that group, after each group each register
+must hold the last value written to it. The stimulus must have read every driven bit
+back as 0 and as 1.
 """
 
 from __future__ import annotations
