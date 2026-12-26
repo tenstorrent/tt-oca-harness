@@ -4,7 +4,7 @@
 
 no_cpu / lsu_stub_all_live / +skip_fuse_sense / +esrc_noise_force /
 +km_rom_hex=km_rom_poke.parhex, Adams Bridge present. Seeded (``SepSeededRng``):
-every draw is logged as ``DRAW``.
+the plan draws are logged as ``DRAW`` lines and each later leg logs its own draws.
 
 The KM CPU runs the POKE image (``tests/km_fw/km_rom_poke.S``), a legal master
 of the KM bus that executes the op lists the host posts and stores what the DUT
