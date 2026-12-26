@@ -6643,9 +6643,11 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-FMATCH-TERMS",
             "CHK-FMATCH-TERMS",
             "with the lower drawn entry alone, entry_enabled 0 and the range one granule up and "
-            "down at both granules (and on SYS_IN allow_ns, src_id and allow_burst) each broken "
-            "alone give the unmatched verdict of the instance (blocked on SYS_IN and SEP "
-            "outbound, admitted on SMC outbound) and the restored term the entry's verdict; an "
+            "down at both granules (and on SYS_IN allow_ns, src_id from the wildcard and "
+            "from the equal value at each allow_ns and allow_burst pair, and allow_burst at each "
+            "allow_ns with src_id wildcard and equal) each broken alone give the unmatched verdict "
+            "of the instance (blocked on SYS_IN and SEP outbound, admitted on SMC outbound) and "
+            "the restored term the entry's verdict; an "
             "iDMA copy lands under allow_burst 0 and no AW of it reaches the denied page under "
             "allow_burst 1",
         ),
@@ -6699,34 +6701,39 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-RMAPA-CACHE",
             "alias hits carry AW and AR AxCACHE equal to the pinned or drawn cacheable value, each "
             "differing from the reference AxCACHE; the misses at the drawn edges and the "
-            "valid-cleared access carry the AW and AR AxCACHE of the reference access",
+            "valid-cleared access carry the AW and AR AxCACHE of the reference access; the edge "
+            "hits of alias region 0 carry 15 and of region 7 carry 0, their misses the reference",
         ),
         (
             "CHK-RMAPA-EDGE",
             "CHK-RMAPA-EDGE",
             "one granule below end_addr hits and end_addr and one granule below start_addr miss on "
-            "the drawn alias region; the last word inside each drawn output window hits and the "
-            "first word past it leaves at its own address",
+            "the drawn alias region and on alias regions 0 and 7; the last word inside each drawn "
+            "output window and inside AP and STEE window 1 hits and the first word past it leaves "
+            "at its own address",
         ),
         (
             "CHK-RMAPA-OUTPUT",
             "CHK-RMAPA-OUTPUT",
-            "the drawn word of each drawn AP and STEE region leaves at the drawn offset plus its "
-            "19 in-window bits, held by the responder and read back; with valid cleared it leaves "
-            "unchanged, graded at an index other than 7 (a drawn 7 is logged)",
+            "the drawn word of each drawn AP and STEE region and of AP and STEE region 1 leaves at "
+            "the drawn offset plus its 19 in-window bits, held by the responder and read "
+            "back; with valid cleared it leaves unchanged, graded at region 1 and at a drawn index "
+            "other than 7 (a drawn 7 is logged)",
         ),
         (
             "CHK-RMAPA-READBACK",
             "CHK-RMAPA-READBACK",
-            "alias START, END and ATTRS (pinned cacheable, drawn cacheable, valid cleared) and "
-            "each output ATTRS (valid set and cleared) read back the drawn values",
+            "alias START, END and ATTRS (pinned cacheable, drawn cacheable, valid cleared) of the "
+            "drawn region, START, END and ATTRS of the second alias region and of alias regions 0 "
+            "and 7, and ATTRS of each drawn output region and of output region 1 of each table "
+            "(valid set and cleared) read back the values written",
         ),
         (
             "CHK-NONVAC",
             "CHK-NONVAC",
-            "39 JTAG2AXI and 32 system-bus accesses, an access in each of S1..S10, at least one "
-            "hit, one miss and one graded valid-cleared output cell; the step stamps are logged, "
-            "not compared",
+            "77 JTAG2AXI and 58 system-bus accesses, an access in each of S1..S10, at least one "
+            "hit, one miss and one graded valid-cleared cell at a drawn output index; the step "
+            "stamps are logged, not compared",
         ),
         (
             "CHK-TIMEOUT-PATHS",
