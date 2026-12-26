@@ -709,7 +709,7 @@ def aon_timer_wkup_ticks_per_count(prescaler: int) -> int:
 AXI_BUS_BYTES = 8
 
 # Read data of a JTAG access the eFuse lifecycle demux blocks:
-# hw/ip/efuse/doc/architecture.adoc:415-416 "the error slave returns an
+# hw/ip/efuse/doc/architecture.adoc:429-430 "the error slave returns an
 # SLVERR response with data value `0xBADCAB1E`". Only the eFuse error slave
 # has a specified read payload. The axi_filter spec
 # (hw/ip/axi_filter/doc/index.adoc, Blocked Transactions) names DECERR and no

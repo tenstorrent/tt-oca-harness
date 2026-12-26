@@ -11,8 +11,8 @@ For each (N, M) pair the sequence programs both counters, raises ``isolate_seque
 samples on every ``clk_ref_i`` edge: the first edge on which the synchronised request's rising
 edge is visible inside the wrap (``tb_flr_posedge_ref``), the first edge on which
 ``rst_cool_no`` (``tb_rst_cool_from_flr``) reads 0 and the first edge on which it reads 1 again.
-A final leg raises a second ``isolate_sequence_trigger_i`` edge while the pre-delay counter is in
-COUNT_DOWN and reports the counter state the edge met. Every measurement is an OBS-FLR line; the
+A final leg raises a second ``isolate_sequence_trigger_i`` edge a few cycles into a long pre-delay,
+before the cool reset asserts, and reports whether it was seen there. Every measurement is an OBS-FLR line; the
 CHK line grades liveness only: each leg produced exactly one bounded cool pulse, the warm smc
 clock reset fell after the request edge and was released again.
 #3423 asks `reset_unit.rdl` to state the clock, the pre-delay offset and the no-queue rule; the
@@ -42,9 +42,6 @@ _SYNC_ALLOWANCE = 64
 _RECOVERY_SMC = 50_000
 _WARM_LOW_BOUND_SMC = 20_000
 
-FLR_IDLE, FLR_COUNT_DOWN, FLR_EQUAL_ZERO = 0, 1, 2
-_FLR_NAME = {0: "IDLE", 1: "COUNT_DOWN", 2: "EQUAL_ZERO"}
-
 
 def _int(sig) -> int:
     assert sig.value.is_resolvable, f"X/Z on {sig._name}: {sig.value}"
@@ -53,6 +50,9 @@ def _int(sig) -> int:
 
 class _RefMon:
     """clk_ref_i sampler of the FLR request edge, counter state and rst_cool_no.
+
+    ``posedges`` holds (clk_ref_i edge, raw ``tb_flr_counter_state``) per request edge. The
+    state encoding is in no document, so the raw value is for the log only.
 
     A second sampler on clk_smc_i records every fall of the warm smc clock reset, so a leg that
     is armed before its request edge sees the warm reset the cool pulse causes however long the
@@ -228,14 +228,12 @@ class smc_flr_counter_timing_obs_test_seq(SmcCsrSeq):
         await self._program(label, n, m)
         self._mon.arm()
         dut.tb_isolate_sequence_trigger.value = 1
-        last = None
         for _ in range(_SYNC_ALLOWANCE):
             await RisingEdge(dut.clk_ref_i)
-            last = _int(dut.tb_flr_counter_state)
-            if last == FLR_COUNT_DOWN:
+            if self._mon.posedges:
                 break
         else:
-            raise AssertionError(f"{label}: flr_counter_state never COUNT_DOWN (last {last})")
+            raise AssertionError(f"{label}: no tb_flr_posedge_ref within {_SYNC_ALLOWANCE} edges")
         dut.tb_isolate_sequence_trigger.value = 0
         await self._ref(_SECOND_EDGE_LOW_REF)
         dut.tb_isolate_sequence_trigger.value = 1
@@ -245,13 +243,13 @@ class smc_flr_counter_timing_obs_test_seq(SmcCsrSeq):
         # Long enough for a queued request to run its own N + M after the first cool.
         await self._ref(2 * (n + m) + _SYNC_ALLOWANCE)
         row = self._measure(n, m, label)
-        later = [(e, s) for e, s in self._mon.posedges if e > second_edge_at]
-        in_count_down = [e for e, s in later if s == FLR_COUNT_DOWN]
+        later = [e for e, _ in self._mon.posedges if e > second_edge_at]
         if not later:
             row["second"] = "not-seen"
-        elif not in_count_down:
-            row["second"] = "seen-in-" + _FLR_NAME.get(later[0][1], str(later[0][1]))
+        elif later[0] >= row["fall_edge"]:
+            row["second"] = "seen-after-the-cool-fall"
         else:
+            # Seen inside the pre-delay, and _measure accepts one cool pulse only.
             row["second"] = "ignored"
         row["recover"] = await self._recover(label)
         cocotb.log.info(
@@ -267,7 +265,7 @@ class smc_flr_counter_timing_obs_test_seq(SmcCsrSeq):
             row["fall_edge"],
             row["rise_edge"],
             row["pulses"],
-            ",".join(f"{e}:{_FLR_NAME.get(s, s)}" for e, s in row["posedges"]),
+            ",".join(f"{e}(state {s})" for e, s in row["posedges"]),
             second_edge_at,
             row["recover"],
         )

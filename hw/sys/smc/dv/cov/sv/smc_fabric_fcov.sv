@@ -308,9 +308,9 @@ module smc_fabric_fcov (
   `OCAH_FCOV_COVER(c_sep_in_wstrb_full, sep_strb_full_e, clk_smc_i, in_reset)
   `OCAH_FCOV_COVER(c_sep_in_wstrb_partial, sep_strb_partial_e, clk_smc_i, in_reset)
 `ifdef SMC_FCOV_PHASE2
-  // Phase 2 (SMC_FCOV.adoc): a zero-strobe beat is legal AXI, but the bench
-  // AXI manager derives WSTRB from the bytes a payload covers and cannot
-  // present one.
+  // Phase 2 (SMC_FCOV.adoc): a zero-strobe beat is legal AXI. A sequence
+  // presents one by setting WSTRB to 0; not collected until a coverage run of
+  // record holds such a leaf.
   `OCAH_FCOV_COVER(c_sep_in_wstrb_none, sep_strb_none_e, clk_smc_i, in_reset)
 `endif
 
@@ -492,9 +492,9 @@ module smc_fabric_fcov (
       bins wrap = {2'b10};
       ignore_bins reserved = {2'b11};
     }
-    // A zero-strobe beat is legal AXI, but the bench AXI manager derives WSTRB
-    // from the bytes a payload covers and cannot present one; it is in the
-    // Phase 2 set with c_sep_in_wstrb_none.
+    // A zero-strobe beat is legal AXI. A sequence presents one by setting
+    // WSTRB to 0; the bin stays in the Phase 2 set with c_sep_in_wstrb_none
+    // until a coverage run of record holds such a leaf.
     cp_wstrb: coverpoint wstrb {
       bins full = {8'hFF}; bins partial = default; ignore_bins none = {8'h00};
     }

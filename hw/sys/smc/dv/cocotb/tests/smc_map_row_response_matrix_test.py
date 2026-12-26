@@ -15,7 +15,7 @@ from smc_base_test import smc_base_test
 
 @pyuvm.test()
 class smc_map_row_response_matrix_test(smc_base_test):
-    """Each row's stated past-extent answer, and DECERR at seeded gap and outside points."""
+    """Each row's stated 4-byte past-extent answer; DECERR in gaps and outside at every size."""
 
     required_evidence = (
         "CHK-MRR-GAP",

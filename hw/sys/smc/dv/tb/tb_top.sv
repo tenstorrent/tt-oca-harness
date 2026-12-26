@@ -779,8 +779,8 @@ module smc_uvm_top
                                  !u_dut.u_smc.core2pad_o[I2c1SdaPad];
     assign tb_i2c1_scl = !(tb_i2c1_scl_pad_low || tb_i2c1_scl_ext_low);
     assign tb_i2c1_sda = !(tb_i2c1_sda_pad_low || tb_i2c1_sda_ext_low);
-    // SMBus sideband open-drain resolve: wrap *_no is 0 while that controller
-    // asserts the open-drain line.
+    // SMBus sideband open-drain resolve. SMBALERT# only: wrap *_no is 0 while that
+    // controller asserts the open-drain line. SMBSUS# is taken from the pads, below.
     logic tb_i2c0_smbalert_dut_low;
     logic tb_i2c1_smbalert_dut_low;
     logic tb_i2c2_smbalert_dut_low;
@@ -795,12 +795,15 @@ module smc_uvm_top
         !u_dut.u_smc.u_smc_peripherals.i2c_smbalert_no[1];
     assign tb_i2c2_smbalert_dut_low =
         !u_dut.u_smc.u_smc_peripherals.i2c_smbalert_no[2];
+    // The DUT pulls a shared SMBSUS# line low only where its own pad drives 0: the
+    // padring output enable and data of the instance's SMBSUS# pad (i2c index.adoc,
+    // the controller "drives that pad low"), not the I2C core output ahead of it.
     assign tb_i2c0_smbsus_dut_low =
-        !u_dut.u_smc.u_smc_peripherals.i2c_smbsus_no[0];
+        u_dut.u_smc.core2pad_en_o[I2c0SmbSusPad] && !u_dut.u_smc.core2pad_o[I2c0SmbSusPad];
     assign tb_i2c1_smbsus_dut_low =
-        !u_dut.u_smc.u_smc_peripherals.i2c_smbsus_no[1];
+        u_dut.u_smc.core2pad_en_o[I2c1SmbSusPad] && !u_dut.u_smc.core2pad_o[I2c1SmbSusPad];
     assign tb_i2c2_smbsus_dut_low =
-        !u_dut.u_smc.u_smc_peripherals.i2c_smbsus_no[2];
+        u_dut.u_smc.core2pad_en_o[I2c2SmbSusPad] && !u_dut.u_smc.core2pad_o[I2c2SmbSusPad];
     assign tb_i2c_smbalert = !(tb_i2c0_smbalert_dut_low ||
                                (tb_i2c_shared_bus &&
                                 (tb_i2c1_smbalert_dut_low ||
@@ -1776,6 +1779,8 @@ module smc_uvm_top
     assign tb_rst_cool_from_flr =
         u_dut.u_smc.u_smc_peripherals.u_smc_reset_unit.rst_cool_no;
     assign tb_avsbus_cur_state_debug = u_dut.u_smc.avsbus_cur_state_debug;
+    // CPU scratch RAM zero-fill FSM state, the field dfd.adoc gives as debug-bus lane 9 [5:3].
+    assign tb_cpu_mem_zero_state = u_dut.u_smc.cpu_mem_zero_state_debug;
 
     assign tb_gpio_core2pad_any    = |u_dut.u_smc.core2pad_o;
     assign tb_gpio_core2pad_en_any = |u_dut.u_smc.core2pad_en_o;

@@ -5,9 +5,10 @@
 Sources: AMBA AXI4 (the response of a transaction is the subordinate's); zeroer.adoc
 (Outstanding Transaction Management, Status Features); dma.adoc (Submission and Completion).
 
-The seed draws eight passes: five pinned legs (a JTAG single access, a JTAG group, a DMA read, a
-DMA write and a zeroer write) in a drawn order and three drawn freely, and per pass the code,
-the burst or group member that takes the error and the recovery address. One uninjected zeroer
+Every seed walks 26 passes in a drawn order: a DMA read, a DMA write and a zeroer write with
+SLVERR and with DECERR on the first, a middle and the last burst of the job, and a JTAG single
+access and a JTAG group, read and write, with each code. The seed draws the group size, the group
+member that takes the error, the ID of a single access and the recovery address. One uninjected zeroer
 job and one uninjected DMA copy in S1 give the burst addresses the injections are keyed to.
 """
 
@@ -54,20 +55,26 @@ from .smc_zeroer_resp_unchecked_test_seq import (
     ZEROER_SIZE,
 )
 
-PASSES = 8
 MANAGERS = ("JTAG", "DMA", "ZEROER")
 POSITIONS = ("first", "middle", "last")
-# Pinned legs: (manager, direction, JTAG group); every seed runs each of them once.
-PINNED = (
-    ("JTAG", None, False),
-    ("JTAG", None, True),
-    ("DMA", "read", None),
-    ("DMA", "write", None),
-    ("ZEROER", "write", None),
-)
 # Source salt of a recovery copy, distinct from the errored copy of the same pass.
 RECOVERY_SALT = 0x80
 CODES = {RESP_SLVERR: "SLVERR", RESP_DECERR: "DECERR"}
+# The job legs: every code on every burst position of each job manager and direction.
+JOB_LEGS = tuple(
+    (manager, direction, code, position)
+    for manager, direction in (("DMA", "read"), ("DMA", "write"), ("ZEROER", "write"))
+    for code in CODES
+    for position in POSITIONS
+)
+# The JTAG legs: every code in each direction on a single access and on a group.
+JTAG_LEGS = tuple(
+    (direction, code, group)
+    for direction in ("read", "write")
+    for code in CODES
+    for group in (False, True)
+)
+PASSES = len(JOB_LEGS) + len(JTAG_LEGS)
 GROUP_MIN = 4
 GROUP_MAX = 16
 JTAG_IDS = 4
@@ -156,6 +163,7 @@ class smc_sys_out_error_inject_rand_test_seq(output_fabric_pass_all_cfg_seq):
         self.rng = random.Random(self.seed)
         self.passes: list[_Pass] = []
         self.done_passes = 0
+        self.graded: list[_Pass] = []
         self.jtag_accesses = 0
         self.chk_seen: dict[str, str] = {}
         self._stamps: list[tuple[str, int]] = []
@@ -193,25 +201,26 @@ class smc_sys_out_error_inject_rand_test_seq(output_fabric_pass_all_cfg_seq):
 
     def _draw(self) -> None:
         rng = self.rng
-        legs = list(PINNED)
+        legs = [(*leg, None) for leg in JOB_LEGS]
+        legs += [("JTAG", d, code, rng.choice(POSITIONS), group) for d, code, group in JTAG_LEGS]
         rng.shuffle(legs)
-        legs += [(rng.choice(MANAGERS), None, None) for _ in range(PASSES - len(PINNED))]
-        for n, (manager, direction, group) in enumerate(legs):
+        for n, (manager, direction, code, position, group) in enumerate(legs):
             p = _Pass(n)
             p.manager = manager
-            if manager == "ZEROER":
-                p.direction = "write"
-            else:
-                p.direction = direction or rng.choice(("read", "write"))
-            p.code = rng.choice(tuple(CODES))
-            p.position = rng.choice(POSITIONS)
-            if manager == "JTAG" and (rng.choice((False, True)) if group is None else group):
+            p.direction = direction
+            p.code = code
+            p.position = position
+            if group:
                 p.group = rng.randint(GROUP_MIN, GROUP_MAX)
-            if manager == "JTAG" and not p.group:
+            elif manager == "JTAG":
                 p.axi_id = rng.randint(1, JTAG_IDS - 1)
                 assert p.axi_id != JTAG_DEFAULT_ID, f"P{n}: single access ID {p.axi_id}"
             p.recovery = RECOVERY_BASE + 8 * rng.randrange(RECOVERY_WORDS)
             self.passes.append(p)
+        assert len(self.passes) == PASSES and PASSES * JTAG_PASS_SPAN <= RECOVERY_BASE - JTAG_BASE
+        # A recovery copy's salt is its pass number above RECOVERY_SALT.
+        assert PASSES <= RECOVERY_SALT
+        self._require_walked(self.passes)
         managers = [p.manager for p in self.passes]
         assert set(managers) == set(MANAGERS), f"managers {managers}"
         jtag = [p for p in self.passes if p.manager == "JTAG"]
@@ -223,6 +232,14 @@ class smc_sys_out_error_inject_rand_test_seq(output_fabric_pass_all_cfg_seq):
         singles = [p for p in jtag if not p.group]
         assert all(1 <= p.axi_id < JTAG_IDS for p in singles), f"single IDs {singles}"
         assert all(p.axi_id == JTAG_DEFAULT_ID for p in self.passes if p not in singles)
+
+    @staticmethod
+    def _require_walked(passes: list[_Pass]) -> None:
+        """Every job leg and every JTAG leg is in `passes` exactly once."""
+        jobs = [(p.manager, p.direction, p.code, p.position) for p in passes if p.manager != "JTAG"]
+        jtag = [(p.direction, p.code, bool(p.group)) for p in passes if p.manager == "JTAG"]
+        assert sorted(jobs) == sorted(JOB_LEGS), f"job legs {sorted(jobs)}"
+        assert sorted(jtag) == sorted(JTAG_LEGS), f"JTAG legs {sorted(jtag)}"
 
     @staticmethod
     def _index(position: str, count: int) -> int:
@@ -477,6 +494,7 @@ class smc_sys_out_error_inject_rand_test_seq(output_fabric_pass_all_cfg_seq):
         self._lines["CHK-SOE-MONITOR-TALLY"].append(f"{p}: {delta}")
         self._mark_step("S5")
         self.done_passes += 1
+        self.graded.append(p)
 
     async def body(self) -> None:
         await self.wait_fuse_sense_done(FUSE_BOUND)
@@ -542,6 +560,7 @@ class smc_sys_out_error_inject_rand_test_seq(output_fabric_pass_all_cfg_seq):
         managers = {p.manager for p in self.passes}
         assert self.done_passes == PASSES, f"{self.done_passes} passes"
         assert managers == set(MANAGERS), f"managers drawn {managers}"
+        self._require_walked(self.graded)
         self._finish()
 
     def _finish(self) -> None:
@@ -580,11 +599,15 @@ class smc_sys_out_error_inject_rand_test_seq(output_fabric_pass_all_cfg_seq):
             assert seen_at > last, f"{chk_id} printed before the last {step}"
         counts = {m: sum(p.manager == m for p in self.passes) for m in MANAGERS}
         cocotb.log.info(
-            "CHK-NONVAC: ordered fence %s; checker lines %s; stamps %s; %d passes, managers %s",
+            "CHK-NONVAC: ordered fence %s; checker lines %s; stamps %s; %d passes, managers %s; "
+            "walked %d job legs (manager and direction x code x burst) and %d JTAG legs (direction "
+            "x code x single or group)",
             " < ".join(steps),
             ",".join(printed),
             ",".join(f"{s}={t}" for s, t in self._stamps),
             self.done_passes,
             counts,
+            len(JOB_LEGS),
+            len(JTAG_LEGS),
         )
         self.chk_seen["CHK-NONVAC"] = "ordered"

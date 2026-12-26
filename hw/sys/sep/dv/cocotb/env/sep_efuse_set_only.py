@@ -219,6 +219,12 @@ class SepEfuseSetOnlyCfg:
             pattern = 1 << bits[0]
         return SepEfuseWritableField(name, word_idx, used_mask, pattern)
 
+    @staticmethod
+    def walked_registers() -> list[str]:
+        """Every register of each walked row, also the one that holds no drawn word."""
+        rows = [name for name, *_ in (*SET_ONLY_FIELDS, *LOCK_FIELDS, *WRITABLE_FIELDS)]
+        return list(dict.fromkeys(reg for name in rows for reg, _ in _row_words(name)))
+
     def image_fixed(self) -> dict[str, int]:
         """``select_efuse_image(fixed=...)`` pins that match this config."""
         fixed: dict[str, int] = {}
@@ -268,7 +274,7 @@ def _selftest() -> None:
         assert (f.sensed & f.set_bits) == 0, f"{f.name}: sensed and set overlap"
         assert f.set_bits, f"{f.name}: empty set mask"
         assert (f.sensed | f.set_bits) & ~f.used_mask == 0, (
-            f"{f.name}: pattern outside the spec-stated used bits"
+            f"{f.name}: pattern outside the used mask"
         )
         if f.name not in ("LOCKS",):
             assert f.sensed, f"{f.name}: empty sensed mask"
@@ -311,6 +317,9 @@ def _selftest() -> None:
         ("SPARE7_HI", k) for k in range(2)
     ]
     assert _row_words("SPARE6") == [("SPARE6", k) for k in range(8)]
+    assert set(SepEfuseSetOnlyCfg.walked_registers()) == {
+        f.name for f in SepEfuseImage.fields if f.name != "LC_STATE"
+    }
     hi = next(
         s
         for s in range(1, 200)

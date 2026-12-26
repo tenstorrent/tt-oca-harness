@@ -3,17 +3,20 @@
 """smu_sep_fuse_sense_done_test - SEP fuse-sense completion at the boundary.
 
 Measured against the `sep_fuse_sense_done_o` row of
-`hw/sys/smu/doc/port_table.adoc` ("SEP fuse sense done output"); the ordering
-the checks require is a property of the elaborated design, not of that row. On
-the `--dut smu` production
+`hw/sys/smu/doc/port_table.adoc` ("SEP fuse sense done output"); that row states
+no order, so the order against the SEP reset is taken from
+`doc/integrator/src/smu-sep.adoc`, "Bring-Up Considerations". On the
+`--dut smu` production
 wrapper built with compile_smu_chiplet and run under the
 sep_rtl_fuse_sense run mode, which leaves +skip_fuse_sense and the SEP shadow
 preload unset so the SEP eFuse bank model answers the sense:
 sep_fuse_sense_skipped_o reads 0, sep_fuse_sense_done_o is low under cold
 reset, and it rises once after the cold reset released and after SEP eFuse read
 traffic appeared on the SMU eFuse shim command port. The SEP's
-smc_fuse_sense_done_i input follows smc_fuse_sense_done_o on every sample, and
-sep_reset_n_o rises only after it.
+smc_fuse_sense_done_i input follows smc_fuse_sense_done_o on every sample.
+sep_reset_n_o does not rise before sep_fuse_sense_done_o; its order against
+smc_fuse_sense_done_o is logged, because the SEP reset does not wait for the
+SMC's sensing.
 
 CCACHE_DISABLE=1 python3 tools/dv/run_dv.py --dut smu \\
     --items smu_sep_fuse_sense_done_test --tool verilator
@@ -37,8 +40,9 @@ class smu_sep_fuse_sense_done_test(smu_base_test):
     async def bring_up(self) -> None:
         """Arm the fuse-sense observers, then run the shared bring-up.
 
-        The sense starts when the SEP leaves reset, which happens inside the
-        bring-up sequence, so the observers cannot wait for run_scenario.
+        The sense runs after the cold reset releases, while the SEP is still in
+        reset. That is inside the bring-up sequence, so the observers cannot
+        wait for run_scenario.
         """
         dut = cocotb.top
         self.fuse_probe = SmuFuseSenseProbe(

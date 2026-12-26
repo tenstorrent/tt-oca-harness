@@ -38,6 +38,10 @@ _ARA_ADDR = 0x0C
 _ARA_REPLY = (_TARGET_ADDR & 0x7F) << 1
 _POLL_ITERS = 500
 _POLL_STEP_US = 10
+# Bench bound for the two suspend polls. No document gives a latency; the fault-free leaf needs one
+# poll for the assert and one for the release. With _POLL_ITERS a dead suspend line would end the
+# leaf at its wall-clock limit before the check reports it.
+_SUSPEND_POLL_ITERS = 50
 
 
 def _pack_timing0(thigh: int, tlow: int) -> int:
@@ -112,17 +116,23 @@ class smc_smbus_alert_suspend_test_seq(SmcCsrSeq):
         )
 
     async def _await_smbus_status(
-        self, label: str, idx: int, *, want_set: int = 0, want_clear: int = 0
+        self,
+        label: str,
+        idx: int,
+        *,
+        want_set: int = 0,
+        want_clear: int = 0,
+        iters: int = _POLL_ITERS,
     ) -> int:
         st_a = self._addr("SMC_TOP_SMC_I2C_WRAP_I2C_SMBUS_STATUS_BASE_ADDR", idx)
         st = 0
-        for i in range(_POLL_ITERS):
+        for i in range(iters):
             st = await self.csr_read(f"{label}_{i}", st_a)
             if (st & want_set) == want_set and (st & want_clear) == 0:
                 return st
             await Timer(_POLL_STEP_US, unit="us")
         raise AssertionError(
-            f"{label} timeout SMBUS_STATUS=0x{st:08x} "
+            f"{label} timeout after {iters} polls: I2C{idx} SMBUS_STATUS=0x{st:08x} "
             f"want_set=0x{want_set:x} want_clear=0x{want_clear:x}"
         )
 
@@ -296,6 +306,16 @@ class smc_smbus_alert_suspend_test_seq(SmcCsrSeq):
             "TGT_SUS_ST",
             _TARGET_IDX,
             want_set=I2C_SMBUS_STATUS_SMBSUS,
+            iters=_SUSPEND_POLL_ITERS,
+        )
+        # i2c index.adoc: the padring ties the suspend input of a controller instance high,
+        # "also while the instance drives that pad low", so "SMBUS_STATUS.SMBSUS therefore
+        # reads 0 on a controller instance".
+        host_st = self._addr("SMC_TOP_SMC_I2C_WRAP_I2C_SMBUS_STATUS_BASE_ADDR", _HOST_IDX)
+        host_sus = await self.csr_read("HOST_SUS_ST", host_st)
+        assert not host_sus & I2C_SMBUS_STATUS_SMBSUS, (
+            f"host I2C{_HOST_IDX} SMBUS_STATUS=0x{host_sus:08x} reads SMBSUS while it drives "
+            "suspend; a controller instance reads 0 (i2c index.adoc)"
         )
         await self.csr_write(
             "I2C1_SUS_DEASSERT",
@@ -306,9 +326,21 @@ class smc_smbus_alert_suspend_test_seq(SmcCsrSeq):
             "TGT_SUS_CLR",
             _TARGET_IDX,
             want_clear=I2C_SMBUS_STATUS_SMBSUS,
+            iters=_SUSPEND_POLL_ITERS,
+        )
+        host_rel = await self.csr_read("HOST_SUS_CLR", host_st)
+        assert not host_rel & I2C_SMBUS_STATUS_SMBSUS, (
+            f"host I2C{_HOST_IDX} SMBUS_STATUS=0x{host_rel:08x} reads SMBSUS after the release"
         )
         self.suspend_ok = True
         cocotb.log.info("CHK-SMBUS-ALERT-SUS-SUSPEND: target STATUS follows host SMBSUS")
+        cocotb.log.info(
+            "CHK-SMBUS-ALERT-SUS-HOST-SMBSUS: host I2C%d SMBUS_STATUS read 0x%08x while it drove "
+            "suspend and 0x%08x after the release, SMBSUS 0 in both (controller instance)",
+            _HOST_IDX,
+            host_sus,
+            host_rel,
+        )
         cocotb.log.info(
             "CHK-SMBUS-ALERT-SUS-BASIC: alert=%s ara=%s clr=%s sus=%s",
             self.alert_seen,

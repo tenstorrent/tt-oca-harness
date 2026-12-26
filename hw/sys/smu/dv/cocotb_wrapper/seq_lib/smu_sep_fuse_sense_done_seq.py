@@ -9,16 +9,21 @@ own skip flag -- is required to read 0, so the rising edge this sequence times
 is a completed sense and not the plusarg path's forced value.
 
 The observers are armed before bring-up; this sequence scores what they
-recorded. Only the ordering is asserted: the sense duration is unstated, so it
-is logged rather than compared.
+recorded. Only orders are compared: the sense duration is unstated, so it is
+logged.
 
 ``doc/integrator/src/smu-sep.adoc`` ("eFuse and Lifecycle") has the SMU wire
-``smc_fuse_sense_done_o`` into the SEP's ``smc_fuse_sense_done_i``, and
-("Bring-Up Considerations") starts the SEP boot sequence after the SMC
-completes fuse sensing and releases the SEP reset. The wire monitor armed with
-the observers compares the two on every ``clk_smu_i`` sample from before the
-cold reset to the SEP sense, and the rises recorded after the cold release
-order ``sep_reset_n_o`` after ``smc_fuse_sense_done_o``.
+``smc_fuse_sense_done_o`` into the SEP's ``smc_fuse_sense_done_i``. The wire
+monitor armed with the observers compares the two on every ``clk_smu_i`` sample
+from before the cold reset releases until both sense outputs and
+``sep_reset_n_o`` have risen. "Bring-Up Considerations" has the SEP leave reset
+"once its own fuse sensing completes" and
+``ext_boot_seq_done_i`` is passed on. ``sep_fuse_sense_done_o`` indicates that
+completion (``doc/integrator/src/smu-smc.adoc``), and the SEP synchronizes the
+AND of both terms into its reset (``hw/sys/sep/doc/reset_controller.adoc``), so
+``sep_reset_n_o`` must not rise before ``sep_fuse_sense_done_o``. The BL0 ROM then
+waits for the SMC's sensing, so ``sep_reset_n_o`` can rise before or after
+``smc_fuse_sense_done_o``: that order is logged.
 """
 
 from __future__ import annotations
@@ -124,6 +129,7 @@ class smu_sep_fuse_sense_done_seq:
         await ClockCycles(dut.clk_smu_i, SETTLE_CYCLES)
         t_cold = probe.last_rise("rst_cold_n_o")
         t_sep_reset = await self._wait_rise_after("sep_reset_n_o", t_cold)
+        await self._wait_rise_after("smc_fuse_sense_done_o", t_cold)
         await ClockCycles(dut.clk_smu_i, SETTLE_CYCLES)
         probe.stop()
         self.wire.stop()
@@ -191,17 +197,23 @@ class smu_sep_fuse_sense_done_seq:
         sb.expect_eq(
             "CHK-SMU-SMC-SENSE-TO-SEP the SEP's smc_fuse_sense_done_i equals smc_fuse_sense_done_o "
             "on every clk_smu_i sample, with the wire seen low and high; after the cold release "
-            "smc_fuse_sense_done_o rises once and every sep_reset_n_o rise comes after it",
+            "smc_fuse_sense_done_o rises once and sep_reset_n_o rises",
             (
                 wire.mismatches,
                 wire.done_low >= 1,
                 wire.done_high >= 1,
                 len(smc_done_rises),
                 len(sep_reset_rises) >= 1,
-                all(t > smc_done_rises[0] for t in sep_reset_rises) if smc_done_rises else False,
             ),
-            (0, True, True, 1, True, True),
+            (0, True, True, 1, True),
             evidence="CHK-SMU-SMC-SENSE-TO-SEP",
+        )
+        sb.expect_eq(
+            f"CHK-SMU-SEP-RESET-AFTER-SENSE sep_reset_n_o, first released at {t_sep_reset} ps, "
+            f"does not rise before sep_fuse_sense_done_o, at {t_done} ps",
+            t_sep_reset >= t_done,
+            True,
+            evidence="CHK-SMU-SEP-RESET-AFTER-SENSE",
         )
         self.log.info(
             "OBSERVATION sep_reset_n_o rose at %d ps, %d ps after smc_fuse_sense_done_o",
