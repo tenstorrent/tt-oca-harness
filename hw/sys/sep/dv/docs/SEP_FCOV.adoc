@@ -1457,9 +1457,17 @@ A change to an exclusion list is graded by a re-render of a named finished
 run, `python3 tools/dv/run_dv.py --dut sep --run-dir <run> --stage cov_report`,
 and the report must complete with no missing-object warning. A report run
 with `-excl_strict` must show the same counts as a run without it, which shows
-that no excluded object has a hit. The report does not reject an entry with
-a stale checksum, so the review of an entry checks it against a fresh
-`urg -dump full_exclusions` of its scope (<<sep-fcov-reopen>>). A
+that no excluded object has a hit. The report must also give no
+`UCAPI-EL-MCM` warning: the warning means that URG dropped exclusions of the
+scope that it names. URG applies many entries with a stale checksum and gives
+no warning, so the review of an entry also checks it against a fresh
+`urg -dump full_exclusions` of its scope (<<sep-fcov-reopen>>).
+A `CHECKSUM` holds a module number and a metric number. The module number can
+depend on the path of the checkout that built the database, so it can differ
+from the dump, and URG can drop an entry, with no RTL change. The metric number
+does not depend on the path. The branch entry of `km_crc_engine` and the line
+entry of `efuse_guard` are two that URG drops when their module number
+differs. A
 change to `sep_cov_scope.hier` takes a new compile (`--rebuild`) and a new
 coverage regression, because the scope applies at compile time.
 
@@ -1471,8 +1479,8 @@ the calendar does not reopen it. It reopens when:
 
 * an RTL change touches a module or instance that an entry names. The review
   re-dumps that scope with `urg -dump full_exclusions` and checks the entry
-  against the dump, because the report applies an entry with a stale checksum
-  and does not reject it;
+  against the dump, because the report can apply an entry with a stale checksum
+  and give no warning;
 * a design change removes the tie, parameter, unconnected port or generate
   condition that the entry rests on;
 * a leaf covers a point that an entry excludes, which shows that the fact the
