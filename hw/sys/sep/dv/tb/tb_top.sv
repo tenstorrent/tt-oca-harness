@@ -5173,6 +5173,22 @@ module sep_uvm_top
     assign km_engine_key_valid_o[2] = `KM_CRY.u_aes_wrapper_s3c_scan.aes_keymgr_key.valid;
     assign km_engine_key_valid_o[3] =
         `KM_CRY.u_sep_crypto_otbn_wrapper_s3c_scan.otbn_keymgr_key.valid;
+    // KM-SHARE: |word of each stored key-share word (layout in
+    // sep_tb_signal_list.svh). The bus reads a share word as 0 whatever it holds.
+    for (genvar s = 0; s < 2; s++) begin : g_km_share
+        for (genvar i = 0; i < 8; i++) begin : g_word
+            assign km_share_nonzero_o[8*s + i] =
+                |`KM_CRY.u_hmac_wrapper_s3c_scan.hmac_keymgr_key.key[s][32*i +: 32];
+            assign km_share_nonzero_o[16 + 8*s + i] =
+                |`KM_CRY.u_kmac_wrapper_s3c_scan.kmac_keymgr_key.key[s][32*i +: 32];
+            assign km_share_nonzero_o[32 + 8*s + i] =
+                |`KM_CRY.u_aes_wrapper_s3c_scan.aes_keymgr_key.key[s][32*i +: 32];
+        end
+        for (genvar i = 0; i < 12; i++) begin : g_otbn_word
+            assign km_share_nonzero_o[48 + 12*s + i] =
+                |`KM_CRY.u_sep_crypto_otbn_wrapper_s3c_scan.otbn_keymgr_key.key[s][32*i +: 32];
+        end
+    end
 `ifdef SEP_ABR_EN
 `define KM_ABR_KEY `KM_CRY.u_sep_crypto_abr_wrapper_s3c_scan.abr_key_hwif_out
     assign km_engine_key_valid_o[4] = `KM_ABR_KEY.MLDSA_SEED.KEY_CTRL.key_valid.value;
@@ -5185,9 +5201,20 @@ module sep_uvm_top
     for (genvar i = 0; i < 8; i++) begin : g_km_abr_sk_key
         assign km_abr_sk_key_o[32*i +: 32] = `KM_ABR_KEY.MLKEM_SHARED_KEY.KEY[i].data.value;
     end
+    for (genvar i = 0; i < 8; i++) begin : g_km_abr_share
+        assign km_share_nonzero_o[72 + i] = |`KM_ABR_KEY.MLDSA_SEED.KEY_SHARE0[i].data.value;
+        assign km_share_nonzero_o[80 + i] = |`KM_ABR_KEY.MLDSA_SEED.KEY_SHARE1[i].data.value;
+        assign km_share_nonzero_o[88 + i] = |`KM_ABR_KEY.MLKEM_SEED_D.KEY_SHARE0[i].data.value;
+        assign km_share_nonzero_o[96 + i] = |`KM_ABR_KEY.MLKEM_SEED_D.KEY_SHARE1[i].data.value;
+        assign km_share_nonzero_o[104 + i] = |`KM_ABR_KEY.MLKEM_SEED_Z.KEY_SHARE0[i].data.value;
+        assign km_share_nonzero_o[112 + i] = |`KM_ABR_KEY.MLKEM_SEED_Z.KEY_SHARE1[i].data.value;
+        assign km_share_nonzero_o[120 + i] = |`KM_ABR_KEY.MLKEM_MSG.KEY_SHARE0[i].data.value;
+        assign km_share_nonzero_o[128 + i] = |`KM_ABR_KEY.MLKEM_MSG.KEY_SHARE1[i].data.value;
+    end
 `undef KM_ABR_KEY
 `else
     assign km_engine_key_valid_o[7:4] = '0;
+    assign km_share_nonzero_o[135:72] = '0;
     assign km_abr_sk_valid_o = 1'b0;
     assign km_abr_sk_irq_status_o = 1'b0;
     assign km_abr_sk_irq_enable_o = 1'b0;

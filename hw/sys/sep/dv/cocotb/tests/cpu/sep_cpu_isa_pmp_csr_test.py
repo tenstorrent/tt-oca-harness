@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""The core runs RV32 M, C, Zba, Zbb and Zbc, traps Zbs, keeps 16 distinct pmpaddr registers, mrac grants no permission, lockstep_status_o stays 0 under every lockstep_ctrl_i value, mhpmcounter3-6 count their selected events, and the core halts and resumes through mpmc, the MPC debug interface and the PMU interface.
+"""The core runs RV32 M, C, Zba, Zbb and Zbc, traps Zbs, keeps 16 distinct pmpaddr registers, mrac grants no permission, lockstep_status_o stays 0 under every lockstep_ctrl_i value, mhpmcounter3-6 count their selected events, a PMP rule without W or X denies a user-mode store or fetch, and the core halts and resumes through mpmc, the MPC debug interface and the PMU interface.
 
 Firmware ``cpu_isa_pmp_csr_test`` is built for RV32I. Its only M, C, Zba, Zbb,
 Zbc or Zbs encodings are the explicit instruction words of the table rows, of
-``bset`` and of the mul and div words of the performance-counter block (the
-crt0 start-up code before ``main`` and the completion code after it are
-outside the graded window). This test draws the operands, the 16
-``pmpaddr`` values, the four ``mrac`` values and the seeded SRAM words from the
+``bset``, of the ``c.addi`` words of the ``minstret`` block and of the mul and
+div words of the performance-counter block (the crt0 start-up code before
+``main`` and the completion code after it are outside the graded window). This
+test draws the operands, the 16 ``pmpaddr`` values, the four ``mrac`` values and the seeded SRAM words from the
 run seed, computes the expected result of every row with an instruction model
 written from the ratified ISA text (``env/sep_rv_isa_golden`` for M, Zba, Zbb
 and Zbc, ``_c_model`` below for the four C rows), patches operands and
@@ -46,7 +46,8 @@ counts the CPU trace retirements of the ``minstret`` block. It grades:
   check of the leaf.
 * CHK-MRAC (host) for each drawn ``mrac`` value the CSR reads back the drawn
   value, the user-mode load from the PMP-denied SRAM region traps with
-  ``mcause`` 5 and the denied word does not reach its register; the
+  ``mcause`` 5 and ``mscause`` 3, ``pmpcfg0`` and ``pmpaddr2`` read back the
+  written rule, and the denied word does not reach its register; the
   allowed-region load of the same run returns the stored word (control). Each
   2-bit region field of a draw is 0b00, 0b01 or 0b10, a legal value of a R/W
   WARL field, so it reads back as written (VeeR EL2 PRM at bff44253,
@@ -55,8 +56,10 @@ counts the CPU trace retirements of the ``minstret`` block. It grades:
   draw equal to the start-up value ``MRAC_BOOT`` is redrawn, so a core that
   ignores the write fails the readback.
 * CHK-TRACE-INSTRET (host) the ``minstret`` delta over the straight-line block
-  equals the retirements that the trace monitor counts from the first
-  ``minstret`` read up to the second.
+  and the retirements that the trace monitor counts from the first ``minstret``
+  read up to the second are both ``INSTRET_BLOCK_RETIRES``, the number of
+  instructions in the block. The block spans fewer bytes than 4 times that
+  count, so it holds compressed instructions.
 * CHK-LOCKSTEP-INERT (host, VCS) while the instruction rows run inside the
   graded window, the bench drives the ``tb_top`` variable ``lockstep_ctrl_i``
   (wired to the ``sep_wrapper`` port) through all four values in a drawn
@@ -66,10 +69,10 @@ counts the CPU trace retirements of the ``minstret`` block. It grades:
   built with ``RV_LOCKSTEP_ENABLE``; ``hw/sys/sep/doc/cpu.adoc``: lockstep is
   disabled in the checked-in configuration). The line logs the retired count
   of each held value, the retirements with each control bit (bit 0, bit 1) at
-  1 and the rises of each bit at the variable, so a walk that did not reach
-  the port or retired too few instructions fails. No cited specification
-  states which bit holds which control, so the check names the bits by
-  position and the layout is logged (``INFO-LOCKSTEP-LAYOUT``). Not graded; no open
+  1 and the rises of each bit at the variable, so a walk that did not
+  change the variable or retired too few instructions fails. No cited
+  specification states which bit holds which control, so the check names the
+  bits by position and the layout is logged (``INFO-LOCKSTEP-LAYOUT``). Not graded; no open
   specification question. Verilator does not take a cocotb
   write of that variable: the leg is skipped there with an ``INFO-LOCKSTEP-SKIP``
   line and the check is required evidence on VCS only.
@@ -79,9 +82,9 @@ counts the CPU trace retirements of the ``minstret`` block. It grades:
   events 9, 10, 11, 12 on ``mhpmevent3``-``6``, pass 1 rotates them to 12, 9,
   10, 11. Each ``mhpmevent`` reads back the written event, each
   ``mhpmcounter`` low word equals the block count of its event and each high
-  word is 0. VeeR EL2 PRM (the PRM below: tt-Cores-VeeR-EL2 ``docs/source`` at the Bender pin bff44253
-  (``Bender.yml:295``; the PRM is not vendored)), ``performance.md``: counters
-  3 to 6 are functional, the event table (9 multiplications, 10 divisions and
+  word is 0. VeeR EL2 PRM (the PRM below: tt-Cores-VeeR-EL2 ``docs/source`` at
+  the Bender pin bff44253 (the ``veer_el2`` revision in ``Bender.yml``; the PRM
+  is not vendored)), ``performance.md``: counters 3 to 6 are functional, the event table (9 multiplications, 10 divisions and
   remainders, 11 loads, 12 stores committed; "IP, 0/1"), the selectors are
   WARL and a reserved value reads 0. The pinned RTL agrees
   (``vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/dec/el2_dec_tlu_ctl.sv``:
@@ -109,8 +112,8 @@ counts the CPU trace retirements of the ``minstret`` block. It grades:
   and for ``HOLD_IDLE`` further clocks; then the bench drives
   ``i_cpu_run_req_i`` and requires the PMU run handshake (below) and a
   retirement within ``RUN_BOUND`` clocks. The ``mcycle`` delta across the halt
-  is below ``FWHALT_MCYCLE_MAX``, which is smaller than the quiet clocks, and
-  ``mpmc`` reads 0. PRM at bff44253, ``power.md``: "Core Firmware-Initiated
+  is above 0 (the counter is live) and below ``FWHALT_MCYCLE_MAX``, which is
+  smaller than the quiet clocks, and ``mpmc`` reads 0. PRM at bff44253, ``power.md``: "Core Firmware-Initiated
   Halt", the Core Activity States table (pmu/fw-halt: "mcycle not
   incremented"), "Core Wake-Up Events" (PMU run request) and the ``mpmc``
   table (halt R0/W1, haltie R/W).
@@ -143,6 +146,74 @@ counts the CPU trace retirements of the ``minstret`` block. It grades:
   during the halt spin. The input has no consumer while
   ``dmi_uncore_enable_i`` is 0 (``hw/sys/sep/doc/port_table.adoc``, DMI rows),
   so the walk is logged (``INFO-DMI-UNCORE-RDATA``) and not graded.
+* CHK-PMP-STORE-DENY (host) a user-mode stub loads the word of an SRAM page
+  whose rule gives R and not W, stores to a page whose rule gives R and W, then
+  stores to the first page. The load returns the word, so the rule matches; the
+  second store traps once with ``mcause`` 7, ``mscause`` 3 and ``mepc`` at that
+  store, and a machine-mode read returns the word unchanged. VeeR EL2 PRM at the
+  Bender pin bff44253, ``physical-memory-protection.md``: "*W* - write
+  permission; when set to *1*, allows data store to the corresponding address
+  region; otherwise memory access will result in a store access-fault
+  exception"; table "PMP related exception codes" (1 fetch, 5 load, 7 store);
+  "Whenever a PMP access fault exception is raised, the machine secondary cause
+  register (`mscause`) value is *0x03*". CTRL-PMP-STORE-TWIN: the store to the
+  R and W page lands, and a second pass at the same addresses with W = 1 on the
+  denied page reaches the ``ecall`` (``mcause`` 8) and its store lands.
+* CHK-PMP-EXEC-DENY (host) user mode jumps to an ICCM page whose rule gives R
+  and not X: one trap with ``mcause`` 1, ``mscause`` 3 and ``mepc`` at the
+  target. Same PRM file: "*X* - execute permission; when set to *1*, allows
+  instruction fetch from the corresponding address region; otherwise memory
+  access will result in an instruction access-fault exception".
+  CTRL-PMP-EXEC-TWIN: with X = 1 in the same rule, the ``ecall`` at the same
+  target executes (``mcause`` 8, ``mepc`` at the target). In user mode an
+  address with no matching rule faults too, so each denied page has a rule with
+  R = 1 and one bit differs between the two passes. The load shows the match of
+  the store page; ``pmpcfg0`` and ``pmpaddr1`` must read back the written rule of
+  the fetch page in each pass. These checks grade no held FCOV cell and release
+  no bit.
+
+* Smepmp (host), the last leg of the firmware, all accesses in machine mode.
+  Golden: RISC-V ISA Manual, release 20250508, ``src/smepmp.adoc`` ("Smepmp"
+  Extension, Version 1.0), section Proposal, and ``src/machine.adoc``, section
+  Locking and Privilege Mode; ``hw/sys/sep/doc/cpu.adoc`` (Processor Core): 16
+  PMP entries "with Smepmp enabled"; ``mcause`` and ``mscause`` from the PRM
+  file above. A denied access traps once at the probe instruction; an allowed
+  access does not trap. No CSR access of the leg traps (count in each CSR
+  record). These checks grade no held FCOV cell.
+
+  * CHK-SMEPMP-LOCK-MMODE a rule with R only lets a store land while L = 0
+    (control: ``pmpcfg0`` and ``pmpaddr0`` read back the rule), and denies it with
+    ``mcause`` 7 once L = 1; the word keeps the first store. "When the L bit is set, these permissions are enforced for all
+    privilege modes. When the L bit is clear, any M-mode access matching the PMP
+    entry will succeed".
+  * CHK-SMEPMP-RLB-EDIT ``mseccfg.RLB`` reads 1 after the write; the locked rule
+    then takes W = 1 and a store lands, and its ``pmpaddr`` takes another value.
+    "When ``mseccfg.RLB`` is 1 *locked* PMP rules may be removed/modified and
+    *locked* PMP entries may be edited."
+  * CHK-SMEPMP-RLB-LOCKOUT with RLB cleared, a write to the locked ``pmpcfg`` and
+    ``pmpaddr`` changes neither, a write of RLB = 1 reads back 0, and a further
+    write of the entry still changes neither. The same record needs the edits
+    of CHK-SMEPMP-RLB-EDIT, so a core that never edits a locked rule fails.
+    "When ``mseccfg.RLB`` is 0 and ``pmpcfg.L`` is 1 in any rule or entry
+    (including disabled entries), then ``mseccfg.RLB`` remains 0 and any further
+    modifications to ``mseccfg.RLB`` are ignored until a *PMP reset*."
+  * CHK-SMEPMP-MMWP a load and a store to a page that no rule matches complete
+    while MMWP = 0 (control). With MMWP = 1 they trap with ``mcause`` 5 and 7,
+    after a write of 0, and after the write that sets MML with MMWP = 0, the bit
+    reads 1; after the write of 0 the load traps again, and with a rule on the
+    page the load returns the word of the first store (control). "once
+    set it cannot be unset until a *PMP reset*. When set it changes the default
+    PMP policy for M-mode when accessing memory regions that don't have a
+    matching PMP rule, to *denied* instead of *ignored*."
+  * CHK-SMEPMP-MML a load from a page whose rule has L = 0 and R, W = 1 completes
+    while MML = 0 (control). With MML = 1 the load and a store trap with
+    ``mcause`` 5 and 7, after a write of 0 the bit reads 1 and the load traps
+    again, a write of L, R and X to the entry leaves its ``pmpcfg`` unchanged, and
+    a write of L, R and W lands and the load completes (control). "An
+    _S/U-mode-only_ rule is *enforced* on Supervisor and User modes and *denied*
+    on Machine mode."; "Adding a rule with executable privileges that either is
+    *M-mode-only* or a *locked* *Shared-Region* is not possible and such
+    ``pmpcfg`` writes are ignored, leaving ``pmpcfg`` unchanged."
 
 Expected values come from the drawn stimulus, the ISA model and the PRM,
 never from a DUT read. cpu run mode, ``+skip_fuse_sense``, Verilator and VCS.
@@ -215,10 +286,58 @@ MRAC_BOOT = 0xA8AAAAAA
 # else: the PMP-allowed and the PMP-denied region of the mrac step.
 ALLOW_REG = _SRAM_BASE + _SRAM_SIZE - 0x2000
 DENY_REG = _SRAM_BASE + _SRAM_SIZE - 0x1000
+# The SRAM page that no PMP rule matches in the Smepmp leg. The page below it is
+# only written to pmpaddr0.
+NOMATCH_REG = _SRAM_BASE + _SRAM_SIZE - 0x3000
 
 # RISC-V cause codes (Privileged Architecture, mcause table).
 MCAUSE_ILLEGAL = 2
 MCAUSE_LOAD_FAULT = 5
+MCAUSE_FETCH_FAULT = 1
+MCAUSE_STORE_FAULT = 7
+MCAUSE_ECALL_U = 8
+# mscause of a PMP access fault (VeeR EL2 PRM, physical-memory-protection.md).
+MSCAUSE_PMP = 3
+
+# mseccfg bits, pmpcfg bytes, the low bits of a 4 KiB NAPOT pmpaddr, the value that
+# a denied load of the Smepmp leg leaves in its register, and the CSR records of
+# that leg in order.
+SEC_MML = 1 << 0
+SEC_MMWP = 1 << 1
+SEC_RLB = 1 << 2
+# RISC-V Privileged Architecture, pmpcfg layout: R bit 0, W bit 1, X bit 2, A
+# bits 4:3 (NAPOT = 3), L bit 7; pmpaddr holds address bits 33:2, and a NAPOT
+# region of 4 KiB has its 9 low bits at 1.
+CFG_R = 0x19  # NAPOT, R
+CFG_RX = 0x1D  # NAPOT, R, X
+CFG_L_R = 0x99  # L, NAPOT, R
+CFG_L_RW = 0x9B  # L, NAPOT, R, W
+CFG_RW = 0x1B  # NAPOT, R, W
+CFG_NONE = 0x18  # NAPOT, no permission
+NAPOT_4K = 0x1FF
+MPROBE_NONE = 0xDEADC0DE
+SMP_CSR_STEPS = (
+    "open",
+    "lock",
+    "edit_cfg",
+    "edit_addr",
+    "rlb_clr",
+    "locked_wr",
+    "rlb_again",
+    "wp_set",
+    "wp_clr",
+    "ml_rule",
+    "ml_set",
+    "ml_exec",
+    "ml_mrule",
+)
+SMEPMP_EVIDENCE = (
+    "CHK-SMEPMP-LOCK-MMODE",
+    "CHK-SMEPMP-RLB-EDIT",
+    "CHK-SMEPMP-RLB-LOCKOUT",
+    "CHK-SMEPMP-MMWP",
+    "CHK-SMEPMP-MML",
+)
 
 # lockstep_ctrl_i bits. hw/sys/sep/doc/port_table.adoc:58 names two controls
 # (disable corruption detection, error-injection enable) but states no bit
@@ -258,10 +377,14 @@ RUN_HOLD = 64
 # Clocks the bench holds an MPC or PMU halt request: room for a quiet run of
 # HALT_IDLE clocks that starts within HALT_BOUND clocks of the raise.
 HALT_REQ_HOLD = HALT_BOUND + HALT_IDLE
-# mcycle delta allowed across the firmware halt: the instructions around the
+# Upper bound of the mcycle delta across the firmware halt: the instructions around the
 # halt and the wake-up, far below the HALT_IDLE + HOLD_IDLE halted clocks.
 FWHALT_MCYCLE_MAX = 512
 MPMC_AFTER_WAKE = 0  # halt reads 0 (R0/W1); haltie reads the written 0
+# Instructions of instret_block() (fw/tests/cpu_isa_pmp_csr_test) from isa_r1 up to
+# isa_r2, in program order: csrr minstret, addi, 30 addi, 8 c.addi, lw, addi and 31 xor.
+# The block has no branch, so each one retires once.
+INSTRET_BLOCK_RETIRES = 1 + 1 + 30 + 8 + 1 + 1 + 31
 # Fixed block of perf_block() and the event selections of its two passes.
 PERF_BLOCK = {9: 5, 10: 3, 11: 7, 12: 6}
 PERF_EVENTS = ((9, 10, 11, 12), (12, 9, 10, 11))
@@ -443,6 +566,7 @@ class IsaCfg:
             out += list(r)
         out += [0] * (4 * (NROW_MAX - len(self.rows)))
         out.append(self.pmpx)
+        out.append(NOMATCH_REG)
         return out
 
     def draw_lines(self) -> list[str]:
@@ -489,7 +613,10 @@ class sep_cpu_isa_pmp_csr_test(sep_base_test):
         "CHK-FWHALT",
         "CHK-MPC-HALT",
         "CHK-PMU-HALT",
+        "CHK-PMP-STORE-DENY",
+        "CHK-PMP-EXEC-DENY",
     )
+    required_evidence += SMEPMP_EVIDENCE
 
     def build_phase(self) -> None:
         super().build_phase()
@@ -551,7 +678,8 @@ class sep_cpu_isa_pmp_csr_test(sep_base_test):
                 bad.append(
                     f"row={i} op={OPS[op][0]} a=0x{a:08x} b=0x{b:08x} exp=0x{exp:08x} got=0x{got:08x}"
                 )
-            per_ext[OPS[op][1]] += 1
+            else:
+                per_ext[OPS[op][1]] += 1
         zbs = self._recs("ZBS")
         if len(zbs) != 1:
             raise AssertionError(f"CHK-ISA FAIL: {len(zbs)} ZBS lines")
@@ -668,6 +796,8 @@ class sep_cpu_isa_pmp_csr_test(sep_base_test):
         recs = self._recs("MRAC")
         if len(recs) != NMRAC:
             raise AssertionError(f"CHK-MRAC FAIL: {len(recs)} MRAC lines, expected {NMRAC}")
+        want_cfg = CFG_NONE << 16 | CFG_R << 8 | CFG_RX
+        want_addr2 = (DENY_REG >> 2) | NAPOT_4K
         for j, rec in enumerate(recs):
             kv = rec.kv
             mc = int(kv["mcause"])
@@ -678,12 +808,17 @@ class sep_cpu_isa_pmp_csr_test(sep_base_test):
                 f"mcause=0x{mc:x} traps={int(kv['traps'])} allowed_reg=0x{rok:08x} "
                 f"allowed_word=0x{cfg.aw[j]:08x} denied_reg=0x{rden:08x} "
                 f"denied_word=0x{cfg.dw[j]:08x}"
+                f" mscause=0x{int(kv['mscause']):x} cfg=0x{int(kv['cfg']):x}"
+                f" addr2=0x{int(kv['addr2']):08x}"
             )
             ok = (
                 int(kv["j"]) == j
                 and int(kv["v"]) == cfg.mrac[j]
                 and int(kv["rb"]) == cfg.mrac[j]
                 and mc == MCAUSE_LOAD_FAULT
+                and int(kv["mscause"]) == MSCAUSE_PMP
+                and int(kv["cfg"]) == want_cfg
+                and int(kv["addr2"]) == want_addr2
                 and int(kv["traps"]) == 1
                 and rok == cfg.aw[j]
                 and rden != cfg.dw[j]
@@ -708,11 +843,14 @@ class sep_cpu_isa_pmp_csr_test(sep_base_test):
         if win is None:
             raise AssertionError("CHK-TRACE-INSTRET FAIL: the trace never retired the block")
         n, events = win
+        size = sy["isa_r2"] - sy["isa_r1"]
         body = (
-            f"delta_instret={delta} trace_retires={n} trace_events={events} "
+            f"delta_instret={delta} trace_retires={n} expect={INSTRET_BLOCK_RETIRES} "
+            f"trace_events={events} block_bytes={size} "
             f"r1=0x{int(kv['r1']):08x} r2=0x{int(kv['r2']):08x}"
         )
-        if delta != n or n == 0 or events:
+        want = INSTRET_BLOCK_RETIRES
+        if delta != want or n != want or events or size >= 4 * want:
             raise AssertionError(f"CHK-TRACE-INSTRET FAIL: {body}")
         self.logger.info("CHK-TRACE-INSTRET PASS: %s", body)
         return 1
@@ -1098,12 +1236,14 @@ class sep_cpu_isa_pmp_csr_test(sep_base_test):
             body += " " + t2
         if r.get("done_clk") is None or r["done_clk"] >= recs[0].clk:
             bad.append("the wake-up did not come before the FWHALT line")
-        if delta >= FWHALT_MCYCLE_MAX:
-            bad.append(f"mcycle advanced {delta} across the halt")
+        if not 0 < delta < FWHALT_MCYCLE_MAX:
+            bad.append(
+                f"mcycle advanced {delta} across the halt, want 1 to {FWHALT_MCYCLE_MAX - 1}"
+            )
         if kv["mpmc"] != MPMC_AFTER_WAKE:
             bad.append(f"mpmc reads 0x{kv['mpmc']:x}")
         body += (
-            f" mcycle_delta={delta} max={FWHALT_MCYCLE_MAX} quiet_clocks>={HALT_IDLE + HOLD_IDLE}"
+            f" mcycle_delta={delta} min=1 max={FWHALT_MCYCLE_MAX} quiet_clocks>={HALT_IDLE + HOLD_IDLE}"
             f" mpmc=0x{kv['mpmc']:x}/0x{MPMC_AFTER_WAKE:x}"
         )
         if bad:
@@ -1135,6 +1275,202 @@ class sep_cpu_isa_pmp_csr_test(sep_base_test):
             raise AssertionError(f"CHK-PMU-HALT FAIL: {body}; {bad}")
         self.logger.info("CHK-PMU-HALT PASS: %s", body)
         return 1
+
+    def _grade(self, name: str, faults: list[str], body: str) -> list[str]:
+        """Log one PASS or FAIL line; the FAIL text, or an empty list."""
+        if not faults:
+            self.logger.info("%s PASS: %s", name, body)
+            return []
+        msg = f"{name} FAIL: {body}; {faults}"
+        self.logger.error(msg)
+        return [msg]
+
+    def _chk_pmp_wx(self, sy: dict[str, int]) -> int:
+        """CHK-PMP-STORE-DENY and CHK-PMP-EXEC-DENY with their twins."""
+        wr = [{k: int(v) for k, v in rec.kv.items()} for rec in self._recs("PMPW")]
+        ex = [{k: int(v) for k, v in rec.kv.items()} for rec in self._recs("PMPE")]
+        if [kv["w"] for kv in wr] != [0, 1] or [kv["x"] for kv in ex] != [0, 1]:
+            raise AssertionError(
+                f"CHK-PMP-STORE-DENY FAIL: {len(wr)} PMPW and {len(ex)} PMPE lines, want 2 and 2"
+            )
+
+        def cmp(kv: dict[str, int], want: dict[str, int]) -> tuple[list[str], str]:
+            bad = [f"{k}=0x{kv[k]:x} want 0x{v:x}" for k, v in want.items() if kv[k] != v]
+            return bad, " ".join(f"{k}=0x{v:x}" for k, v in kv.items())
+
+        dw = self.tcfg.dw
+        new = [w ^ _M32 for w in dw]
+        fails: list[str] = []
+        bad, body = cmp(
+            wr[0],
+            {
+                "traps": 1,
+                "mcause": MCAUSE_STORE_FAULT,
+                "mscause": MSCAUSE_PMP,
+                "mepc": sy["umode_store_deny"],
+                "rd": dw[0],
+                "dword": dw[0],
+            },
+        )
+        fails += self._grade("CHK-PMP-STORE-DENY", bad, body)
+        bad, body = cmp(
+            wr[1],
+            {
+                "traps": 1,
+                "mcause": MCAUSE_ECALL_U,
+                "mepc": sy["umode_store_exit"],
+                "aword": new[1],
+                "dword": new[1],
+            },
+        )
+        if wr[0]["aword"] != new[0]:
+            bad.append(f"w=0 aword=0x{wr[0]['aword']:x} want 0x{new[0]:x}")
+        body += f" w0_aword=0x{wr[0]['aword']:x}"
+        fails += self._grade("CTRL-PMP-STORE-TWIN", bad, body)
+        # pmpcfg0: entry 0 is the stub page (R, X), entry 1 the target page.
+        addr1 = (sy["umode_xtgt"] >> 2) | NAPOT_4K
+        want = {
+            "cfg": CFG_R << 8 | CFG_RX,
+            "addr1": addr1,
+            "traps": 1,
+            "mcause": MCAUSE_FETCH_FAULT,
+            "mscause": MSCAUSE_PMP,
+            "mepc": sy["umode_xtgt"],
+        }
+        fails += self._grade("CHK-PMP-EXEC-DENY", *cmp(ex[0], want))
+        want = {
+            "cfg": CFG_RX << 8 | CFG_RX,
+            "addr1": addr1,
+            "traps": 1,
+            "mcause": MCAUSE_ECALL_U,
+            "mepc": sy["umode_xtgt"],
+        }
+        fails += self._grade("CTRL-PMP-EXEC-TWIN", *cmp(ex[1], want))
+        if fails:
+            raise AssertionError("; ".join(fails))
+        return 2
+
+    def _chk_smepmp(self, sy: dict[str, int]) -> int:
+        """The CHK-SMEPMP checks on the SMPA (access) and SMPC (CSR) records."""
+        lw, mw, nw = self.tcfg.dw[:3]
+        ld_pc, st_pc = sy["mprobe_load_pc"], sy["mprobe_store_pc"]
+
+        def ok(v: int) -> tuple[int, ...]:
+            return (v & _M32, 0, 0, 0, 0)
+
+        def no_st(v: int) -> tuple[int, ...]:
+            return (v & _M32, 1, MCAUSE_STORE_FAULT, MSCAUSE_PMP, st_pc)
+
+        no_ld = (MPROBE_NONE, 1, MCAUSE_LOAD_FAULT, MSCAUSE_PMP, ld_pc)
+        # Step: (value, traps, mcause, mscause, mepc). A load of the word after a
+        # store step shows whether that store landed.
+        lock = {"open_st": ok(~lw), "lock_st": no_st(lw), "lock_ld": ok(~lw)}
+        edit = {"edit_st": ok(lw), "edit_ld": ok(lw)}
+        mmwp = {
+            "nomatch_ld": ok(nw),
+            "nomatch_st": ok(~nw),
+            "wp_ld": no_ld,
+            "wp_st": no_st(nw),
+            "wp_clr_ld": no_ld,
+            "wp_rule_ld": ok(~nw),
+        }
+        mml = {
+            "ml_open_ld": ok(mw),
+            "ml_ld": no_ld,
+            "ml_st": no_st(~mw),
+            "ml_clr_ld": no_ld,
+            "ml_mrule_ld": ok(mw),
+        }
+        arecs = [rec.kv for rec in self._recs("SMPA")]
+        crecs = [rec.kv for rec in self._recs("SMPC")]
+        steps = [kv["s"] for kv in arecs]
+        csteps = [kv["s"] for kv in crecs]
+        if steps != [*lock, *edit, *mmwp, *mml] or csteps != list(SMP_CSR_STEPS):
+            raise AssertionError(f"CHK-SMEPMP FAIL: SMPA steps {steps}, SMPC steps {csteps}")
+        acc = {kv["s"]: tuple(int(kv[k]) for k in ("v", "tr", "mc", "msc", "pc")) for kv in arecs}
+        csr = {kv["s"]: {k: int(v) for k, v in kv.items() if k != "s"} for kv in crecs}
+        c0 = {s: r["c0"] & 0xFF for s, r in csr.items()}
+        c3 = {s: r["c3"] & 0xFF for s, r in csr.items()}
+        a0 = {s: r["a0"] for s, r in csr.items()}
+        sec = {s: r["sec"] for s, r in csr.items()}
+        ctr = {s: r["tr"] for s, r in csr.items()}
+        fails: list[str] = []
+
+        def grade(name: str, want: dict[str, tuple[int, ...]], conds: dict[str, bool]) -> None:
+            bad = [
+                f"{s} want {'/'.join(f'0x{x:x}' for x in w)}"
+                for s, w in want.items()
+                if acc[s] != w
+            ]
+            bad += [text for text, good in conds.items() if not good]
+            body = " ".join(f"{s}={'/'.join(f'0x{x:x}' for x in acc[s])}" for s in want)
+            regs = {
+                "CHK-SMEPMP-LOCK-MMODE": ("open", "lock"),
+                "CHK-SMEPMP-RLB-EDIT": ("lock", "edit_cfg", "edit_addr", "rlb_clr"),
+                "CHK-SMEPMP-RLB-LOCKOUT": ("lock", "edit_cfg", "edit_addr", *SMP_CSR_STEPS[4:7]),
+                "CHK-SMEPMP-MMWP": ("rlb_again", "wp_set", "wp_clr", "ml_set"),
+                "CHK-SMEPMP-MML": SMP_CSR_STEPS[9:],
+            }[name]
+            bad += [f"{s}: {ctr[s]} CSR accesses trapped" for s in regs if ctr[s]]
+            body += " csr(sec/cfg0/cfg3/addr0/traps): " + " ".join(
+                f"{s}=0x{sec[s]:x}/0x{c0[s]:02x}/0x{c3[s]:02x}/0x{a0[s]:08x}/{ctr[s]}" for s in regs
+            )
+            fails.extend(self._grade(name, bad, body.strip()))
+
+        edited = {
+            "RLB does not read 1 after the write": bool(sec["lock"] & SEC_RLB),
+            "the locked pmpcfg did not take W with RLB=1": c0["edit_cfg"] == CFG_L_RW,
+            "the locked pmpaddr did not change with RLB=1": a0["edit_addr"] != a0["edit_cfg"],
+            "the pmpaddr was not restored with RLB=1": a0["rlb_clr"] == a0["edit_cfg"],
+        }
+        grade(
+            "CHK-SMEPMP-LOCK-MMODE",
+            lock,
+            {
+                "the L=0 rule is not R": c0["open"] == CFG_R,
+                "the L=0 rule is not on the page": a0["open"] == ((DENY_REG >> 2) | NAPOT_4K),
+                "the rule is not L,R": c0["lock"] == CFG_L_R,
+            },
+        )
+        grade("CHK-SMEPMP-RLB-EDIT", edit, edited)
+        kept = (c0["rlb_clr"], a0["rlb_clr"])
+        grade(
+            "CHK-SMEPMP-RLB-LOCKOUT",
+            {},
+            {
+                "no edit of a locked rule before the lock-out": all(edited.values()),
+                "RLB does not read 0 after the clear": not sec["rlb_clr"] & SEC_RLB,
+                "the locked entry changed with RLB=0": (c0["locked_wr"], a0["locked_wr"]) == kept,
+                "RLB set while an entry is locked": not sec["rlb_again"] & SEC_RLB,
+                "the locked entry changed after the RLB write": (c0["rlb_again"], a0["rlb_again"])
+                == kept,
+            },
+        )
+        grade(
+            "CHK-SMEPMP-MMWP",
+            mmwp,
+            {
+                "MMWP reads 1 before the write": not sec["rlb_again"] & SEC_MMWP,
+                "MMWP does not read 1 after the write": bool(sec["wp_set"] & SEC_MMWP),
+                "MMWP cleared by a write of 0": bool(sec["wp_clr"] & SEC_MMWP),
+                "MMWP cleared by the MML write": bool(sec["ml_set"] & SEC_MMWP),
+            },
+        )
+        grade(
+            "CHK-SMEPMP-MML",
+            mml,
+            {
+                "MML reads 1 before the write": not sec["ml_rule"] & SEC_MML,
+                "the rule is not R,W with L=0": c3["ml_rule"] == CFG_RW,
+                "MML does not read 1 after the write": bool(sec["ml_set"] & SEC_MML),
+                "MML cleared by a write of 0": bool(sec["ml_exec"] & SEC_MML),
+                "the L,R,X rule write changed pmpcfg": c3["ml_exec"] == c3["ml_rule"],
+                "the L,R,W rule write did not land": c3["ml_mrule"] == CFG_L_RW,
+            },
+        )
+        if fails:
+            raise AssertionError("; ".join(fails))
+        return len(SMEPMP_EVIDENCE)
 
     def _obs_lane(self) -> None:
         self.logger.info(
@@ -1174,11 +1510,14 @@ class sep_cpu_isa_pmp_csr_test(sep_base_test):
             self.logger.info("INFO-%s", line)
         sy = load_symbols(_FW_DIR)
         need = ("isa_r1", "isa_r2", "isa_bset", "umode_stub", "trap_entry")
+        need += ("umode_store", "umode_store_deny", "umode_store_exit", "umode_xtgt")
+        need += ("mprobe_load_pc", "mprobe_store_pc")
         missing = [n for n in need if n not in sy]
         if missing:
             raise AssertionError(f"firmware symbol listing lacks {missing} in {_FW_DIR}")
-        if sy["umode_stub"] & 0xFFF:
-            raise AssertionError(f"umode_stub 0x{sy['umode_stub']:08x} is not 4 KiB aligned")
+        for name in ("umode_stub", "umode_store", "umode_xtgt"):
+            if sy[name] & 0xFFF:
+                raise AssertionError(f"{name} 0x{sy[name]:08x} is not 4 KiB aligned")
         self._check_image()
         dtcm = os.path.join(os.getcwd(), "sep_dtcm_isa_pmp.hex")
         patch_param_block(_DTCM_HEX, dtcm, P_MAGIC, cfg.words())
@@ -1271,6 +1610,8 @@ class sep_cpu_isa_pmp_csr_test(sep_base_test):
             n += self._chk_fwhalt()
             n += self._chk_mpc()
             n += self._chk_pmu()
+            n += self._chk_pmp_wx(sy)
+            n += self._chk_smepmp(sy)
             n += self._chk_pmp16()
         except AssertionError:
             close_graded_window(self.logger)

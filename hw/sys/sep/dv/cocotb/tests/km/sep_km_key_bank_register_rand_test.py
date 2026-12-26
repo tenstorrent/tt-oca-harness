@@ -4,7 +4,7 @@
 
 no_cpu / lsu_stub_all_live / +skip_fuse_sense / +esrc_noise_force /
 +km_rom_hex=km_rom_poke.parhex, Adams Bridge present. Seeded (``SepSeededRng``):
-every draw is logged as ``DRAW``.
+the plan draws are logged as ``DRAW`` lines and each later leg logs its own draws.
 
 The KM CPU runs the POKE image (``tests/km_fw/km_rom_poke.S``), a legal master
 of the KM bus that executes the op lists the host posts and stores what the DUT
@@ -25,19 +25,22 @@ encapsulation vector (``env/sep_abr_kem_nist.py``), so the delivery is the same
 on every seed and the shared key that reaches the KM is not all zero.
 
 The last leg is the single-share delivery to AES
-(``hw/sys/sep/doc/crypto.adoc:192-196``: both shares are always consumed, a
+(``hw/sys/sep/doc/crypto.adoc:194-198``: both shares are always consumed, a
 single written share delivers V because the unwritten share reads as zero, and
 a Key Manager wipe clears KEY_VALID and both shares;
-``hw/ip/key_manager/doc/architecture.adoc:512-518``: the wipe pulse clears both
+``hw/ip/key_manager/doc/architecture.adoc:513-519``: the wipe pulse clears both
 shares and KEY_VALID of every sideload block). It brings up the
 entropy stack so AES can run, then for share 0 and share 1 (order drawn): the
-image writes both AES shares non-zero and sets KEY_VALID of all eight banks,
-the host pulses
+host runs one more ML-KEM encapsulation, so the KM holds a fresh shared key,
+the image writes all 136 share words non-zero and sets KEY_VALID of all eight
+banks, the host pulses
 ``SEP_CPU_CTRL.KM_WIPE_CTRL.wipe_state``, the image writes only the drawn share
 with K and sets KEY_VALID, and the host encrypts one block with AES-256 ECB
 from the sideload key.
 
-Checks (each anchored on a POKE readback or the POKE handler count):
+Checks (anchored on a POKE readback or the POKE handler count, except
+CHK-BANK-WIPE-SHARES, on the tap ``km_share_nonzero_o``, and CHK-SINGLE-SHARE,
+on the AES output and the KEY_CTRL readback):
   CHK-BANK-SHARES-RST all 136 share words read 0 after reset, before any write:
                    "One 32-bit word of key data. Write-only; reads return 0."
                    (``hw/ip/key_manager/regs/aes_wrapper_key.rdl:37``, the same
@@ -46,11 +49,22 @@ Checks (each anchored on a POKE readback or the POKE handler count):
                    reads return zero." (``architecture.adoc:291-292``). The
                    stored value after reset is undefined
                    (``aes_wrapper_key.rdl:38``) and is not observable on the bus
-  CHK-BANK-SHARES  all 136 share words read 0 after a non-zero write, key_valid 0
+  CHK-BANK-SHARES  all 136 share words read 0 after a non-zero write, key_valid 0.
+                   Its control ``CTRL-SHARE-WRITES`` requires every write accepted
+                   and all 136 stored words non-zero and known on
+                   ``km_share_nonzero_o`` before the reads
   CHK-BANK-VALID   KEY_CTRL.key_valid resets to 0, a write of 1 sets it (twice),
-                   a write of 0 clears it, and no other bank moves
+                   a write of 0 clears it, and no other bank moves. Before
+                   each clear of the clear walk all eight banks read 1, so a
+                   clear that also clears another bank fails (clear_isolated).
+                   Its control ``CTRL-BANK-VALID-WRITES`` requires the KM
+                   AXI-adapter write capture to show each write of the step
+                   with its address, strobes 0xf and data, in order
   CHK-BANK-SK      the encapsulation delivers the shared key: KEY_CTRL.key_valid 1,
-                   IRQ_STATUS.key_valid sticky, kept by a write of 0, W1C
+                   IRQ_STATUS.key_valid sticky, kept by a write of 0, W1C.
+                   Its control ``CTRL-SK-IRQ-WRITES`` requires the KM
+                   AXI-adapter write capture to show each write of the step
+                   with its address, strobes 0xf and data, in order
   CHK-SK-WORDS     the 8 KEY words of the first delivery equal the FIPS 203
                    shared key of the encapsulation vector (``NIST_KEM_ENC_K``)
                    word for word: "``KEY[i]`` holds bytes ``4i`` to ``4i+3`` of
@@ -60,7 +74,10 @@ Checks (each anchored on a POKE readback or the POKE handler count):
                    message is ``MLKEM_MSG`` word ``i`` (``adams_bridge.adoc:148-152``),
                    and the staged shares XOR to ``NIST_KEM_ENC_M``
   CHK-BANK-SK-CONSUME  a write of 0 clears key_valid; a software write of 1
-                   afterwards leaves it 0; both writes are accepted
+                   afterwards leaves it 0; both writes are accepted.
+                   Its control ``CTRL-SK-CTRL-WRITES`` requires the KM
+                   AXI-adapter write capture to show each write of the step
+                   with its address, strobes 0xf and data, in order
   CHK-BANK-SK-SW   the 8 KEY words read 0 after the consume and after the
                    refused set
   CHK-BANK-SK-IRQ  with the enable 0 the handler count does not rise and the
@@ -76,13 +93,34 @@ Checks (each anchored on a POKE readback or the POKE handler count):
                    ``rsvd[31:1]``, ``sw = r``, ``reset = 31'h0``)
   CHK-BANK-WIPE    after each single-share wipe, KEY_CTRL.key_valid of all
                    eight sideload banks reads 0 and every read is accepted
-                   (``hw/sys/sep/doc/crypto.adoc:196``,
+                   (``hw/sys/sep/doc/crypto.adoc:197-198``,
                    ``hw/ip/key_manager/doc/architecture.adoc:516-519``). Its
                    control ``CTRL-BANK-WIPE-LIVE`` requires the key_valid
                    writes to all eight banks accepted and all eight read set
-                   right before the wipe. The ML-KEM shared-key KEY_VALID that
-                   the same sentence names is not graded here: only a delivery
-                   sets it
+                   right before the wipe. CHK-BANK-WIPE-SK grades the ML-KEM
+                   shared key that the same sentence names
+  CHK-BANK-WIPE-SHARES after the same wipe, all 136 stored share words read 0
+                   (the same two sentences: the wipe clears both shares of
+                   every destination; a cleared share reads as zero,
+                   ``crypto.adoc:195-196``). The words are read on the tap
+                   ``km_share_nonzero_o``, one bit for each word, before the
+                   next key-bus write: the KM bus returns 0 for a share word
+                   whatever it holds. An unknown word fails. Its control
+                   ``CTRL-BANK-WIPE-SHARES-LIVE`` requires every share write
+                   accepted and all 136 bits 1 right before the wipe.
+                   ``CTRL-SHARE-TAP-MAP`` shows once per leaf that the tap bits
+                   of each share of each bank follow the KM writes of that
+                   share only, to 0 and back to 1
+  CHK-BANK-WIPE-SK after the same wipe, the ML-KEM shared-key KEY_CTRL.key_valid
+                   and its 8 KEY words read 0 on the KM bus and every read is
+                   accepted (``architecture.adoc:516-519``: the pulse "clears
+                   the ML-KEM shared key and its ``KEY_VALID``"). No KM write to
+                   the shared-key block comes between the delivery and the
+                   reads. Its control ``CTRL-BANK-WIPE-SK-LIVE`` requires
+                   key_valid 0 before the encapsulation, and after it key_valid
+                   1 and the 8 words equal to ``NIST_KEM_ENC_K``. The shared-key
+                   IRQ_STATUS after the wipe is logged (``INFO-BANK-WIPE-SK``):
+                   no text states it
   CHK-BANK-RST     after each engine ``SW_RESET_N`` park and release, that
                    engine's own banks read KEY_CTRL.key_valid 0; after the ABR
                    reset the shared-key KEY_CTRL.key_valid and the 8 KEY words
@@ -138,9 +176,10 @@ Checks (each anchored on a POKE readback or the POKE handler count):
                    (``hw/sys/sep/doc/reset_controller.adoc:156``), and a new
                    transaction on an isolated path completes with SLVERR and
                    read data 0x1501A7ED (``reset_controller.adoc:142-144``).
-                   Its control ``CTRL-KM-ISO-RD-HELD`` requires the key-path
-                   isolate-complete bit (``crypto_isolated_probe_o``,
-                   ``km_<engine>``) to read 1 before and after the load
+                   The leaf waits (bounded, a timeout fails it) until the
+                   key-path isolate-complete bit (``crypto_isolated_probe_o``,
+                   ``km_<engine>``) reads 1 before the load, and
+                   ``CTRL-KM-ISO-RD-HELD`` requires it to read 1 after the load
 
   CHK-KEYCSR-SK-WZC-ONE a write of 1 to the shared-key KEY_CTRL with key_valid
                    1 leaves key_valid 1 and the 8 KEY words as they read before
@@ -191,7 +230,8 @@ IRQ_ENABLE with the enable 0 and 1, to each bank KEY_CTRL with key_valid 1 and
 for the shared-key KEY_CTRL. ``CTRL-KEYCSR-SUBWORD`` requires the KM
 AXI-adapter write capture to show exactly these 20 stores with their strobes;
 ``CTRL-KEYCSR-FULLWORD`` requires the same capture to show the full-word
-writes to the shared-key KEY_CTRL and IRQ_STATUS (strobes 0xf) in their order;
+writes to the shared-key KEY_CTRL and IRQ_STATUS (strobes 0xf and the W data) in
+their order;
 ``CTRL-KEYCSR-STATE`` requires the field state before each store and the
 restored state after the leg. ``INFO-KEYCSR-SUBWORD`` logs per store the field
 read before and after, the observed W data of the store, the two outcome values
@@ -205,8 +245,8 @@ on an OKAY store where the two write outcomes agree (CHK-KEYCSR-SUBWORD-KEEP).
 
 Controls: the non-zero, accepted write of each share word before its read; the
 vector 0 after the share reads; the status and key_valid 0 before each delivery;
-key_valid 1 and live words before the consume; the normal-bank set next to the
-refused shared-key set; the enabled window of the same length as the masked
+key_valid 1 and live words before the consume; the captured writes of the consume
+and of the refused set; the enabled window of the same length as the masked
 and cleared windows; the two-share delivery with share0 XOR share1 = K gives
 the AES-256 golden of K (``CTRL-SS-BOTH-SHARES``, the engine consumes both
 shares).
@@ -318,6 +358,7 @@ _KEM_POLL_ITERS = 20_000
 _KEM_POLL_GAP = 200
 _CT_PREFIX = 4  # ciphertext words logged against the vector
 _WIPE_HOLD_CLKS = 16  # clocks KM_WIPE_CTRL.wipe_state is held at 1
+_LEFT_NAMES = 8  # share words a CHK-BANK-WIPE-SHARES FAIL names
 _LABEL_CLKS = 2  # clocks after a pass-label write, so the sampler sees its rise
 
 # Sub-word leg: snippet region, result words, marker, bounds and leg salt.
@@ -366,6 +407,7 @@ _RESET_EVIDENCE = (
     "CHK-KM-UNMAP-DECERR",
     "CHK-KM-ISO-RD",
 )
+_WIPE_EVIDENCE = ("CHK-BANK-WIPE", "CHK-BANK-WIPE-SHARES", "CHK-BANK-WIPE-SK")
 _KEYCSR_EVIDENCE = (
     "CHK-KEYCSR-SK-WZC-ONE",
     "CHK-KEYCSR-SK-W1C-ZERO",
@@ -384,7 +426,7 @@ _SHARD_EVIDENCE = {
         "CHK-BANK-SK-IRQ",
         "CHK-SINGLE-SHARE",
         "CHK-SS-KEY-CTRL-RSVD",
-        "CHK-BANK-WIPE",
+        *_WIPE_EVIDENCE,
         *_RESET_EVIDENCE,
         *_KEYCSR_EVIDENCE,
     ),
@@ -451,6 +493,11 @@ def _decode_state(res: list[kp.PokeResult]) -> dict:
     return out
 
 
+def _sk_ops() -> list[kp.PokeOp]:
+    """The shared-key KEY_CTRL, its 8 KEY words and IRQ_STATUS."""
+    return [kp.rd(pl.SK_CTRL), kp.rdblk(pl.SK_KEY[0], len(pl.SK_KEY)), kp.rd(pl.SK_IRQ_STATUS)]
+
+
 def _keycsr_store(rng: SepSeededRng, word: int, bit0: int) -> tuple[int, int, int]:
     """(addr, data, size) of one KM CPU ``sb``/``sh`` into ``word`` whose strobes
     leave byte lane 0 off. Data bit 0 is ``bit0``, so W data that repeats the
@@ -493,6 +540,16 @@ def _resp(r: kp.PokeResult) -> str:
     return "none" if f is None else f"slv={f.slv},dec={f.dec},clean={int(f.clean)}"
 
 
+def _writes_to(seen: list[tuple[int, int, int]], addrs: set[int]) -> list[tuple[int, int, int]]:
+    """The captured (address, strobes, W data) writes whose address is in ``addrs``."""
+    return [w for w in seen if w[0] in addrs]
+
+
+def _wr_text(writes: list[tuple[int, int, int]]) -> list[str]:
+    """``address/strobes/W data`` of each captured write (CSR writes only, no key words)."""
+    return [f"{_h(a)}/0x{s:x}/{_h(d)}" for a, s, d in writes]
+
+
 def _stage_msg_ops(plan: pl.Plan) -> list[kp.PokeOp]:
     s0, s1 = plan.msg_stage()
     m = pl.MSG_BANK
@@ -507,7 +564,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
         *_STEPS_EVIDENCE,
         "CHK-SINGLE-SHARE",
         "CHK-SS-KEY-CTRL-RSVD",
-        "CHK-BANK-WIPE",
+        *_WIPE_EVIDENCE,
     )
 
     # ------------------------------------------------------------------ main
@@ -606,6 +663,39 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
 
     async def _run(self, ops, *, on_sync=None) -> list[kp.PokeResult]:
         return await self.poke.run(ops, on_sync=on_sync)
+
+    async def _watch_writes(self, seen: list[tuple[int, int, int]]) -> None:
+        """Append (address, strobes, W data) of each new KM AXI-adapter write capture.
+
+        The POKE image writes KMCSR IRQ_STATUS before each reporting op
+        (km_rom_poke.S ``pre``) through the same adapter
+        (picorv32_wrapper.sv:318,452), so two target writes in a row never
+        leave the capture unchanged. An unknown bit fails the leaf.
+        """
+        sigs = (
+            self.dut.km_axi_subword_wr_count_o,
+            self.dut.km_axi_wr_addr_o,
+            self.dut.km_axi_wr_strb_o,
+            self.dut.km_axi_wr_data_o,
+        )
+        prev = tuple(self.rd(s) for s in sigs)
+        while True:
+            await RisingEdge(self.dut.clk_i)
+            await ReadOnly()
+            cur = tuple(self.rd(s) for s in sigs)
+            if cur != prev:
+                seen.append(cur[1:])
+                prev = cur
+
+    async def _run_watched(
+        self, ops, *, on_sync=None
+    ) -> tuple[list[kp.PokeResult], list[tuple[int, int, int]]]:
+        """``_run`` plus the KM AXI-adapter writes captured while the list ran."""
+        seen: list[tuple[int, int, int]] = []
+        task = cocotb.start_soon(self._watch_writes(seen))
+        res = await self._run(ops, on_sync=on_sync)
+        task.cancel()
+        return res, seen
 
     async def _run_items(self, items) -> None:
         """Pack (ops, handler) items into lists that fit the POKE buffer and run them."""
@@ -737,6 +827,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             first_nonzero=rst_bad[:4] or "none",
         )
         await self._run_items(wr_items)
+        stored = self._share_words()
         await self._run_items(rd_items)
         post = _decode_state(await self._run(_state_ops(words=False)))
 
@@ -769,9 +860,13 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
         )
         self._control(
             "SHARE-WRITES",
-            written == pl.N_SHARE_WORDS and all(wr_ok.values()),
+            written == pl.N_SHARE_WORDS
+            and all(wr_ok.values())
+            and stored == (pl.ALL_SHARE_WORDS, 0),
             nonzero_written=written,
             write_ops=len(wr_ok),
+            stored_nonzero=stored[0].bit_count(),
+            stored_unknown=stored[1].bit_count(),
         )
         self._control("SHARES-VALID-0", post["vec"] == 0 and post["ok"], vector=_v(post["vec"]))
         self._grade(
@@ -785,9 +880,52 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
 
     # ------------------------------------------------- step 4: key_valid walk
 
+    async def _clear_walk(
+        self,
+    ) -> tuple[bool, bool, list[tuple[int, int, int]], list[tuple[int, int, int]]]:
+        """Clear each bank while the other seven are set, then clear all eight.
+
+        Returns the verdict on the vectors, the verdict on the responses, the
+        captured KEY_CTRL writes and the expected ones. The set order reverses
+        from one pass to the next, so each bank is set after every other bank in
+        some pass, and a set that clears another bank shows in the vector read
+        before the clear.
+        """
+        n = pl.N_BANKS
+        isolated = resp = True
+        trail: list[str] = []
+        writes: list[tuple[int, int, int]] = []
+        expect: list[tuple[int, int, int]] = []
+        ctrls = {x.ctrl for x in pl.BANKS}
+        order = self.plan.bank_order[::-1]
+        for k, bit in enumerate(order):
+            b = pl.BANKS[bit]
+            banks = pl.BANKS[::-1] if k % 2 else pl.BANKS
+            sets = [kp.wr(x.ctrl, x.valid_mask) for x in banks]
+            res, seen = await self._run_watched(
+                [*sets, *_ctrl_ops(), kp.wr(b.ctrl, 0), *_ctrl_ops()]
+            )
+            writes += _writes_to(seen, ctrls)
+            expect += [(x.ctrl, 0xF, x.valid_mask) for x in banks] + [(b.ctrl, 0xF, 0)]
+            before, after = _bank_vec(res[n : 2 * n]), _bank_vec(res[-n:])
+            isolated &= before == pl.ALL_BANKS and after == pl.ALL_BANKS & ~(1 << bit)
+            resp &= all(_ok(r) for r in res)
+            trail.append(f"{b.name}:{_v(before)}/{_v(after)}")
+        res, seen = await self._run_watched([*(kp.wr(x.ctrl, 0) for x in pl.BANKS), *_ctrl_ops()])
+        writes += _writes_to(seen, ctrls)
+        expect += [(x.ctrl, 0xF, 0) for x in pl.BANKS]
+        end = _bank_vec(res[-n:])
+        isolated &= end == 0
+        resp &= all(_ok(r) for r in res)
+        self.logger.info("LOG clear_walk %s end:%s", " ".join(trail), _v(end))
+        return isolated, resp, writes, expect
+
     async def _valid_walk(self) -> None:
         set_ok = twice_ok = clear_ok = isolated = resp = True
         trail: list[str] = []
+        writes: list[tuple[int, int, int]] = []
+        expect: list[tuple[int, int, int]] = []
+        ctrls = {x.ctrl for x in pl.BANKS}
         for bit in self.plan.bank_order:
             b = pl.BANKS[bit]
             ops = (
@@ -798,7 +936,9 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
                 + [kp.wr(b.ctrl, 0)]
                 + _ctrl_ops()
             )
-            res = await self._run(ops)
+            res, seen = await self._run_watched(ops)
+            writes += _writes_to(seen, ctrls)
+            expect += [(b.ctrl, 0xF, d) for d in (b.valid_mask, b.valid_mask, 0)]
             n = pl.N_BANKS + 1
             vecs = []
             for k in range(3):
@@ -811,8 +951,18 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             clear_ok &= not vecs[2] & own
             isolated &= all(v & ~own == 0 for v in vecs)
             trail.append(f"{b.name}:{_v(vecs[0])}/{_v(vecs[1])}/{_v(vecs[2])}")
-        self.walk_set_ok = set_ok
         self.logger.info("LOG valid_walk %s", " ".join(trail))
+        clear_isolated, clear_resp, clear_writes, clear_expect = await self._clear_walk()
+        resp &= clear_resp
+        writes += clear_writes
+        expect += clear_expect
+        self._control(
+            "BANK-VALID-WRITES",
+            writes == expect,
+            captured=len(writes),
+            expect=len(expect),
+            first_diff=next((i for i, (w, e) in enumerate(zip(writes, expect)) if w != e), "none"),
+        )
         self._grade(
             "BANK-VALID",
             self.reset_vec == 0
@@ -821,6 +971,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             and twice_ok
             and clear_ok
             and isolated
+            and clear_isolated
             and resp,
             banks=pl.N_BANKS,
             reset=_v(self.reset_vec),
@@ -828,6 +979,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             set_twice=twice_ok,
             clear=int(clear_ok),
             isolated=isolated,
+            clear_isolated=clear_isolated,
             resp_ok=int(resp and self.reset_ok),
         )
 
@@ -855,7 +1007,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
         async def on_sync(_k: int) -> None:
             await self._encaps(1)
 
-        r = await self._run(ops, on_sync=on_sync)
+        r, seen = await self._run_watched(ops, on_sync=on_sync)
         self._need_delivery(r[8], "encapsulation 1")
         pre_irq = r[1].value & pl.SK_IRQ
         pre_valid = r[3].value & pl.SK_VALID
@@ -882,6 +1034,11 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
         kept = r[14].value & pl.SK_IRQ
         w1c = r[16].value & pl.SK_IRQ
         resp = all(_ok(x) for x in r[9:17])
+        irq_wr = _writes_to(seen, {pl.SK_IRQ_STATUS})
+        irq_exp = [(pl.SK_IRQ_STATUS, 0xF, d) for d in (pl.SK_IRQ, 0, pl.SK_IRQ)]
+        self._control(
+            "SK-IRQ-WRITES", irq_wr == irq_exp, captured=_wr_text(irq_wr), expect=_wr_text(irq_exp)
+        )
         self._grade(
             "BANK-SK",
             bool(valid) and bool(irq1) and bool(irq2) and bool(kept) and not w1c and resp,
@@ -912,7 +1069,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             kp.rd(pl.SK_CTRL),  # 6
             kp.rdblk(pl.SK_KEY[0], n),  # 7
         ]
-        r = await self._run(ops)
+        r, seen = await self._run_watched(ops)
         pre = tuple(r[1].data)
         self.chk.info(
             "SK-WORDS", chk="CHK-SK-WORDS", phase="before_consume", words_sha=word_digest(pre)
@@ -923,7 +1080,14 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             key_ctrl=_h(r[0].value),
             words_nonzero=sum(1 for w in pre if w),
         )
-        self._control("SK-SW-TWIN", self.walk_set_ok, normal_bank_set=self.walk_set_ok)
+        ctrl_wr = _writes_to(seen, {pl.SK_CTRL})
+        ctrl_exp = [(pl.SK_CTRL, 0xF, d) for d in (0, pl.SK_VALID)]
+        self._control(
+            "SK-CTRL-WRITES",
+            ctrl_wr == ctrl_exp,
+            captured=_wr_text(ctrl_wr),
+            expect=_wr_text(ctrl_exp),
+        )
         consume_zero = not r[3].value & pl.SK_VALID
         sw_ignored = not r[6].value & pl.SK_VALID
         resp = all(_ok(x) for x in r[2:8])
@@ -1057,7 +1221,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             set_km_sk_pass(KM_SK_PASS_IRQ, self.logger)
             await ClockCycles(self.dut.clk_i, _LABEL_CLKS)
 
-    # ------------------------------------------- step 11: single-share leg
+    # ------------------------------------------- step 12: single-share leg
 
     async def _wipe_ctrl(self, value: int) -> None:
         seq = SepAxiAccessSeq(
@@ -1106,44 +1270,115 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             golden=[_h(w) for w in golden],
         )
 
+        await self._share_tap_map()
         self._open()
-        for leg in self.plan.single_share:
-            await self._single_share_leg(leg)
+        for n, leg in enumerate(self.plan.single_share):
+            await self._single_share_leg(leg, 5 + n)
         await self._subword()
         close_graded_window(self.logger)
         await self.stop_fifo_drain()
         if not self.drbg_sb.report():
             raise AssertionError("entropy scoreboard report failed")
 
-    async def _single_share_leg(self, leg: pl.SingleShare) -> None:
+    def _share_words(self) -> tuple[int, int]:
+        """(non-zero, unknown) vectors of the 136 stored share words."""
+        sig = self.dut.km_share_nonzero_o
+        try:
+            return self.rd_known(sig), 0
+        except AssertionError:
+            unknown = 0
+            for i in range(pl.N_SHARE_WORDS):
+                try:
+                    self.rd_known(sig, 1 << i)
+                except AssertionError:
+                    unknown |= 1 << i
+            return self.rd(sig, allow_unknown=True), unknown
+
+    async def _write_shares(self, shares: dict) -> bool:
+        """Write both shares of every bank through the KM bus; True if all are accepted."""
+        ok: list[bool] = []
+        items = [
+            ([kp.wrblk(base[0], words)], lambda res: ok.append(_ok(res[0])))
+            for b in pl.BANKS
+            for base, words in zip((b.share0, b.share1), shares[b.bit], strict=True)
+        ]
+        await self._run_items(items)
+        return len(ok) == len(items) and all(ok)
+
+    async def _share_tap_map(self) -> None:
+        """CTRL-SHARE-TAP-MAP: each share of each bank moves its own tap bits only."""
+        resp = await self._write_shares(self.plan.shares)
+        start = self._share_words()
+        bad: list[str] = []
+        for bit, share in pl.SHARE_TAP:
+            b = pl.BANKS[bit]
+            base = (b.share0, b.share1)[share][0]
+            resp &= _ok((await self._run([kp.fill(base, 0, b.words)]))[0])
+            low = self._share_words()
+            resp &= _ok((await self._run([kp.wrblk(base, self.plan.shares[bit][share])]))[0])
+            high = self._share_words()
+            if low != (pl.ALL_SHARE_WORDS & ~pl.share_mask(bit, share), 0) or high != (
+                pl.ALL_SHARE_WORDS,
+                0,
+            ):
+                bad.append(f"{b.name}.s{share}")
+        self._control(
+            "SHARE-TAP-MAP",
+            start == (pl.ALL_SHARE_WORDS, 0) and not bad and resp,
+            shares=len(pl.SHARE_TAP),
+            words=pl.N_SHARE_WORDS,
+            nonzero_at_start=start[0].bit_count(),
+            bad=bad or "none",
+            resp_ok=resp,
+        )
+
+    async def _deliver_sk(self, n: int) -> tuple[bool, list[kp.PokeResult]]:
+        """Encapsulation ``n``: (no key was pending before it, the ``_sk_ops`` reads after it)."""
+        ops = [kp.rd(pl.SK_CTRL), *_stage_msg_ops(self.plan), kp.sync(), self._poll_sk()]
+
+        async def on_sync(_k: int) -> None:
+            await self._encaps(n)
+
+        r = await self._run(ops + _sk_ops(), on_sync=on_sync)
+        self._need_delivery(r[5], f"encapsulation {n}")
+        fresh = not r[0].value & pl.SK_VALID and all(_ok(x) for x in r[:4])
+        return fresh, r[6:]
+
+    async def _single_share_leg(self, leg: pl.SingleShare, encaps: int) -> None:
         a = pl.AES_BANK
         mask = a.valid_mask
         own = (a.share0, a.share1)[leg.share]
         set_km_ss_pass(False, self.logger)
         n = pl.N_BANKS
-        pre = await self._run(
-            [kp.wrblk(a.share0[0], leg.pre[0]), kp.wrblk(a.share1[0], leg.pre[1])]
-            + _set_all_ops()
-            + _ctrl_ops()
-        )
+        # The encapsulation takes its message from the MLKEM_MSG shares, so it
+        # comes before the share fill.
+        sk_fresh, sk_pre = await self._deliver_sk(encaps)
+        fill_ok = await self._write_shares({**self.plan.shares, a.bit: leg.pre})
+        pre = await self._run(_set_all_ops() + _ctrl_ops())
+        live, live_x = self._share_words()
         await self._km_wipe()
+        # The stored words, before the next key-bus write.
+        left, left_x = self._share_words()
+        sk_post = await self._run(_sk_ops())
+        self._grade_wipe_shares(leg.share, fill_ok, (live, live_x), (left, left_x))
+        self._grade_wipe_sk(leg.share, sk_fresh, sk_pre, sk_post)
         post = await self._run(
             _ctrl_ops() + [kp.wrblk(own[0], leg.key), kp.wr(a.ctrl, mask), kp.rd(a.ctrl)]
         )
-        ctrl_pre, ctrl_wipe, ctrl_post = pre[2 + n :], post[:n], post[n + 2]
+        ctrl_pre, ctrl_wipe, ctrl_post = pre[n:], post[:n], post[n + 2]
         before, after = _bank_vec(ctrl_pre), _bank_vec(ctrl_wipe)
         self._control(
             "BANK-WIPE-LIVE",
-            before == pl.ALL_BANKS and all(_ok(x) for x in pre),
+            before == pl.ALL_BANKS and fill_ok and all(_ok(x) for x in pre),
             share=leg.share,
             before=_v(before),
             expect=_v(pl.ALL_BANKS),
-            resp_ok=all(_ok(x) for x in pre),
+            resp_ok=fill_ok and all(_ok(x) for x in pre),
         )
         self._grade(
             "BANK-WIPE",
             after == 0 and all(_ok(x) for x in ctrl_wipe),
-            contract="sep/doc/crypto.adoc:196;key_manager/doc/architecture.adoc:516-519",
+            contract="sep/doc/crypto.adoc:197-198;key_manager/doc/architecture.adoc:516-519",
             share=leg.share,
             before=_v(before),
             after=_v(after),
@@ -1157,7 +1392,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
         v_pre = int(bool(aes_pre.value & mask))
         v_wipe = int(bool(aes_wipe.value & mask))
         v_post = int(bool(ctrl_post.value & mask))
-        resp = all(_ok(x) for x in pre + post)
+        resp = fill_ok and all(_ok(x) for x in pre + post)
         rsvd = [x.value & pl.AES_KEY_CTRL_RSVD for x in (aes_pre, aes_wipe, ctrl_post)]
         self._grade(
             "SS-KEY-CTRL-RSVD",
@@ -1189,6 +1424,68 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             # instance from the KEY_VALID rise and samples it on this rise.
             set_km_ss_pass(True, self.logger)
             await ClockCycles(self.dut.clk_i, _LABEL_CLKS)
+
+    def _grade_wipe_shares(
+        self, share: int, fill_ok: bool, before: tuple[int, int], after: tuple[int, int]
+    ) -> None:
+        """CHK-BANK-WIPE-SHARES on the (non-zero, unknown) vectors around the wipe."""
+        self._control(
+            "BANK-WIPE-SHARES-LIVE",
+            before == (pl.ALL_SHARE_WORDS, 0) and fill_ok,
+            share=share,
+            words=pl.N_SHARE_WORDS,
+            nonzero_before=before[0].bit_count(),
+            unknown_before=before[1].bit_count(),
+            resp_ok=fill_ok,
+        )
+        left = pl.share_word_names(after[0] | after[1])
+        self._grade(
+            "BANK-WIPE-SHARES",
+            not left,
+            contract="sep/doc/crypto.adoc:195-198;key_manager/doc/architecture.adoc:516-518",
+            share=share,
+            words=pl.N_SHARE_WORDS,
+            nonzero_before=before[0].bit_count(),
+            nonzero_after=after[0].bit_count(),
+            unknown_after=after[1].bit_count(),
+            not_cleared=left[:_LEFT_NAMES] or "none",
+        )
+
+    def _grade_wipe_sk(
+        self, share: int, fresh: bool, pre: list[kp.PokeResult], post: list[kp.PokeResult]
+    ) -> None:
+        """CHK-BANK-WIPE-SK on the ``_sk_ops`` reads before and after the wipe."""
+        valid = [int(bool(r[0].value & pl.SK_VALID)) for r in (pre, post)]
+        words = [tuple(r[1].data) for r in (pre, post)]
+        resp = [all(_ok(x) and x.known for x in r) for r in (pre, post)]
+        self._control(
+            "BANK-WIPE-SK-LIVE",
+            fresh and valid[0] == 1 and list(words[0]) == list(NIST_KEM_ENC_K) and resp[0],
+            share=share,
+            no_key_before_encaps=fresh,
+            key_valid=valid[0],
+            words_sha=word_digest(words[0]),
+            expect_sha=word_digest(NIST_KEM_ENC_K),
+            resp_ok=resp[0],
+        )
+        self._grade(
+            "BANK-WIPE-SK",
+            valid[1] == 0 and len(words[1]) == len(pl.SK_KEY) and not any(words[1]) and resp[1],
+            contract="key_manager/doc/architecture.adoc:516-519",
+            share=share,
+            key_valid_before=valid[0],
+            key_valid_after=valid[1],
+            words=len(words[1]),
+            nonzero_before=len(_nonzero_at(words[0])),
+            nonzero_after_at=_nonzero_at(words[1]),
+            resp_ok=resp[1],
+        )
+        self.chk.info(
+            "BANK-WIPE-SK",
+            share=share,
+            irq_status_before=_h(pre[2].value),
+            irq_status_after=_h(post[2].value),
+        )
 
     def _subword_draws(self) -> tuple:
         """K, PT, and (share0 word, value) per size with three distinct outcomes."""
@@ -1273,7 +1570,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
                 last.get(at) == expect and marker == _SUBWORD_MARK and all(_ok(x) for x in pre),
                 size=size,
                 addr=_h(at),
-                wstrb=f"0x{last.get(at, 0):x}",
+                wstrb=f"0x{last[at]:x}" if at in last else "none",
                 expect=f"0x{expect:x}",
                 marker=_h(marker),
             )
@@ -1306,7 +1603,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             subword_writes=sub,
         )
 
-    # ------------------------------------------------- step 8: all set
+    # ------------------------------------------------- step 9: all set
 
     async def _all_set(self) -> None:
         ops = [*_stage_msg_ops(self.plan), kp.sync(), self._poll_sk()]
@@ -1326,8 +1623,10 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             )
         self.state = st
         self.logger.info(
-            "LOG reset_setup vector=%s sk_valid=1 sk_irq=1 sk_words_nonzero=%d",
+            "LOG reset_setup vector=%s sk_valid=%d sk_irq=%d sk_words_nonzero=%d",
             _v(st["vec"]),
+            st["sk_valid"],
+            st["sk_irq"],
             sum(1 for w in st["sk_words"] if w),
         )
 
@@ -1359,37 +1658,8 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
         )
         words = {a & ~3 for a, _, _ in issued}
         full_words = {pl.SK_CTRL, pl.SK_IRQ_STATUS}
-        seen: list[tuple[int, int]] = []
-        full_seen: list[int] = []
-
-        def capture() -> tuple[int, int, int]:
-            return (
-                self.rd(self.dut.km_axi_subword_wr_count_o),
-                self.rd(self.dut.km_axi_wr_addr_o),
-                self.rd(self.dut.km_axi_wr_strb_o),
-            )
-
-        # The POKE image writes KMCSR IRQ_STATUS before each reporting op
-        # (km_rom_poke.S ``pre``), and that write goes through the same adapter
-        # (picorv32_wrapper.sv:318,452), so two target writes in a row never
-        # leave the capture unchanged.
-        async def watch() -> None:
-            prev = capture()
-            while True:
-                await RisingEdge(self.dut.clk_i)
-                await ReadOnly()
-                cur = capture()
-                if cur == prev:
-                    continue
-                cnt, wa, strb = cur
-                if cnt != prev[0]:
-                    if wa in words:
-                        seen.append((wa, strb))
-                elif strb == 0xF and wa in full_words:
-                    full_seen.append(wa)
-                prev = cur
-
-        task = cocotb.start_soon(watch())
+        writes: list[tuple[int, int, int]] = []
+        task = cocotb.start_soon(self._watch_writes(writes))
         r = await self._run(
             [
                 kp.rd(pl.SK_CTRL),  # 0 control: 1
@@ -1443,6 +1713,8 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
         sk = await self._run([kp.rd(pl.SK_CTRL), kp.stb(*sk_st), kp.rd(pl.SK_CTRL)])
         await ClockCycles(self.dut.clk_i, 2)
         task.cancel()
+        seen = [(a, s) for a, s, _ in writes if a in words and s != 0xF]
+        full_seen = [w for w in writes if w[0] in full_words and w[1] == 0xF]
 
         expect = sorted((a & ~3, _lanes(a, size)) for a, _, size in issued)
         self._control(
@@ -1454,13 +1726,16 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
         )
         # Ops 2, 8 and 10: the write of 1 to KEY_CTRL, the W1C of IRQ_STATUS and
         # the write of 0 to IRQ_STATUS, each with strobes 0xf.
-        expect_full = [pl.SK_CTRL, pl.SK_IRQ_STATUS, pl.SK_IRQ_STATUS]
+        expect_full = [
+            (pl.SK_CTRL, 0xF, pl.SK_VALID),
+            (pl.SK_IRQ_STATUS, 0xF, pl.SK_IRQ),
+            (pl.SK_IRQ_STATUS, 0xF, 0),
+        ]
         self._control(
             "KEYCSR-FULLWORD",
             full_seen == expect_full,
-            captured=[_h(a) for a in full_seen],
-            expect=[_h(a) for a in expect_full],
-            strb="0xf",
+            captured=_wr_text(full_seen),
+            expect=_wr_text(expect_full),
         )
         pre_words = tuple(r[1].data)
         self._control(
@@ -1637,7 +1912,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             )
         self.chk.info("KM-UNMAP-RDATA", addr=_h(addr), rdata=_h(res[0].value), known=res[0].known)
 
-    # ------------------------------------------------- step 9: engine resets
+    # ------------------------------------------------- step 10: engine resets
 
     async def _iso_read(self, eng: str) -> None:
         """CHK-KM-ISO-RD: a KM load from the engine's key bank while its key path is isolated."""
@@ -1779,7 +2054,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             )
             self.state = after
 
-    # ------------------------------------------------- step 10: KM PARK
+    # ------------------------------------------------- step 11: KM PARK
 
     async def _park(self) -> None:
         r = await self._run(_set_all_ops() + _ctrl_ops())
