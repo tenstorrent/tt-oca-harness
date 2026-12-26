@@ -16,6 +16,7 @@ vendor/tenstorrent/aou/upstream/RTL/AOU_FWD_RS.sv
 vendor/tenstorrent/aou/upstream/RTL/AOU_REV_RS.sv
 vendor/tenstorrent/aou/upstream/RTL/AOU_ISO_RS.sv
 vendor/tenstorrent/aou/upstream/RTL/AOU_SYNC_FIFO_REG.v
+vendor/tenstorrent/aou/upstream/RTL/AOU_TX_BUF_WINDOW.sv
 vendor/tenstorrent/aou/upstream/RTL/AOU_TX_CORE.sv
 vendor/tenstorrent/aou/upstream/RTL/AOU_2X1_ARBITER.v
 vendor/tenstorrent/aou/upstream/RTL/AOU_3X1_ARBITER.v

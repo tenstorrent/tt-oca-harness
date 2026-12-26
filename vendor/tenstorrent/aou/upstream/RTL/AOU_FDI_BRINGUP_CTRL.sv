@@ -52,7 +52,6 @@ module AOU_FDI_BRINGUP_CTRL (
     input  logic        I_PL_CLK_REQ,
     input  logic        I_PL_WAKE_ACK,
     input  logic        I_PL_RX_ACTIVE_REQ,
-    input  logic        I_PL_STALLREQ,
 
     // ----------------------------------------------------------------
     // Link Protocol (LP) → Physical Layer (PL) signals
@@ -67,7 +66,6 @@ module AOU_FDI_BRINGUP_CTRL (
     // AOU Activation Control interface
     // ----------------------------------------------------------------
     output logic        O_INT_FSM_IN_ACTIVE,
-    input  logic        I_AOU_ACTIVATE_ST_ENABLED,
     input  logic        I_AOU_REQ_LINKRESET,
     input  logic        I_INT_ACTIVATE_START,
 
@@ -163,30 +161,21 @@ module AOU_FDI_BRINGUP_CTRL (
     assign w_linkerror_request = I_AOU_REQ_LINKRESET | I_SW_LINKERROR_INJECT;
 
     // ================================================================
-    // Inband presence edge detect
-    // ================================================================
-    logic r_pl_inband_pres_d1;
-
-    always_ff @(posedge I_CLK or negedge I_RESETN) begin
-        if (!I_RESETN) begin
-            r_pl_inband_pres_d1 <= 1'b0;
-        end else begin
-            r_pl_inband_pres_d1 <= I_PL_INBAND_PRES;
-        end
-    end
-
-    // ================================================================
     // AOU_SW_RESET seen since LINKERROR entry
     //
     // A LinkError may leave Active in the middle of a flit in either
     // direction (UCIe r1.1 8.3.3.7). AOU_CORE's RX path returns to the
-    // start of a flit by itself (the FDI RX flush in AOU_CORE_TOP), but
-    // its TX FDI data path keeps its beat position and partly received
-    // messages stay in the RX stores; those are cleared only by
-    // AOU_CON0.AOU_SW_RESET, which the MAS LinkReset sequence already
-    // requires. Until software has applied that reset the link is held
-    // down: LINKERROR does not leave for RESET, so a flit abandoned by
-    // the LinkError can never be resumed against a fresh Adapter flit
+    // start of a flit by itself (the FDI RX flush in AOU_CORE_TOP).
+    // Its TX path retains its position between transfers. In LinkError
+    // the Adapter may drain the interrupted flit under a stall
+    // handshake. Each accepted beat advances the position. No new TX
+    // flit starts there. If the request remains high, AOU_CORE
+    // acknowledges it after the last beat. AOU_CON0.AOU_SW_RESET
+    // discards any remaining beats and clears partially received
+    // messages. The MAS LinkReset sequence requires it, even if the
+    // drain completed. Until software has applied that reset the link is
+    // held down: LINKERROR does not leave for RESET, so a flit abandoned
+    // by the LinkError can never be resumed against a fresh Adapter flit
     // boundary.
     // ================================================================
     logic r_sw_reset_seen;

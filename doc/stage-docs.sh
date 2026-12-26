@@ -193,11 +193,11 @@ trm)
     cp "$MOD/aou/partials/$page.adoc" "$MOD/aou/partials/pdf/$page.adoc"
   done
   # The web appendices have separate pages; the PDF keeps the complete section.
-  sed '/^ifndef::release\[\]/,$d' "$AOU_DOC/ppa-appendices.adoc" \
+  sed '/^ifndef::release\[\]/,$d' "$MOD/aou/partials/pdf/ppa-appendices.adoc" \
     >"$MOD/aou/partials/ppa-appendices.adoc"
-  sed -n '/^ifndef::release\[\]/,/^endif::release\[\]/p' "$AOU_DOC/ppa-appendices.adoc" \
+  sed -n '/^ifndef::release\[\]/,/^endif::release\[\]/p' "$MOD/aou/partials/pdf/ppa-appendices.adoc" \
     >"$MOD/aou/partials/records-of-changes.adoc"
-  sed -n '/^\[\[appendix-b-referenced-documents\]\]/,$p' "$AOU_DOC/ppa-appendices.adoc" \
+  sed -n '/^\[\[appendix-b-referenced-documents\]\]/,$p' "$MOD/aou/partials/pdf/ppa-appendices.adoc" \
     >"$MOD/aou/partials/referenced-documents.adoc"
   aou_pages="overview architecture interrupts-errors ppa-appendices records-of-changes referenced-documents"
   for page in $aou_pages; do

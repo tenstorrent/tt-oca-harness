@@ -42,7 +42,7 @@ Verilator the open one it must also pass on. Every check reports under a rule
 ID traced to a specification section. Every run gets a verdict (PASS, XFAIL,
 FAIL, XPASS, or NOSTART when its simulator never started). A failure from a
 known DUT bug stays a FAIL until its fix merges, so the bug stays in view (only
-the older expected-fail entries, for #127 and #131, still grade theirs XFAIL),
+the older expected-fail entries, for #127, still grade theirs XFAIL),
 and the `ci` group leaves out the scenarios that fail on known bugs. Coverage,
 code and functional, counts only passing runs, and the test plan is tied to the
 testlists by scripts, so that coverage of the plan is measured rather than
@@ -437,7 +437,7 @@ on a known bug stays a FAIL.
 is declared with `expect_event`, and the run is a PASS. The only exception is a
 fault injected on purpose that `expect_event` cannot declare: its entry has no
 `bug:` field, and its `note:` says what is injected and how. The existing entries,
-for the open issues #127 and #131, stay: their runs are graded XFAIL until the
+for the open issue #127, stay: their runs are graded XFAIL until the
 fix merges. They are narrowed over time, and an entry is removed when its bug is
 fixed or it can no longer match.
 
@@ -507,7 +507,7 @@ updates the bug's status; its scenarios may then join the `ci` group.
   to the check cites the specification section that proves it wrong (for
   example the FDI Retrain exit rule, UCIe r3.0 10.3.3.4, corrected in the
   bringup model and driver). A failure that is the DUT's stays a FAIL and
-  cites its issue (D6; the existing entries for #127 and #131 excepted); it is
+  cites its issue (D6; the existing entries for #127 excepted); it is
   never silenced.
 
 **Why.** RTL ownership is enforced upstream (code owners), and a bench that
@@ -584,7 +584,7 @@ yet carries the `blocked` tag and its reason in the sidecar; `run_list.py` and
 
 **Decision.** `CONFIG` selects the T1 (and register bench) build parameters: RP
 count, data width per RP, `FDI_CONFIG`, `TX_NXT_PACKING_EN` (and, in `-rxf`, the RX FIFO
-parameters). Fourteen configurations exist (three more, `1x512-sp64-p512`,
+parameters). Seventeen configurations exist (three more, `1x512-sp64-p512`,
 `4xmix4211-sp128-p512` and `4xmix4211-sp128-p256`, built
 `AXI_PEER_DIE_MAX_DATA_WD` below 1024 until that parameter became a localparam
 fixed at the AoU maximum; see the amendment below):
@@ -596,6 +596,7 @@ fixed at the AoU maximum; see the amendment below):
 | 3x512-sp64 | 3 | 512 each | 1 (SP_64B) | An RP count that is not a power of two |
 | 4xmix4211-sp128 | 4 | 1024, 512, 256, 256 | 2 (SP_128B) | Mixed widths, every local width, 1024-bit FDI |
 | 4xmix2144-sp64 | 4 | 512, 256, 1024, 1024 | 1 (SP_64B) | Mixed widths, RP2/RP3 at 1024 bits; two 1024-bit RPs on a 512-bit FDI |
+| 2xmix41-sp128 | 2 | 1024, 256 | 2 (SP_128B) | A 1024-bit and a 256-bit RP sharing one 128-byte FDI |
 | 1x256-sp32 | 1 | 256 | 0 (SP_32B) | Narrowest RP and FDI |
 | 2xmix-tp64_128 | 2 | 512, 1024 | 4 (TP_64B_128B) | Two-PHY FDI, two RPs, mixed widths |
 | 2x512-tp32_64 | 2 | 512 each | 3 (TP_32B_64B) | Two-PHY FDI with a 256-bit PHY0, two RPs at one width |
@@ -604,6 +605,7 @@ fixed at the AoU maximum; see the amendment below):
 | 1x1024-sp128 | 1 | 1024 | 2 (SP_128B) | One 1024-bit RP on a 128-byte FDI: the zero-load latency reference (MAS 8.1 Table 8) |
 | 1x1024-sp256 | 1 | 1024 | 5 (SP_256B) | 256-byte FDI: one flit per cycle, 48 granules decoded per cycle, whole-flit cancel |
 | 1x1024-sp256-nxt | 1 | 1024 | 5 (SP_256B) | 1x1024-sp256 with `TX_NXT_PACKING_EN` 1: the registered output stage of the one-step TX packer |
+| 2x1024-sp256 | 2 | 1024, 1024 | 5 (SP_256B) | Two 1024-bit RPs on a 256-byte FDI: two full-width beats per cycle are more than one flit carries |
 | 4xmix-sp256 | 4 | 1024, 512, 256, 512 | 5 (SP_256B) | Mixed widths, every local width, 256-byte FDI |
 | 4xmix-sp256-rxf | 4 | 1024, 512, 256, 512 | 5 (SP_256B) | 4xmix-sp256 with non-default RX FIFO depths |
 
@@ -720,8 +722,11 @@ twice.
   stimulus reaches is not among them (below).
 - **Dead code is excluded item by item at report time.** Line and branch items
   that no stimulus can reach, because a higher-priority arm always takes the
-  case, and FSM transitions the FDI never makes (the bring-up controller's L1 to
-  Reset: the UCIe Adapter leaves L1 through Retrain), go in
+  case or because a `default:` arm follows arms for every value its select can
+  hold (a one-hot state register that only loads named states, a fully decoded
+  AxSIZE), and FSM transitions the FDI never makes (the bring-up controller's L1 to
+  Reset: the UCIe Adapter leaves L1 through Retrain, with its next-state line
+  and branch), go in
   `cov/config/vcs/cov_exclude.el`, which `make cov_report` passes to
   `urg -elfile` (`COV_EL=` reports without it). Each item carries its reason;
   URG's checksums drop an item whose RTL has changed, so it is reviewed again.
@@ -1399,12 +1404,18 @@ expectation changes to match it and cites the source.
   - a stray response from the remote die towards an S port (the same test's
     subordinate side, the subordinate-side ID-mismatch test, and the interrupt test's
     all-sources part): the affected path is that RP's S port. MAS 7.2.2 names the
-    detection and the write-1 clear for this case, but no containment or recovery. The
+    detection, the write-1 clear and a containment: with the subordinate-side check on
+    and the port outside a merge group of the asymmetric RP mapping, the DUT drops the
+    stray, never presents it and counts no request as completed by it. Where that
+    holds, the ID-mismatch test does not give the S port up: it stays judged through
+    the stray, and the traffic in flight must complete correctly before the reset.
+    On a merged route, which MAS 7.2.2 leaves uncontained, or with the check off, the
+    port is given up. The other two tests still give it up. The
     bench ends the window with AOU_SW_RESET and the local agents' reset. MAS 7.3.6 says
-    AOU_SW_RESET resets AOU_CORE the way I_RESETN does, including every configuration
-    register and the AXI port logic of every RP; the bench takes that to include the
-    subordinate-side ID checker, its status, captured ID and outstanding counts.
-    The owners have not yet confirmed this recovery. These tests check the mismatch
+    AOU_SW_RESET resets every configuration register and the AXI port logic of every RP,
+    as I_RESETN does; the bench takes that to include the
+    subordinate-side ID checker, its status, captured ID and outstanding counts, and
+    MAS 7.2.2 names this reset as the recovery. These tests check the mismatch
     status, captured ID and interrupt after the stray. The write-1 clear of
     AXI_SLV_BID/RID_MISMATCH_ERR that MAS 7.2.2 defines is part of that documented
     report, so it is still judged inside the window, in the interrupt test: the bit
@@ -1490,9 +1501,10 @@ expectation changes to match it and cites the source.
 7.2.2: status, captured ID, interrupt and, on the manager side, the TX hold; MAS 7.2.3:
 INVALID_ACTMSG and the LinkReset request) and, for the manager side and activation
 messages, name a reset as the recovery (MAS 7.2.2: I_RESETN and I_PRESETN; MAS 7.2.3:
-the LinkReset sequence's AOU_SW_RESET). For a stray response towards an S port they name
-none, and the bench uses AOU_SW_RESET (MAS 7.3.6). They do not say what becomes of the
-affected path's transactions or state in between. Any expectation there would be the
+the LinkReset sequence's AOU_SW_RESET; for a stray response towards an S port,
+AOU_SW_RESET or I_RESETN). For an S port on a direct route with the check on, MAS 7.2.2
+also says what becomes of the stray, so the bench judges that port throughout. Elsewhere
+they do not say what becomes of the affected path's transactions or state in between. Any expectation there would be the
 bench's own invention, and a failure on it would not be a DUT bug. Judging the rest of
 the DUT through the error, and the path again after the reset, keeps every check the
 documents support. One mechanism keeps the window the same for every checker that
