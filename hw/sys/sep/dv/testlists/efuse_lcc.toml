@@ -34,10 +34,32 @@ tags = ["efuse"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
 # The shadow file takes the committed default image through the preload plusarg in
-# place of a sense; the leaf grades every readable shadow word against that image.
+# place of a sense; the leaf grades every readable shadow word against that image. The
+# OTP bank holds another image, so a sense of the bank does not pass.
 args = [
     "+skip_fuse_sense",
+    "+sep_efuse_hex={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/sep_efuse_lc_test_dev.hex",
     "+sep_shadow_reg_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/sep_efuse_default.hex",
+]
+
+[[tests]]
+name = "sep_efuse_shadow_preload_test_policy_locks"
+module = "efuse.sep_efuse_shadow_preload_test"
+seed = 1
+timeout_sec = 900
+tags = ["efuse", "lock"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+# The pre-sim hook builds out/sep_efuse.hex from the configuration, and the shadow file
+# takes that file through the preload plusarg. It sets both lock bits of every
+# signing-policy slot, which the preload loads as 0, and a mix of the other lock bits,
+# which it loads as staged. The OTP bank holds another image, whose lock words are 0, so a
+# sense of the bank does not pass.
+args = [
+    "+skip_fuse_sense",
+    "+sep_efuse_hex={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/sep_efuse_default.hex",
+    "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_policy_lock_preload.toml",
+    "+sep_shadow_reg_preload=out/sep_efuse.hex",
 ]
 
 [[tests]]
@@ -685,7 +707,11 @@ args = [
 # Policy-slot lock rules: the twelve policy lock fuses sense as 0, the policy read locks
 # read 0 and block nothing, firmware-set policy write locks are set-only and refuse
 # programs, and shadow writes except REQUIRED_SIGNERS and REQUIRED_ALGS; a resense
-# clears them. Real fuse sense. Every leaf grades all six policy slots; the seed draws
+# clears them. The locks are set one at a time, in a drawn order and its reverse, so a
+# policy lock that closes another policy slot fails, and with all six set the non-policy
+# neighbours still take accesses. JTAG reads, writes and programs follow the same rules, and
+# PIC source 34 pulses once per blocked shadow read or write over the whole run.
+# Real fuse sense. Every leaf grades all six policy slots; the seed draws
 # the control and reach slots, the unburned lock fuse, the field values and the bits.
 name = "sep_efuse_policy_lock_test"
 module = "efuse.sep_efuse_policy_lock_test"

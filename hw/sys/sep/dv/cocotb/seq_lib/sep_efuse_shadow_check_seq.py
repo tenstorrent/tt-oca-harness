@@ -4,7 +4,8 @@
 
 After fuse-sense, reads the software-visible shadow-register block field-by-field
 over AXI and checks each word against the golden ``SepEfuseImage`` (which applies
-the LC_STATE differential-encode and reads every other readable field verbatim).
+the LC_STATE differential-encode, reads the lock bits of the six signing-policy
+fields as 0 and reads every other readable bit verbatim).
 A mismatch is recorded by the scoreboard value check and fails the test at
 check_phase. Fails when a shadow word does not match the golden field placement.
 """
@@ -26,17 +27,22 @@ class sep_efuse_shadow_check_seq(uvm_sequence):
         *,
         fields: Optional[List[str]] = None,
         check_sense_status: bool = True,
+        size: Optional[int] = None,
     ) -> None:
         super().__init__(name)
         self.image = image
         self.field_names = fields if fields is not None else image.check_fields()
         self.check_sense_status = check_sense_status
+        # AxSIZE of each read. None is a bus-wide beat, which also reads the other word of
+        # the 8-byte pair, so a read lock on that word refuses it. 2 is a 4-byte beat.
+        self.size = size
 
     async def _read_expect(self, addr: int, expected: int, label: str) -> None:
         item = SepAxiItem(f"rd_{label}_0x{addr:08x}")
         item.op = SepAxiOp.READ
         item.addr = addr
         item.length = 4
+        item.size = self.size
         item.expected = expected
         await self.start_item(item)
         await self.finish_item(item)

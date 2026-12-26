@@ -593,7 +593,8 @@ Observation probe groups:
   `sep_efuse_secure_tm_matrix_rand_test`, `sep_efuse_jtag_access_rand_test`,
   `sep_sec_dis_timing_rand_test`, `sep_lcc_state_codeword_rand_test`,
   `sep_efuse_field_layout_rand_test`, `sep_efuse_shim_response_fault_test`,
-  `sep_lcc_lc_state_transition_matrix_test`, `sep_sec_dis_override_test`.
+  `sep_efuse_shadow_preload_test`, `sep_lcc_lc_state_transition_matrix_test`,
+  `sep_sec_dis_override_test`.
 * eFuse shadow APB response tap (`efuse_shadow_apb_pready_o`,
   `efuse_shadow_apb_pslverr_o`, read-only, no force): `pready` and `pslverr`
   of the registered APB response of the shadow map (`apb_resp_q` of
@@ -682,7 +683,8 @@ Observation probe groups:
   `sep_crypto_shadow_update_err_rand_test`, `sep_dma_basic_test`,
   `sep_dma_irq_error_lock_rand_test`, `sep_dma_transfer_matrix_rand_test`,
   `sep_dma_zero_fill_rand_test`, `sep_drbg_cmd_sequence_rand_test`,
-  `sep_drbg_fatal_err_inject_rand_test`, `sep_efuse_rma_token_rand_test`,
+  `sep_drbg_fatal_err_inject_rand_test`, `sep_efuse_policy_lock_test`,
+  `sep_efuse_rma_token_rand_test`,
   `sep_efuse_token_fault_matrix_test`, `sep_entropy_pool_aperture_test`,
   `sep_esrc_alert_delivery_test`, `sep_esrc_autotune_detune_test`,
   `sep_esrc_csr_rw_walk_rand_test`, `sep_esrc_fifo_flow_rand_test`,
@@ -2502,13 +2504,16 @@ test that needs fuse or LC content omits the plusarg and states real sense in
 its contract.
 A leaf in the scope that boots through the TDR or drives the core debug
 TAP also carries the TEST_DEV shadow preload above.
-`sep_efuse_shadow_preload_test` is outside this scope. It also carries
+`sep_efuse_shadow_preload_test` and its second entry
+`sep_efuse_shadow_preload_test_policy_locks` are outside this scope. Each also carries
 `+sep_shadow_reg_preload=<file>`, an RTL-owned plusarg
-(`hw/ip/efuse/rtl/efuse_shadow_regs.sv:65-66`, `:250-254`) that the path
-guard checks (`hw/sys/sep/dv/tb/tb_top.sv:967`,
-`hw/sys/sep/dv/cocotb/tests/sep_base_test.py:164`). With `+skip_fuse_sense`,
-it loads the shadow registers from the file in place of the fuse sense. The
-leaf grades the preloaded image, not the sense path.
+(`doc/integrator/src/defines.adoc`, `SIMULATION`; `PRELOAD_PLUSARG` in
+`hw/ip/efuse/rtl/efuse_shadow_regs.sv`) that the path guard checks
+(`path_plusarg_guard` in `hw/sys/sep/dv/tb/tb_top.sv`, `FILE_PLUSARGS` in
+`hw/sys/sep/dv/cocotb/tests/sep_base_test.py`). With `+skip_fuse_sense`,
+it loads the shadow registers from the file in place of the fuse sense. Each
+entry loads the OTP bank from another image with `+sep_efuse_hex`, so a sense
+does not pass for the preload. The leaf grades the preloaded image, not the sense path.
 |===
 
 [[sep-standin-test-en-inventory]]
@@ -2753,10 +2758,10 @@ generates constrained-random eFuse contents from the test seed.
 [cols=",",options="header"]
 |===
 |Selector |Contents
-|`+sep_efuse_preload=<path>` |A specific fixed `.hex` / `.preload` image
+|`+sep_efuse_preload=<path>` |A specific fixed `.hex` / `.preload` image, or a `.toml` fuse configuration
 |`+sep_efuse_preload` (no path) |The committed default preload image (`tb/efuse_preloads/`)
 |(none) |A random image generated from the test seed
-|`+sep_efuse_hex=<path>` |Model-file override only; normal eFuse tests use the generated `out/sep_efuse.hex`
+|`+sep_efuse_hex=<path>` |Model-file override only; normal eFuse tests use the generated `out/sep_efuse.hex`. The two entries of `sep_efuse_shadow_preload_test` use it to give the OTP bank another image than the shadow preload
 |===
 
 The selected `SepEfuseImage` is the single source of truth. Because the generic
@@ -2794,9 +2799,10 @@ test uses the AXI front door, and either readout can run any source:
   `km_otp_sep_*_id_o` ports on every clock of the pre-sense window and grades
   that each identity field reaches them only at sense done, zero before
   (CHK-SHADOW-PRESENSE-WITHHELD).
-`sep_efuse_image_test`:: The *one* test that reads the shadow over the *AXI front
-  door* (exercising the real software read datapath), plus a resense cycle with a
-  fresh image. Runs the default (random) source.
+`sep_efuse_image_test`:: Of the pair, the one that reads the shadow over the *AXI
+  front door* (exercising the real software read datapath), plus a resense cycle of
+  the same bank after the test programs bits into it. Runs the default (random)
+  source.
 
 Other enrolled tests also run *real* fuse sense (no `+skip_fuse_sense`) for a
 different contract — lifecycle decode, inbound-filter `SEP_DBG` gating, public-ID

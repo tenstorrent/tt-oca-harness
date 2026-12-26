@@ -4,7 +4,8 @@
 
 Write-policy and ``SECURE_TM`` membership come from ``_FIELD_ROWS``
 (``hw/sys/sep/doc/otp_fuse_controller.adoc`` fuse-field table). Widths and used
-bits are transcribed from the same table. For ``ROM_CTL`` ("32 (0 used)"), the
+bits are transcribed from the same table, which gives the 1.0 fuse map that the
+RDL implements, with one exception. For ``ROM_CTL`` ("32 (0 used)"), the
 walk mask is its one reserved rw field, the 32 bits of storage that the writable
 walk writes and reads back. Offsets come from the generated RDL
 header. The set-only, lock, and writable
