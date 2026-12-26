@@ -54,7 +54,9 @@ on the AES output and the KEY_CTRL readback):
                    and all 136 stored words non-zero and known on
                    ``km_share_nonzero_o`` before the reads
   CHK-BANK-VALID   KEY_CTRL.key_valid resets to 0, a write of 1 sets it (twice),
-                   a write of 0 clears it, and no other bank moves.
+                   a write of 0 clears it, and no other bank moves. Before
+                   each clear of the clear walk all eight banks read 1, so a
+                   clear that also clears another bank fails (clear_isolated).
                    Its control ``CTRL-BANK-VALID-WRITES`` requires the KM
                    AXI-adapter write capture to show each write of the step
                    with its address, strobes 0xf and data, in order
@@ -878,6 +880,46 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
 
     # ------------------------------------------------- step 4: key_valid walk
 
+    async def _clear_walk(
+        self,
+    ) -> tuple[bool, bool, list[tuple[int, int, int]], list[tuple[int, int, int]]]:
+        """Clear each bank while the other seven are set, then clear all eight.
+
+        Returns the verdict on the vectors, the verdict on the responses, the
+        captured KEY_CTRL writes and the expected ones. The set order reverses
+        from one pass to the next, so each bank is set after every other bank in
+        some pass, and a set that clears another bank shows in the vector read
+        before the clear.
+        """
+        n = pl.N_BANKS
+        isolated = resp = True
+        trail: list[str] = []
+        writes: list[tuple[int, int, int]] = []
+        expect: list[tuple[int, int, int]] = []
+        ctrls = {x.ctrl for x in pl.BANKS}
+        order = self.plan.bank_order[::-1]
+        for k, bit in enumerate(order):
+            b = pl.BANKS[bit]
+            banks = pl.BANKS[::-1] if k % 2 else pl.BANKS
+            sets = [kp.wr(x.ctrl, x.valid_mask) for x in banks]
+            res, seen = await self._run_watched(
+                [*sets, *_ctrl_ops(), kp.wr(b.ctrl, 0), *_ctrl_ops()]
+            )
+            writes += _writes_to(seen, ctrls)
+            expect += [(x.ctrl, 0xF, x.valid_mask) for x in banks] + [(b.ctrl, 0xF, 0)]
+            before, after = _bank_vec(res[n : 2 * n]), _bank_vec(res[-n:])
+            isolated &= before == pl.ALL_BANKS and after == pl.ALL_BANKS & ~(1 << bit)
+            resp &= all(_ok(r) for r in res)
+            trail.append(f"{b.name}:{_v(before)}/{_v(after)}")
+        res, seen = await self._run_watched([*(kp.wr(x.ctrl, 0) for x in pl.BANKS), *_ctrl_ops()])
+        writes += _writes_to(seen, ctrls)
+        expect += [(x.ctrl, 0xF, 0) for x in pl.BANKS]
+        end = _bank_vec(res[-n:])
+        isolated &= end == 0
+        resp &= all(_ok(r) for r in res)
+        self.logger.info("LOG clear_walk %s end:%s", " ".join(trail), _v(end))
+        return isolated, resp, writes, expect
+
     async def _valid_walk(self) -> None:
         set_ok = twice_ok = clear_ok = isolated = resp = True
         trail: list[str] = []
@@ -910,6 +952,10 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             isolated &= all(v & ~own == 0 for v in vecs)
             trail.append(f"{b.name}:{_v(vecs[0])}/{_v(vecs[1])}/{_v(vecs[2])}")
         self.logger.info("LOG valid_walk %s", " ".join(trail))
+        clear_isolated, clear_resp, clear_writes, clear_expect = await self._clear_walk()
+        resp &= clear_resp
+        writes += clear_writes
+        expect += clear_expect
         self._control(
             "BANK-VALID-WRITES",
             writes == expect,
@@ -925,6 +971,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             and twice_ok
             and clear_ok
             and isolated
+            and clear_isolated
             and resp,
             banks=pl.N_BANKS,
             reset=_v(self.reset_vec),
@@ -932,6 +979,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             set_twice=twice_ok,
             clear=int(clear_ok),
             isolated=isolated,
+            clear_isolated=clear_isolated,
             resp_ok=int(resp and self.reset_ok),
         )
 

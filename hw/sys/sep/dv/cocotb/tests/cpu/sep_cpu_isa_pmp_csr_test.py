@@ -56,9 +56,10 @@ counts the CPU trace retirements of the ``minstret`` block. It grades:
   draw equal to the start-up value ``MRAC_BOOT`` is redrawn, so a core that
   ignores the write fails the readback.
 * CHK-TRACE-INSTRET (host) the ``minstret`` delta over the straight-line block
-  equals the retirements that the trace monitor counts from the first
-  ``minstret`` read up to the second. The block spans fewer bytes than 4 times
-  that count, so it holds compressed instructions.
+  and the retirements that the trace monitor counts from the first ``minstret``
+  read up to the second are both ``INSTRET_BLOCK_RETIRES``, the number of
+  instructions in the block. The block spans fewer bytes than 4 times that
+  count, so it holds compressed instructions.
 * CHK-LOCKSTEP-INERT (host, VCS) while the instruction rows run inside the
   graded window, the bench drives the ``tb_top`` variable ``lockstep_ctrl_i``
   (wired to the ``sep_wrapper`` port) through all four values in a drawn
@@ -380,6 +381,10 @@ HALT_REQ_HOLD = HALT_BOUND + HALT_IDLE
 # halt and the wake-up, far below the HALT_IDLE + HOLD_IDLE halted clocks.
 FWHALT_MCYCLE_MAX = 512
 MPMC_AFTER_WAKE = 0  # halt reads 0 (R0/W1); haltie reads the written 0
+# Instructions of instret_block() (fw/tests/cpu_isa_pmp_csr_test) from isa_r1 up to
+# isa_r2, in program order: csrr minstret, addi, 30 addi, 8 c.addi, lw, addi and 31 xor.
+# The block has no branch, so each one retires once.
+INSTRET_BLOCK_RETIRES = 1 + 1 + 30 + 8 + 1 + 1 + 31
 # Fixed block of perf_block() and the event selections of its two passes.
 PERF_BLOCK = {9: 5, 10: 3, 11: 7, 12: 6}
 PERF_EVENTS = ((9, 10, 11, 12), (12, 9, 10, 11))
@@ -840,10 +845,12 @@ class sep_cpu_isa_pmp_csr_test(sep_base_test):
         n, events = win
         size = sy["isa_r2"] - sy["isa_r1"]
         body = (
-            f"delta_instret={delta} trace_retires={n} trace_events={events} block_bytes={size} "
+            f"delta_instret={delta} trace_retires={n} expect={INSTRET_BLOCK_RETIRES} "
+            f"trace_events={events} block_bytes={size} "
             f"r1=0x{int(kv['r1']):08x} r2=0x{int(kv['r2']):08x}"
         )
-        if delta != n or n == 0 or events or size >= 4 * n:
+        want = INSTRET_BLOCK_RETIRES
+        if delta != want or n != want or events or size >= 4 * want:
             raise AssertionError(f"CHK-TRACE-INSTRET FAIL: {body}")
         self.logger.info("CHK-TRACE-INSTRET PASS: %s", body)
         return 1
