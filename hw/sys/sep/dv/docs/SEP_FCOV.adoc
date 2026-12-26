@@ -1283,20 +1283,34 @@ A stimulus gap stays in the denominator. It takes no exclusion.
 [[sep-fcov-unhit,Unhit bins]]
 ==== Unhit bins
 
-These bins are empty in the merged report of one `all` regression with the
-testlist reseeds: 441 of 6410 bins, in 41 of 188 groups (GROUP 97.18%). Every
-leaf is merged, also a leaf that fails a check on an open RTL defect. This is
-the list that <<sep-fcov-bar>> asks for. A listed bin stays open.
+287 of 6407 bins are empty, in 36 of 188 groups (GROUP 97.46%). The figure joins
+two VCS reports. It is not the score of one merged database, so it does not
+grade the bar of <<sep-fcov-bar>>:
+
+* The merged report of one full regression, `all` with the testlist reseeds. It
+  gives every bin except those of the next item. Its sampler differs from the
+  sampler in the tree in six coverpoints.
+* A one-seed run of the owners of those six coverpoints with the sampler in the
+  tree: `cp_nx_share_read`, `cp_bypass_accept`, `cp_cmd_x_outcome`,
+  `cp_stall_block`, `cp_stall_inert` and `cp_fifo_integrity`. It fills the 151
+  bins of these coverpoints that are empty in the full regression and that the
+  sampler in the tree can sample. The bin total leaves out three
+  `cp_cmd_x_outcome` cells that are `ignore_bins`
+  (<<sep-fcov-km-unreachable>>).
+
+GROUP is the mean of the 188 group scores, and the score of a group is the mean
+of its coverpoint and cross scores. A seed-dependent bin that only the one-seed
+run fills stays in the list. Every leaf counts, also a leaf that fails a check
+on an open RTL defect. This is the list that <<sep-fcov-bar>> asks for. A listed
+bin stays open.
 
 [cols="3,1,4",options="header"]
 |===
 |Class |Bins |Closes with
 |Seed-dependent (<<sep-fcov-unhit-seed>>) |283 |The merge of more regressions
-|Coverage model or test limit (<<sep-fcov-unhit-model>>) |152 |A change of the sampler or of the owner; the 136 share-read bins wait for a specification answer first
 |Open RTL defect (<<sep-fcov-unhit-red>>) |2 |The design change
 |Specification and design disagree (<<sep-fcov-unhit-spec>>) |2 |A specification or design change
-|No such outcome in the specification (<<sep-fcov-unhit-none>>) |2 |A change of the coverage model
-|*Total* |*441* |
+|*Total* |*287* |
 |===
 
 [[sep-fcov-unhit-seed,Seed-dependent unhit bins]]
@@ -1377,24 +1391,6 @@ number of leaves is the `reseed` count of the owner in the testlist.
 |`sep_edn_mode_cg` `x_ctrl_mubi` |`+[f_1] [v_d]+`, `+[f_2 , f_3] [v_4]+` (2) |3 |`sep_drbg_cmd_sequence_rand_test` |7 of the 14 invalid values for each field. 1/2 per cell
 |===
 
-[[sep-fcov-unhit-model,Coverage model and test limits]]
-===== Coverage model or test limit
-
-No seed fills these bins with the present sampler and owner tests.
-
-[cols="3,5,1,3,6",options="header"]
-|===
-|Group and item |Unhit bins |Count |Owner |Reason
-|`sep_km_secret_nonexposure_cg` `cp_nx_share_read` |All cells: `mlkem_msg_e0` to `_e7`, `_f0` to `_f7`; `mlkem_seed_z_c0` to `_c7`, `_d0` to `_d7`; `mlkem_seed_d_a0` to `_a7`, `_b0` to `_b7`; `mldsa_seed_80` to `_87`, `_90` to `_97`; `otbn_60` to `_6b`, `_70` to `_7b`; `aes_40` to `_47`, `_50` to `_57`; `kmac_20` to `_27`, `_30` to `_37`; `hmac_00` to `_07`, `_10` to `_17` |136 |`sep_km_key_bank_register_rand_test`, `sep_km_key_bank_register_rand_test_sk_sw` |The merge that this table measures has a sampler that takes an OKAY read response only, and the DUT answers each share-word read with SLVERR and data 0. The sampler in the tree takes OKAY and SLVERR (row `cp_nx_share_read` of the coverpoint table). The specification states data 0 (`hw/ip/key_manager/doc/architecture.adoc:291-292`) and does not state the response, so CHK-BANK-SHARES grades data 0 only
-|`sep_mbox_qualification_cg` `cp_bypass_accept` |`mbox_0`, `mbox_1`, `mbox_2`, `mbox_4`, `mbox_5`, `mbox_6` |6 |`sep_mailbox_debug_bypass_test` |The sampler waits 16 clocks after the write response, and the owner sends the next mailbox write 15 clocks after it, which starts the wait again. CHK-DBG-ACCEPT grades the acceptance on each mailbox
-|`sep_km_command_cg` `cp_cmd_x_outcome` |`otp_read_lock_cold_1d`, `key_load_19`, `key_transfer_15`, `key_revoke_13`, `key_generate_11` |5 |`sep_km_command_protocol_rand_test` |`sep_km_command_set_rand_test` makes and grades these refusals, and the sampler does not take that test as an owner. The owners that it takes send these commands with success or with a frame or gate refusal only
-|`sep_km_command_cg` `cp_cmd_x_outcome` |`engine_shred_17` |1 |`sep_km_command_protocol_rand_test` |The same sampler limit. No check grades this refusal: `sep_km_command_set_rand_test` logs it only, because no sentence of the specification names a refused argument of this command (<<sep-fcov-km-unreachable>>)
-|`sep_km_command_cg` `cp_cmd_x_outcome` |`exec_rom_0b` |1 |`sep_km_command_protocol_rand_test` |`sep_km_handover_test` makes and grades this refusal (CHK-INHIBIT), and the sampler does not take that test as an owner
-|`sep_cpu_ctrl_timeout_inert_cg` `cp_stall_block` |`alias_remap` |1 |`sep_cpu_ctrl_timeout_inert_rand_test` |The sampler counts each LSU address from 0x8000_0000 to 0xBFFF_FFFF as the outbound filter, and the alias page of the owner is in that range, so the alias remap stall counts as an outbound filter stall. CHK-STALL-REAL grades the stall
-|`sep_cpu_ctrl_timeout_inert_cg` `cp_stall_inert` |`inert_4` |1 |`sep_cpu_ctrl_timeout_inert_rand_test` |The same address split. CHK-TO-INERT grades the alias remap stall
-|`sep_esrc_fault_alert_cg` `cp_fifo_integrity` |`write_one_clear` |1 |`sep_esrc_fifo_flow_rand_test` |The owner closes and opens its graded window between the parity pop and the write of 1, and the sampler drops the pending state at the close. CHK-FIFO-INTEG-W1C grades the clear
-|===
-
 [[sep-fcov-unhit-red,Bins held by an open RTL defect]]
 ===== Open RTL defect
 
@@ -1411,15 +1407,6 @@ No seed fills these bins with the present sampler and owner tests.
 |===
 |Group and item |Unhit bins |Count |Owner |Reason
 |`sep_kmac_entropy_cg` `cp_sw_seed_count` |`seeds0_no_absorb`, `seeds5_no_absorb` |2 |`sep_kmac_entropy_mode_rand_test` |The specification states that a start before six seed writes is not processed (`vendor/lowRISC/opentitan/upstream/hw/ip/kmac/data/kmac.hjson:549-551`), and the DUT absorbs the message. The owner logs the result (OBS-KMAC-SWSEED-NEG)
-|===
-
-[[sep-fcov-unhit-none,Bins with no specified outcome]]
-===== No such outcome in the specification
-
-[cols="3,5,1,3,6",options="header"]
-|===
-|Group and item |Unhit bins |Count |Owner |Reason
-|`sep_km_command_cg` `cp_cmd_x_outcome` |`stat_07`, `hw_ver_01` |2 |`sep_km_command_protocol_rand_test` |The specification gives CMD_STAT and CMD_HW_VER a success result only (`hw/ip/key_manager/doc/firmware.adoc:191-192`, `:118-119`)
 |===
 
 ==== Waiver fields

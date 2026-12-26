@@ -5693,17 +5693,25 @@ merged coverage report shows closed.
 ==== Phase 4 Overview
 
 With every Phase 4 exclusion list applied, the merged coverage report of one
-`all` regression with the testlist reseeds gives these code-coverage scores:
-LINE 99.94%, COND 98.74%, TGL 98.35%, FSM 100% and BRANCH 99.63%. The functional
-coverage score is GROUP 97.18%: 441 of 6410 bins are unhit, in 41 of 188 groups.
-This score is below the bar. The report merges every leaf, also a leaf that
+full regression, `all` with the testlist reseeds, gives these code-coverage
+scores: LINE 99.94%, COND 98.74%, TGL 98.35%, FSM 100% and BRANCH 99.63%.
+
+The functional coverage figure is GROUP 97.46%: 287 of 6407 bins are unhit, in
+36 of 188 groups. It joins the group scores of the full regression with a
+one-seed run of the owners of six coverpoints whose sampler in the tree differs
+from the sampler of the full regression. It is not the score of one merged
+database. The figure is below the bar.
+
+The full regression merges every leaf, also a leaf that
 fails a check on an open RTL defect. Coverage is not a PASS: a point that only
 such a leaf covers has no passing leaf behind it. The failing checks are
 CHK-RST-COLD, CHK-RST-WARM, CHK-BANK-SK-SW, CHK-HO-SK-WORDS,
 CHK-OTP-BOOT-SIGINT, CHK-OTBN-LOCKED-READ, CHK-OTBN-LOCKED-DMEM-READ and
-CHK-MBX-SUBWORD. Without the failing leaves the
-same database gives LINE 99.93%, COND 98.42%, TGL 98.34%, FSM 100%, BRANCH
-99.60% and GROUP 96.35%. The difference is in the Key Manager and its key
+CHK-MBX-SUBWORD. Without the failing leaves the database of the full regression
+alone gives LINE 99.93%, COND 98.42%, TGL 98.34%, FSM 100%, BRANCH 99.60% and
+GROUP 96.35%; with them its GROUP score is 97.18%. Both GROUP scores use the
+sampler of the full regression and do not include the one-seed run.
+The difference is in the Key Manager and its key
 delivery: 232 bins of its OTP, reset, integrity-fault, sampler and
 non-exposure groups, 30 OTP and reset condition rows
 (`hw/ip/key_manager/rtl/km_csr.sv:401` to `:413`, `:621`, `:641` and `:824`,

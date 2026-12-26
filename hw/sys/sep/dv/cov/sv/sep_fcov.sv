@@ -47325,8 +47325,9 @@ module sep_fcov (
     km_cs_pass_q <= 5'(km_cmdset_pass);
     if (kq_held || !km_own_cs) km_cs_ref <= '0;
     else if (kq_ev_done && (kq_ev_rid == KmRespCmd) && !kq_ev_mv) km_cs_ref <= '0;
-    else if (kq_ev_done && kq_ev_mv && (kq_ev_rid == KmRespCmd) &&
-             (kq_first(kq_ev_m) == 3'd6)) begin
+    else if (kq_ev_done && kq_ev_mv && (kq_ev_rid == KmRespCmd) && (kq_first(
+            kq_ev_m
+        ) == 3'd6)) begin
       case (kq_ev_m.id)
         KmCmdGenerate: km_cs_ref[0] <= (kq_ev_w2 == 32'(KqRcArg));
         KqCmdRevoke: km_cs_ref[1] <= (kq_ev_w2 inside {32'(KqRcArg), 32'(KqRcFail)});
