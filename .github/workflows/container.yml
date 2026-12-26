@@ -47,7 +47,6 @@ concurrency:
 
 permissions:
   contents: read
-  packages: write
 
 env:
   REGISTRY_IMAGE: ghcr.io/tenstorrent/ocah-container
@@ -60,11 +59,14 @@ jobs:
   # build, so arm64 runners build that small derivation under QEMU.
   build-and-publish:
     name: Build and publish Nix image (${{ matrix.arch }})
-    # A pull request from a fork gets a read-only GITHUB_TOKEN, so it is
-    # granted neither packages: write to publish nor the access a private
-    # package needs to pull. Skip rather than fail a contributor's run for
-    # something they cannot fix; main republishes the image on merge.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # Publishing runs only on main. A pull request or a dispatch from another
+    # branch builds the image in build-check and publishes nothing.
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    permissions:
+      contents: read
+      packages: write
     strategy:
       fail-fast: false
       matrix:
@@ -189,11 +191,87 @@ jobs:
             echo "- tag: \`${arch_ref}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # Build the image for each architecture without publishing it. This is the
+  # pull request check, and the run of a dispatch from a branch other than main.
+  # It has no packages permission, does not log in to GHCR and does not push.
+  # A pull request from a fork is skipped, as before.
+  build-check:
+    name: Build Nix image, no publish (${{ matrix.arch }})
+    if: >-
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            system: x86_64-linux
+            runner: ${{ vars.OCAH_CONTAINER_AMD64_RUNNER || 'ubuntu-latest-16-cores' }}
+          - arch: arm64
+            system: aarch64-linux
+            runner: ${{ vars.OCAH_CONTAINER_ARM64_RUNNER || 'ubuntu-latest-16-core-ARM' }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ contains(matrix.runner, '16-core') && 240 || 360 }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check out the submodules
+        run: |
+          git submodule update --init --recursive \
+              hw/sys/sep/bootrom/prod/tools/tt-oca-manifest \
+              virtual_platform/tt-oca-harness-model
+
+      - name: Free disk space and add swap
+        if: ${{ !contains(matrix.runner, '16-core') }}
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+            /usr/local/.ghcup /opt/hostedtoolcache /usr/local/share/boost
+          sudo swapoff -a
+          sudo rm -f /swapfile /mnt/swapfile
+          sudo fallocate -l 16G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          free -h
+          df -h /
+
+      - name: Set up QEMU for the x86_64-linux tag derivation
+        if: matrix.arch != 'amd64'
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: amd64
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31.11.1
+        with:
+          extra_nix_config: |
+            max-jobs = ${{ contains(matrix.runner, '16-core') && 'auto' || 2 }}
+            cores = ${{ contains(matrix.runner, '16-core') && '0' || 2 }}
+            ${{ matrix.arch != 'amd64' && 'extra-platforms = x86_64-linux' || '' }}
+
+      - name: Build the full image
+        env:
+          SYSTEM: ${{ matrix.system }}
+        run: |
+          nix eval --raw .#containerHashes.with_uv_deps
+          nix build ".#dockerContainers.${SYSTEM}.with_uv_deps" --no-link
+
   # Point the content-hash tag at an index of the per-architecture images, so a
   # pull resolves to the host's own architecture.
   publish-index:
     name: Publish multi-arch index
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    permissions:
+      contents: read
+      packages: write
     needs: build-and-publish
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -244,7 +322,12 @@ jobs:
   # moved.
   verify:
     name: Verify image (${{ matrix.arch }})
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    permissions:
+      contents: read
+      packages: read
     needs: publish-index
     strategy:
       fail-fast: false
@@ -314,10 +397,15 @@ jobs:
 
   # Run the vendored AoU top through the structural synthesis readiness driver
   # in the published image, so a pin update that breaks bender, ciel, slang or
-  # yosys fails before it merges.
+  # yosys fails on main after the merge.
   synth-sanity:
     name: Synthesis sanity (aou)
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    permissions:
+      contents: read
+      packages: read
     needs: publish-index
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -366,6 +454,9 @@ jobs:
     name: Promote main
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [publish-index, verify]
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
