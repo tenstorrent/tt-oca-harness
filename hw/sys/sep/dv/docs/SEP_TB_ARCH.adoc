@@ -195,8 +195,10 @@ Observation probe groups:
   handshake (valid, ready and a non-zero strobe in one clock), and the count
   of those handshakes whose strobes are not `4'hf`. No CSR shows the strobes
   or the W data of a KM CPU store. Users:
-  `sep_km_key_bank_register_rand_test` (also the address of an unmapped KM
-  store, CTRL-KM-UNMAP-REACH), `sep_km_mailbox_km_side_rand_test` (the
+  `sep_km_key_bank_register_rand_test` (the address, strobes and W data of the
+  key-CSR writes that must leave the field as it is: CTRL-BANK-VALID-WRITES,
+  CTRL-SK-IRQ-WRITES, CTRL-SK-CTRL-WRITES, CTRL-KEYCSR-FULLWORD; also the
+  address of an unmapped KM store, CTRL-KM-UNMAP-REACH), `sep_km_mailbox_km_side_rand_test` (the
   address, strobe and W data of the `KM_CTRL` lane store,
   CTRL-KMBOX-CTRL-LANE-REACH),
   `sep_km_kpv_rand_test` (CTRL-KPV-SUBWORD-LAND),
