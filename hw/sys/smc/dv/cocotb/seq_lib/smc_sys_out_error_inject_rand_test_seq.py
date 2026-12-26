@@ -185,7 +185,7 @@ class smc_sys_out_error_inject_rand_test_seq(output_fabric_pass_all_cfg_seq):
         self._chk_marks: list[tuple[str, int]] = []
         self._fuse_last: dict[str, int] = {}
         self._last = {"zeroer": "unused", "dma": "unused", "dma_err": "unused"}
-        # DONE_0 after the last copy: one retirement per copy launched.
+        # DONE_0 after the last copy: its reset value 1 plus one retirement per copy launched.
         self.dma_retired = 0
         self._lines: dict[str, list[str]] = {c: [] for c, _ in _CHECKERS}
         self.sampler = _Sampler()
@@ -415,7 +415,7 @@ class smc_sys_out_error_inject_rand_test_seq(output_fabric_pass_all_cfg_seq):
         burst = bursts[idx]
         err_src = self._dma_seed(p.n)
         is_read = p.direction == "read"
-        # DONE_0 counts retirements: one per copy so far, the errored ones included.
+        # DONE_0 is 1 plus one retirement per copy so far, the errored ones included.
         before = await self.csr_read(f"P{p.n}_DONE_BEFORE", DMA_CTRL_DONE_0)
         assert before == self.dma_retired, (
             f"P{p.n}: DONE_0 {before} before the errored copy, want {self.dma_retired}, one "

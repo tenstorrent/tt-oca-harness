@@ -17560,7 +17560,8 @@ byte-exact, and leave the recovery access answering OKAY.
   have arrived, and no software-visible AXI error is reported, so a job with a SLVERR or DECERR
   burst finishes with `STATUS` 0 and `CTRL_STATUS` outside `STATUS` equal to `INT_EN` alone
   (`zeroer.adoc`, Outstanding Transaction Management and Status Features). The bursts of that job
-  that took no error zero their bytes.
+  that took no error zero their bytes: "Hardware streams zero data matching issued address beats"
+  (`zeroer.adoc`, Operation Flow).
 * DMA: `DONE_0` counts retirements, one for a command whose bursts receive an AXI error response
   (`dma.adoc`, Retirement Counting), and no byte-progress or classified error register exists
   (`dma.adoc`, Submission and Completion, the "DMA status and notification" table),
@@ -17645,11 +17646,12 @@ runs each direction and code as a single access and as a group.
 |`CHK-SOE-ZEROER-CONSUMED` |Each zeroer job with an errored burst reaches `STATUS` 0 within the
 bound with `CTRL_STATUS` outside `STATUS` equal to `INT_EN` alone, and every byte of its bursts that
 took no error is 0 where the region was poisoned before the job; the line gives the bytes compared.
-|`CHK-SOE-DMA-RETIRES` |Each copy with an errored burst retires once: `DONE_0` holds one count per
-copy before it and rises by one, to the copy's ID, within the bound. The recovery copy issued after
-it takes the next ID, retires it within the bound and is byte-exact at the responder, its source
-pattern differing from the errored copy's in every byte; every seed runs a DMA read error and a DMA
-write error of each code at each of the three burst positions. After a read error the errored beat
+|`CHK-SOE-DMA-RETIRES` |Each copy with an errored burst retires once: `DONE_0` holds its reset value
+1 plus one count per earlier copy before it and rises by one, to the copy's ID, within the bound.
+The recovery copy issued after it takes the next ID, retires it within the bound and is byte-exact
+at the responder, its source pattern differing from the errored copy's in every byte; every seed
+runs a DMA read error and a DMA write error of each code at each of the three burst positions.
+After a read error the errored beat
 landed with the data the responder returned and the other bytes of that copy as its source. After a
 write error every byte outside the errored burst landed as its source; the bytes of that burst are
 printed, not asserted. `STATUS_0`, read after the errored copy has retired, is `0x0FF`.
@@ -17680,7 +17682,8 @@ tally equals the injected codes, and every recovery access answers OKAY. Enrolle
 
 *Scope limit*: The bytes left at the destination of an errored write burst
 (<<smc-vplan-phase3-unstated>>) are printed, not compared; the order of the responses is not
-compared. The SEP_IN pass-through and the log engine are not drawn as managers, the error lands on
+compared. `DONE_0` is not read after the last recovery copy, so a late extra retirement there is not
+seen. The SEP_IN pass-through and the log engine are not drawn as managers, the error lands on
 the first beat of the drawn burst only, and the bus-error unit's view of an error response
 (`cpu.adoc`) is not graded. This entry consolidates the cells of
 `smc_output_fabric_slverr_inject_test` and `smc_zeroer_resp_unchecked_test`, which stay enrolled.
