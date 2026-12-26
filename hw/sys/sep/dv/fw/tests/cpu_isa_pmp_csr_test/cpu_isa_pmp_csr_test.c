@@ -28,8 +28,8 @@
 //   writes
 //   PMPX a= v= wtr= wmc= b= btr= bmc= n= ntr= n0= n15= aft= atr= amc=
 //                                          pmpaddr16 and pmpaddr63 probes (pmpx_probe)
-//   MSECCFG v= traps= MRAC j= v= rb= traps= mcause= mepc= rok= rden= INSTRET r1= r2= pc1=
-//   pc2=
+//   MSECCFG v= traps= MRAC j= v= rb= traps= mcause= mscause= mepc= rok= rden= cfg= addr2=
+//   INSTRET r1= r2= pc1= pc2=
 //   PERF p= e3..e6= c3..c6= h3..h6=        mhpmevent readback and mhpmcounter3-6 after
 //                                          perf_block() (pass p of k_perf_ev; pass 2 holds
 //                                          mhpmcounter5 inhibited)
@@ -42,8 +42,10 @@
 //                                          the wake-up, and the mpmc readback
 //   REQ halt / HALTSPIN n=                 the spin during which the host drives the MPC
 //                                          and PMU halt and run requests
-//   SMPA s= v= tr= mc= msc= pc=            one machine-mode access of the Smepmp leg
-//   SMPC s= sec= c0= c1= c2= c3= a0=       mseccfg, pmpcfg0-3 and pmpaddr0 at a step of it
+//   SMPA s= v= tr= mc= msc= pc=            one machine-mode access of the Smepmp leg (v: load
+//                                          result, or the value a store writes)
+//   SMPC s= sec= c0= c1= c2= c3= a0= tr=   mseccfg, pmpcfg0-3, pmpaddr0 and the traps of the
+//                                          CSR accesses of that leg so far
 
 #include <stdint.h>
 
@@ -736,8 +738,12 @@ __asm__(".section .text.mprobe,\"ax\",@progbits\n"
 uint32_t mprobe_load(uint32_t addr, uint32_t none);
 void mprobe_store(uint32_t addr, uint32_t v);
 
+// g_ntrap at the start of the leg plus the traps of the probe accesses.
+static uint32_t g_smp_n0;
+
 static void smp_acc(const char *step, uint32_t v, uint32_t n0) {
     uint32_t nt = g_ntrap - n0;
+    g_smp_n0 += nt;
     sep_mbx_puts("SMPA");
     rec_str("s", step);
     rec_hex("v", v);
@@ -765,6 +771,7 @@ static void smp_csr(const char *step) {
     uint32_t c0 = CSR_READ(pmpcfg0), c1 = CSR_READ(pmpcfg1);
     uint32_t c2 = CSR_READ(pmpcfg2), c3 = CSR_READ(pmpcfg3);
     uint32_t a0 = CSR_READ(pmpaddr0);
+    uint32_t tr = g_ntrap - g_smp_n0;
     sep_mbx_puts("SMPC");
     rec_str("s", step);
     rec_hex("sec", sec);
@@ -773,6 +780,7 @@ static void smp_csr(const char *step) {
     rec_hex("c2", c2);
     rec_hex("c3", c3);
     rec_hex("a0", a0);
+    rec_hex("tr", tr);
     rec_end();
 }
 
@@ -788,6 +796,7 @@ static void smepmp_leg(void) {
     uint32_t lp = g_prm[P_DREG], mp = g_prm[P_AREG], np = g_prm[P_NREG];
     uint32_t lw = g_prm[P_DW], mw = g_prm[P_DW + 1], nw = g_prm[P_DW + 2];
     uint32_t lp_addr = napot4k(lp), other_addr = napot4k(np - 0x1000u);
+    g_smp_n0 = g_ntrap;
     pmp_cfg_zero();
     *(volatile uint32_t *)lp = lw;
     *(volatile uint32_t *)mp = mw;
@@ -940,6 +949,7 @@ int main(void) {
         CSR_WRITE(pmpaddr2, napot4k(dreg));
         CSR_WRITE(pmpcfg0,
                   (PMP_NAPOT << 16) | ((PMP_NAPOT | PMP_R) << 8) | (PMP_NAPOT | PMP_R | PMP_X));
+        uint32_t cfg = CSR_READ(pmpcfg0), addr2 = CSR_READ(pmpaddr2);
         n0 = g_ntrap;
         g_mcause = 0u;
         g_t3 = 0u;
@@ -954,9 +964,12 @@ int main(void) {
         rec_hex("rb", mrb);
         rec_hex("traps", nt);
         rec_hex("mcause", g_mcause);
+        rec_hex("mscause", g_mscause);
         rec_hex("mepc", g_mepc);
         rec_hex("rok", g_t3);
         rec_hex("rden", g_t4);
+        rec_hex("cfg", cfg);
+        rec_hex("addr2", addr2);
         rec_end();
     }
 
