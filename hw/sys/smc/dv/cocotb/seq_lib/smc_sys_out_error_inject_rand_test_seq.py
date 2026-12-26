@@ -3,7 +3,11 @@
 """Seeded one-shot SLVERR and DECERR injections at the SYS_OUT responder per manager.
 
 Sources: AMBA AXI4 (the response of a transaction is the subordinate's); zeroer.adoc
-(Outstanding Transaction Management, Status Features); dma.adoc (Submission and Completion).
+(Outstanding Transaction Management, Status Features); dma.adoc (Submission and Completion,
+"DMA status and notification" table: the meaning of every STATUS_0 bit; Retirement Counting: "A
+command whose bursts receive an AXI error response still retires once." and "a read beat answered
+SLVERR or DECERR is written to the destination with the read data the responder returned with it,
+and the rest of the command proceeds").
 
 Every seed walks 26 passes in a drawn order: a DMA read, a DMA write and a zeroer write with
 SLVERR and with DECERR on the first, a middle and the last burst of the job, and a JTAG single
@@ -92,11 +96,20 @@ DMA_SRC = 0x0230_0000
 DMA_DST = 0x0240_0000
 DMA_BYTES = 6 * 1024
 POISON = 0xA5
+# STATUS_0 after the only outstanding command has retired (dma.adoc, "DMA status and notification"):
+# bits [7:0] are 1, the empty request queue has room for a command; bit 8 is 0, no submitted command
+# waits or is being expanded into rows; bit 9 is zero.
+DMA_STATUS_IDLE = 0x0FF
+# Bytes of one beat at the 64-bit SYS_OUT port.
+BEAT_BYTES = 8
 FUSE_BOUND = 200_000
 ZEROER_POLLS = 40_000
 DMA_POLLS = 3000
-DMA_ERR_POLLS = 200
 DMA_POLL_CYCLES = 50
+# dma.adoc, Retirement Counting: DONE_0 "resets to 1 and adds 1 for each retirement".
+DMA_DONE_RESET = 1
+# clk_smc_i cycles between the last pass and the last DONE_0 read; bench-chosen.
+DMA_QUIET_CYCLES = 1000
 _STEP_OF = {"JTAG": "S2", "ZEROER": "S3", "DMA": "S4"}
 _CHECKERS = (
     ("CHK-SOE-JTAG-CODE", "S2"),
@@ -109,6 +122,12 @@ _CHECKERS = (
 
 def _pattern(addr: int, salt: int) -> int:
     return ((addr * 29) ^ (addr >> 5) ^ (salt * 0x3B) ^ 0x6D) & 0xFF
+
+
+def _errored_beat(src: bytes) -> bytes:
+    """The read data of an errored beat: every byte differs from its source byte and from the
+    poison at the destination."""
+    return bytes(b ^ (0xFF if b ^ 0xFF != POISON else 0x0F) for b in src)
 
 
 class _Pass:
@@ -170,6 +189,9 @@ class smc_sys_out_error_inject_rand_test_seq(output_fabric_pass_all_cfg_seq):
         self._chk_marks: list[tuple[str, int]] = []
         self._fuse_last: dict[str, int] = {}
         self._last = {"zeroer": "unused", "dma": "unused", "dma_err": "unused"}
+        # DONE_0 after the last copy: its reset value plus one retirement per copy launched.
+        self.dma_retired = DMA_DONE_RESET
+        self.dma_final = -1
         self._lines: dict[str, list[str]] = {c: [] for c, _ in _CHECKERS}
         self.sampler = _Sampler()
 
@@ -294,10 +316,25 @@ class smc_sys_out_error_inject_rand_test_seq(output_fabric_pass_all_cfg_seq):
             f"STATUS 0 and INT_EN alone (0x{ZEROER_CTRL_STATUS_START:x})"
         )
         size = self._burst_bytes(burst)
+        zeroed = 0
+        for n, other_burst in enumerate(self.zeroer_bursts):
+            if n == idx:
+                continue
+            addr, count = other_burst[0], self._burst_bytes(other_burst)
+            left = sum(1 for b in self._mem.read(addr, count) if b)
+            assert left == 0, (
+                f"P{p.n}: burst {n} @0x{addr:x} took no error (burst {idx} did) and still holds "
+                f"{left} of {count} non-zero bytes"
+            )
+            zeroed += count
+        assert zeroed == ZEROER_BYTES - size, (
+            f"P{p.n}: {zeroed} bytes compared, want the {ZEROER_BYTES} of the job less {size}"
+        )
         data = bytes(self._mem.read(burst[0], size))
         self._lines["CHK-SOE-ZEROER-CONSUMED"].append(
             f"{p} burst {idx}/{len(self.zeroer_bursts)} @0x{burst[0]:x}: STATUS 0 after "
-            f"{polls} polls, CTRL_STATUS outside STATUS 0x{other:x} (INT_EN); errored burst "
+            f"{polls} polls, CTRL_STATUS outside STATUS 0x{other:x} (INT_EN); the {zeroed} bytes "
+            f"of the other {len(self.zeroer_bursts) - 1} bursts all zero; errored burst "
             f"bytes printed: {sum(1 for b in data if b)} of {size} non-zero, head {data[:16].hex()}"
         )
 
@@ -365,7 +402,12 @@ class smc_sys_out_error_inject_rand_test_seq(output_fabric_pass_all_cfg_seq):
     async def _dma_baseline(self) -> None:
         src = self._dma_seed(0xFF)
         ar0, aw0 = len(self.sampler.ar), len(self.sampler.aw)
+        reset = await self.csr_read("DMA_BASE_DONE_RESET", DMA_CTRL_DONE_0)
+        assert reset == DMA_DONE_RESET, (
+            f"DONE_0 {reset} before the first copy, want its reset value {DMA_DONE_RESET}"
+        )
         ident = await self._dma_launch("DMA_BASE")
+        assert ident == reset + 1, f"baseline copy id {ident}, DONE_0 was {reset}"
         ok, done = await self._dma_poll("DMA_BASE", ident, DMA_POLLS, "dma")
         assert ok, f"baseline copy id {ident}: DONE_0 {done} after {DMA_POLLS} polls"
         await ClockCycles(cocotb.top.clk_smc_i, 2)
@@ -375,6 +417,15 @@ class smc_sys_out_error_inject_rand_test_seq(output_fabric_pass_all_cfg_seq):
                 f"the {DMA_BYTES}-byte copy issued {len(bursts)} {direction} bursts"
             )
         self._dma_compare("DMA_BASE", src)
+        self.dma_retired = done
+
+    async def _dma_final_count(self) -> None:
+        await ClockCycles(cocotb.top.clk_smc_i, DMA_QUIET_CYCLES)
+        self.dma_final = await self.csr_read("DMA_FINAL_DONE", DMA_CTRL_DONE_0)
+        assert self.dma_final == self.dma_retired, (
+            f"DONE_0 {self.dma_final}, read {DMA_QUIET_CYCLES} clk_smc_i after the last pass, want "
+            f"{self.dma_retired}, {DMA_DONE_RESET} plus one retirement for each copy launched"
+        )
 
     async def _dma_pass(self, p: _Pass) -> None:
         bursts = self.dma_bursts[p.direction]
@@ -382,30 +433,72 @@ class smc_sys_out_error_inject_rand_test_seq(output_fabric_pass_all_cfg_seq):
         burst = bursts[idx]
         err_src = self._dma_seed(p.n)
         is_read = p.direction == "read"
-        self._mem.inject_error(burst[0], p.code, read=is_read, write=not is_read)
-        err_id = await self._dma_launch(f"P{p.n}_ERR")
-        retired, done = await self._dma_poll(f"P{p.n}_ERR", err_id, DMA_ERR_POLLS, "dma_err")
-        status = await self.csr_read(f"P{p.n}_ERR_STATUS", DMA_CTRL_STATUS_0)
+        # DONE_0 is 1 plus one retirement per copy so far, the errored ones included.
+        before = await self.csr_read(f"P{p.n}_DONE_BEFORE", DMA_CTRL_DONE_0)
+        assert before == self.dma_retired, (
+            f"P{p.n}: DONE_0 {before} before the errored copy, want {self.dma_retired}, one "
+            f"retirement for each copy launched"
+        )
         offset = burst[0] - (DMA_SRC if is_read else DMA_DST)
+        # The errored beat is the first of the burst; the responder answers it with this data.
+        beat = _errored_beat(err_src[offset : offset + BEAT_BYTES])
+        self._mem.inject_error(
+            burst[0],
+            p.code,
+            read=is_read,
+            write=not is_read,
+            rdata=int.from_bytes(beat, "little") if is_read else 0,
+        )
+        err_id = await self._dma_launch(f"P{p.n}_ERR")
+        assert err_id == before + 1, f"P{p.n}: errored copy id {err_id}, DONE_0 was {before}"
+        ok, done = await self._dma_poll(f"P{p.n}_ERR", err_id, DMA_POLLS, "dma_err")
+        assert ok, (
+            f"P{p.n}: errored copy id {err_id} not retired once, DONE_0 {before} before it and "
+            f"{done} after {DMA_POLLS} polls"
+        )
+        # The read starts after the DONE_0 read that returned err_id: the copy has retired, no
+        # other command is outstanding, and the read cannot overlap the retirement.
+        status = await self.csr_read(f"P{p.n}_ERR_STATUS", DMA_CTRL_STATUS_0)
+        assert status == DMA_STATUS_IDLE, (
+            f"P{p.n}: STATUS_0 0x{status:03x} after the errored copy id {err_id} retired, want "
+            f"0x{DMA_STATUS_IDLE:03x} (ready, no command queued)"
+        )
         size = self._burst_bytes(burst)
         left = bytes(self._mem.read(DMA_DST + offset, size))
+        if is_read:
+            landed = err_src[:offset] + beat + err_src[offset + BEAT_BYTES :]
+            self._dma_compare(f"P{p.n}_ERR", landed)
+            data = (
+                f"the errored read beat landed as returned (0x{int.from_bytes(beat, 'little'):016x} "
+                f"at 0x{DMA_DST + offset:x}) and the other {DMA_BYTES - BEAT_BYTES} bytes as the "
+                f"source"
+            )
+        else:
+            # "the rest of the command proceeds": every other burst lands. The bytes of the errored
+            # burst itself are taken as they are.
+            assert 0 < size < DMA_BYTES, f"P{p.n}: errored burst of {size} bytes"
+            self._dma_compare(f"P{p.n}_ERR", err_src[:offset] + left + err_src[offset + size :])
+            differ = sum(1 for a, b in zip(left, err_src[offset : offset + size]) if a != b)
+            data = (
+                f"the {DMA_BYTES - size} destination bytes of the other bursts as the source; "
+                f"printed: destination bytes of the errored burst differing from the source "
+                f"{differ} of {size}, head {left[:16].hex()}"
+            )
         self._mem.clear_errors()
         src = self._dma_seed(p.n + RECOVERY_SALT)
         rec_id = await self._dma_launch(f"P{p.n}_REC")
+        assert rec_id == err_id + 1, f"P{p.n}: recovery copy id {rec_id} after id {err_id}"
         ok, rec_done = await self._dma_poll(f"P{p.n}_REC", rec_id, DMA_POLLS, "dma")
         assert ok, (
             f"P{p.n}: recovery copy id {rec_id} not retired, DONE_0 {rec_done} after "
             f"{DMA_POLLS} polls"
         )
         self._dma_compare(f"P{p.n}_REC", src)
+        self.dma_retired = rec_done
         self._lines["CHK-SOE-DMA-RETIRES"].append(
-            f"{p} burst {idx}/{len(bursts)} @0x{burst[0]:x}: recovery id {rec_id} retired and "
-            f"{DMA_BYTES} bytes exact; errored copy id {err_id} printed: DONE_0 {done} "
-            f"(reached id within {DMA_ERR_POLLS} polls: {retired}), STATUS_0 0x{status:x}, "
-            f"destination bytes of the errored burst differing from the source "
-            f"{sum(1 for a, b in zip(left, err_src[offset : offset + size]) if a != b)} of "
-            f"{size}, "
-            f"head {left[:16].hex()}"
+            f"{p} burst {idx}/{len(bursts)} @0x{burst[0]:x}: DONE_0 {before} before, {done} after "
+            f"the errored copy id {err_id}, {rec_done} after the recovery copy id {rec_id}, whose "
+            f"{DMA_BYTES} bytes are exact; STATUS_0 0x{status:03x} after the errored copy; {data}"
         )
 
     # -- JTAG -------------------------------------------------------------
@@ -527,6 +620,7 @@ class smc_sys_out_error_inject_rand_test_seq(output_fabric_pass_all_cfg_seq):
             # exception; the gate is written after the next clock edge.
             await RisingEdge(cocotb.top.clk_smc_i)
             self._gate(0)
+        await self._dma_final_count()
 
         drawn = {c: "; ".join(lines) for c, lines in self._lines.items()}
         self._log_chk(
@@ -539,13 +633,20 @@ class smc_sys_out_error_inject_rand_test_seq(output_fabric_pass_all_cfg_seq):
         self._log_chk(
             "CHK-SOE-ZEROER-CONSUMED",
             f"every zeroer job with an errored burst reached STATUS 0 within {ZEROER_POLLS} polls "
-            f"with CTRL_STATUS outside STATUS equal to INT_EN alone; "
+            f"with CTRL_STATUS outside STATUS equal to INT_EN alone and every burst that took no "
+            f"error zeroed; "
             f"drawn={drawn['CHK-SOE-ZEROER-CONSUMED']}",
         )
         self._log_chk(
             "CHK-SOE-DMA-RETIRES",
-            f"every recovery copy after an errored DMA burst retired within {DMA_POLLS} polls "
-            f"byte-exact; drawn={drawn['CHK-SOE-DMA-RETIRES']}",
+            f"DONE_0 read {DMA_DONE_RESET} before the first copy; "
+            f"every copy with an errored burst retired once (DONE_0 rose by 1 to its id within "
+            f"{DMA_POLLS} polls), and every recovery copy after it retired once (DONE_0 "
+            f"read {self.dma_final}, {DMA_QUIET_CYCLES} clk_smc_i after the last pass), "
+            f"byte-exact; STATUS_0 read 0x{DMA_STATUS_IDLE:03x} once the errored copy had retired; "
+            f"an errored read beat landed with the data the responder returned and the rest of that "
+            f"copy as its source; the bursts beside an errored write burst landed as their source; "
+            f"drawn={drawn['CHK-SOE-DMA-RETIRES']}",
         )
         self._log_chk(
             "CHK-SOE-MONITOR-TALLY",
@@ -573,14 +674,13 @@ class smc_sys_out_error_inject_rand_test_seq(output_fabric_pass_all_cfg_seq):
             ("dma_done_poll", f"{DMA_POLLS}polls*{DMA_POLL_CYCLES}clk", self._last["dma"]),
             (
                 "dma_errored_done_poll",
-                f"{DMA_ERR_POLLS}polls*{DMA_POLL_CYCLES}clk (printed, not failed)",
+                f"{DMA_POLLS}polls*{DMA_POLL_CYCLES}clk",
                 self._last["dma_err"],
             ),
         )
         text = " ".join(f"{n}={b} last={s}" for n, b, s in waits)
         cocotb.log.info(
-            "CHK-TIMEOUT-PATHS: %d bounded waits: %s; expiry raises AssertionError except the "
-            "printed errored-copy poll",
+            "CHK-TIMEOUT-PATHS: %d bounded waits: %s; expiry raises AssertionError",
             len(waits),
             text,
         )
