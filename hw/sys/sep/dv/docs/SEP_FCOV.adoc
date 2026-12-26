@@ -1538,7 +1538,12 @@ All eleven lists obey the same rules, except where <<sep-fcov-const-tie>> and <<
   the object that stay graded. The proofs are in `hw/sys/sep/dv/formal/`, and
   `hw/sys/sep/dv/formal/run_sep_fv.sh` runs them
   (`hw/sys/sep/dv/formal/README.md`); the `ANNOTATION` names the `.sby` file
-  and its tasks.
+  and its tasks. The entries of eight tags have no proof result on the present
+  RTL, only a review of the RTL that they cite: `SEP-DMA-WRAP-FORMAL`,
+  `SEP-DMA-BOUND-FORMAL`, `SEP-DMA-HOST-FORMAL`, `SEP-FSM-FORMAL-UNREACH`,
+  `SEP-KM-MBOX-FORMAL`, `SEP-ESRC-HT-STATUS-NEEDS-ENABLE`,
+  `SEP-SRAM-ECC-WB-FORMAL` and `SEP-IFU-NOWRITE-NOB`. A proof that fails removes
+  its entries.
 * No listed object toggles or is hit in the merged database.
 
 `sep_const_tie_exclusions.el` is the one list whose constants pass through
