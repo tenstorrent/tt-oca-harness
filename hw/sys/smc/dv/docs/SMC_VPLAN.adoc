@@ -361,7 +361,7 @@ nothing about them, and Known Limitations records the disposition of each.
 |Everything behind the mandatory external AXI-Lite window (per-pad controls, clock-observation and pad-bias blocks) |Adopter implementation; this plan proves only the decode into the window
 |The DTP CSR window and the raw OTP window |No responder on `smc_wrapper`; the boundary is left idle rather than answered by a placeholder
 |The cluster PLIC register file from the external port |The aperture accepts no writes from SEP_IN; PLIC programming is proven only by the firmware leaves that run on the CPU
-|I3C CCC and IBI scenarios needing device-address-table state |No bench target answers dynamic address assignment; `smc_i3c_dxt_table_test` proves the DAT and DCT windows through the CSR path, and no leaf runs a CCC or an IBI
+|I3C CCC and IBI scenarios needing device-address-table state |On the single-instance bench ENTDAA is the only CCC a leaf runs: `smc_i3c_entdaa_multi_target_test` and `smc_i3c_six_controller_test` on I3C0, and `smc_i3c_dxt_table_test` on all six instances, which also proves the DAT and DCT windows through the CSR path. On the dual bench the OCCP controller firmware runs ENTDAA, or SETDASA when the bench publishes a static address (`smc_occp_i3c_setdasa_test`, `smc_occp_i3c_setdasa_wrong_addr_test`, the `smc_occp_i3c_addr_sel_*` leaves and `smc_occp_interface_latch_pairs_test`). No leaf runs an IBI
 |The eFuse macro and the SEP lifecycle policy behind `lc_state_i` |An `efuse_bank_model` answers the sense; the lifecycle policy is SEP-level verification and the bench drives the resolved state
 |The SMU integration of the SMC (`smu_wrapper` straps, cool-reset pin, boundary I/O) |The SMU plan (`hw/sys/smu/dv/docs/SMU_VPLAN.adoc`)
 |===
@@ -752,7 +752,7 @@ sources)
 `smc_i3c_entdaa_multi_target_test`, `smc_i3c_six_controller_test`
 |`smc_map_fcov` (`c_i3c_decode`, `c_i3c_instance_0`, `c_i3c_instance_5`, `c_i3c_count_6`);
 `smc_periph_fcov` (`c_i3c0_scl_falling`, `c_i3c0_sda_driven_by_dut`)
-|`NO`: the I3C window-decode and CCC/IBI rows; DAT/DCT state is `OUT` (<<smc-idle-boundaries>>)
+|`NO`: the I3C window-decode and CCC/IBI rows; real DAT/DCT macros are `OUT` (<<smc-idle-boundaries>>)
 |F33
 |AVSBus controller
 |`periphs.adoc` SMC Peripheral Summary, AVSBus Controller
@@ -924,7 +924,7 @@ carry it, so a reviewer can run one feature without the whole regression.
 |Multi-reset CSR persist |`smc_multi_reset_csr_persistence_test` |-- |`smc_reset_fcov` (`c_reset_op_warm_asserted`, `c_reset_op_cool_asserted`, `c_release_warm_smc`); `smc_iso_fcov` (`c_warm_from_internal_wdt`, `c_warm_from_external_wdt`); `smc_rst_seq_fcov` (`c_warm_cascaded_from_primary`) |`CHK-MULTI-RESET-CSR-SWEEP`, `CHK-COOL-RESET-ASSERTED`, `CHK-COOL-RESET-RELEASED`, `CHK-COOL-RESET-CLEARS-WARM-SCRATCH`, `CHK-CSR-POST-COOL-RECOVERY` |YES
 |I3C window decode |`smc_i3c_to_fabric_test` |-- |i3c decode |OKAY + `HCI_VERSION=0x120`; `proxy=True` |NO
 |PLL/PVT clock config |none; `smc_pll_pvt_clock_config_test` is dispositioned in <<smc-deferred-disposition>> |none |macro handshake |OKAY+0 wrap |NO
-|I3C CCC/IBI |none; `smc_i3c_ccc_ibi_full_test` is dispositioned in <<smc-deferred-disposition>> |none |— |child I3C TB |NO
+|I3C CCC/IBI |ENTDAA: `smc_i3c_entdaa_multi_target_test`, `smc_i3c_six_controller_test`, `smc_i3c_dxt_table_test`; `smc_i3c_ccc_ibi_full_test` is dispositioned in <<smc-deferred-disposition>> |none |— |child I3C TB |NO
 |DTP CSR on smc_wrapper |idle port; no terminator |none — no terminator |— |do not add a placeholder slave for credit |NO
 |UART/SPI loopback, ROM boot |none; ROM boot runs under `occp_rom` and <<smc-rom-dv-verification-plan>> grades it |not canonical |protocol / firmware |none credited |NO
 |===
@@ -1869,7 +1869,7 @@ not move with `TIMING4.T_BUF`, as the `T_BUF` description states.
 [cols="2,1,3",options="header",]
 |===
 |Testcase |Phase |Objective
-|`smc_i3c_dxt_table_test` |2 |Write and read back the Device Address Table, and read the Device Characteristic Table, of all six I3C instances through their CSR windows.
+|`smc_i3c_dxt_table_test` |2 |Write and read back the Device Address Table of all six I3C instances through their CSR windows, then have every instance assign two targets and compare Device Characteristic Table entries 0 and 1 with what the targets sent.
 |`smc_i3c_to_fabric_test` |1 |Run the I3C CSR decode smoke through the SMC SEP_IN AXI input.
 |`smc_i3c_entdaa_multi_target_test` |2 |Dynamic address assignment on I3C0 with two targets on the bus: ENTDAA gives them two different
 addresses in arbitration order, the DCT holds what each sent, and each then answers at its own
@@ -2065,9 +2065,8 @@ leaves request core level resets and core pulses, never the uncore reset alone.
 errors part-way through. The other DMA leaves launch one descriptor of at most eight bytes and wait
 for it, so the DMA never has more than one burst in flight, never reads more than one beat per
 burst, and never has a descriptor waiting behind another.
-|`smc_i3c_private_write_test` |2 |Queue an I3C transfer on I3C0 and I3C1. The other single-build I3C leaves read the CSR window and
-set `HC_CONTROL.BUS_ENABLE`, but none queues a command, so those controllers never drive their
-buses.
+|`smc_i3c_private_write_test` |2 |Queue an I3C transfer on I3C0 and I3C1. No target answers, so each transfer ends at the address
+header.
 |`smc_jtag_axi_shape_test` |3 |The third inbound manager of the input fabric carries the same burst and error-response shapes the
 SEP_IN and SYS_IN shape leaves establish.
 |`smc_jtag_axi_addr_bits_test` |3 |JTAG AXI address bits above the map leave on the output port intact; bit 27 falls after a CLINT-address read sets it.
@@ -8714,7 +8713,7 @@ draws nothing from the seed.
 
 *Source Module*: `smc_axi_error_response_depth_test`
 
-*BFM / Model*: I3C VIP, ocah_axi_vip (AXI)
+*BFM / Model*: ocah_axi_vip (AXI)
 
 *Run mode*: one testlist entry in `testlists/fabric.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `ci`; seed 1; tool Verilator (cocotb).
@@ -9136,7 +9135,7 @@ Drive `output_fabric_pass_all_cfg_seq` over SEP_IN AXI, then a JTAG-AXI write an
 
 *Source Module*: `smc_local_fabric_csr_depth_test`
 
-*BFM / Model*: I3C VIP, ocah_axi_vip (AXI)
+*BFM / Model*: ocah_axi_vip (AXI)
 
 *Run mode*: one testlist entry in `testlists/fabric.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `ci`; seed 1; tool Verilator (cocotb).
@@ -44745,7 +44744,7 @@ seed 1, from the lowered `TSU_STA` pair) and which some reseeded draws do not re
 
 *Source Module*: `smc_i3c_to_fabric_test`
 
-*BFM / Model*: I3C VIP, ocah_axi_vip (AXI)
+*BFM / Model*: ocah_axi_vip (AXI)
 
 *Run mode*: one testlist entry in `testlists/fabric.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `i3c_decode`; seed 1; tool Verilator (cocotb).
@@ -45275,7 +45274,7 @@ value under the two-state simulator.
 *Randomization*: RAND-NONE: directed, the stimulus is the named frame, command or sequence the
 specification states.
 
-*Objective*: Dynamic address assignment on I3C0 with two targets on the bus. The dual-instance OCCP flow runs ENTDAA only as setup for one target, and every transfer the single-build I3C leaves queue ends in an address NACK because nothing answers.
+*Objective*: Dynamic address assignment on I3C0 with two targets on the bus. The dual-instance OCCP flow runs ENTDAA only as setup for one target. In the single build `smc_i3c_dxt_table_test` also puts targets on the bus, two on each instance, and grades the DCT entries they leave.
 
 *Test Coverage*:
 
@@ -45329,7 +45328,7 @@ specification states.
 *Randomization*: RAND-NONE: directed, the stimulus is the named frame, command or sequence the
 specification states.
 
-*Objective*: All six I3C controllers inside a transfer at the same time. Every other leaf that queues an I3C command has one controller on its bus at a time, and the IP bench instantiates two controllers and compares register isolation only.
+*Objective*: All six I3C controllers inside a transfer at the same time. The IP bench instantiates two controllers and compares register isolation only.
 
 *Test Coverage*:
 
@@ -53633,7 +53632,7 @@ draws nothing from the seed.
 
 *Source Module*: `smc_i3c_dxt_table_test`
 
-*BFM / Model*: SEP_IN AXI driver (no external VIP)
+*BFM / Model*: SEP_IN AXI driver; `smc_i3c_target_model.py`, two pin-level I3C SDR targets on the bus of each instance, pulling I3C0 SDA through `tb_i3c0_sda_ext_low` and the SDA pads of I3C1 to I3C5 low through `tb_gpio_ext_drive_en` / `tb_gpio_ext_drive_value`; on I3C1 to I3C5 SCL and the controller's SDA pull are sampled at the wrapper outputs, in front of the pad ring (`tb_i3c_scl_dut_low_all`, `tb_i3c_sda_dut_low_all`), so this leaf does not compare the SCL level driven at the pad; `smc_i3c_six_controller_test` compares the SCL pad bus bits (no external VIP)
 
 *Run mode*: one testlist entry in `testlists/fabric.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `ci`, `fabric`; seed 1; tool Verilator (cocotb).
@@ -53641,21 +53640,24 @@ draws nothing from the seed.
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: Write and read back the Device Address Table, and read the Device Characteristic Table, of all six I3C instances through their CSR windows.
+*Objective*: Write and read back the Device Address Table of all six I3C instances through their CSR windows, then have every instance assign two targets and compare Device Characteristic Table entries 0 and 1 with what the targets sent.
 
 *Test Coverage*:
 
-* The integration shell keeps each I3C instance's DAT and DCT in a single-port RAM, with a read-valid flop that a read reaching the RAM sets. No other leaf reads either table on any instance. The I3C CSR window maps both tables (`registers.rdl`: `external DAT` at `0x400`, `external DCT` at `0x800`), and `smc_addr.h` gives their per-instance bases and the instance count, six.
+* The integration shell keeps each I3C instance's DAT and DCT in a single-port RAM, with a read-valid flop that a read reaching the RAM sets. `smc_i3c_entdaa_multi_target_test` and `smc_i3c_six_controller_test` compare two DCT entries of I3C0; no other leaf of the single-instance bench compares table content. On the dual bench the OCCP controller firmware reads the DCT entries its ENTDAA filled on the instance it uses (0, 1 or 3) and takes the address and identity of the target from them. The I3C CSR window maps both tables (`registers.rdl`: `external DAT` at `0x400`, `external DCT` at `0x800`), and `smc_addr.h` gives their per-instance bases and the instance count, six.
 * **DAT.** `DAT_structure.rdl` makes every field of an entry `sw = rw`. The leaf reads entry 0 of every instance, writes each instance a pattern of its own over the fields the RDL declares, and then reads all six back after all six are written. A read answered without reaching the RAM, or from another instance's RAM, returns the wrong pattern. Each entry is then cleared and read back 0. Nothing writes the RAM before the leaf, so a four-state simulator reads the first read as X. That read only has to show that the entry does not already hold the pattern on every declared bit.
 * After the clears, entry 0 of every instance takes every declared field at 1 together and reads it back, then takes 0 and reads back 0, so each declared bit of the table has carried both values through the CSR window on every instance.
-* **DCT.** `DCT_structure.rdl` makes every field `sw = r`. Only dynamic address assignment writes the table, and this bench does not run it, so its content is not specified: X under a four-state simulator, 0 under a two-state one. The leaf reads entry 0 of every instance twice, as four 32-bit words. Every read must complete with RRESP OKAY, and the two passes must agree on every bit known in both; an X matches anything. On VCS every DCT bit reads X, so the passes agree on zero bits and CHK-I3C-DCT-TABLE-READ grades only the RRESP of each read there; the agreement check has teeth on a two-state simulator only. The read completing is what sets the RAM's read-valid flop.
+* **DCT before assignment.** `DCT_structure.rdl` makes every field `sw = r`. Only dynamic address assignment writes the table, and none has run yet at this point, so its content is not specified: X under a four-state simulator, 0 under a two-state one. The leaf reads entry 0 of every instance twice, as four 32-bit words. Every read must complete with RRESP OKAY, and the two passes must agree on every bit known in both; an X matches anything. On VCS every DCT bit reads X, so the passes agree on zero bits and CHK-I3C-DCT-TABLE-READ grades only the RRESP of each read there; the agreement check has teeth on a two-state simulator only. The read completing is what sets the RAM's read-valid flop.
 * The SEP_IN master converts each read beat to an int and cannot hold X, so the reads of unwritten entries are taken from a tap on its R channel. The tap records each beat's RRESP and data as sampled and hands the master a copy with unresolvable data zeroed; the master's return value is not used for those reads. Each tapped read is declared to the AXI monitor as observed-only, so its beats are exempt from the monitor's X rules and from the bench's R-data-known assertion; every other read of the leaf is judged. The leaf counts the reads it declares and fails when the monitor's exempt AR and exempt beat tallies are not exactly that count, so an exemption that covered an undeclared beat is caught.
 * **Window aliases.** `memmap.adoc` states that only 16 entries of each table are implemented, that index decoding keeps four bits so higher window slots alias lower entries (DAT slot 16 at `0x480` aliases slot 0 at `0x400`, DCT slot 16 at `0x900` aliases slot 0 at `0x800`), and `oca_i3c_wrap.rdl` adds that DCT writes are dropped; #2501 asks the RTL to define that behaviour and the leaf holds the tree to what the documents state meanwhile. On every instance DAT entry 0 is written and read back through slot 16, slot 16 is written and entry 0 read back, and both are cleared; the first word of DCT entry 0 and of DCT slot 16 is then written and both slots are read raw, which must agree with the pre-write pass on every bit known in both and must not hold the written word.
-* The I3C cores themselves are outside this plan's scope; the leaf credits the shell's table RAMs and the CSR-window path to them, not I3C protocol.
+* **DCT after assignment.** Two targets on the bus of each instance are assigned with one ENTDAA command per instance, all six commands queued before the first ends, which the leaf asserts. `DCT_SECTION_OFFSET.TABLE_INDEX` ("Index to DCT used during ENTDAA") must read 0 first, so the assignments belong in entries 0 and 1. `hw/ip/i3ccore_wrap/doc/index.adoc` states the layout: `PID_HI` holds PID[47:16], `PID_LO` PID[15:0], and `DYNAMIC_ADDRESS` the address in bits 7:1 with its odd parity in bit 0. Every declared field of each entry is compared with the PID, BCR and DCR the winner of that round sent and the address it accepted, all taken from the target's own record.
+* The twelve identities and the twelve addresses are all different, so an entry of another instance or of another index does not match. On every instance each of the 72 declared entry bits is 0 in one entry and 1 in another; the sequence asserts this when it builds the targets.
+* A write to the four words of DCT entry 0 follows on every instance, and window slots 16 and 17 are then read and compared with the same twelve expected entries: `memmap.adoc` states that a higher slot aliases the entry its low four index bits name, and DCT writes are dropped.
+* The I3C cores themselves are outside this plan's scope; the leaf credits the shell's table RAMs, the DCT port of each core and the CSR-window path, not I3C protocol.
 
 *Test Procedure*:
 
-Drive `smc_i3c_dxt_table_test_seq`. Each checker below is a named compare the DUT can fail; a token is emitted only after that compare holds.
+Drive `smc_i3c_dxt_table_test_seq`, then `smc_i3c_dct_fill_seq`. The leaf fails unless 12 targets were assigned, 12 entries were compared at their own slot and 12 through the aliasing slot. Each checker below is a named compare the DUT can fail; a token is emitted only after that compare holds.
 
 *Checkers*:
 
@@ -53667,14 +53669,19 @@ Drive `smc_i3c_dxt_table_test_seq`. Each checker below is a named compare the DU
 |`CHK-I3C-DCT-TABLE-READ` |DCT entry 0 of each of the six instances was read twice, every read completed with RRESP OKAY, and the two passes agreed on every bit known in both
 |`CHK-I3C-DAT-ALIAS-16` |On every instance DAT entry 0 written at its own offset read back through slot 16 and a write through slot 16 read back at entry 0, after which both read 0 once entry 0 was cleared; a slot with storage of its own or one that does not reach entry 0 fails it
 |`CHK-I3C-DCT-WRITE-DROPPED` |On every instance a write to the first word of DCT entry 0 and of DCT slot 16 completed, and both slots read back agreeing with the pre-write pass on every bit known in both with neither holding the written word; a write that lands in either slot fails it
+|`CHK-I3C-DCT-CONTENT` |On every instance the ENTDAA response is success with its own TID and data length 0, the two targets won in ascending order of their identity and took the addresses of DAT entries 0 and 1, and DCT entries 0 and 1 each hold the PID, BCR, DCR and dynamic address with odd parity of the target that won that round. Bench contention guard, not a graded property of the controller: on I3C1 to I3C5 no SDA pad was driven high on the samples with SCL high and a target pulling it low, and each instance had such samples
+|`CHK-I3C-DCT-ALIAS-CONTENT` |After a write to the four words of DCT entry 0 on every instance, slots 16 and 17 read the content expected in entries 0 and 1; a slot with storage of its own, a wrong index decode or a write that lands fails it
 |===
 
-*Pass Criteria*: all five checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: all seven checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The I3C cores themselves are outside this plan's scope; the leaf credits the shell's
-table RAMs and the CSR-window path, not I3C protocol. The DCT content is not specified, since only
-dynamic address assignment writes it and this bench does not run it, so the two passes are required
-only to agree on every bit known in both, and an X matches anything.
+table RAMs, the DCT port of each core and the CSR-window path, not I3C protocol. DCT content before
+the assignment is not specified, so those two passes are required only to agree on every bit known in
+both, and an X matches anything. Each instance runs one ENTDAA with two
+targets, so DCT entries 2 to 15 are not filled; no document states in which entry a second command
+continues. The reserved DCT bits (127:104, 95:80 and
+63:48) are not compared.
 
 '''''
 
@@ -55169,7 +55176,7 @@ draws nothing from the seed.
 *Randomization*: RAND-NONE: directed, the stimulus is the named frame, command or sequence the
 specification states.
 
-*Objective*: Queue an I3C transfer on I3C0 and I3C1. The other single-build I3C leaves read the CSR window and set `HC_CONTROL.BUS_ENABLE`, but none queues a command, so those controllers never drive their buses.
+*Objective*: Queue an I3C transfer on I3C0 and I3C1. No target answers, so each transfer ends at the address header.
 
 *Test Coverage*:
 
@@ -58312,8 +58319,8 @@ item it rests on.
 |Recovery of a controller after an SDA interference event.
 |Not claimed: `smc_i2c_controller_sda_interference_test` and `smc_i2c_controller_control_symbol_test` reset or re-enable both instances between injections and assert nothing about the transaction that follows an event (`hw/ip/i2c/doc/index.adoc`; `INTR_STATE.SDA_INTERFERENCE`).
 |<<smc-vplan-area-i3c,I3C>>
-|The I3C cores and the I3C protocol: CCC and IBI scenarios that need device-address-table state, the PIO and TTI queue ports and their action fields.
-|No DAT/DCT RAM in `tb_top`; block-level I3C DV owns the protocol (Verification Scope). `smc_i3c_to_fabric_test` is decode-only and takes no feature credit; `smc_i3c_dxt_table_test` credits the shell's table RAMs and the CSR-window path only; `smc_i3c_csr_sweep_core_test` and `smc_i3c_csr_sweep_ext_test` leave the queue ports and action fields at reset.
+|The I3C cores and the I3C protocol: CCC and IBI scenarios other than dynamic address assignment, the PIO and TTI queue ports and their action fields.
+|Block-level I3C DV owns the protocol (Verification Scope), and the single-instance bench has no bus-level I3C VIP. `smc_i3c_to_fabric_test` is decode-only and takes no feature credit; `smc_i3c_dxt_table_test` credits the shell's table RAMs, the DCT port of each core and the CSR-window path, with one two-target ENTDAA per instance as stimulus; `smc_i3c_csr_sweep_core_test` and `smc_i3c_csr_sweep_ext_test` leave the queue ports and action fields at reset.
 |<<smc-vplan-area-uart,UART>>
 |UART protocol loopback and ROM firmware as feature credit.
 |Credit rules: `smc_uart_loopback_test` and `smc_uart_char_loopback_test` are graded, and the ROM boot runs under `occp_rom` and <<smc-rom-dv-verification-plan>>, but neither is a feature-credit row of the Matrix.
@@ -58542,7 +58549,7 @@ name is not protocol proof. OUT rows live in <<smc-deferred-disposition>>.
 |AVSBus / sideband CSR |`smc_sideband_protocol_smoke_test` |`CHK-AVS-*` CSR/status tokens |YES
 |UART/SPI/log-engine CSR |`smc_uart_spi_log_engine_test` |`CHK-UART-LOG-*`, `CHK-UART-MSR-*` (CSR window, not loopback) |YES
 |I3C window decode |`smc_i3c_to_fabric_test` |HCI_VERSION / `proxy=True`; not in `smoke` |NO (not I3C protocol)
-|I3C CCC/IBI |none; `smc_i3c_ccc_ibi_full_test` is dispositioned in <<smc-deferred-disposition>> |no DAT/DCT macros on `smc_wrapper` |NO — child I3C TB
+|I3C CCC/IBI |ENTDAA: `smc_i3c_entdaa_multi_target_test`, `smc_i3c_six_controller_test`, `smc_i3c_dxt_table_test`; `smc_i3c_ccc_ibi_full_test` is dispositioned in <<smc-deferred-disposition>> |`CHK-I3C-DCT-CONTENT` for the table entries ENTDAA leaves; no bus-level I3C VIP on the single-instance bench |NO — child I3C TB
 |DTP CSR on `smc_wrapper` |idle port; no terminator |— |NO
 |PLL/PVT adopter wrap |none; `smc_pll_*` / `smc_pvt_*` are dispositioned in <<smc-deferred-disposition>> |OKAY+0 placeholder wraps |NO
 |GPIO / I2C SAMPLE observe |`smc_gpio_observe_test`, `smc_i2c_cg_sanity_test` |in `hosted`, not `smoke` |NO (SAMPLE-only)
@@ -58614,7 +58621,7 @@ in <<smc-deferred-disposition>>.
 |At the `REGION_SIZE` reset (`0x0100_0000`) the cluster-local window `0xC800_xxxx` lies outside the local and global apertures, and an inbound SEP_IN access there answers DECERR |No access from this testbench reaches a Bus Error Unit; `smc_cluster_beu_test` and `smc_region_size_plic_clint_beu_decode_test` check the DECERR |By design: the SEP and SMU fabric decodes prevent such an address reaching the port. BEU behaviour needs a path that bypasses the mask
 |Verilator is a 2-state simulator |Resolvability predicates (`is_resolvable`) cannot fail on a Verilator run, so X-propagation claims are not closed there |Retain a VCS or Xcelium run for the scenarios whose evidence depends on 4-state behaviour
 |PLL and PVT are placeholder RTL in this harness |The PLL/PVT scenarios in the wider plan cannot be run: there is no design behind the register interface |Needs the adopter's PLL/PVT blocks integrated
-|The I3C DAT/DCT RAM is not present in `tb_top` |CCC/IBI scenarios that need device-address-table state cannot run; `smc_i3c_to_fabric_test` is decode-only |Add a DAT/DCT model, or drive the sequences from a full I3C host model
+|The single-instance bench has no bus-level I3C VIP |`smc_i3c_target_model.py` answers ENTDAA and private writes; CCC and IBI scenarios that need another target behaviour cannot run |Add a bus-level I3C VIP, or extend the target model
 |The DTP CSR window has no responder |AXI-Lite accesses to it would wedge, so the boundary is left idle rather than answered by a placeholder |Connect the DTP CSR subordinate; SMU already connects the same port
 |The cluster PLIC aperture (0xC400_0000) is not writable from SEP_IN AXI |No *cocotb* testcase can cover the PLIC register file from the external port: PRIORITY[1] accepts a write with OKAY and stores nothing, and the +2 MB context pages return non-OKAY. The measurement is recorded against `smc_cluster_plic_csr_test` in <<smc-deferred-disposition>>; the four register-level properties -- context independence across the eight threshold pages, source 0 and PENDING read-only, PENDING tracking a real interrupt -- need a write path. The PLIC's *function* is covered: `smc_fw_plic_claim_test` programs it from the CPU and claims through it |Expose a write path from SEP_IN, or extend the firmware image to read back what it programmed
 |`smc_state_fault_inject_test` reaches the illegal eFuse and Zeroer state encodings only by forcing the state flops through the `tb_*_state_inject` hooks in `tb_top` |The stimulus is a testbench force, not a product-port access. The leaf runs in `all` and `hosted` and scores the DUT's reaction over the CSRs, so its PASS is evidence for the fail-closed behaviour and not for the reachability of an illegal encoding from any port |Reach an illegal encoding from a product port, or accept the force as the only stimulus for this property, recorded here
