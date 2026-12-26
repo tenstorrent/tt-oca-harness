@@ -600,8 +600,8 @@ read "3, parked", and none is); the Scenario column is the one-line intent.
 |`smu_smc_gpio_pad_output_test` |smu |3 |Every GPIO pad driven from its own DATA_CTRL, with a code no other pad shares, follows CORE2PAD and loops it back to its own interrupt lane, and transmit alone drives the pad with its interrupt lane low
 |`smu_smc_boundary_lane_sweep_test` |smu |3 |Every lane of the external interrupt vector, the reset unit's isolation-request and subsystem-configuration buses and the UART interrupt bus is driven both ways and compared against the SMC register or interrupt vector that owns it, and each aggregate names the lane count it expects.
 |`smu_smc_boundary_lane_sweep_mbx_test` |smu |3 |Each outbound mailbox raises its own `smc_ext_mailbox_interrupts_o` lane and clearing its IRQEN retires that lane alone, for every mailbox the SMC header enumerates.
-|`smu_smc_boundary_lane_sweep_gpio_lo_test` |smu |3 |The lower half of the GPIO pads, armed as active-high levels, raises exactly its `gpio_interrupt_o` lanes and its `DATA_CTRL.PAD2CORE` mirrors, and both follow the pads back down; under every bit pattern of a pad's index in the half it raises exactly the lanes of the pads it drives, so no two pads of the half can trade lanes.
-|`smu_smc_boundary_lane_sweep_gpio_hi_test` |smu |3 |The upper half of the GPIO pads, armed as active-high levels, raises exactly its `gpio_interrupt_o` lanes and its `DATA_CTRL.PAD2CORE` mirrors, and both follow the pads back down; under every bit pattern of a pad's index in the half it raises exactly the lanes of the pads it drives, so no two pads of the half can trade lanes.
+|`smu_smc_boundary_lane_sweep_gpio_lo_test` |smu |3 |The lower half of the GPIO pads, armed as active-high levels, raises exactly its `gpio_interrupt_o` lanes and its `DATA_CTRL.PAD2CORE` mirrors, and both follow the pads back down; under every bit pattern of a pad's index in the half it raises exactly the lanes of the pads it drives, so no two pads of the half can trade lanes. A masked pending pad of each bank in the half raises its own `gpio_bank_interrupt_o` lane alone until it is acknowledged.
+|`smu_smc_boundary_lane_sweep_gpio_hi_test` |smu |3 |The upper half of the GPIO pads, armed as active-high levels, raises exactly its `gpio_interrupt_o` lanes and its `DATA_CTRL.PAD2CORE` mirrors, and both follow the pads back down; under every bit pattern of a pad's index in the half it raises exactly the lanes of the pads it drives, so no two pads of the half can trade lanes. A masked pending pad of each bank in the half raises its own `gpio_bank_interrupt_o` lane alone until it is acknowledged.
 |`smu_smc_boundary_lane_sweep_i2c_i3c_test` |smu |3 |Each I2C instance raises its own `i2c_interrupt_o` lane from an enabled `INTR_TEST.CMD_COMPLETE` and each I3C instance its own `i3c_interrupt_o` lane from `PIO_INTR_FORCE.RESP_READY_FORCE`, and each retires that lane alone, for every instance the SMC header enumerates.
 |`smu_smc_efuse_shadow_sense_reset_test` |smu |3 |After a real SMC fuse sense, `smc_shadow_regs_o` carries the sensed eFuse image at every register offset `smc_addr.h` gives the map, and it reads the zero every `smc_efuse_map.rdl` field resets to while `rst_cold_ni` is held; the image programs every fuse bit, so both samples are taken on the full width of the port.
 |`smu_telemetry_atb_capture_test` |smu |2 |One complete ATB telemetry message entered at the wrapper pins is captured by each receiver and read back, the ATB flush handshake completes at the pins, and the port applies backpressure when its receiver stops.
@@ -12633,7 +12633,7 @@ grade.
 
 *Randomization*: RAND-NONE: directed, the leaf walks every pad of its half in every run and the seed selects nothing.
 
-*Objective*: The lower half of the GPIO pads, armed as active-high levels, raises exactly its `gpio_interrupt_o` lanes and its `DATA_CTRL.PAD2CORE` mirrors, and both follow the pads back down; under every bit pattern of a pad's index in the half it raises exactly the lanes of the pads it drives, so no two pads of the half can trade lanes. Part of the lane sweep of `smu_smc_boundary_lane_sweep_test` (<<sec-106-smu_smc_boundary_lane_sweep_test>>).
+*Objective*: The lower half of the GPIO pads, armed as active-high levels, raises exactly its `gpio_interrupt_o` lanes and its `DATA_CTRL.PAD2CORE` mirrors, and both follow the pads back down; under every bit pattern of a pad's index in the half it raises exactly the lanes of the pads it drives, so no two pads of the half can trade lanes. A masked pending pad of each bank in the half raises its own `gpio_bank_interrupt_o` lane alone until it is acknowledged. Part of the lane sweep of `smu_smc_boundary_lane_sweep_test` (<<sec-106-smu_smc_boundary_lane_sweep_test>>).
 
 *Test Coverage*:
 
@@ -12650,6 +12650,7 @@ grade.
 . Drive every pad of the lower half high; require `gpio_interrupt_o` to equal the half's lane mask on all lanes, and read `DATA_CTRL.PAD2CORE` on each interface of the half.
 . For each bit `k` of a pad's index in the half (six bits for up to 64 pads), drive the pads whose index has bit `k` set, then those whose index has it clear; each time require `gpio_interrupt_o` to equal the driven pads' lanes on all lanes.
 . Drive the half low; require `gpio_interrupt_o` all low and `DATA_CTRL.PAD2CORE` low on each interface of the half.
+. Require all of `gpio_bank_interrupt_o` low. For the first pad of each bank in the half: read `INTERRUPT_STATUS.pending` 1, acknowledge it, set `DATA_CTRL.interrupt_pending_enable` and require every bank lane low; drive the pad high and then low, and each time read `pending` 1 and require `gpio_bank_interrupt_o` to equal that bank's lane alone; acknowledge and require every bank lane low; clear the mask.
 
 *Checkers*:
 
@@ -12657,6 +12658,7 @@ grade.
 |===
 |Checker |Description
 |`CHK-SMU-LANE-GPIO` |with the lower half of the GPIO pads (pads 0 to 33 of 67) taken from their LSIO owners and armed as active-high levels, driving that half raises exactly its gpio_interrupt_o lanes and sets DATA_CTRL.PAD2CORE on each of its interfaces, each bit pattern of the pads' index in the half and its complement raises exactly the driven pads' gpio_interrupt_o lanes, and both follow the pads back down
+|`CHK-SMU-LANE-GPIO-BANK` |with the half pending and unmasked every gpio_bank_interrupt_o lane is low; pads 0 and 32 each read pending after their level fell, and once acknowledged and masked each raises only its own lane (banks 0 and 1) when driven, holds it after the pad falls, and drops it on the INTERRUPT_STATUS acknowledge
 |===
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `smc_under_smu`, `hosted`.
@@ -12680,7 +12682,7 @@ grade.
 
 *Randomization*: RAND-NONE: directed, the leaf walks every pad of its half in every run and the seed selects nothing.
 
-*Objective*: The upper half of the GPIO pads, armed as active-high levels, raises exactly its `gpio_interrupt_o` lanes and its `DATA_CTRL.PAD2CORE` mirrors, and both follow the pads back down; under every bit pattern of a pad's index in the half it raises exactly the lanes of the pads it drives, so no two pads of the half can trade lanes. Part of the lane sweep of `smu_smc_boundary_lane_sweep_test` (<<sec-106-smu_smc_boundary_lane_sweep_test>>).
+*Objective*: The upper half of the GPIO pads, armed as active-high levels, raises exactly its `gpio_interrupt_o` lanes and its `DATA_CTRL.PAD2CORE` mirrors, and both follow the pads back down; under every bit pattern of a pad's index in the half it raises exactly the lanes of the pads it drives, so no two pads of the half can trade lanes. A masked pending pad of each bank in the half raises its own `gpio_bank_interrupt_o` lane alone until it is acknowledged. Part of the lane sweep of `smu_smc_boundary_lane_sweep_test` (<<sec-106-smu_smc_boundary_lane_sweep_test>>).
 
 *Test Coverage*:
 
@@ -12697,6 +12699,7 @@ grade.
 . Drive every pad of the upper half high; require `gpio_interrupt_o` to equal the half's lane mask on all lanes, and read `DATA_CTRL.PAD2CORE` on each interface of the half.
 . For each bit `k` of a pad's index in the half (six bits for up to 64 pads), drive the pads whose index has bit `k` set, then those whose index has it clear; each time require `gpio_interrupt_o` to equal the driven pads' lanes on all lanes.
 . Drive the half low; require `gpio_interrupt_o` all low and `DATA_CTRL.PAD2CORE` low on each interface of the half.
+. Require all of `gpio_bank_interrupt_o` low. For the first pad of each bank in the half: read `INTERRUPT_STATUS.pending` 1, acknowledge it, set `DATA_CTRL.interrupt_pending_enable` and require every bank lane low; drive the pad high and then low, and each time read `pending` 1 and require `gpio_bank_interrupt_o` to equal that bank's lane alone; acknowledge and require every bank lane low; clear the mask.
 
 *Checkers*:
 
@@ -12704,6 +12707,7 @@ grade.
 |===
 |Checker |Description
 |`CHK-SMU-LANE-GPIO` |with the upper half of the GPIO pads (pads 34 to 66 of 67) taken from their LSIO owners and armed as active-high levels, driving that half raises exactly its gpio_interrupt_o lanes and sets DATA_CTRL.PAD2CORE on each of its interfaces, each bit pattern of the pads' index in the half and its complement raises exactly the driven pads' gpio_interrupt_o lanes, and both follow the pads back down
+|`CHK-SMU-LANE-GPIO-BANK` |with the half pending and unmasked every gpio_bank_interrupt_o lane is low; pads 34 and 64 each read pending after their level fell, and once acknowledged and masked each raises only its own lane (banks 1 and 2) when driven, holds it after the pad falls, and drops it on the INTERRUPT_STATUS acknowledge
 |===
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `smc_under_smu`, `hosted`.

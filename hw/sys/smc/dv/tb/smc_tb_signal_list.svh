@@ -189,6 +189,7 @@
 
 `SMC_TB_OUT(logic, tb_sync_irq)
 `SMC_TB_OUT(logic, tb_gpio_irq_any)
+`SMC_TB_OUT(logic [smc_pkg::NumGpioBanks-1:0], tb_gpio_bank_interrupt)
 // AXI hang-detector irqs (smc_base combinational OR + per-master).
 // Lifted so cocotb can observe irq_test / independence without Force.
 `SMC_TB_OUT(logic, tb_axi_hang_irq)
@@ -739,6 +740,7 @@
 `SMC_TB_OUT(logic [31:0], tb_mailbox_interrupts)
 `SMC_TB_OUT(logic [31:0], tb_ext_mailbox_interrupts)
 `SMC_TB_OUT(logic [smc_pkg::NumGpioWraps-1:0], tb_gpio_interrupt)
+`SMC_TB_OUT(logic [smc_pkg::NumGpioWraps-1:0], tb_gpio_interrupt_pending)
 `SMC_TB_OUT(logic [3:0], tb_ndmreset_request_sync)
 // The three contributors the combined UART bit ORs together, before the OR.
 `SMC_TB_OUT(logic [3:0], tb_uart_irq_raw)

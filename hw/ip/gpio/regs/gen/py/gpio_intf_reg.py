@@ -10,7 +10,7 @@
 from ctypes import Structure, Union, c_uint32, c_uint8
 
 GPIO_INTF_REG_MAP_BASE_ADDR = 0x00000000
-GPIO_INTF_REG_MAP_SIZE = 0x0000000C
+GPIO_INTF_REG_MAP_SIZE = 0x00000010
 DATA_CTRL_REG_OFFSET = 0x00000000
 DATA_CTRL_REG_ADDR = 0x00000000
 DATA_CTRL_REG_TYPE = 'GPIO_INTF_DATA_CTRL'
@@ -20,6 +20,9 @@ DATA_CTRL_ENABLE_REG_TYPE = 'GPIO_INTF_DATA_CTRL_ENABLE'
 ACCESS_FILTER_REG_OFFSET = 0x00000008
 ACCESS_FILTER_REG_ADDR = 0x00000008
 ACCESS_FILTER_REG_TYPE = 'GPIO_INTF_ACCESS_FILTER'
+INTERRUPT_STATUS_REG_OFFSET = 0x0000000C
+INTERRUPT_STATUS_REG_ADDR = 0x0000000C
+INTERRUPT_STATUS_REG_TYPE = 'GPIO_INTF_INTERRUPT_STATUS'
 GPIO_INTF_DATA_CTRL_REG_DEFAULT = 0x00000000
 GPIO_INTF_DATA_CTRL_REG_FIELD_ACCESS = (
     ('core2pad', 'rw', '', '', False),
@@ -29,6 +32,7 @@ GPIO_INTF_DATA_CTRL_REG_FIELD_ACCESS = (
     ('interrupt_enable', 'rw', '', '', False),
     ('lsio_disable', 'rw', '', '', False),
     ('interrupt_type', 'rw', '', '', False),
+    ('interrupt_pending_enable', 'rw', '', '', False),
     ('lsio_enable', 'r', '', '', False),
     ('pad2core', 'r', '', '', False),
 )
@@ -42,6 +46,7 @@ GPIO_INTF_DATA_CTRL_REG_FIELDS = (
     ('interrupt_enable', 18, 18, 'rw', 'r', '', '', False, False, 0),
     ('lsio_disable', 19, 19, 'rw', 'r', '', '', False, False, 0),
     ('interrupt_type', 20, 21, 'rw', 'r', '', '', False, False, 0),
+    ('interrupt_pending_enable', 22, 22, 'rw', 'r', '', '', False, False, 0),
     ('lsio_enable', 25, 25, 'r', 'w', '', '', False, True, 0),
     ('pad2core', 31, 31, 'r', 'w', '', '', False, True, 0),
 )
@@ -57,7 +62,8 @@ class GPIO_INTF_DATA_CTRL_reg_t(Structure):
         ('interrupt_enable', c_uint32, 1),
         ('lsio_disable', c_uint32, 1),
         ('interrupt_type', c_uint32, 2),
-        ('rsvd_2', c_uint32, 3),
+        ('interrupt_pending_enable', c_uint32, 1),
+        ('rsvd_2', c_uint32, 2),
         ('lsio_enable', c_uint32, 1),
         ('rsvd_3', c_uint32, 5),
         ('pad2core', c_uint32, 1),
@@ -166,6 +172,46 @@ class GPIO_INTF_ACCESS_FILTER_reg_u(Union):
     def __init__(self, *args, **kwargs):
         super(GPIO_INTF_ACCESS_FILTER_reg_u, self).__init__(*args, **kwargs)
         self.val = GPIO_INTF_ACCESS_FILTER_REG_DEFAULT
+
+    def as_bytes(self):
+        size = 4 if isinstance(self.val, c_uint32) else 8
+        return self.val.to_bytes(size, 'little')
+
+    @classmethod
+    def from_bytes(cls, byte_seq):
+        instance = cls()
+        instance.val = int.from_bytes(byte_seq, 'little')
+        return instance
+
+GPIO_INTF_INTERRUPT_STATUS_REG_DEFAULT = 0x00000000
+GPIO_INTF_INTERRUPT_STATUS_REG_FIELD_ACCESS = (
+    ('pending', 'rw', 'woclr', '', False),
+    ('test', 'w', '', '', True),
+)
+
+GPIO_INTF_INTERRUPT_STATUS_REG_WIDTH = 32
+GPIO_INTF_INTERRUPT_STATUS_REG_FIELDS = (
+    ('pending', 0, 0, 'rw', 'rw', 'woclr', '', False, True, 0),
+    ('test', 1, 1, 'w', 'r', '', '', True, True, 0),
+)
+
+class GPIO_INTF_INTERRUPT_STATUS_reg_t(Structure):
+    _fields_ = [
+        ('pending', c_uint8, 1),
+        ('test', c_uint8, 1),
+    ]
+
+GPIO_INTF_INTERRUPT_STATUS_REG_DEFAULT = 0x00000000
+
+class GPIO_INTF_INTERRUPT_STATUS_reg_u(Union):
+    _fields_ = [
+        ('val', c_uint32),
+        ('f', GPIO_INTF_INTERRUPT_STATUS_reg_t),
+    ]
+
+    def __init__(self, *args, **kwargs):
+        super(GPIO_INTF_INTERRUPT_STATUS_reg_u, self).__init__(*args, **kwargs)
+        self.val = GPIO_INTF_INTERRUPT_STATUS_REG_DEFAULT
 
     def as_bytes(self):
         size = 4 if isinstance(self.val, c_uint32) else 8

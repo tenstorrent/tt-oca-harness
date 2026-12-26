@@ -122,12 +122,10 @@ def _holes() -> tuple[Hole, ...]:
     misc_base = smc_addr("SMC_TOP_SMC_MISC_WRAP_BASE_ADDR")
     gpio_base = smc_indexed_addr("SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_BASE_ADDR", 0)
     dma_base = smc_addr("SMC_TOP_DMA_CTRL_BASE_ADDR")
-    # The misc wrapper's decoded extent ends with its last sub-block's window, at or past the
-    # last register the header's SIZE counts; the GPIO and DMA extents end with their registers.
+    # The misc and GPIO wrappers' decoded extents end with their last sub-block's window, at or
+    # past the last register the header's SIZE counts; the DMA extent ends with its registers.
     assert _mapped_end("smc_misc_wrap") >= misc_base + smc_addr("SMC_TOP_SMC_MISC_WRAP_SIZE")
-    assert _mapped_end("gpio_intf_wrap") == gpio_base + smc_addr(
-        "SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_TOTAL_SIZE"
-    )
+    assert _mapped_end("gpio_intf_wrap") >= gpio_base + smc_addr("SMC_TOP_GPIO_INTF_WRAP_SIZE")
     assert _mapped_end("dma_ctrl") == dma_base + smc_addr("SMC_TOP_DMA_CTRL_SIZE")
     return (
         Hole(

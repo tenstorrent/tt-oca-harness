@@ -26,7 +26,7 @@
 
 
 localparam int unsigned GPIO_INTF_WRAP_REG_MAP_BASE_ADDR                                                          = 32'h00000000;
-localparam int unsigned GPIO_INTF_WRAP_REG_MAP_SIZE                                                               = 32'h00000430;
+localparam int unsigned GPIO_INTF_WRAP_REG_MAP_SIZE                                                               = 32'h0000081C;
 
 
 
@@ -37,7 +37,7 @@ localparam int unsigned GPIO_INTF_WRAP_REG_MAP_SIZE                             
 
 
 localparam int unsigned GPIO_INTF_0__REG_MAP_BASE_ADDR                                                            = 32'h00000000;
-localparam int unsigned GPIO_INTF_0__REG_MAP_SIZE                                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_0__REG_MAP_SIZE                                                                 = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_0__DATA_CTRL_REG_OFFSET                                                         = 32'h00000000;
@@ -46,6 +46,8 @@ localparam int unsigned GPIO_INTF_0__DATA_CTRL_ENABLE_REG_OFFSET                
 localparam int unsigned GPIO_INTF_0__DATA_CTRL_ENABLE_REG_ADDR                                                    = 32'h00000004;
 localparam int unsigned GPIO_INTF_0__ACCESS_FILTER_REG_OFFSET                                                     = 32'h00000008;
 localparam int unsigned GPIO_INTF_0__ACCESS_FILTER_REG_ADDR                                                       = 32'h00000008;
+localparam int unsigned GPIO_INTF_0__INTERRUPT_STATUS_REG_OFFSET                                                  = 32'h0000000C;
+localparam int unsigned GPIO_INTF_0__INTERRUPT_STATUS_REG_ADDR                                                    = 32'h0000000C;
 
 
 //==============================================================================
@@ -54,7 +56,7 @@ localparam int unsigned GPIO_INTF_0__ACCESS_FILTER_REG_ADDR                     
 
 
 localparam int unsigned GPIO_INTF_1__REG_MAP_BASE_ADDR                                                            = 32'h00000010;
-localparam int unsigned GPIO_INTF_1__REG_MAP_SIZE                                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_1__REG_MAP_SIZE                                                                 = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_1__DATA_CTRL_REG_OFFSET                                                         = 32'h00000000;
@@ -63,6 +65,8 @@ localparam int unsigned GPIO_INTF_1__DATA_CTRL_ENABLE_REG_OFFSET                
 localparam int unsigned GPIO_INTF_1__DATA_CTRL_ENABLE_REG_ADDR                                                    = 32'h00000014;
 localparam int unsigned GPIO_INTF_1__ACCESS_FILTER_REG_OFFSET                                                     = 32'h00000008;
 localparam int unsigned GPIO_INTF_1__ACCESS_FILTER_REG_ADDR                                                       = 32'h00000018;
+localparam int unsigned GPIO_INTF_1__INTERRUPT_STATUS_REG_OFFSET                                                  = 32'h0000000C;
+localparam int unsigned GPIO_INTF_1__INTERRUPT_STATUS_REG_ADDR                                                    = 32'h0000001C;
 
 
 //==============================================================================
@@ -71,7 +75,7 @@ localparam int unsigned GPIO_INTF_1__ACCESS_FILTER_REG_ADDR                     
 
 
 localparam int unsigned GPIO_INTF_2__REG_MAP_BASE_ADDR                                                            = 32'h00000020;
-localparam int unsigned GPIO_INTF_2__REG_MAP_SIZE                                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_2__REG_MAP_SIZE                                                                 = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_2__DATA_CTRL_REG_OFFSET                                                         = 32'h00000000;
@@ -80,6 +84,8 @@ localparam int unsigned GPIO_INTF_2__DATA_CTRL_ENABLE_REG_OFFSET                
 localparam int unsigned GPIO_INTF_2__DATA_CTRL_ENABLE_REG_ADDR                                                    = 32'h00000024;
 localparam int unsigned GPIO_INTF_2__ACCESS_FILTER_REG_OFFSET                                                     = 32'h00000008;
 localparam int unsigned GPIO_INTF_2__ACCESS_FILTER_REG_ADDR                                                       = 32'h00000028;
+localparam int unsigned GPIO_INTF_2__INTERRUPT_STATUS_REG_OFFSET                                                  = 32'h0000000C;
+localparam int unsigned GPIO_INTF_2__INTERRUPT_STATUS_REG_ADDR                                                    = 32'h0000002C;
 
 
 //==============================================================================
@@ -88,7 +94,7 @@ localparam int unsigned GPIO_INTF_2__ACCESS_FILTER_REG_ADDR                     
 
 
 localparam int unsigned GPIO_INTF_3__REG_MAP_BASE_ADDR                                                            = 32'h00000030;
-localparam int unsigned GPIO_INTF_3__REG_MAP_SIZE                                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_3__REG_MAP_SIZE                                                                 = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_3__DATA_CTRL_REG_OFFSET                                                         = 32'h00000000;
@@ -97,6 +103,8 @@ localparam int unsigned GPIO_INTF_3__DATA_CTRL_ENABLE_REG_OFFSET                
 localparam int unsigned GPIO_INTF_3__DATA_CTRL_ENABLE_REG_ADDR                                                    = 32'h00000034;
 localparam int unsigned GPIO_INTF_3__ACCESS_FILTER_REG_OFFSET                                                     = 32'h00000008;
 localparam int unsigned GPIO_INTF_3__ACCESS_FILTER_REG_ADDR                                                       = 32'h00000038;
+localparam int unsigned GPIO_INTF_3__INTERRUPT_STATUS_REG_OFFSET                                                  = 32'h0000000C;
+localparam int unsigned GPIO_INTF_3__INTERRUPT_STATUS_REG_ADDR                                                    = 32'h0000003C;
 
 
 //==============================================================================
@@ -105,7 +113,7 @@ localparam int unsigned GPIO_INTF_3__ACCESS_FILTER_REG_ADDR                     
 
 
 localparam int unsigned GPIO_INTF_4__REG_MAP_BASE_ADDR                                                            = 32'h00000040;
-localparam int unsigned GPIO_INTF_4__REG_MAP_SIZE                                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_4__REG_MAP_SIZE                                                                 = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_4__DATA_CTRL_REG_OFFSET                                                         = 32'h00000000;
@@ -114,6 +122,8 @@ localparam int unsigned GPIO_INTF_4__DATA_CTRL_ENABLE_REG_OFFSET                
 localparam int unsigned GPIO_INTF_4__DATA_CTRL_ENABLE_REG_ADDR                                                    = 32'h00000044;
 localparam int unsigned GPIO_INTF_4__ACCESS_FILTER_REG_OFFSET                                                     = 32'h00000008;
 localparam int unsigned GPIO_INTF_4__ACCESS_FILTER_REG_ADDR                                                       = 32'h00000048;
+localparam int unsigned GPIO_INTF_4__INTERRUPT_STATUS_REG_OFFSET                                                  = 32'h0000000C;
+localparam int unsigned GPIO_INTF_4__INTERRUPT_STATUS_REG_ADDR                                                    = 32'h0000004C;
 
 
 //==============================================================================
@@ -122,7 +132,7 @@ localparam int unsigned GPIO_INTF_4__ACCESS_FILTER_REG_ADDR                     
 
 
 localparam int unsigned GPIO_INTF_5__REG_MAP_BASE_ADDR                                                            = 32'h00000050;
-localparam int unsigned GPIO_INTF_5__REG_MAP_SIZE                                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_5__REG_MAP_SIZE                                                                 = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_5__DATA_CTRL_REG_OFFSET                                                         = 32'h00000000;
@@ -131,6 +141,8 @@ localparam int unsigned GPIO_INTF_5__DATA_CTRL_ENABLE_REG_OFFSET                
 localparam int unsigned GPIO_INTF_5__DATA_CTRL_ENABLE_REG_ADDR                                                    = 32'h00000054;
 localparam int unsigned GPIO_INTF_5__ACCESS_FILTER_REG_OFFSET                                                     = 32'h00000008;
 localparam int unsigned GPIO_INTF_5__ACCESS_FILTER_REG_ADDR                                                       = 32'h00000058;
+localparam int unsigned GPIO_INTF_5__INTERRUPT_STATUS_REG_OFFSET                                                  = 32'h0000000C;
+localparam int unsigned GPIO_INTF_5__INTERRUPT_STATUS_REG_ADDR                                                    = 32'h0000005C;
 
 
 //==============================================================================
@@ -139,7 +151,7 @@ localparam int unsigned GPIO_INTF_5__ACCESS_FILTER_REG_ADDR                     
 
 
 localparam int unsigned GPIO_INTF_6__REG_MAP_BASE_ADDR                                                            = 32'h00000060;
-localparam int unsigned GPIO_INTF_6__REG_MAP_SIZE                                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_6__REG_MAP_SIZE                                                                 = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_6__DATA_CTRL_REG_OFFSET                                                         = 32'h00000000;
@@ -148,6 +160,8 @@ localparam int unsigned GPIO_INTF_6__DATA_CTRL_ENABLE_REG_OFFSET                
 localparam int unsigned GPIO_INTF_6__DATA_CTRL_ENABLE_REG_ADDR                                                    = 32'h00000064;
 localparam int unsigned GPIO_INTF_6__ACCESS_FILTER_REG_OFFSET                                                     = 32'h00000008;
 localparam int unsigned GPIO_INTF_6__ACCESS_FILTER_REG_ADDR                                                       = 32'h00000068;
+localparam int unsigned GPIO_INTF_6__INTERRUPT_STATUS_REG_OFFSET                                                  = 32'h0000000C;
+localparam int unsigned GPIO_INTF_6__INTERRUPT_STATUS_REG_ADDR                                                    = 32'h0000006C;
 
 
 //==============================================================================
@@ -156,7 +170,7 @@ localparam int unsigned GPIO_INTF_6__ACCESS_FILTER_REG_ADDR                     
 
 
 localparam int unsigned GPIO_INTF_7__REG_MAP_BASE_ADDR                                                            = 32'h00000070;
-localparam int unsigned GPIO_INTF_7__REG_MAP_SIZE                                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_7__REG_MAP_SIZE                                                                 = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_7__DATA_CTRL_REG_OFFSET                                                         = 32'h00000000;
@@ -165,6 +179,8 @@ localparam int unsigned GPIO_INTF_7__DATA_CTRL_ENABLE_REG_OFFSET                
 localparam int unsigned GPIO_INTF_7__DATA_CTRL_ENABLE_REG_ADDR                                                    = 32'h00000074;
 localparam int unsigned GPIO_INTF_7__ACCESS_FILTER_REG_OFFSET                                                     = 32'h00000008;
 localparam int unsigned GPIO_INTF_7__ACCESS_FILTER_REG_ADDR                                                       = 32'h00000078;
+localparam int unsigned GPIO_INTF_7__INTERRUPT_STATUS_REG_OFFSET                                                  = 32'h0000000C;
+localparam int unsigned GPIO_INTF_7__INTERRUPT_STATUS_REG_ADDR                                                    = 32'h0000007C;
 
 
 //==============================================================================
@@ -173,7 +189,7 @@ localparam int unsigned GPIO_INTF_7__ACCESS_FILTER_REG_ADDR                     
 
 
 localparam int unsigned GPIO_INTF_8__REG_MAP_BASE_ADDR                                                            = 32'h00000080;
-localparam int unsigned GPIO_INTF_8__REG_MAP_SIZE                                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_8__REG_MAP_SIZE                                                                 = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_8__DATA_CTRL_REG_OFFSET                                                         = 32'h00000000;
@@ -182,6 +198,8 @@ localparam int unsigned GPIO_INTF_8__DATA_CTRL_ENABLE_REG_OFFSET                
 localparam int unsigned GPIO_INTF_8__DATA_CTRL_ENABLE_REG_ADDR                                                    = 32'h00000084;
 localparam int unsigned GPIO_INTF_8__ACCESS_FILTER_REG_OFFSET                                                     = 32'h00000008;
 localparam int unsigned GPIO_INTF_8__ACCESS_FILTER_REG_ADDR                                                       = 32'h00000088;
+localparam int unsigned GPIO_INTF_8__INTERRUPT_STATUS_REG_OFFSET                                                  = 32'h0000000C;
+localparam int unsigned GPIO_INTF_8__INTERRUPT_STATUS_REG_ADDR                                                    = 32'h0000008C;
 
 
 //==============================================================================
@@ -190,7 +208,7 @@ localparam int unsigned GPIO_INTF_8__ACCESS_FILTER_REG_ADDR                     
 
 
 localparam int unsigned GPIO_INTF_9__REG_MAP_BASE_ADDR                                                            = 32'h00000090;
-localparam int unsigned GPIO_INTF_9__REG_MAP_SIZE                                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_9__REG_MAP_SIZE                                                                 = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_9__DATA_CTRL_REG_OFFSET                                                         = 32'h00000000;
@@ -199,6 +217,8 @@ localparam int unsigned GPIO_INTF_9__DATA_CTRL_ENABLE_REG_OFFSET                
 localparam int unsigned GPIO_INTF_9__DATA_CTRL_ENABLE_REG_ADDR                                                    = 32'h00000094;
 localparam int unsigned GPIO_INTF_9__ACCESS_FILTER_REG_OFFSET                                                     = 32'h00000008;
 localparam int unsigned GPIO_INTF_9__ACCESS_FILTER_REG_ADDR                                                       = 32'h00000098;
+localparam int unsigned GPIO_INTF_9__INTERRUPT_STATUS_REG_OFFSET                                                  = 32'h0000000C;
+localparam int unsigned GPIO_INTF_9__INTERRUPT_STATUS_REG_ADDR                                                    = 32'h0000009C;
 
 
 //==============================================================================
@@ -207,7 +227,7 @@ localparam int unsigned GPIO_INTF_9__ACCESS_FILTER_REG_ADDR                     
 
 
 localparam int unsigned GPIO_INTF_10__REG_MAP_BASE_ADDR                                                           = 32'h000000A0;
-localparam int unsigned GPIO_INTF_10__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_10__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_10__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -216,6 +236,8 @@ localparam int unsigned GPIO_INTF_10__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_10__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h000000A4;
 localparam int unsigned GPIO_INTF_10__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_10__ACCESS_FILTER_REG_ADDR                                                      = 32'h000000A8;
+localparam int unsigned GPIO_INTF_10__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_10__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h000000AC;
 
 
 //==============================================================================
@@ -224,7 +246,7 @@ localparam int unsigned GPIO_INTF_10__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_11__REG_MAP_BASE_ADDR                                                           = 32'h000000B0;
-localparam int unsigned GPIO_INTF_11__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_11__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_11__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -233,6 +255,8 @@ localparam int unsigned GPIO_INTF_11__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_11__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h000000B4;
 localparam int unsigned GPIO_INTF_11__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_11__ACCESS_FILTER_REG_ADDR                                                      = 32'h000000B8;
+localparam int unsigned GPIO_INTF_11__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_11__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h000000BC;
 
 
 //==============================================================================
@@ -241,7 +265,7 @@ localparam int unsigned GPIO_INTF_11__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_12__REG_MAP_BASE_ADDR                                                           = 32'h000000C0;
-localparam int unsigned GPIO_INTF_12__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_12__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_12__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -250,6 +274,8 @@ localparam int unsigned GPIO_INTF_12__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_12__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h000000C4;
 localparam int unsigned GPIO_INTF_12__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_12__ACCESS_FILTER_REG_ADDR                                                      = 32'h000000C8;
+localparam int unsigned GPIO_INTF_12__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_12__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h000000CC;
 
 
 //==============================================================================
@@ -258,7 +284,7 @@ localparam int unsigned GPIO_INTF_12__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_13__REG_MAP_BASE_ADDR                                                           = 32'h000000D0;
-localparam int unsigned GPIO_INTF_13__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_13__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_13__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -267,6 +293,8 @@ localparam int unsigned GPIO_INTF_13__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_13__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h000000D4;
 localparam int unsigned GPIO_INTF_13__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_13__ACCESS_FILTER_REG_ADDR                                                      = 32'h000000D8;
+localparam int unsigned GPIO_INTF_13__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_13__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h000000DC;
 
 
 //==============================================================================
@@ -275,7 +303,7 @@ localparam int unsigned GPIO_INTF_13__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_14__REG_MAP_BASE_ADDR                                                           = 32'h000000E0;
-localparam int unsigned GPIO_INTF_14__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_14__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_14__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -284,6 +312,8 @@ localparam int unsigned GPIO_INTF_14__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_14__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h000000E4;
 localparam int unsigned GPIO_INTF_14__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_14__ACCESS_FILTER_REG_ADDR                                                      = 32'h000000E8;
+localparam int unsigned GPIO_INTF_14__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_14__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h000000EC;
 
 
 //==============================================================================
@@ -292,7 +322,7 @@ localparam int unsigned GPIO_INTF_14__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_15__REG_MAP_BASE_ADDR                                                           = 32'h000000F0;
-localparam int unsigned GPIO_INTF_15__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_15__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_15__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -301,6 +331,8 @@ localparam int unsigned GPIO_INTF_15__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_15__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h000000F4;
 localparam int unsigned GPIO_INTF_15__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_15__ACCESS_FILTER_REG_ADDR                                                      = 32'h000000F8;
+localparam int unsigned GPIO_INTF_15__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_15__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h000000FC;
 
 
 //==============================================================================
@@ -309,7 +341,7 @@ localparam int unsigned GPIO_INTF_15__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_16__REG_MAP_BASE_ADDR                                                           = 32'h00000100;
-localparam int unsigned GPIO_INTF_16__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_16__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_16__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -318,6 +350,8 @@ localparam int unsigned GPIO_INTF_16__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_16__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h00000104;
 localparam int unsigned GPIO_INTF_16__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_16__ACCESS_FILTER_REG_ADDR                                                      = 32'h00000108;
+localparam int unsigned GPIO_INTF_16__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_16__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h0000010C;
 
 
 //==============================================================================
@@ -326,7 +360,7 @@ localparam int unsigned GPIO_INTF_16__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_17__REG_MAP_BASE_ADDR                                                           = 32'h00000110;
-localparam int unsigned GPIO_INTF_17__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_17__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_17__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -335,6 +369,8 @@ localparam int unsigned GPIO_INTF_17__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_17__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h00000114;
 localparam int unsigned GPIO_INTF_17__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_17__ACCESS_FILTER_REG_ADDR                                                      = 32'h00000118;
+localparam int unsigned GPIO_INTF_17__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_17__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h0000011C;
 
 
 //==============================================================================
@@ -343,7 +379,7 @@ localparam int unsigned GPIO_INTF_17__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_18__REG_MAP_BASE_ADDR                                                           = 32'h00000120;
-localparam int unsigned GPIO_INTF_18__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_18__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_18__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -352,6 +388,8 @@ localparam int unsigned GPIO_INTF_18__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_18__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h00000124;
 localparam int unsigned GPIO_INTF_18__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_18__ACCESS_FILTER_REG_ADDR                                                      = 32'h00000128;
+localparam int unsigned GPIO_INTF_18__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_18__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h0000012C;
 
 
 //==============================================================================
@@ -360,7 +398,7 @@ localparam int unsigned GPIO_INTF_18__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_19__REG_MAP_BASE_ADDR                                                           = 32'h00000130;
-localparam int unsigned GPIO_INTF_19__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_19__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_19__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -369,6 +407,8 @@ localparam int unsigned GPIO_INTF_19__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_19__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h00000134;
 localparam int unsigned GPIO_INTF_19__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_19__ACCESS_FILTER_REG_ADDR                                                      = 32'h00000138;
+localparam int unsigned GPIO_INTF_19__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_19__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h0000013C;
 
 
 //==============================================================================
@@ -377,7 +417,7 @@ localparam int unsigned GPIO_INTF_19__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_20__REG_MAP_BASE_ADDR                                                           = 32'h00000140;
-localparam int unsigned GPIO_INTF_20__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_20__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_20__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -386,6 +426,8 @@ localparam int unsigned GPIO_INTF_20__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_20__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h00000144;
 localparam int unsigned GPIO_INTF_20__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_20__ACCESS_FILTER_REG_ADDR                                                      = 32'h00000148;
+localparam int unsigned GPIO_INTF_20__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_20__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h0000014C;
 
 
 //==============================================================================
@@ -394,7 +436,7 @@ localparam int unsigned GPIO_INTF_20__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_21__REG_MAP_BASE_ADDR                                                           = 32'h00000150;
-localparam int unsigned GPIO_INTF_21__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_21__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_21__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -403,6 +445,8 @@ localparam int unsigned GPIO_INTF_21__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_21__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h00000154;
 localparam int unsigned GPIO_INTF_21__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_21__ACCESS_FILTER_REG_ADDR                                                      = 32'h00000158;
+localparam int unsigned GPIO_INTF_21__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_21__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h0000015C;
 
 
 //==============================================================================
@@ -411,7 +455,7 @@ localparam int unsigned GPIO_INTF_21__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_22__REG_MAP_BASE_ADDR                                                           = 32'h00000160;
-localparam int unsigned GPIO_INTF_22__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_22__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_22__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -420,6 +464,8 @@ localparam int unsigned GPIO_INTF_22__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_22__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h00000164;
 localparam int unsigned GPIO_INTF_22__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_22__ACCESS_FILTER_REG_ADDR                                                      = 32'h00000168;
+localparam int unsigned GPIO_INTF_22__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_22__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h0000016C;
 
 
 //==============================================================================
@@ -428,7 +474,7 @@ localparam int unsigned GPIO_INTF_22__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_23__REG_MAP_BASE_ADDR                                                           = 32'h00000170;
-localparam int unsigned GPIO_INTF_23__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_23__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_23__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -437,6 +483,8 @@ localparam int unsigned GPIO_INTF_23__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_23__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h00000174;
 localparam int unsigned GPIO_INTF_23__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_23__ACCESS_FILTER_REG_ADDR                                                      = 32'h00000178;
+localparam int unsigned GPIO_INTF_23__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_23__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h0000017C;
 
 
 //==============================================================================
@@ -445,7 +493,7 @@ localparam int unsigned GPIO_INTF_23__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_24__REG_MAP_BASE_ADDR                                                           = 32'h00000180;
-localparam int unsigned GPIO_INTF_24__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_24__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_24__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -454,6 +502,8 @@ localparam int unsigned GPIO_INTF_24__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_24__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h00000184;
 localparam int unsigned GPIO_INTF_24__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_24__ACCESS_FILTER_REG_ADDR                                                      = 32'h00000188;
+localparam int unsigned GPIO_INTF_24__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_24__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h0000018C;
 
 
 //==============================================================================
@@ -462,7 +512,7 @@ localparam int unsigned GPIO_INTF_24__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_25__REG_MAP_BASE_ADDR                                                           = 32'h00000190;
-localparam int unsigned GPIO_INTF_25__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_25__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_25__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -471,6 +521,8 @@ localparam int unsigned GPIO_INTF_25__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_25__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h00000194;
 localparam int unsigned GPIO_INTF_25__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_25__ACCESS_FILTER_REG_ADDR                                                      = 32'h00000198;
+localparam int unsigned GPIO_INTF_25__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_25__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h0000019C;
 
 
 //==============================================================================
@@ -479,7 +531,7 @@ localparam int unsigned GPIO_INTF_25__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_26__REG_MAP_BASE_ADDR                                                           = 32'h000001A0;
-localparam int unsigned GPIO_INTF_26__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_26__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_26__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -488,6 +540,8 @@ localparam int unsigned GPIO_INTF_26__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_26__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h000001A4;
 localparam int unsigned GPIO_INTF_26__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_26__ACCESS_FILTER_REG_ADDR                                                      = 32'h000001A8;
+localparam int unsigned GPIO_INTF_26__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_26__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h000001AC;
 
 
 //==============================================================================
@@ -496,7 +550,7 @@ localparam int unsigned GPIO_INTF_26__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_27__REG_MAP_BASE_ADDR                                                           = 32'h000001B0;
-localparam int unsigned GPIO_INTF_27__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_27__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_27__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -505,6 +559,8 @@ localparam int unsigned GPIO_INTF_27__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_27__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h000001B4;
 localparam int unsigned GPIO_INTF_27__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_27__ACCESS_FILTER_REG_ADDR                                                      = 32'h000001B8;
+localparam int unsigned GPIO_INTF_27__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_27__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h000001BC;
 
 
 //==============================================================================
@@ -513,7 +569,7 @@ localparam int unsigned GPIO_INTF_27__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_28__REG_MAP_BASE_ADDR                                                           = 32'h000001C0;
-localparam int unsigned GPIO_INTF_28__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_28__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_28__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -522,6 +578,8 @@ localparam int unsigned GPIO_INTF_28__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_28__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h000001C4;
 localparam int unsigned GPIO_INTF_28__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_28__ACCESS_FILTER_REG_ADDR                                                      = 32'h000001C8;
+localparam int unsigned GPIO_INTF_28__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_28__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h000001CC;
 
 
 //==============================================================================
@@ -530,7 +588,7 @@ localparam int unsigned GPIO_INTF_28__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_29__REG_MAP_BASE_ADDR                                                           = 32'h000001D0;
-localparam int unsigned GPIO_INTF_29__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_29__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_29__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -539,6 +597,8 @@ localparam int unsigned GPIO_INTF_29__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_29__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h000001D4;
 localparam int unsigned GPIO_INTF_29__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_29__ACCESS_FILTER_REG_ADDR                                                      = 32'h000001D8;
+localparam int unsigned GPIO_INTF_29__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_29__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h000001DC;
 
 
 //==============================================================================
@@ -547,7 +607,7 @@ localparam int unsigned GPIO_INTF_29__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_30__REG_MAP_BASE_ADDR                                                           = 32'h000001E0;
-localparam int unsigned GPIO_INTF_30__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_30__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_30__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -556,6 +616,8 @@ localparam int unsigned GPIO_INTF_30__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_30__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h000001E4;
 localparam int unsigned GPIO_INTF_30__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_30__ACCESS_FILTER_REG_ADDR                                                      = 32'h000001E8;
+localparam int unsigned GPIO_INTF_30__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_30__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h000001EC;
 
 
 //==============================================================================
@@ -564,7 +626,7 @@ localparam int unsigned GPIO_INTF_30__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_31__REG_MAP_BASE_ADDR                                                           = 32'h000001F0;
-localparam int unsigned GPIO_INTF_31__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_31__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_31__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -573,6 +635,8 @@ localparam int unsigned GPIO_INTF_31__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_31__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h000001F4;
 localparam int unsigned GPIO_INTF_31__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_31__ACCESS_FILTER_REG_ADDR                                                      = 32'h000001F8;
+localparam int unsigned GPIO_INTF_31__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_31__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h000001FC;
 
 
 //==============================================================================
@@ -581,7 +645,7 @@ localparam int unsigned GPIO_INTF_31__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_32__REG_MAP_BASE_ADDR                                                           = 32'h00000200;
-localparam int unsigned GPIO_INTF_32__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_32__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_32__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -590,6 +654,8 @@ localparam int unsigned GPIO_INTF_32__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_32__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h00000204;
 localparam int unsigned GPIO_INTF_32__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_32__ACCESS_FILTER_REG_ADDR                                                      = 32'h00000208;
+localparam int unsigned GPIO_INTF_32__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_32__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h0000020C;
 
 
 //==============================================================================
@@ -598,7 +664,7 @@ localparam int unsigned GPIO_INTF_32__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_33__REG_MAP_BASE_ADDR                                                           = 32'h00000210;
-localparam int unsigned GPIO_INTF_33__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_33__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_33__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -607,6 +673,8 @@ localparam int unsigned GPIO_INTF_33__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_33__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h00000214;
 localparam int unsigned GPIO_INTF_33__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_33__ACCESS_FILTER_REG_ADDR                                                      = 32'h00000218;
+localparam int unsigned GPIO_INTF_33__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_33__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h0000021C;
 
 
 //==============================================================================
@@ -615,7 +683,7 @@ localparam int unsigned GPIO_INTF_33__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_34__REG_MAP_BASE_ADDR                                                           = 32'h00000220;
-localparam int unsigned GPIO_INTF_34__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_34__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_34__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -624,6 +692,8 @@ localparam int unsigned GPIO_INTF_34__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_34__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h00000224;
 localparam int unsigned GPIO_INTF_34__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_34__ACCESS_FILTER_REG_ADDR                                                      = 32'h00000228;
+localparam int unsigned GPIO_INTF_34__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_34__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h0000022C;
 
 
 //==============================================================================
@@ -632,7 +702,7 @@ localparam int unsigned GPIO_INTF_34__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_35__REG_MAP_BASE_ADDR                                                           = 32'h00000230;
-localparam int unsigned GPIO_INTF_35__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_35__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_35__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -641,6 +711,8 @@ localparam int unsigned GPIO_INTF_35__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_35__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h00000234;
 localparam int unsigned GPIO_INTF_35__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_35__ACCESS_FILTER_REG_ADDR                                                      = 32'h00000238;
+localparam int unsigned GPIO_INTF_35__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_35__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h0000023C;
 
 
 //==============================================================================
@@ -649,7 +721,7 @@ localparam int unsigned GPIO_INTF_35__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_36__REG_MAP_BASE_ADDR                                                           = 32'h00000240;
-localparam int unsigned GPIO_INTF_36__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_36__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_36__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -658,6 +730,8 @@ localparam int unsigned GPIO_INTF_36__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_36__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h00000244;
 localparam int unsigned GPIO_INTF_36__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_36__ACCESS_FILTER_REG_ADDR                                                      = 32'h00000248;
+localparam int unsigned GPIO_INTF_36__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_36__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h0000024C;
 
 
 //==============================================================================
@@ -666,7 +740,7 @@ localparam int unsigned GPIO_INTF_36__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_37__REG_MAP_BASE_ADDR                                                           = 32'h00000250;
-localparam int unsigned GPIO_INTF_37__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_37__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_37__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -675,6 +749,8 @@ localparam int unsigned GPIO_INTF_37__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_37__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h00000254;
 localparam int unsigned GPIO_INTF_37__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_37__ACCESS_FILTER_REG_ADDR                                                      = 32'h00000258;
+localparam int unsigned GPIO_INTF_37__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_37__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h0000025C;
 
 
 //==============================================================================
@@ -683,7 +759,7 @@ localparam int unsigned GPIO_INTF_37__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_38__REG_MAP_BASE_ADDR                                                           = 32'h00000260;
-localparam int unsigned GPIO_INTF_38__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_38__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_38__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -692,6 +768,8 @@ localparam int unsigned GPIO_INTF_38__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_38__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h00000264;
 localparam int unsigned GPIO_INTF_38__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_38__ACCESS_FILTER_REG_ADDR                                                      = 32'h00000268;
+localparam int unsigned GPIO_INTF_38__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_38__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h0000026C;
 
 
 //==============================================================================
@@ -700,7 +778,7 @@ localparam int unsigned GPIO_INTF_38__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_39__REG_MAP_BASE_ADDR                                                           = 32'h00000270;
-localparam int unsigned GPIO_INTF_39__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_39__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_39__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -709,6 +787,8 @@ localparam int unsigned GPIO_INTF_39__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_39__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h00000274;
 localparam int unsigned GPIO_INTF_39__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_39__ACCESS_FILTER_REG_ADDR                                                      = 32'h00000278;
+localparam int unsigned GPIO_INTF_39__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_39__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h0000027C;
 
 
 //==============================================================================
@@ -717,7 +797,7 @@ localparam int unsigned GPIO_INTF_39__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_40__REG_MAP_BASE_ADDR                                                           = 32'h00000280;
-localparam int unsigned GPIO_INTF_40__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_40__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_40__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -726,6 +806,8 @@ localparam int unsigned GPIO_INTF_40__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_40__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h00000284;
 localparam int unsigned GPIO_INTF_40__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_40__ACCESS_FILTER_REG_ADDR                                                      = 32'h00000288;
+localparam int unsigned GPIO_INTF_40__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_40__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h0000028C;
 
 
 //==============================================================================
@@ -734,7 +816,7 @@ localparam int unsigned GPIO_INTF_40__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_41__REG_MAP_BASE_ADDR                                                           = 32'h00000290;
-localparam int unsigned GPIO_INTF_41__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_41__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_41__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -743,6 +825,8 @@ localparam int unsigned GPIO_INTF_41__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_41__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h00000294;
 localparam int unsigned GPIO_INTF_41__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_41__ACCESS_FILTER_REG_ADDR                                                      = 32'h00000298;
+localparam int unsigned GPIO_INTF_41__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_41__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h0000029C;
 
 
 //==============================================================================
@@ -751,7 +835,7 @@ localparam int unsigned GPIO_INTF_41__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_42__REG_MAP_BASE_ADDR                                                           = 32'h000002A0;
-localparam int unsigned GPIO_INTF_42__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_42__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_42__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -760,6 +844,8 @@ localparam int unsigned GPIO_INTF_42__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_42__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h000002A4;
 localparam int unsigned GPIO_INTF_42__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_42__ACCESS_FILTER_REG_ADDR                                                      = 32'h000002A8;
+localparam int unsigned GPIO_INTF_42__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_42__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h000002AC;
 
 
 //==============================================================================
@@ -768,7 +854,7 @@ localparam int unsigned GPIO_INTF_42__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_43__REG_MAP_BASE_ADDR                                                           = 32'h000002B0;
-localparam int unsigned GPIO_INTF_43__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_43__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_43__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -777,6 +863,8 @@ localparam int unsigned GPIO_INTF_43__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_43__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h000002B4;
 localparam int unsigned GPIO_INTF_43__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_43__ACCESS_FILTER_REG_ADDR                                                      = 32'h000002B8;
+localparam int unsigned GPIO_INTF_43__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_43__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h000002BC;
 
 
 //==============================================================================
@@ -785,7 +873,7 @@ localparam int unsigned GPIO_INTF_43__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_44__REG_MAP_BASE_ADDR                                                           = 32'h000002C0;
-localparam int unsigned GPIO_INTF_44__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_44__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_44__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -794,6 +882,8 @@ localparam int unsigned GPIO_INTF_44__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_44__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h000002C4;
 localparam int unsigned GPIO_INTF_44__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_44__ACCESS_FILTER_REG_ADDR                                                      = 32'h000002C8;
+localparam int unsigned GPIO_INTF_44__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_44__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h000002CC;
 
 
 //==============================================================================
@@ -802,7 +892,7 @@ localparam int unsigned GPIO_INTF_44__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_45__REG_MAP_BASE_ADDR                                                           = 32'h000002D0;
-localparam int unsigned GPIO_INTF_45__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_45__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_45__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -811,6 +901,8 @@ localparam int unsigned GPIO_INTF_45__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_45__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h000002D4;
 localparam int unsigned GPIO_INTF_45__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_45__ACCESS_FILTER_REG_ADDR                                                      = 32'h000002D8;
+localparam int unsigned GPIO_INTF_45__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_45__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h000002DC;
 
 
 //==============================================================================
@@ -819,7 +911,7 @@ localparam int unsigned GPIO_INTF_45__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_46__REG_MAP_BASE_ADDR                                                           = 32'h000002E0;
-localparam int unsigned GPIO_INTF_46__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_46__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_46__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -828,6 +920,8 @@ localparam int unsigned GPIO_INTF_46__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_46__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h000002E4;
 localparam int unsigned GPIO_INTF_46__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_46__ACCESS_FILTER_REG_ADDR                                                      = 32'h000002E8;
+localparam int unsigned GPIO_INTF_46__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_46__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h000002EC;
 
 
 //==============================================================================
@@ -836,7 +930,7 @@ localparam int unsigned GPIO_INTF_46__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_47__REG_MAP_BASE_ADDR                                                           = 32'h000002F0;
-localparam int unsigned GPIO_INTF_47__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_47__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_47__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -845,6 +939,8 @@ localparam int unsigned GPIO_INTF_47__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_47__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h000002F4;
 localparam int unsigned GPIO_INTF_47__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_47__ACCESS_FILTER_REG_ADDR                                                      = 32'h000002F8;
+localparam int unsigned GPIO_INTF_47__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_47__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h000002FC;
 
 
 //==============================================================================
@@ -853,7 +949,7 @@ localparam int unsigned GPIO_INTF_47__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_48__REG_MAP_BASE_ADDR                                                           = 32'h00000300;
-localparam int unsigned GPIO_INTF_48__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_48__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_48__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -862,6 +958,8 @@ localparam int unsigned GPIO_INTF_48__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_48__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h00000304;
 localparam int unsigned GPIO_INTF_48__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_48__ACCESS_FILTER_REG_ADDR                                                      = 32'h00000308;
+localparam int unsigned GPIO_INTF_48__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_48__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h0000030C;
 
 
 //==============================================================================
@@ -870,7 +968,7 @@ localparam int unsigned GPIO_INTF_48__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_49__REG_MAP_BASE_ADDR                                                           = 32'h00000310;
-localparam int unsigned GPIO_INTF_49__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_49__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_49__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -879,6 +977,8 @@ localparam int unsigned GPIO_INTF_49__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_49__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h00000314;
 localparam int unsigned GPIO_INTF_49__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_49__ACCESS_FILTER_REG_ADDR                                                      = 32'h00000318;
+localparam int unsigned GPIO_INTF_49__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_49__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h0000031C;
 
 
 //==============================================================================
@@ -887,7 +987,7 @@ localparam int unsigned GPIO_INTF_49__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_50__REG_MAP_BASE_ADDR                                                           = 32'h00000320;
-localparam int unsigned GPIO_INTF_50__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_50__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_50__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -896,6 +996,8 @@ localparam int unsigned GPIO_INTF_50__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_50__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h00000324;
 localparam int unsigned GPIO_INTF_50__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_50__ACCESS_FILTER_REG_ADDR                                                      = 32'h00000328;
+localparam int unsigned GPIO_INTF_50__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_50__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h0000032C;
 
 
 //==============================================================================
@@ -904,7 +1006,7 @@ localparam int unsigned GPIO_INTF_50__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_51__REG_MAP_BASE_ADDR                                                           = 32'h00000330;
-localparam int unsigned GPIO_INTF_51__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_51__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_51__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -913,6 +1015,8 @@ localparam int unsigned GPIO_INTF_51__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_51__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h00000334;
 localparam int unsigned GPIO_INTF_51__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_51__ACCESS_FILTER_REG_ADDR                                                      = 32'h00000338;
+localparam int unsigned GPIO_INTF_51__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_51__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h0000033C;
 
 
 //==============================================================================
@@ -921,7 +1025,7 @@ localparam int unsigned GPIO_INTF_51__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_52__REG_MAP_BASE_ADDR                                                           = 32'h00000340;
-localparam int unsigned GPIO_INTF_52__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_52__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_52__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -930,6 +1034,8 @@ localparam int unsigned GPIO_INTF_52__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_52__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h00000344;
 localparam int unsigned GPIO_INTF_52__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_52__ACCESS_FILTER_REG_ADDR                                                      = 32'h00000348;
+localparam int unsigned GPIO_INTF_52__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_52__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h0000034C;
 
 
 //==============================================================================
@@ -938,7 +1044,7 @@ localparam int unsigned GPIO_INTF_52__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_53__REG_MAP_BASE_ADDR                                                           = 32'h00000350;
-localparam int unsigned GPIO_INTF_53__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_53__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_53__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -947,6 +1053,8 @@ localparam int unsigned GPIO_INTF_53__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_53__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h00000354;
 localparam int unsigned GPIO_INTF_53__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_53__ACCESS_FILTER_REG_ADDR                                                      = 32'h00000358;
+localparam int unsigned GPIO_INTF_53__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_53__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h0000035C;
 
 
 //==============================================================================
@@ -955,7 +1063,7 @@ localparam int unsigned GPIO_INTF_53__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_54__REG_MAP_BASE_ADDR                                                           = 32'h00000360;
-localparam int unsigned GPIO_INTF_54__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_54__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_54__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -964,6 +1072,8 @@ localparam int unsigned GPIO_INTF_54__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_54__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h00000364;
 localparam int unsigned GPIO_INTF_54__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_54__ACCESS_FILTER_REG_ADDR                                                      = 32'h00000368;
+localparam int unsigned GPIO_INTF_54__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_54__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h0000036C;
 
 
 //==============================================================================
@@ -972,7 +1082,7 @@ localparam int unsigned GPIO_INTF_54__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_55__REG_MAP_BASE_ADDR                                                           = 32'h00000370;
-localparam int unsigned GPIO_INTF_55__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_55__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_55__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -981,6 +1091,8 @@ localparam int unsigned GPIO_INTF_55__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_55__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h00000374;
 localparam int unsigned GPIO_INTF_55__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_55__ACCESS_FILTER_REG_ADDR                                                      = 32'h00000378;
+localparam int unsigned GPIO_INTF_55__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_55__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h0000037C;
 
 
 //==============================================================================
@@ -989,7 +1101,7 @@ localparam int unsigned GPIO_INTF_55__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_56__REG_MAP_BASE_ADDR                                                           = 32'h00000380;
-localparam int unsigned GPIO_INTF_56__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_56__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_56__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -998,6 +1110,8 @@ localparam int unsigned GPIO_INTF_56__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_56__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h00000384;
 localparam int unsigned GPIO_INTF_56__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_56__ACCESS_FILTER_REG_ADDR                                                      = 32'h00000388;
+localparam int unsigned GPIO_INTF_56__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_56__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h0000038C;
 
 
 //==============================================================================
@@ -1006,7 +1120,7 @@ localparam int unsigned GPIO_INTF_56__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_57__REG_MAP_BASE_ADDR                                                           = 32'h00000390;
-localparam int unsigned GPIO_INTF_57__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_57__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_57__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -1015,6 +1129,8 @@ localparam int unsigned GPIO_INTF_57__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_57__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h00000394;
 localparam int unsigned GPIO_INTF_57__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_57__ACCESS_FILTER_REG_ADDR                                                      = 32'h00000398;
+localparam int unsigned GPIO_INTF_57__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_57__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h0000039C;
 
 
 //==============================================================================
@@ -1023,7 +1139,7 @@ localparam int unsigned GPIO_INTF_57__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_58__REG_MAP_BASE_ADDR                                                           = 32'h000003A0;
-localparam int unsigned GPIO_INTF_58__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_58__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_58__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -1032,6 +1148,8 @@ localparam int unsigned GPIO_INTF_58__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_58__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h000003A4;
 localparam int unsigned GPIO_INTF_58__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_58__ACCESS_FILTER_REG_ADDR                                                      = 32'h000003A8;
+localparam int unsigned GPIO_INTF_58__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_58__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h000003AC;
 
 
 //==============================================================================
@@ -1040,7 +1158,7 @@ localparam int unsigned GPIO_INTF_58__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_59__REG_MAP_BASE_ADDR                                                           = 32'h000003B0;
-localparam int unsigned GPIO_INTF_59__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_59__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_59__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -1049,6 +1167,8 @@ localparam int unsigned GPIO_INTF_59__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_59__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h000003B4;
 localparam int unsigned GPIO_INTF_59__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_59__ACCESS_FILTER_REG_ADDR                                                      = 32'h000003B8;
+localparam int unsigned GPIO_INTF_59__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_59__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h000003BC;
 
 
 //==============================================================================
@@ -1057,7 +1177,7 @@ localparam int unsigned GPIO_INTF_59__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_60__REG_MAP_BASE_ADDR                                                           = 32'h000003C0;
-localparam int unsigned GPIO_INTF_60__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_60__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_60__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -1066,6 +1186,8 @@ localparam int unsigned GPIO_INTF_60__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_60__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h000003C4;
 localparam int unsigned GPIO_INTF_60__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_60__ACCESS_FILTER_REG_ADDR                                                      = 32'h000003C8;
+localparam int unsigned GPIO_INTF_60__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_60__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h000003CC;
 
 
 //==============================================================================
@@ -1074,7 +1196,7 @@ localparam int unsigned GPIO_INTF_60__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_61__REG_MAP_BASE_ADDR                                                           = 32'h000003D0;
-localparam int unsigned GPIO_INTF_61__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_61__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_61__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -1083,6 +1205,8 @@ localparam int unsigned GPIO_INTF_61__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_61__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h000003D4;
 localparam int unsigned GPIO_INTF_61__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_61__ACCESS_FILTER_REG_ADDR                                                      = 32'h000003D8;
+localparam int unsigned GPIO_INTF_61__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_61__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h000003DC;
 
 
 //==============================================================================
@@ -1091,7 +1215,7 @@ localparam int unsigned GPIO_INTF_61__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_62__REG_MAP_BASE_ADDR                                                           = 32'h000003E0;
-localparam int unsigned GPIO_INTF_62__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_62__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_62__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -1100,6 +1224,8 @@ localparam int unsigned GPIO_INTF_62__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_62__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h000003E4;
 localparam int unsigned GPIO_INTF_62__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_62__ACCESS_FILTER_REG_ADDR                                                      = 32'h000003E8;
+localparam int unsigned GPIO_INTF_62__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_62__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h000003EC;
 
 
 //==============================================================================
@@ -1108,7 +1234,7 @@ localparam int unsigned GPIO_INTF_62__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_63__REG_MAP_BASE_ADDR                                                           = 32'h000003F0;
-localparam int unsigned GPIO_INTF_63__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_63__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_63__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -1117,6 +1243,8 @@ localparam int unsigned GPIO_INTF_63__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_63__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h000003F4;
 localparam int unsigned GPIO_INTF_63__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_63__ACCESS_FILTER_REG_ADDR                                                      = 32'h000003F8;
+localparam int unsigned GPIO_INTF_63__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_63__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h000003FC;
 
 
 //==============================================================================
@@ -1125,7 +1253,7 @@ localparam int unsigned GPIO_INTF_63__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_64__REG_MAP_BASE_ADDR                                                           = 32'h00000400;
-localparam int unsigned GPIO_INTF_64__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_64__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_64__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -1134,6 +1262,8 @@ localparam int unsigned GPIO_INTF_64__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_64__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h00000404;
 localparam int unsigned GPIO_INTF_64__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_64__ACCESS_FILTER_REG_ADDR                                                      = 32'h00000408;
+localparam int unsigned GPIO_INTF_64__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_64__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h0000040C;
 
 
 //==============================================================================
@@ -1142,7 +1272,7 @@ localparam int unsigned GPIO_INTF_64__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_65__REG_MAP_BASE_ADDR                                                           = 32'h00000410;
-localparam int unsigned GPIO_INTF_65__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_65__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_65__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -1151,6 +1281,8 @@ localparam int unsigned GPIO_INTF_65__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_65__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h00000414;
 localparam int unsigned GPIO_INTF_65__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_65__ACCESS_FILTER_REG_ADDR                                                      = 32'h00000418;
+localparam int unsigned GPIO_INTF_65__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_65__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h0000041C;
 
 
 //==============================================================================
@@ -1159,7 +1291,7 @@ localparam int unsigned GPIO_INTF_65__ACCESS_FILTER_REG_ADDR                    
 
 
 localparam int unsigned GPIO_INTF_66__REG_MAP_BASE_ADDR                                                           = 32'h00000420;
-localparam int unsigned GPIO_INTF_66__REG_MAP_SIZE                                                                = 32'h0000000C;
+localparam int unsigned GPIO_INTF_66__REG_MAP_SIZE                                                                = 32'h00000010;
 
 
 localparam int unsigned GPIO_INTF_66__DATA_CTRL_REG_OFFSET                                                        = 32'h00000000;
@@ -1168,6 +1300,31 @@ localparam int unsigned GPIO_INTF_66__DATA_CTRL_ENABLE_REG_OFFSET               
 localparam int unsigned GPIO_INTF_66__DATA_CTRL_ENABLE_REG_ADDR                                                   = 32'h00000424;
 localparam int unsigned GPIO_INTF_66__ACCESS_FILTER_REG_OFFSET                                                    = 32'h00000008;
 localparam int unsigned GPIO_INTF_66__ACCESS_FILTER_REG_ADDR                                                      = 32'h00000428;
+localparam int unsigned GPIO_INTF_66__INTERRUPT_STATUS_REG_OFFSET                                                 = 32'h0000000C;
+localparam int unsigned GPIO_INTF_66__INTERRUPT_STATUS_REG_ADDR                                                   = 32'h0000042C;
+
+
+//==============================================================================
+// Addresses for Address Map: gpio_intr_summary
+//==============================================================================
+
+
+localparam int unsigned GPIO_INTR_SUMMARY_REG_MAP_BASE_ADDR                                                       = 32'h00000800;
+localparam int unsigned GPIO_INTR_SUMMARY_REG_MAP_SIZE                                                            = 32'h0000001C;
+
+
+localparam int unsigned GPIO_INTR_SUMMARY_PENDING_0__REG_OFFSET                                                   = 32'h00000000;
+localparam int unsigned GPIO_INTR_SUMMARY_PENDING_0__REG_ADDR                                                     = 32'h00000800;
+localparam int unsigned GPIO_INTR_SUMMARY_PENDING_1__REG_OFFSET                                                   = 32'h00000004;
+localparam int unsigned GPIO_INTR_SUMMARY_PENDING_1__REG_ADDR                                                     = 32'h00000804;
+localparam int unsigned GPIO_INTR_SUMMARY_PENDING_2__REG_OFFSET                                                   = 32'h00000008;
+localparam int unsigned GPIO_INTR_SUMMARY_PENDING_2__REG_ADDR                                                     = 32'h00000808;
+localparam int unsigned GPIO_INTR_SUMMARY_ACTIVE_0__REG_OFFSET                                                    = 32'h00000010;
+localparam int unsigned GPIO_INTR_SUMMARY_ACTIVE_0__REG_ADDR                                                      = 32'h00000810;
+localparam int unsigned GPIO_INTR_SUMMARY_ACTIVE_1__REG_OFFSET                                                    = 32'h00000014;
+localparam int unsigned GPIO_INTR_SUMMARY_ACTIVE_1__REG_ADDR                                                      = 32'h00000814;
+localparam int unsigned GPIO_INTR_SUMMARY_ACTIVE_2__REG_OFFSET                                                    = 32'h00000018;
+localparam int unsigned GPIO_INTR_SUMMARY_ACTIVE_2__REG_ADDR                                                      = 32'h00000818;
 
 
 //==============================================================================
@@ -1177,6 +1334,9 @@ localparam int unsigned GPIO_INTF_66__ACCESS_FILTER_REG_ADDR                    
 localparam longint unsigned GPIO_INTF_DATA_CTRL_REG_DEFAULT                                                       = 32'h00000000;
 localparam longint unsigned GPIO_INTF_DATA_CTRL_ENABLE_REG_DEFAULT                                                = 32'h00000000;
 localparam longint unsigned GPIO_INTF_ACCESS_FILTER_REG_DEFAULT                                                   = 32'h00010100;
+localparam longint unsigned GPIO_INTF_INTERRUPT_STATUS_REG_DEFAULT                                                = 32'h00000000;
+localparam longint unsigned GPIO_INTR_SUMMARY_PENDING_REG_DEFAULT                                                 = 32'h00000000;
+localparam longint unsigned GPIO_INTR_SUMMARY_ACTIVE_REG_DEFAULT                                                  = 32'h00000000;
 
 
 
@@ -1205,6 +1365,9 @@ localparam int unsigned GPIO_INTF_DATA_CTRL_LSIO_DISABLE_SHIFT                  
 localparam int unsigned GPIO_INTF_DATA_CTRL_INTERRUPT_TYPE_MASK                                                   = 32'h300000;
 localparam int unsigned GPIO_INTF_DATA_CTRL_INTERRUPT_TYPE_SHIFT                                                  = 20;
 
+localparam int unsigned GPIO_INTF_DATA_CTRL_INTERRUPT_PENDING_ENABLE_MASK                                         = 32'h400000;
+localparam int unsigned GPIO_INTF_DATA_CTRL_INTERRUPT_PENDING_ENABLE_SHIFT                                        = 22;
+
 localparam int unsigned GPIO_INTF_DATA_CTRL_LSIO_ENABLE_MASK                                                      = 32'h2000000;
 localparam int unsigned GPIO_INTF_DATA_CTRL_LSIO_ENABLE_SHIFT                                                     = 25;
 
@@ -1231,6 +1394,21 @@ localparam int unsigned GPIO_INTF_ACCESS_FILTER_AWPROT_REQUIREMENT_SHIFT        
 
 localparam int unsigned GPIO_INTF_ACCESS_FILTER_ARPROT_REQUIREMENT_MASK                                           = 32'h70000;
 localparam int unsigned GPIO_INTF_ACCESS_FILTER_ARPROT_REQUIREMENT_SHIFT                                          = 16;
+
+localparam int unsigned GPIO_INTF_INTERRUPT_STATUS_PENDING_MASK                                                   = 32'h1;
+localparam int unsigned GPIO_INTF_INTERRUPT_STATUS_PENDING_SHIFT                                                  = 0;
+
+localparam int unsigned GPIO_INTF_INTERRUPT_STATUS_TEST_MASK                                                      = 32'h2;
+localparam int unsigned GPIO_INTF_INTERRUPT_STATUS_TEST_SHIFT                                                     = 1;
+
+localparam int unsigned GPIO_INTR_SUMMARY_PENDING_PENDING_MASK                                                    = 32'hFFFFFFFF;
+localparam int unsigned GPIO_INTR_SUMMARY_PENDING_PENDING_SHIFT                                                   = 0;
+
+localparam int unsigned GPIO_INTR_SUMMARY_ACTIVE_ACTIVE_MASK                                                      = 32'hFFFFFFFF;
+localparam int unsigned GPIO_INTR_SUMMARY_ACTIVE_ACTIVE_SHIFT                                                     = 0;
+
+
+
 
 
 
@@ -1441,7 +1619,8 @@ typedef struct packed {
     logic [0:0]   pad2core ;
     logic [4:0]   rsvd_3 ;
     logic [0:0]   lsio_enable ;
-    logic [2:0]   rsvd_2 ;
+    logic [1:0]   rsvd_2 ;
+    logic [0:0]   interrupt_pending_enable ;
     logic [1:0]   interrupt_type ;
     logic [0:0]   lsio_disable ;
     logic [0:0]   interrupt_enable ;
@@ -1472,6 +1651,25 @@ typedef struct packed {
     logic [0:0]   read_filter_enable ;
     logic [0:0]   write_filter_enable ;
 } gpio_intf_access_filter_reg_t;
+
+
+
+typedef struct packed {
+    logic [0:0]   test ;
+    logic [0:0]   pending ;
+} gpio_intf_interrupt_status_reg_t;
+
+
+
+typedef struct packed {
+    logic [31:0]   pending ;
+} gpio_intr_summary_pending_reg_t;
+
+
+
+typedef struct packed {
+    logic [31:0]   active ;
+} gpio_intr_summary_active_reg_t;
 
 
 

@@ -250,10 +250,10 @@ module gpio_wrap_reg (
         is_external = '0;
         is_valid_addr = '0;
         is_valid_rw = '1; // No valid RW check
-        decoded_reg_strb.gpio_intf = cpuif_req_masked & (cpuif_addr >= 5'h0) & (cpuif_addr <= 5'h0 + 5'hb);
-        is_external |= cpuif_req_masked & (cpuif_addr >= 5'h0) & (cpuif_addr <= 5'h0 + 5'hb);
-        is_valid_addr |= cpuif_req_masked & (cpuif_addr >= 5'h0) & (cpuif_addr <= 5'h0 + 5'hb);
-        is_valid_rw |= cpuif_req_masked & (cpuif_addr >= 5'h0) & (cpuif_addr <= 5'h0 + 5'hb);
+        decoded_reg_strb.gpio_intf = cpuif_req_masked & (cpuif_addr >= 5'h0) & (cpuif_addr <= 5'h0 + 5'hf);
+        is_external |= cpuif_req_masked & (cpuif_addr >= 5'h0) & (cpuif_addr <= 5'h0 + 5'hf);
+        is_valid_addr |= cpuif_req_masked & (cpuif_addr >= 5'h0) & (cpuif_addr <= 5'h0 + 5'hf);
+        is_valid_rw |= cpuif_req_masked & (cpuif_addr >= 5'h0) & (cpuif_addr <= 5'h0 + 5'hf);
         decoded_reg_strb.gpio_ctrl = cpuif_req_masked & (cpuif_addr >= 5'h10) & (cpuif_addr <= 5'h10 + 5'h3);
         is_external |= cpuif_req_masked & (cpuif_addr >= 5'h10) & (cpuif_addr <= 5'h10 + 5'h3);
         is_valid_addr |= cpuif_req_masked & (cpuif_addr >= 5'h10) & (cpuif_addr <= 5'h10 + 5'h3);
@@ -354,7 +354,7 @@ module gpio_wrap_reg (
     always_comb begin
         automatic logic [31:0] readback_data_var;
         readback_data_var = '0;
-        if((rd_mux_addr >= 5'h0) && (rd_mux_addr <= 5'h0 + 5'hb)) begin
+        if((rd_mux_addr >= 5'h0) && (rd_mux_addr <= 5'h0 + 5'hf)) begin
             readback_data_var = hwif_in.gpio_intf.rd_data;
         end
         if((rd_mux_addr >= 5'h10) && (rd_mux_addr <= 5'h10 + 5'h3)) begin

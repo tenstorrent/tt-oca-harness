@@ -486,6 +486,7 @@
 `SMU_TB_OUT(logic, tb_smc_wdt_first_timeout)
 `SMU_TB_OUT(logic, tb_smc_wdt_second_timeout)
 `SMU_TB_OUT(logic [smc_pkg::NumGpioWraps-1:0], tb_gpio_interrupt)
+`SMU_TB_OUT(logic [smc_pkg::NumGpioBanks-1:0], tb_gpio_bank_interrupt)
 `SMU_TB_OUT(logic [smc_config_pkg::NumUart-1:0], tb_uart_interrupt)
 `SMU_TB_OUT(logic [smc_config_pkg::NumI2c-1:0], tb_i2c_interrupt)
 `SMU_TB_OUT(logic [smc_config_pkg::NumI3c-1:0], tb_i3c_interrupt)

@@ -25,6 +25,26 @@ ports) may change in any release; the notes list what an adopter must change.
   `ERROR` = `0x04`. It also takes upstream #1388 and #1402: a key-vault error
   response ends a `kv_fsm` transfer at that dword. The flops under its sparse
   state flop come from a vendor overlay that instantiates `prim_flop` (#4610).
+- GPIO interrupts are sticky. Each pin latches its armed condition in the new
+  `INTERRUPT_STATUS.pending` (offset `0xC` of its interface slot, write 1 to
+  clear; `test` sets it), and the new `DATA_CTRL.interrupt_pending_enable`
+  masks the pin from its bank interrupt. The new interrupt summary at offset
+  `0x800` of the GPIO window reads the pending (`PENDING[b]`) and pending and
+  unmasked (`ACTIVE[b]`) pins of each 32-pin bank, each bit subject to its
+  pin's read filter. SMC PLIC raw sources 284 (bank 0) and 285 (banks 1 and 2)
+  now carry these held bank levels; the mask resets to 0, so arming a pin with
+  `DATA_CTRL.interrupt_enable` alone no longer raises them. Update firmware to
+  arm, acknowledge and then unmask each pin, and to acknowledge each serviced
+  pin through `INTERRUPT_STATUS.pending`. `smc`, `smu` and their wrappers gain
+  the output `gpio_bank_interrupt_o[NumGpioBanks-1:0]`, the held level of each
+  bank; `gpio_interrupt_o` is unchanged. Each `gpio_intf` register map grows
+  from 12 to 16 bytes, so a map that places another block at offset `0xC`
+  after a `gpio_intf` now overlaps `INTERRUPT_STATUS` and must move that block:
+  the SEP LC handoff test's PVT GPIO control address moves from `0xC040581C`
+  to `0xC0405830`. The `gpio` module gains four outputs: `interrupt_pending_o`,
+  `interrupt_pending_enable_o`, `access_filter_read_enable_o` and
+  `access_filter_arprot_requirement_o[2:0]`. An adopter that instantiates
+  `gpio` outside the SMC may leave them unconnected.
 
 ### Fixed
 

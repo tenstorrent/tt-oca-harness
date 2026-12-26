@@ -144,7 +144,20 @@ ISLANDS = (
     Island(
         "MISC", "smc_misc_wrap", 0xD000, 0xD208, 0xD210, 0xDFFC, RW, "ro(sw=r)", _D, window_tail=4
     ),
-    Island("GPIO", "gpio_intf_wrap", 0x3000, 0x342C, 0x3430, 0x3FFC, RW, HOLE, _D),
+    # GPIO: the interrupt summary's 0x20 window at 0x800 holds its registers up to 0x81B; 0x81C is
+    # past them and answers SLVERR (gpio_intr_summary.rdl), so the last decoded word is ACTIVE[2].
+    Island(
+        "GPIO",
+        "gpio_intf_wrap",
+        0x3000,
+        0x3818,
+        0x3820,
+        0x3FFC,
+        RW,
+        "ro(sw=r)",
+        _D,
+        window_tail=4,
+    ),
     Island(
         "AVS",
         "smc_avsbus_controller",

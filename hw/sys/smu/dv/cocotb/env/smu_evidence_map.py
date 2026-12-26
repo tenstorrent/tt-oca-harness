@@ -4777,6 +4777,14 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "complement raises exactly the driven pads' gpio_interrupt_o lanes, and both "
             "follow the pads back down",
         ),
+        (
+            "CHK-SMU-LANE-GPIO-BANK",
+            "CHK-SMU-LANE-GPIO-BANK",
+            "with the half pending and unmasked every gpio_bank_interrupt_o lane is low; pads "
+            "0 and 32 each read pending after their level fell, and once acknowledged and "
+            "masked each raises only its own lane (banks 0 and 1) when driven, holds it after the "
+            "pad falls, and drops it on the INTERRUPT_STATUS acknowledge",
+        ),
     ],
     "smu_smc_boundary_lane_sweep_gpio_hi_test": [
         (
@@ -4788,6 +4796,14 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "of its interfaces, each bit pattern of the pads' index in the half and its "
             "complement raises exactly the driven pads' gpio_interrupt_o lanes, and both "
             "follow the pads back down",
+        ),
+        (
+            "CHK-SMU-LANE-GPIO-BANK",
+            "CHK-SMU-LANE-GPIO-BANK",
+            "with the half pending and unmasked every gpio_bank_interrupt_o lane is low; pads "
+            "34 and 64 each read pending after their level fell, and once acknowledged and "
+            "masked each raises only its own lane (banks 1 and 2) when driven, holds it after the "
+            "pad falls, and drops it on the INTERRUPT_STATUS acknowledge",
         ),
     ],
     "smu_smc_boundary_lane_sweep_i2c_i3c_test": [

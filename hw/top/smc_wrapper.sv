@@ -189,6 +189,7 @@ module smc_wrapper #(
   output logic                                                 gated_clk_periph_i3c_o,
 
   output logic [smc_pkg::NumGpioWraps-1:0]   gpio_interrupt_o,
+  output logic [smc_pkg::NumGpioBanks-1:0]   gpio_bank_interrupt_o,
   output logic [smc_config_pkg::NumUart-1:0] uart_interrupt_o,
   output logic [smc_config_pkg::NumI2c-1:0]  i2c_interrupt_o,
   output logic [smc_config_pkg::NumI3c-1:0]  i3c_interrupt_o,
@@ -370,6 +371,7 @@ module smc_wrapper #(
     .smc_cpu_jtag_part_number_i,
     .smc_cpu_jtag_version_i,
     .gpio_interrupt_o,
+    .gpio_bank_interrupt_o,
     .uart_interrupt_o,
     .i2c_interrupt_o,
     .i3c_interrupt_o,

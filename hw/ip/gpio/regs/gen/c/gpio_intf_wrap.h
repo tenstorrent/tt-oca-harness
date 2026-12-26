@@ -37,7 +37,9 @@ extern "C" {
 #define GPIO_INTF__DATA_CTRL__LSIO_SELECT_bp 17
 #define GPIO_INTF__DATA_CTRL__LSIO_SELECT_bw 1
 #define GPIO_INTF__DATA_CTRL__LSIO_SELECT_reset 0x0
-// Interrupt Enable.
+// Interrupt Arm. While set, the condition selected by interrupt_type sets
+// INTERRUPT_STATUS.pending and drives the pin's raw interrupt output. While clear,
+// the pin's condition sets nothing and the raw interrupt output is low.
 #define GPIO_INTF__DATA_CTRL__INTERRUPT_ENABLE_bm 0x40000
 #define GPIO_INTF__DATA_CTRL__INTERRUPT_ENABLE_bp 18
 #define GPIO_INTF__DATA_CTRL__INTERRUPT_ENABLE_bw 1
@@ -52,6 +54,14 @@ extern "C" {
 #define GPIO_INTF__DATA_CTRL__INTERRUPT_TYPE_bp 20
 #define GPIO_INTF__DATA_CTRL__INTERRUPT_TYPE_bw 2
 #define GPIO_INTF__DATA_CTRL__INTERRUPT_TYPE_reset 0x0
+// Interrupt Pending Enable. While set, a set INTERRUPT_STATUS.pending raises this
+// pin's bank interrupt and its bit in the interrupt summary's ACTIVE register.
+// It masks only those outputs: INTERRUPT_STATUS.pending is set while this bit is
+// clear as well.
+#define GPIO_INTF__DATA_CTRL__INTERRUPT_PENDING_ENABLE_bm 0x400000
+#define GPIO_INTF__DATA_CTRL__INTERRUPT_PENDING_ENABLE_bp 22
+#define GPIO_INTF__DATA_CTRL__INTERRUPT_PENDING_ENABLE_bw 1
+#define GPIO_INTF__DATA_CTRL__INTERRUPT_PENDING_ENABLE_reset 0x0
 // LSIO hardware request status. Set while lsio_interface_select_i is asserted and
 // lsio_disable is clear. Because the hardware LSIO request outranks interface_enable,
 // a set value also means the LSIO plane is driving this pad's data and direction.
@@ -81,13 +91,20 @@ typedef union {
         // applies to this software force bit only: the hardware lsio_interface_select_i input
         // outranks interface_enable. Use lsio_disable to gate both.
         uint32_t lsio_select :1;
-        // Interrupt Enable.
+        // Interrupt Arm. While set, the condition selected by interrupt_type sets
+        // INTERRUPT_STATUS.pending and drives the pin's raw interrupt output. While clear,
+        // the pin's condition sets nothing and the raw interrupt output is low.
         uint32_t interrupt_enable :1;
         // When set, LSIO accesses will be blocked from the GPIO interface
         uint32_t lsio_disable :1;
         // Interrupt type - 0: active-high level, 1: active-low level, 2: rising edge, 3: falling edge
         uint32_t interrupt_type :2;
-        uint32_t :3;
+        // Interrupt Pending Enable. While set, a set INTERRUPT_STATUS.pending raises this
+        // pin's bank interrupt and its bit in the interrupt summary's ACTIVE register.
+        // It masks only those outputs: INTERRUPT_STATUS.pending is set while this bit is
+        // clear as well.
+        uint32_t interrupt_pending_enable :1;
+        uint32_t :2;
         // LSIO hardware request status. Set while lsio_interface_select_i is asserted and
         // lsio_disable is clear. Because the hardware LSIO request outranks interface_enable,
         // a set value also means the LSIO plane is driving this pad's data and direction.
@@ -187,23 +204,108 @@ typedef union {
     uint32_t w;
 } gpio_intf__ACCESS_FILTER_t;
 
+// reg - gpio_intf::INTERRUPT_STATUS
+// Interrupt Status Register. Holds this pin's sticky interrupt pending bit and its test trigger.
+// Interrupt Pending. Set while DATA_CTRL.interrupt_enable is set and the condition
+// selected by DATA_CTRL.interrupt_type holds, or by a write of 1 to test, whatever
+// the value of DATA_CTRL.interrupt_pending_enable. Software writes 1 to clear. A
+// write of 0, or a write whose byte strobes do not select this field, leaves it
+// unchanged; a condition or test in the same cycle as a clearing write wins. A level
+// condition sets it again in every cycle while the condition holds and the pin is
+// armed.
+#define GPIO_INTF__INTERRUPT_STATUS__PENDING_bm 0x1
+#define GPIO_INTF__INTERRUPT_STATUS__PENDING_bp 0
+#define GPIO_INTF__INTERRUPT_STATUS__PENDING_bw 1
+#define GPIO_INTF__INTERRUPT_STATUS__PENDING_reset 0x0
+// Interrupt Test. Writing 1 sets pending, as an armed condition does. Reads 0.
+#define GPIO_INTF__INTERRUPT_STATUS__TEST_bm 0x2
+#define GPIO_INTF__INTERRUPT_STATUS__TEST_bp 1
+#define GPIO_INTF__INTERRUPT_STATUS__TEST_bw 1
+#define GPIO_INTF__INTERRUPT_STATUS__TEST_reset 0x0
+typedef union {
+    struct __attribute__ ((__packed__)) {
+        // Interrupt Pending. Set while DATA_CTRL.interrupt_enable is set and the condition
+        // selected by DATA_CTRL.interrupt_type holds, or by a write of 1 to test, whatever
+        // the value of DATA_CTRL.interrupt_pending_enable. Software writes 1 to clear. A
+        // write of 0, or a write whose byte strobes do not select this field, leaves it
+        // unchanged; a condition or test in the same cycle as a clearing write wins. A level
+        // condition sets it again in every cycle while the condition holds and the pin is
+        // armed.
+        uint32_t pending :1;
+        // Interrupt Test. Writing 1 sets pending, as an armed condition does. Reads 0.
+        uint32_t test :1;
+        uint32_t :30;
+    } f;
+    uint32_t w;
+} gpio_intf__INTERRUPT_STATUS_t;
+
 // addrmap - gpio_intf
 // GPIO interface configuration: pad/core routing, receive and transmit enables, and interrupt control.
 typedef struct __attribute__ ((__packed__)) {
     gpio_intf__DATA_CTRL_t DATA_CTRL;
     gpio_intf__DATA_CTRL_ENABLE_t DATA_CTRL_ENABLE;
     gpio_intf__ACCESS_FILTER_t ACCESS_FILTER;
+    gpio_intf__INTERRUPT_STATUS_t INTERRUPT_STATUS;
+} gpio_intf_t;
+
+// reg - gpio_intr_summary::PENDING
+// Bank Interrupt Pending Register.
+// Bit i is INTERRUPT_STATUS.pending of pin 32*b+i, where b is this register's
+// index. Bits with no pin read 0. Writes leave it unchanged.
+#define GPIO_INTR_SUMMARY__PENDING__PENDING_bm 0xffffffff
+#define GPIO_INTR_SUMMARY__PENDING__PENDING_bp 0
+#define GPIO_INTR_SUMMARY__PENDING__PENDING_bw 32
+#define GPIO_INTR_SUMMARY__PENDING__PENDING_reset 0x0
+typedef union {
+    struct __attribute__ ((__packed__)) {
+        // Bit i is INTERRUPT_STATUS.pending of pin 32*b+i, where b is this register's
+        // index. Bits with no pin read 0. Writes leave it unchanged.
+        uint32_t pending :32;
+    } f;
+    uint32_t w;
+} gpio_intr_summary__PENDING_t;
+
+// reg - gpio_intr_summary::ACTIVE
+// Bank Interrupt Active Register.
+// Bit i is INTERRUPT_STATUS.pending AND DATA_CTRL.interrupt_pending_enable of pin
+// 32*b+i, where b is this register's index. The bank's interrupt is raised while
+// any bit is set. Bits with no pin read 0. Writes leave it unchanged.
+#define GPIO_INTR_SUMMARY__ACTIVE__ACTIVE_bm 0xffffffff
+#define GPIO_INTR_SUMMARY__ACTIVE__ACTIVE_bp 0
+#define GPIO_INTR_SUMMARY__ACTIVE__ACTIVE_bw 32
+#define GPIO_INTR_SUMMARY__ACTIVE__ACTIVE_reset 0x0
+typedef union {
+    struct __attribute__ ((__packed__)) {
+        // Bit i is INTERRUPT_STATUS.pending AND DATA_CTRL.interrupt_pending_enable of pin
+        // 32*b+i, where b is this register's index. The bank's interrupt is raised while
+        // any bit is set. Bits with no pin read 0. Writes leave it unchanged.
+        uint32_t active :32;
+    } f;
+    uint32_t w;
+} gpio_intr_summary__ACTIVE_t;
+
+// addrmap - gpio_intr_summary
+// Read-only per-bank view of the GPIO pins' interrupt pending bits. Bank b holds pins
+// 32*b to 32*b+31; bit i of a bank's register belongs to pin 32*b+i. A pin's bit reads 0
+// when that pin's read filter is enabled and the read's protection attribute differs
+// from the pin's required value.
+typedef struct __attribute__ ((__packed__)) {
+    gpio_intr_summary__PENDING_t PENDING[3];
     uint8_t RESERVED_c_f[0x4];
-} gpio_intf__stride10_t;
+    gpio_intr_summary__ACTIVE_t ACTIVE[3];
+} gpio_intr_summary_t;
 
 // addrmap - gpio_intf_wrap
-// Wrapper address map instantiating one GPIO interface register block per pad.
+// Wrapper address map instantiating one GPIO interface register block per pad and the
+// per-bank interrupt summary of those pads.
 typedef struct __attribute__ ((__packed__)) {
-    gpio_intf__stride10_t gpio_intf[67];
+    gpio_intf_t gpio_intf[67];
+    uint8_t RESERVED_430_7ff[0x3d0];
+    gpio_intr_summary_t gpio_intr_summary;
 } gpio_intf_wrap_t;
 
 
-static_assert(sizeof(gpio_intf_wrap_t) == 0x430, "Packing error");
+static_assert(sizeof(gpio_intf_wrap_t) == 0x81c, "Packing error");
 
 #ifdef __cplusplus
 }

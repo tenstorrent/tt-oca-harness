@@ -1,0 +1,33 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc. -->
+<div class="ocah-reg-html">
+<style>
+.ocah-reg-html table{width:100%;border-collapse:collapse;background:#f4f4f4}
+.ocah-reg-html th,.ocah-reg-html td{border:1px solid #333;padding:4px;font-family:Arial,Helvetica,sans-serif}
+.ocah-reg-html th{background:#81BCE5;text-align:left}
+</style>
+<h2 id="regmap-gpio_intr_summary">GPIO Interrupt Summary Address Map</h2>
+<p>Read-only per-bank view of the GPIO pins&#x27; interrupt pending bits. Bank b holds pins<br>32*b to 32*b+31; bit i of a bank&#x27;s register belongs to pin 32*b+i. A pin&#x27;s bit reads 0<br>when that pin&#x27;s read filter is enabled and the read&#x27;s protection attribute differs<br>from the pin&#x27;s required value.</p>
+<p><strong>Register Arrays:</strong></p>
+<ul>
+<li><strong>PENDING[3]</strong>: 3 registers, base 0x0, stride 0x4</li>
+<li><strong>ACTIVE[3]</strong>: 3 registers, base 0x10, stride 0x4</li>
+</ul>
+<p><strong>Register List:</strong></p>
+<table>
+<tr><th>Address</th><th>Name</th><th>Access</th><th>Description</th></tr>
+<tr><td>0x0 - 0x8</td><td><a href="#PENDING_3_">PENDING[3]</a></td><td>R</td><td>Bank Interrupt Pending Register.</td></tr>
+<tr><td>0x10 - 0x18</td><td><a href="#ACTIVE_3_">ACTIVE[3]</a></td><td>R</td><td>Bank Interrupt Active Register.</td></tr>
+</table>
+<p><strong>Register Details:</strong></p>
+<h3 id="PENDING_3_">PENDING[3]</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:0</td><td>pending</td><td>R</td><td>0x0</td><td>Bit i is INTERRUPT_STATUS.pending of pin 32*b+i, where b is this register&#x27;s<br>index. Bits with no pin read 0. Writes leave it unchanged.</td></tr>
+</table>
+<h3 id="ACTIVE_3_">ACTIVE[3]</h3>
+<table>
+<tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
+<tr><td>31:0</td><td>active</td><td>R</td><td>0x0</td><td>Bit i is INTERRUPT_STATUS.pending AND DATA_CTRL.interrupt_pending_enable of pin<br>32*b+i, where b is this register&#x27;s index. The bank&#x27;s interrupt is raised while<br>any bit is set. Bits with no pin read 0. Writes leave it unchanged.</td></tr>
+</table>
+</div>

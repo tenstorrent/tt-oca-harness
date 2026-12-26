@@ -13,9 +13,10 @@
       <ipxact:addressBlock>
         <ipxact:name>gpio_intf_wrap</ipxact:name>
         <ipxact:displayName>GPIO Interface Wrapper Address Map</ipxact:displayName>
-        <ipxact:description>Wrapper address map instantiating one GPIO interface register block per pad.</ipxact:description>
+        <ipxact:description>Wrapper address map instantiating one GPIO interface register block per pad and the
+per-bank interrupt summary of those pads.</ipxact:description>
         <ipxact:baseAddress>'h0</ipxact:baseAddress>
-        <ipxact:range>'h430</ipxact:range>
+        <ipxact:range>'h81c</ipxact:range>
         <ipxact:width>32</ipxact:width>
         <ipxact:registerFile>
           <ipxact:name>gpio_intf</ipxact:name>
@@ -81,7 +82,9 @@ outranks interface_enable. Use lsio_disable to gate both.</ipxact:description>
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>interrupt_enable</ipxact:name>
-              <ipxact:description>Interrupt Enable.</ipxact:description>
+              <ipxact:description>Interrupt Arm. While set, the condition selected by interrupt_type sets
+INTERRUPT_STATUS.pending and drives the pin's raw interrupt output. While clear,
+the pin's condition sets nothing and the raw interrupt output is low.</ipxact:description>
               <ipxact:bitOffset>18</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -113,6 +116,21 @@ outranks interface_enable. Use lsio_disable to gate both.</ipxact:description>
                 </ipxact:reset>
               </ipxact:resets>
               <ipxact:bitWidth>2</ipxact:bitWidth>
+              <ipxact:access>read-write</ipxact:access>
+            </ipxact:field>
+            <ipxact:field>
+              <ipxact:name>interrupt_pending_enable</ipxact:name>
+              <ipxact:description>Interrupt Pending Enable. While set, a set INTERRUPT_STATUS.pending raises this
+pin's bank interrupt and its bit in the interrupt summary's ACTIVE register.
+It masks only those outputs: INTERRUPT_STATUS.pending is set while this bit is
+clear as well.</ipxact:description>
+              <ipxact:bitOffset>22</ipxact:bitOffset>
+              <ipxact:resets>
+                <ipxact:reset>
+                  <ipxact:value>'h0</ipxact:value>
+                </ipxact:reset>
+              </ipxact:resets>
+              <ipxact:bitWidth>1</ipxact:bitWidth>
               <ipxact:access>read-write</ipxact:access>
             </ipxact:field>
             <ipxact:field>
@@ -248,6 +266,98 @@ the filter may not update before your next transaction, causing unexpected behav
               </ipxact:resets>
               <ipxact:bitWidth>3</ipxact:bitWidth>
               <ipxact:access>read-write</ipxact:access>
+            </ipxact:field>
+          </ipxact:register>
+          <ipxact:register>
+            <ipxact:name>INTERRUPT_STATUS</ipxact:name>
+            <ipxact:description>Interrupt Status Register. Holds this pin's sticky interrupt pending bit and its test trigger.</ipxact:description>
+            <ipxact:addressOffset>'hc</ipxact:addressOffset>
+            <ipxact:size>32</ipxact:size>
+            <ipxact:field>
+              <ipxact:name>pending</ipxact:name>
+              <ipxact:description>Interrupt Pending. Set while DATA_CTRL.interrupt_enable is set and the condition
+selected by DATA_CTRL.interrupt_type holds, or by a write of 1 to test, whatever
+the value of DATA_CTRL.interrupt_pending_enable. Software writes 1 to clear. A
+write of 0, or a write whose byte strobes do not select this field, leaves it
+unchanged; a condition or test in the same cycle as a clearing write wins. A level
+condition sets it again in every cycle while the condition holds and the pin is
+armed.</ipxact:description>
+              <ipxact:bitOffset>0</ipxact:bitOffset>
+              <ipxact:resets>
+                <ipxact:reset>
+                  <ipxact:value>'h0</ipxact:value>
+                </ipxact:reset>
+              </ipxact:resets>
+              <ipxact:bitWidth>1</ipxact:bitWidth>
+              <ipxact:volatile>true</ipxact:volatile>
+              <ipxact:access>read-write</ipxact:access>
+              <ipxact:modifiedWriteValue>oneToClear</ipxact:modifiedWriteValue>
+            </ipxact:field>
+            <ipxact:field>
+              <ipxact:name>test</ipxact:name>
+              <ipxact:description>Interrupt Test. Writing 1 sets pending, as an armed condition does. Reads 0.</ipxact:description>
+              <ipxact:bitOffset>1</ipxact:bitOffset>
+              <ipxact:resets>
+                <ipxact:reset>
+                  <ipxact:value>'h0</ipxact:value>
+                </ipxact:reset>
+              </ipxact:resets>
+              <ipxact:bitWidth>1</ipxact:bitWidth>
+              <ipxact:volatile>true</ipxact:volatile>
+              <ipxact:access>write-only</ipxact:access>
+            </ipxact:field>
+          </ipxact:register>
+        </ipxact:registerFile>
+        <ipxact:registerFile>
+          <ipxact:name>gpio_intr_summary</ipxact:name>
+          <ipxact:displayName>GPIO Interrupt Summary Address Map</ipxact:displayName>
+          <ipxact:description>Read-only per-bank view of the GPIO pins' interrupt pending bits. Bank b holds pins
+32*b to 32*b+31; bit i of a bank's register belongs to pin 32*b+i. A pin's bit reads 0
+when that pin's read filter is enabled and the read's protection attribute differs
+from the pin's required value.</ipxact:description>
+          <ipxact:addressOffset>'h800</ipxact:addressOffset>
+          <ipxact:range>'h1c</ipxact:range>
+          <ipxact:register>
+            <ipxact:name>PENDING</ipxact:name>
+            <ipxact:description>Bank Interrupt Pending Register.</ipxact:description>
+            <ipxact:dim>3</ipxact:dim>
+            <ipxact:addressOffset>'h0</ipxact:addressOffset>
+            <ipxact:size>32</ipxact:size>
+            <ipxact:field>
+              <ipxact:name>pending</ipxact:name>
+              <ipxact:description>Bit i is INTERRUPT_STATUS.pending of pin 32*b+i, where b is this register's
+index. Bits with no pin read 0. Writes leave it unchanged.</ipxact:description>
+              <ipxact:bitOffset>0</ipxact:bitOffset>
+              <ipxact:resets>
+                <ipxact:reset>
+                  <ipxact:value>'h0</ipxact:value>
+                </ipxact:reset>
+              </ipxact:resets>
+              <ipxact:bitWidth>32</ipxact:bitWidth>
+              <ipxact:volatile>true</ipxact:volatile>
+              <ipxact:access>read-only</ipxact:access>
+            </ipxact:field>
+          </ipxact:register>
+          <ipxact:register>
+            <ipxact:name>ACTIVE</ipxact:name>
+            <ipxact:description>Bank Interrupt Active Register.</ipxact:description>
+            <ipxact:dim>3</ipxact:dim>
+            <ipxact:addressOffset>'h10</ipxact:addressOffset>
+            <ipxact:size>32</ipxact:size>
+            <ipxact:field>
+              <ipxact:name>active</ipxact:name>
+              <ipxact:description>Bit i is INTERRUPT_STATUS.pending AND DATA_CTRL.interrupt_pending_enable of pin
+32*b+i, where b is this register's index. The bank's interrupt is raised while
+any bit is set. Bits with no pin read 0. Writes leave it unchanged.</ipxact:description>
+              <ipxact:bitOffset>0</ipxact:bitOffset>
+              <ipxact:resets>
+                <ipxact:reset>
+                  <ipxact:value>'h0</ipxact:value>
+                </ipxact:reset>
+              </ipxact:resets>
+              <ipxact:bitWidth>32</ipxact:bitWidth>
+              <ipxact:volatile>true</ipxact:volatile>
+              <ipxact:access>read-only</ipxact:access>
             </ipxact:field>
           </ipxact:register>
         </ipxact:registerFile>

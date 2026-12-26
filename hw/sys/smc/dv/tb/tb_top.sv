@@ -647,6 +647,7 @@ module smc_uvm_top
     // Direct smc_wrapper boundary ports (top-level outputs).
     logic sync_irq;
     logic [smc_pkg::NumGpioWraps-1:0]     gpio_interrupt;
+    logic [smc_pkg::NumGpioBanks-1:0]     gpio_bank_interrupt;
     logic [smc_config_pkg::NumUart-1:0]   uart_interrupt;
     logic [smc_config_pkg::NumI2c-1:0]    i2c_interrupt;
     logic [smc_config_pkg::NumI3c-1:0]    i3c_interrupt;
@@ -1583,6 +1584,7 @@ module smc_uvm_top
         .smc_cpu_jtag_part_number_i (16'h0CA0),
         .smc_cpu_jtag_version_i     (4'h1),
         .gpio_interrupt_o           (gpio_interrupt),
+        .gpio_bank_interrupt_o      (gpio_bank_interrupt),
         .uart_interrupt_o           (uart_interrupt),
         .i2c_interrupt_o            (i2c_interrupt),
         .i3c_interrupt_o            (i3c_interrupt),
@@ -1747,6 +1749,7 @@ module smc_uvm_top
 
     assign tb_sync_irq        = sync_irq;
     assign tb_gpio_irq_any    = |gpio_interrupt;
+    assign tb_gpio_bank_interrupt = gpio_bank_interrupt;
     assign tb_axi_hang_irq      = u_dut.u_smc.u_smc_base.axi_hang_irq_o;
     assign tb_axi_hang_irq_sys  = u_dut.u_smc.u_smc_base.hang_irq_sys_axi;
     assign tb_axi_hang_irq_sep  = u_dut.u_smc.u_smc_base.hang_irq_sep_axi;
@@ -1949,6 +1952,8 @@ module smc_uvm_top
     assign tb_mailbox_interrupts    = u_dut.u_smc.u_smc_base.mailbox_interrupts;
     assign tb_ext_mailbox_interrupts = u_dut.u_smc.smc_ext_mailbox_interrupts_o;
     assign tb_gpio_interrupt        = u_dut.u_smc.u_smc_peripherals.gpio_interrupt;
+    assign tb_gpio_interrupt_pending =
+        u_dut.u_smc.u_smc_peripherals.u_smc_padring.gpio_intr_summary_pin_interrupt_pending;
     assign tb_ndmreset_request_sync =
         u_dut.u_smc.u_smc_peripherals.ndmreset_request_smc_clk;
     assign tb_uart_irq_raw      = u_dut.u_smc.u_smc_peripherals.uart_irq_periph_clk;
@@ -6755,6 +6760,7 @@ module smc_dual_inst
         .smc_cpu_jtag_version_i     (4'h1),
         .gated_clk_periph_i3c_o     (),
         .gpio_interrupt_o           (),
+        .gpio_bank_interrupt_o      (),
         .uart_interrupt_o           (),
         .i2c_interrupt_o            (),
         .i3c_interrupt_o            (),

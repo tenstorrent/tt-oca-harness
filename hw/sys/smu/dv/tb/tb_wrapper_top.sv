@@ -551,6 +551,7 @@ module smu_wrapper_uvm_top
   sep_pkg::sep_ras_t sep_ras_w;
   logic secure_tm_w;
   logic [smc_pkg::NumGpioWraps-1:0]   gpio_interrupt_w;
+  logic [smc_pkg::NumGpioBanks-1:0]   gpio_bank_interrupt_w;
   logic [smc_config_pkg::NumUart-1:0] uart_interrupt_w;
   logic [smc_config_pkg::NumI2c-1:0]  i2c_interrupt_w;
   logic [smc_config_pkg::NumI3c-1:0]  i3c_interrupt_w;
@@ -569,6 +570,7 @@ module smu_wrapper_uvm_top
   assign tb_smc_wdt_first_timeout  = smc_ras_w.wdt_first_timeout;
   assign tb_smc_wdt_second_timeout = smc_ras_w.wdt_second_timeout;
   assign tb_gpio_interrupt         = gpio_interrupt_w;
+  assign tb_gpio_bank_interrupt    = gpio_bank_interrupt_w;
   assign tb_uart_interrupt         = uart_interrupt_w;
   assign tb_i2c_interrupt          = i2c_interrupt_w;
   assign tb_i3c_interrupt          = i3c_interrupt_w;
@@ -1994,6 +1996,7 @@ module smu_wrapper_uvm_top
 
     .ext_debug_bus_i ('0),
     .gpio_interrupt_o (gpio_interrupt_w),
+    .gpio_bank_interrupt_o (gpio_bank_interrupt_w),
     .uart_interrupt_o (uart_interrupt_w),
     .i2c_interrupt_o (i2c_interrupt_w),
     .i3c_interrupt_o (i3c_interrupt_w),

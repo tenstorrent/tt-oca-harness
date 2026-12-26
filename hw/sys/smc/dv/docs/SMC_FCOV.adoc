@@ -1522,7 +1522,7 @@ firmware tier); the SECDED correction and report (carried by `smc_ecc_codeword_s
 *Description*: GPIO pad direction, interrupt type and enable, and pad level.
 
 *Tool*: Verilator and VCS. *Class*: planned (owner `smc_gpio_pad_config_rand_test`, the test that
-draws these cells; no sampler exists). Owner's draw: "the seed draws 8 configurations on 8 distinct
+draws these cells, and `smc_gpio_irq_pending_test` for `cp_irq_pending`; no sampler exists). Owner's draw: "the seed draws 8 configurations on 8 distinct
 GPIO interface instances, each a pad and a pad level sequence of 4 to 8 levels, in a drawn order;
 the six instances with RX enabled draw their `enable_rx_tx` code (10 or 11) and have their
 `interrupt_type` and `interrupt_enable` fixed by slot: the four types with `interrupt_enable` set,
@@ -1540,6 +1540,7 @@ on the bench drive for code 10 and on the instance's own `core2pad` for code 11.
 |`cp_dir` |`enable_rx_tx` (00, 01, 10, 11: 4); 4 cells; exactly the drawn bit of `tb_core2pad_en_o` rises for the TX codes and none for the others (`gpio_intf.rdl`, `enable_rx_tx`) |`core2pad_en_o`, `tb_core2pad_en_o`, `tb_gpio_core2pad_en_any` |`smc_gpio_pad_config_rand_test` |planned
 |`cp_rx_level` |`enable_rx_tx` (10, 11: 2) x pad level (low, high: 2); 4 cells (`gpio_intf.rdl`, `enable_rx_tx`) |`pad2core_i`, `tb_gpio_ext_drive_en`, `tb_gpio_ext_drive_value`; `DATA_CTRL.core2pad` as the owner writes it for code 11 |`smc_gpio_pad_config_rand_test` |planned
 |`cp_irq` |`interrupt_type` (active-high level, active-low level, rising edge, falling edge: 4) x `interrupt_enable` (0, 1: 2) x pad level (low, high: 2), under an RX-enabled code; 16 cells; the interrupt as the type states with the enable set and none with it clear (`gpio_intf.rdl`, `interrupt_type`, `interrupt_enable`; `gpio` `architecture.adoc`, Interrupts, the registered condition gated by `DATA_CTRL.interrupt_enable` at `interrupt_o`, the one-clock edge pulse caught by the owner's per-rise sampler and graded per window; the owner's `CHK-PADCFG-LEVEL` and `CHK-PADCFG-EDGE`) |`gpio_interrupt_o`, `tb_gpio_irq_any`; `pad2core_i` |`smc_gpio_pad_config_rand_test` |planned
+|`cp_irq_pending` |`interrupt_enable` (0, 1: 2) x `interrupt_pending_enable` (0, 1: 2) x `INTERRUPT_STATUS.pending` (0, 1: 2), under an edge type with the pad rising; 8 cells; `pending` set only with the enable set, the bank level and its PLIC line high only with `pending` and the mask both set (`gpio_intf.rdl`, `interrupt_enable`, `interrupt_pending_enable`, `pending`; the owner's `CHK-GPIO-PEND-LATCH-UNMASKED`, `CHK-GPIO-PEND-MASK-RAISES` and `CHK-GPIO-PEND-DISARMED`) |`tb_gpio_interrupt_pending`, `tb_gpio_bank_interrupt`, `tb_peripheral_interrupts` |`smc_gpio_irq_pending_test` |planned
 |===
 
 *Ignore bins*: a pad level under the codes 00 and 01 (the owner drives the level sequence for the

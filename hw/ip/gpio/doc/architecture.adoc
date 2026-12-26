@@ -139,31 +139,56 @@ endif::backend-html5[]
 === Interrupts
 
 The input passes through a three-stage synchronizer before interrupt
-detection. The selected condition is registered on `clk_i` and gated by
-`DATA_CTRL.interrupt_enable` at `interrupt_o`.
+detection. The condition that `DATA_CTRL.interrupt_type` selects is
+registered on `clk_i`. `DATA_CTRL.interrupt_enable` arms the pin: while it is
+set, the registered condition drives `interrupt_o` and sets
+`INTERRUPT_STATUS.pending`; while it is clear, neither responds. Detection
+uses the synchronized input, independently of whether register readback is
+selected.
 
 [cols="1,2,3",options="header"]
 .GPIO interrupt modes
 |===
-|`interrupt_type` |Condition |Output while enabled
+|`interrupt_type` |Condition |`interrupt_o` while armed
 |`00` |Input high |Level follows the registered condition.
 |`01` |Input low |Level follows the registered condition.
 |`10` |Rising edge |One clock-cycle pulse per detected edge.
 |`11` |Falling edge |One clock-cycle pulse per detected edge.
 |===
 
-There is no sticky interrupt status or acknowledge register in this block.
-A level condition must cease, or the interrupt must be disabled, to remove
-the request. Edge pulses are not stretched; the receiving interrupt
-controller must capture them. Detection uses the synchronized input,
-independently of whether register readback is selected.
+`INTERRUPT_STATUS.pending` holds the event until software writes 1 to it;
+a write of 0 leaves it unchanged. A condition in the same cycle as the
+clearing write wins, so an edge that arrives while the handler clears the bit
+is kept, and a level condition sets the bit again in every cycle it holds.
+Writing 1 to `INTERRUPT_STATUS.test` sets `pending` without a pad condition;
+`test` reads 0. `pending` is set whatever `DATA_CTRL.interrupt_pending_enable`
+holds: that bit, the pin's mask, gates only the pin's contribution to its
+bank interrupt and to the summary's `ACTIVE` word. `interrupt_o` stays the
+unlatched condition, and `interrupt_pending_o` and
+`interrupt_pending_enable_o` carry `pending` and the mask to the summary.
+
+The interrupt summary, `gpio_intr_summary`, answers at offset `0x800` of the
+GPIO window and groups the pins in banks of 32: bank 0 is pins 0 to 31,
+bank 1 pins 32 to 63, and bank 2 pins 64 to 66. `PENDING[b]` reads the
+`pending` bits of bank b, and `ACTIVE[b]` those bits ANDed with each pin's
+mask; bit i belongs to pin 32·b + i, and bits with no pin read 0. Each
+summary bit honours its pin's read filter: it reads 0 when the pin's
+`ACCESS_FILTER.read_filter_enable` is set and the read's `ARPROT` differs
+from the pin's `arprot_requirement`. `bank_interrupt_o[b]` is the OR of
+`ACTIVE[b]`, registered on `clk_i`; it stays high until software clears or
+masks every active pin of the bank, and the read filters do not affect it.
+
+To change a pin's `interrupt_type`, clear `interrupt_enable`, write the new
+type, set `interrupt_enable`, write 1 to `INTERRUPT_STATUS.pending` to discard
+any event the change produced, and then set `interrupt_pending_enable`.
 
 The detector is not gated by `pad2core_en_o`. While the pad receiver is
 disabled, it sees what the pad macro returns with its input buffer off, which
 is the adopter's pad behaviour; the reference pad model returns 0. Firmware
-must keep `DATA_CTRL.interrupt_enable` clear while the pin's receiver is
-disabled, whichever owner disables it: register control, an LSIO function
-such as a UART transmit or RTS pin, or an output-by-default reset direction.
+must keep the pin disarmed (`DATA_CTRL.interrupt_enable` clear) while the
+pin's receiver is disabled, whichever owner disables it: register control, an
+LSIO function such as a UART transmit or RTS pin, or an output-by-default
+reset direction.
 
 ifdef::backend-html5[]
 ++++

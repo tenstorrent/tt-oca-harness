@@ -216,6 +216,17 @@ as the GPIO table shows, or from another stable source.
 
 The adopter may choose to instantiate additional pads (with or without
 supporting instances of the OCAH `gpio` module) to support custom features.
+Besides `interrupt_o`, each `gpio` instance drives `interrupt_pending_o`, the
+pin's held `INTERRUPT_STATUS.pending`; `interrupt_pending_enable_o`, its
+`DATA_CTRL.interrupt_pending_enable` mask; and `access_filter_read_enable_o`
+and `access_filter_arprot_requirement_o[2:0]`, its read filter. An adopter
+instance does not reach the SMC's GPIO interrupt summary or
+`gpio_bank_interrupt_o` (see <<smc-interrupt-integration>>), so these outputs
+may be left unconnected. An interrupt consumer that needs the event held until
+software acknowledges it takes `interrupt_pending_o` AND
+`interrupt_pending_enable_o` rather than `interrupt_o`. The instance's
+interface register map is 16 bytes, with `INTERRUPT_STATUS` at offset `0xC`,
+so no other register may be placed at that offset.
 
 Configuration straps are independent of the GPIO table, and how they are
 sourced and captured is up to the adopter. Whatever the mechanism, the
@@ -732,6 +743,7 @@ or the isolation sequence latch is set, to bypass repair for rapid reset
 sequences. Normal cold
 reset sequences always execute repair unless isolation is already asserted.
 
+[[smc-interrupt-integration]]
 == Interrupt Integration
 
 The SMC aggregates interrupts from multiple sources into `cpu_interrupts_o`, which feeds
@@ -757,8 +769,10 @@ Do not connect an external interrupt controller to `sync_irq_o`.
 External interrupt sources visible to the adopter are `smc_ext_interrupts_i` (SMC
 external interrupt input vector, width `NUM_INT_TO_SMC`),
 `smc_ext_mailbox_interrupts_o` (outbound mailbox notifications, width
-`NumMailboxes`), `gpio_interrupt_o` (GPIO edge/level events, width
-`NumGpioWraps`), `uart_interrupt_o` (UART TX/RX events, width `NumUart`),
+`NumMailboxes`), `gpio_interrupt_o` (GPIO edge/level events, raw and not
+held, width `NumGpioWraps`), `gpio_bank_interrupt_o` (one held level per 32-pin
+GPIO bank, high while a pin of the bank is pending with its mask set until
+software acknowledges it, width `NumGpioBanks`), `uart_interrupt_o` (UART TX/RX events, width `NumUart`),
 `i2c_interrupt_o` (one per I2C instance, width `NumI2c`) and `i3c_interrupt_o`
 (one per I3C instance, width `NumI3c`).
 Drive `smc_ext_interrupts_i` as an active-high level or as a pulse that stays
@@ -766,6 +780,11 @@ high long enough to be sampled on `clk_smc`. The pin is three-flop
 synchronized; a short asynchronous pulse can be lost. There is no
 edge-triggered mode. For the full PLIC source map see the SMC Technical
 Reference Manual.
+
+`gpio_interrupt_o` and `gpio_bank_interrupt_o` are registered on the SMC core
+clock; synchronize them at a consumer in another clock domain. An edge-type
+pin's `gpio_interrupt_o` bit is a one-cycle pulse, so a consumer that needs the
+event should take `gpio_bank_interrupt_o`, which holds it.
 
 `uart_interrupt_o`, `i2c_interrupt_o` and `i3c_interrupt_o` are on the
 peripheral clock. Each bit is combinational from the instance's interrupt

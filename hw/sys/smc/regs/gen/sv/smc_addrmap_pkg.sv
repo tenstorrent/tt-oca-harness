@@ -30,15 +30,18 @@ localparam longint unsigned SMC_TOP_SMC_RESET_UNIT_BASE_ADDR = 64'hC0002000;
 localparam longint unsigned SMC_TOP_SMC_RESET_UNIT_SIZE = 64'hD0;
 
 localparam longint unsigned SMC_TOP_GPIO_INTF_WRAP_BASE_ADDR = 64'hC0003000;
-localparam longint unsigned SMC_TOP_GPIO_INTF_WRAP_SIZE = 64'h430;
+localparam longint unsigned SMC_TOP_GPIO_INTF_WRAP_SIZE = 64'h81C;
 
 function automatic longint unsigned SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_BASE_ADDR(input int unsigned gpio_intf_idx);
     return 64'hC0003000 + (gpio_intf_idx * 64'h10);
 endfunction
 localparam longint unsigned SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_NUM = 64'h43;
-localparam longint unsigned SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_SIZE = 64'hC;
+localparam longint unsigned SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_SIZE = 64'h10;
 localparam longint unsigned SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_STRIDE = 64'h10;
 localparam longint unsigned SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_TOTAL_SIZE = 64'h430;
+
+localparam longint unsigned SMC_TOP_GPIO_INTF_WRAP_GPIO_INTR_SUMMARY_BASE_ADDR = 64'hC0003800;
+localparam longint unsigned SMC_TOP_GPIO_INTF_WRAP_GPIO_INTR_SUMMARY_SIZE = 64'h1C;
 
 localparam longint unsigned SMC_TOP_SMC_AVSBUS_CONTROLLER_BASE_ADDR = 64'hC0004000;
 localparam longint unsigned SMC_TOP_SMC_AVSBUS_CONTROLLER_SIZE = 64'h5C;
@@ -672,6 +675,18 @@ function automatic longint unsigned SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_ACCESS_FILT
     return 64'hC0003008 + (gpio_intf_idx * 64'h10);
 endfunction
 localparam longint unsigned SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_ACCESS_FILTER_NUM = 64'h43;
+function automatic longint unsigned SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_INTERRUPT_STATUS_BASE_ADDR(input int unsigned gpio_intf_idx);
+    return 64'hC000300C + (gpio_intf_idx * 64'h10);
+endfunction
+localparam longint unsigned SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_INTERRUPT_STATUS_NUM = 64'h43;
+function automatic longint unsigned SMC_TOP_GPIO_INTF_WRAP_GPIO_INTR_SUMMARY_PENDING_BASE_ADDR(input int unsigned PENDING_idx);
+    return 64'hC0003800 + (PENDING_idx * 64'h4);
+endfunction
+localparam longint unsigned SMC_TOP_GPIO_INTF_WRAP_GPIO_INTR_SUMMARY_PENDING_NUM = 64'h3;
+function automatic longint unsigned SMC_TOP_GPIO_INTF_WRAP_GPIO_INTR_SUMMARY_ACTIVE_BASE_ADDR(input int unsigned ACTIVE_idx);
+    return 64'hC0003810 + (ACTIVE_idx * 64'h4);
+endfunction
+localparam longint unsigned SMC_TOP_GPIO_INTF_WRAP_GPIO_INTR_SUMMARY_ACTIVE_NUM = 64'h3;
 localparam longint unsigned SMC_TOP_SMC_AVSBUS_CONTROLLER_AVS_CMD_BASE_ADDR = 64'hC0004000;
 localparam longint unsigned SMC_TOP_SMC_AVSBUS_CONTROLLER_AVS_READBACK_BASE_ADDR = 64'hC0004004;
 localparam longint unsigned SMC_TOP_SMC_AVSBUS_CONTROLLER_AVS_DEBUG_READBACK_BASE_ADDR = 64'hC0004008;

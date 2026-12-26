@@ -332,6 +332,12 @@ module smc_peripherals #(
   output logic [smc_pkg::NumGpioWraps-1:0]  gpio_interrupt_o,    // Per-GPIO interrupt from
                                                                  // the padring, on the SMC
                                                                  // clock.
+  output logic [smc_pkg::NumGpioBanks-1:0]  gpio_bank_interrupt_o,  // Per-bank GPIO
+                                                                    // interrupt from the
+                                                                    // padring, a level held
+                                                                    // while a pin of the bank
+                                                                    // is pending and enabled,
+                                                                    // on the SMC clock.
   output logic [smc_config_pkg::NumUart-1:0] uart_interrupt_o,   // Per-UART interrupt on
                                                                  // the peripheral clock,
                                                                  // without the error and
@@ -551,6 +557,7 @@ module smc_peripherals #(
   logic                                locked_field_access_interrupt;
   logic [smc_config_pkg::NumUart-1:0]  uart_irq_combined_smc_clk;
   logic [smc_pkg::NumGpioWraps-1:0]    gpio_interrupt;
+  logic [smc_pkg::NumGpioBanks-1:0]    gpio_bank_interrupt;
 
   // SEP WDT reset synchronized to SMCCLK (for interrupt use only; raw signal still feeds reset_unit)
   logic rst_ext_wdt_smc_clk;
@@ -1036,7 +1043,8 @@ module smc_peripherals #(
     .pad2core_en_o              (pad2core_en_o),
 
     // GPIO Interrupts
-    .gpio_interrupt_o           (gpio_interrupt)
+    .gpio_interrupt_o           (gpio_interrupt),
+    .gpio_bank_interrupt_o      (gpio_bank_interrupt)
   );
 
   ///////////////////////
@@ -1694,8 +1702,6 @@ module smc_peripherals #(
     .q_o   (rst_ext_wdt_smc_clk)
   );
 
-  localparam int unsigned GpioIrqSplit = 32;
-
   always_comb begin
     peripheral_interrupts_o          = '0;
     peripheral_interrupts_o[7:0]     = sep_mailbox_interrupts_i;
@@ -1707,13 +1713,14 @@ module smc_peripherals #(
     peripheral_interrupts_o[25:23]   = i2c_irqs_smc_clk;
     peripheral_interrupts_o[26]      = rst_ext_wdt_smc_clk; // synchronized active-high WDT reset assertion
     peripheral_interrupts_o[27]      = locked_field_access_interrupt;
-    peripheral_interrupts_o[28]      = |gpio_interrupt[GpioIrqSplit-1:0];                    // OR-reduced across GPIO wraps 0-31; SW reads GPIO status regs to identify source
-    peripheral_interrupts_o[29]      = |gpio_interrupt[smc_pkg::NumGpioWraps-1:GpioIrqSplit]; // OR-reduced across GPIO wraps 32 and up; SW reads GPIO status regs to identify source
+    peripheral_interrupts_o[28]      = gpio_bank_interrupt[0]; // GPIO bank 0; SW reads GPIO_INTR_SUMMARY.ACTIVE[0]
+    peripheral_interrupts_o[29]      = |gpio_bank_interrupt[smc_pkg::NumGpioBanks-1:1]; // GPIO banks 1-2; SW reads ACTIVE[1], ACTIVE[2]
     peripheral_interrupts_o[30]      = axi_hang_irq_i; // OR of the three smc_base AXI hang detectors; SW reads HANG_DET_*_CTRL to identify the master
   end
 
   // async assignment to top level ports
   assign gpio_interrupt_o = gpio_interrupt;
+  assign gpio_bank_interrupt_o = gpio_bank_interrupt;
   assign uart_interrupt_o = uart_irq_periph_clk;
   assign i2c_interrupt_o  = i2c_irqs_periph_clk;
   assign i3c_interrupt_o  = i3c_irqs_periph_clk;

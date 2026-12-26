@@ -40,8 +40,8 @@
 #   - I/O delays are added below for real `smu` top-level ports with no
 #     matching constraint elsewhere: `smc_global_base_o*`,
 #     `sep_global_base_o*`, `sep_region_size_o*`, `gpio_interrupt_o*`,
-#     `uart_interrupt_o*`, `i2c_interrupt_o*`, `i3c_interrupt_o*`,
-#     `i3c_dat_mem_sink_o*`, `i3c_dct_mem_sink_o*`,
+#     `gpio_bank_interrupt_o*`, `uart_interrupt_o*`, `i2c_interrupt_o*`,
+#     `i3c_interrupt_o*`, `i3c_dat_mem_sink_o*`, `i3c_dct_mem_sink_o*`,
 #     `jtag_ic_reset_ext_o*`, `sep_ext_interrupts_i`, `abr_mem_req_o*` /
 #     `abr_mem_rsp_i*`, and the `ext_trng_*` interface.
 #   - SPI takes no protocol timing here. The SPI sections of SMC's GPIO file

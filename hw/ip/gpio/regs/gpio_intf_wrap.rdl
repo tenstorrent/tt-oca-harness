@@ -5,18 +5,21 @@
 `define GPIO_INTF_WRAP_RDL
 
 `include "gpio_intf.rdl"
+`include "gpio_intr_summary.rdl"
 
 addrmap gpio_intf_wrap #(
     longint unsigned NUM_GPIOS = 67
 ) {
     name = "GPIO Interface Wrapper Address Map";
-    desc = "Wrapper address map instantiating one GPIO interface register block per pad.";
+    desc = "Wrapper address map instantiating one GPIO interface register block per pad and the
+            per-bank interrupt summary of those pads.";
 
     /////////////////
     // Address Map //
     /////////////////
 
     gpio_intf    gpio_intf[NUM_GPIOS]    @0x0 += 0x10;
+    gpio_intr_summary #(.NUM_BANKS((NUM_GPIOS + 31) / 32)) gpio_intr_summary @0x800;
 };
 
 `endif
