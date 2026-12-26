@@ -98,8 +98,8 @@ S10 BITE: the SEP watchdog bite with ext_in and a CPU egress load outstanding; t
     must precede the watchdog reset (``rst_wdt_n`` low, ``doc/trm/src/reset.adoc:44``; the SEP
     ``wdt_rst_ni`` that resets the CPU and holds the bite request until it asserts,
     ``hw/sys/sep/doc/port_table.adoc:25-26``) and its R handshake follow it; the same
-    conditional bring-up after the bite; the status readback, the watchdog registers and the
-    egress accesses after the bite are bounded observation windows.
+    conditional bring-up after the bite; the watchdog registers, the egress accesses and whether
+    the status readback completes are bounded observation windows after the bite.
     The bite comes with two bus faults latched, each by a cause that
     ``hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc`` states. The Secure DMA reads the
     reserved SEP-local 0x10050000, which answers DECERR
