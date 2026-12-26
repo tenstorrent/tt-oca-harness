@@ -15,7 +15,9 @@ Then every seed walks the deciding-entry cells: each entry 2 to 15 with `allow_n
 equal to the probe's) and `allow_burst` at both values admits one probe and blocks the same probe
 on the other channel, in tables of 5 or 6 entries whose entry 15 holds the opposite permission
 bits over the whole span, so a walked entry 2 to 14 that failed to match would answer the other
-way on both channels.
+way on both channels. Entry 15 admits a read and a write at each of those values, because its block
+looks like no match. Every entry also decides a multi-beat read and a multi-beat write through its
+`allow_burst` 1: with that term failing, the answer would be the other one.
 The golden of every probe comes from the drawn table alone: the entries whose match terms all
 hold, the lowest-numbered one and its permission bit for the channel, or the block when none
 matches. Every probe word lives in the SPM span at its base plus 0x4_0000. A probe whose answer
@@ -367,6 +369,18 @@ WALK_RULE_CELLS = frozenset(
 )
 # (write, AxLEN, AxPROT[1]) of an admitted probe
 WALK_PROBE_CELLS = frozenset((w, n, ns) for w in (0, 1) for n in _AXLENS for ns in (0, 1))
+# (write, allow_ns, src_id equal rather than 0, allow_burst) of a probe entry 15 admits
+WALK_LAST_CELLS = frozenset(
+    (w, ns, src, burst) for w in (0, 1) for ns in (0, 1) for src, burst in _SRC_BURST
+)
+# (deciding entry, write) of a multi-beat probe whose answer turns on the entry's `allow_burst` 1
+WALK_BURST_CELLS = frozenset((idx, w) for idx in (*_WALK_IDX, _LAST) for w in (0, 1))
+WALK_CELLS = {
+    "rule": WALK_RULE_CELLS,
+    "probe": WALK_PROBE_CELLS,
+    "last": WALK_LAST_CELLS,
+    "burst": WALK_BURST_CELLS,
+}
 
 
 def _walk_tables(rng: random.Random, ns: int) -> list[list[tuple[int, int, int]]]:
@@ -449,16 +463,47 @@ def _walk_set(
     return {"table": table, "probes": probes}
 
 
+def turns_on_burst(table: list[dict], p: dict) -> bool:
+    """Whether multi-beat probe `p` would be answered the other way if the `allow_burst` 1 of its
+    target did not hold."""
+    return p["axlen"] > 0 and _admits(table, p, add={p["target"]: "burst"}) != p["gold"]["allowed"]
+
+
+def walk_cells(walks: list[dict]) -> dict[str, set[tuple[int, ...]]]:
+    """The cells of `WALK_CELLS` the probes of the walk reach."""
+    cells: dict[str, set[tuple[int, ...]]] = {name: set() for name in WALK_CELLS}
+    for s in walks:
+        for p in s["probes"]:
+            rule = rule_cell(s["table"], p)
+            cells["rule"].add(rule)
+            if p["gold"]["allowed"]:
+                cells["probe"].add((p["write"], p["axlen"], p["ns"]))
+                if p["target"] == _LAST:
+                    cells["last"].add((p["write"], *rule[1:4]))
+            if turns_on_burst(s["table"], p):
+                cells["burst"].add((p["target"], p["write"]))
+    return cells
+
+
 def draw_walk(rng: random.Random) -> list[dict]:
+    """The walk, redrawn until it reaches every cell of `WALK_CELLS`."""
+    for _ in range(_SET_TRIES):
+        walks = _walk(rng)
+        if walk_cells(walks) == WALK_CELLS:
+            return walks
+    raise AssertionError(f"no walk reached every cell in {_SET_TRIES} tries")
+
+
+def _walk(rng: random.Random) -> list[dict]:
     """The walk tables of both `allow_ns` values in a drawn order."""
     sets = []
     for ns in (0, 1):
         tables = _walk_tables(rng, ns)
-        # Entry 15 takes its own four cells first; the other tables let it match bursts.
-        lasts = list(_SRC_BURST)
+        # Entry 15 takes its own four cells first, each with the walked entries admitting reads in
+        # one table and writes in another; the other tables let it match bursts.
+        lasts = [last for last in _SRC_BURST for _ in (0, 1)]
         lasts += [(rng.randint(0, 1), 1) for _ in range(len(tables) - len(lasts))]
         writes = [n % 2 for n in range(len(tables))]
-        rng.shuffle(writes)
         # Every AxLEN on each admitted channel, over the entries that can take a burst.
         cycle = {w: rng.sample(_AXLENS, len(_AXLENS)) for w in (0, 1)}
         for cells, last, admit_write in zip(tables, lasts, writes):
@@ -479,8 +524,11 @@ def rule_cell(table: list[dict], p: dict) -> tuple[int, int, int, int, int]:
     return e["idx"], e["ns"], int(e["src"] != 0), e["burst"], int(p["gold"]["allowed"])
 
 
+def _missing(cells: dict[str, set[tuple[int, ...]]]) -> str:
+    return "; ".join(f"{k} cells {sorted(want - cells[k])}" for k, want in WALK_CELLS.items())
+
+
 def check_walk(walks: list[dict]) -> None:
-    rules, shapes = [], set()
     for s in walks:
         table = s["table"]
         assert 2 <= len(table) <= 6 and table[-1]["idx"] == _LAST, f"walk table {table}"
@@ -495,14 +543,12 @@ def check_walk(walks: list[dict]) -> None:
             assert p["gold"]["entry"] == p["target"], f"walk probe {p} not decided by its target"
             admit = p["gold"]["allowed"]
             # Without its target the probe would answer the other way, except the block of entry 15,
-            # which no higher entry can tell from no match: its pair on the other channel does.
+            # which no higher entry can tell from no match: the table of `WALK_LAST_CELLS` that
+            # admits the same channel does.
             turns = _admits(table, p, add={p["target"]: "range"}) != admit
             assert turns or (p["target"] == _LAST and not admit), f"walk probe {p}"
-            rules.append(rule_cell(table, p))
-            if admit:
-                shapes.add((p["write"], p["axlen"], p["ns"]))
-    assert set(rules) == WALK_RULE_CELLS, f"rule cells {sorted(WALK_RULE_CELLS - set(rules))}"
-    assert shapes == WALK_PROBE_CELLS, f"probe cells {sorted(WALK_PROBE_CELLS - shapes)}"
+    cells = walk_cells(walks)
+    assert cells == WALK_CELLS, f"walk lacks {_missing(cells)}"
 
 
 REQUIRED_CELLS = (
@@ -1007,24 +1053,20 @@ class smc_infilt_rule_matrix_rand_test_seq(SmcCsrSeq):
     def _walk_text(self, walks: list[dict]) -> str:
         """Every walked cell was graded; returns the summary of the walk."""
         by_tag = {r["tag"]: r for r in self._results}
-        rules, shapes = set(), set()
         for i, s in enumerate(walks):
             for n, p in enumerate(s["probes"]):
                 r = by_tag[f"T{_SETS + i}P{n}"]
                 assert r["p"] is p, f"{r['tag']} is not the walk probe"
                 assert r["resp"] == (_OKAY if p["gold"]["allowed"] else _DECERR), r["tag"]
-                rules.add(rule_cell(s["table"], p))
-                if p["gold"]["allowed"]:
-                    shapes.add((p["write"], p["axlen"], p["ns"]))
-        assert rules == WALK_RULE_CELLS and shapes == WALK_PROBE_CELLS, (
-            f"walk: rule cells not graded {sorted(WALK_RULE_CELLS - rules)}, probe cells not "
-            f"graded {sorted(WALK_PROBE_CELLS - shapes)}"
-        )
+        cells = walk_cells(walks)
+        assert cells == WALK_CELLS, f"walk: not graded {_missing(cells)}"
         return (
-            f"rule walk of {len(walks)} tables: {len(rules)} cells of deciding entry 2 to 15 x "
-            f"allow_ns x src_id 0 or equal x allow_burst x admitted or blocked, and {len(shapes)} "
-            f"cells of channel x AxLEN x AxPROT[1] of an admitted probe, each answered by the "
-            f"deciding entry's own bit"
+            f"rule walk of {len(walks)} tables: {len(cells['rule'])} cells of deciding entry 2 to "
+            f"15 x allow_ns x src_id 0 or equal x allow_burst x admitted or blocked, "
+            f"{len(cells['probe'])} cells of channel x AxLEN x AxPROT[1] of an admitted probe, "
+            f"{len(cells['last'])} cells of channel x allow_ns x src_id x allow_burst admitted by "
+            f"entry 15 and {len(cells['burst'])} cells of entry x channel whose multi-beat answer "
+            f"turns on the entry's allow_burst 1, each answered by the deciding entry's own bit"
         )
 
     async def body(self) -> None:

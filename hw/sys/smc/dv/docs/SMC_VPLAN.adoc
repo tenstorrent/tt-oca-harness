@@ -1051,7 +1051,7 @@ single-byte writes.
 |`smc_dma_2d_copy_test` |2 |Two-dimensional copies land row by row for each stride and row count.
 |`smc_dma_backpressure_breadth_test` |3 |DMA copies stay exact under stalled and held SYS_OUT channels.
 |`smc_dma_burst_shaping_test` |2 |CONFIG burst bits shape AR and AW bursts of a 4 KiB copy.
-|`smc_dma_completion_status_test` |3 |DONE_0 and STATUS_0 report reset, idle, a one-row ENABLED_ND 0 command, a no-data command and held; the busy indication is measured.
+|`smc_dma_completion_status_test` |3 |DONE_0 and STATUS_0 report reset, idle, a one-row ENABLED_ND 0 command, a no-data command and held; `STATUS_0` bit 8 reads 0 when idle and 1 while commands are queued.
 |`smc_dma_csr_config_test` |3 |DMA descriptor registers and CONFIG hold, keep and alias their values.
 |`smc_dma_field_widths_test` |3 |DMA fields drop bits above their effective widths and keep bits 55:32.
 |`smc_dma_ctrl_burst_refused_test` |3 |Every burst to the DMA control page answers SLVERR on every beat and changes no register; single beats still reach the DMA.
@@ -1269,8 +1269,8 @@ reset words of the regions logged as a control.
 |`smc_sys_out_error_inject_rand_test` |3 |One-shot SLVERR and DECERR injections at
 the SYS_OUT responder, over every manager, direction and burst position in a seeded order, return
 the injected code at the JTAG port that issued the access, leave the zeroer finishing with no error
-report and the recovery copy after an errored DMA burst completing byte-exact, and leave the
-recovery access answering OKAY.
+report and its other bursts zeroed, leave the DMA copy with an errored burst retiring once and the
+recovery copy after it completing byte-exact, and leave the recovery access answering OKAY.
 |`smc_bresp_evidence_test` |3 |Every declared past-extent, hole and gap address the port reaches answers a single-beat read and a single-beat write with its declared codes.
 |`smc_memmap_access_rules_test` |3 |A burst starting in a gap answers DECERR on every beat; exclusive accesses answer OKAY, never EXOKAY, and land; in-block holes and array padding answer OKAY with 0 and take no write; a 64-bit read whose upper word is past the last register of a block answers SLVERR.
 |===
@@ -16700,9 +16700,13 @@ whole span and whose `read_allowed` and `write_allowed` are the opposite of the 
 entry gets one address that only it and entry 15 match, and the same request there on both
 channels, one admitted and one blocked. An entry 2 to 14 that does not match, or an answer taken
 from the wrong bit, therefore changes the response; for entry 15, whose block looks like no match,
-its admitted probe shows the match. The bursts of the walk give every AxLEN (0, 1, 3, 7, 15) on
-each channel at each AxPROT[1] on an admitted probe. The seed draws the spread, the windows, the
-addresses, the AxUSER[3:0] of each table, the channel each table admits and the order.
+only an admitted probe shows the match, so entry 15 admits a read and a write at each value of
+`allow_ns`, `src_id` and `allow_burst` (16 cells). The bursts of the walk give every AxLEN (0, 1, 3,
+7, 15) on each channel at each AxPROT[1] on an admitted probe, and each entry 2 to 15 decides a
+multi-beat probe on each channel whose response turns on its `allow_burst` 1 (28 cells): an entry
+that refuses bursts there answers the other way. The seed draws the spread, the windows, the
+addresses, the AxUSER[3:0] of each table and the order, and draws the walk again until all of these
+cells are in it.
 The walk sets each of `allow_ns`, `src_id` and `allow_burst` to both values, but a
 walked probe holds every term of the entry that decides it. A fault that ignores
 one of these three terms at one entry therefore does not show in the walk; it shows only when a drawn
@@ -16829,7 +16833,8 @@ by the same lowest entry's own bit for that channel while the blocked probe answ
 least one twin admitted, so a filter that applies the cleared bit to both channels fails; the
 line lists the pairs. Each of the 224 walked cells (deciding entry 2 to 15, `allow_ns`, `src_id` 0
 or equal, `allow_burst`, admitted or blocked) was answered by that entry's own bit, although entry
-15 holds the opposite bit at the same address.
+15 holds the opposite bit at the same address; the line also gives the 16 cells entry 15 admits and
+the 28 cells of entry x channel whose multi-beat response turns on the entry's `allow_burst` 1.
 |`CHK-IFM-NO-MATCH-BLOCK` |Every probe that matches no entry answered DECERR within the guard and
 left its SPM words unchanged when read back over SEP_IN, among them, in every set, the pinned
 probes one granule outside each enabled window with a permission bit set whose outside granule
@@ -16962,8 +16967,11 @@ opposite of the other entries'. The `allow_ns` 0 tables and their probes have ad
 Each entry gets one address that only it and entry 15 match, and the same request there in both
 directions, one passed and one denied. An entry 0 to 14 that does not match, or an answer taken from
 the wrong bit, therefore changes the response; for entry 15, whose pass looks like no match, its
-denied probe shows the match. The seed draws the spread, the windows, the addresses, the AxLEN of
-the `allow_burst` 1 entries (0, 1, 3 or 7) and the order. The walk sets each of `allow_ns` and
+denied probe shows the match. Each entry 0 to 15 also decides a multi-beat probe in each direction
+whose response turns on its `allow_burst` 1 (32 cells): an entry that refuses bursts there answers
+the other way. The seed draws the spread, the windows, the addresses, the AxLEN of the `allow_burst`
+1 entries (0, 1, 3 or 7) and the order, and draws the walk again until these 32 cells are in it. The
+walk sets each of `allow_ns` and
 `allow_burst` to both values, but a walked probe holds every term of the entry that decides it. A
 fault that ignores one of these two terms at one entry therefore does not show in the walk; it shows
 only when a drawn or a pinned probe turns on that term at that entry (`CHK-OFM-MATCH-TERMS`).
@@ -17080,7 +17088,8 @@ the same lowest entry's own bit for that direction while the denied probe answer
 one twin passed, so a filter that applies the cleared bit to both directions fails; the line lists
 the pairs. Each of the 256 walked cells (lowest matching entry 0 to 15, `allow_ns`, `allow_burst`,
 direction, permission bit) was answered by that entry's own bit, although entry 15 holds the
-opposite bit at the same address.
+opposite bit at the same address; the line also gives the 32 cells of entry x direction whose
+multi-beat response turns on the entry's `allow_burst` 1.
 |`CHK-OFM-DENY-DECERR` |Every denied probe answered DECERR within the guard, kept its seed words,
 raised no SYS_OUT valid or handshake and moved neither counter for 64 `clk_smc_i` cycles.
 |`CHK-OFM-MATCH-TERMS` |Every probe whose response turns on one term of one entry, the granule
@@ -17536,8 +17545,9 @@ it grades; 3 seeds per regression (`reseed = 3`).
 
 *Objective*: One-shot SLVERR and DECERR injections at the SYS_OUT responder, over every manager,
 direction and burst position in a seeded order, return the injected code at the JTAG port that
-issued the access, leave the zeroer finishing with no error report and the recovery copy after an
-errored DMA burst completing byte-exact, and leave the recovery access answering OKAY.
+issued the access, leave the zeroer finishing with no error report and its other bursts zeroed, leave
+the DMA copy with an errored burst retiring once and the recovery copy after it completing
+byte-exact, and leave the recovery access answering OKAY.
 
 *Test Coverage*:
 
@@ -17549,25 +17559,37 @@ errored DMA burst completing byte-exact, and leave the recovery access answering
 * Zeroer: the response channel is consumed without checking `BRESP`, completion means all responses
   have arrived, and no software-visible AXI error is reported, so a job with a SLVERR or DECERR
   burst finishes with `STATUS` 0 and `CTRL_STATUS` outside `STATUS` equal to `INT_EN` alone
-  (`zeroer.adoc`, Outstanding Transaction Management and Status Features).
+  (`zeroer.adoc`, Outstanding Transaction Management and Status Features). The bursts of that job
+  that took no error zero their bytes.
 * DMA: `DONE_0` counts retirements, one for a command whose bursts receive an AXI error response
   (`dma.adoc`, Retirement Counting), and no byte-progress or classified error register exists
   (`dma.adoc`, Submission and Completion, the "DMA status and notification" table),
   and the recovery copy issued after the injection, with no error armed, completes byte-exact at the
   responder (`dma.adoc`, Submission and Completion); its source pattern differs from the errored
   copy's in every byte, so a late write of the errored copy cannot pass for it.
-* Measured and logged only: `DONE_0` and `STATUS_0` after a copy whose burst took a SLVERR or
-  DECERR, because no cited sentence states whether that copy retires (the question is in
-  <<smc-vplan-phase3-blocked-legs>>, the row on the `NEXT_ID` and `DONE` values and the meaning of
-  `DONE_0` after a command); the leaf polls `DONE_0` for the errored copy's ID up to 200 times and
-  prints whether it was reached.
+* Retirement of the errored copy: "A command whose bursts receive an AXI error response still
+  retires once." (`dma.adoc`, Retirement Counting), so `DONE_0` rises by one over the errored copy,
+  to its ID, and by one more over the recovery copy.
+* `STATUS_0` after the errored copy: `dma.adoc` (Submission and Completion, the "DMA status and
+  notification" table) states every bit. Bits [7:0] read `0xFF` with room to accept a command, bit 8
+  reads 1 only while a submitted command waits in the request FIFO or is being expanded into rows,
+  and bit 9 is zero. The errored copy is the only outstanding command and has retired, so its last
+  row was accepted and the FIFO is empty: `STATUS_0` is `0x0FF`. The leaf starts the `STATUS_0` read
+  after the `DONE_0` read that returned the copy's ID, so it cannot overlap the retirement.
 * Monitor: the output monitor counts exactly the injected codes on the SYS_OUT wire: over each pass,
   its recovery included, the counter of the injected code on the injected channel moves by one and
   the other three error counters do not move.
 * Recovery: a write-then-read at the recovery address after each pass answers OKAY and returns the
   word written, so no error state is latched.
-* Measured and logged only: the bytes left at the destination of an errored burst, which no section
-  of `dma.adoc` states (the cell is in <<smc-vplan-phase3-unstated>>).
+* Data of an errored read: "a read beat answered SLVERR or DECERR is written to the destination with
+  the read data the responder returned with it, and the rest of the command proceeds" (`dma.adoc`,
+  Retirement Counting). The responder answers the errored beat with a word that differs from the
+  source and from the poison in every byte, so the copy must land that word at the beat and the
+  source everywhere else.
+* Data beside an errored write burst: "the rest of the command proceeds" (`dma.adoc`, Retirement
+  Counting), so every destination byte outside that burst equals the source.
+* Measured and logged only: the bytes left at the destination of the write burst that took the
+  error, which no document states (the cell is in <<smc-vplan-phase3-unstated>>).
 
 *Test Procedure*:
 
@@ -17589,15 +17611,19 @@ JTAG access ID 0, and the line prints the issued, the returned and the default I
 . Error injection. Point: the responder's write error programmed at the address of the first beat of
 the drawn burst (first, middle or last) of the 12 KiB zeroer job. Kind: the drawn code, the region
 poisoned first. Expected response: `STATUS` polls to 0, `CTRL_STATUS` outside `STATUS` equals
-`INT_EN` alone, the monitor counts the injected code, and the bytes of the errored burst are
-printed.
-. Error injection. Point: the responder's write or read error programmed at the address of the
-first beat of the drawn burst of the 6 KiB DMA copy. Kind: the drawn code. Expected response: the
-monitor counts the code; `DONE_0`, `STATUS_0` and the destination bytes of the errored burst are
-printed, not compared. Then clear the injection, write the source with a pattern salted apart from
-the errored copy's, poison the destination again and launch a recovery copy of the same geometry
-with one `NEXT_ID_0` read; require `DONE_0` to reach the ID that read
-returned within the poll bound and the destination byte-exact.
+`INT_EN` alone, the monitor counts the injected code, every byte of the other bursts of the job is 0,
+and the bytes of the errored burst are printed.
+. Error injection. Point: the responder's write or read error programmed at the address of the first
+beat of the drawn burst of the 6 KiB DMA copy. Kind: the drawn code. Before the launch `DONE_0`
+equals the count after the last copy. Expected response: the monitor counts the code, `NEXT_ID_0`
+returns `DONE_0` + 1 and `DONE_0` reaches that ID within the poll bound; a `STATUS_0` read that
+starts after that returns `0x0FF`; after a read error the destination holds the word returned with
+the error at the errored beat and the source everywhere else; after a write error it holds the
+source outside the errored burst, whose own bytes are printed, not compared. Then clear the
+injection, write the source with a pattern salted apart from the errored copy's, poison the
+destination again and launch a recovery copy of the same geometry with one `NEXT_ID_0` read; require
+that read to return the next ID, `DONE_0` to reach it within the poll bound and the destination
+byte-exact.
 . After each pass, clear the injection, write then read the drawn recovery address and require OKAY
 and the word written; compare the monitor counters over the pass.
 . Require 26 passes, each walked leg (manager, direction, code, and the burst position of a job or
@@ -17617,11 +17643,16 @@ injected group member completes with the injected code on its own item (`expect_
 `expected_resp`), its ID not captured; and every other member of a group answers OKAY; every seed
 runs each direction and code as a single access and as a group.
 |`CHK-SOE-ZEROER-CONSUMED` |Each zeroer job with an errored burst reaches `STATUS` 0 within the
-bound with `CTRL_STATUS` outside `STATUS` equal to `INT_EN` alone.
-|`CHK-SOE-DMA-RETIRES` |The recovery copy issued after each errored DMA burst retires its ID within
-the bound and is byte-exact at the responder, its source pattern differing from the errored copy's
-in every byte; every seed runs a DMA read error and a DMA write error of each code at each of the
-three burst positions; `DONE_0` and `STATUS_0` after the errored copy are printed, not asserted.
+bound with `CTRL_STATUS` outside `STATUS` equal to `INT_EN` alone, and every byte of its bursts that
+took no error is 0 where the region was poisoned before the job; the line gives the bytes compared.
+|`CHK-SOE-DMA-RETIRES` |Each copy with an errored burst retires once: `DONE_0` holds one count per
+copy before it and rises by one, to the copy's ID, within the bound. The recovery copy issued after
+it takes the next ID, retires it within the bound and is byte-exact at the responder, its source
+pattern differing from the errored copy's in every byte; every seed runs a DMA read error and a DMA
+write error of each code at each of the three burst positions. After a read error the errored beat
+landed with the data the responder returned and the other bytes of that copy as its source. After a
+write error every byte outside the errored burst landed as its source; the bytes of that burst are
+printed, not asserted. `STATUS_0`, read after the errored copy has retired, is `0x0FF`.
 |`CHK-SOE-MONITOR-TALLY` |Over each pass the output monitor counts exactly the injected SLVERR or
 DECERR response on its channel and no other error response.
 |`CHK-SOE-RECOVERY` |The write-then-read after each pass answers OKAY and returns the word written.
@@ -17633,26 +17664,26 @@ ran every walked leg once; a control-flow invariant, not a DUT
 compare.
 |`CHK-TIMEOUT-PATHS` |Reports every bounded wait with its bound (the fuse-sense wait of 200000
 `clk_smc_i` rises, the 50 us driver guard per access, the 40000-poll zeroer `STATUS` bound, the
-3000-poll `DONE_0` bound of the reference and recovery copies, and the 200-poll printed `DONE_0`
-wait of an errored copy, which prints its outcome instead of failing); it is a printed report with
-no compare, each other wait raising its own failure when its bound expires.
+3000-poll `DONE_0` bound of the reference, errored and recovery copies); it is a printed report with
+no compare, each wait raising its own failure when its bound expires.
 |===
 
 *Pass Criteria*: `CHK-SOE-JTAG-CODE`, `CHK-SOE-ZEROER-CONSUMED`, `CHK-SOE-DMA-RETIRES`,
 `CHK-SOE-MONITOR-TALLY`, `CHK-SOE-RECOVERY`, `CHK-NONVAC` and `CHK-TIMEOUT-PATHS` are all printed;
 every injected code returns unchanged at the JTAG port (with the access's own ID on a single access,
-on the injected member's own item in a group), every zeroer job finishes with no error report, the
-recovery copy after each errored DMA burst completes byte-exact (`DONE_0` and `STATUS_0` after the
-errored copy are printed, not compared), the monitor tally equals the injected codes, and every
-recovery access answers OKAY. Enrolled in: `all`, `hosted`.
+on the injected member's own item in a group), every zeroer job finishes with no error report and
+its other bursts zeroed, each copy with an errored DMA burst retires once and leaves `STATUS_0` at
+`0x0FF`, the recovery copy after it completes byte-exact, an errored read beat lands as the
+responder returned it, the bursts beside an errored write burst land as their source, the monitor
+tally equals the injected codes, and every recovery access answers OKAY. Enrolled in: `all`,
+`hosted`.
 
-*Scope limit*: The bytes left at the destination of an errored burst
-(<<smc-vplan-phase3-unstated>>), `DONE_0` and `STATUS_0` after an errored copy
-(<<smc-vplan-phase3-blocked-legs>>) and the order of the responses are printed, not compared. The
-SEP_IN pass-through and the log engine are not drawn as managers, the error lands on the first beat
-of the drawn burst only, and the bus-error unit's view of an error response (`cpu.adoc`) is not
-graded. This entry consolidates the cells of `smc_output_fabric_slverr_inject_test` and
-`smc_zeroer_resp_unchecked_test`, which stay enrolled.
+*Scope limit*: The bytes left at the destination of an errored write burst
+(<<smc-vplan-phase3-unstated>>) are printed, not compared; the order of the responses is not
+compared. The SEP_IN pass-through and the log engine are not drawn as managers, the error lands on
+the first beat of the drawn burst only, and the bus-error unit's view of an error response
+(`cpu.adoc`) is not graded. This entry consolidates the cells of
+`smc_output_fabric_slverr_inject_test` and `smc_zeroer_resp_unchecked_test`, which stay enrolled.
 
 '''''
 
@@ -35563,17 +35594,19 @@ registers); the reset agent for the cold reset; the wait probes `tb_fuse_sense_d
 `tb_efuse_program_req_valid` and `tb_efuse_read_req_valid` (the request valid of each interface
 towards the SHIM); the controller's APB request probes `tb_efuse_apb_psel`,
 `tb_efuse_apb_penable` and `tb_efuse_apb_paddr`; the eFuse bank is the DV model, loaded from a
-192-word image the leaf writes into the run directory under `+smc_efuse_hex` (64 harness words at
-0, 128 seeded supplementary words with the programmed bit cleared); the per-word software model of
-the supplementary shadow and the one of the fuses, both held by the sequence; an EFUSE protocol-VIP record is booked at the end
+192-word image the leaf writes into the run directory under `+smc_efuse_hex` (64 harness words at 0,
+128 seeded supplementary words with the three programmed bits cleared); the per-word software model
+of the supplementary shadow and the one of the fuses, both held by the sequence; an EFUSE
+protocol-VIP record is booked at the end
 
 *Run mode*: one testlist entry in `testlists/efuse.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `ci`, `efuse`; seed 1; args
 `+smc_efuse_hex=smc_efuse_supplementary_region_test.hex`; tool Verilator (cocotb).
 
 *Randomization*: RAND-REP: the seed draws the 128 supplementary image words (pairwise distinct,
-neither 0, all ones nor `0xBADCAB1E`, no word the complement of another) and the 32-bit patterns the leaf writes; the programmed word and bit, the
-lock regions and the window are fixed by the reference wrapper's configuration.
+neither 0, all ones nor `0xBADCAB1E`, no word the complement of another) and the 32-bit patterns the
+leaf writes; the programmed words and bits, the lock regions and the window are fixed by the
+reference wrapper's configuration.
 
 *Objective*: The supplementary fuse region is sensed, served, written, programmed, locked,
 bounded and re-sensed as the eFuse architecture states.
@@ -35603,8 +35636,13 @@ bounded and re-sensed as the eFuse architecture states.
   Locks).
 * `EFUSE_PROGRAM_ADDR` and `EFUSE_READ_ADDR` carry the full bit address, so a program at bit
   2048 + 32 x 70 + 5 burns that bit and a read at bit 2048 + 32 x 70 returns the word with the
-  bit set (`hw/ip/efuse/regs/efuse_interface_ctrl.rdl`); the shadow word is unchanged until the
-  next sense (measured, not compared).
+  bit set (`hw/ip/efuse/regs/efuse_interface_ctrl.rdl`).
+* "Programming operations are not reflected in the shadow registers until the next primary reset"
+  (`doc/programmer/src/smc-programming.adoc`, eFuse), so the shadow word of an accepted program
+  keeps the value it held before. The sentence covers the supplementary region: the same section
+  says that the region's "shadow registers sit in a window of the SMC external region" and that "its
+  fuses start at bit 2048 for the control interface", the interface whose programs the sentence is
+  about.
 * One controller port serves the shadow map, the control registers and the supplementary window
   (`architecture.adoc`, Destination Endpoints; Access Path: "one AXI-Lite to APB bridge and the APB
   demux"; `hw/sys/smc/doc/memmap.adoc`). Accesses that follow each other with no idle clock step
@@ -35644,14 +35682,17 @@ bounded and re-sensed as the eFuse architecture states.
 . Positive control: write a fresh pattern to the second word of each region and read it back.
 . Write the image word of the mirrored position (word 127 - n for word n) to each of the 128
   supplementary words in ascending order, then read all 128 back. Write the complement of its own
-  image word to each of them in descending order, then read all 128 back.
+  image word to each of them in descending order, then read all 128 back. Then write the three
+  words with a bit that a later step programs (word 70 bit 5, words 66 and 98 bit 7) with that bit
+  at 0 and read them back, because the complement holds 1 there, the value the fuse will have.
 . Program bit 5 of supplementary word 70 through `EFUSE_PROGRAM_ADDR` and `EFUSE_PROGRAM_CTRL`
   while the program request valid is counted, require `program_status` 0 and at least one
   command cycle, read the word at bit 2048 + 32 x 70 through `EFUSE_READ_ADDR` and
   `EFUSE_READ_CTRL` while the read request valid is counted, require at least one command
   cycle, the image word with bit 5 set and no error in `EFUSE_INTERFACE_CTRL_STATUS`; read
   the last supplementary word at bit 2048 + 32 x 127 and require it issued with status 0 and no
-  error; log the window word.
+  error; read shadow word 70 through the window and require the value it held before the program, in
+  which bit 5 is 0.
 . Write fresh patterns to two spare words of the shadow map and known bit addresses to
   `EFUSE_PROGRAM_ADDR` and `EFUSE_READ_ADDR`. For each of the six ordered pairs of the shadow map,
   the control registers and the supplementary window issue two outstanding reads, one in each
@@ -35664,7 +35705,8 @@ bounded and re-sensed as the eFuse architecture states.
   earlier value, and the next region's first word accepts a write. With write locks 0 to n set,
   a program of bit 7 of the region's third word is refused (0 command cycles, done and status,
   `efuse_req_error` alone, cleared), a read of that word is issued with status 0, and a program
-  of bit 7 of the next region's third word is issued with status 0. Then set the read locks
+  of bit 7 of the next region's third word (words 66 and 98) is issued with status 0 and leaves its
+  shadow word, in which bit 7 is 0, at the value it held before. Then set the read locks
   region by region: the first and last word of each region read `0xBADCAB1E` with SLVERR and raise
   the interrupt, the next region's first word still reads its value, reads of the region's
   third and last word through `EFUSE_READ_ADDR` are refused and a read of the next region's first
@@ -35678,8 +35720,8 @@ bounded and re-sensed as the eFuse architecture states.
   2048 + 32 x 128 while the interface's request valid is counted. Expected response: done and
   status set, `efuse_program_addr_error` and `efuse_read_addr_error` set and no
   `efuse_req_error`, with 0 command cycles; the clear bits return the status to 0.
-. Require every shadow word to differ from its fuse word, every bit outside the programmed bits
-  and words 64 and 96 to differ from its fuse, and `SUPPLEMENTARY_LOCKS` to be set.
+. Require every shadow word to differ from its fuse word, every bit outside words 64 and 96, the
+  three programmed bits included, to differ from its fuse, and `SUPPLEMENTARY_LOCKS` to be set.
   Assert the cold reset, require `tb_fuse_sense_done` 0, release it and wait for the sense. Read
   all 128 words against the image with the three programmed bits set (words 66, 70 and 98), and
   the low word of `SUPPLEMENTARY_LOCKS` as 0.
@@ -35701,12 +35743,13 @@ region lands and reads back.
 |`CHK-SUPP-COMPLEMENT` |With `SUPPLEMENTARY_LOCKS` 0 all 128 words take the image word of the
 mirrored position in ascending order and the complement of their own image word in descending
 order, each pass read back after its last write. A write that also lands in an earlier word fails the
-first pass, one that lands in a later word the second.
+first pass, one that lands in a later word the second. The three words with a bit that is programmed
+later then take their complement with that bit at 0.
 |`CHK-SUPP-PROGRAM-READ` |A program at a supplementary bit through `EFUSE_PROGRAM_ADDR` completes
 with status 0 while `tb_efuse_program_req_valid` rose, and a read at that word through
 `EFUSE_READ_ADDR` returns the image word with the bit set while `tb_efuse_read_req_valid` rose
 (the live controls of the probes the guard and address-error checkers count), with no request
-or address error.
+or address error. The shadow word still reads the value it held before the program, with that bit 0.
 |`CHK-SUPP-WINDOW-STEP` |For each of the six ordered pairs of the shadow map, the control
 registers and the supplementary window, two outstanding reads each return the word of their own
 window, and the controller's APB port ran them with no idle clock between the two accesses.
@@ -35722,13 +35765,14 @@ program in a write-locked region and a read in a read-locked region complete wit
 status, set `efuse_req_error` alone and issue no fuse command (eleven, cleared after each, the
 read-locked ones including each region's last word), while a read under a write lock only, a
 program or read in the next unlocked region (the read at its first word) and a read of the last
-supplementary word are issued with status 0 (eight).
+supplementary word are issued with status 0 (eight). The shadow words of the two programs in the
+next region (words 66 and 98) keep the value they held before, with the programmed bit 0.
 |`CHK-SUPP-ADDR-ERROR` |A program and a read at bit 2048 + 32 x WORDS complete with done and
 status and set the address errors, no request error, with no fuse command issued; the clears
 return the status to 0.
 |`CHK-SUPP-RESENSE` |After a cold reset all 128 words read their fuse word, the image with the
-programmed bits set, although each held another value before the reset; `SUPPLEMENTARY_LOCKS`
-reads 0 again.
+programmed bits set, although each held another value before the reset and each programmed bit 0;
+`SUPPLEMENTARY_LOCKS` reads 0 again.
 |`CHK-NONVAC` |The ordered fence (sense, window end, shadow write, complement, program, window
 steps, locks, guard, address error, re-sense) with increasing time stamps and each checker line printed after its step
 completed.
@@ -35739,11 +35783,10 @@ bounded and fail with an assertion on expiry; the bound and the last state are l
 *Pass Criteria*: all fourteen checkers hold: the window serves the sensed supplementary words and
 ends at 4 x WORDS, every open shadow word accepts two new values in
 two write orders, the address registers program and read a
-supplementary bit, back-to-back reads across the three windows return their own words, each lock
-pair rejects writes and hides reads of its region alone with the
-interrupt, the guard and the region end refuse commands without a fuse command, and a cold reset
-brings back the fuse values. Enrolled in:
-`all`, `hosted`.
+supplementary bit, a program leaves its shadow word unchanged, back-to-back reads across the three
+windows return their own words, each lock pair rejects writes and hides reads of its region alone
+with the interrupt, the guard and the region end refuse commands without a fuse command, and a cold
+reset brings back the fuse values. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: `SUPPLEMENTARY_LOCKS` bits are set-only and the walk sets every write lock before
 any read lock, so a guard whose program check also consulted the read lock is not distinguished.
@@ -35752,8 +35795,8 @@ error response of the window before the sense completes is not exercised. The fu
 that keeps its content over every reset, so the re-sense grades the controller, not the retention
 of real fuses.
 A bit that keeps its old value over the re-sense is not seen where that value already equals the
-fuse: about half of the bits of words 64 and 96, depending on the seed, and a programmed bit
-whose shadow already held 1.
+fuse: about half of the bits of words 64 and 96, depending on the seed. After a program only the
+programmed word is read back in the shadow, not the other 127 words.
 
 '''''
 [[sec-557-smc_efuse_security_disable_bypass_test]]
@@ -57409,10 +57452,6 @@ ordered by area.
 |The X/Z legs: the X/Z part of the `===` and `!==` tap compares, the X/Z-mask term of the CSR and memory read helpers' `SMC-CSR-READ-XZ` and `SMC-MEM-READ-XZ` errors, the `!any_resp_xz()` and X-mask terms of checks and the `*_KNOWN` X-hygiene rules of the AXI protocol assertions are observable only on a four-state simulator, and no four-state simulator is in the scheduled runs. In this leaf: an unknown Zeroer busy output can occur only on a four-state simulator, where the TB tap counts it as busy, and `CHK-NARROW-ZEROER-POLL` and the CSR read helper's `SMC-CSR-READ-XZ` on an upper `CTRL_STATUS` poll catch it there; the `!any_resp_xz()` legs of `CHK-NARROW-MBX-EMPTY` and `CHK-NARROW-MBX-ERROR-CONTROL`, the read helpers' errors on the other reads, the fuse `===` taps of `CHK-FUSE-SENSE-DONE` and the `*_KNOWN` rules of the AXI protocol assertions and `SMC_AXI_R_DATA_KNOWN` are the other legs. Source: `hw/ip/zeroer/regs/zeroer_ctrl.rdl` (`CTRL_STATUS`); `hw/ip/axi_lite_mailbox_unit/doc/interface.adoc`.
 |`smc_narrow_access_side_effect_test` runs on Verilator or VCS; on Verilator `CHK-NARROW-ZEROER-CONTROL` grades the busy-sample increase and `CHK-NARROW-ZEROER-POLL` grades the idle and unchanged window, and the X/Z legs cannot fail; on a four-state simulator `CHK-NARROW-ZEROER-POLL` and the CSR read helper's `SMC-CSR-READ-XZ` on an upper `CTRL_STATUS` poll catch an X busy, because the TB tap counts X as busy; `CHK-NARROW-ZEROER-CONTROL` passes on an X busy, since the X raises the sample count. The `!$isunknown` guards cover the TB counter `zeroer_busy_sample_count`, which cannot be X on any simulator.
 |<<smc-vplan-area-power,POWER>>
-|`DMA STATUS_0` bit 8 reports midend activity.
-|When bit 8 reads 1, and for how long: during the copy, until retirement, or never once the midend has handed the transfer to the backend. Source: `hw/sys/smc/doc/dma.adoc` (Submission and Completion; "bit 8 indicates midend activity").
-|`smc_dma_completion_status_test` grades `DONE_0` and `STATUS_0` at reset, idle, after the `ENABLED_ND` 0 and no-data commands and held, samples bit 8 on every poll and logs the samples without grading them; `smc_dma_backpressure_breadth_test` logs it under a held transfer.
-|<<smc-vplan-area-power,POWER>>
 |The `NEXT_ID` and `DONE` reset values.
 |The register description `integration/rdl/smc/dma_ctrl.rdl` gives `NEXT_ID` and `DONE` the reset value 0x0 where `hw/sys/smc/doc/dma.adoc` (Retirement Counting) and the RTL reset them to 2 and 1; which one is normative. Source: `hw/sys/smc/doc/dma.adoc` (Stream and Register Ownership); `integration/rdl/smc/dma_ctrl.rdl` (`NEXT_ID`, `DONE`); GitHub issue tenstorrent/tt-oca-harness#2455.
 |`smc_dma_invalid_descriptor_test` grades every `NEXT_ID_0` read non-zero and logs `DONE_0` and `STATUS_0[9:0]` for the `ENABLED_ND`-cleared and zero-length commands without comparing them until the issue is resolved; `smc_dma_completion_status_test` grades the values the chapter states. `smc_dma_transfer_matrix_rand_test` grades the returned ID, the untouched destination and `DONE_0` after its zero-length launch as its pre-launch value plus the drawn `NUM_REPETITIONS` (`dma.adoc`, Retirement Counting).
@@ -57658,10 +57697,12 @@ that records the value.
 
 <<smc-vplan-area-power,POWER>>:
 
-* The bytes left at the destination of a DMA burst that took a SLVERR or DECERR:
-  `hw/sys/smc/doc/dma.adoc` (Submission and Completion) states that no byte-progress register exists
-  and states no outcome for the data of an errored burst. `smc_sys_out_error_inject_rand_test`
-  prints them and grades the recovery copy only.
+* The bytes left at the destination of a DMA write burst that took a SLVERR or DECERR:
+  `hw/sys/smc/doc/dma.adoc` (Submission and Completion) states that no byte-progress register
+  exists, and its Retirement Counting section states the data of an errored read beat and that the
+  rest of the command proceeds, not what the errored write burst leaves.
+  `smc_sys_out_error_inject_rand_test` prints these bytes and grades the bytes outside the burst,
+  the retirement of the copy, `STATUS_0` after it and the recovery copy.
 * The number of descriptors the DMA frontend accepts before `STATUS_0[7:0]` leaves 0xFF under a held
   responder, and whether a given launch waits for readiness: `hw/sys/smc/doc/dma.adoc`
   (Architecture and Configuration; Submission and Completion) states the request FIFO depth of 4

@@ -8,7 +8,7 @@ and the error bits).
 
 The image is written into the run directory during ``build_phase``: every harness word is 0 and
 the 128 supplementary words carry a seeded pattern (one 32-bit hex word per line, word N on line
-N) with the bit the sequence programs cleared.
+N) with the bits the sequence programs cleared.
 """
 
 from __future__ import annotations
@@ -21,10 +21,9 @@ import pyuvm
 from env.smc_protocol_vip_item import SmcProtocolVipKind
 from seq_lib._one_shot import _OneShot
 from seq_lib.smc_efuse_supplementary_region_test_seq import (
+    BURN_BITS,
     IMAGE_WORDS,
     MAP_WORDS,
-    PROG_BIT,
-    PROG_WORD,
     SUPP_WORDS,
     smc_efuse_supplementary_region_test_seq,
     supp_addr,
@@ -37,20 +36,22 @@ _MASK32 = 0xFFFF_FFFF
 def image_words(seed: int) -> list[int]:
     """Words 0..63 zero; words 64..191 seeded, neither 0 nor all ones.
 
-    The seeded words and their complements are pairwise distinct, and none of them is the
-    blocked-read pattern.
+    The bits of ``BURN_BITS`` are 0. The seeded words and their complements are pairwise distinct,
+    and none of them is the blocked-read pattern.
     """
     rnd = random.Random(seed)
     words: list[int] = [0] * MAP_WORDS
     seen: set[int] = set()
     while len(words) < IMAGE_WORDS:
         value = rnd.getrandbits(32)
+        burned = BURN_BITS.get(len(words) - MAP_WORDS)
+        if burned is not None:
+            value &= ~(1 << burned)
         pair = {value, value ^ _MASK32}
         if pair & {0, 0xBADC_AB1E} or pair & seen:
             continue
         seen |= pair
         words.append(value)
-    words[MAP_WORDS + PROG_WORD] &= ~(1 << PROG_BIT) & _MASK32
     return words
 
 
