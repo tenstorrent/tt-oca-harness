@@ -15,5 +15,9 @@ bind sep_lifecycle_ctrl sep_lcc_demote_props u_sep_lcc_demote_props (
                  !u_sep_lifecycle_ctrl_reg.decoded_wr_data[0]),
   .wr_2_clear_i (u_sep_lifecycle_ctrl_reg.decoded_reg_strb.DEMOTE_2 &&
                  u_sep_lifecycle_ctrl_reg.decoded_req_is_wr &&
-                 !u_sep_lifecycle_ctrl_reg.decoded_wr_data[0])
+                 !u_sep_lifecycle_ctrl_reg.decoded_wr_data[0]),
+  .csrng_dbg_en_i (lc_hw_debug_en_o),
+  .sip_debug_i    (feat_ctrl_o.sip_debug),
+  .chiplet_dbg_i  (feat_ctrl_o.chiplet_dbg),
+  .sep_debug_i    (feat_ctrl_o.sep_debug)
 );
