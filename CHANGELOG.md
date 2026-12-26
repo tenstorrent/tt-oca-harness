@@ -138,6 +138,10 @@ This patch release carries interface changes. Before you update from 0.8.0:
 
 ### Changed
 
+- SMC documentation: a hart reset does not reset the PLIC, so a core's bus-error
+  interrupt (PLIC IDs 333 to 336) can stay blocked in its gateway after the reset.
+  Firmware clears it by writing the source ID to a claim/complete register of a
+  context that enables it (#4172).
 - The UART divides its clock by the divisor latch value, as a 16550 does: the
   rate is `clock / (16 * DL)` for DL = {`DLM`, `DLL`} of 1 or more, and DL = 1
   gives the maximum, `clock / 16`. It divided by DL + 1 before, so firmware that
