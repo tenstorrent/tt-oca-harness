@@ -587,7 +587,8 @@ Observation probe groups:
   shadow word (CHK-LC-STATE-PORT). Owners:
   `sep_lcc_feat_ctrl_state_matrix_rand_test`,
   `sep_efuse_transient_rma_rand_test`, `sep_efuse_token_channel_rand_test`,
-  `sep_efuse_token_fault_matrix_test`, `sep_efuse_interface_status_rand_test`,
+  `sep_efuse_token_fault_matrix_test`, `sep_efuse_rma_token_rand_test`,
+  `sep_efuse_token_match_fault_pic_test`, `sep_efuse_interface_status_rand_test`,
   `sep_efuse_lock_slot_matrix_rand_test`,
   `sep_efuse_secure_tm_matrix_rand_test`, `sep_efuse_jtag_access_rand_test`,
   `sep_sec_dis_timing_rand_test`, `sep_lcc_state_codeword_rand_test`,
@@ -1871,7 +1872,7 @@ Exceptions (a closed set):
   copies. The all-copies collapse patterns (`3'b101` both rails 0, `3'b110`
   both rails 1) force all three copies of the selected comparator to the same
   collapsed pair, so the copies agree and only the collapsed-pair detector can
-  raise the fault. The forces and releases run on the falling edge of `clk_i`. Drain
+  raise the fault. Readback: `token_cmp_match_{p,n}_o`. The forces and releases run on the falling edge of `clk_i`. Drain
   clock: on the first falling edge after the inject drops, the rails of the
   comparator that was forced are forced to the value of their own driver
   (`{3{compute_comparison_vld_i}} & match_*_raw`) for one clock and then
