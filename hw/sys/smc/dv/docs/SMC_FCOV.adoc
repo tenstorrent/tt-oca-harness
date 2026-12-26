@@ -393,8 +393,10 @@ bins and cells that fact removes:
 |`smc_rst_seq_fcov::cg_primary_holds` |`cp_fabric` released |The primary
 reset covers the fabric infrastructure (`clk_rst.adoc`, Primary Reset), so
 both SEP_IN ready terms are low for the whole hold
-|`smc_fabric_fcov::cg_sep_in_shape` |`cp_wstrb` none |The bench AXI manager
-cannot present a zero-strobe beat; the matching cover point is in
+|`smc_fabric_fcov::cg_sep_in_shape` |`cp_wstrb` none |Not yet lifted: directed
+leaves present a zero-strobe beat (`smc_rdl_field_sweep_test`,
+`CHK-RDL-ISO-ZERO-STROBE`), and <<smc-fcov-planned>> lifts the bin once a
+coverage run of record exists; the matching cover point is in
 <<smc-fcov-phase2>>
 |`smc_dma_fcov::cg_dma_burst` |`cp_strb` no byte |A transfer has a non-zero
 length (`dma.adoc`, a length-0 command moves no data) and the backend
@@ -675,9 +677,10 @@ scratchpad fill their region, so a read of them is refused only for an
 uncorrectable ECC error, which the bench reaches only by fault injection |A
 leaf that injects an uncorrectable scratchpad error and reads the word over
 SEP_IN
-|`c_sep_in_wstrb_none` |`smc_fabric_fcov` |A zero-strobe beat is legal AXI,
-but the bench AXI manager derives WSTRB from the bytes a payload covers and
-cannot present one |A SEP_IN driver that presents raw AW and W beats
+|`c_sep_in_wstrb_none` |`smc_fabric_fcov` |A zero-strobe beat is legal AXI.
+The bench AXI manager presents one when the sequence sets WSTRB to 0, as
+`smc_rdl_field_sweep_test` does; the property is not collected yet |A coverage run of
+record with that leaf
 |`c_clk_smc_stalled_window`, `c_clk_periph_stalled_window` |`smc_clk_fcov`
 |A ref-clock window with no SMC or peripheral clock edge. `clk_rst.adoc`
 defines no mode in which an input clock stops, and `clk_periph_i` has a

@@ -20,6 +20,11 @@ that gate and the DMA gate. So after the activity ends the gated clock runs for
 exactly the programmed number of clk_smc_i cycles. While the activity lasts it runs at
 every cycle, whatever the hysteresis.
 
+cg.DmaActivityWatch checks the activity input of the gate, the reference of the clock
+compares, against the busy signals of the DMA. The hysteresis sweep and the race use register
+reads of the DMA as activity. No document says that a control command alone has to raise that
+input; these legs need it as their stimulus and fail when it does not.
+
 Sweep gaps {0, 1, 32, 63, 64} plus seed extras are all driven and all compared;
 only {32, 63, 64} are booked as covered cells, and P2_LOW_BAND_EXCLUSION_REASON
 states why 0 and 1 are not.
@@ -623,6 +628,7 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
             rise = next(i for i in range(start, fall) if timeline[i][0] == 1)
             return start, rise, fall
 
+        activity = cg.DmaActivityWatch(self._dut())
         _, first_busy, t1 = await _run_pulse("P2_RACE_TRIGGER_1_INIT")
         for _ in range(early_offset):
             await _cycle()
@@ -645,6 +651,7 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
         _, late_rise, t4 = await _run_pulse("P2_RACE_TRIGGER_4_LATE")
         for _ in range(hyst_value + P2_RACE_FINAL_MARGIN):
             await _cycle()
+        await activity.finish("race", transfer=False)
 
         # Idle cycles before each reassertion. The activity must return while the countdown
         # runs, or the clock may stop and the race is not exercised.
@@ -732,12 +739,14 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
         sweep_results: dict[int, tuple[int, int]] = {}
         for gap in sweep_gaps:
             actual_hyst = await self._program_cg_field(enable=True, hyst_value=gap)
+            activity = cg.DmaActivityWatch(self._dut())
             timeline = await self._scan_activity_and_gate(
                 self.csr_read(f"P2_HYST_SWEEP_GAP_{gap}", DMA_CTRL_STATUS_0),
                 max_cycles=P2_SWEEP_MAX_CYCLES,
                 trail_margin=P2_SWEEP_TRAIL_MARGIN,
             )
             label = f"gap={gap}(hyst_field={actual_hyst})"
+            await activity.finish(label, transfer=False)
             t0 = self._find_last_deassert(timeline, 0, label)
             observed = sum(edge for _, edge in timeline[t0:])
             # The first idle cycle is the first clk_smc_i rise that samples the
@@ -892,6 +901,7 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
             "tb_dma_frontend_busy",
             "tb_dma_backend_busy",
             "tb_dma_gater_busy",
+            "tb_dma_frontend_wakeup",
         ):
             assert hasattr(dut, port), f"missing TB observation port {port}"
 
@@ -957,6 +967,7 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
         # a gated rise, and the DMA has work no later than its busy output rises.
         meter = cg.GatedClockMeter(dut, "tb_dma_gated_clk", "tb_dma_gater_busy")
         busy_meter = cg.GatedClockMeter(dut, "tb_dma_gated_clk", "tb_dma_busy")
+        activity = cg.DmaActivityWatch(dut)
         # The read that starts the DMA runs beside the recording and is judged after it: a lost
         # clock edge can keep the read from returning.
         launch = cocotb.start_soon(self._start_dma())
@@ -999,6 +1010,7 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
             f"the activity input of the clock gate rose at rise {work_at}, after the DMA busy "
             f"output at rise {busy_at}"
         )
+        await activity.finish("DMA start")
         self._emit_chk(
             "CHK-DMA-WAKEUP-FRONTEND",
             f"CHK-DMA-WAKEUP-FRONTEND: from a stopped clock, cycles lost between the DMA having "
@@ -1029,6 +1041,7 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
         # whole transfer is recorded as well, up to a clock that has stopped after it.
         meter = cg.GatedClockMeter(dut, "tb_dma_gated_clk", "tb_dma_gater_busy")
         busy_meter = cg.GatedClockMeter(dut, "tb_dma_gated_clk", "tb_dma_busy")
+        activity = cg.DmaActivityWatch(dut)
         try:
             await self._start_dma()
             obs = await self._observe_backend_only_keep_enabled(S3_MEASURE_WINDOW)
@@ -1048,6 +1061,7 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
                 f"{sum(busy_out)} clk_smc_i rises at which the DMA reports busy, first at rises "
                 f"{unseen[:8]}"
             )
+            backend_rises = await activity.finish("DMA transfer")
             # Before the first activity the clock may still run down from the descriptor writes.
             first_work = next((i for i, (busy, _) in enumerate(samples) if busy), len(samples))
             transfer = samples[first_work:]
@@ -1073,7 +1087,8 @@ class smc_dma_cg_activity_test_seq(SmcCsrSeq):
             f"edges_before_be={obs['edges_before_be']} be_at={obs['be_at']}); over the "
             f"whole transfer an edge at each of the {active} rises with activity, "
             f"idle_rises={len(transfer) - active} idle_edges={idle_edges} stopped_rises={stopped}; "
-            f"activity seen at all {sum(busy_out)} rises with DMA busy",
+            f"activity seen at all {sum(busy_out)} rises with DMA busy; activity input checked at "
+            f"{backend_rises} rises with a backend busy",
         )
         self._mark_fence("backend-only-keep-enabled-observed")
 

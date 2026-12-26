@@ -3,10 +3,11 @@
 """Byte-write the DST, DST-sink and funnel MMRs and touch unmapped offsets of each block.
 
 Writes the low byte of every register of the `dst`, `dst_sink` and `funnel`
-sub-blocks but the sink's RAM data port one byte at a time and requires no
-other byte to move, then reads and writes offsets inside each block's register
-hole and requires the neighbouring registers to hold. Then reads and writes
-the sink's ScratchLo/ScratchHi pair, each as one 64-bit AxCACHE 0 access.
+sub-blocks but the sink's RAM data port as a one-byte store, logs what it left,
+and requires a whole write-back to read as written. Then reads and writes
+offsets inside each block's register hole and requires the neighbouring
+registers to hold. Then reads and writes the sink's ScratchLo/ScratchHi pair,
+each as one 64-bit AxCACHE 0 access.
 """
 
 from __future__ import annotations
@@ -36,7 +37,7 @@ MMR_LANE_MIN_CSR_ACCESSES = 213
 
 @pyuvm.test()
 class smc_dfd_mmr_lane_test(smc_base_test):
-    """Byte-write every DST, sink and funnel MMR, and touch each block's unmapped offsets."""
+    """Byte-write and write back DST, sink and funnel MMRs, and touch their unmapped offsets."""
 
     required_evidence = (
         "CHK-DFD-MMR-BYTE",

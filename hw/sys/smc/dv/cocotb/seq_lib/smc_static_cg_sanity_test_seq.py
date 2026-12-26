@@ -209,6 +209,7 @@ class smc_static_cg_sanity_test_seq(SmcCsrSeq):
         await self._gate_off(f"{step_id}/gate-off-armed", hyst)
 
         meter = cg.GatedClockMeter(dut, "tb_dma_gated_clk", "tb_dma_gater_busy")
+        activity = cg.DmaActivityWatch(dut)
         await self._start_dma()
         await self._wait_dma_done(baseline, step_id)
         # Observe past the last idle rise that is due an edge, until the clock is quiet.
@@ -226,6 +227,8 @@ class smc_static_cg_sanity_test_seq(SmcCsrSeq):
                 f"with {sum(tail)} gated edges, hyst={hyst}"
             )
         samples = await meter.finish()
+        # The reference of the compares below.
+        await activity.finish(step_id)
         self.bounded_waits.append((f"{step_id}/threshold-quiet", quiet_used, GATE_OFF_TIMEOUT_SMC))
         # The first idle cycle is the first clk_smc_i rise that samples the activity input of
         # the gate at 0, and that rise is counted as 1. Every edge after the activity is counted,
@@ -254,6 +257,7 @@ class smc_static_cg_sanity_test_seq(SmcCsrSeq):
             "tb_dma_cg_en",
             "tb_dma_gated_clk",
             "tb_dma_gater_busy",
+            *cg.DmaActivityWatch.PARTS,
             "tb_zeroer_cg_en",
             "tb_zeroer_gated_axi_clk",
             "tb_zeroer_gated_reg_clk",

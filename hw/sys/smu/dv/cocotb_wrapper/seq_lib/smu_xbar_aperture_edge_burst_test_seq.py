@@ -57,9 +57,10 @@ S11: SEP base 0x0400_F000: singles at 0x40FF_FFF8 and 0x4100_0000, 8-beat INCR
 S12: every wait has a finite bound and fails the test on expiry with the last
      channel state.
 
-The per-beat response codes of a burst whose later beats leave the window, the
-data words of a DECERR and the response the SEP gives at the last words of its
-window are OBS lines without a verdict; the SEP base must be a multiple of
+The per-beat response codes of a burst whose later beats leave the window and the
+response the SEP gives at the last words of its window are OBS lines without a
+verdict. The data word of a crossbar DECERR, which index.adoc states, is logged
+here and graded by smu_xbar_decerr_burst_response_test. The SEP base must be a multiple of
 4 KiB and a 16 MiB-aligned one is recommended, not required
 (``sep_cpu_ctrl.rdl``), and the bases not aligned to 16 MiB are logged. Aperture bases and probe addresses are stimulus;
 the sizes are the RDL reset values and register addresses come from the
