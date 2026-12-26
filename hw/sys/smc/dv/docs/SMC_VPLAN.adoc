@@ -399,7 +399,7 @@ Executable membership is resolved from the testlists; the groups and their
 |===
 |Group |Role
 |`smoke` |PR gate (`sim.yml`): canonical bring-up, cold reset, and a CSR frontdoor read
-|`hosted` |Nightly and weekly (`regress.yml`): `all` minus 25 leaves: the nineteen that need the RISC-V toolchain (the seventeen `fw` leaves and the two `mmio_wedge` leaves of `cpu`), the four VCS-only stored-word error injection leaves of `cpu` (`smc_ecc_scratch_bank_ded_test`, `smc_ecc_icache_parity_beu_test`, `smc_ecc_dcache_secded_beu_test`, `smc_ecc_dcache_clean_line_sec_beu_test`) and the two pad-idle leaves that the note in `testlists/all.toml` keeps out as run on VCS only (`smc_uart_pad_bus_idle_test`, `smc_isolate_pad_lsio_disable_idle_test`)
+|`hosted` |Nightly and weekly (`regress.yml`): `all` minus 25 leaves: the nineteen that need the RISC-V toolchain (the seventeen `fw` leaves and the two `mmio_wedge` leaves of `cpu`), the four VCS-only stored-word error injection leaves of `cpu` (`smc_ecc_scratch_bank_ded_test`, `smc_ecc_icache_parity_beu_test`, `smc_ecc_dcache_secded_beu_test`, `smc_ecc_dcache_clean_line_sec_beu_test`) and the two pad-idle leaves that the note in `testlists/all.toml` keeps out (`smc_uart_pad_bus_idle_test`, which passes on Verilator, and `smc_isolate_pad_lsio_disable_idle_test`, which has run on VCS only)
 |`sanity` |The three dual-target leaves, held out of `all`
 |`occp_rom` |60 of the 61 BL0/SMC ROM cases (`smc_occp_ring_buffer_stress_test` is left out for runtime), including the hours-long dual-SMC unsecure boot. <<smc-rom-dv-verification-plan>> grades them
 |`rtl_issue` |Weekly on its own `regress.yml` row: defect reproducers graded under `expect_fail`; no feature credit
@@ -1276,7 +1276,7 @@ copy after an errored DMA burst completing byte-exact, and leave the recovery ac
 |===
 |Testcase |Phase |Objective
 |`smc_cg_dft_reset_bringup_test` |1 |LIVE/CONNECTIVITY DFT test_en_i bypass, and the Zeroer clocks free-running under the primary reset with the gating enable at its reset value.
-|`smc_cold_boot_chain_order_test` |3 |Power-good, fuse sense, core reset release, the ROM vector and cluster isolation are ordered across a second cold reset.
+|`smc_cold_boot_chain_order_test` |3 |Power-good is stable before fuse sense completes, fuse sense precedes the core reset release, the first retired PC is the ROM vector, and cluster isolation releases four cycles after SRAM initialization and the uncore reset release, on a second cold reset.
 |`smc_primary_reset_scope_test` |3 |The cool pin asserts the primary reset and the cores and peripheral controllers stay held across the whole asserted window.
 |`smc_primary_reset_inflight_links_test` |3 |The cool pin, the JTAG cool override and the FLR timed cool reset assert the primary reset with accesses pending on every steerable AXI link: no response without a request, VALIDs low while the reset is asserted, and a fresh access on each link after the release.
 |`smc_warm_reset_inflight_links_test` |3 |The watchdog reset input and the JTAG warm override assert only the warm reset with accesses pending on every steerable AXI link: cores and uncore held, no drain, control and fabric registers kept, the warm scratch register reset, the cluster-side VALIDs under the uncore hold observed rather than required low, a fresh access on each link after the release, the armed watchdog asserting the warm reset at its second stage, and hart 0 starting at its `RESET_VECTOR[0]` after every release of its core reset.
@@ -2898,7 +2898,7 @@ Drive `smc_avsbus_clock_config_proxy_test_seq`. Each checker below is a named co
 
 *Source Module*: `smc_avsbus_sanity_test`
 
-*BFM / Model*: ocah_axi_vip (AXI)
+*BFM / Model*: ocah_axi_vip (AXI); a bit-level AVSBus slave responder on the sdata pad
 
 *Run mode*: one testlist entry in `testlists/power.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `ci`; seed 1; tool Verilator (cocotb).
@@ -2922,7 +2922,8 @@ Drive `smc_sideband_protocol_smoke_test_seq`, which `cocotb/tests/smc_avsbus_san
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-AVS-DEBUG-READBACK-NONDESTRUCTIVE` |Named compare in `smc_sideband_protocol_smoke_test_seq.py`; the run fails if it mismatches
+|`CHK-AVS-DEBUG-READBACK-EMPTY` |With the readback FIFO empty, `AVS_DEBUG_READBACK` reads 0xFFFFFFFF twice (`architecture.adoc`, Response Inspection) and `AVS_INTERRUPT` stays 0; fails on another word or a raised `READBACK_UNDERFLOW_INT`
+|`CHK-AVS-DEBUG-READBACK-NONDESTRUCTIVE` |With two different replies in the readback FIFO, two `AVS_DEBUG_READBACK` reads return the first and `AVS_FIFOS_STATUS` still counts 2; `AVS_READBACK` returns that word (count 1), the debug register shows the second, and the second pop empties the FIFO (count 0), after which the debug register reads 0xFFFFFFFF. Fails on a debug read that pops, a word that differs from the reply sent, or a count off 2, 1, 0
 |`CHK-AVS-FIFOS-STATUS` |`AVS_FIFOS_STATUS` reads OKAY over SEP_IN with rdata equal to the empty-FIFO word from the generated `avsbus_controller.h` (`smc_sideband_protocol_smoke_test_seq.py`); the scoreboard fails the run on a mismatch
 |`CHK-AVS-INTERRUPT-MASK` |Named compare in `smc_sideband_protocol_smoke_test_seq.py`; the run fails if it mismatches
 |`CHK-AVS-INTERRUPT-W1C` |Named compare in `smc_sideband_protocol_smoke_test_seq.py`; the run fails if it mismatches
@@ -2934,7 +2935,7 @@ Drive `smc_sideband_protocol_smoke_test_seq`, which `cocotb/tests/smc_avsbus_san
 |===
 
 
-*Pass Criteria*: `CHK-AVS-DEBUG-READBACK-NONDESTRUCTIVE`, `CHK-AVS-FIFOS-STATUS`, `CHK-AVS-INTERRUPT-MASK`, `CHK-AVS-INTERRUPT-W1C`, `CHK-AVS-NORMAL-STATUS`, `CHK-AVS-READBACK-EMPTY-FIFO-READ` (and 3 more) hold after their compares. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `CHK-AVS-DEBUG-READBACK-NONDESTRUCTIVE`, `CHK-AVS-FIFOS-STATUS`, `CHK-AVS-INTERRUPT-MASK`, `CHK-AVS-INTERRUPT-W1C`, `CHK-AVS-NORMAL-STATUS`, `CHK-AVS-READBACK-EMPTY-FIFO-READ` (and 4 more) hold after their compares. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: None stated.
 '''''
@@ -3144,7 +3145,7 @@ pad-level OCTS checker, so nothing credits it with OCTS coverage; the OCTS sync 
 
 *Source Module*: `smc_sideband_protocol_smoke_test`
 
-*BFM / Model*: ocah_axi_vip (AXI)
+*BFM / Model*: ocah_axi_vip (AXI); a bit-level AVSBus slave responder on the sdata pad
 
 *Run mode*: one testlist entry in `testlists/power.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `ci`; seed 1; tool Verilator (cocotb).
@@ -3156,8 +3157,9 @@ draws nothing from the seed.
 
 *Test Coverage*:
 
-* a read that touches the readback pointer raises that flag, and
-* a read that does not, leaves it clear.
+* Status, interrupt and mask registers at their idle and reset words, and the interrupt clear.
+* `architecture.adoc` (Response Inspection): "`AVS_DEBUG_READBACK` mirrors the top of the FIFO without advancing it, and reads 0xFFFFFFFF when the FIFO is empty." With the FIFO empty the register reads that word twice and raises nothing, and an `AVS_READBACK` read then returns 0 with an error response and raises exactly `READBACK_UNDERFLOW_INT`.
+* A bit-level responder on sdata answers two commands with two different good replies. Two debug reads show the first with the FIFO count still 2, and two pops return both in order.
 
 *Test Procedure*:
 
@@ -3169,7 +3171,8 @@ Drive `smc_sideband_protocol_smoke_test_seq`. Each checker below is a named comp
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-AVS-DEBUG-READBACK-NONDESTRUCTIVE` |Named compare in `smc_sideband_protocol_smoke_test_seq.py`; the run fails if it mismatches
+|`CHK-AVS-DEBUG-READBACK-EMPTY` |With the readback FIFO empty, `AVS_DEBUG_READBACK` reads 0xFFFFFFFF twice (`architecture.adoc`, Response Inspection) and `AVS_INTERRUPT` stays 0; fails on another word or a raised `READBACK_UNDERFLOW_INT`
+|`CHK-AVS-DEBUG-READBACK-NONDESTRUCTIVE` |With two different replies in the readback FIFO, two `AVS_DEBUG_READBACK` reads return the first and `AVS_FIFOS_STATUS` still counts 2; `AVS_READBACK` returns that word (count 1), the debug register shows the second, and the second pop empties the FIFO (count 0), after which the debug register reads 0xFFFFFFFF. Fails on a debug read that pops, a word that differs from the reply sent, or a count off 2, 1, 0
 |`CHK-AVS-FIFOS-STATUS` |`AVS_FIFOS_STATUS` reads OKAY over SEP_IN with rdata equal to the empty-FIFO word from the generated `avsbus_controller.h` (`smc_sideband_protocol_smoke_test_seq.py`); the scoreboard fails the run on a mismatch
 |`CHK-AVS-INTERRUPT-MASK` |Named compare in `smc_sideband_protocol_smoke_test_seq.py`; the run fails if it mismatches
 |`CHK-AVS-INTERRUPT-W1C` |Named compare in `smc_sideband_protocol_smoke_test_seq.py`; the run fails if it mismatches
@@ -3180,7 +3183,7 @@ Drive `smc_sideband_protocol_smoke_test_seq`. Each checker below is a named comp
 |===
 
 
-*Pass Criteria*: `CHK-AVS-DEBUG-READBACK-NONDESTRUCTIVE`, `CHK-AVS-FIFOS-STATUS`, `CHK-AVS-INTERRUPT-MASK`, `CHK-AVS-INTERRUPT-W1C`, `CHK-AVS-NORMAL-STATUS`, `CHK-AVS-READBACK-EMPTY-FIFO-READ` (and 2 more) hold after their compares. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `CHK-AVS-DEBUG-READBACK-NONDESTRUCTIVE`, `CHK-AVS-FIFOS-STATUS`, `CHK-AVS-INTERRUPT-MASK`, `CHK-AVS-INTERRUPT-W1C`, `CHK-AVS-NORMAL-STATUS`, `CHK-AVS-READBACK-EMPTY-FIFO-READ` (and 3 more) hold after their compares. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: None stated.
 '''''
@@ -8768,7 +8771,7 @@ Drive `smc_axil_burst_idle_test_seq`. Each checker below is a named compare the 
 |`CHK-DIAG-AXIL-ACTIVE` |Positive control in `smc_diagnostic_vip_utils.py`: `tb_axil_any_master_active` samples 1 under the same eFuse-bank AXI-Lite request; the run fails if the OR never rises
 |`CHK-EFUSE-BANK-AXIL-ACTIVE` |Positive control in `smc_efuse_vip_utils.py`, reached through `prove_axil_probe_alive`: `tb_axil_efuse_bank_active` samples 1 while a strict SEP_IN read of the eFuse-shim window (expected its generated reset) is in flight; the run fails if the probe never rises
 |`CHK-NONVAC` |Non-vacuity count in `smc_axil_burst_idle_test_seq.py`
-|`CHK-PROBE-AXIL-EXTERNAL-ALIVE` |Named compare in `smc_axil_burst_idle_test_seq.py`; the run fails if it mismatches
+|`CHK-PROBE-AXIL-EXTERNAL-ALIVE` |`tb_axil_external_active` reads 1 on at least one `clk_smc_i` sample during an OKAY SEP_IN read of the external window and returns to 0 afterwards (`cocotb/seq_lib/smc_probe_positive_control.py`); fails on a probe stuck at either level or an error response. The read data is recorded as `OBS-PROBE-AXIL-EXTERNAL-RDATA`
 |===
 
 
@@ -18966,15 +18969,17 @@ Drive `smc_uart_fifo_basic_trigger_reset_test_seq`. Each checker below is a name
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: On a second cold reset, power-good is stable before fuse sense completes, fuse sense completes before the core reset releases, the first retired instruction sits at the specified ROM vector, and cluster isolation is held past both `smc_init_mem_done_o` and the core reset release.
+*Objective*: On a second cold reset, power-good is stable before fuse sense completes, fuse sense completes before the core reset releases, the first retired instruction sits at the specified ROM vector, and cluster isolation releases four cycles after the later of `smc_init_mem_done_o` and the uncore reset release, and after the core reset release.
 
 *Test Coverage*:
 
-* Every observable -- `powergood_stable_o`, `smc_fuse_sense_done_o`, `smc_init_mem_done_o`, core 0 `tb_cpu_core_reset_n`, cluster `tb_cpu_cluster_isolate` -- is first required at its reset level while the cold pin is held, within a bound. Each recorded rise is therefore a bring-up event of this reset and not a stale level left from the initial bring-up.
-* All stamps come from one `clk_smc_i` timeline taken by a single monitor, and the ordering claims are strict inequalities between those stamps; each observable is required resolvable at every sample.
+* Every observable -- `powergood_stable_o`, `smc_fuse_sense_done_o`, `smc_init_mem_done_o`, core 0 `tb_cpu_core_reset_n`, cluster `tb_cpu_uncore_reset_n` and `tb_cpu_cluster_isolate` -- is first required at its reset level while the cold pin is held, within a bound. Each recorded rise is therefore a bring-up event of this reset and not a stale level left from the initial bring-up.
+* All stamps come from one `clk_smc_i` timeline taken by a single monitor, and the ordering claims compare those stamps; each observable is required resolvable at every sample.
+* `clk_rst.adoc`: `powergood_stable` holds the cold-reset extender, and the filtered and extended cold reset feeds the primary reset. `smu-smc.adoc`: fuse sensing starts when the eFuse controller's primary reset is released. Power-good is therefore stable before sensing starts, and before it completes.
+* `clk_rst.adoc` (Reset Architecture): the warm reset waits for the fuse reset, which releases once fuse sensing completes, and `cpu.adoc` holds the cores in reset while the warm reset is asserted. `cpu.adoc` (cluster boundary isolation): the boundary self-isolates on cold boot, "releasing four cycles after SRAM initialization completes and the uncore is out of reset". The core and uncore reset flops are on the same warm reset and follow `RESET_CTRL` once it releases (`clk_rst.adoc`), and both bits reset to 1 (`cpu_ctrl.rdl`), so the core reset releases before the isolation.
 * The first retired PC is compared against the vector `rom.adoc` pins, not against the `CPU_CTRL` reset value the DUT reads back.
 * The two bounded reset legs are scoreboard `WAIT_STATE` handshakes carrying exact expected levels, and the leaf requires the scoreboard to have booked at least two of them, so an expired bound raises there with the last observed state.
-* What this bench cannot show is named and left open: the automatic SRAM zeroing never runs (`smc_disable_sram_auto_init_i` is tied high in `tb_top`, so `smc_init_mem_done_o` rises two `clk_smc_i` edges after the fuse reset releases), the repair and MBIST done inputs are tied high so there is no engine to observe, and the uncore reset has no separate probe.
+* What this bench cannot show is named and left open: the automatic SRAM zeroing never runs (`smc_disable_sram_auto_init_i` is tied high in `tb_top`, so `smc_init_mem_done_o` reports the bypass), and the repair and MBIST done inputs are tied high so there is no engine to observe.
 
 *Test Procedure*:
 
@@ -18990,20 +18995,21 @@ draws nothing from the seed.
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-COLD-BOOT-ORDER` |`powergood_stable` < `fuse_sense_done` < `core_reset_release` <= first retired instruction, as strict inequalities between cycle stamps on one `clk_smc_i` timeline. The retire stamp is taken from `tb_cpu_trace_valid_unmasked`, the retire record without the core-reset mask, so a retire during reset would be stamped before the release and fail the compare; any observable that never reached its boot level inside the bound raises first
+|`CHK-COLD-BOOT-ORDER` |`powergood_stable` < `fuse_sense_done` < `core_reset_release` <= first retired instruction, as compares between cycle stamps on one `clk_smc_i` timeline. The retire stamp is taken from `tb_cpu_trace_valid_unmasked`, the retire record without the core-reset mask, so a retire during reset would be stamped before the release and fail the compare; any observable that never reached its boot level inside the bound raises first
 |`CHK-COLD-BOOT-FIRST-FETCH-AT-ROM-VECTOR` |The first retired hart-0 PC (`tb_cpu_trace_pc_unmasked`) equals the cold-reset ROM vector `rom.adoc` pins, and the retire, stamped from the unmasked probe, happened no earlier than the core reset release
-|`CHK-CLUSTER-SELF-ISOLATED-AT-COLD-BOOT` |`tb_cpu_cluster_isolate` read 1 while the cold pin was held and released strictly after both `smc_init_mem_done_o` rose and the core reset released
-|`CHK-COLD-BOOT-NOT-CLOSED` |A recorded gap, not a compare: sram-auto-init-runs, repair-triggered-by-fuse-sense-done and the repair/MBIST steps, and release-requires-uncore-out-of-reset, each with the tie-off or missing probe that prevents it. Logged unconditionally
+|`CHK-CLUSTER-SELF-ISOLATED-AT-COLD-BOOT` |`tb_cpu_cluster_isolate` read 1 while the cold pin was held and released exactly 4 `clk_smc_i` cycles after the later of `smc_init_mem_done_o` and the release of `tb_cpu_uncore_reset_n`, and after the release of `tb_cpu_core_reset_n` (`clk_rst.adoc`, Reset Architecture: the core and uncore reset flops are on the same warm reset and follow `RESET_CTRL` once it releases; `cpu_ctrl.rdl`: both bits reset to 1). Fails on an earlier or later release, or on a core still in reset when the isolation releases
+|`CHK-COLD-BOOT-NOT-CLOSED` |A recorded gap, not a compare: sram-auto-init-runs, repair-triggered-by-fuse-sense-done and the repair/MBIST steps, each with the tie-off that prevents it, and which of the two isolation conditions came last. Logged unconditionally
 |`CHK-TIMEOUT-PATHS` |One line per bounded reset leg the run took, naming the bound and the `clk_ref_i` cycle at which the expected levels matched. The compare is the scoreboard's -- an expired bound raises there -- so these lines are the record of the bounded legs, not a separate compare
 |`CHK-COLD-BOOT-CHAIN` |Ledger line in the leaf: the stamp dictionary, the first-fetch cycle and PC, and the scoreboard's reset `WAIT_STATE` count. Logged after the leaf requires at least two booked wait checks and requires the sequence to have observed both the reset levels and a first fetch
 |===
 
-*Pass Criteria*: every boot observable reaches its reset level and then its boot level inside the bounds, the three ordering inequalities and the two isolation inequalities hold, the first retired PC is the ROM vector, and the scoreboard books at least two reset `WAIT_STATE` checks. The memory-repair and SRAM-init steps are recorded as not closed and are not part of the claim. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: every boot observable reaches its reset level and then its boot level inside the bounds, the three ordering compares and the two isolation-release compares hold, the first retired PC is the ROM vector, and the scoreboard books at least two reset `WAIT_STATE` checks. The memory-repair and SRAM-init steps are recorded as not closed and are not part of the claim. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The memory-repair and SRAM-init steps are recorded as not closed and are not part of
 the claim: the automatic SRAM zeroing never runs because `smc_disable_sram_auto_init_i` is tied high
-in `tb_top`, the repair and MBIST done inputs are tied high so there is no engine to observe, and
-the uncore reset has no separate probe.
+in `tb_top`, and the repair and MBIST done inputs are tied high so there is no engine to observe.
+The isolation release is timed from the later of its two conditions, so the earlier one is not
+shown to hold the boundary.
 
 '''''
 
@@ -20841,8 +20847,8 @@ during the 2000-cycle hold is recorded only.
 *BFM / Model*: the bench of entry 572 (<<sec-572-smc_flr_sequencer_single_pulse_test>>):
 ocah_axi_vip (AXI) on SEP_IN for the reset unit counters and ISOLATE_REQ_SMC_REG; bench drives
 `tb_top.tb_isolate_sequence_trigger`; bench probes `tb_top.tb_rst_cool_from_flr`,
-`tb_top.tb_flr_posedge_ref`, `tb_top.tb_flr_counter_state` and `tb_top.tb_rst_warm_smc_clk_n`,
-sampled on `clk_ref_i`.
+`tb_top.tb_flr_posedge_ref` and `tb_top.tb_rst_warm_smc_clk_n`, sampled on `clk_ref_i`;
+`tb_top.tb_flr_counter_state` is printed beside each request edge and not compared.
 
 *Run mode*: one testlist entry in `testlists/reset.toml`; groups `all`, `hosted`, `reset`;
 `run_modes` `smoke`; `timeout_sec` 1800; tags `ci`, `reset`, `flr`; seed 1; tool Verilator (cocotb).
@@ -20875,12 +20881,11 @@ single-request width and nothing after it.
   watch 320 more edges, require one fall and one rise and record the pre-reset count and the
   hold; drop the FLR input, wait for the warm smc-clock reset to fall and come back, clear
   ISOLATE_REQ_SMC_REG.
-. Overlap: raise the FLR input; wait for `tb_flr_counter_state` = COUNT_DOWN; 24 edges later drop
+. Overlap: raise the FLR input; wait for the first `tb_flr_posedge_ref`; 24 edges later drop
   the input for 8 edges and raise it (second edge, cool still 1); wait for the cool fall; 24
   edges later drop the input for 8 edges and raise it (third edge, cool still 0); wait for the
   cool rise; watch 320 more edges; require the three request edges seen by `tb_flr_posedge_ref`,
-  the second met with `tb_flr_counter_state` COUNT_DOWN and the third met with it IDLE before the
-  rise; a second fall fails with its distance from the third edge beside the arm leg's pre-reset
+  the second before the cool fall and the third between the fall and the rise; a second fall fails with its distance from the third edge beside the arm leg's pre-reset
   count; require exactly one fall and one rise, the fall as many edges after the first request
   edge as in the arm leg and the hold equal to the arm leg's; recover as in step 2;
   write both counters to 0 and read them back.
@@ -20891,8 +20896,8 @@ single-request width and nothing after it.
 |===
 |Checker |Description
 |`CHK-FLR-NO-REQUEUE` |After the arm leg's single pulse, the overlap leg must show its three
-  request edges on `tb_flr_posedge_ref`, the second met in COUNT_DOWN and the third in IDLE, then
-  exactly one fall and one rise of `tb_rst_cool_from_flr`, the pre-reset count from the first
+  request edges on `tb_flr_posedge_ref`, the second before `tb_rst_cool_from_flr` falls and the
+  third between its fall and its rise, then exactly one fall and one rise of `tb_rst_cool_from_flr`, the pre-reset count from the first
   edge and the hold both equal to the arm leg's, and no fall in the 320 `clk_ref_i` edges watched
   after the release.
 |===
@@ -21825,12 +21830,22 @@ of `smc_zeroer_regclk_cg_test` states what that leaves out.
 `run_modes` `smoke`; `timeout_sec` 1800; tags `ci`, `clock`; seed 1; tool Verilator (cocotb).
 
 *Randomization*: RANDCFG: the seed draws the three hysteresis window values (low, middle, high) and
-the extra values; the expected gate timing is a function of the drawn configuration.
+the extra values; the order of the drawn values is the expected order of the measured delays.
 
 *Objective*: LIVE hysteresis-window scaling.
 
 *Test Coverage*:
 
+* `clk_rst.adoc` says that "Most gates in `u_smc_base` are activity-based" and that each stops its
+  clock "once the port has been idle for the programmed hysteresis", and gives the DMA as an example
+  of the clock-gating controls: "DMA uses a six-bit hysteresis input and bus-aware wakeup". No
+  hand-written document gives an exact number of idle cycles for the DMA gate. For eight programmed
+  values the last edge of that clock must be within one `clk_smc_i` cycle of the programmed number
+  after the DMA activity ends, with no gap before it. The first rise that samples the activity input
+  of the gate at 0 is cycle 1. The exact number is in the `WINDOW` line and is not graded.
+* The activity input of the gate, the reference of these compares, is checked as in
+  `CHK-DMA-HYST-SWEEP` of `smc_dma_cg_activity_test`.
+* The delay must grow strictly from the low to the middle to the high value.
 * Hysteresis encodings are drawn from `HYST_LEGAL_LO..HYST_LEGAL_HI` in
   `smc_clk_multi_window_test_seq.py`; the 0..8 band is never programmed, so the
   card claims nothing about it.
@@ -21846,7 +21861,7 @@ Drive `smc_clk_multi_window_test_seq`. Each checker below is a named compare the
 |===
 |Checker |Description
 |`CHK-DMA-PAYLOAD-GOLDEN` |The DMA destination read back over JTAG-AXI equals the predicted payload for every repetition, as a scoreboard memory-model CHECK compare
-|`CHK-HYST-WINDOW` |Named compare in `smc_clk_multi_window_test_seq.py`; the run fails if it mismatches
+|`CHK-HYST-WINDOW` |In every window the last edge of the gated DMA clock is within one `clk_smc` cycle of the programmed number of idle cycles after the activity ends, every idle rise before it has an edge, and none follows it while the clock is watched; the clock is then stopped at 0, sampled at 4 more rises; the delays of the low, middle and high values grow strictly. Rises with activity and no edge are counted in the `WINDOW` line and not graded. Fails on a clock that stops two or more cycles early or late, or never, that skips a cycle in the countdown or runs again, on a clock that is parked at 1, and on an activity input that is wrong more than 2 rises into a phase
 |`CHK-NONVAC` |Non-vacuity count in `smc_clk_multi_window_test_seq.py`
 |`CHK-TIMEOUT-PATHS` |Named compare in `smc_clk_multi_window_test_seq.py`; the run fails if it mismatches
 |===
@@ -21854,8 +21869,10 @@ Drive `smc_clk_multi_window_test_seq`. Each checker below is a named compare the
 
 *Pass Criteria*: `CHK-DMA-PAYLOAD-GOLDEN`, `CHK-HYST-WINDOW`, `CHK-NONVAC`, `CHK-TIMEOUT-PATHS` hold after their compares. Enrolled in: `all`, `hosted`, `clock`.
 
-*Scope limit*: Hysteresis encodings are drawn from the legal range only; the 0..8 band is never
-programmed, so nothing is claimed about it.
+*Scope limit*: Values 0 to 8 are never programmed, so nothing is claimed about them. A backend busy
+signal or a frontend wakeup signal that is itself wrong is not seen, since both are inputs of the
+gate and of the check. An activity input that is late by up to 2 `clk_smc` rises passes. A design
+that stops the backend clock during a long stall of a transfer would fail the activity check.
 '''''
 
 [[sec-062-smc_clk_running_test]]
@@ -22665,10 +22682,10 @@ Drive `smc_dma_cg_activity_test_seq`. Each checker below is a named compare the 
 |Checker |Description
 |`CHK-DMA-GATE-OFF` |With the DMA idle, the gated clock has an edge at all 16 `clk_smc` rises of a window before gating is enabled, at every rise recorded before the enable, and at most the programmed hysteresis (8) of edges in all from the enable to the end of the recording, 24 rises after the readback of the enable (`clk_rst.adoc`: a gate stops its clock once the port has been idle for the programmed hysteresis). Once stopped the clock does not run again; a late, leaking or reopening gate fails
 |`CHK-DMA-GATING-DISABLED` |With DMA clock gating disabled the clock has a rising edge at all 16 `clk_smc` rises of the observation window; edges are counted, so a clock stuck at 1 fails
-|`CHK-DMA-HYST-RACE` |Activity returns three times while the countdown runs, the first two after drawn waits and the third with at most 12 cycles of the countdown left, a bound on the bench stimulus (the idle cycles before each are measured at the activity input of the gate and must lie inside the countdown). The gated clock has an edge at every `clk_smc` rise from the first activity to the last busy fall; the token carries the counted number of missing edges. After the last activity it has an edge at exactly the programmed number of idle `clk_smc` cycles and none in the 20 or more rises recorded after them. An edge away from a `clk_smc` rise fails. Cycle 1 is the first `clk_smc` rise that samples the activity input of the gate at 0. As an extra compare, that delay is longer than the sweep's delay for every smaller value and shorter than for every larger one
-|`CHK-DMA-HYST-SWEEP` |For every swept value, over a recording from the start of a register read to 90 rises after it, the gated clock has an edge at every `clk_smc` rise with activity, at each of the first idle cycles up to the stored field value, and at no other time; with a stored value of 0 a gate that never opens misses the edges during the activity (`clk_rst.adoc`: a gate stops its clock once the port has been idle for the programmed hysteresis; `zeroer.adoc`: the zeroer register clock runs with a transaction in flight and for `cg_hysteresis_i` idle cycles after it; `CLOCK_GATE_CONTROL.cg_hysteresis` feeds both gates), and, as an extra compare, of any two swept values the larger gives the longer delay. Cycle 1 is the first `clk_smc` rise that samples the activity input of the gate at 0.
-|`CHK-DMA-WAKEUP-BACKEND` |Activity here is the activity input of the clock gate (`tb_dma_gater_busy`). From the first activity of a second DMA transfer to 16 rises after its DONE has been read, the gated clock has an edge at every `clk_smc` rise with activity, at each of the first 8 idle rises after it (the programmed hysteresis), and at no other time; the recording must hold at least one rise at which the clock has to be stopped, and the token carries the number of idle rises, idle edges and stopped rises. The exact count is an inference: `clk_rst.adoc` says only that a gate stops its clock once the port has been idle for the programmed hysteresis, and the nearest text on the count is that of another gate, `zeroer.adoc`, clock gating control table ("a transaction in flight and for `cg_hysteresis_i` idle cycles after it"). That the clock runs again without a lost cycle rests on `CHANGELOG.md` ("opening as soon as the DMA had work"). The activity input must also be 1 at every rise at which the DMA busy output is 1, so a gate input that drops the backend during the transfer fails; no document states this relation, and it is a consistency check of the bench. Inside the transfer a window of 8 rises with only the backend busy must exist and has an edge at each of them. A frontend or backend busy signal that itself falls too early is not seen, since the gate input and the busy output both use these signals
-|`CHK-DMA-WAKEUP-FRONTEND` |With the gated clock stopped, a DMA start wakes it: the first `clk_smc` rise that finds the DMA with work (`tb_dma_gater_busy`) is already a rise of the gated clock, the DMA has work no later than its busy output rises, and from the stopped clock to 4 rises after the start read has returned and the DMA is busy the clock has an edge at every rise with activity, at an idle rise only within the 8 cycles the hysteresis allows, and at no other time; the length of the countdown is left to `CHK-DMA-HYST-SWEEP` and `CHK-DMA-HYST-RACE`. A gate that opens late or drops an edge fails. `CHANGELOG.md` is the only source of the opening: "SMC DMA clock gate waited for its busy hysteresis instead of opening as soon as the DMA had work"
+|`CHK-DMA-HYST-RACE` |Activity returns three times while the countdown runs, the first two after drawn waits and the third with at most 12 cycles of the countdown left, a bound on the bench stimulus (the idle cycles before each are measured at the activity input of the gate and must lie inside the countdown). The gated clock has an edge at every `clk_smc` rise from the first activity to the last busy fall; the token carries the counted number of missing edges. After the last activity it has an edge at exactly the programmed number of idle `clk_smc` cycles and none in the 20 or more rises recorded after them. An edge away from a `clk_smc` rise fails. Cycle 1 is the first `clk_smc` rise that samples the activity input of the gate at 0. As an extra compare, that delay is longer than the sweep's delay for every smaller value and shorter than for every larger one. The activity input is checked as in `CHK-DMA-HYST-SWEEP`.
+|`CHK-DMA-HYST-SWEEP` |For every swept value, over a recording from the start of a register read to 90 rises after it, the gated clock has an edge at every `clk_smc` rise with activity, at each of the first idle cycles up to the stored field value, and at no other time; with a stored value of 0 a gate that never opens misses the edges during the activity (`clk_rst.adoc`: a gate stops its clock once the port has been idle for the programmed hysteresis; `zeroer.adoc`: the zeroer register clock runs with a transaction in flight and for `cg_hysteresis_i` idle cycles after it; `CLOCK_GATE_CONTROL.cg_hysteresis` feeds both gates), and, as an extra compare, of any two swept values the larger gives the longer delay. Cycle 1 is the first `clk_smc` rise that samples the activity input of the gate at 0. The activity input of the gate is checked too, with a bench margin: more than 2 `clk_smc` rises into a phase in which a backend is busy (`tb_dma_backend_busy`) it must be 1 (`dma.adoc`: "the request manager and backend use a separate activity/hysteresis gate", "Clock gating does not abort transfers"), and more than 2 rises into a phase in which the backend and the frontend are idle and no AXI control command is in flight (`tb_dma_frontend_wakeup`) it must be 0 (`clk_rst.adoc`: "Most gates in `u_smc_base` are activity-based" and each stops its clock "once the port has been idle for the programmed hysteresis"; "DMA uses a six-bit hysteresis input and bus-aware wakeup"). Both are readings of this plan; a design that stops the backend clock during a long stall of a transfer would fail the busy side. The backend and wakeup signals are inputs of the gate, so one that is itself wrong moves both sides and is not seen. No document gives a time, so the first 2 rises of a phase, and all rises with only the frontend busy or a control command in flight, are logged in `OBS-DMA-ACTIVITY-INPUT` and not graded. The register reads of the sweep and of the race must raise the input, as their stimulus
+|`CHK-DMA-WAKEUP-BACKEND` |Activity here is the activity input of the clock gate (`tb_dma_gater_busy`). From the first activity of a second DMA transfer to 16 rises after its DONE has been read, the gated clock has an edge at every `clk_smc` rise with activity, at each of the first 8 idle rises after it (the programmed hysteresis), and at no other time; the recording must hold at least one rise at which the clock has to be stopped, and the token carries the number of idle rises, idle edges and stopped rises. The exact count is an inference: `clk_rst.adoc` says only that a gate stops its clock once the port has been idle for the programmed hysteresis, and the nearest text on the count is that of another gate, `zeroer.adoc`, clock gating control table ("a transaction in flight and for `cg_hysteresis_i` idle cycles after it"). That the clock runs again without a lost cycle rests on `CHANGELOG.md` ("opening as soon as the DMA had work"). The activity input must also be 1 at every rise at which the DMA busy output is 1, so a gate input that drops the backend during the transfer fails; no document states this relation, and it is a consistency check of the bench. Inside the transfer a window of 8 rises with only the backend busy must exist and has an edge at each of them. A frontend or backend busy signal that itself falls too early is not seen, since the gate input and the busy output both use these signals. The activity input is checked as in `CHK-DMA-HYST-SWEEP`.
+|`CHK-DMA-WAKEUP-FRONTEND` |With the gated clock stopped, a DMA start wakes it: the first `clk_smc` rise that finds the DMA with work (`tb_dma_gater_busy`) is already a rise of the gated clock, the DMA has work no later than its busy output rises, and from the stopped clock to 4 rises after the start read has returned and the DMA is busy the clock has an edge at every rise with activity, at an idle rise only within the 8 cycles the hysteresis allows, and at no other time; the length of the countdown is left to `CHK-DMA-HYST-SWEEP` and `CHK-DMA-HYST-RACE`. A gate that opens late or drops an edge fails. `CHANGELOG.md` is the only source of the opening: "SMC DMA clock gate waited for its busy hysteresis instead of opening as soon as the DMA had work". The activity input is checked as in `CHK-DMA-HYST-SWEEP`.
 |`CHK-NONVAC` |Non-vacuity count in `smc_dma_cg_activity_test_seq.py`
 |`CHK-NONVAC-P2` |Named compare in `smc_dma_cg_activity_test_seq.py`; the run fails if it mismatches
 |`CHK-TIMEOUT-PATHS` |Named compare in `smc_dma_cg_activity_test_seq.py`; the run fails if it mismatches
@@ -22765,7 +22782,7 @@ Drive `smc_static_cg_sanity_test_seq`. Each checker below is a named compare the
 |===
 |Checker |Description
 |`CHK-DMA-GATE-DISABLED-FREE-RUN` |With DMA clock gating disabled the gated DMA clock has a rising edge at all `clk_smc` rises of the observation window
-|`CHK-ENABLE-THRESHOLD` |With `CG_HYSTERESIS` 9 and 63 the gated DMA clock has an edge at each of that many idle `clk_smc` cycles after the activity ends, at every rise with activity, and at no other time from before the DMA start until the clock has been quiet for 4 rises after the countdown; every edge is counted, so a clock that skips cycles in the countdown fails (`clk_rst.adoc`: a gate stops its clock once the port has been idle for the programmed hysteresis; `zeroer.adoc`: the zeroer register clock runs with a transaction in flight and for `cg_hysteresis_i` idle cycles after it; `CLOCK_GATE_CONTROL.cg_hysteresis` feeds both gates), and, as an extra compare, 63 gives the longer delay. Cycle 1 is the first `clk_smc` rise that samples the activity input of the gate at 0.
+|`CHK-ENABLE-THRESHOLD` |With `CG_HYSTERESIS` 9 and 63 the gated DMA clock has an edge at each of that many idle `clk_smc` cycles after the activity ends, at every rise with activity, and at no other time from before the DMA start until the clock has been quiet for 4 rises after the countdown; every edge is counted, so a clock that skips cycles in the countdown fails (`clk_rst.adoc`: a gate stops its clock once the port has been idle for the programmed hysteresis; `zeroer.adoc`: the zeroer register clock runs with a transaction in flight and for `cg_hysteresis_i` idle cycles after it; `CLOCK_GATE_CONTROL.cg_hysteresis` feeds both gates), and, as an extra compare, 63 gives the longer delay. Cycle 1 is the first `clk_smc` rise that samples the activity input of the gate at 0. The activity input is checked as in `CHK-DMA-HYST-SWEEP` of `smc_dma_cg_activity_test`.
 |`CHK-MODULE-GATING` |Named compare in `smc_static_cg_sanity_test_seq.py`; the run fails if it mismatches
 |`CHK-NONVAC` |Non-vacuity count in `smc_static_cg_sanity_test_seq.py`
 |`CHK-TIMEOUT-PATHS` |Every bounded wait on the proof path (gate-off, busy, done, re-gate) completed inside its ceiling, logged per window; an expired wait raises before the token
@@ -22800,7 +22817,7 @@ draws nothing from the seed.
 *Test Coverage*:
 
 * COMPLETION -- the follow-on op must start and complete a write to its own destination `P2_DEST_OP2`, at every swept timing including the 1-cycle-before overlap (`completion_scored=1`).
-* MID-BUSY GLITCH -- while zeroer_busy_o==1 for either operation, axi_clk_enable must stay asserted, at every swept timing (`mid_busy_glitch_scored=1`).
+* MID-BUSY GLITCH -- from the first edge after zeroer_busy_o rises until it falls, for either operation, the gated AXI clock must have a rising edge at every `clk_smc` rise, at every swept timing (`mid_busy_glitch_scored=1`).
 
 *Test Procedure*:
 
@@ -22815,10 +22832,10 @@ Drive `smc_zeroer_axiclk_cg_test_seq`. Each checker below is a named compare the
 |`CHK-NONVAC` |Non-vacuity count in `smc_zeroer_axiclk_cg_test_seq.py`
 |`CHK-NONVAC-P2` |Named compare in `smc_zeroer_axiclk_cg_test_seq.py`; the run fails if it mismatches
 |`CHK-TIMEOUT-PATHS` |Named compare in `smc_zeroer_axiclk_cg_test_seq.py`; the run fails if it mismatches
-|`CHK-ZAXI-BUSY-ENABLE` |The gated AXI clock runs while the Zeroer is busy (`zeroer.adoc`, clock gating control table): the first clock edge after busy rises is on and so is every later one until busy falls; a late resume or a missing edge fails
-|`CHK-ZAXI-DISABLE-CG` |With the Zeroer AXI clock gate disabled the clock toggles on every cycle of the observation window
-|`CHK-ZAXI-GATE-OFF-IDLE` |With the zeroer idle, the AXI clock is off from the first clock edge after the gate enable rises (`tb_zeroer_cg_en`, sampled by a task started before the enable write) and shows zero toggles across the idle observation window; the post-reset re-gate latency in `CHK-NONVAC` is timed from the same origin
-|`CHK-ZAXI-RESET-OVERRIDE` |The primary reset asserts within 33 reference-clock cycles of the cool-reset pin falling: the 32-sample de-glitcher of `clk_rst.adoc` plus one cycle for the phase at which the pin falls, and with the zeroer held in reset the gated AXI clock toggles on every cycle of the observation window; the reset override defeats the gate
+|`CHK-ZAXI-BUSY-ENABLE` |The gated AXI clock runs while the Zeroer is busy (`zeroer.adoc`, clock gating control table): from the start of the trigger writes to 16 or more rises after busy has fallen it has an edge at every `clk_smc` rise with busy high and at no other. The table names no idle cycles after busy for this clock, so none is allowed; a late resume, a missing edge or a clock that runs on after busy falls fails. The same compare over the whole back-to-back sweep, the gaps between two busy pulses included, is part of `CHK-NONVAC-P2`
+|`CHK-ZAXI-DISABLE-CG` |With the Zeroer AXI clock gate disabled the clock has a rising edge at every `clk_smc` rise of the observation window; edges are counted, so a clock stuck at 1 fails
+|`CHK-ZAXI-GATE-OFF-IDLE` |With the zeroer idle, the AXI clock has an edge at every `clk_smc` rise before the gate enable rises (`tb_zeroer_cg_en`) and none from the first rise after it to 16 rises after the readback of the enable; at each of those 16 rises the clock is also sampled low, so a clock that is parked at 1 fails. The recording starts before the enable write; the post-reset counts in `CHK-NONVAC` are taken the same way
+|`CHK-ZAXI-RESET-OVERRIDE` |The primary reset asserts within 33 reference-clock cycles of the cool-reset pin falling: the 32-sample de-glitcher of `clk_rst.adoc` plus one cycle for the phase at which the pin falls, and with the zeroer held in reset the gated AXI clock toggles on every cycle of the observation window; `tb_zeroer_cg_en` at both ends of the window is part of the line
 |`CHK-ZEROER-AXICLK-COMPLETION` |Named compare in `smc_zeroer_axiclk_cg_test_seq.py`; the run fails if it mismatches
 |`CHK-ZEROER-AXICLK-NOGLITCH` |Named compare in `smc_zeroer_axiclk_cg_test_seq.py`; the run fails if it mismatches
 |===
@@ -22827,7 +22844,14 @@ Drive `smc_zeroer_axiclk_cg_test_seq`. Each checker below is a named compare the
 *Pass Criteria*: `CHK-NONVAC`, `CHK-NONVAC-P2`, `CHK-TIMEOUT-PATHS`, `CHK-ZAXI-BUSY-ENABLE`, `CHK-ZAXI-DISABLE-CG`, `CHK-ZAXI-GATE-OFF-IDLE` (and 3 more) hold after their compares. Enrolled in: `all`, `hosted`, `clock`.
 
 *Scope limit*: The origin of the resume compare is the design's own `zeroer_busy_o`; the *Scope limit*
-of `smc_zeroer_regclk_cg_test` states what that leaves out.
+of `smc_zeroer_regclk_cg_test` states what that leaves out: a `zeroer_busy_o` that rises late
+after the start write, with the AXI clock equally late, is not seen. Nor is a `zeroer_busy_o` that
+falls late, since the end of the clock is compared with the same signal.
+The AXI clock runs while `cg_enable_i` is low, the zeroer is busy or `rst_ni` is asserted
+(`zeroer.adoc`). The cool reset that asserts `rst_ni` also returns `zeroer_cg_en` to its reset value
+0, so `CHK-ZAXI-RESET-OVERRIDE` shows that the clock runs during the reset and not that the reset
+term alone overrides an enabled gate.
+
 '''''
 
 [[sec-067-smc_zeroer_cg_indep_test]]
@@ -37619,7 +37643,7 @@ reserved pads); every other stimulus value is pinned.
 
 * `hw/ip/gpio/doc/architecture.adoc` (Interrupts): the input passes through a three-stage synchronizer before interrupt detection; the selected condition is registered on `clk_i` and gated by `interrupt_enable` at `interrupt_o`; detection uses the synchronized input independently of whether register readback is selected. (Input Readback): `pad2core` returns the synchronized input only when `interface_enable` or `use_reg_rx` selects readback. `interface.adoc` (Interrupt Specifications) gives 2-3 clock cycles; the leaf grades the architecture figure, 4 rises, and reports the measured one.
 * On each drawn pad, with RX enabled through `interface_enable` and the interrupt enabled: a 0 -> 1 edge under the rising type, a 1 -> 0 edge under the falling type and a 0 -> 1 edge under the active-high level type each raise exactly this pad's bit 4 rises after the drive; the edge pulses hold one rise; `pad2core` reads 0 with the pad low and 1 with the pad high.
-* On the first drawn pad with only `interrupt_enable` and the rising type set (no `interface_enable`, no `use_reg_rx`): `pad2core_en` is 1 from `INPUT_BY_DEFAULT`, the edge raises the bit 4 rises later for one rise, and `pad2core` reads 0 with the pad high.
+* On the first drawn pad with only `interrupt_enable` and the rising type set (no `interface_enable`, no `use_reg_rx`): `pad2core_en` is 1 from `INPUT_BY_DEFAULT` (`smu-smc.adoc` (GPIO Pad Integration): "Default input/output direction is defined by `smc_padring_pkg::DefaultDirectionMap`, not by the table"; that constant has only pads 59-62 and 64-66 as outputs, and none of them is drawn), the edge raises the bit 4 rises later for one rise, and `pad2core` reads 0 with the pad high.
 * Every wait for the interrupt is bounded by 16 rises and its expiry fails; no sample before the interrupt may show any other bit.
 
 *Test Procedure*:
@@ -37664,7 +37688,7 @@ draws nothing from the seed.
 
 *Test Coverage*:
 
-* `periphs.adoc` (parameter table): `INPUT_BY_DEFAULT` per instance from `smc_padring_pkg::DefaultDirectionMap`, input on 60 of 67 GPIOs and output on the remaining 7; the package the document delegates to names them as pads 59-62 and 64-66. `gpio` `architecture.adoc` (Data and Direction Ownership, priority 4): with no owner, output data 0, TX disabled, RX set by `INPUT_BY_DEFAULT`; (Reset and Strap Capture): `rst_cold_ni` forces controller outputs to data 0, TX disabled and RX = `INPUT_BY_DEFAULT`.
+* `periphs.adoc` (parameter table): `INPUT_BY_DEFAULT` per instance from `smc_padring_pkg::DefaultDirectionMap`, input on 60 of 67 GPIOs and output on the remaining 7; `smu-smc.adoc` (GPIO Pad Integration): "Default input/output direction is defined by `smc_padring_pkg::DefaultDirectionMap`, not by the table". In that constant the output pads are 59-62 and 64-66; the sequence holds them as a literal list. `gpio` `architecture.adoc` (Data and Direction Ownership, priority 4): with no owner, output data 0, TX disabled, RX set by `INPUT_BY_DEFAULT`; (Reset and Strap Capture): `rst_cold_ni` forces controller outputs to data 0, TX disabled and RX = `INPUT_BY_DEFAULT`.
 * In operation the map is graded on the pads whose `lsio_interface_select` is 0: every one has RX on (all free pads are inputs in the map), TX off and data 0, at entry and again after the cold reset's release.
 * Pads 1 and 2 (SPI lanes 1 and 2, no LSIO owner at reset) are programmed as register-owned outputs driving 1 with RX off before the reset, so the forcing has state to undo: with the cold reset asserted `core2pad_en_o` is 0 on all 67 pads, `core2pad_o` is 0 on all 67 and `pad2core_en_o` equals the map, 60 ones with pads 59-62 and 64-66 off, LSIO-owned pads included.
 * After the release the fuse sense is waited for, the free pads read the map again and the two programmed DATA_CTRL words read 0.
@@ -37682,7 +37706,7 @@ draws nothing from the seed.
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-GPIO-DEFAULT-DIRECTION-MAP` |With the cold reset asserted after two pads were programmed as outputs driving 1 with RX off: `pad2core_en_o` == `DefaultDirectionMap` (popcount 60, off exactly on pads 59-62 and 64-66), `core2pad_en_o` == 0 and `core2pad_o` == 0 on all 65; at entry and after the release every pad with `lsio_interface_select` 0 has RX on, TX off and data 0, and the programmed DATA_CTRL words read 0 after the release. Fails on any pad off the map under reset, an output enable or data 1 under reset, a free pad off the map in operation, or a register that survived the reset
+|`CHK-GPIO-DEFAULT-DIRECTION-MAP` |With the cold reset asserted after two pads were programmed as outputs driving 1 with RX off: `pad2core_en_o` == `DefaultDirectionMap` (popcount 60, off exactly on pads 59-62 and 64-66), `core2pad_en_o` == 0 and `core2pad_o` == 0 on all 67; at entry and after the release every pad with `lsio_interface_select` 0 has RX on, TX off and data 0, and the programmed DATA_CTRL words read 0 after the release. Fails on any pad off the map under reset, an output enable or data 1 under reset, a free pad off the map in operation, or a register that survived the reset
 |`CHK-GPIO-STRAP-PADS-INPUT` |With the cold reset asserted, every strap bit `straps.rdl` assigns in `STRAPS_LO` and `STRAPS_HI` indexes a pad whose `pad2core_en_o` bit is 1 and whose `core2pad_en_o` bit is 0, and none is on pads 59-62 or 64-66. An RDL-to-pad-map consistency check: with `CHK-GPIO-DEFAULT-DIRECTION-MAP` holding the vectors to the map, it fails only on a strap bit `straps.rdl` assigns to an output-by-default pad or beyond the pads
 |===
 
@@ -48355,7 +48379,8 @@ UART without its pads sees the serial idle level on its receive and CTS inputs. 
 *Scope limit*: The pad buses are read at the bench observation points, before the pad cells; the
 TX path is graded at idle and under `LCR.SET_BREAK`, not with a frame (`smc_uart_sanity_test`
 carries bytes across the pads of the four instances). The idle level of the I2C and I3C inputs
-with their pads deselected is not observed. Not in `hosted`: the leaf has no Verilator run yet.
+with their pads deselected is not observed. Not in `hosted`: the leaf passes on
+Verilator and is kept out by the note in `testlists/all.toml`.
 
 '''''
 
@@ -52711,7 +52736,7 @@ with a transaction still open, is left to `smc_i2c_controller_disable_stop_test`
 
 *Source Module*: `smc_avsbus_frame_sequencing_test`
 
-*BFM / Model*: ocah_axi_vip (AXI); the AVSBus sdata pad driven at its idle or responding level by the bench
+*BFM / Model*: ocah_axi_vip (AXI); the AVSBus sdata pad driven at its idle or responding level by the bench, and in the held-reply leg by the bit-level responder `AvsReplyDriver`
 
 *Run mode*: one testlist entry in `testlists/power.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `ci`; seed 1; tool Verilator (cocotb).
@@ -52732,14 +52757,14 @@ draws nothing from the seed.
 * The slave-issued interrupt cleared once nothing can raise it again. `avsbus_controller.sv` raises it while the bus is idle with sdata low and at the end of a first subframe whose reply opens with two zero bits, so with sdata at its responding level a clear is overtaken at once. With sdata released high neither can, and the clear has to hold until sdata is taken low again.
 * The readback FIFO overflowing from the bus side. Each launch checks the room left for the reply of the frame it launches, but a frame launched while an earlier one is still retrying has its reply buffered and pushed later, after the earlier reply has taken the last slot. With one slot left before a retried pair, the second reply meets a full FIFO and raises `READBACK_OVERFLOW_INT`: a reply to a command already launched is lost, as `architecture.adoc` allows. The pair is queued behind a full FIFO, which launches nothing, and one reply is then popped, so both commands are waiting when the first launch is decided and the second goes out as a middle subframe whatever the AVS clock rate.
 * A command held back by the reply that takes the last readback slot. Three commands are queued behind a full readback FIFO and one reply is popped; the first two go out as one frame, the first reply takes the last slot at the end of the middle subframe with the third command still queued, and the third has to wait until a second pop and then go out on its own. `architecture.adoc` says nothing new is launched while the FIFO is full. The leg records `AVS_INTERRUPT`, which on this design shows `READBACK_OVERFLOW_INT`: the second reply of that frame meets the full FIFO.
-* A reply the master had to buffer. A frame retried while a later frame is already on the wire leaves that later reply pending; when the master returns to it, it either retries that one too or, if it is good, resynchronises the slave. The bench decides which by driving the pad: the retries are provoked at the idle level and the pad is then released to its responding level, so the buffered reply is a good one.
+* A reply the master had to hold. `architecture.adoc`: "A reply that arrives during a retry of the preceding command is held and processed after the retries finish. Every retry sequence ends with a slave resync." A bit-level responder on sdata answers the first of two back-to-back commands with acknowledge 1 (resource unavailable), the second with a good reply and the retry with another good reply, each with its CRC-3. The pair is queued behind a full readback FIFO, which launches nothing, and two replies are then popped, so both commands are waiting when the first launch is decided and both replies find room.
 
 *Test Procedure*:
 
 [arabic]
 . With the pad at its responding level and the readback FIFO drained, queue one command and require a response, the last-subframe shift state on the debug bus and no middle-subframe state.
 . Queue several commands one at a time with a short gap, and require a response for each.
-. Error injection. Point: the AVSBus sdata pad. Kind: the pad held at its idle level with a retry budget programmed; two queued commands are answered as not responding. Expected response: `TOTAL_RETRIES` moves, and once the pad is released to its responding level the buffered reply takes the master to the slave-resynchronisation state on the debug bus. Queue the two commands, wait for `TOTAL_RETRIES` to move, then release the pad and require that state.
+. Error injection. Point: the AVSBus sdata pad. Kind: a reply with acknowledge 1 to the first of two back-to-back commands, with a retry budget of 2. Expected response: one retry of the first command while the second one's good reply is held, `AVS_PROCESS_PREVIOUS_SDATA` followed by `AVS_SLAVE_RESYNC` on the debug bus, `TOTAL_RETRIES` up by one, three master subframes, and both good replies read back in command order. Fill the readback FIFO, queue the two commands and require both still queued, pop two replies, wait for a full FIFO and an idle bus, then compare each of these.
 . With the readback FIFO filled, queue three commands, require all three still queued, pop one reply, and after the frame that refills the FIFO require one command still queued; pop again and require that command to go out and its reply to arrive.
 
 *Checkers*:
@@ -52749,7 +52774,7 @@ draws nothing from the seed.
 |Checker |Description
 |`CHK-AVS-SINGLE-COMMAND` |A command with nothing behind it produced its response and took the machine through the last-subframe shift with no middle-subframe state on the debug bus; a middle subframe seen fails
 |`CHK-AVS-LATE-COMMAND` |Commands written one at a time while the bus ran all produced responses
-|`CHK-AVS-BUFFERED-REPLY` |After a retry with a second frame on the wire, a buffered reply that turned out good took the master to the slave resynchronisation rather than another retry
+|`CHK-AVS-BUFFERED-REPLY` |With a good reply held behind the retry of the command before it, the debug bus held `AVS_PROCESS_PREVIOUS_SDATA` and then `AVS_SLAVE_RESYNC` as the next state, `TOTAL_RETRIES` rose by exactly 1, mdata carried the first command twice and the second once, and `AVS_READBACK` gave the retry's reply and then the held one. Fails on a retry of the held reply, a lost or reordered reply, or a resync that does not follow the evaluation
 |`CHK-AVS-LONE-RETRY` |A command with nothing behind it, answered as not responding, was retried from its last subframe with a transmit-only retry
 |`CHK-AVS-BACK-TO-BACK` |A command written while another frame's last subframe was on the wire started its first subframe straight from the end of it, and both replies arrived
 |`CHK-AVS-SUPPRESSED-MID` |With `MAX_RETRIES` at 0 and three commands queued, every failing reply was kept without a retry, including one ended at a middle subframe with more commands waiting
@@ -52759,7 +52784,7 @@ draws nothing from the seed.
 |`CHK-AVS-READBACK-OVERFLOW` |With one readback slot left before a retried pair, the second frame's buffered reply met a full FIFO and raised `READBACK_OVERFLOW_INT`, which its clear removed
 |===
 
-*Pass Criteria*: all three checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: all ten checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: In the launch-gate leg `AVS_INTERRUPT` is recorded, not compared; on this design it
 shows `READBACK_OVERFLOW_INT` from the second reply of that frame meeting the full FIFO.
@@ -55048,7 +55073,7 @@ draws nothing from the seed.
 *Test Coverage*:
 
 * Parity: with the transmitter disabled (divisor 0) one character is queued in the UART0 TX FIFO, so its entry stays at the head. The stored odd-parity bit of that entry is flipped in place; the data bits are untouched. `tb_uart_err_raw` must read exactly `0001` and `tb_ras_uart_intg_err` 1 within the bound. With `IER.EFEI` clear four IIR reads must report no id 7 and `tb_uart_irq_raw[0]` must be 0, while `tb_uart_irq_combined[0]` (peripheral interrupt 18), held 0 for 32 cycles before the fault, must already be 1: the SMC ORs `uart_err_o` into that line (`hw/ip/uart/uart_16550/doc/index.adoc`, Integration), so the mask hides the UART's own request and not the system interrupt. With `IER.EFEI` set IIR must read `0xCE` (pending, id 7, FIFOs enabled) and `tb_uart_irq_raw[0]` must be 1. Two further IIR reads must still return `0xCE` with `err_o` high after each. Clearing `IER.EFEI` must remove id 7 while `err_o` stays high. Enabling the transmitter (divisor 1) pops the entry: `err_o` and the RAS bit must fall and `LSR.THRE` must set; the storage is read back and printed, not compared, to show the flipped bit is still there and no longer reported.
-* Pointer: after an `FCR.XMIT_FIFO_RESET` has reloaded both pointer copies, one bit of the secondary copy of the hardened read pointer is flipped with the FIFO empty; the copy must have read its all-ones reset value before the flip and a different value after it. `err_o` and the RAS bit must rise although the FIFO is empty, IIR must read `0xCE` under `IER.EFEI`, and `err_o` must hold for 32 cycles. A second `FCR.XMIT_FIFO_RESET` must drop `err_o` and the RAS bit, reload the copy to its all-ones value, and leave no id 7 pending.
+* Pointer: after an `FCR.XMIT_FIFO_RESET` has reloaded both pointer copies, one bit of the secondary copy of the hardened read pointer is flipped with the FIFO empty; the copy must have read its all-ones reset value before the flip and a different value after it. `err_o` and the RAS bit must rise although the FIFO is empty, IIR must read `0xCE` under `IER.EFEI`, and `err_o` must hold for 32 cycles. A second `FCR.XMIT_FIFO_RESET` must drop `err_o` and the RAS bit, reload the copy to its all-ones value, and leave no id 7 pending. The value of the copy is that of the vendored OpenTitan `prim_count.sv` header (lines 7 to 14): "The sum of both counters must remain constant and equal to 2**Width-1 or otherwise an err_o will be asserted", and a clear returns the primary counter to its reset value, 0 here, and the secondary to match. That the FIFO pointers are `prim_count` instances is a reading: no hand-written document states it. `uart_16550_main_wo.rdl`: "Writing `1` clears the TX FIFO". `interrupts.adoc`: the UART error term "is low unless the UART detects a FIFO or holding-register integrity error". That `err_o` falls after the pop and after the clear is a reading of these texts.
 * Every poke lands on a `clk_periph` edge and is read back after the next edge of that clock; it must differ in exactly the flipped bit, so a refused, optimised-away or overwritten deposit fails the leg instead of leaving the report ungraded. Bounds and holds count `clk_periph` cycles. Before each leg `err_o`, the RAS bit, `tb_uart_irq_raw[0]`, `tb_uart_irq_combined[0]` and IIR must be quiet for 32 cycles, and `err_o` again after the entry is queued and before the flip. Only the queued slot of the entry array is read: the array has no reset, so every other slot is X on a four-state simulator.
 
 *Test Procedure*:
@@ -55091,7 +55116,7 @@ draws nothing from the seed.
 *Test Coverage*:
 
 * Parity: with the controller disabled one format entry (START, STOP, NAKOK, an unanswered address) is queued in the I2C0 FMT FIFO, so it stays at the head; `HOST_FIFO_STATUS.FMTLVL` must read 1. The stored odd-parity bit of that entry is flipped in place. `tb_i2c_intg_err` must read exactly `001`, `tb_ras_i2c_intg_err` 1 and the status bit 1 within the bound while `INTR_ENABLE` is all zero and `tb_i2c_irq[0]` holds 0 for 64 cycles. Enabling the source must raise `tb_i2c_irq[0]` (peripheral interrupt 23) and clearing it must release the line; a W1C with the fault live must leave the status bit set. `CTRL.ENABLEHOST` makes the controller read the entry: `tb_i2c_intg_err[0]` and the RAS bit must fall, `FMTLVL` must read 0, and a W1C must leave the status bit clear with the RAS bit low for 64 cycles. The transfer ends with the controller's STOP and `STATUS.HOSTIDLE`.
-* Pointer: after a `FIFO_CTRL.FMTRST` has reloaded both pointer copies, one bit of the secondary copy of the hardened write pointer is flipped with the FIFO empty; the copy must have read its all-ones reset value before the flip and a different value after it. The output and the RAS bit must rise with the FIFO empty and the RAS bit must hold for 64 cycles. `INTR_STATE.CONTROLLER_TX_FIFO_ERROR` must read 1 under the pointer fault with the FIFO empty, and a W1C while the fault persists must leave it set: `i2c.rdl` states that the field reports a pointer mismatch in the hardened counter and stays set while the error persists. A second `FIFO_CTRL.FMTRST` must drop the output and the RAS bit, reload the copy to its all-ones value, and a W1C must then leave the status bit clear.
+* Pointer: after a `FIFO_CTRL.FMTRST` has reloaded both pointer copies, one bit of the secondary copy of the hardened write pointer is flipped with the FIFO empty; the copy must have read its all-ones reset value before the flip and a different value after it. The output and the RAS bit must rise with the FIFO empty and the RAS bit must hold for 64 cycles. `INTR_STATE.CONTROLLER_TX_FIFO_ERROR` must read 1 under the pointer fault with the FIFO empty, and a W1C while the fault persists must leave it set: `i2c.rdl` states that the field reports a pointer mismatch in the hardened counter and stays set while the error persists. A second `FIFO_CTRL.FMTRST` must drop the output and the RAS bit, reload the copy to its all-ones value, and a W1C must then leave the status bit clear. The value of the copy is that of the vendored OpenTitan `prim_count.sv` header (lines 7 to 14): "The sum of both counters must remain constant and equal to 2**Width-1 or otherwise an err_o will be asserted", and a clear returns the primary counter to its reset value, 0 here, and the secondary to match. That the FIFO pointers are `prim_count` instances is a reading: no hand-written document states it. `i2c` `index.adoc`: "The pointer error holds until the FIFO is cleared or reset".
 * Every poke lands on a `clk_periph` edge and is read back after the next edge of that clock; it must differ in exactly the flipped bit, so a refused, optimised-away or overwritten deposit fails the leg instead of leaving the report ungraded. Bounds and holds count `clk_periph` cycles. Before each leg the output, the RAS bit, the status bit and `tb_i2c_irq[0]` must be quiet for 64 cycles, and the output again after the entry is queued and before the flip. Only the queued slot of the entry array is read: the array has no reset, so every other slot is X on a four-state simulator.
 
 *Test Procedure*:
@@ -58281,7 +58306,7 @@ the `expected_count` guards in `hw/sys/smc/dv/testlists/all.toml`.
 |===
 |Group |Role
 |`smoke` |PR gate: canonical bring-up, cold reset, and a CSR frontdoor read
-|`hosted` |Nightly and weekly: `all` minus 25 leaves: the nineteen that need the RISC-V toolchain (the seventeen `fw` leaves and the two `mmio_wedge` leaves of `cpu`), the four VCS-only stored-word error injection leaves of `cpu` (`smc_ecc_scratch_bank_ded_test`, `smc_ecc_icache_parity_beu_test`, `smc_ecc_dcache_secded_beu_test`, `smc_ecc_dcache_clean_line_sec_beu_test`) and the two pad-idle leaves that the note in `testlists/all.toml` keeps out as run on VCS only (`smc_uart_pad_bus_idle_test`, `smc_isolate_pad_lsio_disable_idle_test`)
+|`hosted` |Nightly and weekly: `all` minus 25 leaves: the nineteen that need the RISC-V toolchain (the seventeen `fw` leaves and the two `mmio_wedge` leaves of `cpu`), the four VCS-only stored-word error injection leaves of `cpu` (`smc_ecc_scratch_bank_ded_test`, `smc_ecc_icache_parity_beu_test`, `smc_ecc_dcache_secded_beu_test`, `smc_ecc_dcache_clean_line_sec_beu_test`) and the two pad-idle leaves that the note in `testlists/all.toml` keeps out (`smc_uart_pad_bus_idle_test`, which passes on Verilator, and `smc_isolate_pad_lsio_disable_idle_test`, which has run on VCS only)
 |`rtl_issue` |Weekly on its own `regress.yml` row: defect reproducers graded under `expect_fail`; no bring-up credit
 |`all` |The package regression, gated by its `expected_count`; `holdout.toml` defines the non-ROM leaves outside it, `sanity` holds the dual-target leaves, and <<smc-held-out-testcases>> records the sign-off holdouts
 |===
@@ -61598,8 +61623,8 @@ any RTL behind it, including none. The catalog-only PLL names
 |Consumer |What it proves |What it does not prove |Control
 |`prove_axil_external_active_probe` (`cocotb/seq_lib/smc_probe_positive_control.py`), the same-run positive control declared by `smc_canonical_smoke_test`, `smc_axil_idle_test`, `smc_axil_burst_idle_test` and `smc_6agent_observability_test` (`probe_positive_controls`)
 |Reachability: a frontdoor SEP_IN read of the PLL window drives `u_smc.smc_external_req_o.ar_valid` high, `tb_axil_external_active` samples 1 during it and returns to 0 after, so the idle `== 0` compares the scoreboard books on that probe are fail-capable. Both levels are DUT-driven.
-|Any register value. The `rdata == 0` the control reads back is the stand-in's `RESP_DATA` constant, not a DUT reset value, and no card cites it. `smc_axi_monitor.py` keeps PLL and PVT out of its DECERR window list for the same reason: the windows answer OKAY by construction.
-|The probe itself: `hits > 0` and the return to idle are asserted, and the run fails if the pulse is never seen. `smc_scoreboard.py` also asserts the read-back against `expected = 0`, the stand-in's constant; that compare holds on any RTL behind the window, including none.
+|Any register value. The data the control reads back is the stand-in's `RESP_DATA` constant, not a DUT reset value; it is logged and not compared, and no card cites it. `smc_axi_monitor.py` keeps PLL and PVT out of its DECERR window list for the same reason: the windows answer OKAY by construction.
+|The probe itself: `hits > 0` and the return to idle are asserted, and the run fails if the pulse is never seen or the read does not answer OKAY.
 |===
 
 [[smc-scheduled-holdouts]]
@@ -61656,7 +61681,7 @@ which runs a `c_compile` stage, is run on demand with the toolchain image
 |`smc_ecc_dcache_secded_beu_test` |`all` |`tools = ["vcs"]`, the same reason |As the row above
 |`smc_ecc_dcache_clean_line_sec_beu_test` |`all` |`tools = ["vcs"]`, the same reason |As the row above
 |`smc_uart_pad_bus_idle_test` |`all` |Outside `hosted` by the note in `testlists/all.toml`: the leaf has run on VCS only. Its entry carries no `tools` key, so nothing but the group list keeps it off the hosted runners |A Verilator run of the leaf is recorded and it joins `hosted`, whose `expected_count` rises by one
-|`smc_isolate_pad_lsio_disable_idle_test` |`all` |Outside `hosted` by the same note, for the same reason; no `tools` key |As the row above
+|`smc_isolate_pad_lsio_disable_idle_test` |`all` |Outside `hosted` by the note in `testlists/all.toml`: the leaf has run on VCS only; no `tools` key |A Verilator run of the leaf is recorded and it joins `hosted`, whose `expected_count` rises by one
 |`smc_flr_counter_timing_obs_test` |`held_out` |In `testlists/holdout.toml` (`held_out`), outside `all`, run on demand. It measures the FLR pre-delay and hold on `clk_ref_i` and grades nothing about them; #3423 asks `reset_unit.rdl` to name the clock and the offset |#3423 is ruled: the `OBS-FLR` lines become `CHK-FLR-PRE-DELAY-CYCLES` and `CHK-FLR-HOLD-CYCLES` grades and the leaf joins `reset`
 |===
 

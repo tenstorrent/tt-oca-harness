@@ -14,13 +14,17 @@ front take only one of the three ways. This leaf takes the other two:
   the wire starts a new frame from the end of that one instead of letting the
   bus go idle.
 
-The third leg is about what the master does with a reply it had to buffer. A
-frame that needs retrying while a later frame is already on the wire leaves
-that later reply pending; when the master comes back to it, it either retries
-that one too or, if it turns out fine, resynchronises the slave and carries
-on. The bench decides which by driving the pad: the retries are provoked with
-the sdata line at its idle level, and the line is then released to its
-responding level so the buffered reply is a good one.
+The third leg is about what the master does with a reply it had to hold.
+`architecture.adoc`: "A reply that arrives during a retry of the preceding
+command is held and processed after the retries finish. Every retry sequence
+ends with a slave resync." A bit-level responder answers the first of two
+back-to-back commands with acknowledge 1 (resource unavailable), the second
+with a good reply and the retry with another good reply. The debug bus has to
+go from the evaluation of the held reply straight to the slave resync,
+`TOTAL_RETRIES` has to rise by one, the pad has to show the first command
+twice and the second once, and the readback FIFO has to hold the two replies
+in command order. The pair is queued behind a full readback FIFO, which
+launches nothing, so both commands wait when the first one goes out.
 
 Every leg is measured from the readback FIFO and the retry counter, with the
 FSM debug bus naming the states it passed through.
@@ -45,6 +49,7 @@ from .smc_avsbus_protocol_utils import (
     CMD_FIFO_OCCUPIED_BM,
     CMD_FIFO_OCCUPIED_BP,
     CMD_TYPE_READ,
+    CRC3_MASK,
     MAX_RETRIES_BM,
     MAX_RETRIES_BP,
     RB_FIFO_DEPTH,
@@ -59,17 +64,33 @@ from .smc_avsbus_protocol_utils import (
     AvsMdataMonitor,
     avs_field,
     build_avs_cmd,
+    crc3,
     expected_master_subframe,
     fifo_field,
     set_avs_sdata,
 )
 from .smc_avsbus_protocol_utils import AVS_READBACK as AVS_READBACK_REG
+from .smc_avsbus_slave_reply_test_seq import ACK_GOOD, ACK_UNAVAILABLE, AvsReplyDriver, reply
 from .smc_csr_seq_utils import SmcCsrSeq
 
 #: Two read commands, the same pair the other AVSBus leaves use.
 CMD_RAIL_VOLTAGE = build_avs_cmd(CMD_TYPE_READ, 0, 0x0, 0x3, READ_CMD_DATA)
 CMD_AVSBUS_STATUS = build_avs_cmd(CMD_TYPE_READ, 0, 0xE, 0x5, READ_CMD_DATA)
 CMD_RAIL_CURRENT = build_avs_cmd(CMD_TYPE_READ, 0, 0x2, 0x3, READ_CMD_DATA)
+
+
+def _with_crc(word: int) -> int:
+    """`word` with the CRC-3 of `architecture.adoc` in bits [2:0]."""
+    return word | crc3(word)
+
+
+#: The replies of the held-reply leg, each with its own data so that the
+#: readback order tells them apart.
+REPLY_UNAVAILABLE = _with_crc(reply(ACK_UNAVAILABLE, 0x00, 0x5678))
+REPLY_WAITED = _with_crc(reply(ACK_GOOD, 0x11, 0x2468))
+REPLY_RETRIED = _with_crc(reply(ACK_GOOD, 0x10, 0x1234))
+#: The reply that fills the readback FIFO before that leg's pair is queued.
+REPLY_FILL = _with_crc(reply(ACK_GOOD, 0x10, 0x0F0F))
 
 #: Commands queued one at a time while the bus is already running, spaced so
 #: that one of them lands while a last subframe is on the wire.
@@ -79,6 +100,7 @@ RETRY_BUDGET = 2
 
 POLL_CYCLES = 100
 POLL_LIMIT = 200
+POP_SETTLE_CYCLES = 40
 
 INT_READBACK_OVERFLOW = avs_field("AVSBUS_CONTROLLER__AVS_INTERRUPT__READBACK_OVERFLOW_INT_bm")
 INT_SLAVE_ISSUED = avs_field("AVSBUS_CONTROLLER__AVS_INTERRUPT__AVS_SLAVE_ISSUED_INTERRUPT_bm")
@@ -100,13 +122,12 @@ LAUNCH_GATE_COMMANDS = 3
 
 
 class smc_avsbus_frame_sequencing_test_seq(SmcCsrSeq):
-    """A lone command, a late command, and a buffered reply that turns out good."""
+    """A lone command, a late command, and a good reply held behind a retry."""
 
     def __init__(self, name: str = "smc_avsbus_frame_sequencing_test_seq") -> None:
         super().__init__(name)
         self.single_states: set[str] = set()
         self.trickle_states: set[str] = set()
-        self.buffered_states: set[str] = set()
         self.lone_retry: list[str] = []
         self.back_to_back: tuple[list[str], int] = ([], 0)
         self.suppressed_mid: tuple[int, list[str]] = (0, [])
@@ -207,64 +228,101 @@ class smc_avsbus_frame_sequencing_test_seq(SmcCsrSeq):
         await self._drain_readback(label)
 
     async def _buffered_reply_leg(self) -> None:
+        """A good reply that waited behind a retry: delivered, then a resync, never retried.
+
+        As in `_overflow_leg`, the pair is queued behind a full readback FIFO, so both
+        commands are waiting when the first launch is decided and the second goes out right
+        behind the first whatever the AVS clock rate. Two replies are popped, which leaves
+        room for both of the pair's replies.
+        """
         label = "BUFFERED"
         cfg0 = await self.csr_read("AVS_CFG_0_SAVE", AVS_CFG_0)
-        await self._set_budget(label, cfg0, RETRY_BUDGET)
-        await self.csr_write(
-            f"{label}_INTR_CLR",
-            AVS_INTERRUPT_CLEAR,
-            CLEAR_SLAVE_UNRESPONSIVE_BM | CLEAR_MAX_RETRIES_ATTEMPTED_BM,
-        )
+        # A periodic resync between the two frames would send them as two lone commands.
+        await self._set_budget(label, cfg0 | RESYNC_INTERVAL_BM, RETRY_BUDGET)
+        await self._settle_idle(label)
+        responder = AvsReplyDriver(default=REPLY_FILL)
+        prefill = RB_FIFO_DEPTH - 1
+        for i in range(prefill):
+            await self.csr_write(f"{label}_PREFILL{i}", AVS_CMD, CMD_RAIL_CURRENT)
+        await self._await_occupancy(label, prefill)
+        await self.csr_write(f"{label}_FILL", AVS_CMD, CMD_RAIL_CURRENT)
+        await self._await_occupancy(label, RB_FIFO_DEPTH)
+        await self._wait_state(label, "AVS_IDLE")
+        await ClockCycles(cocotb.top.clk_smc_i, POLL_CYCLES * 4)
+        await self._clear_all_retry_flags(label)
         base = await self._retries(f"{label}_RETRIES_BEFORE")
 
-        fsm = AvsFsmMonitor()
-        fsm.start()
-        # Idle level: every reply reports the target as not responding, so the
-        # first frame goes into its retry sequence with the second already on
-        # the wire behind it.
-        set_avs_sdata(1)
+        responder.replies.extend((REPLY_UNAVAILABLE, REPLY_WAITED, REPLY_RETRIED))
         await self.csr_write(f"{label}_CMD0", AVS_CMD, CMD_RAIL_VOLTAGE)
         await self.csr_write(f"{label}_CMD1", AVS_CMD, CMD_AVSBUS_STATUS)
-        retries = base
-        for _ in range(POLL_LIMIT):
-            await ClockCycles(cocotb.top.clk_smc_i, POLL_CYCLES)
-            retries = await self._retries(f"{label}_RETRIES")
-            if retries > base:
-                break
-        else:
-            raise AssertionError(
-                f"{label}: TOTAL_RETRIES stayed at {retries} with the sdata pad at its idle "
-                f"level and a budget of {RETRY_BUDGET}"
-            )
-        # Responding level: the reply the master buffered is now a good one,
-        # so it resynchronises the slave instead of retrying that frame too.
-        set_avs_sdata(0)
-        for _ in range(POLL_LIMIT):
-            await ClockCycles(cocotb.top.clk_smc_i, POLL_CYCLES)
-            if "AVS_SLAVE_RESYNC" in fsm.names():
-                break
-        fsm.stop()
-        self.buffered_states = set(fsm.names())
-        assert "AVS_SLAVE_RESYNC" in self.buffered_states, (
-            f"{label}: the debug bus never held AVS_SLAVE_RESYNC after the retry sequence "
-            f"(states seen: {sorted(self.buffered_states)})"
+        queued, occupied = await self._cmd_fifo_occupancy(f"{label}_PAIR_QUEUED")
+        assert (queued, occupied) == (2, RB_FIFO_DEPTH), (
+            f"{label}: {queued} commands queued and {occupied} replies held behind a full "
+            f"readback FIFO, not 2 and {RB_FIFO_DEPTH}"
         )
+        before = len(responder.masters)
+        seq: list[str] = []
+        recorder = cocotb.start_soon(self._record_sequence(seq, STATE_WAIT_CYCLES))
+        for i in range(2):
+            await self.csr_read(f"{label}_POP{i}", AVS_READBACK_REG, expected=REPLY_FILL)
+        # A pop reaches the FIFO status a few register-clock cycles after its read.
+        await ClockCycles(cocotb.top.clk_smc_i, POP_SETTLE_CYCLES)
+        await self._await_occupancy(label, RB_FIFO_DEPTH)
+        await self._wait_state(label, "AVS_IDLE")
+        await ClockCycles(cocotb.top.clk_smc_i, POLL_CYCLES * 4)
+        recorder.kill()
+        responder.stop()
+        retries = await self._retries(f"{label}_RETRIES_AFTER")
         interrupt = await self.csr_read(f"{label}_INTR", AVS_INTERRUPT)
+
+        assert "AVS_RETRY_SHIFT_XMIT_AND_RECV_SUBFRAME" in seq, (
+            f"{label}: the first command's retry never overlapped the second one's reply, so "
+            f"no reply was held behind it ({seq})"
+        )
+        assert "AVS_PROCESS_PREVIOUS_SDATA" in seq, (
+            f"{label}: the debug bus never held AVS_PROCESS_PREVIOUS_SDATA after the retry, so "
+            f"the held reply was not evaluated ({seq})"
+        )
+        after = seq[seq.index("AVS_PROCESS_PREVIOUS_SDATA") + 1 :]
+        assert after[:1] == ["AVS_SLAVE_RESYNC"], (
+            f"{label}: a good held reply was followed by {after[:1] or 'nothing'}, not by the "
+            f"slave resync that ends a retry sequence ({seq})"
+        )
+        assert retries - base == 1, (
+            f"{label}: TOTAL_RETRIES rose by {retries - base}; the first command was answered "
+            f"unavailable once and the held reply was good, which is one retry"
+        )
+        assert interrupt & INT_READBACK_OVERFLOW == 0, (
+            f"{label}: READBACK_OVERFLOW_INT is set (0x{interrupt:08x}) with room for both replies"
+        )
+        sent = [word & ~CRC3_MASK for word in responder.masters[before:]]
+        want = [
+            expected_master_subframe(c)
+            for c in (CMD_RAIL_VOLTAGE, CMD_AVSBUS_STATUS, CMD_RAIL_VOLTAGE)
+        ]
+        assert sent == want, (
+            f"{label}: the master sent {[hex(w) for w in sent]}, not the two commands and one "
+            f"retry of the first {[hex(w) for w in want]}"
+        )
+        held = [REPLY_FILL] * (RB_FIFO_DEPTH - 2) + [REPLY_RETRIED, REPLY_WAITED]
+        for i, word in enumerate(held):
+            await self.csr_read(f"{label}_READBACK{i}", AVS_READBACK_REG, expected=word)
+            await ClockCycles(cocotb.top.clk_smc_i, POP_SETTLE_CYCLES)
         cocotb.log.info(
-            "CHK-AVS-BUFFERED-REPLY: a frame retried with a second already on the wire left "
-            "that second reply buffered; releasing the sdata pad to its responding level made "
-            "the buffered reply a good one, and the master resynchronised the slave instead "
-            "of retrying it (TOTAL_RETRIES %d -> %d, AVS_INTERRUPT=0x%08x, states seen: %s)",
+            "CHK-AVS-BUFFERED-REPLY: the first of two back-to-back commands was answered "
+            "unavailable and retried once while the second one's good reply 0x%08x was held; "
+            "AVS_PROCESS_PREVIOUS_SDATA was followed by AVS_SLAVE_RESYNC with no further retry "
+            "(TOTAL_RETRIES %d -> %d, %d master subframes) and AVS_READBACK gave the retry's "
+            "reply 0x%08x, then the held one (AVS_INTERRUPT=0x%08x, states: %s)",
+            REPLY_WAITED,
             base,
             retries,
+            len(sent),
+            REPLY_RETRIED,
             interrupt,
-            ", ".join(sorted(self.buffered_states)),
+            ", ".join(seq),
         )
-        await self.csr_write(
-            f"{label}_INTR_CLR_END",
-            AVS_INTERRUPT_CLEAR,
-            CLEAR_SLAVE_UNRESPONSIVE_BM | CLEAR_MAX_RETRIES_ATTEMPTED_BM,
-        )
+        await self._clear_all_retry_flags(f"{label}_END")
         await self.csr_write("AVS_CFG_0_RESTORE", AVS_CFG_0, cfg0)
         await self._drain_readback(label)
 
