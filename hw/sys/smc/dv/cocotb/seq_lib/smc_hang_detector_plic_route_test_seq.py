@@ -4,9 +4,9 @@
 
 Covers the smc_base -> smc_peripherals[30] -> cpu_interrupts route through which
 FW services an armed detector. The observation point is the PLIC source pin on
-``u_smc_cpu_wrapper.interrupts_i`` (raw bit NUM_EXT_INTERRUPTS+30 = 286 in the
-4-core config, PLIC source ID 287). PLIC register-level claim/complete needs CPU
-firmware and is not claimed here.
+``u_smc_cpu_wrapper.interrupts_i``: raw bit 286, the AXI hang detector OR row of
+``interrupts.adoc``, which is PLIC source ID 287 (raw bit N maps to ID N+1).
+PLIC register-level claim/complete needs CPU firmware and is not claimed here.
 """
 
 from __future__ import annotations

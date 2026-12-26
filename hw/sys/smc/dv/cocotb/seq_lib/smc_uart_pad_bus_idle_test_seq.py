@@ -35,8 +35,18 @@ Meanwhile no pad of the three other instances is selected or driven. After `UART
 four pads are released again.
 
 Before any write, pads 52 and 58 to 61 are not LSIO selected and their drivers are off on 64
-cycles: the direction map leaves the driver of a pad nobody owns off, and no function claims these
-five pads at reset.
+cycles. For pads 59 to 61 that is the `CTRL.PAD_EN` reset above. For pads 52 and 58 no single
+sentence says it; it is read from four texts together:
+
+* `hw/ip/gpio/doc/architecture.adoc`, "SMC Pad Ring": the functions the LSIO pad map assigns to
+  fixed pads do not include Thermal Emergency or OCCP, the functions of these two pads in the pad
+  table.
+* `doc/programmer/src/smc-programming.adoc`, "Selecting and Reclaiming LSIO": the pads with
+  permanently selected hardware functions do not include them either.
+* `hw/ip/gpio/regs/gpio_intf.rdl`: `lsio_select`, `interface_enable` and the `use_reg_*` bits reset
+  to 0, so no software selection exists at reset.
+* `architecture.adoc`, "GPIO data and direction selection": with no selection the pad has "Output
+  data 0, TX disabled".
 """
 
 from __future__ import annotations

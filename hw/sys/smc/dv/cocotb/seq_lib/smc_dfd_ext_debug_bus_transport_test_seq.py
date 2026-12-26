@@ -44,7 +44,24 @@ from __future__ import annotations
 import cocotb
 from cocotb.triggers import ClockCycles, RisingEdge
 
-from .smc_avsbus_protocol_utils import AVS_CFG_1, AVS_CODE_NAME, AVS_STATE_BIT, avs_field
+from .smc_avsbus_protocol_utils import (
+    AVS_CFG_1,
+    AVS_CMD,
+    AVS_CODE_NAME,
+    AVS_FIFOS_STATUS,
+    AVS_INTERRUPT_CLEAR,
+    AVS_STATE_BIT,
+    CLEAR_READBACK_HAS_DATA_BM,
+    CMD_TYPE_READ,
+    RB_FIFO_OCCUPIED_BM,
+    RB_FIFO_OCCUPIED_BP,
+    READ_CMD_DATA,
+    avs_field,
+    build_avs_cmd,
+    fifo_field,
+    set_avs_sdata,
+)
+from .smc_avsbus_protocol_utils import AVS_READBACK as AVS_READBACK_REG
 from .smc_cla_regmap import cla_register
 from .smc_dfd_cla_live_bus_test_seq import smc_dfd_cla_live_bus_test_seq
 from .smc_dfd_trace_accumulator_fill_test_seq import (
@@ -91,12 +108,30 @@ AVS_NOT_ONE_HOT_BIT = 5
 # divider holds the state for thousands of cycles, long enough for one snapshot.
 AVS_FORCE_BM = avs_field("AVSBUS_CONTROLLER__AVS_CFG_1__FORCE_SLAVE_RESYNC_OPERATION_bm")
 AVS_DIVIDER_BM = avs_field("AVSBUS_CONTROLLER__AVS_CFG_1__CLK_DIVIDER_VALUE_bm")
+# architecture.adoc "Protocol State Machine": a command queued on its own is sent as a first and a
+# last subframe, and each shift state lasts one 32-bit subframe, so the same divider holds it.
+AVS_LANE_CMD = build_avs_cmd(CMD_TYPE_READ, 0, 0x0, 0x3, READ_CMD_DATA)
+# The states lane 26 is read in: indexes 3, 1, 4 and 8, which take each of the index bits [3:0]
+# to 0 and to 1.
+AVS_LANE_STATES = (
+    "AVS_IDLE",
+    "AVS_SLAVE_RESYNC",
+    "AVS_SHIFT_1ST_SUBFRAME",
+    "AVS_SHIFT_LAST_SUBFRAME",
+)
+_AVS_INDEXES = [AVS_STATE_BIT[name] for name in AVS_LANE_STATES]
+assert all({(i >> b) & 1 for i in _AVS_INDEXES} == {0, 1} for b in range(4))
+# Reads of the readback occupancy before the reply to that command must be there.
+AVS_REPLY_POLLS = 200
+AVS_REPLY_POLL_CYCLES = 100
 # Bound, in clk_periph_i cycles, on each wait for the AVS state probe.
 AVS_STATE_WAIT_CYCLES = 200_000
 # clk_periph_i samples the probe must hold one code for, before and after a read.
 AVS_STABLE_SAMPLES = 8
 # Reads of one state retried when the FSM moves on around the snapshot (a
-# periodic resync may start at any time); the value read is never retried.
+# periodic resync may start at any time); the value read is never retried. A
+# shift state does not come back without another command, so a read it moves
+# under ends the leaf at the bound of the next wait.
 AVS_READ_TRIES = 4
 
 
@@ -300,7 +335,7 @@ class smc_dfd_ext_debug_bus_transport_test_seq(smc_dfd_cla_live_bus_test_seq):
         self.avs_reads.append((name, lane))
 
     async def _avs_lane(self) -> None:
-        """Read the AVS state lane in AVS_IDLE and in a forced slave resync."""
+        """Read the AVS state lane in AVS_IDLE, a forced slave resync and both shift states."""
         self.avs_route = lane_route(AVS_WINDOW_FIRST_LANE)
         await self._program_route(self.avs_route, "avs")
         await self._avs_lane_read("idle", "AVS_IDLE")
@@ -310,9 +345,20 @@ class smc_dfd_ext_debug_bus_transport_test_seq(smc_dfd_cla_live_bus_test_seq):
         await self.csr_write("AVS_CFG_1_FORCE", AVS_CFG_1, slow | AVS_FORCE_BM)
         await self._avs_lane_read("resync", "AVS_SLAVE_RESYNC")
         await self._wait_avs_state("AVS_IDLE")
+        await self.csr_write("AVS_CFG_1_UNFORCE", AVS_CFG_1, slow & ~AVS_FORCE_BM)
+        # All zeros is a complete good reply: acknowledge 0, data 0 and the CRC of zeros.
+        set_avs_sdata(0)
+        await self.csr_write("AVS_CMD_LANE", AVS_CMD, AVS_LANE_CMD)
+        await self._avs_lane_read("first", "AVS_SHIFT_1ST_SUBFRAME")
+        await self._avs_lane_read("last", "AVS_SHIFT_LAST_SUBFRAME")
+        await self._wait_avs_state("AVS_IDLE")
+        await self._drain_avs_reply()
+        set_avs_sdata(1)
         await self.csr_write("AVS_CFG_1_RESTORE", AVS_CFG_1, cfg1)
         names = {name for name, _ in self.avs_reads}
-        assert len(names) >= 2, f"AVS lane read in fewer than two states: {self.avs_reads}"
+        assert names == set(AVS_LANE_STATES), (
+            f"AVS lane read in {sorted(names)}, not in each of {AVS_LANE_STATES}"
+        )
         cocotb.log.info(
             "CHK-DFD-AVS-STATE-LANE: debug-bus lane %d, read through the mux tree on lanes %d to "
             "%d, gave the index of the set bit of the AVS one-hot state with the not-one-hot bit "
@@ -323,6 +369,20 @@ class smc_dfd_ext_debug_bus_transport_test_seq(smc_dfd_cla_live_bus_test_seq):
             len(names),
             " ".join(f"{name}:0x{lane:04x}" for name, lane in self.avs_reads),
         )
+
+    async def _drain_avs_reply(self) -> None:
+        """Take the reply to the lane command out of the readback FIFO and clear its flag."""
+        for _ in range(AVS_REPLY_POLLS):
+            fifos = await self.csr_read("AVS_LANE_FIFOS", AVS_FIFOS_STATUS)
+            if fifo_field(fifos, RB_FIFO_OCCUPIED_BM, RB_FIFO_OCCUPIED_BP):
+                break
+            await ClockCycles(cocotb.top.clk_smc_i, AVS_REPLY_POLL_CYCLES)
+        else:
+            raise AssertionError(
+                f"AVS lane command: no reply in the readback FIFO after {AVS_REPLY_POLLS} polls"
+            )
+        await self.csr_read("AVS_LANE_READBACK", AVS_READBACK_REG)
+        await self.csr_write("AVS_LANE_CLEAR", AVS_INTERRUPT_CLEAR, CLEAR_READBACK_HAS_DATA_BM)
 
     async def _restore_ext(self) -> None:
         await self._drive(0)
