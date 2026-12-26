@@ -1240,32 +1240,37 @@ address.
 |`smc_axil_endpoint_prot_sweep_test` |3 |Present every request attribute, non-zero then zero, to every internal AXI-Lite register endpoint and show that no value changes the endpoint's response or content.
 |`smc_cpuif_handshake_instances_test` |3 |Drive the AXI-Lite front end of every generated register-block instance -- every instance of the multi-instance blocks and instance 0 of the single-instance ones -- with pipelined, back-to-back, W-ahead and ready-held traffic.
 |`smc_infilt_rule_matrix_rand_test` |3 |Seeded inbound filter rule tables of 2 to 6
-entries, with drawn window edges, overlaps, match terms, permission bits, `src_id`, AxLEN and
+entries, drawn and walked over every deciding entry with both values of its `allow_ns`, `src_id` (0
+or equal), `allow_burst` and permission bits, with
+drawn window edges, overlaps, match terms, permission bits, `src_id`, AxLEN and
 channel, admit each SYS_IN access only through the permission bit of the lowest-numbered matching
 entry and block every access that matches no entry, with the reset words of the entries logged as
 a control.
 |`smc_outfilt_rule_matrix_rand_test` |3 |Seeded outbound filter rule tables of 2 to 6
-entries, with drawn window edges, overlaps, `entry_enabled`, `read_allowed`, `write_allowed`,
+entries, drawn and walked over every entry with both values of its `allow_ns`, `allow_burst` and
+permission bits, with drawn
+window edges, overlaps, `entry_enabled`, `read_allowed`, `write_allowed`,
 `allow_ns`, `allow_burst`, AxLEN, AxPROT[1] and direction, admit every JTAG request at the output
 window unless the lowest-numbered matching entry has the permission bit of that direction clear, and
 answer a denied request DECERR, with the reset words of the entries logged as a control.
-|`smc_map_row_response_matrix_test` |3 |Seeded offsets, AxSIZE, direction and order over
-every row of the SMC component address map answer DECERR on every drawn access, with read data
+|`smc_map_row_response_matrix_test` |3 |Every AxSIZE, direction and inbound port at seeded offsets
+over every row of the SMC component address map answer DECERR on every drawn access, with read data
 0xBADCAB1E on the 4-byte reads, in each gap between unit apertures inside the window,
 the response and read data the row's Past Extent cell states on the drawn 4-byte accesses past the
 decoded extent of each row inside the window whose Past Extent cell states an SMC
 response (the other sizes printed), DECERR
 alone at the 6 rows and the gap beyond `BASE + REGION_SIZE` at its reset value, and DECERR outside
 both inbound apertures.
-|`smc_alias_remap_attr_rand_test` |3 |Seeded alias remap regions, with a drawn region
-index, start page, page count, offset and `cacheable` value, translate every JTAG access inside the
+|`smc_alias_remap_attr_rand_test` |3 |Every alias remap region, with `cacheable` 0 and
+non-zero and a drawn start page, page count and offset, translate every JTAG access inside the
 region by the offset with the low 12 address bits kept and replace its AxCACHE, and pass every
 access outside the region and every access through a region with `valid` clear unchanged, with the
 reset words of the regions logged as a control.
-|`smc_sys_out_error_inject_rand_test` |3 |Seeded one-shot SLVERR and DECERR injections at
-the SYS_OUT responder, over a drawn manager, direction and burst, return the injected code at the
-JTAG port that issued the access, leave the zeroer finishing with no error report and the recovery
-copy after an errored DMA burst completing byte-exact, and leave the recovery access answering OKAY.
+|`smc_sys_out_error_inject_rand_test` |3 |One-shot SLVERR and DECERR injections at
+the SYS_OUT responder, over every manager, direction and burst position in a seeded order, return
+the injected code at the JTAG port that issued the access, leave the zeroer finishing with no error
+report and the recovery copy after an errored DMA burst completing byte-exact, and leave the
+recovery access answering OKAY.
 |`smc_bresp_evidence_test` |3 |Every declared past-extent, hole and gap address the port reaches answers a single-beat read and a single-beat write with its declared codes.
 |`smc_memmap_access_rules_test` |3 |A burst starting in a gap answers DECERR on every beat; exclusive accesses answer OKAY, never EXOKAY, and land; in-block holes and array padding answer OKAY with 0 and take no write; a 64-bit read whose upper word is past the last register of a block answers SLVERR.
 |===
@@ -16644,8 +16649,9 @@ from a `random.Random` stream seeded from `RANDOM_SEED`
 *Run mode*: one testlist entry in `testlists/fabric.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 3600; tags `ci`, `fabric`; seed 1, `reseed` 3; tool Verilator (cocotb).
 
-*Randomization*: RAND-REP; the seed draws 4 rule sets, each of 2 to 6 inbound entries at distinct
-indices 2 to 15, and 12 SYS_IN probes per set. Per entry: `entry_enabled` (set with probability
+*Randomization*: RAND-REP; the seed draws 4 rule sets and then walks the rule cells in 22 more
+(last paragraph of this field). Each drawn set has 2 to 6 inbound entries at distinct
+indices 2 to 15 and 12 SYS_IN probes. Per entry: `entry_enabled` (set with probability
 0.8), `allow_ns`, `allow_burst`, `read_allowed`, `write_allowed`, `src_id` (0, or 1 to 15) and a
 window inside pages 1 to 6 of the 32 KiB span from P0 (with `allow_burst` 1 one whole 4 KB page, or
 two pages whose programmed edges are drawn on 8-byte boundaries inside their first and last granule,
@@ -16683,11 +16689,29 @@ entry, a probe decided inside a widened granule outside the programmed edges, an
 each AxLEN, one admitted and one blocked probe; a probe holds a term cell only when treating that
 term as passing, or for an equal or wildcard `src_id` as failing, on that entry changes the golden
 response); the draws repeat on the same stream until one is kept. The golden of each probe is
-computed from the drawn table alone. `CHK-IFM-NO-MATCH-BLOCK`, `CHK-IFM-LOWEST-WINS`,
+computed from its table alone. `CHK-IFM-NO-MATCH-BLOCK`, `CHK-IFM-LOWEST-WINS`,
 `CHK-IFM-SRC-ID`, `CHK-INB-SRCID-UPPER-BITS-IGNORED` and `CHK-IFM-MATCH-TERMS` grade the cells;
 3 seeds per regression (`reseed = 3`).
 
-*Objective*: Seeded inbound filter rule tables of 2 to 6 entries, with drawn window edges, overlaps,
+Rule walk: every seed visits all 224 cells of deciding entry (2 to 15) x `allow_ns` x `src_id` (0,
+or equal to the probe's source ID) x `allow_burst` x answer (admitted, blocked). Entries 2 to 14 are
+spread over 11 tables per `allow_ns` value, 4 or 5 entries each, plus entry 15, whose window is the
+whole span and whose `read_allowed` and `write_allowed` are the opposite of the other entries'. Each
+entry gets one address that only it and entry 15 match, and the same request there on both
+channels, one admitted and one blocked. An entry 2 to 14 that does not match, or an answer taken
+from the wrong bit, therefore changes the response; for entry 15, whose block looks like no match,
+its admitted probe shows the match. The bursts of the walk give every AxLEN (0, 1, 3, 7, 15) on
+each channel at each AxPROT[1] on an admitted probe. The seed draws the spread, the windows, the
+addresses, the AxUSER[3:0] of each table, the channel each table admits and the order.
+The walk sets each of `allow_ns`, `src_id` and `allow_burst` to both values, but a
+walked probe holds every term of the entry that decides it. A fault that ignores
+one of these three terms at one entry therefore does not show in the walk; it shows only when a drawn
+or a pinned probe turns on that term at that entry (`CHK-IFM-MATCH-TERMS`; `CHK-IFM-SRC-ID` for
+`src_id`).
+
+*Objective*: Seeded inbound filter rule tables of 2 to 6 entries, drawn and walked over every
+deciding entry with both values of its `allow_ns`, `src_id` (0 or equal), `allow_burst` and
+permission bits, with drawn window edges, overlaps,
 match terms, permission bits, `src_id`, AxLEN and channel, admit each SYS_IN access only through the
 permission bit of the lowest-numbered matching entry and block every access that matches no entry,
 with the reset words of the entries logged as a control.
@@ -16727,21 +16751,22 @@ with the reset words of the entries logged as a control.
 [arabic]
 . Wait for `tb_fuse_sense_done` within 200000 `clk_smc_i` rises, sample the fuse and reset probes,
 start the hit watcher; print `RAND-SEED` with the 4 drawn rule sets of 2 to 6 entries, their 12
-drawn probes and their pinned no-match probes each; read entries 0 to 15 over SEP_IN, require
-`entry_enabled` clear on every one (the
+drawn probes and their pinned no-match probes each, and the 22 walk tables with their probes; read
+entries 0 to 15 over SEP_IN, require `entry_enabled` clear on every one (the
 precondition of the golden) and log entries 2 to 15 beside the RDL reset words without grading,
 printing `CHK-IFM-RESET` as the control line; seed every probe word over SEP_IN and read it back.
-. Per rule set, program the drawn entries over SEP_IN (`FILTER_CONFIG`, then `START_ADDR` and
-`END_ADDR`), read each back (the configuration word plus the `data_bus_width` reset bits, and the
-programmed edges: granule-aligned, which equal the widened ones, or for a two-page `allow_burst` 1
-window inside its granules, where the write-back does not fire), and compute the golden of every
-probe from the table alone: the matching entries, the lowest-numbered one and its permission bit
-for the channel, or the block when none matches. Issue the 12 drawn probes in the drawn order,
-then the pinned no-match probes: each
-answers the golden response (OKAY or DECERR) within the guard, an admitted read returns the seeded
-word on every beat in order, an admitted write lands its words and every other probe leaves them,
-each beat word read back over SEP_IN after the probe; print each probe with its golden, response
-and hit vector. Then write the set's entries back to their reset words and read them back.
+. Per rule set, drawn sets first and walk tables after them, program the entries over SEP_IN
+(`FILTER_CONFIG`, then `START_ADDR` and `END_ADDR`), read each back (the configuration word plus the
+`data_bus_width` reset bits, and the programmed edges: granule-aligned, which equal the widened
+ones, or for a two-page `allow_burst` 1 window inside its granules, where the write-back does not
+fire), and compute the golden of every probe from the table alone: the matching entries, the
+lowest-numbered one and its permission bit for the channel, or the block when none matches. Issue
+the 12 drawn probes in the drawn order, then the pinned no-match probes, and on a walk table its
+probe pairs: each answers the golden response (OKAY or DECERR) within the guard, an admitted read
+returns the seeded word on every beat in order, an admitted write lands its words and every other
+probe leaves them, each beat word read back over SEP_IN after the probe; print each probe with its
+golden, response and hit vector. Then write the set's entries back to their reset words and read
+them back.
 . Error injection. Point: the SYS_IN filter with no matching entry, pinned in every set among the
 probes of step 2: one granule outside each enabled window with a permission bit set whose outside
 granule matches no entry,
@@ -16759,8 +16784,8 @@ entry; and the converse overlap, whose lowest-numbered matching entry admits whi
 matching entry denies, answers OKAY; require in every set that holds such a block the pinned twin
 of one blocked probe on the other channel (same address, AxPROT[1], AxUSER[3:0] and AxLEN), the
 blocked probe answering DECERR and the twin answering by its own bit of the same lowest entry, and
-at least one twin admitted; print `CHK-IFM-LOWEST-WINS` with every multi-match probe and the
-pinned pairs.
+at least one twin admitted; print `CHK-IFM-LOWEST-WINS` with every multi-match probe, the
+pinned pairs and the walked cells, all 224 required.
 . Error injection. Point: entries with a non-zero `src_id` against the AxUSER[3:0] value driven
 through `axi_user` of the SYS_IN items, among the probes of step 2. Kind: values equal to and
 different from `src_id`, and an entry with `src_id` 0 under a non-zero value. Expected response:
@@ -16775,7 +16800,7 @@ with AxLEN of one entry (treating that term as passing there changes the golden 
 probe decided inside a widened granule outside the programmed edges; print `CHK-IFM-MATCH-TERMS`
 with those probes.
 . Write the programmed entries back to their reset words, read them back and read entries 0 and 1
-against their first reads; require every drawn and pinned SYS_IN probe issued; print
+against their first reads; require every drawn, pinned and walked SYS_IN probe issued; print
 `CHK-TIMEOUT-PATHS`, then run the fence
 that prints `CHK-NONVAC`.
 
@@ -16787,13 +16812,13 @@ that prints `CHK-NONVAC`.
 |`CHK-IFM-RESET` |The reads of inbound entries 2 to 15 before any write equal the RDL reset words
 (`filter_ctrl.rdl`), the compare `smc_filter_reset_word_test` (`CHK-RESET-WORD-INBOUND`) also
 makes; a drawn table adds no cell to them.
-|`CHK-IFM-MATCH-TERMS` |Over the drawn tables every probe answered the golden response with the data
-of the golden (the seeded or landed word on every read beat, the written words landed by an admitted
-write, the words kept by a blocked one); the line lists the probes whose response turns on one
-term of one entry, the granule range, `entry_enabled`, `allow_ns` and `allow_burst` with AxLEN, at
-least one each (a probe counts for a term only when treating that term as passing on that entry
-changes the golden response, so a filter that ignores the term answers it differently), the
-probes decided inside a widened granule outside the programmed edges, at least one, and the
+|`CHK-IFM-MATCH-TERMS` |Over the drawn and the walk tables every probe answered the golden response
+with the data of the golden (the seeded or landed word on every read beat, the written words landed
+by an admitted write, the words kept by a blocked one); the line lists the probes whose response
+turns on one term of one entry, the granule range, `entry_enabled`, `allow_ns` and `allow_burst`
+with AxLEN, at least one each (a probe counts for a term only when treating that term as passing on
+that entry changes the golden response, so a filter that ignores the term answers it differently),
+the probes decided inside a widened granule outside the programmed edges, at least one, and the
 admitted AxLEN counts, every one of 0, 1, 3, 7 and 15 at least once.
 |`CHK-IFM-LOWEST-WINS` |Every probe that two or more entries match answered by the lowest-numbered
 matching entry's bit for its channel, at least one per channel, at least one was blocked by the
@@ -16802,7 +16827,9 @@ entry although a higher matching entry denies; in every set with such a block th
 one blocked probe on the other channel (same address, AxPROT[1], AxUSER[3:0] and AxLEN) answered
 by the same lowest entry's own bit for that channel while the blocked probe answered DECERR, at
 least one twin admitted, so a filter that applies the cleared bit to both channels fails; the
-line lists the pairs.
+line lists the pairs. Each of the 224 walked cells (deciding entry 2 to 15, `allow_ns`, `src_id` 0
+or equal, `allow_burst`, admitted or blocked) was answered by that entry's own bit, although entry
+15 holds the opposite bit at the same address.
 |`CHK-IFM-NO-MATCH-BLOCK` |Every probe that matches no entry answered DECERR within the guard and
 left its SPM words unchanged when read back over SEP_IN, among them, in every set, the pinned
 probes one granule outside each enabled window with a permission bit set whose outside granule
@@ -16824,8 +16851,8 @@ reset words.
 |`CHK-NONVAC` |The stamps of steps 1, 2 and 7 (S1, S2, S7) are in increasing time order (steps 3
 to 6 grade the probes of step 2 with no simulation time of their own and are fenced on its stamp),
 the 6 checker lines above and the control line `CHK-IFM-RESET` were printed in step order each
-after the stamp of its step, and the 48 drawn and every pinned SYS_IN probe were issued with at
-least one admitted and one blocked; a control-flow invariant, not a DUT compare.
+after the stamp of its step, and the 48 drawn and every pinned and walked SYS_IN probe were issued
+with at least one admitted and one blocked; a control-flow invariant, not a DUT compare.
 |`CHK-TIMEOUT-PATHS` |Reports every bounded wait with its bound (the fuse-sense wait of 200000
 `clk_smc_i` rises, the 50 us driver guard per SEP_IN access and the 50 us bound per SYS_IN access);
 it is a printed report with no compare, each wait raising its own failure when its bound expires.
@@ -16871,8 +16898,9 @@ from `RANDOM_SEED`
 *Run mode*: one testlist entry in `testlists/fabric.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 3600; tags `ci`, `fabric`; seed 1, `reseed` 3; tool Verilator (cocotb).
 
-*Randomization*: RAND-REP; the seed draws 4 rule sets, each of 2 to 6 outbound entries at distinct
-indices 0 to 15, and 10 JTAG probes per set. Per entry: `entry_enabled` (set with probability
+*Randomization*: RAND-REP; the seed draws 4 rule sets and then walks the rule cells in 24 more
+(last paragraph of this field). Each drawn set has 2 to 6 outbound entries at distinct
+indices 0 to 15 and 10 JTAG probes. Per entry: `entry_enabled` (set with probability
 0.8), `read_allowed`, `write_allowed`, `allow_ns`, `allow_burst` and a window inside pages 1 to 6
 of the 32 KiB responder span from 0x0220_0000 (with `allow_burst` 1 one whole 4 KB page, or two
 pages whose programmed edges are drawn on 8-byte boundaries inside their first and last granule, so
@@ -16922,12 +16950,28 @@ entry with NS 0 and one by an `allow_ns` 1 entry with NS 1, and for each NS a pa
 and a passed burst; a probe holds a term cell only when
 treating that term as passing on that entry changes the golden response); the draws repeat on the
 same stream until one is kept. Every `src_id` is 0 (the wildcard) by construction, not asserted.
-The golden of each probe is computed from the drawn table alone. `CHK-OFM-LOWEST-WINS`,
+The golden of each probe is computed from its table alone. `CHK-OFM-LOWEST-WINS`,
 `CHK-OFM-DENY-DECERR`, `CHK-OFM-MATCH-TERMS` and `CHK-OFM-UNMATCHED-PASS`
 grade the cells; 3 seeds per regression (`reseed = 3`).
 
-*Objective*: Seeded outbound filter rule tables of 2 to 6 entries, with drawn window edges,
-overlaps, `entry_enabled`, `read_allowed`, `write_allowed`, `allow_ns`, `allow_burst`, AxLEN,
+Rule walk: every seed visits all 256 cells of lowest matching entry (0 to 15) x `allow_ns` x
+`allow_burst` x direction x the entry's permission bit for that direction. Entries 0 to 14 are
+spread over 6 tables of 5 entries for each `allow_ns` value and each direction the entries permit,
+plus entry 15, whose window is the whole span and whose `read_allowed` and `write_allowed` are the
+opposite of the other entries'. The `allow_ns` 0 tables and their probes have address bit 55 set.
+Each entry gets one address that only it and entry 15 match, and the same request there in both
+directions, one passed and one denied. An entry 0 to 14 that does not match, or an answer taken from
+the wrong bit, therefore changes the response; for entry 15, whose pass looks like no match, its
+denied probe shows the match. The seed draws the spread, the windows, the addresses, the AxLEN of
+the `allow_burst` 1 entries (0, 1, 3 or 7) and the order. The walk sets each of `allow_ns` and
+`allow_burst` to both values, but a walked probe holds every term of the entry that decides it. A
+fault that ignores one of these two terms at one entry therefore does not show in the walk; it shows
+only when a drawn or a pinned probe turns on that term at that entry (`CHK-OFM-MATCH-TERMS`).
+
+*Objective*: Seeded outbound filter rule tables of 2 to 6 entries, drawn and walked over every
+entry with both values of its `allow_ns`, `allow_burst` and permission bits, with drawn window
+edges, overlaps,
+`entry_enabled`, `read_allowed`, `write_allowed`, `allow_ns`, `allow_burst`, AxLEN,
 AxPROT[1] and direction, admit every JTAG request at the output window unless the lowest-numbered
 matching entry has the permission bit of that direction clear, and answer a denied request DECERR,
 with the reset words of the entries logged as a control.
@@ -16965,19 +17009,19 @@ with the reset words of the entries logged as a control.
 [arabic]
 . Wait for `tb_fuse_sense_done` within 200000 `clk_smc_i` rises, sample the fuse and reset probes,
 start the SYS_OUT valid watcher; print `RAND-SEED` with the 4 drawn rule sets of 2 to 6 entries,
-their 10 drawn probes, their pinned 2-beat burst and their pinned outside-granule probes each;
-read outbound entries 0 to 15 over SEP_IN, require `entry_enabled` clear on
-every one (the precondition of the golden) and log them beside the RDL reset words without
-grading, printing `CHK-OFM-RESET` as the control line; preset a seed word at every probe beat
-address.
-. Per rule set, program the drawn entries over SEP_IN (the configuration cleared, `START_ADDR`,
-`END_ADDR`, then `FILTER_CONFIG`), read each back (the configuration word plus the
-`data_bus_width` reset bits, and the programmed edges: granule-aligned, which equal the widened
-ones, or for a two-page `allow_burst` 1 window inside its granules, where the write-back does not
-fire), and compute the golden of every probe from the table alone: the matching entries, the
-lowest-numbered one and its bit for the direction, or the pass when none matches. Issue the 10
-drawn probes in the drawn order, then the pinned 2-beat burst and the pinned outside-granule
-probes: a denied probe answers DECERR, raises
+their 10 drawn probes, their pinned 2-beat burst and their pinned outside-granule probes each, and
+the 24 walk tables with their probes; read outbound entries 0 to 15 over SEP_IN, require
+`entry_enabled` clear on every one (the precondition of the golden) and log them beside the RDL
+reset words without grading, printing `CHK-OFM-RESET` as the control line; preset a seed word at
+every probe beat address.
+. Per rule set, drawn sets first and walk tables after them, program the entries over SEP_IN (the
+configuration cleared, `START_ADDR`, `END_ADDR`, then `FILTER_CONFIG`), read each back (the
+configuration word plus the `data_bus_width` reset bits, and the programmed edges: granule-aligned,
+which equal the widened ones, or for a two-page `allow_burst` 1 window inside its granules, where
+the write-back does not fire), and compute the golden of every probe from the table alone: the
+matching entries, the lowest-numbered one and its bit for the direction, or the pass when none
+matches. Issue the 10 drawn probes in the drawn order, then the pinned 2-beat burst and the pinned
+outside-granule probes, and on a walk table its probe pairs: a denied probe answers DECERR, raises
 no SYS_OUT valid or handshake,
 keeps its seed words and holds both counters for 64 `clk_smc_i` cycles; a passed probe answers
 OKAY, moves its counter by exactly one within a 200-cycle poll, presents exactly one handshake with
@@ -16992,8 +17036,8 @@ in every set that holds such a denial the pinned twin of one denied probe in the
 (same address, AxPROT[1] and AxLEN), answered by its own bit of the same lowest entry, and at least
 one twin passed; print
 `CHK-OFM-LOWEST-WINS` with every multi-match probe and the pinned pairs (the converse overlap, whose
-lowest-numbered matching entry permits while a higher matching entry denies, passes) and
-`CHK-OFM-DENY-DECERR` with
+lowest-numbered matching entry permits while a higher matching entry denies, passes) and the walked
+cells, all 256 required, and `CHK-OFM-DENY-DECERR` with
 every denied probe.
 . Error injection. Point: addresses one granule outside each enabled window whose entry has the
 bit of the probe's direction clear, pinned in every set at an address that matches no entry, inside
@@ -17011,9 +17055,9 @@ single beat and a passed burst; print `CHK-OFM-MATCH-TERMS` with those probes an
 exactly one within the 200-cycle poll and its word landed or returned; print
 `CHK-OFM-UNMATCHED-PASS` with those probes.
 . Write the reset words back to every programmed entry and read them back; require exactly the
-drawn and pinned JTAG probes (40 drawn, 4 pinned bursts, one pinned outside-granule probe per
-such window and one pinned other-direction twin per set holding a lowest-entry denial); print
-`CHK-TIMEOUT-PATHS`, then run the fence that prints `CHK-NONVAC`.
+drawn, pinned and walked JTAG probes (40 drawn, 4 pinned bursts, one pinned outside-granule probe
+per such window, one pinned other-direction twin per set holding a lowest-entry denial and 288
+walked); print `CHK-TIMEOUT-PATHS`, then run the fence that prints `CHK-NONVAC`.
 
 *Checkers*:
 
@@ -17034,7 +17078,9 @@ lowest entry although a higher matching entry denies; in every set with such a d
 twin of one denied probe in the other direction (same address, AxPROT[1] and AxLEN) answered by
 the same lowest entry's own bit for that direction while the denied probe answered DECERR, at least
 one twin passed, so a filter that applies the cleared bit to both directions fails; the line lists
-the pairs.
+the pairs. Each of the 256 walked cells (lowest matching entry 0 to 15, `allow_ns`, `allow_burst`,
+direction, permission bit) was answered by that entry's own bit, although entry 15 holds the
+opposite bit at the same address.
 |`CHK-OFM-DENY-DECERR` |Every denied probe answered DECERR within the guard, kept its seed words,
 raised no SYS_OUT valid or handshake and moved neither counter for 64 `clk_smc_i` cycles.
 |`CHK-OFM-MATCH-TERMS` |Every probe whose response turns on one term of one entry, the granule
@@ -17051,7 +17097,7 @@ with a passed single beat and a passed burst for each NS.
 |`CHK-NONVAC` |The stamps of steps 1, 2 and 6 (S1, S2, S6) are in increasing time order (steps 3
 to 5 grade the probes of step 2 with no simulation time of their own and are fenced on its stamp),
 the 5 checker lines above and the control line `CHK-OFM-RESET` were printed in step order each
-after the stamp of its step, and exactly the drawn and pinned JTAG probes were issued; a
+after the stamp of its step, and exactly the drawn, pinned and walked JTAG probes were issued; a
 control-flow invariant, not a DUT compare.
 |`CHK-TIMEOUT-PATHS` |Reports every bounded wait with its bound (the fuse-sense wait of 200000
 `clk_smc_i` rises, the 50 us driver guard per SEP_IN and JTAG access, the 64-cycle denial hold and
@@ -17088,7 +17134,7 @@ here. This entry consolidates the address, attribute and priority cells of
 *Source Module*: `smc_map_row_response_matrix_test`
 
 *BFM / Model*: `ocah_axi_vip (AXI)` on SEP_IN (`env.sys_axi_agent`) and SYS_IN
-(`env.sys_in_axi_agent`) issuing reads and writes of drawn AxSIZE that tolerate an error response at
+(`env.sys_in_axi_agent`) issuing reads and writes of each AxSIZE that tolerate an error response at
 `LOCAL_BASE` and `GLOBAL_BASE` plus the drawn offset; `env.axi_monitor.expected_decerr_addrs`;
 inbound filter entry 0 (`START_ADDR`, `END_ADDR`, `FILTER_CONFIG`) opened pass-all for the SYS_IN
 legs; `REGION_SIZE` (read and left at its reset value), `LOCAL_BASE` and `GLOBAL_BASE` of
@@ -17104,32 +17150,31 @@ Receiver windows; the row table read from the generated component map
 *Randomization*: RAND-REP; every seed walks every row whose Past Extent cell states an SMC
 response in the generated component map (25 on this map) (the `dtp_ctrl_reg` row, whose cell forwards the access to another subsystem, and the `smc_external` row, whose cell leaves it to the adopter, are left out),
 all gaps between consecutive unit apertures (5 on this map: 4 inside the window and the one after the
-Xvisor region) and 8 classes of address outside both inbound apertures; the seed selects offset,
-size, direction, port and order only. Per row: one 4-byte point at a drawn offset inside the
-past-extent span (from the decoded extent to the end of the aperture) and one point of drawn AxSIZE
-(1, 2, 4 or 8) at a drawn offset in the same span, both on one drawn inbound port (SEP_IN or
-SYS_IN). Per gap: the same pair, each point on its own drawn port. Per outside class, on SEP_IN and
-on SYS_IN each: one point of drawn AxSIZE; four classes draw the address (below both apertures,
-`[0, GLOBAL_BASE)`; between them, from the end of the global Xvisor region to `LOCAL_BASE`; above
-both, `[LOCAL_BASE + 0x1000_0000, 2^32)`; above 4 GiB, `[2^32, 2^56)`) and four are pinned
-addresses (`BASE + REGION_SIZE`, which is the first word of the M-mode region, and the first
-word of the Xvisor region, at each base). Every point is a read and a write in a drawn order (read
-first or write first), and the walk order inside each of the three steps is a drawn permutation.
-`CHK-MRR-PAST-EXTENT` grades the row points, `CHK-MRR-GAP` the gap points and
-`CHK-MRR-OUTSIDE-WINDOWS` the outside points; each prints the drawn table (`drawn=` with address,
+Xvisor region) and 8 classes of address outside both inbound apertures, each with the four AxSIZE
+values (1, 2, 4 and 8 bytes) on both inbound ports
+(SEP_IN and SYS_IN), so 8 points per row, gap and class; the seed selects offset and order only. A
+row point lies at a drawn offset inside the past-extent span (from the decoded extent to the end of
+the aperture), a gap point at a drawn offset inside the gap. Of the outside classes, four classes
+draw the address (below both apertures, `[0, GLOBAL_BASE)`; between them, from the end of the global
+Xvisor region to `LOCAL_BASE`; above both, `[LOCAL_BASE + 0x1000_0000, 2^32)`; above 4 GiB, `[2^32,
+2^56)`) and four are pinned addresses (`BASE + REGION_SIZE`, which is the first word of the M-mode
+region, and the first word of the Xvisor region, at each base). Every point is a read and a write in
+a drawn order (read first or write first), and the walk order inside each of the three steps is a
+drawn permutation. `CHK-MRR-PAST-EXTENT` covers the row points, `CHK-MRR-GAP` the gap points and
+`CHK-MRR-OUTSIDE-WINDOWS` the outside points; each prints the walked table (`drawn=` with address,
 size, port and order per point). On the past-extent rows inside the window the response code and
-the read data of a drawn 1-, 2- or 8-byte point are printed, not compared, because the Past Extent
+the read data of a 1-, 2- or 8-byte point are printed, not compared, because the Past Extent
 column states the answer to a 32-bit access only (`memmap.adoc`, Address Space Organization); the
-pinned 4-byte point keeps a compared cell on every row. Filters: a drawn offset is aligned to its
+4-byte points keep a compared cell on every row and port. Filters: a drawn offset is aligned to its
 AxSIZE and no access crosses the end of its cell (asserted at the draw). 3 seeds per regression
 (`reseed = 3`).
 
-*Objective*: Seeded offsets, AxSIZE, direction and order over every row of the SMC component address
-map answer DECERR on every drawn access, with read data 0xBADCAB1E on the 4-byte reads, in each of
-the gaps between unit apertures inside the window, the response and read data the row's Past
-Extent cell states (SLVERR or DECERR) on the drawn 4-byte accesses past the decoded extent of each
-of the rows inside the window whose Past Extent cell states an SMC response (the other sizes
-printed), DECERR alone at the 6 rows and the gap beyond
+*Objective*: Every AxSIZE, direction and inbound port at seeded offsets and in seeded order over
+every row of the SMC component address map answer DECERR on every access, with read data 0xBADCAB1E
+on the 4-byte reads, in each of the gaps between unit apertures inside the window, the response and
+read data the row's Past Extent cell states (SLVERR or DECERR) on the drawn 4-byte accesses past the
+decoded extent of each of the rows inside the window whose Past Extent cell states an SMC response
+(the other sizes printed), DECERR alone at the 6 rows and the gap beyond
 `BASE + REGION_SIZE` at its reset value, and DECERR outside both inbound apertures.
 
 *Test Coverage*:
@@ -17141,8 +17186,7 @@ printed), DECERR alone at the 6 rows and the gap beyond
   the DMA page, DECERR with 0xBADCAB1E where a wrapper's address demux finds no window
   (`memory_map.adoc`, SMC Component Address Map, Past Extent column, which states the answer to a
   32-bit access, `memmap.adoc`, Address Space Organization); the response code and the read data of
-  a drawn 1-, 2- or 8-byte access on these rows are printed, not compared (a drawn 4-byte second
-point is compared like the pinned one). The PLIC, CLINT and four
+  a 1-, 2- or 8-byte access on these rows are printed, not compared. The PLIC, CLINT and four
   bus-error-unit rows lie beyond `BASE + REGION_SIZE` at the reset value, which the leaf keeps, so
   the inbound port does not reach them and an access there answers under the window rule, which
   states DECERR alone (`memmap.adoc`, Address Space Organization): on those six rows the read and
@@ -17182,30 +17226,30 @@ out) and every gap (4 inside the window and 1
 beyond it, the one after the Xvisor region), require at least one row and one gap inside the window,
 and print the row counts (`INFO-MAP-ROWS`) and the gaps (`INFO-MAP-GAPS`); the generated map, not
 the leaf, sets the counts.
-. Draw the points of every row, gap and outside class with their AxSIZE, order and port, shuffle
-the walk of each step, print `RAND-SEED` with the drawn table, and register every address whose
-expected answer is DECERR, or whose answer is printed, not compared, in `expected_decerr_addrs`
-before it is accessed.
+. Draw the offset and order of every point: each AxSIZE on each port at every row, gap and outside
+class; shuffle the walk of each step, print `RAND-SEED` with the drawn table, and register every
+address whose expected answer is DECERR, or whose answer is printed, not compared, in
+`expected_decerr_addrs` before it is accessed.
 . Error injection. Point: each row with a stated SMC Past Extent response, at a drawn offset
 past the decoded extent, with `REGION_SIZE` at its reset value. Kind: a read and a write in the
-drawn order on the drawn port. Expected response: on the rows inside the window a 4-byte read
-answers the row's stated read code and data and a 4-byte write answers its stated write code, while the response
-code and the data of a 1-, 2- or 8-byte access are printed; on the PLIC, CLINT and four
-bus-error-unit rows beyond `BASE + REGION_SIZE` the read and the write answer DECERR and the read
-data is printed per row.
+drawn order, of each AxSIZE on each port. Expected response: on the rows inside the window a 4-byte
+read answers the row's stated read code and data and a 4-byte write answers its stated write code,
+while the response code and the data of a 1-, 2- or 8-byte access are printed; on the PLIC, CLINT
+and four bus-error-unit rows beyond `BASE + REGION_SIZE` the read and the write answer DECERR and
+the read data is printed per row.
 . Error injection. Point: each gap between consecutive unit apertures at a drawn offset. Kind: a
-read and a write in the drawn order on the drawn port. Expected response: in the gaps inside the
-window the read answers DECERR, with 0xBADCAB1E as the data of a 4-byte read and the data of another
-size printed, and the write answers DECERR; in the gap after the Xvisor region, beyond `BASE +
-REGION_SIZE`, the read and the write answer DECERR and the read data is printed.
+read and a write in the drawn order, of each AxSIZE on each port. Expected response: in the gaps
+inside the window the read answers DECERR, with 0xBADCAB1E as the data of a 4-byte read and the data
+of another size printed, and the write answers DECERR; in the gap after the Xvisor region, beyond
+`BASE + REGION_SIZE`, the read and the write answer DECERR and the read data is printed.
 . Error injection. Point: below both apertures, between the apertures, above both, a 56-bit
 address above 4 GiB, `BASE + REGION_SIZE` at each base, which at the reset `REGION_SIZE` is the
 first word of the M-mode region on that base (`memory_map.adoc`, `mmode_region` at
 `BASE + 0x1000000`), so the two are one address and one class per base, and the first word of the
-Xvisor region, at each base. Kind: a read and a write in the drawn order on SEP_IN and on SYS_IN.
-Expected response: DECERR on every access, the read data printed.
+Xvisor region, at each base. Kind: a read and a write in the drawn order, of each AxSIZE on SEP_IN
+and on SYS_IN. Expected response: DECERR on every access, the read data printed.
 . Restore inbound filter entry 0 to its reset words (`filter_ctrl.rdl`) and read them back; require
-the walk's access count to equal the drawn table's (2 accesses per drawn point); print
+the walk's access count to equal the table's (2 accesses per point, 608 on this map); print
 `CHK-TIMEOUT-PATHS`, then run the fence that prints `CHK-NONVAC`.
 
 *Checkers*:
@@ -17215,28 +17259,31 @@ the walk's access count to equal the drawn table's (2 accesses per drawn point);
 |Checker |Description
 |`CHK-MRR-PAST-EXTENT` |For each of the rows inside the window with a stated SMC Past Extent
 response, the drawn 4-byte read answers the row's Past Extent read code and read data and
-the drawn 4-byte write answers its write code (the pinned 4-byte point and a second point drawn at 4
-bytes), and the response code and the read data of a drawn 1-, 2- or 8-byte point are printed, not
+the drawn 4-byte write answers its write code on both ports, and the response code and the read data
+of a drawn 1-, 2- or 8-byte point are printed, not
 compared; for the PLIC, CLINT and four bus-error-unit rows beyond `BASE + REGION_SIZE`
 at its reset value the drawn read and write answer DECERR on every size and the read data is
-printed, not compared; every row of the map list visited, the line carrying every drawn point.
+printed, not compared; every row of the map list visited with every AxSIZE on both ports, the line
+carrying every drawn point.
 |`CHK-MRR-GAP` |At each of the gaps inside the window the drawn read answers DECERR, with
 read data 0xBADCAB1E when its AxSIZE is 4 bytes and the read data printed, not compared, when it is
 1, 2 or 8 bytes, and the drawn write answers DECERR; at the gap after the Xvisor region, beyond
 `BASE + REGION_SIZE`, the drawn read and write answer DECERR and the read data is printed, not
-compared; every gap of the map list visited, the line carrying every drawn point.
+compared; every gap of the map list visited with every AxSIZE on both ports, the line carrying every
+drawn point.
 |`CHK-MRR-OUTSIDE-WINDOWS` |Every access of the 8 outside classes (below both apertures, between
 them, above both, above 4 GiB, `BASE + REGION_SIZE` at each base, which is the first word of the
 M-mode region there, and the first word of the Xvisor region at each base) answers DECERR on
-SEP_IN and on SYS_IN; the read data is printed.
+SEP_IN and on SYS_IN with every AxSIZE; the read data is printed.
 |`CHK-MRR-GATE-CLEAR` |Every `CLOCK_GATE_CONTROL` enable of the I2C, UART, I3C, AVSBus and Telemetry
 Receiver windows read before the walk is clear, so the SLVERR rule of the gated windows does not
 apply to a compared cell; printed first, after the setup step.
 |`CHK-NONVAC` |The stamps of steps 1 and 3 to 6 (S1, S3, S4, S5, S6) are in increasing time
 order (step 2, the draw, takes no simulation time and is not stamped), the 4 checker lines above
 were printed in step order each after its own step (`CHK-MRR-GATE-CLEAR` after S1), every row
-with a past-extent span, every gap and the 8 outside classes on both ports were probed,
-and the walk issued exactly the drawn table's accesses; a control-flow invariant, not a DUT compare.
+with a past-extent span, every gap and the 8 outside classes were probed with every AxSIZE on both
+ports, and the walk issued exactly the drawn table's accesses; a control-flow invariant, not a DUT
+compare.
 |`CHK-TIMEOUT-PATHS` |Reports every bounded wait with its bound (the fuse-sense wait of
 200000 `clk_smc_i` rises and the 50 us driver guard per access); it is a printed report with no
 compare, each wait raising its own failure when its bound expires.
@@ -17249,7 +17296,7 @@ write, every stated past-extent cell inside the window answers its stated read c
 read and its stated write code on a 4-byte write with the response code and the data of its other sizes printed,
 the six rows and the gap beyond `BASE + REGION_SIZE` at its reset value answer DECERR on both with
 their read data printed, every outside-window address answers DECERR on both, and every row of the
-map list is walked on every seed. Enrolled in: `all`, `hosted`.
+map list is walked with every AxSIZE on both ports on every seed. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The 12 rows whose Decoded Extent equals their Size have no past-extent span; their
 in-aperture answers are the Hole in Extent cells, which stay with
@@ -17294,14 +17341,16 @@ from a `random.Random` stream seeded from `RANDOM_SEED`
 *Run mode*: one testlist entry in `testlists/fabric.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `ci`, `fabric`; seed 1, `reseed` 3; tool Verilator (cocotb).
 
-*Randomization*: RANDCFG; the seed draws 4 configurations, each of 1 to 3 valid regions plus one
-region programmed with `valid` clear: the region indices (distinct among the eight), and per
+*Randomization*: RANDCFG; every seed walks the eight regions, each with `cacheable` 0 and with a
+drawn non-zero `cacheable`, at five positions against the region bounds (first byte, interior and
+last byte, which hit; the last byte of the page before the start page and the first byte of the end
+page, which miss): 80 cells, one write and read pair each. The seed spreads the 16 pairs of region
+and `cacheable` class over 8 configurations, each of 1 to 3 valid regions plus one
+region programmed with `valid` clear, and draws the region index of the valid-clear region, and per
 region the page count (1 to 8), the start page (inside its own 128-page slot from 0x0200_0000, one
 page clear of the slot edges), the translated start page (from 0x0400_0000 to below
-0x3F00_0000, the offset being their difference) and `cacheable` (0 to 15; the first region of one
-drawn configuration takes 0, and that configuration's first-byte hit probe is pinned to that region,
-so every seed compares a hit whose AxCACHE is replaced by 0); per configuration the region each of
-the other probes targets, the interior probe offset and the AxCACHE each probe drives (for a
+0x3F00_0000, the offset being their difference) and the non-zero `cacheable` (1 to 15; 0 to 15 for
+the valid-clear region); per probe the interior offset, the order and the AxCACHE it drives (for a
 hit, any value other than the region's `cacheable`; for an edge or valid-clear miss, any value
 other than the `cacheable` of every region of its configuration, asserted in code, so a
 `cacheable` applied on a miss differs from the driven value); the address and AxCACHE of the reset
@@ -17319,8 +17368,8 @@ miss probes, `CHK-ALR-RESET-TRANSPARENT` the drawn reset probe, `CHK-ALR-LOWEST-
 drawn overlap pair and `CHK-ALR-OFFSET-WRAPS-AT-BIT55` the drawn wrap pair, each PASS line carrying
 the drawn cells; 3 seeds per regression (`reseed = 3`).
 
-*Objective*: Seeded alias remap regions, with a drawn region index, start page, page count, offset
-and `cacheable` value, translate every JTAG access inside the region by the offset with the low 12
+*Objective*: Every alias remap region, with `cacheable` 0 and non-zero and a drawn start page, page
+count and offset, translate every JTAG access inside the region by the offset with the low 12
 address bits kept and replace its AxCACHE, and pass every access outside the region and every access
 through a region with `valid` clear unchanged, with the reset words of the regions logged as a
 control.
@@ -17335,8 +17384,8 @@ control.
   bits unchanged (`alias_remap.rdl`, `REGION_ATTRS.offset`, `REGION_END`); the access reaches the
   responder at the translated address.
 * Attribute: on a hit AxCACHE is replaced by `cacheable` (`alias_remap.rdl`,
-  `REGION_ATTRS.cacheable`; `fabric.adoc`, Alias Remapping), including the value 0, which one
-  pinned hit pair compares on every seed; the responder sees the replaced AxCACHE on the AW and AR
+  `REGION_ATTRS.cacheable`; `fabric.adoc`, Alias Remapping), including the value 0, which three hit
+  pairs per region compare on every seed; the responder sees the replaced AxCACHE on the AW and AR
   handshake.
 * Edges: the first byte of the start page and the last byte of the last page hit, and the first byte
   of the end page and the last byte of the page before the start page miss and pass unchanged
@@ -17364,22 +17413,24 @@ require the responder handshake at that address with that AxCACHE.
 . Per configuration, return the regions of the previous configuration to their reset words, program
 the drawn regions (`valid` set) and the valid-clear region over SEP_IN and read them back.
 . Error injection. Point: the region edges and a region programmed with `valid` clear. Kind: JTAG
-write and read at the first byte of the end page, at the last byte of the page before the start
-page, and at the first byte of the start page of the valid-clear region. Expected response: OKAY,
-the handshake at the untranslated address with the driven AxCACHE, the word landed and returned
-there.
+write and read at the first byte of the end page and at the last byte of the page before the start
+page of every valid region, and at the first byte of the start page of the valid-clear region.
+Expected response: OKAY, the handshake at the untranslated address with the driven AxCACHE, the word
+landed and returned there.
 . Hit probes: JTAG write and read at the first byte of the start page, a drawn interior address and
-the last byte of the last page; require the handshake at the translated address with `cacheable` as
-AxCACHE, the low 12 bits equal to the driven ones, the word landed and returned there and the
-source address keeping its sentinel. Steps 3 to 5 run once per configuration.
+the last byte of the last page of every valid region; require the handshake at the translated
+address with `cacheable` as AxCACHE, the low 12 bits equal to the driven ones, the word landed and
+returned there and the source address keeping its sentinel. Steps 3 to 5 run once per configuration.
 . Program the two drawn overlapping regions, seed the higher-numbered region's landing with the
 sentinel, JTAG write and read one word in the shared page; require the handshake at the
 lower-numbered region's translation with its `cacheable` as AxCACHE, the word landed and returned
 there, and the other landing at the sentinel. Clear them, program the drawn wrap region, JTAG write
 and read one word in it; require the handshake at the drawn destination page with bits [11:0] kept
 and `cacheable` as AxCACHE, the word landed and returned there.
-. Write the reset words back to every programmed region and read them back; require 54 JTAG accesses
-in the compared legs; print `CHK-TIMEOUT-PATHS`, then run the fence that prints `CHK-NONVAC`.
+. Write the reset words back to every programmed region and read them back; require 182 JTAG
+accesses in the compared legs (a write and a read for each of the 80 walked cells, the 8 valid-clear
+probes and the reset, overlap and wrap probes) and every walked cell probed; print
+`CHK-TIMEOUT-PATHS`, then run the fence that prints `CHK-NONVAC`.
 
 *Checkers*:
 
@@ -17397,12 +17448,11 @@ and the word lands and returns there.
 the address whose bits [55:12] are the input bits plus the drawn offset and whose low 12 bits equal
 the input; the word lands and returns there and the source address keeps its sentinel.
 |`CHK-ALR-HIT-CACHE` |Every hit presents `cacheable` as AxCACHE on the AW or AR handshake, the
-driven AxCACHE being drawn different from it; the line lists the hits on the `cacheable` 0 region,
-whose pinned first-byte pair is compared on every seed, and the fence requires at least one compared
-hit expecting AxCACHE 0.
+driven AxCACHE being drawn different from it; the line lists the hits on the `cacheable` 0 regions,
+and the fence requires the 24 hit pairs that expect AxCACHE 0 (three positions of eight regions).
 |`CHK-ALR-EDGE-MISS` |The first byte of the end page and the last byte of the page before the start
-page pass unchanged with the driven AxCACHE, drawn different from every region's `cacheable`, the
-word landed and returned at the input address.
+page of every region pass unchanged with the driven AxCACHE, drawn different from every region's
+`cacheable`, the word landed and returned at the input address.
 |`CHK-ALR-VALID-CLEAR` |A region programmed with `valid` clear leaves its range untranslated with
 the driven AxCACHE, drawn different from every region's `cacheable`.
 |`CHK-ALR-LOWEST-REGION-WINS` |The pair in the page two drawn valid regions share reaches the
@@ -17413,9 +17463,9 @@ offset is 2^44 plus the drawn destination page, reaches the responder at that de
 bits [11:0] kept and `cacheable` as AxCACHE, and the word lands and returns there.
 |`CHK-NONVAC` |The step stamps (S1, S2, S3 to S5 once per configuration, S6, S7) are in increasing
 time order, the 7 checker lines above and the control line `CHK-ALR-RESET-WORDS` were printed in
-step order each after the last stamp of its own step, and 54 JTAG accesses were issued in the
-compared legs with at least one hit and one miss among them and at least one hit expecting AxCACHE
-0; a control-flow invariant, not a DUT compare.
+step order each after the last stamp of its own step, and 182 JTAG accesses were issued in the
+compared legs, with each of the 80 walked cells (region, `cacheable` 0 or non-zero, position) probed
+once and 24 hit pairs expecting AxCACHE 0; a control-flow invariant, not a DUT compare.
 |`CHK-TIMEOUT-PATHS` |Reports every bounded wait with its bound (the fuse-sense wait of 200000
 `clk_smc_i` rises, the 50 us driver guard per access and the 200-cycle responder count poll); it
 is a printed report with no compare, each wait raising its own failure when its bound expires.
@@ -17467,29 +17517,27 @@ the fuse-sense wait; every draw from a `random.Random` stream seeded from `RANDO
 *Run mode*: one testlist entry in `testlists/fabric.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `ci`, `fabric`; seed 1, `reseed` 3; tool Verilator (cocotb).
 
-*Randomization*: RAND-REP; the seed draws, for 8 passes, the manager (JTAG, DMA, zeroer; five passes
-are pinned legs in a drawn order, a JTAG single access, a JTAG group, a DMA read, a DMA write and a
-zeroer write, so every seed runs each of them at least once, and the other three are drawn freely),
-the direction (read or write; the zeroer pass is a write), SLVERR or DECERR, the burst that takes
-the error (first, middle or last of the bursts the
-reference job issued; on a JTAG group the first, middle or last member), for a JTAG pass whether
-the access is single or a group and the group size (4 to 16), and the recovery address (one of 4096
-words from 0x0210_0000); the ID of a single JTAG access is drawn from 1 to 3, and every other JTAG
-access of the pass (group members, recovery write and read) is issued with ID 0, so the single
-access's ID differs from the ID of every access around it (asserted at the draw); the recovery
-copy of a DMA pass carries a source pattern salted apart from the errored copy's, so every byte it
-lands differs from what the errored copy would land. Filters, each
+*Randomization*: RAND-REP; every seed walks 26 passes in a drawn order. 18 are job passes: a DMA
+read, a DMA write and a zeroer write, each with SLVERR and with DECERR on the first, the middle and
+the last of the bursts the reference job issued. 8 are JTAG passes: a read and a write, each with
+SLVERR and with DECERR, as a single access and as a group. The seed draws, for a JTAG group,
+the size (4 to 16) and the member that takes the error (first, middle or last), and per pass the
+recovery address (one of 4096 words from 0x0210_0000); the ID of a single JTAG access is drawn from
+1 to 3, and every other JTAG access of the pass (group members, recovery write and read) is issued
+with ID 0, so the single access's ID differs from the ID of every access around it (asserted at the
+draw); the recovery copy of a DMA pass carries a source pattern salted apart from the errored
+copy's, so every byte it lands differs from what the errored copy would land. Filters, each
 asserted in code: the zeroer takes write errors only, the 12 KiB zeroer job and the 6 KiB DMA copy
 each span at least 3 bursts in the reference run (read and write bursts of the copy counted apart),
 and a JTAG injection lands on one access or one member of a group. `CHK-SOE-JTAG-CODE`,
 `CHK-SOE-ZEROER-CONSUMED` and `CHK-SOE-DMA-RETIRES` grade the passes of their manager,
-`CHK-SOE-MONITOR-TALLY` and `CHK-SOE-RECOVERY` every pass, each PASS line carrying the drawn passes
+`CHK-SOE-MONITOR-TALLY` and `CHK-SOE-RECOVERY` every pass, each PASS line carrying the passes
 it grades; 3 seeds per regression (`reseed = 3`).
 
-*Objective*: Seeded one-shot SLVERR and DECERR injections at the SYS_OUT responder, over a drawn
-manager, direction and burst, return the injected code at the JTAG port that issued the access,
-leave the zeroer finishing with no error report and the recovery copy after an errored DMA burst
-completing byte-exact, and leave the recovery access answering OKAY.
+*Objective*: One-shot SLVERR and DECERR injections at the SYS_OUT responder, over every manager,
+direction and burst position in a seeded order, return the injected code at the JTAG port that
+issued the access, leave the zeroer finishing with no error report and the recovery copy after an
+errored DMA burst completing byte-exact, and leave the recovery access answering OKAY.
 
 *Test Coverage*:
 
@@ -17525,7 +17573,7 @@ completing byte-exact, and leave the recovery access answering OKAY.
 
 [arabic]
 . Wait for `tb_fuse_sense_done` within 200000 `clk_smc_i` rises, sample the three fuse and reset
-probes; draw 8 passes and print `RAND-SEED` with them; allow SLVERR and DECERR in the output
+probes; draw the 26 passes and print `RAND-SEED` with them; allow SLVERR and DECERR in the output
 monitor; program the inbound and outbound filter windows pass-all; start the AR and AW sampler; run
 one uninjected 12 KiB zeroer job at 0x0220_0000 (region poisoned, zeroed in full, `CTRL_STATUS`
 outside `STATUS` equal to `INT_EN`) and one uninjected 6 KiB DMA copy from 0x0230_0000 to
@@ -17552,9 +17600,9 @@ with one `NEXT_ID_0` read; require `DONE_0` to reach the ID that read
 returned within the poll bound and the destination byte-exact.
 . After each pass, clear the injection, write then read the drawn recovery address and require OKAY
 and the word written; compare the monitor counters over the pass.
-. Require 8 passes with every manager drawn and every pinned leg (JTAG single, JTAG group, DMA read,
-DMA write, zeroer write) run at least once; print `CHK-TIMEOUT-PATHS`, then run the fence that
-prints `CHK-NONVAC`.
+. Require 26 passes, each walked leg (manager, direction, code, and the burst position of a job or
+the single or group form of a JTAG access) run once; print `CHK-TIMEOUT-PATHS`, then run the fence
+that prints `CHK-NONVAC`.
 
 *Checkers*:
 
@@ -17567,21 +17615,21 @@ other JTAG access of the test carries ID 0, so a fixed or stale returned ID fail
 the issued, the returned and the default ID) and the injected code; each
 injected group member completes with the injected code on its own item (`expect_error` with
 `expected_resp`), its ID not captured; and every other member of a group answers OKAY; every seed
-runs at least one single access and one group (pinned legs).
+runs each direction and code as a single access and as a group.
 |`CHK-SOE-ZEROER-CONSUMED` |Each zeroer job with an errored burst reaches `STATUS` 0 within the
 bound with `CTRL_STATUS` outside `STATUS` equal to `INT_EN` alone.
 |`CHK-SOE-DMA-RETIRES` |The recovery copy issued after each errored DMA burst retires its ID within
 the bound and is byte-exact at the responder, its source pattern differing from the errored copy's
-in every byte; every seed runs at least one DMA read error and one DMA write error (pinned legs);
-`DONE_0` and `STATUS_0` after the errored copy are printed, not asserted.
+in every byte; every seed runs a DMA read error and a DMA write error of each code at each of the
+three burst positions; `DONE_0` and `STATUS_0` after the errored copy are printed, not asserted.
 |`CHK-SOE-MONITOR-TALLY` |Over each pass the output monitor counts exactly the injected SLVERR or
 DECERR response on its channel and no other error response.
 |`CHK-SOE-RECOVERY` |The write-then-read after each pass answers OKAY and returns the word written.
 |`CHK-NONVAC` |The step stamps (S1, then per pass the step of its manager, S2 for JTAG, S3 for
 the zeroer, S4 for the DMA, followed by S5; step 6, which prints the checker lines and runs this
 fence, takes no simulation time and is not stamped) are in increasing time order, the 5 checker
-lines above were printed in step order each after the last stamp of its own step, and the 8 passes
-drew the JTAG, DMA and zeroer managers at least once each; a control-flow invariant, not a DUT
+lines above were printed in step order each after the last stamp of its own step, and the 26 passes
+ran every walked leg once; a control-flow invariant, not a DUT
 compare.
 |`CHK-TIMEOUT-PATHS` |Reports every bounded wait with its bound (the fuse-sense wait of 200000
 `clk_smc_i` rises, the 50 us driver guard per access, the 40000-poll zeroer `STATUS` bound, the
@@ -55992,23 +56040,23 @@ entry's `*Randomization*` field.
 |`smc_infilt_rule_matrix_rand_test`
 |<<smc-vplan-area-fabric,FABRIC>>
 |RAND-REP
-|the seed draws 4 rule sets of 2 to 6 entries at indices 2 to 15 with `entry_enabled`, `allow_ns`, `allow_burst`, `read_allowed`, `write_allowed`, `src_id` and a window each (a two-page `allow_burst` 1 window with its edges inside its granules), one overlap placement per set, and 12 probes per set with the target entry, the cell kind, the address, AxPROT[1], AxUSER[3:0], AxLEN and the channel, plus the pinned no-match probes of every set (one granule outside each enabled window with a permission bit set whose outside granule matches no entry, inside a disabled window, AxPROT[1] failing, a 2-beat burst against `allow_burst` 0) at drawn addresses, and in every set that holds a lowest-entry block the pinned twin of one blocked probe on the other channel; a draw is kept only when its probes hold every graded cell
+|the seed draws 4 rule sets of 2 to 6 entries at indices 2 to 15 with `entry_enabled`, `allow_ns`, `allow_burst`, `read_allowed`, `write_allowed`, `src_id` and a window each (a two-page `allow_burst` 1 window with its edges inside its granules), one overlap placement per set, and 12 probes per set with the target entry, the cell kind, the address, AxPROT[1], AxUSER[3:0], AxLEN and the channel, plus the pinned no-match probes of every set (one granule outside each enabled window with a permission bit set whose outside granule matches no entry, inside a disabled window, AxPROT[1] failing, a 2-beat burst against `allow_burst` 0) at drawn addresses, and in every set that holds a lowest-entry block the pinned twin of one blocked probe on the other channel; a draw is kept only when its probes hold every graded cell; then every seed walks the 224 cells of deciding entry x `allow_ns` x `src_id` 0 or equal x `allow_burst` x admitted or blocked in 22 tables with drawn windows, addresses, AxUSER[3:0], AxLEN and order
 |`smc_outfilt_rule_matrix_rand_test`
 |<<smc-vplan-area-fabric,FABRIC>>
 |RAND-REP
-|the seed draws 4 rule sets of 2 to 6 entries at indices 0 to 15 with `entry_enabled`, `read_allowed`, `write_allowed`, `allow_ns`, `allow_burst` and a window each (`src_id` 0; a two-page `allow_burst` 1 window with its edges inside its granules), one overlap placement per set, and 10 probes per set with the target entry, the cell kind, the address, AxPROT[1], AxLEN and the direction, plus a pinned 2-beat burst against `allow_burst` 0 per set at a drawn address and one pinned probe one granule outside each enabled window whose entry has the bit of the probe's direction clear, at a drawn address that matches no entry, and in every set that holds a lowest-entry denial the pinned twin of one denied probe in the other direction; a draw is kept only when its probes hold every graded cell
+|the seed draws 4 rule sets of 2 to 6 entries at indices 0 to 15 with `entry_enabled`, `read_allowed`, `write_allowed`, `allow_ns`, `allow_burst` and a window each (`src_id` 0; a two-page `allow_burst` 1 window with its edges inside its granules), one overlap placement per set, and 10 probes per set with the target entry, the cell kind, the address, AxPROT[1], AxLEN and the direction, plus a pinned 2-beat burst against `allow_burst` 0 per set at a drawn address and one pinned probe one granule outside each enabled window whose entry has the bit of the probe's direction clear, at a drawn address that matches no entry, and in every set that holds a lowest-entry denial the pinned twin of one denied probe in the other direction; a draw is kept only when its probes hold every graded cell; then every seed walks the 256 cells of entry x `allow_ns` x `allow_burst` x direction x permission bit in 24 tables with drawn windows, addresses, AxLEN and order
 |`smc_map_row_response_matrix_test`
 |<<smc-vplan-area-fabric,FABRIC>>
 |RAND-REP
-|every seed walks every past-extent row and gap of the generated map and 8 outside classes; the seed draws per row and gap a 4-byte point and a point of drawn AxSIZE (1, 2, 4 or 8) at aligned offsets inside the cell, the inbound port, the read/write order of each point, the address of four outside classes and the walk order; the row's stated response compared on every 4-byte row point, DECERR on every size in the gaps, beyond `BASE + REGION_SIZE` and outside the apertures, the stated read data compared on 4-byte reads inside the window, the response code and read data of 1-, 2- or 8-byte points on the past-extent rows inside the window printed
+|every seed walks every past-extent row and gap of the generated map and 8 outside classes with every AxSIZE (1, 2, 4, 8) on both inbound ports; the seed draws the aligned offset inside the cell, the read/write order of each point, the address of four outside classes and the walk order; the row's stated response compared on every 4-byte row point, DECERR on every size in the gaps, beyond `BASE + REGION_SIZE` and outside the apertures, the stated read data compared on 4-byte reads inside the window, the response code and read data of 1-, 2- or 8-byte points on the past-extent rows inside the window printed
 |`smc_alias_remap_attr_rand_test`
 |<<smc-vplan-area-fabric,FABRIC>>
 |RANDCFG
-|the seed draws 4 configurations of 1 to 3 valid regions and one valid-clear region (indices, page count 1 to 8, start page, translated page and so the offset, `cacheable` with one region at 0 per seed and a hit pinned to it), the target region, interior offset and driven AxCACHE of each of the 6 probes per configuration (a miss's differing from every region's `cacheable`), the reset probe and the cells of the two measured legs; filters: no overlap, every page outside both SMC apertures, offset sum below bit 56.
+|every seed walks the 8 regions with `cacheable` 0 and non-zero at 5 positions (80 cells); the seed spreads them over 8 configurations of 1 to 3 valid regions and one valid-clear region and draws the page count 1 to 8, start page, translated page and so the offset, the non-zero `cacheable`, and the interior offset and driven AxCACHE of the probes (a miss's differing from every region's `cacheable`), the reset probe and the cells of the two measured legs; filters: no overlap, every page outside both SMC apertures, offset sum below bit 56.
 |`smc_sys_out_error_inject_rand_test`
 |<<smc-vplan-area-fabric,FABRIC>>
 |RAND-REP
-|the seed draws, for 8 passes, the manager (five pinned legs in a drawn order, JTAG single, JTAG group, DMA read, DMA write and zeroer write, and three drawn freely), the direction (the zeroer a write), SLVERR or DECERR, the burst or group member that takes the error (first, middle or last), single or group and the group size (4 to 16) for JTAG, and the recovery address; every drawn point has a stated outcome. Filters: the zeroer takes write errors only, the zeroer job and the DMA copy span at least 3 bursts, a JTAG injection lands on one access or one member of a group.
+|every seed walks 26 passes in a drawn order: DMA read, DMA write and zeroer write x SLVERR and DECERR x first, middle and last burst, and JTAG read and write x SLVERR and DECERR x single and group; the seed draws the group size (4 to 16) and the group member that takes the error, and the recovery address; every drawn point has a stated outcome. Filters: the zeroer takes write errors only, the zeroer job and the DMA copy span at least 3 bursts, a JTAG injection lands on one access or one member of a group.
 |`smc_cool_reset_x_cold_reset_test`
 |<<smc-vplan-area-reset,RESET>>
 |RAND-NONE

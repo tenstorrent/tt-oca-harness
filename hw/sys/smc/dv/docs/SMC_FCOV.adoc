@@ -743,15 +743,17 @@ while the owner `smc_infilt_rule_matrix_rand_test` holds `tb_fcov_gate` high ove
 the first table write of its first rule set to the last restore of its last, and while an inbound
 entry at an index of 2 to 15 has been written since the gate rose and the sampler's shadow of the
 inbound table holds one enabled). Owner's draw:
-"the seed draws 4 rule sets, each of 2 to
-6 inbound entries at distinct indices 2 to 15, and 12 SYS_IN probes per set"; the field goes on to
+"the seed draws 4 rule sets and then walks the rule cells in 22 more
+(last paragraph of this field). Each drawn set has 2 to 6 inbound entries at distinct indices 2 to
+15 and 12 SYS_IN probes"; the field goes on to
 the terms and the window of each entry (a two-page `allow_burst` 1 window with its edges inside its
 granules), the overlap placement, per probe the cell kind, the address, AxPROT[1], AxUSER[3:0],
 AxLEN and the channel, and the no-match probes pinned in every set (one granule outside each
 enabled window with a permission bit set whose outside granule matches no entry, inside a disabled
 window, AxPROT[1] failing, a 2-beat burst against `allow_burst` 0) and, in every set holding a
-lowest-entry block, the pinned twin of one such probe on the other channel; filter: entries 0 and
-1 stay unprogrammed.
+lowest-entry block, the pinned twin of one such probe on the other channel; its last paragraph
+states the walk, which visits the 224 entry cells of `cp_rule` and the 20 cells of `cp_probe` on
+every seed; filter: entries 0 and 1 stay unprogrammed.
 
 [cols="2,6,3,3,2",options="header"]
 |===
@@ -784,8 +786,9 @@ probe shape on SMC-initiated requests.
 one per SYS_OUT address handshake of an admitted probe, while the owner
 `smc_outfilt_rule_matrix_rand_test` holds `tb_fcov_gate` high over its step 2, from the first table
 write of its first rule set to the last restore of its last, and while an outbound entry has been
-written since the gate rose). Owner's draw: "the seed draws 4 rule sets, each of 2 to
-6 outbound entries at distinct indices 0 to 15, and 10 JTAG probes per set"; two of the four sets
+written since the gate rose). Owner's draw: "the seed draws 4 rule sets and then walks the rule
+cells in 24 more (last paragraph of this field). Each drawn set has 2 to 6 outbound entries at
+distinct indices 0 to 15 and 10 JTAG probes"; two of the four sets
 are secure, with address bit 55 set on every window edge and every probe, so their probes reach the
 filter with NS 0, and the other two sit below bit 55 with NS 1; the field goes on to
 the terms and the window of each entry (a two-page `allow_burst` 1 window with its edges inside its
@@ -793,7 +796,8 @@ granules), the overlap placement, per probe the cell kind, the address, AxPROT[1
 direction, a 2-beat burst against `allow_burst` 0 pinned in every set, one probe pinned one
 granule outside each enabled window whose entry has the bit of the probe's direction clear, at an
 address that matches no entry, and, in every set holding a lowest-entry denial, the pinned twin of
-one such probe in the other direction; filter: every `src_id` is 0.
+one such probe in the other direction; its last paragraph states the walk, which visits the 256
+cells of `cp_rule` on every seed; filter: every `src_id` is 0.
 
 [cols="2,6,3,3,2",options="header"]
 |===
@@ -831,13 +835,14 @@ entry 0 has been written over SEP_IN since the gate rose (a write completed OKAY
 `START_ADDR`, `END_ADDR` or `FILTER_CONFIG` register with every strobe set; the flag clears on
 every rise) and the sampler's shadow of `CLOCK_GATE_CONTROL` holds the I2C, UART, I3C, AVSBus and
 Telemetry Receiver enables clear, with the I2C enable the DUT drives agreeing). Owner's draw:
-"every seed walks all 24 rows whose Past
-Extent cell states a response, all 6 gaps between consecutive unit apertures (5 inside the window
-and the one after the Xvisor region) and 8 classes of address outside both inbound apertures; the
-seed selects offset, size, direction, port and order only"; the field goes on to the per-row pair
-(a pinned 4-byte point and a point of drawn AxSIZE on one drawn port), the per-gap pair (each point
-on its own drawn port), one point of drawn AxSIZE per outside class on each port, the four drawn
-and the four pinned classes, and the read and write of every point in a drawn order.
+"every seed walks every row whose Past Extent cell states an SMC
+response in the generated component map", "all gaps between consecutive unit apertures" and "8
+classes of address outside both inbound apertures, each with the four AxSIZE values (1, 2, 4 and 8
+bytes) on both inbound ports"; the seed selects the offset inside the row or gap, the address of
+four classes, the order of the read and the write of a point and the order of the walk. The owner
+reads its rows from the generated component map and walks 25 rows and 5 gaps: it takes the page tail
+of the Debug Module Hart Interface as that row's past-extent span, which this group counts as the gap
+after the row (`gap_debug_module`). The addresses and the stated response are the same.
 
 [cols="2,6,3,3,2",options="header"]
 |===
@@ -877,11 +882,12 @@ on the JTAG initiator.
 while the owner `smc_alias_remap_attr_rand_test` holds `tb_fcov_gate` high from its S1 reset-word
 reads to its S7 restore, and while a region register has been accessed over SEP_IN since the gate
 rose: a write that completed OKAY at `REGION_START`, `REGION_END` or `REGION_ATTRS` of one of the
-eight regions, or a read of one, the flag clearing on every rise of the gate). Owner's draw: "the
-seed draws 4 configurations, each of 1 to
-3 valid regions plus one region programmed with `valid` clear"; the field goes on to the region
-indices, page counts, start and translated pages and `cacheable` values, and per probe the target
-region, the offset and AxCACHE; filter: the drawn regions do not overlap and the offset sum stays
+eight regions, or a read of one, the flag clearing on every rise of the gate). Owner's draw: "every
+seed walks the eight regions, each with `cacheable` 0 and with a drawn non-zero `cacheable`, at five
+positions against the region bounds", the 80 cells of `cp_region_hit`; the field goes on to the
+spread over 8 configurations of 1 to 3 valid regions plus one region programmed with `valid` clear,
+the page counts, start and translated pages, and per probe the interior offset and AxCACHE; filter:
+the drawn regions do not overlap and the offset sum stays
 below bit 56.
 
 [cols="2,6,3,3,2",options="header"]
@@ -915,15 +921,13 @@ recovery pair of its last pass, low over each DMA launch it issues (the register
 `NEXT_ID_0` read is the sample event of `smc_dma_geometry_cg`, and the copy's first burst follows
 the read), and once the zeroer `DEST_ADDR` or `SIZE` register has been written over SEP_IN while the
 gate was high, a flag that holds to the next cold reset so the dips do not clear it). Owner's draw:
-"the seed draws, for 8 passes, the manager
-(JTAG, DMA, zeroer; five passes are pinned legs in a drawn order, a JTAG single access, a JTAG
-group, a DMA read, a DMA write and a zeroer write, so every seed runs each of them at least once,
-and the other three are drawn freely), the direction (read or write; the zeroer pass is a write),
-SLVERR or DECERR, the burst that takes the error (first, middle or last of the bursts the reference
-job issued; on a JTAG group the first, middle or last member)"; filters: "the zeroer takes write
-errors only, the 12 KiB zeroer job and the 6 KiB DMA copy each span at least 3 bursts in the
-reference run (read and write bursts of the copy counted apart), and a JTAG injection lands on one
-access or one member of a group".
+"every seed walks 26 passes in a drawn order. 18 are job passes: a DMA read, a DMA write and a
+zeroer write, each with SLVERR and with DECERR
+on the first, the middle and the last of the bursts the reference job issued. 8 are JTAG passes: a
+read and a write, each with SLVERR and with DECERR, as a single access and as a group"; filters:
+"the zeroer takes write errors only, the 12 KiB zeroer job and the 6 KiB DMA copy each span at least
+3 bursts in the reference run (read and write bursts of the copy counted apart), and a JTAG
+injection lands on one access or one member of a group".
 
 [cols="2,6,3,3,2",options="header"]
 |===
