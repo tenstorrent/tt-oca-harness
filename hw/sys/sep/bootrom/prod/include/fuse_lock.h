@@ -32,8 +32,9 @@
      SEP_EFUSE_MAP__LOCKS__CHIPLET_UID_READ_LOCK_bm | SEP_EFUSE_MAP__LOCKS__SIP_UID_READ_LOCK_bm | \
      SEP_EFUSE_MAP__LOCKS__SYS_UID_READ_LOCK_bm)
 
-// Set the read-lock bits for all six protected fuse fields.
-// Writes read_lock bits in SEP_EFUSE_MAP_LOCKS register (SET_ONLY: irreversible).
+// Set the read-lock bits for all six protected fuse fields. Writes SEP_EFUSE_MAP_LOCKS
+// (SET_ONLY: irreversible) only when one of them is clear; in secure test mode that write
+// faults.
 void lock_fuse_secrets(void);
 
 // Verify that all secret fuse read_lock bits are set.

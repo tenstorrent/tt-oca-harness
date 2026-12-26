@@ -491,6 +491,8 @@ holds the stimulus, the checkers and the requirements.
 |`sep_firmware_fuse_lock_secure_prod_test` |<<sep-rom-vplan-fuse-lock>> |Boots BL1 through the RSA chain with LC=PROD, FUSE_SECRETS_LOCKED and all six read-lock bits set; SBOOT_OFF absent.
 |`sep_firmware_fuse_lock_non_secure_test_dev_test` |<<sep-rom-vplan-fuse-lock>> |Boots BL1 with SBOOT_OFF after PAYLOAD_OK, no PUBK_AUTHORIZED, PUBK_SEL=, PUBK_REVOKE=, RSA_EXEC, RSA_VERIFY_OK, FUSE_VER= or ENTROPY_OK, FUSE_SECRETS_LOCKED and all six read-lock bits set.
 |`sep_firmware_fuse_lock_non_secure_prod_test` |<<sep-rom-vplan-fuse-lock>> |Boots BL1 with LC=PROD and SBOOT_OFF, no secure-only markers, FUSE_SECRETS_LOCKED and all six read-lock bits set.
+|`sep_firmware_fuse_lock_secure_tm_fused_test` |<<sep-rom-vplan-fuse-lock>> |In secure test mode with the six read locks fused, boots BL1 as the secure TEST_DEV cell does, with secure_tm_o=1 at the end.
+|`sep_firmware_fuse_lock_secure_tm_unfused_test` |<<sep-rom-vplan-fuse-lock>> |In secure test mode with the read locks clear, the ROM's LOCKS write faults: TRAP H0 with DSEAC at LOCKS after PAYLOAD_OK, no FUSE_SECRETS_LOCKED or BL1 markers, FAIL verdict, LOCKS[31:0]=0.
 |`sep_rom_lc_state_invalid_test` |<<sep-rom-vplan-fuse-integrity>> |terminal ROM_ERR_LIFECYCLE_INVALID (0xA002): 0x0F010001 then 0x0F01A002, RESET_CTRL=0xA0, FAIL verdict, halt.
 |`sep_rom_dbg_lock_sip_dis_refuse_test` |<<sep-rom-vplan-dbg-lock>> |Both slots refused with OCA_FAIL_SIGNATURE_CLASS_CONTROL (0x00030024), MANIFEST_ALL_FAILED, cold_scratch[1]=0x0F01008D, FAIL verdict and halt, with FUSE: CHIPLET_DBG_DIS: 1 and SBOOT_DBG_LOCK printed. LC=TEST_DEV.
 |`sep_rom_dbg_lock_sys_dis_refuse_test` |<<sep-rom-vplan-dbg-lock>> |Both slots refused with OCA_FAIL_SIGNATURE_CLASS_CONTROL (0x00030024), MANIFEST_ALL_FAILED, cold_scratch[1]=0x0F01008D, FAIL verdict and halt, with FUSE: CHIPLET_DBG_DIS: 1 and SBOOT_DBG_LOCK printed. LC=TEST_DEV.
@@ -1738,15 +1740,15 @@ PASS record of its own.
 [[sep-rom-vplan-fuse-lock]]
 ===== Fuse-secret read locks
 
-*Tests:* 4.
+*Tests:* 6.
 
 *Base:* `hw/sys/sep/dv/cocotb/tests/rom_fw/sep_fuse_lock_base.py`.
 
-*Objective:* Across the 2x2 of lifecycle (TEST_DEV/PROD) and SBOOT_DIS (0/1), the ROM takes the expected secure-boot decision, boots BL1 and sets all six fuse-secret read locks before hand-off, and a BL1 read of CLASS_KEY, RMA_SIP_TOKEN_DIGEST and RMA_CHIPLET_TOKEN_DIGEST each completes with a bus error.
+*Objective:* Across the 2x2 of lifecycle (TEST_DEV/PROD) and SBOOT_DIS (0/1), the ROM takes the expected secure-boot decision, boots BL1 and sets all six fuse-secret read locks before hand-off, and a BL1 read of CLASS_KEY, RMA_SIP_TOKEN_DIGEST and RMA_CHIPLET_TOKEN_DIGEST each completes with a bus error. In secure test mode, which refuses every LOCKS write, the ROM boots BL1 when the six locks are fused and stops at its LOCKS write when they are clear.
 
 *Procedure:*
 
-. Stage the cell's +sep_efuse_preload and assert LC raw, SBOOT_DIS, LOCKS=0, LOCKS_SPARE=0 and clean key fuses.
+. Stage the cell's +sep_efuse_preload and assert LC raw, SBOOT_DIS, LOCKS equal to the cell's fused locks (0 except in the fused secure-test-mode cell), LOCKS_SPARE=0 and clean key fuses. The secure-test-mode cells hold test_en_strap_i at 1 from before the first reset release.
 . Pick the signed image when SBOOT_DIS=0 or the unsigned image when SBOOT_DIS=1, and assert each slot's enforced bit matches, the payload is plaintext and no usage constraint is set.
 . Plant a lifecycle constraint permitting only the cell's LC on both slots (re-sealed for signed, re-hashed for unsigned).
 . Start the ESRC noise driver, boot from SPI and poll cold_scratch[0] for the BL1 PASS verdict.
@@ -1761,7 +1763,7 @@ PASS record of its own.
 [cols="2,5",options="header"]
 |===
 |Checker |Contract
-|`CHK-FUSE-LOCK-STIMULUS` |The staged image has the expected LC, SBOOT_DIS, LOCKS=0, LOCKS_SPARE=0 and clean key fuses.
+|`CHK-FUSE-LOCK-STIMULUS` |The staged image has the expected LC, SBOOT_DIS, fused LOCKS, LOCKS_SPARE=0 and clean key fuses.
 |`CHK-MANIFEST-PRECONDITION` |Each slot has the enforced bit, a plaintext payload and empty selector_bits.
 |`CHK-MANIFEST-LIFECYCLE` |The planted lifecycle constraint landed and is covered by manifest_hash.
 |`CHK-ROM-PATH` |Inherited: every required marker observed and no forbidden marker printed. The BL1 locked-read markers require each of the three locked-field reads to take one load-bus-error NMI (mcause 0xF0000001) with mdseac at the field's address, per the SLVERR response in otp_fuse_controller.adoc, and forbid every BL1 lock, NMI and vector failure token.
@@ -1770,7 +1772,7 @@ PASS record of its own.
 |`CHK-FUSE-LOCK-REGISTER` |LOCKS[31:0] from the shadow probe has all six secret read-lock bits set.
 |===
 
-*Anti-vacuity:* The staged image must carry LOCKS=0 so set locks can only come from the ROM, the manifest names only the cell's lifecycle so a wrong sensed state refuses the slot, and BL1's FUSE_CHK proves hand-off. BL1 reads LOCKS from the same eFuse map outside any read bracket after it takes the NMI vector, so a map that faulted every read would fail on that read, as a lock-bit mismatch or a stray NMI, rather than pass as three locked reads.
+*Anti-vacuity:* Except in the fused secure-test-mode cell, the staged image must carry LOCKS=0 so set locks can only come from the ROM, the manifest names only the cell's lifecycle so a wrong sensed state refuses the slot, and BL1's FUSE_CHK proves hand-off. BL1 reads LOCKS from the same eFuse map outside any read bracket after it takes the NMI vector, so a map that faulted every read would fail on that read, as a lock-bit mismatch or a stray NMI, rather than pass as three locked reads.
 
 *Observation:* Console markers (ROM and BL1 LOCKS echo, BL1 LOCK_RD_NMI= evidence per locked read), efuse_shadow_probe_o LOCKS word, cold_scratch[0] verdict.
 
@@ -1783,6 +1785,8 @@ PASS record of its own.
 |`sep_firmware_fuse_lock_secure_prod_test` |sep_efuse_lc_prod.toml (LC raw 0x1, SBOOT_DIS=0, LOCKS=0) with the signed image, lifecycle constraint PROD only. DV shortcut: +esrc_noise_force (ESRC noise input forced; ring oscillators do not run in sim) |Boots BL1 through the RSA chain with LC=PROD, FUSE_SECRETS_LOCKED and all six read-lock bits set; SBOOT_OFF absent. |None beyond the group |`SEP-ROM-HOFF-030`
 |`sep_firmware_fuse_lock_non_secure_test_dev_test` |sep_efuse_lc_test_dev_sboot_dis.toml (LC raw 0x0, SBOOT_DIS=1, LOCKS=0) with the unsigned image, lifecycle constraint TEST_DEV only. |Boots BL1 with SBOOT_OFF after PAYLOAD_OK, no PUBK_AUTHORIZED, PUBK_SEL=, PUBK_REVOKE=, RSA_EXEC, RSA_VERIFY_OK, FUSE_VER= or ENTROPY_OK, FUSE_SECRETS_LOCKED and all six read-lock bits set. |None beyond the group |`SEP-ROM-HOFF-030`
 |`sep_firmware_fuse_lock_non_secure_prod_test` |sep_efuse_lc_prod_sboot_dis.toml (LC raw 0x1, SBOOT_DIS=1, LOCKS=0) with the unsigned image, lifecycle constraint PROD only. |Boots BL1 with LC=PROD and SBOOT_OFF, no secure-only markers, FUSE_SECRETS_LOCKED and all six read-lock bits set. |None beyond the group |`SEP-ROM-HOFF-030`, `SEP-ROM-SB-040`
+|`sep_firmware_fuse_lock_secure_tm_fused_test` |sep_efuse_lc_test_dev_secret_read_locks.toml (LC raw 0x0, SBOOT_DIS=0, LOCKS=0x8880A800, the six read locks) with the signed image, lifecycle constraint TEST_DEV only, test_en_strap_i=1. DV shortcut: +esrc_noise_force |Boots BL1 as the secure TEST_DEV cell does: the ROM finds every lock set and writes nothing, so secure test mode's refusal of LOCKS writes does not stop the boot. |`CHK-SECURE-TM`: secure_tm_o reads 1 after the hand-off. |`SEP-ROM-HOFF-030`
+|`sep_firmware_fuse_lock_secure_tm_unfused_test` |sep_efuse_lc_test_dev_secrets.toml (LC raw 0x0, SBOOT_DIS=0, LOCKS=0, the four secret fields non-zero) with the signed image, lifecycle constraint TEST_DEV only, test_en_strap_i=1. DV shortcut: +esrc_noise_force |The primary is accepted through PAYLOAD_OK, then the ROM's LOCKS write completes with SLVERR and the core traps: TRAP H0 with DSEAC=LOCKS, FAIL verdict; no FUSE_SECRETS_LOCKED, FUSE_SECRETS_NOT_LOCKED, BL1_COPIED, BL1_JUMP= or BL1 marker. Replaces `CHK-DECISION-ORDER` and `CHK-FUSE-LOCK-REGISTER`. |`CHK-LOCKS-FAULT`: the trap reports the LOCKS address. `CHK-LOCKS-REFUSED`: LOCKS[31:0] reads 0 and secure_tm_o reads 1 after the trap. |`SEP-ROM-HOFF-030`
 |===
 
 [[sep-rom-vplan-efuse-override]]

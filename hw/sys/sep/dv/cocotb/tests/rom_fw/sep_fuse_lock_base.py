@@ -122,6 +122,8 @@ class sep_fuse_lock_base(sep_rom_ot_dma_boot_test):
     efuse_preload: Path | None = None
     expected_lc_raw: int = LC_RAW_TEST_DEV
     expected_sboot_dis: int = 0
+    # LOCKS[31:0] as fused in the preload.
+    fused_locks: int = 0
 
     def __init_subclass__(cls, **kwargs) -> None:
         cls.flash_image = SECURE_FLASH_IMAGE if cls._secure_expected() else UNSIGNED_FLASH_IMAGE
@@ -220,21 +222,23 @@ class sep_fuse_lock_base(sep_rom_ot_dma_boot_test):
             f"SBOOT_DIS is {sboot_dis}, expected {self.expected_sboot_dis}: the "
             f"device-control axis of this cell did not stage"
         )
-        for field in ("LOCKS", "LOCKS_SPARE"):
+        for field, want in (("LOCKS", self.fused_locks), ("LOCKS_SPARE", 0)):
             got = image.field_int(field)
-            assert got == 0, (
-                f"{field} is 0x{got:x} in the staged image, expected 0: the "
-                f"post-boot lock check would pass on a preload that arrived "
-                f"locked, proving nothing about lock_fuse_secrets()"
+            assert got == want, (
+                f"{field} is 0x{got:x} in the staged image, expected 0x{want:x}: with "
+                f"lock bits staged that the cell does not name, the post-boot lock "
+                f"check would pass on a preload that arrived locked, proving nothing "
+                f"about lock_fuse_secrets()"
             )
         # Version floors or revocations would refuse the image for an unrelated reason.
         fd.assert_clean_key_fuses(image)
         self.logger.info(
-            "CHK-FUSE-LOCK-STIMULUS: LC raw=0x%x (%s), SBOOT_DIS=%d, LOCKS=0 and "
+            "CHK-FUSE-LOCK-STIMULUS: LC raw=0x%x (%s), SBOOT_DIS=%d, LOCKS=0x%x and "
             "LOCKS_SPARE=0, so the validator's secure_boot_enabled must be %s",
             lc,
             LC_MARKERS[self.expected_lc_raw],
             sboot_dis,
+            self.fused_locks,
             self._secure_expected(),
         )
 
