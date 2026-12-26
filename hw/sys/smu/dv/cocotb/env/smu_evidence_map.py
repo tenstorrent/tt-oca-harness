@@ -1877,6 +1877,14 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         ("CHK-STALL-TRST", "STALL_TRST_CLEAR", "TRST clears stall"),
         ("CHK-STALL-REASSERT", "STALL_REASSERT_STICKY", "re-assert sticky"),
         (
+            "CHK-STALL-TAP-RESET",
+            "STALL_TLR_KEPT",
+            "with the pad and DEBUG_CONTROL both requesting a stall, Test-Logic-Reset with TRST "
+            "deasserted clears both bits and the gate reads 0 on every clk_smu edge since the "
+            "cold reset, at least 64 of them after the clear",
+        ),
+        ("CHK-STALL-TAP-RESET", "STALL_TRST_KEPT", "the same for TRST with TMS low"),
+        (
             "CHK-FIRST-FETCH-AFTER-RELEASE",
             "CHK-FIRST-FETCH-AFTER-RELEASE",
             "per release leg the first ROM macro request with en=1 and wmode=0 arrives within the "
@@ -1888,8 +1896,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-NONVAC",
             "CHK-NONVAC",
             "the legs ran in the order bring-up, cold+stall hold, TRST-clear release, sticky "
-            "re-assert, pad-only hold, both-sources hold, override-low release, with a "
-            "first-fetch line per leg",
+            "re-assert, pad-only hold, both-sources hold, override-low release, then per TAP-reset "
+            "leg (Test-Logic-Reset, TRST) the hold, the kept stall and the pad release, with a "
+            "first-fetch line per release",
         ),
     ],
     "smu_boot_stall_vs_ic_reset_priority_test": [
@@ -2840,8 +2849,10 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "its ext_in AR handshake before rst_wdt_n asserts (the DUT's accept) and its R "
             "handshake after the reset edge because the bench holds RREADY until then; "
             "a fresh SEP SRAM write and read after the release are OKAY with their data; the "
-            "DMA / PERIPH bus-error status readback and the system-bus egress write and read "
-            "after the bite are logged as OBS-SEPRST-BITE-ORPHAN lines, never compared; it passes "
+            "DMA and AES bus-error bits latched before the bite read 1 after it, each graded only "
+            "when its status read completes without an error; whether the status reads and the "
+            "system-bus egress write and read after the bite complete is logged as "
+            "OBS-SEPRST-BITE-ORPHAN lines, never compared; it passes "
             "only when GUARD-SEPRST-BITE-DMA-FAULT and GUARD-SEPRST-BITE-AES-FAULT saw the DMA "
             "read and the CPU byte store latch their bus-error status bits before the bite",
         ),
@@ -3796,8 +3807,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-RSTH-TDO-RST",
             "RSTH_TDO_RST",
-            "the (jtag_tdo, jtag_tdo_oen) pair after TRST_n equals the pair after power-on reset "
-            "and after both, with jtag_tdo at 0 and at 1 before the reset, and each reset takes "
+            "the (jtag_tdo, jtag_tdo_oen) pair is one pair while TRST_n, power-on reset or both "
+            "hold and after the release, with jtag_tdo at 0 and at 1 before; each reset takes "
             "jtag_tdo_oen off its level in Shift-DR",
         ),
         ("CHK-TIMEOUT-PATHS", "CHK-TIMEOUT-PATHS", "bounded JTAG waits with last TAP state"),
@@ -6154,7 +6165,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-XT-CTM-REMAP",
             "XT_CTM_REMAP",
             "product-pin CTM remap; ack[7] follows its request with no further change and keeps "
-            "its level while the request does not change; wire-OR lane acks and the SMC lanes "
+            "its level while the request does not change, src_ack patterns with the request low "
+            "and high included; wire-OR lane acks and the SMC lanes "
             "[1:0] 0 on every sample",
         ),
     ],

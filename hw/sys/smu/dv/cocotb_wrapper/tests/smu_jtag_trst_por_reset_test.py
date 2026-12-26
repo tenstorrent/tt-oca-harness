@@ -16,10 +16,11 @@ after both are compared with each other and logged. TDO is not driven in Test-Lo
 (doc/integrator/src/smu-dtp.adoc, the "JTAG TDO pad" item). Before each reset the TAP shifts, so
 TDO is driven, and jtag_tdo_oen must have the other level while the reset is held and after its
 release. The combined reset also resets the TDO retiming flop (hw/sys/dtp/doc/clk_rst.adoc, "Reset
-Distribution"), so jtag_tdo must have one level after every reset: each reset is applied once with
-jtag_tdo at 0 and once at 1, set by the bit shifted through BYPASS. Scope limit: no hand-written
-document found gives the polarity of jtag_tdo_oen at the SMU or PTAP pin or the reset value of
-jtag_tdo, so no level is compared with a constant.
+Distribution"), and that flop changes only on a falling TCK edge (architecture.adoc, "TDO
+Retiming"), so jtag_tdo must have one level in every reset and, with no TCK, after its release: each
+reset is applied once with jtag_tdo at 0 and once at 1, set by the bit shifted through BYPASS.
+Scope limit: no hand-written document found gives the polarity of jtag_tdo_oen at the SMU or PTAP
+pin or the reset value of jtag_tdo, so no level is compared with a constant.
 A 32-stage reference-clock synchronizer produces powergood_stable from the power-good input
 (hw/sys/smc/doc/clk_rst.adoc, "Power-Good and Cold Reset"); the test does not grade that depth.
 """
@@ -277,11 +278,12 @@ class smu_jtag_trst_por_reset_test(smu_base_test):
             [],
             evidence="RSTH_TDO_RST",
         )
-        reference = legs["trst", 0]
+        reference = legs["trst", 0][0]
         sb.expect_eq(
-            "jtag_tdo/jtag_tdo_oen are the same after TRST_n, power-on reset and both, whichever "
-            f"level jtag_tdo had before the reset; legs that differ from {reference}",
-            {leg: pairs for leg, pairs in legs.items() if pairs != reference},
+            "jtag_tdo/jtag_tdo_oen are the same under TRST_n, power-on reset and both, while held "
+            "and after release, whichever level jtag_tdo had before the reset; legs with a sample "
+            f"that differs from {reference}",
+            {leg: pairs for leg, pairs in legs.items() if set(pairs) != {reference}},
             {},
             evidence="RSTH_TDO_RST",
         )

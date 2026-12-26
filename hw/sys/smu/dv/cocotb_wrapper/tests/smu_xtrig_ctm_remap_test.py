@@ -9,7 +9,8 @@ Proves SMU glue on real TB ports (same class as clock-stop remap):
   2. xtrig_ctm_dst_ack[7] follows dst_req[7] within a settle window and holds,
      with no change after it first reaches the level of the request. Where the
      request does not change, the src_ack patterns included, ack[7] keeps the
-     level of the request on every clk_smu_i sample:
+     level of the request on every clk_smu_i sample; the src_ack patterns run
+     once with dst_req[7] at 0 and once with it at 1:
      lane 7 is the one lane the TB configures for req/ack handshaking
      (XTRIG_INT_CT_MODE[7].mode = MODE_POINT_TO_POINT). Lanes 0-6 are wire-OR,
      and port_table.adoc keeps the ack "low in wire-OR and toggle mode", so
@@ -163,23 +164,32 @@ class smu_xtrig_ctm_remap_test(smu_base_test):
         dut.xtrig_ctm_dst_req.value = 0
         await _ack_trace(SETTLE_CYCLES, "dst_req release", request_moved=prev_req7 != 0)
 
-        for pat in SRC_ACK_PATS:
-            dut.xtrig_ctm_src_ack.value = pat
-            await _ack_trace(SETTLE_CYCLES, f"src_ack pat={pat:#x}")
-            ack = _bits(dtp_src_ack, "dtp_xtrig_ctm_src_ack")
-            sb.expect_eq(
-                f"src_ack pat={pat:#x} -> DTP[9:2]",
-                (ack >> 2) & 0xFF,
-                pat,
-                evidence="XT_CTM_REMAP",
-            )
-            sb.expect_eq(f"src_ack pat={pat:#x} [1:0] hardwire 0", ack & 0x3, 0)
-            sb.expect_eq(
-                f"src_ack pat={pat:#x} TB src_req idle",
-                _u8(dut.xtrig_ctm_src_req, "xtrig_ctm_src_req"),
-                0,
-            )
-        dut.xtrig_ctm_src_ack.value = 0
-        await _ack_trace(SETTLE_CYCLES, "src_ack release")
+        for req7 in (0, HANDSHAKE_LANE):
+            where = f"with dst_req[7]={req7 >> 7}"
+            if req7:
+                dut.xtrig_ctm_dst_req.value = req7
+                await _ack_trace(
+                    SETTLE_CYCLES, "dst_req[7] before src_ack", req7, request_moved=True
+                )
+            for pat in SRC_ACK_PATS:
+                dut.xtrig_ctm_src_ack.value = pat
+                await _ack_trace(SETTLE_CYCLES, f"src_ack pat={pat:#x} {where}", req7)
+                ack = _bits(dtp_src_ack, "dtp_xtrig_ctm_src_ack")
+                sb.expect_eq(
+                    f"src_ack pat={pat:#x} {where} -> DTP[9:2]",
+                    (ack >> 2) & 0xFF,
+                    pat,
+                    evidence="XT_CTM_REMAP",
+                )
+                sb.expect_eq(f"src_ack pat={pat:#x} {where} [1:0] hardwire 0", ack & 0x3, 0)
+                sb.expect_eq(
+                    f"src_ack pat={pat:#x} {where} TB src_req idle",
+                    _u8(dut.xtrig_ctm_src_req, "xtrig_ctm_src_req"),
+                    0,
+                )
+            dut.xtrig_ctm_src_ack.value = 0
+            await _ack_trace(SETTLE_CYCLES, f"src_ack release {where}", req7)
+        dut.xtrig_ctm_dst_req.value = 0
+        await _ack_trace(SETTLE_CYCLES, "dst_req[7] release after src_ack", request_moved=True)
 
         self.logger.info("smu_xtrig_ctm_remap_test: product-pin CTM remap OK")
