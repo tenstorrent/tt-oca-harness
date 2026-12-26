@@ -21,10 +21,10 @@ Every cell is a control access with the hook disarmed, the same access with a on
 armed through ``inject_error`` of the responder at the 8-byte word of the chosen beat (the
 responder keys a read inject per R beat word and a write inject per W beat word, answers the
 errored write burst's one B with the code and does not store the errored write beat), and a
-recovery write and read at that word. Eight cells are pinned on every seed (both codes, both
-directions, the bridge, the SEP system bus and the first, middle and last beat of an iDMA read
-burst and the last beat of an iDMA write burst) and two more are drawn from the seed. An iDMA
-cell's burst is the first INCR burst of three or more beats the disarmed copy issues on the
+recovery write and read at that word. Sixteen cells are pinned on every seed: each code on the read
+and on the write of the bridge and of the SEP system bus, on the first, middle and last beat of an
+iDMA read burst and on the last beat of an iDMA write burst. Two more are drawn from the seed. An
+iDMA cell's burst is the first INCR burst of three or more beats the disarmed copy issues on the
 cell's side: with the ``CONFIG`` this test writes, no burst crosses a 2 KiB-aligned boundary and
 read and write bursts are formed in lockstep (``dma_ctrl.rdl`` ``CONFIG``), so a block that
 straddles such a boundary is issued as two or three bursts and the first can be one beat. Every
@@ -163,7 +163,8 @@ SB_ACCESS_64 = 3
 BRIDGE, IDMA, SEP = "bridge", "idma", "sep"
 READ, WRITE = "r", "w"
 SINGLE, FIRST, MIDDLE, LAST = "single", "first", "middle", "last"
-# (initiator, direction, code, beat class) issued on every seed beside the drawn cells.
+# (initiator, direction, code, beat class) issued on every seed beside the drawn cells: every read
+# beat class and every write initiator with both codes.
 PINNED_CELLS = (
     (BRIDGE, READ, SLVERR, SINGLE),
     (BRIDGE, WRITE, DECERR, SINGLE),
@@ -173,6 +174,14 @@ PINNED_CELLS = (
     (IDMA, WRITE, DECERR, LAST),
     (SEP, READ, DECERR, SINGLE),
     (SEP, WRITE, SLVERR, SINGLE),
+    (BRIDGE, READ, DECERR, SINGLE),
+    (BRIDGE, WRITE, SLVERR, SINGLE),
+    (IDMA, READ, DECERR, FIRST),
+    (IDMA, READ, SLVERR, MIDDLE),
+    (IDMA, READ, DECERR, LAST),
+    (IDMA, WRITE, SLVERR, LAST),
+    (SEP, READ, SLVERR, SINGLE),
+    (SEP, WRITE, DECERR, SINGLE),
 )
 DRAWN_CELLS = 2
 # Draws of one page, one payload or one copy image before the run fails.
