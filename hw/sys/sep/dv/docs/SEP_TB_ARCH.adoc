@@ -2589,7 +2589,7 @@ CHK-OUT-SRC-ID, CHK-CPU-SRC-ID, CHK-ATTR-SRC-ID, CHK-SAT-SRC-ID), or logs the
 FAIL line at ERROR and fails the leaf there. The same record grades the
 reserved AxUSER[11:4] of every such beat as 0: "AxUSER[11:4] are reserved: the
 harness drives them as 0 on `smu_axi_out`"
-(`doc/integrator/src/smu-composition.adoc:212-213`, under the table that gives
+(`doc/integrator/src/smu-composition.adoc:237-238`, under the table that gives
 SEP's ID). A check that compares the
 whole AxUSER with a stated value (OTHERS, AxUSER zero, on the AP and STEE
 paths and from the secure DMA; the initiator's AxUSER on the SMC path) does
@@ -2632,7 +2632,7 @@ then `grep -n -e 'CTRL-FULL-CPU:' -e 'CTRL-PIN-WALK:'` in any log of `sep_test_e
 |`1 1`, `CTRL-FULL-CPU: required=1 full_cpu=1` and `CTRL-PIN-WALK: graded=2 inventory=2 missing=0 class_mismatch=0 clock_gater=2 ...`; the CHK-TEST-EN-PINS line carries no `mubi4=`, `fail_mubi4=` or `mubi4_expect=` field.
 
 |Source ID carrier
-|`for f in hw/sys/smc/doc/assets/smc-traffic-filters.svg hw/ip/axi_filter/doc/index.adoc hw/sys/sep/doc/fabric.adoc; do git hash-object $f | cut -c1-9; done`,
+|`for f in hw/sys/smc/doc/assets/smc-traffic-filters.svg hw/ip/axi_filter/doc/index.adoc hw/sys/sep/doc/fabric.adoc; do git hash-object $f \| cut -c1-9; done`,
 then `grep -n 'AxUSER\[3:0\]' hw/sys/smc/doc/assets/smc-traffic-filters.svg`
 |`05a7a2ac6`, `b5ec812dd` and `ae073a06c` (a different hash is the review
 trigger of the entry), and the `axi_filter_wrap` description names

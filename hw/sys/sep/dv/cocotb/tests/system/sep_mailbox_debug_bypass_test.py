@@ -308,6 +308,9 @@ class sep_mailbox_debug_bypass_test(sep_base_test):
         if prod[ISS_MBOX][0] != RESP_DECERR or resp != RESP_OKAY:
             self._fail("CTRL-NONVAC", nonvac)
         self.logger.info("CTRL-NONVAC PASS seed=%d %s", self.seed, nonvac)
+        # Coverage sampling window, not a DUT settle delay: the sampler reads
+        # occupancy and line 16 clocks after the B response of mailbox 3.
+        await ClockCycles(self._top().clk_i, QUIET_CLKS)
 
         # Steps 6 and 7: mailbox 6 (no entry) and the six directed writes.
         accepted: dict[int, tuple[int, int, int, int]] = {ISS_MBOX: (WRONG_SRC, 0, resp, probe)}
@@ -336,6 +339,10 @@ class sep_mailbox_debug_bypass_test(sep_base_test):
                 probe,
                 written,
             )
+            # Coverage sampling window, not a DUT settle delay: the check above
+            # has its result. The sampler reads occupancy and line 16 clocks
+            # after the B response, and the next write restarts that count.
+            await ClockCycles(self._top().clk_i, QUIET_CLKS)
         final = await self._probe()
         final_txt = f"after_all_writes probe=0x{final:02x} exp=0x{written:02x}"
         if final != written:

@@ -20,7 +20,7 @@ Sources: ``hw/ip/efuse/regs/gen/adoc/efuse_interface_ctrl.adoc``
 command and completes at once with done 1 and status 1; ``program_done`` and
 ``read_done``: cleared when the next go is accepted, left set by a refused request);
 ``hw/ip/efuse/doc/architecture.adoc``
-(section Command-path ownership; ``:378-384``, the SEP JTAG restriction);
+(section Command-path ownership; ``:406-408``, the SEP JTAG restriction);
 ``hw/sys/sep/doc/lifecycle_controller.adoc:92-93`` (the ``LC_STATE`` shadow holds the
 INVALID encoding 4'b1111 before sensing completes);
 ``hw/sys/sep/doc/otp_fuse_controller.adoc`` (``:158-168``: in every ``LC_STATE`` except
@@ -156,7 +156,7 @@ Checkers:
                    check=IF-PRESENSE-JTAG-LC-DENY`` when a JTAG access completes after
                    the rise. Golden: ``otp_fuse_controller.adoc:158-168``,
                    ``lifecycle_controller.adoc:92-93`` and
-                   ``architecture.adoc:378-384``. The map read alone cannot tell the
+                   ``architecture.adoc:406-408``. The map read alone cannot tell the
                    filter from the MAP-window sense gate (``otp_fuse_controller.adoc:109``),
                    which also answers SLVERR; the SLVERR of the
                    two writes and the reset-value readback can.

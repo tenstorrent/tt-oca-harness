@@ -15924,8 +15924,9 @@ module sep_fcov (
           end
           if (same) mbq_q.iso_v <= own_mfilt;
         end
-        // Filter bypass (SEP_DBG): one entry added and the line rises.
-        if (qs_dbg_q && qs_push_q && (occ[qs_m_q][1] == (qs_occ_q + 4'd1)) && line) begin
+        // Filter bypass (SEP_DBG): OKAY, one entry added and the line rises.
+        if (qs_dbg_q && qs_okay_q && qs_push_q && (occ[qs_m_q][1] == (qs_occ_q + 4'd1)) &&
+            line) begin
           mbq_q.ba   <= qs_m_q;
           mbq_q.ba_v <= own_mdbg;
           if (pre_none_q[qs_m_q] && (occ[qs_m_q][1] == 4'd1)) mbq_q.bp_v <= own_mdbg;
@@ -16035,11 +16036,13 @@ module sep_fcov (
     return 3'd7;
   endfunction
   wire ls_known = ((ls_addr >= MbxBase) && (ls_addr < MbxEnd)) || (blk_of(ls_addr) == BLK_POOL);
-  // LSU address of the last request that reached the outbound port, taken
-  // from the channel (AR or AW) of that request.
-  logic [31:0] os_addr_q = '0;
-  wire [2:0] os_blk = (dma_busy_i === 1'b1) ? 3'd5 :
-      (((os_addr_q >= SmuApBase) && (os_addr_q < SmuApEnd)) ? 3'd3 : 3'd4);
+  // The alias unit changed the address of its last request in the SMU/AP
+  // range. The source page of a region lies in that range too, so the address
+  // alone does not separate an alias stall from an outbound-filter stall.
+  // One flag serves both channels: the owner has one outbound request
+  // outstanding at a time.
+  logic os_remap_q = 1'b0;
+  wire [2:0] os_blk = (dma_busy_i === 1'b1) ? 3'd5 : (os_remap_q ? 3'd4 : 3'd3);
   always @(posedge clk_i) begin
     tmo_q <= '0;
     if (in_reset) begin
@@ -16071,8 +16074,11 @@ module sep_fcov (
       end
       // Real stalls with the block count at 1 and ENABLE at 1.
       out_n_q <= out_n_q + 4'(out_aw_hs) + 4'(out_ar_hs) - 4'(out_b_hs) - 4'(out_r_end);
-      if (out_ar_hs) os_addr_q <= ar_addr_q;
-      else if (out_aw_hs) os_addr_q <= aw_addr_q;
+      if (al_ar_hs && (alias_in_req_i.ar.addr >= SmuApBase) && (alias_in_req_i.ar.addr < SmuApEnd))
+        os_remap_q <= (alias_in_req_i.ar.addr != alias_out_req_i.ar.addr);
+      else if (al_aw_hs && (alias_in_req_i.aw.addr >= SmuApBase) &&
+               (alias_in_req_i.aw.addr < SmuApEnd))
+        os_remap_q <= (alias_in_req_i.aw.addr != alias_out_req_i.aw.addr);
       xs_cnt_q <= xs_wait ? ((xs_cnt_q != 5'(StallClk)) ? xs_cnt_q + 5'd1 : xs_cnt_q) : 5'd0;
       ls_cnt_q <= ((ls_wait_r || ls_wait_b) && ls_known) ?
           ((ls_cnt_q != 5'(StallClk)) ? ls_cnt_q + 5'd1 : ls_cnt_q) : 5'd0;
@@ -32419,7 +32425,7 @@ module sep_fcov (
   logic cz_ptr_q = 1'b0;
   logic cz_par_arm = 1'b0;
   logic cz_ptr_arm = 1'b0;
-  logic cz_par_w1c = 1'b0;  // parity sample seen in this window
+  logic cz_par_w1c = 1'b0;  // parity sample seen, FIFO_ERROR not written with 1 since
   logic cz_ptr_taint = 1'b0;  // from a pointer-copy inject to the next TRNG reset
   logic [11:0] cz_g3_rd1 = '0;  // the last OKAY read of the lane status had bit 3 set
   logic [11:0] cz_g3_w1 = '0;  // then a write of 1 to bit 3 of that status
@@ -32766,17 +32772,19 @@ module sep_fcov (
     // cp_fifo_integrity (1.46). Parity: FIFO_ERROR, 0 at the inject rise,
     // reads 1 at a FIFO_RDATA pop during the inject. Pointer: FIFO_ERROR, 0
     // at the inject rise, rises during the inject. Write-one clear: the
-    // fall of FIFO_ERROR by a write of 1 after the parity sample of the
-    // window, with no pointer inject since it. Illegal: a rise with no inject, no
+    // fall of FIFO_ERROR by the first write of 1 after the parity sample, with
+    // no pointer inject and no TRNG reset between them; the graded window can
+    // close and open again between them. Illegal: a rise with no inject, no
     // INTR_TEST write, and no pointer inject since the last TRNG reset.
     if (cz_trng || !cy_ip[5]) cz_ptr_taint <= 1'b0;
     else if (esrc_ptr_inj_i) cz_ptr_taint <= 1'b1;
+    if (!cz_es_on || esrc_ptr_inj_i ||
+        (cz_w1 && (cz_w1_a == ENTROPY_SOURCE_INTR_STATUS_REG_ADDR) && cz_w1_d[4]))
+      cz_par_w1c <= 1'b0;
     if (!cy_own_esfifo || !cz_es_on) begin
       cz_par_arm <= 1'b0;
       cz_ptr_arm <= 1'b0;
-      cz_par_w1c <= 1'b0;
     end else begin
-      if (cz_win_open || esrc_ptr_inj_i) cz_par_w1c <= 1'b0;
       if (esrc_par_inj_i && !cz_par_q) cz_par_arm <= !cz_ist[1];
       if (!esrc_par_inj_i) cz_par_arm <= 1'b0;
       if (cz_par_arm && esrc_par_inj_i && rd_ev && (ar_addr_q == ENTROPY_SOURCE_FIFO_RDATA_REG_ADDR)) begin
@@ -41430,6 +41438,7 @@ module sep_fcov (
   wire km_own_oc = (graded_owner == FcovOwnSepKmOtpChangeIrqTest);
   wire km_own_smpto = (graded_owner == FcovOwnSepKmDrbgSamplerTimeoutResetTest);
   wire km_own_hot = (graded_owner == FcovOwnSepKmHandoverTest);
+  wire km_own_cs = (graded_owner == FcovOwnSepKmCommandSetRandTest);
   wire km_own_crc = (graded_owner == FcovOwnSepKmCrcPcpiKatTest);
   wire km_own_romw = (graded_owner == FcovOwnSepKmRomWriteErrTest);
   wire km_own_pubid = (graded_owner == FcovOwnSepEfuseKmPublicIdTest);
@@ -43581,7 +43590,7 @@ module sep_fcov (
           u_sep_km_sideload_delivery_cg.sample(5'd0, 16'd0);
         if ((off < km_bank_ctl_off(
                 b
-            )) && (kr_data == 32'h0) && (kr_resp == KmOkay) &&
+            )) && (kr_data == 32'h0) && ((kr_resp == KmOkay) || (kr_resp == KmSlverr)) &&
                 km_nx_written[{b[2:0], off[2+:5]}]) begin
           logic [3:0] wi;
           logic sh;
@@ -46040,10 +46049,10 @@ module sep_fcov (
     // non-success), (CMD_RECOV_ACK, non-success) and (CMD_ABR_SK_TRANSFER,
     // success) (docs/SEP_FCOV.adoc).
     cp_cmd_x_outcome: coverpoint v[4:0] iff (pt == 5'd0) {
-      bins hw_ver[] = {5'b0000_0, 5'b0000_1};
+      bins hw_ver[] = {5'b0000_0};
       bins rom_ver_success = {5'b0001_0};
       bins sram_ver_nonsuccess = {5'b0010_1};
-      bins stat[] = {5'b0011_0, 5'b0011_1};
+      bins stat[] = {5'b0011_0};
       bins recov_ack_success = {5'b0100_0};
       bins exec_rom[] = {5'b0101_0, 5'b0101_1};
       bins sram_load_exec[] = {5'b0110_0, 5'b0110_1};
@@ -46059,6 +46068,9 @@ module sep_fcov (
       // returns failure, and no image the owners load serves mailbox commands
       // from SRAM (docs/SEP_FCOV.adoc).
       ignore_bins sram_ver_success = {5'b0010_0};
+      // The specification gives CMD_HW_VER and CMD_STAT no failure response.
+      ignore_bins hw_ver_nonsuccess = {5'b0000_1};
+      ignore_bins stat_nonsuccess = {5'b0011_1};
     }
     cp_ret_code: coverpoint v[7:0] iff (pt == 5'd1) {
       bins success = {8'h00};
@@ -46435,20 +46447,21 @@ module sep_fcov (
           else if (off < KmKpvWordBits'(sz)) cls = 3'd1;
           else if (off / KmKpvSlotWords < (sz + KmKpvSlotWords - 1) / KmKpvSlotWords) cls = 3'd3;
           else cls = 3'd7;
-          if ((cls <= 3'd2) && kq_fe_pend && (kq_fe_code == 8'hFF) && (rc == KqRcFail) && !has_arg &&
+          if ((cls <= 3'd2) && kq_fe_pend && (kq_fe_code == 8'hFF) &&
+              (kq_ev_w2 == 32'(KqRcFail)) && !has_arg &&
               kq_recov && !kq_ev_kvr)
             u_sep_km_cmd_reject_cg.sample(5'd3, 16'(cls));
-          if ((cls == 3'd3) && !kq_fe_pend && (rc == 8'h00))
+          if ((cls == 3'd3) && !kq_fe_pend && (kq_ev_w2 == 32'h0))
             u_sep_km_cmd_reject_cg.sample(5'd3, 16'd3);
         end
         // Image size (cp_image_bounds) and the stored size (cp_ho_fwsize).
         if (km_own_ho && valid && !m.recov && (m.id == KmCmdSramLoadExec)) begin
-          if ((rc == KqRcArg) && has_arg && (arg == 32'h0) && (m.p0 == 32'h0))
+          if ((kq_ev_w2 == 32'(KqRcArg)) && has_arg && (arg == 32'h0) && (m.p0 == 32'h0))
             u_sep_km_cmd_reject_cg.sample(5'd4, 16'd0);
-          if ((rc == KqRcArg) && has_arg && (arg == 32'h0) && (m.p0[31:16] == 16'h0) &&
+          if ((kq_ev_w2 == 32'(KqRcArg)) && has_arg && (arg == 32'h0) && (m.p0[31:16] == 16'h0) &&
               (m.p0[15:0] >= 16'd8192))
             u_sep_km_cmd_reject_cg.sample(5'd4, 16'd1);
-          if (rc == 8'h00) u_sep_km_cmd_reject_cg.sample(5'd4, 16'd2);
+          if (kq_ev_w2 == 32'h0) u_sep_km_cmd_reject_cg.sample(5'd4, 16'd2);
         end
         if (km_own_br && valid && !m.recov && (m.id == KmCmdSramExec) && (rc == KqRcArg) &&
             !has_arg && !kq_loaded)
@@ -46470,7 +46483,8 @@ module sep_fcov (
       // of cp_fr_recovery_handshake).
       if (kq_fe_pend) begin
         kq_fe_pend <= 1'b0;
-        if ((km_own_fi || km_own_cp) && (kq_fe_code == 8'hFF) && rcmd && (rc == KqRcFail))
+        if ((km_own_fi || km_own_cp) && (kq_fe_code == 8'hFF) && rcmd &&
+            (kq_ev_w2 == 32'(KqRcFail)))
           u_sep_km_fault_report_cg.sample(5'd7, 16'd0);
         if ((km_own_fi || km_own_cp) && (kq_fe_code inside {8'hFE, 8'hFB}) && rcmd && kq_ev_mv)
           u_sep_km_fault_report_cg.sample(5'd7, 16'd1);
@@ -46906,6 +46920,16 @@ module sep_fcov (
   logic km_xo_unrec_q = 1'b0;
   // cp_ho_inhibit.
   logic km_inh = 1'b0, km_inh_warm = 1'b0, km_held_q = 1'b0;
+  // cp_cmd_x_outcome, the refusals of sep_km_command_set_rand_test. Pass label
+  // km_cmdset_pass: one bit per command, 0 CMD_KEY_GENERATE, 1 CMD_KEY_REVOKE,
+  // 2 CMD_KEY_TRANSFER, 3 CMD_KEY_LOAD, 4 CMD_OTP_READ_LOCK_COLD,
+  // 5 CMD_ENGINE_SHRED (mask 0). The test writes a bit after the check of that
+  // refusal passes. km_cs_ref holds, per command, that the last frame that
+  // reached its handler in the window ended with the graded code; the cell
+  // samples only when the label bit rises. A RESP_CMD that pairs with no
+  // inbound frame clears every bit.
+  int unsigned km_cmdset_pass = 0;
+  logic [5:0] km_cs_pass_q = '0, km_cs_ref = '0;
   // cp_ho_scramble.
   logic km_hs_on = 1'b0;
   logic [8191:0] km_hs_wr = '0;
@@ -47290,10 +47314,44 @@ module sep_fcov (
           km_inh_warm <= 1'b0;
         end
         if (valid && km_inh && (m.id inside {KmCmdExecRom, KmCmdSramLoadExec, KmCmdSramExec}) &&
-            (rc == KqRcFail) && km_own_hot)
+            (kq_ev_w2 == 32'(KqRcFail)) && km_own_hot) begin
           u_sep_km_handover_cg.sample(5'd5, 16'd1);
+          if (m.id == KmCmdExecRom)
+            u_sep_km_command_cg.sample(5'd0, 16'({kq_id_idx(KmCmdExecRom), 1'b1}));
+        end
       end
     end
+
+    // ---- cp_cmd_x_outcome, the refusals of sep_km_command_set_rand_test ----
+    km_cs_pass_q <= 6'(km_cmdset_pass);
+    if (kq_held || !km_own_cs) km_cs_ref <= '0;
+    else if (kq_ev_done && (kq_ev_rid == KmRespCmd) && !kq_ev_mv) km_cs_ref <= '0;
+    else if (kq_ev_done && kq_ev_mv && (kq_ev_rid == KmRespCmd) && (kq_first(
+            kq_ev_m
+        ) == 3'd6)) begin
+      case (kq_ev_m.id)
+        KmCmdGenerate: km_cs_ref[0] <= (kq_ev_w2 == 32'(KqRcArg));
+        KqCmdRevoke: km_cs_ref[1] <= (kq_ev_w2 inside {32'(KqRcArg), 32'(KqRcFail)});
+        KmCmdTransfer: km_cs_ref[2] <= (kq_ev_w2 == 32'(KqRcFail));
+        KqCmdLoad: km_cs_ref[3] <= (kq_ev_w2 == 32'(KqRcFail));
+        KmCmdOtpLock: km_cs_ref[4] <= (kq_ev_w2 == 32'(KqRcArg));
+        KqCmdShred: km_cs_ref[5] <= (kq_ev_w2 == 32'(KqRcArg)) && (kq_ev_m.p0 == 32'h0);
+        default: ;
+      endcase
+    end
+    for (int i = 0; i < 6; i++) begin
+      if (km_own_cs && km_cs_ref[i] && km_cmdset_pass[i] && !km_cs_pass_q[i]) begin
+        case (i)
+          0: u_sep_km_command_cg.sample(5'd0, 16'({kq_id_idx(KmCmdGenerate), 1'b1}));
+          1: u_sep_km_command_cg.sample(5'd0, 16'({kq_id_idx(KqCmdRevoke), 1'b1}));
+          2: u_sep_km_command_cg.sample(5'd0, 16'({kq_id_idx(KmCmdTransfer), 1'b1}));
+          3: u_sep_km_command_cg.sample(5'd0, 16'({kq_id_idx(KqCmdLoad), 1'b1}));
+          4: u_sep_km_command_cg.sample(5'd0, 16'({kq_id_idx(KmCmdOtpLock), 1'b1}));
+          default: u_sep_km_command_cg.sample(5'd0, 16'({kq_id_idx(KqCmdShred), 1'b1}));
+        endcase
+      end
+    end
+
     // A CMD_KEY_TRANSFER frame that passes every check starts the record of its
     // key-path writes; the transfer writes each bank after every lower bank
     // (architecture.adoc, Key Delivery). A key-path write to a bank whose KM

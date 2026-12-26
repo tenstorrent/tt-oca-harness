@@ -45,7 +45,7 @@ Checkers (each logged):
     one-byte write (strobe on lane ``i % 4``) to the shadow map and a narrow read from shadow
     base + ``i % 4`` each get SLVERR, and the read returns the bytes of ``0xBADCAB1E`` on its
     lanes. A last aligned read with AxPROT 0 gets the same. Golden:
-    ``hw/ip/efuse/doc/architecture.adoc:380-384`` (in a restricted state such as PROD, JTAG
+    ``hw/ip/efuse/doc/architecture.adoc:406-408`` (in a restricted state such as PROD, JTAG
     accesses outside the MMR space are blocked with SLVERR) and
     ``hw/sys/sep/doc/otp_fuse_controller.adoc:165-168`` (read data
     ``0xBADCAB1E``).
@@ -98,7 +98,7 @@ _EFUSE_MMR_SEC_DIS_MATCH = sym("SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_MATCH
 # Seeded into SEC_DISABLE_TOKEN_I[0] before the token-block sample reads it.
 _SEC_DIS_I0_SEED = 0x5A5A_4001
 # Interface control sits outside the token block and is blocked in PROD.
-# For SEP, architecture.adoc:378-384 (JTAG Access Control Based on LC_STATE) states
+# For SEP, architecture.adoc:406-408 (JTAG Access Control Based on LC_STATE) states
 # that accesses outside the MMR space "are blocked with an SLVERR response", and
 # otp_fuse_controller.adoc:157-168 gives every such access SLVERR and read data 0xBADCAB1E.
 _JTAG_DENY_RESP = RESP_SLVERR
