@@ -1374,7 +1374,7 @@ number of leaves is the `reseed` count of the owner in the testlist.
 |`sep_abr_completion_cg` `cp_verify_outcome` |`modified_signature_commitment` |1 |`sep_abr_command_matrix_rand_test` |Reason class of four. 1/4
 |`sep_reset_source_cg` `cp_rst_release_sync` |`third2_aligned` |1 |`sep_cold_reset_phase_test` |Release third of three. 1/3
 |`sep_reset_source_cg` `cp_aon_release_sync` |`third2_aligned` |1 |`sep_cold_reset_phase_test` |Release third of three. 1/3
-|`sep_token_fault_cg` `x_ch_kind_copy` |`sec_dis_0e`, `sec_dis_11`, `rma_chiplet_08`, `rma_chiplet_0a`, `rma_sip_04`, `rma_sip_05` |6 |`sep_efuse_token_fault_matrix_test` |Fault kind and copy of each channel. 1/4 (`rma_sip`), 1/5 (the other channels) per cell. The fixed RMA_SIP cells fill `rma_sip_04` and `rma_sip_05` on every seed; both leave the list at the next measurement.
+|`sep_token_fault_cg` `x_ch_kind_copy` |`sec_dis_0e`, `sec_dis_11`, `rma_chiplet_08`, `rma_chiplet_0a`, `rma_sip_04`, `rma_sip_05` |6 |`sep_efuse_token_fault_matrix_test` |Fault kind and copy of each channel. 1/4 (`rma_sip`), 1/5 (the other channels) per cell. The fixed RMA_SIP cells fill `rma_sip_04` and `rma_sip_05` on every seed. The regression behind this list does not include those cells.
 |`sep_token_fault_cg` `x_ch_retry` |`cells_2` |1 |`sep_efuse_token_fault_matrix_test` |Held phase of the RMA_CHIPLET channel. 1/2
 |`sep_dma_release_scope_cg` `cp_out_of_range` |`dst_below` |1 |`sep_dma_irq_error_lock_rand_test_shard3` |Outside case of four. 1/4
 |`sep_dma_config_fault_cg` `cp_hash_width_fault` |`sha512_enc0` |1 |`sep_dma_irq_error_lock_rand_test_shard1` |Hash opcode of the width-0 fault. 1/3
