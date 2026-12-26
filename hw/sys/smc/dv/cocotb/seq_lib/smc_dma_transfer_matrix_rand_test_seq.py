@@ -6,7 +6,8 @@ Specs hw/sys/smc/doc/dma.adoc, vendor idma overlay dma_ctrl.rdl,
 doc/programmer/src/smc-programming.adoc (DMA Engine).
 
 Sources and destinations sit in the SYS_OUT responder memory and are preloaded and read back
-through its backdoor. Every AR and AW handshake of the exported SYS_OUT probes is recorded per
+through its backdoor. Each seed launches one copy per pair of start-offset classes, row-width class
+and row-count class, in a drawn order and with the values drawn inside the classes. Every AR and AW handshake of the exported SYS_OUT probes is recorded per
 clk_smc_i rise with the length and size from u_output_axi_if, and each burst is attributed to a
 transfer by the address range of that transfer.
 """
@@ -14,6 +15,7 @@ transfer by the address range of that transfer.
 from __future__ import annotations
 
 import copy
+import itertools
 import random
 
 import cocotb
@@ -53,14 +55,29 @@ from .smc_addr_map import (
 from .smc_csr_seq_utils import SmcCsrSeq
 from .smc_output_fabric_vip_utils import PASS_ALL_CONFIG
 
-N_TRANSFERS = 12
+# Row-width, row-count and start-offset classes as (lowest, highest) value: the buckets of
+# smc_dma_geometry_cg inside the drawn range. A row width of 1 and of one word (8) are classes of
+# their own, and so are one row, two rows and the highest row count.
+LENGTH_CLASSES = ((1, 1), (2, 7), (8, 8), (9, 255), (256, 2048))
+REPS_CLASSES = ((1, 1), (2, 2), (3, 15), (16, 16))
+OFFSET_CLASSES = ((0, 0), (1, 7))
+# One copy per cell: (row width class, row count class, source offset class, destination class).
+CELLS = tuple(
+    itertools.product(
+        range(len(LENGTH_CLASSES)),
+        range(len(REPS_CLASSES)),
+        range(len(OFFSET_CLASSES)),
+        range(len(OFFSET_CLASSES)),
+    )
+)
+# (SRC_REDUCE_LEN, DST_REDUCE_LEN, DECOUPLE_AW), each used by the same number of copies.
+SHAPES = tuple(itertools.product((0, 1), repeat=3))
+N_TRANSFERS = len(CELLS)
 N_LAUNCHES = N_TRANSFERS + 2
 WINDOW = 0x0200_0000
 REGION = WINDOW + 0x10_0000
 CASE_SPAN = 0x2_0000
 DST_OFFSET = 0x1_0000
-LENGTH_MIN, LENGTH_MAX = 1, 2048
-REPS_MIN, REPS_MAX = 1, 16
 STRIDE_EXTRA_MAX = 256
 WORD = 8
 LLEN_MAX = 7
@@ -120,6 +137,10 @@ def _last_byte(addr: int, beats: int, bytes_per_beat: int) -> int:
     return (addr & ~(bytes_per_beat - 1)) + beats * bytes_per_beat - 1
 
 
+def _class_of(classes: tuple[tuple[int, int], ...], value: int) -> int:
+    return next(i for i, (low, high) in enumerate(classes) if low <= value <= high)
+
+
 def _next_id(done: int) -> int:
     nxt = (done + 1) & ID_MASK
     return nxt if nxt else 1
@@ -164,19 +185,24 @@ class _Sampler:
 class _Xfer:
     """One drawn transfer: geometry, CONFIG and what the run recorded."""
 
-    def __init__(self, idx: int, rng: random.Random) -> None:
+    def __init__(
+        self,
+        idx: int,
+        rng: random.Random,
+        cell: tuple[int, int, int, int],
+        shape: tuple[int, int, int],
+    ) -> None:
+        length_cls, reps_cls, src_cls, dst_cls = cell
         self.idx = idx
         self.name = f"T{idx}"
-        self.length = rng.randint(LENGTH_MIN, LENGTH_MAX)
-        self.reps = rng.randint(REPS_MIN, REPS_MAX)
+        self.length = rng.randint(*LENGTH_CLASSES[length_cls])
+        self.reps = rng.randint(*REPS_CLASSES[reps_cls])
         self.src_stride = self.length + rng.randint(0, STRIDE_EXTRA_MAX)
         self.dst_stride = self.length + rng.randint(0, STRIDE_EXTRA_MAX)
-        self.src_off = rng.randint(0, WORD - 1)
-        self.dst_off = rng.randint(0, WORD - 1)
-        self.decouple_aw = rng.randint(0, 1)
-        self.src_reduce = rng.randint(0, 1)
+        self.src_off = rng.randint(*OFFSET_CLASSES[src_cls])
+        self.dst_off = rng.randint(*OFFSET_CLASSES[dst_cls])
+        self.src_reduce, self.dst_reduce, self.decouple_aw = shape
         self.src_llen = rng.randint(0, LLEN_MAX)
-        self.dst_reduce = rng.randint(0, 1)
         self.dst_llen = rng.randint(0, LLEN_MAX)
         base = REGION + idx * CASE_SPAN
         self.src = base + self.src_off
@@ -199,6 +225,15 @@ class _Xfer:
         value |= (self.src_llen << SRC_LLEN_BP) & SRC_LLEN_BM
         value |= (self.dst_llen << DST_LLEN_BP) & DST_LLEN_BM
         return value
+
+    def launched_cell(self) -> tuple[int, int, int, int]:
+        """The cell of the values programmed for the launch."""
+        return (
+            _class_of(LENGTH_CLASSES, self.length),
+            _class_of(REPS_CLASSES, self.reps),
+            _class_of(OFFSET_CLASSES, self.src % WORD),
+            _class_of(OFFSET_CLASSES, self.dst % WORD),
+        )
 
     def clone(self, name: str, base: int) -> _Xfer:
         """The same drawn geometry and CONFIG at another base."""
@@ -258,7 +293,7 @@ class _Xfer:
 
 
 class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
-    """Twelve seeded copies, an ENABLED_ND-0 single-row launch and a zero-length launch."""
+    """One seeded copy per geometry cell, an ENABLED_ND-0 single-row launch and a zero-length launch."""
 
     def __init__(
         self,
@@ -317,7 +352,13 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
 
     def _draw(self) -> None:
         for attempt in range(1, DRAW_TRIES + 1):
-            self.xfers = [_Xfer(i, self.rng) for i in range(N_TRANSFERS)]
+            cells = self.rng.sample(CELLS, N_TRANSFERS)
+            shapes = list(SHAPES) * (N_TRANSFERS // len(SHAPES))
+            self.rng.shuffle(shapes)
+            self.xfers = [
+                _Xfer(i, self.rng, cell, shape)
+                for i, (cell, shape) in enumerate(zip(cells, shapes, strict=True))
+            ]
             if all(any(x.binding(side) for x in self.xfers) for side in ("src", "dst")):
                 break
         else:
@@ -536,7 +577,7 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
 
     async def _s3(self) -> list[tuple[str, str]]:
         for x in self.xfers:
-            self._compare(x, x.idx, x.reps, f"{x.name} after all twelve")
+            self._compare(x, x.idx, x.reps, f"{x.name} after the last copy")
         bounds = []
         for x in self.xfers:
             ar = self._bound(x, "AR", x.ar, x.src_reduce, x.src_llen)
@@ -581,7 +622,8 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
         slot = N_TRANSFERS + (1 if label == "ND_CLEAR" else 2)
         x = src.clone(label, REGION + slot * CASE_SPAN)
         x.check_filters()
-        tag = 0x40 + src.idx
+        # Past the tags of the drawn copies, so no two slots hold the same pattern.
+        tag = N_TRANSFERS + src.idx
         self._seed_rows(x, tag)
         await self._program(x, config, length)
         reps_rb = -1
@@ -700,17 +742,27 @@ class smc_dma_transfer_matrix_rand_test_seq(SmcCsrSeq):
         assert self.chk_steps == list(CHECKS), f"checker lines {self.chk_steps}"
         rows = [x.name for x in self.xfers if x.reps >= 2]
         assert rows, f"no copy of two or more rows: {[x.cells() for x in self.xfers]}"
+        launched = {x.launched_cell() for x in self.xfers if x.id > 0}
+        missing = sorted(set(CELLS) - launched)
+        assert not missing, f"geometry cells without a launched copy: {missing}"
+        shapes = {(x.src_reduce, x.dst_reduce, x.decouple_aw) for x in self.xfers if x.id > 0}
+        assert shapes == set(SHAPES), f"burst-shaping cells launched: {sorted(shapes)}"
         ar, aw = self.binding["AR"], self.binding["AW"]
         assert ar and aw, f"binding reduce-set bursts: AR {ar}, AW {aw}"
         cocotb.log.info(
             "CHK-NONVAC: ordered fence S1 < ... < S6, checker lines in step order each after "
             "its own step, %d launches, %d of %d drawn copies of two or more rows (%s), each "
-            "row at its stride; binding reduce-set transfers with bursts observed: AR %d (%s), "
+            "row at its stride; %d of %d geometry cells (row width x row count x source offset x "
+            "destination offset) and %d of %d burst-shaping cells launched; binding reduce-set transfers with bursts observed: AR %d (%s), "
             "AW %d (%s); checker lines %s; stamps %s",
             self.launches,
             len(rows),
             N_TRANSFERS,
             ",".join(rows),
+            len(launched),
+            len(CELLS),
+            len(shapes),
+            len(SHAPES),
             len(ar),
             ",".join(ar),
             len(aw),

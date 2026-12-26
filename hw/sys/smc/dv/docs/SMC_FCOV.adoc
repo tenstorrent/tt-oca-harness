@@ -1369,11 +1369,11 @@ table and not applied.
 *Tool*: Verilator and VCS. *Class*: live (sampler `smc_dma_fcov::smc_dma_geometry_cg`, handle
 `u_cg_dma_geometry`, one sample per `NEXT_ID_0` read while the owner
 `smc_dma_transfer_matrix_rand_test` holds `tb_fcov_gate` high, from after its draw to the end of
-its zero-length launch). Owner's draw: "the seed draws, for 12 transfers, the
-row width (`LENGTH`, 1 to 2048 bytes), the row count (`NUM_REPETITIONS`, 1 to 16), the source and
-destination strides (each the row width plus 0 to 256 bytes), the source and destination start
-offsets within a 64-bit word (0 to 7), `DECOUPLE_AW`, `SRC_REDUCE_LEN`, `SRC_MAX_LLEN` (0 to 7),
-`DST_REDUCE_LEN` and `DST_MAX_LLEN` (0 to 7)".
+its zero-length launch). Owner's draw: "every seed launches 80 transfers, one per cell of row width
+(`LENGTH` 1, 2 to 7, 8, 9 to 255, 256 to 2048 bytes) x row count (`NUM_REPETITIONS` 1, 2, 3 to 15,
+16) x source start offset within a 64-bit word (0, 1 to 7) x destination start offset (0, 1 to 7),
+in a drawn order. Each combination of `SRC_REDUCE_LEN`, `DST_REDUCE_LEN` and `DECOUPLE_AW` goes to
+10 of them, dealt at random"; so each seed samples every bin of the group.
 
 [cols="2,6,3,3,2",options="header"]
 |===

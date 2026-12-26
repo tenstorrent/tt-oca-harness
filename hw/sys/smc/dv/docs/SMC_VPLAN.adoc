@@ -7916,17 +7916,19 @@ a `random.Random` stream seeded from `RANDOM_SEED`
 *Run mode*: one testlist entry in `testlists/dma.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `ci`; seed 1, `reseed` 3; tool Verilator (cocotb).
 
-*Randomization*: RAND-REP; the seed draws, for 12 transfers, the row width (`LENGTH`, 1 to 2048
-bytes), the row count (`NUM_REPETITIONS`, 1 to 16), the source and destination strides (each the row
-width plus 0 to 256 bytes), the source and destination start offsets within a 64-bit word (0 to 7),
-`DECOUPLE_AW`, `SRC_REDUCE_LEN`, `SRC_MAX_LLEN` (0 to 7), `DST_REDUCE_LEN` and `DST_MAX_LLEN` (0 to
-7), and the drawn transfer whose geometry and `CONFIG` the `ENABLED_ND`-clear launch and the
+*Randomization*: RAND-REP; every seed launches 80 transfers, one per cell of row width (`LENGTH` 1,
+2 to 7, 8, 9 to 255, 256 to 2048 bytes) x row count (`NUM_REPETITIONS` 1, 2, 3 to 15, 16) x source
+start offset within a 64-bit word (0, 1 to 7) x destination start offset (0, 1 to 7), in a drawn
+order. Each combination of `SRC_REDUCE_LEN`, `DST_REDUCE_LEN` and `DECOUPLE_AW` goes to 10 of them,
+dealt at random. The seed draws each value inside its class, the source and destination strides
+(each the row width plus 0 to 256 bytes), `SRC_MAX_LLEN` and `DST_MAX_LLEN` (0 to 7), and the
+transfer whose geometry and `CONFIG` the `ENABLED_ND`-clear launch and the
 zero-length launch each reuse, both among the transfers with `NUM_REPETITIONS` 2 or more, so that
 the `ENABLED_ND`-clear launch has rows it must not copy and the zero-length retirement count
 differs from one; every drawn point has a stated outcome. Filters, each asserted in the
 sequence: `ENABLED_ND` is set, `DECOUPLE_RW` is clear (it can deadlock), every stride is at least
 the row width so no row overlaps another, source and destination spans (with a 16-byte guard
-either side) do not overlap, and every address is below 2^40, far below 2^56; the 12 transfers are
+either side) do not overlap, and every address is below 2^40, far below 2^56; the 80 transfers are
 kept only when one with `SRC_REDUCE_LEN` set has a source row crossing its 2^(`SRC_MAX_LLEN`+3)-byte
 block and one with `DST_REDUCE_LEN` set has a destination row crossing its
 2^(`DST_MAX_LLEN`+3)-byte block (rows the reduced bound splits where the 2 KiB bound alone would
@@ -7935,7 +7937,8 @@ not), redrawn on the same stream up to 64 times. No source pattern byte equals t
 transfer has its own 128 KiB slot of the responder window, the source at the slot base plus its
 offset and the destination 64 KiB above. `CHK-DXM-BYTE-EXACT` and `CHK-DXM-DONE-ID` grade the
 geometry and the offsets, `CHK-DXM-BURST-BOUND` the `CONFIG` bits, and the PASS line of each
-carries the drawn cells; 3 seeds per regression (`reseed = 3`).
+carries the drawn cells; 3 seeds per regression (`reseed = 3`), which differ in the order, the
+values inside the classes and the pairing with the `CONFIG` bits.
 
 *Objective*: Seeded DMA copy geometry, with a drawn row width, row count, strides, unaligned starts
 and burst-shaping `CONFIG`, copies the bytes exactly and retires the transfer ID, while a transfer
@@ -7991,7 +7994,7 @@ with `ENABLED_ND` clear copies only its first row and retires its ID once.
 [arabic]
 . Wait for `tb_fuse_sense_done` within 200000 `clk_smc_i` rises; program the inbound and outbound
 filter windows pass-all; start the AR and AW handshake sampler; read `DONE_0` as the baseline and
-print it; draw 12 transfers and print `RAND-SEED` with every drawn cell.
+print it; draw the 80 transfers and print `RAND-SEED` with every drawn cell.
 . Per transfer, seed the source rows with a pattern, fill the destination span and a 16-byte guard
 either side with the sentinel, program `CONFIG`, the addresses, `LENGTH`, the strides and
 `NUM_REPETITIONS`, read `NEXT_ID_0` once to launch, poll `DONE_0` to the returned ID within the
@@ -8026,18 +8029,18 @@ repetitions retires N times; `dma_ctrl.rdl`, `DONE`), the cells `CHK-DXM-ZERO-LE
 compares; the `NEXT_ID_0` value,
 `STATUS_0` and the response code of the launch read are printed, not compared, as the place that
 error response may appear.
-. Require 14 launches; print `CHK-TIMEOUT-PATHS`, then run the fence that prints `CHK-NONVAC`,
-which requires a binding reduce-set transfer with observed bursts on each side.
+. Require 82 launches; print `CHK-TIMEOUT-PATHS`, then run the fence that prints `CHK-NONVAC`,
+which requires a launched copy in each of the 80 geometry cells and a binding reduce-set transfer with observed bursts on each side.
 
 *Checkers*:
 
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-DXM-BYTE-EXACT` |For each of the 12 transfers the destination span equals the golden image
+|`CHK-DXM-BYTE-EXACT` |For each of the 80 transfers the destination span equals the golden image
 byte for byte right after its retirement and again after the last one, with the sentinel intact
 between and around the rows and the source unchanged; the PASS line carries the drawn cells.
-|`CHK-DXM-DONE-ID` |After each of the 12 launches the ID its single `NEXT_ID_0` read returned is
+|`CHK-DXM-DONE-ID` |After each of the 80 launches the ID its single `NEXT_ID_0` read returned is
 `DONE_0` before the launch plus one (zero skipped) and `DONE_0` equals that ID within the poll
 bound (`dma_ctrl.rdl`, `NEXT_ID` and `DONE`, the cumulative counts, the RDL reading the compare
 takes as `CHK-DMA-2D-SINGLE-ID` of entry 348 does; the start at 2 and the wrap from
@@ -8066,9 +8069,9 @@ poll and the drawn cells (`dma.adoc`, Retirement Counting: the backend answers e
 with an error response marked as the command's last, so the command retires once per repetition;
 `dma_ctrl.rdl`, `DONE`).
 |`CHK-NONVAC` |The step stamps S1 to S6 are in increasing time order, the 6 checker lines above
-were printed in step order each after its own step, and 14 launches were issued with at least one
-of the 12 drawn transfers a copy of two or more rows (`NUM_REPETITIONS` 2 or more), each row at its
-stride, and at least one binding reduce-set transfer per side with its bursts observed (an AR
+were printed in step order each after its own step, and 82 launches were issued: a copy in each of
+the 80 geometry cells, computed from the values programmed for the launch, each of the 8
+combinations of `SRC_REDUCE_LEN`, `DST_REDUCE_LEN` and `DECOUPLE_AW`, and at least one binding reduce-set transfer per side with its bursts observed (an AR
 burst of a transfer whose source row crosses a 2^(`SRC_MAX_LLEN`+3)-byte block boundary that is not
 a 2 KiB boundary with `SRC_REDUCE_LEN` set, and an AW burst of one whose destination row crosses
 such a 2^(`DST_MAX_LLEN`+3)-byte block boundary with `DST_REDUCE_LEN` set), so
@@ -55869,7 +55872,7 @@ entry's `*Randomization*` field.
 |`smc_dma_transfer_matrix_rand_test`
 |<<smc-vplan-area-power,POWER>>
 |RAND-REP
-|the seed draws, for 12 transfers, the row width (1 to 2048 bytes), the row count (1 to 16), the source and destination strides (the row width plus 0 to 256), the start offsets within a word, `DECOUPLE_AW` and the burst-shaping `CONFIG` bits with their maximum burst fields, and the transfer of two or more rows that the `ENABLED_ND`-clear launch and the zero-length launch each reuse; every drawn point has a stated outcome
+|every seed launches 80 transfers, one per cell of row width class x row count class x source and destination start offset (word-aligned or not), in a drawn order; the seed draws the values inside each class, the source and destination strides (the row width plus 0 to 256), the pairing with `DECOUPLE_AW` and the length-reduction bits, the maximum burst fields, and the transfer of two or more rows that the `ENABLED_ND`-clear launch and the zero-length launch each reuse; every drawn point has a stated outcome
 |`smc_dma_backpressure_rand_test`
 |<<smc-vplan-area-power,POWER>>
 |RAND-REP
