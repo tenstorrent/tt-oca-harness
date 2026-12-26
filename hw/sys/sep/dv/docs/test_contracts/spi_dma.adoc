@@ -2116,7 +2116,7 @@ Each entry of this bucket is an extension leg of an open test. It runs in a test
 
 *Test Coverage*: Two both-tied starts: SRC_ASID 0xA with DST_ASID 0x9, and SRC_ASID 0x9 with DST_ASID 0xA, each address on the SEP SRAM inside the enabled range, both ADDR_HI 0. One 72-byte SHA-256 copy per run from the SEP SRAM to the outbound window: two late runs, one free run, up to four aimed runs and one run a clock before the aim. The write response of word 16 lands before, after and on the clock at which the SHA-2 engine takes that word; the engine state at the response is confirmed by code coverage, not by a check.
 
-*Closes*: The transfer-FSM limit condition (`vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:1040`), 1 condition row. The out-of-bound sub-expressions at `:923` and `:936`, row `[1 0 0]`, are in <<sep-vplan-phase4-exclusions>> (`SEP-DMA-BOUND-FORMAL`), and the row `[0 0 1]` at `:936` stays open (<<sep-vplan-phase4-remainder>>).
+*Closes*: The transfer-FSM limit condition (`vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:1040`), 1 condition row. The out-of-bound sub-expressions at `:923` and `:936`, row `[1 0 0]`, are in <<sep-vplan-phase4-exclusions>> (`SEP-DMA-BOUND-FORMAL`).
 
 *Test Procedure*:
 
