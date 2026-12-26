@@ -111,6 +111,41 @@ MSG_BANK = BANKS[7]
 N_SHARE_WORDS = sum(2 * b.words for b in BANKS)
 assert N_SHARE_WORDS == 136, N_SHARE_WORDS
 
+
+def _share_tap() -> dict[tuple[int, int], int]:
+    """(bank bit, share) -> first bit of its words in ``km_share_nonzero_o``.
+
+    Layout of the tap (``tb/sep_tb_signal_list.svh``, KM-SHARE): the banks in
+    this order from bit 0, in each bank share 0 then share 1, word 0 first.
+    """
+    out, at = {}, 0
+    for name in ("hmac", "kmac", "aes", "otbn", *(b.name for b in BANKS if b.engine == "abr")):
+        b = next(x for x in BANKS if x.name == name)
+        for share in (0, 1):
+            out[b.bit, share] = at
+            at += b.words
+    return out
+
+
+SHARE_TAP = _share_tap()
+ALL_SHARE_WORDS = (1 << N_SHARE_WORDS) - 1
+
+
+def share_mask(bit: int, share: int) -> int:
+    """The ``km_share_nonzero_o`` bits of one share of one bank."""
+    return ((1 << BANKS[bit].words) - 1) << SHARE_TAP[bit, share]
+
+
+def share_word_names(vec: int) -> list[str]:
+    """``<bank>.s<share>[<word>]`` of each bit set in a ``km_share_nonzero_o`` vector."""
+    return [
+        f"{BANKS[bit].name}.s{share}[{i}]"
+        for (bit, share), at in SHARE_TAP.items()
+        for i in range(BANKS[bit].words)
+        if (vec >> (at + i)) & 1
+    ]
+
+
 # Engines of the reset leg and the banks behind each (SW_RESET_N bit names).
 ENGINES = ("otbn", "aes", "hmac", "kmac", "abr")
 ENGINE_BANKS = {e: sum(1 << b.bit for b in BANKS if b.engine == e) for e in ENGINES}

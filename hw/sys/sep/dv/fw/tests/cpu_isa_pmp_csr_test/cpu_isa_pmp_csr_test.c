@@ -4,8 +4,10 @@
 // RV32 M, C, Zba, Zbb and Zbc instruction results, the Zbs illegal-instruction
 // trap, the pmpaddr registers, mrac against a PMP-denied user-mode load, the
 // minstret delta of a straight-line block, the mhpmcounter3-6 counts of a
-// fixed block, the firmware-initiated halt through mpmc, and a spin during
-// which the host drives the MPC debug and the PMU halt and run requests.
+// fixed block, a user-mode store and a user-mode fetch that the PMP denies, the
+// firmware-initiated halt through mpmc, and a spin during which the host drives
+// the MPC debug and the PMU halt and run requests.
+// The last leg takes the RLB, MMWP and MML bits of mseccfg through their rules.
 //
 // The host (cocotb/tests/cpu/sep_cpu_isa_pmp_csr_test.py) draws the operands,
 // the 16 pmpaddr values, the four mrac values and the seeded SRAM words, and
@@ -31,11 +33,17 @@
 //   PERF p= e3..e6= c3..c6= h3..h6=        mhpmevent readback and mhpmcounter3-6 after
 //                                          perf_block() (pass p of k_perf_ev; pass 2 holds
 //                                          mhpmcounter5 inhibited)
+//   PMPW w= cfg= traps= mcause= mscause= mepc= rd= aword= dword=
+//                                          user-mode store pass (W bit w on the denied page)
+//   PMPE x= cfg= traps= mcause= mscause= mepc=
+//                                          user-mode fetch pass (X bit x on the target page)
 //   REQ fwhalt / FWHALT c0= c1= mpmc=
 //                                          mcycle before the mpmc halt write and after
 //                                          the wake-up, and the mpmc readback
 //   REQ halt / HALTSPIN n=                 the spin during which the host drives the MPC
 //                                          and PMU halt and run requests
+//   SMPA s= v= tr= mc= msc= pc=            one machine-mode access of the Smepmp leg
+//   SMPC s= sec= c0= c1= c2= c3= a0=       mseccfg, pmpcfg0-3 and pmpaddr0 at a step of it
 
 #include <stdint.h>
 
@@ -63,6 +71,7 @@ enum {
     P_DREG,                          // denied SRAM region base (4 KiB aligned)
     P_ROWS,                          // NROW_MAX rows of {op, a, b, expected}
     P_PMPX = P_ROWS + 4u * NROW_MAX, // drawn value for pmpaddr16 and pmpaddr63
+    P_NREG,                          // SRAM page that no PMP rule matches (Smepmp leg)
     P_WORDS,
 };
 
@@ -73,8 +82,15 @@ volatile uint32_t g_prm[P_WORDS] = {
 #define MRAC_BOOT 0xA8AAAAAAu // the crt0 value: regions side-effect except 0xC
 #define MSTATUS_MPP 0x1800u
 #define PMP_R 0x01u
+#define PMP_W 0x02u
 #define PMP_X 0x04u
 #define PMP_NAPOT 0x18u
+#define PMP_L 0x80u
+
+// mseccfg (CSR 0x747) bits.
+#define SEC_MML 0x1u
+#define SEC_MMWP 0x2u
+#define SEC_RLB 0x4u
 
 // mcountinhibit bits 3-6 (mhpmcounter3-6); bits 0 and 2 (mcycle, minstret) at 0.
 #define HPM_INHIBIT 0x78u
@@ -113,10 +129,10 @@ __asm__(".section .text.trap_entry,\"ax\",@progbits\n"
 void trap_entry(void);
 
 // ---- user-mode stub, alone in one 4 KiB ICCM page ----
-// run_user(allowed, denied) enters user mode at umode_stub with s2 = allowed
-// and s3 = denied. The stub loads the allowed word into t3, the denied word
-// into t4, and exits with ecall. The trap handler returns to umode_return in
-// machine mode.
+// run_user(allowed, denied, entry, val) enters user mode at entry with s2 =
+// allowed, s3 = denied, t3 = val and t4 = 0. umode_stub loads the allowed word
+// into t3, the denied word into t4, and exits with ecall. The trap handler
+// returns to umode_return in machine mode.
 __asm__(".section .text.umode,\"ax\",@progbits\n"
         ".balign 4096\n"
         ".global umode_stub\n"
@@ -135,10 +151,9 @@ __asm__(".section .text.umode,\"ax\",@progbits\n"
         "sw sp, 0(t0)\n"
         "mv s2, a0\n"
         "mv s3, a1\n"
-        "li t3, 0\n"
+        "mv t3, a3\n"
         "li t4, 0\n"
-        "la t0, umode_stub\n"
-        "csrw mepc, t0\n"
+        "csrw mepc, a2\n"
         "li t0, 0x1800\n"
         "csrc mstatus, t0\n"
         "mret\n"
@@ -150,19 +165,50 @@ __asm__(".section .text.umode,\"ax\",@progbits\n"
         "addi sp, sp, 16\n"
         "ret\n"
         ".previous\n");
-void run_user(uint32_t allowed, uint32_t denied);
+void run_user(uint32_t allowed, uint32_t denied, uint32_t entry, uint32_t val);
 extern char umode_stub[];
 extern char umode_return[];
 
+// ---- user-mode store and fetch stubs, in one 4 KiB ICCM page ----
+// umode_store loads the denied word into t4, stores t3 to the allowed word,
+// then to the denied word (umode_store_deny), and exits with ecall
+// (umode_store_exit). umode_fetch jumps to s3. umode_xtgt, alone in the next
+// 4 KiB page, is the fetch target: one ecall.
+__asm__(".section .text.umode_wx,\"ax\",@progbits\n"
+        ".balign 4096\n"
+        ".global umode_store\n"
+        "umode_store:\n"
+        "lw t4, 0(s3)\n"
+        "sw t3, 0(s2)\n"
+        ".global umode_store_deny\n"
+        "umode_store_deny:\n"
+        "sw t3, 0(s3)\n"
+        ".global umode_store_exit\n"
+        "umode_store_exit:\n"
+        "ecall\n"
+        ".global umode_fetch\n"
+        "umode_fetch:\n"
+        "jr s3\n"
+        ".balign 4096\n"
+        ".global umode_xtgt\n"
+        "umode_xtgt:\n"
+        "ecall\n"
+        ".balign 4096\n"
+        ".previous\n");
+extern char umode_store[];
+extern char umode_fetch[];
+extern char umode_xtgt[];
+
 volatile uint32_t g_user_sp;
 static volatile uint32_t g_ntrap;
-static volatile uint32_t g_mcause, g_mepc, g_t3, g_t4;
+static volatile uint32_t g_mcause, g_mscause, g_mepc, g_t3, g_t4;
 
 void trap_c(uint32_t *frame) {
     uint32_t mc = CSR_READ(mcause);
     uint32_t epc = CSR_READ(mepc);
     uint32_t mst = CSR_READ(mstatus);
     g_mcause = mc;
+    g_mscause = CSR_READ(0x7FF);
     g_mepc = epc;
     g_t3 = frame[4];
     g_t4 = frame[5];
@@ -589,6 +635,227 @@ static void fw_halt(void) {
     rec_end();
 }
 
+// ---- user-mode store and fetch denials ----
+// Each pass runs the same code at the same addresses; only the W bit (w) of the
+// rule on the denied page, or the X bit (x) of the rule on the target page,
+// differs. That rule always gives read, so the page always matches a rule.
+static void pmp_store_pass(uint32_t w) {
+    uint32_t areg = g_prm[P_AREG];
+    uint32_t dreg = g_prm[P_DREG];
+    uint32_t dw = g_prm[P_DW + w];
+    uint32_t dperm = w ? (PMP_R | PMP_W) : PMP_R;
+    *(volatile uint32_t *)areg = g_prm[P_AW + w];
+    *(volatile uint32_t *)dreg = dw;
+    __asm__ volatile("fence" ::: "memory");
+    pmp_cfg_zero();
+    CSR_WRITE(pmpaddr0, napot4k((uint32_t)(uintptr_t)umode_store));
+    CSR_WRITE(pmpaddr1, napot4k(areg));
+    CSR_WRITE(pmpaddr2, napot4k(dreg));
+    CSR_WRITE(pmpcfg0, ((PMP_NAPOT | dperm) << 16) | ((PMP_NAPOT | PMP_R | PMP_W) << 8) |
+                           (PMP_NAPOT | PMP_R | PMP_X));
+    uint32_t cfg = CSR_READ(pmpcfg0);
+    uint32_t n0 = g_ntrap;
+    run_user(areg, dreg, (uint32_t)(uintptr_t)umode_store, ~dw);
+    uint32_t nt = g_ntrap - n0;
+    pmp_cfg_zero();
+    __asm__ volatile("fence" ::: "memory");
+    uint32_t aword = *(volatile uint32_t *)areg;
+    uint32_t dword = *(volatile uint32_t *)dreg;
+    sep_mbx_puts("PMPW");
+    rec_hex("w", w);
+    rec_hex("cfg", cfg);
+    rec_hex("traps", nt);
+    rec_hex("mcause", g_mcause);
+    rec_hex("mscause", g_mscause);
+    rec_hex("mepc", g_mepc);
+    rec_hex("rd", g_t4);
+    rec_hex("aword", aword);
+    rec_hex("dword", dword);
+    rec_end();
+}
+
+static void pmp_fetch_pass(uint32_t x) {
+    uint32_t target = (uint32_t)(uintptr_t)umode_xtgt;
+    uint32_t tperm = x ? (PMP_R | PMP_X) : PMP_R;
+    pmp_cfg_zero();
+    CSR_WRITE(pmpaddr0, napot4k((uint32_t)(uintptr_t)umode_store));
+    CSR_WRITE(pmpaddr1, napot4k(target));
+    CSR_WRITE(pmpcfg0, ((PMP_NAPOT | tperm) << 8) | (PMP_NAPOT | PMP_R | PMP_X));
+    uint32_t cfg = CSR_READ(pmpcfg0);
+    uint32_t n0 = g_ntrap;
+    run_user(0u, target, (uint32_t)(uintptr_t)umode_fetch, 0u);
+    uint32_t nt = g_ntrap - n0;
+    pmp_cfg_zero();
+    sep_mbx_puts("PMPE");
+    rec_hex("x", x);
+    rec_hex("cfg", cfg);
+    rec_hex("traps", nt);
+    rec_hex("mcause", g_mcause);
+    rec_hex("mscause", g_mscause);
+    rec_hex("mepc", g_mepc);
+    rec_end();
+}
+
+static void pmp_wx_leg(void) {
+    pmp_store_pass(0u);
+    pmp_store_pass(1u);
+    pmp_fetch_pass(0u);
+    pmp_fetch_pass(1u);
+}
+
+// ---- Smepmp ----
+// MMWP and MML stay set until a PMP reset, so this leg is the last one, and the
+// locked rules of entries 4 to 6 cover everything that the CPU uses after it:
+// the ICCM, the DCCM (data, stack, vector table) and the console page, which
+// also takes the completion words of crt0.
+//
+// The probe instructions sit at global labels, so the host knows the mepc of a
+// denied access. A load that traps leaves MPROBE_NONE in its result.
+#define MPROBE_NONE 0xDEADC0DEu
+__asm__(".section .text.mprobe,\"ax\",@progbits\n"
+        ".balign 4\n"
+        ".global mprobe_load\n"
+        "mprobe_load:\n"
+        "mv t0, a0\n"
+        "mv a0, a1\n"
+        ".global mprobe_load_pc\n"
+        "mprobe_load_pc:\n"
+        "lw a0, 0(t0)\n"
+        "ret\n"
+        ".global mprobe_store\n"
+        "mprobe_store:\n"
+        ".global mprobe_store_pc\n"
+        "mprobe_store_pc:\n"
+        "sw a1, 0(a0)\n"
+        "fence\n"
+        "ret\n"
+        ".previous\n");
+uint32_t mprobe_load(uint32_t addr, uint32_t none);
+void mprobe_store(uint32_t addr, uint32_t v);
+
+static void smp_acc(const char *step, uint32_t v, uint32_t n0) {
+    uint32_t nt = g_ntrap - n0;
+    sep_mbx_puts("SMPA");
+    rec_str("s", step);
+    rec_hex("v", v);
+    rec_hex("tr", nt);
+    rec_hex("mc", nt ? g_mcause : 0u);
+    rec_hex("msc", nt ? g_mscause : 0u);
+    rec_hex("pc", nt ? g_mepc : 0u);
+    rec_end();
+}
+
+static void smp_load(const char *step, uint32_t addr) {
+    uint32_t n0 = g_ntrap;
+    uint32_t v = mprobe_load(addr, MPROBE_NONE);
+    smp_acc(step, v, n0);
+}
+
+static void smp_store(const char *step, uint32_t addr, uint32_t v) {
+    uint32_t n0 = g_ntrap;
+    mprobe_store(addr, v);
+    smp_acc(step, v, n0);
+}
+
+static void smp_csr(const char *step) {
+    uint32_t sec = CSR_READ(0x747);
+    uint32_t c0 = CSR_READ(pmpcfg0), c1 = CSR_READ(pmpcfg1);
+    uint32_t c2 = CSR_READ(pmpcfg2), c3 = CSR_READ(pmpcfg3);
+    uint32_t a0 = CSR_READ(pmpaddr0);
+    sep_mbx_puts("SMPC");
+    rec_str("s", step);
+    rec_hex("sec", sec);
+    rec_hex("c0", c0);
+    rec_hex("c1", c1);
+    rec_hex("c2", c2);
+    rec_hex("c3", c3);
+    rec_hex("a0", a0);
+    rec_end();
+}
+
+// NAPOT pmpaddr of a naturally aligned power-of-two region of size bytes.
+static uint32_t napot(uint32_t base, uint32_t size) {
+    return (base >> 2) | ((size >> 3) - 1u);
+}
+
+// Entry 0 holds the rule on page lp, entry 8 the rule on page np and entry 12
+// the rule on page mp. The page below np is the other address of entry 0; the
+// firmware does not access it.
+static void smepmp_leg(void) {
+    uint32_t lp = g_prm[P_DREG], mp = g_prm[P_AREG], np = g_prm[P_NREG];
+    uint32_t lw = g_prm[P_DW], mw = g_prm[P_DW + 1], nw = g_prm[P_DW + 2];
+    uint32_t lp_addr = napot4k(lp), other_addr = napot4k(np - 0x1000u);
+    pmp_cfg_zero();
+    *(volatile uint32_t *)lp = lw;
+    *(volatile uint32_t *)mp = mw;
+    *(volatile uint32_t *)np = nw;
+    __asm__ volatile("fence" ::: "memory");
+
+    // RLB can be set only while no entry has L = 1.
+    CSR_WRITE(0x747, SEC_RLB);
+    CSR_WRITE(pmpaddr0, lp_addr);
+    CSR_WRITE(pmpcfg0, PMP_NAPOT | PMP_R);
+    smp_store("open_st", lp, ~lw);
+    CSR_WRITE(pmpcfg0, PMP_L | PMP_NAPOT | PMP_R);
+    smp_csr("lock");
+    smp_store("lock_st", lp, lw);
+    smp_load("lock_ld", lp);
+
+    CSR_WRITE(pmpcfg0, PMP_L | PMP_NAPOT | PMP_R | PMP_W);
+    smp_csr("edit_cfg");
+    smp_store("edit_st", lp, lw);
+    smp_load("edit_ld", lp);
+    CSR_WRITE(pmpaddr0, other_addr);
+    smp_csr("edit_addr");
+    CSR_WRITE(pmpaddr0, lp_addr);
+
+    CSR_WRITE(0x747, 0u);
+    smp_csr("rlb_clr");
+    CSR_WRITE(pmpaddr0, other_addr);
+    CSR_WRITE(pmpcfg0, PMP_NAPOT | PMP_R);
+    smp_csr("locked_wr");
+    CSR_WRITE(0x747, SEC_RLB);
+    CSR_WRITE(pmpaddr0, other_addr);
+    CSR_WRITE(pmpcfg0, PMP_NAPOT | PMP_R);
+    smp_csr("rlb_again");
+
+    CSR_WRITE(pmpaddr4, napot(SEP_TOP_SEP_ICCM_BASE_ADDR, SEP_TOP_SEP_ICCM_SIZE));
+    CSR_WRITE(pmpaddr5, napot(SEP_TOP_SEP_DCCM_BASE_ADDR, SEP_TOP_SEP_DCCM_SIZE));
+    CSR_WRITE(pmpaddr6, napot4k(SEP_STDOUT_ADDR));
+    CSR_WRITE(pmpcfg1, ((PMP_L | PMP_NAPOT | PMP_R | PMP_W) << 16) |
+                           ((PMP_L | PMP_NAPOT | PMP_R | PMP_W) << 8) |
+                           (PMP_L | PMP_NAPOT | PMP_R | PMP_X));
+
+    smp_load("nomatch_ld", np);
+    smp_store("nomatch_st", np, ~nw);
+    CSR_WRITE(0x747, SEC_MMWP);
+    smp_csr("wp_set");
+    smp_load("wp_ld", np);
+    smp_store("wp_st", np, nw);
+    CSR_WRITE(0x747, 0u);
+    smp_csr("wp_clr");
+    smp_load("wp_clr_ld", np);
+    CSR_WRITE(pmpaddr8, napot4k(np));
+    CSR_WRITE(pmpcfg2, PMP_NAPOT | PMP_R | PMP_W);
+    smp_load("wp_rule_ld", np);
+
+    CSR_WRITE(pmpaddr12, napot4k(mp));
+    CSR_WRITE(pmpcfg3, PMP_NAPOT | PMP_R | PMP_W);
+    smp_csr("ml_rule");
+    smp_load("ml_open_ld", mp);
+    CSR_WRITE(0x747, SEC_MML);
+    smp_csr("ml_set");
+    smp_load("ml_ld", mp);
+    smp_store("ml_st", mp, ~mw);
+    CSR_WRITE(0x747, 0u);
+    CSR_WRITE(pmpcfg3, PMP_L | PMP_NAPOT | PMP_R | PMP_X);
+    smp_csr("ml_exec");
+    smp_load("ml_clr_ld", mp);
+    CSR_WRITE(pmpcfg3, PMP_L | PMP_NAPOT | PMP_R | PMP_W);
+    smp_csr("ml_mrule");
+    smp_load("ml_mrule_ld", mp);
+}
+
 int main(void) {
     sep_outbound_filter_init();
     sep_mbx_puts("SEP CPU ISA PMP CSR test\n");
@@ -673,7 +940,7 @@ int main(void) {
         g_mcause = 0u;
         g_t3 = 0u;
         g_t4 = 0u;
-        run_user(areg, dreg);
+        run_user(areg, dreg, upage, 0u);
         uint32_t nt = g_ntrap - n0;
         pmp_cfg_zero();
         CSR_WRITE(0x7C0, MRAC_BOOT);
@@ -703,6 +970,9 @@ int main(void) {
     perf_pass(1u);
     perf_pass(2u);
 
+    rec_mark(0, "pmpwx");
+    pmp_wx_leg();
+
     rec_mark(0, "fwhalt");
     fw_halt();
 
@@ -713,6 +983,9 @@ int main(void) {
     sep_mbx_puts("HALTSPIN");
     rec_hex("n", HALT_SPIN);
     rec_end();
+
+    rec_mark(0, "smepmp");
+    smepmp_leg();
 
     rec_mark(0, "end");
     sep_mbx_puts("PASS: CPU ISA PMP CSR\n");

@@ -25,14 +25,15 @@ encapsulation vector (``env/sep_abr_kem_nist.py``), so the delivery is the same
 on every seed and the shared key that reaches the KM is not all zero.
 
 The last leg is the single-share delivery to AES
-(``hw/sys/sep/doc/crypto.adoc:192-196``: both shares are always consumed, a
+(``hw/sys/sep/doc/crypto.adoc:194-198``: both shares are always consumed, a
 single written share delivers V because the unwritten share reads as zero, and
 a Key Manager wipe clears KEY_VALID and both shares;
-``hw/ip/key_manager/doc/architecture.adoc:512-518``: the wipe pulse clears both
+``hw/ip/key_manager/doc/architecture.adoc:513-519``: the wipe pulse clears both
 shares and KEY_VALID of every sideload block). It brings up the
 entropy stack so AES can run, then for share 0 and share 1 (order drawn): the
-image writes both AES shares non-zero and sets KEY_VALID of all eight banks,
-the host pulses
+host runs one more ML-KEM encapsulation, so the KM holds a fresh shared key,
+the image writes all 136 share words non-zero and sets KEY_VALID of all eight
+banks, the host pulses
 ``SEP_CPU_CTRL.KM_WIPE_CTRL.wipe_state``, the image writes only the drawn share
 with K and sets KEY_VALID, and the host encrypts one block with AES-256 ECB
 from the sideload key.
@@ -76,13 +77,34 @@ Checks (each anchored on a POKE readback or the POKE handler count):
                    ``rsvd[31:1]``, ``sw = r``, ``reset = 31'h0``)
   CHK-BANK-WIPE    after each single-share wipe, KEY_CTRL.key_valid of all
                    eight sideload banks reads 0 and every read is accepted
-                   (``hw/sys/sep/doc/crypto.adoc:196``,
+                   (``hw/sys/sep/doc/crypto.adoc:197-198``,
                    ``hw/ip/key_manager/doc/architecture.adoc:516-519``). Its
                    control ``CTRL-BANK-WIPE-LIVE`` requires the key_valid
                    writes to all eight banks accepted and all eight read set
-                   right before the wipe. The ML-KEM shared-key KEY_VALID that
-                   the same sentence names is not graded here: only a delivery
-                   sets it
+                   right before the wipe. CHK-BANK-WIPE-SK grades the ML-KEM
+                   shared key that the same sentence names
+  CHK-BANK-WIPE-SHARES after the same wipe, all 136 stored share words read 0
+                   (the same two sentences: the wipe clears both shares of
+                   every destination; a cleared share reads as zero,
+                   ``crypto.adoc:195-196``). The words are read on the tap
+                   ``km_share_nonzero_o``, one bit for each word, before the
+                   next key-bus write: the KM bus returns 0 for a share word
+                   whatever it holds. An unknown word fails. Its control
+                   ``CTRL-BANK-WIPE-SHARES-LIVE`` requires every share write
+                   accepted and all 136 bits 1 right before the wipe.
+                   ``CTRL-SHARE-TAP-MAP`` shows once per leaf that the tap bits
+                   of each share of each bank follow the KM writes of that
+                   share only, to 0 and back to 1
+  CHK-BANK-WIPE-SK after the same wipe, the ML-KEM shared-key KEY_CTRL.key_valid
+                   and its 8 KEY words read 0 on the KM bus and every read is
+                   accepted (``architecture.adoc:516-519``: the pulse "clears
+                   the ML-KEM shared key and its ``KEY_VALID``"). No KM write to
+                   the shared-key block comes between the delivery and the
+                   reads. Its control ``CTRL-BANK-WIPE-SK-LIVE`` requires
+                   key_valid 0 before the encapsulation, and after it key_valid
+                   1 and the 8 words equal to ``NIST_KEM_ENC_K``. The shared-key
+                   IRQ_STATUS after the wipe is logged (``INFO-BANK-WIPE-SK``):
+                   no text states it
   CHK-BANK-RST     after each engine ``SW_RESET_N`` park and release, that
                    engine's own banks read KEY_CTRL.key_valid 0; after the ABR
                    reset the shared-key KEY_CTRL.key_valid and the 8 KEY words
@@ -318,6 +340,7 @@ _KEM_POLL_ITERS = 20_000
 _KEM_POLL_GAP = 200
 _CT_PREFIX = 4  # ciphertext words logged against the vector
 _WIPE_HOLD_CLKS = 16  # clocks KM_WIPE_CTRL.wipe_state is held at 1
+_LEFT_NAMES = 8  # share words a CHK-BANK-WIPE-SHARES FAIL names
 _LABEL_CLKS = 2  # clocks after a pass-label write, so the sampler sees its rise
 
 # Sub-word leg: snippet region, result words, marker, bounds and leg salt.
@@ -366,6 +389,7 @@ _RESET_EVIDENCE = (
     "CHK-KM-UNMAP-DECERR",
     "CHK-KM-ISO-RD",
 )
+_WIPE_EVIDENCE = ("CHK-BANK-WIPE", "CHK-BANK-WIPE-SHARES", "CHK-BANK-WIPE-SK")
 _KEYCSR_EVIDENCE = (
     "CHK-KEYCSR-SK-WZC-ONE",
     "CHK-KEYCSR-SK-W1C-ZERO",
@@ -384,7 +408,7 @@ _SHARD_EVIDENCE = {
         "CHK-BANK-SK-IRQ",
         "CHK-SINGLE-SHARE",
         "CHK-SS-KEY-CTRL-RSVD",
-        "CHK-BANK-WIPE",
+        *_WIPE_EVIDENCE,
         *_RESET_EVIDENCE,
         *_KEYCSR_EVIDENCE,
     ),
@@ -451,6 +475,11 @@ def _decode_state(res: list[kp.PokeResult]) -> dict:
     return out
 
 
+def _sk_ops() -> list[kp.PokeOp]:
+    """The shared-key KEY_CTRL, its 8 KEY words and IRQ_STATUS."""
+    return [kp.rd(pl.SK_CTRL), kp.rdblk(pl.SK_KEY[0], len(pl.SK_KEY)), kp.rd(pl.SK_IRQ_STATUS)]
+
+
 def _keycsr_store(rng: SepSeededRng, word: int, bit0: int) -> tuple[int, int, int]:
     """(addr, data, size) of one KM CPU ``sb``/``sh`` into ``word`` whose strobes
     leave byte lane 0 off. Data bit 0 is ``bit0``, so W data that repeats the
@@ -507,7 +536,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
         *_STEPS_EVIDENCE,
         "CHK-SINGLE-SHARE",
         "CHK-SS-KEY-CTRL-RSVD",
-        "CHK-BANK-WIPE",
+        *_WIPE_EVIDENCE,
     )
 
     # ------------------------------------------------------------------ main
@@ -1106,44 +1135,115 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             golden=[_h(w) for w in golden],
         )
 
+        await self._share_tap_map()
         self._open()
-        for leg in self.plan.single_share:
-            await self._single_share_leg(leg)
+        for n, leg in enumerate(self.plan.single_share):
+            await self._single_share_leg(leg, 5 + n)
         await self._subword()
         close_graded_window(self.logger)
         await self.stop_fifo_drain()
         if not self.drbg_sb.report():
             raise AssertionError("entropy scoreboard report failed")
 
-    async def _single_share_leg(self, leg: pl.SingleShare) -> None:
+    def _share_words(self) -> tuple[int, int]:
+        """(non-zero, unknown) vectors of the 136 stored share words."""
+        sig = self.dut.km_share_nonzero_o
+        try:
+            return self.rd_known(sig), 0
+        except AssertionError:
+            unknown = 0
+            for i in range(pl.N_SHARE_WORDS):
+                try:
+                    self.rd_known(sig, 1 << i)
+                except AssertionError:
+                    unknown |= 1 << i
+            return self.rd(sig, allow_unknown=True), unknown
+
+    async def _write_shares(self, shares: dict) -> bool:
+        """Write both shares of every bank through the KM bus; True if all are accepted."""
+        ok: list[bool] = []
+        items = [
+            ([kp.wrblk(base[0], words)], lambda res: ok.append(_ok(res[0])))
+            for b in pl.BANKS
+            for base, words in zip((b.share0, b.share1), shares[b.bit], strict=True)
+        ]
+        await self._run_items(items)
+        return len(ok) == len(items) and all(ok)
+
+    async def _share_tap_map(self) -> None:
+        """CTRL-SHARE-TAP-MAP: each share of each bank moves its own tap bits only."""
+        resp = await self._write_shares(self.plan.shares)
+        start = self._share_words()
+        bad: list[str] = []
+        for bit, share in pl.SHARE_TAP:
+            b = pl.BANKS[bit]
+            base = (b.share0, b.share1)[share][0]
+            resp &= _ok((await self._run([kp.fill(base, 0, b.words)]))[0])
+            low = self._share_words()
+            resp &= _ok((await self._run([kp.wrblk(base, self.plan.shares[bit][share])]))[0])
+            high = self._share_words()
+            if low != (pl.ALL_SHARE_WORDS & ~pl.share_mask(bit, share), 0) or high != (
+                pl.ALL_SHARE_WORDS,
+                0,
+            ):
+                bad.append(f"{b.name}.s{share}")
+        self._control(
+            "SHARE-TAP-MAP",
+            start == (pl.ALL_SHARE_WORDS, 0) and not bad and resp,
+            shares=len(pl.SHARE_TAP),
+            words=pl.N_SHARE_WORDS,
+            nonzero_at_start=start[0].bit_count(),
+            bad=bad or "none",
+            resp_ok=resp,
+        )
+
+    async def _deliver_sk(self, n: int) -> tuple[bool, list[kp.PokeResult]]:
+        """Encapsulation ``n``: (no key was pending before it, the ``_sk_ops`` reads after it)."""
+        ops = [kp.rd(pl.SK_CTRL), *_stage_msg_ops(self.plan), kp.sync(), self._poll_sk()]
+
+        async def on_sync(_k: int) -> None:
+            await self._encaps(n)
+
+        r = await self._run(ops + _sk_ops(), on_sync=on_sync)
+        self._need_delivery(r[5], f"encapsulation {n}")
+        fresh = not r[0].value & pl.SK_VALID and all(_ok(x) for x in r[:4])
+        return fresh, r[6:]
+
+    async def _single_share_leg(self, leg: pl.SingleShare, encaps: int) -> None:
         a = pl.AES_BANK
         mask = a.valid_mask
         own = (a.share0, a.share1)[leg.share]
         set_km_ss_pass(False, self.logger)
         n = pl.N_BANKS
-        pre = await self._run(
-            [kp.wrblk(a.share0[0], leg.pre[0]), kp.wrblk(a.share1[0], leg.pre[1])]
-            + _set_all_ops()
-            + _ctrl_ops()
-        )
+        # The encapsulation takes its message from the MLKEM_MSG shares, so it
+        # comes before the share fill.
+        sk_fresh, sk_pre = await self._deliver_sk(encaps)
+        fill_ok = await self._write_shares({**self.plan.shares, a.bit: leg.pre})
+        pre = await self._run(_set_all_ops() + _ctrl_ops())
+        live, live_x = self._share_words()
         await self._km_wipe()
+        # The stored words, before the next key-bus write.
+        left, left_x = self._share_words()
+        sk_post = await self._run(_sk_ops())
+        self._grade_wipe_shares(leg.share, fill_ok, (live, live_x), (left, left_x))
+        self._grade_wipe_sk(leg.share, sk_fresh, sk_pre, sk_post)
         post = await self._run(
             _ctrl_ops() + [kp.wrblk(own[0], leg.key), kp.wr(a.ctrl, mask), kp.rd(a.ctrl)]
         )
-        ctrl_pre, ctrl_wipe, ctrl_post = pre[2 + n :], post[:n], post[n + 2]
+        ctrl_pre, ctrl_wipe, ctrl_post = pre[n:], post[:n], post[n + 2]
         before, after = _bank_vec(ctrl_pre), _bank_vec(ctrl_wipe)
         self._control(
             "BANK-WIPE-LIVE",
-            before == pl.ALL_BANKS and all(_ok(x) for x in pre),
+            before == pl.ALL_BANKS and fill_ok and all(_ok(x) for x in pre),
             share=leg.share,
             before=_v(before),
             expect=_v(pl.ALL_BANKS),
-            resp_ok=all(_ok(x) for x in pre),
+            resp_ok=fill_ok and all(_ok(x) for x in pre),
         )
         self._grade(
             "BANK-WIPE",
             after == 0 and all(_ok(x) for x in ctrl_wipe),
-            contract="sep/doc/crypto.adoc:196;key_manager/doc/architecture.adoc:516-519",
+            contract="sep/doc/crypto.adoc:197-198;key_manager/doc/architecture.adoc:516-519",
             share=leg.share,
             before=_v(before),
             after=_v(after),
@@ -1157,7 +1257,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
         v_pre = int(bool(aes_pre.value & mask))
         v_wipe = int(bool(aes_wipe.value & mask))
         v_post = int(bool(ctrl_post.value & mask))
-        resp = all(_ok(x) for x in pre + post)
+        resp = fill_ok and all(_ok(x) for x in pre + post)
         rsvd = [x.value & pl.AES_KEY_CTRL_RSVD for x in (aes_pre, aes_wipe, ctrl_post)]
         self._grade(
             "SS-KEY-CTRL-RSVD",
@@ -1189,6 +1289,68 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             # instance from the KEY_VALID rise and samples it on this rise.
             set_km_ss_pass(True, self.logger)
             await ClockCycles(self.dut.clk_i, _LABEL_CLKS)
+
+    def _grade_wipe_shares(
+        self, share: int, fill_ok: bool, before: tuple[int, int], after: tuple[int, int]
+    ) -> None:
+        """CHK-BANK-WIPE-SHARES on the (non-zero, unknown) vectors around the wipe."""
+        self._control(
+            "BANK-WIPE-SHARES-LIVE",
+            before == (pl.ALL_SHARE_WORDS, 0) and fill_ok,
+            share=share,
+            words=pl.N_SHARE_WORDS,
+            nonzero_before=before[0].bit_count(),
+            unknown_before=before[1].bit_count(),
+            resp_ok=fill_ok,
+        )
+        left = pl.share_word_names(after[0] | after[1])
+        self._grade(
+            "BANK-WIPE-SHARES",
+            not left,
+            contract="sep/doc/crypto.adoc:195-198;key_manager/doc/architecture.adoc:516-518",
+            share=share,
+            words=pl.N_SHARE_WORDS,
+            nonzero_before=before[0].bit_count(),
+            nonzero_after=after[0].bit_count(),
+            unknown_after=after[1].bit_count(),
+            not_cleared=left[:_LEFT_NAMES] or "none",
+        )
+
+    def _grade_wipe_sk(
+        self, share: int, fresh: bool, pre: list[kp.PokeResult], post: list[kp.PokeResult]
+    ) -> None:
+        """CHK-BANK-WIPE-SK on the ``_sk_ops`` reads before and after the wipe."""
+        valid = [int(bool(r[0].value & pl.SK_VALID)) for r in (pre, post)]
+        words = [tuple(r[1].data) for r in (pre, post)]
+        resp = [all(_ok(x) and x.known for x in r) for r in (pre, post)]
+        self._control(
+            "BANK-WIPE-SK-LIVE",
+            fresh and valid[0] == 1 and list(words[0]) == list(NIST_KEM_ENC_K) and resp[0],
+            share=share,
+            no_key_before_encaps=fresh,
+            key_valid=valid[0],
+            words_sha=word_digest(words[0]),
+            expect_sha=word_digest(NIST_KEM_ENC_K),
+            resp_ok=resp[0],
+        )
+        self._grade(
+            "BANK-WIPE-SK",
+            valid[1] == 0 and len(words[1]) == len(pl.SK_KEY) and not any(words[1]) and resp[1],
+            contract="key_manager/doc/architecture.adoc:516-519",
+            share=share,
+            key_valid_before=valid[0],
+            key_valid_after=valid[1],
+            words=len(words[1]),
+            nonzero_before=len(_nonzero_at(words[0])),
+            nonzero_after_at=_nonzero_at(words[1]),
+            resp_ok=resp[1],
+        )
+        self.chk.info(
+            "BANK-WIPE-SK",
+            share=share,
+            irq_status_before=_h(pre[2].value),
+            irq_status_after=_h(post[2].value),
+        )
 
     def _subword_draws(self) -> tuple:
         """K, PT, and (share0 word, value) per size with three distinct outcomes."""

@@ -729,7 +729,7 @@ Observation probe groups:
   `sep_ras_o.km_correctable`, read on `sep_ras_probe_o`, CHK-RAS-KM_CORRECTABLE-IDLE, -RISE, -SHAPE and
   -CLEAR, and vector bit 31, CHK-PERSIST, CHK-RECOVER and CHK-RESET-CLR) and
   the sampler point `sep_km_fault_report_cg.cp_fr_err_out`.
-* Key Manager taps (KM-VALID, KM-KPV, KM-CSR, KM-SRAM, KM-BUS, KM-OUTFIFO,
+* Key Manager taps (KM-VALID, KM-SHARE, KM-KPV, KM-CSR, KM-SRAM, KM-BUS, KM-OUTFIFO,
   KM-FETCH of
   the Key Manager area of `docs/SEP_VPLAN.adoc`), read-only continuous reads of
   `u_key_manager_s3c_scan` and of the engine wrappers of `u_sep_crypto`:
@@ -743,6 +743,15 @@ Observation probe groups:
    `sep_km_key_transfer_rand_test`, `sep_km_handover_rand_test`,
    `sep_km_fault_inject_rand_test`, `sep_km_kpv_rand_test` (CHK-WIPE-SCOPE),
    `sep_km_sideload_share_walk_test` (CHK-REFUSE-KEEP, INFO-ABR-ZEROIZE-KM-VALID).
+** KM-SHARE (`km_share_nonzero_o`): one bit for each stored key-share word of
+   the eight engine key banks, the reduction OR of the word (136 bits; the bit
+   order is in `tb/sep_tb_signal_list.svh`). The tap carries no key value. The
+   frontdoor has no view of a stored share: a KM bus read of a share word
+   returns 0 whatever the word holds, and a new share write replaces the word
+   that a wipe must clear. An unknown word reads X and the check fails. The
+   Adams Bridge bits read 0 in the build without Adams Bridge. User:
+   `sep_km_key_bank_register_rand_test` (CHK-BANK-WIPE-SHARES,
+   CTRL-BANK-WIPE-SHARES-LIVE, CTRL-SHARE-TAP-MAP).
 ** KM-KPV (`km_kpv_ctrl_o`, `km_kpv_words_o`): the 64 KPV `CTRL` registers
    (`CTRL[s]` at `[4*s +: 4]`, register bit order) and the 1024 stored KPV
    words in stored order. The stored words have no reset. Users:
@@ -3032,8 +3041,8 @@ firmware `M G`, `M C` and `REQ` lines, and the firmware data records of
 `sep_pic_pending_map_walk_rand_test` (`MEIP`, `PARAMS`, `PARAMS2`, `FILL`, `FE`,
 `SINGLE`, `ALERT`, `GW`, `GWCLR`, `HOLD`, `CLRIDLE`, `IDLE-STATUS`, `MASKED`,
 `UNMASKED`) and of `sep_cpu_isa_pmp_csr_test` (`SEED`, `PARAMS`, `ROW`, `CROW`,
-`ZBS`, `PMP0`, `PMPC`, `PMPX`, `MSECCFG`, `MRAC`, `INSTRET`). A data
-record carries register reads and parameter echoes that the host parses and
+`ZBS`, `PMP0`, `PMPC`, `PMPX`, `MSECCFG`, `MRAC`, `INSTRET`, `PERF`, `PMPW`,
+`PMPE`, `FWHALT`, `HALTSPIN`, `SMPA`, `SMPC`). A data record carries register reads and parameter echoes that the host parses and
 grades in its own `CHK-` and `CTRL-` lines.
 
 === Coverage Strategy

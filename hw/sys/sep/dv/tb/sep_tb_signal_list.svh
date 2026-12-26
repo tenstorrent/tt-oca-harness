@@ -825,6 +825,13 @@
 `SEP_TB_OUT(logic [255:0], km_abr_sk_key_o)
 `SEP_TB_OUT(logic, km_abr_sk_irq_status_o)
 `SEP_TB_OUT(logic, km_abr_sk_irq_enable_o)
+// KM-SHARE: one bit for each stored key-share word of the eight engine key
+// banks, the reduction OR of the word (1 = not zero, X = unknown). Banks in
+// DEST_VALID bit order from bit 0, in each bank share 0 then share 1, word 0
+// first: HMAC [0+:16], KMAC [16+:16], AES [32+:16], OTBN [48+:24],
+// MLDSA_SEED [72+:16], MLKEM_SEED_D [88+:16], MLKEM_SEED_Z [104+:16],
+// MLKEM_MSG [120+:16]. The ABR bits read 0 in the build without Adams Bridge.
+`SEP_TB_OUT(logic [135:0], km_share_nonzero_o)
 // KM-KPV: CTRL[s] at [4*s +: 4] in register bit order {seal, erase, lock_use,
 // lock_write}, and the stored KPV words in stored (physical) order,
 // word i at [32*i +: 32]. The stored words have no reset.

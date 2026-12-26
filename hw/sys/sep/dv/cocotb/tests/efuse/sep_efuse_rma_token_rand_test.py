@@ -34,7 +34,11 @@ SIP fault bit, sticky bit / IRQ survive a valid-token retry, and
 no frontdoor; the tb injects them on the RMA_SIP comparator rails. A cold reset
 clears the sticky fault bits and the interrupt, and the detector re-arms after
 it (CHK-FAULT-RESET). At RMA_CHIP_1 a JTAG read of TOKEN_MATCH_FAULT equals the
-AXI read (CHK-JTAG-FAULT). Then, after a second cold-reset re-sense shows the
+AXI read (CHK-JTAG-FAULT). Directly after the cold-reset re-sense of
+CHK-FAULT-RESET, with LC_STATE sensed from the fuses as RMA_CHIP_1, JTAG reads and
+writes ``EFUSE_BANK_INIT_TIME`` in the shim window: the read returns the RDL reset
+value, and a written seeded value reads back over JTAG and on the CPU-LSU master
+(CHK-JTAG-SHIM-ALLOW-RMA). JTAG then writes the RDL reset value back. Then, after a second cold-reset re-sense shows the
 SIP fault bit and the interrupt at 0 (CTRL-DISAGREE-PRE), a two-instance
 disagreement sets both (CHK-DISAGREE).
 
@@ -143,8 +147,9 @@ from env.sep_fabric_common import RESP_DECERR, resp_name
 from env.sep_lcc_golden import LC_PROD, LC_RMA_CHIP_1, lc_state_name
 from env.sep_pair_inject import SepPairInject
 from env.sep_seeded_rng import SepSeededRng
+from ocah_axi_vip import RESP_OKAY
 from sep_base_test import sep_base_test
-from sep_reg_meta import EFUSE_INTERFACE_CTRL
+from sep_reg_meta import EFUSE_INTERFACE_CTRL, RegBlock
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 from seq_lib.sep_efuse_direct_read_seq import sep_efuse_direct_read_seq
 from seq_lib.sep_efuse_otp_program_seq import (
@@ -216,6 +221,13 @@ _SIP_DEC_BROKEN = (_SIP_PAIR_BROKEN << 2) | 0b11
 _SIP_SIGINT_SALT = 0x5349_4753
 _READ_DONE = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_READ_CTRL", "read_done")
 _READ_STATUS = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_READ_CTRL", "read_status")
+_SHIM = RegBlock("SEP_EXTERNAL_EFUSE_SHIM_CTRL")
+_SHIM_ADDR = _SHIM.addr("EFUSE_BANK_INIT_TIME")
+_SHIM_RESET = _SHIM.reset("EFUSE_BANK_INIT_TIME")
+# The shim write value uses its own salted stream. It is above the reset value, so the
+# register never holds an init time shorter than the reset one, and below this bound.
+_SHIM_ALLOW_SALT = 0x5348_524D
+_SHIM_WDATA_BOUND = 1 << 16
 # Negative controls of the sensed-SiP leg (scratch runs only, never in a testlist):
 # legal = value 2'b01 (SiP RMA set), level0 = value 2'b00, read_refuse = the read go
 # with read_enable clear.
@@ -268,7 +280,7 @@ def _read_locked(image: SepEfuseImage, name: str) -> bool:
 class sep_efuse_rma_token_rand_test(sep_base_test):
     """Match updates LC; mismatch does not; comparator fault path both ways."""
 
-    required_evidence = ("CHK-EFUSE-SIP-SIGINT-READ",)
+    required_evidence = ("CHK-EFUSE-SIP-SIGINT-READ", "CHK-JTAG-SHIM-ALLOW-RMA")
 
     # OTP (word, mask) of the spare bit the RMA_SIP program set, or None.
     _spare_landed: tuple[int, int] | None = None
@@ -1143,6 +1155,54 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
                 irq,
             )
 
+    async def _jtag_shim_allow_rma(self) -> None:
+        """CHK-JTAG-SHIM-ALLOW-RMA: JTAG reaches the shim window in RMA_CHIPLET.
+
+        In every LC_STATE except TEST_DEV and RMA_CHIPLET, JTAG may reach only the token
+        block, and every other JTAG access, the SHIM included, answers SLVERR with
+        ``0xBADCAB1E`` (``hw/sys/sep/doc/otp_fuse_controller.adoc:157-168``). The caller
+        has sensed RMA_CHIP_1, so each JTAG access here answers OKAY.
+        ``EFUSE_BANK_INIT_TIME`` is ``sw = rw`` with reset 0x20
+        (``hw/ip/efuse/dv/models/regs/efuse_shim_ctrl.rdl:15-18``): the first JTAG read
+        returns the reset value, and after the JTAG write of a drawn value the CPU-LSU
+        read, which does not use the JTAG port, and a JTAG read return that value. The
+        restore write returns the register to the reset value before the next fuse command.
+        """
+        seed = self.random_seed()
+        wdata = SepSeededRng(seed ^ _SHIM_ALLOW_SALT).randrange(_SHIM_RESET + 1, _SHIM_WDATA_BOUND)
+        rd_resp, rdata = await self.jtag_axil_op(write=False, addr=_SHIM_ADDR)
+        wr_resp, _ = await self.jtag_axil_op(write=True, addr=_SHIM_ADDR, wdata=wdata)
+        lsu = SepAxiAccessSeq(
+            "shim_allow_rma_lsu_rd",
+            op=SepAxiOp.READ,
+            addr=_SHIM_ADDR,
+            size=2,
+            allow_ungraded_read_resp=True,
+        )
+        await self.start_seq(lsu)
+        lsu_resp, lsu_data = int(lsu.resp_code), lsu.rdata & 0xFFFF_FFFF
+        back_resp, back = await self.jtag_axil_op(write=False, addr=_SHIM_ADDR)
+        restore_resp, _ = await self.jtag_axil_op(write=True, addr=_SHIM_ADDR, wdata=_SHIM_RESET)
+        end_resp, end = await self.jtag_axil_op(write=False, addr=_SHIM_ADDR)
+        line = (
+            f"seed={seed} lc=RMA_CHIP_1 addr=0x{_SHIM_ADDR:08x} rd_resp={rd_resp} "
+            f"rdata=0x{rdata:08x} reset=0x{_SHIM_RESET:08x} wr_resp={wr_resp} "
+            f"wdata=0x{wdata:08x} lsu_resp={lsu_resp} lsu_rdata=0x{lsu_data:08x} "
+            f"back_resp={back_resp} back=0x{back:08x} restore_resp={restore_resp} "
+            f"end_resp={end_resp} end=0x{end:08x}"
+        )
+        resps = (rd_resp, wr_resp, lsu_resp, back_resp, restore_resp, end_resp)
+        if any(r != RESP_OKAY for r in resps) or (rdata, lsu_data, back, end) != (
+            _SHIM_RESET,
+            wdata,
+            wdata,
+            _SHIM_RESET,
+        ):
+            msg = f"CHK-JTAG-SHIM-ALLOW-RMA FAIL: {line} (want every resp {int(RESP_OKAY)})"
+            self.logger.error(msg)
+            raise AssertionError(msg)
+        self.logger.info("CHK-JTAG-SHIM-ALLOW-RMA PASS: %s", line)
+
     async def _fault_clears_on_reset(self, cfg: SepRmaTokenCfg) -> None:
         """The sticky fault bits clear on cold reset.
 
@@ -1163,6 +1223,7 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
         )
 
         await self._cold_resense(cfg, "fault-reset")
+        await self._jtag_shim_allow_rma()
 
         fault = await self._rd_fault()
         irq = self._irq39()
