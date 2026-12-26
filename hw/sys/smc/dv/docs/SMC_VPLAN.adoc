@@ -7908,10 +7908,10 @@ the TB SYS_OUT output-fabric responder memory (`cfg.sys_out_mem`) preloaded and 
 its backdoor with a sentinel in every destination byte; passive probes
 `tb_top.tb_output_axi_arvalid`, `tb_output_axi_arready`, `tb_output_axi_araddr`,
 `tb_output_axi_awvalid`, `tb_output_axi_awready`, `tb_output_axi_awaddr` and `tb_dma_busy` sampled
-at every `clk_smc_i` rise, with `u_output_axi_if` members `arlen`, `arsize`, `awlen` and `awsize` at
-the AR and AW handshakes; DMA registers `CONFIG`, `SRC_ADDRESS`, `DST_ADDRESS`, `LENGTH`,
-`SRC_STRIDE`, `DST_STRIDE`, `NUM_REPETITIONS`, `NEXT_ID_0`, `DONE_0` and `STATUS_0`; every draw from
-a `random.Random` stream seeded from `RANDOM_SEED`
+at every `clk_smc_i` rise, with `u_output_axi_if` members `arlen`, `arsize`, `arburst`, `awlen`,
+`awsize` and `awburst` at the AR and AW handshakes; DMA registers `CONFIG`, `SRC_ADDRESS`,
+`DST_ADDRESS`, `LENGTH`, `SRC_STRIDE`, `DST_STRIDE`, `NUM_REPETITIONS`, `NEXT_ID_0`, `DONE_0` and
+`STATUS_0`; every draw from a `random.Random` stream seeded from `RANDOM_SEED`
 
 *Run mode*: one testlist entry in `testlists/dma.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `ci`; seed 1, `reseed` 3; tool Verilator (cocotb).
@@ -7964,16 +7964,19 @@ with `ENABLED_ND` clear copies only its first row and retires its ID once.
   half stated by its own field description; the write bursts follow `DST_REDUCE_LEN` and
   `DST_MAX_LLEN` alike (`dma_ctrl.rdl`, `SRC_REDUCE_LEN` and `DST_REDUCE_LEN` for the reduce-clear
   bound, `SRC_MAX_LLEN` and `DST_MAX_LLEN` for the reduce-set length and boundary). One transfer
-  runs at a time, and every AR and AW burst sampled from its launch to its checks lies in its source
-  or destination span widened to whole 64-bit words (`dma.adoc`, Linear and Two-Dimensional Copies:
-  every beat is 8 bytes wide and 8-byte aligned). For the `ENABLED_ND`-clear launch the span is one
+  runs at a time, and every AR and AW burst sampled from its launch to its checks is an INCR burst
+  with 8-byte beats and touches only 64-bit words that hold a byte of its source or destination
+  rows, so a burst in the gap between two rows fails (`dma.adoc`, Linear and Two-Dimensional Copies:
+  the frontend requests incrementing AXI bursts, and every beat is 8 bytes wide and 8-byte aligned,
+  which is why the rest of such a word is allowed). For the `ENABLED_ND`-clear launch that is one
   row. A burst sampled at any other time fails the leaf. This entry grades the reduce and `MAX_LLEN`
   fields only: `DECOUPLE_AW` is drawn, and its effect on the write address is graded by
   `smc_dma_burst_shaping_test` (`CHK-DMA-AW-AFTER-FIRST-R`, `CHK-DMA-AW-BEFORE-FIRST-R`).
 * Other managers of SYS_OUT: the four cores are out of reset and their boot ROM image is all zeros
   (`hw/sys/smc/dv/README.md`, a run without `+smc_rom_image`). No document states that such a core
-  stays off SYS_OUT, so the leaf guards it: a core burst outside the rows of the running command, or
-  while no command runs, fails `CHK-DXM-BURST-BOUND` or `CHK-DXM-BURST-OWNER`.
+  stays off SYS_OUT, so the leaf guards it: a core burst that is not INCR or touches a word outside
+  the rows of the running command, or one while no command runs, fails `CHK-DXM-BURST-BOUND` or
+  `CHK-DXM-BURST-OWNER`.
 * Completion: one `NEXT_ID_0` read launches a transfer and returns its ID, `DONE_0` counts
   retirements, and frontend readiness or a zero `STATUS_0` does not mean completion, so the
   leaf polls `DONE_0` and prints `STATUS_0` (`dma.adoc`, Submission and Completion); consecutive IDs
@@ -7992,8 +7995,8 @@ with `ENABLED_ND` clear copies only its first row and retires its ID once.
   and still retires; the backend answers each row with an error response the control aperture does
   not expose (`dma.adoc`, Transfer Configuration; `dma_ctrl.rdl`, `NEXT_ID`). The leaf compares
   that the launch returns the non-zero ID `DONE_0` plus one, that no destination byte changes and
-  that no burst lies outside the source and destination spans of the reused geometry, prints
-  `STATUS_0` after it, and compares that `DONE_0` advanced by the drawn `NUM_REPETITIONS`:
+  that no burst touches a word outside the source and destination rows of the reused geometry,
+  prints `STATUS_0` after it, and compares that `DONE_0` advanced by the drawn `NUM_REPETITIONS`:
   the backend marks each zero-length row's error response as the command's last, so the command
   retires once per repetition (`dma.adoc`, Retirement Counting; `dma_ctrl.rdl`, `DONE`).
 * Measured and logged only: `STATUS_0` after
@@ -8016,14 +8019,14 @@ bound and print `STATUS_0`; right after each retirement require the returned ID 
 before the launch plus one (zero skipped), `DONE_0` equal to it, `tb_dma_busy` low one rise later,
 the destination span equal to the golden image byte for byte, the sentinel intact elsewhere, the
 place of one more row included, the source rows unchanged, and every burst sampled since the launch
-inside the spans of the transfer.
+an INCR burst of 8-byte beats inside the words of the rows of the transfer.
 . Wait 8192 `clk_smc_i` cycles after the last retirement, one per data beat of 32 write bursts of
 256 beats (`dma.adoc`, `DMA_MST_MAX_TXNS`, the limit of transactions in flight; `dma_ctrl.rdl`,
 `DST_REDUCE_LEN`, the longest burst), so that a write which outlives its retirement lands before the
 compare; read every destination span and source row again and require the golden images; require
 that no burst was sampled outside the time from a launch to its checks; require each sampled AR and
 AW burst of each transfer inside the bound its `CONFIG` bits set, and at least one AR and one AW
-burst per transfer; print `CHK-DXM-BYTE-EXACT`, `CHK-DXM-DONE-ID` and `CHK-DXM-BURST-BOUND`, the
+burst per transfer; print `CHK-DXM-DONE-ID` and `CHK-DXM-BURST-BOUND`, the
 last with the binding reduce-set transfers of each side.
 . Error injection. Point: `CONFIG.ENABLED_ND` clear on the geometry and `CONFIG` of a drawn copy
 of two or more rows, in a fresh slot. Kind: launch with one `NEXT_ID_0` read. Expected response:
@@ -8036,24 +8039,28 @@ compared.
 . Error injection. Point: `LENGTH` 0 with `ENABLED_ND` set on the geometry and `CONFIG` of a drawn
 copy, in a fresh slot. Kind: `NUM_REPETITIONS_LO` read back equal to the drawn count, then a launch
 with one `NEXT_ID_0` read. Expected response: the launch returns the non-zero ID `DONE_0` plus one,
-no destination byte changes and no burst lies outside the source and destination spans of the reused
-geometry (`dma.adoc`, Linear and Two-Dimensional Copies: a command with a length of 0 and one or
-more repetitions moves no data; the backend answers each row with an error response the control
-aperture does not expose, marked as the command's last, so the command retires once per repetition),
-the cells `CHK-DXM-ZERO-LENGTH` compares. The leaf polls `DONE_0` until two reads 50 `clk_smc_i`
-cycles apart both return its pre-launch value plus the drawn `NUM_REPETITIONS` with `tb_dma_busy`
-low after each, within 3000 reads, and fails when the poll ends without that pair (a liveness
-bound), then requires `DONE_0` after the launch to equal `DONE_0` before it plus the drawn
+no destination byte changes and no burst touches a word outside the source and destination rows of
+the reused geometry (`dma.adoc`, Linear and Two-Dimensional Copies: a command with a length of 0 and
+one or more repetitions moves no data; the backend answers each row with an error response the
+control aperture does not expose, marked as the command's last, so the command retires once per
+repetition), the cells `CHK-DXM-ZERO-LENGTH` compares. The leaf polls `DONE_0` until two reads 50
+`clk_smc_i` cycles apart both return its pre-launch value plus the drawn `NUM_REPETITIONS` with
+`tb_dma_busy` low after each, within 3000 reads, and fails when the poll ends without that pair (a
+liveness bound), then requires `DONE_0` after the launch to equal `DONE_0` before it plus the drawn
 `NUM_REPETITIONS`, the counter cycling through 2^32 - 2 counts and never reading 0 (`dma.adoc`,
 Retirement Counting: a command with `ENABLED_ND` set, `LENGTH` 0 and N repetitions retires N times;
 `dma_ctrl.rdl`, `DONE`), the cells `CHK-DXM-ZERO-LENGTH-DONE` compares; the `NEXT_ID_0` value,
 `STATUS_0` and the response code of the launch read are printed, not compared, as the place that
 error response may appear.
-. Require 82 launches; wait 8192 `clk_smc_i` cycles, require every AR and AW burst sampled since
-before the first launch to belong to one of the 82 launches and print `CHK-DXM-BURST-OWNER`; print
-`CHK-TIMEOUT-PATHS`, then run the fence that prints `CHK-NONVAC`, which requires a copy that passed
-both compares in each of the 80 geometry cells, and a binding reduce-set transfer with observed
-bursts on each side.
+. Require 82 launches; wait 8192 `clk_smc_i` cycles; read the destination spans and source rows of
+the 80 copies, of the `ENABLED_ND`-clear and of the zero-length launch again and require the same
+images, so that a write whose data lands after the earlier compares of its launch is seen, and print
+`CHK-DXM-BYTE-EXACT`, `CHK-DXM-ND-CLEAR` and `CHK-DXM-ZERO-LENGTH`; require every AR and AW burst
+sampled since before the first launch to belong to one of the 82 launches and print
+`CHK-DXM-BURST-OWNER`; print `CHK-TIMEOUT-PATHS`, then run the fence that prints `CHK-NONVAC`, which
+requires a copy that passed its three compares in each of the 80 geometry cells, both compares of
+the `ENABLED_ND`-clear and the zero-length destination, and a binding reduce-set transfer with
+observed bursts on each side.
 
 *Checkers*:
 
@@ -8061,9 +8068,10 @@ bursts on each side.
 |===
 |Checker |Description
 |`CHK-DXM-BYTE-EXACT` |For each of the 80 transfers the destination span equals the golden image
-byte for byte right after its retirement and again 8192 `clk_smc_i` cycles after the last one, with
-the sentinel intact between and around the rows and at the place of the row after the last, and the
-source unchanged; the PASS line carries the drawn cells.
+byte for byte right after its retirement and again 8192 `clk_smc_i` cycles after the last one and
+8192 `clk_smc_i` cycles after the last command, with the sentinel intact between and around the rows
+and at the place of the row after the last, and the source unchanged; the PASS line carries the
+drawn cells.
 |`CHK-DXM-DONE-ID` |After each of the 80 launches the ID its single `NEXT_ID_0` read returned is
 `DONE_0` before the launch plus one (zero skipped) and `DONE_0` equals that ID within the poll
 bound (`dma_ctrl.rdl`, `NEXT_ID` and `DONE`, the cumulative counts, the RDL reading the compare
@@ -8072,24 +8080,26 @@ takes as `CHK-DMA-2D-SINGLE-ID` of entry 348 does; the start at 2 and the wrap f
 |`CHK-DXM-BURST-BOUND` |Every sampled AR and AW burst of a transfer issued with its reduce bit set
 has at most 2^`*_MAX_LLEN` beats and stays inside the 2^(`*_MAX_LLEN`+3)-byte boundary, and every
 burst issued with it clear is at most 256 beats and stays inside a 2 KiB-aligned block, with at
-least one AR and one AW burst per transfer. Every burst sampled from a launch to its checks lies in
-the spans of that transfer, and none was sampled outside those times; the line lists the binding
-transfers, a reduce-set transfer with a row crossing a 2^(`*_MAX_LLEN`+3)-byte block boundary that
-is not a 2 KiB boundary, per side (`dma_ctrl.rdl`, `SRC_REDUCE_LEN`, `DST_REDUCE_LEN`,
-`SRC_MAX_LLEN`, `DST_MAX_LLEN`).
+least one AR and one AW burst per transfer. Every burst sampled from a launch to its checks is an
+INCR burst with 8-byte beats and touches only 64-bit words that hold a byte of the rows of that
+transfer, and none was sampled outside those times; the line lists the binding transfers, a
+reduce-set transfer with a row crossing a 2^(`*_MAX_LLEN`+3)-byte block boundary that is not a 2 KiB
+boundary, per side (`dma_ctrl.rdl`, `SRC_REDUCE_LEN`, `DST_REDUCE_LEN`, `SRC_MAX_LLEN`,
+`DST_MAX_LLEN`).
 |`CHK-DXM-ND-CLEAR` |With `ENABLED_ND` clear on a drawn copy of two or more rows the launch returns
 the non-zero ID `DONE_0` plus one, `DONE_0` reaches that ID with one retirement, the first
-destination row equals the first source row, the other rows and every gap keep the sentinel, and
-every AR and AW burst lies in the first source or destination row (`dma.adoc`, Linear and
-Two-Dimensional Copies); `STATUS_0` after it and the launch read's response code are printed, not
-asserted.
+destination row equals the first source row, the other rows and every gap keep the sentinel, both
+right after the command and again 8192 `clk_smc_i` cycles after the last command, and every AR and
+AW burst lies in the first source or destination row (`dma.adoc`, Linear and Two-Dimensional
+Copies); `STATUS_0` after it and the launch read's response code are printed, not asserted.
 |`CHK-DXM-ZERO-LENGTH` |With `LENGTH` 0 the launch returns the non-zero ID `DONE_0` plus one, no
 destination byte changes (`dma.adoc`, Linear and Two-Dimensional Copies: the command moves no data),
 compared after two `DONE_0` reads 50 `clk_smc_i` cycles apart both returned its pre-launch value
 plus the drawn `NUM_REPETITIONS` with `tb_dma_busy` low after each (a liveness bound; the poll fails
-at its bound otherwise). A burst outside the source and destination spans of the reused geometry
-fails; one inside them is logged with its address as `OBS-DXM-ZERO-LENGTH-BURST`, not compared.
-`STATUS_0` after it is printed, not compared.
+at its bound otherwise), and again 8192 `clk_smc_i` cycles after the last command. A burst that
+touches a word outside the source and destination rows of the reused geometry fails; one inside them
+is logged with its address as `OBS-DXM-ZERO-LENGTH-BURST`, not compared. `STATUS_0` after it is
+printed, not compared.
 |`CHK-DXM-ZERO-LENGTH-DONE` |`NUM_REPETITIONS_LO` reads back the drawn N before the `LENGTH` 0
 launch with `ENABLED_ND` set, so the count the compare expects is the one in the register and not
 the ND leg's leftover; after the launch, two `DONE_0` reads 50 `clk_smc_i` cycles apart both equal
@@ -8103,14 +8113,15 @@ with an error response marked as the command's last, so the command retires once
 checks, so a burst issued while no command runs fails; the line carries the AR and AW counts.
 |`CHK-NONVAC` |The step stamps S1 to S6 are in increasing time order, the 7 checker lines above
 were printed in step order each after its own step, 82 launches were issued, and copies that passed
-both byte compares fill each of the 80 geometry cells, computed from the values programmed for the
-launch, and each of the 8 combinations of `SRC_REDUCE_LEN`, `DST_REDUCE_LEN` and `DECOUPLE_AW`. At
-least one binding reduce-set transfer per side had its bursts observed (an AR burst of a transfer
+their three byte compares fill each of the 80 geometry cells, computed from the values programmed
+for the launch, and each of the 8 combinations of `SRC_REDUCE_LEN`, `DST_REDUCE_LEN` and
+`DECOUPLE_AW`. The `ENABLED_ND`-clear and the zero-length destination passed both of their compares.
+At least one binding reduce-set transfer per side had its bursts observed (an AR burst of a transfer
 whose source row crosses a 2^(`SRC_MAX_LLEN`+3)-byte block boundary that is not a 2 KiB boundary
 with `SRC_REDUCE_LEN` set, and an AW burst of one whose destination row crosses such a
-2^(`DST_MAX_LLEN`+3)-byte block boundary with `DST_REDUCE_LEN` set), so `CHK-DXM-BURST-BOUND`
-grades a reduced bound that a filter ignoring the reduce bit would break; a control-flow
-invariant, not a DUT compare.
+2^(`DST_MAX_LLEN`+3)-byte block boundary with `DST_REDUCE_LEN` set), so `CHK-DXM-BURST-BOUND` grades
+a reduced bound that a filter ignoring the reduce bit would break; a control-flow invariant, not a
+DUT compare.
 |`CHK-TIMEOUT-PATHS` |Reports every bounded wait with its bound (the fuse-sense wait of 200000
 `clk_smc_i` rises, the 50 us driver guard per register access and the `DONE_0` poll bound of 3000
 reads 50 `clk_smc_i` cycles apart per launch, the zero-length launch's settle poll included); it
@@ -8128,12 +8139,16 @@ in: `all`, `hosted`.
 *Scope limit*: `STATUS_0` after every launch, the place the zero-length launch's error response is
 reported (<<smc-vplan-phase3-blocked-legs>>) are printed, not compared; the order in which the rows
 are issued is neither printed nor compared. A core burst that falls in the rows of the running
-command is not told apart from a DMA burst. No document states whether a command of `LENGTH` 0 may
-issue an AXI burst, so one inside the drawn spans is logged, not graded, and a write later than 8192
-`clk_smc_i` cycles after the last command is not seen. Zero or overlapping strides, `DECOUPLE_RW` 1,
-addresses near 2^56 and the backpressure and abort cells are not drawn, because the DMA chapter
-states no order or outcome for them. This entry consolidates the cells of `smc_dma_2d_copy_test` and
-`smc_dma_burst_shaping_test`, which stay enrolled.
+command, is INCR and has 8-byte beats is not told apart from a DMA burst. No document states whether
+a command of `LENGTH` 0 may issue an AXI burst, so one inside the drawn rows is logged here, not
+graded. `CHK-DMA-ZEROLEN-NO-DATA` of `smc_dma_invalid_descriptor_test` (528) is stricter: it fails
+on any AR or AW handshake of its two zero-length commands. The two agree on the unchanged
+destination; which of them states the contract for a burst is an open question
+(<<smc-vplan-phase3-blocked-legs>>). A write later than 8192 `clk_smc_i` cycles after the last
+command is not seen. Zero or overlapping strides, `DECOUPLE_RW` 1, addresses near 2^56 and the
+backpressure and abort cells are not drawn, because the DMA chapter states no order or outcome for
+them. This entry consolidates the cells of `smc_dma_2d_copy_test` and `smc_dma_burst_shaping_test`,
+which stay enrolled.
 
 '''''
 
@@ -57526,6 +57541,10 @@ ordered by area.
 |The `NEXT_ID` and `DONE` reset values.
 |The register description `integration/rdl/smc/dma_ctrl.rdl` gives `NEXT_ID` and `DONE` the reset value 0x0 where `hw/sys/smc/doc/dma.adoc` (Retirement Counting) and the RTL reset them to 2 and 1; which one is normative. Source: `hw/sys/smc/doc/dma.adoc` (Stream and Register Ownership); `integration/rdl/smc/dma_ctrl.rdl` (`NEXT_ID`, `DONE`); GitHub issue tenstorrent/tt-oca-harness#2455.
 |`smc_dma_invalid_descriptor_test` grades every `NEXT_ID_0` read non-zero and logs `DONE_0` and `STATUS_0[9:0]` for the `ENABLED_ND`-cleared and zero-length commands without comparing them until the issue is resolved; `smc_dma_completion_status_test` grades the values the chapter states. `smc_dma_transfer_matrix_rand_test` grades the returned ID, the untouched destination and `DONE_0` after its zero-length launch as its pre-launch value plus the drawn `NUM_REPETITIONS` (`dma.adoc`, Retirement Counting).
+|<<smc-vplan-area-power,POWER>>
+|The AXI bursts of a DMA command with `LENGTH` 0.
+|Whether a command with a length of 0 may issue an AR or AW burst that moves no data to the destination. The chapter states that the command moves no data and that the backend answers each row with an error response; it does not state whether a burst may appear on the bus. Source: `hw/sys/smc/doc/dma.adoc` (Linear and Two-Dimensional Copies).
+|`smc_dma_invalid_descriptor_test` fails on any AR or AW handshake of its two zero-length commands (`CHK-DMA-ZEROLEN-NO-DATA`). `smc_dma_transfer_matrix_rand_test` logs a burst inside the rows of the reused geometry (`OBS-DXM-ZERO-LENGTH-BURST`), fails on one outside them and grades the unchanged destination.
 |<<smc-vplan-area-power,POWER>>
 |A DMA row address that steps past 2^56 wraps within 56 bits.
 |Whether the effective address wraps at bit 56, saturates or errors. Source: `hw/sys/smc/doc/dma.adoc` (Transfer Configuration; the register storage and effective field widths).
