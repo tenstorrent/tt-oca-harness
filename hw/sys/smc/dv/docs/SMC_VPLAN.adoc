@@ -599,7 +599,8 @@ behaviour has no canonical scenario
 |ECC on the local memories
 |`cpu.adoc` Local Memory
 |`smc_ecc_codeword_sec_test`, `smc_ecc_codeword_ded_test`, `smc_ecc_scratch_bank_ded_test`,
-`smc_ecc_icache_parity_beu_test`, `smc_ecc_dcache_secded_beu_test`
+`smc_ecc_scratch_write_after_reset_test`, `smc_ecc_icache_parity_beu_test`,
+`smc_ecc_dcache_secded_beu_test`
 |none; the local-memory read-with-error cell of `cg_map_access` is Phase 2 in `SMC_FCOV.adoc`
 |`NO POINT`
 |F16
@@ -1514,6 +1515,7 @@ generated reset words and written patterns, with each measured period equal to t
 |`smc_ecc_fault_inject_test` |3 |The scratch bank0 ECC inject hook is reached during FW boot and is gated by its enable pins.
 |`smc_ecc_icache_parity_beu_test` |2 |I-cache data and tag parity errors under a load loop: BEU event 2 with a captured address of zero on the four cores, cluster DED low; a flipped ROM word asserts no cluster DED.
 |`smc_ecc_scratch_bank_ded_test` |2 |One and two stored bits flipped in a codeword of each of the 32 scratch banks, read over SEP_IN: corrected, then cluster DED until a clean read of the bank.
+|`smc_ecc_scratch_write_after_reset_test` |2 |A full write to a scratch bank after an uncore reset, with no read since the reset, raises no cluster DED although the last word read before the reset was uncorrectable.
 |`smc_mutex_semaphore_test` |2 |CPU_CTRL MUTEX/SEMA over SEP_IN AXI (expectations from cpu_ctrl.rdl).
 |`smc_occp_sanity_secure_error_test` |2 |Secure program-fail completes and reports done; recovery burn programs bit0; signature positive gate.
 |`smc_reference_counter_test` |2 |64-bit refclk counter rate check; not the OCTS timer.
@@ -26217,6 +26219,64 @@ Drive `smc_ecc_scratch_bank_ded_test_seq`. Each checker below is a named compare
 *Pass Criteria*: `CHK-ECC-SCRATCH-BANK-DED` and `CHK-ECC-SCRATCH-BANK-SEC` hold after their compares and every sequence assert holds. Enrolled in: `all`.
 
 *Scope limit*: The DUT offers no frontdoor way to corrupt a stored codeword, so the flips are backdoor writes through the bench poke pins; the reaction is observed frontdoor only. The reads come from SEP_IN with the cores held, not from a core. The scratchpad has no correctable-error report at this boundary, so correction is graded by the read data alone.
+
+'''''
+
+[[sec-631-smc_ecc_scratch_write_after_reset_test]]
+===== 631 `smc_ecc_scratch_write_after_reset_test`
+
+*Phase*: 2
+
+*Area*: CPU
+
+*Source Module*: `smc_ecc_scratch_write_after_reset_test`
+
+*BFM / Model*: ocah_axi_vip (AXI); the stored-word flip is a backdoor write through the `tb_cpu_ecc_poke_*` pins of the bound `smc_cpu_mem_dv` collateral
+
+*Run mode*: one testlist entry in `testlists/cpu.toml`; groups `all`, `hosted`; `run_modes` `smoke`;
+`timeout_sec` 1800; tags `ci`; seed 1; tool Verilator (cocotb).
+
+*Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
+draws nothing from the seed.
+
+*Objective*: After an uncore reset, a full write to a scratch bank raises no `cluster_ded` before the bank is read, whatever the bank returned before the reset.
+
+*Test Coverage*:
+
+* `port_table.adoc` (`smc_ras_o`): `cluster_ded` is asserted by an uncorrectable scratchpad read, not by a write.
+* `clk_rst.adoc`: `cluster_uncore_reset_n` resets the uncore of the generated cluster.
+
+*Test Procedure*:
+
+[arabic]
+. Hold the four cores through `RESET_CTRL`.
+. Write a word of bank 0 over SEP_IN, flip two bits of its stored codeword and read it:
+  `smc_ras_o.cluster_ded` (live, `tb_cluster_ded`) must rise and hold for 64 cycles.
+. Hold the uncore reset through `RESET_CTRL`: `tb_cluster_ded` must fall and stay 0 for 64 cycles.
+  Release it and wait for the cluster boundary to connect.
+. Write all 8 bytes of the same word with new data: `tb_cluster_ded` must stay 0 for 64 cycles, and
+  no per-bank read counter of the bound collateral may advance.
+. Read the word: it must return the data written, with `tb_cluster_ded` 0 for 64 cycles.
+. Restore `RESET_CTRL`.
+
+Negative control (`+smc_ecc_control=SKIP_SCRATCH_TWO_BITS`, never set by a testlist; a run with it
+cannot pass): drops the flip, so `tb_cluster_ded` never rises before the reset.
+
+Drive `smc_ecc_scratch_write_after_reset_test_seq`. The checker below is a named compare the DUT can fail; the token is emitted only after that compare holds.
+
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-ECC-SCRATCH-WRITE-NO-DED` |`tb_cluster_ded` read 1 after the two-bit read, 0 under the uncore reset, and 0 for 64 cycles after the full write that followed the reset with no bank read in between; the word written read back. A `cluster_ded` raised by the write fails it
+|===
+
+
+*Pass Criteria*: `CHK-ECC-SCRATCH-WRITE-NO-DED` holds after its compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
+
+*Scope limit*: Bank 0 alone, the one bank the poke reaches under Verilator; the 32 banks are instances of one module. The bench starts the CPU cluster registers at 0, so the power-up value of the bank read path is not varied.
 
 '''''
 
@@ -57984,7 +58044,7 @@ top-port drive and the point of an error inject.
 |Existing bench hook
 |`tb_cpu_ecc_poke_*` flips one or two stored bits of a word of a scratch bank, an L1 cache tag or data array or the ROM, or pokes an entry through the ECC mask, so the CPU reads a corrupted word. `tb_cpu_ecc_inject_*` corrupts nothing: it counts the scratch bank 0 reads taken while it is armed.
 |The CPU memory collateral bound in `hw/sys/smc/dv/tb/tb_top.sv`
-|`smc_ecc_fault_inject_test` (the `inject` counter only); the poke: `smc_ecc_codeword_sec_test`, `smc_ecc_codeword_ded_test`, `smc_ecc_scratch_bank_ded_test`, `smc_ecc_icache_parity_beu_test`, `smc_ecc_dcache_secded_beu_test`, `smc_ecc_dcache_clean_line_sec_beu_test`
+|`smc_ecc_fault_inject_test` (the `inject` counter only); the poke: `smc_ecc_codeword_sec_test`, `smc_ecc_codeword_ded_test`, `smc_ecc_scratch_bank_ded_test`, `smc_ecc_scratch_write_after_reset_test`, `smc_ecc_icache_parity_beu_test`, `smc_ecc_dcache_secded_beu_test`, `smc_ecc_dcache_clean_line_sec_beu_test`
 |<<smc-vplan-area-efuse,EFUSE>>
 |`tb_efuse_read_state_inject*`, `tb_efuse_program_state_inject*`, `tb_zeroer_state_inject*`, `tb_efuse_read_error_inject`
 |Existing bench hook

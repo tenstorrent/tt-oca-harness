@@ -195,6 +195,7 @@ module OCAH4CORECluster_TLRAM (	// @[generators/rocket-chip/src/main/scala/tilel
       d_full <= 1'h0;	// @[generators/rocket-chip/src/main/scala/tilelink/SRAM.scala:63:9, :112:30]
       r_full <= 1'h0;	// @[generators/rocket-chip/src/main/scala/tilelink/SRAM.scala:63:9, :128:30]
       d_raw_data_0 <= '0;
+      r_0 <= '0;
     end
     else begin	// @[generators/rocket-chip/src/main/scala/tilelink/SRAM.scala:63:9]
       d_full <= _GEN_6 | ~d_ready & d_full;	// @[generators/rocket-chip/src/main/scala/tilelink/SRAM.scala:112:30, :235:30, :250:{20,29}, :251:{18,30}, :252:18]

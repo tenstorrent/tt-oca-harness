@@ -28,6 +28,12 @@ ports) may change in any release; the notes list what an adopter must change.
 
 ### Fixed
 
+- The first full 8-byte write to an SMC scratchpad bank after an uncore reset
+  could raise `smc_ras_o.cluster_ded` with no memory error, and the flag then
+  stayed high until a read of that bank. One of the two read-data registers of
+  the bank had no reset, so the write moved its power-up value, or the last word
+  read before the reset, into the error check. Both registers now reset to 0
+  (#4646).
 - A Test-Logic-Reset or TRST of the DTP TAP, while the JTAG boot-stall override
   held a stall that the pad-57 strap also requested, could release boot stall
   until the next primary reset. The override select and value now cross into
