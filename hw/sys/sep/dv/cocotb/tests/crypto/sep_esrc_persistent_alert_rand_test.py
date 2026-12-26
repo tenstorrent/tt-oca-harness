@@ -2021,7 +2021,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         if neg not in NEG_LARGE_NAMES:
             raise ValueError(f"+{NEG_LARGE}={neg} is not one of {NEG_LARGE_NAMES[1:]}")
         if neg:
-            self.chk.info("NEG-CONTROL", plusarg=NEG_LARGE, name=neg)
+            self.chk.info("NEG-CONTROL", plusarg=NEG_LARGE, control=neg)
         thr = NEG_LARGE_FEW_THR if neg == "few" else self.plan.large_thr
         thr_wr = thr + NEG_LARGE_THR_STEP.get(neg, 0)
         win = LARGE_WINDOW

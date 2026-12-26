@@ -1550,7 +1550,7 @@ class sep_km_kpv_rand_test(sep_base_test):
         reads = [kp.rd(m.ctrl_addr(s)) for s in self.plan.drawn]
         before = [self._ctrl(r.value) for r in await self._run(reads)]
         if neg:
-            self.chk.info("NEG-CONTROL", plusarg=_NEG_WARM, name=neg)
+            self.chk.info("NEG-CONTROL", plusarg=_NEG_WARM, control=neg)
         else:
             await self._warm_reset()
         res = await self._run(reads)
