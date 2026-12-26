@@ -96,6 +96,11 @@ In the retained window the decode opens every gated path, yet while ``rst_ni``
 is low and at its release each gated port reads 1, and the first edge after
 the release loads the decode (CHK-DBG-DISABLE-RST).
 
+The CSRNG ``lc_hw_debug_en_i`` input (``csrng_lc_hw_debug_en_o``) carries Case 3
+from flops on ``clk_i`` that reset to ``Off`` (the same section). It is read at
+the points of CHK-DBG-DISABLE (CHK-CSRNG-LC-DBG-EN) and of CHK-DBG-DISABLE-RST
+(CHK-CSRNG-LC-DBG-EN-RST) and graded against Case 3 of the feature-control golden.
+
 After a later full sense, a fresh match on the PROD image opens
 ``FEAT_CTRL`` with the ``TEST_EN`` strap at 0: the register and the
 feature-control probe are all ones and ``secure_tm_o`` is 0.
@@ -115,6 +120,8 @@ INFO-SECDIS-DBG-BUS is a log line):
                          FEAT_CTRL closed
   CHK-DBG-DISABLE        sense open: every gated dbg_disable path 1 and the ungated
                          paths 0 before the token; every path 0 under the match
+  CHK-CSRNG-LC-DBG-EN    at the same two points: csrng_lc_hw_debug_en_o Off before the
+                         token, On under the match; any other value, X included, fails
   CHK-DBG-DISABLE-LATENCY  every clk_i edge from before the match to the last edge
                          of the 32-cycle window: each dbg_disable port equals the
                          decode of lcc_feat_ctrl_probe_o on the edge before; at least
@@ -142,6 +149,9 @@ INFO-SECDIS-DBG-BUS is a log line):
                          0): on each edge with rst_ni low and at the release every
                          gated dbg_disable port 1, both OTP JTAG2AXIL ports 0; the
                          first clk_i edge after the release reads the decode
+  CHK-CSRNG-LC-DBG-EN-RST  in that pulse: csrng_lc_hw_debug_en_o Off on each edge with
+                         rst_ni low and at the release, On at the first clk_i edge
+                         after the release
   CHK-RETAIN-*           the same five contracts after rst_ni with the token kept
   CHK-RETAIN-LC-RESET    after that rst_ni the LC_STATE word reads its reset value
                          0x0F (control: the word read a sensed value before it)
@@ -233,11 +243,13 @@ from env.sep_fcov_gate import (
 from env.sep_lcc_golden import (
     DBG_DISABLE_FIELDS,
     LC_PROD,
+    LC_TX_OFF,
     M64,
     dbg_disable_expected,
     feat_ctrl_expected,
     fuse_dft_disable_expected,
     is_invalid_lc,
+    lc_hw_debug_en_expected,
     lc_state_name,
 )
 from env.sep_locked_field_irq import DENY_DATA_MARKER, IRQ_LOCKED_FIELD
@@ -424,6 +436,8 @@ class _CountedTokenSeq(SepRmaTokenMatchSeq):
 @pyuvm.test()
 class sep_sec_dis_override_test(sep_base_test):
     """Match opens FEAT_CTRL but does not release the sense-gated reset."""
+
+    required_evidence = ("CHK-CSRNG-LC-DBG-EN", "CHK-CSRNG-LC-DBG-EN-RST")
 
     async def _present(self, token: int) -> _CountedTokenSeq:
         seq = _CountedTokenSeq(TOKEN_SEC_DISABLE, token)
@@ -704,6 +718,51 @@ class sep_sec_dis_override_test(sep_base_test):
             ",".join(DBG_DISABLE_FIELDS),
         )
         self._gates[window] = (ports, feat)
+        self._check_csrng_dbg_en(window, feat)
+
+    @staticmethod
+    def _csrng_dbg_en() -> str:
+        """The CSRNG ``lc_hw_debug_en_i`` input as a bit string; X and Z stay visible."""
+        return str(cocotb.top.csrng_lc_hw_debug_en_o.value)
+
+    def _check_csrng_dbg_en(self, window: str, feat: int) -> None:
+        """CHK-CSRNG-LC-DBG-EN: the CSRNG debug enable against Case 3 of the golden ``feat``."""
+        got = self._csrng_dbg_en()
+        want = lc_hw_debug_en_expected(feat)
+        fields = f"window={window} csrng_lc_hw_debug_en=0b{got} golden=0b{want} feat=0x{feat:016x}"
+        assert got == want, f"CHK-CSRNG-LC-DBG-EN FAIL: {fields}"
+        self.logger.info("CHK-CSRNG-LC-DBG-EN PASS: %s", fields)
+
+    def _check_csrng_dbg_en_rst(self, held: list[str], first: str) -> None:
+        """CHK-CSRNG-LC-DBG-EN-RST: ``Off`` under ``rst_ni``, the decode one clk_i after it.
+
+        ``held`` is the input on each clk_i edge with ``rst_ni`` low and at the
+        release, ``first`` on the first edge after the release. SEC_DIS is 1 in
+        the whole pulse, so Case 3 of the feature-control golden is open and the
+        reset level differs from the decode.
+        """
+        label = "CHK-CSRNG-LC-DBG-EN-RST"
+        decode = lc_hw_debug_en_expected(feat_ctrl_expected(_WITHHELD_LC, 0, 0, sec_dis=1))
+        assert decode != LC_TX_OFF, f"test bug: {label} decode equals the reset level"
+        for k, got in enumerate(held):
+            phase = "release" if k == len(held) - 1 else f"held edge {k}"
+            assert got == LC_TX_OFF, (
+                f"{label} FAIL: {phase} csrng_lc_hw_debug_en=0b{got} want 0b{LC_TX_OFF} "
+                f"(decode would give 0b{decode})"
+            )
+        assert first == decode, (
+            f"{label} FAIL: first clk_i edge after the release csrng_lc_hw_debug_en=0b{first} "
+            f"want the decode 0b{decode}"
+        )
+        self.logger.info(
+            "%s PASS: sec_dis=1 decode=0b%s; rst_ni low for %d edges and at the release "
+            "csrng_lc_hw_debug_en=0b%s; first clk_i edge after the release 0b%s",
+            label,
+            decode,
+            len(held) - 1,
+            LC_TX_OFF,
+            first,
+        )
 
     def _keep_gates(self, window: str, feat: int) -> None:
         """Read the fuse DFT ports of a control window (feature control known, no grade)."""
@@ -941,7 +1000,7 @@ class sep_sec_dis_override_test(sep_base_test):
         return (self._dbg_sample(), *self._reset_sample(), sense_done)
 
     async def _pulse_rst_dbg_disable(self) -> None:
-        """Pulse ``rst_ni`` with the match retained and grade CHK-DBG-DISABLE-RST.
+        """Pulse ``rst_ni`` with the match retained; grade CHK-DBG-DISABLE-RST and the CSRNG twin.
 
         lifecycle_controller.adoc (Debug and Test Port Path Gating):
         ``dbg_disable_o`` leaves ``sep_lifecycle_ctrl`` from flops on ``clk_i``
@@ -964,20 +1023,23 @@ class sep_sec_dis_override_test(sep_base_test):
         reset_level = {n: int(n in _GATED_DBG) for n in DBG_DISABLE_FIELDS}
         self.logger.info("Pulsing rst_ni")
         dut.rst_ni.value = 0
-        held, resets = [], []
+        held, resets, csrng_held = [], [], []
         for _ in range(_RST_HOLD_CYCLES):
             await RisingEdge(dut.clk_i)
             await ReadOnly()
             held.append(self._dbg_sample())
             resets.append(self._reset_sample())
+            csrng_held.append(self._csrng_dbg_en())
         await FallingEdge(dut.clk_i)
         dut.rst_ni.value = 1
         await ReadOnly()
         release = self._dbg_sample()
         resets.append(self._reset_sample())
+        csrng_held.append(self._csrng_dbg_en())
         await RisingEdge(dut.clk_i)
         await ReadOnly()
         first = self._dbg_sample()
+        csrng_first = self._csrng_dbg_en()
 
         for k, (rst, sec_dis, feat, ports) in enumerate(held + [release]):
             phase = "release" if k == len(held) else f"held edge {k}"
@@ -1022,6 +1084,7 @@ class sep_sec_dis_override_test(sep_base_test):
             "with rst_ni low and at its release",
             len(held),
         )
+        self._check_csrng_dbg_en_rst(csrng_held, csrng_first)
 
     def _check_dbg_disable_latency(self, rows: list) -> None:
         """CHK-DBG-DISABLE-LATENCY: each ``dbg_disable`` port follows the decode one clk_i later.

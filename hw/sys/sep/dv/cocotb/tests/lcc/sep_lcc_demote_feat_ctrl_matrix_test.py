@@ -22,6 +22,11 @@ specification contract recorded in ``seq_lib/sep_lcc_inbound_filter_gating_seq.p
 disabled; paths: ``hw/sys/dtp/doc/jtag.adoc``, Debug Disable; cases:
 ``lifecycle_controller.adoc``, Debug and Test Port Path Gating).
 
+``CHK-CSRNG-LC-DBG-EN`` reads the CSRNG ``lc_hw_debug_en_i`` input at the DRBG
+instance (``csrng_lc_hw_debug_en_o``): it is ``On`` when Case 3 is open for the
+FEAT_CTRL golden of the cell and ``Off`` when it is closed; any other value, X
+included, fails (``lifecycle_controller.adoc``, Debug and Test Port Path Gating).
+
 ``CHK-FUSE-DFT-DIS`` requires a fuse DFT port to read 0 (path open) when Case 3 AND
 SEP_FUSE_DBG (``sep_fuse_dft_disable_o``) or Case 2 AND SMC_FUSE_DBG
 (``smc_fuse_dft_disable_o``) holds for the FEAT_CTRL of the cell, and 1 (path
@@ -80,6 +85,7 @@ from env.sep_lcc_golden import (
     dbg_disable_sample,
     feat_ctrl_expected,
     fuse_dft_disable_expected,
+    lc_hw_debug_en_expected,
     lc_state_name,
 )
 from env.sep_seeded_rng import SepSeededRng
@@ -129,6 +135,8 @@ def _dbg_disable_word(bits: dict[str, int]) -> int:
 class sep_lcc_demote_feat_ctrl_matrix_test(sep_base_test):
     """Every walked demote cell matches the feat_ctrl golden and gates one live filter probe."""
 
+    required_evidence = ("CHK-CSRNG-LC-DBG-EN",)
+
     def _check_dbg_disable(self, feat_ctrl: int, tag: str) -> None:
         """dbg_disable against the DTP gating ladder, for this same FEAT_CTRL.
 
@@ -174,6 +182,14 @@ class sep_lcc_demote_feat_ctrl_matrix_test(sep_base_test):
                 format(got_w, f"0{width}b"),
                 width,
             )
+
+    def _check_csrng_dbg_en(self, feat: int, tag: str) -> None:
+        """CHK-CSRNG-LC-DBG-EN: the CSRNG debug enable against Case 3 of the golden ``feat``."""
+        got = str(cocotb.top.csrng_lc_hw_debug_en_o.value)
+        want = lc_hw_debug_en_expected(feat)
+        fields = f"{tag} csrng_lc_hw_debug_en=0b{got} golden=0b{want} feat=0x{feat:016x}"
+        assert got == want, f"CHK-CSRNG-LC-DBG-EN FAIL: {fields}"
+        self.logger.info("CHK-CSRNG-LC-DBG-EN PASS: %s", fields)
 
     def _check_fuse_dft_disable(self, feat_ctrl: int, tag: str) -> None:
         """DFT-inserted fuse-path disables for this same FEAT_CTRL.
@@ -258,7 +274,7 @@ class sep_lcc_demote_feat_ctrl_matrix_test(sep_base_test):
         )
 
     async def _graded_cell(self, feat: int, tag: str) -> tuple[SepLccFeatCtrlCheckSeq, int]:
-        """FEAT_CTRL read, live filter probe, dbg_disable and fuse-path disables.
+        """FEAT_CTRL read, live filter probe, dbg_disable, CSRNG debug enable, fuse-path disables.
 
         Returns the FEAT_CTRL read and the response code of the live probe.
         """
@@ -280,6 +296,7 @@ class sep_lcc_demote_feat_ctrl_matrix_test(sep_base_test):
             f"(sep_debug={ctl.sep_debug})"
         )
         self._check_dbg_disable(ctl.feat_ctrl, tag)
+        self._check_csrng_dbg_en(feat, tag)
         self._check_fuse_dft_disable(ctl.feat_ctrl, tag)
         return ctl, probe.resp_code
 

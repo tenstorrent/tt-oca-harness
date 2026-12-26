@@ -4608,7 +4608,7 @@ Toggle smn_outbound_axi_req_o.aw.atop "logic smn_outbound_axi_req_o.aw.atop[5:0]
 
 CHECKSUM: "2604508984 4120722024"
 INSTANCE: sep_uvm_top.u_dut.u_sep
-ANNOTATION: "SEP-LCC-OTP-JTAG2AXI-TIED: hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:292-293 assign dbg_disable_o.smc_otp_jtag2axi and dbg_disable_o.sep_otp_jtag2axi the literal 1'b0. NOT waived: every other dbg_disable_o field, which the lifecycle state drives."
+ANNOTATION: "SEP-LCC-OTP-JTAG2AXI-TIED: hw/sys/sep/rtl/sep_lifecycle_ctrl.sv:295-296 assign dbg_disable_o.smc_otp_jtag2axi and dbg_disable_o.sep_otp_jtag2axi the literal 1'b0. NOT waived: every other dbg_disable_o field, which the lifecycle state drives."
 Toggle dbg_disable_o.sep_otp_jtag2axi "logic dbg_disable_o.sep_otp_jtag2axi"
 Toggle dbg_disable_o.smc_otp_jtag2axi "logic dbg_disable_o.smc_otp_jtag2axi"
 

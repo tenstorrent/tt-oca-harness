@@ -347,10 +347,12 @@ def selftest() -> None:
     assert got["stap_smc"] == 0
     assert got["dft_secure"] == 1
     assert got["stap_sep"] == 1
+    assert lc_hw_debug_en_expected(sip_chip) == LC_TX_OFF
     sip_chip_sep = sip_chip | (1 << SEP_DBG_BIT)
     got = dbg_disable_expected(sip_chip_sep)
     assert got["dft_secure"] == 0
     assert got["stap_sep"] == 0
+    assert lc_hw_debug_en_expected(sip_chip_sep) == LC_TX_ON
 
     # SECURE_TM is not a dbg_disable term. The same FEAT_CTRL must produce the
     # same ladder at both strap polarities, and dft_secure is Case 3, not the
@@ -452,6 +454,21 @@ def fuse_dft_disable_expected(feat_ctrl: int) -> dict[str, int]:
         "sep_fuse_dft_disable": 1 - (case3 & sep_fuse_dbg),
         "smc_fuse_dft_disable": 1 - (case2 & smc_fuse_dbg),
     }
+
+
+# lc_tx_t encodings (vendor/lowRISC/opentitan/upstream/hw/ip/lc_ctrl/rtl/lc_ctrl_pkg.sv),
+# as the bit string that ``str(port.value)`` gives, so an X or Z bit equals neither.
+LC_TX_ON = "0101"
+LC_TX_OFF = "1010"
+
+
+def lc_hw_debug_en_expected(feat_ctrl: int) -> str:
+    """Expected CSRNG ``lc_hw_debug_en_i`` for a FEAT_CTRL value.
+
+    The lifecycle chapter (Debug and Test Port Path Gating) gives the input the
+    Case 3 condition: ``On`` while the Case 3 paths are open, ``Off`` otherwise.
+    """
+    return LC_TX_ON if _dbg_cases(feat_ctrl)[2] else LC_TX_OFF
 
 
 def dbg_disable_expected(feat_ctrl: int) -> dict[str, int]:

@@ -748,7 +748,8 @@
 `SEP_TB_OUT(logic [1:0], aes_sec_params_o)
 // CSRNG gate inputs at the DRBG instance: the OTP enable of the software
 // application read (MuBi8) and the lifecycle hardware-debug enable (lc_tx_t).
-// Observation-only. User: sep_drbg_cmd_sequence_rand_test.
+// Observation-only. Users: sep_drbg_cmd_sequence_rand_test; the hardware-debug enable also
+// sep_lcc_demote_feat_ctrl_matrix_test and sep_sec_dis_override_test.
 `SEP_TB_OUT(logic [7:0], csrng_sw_app_read_en_o)
 `SEP_TB_OUT(logic [3:0], csrng_lc_hw_debug_en_o)
 // Count of SEP->SMC accesses that landed outside every register window the

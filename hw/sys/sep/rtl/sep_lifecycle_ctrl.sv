@@ -31,6 +31,9 @@ module sep_lifecycle_ctrl #(
   output sep_lifecycle_ctrl_pkg::dbg_disable_t         dbg_disable_o,  // Per-interface debug disables for the DTP, active-high (1 = disabled), registered
                                                                        // on clk_i and reset to disabled; the SEP and SMC OTP JTAG-to-AXI disables are
                                                                        // tied to 0.
+  output lc_ctrl_pkg::lc_tx_t lc_hw_debug_en_o,  // CSRNG hardware-debug enable: On while the Case 3
+                                                 // SEP debug paths are open, otherwise Off;
+                                                 // registered on clk_i and reset to Off.
   output logic sep_fuse_dft_disable_o,        // Disables the SEP fuse DFT access path, active-high,
                                               // registered on clk_i and reset to 1; no functional
                                               // consumer, provided for DFT insertion.
@@ -292,6 +295,13 @@ module sep_lifecycle_ctrl #(
     dbg_disable_o.smc_otp_jtag2axi = 1'b0;
     dbg_disable_o.sep_otp_jtag2axi = 1'b0;
   end
+
+  prim_lc_sender u_lc_hw_debug_en_sender (
+    .clk_i,
+    .rst_ni,
+    .lc_en_i(lc_ctrl_pkg::lc_tx_bool_to_lc_tx(!case_3_dis)),
+    .lc_en_o(lc_hw_debug_en_o)
+  );
 
   // The feature enables and the DFT-inserted fuse access disables leave SEP through ports
   // that adopter or DFT logic may sample on another clock, so they are registered for the

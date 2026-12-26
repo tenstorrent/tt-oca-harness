@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 #
-# DEMOTE output pairs of sep_lifecycle_ctrl (../../props/sep_lcc_demote_props.sv). Top
-# sep_lifecycle_ctrl at its default LC_STATE_WIDTH 4, the value sep_crypto gives it
-# (hw/sys/sep/rtl/sep_crypto.sv:752-754, sep_pkg::LcStateBitWidth). Every input is free: the
-# full AXI4 request, the shadow registers and security_disable_i. The top outputs are turned into
-# internal nets after flatten, so the model keeps only the cone of the bound properties. Only
-# assumption: rst_ni low in the first cycle (counted). After flatten every other assume is removed
-# and the count of the reset assume is checked.
+# DEMOTE output pairs and CSRNG debug enable of sep_lifecycle_ctrl
+# (../../props/sep_lcc_demote_props.sv). Top sep_lifecycle_ctrl at its default LC_STATE_WIDTH 4,
+# the value sep_crypto gives it (hw/sys/sep/rtl/sep_crypto.sv:755-757, sep_pkg::LcStateBitWidth).
+# Every input is free: the full AXI4 request, the shadow registers and security_disable_i. The top
+# outputs are turned into internal nets after flatten, so the model keeps only the cone of the bound
+# properties. Only assumption: rst_ni low in the first cycle (counted). After flatten every other
+# assume is removed and the count of the reset assume is checked.
 #
 # One task per label: the task removes every other assert after flatten and checks that its label
 # is there exactly once. A task named ast_* must PASS: the property holds unbounded. A task named
@@ -21,10 +21,14 @@ ast_lcc_demote_1_sticky
 ast_lcc_demote_2_sticky
 ast_lcc_demote_1_release_clear
 ast_lcc_demote_2_release_clear
+ast_lcc_csrng_dbg_en_case3
+ast_lcc_csrng_dbg_en_release
 tw_lcc_demote_1_set
 tw_lcc_demote_2_set
 tw_lcc_demote_1_clear_wr
 tw_lcc_demote_2_clear_wr
+tw_lcc_csrng_dbg_en_on
+tw_lcc_csrng_dbg_en_case2
 
 [options]
 mode prove
@@ -47,10 +51,14 @@ ast_lcc_demote_1_sticky: select -set keep @asserts n:*ast_lcc_demote_1_sticky* %
 ast_lcc_demote_2_sticky: select -set keep @asserts n:*ast_lcc_demote_2_sticky* %i
 ast_lcc_demote_1_release_clear: select -set keep @asserts n:*ast_lcc_demote_1_release_clear* %i
 ast_lcc_demote_2_release_clear: select -set keep @asserts n:*ast_lcc_demote_2_release_clear* %i
+ast_lcc_csrng_dbg_en_case3: select -set keep @asserts n:*ast_lcc_csrng_dbg_en_case3* %i
+ast_lcc_csrng_dbg_en_release: select -set keep @asserts n:*ast_lcc_csrng_dbg_en_release* %i
 tw_lcc_demote_1_set: select -set keep @asserts n:*tw_lcc_demote_1_set* %i
 tw_lcc_demote_2_set: select -set keep @asserts n:*tw_lcc_demote_2_set* %i
 tw_lcc_demote_1_clear_wr: select -set keep @asserts n:*tw_lcc_demote_1_clear_wr* %i
 tw_lcc_demote_2_clear_wr: select -set keep @asserts n:*tw_lcc_demote_2_clear_wr* %i
+tw_lcc_csrng_dbg_en_on: select -set keep @asserts n:*tw_lcc_csrng_dbg_en_on* %i
+tw_lcc_csrng_dbg_en_case2: select -set keep @asserts n:*tw_lcc_csrng_dbg_en_case2* %i
 select -assert-count 1 @keep
 chformal -assert -remove @asserts @keep %d
 prep -top sep_lifecycle_ctrl
