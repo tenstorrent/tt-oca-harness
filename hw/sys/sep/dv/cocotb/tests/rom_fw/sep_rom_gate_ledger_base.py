@@ -29,7 +29,8 @@ replaced after the [S17] self-hash, which covers the whole image) or the TCM bit
 (a DCCM word changed with an ECC-consistent mask), shows the fault took effect, and grades
 the halt: the 0xF004 ERROR status, no STARTING_BL1, no PMP write after the cold rule set, no
 retirement outside the Boot ROM, and the compare that raised it; or, for a trap backstop, the
-trap, the trap handler's report and its FAIL verdict.
+trap, the trap handler's report, its ERROR status SEP_MSG_GENERAL_EXCEPTION and its FAIL
+verdict.
 
 Flip targets, the check table and its pass constants come from the image the run loads
 (+sep_boot_rom_image) and the symbol list the ROM build writes beside it, decoded here; nothing
@@ -80,6 +81,7 @@ INSN_ILLEGAL = 0x0000_0000
 CAUSE_INSN_ACCESS = 1
 CAUSE_ILLEGAL = 2
 _WORD = 0xFFFF_FFFF
+VERDICT_FAIL = 0xDEAD_BEEF
 
 # STATUS_ENCODE(type, BL0 1, code) from errors.h; codes from status_values.h.
 STATUS_HALT_F004 = 0x0F01_F004
@@ -89,6 +91,9 @@ STATUS_PRESTART_DONE = 0x8001_0056
 STATUS_START_PAYLOAD_VALIDATION = 0x8001_0052
 STATUS_PAYLOAD_VALIDATED = 0x0101_0055
 SCRATCH_STATUS = sym("SEP_SCRATCH_WRAP_SCRATCH_COLD_SCRATCH_1__REG_ADDR")
+# ERROR (0x0F) SEP_MSG_GENERAL_EXCEPTION (0x0028, hw/sys/sep/doc/gen/status_values.adoc) of BL0
+# (SEP_STATUS_ID 1) through rom.adoc's STATUS_ENCODE: the status SEP-ROM-CPU-070 has a trap write.
+STATUS_TRAP_ERROR = 0x0F01_0028
 BOOT_GATE_EXPECT = 0xF
 GATES = ("manifest", "crypto", "hash", "fuselock")
 GATE_BIT = {g: 1 << i for i, g in enumerate(GATES)}
@@ -811,11 +816,21 @@ class sep_rom_gate_ledger_base(sep_rom_observe_base):
             late=[f"0x{r.pc:08x}:0x{decode_csr(r.insn).csr:03x}" for r in late],
         )
 
-    def grade_trap(self, obs: LedgerObserver, chk, *, cause: int, pc: int | None) -> Retire | None:
-        """A trap backstop: one trap with this cause at pc, the handler's report and FAIL.
+    def grade_trap(
+        self, obs: LedgerObserver, chk, *, cause: int, pc: int | None, last_of_run: bool = False
+    ) -> Retire | None:
+        """A trap: one trap with this cause at pc, the handler's report, ERROR status and FAIL.
 
         rom.adoc: "Both backstops halt through the trap handler under SEP-ROM-CPU-070, not with
-        `0xF004`." The handler prints TRAP H0, MC= (mcause) and PC= (mepc), then writes FAIL.
+        `0xF004`." SEP-ROM-CPU-070: "Any trap taken during ROM execution is fatal: the trap
+        vector shall ... report them through the debug console, encode an `ERROR` status into
+        `cold_scratch[1]` and the FAIL verdict (`0xDEADBEEF`) into `cold_scratch[0]`". The
+        handler prints TRAP H0, MC= (mcause) and PC= (mepc). CHK-TRAP-ERROR-STATUS: after the
+        trap and before the FAIL verdict, cold_scratch[1] changes to the ERROR status
+        SEP_MSG_GENERAL_EXCEPTION, written by a store that retired after the trap, and that
+        status is the last cold_scratch[1] word before the verdict or, with last_of_run, the last
+        word the run records; a run that stops at the verdict records none of the handler's later
+        writes.
         """
         trap = obs.traps[0] if obs.traps else None
         chk.ok(
@@ -839,6 +854,38 @@ class sep_rom_gate_ledger_base(sep_rom_observe_base):
             all(w in lines for w in want),
             want=want,
             handler_lines=lines[:6],
+        )
+        t_trap = trap.t_ps if trap is not None else None
+        t_fail = next(
+            (t for t, v in obs.verdict if t_trap is not None and t > t_trap and v == VERDICT_FAIL),
+            None,
+        )
+        t_status = next(
+            (
+                t
+                for t, w in obs.status
+                if t_trap is not None and t > t_trap and w == STATUS_TRAP_ERROR
+            ),
+            None,
+        )
+        store = obs.last_store(SCRATCH_STATUS, t_status) if t_status is not None else None
+        graded = [w for t, w in obs.status if last_of_run or (t_fail is not None and t < t_fail)]
+        last = graded[-1] if graded else None
+        chk.ok(
+            "TRAP-ERROR-STATUS",
+            t_status is not None
+            and t_fail is not None
+            and t_status < t_fail
+            and store is not None
+            and store.t_ps > t_trap
+            and last == STATUS_TRAP_ERROR,
+            want=f"0x{STATUS_TRAP_ERROR:08x}",
+            status_ps=t_status if t_status is not None else -1,
+            fail_verdict_ps=t_fail if t_fail is not None else -1,
+            store_pc=f"0x{store.pc:08x}" if store is not None else "none",
+            store_ps=store.t_ps if store is not None else -1,
+            last_status=f"0x{last:08x}" if last is not None else "none",
+            last_of="run" if last_of_run else "before verdict",
         )
         chk.ok(
             "TRAP-FAIL-VERDICT",

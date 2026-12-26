@@ -10,7 +10,8 @@ Checks: CHK-COMPARE-FAILED (the first per-check compare retired after only the f
 evaluation and fell through to the failure call), CHK-NO-PASS-PATH (no loop instruction other
 than the failure call retired after it: no counter update, accumulator update or next check
 call), the trap contract with an illegal-instruction trap (cause 2) at the instruction after
-the call, CHK-NO-STARTING-BL1, CHK-NO-BL1-PMP-WRITE and CHK-NO-BL1-FETCH.
+the call (CHK-TRAP, CHK-TRAP-HANDLER-REPORT, CHK-TRAP-ERROR-STATUS, CHK-TRAP-FAIL-VERDICT),
+CHK-NO-STARTING-BL1, CHK-NO-BL1-PMP-WRITE and CHK-NO-BL1-FETCH.
 """
 
 from __future__ import annotations

@@ -71,10 +71,22 @@
 extern const char g_rom_version[];
 extern const char g_rom_sha256_str[];
 
-// C trap handler called from vector.S trap_vector.
-// Prints CSR values as hex for debug visibility, then signals FAIL.
+// mscratch from the runtime-init check on; a CPU reset clears it. The trap handler reads it to
+// tell, without DCCM, whether .data and .bss exist, so no other ROM code may write mscratch.
+#define ROM_TRAP_RUNTIME_READY 0x52554E31u
+
+// Set when a trap starts its ring offer, so a trap inside the offer does not start another.
+static volatile uint32_t g_trap_ring_offered;
+
+// C trap handler called from vector.S trap_vector. It leaves the ERROR status
+// SEP_MSG_GENERAL_EXCEPTION on cold_scratch[1] and the FAIL verdict on cold_scratch[0], and parks.
 __attribute__((noreturn)) void trap_handler_c(uint32_t mcause, uint32_t mepc, uint32_t mtval,
                                               uint32_t mstatus) {
+    const uint32_t trap_status = STATUS_ENCODE(STATUS_TYPE_ERROR, SEP_MSG_GENERAL_EXCEPTION);
+
+    // First, so a fault in the report below cannot leave the status unwritten.
+    STATUS_OUT(trap_status);
+
     simputs("TRAP H0\n");
     simputshex32("MC=", mcause);
     simputshex32("PC=", mepc);
@@ -97,9 +109,20 @@ __attribute__((noreturn)) void trap_handler_c(uint32_t mcause, uint32_t mepc, ui
         simputshex32("MADDR=", get_bl0_state()->sep_sram_manifest_addr);
     }
 
-    // Verdict on cold_scratch[0], matching what trap_vector_early in vector.S
-    // already does -- a fault here and a fault there leave the same evidence.
+    // Verdict on cold_scratch[0], as trap_vector_early in vector.S writes it.
     rom_test_fail();
+
+    // The ring state is in .bss, so a trap before the runtime init offers nothing. The offer is an
+    // access outside the SEP that can fault again; a trap taken inside it does not offer twice.
+    uint32_t runtime_ready;
+    __asm__ volatile("csrr %0, mscratch" : "=r"(runtime_ready));
+    if (runtime_ready == ROM_TRAP_RUNTIME_READY && g_trap_ring_offered == 0u) {
+        g_trap_ring_offered = 1u;
+        status_ring_buffer_insert(trap_status);
+    }
+
+    // An invalid ring leaves STATUS_REPORTING_INVALID on cold_scratch[1]; ERROR is the last word.
+    STATUS_OUT(trap_status);
 
     for (;;) {
         __asm__ volatile("wfi");
@@ -572,6 +595,8 @@ void rom_main(void) {
 
     // ── [S04] runtime init check (g_data_init / g_bss_zero) ──
     rom_check_runtime_init_or_fail();
+    // From here a trap may offer its status to the status ring (trap_handler_c).
+    __asm__ volatile("csrw mscratch, %0" : : "r"(ROM_TRAP_RUNTIME_READY));
     report_status(STATUS_TYPE_DEBUG, SEP_MSG_RUNTIME_INIT_OK);
 
     // ── SVT slave memory sanity check (write-read-back via SMC scratch[7]) ──

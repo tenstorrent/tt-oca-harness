@@ -948,7 +948,8 @@ Observation probe groups:
   offset and bits 38:7 the read-mux data (an errored read returns all ones to
   software instead); 0 on every other clock. No CSR records what an earlier
   read returned. Monitor only: it drives nothing and adds no force. Owner:
-  `sep_rom_spi_init_fail_skip_test` (CTRL-HOLD, CTRL-RELEASE).
+  `sep_rom_spi_init_fail_skip_test` (CTRL-HOLD, CTRL-RELEASE). User:
+  `sep_rom_spi_init_fail_cleanup_test` (CHK-REINIT, CHK-SKIP-CLEAR).
 * `SEP_TEST_CTRL` read decode tap (`sep_test_ctrl_rd_probe_o`): the read
   strobe of `SEP_TEST_CTRL` in the CPU control register block
   (`u_sep_cpu_ctrl_reg.decoded_reg_strb.SEP_TEST_CTRL`). It is 1 while a read
@@ -1951,7 +1952,8 @@ Exceptions (a closed set):
   idle controller busy, so a failed bring-up has no frontdoor. Nothing is
   forced until the input first reads 1; `READY` reads its hardware value again
   from the next read after the input drops. Default 0. Readback:
-  `spi_host_reg_rd_probe_o`. Owner: `sep_rom_spi_init_fail_skip_test`.
+  `spi_host_reg_rd_probe_o`. Owner: `sep_rom_spi_init_fail_skip_test`. User:
+  `sep_rom_spi_init_fail_cleanup_test` (CHK-REINIT, CHK-SKIP-CLEAR).
 * *Mailbox WRITE_DATA unstrobed-lane inject* — while
   `mbox_lane_inject_arm_i` is 1, a W beat with WSTRB 0x0F or 0xF0 to the
   outbound `WRITE_DATA` of a mailbox selected in `mbox_lane_inject_mbx_i`
@@ -2074,26 +2076,29 @@ Exceptions (a closed set):
   flips the parity bit of each byte with an odd number of flipped data bits
   keeps the word parity-valid (`rom_parity_keeping_mask`). The ROM has no write
   path, so a changed stored bit has no frontdoor. Driver: `env/sep_rom_image.py`.
-  Owners: `sep_boot_rom_aperture_sweep_test` (parity-valid flips),
-  `sep_boot_rom_parity_test` (parity errors) and the gate-ledger fault leaves
-  `sep_rom_gate_skip_*_test`, `sep_rom_gate_ok_withheld_test`,
-  `sep_rom_gate_inv_withheld_test`, `sep_rom_gate_failover_reset_test`,
-  `sep_rom_gate_hash_bypass_test`, `sep_rom_selfcheck_locks_unset_test`,
-  `sep_rom_selfcheck_iter_skip_test`, `sep_rom_selfcheck_early_exit_test`,
-  `sep_rom_selfcheck_first_eval_test`, `sep_rom_selfcheck_locus_first_eval_test`,
-  `sep_rom_selfcheck_call_skip_test`, `sep_rom_selfcheck_fail_call_skip_test`,
+  Owners, with parity-valid flips unless stated:
+  `sep_boot_rom_aperture_sweep_test`; `sep_boot_rom_parity_test` (parity
+  errors); the gate-ledger fault leaves `sep_rom_gate_skip_*_test`,
+  `sep_rom_gate_ok_withheld_test`, `sep_rom_gate_inv_withheld_test`,
+  `sep_rom_gate_failover_reset_test`, `sep_rom_gate_hash_bypass_test`,
+  `sep_rom_selfcheck_locks_unset_test`, `sep_rom_selfcheck_iter_skip_test`,
+  `sep_rom_selfcheck_early_exit_test`, `sep_rom_selfcheck_first_eval_test`,
+  `sep_rom_selfcheck_locus_first_eval_test`, `sep_rom_selfcheck_call_skip_test`,
+  `sep_rom_selfcheck_fail_call_skip_test`,
   `sep_rom_selfcheck_ledger_forced_test`, `sep_rom_selfcheck_token_jump_test`,
-  `sep_rom_selfcheck_ret_skip_test` and `sep_rom_selfcheck_compare_forced_test`,
+  `sep_rom_selfcheck_ret_skip_test` and `sep_rom_selfcheck_compare_forced_test`;
   the BL1 entry-record fault leaves `sep_rom_bl1_entry_located_fault_test`,
   `sep_rom_bl1_entry_second_eval_test`, `sep_rom_bl1_entry_skew_or_test`,
-  `sep_rom_bl1_release_region_fault_test` and, on a ROM without the entry record,
-  `sep_rom_bl1_entry_jump_fault_test`, and the stack-top fault leaf
-  `sep_rom_stack_top_mismatch_test`
-  and the SPI bring-up failure leaf `sep_rom_spi_init_fail_skip_test` (parity-valid flips),
-  and the fatal-code leaves `sep_rom_runtime_init_data_fail_test`,
+  `sep_rom_bl1_release_region_fault_test` and, on a ROM without the entry
+  record, `sep_rom_bl1_entry_jump_fault_test`; the stack-top fault leaf
+  `sep_rom_stack_top_mismatch_test`; the SPI bring-up failure leaves
+  `sep_rom_spi_init_fail_skip_test` and `sep_rom_spi_init_fail_cleanup_test`;
+  the fatal-code leaves `sep_rom_runtime_init_data_fail_test`,
   `sep_rom_sha_kat_mismatch_test`, `sep_rom_sha_kat_timeout_test`,
   `sep_rom_self_hash_mismatch_test`, `sep_rom_boot_state_enroll_fail_test` and
-  `sep_rom_fuse_lock_confirm_fail_test` (parity-valid flips).
+  `sep_rom_fuse_lock_confirm_fail_test`; and the trap-fatal leaves
+  `sep_rom_pmp_fetch_sram_edge_test`, `sep_rom_pmp_fetch_iccm_test`,
+  `sep_rom_pmp_unmatched_load_test` and `sep_rom_trap_c_fatal_test`.
 * *Runtime warm-handler deposit* — a rising edge of
   `runtime_cold_scratch7_we_i` writes `runtime_cold_scratch7_wdata_i` into
   the COLD Scratch 7 field storage, with the per-simulator mechanics of the

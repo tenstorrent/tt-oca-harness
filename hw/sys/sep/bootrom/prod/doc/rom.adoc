@@ -1570,8 +1570,8 @@ Bring-up belongs to the controller's driver. The open ROM links only the weak st
 `src/sep_spi.c`, whose `spi_init()` reports that no controller is fitted; a build that fits one
 supplies a driver that overrides them and applies the slot's configuration TLV. The
 `rotate_update` strap reaches the driver through `spi_set_rotate()` before `spi_init()`. After a
-failed slot, backup-slot fallback re-runs bring-up against the backup TLV through `spi_reinit()`
-(`boot_flash_reinit()`).
+failed or skipped slot, backup-slot fallback re-runs bring-up against the backup TLV through
+`spi_reinit()` (`boot_flash_reinit()`).
 
 [[fig:spi_transfer]]
 .Manifest transfer through the transport shim
@@ -3106,10 +3106,10 @@ clean state: the staged SRAM region is zeroed (no partially validated bytes surv
 next attempt) and the flash transport is re-initialized against the backup bank (XIP:
 backup configuration TLV; OpenTitan: controller re-bring-up).
 
-The zeroing is one secure DMA zero fill over all of SEP SRAM, followed by a read-back of its
-first, middle and last words. If it fails the ROM prints `SRAM_RETRY_CLR_FAIL` and stages no
-further slot: the search ends with `OCA_BOOT_ERR_DMA` through the same failure path as
-exhausting every slot, which reports `MANIFEST_LOAD_FAILED`, and the boot halts.
+The zeroing is one secure DMA zero fill over all of SEP SRAM, followed by a read-back of its first, middle and
+last words. If it fails the ROM prints `SRAM_RETRY_CLR_FAIL` and stages no further slot: the search ends with
+`OCA_BOOT_ERR_DMA` through the same failure path as exhausting every slot, which reports `MANIFEST_LOAD_FAILED`,
+and the boot halts. A failed re-initialization ends the search the same way, with `ROM_ERR_SPI_INIT_FAILED`.
 
 The one-shot, state-mutating stages (demotion, fuse locks, measurement, hand-off) sit
 strictly *after* the retry loop (ordering invariant 3, <<sec:overview>>): a slot failure can
@@ -3261,13 +3261,13 @@ endif::backend-html5[]
 
 === Fatal ROM Error Codes
 
-Fatal errors reported through `rom_err_fail()` are recorded in `bl0_state.error_code`. The
-ROM core's own codes, listed in `include/errors.h`, keep the upper half zero, so
-`rom_err_fail()` also posts them to `cold_scratch[1]` as an ERROR status; the nibble at
-`[15:12]` names the area. A subsystem's codes carry its tag in the upper half instead --
-`0x0002xxxx` for the DMA driver, `0x0003xxxx` for the manifest module
-(<<tbl:oca_boot_err>>) -- and reach only `bl0_state.error_code`, since every such path has
-already reported its own status.
+Fatal errors reported through `rom_err_fail()` are recorded in `bl0_state.error_code`. The ROM core's
+own codes, listed in `include/errors.h`, keep the upper half zero, so `rom_err_fail()` also posts
+them to `cold_scratch[1]` as an ERROR status; the nibble at `[15:12]` names the area. A subsystem's
+codes carry its tag in the upper half instead -- `0x0002xxxx` for the DMA driver, `0x0003xxxx` for
+the manifest module (<<tbl:oca_boot_err>>) -- and reach only `bl0_state.error_code`, since every such
+path has already reported its own status. The manifest module also returns the core code
+`ROM_ERR_SPI_INIT_FAILED` (failed re-bring-up before the next slot).
 
 [[tbl:rom_err]]
 .`ROM_ERR_*` fatal codes
@@ -3283,8 +3283,8 @@ already reported its own status.
 |`ROM_ERR_SMC_COORD_NOT_READY` |`0xC001` |SMC coordination unavailable.
 |`ROM_ERR_DFT_GATE_BLOCKED` |`0xD001` |Memory-repair or MBIST check failed; always terminal
 (<<sec:smc_sync>>).
-|`ROM_ERR_SPI_INIT_FAILED` |`0xE001` |SPI bring-up failed (informational; non-fatal by
-itself, SEP-ROM-STRAP-020).
+|`ROM_ERR_SPI_INIT_FAILED` |`0xE001` |SPI bring-up failed: informational on the first
+bring-up (SEP-ROM-STRAP-020), fatal on the re-bring-up before the next slot (`spi-manifest.adoc`).
 |`ROM_ERR_STACK_OVERFLOW` |`0xF001` |Stack canary corrupted (<<sec:handoff>>).
 |`ROM_ERR_CRYPTO_SELFTEST_FAILED` |`0xF002` |SHA-256 known-answer test failed
 (<<sec:cpu_init>>).
@@ -3359,7 +3359,7 @@ denotes a following 16-bit payload word.
 [frame=ends]
 |===
 |*Stage* |*Progress codes (scratch and/or ring)* |*Failure codes*
-|vector.S entry |`BOOTROM_START` (DEBUG, scratch-only) |trap → `cold_scratch[0]` FAIL
+|vector.S entry |`BOOTROM_START` (DEBUG, scratch-only) |trap → `GENERAL_EXCEPTION` (ERROR) on `cold_scratch[1]`, then `cold_scratch[0]` FAIL, then `wfi`; between FAIL and `wfi`, `trap_handler_c` (behind `trap_vector`, installed once the stack is valid) offers it once to the ring when the trap follows the C runtime init and, in either case, writes it to `cold_scratch[1]` again
 |PMP programmed |`BOOTROM_PRESTART_DONE` (DEBUG) |—
 |runtime init |`RUNTIME_INIT_OK` (DEBUG, from stub; re-reported in [S04]) |`ROM_ERR_RUNTIME_INIT_FAILED`
 |[S04] main entry |`BOOTROM_START_MAIN` (DEBUG) |—
@@ -3395,7 +3395,7 @@ terminal
 (recovery/secondary); `CHECK_MANIFEST_HASH`; `CHECK_USAGE_CONSTRAINTS`; `MANIFEST_VALIDATED`
 |`INVALID_MANIFEST_HASH`, `PAYLOAD_OVERLAPS_MANIFEST`; a failed storage read (WARN):
 `IMAGE_OOB` (refused offset), `SPI_OT_*` (flash transport) or a DMA status;
-`MANIFEST_LOAD_FAILED` (all slots exhausted) + `OCA_FAIL_*` or `OCA_BOOT_ERR_*` code
+`MANIFEST_LOAD_FAILED` (all slots exhausted) + `OCA_FAIL_*` or `OCA_BOOT_ERR_*` code; a failed re-bring-up before the next slot: `MANIFEST_LOAD_FAILED` + `ROM_ERR_SPI_INIT_FAILED`
 |[S24] crypto |`VALIDATE_CHECK`; `READ_BL1_SECURITY_VERSION` |`OCA_FAIL_*`
 (rollback / revoked / key unauthorized / signature / decrypt)
 |payload hashes |— |`OCA_FAIL_PAYLOAD_HASH`
