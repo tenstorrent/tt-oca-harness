@@ -136,6 +136,12 @@ Checkers:
                    the 52 CHK-KPV-CYCLE slots reads 0 after that cold reset,
                    which follows CTRL 0xB on each of them ("The lock/seal bits
                    clear on warm or cold reset", ``architecture.adoc:442``).
+                   ``phase=drawn_retired``: after the drawn walk of
+                   CHK-KPV-CYCLE, CTRL of each drawn slot reads 0xB, and 0 after
+                   a warm reset (CTRL fields ``resetsignal = WARM_RST_N``,
+                   ``reset = 1'b0``, ``km_kpv.rdl:81-141``). Negative control
+                   ``+sep_neg_kpv_warm=skip`` (scratch testlist only): no reset
+                   between the two reads, so the check fails.
   CTRL-KPV-ERASE-WARM-REACH  at the fall of the KM warm reset
                    (``km_gated_rst_n_probe_o``) of the erase-warm leg, the
                    KM-KPV CTRL tap shows at least one of the leg's 8 slots with
@@ -263,6 +269,7 @@ _KM_BIT = 1 << SW_RESET_N_BIT["km"]
 _ERASE_WARM_N = 8
 _ERASE_WARM_RISE_BOUND = 200_000
 _ERASE_WARM_SALT = 0x4552_5357 << 32
+_NEG_WARM = "sep_neg_kpv_warm"
 
 # Sub-word KPV_SCRAMBLER_CTRL stores (byte offset, size, data). Before the
 # lock: lanes 1 to 3, whose bits are RSVD (31:2, sw = r), with data whose bits
@@ -769,6 +776,7 @@ class sep_km_kpv_rand_test(sep_base_test):
         await self._step_level_and_edge()
         await self._step_cipher()
         await self._step_cycle_drawn()
+        await self._step_warm_retired()
         await self._step_end()
         self.chk.finish()
 
@@ -1476,9 +1484,8 @@ class sep_km_kpv_rand_test(sep_base_test):
             erase=0,
         )
 
-    # Step 12.
-    async def _step_warm(self) -> None:
-        p = self.plan
+    async def _warm_reset(self) -> None:
+        """PARK reset of the KM (SW_RESET_N bit 0), then the start marker."""
         await self.poke.prepare_reset()
         # The inbound FIFO keeps its words across a warm reset and the POKE boot
         # does not flush it, so a leftover word would read as a list header.
@@ -1486,6 +1493,11 @@ class sep_km_kpv_rand_test(sep_base_test):
         await self.swrst.park("km")
         await self.swrst.release("km")
         await self.poke.wait_boot()
+
+    # Step 12.
+    async def _step_warm(self) -> None:
+        p = self.plan
+        await self._warm_reset()
         groups = [[kp.rd(m.ctrl_addr(s))] for s in p.drawn]
         groups.append([kp.rd(m.SCR_CTRL)])
         groups += [[kp.rd(m.word_addr(s, w))] for (s, w) in p.scr_cells]
@@ -1526,9 +1538,33 @@ class sep_km_kpv_rand_test(sep_base_test):
 
     # Step 19b. The drawn slots walk the same CTRL life cycle. The wipe of step 15
     # cleared every CTRL and no later step writes one, so each drawn slot starts
-    # free; no step after this one reads the vault.
+    # free.
     async def _step_cycle_drawn(self) -> None:
         await self._ctrl_cycle(self.plan.drawn, "cycle_change_drawn", phase="drawn")
+
+    # Step 19c. A warm reset frees the 12 retired drawn slots.
+    async def _step_warm_retired(self) -> None:
+        neg = str(cocotb.plusargs.get(_NEG_WARM, ""))
+        if neg not in ("", "skip"):
+            raise ValueError(f"+{_NEG_WARM}={neg}: want skip")
+        reads = [kp.rd(m.ctrl_addr(s)) for s in self.plan.drawn]
+        before = [self._ctrl(r.value) for r in await self._run(reads)]
+        if neg:
+            self.chk.info("NEG-CONTROL", plusarg=_NEG_WARM, name=neg)
+        else:
+            await self._warm_reset()
+        res = await self._run(reads)
+        ctrl = [self._ctrl(r.value) for r in res]
+        retired_before = sum(1 for c in before if c == m.RETIRED)
+        self.chk.ok(
+            "KPV-RESET",
+            retired_before == len(reads) and all(r.known and r.value == 0 for r in res),
+            kind="warm",
+            phase="drawn_retired",
+            slots=len(reads),
+            retired_before=retired_before,
+            ctrl=_h(max(ctrl)),
+        )
 
     async def _ctrl_cycle(self, slots: list[int], control: str, phase: str = "") -> list[int]:
         """Walk each free slot of ``slots`` through the CTRL life cycle to retired,

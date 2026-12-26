@@ -48,9 +48,9 @@ request (AXI ID 1 or above, address in the LSU slot); any other stall clock on
 that bus, such as one of the DMA CSR accesses on ID 0, is logged apart as
 ``stall_other_cycles``.
 
-Printed as measured and never compared: the limit counts, the completion
-latency, the response during a hold, the delay range, and the acceptance
-point of a request the filters answer themselves.
+Printed as measured and never compared: the limit counts, the delay range, and
+the acceptance point of a request the filters answer themselves. The completion
+latency has no upper bound; CHK-DELAYS grades only its lower bound.
 
 Controls (printed as ``CTRL-<NAME> seen: <fields>``; an absent control prints
 ``CTRL-MISSING <NAME>`` and fails the leaf, because the checks after it would
@@ -60,6 +60,23 @@ requests is not wrong, but this leaf cannot hold a request at its stop.
   CTRL-OUT-STOP     for writes and for reads, the LSU master stalls (AW or AR
                     stall cycles > 0) with fewer than its 40 issued requests
                     accepted. The accepted count is logged (INFO-LIMIT).
+  CTRL-READY-STOP   with AW, W and AR READY held low at the outbound port, the
+                    leaf issues four LSU writes, then four LSU reads: at
+                    least one of the four is accepted at the LSU master, and
+                    the port shows VALID on each stalled channel and takes no
+                    AW, W or AR beat, so an accepted request waits in the
+                    outbound path. The accepted count is logged. The drain
+                    of all four is graded by CHK-OUT-DRAIN.
+                    ``+sep_neg_out_ready_stop`` (scratch runs only) leaves
+                    READY high, and this control must then be absent.
+  CTRL-OUT-HOLD     in each of the two LSU-and-DMA write sessions, at the end
+                    of the hold window and before the release, the port has
+                    accepted at least one LSU write and at least one DMA
+                    write and has returned no B beat, so a write of each
+                    waits for its response.
+                    ``+sep_neg_out_hold`` (scratch runs only) releases one B
+                    beat before the count, and this control must then be
+                    absent.
   CTRL-XBAR-HELD-STOP
                     the one extra LSU write of a held session at that count
                     stalls and is not accepted before a release; in the DMA
@@ -71,12 +88,19 @@ requests is not wrong, but this leaf cannot hold a request at its stop.
                     writes-and-reads hold; in each of these sessions the DMA
                     port count of the session's DMA channel (AW for writes,
                     AR for reads) is above 0 at the stop; in the
-                    three-initiator hold, the same DMA condition. The port totals are logged
-                    (INFO-CHAIN-LIMIT).
+                    writes-and-reads hold, both AW and AR are at the stop; in
+                    the three-initiator hold, the same DMA condition. The
+                    port totals are logged (INFO-CHAIN-LIMIT).
+                    ``+sep_neg_out_both=wr`` or ``=rd`` (scratch runs only)
+                    issues one LSU write or one LSU read in the
+                    writes-and-reads hold, so that channel is not at the
+                    stop, and this control must then be absent.
 
 Checkers (printed as ``CHK-<NAME>: <fields>`` after the exact comparison and
 ``CHK-<NAME> PASS`` once every comparison of that checker is done):
   CHK-DELAYS        zero-delay baseline, one-channel and all-channel delays;
+                    in each one-channel leg the LSU and DMA latency exceeds
+                    the baseline by at least the drawn delay;
                     in the all-channel leg every AW, W and AR READY stall the
                     leaf draws meets a request at the port (PR-OUT VALID
                     without READY on at least one clock per channel).
@@ -87,9 +111,11 @@ Checkers (printed as ``CHK-<NAME>: <fields>`` after the exact comparison and
                     seen, a clock that ends with a request pending raises the
                     hold for the next clock.
   CHK-HOLD-DRAIN    requests accepted in a hold, no response in it, drain.
-  CHK-OUT-DRAIN     every limit session at the stop of CTRL-OUT-STOP drains:
-                    each issued request completes after the release and
-                    nothing deadlocks.
+  CHK-OUT-DRAIN     every session at the stop of CTRL-OUT-STOP or
+                    CTRL-READY-STOP, and the two LSU-and-DMA write sessions
+                    (without and with the SMN inbound master) at
+                    CTRL-OUT-HOLD, drain: each issued request completes after
+                    the release and nothing deadlocks.
   CHK-XBAR-HELD     the request held at CTRL-XBAR-HELD-STOP completes; the
                     LSU's held request and the DMA's next write are each
                     admitted within the bounded one-beat releases.
@@ -193,6 +219,11 @@ TEST = "sep_outbound_stall_saturation_test"
 DEPTH_PLUSARG = "sep_outbound_depth"
 WINDOW = 256
 LSU_ISSUE = 40
+# Requests issued in each READY-stall session (a stimulus choice; no count is compared).
+READY_ISSUE = 4
+NEG_READY_STOP = "sep_neg_out_ready_stop"
+NEG_BOTH = "sep_neg_out_both"
+NEG_HOLD = "sep_neg_out_hold"
 DMA_WORDS = 16
 ONE_RELEASE_WAIT = 48
 MAX_ID = 7
@@ -754,10 +785,48 @@ class sep_outbound_stall_saturation_test(OutboundLeaf, sep_base_test):
             self.drain_acc.append(await self._drain(s, chk))
         self.mst_n = res["wr"]
         self.mst_n_rd = res["rd"]
+        await self._ready_stop(chk)
         self._fence("MST_LIMIT")
+
+    async def _ready_stop(self, chk: str) -> None:
+        """LSU requests wait behind an outbound port that holds READY low."""
+        neg = NEG_READY_STOP in cocotb.plusargs
+        if neg:
+            self.logger.info(
+                "INFO-NEG-CONTROL: +%s leaves READY high; CTRL-READY-STOP must be absent",
+                NEG_READY_STOP,
+            )
+        for op, chans, kw in (
+            ("wr", ("aw", "w"), {"lsu_w": READY_ISSUE}),
+            ("rd", ("ar",), {"lsu_r": READY_ISSUE}),
+        ):
+            self.ctl.stall(0 if neg else sum(CH_MASK.values()))
+            pstall = PortStall().start()
+            s = await self._open(f"ready_{op}", **kw)
+            snap = await self._window(s, chk)
+            pstall.stop()
+            for entry in pstall.xz:
+                self._fail(chk, entry)
+            stall = pstall.snap()
+            acc, port = snap["mst"]["lsu"][chans[0]], snap["port"]["lsu"][chans[0]]
+            port_w = sum(1 for b in self.out.beats[s.meter.out0 :] if b.ch == "w")
+            self._ctrl(
+                "READY-STOP",
+                acc > 0 and port == 0 and port_w == 0 and all(stall[ch] > 0 for ch in chans),
+                f"session={s.name} lsu_accepted={acc} issued={READY_ISSUE} port_accepted={port} "
+                f"port_w={port_w} " + " ".join(f"port_stall_{ch}={stall[ch]}" for ch in chans),
+            )
+            self.ctl.stall(0)
+            self.drain_acc.append(await self._drain(s, chk))
 
     async def _s7_slv(self) -> None:
         chk = "CHK-OUT-DRAIN"
+        neg = NEG_HOLD in cocotb.plusargs
+        if neg:
+            self.logger.info(
+                "INFO-NEG-CONTROL: +%s releases one B beat in the hold; CTRL-OUT-HOLD must be absent",
+                NEG_HOLD,
+            )
         slv_lsu = max(1, self.mst_n // 2)
         for name, kw in (
             ("slv_from_2", {"lsu_w": slv_lsu, "dma": ("wr", DMA_WORDS)}),
@@ -765,6 +834,9 @@ class sep_outbound_stall_saturation_test(OutboundLeaf, sep_base_test):
         ):
             s = await self._open(name, **kw)
             snap = await self._window(s, chk)
+            if neg:
+                await self.ctl.release_one(self.rsp)
+                snap = s.meter.read()
             acc = snap["port_aw"]
             sys_n = snap["mst"]["sysif"]["aw"]
             self.logger.info(
@@ -783,6 +855,13 @@ class sep_outbound_stall_saturation_test(OutboundLeaf, sep_base_test):
                 acc,
                 slv_lsu + DMA_WORDS,
                 {i: snap["port"][i]["aw"] for i in INITS},
+            )
+            port = snap["port"]
+            self._ctrl(
+                "OUT-HOLD",
+                port["lsu"]["aw"] > 0 and port["dma"]["aw"] > 0 and snap["port_b"] == 0,
+                f"session={name} lsu_port_aw={port['lsu']['aw']} dma_port_aw={port['dma']['aw']} "
+                f"port_b={snap['port_b']}",
             )
             self.drain_acc.append(await self._drain(s, chk))
         done = sum(d[0] for d in self.drain_acc)
@@ -834,8 +913,7 @@ class sep_outbound_stall_saturation_test(OutboundLeaf, sep_base_test):
         CHK-CHAIN-DRAIN in the three-initiator session; the SMN inbound row and
         the chain stop summary are logged.
         """
-        chk = "CHK-XBAR-HELD"
-        rel_chk = chk if graded else "CHK-CHAIN-DRAIN"
+        chk = "CHK-XBAR-HELD" if graded else "CHK-CHAIN-DRAIN"
         kw = {"lsu_w": lsu_w, "sys_w": sys_w}
         if dma_words:
             kw["dma"] = ("wr", dma_words)
@@ -875,7 +953,7 @@ class sep_outbound_stall_saturation_test(OutboundLeaf, sep_base_test):
             rel = await self._release_until(
                 s,
                 lambda: s.meter.read()["mst"]["lsu"]["aw"] > before["mst"]["lsu"]["aw"],
-                rel_chk,
+                chk,
                 f"session={name} init=lsu held request",
             )
             rows.append(("lsu", stall, rel, extra))
@@ -892,7 +970,7 @@ class sep_outbound_stall_saturation_test(OutboundLeaf, sep_base_test):
             rel = await self._release_until(
                 s,
                 lambda: s.meter.read()["port"]["dma"]["aw"] > base_aw,
-                rel_chk,
+                chk,
                 f"session={name} init=dma next write",
             )
             rows.append(("dma", "n/a:stall_src_not_observable_at_a_pin", rel, None))
@@ -927,7 +1005,7 @@ class sep_outbound_stall_saturation_test(OutboundLeaf, sep_base_test):
                 f"session={name} drained={done}/{total}{note}"
             )
             if init != "sysif":
-                self._line(chk if graded else rel_chk, line)
+                self._line(chk, line)
             elif graded:
                 self._blocked_row(chk, "no_outbound_path", line)
             else:
@@ -1003,34 +1081,43 @@ class sep_outbound_stall_saturation_test(OutboundLeaf, sep_base_test):
 
     async def _s10_both(self) -> None:
         chk = "CHK-CHAIN-DRAIN"
+        neg = cocotb.plusargs.get(NEG_BOTH, "off")
+        if neg not in ("off", "wr", "rd"):
+            raise AssertionError(f"+{NEG_BOTH}={neg}: want wr or rd")
+        if neg != "off":
+            self.logger.info(
+                "INFO-NEG-CONTROL: +%s=%s issues one LSU %s; CTRL-CHAIN-STOP must be absent",
+                NEG_BOTH,
+                neg,
+                neg,
+            )
+        issued = {ch: 1 if neg == op else LSU_ISSUE for ch, op in (("aw", "wr"), ("ar", "rd"))}
         s = await self._open(
             "both",
-            lsu_w=LSU_ISSUE,
-            lsu_r=LSU_ISSUE,
+            lsu_w=issued["aw"],
+            lsu_r=issued["ar"],
             sys_w=LSU_ISSUE,
             sys_r=LSU_ISSUE,
             dma=("wr", DMA_WORDS),
         )
         snap = await self._window(s, chk)
         m = snap["mst"]["lsu"]
-        # A channel is at the stop only while it stalls with requests still unaccepted.
-        xbar = int(
-            (m["aw_stall"] > 0 and m["aw"] < LSU_ISSUE)
-            or (m["ar_stall"] > 0 and m["ar"] < LSU_ISSUE)
-        )
+        # Each channel is at the stop only while it stalls with requests still unaccepted.
+        both = all(m[f"{ch}_stall"] > 0 and m[ch] < n for ch, n in issued.items())
+        stalls = f"lsu_stall_write={m['aw_stall']} lsu_stall_read={m['ar_stall']}"
         other = m["aw_stall_other"] + m["ar_stall_other"]
         dma_aw = snap["port"]["dma"]["aw"]
         self._ctrl(
             "CHAIN-STOP",
-            bool(xbar) and dma_aw > 0,
+            both and dma_aw > 0,
             f"session=both lsu_accepted_write={m['aw']} lsu_accepted_read={m['ar']} "
-            f"issued={LSU_ISSUE} lsu_stall_cycles={m['aw_stall'] + m['ar_stall']} "
+            f"issued_write={issued['aw']} issued_read={issued['ar']} {stalls} "
             f"stall_other_cycles={other} dma_port_aw={dma_aw}",
         )
         done, total, to_last = await self._drain(s, chk)
         self._info_row(
             "BOTH-LIMITS",
-            f"xbar_reached={xbar} lsu_stall_cycles={m['aw_stall'] + m['ar_stall']} "
+            f"xbar_reached={int(both)} {stalls} "
             f"stall_other_cycles={other} chain_reached=not_separable_from_xbar "
             f"port_aw={snap['port_aw']} "
             f"port_ar={snap['port_ar']} responder_wr_limit={self.c.depth} "

@@ -995,6 +995,15 @@ ANNOTATION: "SEP-MEMIF-EXOKAY0: hw/ip/memory_interface/rtl/memory_interface.sv:2
 Toggle mem_axi_resp_o.r.resp [0] "logic mem_axi_resp_o.r.resp[1:0]"
 Toggle mem_axi_resp_o.b.resp [0] "logic mem_axi_resp_o.b.resp[1:0]"
 
+CHECKSUM: "3003968357 4120722024"
+INSTANCE: sep_uvm_top.u_dut.u_sep
+ANNOTATION: "SEP-MEMIF-EXOKAY0: rom_axi_resp is the response of u_boot_rom_memory_interface (hw/sys/sep/rtl/sep.sv:881), whose r.resp is 2'b10 or 2'b00 (chain in the entry of that instance). u_boot_rom_axi_mux copies the R channel to its ports with SpillR 0 (hw/sys/sep/rtl/sep.sv:828-858; vendor/pulp-platform/axi/upstream/src/axi_mux.sv:452-474), and hw/sys/sep/rtl/sep.sv:824,826 connect the ports to ifu_rom_axi_resp and lsu_rom_axi_resp. NOT waived: r.resp[1], which a parity error sets."
+Toggle ifu_rom_axi_resp.r.resp [0] "logic ifu_rom_axi_resp.r.resp[1:0]"
+Toggle lsu_rom_axi_resp.r.resp [0] "logic lsu_rom_axi_resp.r.resp[1:0]"
+Toggle rom_axi_resp.r.resp [0] "logic rom_axi_resp.r.resp[1:0]"
+Toggle rom_mux_resp[0].r.resp [0] "logic rom_mux_resp[0].r.resp[1:0]"
+Toggle rom_mux_resp[1].r.resp [0] "logic rom_mux_resp[1].r.resp[1:0]"
+
 CHECKSUM: "380814764 3826865726"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sram_memory_interface
 ANNOTATION: "SEP-MEMIF-EXOKAY0: hw/ip/memory_interface/rtl/memory_interface.sv:258 ties mem_exokay_i to 1'b0, which enters the response FIFO (axi_to_detailed_mem.sv:433,966-980; cc_fifo.sv:72,76-78,108-110,126 reset '0) so exokay[0] is 0; with one bank (memory_interface.sv:230) meta_buf_size_enable[0] is 1 (axi_to_detailed_mem.sv:510-511), so resp_r_exokay = 0 (:516) and r.resp is 2'b10 or 2'b00 (:564); a write answers EXOKAY only when a bank was strobed in its burst (:529,553-555) and that bank answered exokay (:514,526), so resp_b_exokay = 0 on every strobed beat and b.resp is 2'b10 or 2'b00 too; the SRAM burst error slave answers RESP_SLVERR 2'b10 (sep.sv:775; axi_err_slv.sv:146,198); u_sram_burst_demux forwards these or '0 (axi_demux_simple.sv:472-474). Stays graded: r.resp[1] and b.resp[1] (ECC uncorrectable, parity error, burst error)."
@@ -1024,12 +1033,22 @@ INSTANCE: sep_uvm_top.u_dut.u_sep
 ANNOTATION: "SEP-SRAM-WMASK-ECC: u_sram_memory_interface has ENABLE_ECC=1 (hw/sys/sep/rtl/sep.sv:792), so memory_interface.sv:495-496 sets macro_wmask = '1 and :516 wmask = internal_write ? '1 : macro_wmask has the same literal on both inputs; sep.sv:811 drives the port. Stays graded: wdata, addr, we, req. NOT waived: any ROM interface field."
 Toggle sep_sram_req_o.wmask [71:0] "logic sep_sram_req_o.wmask[71:0]"
 
+CHECKSUM: "3846615635 2744074288"
+INSTANCE: sep_uvm_top.u_dut
+ANNOTATION: "SEP-SRAM-WMASK-ECC: sep_sram_req is sep_sram_req_o of u_sep (hw/top/sep_wrapper.sv:263). u_sram_memory_interface has ENABLE_ECC=1 (hw/sys/sep/rtl/sep.sv:792), so hw/ip/memory_interface/rtl/memory_interface.sv:495-496 and :516 drive wmask with '1 in both arms. NOT waived: wdata, addr, we and req."
+Toggle sep_sram_req.wmask "logic sep_sram_req.wmask[71:0]"
+
 
 // ---- SEP-EFUSE-CMD-LITERALS: eFuse shim command read_word_count literals ----
 CHECKSUM: "2604508984 4120722024"
 INSTANCE: sep_uvm_top.u_dut.u_sep
 ANNOTATION: "SEP-EFUSE-CMD-LITERALS: the only drivers of read_word_count are literals: 0 defaults (hw/ip/efuse/rtl/efuse_read_interface.sv:67, efuse_program_interface.sv:73, efuse_shadow_regs.sv:164, efuse_interface_controller.sv:213), efuse_word_counter_t'(1) (efuse_read_interface.sv:143) and efuse_word_counter_t'(SENSE_WORDS) = 256 (efuse_shadow_regs.sv:554-555; efuse_interface_controller.sv:225-226,705,800; hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:318-319,330); the program interface never assigns it (:146-148); the controller mux (:896-907) selects one of them; sep_efuse_wrapper.sv:491 -> sep_crypto.sv:743 -> sep.sv:944 connect it. Bits [7:1] are 0 in every value. Stays graded: read_word_count[0] and [8], the address, the command bit and the valid strobe."
 Toggle efuse_shim_command_req_o.read_word_count [7:1] "logic efuse_shim_command_req_o.read_word_count[8:0]"
+
+CHECKSUM: "3846615635 2744074288"
+INSTANCE: sep_uvm_top.u_dut
+ANNOTATION: "SEP-EFUSE-CMD-LITERALS: efuse_shim_command_req is efuse_shim_command_req_o of u_sep (hw/top/sep_wrapper.sv:288). Every driver of read_word_count is a literal 0, 1 or 256 (chain in the u_sep entry of this tag), so bits [7:1] are 0 in every value. NOT waived: read_word_count[0] and [8], the address, the command bit and the valid strobe."
+Toggle efuse_shim_command_req.read_word_count [7:1] "logic efuse_shim_command_req.read_word_count[8:0]"
 
 
 // ---- SEP-ROM-MUX-AWID: Boot ROM mux AW id[3] ----
@@ -1052,6 +1071,12 @@ ANNOTATION: "SEP-XBAR-EXT-IDX: the local xbar prepends the initiator index above
 Toggle sep_system_peripherals_axi_req.ar.id [5] "logic sep_system_peripherals_axi_req.ar.id[5:0]"
 Toggle sep_system_peripherals_axi_req.aw.id [5] "logic sep_system_peripherals_axi_req.aw.id[5:0]"
 Toggle sep_reset_ctrl_axi_req.aw.id [5] "logic sep_reset_ctrl_axi_req.aw.id[5:0]"
+Toggle smn_outbound_axi_req_o.ar.id [5] "logic smn_outbound_axi_req_o.ar.id[7:0]"
+Toggle smn_outbound_axi_req_o.aw.id [5] "logic smn_outbound_axi_req_o.aw.id[7:0]"
+
+CHECKSUM: "3846615635 2744074288"
+INSTANCE: sep_uvm_top.u_dut
+ANNOTATION: "SEP-XBAR-EXT-IDX: the SEP wrapper output smn_outbound_axi_req_o is the u_sep output (hw/top/sep_wrapper.sv:227). Bit 5 of its id is 1 only for the SMN inbound input of the local crossbar, which has no connection to the system-peripherals target (hw/sys/sep/rtl/crossbars/sep_local_axi_xbar_pkg.sv:139-145; chain in the u_sep entry of this tag). NOT waived: id[7:6] and id[4:0]."
 Toggle smn_outbound_axi_req_o.ar.id [5] "logic smn_outbound_axi_req_o.ar.id[7:0]"
 Toggle smn_outbound_axi_req_o.aw.id [5] "logic smn_outbound_axi_req_o.aw.id[7:0]"
 
@@ -1630,6 +1655,11 @@ INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.u_re
 ANNOTATION: "SEP-REFCNT-PRST-SYNC: hw/common/ocah_prim/rtl/prim_sync_reset.sv:29 selects the 4-stage branch for WIDTH 16, and :63 ties its synchronizer d_i to 1'b1. NOT waived: the synchronizer output, which follows reset."
 Toggle d_i "net d_i"
 
+CHECKSUM: "764602783 1722098560"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.u_reference_counter_counter.u_sync_load_settled.u_dest.u_src_reset_n_sync.gen_sync.u_sync
+ANNOTATION: "SEP-REFCNT-PRST-SYNC: hw/common/ocah_prim/rtl/prim_refclk_count_w_cdc.sv:242 instantiates prim_sync3_pulse u_sync_load_settled, whose destination half u_dest (hw/common/ocah_prim/rtl/prim_sync3_pulse.sv:35) holds a prim_sync_reset of WIDTH 3 (:79-81). hw/common/ocah_prim/rtl/prim_sync_reset.sv:29 and :53 select the 3-stage branch for WIDTH 3, and :56 ties its synchronizer d_i to 1'b1. NOT waived: the synchronizer output, which follows reset."
+Toggle d_i "net d_i"
+
 // ---- SEP-CPUCTRL-SPI-LOADNEXT: PERIPH_BUS_ERR_CLEAR single-pulse load_next ----
 CHECKSUM: "2943195174 4179232460"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.u_sep_cpu_ctrl_reg
@@ -1925,7 +1955,7 @@ Toggle sys_o.metadata_vec [1][1] "logic [1:0][2:0]sys_o.metadata_vec"
 Toggle sys_o.metadata_vec [1][2] "logic [1:0][2:0]sys_o.metadata_vec"
 
 // ---- SEP-DMA-RACL-OFF: secure DMA RACL disabled ----
-CHECKSUM: "465798178 4006885937"
+CHECKSUM: "1330634909 4006885937"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_secure_dma
 ANNOTATION: "SEP-DMA-RACL-OFF: hw/sys/sep/rtl/sep_dma_wrap.sv:157 ties racl_policies_i to '0. ENABLE_RACL is 1'b0 (hw/sys/sep/rtl/sep.sv:1210, sep_dma_wrap.sv:141, vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:196 into EnableRacl of vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma_reg_top.sv:10). With EnableRacl 0, secure_dma_reg_top.sv:3047 sets racl_role '0; :3128-3129 set racl_addr_hit_read/write = addr_hit, so :3135-3136 give racl_error_o.valid = |addr_hit & ((reg_re & ~|addr_hit) | (reg_we & ~|addr_hit)) = 0; :3138 racl_role, :3139 overflow 1'b0, :3145-3146 ctn_uid '0 and read_access 1'b0. :3137 drives request_address = TL_AW'(reg_addr) with reg_addr AW = 9 bits (:35, :42), so [31:9] are 0, and reg_addr = {a_address[8:2], 2'b00} (hw/common/tlul/rtl/tlul_adapter_reg.sv:107, secure_dma_reg_top.sv:119), so [1:0] are 0. NOT waived: request_address[8:2], which follows the register offset."
 Toggle racl_policies_i[0].read_perm "logic racl_policies_i[0].read_perm[15:0]"
@@ -1940,6 +1970,7 @@ Toggle racl_error_o.read_access "logic racl_error_o.read_access"
 Toggle racl_error_o.ctn_uid "logic racl_error_o.ctn_uid[4:0]"
 Toggle racl_error_o.racl_role "logic racl_error_o.racl_role[3:0]"
 Toggle racl_error_o.overflow "logic racl_error_o.overflow"
+Toggle racl_error_o.valid "logic racl_error_o.valid"
 
 // ---- SEP-A2T-TIED: secure DMA register port, AXI-Lite to TL-UL bridge literals ----
 CHECKSUM: "465798178 4006885937"
@@ -1993,6 +2024,18 @@ INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_secure_dma
 ANNOTATION: "SEP-DMA-HOST-TL-ECHO-TIED: host_tl_h_i is the tl_o of u_tlul_to_axi_lite_dma, whose tl_i is host_tl_h_o (hw/sys/sep/rtl/sep_dma_wrap.sv:165-166, :286-287). hw/common/axi/tlul_to_axi_lite.sv:104-105 reset req_source_q and req_size_q to '0, :162-163 load them from tl_i.a_source and tl_i.a_size, and :240-241 drive d_source and d_size from them (else 0, :135). a_source is 0 (hw/common/tlul/rtl/tlul_adapter_host.sv:69-70, MAX_REQS = NUM_MAX_OUTSTANDING_REQS = 1, vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma_pkg.sv:105) and a_size is 2 (tlul_adapter_host.sv:63, :112), so d_source is 0 and d_size[0] is 0. The TB host stall force (hw/sys/sep/dv/tb/tb_top.sv:3810-3813) drives both to the same 0. NOT waived: d_size[1]."
 Toggle host_tl_h_i.d_source "logic host_tl_h_i.d_source[7:0]"
 Toggle host_tl_h_i.d_size [0] "logic host_tl_h_i.d_size[1:0]"
+
+CHECKSUM: "1668783607 2807605799"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap
+ANNOTATION: "SEP-DMA-HOST-TL-ECHO-TIED: host_tl_h_i is the tl_o of u_tlul_to_axi_lite_dma (hw/sys/sep/rtl/sep_dma_wrap.sv:286-287). hw/common/axi/tlul_to_axi_lite.sv:104-105 reset req_source_q and req_size_q to '0, :162-163 load them from tl_i.a_source and tl_i.a_size, and :240-241 drive d_source and d_size from them (else 0, :135). a_source is 0 and a_size is 2 (chain in the u_secure_dma entry of this tag), so d_source is 0 and d_size[0] is 0. The TB host stall force (hw/sys/sep/dv/tb/tb_top.sv:3810-3813) drives both to the same 0. NOT waived: d_size[1]."
+Toggle host_tl_h_i.d_size [0] "logic host_tl_h_i.d_size[1:0]"
+Toggle host_tl_h_i.d_source "logic host_tl_h_i.d_source[7:0]"
+
+CHECKSUM: "19608585 1152219882"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_tlul_to_axi_lite_dma
+ANNOTATION: "SEP-DMA-HOST-TL-ECHO-TIED: tl_o is the response that drives host_tl_h_i (hw/sys/sep/rtl/sep_dma_wrap.sv:286-287). hw/common/axi/tlul_to_axi_lite.sv:104-105 reset req_source_q and req_size_q to '0, :162-163 load them from tl_i.a_source and tl_i.a_size, and :240-241 drive d_source and d_size from them (else 0, :135). a_source is 0 and a_size is 2 (chain in the u_secure_dma entry of this tag), so d_source is 0 and d_size[0] is 0. The TB host stall force (hw/sys/sep/dv/tb/tb_top.sv:3810-3813) drives both to the same 0. NOT waived: d_size[1]."
+Toggle tl_o.d_size [0] "logic tl_o.d_size[1:0]"
+Toggle tl_o.d_source "logic tl_o.d_source[7:0]"
 
 // ---- SEP-DMA-ALERT-PING-TIED: secure DMA alert receiver ping wires ----
 CHECKSUM: "465798178 4006885937"
@@ -2141,6 +2184,29 @@ Toggle xbar_mst_resp[4].r.data [12] "logic xbar_mst_resp[4].r.data[63:0]"
 Toggle xbar_mst_resp[4].r.data [10] "logic xbar_mst_resp[4].r.data[63:0]"
 Toggle xbar_mst_resp[4].r.data [7] "logic xbar_mst_resp[4].r.data[63:0]"
 
+CHECKSUM: "3003968357 4120722024"
+INSTANCE: sep_uvm_top.u_dut.u_sep
+ANNOTATION: "SEP-RSTCTL-RDATA-PATTERN-ZERO: sep_reset_ctrl_axi_resp is the u_sep_reset_ctrl output (hw/sys/sep/rtl/sep.sv:1181). Its r.data is the register read data, 0 in bits [63:7] (hw/sys/sep/regs/gen/sv/blocks/sep_reset_ctrl_reg.sv:500-519), a '0 beat, or the error-slave pattern 64'hBADCAB1EBADCAB1E (vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:25,197; chain in the u_sep_reset_ctrl entry with this annotation name). The waived bits are the 0 bits of that pattern in [63:7]. NOT waived: bits [6:0], and the other bits of [63:7], which the pattern drives to 1."
+Toggle sep_reset_ctrl_axi_resp.r.data [62] "logic sep_reset_ctrl_axi_resp.r.data[63:0]"
+Toggle sep_reset_ctrl_axi_resp.r.data [58] "logic sep_reset_ctrl_axi_resp.r.data[63:0]"
+Toggle sep_reset_ctrl_axi_resp.r.data [56] "logic sep_reset_ctrl_axi_resp.r.data[63:0]"
+Toggle sep_reset_ctrl_axi_resp.r.data [53] "logic sep_reset_ctrl_axi_resp.r.data[63:0]"
+Toggle sep_reset_ctrl_axi_resp.r.data [49:48] "logic sep_reset_ctrl_axi_resp.r.data[63:0]"
+Toggle sep_reset_ctrl_axi_resp.r.data [46] "logic sep_reset_ctrl_axi_resp.r.data[63:0]"
+Toggle sep_reset_ctrl_axi_resp.r.data [44] "logic sep_reset_ctrl_axi_resp.r.data[63:0]"
+Toggle sep_reset_ctrl_axi_resp.r.data [42] "logic sep_reset_ctrl_axi_resp.r.data[63:0]"
+Toggle sep_reset_ctrl_axi_resp.r.data [39:37] "logic sep_reset_ctrl_axi_resp.r.data[63:0]"
+Toggle sep_reset_ctrl_axi_resp.r.data [32] "logic sep_reset_ctrl_axi_resp.r.data[63:0]"
+Toggle sep_reset_ctrl_axi_resp.r.data [30] "logic sep_reset_ctrl_axi_resp.r.data[63:0]"
+Toggle sep_reset_ctrl_axi_resp.r.data [26] "logic sep_reset_ctrl_axi_resp.r.data[63:0]"
+Toggle sep_reset_ctrl_axi_resp.r.data [24] "logic sep_reset_ctrl_axi_resp.r.data[63:0]"
+Toggle sep_reset_ctrl_axi_resp.r.data [21] "logic sep_reset_ctrl_axi_resp.r.data[63:0]"
+Toggle sep_reset_ctrl_axi_resp.r.data [17:16] "logic sep_reset_ctrl_axi_resp.r.data[63:0]"
+Toggle sep_reset_ctrl_axi_resp.r.data [14] "logic sep_reset_ctrl_axi_resp.r.data[63:0]"
+Toggle sep_reset_ctrl_axi_resp.r.data [12] "logic sep_reset_ctrl_axi_resp.r.data[63:0]"
+Toggle sep_reset_ctrl_axi_resp.r.data [10] "logic sep_reset_ctrl_axi_resp.r.data[63:0]"
+Toggle sep_reset_ctrl_axi_resp.r.data [7] "logic sep_reset_ctrl_axi_resp.r.data[63:0]"
+
 CHECKSUM: "3376208475 3240976069"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_local_axi_xbar_wrapper.u_sep_local_axi_xbar
 ANNOTATION: "SEP-XBAR-EXT-IDX: the reset controller response r.id[5] and b.id[5]. u_sep_reset_ctrl echoes the request ID through FIFOs that reset to 0 (axi_to_axi_lite.sv:161,168,193,214; axi_err_slv.sv:103,136,145,163,196; axi_atop_filter.sv:143,223,290,336), and the request id[5] is 0 because Connectivity row 4 does not connect ext to output 4 (hw/sys/sep/rtl/crossbars/sep_local_axi_xbar_pkg.sv:144; chain in the u_sep_reset_ctrl entry with this annotation name). hw/sys/sep/rtl/sep.sv:335,1181,485 connect the response to the crossbar wrapper. sep_reset_ctrl_resp_i and xbar_mst_resp[4] (sep_local_axi_xbar.sv:320). NOT waived: id[4:0], and id[5] of the sep_system_peripherals response, whose outbound paths return the ID that the SMC and SMN outbound responders drive."
@@ -2204,6 +2270,12 @@ Toggle sep_reset_ctrl_axi_resp_i.r.id [5] "logic sep_reset_ctrl_axi_resp_i.r.id[
 Toggle sep_reset_ctrl_axi_resp_i.b.id [5] "logic sep_reset_ctrl_axi_resp_i.b.id[5:0]"
 Toggle sep_reset_ctrl_resp.r.id [5] "logic sep_reset_ctrl_resp.r.id[5:0]"
 Toggle sep_reset_ctrl_resp.b.id [5] "logic sep_reset_ctrl_resp.b.id[5:0]"
+
+CHECKSUM: "3003968357 4120722024"
+INSTANCE: sep_uvm_top.u_dut.u_sep
+ANNOTATION: "SEP-XBAR-EXT-IDX: sep_reset_ctrl_axi_resp is the u_sep_reset_ctrl output (hw/sys/sep/rtl/sep.sv:1181). It echoes the request id, whose bit 5 is 0 because the SMN inbound input has no connection to this target (hw/sys/sep/rtl/crossbars/sep_local_axi_xbar_pkg.sv:144; chain in the u_sep_reset_ctrl entry with this annotation name). NOT waived: id[4:0]."
+Toggle sep_reset_ctrl_axi_resp.b.id [5] "logic sep_reset_ctrl_axi_resp.b.id[5:0]"
+Toggle sep_reset_ctrl_axi_resp.r.id [5] "logic sep_reset_ctrl_axi_resp.r.id[5:0]"
 
 // ---- SEP-ESRC-HEALTH-STATUS-RSVD (toggle) ----
 CHECKSUM: "3803445695 2539581268"
@@ -2419,6 +2491,12 @@ ANNOTATION: "SEP-ESRC-AXIL-RESP-LSB: hw/ip/entropy_source/regs/gen/sv/entropy_so
 Toggle s_axil_bresp_o [0] "logic s_axil_bresp_o[1:0]"
 Toggle s_axil_rresp_o [0] "logic s_axil_rresp_o[1:0]"
 
+CHECKSUM: "3803445695 2539581268"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_entropy_source_reg
+ANNOTATION: "SEP-ESRC-AXIL-RESP-LSB: hw/ip/entropy_source/regs/gen/sv/entropy_source_reg.sv:209-215 set s_axil_bresp and s_axil_rresp to the literal 2'b10 or 2'b00, so bit 0 is 0. NOT waived: bit 1 of both ports."
+Toggle s_axil_bresp [0] "logic s_axil_bresp[1:0]"
+Toggle s_axil_rresp [0] "logic s_axil_rresp[1:0]"
+
 // ---- SEP-ESRC-WATERMARK-NUM-ENC (toggle) ----
 CHECKSUM: "116607247 1965542205"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan
@@ -2426,6 +2504,11 @@ ANNOTATION: "SEP-ESRC-WATERMARK-NUM-ENC: entropy_source.sv:1100-1106 forwards th
 Toggle ht_watermark_num_d [3] "logic ht_watermark_num_d[3:0]"
 Toggle ht_watermark_num_q [3] "logic ht_watermark_num_q[3:0]"
 Toggle reg_in.HT_WATERMARK_NUM.WATERMARK_NUM.next [3] "logic reg_in.HT_WATERMARK_NUM.WATERMARK_NUM.next[3:0]"
+
+CHECKSUM: "3803445695 2539581268"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_entropy_source_reg
+ANNOTATION: "SEP-ESRC-WATERMARK-NUM-ENC: hwif_in of the register block is reg_in (hw/ip/entropy_source/rtl/entropy_source.sv:776). hw/ip/entropy_source/rtl/entropy_source.sv:1099-1107 give ht_watermark_num_d only the values 4'h0 to 4'h4, and :1114 drives HT_WATERMARK_NUM.WATERMARK_NUM.next from it, so bit 3 is 0. NOT waived: bits [2:0]."
+Toggle hwif_in.HT_WATERMARK_NUM.WATERMARK_NUM.next [3] "logic hwif_in.HT_WATERMARK_NUM.WATERMARK_NUM.next[3:0]"
 
 // ---- SEP-ESRC-MONITOR-EXT-PAD (toggle) ----
 CHECKSUM: "116607247 1965542205"
@@ -2440,6 +2523,11 @@ INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_s
 ANNOTATION: "SEP-ESRC-REC-APT-LUT: hw/ip/entropy_source/rtl/entropy_source_rec_thresh_lut.sv:21-1050 sets apt_limit from literals whose largest value is 16'd1024 (entry 8'h00) and default 16'd0, so bits [15:11] are 0. entropy_source.sv:871-878 connect it to rec_apt_limit and RECOMMENDED_THRESHOLDS.APT_LIMIT.next. NOT waived: bits [10:0] and the RCT limit."
 Toggle rec_apt_limit [15:11] "logic rec_apt_limit[15:0]"
 Toggle reg_in.RECOMMENDED_THRESHOLDS.APT_LIMIT.next [15:11] "logic reg_in.RECOMMENDED_THRESHOLDS.APT_LIMIT.next[15:0]"
+
+CHECKSUM: "3803445695 2539581268"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_trng.u_entropy_source_s3c_scan.u_entropy_source_reg
+ANNOTATION: "SEP-ESRC-REC-APT-LUT: hwif_in of the register block is reg_in (hw/ip/entropy_source/rtl/entropy_source.sv:776). hw/ip/entropy_source/rtl/entropy_source.sv:871-878 drive RECOMMENDED_THRESHOLDS.APT_LIMIT.next from the lookup table, whose largest literal is 16'd1024 (hw/ip/entropy_source/rtl/entropy_source_rec_thresh_lut.sv:21-1050), so bits [15:11] are 0. NOT waived: bits [10:0] and the RCT limit."
+Toggle hwif_in.RECOMMENDED_THRESHOLDS.APT_LIMIT.next [15:11] "logic hwif_in.RECOMMENDED_THRESHOLDS.APT_LIMIT.next[15:0]"
 
 // ---- SEP-ESRC-REG-EXT-WR-ACK (condition 462) ----
 CHECKSUM: "3803445695 2119978618"
@@ -2538,6 +2626,11 @@ ANNOTATION: "SEP-REMAP-4K-ALIGNED: the remap computes local_alias_end = local_al
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu.u_ifu_local_alias_remap
 Toggle local_alias_end [11:0] "net local_alias_end[32:0]"
 Toggle adjust_amount [11:0] "net adjust_amount[31:0]"
+
+CHECKSUM: "2196427632 2116802384"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu.u_ifu_local_alias_remap
+ANNOTATION: "SEP-REMAP-4K-ALIGNED: aw_addr_adjusted = slv_req_i.aw.addr - adjust_amount (hw/ip/axi_window_remap/rtl/axi_window_remap.sv:48). The IFU drives AWADDR with a literal 0 (vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/ifu/el2_ifu_mem_ctl.sv:1217), and bits [11:0] of adjust_amount are 0 (the other entry of this tag on this instance), so bits [11:0] of the difference are 0. NOT waived: bits [31:12], which SEP_LOCAL_BASE_ADDR moves."
+Toggle aw_addr_adjusted [11:0] "net aw_addr_adjusted[31:0]"
 
 CHECKSUM: "2196427632 2116802384"
 ANNOTATION: "SEP-REMAP-4K-ALIGNED: the remap computes local_alias_end = local_alias_base_i + region_size_i and adjust_amount = local_alias_base_i - target_base_i (hw/ip/axi_window_remap/rtl/axi_window_remap.sv:37-38). Every operand is a multiple of 4 KiB here. local_alias_base_i is SEP_LOCAL_BASE_ADDR, a multiple of 4 KiB with bits [11:0] read as zero (hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:195-202; hw/sys/sep/doc/fabric.adoc:166), carried by hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:768, hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_peripherals.sv:635, hw/sys/sep/rtl/sep.sv:1133 and hw/sys/sep/rtl/sep.sv:705 to hw/sys/sep/rtl/sep_cpu.sv:611. region_size_i is the 768 MiB (0x3000_0000) window and target_base_i is 0x1000_0000 (hw/sys/sep/doc/cpu.adoc:50-51; hw/sys/sep/doc/fabric.adoc:164-165; hw/sys/sep/doc/memory_map.adoc:51-52), tied to sep_pkg::SepLocalAliasRegionSize and SepLocalAliasRegionBase (hw/sys/sep/rtl/sep_pkg.sv:532-533; hw/sys/sep/rtl/sep_cpu.sv:612-613). A sum or difference of multiples of 4 KiB is a multiple of 4 KiB, so bits [11:0] of local_alias_end and adjust_amount are 0 in every run. Waived: bits [11:0] of local_alias_end and adjust_amount only. NOT waived: the bits above [11:0], which SEP_LOCAL_BASE_ADDR moves."
@@ -2703,7 +2796,7 @@ Toggle gen_inbound_filter_reg[15].inbound_filter_aw_throttle_axil_resp.r.resp "l
 // ---- SEP-CSR-WARM-ERRSLV-RESP ----
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.u_scratch_warm_err_slv
-ANNOTATION: "SEP-CSR-WARM-ERRSLV-RESP: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:950,952 set the warm error slave to RESP = RESP_SLVERR and RESP_DATA = '0; hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:90-104 pass them to vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv, which assigns b.resp = Resp (:146) and r.data = RespData, r.resp = Resp (:197-198) with no valid or address condition; vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:73-83 carry them unchanged to axil_resp_o, which is scratch_warm_err_resp (sep_system_csr.sv:957). Same chain as SEP-CSR-LOCK-ERRSLV-RESP. NOT waived: the warm error slave ready and valid bits, and axi_resp b.id and r.id."
+ANNOTATION: "SEP-CSR-WARM-ERRSLV-RESP: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:950,952 set the warm error slave to RESP = RESP_SLVERR and RESP_DATA = '0; hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:90-104 pass them to vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv, which assigns b.resp = Resp (:146) and r.data = RespData, r.resp = Resp (:197-198) with no valid or address condition; vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:73-83 carry them unchanged to axil_resp_o, which is scratch_warm_err_resp (sep_system_csr.sv:957). Same chain as SEP-CSR-LOCK-ERRSLV-RESP. NOT waived: the warm error slave ready and valid bits. The SEP-ERRSLV-ID-ZERO entries of u_scratch_warm_err_slv cover b.id and r.id."
 Toggle axi_resp.b.resp "logic axi_resp.b.resp[1:0]"
 Toggle axi_resp.r.data "logic axi_resp.r.data[63:0]"
 Toggle axi_resp.r.resp "logic axi_resp.r.resp[1:0]"
@@ -2714,7 +2807,7 @@ Toggle axil_resp_o.r.resp "logic axil_resp_o.r.resp[1:0]"
 // ---- SEP-CSR-WARM-ERRSLV-RESP ----
 CHECKSUM: "3655443526 2658498166"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr
-ANNOTATION: "SEP-CSR-WARM-ERRSLV-RESP: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:950,952 set the warm error slave to RESP = RESP_SLVERR and RESP_DATA = '0; hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:90-104 pass them to vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv, which assigns b.resp = Resp (:146) and r.data = RespData, r.resp = Resp (:197-198) with no valid or address condition; vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:73-83 carry them unchanged to axil_resp_o, which is scratch_warm_err_resp (sep_system_csr.sv:957). Same chain as SEP-CSR-LOCK-ERRSLV-RESP. NOT waived: the warm error slave ready and valid bits, and axi_resp b.id and r.id."
+ANNOTATION: "SEP-CSR-WARM-ERRSLV-RESP: hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:950,952 set the warm error slave to RESP = RESP_SLVERR and RESP_DATA = '0; hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:90-104 pass them to vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv, which assigns b.resp = Resp (:146) and r.data = RespData, r.resp = Resp (:197-198) with no valid or address condition; vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:73-83 carry them unchanged to axil_resp_o, which is scratch_warm_err_resp (sep_system_csr.sv:957). Same chain as SEP-CSR-LOCK-ERRSLV-RESP. NOT waived: the warm error slave ready and valid bits. The SEP-ERRSLV-ID-ZERO entries of u_scratch_warm_err_slv cover b.id and r.id."
 Toggle scratch_warm_err_resp.b.resp "logic scratch_warm_err_resp.b.resp[1:0]"
 Toggle scratch_warm_err_resp.r.data "logic scratch_warm_err_resp.r.data[63:0]"
 Toggle scratch_warm_err_resp.r.resp "logic scratch_warm_err_resp.r.resp[1:0]"
@@ -2722,7 +2815,7 @@ Toggle scratch_warm_err_resp.r.resp "logic scratch_warm_err_resp.r.resp[1:0]"
 // ---- SEP-CSR-WARM-ERRSLV-INTERNAL-TIED ----
 CHECKSUM: "1038571269 4050892946"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_system_peripherals.u_sep_system_csr.u_scratch_warm_err_slv
-ANNOTATION: "SEP-CSR-WARM-ERRSLV-INTERNAL-TIED: inside u_scratch_warm_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size = AxiSize, burst = BURST_FIXED, w.last = 1 and id, len, lock, qos, region, atop and user to '0; hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache = 0; vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144,195 drive b.user and r.user '0. Same chain as SEP-ERRSLV-INTERNAL-TIED (sep_crypto_tie_exclusions.el, sep_system_tie_exclusions.el). NOT waived: axi_req address, prot, data, strb, ready and valid bits, and axi_resp b.id and r.id."
+ANNOTATION: "SEP-CSR-WARM-ERRSLV-INTERNAL-TIED: inside u_scratch_warm_err_slv, vendor/pulp-platform/axi/upstream/src/axi_lite_to_axi.sv:39-67 set size = AxiSize, burst = BURST_FIXED, w.last = 1 and id, len, lock, qos, region, atop and user to '0; hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv:84-85 feed cache = 0; vendor/pulp-platform/axi/upstream/src/axi_err_slv.sv:144,195 drive b.user and r.user '0. Same chain as SEP-ERRSLV-INTERNAL-TIED (sep_crypto_tie_exclusions.el, sep_system_tie_exclusions.el). NOT waived: axi_req address, prot, data, strb, ready and valid bits. The SEP-ERRSLV-ID-ZERO entries of this instance cover b.id and r.id."
 Toggle axi_req.ar.burst "logic axi_req.ar.burst[1:0]"
 Toggle axi_req.ar.cache "logic axi_req.ar.cache[3:0]"
 Toggle axi_req.ar.id "logic axi_req.ar.id"
@@ -2758,69 +2851,278 @@ Toggle scratch_warm_resp.r.resp [0] "logic scratch_warm_resp.r.resp[1:0]"
 // ---- KM bridge const-tie ----
 CHECKSUM: "3152025466 2591262699"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_axi_interconnect.u_km_axi_to_axi_lite
-ANNOTATION: "SEP-AXI2LITE-DW-RESP0-CONST: mst_resp_i.{r,b}.resp[0] is the same net as km_mbox_axil_resp_i.{r,b}.resp[0], excluded by adopted SEP-CRYPTO-KMMBOX-RESP0-CONST."
+ANNOTATION: "SEP-AXI2LITE-DW-RESP0-CONST: mst_resp_i.{r,b}.resp[0] is the same net as km_mbox_axil_resp_i.{r,b}.resp[0], excluded by adopted SEP-CRYPTO-KMMBOX-RESP0-CONST. narrow_resp is the slave response of u_axi_to_axi_lite (hw/common/ocah_prim/rtl/prim_axi_to_axil_dw.sv:96-115): the id reflector copies mst_resp_i.{r,b}.resp (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:157-176), and the other sources answer SLVERR or '0 (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:43,222-224,289-291; vendor/pulp-platform/axi/upstream/src/axi_burst_splitter_gran.sv:146-150,256-261,278-283), so narrow_resp.{r,b}.resp[0] holds 0. NOT waived: resp[1], and slv_resp_o.r.resp[0], which the downsizer loads with EXOKAY (vendor/pulp-platform/axi/upstream/src/axi_dw_downsizer.sv:408)."
 Toggle mst_resp_i.r.resp [0] "logic mst_resp_i.r.resp[1:0]"
 Toggle mst_resp_i.b.resp [0] "logic mst_resp_i.b.resp[1:0]"
+Toggle narrow_resp.b.resp [0] "logic narrow_resp.b.resp[1:0]"
+Toggle narrow_resp.r.resp [0] "logic narrow_resp.r.resp[1:0]"
 
 // ---- AES bridge const-tie ----
 CHECKSUM: "3152025466 2591262699"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_axi_interconnect.u_aes_axi_to_axi_lite
-ANNOTATION: "SEP-AXI2LITE-DW-RESP0-CONST: mst_resp_i.{r,b}.resp[0] is the same net as aes_conv_axil_resp one level up, excluded by adopted SEP-CRYPTO-HOSTLEG-RESP0-CONST."
+ANNOTATION: "SEP-AXI2LITE-DW-RESP0-CONST: mst_resp_i.{r,b}.resp[0] is the same net as aes_conv_axil_resp one level up, excluded by adopted SEP-CRYPTO-HOSTLEG-RESP0-CONST. narrow_resp is the slave response of u_axi_to_axi_lite (hw/common/ocah_prim/rtl/prim_axi_to_axil_dw.sv:96-115): the id reflector copies mst_resp_i.{r,b}.resp (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:157-176), and the other sources answer SLVERR or '0 (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:43,222-224,289-291; vendor/pulp-platform/axi/upstream/src/axi_burst_splitter_gran.sv:146-150,256-261,278-283), so narrow_resp.{r,b}.resp[0] holds 0. NOT waived: resp[1], and slv_resp_o.r.resp[0], which the downsizer loads with EXOKAY (vendor/pulp-platform/axi/upstream/src/axi_dw_downsizer.sv:408)."
 Toggle mst_resp_i.r.resp [0] "logic mst_resp_i.r.resp[1:0]"
 Toggle mst_resp_i.b.resp [0] "logic mst_resp_i.b.resp[1:0]"
+Toggle narrow_resp.b.resp [0] "logic narrow_resp.b.resp[1:0]"
+Toggle narrow_resp.r.resp [0] "logic narrow_resp.r.resp[1:0]"
 
 // ---- HMAC bridge const-tie ----
 CHECKSUM: "3152025466 2591262699"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_axi_interconnect.u_hmac_axi_to_axi_lite
-ANNOTATION: "SEP-AXI2LITE-DW-RESP0-CONST: mst_resp_i.{r,b}.resp[0] is the same net as hmac_conv_axil_resp one level up, excluded by adopted SEP-CRYPTO-HOSTLEG-RESP0-CONST."
+ANNOTATION: "SEP-AXI2LITE-DW-RESP0-CONST: mst_resp_i.{r,b}.resp[0] is the same net as hmac_conv_axil_resp one level up, excluded by adopted SEP-CRYPTO-HOSTLEG-RESP0-CONST. narrow_resp is the slave response of u_axi_to_axi_lite (hw/common/ocah_prim/rtl/prim_axi_to_axil_dw.sv:96-115): the id reflector copies mst_resp_i.{r,b}.resp (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:157-176), and the other sources answer SLVERR or '0 (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:43,222-224,289-291; vendor/pulp-platform/axi/upstream/src/axi_burst_splitter_gran.sv:146-150,256-261,278-283), so narrow_resp.{r,b}.resp[0] holds 0. NOT waived: resp[1], and slv_resp_o.r.resp[0], which the downsizer loads with EXOKAY (vendor/pulp-platform/axi/upstream/src/axi_dw_downsizer.sv:408)."
 Toggle mst_resp_i.r.resp [0] "logic mst_resp_i.r.resp[1:0]"
 Toggle mst_resp_i.b.resp [0] "logic mst_resp_i.b.resp[1:0]"
+Toggle narrow_resp.b.resp [0] "logic narrow_resp.b.resp[1:0]"
+Toggle narrow_resp.r.resp [0] "logic narrow_resp.r.resp[1:0]"
 
 // ---- KMAC bridge const-tie ----
 CHECKSUM: "3152025466 2591262699"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_axi_interconnect.u_kmac_axi_to_axi_lite
-ANNOTATION: "SEP-AXI2LITE-DW-RESP0-CONST: mst_resp_i.{r,b}.resp[0] is the same net as kmac_conv_axil_resp one level up, excluded by adopted SEP-CRYPTO-HOSTLEG-RESP0-CONST."
+ANNOTATION: "SEP-AXI2LITE-DW-RESP0-CONST: mst_resp_i.{r,b}.resp[0] is the same net as kmac_conv_axil_resp one level up, excluded by adopted SEP-CRYPTO-HOSTLEG-RESP0-CONST. narrow_resp is the slave response of u_axi_to_axi_lite (hw/common/ocah_prim/rtl/prim_axi_to_axil_dw.sv:96-115): the id reflector copies mst_resp_i.{r,b}.resp (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:157-176), and the other sources answer SLVERR or '0 (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:43,222-224,289-291; vendor/pulp-platform/axi/upstream/src/axi_burst_splitter_gran.sv:146-150,256-261,278-283), so narrow_resp.{r,b}.resp[0] holds 0. NOT waived: resp[1], and slv_resp_o.r.resp[0], which the downsizer loads with EXOKAY (vendor/pulp-platform/axi/upstream/src/axi_dw_downsizer.sv:408)."
 Toggle mst_resp_i.r.resp [0] "logic mst_resp_i.r.resp[1:0]"
 Toggle mst_resp_i.b.resp [0] "logic mst_resp_i.b.resp[1:0]"
+Toggle narrow_resp.b.resp [0] "logic narrow_resp.b.resp[1:0]"
+Toggle narrow_resp.r.resp [0] "logic narrow_resp.r.resp[1:0]"
 
 // ---- ESRC bridge const-tie ----
 CHECKSUM: "3152025466 2591262699"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_axi_interconnect.u_esrc_axi_to_axi_lite
-ANNOTATION: "SEP-AXI2LITE-DW-RESP0-CONST: mst_resp_i.{r,b}.resp[0] is the same net as esrc_conv_axil_resp one level up, excluded by adopted SEP-CRYPTO-ESRC-RESP0-CONST."
+ANNOTATION: "SEP-AXI2LITE-DW-RESP0-CONST: mst_resp_i.{r,b}.resp[0] is the same net as esrc_conv_axil_resp one level up, excluded by adopted SEP-CRYPTO-ESRC-RESP0-CONST. narrow_resp is the slave response of u_axi_to_axi_lite (hw/common/ocah_prim/rtl/prim_axi_to_axil_dw.sv:96-115): the id reflector copies mst_resp_i.{r,b}.resp (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:157-176), and the other sources answer SLVERR or '0 (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:43,222-224,289-291; vendor/pulp-platform/axi/upstream/src/axi_burst_splitter_gran.sv:146-150,256-261,278-283), so narrow_resp.{r,b}.resp[0] holds 0. NOT waived: resp[1], and slv_resp_o.r.resp[0], which the downsizer loads with EXOKAY (vendor/pulp-platform/axi/upstream/src/axi_dw_downsizer.sv:408)."
 Toggle mst_resp_i.r.resp [0] "logic mst_resp_i.r.resp[1:0]"
 Toggle mst_resp_i.b.resp [0] "logic mst_resp_i.b.resp[1:0]"
+Toggle narrow_resp.b.resp [0] "logic narrow_resp.b.resp[1:0]"
+Toggle narrow_resp.r.resp [0] "logic narrow_resp.r.resp[1:0]"
 
 // ---- OTBN bridge const-tie ----
 CHECKSUM: "3152025466 2591262699"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_axi_interconnect.u_otbn_axi_to_axi_lite
-ANNOTATION: "SEP-AXI2LITE-DW-RESP0-CONST: mst_resp_i.{r,b}.resp[0] is the same net as otbn_conv_axil_resp one level up, excluded by adopted SEP-CRYPTO-HOSTLEG-RESP0-CONST."
+ANNOTATION: "SEP-AXI2LITE-DW-RESP0-CONST: mst_resp_i.{r,b}.resp[0] is the same net as otbn_conv_axil_resp one level up, excluded by adopted SEP-CRYPTO-HOSTLEG-RESP0-CONST. narrow_resp is the slave response of u_axi_to_axi_lite (hw/common/ocah_prim/rtl/prim_axi_to_axil_dw.sv:96-115): the id reflector copies mst_resp_i.{r,b}.resp (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:157-176), and the other sources answer SLVERR or '0 (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:43,222-224,289-291; vendor/pulp-platform/axi/upstream/src/axi_burst_splitter_gran.sv:146-150,256-261,278-283), so narrow_resp.{r,b}.resp[0] holds 0. NOT waived: resp[1], and slv_resp_o.r.resp[0], which the downsizer loads with EXOKAY (vendor/pulp-platform/axi/upstream/src/axi_dw_downsizer.sv:408)."
 Toggle mst_resp_i.r.resp [0] "logic mst_resp_i.r.resp[1:0]"
 Toggle mst_resp_i.b.resp [0] "logic mst_resp_i.b.resp[1:0]"
+Toggle narrow_resp.b.resp [0] "logic narrow_resp.b.resp[1:0]"
+Toggle narrow_resp.r.resp [0] "logic narrow_resp.r.resp[1:0]"
 
 // ---- ABR bridge const-tie ----
 CHECKSUM: "3152025466 2591262699"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_crypto_abr_wrapper_s3c_scan.u_abr_axi_to_axi_lite
-ANNOTATION: "SEP-AXI2LITE-DW-RESP0-CONST: mst_resp_i.{r,b}.resp[0] is the same net as u_sep_crypto_abr_wrapper_s3c_scan.abr_axil_resp one level up, the output of u_abr_addr_demux whose sources are the AHB bridge and a RESP_SLVERR miss slave (hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:126-147), excluded by adopted SEP-AHB-RESP-BIT0 (sep_crypto_tie_exclusions.el)."
+ANNOTATION: "SEP-AXI2LITE-DW-RESP0-CONST: mst_resp_i.{r,b}.resp[0] is the same net as u_sep_crypto_abr_wrapper_s3c_scan.abr_axil_resp one level up, the output of u_abr_addr_demux whose sources are the AHB bridge and a RESP_SLVERR miss slave (hw/sys/sep/rtl/sep_crypto_abr_wrapper.sv:126-147), excluded by adopted SEP-AHB-RESP-BIT0 (sep_crypto_tie_exclusions.el). narrow_resp is the slave response of u_axi_to_axi_lite (hw/common/ocah_prim/rtl/prim_axi_to_axil_dw.sv:96-115): the id reflector copies mst_resp_i.{r,b}.resp (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:157-176), and the other sources answer SLVERR or '0 (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:43,222-224,289-291; vendor/pulp-platform/axi/upstream/src/axi_burst_splitter_gran.sv:146-150,256-261,278-283), so narrow_resp.{r,b}.resp[0] holds 0. NOT waived: resp[1], and slv_resp_o.r.resp[0], which the downsizer loads with EXOKAY (vendor/pulp-platform/axi/upstream/src/axi_dw_downsizer.sv:408)."
 Toggle mst_resp_i.r.resp [0] "logic mst_resp_i.r.resp[1:0]"
 Toggle mst_resp_i.b.resp [0] "logic mst_resp_i.b.resp[1:0]"
+Toggle narrow_resp.b.resp [0] "logic narrow_resp.b.resp[1:0]"
+Toggle narrow_resp.r.resp [0] "logic narrow_resp.r.resp[1:0]"
 
 // ---- IO bridge const-tie ----
 CHECKSUM: "3152025466 2591262699"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_io.u_axi_to_axi_lite
-ANNOTATION: "SEP-AXI2LITE-DW-RESP0-CONST: mst_resp_i.{r,b}.resp[0] is the same net as u_sep_io.axil_resp one level up, excluded by adopted SEP-IODMA-RESP-BIT0."
+ANNOTATION: "SEP-AXI2LITE-DW-RESP0-CONST: mst_resp_i.{r,b}.resp[0] is the same net as u_sep_io.axil_resp one level up, excluded by adopted SEP-IODMA-RESP-BIT0. narrow_resp is the slave response of u_axi_to_axi_lite (hw/common/ocah_prim/rtl/prim_axi_to_axil_dw.sv:96-115): the id reflector copies mst_resp_i.{r,b}.resp (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:157-176), and the other sources answer SLVERR or '0 (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:43,222-224,289-291; vendor/pulp-platform/axi/upstream/src/axi_burst_splitter_gran.sv:146-150,256-261,278-283), so narrow_resp.{r,b}.resp[0] holds 0. NOT waived: resp[1], and slv_resp_o.r.resp[0], which the downsizer loads with EXOKAY (vendor/pulp-platform/axi/upstream/src/axi_dw_downsizer.sv:408)."
 Toggle mst_resp_i.r.resp [0] "logic mst_resp_i.r.resp[1:0]"
 Toggle mst_resp_i.b.resp [0] "logic mst_resp_i.b.resp[1:0]"
+Toggle narrow_resp.b.resp [0] "logic narrow_resp.b.resp[1:0]"
+Toggle narrow_resp.r.resp [0] "logic narrow_resp.r.resp[1:0]"
 
 // ---- DMA bridge const-tie ----
 CHECKSUM: "3152025466 2591262699"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap.u_axi_to_axi_lite_reg
-ANNOTATION: "SEP-AXI2LITE-DW-RESP0-CONST: mst_resp_i.{r,b}.resp[0] is the same net as u_sep_dma_wrap.axi_lite_slv_resp one level up, excluded by adopted SEP-A2A-RESP-USER-TIED (sep_system_tie_exclusions.el); miss slave RESP_SLVERR at hw/sys/sep/rtl/sep_dma_wrap.sv:228."
+ANNOTATION: "SEP-AXI2LITE-DW-RESP0-CONST: mst_resp_i.{r,b}.resp[0] is the same net as u_sep_dma_wrap.axi_lite_slv_resp one level up, excluded by adopted SEP-A2A-RESP-USER-TIED (sep_system_tie_exclusions.el); miss slave RESP_SLVERR at hw/sys/sep/rtl/sep_dma_wrap.sv:228. narrow_resp is the slave response of u_axi_to_axi_lite (hw/common/ocah_prim/rtl/prim_axi_to_axil_dw.sv:96-115): the id reflector copies mst_resp_i.{r,b}.resp (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:157-176), and the other sources answer SLVERR or '0 (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:43,222-224,289-291; vendor/pulp-platform/axi/upstream/src/axi_burst_splitter_gran.sv:146-150,256-261,278-283), so narrow_resp.{r,b}.resp[0] holds 0. NOT waived: resp[1], and slv_resp_o.r.resp[0], which the downsizer loads with EXOKAY (vendor/pulp-platform/axi/upstream/src/axi_dw_downsizer.sv:408)."
 Toggle mst_resp_i.r.resp [0] "logic mst_resp_i.r.resp[1:0]"
 Toggle mst_resp_i.b.resp [0] "logic mst_resp_i.b.resp[1:0]"
+Toggle narrow_resp.b.resp [0] "logic narrow_resp.b.resp[1:0]"
+Toggle narrow_resp.r.resp [0] "logic narrow_resp.r.resp[1:0]"
 
 // ---- WDT bridge const-tie ----
 CHECKSUM: "3152025466 2591262699"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_wdt_wrap.u_wdt_axi_to_axi_lite
-ANNOTATION: "SEP-AXI2LITE-DW-RESP0-CONST: mst_resp_i.{r,b}.resp[0] is the same net as u_sep_wdt_wrap.axi_lite_resp one level up, the WDT demux input from the bridge (hw/sys/sep/rtl/sep_wdt_wrap.sv:127,153), excluded by adopted SEP-A2A-RESP-USER-TIED (sep_system_tie_exclusions.el)."
+ANNOTATION: "SEP-AXI2LITE-DW-RESP0-CONST: mst_resp_i.{r,b}.resp[0] is the same net as u_sep_wdt_wrap.axi_lite_resp one level up, the WDT demux input from the bridge (hw/sys/sep/rtl/sep_wdt_wrap.sv:127,153), excluded by adopted SEP-A2A-RESP-USER-TIED (sep_system_tie_exclusions.el). narrow_resp is the slave response of u_axi_to_axi_lite (hw/common/ocah_prim/rtl/prim_axi_to_axil_dw.sv:96-115): the id reflector copies mst_resp_i.{r,b}.resp (vendor/pulp-platform/axi/upstream/src/axi_to_axi_lite.sv:157-176), and the other sources answer SLVERR or '0 (vendor/pulp-platform/axi/upstream/src/axi_atop_filter.sv:43,222-224,289-291; vendor/pulp-platform/axi/upstream/src/axi_burst_splitter_gran.sv:146-150,256-261,278-283), so narrow_resp.{r,b}.resp[0] holds 0. NOT waived: resp[1], and slv_resp_o.r.resp[0], which the downsizer loads with EXOKAY (vendor/pulp-platform/axi/upstream/src/axi_dw_downsizer.sv:408)."
 Toggle mst_resp_i.r.resp [0] "logic mst_resp_i.r.resp[1:0]"
 Toggle mst_resp_i.b.resp [0] "logic mst_resp_i.b.resp[1:0]"
+Toggle narrow_resp.b.resp [0] "logic narrow_resp.b.resp[1:0]"
+Toggle narrow_resp.r.resp [0] "logic narrow_resp.r.resp[1:0]"
+
+// ---- SEP-EFUSE-TIED-ZERO-LOCKS: read-lock bits of the six eFuse policy fields ----
+CHECKSUM: "3692752401 570469385"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs
+ANNOTATION: "SEP-EFUSE-TIED-ZERO-LOCKS: bits 17, 43, 45, 65, 83 and 85 of the eFuse lock vector are the read locks of the six policy fields PUBK_REVOKE, REQUIRED_SIGNERS, REQUIRED_ALGS, SIGNATURE_REVOKE, VERIFIER_REVOKE and VERIFIER_VERSION (lock slots 8, 21, 22, 32, 41 and 42; hw/sys/sep/rtl/efuse/sep_efuse_pkg.sv:1166-1179, :1205-1212). TiedZeroLocks (:1223) sets their mask bits, and hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:469 and hw/ip/efuse/rtl/efuse_interface_controller.sv:708 pass the mask to efuse_shadow_regs. The shadow words reset to 0 (hw/ip/efuse/rtl/efuse_shadow_regs.sv:615-620), and every load of a lock word goes through clear_lock_bits, which clears the masked bits (:309-317): preload (:641-647), fuse sense (:666-672) and register write (:684-690). The only other write goes to the LC_STATE word (:696-703). lock_words_concat, lock_vector and lock_vector_o copy the shadow words (hw/ip/efuse/rtl/efuse_shadow_regs.sv:301-307), and shadow_efuse_o is the same value or 0 (:209-216, :716). NOT waived: every other lock bit, and the policy write-lock bits 16, 42, 44, 64, 82 and 84. sep_efuse_policy_lock_test checks that the six bits read back 0."
+Toggle gen_shadow_lock_vector.lock_words_concat [17] "logic gen_shadow_lock_vector.lock_words_concat[95:0]"
+Toggle gen_shadow_lock_vector.lock_words_concat [43] "logic gen_shadow_lock_vector.lock_words_concat[95:0]"
+Toggle gen_shadow_lock_vector.lock_words_concat [45] "logic gen_shadow_lock_vector.lock_words_concat[95:0]"
+Toggle gen_shadow_lock_vector.lock_words_concat [65] "logic gen_shadow_lock_vector.lock_words_concat[95:0]"
+Toggle gen_shadow_lock_vector.lock_words_concat [83] "logic gen_shadow_lock_vector.lock_words_concat[95:0]"
+Toggle gen_shadow_lock_vector.lock_words_concat [85] "logic gen_shadow_lock_vector.lock_words_concat[95:0]"
+Toggle lock_vector [17] "logic lock_vector[85:0]"
+Toggle lock_vector [43] "logic lock_vector[85:0]"
+Toggle lock_vector [45] "logic lock_vector[85:0]"
+Toggle lock_vector [65] "logic lock_vector[85:0]"
+Toggle lock_vector [83] "logic lock_vector[85:0]"
+Toggle lock_vector [85] "logic lock_vector[85:0]"
+Toggle lock_vector_o [17] "logic lock_vector_o[85:0]"
+Toggle lock_vector_o [43] "logic lock_vector_o[85:0]"
+Toggle lock_vector_o [45] "logic lock_vector_o[85:0]"
+Toggle lock_vector_o [65] "logic lock_vector_o[85:0]"
+Toggle lock_vector_o [83] "logic lock_vector_o[85:0]"
+Toggle lock_vector_o [85] "logic lock_vector_o[85:0]"
+Toggle shadow_efuse.fields.locks.reserved_17 "logic shadow_efuse.fields.locks.reserved_17[0:0]"
+Toggle shadow_efuse.fields.locks.reserved_43 "logic shadow_efuse.fields.locks.reserved_43[0:0]"
+Toggle shadow_efuse.fields.locks.reserved_45 "logic shadow_efuse.fields.locks.reserved_45[0:0]"
+Toggle shadow_efuse.fields.locks_spare.reserved_1 "logic shadow_efuse.fields.locks_spare.reserved_1[0:0]"
+Toggle shadow_efuse.fields.locks_spare.reserved_19 "logic shadow_efuse.fields.locks_spare.reserved_19[0:0]"
+Toggle shadow_efuse.fields.locks_spare.reserved_21 "logic shadow_efuse.fields.locks_spare.reserved_21[0:0]"
+Toggle shadow_efuse.locks.locks [17] "logic shadow_efuse.locks.locks[95:0]"
+Toggle shadow_efuse.locks.locks [43] "logic shadow_efuse.locks.locks[95:0]"
+Toggle shadow_efuse.locks.locks [45] "logic shadow_efuse.locks.locks[95:0]"
+Toggle shadow_efuse.locks.locks [65] "logic shadow_efuse.locks.locks[95:0]"
+Toggle shadow_efuse.locks.locks [83] "logic shadow_efuse.locks.locks[95:0]"
+Toggle shadow_efuse.locks.locks [85] "logic shadow_efuse.locks.locks[95:0]"
+Toggle shadow_efuse_masked.fields.locks.reserved_17 "logic shadow_efuse_masked.fields.locks.reserved_17[0:0]"
+Toggle shadow_efuse_masked.fields.locks.reserved_43 "logic shadow_efuse_masked.fields.locks.reserved_43[0:0]"
+Toggle shadow_efuse_masked.fields.locks.reserved_45 "logic shadow_efuse_masked.fields.locks.reserved_45[0:0]"
+Toggle shadow_efuse_masked.fields.locks_spare.reserved_1 "logic shadow_efuse_masked.fields.locks_spare.reserved_1[0:0]"
+Toggle shadow_efuse_masked.fields.locks_spare.reserved_19 "logic shadow_efuse_masked.fields.locks_spare.reserved_19[0:0]"
+Toggle shadow_efuse_masked.fields.locks_spare.reserved_21 "logic shadow_efuse_masked.fields.locks_spare.reserved_21[0:0]"
+Toggle shadow_efuse_masked.locks.locks [17] "logic shadow_efuse_masked.locks.locks[95:0]"
+Toggle shadow_efuse_masked.locks.locks [43] "logic shadow_efuse_masked.locks.locks[95:0]"
+Toggle shadow_efuse_masked.locks.locks [45] "logic shadow_efuse_masked.locks.locks[95:0]"
+Toggle shadow_efuse_masked.locks.locks [65] "logic shadow_efuse_masked.locks.locks[95:0]"
+Toggle shadow_efuse_masked.locks.locks [83] "logic shadow_efuse_masked.locks.locks[95:0]"
+Toggle shadow_efuse_masked.locks.locks [85] "logic shadow_efuse_masked.locks.locks[95:0]"
+Toggle shadow_efuse_o.fields.locks.reserved_17 "logic shadow_efuse_o.fields.locks.reserved_17[0:0]"
+Toggle shadow_efuse_o.fields.locks.reserved_43 "logic shadow_efuse_o.fields.locks.reserved_43[0:0]"
+Toggle shadow_efuse_o.fields.locks.reserved_45 "logic shadow_efuse_o.fields.locks.reserved_45[0:0]"
+Toggle shadow_efuse_o.fields.locks_spare.reserved_1 "logic shadow_efuse_o.fields.locks_spare.reserved_1[0:0]"
+Toggle shadow_efuse_o.fields.locks_spare.reserved_19 "logic shadow_efuse_o.fields.locks_spare.reserved_19[0:0]"
+Toggle shadow_efuse_o.fields.locks_spare.reserved_21 "logic shadow_efuse_o.fields.locks_spare.reserved_21[0:0]"
+Toggle shadow_efuse_o.locks.locks [17] "logic shadow_efuse_o.locks.locks[95:0]"
+Toggle shadow_efuse_o.locks.locks [43] "logic shadow_efuse_o.locks.locks[95:0]"
+Toggle shadow_efuse_o.locks.locks [45] "logic shadow_efuse_o.locks.locks[95:0]"
+Toggle shadow_efuse_o.locks.locks [65] "logic shadow_efuse_o.locks.locks[95:0]"
+Toggle shadow_efuse_o.locks.locks [83] "logic shadow_efuse_o.locks.locks[95:0]"
+Toggle shadow_efuse_o.locks.locks [85] "logic shadow_efuse_o.locks.locks[95:0]"
+
+CHECKSUM: "1111300783 2209917376"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs.u_efuse_shadow_reg_access_control
+ANNOTATION: "SEP-EFUSE-TIED-ZERO-LOCKS: the u_efuse_shadow_regs entry of this tag cites how reset, preload, fuse sense and register write hold lock bits 17, 43, 45, 65, 83 and 85 at 0. locks_i is the lock vector (hw/ip/efuse/rtl/efuse_shadow_regs.sv:332). NOT waived: every other lock bit, and the policy write-lock bits 16, 42, 44, 64, 82 and 84. sep_efuse_policy_lock_test checks that the six bits read back 0."
+Toggle locks_i [17] "logic locks_i[85:0]"
+Toggle locks_i [43] "logic locks_i[85:0]"
+Toggle locks_i [45] "logic locks_i[85:0]"
+Toggle locks_i [65] "logic locks_i[85:0]"
+Toggle locks_i [83] "logic locks_i[85:0]"
+Toggle locks_i [85] "logic locks_i[85:0]"
+
+CHECKSUM: "964377414 2346099953"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller
+ANNOTATION: "SEP-EFUSE-TIED-ZERO-LOCKS: the u_efuse_shadow_regs entry of this tag cites how reset, preload, fuse sense and register write hold lock bits 17, 43, 45, 65, 83 and 85 at 0. shadow_regs and shadow_lock_vector are outputs of efuse_shadow_regs (hw/ip/efuse/rtl/efuse_interface_controller.sv:746,757), and shadow_regs_o is the output of the token processing (:454-455). NOT waived: every other lock bit, and the policy write-lock bits 16, 42, 44, 64, 82 and 84. sep_efuse_policy_lock_test checks that the six bits read back 0."
+Toggle shadow_lock_vector [17] "logic shadow_lock_vector[85:0]"
+Toggle shadow_lock_vector [43] "logic shadow_lock_vector[85:0]"
+Toggle shadow_lock_vector [45] "logic shadow_lock_vector[85:0]"
+Toggle shadow_lock_vector [65] "logic shadow_lock_vector[85:0]"
+Toggle shadow_lock_vector [83] "logic shadow_lock_vector[85:0]"
+Toggle shadow_lock_vector [85] "logic shadow_lock_vector[85:0]"
+Toggle shadow_regs.fields.locks.reserved_17 "logic shadow_regs.fields.locks.reserved_17[0:0]"
+Toggle shadow_regs.fields.locks.reserved_43 "logic shadow_regs.fields.locks.reserved_43[0:0]"
+Toggle shadow_regs.fields.locks.reserved_45 "logic shadow_regs.fields.locks.reserved_45[0:0]"
+Toggle shadow_regs.fields.locks_spare.reserved_1 "logic shadow_regs.fields.locks_spare.reserved_1[0:0]"
+Toggle shadow_regs.fields.locks_spare.reserved_19 "logic shadow_regs.fields.locks_spare.reserved_19[0:0]"
+Toggle shadow_regs.fields.locks_spare.reserved_21 "logic shadow_regs.fields.locks_spare.reserved_21[0:0]"
+Toggle shadow_regs.locks.locks [17] "logic shadow_regs.locks.locks[95:0]"
+Toggle shadow_regs.locks.locks [43] "logic shadow_regs.locks.locks[95:0]"
+Toggle shadow_regs.locks.locks [45] "logic shadow_regs.locks.locks[95:0]"
+Toggle shadow_regs.locks.locks [65] "logic shadow_regs.locks.locks[95:0]"
+Toggle shadow_regs.locks.locks [83] "logic shadow_regs.locks.locks[95:0]"
+Toggle shadow_regs.locks.locks [85] "logic shadow_regs.locks.locks[95:0]"
+Toggle shadow_regs_o.fields.locks.reserved_17 "logic shadow_regs_o.fields.locks.reserved_17[0:0]"
+Toggle shadow_regs_o.fields.locks.reserved_43 "logic shadow_regs_o.fields.locks.reserved_43[0:0]"
+Toggle shadow_regs_o.fields.locks.reserved_45 "logic shadow_regs_o.fields.locks.reserved_45[0:0]"
+Toggle shadow_regs_o.fields.locks_spare.reserved_1 "logic shadow_regs_o.fields.locks_spare.reserved_1[0:0]"
+Toggle shadow_regs_o.fields.locks_spare.reserved_19 "logic shadow_regs_o.fields.locks_spare.reserved_19[0:0]"
+Toggle shadow_regs_o.fields.locks_spare.reserved_21 "logic shadow_regs_o.fields.locks_spare.reserved_21[0:0]"
+Toggle shadow_regs_o.locks.locks [17] "logic shadow_regs_o.locks.locks[95:0]"
+Toggle shadow_regs_o.locks.locks [43] "logic shadow_regs_o.locks.locks[95:0]"
+Toggle shadow_regs_o.locks.locks [45] "logic shadow_regs_o.locks.locks[95:0]"
+Toggle shadow_regs_o.locks.locks [65] "logic shadow_regs_o.locks.locks[95:0]"
+Toggle shadow_regs_o.locks.locks [83] "logic shadow_regs_o.locks.locks[95:0]"
+Toggle shadow_regs_o.locks.locks [85] "logic shadow_regs_o.locks.locks[95:0]"
+
+CHECKSUM: "384072331 788183494"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.u_efuse_guard
+ANNOTATION: "SEP-EFUSE-TIED-ZERO-LOCKS: the u_efuse_shadow_regs entry of this tag cites how reset, preload, fuse sense and register write hold lock bits 17, 43, 45, 65, 83 and 85 at 0. locks_i is the lock vector (hw/ip/efuse/rtl/efuse_interface_controller.sv:757,941). NOT waived: every other lock bit, and the policy write-lock bits 16, 42, 44, 64, 82 and 84. sep_efuse_policy_lock_test checks that the six bits read back 0."
+Toggle locks_i [17] "logic locks_i[85:0]"
+Toggle locks_i [43] "logic locks_i[85:0]"
+Toggle locks_i [45] "logic locks_i[85:0]"
+Toggle locks_i [65] "logic locks_i[85:0]"
+Toggle locks_i [83] "logic locks_i[85:0]"
+Toggle locks_i [85] "logic locks_i[85:0]"
+
+CHECKSUM: "246104590 1424068992"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper.u_efuse_interface_controller.gen_mmr_reg.u_efuse_token_processing
+ANNOTATION: "SEP-EFUSE-TIED-ZERO-LOCKS: the u_efuse_shadow_regs entry of this tag cites how reset, preload, fuse sense and register write hold lock bits 17, 43, 45, 65, 83 and 85 at 0. shadow_regs_i is the shadow map (hw/ip/efuse/rtl/efuse_interface_controller.sv:454,746), and shadow_regs_o is that value or 0 (hw/ip/efuse/rtl/efuse_token_processing.sv:335-345). NOT waived: every other lock bit, and the policy write-lock bits 16, 42, 44, 64, 82 and 84. sep_efuse_policy_lock_test checks that the six bits read back 0."
+Toggle shadow_regs_i.fields.locks.reserved_17 "logic shadow_regs_i.fields.locks.reserved_17[0:0]"
+Toggle shadow_regs_i.fields.locks.reserved_43 "logic shadow_regs_i.fields.locks.reserved_43[0:0]"
+Toggle shadow_regs_i.fields.locks.reserved_45 "logic shadow_regs_i.fields.locks.reserved_45[0:0]"
+Toggle shadow_regs_i.fields.locks_spare.reserved_1 "logic shadow_regs_i.fields.locks_spare.reserved_1[0:0]"
+Toggle shadow_regs_i.fields.locks_spare.reserved_19 "logic shadow_regs_i.fields.locks_spare.reserved_19[0:0]"
+Toggle shadow_regs_i.fields.locks_spare.reserved_21 "logic shadow_regs_i.fields.locks_spare.reserved_21[0:0]"
+Toggle shadow_regs_i.locks.locks [17] "logic shadow_regs_i.locks.locks[95:0]"
+Toggle shadow_regs_i.locks.locks [43] "logic shadow_regs_i.locks.locks[95:0]"
+Toggle shadow_regs_i.locks.locks [45] "logic shadow_regs_i.locks.locks[95:0]"
+Toggle shadow_regs_i.locks.locks [65] "logic shadow_regs_i.locks.locks[95:0]"
+Toggle shadow_regs_i.locks.locks [83] "logic shadow_regs_i.locks.locks[95:0]"
+Toggle shadow_regs_i.locks.locks [85] "logic shadow_regs_i.locks.locks[95:0]"
+Toggle shadow_regs_o.fields.locks.reserved_17 "logic shadow_regs_o.fields.locks.reserved_17[0:0]"
+Toggle shadow_regs_o.fields.locks.reserved_43 "logic shadow_regs_o.fields.locks.reserved_43[0:0]"
+Toggle shadow_regs_o.fields.locks.reserved_45 "logic shadow_regs_o.fields.locks.reserved_45[0:0]"
+Toggle shadow_regs_o.fields.locks_spare.reserved_1 "logic shadow_regs_o.fields.locks_spare.reserved_1[0:0]"
+Toggle shadow_regs_o.fields.locks_spare.reserved_19 "logic shadow_regs_o.fields.locks_spare.reserved_19[0:0]"
+Toggle shadow_regs_o.fields.locks_spare.reserved_21 "logic shadow_regs_o.fields.locks_spare.reserved_21[0:0]"
+Toggle shadow_regs_o.locks.locks [17] "logic shadow_regs_o.locks.locks[95:0]"
+Toggle shadow_regs_o.locks.locks [43] "logic shadow_regs_o.locks.locks[95:0]"
+Toggle shadow_regs_o.locks.locks [45] "logic shadow_regs_o.locks.locks[95:0]"
+Toggle shadow_regs_o.locks.locks [65] "logic shadow_regs_o.locks.locks[95:0]"
+Toggle shadow_regs_o.locks.locks [83] "logic shadow_regs_o.locks.locks[95:0]"
+Toggle shadow_regs_o.locks.locks [85] "logic shadow_regs_o.locks.locks[95:0]"
+
+CHECKSUM: "2326136495 1024888589"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_efuse_wrapper
+ANNOTATION: "SEP-EFUSE-TIED-ZERO-LOCKS: the u_efuse_shadow_regs entry of this tag cites how reset, preload, fuse sense and register write hold lock bits 17, 43, 45, 65, 83 and 85 at 0. shadow_regs_o is the token processing output, which is the shadow map or 0 (hw/ip/efuse/rtl/efuse_token_processing.sv:335-345; hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:502). NOT waived: every other lock bit, and the policy write-lock bits 16, 42, 44, 64, 82 and 84. sep_efuse_policy_lock_test checks that the six bits read back 0."
+Toggle shadow_regs_o.fields.locks.reserved_17 "logic shadow_regs_o.fields.locks.reserved_17[0:0]"
+Toggle shadow_regs_o.fields.locks.reserved_43 "logic shadow_regs_o.fields.locks.reserved_43[0:0]"
+Toggle shadow_regs_o.fields.locks.reserved_45 "logic shadow_regs_o.fields.locks.reserved_45[0:0]"
+Toggle shadow_regs_o.fields.locks_spare.reserved_1 "logic shadow_regs_o.fields.locks_spare.reserved_1[0:0]"
+Toggle shadow_regs_o.fields.locks_spare.reserved_19 "logic shadow_regs_o.fields.locks_spare.reserved_19[0:0]"
+Toggle shadow_regs_o.fields.locks_spare.reserved_21 "logic shadow_regs_o.fields.locks_spare.reserved_21[0:0]"
+Toggle shadow_regs_o.locks.locks [17] "logic shadow_regs_o.locks.locks[95:0]"
+Toggle shadow_regs_o.locks.locks [43] "logic shadow_regs_o.locks.locks[95:0]"
+Toggle shadow_regs_o.locks.locks [45] "logic shadow_regs_o.locks.locks[95:0]"
+Toggle shadow_regs_o.locks.locks [65] "logic shadow_regs_o.locks.locks[95:0]"
+Toggle shadow_regs_o.locks.locks [83] "logic shadow_regs_o.locks.locks[95:0]"
+Toggle shadow_regs_o.locks.locks [85] "logic shadow_regs_o.locks.locks[95:0]"
+
+CHECKSUM: "3996545397 2187268593"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto
+ANNOTATION: "SEP-EFUSE-TIED-ZERO-LOCKS: the u_efuse_shadow_regs entry of this tag cites how reset, preload, fuse sense and register write hold lock bits 17, 43, 45, 65, 83 and 85 at 0. shadow_regs_o is the eFuse wrapper output (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:502; hw/sys/sep/rtl/sep_crypto.sv:724), which is the shadow map or 0 (hw/ip/efuse/rtl/efuse_token_processing.sv:335-345). NOT waived: every other lock bit, and the policy write-lock bits 16, 42, 44, 64, 82 and 84. sep_efuse_policy_lock_test checks that the six bits read back 0."
+Toggle shadow_regs_o.fields.locks.reserved_17 "logic shadow_regs_o.fields.locks.reserved_17[0:0]"
+Toggle shadow_regs_o.fields.locks.reserved_43 "logic shadow_regs_o.fields.locks.reserved_43[0:0]"
+Toggle shadow_regs_o.fields.locks.reserved_45 "logic shadow_regs_o.fields.locks.reserved_45[0:0]"
+Toggle shadow_regs_o.fields.locks_spare.reserved_1 "logic shadow_regs_o.fields.locks_spare.reserved_1[0:0]"
+Toggle shadow_regs_o.fields.locks_spare.reserved_19 "logic shadow_regs_o.fields.locks_spare.reserved_19[0:0]"
+Toggle shadow_regs_o.fields.locks_spare.reserved_21 "logic shadow_regs_o.fields.locks_spare.reserved_21[0:0]"
+Toggle shadow_regs_o.locks.locks [17] "logic shadow_regs_o.locks.locks[95:0]"
+Toggle shadow_regs_o.locks.locks [43] "logic shadow_regs_o.locks.locks[95:0]"
+Toggle shadow_regs_o.locks.locks [45] "logic shadow_regs_o.locks.locks[95:0]"
+Toggle shadow_regs_o.locks.locks [65] "logic shadow_regs_o.locks.locks[95:0]"
+Toggle shadow_regs_o.locks.locks [83] "logic shadow_regs_o.locks.locks[95:0]"
+Toggle shadow_regs_o.locks.locks [85] "logic shadow_regs_o.locks.locks[95:0]"
+
+CHECKSUM: "1559387311 103226523"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_crypto.u_sep_lifecycle_ctrl
+ANNOTATION: "SEP-EFUSE-TIED-ZERO-LOCKS: the u_efuse_shadow_regs entry of this tag cites how reset, preload, fuse sense and register write hold lock bits 17, 43, 45, 65, 83 and 85 at 0. shadow_regs_i is the eFuse wrapper output (hw/sys/sep/rtl/efuse/sep_efuse_wrapper.sv:502; hw/sys/sep/rtl/sep_crypto.sv:724,762), which is the shadow map or 0 (hw/ip/efuse/rtl/efuse_token_processing.sv:335-345). NOT waived: every other lock bit, and the policy write-lock bits 16, 42, 44, 64, 82 and 84. sep_efuse_policy_lock_test checks that the six bits read back 0."
+Toggle shadow_regs_i.fields.locks.reserved_17 "logic shadow_regs_i.fields.locks.reserved_17[0:0]"
+Toggle shadow_regs_i.fields.locks.reserved_43 "logic shadow_regs_i.fields.locks.reserved_43[0:0]"
+Toggle shadow_regs_i.fields.locks.reserved_45 "logic shadow_regs_i.fields.locks.reserved_45[0:0]"
+Toggle shadow_regs_i.fields.locks_spare.reserved_1 "logic shadow_regs_i.fields.locks_spare.reserved_1[0:0]"
+Toggle shadow_regs_i.fields.locks_spare.reserved_19 "logic shadow_regs_i.fields.locks_spare.reserved_19[0:0]"
+Toggle shadow_regs_i.fields.locks_spare.reserved_21 "logic shadow_regs_i.fields.locks_spare.reserved_21[0:0]"
+Toggle shadow_regs_i.locks.locks [17] "logic shadow_regs_i.locks.locks[95:0]"
+Toggle shadow_regs_i.locks.locks [43] "logic shadow_regs_i.locks.locks[95:0]"
+Toggle shadow_regs_i.locks.locks [45] "logic shadow_regs_i.locks.locks[95:0]"
+Toggle shadow_regs_i.locks.locks [65] "logic shadow_regs_i.locks.locks[95:0]"
+Toggle shadow_regs_i.locks.locks [83] "logic shadow_regs_i.locks.locks[95:0]"
+Toggle shadow_regs_i.locks.locks [85] "logic shadow_regs_i.locks.locks[95:0]"
