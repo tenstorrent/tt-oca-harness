@@ -29,7 +29,7 @@ Every graded "unchanged" or "cleared" cell of this area names the CTRL line that
 . Stage an image, release reset, open the owner window, and AXI-read `FEAT_CTRL` while `sep_fuse_sense_done_o` is still low.
 . Wait for sense-done and read `SEP_FUSE_SENSE_STATUS` and every shadow word; close the owner window after the grade. AXI-read `FEAT_CTRL` equals the image golden and is not 0.
 . AXI-read every shadow word of `CLASS_KEY`, `CHIPLET_UID`, `SIP_UID` and `SYS_UID`, compare each field with the staged image words, and log the match, the responses and the indexes of the words that differ (`INFO-EFUSE-OTP-PLAIN`).
-. Burn a set of bits through the write-one-to-set path. The draw excludes bits 0 and 1 of the last `CHIPLET_UID` word, which step 6 programs.
+. Burn a set of bits through the write-one-to-set path. Each program of this leaf gets one attempt and must complete without an error. The draw excludes bits 0 and 1 of the last `CHIPLET_UID` word, which step 6 programs.
 . Read the burned bits directly out of the array before re-sensing.
 . Read the last `CHIPLET_UID` word directly, then program its bit 0 and then its bit 1.
 . Cold reset, re-sense, and compare the shadow against image-plus-burned-bits. `sep_fuse_sense_done_o` reads 0 on the last clock of the `rst_ni` hold and rises again after the release (CTRL-RESENSE).
@@ -42,7 +42,7 @@ Every graded "unchanged" or "cleared" cell of this area names the CTRL line that
 |CHK-PRE-SENSE-FAIL-CLOSED
 |AXI `FEAT_CTRL` is 0 while `sep_fuse_sense_done_o` is still low. The read must complete before sense-done, or the closed side was not seen.
 |CHK-SENSE-SHADOW
-|After sense-done every shadow word equals the image golden, the scoreboard judged exactly as many words as the leaf read, and `sep_fuse_sense_done_o` reads 1 after the status read. The `sep_fuse_sense_done` field of `SEP_FUSE_SENSE_STATUS` reads 1 (`CHK-SENSE-STATUS-DONE`, `hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:257-261`); its reserved bits are not graded. A wrong shadow word or a port that stays low fails. Evidence: `CHK-SENSE-SHADOW PASS: sep_fuse_sense_done_o=1 shadow judged=<n>/<n> reads`.
+|After sense-done every shadow word equals the image golden, the leaf read every fuse word and the scoreboard judged each read, and `sep_fuse_sense_done_o` reads 1 after the status read. The `sep_fuse_sense_done` field of `SEP_FUSE_SENSE_STATUS` reads 1 (`CHK-SENSE-STATUS-DONE`, `hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:257-261`); its reserved bits are not graded. A wrong shadow word or a port that stays low fails. Evidence: `CHK-SENSE-SHADOW PASS: sep_fuse_sense_done_o=1 shadow judged=<n>/<n> reads`.
 |CHK-PRE-SENSE-OPEN
 |After sense-done the same `FEAT_CTRL` equals the image golden and is not 0, so the guard actually opened.
 |CHK-OTP-DIRECT
@@ -52,7 +52,7 @@ Every graded "unchanged" or "cleared" cell of this area names the CTRL line that
 |CHK-W1S-PERSIST
 |After cold re-sense the shadow equals the original image plus exactly the burned bits — all twelve, the ten random ones and the two from step 6. The `sep_fuse_sense_done` field of `SEP_FUSE_SENSE_STATUS` reads 1 after the re-sense (`CHK-SENSE-STATUS-DONE`); the reserved bits 31:1 have no stated value and are not graded.
 |CTRL-RESENSE
-|The re-sense of step 7 ran: `sep_fuse_sense_done_o` reads 0 on the last clock of the `rst_ni` hold and rises again after the release (`hw/sys/sep/doc/otp_fuse_controller.adoc`: at cold reset the controller senses the fuse bank). A done kept from the first sense, or a sense that does not finish, logs `CTRL-MISSING RESENSE` and fails the leaf. Evidence: `CTRL-RESENSE seen: sep_fuse_sense_done_o=0 at the end of the rst_ni hold, rise <k> clocks after the release`.
+|The re-sense of step 7 ran: `sep_fuse_sense_done_o` reads 0 on the last clock of the `rst_ni` hold and rises again after the release (`hw/sys/sep/doc/otp_fuse_controller.adoc`: at cold reset the controller senses the fuse bank). A done kept from the first sense, or a sense that does not finish, raises in the base test and fails the leaf. Evidence: `CTRL-RESENSE seen: sep_fuse_sense_done_o=0 at the end of the rst_ni hold, rise <k> clocks after the release`.
 |CHK-SENSE-STATUS-DONE
 |After each status read (the one of CHK-SENSE-SHADOW and the one of CHK-W1S-PERSIST) the `sep_fuse_sense_done` field reads 1 (`hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:257-261`: the field indicates the SEP fuse sense status; the polarity comes from the field name `sep_fuse_sense_done` and its reset value 0). Evidence: `CHK-SENSE-STATUS-DONE PASS: at <CHK-SENSE-SHADOW\|CHK-W1S-PERSIST> sep_fuse_sense_done field=0x1 want=0x1 SEP_FUSE_SENSE_STATUS=0x<v>`.
 |INFO-EFUSE-OTP-PLAIN
@@ -61,7 +61,7 @@ Every graded "unchanged" or "cleared" cell of this area names the CTRL line that
 
 *Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
 
-*Evidence*: the whole-image scope of the compares is part of CHK-SENSE-SHADOW and CHK-W1S-PERSIST and is not a record of its own: `sep_efuse_shadow_check_seq` walks every word of every field `SepEfuseImage.check_fields()` returns, and the shared scoreboard asserts a non-zero value-comparison count, so a sampled or empty compare fails.
+*Evidence*: the whole-image scope of the compares is part of CHK-SENSE-SHADOW and CHK-W1S-PERSIST and is not a record of its own: `sep_efuse_shadow_check_seq` walks every word of every field `SepEfuseImage.check_fields()` returns, and the leaf requires the read count and the judged count to equal the number of fuse words, so a sampled or empty compare fails.
 
 *Model honesty*: the OTP array behind the fuse-command interface is a
 simulation-only behavioural bank, not an OTP macro. Two properties this entry
