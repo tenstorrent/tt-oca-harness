@@ -306,9 +306,10 @@ class SepKmMailbox:
 
     def _validate_frame(self, words: list[int]) -> None:
         """Integrity-check a received frame against the KM wire protocol: header
-        CRC-8, declared payload length, payload CRC-32C, and the monotonic response
-        sequence number. A stale/misframed frame fails here instead of being
-        silently trusted by a downstream value check."""
+        CRC-8, declared payload length, payload CRC-32C, the monotonic response
+        sequence number and, for a RESP_CMD, zero in bits [31:8] of payload words 0
+        to 2 (firmware.adoc, "0x00 - RESP_CMD"). A stale/misframed frame fails here
+        instead of being silently trusted by a downstream value check."""
         hdr = words[0]
         resp_seq = hdr & 0xFF
         resp_id = (hdr >> 8) & 0xFF
@@ -334,6 +335,11 @@ class SepKmMailbox:
             if got_c32 != exp_c32:
                 raise AssertionError(
                     f"KM resp payload CRC32C mismatch: got 0x{got_c32:08x} exp 0x{exp_c32:08x}"
+                )
+            if resp_id == KM_RESP_CMD and any(w >> 8 for w in payload[:3]):
+                raise AssertionError(
+                    "KM RESP_CMD: bits [31:8] of CMD_SEQ_NUM, COMMAND_ID and RETURN_CODE must "
+                    f"read 0 (frame={[hex(w) for w in words]})"
                 )
         if resp_seq != self._resp_seq:
             raise AssertionError(

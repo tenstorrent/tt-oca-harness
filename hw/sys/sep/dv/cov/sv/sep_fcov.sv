@@ -47313,7 +47313,7 @@ module sep_fcov (
           km_inh_warm <= 1'b0;
         end
         if (valid && km_inh && (m.id inside {KmCmdExecRom, KmCmdSramLoadExec, KmCmdSramExec}) &&
-            (rc == KqRcFail) && km_own_hot) begin
+            (kq_ev_w2 == 32'(KqRcFail)) && km_own_hot) begin
           u_sep_km_handover_cg.sample(5'd5, 16'd1);
           if (m.id == KmCmdExecRom)
             u_sep_km_command_cg.sample(5'd0, 16'({kq_id_idx(KmCmdExecRom), 1'b1}));
