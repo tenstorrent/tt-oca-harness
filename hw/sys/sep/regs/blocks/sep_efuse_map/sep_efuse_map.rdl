@@ -41,14 +41,14 @@ addrmap sep_efuse_map {
             sw = rw;
             onwrite = woset;
             hw = r;
-            desc = "lc_state_write_lock, when set, this field is not write-able (neither the eFuse nor the shadow register)";
+            desc = "lc_state_write_lock. Stores its value but has no effect: LC_STATE is never write-locked or read-locked. Lifecycle transition and token checks still apply.";
         } LC_STATE_WRITE_LOCK[0:0] = 0x0;
 
         field {
             sw = rw;
             onwrite = woset;
             hw = r;
-            desc = "lc_state_read_lock, when set, this field is not read-able (neither the eFuse nor the shadow register)";
+            desc = "lc_state_read_lock. Stores its value but has no effect: LC_STATE is never write-locked or read-locked.";
         } LC_STATE_READ_LOCK[1:1] = 0x0;
 
         field {
@@ -635,7 +635,7 @@ addrmap sep_efuse_map {
         field {
             sw = rw;
             hw = rw;
-            desc = "When Transient RMA EN is 1, matching on corresponding *_Tokens will automatically transfer the chip to the corresponding RMA state by setting the LC_STATE reg";
+            desc = "When 1, LC_STATE moves to the corresponding RMA state while an RMA token match is present and no shadow-map access is in progress, at most once per RMA state per reset. A chiplet match needs RMA_SIP already set and, until it ends, blocks a SiP match. When 0, a token match does not change LC_STATE.";
         } transient_rma_en [0:0] = 0x0;
         field {
             sw = rw;
@@ -762,7 +762,7 @@ addrmap sep_efuse_map {
             sw = rw;
             onwrite = woset;
             hw = rw;
-            desc = "Minimum BL1 version that can be loaded by SEPROM";
+            desc = "BL1 security-version flags: independent set-only flags, not a counter. The production ROM requires a manifest's security-version flags to be a bit-superset of bits [127:0]; bits [255:128] are not checked.";
         } version [255:0] = 0x0;
     };
 
@@ -772,7 +772,7 @@ addrmap sep_efuse_map {
             sw = rw;
             onwrite = woset;
             hw = rw;
-            desc = "Minimum BL2 version that can be loaded by BL1. If more boot stages exist, rollback protection can be implemented by BL2.";
+            desc = "BL2 anti-rollback storage for later-stage firmware; set-only. Its encoding and enforcement are defined by the firmware that uses it.";
         } version [255:0] = 0x0;
     };
 
@@ -781,7 +781,7 @@ addrmap sep_efuse_map {
         field {
             sw = rw;
             hw = rw;
-            desc = "Silicon creator's secret device unique ID (also referred to as UDS - Unique Device Secret). The chiplet creator is responsible for CHIPLET_UID provisioning and public identity enrollment. When read-locked, both writability and software visibility are disabled.";
+            desc = "Silicon creator's secret device unique ID (also referred to as UDS - Unique Device Secret). The chiplet creator is responsible for CHIPLET_UID provisioning and public identity enrollment. The write-lock disables programming the fuse and writing the shadow; the read-lock disables reading the fuse and the shadow. Each lock acts independently.";
         } uid [255:0] = 0x0;
     };
 
@@ -799,7 +799,7 @@ addrmap sep_efuse_map {
         field {
             sw = rw;
             hw = rw;
-            desc = "SiP owner's secret device unique ID. The SiP owner is responsible for SIP_UID provisioning and public identity enrollment. When read-locked, both writability and software visibility are disabled.";
+            desc = "SiP owner's secret device unique ID. The SiP owner is responsible for SIP_UID provisioning and public identity enrollment. The write-lock disables programming the fuse and writing the shadow; the read-lock disables reading the fuse and the shadow. Each lock acts independently.";
         } uid [255:0] = 0x0;
     };
 
@@ -817,7 +817,7 @@ addrmap sep_efuse_map {
         field {
             sw = rw;
             hw = rw;
-            desc = "System owner's secret device unique ID. The system owner is responsible for SYS_UID provisioning and public identity enrollment. When read-locked, both writability and software visibility are disabled.";
+            desc = "System owner's secret device unique ID. The system owner is responsible for SYS_UID provisioning and public identity enrollment. The write-lock disables programming the fuse and writing the shadow; the read-lock disables reading the fuse and the shadow. Each lock acts independently.";
         } uid [255:0] = 0x0;
     };
 

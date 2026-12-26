@@ -274,8 +274,8 @@
 <tr><td>4</td><td>TRANSIENT_RMA_EN_WRITE_LOCK</td><td>RW1S</td><td>0x0</td><td>TRANSIENT_RMA_EN_WRITE_LOCK, when set, this field is not write-able (neither the eFuse nor the shadow register)</td></tr>
 <tr><td>3</td><td>SBOOT_DIS_READ_LOCK</td><td>RW1S</td><td>0x0</td><td>sboot_dis_read_lock, when set, this field is not read-able (neither the eFuse nor the shadow register)</td></tr>
 <tr><td>2</td><td>SBOOT_DIS_WRITE_LOCK</td><td>RW1S</td><td>0x0</td><td>sboot_dis_write_lock, when set, this field is not write-able (neither the eFuse nor the shadow register)</td></tr>
-<tr><td>1</td><td>LC_STATE_READ_LOCK</td><td>RW1S</td><td>0x0</td><td>lc_state_read_lock, when set, this field is not read-able (neither the eFuse nor the shadow register)</td></tr>
-<tr><td>0</td><td>LC_STATE_WRITE_LOCK</td><td>RW1S</td><td>0x0</td><td>lc_state_write_lock, when set, this field is not write-able (neither the eFuse nor the shadow register)</td></tr>
+<tr><td>1</td><td>LC_STATE_READ_LOCK</td><td>RW1S</td><td>0x0</td><td>lc_state_read_lock. Stores its value but has no effect: LC_STATE is never write-locked or read-locked.</td></tr>
+<tr><td>0</td><td>LC_STATE_WRITE_LOCK</td><td>RW1S</td><td>0x0</td><td>lc_state_write_lock. Stores its value but has no effect: LC_STATE is never write-locked or read-locked. Lifecycle transition and token checks still apply.</td></tr>
 </table>
 <h3 id="LOCKS_SPARE">LOCKS_SPARE</h3>
 <table>
@@ -320,7 +320,7 @@
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
 <tr><td>31:1</td><td>rsvd</td><td>RW</td><td>0x0</td><td>Unused</td></tr>
-<tr><td>0</td><td>transient_rma_en</td><td>RW</td><td>0x0</td><td>When Transient RMA EN is 1, matching on corresponding *_Tokens will automatically transfer the chip to the corresponding RMA state by setting the LC_STATE reg</td></tr>
+<tr><td>0</td><td>transient_rma_en</td><td>RW</td><td>0x0</td><td>When 1, LC_STATE moves to the corresponding RMA state while an RMA token match is present and no shadow-map access is in progress, at most once per RMA state per reset. A chiplet match needs RMA_SIP already set and, until it ends, blocks a SiP match. When 0, a token match does not change LC_STATE.</td></tr>
 </table>
 <h3 id="SIP_DIS">SIP_DIS</h3>
 <table>
@@ -371,17 +371,17 @@
 <h3 id="BL1_VERSION">BL1_VERSION</h3>
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
-<tr><td>255:0</td><td>version</td><td>RW1S</td><td>0x0</td><td>Minimum BL1 version that can be loaded by SEPROM</td></tr>
+<tr><td>255:0</td><td>version</td><td>RW1S</td><td>0x0</td><td>BL1 security-version flags: independent set-only flags, not a counter. The production ROM requires a manifest&#x27;s security-version flags to be a bit-superset of bits [127:0]; bits [255:128] are not checked.</td></tr>
 </table>
 <h3 id="BL2_VERSION">BL2_VERSION</h3>
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
-<tr><td>255:0</td><td>version</td><td>RW1S</td><td>0x0</td><td>Minimum BL2 version that can be loaded by BL1. If more boot stages exist, rollback protection can be implemented by BL2.</td></tr>
+<tr><td>255:0</td><td>version</td><td>RW1S</td><td>0x0</td><td>BL2 anti-rollback storage for later-stage firmware; set-only. Its encoding and enforcement are defined by the firmware that uses it.</td></tr>
 </table>
 <h3 id="CHIPLET_UID">CHIPLET_UID</h3>
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
-<tr><td>255:0</td><td>uid</td><td>RW</td><td>0x0</td><td>Silicon creator&#x27;s secret device unique ID (also referred to as UDS - Unique Device Secret). The chiplet creator is responsible for CHIPLET_UID provisioning and public identity enrollment. When read-locked, both writability and software visibility are disabled.</td></tr>
+<tr><td>255:0</td><td>uid</td><td>RW</td><td>0x0</td><td>Silicon creator&#x27;s secret device unique ID (also referred to as UDS - Unique Device Secret). The chiplet creator is responsible for CHIPLET_UID provisioning and public identity enrollment. The write-lock disables programming the fuse and writing the shadow; the read-lock disables reading the fuse and the shadow. Each lock acts independently.</td></tr>
 </table>
 <h3 id="SIP_PUBK_HASH0">SIP_PUBK_HASH0</h3>
 <table>
@@ -391,7 +391,7 @@
 <h3 id="SIP_UID">SIP_UID</h3>
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
-<tr><td>255:0</td><td>uid</td><td>RW</td><td>0x0</td><td>SiP owner&#x27;s secret device unique ID. The SiP owner is responsible for SIP_UID provisioning and public identity enrollment. When read-locked, both writability and software visibility are disabled.</td></tr>
+<tr><td>255:0</td><td>uid</td><td>RW</td><td>0x0</td><td>SiP owner&#x27;s secret device unique ID. The SiP owner is responsible for SIP_UID provisioning and public identity enrollment. The write-lock disables programming the fuse and writing the shadow; the read-lock disables reading the fuse and the shadow. Each lock acts independently.</td></tr>
 </table>
 <h3 id="SYS_PUBK_HASH">SYS_PUBK_HASH</h3>
 <table>
@@ -401,7 +401,7 @@
 <h3 id="SYS_UID">SYS_UID</h3>
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
-<tr><td>255:0</td><td>uid</td><td>RW</td><td>0x0</td><td>System owner&#x27;s secret device unique ID. The system owner is responsible for SYS_UID provisioning and public identity enrollment. When read-locked, both writability and software visibility are disabled.</td></tr>
+<tr><td>255:0</td><td>uid</td><td>RW</td><td>0x0</td><td>System owner&#x27;s secret device unique ID. The system owner is responsible for SYS_UID provisioning and public identity enrollment. The write-lock disables programming the fuse and writing the shadow; the read-lock disables reading the fuse and the shadow. Each lock acts independently.</td></tr>
 </table>
 <h3 id="STATUS_RPT">STATUS_RPT</h3>
 <table>

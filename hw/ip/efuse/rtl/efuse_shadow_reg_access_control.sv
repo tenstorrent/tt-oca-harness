@@ -98,7 +98,7 @@ module efuse_shadow_reg_access_control #(
     sw_lock_bits = find_efuse_sw_lock(efuse_addr_t'(addr_i));
   end
 
-  // The lifecycle-state field's locks are applied by efuse_shadow_regs.
+  // The lifecycle-state field ignores its own read and write locks.
   assign lc_state_access_o = HAS_LC_STATE && (field_index == '0);
   assign hw_write_locked   = !lc_state_access_o &&
                              field_locked(locks_i & ~SHADOW_WRITE_EXEMPT_LOCKS, field_index, 1'b0);

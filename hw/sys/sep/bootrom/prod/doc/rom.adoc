@@ -1214,8 +1214,8 @@ reads `CHIPLET_DBG` (bit 1) of each at [S18] (<<sec:fuse_chiplet_dbg>>).
 (<<sec:payload>>). Read-locked before hand-off.
 |`PUBK_REVOKE` |`0x10930888` |32 b |Device-held root-key revocation bits
 (<<sec:secure_boot>>).
-|`BL1_VERSION` |`0x1093088C` |256 b |Anti-rollback thermometer for the BL1 manifest security
-version (<<sec:secure_boot>>).
+|`BL1_VERSION` |`0x1093088C` |256 b |Device security-version flags for the BL1 manifest
+(independent flags, not a counter; <<sec:secure_boot>>).
 |`CHIPLET_PUBK_HASH0` / `HASH1` |`0x10930978` / `0x10930998` |256 b each |SHA-256 digests of
 the chiplet-creator field-programmable RSA-3072 public keys; select bits 16 / 17
 (<<tbl:key_slots>>).

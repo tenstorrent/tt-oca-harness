@@ -50,7 +50,9 @@ match = (SHA256(token[255:0]) == expected_digest[255:0])
 
 Hashing is sequential; the digest comparison is combinational. The computed
 digest and its valid bit survive reset. A new start clears validity; hash
-completion replaces the digest. Test enable freezes those retained latches. The presented token
+completion replaces the digest. Test enable freezes those retained latches.
+`SECURE_TM` does not gate token submission, hashing or comparison: a SEC_DIS
+go starts the hash and comparison at either `SECURE_TM` value. The presented token
 and expected digest must not enter scannable storage.
 
 RMA comparisons require both a valid computed digest and completed fuse sensing,
