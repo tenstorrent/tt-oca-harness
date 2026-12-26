@@ -287,6 +287,11 @@ Not covered:
     key-path tap instead, as whole-vector terms that a correct KM fails with
     probability at most 2^-128 each; the shred write order and the number of
     shred passes are not graded.
+
+FCOV owner window (``env/sep_fcov_gate.py``): open from the transfer on the
+revoked handle (CHK-CLOSED) to the end of CHK-REVOKE-TWICE on the full vault. A
+refusal cell of ``cp_cmd_x_outcome`` samples when its ``km_cmdset_pass`` bit
+rises, after its check and CHK-ALIVE pass.
 """
 
 from __future__ import annotations

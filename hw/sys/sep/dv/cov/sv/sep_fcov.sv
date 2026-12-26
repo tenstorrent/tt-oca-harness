@@ -16039,6 +16039,8 @@ module sep_fcov (
   // The alias unit changed the address of its last request in the SMU/AP
   // range. The source page of a region lies in that range too, so the address
   // alone does not separate an alias stall from an outbound-filter stall.
+  // One flag serves both channels: the owner has one outbound request
+  // outstanding at a time.
   logic os_remap_q = 1'b0;
   wire [2:0] os_blk = (dma_busy_i === 1'b1) ? 3'd5 : (os_remap_q ? 3'd4 : 3'd3);
   always @(posedge clk_i) begin
@@ -46069,7 +46071,7 @@ module sep_fcov (
       // The specification gives CMD_HW_VER and CMD_STAT no failure response.
       ignore_bins hw_ver_nonsuccess = {5'b0000_1};
       ignore_bins stat_nonsuccess = {5'b0011_1};
-      // CMD_ENGINE_SHRED: no specified trigger, not graded.
+      // CMD_ENGINE_SHRED: no sentence names a refused argument, not graded.
       ignore_bins engine_shred_nonsuccess = {5'b1011_1};
     }
     cp_ret_code: coverpoint v[7:0] iff (pt == 5'd1) {
@@ -46923,7 +46925,8 @@ module sep_fcov (
   // 2 CMD_KEY_TRANSFER, 3 CMD_KEY_LOAD, 4 CMD_OTP_READ_LOCK_COLD. The test
   // writes a bit after the check of that refusal passes. km_cs_ref holds, per
   // command, that the last frame that reached its handler in the window ended
-  // with the graded code; the cell samples only when the label bit rises.
+  // with the graded code; the cell samples only when the label bit rises. A
+  // RESP_CMD that pairs with no inbound frame clears every bit.
   int unsigned km_cmdset_pass = 0;
   logic [4:0] km_cs_pass_q = '0, km_cs_ref = '0;
   // cp_ho_scramble.
@@ -47321,6 +47324,7 @@ module sep_fcov (
     // ---- cp_cmd_x_outcome, the refusals of sep_km_command_set_rand_test ----
     km_cs_pass_q <= 5'(km_cmdset_pass);
     if (kq_held || !km_own_cs) km_cs_ref <= '0;
+    else if (kq_ev_done && (kq_ev_rid == KmRespCmd) && !kq_ev_mv) km_cs_ref <= '0;
     else if (kq_ev_done && kq_ev_mv && (kq_ev_rid == KmRespCmd) &&
              (kq_first(kq_ev_m) == 3'd6)) begin
       case (kq_ev_m.id)

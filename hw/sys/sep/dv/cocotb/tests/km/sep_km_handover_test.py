@@ -33,8 +33,9 @@ Checkers:
                   observed.
 
 FCOV owner window (``env/sep_fcov_gate.py``): open from the first CMD_EXEC_ROM
-of CHK-INHIBIT to CHK-INHIBIT-RST, so ``cp_ho_inhibit`` samples only the
-responses those two checks grade. A FAIL closes it.
+of CHK-INHIBIT to CHK-INHIBIT-RST, so ``cp_ho_inhibit`` and the CMD_EXEC_ROM
+refusal of ``cp_cmd_x_outcome`` sample only the responses those two checks
+grade. A FAIL closes it.
 """
 
 from __future__ import annotations
