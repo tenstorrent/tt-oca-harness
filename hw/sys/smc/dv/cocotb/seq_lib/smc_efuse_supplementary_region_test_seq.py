@@ -4,7 +4,10 @@
 
 Sources: architecture.adoc (Supplementary Fuse Region: Sensing and Export, Supplementary Locks,
 Access Path), memmap.adoc (the supplementary fuse window), smc_efuse_map.rdl (SUPPLEMENTARY_LOCKS),
-efuse_interface_ctrl.rdl (EFUSE_PROGRAM_ADDR, EFUSE_READ_ADDR, the request and address errors);
+efuse_interface_ctrl.rdl (EFUSE_PROGRAM_ADDR, EFUSE_READ_ADDR, the request and address errors),
+smc-programming.adoc (eFuse: "Programming operations are not reflected in the shadow registers until
+the next primary reset"; the section gives the supplementary region "shadow registers" of its own,
+whose fuses the same control interface programs from bit 2048);
 the region of the reference wrappers is the one architecture.adoc describes (128 words in lock
 regions ending at words 64, 96 and 128).
 
@@ -13,7 +16,8 @@ The image the testcase writes carries a seeded pattern in the 128 supplementary 
 is the per-word model of the supplementary shadow file: it starts from the image and changes only
 when a write to an unlocked region lands. ``fused`` is the per-word model of the fuses: it starts
 from the image and changes only when an accepted program burns a bit. A shadow write changes no
-fuse, so after a cold reset the shadow file holds ``fused`` again.
+fuse and a program changes no shadow word, so after a cold reset the shadow file holds ``fused``
+again.
 """
 
 from __future__ import annotations
@@ -98,12 +102,18 @@ EXTERNAL_AR_PROBE = "tb_axil_external_arvalid"
 #: Word of each lock region the guard commands target (two past the region's first word).
 GUARD_OFFSET = 2
 GUARD_BIT = 7
-#: Supplementary word and bit the leaf programs (region 1); the testcase clears that bit in the
-#: image so the program is a 0-to-1 transition.
+#: Supplementary word and bit S4 programs (region 1).
 PROG_WORD = 70
 PROG_BIT = 5
 #: Supplementary words at the region boundaries: (first word, last word) per lock region.
 REGION_WORDS = tuple((0 if r == 0 else REGION_END[r - 1], REGION_END[r] - 1) for r in range(3))
+#: Supplementary word -> fuse bit of every program the leaf issues that is accepted: the one of S4
+#: and the guard commands S5 aims at the next, unlocked region. The testcase clears these bits in
+#: the image, so each program is a 0-to-1 transition.
+BURN_BITS = {
+    PROG_WORD: PROG_BIT,
+    **{first + GUARD_OFFSET: GUARD_BIT for first, _last in REGION_WORDS[1:]},
+}
 
 
 #: The three windows the eFuse controller decodes: first byte and byte count of each.
@@ -439,6 +449,13 @@ class smc_efuse_supplementary_region_test_seq(SmcResetSeqBase, SmcCsrSeq):
         await self._wr(f"{label}_OFF", READ_CTRL, 0)
         return await self._rd_ok(f"{label}_STATUS", STATUS), ctrl
 
+    def _require_shadow_bit_0(self, step: str, word: int, bit: int) -> None:
+        """Stimulus guard: a program that also changed the shadow word would change this bit."""
+        assert self.shadow[word] >> bit & 1 == 0, (
+            f"{step}: shadow word {word} holds 0x{self.shadow[word]:08x}, bit {bit} is 1 before "
+            "its program"
+        )
+
     def _burn(self, bit: int) -> None:
         """Book an accepted program of fuse ``bit`` in the fuse model."""
         word, offset = divmod(bit - SUPP_BIT_BASE, 32)
@@ -492,7 +509,8 @@ class smc_efuse_supplementary_region_test_seq(SmcResetSeqBase, SmcCsrSeq):
         image = self.image
         assert len(image) == IMAGE_WORDS, f"image holds {len(image)} words, not {IMAGE_WORDS}"
         assert all(w == 0 for w in image[:MAP_WORDS]), "the image sets a harness word"
-        assert image[MAP_WORDS + PROG_WORD] & (1 << PROG_BIT) == 0, "the program bit is set"
+        for word, bit in BURN_BITS.items():
+            assert not image[MAP_WORDS + word] >> bit & 1, f"image word {word} bit {bit} is set"
         self._rnd = random.Random(self.seed ^ 0x5A5A_0001)
         self.shadow = list(image[MAP_WORDS:])
         self.fused = list(image[MAP_WORDS:])
@@ -607,18 +625,29 @@ class smc_efuse_supplementary_region_test_seq(SmcResetSeqBase, SmcCsrSeq):
                 self.shadow[word] = values[word]
             for word in order:
                 await self._rd(f"S3B_{label}_RB_{word}", supp_addr(word), values[word])
+        # The complement of a bit that is programmed later is 1, the value its fuse will hold.
+        # Such a bit goes to 0 before its program, so S8 finds it different from its fuse too.
+        for word, bit in sorted(BURN_BITS.items()):
+            value = complement[word] & ~(1 << bit)
+            await self._wr(f"S3B_BURN_WR_{word}", supp_addr(word), value)
+            self.shadow[word] = value
+            await self._rd(f"S3B_BURN_RB_{word}", supp_addr(word), value)
         self._done("S3B")
         self._chk(
             "CHK-SUPP-COMPLEMENT",
             "all %d supplementary words took the image word of the mirrored position in ascending "
             "order and then the complement of their own image word in descending order, each pass "
-            "read back after its last write (word 0: 0x%08x then 0x%08x)",
+            "read back after its last write (word 0: 0x%08x then 0x%08x); then the bits that are "
+            "programmed later went to 0: %s",
             SUPP_WORDS,
             mirror[0],
             complement[0],
+            ", ".join(f"word {word} bit {bit}" for word, bit in sorted(BURN_BITS.items())),
         )
 
-        # S4: program one supplementary bit and read the word back through the read interface
+        # S4: program one supplementary bit and read the word back through the read interface.
+        # The shadow word keeps the value it held before the program until the next sense.
+        self._require_shadow_bit_0("S4", PROG_WORD, PROG_BIT)
         bit = supp_bit(PROG_WORD, PROG_BIT)
         hits_p = await self._count_command_cycles_during(
             PROGRAM_PROBE, self._program("S4_PROG", bit)
@@ -642,14 +671,15 @@ class smc_efuse_supplementary_region_test_seq(SmcResetSeqBase, SmcCsrSeq):
         assert status & ERRORS == 0, f"S4: status 0x{status:08x} reports an error"
         # the last supplementary word is inside the bound: a read of it is issued, no error
         await self._guard_cmd("S4_LAST_READ", "read", supp_bit(SUPP_WORDS - 1), refused=False)
-        window = await self._rd_ok("S4_WINDOW", supp_addr(PROG_WORD))
+        window = await self._rd("S4_WINDOW", supp_addr(PROG_WORD), self.shadow[PROG_WORD])
         self._done("S4")
         self._chk(
             "CHK-SUPP-PROGRAM-READ",
             "EFUSE_PROGRAM_ADDR=%d (word %d bit %d) programmed with status 0 and %d program "
             "command cycles; EFUSE_READ_ADDR=%d returned 0x%08x = image word | bit after %d read "
             "command cycles (the live controls of the command probes); no request or address "
-            "error; the shadow word reads 0x%08x until the next sense (measured, not compared)",
+            "error; the shadow word still reads 0x%08x, its value before the program, with that "
+            "bit 0",
             bit,
             PROG_WORD,
             PROG_BIT,
@@ -694,6 +724,7 @@ class smc_efuse_supplementary_region_test_seq(SmcResetSeqBase, SmcCsrSeq):
         # S5: write locks then read locks, region by region, with the neighbour open
         rejected = 0
         irq_edges = 0
+        unchanged: list[str] = []
         for region, (first, last) in enumerate(REGION_WORDS):
             await self._set_supp_locks(f"S5_WLOCK_{region}", write_lock_bit(region))
             for word in (first, last):
@@ -717,9 +748,14 @@ class smc_efuse_supplementary_region_test_seq(SmcResetSeqBase, SmcCsrSeq):
             await self._guard_cmd(f"S5_GR_{region}", "read", supp_bit(gword), refused=False)
             if region + 1 < len(REGION_WORDS):
                 nword = REGION_WORDS[region + 1][0] + GUARD_OFFSET
+                self._require_shadow_bit_0("S5", nword, GUARD_BIT)
                 await self._guard_cmd(
                     f"S5_GPN_{region}", "program", supp_bit(nword, GUARD_BIT), refused=False
                 )
+                held = await self._rd(
+                    f"S5_GPN_WINDOW_{region}", supp_addr(nword), self.shadow[nword]
+                )
+                unchanged.append(f"word {nword} 0x{held:08x}")
             if region + 1 < len(REGION_WORDS):
                 nxt = REGION_WORDS[region + 1][0]
                 value = self._fresh()
@@ -794,9 +830,12 @@ class smc_efuse_supplementary_region_test_seq(SmcResetSeqBase, SmcCsrSeq):
             "CHK-SUPP-GUARD",
             "the guard decided each command by its own region's SUPPLEMENTARY_LOCKS pair: "
             "refused (0 fuse-command cycles, done and status set, efuse_req_error alone, cleared "
-            "after) %s; accepted (fuse command issued, done with status 0, no error) %s",
+            "after) %s; accepted (fuse command issued, done with status 0, no error) %s; the "
+            "shadow words of the two programs accepted beside a locked region kept their value, "
+            "with the programmed bit 0: %s",
             " ".join(f"{label}:{kind}@{bit}" for label, kind, bit, _o in refused),
             " ".join(f"{label}:{kind}@{bit}" for label, kind, bit, _o in accepted),
+            ", ".join(unchanged),
         )
 
         # S7: commands at the first bit past the region set the address errors, no fuse command
@@ -845,15 +884,21 @@ class smc_efuse_supplementary_region_test_seq(SmcResetSeqBase, SmcCsrSeq):
         # S8: a cold reset senses the fuses again: every shadow write and lock is gone, every
         # programmed bit is there. Each word last held something else than its fuse word. A bit
         # that already equals its fuse cannot show the new sense: only the words S5 rewrote after
-        # S3B (the first word of every region but the first) and the programmed bits may hold one.
-        burned = [n for n in range(SUPP_WORDS) if self.fused[n] != image[MAP_WORDS + n]]
+        # S3B (the first word of every region but the first) may hold one.
+        burned = {
+            n: self.fused[n] ^ image[MAP_WORDS + n]
+            for n in range(SUPP_WORDS)
+            if self.fused[n] != image[MAP_WORDS + n]
+        }
+        assert burned == {word: 1 << bit for word, bit in BURN_BITS.items()}, (
+            f"S8: the fuse model holds the programmed bits {burned}, expected {BURN_BITS}"
+        )
         same = [~(a ^ b) & _WORD_MASK for a, b in zip(self.shadow, self.fused)]
         stale = [word for word, bits in enumerate(same) if bits == _WORD_MASK]
         assert not stale, f"S8: words {stale} already hold their fuse word before the cold reset"
         rewritten = {first for first, _last in REGION_WORDS[1:]}
         for word, bits in enumerate(same):
-            programmed = self.fused[word] ^ image[MAP_WORDS + word]
-            assert word in rewritten or bits == programmed, (
+            assert word in rewritten or bits == 0, (
                 f"S8: word {word} holds bits 0x{bits:08x} equal to their fuse before the cold reset"
             )
         same_bits = sum(bin(bits).count("1") for bits in same)
@@ -885,16 +930,16 @@ class smc_efuse_supplementary_region_test_seq(SmcResetSeqBase, SmcCsrSeq):
         for word, value in enumerate(self.fused):
             await self._rd(f"S8_RD_{word}", supp_addr(word), value)
         await self._read_supp_locks("S8_LOCKS")
-        assert PROG_WORD in burned, "S8: the fuse model lost the bit S4 programmed"
         self._done("S8")
         self._chk(
             "CHK-SUPP-RESENSE",
             "tb_fuse_sense_done read 0 under the cold reset and rose again after it; all %d "
             "supplementary words read their fuse word, not the value the shadow held before "
-            "(image words, with the programmed bits set in words %s); %d of %d bits differed from "
-            "their fuse before the reset; SUPPLEMENTARY_LOCKS went from 0x%x to 0",
+            "(image words, with the programmed bits set in words %s, each 0 in the shadow before); "
+            "%d of %d bits differed from their fuse before the reset; SUPPLEMENTARY_LOCKS went "
+            "from 0x%x to 0",
             SUPP_WORDS,
-            burned,
+            sorted(burned),
             32 * SUPP_WORDS - same_bits,
             32 * SUPP_WORDS,
             locks_before,

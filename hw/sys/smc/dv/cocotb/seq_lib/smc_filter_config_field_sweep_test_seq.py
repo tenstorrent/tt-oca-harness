@@ -17,6 +17,11 @@ space, and the ones pattern gives `src_id` a value no source of this bench
 carries. The zeros pattern clears `entry_enabled` again before the next entry
 is touched.
 
+`memmap.adoc` (Generated Register Blocks) gives what a write that strobes half
+of a register stores and not how it is answered. The response of every
+half-register write an entry accepts is therefore logged and not compared, and
+the readback grades the stored bits.
+
 `locked` is `onwrite = woset`, so only a reset clears it, and a locked entry
 steers every later configuration write to its AXI-Lite error subordinate, which
 terminates it with SLVERR. Its leg therefore runs after every entry has
@@ -31,9 +36,10 @@ With all 32 entries locked, the bench reset agent applies one cold reset. The
 first reads after it hold every entry to the documented field resets of
 `filter_ctrl.adoc` (`data_bus_width` 0x3, every other FILTER_CONFIG field 0,
 `START_ADDR[55:0]` 0x0, `END_ADDR[55:0]` 0x7) with `locked` clear, and an
-`allow_ns` write to each entry then answers OKAY and reads back, so the lock
-did not survive the reset. Whether the reserved bits read 0 is open:
-they are logged and never compared.
+8-byte `allow_ns` write to each entry then answers OKAY and reads back, so the
+lock did not survive the reset. In each of these reads the bits outside the
+fields must read 0: `memmap.adoc`, Generated Register Blocks, lists the filter
+controls and states "Bits that belong to no field read 0".
 
 `START_ADDR` and `END_ADDR` are not written here. Hardware writes a widened
 range back into them when the programmed range falls inside one granule, so the
@@ -41,8 +47,6 @@ written value is not the value the next read returns.
 """
 
 from __future__ import annotations
-
-from collections import Counter
 
 import cocotb
 from cocotb.utils import get_sim_time
@@ -77,6 +81,12 @@ _ACCESSES_PER_COLD_RESET_LEG = 7
 
 # Documented resets and masks, hw/ip/axi_filter/regs/gen/c/filter_ctrl.h.
 _FILTER_H = _REPO / "hw" / "ip" / "axi_filter" / "regs" / "gen" / "c" / "filter_ctrl.h"
+
+
+def _field_shift(mask: int) -> int:
+    return (mask & -mask).bit_length() - 1
+
+
 _CFG_FIELDS = (
     "locked",
     "allow_burst",
@@ -103,7 +113,9 @@ _END_FIELD = _field_mask(_FILTER_H, "FILTER_CTRL__END_ADDR__END_ADDR_bm")
 _START_RESET = _field_mask(_FILTER_H, "FILTER_CTRL__START_ADDR__START_ADDR_reset")
 _END_RESET = _field_mask(_FILTER_H, "FILTER_CTRL__END_ADDR__END_ADDR_reset")
 _ALLOW_NS_WRITE = _CFG_MASKS["allow_ns"]
-_LOWER_HALF_BYTES = 4
+_CFG_RESET_WORD = sum(
+    value << _field_shift(_CFG_MASKS[name]) for name, value in _CFG_FIELD_RESETS.items()
+)
 _OKAY = 0
 FUSE_SENSE_BOUND_SMC_CYCLES = 200_000
 _FUSE_PROBES = ("tb_fuse_sense_done", "tb_fuse_reset_n", "tb_rst_warm_smc_clk_n")
@@ -118,7 +130,7 @@ def _lock_mask(inst: RegInstance) -> int:
 
 
 def _field(word: int, mask: int) -> int:
-    return (word & mask) >> ((mask & -mask).bit_length() - 1)
+    return (word & mask) >> _field_shift(mask)
 
 
 def _cfg_fields(word: int) -> dict[str, int]:
@@ -171,6 +183,15 @@ class smc_filter_config_field_sweep_test_seq(SmcResetSeqBase, SmcRegblockFieldSw
             f"{label} @ 0x{addr:08x}: FILTER_CONFIG 0x{word:016x} has fields {bad}, "
             f"filter_ctrl.adoc gives {want}"
         )
+        self._check_reserved(f"{label} FILTER_CONFIG", addr, word, _CFG_DECLARED)
+
+    @staticmethod
+    def _check_reserved(label: str, addr: int, word: int, fields: int) -> None:
+        stray = word & ~fields
+        assert stray == 0, (
+            f"{label} @ 0x{addr:08x}: reads 0x{word:016x} with 0x{stray:x} in bits that belong "
+            f"to no field, memmap.adoc gives 0"
+        )
 
     async def _fuse_sense_after_reset(self) -> None:
         at_release = _probe_levels()
@@ -206,11 +227,8 @@ class smc_filter_config_field_sweep_test_seq(SmcResetSeqBase, SmcRegblockFieldSw
 
     async def _reset_words(
         self, entries: list[RegInstance], siblings: dict[int, tuple[int, int]]
-    ) -> tuple[list[int], Counter, Counter, Counter]:
+    ) -> list[int]:
         unlocked: list[int] = []
-        cfg_rsvd: Counter = Counter()
-        start_rsvd: Counter = Counter()
-        end_rsvd: Counter = Counter()
         for inst in entries:
             start_addr, end_addr = siblings[inst.addr]
             cfg = await self._read64(f"{inst.label}:post_reset_cfg", inst.addr)
@@ -230,11 +248,10 @@ class smc_filter_config_field_sweep_test_seq(SmcResetSeqBase, SmcRegblockFieldSw
                 f"{inst.label} END_ADDR @ 0x{end_addr:08x}: [55:0] reads "
                 f"0x{end & _END_FIELD:x}, filter_ctrl.adoc gives 0x{_END_RESET:x}"
             )
-            cfg_rsvd[cfg & ~_CFG_DECLARED] += 1
-            start_rsvd[start & ~_START_FIELD] += 1
-            end_rsvd[end & ~_END_FIELD] += 1
+            self._check_reserved(f"{inst.label} START_ADDR", start_addr, start, _START_FIELD)
+            self._check_reserved(f"{inst.label} END_ADDR", end_addr, end, _END_FIELD)
             self.reset_words_read += 1
-        return unlocked, cfg_rsvd, start_rsvd, end_rsvd
+        return unlocked
 
     async def _writable(self, entries: list[RegInstance]) -> None:
         set_ns = dict(_CFG_FIELD_RESETS, allow_ns=1)
@@ -243,13 +260,17 @@ class smc_filter_config_field_sweep_test_seq(SmcResetSeqBase, SmcRegblockFieldSw
                 f"{inst.label}:allow_ns",
                 inst.addr,
                 SmcSysAxiOp.WRITE,
-                _LOWER_HALF_BYTES,
-                _ALLOW_NS_WRITE,
+                inst.width_bytes,
+                _CFG_RESET_WORD | _ALLOW_NS_WRITE,
             )
             got = await self._read64(f"{inst.label}:allow_ns_rb", inst.addr)
             self._check_cfg(inst.label, inst.addr, got, set_ns)
             await self._access(
-                f"{inst.label}:restore", inst.addr, SmcSysAxiOp.WRITE, _LOWER_HALF_BYTES, 0
+                f"{inst.label}:restore",
+                inst.addr,
+                SmcSysAxiOp.WRITE,
+                inst.width_bytes,
+                _CFG_RESET_WORD,
             )
             got = await self._read64(f"{inst.label}:restore_rb", inst.addr)
             self._check_cfg(inst.label, inst.addr, got, _CFG_FIELD_RESETS)
@@ -279,7 +300,10 @@ class smc_filter_config_field_sweep_test_seq(SmcResetSeqBase, SmcRegblockFieldSw
         )
         locked_word = reg.reset_word | lock
 
-        await self.csr_write(f"{inst.label}:lock", inst.addr + half, lock >> (half * 8), half)
+        resp = await self._write_response_logged(
+            f"{inst.label}:lock", inst.addr + half, lock >> (half * 8), half
+        )
+        self.half_write_responses[resp] += 1
         got = await self.csr_read(
             f"{inst.label}:lock_rb", inst.addr, expected=locked_word, length=inst.width_bytes
         )
@@ -328,7 +352,7 @@ class smc_filter_config_field_sweep_test_seq(SmcResetSeqBase, SmcRegblockFieldSw
         count = len(entries)
 
         for inst in entries:
-            await self.granule_cycle(inst)
+            await self.granule_cycle(inst, half_response_stated=False)
         cocotb.log.info(
             "CHK-FILTER-CONFIG-FIELD-SWEEP: %d filter entries each read their RDL reset, "
             "took the all-ones and all-zeros pattern of every software-writable "
@@ -348,10 +372,15 @@ class smc_filter_config_field_sweep_test_seq(SmcResetSeqBase, SmcRegblockFieldSw
             "%s field went from clear to set on a write of 1, and the entry then refused "
             "both a write of 0 over that bit and a write of the other half with SLVERR "
             "(%d refusals) while still reading the locked word, so the refused writes took "
-            "no effect; every write before the lock on the same addresses was accepted",
+            "no effect; every write before the lock on the same addresses took effect",
             self.locks_held,
             _LOCK_FIELD,
             len(self.denied_resps),
+        )
+        cocotb.log.info(
+            "OBS-FILTER-HALF-WRITE-RESP: responses of the half-register writes of the field "
+            "cycle and of the lock, not compared: %s",
+            ", ".join(f"{name} x{n}" for name, n in sorted(self.half_write_responses.items())),
         )
         self._stamp("LOCK-ALL", self.locks_held)
 
@@ -378,7 +407,7 @@ class smc_filter_config_field_sweep_test_seq(SmcResetSeqBase, SmcRegblockFieldSw
         await self._cold_reset()
         self._stamp("COLD-RESET", 1)
 
-        unlocked, cfg_rsvd, start_rsvd, end_rsvd = await self._reset_words(entries, siblings)
+        unlocked = await self._reset_words(entries, siblings)
         self._stamp("RESET-WORDS", self.reset_words_read)
         for leg, text in (
             ("set", f"locked=1 written on {self.locks_held} entries"),
@@ -397,27 +426,21 @@ class smc_filter_config_field_sweep_test_seq(SmcResetSeqBase, SmcRegblockFieldSw
             count,
         )
 
-        def _rsvd(tally: Counter) -> str:
-            return ",".join(f"0x{v:x} on {n}" for v, n in sorted(tally.items()))
-
         cocotb.log.info(
             "CHK-FILTER-COLD-RESET-WORDS: %d/%d entries cfg fields reset (dbw=3, locked, "
             "allow_burst, group_id, src_id, allow_ns, entry_enabled, write_allowed, "
             "read_allowed = 0), start[55:0]=0x%x, end[55:0]=0x%x, all 64-bit reads OKAY; "
-            "reserved bits logged (not compared): cfg %s start %s end %s",
+            "the bits outside the fields read 0 in all three registers",
             self.reset_words_read,
             count,
             _START_RESET,
             _END_RESET,
-            _rsvd(cfg_rsvd),
-            _rsvd(start_rsvd),
-            _rsvd(end_rsvd),
         )
 
         await self._writable(entries)
         self._stamp("WRITABLE", self.writable_entries)
         cocotb.log.info(
-            "CHK-FILTER-COLD-RESET-WRITABLE: %d/%d allow_ns writes OKAY, %d/%d readbacks "
+            "CHK-FILTER-COLD-RESET-WRITABLE: %d/%d 8-byte allow_ns writes OKAY, %d/%d readbacks "
             "allow_ns=1 with every other field at its reset, %d/%d restores at reset",
             self.writable_entries,
             count,

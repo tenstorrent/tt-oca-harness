@@ -687,6 +687,10 @@ module smc_uvm_top
     localparam int unsigned Uart2TxPad = 12 + (2 * 4); // pad 20
     localparam int unsigned Uart3RxPad = 11 + (3 * 4); // pad 23
     localparam int unsigned Uart3TxPad = 12 + (3 * 4); // pad 24
+
+    // Raw `cpu_interrupts_o` bit of the AXI hang detector OR: the bit 286 row
+    // of hw/sys/smc/doc/interrupts.adoc.
+    localparam int unsigned AxiHangIrqBit = 286;
     // smc_padring.sv: boot_stall is an lsio pad, active-high.
     // Default pullup/'1 would sticky-stall fuse_reset_n and hold the warm
     // reset domain (SCRATCH_COLD_WARM hang). Drive 0 unless +smc_hold_cpu_boot.
@@ -1755,8 +1759,7 @@ module smc_uvm_top
     assign tb_axi_hang_irq_sep  = u_dut.u_smc.u_smc_base.hang_irq_sep_axi;
     assign tb_axi_hang_irq_data = u_dut.u_smc.u_smc_base.hang_irq_data_accel;
     assign tb_axi_hang_irq_periph30 = u_dut.u_smc.peripheral_interrupts[30];
-    assign tb_axi_hang_irq_plic_src =
-        u_dut.u_smc.cpu_interrupts[smc_4core_cpu_pkg::NumExtInterrupts + 30];
+    assign tb_axi_hang_irq_plic_src = u_dut.u_smc.cpu_interrupts[AxiHangIrqBit];
     assign tb_gpio_pad57      = u_dut.u_smc.pad2core_i[BootStallPad];
     assign tb_uart_irq_any    = |uart_interrupt;
     assign tb_uart_irq_combined = u_dut.u_smc.peripheral_interrupts[21:18];

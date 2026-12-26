@@ -42,7 +42,7 @@ AxCACHE 0b0000, the LSU value for a side-effect region (cpu.adoc:123-125; crt0
 marks the crypto region side-effect), AxREGION address[31:28]
 (cpu.adoc:125-126), and ``SEP_SOURCE_ID`` in AxUSER (cpu.adoc:48-49). WUSER
 carries ``SEP_SOURCE_ID`` as bench shaping: it has no defined attribute
-(doc/integrator/src/smu-composition.adoc:213-215). Each read is one beat at its
+(doc/integrator/src/smu-composition.adoc:238-240). Each read is one beat at its
 exact address and size, as the LSU issues it to a side-effect region.
 
   CHK-CRYPTO-NARROW-RD : an HMAC ``CFG`` byte read at +1 returns bits [15:8]

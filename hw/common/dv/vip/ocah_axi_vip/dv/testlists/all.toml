@@ -140,6 +140,14 @@ tags = ["smoke", "ci", "axi_burst"]
 run_modes = ["smoke"]
 
 [[tests]]
+name = "ocah_axi_wrap_burst_strobe_test"
+# The SV-UVM master has no WRAP-burst lane path of its own.
+seed = 1
+timeout_sec = 600
+tags = ["smoke", "ci", "axi_burst"]
+run_modes = ["smoke"]
+
+[[tests]]
 name = "ocah_axi_sva_legal_test"
 module = { cocotb = "ocah_axi_sva_dependencies_test", uvm = false }
 seed = 1
@@ -396,6 +404,7 @@ tests = [
     "ocah_axi_timeout_test",
     "ocah_axi_slave_outstanding_test",
     "ocah_axi_fixed_burst_strobe_test",
+    "ocah_axi_wrap_burst_strobe_test",
     "ocah_axi_struct_bridge_test",
     "ocah_axi_responder_ops_test",
 ]
@@ -419,6 +428,7 @@ tests = [
     "ocah_axi_timeout_test",
     "ocah_axi_slave_outstanding_test",
     "ocah_axi_fixed_burst_strobe_test",
+    "ocah_axi_wrap_burst_strobe_test",
     "ocah_axi_struct_bridge_test",
     "ocah_axi_responder_ops_test",
 ]

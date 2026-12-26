@@ -158,11 +158,18 @@ SHIM_PROBE_XOR = 0x5A5A_0000
 # Addresses outside the three windows of the JTAG port. hw/sys/sep/doc/otp_fuse_controller.adoc:
 # sep_efuse_wrapper and smc_efuse_wrapper send the eFuse register page, the supplementary fuse
 # window and the shim CSR window to their targets, "and any other or blocked access answers
-# SLVERR with read data 0xBADCAB1E". Both addresses come from the generated map: the base of
-# another unit, between the eFuse page and the shim window, and the first address past the slot
-# that holds the supplementary fuse window.
+# SLVERR with read data 0xBADCAB1E". The addresses come from the generated map: the base of
+# another unit, between the eFuse page and the shim window; the base of the first GPIO control
+# block, past the slot that holds the shim window; the last word below the supplementary fuse
+# window; and the first address past the slot that holds that window. The size of the shim window
+# is a parameter of the integration, so no address inside the shim's own slot is read.
 UNMAPPED_ADDRS = (
     ("BELOW_SHIM", smc_addr("SMC_TOP_SMC_TELEMETRY_RECEIVER_WRAP_BASE_ADDR")),
+    ("ABOVE_SHIM", smc_indexed_addr("SMC_TOP_SMC_EXTERNAL_MANDATORY_GPIO_CTRL_BASE_ADDR", 0)),
+    (
+        "BELOW_SUPPLEMENTARY",
+        smc_addr("SMC_TOP_SMC_EXTERNAL_SUPPLEMENTARY_FUSE_BASE_ADDR") - 4,
+    ),
     (
         "ABOVE_SUPPLEMENTARY",
         smc_addr("SMC_TOP_SMC_EXTERNAL_SUPPLEMENTARY_FUSE_BASE_ADDR")

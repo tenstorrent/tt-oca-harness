@@ -38,9 +38,8 @@ _ARA_ADDR = 0x0C
 _ARA_REPLY = (_TARGET_ADDR & 0x7F) << 1
 _POLL_ITERS = 500
 _POLL_STEP_US = 10
-# Bench bound for the two suspend polls. No document gives a latency; the fault-free leaf needs one
-# poll for the assert and one for the release. With _POLL_ITERS a dead suspend line would end the
-# leaf at its wall-clock limit before the check reports it.
+# Bench bound for the two suspend polls; no document gives a latency. With _POLL_ITERS a dead
+# suspend line would end the leaf at its wall-clock limit before the check reports it.
 _SUSPEND_POLL_ITERS = 50
 
 

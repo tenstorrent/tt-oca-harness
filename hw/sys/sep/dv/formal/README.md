@@ -7,6 +7,8 @@ Each proof here backs an entry of a SEP code-coverage exclusion list
 rather than a constant names its proof in its `ANNOTATION`: the task file under
 `fpv/sby/` and the task names. `hw/sys/sep/dv/docs/SEP_FCOV.adoc`
 ("Unreachability exclusion lists") states when an entry needs one.
+The `csrng_dbg_en` labels of `sep_lcc_demote` back no entry: they prove for every
+input the relation that `CHK-CSRNG-LC-DBG-EN` grades in simulation.
 
 The proofs use open tools only and follow
 `hw/common/dv/docs/formal-property-style.adoc`.

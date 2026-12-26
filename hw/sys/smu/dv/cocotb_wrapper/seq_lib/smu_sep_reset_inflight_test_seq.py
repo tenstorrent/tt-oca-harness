@@ -26,7 +26,8 @@ bite resets the CPU, and the watchdog reset drains nothing: an access hung acros
 until the cold reset (``doc/trm/src/reset.adoc``, ``doc/programmer/src/sep-programming.adoc``).
 With the warm-scratch read orphaned at the bite, the DMA_BUS_ERR_STATUS / PERIPH_BUS_ERR_STATUS
 readback and the egress write / read over the system bus are OBS-SEPRST-BITE-ORPHAN observation
-windows, never compared.
+windows: whether they complete is never compared. A status read that completes without an error is
+compared: the watchdog reset clears no bit of the two registers (``sep_cpu_ctrl.adoc``).
 
 The VeeR EL2 debug module has no program buffer, so a CPU-issued ``sep_out`` access is made by a
 four-instruction stub written into the ICCM with abstract memory writes (``lw t0, 0(a0)``,
@@ -97,8 +98,8 @@ S10 BITE: the SEP watchdog bite with ext_in and a CPU egress load outstanding; t
     must precede the watchdog reset (``rst_wdt_n`` low, ``doc/trm/src/reset.adoc:44``; the SEP
     ``wdt_rst_ni`` that resets the CPU and holds the bite request until it asserts,
     ``hw/sys/sep/doc/port_table.adoc:25-26``) and its R handshake follow it; the same
-    conditional bring-up after the bite; the status readback, the watchdog registers and the
-    egress accesses after the bite are bounded observation windows.
+    conditional bring-up after the bite; the watchdog registers, the egress accesses and whether
+    the status readback completes are bounded observation windows after the bite.
     The bite comes with two bus faults latched, each by a cause that
     ``hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc`` states. The Secure DMA reads the
     reserved SEP-local 0x10050000, which answers DECERR
@@ -110,6 +111,10 @@ S10 BITE: the SEP watchdog bite with ext_in and a CPU egress load outstanding; t
     Two stimulus guards, not DUT requirements, GUARD-SEPRST-BITE-DMA-FAULT and
     GUARD-SEPRST-BITE-AES-FAULT, require the bit 0 before its stimulus and 1 before the bite; one
     that fails also fails the leaf, and CHK-SEPRST-BITE-INFLIGHT prints no pass.
+    The register text says of each status register that no bit "is cleared by a CPU-only reset
+    (the WDT resets the CPU without resetting" the DMA or the peripherals), so each of the two
+    bits must read 1 after the bite when its status read completes without an error. A read that
+    hangs or ends in an error is logged as not graded, because the watchdog reset drains nothing.
     The store also raises the CPU's store bus-error NMI, which ``hw/sys/sep/doc/cpu.adoc`` states
     for DECERR (``mcause`` 0xF000_0000). ``sep_reset_wdt_sanity_test`` of the SEP bench grades it
     for a DECERR and an SLVERR store. This leaf takes it before the bite and logs it only: it is
@@ -2512,6 +2517,19 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
 
         await orphan_leg("status_dma", DMA_ERR_STATUS)
         await orphan_leg("status_periph", PERIPH_ERR_STATUS)
+        held_faults = {}
+        for leg, field, mask in (
+            ("status_dma", "DMA_BUS_ERR_STATUS.host_path_err", DMA_HOST_BM),
+            ("status_periph", "PERIPH_BUS_ERR_STATUS.aes", PERIPH_AES_BM),
+        ):
+            value = orphan[leg][2]
+            if value is None:
+                self._log(
+                    f"NOT GRADED {field} after the bite: its status read did not complete without "
+                    f"an error (done={orphan[leg][0]} sberror={orphan[leg][1]})"
+                )
+            else:
+                held_faults[field] = int(bool(value & mask))
         wdog = {}
         for name, addr in WDOG.items():
             _, _, value, _, _ = await self._sb_window(
@@ -2563,18 +2581,22 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
             "CHK-SEPRST-BITE-INFLIGHT",
             "CHK-SEPRST-BITE-INFLIGHT: req self-cleared; cpu restart; sram read accepted (AR) "
             "before rst_wdt_n low and OKAY with the written word on the R the bench held until "
-            "after it; fresh sram rw OKAY; status/egress OBS (doc/trm/src/reset.adoc)",
+            "after it; fresh sram rw OKAY; latched fault bits still 1 after the bite, graded for "
+            f"{sorted(held_faults) or 'no register: no status read completed'}; egress and "
+            "hung reads OBS (doc/trm/src/reset.adoc)",
             (
                 bite["sba_at_rise"] == bite["sba_at_fall"],
                 BOOT_ROM_LOCAL <= bite["pc"] < BOOT_ROM_END,
                 (sram_held, sram_at[0], sram_at[1] == sram_lanes),
                 (fw, fr, flanes == fresh_lanes),
+                held_faults,
             ),
             (
                 True,
                 True,
                 (True, RESP_OKAY, True),
                 (RESP_OKAY, RESP_OKAY, True),
+                dict.fromkeys(held_faults, 1),
             ),
             faults_latched,
         )

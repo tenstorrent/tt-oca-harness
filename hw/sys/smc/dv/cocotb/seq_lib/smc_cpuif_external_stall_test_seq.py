@@ -9,8 +9,8 @@ around it, the external read still has to return its own data, and so do they.
 
 Each block here takes one outstanding group that opens with a read of its
 external register and follows it at once with a read and a write of the block's
-probe register -- the same side-effect-free register `smc_cpuif_handshake_test`
-uses. A second external read and a second probe read close the group. A monitor
+probe register: the one `smc_cpuif_handshake_test` uses, and on the reset unit
+`SS_CONFIG`, the external register itself. A second external read and a second probe read close the group. A monitor
 on SEP_IN requires the first external read, the probe read and the probe write
 all accepted before the group's first response. Every access has to be answered
 with the response its own register gives, every read with the data given below
@@ -19,7 +19,7 @@ for its register, and the probe still holds its value.
 A probe read and an external read answered with each other's data show only if
 the two values differ. On four blocks the probe resets to 0 and so does the
 external register, so there the probe is first written with a non-zero value,
-read back, and restored after the group; nothing documented reacts to it:
+read back, and restored after the group:
 
 * `HOST_FIFO_CONFIG` (I2C) takes `RX_THRESH` only. `RX_THRESH` is asserted while
   the RX FIFO level is greater than the setting, and an empty FIFO is not above
@@ -27,8 +27,8 @@ read back, and restored after the group; nothing documented reacts to it:
 * `TIMER_PRESET_LO` (system timer) is committed only by a write of
   `TIMER_PRESET_HI`, which is not written, and `STATUS.RUNNING` has read 0;
 * `SCR` (UART) "holds user data";
-* `SS_CONFIG` (reset unit) drives `ss_config_o`, whose use is
-  integration-specific; nothing on this bench acts on it.
+* `SS_CONFIG` (reset unit) drives `ss_config_o`, so the output moves with each
+  write. Its use is integration-specific, and nothing on this bench acts on it.
 
 On five blocks the two values then differ. The reset unit's external register is
 its own probe, so there only the data is checked, not which read it answers. The
@@ -246,7 +246,7 @@ class smc_cpuif_external_stall_test_seq(SmcCsrSeq):
 
     async def body(self) -> None:
         await self.wait_fuse_sense_done()
-        probes = dict(_PROBES)
+        probes = dict(_PROBES) | {"reset_unit": "smc_reset_unit/SS_CONFIG"}
         assert all(block in probes for block, _p, _e in _EXTERNAL), (
             "a block in the external-register set has no probe"
         )

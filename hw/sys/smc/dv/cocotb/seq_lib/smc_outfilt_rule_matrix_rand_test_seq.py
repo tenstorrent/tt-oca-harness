@@ -32,7 +32,8 @@ Then every seed walks the rule cells: each entry 0 to 15 with `allow_ns` and `al
 values is the lowest matching entry of a read and of a write, once with its bit for the direction
 set and once clear, in tables of 6 entries whose entry 15 holds the opposite permission bits over
 the whole span, so a walked entry 0 to 14 that failed to match would answer the other way in both
-directions.
+directions. Every entry also decides a multi-beat read and a multi-beat write through its
+`allow_burst` 1: with that term failing, the response would be the other one.
 """
 
 from __future__ import annotations
@@ -347,6 +348,8 @@ WALK_RULE_CELLS = frozenset(
     for write in (0, 1)
     for bit in (0, 1)
 )
+# (deciding entry, write) of a multi-beat probe whose response turns on the entry's `allow_burst` 1
+WALK_BURST_CELLS = frozenset((idx, write) for idx in range(_LAST + 1) for write in (0, 1))
 
 
 def _walk_tables(rng: random.Random) -> list[list[tuple[int, int]]]:
@@ -429,7 +432,32 @@ def _walk_set(
     return {"table": table, "probes": probes, "secure": secure}
 
 
+def turns_on_burst(table: list[dict], p: dict) -> bool:
+    """Whether multi-beat probe `p` would be answered the other way if the `allow_burst` 1 of its
+    target did not hold."""
+    return p["axlen"] > 0 and _admits(table, p, add={p["target"]: "burst"}) != p["gold"]["allowed"]
+
+
+def walk_burst_cells(walks: list[dict]) -> set[tuple[int, int]]:
+    """The `WALK_BURST_CELLS` the probes of the walk reach."""
+    return {
+        (p["target"], p["write"])
+        for s in walks
+        for p in s["probes"]
+        if turns_on_burst(s["table"], p)
+    }
+
+
 def draw_walk(rng: random.Random) -> list[dict]:
+    """The walk, redrawn until every entry decides a multi-beat probe of each direction."""
+    for _ in range(_SET_TRIES):
+        walks = _walk(rng)
+        if walk_burst_cells(walks) == WALK_BURST_CELLS:
+            return walks
+    raise AssertionError(f"no walk reached every multi-beat cell in {_SET_TRIES} tries")
+
+
+def _walk(rng: random.Random) -> list[dict]:
     """The walk tables of both NS values and both permission directions in a drawn order."""
     sets = []
     cycle = rng.sample(_AXLENS, len(_AXLENS))
@@ -476,6 +504,8 @@ def check_walk(walks: list[dict]) -> None:
             assert turns or (p["target"] == _LAST and passes), f"walk probe {p}"
             rules.append(rule_cell(table, p))
     assert set(rules) == WALK_RULE_CELLS, f"rule cells {sorted(WALK_RULE_CELLS - set(rules))}"
+    bursts = walk_burst_cells(walks)
+    assert bursts == WALK_BURST_CELLS, f"multi-beat cells {sorted(WALK_BURST_CELLS - bursts)}"
 
 
 REQUIRED_CELLS = (
@@ -909,20 +939,24 @@ class smc_outfilt_rule_matrix_rand_test_seq(SmcCsrSeq):
     def _walk_text(self, walks: list[dict]) -> str:
         """Every walked cell was graded; returns the summary of the walk."""
         by_tag = {r["tag"]: r for r in self._results}
-        rules = set()
+        rules, bursts = set(), set()
         for i, s in enumerate(walks):
             for n, p in enumerate(s["probes"]):
                 r = by_tag[f"T{_SETS + i}P{n}"]
                 assert r["p"] is p, f"{r['tag']} is not the walk probe"
                 assert r["resp"] == (RESP_OKAY if p["gold"]["allowed"] else RESP_DECERR), r["tag"]
                 rules.add(rule_cell(s["table"], p))
-        assert rules == WALK_RULE_CELLS, (
-            f"walk: rule cells not graded {sorted(WALK_RULE_CELLS - rules)}"
+                if turns_on_burst(s["table"], p):
+                    bursts.add((p["target"], p["write"]))
+        assert rules == WALK_RULE_CELLS and bursts == WALK_BURST_CELLS, (
+            f"walk: rule cells not graded {sorted(WALK_RULE_CELLS - rules)}, multi-beat cells not "
+            f"graded {sorted(WALK_BURST_CELLS - bursts)}"
         )
         return (
             f"rule walk of {len(walks)} tables: {len(rules)} cells of lowest matching entry 0 to "
             f"15 x allow_ns x allow_burst x direction x permission bit, each answered by the "
-            f"entry's own bit"
+            f"entry's own bit, and {len(bursts)} cells of entry x direction whose multi-beat "
+            f"response turns on the entry's allow_burst 1"
         )
 
     async def body(self) -> None:
@@ -1164,7 +1198,7 @@ class smc_outfilt_rule_matrix_rand_test_seq(SmcCsrSeq):
         assert self.jtag_accesses == total, f"{self.jtag_accesses} JTAG probes, want {total}"
         cocotb.log.info(
             "CHK-NONVAC: ordered fence %s; checker lines %s; %d JTAG probes (exactly the %d "
-            "drawn and pinned); %d SEP_IN accesses; stamps %s",
+            "drawn, pinned and walked); %d SEP_IN accesses; stamps %s",
             "<".join(_STEPS),
             ",".join(c for c, _ in self._chk_marks),
             self.jtag_accesses,

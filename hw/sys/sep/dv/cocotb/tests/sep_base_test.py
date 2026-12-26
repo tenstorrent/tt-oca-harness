@@ -675,8 +675,8 @@ class sep_base_test(uvm_test):
         Every bring-up gates on this signal. With +skip_fuse_sense the RTL asserts
         the done flop ~1 cycle after reset release; without it the real 256-word
         sense runs and the sensed shadow is compared against the staged eFuse
-        image. A skip without ``+sep_efuse_preload`` leaves the shadow at its
-        reset (zero); a skip-mode leaf must not grade a shadow value.
+        image. A skip without ``+sep_shadow_reg_preload`` leaves the shadow at its
+        reset (zero, ``LC_STATE`` INVALID), and such a leaf must not grade a shadow value.
         """
         dut = cocotb.top
         for cycle in range(max_cycles):

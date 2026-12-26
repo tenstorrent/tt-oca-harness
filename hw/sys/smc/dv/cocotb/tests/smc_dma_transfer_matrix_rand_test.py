@@ -11,7 +11,8 @@ from smc_base_test import smc_base_test
 
 @pyuvm.test()
 class smc_dma_transfer_matrix_rand_test(smc_base_test):
-    """Twelve drawn copies through the SYS_OUT responder, a single-row and a no-data launch."""
+    """One drawn copy per geometry cell through the SYS_OUT responder, a single-row and a no-data
+    launch."""
 
     required_evidence = (
         "CHK-DXM-BURST-BOUND",

@@ -48,7 +48,7 @@ connecting; the gap marks the crossing.
 
 The debug and DFT disable derivation turns the `sip_debug`, `chiplet_dbg`,
 `sep_debug`, `sep_fuse_dbg` and `smc_fuse_dbg` bits of the result into the 11
-debug disables for the DTP and the two fuse DFT disables. No functional logic
+debug disables for the DTP, the two fuse DFT disables and the CSRNG hardware-debug enable. No functional logic
 consumes the fuse DFT disables; they leave the SMU for adopter DFT insertion.
 The `demote` and `lock` bits of DEMOTE_1 and DEMOTE_2 are set-only: firmware
 can set `demote` only while `lock` is clear, and both hold until SEP cold
@@ -873,6 +873,14 @@ gate the DMI requests to its debug module. It also takes `stap_sep` as an
 asynchronous reset of its debug module, released on `clk_i`. `sep.sv`
 also takes `stap_sep` directly as an asynchronous reset of the SEP CPU debug
 TAP, released on TCK.
+
+`lc_hw_debug_en_o` carries the Case 3 condition to the `lc_hw_debug_en_i` input
+of the CSRNG in the DRBG as an `lc_tx_t`: `On` while the Case 3 paths are open,
+`Off` otherwise. It leaves `sep_lifecycle_ctrl` from the flops of a
+`prim_lc_sender` on `clk_i`, reset to `Off`. The input follows Case 3 because it
+tells the CSRNG that the SEP debug paths to the outside are open. While it is
+`On`, the CSRNG uses its non-production seed diversification constant instead of
+the production one.
 
 `feat_ctrl_o`, `sep_fuse_dft_disable_o` and `smc_fuse_dft_disable_o` also leave
 `sep_lifecycle_ctrl` from flops on `clk_i`, excluded from scan. `feat_ctrl_o`
