@@ -50,12 +50,12 @@ threshold (LARGE_THR), the lane role of each stream byte and the start value of
 each alternate lane.
 
 Shards (``env/sep_shard.py``): shard 1 is the reset leg, the threshold
-blocks and the large-threshold leg; shard 2 is the reset leg and the ERR leg; shard 3 is the reset leg and
-the threshold blocks 0, 5 and 7, with no no-trip leg, and it does not grade
-CHK-PF-NOTRIP and CHK-PF-TRIP-HOLD: it logs ``INFO-BLOCKED CHK-PF-TRIP-HOLD``
-at each trip, with the reason, and releases no cell by them. The entry without
-``+sep_shard`` grades both; it runs every leg, the ERR leg last. No testlist entry
-runs shard 1.
+blocks and the large-threshold leg; shard 2 is the reset leg and the ERR leg;
+shard 3 is the reset leg and the threshold blocks 0, 5 and 7, with no
+no-trip leg, and it does not grade CHK-PF-NOTRIP and CHK-PF-TRIP-HOLD: it
+logs ``INFO-BLOCKED CHK-PF-TRIP-HOLD`` at each trip, with the reason, and
+releases no cell by them. The entry without ``+sep_shard`` grades both; it
+runs every leg, the ERR, target and illegal-state legs last. No testlist entry runs shard 1.
 
 Checkers:
   CHK-PF-RESET    ALERT_THRESHOLD reads 0x4 after a TRNG reset that follows a
@@ -133,30 +133,43 @@ Checkers:
                   enabled INTR_STATUS bit is still set after the clear: PIC source
                   16 reads 1 (entropy_source.rdl:141-145, :193). A correct DUT does
                   not reach it, so it is not required evidence.
-  CHK-PF-TRIP-LARGE  after the threshold blocks: a threshold T of 34 to 40, a
-                  window of 256 and an exact burst of T failing windows (below)
-                  of the ``mixed`` pattern. ALERT = PF = 0 at every poll that
-                  then reads ANY_FAIL_COUNT = T - 1, ALERT and PF read 1 after
-                  window T, and the peak of ANY_FAIL_COUNT is T
-                  (``architecture.adoc:137``; ``entropy_source.rdl:933-940``).
+  CHK-PF-NOTRIP-LARGE  after the threshold blocks: a threshold T of 34 to 40, a
+                  window of 256 and an exact burst of T - 1 failing windows
+                  (below) of the ``mixed`` pattern, then clean noise. ALERT = PF
+                  = 0 at every poll up to LAT_WINDOWS windows of words from the
+                  start of window T - 1 (the alert bound of the trip legs), the
+                  peak of ANY_FAIL_COUNT is T - 1, and ANY_FAIL_COUNT reads 0 at
+                  the last read (``architecture.adoc:137``;
+                  ``entropy_source.rdl:933-940``). A DUT that trips at T - 1
+                  fails. Control (CTRL-PF-NOTRIP-LARGE): the count reached
+                  T - 1, ALERT_THRESHOLD read back the written value after the
+                  start, and the trip burst that follows reached the alert.
+  CHK-PF-TRIP-LARGE  after the no-trip burst, at the same threshold and window: an
+                  exact burst of T failing windows of the ``mixed`` pattern.
+                  ALERT = PF = 0 at every poll that then reads ANY_FAIL_COUNT =
+                  T - 1, ALERT and PF read 1 after window T, and the peak of
+                  ANY_FAIL_COUNT is T (``architecture.adoc:137``;
+                  ``entropy_source.rdl:933-940``). The polls at T - 1
+                  catch a trip at T - 2 or lower;
+                  CHK-PF-NOTRIP-LARGE proves that T - 1 does not trip.
                   Control: at least one poll read T - 1, ALERT = PF =
                   ANY_FAIL_COUNT = 0 before the burst, and ALERT_THRESHOLD
                   reads back the written value.
-  CHK-PF-ALERT-SAT  the same burst: at every one of those polls each of the five
+  CHK-PF-ALERT-SAT  the trip burst: at every one of those polls each of the five
                   4-bit fields of ALERT_FAIL_COUNTS reads 15, its largest value
                   ("Saturating" failure counts, ``entropy_source.rdl:880-907``).
                   At least T - 2 >= 32 whole windows failed each test by then,
                   so a field that wraps reads less. Control: each
                   ``*_TOTAL_FAILS`` counter is at least T - 2.
   INFO-PF-LARGE-COUNTS  ALERT_FAIL_COUNTS, ANY_FAIL_COUNT and the five totals
-                  after the clean window that follows the burst. Logged, not
+                  after the clean window that follows the trip burst. Logged, not
                   graded: no text states them in AlertHang.
   CHK-PF-HALT     after a trip, BUSY = 0 and a drain: LEVEL stays 0 and
                   ``esrc_compress_vld_o`` is silent for H = t_ref. Control: the
                   clean run shows 24 stream strobes in t_ref (CTRL-PF-STREAM;
                   the CHK line prints the counted strobes as ctrl_stream_vld).
-  CHK-SM-ERR      the last leg, after a TRNG reset. ``leg=set``: ERR reads 0,
-                  then the counter-copy inject (``esrc_cntr_inject_i``: one
+  CHK-SM-ERR      after the threshold legs, after a TRNG reset. ``leg=set``: ERR
+                  reads 0, then the counter-copy inject (``esrc_cntr_inject_i``: one
                   copy of the ``REPCNT_TOTAL_FAILS`` counter differs from the
                   other in one drawn bit, ``docs/SEP_TB_ARCH.adoc``), a wait of
                   SM_ERR_WAIT_CLKS clocks, and ONE read: ERR reads 1. With
@@ -334,13 +347,22 @@ window fails none. The constant-0 byte carries the zero run that the exact-burst
 bounds above rest on. The strobe period is 32 clocks (LARGE_SAMPLE_CLK_DIV), the
 shortest power of two that keeps each byte inside one pattern word. The window is
 the smallest multiple of 64 words whose 7W/8 exceeds REPETITION_LIMIT;
-``entropy_source.rdl:325-332`` sets a minimum window only under FIPS_LOCK. The leg
-runs with the graded window closed and releases no cell.
+``entropy_source.rdl:325-332`` sets a minimum window only under FIPS_LOCK. The
+no-trip burst runs first. If it leaves ALERT, PF or ANY_FAIL_COUNT set, or ends on
+a timeout or a count bound, the leaf restarts the ESRC with the same settings
+(``INFO-PF-LEG-RESTART``), so its failure does not change the start state of the
+trip burst. The checks of the leg are graded after both bursts. The leg runs with
+the graded window closed and releases no cell.
 
 Negative controls (``+sep_neg_pf_large=<name>``, scratch testlist only):
-``thr_low`` and ``thr_high`` write T - 1 and T + 1 to ALERT_THRESHOLD, so
-CHK-PF-TRIP-LARGE fails; ``few`` runs the leg with T = 10, so CHK-PF-ALERT-SAT
-fails.
+``thr_low`` writes T - 1 to ALERT_THRESHOLD, so CHK-PF-NOTRIP-LARGE fails with
+``alert=1``; CHK-PF-TRIP-LARGE and CHK-PF-ALERT-SAT pass after the restart.
+``thr_high`` writes T + 1, so CHK-PF-TRIP-LARGE fails with
+``reason=timeout:alert``, and CTRL-PF-NOTRIP-LARGE is absent with ``ctrl_trip=0``;
+CHK-PF-NOTRIP-LARGE and CHK-PF-ALERT-SAT pass. ``few`` runs the leg with T = 10,
+so CHK-PF-ALERT-SAT fails: the four APT and Markov fields count about one for each
+window and read below 15, and REPCNT, which counts more than one failure in a
+window, still saturates. The other two checks pass.
 
 Coverage: each leg runs in its own graded window. Every cell that this leaf
 fills from a DUT event is held by the sampler and released by the pass label
@@ -613,6 +635,7 @@ SHARD_EVIDENCE = {
         "CHK-PF-NOTRIP",
         "CHK-PF-CONSEC",
         "CHK-PF-DISABLE",
+        "CHK-PF-NOTRIP-LARGE",
         "CHK-PF-TRIP-LARGE",
         "CHK-PF-ALERT-SAT",
         "CHK-PF-HALT",
@@ -840,6 +863,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         "CHK-PF-NOTRIP",
         "CHK-PF-CONSEC",
         "CHK-PF-DISABLE",
+        "CHK-PF-NOTRIP-LARGE",
         "CHK-PF-TRIP-LARGE",
         "CHK-PF-ALERT-SAT",
         "CHK-PF-HALT",
@@ -1069,7 +1093,12 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             await cs.run()
         else:
             await cs.run(release_mark=release_mark)
-        self.p = await self.setup.measure_period(self.chk)
+        # DECORRELATOR_CTRL.SAMPLE_CLK_DIV: the period is this value plus one clocks.
+        self.p = (
+            await self.setup.measure_period(self.chk)
+            if sample_clk_div is None
+            else sample_clk_div + 1
+        )
 
     async def _boot_and_level(self, win: int, what: str) -> tuple[bool, bool]:
         """Poll BOOT_PHASE_DONE to 1, then LEVEL above 0. Returns (boot_done, level_rose)."""
@@ -2016,7 +2045,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         await self._grade_disable()
 
     async def _large_leg(self) -> None:
-        """CHK-PF-TRIP-LARGE and CHK-PF-ALERT-SAT (module docstring, large-threshold leg)."""
+        """CHK-PF-NOTRIP-LARGE, CHK-PF-TRIP-LARGE and CHK-PF-ALERT-SAT (module docstring)."""
         neg = str(cocotb.plusargs.get(NEG_LARGE, ""))
         if neg not in NEG_LARGE_NAMES:
             raise ValueError(f"+{NEG_LARGE}={neg} is not one of {NEG_LARGE_NAMES[1:]}")
@@ -2028,15 +2057,33 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
         limits = ENTROPY_SOURCE.value(
             "MARKOV_TEST_PROB_THRESHOLDS", PROB_01_THRESHOLD=win // 2 - 1, PROB_10_THRESHOLD=1
         )
-        try:
+        lanes = list(self.plan.large_lanes)
+
+        async def start() -> None:
             await self._start_seq(
                 thr_wr,
                 win,
                 writes=((ESRC_MARKOV_TEST_PROB_THRESHOLDS, limits),),
                 sample_clk_div=LARGE_SAMPLE_CLK_DIV,
             )
+
+        try:
+            await start()
+            nt_thr = self.thr_rb
+            nt = await self._exact_burst(win, thr - 1, trip=False, lanes=lanes)
+            if nt["reason"] or nt["alert_final"] or nt["pf_final"] or nt["count_final"]:
+                self.chk.info(
+                    "PF-LEG-RESTART",
+                    thr=thr,
+                    leg="large",
+                    alert=nt["alert_final"],
+                    pf=nt["pf_final"],
+                    any_fail=nt["count_final"],
+                    burst_reason=nt["reason"],
+                )
+                await start()
         except TrialTimeout as exc:
-            for name in ("PF-TRIP-LARGE", "PF-ALERT-SAT"):
+            for name in ("PF-NOTRIP-LARGE", "PF-TRIP-LARGE", "PF-ALERT-SAT"):
                 self._fail(name, thr=thr, reason=f"timeout:{exc.what}", bound=exc.bound)
             return
 
@@ -2054,8 +2101,41 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
             if not totals:
                 totals.extend([await self._rd(addr) for addr in TOTAL_ADDRS])
 
-        r = await self._exact_burst(
-            win, thr, trip=True, lanes=list(self.plan.large_lanes), below=below
+        r = await self._exact_burst(win, thr, trip=True, lanes=lanes, below=below)
+        self._ctrl(
+            "PF-NOTRIP-LARGE",
+            nt["peak"] >= thr - 1 and nt_thr == thr_wr and r["alert_final"] == 1,
+            thr=thr,
+            thr_written=thr_wr,
+            thr_readback=nt_thr,
+            any_fail_peak=nt["peak"],
+            expect_any_fail_peak_min=thr - 1,
+            ctrl_trip=r["alert_final"],
+        )
+        nt_reason = {"reason": nt["reason"]} if nt["reason"] else {}
+        await self._grade(
+            "PF-NOTRIP-LARGE",
+            nt["reason"] is None
+            and nt["peak"] == thr - 1
+            and nt["alert_any"] == 0
+            and nt["pf_any"] == 0
+            and nt["count_final"] == 0,
+            0,
+            **nt_reason,
+            thr=thr,
+            win=win,
+            failing_windows=thr - 1,
+            alert=nt["alert_any"],
+            pf=nt["pf_any"],
+            any_fail_peak=nt["peak"],
+            expect_any_fail_peak=thr - 1,
+            any_fail_after=nt["count_final"],
+            wrap_obs=nt.get("wrap_obs"),
+            expect_wrap_word_gt=nt.get("expect_wrap_word_gt"),
+            last_below_issue=nt.get("last_below_issue"),
+            expect_last_below_issue_max=nt.get("expect_last_below_issue_max"),
+            watch_words=nt.get("watch_words"),
+            expect_watch_words_min=LAT_WINDOWS * win,
         )
         reason = {"reason": r["reason"]} if r["reason"] else {}
         self._ctrl(
@@ -2398,7 +2478,7 @@ class sep_esrc_persistent_alert_rand_test(sep_base_test):
 
     async def _sm_err_leg(self) -> None:
         """CHK-SM-ERR (set, reset_clears, sticky), CHK-SM-ERR-W0, CHK-SM-ERR-W1C and the INFO
-        writes, the last leg.
+        writes, before the target legs.
 
         Golden: entropy_source.rdl:650 (ERR, RW1C, reset 0x0: it latches a
         health-test counter integrity error; a reset of the block clears it) and
