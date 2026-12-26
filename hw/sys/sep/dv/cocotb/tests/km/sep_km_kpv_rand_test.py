@@ -70,7 +70,11 @@ Checkers:
                    A write of 0 to that CTRL then completes with no SLVERR or
                    DECERR and CTRL still reads RETIRED: the lock and seal fields
                    are write-one-to-set, and the slot stays retired until the
-                   next warm reset (``:424-437``, ``:462-465``).
+                   next warm reset (``:424-437``, ``:462-465``). Control:
+                   CTRL-KPV-RETIRED-LANDED, the KM-AXIV tap of crossbar port 0
+                   (KPV) counts one AW and one W handshake per write of the
+                   retired state (two refused key writes, the erase and the
+                   write of 0), so a write of 0 that never reaches the KPV fails.
   CHK-KPV-RACE     erase and seal in back-to-back writes retire the slot when
                    the erase bit reads 1 right after the seal write. A try that
                    shows the erase bit at 0 is logged and not graded. Control:
@@ -93,8 +97,10 @@ Checkers:
                    bus" (``architecture.adoc:483-485``); on a neighbour whose
                    CTRL read shows lock_use it returns 0 with SLVERR ("Key-data
                    reads return zero with SLVERR", ``architecture.adoc:428-429``).
-                   With the scrambler off the port passes the word through
-                   (``km_kpv.rdl:183``). The graded reads must include one
+                   ``lock_use_reads`` can be 0; CHK-KPV-STATE (state WR),
+                   CHK-KPV-RETIRED, CHK-KPV-TRAIL and CTRL-KPV-STATE-R-READ show
+                   the refusal on every seed. With the scrambler off the
+                   port passes the word through (``km_kpv.rdl:183``). The graded reads must include one
                    whose stored word is non-zero. A
                    snapshot overlaps an erase
                    when the CTRL read of the slot or of a neighbour that the
@@ -156,12 +162,17 @@ Checkers:
                    KM-KPV CTRL tap shows at least one of the leg's 8 slots with
                    the erase bit set, so ``OBS-KPV-ERASE-WARM`` logs a reset
                    that lands during an erase.
-  CHK-KPV-NOX      VCS only: no compared KPV read and no KM-KPV snapshot holds
-                   an X or Z bit. On Verilator (two-state) the leaf logs
-                   ``INFO-BLOCKED CHK-KPV-NOX``.
+  CHK-KPV-NOX      VCS only: no compared KPV read and no KM-KPV snapshot of a
+                   graded step holds an X or Z bit; the snapshots of the
+                   erase-warm leg are logged only. On Verilator
+                   (two-state) the leaf logs ``INFO-BLOCKED CHK-KPV-NOX``.
   CHK-KPV-RSVD     the reserved bits of CTRL (31:4), KPV_SCRAMBLER_CTRL (31:2) and
-                   IRQ_STATUS (31:12) read 0 in every read of the leaf (RDL
-                   ``rsvd`` R 0x0).
+                   IRQ_STATUS (31:12) read 0 in every read of them that a check
+                   of the leaf grades, and in the last load of each erase poll of
+                   the life-cycle walk (RDL ``rsvd`` R 0x0). CHK-KPV-SCR-SUBWORD
+                   compares the last read of each store group in full. The other
+                   poll loads and the IRQ_STATUS reads that the POKE image makes
+                   for ``slv`` and ``dec`` are not graded for reserved bits.
   CHK-KPV-SCR-SUBWORD  a byte or halfword store to KPV_SCRAMBLER_CTRL leaves the
                    register unchanged and answers OKAY or SLVERR. Before the
                    scrambler step: stores to lanes 1 to 3 (RSVD 31:2, sw = r) whose
@@ -1207,7 +1218,12 @@ class sep_km_kpv_rand_test(sep_base_test):
                 self._tapped_wr(wa, vr),
                 [kp.rd(ca), kp.wr(ca, 0), kp.rd(ca)],
             ]
-            res, rises = await self._erase_rises(s, self._watched(w, groups))
+            res, rises = await self._count_landed(
+                "KPV-RETIRED-LANDED",
+                groups,
+                self._erase_rises(s, self._watched(w, groups)),
+                slot=s,
+            )
             self._erase_done(res[2], s)
             self.chk.ctrl(
                 "KPV-RETIRED-ERASE", rises == 1, slot=s, erase_writes=1, erase_rises=rises

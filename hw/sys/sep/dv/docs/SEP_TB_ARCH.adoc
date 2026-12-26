@@ -874,7 +874,8 @@ Observation probe groups:
   CHK-RST-AXI-VALID, CHK-RST-AXI-NORESP, CTRL-RST-AXI-HANDSHAKE,
   CTRL-RST-AXI-RSP-LIVE, INFO-RST-AXI-EXT-RSP), `sep_km_kpv_rand_test`
   (`km_cpu_axi_port_aw_hs_o` and `km_cpu_axi_port_w_hs_o` bit 0, in
-  CTRL-KPV-CYCLE-WR, CTRL-KPV-RSVD-WR-LANDED and CTRL-KPV-CTRLW-LANDED),
+  CTRL-KPV-CYCLE-WR, CTRL-KPV-RSVD-WR-LANDED, CTRL-KPV-CTRLW-LANDED and
+  CTRL-KPV-RETIRED-LANDED),
   `sep_km_mailbox_km_side_rand_test` (`km_cpu_axi_port_aw_hs_o` and
   `km_cpu_axi_port_w_hs_o` bit 3, in CTRL-KMBOX-ERR-WRITES and
   CTRL-KMBOX-FLUSH-ZERO-WR), `sep_km_fault_inject_rand_test`,
