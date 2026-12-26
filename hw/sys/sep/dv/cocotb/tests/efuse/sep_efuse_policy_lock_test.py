@@ -70,7 +70,8 @@ the expected word (``shadow_sw_written``, from the RDL) shows the plain write of
   CHK-POLICY-WLOCK-CTL      with all six write locks set, the two control slots still refuse.
   CHK-POLICY-WLOCK-STICKY   a write of 0 to them leaves them 1.
   CTRL-POLICY-CLEAR-REACH   the reach-slot write-lock bit in that write reads 1.
-  CHK-POLICY-WLOCK-PROG     each policy field refuses a program and its OTP word stays.
+  CHK-POLICY-WLOCK-PROG     each policy field refuses a program and its OTP word and its
+                            shadow word stay.
   CHK-POLICY-WLOCK-SHADOW   the four non-exempt fields refuse a shadow write (SLVERR,
                             shadow unchanged); ``REQUIRED_SIGNERS`` takes the written
                             word and ``REQUIRED_ALGS`` the OR.
@@ -80,7 +81,8 @@ the expected word (``shadow_sw_written``, from the RDL) shows the plain write of
                             written word and ``REQUIRED_ALGS`` the OR.
   CTRL-POLICY-JTAG-PROG-OPEN with no write lock set, a program of the drawn field whose
                             address and go writes come from JTAG lands.
-  CHK-POLICY-JTAG-WLOCK-PROG the same program of another bit is refused under the lock.
+  CHK-POLICY-JTAG-WLOCK-PROG the same program of another bit is refused under the lock, and the
+                            OTP word and the shadow word stay.
   CHK-POLICY-IRQ            the locked-field interrupt (PIC source 34) is high for exactly one
                             clock at each refused policy shadow write, from the frontdoor and
                             from JTAG, and stays low at each open write, each exempt write
@@ -506,17 +508,25 @@ class sep_efuse_policy_lock_test(sep_base_test):
     async def _prog_refused(
         self, name: str, field: str, rec: dict, where: str, jtag: bool = False
     ) -> None:
-        """A program of ``rec`` is refused and its OTP word stays."""
+        """A program of ``rec`` is refused, and its OTP word and its shadow word stay: only a
+        sense loads the shadow from the fuses (``lifecycle_controller.adoc:1671-1672``)."""
         i = self._otp_idx(field, rec["word"])
         r = await self._program(rec["addr"], where, jtag)
         rd = await self._direct(i, where)
+        sresp, sgot = await self._srd(field, rec["word"])
         self.chk.ok(
             name,
-            self._refused(r) and self._accepted(rd) and rd.data == self.otp[i],
+            self._refused(r)
+            and self._accepted(rd)
+            and rd.data == self.otp[i]
+            and sresp == RESP_OKAY
+            and sgot == self.shadow[i],
             where=where,
             field=field,
             otp=_h(rd.data),
             otp_want=_h(self.otp[i]),
+            shadow=_h(sgot),
+            shadow_want=_h(self.shadow[i]),
             **self._req_fields(r),
             **self._rd_fields(rd),
         )
