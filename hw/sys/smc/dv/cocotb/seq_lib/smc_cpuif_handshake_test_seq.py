@@ -81,9 +81,10 @@ the other. The values spread over all free bits, so a free bit that is stuck
 makes a readback differ from the value written. `GUARD-CPUIF-BITS-TOGGLED` holds the
 stimulus to that: by the end of its legs a register must have read each of its free
 bits as 0 and as 1. The writes of a group share one AXI ID, so AXI orders them. The
-values do not tell every pair of free bits apart: in a wide register a few pairs carry
-equal values in every write, so two such bits exchanged are not told. The claim for each
-block is the one a pipelined, skewed, backpressured manager is owed:
+values do not tell every pair of free bits apart: a few pairs carry equal values in every
+write, so two such bits exchanged are not told. The two free bits of an even-parity
+register that has only two (`I2C_CTRL[1]` and the `interrupt_type` of `DATA_CTRL`) are
+such a pair. The claim for each block is the one a pipelined, skewed, backpressured manager is owed:
 
 * **a lost write.** After every group both registers must read the last value
   written to each. That value differs from the one before it and from the one
@@ -142,7 +143,7 @@ from ocah_axi_vip import AxiTimingProfile
 
 from .smc_addr_map import smc_addr
 from .smc_axi_port_response_recorder import SmcRawRStallWatch
-from .smc_cpuif_handshake_instances_test_seq import Ev, SepInMonitor, _deposit, _mask
+from .smc_cpuif_handshake_instances_test_seq import _SPREAD, Ev, SepInMonitor, _deposit, _mask
 from .smc_csr_seq_utils import SmcCsrSeq
 from .smc_log_engine_utils import (
     DLL_OFFSET,
@@ -212,9 +213,6 @@ _PROBES: tuple[tuple[str, str], ...] = (
 #   to 56 keep their value: "Program them as zero" (`zeroer_ctrl.rdl`).
 # * reset_unit: the timeout of an isolation sequence, and none has been triggered.
 _PAGES = ~0xFFF
-# An odd factor for the write values. No six neighbouring bits of it repeat, which keeps
-# all but a few pairs of driven bits from carrying equal values in every write.
-_SPREAD = 0x0218_A392_CD3D_5DBF
 _PROBE_FREE: dict[str, tuple[str, ...] | int] = {
     "gpio_intf": ("arprot_requirement", "awprot_requirement"),
     "avsbus_controller": ("MAX_RETRIES",),
