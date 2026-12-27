@@ -6,8 +6,9 @@ Before sense-done, AXI-reads ``FEAT_CTRL`` and requires the fail-closed
 zero vector (downstream shadow stays ``LcStateInvalid``). After sense,
 the same register must follow the image golden and the software-visible
 shadow must match field-by-field. Then programs ten random fuse bits
-through the frontdoor and resenses to prove the shadow tracks the
-PERSISTENT OTP image plus those newly write-one-to-set bits.
+through the frontdoor, each in one attempt, and resenses to prove the
+shadow tracks the PERSISTENT OTP image plus those newly write-one-to-set
+bits.
 
 Exercises the eFuse goals: sense + resense, specific-or-random init, field
 constraints, the generated sep_efuse_map, shadow-vs-loaded-mem comparison, and
@@ -17,8 +18,8 @@ Checkers:
   CHK-PRE-SENSE-FAIL-CLOSED  FEAT_CTRL reads the whole 64-bit zero (INVALID
                       profile) while sep_fuse_sense_done_o is 0 (base test).
   CHK-SENSE-SHADOW    after sense-done every shadow word matches the image
-                      golden. The reserved bits of SEP_FUSE_SENSE_STATUS are
-                      not graded.
+                      golden, and the compare covers every fuse word. The
+                      reserved bits of SEP_FUSE_SENSE_STATUS are not graded.
   CHK-SENSE-STATUS-DONE  at CHK-SENSE-SHADOW and at CHK-W1S-PERSIST, the
                       sep_fuse_sense_done field of SEP_FUSE_SENSE_STATUS reads 1
                       after sense-done (sep_cpu_ctrl.rdl:257-261: the field
@@ -69,7 +70,7 @@ import pyuvm
 from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge
 from env.sep_axi_agent import SepAxiItem, SepAxiOp
 from env.sep_efuse_feat_ctrl import feat_ctrl_nonvacuous_fixed
-from env.sep_efuse_image import SEP_FUSE_SENSE_STATUS, WORD_BITS, SepEfuseImage
+from env.sep_efuse_image import NUM_FUSE_WORDS, SEP_FUSE_SENSE_STATUS, WORD_BITS, SepEfuseImage
 from env.sep_fabric_common import RESP_NAME
 from env.sep_fcov_gate import close_graded_window, open_graded_window, set_efimg_pass
 from env.sep_lcc_golden import feat_ctrl_expected
@@ -176,8 +177,9 @@ class sep_efuse_image_test(sep_base_test):
         done = int(self.rd(cocotb.top.sep_fuse_sense_done_o))
         judged = self.env.scoreboard.value_checks - mark[1]
         shadow_reads = seq.n_reads - 1
-        assert judged == shadow_reads, (
-            f"{chk} FAIL: scoreboard judged {judged} of {shadow_reads} shadow reads"
+        assert judged == shadow_reads == NUM_FUSE_WORDS, (
+            f"{chk} FAIL: scoreboard judged {judged} of {shadow_reads} shadow reads, "
+            f"want {NUM_FUSE_WORDS}"
         )
         assert done == 1, f"{chk} FAIL: sep_fuse_sense_done_o={done} after the status read"
         self.logger.info(
@@ -234,8 +236,8 @@ class sep_efuse_image_test(sep_base_test):
         # reproduces this exact image for the model's t=0 load; see
         # cocotb/dv_sim_prestage.py). write_efuse_image records it as the golden for
         # the base post-sense backdoor compare.
-        # CHIPLET_UID is pinned because the test programs one of its bits after
-        # the first sense. The disable vectors stay random: the helper returns
+        # CHIPLET_UID is pinned because the test programs bits of it after the
+        # first sense. The disable vectors stay random: the helper returns
         # them untouched unless the draw would make post-sense FEAT_CTRL zero,
         # which would make the fail-closed contrast below vacuous.
         # MIRROR: dv_sim_prestage.py EFUSE_IMAGE_REGISTRY["sep_efuse_image_test"].
@@ -288,7 +290,7 @@ class sep_efuse_image_test(sep_base_test):
         golden = SepEfuseImage()
         golden.words = list(img.words)
         for off in burn_offsets:
-            await self.start_seq(sep_efuse_otp_program_seq(_UID_WORD0 * 32 + off))
+            await self.start_seq(sep_efuse_otp_program_seq(_UID_WORD0 * 32 + off, max_attempts=1))
             golden.words[_UID_WORD0 + off // 32] |= 1 << (off % 32)
         assert golden.words != img.words, "W1S golden identical to initial -- vacuous"
         self.logger.info("[efuse] burned %d random CHIPLET_UID bits: %s", _NUM_BURN, burn_offsets)
@@ -341,7 +343,7 @@ class sep_efuse_image_test(sep_base_test):
             f"{nc_a % 32} and {nc_b % 32} at 0"
         )
         for off in (nc_a, nc_b):
-            await self.start_seq(sep_efuse_otp_program_seq(_UID_WORD0 * 32 + off))
+            await self.start_seq(sep_efuse_otp_program_seq(_UID_WORD0 * 32 + off, max_attempts=1))
             golden.words[_UID_WORD0 + off // 32] |= 1 << (off % 32)
         rd = sep_efuse_direct_read_seq(nc_word)
         await self.start_seq(rd)
