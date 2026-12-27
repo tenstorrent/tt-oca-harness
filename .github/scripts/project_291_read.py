@@ -253,7 +253,7 @@ def render(state: dict, field_names: list[str], read_at: datetime, limit: int | 
     for number in sorted(state["on_board"], reverse=True):
         values = state["on_board"][number]
         if all(values.get(name, "-") != "-" for name in field_names):
-            complete.append(f"#{number}")
+            complete.append(row(f"#{number} {kind[number]}", values, field_names))
         else:
             incomplete.append(row(f"#{number} {kind[number]}", values, field_names))
     other = [
@@ -284,7 +284,7 @@ def render(state: dict, field_names: list[str], read_at: datetime, limit: int | 
             ", ",
         ),
         ("On the board, at least one field empty", incomplete, "\n"),
-        ("On the board, every field set", complete, " "),
+        ("On the board, every field set", complete, "\n"),
         (
             "On the board but archived; the write workflow leaves them alone",
             [f"#{n}" for n in state["archived"]],

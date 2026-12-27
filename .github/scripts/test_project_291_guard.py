@@ -348,18 +348,13 @@ class RealYaml(unittest.TestCase):
         self.assertTrue(all("ok" in entry for entry in docs.values()), docs)
         self.assertEqual(guard.check(docs), [])
 
-    def test_this_branch_plus_the_two_calling_jobs_passes(self):
-        """The curator lock file after the team's change, as gh-aw v0.86.2 would make it."""
+    def test_a_grant_in_the_curator_agent_of_this_branch_is_a_finding(self):
         paths = sorted(p for p in guard.WORKFLOWS.iterdir() if p.suffix in (".yml", ".yaml"))
         docs = guard.load_workflows(paths)
-        lock = docs["ocah-project-curator.lock.yml"]["ok"]
-        calls = curator_doc(with_calls=True)["jobs"]
-        for name in guard.CALLING_JOBS:
-            self.assertNotIn(name, lock["jobs"])  # not there before the team's change
-            lock["jobs"][name] = copy.deepcopy(calls[name])
-        self.assertEqual(guard.check(docs), [])
-        lock["jobs"]["agent"]["permissions"]["id-token"] = "write"
-        self.assertTrue(guard.check(docs))
+        jobs = docs["ocah-project-curator.lock.yml"]["ok"]["jobs"]
+        self.assertLessEqual(set(guard.CALLING_JOBS), set(jobs))
+        jobs["agent"]["permissions"]["id-token"] = "write"
+        self.assertTrue(any("job agent holds" in f for f in guard.check(docs)))
 
     def test_yaml_forms(self):
         read = (
