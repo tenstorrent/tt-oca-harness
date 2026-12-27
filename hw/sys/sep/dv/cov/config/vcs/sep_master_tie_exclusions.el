@@ -16,7 +16,8 @@
 //   * The sep_cpu blocks cover the IFU and debug masters on the TT wrapper's
 //     own nets, from the VeeR boundary through the window remaps and demuxes,
 //     and the LSU master on its VeeR boundary net (lsu_axi_req_raw) before the
-//     window remap.
+//     window remap. The IFU address alignment entries follow the same request to
+//     the boot ROM mux and the local crossbar input.
 //   * The key manager blocks cover the KM CPU address bits [1:0] and its
 //     AxPROT ties, from u_key_manager_s3c_scan and its CPU through the KM
 //     AXI-Lite crossbar to each KM target: the KPV, KM CSR, mailbox KM side,
@@ -792,8 +793,39 @@ Toggle dbg_axi_req_o.r_ready "logic dbg_axi_req_o.r_ready"
 
 CHECKSUM: "1406069112 395714351"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu
-ANNOTATION: "SEP-CPU-IFU-ARADDR-ALIGNED: vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/ifu/el2_ifu_mem_ctl.sv:1203 drives the IFU AR address as {ifu_ic_req_addr_f[31:3],3'b0}, connected to ifu_axi_req_raw.ar.addr at hw/sys/sep/rtl/sep_cpu.sv:385, so bits [2:0] of the pre-remap address hold 0. NOT waived: ifu_axi_req_raw.ar.addr[31:3] and every post-remap IFU AR address, which SEP_LOCAL_BASE_ADDR (sw=rw) moves through the remap subtractor."
+ANNOTATION: "SEP-CPU-IFU-ARADDR-ALIGNED: vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/ifu/el2_ifu_mem_ctl.sv:1203 drives the IFU AR address as {ifu_ic_req_addr_f[31:3],3'b0}, connected to ifu_axi_req_raw.ar.addr at hw/sys/sep/rtl/sep_cpu.sv:385, so bits [2:0] of the pre-remap address hold 0. The IFU alias remap (hw/sys/sep/rtl/sep_cpu.sv:587-599) passes the address or subtracts a multiple of 4 KiB (hw/ip/axi_window_remap/rtl/axi_window_remap.sv:38,49,53): bits [11:0] of the base are a literal 0 (hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:768) and the target base is 0x1000_0000 (hw/sys/sep/rtl/sep_pkg.sv:533). u_ifu_axi_demux copies the address to every port (hw/sys/sep/rtl/sep_cpu.sv:642-672; vendor/pulp-platform/axi/upstream/src/axi_demux_simple.sv:510), and hw/sys/sep/rtl/sep_cpu.sv:675,678 assign two ports to the outputs. So bits [2:0] of the post-remap address hold 0 too. NOT waived: ifu_axi_req_raw.ar.addr[31:3], and bits 31:3 of the post-remap address, which the fetch address and SEP_LOCAL_BASE_ADDR (sw=rw) move."
 Toggle ifu_axi_req_raw.ar.addr [2:0] "logic ifu_axi_req_raw.ar.addr[31:0]"
+Toggle ifu_axi_req.ar.addr [2:0] "logic ifu_axi_req.ar.addr[31:0]"
+Toggle ifu_demux_req[0].ar.addr [2:0] "logic ifu_demux_req[0].ar.addr[31:0]"
+Toggle ifu_demux_req[1].ar.addr [2:0] "logic ifu_demux_req[1].ar.addr[31:0]"
+Toggle ifu_demux_req[2].ar.addr [2:0] "logic ifu_demux_req[2].ar.addr[31:0]"
+Toggle ifu_rom_axi_req_o.ar.addr [2:0] "logic ifu_rom_axi_req_o.ar.addr[31:0]"
+Toggle ifu_sram_axi_req_o.ar.addr [2:0] "logic ifu_sram_axi_req_o.ar.addr[31:0]"
+
+CHECKSUM: "2196427632 2116802384"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu.u_ifu_local_alias_remap
+ANNOTATION: "SEP-CPU-IFU-ARADDR-ALIGNED: slv_req_i.ar.addr is the VeeR IFU address, whose bits [2:0] are a literal 0 (vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/ifu/el2_ifu_mem_ctl.sv:1203; hw/sys/sep/rtl/sep_cpu.sv:385). The IFU alias remap (hw/sys/sep/rtl/sep_cpu.sv:587-599) passes the address or subtracts a multiple of 4 KiB (hw/ip/axi_window_remap/rtl/axi_window_remap.sv:38,49,53): bits [11:0] of the base are a literal 0 (hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:768) and the target base is 0x1000_0000 (hw/sys/sep/rtl/sep_pkg.sv:533), so ar_addr_adjusted and mst_req_o keep bits [2:0] at 0. NOT waived: address bits [31:3]."
+Toggle ar_addr_adjusted [2:0] "net ar_addr_adjusted[31:0]"
+Toggle mst_req_o.ar.addr [2:0] "logic mst_req_o.ar.addr[31:0]"
+
+CHECKSUM: "3003968357 4120722024"
+INSTANCE: sep_uvm_top.u_dut.u_sep
+ANNOTATION: "SEP-CPU-IFU-ARADDR-ALIGNED: ifu_rom_axi_req and ifu_sram_axi_req are the u_sep_cpu outputs (hw/sys/sep/rtl/sep.sv:687,690), and rom_mux_req[0] copies ifu_rom_axi_req (:823). Bits [2:0] hold 0 (chain in the u_sep_cpu entry of this tag); the stub build drives both outputs to '0 (hw/sys/sep/dv/shims/cpu/sep_cpu_stub.sv:258-259). NOT waived: address bits [31:3]."
+Toggle ifu_rom_axi_req.ar.addr [2:0] "logic ifu_rom_axi_req.ar.addr[31:0]"
+Toggle ifu_sram_axi_req.ar.addr [2:0] "logic ifu_sram_axi_req.ar.addr[31:0]"
+Toggle rom_mux_req[0].ar.addr [2:0] "logic rom_mux_req[0].ar.addr[31:0]"
+
+CHECKSUM: "10629997 1260556212"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_local_axi_xbar_wrapper
+ANNOTATION: "SEP-CPU-IFU-ARADDR-ALIGNED: ifu_sram_axi_req_i is the u_sep_cpu output (hw/sys/sep/rtl/sep.sv:444,687), and ifu_sram_req is its copy (hw/sys/sep/rtl/crossbars/sep_local_axi_xbar_wrapper.sv:146). Bits [2:0] hold 0 (chain in the u_sep_cpu entry of this tag). NOT waived: address bits [31:3]."
+Toggle ifu_sram_axi_req_i.ar.addr [2:0] "logic ifu_sram_axi_req_i.ar.addr[31:0]"
+Toggle ifu_sram_req.ar.addr [2:0] "logic ifu_sram_req.ar.addr[31:0]"
+
+CHECKSUM: "3376208475 3240976069"
+INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_local_axi_xbar_wrapper.u_sep_local_axi_xbar
+ANNOTATION: "SEP-CPU-IFU-ARADDR-ALIGNED: ifu_sram_req_i is the u_sep_cpu output (hw/sys/sep/rtl/sep.sv:444,687; hw/sys/sep/rtl/crossbars/sep_local_axi_xbar_wrapper.sv:146,224), and xbar_slv_req[0] is its copy (hw/sys/sep/rtl/crossbars/sep_local_axi_xbar.sv:228). Bits [2:0] hold 0 (chain in the u_sep_cpu entry of this tag). NOT waived: address bits [31:3]."
+Toggle ifu_sram_req_i.ar.addr [2:0] "logic ifu_sram_req_i.ar.addr[31:0]"
+Toggle xbar_slv_req[0].ar.addr [2:0] "logic xbar_slv_req[0].ar.addr[31:0]"
 
 CHECKSUM: "1406069112 395714351"
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_cpu

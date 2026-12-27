@@ -16,6 +16,10 @@ register header. A lone write and a lone read measure when AW, W and AR
 actually reach the adapter port through the crossbar and axi_to_axi_lite.
 Placement is from those measurements, not guessed.
 
+CTRL-CONCURRENT-PRIME: before the overlap, INTR_ENABLE reads back the
+complement of the value the overlapping write carries, so a dropped write
+does not read back as landed. A miss fails the leaf.
+
 CHK-CONCURRENT-STIM: the ordering the ADAPTER PORT presented must be the
 named ordering. A different overlap, or a cell that missed its overlap, is
 reported unreachable and does not count as this leaf.
@@ -27,6 +31,25 @@ half is pending (hw/ip/drbg/doc/architecture.adoc:90).
 CHK-CONCURRENT-LAND: both accesses retire and the write lands. The check is
 a bounded timeout plus a data compare, so a hang that `ASSERT_KNOWN` would
 miss still fails the leaf.
+
+Held-write leg, after the owner window closes. INTR_ENABLE is primed with ~v and
+read back. A read of INTR_STATE keeps the adapter busy; N clocks later a write of
+v and a read of INTR_ENABLE are issued together, each access on its own ID. N is
+swept from 1 to 8 with a new prime each time and stops at the first N whose AW,
+W and AR handshake in one clock at the adapter port. v is seeded, non-zero and
+not the full field mask, so ~v is non-zero too.
+
+CTRL-CONCURRENT-HELD-REACH: that clock was seen, after the lone AR handshake of
+the first read, else CTRL-MISSING and the leaf fails.
+
+CHK-CONCURRENT-HELD-RESP: the three accesses of every N answer OKAY in a bound.
+
+CHK-CONCURRENT-READ-FIRST: the read that handshook with the write returns ~v
+(hw/ip/drbg/doc/architecture.adoc:91: the read is forwarded first). At an N with
+no such clock the read may return ~v or v, and no other value.
+
+CHK-CONCURRENT-HELD-LAND: a later read returns v at every N, so the held write
+is not lost or changed.
 
 FCOV: the owner window of the leaf (docs/SEP_FCOV.adoc) opens after the mask
 probe, the calibration and the prime, one clock before the overlapping pair,
@@ -172,3 +195,4 @@ class sep_drbg_axil_concurrent_base(sep_base_test):
                 await RisingEdge(cocotb.top.clk_i)
         finally:
             close_graded_window(log=self.logger)
+        await walk.held_write_leg(self.LANE, cfg.seed)
