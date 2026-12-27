@@ -53,7 +53,7 @@ from __future__ import annotations
 from collections import defaultdict
 
 import cocotb
-from cocotb.triggers import RisingEdge
+from cocotb.triggers import FallingEdge, RisingEdge
 from cocotb.types import LogicArray
 from cocotb.utils import get_sim_time
 from ocah_axi_vip import RESP_DECERR, RESP_OKAY, RESP_SLVERR, resp_name
@@ -352,6 +352,10 @@ class smu_axi_ext_in_illegal_encoding_test_seq(smu_axi_in_sep_aperture_test_seq)
         return v == "1" and r == "1"
 
     async def _send(self, ch: str, fields: dict, label: str) -> None:
+        # Drive on the falling edge. A caller can resume inside the time step of a
+        # rising edge (after a Timer or another trigger that lands on it); a valid
+        # written there and dropped at that same edge never reaches a flop.
+        await FallingEdge(self.dut.clk_smu_i)
         for f, v in fields.items():
             self._pin(f"{ch}{f}").value = v
         self._pin(f"{ch}valid").value = 1
@@ -364,6 +368,8 @@ class smu_axi_ext_in_illegal_encoding_test_seq(smu_axi_in_sep_aperture_test_seq)
         self._expire(f"{ch}_handshake", HS_BOUND, f"{label} {ch.upper()}READY")
 
     async def _send_w(self, beats: list[tuple[object, int]], label: str) -> None:
+        # Falling edge first, as in _send; later beats follow a sampled rising edge.
+        await FallingEdge(self.dut.clk_smu_i)
         for i, (data, strb) in enumerate(beats):
             self._pin("wdata").value = data
             self._pin("wstrb").value = strb

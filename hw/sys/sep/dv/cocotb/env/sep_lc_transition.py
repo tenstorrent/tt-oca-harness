@@ -9,7 +9,9 @@ be a fixed constant:
   * the RMA_SIP / RMA_CHIPLET tokens and their OTP digests (delegated to
     ``SepRmaTokenCfg``, so this walk and the token RANDCFG cannot drift), and
   * the ``nuisance`` pattern written into LC_STATE bytes 1..3 alongside the
-    lifecycle nibble. Byte 0 is the differentially encoded lifecycle state.
+    lifecycle nibble. The walk writes bytes 1 and 2 of it and masks byte 3,
+    so an unused bit is always left for its landed-write mark. Byte 0 is the differentially
+    encoded lifecycle state.
     Bytes 1..3 are ``sep_efuse_map.rdl``'s ``rsvd`` field and take a plain
     shadow write; seed data in those bytes proves the byte-0 special case
     does not leak into its neighbours and that the neighbours do not disturb

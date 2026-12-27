@@ -23,6 +23,16 @@ one instance:
   value;
 * restore the RDL reset through both halves and read it back.
 
+A partial-strobe write needs a document that says how the block takes it:
+``memmap.adoc`` (Generated Register Blocks) for the blocks it lists, or the
+block's own memory map. For a block with neither, ``whole_register`` makes the
+same cycle write the register in one access with every byte strobed. It adds one
+pattern whose two halves differ, so halves that are swapped or shared show, and
+:meth:`SmcRegblockFieldSweepSeq.observe_partial_write` logs the response and the
+readback of a half-register write. A response is compared only where a document
+gives it: the caller says so, and any other half-register write is graded on what
+the register holds.
+
 Only fields the contract pins exactly (``RdlField.plain_rw``) are written:
 hardware-driven, self-clearing, ``oneToSet`` and read-side-effect fields have no
 written-value expectation, so a caller that wants one drives it itself.
@@ -30,11 +40,21 @@ written-value expectation, so a caller that wants one drives it itself.
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
+
+from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
 
 from .smc_addr_map import smc_addr, smc_indexed_addr
 from .smc_csr_seq_utils import SmcCsrSeq
 from .smc_rdl_regmap import RdlReg, rdl_contract, rdl_contract_array, rdl_register, smc_reg_addr
+
+# AXI response names for the log lines.
+RESP_NAME = {0: "OKAY", 1: "EXOKAY", 2: "SLVERR", 3: "DECERR"}
+
+# Full-width pattern whose halves are complements of each other, at 32 and at 64 bits,
+# and whose neighbouring nibbles differ. It is masked to the fields a cycle drives.
+_DISTINCT_HALVES = 0x3C5A_C3A5_C3A5_3C5A
 
 
 @dataclass(frozen=True)
@@ -125,6 +145,8 @@ class SmcRegblockFieldSweepSeq(SmcCsrSeq):
         super().__init__(name)
         self.registers_swept = 0
         self.value_checks = 0
+        # Responses of the half-register writes whose response no document gives.
+        self.half_write_responses: Counter[str] = Counter()
 
     @staticmethod
     def word_mask(inst: RegInstance) -> int:
@@ -218,14 +240,51 @@ class SmcRegblockFieldSweepSeq(SmcCsrSeq):
         )
         return mask
 
+    @staticmethod
+    def distinct_halves_word(inst: RegInstance, hold_fields: frozenset[str] = frozenset()) -> int:
+        """The driven bits of the pattern ``whole_register`` adds to the cycle."""
+        held = SmcRegblockFieldSweepSeq._held_mask(inst, hold_fields)
+        return _DISTINCT_HALVES & inst.reg.rw_mask & ~held
+
+    async def _write_response_logged(self, label: str, addr: int, data: int, length: int) -> str:
+        """Write without grading the response code, and return its name.
+
+        ``allow_error`` is the item's own way to say so to the agent and the
+        scoreboard. The access still has to complete.
+        """
+        item = SmcSysAxiItem(f"wr_{label}")
+        item.op = SmcSysAxiOp.WRITE
+        item.addr = addr
+        item.length = length
+        item.wdata = data
+        item.allow_error = True
+        await self.start_item(item)
+        await self.finish_item(item)
+        self.accesses += 1
+        assert item.resp_code is not None, (
+            f"{label} @ 0x{addr:08x}: a {length}-byte write returned no response"
+        )
+        return RESP_NAME[item.resp_code]
+
     async def granule_cycle(
         self,
         inst: RegInstance,
         low_value: int = 0,
         hold_fields: frozenset[str] = frozenset(),
         ones_value: int | None = None,
+        whole_register: bool = False,
+        half_response_stated: bool = True,
     ) -> None:
         """Half-register writes on one instance, then the RDL reset restored.
+
+        ``whole_register`` writes the register in one access instead, for a
+        block no document gives the partial-strobe behaviour of, and drives a
+        third pattern between the two: one whose halves differ.
+
+        ``half_response_stated`` is False for a block whose document gives the
+        stored lanes of a half-register write and not its response. The response
+        is then counted in ``half_write_responses``, and the readbacks grade the
+        lanes as before.
 
         ``hold_fields`` names software-writable fields this cycle must leave at
         their reset: the caller states why at the call site. They stay in the
@@ -247,32 +306,74 @@ class SmcRegblockFieldSweepSeq(SmcCsrSeq):
         )
         half = inst.width_bytes // 2
         granules = ((0, half), (half, inst.width_bytes - half))
+        if whole_register:
+            granules = ((0, inst.width_bytes),)
         model = reg.reset_word
         await self.read_check(inst, "reset", model)
 
-        for pattern, tag in ((high, "ones"), (low_value & driven, "low")):
+        async def write(label: str, addr: int, data: int, length: int) -> None:
+            if whole_register or half_response_stated:
+                await self.csr_write(label, addr, data, length=length)
+            else:
+                resp = await self._write_response_logged(label, addr, data, length)
+                self.half_write_responses[resp] += 1
+
+        patterns = [(high, "ones"), (low_value & driven, "low")]
+        if whole_register:
+            patterns.insert(1, (self.distinct_halves_word(inst, hold_fields), "halves"))
+        for pattern, tag in patterns:
             for offset, width in granules:
                 gmask = ((1 << (width * 8)) - 1) << (offset * 8)
                 touched = driven & gmask
-                await self.csr_write(
+                await write(
                     f"{inst.label}:{tag}@{offset}",
                     inst.addr + offset,
                     (pattern & gmask) >> (offset * 8),
-                    length=width,
+                    width,
                 )
                 model = (model & ~touched) | (pattern & touched)
                 await self.read_check(inst, f"{tag}@{offset}", model)
 
         for offset, width in granules:
             gmask = ((1 << (width * 8)) - 1) << (offset * 8)
-            await self.csr_write(
+            await write(
                 f"{inst.label}:restore@{offset}",
                 inst.addr + offset,
                 (reg.reset_word & gmask) >> (offset * 8),
-                length=width,
+                width,
             )
         await self.read_check(inst, "restore", reg.reset_word)
         self.registers_swept += 1
+
+    async def observe_partial_write(self, inst: RegInstance, okay_source: str = "") -> str:
+        """Write the low half of a register at reset, report what it left, restore the reset.
+
+        No document gives the stored lanes for the caller's block, so the readback is
+        reported and a register that kept its reset, merged the lanes or took another
+        word passes alike. The response is reported too, unless ``okay_source`` names
+        the document that gives OKAY; it is then compared. The restored reset is
+        always compared.
+        """
+        half = inst.width_bytes // 2
+        data = inst.reg.rw_mask & ((1 << (half * 8)) - 1)
+        assert data, f"{inst.label}: no software-writable bit in the low half to write"
+        resp = await self._write_response_logged(f"{inst.label}:partial", inst.addr, data, half)
+        assert not okay_source or resp == "OKAY", (
+            f"{inst.label} @ 0x{inst.addr:08x}: a {half}-byte write answered {resp}; "
+            f"{okay_source} gives OKAY"
+        )
+        after = await self.csr_read(f"{inst.label}:partial", inst.addr, length=inst.width_bytes)
+        await self.csr_write(
+            f"{inst.label}:partial_restore",
+            inst.addr,
+            inst.reg.reset_word,
+            length=inst.width_bytes,
+        )
+        await self.read_check(inst, "partial_restore", inst.reg.reset_word)
+        return (
+            f"{inst.label} reset 0x{inst.reg.reset_word:x}, low {half} bytes written 0x{data:x}: "
+            f"answered {resp}, read 0x{after:x}"
+        )
 
     def assert_value_checks(self, sb_before: int, minimum: int, block: str) -> int:
         """Minimum-activity gate on the scoreboard's own exact-value compares."""

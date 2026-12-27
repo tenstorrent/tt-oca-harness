@@ -16,9 +16,9 @@ the reference, once by the STATUS stream after the first strobe while sense is s
 after the hand-over quiet window. R is the lowest-addressed map register whose first word is
 non-zero in the image named by +smc_efuse_hex; that image word is the expected value, since the
 shadow registers are loaded from the OTP at each boot (efuse architecture.adoc). The reference
-read must equal it. The response and data of the read during sense are logged without a compare
-(open: the response and data of a shadow read during sense); the read after sense
-done must answer OKAY with the image word.
+read must equal it. The read during sense must answer SLVERR with data 0xBADCAB1E, with security
+disable deasserted (efuse architecture.adoc, Access Before Sensing); the read after sense done
+must answer OKAY with the image word.
 
 Every bounded wait is recorded with the bound in force, the expiry outcome and the last state
 read from its own mechanism: the edge waits below, the reset agent's WAIT_STATE items and the
@@ -50,6 +50,11 @@ _SENSE_DONE_BM = _field_mask(
 )
 _MAP_PREFIX = "SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_"
 _AXI_OKAY = 0
+# efuse architecture.adoc, eFuse shadow-register features table, row "Access Before Sensing":
+# until fuse sensing completes, an access to the shadow map completes with SLVERR and read data
+# 0xBADCAB1E (with security disable deasserted, as this leaf holds it).
+_AXI_SLVERR = 2
+_PRESENSE_RDATA = 0xBADCAB1E
 _STEPS = ("REFERENCE-READ", "S1", "S2", "PRESENSE-READ", "S3", "S4", "S5", "S6", "POSTSENSE-READ")
 # Harness map words plus the supplementary region of the reference wrappers, sensed as one
 # linear READ (hw/ip/efuse/doc/architecture.adoc: the reference wrappers enable 128 words, and
@@ -451,13 +456,22 @@ class smc_efuse_sense_sequence_test_seq(SmcResetSeqBase, SmcCsrSeq):
             f"tb_fuse_sense_done sampled {rec[pre_edge][3]} (now {pre_done_now}): the read did "
             f"not overlap the sense"
         )
+        sec_dis = self._sig("tb_sep_security_disable")
+        assert sec_dis == 0, (
+            f"tb_sep_security_disable reads {sec_dis}: the before-sensing refusal applies only "
+            f"with security disable deasserted"
+        )
+        assert pre_item.resp_code == _AXI_SLVERR and pre_item.rdata == _PRESENSE_RDATA, (
+            f"R={name}@0x{addr:08x} read during sense (strobe {pre_k}, edge {pre_edge}) answered "
+            f"RRESP={pre_item.resp_code} RDATA=0x{pre_item.rdata:08x}, expected "
+            f"RRESP={_AXI_SLVERR} (SLVERR) RDATA=0x{_PRESENSE_RDATA:08x}"
+        )
         self._term("PRESENSE-READ", pre_edge, pre_k)
         self._done("PRESENSE-READ")
         self._chk(
             "CHK-SENSE-SHADOW-PRESENSE",
-            "R=%s@0x%08x, read issued at strobe %d/%d, completed at edge %d with sense_done=%d, "
-            "RRESP=%d, RDATA=0x%08x (response and data measured, not compared; open: the response "
-            "and data of a shadow read during sense)",
+            "R=%s@0x%08x, read issued at strobe %d/%d, completed at edge %d with sense_done=%d "
+            "and security disable 0: RRESP=%d expected %d (SLVERR), RDATA=0x%08x expected 0x%08x",
             name,
             addr,
             pre_k,
@@ -465,7 +479,9 @@ class smc_efuse_sense_sequence_test_seq(SmcResetSeqBase, SmcCsrSeq):
             pre_edge,
             rec[pre_edge][3],
             pre_item.resp_code,
+            _AXI_SLVERR,
             pre_item.rdata,
+            _PRESENSE_RDATA,
         )
 
         # S3

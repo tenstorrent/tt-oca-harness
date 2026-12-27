@@ -40,7 +40,7 @@ endif::backend-html5[]
 |`efuse_bank_ctrl_resp_i` |`smc_pkg::smc_axil_32_32_resp_t` |Input |- |eFuse bank control AXI-Lite response. |eFuse Shim → eFuse wrapper |N/A
 |`efuse_shim_command_req_o` |`smc_efuse_pkg::fuse_command_req_t` |Output |- |eFuse command interface request. |eFuse controller → eFuse Shim |N/A
 |`efuse_shim_command_resp_i` |`smc_efuse_pkg::fuse_command_resp_t` |Input |- |eFuse command interface response. |eFuse Shim → eFuse controller |N/A
-|`shadow_regs_o` |`smc_efuse_pkg::efuse_map_t` |Output |- |eFuse shadow register output. |eFuse controller → External systems |N/A
+|`shadow_regs_o` |`smc_efuse_pkg::efuse_map_t` |Output |- |eFuse shadow register output. Shadow-map word _n_ (byte offset 4__n__ in `SMC_EFUSE_MAP`) is bits `[32n+31:32n]`. |eFuse controller → External systems |N/A
 |`supplementary_shadow_regs_o` |`logic [N-1:0][31:0]` |Output |32 × max(1, `SUPPLEMENTARY_FUSE.WORDS`) |Supplementary fuse shadow register output; one word tied to zero with no supplementary region. |eFuse controller → External systems |N/A
 |`pll_clk_obs_i` |`logic` |Input |1 |PLL clock observation input. |PLL → GPIO padring (muxed) |N/A
 |`pll_clk_obs_en_i` |`logic` |Input |1 |PLL clock observation enable. |Control logic → GPIO padring |N/A
@@ -67,7 +67,7 @@ endif::backend-html5[]
 |`sep_mailbox_interrupts_i` |`logic` |Input |`[7:0]` |SEP → SMC mailbox interrupt inputs (8 channels). Routed to internal interrupts to the SMC CPU. |SEP → Interrupt aggregator |N/A, tie to '0 if unused
 |`sep_wdt_reset_n_i` |`logic` |Input |1 |SEP watchdog reset, active low. A low asserts the SMC watchdog reset, and so the warm reset, which is held for 32 reference clock cycles after the pin and the SMC second watchdog timeout both release. The inverted pin is also synchronized to `clk_smc` and raises SMC CPU interrupt 282. |SEP → Reset unit and interrupt aggregator |N/A, tie to 1'b1 if unused; a low holds the SMC warm reset asserted
 |`smc_fuse_sense_done_o` |`logic` |Output |1 |Fuse sense completion output. |eFuse controller → Memory repair logic |N/A
-|`smc_fuse_reset_n_delayed_o` |`logic` |Output |1 |Delayed fuse reset output (after 16 pipeline stages). |eFuse controller → External systems |N/A
+|`smc_fuse_reset_n_delayed_o` |`logic` |Output |1 |Delayed fuse reset output, 16 `clk_smc_i` pipeline stages after the fuse reset. Follows the JTAG fuse-reset override; `scan_rst_ni` while `test_en_i` is high. |eFuse controller → External systems |N/A
 |`skip_mem_repair_o` |`logic` |Output |1 |Skip memory repair output. |Reset Unit → Memory repair logic |N/A
 |`ext_boot_seq_done_i` |`logic` |Input |1 |Asynchronous external boot sequence completion (memory repair and shadow register override done). Qualified in `smc_peripherals` and routed to the SMC and SEP eFuse controllers. |External boot/repair controller → SMC peripherals |N/A
 |`lc_state_i` |`logic` |Input |`[2*LcStateWidth-1:0]` (8 bits) |Lifecycle state input, differentially encoded. Not registered in SMC: the chip_config LC_STATE register and the eFuse JTAG filter read it live. |Lifecycle controller → SMC Internal Registers |From SEP; tie to 8'hf0 if unused (encoded TEST_DEV)

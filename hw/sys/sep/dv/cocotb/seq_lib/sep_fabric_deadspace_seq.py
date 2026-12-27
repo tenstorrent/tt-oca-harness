@@ -834,9 +834,10 @@ class SepDeadspace:
         if beats > used:
             mon.release_expected_decerr(beats - used)
         words = [(seq.rdata >> (32 * i)) & 0xFFFF_FFFF for i in range(beats)]
-        # Single-beat the same four addresses. Beats 0-1 are inside the extent
-        # and must match; beats 2-3 are past it and are refused on their own, so
-        # the test holds a burst word there to the single-beat no-alias rule.
+        # Single-beat the same four addresses. Beats 0-1 can lie inside the
+        # extent and answer on their own; beats 2-3 are past it and are refused on
+        # their own, so the test holds a burst word there to the single-beat no-alias
+        # rule.
         singles = []
         for i in range(beats):
             past = start + 4 * i >= win.dead_lo
@@ -1220,7 +1221,7 @@ CI_HELD_FLOOR = 4
 CI_HELD_HOLD_RANGE = (48, 97)
 # Clocks to wait for the first response to be presented and not taken.
 CI_HELD_WAIT_BOUND = 400
-# Each AW leads its W by this many clocks on the held writes.
+# The first AW leads the first W by at least this many clocks on the held writes.
 CI_W_LEAD_RANGE = (24, 49)
 # W leads AW by this many clocks on the W-first write.
 CI_AW_LAG_RANGE = (4, 17)
@@ -1238,6 +1239,33 @@ def lane(word: int, addr: int, nbytes: int) -> int:
 def word_rw_mask(addr: int) -> int:
     """Read-write bits of the 32-bit register word at ``addr`` (generated header)."""
     return _word_rw_mask(addr)
+
+
+def byte_store_bits(addr: int, val: int) -> int:
+    """Read-write bits of byte 0 of the register word at ``addr``, holding
+    ``val``, that a stored write of the inverted byte changes: every bit with no
+    write side effect, a set bit that holds 0 and a write-0-to-clear bit that
+    holds 1."""
+    return 0xFF & (
+        _word_rw_mask(addr, plain=True)
+        | (_word_rw_mask(addr, "oneToSet") & ~val)
+        | (_word_rw_mask(addr, "zeroToClear") & val)
+    )
+
+
+def extent_step(win: DeadWindow) -> int:
+    """Smallest power of two that holds the allocated registers of ``win``."""
+    return 1 << (win.alloc - 1).bit_length()
+
+
+def alias_words(win: DeadWindow, reg: int, step: int) -> range:
+    """Dead words of the block's own memory-map row that reach ``reg`` when the
+    decode drops the offset bits from ``step`` up."""
+    row_end = min(win.dead_hi, sep_map_row(win.base).end + 1)
+    words = range(reg + step, row_end, step)
+    if not words or words[0] < miss_lo(win):
+        raise RuntimeError(f"{win.name}: no dead word 0x{step:x} steps above 0x{reg:08x}")
+    return words
 
 
 def miss_lo(win: DeadWindow) -> int:
@@ -1284,7 +1312,7 @@ class CiReq:
 
 
 # Request-channel fields sampled at each m_axi AW and AR handshake.
-CI_AX_FIELDS = ("id", "addr", "size", "lock", "cache", "prot", "qos", "region")
+CI_AX_FIELDS = ("id", "addr", "size", "len", "lock", "cache", "prot", "qos", "region")
 
 
 @dataclass(frozen=True)
@@ -1298,13 +1326,14 @@ class CiResult:
     issued: dict[str, int | None] | None = None
 
     def issue_fail(self) -> str:
-        """Empty when the handshake on the pins carries the requested size,
-        AxPROT and lock/cache/qos/region attributes; a field the request
-        leaves to the VIP default is logged, not graded."""
+        """Empty when the handshake on the pins carries the requested address, size,
+        AxLEN 0 (every request is one beat), AxPROT and lock/cache/qos/region
+        attributes; a field the request leaves to the VIP default is logged, not
+        graded."""
         r = self.req
         if self.issued is None:
             return f"{r.fmt()} no AW/AR handshake on id={r.axi_id} word 0x{r.addr & ~3:08x}"
-        want = {"size": r.size, **(r.attrs or {})}
+        want = {"addr": r.addr, "size": r.size, "len": 0, **(r.attrs or {})}
         if r.prot is not None:
             want["prot"] = r.prot
         bad = [
@@ -1430,12 +1459,13 @@ class SepCryptoIcBus:
         BREADY held low; release after the first response waits plus ``hold``
         clocks.
 
-        ``w_lead`` arms ``AxiTimingProfile.w_delay``: each W is held that many
-        clocks behind its AW, so write addresses reach the fabric ahead of
-        their write data. Returns the
-        results and the reach record: requests accepted before the release,
-        clocks a response waited on the master, and responses taken during
-        the hold.
+        ``w_lead`` arms ``AxiTimingProfile.w_delay``: the first W is held that
+        many clocks behind the first AW, so write addresses reach the fabric
+        before any write data. Returns the results and the reach record:
+        requests accepted before the release, clocks a response waited on the
+        master, responses taken during the hold, and ``w_lag``, the clocks from
+        the first AWVALID to the first WVALID on the pins (None for reads, or
+        when one of them was not seen).
         """
         op = reqs[0].op
         resp_ch, req_ch = ("r", "ar") if op == "r" else ("b", "aw")
@@ -1445,6 +1475,7 @@ class SepCryptoIcBus:
         mark = self.mon.mark()
         wait0 = self.mon.waiting_clocks(resp_ch)
         budget = CI_HELD_WAIT_BOUND + hold + w_lead + CI_DRAIN_CYCLES
+        first, watch = self._watch_first_valid()
         tasks = [cocotb.start_soon(self.issue(r, budget)) for r in reqs]
         reached = True
         try:
@@ -1454,6 +1485,7 @@ class SepCryptoIcBus:
                 reached = False
             await ClockCycles(cocotb.top.clk_i, hold)
             await ReadOnly()
+            seen = op == "w" and None not in first.values()
             reach = {
                 "reached": reached,
                 "accepted": self.mon.count(mark, req_ch),
@@ -1462,20 +1494,22 @@ class SepCryptoIcBus:
                 "n": len(reqs),
                 "hold": hold,
                 "w_lead": w_lead,
+                "w_lag": first["w"] - first["aw"] if seen else None,
             }
             await RisingEdge(cocotb.top.clk_i)
         finally:
+            watch.kill()
             self.hold.release(resp_ch)
             if w_lead:
                 self.drv.set_timing(AxiTimingProfile())
         results = [await t for t in tasks]
         return results, reach
 
-    async def w_first(self, req: CiReq, aw_lag: int) -> tuple[CiResult, int | None, int | None]:
-        """Write with W presented ``aw_lag`` clocks before AW.
+    def _watch_first_valid(self):
+        """Watch the m_axi pins for the first WVALID and the first AWVALID.
 
-        Returns the result and the first clock on which WVALID and AWVALID
-        were seen high on the m_axi pins.
+        Returns the record of the clock each was first seen high on (None until
+        then) and the watching task, which the caller kills.
         """
         top = cocotb.top
         first: dict[str, int | None] = {"w": None, "aw": None}
@@ -1492,7 +1526,15 @@ class SepCryptoIcBus:
                     if first[ch] is None and v.is_resolvable and int(v) == 1:
                         first[ch] = clk
 
-        task = cocotb.start_soon(watch())
+        return first, cocotb.start_soon(watch())
+
+    async def w_first(self, req: CiReq, aw_lag: int) -> tuple[CiResult, int | None, int | None]:
+        """Write with W presented ``aw_lag`` clocks before AW.
+
+        Returns the result and the first clock on which WVALID and AWVALID
+        were seen high on the m_axi pins.
+        """
+        first, task = self._watch_first_valid()
         self.drv.set_timing(AxiTimingProfile(aw_delay=aw_lag))
         try:
             res = await self.issue(req, CI_DRAIN_CYCLES + aw_lag)

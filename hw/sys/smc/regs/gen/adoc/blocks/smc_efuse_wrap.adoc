@@ -23,8 +23,8 @@ Places the SMC eFuse controller and its shadow registers in one 4 KiB page.
 | 0x0 | <<reg-{regmap-instance}-smc_efuse_wrap-efuse_interface_ctrl-EFUSE_INTERFACE_CTRL_STATUS,EFUSE_INTERFACE_CTRL_STATUS>> | RW a| eFuse interface status and error-clear register. Reports the sense-done flag and request/address error conditions, and provides write-1 strobes to clear those errors.
 | 0x4 | <<reg-{regmap-instance}-smc_efuse_wrap-efuse_interface_ctrl-EFUSE_PROGRAM_CTRL,EFUSE_PROGRAM_CTRL>> | RW a| eFuse program control and status. Configures the program data, triggers a program of the bit at EFUSE_PROGRAM_ADDR, and reports program progress and completion status.
 | 0x8 | <<reg-{regmap-instance}-smc_efuse_wrap-efuse_interface_ctrl-EFUSE_READ_CTRL,EFUSE_READ_CTRL>> | RW a| eFuse read control and status. Triggers a read of the word at EFUSE_READ_ADDR and reports read progress and completion status.
-| 0xC | <<reg-{regmap-instance}-smc_efuse_wrap-efuse_interface_ctrl-EFUSE_PROGRAM_INTERFACE_READ_DATA,EFUSE_PROGRAM_INTERFACE_READ_DATA>> | R a| Data the adopter SHIM returned with the last successful program, for example a read-back word. Held until the next successful program and not valid after an error. Hardware debug only.
-| 0x10 | <<reg-{regmap-instance}-smc_efuse_wrap-efuse_interface_ctrl-EFUSE_READ_INTERFACE_READ_DATA,EFUSE_READ_INTERFACE_READ_DATA>> | R a| Read data returned through the eFuse read interface.
+| 0xC | <<reg-{regmap-instance}-smc_efuse_wrap-efuse_interface_ctrl-EFUSE_PROGRAM_INTERFACE_READ_DATA,EFUSE_PROGRAM_INTERFACE_READ_DATA>> | R a| Data the adopter SHIM returned with the last successful program, for example a read-back word. Held until the next successful program and not valid after an error. An illegal-state recovery loads 0xBADCAB1E. Hardware debug only.
+| 0x10 | <<reg-{regmap-instance}-smc_efuse_wrap-efuse_interface_ctrl-EFUSE_READ_INTERFACE_READ_DATA,EFUSE_READ_INTERFACE_READ_DATA>> | R a| Word returned by the last read. Loaded with the response data when a read succeeds and with 0 when a read is refused for an out-of-bounds address or a locked or blocked target, ends on a guard or bank error, or times out; a read refused because read_enable is clear leaves it unchanged. An illegal-state recovery loads 0xBADCAB1E. Valid only when read_status is 0.
 | 0x14 | <<reg-{regmap-instance}-smc_efuse_wrap-efuse_interface_ctrl-EFUSE_READ_REQ_TIMEOUT,EFUSE_READ_REQ_TIMEOUT>> | RW a| Read interface timeout configuration. Sets the number of cycles the read interface waits for a SHIM response and enables the read timeout.
 | 0x18 | <<reg-{regmap-instance}-smc_efuse_wrap-efuse_interface_ctrl-EFUSE_PROGRAM_REQ_TIMEOUT,EFUSE_PROGRAM_REQ_TIMEOUT>> | RW a| Program interface timeout configuration. Sets the number of cycles the program interface waits for a SHIM response and enables the program timeout.
 | 0x1C | <<reg-{regmap-instance}-smc_efuse_wrap-efuse_interface_ctrl-EFUSE_PROGRAM_ADDR,EFUSE_PROGRAM_ADDR>> | RW a| Bit address for the next program. Set it before EFUSE_PROGRAM_CTRL.efuse_program_go.
@@ -39,6 +39,9 @@ for the duration of the access. An attempted fuse program of a write-locked fiel
 or an attempted fuse read of a read-locked field, started through the eFuse
 interface control registers is refused and sets
 EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.
+
+Bits 63:16 are reserved lock slots 8-31. They store and read back set-only like
+the declared lock bits, and no fuse field uses them.
 | 0x808 | <<reg-{regmap-instance}-smc_efuse_wrap-smc_efuse_map-SUPPLEMENTARY_LOCKS,SUPPLEMENTARY_LOCKS>> | RW a| Lock controls for the supplementary fuse region. When write locked, the corresponding
 supplementary lock region is not programmable. When read locked, its shadow register is
 not readable.
@@ -84,7 +87,7 @@ HARNESS_LOCKS.
 |===
 | Bits | Field | Access | Reset | Description
 | 31:28 | `Reserved` | - | - a| Reserved
-| 27 | `program_enable` | RW | 0x0 a| When set, enables the program request
+| 27 | `program_enable` | RW | 0x0 a| When set, enables the program request. Ineffective while EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error is set: every request then completes at once with done 1 and status 1 until the error is cleared.
 | 26 | `program_status` | R | 0x0 a| 0: No Error.  1: Error. Set when efuse_program_go is refused, or the program request fails or times out.
 | 25 | `program_done` | R | 0x0 a| When set, the program has completed, the status of which is in program_status.  Cleared when the next efuse_program_go is accepted; a refused request leaves it set and updates program_status
 | 24 | `program_busy` | R | 0x0 a| When set, the program is in progress
@@ -101,9 +104,9 @@ HARNESS_LOCKS.
 |===
 | Bits | Field | Access | Reset | Description
 | 31:29 | `Reserved` | - | - a| Reserved
-| 28 | `read_enable` | RW | 0x0 a| When set, enables the read request
+| 28 | `read_enable` | RW | 0x0 a| When set, enables the read request. Ineffective while EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error is set: every request then completes at once with done 1 and status 1 until the error is cleared.
 | 27 | `Reserved` | - | - a| Reserved
-| 26 | `read_status` | R | 0x0 a| 0: No Error.  1: Error. Set when read_go is asserted while read is not enabled, the address is out of bounds, or the read request times out.
+| 26 | `read_status` | R | 0x0 a| 0: No Error.  1: Error. Set when efuse_read_go is refused (read_enable clear or masked by efuse_req_error, address out of bounds, word locked or blocked), or the read ends on a guard or bank error response, or times out.
 | 25 | `read_done` | R | 0x0 a| When set, the read has completed, the status of which is in read_status.  Cleared when the next efuse_read_go is accepted; a refused request leaves it set and updates read_status
 | 24 | `read_busy` | R | 0x0 a| When set, the read is in progress
 | 23:17 | `Reserved` | - | - a| Reserved
@@ -296,7 +299,7 @@ it.
 | 63:16 | `config_rsvd_high` | RW | 0x0 a| Reserved for future configuration bits.
 | 15 | `dft_ignore_error` | RW | 0x0 a| When set, boot continues despite a reported memory repair or MBIST failure.
 | 14:8 | `config_rsvd_mid` | RW | 0x0 a| Reserved for future configuration bits.
-| 7 | `sram_auto_zero_disable` | RW | 0x0 a| When set, boot skips the SRAM auto-zero initialisation pass.
+| 7 | `sram_auto_zero_disable` | RW | 0x0 a| When set, the production ROM clears the SRAM with the Memory Zeroer before use, as it does when the SRAM_AUTO_ZERO_DISABLE strap is set. Burn it when the hardware auto-zero pass is disabled; it does not affect that pass.
 | 6:1 | `config_rsvd_low` | RW | 0x0 a| Reserved for future configuration bits.
 | 0 | `rom_flip_endianness` | RW | 0x0 a| When set, every 64-bit word returned from the boot ROM (fetches and loads alike) is byte-reversed.
 |===

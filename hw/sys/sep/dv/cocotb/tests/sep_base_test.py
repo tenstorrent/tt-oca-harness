@@ -423,19 +423,38 @@ class sep_base_test(uvm_test):
             raise ValueError(f"{name} start phase {phase_ps} is not a whole, non-negative ps")
         period_ps = self._whole_ps(period_ns, f"{name} period")
         clk = Clock(getattr(dut, name), period_ps, units="ps")
+        task = None
         if not phase_ps:
-            task = cocotb.start_soon(clk.start())
+            started = clk.start()
+            # cocotb 1.x returns the clock coroutine; cocotb 2.x runs its own task.
+            if inspect.iscoroutine(started):
+                task = cocotb.start_soon(started)
         else:
 
             async def _delayed() -> None:
                 await Timer(int(phase_ps), units="ps")
                 started = clk.start()
-                # cocotb 1.x returns the clock coroutine; cocotb 2.x runs its own task.
                 if inspect.iscoroutine(started):
                     await started
 
             task = cocotb.start_soon(_delayed())
         self._clock_drivers[name] = (clk, task)
+
+    @staticmethod
+    async def _stop_clock(clk) -> None:
+        """Stop a cocotb 2.x clock; a cocotb 1.x clock ends with its own task.
+
+        Runs as a task of its own: the GPI clock of cocotb 2.0, the Verilator
+        default, runs on when stop() comes before the drive task that start() queued
+        has run. The tasks run in order, so that drive task has run when this one does.
+        """
+        stop = getattr(clk, "stop", None)
+        if stop is not None:
+            try:
+                stop()
+            except RuntimeError:
+                # The clock of a delayed start had not started yet.
+                pass
 
     def restart_clock(self, name: str, period_ns: float, phase_ps: int = 0, dut=None) -> None:
         """Stop the clock on pin ``name`` and start it again at ``period_ns``.
@@ -449,15 +468,9 @@ class sep_base_test(uvm_test):
         if name not in clocks:
             raise KeyError(f"restart_clock: {name} was not started by start_clocks")
         clk, task = clocks.pop(name)
-        stop = getattr(clk, "stop", None)
-        if stop is not None:
-            try:
-                stop()
-            except RuntimeError:
-                # cocotb 2.x: the clock of a delayed start had not started yet.
-                pass
-        if not task.done():
+        if task is not None and not task.done():
             task.cancel()
+        cocotb.start_soon(self._stop_clock(clk))
         self._start_clock(dut, name, period_ns, phase_ps)
 
     def bind_smc_responder(self, dut) -> None:
@@ -675,8 +688,8 @@ class sep_base_test(uvm_test):
         Every bring-up gates on this signal. With +skip_fuse_sense the RTL asserts
         the done flop ~1 cycle after reset release; without it the real 256-word
         sense runs and the sensed shadow is compared against the staged eFuse
-        image. A skip without ``+sep_efuse_preload`` leaves the shadow at its
-        reset (zero); a skip-mode leaf must not grade a shadow value.
+        image. A skip without ``+sep_shadow_reg_preload`` leaves the shadow at its
+        reset (zero, ``LC_STATE`` INVALID), and such a leaf must not grade a shadow value.
         """
         dut = cocotb.top
         for cycle in range(max_cycles):
@@ -1823,8 +1836,8 @@ class sep_base_test(uvm_test):
         ``strict=True`` makes the scoreboard ``report()`` raise on any golden
         mismatch or under-evidence stream. ``score_km`` defaults to True:
         CHK5_km grades every Key Manager word as a member of the CHK4-verified
-        genbits words and logs the beat order as OBS-KM-BEAT-ORDER (open
-        specification question). Set ``score_km="observe"`` for a consumer
+        genbits words and logs the beat order as INFO-KM-BEAT-ORDER.
+        Set ``score_km="observe"`` for a consumer
         whose pull order is not golden-predictable (e.g. real ``rom_main``): CHK1..CHK4
         stay strict, and CHK5 requires real KM tvalid&&tready beats without a
         bit-exact value compare.

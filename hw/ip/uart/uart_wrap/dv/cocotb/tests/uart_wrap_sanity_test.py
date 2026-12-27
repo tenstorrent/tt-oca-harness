@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""UART wrapper sanity: per-instance windows, control pins, error responders.
+"""UART wrapper sanity: per-instance windows, control pins, unmapped addresses.
 
 Scenarios:
 
@@ -12,9 +12,10 @@ Scenarios:
    keeps only its architected bits.
 3. Control pins — each instance's CTRL.UART_EN drives its own ``uart_en``
    bit and no other.
-4. Error responders — the gap inside an instance window and the space past
-   the last window both answer DECERR with the responder's marker, and a
-   mapped register is untouched by the errant writes.
+4. Unmapped addresses — an address past a register block's registers answers
+   SLVERR with zero data, an address past the last instance window answers
+   DECERR with the demux's marker, and a mapped register is untouched by the
+   errant writes.
 """
 
 from __future__ import annotations
@@ -23,11 +24,12 @@ import random
 
 import cocotb
 from cocotb.triggers import ClockCycles
-from ocah_axi_vip import RESP_DECERR
+from ocah_axi_vip import RESP_DECERR, RESP_SLVERR, resp_name
 from uart_wrap_base_test import (
     DECERR_RDATA,
     NUM_UARTS,
     REG,
+    SLVERR_RDATA,
     WINDOW_BASES,
     WINDOW_STRIDE,
     UartWrapTb,
@@ -119,32 +121,39 @@ async def uart_wrap_sanity_test(dut) -> None:
 
     # ------------------------------------------------------------------
     tb.log.info("=" * 70)
-    tb.log.info("TEST 4: unmapped addresses reach the error responders")
+    tb.log.info("TEST 4: unmapped addresses answer SLVERR or DECERR")
     tb.log.info("=" * 70)
     scr = {index: random.getrandbits(8) for index in range(NUM_UARTS)}
     for index, value in scr.items():
         await tb.write(win(index, "UART_SCR_REG_ADDR"), value)
     victim = random.randrange(NUM_UARTS)
-    unmapped = (
-        WINDOW_BASES[victim]
-        + REG.UART_LOG_ENGINE_WRAP_0__REG_MAP_SIZE,  # gap inside the instance window
+    past_registers = (
+        win(victim, "UART_LOG_ENGINE_CTRL_REG_MAP_BASE_ADDR")
+        + REG.UART_LOG_ENGINE_WRAP_0__UART_LOG_ENGINE_CTRL_REG_MAP_SIZE,
+        win(victim, "UART_REG_MAP_BASE_ADDR") + REG.UART_LOG_ENGINE_WRAP_0__UART_REG_MAP_SIZE,
+        win(victim, "LOG_ENGINE_REG_MAP_BASE_ADDR")
+        + REG.UART_LOG_ENGINE_WRAP_0__LOG_ENGINE_REG_MAP_SIZE,
         WINDOW_BASES[victim] + WINDOW_STRIDE - 4,  # last word of the instance window
-        WINDOW_BASES[-1] + WINDOW_STRIDE,  # past the last instance
-        REG.UART_WRAP_REG_MAP_SIZE + 0x400,  # past the wrapper map
     )
-    for addr in unmapped:
+    outside_windows = (
+        WINDOW_BASES[-1] + WINDOW_STRIDE,  # past the last instance
+        REG.UART_WRAP_REG_MAP_SIZE + WINDOW_STRIDE,  # past the wrapper map
+    )
+    unmapped = [(addr, RESP_SLVERR, SLVERR_RDATA) for addr in past_registers]
+    unmapped += [(addr, RESP_DECERR, DECERR_RDATA) for addr in outside_windows]
+    for addr, resp, rdata in unmapped:
         read = await tb.read_result(addr)
-        assert read.resp == RESP_DECERR, (
-            f"read 0x{addr:x}: expected DECERR, observed resp 0x{read.resp:x}"
+        assert read.resp == resp, (
+            f"read 0x{addr:x}: expected {resp_name(resp)}, observed {resp_name(read.resp)}"
         )
-        assert read.data == DECERR_RDATA, (
-            f"read 0x{addr:x}: expected 0x{DECERR_RDATA:08x}, observed 0x{read.data:08x}"
+        assert read.data == rdata, (
+            f"read 0x{addr:x}: expected 0x{rdata:08x}, observed 0x{read.data:08x}"
         )
         write = await tb.write_result(addr, random.getrandbits(32))
-        assert write.resp == RESP_DECERR, (
-            f"write 0x{addr:x}: expected DECERR, observed resp 0x{write.resp:x}"
+        assert write.resp == resp, (
+            f"write 0x{addr:x}: expected {resp_name(resp)}, observed {resp_name(write.resp)}"
         )
-        tb.log.info("0x%05x: read and write both answered DECERR", addr)
+        tb.log.info("0x%05x: read and write both answered %s", addr, resp_name(resp))
     for index, value in scr.items():
         observed = await tb.read(win(index, "UART_SCR_REG_ADDR"))
         assert observed == value, (

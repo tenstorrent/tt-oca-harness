@@ -83,6 +83,15 @@ SMC's `sep_axi_in` port.
 An additional AXI extension port (`axi_extension_axi`) enables adopters to
 attach custom peripherals to the SEP interconnect fabric without modifying the
 SEP core. When unused, tie the response input to return DECERR.
+A request on the port carries the AxPROT and AxUSER its initiator drove: SEP's
+source ID, `0xF`, and AxPROT `0b001` from the SEP CPU's load/store unit and
+debug master; source ID `OTHERS`, `0x0`, and AxPROT `0b001` from the secure
+DMA; and, for a request that enters on `smn_inbound_axi`, the system master's
+own values. A peripheral that admits requesters by source ID therefore cannot
+tell the secure DMA from a system master that drives `OTHERS`, and admits a
+system master that drives SEP's source ID. Restrict the NS and source ID of
+system masters with the SEP inbound filter, which SEP firmware programs and
+SEP-scope debug bypasses, or in the system fabric.
 
 [[sep-memory-interfaces]]
 == Memory Interfaces

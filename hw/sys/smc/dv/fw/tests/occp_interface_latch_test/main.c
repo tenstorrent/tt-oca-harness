@@ -2,9 +2,11 @@
 /* SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc. */
 
 /*
- * Verifies that the ROM latches to the first I2C interface with a valid OCCP command and leaves
- * a request on the other one unanswered for at least three latched round trips. With the
- * STATUS_RPT_DISABLE strap set, Step 3's GET_OCCP_COMMAND_COUNT must return Unsupported_StatusID.
+ * Verifies that the ROM latches to the first interface with a valid OCCP command and leaves a
+ * request on the other one unanswered for at least three latched round trips. Interfaces A and B
+ * are I2C0 and I2C1 unless the testbench publishes an ordered pair drawn from I3C0, I3C1, I3C3,
+ * I2C0 and I2C1 in scratch 11. With the STATUS_RPT_DISABLE strap set, Step 3's
+ * GET_OCCP_COMMAND_COUNT must return Unsupported_StatusID.
  */
 
 #include <string.h>
@@ -14,11 +16,39 @@
 #include "smc_defines.h"
 #include "smc_strap.h"
 
-/* Polls per bus wait of a probe send and of B's response read. */
+/* Polls per I2C bus wait of a probe send and of B's response read. */
 #define PROBE_POLL_BUDGET 10000
 #define B_VERDICT_ROUND_TRIPS 3
+/* Header reads that an I3C interface B must refuse. */
+#define B_I3C_VERDICT_READS 4
+
+/* Scratch 11 holds PAIR_MARKER in bits 31:24, interface B's slot in bits 15:8 and A's in bits 7:0;
+ * 0 selects the I2C0/I2C1 draw. */
+#define PAIR_SCRATCH 11
+#define PAIR_MARKER 0xA5u
 
 typedef enum { IFACE_I2C0 = 0, IFACE_I2C1 = 1 } iface_id_t;
+
+/* Slots follow the ROM's polling order, so a slot is also the index the ROM logs on latching. */
+typedef enum {
+    SLOT_I3C0 = 0,
+    SLOT_I3C1 = 1,
+    SLOT_I3C3 = 2,
+    SLOT_I2C0 = 3,
+    SLOT_I2C1 = 4,
+    SLOT_COUNT = 5
+} slot_t;
+
+typedef struct {
+    bool is_i3c;
+    uint8_t controller;
+} slot_info_t;
+
+static const slot_info_t kSlots[SLOT_COUNT] = {
+    {true, 0}, {true, 1}, {true, 3}, {false, 0}, {false, 1},
+};
+
+_Static_assert((int)I3C_OK == (int)I2C_OK, "the probe send status is compared against I2C_OK");
 
 typedef struct {
     occp_command_t cmd;
@@ -50,6 +80,70 @@ static bool init_ctx_for_iface(test_context_t *ctx, iface_id_t iface) {
     ctx->type = DRIVER_TYPE_I2C;
     ctx->slave_addr = 0;
     return true;
+}
+
+/* The target's I3C static address is published in scratch 4 byte 2; the same address names one
+ * target on each controller's own bus. */
+static bool init_i3c_ctx(test_context_t *ctx, uint8_t controller) {
+    simputshex32("init_i3c_ctx: controller: ", controller);
+    uint8_t static_addr = (uint8_t)((read_scratch(4) >> 16) & 0xFFu);
+    if (static_addr == 0) {
+        simputs("FAIL: no I3C static address published in scratch 4 byte 2\n");
+        return false;
+    }
+    I3C_Driver *drv = I3C_GetDriverInstance(controller);
+    if (!drv) {
+        simputs("FAIL: I3C_GetDriverInstance returned NULL\n");
+        return false;
+    }
+    if (drv->init(drv, controller, 0, MANAGER) != I3C_OK) {
+        simputs("FAIL: I3C init failed\n");
+        return false;
+    }
+    if (drv->start(drv, 200) != I3C_OK) {
+        simputs("FAIL: I3C start failed\n");
+        return false;
+    }
+    simputshex16("Issuing SETDASA to static address: ", static_addr);
+    if (drv->issue_setdasa(drv, static_addr, static_addr) != I3C_OK) {
+        simputs("FAIL: SETDASA to the static address failed\n");
+        return false;
+    }
+    ctx->drv.i3c_drv = drv;
+    ctx->type = DRIVER_TYPE_I3C;
+    ctx->slave_addr = static_addr;
+    return true;
+}
+
+static bool init_ctx_for_slot(test_context_t *ctx, slot_t slot) {
+    if (kSlots[slot].is_i3c) return init_i3c_ctx(ctx, kSlots[slot].controller);
+    return init_ctx_for_iface(ctx, kSlots[slot].controller == 0 ? IFACE_I2C0 : IFACE_I2C1);
+}
+
+static void decode_pair(uint32_t field, slot_t *a, slot_t *b) {
+    uint32_t slot_a = field & 0xFFu;
+    uint32_t slot_b = (field >> 8) & 0xFFu;
+    if ((field >> 24) != PAIR_MARKER || ((field >> 16) & 0xFFu) != 0) {
+        simputshex32("FAIL: pair field without its valid marker: ", field);
+        test_fail(0);
+    }
+    if (slot_a >= SLOT_COUNT || slot_b >= SLOT_COUNT) {
+        simputshex32("FAIL: pair field names an interface outside the five: ", field);
+        test_fail(0);
+    }
+    if (slot_a == slot_b) {
+        simputshex32("FAIL: pair field names one interface twice: ", field);
+        test_fail(0);
+    }
+    *a = (slot_t)slot_a;
+    *b = (slot_t)slot_b;
+}
+
+static void log_slot(const char *name, slot_t slot) {
+    simputs(name);
+    simputs(kSlots[slot].is_i3c ? " transport: I3C\n" : " transport: I2C\n");
+    simputs(name);
+    simputshex32(" controller: ", kSlots[slot].controller);
 }
 
 static iface_id_t pick_random_iface(void) {
@@ -123,8 +217,17 @@ static int check_probe_success_body(test_context_t *ctx, const probe_t *p,
         simputs("ifaceA probe: success response lacks a 4-byte body with CRC\n");
         return OCCP_ERR;
     }
-    if (ctx->drv.i2c_drv->ctrlr_receive_data_w_timeout(ctx->drv.i2c_drv, body, sizeof(body),
-                                                       &received, ctx->timeout) != I2C_OK) {
+    int body_status;
+    if (ctx->type == DRIVER_TYPE_I3C) {
+        I3C_Driver *i3c = ctx->drv.i3c_drv;
+        do {
+            body_status = i3c->read(i3c, (uint8_t)ctx->slave_addr, body, sizeof(body));
+        } while (body_status == I3C_ERR_CMD_FAILED);
+    } else {
+        body_status = ctx->drv.i2c_drv->ctrlr_receive_data_w_timeout(
+            ctx->drv.i2c_drv, body, sizeof(body), &received, ctx->timeout);
+    }
+    if (body_status != I2C_OK) {
         return OCCP_INTERFACE_ERR;
     }
     if (calculate_crc8(body, sizeof(uint32_t)) != body[sizeof(uint32_t)]) {
@@ -149,7 +252,13 @@ static uint64_t time_probe_on_a(test_context_t *ctx, const probe_t *p) {
     occp_resp_header_t hdr;
 
     uint64_t start = cycle_count();
-    I2C_Status sent = drv->ctrlr_send_data_w_timeout(drv, p->bytes, p->len, PROBE_POLL_BUDGET);
+    I2C_Status sent;
+    if (ctx->type == DRIVER_TYPE_I3C) {
+        I3C_Driver *i3c = ctx->drv.i3c_drv;
+        sent = (I2C_Status)i3c->write(i3c, (uint8_t)ctx->slave_addr, p->bytes, p->len);
+    } else {
+        sent = drv->ctrlr_send_data_w_timeout(drv, p->bytes, p->len, PROBE_POLL_BUDGET);
+    }
     if (sent != I2C_OK) {
         simputshex16("FAIL: ifaceA probe send did not complete, status ", (uint16_t)sent);
         test_fail(0);
@@ -201,10 +310,24 @@ int main(void) {
 
     init_test(0);
 
-    iface_id_t ifaceA = pick_random_iface();
-    simputshex32("ifaceA: ", ifaceA);
-    iface_id_t ifaceB = pick_distinct_iface(ifaceA);
-    simputshex32("ifaceB: ", ifaceB);
+    uint32_t pair_field = read_scratch(PAIR_SCRATCH);
+    simputshex32("latch pair field: ", pair_field);
+    slot_t slotA;
+    slot_t slotB;
+    if (pair_field == 0) {
+        iface_id_t ifaceA = pick_random_iface();
+        simputshex32("ifaceA: ", ifaceA);
+        iface_id_t ifaceB = pick_distinct_iface(ifaceA);
+        simputshex32("ifaceB: ", ifaceB);
+        slotA = (ifaceA == IFACE_I2C0) ? SLOT_I2C0 : SLOT_I2C1;
+        slotB = (ifaceB == IFACE_I2C0) ? SLOT_I2C0 : SLOT_I2C1;
+    } else {
+        decode_pair(pair_field, &slotA, &slotB);
+    }
+    simputshex32("ifaceA slot: ", slotA);
+    log_slot("ifaceA", slotA);
+    simputshex32("ifaceB slot: ", slotB);
+    log_slot("ifaceB", slotB);
 
     ctxA.overall_result = true;
     ctxA.cmd_count = 0;
@@ -225,11 +348,11 @@ int main(void) {
         } while (gpio_control.f.pad2core == 0);
     }
 
-    if (!init_ctx_for_iface(&ctxA, ifaceA)) {
+    if (!init_ctx_for_slot(&ctxA, slotA)) {
         simputs("FAIL: init ifaceA\n");
         test_fail(0);
     }
-    if (!init_ctx_for_iface(&ctxB, ifaceB)) {
+    if (!init_ctx_for_slot(&ctxB, slotB)) {
         simputs("FAIL: init ifaceB\n");
         test_fail(0);
     }
@@ -246,12 +369,23 @@ int main(void) {
     increment_cmd_count(&ctxA);
 
     I2C_Driver *drvB = ctxB.drv.i2c_drv;
-    I2C_Status b_sent =
-        drvB->ctrlr_send_data_w_timeout(drvB, probe.bytes, probe.len, PROBE_POLL_BUDGET);
-    uint64_t b_sent_at = cycle_count();
-    if (b_sent != I2C_OK) {
-        simputshex16("FAIL: ifaceB probe send did not complete, status ", (uint16_t)b_sent);
-        test_fail(0);
+    uint64_t b_sent_at;
+    if (ctxB.type == DRIVER_TYPE_I3C) {
+        I3C_Driver *i3cB = ctxB.drv.i3c_drv;
+        I3C_Status b_sent_i3c = i3cB->write(i3cB, (uint8_t)ctxB.slave_addr, probe.bytes, probe.len);
+        b_sent_at = cycle_count();
+        if (b_sent_i3c != I3C_OK) {
+            simputshex16("FAIL: ifaceB probe send did not complete, status ", (uint16_t)b_sent_i3c);
+            test_fail(0);
+        }
+    } else {
+        I2C_Status b_sent =
+            drvB->ctrlr_send_data_w_timeout(drvB, probe.bytes, probe.len, PROBE_POLL_BUDGET);
+        b_sent_at = cycle_count();
+        if (b_sent != I2C_OK) {
+            simputshex16("FAIL: ifaceB probe send did not complete, status ", (uint16_t)b_sent);
+            test_fail(0);
+        }
     }
     simputshex64("ifaceB probe send complete at cycle: ", b_sent_at);
 
@@ -271,15 +405,36 @@ int main(void) {
     } while (verdict_at - b_sent_at < B_VERDICT_ROUND_TRIPS * t_a);
     simputshex64("ifaceB verdict at cycle: ", verdict_at);
     uint8_t b_resp[sizeof(occp_resp_header_t)];
-    size_t b_received = 0;
-    I2C_Status b_read = drvB->ctrlr_receive_data_w_timeout(drvB, b_resp, sizeof(b_resp),
-                                                           &b_received, PROBE_POLL_BUDGET);
-    if (b_read != I2C_TIMEOUT || b_received != 0) {
-        simputshex16("FAIL: ifaceB answered while latched to ifaceA, status ", (uint16_t)b_read);
-        simputshex16("ifaceB bytes received: ", (uint16_t)b_received);
-        test_fail(0);
+    if (ctxB.type == DRIVER_TYPE_I3C) {
+        I3C_Driver *i3cB = ctxB.drv.i3c_drv;
+        for (uint32_t i = 0; i < B_I3C_VERDICT_READS; i++) {
+            I3C_Status b_read_i3c =
+                i3cB->read(i3cB, (uint8_t)ctxB.slave_addr, b_resp, sizeof(b_resp));
+            simputs("ifaceB verdict read controller: ");
+            simputhex32(i3cB->ctx.controller_id);
+            simputs(" index: ");
+            simputhex32(i);
+            simputs(" status: ");
+            simputhex16((uint16_t)b_read_i3c);
+            simputs("\n");
+            if (b_read_i3c != I3C_ERR_CMD_FAILED) {
+                simputs("FAIL: ifaceB verdict read was not refused while latched to ifaceA\n");
+                test_fail(0);
+            }
+        }
+        simputs("ifaceB ignored: every verdict read refused\n");
+    } else {
+        size_t b_received = 0;
+        I2C_Status b_read = drvB->ctrlr_receive_data_w_timeout(drvB, b_resp, sizeof(b_resp),
+                                                               &b_received, PROBE_POLL_BUDGET);
+        if (b_read != I2C_TIMEOUT || b_received != 0) {
+            simputshex16("FAIL: ifaceB answered while latched to ifaceA, status ",
+                         (uint16_t)b_read);
+            simputshex16("ifaceB bytes received: ", (uint16_t)b_received);
+            test_fail(0);
+        }
+        simputs("ifaceB ignored: no response\n");
     }
-    simputs("ifaceB ignored: no response\n");
 
     if (ctxA.overall_result) {
         simputs("\nOCCP INTERFACE LATCH TEST PASSED!\n");

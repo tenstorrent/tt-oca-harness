@@ -76,10 +76,10 @@ OTP_READ_LOCK holds the field's bit.
                         encode of its staged ID, and the ``OTP_LIFE_CYCLE`` word KM
                         firmware read equals the strap-0 read and, at both
                         straps, the differential encode ``{~lc, lc}`` of the
-                        staged LC_STATE (``:948``).
-                        ``hw/ip/key_manager/doc/architecture.adoc:912-918``: the
+                        staged LC_STATE (``:952``).
+                        ``hw/ip/key_manager/doc/architecture.adoc:916-922``: the
                         public identities remain on the KM port in secure test mode;
-                        ``:920-922``: the life-cycle state is non-secret and neither
+                        ``:924-926``: the life-cycle state is non-secret and neither
                         locked nor wiped. The line also logs ``OTP_DEMOTION_STATE``
                         at both straps and ``OTP_READ_LOCK``, which it does not grade.
 

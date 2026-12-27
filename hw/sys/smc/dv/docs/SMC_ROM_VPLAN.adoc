@@ -20,7 +20,7 @@
 |Register sources |`hw/sys/smc/regs/` (SystemRDL) and the generated export `hw/sys/smc/regs/gen/`
 |Testbench architecture |<<smc-dv-testbench-architecture,SMC_TB_ARCH>>
 |How to run |`README.md` in this DV tree (`tools/dv/run_dv.py --dut smc --items occp_rom`)
-|Tests |Every entry of `testlists/smc_rom.toml`: 62 tests
+|Tests |Every entry of `testlists/smc_rom.toml`: 63 tests
 |===
 
 This plan is the technical contract for the SMC Boot ROM firmware tests. It
@@ -96,7 +96,7 @@ cells.
 |Testlist entry |`name` is the test, `module` is the cocotb module under `cocotb/tests/`
 |===
 
-These 42 entries have a `module` that differs from the test name:
+These 43 entries have a `module` that differs from the test name:
 
 * `smc_occp_sanity_test` runs `smc_occp_rom_only_test` with the controller image `occp_sanity`.
 * `smc_occp_i3c_addr_sel_static_addr_e_test` runs `smc_occp_i3c_addr_sel_static_addr_test` with the controller image `occp_sanity`.
@@ -123,6 +123,7 @@ These 42 entries have a `module` that differs from the test name:
 * `smc_occp_oversize_body_test` runs `smc_occp_rom_only_test` with the controller image `occp_oversize_body_test`.
 * `smc_occp_unsupported_status_id_test` runs `smc_occp_rom_only_test` with the controller image `occp_unsupported_status_id_test`.
 * `smc_occp_interface_latch_test` runs `smc_occp_rom_only_test` with the controller image `occp_interface_latch_test`.
+* `smc_occp_interface_latch_pairs_test` runs `smc_occp_rom_only_test` with the controller image `occp_interface_latch_test`.
 * `smc_occp_interface_unlatch_test` runs `smc_occp_rom_only_test` with the controller image `occp_interface_unlatch_test`.
 * `smc_occp_ring_buffer_stress_test` runs `smc_occp_rom_only_test` with the controller image `occp_ring_buffer_stress_test`.
 * `smc_sep_ring_buffer_overflow_test` runs `smc_sep_ring_buffer_test` with the controller image `sep_ring_buffer_test`.
@@ -213,7 +214,7 @@ A green regression proves only the sections that the traceability matrix credits
 |===
 |Group |Role
 |`sanity` |Dual-SMC bring-up: `smc_dual_axi_sram_probe_test`, `smc_dual_elaboration_test`, `smc_occp_sanity_test` (`expected_count = 3`)
-|`occp_rom` |The ROM regression: 59 tests (`expected_count = 59`), all on the `dual` target except `smc_rom_efuse_shadow_override_test`. `smc_occp_ring_buffer_stress_test` is left out for its runtime and runs by name
+|`occp_rom` |The ROM regression: 60 tests (`expected_count = 60`), all on the `dual` target except `smc_rom_efuse_shadow_override_test`. `smc_occp_ring_buffer_stress_test` is left out for its runtime and runs by name
 |`all` |Not a member. It belongs to <<smc-vplan>>
 |===
 
@@ -243,22 +244,23 @@ the procedure groups whose tests map to the section. *Tests* counts those tests.
 |`boot-flow.adoc`, C boot phases |Phase order and the POST phases |<<smc-rom-vplan-status-ring>>, <<smc-rom-vplan-lifecycle>>, <<smc-rom-vplan-handoff>>, <<smc-rom-vplan-cold-reset>> |6
 |`hardware-initialization.adoc`, Straps and eFuses |Bypass, role, recovery and `ADDR_SEL` straps; `SMC_CONFIG.dft_ignore_error` |<<smc-rom-vplan-addr-sel-fallback>>, <<smc-rom-vplan-addr-sel-i2c-bus>>, <<smc-rom-vplan-status-ring>>, <<smc-rom-vplan-dft-gate>> |15
 |`hardware-initialization.adoc`, MBIST and memory repair |Failure and bypass codes, halt, and continuation under `dft_ignore_error` |<<smc-rom-vplan-dft-gate>> |11
-|`interfaces.adoc`, Address selection |OCCP target address selection |<<smc-rom-vplan-occp-command>>, <<smc-rom-vplan-i3c-static-addr>>, <<smc-rom-vplan-addr-sel-fallback>>, <<smc-rom-vplan-addr-sel-i2c-bus>>, <<smc-rom-vplan-latch>>, <<smc-rom-vplan-efuse-shadow>> |13
+|`interfaces.adoc`, Address selection |OCCP target address selection |<<smc-rom-vplan-occp-command>>, <<smc-rom-vplan-i3c-static-addr>>, <<smc-rom-vplan-addr-sel-fallback>>, <<smc-rom-vplan-addr-sel-i2c-bus>>, <<smc-rom-vplan-latch>>, <<smc-rom-vplan-efuse-shadow>> |14
 |`interfaces.adoc`, GPIO side effects |Ready GPIO that tells the controller the ROM can serve |<<smc-rom-vplan-occp-command>>, <<smc-rom-vplan-memory-policy>>, <<smc-rom-vplan-malformed>> |4
+|`interfaces.adoc`, I3C response flow control |An I3C controller reads a response with a target-read after its request is written; a read made before a response is armed is not accepted |<<smc-rom-vplan-latch>> |1
 |`memory-security.adoc`, Image and SRAM layout |SRAM windows that OCCP can reach |<<smc-rom-vplan-memory-policy>> |3
 |`memory-security.adoc`, Lifecycle handling |Lifecycle validation and the secure-state limits |<<smc-rom-vplan-lifecycle>>, <<smc-rom-vplan-handoff>> |5
 |`memory-security.adoc`, OCCP memory-access policy |Permitted windows, alignment and image-address checks |<<smc-rom-vplan-occp-command>>, <<smc-rom-vplan-memory-policy>>, <<smc-rom-vplan-status-ring>>, <<smc-rom-vplan-lifecycle>>, <<smc-rom-vplan-handoff>> |15
 |`occp-processing.adoc`, Failed-frame cleanup |Recovery after a rejected frame |<<smc-rom-vplan-malformed>> |4
-|`occp-processing.adoc`, Polling and latching |Interface latch and unlatch rules; only a park request stops the loop |<<smc-rom-vplan-latch>>, <<smc-rom-vplan-status-ring>>, <<smc-rom-vplan-park>> |4
+|`occp-processing.adoc`, Polling and latching |Interface latch and unlatch rules; only a park request stops the loop |<<smc-rom-vplan-latch>>, <<smc-rom-vplan-status-ring>>, <<smc-rom-vplan-park>> |5
 |`occp-processing.adoc`, Receive and dispatch |Command dispatch |<<smc-rom-vplan-occp-command>>, <<smc-rom-vplan-malformed>> |2
 |`occp-processing.adoc`, Terminal commands |ExecuteImage and AuthenticateImage end OCCP service |<<smc-rom-vplan-handoff>> |3
 |`occp-protocol.adoc`, Applications and commands |Command set |<<smc-rom-vplan-occp-command>>, <<smc-rom-vplan-malformed>> |2
 |`occp-protocol.adoc`, Error responses |Error codes in the response header |<<smc-rom-vplan-memory-policy>>, <<smc-rom-vplan-malformed>>, <<smc-rom-vplan-latch>>, <<smc-rom-vplan-lifecycle>> |16
 |`occp-protocol.adoc`, ExecuteImage and AuthenticateImage |Jump and manifest hand-off |<<smc-rom-vplan-memory-policy>>, <<smc-rom-vplan-malformed>>, <<smc-rom-vplan-lifecycle>>, <<smc-rom-vplan-handoff>> |11
-|`occp-protocol.adoc`, GetStatus |Status IDs and ring-buffer reads |<<smc-rom-vplan-occp-command>>, <<smc-rom-vplan-memory-policy>>, <<smc-rom-vplan-malformed>>, <<smc-rom-vplan-latch>>, <<smc-rom-vplan-status-ring>>, <<smc-rom-vplan-lifecycle>>, <<smc-rom-vplan-handoff>> |19
-|`occp-protocol.adoc`, GetVersion |Protocol version response |<<smc-rom-vplan-occp-command>>, <<smc-rom-vplan-malformed>>, <<smc-rom-vplan-latch>>, <<smc-rom-vplan-status-ring>>, <<smc-rom-vplan-dft-gate>>, <<smc-rom-vplan-handoff>>, <<smc-rom-vplan-park>>, <<smc-rom-vplan-cold-reset>> |19
-|`occp-protocol.adoc`, I2C and I3C transport binding |Frame transport and length rules on the bus |<<smc-rom-vplan-occp-command>>, <<smc-rom-vplan-malformed>>, <<smc-rom-vplan-handoff>> |7
-|`occp-protocol.adoc`, Integrity checks |Header and body CRC |<<smc-rom-vplan-occp-command>>, <<smc-rom-vplan-memory-policy>>, <<smc-rom-vplan-malformed>>, <<smc-rom-vplan-latch>>, <<smc-rom-vplan-handoff>> |15
+|`occp-protocol.adoc`, GetStatus |Status IDs and ring-buffer reads |<<smc-rom-vplan-occp-command>>, <<smc-rom-vplan-memory-policy>>, <<smc-rom-vplan-malformed>>, <<smc-rom-vplan-latch>>, <<smc-rom-vplan-status-ring>>, <<smc-rom-vplan-lifecycle>>, <<smc-rom-vplan-handoff>> |20
+|`occp-protocol.adoc`, GetVersion |Protocol version response |<<smc-rom-vplan-occp-command>>, <<smc-rom-vplan-malformed>>, <<smc-rom-vplan-latch>>, <<smc-rom-vplan-status-ring>>, <<smc-rom-vplan-dft-gate>>, <<smc-rom-vplan-handoff>>, <<smc-rom-vplan-park>>, <<smc-rom-vplan-cold-reset>> |20
+|`occp-protocol.adoc`, I2C and I3C transport binding |Frame transport and length rules on the bus |<<smc-rom-vplan-occp-command>>, <<smc-rom-vplan-malformed>>, <<smc-rom-vplan-latch>>, <<smc-rom-vplan-handoff>> |8
+|`occp-protocol.adoc`, Integrity checks |Header and body CRC |<<smc-rom-vplan-occp-command>>, <<smc-rom-vplan-memory-policy>>, <<smc-rom-vplan-malformed>>, <<smc-rom-vplan-latch>>, <<smc-rom-vplan-handoff>> |16
 |`occp-protocol.adoc`, Packet format |Header layout and maximum body size |<<smc-rom-vplan-occp-command>> |1
 |`occp-protocol.adoc`, ReadData |Memory read command |<<smc-rom-vplan-occp-command>>, <<smc-rom-vplan-memory-policy>>, <<smc-rom-vplan-malformed>>, <<smc-rom-vplan-handoff>> |13
 |`occp-protocol.adoc`, WriteData |Memory write command |<<smc-rom-vplan-occp-command>>, <<smc-rom-vplan-i3c-static-addr>>, <<smc-rom-vplan-memory-policy>>, <<smc-rom-vplan-malformed>>, <<smc-rom-vplan-dft-gate>>, <<smc-rom-vplan-handoff>>, <<smc-rom-vplan-park>>, <<smc-rom-vplan-cold-reset>> |27
@@ -267,7 +269,7 @@ the procedure groups whose tests map to the section. *Tests* counts those tests.
 |`status-coordination.adoc`, Ring buffers |SMC and SEP ring-buffer layout, order and index bound |<<smc-rom-vplan-occp-command>>, <<smc-rom-vplan-memory-policy>>, <<smc-rom-vplan-status-ring>>, <<smc-rom-vplan-cold-reset>> |11
 |`status-coordination.adoc`, Ring-buffer status values |Status codes that the ROM records |<<smc-rom-vplan-memory-policy>>, <<smc-rom-vplan-malformed>>, <<smc-rom-vplan-status-ring>>, <<smc-rom-vplan-lifecycle>>, <<smc-rom-vplan-cold-reset>> |11
 |`status-coordination.adoc`, Scratch registers |Scratch-register contract with the SEP and the host |<<smc-rom-vplan-status-ring>>, <<smc-rom-vplan-dft-gate>>, <<smc-rom-vplan-handoff>>, <<smc-rom-vplan-park>>, <<smc-rom-vplan-cold-reset>> |17
-|`status-coordination.adoc`, Software OCCP status word |Interface-status and command-count fields |<<smc-rom-vplan-occp-command>>, <<smc-rom-vplan-latch>> |2
+|`status-coordination.adoc`, Software OCCP status word |Interface-status and command-count fields |<<smc-rom-vplan-occp-command>>, <<smc-rom-vplan-latch>> |3
 |`hw/sys/smc/doc/rom.adoc`, ROM region and reset vector |The cold-reset CPU vector `0xC0040000` |<<smc-rom-vplan-cold-reset>> |1
 |`hw/sys/smc/doc/clk_rst.adoc`, Power-Good and Cold Reset |Cold-reset de-glitch and extension, primary reset, fuse re-sense |<<smc-rom-vplan-efuse-shadow>>, <<smc-rom-vplan-cold-reset>> |2
 |`hw/sys/smc/doc/port_table.adoc`, SMC Port Declaration |`axil_smc_otp_jtag_req_i`, `smc_fuse_sense_done_o` and the eFuse shadow output |<<smc-rom-vplan-efuse-shadow>> |1
@@ -380,7 +382,8 @@ Procedure: <<smc-rom-vplan-latch>>.
 [cols="3,4",options="header"]
 |===
 |Test |Expected outcome
-|`smc_occp_interface_latch_test` |Commands on A succeed, except that with STATUS_RPT_DISABLE set a random GetStatus-family command on A must return error 0x07; a short GET probe on A is answered (1.0.0 for Base or Boot GetVersion or a GetStatus value, with a verified body CRC, or error 0x07 for a GetStatus with STATUS_RPT_DISABLE set), and its round trip T_A is measured; the same probe sent whole on B gets no response (I2C_TIMEOUT, no byte) at least 3 × T_A after its send; with STATUS_RPT_DISABLE clear, GET_OCCP_COMMAND_COUNT on A bits 7:0 = 2 (the first command on A and A's probe), so B was not processed, and with it set, GET_OCCP_COMMAND_COUNT returns error 0x07 (Unsupported_StatusID); controller scratch0 = 0xACAFACA1.
+|`smc_occp_interface_latch_test` |On I2C interfaces A and B (I2C0 and I2C1 in a random order), commands on A succeed, except that with STATUS_RPT_DISABLE set a random GetStatus-family command on A must return error 0x07; a short GET probe on A is answered (1.0.0 for Base or Boot GetVersion or a GetStatus value, with a verified body CRC, or error 0x07 for a GetStatus with STATUS_RPT_DISABLE set), and its round trip T_A is measured; the same probe sent whole on B gets no response (I2C_TIMEOUT, no byte) at least 3 × T_A after its send; with STATUS_RPT_DISABLE clear, GET_OCCP_COMMAND_COUNT on A bits 7:0 = 2 (the first command on A and A's probe), so B was not processed, and with it set, GET_OCCP_COMMAND_COUNT returns error 0x07 (Unsupported_StatusID); controller scratch0 = 0xACAFACA1.
+|`smc_occp_interface_latch_pairs_test` |As `smc_occp_interface_latch_test` for an ordered pair of interfaces A and B drawn from I3C0, I3C1, I3C3, I2C0 and I2C1 by the run seed: A's probe is answered over its own transport and its round trip T_A is measured; the same probe sent whole on B is not answered, which for an I3C B means that each of 4 header reads, at least 3 × T_A after its send, returns I3C_ERR_CMD_FAILED (a NACK, another response error or a short read, which the driver does not tell apart) and for an I2C B an I2C_TIMEOUT with no byte; with STATUS_RPT_DISABLE clear the command count on A is unchanged, with it set GET_OCCP_COMMAND_COUNT returns error 0x07, and controller scratch0 = 0xACAFACA1.
 |`smc_occp_interface_unlatch_test` |Each invalid command returns its case error code (body-CRC cases also accept 0x07; any error for the invalid-length case); with STATUS_RPT_DISABLE set, every GetStatus whose header the ROM accepts returns error 0x07 (Unsupported_StatusID), including one with a corrupted body, and the valid commands are GetVersion; the valid command on B after A's 5 errors and on A after B's 5 errors get correct responses; controller scratch0 = 0xACAFACA1.
 |===
 
@@ -936,7 +939,7 @@ verdict and every checker in its member row pass.
 [[smc-rom-vplan-latch]]
 ==== Interface latching
 
-*Tests:* 2.
+*Tests:* 3.
 
 *Base:* `hw/sys/smc/dv/cocotb/tests/smc_occp_rom_only_test.py`.
 
@@ -946,7 +949,7 @@ verdict and every checker in its member row pass.
 
 . Regenerate the eFuse image for the run seed. Force the straps and the `TEST_DEV` lifecycle on both instances and tie the DFT status inputs to passing.
 . Hold `boot_stall`, program the reset vector over AXI, and release the target and then the controller at the ROM base.
-. The controller firmware waits for the target ready GPIO, runs ENTDAA on I3C because these tests publish no I3C static address in scratch 4 byte 2, sends its command sequence and checks every response.
+. The controller firmware waits for the target ready GPIO, brings up its interfaces, sends its command sequence and checks every response. `smc_occp_interface_latch_test` and `smc_occp_interface_unlatch_test` bring up only I2C0 and I2C1; `smc_occp_interface_latch_pairs_test` assigns the address of each I3C interface it draws by SETDASA from the address published in scratch 4 byte 2, and brings up each I2C one as the latch test does.
 . The controller firmware writes `TEST_PASS` or `TEST_FAIL` to scratch 0 (its own, or the target's through OCCP WriteData).
 . The driver polls scratch 0 of both instances. `TEST_FAIL` in either, or the end of the `+rom_test_timeout` budget, fails the test.
 
@@ -968,6 +971,7 @@ verdict and every checker in its member row pass.
 |===
 |Test |Stimulus |Expected |Checkers |Specification
 |`smc_occp_interface_latch_test` |Controller firmware picks I2C interfaces A and B at random; 1 random valid command on A; a probe drawn at random from Base GetVersion, Boot GetVersion and GetStatus IDs 0x0000 to 0x0003 (at most 11 bytes, so it fits B's target ACQ FIFO), sent on A with its complete round trip timed as T_A in controller cycles, then sent whole on B; GET_OCCP_COMMAND_COUNT on A; 1 more on A; then, at least 3 × T_A after B's send completed, one response-header read on B. Each bus wait of a probe send and of B's read has a 10000-poll budget; A's response is read without a poll limit, so T_A includes any receive-FIFO drain the ROM does before it answers. STATUS_RPT_DISABLE is random per seed. DV shortcut: {plus}fuse_i2c_ids puts two I2C target addresses in the target eFuse and controller scratch 4. |Commands on A succeed, except that with STATUS_RPT_DISABLE set a random GetStatus-family command on A must return error 0x07; A's probe returns, for either GetVersion, a 4-byte body whose CRC-8 verifies and that reads 1.0.0, for a GetStatus with STATUS_RPT_DISABLE clear, a 4-byte body whose CRC-8 verifies, and for a GetStatus with it set, error 0x07; B's probe send completes; with STATUS_RPT_DISABLE clear, GET_OCCP_COMMAND_COUNT on A bits 7:0 = 2 (the first command on A and A's probe), so B was not processed, and with it set, GET_OCCP_COMMAND_COUNT returns error 0x07 (Unsupported_StatusID); the read on B times out with no byte; controller scratch0 = 0xACAFACA1. |`fw: b-send-complete`, `fw: b-ignored`, `fw: command-count-unchanged`, `fw: response-integrity` |`occp-processing.adoc`, Polling and latching; `occp-protocol.adoc`, GetVersion; `occp-protocol.adoc`, GetStatus; `occp-protocol.adoc`, Integrity checks; `status-coordination.adoc`, Software OCCP status word; `interfaces.adoc`, Address selection
+|`smc_occp_interface_latch_pairs_test` |Testbench draws the ordered pair of interfaces A and B, A not B, from I3C0, I3C1, I3C3, I2C0 and I2C1 with a generator seeded from the run seed, and publishes it in controller scratch 11 before release; no plusarg pins a pair. Controller firmware brings up A and B, an I3C one with the driver instance, init, start and SETDASA to the address in scratch 4 byte 2 (each I3C controller on its own bus), an I2C one as the latch test does; then the latch test's steps: 1 random valid command on A; the same probe as the latch test, timed on A as T_A and sent whole on B, for an I3C interface through the I3C driver write and body read; GET_OCCP_COMMAND_COUNT on A; 1 more on A; then, at least 3 × T_A after B's send completed, an I2C B gets one response-header read as in the latch test and an I3C B gets 4 reads of the 8-byte response header. An I3C A's response is read without a poll limit, as an I2C A's is. STATUS_RPT_DISABLE is random per seed. DV shortcut: {plus}occp_latch_pair publishes the pair, {plus}fuse_i2c_ids and {plus}fuse_i3c_static_addr put the target I2C and I3C addresses in the target eFuse and controller scratch 4. |Commands on A succeed, except that with STATUS_RPT_DISABLE set a random GetStatus-family command on A must return error 0x07; A's probe is answered as for the latch test, over I3C or I2C; B's probe send completes, with I3C_OK for an I3C B; with STATUS_RPT_DISABLE clear, GET_OCCP_COMMAND_COUNT on A bits 7:0 = 2, so B was not processed, and with it set it returns error 0x07 (Unsupported_StatusID); the read on an I2C B times out with no byte, and each of the 4 reads on an I3C B returns I3C_ERR_CMD_FAILED, a NACK, another response error or a short read that the driver does not tell apart; controller scratch0 = 0xACAFACA1. |`fw: b-send-complete`, `fw: b-ignored`, `fw: command-count-unchanged`, `fw: response-integrity` |`occp-processing.adoc`, Polling and latching; `occp-protocol.adoc`, GetVersion; `occp-protocol.adoc`, GetStatus; `occp-protocol.adoc`, Integrity checks; `status-coordination.adoc`, Software OCCP status word; `interfaces.adoc`, Address selection; `interfaces.adoc`, I3C response flow control; `occp-protocol.adoc`, I2C and I3C transport binding
 |`smc_occp_interface_unlatch_test` |Controller firmware picks distinct I2C interfaces A and B: 1 valid command on A; 5 invalid commands on A from 13 error cases (CRC, alignment, range, length, size, AppID/MsgID, status ID); 1 valid on B; 5 invalid on B; 1 valid on A. STATUS_RPT_DISABLE is random per seed; with it set, each valid command is GetVersion. DV shortcut: {plus}fuse_i2c_ids sets the target I2C addresses. |Each invalid command returns its case error code (body-CRC cases also accept 0x07; any error for the invalid-length case); with STATUS_RPT_DISABLE set, every GetStatus whose header the ROM accepts returns error 0x07 (Unsupported_StatusID), including one with a corrupted body, and the valid commands are GetVersion; the valid command on B after A's 5 errors and on A after B's 5 errors get correct responses; controller scratch0 = 0xACAFACA1. |`fw: response-integrity`, `fw: invalid-command-result`, `fw: random-command-result`, `fw: b-reachable-after-unlatch` |`occp-processing.adoc`, Polling and latching; `occp-protocol.adoc`, Error responses; `interfaces.adoc`, Address selection
 |===
 
@@ -980,6 +984,10 @@ verdict and every checker in its member row pass.
 |`smc_occp_interface_latch_test` |`fw: b-ignored` |The response-header read on B starts after the last command on A and at least 3 × T_A after B's send completed, and must time out with no byte received; a response of any kind, success or error, fails the test. T_A counts only when A's probe gets, for either GetVersion, a 4-byte body whose CRC-8 verifies and that reads 1.0.0, for a GetStatus with STATUS_RPT_DISABLE clear, a 4-byte body whose CRC-8 verifies, its value not checked, and for a GetStatus with it set, error 0x07 as `fw: response-integrity` checks it; any other response fails the test. A's probe send that does not complete, a cycle counter that cannot be read, or a T_A of 0 also fails the test. The controller log gives T_A, B's send-complete cycle and the verdict cycle in controller cycles.
 |`smc_occp_interface_latch_test` |`fw: command-count-unchanged` |With STATUS_RPT_DISABLE clear, GET_OCCP_COMMAND_COUNT on A succeeds and its low byte equals the model count, and a processed B command adds 1; with it set, the request must return error 0x07.
 |`smc_occp_interface_latch_test` |`fw: response-integrity` |Response header CRC-8 verifies; an error response has length 4, its body CRC verifies when the response flags one, and its code matches the expected code; an unexpected success fails.
+|`smc_occp_interface_latch_pairs_test` |`fw: b-send-complete` |B's probe send must return I3C_OK from the I3C driver write for an I3C B, or I2C_OK within 10000 polls per bus wait for an I2C B, so the whole request is on the bus before the wait for B's verdict starts; any other status fails the test. A's probe send must likewise return I3C_OK for an I3C A.
+|`smc_occp_interface_latch_pairs_test` |`fw: b-ignored` |An I3C B's verdict starts after the last command on A and at least 3 × T_A after B's send completed, and takes 4 reads of the 8-byte response header on B; each must return I3C_ERR_CMD_FAILED, which the driver gives for a NACK, for any other response error and for a read that ends before 8 bytes, and any other status (I3C_OK, timeout, hardware error) fails the test. A verdict read counts as refused on I3C_ERR_CMD_FAILED, so a response error or a short read on that read passes as a refusal; the controller log gives each read's controller, index and status, and a driver `ERR:` decode line among them marks an error that is not a NACK. An I2C B is judged as in `smc_occp_interface_latch_test`. T_A counts only when A's probe, I3C or I2C, is answered as for that test; an I3C A's body read retries a refused read without a bound.
+|`smc_occp_interface_latch_pairs_test` |`fw: command-count-unchanged` |As for `smc_occp_interface_latch_test`: with STATUS_RPT_DISABLE clear, GET_OCCP_COMMAND_COUNT on A succeeds and its low byte equals the model count; with it set, the request must return error 0x07.
+|`smc_occp_interface_latch_pairs_test` |`fw: response-integrity` |As for `smc_occp_interface_latch_test`, over I3C or I2C.
 |`smc_occp_interface_unlatch_test` |`fw: response-integrity` |Response header CRC-8 verifies; an error response has length 4, its body CRC verifies when the response flags one, and its code matches the expected code; an unexpected success fails.
 |`smc_occp_interface_unlatch_test` |`fw: invalid-command-result` |Each invalid command must return its expected error response; a missing or wrong error fails the test.
 |`smc_occp_interface_unlatch_test` |`fw: random-command-result` |Valid commands on B and A after each unlatch succeed; with STATUS_RPT_DISABLE clear, GET_OCCP_COMMAND_COUNT matches the handed-over model count when drawn; with it set, the valid commands are GetVersion, so no rejected GetStatus counts toward the five-error unlatch.
@@ -1486,7 +1494,7 @@ verdict and every checker in its member row pass.
 |===
 |Group |Members |Use
 |`sanity` |`smc_dual_axi_sram_probe_test`, `smc_dual_elaboration_test`, `smc_occp_sanity_test` |Dual-SMC bring-up gate
-|`occp_rom` |59 tests: every entry except the two harness tests and `smc_occp_ring_buffer_stress_test`; `smc_occp_boot_sequence_status_test` runs 32 seeds |ROM regression
+|`occp_rom` |60 tests: every entry except the two harness tests and `smc_occp_ring_buffer_stress_test`; `smc_occp_boot_sequence_status_test` runs 32 seeds |ROM regression
 |By name |`smc_occp_ring_buffer_stress_test` |Long-running stress, run on demand
 |===
 
@@ -1519,7 +1527,7 @@ The SMC Boot ROM has no formal flow.
 [cols="3,1,4",options="header"]
 |===
 |Item |Status |Evidence
-|Every `smc_rom.toml` entry has a procedure group |Yes |62 entries, 15 groups
+|Every `smc_rom.toml` entry has a procedure group |Yes |63 entries, 15 groups
 |Every member names its stimulus, expected outcome and checkers |Yes |Member tables in <<smc-rom-vplan-procedures>>
 |A regression run supplies the evidence |No |This plan records no run
 |The ROM owner reviewed the section mappings |No |This plan maps the tests to sections from their behaviour

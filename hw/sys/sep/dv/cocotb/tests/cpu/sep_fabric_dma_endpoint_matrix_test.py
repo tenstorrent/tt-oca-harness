@@ -31,7 +31,7 @@ model of the staged data and the fabric taps:
 * CHK-CPU-SRC-ID  AxUSER[3:0] of those SMU-path DMA beats and of the CPU store
                   equals SEP's ID, 0xF (``doc/integrator/src/smu-composition.adoc``,
                   SEP row), and AxUSER[11:4] is 0 (reserved, driven as 0 on
-                  ``smu_axi_out``, ``smu-composition.adoc:212-213``); the line
+                  ``smu_axi_out``, ``smu-composition.adoc:237-238``); the line
                   gives the values seen and the beat count.
 * CHK-DMA-EP-REG  SCRATCH[0], SPI CSID and SEP_SW_DEBUG at a fixed address in
                   both directions; the SW_RESET_N read: the DMA copy and the
@@ -1275,7 +1275,7 @@ class sep_fabric_dma_endpoint_matrix_test(sep_base_test):
         # Transaction Routing); the AP path sets OTHERS, graded on all AxUSER
         # bits, and the SMU path sets SEP's ID: SepSrcIdGrade grades it as 0xF and
         # one value on every SMU-path beat, with AxUSER[11:4] 0. The SMC
-        # aperture keeps the initiator's source ID (fabric.adoc:329), so the
+        # aperture keeps the initiator's source ID (fabric.adoc:330), so the
         # DMA beats on PR-SMC give the AxUSER the DMA master drives, and the
         # SMU-path beats are graded against that measured value.
         smc = [

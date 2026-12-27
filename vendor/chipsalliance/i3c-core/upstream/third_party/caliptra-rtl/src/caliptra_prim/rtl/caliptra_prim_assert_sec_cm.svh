@@ -67,11 +67,17 @@
 //
 ////////////////////////////////////////////////////////////////////////////////
 
-// FEV/synthesis (Formality FMR_VLOG-527) cannot parse the expression-valued default
-// arguments (CLK_ = clk_i, RST_ = !rst_ni) in these macro definitions. They are never
-// invoked anywhere in the tree (only the *_ERROR_TRIGGER_ALERT variants are), so gate
-// their definitions out of SYNTHESIS to keep the FEV read parseable.
-`ifndef SYNTHESIS
+// Formality (FMR_VLOG-527) cannot parse the expression-valued default arguments
+// (CLK_ = clk_i, RST_ = !rst_ni) of the definitions in the `else branch. Under
+// SYNTHESIS, default-free stubs that expand to nothing stand in for them, so callers
+// that pass every argument still parse.
+`ifdef SYNTHESIS
+`define CALIPTRA_ASSERT_PRIM_FSM_ERROR_TRIGGER_ERR(NAME_, HIER_, ERR_, GATE_, MAX_CYCLES_, CLK_, RST_)
+`define CALIPTRA_ASSERT_PRIM_COUNT_ERROR_TRIGGER_ERR(NAME_, HIER_, ERR_, GATE_, MAX_CYCLES_, CLK_, RST_)
+`define CALIPTRA_ASSERT_PRIM_DOUBLE_LFSR_ERROR_TRIGGER_ERR(NAME_, HIER_, ERR_, GATE_, MAX_CYCLES_, CLK_, RST_)
+`define CALIPTRA_ASSERT_PRIM_ONEHOT_ERROR_TRIGGER_ERR(NAME_, HIER_, ERR_, GATE_, MAX_CYCLES_, CLK_, RST_)
+`define CALIPTRA_ASSERT_PRIM_REG_WE_ONEHOT_ERROR_TRIGGER_ERR(NAME_, REG_TOP_HIER_, ERR_, GATE_, MAX_CYCLES_, CLK_, RST_)
+`else
 `define CALIPTRA_ASSERT_PRIM_FSM_ERROR_TRIGGER_ERR(NAME_, HIER_, ERR_, GATE_ = 0, MAX_CYCLES_ = 2, CLK_ = clk_i, RST_ = !rst_ni) \
   `CALIPTRA_ASSERT_ERROR_TRIGGER_ERR(NAME_, HIER_, ERR_, GATE_, MAX_CYCLES_, unused_err_o, CLK_, RST_)
 

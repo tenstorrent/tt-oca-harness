@@ -272,8 +272,9 @@ vendor/pulp-platform/axi_stream/upstream/src/axi_stream_dw_upsizer.sv
 vendor/pulp-platform/axi_stream/upstream/src/axi_stream_multicut.sv
 // Package(obi) Target(*)
 vendor/pulp-platform/obi/upstream/src/obi_pkg.sv
-// Package(opentitan) Target(any(cross_trigger, drbg, dtp, entropy_source, key_manager, opentitan_smu, sep, smc, smu, system_timer_octs, uart))
+// Package(opentitan) Target(any(cross_trigger, drbg, dtp, entropy_source, key_manager, opentitan_smu, prim_refclk_count_w_cdc, sep, smc, smu, system_timer_octs, uart))
 vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_util_pkg.sv
+// Package(opentitan) Target(any(cross_trigger, drbg, dtp, entropy_source, key_manager, opentitan_smu, sep, smc, smu, system_timer_octs, uart))
 vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_count_pkg.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_ram_1p_pkg.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_mubi_pkg.sv
@@ -282,6 +283,10 @@ vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_count.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_edge_detector.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_fifo_sync.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_fifo_sync_cnt.sv
+// Package(opentitan) Target(all(any(cross_trigger, drbg, dtp, entropy_source, key_manager, opentitan_smu, prim_refclk_count_w_cdc, sep, smc, smu, system_timer_octs, uart), any(emulation, not(synth))))
+vendor/lowRISC/opentitan/upstream/hw/ip/prim_generic/rtl/prim_flop.sv
+vendor/lowRISC/opentitan/upstream/hw/ip/prim_generic/rtl/prim_flop_2sync.sv
+vendor/lowRISC/opentitan/upstream/hw/ip/prim_generic/rtl/prim_inv.sv
 // Package(opentitan) Target(all(any(cross_trigger, drbg, dtp, entropy_source, key_manager, opentitan_smu, sep, smc, smu, system_timer_octs, uart), any(emulation, not(synth))))
 vendor/lowRISC/opentitan/upstream/hw/ip/prim_generic/rtl/prim_and2.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/prim_generic/rtl/prim_buf.sv
@@ -289,14 +294,11 @@ vendor/lowRISC/opentitan/upstream/hw/ip/prim_generic/rtl/prim_clock_buf.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/prim_generic/rtl/prim_clock_gating.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/prim_generic/rtl/prim_clock_inv.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/prim_generic/rtl/prim_clock_mux2.sv
-vendor/lowRISC/opentitan/upstream/hw/ip/prim_generic/rtl/prim_flop.sv
-vendor/lowRISC/opentitan/upstream/hw/ip/prim_generic/rtl/prim_flop_2sync.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/prim_generic/rtl/prim_flop_en.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/prim_generic/rtl/prim_flop_no_rst.sv
-vendor/lowRISC/opentitan/upstream/hw/ip/prim_generic/rtl/prim_inv.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/prim_generic/rtl/prim_xnor2.sv
 vendor/lowRISC/opentitan/upstream/hw/ip/prim_generic/rtl/prim_xor2.sv
-// Package(opentitan) Target(any(cross_trigger, drbg, dtp, opentitan_smu, sep, smc, smu, system_timer_octs, uart))
+// Package(opentitan) Target(any(cross_trigger, drbg, dtp, opentitan_smu, prim_refclk_count_w_cdc, sep, smc, smu, system_timer_octs, uart))
 vendor/lowRISC/opentitan/upstream/hw/ip/prim/rtl/prim_cdc_rand_delay.sv
 // Package(riscv-dbg) Target(dtp)
 vendor/pulp-platform/riscv-dbg/upstream/src/dm_pkg.sv
@@ -334,6 +336,14 @@ hw/common/ocah_prim/rtl/prim_clkmux4.sv
 // Package(tt-oca-harness) Target(any(dtp, key_manager, prim_axil_addr_demux, sep, smc, system_timer_octs, uart))
 hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv
 hw/common/ocah_prim/rtl/prim_axil_addr_demux.sv
+// Package(tt-oca-harness) Target(any(dtp, key_manager, prim_refclk_count_w_cdc, sep, smc, system_timer_octs, uart))
+hw/common/ocah_prim/rtl/prim_bin2gray.sv
+hw/common/ocah_prim/rtl/prim_gray2bin.sv
+hw/common/ocah_prim/rtl/prim_refclk_count_w_cdc.sv
+hw/common/ocah_prim/rtl/prim_rst_mux2_hf_n.sv
+hw/common/ocah_prim/rtl/prim_sync3.sv
+hw/common/ocah_prim/rtl/prim_sync3_pulse.sv
+hw/common/ocah_prim/rtl/prim_sync_reset.sv
 // Package(tt-oca-harness) Target(any(dtp, key_manager, sep, smc, system_timer_octs, uart))
 hw/common/ocah_prim/rtl/prim_ag_clk_mux.sv
 hw/common/ocah_prim/rtl/prim_apb_arb.sv
@@ -341,11 +351,11 @@ hw/common/ocah_prim/rtl/prim_axi_addr_fixer.sv
 hw/common/ocah_prim/rtl/prim_axi_id_converter.sv
 hw/common/ocah_prim/rtl/prim_axi_id_prepend_wrap.sv
 hw/common/ocah_prim/rtl/prim_axi_lite_to_apb_single.sv
+hw/common/ocah_prim/rtl/prim_axi_to_axil_dw.sv
 hw/common/ocah_prim/rtl/prim_axi_user_override.sv
 hw/common/ocah_prim/rtl/prim_axil_access_gate.sv
 hw/common/ocah_prim/rtl/prim_axil_addr_fixer.sv
 hw/common/ocah_prim/rtl/prim_axil_prot_filter.sv
-hw/common/ocah_prim/rtl/prim_bin2gray.sv
 hw/common/ocah_prim/rtl/prim_carry_select_adder.sv
 hw/common/ocah_prim/rtl/prim_cg_req.sv
 hw/common/ocah_prim/rtl/prim_clk_counter.sv
@@ -355,38 +365,33 @@ hw/common/ocah_prim/rtl/prim_diff_decode_multi.sv
 hw/common/ocah_prim/rtl/prim_diff_encode_multi.sv
 hw/common/ocah_prim/rtl/prim_fair_rr_arb.sv
 hw/common/ocah_prim/rtl/prim_fifo_sync_parity.sv
-hw/common/ocah_prim/rtl/prim_gray2bin.sv
 hw/common/ocah_prim/rtl/prim_jtag_scan_reg.sv
 hw/common/ocah_prim/rtl/prim_jtag_sib_mux_post.sv
 hw/common/ocah_prim/rtl/prim_jtag_sib_mux_pre.sv
 hw/common/ocah_prim/rtl/prim_pipe_stages.sv
 hw/common/ocah_prim/rtl/prim_prog_clk_div_posedge.sv
 hw/common/ocah_prim/rtl/prim_pulse_signal.sv
-hw/common/ocah_prim/rtl/prim_refclk_count_w_cdc.sv
 hw/common/ocah_prim/rtl/prim_rev_cell.sv
-hw/common/ocah_prim/rtl/prim_rst_mux2_hf_n.sv
-hw/common/ocah_prim/rtl/prim_sync3.sv
-hw/common/ocah_prim/rtl/prim_sync3_pulse.sv
 hw/common/ocah_prim/rtl/prim_sync3r.sv
 hw/common/ocah_prim/rtl/prim_sync4.sv
 hw/common/ocah_prim/rtl/prim_sync4r.sv
 hw/common/ocah_prim/rtl/prim_sync_data_autohs.sv
-hw/common/ocah_prim/rtl/prim_sync_reset.sv
 hw/common/ocah_prim/rtl/prim_updown_counter.sv
 hw/common/ocah_prim/rtl/prim_zero_counter.sv
 hw/common/tc_sync.sv
-// Package(tt-oca-harness) Target(all(any(dtp, entropy_source, key_manager, sep, smc, system_timer_octs, uart), any(emulation, not(synth))))
-hw/common/ocah_prim_generic/rtl/prim_and3.sv
+// Package(tt-oca-harness) Target(all(any(dtp, entropy_source, key_manager, prim_refclk_count_w_cdc, sep, smc, system_timer_octs, uart), any(emulation, not(synth))))
 hw/common/ocah_prim_generic/rtl/prim_ao222.sv
-hw/common/ocah_prim_generic/rtl/prim_clock_nand2.sv
 hw/common/ocah_prim_generic/rtl/prim_flop_3sync.sv
 hw/common/ocah_prim_generic/rtl/prim_flop_3sync_r.sv
+hw/common/ocah_prim_generic/rtl/prim_flop_4sync_r.sv
+hw/common/ocah_prim_generic/rtl/prim_metastab_hardened_dffr.sv
+// Package(tt-oca-harness) Target(all(any(dtp, entropy_source, key_manager, sep, smc, system_timer_octs, uart), any(emulation, not(synth))))
+hw/common/ocah_prim_generic/rtl/prim_and3.sv
+hw/common/ocah_prim_generic/rtl/prim_clock_nand2.sv
 hw/common/ocah_prim_generic/rtl/prim_flop_3sync_s.sv
 hw/common/ocah_prim_generic/rtl/prim_flop_4sync.sv
-hw/common/ocah_prim_generic/rtl/prim_flop_4sync_r.sv
 hw/common/ocah_prim_generic/rtl/prim_flop_4sync_s.sv
 hw/common/ocah_prim_generic/rtl/prim_latch_n.sv
-hw/common/ocah_prim_generic/rtl/prim_metastab_hardened_dffr.sv
 hw/common/ocah_prim_generic/rtl/prim_nand4.sv
 hw/common/ocah_prim_generic/rtl/prim_nor4.sv
 hw/common/ocah_prim_generic/rtl/prim_or2.sv

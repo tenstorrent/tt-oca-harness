@@ -773,9 +773,13 @@ clears them. `ENABLE` gates capture of the first error's `CAUSE` and
 directly to the core, bypassing the PLIC, and `PLIC_ENABLE` selects the PLIC
 output; in machine mode, `mstatus.MIE = 0` still suppresses the local delivery.
 
-To service a BEU, capture `CAUSE`, `PHYS_ADDR` and `ACCRUED_ENABLE` first, then
-clear `ACCRUED_ENABLE` and rearm capture by writing `CAUSE` to zero. Both
-delivery paths select from the same accrued bits, so clearing them affects both.
+To service a BEU, read `CAUSE` and `PHYS_ADDR`, write zero to `CAUSE`, read
+`ACCRUED_ENABLE`, write zero to it, then read `CAUSE` again and, if it is not
+zero, repeat from the first read. With `ENABLE` at its reset value, `CAUSE`
+then holds an error that arrives between the read and the clear of
+`ACCRUED_ENABLE`. It holds only the first error since its own clear, so a
+second one in that interval can be lost. Both delivery paths select from the
+same accrued bits, so clearing them affects both.
 
 [[smc-watchdog]]
 ==== Watchdog Timers
@@ -1780,6 +1784,16 @@ _Memory Map_ section of the eFuse chapter of the Technical Reference
 Manual.
 endif::backend-pdf[]
 
+[[smc-efuse-security-disable]]
+===== Security Disable
+
+While the SEP asserts security disable before fuse sensing completes, sensing
+is skipped and the SMC leaves reset only through the JTAG fuse-reset override.
+The shadow registers then read as zero, lock words included, and accept
+accesses at once; a write changes only the shadow copy, not the fuses. The
+program and read interfaces stay in reset until sensing completes, so firmware
+cannot read or program the fuses while security disable is asserted.
+
 [[smc-efuse-command-path]]
 ===== Command-Path Ownership
 
@@ -2344,7 +2358,12 @@ this chiplet.
 `cool_reset_cause` reads 0 for `none`, 1 for `pin`, 2 for `seq_ack` and 3 for
 `seq_timeout`. A dash means the pin level does not change the action. A cold reset returns
 `cool_reset_cause` to `none` and clears `ISOLATE_REQ_ACK_CAPTURE`; the next
-cool reset overwrites both. A JTAG cool-reset override is not recorded and leaves both unchanged. On a secondary chiplet, the isolation sequence rows do not occur
+cool reset overwrites `cool_reset_cause`, and the next isolation sequence also
+overwrites `ISOLATE_REQ_ACK_CAPTURE`. A JTAG cool-reset override is not recorded and leaves both unchanged.
+A pin fall while this chiplet's sequence cool reset is asserted is that reset
+looping back through the board and is not recorded, so the record keeps
+`seq_ack` or `seq_timeout`. A `BP_COOL_RESET_N_I` still low when the cold reset
+releases is not recorded as `pin`, so the record stays `none`. On a secondary chiplet, the isolation sequence rows do not occur
 and `ISOLATE_REQ_ACK_CAPTURE` stays zero.
 
 Before reset, isolation or a clock change, quiesce the affected block following

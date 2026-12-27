@@ -687,6 +687,10 @@ module smc_uvm_top
     localparam int unsigned Uart2TxPad = 12 + (2 * 4); // pad 20
     localparam int unsigned Uart3RxPad = 11 + (3 * 4); // pad 23
     localparam int unsigned Uart3TxPad = 12 + (3 * 4); // pad 24
+
+    // Raw `cpu_interrupts_o` bit of the AXI hang detector OR: the bit 286 row
+    // of hw/sys/smc/doc/interrupts.adoc.
+    localparam int unsigned AxiHangIrqBit = 286;
     // smc_padring.sv: boot_stall is an lsio pad, active-high.
     // Default pullup/'1 would sticky-stall fuse_reset_n and hold the warm
     // reset domain (SCRATCH_COLD_WARM hang). Drive 0 unless +smc_hold_cpu_boot.
@@ -779,8 +783,8 @@ module smc_uvm_top
                                  !u_dut.u_smc.core2pad_o[I2c1SdaPad];
     assign tb_i2c1_scl = !(tb_i2c1_scl_pad_low || tb_i2c1_scl_ext_low);
     assign tb_i2c1_sda = !(tb_i2c1_sda_pad_low || tb_i2c1_sda_ext_low);
-    // SMBus sideband open-drain resolve: wrap *_no is 0 while that controller
-    // asserts the open-drain line.
+    // SMBus sideband open-drain resolve. SMBALERT# only: wrap *_no is 0 while that
+    // controller asserts the open-drain line. SMBSUS# is taken from the pads, below.
     logic tb_i2c0_smbalert_dut_low;
     logic tb_i2c1_smbalert_dut_low;
     logic tb_i2c2_smbalert_dut_low;
@@ -795,12 +799,15 @@ module smc_uvm_top
         !u_dut.u_smc.u_smc_peripherals.i2c_smbalert_no[1];
     assign tb_i2c2_smbalert_dut_low =
         !u_dut.u_smc.u_smc_peripherals.i2c_smbalert_no[2];
+    // The DUT pulls a shared SMBSUS# line low only where its own pad drives 0: the
+    // padring output enable and data of the instance's SMBSUS# pad (i2c index.adoc,
+    // the controller "drives that pad low"), not the I2C core output ahead of it.
     assign tb_i2c0_smbsus_dut_low =
-        !u_dut.u_smc.u_smc_peripherals.i2c_smbsus_no[0];
+        u_dut.u_smc.core2pad_en_o[I2c0SmbSusPad] && !u_dut.u_smc.core2pad_o[I2c0SmbSusPad];
     assign tb_i2c1_smbsus_dut_low =
-        !u_dut.u_smc.u_smc_peripherals.i2c_smbsus_no[1];
+        u_dut.u_smc.core2pad_en_o[I2c1SmbSusPad] && !u_dut.u_smc.core2pad_o[I2c1SmbSusPad];
     assign tb_i2c2_smbsus_dut_low =
-        !u_dut.u_smc.u_smc_peripherals.i2c_smbsus_no[2];
+        u_dut.u_smc.core2pad_en_o[I2c2SmbSusPad] && !u_dut.u_smc.core2pad_o[I2c2SmbSusPad];
     assign tb_i2c_smbalert = !(tb_i2c0_smbalert_dut_low ||
                                (tb_i2c_shared_bus &&
                                 (tb_i2c1_smbalert_dut_low ||
@@ -1684,6 +1691,10 @@ module smc_uvm_top
     assign tb_efuse_readback = `SMC_EFUSE_READ.read_back_data_o;
     assign tb_efuse_read_addr = 16'(`SMC_EFUSE_IFC.reg_interface_read_addr_csr);
     assign tb_efuse_program_addr = 16'(`SMC_EFUSE_IFC.reg_interface_program_addr_csr);
+    // APB request the eFuse controller decodes into its shadow, control and supplementary windows.
+    assign tb_efuse_apb_psel = `SMC_EFUSE_IFC.apb_mux_req.psel;
+    assign tb_efuse_apb_penable = `SMC_EFUSE_IFC.apb_mux_req.penable;
+    assign tb_efuse_apb_paddr = 32'(`SMC_EFUSE_IFC.apb_mux_req.paddr);
     // eFuse bank-model response stall knob: the counts of efuse_bank_reg are forced from the
     // hooks while the enable reads 1 and to the model default 0 otherwise, so a leaf that does not
     // drive the hooks sees the bank without a stall.
@@ -1748,8 +1759,7 @@ module smc_uvm_top
     assign tb_axi_hang_irq_sep  = u_dut.u_smc.u_smc_base.hang_irq_sep_axi;
     assign tb_axi_hang_irq_data = u_dut.u_smc.u_smc_base.hang_irq_data_accel;
     assign tb_axi_hang_irq_periph30 = u_dut.u_smc.peripheral_interrupts[30];
-    assign tb_axi_hang_irq_plic_src =
-        u_dut.u_smc.cpu_interrupts[smc_4core_cpu_pkg::NumExtInterrupts + 30];
+    assign tb_axi_hang_irq_plic_src = u_dut.u_smc.cpu_interrupts[AxiHangIrqBit];
     assign tb_gpio_pad57      = u_dut.u_smc.pad2core_i[BootStallPad];
     assign tb_uart_irq_any    = |uart_interrupt;
     assign tb_uart_irq_combined = u_dut.u_smc.peripheral_interrupts[21:18];
@@ -1772,6 +1782,8 @@ module smc_uvm_top
     assign tb_rst_cool_from_flr =
         u_dut.u_smc.u_smc_peripherals.u_smc_reset_unit.rst_cool_no;
     assign tb_avsbus_cur_state_debug = u_dut.u_smc.avsbus_cur_state_debug;
+    // CPU scratch RAM zero-fill FSM state, the field dfd.adoc gives as debug-bus lane 9 [5:3].
+    assign tb_cpu_mem_zero_state = u_dut.u_smc.cpu_mem_zero_state_debug;
 
     assign tb_gpio_core2pad_any    = |u_dut.u_smc.core2pad_o;
     assign tb_gpio_core2pad_en_any = |u_dut.u_smc.core2pad_en_o;

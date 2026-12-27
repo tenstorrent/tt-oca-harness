@@ -59,7 +59,7 @@ beats only; later beats of a burst may be answered with errors
 (``hw/sys/sep/doc/memory_map.adoc``, "Single-Beat Register Access"). So an
 allowed burst is graded as not DECERR (the filter passed it), with the first
 beat's data (read) or landed value (write) and the Lite split; its response
-code is logged as OBS-BURST-REG-RESP and not graded.
+code is logged as INFO-BURST-REG-RESP and not graded.
 CTRL-BURST-LITE-LIVE: the single-beat access of each deny cell
 reaches the Lite port as one single at its address, so the watch is live
 when the denied burst shows none. WRAP/FIXED/AxLEN>1 are
@@ -75,7 +75,7 @@ to 0 fails.
 CHK-SI-PRESENSE-READ runs last: after an ``rst_ni`` pulse, one external
 read of SRAM word 0 with ARID 63 is sent while fuse sensing runs. While
 ``sep_reset_n`` is low the port accepts AR beats and discards them without a
-response (``hw/sys/sep/doc/fabric.adoc:348-351``;
+response (``hw/sys/sep/doc/fabric.adoc:359-362``;
 ``doc/integrator/src/smu-sep.adoc:72-76``). The check needs the AR handshake
 on the m_axi pins with ``dbg_sep_reset_n_o`` 0, and no R beat with RID 63 from
 then until 256 clocks after ``sep_reset_n`` releases, nor during the control
@@ -83,7 +83,7 @@ read that follows. CTRL-SI-POSTRELEASE-READ sends the same read with ARID 62
 after that window: it must get its R beat, RID 62 and RLAST 1, within 256
 clocks of its AR handshake, and DECERR, since after the release the filter
 answers every request with DECERR until firmware enables an entry and the
-``rst_ni`` pulse left none enabled (``fabric.adoc:351-353``). So the window of
+``rst_ni`` pulse left none enabled (``fabric.adoc:362-364``). So the window of
 the check is at least the time the released port takes to answer that read.
 CHK-PAGE-WIDEN / CHK-PAGE-BOUND / CHK-CONFIG-LOCK cover the same-page
 allow_burst=1 window on entry 15. An 8-byte window inside the
@@ -113,7 +113,7 @@ writes must answer SLVERR. Each refused write is graded against a read of
 the same register just before it: the low word reads back unchanged, and
 locked stays 1. A 2-beat INCR
 inside the widened page still passes the filter (not DECERR, first-beat data
-equal to the staged value, OBS-BURST-REG-RESP logs the response) as two Lite
+equal to the staged value, INFO-BURST-REG-RESP logs the response) as two Lite
 singles. A single beat
 would not do: START/END already hold the page, so a single beat inside it passes
 with allow_burst 0 or 1. The response codes are logged at once and graded after
@@ -126,7 +126,7 @@ base answers the response the memory-map RDL states for the row: ``ocah_gap_resp
 is ``OCAH_SEP_DECERR`` (DECERR, 0xBADCAB1E) in
 ``hw/sys/sep/regs/include/sep_memory_map.rdl``, read through
 ``env.sep_decode_resp.expected_unbacked`` (the response is the inbound-port
-answer, ``hw/sys/sep/doc/memory_map.adoc:69-72``).
+answer, ``hw/sys/sep/doc/memory_map.adoc:71-74``).
 CTRL-FILT-RSVD-ALLOW reads a staged SRAM word through the same entry first and
 needs that word back, so the DECERR is not a filter denial.
 
@@ -417,7 +417,7 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
         specified for these bursts.
         """
         self.logger.info(
-            "OBS-BURST-REG-RESP: leg=%s addr=0x%08x resp=%s", leg, addr, resp_name(resp)
+            "INFO-BURST-REG-RESP: leg=%s addr=0x%08x resp=%s", leg, addr, resp_name(resp)
         )
 
     async def _check_burst_dimension(self, mcfg: SepInboundFilterMatrixCfg) -> None:
@@ -829,7 +829,7 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
         )
         # Each refused write is graded against a read of the same register just
         # before it: "reads still return the locked configuration"
-        # (hw/ip/axi_filter/doc/index.adoc:151-156). The read stays outside the
+        # (hw/ip/axi_filter/doc/index.adoc:158-162). The read stays outside the
         # coverage window; the window holds the write and its read-back.
         lock_bit = 1 << FILTER_LOCKED_HI_BIT
         lo_addr = cell.cfg_addr
@@ -988,7 +988,7 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
     async def _presense_si_read_log(self, addr: int, rec: dict, watch, read) -> None:
         """CHK-SI-PRESENSE-READ and its control CTRL-SI-POSTRELEASE-READ.
 
-        ``hw/sys/sep/doc/fabric.adoc:348-353``: while ``sep_reset_n`` is low the
+        ``hw/sys/sep/doc/fabric.adoc:359-364``: while ``sep_reset_n`` is low the
         port accepts AR beats and discards them without a response; after the
         release the filter answers DECERR until firmware enables an entry.
 
@@ -1061,7 +1061,7 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
         states for the row (``ocah_gap_resp`` = ``OCAH_SEP_DECERR`` in
         ``hw/sys/sep/regs/include/sep_memory_map.rdl``), from
         ``expected_unbacked``; it is the answer at the inbound AXI port
-        (``hw/sys/sep/doc/memory_map.adoc:69-72``).
+        (``hw/sys/sep/doc/memory_map.adoc:71-74``).
         A filter denial gives the same code and data, so CTRL-FILT-RSVD-ALLOW
         first reads the last SRAM word through the same entry, whose window
         runs from that word to the Reserved base: the staged value shows the entry

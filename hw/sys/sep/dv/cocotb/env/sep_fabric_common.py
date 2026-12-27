@@ -108,11 +108,11 @@ SRC_ID_MASK: int = 0xF
 # OTHERS is AxUSER zero, every bit of the field (hw/sys/sep/doc/fabric.adoc,
 # Transaction Routing).
 OTHERS_SOURCE_ID: int = 0
-# SEP's source ID on the SMU path (doc/integrator/src/smu-composition.adoc:207,
+# SEP's source ID on the SMU path (doc/integrator/src/smu-composition.adoc:232,
 # the SEP row of the outbound attributes table).
 SEP_SOURCE_ID: int = 0xF
 # AxUSER[11:4] are reserved and driven as 0 on the SMU path
-# (doc/integrator/src/smu-composition.adoc:212-213, under the same table).
+# (doc/integrator/src/smu-composition.adoc:237-238, under the same table).
 USER_RSVD_SHIFT: int = 4
 
 
@@ -121,7 +121,7 @@ def lsu_attrs(addr: int, size: int = 2, *, write: bool = False) -> dict[str, int
 
     The specification keys AxCACHE on the ``mrac`` side-effect bit of the region:
     0b0000 on a side-effect region and 0b1111 otherwise; AxREGION is address bits
-    [31:28] (hw/sys/sep/doc/cpu.adoc:122-126). The AxCACHE value here is keyed on
+    [31:28] (hw/sys/sep/doc/cpu.adoc:123-127). The AxCACHE value here is keyed on
     AxSIZE instead (0 for AxSIZE <= 2, 0b1111 for an 8-byte aligned AxSIZE 3):
     bench shaping, as are AxQOS 0, AxLOCK 0 and WUSER ``SEP_SOURCE_ID`` on a
     write. No CHK grades them against the specification; a check that compares
@@ -181,7 +181,7 @@ class SepSrcIdGrade:
 
     * per beat (``note``): AxUSER[3:0] is known, is not OTHERS (0) and equals
       ``SEP_SOURCE_ID``, and the reserved AxUSER[11:4] is 0
-      (``smu-composition.adoc:212-213``);
+      (``smu-composition.adoc:237-238``);
     * per leaf (``finish``): every beat carries the same AxUSER[3:0], and the
       issued AxUSER[3:0] of the beats show the replacement. A constant output
       over two distinct issued values differs from at least one of them, so it

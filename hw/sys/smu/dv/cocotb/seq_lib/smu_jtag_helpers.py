@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 import cocotb
+from cocotb.triggers import RisingEdge
 from dtp_types import (
     DMI_LEN,
     DTMCS_LEN,
@@ -35,8 +36,9 @@ from dtp_types import (
     unpack_dmi,
     unpack_sbcs,
 )
-from ocah_jtag_vip import OcahJtagDevice, OcahJtagMasterDriver
+from ocah_jtag_vip import OcahJtagDevice, OcahJtagMasterDriver, OcahJtagState
 
+from seq_lib.smu_compose_helpers import hier, sample
 from seq_lib.smu_tb_pins import smu_scope, tb_pin
 
 # Lifecycle ungating: use seq_lib.smu_lcc_helpers (SEP=1 eFuse→LCC).
@@ -512,6 +514,72 @@ def require_jtag_tdo_resolved(where: str) -> None:
     val = pin.value
     if not val.is_resolvable:
         raise AssertionError(f"X/Z on jtag_tdo during {where}: {val}")
+
+
+def ic_reset_slices(dut) -> tuple[int, int, int, int]:
+    """(smc ovrd half, smc val half, sep ovrd half, sep val half) of the IC_RESET slices."""
+    smu = smu_scope(dut)
+    smc_slice = hier(smu, "jtag_smc_reset_ctrl")
+    sep_slice = hier(smu, "u_sep_dtp_wrap.jtag_sep_reset_ctrl")
+    n_smc, n_sep = SMU_IC_RESET_NUM_SMC_PORTS, SMU_IC_RESET_NUM_SEP_PORTS
+    widths = (len(smc_slice), len(sep_slice))
+    if widths != (2 * n_smc, 2 * n_sep):
+        raise AssertionError(f"IC_RESET slice widths {widths} do not match the TDR geometry")
+    smc = sample(smc_slice, "jtag_smc_reset_ctrl")
+    sep = sample(sep_slice, "jtag_sep_reset_ctrl")
+    return (smc >> n_smc, smc & ((1 << n_smc) - 1), sep >> n_sep, sep & ((1 << n_sep) - 1))
+
+
+async def read_ic_reset_tdr(
+    jtag: OcahJtagMasterDriver, dut, shift_value: int, where: str, log
+) -> int:
+    """Read IC_RESET, failing on any X/Z TDO bit while the PTAP drives TDO.
+
+    The JTAG VIP reads an X/Z TDO bit as 0, so the bench's `jtag_tdo` and
+    `jtag_tdo_oen` (high during Shift-IR and Shift-DR) are sampled on every TCK
+    rising edge of the scan. A bit counts toward the DR length only when the
+    driver's tracked state at that edge is Shift-DR, so the IR bits of the same
+    read do not make up for undriven DR bits.
+    """
+    driven = [0]
+    dr_driven = [0]
+    bad: list[str] = []
+
+    async def watch() -> None:
+        while True:
+            await RisingEdge(dut.jtag_tck)
+            oen = dut.jtag_tdo_oen.value
+            tdo = dut.jtag_tdo.value
+            if not oen.is_resolvable:
+                bad.append(f"jtag_tdo_oen={oen}")
+            elif int(oen):
+                driven[0] += 1
+                if jtag.get_current_state() is OcahJtagState.SHIFT_DR:
+                    dr_driven[0] += 1
+                if not tdo.is_resolvable:
+                    bad.append(f"jtag_tdo={tdo} at driven bit {driven[0] - 1}")
+
+    watcher = cocotb.start_soon(watch())
+    try:
+        readback = await jtag.read("IC_RESET", shift_value=shift_value)
+    finally:
+        watcher.cancel()
+    require_jtag_tdo_resolved(where)
+    log.info(
+        "%s: %d driven TDO bits sampled, %d in Shift-DR, %d X/Z",
+        where,
+        driven[0],
+        dr_driven[0],
+        len(bad),
+    )
+    if bad:
+        raise AssertionError(f"X/Z on TDO during {where}: {bad[:8]}")
+    if dr_driven[0] < SMU_IC_RESET_LEN:
+        raise AssertionError(
+            f"{where}: {dr_driven[0]} driven TDO bits sampled in Shift-DR, fewer than the "
+            f"{SMU_IC_RESET_LEN}-bit IC_RESET DR"
+        )
+    return int(readback)
 
 
 class Jtag2AxiScanPort:

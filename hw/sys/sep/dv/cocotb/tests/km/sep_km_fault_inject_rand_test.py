@@ -544,6 +544,10 @@ class _Frame:
     def resp_cmd(self, cmd_id: int, cmd_seq: int) -> tuple[int | None, int | None]:
         """(code, argument or None) of a RESP_CMD echo of this command; (None, None) otherwise."""
         p = self.payload
+        if not self.bad and self.resp_id == KM_RESP_CMD and any(w >> 8 for w in p[:3]):
+            raise AssertionError(
+                f"RESP_CMD payload words 0 to 2: bits [31:8] must read 0 {self.text()}"
+            )
         if (
             self.bad
             or self.resp_id != KM_RESP_CMD
@@ -1821,7 +1825,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
                 aes_w_clk=self.aes_w_clk,
             )
         self._shred_first(pre, watch, "real_wipe")
-        # The wipe event (wipe_state_i | cpu_trap, architecture.adoc:509) sets the
+        # The wipe event (wipe_state_i | cpu_trap, architecture.adoc:513) sets the
         # sticky IRQ_STATUS.WIPE_STATE (km_csr.rdl IRQ_STATUS), and the fatal
         # handler leaves it set (firmware.adoc, "Interrupt Priority"). The sample
         # follows the trap, so it does not tell the wipe-input edge from the trap;

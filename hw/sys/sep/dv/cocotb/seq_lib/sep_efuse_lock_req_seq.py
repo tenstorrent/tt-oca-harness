@@ -6,6 +6,8 @@ The sequence records what a lock check grades and leaves the verdict to the call
 
 * ``pre_req_err``: ``efuse_req_error`` after a write-one clear before the go. A refused
   request graded on a flag that was already set cannot pass, so the caller requires 0.
+* ``addr_rb``: the bit address that the address register reads back before the go. A
+  mismatch raises before the go, so no request goes to another bit.
 * ``done``, ``status``: ``read_done`` / ``read_status`` or ``program_done`` /
   ``program_status`` of the poll read that ends the poll. The poll ends only on done
   1 and raises at its bound, so ``done`` is 1 and the bound carries the done claim.
@@ -24,6 +26,10 @@ The sequence records what a lock check grades and leaves the verdict to the call
 * ``clr_req_err``: ``efuse_req_error`` read back after the write-one clear that follows
   a set flag, or None when the flag was clear.
 
+With ``wr``, a coroutine ``wr(addr, data)``, the address write and the go write use it, for
+a request from another initiator. Every other access, the readback of the address included,
+stays on the frontdoor.
+
 A refused request completes at once with done 1 and status 1, and sets the sticky
 ``efuse_req_error`` (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl``, fields
 ``efuse_req_error``, ``efuse_program_go``, ``efuse_read_go``;
@@ -34,6 +40,8 @@ starves the read on the shared command channel. A poll that does not see done wi
 """
 
 from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
 
 from env.sep_axi_agent import SepAxiItem, SepAxiOp
 from pyuvm import uvm_sequence
@@ -75,7 +83,13 @@ class sep_efuse_lock_req_seq(uvm_sequence):
     """
 
     def __init__(
-        self, kind: str, bit_addr: int, *, poll_bound: int = 200, name: str = "lock_req"
+        self,
+        kind: str,
+        bit_addr: int,
+        *,
+        poll_bound: int = 200,
+        name: str = "lock_req",
+        wr: Callable[[int, int], Awaitable[int]] | None = None,
     ) -> None:
         super().__init__(f"{name}_{kind}_{bit_addr}")
         if kind not in _REGS:
@@ -83,7 +97,9 @@ class sep_efuse_lock_req_seq(uvm_sequence):
         self.kind = kind
         self.bit_addr = bit_addr
         self.poll_bound = poll_bound
+        self.wr = wr
         self.pre_req_err: int | None = None
+        self.addr_rb: int | None = None
         self.done: int | None = None
         self.pre_done: int | None = None
         self.busy_seen: int | None = None
@@ -92,6 +108,7 @@ class sep_efuse_lock_req_seq(uvm_sequence):
         self.req_err: int | None = None
         self.data: int | None = None
         self.clr_req_err: int | None = None
+        self.wr_resps: list[int] = []  # responses of the address and go writes through ``wr``
 
     async def _access(self, op: SepAxiOp, addr: int, data: int = 0) -> int:
         item = SepAxiItem(f"{self.kind}_0x{addr:08x}")
@@ -103,6 +120,13 @@ class sep_efuse_lock_req_seq(uvm_sequence):
         await self.start_item(item)
         await self.finish_item(item)
         return int(item.rdata or 0) & 0xFFFF_FFFF
+
+    async def _request_write(self, addr: int, data: int) -> None:
+        """Address or go write: through ``wr`` when given, else the frontdoor."""
+        if self.wr is not None:
+            self.wr_resps.append(await self.wr(addr, data))
+        else:
+            await self._access(SepAxiOp.WRITE, addr, data)
 
     async def _clear_req_err(self) -> int:
         await self._access(SepAxiOp.WRITE, _STATUS_ADDR, _REQ_ERR_CLEAR)
@@ -116,8 +140,9 @@ class sep_efuse_lock_req_seq(uvm_sequence):
         if self.bit_addr < 0 or placed & ~ifc.field_mask(addr_reg, "efuse_addr"):
             raise ValueError(f"bit address {self.bit_addr:#x} does not fit {addr_reg}")
         self.pre_req_err = await self._clear_req_err()
-        await self._access(SepAxiOp.WRITE, addr_addr, placed)
+        await self._request_write(addr_addr, placed)
         got = await self._access(SepAxiOp.READ, addr_addr)
+        self.addr_rb = got >> ifc.field_lsb(addr_reg, "efuse_addr")
         if got != placed:
             raise AssertionError(
                 f"CHK-EFUSE-ADDR-RB FAIL: {addr_reg} read 0x{got:08x} after write 0x{placed:08x}"
@@ -127,7 +152,7 @@ class sep_efuse_lock_req_seq(uvm_sequence):
         busy_m = ifc.field_mask(ctrl_reg, busy_f)
         self.pre_done = int(bool(await self._access(SepAxiOp.READ, ctrl_addr) & done_m))
         self.busy_seen = 0
-        await self._access(SepAxiOp.WRITE, ctrl_addr, go)
+        await self._request_write(ctrl_addr, go)
         for _ in range(self.poll_bound):
             ctrl = await self._access(SepAxiOp.READ, ctrl_addr)
             if ctrl & busy_m or not ctrl & done_m:

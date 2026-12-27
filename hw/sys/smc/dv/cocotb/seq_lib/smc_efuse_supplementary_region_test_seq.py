@@ -4,14 +4,20 @@
 
 Sources: architecture.adoc (Supplementary Fuse Region: Sensing and Export, Supplementary Locks,
 Access Path), memmap.adoc (the supplementary fuse window), smc_efuse_map.rdl (SUPPLEMENTARY_LOCKS),
-efuse_interface_ctrl.rdl (EFUSE_PROGRAM_ADDR, EFUSE_READ_ADDR, the request and address errors);
+efuse_interface_ctrl.rdl (EFUSE_PROGRAM_ADDR, EFUSE_READ_ADDR, the request and address errors),
+smc-programming.adoc (eFuse: "Programming operations are not reflected in the shadow registers until
+the next primary reset"; the section gives the supplementary region "shadow registers" of its own,
+whose fuses the same control interface programs from bit 2048);
 the region of the reference wrappers is the one architecture.adoc describes (128 words in lock
 regions ending at words 64, 96 and 128).
 
 The image the testcase writes carries a seeded pattern in the 128 supplementary words (image words
 64 to 191) and zero in every harness word, so no lock is set when the sense completes. ``shadow``
 is the per-word model of the supplementary shadow file: it starts from the image and changes only
-when a write to an unlocked region lands.
+when a write to an unlocked region lands. ``fused`` is the per-word model of the fuses: it starts
+from the image and changes only when an accepted program burns a bit. A shadow write changes no
+fuse and a program changes no shadow word, so after a cold reset the shadow file holds ``fused``
+again.
 """
 
 from __future__ import annotations
@@ -19,20 +25,22 @@ from __future__ import annotations
 import random
 
 import cocotb
-from cocotb.triggers import ClockCycles, RisingEdge
+from cocotb.triggers import ClockCycles, FallingEdge, RisingEdge
 from cocotb.utils import get_sim_time
-from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
+from env.smc_reset_item import SmcResetItem, SmcResetOp
+from env.smc_sys_axi_agent import SmcSysAxiGroupItem, SmcSysAxiItem, SmcSysAxiOp
 
-from .smc_addr_map import efuse_ifc_u32, smc_addr
+from .smc_addr_map import efuse_ifc_u32, smc_addr, smc_indexed_addr
 from .smc_csr_seq_utils import SmcCsrSeq
 from .smc_efuse_vip_utils import EFUSE_BLOCKED_READ_DATA
+from .smc_reset_seq_base import SmcResetSeqBase
 
 _WORD_MASK = 0xFFFF_FFFF
 _LOCKED_DATA = EFUSE_BLOCKED_READ_DATA
 _RESP_OKAY = 0
 _RESP_SLVERR = 2
 _RESP_DECERR = 3
-_STEPS = ("S1", "S2", "S3", "S4", "S5", "S6", "S7")
+_STEPS = ("S1", "S2", "S3", "S3B", "S4", "S4B", "S5", "S6", "S7", "S8")
 _SENSE_BOUND_CYCLES = 200_000
 _POLL_BOUND = 10_000
 _IRQ_DRAIN = 8
@@ -94,12 +102,37 @@ EXTERNAL_AR_PROBE = "tb_axil_external_arvalid"
 #: Word of each lock region the guard commands target (two past the region's first word).
 GUARD_OFFSET = 2
 GUARD_BIT = 7
-#: Supplementary word and bit the leaf programs (region 1); the testcase clears that bit in the
-#: image so the program is a 0-to-1 transition.
+#: Supplementary word and bit S4 programs (region 1).
 PROG_WORD = 70
 PROG_BIT = 5
 #: Supplementary words at the region boundaries: (first word, last word) per lock region.
 REGION_WORDS = tuple((0 if r == 0 else REGION_END[r - 1], REGION_END[r] - 1) for r in range(3))
+#: Supplementary word -> fuse bit of every program the leaf issues that is accepted: the one of S4
+#: and the guard commands S5 aims at the next, unlocked region. The testcase clears these bits in
+#: the image, so each program is a 0-to-1 transition.
+BURN_BITS = {
+    PROG_WORD: PROG_BIT,
+    **{first + GUARD_OFFSET: GUARD_BIT for first, _last in REGION_WORDS[1:]},
+}
+
+
+#: The three windows the eFuse controller decodes: first byte and byte count of each.
+WINDOWS = {
+    "map": (smc_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_BASE_ADDR"), 4 * MAP_WORDS),
+    "ctrl": (
+        smc_addr("SMC_TOP_SMC_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_BASE_ADDR"),
+        smc_addr("SMC_TOP_SMC_EFUSE_WRAP_EFUSE_INTERFACE_CTRL_SIZE"),
+    ),
+    "supp": (SUPP_WINDOW, 4 * SUPP_WORDS),
+}
+WINDOW_PAIRS = tuple((a, b) for a in WINDOWS for b in WINDOWS if a != b)
+
+
+def window_of(addr: int) -> str:
+    for name, (base, size) in WINDOWS.items():
+        if base <= addr < base + size:
+            return name
+    return f"0x{addr:08x}"
 
 
 def region_of(word: int) -> int:
@@ -125,8 +158,8 @@ def supp_bit(word: int, bit: int = 0) -> int:
     return SUPP_BIT_BASE + 32 * word + bit
 
 
-class smc_efuse_supplementary_region_test_seq(SmcCsrSeq):
-    """Sense, window, shadow writes, program and read, lock pairs, guard and address errors."""
+class smc_efuse_supplementary_region_test_seq(SmcResetSeqBase, SmcCsrSeq):
+    """Sense, window, shadow writes, program, lock pairs, guard, address errors and re-sense."""
 
     def __init__(self, name: str = "smc_efuse_supplementary_region_test_seq") -> None:
         super().__init__(name)
@@ -134,6 +167,9 @@ class smc_efuse_supplementary_region_test_seq(SmcCsrSeq):
         self.seed = 1
         self.access_floor = 0
         self.shadow: list[int] = []
+        self.fused: list[int] = []
+        #: Set by the testcase: this sequence runs on the SEP_IN sequencer, reset items do not.
+        self.dispatch_reset = None
         self.locks_model = 0
         self._calls = 0
         self._events: list[tuple[str, str]] = []
@@ -145,6 +181,9 @@ class smc_efuse_supplementary_region_test_seq(SmcCsrSeq):
         #: Pattern draws; seeded apart from the image so a written pattern is never an image word.
         self._rnd = random.Random(1)
         self._last_result = None
+
+    async def _dispatch_reset_item(self, item: SmcResetItem) -> None:
+        await self.dispatch_reset(item)
 
     # --- fence ----------------------------------------------------------
     def _done(self, step: str) -> None:
@@ -247,6 +286,56 @@ class smc_efuse_supplementary_region_test_seq(SmcCsrSeq):
         finally:
             task.kill()
         return hits
+
+    async def _window_steps_during(self, coro) -> list[tuple[str, str]]:
+        """Window pairs of accesses the controller's APB port ran with no idle clock between."""
+        psel, penable, paddr = (
+            self._sig(f"tb_efuse_apb_{name}") for name in ("psel", "penable", "paddr")
+        )
+        clk = cocotb.top.clk_smc_i
+        pairs: list[tuple[str, str]] = []
+
+        async def _watch() -> None:
+            ended = None
+            while True:
+                await FallingEdge(clk)
+                addr = window_of(int(paddr.value))
+                setup = int(psel.value) and not int(penable.value)
+                if setup and ended is not None:
+                    pairs.append((ended, addr))
+                ended = addr if int(psel.value) and int(penable.value) else None
+
+        task = cocotb.start_soon(_watch())
+        try:
+            await coro
+        finally:
+            task.kill()
+        return pairs
+
+    async def _read_pair(self, label: str, targets) -> list[tuple[str, str]]:
+        """Two reads outstanding together; returns the window pairs that ran back to back."""
+        items = []
+        for n, (addr, _value) in enumerate(targets):
+            item = SmcSysAxiItem(f"{label}_{n}")
+            item.op = SmcSysAxiOp.READ
+            item.addr = addr
+            item.length = 4
+            items.append(item)
+        group = SmcSysAxiGroupItem(label, items)
+
+        async def _run() -> None:
+            await self.start_item(group)
+            await self.finish_item(group)
+
+        pairs = await self._window_steps_during(_run())
+        self.accesses += len(items)
+        self._calls += len(items)
+        got = [item.rdata & _WORD_MASK for item in items]
+        want = [value for _addr, value in targets]
+        assert got == want, (
+            f"{label}: reads returned {[hex(v) for v in got]}, expected {[hex(v) for v in want]}"
+        )
+        return pairs
 
     # --- access ---------------------------------------------------------
     async def _rd(self, label: str, addr: int, expected: int) -> int:
@@ -360,6 +449,18 @@ class smc_efuse_supplementary_region_test_seq(SmcCsrSeq):
         await self._wr(f"{label}_OFF", READ_CTRL, 0)
         return await self._rd_ok(f"{label}_STATUS", STATUS), ctrl
 
+    def _require_shadow_bit_0(self, step: str, word: int, bit: int) -> None:
+        """Stimulus guard: a program that also changed the shadow word would change this bit."""
+        assert self.shadow[word] >> bit & 1 == 0, (
+            f"{step}: shadow word {word} holds 0x{self.shadow[word]:08x}, bit {bit} is 1 before "
+            "its program"
+        )
+
+    def _burn(self, bit: int) -> None:
+        """Book an accepted program of fuse ``bit`` in the fuse model."""
+        word, offset = divmod(bit - SUPP_BIT_BASE, 32)
+        self.fused[word] |= 1 << offset
+
     async def _guard_cmd(self, label: str, kind: str, bit: int, refused: bool) -> None:
         """Issue a ``kind`` ("program" or "read") at ``bit`` and grade the guard's decision.
 
@@ -391,6 +492,8 @@ class smc_efuse_supplementary_region_test_seq(SmcCsrSeq):
             assert status & ERRORS == 0, (
                 f"{label}: accepted {kind} at bit {bit}: status 0x{status:08x} reports an error"
             )
+            if kind == "program":
+                self._burn(bit)
         self._guard.append((label, kind, bit, "refused" if refused else "accepted"))
 
     async def _clear_errors(self, label: str) -> int:
@@ -406,9 +509,11 @@ class smc_efuse_supplementary_region_test_seq(SmcCsrSeq):
         image = self.image
         assert len(image) == IMAGE_WORDS, f"image holds {len(image)} words, not {IMAGE_WORDS}"
         assert all(w == 0 for w in image[:MAP_WORDS]), "the image sets a harness word"
-        assert image[MAP_WORDS + PROG_WORD] & (1 << PROG_BIT) == 0, "the program bit is set"
+        for word, bit in BURN_BITS.items():
+            assert not image[MAP_WORDS + word] >> bit & 1, f"image word {word} bit {bit} is set"
         self._rnd = random.Random(self.seed ^ 0x5A5A_0001)
         self.shadow = list(image[MAP_WORDS:])
+        self.fused = list(image[MAP_WORDS:])
         self.locks_model = 0
         assert SUPP_BIT_BASE == 32 * MAP_WORDS, (
             f"the architecture's supplementary base, bit {SUPP_BIT_BASE}, is not the end of the "
@@ -498,7 +603,51 @@ class smc_efuse_supplementary_region_test_seq(SmcCsrSeq):
             *[first + 1 for first, _last in REGION_WORDS],
         )
 
-        # S4: program one supplementary bit and read the word back through the read interface
+        # S3B: two passes over every word, each read back only after its last write. A write that
+        # also lands in another word is overwritten when that word's own write comes later, so the
+        # ascending pass sees a landing in an earlier word and the descending pass one in a later
+        # word. The first pass writes the image word of the mirrored position. The complement of
+        # the word's own image word comes last, so that S8 finds almost every bit different from
+        # its fuse and a single bit that keeps its value over the new sense is seen.
+        supp_image = image[MAP_WORDS:]
+        complement = [~word & _WORD_MASK for word in supp_image]
+        mirror = list(reversed(supp_image))
+        assert not set(complement) & {*supp_image, _LOCKED_DATA}, (
+            "a complement equals an image word or the blocked-read pattern"
+        )
+        assert all(a != b for a, b in zip(mirror, supp_image)), "a mirrored word equals its own"
+        for label, values, order in (
+            ("UP", mirror, range(SUPP_WORDS)),
+            ("DOWN", complement, range(SUPP_WORDS - 1, -1, -1)),
+        ):
+            for word in order:
+                await self._wr(f"S3B_{label}_WR_{word}", supp_addr(word), values[word])
+                self.shadow[word] = values[word]
+            for word in order:
+                await self._rd(f"S3B_{label}_RB_{word}", supp_addr(word), values[word])
+        # The complement of a bit that is programmed later is 1, the value its fuse will hold.
+        # Such a bit goes to 0 before its program, so S8 finds it different from its fuse too.
+        for word, bit in sorted(BURN_BITS.items()):
+            value = complement[word] & ~(1 << bit)
+            await self._wr(f"S3B_BURN_WR_{word}", supp_addr(word), value)
+            self.shadow[word] = value
+            await self._rd(f"S3B_BURN_RB_{word}", supp_addr(word), value)
+        self._done("S3B")
+        self._chk(
+            "CHK-SUPP-COMPLEMENT",
+            "all %d supplementary words took the image word of the mirrored position in ascending "
+            "order and then the complement of their own image word in descending order, each pass "
+            "read back after its last write (word 0: 0x%08x then 0x%08x); then the bits that are "
+            "programmed later went to 0: %s",
+            SUPP_WORDS,
+            mirror[0],
+            complement[0],
+            ", ".join(f"word {word} bit {bit}" for word, bit in sorted(BURN_BITS.items())),
+        )
+
+        # S4: program one supplementary bit and read the word back through the read interface.
+        # The shadow word keeps the value it held before the program until the next sense.
+        self._require_shadow_bit_0("S4", PROG_WORD, PROG_BIT)
         bit = supp_bit(PROG_WORD, PROG_BIT)
         hits_p = await self._count_command_cycles_during(
             PROGRAM_PROBE, self._program("S4_PROG", bit)
@@ -517,18 +666,20 @@ class smc_efuse_supplementary_region_test_seq(SmcCsrSeq):
             f"S4: fuse word {PROG_WORD} reads 0x{data:08x} after programming bit {PROG_BIT}, "
             f"expected 0x{expected:08x}"
         )
+        self._burn(bit)
         status = await self._rd_ok("S4_STATUS", STATUS)
         assert status & ERRORS == 0, f"S4: status 0x{status:08x} reports an error"
         # the last supplementary word is inside the bound: a read of it is issued, no error
         await self._guard_cmd("S4_LAST_READ", "read", supp_bit(SUPP_WORDS - 1), refused=False)
-        window = await self._rd_ok("S4_WINDOW", supp_addr(PROG_WORD))
+        window = await self._rd("S4_WINDOW", supp_addr(PROG_WORD), self.shadow[PROG_WORD])
         self._done("S4")
         self._chk(
             "CHK-SUPP-PROGRAM-READ",
             "EFUSE_PROGRAM_ADDR=%d (word %d bit %d) programmed with status 0 and %d program "
             "command cycles; EFUSE_READ_ADDR=%d returned 0x%08x = image word | bit after %d read "
             "command cycles (the live controls of the command probes); no request or address "
-            "error; the shadow word reads 0x%08x until the next sense (measured, not compared)",
+            "error; the shadow word still reads 0x%08x, its value before the program, with that "
+            "bit 0",
             bit,
             PROG_WORD,
             PROG_BIT,
@@ -539,9 +690,41 @@ class smc_efuse_supplementary_region_test_seq(SmcCsrSeq):
             window,
         )
 
+        # S4B: each ordered pair of windows read back to back; every read returns its own word
+        spares = [
+            smc_indexed_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_SPARE_BASE_ADDR", k)
+            for k in range(2)
+        ]
+        spare_values = [self._fresh() for _ in spares]
+        for n, (addr, value) in enumerate(zip(spares, spare_values)):
+            await self._wr(f"S4B_MAP_WR_{n}", addr, value)
+        program_addr, read_addr = supp_bit(1, 1), supp_bit(66, 2)
+        await self._wr("S4B_PROGRAM_ADDR", PROGRAM_ADDR, program_addr)
+        await self._wr("S4B_READ_ADDR", READ_ADDR, read_addr)
+        words = {
+            "map": list(zip(spares, spare_values)),
+            "ctrl": [(PROGRAM_ADDR, program_addr), (READ_ADDR, read_addr)],
+            "supp": [(supp_addr(3), self.shadow[3]), (supp_addr(100), self.shadow[100])],
+        }
+        for first, second in WINDOW_PAIRS:
+            label = f"S4B_{first.upper()}_{second.upper()}"
+            pairs = await self._read_pair(label, (words[first][0], words[second][1]))
+            assert pairs == [(first, second)], (
+                f"{label}: back-to-back window steps {pairs}, expected {[(first, second)]}"
+            )
+        self._done("S4B")
+        self._chk(
+            "CHK-SUPP-WINDOW-STEP",
+            "%d pairs of reads, each second access with its setup clock directly after the "
+            "access clock of the first, returned the word of their own window: %s",
+            len(WINDOW_PAIRS),
+            ", ".join(f"{a}->{b}" for a, b in WINDOW_PAIRS),
+        )
+
         # S5: write locks then read locks, region by region, with the neighbour open
         rejected = 0
         irq_edges = 0
+        unchanged: list[str] = []
         for region, (first, last) in enumerate(REGION_WORDS):
             await self._set_supp_locks(f"S5_WLOCK_{region}", write_lock_bit(region))
             for word in (first, last):
@@ -565,9 +748,14 @@ class smc_efuse_supplementary_region_test_seq(SmcCsrSeq):
             await self._guard_cmd(f"S5_GR_{region}", "read", supp_bit(gword), refused=False)
             if region + 1 < len(REGION_WORDS):
                 nword = REGION_WORDS[region + 1][0] + GUARD_OFFSET
+                self._require_shadow_bit_0("S5", nword, GUARD_BIT)
                 await self._guard_cmd(
                     f"S5_GPN_{region}", "program", supp_bit(nword, GUARD_BIT), refused=False
                 )
+                held = await self._rd(
+                    f"S5_GPN_WINDOW_{region}", supp_addr(nword), self.shadow[nword]
+                )
+                unchanged.append(f"word {nword} 0x{held:08x}")
             if region + 1 < len(REGION_WORDS):
                 nxt = REGION_WORDS[region + 1][0]
                 value = self._fresh()
@@ -642,9 +830,12 @@ class smc_efuse_supplementary_region_test_seq(SmcCsrSeq):
             "CHK-SUPP-GUARD",
             "the guard decided each command by its own region's SUPPLEMENTARY_LOCKS pair: "
             "refused (0 fuse-command cycles, done and status set, efuse_req_error alone, cleared "
-            "after) %s; accepted (fuse command issued, done with status 0, no error) %s",
+            "after) %s; accepted (fuse command issued, done with status 0, no error) %s; the "
+            "shadow words of the two programs accepted beside a locked region kept their value, "
+            "with the programmed bit 0: %s",
             " ".join(f"{label}:{kind}@{bit}" for label, kind, bit, _o in refused),
             " ".join(f"{label}:{kind}@{bit}" for label, kind, bit, _o in accepted),
+            ", ".join(unchanged),
         )
 
         # S7: commands at the first bit past the region set the address errors, no fuse command
@@ -689,6 +880,70 @@ class smc_efuse_supplementary_region_test_seq(SmcCsrSeq):
             status_p,
             status_r,
         )
+
+        # S8: a cold reset senses the fuses again: every shadow write and lock is gone, every
+        # programmed bit is there. Each word last held something else than its fuse word. A bit
+        # that already equals its fuse cannot show the new sense: only the words S5 rewrote after
+        # S3B (the first word of every region but the first) may hold one.
+        burned = {
+            n: self.fused[n] ^ image[MAP_WORDS + n]
+            for n in range(SUPP_WORDS)
+            if self.fused[n] != image[MAP_WORDS + n]
+        }
+        assert burned == {word: 1 << bit for word, bit in BURN_BITS.items()}, (
+            f"S8: the fuse model holds the programmed bits {burned}, expected {BURN_BITS}"
+        )
+        same = [~(a ^ b) & _WORD_MASK for a, b in zip(self.shadow, self.fused)]
+        stale = [word for word, bits in enumerate(same) if bits == _WORD_MASK]
+        assert not stale, f"S8: words {stale} already hold their fuse word before the cold reset"
+        rewritten = {first for first, _last in REGION_WORDS[1:]}
+        for word, bits in enumerate(same):
+            assert word in rewritten or bits == 0, (
+                f"S8: word {word} holds bits 0x{bits:08x} equal to their fuse before the cold reset"
+            )
+        same_bits = sum(bin(bits).count("1") for bits in same)
+        locks_before = await self._read_supp_locks("S8_LOCKS_BEFORE")
+        assert locks_before != 0, "S8: no lock is set, so the cleared locks would prove nothing"
+        await self._send(SmcResetOp.COLD_RST_LO)
+        low = await self._wait_state(
+            "supplementary cold assert",
+            expect_powergood_stable=1,
+            expect_rst_cold_stable_ref_clk_n=0,
+            expect_rst_primary_ref_clk_n=0,
+            expect_rst_primary_smc_clk_n=0,
+            expect_left_stable=True,
+        )
+        assert self._sig_int("tb_fuse_sense_done") == 0, (
+            "S8: tb_fuse_sense_done is 1 under the cold reset, so the reads after the release "
+            "cannot show a new sense"
+        )
+        await self._send(SmcResetOp.COLD_RST_HI)
+        high = await self._wait_released("supplementary cold release")
+        for name, bound, item in (
+            ("cold assert", self.ASSERT_BOUND_REF_CYCLES, low),
+            ("cold release", self.RELEASE_BOUND_REF_CYCLES, high),
+        ):
+            self._waits.append((name, bound, f"matched at ref cycle {item.wait_ref_cycles}"))
+        await self._sense_wait("re-sense")
+        self.shadow = list(self.fused)
+        self.locks_model = 0
+        for word, value in enumerate(self.fused):
+            await self._rd(f"S8_RD_{word}", supp_addr(word), value)
+        await self._read_supp_locks("S8_LOCKS")
+        self._done("S8")
+        self._chk(
+            "CHK-SUPP-RESENSE",
+            "tb_fuse_sense_done read 0 under the cold reset and rose again after it; all %d "
+            "supplementary words read their fuse word, not the value the shadow held before "
+            "(image words, with the programmed bits set in words %s, each 0 in the shadow before); "
+            "%d of %d bits differed from their fuse before the reset; SUPPLEMENTARY_LOCKS went "
+            "from 0x%x to 0",
+            SUPP_WORDS,
+            sorted(burned),
+            32 * SUPP_WORDS - same_bits,
+            32 * SUPP_WORDS,
+            locks_before,
+        )
         self.access_floor = self._calls
 
         # fence
@@ -701,12 +956,15 @@ class smc_efuse_supplementary_region_test_seq(SmcCsrSeq):
             "CHK-SUPP-SENSE-WORDS": "S1",
             "CHK-SUPP-WINDOW-END": "S2",
             "CHK-SUPP-SHADOW-WRITE": "S3",
+            "CHK-SUPP-COMPLEMENT": "S3B",
             "CHK-SUPP-PROGRAM-READ": "S4",
+            "CHK-SUPP-WINDOW-STEP": "S4B",
             "CHK-SUPP-WRITE-LOCK": "S5",
             "CHK-SUPP-READ-LOCK": "S5",
             "CHK-SUPP-LOCK-IRQ": "S5",
             "CHK-SUPP-GUARD": "S6",
             "CHK-SUPP-ADDR-ERROR": "S7",
+            "CHK-SUPP-RESENSE": "S8",
         }
         printed = [ident for kind, ident in self._events if kind == "chk"]
         assert printed == list(chk_step), f"checker lines printed {printed}"
@@ -716,8 +974,9 @@ class smc_efuse_supplementary_region_test_seq(SmcCsrSeq):
                     f"{ident} printed before step {chk_step[ident]} completed"
                 )
         cocotb.log.info(
-            "CHK-NONVAC: ordered fence SENSE < WINDOW END < SHADOW WRITE < PROGRAM < LOCKS < "
-            "GUARD < ADDRESS ERROR; checker lines %s; stamps %s ps",
+            "CHK-NONVAC: ordered fence SENSE < WINDOW END < SHADOW WRITE < COMPLEMENT < "
+            "PROGRAM < WINDOW STEP < LOCKS < GUARD < ADDRESS ERROR < RE-SENSE; checker lines %s; "
+            "stamps %s ps",
             ", ".join(printed),
             ", ".join(f"{s}={t}" for s, t in self._stamps),
         )

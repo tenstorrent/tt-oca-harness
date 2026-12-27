@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-// Same words as the test_dev image, with SEP eFuse MAP SPARE0 (0x2E0) = A5C35A3C.
+// Same words as the test_dev image, with SEP eFuse MAP SPARE0 (0x2F0) = A5C35A3C.
 00000000
 00000000
 00000000
@@ -185,11 +185,11 @@ c5f1b2d7
 00000000
 00000000
 00000000
+00000000
+00000000
+00000000
+00000000
 A5C35A3C
-00000000
-00000000
-00000000
-00000000
 00000000
 00000000
 00000000

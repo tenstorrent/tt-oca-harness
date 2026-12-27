@@ -10,7 +10,7 @@ a shift of every bit LSB first, then Update-DR.
 
 Sources, both DV-owned transcriptions of the spec:
 
-* Port order: ``doc/integrator/src/smu.adoc``, SEP slice (TDI to TDO). The
+* Port order: ``doc/integrator/src/smu-composition.adoc``, SEP slice (TDI to TDO). The
   first name is nearest TDI, so the last name is port 0.
 * Field layout: ``hw/ip/jtag/jtag_ptap/doc/architecture.adoc``, IC_RESET
   field table. Bit 0 is ``reset_hold``. Port ``n`` stores ``reset_enable`` at
@@ -19,7 +19,8 @@ Sources, both DV-owned transcriptions of the spec:
   reset value.
 
 Pin writes use ``Immediate`` so that each value is on the pin before the TCK
-edge that samples it, on both simulators.
+edge that samples it, on both simulators. The update stage loads on the
+falling edge of TCK, so the strobes change only after that edge has settled.
 """
 
 from __future__ import annotations
@@ -83,6 +84,7 @@ class SepIcResetTdr:
         self._set("jtag_ic_reset_tck_i", 1)
         await Timer(TCK_HALF_NS, unit="ns")
         self._set("jtag_ic_reset_tck_i", 0)
+        await ReadWrite()
 
     async def _shift(self, value: int) -> int:
         """Shift ``value`` LSB first with shift enable on; returns the bits shifted out."""

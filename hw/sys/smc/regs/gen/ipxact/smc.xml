@@ -1514,7 +1514,10 @@ asserts the cool reset. Cleared only by the cold reset; survives the cool reset.
             <ipxact:name>cool_reset_cause</ipxact:name>
             <ipxact:description>Cause of the most recent cool reset: 0 none, 1 pin, 2 seq_ack, 3 seq_timeout.
 Held through the cool reset and overwritten by the next one; cleared only by
-the cold reset.</ipxact:description>
+the cold reset. A pin fall while this chiplet's sequence cool reset is asserted
+is not recorded, so the record keeps seq_ack or seq_timeout. A cool reset pin
+still low when the cold reset releases is not recorded as pin, so the record
+stays none.</ipxact:description>
             <ipxact:bitOffset>4</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -6424,7 +6427,7 @@ a log entry. The log entries go through round robin arbitration.</ipxact:descrip
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>program_enable</ipxact:name>
-              <ipxact:description>When set, enables the program request</ipxact:description>
+              <ipxact:description>When set, enables the program request. Ineffective while EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error is set: every request then completes at once with done 1 and status 1 until the error is cleared.</ipxact:description>
               <ipxact:bitOffset>27</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -6481,7 +6484,7 @@ a log entry. The log entries go through round robin arbitration.</ipxact:descrip
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>read_status</ipxact:name>
-              <ipxact:description>0: No Error.  1: Error. Set when read_go is asserted while read is not enabled, the address is out of bounds, or the read request times out.</ipxact:description>
+              <ipxact:description>0: No Error.  1: Error. Set when efuse_read_go is refused (read_enable clear or masked by efuse_req_error, address out of bounds, word locked or blocked), or the read ends on a guard or bank error response, or times out.</ipxact:description>
               <ipxact:bitOffset>26</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -6494,7 +6497,7 @@ a log entry. The log entries go through round robin arbitration.</ipxact:descrip
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>read_enable</ipxact:name>
-              <ipxact:description>When set, enables the read request</ipxact:description>
+              <ipxact:description>When set, enables the read request. Ineffective while EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error is set: every request then completes at once with done 1 and status 1 until the error is cleared.</ipxact:description>
               <ipxact:bitOffset>28</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>
@@ -6507,7 +6510,7 @@ a log entry. The log entries go through round robin arbitration.</ipxact:descrip
           </ipxact:register>
           <ipxact:register>
             <ipxact:name>EFUSE_PROGRAM_INTERFACE_READ_DATA</ipxact:name>
-            <ipxact:description>Data the adopter SHIM returned with the last successful program, for example a read-back word. Held until the next successful program and not valid after an error. Hardware debug only.</ipxact:description>
+            <ipxact:description>Data the adopter SHIM returned with the last successful program, for example a read-back word. Held until the next successful program and not valid after an error. An illegal-state recovery loads 0xBADCAB1E. Hardware debug only.</ipxact:description>
             <ipxact:addressOffset>'hc</ipxact:addressOffset>
             <ipxact:size>32</ipxact:size>
             <ipxact:field>
@@ -6526,7 +6529,7 @@ a log entry. The log entries go through round robin arbitration.</ipxact:descrip
           </ipxact:register>
           <ipxact:register>
             <ipxact:name>EFUSE_READ_INTERFACE_READ_DATA</ipxact:name>
-            <ipxact:description>Read data returned through the eFuse read interface.</ipxact:description>
+            <ipxact:description>Word returned by the last read. Loaded with the response data when a read succeeds and with 0 when a read is refused for an out-of-bounds address or a locked or blocked target, ends on a guard or bank error, or times out; a read refused because read_enable is clear leaves it unchanged. An illegal-state recovery loads 0xBADCAB1E. Valid only when read_status is 0.</ipxact:description>
             <ipxact:addressOffset>'h10</ipxact:addressOffset>
             <ipxact:size>32</ipxact:size>
             <ipxact:field>
@@ -6643,7 +6646,11 @@ a log entry. The log entries go through round robin arbitration.</ipxact:descrip
         <ipxact:registerFile>
           <ipxact:name>smc_efuse_map</ipxact:name>
           <ipxact:displayName>Efuse address map of physical efuse macro</ipxact:displayName>
-          <ipxact:description>Address map for efuse shadow registers providing access to various chip configuration and ID fields</ipxact:description>
+          <ipxact:description>Address map for efuse shadow registers providing access to various chip configuration and ID fields.
+
+Until fuse sensing completes, an access to the shadow map completes with SLVERR and read
+data 0xBADCAB1E and changes no shadow word; with security disable asserted, accesses are
+taken at once.</ipxact:description>
           <ipxact:addressOffset>'h800</ipxact:addressOffset>
           <ipxact:range>'h100</ipxact:range>
           <ipxact:register>
@@ -6657,7 +6664,10 @@ leaves the shadow register unchanged and raises the locked-field access interrup
 for the duration of the access. An attempted fuse program of a write-locked field,
 or an attempted fuse read of a read-locked field, started through the eFuse
 interface control registers is refused and sets
-EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.</ipxact:description>
+EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error until it is cleared.
+
+Bits 63:16 are reserved lock slots 8-31. They store and read back set-only like
+the declared lock bits, and no fuse field uses them.</ipxact:description>
             <ipxact:addressOffset>'h0</ipxact:addressOffset>
             <ipxact:size>64</ipxact:size>
             <ipxact:field>
@@ -7786,7 +7796,7 @@ assigned bits, so firmware reads it as a single 32-bit access.</ipxact:descripti
             </ipxact:field>
             <ipxact:field>
               <ipxact:name>sram_auto_zero_disable</ipxact:name>
-              <ipxact:description>When set, boot skips the SRAM auto-zero initialisation pass.</ipxact:description>
+              <ipxact:description>When set, the production ROM clears the SRAM with the Memory Zeroer before use, as it does when the SRAM_AUTO_ZERO_DISABLE strap is set. Burn it when the hardware auto-zero pass is disabled; it does not affect that pass.</ipxact:description>
               <ipxact:bitOffset>7</ipxact:bitOffset>
               <ipxact:resets>
                 <ipxact:reset>

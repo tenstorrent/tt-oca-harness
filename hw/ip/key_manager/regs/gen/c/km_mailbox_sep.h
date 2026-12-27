@@ -15,14 +15,14 @@ extern "C" {
 
 // reg - km_mailbox_sep::write_data_reg
 // Write data to inbound FIFO (SEP→KM messages)
-// 32-bit data word to write to inbound FIFO
+// 32-bit data word to write to inbound FIFO. A write pushes the word only with all four byte strobes set; a write with no strobe set pushes nothing and returns OKAY, and a write with some strobes set pushes nothing and returns SLVERR.
 #define KM_MAILBOX_SEP__WRITE_DATA_REG__DATA_bm 0xffffffff
 #define KM_MAILBOX_SEP__WRITE_DATA_REG__DATA_bp 0
 #define KM_MAILBOX_SEP__WRITE_DATA_REG__DATA_bw 32
 #define KM_MAILBOX_SEP__WRITE_DATA_REG__DATA_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // 32-bit data word to write to inbound FIFO
+        // 32-bit data word to write to inbound FIFO. A write pushes the word only with all four byte strobes set; a write with no strobe set pushes nothing and returns OKAY, and a write with some strobes set pushes nothing and returns SLVERR.
         uint32_t data :32;
     } f;
     uint32_t w;

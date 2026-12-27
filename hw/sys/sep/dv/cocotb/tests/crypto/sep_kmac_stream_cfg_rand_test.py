@@ -136,8 +136,8 @@ clear; no text states the clock at which the line falls.
 ``INFO-KMAC-REGWEN-GATED-ERR`` logs ``INTR_STATE.kmac_err`` and ``ERR_CODE``
 after the gated writes. The ``PREFIX`` text (registers.md lines 722-725) says
 that while the engine hashes it discards attempts to update "the secret keys"
-and reports an error, and states no code. Not graded; no open specification
-question. ``INFO-KMAC-REGWEN-GATED-RSVD`` logs the
+and reports an error, and states no code. Not graded: no text states whether that
+error applies to a gated ``PREFIX`` write. ``INFO-KMAC-REGWEN-GATED-RSVD`` logs the
 ENTROPY_PERIOD reserved bits, which have no stated value.
 ``INFO-KMAC-REGWEN-SQUEEZE`` logs ``CFG_REGWEN`` in squeeze and at idle after
 ``CMD.done`` of each cell, and ``regwen_return_clk``: the clocks from the

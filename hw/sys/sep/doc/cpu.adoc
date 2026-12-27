@@ -80,7 +80,8 @@ Every SEP bus master drives a fixed AxPROT, shown in
 so a U-mode load still issues as privileged. The upstream VeeR EL2 port
 documentation lists `0b100` for IFU reads and `0b000` for the LSU and debug
 masters; the core drives the values in the table. The core ignores AxPROT on its
-DMA slave port.
+DMA slave port. A request that leaves on the AXI extension port carries the
+AxPROT in the table and its master's AxUSER unchanged.
 
 [[sep-cpu-axprot-table]]
 .AxPROT driven by the SEP bus masters

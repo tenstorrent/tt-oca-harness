@@ -84,14 +84,14 @@ response. It does not show that a ready behind the crossbar spill registers
 dropped. Every response is OKAY on its own ID, every held read returns the
 primed word, and every word then reads back the value written to it.
 
-CTRL-SYSCSR-PRIME, CTRL-SYSCSR-PIN-HOLD, OBS-SYSCSR-AR-STALL,
+CTRL-SYSCSR-PRIME, CTRL-SYSCSR-PIN-HOLD, INFO-SYSCSR-AR-STALL,
 CHK-SYSCSR-HELD-B: with BREADY held low, six writes on two IDs go to five
 SEP_SCRATCH_COLD registers, one of them written twice on one ID, and once two
 writes are accepted three reads on distinct IDs go to the other three
 registers of the bank. The pin-hold control requires B VALID seen with BREADY
 low at the m_axi pins. Every B and R is OKAY on its ID, the reads return the
 primed words, and each written register holds its last write in issue order
-(AXI orders same-ID writes, IHI 0022 A6). The OBS line records how many AW
+(AXI orders same-ID writes, IHI 0022 A6). The INFO line records how many AW
 and AR the path accepted and how many R it returned before the first B, and
 the AR stall cycles at the master.
 

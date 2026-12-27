@@ -750,7 +750,7 @@ Cleared automatically by the hardware when starting the transfer of a new chunk.
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>SIZE_ERROR</ipxact:name>
-            <ipxact:description>TRANSFER_WIDTH encodes an invalid value, TOTAL_DATA_SIZE or CHUNK_SIZE are zero, or inline hashing is not using 32-bit transfer width</ipxact:description>
+            <ipxact:description>TRANSFER_WIDTH encodes an invalid value, TOTAL_DATA_SIZE or CHUNK_SIZE are zero, inline hashing is not using 32-bit transfer width, or a start has no bytes left: the bytes already moved reach TOTAL_DATA_SIZE</ipxact:description>
             <ipxact:bitOffset>3</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>

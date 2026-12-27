@@ -49,7 +49,7 @@ Checkers:
            guard words read back unchanged (part=src, part=guard). The bench
            master is the only agent that writes SEP SRAM in this leaf, so these
            lines prove the bench addressing, not a DUT behavior
-  OBS-AES-SRAM-KM-LAT  per leg, min/max/first clk_i cycles from the DATA_IN_3
+  INFO-AES-SRAM-KM-LAT  per leg, min/max/first clk_i cycles from the DATA_IN_3
            write response to the STATUS read that shows OUTPUT_VALID (includes
            the STATUS read latency). Logged, not graded: the OUTPUT_VALID wait
            has only a liveness timeout, the AES driver default poll bound
@@ -535,7 +535,7 @@ class sep_km_aes_sideload_kat_test(sep_base_test):
 
     def _log_latency(self, op: str, cycles: list[int]) -> None:
         self.logger.info(
-            "OBS-AES-SRAM-KM-LAT op=%s blocks=%d min=%d max=%d first=%d (clk_i cycles from the "
+            "INFO-AES-SRAM-KM-LAT op=%s blocks=%d min=%d max=%d first=%d (clk_i cycles from the "
             "DATA_IN_3 write response to the STATUS read that shows OUTPUT_VALID, STATUS read "
             "latency included; not graded)",
             op,

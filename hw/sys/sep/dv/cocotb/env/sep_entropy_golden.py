@@ -40,7 +40,7 @@ Inter-stage framing (matches ``SepDrbgScoreboard``):
   - EDN->KM: each 128b block -> 4x32b beats, LSW-first
     beat0=block[31:0], beat1=[63:32], beat2=[95:64], beat3=[127:96].
     No TT text states this beat order, so the scoreboard grades the KM sink
-    by membership and logs the observed order (OBS-KM-BEAT-ORDER).
+    by membership and logs the observed order (INFO-KM-BEAT-ORDER).
   - compressor bypass (CTRL.BYPASS_ENTROPY_COMPRESSOR): BIW and SHA are skipped;
     every (DOWNSAMPLE_RATE+1)th decor sample becomes three 32b words
     (``bypass_pack_words``) that feed the seed packer.

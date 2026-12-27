@@ -71,7 +71,7 @@ write-request and write-wait. CTRL-PORT-RESET-REACH names the cycle from the
 forwarded valids and the channel readys. While reset is low the adapter drives
 RVALID, BVALID and its forwarded valids low (AMBA IHI 0022 A3.1.2). After
 release, an access of the same kind answers OKAY with the right lane data. The
-fate of the aborted access is logged as OBS-PORT-RESET-ABORT: no source states
+fate of the aborted access is logged as INFO-PORT-RESET-ABORT: no source states
 it.
 
 CHK-PORT-DS-RESP, CHK-PORT-DS-DATA and CHK-PORT-DS-STALL: the AXI-Lite-32
@@ -87,10 +87,10 @@ cycle and leaves after the one cycle its READYs are high (AMBA IHI 0022
 A3.2.1; one downstream slot, architecture.adoc:89). CTRL-PORT-DS-REACH names
 the READY mask of each forwarded-request cycle. No source states the AxPROT
 of the forwarded request or the read data of an error read:
-OBS-PORT-DS-PROT and OBS-PORT-DS-ERRDATA log them. One write each runs with
+INFO-PORT-DS-PROT and INFO-PORT-DS-ERRDATA log them. One write each runs with
 only AW READY low and with only W READY low. The bench responder takes a
 write only when AW and W handshake in the same cycle, so these cells grade
-nothing: OBS-PORT-DS-SPLIT logs the READY mask of each forwarded-request
+nothing: INFO-PORT-DS-SPLIT logs the READY mask of each forwarded-request
 cycle, the AW and W handshakes, whether a response came and its code.
 
 """
@@ -165,7 +165,7 @@ DS_CODES = (RESP_OKAY, RESP_DECERR, RESP_SLVERR, RESP_OKAY)
 DS_STALLS = {"write": (0b011,), "read": (0b100, 0b100)}
 # Split write stalls: one of AW READY and W READY low. The bench responder
 # takes a write only on a joint AW and W handshake, so these cells are logged
-# (OBS-PORT-DS-SPLIT) and never graded.
+# (INFO-PORT-DS-SPLIT) and never graded.
 DS_SPLIT_STALLS = (0b001, 0b010)
 # tbadp_fwd_o bit of the forwarded request of each kind.
 DS_FWD_BIT = {"write": 0b01, "read": 0b10}
@@ -581,8 +581,8 @@ class sep_drbg_axil_adapter_port_arbitration_test(sep_base_test):
             # Whether the second half may be accepted while the first write
             # still holds the downstream slot is not stated (architecture.adoc:89-90).
             self.logger.info(
-                "OBS-PORT-PENDING-SLOT: %s: first write BVALID handshake at cycle %d, "
-                "second %s handshake at cycle %d",
+                "INFO-PORT-PENDING-SLOT: %s: first write BVALID handshake at cycle %d, "
+                "second %s handshake at cycle %d chk=CHK-PORT-PENDING",
                 what,
                 obs["b"][0]["cycle"],
                 lead.upper(),
@@ -639,7 +639,7 @@ class sep_drbg_axil_adapter_port_arbitration_test(sep_base_test):
             )
             after = ab["after"]
             self.logger.info(
-                "OBS-PORT-RESET-ABORT: %s: in %d cycles after release with READY "
+                "INFO-PORT-RESET-ABORT: %s: in %d cycles after release with READY "
                 "high, r_valid seen %d, b_valid seen %d, forwarded valids seen %d; "
                 "readys (AR, W, AW) at the end 0b%s",
                 target,
@@ -770,7 +770,7 @@ class sep_drbg_axil_adapter_port_arbitration_test(sep_base_test):
                         lane_txt = f" RDATA=0x{rdata:016x}"
                     else:
                         self.logger.info(
-                            "OBS-PORT-DS-ERRDATA: %s: RDATA=0x%016x (downstream word "
+                            "INFO-PORT-DS-ERRDATA: %s: RDATA=0x%016x (downstream word "
                             "0x%08x in lane %d would read 0x%016x)",
                             what,
                             rdata,
@@ -816,7 +816,7 @@ class sep_drbg_axil_adapter_port_arbitration_test(sep_base_test):
             self._ds_idle(d)
             b = obs["b"][0]["payload"][0] if obs["b"] else None
             self.logger.info(
-                "OBS-PORT-DS-SPLIT: write addr=0x%08x with %s READY low: forwarded-request "
+                "INFO-PORT-DS-SPLIT: write addr=0x%08x with %s READY low: forwarded-request "
                 "READY masks %s, AW handshakes %d, W handshakes %d, retired=%s, BRESP=%s",
                 a,
                 "AW" if stall == 0b001 else "W",
@@ -873,7 +873,7 @@ class sep_drbg_axil_adapter_port_arbitration_test(sep_base_test):
             len(reqs),
         )
         self.logger.info(
-            "OBS-PORT-DS-PROT: %s: issued AxPROT=0b%s, forwarded AxPROT=0b%s",
+            "INFO-PORT-DS-PROT: %s: issued AxPROT=0b%s, forwarded AxPROT=0b%s",
             what,
             format(prot, "03b"),
             format(fwd_prot, "03b"),

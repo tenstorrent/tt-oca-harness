@@ -211,7 +211,10 @@ asserts the cool reset. Cleared only by the cold reset; survives the cool reset.
 | 31:6 | `Reserved` | - | - a| Reserved
 | 5:4 | `cool_reset_cause` | R | 0x0 a| Cause of the most recent cool reset: 0 none, 1 pin, 2 seq_ack, 3 seq_timeout.
 Held through the cool reset and overwritten by the next one; cleared only by
-the cold reset.
+the cold reset. A pin fall while this chiplet's sequence cool reset is asserted
+is not recorded, so the record keeps seq_ack or seq_timeout. A cool reset pin
+still low when the cold reset releases is not recorded as pin, so the record
+stays none.
 | 3:1 | `Reserved` | - | - a| Reserved
 | 0 | `isolate_req_pin` | R | 0x1 a| Isolate request pin, synchronized to the SMC clock.
 |===

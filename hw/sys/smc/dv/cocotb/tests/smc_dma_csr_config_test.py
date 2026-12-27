@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""DMA shared configuration registers: storage, fields, retention after copies, aliases."""
+"""DMA shared configuration registers: storage, fields, retention, aliases, compute settings."""
 
 from __future__ import annotations
 
@@ -11,9 +11,15 @@ from smc_base_test import smc_base_test
 
 @pyuvm.test()
 class smc_dma_csr_config_test(smc_base_test):
-    """Read back the twelve descriptor registers and CONFIG through every access shape."""
+    """Read back the descriptor registers and CONFIG, and check the stored-only registers.
+
+    The compute, MX and scale registers must not change a copy, and a launch that enables a
+    compute operation must be refused.
+    """
 
     required_evidence = (
+        "CHK-DMA-CSR-COMPUTE-REFUSED",
+        "CHK-DMA-CSR-COMPUTE-STORED",
         "CHK-DMA-CSR-CONFIG-FIELDS",
         "CHK-DMA-CSR-GLOBAL-ALIAS",
         "CHK-DMA-CSR-HI-FULL32",
@@ -21,7 +27,7 @@ class smc_dma_csr_config_test(smc_base_test):
         "CHK-DMA-CSR-RETAIN-AFTER-COPY",
         "CHK-NONVAC",
     )
-    min_evidence = 6
+    min_evidence = 8
 
     auto_protocol_vip = False
 

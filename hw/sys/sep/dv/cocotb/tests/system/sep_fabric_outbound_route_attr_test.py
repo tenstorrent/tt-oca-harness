@@ -87,7 +87,7 @@ Checkers:
                     moved-SMU legs take the same compare, logged under
                     CHK-OUT-SMU-MOVED and CHK-OUT-SMU-FIRST. The predicted
                     address of an AP or STEE capture replaces the address with
-                    the programmed region offset (``fabric.adoc:188-189``): the
+                    the programmed region offset (``fabric.adoc:189-190``): the
                     offset bits above the 512 KiB region granule and the
                     issued address below it
                     (``hw/ip/output_remap/regs/output_remap.rdl:22-25``). An AP
@@ -99,7 +99,7 @@ Checkers:
                     so a PR-OUT beat outside every graded access fails.
   CHK-OUT-SRC-ID    AxUSER[3:0] of every SMU-path capture equals SEP's ID,
                     0xF, and AxUSER[11:4] is 0 (reserved, "the harness drives
-                    them as 0", ``smu-composition.adoc:212-213``, under the
+                    them as 0", ``smu-composition.adoc:237-238``, under the
                     table that gives 0xF), while the LSU issues non-zero
                     AxUSER[11:4]; the line gives the values seen and the beat
                     count. The issued AxUSER of the grade is the value
@@ -123,7 +123,7 @@ Checkers:
                     with no PR-OUT capture while an enabled pair covers them.
                     Each such address is at or above 0x4000_0000 and outside
                     every window, so it returns to the peripheral crossbar,
-                    which answers DECERR (fabric.adoc:150-152, :191-192).
+                    which answers DECERR (fabric.adoc:150-152, :192-193).
   CHK-OUT-SMU-FIRST with the SMU window over AP region 0 (valid, offset not
                     the identity), LSU reads and writes of an AP region 0 word
                     leave once on PR-OUT untranslated, with SEP's ID and NS 1.
@@ -183,7 +183,7 @@ OKAY, each with a seeded response user and its complement and seeded read data.
                     changes either code on the outbound path). CTRL-OUT-RESP-REACH: each access leaves on
                     PR-OUT once.
   CHK-OUT-RESP-DATA each OKAY read returns the responder's read data.
-  OBS-OUT-RESP-USER the BUSER or RUSER the initiator sees against the one the
+  INFO-OUT-RESP-USER the BUSER or RUSER the initiator sees against the one the
                     responder gave: no document states the response user of
                     the outbound path.
 
@@ -557,7 +557,7 @@ class _SmuAperture(SepAxiRegDriver):
         ``SMU_GLOBAL_BASE_ADDR.addr`` and ``SMU_REGION_SIZE.size`` are sw=rw
         (``sep_cpu_ctrl.rdl``), so each field reads back the value written under
         its mask. The route demux sends the SMU window out of SEP before the
-        peripheral crossbar (``hw/sys/sep/doc/fabric.adoc:183-186``), so no step
+        peripheral crossbar (``hw/sys/sep/doc/fabric.adoc:184-187``), so no step
         may let the window cover this register page: the size is 0 while the base
         moves, and the base sits at ``SMU_WALK_PARK`` while the size holds all ones.
         The walk ends with both registers 0; the caller restores the reset pair.
@@ -990,7 +990,7 @@ class sep_fabric_outbound_route_attr_test(sep_base_test):
                 "CHK-OUT-RESP-CODE OK: %s initiator_resp=%s%s", tag, _rname(seq.resp_code), data_txt
             )
             self.logger.info(
-                "OBS-OUT-RESP-USER: %s responder_user=0x%03x initiator_%suser=%s",
+                "INFO-OUT-RESP-USER: %s responder_user=0x%03x initiator_%suser=%s",
                 tag,
                 u,
                 d.lower() if write else "r",

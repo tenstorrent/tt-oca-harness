@@ -11,7 +11,7 @@ from smc_base_test import smc_base_test
 
 @pyuvm.test()
 class smc_infilt_rule_matrix_rand_test(smc_base_test):
-    """Four drawn inbound rule tables, their SYS_IN probes graded against the table's golden."""
+    """Drawn and walked inbound rule tables, their SYS_IN probes graded against the golden."""
 
     required_evidence = (
         "CHK-IFM-LOWEST-WINS",

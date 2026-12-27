@@ -35,7 +35,7 @@ outstanding to it, so A and B are registers in different 8-byte words there.
 A block that is one 8-byte word (each AP and STEE output-remap region) runs on
 ``m_axi`` instead, through an inbound filter window, with A, B and the read on
 the same word. That read can return the value before or after the write in
-flight, so it is logged as OBS-CSR-CONC-RD and not graded.
+flight, so it is logged as INFO-CSR-CONC-RD and not graded.
 
 CTRL-CSR-CONC-OVERLAP is a reach control at the master port. For each pair the
 AR handshake comes before the B handshake and the AW handshake comes before
@@ -408,7 +408,7 @@ class SepCsrConcRw:
         if rd_exp is None:
             self.obs_reads += 1
             self.test.logger.info(
-                "OBS-CSR-CONC-RD %s: read of %s returned 0x%08x with a write of 0x%08x in flight",
+                "INFO-CSR-CONC-RD %s: read of %s returned 0x%08x with a write of 0x%08x in flight",
                 tag,
                 rd.name,
                 rdata,

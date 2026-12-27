@@ -27,7 +27,7 @@ typedef struct __attribute__ ((__packed__)) {
 
 // reg - km_mailbox_km::write_data_reg
 // Write data to outbound FIFO (KM→SEP messages)
-// 32-bit data word to write to outbound FIFO
+// 32-bit data word to write to outbound FIFO. A write pushes the word only with all four byte strobes set; a write with no strobe set pushes nothing and returns OKAY, and a write with some strobes set pushes nothing and returns SLVERR.
 #define KM_MAILBOX_KM__WRITE_DATA_REG__DATA_bm 0xffffffff
 #define KM_MAILBOX_KM__WRITE_DATA_REG__DATA_bp 0
 #define KM_MAILBOX_KM__WRITE_DATA_REG__DATA_bw 32
@@ -287,7 +287,7 @@ typedef struct __attribute__ ((__packed__)) {
 #define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__PROGRAM_STATUS_bp 26
 #define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__PROGRAM_STATUS_bw 1
 #define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__PROGRAM_STATUS_reset 0x0
-// When set, enables the program request
+// When set, enables the program request. Ineffective while EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error is set: every request then completes at once with done 1 and status 1 until the error is cleared.
 #define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__PROGRAM_ENABLE_bm 0x8000000
 #define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__PROGRAM_ENABLE_bp 27
 #define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_CTRL__PROGRAM_ENABLE_bw 1
@@ -310,19 +310,19 @@ typedef struct __attribute__ ((__packed__)) {
 #define EFUSE_INTERFACE_CTRL__EFUSE_READ_CTRL__READ_DONE_bp 25
 #define EFUSE_INTERFACE_CTRL__EFUSE_READ_CTRL__READ_DONE_bw 1
 #define EFUSE_INTERFACE_CTRL__EFUSE_READ_CTRL__READ_DONE_reset 0x0
-// 0: No Error.  1: Error. Set when read_go is asserted while read is not enabled, the address is out of bounds, or the read request times out.
+// 0: No Error.  1: Error. Set when efuse_read_go is refused (read_enable clear or masked by efuse_req_error, address out of bounds, word locked or blocked), or the read ends on a guard or bank error response, or times out.
 #define EFUSE_INTERFACE_CTRL__EFUSE_READ_CTRL__READ_STATUS_bm 0x4000000
 #define EFUSE_INTERFACE_CTRL__EFUSE_READ_CTRL__READ_STATUS_bp 26
 #define EFUSE_INTERFACE_CTRL__EFUSE_READ_CTRL__READ_STATUS_bw 1
 #define EFUSE_INTERFACE_CTRL__EFUSE_READ_CTRL__READ_STATUS_reset 0x0
-// When set, enables the read request
+// When set, enables the read request. Ineffective while EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error is set: every request then completes at once with done 1 and status 1 until the error is cleared.
 #define EFUSE_INTERFACE_CTRL__EFUSE_READ_CTRL__READ_ENABLE_bm 0x10000000
 #define EFUSE_INTERFACE_CTRL__EFUSE_READ_CTRL__READ_ENABLE_bp 28
 #define EFUSE_INTERFACE_CTRL__EFUSE_READ_CTRL__READ_ENABLE_bw 1
 #define EFUSE_INTERFACE_CTRL__EFUSE_READ_CTRL__READ_ENABLE_reset 0x0
 
 // reg - efuse_interface_ctrl::EFUSE_PROGRAM_INTERFACE_READ_DATA
-// Data the adopter SHIM returned with the last successful program, for example a read-back word. Held until the next successful program and not valid after an error. Hardware debug only.
+// Data the adopter SHIM returned with the last successful program, for example a read-back word. Held until the next successful program and not valid after an error. An illegal-state recovery loads 0xBADCAB1E. Hardware debug only.
 // Program response data from the adopter SHIM; its meaning is adopter-defined.
 #define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_INTERFACE_READ_DATA__DOUT_bm 0xffffffff
 #define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_INTERFACE_READ_DATA__DOUT_bp 0
@@ -330,7 +330,7 @@ typedef struct __attribute__ ((__packed__)) {
 #define EFUSE_INTERFACE_CTRL__EFUSE_PROGRAM_INTERFACE_READ_DATA__DOUT_reset 0x0
 
 // reg - efuse_interface_ctrl::EFUSE_READ_INTERFACE_READ_DATA
-// Read data returned through the eFuse read interface.
+// Word returned by the last read. Loaded with the response data when a read succeeds and with 0 when a read is refused for an out-of-bounds address or a locked or blocked target, ends on a guard or bank error, or times out; a read refused because read_enable is clear leaves it unchanged. An illegal-state recovery loads 0xBADCAB1E. Valid only when read_status is 0.
 // Read Data from eFuse through READ interface.
 #define EFUSE_INTERFACE_CTRL__EFUSE_READ_INTERFACE_READ_DATA__DOUT_bm 0xffffffff
 #define EFUSE_INTERFACE_CTRL__EFUSE_READ_INTERFACE_READ_DATA__DOUT_bp 0

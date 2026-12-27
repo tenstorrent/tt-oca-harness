@@ -31,13 +31,18 @@ host watches it on every clock on the bench tap ``sep_ras_probe_o``
   run, which holds ``_RAS_HOLD_CYCLES`` clocks after the inject is released,
   and 1 at the end.
 
+Control: two clocks after the inject is driven, CTRL-RAS-TOKEN_MATCH_FAULT-INJECT
+reads the SEC_DIS comparator rails and fails the leaf unless they hold the
+collapse pattern (copy 0 p=0 n=0), so the fault comes from the selected
+comparator.
+
 Control: two clocks after the release, CTRL-RAS-TOKEN_MATCH_FAULT-RELEASE reads
 the SEC_DIS comparator rails and fails the leaf unless they hold a valid match
 (p=111 n=000) or a valid mismatch (p=000 n=111): "When comparison is valid,
 each pair must contain opposite values and all three instances must agree"
-(``hw/sys/sep/doc/token_processing.adoc:132-133``). The comparison is valid at
+(``hw/sys/sep/doc/token_processing.adoc:133-134``). The comparison is valid at
 the read, so the idle code fails: the claimed fault needs a valid comparison
-(``token_processing.adoc:132-134``), the SEC_DIS digest valid bit holds until a
+(``token_processing.adoc:133-135``), the SEC_DIS digest valid bit holds until a
 new start (``token_processing.adoc:52,57-58``), and the last token present
 comes before the firmware prints ``CHK-PIC-CLAIM PASS``. The line also logs
 ``token_cmp_fault_inject_i``.
@@ -88,6 +93,9 @@ _RAS_FIELD = "token_match_fault"
 _RAS = "RAS-TOKEN_MATCH_FAULT"
 _RAS_HALVES = ("IDLE", "RISE", "SHAPE")
 _CLAIM_LINE = "CHK-PIC-CLAIM PASS"
+# (p, n) of SEC_DIS comparator copies 2..0 under the collapse inject
+# (docs/SEP_TB_ARCH.adoc, Token-comparator fault inject).
+_COLLAPSE_RAILS = (0b110, 0b000)
 
 
 @pyuvm.test()
@@ -180,6 +188,33 @@ class sep_efuse_token_match_fault_pic_test(sep_base_test):
             chk=f"CHK-{_RAS}-SHAPE",
         )
 
+    def _sec_rails(self) -> tuple[int, int]:
+        """The (p, n) rails of the three SEC_DIS comparator copies, copy 0 in bit 0."""
+        lsb = 3 * TOKEN_CMP_SEL_SEC
+        mask = 0b111 << lsb
+        return (
+            self.rd_known(cocotb.top.token_cmp_match_p_o, mask=mask) >> lsb,
+            self.rd_known(cocotb.top.token_cmp_match_n_o, mask=mask) >> lsb,
+        )
+
+    def _ras_inject_ctrl(self) -> None:
+        """Read the SEC_DIS comparator rails under the inject; anything but the collapse fails."""
+        rails = self._sec_rails()
+        ok = rails == _COLLAPSE_RAILS
+        head = (
+            "CTRL-RAS-TOKEN_MATCH_FAULT-INJECT seen"
+            if ok
+            else "CTRL-MISSING RAS-TOKEN_MATCH_FAULT-INJECT"
+        )
+        line = (
+            f"{head}: seed={self.random_seed()} sec_match_p={rails[0]:03b} "
+            f"sec_match_n={rails[1]:03b} exp={_COLLAPSE_RAILS[0]:03b}/{_COLLAPSE_RAILS[1]:03b}"
+        )
+        if not ok:
+            self.logger.error(line)
+            raise AssertionError(line)
+        self.logger.info(line)
+
     def _ras_release_ctrl(self) -> None:
         """Read the SEC_DIS comparator rails after the release; anything but a valid result fails.
 
@@ -187,10 +222,8 @@ class sep_efuse_token_match_fault_pic_test(sep_base_test):
         p=000 n=111 (mismatch) once the collapse force is gone; the inject
         input is logged with them.
         """
-        dut = cocotb.top
-        inj = self.rd_known(dut.token_cmp_fault_inject_i)
-        sec_p = self.rd_known(dut.token_cmp_match_p_o, mask=0x1C0) >> 6
-        sec_n = self.rd_known(dut.token_cmp_match_n_o, mask=0x1C0) >> 6
+        inj = self.rd_known(cocotb.top.token_cmp_fault_inject_i)
+        sec_p, sec_n = self._sec_rails()
         ok = sec_p in (0b000, 0b111) and sec_n == (~sec_p & 0b111)
         head = (
             "CTRL-RAS-TOKEN_MATCH_FAULT-RELEASE seen"
@@ -216,6 +249,9 @@ class sep_efuse_token_match_fault_pic_test(sep_base_test):
                 cocotb.top.token_cmp_fault_sel_i.value = TOKEN_CMP_SEL_SEC
                 cocotb.top.token_cmp_fault_inject_i.value = TOKEN_CMP_INJECT_COLLAPSE
                 self.logger.info("token-fault PIC: SEC_DISABLE collapse inject on")
+                # Two clocks cover the falling edge that applies the comparator force.
+                await ClockCycles(cocotb.top.clk_i, 2)
+                self._ras_inject_ctrl()
                 return
         raise AssertionError("firmware never published READY for the PIC inject")
 

@@ -30,7 +30,7 @@ On top of the alive checks, the CHK1..CHK5 golden-vs-probe scoreboard
 SR -> BIW+SHA whitener -> 384b seed -> CTR_DRBG genbits -> EDN/KM beats. The SHA
 whitener, seed, genbits and endpoint beats are graded against a golden. The
 decorrelator-to-BIW lane mix has no golden: CHK2 starts from the DUT BIW words, and
-the lane map is logged only (OBS-ESRC-BIW-LANE-MAP). Each stage golden starts from
+the lane map is logged only (INFO-ESRC-BIW-LANE-MAP). Each stage golden starts from
 the DUT output of the stage before, observed on its probe: CHK3
 packs 12 DUT conditioned words (the conditioner output tap) into the seed, CHK4
 runs CTR_DRBG from the DUT seed at the CSRNG seed handshake, and CHK5 compares
@@ -49,7 +49,7 @@ of 16 consecutive words the whitener took from them and grades the digest words
 against the FIFO_RDATA words. INFO-CHK2-PAST-BIW counts the FIFO words after the
 last BIW-observed block, which CHK2_sha and CHK2_compress grade. The model's BIW
 lane-to-input map, which architecture.adoc:116 does not state, is logged as
-OBS-ESRC-BIW-LANE-MAP (open specification question); no graded check uses it.
+INFO-ESRC-BIW-LANE-MAP; no graded check uses it.
 CHK5_pool
 scores mux endpoint [2] (AXIS2 == pool native EDN beats). This smoke does not
 drain the entropy-pool aperture (0x1095_0000); sep_entropy_pool_aperture_test
@@ -473,7 +473,7 @@ class sep_esrc_e2e_smoke_test(sep_base_test):
         # does not drain the entropy-pool aperture (0x1095_0000).
         await self.bring_up_entropy(cfg, strict=True, score_sinks={"pool": "golden"})
         self.logger.info(
-            "OBS-ESRC-BIW-LANE-MAP lane_triples=%s out_shifts=%s: a BIW lane-to-input map "
+            "INFO-ESRC-BIW-LANE-MAP lane_triples=%s out_shifts=%s: a BIW lane-to-input map "
             "that no graded check uses; architecture.adoc:116 does not state it",
             list(BIW_TRIPLES),
             list(BIW_OUT_SHIFTS),

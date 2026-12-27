@@ -13,11 +13,11 @@ cold reset's own sense completion:
   one of ``FUSE_GATE_HOLD_CYCLES`` edges after that rise, so the 0 is the gate
   and not the sense still running.
 * Once the stall clears, the release is bounded by the gate path
-  (``prim_sync3`` + sticky flop + 16-stage ``prim_pipe_stages``, about 20 SMC
-  clocks), not by the sense latency, and must then stay released. The gate is
-  armed immediately before the clear stimulus (sense done, gate shut), so a
-  clear that itself spans many cycles, such as a TRST pulse, still brackets the
-  0 -> 1 it causes.
+  (``prim_sync3`` + two-sample release + sticky flop + 4-stage fuse-reset
+  synchronizer + 16-stage ``prim_pipe_stages``, 25 SMC clocks), not by the sense
+  latency, and must then stay released. The gate is armed immediately before the
+  clear stimulus (sense done, gate shut), so a clear that itself spans many
+  cycles, such as a TRST pulse, still brackets the 0 -> 1 it causes.
 
 Every cycle count is in ``clk_smu_i`` cycles; the wrapper clocks the SMC from it.
 
@@ -39,9 +39,9 @@ from cocotb.utils import get_sim_time
 # the top of that range.
 FUSE_SENSE_BOUND_CYCLES = 5000
 # Expiry for a release that is expected to happen. The gate path once the stall
-# input clears is prim_sync3 (3) + sticky flop (1) + 16-stage pipe = 20 clk_smc,
-# with the DTP export or pad path in front of it; runs on this bench measure
-# 2-21 clk_smu.
+# input clears is prim_sync3 (3) + two-sample release (1) + sticky flop (1) +
+# fuse-reset synchronizer (4) + 16-stage pipe = 25 clk_smc, with the DTP export or
+# pad path in front of it; CHK-STALL-TRST measures 25 clk_smu from the clear edge.
 FUSE_GATE_RELEASE_BOUND_CYCLES = 256
 # A level that must not move is watched for this long. The window is meaningful
 # only while it exceeds the real release latency -- otherwise "still 0 after N
@@ -484,6 +484,34 @@ class RomFetchSampler:
             FUSE_GATE_HOLD_CYCLES,
         )
         return cycles
+
+    def check_held_through_clear(self, name: str) -> int:
+        """CHK-STALL-TAP-RESET: the gate never opened, before or after the stall-clear edge.
+
+        The clear edge is the one ``check_clear_to_release`` uses. The gate must have read 0 on
+        every sampled edge from the start of the leg until this call, and at least
+        ``FUSE_GATE_HOLD_CYCLES`` of those edges must lie after the clear edge, a bench-chosen
+        window. Returns the edges sampled after the clear edge.
+        """
+        leg = self.legs[name]
+        if leg.error is not None:
+            raise AssertionError(f"CHK-STALL-TAP-RESET: leg={name} {leg.error}")
+        if leg.clear_at is None:
+            raise AssertionError(
+                f"CHK-STALL-TAP-RESET: leg={name} clear edge not seen last_state={leg.last_state}"
+            )
+        if leg.release_at is not None:
+            raise AssertionError(
+                f"CHK-STALL-TAP-RESET: leg={name} gate opened {leg.release_at - leg.clear_at} "
+                f"clk_smu after the clear edge last_state={leg.last_state}"
+            )
+        held = self.cycle - leg.clear_at
+        if held < FUSE_GATE_HOLD_CYCLES:
+            raise AssertionError(
+                f"CHK-STALL-TAP-RESET: leg={name} only {held} clk_smu sampled after the clear "
+                f"edge, hold needs {FUSE_GATE_HOLD_CYCLES}"
+            )
+        return held
 
     def check_held(self, log, name: str) -> None:
         """OBS-NO-FETCH-WHILE-HELD: log the held window; nothing here is graded.

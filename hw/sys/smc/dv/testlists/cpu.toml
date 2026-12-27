@@ -529,10 +529,10 @@ tags = ["cpu", "mem"]
 run_modes = ["smoke"]
 
 [[tests]]
-# The four cores run ecc_load_loop: each stores to and loads a scratchpad word
-# of its own in a loop, so it keeps an I-cache and a dirty D-cache line in use,
-# and publishes its bus error unit in CPU_CTRL scratch registers. Stored cache
-# bits are then flipped.
+# The four cores run ecc_load_loop: each stores to one scratchpad word and loads
+# the next in a cache line of its own, so it keeps an I-cache and a dirty D-cache
+# line in use, and publishes its bus error unit in CPU_CTRL scratch registers.
+# Stored cache bits are then flipped.
 name = "smc_ecc_icache_parity_beu_test"
 module = "smc_ecc_icache_parity_beu_test"
 seed = 1

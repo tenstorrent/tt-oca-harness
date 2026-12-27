@@ -4,7 +4,7 @@
 
 DEFENDS: with inject armed, a real scratch bank0 read advances
 tb_cpu_ecc_inject_fire_count via DUT cpu_scratch0_inject_fire; clearing inject
-holds that counter while further scratch reads are still arriving. The claim is
+holds that counter while further bank 0 reads are still arriving. The claim is
 the contrast between those two halves -- the hold alone is true for every DUT
 state, because both inject pins are TB inputs and both are 0.
 DOES NOT DEFEND: Rocket ECC syndrome CSR / precise RAS recovery FW policy, nor
@@ -30,6 +30,7 @@ from .smc_cpu_vip_utils import (
     _release_held_cpu_boot,
 )
 from .smc_csr_seq_utils import SmcCsrSeq
+from .smc_scratch_residency_utils import snapshot_scratch_bank_reads
 
 VERSION_LO = smc_addr("SMC_TOP_SMC_MISC_WRAP_CHIP_CONFIG_VERSION_LO_BASE_ADDR")
 # Scratch bank 0 as SEP_IN reaches it: the SPM window starts at the scratch reset vector.
@@ -41,6 +42,11 @@ _SCRATCH_BOUND_CYCLES = 50_000
 PINS = ("sbe", "dbe")
 CLEAR_COUNT_MAX = 3
 JOIN_READS = 4
+
+
+def _bank0_reads() -> int:
+    """Reads of scratch bank 0, the only bank whose reads the inject hook counts."""
+    return snapshot_scratch_bank_reads()[0]
 
 
 class smc_ecc_fault_inject_test_seq(SmcCsrSeq):
@@ -76,17 +82,17 @@ class smc_ecc_fault_inject_test_seq(SmcCsrSeq):
             f"{_FIRE_BOUND_CYCLES} cycles (no DUT scratch0 inject fire)"
         )
 
-    async def _wait_scratch_reads_gt(self, baseline: int, *, label: str) -> int:
+    async def _wait_bank0_reads_gt(self, baseline: int, *, label: str) -> int:
         dut = cocotb.top
         clk = dut.clk_smc_i
         for i in range(_SCRATCH_BOUND_CYCLES):
             await RisingEdge(clk)
-            if not dut.tb_cpu_scratch_read_count.value.is_resolvable:
+            if not dut.tb_cpu_scratch_bank_read_count.value.is_resolvable:
                 continue
-            cur = int(dut.tb_cpu_scratch_read_count.value)
+            cur = _bank0_reads()
             if cur > baseline:
                 cocotb.log.info(
-                    "%s scratch_read_count %d -> %d after %d cycles",
+                    "%s bank0_read_count %d -> %d after %d cycles",
                     label,
                     baseline,
                     cur,
@@ -94,7 +100,7 @@ class smc_ecc_fault_inject_test_seq(SmcCsrSeq):
                 )
                 return cur
         raise AssertionError(
-            f"TIMEOUT {label}: scratch_read_count stuck at {baseline} for "
+            f"TIMEOUT {label}: bank0_read_count stuck at {baseline} for "
             f"{_SCRATCH_BOUND_CYCLES} cycles"
         )
 
@@ -109,9 +115,9 @@ class smc_ecc_fault_inject_test_seq(SmcCsrSeq):
             cur = int(dut.tb_cpu_ecc_inject_fire_count.value)
             if cur >= baseline + count:
                 self._pin(pin).value = 0
-                scratch = int(dut.tb_cpu_scratch_read_count.value)
+                scratch = _bank0_reads()
                 cocotb.log.info(
-                    "%s fire %d -> %d at cycle %d (scratch_reads=%d); inject cleared at the "
+                    "%s fire %d -> %d at cycle %d (bank0_reads=%d); inject cleared at the "
                     "drawn count %d for recovery",
                     pin.upper(),
                     baseline,
@@ -171,8 +177,8 @@ class smc_ecc_fault_inject_test_seq(SmcCsrSeq):
 
         # First pin + recovery in one boot window: clear inject once the drawn
         # number of fires is reached while the I$ fill is still in flight, then
-        # require more scratch reads with fire_count held (recovery).
-        scratch_base = int(dut.tb_cpu_scratch_read_count.value)
+        # require more bank 0 reads with fire_count held (recovery).
+        scratch_base = _bank0_reads()
         if not arm_after_read:
             self._pin(first).value = 1
             await RisingEdge(clk)
@@ -182,7 +188,7 @@ class smc_ecc_fault_inject_test_seq(SmcCsrSeq):
         else:
             boot_task = cocotb.start_soon(self._pulse_scratch_boot())
         if arm_after_read:
-            await self._wait_scratch_reads_gt(scratch_base, label="ARM_POINT")
+            await self._wait_bank0_reads_gt(scratch_base, label="ARM_POINT")
             self._pin(first).value = 1
             await RisingEdge(clk)
 
@@ -199,9 +205,9 @@ class smc_ecc_fault_inject_test_seq(SmcCsrSeq):
         # Drain one flop of DUT fire pipeline that armed while the pin was still 1.
         await ClockCycles(clk, 4)
         mid = int(dut.tb_cpu_ecc_inject_fire_count.value)
-        scratch_hold = int(dut.tb_cpu_scratch_read_count.value)
+        scratch_hold = _bank0_reads()
 
-        # Recovery: further scratch traffic with inject clear must not score.
+        # Recovery: further bank 0 traffic with inject clear must not score.
         #
         # `fire_count` is incremented by
         # models/smc_cpu_mem_dv.sv:scratch0_inject_fire_q, whose enable term is
@@ -212,26 +218,26 @@ class smc_ecc_fault_inject_test_seq(SmcCsrSeq):
         #   armed   (inject=1) -> the counter advanced; _clear_sbe_on_first_fire
         #                         returns only once fire_count > baseline and
         #                         raises on expiry.
-        #   cleared (inject=0) -> the counter holds while further scratch reads
-        #                         arrive; _wait_scratch_reads_gt raises if they
+        #   cleared (inject=0) -> the counter holds while further bank 0 reads
+        #                         arrive; _wait_bank0_reads_gt raises if they
         #                         stop.
         # Both counts are carried in the token below.
         #
         # Scope: this proves the injection hook is gated by its enable pins and
-        # that scratch traffic survives the clear. It does not prove Rocket
+        # that bank 0 traffic survives the clear. It does not prove Rocket
         # SECDED behaviour -- no corrupted data is forced onto any macro
         # response in this bench (CHK-ECC-INJECT-NO-DUT-SECDED says the same).
         #
         # The wait runs before any drawn SEP_IN read is issued and no other master is
         # active, so the reads it counts past `scratch_hold` are the core's fetches.
-        await self._wait_scratch_reads_gt(scratch_hold, label="RECOVERY")
+        await self._wait_bank0_reads_gt(scratch_hold, label="RECOVERY")
         await ClockCycles(clk, 8)
         mid_after = int(dut.tb_cpu_ecc_inject_fire_count.value)
-        scratch_after = int(dut.tb_cpu_scratch_read_count.value)
+        scratch_after = _bank0_reads()
         assert mid_after == mid, (
             f"inject-clear recovery failed during I$ fill: fire_count {mid} -> "
             f"{mid_after} with both inject pins 0 (armed half advanced "
-            f"{base} -> {sbe}; scratch_reads {scratch_hold} -> {scratch_after})"
+            f"{base} -> {sbe}; bank0_reads {scratch_hold} -> {scratch_after})"
         )
 
         # Drawn: SEP_IN reads of bank 0 through the SPM window join the hold half once the
@@ -240,10 +246,10 @@ class smc_ecc_fault_inject_test_seq(SmcCsrSeq):
         join_text = join_range = "no SEP_IN reads joined"
         if join:
             await boot_task
-            reads_before = int(dut.tb_cpu_scratch_read_count.value)
+            reads_before = _bank0_reads()
             for i in range(JOIN_READS):
                 await self.csr_read(f"SPM_BANK0_JOIN_{i}", SPM_BASE + 8 * i, length=8)
-            reads_after = int(dut.tb_cpu_scratch_read_count.value)
+            reads_after = _bank0_reads()
             # The fire count is printed, not compared: its enable term carries
             # `ecc_inject_sbe_i || ecc_inject_dbe_i` (models/smc_cpu_mem_dv.sv), both TB
             # inputs driven 0 here, so a compare against `mid` could not fail.
@@ -251,18 +257,18 @@ class smc_ecc_fault_inject_test_seq(SmcCsrSeq):
             join_text = (
                 f"{JOIN_READS} SEP_IN 8-byte reads of bank 0 joined the hold half after the "
                 f"core's fetches were counted ({scratch_hold} -> {scratch_after}); "
-                f"scratch_read_count {reads_before} -> {reads_after} across them (whether the "
+                f"bank0_read_count {reads_before} -> {reads_after} across them (whether the "
                 f"hook counts them: not specified, measured), fire_count read {mid_join} "
                 f"(printed, not compared: both inject pins 0, so the hook cannot fire)"
             )
             join_range = (
-                f"read {mid_join} across the {JOIN_READS} joined SEP_IN reads (printed), scratch "
+                f"read {mid_join} across the {JOIN_READS} joined SEP_IN reads (printed), bank 0 "
                 f"reads "
                 f"{reads_before}->{reads_after}"
             )
         cocotb.log.info(
             "CHK-ECC-INJECT-RECOVERY: armed %s fire_count %d -> %d, then with "
-            "inject cleared held at %d across scratch_reads %d -> %d "
+            "inject cleared held at %d across bank0_reads %d -> %d "
             "(hook gating, not DUT SECDED); %s; drawn=%s",
             first.upper(),
             base,
@@ -277,7 +283,7 @@ class smc_ecc_fault_inject_test_seq(SmcCsrSeq):
         # Arm the second pin while the first-boot I$ fill is in flight: once the
         # boot fetch has completed, a later pulse_core_reset produces no fresh
         # bank0 traffic.
-        scratch_dbe_base = int(dut.tb_cpu_scratch_read_count.value)
+        scratch_dbe_base = _bank0_reads()
         self._pin(second).value = 1
         await RisingEdge(clk)
         try:
@@ -287,7 +293,7 @@ class smc_ecc_fault_inject_test_seq(SmcCsrSeq):
             await boot_task
             await self._pulse_scratch_boot()
             dbe = await self._wait_fire_count_gt(mid, label=second.upper())
-        await self._wait_scratch_reads_gt(scratch_dbe_base, label=second.upper())
+        await self._wait_bank0_reads_gt(scratch_dbe_base, label=second.upper())
 
         self._pin(second).value = 0
         # The baseline for the recovery wait is taken AFTER `boot_task`
@@ -297,7 +303,7 @@ class smc_ecc_fault_inject_test_seq(SmcCsrSeq):
         # [NO-ALWAYS-PASS-CHECKER]).
         await boot_task
         # The CPU does not re-fetch from scratch bank0 once the boot fetch has
-        # completed, so the recovery property -- further scratch traffic with
+        # completed, so the recovery property -- further bank 0 traffic with
         # the inject cleared must not score -- is proven only by the `RECOVERY`
         # leg above ([NO-ALWAYS-PASS-CHECKER]).
 
@@ -316,7 +322,7 @@ class smc_ecc_fault_inject_test_seq(SmcCsrSeq):
         assert dbe > mid, f"{second.upper()} arm did not advance fire_count ({mid} -> {dbe})"
         cocotb.log.info(
             "CHK-ECC-INJECT: TB inject fire_count %s %d->%d (advanced while armed, cleared at "
-            "the drawn count %d), held at %d with inject clear across scratch reads %d->%d "
+            "the drawn count %d), held at %d with inject clear across bank 0 reads %d->%d "
             "(the core's fetches), %s, %s %d->%d (advanced again); drawn=%s",
             first.upper(),
             base,

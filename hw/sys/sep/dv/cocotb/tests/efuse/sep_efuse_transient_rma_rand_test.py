@@ -118,7 +118,7 @@ program, ``EFUSE_PROGRAM_CTRL`` as the refused program leaves it W clocks after
 the go: ``program_busy`` 0, ``program_done`` 1 and ``program_status`` 1
 (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:76``: a refused request issues no
 command and completes at once with ``program_done`` 1 and ``program_status`` 1;
-``:90``: it leaves ``program_done`` set). OBS-IF-RMA-REQ-ERR logs the response
+``:90``: it leaves ``program_done`` set). INFO-IF-RMA-REQ-ERR logs the response
 code (``go_resp``) and the interface status word with ``efuse_req_error``,
 ``efuse_program_addr_error`` and ``efuse_read_addr_error``, read before
 ``efuse_req_error_clear``.
@@ -741,7 +741,7 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
 
     def _grade_refused(self, bit: int, res: dict) -> None:
         """CHK-IF-RMA-REQ-ERR: a program the token gate refuses ends with busy 0, done 1
-        and status 1 (``efuse_interface_ctrl.rdl:76``, ``:90``). OBS-IF-RMA-REQ-ERR logs
+        and status 1 (``efuse_interface_ctrl.rdl:76``, ``:90``). INFO-IF-RMA-REQ-ERR logs
         the interface status word and the go response, which no text states."""
         st = res["status"]
         self._grade(
@@ -755,7 +755,7 @@ class sep_efuse_transient_rma_rand_test(sep_base_test):
             program_status=res["pstatus"],
             exp="busy0/done1/status1",
         )
-        self.chk.obs(
+        self.chk.info(
             "IF-RMA-REQ-ERR",
             plan_seed=self.plan_seed,
             bit=bit,

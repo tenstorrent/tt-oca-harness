@@ -11,15 +11,6 @@
 # the inherited smc.static_signals.tcl re-anchored via cdc_port_or_pin in
 # hw/sys/smu/cdc/smu.cdc_rdc.tcl.
 
-# Final before ext_boot_seq_done_i rises and held until the next cold reset, as the
-# integrator guide requires (smu-smc.adoc, Integration Requirements).
-create_static -name [get_ports {mem_repair_done_i}]
-create_static -name [get_ports {mem_repair_success_i}]
-create_static -name [get_ports {mem_repair_abort_i}]
-create_static -name [get_ports {mbist_done_i}]
-create_static -name [get_ports {mbist_pass_i}]
-create_static -name [get_ports {mbist_abort_i}]
-
 # Boot stall
 create_static -name [get_ports {pad2core_i[57]}]
 

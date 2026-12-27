@@ -794,9 +794,9 @@ target = "lsu_stub_all_live"
 args = ["+sep_shard=4"]
 
 [[tests]]
-# Shard 5 of 6 of sep_dma_irq_error_lock_rand_test: the size fault of the drawn err_w0_kind and a write
-# of 0 to STATUS in its error state, alone. The regression runs the shards; the shards together
-# grade every check of the whole leaf (env/sep_shard.py).
+# Shard 5 of 6 of sep_dma_irq_error_lock_rand_test: the size fault of the drawn err_w0_kind and, in
+# its error state, the STATUS writes that leave the ERROR bit at 0, alone. The regression runs the
+# shards; the shards together grade every check of the whole leaf (env/sep_shard.py).
 name = "sep_dma_irq_error_lock_rand_test_err_w0"
 module = "system.sep_dma_irq_error_lock_rand_test"
 seed = 1
@@ -851,6 +851,17 @@ module = "system.sep_dma_zero_fill_continuation_test"
 seed = 1
 timeout_sec = 900
 tags = ["dma", "zero", "system", "subsystem"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+skip_fuse_sense"]
+
+[[tests]]
+# Secure DMA later-chunk start with no bytes left for every opcode: copy at three widths, fixed and wrapping destination and hardware handshake, SHA-256/384/512 and zero fill. Directed.
+name = "sep_dma_no_bytes_left_start_test"
+module = "system.sep_dma_no_bytes_left_start_test"
+seed = 1
+timeout_sec = 900
+tags = ["dma", "system", "subsystem"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
 args = ["+skip_fuse_sense"]
@@ -978,8 +989,8 @@ name = "sep_scan_mode_state_hold_test"
 module = "system.sep_scan_mode_state_hold_test"
 seed = 1
 # No reseed: every run runs the strap-0, strap-1 and SEC_DIS legs; the seed selects
-# only the pulse width, its phase, the strap-leg order and the three strap-flip
-# cycles.
+# only the pulse width, its phase, the strap-leg order, the three strap-flip
+# cycles and the unpinned eFuse image words.
 timeout_sec = 900
 tags = ["reset", "dft", "scan", "efuse", "system", "subsystem", "scan_secure_tm", "harness_dv_holes", "sep_spec_log", "grades_spec_km_efuse_scan"]
 tools = ["vcs"]

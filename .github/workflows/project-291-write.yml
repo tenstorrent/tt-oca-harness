@@ -1,0 +1,114 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+# Project 291 write (OSPO-1431).
+# A standard workflow that the agentic curator (ocah-project-curator) calls after its AI
+# job and the threat check (gh-aw safe-outputs call-workflow). It adds missing issues and
+# pull requests of this repository to org Project 291 and fills board fields that are
+# EMPTY now. It never changes a value that is set, never creates a field or an option,
+# never removes an item and never touches an archived item. Limit: the GitHub API has no
+# conditional write, so a value that a person sets between the last read and the write of
+# a field is overwritten (see the header of .github/scripts/project_291_write.py).
+#
+# The input comes from an AI and is untrusted. It reaches a shell only through env:. The
+# first step checks it before the token exists: one JSON list, at most 150 entries, each
+# entry an issue or pull request number of this repository (never a node id), and field
+# names and values only from .github/issue-taxonomy.yml, but never the field "Target
+# release" and never "Curation state" = "Locked" (a person sets these). A bad input stops
+# the job there. Closed, merged and Locked items are skipped.
+# Form of one entry: {"number": 1234, "field": "Workstream", "value": "RTL"}. An entry
+# with only "number" asks only to add the item.
+#
+# The token comes from the OSPO Vault at run time. Only a job with the environment
+# board-write, in a run on main, can get it. OSPO sets which events get a token; this
+# file needs no change for that. Do not name this environment in another job. The token can change every project
+# of the organization, so the project is fixed in the script, not in an input: org
+# Project 291. Keep this job small: every action pinned by full sha (vault-secrets by its
+# release tag), no package install, no AI step, no step that runs other code while the
+# token exists. The log of this job shows totals only.
+# The logic and its tests: .github/scripts/project_291_write.py, project_291_board.py and
+# test_project_291_write.py. To ask for a change, open an OSPO ticket.
+
+name: Project 291 write
+
+on:
+  workflow_call:
+    inputs:
+      changes:
+        description: >-
+          The changes as a JSON list in text, for example
+          [{"number": 1234, "field": "Workstream", "value": "RTL"}].
+        type: string
+        required: false
+        default: ''
+      payload:
+        description: >-
+          The gh-aw call-workflow envelope (a JSON object). Used only when changes is empty,
+          and to check that both say the same.
+        type: string
+        required: false
+        default: ''
+
+permissions: {}  # the job lists what it needs
+
+jobs:
+  write:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: board-write
+    # This job and the sweep (project-291-sweep.yml) share this group, so two jobs that
+    # change Project 291 never run at the same time. The script reads a field and then
+    # sets it only when it is empty; one group keeps the sweep out of that gap. At most
+    # one run waits; a newer waiting run (a write or a sweep) replaces an older waiting
+    # one, and the older one does not write.
+    concurrency:
+      group: project-291-writers
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write  # OSPO Vault sign-in only
+
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+
+      # No token yet. Output count: the number of checked changes.
+      - name: Check the changes
+        id: check
+        env:
+          PROJECT_291_CHANGES: ${{ inputs.changes }}
+          PROJECT_291_PAYLOAD: ${{ inputs.payload }}
+        run: python3 .github/scripts/project_291_write.py --check
+
+      # Write token for the next step only: organization projects write, and issues and
+      # pull requests read on this repository. The script writes only Project 291.
+      - name: Get the board-write token
+        id: board_write_token
+        if: steps.check.outputs.count != '0'
+        timeout-minutes: 10
+        uses: tenstorrent/.github/actions/vault-secrets@vault-secrets-v1.2.0
+        with:
+          role: board-write
+          github-token: board-write
+
+      - name: Write Project 291
+        if: steps.check.outputs.count != '0'
+        env:
+          GH_TOKEN: ${{ steps.board_write_token.outputs.token }}
+          PROJECT_291_CHANGES: ${{ inputs.changes }}
+          PROJECT_291_PAYLOAD: ${{ inputs.payload }}
+        run: python3 .github/scripts/project_291_write.py --apply
+
+      # Right after the last step that uses the token. The action does not revoke it.
+      - name: Revoke the board-write token
+        if: always() && steps.board_write_token.outputs.token != ''
+        env:
+          GH_TOKEN: ${{ steps.board_write_token.outputs.token }}
+        run: |
+          curl -fsS --max-time 30 -X DELETE \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/installation/token \
+            || echo "::warning::Token revoke failed; the token expires on its own."

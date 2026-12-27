@@ -54,11 +54,16 @@ taken from the IP documents (`architecture.adoc`, `interface.adoc`,
   offset from -4 to +4 `clk_periph_i` cycles around the last beat of one more
   message. The drain is either every message after the oldest, or one fewer;
   both are consistent with the documents, and which one each offset
-  produced is logged.
-* **Transmitter flush.** The bench holds `afready_i` of receivers 1 and 2 high
-  and does not publish their `afvalid_o`, so the flush runs at that level: the
-  request self-clears and the three queued messages drain in order. The
-  handshake with `afready_i` low is not reachable on this bench.
+  produced is logged. Before the sweep the two orders are run apart, where the
+  documents decide the drain: a pop written after the ninth message is seen
+  queued leaves one message fewer, and a pop seen to land before the ninth is
+  sent loses nothing but the oldest. An ignored pop fails both.
+* **Transmitter flush.** `CTRL.TELEMETRY_TX_FLUSH` "requests a flush from the
+  upstream transmitter through `afvalid_o`" (`architecture.adoc`). The bench holds
+  `afready_i` of receivers 1 and 2 high, so the flush runs at that level:
+  `afvalid_o` is low before the write and rises after it, the request self-clears
+  and the three queued messages drain in order. The handshake with `afready_i` low
+  is not reachable on this bench.
 * **MISSING_LAST.** Beats without the last-packet marker are sent one at a
   time until `INTR_STATUS.MISSING_LAST` sets, with `INTR_ENABLE` off and then
   on; `peripheral_interrupts_o[8+r]` must follow the enable, and a written one
@@ -213,6 +218,32 @@ class _LineWatch:
     def stop(self) -> None:
         if not self._task.done():
             self._task.cancel()
+
+
+class _AfvalidWatch:
+    """Counts the clk_smc_i cycles with `afvalid_o` of receiver `rx` high; X/Z fails."""
+
+    def __init__(self, rx: int) -> None:
+        self.rx = rx
+        self.high = 0
+        self.samples = 0
+        self.unresolved = 0
+        self._task = cocotb.start_soon(self._run())
+
+    async def _run(self) -> None:
+        while True:
+            await RisingEdge(cocotb.top.clk_smc_i)
+            text = str(cocotb.top.tb_telemetry_afvalid.value[self.rx])
+            self.samples += 1
+            self.unresolved += text not in ("0", "1")
+            self.high += text == "1"
+
+    def stop(self) -> int:
+        self._task.cancel()
+        assert self.samples and not self.unresolved, (
+            f"receiver {self.rx}: afvalid_o was X/Z in {self.unresolved} of {self.samples} samples"
+        )
+        return self.high
 
 
 def _probe(index: int) -> int:
@@ -736,18 +767,7 @@ class smc_telemetry_buffer_overflow_test_seq(SmcCsrSeq):
                 f"(STATUS=0x{status:08x} PROBE_ID=0x{head:02x})"
             )
 
-        drained: list[int] = []
-        for index in range(QUEUE_DEPTH + 1):
-            status = await self._ext_status(f"{label}_DRAIN_{index}", rx)
-            if status & BUFFER_EMPTY_BM:
-                break
-            drained.append(await self._ext_probe(f"{label}_DRAIN_{index}", rx))
-            await self._ext_pop(f"{label}_DRAIN_{index}", rx)
-        else:
-            raise AssertionError(
-                f"receiver {rx} {label}: queue not empty after {QUEUE_DEPTH + 1} pops "
-                f"({[hex(i) for i in drained]})"
-            )
+        drained = await self._ext_drain(rx, label)
         if drained == WINDOW_NO_DROP:
             return "no-drop"
         if drained == WINDOW_ONE_DROP:
@@ -757,8 +777,73 @@ class smc_telemetry_buffer_overflow_test_seq(SmcCsrSeq):
             f"{[hex(i) for i in WINDOW_NO_DROP]} nor {[hex(i) for i in WINDOW_ONE_DROP]}"
         )
 
+    async def _ext_drain(self, rx: int, label: str) -> list[int]:
+        """Pop until empty; return the probe IDs in the order presented."""
+        drained: list[int] = []
+        for index in range(QUEUE_DEPTH + 1):
+            status = await self._ext_status(f"{label}_DRAIN_{index}", rx)
+            if status & BUFFER_EMPTY_BM:
+                return drained
+            drained.append(await self._ext_probe(f"{label}_DRAIN_{index}", rx))
+            await self._ext_pop(f"{label}_DRAIN_{index}", rx)
+        raise AssertionError(
+            f"receiver {rx} {label}: queue not empty after {QUEUE_DEPTH + 1} pops "
+            f"({[hex(i) for i in drained]})"
+        )
+
+    async def _ext_ordered_push_pop(self, rx: int) -> None:
+        """The push and the pop apart, each seen to land before the other starts."""
+        probe_addr = _ext_addr("TELEMETRY_PROBE_ID", rx)
+        second, third = WINDOW_FILL_IDS[1:3]
+
+        label = "PUSH_THEN_POP"
+        await self._ext_fill(rx, WINDOW_FILL_IDS, label)
+        await self._ext_send(rx, WINDOW_ID)
+        await self._ext_poll(
+            f"R{rx}_{label}_PUSHED",
+            probe_addr,
+            lambda v: v & PROBE_ID_BM == second,
+            "ordered_push_arrival",
+        )
+        await self._ext_pop(label, rx)
+        status = await self._ext_status(f"{label}_POPPED", rx)
+        head = await self._ext_probe(f"{label}_POPPED", rx)
+        assert (status, head) == (STATUS_NEITHER, third), (
+            f"receiver {rx} {label}: STATUS=0x{status:02x} PROBE_ID=0x{head:02x} after the pop, "
+            f"expected 0x{STATUS_NEITHER:02x} and 0x{third:02x}"
+        )
+        drained = await self._ext_drain(rx, label)
+        assert drained == WINDOW_ONE_DROP, (
+            f"receiver {rx} {label}: drained {[hex(i) for i in drained]}, expected "
+            f"{[hex(i) for i in WINDOW_ONE_DROP]}"
+        )
+
+        label = "POP_THEN_PUSH"
+        await self._ext_fill(rx, WINDOW_FILL_IDS, label)
+        await self._ext_pop(label, rx)
+        status = await self._ext_status(f"{label}_POPPED", rx)
+        head = await self._ext_probe(f"{label}_POPPED", rx)
+        assert (status, head) == (STATUS_NEITHER, second), (
+            f"receiver {rx} {label}: STATUS=0x{status:02x} PROBE_ID=0x{head:02x} after the pop, "
+            f"expected 0x{STATUS_NEITHER:02x} and 0x{second:02x}"
+        )
+        await self._ext_send(rx, WINDOW_ID)
+        await self._ext_poll(
+            f"R{rx}_{label}_PUSHED",
+            _ext_addr("STATUS", rx),
+            lambda v: v & BUFFER_FULL_BM,
+            "ordered_push_full",
+        )
+        drained = await self._ext_drain(rx, label)
+        assert drained == WINDOW_NO_DROP, (
+            f"receiver {rx} {label}: drained {[hex(i) for i in drained]}, expected "
+            f"{[hex(i) for i in WINDOW_NO_DROP]}"
+        )
+
     async def _ext_push_pop_window(self) -> None:
         outcomes: dict[int, list[str]] = {}
+        for rx in EXT_RECEIVERS:
+            await self._ext_ordered_push_pop(rx)
         for rx in EXT_RECEIVERS:
             outcomes[rx] = [await self._ext_window_trial(rx, d) for d in WINDOW_OFFSETS]
         for rx in EXT_RECEIVERS:
@@ -769,6 +854,9 @@ class smc_telemetry_buffer_overflow_test_seq(SmcCsrSeq):
             )
         self._chk(
             "CHK-TELEM12-PUSH-POP-WINDOW",
+            f"on receivers {list(EXT_RECEIVERS)}, a pop after the ninth message was queued "
+            f"drained {[hex(i) for i in WINDOW_ONE_DROP]} and a pop before it was sent "
+            f"{[hex(i) for i in WINDOW_NO_DROP]}; "
             f"for every offset d in {WINDOW_OFFSETS[0]}..{WINDOW_OFFSETS[-1]} clk_periph_i "
             f"cycles on receivers {list(EXT_RECEIVERS)}, the drain was exactly "
             f"{[hex(i) for i in WINDOW_NO_DROP]} (no-drop) or "
@@ -803,6 +891,7 @@ class smc_telemetry_buffer_overflow_test_seq(SmcCsrSeq):
 
     async def _ext_tx_flush_ready_high(self) -> None:
         """TELEMETRY_TX_FLUSH with afready_i at its bench level, which is high."""
+        pulse: dict[int, int] = {}
         for rx in EXT_RECEIVERS:
             ctrl = _ext_addr("CTRL", rx)
             await self.csr_write(f"R{rx}_TXF_RX_FLUSH", ctrl, RX_FLUSH_BM)
@@ -814,9 +903,22 @@ class smc_telemetry_buffer_overflow_test_seq(SmcCsrSeq):
             )
             await self._ext_queue_counted(rx, TX_FLUSH_IDS, "TXF")
             threshold = ((len(TX_FLUSH_IDS) - 1) << THRESHOLD_BP) & THRESHOLD_BM
+            watch = _AfvalidWatch(rx)
+            await ClockCycles(cocotb.top.clk_smc_i, LINE_BOUND)
+            idle = watch.stop()
+            assert idle == 0, (
+                f"receiver {rx}: afvalid_o high in {idle} of the {LINE_BOUND} clk_smc_i cycles "
+                f"before CTRL.TELEMETRY_TX_FLUSH was written"
+            )
+            watch = _AfvalidWatch(rx)
             await self.csr_write(f"R{rx}_TXF_FLUSH", ctrl, threshold | TX_FLUSH_BM)
             await self._ext_poll(
                 f"R{rx}_TXF_CTRL", ctrl, lambda v: not v & TX_FLUSH_BM, "tx_flush_self_clear"
+            )
+            pulse[rx] = watch.stop()
+            assert pulse[rx] > 0, (
+                f"receiver {rx}: afvalid_o never rose between the write of "
+                f"CTRL.TELEMETRY_TX_FLUSH and the read that found it clear"
             )
             status = await self._ext_status("TXF", rx)
             head = await self._ext_probe("TXF", rx)
@@ -838,7 +940,10 @@ class smc_telemetry_buffer_overflow_test_seq(SmcCsrSeq):
         self._chk(
             "CHK-TELEM12-TX-FLUSH",
             f"on receivers {list(EXT_RECEIVERS)} with afready_i at its bench level (high), the "
-            f"written CTRL.TELEMETRY_TX_FLUSH self-cleared within {POLL_BOUND} polls, STATUS read "
+            f"written CTRL.TELEMETRY_TX_FLUSH raised afvalid_o, low for the {LINE_BOUND} cycles "
+            f"before, for "
+            + " and ".join(f"{pulse[rx]} (r{rx})" for rx in EXT_RECEIVERS)
+            + f" clk_smc_i cycles, and self-cleared within {POLL_BOUND} polls; STATUS read "
             f"0x00 with PROBE_ID=0x{TX_FLUSH_IDS[0]:02x}, and the queued messages drained in "
             f"order {[hex(i) for i in TX_FLUSH_IDS]}; the afready_i-low handshake is "
             f"NOT-REACHABLE-AT-THIS-LEVEL on this bench",

@@ -10,9 +10,10 @@ of two reads higher, after clear two reads of 0), drives the
 action field with the cross-trigger stretch, clock halt and counter reset on
 target enabled, sweeps the actions again with the lowest clock-halt mask bit
 set, takes the CLA mux through fine-grain normal mode into identifier mode,
-moves the node chain away from pairs whose relation holds, then writes and
-reads back every field of the CLA mux select register and puts it in toggle
-mode. With the CLA back at its reset, the toggle-mode bus is then traced
+where the bus has to read 0, writes and reads back every field of the CLA mux
+select register, puts the mux in toggle mode, where each 32-bit half of the bus
+has to read 0 or all ones, and moves the node chain away from pairs whose
+relation holds. With the CLA back at its reset, the toggle-mode bus is then traced
 uncompressed into the trace sink until it wraps the 16 KiB of the eight trace
 RAMs, and every stored word is read back through Trdstramdata.
 """
@@ -52,12 +53,13 @@ from smc_base_test import smc_base_test
 #   the halt-mask sweep: DEBUG_CTRL write + readback, 64 action writes,
 #     DEBUG_CTRL write + readback                                            68
 #   2 custom-action enables and Resync, each write + readback                 6
-#   CLA mux modes: 2 x (64 mode writes and the two-word snapshot), then
-#     64 writes back to normal mode                                         196
+#   CLA mux modes: 2 x (64 mode writes and the two-word snapshot)           132
+#   CDbgMuxSelLo fields: 2 x (write and readback)                            4
+#   toggle mode: normal-mode write and two-word snapshot, then write and
+#     readback, 16 two-word snapshots                                       37
+#   64 CLA mux writes back to normal mode                                    64
 #   leaving the node: one relation try (write, status read), 3 destination
 #     writes, the move write and one CurrentNode read                         7
-#   CDbgMuxSelLo fields: 2 x (write and readback)                            4
-#   toggle mode: write and readback, 16 two-word snapshots                  34
 #   restore: 4 pairs, 4 counters, 14 named registers, 8 comparator
 #     registers, DEBUG_BUS_MUX, DEBUG_CTRL                                   32
 #   trace toggle set-up: CDbgMuxSelLo write and readback, Trdstcontrol
@@ -76,8 +78,8 @@ from smc_base_test import smc_base_test
 #   trace restore: CDbgMuxSelLo, Trdstcontrol, Trdstramcontrol and 8 sink
 #     pointers, each write + readback, then 4 reset writes                   26
 #                                                                         ------
-#                                                                          5408
-CLA_LIVE_BUS_MIN_CSR_ACCESSES = 5408
+#                                                                          5411
+CLA_LIVE_BUS_MIN_CSR_ACCESSES = 5411
 
 
 @pyuvm.test()

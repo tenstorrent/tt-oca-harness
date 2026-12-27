@@ -63,7 +63,8 @@ Checkers:
                          t counts the stream words between the return of read A and the
                          start of read B. A window is graded when no stream word falls
                          inside read A or read B, 1 <= L(A) <= 62 and L(A) + t <= 64 (no
-                         word can be discarded): L(B) == L(A) - 1 + t
+                         word can be discarded): L(B) == L(A) - 1 + t, RPTR moves by 1
+                         and WPTR by t (mod 64), so a push and a pop lost together fail
                          (entropy_source.rdl FIFO_STATUS.LEVEL, FIFO_RDATA, FIFO_CTRL.ENABLE;
                          architecture.adoc:149). The push_pop window at L(A) = 62 runs
                          with CTRL.SHA256_WHITENING_ENABLE = 0, so each decorrelator
@@ -73,31 +74,65 @@ Checkers:
                          windows per L(A) class {1, mid, 62} and per kind {pop_only
                          (t = 0), push_pop (t >= 1)}, each above 0, and a graded push_pop
                          window at L(A) = 62 with the CTRL readback showing whitening off.
+                         kind=overlap, whitening off: one graded window for each clock of
+                         the pop access on which a stream word can come (t = 1), so
+                         a push on the clock of the pop is covered.
+                         Control: CTRL-FIFO-POP-LIVE kind=overlap, the leads that put the
+                         word inside the access are contiguous, the word is before the
+                         access one lead below them and after it one lead above, and the
+                         access length is constant.
+  CHK-FIFO-POP-LIVE-DATA all words popped in the overlap sweep and in the drain after it ==
+                         all stream words from ENABLE = 1 to ENABLE = 0, and
+                         FIFO_OVERFLOW == 0: the FIFO opens empty and never fills. The
+                         lanes carry seeded bits (DATA_SALT, DATA_PERIOD), and each
+                         stream word inside a pop access differs from the word 64 before
+                         it, which its entry held, so a push whose write does not land
+                         breaks the match. Control: CTRL-FIFO-POP-LIVE-DATA, no stream
+                         word passes from the start of the recording to the response of
+                         the ENABLE = 1 write or during the ENABLE = 0 write,
+                         FIFO_OVERFLOW reads 0 after its clear, and more than 64 words
+                         are recorded.
   CHK-FIFO-POP-LIVE-FULL a window from a full FIFO with ENABLE = 1: LEVEL steered to
                          64, read A at LEVEL 64, a bounded wait for one stream word,
                          which the full FIFO discards, FIFO_OVERFLOW read 1
                          (entropy_source.rdl:129: set by a write discarded while
                          full), cleared, one FIFO_RDATA pop, FIFO_OVERFLOW read back
                          0, no stream word from the clear's response to the pop
-                         response, at least two stream words after the pop response,
+                         response, exactly two stream words from the pop response to
+                         the end of the last read,
                          read B: L(B) == 64, RPTR and WPTR each one step ahead of read A
                          (mod 64), and FIFO_OVERFLOW == 1. Discarded words move no
                          pointer, so read A holds until the pop; the pop leaves 63, the
-                         first later word fills the FIFO, and every other word is
+                         first later word fills the FIFO, and the second is
                          discarded (entropy_source.rdl:129, :265, :286-296). A try that
                          does not reach 64, gets no word, reads FIFO_OVERFLOW 0 before
-                         the clear or 1 after the pop, or has a word between the clear
-                         and the pop is tried again, at most LIVE_TRIES times.
+                         the clear or 1 after the pop, has a word between the clear and
+                         the pop, or does not see exactly two words after the pop is
+                         tried again, at most LIVE_TRIES times.
                          Control: CTRL-FIFO-POP-LIVE-FULL, the FIFO reached 64,
                          FIFO_OVERFLOW read 1 before the clear and 0 after the pop, no
-                         word came between the clear and the pop and at least two words
+                         word came between the clear and the pop and exactly two words
                          came after the pop response.
-  CHK-FIFO-ORDER         64 popped words == 64 consecutive stream words at one d in 0..8.
+  CHK-FIFO-ORDER         64 popped words == the first 64 stream words after ENABLE = 1,
+                         with at least one more word offered while LEVEL reads 64, so a
+                         discarded word changes no stored word; and FIFO_OVERFLOW == 0
+                         when LEVEL reads 64 and 64 words have passed, so the write that
+                         fills the FIFO sets no flag (entropy_source.rdl:129).
+                         Control: CTRL-FIFO-ORDER, no stream word passes between the
+                         start of the recording and the response of the ENABLE write
+                         (the write follows a stream word and LIVE_QUIET_CLK quiet
+                         clocks, at most LIVE_TRIES tries), so the first recorded word
+                         is the first word the FIFO accepts; FIFO_OVERFLOW reads 0 after
+                         its clear and 1 after the discard; 64 words have passed at the
+                         flag read at LEVEL 64; the last discarded word is none of the
+                         64; no word passes during the ENABLE = 0 write; and at least 63
+                         of the 64 stream words are distinct, so a reorder or a lost word
+                         breaks the match.
   CHK-FIFO-CHURN         w_k XOR w_(k-32) == C for k = 32..63; control: churn off, every word == C.
   CHK-FIFO-NOERR         FIFO_ERROR reads 0 after each leg; control: INTR_TEST sets it.
   CHK-FIFO-INTEG-PARITY  0 after the intact pop; 1 after the pop of the corrupted entry,
-                         and that pop lowers LEVEL by 1. The value before that pop is
-                         logged (OBS-FIFO-INTEG-PARITY-PRE-POP).
+                         and each of the two pops lowers LEVEL by 1. The value before that pop is
+                         logged (INFO-FIFO-INTEG-PARITY-PRE-POP).
   CHK-FIFO-INTEG-PTR     1 within 16 x the clean pop time after a pointer-copy error,
                          one write (at least one stream word offered with ENABLE = 1)
                          and one pop; the FIFO is first filled to 64 and popped down
@@ -108,7 +143,7 @@ Checkers:
                          rose, FIFO_ERROR reads 1 after its write-one clear. Graded only
                          when FIFO_ERROR reads 1 under the inject within 16 x the clean
                          pop time, before any pop or push; otherwise
-                         INFO-FIFO-PTR-W1C logs set_under_inject=0 and the read after
+                         OBS-FIFO-PTR-W1C logs set_under_inject=0 and the read after
                          the clear (no text states when a pointer-copy mismatch sets
                          FIFO_ERROR). Control: CTRL-FIFO-PTR-W1C logs the branch, and in
                          the graded branch FIFO_ERROR reads 0 before the inject. In both
@@ -128,7 +163,8 @@ Checkers:
                          INTR_TEST pulse of PERSISTENT_FAILURE with only its enable set
                          raises source 16 (entropy_source.rdl:193); CTRL-ESRC-LIVE-CAUSE,
                          the same cause with only its enable set, after a write-one clear
-                         (for underflow read back 0), sets its INTR_STATUS bit
+                         (for underflow the bit and source 16 then read 0), sets its
+                         INTR_STATUS bit
                          (entropy_source.rdl:129, :136).
   CHK-ESRC-LIVE-PIC16    in that same state (only the live cause's enable bit set),
                          PIC source 16 reads 1, for FIFO_OVERFLOW and FIFO_UNDERFLOW.
@@ -155,10 +191,11 @@ Checkers:
   CHK-FIFO-PTR-RESET     after a pointer-copy error whose inject has dropped (the copies
                          stay apart, so FIFO_ERROR reads 1 after its write-one clear), a
                          TRNG reset gives FIFO_ERROR = 0 at the first INTR_STATUS read
-                         after release (architecture.adoc:223-224, entropy_source.rdl
-                         FIFO_ERROR reset 0), with no inject held; ``fifo=main`` after the
-                         pointer trial, and ``fifo=biw`` / ``fifo=noise`` after
-                         CHK-FIFO-OBS-PTR. Control: CTRL-FIFO-PTR-RESET, FIFO_ERROR
+                         after release (architecture.adoc:147, :192, :223-224,
+                         entropy_source.rdl FIFO_ERROR reset 0), with no inject held; ``fifo=main`` after the
+                         pointer trial, ``fifo=biw`` after its CHK-FIFO-PTR-BLOCK and
+                         ``fifo=noise`` after CHK-FIFO-PTR-FLUSH and a new
+                         pointer-copy error. Control: CTRL-FIFO-PTR-RESET, FIFO_ERROR
                          reads 1 after the write-one clear just before the reset.
   CHK-FIFO-OBS-PARITY    one line per observe FIFO (``fifo=biw``, ``fifo=noise``). With
                          the observe FIFO filled to 64 words, its capture off, the main
@@ -168,7 +205,7 @@ Checkers:
                          LEVEL by 1; after the release and a write-one clear FIFO_ERROR
                          reads 0 (architecture.adoc:147, :190-192; the stored array is not
                          written). The value before the pop is logged
-                         (OBS-FIFO-OBS-PARITY-PRE-POP). Control: CTRL-FIFO-OBS-PARITY,
+                         (INFO-FIFO-OBS-PARITY-PRE-POP). Control: CTRL-FIFO-OBS-PARITY,
                          ``esrc_fifo_inj_fifo`` reads back the selected FIFO, the fill
                          reached 64, the main FIFO LEVEL reads 0 and FIFO_ERROR reads 0
                          before the inject.
@@ -178,20 +215,47 @@ Checkers:
                          on for 4 x the mean fill time per word and off again, and one pop
                          of that FIFO follows: FIFO_ERROR reads 1 within 16 x the clean pop
                          time (architecture.adoc:190-192). Control: CTRL-FIFO-OBS-PTR,
-                         the select reads back, 1 <= LEVEL <= 63 and FIFO_ERROR reads 0
-                         before the inject.
-Logged only: ``OBS-FIFO-PARITY-EMPTY`` (``fifo=main``, ``biw``, ``noise``: FIFO_ERROR
+                         the select reads back, the clean pop lowers LEVEL by 1,
+                         1 <= LEVEL <= 63 and FIFO_ERROR reads 0 before the inject, and the capture enable reads back 1.
+  CHK-FIFO-PTR-BLOCK     while a pointer error is present the FIFO ignores pushes and
+                         pops (architecture.adoc:147, :192). ``fifo=main``: after the
+                         inject has dropped (the copies stay apart), a stream word
+                         offered with ENABLE = 1 and then one FIFO_RDATA read each
+                         leave LEVEL, WPTR and RPTR as they were, and FIFO_OVERFLOW
+                         reads 1 when LEVEL is 64 and 0 when it is below 64
+                         (:147, "only if the FIFO is full"; a LEVEL above 64 comes
+                         from a corrupted primary copy and its flag is logged, not
+                         graded). ``case=held`` runs in the pointer trial with H - 1
+                         words, ``case=part`` with 1 to 63 words and ``case=full``
+                         with 64 words. The last two corrupt the secondary copy, so
+                         LEVEL is the true count and the flag is always graded.
+                         ``fifo=biw`` / ``fifo=noise``: a capture window and then one
+                         pop leave the observe LEVEL, WPTR and RPTR as they were.
+                         Control: CTRL-FIFO-PTR-BLOCK, FIFO_ERROR reads 1 after a
+                         write-one clear before the first step and after the last, the
+                         FIFO is not empty, the write or capture enable reads back 1 in
+                         the window, and a word came: the stream tap (main),
+                         SHA256_STATUS.INPUT_COUNT changes (biw), or the refill of
+                         CHK-FIFO-PTR-FLUSH in a window of the same length (noise).
+  CHK-FIFO-PTR-FLUSH     a FLUSH of the raw-noise observe FIFO ends its pointer error
+                         (architecture.adoc:192): FIFO_ERROR reads 0 after a write-one
+                         clear and LEVEL reads 0; a capture window then raises LEVEL,
+                         one pop lowers it by 1, and FIFO_ERROR still reads 0. Control:
+                         CTRL-FIFO-PTR-FLUSH, FIFO_ERROR reads 1 after a write-one
+                         clear just before the FLUSH.
+Logged only: ``INFO-FIFO-PARITY-EMPTY`` (``fifo=main``, ``biw``, ``noise``: FIFO_ERROR
 with the parity inject held over the FIFO drained after 64 pushes and 64 pops, so the
 read pointer is back at a written entry; the text states parity verification on reads
 and nothing for an empty FIFO; control CTRL-FIFO-PARITY-EMPTY, LEVEL, WPTR and RPTR read
-0 after the drain), ``OBS-FIFO-OBS-PARITY-PRE-POP``, ``INFO-FIFO-CHURN-FIRST32`` (the first 32 churned words XOR C: the churn rule
-names no partner for them), ``OBS-FIFO-INTEG-PARITY-PRE-POP`` (FIFO_ERROR with the parity
+0 after the drain), ``INFO-FIFO-OBS-PARITY-PRE-POP``, ``INFO-FIFO-CHURN-FIRST32`` (the first 32 churned words XOR C: the churn rule
+names no partner for them), ``INFO-FIFO-INTEG-PARITY-PRE-POP`` (FIFO_ERROR with the parity
 error forced and before the pop of that entry: the text states parity verification on
-reads and no check before the read), ``OBS-FIFO-ERR-ALERT`` (after the parity and the pointer
+reads and no check before the read), ``INFO-FIFO-ERR-ALERT`` (after the parity and the pointer
 trial, with FIFO_ERROR as read: the ESRC interrupt line, and LEVEL and WPTR before and
-after the stream offers a word with ENABLE = 1; no text states an alert or a write stop
-for a FIFO error, and the entropy source has no alert output at the SEP boundary, so the
-line records ``alert=none-at-sep-boundary``).
+after the stream offers a word with ENABLE = 1; no text states an alert for a FIFO error
+or a write stop for a parity error, and the entropy source has no alert output at the SEP
+boundary, so the line records ``alert=none-at-sep-boundary``; the write stop of a pointer
+error is graded by CHK-FIFO-PTR-BLOCK).
 
 FCOV pass label ``u_sep_fcov.esrc_fifo_pass`` (``ESRC_FIFO_PASS_*``): the leaf pulses
 the bit of CHK-FIFO-FILL, CHK-FIFO-POP, each CHK-FIFO-POP-LIVE window and CHK-FIFO-CHURN
@@ -213,6 +277,7 @@ from env.sep_esrc_pattern_noise import (
     Stuck,
     balanced_lanes,
     describe,
+    seeded_lanes,
 )
 from env.sep_fcov_gate import close_graded_window, open_graded_window, set_esrc_fifo_pass
 from env.sep_seeded_rng import SepSeededRng
@@ -250,7 +315,8 @@ WINDOW = 2048
 DEPTH = 64  # architecture.adoc:147
 PTR_MOD = 64
 STREAM_WINDOW_GAPS = 2  # the full-FIFO stream window spans this many fill word gaps
-ORDER_MAX_OFFSET = 8
+# Distinct words among the 64 of CHK-FIFO-ORDER; one repeat can occur by chance.
+ORDER_MIN_DISTINCT = DEPTH - 1
 CHURN_DISTANCE = 32  # entropy_source.adoc:219
 CHURN_SETTLE_WORDS = 6
 POINTERS = ("wptr", "rptr")
@@ -259,6 +325,16 @@ INJ_FIFO = {"main": 0, "biw": 1, "noise": 2}
 # The observe-FIFO pointer inject holds the secondary copy of prim_count, so the
 # pointers that set the FIFO's level keep their values (bench choice).
 OBS_PTR_COPY = 1
+# SHA256_STATUS.INPUT_COUNT changes that prove a BIW word in a capture window: one can
+# belong to a word taken before the window and one to the end of a 16-word block.
+BIW_COUNT_CHANGES = 3
+# Allowed LEVEL at the start of each main-FIFO CHK-FIFO-PTR-BLOCK case. In case=held the
+# corrupted copy can be the one LEVEL reads, so LEVEL can be any value but 0.
+PTR_BLOCK_LEVELS = {
+    "held": range(1, 2 * DEPTH),
+    "part": range(1, DEPTH),
+    "full": range(DEPTH, DEPTH + 1),
+}
 # Clocks the parity inject is held over an empty FIFO before FIFO_ERROR is read.
 PARITY_EMPTY_HOLD_CLK = 4
 # Mean fill times per word that capture stays on under the pointer inject (reach only).
@@ -271,6 +347,7 @@ ESRC_NOISE_OBS_STATUS = sym("ENTROPY_SOURCE_NOISE_OBS_STATUS_REG_ADDR")
 ESRC_NOISE_OBS_RDATA = sym("ENTROPY_SOURCE_NOISE_OBS_RDATA_REG_ADDR")
 ESRC_BIW_OBS_STATUS = sym("ENTROPY_SOURCE_BIW_OBS_STATUS_REG_ADDR")
 ESRC_BIW_OBS_RDATA = sym("ENTROPY_SOURCE_BIW_OBS_RDATA_REG_ADDR")
+ESRC_SHA256_STATUS = sym("ENTROPY_SOURCE_SHA256_STATUS_REG_ADDR")
 # Observe FIFO -> (control register, status register, its RDL name, read register).
 OBS_FIFOS = {
     "biw": (ESRC_BIW_OBS_CTRL, ESRC_BIW_OBS_STATUS, "BIW_OBS_STATUS", ESRC_BIW_OBS_RDATA),
@@ -293,6 +370,10 @@ LIVE_KINDS = ("pop_only", "push_pop")
 # Windows per (L(A) target, kind) attempt, and full-FIFO windows, before the leg moves on
 # (test parameter).
 LIVE_TRIES = 8
+# Clocks from the start of the pop access to the stream word in the overlap sweep: first
+# lead, and the last one before the sweep gives up (reach only; the control needs both ends).
+OVERLAP_MARGIN = 2
+OVERLAP_LEAD_MAX = 32
 # A push_pop window holds read B until the stream is quiet for this many clocks, so a
 # burst of digest words does not overlap read B (reach only; read B is graded only
 # when no word falls inside it).
@@ -310,6 +391,10 @@ LIVE_PLAN_WORDWISE = ((LIVE_TOP, "push_pop"),)
 # Stream words the full-FIFO window waits for after its pop response: one refills the
 # FIFO and the next is discarded.
 LIVE_FULL_WORDS = 2
+# Seeded lanes of the overlap and order legs. ``balanced`` repeats after 64 strobes, and a
+# word that equals the one DEPTH words before it hides a write that did not land.
+DATA_PERIOD = 4096
+DATA_SALT = 0x4613_F1F0
 SHA_ON = ENTROPY_SOURCE.fields("CTRL")["SHA256_WHITENING_ENABLE"]["bm"]
 
 # Bits of u_sep_fcov.esrc_fifo_pass, one per check of this leaf.
@@ -428,6 +513,11 @@ class _StreamTap:
         self.max_gap = 0
         self._prev_clk = None
 
+    @property
+    def last_clk(self) -> int:
+        """Clock of the last stream word."""
+        return self._prev_clk
+
     def last(self, n: int) -> list[int]:
         return self.record[-n:]
 
@@ -455,6 +545,7 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         "CHK-FIFO-POP",
         "CHK-FIFO-RESUME",
         "CHK-FIFO-POP-LIVE",
+        "CHK-FIFO-POP-LIVE-DATA",
         "CHK-FIFO-POP-LIVE-FULL",
         "CHK-FIFO-ORDER",
         "CHK-FIFO-CHURN",
@@ -468,6 +559,8 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         "CHK-ESRC-LIVE-PIC16",
         "CHK-FIFO-TRNG-RESET",
         "CHK-FIFO-PTR-RESET",
+        "CHK-FIFO-PTR-BLOCK",
+        "CHK-FIFO-PTR-FLUSH",
         "CHK-FIFO-OBS-PARITY",
         "CHK-FIFO-OBS-PTR",
     )
@@ -484,6 +577,7 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         self.p: int | None = None
         self.fill_clk: int | None = None
         self.noerr_legs = 0
+        self.pop_log: list[int] | None = None
         self.logger.info("INFO-BASELINE sw_reset_n=0x%02x", self.swrst.value)
         self._release_injects()
         self.noise = SepEsrcPatternNoise(logger=self.logger)
@@ -505,8 +599,11 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         await self._trng_reset_leg()
         await self._parity_trial()
         await self._pointer_trial()
+        await self._ptr_block_main("held")
         await self._ptr_reset("main")
+        await self._ptr_part_leg()
         await self._parity_empty_main()
+        await self._ptr_full_leg()
         for fifo in OBS_FIFOS:
             await self._obs_integrity_leg(fifo)
         close_graded_window(self.logger)
@@ -520,7 +617,10 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         await self.esrc._wr(addr, data)
 
     async def _rd(self, addr: int) -> int:
-        return await self.esrc._rd(addr)
+        value = await self.esrc._rd(addr)
+        if self.pop_log is not None and addr == ESRC_FIFO_RDATA:
+            self.pop_log.append(value)
+        return value
 
     def _now(self) -> int:
         return self.noise.clk
@@ -571,6 +671,9 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
                 await self._rd(ESRC_FIFO_RDATA)
                 pops += 1
         raise AssertionError(f"FIFO_STATUS.LEVEL did not reach 0 after {pops} pops")
+
+    async def _overflow_flag(self) -> int:
+        return _get(await self._rd(ESRC_INTR_STATUS), "INTR_STATUS", "FIFO_OVERFLOW")
 
     async def _fifo_error(self) -> int:
         return _get(await self._rd(ESRC_INTR_STATUS), "INTR_STATUS", "FIFO_ERROR")
@@ -628,10 +731,18 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         t0 = self._now()
         samples: list[tuple[int, int, int]] = []
         ptr_bad = 0
+        part_reads = 0
+        early_overflow = 0
         full = False
         while self._now() - t0 <= bound:
+            # LEVEL only rises here, so a LEVEL below 64 after the flag read shows that no
+            # write was discarded before it.
+            flags = await self._rd(ESRC_INTR_STATUS)
             lvl, wp, rp = _status(await self._rd(ESRC_FIFO_STATUS))
             samples.append((lvl, wp, rp))
+            if lvl < DEPTH:
+                part_reads += 1
+                early_overflow += _get(flags, "INTR_STATUS", "FIFO_OVERFLOW")
             ptr_bad += ((wp - rp) % PTR_MOD) != (lvl % PTR_MOD)
             if lvl == DEPTH:
                 full = True
@@ -686,9 +797,16 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         lvl, wp, rp = samples[-1]
         if self.chk.ok(
             "FIFO-FILL",
-            ok and overflow == 1 and ptr_bad == 0 and plateau_bad == 0,
+            ok
+            and overflow == 1
+            and part_reads >= 1
+            and early_overflow == 0
+            and ptr_bad == 0
+            and plateau_bad == 0,
             level_max=max(s[0] for s in samples),
             overflow=overflow,
+            overflow_below_64=early_overflow,
+            reads_below_64=part_reads,
             wptr=wp,
             rptr=rp,
             ptr_diff_ok=ptr_bad == 0,
@@ -773,13 +891,13 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         ok, v, clocks = await self._poll(
             ESRC_FIFO_STATUS, lambda x: _get(x, "FIFO_STATUS", "LEVEL"), lambda x: x > 0, bound
         )
-        fields = {"enable": 1, "level_rises": ok, "level": _status(v)[0], "clk": clocks}
+        fields = {"level_rises": ok, "level": _status(v)[0], "clk": clocks}
         if not ok:
             fields["reason"] = f"timeout:level bound={bound}"
         self.chk.ok("FIFO-RESUME", ok and l0 == 0, **fields)
         await self._noerr("resume")
 
-    # --- live pop leg -------------------------------------------------------------------
+    # --- live pop leg (step 13) -------------------------------------------------------------------
     async def _steer(self, target: int) -> int:
         """With ENABLE = 1, pop or wait for stream words until LEVEL reads ``target``.
 
@@ -798,40 +916,100 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
             level = await self._level()
         return level
 
-    async def _live_window(self, hold: bool) -> dict | None:
+    async def _quiet(self) -> bool:
+        """Wait until LIVE_QUIET_CLK clocks pass with no stream word; True when they did."""
+        last = self.tap.words
+        quiet = 0
+        for _ in range(DEPTH * LIVE_QUIET_CLK):
+            await RisingEdge(cocotb.top.clk_i)
+            if self.tap.words != last:
+                last, quiet = self.tap.words, 0
+                continue
+            quiet += 1
+            if quiet >= LIVE_QUIET_CLK:
+                return True
+        return False
+
+    async def _open_recorded(self) -> dict[str, int]:
+        """Drain, clear FIFO_OVERFLOW, record the stream and write ENABLE = 1.
+
+        With no stream word between the start of the recording and the write response, the
+        first recorded word is the first word that the FIFO accepts.
+        """
+        for tries in range(1, LIVE_TRIES + 1):
+            self.tap.recording = False
+            await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=0))
+            await self._pop_to_empty()
+            await self._wr(ESRC_INTR_STATUS, INTR_FIFO_OVERFLOW)
+            overflow = await self._overflow_flag()
+            await self._next_word()
+            await self._quiet()
+            self.tap.record = []
+            self.tap.recording = True
+            await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=1))
+            early = len(self.tap.record)
+            if early == 0:
+                break
+        return {"words_before_enable": early, "tries": tries, "overflow_before": overflow}
+
+    async def _close_recorded(self) -> int:
+        """Write ENABLE = 0 and stop the recording; the words recorded during the write."""
+        n = len(self.tap.record)
+        await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=0))
+        self.tap.recording = False
+        return len(self.tap.record) - n
+
+    async def _live_window(self, hold: bool, pop_at: int | None = None) -> dict | None:
         """Read A, one pop, (``hold``: the next word and a quiet stream), read B.
 
-        Returns None without a pop when read A shows LEVEL 0.
+        ``pop_at`` is the clock on which the pop access starts. Returns None without a
+        pop when read A shows LEVEL 0.
         """
         a0 = self.tap.words
-        la = _status(await self._rd(ESRC_FIFO_STATUS))[0]
+        la, wa, ra = _status(await self._rd(ESRC_FIFO_STATUS))
         a1 = self.tap.words
         if la == 0:
             return None
+        while pop_at is not None and self._now() < pop_at:
+            await RisingEdge(cocotb.top.clk_i)
+        start = self._now()
+        p0 = self.tap.words
         await self._rd(ESRC_FIFO_RDATA)
+        in_pop = self.tap.words - p0
+        pop_clk = self._now() - start
         if hold and await self._next_word():
-            last = self.tap.words
-            quiet = 0
-            for _ in range(DEPTH * LIVE_QUIET_CLK):
-                await RisingEdge(cocotb.top.clk_i)
-                if self.tap.words != last:
-                    last, quiet = self.tap.words, 0
-                    continue
-                quiet += 1
-                if quiet >= LIVE_QUIET_CLK:
-                    break
+            await self._quiet()
         b0 = self.tap.words
-        lb = _status(await self._rd(ESRC_FIFO_STATUS))[0]
+        lb, wb, rb = _status(await self._rd(ESRC_FIFO_STATUS))
         b1 = self.tap.words
         t = b0 - a1
         return {
             "l_a": la,
             "l_b": lb,
             "t": t,
+            "rptr_delta": (rb - ra) % PTR_MOD,
+            "wptr_delta": (wb - wa) % PTR_MOD,
             "inside_a": a1 - a0,
             "inside_b": b1 - b0,
+            "pop_start": start,
+            "pop_clk": pop_clk,
+            "in_pop": in_pop,
             "graded": a1 == a0 and b1 == b0 and 1 <= la <= LIVE_TOP and la + t <= DEPTH,
         }
+
+    def _live_ok(self, w: dict, enable: int, **fields) -> bool:
+        """CHK-FIFO-POP-LIVE: the one pop and the t pushes of a graded window all count."""
+        return self.chk.ok(
+            "FIFO-POP-LIVE",
+            enable == 1
+            and w["l_b"] == w["l_a"] - 1 + w["t"]
+            and w["rptr_delta"] == 1
+            and w["wptr_delta"] == w["t"],
+            enable=enable,
+            **{k: w[k] for k in ("l_a", "l_b", "t", "rptr_delta", "wptr_delta")},
+            level_class=_live_class(w["l_a"]),
+            **fields,
+        )
 
     async def _pop_live_leg(self) -> None:
         """CHK-FIFO-POP-LIVE: pops with ENABLE = 1 while the stream writes the FIFO."""
@@ -859,16 +1037,7 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
                     by_class[cls] += 1
                     by_kind[kind] += 1
                     graded.add((cls, kind))
-                    if self.chk.ok(
-                        "FIFO-POP-LIVE",
-                        enable == 1 and w["l_b"] == w["l_a"] - 1 + w["t"],
-                        enable=enable,
-                        l_a=w["l_a"],
-                        l_b=w["l_b"],
-                        t=w["t"],
-                        kind=kind,
-                        level_class=cls,
-                    ):
+                    if self._live_ok(w, enable, kind=kind):
                         await self._fifo_pass(ESRC_FIFO_PASS_POP_LIVE)
             return graded
 
@@ -877,6 +1046,8 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         await self._wr(ESRC_CTRL, ctrl0 & ~SHA_ON)
         ctrl_rb = await self._rd(ESRC_CTRL)
         wordwise = await run(LIVE_PLAN_WORDWISE)
+        self.noise.set_lanes(seeded_lanes(self.plan.seed, DATA_SALT, DATA_PERIOD))
+        enable = await self._live_overlap()
         await self._live_full_window(enable)
         await self._wr(ESRC_CTRL, ctrl0)
         self.chk.info("FIFO-POP-LIVE-SKIP", windows=skipped)
@@ -894,6 +1065,93 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
                 ctrl_rb=f"0x{ctrl_rb:08x}",
             )
 
+    async def _live_overlap(self) -> int:
+        """CHK-FIFO-POP-LIVE kind=overlap: a stream word on each clock of the pop access.
+
+        With whitening off the words come at a constant gap, so the next word is due one
+        gap after the last. ``lead`` is the number of clocks from the start of the pop
+        access to that word. The sweep starts with the word before the access and ends
+        with the word after it, so one of its windows has the word on the clock that
+        moves the read pointer.
+
+        CHK-FIFO-POP-LIVE-DATA: the FIFO opens empty and never fills, so the popped words of
+        the whole leg are the stream words in order. A word inside the pop access differs
+        from the word DEPTH before it, which its entry held, so a write that does not land
+        shows. Returns the ENABLE readback of the restart after the drain.
+        """
+        opened = await self._open_recorded()
+        self.pop_log = []
+        rec = self.tap.record
+        enable = _get(await self._rd(ESRC_FIFO_CTRL), "FIFO_CTRL", "ENABLE")
+        for _ in range(2 * DEPTH):
+            if len(rec) >= DEPTH or not await self._next_word():
+                break
+            await self._steer(LIVE_MID)
+        inside: dict[int, bool] = {}
+        pop_clks: set[int] = set()
+        for lead in range(-OVERLAP_MARGIN, OVERLAP_LEAD_MAX + 1):
+            for _ in range(LIVE_TRIES):
+                await self._steer(LIVE_MID)
+                await self._next_word()
+                prev = self.tap.last_clk
+                await self._next_word()
+                due = 2 * self.tap.last_clk - prev
+                w = await self._live_window(False, pop_at=due - lead)
+                on_time = w and w["pop_start"] == due - lead and self.tap.last_clk == due
+                fresh = len(rec) > DEPTH and rec[-1] != rec[-1 - DEPTH]
+                if on_time and (w["in_pop"] == 0 or (w["graded"] and fresh)):
+                    break
+            else:
+                continue
+            inside[lead] = w["in_pop"] == 1
+            if inside[lead]:
+                pop_clks.add(w["pop_clk"])
+                if self._live_ok(w, enable, kind="overlap", lead=lead):
+                    await self._fifo_pass(ESRC_FIFO_PASS_POP_LIVE)
+            elif any(inside.values()):
+                break
+        leads = [lead for lead, hit in inside.items() if hit] or [0]
+        first, last = leads[0], leads[-1]
+        self.chk.ctrl(
+            "FIFO-POP-LIVE",
+            leads == list(range(first, last + 1))
+            and inside.get(first - 1) is False
+            and inside.get(last + 1) is False
+            and len(pop_clks) == 1,
+            kind="overlap",
+            first_lead=first,
+            last_lead=last,
+            windows=sum(inside.values()),
+            pop_clk=sorted(pop_clks),
+        )
+        await self._next_word()
+        await self._quiet()
+        closing = await self._close_recorded()
+        await self._pop_to_empty()
+        popped, self.pop_log = self.pop_log, None
+        overflow = await self._overflow_flag()
+        self.chk.ctrl(
+            "FIFO-POP-LIVE-DATA",
+            opened["words_before_enable"] == 0
+            and opened["overflow_before"] == 0
+            and closing == 0
+            and len(rec) > DEPTH,
+            **opened,
+            words_in_disable=closing,
+            recorded=len(rec),
+        )
+        bad = next((i for i, (p, r) in enumerate(zip(popped, rec)) if p != r), "none")
+        self.chk.ok(
+            "FIFO-POP-LIVE-DATA",
+            popped == rec and overflow == 0,
+            popped=len(popped),
+            recorded=len(rec),
+            first_mismatch=bad,
+            fifo_overflow=overflow,
+        )
+        await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=1))
+        return _get(await self._rd(ESRC_FIFO_CTRL), "FIFO_CTRL", "ENABLE")
+
     async def _live_full_window(self, enable: int) -> None:
         """CHK-FIFO-POP-LIVE-FULL: one pop from a full FIFO while the stream runs.
 
@@ -901,8 +1159,9 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         full FIFO discards, so FIFO_OVERFLOW reads 1. The clear and the pop follow that
         word at once, so the window between them is two register accesses, shorter
         than the gap to the next word. A window is taken when no stream word comes from
-        the clear's response to the pop response and FIFO_OVERFLOW reads back 0 after
-        the pop, so a discard that read B sees comes after the pop.
+        the clear's response to the pop response, FIFO_OVERFLOW reads back 0 after the
+        pop, and exactly LIVE_FULL_WORDS words come from the pop response to the last
+        read, so the first fills the freed entry and the second is the one discard.
         """
         level = la = lb = wa = wb = ra = rb = 0
         ovf_set = 0
@@ -912,32 +1171,32 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         taken = False
         while not taken and tries < LIVE_TRIES:
             tries += 1
-            ovf_set = 0
+            ovf_set = words = 0
             level = await self._steer(DEPTH)
             la, wa, ra = _status(await self._rd(ESRC_FIFO_STATUS))
             if level != DEPTH or la != DEPTH or not await self._next_word():
                 continue
-            ovf_set = _get(await self._rd(ESRC_INTR_STATUS), "INTR_STATUS", "FIFO_OVERFLOW")
+            ovf_set = await self._overflow_flag()
             if ovf_set != 1:
                 continue
             await self._wr(ESRC_INTR_STATUS, INTR_FIFO_OVERFLOW)
             w_clr = self.tap.words
             await self._rd(ESRC_FIFO_RDATA)
             w_pop = self.tap.words
-            ovf_clr = _get(await self._rd(ESRC_INTR_STATUS), "INTR_STATUS", "FIFO_OVERFLOW")
+            ovf_clr = await self._overflow_flag()
             before = w_pop - w_clr
-            taken = ovf_clr == 0 and before == 0
-        if taken:
-            for _ in range(LIVE_FULL_WORDS):
+            if ovf_clr or before:
+                continue
+            while self.tap.words - w_pop < LIVE_FULL_WORDS:
                 if not await self._next_word():
                     break
-            words = self.tap.words - w_pop
             lb, wb, rb = _status(await self._rd(ESRC_FIFO_STATUS))
-            ovf = _get(await self._rd(ESRC_INTR_STATUS), "INTR_STATUS", "FIFO_OVERFLOW")
-        live = taken and words >= LIVE_FULL_WORDS
+            ovf = await self._overflow_flag()
+            words = self.tap.words - w_pop
+            taken = words == LIVE_FULL_WORDS
         self.chk.ctrl(
             "FIFO-POP-LIVE-FULL",
-            live,
+            taken,
             steer_level=level,
             l_a=la,
             overflow_set=ovf_set,
@@ -947,7 +1206,7 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
             tries=tries,
             word_bound=self._word_bound(),
         )
-        if live and self.chk.ok(
+        if taken and self.chk.ok(
             "FIFO-POP-LIVE-FULL",
             enable == 1
             and lb == DEPTH
@@ -970,13 +1229,10 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
             await self._fifo_pass(ESRC_FIFO_PASS_POP_LIVE)
         await self._wr(ESRC_INTR_STATUS, INTR_FIFO_OVERFLOW)
 
-    # --- order leg (steps 13-15) --------------------------------------------------------
+    # --- order leg (steps 14-16) --------------------------------------------------------
     async def _order_leg(self) -> None:
-        await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=0))
-        await self._pop_to_empty()
-        self.tap.record = []
-        self.tap.recording = True
-        await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=1))
+        opened = await self._open_recorded()
+        rec = self.tap.record
         bound = self._fill_bound()
         ok, _, _ = await self._poll(
             ESRC_FIFO_STATUS,
@@ -984,29 +1240,52 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
             lambda x: x == DEPTH,
             bound,
         )
-        await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=0))
-        self.tap.recording = False
-        rec = list(self.tap.record)
+        ovf_full = await self._overflow_flag()
+        n_full = len(rec)
+        fresh = False
+        for _ in range(LIVE_TRIES):
+            if fresh or not ok or not await self._next_word():
+                break
+            await self._quiet()
+            fresh = len(rec) > DEPTH and rec[-1] not in rec[:DEPTH]
+        ovf_end = await self._overflow_flag()
+        closing = await self._close_recorded()
         if not ok:
             self.chk.ok("FIFO-ORDER", False, words=0, reason=f"timeout:level64 bound={bound}")
             return
         popped = [await self._rd(ESRC_FIFO_RDATA) for _ in range(DEPTH)]
-        offset = None
-        for d in range(ORDER_MAX_OFFSET + 1):
-            if d + DEPTH <= len(rec) and all(w == rec[i + d] for i, w in enumerate(popped)):
-                offset = d
-                break
+        distinct = len(set(rec[:DEPTH]))
+        self.chk.ctrl(
+            "FIFO-ORDER",
+            opened["words_before_enable"] == 0
+            and opened["overflow_before"] == 0
+            and distinct >= ORDER_MIN_DISTINCT
+            and n_full == DEPTH
+            and fresh
+            and ovf_end == 1
+            and closing == 0,
+            **opened,
+            distinct_words=distinct,
+            words_at_64=n_full,
+            discarded=len(rec) - DEPTH,
+            last_discarded_is_new=fresh,
+            overflow_after_discard=ovf_end,
+            words_in_disable=closing,
+        )
+        equal = popped == rec[:DEPTH]
+        bad = next((i for i, (p, r) in enumerate(zip(popped, rec)) if p != r), "none")
         self.chk.ok(
             "FIFO-ORDER",
-            offset is not None,
+            equal and ovf_full == 0,
             words=DEPTH,
-            offset="none" if offset is None else offset,
-            equal_order=offset is not None,
+            equal_order=equal,
+            first_mismatch=bad,
+            overflow_at_64=ovf_full,
             recorded=len(rec),
         )
         await self._noerr("order")
 
-    # --- churn leg (steps 16-20) --------------------------------------------------------
+    # --- churn leg (steps 17-20) --------------------------------------------------------
     async def _churn_leg(self) -> None:
         plan = self.plan
         c = plan.c_word
@@ -1054,7 +1333,6 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         ctrl_ok = off is not None and all(w == c for w in off)
         self.chk.ctrl("FIFO-CHURN", ctrl_ok, ctrl_churn_off_words_equal_c=ctrl_ok)
         fields = {
-            "churn": 1,
             "pairs": pairs,
             "c": f"0x{c:08x}",
             "mismatches": bad,
@@ -1158,15 +1436,20 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         # Underflow has no cause between the clear and the next FIFO_RDATA read; the
         # producer can overflow the full FIFO again before this read.
         cleared = await self._rd(ESRC_INTR_STATUS) & bm
+        pic_cleared = self._pic16()
         live, fields = await drive()
         st = await self._rd(ESRC_INTR_STATUS)
         pic = self._pic16()
         self.chk.ctrl(
             "ESRC-LIVE-CAUSE",
-            live and en == bm and st & bm and (bm != INTR_FIFO_UNDERFLOW or cleared == 0),
+            live
+            and en == bm
+            and st & bm
+            and (bm != INTR_FIFO_UNDERFLOW or (cleared == 0 and pic_cleared == 0)),
             cause=cause,
             intr_enable=f"0x{en:08x}",
             cleared=int(bool(cleared)),
+            vector_bit15_cleared=pic_cleared,
             intr_status=f"0x{st:08x}",
             **fields,
         )
@@ -1246,20 +1529,20 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
             level_pre=pre[0],
         )
 
-    # --- integrity trials (steps 21-28) -------------------------------------------------
+    # --- integrity trials (steps 24-44) -------------------------------------------------
     async def _err_alert_obs(self, trial: str) -> None:
-        """OBS-FIFO-ERR-ALERT: after a FIFO error, does the FIFO still take a stream word."""
+        """INFO-FIFO-ERR-ALERT: after a FIFO error, does the FIFO still take a stream word."""
         close_graded_window(self.logger)
         err = await self._fifo_error()
         irq = self._pic16()
         l0, w0, _ = _status(await self._rd(ESRC_FIFO_STATUS))
-        tap0 = self.tap.words
         await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=1))
+        tap0 = self.tap.words
         await self._next_word()
         await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=0))
         offered = self.tap.words - tap0
         l1, w1, _ = _status(await self._rd(ESRC_FIFO_STATUS))
-        self.chk.obs(
+        self.chk.info(
             "FIFO-ERR-ALERT",
             trial=trial,
             fifo_error=err,
@@ -1309,7 +1592,7 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         await ClockCycles(dut.clk_i, 2)
         # No text states whether the parity check waits for the read, so the value
         # before the pop is logged and not graded.
-        self.chk.obs(
+        self.chk.info(
             "FIFO-INTEG-PARITY-PRE-POP",
             fifo_error=await self._fifo_error(),
             reason="time_of_parity_check_before_read_not_stated",
@@ -1320,7 +1603,7 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         level_after = await self._level()
         dut.esrc_fifo_parity_inject_i.value = 0
         await ClockCycles(dut.clk_i, 2)
-        popped = level_after == level_before - 1
+        popped = level_before == held - 1 and level_after == level_before - 1
         fields = {
             "held": held,
             "parity_bit": plan.parity_bit,
@@ -1353,6 +1636,7 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         await self._rd(ESRC_FIFO_RDATA)
         clean_pop = max(1, self._now() - t0)
         e1 = await self._fifo_error()
+        clean_level = await self._level()
         enable_rb = _get(await self._rd(ESRC_FIFO_CTRL), "FIFO_CTRL", "ENABLE")
         open_graded_window(TEST, self.logger)
         dut.esrc_fifo_ptr_sel_i.value = (POINTERS.index(plan.pointer) << 1) | plan.copy
@@ -1402,18 +1686,14 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         if held_set:
             self.chk.ok("FIFO-PTR-W1C", relatch == 1 and landed and still, **w1c)
         else:
-            self.chk.info(
+            self.chk.obs(
                 "FIFO-PTR-W1C",
                 **w1c,
                 reason="set_timing_of_pointer_copy_mismatch_not_stated",
             )
-        w0 = self.tap.words
         await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=1))
-        wbound = self._word_bound()
-        t1 = self._now()
-        while self.tap.words == w0 and self._now() - t1 <= wbound:
-            await RisingEdge(dut.clk_i)
-        word_passed = self.tap.words > w0
+        push_enable_rb = _get(await self._rd(ESRC_FIFO_CTRL), "FIFO_CTRL", "ENABLE")
+        word_passed = await self._next_word()
         await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=0))
         await self._rd(ESRC_FIFO_RDATA)
         detect, _, clocks = await self._poll(
@@ -1421,7 +1701,20 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         )
         dut.esrc_fifo_ptr_inject_i.value = 0
         await ClockCycles(dut.clk_i, 2)
-        self.chk.ctrl("FIFO-INTEG-PTR", e0 == 0 and e1 == 0, ctrl_pre_error=e0 | e1)
+        self.chk.ctrl(
+            "FIFO-INTEG-PTR",
+            e0 == 0
+            and e1 == 0
+            and held == plan.held
+            and clean_level == held - 1
+            and push_enable_rb == 1
+            and word_passed,
+            ctrl_pre_error=e0 | e1,
+            held=held,
+            level_after_pop=clean_level,
+            enable_rb=push_enable_rb,
+            word_passed=word_passed,
+        )
         fields = {
             "pointer": plan.pointer,
             "copy": plan.copy,
@@ -1460,8 +1753,173 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
             fifo_error=post,
         )
 
+    async def _ptr_error(self) -> None:
+        """Set the secondary copy of the drawn pointer apart from the primary, then release."""
+        dut = cocotb.top
+        dut.esrc_fifo_ptr_sel_i.value = (POINTERS.index(self.plan.pointer) << 1) | OBS_PTR_COPY
+        dut.esrc_fifo_ptr_bit_i.value = self.plan.ptr_bit
+        dut.esrc_fifo_ptr_inject_i.value = 1
+        await ClockCycles(dut.clk_i, 2)
+        dut.esrc_fifo_ptr_inject_i.value = 0
+        await ClockCycles(dut.clk_i, 2)
+
+    async def _error_after_w1c(self) -> int:
+        """FIFO_ERROR after its write-one clear: 1 while an error is present."""
+        await self._wr(ESRC_INTR_STATUS, INTR_FIFO_ERROR)
+        return await self._fifo_error()
+
+    async def _ptr_block_main(self, case: str) -> None:
+        """CHK-FIFO-PTR-BLOCK fifo=main: a stream word and a pop under a pointer error."""
+        await self._wr(ESRC_INTR_STATUS, INTR_FIFO_OVERFLOW)
+        ovf_before = _get(await self._rd(ESRC_INTR_STATUS), "INTR_STATUS", "FIFO_OVERFLOW")
+        err_before = await self._error_after_w1c()
+        before = _status(await self._rd(ESRC_FIFO_STATUS))
+        await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=1))
+        enable_rb = _get(await self._rd(ESRC_FIFO_CTRL), "FIFO_CTRL", "ENABLE")
+        offered = await self._next_word()
+        await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=0))
+        after_push = _status(await self._rd(ESRC_FIFO_STATUS))
+        ovf = _get(await self._rd(ESRC_INTR_STATUS), "INTR_STATUS", "FIFO_OVERFLOW")
+        await self._rd(ESRC_FIFO_RDATA)
+        after_pop = _status(await self._rd(ESRC_FIFO_STATUS))
+        err_after = await self._error_after_w1c()
+        level = before[0]
+        self.chk.ctrl(
+            "FIFO-PTR-BLOCK",
+            err_before == 1
+            and err_after == 1
+            and ovf_before == 0
+            and enable_rb == 1
+            and offered
+            and level in PTR_BLOCK_LEVELS[case],
+            fifo="main",
+            case=case,
+            error_before=err_before,
+            error_after=err_after,
+            overflow_before=ovf_before,
+            enable_rb=enable_rb,
+            word_offered=offered,
+            level=level,
+        )
+        self.chk.ok(
+            "FIFO-PTR-BLOCK",
+            after_push == before
+            and after_pop == before
+            and (level > DEPTH or ovf == int(level == DEPTH)),
+            fifo="main",
+            case=case,
+            before=before,
+            after_push=after_push,
+            after_pop=after_pop,
+            fifo_overflow=ovf,
+            overflow_graded=level <= DEPTH,
+        )
+
+    async def _ptr_part_leg(self) -> None:
+        """CHK-FIFO-PTR-BLOCK case=part: the FIFO holds H words, then the pointer error."""
+        await self._hold()
+        await self._ptr_error()
+        await self._ptr_block_main("part")
+
+    async def _ptr_full_leg(self) -> None:
+        """CHK-FIFO-PTR-BLOCK case=full: the drained FIFO fills to 64, then the pointer error."""
+        await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=1))
+        await self._poll(
+            ESRC_FIFO_STATUS,
+            lambda x: _get(x, "FIFO_STATUS", "LEVEL"),
+            lambda x: x == DEPTH,
+            self._fill_bound(),
+        )
+        await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=0))
+        await self._ptr_error()
+        await self._ptr_block_main("full")
+
+    async def _biw_words_pass(self, bound: int) -> int:
+        """Changes of SHA256_STATUS.INPUT_COUNT seen, at most BIW_COUNT_CHANGES or bound clocks."""
+        t0 = self._now()
+        changes = 0
+        last = None
+        while changes < BIW_COUNT_CHANGES and self._now() - t0 <= bound:
+            count = _get(await self._rd(ESRC_SHA256_STATUS), "SHA256_STATUS", "INPUT_COUNT")
+            changes += last is not None and count != last
+            last = count
+        return changes
+
+    async def _ptr_block_obs(self, fifo: str, push_clk: int) -> None:
+        """CHK-FIFO-PTR-BLOCK fifo=biw|noise: a capture window and a pop under a pointer error."""
+        err_before = await self._error_after_w1c()
+        before = await self._obs_status(fifo)
+        await self._obs_capture(fifo, 1)
+        raw_enable_rb = await self._obs_capture_rb(fifo)
+        if fifo == "biw":
+            changes = await self._biw_words_pass(LAT_FACTOR * push_clk)
+            live = {"input_count_changes": changes}
+            word_ok = changes == BIW_COUNT_CHANGES
+        else:
+            await ClockCycles(cocotb.top.clk_i, push_clk)
+            live = {"window_clk": push_clk, "live_by": "CHK-FIFO-PTR-FLUSH"}
+            word_ok = True  # CHK-FIFO-PTR-FLUSH refills in a window of this length
+        await self._obs_capture(fifo, 0)
+        after_push = await self._obs_status(fifo)
+        await self._rd(OBS_FIFOS[fifo][3])
+        after_pop = await self._obs_status(fifo)
+        err_after = await self._error_after_w1c()
+        self.chk.ctrl(
+            "FIFO-PTR-BLOCK",
+            err_before == 1
+            and err_after == 1
+            and raw_enable_rb == 1
+            and word_ok
+            and 1 <= before[0] <= DEPTH - 1,
+            fifo=fifo,
+            error_before=err_before,
+            error_after=err_after,
+            raw_enable_rb=raw_enable_rb,
+            level=before[0],
+            **live,
+        )
+        self.chk.ok(
+            "FIFO-PTR-BLOCK",
+            after_push == before and after_pop == before,
+            fifo=fifo,
+            before=before,
+            after_push=after_push,
+            after_pop=after_pop,
+        )
+
+    async def _ptr_flush(self, push_clk: int) -> None:
+        """CHK-FIFO-PTR-FLUSH: a FLUSH ends the pointer error of the raw-noise observe FIFO."""
+        err_before = await self._error_after_w1c()
+        await self._wr(
+            ESRC_NOISE_OBS_CTRL, _val("NOISE_OBS_CTRL", RAW_ENABLE=0, LANE_SEL=0, FLUSH=1)
+        )
+        err_flushed = await self._error_after_w1c()
+        level_flushed = (await self._obs_status("noise"))[0]
+        await self._obs_capture("noise", 1)
+        await ClockCycles(cocotb.top.clk_i, push_clk)
+        await self._obs_capture("noise", 0)
+        level_refill = (await self._obs_status("noise"))[0]
+        await self._rd(ESRC_NOISE_OBS_RDATA)
+        level_pop = (await self._obs_status("noise"))[0]
+        err_after = await self._fifo_error()
+        self.chk.ctrl("FIFO-PTR-FLUSH", err_before == 1, error_before_flush=err_before)
+        self.chk.ok(
+            "FIFO-PTR-FLUSH",
+            err_flushed == 0
+            and level_flushed == 0
+            and level_refill >= 1
+            and level_pop == level_refill - 1
+            and err_after == 0,
+            error_after_flush=err_flushed,
+            level_after_flush=level_flushed,
+            window_clk=push_clk,
+            level_refill=level_refill,
+            level_after_pop=level_pop,
+            error_after_refill=err_after,
+        )
+
     async def _parity_empty(self, fifo: str, status: tuple[int, int, int], pops: int) -> None:
-        """OBS-FIFO-PARITY-EMPTY: the parity inject held over a FIFO drained after a wrap."""
+        """INFO-FIFO-PARITY-EMPTY: the parity inject held over a FIFO drained after a wrap."""
         dut = cocotb.top
         self.chk.ctrl(
             "FIFO-PARITY-EMPTY",
@@ -1479,7 +1937,7 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         err = await self._fifo_error()
         dut.esrc_fifo_parity_inject_i.value = 0
         await ClockCycles(dut.clk_i, 2)
-        self.chk.obs(
+        self.chk.info(
             "FIFO-PARITY-EMPTY",
             fifo=fifo,
             parity_bit=self.plan.parity_bit,
@@ -1489,7 +1947,7 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         await self._wr(ESRC_INTR_STATUS, INTR_FIFO_ERROR)
 
     async def _parity_empty_main(self) -> None:
-        """The main FIFO takes 64 words and is drained, then OBS-FIFO-PARITY-EMPTY."""
+        """The main FIFO takes 64 words and is drained, then INFO-FIFO-PARITY-EMPTY."""
         ok, _ = await self._hold(fill_all=True)
         pops = DEPTH - self.plan.held + await self._pop_to_empty()
         status = _status(await self._rd(ESRC_FIFO_STATUS))
@@ -1507,6 +1965,9 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         else:
             await self._wr(ctrl_addr, _val("BIW_OBS_CTRL", RAW_ENABLE=raw))
 
+    async def _obs_capture_rb(self, fifo: str) -> int:
+        return _get(await self._rd(OBS_FIFOS[fifo][0]), f"{fifo.upper()}_OBS_CTRL", "RAW_ENABLE")
+
     async def _obs_fill(self, fifo: str, target: int, bound: int) -> tuple[bool, int]:
         """Capture on until LEVEL >= target or bound clocks, then off: (ok, clocks)."""
         _, st_addr, st_reg, _ = OBS_FIFOS[fifo]
@@ -1518,7 +1979,10 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         return ok, clocks
 
     async def _obs_integrity_leg(self, fifo: str) -> None:
-        """CHK-FIFO-OBS-PARITY, OBS-FIFO-PARITY-EMPTY, CHK-FIFO-OBS-PTR and CHK-FIFO-PTR-RESET.
+        """The integrity checks of one observe FIFO.
+
+        CHK-FIFO-OBS-PARITY, INFO-FIFO-PARITY-EMPTY, CHK-FIFO-OBS-PTR, CHK-FIFO-PTR-BLOCK,
+        CHK-FIFO-PTR-FLUSH (raw-noise FIFO only) and CHK-FIFO-PTR-RESET.
 
         Golden: architecture.adoc:190-192 (the observe FIFOs have the parity and
         pointer-pair checks of the main FIFO, and an error in any of the three sets
@@ -1545,7 +2009,7 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         sel_rb = int(dut.esrc_fifo_inj_fifo.value)
         dut.esrc_fifo_parity_inject_i.value = 1
         await ClockCycles(dut.clk_i, 2)
-        self.chk.obs(
+        self.chk.info(
             "FIFO-OBS-PARITY-PRE-POP",
             fifo=fifo,
             fifo_error=await self._fifo_error(),
@@ -1586,6 +2050,7 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         # Pointer: a FIFO that is neither empty nor full, one push window and one pop.
         dut.esrc_fifo_inj_fifo.value = sel
         part_ok, _ = await self._obs_fill(fifo, 2, LAT_FACTOR * OBS_PUSH_WORDS * word_clk)
+        part_level = (await self._obs_status(fifo))[0]
         t0 = self._now()
         await self._rd(rd_addr)
         clean_pop = max(1, self._now() - t0)
@@ -1597,6 +2062,7 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         await ClockCycles(dut.clk_i, 2)
         push_clk = OBS_PUSH_WORDS * word_clk
         await self._obs_capture(fifo, 1)
+        raw_enable_rb = await self._obs_capture_rb(fifo)
         await ClockCycles(dut.clk_i, push_clk)
         await self._obs_capture(fifo, 0)
         await self._rd(rd_addr)
@@ -1610,10 +2076,14 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
             "FIFO-OBS-PTR",
             part_ok
             and int(dut.esrc_fifo_inj_fifo.value) == sel
+            and level == part_level - 1
             and 1 <= level <= DEPTH - 1
+            and raw_enable_rb == 1
             and e4 == 0,
             fifo=fifo,
+            level_before_pop=part_level,
             level_before_inject=level,
+            raw_enable_rb=raw_enable_rb,
             pre_error=e4,
         )
         fields = {
@@ -1630,6 +2100,10 @@ class sep_esrc_fifo_flow_rand_test(sep_base_test):
         if not detect:
             fields["reason"] = "timeout"
         self.chk.ok("FIFO-OBS-PTR", detect and e4 == 0, **fields)
+        await self._ptr_block_obs(fifo, push_clk)
+        if fifo == "noise":
+            await self._ptr_flush(push_clk)
+            await self._ptr_error()
         await self._ptr_reset(fifo)
 
     async def _obs_pop_to_empty(self, fifo: str) -> int:

@@ -25,7 +25,7 @@ this order, over the CPU-LSU master on ``s_axi``:
   ``hw/sys/sep/doc/clk_rst.adoc``, Clock Distribution). Of two writes with no
   poll between them, separated by 8 and by a drawn 9 to 12 ``clk_ref_i`` periods,
   the second one holds (CHK-REFCNT-SPACED;
-  ``doc/programmer/src/sep-smc-common.adoc:522-524``).
+  ``doc/programmer/src/sep-smc-common.adoc:523-525``).
 * Leg T. The bark status and then the bite request follow the count reads that
   reach the bark and bite thresholds, neither earlier than threshold - A nor
   later than threshold + A + D_pass in count (D_pass: the most the count
@@ -137,7 +137,7 @@ WDOG_BARK_THOLD" (``vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/README.md:
   the watchdog count reaches its own threshold", ``hw/sys/sep/doc/watchdog.adoc:27``),
   so an event that fires early fails with no allowance. ``A`` stays only in the
   bounds on the bus reads. No text states the latency from the threshold to
-  the rise at the taps: OBS-WDT-BITE-LAT logs, for each run of CHK-WDT-ORDER
+  the rise at the taps: INFO-WDT-BITE-LAT logs, for each run of CHK-WDT-ORDER
   and CHK-WDT-MAX, the count tap at the first bark and bite rise minus its
   threshold.
 
@@ -411,7 +411,7 @@ CTRL-WDT-THOLD-ZERO, CTRL-WDT-THOLD-BELOW, CTRL-WKUP-THOLD-ZERO, CTRL-WKUP-CARRY
 CTRL-CLKI-STOPPED, CTRL-REFCNT-SPACED, CTRL-WDT-PAUSE-RUN, CTRL-WDT-ALERT-RESP,
 CTRL-WDT-ALERT-REACH, CTRL-WDT-INTRTEST-WKUP-CAUSE.
 Observations (not graded): INFO-WDT-CLKSTOP-AFTER, INFO-BITE-CLEAR-EDGE,
-INFO-REFCNT-SPACED-LAT, OBS-WDT-BITE-LAT,
+INFO-REFCNT-SPACED-LAT, INFO-WDT-BITE-LAT,
 INFO-WDT-ALERT-RESP, INFO-WDT-INTRTEST-WKUP-CAUSE.
 
 The graded window (owner code of this test) opens at leg R and closes for the
@@ -569,7 +569,7 @@ CLKSTOP_RUN = 8  # clk_i cycles after the leg H restart before the first read
 # both miss the bound of 1 of CHK-WDT-CLKSTOP-COUNT.
 CLKSTOP_MIN_E = 4
 # Spaced reload pair of leg R. SPACED_MIN_REF: "separate consecutive writes by at least
-# eight reference-clock periods" (doc/programmer/src/sep-smc-common.adoc:522-524).
+# eight reference-clock periods" (doc/programmer/src/sep-smc-common.adoc:523-525).
 SPACED_MIN_REF = 8
 SPACED_MAX_REF = 12  # largest drawn spacing (environment choice)
 # clk_ref_i period of the pairs, in clk_i periods: longer than the issue-to-AW time of a
@@ -1081,8 +1081,8 @@ class sep_timer_clock_contract_test(sep_base_test):
                 # previous sample minus the completion-to-completion cycles of a gap-0
                 # read (lat, measured on each read), mod k. Claim: the completing clk_i
                 # edge of the walk reads takes every position of the clk_ref_i period
-                # (hw/sys/sep/dv/docs/test_contracts/memory_boot_reset.adoc:1837-1838,
-                # CHK-REFCNT-PHASE; hw/sys/sep/dv/docs/SEP_FCOV.adoc:5117, cp_xdomain_phase).
+                # (hw/sys/sep/dv/docs/test_contracts/memory_boot_reset.adoc:1849-1850,
+                # CHK-REFCNT-PHASE; hw/sys/sep/dv/docs/SEP_FCOV.adoc:5338, cp_xdomain_phase).
                 prev, tp = r2, t2
                 pos_prev = self._ref_pos(tp, k)
                 lat = 0
@@ -1258,7 +1258,7 @@ class sep_timer_clock_contract_test(sep_base_test):
         """CHK-REFCNT-SPACED: of two writes d clk_ref_i edges apart, the second one holds.
 
         Spec: "separate consecutive writes by at least eight reference-clock
-        periods" (doc/programmer/src/sep-smc-common.adoc:522-524), and the readback
+        periods" (doc/programmer/src/sep-smc-common.adoc:523-525), and the readback
         is "at or just above the written value"
         (hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc:103-106). V1 is written,
         then V2 with no read between, d edges after the B handshake of V1 (counted
@@ -1662,8 +1662,8 @@ class sep_timer_clock_contract_test(sep_base_test):
         # compare that fires one count late (">" for ">=") is not graded.
         above = {ev: rise[ev] - thr for ev, thr in (("bark", bx), ("bite", dx))}
         self.logger.info(
-            "OBS-WDT-BITE-LAT: seed=%d chk=%s run=%s bark_rise_minus_thold=%d "
-            "bite_rise_minus_thold=%d bark_thold=%d bite_thold=%d",
+            "INFO-WDT-BITE-LAT: seed=%d chk=CHK-WDT-FIRE-NOT-EARLY run_chk=%s run=%s "
+            "bark_rise_minus_thold=%d bite_rise_minus_thold=%d bark_thold=%d bite_thold=%d",
             self.tcfg.seed,
             chk,
             tag,

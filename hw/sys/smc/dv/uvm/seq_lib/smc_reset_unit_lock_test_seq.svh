@@ -9,12 +9,12 @@
 // Semantics are taken from the RDL, not assumed. Both lock fields are
 // `sw=rw; hw=r; onwrite=woset;` with reset 0, one bit per subsystem, and each
 // lock's description names the register it guards and the per-bit hold rule:
-// SS_CONFIG_LOCK "lock[s] down SS config. If bit 0 is written, then bit 0 of
-// other SS config cannot be written to again" (reset_unit.rdl SS_CONFIG_LOCK),
-// and SS_COLD_RESET_LOCK the same for SS cold reset. So a
-// locked bit keeps its value on read-back. The RDL does not state how the
-// bus answers a write that hits locked bits; CHK-CSR-RESP requires OKAY there
-// as this bench's working assumption, recorded in the VPLAN row.
+// once bit i of SS_CONFIG_LOCK is set, "SS_CONFIG bit i then ignores writes
+// until the primary reset clears the lock", and a write that touches locked
+// bits "completes with OKAY: the locked bits keep their value and the unlocked
+// bits of the same write apply" (reset_unit.rdl SS_CONFIG_LOCK);
+// SS_COLD_RESET_LOCK says the same of SS_COLD_RESET_N. CHK-CSR-RESP requires
+// that OKAY.
 //
 // Two things stop the masking leg passing for the wrong reason:
 //

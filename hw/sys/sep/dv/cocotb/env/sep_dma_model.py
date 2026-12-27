@@ -9,10 +9,10 @@ the write-strobe byte lanes of each write beat on the 64-bit DMA master
 (``hw/sys/sep/doc/dma.adoc:57-58``).
 
 ``DmaZeroFill`` models a zero fill (CONTROL.OPCODE 4, ``dma.hjson``;
-``hw/sys/sep/doc/dma.adoc:95-98``): no read, and each write beat clears the
+``hw/sys/sep/doc/dma.adoc:108-111``): no read, and each write beat clears the
 bytes it covers. Its final beat can be narrower than the width
-(``dma.adoc:117-121``); the enabled memory range stops the fill at the first
-beat that leaves it, before that beat is written (``dma.adoc:102-108``).
+(``dma.adoc:130-134``); the enabled memory range stops the fill at the first
+beat that leaves it, before that beat is written (``dma.adoc:115-121``).
 
 Transaction k runs from 0 to total/w - 1. Its chunk is j = floor(k*w/C) and
 its position in the chunk is p = k - j*C/w. The address of transaction k at a
@@ -176,12 +176,12 @@ class ZeroBeat:
 
 @dataclass(frozen=True)
 class DmaZeroFill:
-    """One zero fill (OPCODE 4, ``hw/sys/sep/doc/dma.adoc:95-98``) as software programs it.
+    """One zero fill (OPCODE 4, ``hw/sys/sep/doc/dma.adoc:108-111``) as software programs it.
 
     A transfer of more than one chunk has a ``chunk`` that is a multiple of
     the width, so only the last beat of the transfer can be narrower than the
     width; that beat covers only the remaining bytes and no byte past
-    TOTAL_DATA_SIZE is written (``dma.adoc:117-121``).
+    TOTAL_DATA_SIZE is written (``dma.adoc:130-134``).
     """
 
     dst_base: int
@@ -221,7 +221,7 @@ class DmaZeroFill:
 
         The engine checks each beat before it writes it and stops at the first
         beat whose bytes leave the range; the beats before it remain
-        (``hw/sys/sep/doc/dma.adoc:102-108``).
+        (``hw/sys/sep/doc/dma.adoc:115-121``).
         """
         out = []
         for beat in self.beats():

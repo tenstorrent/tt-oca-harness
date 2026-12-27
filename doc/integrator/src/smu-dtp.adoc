@@ -307,8 +307,9 @@ The SMU keeps these protections in both builds:
   bridges, and the eFuse field locks.
 * The lifecycle gate of the SMC and SEP IC_RESET overrides by `stap_smc` and
   `stap_sep`.
-* The synchronizers and the hazard-free multiplexers of the reset overrides and
-  the boot stall, and the reset roots that have no override.
+* The synchronizers and the hazard-free multiplexers of the reset overrides, the
+  boot-stall synchronizer and its two-clock release filter, and the reset roots
+  that have no override.
 * The scan exclusion of the `_n0_scan` flops.
 * With `CFG.SEP = 0`, the error subordinate on the SEP OTP bridge.
 * With `CFG.JTAG_ENABLE = 0`, the SEP DMI reaches the SEP core only while

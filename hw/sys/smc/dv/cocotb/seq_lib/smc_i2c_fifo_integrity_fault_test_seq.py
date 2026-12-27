@@ -38,6 +38,15 @@ the fault is real, on the controller TX (FMT) FIFO of I2C0:
   the fault persists must leave it set: the field reports the pointer
   mismatch and holds until the FIFO reset.
 
+The pointer copy follows the header of the vendored OpenTitan `prim_count.sv`
+(lines 7 to 14): "The sum of both counters must remain constant and equal to
+2**Width-1 or otherwise an err_o will be asserted", and a clear returns the
+primary counter to its reset value, 0 here, and the secondary to match. So the
+secondary copy of a cleared pointer is all ones. That the FIFO pointers are
+`prim_count` instances is a reading: no hand-written document states it.
+`hw/ip/i2c/doc/index.adoc`: "The pointer error holds until the FIFO is cleared
+or reset".
+
 Tokens `CHK-I2C-FIFO-INTG-REAL` (the output, the RAS bit, the interrupt line
 and the clearing) and `CHK-I2C-FIFO-INTG-STATUS` (the status bit after a W1C
 under the parity fault, and under the pointer fault before and after a W1C),

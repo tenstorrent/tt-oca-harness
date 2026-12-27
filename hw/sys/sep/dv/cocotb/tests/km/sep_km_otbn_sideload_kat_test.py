@@ -200,7 +200,7 @@ class sep_km_otbn_sideload_kat_test(sep_base_test):
         # CHK-F: 2-share masking non-degeneracy (frontdoor). The keydump
         # also wrote OTBN's raw KEY_S0/S1 WSRs (the shares) to DMEM. Each engine
         # receives two key shares whose XOR is the key, the first a DRBG mask
-        # (hw/ip/key_manager/doc/architecture.adoc:403-404): shares non-trivial,
+        # (hw/ip/key_manager/doc/architecture.adoc:407-408): shares non-trivial,
         # distinct, neither equals the key, and share0 ^ share1 reconstructs the
         # known key.
         assert [a ^ b for a, b in zip(s0, s1)] == kat, (

@@ -5,8 +5,11 @@
 Both halves of the filter are exercised on the same address in the same locked
 state, each paired with a privileged access as its positive control:
 
-  * READ half -- an unprivileged read is refused with DECERR and the error-slave
-    signature 0xBADCAB1E, while the privileged read returns the programmed word.
+  * READ half -- an unprivileged read is refused with DECERR and does not carry
+    the programmed word, while the privileged read returns that word.
+    ``hw/ip/gpio/doc/architecture.adoc`` (Register Access Filtering) sends a
+    mismatch "to an error responder", so the register's word must not appear;
+    the responder's own word is not stated and is logged.
   * WRITE half -- an unprivileged write of the value that would DISARM the
     filter is refused with DECERR, the code the Programmer's Guide GPIO section
     (`doc/programmer/src/smc-programming.adoc`, "Configuring Access Filtering") specifies for a
@@ -76,6 +79,8 @@ class smc_gpio_filter_access_sep_test_seq(SmcCsrSeq):
         #: Response codes the DUT returned on each denied access, published so
         #: the testcase module can report measurements rather than flags.
         self.denied_resps: list[int] = []
+        #: Read words that came with a refusal, logged and not compared.
+        self.denied_words: set[int] = set()
 
     @staticmethod
     def _filter_word(requirement: int) -> int:
@@ -111,8 +116,10 @@ class smc_gpio_filter_access_sep_test_seq(SmcCsrSeq):
         self.denied_resps.append(item.resp_code)
         return item.resp_code
 
-    async def _read_denied_decerr(self, name: str, addr: int, prot: int = _PROT_UNPRIV) -> int:
-        """Unprivileged ACCESS_FILTER read must DECERR with 0xBADCAB1E.
+    async def _read_denied_decerr(
+        self, name: str, addr: int, held: int, prot: int = _PROT_UNPRIV
+    ) -> int:
+        """A refused ACCESS_FILTER read must DECERR without the ``held`` register word.
 
         DECERR is the code the Programmer's Guide GPIO section
         (`doc/programmer/src/smc-programming.adoc`, "Configuring Access Filtering") specifies
@@ -133,9 +140,10 @@ class smc_gpio_filter_access_sep_test_seq(SmcCsrSeq):
             f"resp={item.resp_code} ({_RESP_NAME.get(item.resp_code, '?')})"
         )
         got = item.rdata & 0xFFFF_FFFF
-        assert got == (self.ERR_SLAVE_SIGNATURE & 0xFFFF_FFFF), (
-            f"{name} @ 0x{addr:08x}: expected 0x{self.ERR_SLAVE_SIGNATURE:08x}, got 0x{got:08x}"
+        assert got != held, (
+            f"{name} @ 0x{addr:08x}: the refused read returned the register word 0x{got:08x}"
         )
+        self.denied_words.add(got)
         self.denied_resps.append(item.resp_code)
         return item.rdata
 
@@ -165,7 +173,7 @@ class smc_gpio_filter_access_sep_test_seq(SmcCsrSeq):
                     await self.csr_write(f"{tag}_WR", addr, word, prot=prot)
                     admitted += 2
                 else:
-                    await self._read_denied_decerr(f"{tag}_RD", addr, prot=prot)
+                    await self._read_denied_decerr(f"{tag}_RD", addr, word, prot=prot)
                     await self._write_denied(f"{tag}_WR", addr, self._filter_word(prot), prot=prot)
                     denied += 2
             await self.csr_read(
@@ -202,11 +210,13 @@ class smc_gpio_filter_access_sep_test_seq(SmcCsrSeq):
         )
         cocotb.log.info("CHK-GPIO-FILTER-PRIV: GPIO0 ACCESS_FILTER 0x%x with AxPROT=1", got)
 
-        resp = await self._read_denied_decerr("GPIO0_FILTER_UNPRIV", GPIO0_FILTER)
+        resp = await self._read_denied_decerr("GPIO0_FILTER_UNPRIV", GPIO0_FILTER, _FILTER_LOCK)
         cocotb.log.info(
-            "CHK-GPIO-FILTER-UNPRIV: GPIO0 ACCESS_FILTER AxPROT=0 read -> resp=%s rdata=0x%08x",
+            "CHK-GPIO-FILTER-UNPRIV: GPIO0 ACCESS_FILTER AxPROT=0 read -> resp=%s, rdata "
+            "0x%08x is not the armed word 0x%x",
             _RESP_NAME.get(AXI_RESP_DECERR),
             resp & 0xFFFF_FFFF,
+            _FILTER_LOCK,
         )
 
         # Write half of the same filter, on the same address, in the same locked
@@ -249,9 +259,14 @@ class smc_gpio_filter_access_sep_test_seq(SmcCsrSeq):
         got = await self.csr_read(
             "GPIO1_FILTER_PRIV", GPIO1_FILTER, expected=_FILTER_LOCK, prot=_ARPROT_PRIV
         )
-        resp = await self._read_denied_decerr("GPIO1_FILTER_UNPRIV", GPIO1_FILTER)
+        resp = await self._read_denied_decerr("GPIO1_FILTER_UNPRIV", GPIO1_FILTER, _FILTER_LOCK)
         cocotb.log.info(
             "CHK-GPIO-FILTER-GPIO1: GPIO1 ACCESS_FILTER priv=0x%x unpriv rdata=0x%08x DECERR",
             got,
             resp & 0xFFFF_FFFF,
+        )
+        cocotb.log.info(
+            "OBS-GPIO-FILTER-DENIED-RDATA: refused reads carried %s; no document gives the "
+            "word, so it is not compared",
+            sorted(f"0x{word:08x}" for word in self.denied_words),
         )

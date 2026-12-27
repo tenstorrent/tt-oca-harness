@@ -2,7 +2,8 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """smu_isolation_ack_exit_test - the isolation acknowledges at the SMU boundary.
 
-Steps S1-S3, checkers CHK-SMU-ISO-ACK-EARLY-EXIT and CHK-SMU-ISO-ACK-TIMEOUT-CAPTURE.
+Steps S1-S4, checkers CHK-SMU-ISO-ACK-EARLY-EXIT, CHK-SMU-ISO-ACK-TIMEOUT-CAPTURE and
+CHK-SMU-ISO-ACK-HELD-LANE.
 Spec: hw/sys/smc/doc/clk_rst.adoc (Isolation Sequence and Cool Reset, Timing and Recovery),
 hw/sys/smu/doc/port_table.adoc (isolate_req_ack_i, isolate_req_o).
 """

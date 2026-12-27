@@ -5,7 +5,7 @@
 no_cpu, real fuse sense, LC_PROD. Stages write-lock and read-lock on two
 seed-selected SPARE fields plus an unlocked contrast in the same OTP image,
 then accesses the *shadow* aperture. Source 34 (vector bit [33]) is the eFuse
-locked-field access violation interrupt (hw/sys/sep/doc/interrupts.adoc:199-204;
+locked-field access violation interrupt (hw/sys/sep/doc/interrupts.adoc:200-205;
 :22-23, bit i is PIC source i + 1): a one-cycle pulse for each shadow read or
 write that a field lock blocks, also stated in
 hw/sys/sep/doc/otp_fuse_controller.adoc:117-120. The probe is sampled on every
@@ -66,7 +66,7 @@ readback equals the read before the write, and the sensed shadow word
 CTRL-SECTM-LATCH logs ``secure_tm_o`` after each sense and requires 0 before
 the control half and 1 before the deny half. A refused write is a write that a
 lock blocks: secure test mode adds a shadow write lock
-(hw/ip/efuse/doc/architecture.adoc:438-439) on the fields that
+(hw/ip/efuse/doc/architecture.adoc:462-463) on the fields that
 otp_fuse_controller.adoc:222-228 (section Shadow Register Updates and Test-Mode
 Protection) lists. So otp_fuse_controller.adoc:117-120
 applies: CHK-LOCK-WR-RESP (``case=sectm``) grades its BRESP as SLVERR, and
@@ -74,7 +74,7 @@ CHK-SECTM-IRQ grades the one-clock pulse of [33]: low at the clock edge before
 each refused write, high at exactly one clock edge of its watched window, and low at every
 clock edge of the readback that follows. The same section lets an
 implementation block further fields, so no specification sentence states
-whether a spare takes a write at secure_tm=1: OBS-SECTM-CONTRAST logs the
+whether a spare takes a write at secure_tm=1: INFO-SECTM-CONTRAST logs the
 response, readback and [33] clocks of a spare write with the strap high and
 grades none of them.
 The strap-low half is the positive control: without it a DUT whose
@@ -188,7 +188,7 @@ class sep_locked_field_access_irq_path_test(sep_base_test):
         read path, so a read path that returns 0 at secure_tm=1 cannot hide a
         refused write that landed in the shadow.
 
-        CHK-SECTM-IRQ grades the one-clock pulse of [33] (interrupts.adoc:199-204;
+        CHK-SECTM-IRQ grades the one-clock pulse of [33] (interrupts.adoc:200-205;
         otp_fuse_controller.adoc:117-120): low at the clock edge before the
         refused write, high at exactly one clock edge of its watched window
         (``_access_watching``), and low at every clock edge of the readback
@@ -338,7 +338,7 @@ class sep_locked_field_access_irq_path_test(sep_base_test):
             drv, cfg.unlocked_field, word_idx=cfg.unlocked_word
         )
         self.logger.info(
-            "OBS-SECTM-CONTRAST: %s[%d] at secure_tm=1 BRESP=%s before=0x%08x "
+            "INFO-SECTM-CONTRAST: %s[%d] at secure_tm=1 BRESP=%s before=0x%08x "
             "wdata=0x%08x readback=0x%08x landed=%d [33] high_clks write=%d readback=%d",
             cfg.unlocked_field,
             cfg.unlocked_word,
@@ -438,7 +438,7 @@ class sep_locked_field_access_irq_path_test(sep_base_test):
     ) -> None:
         """CHK-LF-IRQ-DEASSERT: a blocked access pulses [33] for one clock.
 
-        interrupts.adoc:199-204 and otp_fuse_controller.adoc:117-120: one
+        interrupts.adoc:200-205 and otp_fuse_controller.adoc:117-120: one
         high clock edge in the watched window of the access
         (``_access_watching``), low at the clock edge after that window, and no
         high clock edge in the window of the read that follows a locked write.
@@ -489,7 +489,7 @@ class sep_locked_field_access_irq_path_test(sep_base_test):
         The access is the first of its segment after a reset, so the field
         holds the staged ``unlocked_pattern`` and the line is low before it
         (CTRL-IRQ-IDLE). An unlocked access is no locked-field access
-        violation (interrupts.adoc:199-204), so [33] does not rise.
+        violation (interrupts.adoc:200-205), so [33] does not rise.
         """
         if cfg.unlocked_write == cfg.unlocked_pattern:
             raise AssertionError(

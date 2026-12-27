@@ -319,7 +319,9 @@ module smu #(
   output logic  smc_fuse_sense_done_o,          // SMC fuse sense complete.
   output logic  smc_fuse_reset_n_delayed_o,     // Fuse-released SMC reset, active-low, delayed by
                                                 // 16 SMC clock stages and held low while boot stall
-                                                // is asserted.
+                                                // is asserted. Follows the JTAG fuse-reset
+                                                // override, and is scan_rst_ni while test_en_i is
+                                                // high.
 
   output logic  skip_mem_repair_o,              // Skip memory repair during boot.
   input  logic  ext_boot_seq_done_i,            // External boot sequence complete.
