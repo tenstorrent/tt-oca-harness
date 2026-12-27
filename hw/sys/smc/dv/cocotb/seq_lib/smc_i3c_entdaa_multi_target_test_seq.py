@@ -2,11 +2,9 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """ENTDAA on I3C0 with two targets, then a private write to each.
 
-The single-instance bench has no I3C target, so every transfer the other I3C
-leaves queue ends in an address NACK. This leaf puts two pin-level targets on
-the I3C0 bus (`smc_i3c_target_model.py`) and runs the dynamic address
-assignment the MIPI I3C Basic specification defines for a bus with several
-targets.
+This leaf puts two pin-level targets on the I3C0 bus
+(`smc_i3c_target_model.py`) and runs the dynamic address assignment the MIPI
+I3C Basic specification defines for a bus with several targets.
 
 I3C0 is brought up as the active controller the way
 `smc_i3c_private_write_test_seq.py` does. DAT entries 0 and 1 are preloaded

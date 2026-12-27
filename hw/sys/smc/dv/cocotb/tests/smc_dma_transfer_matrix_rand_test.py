@@ -16,6 +16,7 @@ class smc_dma_transfer_matrix_rand_test(smc_base_test):
 
     required_evidence = (
         "CHK-DXM-BURST-BOUND",
+        "CHK-DXM-BURST-OWNER",
         "CHK-DXM-BYTE-EXACT",
         "CHK-DXM-DONE-ID",
         "CHK-DXM-ND-CLEAR",
@@ -24,7 +25,7 @@ class smc_dma_transfer_matrix_rand_test(smc_base_test):
         "CHK-NONVAC",
         "CHK-TIMEOUT-PATHS",
     )
-    min_evidence = 8
+    min_evidence = 9
 
     auto_protocol_vip = False
 

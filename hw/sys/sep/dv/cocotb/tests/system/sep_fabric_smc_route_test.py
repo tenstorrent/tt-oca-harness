@@ -23,7 +23,7 @@ The seed draws configuration A (base ``0x4000_0000``) or configuration B (base
 The leaf drives the aperture through the BH-SMC hook before reset release, and
 the checks below run on that configuration.
 
-The last leg changes the aperture after reset. The SMU datasheet allows an
+The aperture-change leg changes the aperture after reset. The SMU datasheet allows an
 aperture change once outstanding transactions have completed, but the SMU
 address map programs apertures before any cross-subsystem traffic, and no
 document states which transaction sees the new decode. With no LSU access in
@@ -76,6 +76,37 @@ DECERR, SLVERR and OKAY, each with a seeded response user or its complement.
   against the responder's: no document states the response user of the SMC
   path.
 
+The queue leg runs after the responder replies, at the configuration base. The
+responder takes one write and one read at a time (``tb/sep_smc_route_mem.sv``),
+so eight 8-byte writes issued back to back, then eight reads of the same words,
+wait in front of it. Each access carries its own AxID, a DV stimulus choice that
+opens more accesses than the CPU LSU does. A seeded stream of its own draws the
+words, the data (a different value per word, in both halves), the AxID of each
+access and the order of the reads.
+
+* CHK-SMC-QUEUE-ID: each access gets one response with its AxID at the LSU port
+  (IHI 0022, transaction identifiers).
+* CHK-SMC-QUEUE-RESP: that response carries the code the responder gave the access
+  (IHI 0022 A3.4.4), and every access completes within the AXI timeout. The writes
+  get OKAY, SLVERR and DECERR in turn over their issue order, from a drawn first
+  code, so an exchange of the responses of two writes fails unless they were issued
+  three or six places apart, where both have the same code. The reads get OKAY;
+  CHK-SMC-QUEUE-DATA shows an exchange of two reads.
+* CHK-SMC-QUEUE-PORT: each access takes one PR-SMC address beat with its address,
+  AxLEN 0 and AxSIZE 3, no PR-OUT beat, and no other beat appears. A write beat
+  carries the issued data on all lanes; W data follow the AW order (IHI 0022,
+  write data ordering). The eight AxIDs stay different at the port, because an
+  interconnect only appends bits to the AxID of an initiator (IHI 0022,
+  interconnect use of transaction identifiers); the ID layout is not graded.
+* CHK-SMC-QUEUE-DATA: each read returns the data written to its word.
+* CTRL-SMC-QUEUE-REACH: on AW, W and AR the port shows VALID without READY, and
+  at least two beats that had time to cross an idle path wait there at once.
+
+``+sep_neg_smc_queue=<id|resp|swap|port|data|reach>`` is the negative control: it
+changes the stimulus of this leg, never an expected value, and the named check
+must fail. ``swap`` exchanges the AxIDs of the first two writes, which looks like
+an exchange of their responses, and CHK-SMC-QUEUE-RESP must fail.
+
 The base-draw leg runs last, in both configurations. ``GLOBAL_BASE`` is a 56-bit
 field that must be aligned to the fixed 16 MiB ``REGION_SIZE``
 (``hw/sys/smc/regs/blocks/smc_base_config/smc_base_config.rdl``), and firmware
@@ -121,7 +152,7 @@ AxSIZE 3, AxPROT ``0b001`` (``hw/sys/sep/doc/cpu.adoc``, ``sep-cpu-axprot-table`
 AxCACHE ``0b1111`` and AxREGION address bits 31:28 (``cpu.adoc``, memory
 attributes), AxQOS 0, AxLOCK 0, and an AxID below 4 (a DV stimulus choice; the
 ID check grades the echo, not the range). A seeded stream of its own draws the
-first AxID, an AxUSER with bits 8:7 set (the second access complements bits 11:4
+first AxID (1 or 2), an AxUSER with bits 8:7 set (the second access complements bits 11:4
 and the AxID bits 1:0), a ``cacheable`` value from 1 to 14 and the words. One
 8-byte word inside the aperture is written and read directly; one alias region
 (``alias_remap.rdl``, REGION_ATTRS) maps an SMU-window page at AxREGION ``0xB``
@@ -138,6 +169,8 @@ and read through the alias.
   it.
 * CHK-SMC-ID: the B or R response of each access carries the issued AxID (AMBA
   IHI 0022, transaction identifiers: a response carries the ID of its request).
+  ``+sep_neg_smc_id`` (scratch runs only) issues each access with bits 0 and 1 of
+  its AxID exchanged, and this check must fail on every seed.
 
 Read data with an X or Z bit fails the read in the AXI master (VCS; Verilator is
 2-state).
@@ -145,8 +178,9 @@ Read data with an X or Z bit fails the read in the AXI master (VCS; Verilator is
 Run mode: no_cpu, ``lsu_stub_all_live``, ``+skip_fuse_sense``. RANDCFG: the
 configuration, the issued AxPROT bits 0 and 2 and the issued AxUSER values are
 drawn; the base-draw leg draws the base bits, the word offset, the byte offset
-and the data; the field leg draws its AxID, AxUSER, ``cacheable`` and words. One run covers the checks of its configuration
-only. Both configurations are covered by seed draws over merged regressions; no
+and the data; the field leg draws its AxID, AxUSER, ``cacheable`` and words; the queue leg
+draws its words, data, AxIDs, issue orders and first write code. One run covers the checks of its
+configuration only. Both configurations are covered by seed draws over merged regressions; no
 testlist entry forces a configuration.
 """
 
@@ -205,6 +239,7 @@ from seq_lib.sep_fabric_local_alias_seq import (
     SepLocalAlias,
     remapped_addr,
 )
+from seq_lib.sep_outbound_contention_seq import PinWatch, run_all
 
 TEST = "sep_fabric_smc_route_test"
 
@@ -270,9 +305,92 @@ _CACHEABLE_LSB = SEP_REMAP_WRAP_LOCAL_MASTER_ALIAS_REMAP_ALIAS_REMAP_0.field_lsb
 # the issued AxID (AMBA IHI 0022, transaction identifiers), not a value range.
 _LSU_ID_MASK = 0b11
 
+# Queue leg: one access per LSU AxID (3 bits) on an aperture page clear of the
+# other legs.
+_QUEUE_SALT = 0x534D_4351
+_QUEUE_PAGE = 0xE000
+_QUEUE_N = 8
+NEG_QUEUE = "sep_neg_smc_queue"
+# Mode -> the line that must fail.
+NEG_QUEUE_MODES = {
+    "id": "CHK-SMC-QUEUE-ID",
+    "resp": "CHK-SMC-QUEUE-RESP",
+    "swap": "CHK-SMC-QUEUE-RESP",
+    "port": "CHK-SMC-QUEUE-PORT",
+    "data": "CHK-SMC-QUEUE-DATA",
+    "reach": "CTRL-SMC-QUEUE-REACH",
+}
+NEG_ID = "sep_neg_smc_id"
+
 
 class _Csr(SepAxiRegDriver):
     _DRIVER_TAG = "SMCROUTE"
+
+
+class _QueueWatch:
+    """Clocks of the AW, W and AR beats at the LSU port and at the SMC port."""
+
+    def __init__(self) -> None:
+        self.accepted: dict[str, list[int]] = {ch: [] for ch in ("aw", "w", "ar")}
+        self.offered: dict[str, list[int]] = {ch: [] for ch in self.accepted}
+        self.taken: dict[str, list[int]] = {ch: [] for ch in self.accepted}
+
+    async def run(self) -> None:
+        top = cocotb.top
+        sigs = {
+            ch: [
+                getattr(top, n)
+                for n in (
+                    f"s_axi_{ch}valid",
+                    f"s_axi_{ch}ready",
+                    f"pr_smc_{ch}valid_o",
+                    f"pr_smc_{ch}ready_o",
+                )
+            ]
+            for ch in self.accepted
+        }
+        clk = 0
+        while True:
+            await RisingEdge(top.clk_i)
+            await ReadOnly()
+            clk += 1
+            for ch, sig in sigs.items():
+                s_valid, s_ready, p_valid, p_ready = (int(x.value) for x in sig)
+                if s_valid and s_ready:
+                    self.accepted[ch].append(clk)
+                if p_valid:
+                    self.offered[ch].append(clk)
+                    if p_ready:
+                        self.taken[ch].append(clk)
+
+    def stall_clocks(self, ch: str) -> int:
+        """Clocks of VALID without READY at the SMC port."""
+        return len(self.offered[ch]) - len(self.taken[ch])
+
+    def waiting(self, ch: str) -> int:
+        """Most beats held at the SMC port at once.
+
+        A beat counts from the clock it reaches the port over an idle path, the
+        latency of the first beat, to the clock the port takes it.
+        """
+        if not self.accepted[ch] or not self.offered[ch]:
+            return 0
+        latency = self.offered[ch][0] - self.accepted[ch][0]
+        spans = [(a + latency, t) for a, t in zip(self.accepted[ch], self.taken[ch])]
+        return max((sum(a <= clk <= t for a, t in spans) for clk, _ in spans), default=0)
+
+
+async def _drive_queue_codes(codes: dict[int, int]) -> None:
+    """Give the responder the code of the write whose AW is at the SMC port.
+
+    The responder samples the code on the edge that takes the AW, and the AW is
+    stable from the edge before it, so the falling edge between them is in time.
+    """
+    top = cocotb.top
+    while True:
+        await FallingEdge(top.clk_i)
+        if int(top.pr_smc_awvalid_o.value):
+            top.bh_smc_bresp_i.value = codes.get(int(top.pr_smc_awaddr_o.value), RESP_OKAY)
 
 
 @pyuvm.test()
@@ -893,6 +1011,9 @@ class sep_fabric_smc_route_test(sep_base_test):
         carries the issued AxID. Returns the read data of a read.
         """
         op = SepAxiOp.WRITE if write else SepAxiOp.READ
+        bus_id = axi_id
+        if NEG_ID in cocotb.plusargs:
+            bus_id = (axi_id & ~0b11) | ((axi_id & 1) << 1) | ((axi_id >> 1) & 1)
         m = self._mark()
         seq = await self._lsu(
             op,
@@ -902,7 +1023,7 @@ class sep_fabric_smc_route_test(sep_base_test):
             user=user,
             size=3,
             attrs=lsu_attrs(local, 3, write=write),
-            axi_id=axi_id,
+            axi_id=bus_id,
         )
         ch = "aw" if write else "ar"
         beats = self.taps["PR-SMC"].since(m["PR-SMC"])
@@ -936,8 +1057,14 @@ class sep_fabric_smc_route_test(sep_base_test):
 
     async def _field_leg(self, base: int) -> None:
         """AxCACHE, AxUSER and AxID of 8-byte aperture accesses, direct and through an alias."""
+        if NEG_ID in cocotb.plusargs:
+            self.logger.info(
+                "INFO-NEG-CONTROL: +%s exchanges AxID bits 0 and 1 on the bus; CHK-SMC-ID must fail",
+                NEG_ID,
+            )
         rng = SepSeededRng(self.random_seed() ^ _FIELD_SALT)
-        k = rng.randrange(1, _LSU_ID_MASK + 1)
+        # 1 or 2: with 0 or 3 an exchange of AxID bits 0 and 1 changes neither ID.
+        k = rng.randrange(1, _LSU_ID_MASK)
         x = rng.getrandbits(8) | 0x18
         users = ((x << 4) | SEP_SOURCE_ID, ((x ^ 0xFF) << 4) | SEP_SOURCE_ID)
         cacheable = rng.randrange(1, 0xF)
@@ -1043,7 +1170,7 @@ class sep_fabric_smc_route_test(sep_base_test):
                 "INFO-SMC-RESP-USER: %s responder_user=0x%03x initiator_%suser=%s",
                 tag,
                 u,
-                d.lower() if write else "r",
+                "b" if write else "r",
                 user_text(seen),
             )
         for pin in ("bh_smc_bresp_i", "bh_smc_rresp_i", "bh_smc_rsp_user_i"):
@@ -1053,6 +1180,187 @@ class sep_fabric_smc_route_test(sep_base_test):
             "(writes SLVERR, DECERR, OKAY; reads DECERR, SLVERR, OKAY)",
             len(cells),
         )
+
+    async def _queue_issue(self, write: bool, cells: list, neg: str | None) -> None:
+        """Issue one 8-byte access per ``(addr, data, axi_id)`` cell, all at once."""
+        master = self.env.axi_agent.driver.axi
+
+        async def _one(addr: int, data: int, axi_id: int) -> None:
+            kw = {
+                "size": 3,
+                "id": axi_id,
+                "prot": _LSU_PROT,
+                "user": SEP_SOURCE_ID,
+                "attrs": lsu_attrs(addr, 3, write=write),
+                "check_response": False,
+                "timeout_ns": int(self.cfg.axi_timeout_ns),
+            }
+            try:
+                if write:
+                    await master.write_bytes_result(addr, data.to_bytes(8, "little"), **kw)
+                else:
+                    await master.read_bytes_result(addr, 8, **kw)
+            except AssertionError as exc:
+                raise AssertionError(
+                    f"CHK-SMC-QUEUE-RESP FAIL: dir={'W' if write else 'R'} addr=0x{addr:08x} "
+                    f"id={axi_id}: no response within {kw['timeout_ns']} ns ({exc})"
+                ) from exc
+
+        issued = list(cells)
+        if write and neg == "id":
+            issued[0] = (*issued[0][:2], issued[1][2])
+        if write and neg == "swap":
+            issued[:2] = [(*issued[0][:2], issued[1][2]), (*issued[1][:2], issued[0][2])]
+        if write and neg == "port":
+            addr, data, axi_id = issued[0]
+            issued[0] = (addr, data ^ 1, axi_id)
+        accesses = [_one(*c) for c in issued]
+        if neg == "reach":
+            for access in accesses:
+                await access
+        else:
+            await run_all(accesses)
+
+    def _chk_queue(
+        self, write: bool, cells: list, codes: dict[int, int], pins: PinWatch, mark: dict
+    ) -> None:
+        """The CHK-SMC-QUEUE checks of eight writes or eight reads.
+
+        ``codes`` holds the responder's code of each write by address; a read gets OKAY.
+        """
+        d, ch = ("W", "aw") if write else ("R", "ar")
+        assert not pins.xz, f"CHK-SMC-QUEUE-ID FAIL: dir={d} X/Z at the LSU port: {pins.xz}"
+        responses = pins.b if write else pins.r
+        beats = self.taps["PR-SMC"].since(mark["PR-SMC"])
+        addr_beats = [b for b in beats if b.ch == ch]
+        w_beats = [b for b in beats if b.ch == "w"]
+        c = self._counts(mark)
+        n_w = len(cells) if write else 0
+        n_other = len(beats) - len(addr_beats) - len(w_beats)
+        port_ids = {b.id for b in addr_beats}
+        total = (
+            f"dir={d} accesses={len(cells)} responses={len(responses)} "
+            f"port_{ch}={len(addr_beats)} port_w={len(w_beats)} port_other={n_other} "
+            f"port_ids={sorted(_hx(i) for i in port_ids)} out_seen={c['out_aw'] + c['out_ar']}"
+        )
+        for addr, data, axi_id in cells:
+            tag = f"dir={d} addr=0x{addr:08x} id={axi_id}"
+            # PinWatch rows: (cycle, id, resp) for B, (cycle, id, resp, data, last) for R.
+            got = [r for r in responses if r[1] == axi_id]
+            line = f"{tag} responses_with_id={len(got)}"
+            assert len(got) == 1, f"CHK-SMC-QUEUE-ID FAIL: {line}, expected 1; {total}"
+            self.logger.info("CHK-SMC-QUEUE-ID PASS: %s", line)
+
+            resp = got[0][2]
+            exp = codes[addr] if write else RESP_OKAY
+            line = f"{tag} resp={RESP_NAME[resp]} exp={RESP_NAME[exp]}"
+            assert resp == exp, f"CHK-SMC-QUEUE-RESP FAIL: {line}"
+            self.logger.info("CHK-SMC-QUEUE-RESP PASS: %s", line)
+
+            at = [i for i, b in enumerate(addr_beats) if b.addr == addr]
+            b = addr_beats[at[0]] if len(at) == 1 else None
+            line = (
+                f"{tag} smc_beats={len(at)} len_seen={_hx(b.len if b else None)} "
+                f"size_seen={_hx(b.size if b else None)} port_id={_hx(b.id if b else None)}"
+            )
+            ok = b is not None and not b.has_unknown() and (b.len, b.size) == (0, 3)
+            if write:
+                w = w_beats[at[0]] if b is not None and at[0] < len(w_beats) else None
+                line += (
+                    f" wdata_seen={_hx(w.data if w else None)} wdata=0x{data:016x} "
+                    f"strb_seen={_hx(w.strb if w else None)}"
+                )
+                ok = ok and w is not None and (w.data, w.strb, w.last) == (data, 0xFF, 1)
+            assert ok, f"CHK-SMC-QUEUE-PORT FAIL: {line}; {total}"
+            self.logger.info("CHK-SMC-QUEUE-PORT PASS: %s", line)
+
+            if not write:
+                line = f"{tag} rdata={_hx(got[0][3])} wr=0x{data:016x}"
+                assert got[0][3] == data, f"CHK-SMC-QUEUE-DATA FAIL: {line}"
+                self.logger.info("CHK-SMC-QUEUE-DATA PASS: %s", line)
+
+        assert len(responses) == len(cells), f"CHK-SMC-QUEUE-ID FAIL: extra responses; {total}"
+        exact = (len(addr_beats), len(w_beats), n_other) == (len(cells), n_w, 0)
+        assert exact and len(port_ids) == len(cells) and c["out_aw"] + c["out_ar"] == 0, (
+            f"CHK-SMC-QUEUE-PORT FAIL: {total}; expected one beat per access, one port ID per "
+            "AxID and PR-OUT silent"
+        )
+        self.logger.info("CHK-SMC-QUEUE-PORT PASS: %s", total)
+
+    async def _queue_leg(self, base: int) -> None:
+        """Eight writes, then eight reads, open at once in front of the SMC responder."""
+        neg = cocotb.plusargs.get(NEG_QUEUE)
+        if neg is not None:
+            assert neg in NEG_QUEUE_MODES, (
+                f"+{NEG_QUEUE}={neg}: expected one of {tuple(NEG_QUEUE_MODES)}"
+            )
+            self.logger.info(
+                "INFO-NEG-CONTROL: +%s=%s; %s must fail", NEG_QUEUE, neg, NEG_QUEUE_MODES[neg]
+            )
+        rng = SepSeededRng(self.random_seed() ^ _QUEUE_SALT)
+        offsets = rng.sample(range(0, PAGE, 8), _QUEUE_N)
+        # The XOR term differs in every nibble between two words, so all data differ.
+        seed_word = rng.getrandbits(64)
+        words = [
+            (base + _QUEUE_PAGE + off, seed_word ^ (k * 0x1111_1111_1111_1111))
+            for k, off in enumerate(offsets)
+        ]
+        batches = []
+        for write in (True, False):
+            rng.shuffle(words)
+            ids = rng.sample(range(_QUEUE_N), _QUEUE_N)
+            batches.append(
+                (write, [(addr, data, axi_id) for (addr, data), axi_id in zip(words, ids)])
+            )
+        start = rng.randrange(len(RESP_WR_CODES))
+        codes = {
+            addr: RESP_WR_CODES[(k + start) % len(RESP_WR_CODES)]
+            for k, (addr, _, _) in enumerate(batches[0][1])
+        }
+        n_decerr = sum(c == RESP_DECERR for c in codes.values())
+        for write, cells in batches:
+            self.logger.info(
+                "INFO-SMC-QUEUE-RAND: dir=%s issue=%s",
+                "W" if write else "R",
+                " ".join(
+                    f"0x{a:08x}/id{i}/{RESP_NAME[codes[a] if write else RESP_OKAY]}"
+                    for a, _, i in cells
+                ),
+            )
+            coder = None
+            if write:
+                # The s_axi monitor fails an unannounced DECERR beat.
+                self.env.axi_monitor.arm_expected_decerr(n_decerr)
+                if neg == "resp":
+                    cocotb.top.bh_smc_bresp_i.value = RESP_SLVERR
+                else:
+                    coder = cocotb.start_soon(_drive_queue_codes(codes))
+            if not write and neg == "data":
+                addr, data, _ = cells[0]
+                await self._lsu(SepAxiOp.WRITE, addr, data=data ^ 1, size=3)
+            mark = self._mark()
+            pins = PinWatch("s_axi").start()
+            watch = _QueueWatch()
+            sampler = cocotb.start_soon(watch.run())
+            await self._queue_issue(write, cells, neg)
+            await RisingEdge(cocotb.top.clk_i)
+            sampler.cancel()
+            pins.stop()
+            if coder is not None:
+                coder.cancel()
+            if write:
+                cocotb.top.bh_smc_bresp_i.value = RESP_OKAY
+                seen = sum(r[2] == RESP_DECERR for r in pins.b)
+                self.env.axi_monitor.release_expected_decerr(max(0, n_decerr - seen))
+            self._chk_queue(write, cells, codes, pins, mark)
+            for ch in ("aw", "w") if write else ("ar",):
+                stall, waiting = watch.stall_clocks(ch), watch.waiting(ch)
+                line = f"ch={ch} stall_clocks={stall} waiting_max={waiting}"
+                assert stall > 0 and waiting >= 2, (
+                    f"CTRL-SMC-QUEUE-REACH FAIL: {line}; expected READY low under VALID and two "
+                    "beats waiting at the SMC port"
+                )
+                self.logger.info("CTRL-SMC-QUEUE-REACH LOG: %s", line)
 
     async def run_scenario(self) -> None:
         rng = SepSeededRng(self.random_seed())
@@ -1065,7 +1373,18 @@ class sep_fabric_smc_route_test(sep_base_test):
         self.attr_seen: dict[str, set] = {}
         self.required_evidence = (
             ("CHK-SMC-ROUTE", "CHK-SMC-STATIC-ROW") if cfg == "A" else ("CHK-SMC-FIRST-MATCH",)
-        ) + ("CHK-SMC-ATTR", "CHK-SMC-BASE", "CHK-SMC-SUBWORD", "CHK-SMC-FIELDS", "CHK-SMC-ID")
+        ) + (
+            "CHK-SMC-ATTR",
+            "CHK-SMC-BASE",
+            "CHK-SMC-SUBWORD",
+            "CHK-SMC-FIELDS",
+            "CHK-SMC-ID",
+            "CHK-SMC-RESP-CODE",
+            "CHK-SMC-QUEUE-ID",
+            "CHK-SMC-QUEUE-RESP",
+            "CHK-SMC-QUEUE-PORT",
+            "CHK-SMC-QUEUE-DATA",
+        )
         self.base_rng = SepSeededRng(self.random_seed() ^ _BASE_SALT)
         bases = self._draw_bases(cfg)
         self.logger.info(
@@ -1116,6 +1435,7 @@ class sep_fabric_smc_route_test(sep_base_test):
         close_graded_window(self.logger)
         await self._field_leg(base)
         await self._resp_leg(base)
+        await self._queue_leg(base)
         await self._aperture_change(cfg)
         for b in bases:
             await self._base_leg(b)
