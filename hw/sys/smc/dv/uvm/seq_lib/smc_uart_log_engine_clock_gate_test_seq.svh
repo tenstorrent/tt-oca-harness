@@ -138,7 +138,8 @@ class smc_uart_log_engine_clock_gate_test_seq extends smc_base_test_seq;
         SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_END_ADDR_BASE_ADDR(0);
     filter_cfg = smc_top_addrmap_pkg::
         SMC_TOP_SMC_OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_FILTER_CONFIG_BASE_ADDR(0);
-    wrap_index = int'(random_pattern(16) % SmcUlogWrappers);
+    // Consecutive passes take consecutive wrappers from a seed-selected start.
+    wrap_index = scenario_seed % SmcUlogWrappers;
     entry_index = loop_index == 0 ? 0 : loop_index == 1 ? 15 : int'(random_pattern(8) % 16);
     byte_length = 8 * (1 + int'(random_pattern(8) % (MaxBytes / 8)));
     if (loop_index == 0) byte_length = 8;
@@ -252,7 +253,7 @@ class smc_uart_log_engine_clock_gate_test_seq extends smc_base_test_seq;
   endtask
 
   protected task finish_cell(int unsigned expected_size);
-    bit [31:0] lsr, value, left;
+    bit [31:0] lsr, value, left, line_errors = 0;
     bit finished = 0;
     int unsigned count = 0;
     int unsigned before_compare = scoreboard.compare_count(SmcFeatureUartLogStream);
@@ -260,8 +261,7 @@ class smc_uart_log_engine_clock_gate_test_seq extends smc_base_test_seq;
     int unsigned poll_bound = (expected_size + 2) * IdleSamples;
     for (int unsigned p = 0; p < poll_bound; p++) begin
       csr_read(uart(5), lsr, "UART drain status");
-      grade("CHK-ULOG-CG-ERROR", (lsr & SmcUlogLsrErrors) == 0, $sformatf(
-            "UART error status=%h", lsr));
+      line_errors |= lsr & SmcUlogLsrErrors;
       if ((lsr & UART_16550_MAIN_LSR_DR_MASK) != 0) begin
         csr_read(uart(0), value, "UART RBR byte");
         count++;
@@ -274,6 +274,7 @@ class smc_uart_log_engine_clock_gate_test_seq extends smc_base_test_seq;
         end
       end
     end
+    grade("CHK-ULOG-CG-ERROR", line_errors == 0, $sformatf("UART line errors=%h", line_errors));
     if (!finished)
       csr_read(engine(LogCtrl + entry_index * SmcCsrBytes), left,
                "entry length at completion timeout");
@@ -424,7 +425,7 @@ class smc_uart_log_engine_clock_gate_test_seq extends smc_base_test_seq;
         ChkRestore
     };
     seed_scenario_rng();
-    if (test_cfg.uart_log_cg_last_cell == 3) required_ids.push_back(ChkEnable);
+    if (test_cfg.uart_log_cg_last_cell >= 3) required_ids.push_back(ChkEnable);
     attach_evidence(required_ids);
     negative = test_cfg.uart_log_cg_sequence_negative;
     require_value(ChkSetup, !(negative && test_cfg.uart_log_stream_scoreboard_negative),
@@ -444,8 +445,8 @@ class smc_uart_log_engine_clock_gate_test_seq extends smc_base_test_seq;
     prepare();
     run_cell(1, "C1");
     run_cell(2, "C2");
-    if (test_cfg.uart_log_cg_last_cell == 3) run_cell(3, "C3");
-    else if (test_cfg.uart_log_cg_last_cell == 4) begin
+    if (test_cfg.uart_log_cg_last_cell >= 3) run_cell(3, "C3");
+    if (test_cfg.uart_log_cg_last_cell == 4) begin
       run_cell(4, "C4");
       run_cell(1, "FRESH");
     end

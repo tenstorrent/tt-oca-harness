@@ -59617,7 +59617,9 @@ leaves in `uvm_extended` run with `--framework uvm --tool verilator` or on VCS;
 `smc_wdt_second_stage_reset_test` and `smc_fabric_reg_clock_gate_test` are kept on VCS, a four-state
 simulator, because each samples DUT taps on every clock of its watch window and grades `$isunknown`
 of those taps as a check term of its own, not as a guard on a compared value, and that term cannot
-fail on a two-state simulator.
+fail on a two-state simulator. `smc_zeroer_reset_during_operation_test` runs on VCS only, and
+`smc_uart_log_engine_clock_gate_test` runs on VCS and has not been run on
+Verilator.
 
 On Verilator, a two-state simulator, these parts of the checks of the eight `uvm_extended` leaves
 cannot fail and are graded only on a four-state simulator: the X/Z part of every `===` and `!==`
@@ -60901,15 +60903,16 @@ outstanding".
 
 *Test Coverage*: C0 rejects a UART CSR while gated and reads it after
 ungate. C1 holds and releases a source response without gating. C2 ungates
-before releasing the response. C4 returns it while the request remains
-set, ungates, and requires the complete payload and a subsequent fresh
-transfer. `+SMC_UART_LOG_CG_LAST_CELL=3` exercises CTRL.EN restart
-separately from C4; `+SMC_UART_LOG_CG_LAST_CELL=2` stops after C2;
-`+SMC_UART_LOG_CG_LAST_CELL=4` selects C4 and fresh recovery. The testlist
-entry requests two passes. Wrapper selection and payload follow the seed;
-two passes do not cover all four wrappers. Lengths are pinned to 8 and
-64 bytes on the first two passes, and a one-pass run covers only the first
-length.
+before releasing the response. C3 disables CTRL.EN with the response held
+and restarts the pending entry. C4 returns the response while the request
+remains set, ungates, and requires the complete payload and a subsequent
+fresh transfer. `+SMC_UART_LOG_CG_LAST_CELL` names the last cell run: the
+default 4 runs C1 to C4 and the fresh transfer, 3 stops after C3 and 2 stops
+after C2. The testlist entry requests two passes. The seed selects the first
+pass's wrapper and each later pass takes the next one, so two passes cover
+two of the four wrappers. Payload follows the seed. Lengths are pinned to 8
+and 64 bytes on the first two passes, and a one-pass run covers only the
+first length.
 
 *Test Procedure*: Require every engine disabled with empty entries. Save
 UART, filter and gate state, configure loopback and read configuration back.
@@ -60934,37 +60937,36 @@ after successful cells.
 |`CHK-ULOG-CG-ACCESS` |Gated UART CSR returns SLVERR and signature; ungated CSR is readable
 |`CHK-ULOG-CG-DONE` |The named cell completes exactly its entry length and LOG_CTRL clears within a bench bound
 |`CHK-ULOG-CG-ENABLE` |C3 disable retains the pending entry length
-|`CHK-ULOG-CG-ERROR` |No observed UART line or log fetch/write error
+|`CHK-ULOG-CG-ERROR` |No UART line error in any drain poll of a cell, graded once per cell, and no log fetch/write error
 |`CHK-SB-UART-LOG-STREAM` |Declared payload and passive RBR sample pair with exact byte order/count and no error
 |`CHK-NONVAC` |TB accounting guard outside sequence negative: observed byte, source-read, comparison and SEP_IN transaction deltas are nonzero or exact as applicable
 |`CHK-ULOG-CG-RESTORE` |Cleanup guard outside sequence negative: filter, UART configuration and gate state have restore readback evidence
 |`CHK-ULOG-CG-PENDING` |TB lifetime guard outside sequence negative: the stream observer is not armed at check phase
 |===
 
-*Known Limitations*: C3 exercises restart independently and is selected with
-`+SMC_UART_LOG_CG_LAST_CELL=3`; it is not a default C4 requirement. A failing
-cell terminates the run, so subsequent cells and passes have no coverage.
-Internal loopback does not qualify pad timing. No frame is intentionally
-paused after transmission starts. SYS_OUT hold is global; background
-traffic invalidates the setup. No internal FSM/CDC/clock-stop signal is
-graded. C4 holds the response for 32 peripheral-clock cycles after requesting
-the gate. The specification keeps the clock running while a log fetch is
-outstanding; C4 grades the complete payload and LOG_CTRL returning to zero.
-Clock-stop timing is outside this scenario's checks.
-Observer arm/close/interface errors and sequence type errors are TB usage
-guards outside the negative controls. Bounds are bench limits. Direct
-invocation outside the testlist inherits the shared base's loop floor;
-the testlist explicitly requests two passes.
+*Known Limitations*: A failing cell terminates the run, so subsequent cells
+and passes have no coverage. Internal loopback does not qualify pad timing.
+No frame is intentionally paused after transmission starts. SYS_OUT hold is
+global; background traffic invalidates the setup. No internal
+FSM/CDC/clock-stop signal is graded. C4 holds the response for 32
+peripheral-clock cycles after requesting the gate. The specification keeps
+the clock running while a log fetch is outstanding; C4 grades the complete
+payload and LOG_CTRL returning to zero. Clock-stop timing is outside this
+scenario's checks. Observer arm/close/interface errors and sequence type
+errors are TB usage guards outside the negative controls. Bounds are bench
+limits. Direct invocation outside the testlist inherits the shared base's
+loop floor; the testlist explicitly requests two passes.
 
 *Pass Criteria*: Every enabled cell must complete with the declared payload,
-no scoreboard mismatch and no unpaired sample. On the default and C3 routes
-the sequence negative inverts every PHASE, ACCESS, DONE, ENABLE and ERROR
-verdict, including C4 and FRESH, without changing stimulus or wait
-conditions. Access guards, configuration prerequisites, accounting and
-cleanup checks retain their expectations. The stream negative corrupts one
-byte of the first declared payload and must cause a payload mismatch while
-sequence DUT verdicts retain their expectations. Both negative knobs together
-terminate at setup before a cell starts.
+no scoreboard mismatch and no unpaired sample. On the default route and with
+`+SMC_UART_LOG_CG_LAST_CELL=3` the sequence negative inverts every PHASE,
+ACCESS, DONE, ENABLE and ERROR verdict, including C3 and, on the default
+route, C4 and FRESH, without changing stimulus or wait conditions. Access
+guards, configuration prerequisites, accounting and cleanup checks retain
+their expectations. The stream negative corrupts one byte of the first
+declared payload and must cause a payload mismatch while sequence DUT
+verdicts retain their expectations. Both negative knobs together terminate
+at setup before a cell starts.
 
 '''''
 
@@ -61930,6 +61932,7 @@ which runs a `c_compile` stage, is run on demand with the toolchain image
 |`smc_external_reg_lane_test` |`csr_uvm_extended`, `uvm_extended` |SV-UVM only; runs on Verilator or VCS; no scheduled tier selects `uvm_extended` |A scheduled SV-UVM Verilator tier selects this leaf
 |`smc_narrow_access_side_effect_test` |`csr_uvm_extended`, `uvm_extended` |SV-UVM only; runs on Verilator or VCS; no scheduled tier selects `uvm_extended` |A scheduled SV-UVM Verilator tier selects this leaf
 |`smc_ingress_reset_inflight_test` |`reset_uvm_extended`, `uvm_extended` |SV-UVM only; runs on Verilator or VCS; no scheduled tier selects `uvm_extended` |A scheduled SV-UVM Verilator tier selects this leaf
+|`smc_uart_log_engine_clock_gate_test` |`cg_uvm_extended` |SV-UVM only, VCS, on demand; it has not been run on Verilator, and no scheduled tier selects `cg_uvm_extended` |A Verilator run passes, the leaf joins `uvm_extended` and a scheduled SV-UVM Verilator tier selects that group
 |`smc_fabric_reg_clock_gate_test` |`cg_uvm_extended` |SV-UVM only; its per-cycle `$isunknown` term in `CHK-REG-CG-SCOPE` needs a four-state simulator; no VCS in CI |A scheduled licensed SV-UVM tier selects this leaf
 |`smc_wdt_second_stage_reset_test` |`wdt_uvm_extended` |SV-UVM only; its per-cycle `$isunknown` terms in `CHK-WDT-STAGE2-SCOPE`, `-FIRST` and `-HELD` need a four-state simulator; no VCS in CI |A scheduled licensed SV-UVM tier selects this leaf
 |`smc_wdt_feed_zerocmp_test` |`wdt_uvm_extended`, `uvm_extended` |SV-UVM only; runs on Verilator or VCS; no scheduled tier selects `uvm_extended` |A scheduled SV-UVM Verilator tier selects this leaf
