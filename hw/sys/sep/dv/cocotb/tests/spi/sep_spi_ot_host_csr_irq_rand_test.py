@@ -43,7 +43,7 @@ Checks (each emits a positive CHK-X PASS line; assert fails the test on a bad DU
                   write of 0 to INTR_TEST returns SPI_EVENT to 0 and drops the
                   line: SPI_EVENT is a "Level-sensitive status of the
                   conditions selected by EVENT_ENABLE ... not a latched error
-                  event" (hw/sys/sep/doc/spi.adoc:84-86) and "follows the level
+                  event" (hw/sys/sep/doc/spi.adoc:85-87) and "follows the level
                   of the events selected by EVENT_ENABLE"
                   (doc/programmer/src/sep-programming.adoc:836-837).
                   INTR_ENABLE raises and drops sep_internal_interrupts[13]
@@ -90,8 +90,8 @@ Checks (each emits a positive CHK-X PASS line; assert fails the test on a bad DU
                   pair reads idle before the write and fired inside the
                   window (CTRL-SPI-ALERT-REACH), and the write does not
                   answer SLVERR (CTRL-SPI-ALERT-NO-BRIDGE-ERR; a bridge
-                  error also sets the bit, hw/sys/sep/doc/spi.adoc:97-99), so
-                  the bit comes from the alert (spi.adoc:99-102). The
+                  error also sets the bit, hw/sys/sep/doc/spi.adoc:98-100), so
+                  the bit comes from the alert (spi.adoc:100-103). The
                   response code of the write is logged (INFO-SPI-ALERT-RESP).
   CHK-SPI-INTG-FAULT: the bench input ``spi_host_intg_inject_i`` forces the
                   command-integrity checker input of the SPI host register
@@ -197,7 +197,7 @@ and CSID 0, and read the pads through ``env/sep_spi_pad_sampler.py``.
                       theory_of_operation.md:606 "The ERROR_STATUS register
                       will continue to report all violations even if a
                       particular class of error event has been disabled.";
-                      hw/sys/sep/doc/spi.adoc:79 "An enabled error event or an
+                      hw/sys/sep/doc/spi.adoc:80 "An enabled error event or an
                       INTR_TEST write sets it." Control: the bit and
                       INTR_STATE.ERROR read 0 before the injection, and the
                       same kind with ERROR_ENABLE set gives INTR_STATE.ERROR=1
@@ -225,8 +225,8 @@ and CSID 0, and read the pads through ``env/sep_spi_pad_sampler.py``.
                       ACCESSINVAL in hw/sys/sep/regs/gen/ipxact/sep.xml). With
                       ERROR_STATUS and INTR_STATE 0 before the write, the
                       ERROR_ENABLE half lands, TXQD stays 0, INTR_STATE reads
-                      0 (no error event, hw/sys/sep/doc/spi.adoc:79; no event
-                      source selected, hw/sys/sep/doc/spi.adoc:84-86) and
+                      0 (no error event, hw/sys/sep/doc/spi.adoc:80; no event
+                      source selected, hw/sys/sep/doc/spi.adoc:85-87) and
                       ERROR_STATUS.ACCESSINVAL reads 0.
                       No frontdoor stimulus sets ACCESSINVAL (its only cause
                       is the forwarded empty write), so CHK-SPI-STRB-EMPTY and
@@ -930,7 +930,7 @@ class sep_spi_ot_host_csr_irq_rand_test(sep_base_test):
         #   SPI_EVENT is Status-type. INTR_STATE.SPI_EVENT is read-only, a
         #   write of 1 to INTR_TEST.SPI_EVENT forces it to 1, and with
         #   EVENT_ENABLE = 0 it follows the selected event level back to 0 once
-        #   INTR_TEST is written back to 0 (spi.adoc:84-86,
+        #   INTR_TEST is written back to 0 (spi.adoc:85-87,
         #   sep-programming.adoc:836-837).
         #
         # The wrapper ORs the two core lines onto one SEP interrupt. That OR
@@ -1286,7 +1286,7 @@ class sep_spi_ot_host_csr_irq_rand_test(sep_base_test):
             "CTRL-SPI-ALERT-RESP seed=%d reg=ALERT_TEST data=0x1 write response received", seed
         )
         self.logger.info("INFO-SPI-ALERT-RESP seed=%d bresp=%d", seed, alert_wr.resp_code)
-        # spi.adoc:97-99: a bridge SLVERR also sets the SPI bit of
+        # spi.adoc:98-100: a bridge SLVERR also sets the SPI bit of
         # PERIPH_BUS_ERR_STATUS, so the bit follows the alert only without one.
         if alert_wr.resp_code == _RESP_SLVERR:
             msg = (
@@ -1941,7 +1941,7 @@ class sep_spi_ot_host_csr_irq_rand_test(sep_base_test):
         )
         i = self.intr_en
         expect_pic = expect_ev & int(bool(i & _IE_EVENT))
-        # INTR_ENABLE does not gate either state bit (hw/sys/sep/doc/spi.adoc:89-90).
+        # INTR_ENABLE does not gate either state bit (hw/sys/sep/doc/spi.adoc:90-91).
         twin_state = ist_twin & INTR_STATE_MASK
         expect_twin_state = (INTR_SPI_EVENT if event else 0) | (INTR_ERROR if error else 0)
         self._grade(
@@ -2065,9 +2065,9 @@ class sep_spi_ot_host_csr_irq_rand_test(sep_base_test):
 
         At each step SPI_EVENT equals the OR of the STATUS levels of the
         sources that EVENT_ENABLE selects ("Level-sensitive status of the
-        conditions selected by EVENT_ENABLE", hw/sys/sep/doc/spi.adoc:84-86),
+        conditions selected by EVENT_ENABLE", hw/sys/sep/doc/spi.adoc:85-87),
         INTR_STATE.ERROR reads 0, and PIC source 14 equals SPI_EVENT and
-        INTR_ENABLE.SPI_EVENT (hw/sys/sep/doc/spi.adoc:70-72, 89-90).
+        INTR_ENABLE.SPI_EVENT (hw/sys/sep/doc/spi.adoc:71-73, 89-90).
         """
         ie_ev = int(bool(self.intr_en & _IE_EVENT))
         ok = True

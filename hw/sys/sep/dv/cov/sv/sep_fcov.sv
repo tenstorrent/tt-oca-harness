@@ -14549,7 +14549,7 @@ module sep_fcov (
       bins mitie_clear_no_trap = {2'd2};
       bins mtie_msie_only_no_trap = {2'd3};
     }
-    // soft_int pin (hw/sys/sep/doc/interrupts.adoc:304-305: the pin drives
+    // soft_int pin (hw/sys/sep/doc/interrupts.adoc:305-306: the pin drives
     // mip.MSIP; :261: the pin bypasses the PIC).
     cp_soft_pin: coverpoint s.sp iff (s.sp_v) {
       bins pin1_msip1 = {2'd0};
@@ -18651,7 +18651,7 @@ module sep_fcov (
       wildcard illegal_bins held_word_acked_to_other = {3'b1_??};
     }
     // After a TRNG reset the chain produces fresh data only after
-    // reinitialization (hw/sys/sep/doc/trng.adoc:200-203).
+    // reinitialization (hw/sys/sep/doc/trng.adoc:196-199).
     cp_trng_reinit: coverpoint s.tr iff (s.tr_v) {
       bins fresh_seed = {2'd0}; bins fips_lock_restored = {2'd1}; bins pool_pop_okay = {2'd2};
     }
@@ -25655,7 +25655,7 @@ module sep_fcov (
       bins illegal_bus_access = {1'b1};
     }
     // An RND read with a FIPS-tagged word raises no RND error
-    // (hw/sys/sep/doc/otbn.adoc:66-69).
+    // (hw/sys/sep/doc/otbn.adoc:64-67).
     cp_rnd_clean: coverpoint s.rc_v iff (s.rc_v) {
       bins rnd_read_err0 = {1'b1};
     }
@@ -25843,7 +25843,7 @@ module sep_fcov (
       bins mldsa_ignored = {1'b0}; bins mlkem_ignored = {1'b1};
     }
     // PIC sources 35 (error) and 36 (notification) of ABR, vector bits 34 and
-    // 35 (hw/sys/sep/doc/interrupts.adoc:206-212).
+    // 35 (hw/sys/sep/doc/interrupts.adoc:207-213).
     cp_abr_pic: coverpoint s.ap iff (s.ap_v) {
       bins error_rise_on_trig = {2'd0};
       bins error_fall_on_w1c = {2'd1};
@@ -29909,7 +29909,7 @@ module sep_fcov (
       cxt_gen   <= 1'b0;
     end else if (cxt_arm && mr_ip[5]) begin
       // fresh_seed: a seed after the generators are enabled again; a seed
-      // before that write is not reinitialized data (hw/sys/sep/doc/trng.adoc:201-203).
+      // before that write is not reinitialized data (hw/sys/sep/doc/trng.adoc:197-199).
       if (wr_ev && (aw_addr_q == ENTROPY_SOURCE_RING_OSC_ENABLE_REG_ADDR) &&
           ((wr_data & ENTROPY_SOURCE_RING_OSC_ENABLE_ENABLE_MASK) != 32'h0)) begin
         cxt_gen <= 1'b1;

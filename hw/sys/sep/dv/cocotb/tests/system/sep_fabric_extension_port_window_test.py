@@ -71,19 +71,19 @@ Checks:
   both words with WSTRB 0xF0 (the SMN-inbound WSTRB hook of
   ``docs/SEP_TB_ARCH.adoc``), so their low word updates no register (AMBA AXI
   IHI 0022 A3.4.3, write strobes), whatever register a later beat reaches
-  (``hw/sys/sep/doc/memory_map.adoc:99-101``). The LSU read before the write
+  (``hw/sys/sep/doc/memory_map.adoc:100-103``). The LSU read before the write
   does not return the reset value. The LSU read after it returns the reset
   value, so beat 0 reached the register on its low lanes only. The W
   handshakes carry WSTRB 0xFF on beat 0 and 0xF0 on the later beats.
   The response codes and the later read beats are logged only
   (``INFO-EXT-SHIM-BURST-RESP``): the later beats go to the SHIM, and
-  ``doc/integrator/src/smu-sep.adoc:234-237`` states their codes (SLVERR for an
+  ``doc/integrator/src/smu-sep.adoc:243-246`` states their codes (SLVERR for an
   address that owns no SHIM register, no alias onto a live register) as a
   requirement on the adopter's SHIM, which is not OCAH RTL.
 * CHK-EXT-SHIM-TERM: SI INCR bursts of AxSIZE 3 at the shim window base, a read
   and a write at a seeded AxLEN 4 to 254 and at AxLEN 255, terminate. Each
   burst shows one PR-XEXT handshake at the issued address and no PR-EXT
-  request or reply beat (``hw/sys/sep/doc/memory_map.adoc:97-101``: the burst
+  request or reply beat (``hw/sys/sep/doc/memory_map.adoc:99-103``: the burst
   routes on its first address; ``:164-169``: the shim window is forwarded to
   the eFuse wrapper, not out the port). A read returns AxLEN + 1 R beats with
   RLAST on the last beat only, and a write returns exactly one B
@@ -1011,7 +1011,7 @@ class sep_fabric_extension_port_window_test(sep_base_test):
             "ext": ext,
             "ext_rsp": ext_rsp,
         }
-        # smu-sep.adoc:234-237 states the codes of the later beats as a
+        # smu-sep.adoc:243-246 states the codes of the later beats as a
         # requirement on the adopter's SHIM, so they are logged.
         tally = {}
         for code in beats:
