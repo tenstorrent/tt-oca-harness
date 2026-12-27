@@ -3875,7 +3875,7 @@ Functional coverage: none; the leaf opens no coverage window.
 |CTRL-KMAES-KM-READY
 |The firmware wait for the Key Manager ready response returns 0. A miss fails the leaf.
 |CTRL-KMAES-KEY-LOAD
-|CMD_KEY_LOAD returns 0, the return argument has REQ_SIZE 7 and DEST_VALID equal to AES (`firmware.adoc`, CMD_KEY_LOAD success response), and the handle is logged. A miss fails the leaf.
+|CMD_KEY_LOAD returns 0, the return argument has REQ_SIZE 7 and DEST_VALID equal to AES (`firmware.adoc`, CMD_KEY_LOAD success response), and the handle is logged. The sequence number, command ID and return code words of the response are compared over all 32 bits, because their bits 31:8 are zero (`firmware.adoc`, RESP_CMD). A miss fails the leaf.
 |CTRL-KMAES-KEY-XFER
 |CMD_KEY_TRANSFER returns 0, the return argument carries the handle of the load and DEST_ENGINE equal to AES (`firmware.adoc`, CMD_KEY_TRANSFER success response). A miss fails the leaf.
 |CTRL-KMAES-SIDELOAD
