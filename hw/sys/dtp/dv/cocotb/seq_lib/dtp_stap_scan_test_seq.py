@@ -29,12 +29,17 @@ chain return follow the PTAP 3DCR select and ``stap_host``, and recover
 without reset.
 ``stap_chain_hold`` proves that IR and DR scans under IDCODE and BYPASS leave
 the STAP chain untouched while the PTAP 3DCR select is clear.
+``reset_park`` proves that Test-Logic-Reset, TRST, and power-on reset each
+return every STAP 3DCR to its reset value: every host TMS is high, the
+downstream TAPs are in Test-Logic-Reset after the reset and after the next PTAP
+scan, and the 3DCRs read back as reset.
 """
 
 from __future__ import annotations
 
 from env.dtp_dbg_disable import STAP_DISABLE
 from env.dtp_ijtag_sib_model import SCAN_MARKER_WIDTH
+from env.dtp_scan_window_monitor import DtpScanControlWindowMonitor
 from env.dtp_stap_3dcr_model import STAP_HOST_SEGMENT_WIDTH, STAP_ORDER, DtpStap3dcrState
 from env.dtp_stap_ds_agent import STAP_DS_TDR_NAME
 from env.dtp_types import DTP_IR_WIDTH, DtpJtagInstr
@@ -76,6 +81,16 @@ class dtp_stap_scan_test_seq(dtp_scan_base_test_seq):
         "config_hold": frozenset({"CHK-TAP-RESET-TLR", "CHK-SCAN-CHAIN", "CHK-SCAN-OBS"}),
         "tms_hold": frozenset({"CHK-TAP-RESET-TLR", "CHK-SCAN-WIN", "CHK-SCAN-CHAIN"}),
         "stap_chain_hold": frozenset({"CHK-TAP-RESET-TLR", "CHK-SCAN-WIN", "CHK-SCAN-CHAIN"}),
+        "reset_park": frozenset(
+            {
+                "CHK-TAP-RESET-TLR",
+                "CHK-TAP-TLR-TMS5",
+                "CHK-TAP-POR-TLR",
+                "CHK-SCAN-WIN",
+                "CHK-SCAN-CHAIN",
+                "CHK-DS-PARKED-TLR",
+            }
+        ),
     }
 
     def __init__(self, name: str = "dtp_stap_scan_test_seq", *, scenario: str, **kwargs) -> None:
@@ -111,6 +126,8 @@ class dtp_stap_scan_test_seq(dtp_scan_base_test_seq):
                 await self.run_tms_hold()
             case "stap_chain_hold":
                 await self.run_stap_chain_hold()
+            case "reset_park":
+                await self.run_reset_park()
             case _:
                 raise ValueError(f"unknown STAP scenario {self.scenario}")
         await self.enable_all_debug()
@@ -622,3 +639,102 @@ class dtp_stap_scan_test_seq(dtp_scan_base_test_seq):
         self.check_stap_chain_readback(captured, context="hold.readback")
         await self.stap_chain_flush(context="hold.cleanup")
         self.log_summary("STAP chain hold", dr_widths=widths)
+
+    # --- 3DCR reset parks the downstream TAPs ------------------------------------
+    RESET_PARK_KINDS = ("tlr", "trst", "por")
+
+    async def _apply_reset(self, kind: str) -> None:
+        """Apply one of ``RESET_PARK_KINDS`` and return to Run-Test/Idle."""
+        match kind:
+            case "tlr":
+                await self.apply_tlr()
+            case "trst":
+                await self.apply_trst()
+            case "por":
+                await self.apply_por()
+            case _:
+                raise ValueError(f"unknown reset kind {kind}")
+
+    def _check_ds_states(self, state: OcahJtagState, *, context: str) -> None:
+        """Every downstream TAP is in ``state``."""
+        for name in STAP_ORDER:
+            self.stap_ds_seq(name).check_state(
+                self.ds_expected_state(state),
+                check_id="CHK-DS-PARKED-TLR",
+                context=f"{context}.{name}",
+            )
+
+    def _check_host_ports(
+        self, window: DtpScanControlWindowMonitor, *, selected: str | None, context: str
+    ) -> None:
+        """Close ``window``: the ``selected`` STAP forwards and every other STAP is parked."""
+        edges, counts = self.check_scan_window(window, context=f"{context}.window")
+        for name in STAP_ORDER:
+            self.check_stap_forwarding(
+                edges, counts, stap=name, forwarding=name == selected, context=f"{context}.{name}"
+            )
+
+    async def _reset_park_case(
+        self, kind: str, *, selected: str, config_holds: dict[str, int]
+    ) -> None:
+        """Select one STAP, park the others low, apply one reset, and prove every STAP parks high.
+
+        Every downstream TAP is in Run-Test/Idle before the reset. A reset by
+        TMS reaches it only through its host TMS. TRST and power-on reset also
+        reset it through TRST_N, and the TMS-low step after them moves it back
+        to Run-Test/Idle unless its host TMS is high. The IDCODE scan after the
+        reset toggles the primary TMS, so a STAP that forwards it, or parks
+        low, fails the window and the state check.
+        """
+        ctx = f"reset_park.{kind}"
+        watch = tuple(signal for name in STAP_ORDER for signal in self.stap_forwarding_watch(name))
+        all_sibs = {name: 1 for name in STAP_ORDER}
+        payloads = {
+            name: {
+                "config_hold": config_holds[name],
+                "stap_sel": int(name == selected),
+                "tms_hold": 0,
+            }
+            for name in STAP_ORDER
+        }
+        await self.stap_chain_flush(context=f"{ctx}.flush")
+        await self.stap_chain_write(ptap_select=1, sib_en=all_sibs, context=f"{ctx}.open_sibs")
+        await self.stap_chain_write(payloads=payloads, context=f"{ctx}.write")
+        window = self.start_scan_window(watch)
+        captured = await self.stap_chain_maintain(context=f"{ctx}.before")
+        self._check_host_ports(window, selected=selected, context=f"{ctx}.before")
+        self.check_stap_chain_readback(captured, context=f"{ctx}.before_readback")
+        self._check_ds_states(OcahJtagState.RUN_TEST_IDLE, context=f"{ctx}.before")
+
+        await self._apply_reset(kind)
+        self._check_ds_states(OcahJtagState.TEST_LOGIC_RESET, context=f"{ctx}.after_reset")
+        window = self.start_scan_window(watch)
+        await self.load_ir(DtpJtagInstr.IDCODE)
+        await self.shift_dr(0, 32)
+        self._check_host_ports(window, selected=None, context=f"{ctx}.after_scan")
+        self._check_ds_states(OcahJtagState.TEST_LOGIC_RESET, context=f"{ctx}.after_scan")
+
+        await self.load_ir(DtpJtagInstr.TAP_3DCR)
+        await self.stap_chain_write(ptap_select=1, sib_en=all_sibs, context=f"{ctx}.reopen_sibs")
+        captured = await self.stap_chain_maintain(context=f"{ctx}.after_readback")
+        self.check_stap_chain_readback(captured, context=f"{ctx}.after_readback")
+
+    async def run_reset_park(self) -> None:
+        """Run ``_reset_park_case`` once for each 3DCR reset, in a seeded order."""
+        self.log_banner("STAP 3DCR reset parks the downstream TAPs")
+        rng = self.rng("reset_park")
+        kinds = list(self.RESET_PARK_KINDS)
+        rng.shuffle(kinds)
+        for step, kind in enumerate(kinds, start=1):
+            # Test-Logic-Reset resets a 3DCR only while its config_hold is 0; TRST and
+            # power-on reset do so at either value.
+            config_holds = {
+                name: 0 if kind == "tlr" else rng.randrange(0, 2) for name in STAP_ORDER
+            }
+            selected = rng.choice(STAP_ORDER)
+            self.log_step(
+                step, "%s with STAP %s selected, config_hold=%s", kind, selected, config_holds
+            )
+            await self._reset_park_case(kind, selected=selected, config_holds=config_holds)
+        await self.stap_chain_flush(context="reset_park.cleanup")
+        self.log_summary("STAP 3DCR reset park", resets=kinds)
