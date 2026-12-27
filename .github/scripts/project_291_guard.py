@@ -16,6 +16,8 @@ workflow files hold id-token: write in these places and nowhere else:
   ./.github/workflows/project-291-read.yml, and job `call-project-291-write`, which only
   calls ./.github/workflows/project-291-write.yml (`uses:`, no steps). The guard passes
   also when these two jobs are not there yet, or when they hold no id-token: write;
+- update-integration-filelists.yml, update-container-deps.yml and update-contributors.yml:
+  job `update`. These weekly workflows sign in for the role update-pr only;
 - doc.yml: any job, as before, but doc.yml must have no schedule trigger.
 
 No workflow other than doc.yml may grant id-token: write at the top level of the file.
@@ -71,7 +73,17 @@ CURATOR_LOCK = "ocah-project-curator.lock.yml"
 DOC_FILE = "doc.yml"
 
 # file -> the only jobs that may hold id-token: write
-STEP_JOBS = {SWEEP_FILE: "sweep", READ_FILE: "read", WRITE_FILE: "write"}
+UPDATE_FILES = (
+    "update-integration-filelists.yml",
+    "update-container-deps.yml",
+    "update-contributors.yml",
+)
+STEP_JOBS = {
+    SWEEP_FILE: "sweep",
+    READ_FILE: "read",
+    WRITE_FILE: "write",
+    **{name: "update" for name in UPDATE_FILES},
+}
 # job of the curator lock file -> the only workflow it may call
 CALLING_JOBS = {
     "board-read": f"./.github/workflows/{READ_FILE}",

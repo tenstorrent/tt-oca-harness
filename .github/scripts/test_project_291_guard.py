@@ -231,6 +231,18 @@ class Findings(unittest.TestCase):
         }
         self.assert_finding(docs, "project-291-sweep.yml: job sweep must run steps")
 
+    def test_update_workflows_may_hold_it_in_job_update_only(self):
+        for name in guard.UPDATE_FILES:
+            docs = world()
+            docs[name] = {"ok": {"on": {"schedule": []}, "jobs": {"update": step_job(ID)}}}
+            self.assertEqual(guard.check(docs), [])
+            doc_of(docs, name)["jobs"]["extra"] = step_job(ID)
+            self.assert_finding(docs, f"{name}: job extra holds")
+            docs = world()
+            docs[name] = {"ok": {"on": {"schedule": []}, "jobs": {"update": step_job(ID)}}}
+            doc_of(docs, name)["jobs"]["update"] = {"uses": "./x.yml", "permissions": ID}
+            self.assert_finding(docs, f"{name}: job update must run steps")
+
     def test_called_file_with_another_trigger(self):
         for name in ("project-291-read.yml", "project-291-write.yml"):
             docs = world()
