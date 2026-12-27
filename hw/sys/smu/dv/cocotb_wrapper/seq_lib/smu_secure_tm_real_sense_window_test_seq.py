@@ -23,15 +23,15 @@ requires 1 on every one: a pulse that is not at the wrapper input port would oth
 "secure_tm_o stays 0 while the strap is 1".
 
 Leg 3 runs four more cold resets, each with a strap pulse placed against the first and the second
-rising edge of the SEP wrapper clock after the wrapper's reset release, the two edges of the
-early capture: a pulse that ends before the first edge, one that covers only the first, one that
-covers only the second and one that covers both. The last two hold the strap until response
-strobe 128 of the sense. The early capture is a sampling event only with ``SEC_DIS`` asserted
-at the early capture point, which this leaf does not hold, and a strap change is not a sampling
-event (``hw/sys/sep/doc/test_mode.adoc``, sampling table), so with the strap at 0 at the
-completion rise ``secure_tm_o`` reads 0 on every ``clk_smu_i`` sample from the release to the
-512 samples after the rise. The pulse is placed on the falling edges of the wrapper clock: the
-first falling edge that reads the wrapper reset released is followed by the first capture edge.
+rising edge of the SEP wrapper clock after the wrapper's reset release, the two edges of the early
+capture: a pulse that ends before the first edge, one that covers only the first, one that covers
+only the second and one that covers both. The last two hold the strap into the sense, to response
+strobe 64 and to response strobe 128. The early capture is a sampling event only with ``SEC_DIS``
+asserted at the early capture point, which this leaf does not hold, and a strap change is not a
+sampling event (``hw/sys/sep/doc/test_mode.adoc``, sampling table), so with the strap at 0 at the
+completion rise ``secure_tm_o`` reads 0 on every ``clk_smu_i`` sample from the release to the 512
+samples after the rise. The pulse is placed on the falling edges of the wrapper clock: the first
+falling edge that reads the wrapper reset released is followed by the first capture edge.
 """
 
 from __future__ import annotations
@@ -58,9 +58,9 @@ STROBE_LOWER_MAX = 254
 AFTER_EDGE_SAMPLES = 512
 HOLD_SAMPLE_BOUND = 20000
 RESET_DONE_BOUND = 200000
-#: Leg 3: the four early positions, the strobe at which a pulse still high drops, the SEP clock
-#: falling edges with the wrapper reset low before an ends-before-first pulse rises and its
-#: width, and the bound on the wait for the wrapper reset release.
+#: Leg 3: the four early positions, the SEP clock falling edges with the wrapper reset low before
+#: an ends-before-first pulse rises and its width, and the bound on the wait for the wrapper reset
+#: release.
 EARLY_POSITIONS = ("ends_before_first", "covers_first_only", "covers_second_only", "covers_both")
 #: The strap at the wrapper input each position must show: high on a rising edge before the
 #: wrapper reset release, then on the first and on the second capture edge.
@@ -70,7 +70,9 @@ EARLY_STRAP = {
     "covers_second_only": (0, 0, 1),
     "covers_both": (0, 1, 1),
 }
-EARLY_DROP_STROBE = 128
+#: The response strobe at which a pulse still high after the second capture edge drops: one in the
+#: first and one in the second third of the 256-word sense.
+EARLY_DROP_STROBE = {"covers_second_only": 64, "covers_both": 128}
 EARLY_PRE_EDGES = 1
 EARLY_PULSE_EDGES = 1
 SEP_RST_BOUND = 200000
@@ -362,7 +364,7 @@ class smu_secure_tm_real_sense_window_test_seq:
                         f"sample {samples} after the release, strobe {strobes}, strap "
                         f"{self._bit('tb_secure_tm_req')}, placed={state['placed']}"
                     )
-                if state["placed"] and state["high"] and strobes >= EARLY_DROP_STROBE:
+                if state["placed"] and state["high"] and strobes >= EARLY_DROP_STROBE[position]:
                     dut.tb_secure_tm_req.value = 0
                     state["high"] = False
                     drop_strobe = strobes
