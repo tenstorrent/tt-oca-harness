@@ -580,6 +580,9 @@ class SmcScoreboard(uvm_subscriber):
             f"{GPIO_FIELD_SIGNALS['core2pad_en_vec']} reads X or Z on bits "
             f"0x{item.core2pad_en_vec_unknown:x} ({item})"
         )
+        assert item.pad2core_en_vec_unknown == 0, (
+            f"tb_pad2core_en_o reads X or Z on bits 0x{item.pad2core_en_vec_unknown:x} ({item})"
+        )
         checked = ["resolvable"]
         observed_only = []
         for field in GPIO_SAMPLE_FIELDS + GPIO_VECTOR_FIELDS:

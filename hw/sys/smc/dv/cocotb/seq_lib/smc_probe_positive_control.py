@@ -538,21 +538,14 @@ _PAD_BUS_BOUND_CYCLES = 128
 
 
 def _pad_vec(dut, name: str) -> int:
-    """Read a wide pad-bus vector, resolving X/Z bits to 0 (positions kept).
+    """Read a wide pad-bus vector; an X or Z on any bit fails the leaf.
 
-    Same reader as ``smc_gpio_output_driveback_test_seq``:
-    VCS leaves undriven upper pad bits at X while Verilator zero-inits them, and
-    every use here isolates GPIO wrap 0 by a single-bit delta, so an undriven X
-    bit reading 0 is harmless. A *driven* bit that is X also reads 0, which makes
-    the delta assertions below fail rather than pass.
+    A caller compares the whole vector or expects 0 on a bit, so an unknown bit
+    read as 0 would pass that compare.
     """
     value = getattr(dut, name).value
-    try:
-        return int(value)
-    except Exception:  # noqa: BLE001 - X/Z present (VCS undriven pads)
-        text = getattr(value, "binstr", None) or str(value)
-        bits = "".join(c if c in "01" else "0" for c in text if c not in " _")
-        return int(bits, 2) if bits else 0
+    assert value.is_resolvable, f"{name} reads X or Z: {value}"
+    return int(value)
 
 
 async def _await_pad_bus(dut, predicate, label: str) -> tuple[int, int, int]:

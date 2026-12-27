@@ -20,7 +20,8 @@ Those move under real frontdoor GPIO CSR programming, which is what makes a
 stated expectation on them backable, and they are what
 ``smc_gpio_output_driveback_test`` and
 ``seq_lib.smc_probe_positive_control.prove_gpio_pad_bus_probe`` use to isolate a
-single GPIO wrap by delta.
+single GPIO wrap by delta. Of the input enables (``tb_pad2core_en_o``) it keeps
+only the mask of bits that read X or Z.
 """
 
 from __future__ import annotations
@@ -96,6 +97,7 @@ class SmcGpioDriver(uvm_driver):
                 dut.tb_core2pad_en_o.value
             )
             item.vec_width = len(dut.tb_core2pad_en_o.value)
+        _, item.pad2core_en_vec_unknown = self._vec_bits(dut.tb_pad2core_en_o.value)
         self.logger.info("Sampled %s", item)
 
 

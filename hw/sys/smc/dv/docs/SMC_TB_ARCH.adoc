@@ -332,8 +332,9 @@ single-item value scoreboard. Per type:
 the type's idle invariants; emit `FUNC_COV_VALUE` log lines, a stimulus
 record and not a coverage metric (`SMC_FCOV.adoc`). (GPIO
 aggregates are checked for resolvability only — their level is a bus-aggregate
-artifact, not GPIO-diagnostic; isolated per-pad drive is proven by
-`smc_gpio_output_driveback_test`.)
+artifact, not GPIO-diagnostic; every bit of the pad output and input enables must
+also be known, and a stated expectation on a pad-output vector is compared exactly;
+isolated per-pad drive is proven by `smc_gpio_output_driveback_test`.)
 * *`SmcSysAxiItem`* (`_check_sys_axi`):
 ** `expect_error` items: must return a real error (SLVERR/DECERR) — *fails on
 OKAY and on timeout*. This structural guard means a wrongly-OKAY blocked
