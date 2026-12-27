@@ -1176,8 +1176,9 @@ without extension legs (the owner's compares, not an outcome axis of `cp_width`)
 
 *Tool*: Verilator and VCS. *Class*: live (sampler `smc_reset_fcov::smc_powergood_glitch_cg`,
 handle `u_cg_powergood_glitch`, sampled while the owner `smc_irq_during_powergood_glitch_test`
-holds `tb_fcov_gate` high from after its idle baseline IRQ sample to after its watcher ruling,
-before its recovered IRQ sample, behind the gate alone: its trackers clear when the gate rises and
+holds `tb_fcov_gate` high once per glitch, from after its idle baseline IRQ sample to after its
+watcher ruling, before its recovered IRQ sample, moving the gate on falling `clk_ref_i` edges,
+behind the gate alone: its trackers clear when the gate rises and
 not on the `powergood_i` low that is its stimulus, and a `powergood_i` fall at the gate's rising
 sample starts a run; a run inside which `powergood_stable_o` fell leaves the window's glitch
 record at the `powergood_i` rise, the first high `clk_ref_i` sample after the run: the count of
@@ -1192,13 +1193,14 @@ checker grades carry it), and when
 record and before the gate fell (the recovery the owner proves with its step 5 `WAIT_STATE`); a
 window with no glitch record, or whose gate falls without that recovery, samples nothing; `cp_cold_assert` is sampled at the first `clk_ref_i` sample inside
 the low run at which `powergood_stable_o`, `rst_cold_stable_ref_clk_no`, `rst_primary_ref_clk_no`
-and `rst_primary_smc_clk_no` all read 0, once per run). Owner's draw: "the seed draws the glitch
-length"; the owner drives no external interrupt, so no edge position is a cell.
+and `rst_primary_smc_clk_no` all read 0, once per run). Owner's draw: "each run drives
+three glitches, one below, one equal to and one above the 32-cycle cold de-glitch value"; the owner
+drives no external interrupt, so no edge position is a cell.
 
 [cols="2,6,3,3,2",options="header"]
 |===
 |Coverpoint |Bins and crosses |Sampled signal |Owning tests |Reach
-|`cp_glitch_len` |glitch length in reference cycles (below 32, 32, above 32: 3); 3 cells; the stated outcome of every cell is the three IRQ aggregates reading 0 at every sample from the gate's rise, before the glitch, to its fall, after the recovery (`clk_rst.adoc`, Power-Good and Cold Reset, Power-good low holds functional reset); the shortest length is the 8 reference cycles the owner's sequence holds while it dispatches its mid-glitch samples, a bench bucket; 32 is the cold de-glitch value of `clk_rst.adoc`, which `port_table.adoc` (the `rst_cold_ni` row) states the power-good path asserts the cold reset without waiting for |`powergood_i`, `powergood_stable_o`, `tb_sync_irq`, `tb_gpio_irq_any`, `tb_uart_irq_any` |`smc_irq_during_powergood_glitch_test` |live
+|`cp_glitch_len` |glitch length in reference cycles (below 32, 32, above 32: 3); 3 cells; the stated outcome of every cell is the three IRQ aggregates reading 0 at every sample from the gate's rise, before the glitch, to its fall, after the recovery (`clk_rst.adoc`, Power-Good and Cold Reset, Power-good low holds functional reset); the shortest length is 24 reference cycles, the about 17 the owner's sequence takes for its mid-glitch samples plus margin, a bench bucket; 32 is the cold de-glitch value of `clk_rst.adoc`, which `port_table.adoc` (the `rst_cold_ni` row) states the power-good path asserts the cold reset without waiting for |`powergood_i`, `powergood_stable_o`, `tb_sync_irq`, `tb_gpio_irq_any`, `tb_uart_irq_any` |`smc_irq_during_powergood_glitch_test` |live
 |`cp_cold_assert` |the cold-stable reset and both primary resets asserted with `powergood_stable_o` at 0, sampled at the first `clk_ref_i` sample inside the `powergood_i` low run at which `powergood_stable_o`, `rst_cold_stable_ref_clk_no`, `rst_primary_ref_clk_no` and `rst_primary_smc_clk_no` read 0 (1 recorded bin); the assertion latency against the 32-cycle de-glitch wait is left out by the group's Ignore-bins line (`port_table.adoc`, the `rst_cold_ni` row: "A falling `powergood_i` asserts the downstream cold reset without that wait") |`powergood_i`, `powergood_stable_o`, `rst_cold_stable_ref_clk_no`, `rst_primary_ref_clk_no`, `rst_primary_smc_clk_no` |`smc_irq_during_powergood_glitch_test` |live
 |===
 

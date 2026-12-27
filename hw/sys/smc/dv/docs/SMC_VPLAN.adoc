@@ -18447,10 +18447,13 @@ Drive `smc_gpio_boot_stall_test_seq`. Each checker below is a named compare the 
 `irq`; `run_modes` `smoke`; `timeout_sec` 1800; tags `ci`, `combined`; seed 1, `reseed` 3; tool
 Verilator (cocotb).
 
-*Randomization*: RAND-REP; the seed draws the glitch length (8 to 256 `clk_ref_i` cycles: the floor
-is what the mid-glitch samples need, the ceiling a bench bucket; the IRQ aggregate reading 0 at
+*Randomization*: RAND-REP; each run drives three glitches, one below, one equal to and one above
+the 32-cycle cold de-glitch value of `clk_rst.adoc`; the seed draws their order and the two lengths
+that are not 32 (24 to 31 and 33 to 256 `clk_ref_i` samples: the floor is the
+about 17 cycles the mid-glitch samples take plus margin, the ceiling a bench bucket; the IRQ aggregate reading 0 at
 every sample from before the glitch until after the recovery is the compare of
-`CHK-IRQ-PG-GLITCH-NO-SPURIOUS` at every length, and its line carries the drawn length); no external
+`CHK-IRQ-PG-GLITCH-NO-SPURIOUS` at every length, and its line carries the drawn length, which the
+run compares with the counted low samples of `powergood_i`); no external
 interrupt edge is driven by this entry, so no position against one is drawn, and the every-sample
 hold cell of `smc_powergood_glitch_test` stays with that test; 3 seeds per regression (`reseed =
 3`).
@@ -18474,7 +18477,7 @@ Drive `smc_irq_during_powergood_glitch_test_seq`. Each checker below is a named 
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-IRQ-PG-GLITCH-NO-SPURIOUS` |Named compare in `smc_irq_during_powergood_glitch_test_seq.py` at the drawn glitch length; the run fails if it mismatches
+|`CHK-IRQ-PG-GLITCH-NO-SPURIOUS` |Named compare in `smc_irq_during_powergood_glitch_test_seq.py` at each of the three glitch lengths, one line per glitch; the run fails if it mismatches
 |===
 
 
@@ -56261,7 +56264,7 @@ entry's `*Randomization*` field.
 |`smc_irq_during_powergood_glitch_test`
 |<<smc-vplan-area-reset,RESET>>
 |RAND-REP
-|the seed draws the glitch length (8 to 256 `clk_ref_i` cycles); 3 seeds per regression.
+|three glitches per run, one of 32 `clk_ref_i` samples; the seed draws the order and the other two lengths (24 to 31, 33 to 256); 3 seeds per regression.
 |`smc_mixed_boot_stall_test`
 |<<smc-vplan-area-reset,RESET>>
 |RAND-NONE
@@ -58281,8 +58284,8 @@ filter entry, region, zeroer, timeout or eFuse register, drive no hook and no JT
 issued one at a time, so they open no cell of another group. `smc_powergood_glitch_cg` samples
 behind the gate alone, `cp_glitch_len` at the gate's fall after the owner's watcher ruling with
 `tb_sync_irq`, `tb_gpio_irq_any` and `tb_uart_irq_any` at 0 from the gate's rise and the recovery
-seen after the glitch record: the power-good
-owner's window, from after its idle baseline IRQ sample to after its watcher ruling, holds no SEP_IN access, no hook and no reset-source fall the reset group
+seen after the glitch record: each of the power-good
+owner's windows, from after its idle baseline IRQ sample to after its watcher ruling, holds no SEP_IN access, no hook and no reset-source fall the reset group
 counts (its `powergood_i` low disables that group's samples and twins, and after the rise no
 operation is in flight), and no other owner drives `powergood_i` under its gate; the reset owner
 `smc_reset_mid_transaction_rand_test` is the only other owner that drives the cool pin or the FLR
