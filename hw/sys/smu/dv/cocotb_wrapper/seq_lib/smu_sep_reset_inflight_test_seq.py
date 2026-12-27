@@ -2531,7 +2531,10 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
             if value is not None:
                 held_faults[field] = int(bool(value & mask))
             elif done and (sbcs >> SBCS_SBERROR_SHIFT) & SBCS_SBERROR_MASK:
-                status_errors[field] = err
+                # With sbbusyerror this read never started, so the error is the one of the
+                # access that was still busy.
+                late = sbcs & SBCS_SBBUSYERROR
+                status_errors[f"access before {field}" if late else field] = err
             else:
                 why = (
                     "the debug module reports an access started while busy (sbbusyerror)"
@@ -2594,7 +2597,7 @@ class smu_sep_reset_inflight_test_seq(smu_axi_in_sep_aperture_test_seq):
             "before rst_wdt_n low and OKAY with the written word on the R the bench held until "
             "after it; fresh sram rw OKAY; no completed status read ends in a bus error; latched "
             "fault bits still 1 after the bite, graded for "
-            f"{sorted(held_faults) or 'no register: no status read completed'}; egress and "
+            f"{sorted(held_faults) or 'no register: no status value was graded'}; egress and "
             "hung reads OBS (doc/trm/src/reset.adoc)",
             (
                 bite["sba_at_rise"] == bite["sba_at_fall"],
