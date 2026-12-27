@@ -162,9 +162,22 @@ class TextTests(unittest.TestCase):
         self.assertIn("does not add them again (1 listed):\n#21 issue", text)
         self.assertIn("#12 pr | INFRA | - | - | - | - | -", text)
         self.assertIn("#11 issue | DV | SEP | - | - | - | -", text)
-        self.assertIn("On the board, every field set (1 listed):\n#10", text)
+        self.assertIn(
+            "On the board, every field set (1 listed):\n"
+            "#10 issue | RTL | SMC | General | Future | P2 | Managed",
+            text,
+        )
         self.assertIn("archived; the write workflow leaves them alone (1 listed):\n#13", text)
         self.assertNotIn("#14", text)
+
+    def test_every_listed_locked_item_shows_locked(self):
+        items = [
+            item(1, Curation_state="Locked"),
+            item(2, **{**FULL, "Curation_state": "Locked"}),
+        ]
+        _, text, _ = run(FakeClient(items, {1: removed(), 2: removed()}))
+        self.assertIn("#1 issue | - | - | - | - | - | Locked", text)
+        self.assertIn("#2 issue | RTL | SMC | General | Future | P2 | Locked", text)
 
     def test_field_order_follows_the_taxonomy(self):
         _, text, _ = run(standard_client())
