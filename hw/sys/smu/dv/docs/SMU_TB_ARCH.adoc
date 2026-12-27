@@ -391,7 +391,8 @@ table is not coverage.
 [cols=",",options="header",]
 |===
 |Interface / Protocol |Open-source replacement
-|Primary JTAG TAP |`ocah_jtag_vip`
+|Primary JTAG TAP |`ocah_jtag_vip`. In the two OpenOCD tests, `DtpRemoteBitbangServer`
+of the DTP bench drives the TAP pins from the `remote_bitbang` commands of OpenOCD
 |External SMN AXI4 |`ocah_axi_vip`: `OcahAxiSlaveAgent` on the outbound
 boundary (struct port bridged by `ocah_axi_struct_bridge`), master on the
 inbound pins

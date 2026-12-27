@@ -423,9 +423,11 @@ Give each element enough Run-Test/Idle cycles for its AXI transfer, or read
 
 The bridges have the DTMCS and DMI registers that the OpenOCD `riscv` target
 uses. OpenOCD reaches a bridge at the DMI level only. The OpenOCD setup of the
-bridges that follows is validated at the DMI level in DTP simulation with
-OpenOCD 0.12.0 (test `dtp_jtag2axi_openocd_test`); it is not validated on
-hardware. The setup for one bridge, here the SMC fabric bridge, is:
+bridges that follows is validated at the DMI level with OpenOCD 0.12.0 in DTP
+simulation (test `dtp_jtag2axi_openocd_test`) and in SMU simulation (tests
+`smu_dtp_jtag2axi_openocd_test` and
+`smu_dtp_jtag2axi_openocd_dbg_disable_test`); it is not validated on hardware.
+The setup for one bridge, here the SMC fabric bridge, is:
 
 [source,tcl]
 ----
@@ -439,12 +441,31 @@ riscv set_ir dmi 0x20
 one bridge. When OpenOCD examines the target, it reads `abits` and `idle` from
 DTMCS and then halts the hart to read its XLEN and `misa`. The one hart of the
 Debug Module is always unavailable, so examine fails. The OpenOCD memory
-commands (`mdw`, `mww`, `read_memory`, `write_memory`, `load_image`) need an
-examined target and are not available.
+commands (`mdw`, `mww`, `read_memory`, `write_memory`, `load_image`,
+`verify_image`) need an examined target and are not available.
 
 Access memory with `riscv dmi_write` and `riscv dmi_read` on `sbcs`,
 `sbaddress0`/`sbaddress1` and `sbdata0`/`sbdata1`, with the SBA sequences of
-this section. OpenOCD handles the busy status of these commands.
+this section. OpenOCD handles the busy status of these commands. To load an
+image, use the block write. To verify it, use the block read and compare the
+data.
+
+These two commands do not report an error of the AXI access. Read `sbcs` after
+each access and check `sberror`. A disabled bridge gives `sberror` 2 for each
+access. Clear `sberror` before the next access.
+
+OpenOCD 0.12.0 starts with no Run-Test/Idle cycle after a DMI scan. When it
+captures a busy status, it adds cycles and sends the scan again. The number of
+cycles depends on the ratio of the system clock to TCK. In DTP simulation, it
+settles at 4 when the system clock is at least 8 times as fast as TCK. When the
+two clocks have the same rate, it settles at 9 or 10. OpenOCD has no command
+that sets the start value, so each OpenOCD process captures some busy statuses
+first.
+
+The script `hw/sys/smu/dv/tools/smu_jtag2axi_openocd.py` runs this setup on the
+three bridges of an SMU build, through any adapter that OpenOCD supports. It
+checks each access, and records the OpenOCD version, the TCK rate and the number
+of Run-Test/Idle cycles. Its `--help` text lists the options.
 
 The `irscan`, `drscan` and `runtest` commands give direct access to the two TDRs
 with the sequences of this section, for example `irscan chiplet.ptap 0x20`,

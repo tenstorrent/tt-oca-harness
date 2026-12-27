@@ -516,7 +516,8 @@ Every card in <<smu-test-procedures>>, one row each, in card order: the
 members of the wrapper `all` group (`testlists/all.toml`, `--dut smu`), plus
 the planned entries of <<smu-vplan-phase3>>, which are in no group yet and
 read "3, planned" (a planned upgrade of a member reads "<phase>, planned
-upgrade"). The
+upgrade"), and the two OpenOCD tests of
+<<sec-235-smu_dtp_jtag2axi_openocd_test>>, which run on demand. The
 Leaf column is the family section the card sits in (`wrapper` is the
 wrapper-native SEP firmware and probe set); the Phase column is the scope
 tier of the card's entry (<<smu-vplan-tiers>>; a parked Phase 3 test would
@@ -640,6 +641,8 @@ read "3, parked", and none is); the Scenario column is the one-line intent.
 |`smu_smc_dtp_jtag2axi_smoke_test` |dtp |1 |SMC fabric J2A smoke (SEP=1, no Force)
 |`smu_dtp_scan_chain_boundary_test` |dtp |2 |The iJTAG SIB hosts and the secondary TAPs leave and re-enter `smu_wrapper` at the pads, and the shift path runs through those boundary pins.
 |`smu_otp_bridges_under_dbg_disable_test` |dtp |3 |While the lifecycle posture has closed the SMC fabric bridge in PROD_END, the SMC and SEP OTP JTAG2AXI bridges refuse what the eFuse JTAG policy restricts and still answer the accesses it keeps.
+|`smu_dtp_jtag2axi_openocd_test` |dtp |2 |OpenOCD, started by the runner for an emulation build, reads and writes through the three JTAG2AXI bridges and loads and verifies an image in SMC memory (TEST_DEV); on demand, in no group
+|`smu_dtp_jtag2axi_openocd_dbg_disable_test` |dtp |2 |OpenOCD reports `sberror` 2 for each access to the disabled fabric bridge and for each OTP access that the eFuse JTAG policy refuses (PROD_END); on demand, in no group
 |`smu_otp_prod_error_resp_test` |dtp |3 |Under PROD the SMC and SEP eFuse JTAG policies refuse OTP bridge accesses with a bus error and `0xBADCAB1E`, and the accesses PROD keeps complete.
 |`smu_lc_sigint_fail_closed_test` |dtp |3 |A broken LC_STATE pair at the SMU raises `lc_sigint_err_o` and closes the SMC OTP bridge to every access while the SEP OTP bridge answers; the legal pair reopens it. Each of the eight rails raises the error in turn.
 |`smu_xtrig_ctp_pad_test` |dtp |2 |The four CTP pad groups of `smu_wrapper` follow the cross-trigger network's mode, handshake and matrix routing at the pads, and a wire-OR port receives cycle-exactly on its shared wire's assertion edge.
@@ -13084,6 +13087,61 @@ grade.
 
 '''''
 
+[[sec-235-smu_dtp_jtag2axi_openocd_test]]
+===== 235 `smu_dtp_jtag2axi_openocd_test`
+
+*Phase*: 2
+
+*Area*: JTAG
+
+*Source Module*: `smu_dtp_jtag2axi_openocd_test` and `smu_dtp_jtag2axi_openocd_dbg_disable_test` (`cocotb_wrapper/tests/`; one sequence, `smu_dtp_jtag2axi_openocd_test_seq`, in `cocotb_wrapper/seq_lib/`)
+
+*BFM / Model*: OpenOCD 0.12, started by `tools/smu_jtag2axi_openocd.py`; `DtpRemoteBitbangServer` of the DTP bench, which serves OpenOCD's `remote_bitbang` protocol on the primary TAP pins; `ocah_axi_vip` on `ext_in` for the image read back; `elaboration` firmware mode
+
+*Run mode*: two testlist entries (`testlists/all.toml`, `--dut smu`), each with its SEP image as `+sep_shadow_reg_preload` under `+skip_fuse_sense`: `smu_dtp_jtag2axi_openocd_test` with `sep_efuse_shadow_lc_test_dev.preload`, and `smu_dtp_jtag2axi_openocd_dbg_disable_test` with `sep_efuse_shadow_lc_prod_end.preload`; no group, because an OpenOCD executable must be on `PATH` or named by `DTP_OPENOCD`; `timeout_sec` 3600; tags `dtp`, `jtag2axi`, `otp`, `openocd`, and for the second entry `lifecycle`, `security`; run mode `sep_rtl`; firmware `elaboration` (mode `elaboration`); tool Verilator on `target = "compile_smu_chiplet"`; plusargs `+smc_shadow_reg_preload=hw/sys/smu/dv/assets/smc_efuse_shadow_identity_open.preload` and `+pll_sys_period_ns=10`, which runs the SMU core at 100 MHz.
+
+*Randomization*: RAND-REP: the seed draws the TCK period, the SPM address, the size and the bytes of the image, the data of each access, the byte lane of each access that is smaller than its beat, and the SPARE words. Each access size runs on every seed.
+
+*Objective*: The OpenOCD setup of the Programmer's Guide works on the three JTAG2AXI bridges of the SMU. The test runs `tools/smu_jtag2axi_openocd.py`, the runner for an emulation build. One entry uses a lifecycle state that enables every bridge, and the other a state that disables the fabric bridge.
+
+*Test Coverage*:
+
+* The runner and its Tcl scripts are the ones that an emulation build uses. Only the adapter differs: here it is the bench's `remote_bitbang` server.
+* The runner starts one OpenOCD process for each bridge. Each process finds the IDCODE of the primary TAP, fails to examine the target, reads DTMCS and `sbcs`, and then runs its accesses.
+* Fabric bridge, TEST_DEV: a write and a read at each access size in SPM, at 1, 2 and 4 bytes in the `CPU_CTRL` SCRATCH[15] register, and a block write and a block read of the image with `sbautoincrement`.
+* OTP bridges, TEST_DEV: a read of SMC JTAG_PUBLIC_IDENTITY word 0 and of SEP LC_STATE, and a read, a write and a read of SMC SPARE[1] and of SEP SPARE0.
+* PROD_END: OpenOCD reads `sberror` 2 for each access to the fabric bridge and for each OTP access that the eFuse JTAG policy refuses, and a refused OTP read returns `0xBADCAB1E`. OpenOCD clears `sberror` after each one. The read of JTAG_PUBLIC_IDENTITY word 0 completes.
+* The bench checks the result at the SMU itself, and not only in the report of the runner.
+
+*Test Procedure*:
+
+[arabic]
+. Wait for the lifecycle posture to settle. Compare `lc_state` and `dbg_disable.smc_jtag2axi` with the state of the image.
+. Read the SPARE[1] word of the SMC shadow registers, and the AW and AR handshake counts of the DTP-to-SMC debug port.
+. Start the runner with the options of the lifecycle state. Serve one OpenOCD connection for each bridge.
+. Compare the exit status and the results file of the runner, the handshake counts and the SPARE[1] word with the plan of the runner.
+. In TEST_DEV, map the SMC aperture to its local address, open an inbound window to SPM, and read the image back through `ext_in`.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-J2A-OCD-POSTURE` |`lc_state` and `dbg_disable.smc_jtag2axi` carry the state of the SEP image: TEST_DEV with the bridge enabled, or PROD_END with it disabled
+|`CHK-J2A-OCD-RUNNER` |The runner exits 0 with one session on each bridge and no failed check. Its checks are the IDCODE, the failed examine, DTMCS, the `sbcs` geometry, and `sberror`, `sbbusyerror` and the read data of each access
+|`CHK-J2A-OCD-PORT-COUNT` |The AW and AR handshakes on the DTP-to-SMC debug port grow by the fabric writes and reads of the plan: by 0 in PROD_END
+|`CHK-J2A-OCD-OTP-SHADOW` |The SPARE[1] word of the SMC shadow registers is the word that OpenOCD wrote in TEST_DEV, and is unchanged in PROD_END
+|`CHK-J2A-OCD-IMAGE` |In TEST_DEV, SPM holds the image that OpenOCD loaded, read through `ext_in`
+|===
+
+*Pass Criteria*: every checker above holds and the scoreboard reports zero errors. `smu_dtp_jtag2axi_openocd_dbg_disable_test` has no `CHK-J2A-OCD-IMAGE`, because no image is loaded. Enrolled in: no group.
+
+*Scope limit*: OpenOCD on simulated RTL. The bench's server sets TCK, so these tests do not measure a TCK limit of a real adapter. The accesses are serial, because one OpenOCD process drives the one primary TAP. Each access waits for the one before it, because an access that starts while `sbbusy` is 1 sets `sbbusyerror`. Back-pressure, resets and disables during an access are graded on the DTP bench. In PROD_END, no check reads SEP SPARE0 to show that the refused write changed nothing.
+
+These tests have no SV-UVM twin, because the `remote_bitbang` server that drives the TAP pins for OpenOCD is a cocotb component.
+
+'''''
+
 [[smu-vplan-phase3]]
 === Phase 3 Tests
 
@@ -14016,7 +14074,9 @@ block-level evidence, not SMU integration evidence.
 
 `smoke` ⊂ `hosted` ⊂ `all` and `elaboration` ⊂ `fw_boot` ⊂ `all`; `hosted`
 and `fw_boot` are disjoint. Every `all` member has a card above, and every
-card names the groups its test is enrolled in.
+card names the groups its test is enrolled in. No group has the two OpenOCD tests
+of <<sec-235-smu_dtp_jtag2axi_openocd_test>>, because they need an OpenOCD
+executable.
 
 === Signoff Package
 

@@ -72,7 +72,7 @@ the same guide describes the workflows that run them.
 | `cov/` | Functional coverage modules (`sv/`) and the coverage configuration (`config/`): the Verilator and VCS coverage policies, the VCS compile-time coverage scope, and the URG exclusion lists |
 | `formal/` | Property modules and binds (`props/`), SymbiYosys tasks (`fpv/sby/`) |
 | `testlists/` | TOML testlists for simulation and formal |
-| `openocd/` | The OpenOCD configuration and Tcl scripts `dtp_jtag2axi_openocd_test` runs |
+| `openocd/` | The OpenOCD configuration and Tcl scripts of `dtp_jtag2axi_openocd_test`. The SMU runner `hw/sys/smu/dv/tools/smu_jtag2axi_openocd.py` runs the same files on an SMU build |
 | `docs/` | The documents above |
 | `dtp_sim_cfg.toml`, `dtp_formal_cfg.toml` | Simulation and formal configuration |
 
