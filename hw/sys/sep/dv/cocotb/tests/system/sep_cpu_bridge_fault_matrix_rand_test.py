@@ -106,9 +106,9 @@ Checkers:
                   it is logged as ``INFO-PARTIAL-KEPT`` and not graded. Sources:
                   ``sep_cpu_ctrl.rdl:410-414`` "a partial write: a byte strobe
                   that misses a byte the register owns ... also received
-                  SLVERR"; ``hw/sys/sep/doc/crypto.adoc:155-161`` (AES bridge
+                  SLVERR"; ``hw/sys/sep/doc/crypto.adoc:157-163`` (AES bridge
                   bit); ``hw/sys/sep/doc/watchdog.adoc:19`` (watchdog bridge);
-                  ``hw/sys/sep/doc/interrupts.adoc:254-258`` (source 43 is the
+                  ``hw/sys/sep/doc/interrupts.adoc:255-259`` (source 43 is the
                   OR of the AES and watchdog bits). Control: a full-strobe
                   write of the RDL reset value to the same register before the
                   leg answers OKAY and latches nothing (``CTRL-FULL-STROBE``).
@@ -155,8 +155,8 @@ Checkers:
                   ``periph_bus_err_e``).
   CHK-SRC41-RISE, CHK-SRC42-RISE, CHK-SRC43-RISE
                   vector bit 40, 41 and 42 each rise at least once in the run
-                  (``interrupts.adoc:22-23``; source rows ``:237-243``,
-                  ``:245-250``, ``:252-264``).
+                  (``interrupts.adoc:22-23``; source rows ``:238-244``,
+                  ``:246-251``, ``:253-265``).
   INFO-SRC41-COINCIDENT, INFO-SRC42-COINCIDENT, INFO-SRC43-COINCIDENT
                   logged only: the number of rises of that bit at which
                   another vector bit differs from its value of the clock
@@ -1862,7 +1862,7 @@ class sep_cpu_bridge_fault_matrix_rand_test(sep_base_test):
         # Register-path write of 1 with reg_path_err alone set: both latches
         # read 0 after it (sep_cpu_ctrl.rdl:385-396, DMA_BUS_ERR_CLEAR "Write 1
         # to clear both DMA_BUS_ERR_STATUS bits") and source 41 falls with its
-        # latch (interrupts.adoc:237-243).
+        # latch (interrupts.adoc:238-244).
         await self._arm()
         wr1 = await self._wr_ok(DMA_CLEAR_ADDR, 1)
         d1 = await self._dma()

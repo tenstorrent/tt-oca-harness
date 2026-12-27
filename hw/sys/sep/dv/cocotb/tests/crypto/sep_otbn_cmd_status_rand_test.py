@@ -560,7 +560,7 @@ M_FATAL_ILLEGAL_BUS = OTBN.field_mask("FATAL_ALERT_CAUSE", "illegal_bus_access")
 SW_KINDS = ("bad_data_addr", "bad_insn_addr", "call_stack", "loop")
 M_ERR_SW_KIND = tuple(OTBN.field_mask("ERR_BITS", k) for k in SW_KINDS)
 
-# OTBN alert receivers [2:1] of crypto_alert_pulse_probe_o (crypto.adoc:141).
+# OTBN alert receivers [2:1] of crypto_alert_pulse_probe_o (crypto.adoc:143).
 OTBN_ALERT_IDX = (1, 2)
 
 # Selector values of otbn_intg_flip_mem_i, and the 39-bit memory word of the bench

@@ -72,7 +72,7 @@ exact address and size, as the LSU issues it to a side-effect region.
                    ``PERIPH_BUS_ERR_CLEAR.kmac``, the KMAC bit of
                    ``PERIPH_BUS_ERR_STATUS`` reads 0: the bit "is held until the
                    matching PERIPH_BUS_ERR_CLEAR bit is written"
-                   (sep_cpu_ctrl.rdl:410-415; crypto.adoc:156-159).
+                   (sep_cpu_ctrl.rdl:410-415; crypto.adoc:157-161).
   INFO-KMAC-MSGFIFO-RD : one 4-byte read of the KMAC MSG_FIFO window
                    (``KMAC_MSG_FIFO_MEM_BASE_ADDR``) after the clear. kmac.rdl
                    declares the window and the OpenTitan register text calls it

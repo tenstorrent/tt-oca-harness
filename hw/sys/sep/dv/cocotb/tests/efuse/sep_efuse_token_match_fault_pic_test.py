@@ -40,9 +40,9 @@ Control: two clocks after the release, CTRL-RAS-TOKEN_MATCH_FAULT-RELEASE reads
 the SEC_DIS comparator rails and fails the leaf unless they hold a valid match
 (p=111 n=000) or a valid mismatch (p=000 n=111): "When comparison is valid,
 each pair must contain opposite values and all three instances must agree"
-(``hw/sys/sep/doc/token_processing.adoc:132-133``). The comparison is valid at
+(``hw/sys/sep/doc/token_processing.adoc:133-134``). The comparison is valid at
 the read, so the idle code fails: the claimed fault needs a valid comparison
-(``token_processing.adoc:132-134``), the SEC_DIS digest valid bit holds until a
+(``token_processing.adoc:133-135``), the SEC_DIS digest valid bit holds until a
 new start (``token_processing.adoc:52,57-58``), and the last token present
 comes before the firmware prints ``CHK-PIC-CLAIM PASS``. The line also logs
 ``token_cmp_fault_inject_i``.

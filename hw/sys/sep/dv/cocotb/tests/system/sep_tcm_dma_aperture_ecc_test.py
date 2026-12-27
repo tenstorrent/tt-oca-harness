@@ -59,7 +59,7 @@ Checkers:
                  the aperture reads) equals the lane of the error the read
                  meets: none 0b0000, ICCM single 0b1000, ICCM double 0b0100,
                  DCCM single 0b0010, DCCM double 0b0001
-                 (``hw/sys/sep/doc/interrupts.adoc:426-428``: the ICCM and DCCM
+                 (``hw/sys/sep/doc/interrupts.adoc:427-429``: the ICCM and DCCM
                  single- and double-bit error signals are mirrored there, most
                  significant first; the DMA-path errors of ``:414-416`` are in
                  the same section). An X or Z sample of the nibble fails. The
