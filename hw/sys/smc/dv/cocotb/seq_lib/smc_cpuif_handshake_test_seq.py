@@ -75,9 +75,16 @@ so for those the choice rests on the RDL text; `TIMER_PRESET_HI` is the only
 driven one.
 
 Every write of a group to a register with free bits carries a value the register
-does not hold, and the two registers take their values from disjoint sets. The
-writes of a group share one AXI ID, so AXI orders them. The claim for each block
-is the one a pipelined, skewed, backpressured manager is owed:
+does not hold, and the two registers take their values from disjoint sets: the
+number of ones a value has in the free bits is odd for one register and even for
+the other. The values spread over all free bits, so a free bit that is stuck
+makes a readback differ from the value written. `GUARD-CPUIF-BITS-TOGGLED` holds the
+stimulus to that: by the end of its legs a register must have read each of its free
+bits as 0 and as 1. The writes of a group share one AXI ID, so AXI orders them. The
+values do not tell every pair of free bits apart: a few pairs carry equal values in every
+write, so two such bits exchanged are not told. The two free bits of an even-parity
+register that has only two (`I2C_CTRL[1]` and the `interrupt_type` of `DATA_CTRL`) are
+such a pair. The claim for each block is the one a pipelined, skewed, backpressured manager is owed:
 
 * **a lost write.** After every group both registers must read the last value
   written to each. That value differs from the one before it and from the one
@@ -136,7 +143,7 @@ from ocah_axi_vip import AxiTimingProfile
 
 from .smc_addr_map import smc_addr
 from .smc_axi_port_response_recorder import SmcRawRStallWatch
-from .smc_cpuif_handshake_instances_test_seq import Ev, SepInMonitor, _deposit, _mask
+from .smc_cpuif_handshake_instances_test_seq import _SPREAD, Ev, SepInMonitor, _deposit, _mask
 from .smc_csr_seq_utils import SmcCsrSeq
 from .smc_log_engine_utils import (
     DLL_OFFSET,
@@ -202,7 +209,8 @@ _PROBES: tuple[tuple[str, str], ...] = (
 # * telemetry_receiver: both interrupt enables, with both interrupts clear.
 # * system_timer_octs: the low preset half, committed only by a write of the high one.
 # * smc_base_config: the threshold of a hang detector that is off.
-# * zeroer_ctrl: taken when a write of `CTRL_STATUS` starts a clear.
+# * zeroer_ctrl: taken when a write of `CTRL_STATUS` starts a clear. `DEST_ADDR` bits 63
+#   to 56 keep their value: "Program them as zero" (`zeroer_ctrl.rdl`).
 # * reset_unit: the timeout of an isolation sequence, and none has been triggered.
 _PAGES = ~0xFFF
 _PROBE_FREE: dict[str, tuple[str, ...] | int] = {
@@ -215,6 +223,7 @@ _PROBE_FREE: dict[str, tuple[str, ...] | int] = {
     "alias_remap": ("start_addr",),
     "output_remap": 0x00FF_FFFF_FFF0_0000,
     "filter_ctrl": _PAGES,
+    "zeroer_ctrl": (1 << 56) - 1,
     "efuse_interface_ctrl": ("read_req_timeout_cycles",),
 }
 
@@ -395,8 +404,9 @@ class ProbeReg:
     name: str
     addr: int
     width: int
-    # Bits a leg drives, bits a read is compared on, and the parity of the value
-    # counter: a pair takes odd and even counts, so its values never meet.
+    # Bits a leg drives, bits a read is compared on, and whether a value has an odd or
+    # an even number of ones in the driven bits: a pair takes one of each, so its values
+    # never meet.
     free: int
     cmp: int
     odd: bool = True
@@ -406,25 +416,53 @@ class ProbeReg:
     last: int = 0
     allowed: set[int] = field(default_factory=set)
     count: int = 0
+    # Driven bits that a settled read returned as 1 and as 0.
+    seen_one: int = 0
+    seen_zero: int = 0
 
     def start(self, held: int) -> None:
         self.held = self.last = held & self.cmp
         self.allowed = {self.last}
-        self.count = 0 if not self.odd else -1
+        self.count = 0
+        self.seen_one = self.seen_zero = 0
+
+    def _value(self, count: int) -> int:
+        """The free-bit value of `count`: distinct for 2**(free bits - 1) counts in a row.
+
+        The bits above the lowest take half the count times an odd factor, with the top bit
+        0, inverted for an odd count, so each of them is 0 and 1 in the first two values.
+        The lowest bit sets the parity.
+        """
+        ones = (1 << (self.free.bit_count() - 1)) - 1
+        upper = (count >> 1) * _SPREAD & ones >> 1
+        if count & 1:
+            upper ^= ones
+        return upper << 1 | ((upper.bit_count() & 1) ^ self.odd)
 
     def next_write(self) -> int:
         """The next write word; a register with free bits gets a value it does not hold."""
         if not self.free:
             word = (1 << (self.width * 8)) - 1
             return ~self.held & word if self.read_only else self.held
-        self.count = (self.count + 2) % (1 << bin(self.free).count("1"))
-        self.last = (self.held & ~self.free) | _deposit(self.count, self.free)
+        before = self.last
+        while self.last == before:
+            self.last = (self.held & ~self.free) | _deposit(self._value(self.count), self.free)
+            self.count += 1
         self.allowed.add(self.last)
         return self.last
 
     def settle(self) -> None:
         """Every write is answered and read back: only the last value is left."""
         self.allowed = {self.last}
+
+    def note(self, got: int) -> None:
+        """Record a settled read."""
+        self.seen_one |= got & self.free
+        self.seen_zero |= ~got & self.free
+
+    def not_toggled(self) -> int:
+        """The free bits that no settled reads returned as both 0 and 1."""
+        return self.free & ~(self.seen_one & self.seen_zero)
 
 
 def write_targets(regs: list[ProbeReg], count: int) -> list[ProbeReg]:
@@ -621,6 +659,7 @@ class smc_cpuif_handshake_test_seq(SmcCsrSeq):
                 f"{name}: {reg.name} reads 0x{got:x} after the group, the last value written "
                 f"to it is 0x{reg.last:x}"
             )
+            reg.note(got)
 
     async def _legs(self, block: str, regs: list[ProbeReg], *, reads: bool = True) -> None:
         """The shapes on one block's probe, and on its partner where it has one."""
@@ -768,6 +807,12 @@ class smc_cpuif_handshake_test_seq(SmcCsrSeq):
                 "clocks with an R beat waiting on RREADY",
             )
 
+        if reads:
+            for reg in driven:
+                assert not reg.not_toggled(), (
+                    f"GUARD-CPUIF-BITS-TOGGLED: {block}: {reg.name} was not read back as both 0 "
+                    f"and 1 on driven bits 0x{reg.not_toggled():x}"
+                )
         for reg, original in zip(regs, originals):
             if reg.free:
                 await self.csr_write(f"{block}_RESTORE", reg.addr, original, length=reg.width)
@@ -864,6 +909,11 @@ class smc_cpuif_handshake_test_seq(SmcCsrSeq):
             self.least["pipe_ar"],
             self.least["pipe_aw"],
             self.pairs,
+            self.driven_blocks,
+        )
+        cocotb.log.info(
+            "GUARD-CPUIF-BITS-TOGGLED: on the %d blocks that take new values every driven bit "
+            "was read as 0 and as 1",
             self.driven_blocks,
         )
         cocotb.log.info(

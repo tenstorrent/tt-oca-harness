@@ -23,7 +23,7 @@ error", and the whole vector for CHK-SRC31-EXCL), the SEP output field
 control of CHK-TRAP-WIPE), ``KM-CSR`` (``km_csr_irq_status_o``) and ``KM-INFIFO``
 (``km_infifo_head_o``, the inbound head word of CHK-TRAP-SCOPE). No inject.
 
-Port golden: ``hw/sys/sep/doc/interrupts.adoc:177-179`` (source 31, "KM
+Port golden: ``hw/sys/sep/doc/interrupts.adoc:178-180`` (source 31, "KM
 unrecoverable error", "also exported as a SEP output port") and
 ``hw/sys/sep/doc/port_table.adoc:131`` (``sep_ras_o.km_uncorrectable``, output field, 1 bit).
 So the port equals PIC-IRQ bit 30 on every clock. A watcher compares the two on
@@ -239,7 +239,7 @@ KM_VALID_HMAC_BIT = 0
 # PIC-IRQ: aggregator bit of PIC source "KM unrecoverable error" (bit 30).
 KM_UNREC_BIT = agg_from_pic("KM unrecoverable error")
 # CHK-SRC31-EXCL: bits not compared at the bit 30 rise besides the six idle
-# bits of pic_vector_watch: source 33 ("Crypto alert", interrupts.adoc:185-189,
+# bits of pic_vector_watch: source 33 ("Crypto alert", interrupts.adoc:186-190,
 # the combined crypto alert and integrity fails), which a Key Manager fault may
 # raise in the same clock. Not graded: the leaf states no golden for it.
 SRC31_SAME_CLOCK = vec_mask([pic("Crypto alert")])

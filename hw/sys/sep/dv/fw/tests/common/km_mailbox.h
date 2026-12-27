@@ -179,6 +179,9 @@ static int km_wait_ready(void) {
 /*
  * Issue a command frame and validate the RESP_CMD reply. The response payload
  * is [seq, id, status, <return arg...>]; status != 0 is a KM-reported failure.
+ * Each of the first three words holds its value in bits [7:0] and 0 in bits
+ * [31:8] (hw/ip/key_manager/doc/firmware.adoc, RESP_CMD), so the compare is on
+ * the whole word.
  * On success *return_arg receives payload word 3 (0 if absent).
  */
 static int km_command(uint8_t id, const uint32_t *payload, uint8_t payload_len,
@@ -192,8 +195,7 @@ static int km_command(uint8_t id, const uint32_t *payload, uint8_t payload_len,
     if (km_send_frame(id, payload, payload_len) != 0) return -1;
     if (km_recv_frame(words, 12, &count) != 0) return -1;
     if (km_validate_frame(words, count, KM_RESP_CMD, &response, &response_len) != 0) return -1;
-    if (response_len < 3u || (uint8_t)response[0] != sent_seq || (uint8_t)response[1] != id ||
-        (int8_t)response[2] != 0)
+    if (response_len < 3u || response[0] != sent_seq || response[1] != id || response[2] != 0u)
         return -1;
 
     if (return_arg != 0) *return_arg = (response_len >= 4u) ? response[3] : 0u;

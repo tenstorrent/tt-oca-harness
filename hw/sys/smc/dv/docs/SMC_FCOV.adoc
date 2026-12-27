@@ -1396,7 +1396,8 @@ one tuple coverpoint; copy launches only; the stated outcome, graded by the owne
 `CHK-DXM-BURST-BOUND` on `u_output_axi_if` `arlen` and `awlen` at the handshakes: every burst lies
 inside the bound its field states: with the reduce bit set at most 2^`*_MAX_LLEN` beats inside the
 2^(`*_MAX_LLEN`+3)-byte boundary, with it clear 256 beats inside a 2 KiB-aligned block, so the (0,
-x) and (x, 0) cells are graded on the reduce-clear bound of the clear side (`dma_ctrl.rdl`,
+x) and (x, 0) cells are graded on the reduce-clear bound of the clear side; the owner does not grade
+the effect of `DECOUPLE_AW`, which `smc_dma_burst_shaping_test` does (`dma_ctrl.rdl`,
 `SRC_REDUCE_LEN`, `DST_REDUCE_LEN`, `SRC_MAX_LLEN`, `DST_MAX_LLEN`, `DECOUPLE_AW`) |the `CONFIG`
 write data on `sep_axi_in_req_i` decoded to the DMA `CONFIG` register (the last SEP_IN write that
 completed OKAY at its address; the decode assumes one SEP_IN write outstanding at a time, all four

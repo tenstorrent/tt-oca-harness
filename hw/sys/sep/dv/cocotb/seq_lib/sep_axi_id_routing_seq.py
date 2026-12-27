@@ -75,7 +75,7 @@ def _known_bit(sig) -> bool:
 # The TB drives the LSU master position of the SEP local crossbar, whose AXI ID
 # is 3 bits wide: the LSU master is AXI4 with 3-bit IDs (sep-cpu.svg description,
 # figure at hw/sys/sep/doc/cpu.adoc:39) and the local crossbar initiator IDs are
-# 3 bits (sep-local-fabric.svg description, hw/sys/sep/doc/fabric.adoc:159). So 0..7
+# 3 bits (sep-local-fabric.svg description, hw/sys/sep/doc/fabric.adoc:160). So 0..7
 # is the whole field and 7 is the top of it.
 ID_WIDTH = 3
 ID_MAX = (1 << ID_WIDTH) - 1

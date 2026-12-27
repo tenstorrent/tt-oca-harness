@@ -71,8 +71,8 @@ class dtp_base_test extends ocah_test;
   // parity): bit i selects the STAP host port in dtp_stap_ds_name() order
   // (io, smc, sep, extra0) that gets the shared ocah_jtag_vip slave device
   // spliced behind it for this test. Default: every port keeps its wire
-  // loopback; the STAP-selection and zero-length-bypass scenarios attach all
-  // four.
+  // loopback; the STAP-selection, 3DCR reset, and zero-length-bypass scenarios
+  // attach all four.
   virtual function bit [DtpStapCount-1:0] stap_ds_attach_mask();
     return '0;
   endfunction

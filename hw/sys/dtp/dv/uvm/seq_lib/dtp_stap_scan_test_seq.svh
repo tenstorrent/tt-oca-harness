@@ -41,13 +41,21 @@
 //   stap_chain_hold  with the PTAP 3DCR select clear, IR and DR scans of
 //       all ones under IDCODE and BYPASS leave the STAP chain untouched: no
 //       host scan control pulses, no STAP forwards, and once the select is
-//       set on its own the chain reads back with every SIB closed.
+//       set on its own the chain reads back with every SIB closed;
+//   reset_park     per 3DCR reset (Test-Logic-Reset, TRST, power-on reset,
+//       seeded order): select one seeded STAP and park the others low with
+//       TMS_HOLD=0, apply the reset, and prove that every downstream TAP is
+//       in Test-Logic-Reset, that every host TMS is high over an IDCODE
+//       scan, and that every 3DCR reads back as reset.
 
 class dtp_stap_scan_test_seq extends dtp_scan_base_test_seq;
   `uvm_object_utils(dtp_stap_scan_test_seq)
 
   // Selected by the test before start(); body() dispatches on it.
   string scenario = "stap_sel_ds";
+
+  // The STAP index that names no STAP.
+  localparam int unsigned NoStap = DtpStapCount;
 
   function new(string name = "dtp_stap_scan_test_seq");
     super.new(name);
@@ -153,7 +161,13 @@ class dtp_stap_scan_test_seq extends dtp_scan_base_test_seq;
              "Assert exactly %s: forwarding stops, gated update is ignored", disable_field));
     if (downstream)
       void'(m_stap_ds_seq[stap].check_state(
-          OCAH_JTAG_RUN_TEST_IDLE, {stap_name(stap), ".pre_gate"}, "CHK-DS-PARKED-TLR"
+          ds_expected_state(
+              OCAH_JTAG_RUN_TEST_IDLE
+          ),
+          {
+            stap_name(stap), ".pre_gate"
+          },
+          "CHK-DS-PARKED-TLR"
       ));
     trst_before = stap_trst_assert_count(stap);
     set_dbg_disable_full(gate);
@@ -185,7 +199,13 @@ class dtp_stap_scan_test_seq extends dtp_scan_base_test_seq;
           StapDsTdrName, v_select, {stap_name(stap), ".gated"}, "CHK-DS-TDR-HOLD"
       ));
       void'(m_stap_ds_seq[stap].check_state(
-          OCAH_JTAG_TEST_LOGIC_RESET, {stap_name(stap), ".gated"}, "CHK-DS-PARKED-TLR"
+          ds_expected_state(
+              OCAH_JTAG_TEST_LOGIC_RESET
+          ),
+          {
+            stap_name(stap), ".gated"
+          },
+          "CHK-DS-PARKED-TLR"
       ));
     end
 
@@ -552,6 +572,102 @@ class dtp_stap_scan_test_seq extends dtp_scan_base_test_seq;
     stap_chain_flush("hold.cleanup");
   endtask
 
+  // Apply one reset kind and return to Run-Test/Idle.
+  protected task apply_reset(string kind);
+    case (kind)
+      "tlr":   apply_tlr();
+      "trst":  apply_trst();
+      "por":   apply_por();
+      default: `uvm_fatal(get_type_name(), $sformatf("unknown reset kind %s", kind))
+    endcase
+  endtask
+
+  // Every downstream TAP is in `state`.
+  protected function void check_ds_states(ocah_jtag_tap_state_e state, string context_s);
+    for (int unsigned s = 0; s < DtpStapCount; s++)
+    void'(m_stap_ds_seq[s].check_state(
+        ds_expected_state(state), {context_s, ".", stap_name(s)}, "CHK-DS-PARKED-TLR"
+    ));
+  endfunction
+
+  // Close the open window: the `selected` STAP forwards and every other STAP
+  // is parked.
+  protected task check_host_ports(int unsigned selected, string context_s);
+    int unsigned edges;
+    int unsigned counts[string];
+    stop_scan_window(edges, counts);
+    check_window_shifted("CHK-SCAN-WIN", {context_s, ".window"});
+    for (int unsigned s = 0; s < DtpStapCount; s++)
+      check_stap_forwarding(edges, counts, s, s == selected, {context_s, ".", stap_name(s)});
+  endtask
+
+  // Select one STAP, park the others low, apply one reset, and prove every
+  // STAP parks high. Every downstream TAP is in Run-Test/Idle before the
+  // reset. A reset by TMS reaches it only through its host TMS. TRST and
+  // power-on reset also reset it through TRST_N, and the TMS-low step after
+  // them moves it back to Run-Test/Idle unless its host TMS is high. The
+  // IDCODE scan after the reset toggles the primary TMS, so a STAP that
+  // forwards it, or parks low, fails the window and the state check.
+  protected task reset_park_case(string kind, int unsigned selected,
+                                 bit [DtpStapCount-1:0] config_holds);
+    string ctx = {"reset_park.", kind};
+    string watch[$];
+    int all_sib[int];
+    int no_sib[int];
+    dtp_stap_3dcr_state_t payloads[int];
+    dtp_stap_3dcr_state_t no_pl[int];
+    bit [63:0] captured, unused;
+    for (int unsigned s = 0; s < DtpStapCount; s++) begin
+      all_sib[s]  = 1;
+      payloads[s] = '{config_hold: config_holds[s], stap_sel: s == selected, tms_hold: 1'b0};
+      stap_forwarding_watch(s, watch);
+    end
+    stap_chain_flush({ctx, ".flush"});
+    stap_chain_write('0, 1, -1, all_sib, no_pl, {ctx, ".open_sibs"}, unused);
+    stap_chain_write('0, -1, -1, no_sib, payloads, {ctx, ".write"}, unused);
+    start_scan_window(watch);
+    stap_chain_maintain('0, {ctx, ".before"}, captured);
+    check_host_ports(selected, {ctx, ".before"});
+    check_stap_chain_readback(captured, '0, {ctx, ".before_readback"});
+    check_ds_states(OCAH_JTAG_RUN_TEST_IDLE, {ctx, ".before"});
+
+    apply_reset(kind);
+    check_ds_states(OCAH_JTAG_TEST_LOGIC_RESET, {ctx, ".after_reset"});
+    start_scan_window(watch);
+    load_ir(6'(IDCODE_INSTR));
+    shift_dr(64'h0, 32, unused);
+    check_host_ports(NoStap, {ctx, ".after_scan"});
+    check_ds_states(OCAH_JTAG_TEST_LOGIC_RESET, {ctx, ".after_scan"});
+
+    load_ir(6'(TAP_3DCR_INSTR));
+    stap_chain_write('0, 1, -1, all_sib, no_pl, {ctx, ".reopen_sibs"}, unused);
+    stap_chain_maintain('0, {ctx, ".after_readback"}, captured);
+    check_stap_chain_readback(captured, '0, {ctx, ".after_readback"});
+  endtask
+
+  protected task run_reset_park();
+    string kinds[$] = {"tlr", "trst", "por"};
+    `uvm_info(get_type_name(), "STAP 3DCR reset parks the downstream TAPs", UVM_LOW)
+    kinds.shuffle();
+    foreach (kinds[i]) begin
+      // Test-Logic-Reset resets a 3DCR only while its config_hold is 0; TRST
+      // and power-on reset do so at either value.
+      bit [DtpStapCount-1:0] config_holds = '0;
+      int unsigned selected = $urandom_range(DtpStapCount - 1);
+      if (kinds[i] != "tlr") config_holds = DtpStapCount'($urandom_range((1 << DtpStapCount) - 1));
+      log_step($sformatf("%0d", i + 1), $sformatf(
+               "%s with STAP %s selected, config_hold=0b%04b",
+               kinds[i],
+               stap_name(
+                   selected
+               ),
+               config_holds
+               ));
+      reset_park_case(kinds[i], selected, config_holds);
+    end
+    stap_chain_flush("reset_park.cleanup");
+  endtask
+
   // Per-pass evidence every STAP-selection pass must record (cocotb twin:
   // dtp_stap_scan_test_seq.py); the CHK-DS-* and CHK-SLAVE-* IDs need an
   // attached downstream TAP and are required only when the bench has one.
@@ -582,6 +698,15 @@ class dtp_stap_scan_test_seq extends dtp_scan_base_test_seq;
                 required = '{"CHK-TAP-RESET-TLR", "CHK-SCAN-CHAIN", "CHK-SCAN-OBS"};
       "tms_hold", "stap_chain_hold":
                 required = '{"CHK-TAP-RESET-TLR", "CHK-SCAN-WIN", "CHK-SCAN-CHAIN"};
+      "reset_park":
+                required = '{
+                    "CHK-TAP-RESET-TLR",
+                    "CHK-TAP-TLR-TMS5",
+                    "CHK-TAP-POR-TLR",
+                    "CHK-SCAN-WIN",
+                    "CHK-SCAN-CHAIN",
+                    "CHK-DS-PARKED-TLR"
+                };
       default:
                 `uvm_fatal(get_type_name(), $sformatf(
                     "unknown STAP scenario %s", scenario))
@@ -599,6 +724,7 @@ class dtp_stap_scan_test_seq extends dtp_scan_base_test_seq;
       "config_hold":    run_config_hold();
       "tms_hold":       run_tms_hold();
       "stap_chain_hold": run_stap_chain_hold();
+      "reset_park":     run_reset_park();
       default: ;
     endcase
     enable_all_debug();

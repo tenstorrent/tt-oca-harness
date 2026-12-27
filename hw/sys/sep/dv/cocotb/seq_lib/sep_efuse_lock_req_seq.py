@@ -6,6 +6,8 @@ The sequence records what a lock check grades and leaves the verdict to the call
 
 * ``pre_req_err``: ``efuse_req_error`` after a write-one clear before the go. A refused
   request graded on a flag that was already set cannot pass, so the caller requires 0.
+* ``addr_rb``: the bit address that the address register reads back before the go. A
+  mismatch raises before the go, so no request goes to another bit.
 * ``done``, ``status``: ``read_done`` / ``read_status`` or ``program_done`` /
   ``program_status`` of the poll read that ends the poll. The poll ends only on done
   1 and raises at its bound, so ``done`` is 1 and the bound carries the done claim.
@@ -97,6 +99,7 @@ class sep_efuse_lock_req_seq(uvm_sequence):
         self.poll_bound = poll_bound
         self.wr = wr
         self.pre_req_err: int | None = None
+        self.addr_rb: int | None = None
         self.done: int | None = None
         self.pre_done: int | None = None
         self.busy_seen: int | None = None
@@ -139,6 +142,7 @@ class sep_efuse_lock_req_seq(uvm_sequence):
         self.pre_req_err = await self._clear_req_err()
         await self._request_write(addr_addr, placed)
         got = await self._access(SepAxiOp.READ, addr_addr)
+        self.addr_rb = got >> ifc.field_lsb(addr_reg, "efuse_addr")
         if got != placed:
             raise AssertionError(
                 f"CHK-EFUSE-ADDR-RB FAIL: {addr_reg} read 0x{got:08x} after write 0x{placed:08x}"

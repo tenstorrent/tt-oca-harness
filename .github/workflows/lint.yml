@@ -650,7 +650,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Install Verible
-        uses: chipsalliance/verible-actions-common/install-verible@main
+        uses: chipsalliance/verible-actions-common/install-verible@5430dd21cbfbb02b904f4d4474139e4d12a90ef8 # main (2025-09-17)
         with: { verible_version: v0.0-4080-ga0a8d8eb }
       - name: Lint SystemVerilog style (verible-verilog-lint)
         run: make ocah-lint-sv-verible 2>&1 | tee lint_sv_verible.log || true

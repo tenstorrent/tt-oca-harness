@@ -361,7 +361,7 @@ nothing about them, and Known Limitations records the disposition of each.
 |Everything behind the mandatory external AXI-Lite window (per-pad controls, clock-observation and pad-bias blocks) |Adopter implementation; this plan proves only the decode into the window
 |The DTP CSR window and the raw OTP window |No responder on `smc_wrapper`; the boundary is left idle rather than answered by a placeholder
 |The cluster PLIC register file from the external port |The aperture accepts no writes from SEP_IN; PLIC programming is proven only by the firmware leaves that run on the CPU
-|I3C CCC and IBI scenarios needing device-address-table state |No bench target answers dynamic address assignment; `smc_i3c_dxt_table_test` proves the DAT and DCT windows through the CSR path, and no leaf runs a CCC or an IBI
+|I3C CCC and IBI scenarios needing device-address-table state |On the single-instance bench ENTDAA is the only CCC a leaf runs: `smc_i3c_entdaa_multi_target_test` and `smc_i3c_six_controller_test` on I3C0, and `smc_i3c_dxt_table_test` on all six instances, which also proves the DAT and DCT windows through the CSR path. On the dual bench the OCCP controller firmware runs ENTDAA, or SETDASA when the bench publishes a static address (`smc_occp_i3c_setdasa_test`, `smc_occp_i3c_setdasa_wrong_addr_test`, the `smc_occp_i3c_addr_sel_*` leaves and `smc_occp_interface_latch_pairs_test`). No leaf runs an IBI
 |The eFuse macro and the SEP lifecycle policy behind `lc_state_i` |An `efuse_bank_model` answers the sense; the lifecycle policy is SEP-level verification and the bench drives the resolved state
 |The SMU integration of the SMC (`smu_wrapper` straps, cool-reset pin, boundary I/O) |The SMU plan (`hw/sys/smu/dv/docs/SMU_VPLAN.adoc`)
 |===
@@ -752,7 +752,7 @@ sources)
 `smc_i3c_entdaa_multi_target_test`, `smc_i3c_six_controller_test`
 |`smc_map_fcov` (`c_i3c_decode`, `c_i3c_instance_0`, `c_i3c_instance_5`, `c_i3c_count_6`);
 `smc_periph_fcov` (`c_i3c0_scl_falling`, `c_i3c0_sda_driven_by_dut`)
-|`NO`: the I3C window-decode and CCC/IBI rows; DAT/DCT state is `OUT` (<<smc-idle-boundaries>>)
+|`NO`: the I3C window-decode and CCC/IBI rows; real DAT/DCT macros are `OUT` (<<smc-idle-boundaries>>)
 |F33
 |AVSBus controller
 |`periphs.adoc` SMC Peripheral Summary, AVSBus Controller
@@ -924,7 +924,7 @@ carry it, so a reviewer can run one feature without the whole regression.
 |Multi-reset CSR persist |`smc_multi_reset_csr_persistence_test` |-- |`smc_reset_fcov` (`c_reset_op_warm_asserted`, `c_reset_op_cool_asserted`, `c_release_warm_smc`); `smc_iso_fcov` (`c_warm_from_internal_wdt`, `c_warm_from_external_wdt`); `smc_rst_seq_fcov` (`c_warm_cascaded_from_primary`) |`CHK-MULTI-RESET-CSR-SWEEP`, `CHK-COOL-RESET-ASSERTED`, `CHK-COOL-RESET-RELEASED`, `CHK-COOL-RESET-CLEARS-WARM-SCRATCH`, `CHK-CSR-POST-COOL-RECOVERY` |YES
 |I3C window decode |`smc_i3c_to_fabric_test` |-- |i3c decode |OKAY + `HCI_VERSION=0x120`; `proxy=True` |NO
 |PLL/PVT clock config |none; `smc_pll_pvt_clock_config_test` is dispositioned in <<smc-deferred-disposition>> |none |macro handshake |OKAY+0 wrap |NO
-|I3C CCC/IBI |none; `smc_i3c_ccc_ibi_full_test` is dispositioned in <<smc-deferred-disposition>> |none |— |child I3C TB |NO
+|I3C CCC/IBI |ENTDAA: `smc_i3c_entdaa_multi_target_test`, `smc_i3c_six_controller_test`, `smc_i3c_dxt_table_test`; `smc_i3c_ccc_ibi_full_test` is dispositioned in <<smc-deferred-disposition>> |none |— |child I3C TB |NO
 |DTP CSR on smc_wrapper |idle port; no terminator |none — no terminator |— |do not add a placeholder slave for credit |NO
 |UART/SPI loopback, ROM boot |none; ROM boot runs under `occp_rom` and <<smc-rom-dv-verification-plan>> grades it |not canonical |protocol / firmware |none credited |NO
 |===
@@ -1869,7 +1869,7 @@ not move with `TIMING4.T_BUF`, as the `T_BUF` description states.
 [cols="2,1,3",options="header",]
 |===
 |Testcase |Phase |Objective
-|`smc_i3c_dxt_table_test` |2 |Write and read back the Device Address Table, and read the Device Characteristic Table, of all six I3C instances through their CSR windows.
+|`smc_i3c_dxt_table_test` |2 |Write and read back the Device Address Table of all six I3C instances through their CSR windows, then have every instance assign two targets and compare Device Characteristic Table entries 0 and 1 with what the targets sent.
 |`smc_i3c_to_fabric_test` |1 |Run the I3C CSR decode smoke through the SMC SEP_IN AXI input.
 |`smc_i3c_entdaa_multi_target_test` |2 |Dynamic address assignment on I3C0 with two targets on the bus: ENTDAA gives them two different
 addresses in arbitration order, the DCT holds what each sent, and each then answers at its own
@@ -2065,9 +2065,8 @@ leaves request core level resets and core pulses, never the uncore reset alone.
 errors part-way through. The other DMA leaves launch one descriptor of at most eight bytes and wait
 for it, so the DMA never has more than one burst in flight, never reads more than one beat per
 burst, and never has a descriptor waiting behind another.
-|`smc_i3c_private_write_test` |2 |Queue an I3C transfer on I3C0 and I3C1. The other single-build I3C leaves read the CSR window and
-set `HC_CONTROL.BUS_ENABLE`, but none queues a command, so those controllers never drive their
-buses.
+|`smc_i3c_private_write_test` |2 |Queue an I3C transfer on I3C0 and I3C1. No target answers, so each transfer ends at the address
+header.
 |`smc_jtag_axi_shape_test` |3 |The third inbound manager of the input fabric carries the same burst and error-response shapes the
 SEP_IN and SYS_IN shape leaves establish.
 |`smc_jtag_axi_addr_bits_test` |3 |JTAG AXI address bits above the map leave on the output port intact; bit 27 falls after a CLINT-address read sets it.
@@ -7908,10 +7907,10 @@ the TB SYS_OUT output-fabric responder memory (`cfg.sys_out_mem`) preloaded and 
 its backdoor with a sentinel in every destination byte; passive probes
 `tb_top.tb_output_axi_arvalid`, `tb_output_axi_arready`, `tb_output_axi_araddr`,
 `tb_output_axi_awvalid`, `tb_output_axi_awready`, `tb_output_axi_awaddr` and `tb_dma_busy` sampled
-at every `clk_smc_i` rise, with `u_output_axi_if` members `arlen`, `arsize`, `awlen` and `awsize` at
-the AR and AW handshakes; DMA registers `CONFIG`, `SRC_ADDRESS`, `DST_ADDRESS`, `LENGTH`,
-`SRC_STRIDE`, `DST_STRIDE`, `NUM_REPETITIONS`, `NEXT_ID_0`, `DONE_0` and `STATUS_0`; every draw from
-a `random.Random` stream seeded from `RANDOM_SEED`
+at every `clk_smc_i` rise, with `u_output_axi_if` members `arlen`, `arsize`, `arburst`, `awlen`,
+`awsize` and `awburst` at the AR and AW handshakes; DMA registers `CONFIG`, `SRC_ADDRESS`,
+`DST_ADDRESS`, `LENGTH`, `SRC_STRIDE`, `DST_STRIDE`, `NUM_REPETITIONS`, `NEXT_ID_0`, `DONE_0` and
+`STATUS_0`; every draw from a `random.Random` stream seeded from `RANDOM_SEED`
 
 *Run mode*: one testlist entry in `testlists/dma.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `ci`; seed 1, `reseed` 3; tool Verilator (cocotb).
@@ -7932,14 +7931,16 @@ more row and a 16-byte guard after it) lie apart inside the slot, and every addr
 far below 2^56; the 80 transfers are kept only when one with `SRC_REDUCE_LEN` set has a source row
 crossing its 2^(`SRC_MAX_LLEN`+3)-byte block and one with `DST_REDUCE_LEN` set has a destination row
 crossing its 2^(`DST_MAX_LLEN`+3)-byte block (rows the reduced bound splits where the 2 KiB bound
-alone would not), redrawn on the same stream up to 64 times. The source pattern takes the 255 values
-other than the 0xEE sentinel, so a copied byte always differs from an uncopied one, and at one byte
-position the rows of a transfer, and the same row of two transfers, hold different values. Each
-transfer has its own 128 KiB slot of the responder window, the source at the slot base plus its
-offset and the destination 64 KiB above. `CHK-DXM-BYTE-EXACT` and `CHK-DXM-DONE-ID` grade the
-geometry and the offsets, `CHK-DXM-BURST-BOUND` the `CONFIG` bits, and the PASS line of each carries
-the drawn cells; 3 seeds per regression (`reseed = 3`), which differ in the order, the values inside
-the classes and the pairing with the `CONFIG` bits.
+alone would not) and when the last byte of each transfer differs from the first byte of the next,
+redrawn on the same stream up to 64 times. The source pattern takes the 255 values other than the
+0xEE sentinel, so a copied byte always differs from an uncopied one, and at one byte position the
+rows of a transfer, and the same row of two transfers, hold different values; a byte left over from
+the transfer before therefore shows at the start of the next. Each transfer has its own 128 KiB slot
+of the responder window, the source at the slot base plus its offset and the destination 64 KiB
+above. `CHK-DXM-BYTE-EXACT` and `CHK-DXM-DONE-ID` grade the geometry and the offsets,
+`CHK-DXM-BURST-BOUND` the `CONFIG` bits, and the PASS line of each carries the drawn cells; 3 seeds
+per regression (`reseed = 3`), which differ in the order, the values inside the classes and the
+pairing with the `CONFIG` bits.
 
 *Objective*: Seeded DMA copy geometry, with a drawn row width, row count, strides, unaligned starts
 and burst-shaping `CONFIG`, copies the bytes exactly and retires the transfer ID, while a transfer
@@ -7962,9 +7963,19 @@ with `ENABLED_ND` clear copies only its first row and retires its ID once.
   half stated by its own field description; the write bursts follow `DST_REDUCE_LEN` and
   `DST_MAX_LLEN` alike (`dma_ctrl.rdl`, `SRC_REDUCE_LEN` and `DST_REDUCE_LEN` for the reduce-clear
   bound, `SRC_MAX_LLEN` and `DST_MAX_LLEN` for the reduce-set length and boundary). One transfer
-  runs at a time, and every AR and AW burst sampled during it, or during one of the two special
-  launches, lies in its source or destination span widened to whole 64-bit words (`dma.adoc`,
-  Linear and Two-Dimensional Copies: every beat is 8 bytes wide and 8-byte aligned).
+  runs at a time, and every AR and AW burst sampled from its launch to its checks is an INCR burst
+  with 8-byte beats and touches only 64-bit words that hold a byte of its source or destination
+  rows, so a burst in the gap between two rows fails (`dma.adoc`, Linear and Two-Dimensional Copies:
+  the frontend requests incrementing AXI bursts, and every beat is 8 bytes wide and 8-byte aligned,
+  which is why the rest of such a word is allowed). For the `ENABLED_ND`-clear launch that is one
+  row. A burst sampled at any other time fails the leaf. This entry grades the reduce and `MAX_LLEN`
+  fields only: `DECOUPLE_AW` is drawn, and its effect on the write address is graded by
+  `smc_dma_burst_shaping_test` (`CHK-DMA-AW-AFTER-FIRST-R`, `CHK-DMA-AW-BEFORE-FIRST-R`).
+* Other managers of SYS_OUT: the four cores are out of reset and their boot ROM image is all zeros
+  (`hw/sys/smc/dv/README.md`, a run without `+smc_rom_image`). No document states that such a core
+  stays off SYS_OUT, so the leaf guards it: a core burst that is not INCR or touches a word outside
+  the rows of the running command, or one while no command runs, fails `CHK-DXM-BURST-BOUND` or
+  `CHK-DXM-BURST-OWNER`.
 * Completion: one `NEXT_ID_0` read launches a transfer and returns its ID, `DONE_0` counts
   retirements, and frontend readiness or a zero `STATUS_0` does not mean completion, so the
   leaf polls `DONE_0` and prints `STATUS_0` (`dma.adoc`, Submission and Completion); consecutive IDs
@@ -7977,12 +7988,13 @@ with `ENABLED_ND` clear copies only its first row and retires its ID once.
   `LENGTH` bytes whatever `NUM_REPETITIONS` holds (`dma.adoc`, Linear and Two-Dimensional Copies;
   `dma_ctrl.rdl`, `ENABLED_ND`). The leaf compares that the launch returns the non-zero ID `DONE_0`
   plus one, that `DONE_0` reaches that ID (one retirement), that the first destination row equals
-  the first source row and that the other rows and every gap keep the sentinel, and prints
-  `STATUS_0` after it.
+  the first source row, that the other rows and every gap keep the sentinel and that every burst
+  lies in the first source or destination row, and prints `STATUS_0` after it.
 * The frontend does not otherwise validate the command: a command with `LENGTH` 0 moves no data
   and still retires; the backend answers each row with an error response the control aperture does
   not expose (`dma.adoc`, Transfer Configuration; `dma_ctrl.rdl`, `NEXT_ID`). The leaf compares
-  that the launch returns the non-zero ID `DONE_0` plus one and that no destination byte changes,
+  that the launch returns the non-zero ID `DONE_0` plus one, that no destination byte changes and
+  that no burst touches a word outside the source and destination rows of the reused geometry,
   prints `STATUS_0` after it, and compares that `DONE_0` advanced by the drawn `NUM_REPETITIONS`:
   the backend marks each zero-length row's error response as the command's last, so the command
   retires once per repetition (`dma.adoc`, Retirement Counting; `dma_ctrl.rdl`, `DONE`).
@@ -8005,38 +8017,49 @@ program `CONFIG`, the addresses, `LENGTH`, the strides and
 bound and print `STATUS_0`; right after each retirement require the returned ID to be `DONE_0`
 before the launch plus one (zero skipped), `DONE_0` equal to it, `tb_dma_busy` low one rise later,
 the destination span equal to the golden image byte for byte, the sentinel intact elsewhere, the
-place of one more row included, the source rows unchanged, and every sampled burst inside the
-spans of the transfer.
-. After the last retirement read every destination span and source row again and require the
-golden images; require each sampled AR and AW burst of each transfer inside the bound its `CONFIG`
-bits set, and at least one AR and one AW burst per transfer; print `CHK-DXM-BYTE-EXACT`,
-`CHK-DXM-DONE-ID` and `CHK-DXM-BURST-BOUND`, the last with the binding reduce-set transfers of
-each side.
+place of one more row included, the source rows unchanged, and every burst sampled since the launch
+an INCR burst of 8-byte beats inside the words of the rows of the transfer.
+. Wait 8192 `clk_smc_i` cycles after the last retirement, one per data beat of 32 write bursts of
+256 beats (`dma.adoc`, `DMA_MST_MAX_TXNS`, the limit of transactions in flight; `dma_ctrl.rdl`,
+`DST_REDUCE_LEN`, the longest burst), so that a write which outlives its retirement lands before the
+compare; read every destination span and source row again and require the golden images; require
+that no burst was sampled outside the time from a launch to its checks; require each sampled AR and
+AW burst of each transfer inside the bound its `CONFIG` bits set, and at least one AR and one AW
+burst per transfer; print `CHK-DXM-DONE-ID` and `CHK-DXM-BURST-BOUND`, the
+last with the binding reduce-set transfers of each side.
 . Error injection. Point: `CONFIG.ENABLED_ND` clear on the geometry and `CONFIG` of a drawn copy
 of two or more rows, in a fresh slot. Kind: launch with one `NEXT_ID_0` read. Expected response:
 the launch returns the non-zero ID `DONE_0` plus one, `DONE_0` reaches the returned ID, the first
-destination row equals the first source row and the other rows and every gap keep the sentinel
-(`dma_ctrl.rdl`, `ENABLED_ND` and `NEXT_ID`), the cells `CHK-DXM-ND-CLEAR` compares; `STATUS_0`
-and the response code of the launch read are printed, not compared.
+destination row equals the first source row, the other rows and every gap keep the sentinel, and
+every burst lies in the first source or destination row (`dma.adoc`, Linear and Two-Dimensional
+Copies: the command copies one row; `dma_ctrl.rdl`, `ENABLED_ND` and `NEXT_ID`), the cells
+`CHK-DXM-ND-CLEAR` compares; `STATUS_0` and the response code of the launch read are printed, not
+compared.
 . Error injection. Point: `LENGTH` 0 with `ENABLED_ND` set on the geometry and `CONFIG` of a drawn
 copy, in a fresh slot. Kind: `NUM_REPETITIONS_LO` read back equal to the drawn count, then a launch
-with one `NEXT_ID_0` read. Expected response: the launch returns the non-zero ID `DONE_0` plus one
-and no destination byte changes (`dma.adoc`, Linear and Two-Dimensional Copies: a command with a
-length of 0 and one or more repetitions moves no data; the backend answers each row with an error
-response the control aperture does not expose, marked as the command's last, so the command retires
-once per repetition), the cells `CHK-DXM-ZERO-LENGTH` compares. The leaf polls `DONE_0` until two
-reads 50 `clk_smc_i` cycles apart both return its pre-launch value plus the drawn `NUM_REPETITIONS`
-with `tb_dma_busy` low after each, within 3000 reads, and fails when the poll ends without that
-pair (a liveness bound), then requires `DONE_0` after the launch to equal `DONE_0`
-before it plus the drawn `NUM_REPETITIONS`, the counter cycling through 2^32 - 2 counts and never
-reading 0 (`dma.adoc`, Retirement Counting: a command with `ENABLED_ND` set, `LENGTH` 0 and N
-repetitions retires N times; `dma_ctrl.rdl`, `DONE`), the cells `CHK-DXM-ZERO-LENGTH-DONE`
-compares; the `NEXT_ID_0` value,
+with one `NEXT_ID_0` read. Expected response: the launch returns the non-zero ID `DONE_0` plus one,
+no destination byte changes and no burst touches a word outside the source and destination rows of
+the reused geometry (`dma.adoc`, Linear and Two-Dimensional Copies: a command with a length of 0 and
+one or more repetitions moves no data; the backend answers each row with an error response the
+control aperture does not expose, marked as the command's last, so the command retires once per
+repetition), the cells `CHK-DXM-ZERO-LENGTH` compares. The leaf polls `DONE_0` until two reads 50
+`clk_smc_i` cycles apart both return its pre-launch value plus the drawn `NUM_REPETITIONS` with
+`tb_dma_busy` low after each, within 3000 reads, and fails when the poll ends without that pair (a
+liveness bound), then requires `DONE_0` after the launch to equal `DONE_0` before it plus the drawn
+`NUM_REPETITIONS`, the counter cycling through 2^32 - 2 counts and never reading 0 (`dma.adoc`,
+Retirement Counting: a command with `ENABLED_ND` set, `LENGTH` 0 and N repetitions retires N times;
+`dma_ctrl.rdl`, `DONE`), the cells `CHK-DXM-ZERO-LENGTH-DONE` compares; the `NEXT_ID_0` value,
 `STATUS_0` and the response code of the launch read are printed, not compared, as the place that
 error response may appear.
-. Require 82 launches; print `CHK-TIMEOUT-PATHS`, then run the fence that prints `CHK-NONVAC`,
-which requires a copy that passed both compares in each of the 80 geometry cells, and a binding
-reduce-set transfer with observed bursts on each side.
+. Require 82 launches; wait 8192 `clk_smc_i` cycles; read the destination spans and source rows of
+the 80 copies, of the `ENABLED_ND`-clear and of the zero-length launch again and require the same
+images, so that a write whose data lands after the earlier compares of its launch is seen, and print
+`CHK-DXM-BYTE-EXACT`, `CHK-DXM-ND-CLEAR` and `CHK-DXM-ZERO-LENGTH`; require every AR and AW burst
+sampled since before the first launch to belong to one of the 82 launches and print
+`CHK-DXM-BURST-OWNER`; print `CHK-TIMEOUT-PATHS`, then run the fence that prints `CHK-NONVAC`, which
+requires a copy that passed its three compares in each of the 80 geometry cells, both compares of
+the `ENABLED_ND`-clear and the zero-length destination, and a binding reduce-set transfer with
+observed bursts on each side.
 
 *Checkers*:
 
@@ -8044,9 +8067,10 @@ reduce-set transfer with observed bursts on each side.
 |===
 |Checker |Description
 |`CHK-DXM-BYTE-EXACT` |For each of the 80 transfers the destination span equals the golden image
-byte for byte right after its retirement and again after the last one, with the sentinel intact
-between and around the rows and at the place of the row after the last, and the source unchanged;
-the PASS line carries the drawn cells.
+byte for byte right after its retirement and again 8192 `clk_smc_i` cycles after the last one and
+8192 `clk_smc_i` cycles after the last command, with the sentinel intact between and around the rows
+and at the place of the row after the last, and the source unchanged; the PASS line carries the
+drawn cells.
 |`CHK-DXM-DONE-ID` |After each of the 80 launches the ID its single `NEXT_ID_0` read returned is
 `DONE_0` before the launch plus one (zero skipped) and `DONE_0` equals that ID within the poll
 bound (`dma_ctrl.rdl`, `NEXT_ID` and `DONE`, the cumulative counts, the RDL reading the compare
@@ -8055,19 +8079,26 @@ takes as `CHK-DMA-2D-SINGLE-ID` of entry 348 does; the start at 2 and the wrap f
 |`CHK-DXM-BURST-BOUND` |Every sampled AR and AW burst of a transfer issued with its reduce bit set
 has at most 2^`*_MAX_LLEN` beats and stays inside the 2^(`*_MAX_LLEN`+3)-byte boundary, and every
 burst issued with it clear is at most 256 beats and stays inside a 2 KiB-aligned block, with at
-least one AR and one AW burst per transfer and no burst outside the spans of the transfer that
-runs; the line lists the binding transfers, a reduce-set
-transfer with a row crossing a 2^(`*_MAX_LLEN`+3)-byte block boundary that is not a 2 KiB boundary,
-per side (`dma_ctrl.rdl`, `SRC_REDUCE_LEN`, `DST_REDUCE_LEN`, `SRC_MAX_LLEN`, `DST_MAX_LLEN`).
+least one AR and one AW burst per transfer. Every burst sampled from a launch to its checks is an
+INCR burst with 8-byte beats and touches only 64-bit words that hold a byte of the rows of that
+transfer, and none was sampled outside those times; the line lists the binding transfers, a
+reduce-set transfer with a row crossing a 2^(`*_MAX_LLEN`+3)-byte block boundary that is not a 2 KiB
+boundary, per side (`dma_ctrl.rdl`, `SRC_REDUCE_LEN`, `DST_REDUCE_LEN`, `SRC_MAX_LLEN`,
+`DST_MAX_LLEN`).
 |`CHK-DXM-ND-CLEAR` |With `ENABLED_ND` clear on a drawn copy of two or more rows the launch returns
 the non-zero ID `DONE_0` plus one, `DONE_0` reaches that ID with one retirement, the first
-destination row equals the first source row and the other rows and every gap keep the sentinel;
-`STATUS_0` after it and the launch read's response code are printed, not asserted.
-|`CHK-DXM-ZERO-LENGTH` |With `LENGTH` 0 the launch returns the non-zero ID `DONE_0` plus one and no
-destination byte changes, compared after two `DONE_0` reads 50 `clk_smc_i` cycles apart both
-returned its pre-launch value plus the drawn `NUM_REPETITIONS` with `tb_dma_busy` low after each (a
-liveness bound; the poll fails at its bound otherwise);
-`STATUS_0` after it is printed, not compared.
+destination row equals the first source row, the other rows and every gap keep the sentinel, both
+right after the command and again 8192 `clk_smc_i` cycles after the last command, and every AR and
+AW burst lies in the first source or destination row (`dma.adoc`, Linear and Two-Dimensional
+Copies); `STATUS_0` after it and the launch read's response code are printed, not asserted.
+|`CHK-DXM-ZERO-LENGTH` |With `LENGTH` 0 the launch returns the non-zero ID `DONE_0` plus one, no
+destination byte changes (`dma.adoc`, Linear and Two-Dimensional Copies: the command moves no data),
+compared after two `DONE_0` reads 50 `clk_smc_i` cycles apart both returned its pre-launch value
+plus the drawn `NUM_REPETITIONS` with `tb_dma_busy` low after each (a liveness bound; the poll fails
+at its bound otherwise), and again 8192 `clk_smc_i` cycles after the last command. A burst that
+touches a word outside the source and destination rows of the reused geometry fails; one inside them
+is logged with its address as `OBS-DXM-ZERO-LENGTH-BURST`, not compared. `STATUS_0` after it is
+printed, not compared.
 |`CHK-DXM-ZERO-LENGTH-DONE` |`NUM_REPETITIONS_LO` reads back the drawn N before the `LENGTH` 0
 launch with `ENABLED_ND` set, so the count the compare expects is the one in the register and not
 the ND leg's leftover; after the launch, two `DONE_0` reads 50 `clk_smc_i` cycles apart both equal
@@ -8076,16 +8107,20 @@ its pre-launch value plus N with `tb_dma_busy` low after each, taken on the coun
 poll and the drawn cells (`dma.adoc`, Retirement Counting: the backend answers each zero-length row
 with an error response marked as the command's last, so the command retires once per repetition;
 `dma_ctrl.rdl`, `DONE`).
-|`CHK-NONVAC` |The step stamps S1 to S6 are in increasing time order, the 6 checker lines above
+|`CHK-DXM-BURST-OWNER` |Every AR and AW burst sampled at SYS_OUT from before the first launch to
+8192 `clk_smc_i` cycles after the last command was sampled between one of the 82 launches and its
+checks, so a burst issued while no command runs fails; the line carries the AR and AW counts.
+|`CHK-NONVAC` |The step stamps S1 to S6 are in increasing time order, the 7 checker lines above
 were printed in step order each after its own step, 82 launches were issued, and copies that passed
-both byte compares fill each of the 80 geometry cells, computed from the values programmed for the
-launch, and each of the 8 combinations of `SRC_REDUCE_LEN`, `DST_REDUCE_LEN` and `DECOUPLE_AW`. At
-least one binding reduce-set transfer per side had its bursts observed (an AR burst of a transfer
+their three byte compares fill each of the 80 geometry cells, computed from the values programmed
+for the launch, and each of the 8 combinations of `SRC_REDUCE_LEN`, `DST_REDUCE_LEN` and
+`DECOUPLE_AW`. The `ENABLED_ND`-clear and the zero-length destination passed both of their compares.
+At least one binding reduce-set transfer per side had its bursts observed (an AR burst of a transfer
 whose source row crosses a 2^(`SRC_MAX_LLEN`+3)-byte block boundary that is not a 2 KiB boundary
 with `SRC_REDUCE_LEN` set, and an AW burst of one whose destination row crosses such a
-2^(`DST_MAX_LLEN`+3)-byte block boundary with `DST_REDUCE_LEN` set), so `CHK-DXM-BURST-BOUND`
-grades a reduced bound that a filter ignoring the reduce bit would break; a control-flow
-invariant, not a DUT compare.
+2^(`DST_MAX_LLEN`+3)-byte block boundary with `DST_REDUCE_LEN` set), so `CHK-DXM-BURST-BOUND` grades
+a reduced bound that a filter ignoring the reduce bit would break; a control-flow invariant, not a
+DUT compare.
 |`CHK-TIMEOUT-PATHS` |Reports every bounded wait with its bound (the fuse-sense wait of 200000
 `clk_smc_i` rises, the 50 us driver guard per register access and the `DONE_0` poll bound of 3000
 reads 50 `clk_smc_i` cycles apart per launch, the zero-length launch's settle poll included); it
@@ -8093,20 +8128,26 @@ is a printed report with no compare, each wait raising its own failure when its 
 |===
 
 *Pass Criteria*: `CHK-DXM-BYTE-EXACT`, `CHK-DXM-DONE-ID`, `CHK-DXM-BURST-BOUND`, `CHK-DXM-ND-CLEAR`,
-`CHK-DXM-ZERO-LENGTH`, `CHK-DXM-ZERO-LENGTH-DONE`, `CHK-NONVAC` and `CHK-TIMEOUT-PATHS` are all
-printed; every drawn copy is byte-exact with its sentinel intact and retires its ID, every burst
-stays inside its configured bound, the `ENABLED_ND` clear launch copies only its first row, the
-zero-length launch moves no data,
-and `DONE_0` after the zero-length launch advanced by the drawn `NUM_REPETITIONS`. Enrolled in:
-`all`, `hosted`.
+`CHK-DXM-ZERO-LENGTH`, `CHK-DXM-ZERO-LENGTH-DONE`, `CHK-DXM-BURST-OWNER`, `CHK-NONVAC` and
+`CHK-TIMEOUT-PATHS` are all printed; every drawn copy is byte-exact with its sentinel intact and
+retires its ID, every burst belongs to one launch and stays inside its configured bound, the
+`ENABLED_ND` clear launch copies only its first row, the zero-length launch changes no destination
+byte, and `DONE_0` after the zero-length launch advanced by the drawn `NUM_REPETITIONS`. Enrolled
+in: `all`, `hosted`.
 
 *Scope limit*: `STATUS_0` after every launch, the place the zero-length launch's error response is
 reported (<<smc-vplan-phase3-blocked-legs>>) are printed, not compared; the order in which the rows
-are issued is neither printed nor compared.
-Zero or overlapping strides, `DECOUPLE_RW` 1, addresses near 2^56 and the backpressure and abort
-cells are not drawn, because the DMA chapter states no order or outcome for them. This entry
-consolidates the cells of `smc_dma_2d_copy_test` and `smc_dma_burst_shaping_test`, which stay
-enrolled.
+are issued is neither printed nor compared. A core burst that falls in the rows of the running
+command, is INCR and has 8-byte beats is not told apart from a DMA burst. No document states whether
+a command of `LENGTH` 0 may issue an AXI burst, so one inside the drawn rows is logged here, not
+graded. `CHK-DMA-ZEROLEN-NO-DATA` of `smc_dma_invalid_descriptor_test` (528) is stricter: it fails
+on any AR or AW handshake of its two zero-length commands. The two agree on the unchanged
+destination; which of them states the contract for a burst is an open question
+(<<smc-vplan-phase3-blocked-legs>>). A write later than 8192 `clk_smc_i` cycles after the last
+command is not seen. Zero or overlapping strides, `DECOUPLE_RW` 1, addresses near 2^56 and the
+backpressure and abort cells are not drawn, because the DMA chapter states no order or outcome for
+them. This entry consolidates the cells of `smc_dma_2d_copy_test` and `smc_dma_burst_shaping_test`,
+which stay enrolled.
 
 '''''
 
@@ -8714,7 +8755,7 @@ draws nothing from the seed.
 
 *Source Module*: `smc_axi_error_response_depth_test`
 
-*BFM / Model*: I3C VIP, ocah_axi_vip (AXI)
+*BFM / Model*: ocah_axi_vip (AXI)
 
 *Run mode*: one testlist entry in `testlists/fabric.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `ci`; seed 1; tool Verilator (cocotb).
@@ -9136,7 +9177,7 @@ Drive `output_fabric_pass_all_cfg_seq` over SEP_IN AXI, then a JTAG-AXI write an
 
 *Source Module*: `smc_local_fabric_csr_depth_test`
 
-*BFM / Model*: I3C VIP, ocah_axi_vip (AXI)
+*BFM / Model*: ocah_axi_vip (AXI)
 
 *Run mode*: one testlist entry in `testlists/fabric.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `ci`; seed 1; tool Verilator (cocotb).
@@ -16599,9 +16640,9 @@ draws nothing from the seed.
 *Test Coverage*:
 
 * **Instance set.** 227 instances, one at a time. Every instance of the multi-instance families: GPIO interfaces 0..66, inbound and outbound filter entries 0..15, M-mode, Xvisor and alias remaps 0..7, I2C 0..2, the UART/log wraps 0..3 (log-engine control, main UART, divisor latch and log engine), telemetry receivers 0..2 and the cold and warm scratch banks. Instance 0 of every single-instance family: reset unit, cpu_ctrl, the `IRQEN` register of each of the 64 mailbox apertures, AVSBus, I2C control, OCTS, DFX, base configuration, eFuse interface control, the eFuse shadow, zeroer and iDMA control, I3C 0, the DFD/CLA sink, chip_config, ndm_reset and the straps window. 189 are pinned-map instances (GPIO interface, filter entries, remaps, reset unit, cpu_ctrl, mailbox) and 38 are plain. Instance addresses come from `smc_addr.h` through `smc_indexed_addr` where the block is indexed and must equal the `smc_reg.py` address. The DTP CSR target has no responder on this bench and is never accessed (NOT-REACHABLE-AT-THIS-LEVEL). `uart_16550_main_wo` has no read side and is not in the set. The mailbox clock enable in `CLOCK_GATE_CONTROL` is set for the run and restored at the end.
-* **Reference register.** Each instance has one register, and its first isolated read is the reference. On the pinned-map families it is a register whose fields the generated documentation makes inert while the entry is disabled, so it also takes distinct values: GPIO `ACCESS_FILTER` (only the AxPROT requirement fields move; both filter enables must read clear), filter `START_ADDR` (4 KiB multiples, with `FILTER_CONFIG.entry_enabled`, `allow_burst` and `locked` reading clear first, so the granule rounding `filter_ctrl.adoc` describes leaves each value unchanged), alias `region_start` (with `region_attrs.valid` clear) and M-mode / Xvisor `region_attrs` (offset bits 55:20 only, `valid` held clear). The second register of a pinned-map instance is GPIO `DATA_CTRL` (only `interrupt_type`, with `interrupt_enable` clear, compared on its read-write bits), filter `END_ADDR`, alias `region_end`, and for a remap, which has one register, the next instance's `region_attrs`. The reset unit uses its two FLR counter value registers and cpu_ctrl `SCRATCH[15]` / `SCRATCH[14]`. A mailbox aperture uses `IRQEN`, with `IRQS` of the aperture and of its neighbour required to read clear first so that no enabled interrupt is pending (`IRQP` is `IRQS` gated by `IRQEN`); its second register is the next aperture's `IRQEN`, and its three enable bits repeat once exhausted. The plain instances use the instance-0 leaf's probe: a register whose every field is plain read-write in the generated contract, or a read-only one (chip_config, ndm_reset, straps) (`HOST_FIFO_CONFIG`, `CTRL`, `SCR`, `DLL` with `LCR.DLAB` set, read back as set and restored, `LOG_REGION_SIZE`, `INTR_ENABLE`, `SCRATCH[0]`) and write only the value it holds.
+* **Reference register.** Each instance has one register, and its first isolated read is the reference. On the pinned-map families it is a register whose fields the generated documentation makes inert while the entry is disabled, so it also takes distinct values, which spread over all bits the leg drives: GPIO `ACCESS_FILTER` (only the AxPROT requirement fields move; both filter enables must read clear), filter `START_ADDR` (4 KiB multiples, with `FILTER_CONFIG.entry_enabled`, `allow_burst` and `locked` reading clear first, so the granule rounding `filter_ctrl.adoc` describes leaves each value unchanged), alias `region_start` (with `region_attrs.valid` clear) and M-mode / Xvisor `region_attrs` (offset bits 55:20 only, `valid` held clear). Each driven bit must be read back as 0 and as 1 by the W-ahead legs. On cpu_ctrl and the reset unit two pairs of driven bits each carry equal values in every write, so two such bits exchanged are not told. The second register of a pinned-map instance is GPIO `DATA_CTRL` (only `interrupt_type`, with `interrupt_enable` clear, compared on its read-write bits), filter `END_ADDR`, alias `region_end`, and for a remap, which has one register, the next instance's `region_attrs`. The reset unit uses its two FLR counter value registers and cpu_ctrl `SCRATCH[15]` / `SCRATCH[14]`. A mailbox aperture uses `IRQEN`, with `IRQS` of the aperture and of its neighbour required to read clear first so that no enabled interrupt is pending (`IRQP` is `IRQS` gated by `IRQEN`); its second register is the next aperture's `IRQEN`, and its three enable bits repeat once exhausted. The plain instances use the instance-0 leaf's probe: a register whose every field is plain read-write in the generated contract, or a read-only one (chip_config, ndm_reset, straps) (`HOST_FIFO_CONFIG`, `CTRL`, `SCR`, `DLL` with `LCR.DLAB` set, read back as set and restored, `LOG_REGION_SIZE`, `INTR_ENABLE`, `SCRATCH[0]`) and write only the value it holds.
 * **Pipelined.** On every pinned-map instance an interleaved group of 4 writes of distinct values and 4 reads is outstanding at once; every access must answer OKAY, and the requests the port accepted before the first response (the achieved outstanding depth, 4 requested) must be at least 2 and are logged per instance. Each read is classified: equal to the last write whose B preceded its AR (compared), equal to a write of the group whose AW handshake is at or before the read's R handshake and whose B is not before its AR (logged with the AR, R, AW and B cycles of each match; AXI orders no read against writes on the write channel), or a value no write of the group produced (must be none). On every instance 4 reads of the reference register are outstanding at once, each returns the reference, and the achieved depth must be at least 2.
-* **Back to back.** Every instance takes two reads of its reference register in one group (the AR handshake gap is logged), each returning the reference; every pinned-map instance writes distinct values to its two registers and reads both in one group, each returning its own written value.
+* **Back to back.** Every instance takes two reads of its reference register in one group (the AR handshake gap is logged), each returning the reference; every pinned-map instance writes distinct values to its two registers and reads both in one group, each returning its own written value. The second register then takes the same write with its driven bits inverted and is read back, so each of them is read as 0 and as 1; its bits all move together, so two of them exchanged are not told.
 * **W ahead of AW.** Every pinned-map instance takes a write with W presented 1, 2 and 4 cycles before AW, each answered OKAY and read back. The sequence holds the VIP's AW source and releases it so that AW VALID rises exactly that many cycles after W VALID; the monitor measures the lead and the run fails unless it equals the driven one. Every instance then takes a write-back of its reference with W exactly 2 cycles ahead: on a pinned-map instance the following read must equal the reference, and on a plain instance the B response and the following read are logged (open: which registers of each endpoint form the check set and which instances count as generated register blocks). The same write-back value then goes out in a pair of writes followed by a read, and in a single write followed by a read, with the read's AR held back 0 to 11 cycles, which lines a read accept up with a write's acknowledge on each path; on a pinned-map instance every such read must equal the reference, and on a plain instance the reads are logged.
 * **Held ready.** Every instance takes a read with RREADY held 16 cycles after RVALID is first seen, and every pinned-map instance a write with BREADY held the same way: VALID must stay high and RID/RRESP/RDATA or BID/BRESP unchanged on every held cycle, with exactly one handshake, the read returning the reference and the write read back.
 * **Held groups.** Every instance takes 16 reads, then 8 writes alternating with 8 reads (distinct values on a pinned-map instance, write-backs of the reference on a plain one), then 16 writes, each group queued behind its held ready and released 16 cycles after the first response VALID. Every request of a group carries the same ID on its channel, so AXI requires the responses in issue order; every response must arrive once and is matched to its request by position. Each read must return the reference or, on the mixed group of a pinned-map instance, is classified as in the pipelined group: last acknowledged write (compared), a write of the group overlapping the read as in the pipelined group (logged with its AR, R, AW and B cycles), a value no write of the group produced (must be none). The register must read the last write afterwards. Same-ID requests are serialised in front of some blocks, so every instance then also takes 16 reads and 16 write-backs of its reference with one ID each behind the same held ready; AXI leaves their response order free, so each read must return the reference, every write answer OKAY and the register read the reference afterwards.
@@ -16622,8 +16663,8 @@ Drive `smc_cpuif_handshake_instances_test_seq`. Each checker below is a named co
 |`CHK-CPUIF-PIPELINED-RW` |Every pinned-map instance answered its interleaved group of 4 writes and 4 reads OKAY with an achieved outstanding depth of at least 2 (min/max logged); reads equal to the last acknowledged write compared, reads equal to an overlapping write of the group logged with their AR/R/AW/B cycles, and no read returned a value no write of the group produced; per-channel AR and AW depth logged
 |`CHK-CPUIF-PIPELINED-READ` |Every instance answered 4 outstanding reads OKAY with the reference, with an achieved outstanding depth of at least 2 (min/max logged)
 |`CHK-CPUIF-B2B-SAME` |Every instance answered two back-to-back reads OKAY with the reference
-|`CHK-CPUIF-B2B-DIFF` |Every pinned-map instance returned each of two distinct written values from its own register on back-to-back reads
-|`CHK-CPUIF-W-AHEAD` |Every pinned-map instance answered writes with W VALID measured exactly 1, 2 and 4 cycles ahead of AW VALID OKAY and read each value back
+|`CHK-CPUIF-B2B-DIFF` |Every pinned-map instance returned each of two distinct written values from its own register on back-to-back reads, and each driven bit of the second register read as 0 and as 1
+|`CHK-CPUIF-W-AHEAD` |Every pinned-map instance answered writes with W VALID measured exactly 1, 2 and 4 cycles ahead of AW VALID OKAY and read each value back, with each driven bit read as 0 and as 1
 |`CHK-CPUIF-W-AHEAD-WRITEBACK` |Every pinned-map instance read its reference after a write-back of it with W measured exactly 2 cycles ahead and on every read of the AR-offset write-back sweep; the plain instances' responses and reads logged
 |`CHK-CPUIF-RREADY-HOLD` |Every instance held RVALID with unchanged RID/RRESP/RDATA for at least 16 cycles against a low RREADY, completed once, and returned the reference
 |`CHK-CPUIF-BREADY-HOLD` |Every pinned-map instance held BVALID with an unchanged BID/BRESP for at least 16 cycles against a low BREADY, completed once, and read back the written value
@@ -36599,7 +36640,7 @@ draws nothing from the seed.
 *Test Coverage*:
 
 * Addresses come from the generated bootrom register header, the same map the boot ROM is built against.
-* The adopter's implementation of these blocks is outside this repository, so nothing behind the window is specified or credited here. What the SMC side owns, and what is measured here, is the decode into the window: every access must drive the external port while it is in flight; every read and the one write must complete with DECERR, the response `memmap.adoc` (AXI-Lite External Window) gives for the reference integration, which "terminates unclaimed accesses in the window with a DECERR response". That text gives no read data, so the data returned with each DECERR is logged and not compared. An access that wedges or is answered with another response fails.
+* The adopter's implementation of these blocks is outside this repository, so nothing behind the window is specified or credited here. What the SMC side owns, and what is measured here, is the decode into the window: every access must drive the external port while it is in flight; every read and the one write must complete with DECERR, the response `memmap.adoc` (AXI-Lite External Window) gives for the reference integration, which "terminates unclaimed accesses in the window with a DECERR response". That text gives no read data, so the data returned with each DECERR is logged as `OBS-EXTWIN-REFUSED-RDATA` and not compared. An access that wedges or is answered with another response fails.
 * The activity sampler keeps running for a few cycles after the access completes, so a request still being drained is not missed; a zero active-cycle count fails.
 * The per-pad instance list and stride are checked against the chapter's 67 instances and 0x20 stride, and the last instance's address is checked to equal base plus index times stride, before the first, second and last instance are probed.
 * Every probe is credited only for cycles on which the external port presents a request on the matching channel carrying the probed address, so activity from another master or at another address in the same window does not count. A write into the first per-pad block must likewise reach the port as a write request for that address and be answered DECERR, so the write channel of the window is shown as its read channel is.
@@ -44745,7 +44786,7 @@ seed 1, from the lowered `TSU_STA` pair) and which some reseeded draws do not re
 
 *Source Module*: `smc_i3c_to_fabric_test`
 
-*BFM / Model*: I3C VIP, ocah_axi_vip (AXI)
+*BFM / Model*: ocah_axi_vip (AXI)
 
 *Run mode*: one testlist entry in `testlists/fabric.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `i3c_decode`; seed 1; tool Verilator (cocotb).
@@ -45275,7 +45316,7 @@ value under the two-state simulator.
 *Randomization*: RAND-NONE: directed, the stimulus is the named frame, command or sequence the
 specification states.
 
-*Objective*: Dynamic address assignment on I3C0 with two targets on the bus. The dual-instance OCCP flow runs ENTDAA only as setup for one target, and every transfer the single-build I3C leaves queue ends in an address NACK because nothing answers.
+*Objective*: Dynamic address assignment on I3C0 with two targets on the bus. The dual-instance OCCP flow runs ENTDAA only as setup for one target. In the single build `smc_i3c_dxt_table_test` also puts targets on the bus, two on each instance, and grades the DCT entries they leave.
 
 *Test Coverage*:
 
@@ -45329,7 +45370,7 @@ specification states.
 *Randomization*: RAND-NONE: directed, the stimulus is the named frame, command or sequence the
 specification states.
 
-*Objective*: All six I3C controllers inside a transfer at the same time. Every other leaf that queues an I3C command has one controller on its bus at a time, and the IP bench instantiates two controllers and compares register isolation only.
+*Objective*: All six I3C controllers inside a transfer at the same time. The IP bench instantiates two controllers and compares register isolation only.
 
 *Test Coverage*:
 
@@ -50554,7 +50595,7 @@ the register description.
 
 *Test Coverage*:
 
-* Each of the 16 inbound and 16 outbound entries takes the all-ones and all-zeros pattern of every software-writable FILTER_CONFIG field through half-register writes and is restored to its RDL reset. `memmap.adoc` (Generated Register Blocks) gives what such a write stores and not how it is answered, so the stored halves are compared after every write and the response of each half-register write an unlocked entry takes is logged and not compared.
+* Each of the 16 inbound and 16 outbound entries takes the all-ones and all-zeros pattern of every software-writable FILTER_CONFIG field through half-register writes and is restored to its RDL reset. `memmap.adoc` (Generated Register Blocks) gives what such a write stores and not how it is answered, so the stored halves are compared after every write and the response of each half-register write an unlocked entry takes is logged as `OBS-FILTER-HALF-WRITE-RESP` and not compared.
 * The ones pattern sets `entry_enabled` in the same write as `read_allowed` and `write_allowed`, and leaves `START_ADDR`/`END_ADDR` at their reset, so an armed entry admits rather than blocks.
 * The write-once `locked` field is set on every entry after all field cycles have completed, and the locked entry then answers both a write of 0 over that bit and a write of the other half with SLVERR, the response `filter_ctrl.rdl` specifies for a write to a locked entry. No entry address is registered with the SEP_IN monitor as an expected DECERR, so a DECERR at any of them fails the leaf.
 * With all 32 entries reading `locked`=1, the bench reset agent applies one cold reset, and the first read of every entry after it shows `locked` clear.
@@ -53184,7 +53225,7 @@ draws nothing from the seed.
 * **Every access targets a probe register, and a partner where the block has one.** They are read-write fields, driven only in bits whose value starts no operation and raises no interrupt while the block is idle, or read-only fields, which a write does not reach. The tables in the sequence name the reason for each. Where the reason depends on an enable, an activity bit, a FIFO level or an interrupt flag, the leg reads it first and it must be 0. `AVS_CFG_0` is driven in `MAX_RETRIES` only, because a small `RESYNC_INTERVAL` "requests a resync at once" (`avsbus_controller.rdl`). The reset unit runs on the two timeout counts of the isolation sequence, not on `SS_CONFIG`, whose value is an output (`port_table.adoc`).
 * **Three choices do more than store a value.** A write of `TIMER_PRESET_HI` commits the preset (`system_timer_octs.rdl`); a stopped primary timer uses it only when it is started, and `STATUS.RUNNING` and `STATUS.MODE` must read 0 first. A non-zero `DLL` or `DLM` enables the UART's transmitter and receiver (`uart_16550_dl.rdl`); nothing is written to send, and with `UART_EN` at 0 and no software LSIO selection on the pad the receive input reads high, the idle level (`uart_log_engine_ctrl.rdl`). `I2C_CTRL.SMBUS_EN` unmasks the SMBus alert input and `I2C_CONTROLLER_MODE_EN` selects the direction of the alert and suspend pads (I2C `index.adoc`); with `I2C_EN` at 0 the block has no pads and the alert input reads high, deasserted (`smc-programming.adoc`).
 * **What the contract check sees.** Before issuing anything the sequence checks the generated contract of each register: no field may carry a read action or a modified-write action, and no driven field may be write-only. `FILTER_CONFIG` fails that check, since its write-once `locked` field is a modified write, so the filter block runs on `START_ADDR` and `END_ADDR`. A field whose write triggers logic (`swmod` in the RDL) is not marked in the generated contract, so the check does not see it. `TIMER_PRESET_HI` is the only driven field of that kind.
-* **Every write carries a new value.** Each write of a group to a register with free bits carries a value the register does not hold, and the two registers of a block take their values from disjoint sets. The writes of a group share one AXI ID, so AXI orders them.
+* **Every write carries a new value.** Each write of a group to a register with free bits carries a value the register does not hold, and the two registers of a block take their values from disjoint sets, with an odd number of ones in the driven bits for the probe and an even number for the partner. The values spread over all driven bits, so a driven bit that is stuck makes a readback differ from the value written. `GUARD-CPUIF-BITS-TOGGLED` holds the stimulus to that: each driven bit of a register must be read back as 0 and as 1 by the end of the block. `DEST_ADDR` of `zeroer_ctrl` is driven in bits 55 to 0, because the bits above are to be programmed as zero (`zeroer_ctrl.rdl`). A few pairs of driven bits carry equal values in every write, so two such bits exchanged are not told; the two driven bits of `I2C_CTRL[1]` and of `DATA_CTRL.interrupt_type` are such pairs, because an even number of ones in two bits is `0b00` or `0b11`. The writes of a group share one AXI ID, so AXI orders them.
 * **A lost write.** After every group with writes each register must read the last value written to it. That value differs from the one before it and from the one held before the group, so losing the last write to a register, or all of them, fails. A write lost under a later write to the same register in one group is not told. The skewed writes and the two sweeps below have at most one write per register in a group, except the two-write sweep on `output_remap`, which writes its one register twice.
 * **Two swapped reads.** A read issued with no write outstanding must return the value its register holds. A read that overlaps writes may return the old value or a value written to its own register in that group, since AXI does not order the two, and nothing else. A read of the probe and a read of the partner answered in each other's place therefore fail. Two reads of one register swapped with each other are not told.
 * **Every access is answered and every register is restored.** A front end that leaves an access unanswered, returns another word, or leaves a register other than it was before the block's groups fails.
@@ -53633,7 +53674,7 @@ draws nothing from the seed.
 
 *Source Module*: `smc_i3c_dxt_table_test`
 
-*BFM / Model*: SEP_IN AXI driver (no external VIP)
+*BFM / Model*: SEP_IN AXI driver; `smc_i3c_target_model.py`, two pin-level I3C SDR targets on the bus of each instance, pulling I3C0 SDA through `tb_i3c0_sda_ext_low` and the SDA pads of I3C1 to I3C5 low through `tb_gpio_ext_drive_en` / `tb_gpio_ext_drive_value`; on I3C1 to I3C5 SCL and the controller's SDA pull are sampled at the wrapper outputs, in front of the pad ring (`tb_i3c_scl_dut_low_all`, `tb_i3c_sda_dut_low_all`), so this leaf does not compare the SCL level driven at the pad; `smc_i3c_six_controller_test` compares the SCL pad bus bits (no external VIP)
 
 *Run mode*: one testlist entry in `testlists/fabric.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `ci`, `fabric`; seed 1; tool Verilator (cocotb).
@@ -53641,21 +53682,24 @@ draws nothing from the seed.
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: Write and read back the Device Address Table, and read the Device Characteristic Table, of all six I3C instances through their CSR windows.
+*Objective*: Write and read back the Device Address Table of all six I3C instances through their CSR windows, then have every instance assign two targets and compare Device Characteristic Table entries 0 and 1 with what the targets sent.
 
 *Test Coverage*:
 
-* The integration shell keeps each I3C instance's DAT and DCT in a single-port RAM, with a read-valid flop that a read reaching the RAM sets. No other leaf reads either table on any instance. The I3C CSR window maps both tables (`registers.rdl`: `external DAT` at `0x400`, `external DCT` at `0x800`), and `smc_addr.h` gives their per-instance bases and the instance count, six.
+* The integration shell keeps each I3C instance's DAT and DCT in a single-port RAM, with a read-valid flop that a read reaching the RAM sets. `smc_i3c_entdaa_multi_target_test` and `smc_i3c_six_controller_test` compare two DCT entries of I3C0; no other leaf of the single-instance bench compares table content. On the dual bench the OCCP controller firmware reads the DCT entries its ENTDAA filled on the instance it uses (0, 1 or 3) and takes the address and identity of the target from them. The I3C CSR window maps both tables (`registers.rdl`: `external DAT` at `0x400`, `external DCT` at `0x800`), and `smc_addr.h` gives their per-instance bases and the instance count, six.
 * **DAT.** `DAT_structure.rdl` makes every field of an entry `sw = rw`. The leaf reads entry 0 of every instance, writes each instance a pattern of its own over the fields the RDL declares, and then reads all six back after all six are written. A read answered without reaching the RAM, or from another instance's RAM, returns the wrong pattern. Each entry is then cleared and read back 0. Nothing writes the RAM before the leaf, so a four-state simulator reads the first read as X. That read only has to show that the entry does not already hold the pattern on every declared bit.
 * After the clears, entry 0 of every instance takes every declared field at 1 together and reads it back, then takes 0 and reads back 0, so each declared bit of the table has carried both values through the CSR window on every instance.
-* **DCT.** `DCT_structure.rdl` makes every field `sw = r`. Only dynamic address assignment writes the table, and this bench does not run it, so its content is not specified: X under a four-state simulator, 0 under a two-state one. The leaf reads entry 0 of every instance twice, as four 32-bit words. Every read must complete with RRESP OKAY, and the two passes must agree on every bit known in both; an X matches anything. On VCS every DCT bit reads X, so the passes agree on zero bits and CHK-I3C-DCT-TABLE-READ grades only the RRESP of each read there; the agreement check has teeth on a two-state simulator only. The read completing is what sets the RAM's read-valid flop.
+* **DCT before assignment.** `DCT_structure.rdl` makes every field `sw = r`. Only dynamic address assignment writes the table, and none has run yet at this point, so its content is not specified: X under a four-state simulator, 0 under a two-state one. The leaf reads entry 0 of every instance twice, as four 32-bit words. Every read must complete with RRESP OKAY, and the two passes must agree on every bit known in both; an X matches anything. On VCS every DCT bit reads X, so the passes agree on zero bits and CHK-I3C-DCT-TABLE-READ grades only the RRESP of each read there; the agreement check has teeth on a two-state simulator only. The read completing is what sets the RAM's read-valid flop.
 * The SEP_IN master converts each read beat to an int and cannot hold X, so the reads of unwritten entries are taken from a tap on its R channel. The tap records each beat's RRESP and data as sampled and hands the master a copy with unresolvable data zeroed; the master's return value is not used for those reads. Each tapped read is declared to the AXI monitor as observed-only, so its beats are exempt from the monitor's X rules and from the bench's R-data-known assertion; every other read of the leaf is judged. The leaf counts the reads it declares and fails when the monitor's exempt AR and exempt beat tallies are not exactly that count, so an exemption that covered an undeclared beat is caught.
 * **Window aliases.** `memmap.adoc` states that only 16 entries of each table are implemented, that index decoding keeps four bits so higher window slots alias lower entries (DAT slot 16 at `0x480` aliases slot 0 at `0x400`, DCT slot 16 at `0x900` aliases slot 0 at `0x800`), and `oca_i3c_wrap.rdl` adds that DCT writes are dropped; #2501 asks the RTL to define that behaviour and the leaf holds the tree to what the documents state meanwhile. On every instance DAT entry 0 is written and read back through slot 16, slot 16 is written and entry 0 read back, and both are cleared; the first word of DCT entry 0 and of DCT slot 16 is then written and both slots are read raw, which must agree with the pre-write pass on every bit known in both and must not hold the written word.
-* The I3C cores themselves are outside this plan's scope; the leaf credits the shell's table RAMs and the CSR-window path to them, not I3C protocol.
+* **DCT after assignment.** Two targets on the bus of each instance are assigned with one ENTDAA command per instance, all six commands queued before the first ends, which the leaf asserts. `DCT_SECTION_OFFSET.TABLE_INDEX` ("Index to DCT used during ENTDAA") must read 0 first, so the assignments belong in entries 0 and 1. `hw/ip/i3ccore_wrap/doc/index.adoc` states the layout: `PID_HI` holds PID[47:16], `PID_LO` PID[15:0], and `DYNAMIC_ADDRESS` the address in bits 7:1 with its odd parity in bit 0. Every declared field of each entry is compared with the PID, BCR and DCR the winner of that round sent and the address it accepted, all taken from the target's own record.
+* The twelve identities and the twelve addresses are all different, so an entry of another instance or of another index does not match. On every instance each of the 72 declared entry bits is 0 in one entry and 1 in another; the sequence asserts this when it builds the targets.
+* A write to the four words of DCT entry 0 follows on every instance, and window slots 16 and 17 are then read and compared with the same twelve expected entries: `memmap.adoc` states that a higher slot aliases the entry its low four index bits name, and DCT writes are dropped.
+* The I3C cores themselves are outside this plan's scope; the leaf credits the shell's table RAMs, the DCT port of each core and the CSR-window path, not I3C protocol.
 
 *Test Procedure*:
 
-Drive `smc_i3c_dxt_table_test_seq`. Each checker below is a named compare the DUT can fail; a token is emitted only after that compare holds.
+Drive `smc_i3c_dxt_table_test_seq`, then `smc_i3c_dct_fill_seq`. The leaf fails unless 12 targets were assigned, 12 entries were compared at their own slot and 12 through the aliasing slot. Each checker below is a named compare the DUT can fail; a token is emitted only after that compare holds.
 
 *Checkers*:
 
@@ -53667,14 +53711,19 @@ Drive `smc_i3c_dxt_table_test_seq`. Each checker below is a named compare the DU
 |`CHK-I3C-DCT-TABLE-READ` |DCT entry 0 of each of the six instances was read twice, every read completed with RRESP OKAY, and the two passes agreed on every bit known in both
 |`CHK-I3C-DAT-ALIAS-16` |On every instance DAT entry 0 written at its own offset read back through slot 16 and a write through slot 16 read back at entry 0, after which both read 0 once entry 0 was cleared; a slot with storage of its own or one that does not reach entry 0 fails it
 |`CHK-I3C-DCT-WRITE-DROPPED` |On every instance a write to the first word of DCT entry 0 and of DCT slot 16 completed, and both slots read back agreeing with the pre-write pass on every bit known in both with neither holding the written word; a write that lands in either slot fails it
+|`CHK-I3C-DCT-CONTENT` |On every instance the ENTDAA response is success with its own TID and data length 0, the two targets won in ascending order of their identity and took the addresses of DAT entries 0 and 1, and DCT entries 0 and 1 each hold the PID, BCR, DCR and dynamic address with odd parity of the target that won that round. Bench contention guard, not a graded property of the controller: on I3C1 to I3C5 no SDA pad was driven high on the samples with SCL high and a target pulling it low, and each instance had such samples
+|`CHK-I3C-DCT-ALIAS-CONTENT` |After a write to the four words of DCT entry 0 on every instance, slots 16 and 17 read the content expected in entries 0 and 1; a slot with storage of its own, a wrong index decode or a write that lands fails it
 |===
 
-*Pass Criteria*: all five checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: all seven checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: The I3C cores themselves are outside this plan's scope; the leaf credits the shell's
-table RAMs and the CSR-window path, not I3C protocol. The DCT content is not specified, since only
-dynamic address assignment writes it and this bench does not run it, so the two passes are required
-only to agree on every bit known in both, and an X matches anything.
+table RAMs, the DCT port of each core and the CSR-window path, not I3C protocol. DCT content before
+the assignment is not specified, so those two passes are required only to agree on every bit known in
+both, and an X matches anything. Each instance runs one ENTDAA with two
+targets, so DCT entries 2 to 15 are not filled; no document states in which entry a second command
+continues. The reserved DCT bits (127:104, 95:80 and
+63:48) are not compared.
 
 '''''
 
@@ -55169,7 +55218,7 @@ draws nothing from the seed.
 *Randomization*: RAND-NONE: directed, the stimulus is the named frame, command or sequence the
 specification states.
 
-*Objective*: Queue an I3C transfer on I3C0 and I3C1. The other single-build I3C leaves read the CSR window and set `HC_CONTROL.BUS_ENABLE`, but none queues a command, so those controllers never drive their buses.
+*Objective*: Queue an I3C transfer on I3C0 and I3C1. No target answers, so each transfer ends at the address header.
 
 *Test Coverage*:
 
@@ -57500,6 +57549,10 @@ ordered by area.
 |The register description `integration/rdl/smc/dma_ctrl.rdl` gives `NEXT_ID` and `DONE` the reset value 0x0 where `hw/sys/smc/doc/dma.adoc` (Retirement Counting) and the RTL reset them to 2 and 1; which one is normative. Source: `hw/sys/smc/doc/dma.adoc` (Stream and Register Ownership); `integration/rdl/smc/dma_ctrl.rdl` (`NEXT_ID`, `DONE`); GitHub issue tenstorrent/tt-oca-harness#2455.
 |`smc_dma_invalid_descriptor_test` grades every `NEXT_ID_0` read non-zero and logs `DONE_0` and `STATUS_0[9:0]` for the `ENABLED_ND`-cleared and zero-length commands without comparing them until the issue is resolved; `smc_dma_completion_status_test` grades the values the chapter states. `smc_dma_transfer_matrix_rand_test` grades the returned ID, the untouched destination and `DONE_0` after its zero-length launch as its pre-launch value plus the drawn `NUM_REPETITIONS` (`dma.adoc`, Retirement Counting).
 |<<smc-vplan-area-power,POWER>>
+|The AXI bursts of a DMA command with `LENGTH` 0.
+|Whether a command with a length of 0 may issue an AR or AW burst that moves no data to the destination. The chapter states that the command moves no data and that the backend answers each row with an error response; it does not state whether a burst may appear on the bus. Source: `hw/sys/smc/doc/dma.adoc` (Linear and Two-Dimensional Copies).
+|`smc_dma_invalid_descriptor_test` fails on any AR or AW handshake of its two zero-length commands (`CHK-DMA-ZEROLEN-NO-DATA`). `smc_dma_transfer_matrix_rand_test` logs a burst inside the rows of the reused geometry (`OBS-DXM-ZERO-LENGTH-BURST`), fails on one outside them and grades the unchanged destination.
+|<<smc-vplan-area-power,POWER>>
 |A DMA row address that steps past 2^56 wraps within 56 bits.
 |Whether the effective address wraps at bit 56, saturates or errors. Source: `hw/sys/smc/doc/dma.adoc` (Transfer Configuration; the register storage and effective field widths).
 |`smc_dma_2d_copy_test` places the rows so that later rows lie beyond 2^56, requires the command to retire with AR and AW handshakes, and logs the addresses issued without comparing them.
@@ -58312,8 +58365,8 @@ item it rests on.
 |Recovery of a controller after an SDA interference event.
 |Not claimed: `smc_i2c_controller_sda_interference_test` and `smc_i2c_controller_control_symbol_test` reset or re-enable both instances between injections and assert nothing about the transaction that follows an event (`hw/ip/i2c/doc/index.adoc`; `INTR_STATE.SDA_INTERFERENCE`).
 |<<smc-vplan-area-i3c,I3C>>
-|The I3C cores and the I3C protocol: CCC and IBI scenarios that need device-address-table state, the PIO and TTI queue ports and their action fields.
-|No DAT/DCT RAM in `tb_top`; block-level I3C DV owns the protocol (Verification Scope). `smc_i3c_to_fabric_test` is decode-only and takes no feature credit; `smc_i3c_dxt_table_test` credits the shell's table RAMs and the CSR-window path only; `smc_i3c_csr_sweep_core_test` and `smc_i3c_csr_sweep_ext_test` leave the queue ports and action fields at reset.
+|The I3C cores and the I3C protocol: CCC and IBI scenarios other than dynamic address assignment, the PIO and TTI queue ports and their action fields.
+|Block-level I3C DV owns the protocol (Verification Scope), and the single-instance bench has no bus-level I3C VIP. `smc_i3c_to_fabric_test` is decode-only and takes no feature credit; `smc_i3c_dxt_table_test` credits the shell's table RAMs, the DCT port of each core and the CSR-window path, with one two-target ENTDAA per instance as stimulus; `smc_i3c_csr_sweep_core_test` and `smc_i3c_csr_sweep_ext_test` leave the queue ports and action fields at reset.
 |<<smc-vplan-area-uart,UART>>
 |UART protocol loopback and ROM firmware as feature credit.
 |Credit rules: `smc_uart_loopback_test` and `smc_uart_char_loopback_test` are graded, and the ROM boot runs under `occp_rom` and <<smc-rom-dv-verification-plan>>, but neither is a feature-credit row of the Matrix.
@@ -58542,7 +58595,7 @@ name is not protocol proof. OUT rows live in <<smc-deferred-disposition>>.
 |AVSBus / sideband CSR |`smc_sideband_protocol_smoke_test` |`CHK-AVS-*` CSR/status tokens |YES
 |UART/SPI/log-engine CSR |`smc_uart_spi_log_engine_test` |`CHK-UART-LOG-*`, `CHK-UART-MSR-*` (CSR window, not loopback) |YES
 |I3C window decode |`smc_i3c_to_fabric_test` |HCI_VERSION / `proxy=True`; not in `smoke` |NO (not I3C protocol)
-|I3C CCC/IBI |none; `smc_i3c_ccc_ibi_full_test` is dispositioned in <<smc-deferred-disposition>> |no DAT/DCT macros on `smc_wrapper` |NO — child I3C TB
+|I3C CCC/IBI |ENTDAA: `smc_i3c_entdaa_multi_target_test`, `smc_i3c_six_controller_test`, `smc_i3c_dxt_table_test`; `smc_i3c_ccc_ibi_full_test` is dispositioned in <<smc-deferred-disposition>> |`CHK-I3C-DCT-CONTENT` for the table entries ENTDAA leaves; no bus-level I3C VIP on the single-instance bench |NO — child I3C TB
 |DTP CSR on `smc_wrapper` |idle port; no terminator |— |NO
 |PLL/PVT adopter wrap |none; `smc_pll_*` / `smc_pvt_*` are dispositioned in <<smc-deferred-disposition>> |OKAY+0 placeholder wraps |NO
 |GPIO / I2C SAMPLE observe |`smc_gpio_observe_test`, `smc_i2c_cg_sanity_test` |in `hosted`, not `smoke` |NO (SAMPLE-only)
@@ -58614,7 +58667,7 @@ in <<smc-deferred-disposition>>.
 |At the `REGION_SIZE` reset (`0x0100_0000`) the cluster-local window `0xC800_xxxx` lies outside the local and global apertures, and an inbound SEP_IN access there answers DECERR |No access from this testbench reaches a Bus Error Unit; `smc_cluster_beu_test` and `smc_region_size_plic_clint_beu_decode_test` check the DECERR |By design: the SEP and SMU fabric decodes prevent such an address reaching the port. BEU behaviour needs a path that bypasses the mask
 |Verilator is a 2-state simulator |Resolvability predicates (`is_resolvable`) cannot fail on a Verilator run, so X-propagation claims are not closed there |Retain a VCS or Xcelium run for the scenarios whose evidence depends on 4-state behaviour
 |PLL and PVT are placeholder RTL in this harness |The PLL/PVT scenarios in the wider plan cannot be run: there is no design behind the register interface |Needs the adopter's PLL/PVT blocks integrated
-|The I3C DAT/DCT RAM is not present in `tb_top` |CCC/IBI scenarios that need device-address-table state cannot run; `smc_i3c_to_fabric_test` is decode-only |Add a DAT/DCT model, or drive the sequences from a full I3C host model
+|The single-instance bench has no bus-level I3C VIP |`smc_i3c_target_model.py` answers ENTDAA and private writes; CCC and IBI scenarios that need another target behaviour cannot run |Add a bus-level I3C VIP, or extend the target model
 |The DTP CSR window has no responder |AXI-Lite accesses to it would wedge, so the boundary is left idle rather than answered by a placeholder |Connect the DTP CSR subordinate; SMU already connects the same port
 |The cluster PLIC aperture (0xC400_0000) is not writable from SEP_IN AXI |No *cocotb* testcase can cover the PLIC register file from the external port: PRIORITY[1] accepts a write with OKAY and stores nothing, and the +2 MB context pages return non-OKAY. The measurement is recorded against `smc_cluster_plic_csr_test` in <<smc-deferred-disposition>>; the four register-level properties -- context independence across the eight threshold pages, source 0 and PENDING read-only, PENDING tracking a real interrupt -- need a write path. The PLIC's *function* is covered: `smc_fw_plic_claim_test` programs it from the CPU and claims through it |Expose a write path from SEP_IN, or extend the firmware image to read back what it programmed
 |`smc_state_fault_inject_test` reaches the illegal eFuse and Zeroer state encodings only by forcing the state flops through the `tb_*_state_inject` hooks in `tb_top` |The stimulus is a testbench force, not a product-port access. The leaf runs in `all` and `hosted` and scores the DUT's reaction over the CSRs, so its PASS is evidence for the fail-closed behaviour and not for the reachability of an illegal encoding from any port |Reach an illegal encoding from a product port, or accept the force as the only stimulus for this property, recorded here
