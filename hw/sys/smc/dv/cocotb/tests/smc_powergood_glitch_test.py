@@ -3,7 +3,7 @@
 """SMC OSS PyUVM powergood-glitch test.
 
 After base bring-up: sample baseline, then drive ``powergood_i`` low twice, the
-second time with the cold pin low (see
+second time with the cold pin low from late in the power-good stretch (see
 ``seq_lib/smc_powergood_glitch_test_seq.py``):
 
 * glitch effect -- a bounded ``WAIT_STATE`` until ``powergood_stable_o==0``,
