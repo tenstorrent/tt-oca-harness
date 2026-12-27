@@ -102,7 +102,7 @@ Checkers:
                    case has an accepted twin that completes (program twins change the
                    bank by exactly their bit at ``otp_bank_probe_o``). The
                    out-of-range program case ends with one in-range program of a
-                   zero bit of an unlocked spare field that no other case uses. The
+                   zero bit, in an unlocked spare field, that no other case uses. The
                    program go with ``program_enable`` 0 has the same go with the
                    enable set as its twin.
   CHK-IF-READ-LIFE  every accepted read twin, sampled on each ``clk_i`` at
@@ -120,7 +120,7 @@ Checkers:
                    ``efuse_req_error``; all three read 1 before the cold reset.
   CHK-IF-RESET-FLAGS  after that cold reset and sense done, with no clear write, the
                    three flags read their reset value 0; then a program of a zero bit
-                   of an unlocked spare field that no other case uses lands
+                   in an unlocked spare field, that no other case programs, lands
                    (``CHK-IF-CTRL case=reset_flags``).
   CHK-IF-CLEAR-ISO  after the flag reset, the three flags set again
                    (``CTRL-IF-CLEAR-ISO-SET``), then one write-one clear bit at a time
@@ -910,9 +910,13 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         Three program bits, pairwise different and 0 in the staged image, in spare
         fields that no lock slot of this image burns and that no other case
         programs (the out-of-range twin field included): the bit of the graded leg,
-        the bit of the window leg and the bit of the program twin. One shadow word whose staged value is not 0, in a
-        field that is not read-locked, not write-locked, not ``LC_STATE`` and that
-        no case programs, so the shadow holds the staged word at every sense.
+        the bit of the window leg and the bit of the program twin. When the locks and the
+        other cases leave no such field, the three bits come from the spare fields without
+        a lock, at bits that no other case programs or reads.
+
+        One shadow word whose staged value is not 0, in a field that is not read-locked, not
+        write-locked, not ``LC_STATE`` and that no case programs, so the shadow holds the
+        staged word at every sense.
         """
         p = self.p
         d = p.draw
@@ -924,6 +928,18 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         used = {r["field"] for r in self.progs.values()} | {self.oor_twin["field"]}
         free = [f for f in SPARE_FIELDS if f not in locked and f not in used]
         bits = [(f, w, b) for f in free for (w, b) in zero_bits(p.image, f)]
+        if len(bits) < 3:
+            # The locks and the other cases took every spare field. Each check of this case
+            # compares single bits, so a bit that no other case uses is as good as a free field.
+            taken = {r["addr"] for r in (*self.progs.values(), *self.reads.values())}
+            taken.add(self.oor_twin["addr"])
+            bits = [
+                (f, w, b)
+                for f in SPARE_FIELDS
+                if f not in locked
+                for (w, b) in zero_bits(p.image, f)
+                if bit_address(f, w, b) not in taken
+            ]
         picks = d.sample("jtag_presense.program_bits", bits, 3)
         self.jtag_bits = {
             role: bit_address(f, w, b)

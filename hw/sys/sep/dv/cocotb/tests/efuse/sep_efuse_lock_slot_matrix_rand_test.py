@@ -375,6 +375,7 @@ from env.sep_efuse_field_map import POLICY_LOCK_MASK
 from env.sep_efuse_image import LC_FIELD_MASK, lc_encode
 from env.sep_efuse_plan import (
     DIGEST_FIELDS,
+    JTAG_PROG_TWIN_SKIP,
     LOCK_SLOT_FIELD,
     LOCK_SLOTS,
     NARROW_USED,
@@ -468,9 +469,6 @@ _KIND_R = ("read", "write_read")
 _SHADOW_WRITE_FIELDS = ("SIP_DIS", "SYS_DIS", "REQUIRED_SIGNERS", "REQUIRED_ALGS")
 # Lock slots of CHIPLET_UID, SIP_UID and SYS_UID (otp_fuse_controller.adoc, Fuse Fields).
 _UID_SLOTS = tuple(SLOT_OF_FIELD[f] for f in ("CHIPLET_UID", "SIP_UID", "SYS_UID"))
-# Fields a landed JTAG twin program never targets: feature control, the token digests,
-# the UIDs (``_uid_rlock_prog`` draws a 0 bit of one) and the class key.
-_JTAG_PROG_TWIN_SKIP = frozenset(("SIP_DIS", "SYS_DIS", *DIGEST_FIELDS, *SECRET_FIELDS))
 
 # Checks per leaf kind (checkers table of the entry). CHK-LOCK-POLICY-ZERO runs on every seed;
 # the other checks depend on the leaf kind and its draws.
@@ -1578,13 +1576,13 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
     def _prog_slots(self, *, locked: bool) -> list[int]:
         """Slots 3 to 42 with (``locked``) or without a write-lock whose field has a
         used bit that reads 0 in the bank; a slot without one skips
-        ``_JTAG_PROG_TWIN_SKIP``."""
+        ``JTAG_PROG_TWIN_SKIP``."""
         out = []
         for slot in range(3, len(LOCK_SLOTS)):
             name = LOCK_SLOT_FIELD[slot]
             if (self._lock_kind(slot) in _KIND_W) != locked:
                 continue
-            if (locked or name not in _JTAG_PROG_TWIN_SKIP) and self._bank_zeros(name):
+            if (locked or name not in JTAG_PROG_TWIN_SKIP) and self._bank_zeros(name):
                 out.append(slot)
         return out
 

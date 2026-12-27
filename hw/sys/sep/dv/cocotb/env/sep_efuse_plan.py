@@ -1972,6 +1972,14 @@ _SHADOW_WRITE_FIELDS = ("SIP_DIS", "SYS_DIS", "REQUIRED_SIGNERS", "REQUIRED_ALGS
 
 # Data slots of the lock leg whose staged fuse locks take effect.
 _FUSE_LOCK_SLOTS = tuple(s for s in range(3, len(LOCK_SLOTS)) if s not in POLICY_SLOTS)
+# Fields a landed JTAG twin program never targets: feature control, the token digests, the
+# UIDs (their read-locked program has a check of its own) and the class key.
+JTAG_PROG_TWIN_SKIP = frozenset(("SIP_DIS", "SYS_DIS", *DIGEST_FIELDS, *SECRET_FIELDS))
+# Slots that can hold the read-locked JTAG program twin. STATUS_RPT is out: it has one used
+# 0 bit, which a program of the slot loop can take first.
+_READ_TWIN_SLOTS = tuple(
+    s for s in _FUSE_LOCK_SLOTS if LOCK_SLOT_FIELD[s] not in JTAG_PROG_TWIN_SKIP | {"STATUS_RPT"}
+)
 
 
 def _lock_bits_of(slot: int, kind: str) -> int:
@@ -1991,7 +1999,8 @@ def plan_lock_slot_matrix(seed: int) -> SepEfusePlan:
     """Leaf kind (lock leg 6, single bit 1, exempt 1, order 2, chain 2), pair, then per kind.
 
     Lock leg: target slot (3..42, not a policy slot); lock kind per other such slot (the
-    target's neighbours unlocked; read alone never on 11, 13, 15); three program
+    target's neighbours unlocked; read alone never on 11, 13, 15, and on at least one
+    slot of ``_READ_TWIN_SLOTS``); three program
     slots; slot order 1..42; the zero bit of each program slot; the read bit of
     each read-locked field and unlocked neighbour; the shadow-write bit of each
     shadow-write field. Single bit: slot, kind, twin neighbour. Exempt: the
@@ -2023,6 +2032,15 @@ def plan_lock_slot_matrix(seed: int) -> SepEfusePlan:
                 else (_LOCK_KIND_NONE, _LOCK_KIND_W, _LOCK_KIND_R, _LOCK_KIND_WR)
             )
             layout[s] = d.choice(f"lock_kind.{s}", kinds)
+        # The JTAG program twins are one slot with no lock and one with a read lock alone
+        # (CHK-LOCK-JTAG-WR). Neighbours and policy slots always give the first; the draw
+        # above can leave out the second.
+        if all(layout.get(s) != _LOCK_KIND_R for s in _READ_TWIN_SLOTS):
+            s = d.choice(
+                "read_twin_slot",
+                [s for s in _READ_TWIN_SLOTS if s != target and s not in neighbours],
+            )
+            layout[s] = _LOCK_KIND_R
         # The CHK-LOCK-CELL control needs an unblocked shadow write on another slot of
         # the leaf; the policy slots of REQUIRED_SIGNERS and REQUIRED_ALGS draw no layout
         # lock and the sense loads their fuse lock bits as 0, so the leaf always has one.
