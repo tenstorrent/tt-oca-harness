@@ -240,9 +240,9 @@ PCR can be extended.
 A PCR has no lock bit, and none is needed. Three rules keep a measurement in place. An extend
 only adds: the new value depends on the old value and on the measurement, so software that runs
 later can neither remove a measurement nor bring the PCR to the value of a different boot. Only
-the KM ROM writes a PCR (KM-ATT-PCR-030), so no other software can load a value of its
-choosing. And no software can clear a PCR: only a cold reset does, and it also restarts the SEP
-CPU in the SEP boot ROM (<<km-att-reset-wipe>>). SEP software can restart or wipe the KM
+the KM ROM writes a PCR, so no other software can load a value of its choosing
+(KM-ATT-PCR-030). And no software can clear a PCR: only a cold reset does, and it also restarts
+the SEP CPU in the SEP boot ROM (<<km-att-reset-wipe>>). SEP software can restart or wipe the KM
 whenever it likes, so neither event may clear a value.
 
 What later software can do is extend a PCR further. The PCR then no longer has the expected
