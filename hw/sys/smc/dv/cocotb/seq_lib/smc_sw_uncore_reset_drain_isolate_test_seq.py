@@ -1680,7 +1680,10 @@ class smc_sw_uncore_reset_drain_isolate_test_seq(SmcResetSeqBase, output_fabric_
             self._state,
         )
         iso_first = self._first("l2iso", 1, iss)
-        want_s6 = {"value": 0, "mode": 0}
+        # cpu.adoc, Timeout Recovery: reset_timeout "remains high until the uncore reset
+        # request is removed" and a timeout_value of 0 disables the timer, so the timeout the
+        # give-up episode reported must not show in this later request.
+        want_s6 = {"value": 0, "mode": 0, "flag": 0}
         await self._status_point("s6_applied", iss, dict(want_s6, applied=1))
         rd = SmcSysAxiOp.READ
         wb = []
