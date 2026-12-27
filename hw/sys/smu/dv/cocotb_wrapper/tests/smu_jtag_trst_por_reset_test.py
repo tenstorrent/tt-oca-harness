@@ -19,6 +19,7 @@ release. The combined reset also resets the TDO retiming flop (hw/sys/dtp/doc/cl
 Distribution"), and that flop changes only on a falling TCK edge (architecture.adoc, "TDO
 Retiming"), so jtag_tdo must have one level in every reset and, with no TCK, after its release: each
 reset is applied once with jtag_tdo at 0 and once at 1, set by the bit shifted through BYPASS.
+That level is read in the TCK low phase, after the falling edge that drives it.
 Scope limit: no hand-written document found gives the polarity of jtag_tdo_oen at the SMU or PTAP
 pin or the reset value of jtag_tdo, so no level is compared with a constant.
 A 32-stage reference-clock synchronizer produces powergood_stable from the power-good input
@@ -29,7 +30,7 @@ from __future__ import annotations
 
 import cocotb
 import pyuvm
-from cocotb.triggers import RisingEdge
+from cocotb.triggers import RisingEdge, Timer
 from ocah_jtag_vip import OcahJtagState
 from seq_lib.smu_jtag_helpers import (
     DTP_DEFAULT_IDCODE,
@@ -326,7 +327,11 @@ class smu_jtag_trst_por_reset_test(smu_base_test):
         return state
 
     async def _tdo_pair(self, dut) -> tuple[int, int]:
+        """The (jtag_tdo, jtag_tdo_oen) pair at the next clk_ref_i edge, with no TCK running."""
         await RisingEdge(dut.clk_ref_i)
+        return self._tdo_now(dut)
+
+    def _tdo_now(self, dut) -> tuple[int, int]:
         return (
             _sample(dut.jtag_tdo, "jtag_tdo"),
             _sample(dut.jtag_tdo_oen, "jtag_tdo_oen"),
@@ -354,7 +359,10 @@ class smu_jtag_trst_por_reset_test(smu_base_test):
         label = f"s7_{reset}_tdo{level}"
         await self._park_shift_dr(jtag)
         await jtag.step(0, level)
-        before = await self._tdo_pair(dut)
+        # step() returns in the timestep of the falling TCK edge that moves TDO, and a clk_ref_i
+        # edge can share that timestep. TCK now stays low, so read a quarter period after the edge.
+        await Timer(self.cfg.jtag_period_ns / 4, unit="ns")
+        before = self._tdo_now(dut)
         if reset != "por":
             await jtag.assert_trst(tck_cycles=0)
         if reset != "trst":

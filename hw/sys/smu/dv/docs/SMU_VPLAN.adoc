@@ -5313,7 +5313,7 @@ sticky DMI status the bridge presents.
 . Assert `TRST_n` and drop `powergood_i` together, release `TRST_n` first, then assert both again and release `powergood_i` first, sampling the state and applying a TMS-low TCK while one reset is still asserted.
 . Load DEBUG_CONTROL, assert `TRST_n`, release it, hold TMS high for 8 TCKs, apply one TMS-low TCK and run a DR scan before any IR scan.
 . For each prior instruction load it, apply five TMS-high TCKs, sample the decoded instruction and run a DR scan.
-. For `TRST_n`, for power-on reset and for both, park in Shift-DR under BYPASS, shift in a 0 and sample `jtag_tdo` and `jtag_tdo_oen`, then sample them while the reset is held and after the release, with no TCK in between. Repeat the three with a 1 shifted in.
+. For `TRST_n`, for power-on reset and for both, park in Shift-DR under BYPASS, shift in a 0 and sample `jtag_tdo` and `jtag_tdo_oen` a quarter TCK period after the falling TCK edge that drives the bit (`architecture.adoc`, "TDO Retiming") with TCK held low, then sample them on `clk_ref_i` while the reset is held and after the release, with no TCK in between. Repeat the three with a 1 shifted in.
 . Read the list of bounded waits and require that none expired.
 
 *Checkers*:
