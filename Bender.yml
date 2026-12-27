@@ -172,7 +172,7 @@ vendor_package:
   # axi: TT fork with in-place edits, extra modules and upstream fixes.
   - name: axi
     target_dir: "vendor/pulp-platform/axi/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-axi.git", rev: "c84ff11e3048405880c6974e1ca235008883e333" }
+    upstream: { git: "https://github.com/tenstorrent/tt-axi.git", rev: "798b97721b214a060e1728d9907bd05867206d51" }
     include_from_upstream:
       - "src"
       - "include"
