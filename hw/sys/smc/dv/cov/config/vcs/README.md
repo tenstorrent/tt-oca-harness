@@ -306,8 +306,8 @@ and are read under `assertion`.
 The chipyard-generated CPU cluster dominates the unscoped denominator and is
 reached only by the CPU-boot tests, so an unscoped headline is a statement
 about a core nobody grades here -- the same reason SEP drops `sep_cpu`. The
-six I3C controllers are the same case at the peripheral level: one SMC leaf
-reaches them, and `hw/ip/i3ccore_wrap/dv` grades their internals. The library
+six I3C controllers are the same case at the peripheral level: a few SMC leaves
+reach them, and `hw/ip/i3ccore_wrap/dv` grades their internals. The library
 cells (pulp `common_cells`, OpenTitan `prim*`, OCAH `ocah_prim`) leave by
 source path, and the vendored interconnect cells (pulp AXI/APB mux, demux,
 crossbar and converter children) are a parameterised library inside the
