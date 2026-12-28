@@ -135,7 +135,7 @@ TRST effect that reaches the tap through them lands inside the graded window.
 Shards (``+sep_shard=<k>``, ``env/sep_shard.py``). Shard 1 runs every leg
 above. Shards 2 and 3 run the key-path legs of
 ``tests/system/sep_ip_reset_override_keypath.py``; its docstring has the
-specification, the aim and the OBS records. Without the plusarg the leaf runs
+specification, the aim and the INFO records. Without the plusarg the leaf runs
 shard 1 only and requires only its checks: shards 2 and 3 need the KM ROM image
 and skip fuse sense, which shard 1 does not, so they run only from their
 testlist entries.

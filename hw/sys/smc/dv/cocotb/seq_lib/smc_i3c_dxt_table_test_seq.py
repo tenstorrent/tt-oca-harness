@@ -16,8 +16,9 @@ return its own instance's pattern: a read answered without reaching the RAM, or
 by another instance's RAM, fails. Each entry is then cleared and read back 0.
 
 **DCT.** `DCT_structure.rdl` makes every field `sw = r`; the controller fills
-the table during dynamic address assignment, which this bench does not run.
-The table's content is therefore not specified: a four-state simulator reads
+the table during dynamic address assignment, which has not run when this
+sequence reads it (`smc_i3c_dct_fill_seq.py` runs it afterwards).
+The table's content is therefore not specified here: a four-state simulator reads
 it as X, a two-state one as 0. The sequence reads entry 0 of every instance
 twice, word by word. Each read must complete with RRESP OKAY, and the two passes
 must agree bit by bit wherever both passes read a known value; an X matches
@@ -326,8 +327,8 @@ class smc_i3c_dxt_table_test_seq(SmcCsrSeq):
                 agree, known = _agree(first, second)
                 assert agree, (
                     f"I3C{i} DCT entry 0 read {first} and then {second} (MSB first); a bit "
-                    f"known in both passes changed, and nothing in this bench runs dynamic "
-                    f"address assignment, the only writer of the DCT"
+                    f"known in both passes changed, and no dynamic address "
+                    f"assignment, the only writer of the DCT, has run yet"
                 )
                 self.dct_known_bits += known
                 self.dct_checked += 1

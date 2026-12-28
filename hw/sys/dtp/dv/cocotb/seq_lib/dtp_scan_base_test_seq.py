@@ -823,3 +823,25 @@ class dtp_scan_base_test_seq(dtp_jtag_base_test_seq):
         )
         self.stap_model.trst()
         self.ijtag_model.reset()
+
+    async def apply_por(self) -> None:
+        """Pulse power-on reset with TRST_N high, then step into Run-Test/Idle.
+
+        The PTAP combines power-on reset with TRST, so the scan network resets as under
+        TRST. The debug-disable synchronizers on TCK reset to disabled and follow
+        ``dbg_disable_i`` again after 2 TCK cycles.
+        """
+        item = await self.pulse_por(cycles=5)
+        self.check_tap_state(
+            "CHK-TAP-POR-TLR", item.result, OcahJtagState.TEST_LOGIC_RESET, context="during POR"
+        )
+        self.family_check(
+            "CHK-TAP-POR-TLR",
+            "TRST_N deasserted during POR",
+            item.signals["jtag_trst"],
+            1,
+            context="apply_por",
+        )
+        await self.tms_expect(0, OcahJtagState.RUN_TEST_IDLE)
+        self.stap_model.trst()
+        self.ijtag_model.reset()

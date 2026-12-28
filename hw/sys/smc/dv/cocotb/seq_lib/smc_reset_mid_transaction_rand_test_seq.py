@@ -70,6 +70,7 @@ from .smc_dma_sanity_test_seq import (
 )
 from .smc_filter_reset_word_test_seq import RESET_CFG, RESET_END, RESET_START
 from .smc_isolate_pin_utils import drive_isolate_pin
+from .smc_rdl_regmap import rdl_contract
 from .smc_reset_seq_base import SmcResetSeqBase
 
 SS_CONFIG = smc_addr("SMC_TOP_SMC_RESET_UNIT_SS_CONFIG_BASE_ADDR")
@@ -81,6 +82,7 @@ FLR_HOLD = smc_addr("SMC_TOP_SMC_RESET_UNIT_ISOLATE_REQ_FLR_RESET_COUNTER_VALUE_
 RESET_VECTOR_0 = smc_indexed_addr("SMC_TOP_SMC_CPU_CTRL_RESET_VECTOR_BASE_ADDR", 0)
 SCRATCH_0 = smc_indexed_addr("SMC_TOP_SMC_CPU_CTRL_SCRATCH_BASE_ADDR", 0)
 SCRATCH_CW_0 = smc_indexed_addr("SMC_TOP_SMC_MISC_WRAP_SCRATCH_COLD_WARM_SCRATCH_BASE_ADDR", 0)
+SCRATCH_CW_RDL = rdl_contract("smc_misc_wrap/scratch_cold_warm/SCRATCH[0]")
 SPM_ROM_BASE = smc_addr("SMC_TOP_SPM_ROM_MEMORY_BASE_ADDR")
 SPM_ROM_SIZE = smc_addr("SMC_TOP_SPM_ROM_MEMORY_SIZE")
 
@@ -95,6 +97,12 @@ PASSES = 6
 # name -> (address, access bytes, field mask, RDL reset value, reset domain)
 # Domains per clk_rst.adoc Reset Architecture: "primary" is reset by the cool pin, the FLR cool
 # reset and the stable cold reset; "cold" only by the stable cold reset; neither by a warm reset.
+# "warm" is reset by the warm reset: Reset Architecture says "`rst_warm_smc_clk_no` resets the warm
+# scratch register". The sentence does not name the register; the name comes from the figure of
+# that section, u_smc_scratch_reg_cold_warm, which is scratch_cold_warm of misc_wrap.rdl. Every
+# kind asserts the warm reset: Primary and Warm Reset gives rst_warm_n = rst_primary_n AND
+# rst_wdt_n AND fuse_reset_ni, with the cold, cool-pin and FLR resets as the terms of
+# rst_primary_n and the SEP watchdog as a term of rst_wdt_n.
 REGS = {
     "SS_COLD_RESET_N": (
         SS_COLD_RESET_N,
@@ -148,13 +156,25 @@ REGS = {
         ),
         "cold",
     ),
-}
-LOGGED = {
-    "SS_CONFIG": (SS_CONFIG, 4),
-    "SCRATCH_COLD_WARM0": (SCRATCH_CW_0, 4),
+    "SS_CONFIG": (
+        SS_CONFIG,
+        4,
+        reset_unit_u32("RESET_UNIT__SS_CONFIG__SS_CONFIG_bm"),
+        reset_unit_u32("RESET_UNIT__SS_CONFIG__SS_CONFIG_reset"),
+        "primary",
+    ),
+    "SCRATCH_COLD_WARM0": (
+        SCRATCH_CW_0,
+        4,
+        SCRATCH_CW_RDL.declared_mask,
+        SCRATCH_CW_RDL.reset_word,
+        "warm",
+    ),
 }
 PRIMARY_KINDS = ("COOL", "FLR", "COLD")
 COLD_KINDS = ("COLD",)
+# reset domain -> the kinds that reset it
+RESET_BY = {"primary": PRIMARY_KINDS, "cold": COLD_KINDS, "warm": KINDS}
 
 # Drawn ranges, in clk_ref_i cycles for the holds and the FLR counters.
 HOLD_MIN, HOLD_MAX = 40, 96
@@ -200,7 +220,7 @@ CHK_ORDER = (
     ("CHK-RMT-WARM-EQUATION", "S4"),
     ("CHK-RMT-ALLZERO-X-FREE", "S5"),
     ("CHK-RMT-RECOVERY", "S6"),
-    ("CHK-RMT-SCRATCH-LOGGED", "S5"),
+    ("CHK-RMT-WARM-SCRATCH-RESET", "S5"),
 )
 
 
@@ -290,13 +310,11 @@ class _Pass:
         self.delay = 0
         self.hold = 0
         self.patterns: dict[str, int] = {}
-        self.logged: dict[str, int] = {}
         self.fate = ""
         self.window = (0, 0)
         self.assert_tick = 0
         self.release_tick = 0
         self.after: dict[str, int] = {}
-        self.logged_after: dict[str, int] = {}
         self.recovery = 0
         self.fate_item: SmcSysAxiItem | None = None
         self.dma_id = -1
@@ -400,7 +418,7 @@ class smc_reset_mid_transaction_rand_test_seq(SmcResetSeqBase, SmcCsrSeq):
     def _draw_text(p: _Pass) -> str:
         return (
             f"{p.cell()} patterns "
-            + " ".join(f"{k}=0x{v:x}" for k, v in {**p.patterns, **p.logged}.items())
+            + " ".join(f"{k}=0x{v:x}" for k, v in p.patterns.items())
             + f" recovery=0x{p.recovery:x} op_redraws={p.op_redraws}"
         )
 
@@ -440,8 +458,8 @@ class smc_reset_mid_transaction_rand_test_seq(SmcResetSeqBase, SmcCsrSeq):
         pats["SMCEN"] = fresh(1, 0xFFFF_FFFF, REGS["SMCEN"][3])
         pats["FLR_DELAY"] = fresh(FLR_DELAY_MIN, FLR_DELAY_MAX, REGS["FLR_DELAY"][3])
         pats["FLR_HOLD"] = fresh(FLR_HOLD_MIN, FLR_HOLD_MAX, REGS["FLR_HOLD"][3])
-        p.logged["SS_CONFIG"] = fresh(1, 0xFFFF_FFFF, 0)
-        p.logged["SCRATCH_COLD_WARM0"] = fresh(1, 0xFFFF_FFFF, 0)
+        pats["SS_CONFIG"] = fresh(1, 0xFFFF_FFFF, REGS["SS_CONFIG"][3])
+        pats["SCRATCH_COLD_WARM0"] = fresh(1, 0xFFFF_FFFF, REGS["SCRATCH_COLD_WARM0"][3])
         p.recovery = SPM_ROM_BASE + VECTOR_STEP * self.rng.randint(
             1, SPM_ROM_SIZE // VECTOR_STEP - 1
         )
@@ -449,7 +467,7 @@ class smc_reset_mid_transaction_rand_test_seq(SmcResetSeqBase, SmcCsrSeq):
         assert p.hold >= HOLD_MIN > DEGLITCH_SAMPLES, f"{p.cell()}: hold under {HOLD_MIN}"
         assert FLR_DELAY_MIN <= pats["FLR_DELAY"] <= FLR_DELAY_MAX
         assert FLR_HOLD_MIN <= pats["FLR_HOLD"] <= FLR_HOLD_MAX
-        all_pats = list(pats.values()) + list(p.logged.values())
+        all_pats = list(pats.values())
         assert 0 not in all_pats and len(set(all_pats)) == len(all_pats)
         return p
 
@@ -482,8 +500,6 @@ class smc_reset_mid_transaction_rand_test_seq(SmcResetSeqBase, SmcCsrSeq):
     async def _program(self, p: _Pass) -> None:
         for name, (addr, length, _, _, _) in REGS.items():
             await self._wr(f"P{p.index}_{name}", addr, p.patterns[name], length)
-        for name, (addr, length) in LOGGED.items():
-            await self._wr(f"P{p.index}_{name}", addr, p.logged[name], length)
         await self._ref_ticks(CDC_REF)
         self.waits.append(f"P{p.index}_cdc_allowance={CDC_REF} clk_ref_i")
         for name, (addr, length, mask, _, _) in REGS.items():
@@ -491,9 +507,6 @@ class smc_reset_mid_transaction_rand_test_seq(SmcResetSeqBase, SmcCsrSeq):
             assert got == p.patterns[name], (
                 f"{p.cell()}: {name} reads 0x{got:x} before the reset, wrote 0x{p.patterns[name]:x}"
             )
-        got = await self._rd(f"P{p.index}_SCRATCH_COLD_WARM0_RB", SCRATCH_CW_0)
-        assert got == p.logged["SCRATCH_COLD_WARM0"], f"{p.cell()}: SCRATCH_COLD_WARM0 0x{got:x}"
-        p.logged["SS_CONFIG_RB"] = await self._rd(f"P{p.index}_SS_CONFIG_RB", SS_CONFIG)
 
     def _base(self, p: _Pass) -> int:
         return WINDOW + p.index * PASS_SPAN
@@ -725,14 +738,13 @@ class smc_reset_mid_transaction_rand_test_seq(SmcResetSeqBase, SmcCsrSeq):
         raise AssertionError(f"{label}: busy after {ENGINE_IDLE_BOUND} clk_smc_i rises")
 
     async def _compare(self, p: _Pass) -> None:
-        primary = p.kind in PRIMARY_KINDS
         cold = p.kind in COLD_KINDS
         zero_parts = []
         for name, (addr, length, mask, reset, domain) in REGS.items():
             raw = await self._rd(f"P{p.index}_{name}_POST", addr, length)
             got = raw & mask
             p.after[name] = got
-            reset_here = primary if domain == "primary" else cold
+            reset_here = p.kind in RESET_BY[domain]
             want = reset if reset_here else p.patterns[name]
             assert got == want, (
                 f"{p.cell()}: {name} reads 0x{got:x} (raw 0x{raw:x}) after the reset, want "
@@ -741,27 +753,24 @@ class smc_reset_mid_transaction_rand_test_seq(SmcResetSeqBase, SmcCsrSeq):
             )
             if reset_here and reset == 0:
                 zero_parts.append(f"{name}=0x{raw:x}")
-        for name, (addr, length) in LOGGED.items():
-            p.logged_after[name] = await self._rd(f"P{p.index}_{name}_POST", addr, length)
         drawn = f"drawn={p.cell()}"
         if p.kind in PRIMARY_KINDS:
             vals = " ".join(
-                f"{n}=0x{p.after[n]:x}" for n in ("SS_COLD_RESET_N", "RESET_VECTOR0", "SCRATCH0")
+                f"{n}=0x{p.after[n]:x}"
+                for n in ("SS_CONFIG", "SS_COLD_RESET_N", "RESET_VECTOR0", "SCRATCH0")
             )
             self.texts["CHK-RMT-PRIMARY-RESET-VALUES"].append(f"{drawn}: {vals}")
             vals = " ".join(f"{n}=0x{p.after[n]:x}" for n in ("SMCEN", "FLR_DELAY", "FLR_HOLD"))
             fate = "reset" if cold else "kept"
             self.texts["CHK-RMT-COLD-ONLY-RETAIN"].append(f"{drawn}: {fate} {vals}")
         else:
-            vals = " ".join(f"{n}=0x{v:x}" for n, v in p.after.items())
+            vals = " ".join(f"{n}=0x{v:x}" for n, v in p.after.items() if REGS[n][4] != "warm")
             self.texts["CHK-RMT-WARM-RETAIN"].append(f"{drawn}: kept {vals}")
         if zero_parts:
             self.texts["CHK-RMT-ALLZERO-X-FREE"].append(f"{drawn}: {' '.join(zero_parts)}")
-        self.texts["CHK-RMT-SCRATCH-LOGGED"].append(
-            f"{drawn}: SCRATCH_COLD_WARM0 0x{p.logged['SCRATCH_COLD_WARM0']:x} -> "
-            f"0x{p.logged_after['SCRATCH_COLD_WARM0']:x}, SS_CONFIG wrote "
-            f"0x{p.logged['SS_CONFIG']:x} read 0x{p.logged['SS_CONFIG_RB']:x} -> "
-            f"0x{p.logged_after['SS_CONFIG']:x}"
+        self.texts["CHK-RMT-WARM-SCRATCH-RESET"].append(
+            f"{drawn}: SCRATCH_COLD_WARM0 0x{p.patterns['SCRATCH_COLD_WARM0']:x} -> "
+            f"0x{p.after['SCRATCH_COLD_WARM0']:x}"
         )
 
     async def _recover(self, p: _Pass) -> None:
@@ -774,8 +783,6 @@ class smc_reset_mid_transaction_rand_test_seq(SmcResetSeqBase, SmcCsrSeq):
             await self._wr(f"P{p.index}_{name}_RESTORE", addr, reset, length)
             got = await self._rd(f"P{p.index}_{name}_RESTORE_RB", addr, length) & mask
             assert got == reset, f"{p.cell()}: {name} restore reads 0x{got:x}"
-        for name, (addr, length) in LOGGED.items():
-            await self._wr(f"P{p.index}_{name}_RESTORE", addr, 0, length)
         latch = await self._rd(f"P{p.index}_SMC_REG", SMC_REG)
         if latch & SMC_BIT:
             await self._wr(f"P{p.index}_SMC_REG_CLR", SMC_REG, SMC_BIT)
@@ -870,8 +877,6 @@ class smc_reset_mid_transaction_rand_test_seq(SmcResetSeqBase, SmcCsrSeq):
             text = "; ".join(parts)
             if chk == "CHK-RMT-ALLZERO-X-FREE":
                 text = f"{text}; {xnote}"
-            if chk == "CHK-RMT-SCRATCH-LOGGED":
-                text = f"{text}; logged, not compared"
             self.chk_lines.append(chk)
             cocotb.log.info("%s: %s", chk, text)
 

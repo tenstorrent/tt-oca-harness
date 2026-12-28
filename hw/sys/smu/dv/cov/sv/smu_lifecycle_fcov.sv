@@ -7,18 +7,21 @@
 // owner walks, and each bit and rail of the exported LC_STATE pair failing
 // closed under the bench inject.
 //
-// The image is lc_state_o at the rise of sep_fuse_sense_done_o after a cold
-// reset, {~raw, raw} of the lifecycle state encodings
-// (lifecycle_controller.adoc, sep_efuse_map.rdl LC_STATE). The pair class is
-// lcc_feat_ctrl_o at the same edge, the undemoted profile word of the image
-// (lifecycle_controller.adoc, "Per-LC-state Feature Control Profile"), for
-// the five TEST_DEV classes and the PROD every-bit class. The other four PROD
-// classes present the same lc_state_o and lcc_feat_ctrl_o on every port, so
-// their class is the file name of the +sep_shadow_reg_preload plusarg, read
-// once at time 0; a run without that plusarg, or with another file, samples
-// no PROD class but every-bit.
+// The image is lc_state_o one clk_smu_i clock after the rise of
+// sep_fuse_sense_done_o after a cold reset, {~raw, raw} of the lifecycle state
+// encodings (lifecycle_controller.adoc, sep_efuse_map.rdl LC_STATE).
+// feat_ctrl_o is registered on the SEP clock, which is clk_smu_i, and resets
+// to all zeros (port_table.adoc), so at the rise itself lcc_feat_ctrl_o still
+// holds its reset value and one clock later it holds the profile word. The
+// pair class is lcc_feat_ctrl_o at that later edge, the undemoted profile word
+// of the image (lifecycle_controller.adoc, "Per-LC-state Feature Control
+// Profile"), for the five TEST_DEV classes and the PROD every-bit class. The
+// other four PROD classes present the same lc_state_o and lcc_feat_ctrl_o on
+// every port, so their class is the file name of the +sep_shadow_reg_preload
+// plusarg, read once at time 0; a run without that plusarg, or with another
+// file, samples no PROD class but every-bit.
 //
-// A path's posture is the one the profile word read at the done rise
+// A path's posture is the one the profile word read with the image
 // states for it (lifecycle_controller.adoc, "DTP path feature gates"),
 // counted at the gate's fall only when the activity seen since the image
 // sample agrees: a
@@ -27,7 +30,7 @@
 // moved, shut when none moved; the secure DFT SIB open when its select was
 // high, shut when it never was. A shut posture also needs a PTAP
 // TMS edge in the window, so a window with no path activity and no PTAP
-// activity counts no posture and no image. The image and pair class read at the rise are
+// activity counts no posture and no image. The image and pair class are
 // counted at the same fall, only when all four observed postures equal the
 // ones the profile word states; under a word whose four postures are shut,
 // a window with PTAP activity and no path activity counts the image and
@@ -60,7 +63,7 @@ module smu_lifecycle_fcov (
   input wire fcov_gate_i,  // Graded-window gate (tb_fcov_gate), driven by the owning leaf.
   input wire [7:0] lc_state_i,  // Exported LC_STATE pair at the SMU boundary.
   input wire [63:0] lcc_feat_ctrl_i,  // Feature-control word, 1 = enabled.
-  input wire sep_fuse_sense_done_i,  // SEP fuse-sense completion; its rise samples the image.
+  input wire sep_fuse_sense_done_i,  // SEP fuse-sense completion; the image is read a clock later.
   input wire [31:0] dbg_ar_count_i,  // DTP-to-SMC debug AXI read address handshakes.
   input wire [31:0] dbg_aw_count_i,  // DTP-to-SMC debug AXI write address handshakes.
   input wire [31:0] dbg_b_count_i,  // DTP-to-SMC debug AXI write response handshakes.
@@ -185,10 +188,10 @@ module smu_lifecycle_fcov (
   // ------------------------------------------------------------------
   // smu_lc_disable_vector_cg and smu_lc_sigint_cg (SMU_FCOV.adoc).
   // ------------------------------------------------------------------
-  // cp_image_pair is {image, class}, image 0 TEST_DEV and 1 PROD, read at
-  // the done rise and counted at the gate's fall when all four paths agree;
-  // a posture sample hands it NoCls. cp_posture is {posture sample, path, open},
-  // the posture the profile word read at the done rise states; an image
+  // cp_image_pair is {image, class}, image 0 TEST_DEV and 1 PROD, read one
+  // clock after the done rise and counted at the gate's fall when all four
+  // paths agree; a posture sample hands it NoCls. cp_posture is {posture
+  // sample, path, open}, the posture the profile word read there states; an image
   // sample hands it posture sample 0.
   covergroup smu_lc_disable_vector_cg with function sample (
       logic img, logic [2:0] cls, logic pv, logic [1:0] path, logic open
@@ -252,7 +255,7 @@ module smu_lifecycle_fcov (
   // ------------------------------------------------------------------
   // Image sample and the walk window it opens.
   // ------------------------------------------------------------------
-  logic gate_q, done_q, cold_low_seen_q, window_q;
+  logic gate_q, done_q, done_qq, cold_low_seen_q, window_q;
   logic img_q;
   logic [2:0] cls_q;
   logic [63:0] feat_q;
@@ -262,10 +265,13 @@ module smu_lifecycle_fcov (
   logic [31:0] ar0_q, aw0_q, b0_q;
 
   wire gate_fell = !gate_on && (gate_q === 1'b1);
-  wire done_rose = (sep_fuse_sense_done_i === 1'b1) && (done_q === 1'b0);
+  // One clock after the done rise: lcc_feat_ctrl_i is registered, so it holds
+  // the profile word of the sensed image from this edge on.
+  wire profile_valid_e = (sep_fuse_sense_done_i === 1'b1) && (done_q === 1'b1)
+      && (done_qq === 1'b0);
   wire sense_known = !$isunknown({lc_state_i, lcc_feat_ctrl_i});
   wire [3:0] image_cell = image_pair(lc_state_i, lcc_feat_ctrl_i, prod_file_cls_q);
-  wire image_e = gate_on && cold_low_seen_q && done_rose && sense_known
+  wire image_e = gate_on && cold_low_seen_q && profile_valid_e && sense_known
       && (image_cell[2:0] != NoCls);
   wire in_window = gate_on && window_q;
   wire ptap_moved = (ptap_tms_i ^ ptap_tms_q) === 1'b1;
@@ -276,6 +282,7 @@ module smu_lifecycle_fcov (
     if (in_reset) begin
       gate_q <= 1'b0;
       done_q <= 1'b1;
+      done_qq <= 1'b1;
       cold_low_seen_q <= 1'b1;
       window_q <= 1'b0;
       img_q <= 1'b0;
@@ -296,6 +303,7 @@ module smu_lifecycle_fcov (
     end else begin
       gate_q <= gate_on;
       done_q <= sep_fuse_sense_done_i;
+      done_qq <= done_q;
       ptap_tms_q <= ptap_tms_i;
       io_tms_q <= stap_io_tms_i;
       sep_tms_q <= stap_sep_tms_i;
@@ -342,7 +350,7 @@ module smu_lifecycle_fcov (
   wire posture_e = gate_fell && window_q;
 
   // A path agrees when its posture is observed and is the one the profile
-  // word read at the done rise states.
+  // word read with the image states.
   wire io_agrees = obs_io[0] && (obs_io[1] == stated_open(feat_q, PathIoStap));
   wire fab_agrees = obs_fabric[0]
       && (obs_fabric[1] == stated_open(feat_q, PathSmcFabric));

@@ -184,7 +184,7 @@ class SepDrbgScoreboard:
         # No TT text states which 32-bit slice of a genbits block the KM stream
         # carries first (vendored edn/README.md: "move the first 32 bits from the
         # returned genbits bus"), so a golden KM sink is graded by membership and
-        # report() logs the observed order (OBS-KM-BEAT-ORDER, spec question).
+        # report() logs the observed order (INFO-KM-BEAT-ORDER).
         if self.sink_mode["km"] == "golden":
             self.sink_mode["km"] = "membership"
         # Aliases read by callers and report().
@@ -293,7 +293,7 @@ class SepDrbgScoreboard:
         # by sink_beats() / sink_beat_times() and by membership tally in report().
         self._sink_words = {n: [] for n in ("aes", "kmac", "otbn_rnd", "otbn_urnd")}
         self._genbits_words = Counter()
-        # Every CHK4-verified 128-bit genbits block, for OBS-KM-BEAT-ORDER.
+        # Every CHK4-verified 128-bit genbits block, for INFO-KM-BEAT-ORDER.
         self._genbits_blocks = set()
         self._axis1_member_hits = 0
         self._axis1_member_misses = 0
@@ -1062,8 +1062,8 @@ class SepDrbgScoreboard:
             else:
                 other += 1
         self.log.info(
-            "OBS-KM-BEAT-ORDER lsw_first_groups=%d msw_first_groups=%d unaligned_groups=%d "
-            "tail_words=%d (spec question: no TT text states the KM beat order of a "
+            "INFO-KM-BEAT-ORDER lsw_first_groups=%d msw_first_groups=%d unaligned_groups=%d "
+            "tail_words=%d (no TT text states the KM beat order of a "
             'genbits block; edn/README.md says only "the first 32 bits")',
             lsw,
             msw,

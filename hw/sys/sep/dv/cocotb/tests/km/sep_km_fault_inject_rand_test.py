@@ -544,6 +544,10 @@ class _Frame:
     def resp_cmd(self, cmd_id: int, cmd_seq: int) -> tuple[int | None, int | None]:
         """(code, argument or None) of a RESP_CMD echo of this command; (None, None) otherwise."""
         p = self.payload
+        if not self.bad and self.resp_id == KM_RESP_CMD and any(w >> 8 for w in p[:3]):
+            raise AssertionError(
+                f"RESP_CMD payload words 0 to 2: bits [31:8] must read 0 {self.text()}"
+            )
         if (
             self.bad
             or self.resp_id != KM_RESP_CMD

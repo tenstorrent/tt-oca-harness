@@ -27,7 +27,7 @@ REQUIRED = (
 
 @pyuvm.test()
 class smc_alias_remap_attr_rand_test(smc_base_test):
-    """Drawn alias remap regions: hits, edges, valid clear, overlap priority and the bit-55 wrap."""
+    """Every alias remap region, `cacheable` 0 and non-zero: hits, edges, valid, overlap, wrap."""
 
     required_evidence = REQUIRED
     min_evidence = len(REQUIRED)

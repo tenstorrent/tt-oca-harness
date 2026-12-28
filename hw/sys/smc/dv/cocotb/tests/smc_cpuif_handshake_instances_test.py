@@ -35,12 +35,12 @@ from smc_base_test import smc_base_test
 # Directed stimulus floor, written out here rather than read back from the
 # sequence. 189 pinned-map instances (67 GPIO interfaces, 32 filter entries,
 # 8 M-mode, 8 Xvisor and 8 alias remaps, 64 mailbox apertures, reset unit,
-# cpu_ctrl) at 188 SEP_IN accesses each: the reference read; 8 pipelined
+# cpu_ctrl) at 190 SEP_IN accesses each: the reference read; 8 pipelined
 # accesses and a restore (10); 4 pipelined reads; 2 back-to-back reads; the
-# second register's reference, two writes, two back-to-back reads and two
-# restores (9); three W-ahead writes with readbacks and a restore (8); the
-# write-back leg (3) and its 12-offset sweep of write-write-read and write-read
-# groups (60); the RREADY-held read; the BREADY-held write, its readback and a
+# second register's reference, two writes, two back-to-back reads, the inverted
+# write of the second register with its readback and two restores (11); three
+# W-ahead writes with readbacks and a restore (8); the write-back leg (3) and its
+# 12-offset sweep of write-write-read and write-read groups (60); the RREADY-held read; the BREADY-held write, its readback and a
 # restore (4); and 16 held reads, 16 held mixed accesses, a restore, 16 held
 # writes, a readback and a restore, then 16 distinct-ID held reads, 16
 # distinct-ID held write-backs and a readback (86). Plus the precondition reads: 32
@@ -58,7 +58,7 @@ PLAIN = 38
 LONG_PINNED = 57
 LONG_PLAIN = 12
 CPUIF_INSTANCES_MIN_CSR_ACCESSES = (
-    PINNED * 188 + (32 + 8 + 128) + PLAIN * 153 + 4 * 5 + 5 + LONG_PINNED * 86 + LONG_PLAIN * 82
+    PINNED * 190 + (32 + 8 + 128) + PLAIN * 153 + 4 * 5 + 5 + LONG_PINNED * 86 + LONG_PLAIN * 82
 )
 
 

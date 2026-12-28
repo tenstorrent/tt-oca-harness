@@ -18,7 +18,7 @@ run. CTRL-ROM-WORD-STORE requires exactly one AW at the ROM_BASE word, one W bea
 with the 4-byte strobe of a word store at offset 0 and one B, so a word store that
 is dropped or misrouted before the ROM port fails even though the content is
 unchanged. hw/sys/sep/doc/rom.adoc states that a store receives a response, not
-which one: OBS-ROM-WORD-STORE-BRESP logs the response code without grading it.
+which one: INFO-ROM-WORD-STORE-BRESP logs the response code without grading it.
 
 Distinct from sep_rom_sanity_test (which proves the IFU *executes* from
 ROM): this test covers the LSU *data* read port and the write-ignored negative contract.
@@ -100,7 +100,7 @@ class sep_boot_rom_lsu_read_test(sep_base_test):
         w = tap.since(mark, "w")
         b = tap.since(mark, "b")
         self.logger.info(
-            "OBS-ROM-WORD-STORE-BRESP bresp=%s",
+            "INFO-ROM-WORD-STORE-BRESP bresp=%s",
             ",".join("X" if x.resp is None else str(x.resp) for x in b) or "none",
         )
         aw_txt = ",".join("X" if x.addr is None else hex(x.addr) for x in aw) or "none"

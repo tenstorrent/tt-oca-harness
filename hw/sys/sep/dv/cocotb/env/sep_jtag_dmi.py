@@ -224,6 +224,12 @@ class SepJtagDmi:
         """(data, status) of a captured ``dmi`` scan."""
         return (value >> 2) & 0xFFFF_FFFF, value & 3
 
+    def request_fields(self, value: int) -> tuple[int, int, int]:
+        """(address, data, op) of the bits a ``dmi`` scan shifts in."""
+        data, op = self._unpack(value)
+        address = (value >> 34) & ((1 << self.abits) - 1)
+        return address, data, op
+
     async def _dmi_scan(self, addr: int, data: int, op: int) -> tuple[int, int]:
         await self.tap.shift_ir(IR_DMI, IR_WIDTH, back_to_rti=False)
         cap = await self.shift_dr_known(

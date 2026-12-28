@@ -1417,9 +1417,9 @@ class smu_axi_concurrent_initiators_stall_test_seq(smu_xbar_reset_held_target_te
         for e in ew["mine"]:
             self.decerr_beats.append(f"S5 bid=0x{e['bid']:x} buser={_hx(e['buser'])}")
         self._raw(
-            f"OBS-G4-DECERR-CONTENT: {self.decerr_beats}; a data-known fire on a DECERR beat is "
-            f"checker-side; waits on open spec questions (the data, user and per-beat codes of a "
-            f"crossbar DECERR; whether RDATA must be resolved on error beats), never compared"
+            f"OBS-G4-DECERR-CONTENT: {self.decerr_beats}; index.adoc states the data word and the "
+            f"per-beat codes and smu_xbar_decerr_burst_response_test grades them on ext_in; the user "
+            f"value of a crossbar DECERR waits on an open spec question; never compared here"
         )
         self._mark("DECERR_CELLS", 4, 4)
 

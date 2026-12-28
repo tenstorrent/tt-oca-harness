@@ -1,6 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 
+# OSPO-1457: the pull request is opened with a short-lived GitHub token from the
+# OSPO Vault (role update-pr, main only), fetched by the shared action
+# tenstorrent/.github/actions/vault-secrets and revoked at the end of the job.
+# Nothing is stored in a secret. The job runs the update steps first and gets the
+# token only when a watched path changed. The workflow only creates the pull
+# request. A person merges it.
+
 name: Update container dependencies
 
 on:
@@ -13,29 +20,38 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
   update:
     runs-on: ubuntu-latest
-    env:
-      GH_TOKEN: ${{ secrets.GH_AW_GITHUB_TOKEN || github.token }}
+    permissions:
+      contents: read
+      id-token: write  # OSPO Vault sign-in only
     steps:
+      - name: Refuse a run outside main
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "::error::this workflow runs only on main (got ${REF})"
+            exit 1
+          fi
+
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-          token: ${{ secrets.GH_AW_GITHUB_TOKEN || github.token }}
+          persist-credentials: false
 
       - name: Checkout manifest submodule
         run: git submodule update --init hw/sys/sep/bootrom/prod/tools/tt-oca-manifest
 
       - name: Install Nix
-        uses: cachix/install-nix-action@v31.11.1
+        uses: cachix/install-nix-action@13d8dd58da0234aa297dedd986986ccb8e7f3e24 # v31.11.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
         with:
           python-version: "3.11"
 
@@ -53,9 +69,27 @@ jobs:
           nix flake update
           uv lock --upgrade
 
+      - name: Check for changes
+        id: changes
+        run: |
+          if [ -n "$(git status --porcelain -- flake.lock uv.lock)" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Get a short-lived token from the OSPO Vault
+        id: vault
+        if: ${{ steps.changes.outputs.changed == 'true' }}
+        uses: tenstorrent/.github/actions/vault-secrets@8f2f581a6813d822db3441fe22292b38fc5362bd # vault-secrets-v1.2.0
+        with:
+          role: update-pr
+          github-token: update-pr
+
       - name: Open update pull request
         uses: ./.github/actions/open-update-pr
         with:
+          token: ${{ steps.vault.outputs.token }}
           paths: flake.lock uv.lock
           branch: automation/update-container-deps
           message: "nix: Update container dependency pins"
@@ -85,3 +119,28 @@ jobs:
             ## Test plan
             `container` workflow (build + verify the candidate image, then the AoU
             synthesis readiness check).
+
+      # The shared Vault action does not revoke the token. Always exits 0.
+      - name: Revoke the Vault token
+        if: ${{ always() && steps.vault.outputs.token != '' }}
+        env:
+          VAULT_GH_TOKEN: ${{ steps.vault.outputs.token }}
+        run: |
+          code=$(printf 'header = "Authorization: Bearer %s"\nheader = "Accept: application/vnd.github+json"\n' "$VAULT_GH_TOKEN" \
+            | curl -sS --max-time 10 -o /dev/null -w '%{http_code}' -K - -X DELETE \
+                https://api.github.com/installation/token 2>/dev/null) || code=000
+          case "$code" in
+            204) echo "revoked" ;;
+            401) echo "already invalid; nothing to revoke" ;;
+            *)   echo "revoke not confirmed (HTTP ${code}); it expires within 1 hour" ;;
+          esac
+
+      # The shared Vault action does not leave the tailnet.
+      - name: Leave tailnet
+        if: ${{ always() }}
+        run: |
+          if command -v tailscale >/dev/null 2>&1; then
+            sudo tailscale logout || { echo "::warning::tailscale logout failed; taking the interface down"; sudo tailscale down || true; }
+          else
+            echo "not on the tailnet"
+          fi

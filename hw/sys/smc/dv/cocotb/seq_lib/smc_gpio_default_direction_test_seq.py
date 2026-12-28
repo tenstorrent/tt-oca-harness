@@ -3,8 +3,11 @@
 """The GPIO default direction map at the pads, and the cold-reset forcing of every controller.
 
 `hw/sys/smc/doc/periphs.adoc` (parameter table) gives `INPUT_BY_DEFAULT` per instance from
-`smc_padring_pkg::DefaultDirectionMap`: input on 60 of 67 GPIOs, output on the remaining 7;
-the package the document delegates to names them as pads 59-62 and 64-66. `hw/ip/gpio/doc/architecture.adoc` states what the
+`smc_padring_pkg::DefaultDirectionMap`: input on 60 of 67 GPIOs, output on the remaining 7.
+`doc/integrator/src/smu-smc.adoc` (GPIO Pad Integration) hands the definition to that parameter:
+"Default input/output direction is defined by `smc_padring_pkg::DefaultDirectionMap`, not by the
+table". The parameter has the output direction on pads 59-62 and 64-66.
+`hw/ip/gpio/doc/architecture.adoc` states what the
 parameter does: with no owner the controller gives output data 0, TX disabled and RX set by
 `INPUT_BY_DEFAULT` (Data and Direction Ownership, priority 4), and `rst_cold_ni` separately
 forces controller outputs to data 0, TX disabled and RX = `INPUT_BY_DEFAULT` (Reset and Strap
@@ -40,7 +43,8 @@ from .smc_reset_seq_base import SmcResetSeqBase
 
 PAD_COUNT = gpio_pad_count()
 PAD_MASK = (1 << PAD_COUNT) - 1
-#: Pads the package makes outputs by default (`DefaultDirectionMap` 59-62 and 64-66).
+#: The output pads of `smc_padring_pkg::DefaultDirectionMap`, to which `smu-smc.adoc` (GPIO Pad
+#: Integration) hands the definition. A literal list, so a change of the map in the design fails here.
 OUTPUT_BY_DEFAULT = (59, 60, 61, 62, 64, 65, 66)
 DEFAULT_INPUT_MAP = PAD_MASK & ~sum(1 << p for p in OUTPUT_BY_DEFAULT)
 DEFAULT_INPUT_COUNT = PAD_COUNT - len(OUTPUT_BY_DEFAULT)
@@ -138,6 +142,7 @@ class smc_gpio_default_direction_test_seq(SmcResetSeqBase, SmcCsrSeq):
     def _grade_free_pads(self, label: str, v: dict[str, int]) -> tuple[int, int]:
         """On the pads no LSIO function owns: RX per the map, TX off, data 0."""
         free = PAD_MASK & ~v["tb_lsio_interface_select"]
+        assert free, f"{label}: every pad has an LSIO owner, nothing to grade"
         rx_off = free & ~v["tb_pad2core_en_o"] & DEFAULT_INPUT_MAP
         rx_on = free & v["tb_pad2core_en_o"] & ~DEFAULT_INPUT_MAP
         tx_on = free & v["tb_core2pad_en_o"]

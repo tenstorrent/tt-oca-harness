@@ -28,7 +28,7 @@
 //   FE ip=.. ...              the FIFO-empty enable-clear cell of one IP
 //   SINGLE src=.. meip0=.. meip1=..  a single-source read (each map source
 //                             except 19 and 22, alone, in the pass 1 order)
-//   ALERT k=.. meip1=..       the meip[1] read after one alert kind
+//   ALERT k=.. pre1=.. meip1=..  the meip[1] reads before and after one alert kind
 //   IDLE-STATUS when=.. ...   the engine statuses of the idle window
 //   GW src=.. cell=.. ...     one gateway cell
 //   GWCLR v=.. held=.. after=..   one value of the clear-value corner
@@ -47,6 +47,8 @@
 //   MASKED src=33 meie12=.. pri12=.. meie33=.. pri33=.. meip1_bit1=.. src12_bit=..
 //                             the masked report read, with the meie and meipl
 //                             readbacks of sources 12 and 33
+//   CTRL-BAND-ARM src17=.. band=.. band_n=..  source 17, and the sources 44 to
+//                             255, whose meie and meipl both read back 1
 //   UNMASKED meie12=.. pri12=.. meie33=.. pri33=..  the readbacks after re-arming
 //   INFO-FIFO-EMPTY t=.. intr_state_kmac=..  KMAC INTR_STATE after a FIFO-empty step
 //   EXTW k=.. n=..            boundary walk step k: the band count after the drive,
@@ -353,6 +355,12 @@ static void pic_rec_arm(void) {
     rec_num("pri33", pic_read_priority(33u) & EL2_PIC__MEIPL__INTPRIORITY_bm);
 }
 
+// 1 when meie and meipl of the source both read back 1.
+static uint32_t armed(uint32_t src) {
+    return (pic_read_source_enable(src) & EL2_PIC__MEIE__INTEN_bm) != 0u &&
+           (pic_read_priority(src) & EL2_PIC__MEIPL__INTPRIORITY_bm) == 1u;
+}
+
 static uint32_t meip_bit(uint32_t src) {
     return pic_source_pending(src);
 }
@@ -653,6 +661,7 @@ static void fe_cell(const char *ip, uint32_t src, uint32_t en, uint32_t bit) {
 
 // ---- Alerts ----
 static void alert_kind(uint32_t k) {
+    uint32_t pre1 = pic_read_meip(1);
     req_tag_n("m", "aq", k);
     wait_clk(g_p[P_SETTLE]);
     req_tag_n("m", "aw", k);
@@ -661,6 +670,7 @@ static void alert_kind(uint32_t k) {
     req_tag_n("m", "ae", k);
     sep_mbx_puts("ALERT");
     rec_num("k", k);
+    rec_hex("pre1", pre1);
     rec_hex("meip1", pic_read_meip(1));
     rec_end();
     gwclr_wr(33u, 0u);
@@ -1119,7 +1129,7 @@ static void src17_gateway(void) {
 
 // Idle window: HMAC and KMAC hold an open message, OTBN runs a loop longer than
 // the hold window and AES streams blocks. It runs before the FIFO-empty set-up,
-// because the HMAC drain stall leaves the HMAC message unable to complete.
+// which starts its own HMAC and KMAC messages.
 static void idle_window(void) {
     rec_mark(1, "alert_idle");
     uint32_t neg = g_p[P_NEG] & NEG_IDLE_MASK;
@@ -1337,9 +1347,8 @@ int main(void) {
     rec_mark(1, "fifo_empty");
     fe_cell("hmac", 19u, HM(ENABLE), HMAC__INTR_ENABLE__FIFO_EMPTY_bm);
     fe_cell("kmac", 22u, KM(ENABLE), KMAC__INTR_ENABLE__FIFO_EMPTY_bm);
-    // The drain stall holds only the FIFO read side, so the hash engine reads
-    // the FIFO head while the stall is on and the message cannot complete. The
-    // completion is logged, not graded.
+    // The drain stall is off here. The completion of the HMAC message is
+    // logged, not graded.
     uint32_t hdone = (uint32_t)hmac_finish(WAIT_ITERS / 16u);
     rec_info("HMAC-AFTER-STALL");
     rec_num("done", hdone);
@@ -1469,6 +1478,15 @@ int main(void) {
         pic_set_priority(s, 1u);
         pic_enable_source(s);
     }
+    uint32_t band_armed = 0;
+    for (uint32_t s = FIRST_BAND; s <= LAST_SRC; s++) {
+        band_armed += armed(s);
+    }
+    rec_ctl("BAND-ARM");
+    rec_num("src17", armed(SRC17));
+    rec_num("band", band_armed);
+    rec_num("band_n", LAST_SRC - FIRST_BAND + 1u);
+    rec_end();
     wait_clk(g_p[P_SETTLE]);
     req_tag("vec", "ctrl");
     dump_meip("ctrl");

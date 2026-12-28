@@ -59,7 +59,7 @@ responses; ``hw/ip/axi_lite_mailbox_unit/regs/gen/adoc/axil_mailbox.adoc``):
   Each ``CTRL`` write goes with a drawn nonzero AWID, and its B response must
   arrive with BID equal to that AWID (control ``CTRL-MBX-CTRL-WR-B``). No
   document states the response code of a ``CTRL`` write, so the code is logged
-  only (``OBS-MBX-CTRL-WR``).
+  only (``INFO-MBX-CTRL-WR``).
 
 Expected values come from ``env/sep_mbox_pair_model.MboxSystem``, which holds
 the stimulus only. The outbound port is driven by the CPU-LSU master and the
@@ -89,7 +89,7 @@ Controls: CTRL-RESP (K6), CTRL-UPPER-CLEAR, CTRL-MISSING when a K4/K5 live value
 reads 0, CTRL-MBX-CTRL-WR-B (CTRL-MISSING when a ``CTRL`` write gets no B
 response or a BID other than its AWID).
 Log only: the high 32-bit word of the ``WRITE_DATA`` read data. CHK-ERR-RD
-grades the high 32 bits of the empty read as 0. OBS-MBX-CTRL-WR: the response
+grades the high 32 bits of the empty read as 0. INFO-MBX-CTRL-WR: the response
 of each ``CTRL`` write.
 Negative controls (off by default, never in a testlist):
 ``+sep_neg_mbx_ctrl_flush=none`` (or ``=wflush``) writes 0 (or ``wflush``) in
@@ -1111,7 +1111,7 @@ class sep_mailbox_access_error_inject_test(sep_base_test):
         with AWID ``awid``.
 
         CTRL-MBX-CTRL-WR-B: the B response arrives and carries BID == ``awid``,
-        else CTRL-MISSING. The response code is logged only (OBS-MBX-CTRL-WR).
+        else CTRL-MISSING. The response code is logged only (INFO-MBX-CTRL-WR).
         """
         sel = cocotb.plusargs.get(neg)
         if sel is not None and sel not in NEG_CTRL_ALLOWED[neg]:
@@ -1145,7 +1145,7 @@ class sep_mailbox_access_error_inject_test(sep_base_test):
             self._ctrl_missing(f"CTRL-MBX-CTRL-WR-B {txt}")
         self.logger.info("CTRL-MBX-CTRL-WR-B PASS seed=%d %s", self.seed, txt)
         self.logger.info(
-            "OBS-MBX-CTRL-WR LOG seed=%d mbox=%d port=%s value=0x%x resp=%s",
+            "INFO-MBX-CTRL-WR LOG seed=%d mbox=%d port=%s value=0x%x resp=%s",
             self.seed,
             m,
             p,

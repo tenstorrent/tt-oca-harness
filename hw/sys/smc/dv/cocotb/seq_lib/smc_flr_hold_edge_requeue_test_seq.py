@@ -4,15 +4,17 @@
 
 ``clk_rst.adoc`` "Timing and Recovery": on a synchronized FLR edge the sequencer counts in
 reference-clock cycles, asserts cool reset, then releases it after the hold countdown; the
-sequencer is not a queue of overlapping FLR requests.
+sequencer is not a queue of overlapping FLR requests. ``reset_unit.rdl``
+(``ISOLATE_REQ_FLR_COUNTER_VALUE``): a trigger edge that arrives before the cool reset hold ends
+is ignored.
 
 The arm leg raises one FLR edge with the pre-reset count N and the hold count M, keeps the input
 high through the same watch window the overlap leg uses, and records the cool pulse width on
 ``clk_ref_i``. The overlap leg raises the same request, drops and raises the
 input again inside the pre-reset count and once more inside the hold, with N larger than the
 hold left when the third edge lands, and then watches for twice the sequence length after the
-release. All three edges must be seen by the reference-domain synchroniser, the second met with
-the pre-reset counter in COUNT_DOWN and the third with it in IDLE; ``rst_cool_no`` must fall once
+release. All three edges must be seen by the reference-domain synchroniser, the second before
+``rst_cool_no`` falls and the third between its fall and its rise; ``rst_cool_no`` must fall once
 and rise once, the pre-reset count taken from the first edge and the hold must both equal the arm
 leg's, so an edge that restarts the pre-reset count fails, and nothing may fall again in the
 watched window.
@@ -23,8 +25,6 @@ from __future__ import annotations
 import cocotb
 
 from .smc_flr_sequencer_single_pulse_test_seq import (
-    FLR_COUNT_DOWN,
-    FLR_IDLE,
     FLR_M,
     FLR_N,
     SYNC_ALLOWANCE,
@@ -67,7 +67,7 @@ class smc_flr_hold_edge_requeue_test_seq(SmcFlrLegSeq):
         mon = self.mon
         mon.arm()
         dut.tb_isolate_sequence_trigger.value = 1
-        await self.await_state(FLR_COUNT_DOWN, "OVL_COUNT_DOWN")
+        await self.await_request_edge("OVL_FIRST_EDGE")
         await self.ref(FLR_N // 2 - _EDGE_LOW_REF)
         dut.tb_isolate_sequence_trigger.value = 0
         await self.ref(_EDGE_LOW_REF)
@@ -88,14 +88,14 @@ class smc_flr_hold_edge_requeue_test_seq(SmcFlrLegSeq):
             f"pre-reset count), third at {third_at} (inside the hold), {_REQUEUE_WATCH_REF} edges "
             f"watched after the release; the arm leg counted {ref_pre} and held {ref_hold}"
         )
-        seen = [(e, st) for e, st in mon.posedges]
-        later = [(e, st) for e, st in seen if e > second_at]
-        in_count = [e for e, st in later if e <= third_at and st == FLR_COUNT_DOWN]
-        in_hold = [e for e, st in later if e > third_at and st == FLR_IDLE and e < mon.rises[0]]
+        seen = [e for e, _state in mon.posedges]
+        in_count = [e for e in seen if second_at < e < mon.falls[0]]
+        in_hold = [e for e in seen if third_at < e < mon.rises[0]]
         assert len(seen) == 3 and len(in_count) == 1 and len(in_hold) == 1, (
             f"{CHK} FAIL: {setting}; the three request edges did not all reach the sequencer: "
-            f"edges seen {mon.posedge_text()} (want one before the count, one inside the "
-            f"pre-reset count met in COUNT_DOWN and one inside the hold met in IDLE)"
+            f"edges seen {mon.posedge_text()}, rst_cool_no fell at {mon.falls} and rose at "
+            f"{mon.rises} (want one edge that starts the count, one before the fall and one "
+            f"between the fall and the rise)"
         )
         if len(mon.falls) > 1:
             gap = mon.falls[1] - in_hold[0]

@@ -11,10 +11,12 @@ from smc_base_test import smc_base_test
 
 @pyuvm.test()
 class smc_dma_transfer_matrix_rand_test(smc_base_test):
-    """Twelve drawn copies through the SYS_OUT responder, a single-row and a no-data launch."""
+    """One drawn copy per geometry cell through the SYS_OUT responder, a single-row and a no-data
+    launch."""
 
     required_evidence = (
         "CHK-DXM-BURST-BOUND",
+        "CHK-DXM-BURST-OWNER",
         "CHK-DXM-BYTE-EXACT",
         "CHK-DXM-DONE-ID",
         "CHK-DXM-ND-CLEAR",
@@ -23,7 +25,7 @@ class smc_dma_transfer_matrix_rand_test(smc_base_test):
         "CHK-NONVAC",
         "CHK-TIMEOUT-PATHS",
     )
-    min_evidence = 8
+    min_evidence = 9
 
     auto_protocol_vip = False
 

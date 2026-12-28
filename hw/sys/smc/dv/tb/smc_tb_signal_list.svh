@@ -231,11 +231,11 @@
 `SMC_TB_OUT(logic, tb_uart_irq_any)
 // The UART line the PLIC actually sees: smc_peripherals_cdc.sv:309 ORs the
 // 16550 IRQ, the UART error line and the log-engine IRQ into one bit per
-// instance, and smc_peripherals.sv:1164 routes them to
+// instance, and smc_peripherals.sv:1705 routes them to
 // peripheral_interrupts[21:18]. `tb_uart_irq_any` above is the 16550 half
 // only, so the log engine is not observable through it.
 `SMC_TB_OUT(logic [3:0], tb_uart_irq_combined)
-// The three I2C instances' PLIC lines (smc_peripherals.sv:1166,
+// The three I2C instances' PLIC lines (smc_peripherals.sv:1707,
 // peripheral_interrupts[25:23]). tb_i2c_cg_en is the clock gate, not the IRQ.
 `SMC_TB_OUT(logic [2:0], tb_i2c_irq)
 // The six I3C instances' PLIC lines (smc_peripherals.sv peripheral_interrupts[17:12]).
@@ -276,6 +276,8 @@
 `SMC_TB_IN(logic, tb_mem_repair_abort)
 `SMC_TB_IN(logic, tb_mbist_abort)
 `SMC_TB_OUT(logic [16:0], tb_avsbus_cur_state_debug)
+// CPU scratch RAM zero-fill FSM state (dfd.adoc debug-bus lane 9 [5:3]).
+`SMC_TB_OUT(logic [2:0], tb_cpu_mem_zero_state)
 // Sideband pad observe/drive (U4-4/5): AVS clk/mdata observe, sdata inject,
 // OCTS sync/credit observe + dual-chiplet secondary inject (U4-5).
 `SMC_TB_OUT(logic, tb_avs_clk_from_dut)

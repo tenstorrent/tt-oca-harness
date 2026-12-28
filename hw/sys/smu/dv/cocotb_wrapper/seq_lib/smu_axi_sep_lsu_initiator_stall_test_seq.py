@@ -1965,9 +1965,9 @@ class smu_axi_sep_lsu_initiator_stall_test_seq(smu_axi_concurrent_initiators_sta
         )
         self._raw(f"CHK-G4B-ZERO: configs=3 requests={n_req} misrouted={len(bad)}")
         self._raw(
-            f"OBS-G4B-DECERR-CONTENT: {self.decerr_obs}; a data-known fire on a DECERR beat is "
-            f"checker-side; waits on open spec questions (the data, user and per-beat codes of a "
-            f"crossbar DECERR; whether RDATA must be resolved on error beats), never compared"
+            f"OBS-G4B-DECERR-CONTENT: {self.decerr_obs}; index.adoc states the data word and the "
+            f"per-beat codes and smu_xbar_decerr_burst_response_test grades them on ext_in; the user "
+            f"value of a crossbar DECERR waits on an open spec question; never compared here"
         )
         self._mark("ZERO_SIZE", n_req, 18)
 

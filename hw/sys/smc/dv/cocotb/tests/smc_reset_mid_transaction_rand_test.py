@@ -24,9 +24,9 @@ class smc_reset_mid_transaction_rand_test(smc_base_test):
         "CHK-RMT-COLD-ONLY-RETAIN",
         "CHK-RMT-PRIMARY-RESET-VALUES",
         "CHK-RMT-RECOVERY",
-        "CHK-RMT-SCRATCH-LOGGED",
         "CHK-RMT-WARM-EQUATION",
         "CHK-RMT-WARM-RETAIN",
+        "CHK-RMT-WARM-SCRATCH-RESET",
         "CHK-TIMEOUT-PATHS",
     )
     min_evidence = 9

@@ -25,6 +25,7 @@ use these helpers; ``env/sep_efuse_plan.py`` holds their seed plans and goldens.
   ``sep_fuse_sense_done_o`` rise (the sense time of the VPLAN Time rule).
 * ``set_shadow_golden``: the post-sense shadow golden of the base test after a
   program (the staged image with the programmed bits, or the bank content).
+* ``sample_jtag_requests``: the AW, W and AR handshakes of the JTAG AXI-Lite port.
 * ``wait_bit``, ``sig_bits``, ``probe_word``, ``probe_words``, ``tap_words``:
   bounded single-bit waits and packed-probe decode.
 * ``sec_dis_go``, ``match_read``, ``feat_ctrl_read``, ``direct_word``: token,
@@ -276,6 +277,26 @@ async def wait_bit(test: Any, name: str, want: int, bound: int) -> int | None:
             return n
         await RisingEdge(cocotb.top.clk_i)
     return None
+
+
+async def sample_jtag_requests(seen: dict[str, list]) -> None:
+    """Append each AW and AR handshake on the ``j_axi_*`` ports to ``seen`` as
+    (byte address, AxPROT) and each W handshake as (strobe,), until killed. A field
+    with an X or Z bit is None."""
+    dut = cocotb.top
+    chans = {
+        "aw": (dut.j_axi_awvalid, dut.j_axi_awready, (dut.j_axi_awaddr, dut.j_axi_awprot)),
+        "w": (dut.j_axi_wvalid, dut.j_axi_wready, (dut.j_axi_wstrb,)),
+        "ar": (dut.j_axi_arvalid, dut.j_axi_arready, (dut.j_axi_araddr, dut.j_axi_arprot)),
+    }
+    while True:
+        await RisingEdge(dut.clk_i)
+        await ReadOnly()
+        for ch, (valid, ready, fields) in chans.items():
+            if str(valid.value) == "1" and str(ready.value) == "1":
+                seen[ch].append(
+                    tuple(int(f.value) if f.value.is_resolvable else None for f in fields)
+                )
 
 
 # --------------------------------------------------------------------------

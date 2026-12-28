@@ -50,7 +50,7 @@ Checkers:
                      granule that holds it, so the external master reaches
                      every probe word through the filter.
   CHK-WALK-WRITEBACK one drawn entry, two range writes from the reset bounds
-                     (hw/ip/axi_filter/doc/index.adoc:124-129): START and END
+                     (hw/ip/axi_filter/doc/index.adoc:131-136): START and END
                      in one 8-byte granule, neither on its granule edge, read
                      back as the widened values (START rounded down, END
                      rounded up); START and END in two adjacent granules,
@@ -71,7 +71,7 @@ Checkers:
                      it receive error responses
                      (hw/sys/sep/doc/memory_map.adoc:114-117). The text says
                      "error responses" without a code, so the leaf grades
-                     "not OKAY" and logs the codes (OBS-WALK-HIGH-RESP).
+                     "not OKAY" and logs the codes (INFO-WALK-HIGH-RESP).
                      GUARD-WALK-HIGH-REMAP: every probe address lies outside
                      the inbound remap window [SEP_GLOBAL_BASE_ADDR,
                      SEP_GLOBAL_BASE_ADDR + SEP_REGION_SIZE), read from the
@@ -411,8 +411,8 @@ class sep_fabric_inbound_filter_window_walk_test(sep_base_test):
             staged,
         )
         self.logger.info(
-            "OBS-WALK-HIGH-RESP: read codes=%s write codes=%s (memory_map.adoc states "
-            "error responses, no code)",
+            "INFO-WALK-HIGH-RESP: read codes=%s write codes=%s chk=CHK-WALK-HIGH "
+            "(memory_map.adoc states error responses, no code)",
             sorted(rd_codes),
             sorted(wr_codes),
         )

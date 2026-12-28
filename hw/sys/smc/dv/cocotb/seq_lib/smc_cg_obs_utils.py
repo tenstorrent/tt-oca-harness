@@ -300,6 +300,106 @@ class GatedClockMeter:
         return self._match(self._rises, get_sim_time("step") + 1)
 
 
+class DmaActivityWatch:
+    """Check the activity input of the DMA clock gate against the busy signals of the DMA.
+
+    The clock compares use ``tb_dma_gater_busy`` as their reference. That net also drives the
+    gate, so a fault on it moves the clock and the reference together.
+
+    * Busy: ``dma.adoc`` says that "the request manager and backend use a separate
+      activity/hysteresis gate" and that "Clock gating does not abort transfers". Read here as: the
+      net is 1 while a backend is busy (``tb_dma_backend_busy``).
+    * Idle: ``clk_rst.adoc`` says that "Most gates in ``u_smc_base`` are activity-based" and that
+      each stops its clock "once the port has been idle for the programmed hysteresis". It gives
+      the DMA as the example of a block with "activity detection and hysteresis controls": "DMA
+      uses a six-bit hysteresis input and bus-aware wakeup". Read here as: the net is 0 while the
+      backend and the frontend (``tb_dma_frontend_busy``) are idle and no AXI control command is
+      in flight (``tb_dma_frontend_wakeup``).
+
+    No document gives a time for either, so the first ``MARGIN`` rises of every busy and every idle
+    phase are not graded; how many of them differ is logged. Rises with only the frontend busy or
+    only a control command in flight are logged and not graded: no document says that they are
+    activity of this gate.
+
+    Limits: the backend and wakeup signals are the inputs of the net. One that is itself wrong moves
+    both sides and is not seen here, and a net that is late by up to ``MARGIN`` rises passes. A
+    design that stops the backend clock while a transfer is stalled for long would fail the busy
+    side; no document says so explicitly.
+    """
+
+    PARTS = ("tb_dma_frontend_wakeup", "tb_dma_frontend_busy", "tb_dma_backend_busy")
+    #: Bench margin in clk_smc_i rises at the start of a phase; not a value from a document.
+    MARGIN = 2
+
+    def __init__(self, dut) -> None:
+        self._dut = dut
+        self._rises: list[tuple[int, int, int, int]] = []
+        self._task = cocotb.start_soon(self._sample())
+
+    async def _sample(self) -> None:
+        while True:
+            await RisingEdge(self._dut.clk_smc_i)
+            wakeup, frontend, backend = (sample_bit(self._dut, name) for name in self.PARTS)
+            activity = sample_bit(self._dut, "tb_dma_gater_busy")
+            self._rises.append((activity, backend, frontend, wakeup))
+
+    async def finish(self, label: str, *, transfer: bool = True) -> int:
+        """Stop, fail on a graded difference, and return the number of graded busy rises.
+
+        ``transfer`` says that the recording holds a DMA transfer, so graded busy rises are
+        required. Without one, only control commands are activity and they must be seen.
+        """
+        await Timer(1, unit="ps")
+        self._task.cancel()
+        graded = {"busy": 0, "idle": 0}
+        margin = {"busy": 0, "idle": 0}
+        wrong: dict[str, list[int]] = {"busy": [], "idle": []}
+        other: list[int] = []
+        previous, length = "", 0
+        for i, (activity, backend, frontend, wakeup) in enumerate(self._rises):
+            phase = "busy" if backend else "other" if frontend or wakeup else "idle"
+            length = length + 1 if phase == previous else 1
+            previous = phase
+            if phase == "other":
+                other.append(activity)
+                continue
+            differs = activity != (phase == "busy")
+            if length <= self.MARGIN:
+                margin[phase] += differs
+                continue
+            graded[phase] += 1
+            if differs:
+                wrong[phase].append(i)
+        cocotb.log.info(
+            "OBS-DMA-ACTIVITY-INPUT: %s: %d clk_smc_i rises; within the bench margin of %d rises "
+            "the activity input is 0 at %d rises with a backend busy and 1 at %d idle rises; with "
+            "only the frontend busy or a control command in flight it is 1 at %d of %d rises; "
+            "not graded",
+            label,
+            len(self._rises),
+            self.MARGIN,
+            margin["busy"],
+            margin["idle"],
+            sum(other),
+            len(other),
+        )
+        assert not wrong["idle"], (
+            f"{label}: the activity input of the clock gate is 1 at {len(wrong['idle'])} of "
+            f"{graded['idle']} clk_smc_i rises at which the DMA has been idle for more than "
+            f"{self.MARGIN} rises, first at rises {wrong['idle'][:8]}"
+        )
+        assert not wrong["busy"], (
+            f"{label}: the activity input of the clock gate is 0 at {len(wrong['busy'])} of "
+            f"{graded['busy']} clk_smc_i rises at which a DMA backend has been busy for more than "
+            f"{self.MARGIN} rises, first at rises {wrong['busy'][:8]}"
+        )
+        assert graded["idle"] and (graded["busy"] if transfer else other), (
+            f"{label}: nothing to grade: {graded['idle']} idle rises, {graded['busy']} rises with "
+            f"a backend busy, {len(other)} with only the frontend or a control command"
+        )
+        return graded["busy"]
+
+
 async def count_edges_at_smc_rise(
     dut, gated_clk_names: tuple[str, ...], smc_cycles: int
 ) -> tuple[int, ...]:

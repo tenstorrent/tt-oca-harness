@@ -2,7 +2,8 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """Sequence for smc_irq_during_powergood_glitch_test.
 
-Property under test: a powergood glitch and the recovery that follows must not
+Property under test: a powergood glitch and the recovery that follows, at a
+length below, equal to and above the 32-cycle cold de-glitch value, must not
 produce a spurious interrupt on any of the three observed aggregates
 (``tb_sync_irq`` / ``tb_gpio_irq_any`` / ``tb_uart_irq_any``).
 
@@ -47,7 +48,7 @@ import os
 import random
 
 import cocotb
-from cocotb.triggers import ClockCycles, RisingEdge
+from cocotb.triggers import ClockCycles, FallingEdge, RisingEdge
 from cocotb.utils import get_sim_time
 from env.smc_irq_item import IRQ_SAMPLE_FIELDS, SmcIrqItem, SmcIrqOp
 from env.smc_reset_item import SmcResetItem, SmcResetOp
@@ -66,14 +67,19 @@ _IRQ_PROBES = {
 
 
 class smc_irq_during_powergood_glitch_test_seq(smc_base_test_seq):
-    # Stimulus quantity: the minimum time powergood_i is held low, in clk_ref_i
-    # cycles, drawn from the seed between the floor the mid-glitch SAMPLEs need
-    # and a bench bucket, and enforced in the body -- whatever the SAMPLEs do
-    # not cover is topped up before powergood_i is released. The measured hold
-    # is reported in the evidence line, so the width of the observed negative
-    # window is stated rather than incidental.
-    GLITCH_REF_CYCLES_MIN = 8
+    # Stimulus quantity: the number of consecutive clk_ref_i samples at which
+    # powergood_i reads 0. Each run drives three glitches, one per length class
+    # around the 32-cycle cold de-glitch value of clk_rst.adoc: below it, equal
+    # to it and above it. The seed draws the order and the two lengths that are
+    # not 32. The mid-glitch SAMPLEs take about 17 cycles; the floor adds margin,
+    # and the ceiling is a bench bucket. The body compares the counted length with
+    # the drawn one.
+    GLITCH_REF_CYCLES_MIN = 24
+    GLITCH_REF_CYCLES_DEGLITCH = 32
     GLITCH_REF_CYCLES_MAX = 256
+    # clk_ref_i edges between the proven recovery and the end of the window, so
+    # that a sampler clocked by clk_ref_i registers the recovered levels.
+    RECOVERED_HOLD_REF_CYCLES = 2
     # powergood_stable_o is the stretcher output, so the glitch must become
     # visible within a few clk_ref_i edges. Generous ceiling, never the checked
     # quantity -- expiry is a failure.
@@ -91,23 +97,19 @@ class smc_irq_during_powergood_glitch_test_seq(smc_base_test_seq):
     def __init__(self, name: str = "smc_irq_during_powergood_glitch_test_seq") -> None:
         super().__init__(name)
         self.seed = int(os.environ.get("RANDOM_SEED", "1"), 0)
-        self.glitch_ref_cycles = random.Random(self.seed).randint(
-            self.GLITCH_REF_CYCLES_MIN, self.GLITCH_REF_CYCLES_MAX
-        )
+        rng = random.Random(self.seed)
+        self.glitch_lengths = [
+            rng.randint(self.GLITCH_REF_CYCLES_MIN, self.GLITCH_REF_CYCLES_DEGLITCH - 1),
+            self.GLITCH_REF_CYCLES_DEGLITCH,
+            rng.randint(self.GLITCH_REF_CYCLES_DEGLITCH + 1, self.GLITCH_REF_CYCLES_MAX),
+        ]
+        rng.shuffle(self.glitch_lengths)
         self.dispatch_reset = None
         self.dispatch_irq = None
-        self.baseline_irq = None
-        self.recovered_irq = None
-        self.glitch_irq_samples: list[SmcIrqItem] = []
-        self.recovery_irq_samples: list[SmcIrqItem] = []
-        self.glitch_effect = None
-        self.recovery_wait = None
-        # clk_ref_i cycles powergood_i was actually held low (measured by the
-        # continuous watcher's own edge count, so it is the same time base the
-        # no-spurious-IRQ window is reported in).
-        self.glitch_hold_ref_cycles = 0
-        # Continuous-observer state.
+        # Continuous-observer state, cleared at the start of each window.
         self._watch_cycles = 0
+        # clk_ref_i samples of the window at which powergood_i read 0.
+        self._watch_low_cycles = 0
         self._watch_violations: list[str] = []
         self._watch_unresolvable: list[str] = []
 
@@ -138,6 +140,9 @@ class smc_irq_during_powergood_glitch_test_seq(smc_base_test_seq):
         while True:
             await RisingEdge(dut.clk_ref_i)
             self._watch_cycles += 1
+            pg = dut.powergood_i.value
+            if pg.is_resolvable and int(pg) == 0:
+                self._watch_low_cycles += 1
             now = get_sim_time("ns")
             for field, probe in _IRQ_PROBES.items():
                 raw = getattr(dut, probe).value
@@ -166,32 +171,29 @@ class smc_irq_during_powergood_glitch_test_seq(smc_base_test_seq):
             f"cycles: {self._watch_violations[:8]}"
         )
 
-    # ------------------------------------------------------------------ body --
-    async def body(self) -> None:
-        dut = cocotb.top
-        cocotb.log.info(
-            "RAND-SEED: %d; RAND-DRAW: glitch length %d clk_ref_i cycles (floor %d, bucket %d)",
-            self.seed,
-            self.glitch_ref_cycles,
-            self.GLITCH_REF_CYCLES_MIN,
-            self.GLITCH_REF_CYCLES_MAX,
-        )
-
+    # ---------------------------------------------------------------- window --
+    async def _glitch_window(self, dut, idx: int, length: int) -> None:
+        """One glitch of ``length`` clk_ref_i samples, its recovery and its ruling."""
         # S1: pre-glitch idle baseline (scoreboard: resolvable + all aggregates 0).
-        self.baseline_irq = await self._irq_sample("irq_baseline")
+        baseline = await self._irq_sample(f"irq_baseline_{idx}")
 
+        self._watch_cycles = 0
+        self._watch_low_cycles = 0
+        self._watch_violations = []
+        self._watch_unresolvable = []
         # smc_powergood_glitch_cg samples the glitch and the recovery; the two idle
-        # bookend samples stay outside the window.
+        # bookend samples stay outside the window. The gate moves on the falling
+        # clk_ref_i edge, away from the edge its trackers are clocked by.
+        await FallingEdge(dut.clk_ref_i)
         dut.tb_fcov_gate.value = 1
         cocotb.log.info("CTRL-FCOV-GATE: rise %d ps", get_sim_time("ps"))
         try:
             # S2: arm the continuous observer, then glitch powergood.
             watcher = cocotb.start_soon(self._watch_irq(dut))
-            await self._reset_item("pg_lo", SmcResetOp.POWERGOOD_LO)
-            hold_start_cycle = self._watch_cycles
+            await self._reset_item(f"pg_lo_{idx}", SmcResetOp.POWERGOOD_LO)
             # Bounded proof that the glitch reached the DUT.
-            self.glitch_effect = await self._reset_item(
-                "pg_glitch_effect",
+            effect = await self._reset_item(
+                f"pg_glitch_effect_{idx}",
                 SmcResetOp.WAIT_STATE,
                 expect_powergood_stable=0,
                 expect_left_stable=True,
@@ -200,13 +202,13 @@ class smc_irq_during_powergood_glitch_test_seq(smc_base_test_seq):
 
             # S3: IRQ SAMPLEs from inside the glitch hold.
             for i in range(self.GLITCH_IRQ_SAMPLES):
-                self.glitch_irq_samples.append(await self._irq_sample(f"irq_mid_glitch_{i}"))
+                await self._irq_sample(f"irq_mid_glitch_{idx}_{i}")
                 await ClockCycles(dut.clk_ref_i, self.IRQ_SAMPLE_GAP_REF_CYCLES)
 
             # Exact gated state while power-good is not stable (SPEC: POR holds the
             # SMC functional resets asserted until power-good is stable).
             await self._reset_item(
-                "pg_mid_glitch",
+                f"pg_mid_glitch_{idx}",
                 SmcResetOp.RAW_SAMPLE,
                 expect_powergood_stable=0,
                 expect_rst_cold_stable_ref_clk_n=0,
@@ -215,29 +217,22 @@ class smc_irq_during_powergood_glitch_test_seq(smc_base_test_seq):
                 expect_left_stable=True,
             )
 
-            # S4: hold the glitch for at least the drawn glitch length before
-            # releasing it, so the observed low window is a stated stimulus
-            # quantity and not whatever the mid-glitch SAMPLEs happened to take.
-            held = self._watch_cycles - hold_start_cycle
-            if held < self.glitch_ref_cycles:
-                await ClockCycles(dut.clk_ref_i, self.glitch_ref_cycles - held)
-            self.glitch_hold_ref_cycles = self._watch_cycles - hold_start_cycle
-            assert self.glitch_hold_ref_cycles >= self.glitch_ref_cycles, (
-                f"powergood_i was held low for only "
-                f"{self.glitch_hold_ref_cycles} clk_ref_i cycles, below the drawn "
-                f"{self.glitch_ref_cycles}-cycle glitch length"
-            )
+            # S4: hold the glitch up to the drawn length. The release is on a
+            # falling edge, where the observer's count of low samples is settled.
+            await FallingEdge(dut.clk_ref_i)
+            while self._watch_low_cycles < length:
+                await FallingEdge(dut.clk_ref_i)
 
             # Release powergood and keep sampling IRQ while recovery is in flight.
-            await self._reset_item("pg_hi", SmcResetOp.POWERGOOD_HI)
+            await self._reset_item(f"pg_hi_{idx}", SmcResetOp.POWERGOOD_HI)
             for i in range(self.RECOVERY_IRQ_SAMPLES):
-                self.recovery_irq_samples.append(await self._irq_sample(f"irq_recovering_{i}"))
+                await self._irq_sample(f"irq_recovering_{idx}_{i}")
                 await ClockCycles(dut.clk_ref_i, self.IRQ_SAMPLE_GAP_REF_CYCLES)
 
             # S5: positive control for the recovered idle-IRQ leg -- prove the DUT
             # really came back (all five reset observables released), bounded.
-            self.recovery_wait = await self._reset_item(
-                "pg_recovered",
+            recovery = await self._reset_item(
+                f"pg_recovered_{idx}",
                 SmcResetOp.WAIT_STATE,
                 expect_powergood_stable=1,
                 expect_rst_cold_stable_ref_clk_n=1,
@@ -246,45 +241,67 @@ class smc_irq_during_powergood_glitch_test_seq(smc_base_test_seq):
                 expect_rst_wdt_smc_clk_n=1,
                 timeout_ref_cycles=self.RECOVER_BOUND_REF_CYCLES,
             )
+            await ClockCycles(dut.clk_ref_i, self.RECOVERED_HOLD_REF_CYCLES)
+            await FallingEdge(dut.clk_ref_i)
 
             # S6: close the observation window and rule on it.
             watcher.kill()
-            self._check_watch("powergood glitch + recovery")
+            self._check_watch(f"powergood glitch {idx + 1} + recovery")
+            assert self._watch_low_cycles == length, (
+                f"glitch {idx + 1}: powergood_i read 0 at {self._watch_low_cycles} "
+                f"clk_ref_i samples, not at the drawn {length}"
+            )
         finally:
             dut.tb_fcov_gate.value = 0
             cocotb.log.info("CTRL-FCOV-GATE: fall %d ps", get_sim_time("ps"))
 
         # S7: post-recovery idle IRQ, now that recovery is proven.
-        self.recovered_irq = await self._irq_sample("irq_recovered")
+        recovered_item = await self._irq_sample(f"irq_recovered_{idx}")
 
         # Both bookends are consumed: resolvable, and the recovered aggregates
         # equal the pre-glitch baseline. A sample that is stored and never read
         # is not evidence ([NO-DUMMY-DEAD-CODE]).
-        for item in (self.baseline_irq, self.recovered_irq):
+        for item in (baseline, recovered_item):
             assert item.resolvable, f"{item.get_name()} IRQ sample unresolvable (X/Z): {item}"
-        base = tuple(getattr(self.baseline_irq, f) for f in IRQ_SAMPLE_FIELDS)
-        recovered = tuple(getattr(self.recovered_irq, f) for f in IRQ_SAMPLE_FIELDS)
+        base = tuple(getattr(baseline, f) for f in IRQ_SAMPLE_FIELDS)
+        recovered = tuple(getattr(recovered_item, f) for f in IRQ_SAMPLE_FIELDS)
         assert recovered == base, (
             "IRQ aggregates did not return to their pre-glitch values: baseline "
             f"{dict(zip(IRQ_SAMPLE_FIELDS, base))} vs recovered "
             f"{dict(zip(IRQ_SAMPLE_FIELDS, recovered))}"
         )
         cocotb.log.info(
-            "CHK-IRQ-PG-GLITCH-NO-SPURIOUS: glitch observed "
+            "CHK-IRQ-PG-GLITCH-NO-SPURIOUS: glitch %d of %d observed "
             "(powergood_stable=0, primary resets asserted) after %d ref cycles, "
-            "powergood_i held low for %d clk_ref_i cycles (>= the drawn %d), "
+            "powergood_i read 0 at %d clk_ref_i samples (drawn %d), "
             "recovery proven after %d ref cycles, %d dispatched SAMPLEs "
             "(1 baseline + %d mid-glitch + %d recovering + 1 recovered) and %d "
             "continuously observed clk_ref_i cycles with every IRQ aggregate "
             "resolvable and 0; drawn=seed %d glitch_length %d",
-            self.glitch_effect.wait_ref_cycles,
-            self.glitch_hold_ref_cycles,
-            self.glitch_ref_cycles,
-            self.recovery_wait.wait_ref_cycles,
-            2 + len(self.glitch_irq_samples) + len(self.recovery_irq_samples),
-            len(self.glitch_irq_samples),
-            len(self.recovery_irq_samples),
+            idx + 1,
+            len(self.glitch_lengths),
+            effect.wait_ref_cycles,
+            self._watch_low_cycles,
+            length,
+            recovery.wait_ref_cycles,
+            2 + self.GLITCH_IRQ_SAMPLES + self.RECOVERY_IRQ_SAMPLES,
+            self.GLITCH_IRQ_SAMPLES,
+            self.RECOVERY_IRQ_SAMPLES,
             self._watch_cycles,
             self.seed,
-            self.glitch_ref_cycles,
+            length,
         )
+
+    # ------------------------------------------------------------------ body --
+    async def body(self) -> None:
+        cocotb.log.info(
+            "RAND-SEED: %d; RAND-DRAW: glitch lengths %s clk_ref_i samples "
+            "(floor %d, de-glitch value %d, bucket %d)",
+            self.seed,
+            self.glitch_lengths,
+            self.GLITCH_REF_CYCLES_MIN,
+            self.GLITCH_REF_CYCLES_DEGLITCH,
+            self.GLITCH_REF_CYCLES_MAX,
+        )
+        for idx, length in enumerate(self.glitch_lengths):
+            await self._glitch_window(cocotb.top, idx, length)

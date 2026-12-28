@@ -107,7 +107,8 @@ FW_TEST_BITMANIP := \
 $(foreach t,$(FW_TEST_BITMANIP), \
   $(eval FW_TEST_IMAGE_CFLAGS_$(t) += -march=$$(FW_ARCH_BITMANIP)))
 # cpu_isa_pmp_csr_test is built for RV32I: the only M, C or Zb* encodings it
-# retires are the explicit instruction words of its table rows and of bset.
+# retires are the explicit instruction words of its table rows, of bset, of
+# instret_block() and of perf_block().
 FW_TEST_IMAGE_CFLAGS_cpu_isa_pmp_csr_test += -march=rv32i_zicsr_zifencei
 # cpu_zbe_exec_test is built for RV32I: the only Zbe encodings it retires are
 # the explicit instruction words of its table rows.

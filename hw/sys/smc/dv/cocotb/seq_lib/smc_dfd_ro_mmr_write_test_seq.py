@@ -10,8 +10,8 @@ this sequence programs or compares against.
 The two MMR write sweeps drive the registers that have a software-writable
 field. This sequence writes the registers that have none -- the signal
 snapshots, the timestamps, the counters' hardware-driven halves, the sink's
-data port and write pointer -- so the write decode of their addresses and the
-``sw = r`` half of their contract are exercised.
+data port and write pointer -- so the ``sw = r`` half of their contract is
+exercised.
 
 What it holds the DUT to is the contract itself: a register the RDL makes
 read-only must not take the value, and a bit no field of a register occupies
@@ -20,8 +20,8 @@ must read 0.
 Some of these registers are hardware-driven and free-running, so the sequence
 measures which hold still: every register is read twice before the write, and
 only the ones that returned the same value both times are held to returning
-it again afterwards. The rest are still written -- the decode is exercised
-either way -- and are held to the undeclared-bits rule only.
+it again afterwards. The rest are still written and are held to the
+undeclared-bits rule only.
 
 The CLA is left disarmed throughout, and the sequence checks that before it
 starts, so the hardware-driven registers are as quiescent as this bench can
@@ -30,11 +30,15 @@ make them.
 The register list is derived from the generated map on every run, so a map
 that moves a register in or out of read-only changes the sweep with it; the
 count is logged with the checker. Every register on the list has to ignore the
-write: any that takes it fails the leaf.
+write: any that takes it fails the leaf. These registers belong to a vendored
+block, and no document gives the response to such a write, so the response codes
+are logged and not compared. The leaf therefore does not show that a write
+reached the register: one the block refused leaves the same value and passes.
 """
 
 from __future__ import annotations
 
+from collections import Counter
 from functools import lru_cache
 
 import cocotb
@@ -86,6 +90,7 @@ class smc_dfd_ro_mmr_write_test_seq(SmcCsrSeq):
         self.free_running = 0
         self.undeclared_checks = 0
         self.value_checks = 0
+        self.write_resps: Counter[int] = Counter()
 
     @staticmethod
     def _word_mask(reg: RdlReg) -> int:
@@ -107,9 +112,10 @@ class smc_dfd_ro_mmr_write_test_seq(SmcCsrSeq):
     async def _cycle(self, reg: RdlReg) -> None:
         first = await self._read(reg, "settle")
         second = await self._read(reg, "before")
-        await self.csr_write(
+        resp = await self.csr_write_observed(
             f"{reg.path}:write", reg.addr, self._word_mask(reg), length=reg.width_bytes
         )
+        self.write_resps[resp] += 1
         self.registers_written += 1
         after = await self._read(reg, "after")
         if first == second:
@@ -151,19 +157,21 @@ class smc_dfd_ro_mmr_write_test_seq(SmcCsrSeq):
             f"were moving on their own, so the unchanged leg rests on too few registers"
         )
         cocotb.log.info(
+            "OBS-DFD-RO-MMR-WRITE-RESPONSE: not compared: %s",
+            ", ".join(f"resp {r} on {n} writes" for r, n in sorted(self.write_resps.items())),
+        )
+        cocotb.log.info(
             "CHK-DFD-RO-MMR-HELD: %d of the %d registers the RDL gives no software-writable "
             "field read the same value twice running with the CLA disarmed and returned it "
-            "again after a software write of all ones, so the write reached the decode and "
-            "the read-only contract held; the other %d were moving on their own and carry "
-            "no unchanged claim",
+            "again after a software write of all ones, taken or refused; the other %d were "
+            "moving on their own and carry no unchanged claim",
             self.held,
             len(regs),
             self.free_running,
         )
         cocotb.log.info(
             "CHK-DFD-RO-MMR-UNDECLARED: %d reads over the %d written registers each drove 0 "
-            "in every bit no field of the register occupies, before and after the write, so "
-            "no write reached storage the register map does not declare",
+            "in every bit no field of the register occupies, before and after the write",
             self.undeclared_checks,
             len(regs),
         )

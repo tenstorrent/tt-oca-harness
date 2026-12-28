@@ -6,8 +6,12 @@ Spec sources: alias_remap.rdl REGION_START/END/ATTRS; fabric.adoc Alias Remappin
 lowest-numbered region applies when several contain an address; the offset is added to bits
 [55:12] modulo 2^44, a carry out of bit 55 discarded).
 
-The seed draws four configurations of one to three valid regions plus one region programmed
-with `valid` clear, and the probe addresses and AxCACHE values; then two regions over one page
+Every seed walks the eight regions, each with `cacheable` 0 and with a drawn non-zero
+`cacheable`, and at each of the sixteen the five positions against the region bounds: first byte,
+interior and last byte (hits), the byte below the start page and the first byte of the end page
+(misses). The seed spreads the sixteen over eight configurations of one to three valid regions
+plus one region programmed with `valid` clear, and draws the pages, the offsets, the interior
+offsets and the driven AxCACHE values; then two regions over one page
 with distinct offsets, and one region whose offset sum carries out of bit 55. JTAG writes and
 reads reach the SYS_OUT responder; every AW and AR handshake is recorded with its address and
 AxCACHE.
@@ -33,9 +37,19 @@ _SENTINEL = 0x5A5A_5A5A_5A5A_5A5A
 _SENTINEL_BYTE = 0x5A
 FUSE_BOUND = 200_000
 COUNT_POLL_BOUND = 200
-CONFIGS = 4
+CONFIGS = 8
 REGIONS_MIN = 1
 REGIONS_MAX = 3
+REGIONS = 8
+# The walk: every region with `cacheable` 0 and non-zero, probed at every position.
+REGION_CACHES = tuple((region, nonzero) for region in range(REGIONS) for nonzero in (0, 1))
+HIT_POSITIONS = ("FIRST", "INTERIOR", "LAST")
+MISS_POSITIONS = ("BELOW_START", "END_PAGE")
+WALK_CELLS = frozenset(
+    (region, nonzero, position)
+    for region, nonzero in REGION_CACHES
+    for position in HIT_POSITIONS + MISS_POSITIONS
+)
 PAGES_MAX = 8
 SLOT_PAGES = 128
 SRC_BASE_PAGE = 0x0_2000
@@ -51,7 +65,9 @@ _RESET_WORDS = [
 # Source page of the wrapping region: above every destination page and below the apertures.
 WRAP_SRC_PAGE_MIN = DST_PAGE_END + 1
 WRAP_SRC_PAGE_END = _APERTURES[0][0] // _PAGE - 1
-COMPARED_ACCESSES = 54
+# A write and a read per walked cell, per valid-clear probe of a configuration, and for the
+# reset, overlap and wrap probes.
+COMPARED_ACCESSES = 2 * (len(WALK_CELLS) + CONFIGS + 3)
 _STEPS_HEAD = ("S1", "S2")
 _STEPS_CFG = ("S3", "S4", "S5")
 _STEPS_TAIL = ("S6", "S7")
@@ -115,7 +131,17 @@ class _Region:
 
 
 class _Probe:
-    def __init__(self, label: str, addr: int, land: int, size: int, drv: int, want: int) -> None:
+    def __init__(
+        self,
+        label: str,
+        addr: int,
+        land: int,
+        size: int,
+        drv: int,
+        want: int,
+        cell: tuple[int, int, str] | None = None,
+    ) -> None:
+        self.cell = cell
         self.label = label
         self.addr = addr
         self.land = land
@@ -158,6 +184,7 @@ class smc_alias_remap_attr_rand_test_seq(SmcCsrSeq):
         self._programmed: set[int] = set()
         self._fuse_last: dict[str, int] = {}
         self._hit_probes: list[_Probe] = []
+        self.walked: list[tuple[int, int, str]] = []
 
     # -- plumbing ---------------------------------------------------------
 
@@ -309,30 +336,46 @@ class smc_alias_remap_attr_rand_test_seq(SmcCsrSeq):
 
     # -- draw -------------------------------------------------------------
 
-    def _draw_region(self, index: int, slot: int, cache: int | None = None) -> _Region:
+    def _draw_region(self, index: int, slot: int, cache: int) -> _Region:
         rng = self.rng
         pages = rng.randint(1, PAGES_MAX)
         start = SRC_BASE_PAGE + slot * SLOT_PAGES + rng.randint(1, SLOT_PAGES - pages - 1)
         dst = rng.randint(DST_PAGE_MIN, DST_PAGE_END - pages)
-        region = _Region(index, start, pages, dst - start, rng.randrange(16))
-        if cache is not None:
-            region.cache = cache
-        return region
+        return _Region(index, start, pages, dst - start, cache)
+
+    def _spread(self) -> list[list[tuple[int, int]]]:
+        """The sixteen (region, non-zero `cacheable`) pairs over CONFIGS configurations of 1 to 3
+        pairs at distinct regions, in a drawn order."""
+        rng = self.rng
+        groups: list[list[tuple[int, int]]] = [[] for _ in range(CONFIGS)]
+        for left, (region, nonzero) in zip(
+            range(len(REGION_CACHES), 0, -1), rng.sample(REGION_CACHES, len(REGION_CACHES))
+        ):
+            empty = [g for g in groups if not g]
+            open_groups = [
+                g for g in groups if len(g) < REGIONS_MAX and region not in (r for r, _ in g)
+            ]
+            # As many pairs left as empty configurations: each takes one.
+            rng.choice(empty if left == len(empty) else open_groups).append((region, nonzero))
+        assert sorted(sum(groups, [])) == sorted(REGION_CACHES)
+        assert all(REGIONS_MIN <= len(g) <= REGIONS_MAX for g in groups), f"spread {groups}"
+        assert all(len({r for r, _ in g}) == len(g) for g in groups), f"spread {groups}"
+        return groups
 
     def _draw(self) -> list[_Config]:
         rng = self.rng
-        zero_cfg = rng.randrange(CONFIGS)
         configs = []
-        for k in range(CONFIGS):
-            count = rng.randint(REGIONS_MIN, REGIONS_MAX)
-            indices = rng.sample(range(8), count + 1)
+        for k, group in enumerate(self._spread()):
             valid = [
-                self._draw_region(idx, slot, 0 if (k == zero_cfg and slot == 0) else None)
-                for slot, idx in enumerate(indices[:count])
+                self._draw_region(region, slot, rng.randint(1, 15) if nonzero else 0)
+                for slot, (region, nonzero) in enumerate(group)
             ]
-            clear = self._draw_region(indices[count], count)
+            free = [i for i in range(REGIONS) if i not in {r.index for r in valid}]
+            clear = self._draw_region(rng.choice(free), len(valid), rng.randrange(16))
             configs.append(_Config(valid, clear))
-            self._draw_probes(k, configs[-1], k == zero_cfg)
+            self._draw_probes(k, configs[-1])
+        drawn = [p.cell for c in configs for p in c.misses + c.hits if p.cell is not None]
+        assert len(drawn) == len(WALK_CELLS) and set(drawn) == WALK_CELLS, f"walk {drawn}"
         for cfg in configs:
             spans = sorted((r.start - _PAGE, r.end + _PAGE) for r in cfg.valid + [cfg.clear])
             caches = {r.cache for r in cfg.valid + [cfg.clear]}
@@ -353,38 +396,51 @@ class smc_alias_remap_attr_rand_test_seq(SmcCsrSeq):
 
     # -- steps ------------------------------------------------------------
 
-    def _draw_probes(self, k: int, cfg: _Config, zero: bool) -> None:
-        """`zero` pins the first-byte hit to the region whose `cacheable` is 0."""
+    def _draw_probes(self, k: int, cfg: _Config) -> None:
+        """The five positions of every valid region of `cfg` and the valid-clear probe."""
         rng = self.rng
+        caches = {x.cache for x in cfg.valid + [cfg.clear]}
 
         def drv_hit(region: _Region) -> int:
             return rng.choice([c for c in range(16) if c != region.cache])
 
         def drv_miss() -> int:
-            caches = {x.cache for x in cfg.valid + [cfg.clear]}
             return rng.choice([c for c in range(16) if c not in caches])
 
-        r = rng.choice(cfg.valid)
-        drv = drv_miss()
-        cfg.misses.append(_Probe(f"C{k}_END_PAGE", r.end, r.end, _WORD, drv, drv))
-        r = rng.choice(cfg.valid)
-        drv = drv_miss()
-        cfg.misses.append(_Probe(f"C{k}_BELOW_START", r.start - 1, r.start - 1, 1, drv, drv))
-        drv = drv_miss()
-        c = cfg.clear
-        cfg.misses.append(_Probe(f"C{k}_VALID_CLEAR", c.start, c.start, _WORD, drv, drv))
-        r = cfg.valid[0] if zero else rng.choice(cfg.valid)
-        cfg.hits.append(
-            _Probe(f"C{k}_FIRST", r.start, r.translate(r.start), _WORD, drv_hit(r), r.cache)
-        )
-        r = rng.choice(cfg.valid)
-        addr = r.start + _WORD * rng.randrange(1, r.pages * _PAGE // _WORD - 1)
-        cfg.hits.append(
-            _Probe(f"C{k}_INTERIOR", addr, r.translate(addr), _WORD, drv_hit(r), r.cache)
-        )
-        r = rng.choice(cfg.valid)
-        addr = r.end - 1
-        cfg.hits.append(_Probe(f"C{k}_LAST", addr, r.translate(addr), 1, drv_hit(r), r.cache))
+        def miss(label: str, addr: int, size: int, cell=None) -> None:
+            drv = drv_miss()
+            cfg.misses.append(_Probe(f"C{k}_{label}", addr, addr, size, drv, drv, cell))
+
+        for r in cfg.valid:
+            nonzero = int(r.cache != 0)
+            for position, addr, size in (
+                ("END_PAGE", r.end, _WORD),
+                ("BELOW_START", r.start - 1, 1),
+            ):
+                miss(f"R{r.index}_{position}", addr, size, (r.index, nonzero, position))
+            for position, addr, size in (
+                ("FIRST", r.start, _WORD),
+                (
+                    "INTERIOR",
+                    r.start + _WORD * rng.randrange(1, r.pages * _PAGE // _WORD - 1),
+                    _WORD,
+                ),
+                ("LAST", r.end - 1, 1),
+            ):
+                cfg.hits.append(
+                    _Probe(
+                        f"C{k}_R{r.index}_{position}",
+                        addr,
+                        r.translate(addr),
+                        size,
+                        drv_hit(r),
+                        r.cache,
+                        (r.index, nonzero, position),
+                    )
+                )
+        miss("VALID_CLEAR", cfg.clear.start, _WORD)
+        rng.shuffle(cfg.misses)
+        rng.shuffle(cfg.hits)
 
     async def _probe_config(self, cfg: _Config) -> tuple[list[str], list[str]]:
         misses = [await self._pair(p) for p in cfg.misses]
@@ -393,6 +449,7 @@ class smc_alias_remap_attr_rand_test_seq(SmcCsrSeq):
         hits = [await self._pair(p) for p in cfg.hits]
         self.hits += len(cfg.hits)
         self._hit_probes += cfg.hits
+        self.walked += [p.cell for p in cfg.misses + cfg.hits if p.cell is not None]
         self._mark_step("S5")
         return misses, hits
 
@@ -618,10 +675,16 @@ class smc_alias_remap_attr_rand_test_seq(SmcCsrSeq):
         assert self.compared == COMPARED_ACCESSES, f"{self.compared} compared JTAG accesses"
         assert self.hits >= 1 and self.misses >= 1, f"hits {self.hits} misses {self.misses}"
         zero = [p for p in self._hit_probes if p.want == 0]
-        assert zero, f"no compared hit expected AxCACHE 0: {[str(p) for p in self._hit_probes]}"
+        assert len(zero) == REGIONS * len(HIT_POSITIONS), (
+            f"{len(zero)} compared hits expected AxCACHE 0: {[str(p) for p in self._hit_probes]}"
+        )
+        assert len(self.walked) == len(WALK_CELLS) and set(self.walked) == WALK_CELLS, (
+            f"walk: not probed {sorted(WALK_CELLS - set(self.walked))}, {len(self.walked)} probed"
+        )
         cocotb.log.info(
             "CHK-NONVAC: ordered fence %s; checker lines %s; stamps %s; compared JTAG accesses "
-            "%d (want %d, hit pairs %d, %d of them expecting AxCACHE 0, miss pairs %d)",
+            "%d (want %d, hit pairs %d, %d of them expecting AxCACHE 0, miss pairs %d); walked "
+            "cells %d (%d regions x cacheable 0 and non-zero x %d positions)",
             " < ".join(steps),
             ",".join(printed),
             ",".join(f"{s}={t}" for s, t in self._stamps),
@@ -630,5 +693,8 @@ class smc_alias_remap_attr_rand_test_seq(SmcCsrSeq):
             self.hits,
             len(zero),
             self.misses,
+            len(self.walked),
+            REGIONS,
+            len(HIT_POSITIONS + MISS_POSITIONS),
         )
         self.chk_seen["CHK-NONVAC"] = "ordered"

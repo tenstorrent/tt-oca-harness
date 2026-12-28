@@ -59,7 +59,7 @@ Checkers:
                  the aperture reads) equals the lane of the error the read
                  meets: none 0b0000, ICCM single 0b1000, ICCM double 0b0100,
                  DCCM single 0b0010, DCCM double 0b0001
-                 (``hw/sys/sep/doc/interrupts.adoc:426-428``: the ICCM and DCCM
+                 (``hw/sys/sep/doc/interrupts.adoc:427-429``: the ICCM and DCCM
                  single- and double-bit error signals are mirrored there, most
                  significant first; the DMA-path errors of ``:414-416`` are in
                  the same section). An X or Z sample of the nibble fails. The
@@ -1435,7 +1435,13 @@ class sep_tcm_dma_aperture_ecc_test(sep_base_test):
                 f"dst={ASID_NAME[da]}:0x{dh:x}_{dl:08x} bytes={nbytes} "
                 f"range=0x{SOC_BASE:08x}-0x{SOC_LIMIT:08x}"
             )
-            self.logger.info("OBS-TCM-SOC: %s %s error_code=0x%x", desc, st.fmt(), ecode)
+            self.logger.info(
+                "INFO-TCM-SOC: %s %s error_code=0x%x chk=%s",
+                desc,
+                st.fmt(),
+                ecode,
+                "CHK-TCM-SOC-SYS-HI" if kind in ("src_hi", "dst_hi") else _soc_chk(kind),
+            )
             if kind != "size_err" and ecode & EC_SIZE:
                 size_other.append(name)
             if kind == "size_err":

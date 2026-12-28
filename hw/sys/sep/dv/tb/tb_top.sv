@@ -3241,17 +3241,16 @@ module sep_uvm_top
     assign efuse_program_busy_o = `EFUSE_PG.program_busy_o;
     assign efuse_program_read_back_data_o = `EFUSE_PG.program_read_back_data_o;
     // ------------------------------------------------------------------
-    // Only legal encodings of these two FSMs are 2'b01 and 2'b10, and the
-    // sense and frontdoor paths can never present another, so the fail-closed
-    // recovery the RTL specifies for 2'b00 and 2'b11 has no frontdoor
-    // stimulus. Scope: the two state registers named below, for one cycle at
+    // The sense and frontdoor paths present only the idle and waiting encodings
+    // of these two FSMs, so the recovery from the two other codes has no
+    // frontdoor stimulus. Scope: the two state registers named below, for one cycle at
     // a time. Seeing the injected encoding on *_state_o confirms the force
     // landed; it is not fail-closed evidence. The owner grades the error
-    // output and status field after each release; the recovered encoding,
-    // the in-flight command withdraw and the done/busy/data values are
-    // logged, not graded. The legal encodings 2'b01 idle and 2'b10 wait are
-    // the design's state encoding in efuse_read_interface.sv and
-    // efuse_program_interface.sv; the inject uses their complement. Owner:
+    // output, the status and done fields, the read-back data register and the
+    // bank request after each release; the recovered encoding, the in-flight
+    // command withdraw and the busy output on the release edge are logged,
+    // not graded. The test injects the two codes that *_state_o does not show
+    // during its frontdoor controls; no encoding is fixed here. Owner:
     // sep_efuse_illegal_state_fail_closed_test.
     //
     // The registers are enum-typed and the injected encodings are not members
@@ -5174,6 +5173,22 @@ module sep_uvm_top
     assign km_engine_key_valid_o[2] = `KM_CRY.u_aes_wrapper_s3c_scan.aes_keymgr_key.valid;
     assign km_engine_key_valid_o[3] =
         `KM_CRY.u_sep_crypto_otbn_wrapper_s3c_scan.otbn_keymgr_key.valid;
+    // KM-SHARE: |word of each stored key-share word (layout in
+    // sep_tb_signal_list.svh). The bus reads a share word as 0 whatever it holds.
+    for (genvar s = 0; s < 2; s++) begin : g_km_share
+        for (genvar i = 0; i < 8; i++) begin : g_word
+            assign km_share_nonzero_o[8*s + i] =
+                |`KM_CRY.u_hmac_wrapper_s3c_scan.hmac_keymgr_key.key[s][32*i +: 32];
+            assign km_share_nonzero_o[16 + 8*s + i] =
+                |`KM_CRY.u_kmac_wrapper_s3c_scan.kmac_keymgr_key.key[s][32*i +: 32];
+            assign km_share_nonzero_o[32 + 8*s + i] =
+                |`KM_CRY.u_aes_wrapper_s3c_scan.aes_keymgr_key.key[s][32*i +: 32];
+        end
+        for (genvar i = 0; i < 12; i++) begin : g_otbn_word
+            assign km_share_nonzero_o[48 + 12*s + i] =
+                |`KM_CRY.u_sep_crypto_otbn_wrapper_s3c_scan.otbn_keymgr_key.key[s][32*i +: 32];
+        end
+    end
 `ifdef SEP_ABR_EN
 `define KM_ABR_KEY `KM_CRY.u_sep_crypto_abr_wrapper_s3c_scan.abr_key_hwif_out
     assign km_engine_key_valid_o[4] = `KM_ABR_KEY.MLDSA_SEED.KEY_CTRL.key_valid.value;
@@ -5186,9 +5201,20 @@ module sep_uvm_top
     for (genvar i = 0; i < 8; i++) begin : g_km_abr_sk_key
         assign km_abr_sk_key_o[32*i +: 32] = `KM_ABR_KEY.MLKEM_SHARED_KEY.KEY[i].data.value;
     end
+    for (genvar i = 0; i < 8; i++) begin : g_km_abr_share
+        assign km_share_nonzero_o[72 + i] = |`KM_ABR_KEY.MLDSA_SEED.KEY_SHARE0[i].data.value;
+        assign km_share_nonzero_o[80 + i] = |`KM_ABR_KEY.MLDSA_SEED.KEY_SHARE1[i].data.value;
+        assign km_share_nonzero_o[88 + i] = |`KM_ABR_KEY.MLKEM_SEED_D.KEY_SHARE0[i].data.value;
+        assign km_share_nonzero_o[96 + i] = |`KM_ABR_KEY.MLKEM_SEED_D.KEY_SHARE1[i].data.value;
+        assign km_share_nonzero_o[104 + i] = |`KM_ABR_KEY.MLKEM_SEED_Z.KEY_SHARE0[i].data.value;
+        assign km_share_nonzero_o[112 + i] = |`KM_ABR_KEY.MLKEM_SEED_Z.KEY_SHARE1[i].data.value;
+        assign km_share_nonzero_o[120 + i] = |`KM_ABR_KEY.MLKEM_MSG.KEY_SHARE0[i].data.value;
+        assign km_share_nonzero_o[128 + i] = |`KM_ABR_KEY.MLKEM_MSG.KEY_SHARE1[i].data.value;
+    end
 `undef KM_ABR_KEY
 `else
     assign km_engine_key_valid_o[7:4] = '0;
+    assign km_share_nonzero_o[135:72] = '0;
     assign km_abr_sk_valid_o = 1'b0;
     assign km_abr_sk_irq_status_o = 1'b0;
     assign km_abr_sk_irq_enable_o = 1'b0;

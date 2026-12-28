@@ -1616,7 +1616,9 @@ class smc_sw_uncore_reset_drain_isolate_test_seq(SmcResetSeqBase, output_fabric_
                 await self._join(r, TP, obs=True)
         self.drained_b = [self._result(r) for r in reads]
         await self._drain_stall_reads()
-        await self._status_point("s5_reconnected", since, dict(want_s5, applied=0), port="SEP")
+        await self._status_point(
+            "s5_reconnected", since, dict(want_s5, applied=0, flag=0), port="SEP"
+        )
         self._grade(
             T,
             bg,
@@ -1680,7 +1682,10 @@ class smc_sw_uncore_reset_drain_isolate_test_seq(SmcResetSeqBase, output_fabric_
             self._state,
         )
         iso_first = self._first("l2iso", 1, iss)
-        want_s6 = {"value": 0, "mode": 0}
+        # cpu.adoc, Timeout Recovery: reset_timeout "remains high until the uncore reset
+        # request is removed" and a timeout_value of 0 disables the timer, so the timeout the
+        # give-up episode reported must not show in this later request.
+        want_s6 = {"value": 0, "mode": 0, "flag": 0}
         await self._status_point("s6_applied", iss, dict(want_s6, applied=1))
         rd = SmcSysAxiOp.READ
         wb = []
@@ -1988,7 +1993,8 @@ class smc_sw_uncore_reset_drain_isolate_test_seq(SmcResetSeqBase, output_fabric_
             T,
             bad,
             f"{len(self.graded_status)} inbound-manager reads of RESET_TIMEOUT with no stalled "
-            f"front-port request of the reading manager, all OKAY; reset_applied=1 while applied "
+            f"front-port request of the reading manager, all OKAY; reset_applied=1 while applied; "
+            f"reset_timeout=1 at s5_expired and s5_applied, 0 at the other points "
             f"({' '.join(labels)}; CORE_RESET_PULSE_COUNT with each) | "
             f"OBS-STATUS-READ-UNDER-STALL: {len(self.stall_reads)} reads recorded apart",
         )

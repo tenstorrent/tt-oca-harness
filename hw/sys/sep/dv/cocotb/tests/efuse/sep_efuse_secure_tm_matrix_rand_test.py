@@ -33,7 +33,7 @@ and JTAG Access Control, Shadow Register Updates and Test-Mode Protection;
                     ``security_disable_o`` = 1 and an all-ones ``FEAT_CTRL``.
   CHK-STM-BLOCK-RESP  each strap-1 frontdoor target write completes with SLVERR:
                     secure test mode adds a shadow write lock on the four targets
-                    (``hw/ip/efuse/doc/architecture.adoc:438-439``;
+                    (``hw/ip/efuse/doc/architecture.adoc:462-463``;
                     ``otp_fuse_controller.adoc:222-224``), and a shadow write that a
                     lock blocks completes with SLVERR
                     (``otp_fuse_controller.adoc:117-120``).
@@ -52,7 +52,10 @@ and JTAG Access Control, Shadow Register Updates and Test-Mode Protection;
                     demotion leg resenses, lands: bits [7:0] of the word and of the
                     probe read ``{~r, r}`` of the next state r, and bits [31:8] keep
                     their value. The response of both writes is logged
-                    (``INFO-STM-LC-WR-RESP``): no text states it.
+                    (``INFO-STM-LC-WR-RESP``): no text states the code of the
+                    blocked strap-1 write, and
+                    ``sep_lcc_lc_state_transition_matrix_test`` grades OKAY on an
+                    accepted write (``CHK-LC-WR-RESP``).
   CHK-STM-PROG      no strap-1 program changes its bank bit (direct read in the strap-0
                     epoch before any program of that epoch) and no ``PROGRAM`` command
                     reaches ``efuse_shim_command_req_o`` at strap 1.
@@ -60,7 +63,7 @@ and JTAG Access Control, Shadow Register Updates and Test-Mode Protection;
                     ``program_status`` 1 (Error) in ``EFUSE_PROGRAM_CTRL`` after
                     ``W_prog``: a program start in secure test mode completes with an
                     error without issuing a command
-                    (``hw/ip/efuse/doc/architecture.adoc:431-432``;
+                    (``hw/ip/efuse/doc/architecture.adoc:455-457``;
                     ``efuse_interface_ctrl.rdl:90-91`` ``program_done``,
                     ``:96-97`` ``program_status``). Control
                     (``CTRL-STM-PROG-FRESH``): before that go both bits read their RDL

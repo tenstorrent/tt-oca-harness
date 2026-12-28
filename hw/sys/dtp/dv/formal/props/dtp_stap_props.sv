@@ -91,12 +91,25 @@ module dtp_stap_props
     `OCAH_FV_ASSERT(ast_stap_unselected_parks_tms,
                     host_tms_i[k] == (stap_sel_i[k] ? client_tms_i : stap_tms_hold_i[k]),
                     tck_i, trst_ni)
+    // Checked during TRST and power-on reset too, so no reset disables it.
+    `OCAH_FV_ASSERT(ast_stap_3dcr_reset_parks_host,
+                    `OCAH_FV_IMPLIES(!trst_ni ||
+                                     (!ptap_stap_ctrl_i.rst_n && !stap_config_hold_i[k]),
+                                     !stap_3dcr_gate_ni[k] && stap_tms_hold_i[k] &&
+                                     !stap_sel_int_i[k] && !stap_config_hold_i[k] &&
+                                     host_tms_i[k]),
+                    tck_i, 1'b1)
     `OCAH_FV_ASSERT(ast_stap_tdo_oen_only_when_selected_shifting,
                     host_tdo_oen_i[k] == (stap_sel_i[k] && shift_en_i),
                     tck_i, trst_ni)
     `OCAH_FV_COVER(cov_stap_selected, stap_sel_i[k], tck_i, trst_ni)
     `OCAH_FV_COVER(cov_stap_disabled_while_selected,
                    stap_disable_i[k] && stap_sel_int_i[k], tck_i, trst_ni)
+    `OCAH_FV_COVER(cov_stap_3dcr_reset_under_trst,
+                   !trst_ni && !stap_3dcr_gate_ni[k], tck_i, 1'b1)
+    `OCAH_FV_COVER(cov_stap_3dcr_reset_by_tlr_while_selected,
+                   trst_ni && !stap_3dcr_gate_ni[k] && $past(stap_sel_int_i[k]),
+                   tck_i, 1'b1)
   end
 
   // ---- stap_host return path and the PTAP TDO source ----------------------------------------

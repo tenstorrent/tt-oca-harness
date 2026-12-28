@@ -290,7 +290,7 @@ Checkers:
                   source read follows the clear stage), so the engine took the
                   trigger; else ``CTRL-MISSING CHK-DMA-CLR-BUS0``. BUSY and GO
                   levels are logged.
-  OBS-DMA-CLR-UNALIGNED clear-unaligned run: the AW addresses and first
+  INFO-DMA-CLR-UNALIGNED clear-unaligned run: the AW addresses and first
                   WSTRB of the DMA master tap in the word of CLR_ADDR, the
                   word at CLR_ADDR after the run, STATUS, ERROR_CODE,
                   CONTROL.GO and the count of destination words that differ
@@ -379,7 +379,7 @@ clear-unaligned runs):
                   error.", ``secure_dma.rdl`` ERROR_CODE); a write of 1 to
                   STATUS.ERROR clears it. The AR count on the tap from the
                   mark before GO to the STATUS read is logged on
-                  OBS-DMA-CLR-BUSERR-AR: no text states whether the source
+                  INFO-DMA-CLR-BUSERR-AR: no text states whether the source
                   read follows a failed clear write. Control (else
                   CTRL-MISSING): the clear registers read back as written
                   before GO and the trigger probe is high in the window.
@@ -1485,7 +1485,7 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
     async def _clear_unaligned(
         self, ev, clr_addr: int, clr_val: int, clr_rb: int, st, ecode: int, go: int, nw: int
     ) -> None:
-        """OBS-DMA-CLR-UNALIGNED of the clear-unaligned run."""
+        """INFO-DMA-CLR-UNALIGNED of the clear-unaligned run."""
         cfg = self.cfg_
         dest = await self.mem.read(HS_DST, nw)
         want = cfg.flash_bytes()[: 4 * nw]
@@ -1500,7 +1500,7 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
             return "-" if beat is None or beat.strb is None else f"0x{beat.strb:x}"
 
         self.logger.info(
-            "OBS-DMA-CLR-UNALIGNED LOG seed=%d intr_src_addr_0=0x%08x clear_aw_addr=%s "
+            "INFO-DMA-CLR-UNALIGNED LOG seed=%d intr_src_addr_0=0x%08x clear_aw_addr=%s "
             "clear_w_strb=%s word_at=0x%08x word=0x%08x wr_val=0x%08x sentinel=0x%08x "
             "error_code=0x%x go=%d words=%d words_bad=%d first_bad=%s %s",
             cfg.seed,
@@ -1648,7 +1648,7 @@ class sep_spi_dma_handshake_rand_test(sep_base_test):
         ):
             self._fail("CHK-DMA-CLR-BUSERR", line)
         self._pass("CHK-DMA-CLR-BUSERR", line)
-        self.logger.info("OBS-DMA-CLR-BUSERR-AR seed=%d ar_total=%d", cfg.seed, len(ev.ar))
+        self.logger.info("INFO-DMA-CLR-BUSERR-AR seed=%d ar_total=%d", cfg.seed, len(ev.ar))
         await dma.wr(DMA_CONTROL, dma.last_control & ~GO_MASK)
         await self.dtap.stop()
 

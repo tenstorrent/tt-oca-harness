@@ -200,7 +200,6 @@ module idma_${identifier} #(
     always_comb begin : proc_launch_ok
       launch_ok = 1'b1;
       if (nxt_dma_req${sep}opt.compute.enable &&
-          (nxt_dma_req${sep}opt.compute.op != idma_pkg::COMPUTE_NONE) &&
           !idma_pkg::compute_op_supported(ComputeOps, nxt_dma_req${sep}opt.compute.op)) begin
         launch_ok = 1'b0;
       end
@@ -292,7 +291,8 @@ module idma_${identifier} #(
       // Optional on-the-fly compute settings are part of the transfer descriptor and
       // are captured together with the address/stride fields when next_id is read.
       nxt_dma_req${sep}opt.compute.enable                    =
-          dma_reg2hw[i].compute_cfg.compute_enable.value;
+          dma_reg2hw[i].compute_cfg.compute_enable.value &&
+          (dma_reg2hw[i].compute_cfg.compute_op.value != idma_pkg::COMPUTE_NONE);
       nxt_dma_req${sep}opt.compute.op                        =
           idma_pkg::compute_op_e'(dma_reg2hw[i].compute_cfg.compute_op.value);
       nxt_dma_req${sep}opt.compute.params.transpose.mode     =
