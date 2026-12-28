@@ -1144,23 +1144,24 @@ class SepRegBitBash:
         async def do_round() -> None:
             """Write the peer's beat with every granule bit opposite to its wrap value.
 
-            The wrap returns the register to its reset value, so the steps that
-            follow start from the same state.
+            The rounded value is the reset value, so an all-ones write goes first:
+            a dropped rounding write then reads back all ones.
             """
-            pat = _GRANULE if info.name == "START_ADDR" else 0
-            expected = inbound_addr_expected(info.name, pat)
-            wr = await self._wr(info.addr, pat, name=f"{tag}_round")
-            assert wr == 0, f"CHK-WRITE FAIL: {info.block}.{info.label} rounding write resp={wr}"
-            rd, after = await self._rd(info.addr, name=f"{tag}_round")
-            assert rd == 0, f"CHK-WRITE FAIL: {info.block}.{info.label} rounding read resp={rd}"
-            assert after == expected, (
-                f"CHK-WRITE FAIL: {info.block}.{info.label} rounding wrote "
-                f"0x{pat:08x} read 0x{after:08x}, expected 0x{expected:08x}"
-            )
+            round_pat = _GRANULE if info.name == "START_ADDR" else 0
+            for pat in (0xFFFF_FFFF, round_pat):
+                expected = inbound_addr_expected(info.name, pat)
+                wr = await self._wr(info.addr, pat, name=f"{tag}_round")
+                assert wr == 0, (
+                    f"CHK-WRITE FAIL: {info.block}.{info.label} rounding write resp={wr}"
+                )
+                rd, after = await self._rd(info.addr, name=f"{tag}_round")
+                assert rd == 0, f"CHK-WRITE FAIL: {info.block}.{info.label} rounding read resp={rd}"
+                assert after == expected, (
+                    f"CHK-WRITE FAIL: {info.block}.{info.label} rounding wrote "
+                    f"0x{pat:08x} read 0x{after:08x}, expected 0x{expected:08x}"
+                )
             self.rounded_ok += 1
 
-        if inbound:
-            await do_round()
         if ones_first:
             mid = await do_ones(before)
             await do_complement(mid)
@@ -1178,6 +1179,8 @@ class SepRegBitBash:
             f"!= 0x{want:08x} (reset 0x{info.reset:08x}) under mask 0x{graded:08x}"
         )
         self.write_ok += 1
+        if inbound:
+            await do_round()
 
     async def touch_write(self, info: RegInfo, x: int) -> tuple[int, int]:
         """RW storage proof: write ``x``, check ``(read & mask) == (x & mask)``.

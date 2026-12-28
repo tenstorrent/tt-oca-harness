@@ -574,7 +574,7 @@ and STEE output-remap banks.
 . Build the seeded configuration from `SepRegBitBashCfg`. Set `clk_wdt` to eight core periods and bring up in `no_cpu`.
 . Read HMAC `STATUS` once, after bring-up and before any HMAC access or HMAC `SW_RESET_N` change. Require `hmac_idle` = 1 and `fifo_empty` = 1; log `fifo_full`, `fifo_depth` and the other bits (CHK-HMAC-STATUS-POR).
 . Read every register word in the reset walk and compare it to its exported reset, with the bits of fields that have no RDL reset masked out, in an upper word the bits no field holds, and in word 0 the bits no RDL field holds (CHK-RESET). The eight rows `IV_0..3` and `DATA_OUT_0..3` of AES leave that compare: each is read, its response must be OKAY (CHK-RESET), and its address, value and RDL reset are logged (INFO-RESET-AES-SCRUB). The walk must hold exactly eight such rows.
-. For every register word in the write walk, write the complement of the current value and all ones, in the seeded order of the two, and read back after each write. Compare inbound START/END readback to the same-beat wrap model. Before those two writes, each inbound START/END low word is written with a value that must round while the other bound is at reset: START 7 reads back 0 and END 0 reads back 7. Then write the reset value and read it back (CHK-WRITE-LANDS, CHK-RO, CHK-RESERVED).
+. For every register word in the write walk, write the complement of the current value and all ones, in the seeded order of the two, and read back after each write. Compare inbound START/END readback to the same-beat wrap model. Then write the reset value and read it back (CHK-WRITE-LANDS, CHK-RO, CHK-RESERVED). Last, write each inbound START/END low word with all ones and then with a value that must round while the other bound is at reset: START 7 reads back 0 and END 0 reads back 7 (`CHK-WRITE`). The all-ones value makes a dropped rounding write visible.
 . For every register word in the storage-touch walk, write a seed-derived value (twice for a shadowed register) with the complement of the current value on the word-0 bits that no field holds and on the bits of a field that software can only read, read it back under the software-usable mask, require the other bits unchanged, and restore the reset value (CHK-BLOCK-TOUCH). A write to `RING_OSC_CTRL` or `GENERATOR_<n>_SAMPLE_CLK_CONFIG` runs inside a generator-off window: write `RING_OSC_ENABLE` = 0 and read it back as 0, and after the touch write its reset value and read it back (control CTRL-GEN-OFF).
 . Require the reset, write and storage-touch walks each to cover every register word the configuration named, and each to hold at least one upper word, and log the walk sizes (control CTRL-RANDCFG). The reset walk counts the registers it named less the eight AES rows, and the eight AES rows count as a walk of their own (`reset_obs`).
 
@@ -691,7 +691,11 @@ and STEE output-remap banks.
 |`INB5` returns START unrounded.
 |`INB5.START_ADDR rounding wrote 0x7 read 0x7, expected 0x0`
 
-|CHK-WRITE, inbound arm, rounding step, END (at any seed)
+|CHK-WRITE, inbound arm, rounding step, dropped write (at any seed)
+|`START_ADDR` of `INB8` ignores a write of 7.
+|`INB8.START_ADDR rounding wrote 0x7 read 0xffffffff, expected 0x0`
+
+|CHK-WRITE, inbound arm, rounding step, END
 |`INB6` returns END unrounded.
 |`INB6.END_ADDR rounding wrote 0x0 read 0x0, expected 0x7`
 
