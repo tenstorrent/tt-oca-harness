@@ -870,6 +870,7 @@ hw/common/ocah_prim/rtl/prim_axi_snoop.sv
 hw/common/ocah_prim/rtl/prim_clkmux4.sv
 hw/common/ocah_prim/rtl/prim_axi_lite_err_slv.sv
 hw/common/ocah_prim/rtl/prim_axil_addr_demux.sv
+hw/common/ocah_prim/rtl/prim_axi_to_axil_dw.sv
 hw/common/ocah_prim/rtl/prim_bin2gray.sv
 hw/common/ocah_prim/rtl/prim_gray2bin.sv
 hw/common/ocah_prim/rtl/prim_refclk_count_w_cdc.sv
@@ -883,7 +884,6 @@ hw/common/ocah_prim/rtl/prim_axi_addr_fixer.sv
 hw/common/ocah_prim/rtl/prim_axi_id_converter.sv
 hw/common/ocah_prim/rtl/prim_axi_id_prepend_wrap.sv
 hw/common/ocah_prim/rtl/prim_axi_lite_to_apb_single.sv
-hw/common/ocah_prim/rtl/prim_axi_to_axil_dw.sv
 hw/common/ocah_prim/rtl/prim_axi_user_override.sv
 hw/common/ocah_prim/rtl/prim_axil_access_gate.sv
 hw/common/ocah_prim/rtl/prim_axil_addr_fixer.sv
