@@ -22,7 +22,10 @@ every seed: the hit at start, the hit one granule below ``end_addr`` and the mis
 below ``start_addr`` and at ``end_addr``; a hit at the ``cacheable`` value whose four bits all
 differ from the reference AW AxCACHE; the last word inside each output window and the first word
 past it; ``valid`` cleared after programming on every table (on an output table graded at an index
-other than 7, at which it is logged).
+other than 7, at which it is logged); alias regions 0 and 7, the first and the last of the table,
+over the drawn window at ``cacheable`` 15 and 0 with both hits and both misses; output region 1 of
+both tables at the drawn target with the drawn word, the last word and the first word past it,
+and the drawn word again after ``valid`` is cleared with the offset kept.
 
 S1: JTAG2AXI tap, apertures, reference write and read outside every region (AxCACHE reference,
     cross-checked against the AxCACHE the bridge issues on the DTP-to-SMC debug AXI tap).
@@ -34,11 +37,16 @@ S6: two valid alias regions over one page leave by the lowest-numbered region's 
     offset sum past bit 55 leaves at the sum modulo 2^44 (``alias_remap.rdl``, ``offset``); the
     second region is drawn above or below the drawn region, its registers and the drawn region's
     re-set ATTRS are read back before the access, so a lost write fails the read-back and the
-    leaving address grades the priority in either ordering; restore.
+    leaving address grades the priority in either ordering; restore. Then alias region 0 at
+    ``cacheable`` 15 and region 7 at ``cacheable`` 0, each alone over the drawn window: programmed,
+    read back, the two hits and the two misses at its edges, cleared.
 S7: SEP debug module, admit pair, AP and STEE regions programmed and read back.
 S8: output hits at the drawn word and at the last word of each window.
 S9: output misses at the first word past each window.
-S10: output ``valid`` cleared, read back; the drawn word passes unchanged; restore.
+S10: output ``valid`` cleared, read back; the drawn word passes unchanged; restore. Then output
+    region 1 of both tables: programmed, read back, the drawn word and the last word hit, the first
+    word past the window misses; ``valid`` cleared, read back, the drawn word passes unchanged;
+    restore.
 S11: every bounded wait reports its bound, its use and its last state.
 """
 
@@ -139,6 +147,11 @@ _OUT_WINDOW = {"AP": AP_REGION_BASE, "STEE": STEE_REGION_BASE}
 TABLES = ("AP", "STEE")
 # Output region indices drawn: 1 to 14 (region 0 stays never programmed; region 15 is the last).
 OUT_FIRST, OUT_LAST = 1, OUT_REGIONS - 2
+# Alias regions walked at both edges on every seed, the first and the last of the table, with the
+# cacheable value of each: all AxCACHE bits set and all clear.
+ALIAS_EDGE_REGIONS = ((0, CACHE_VALUES - 1), (ALIAS_REGIONS - 1, 0))
+# The output region walked on every seed, the lowest index drawn.
+OUT_EDGE_REGION = OUT_FIRST
 # A drawn output region whose valid-cleared cell is logged, not graded.
 OUT_CONTROL_REGION = 7
 
@@ -174,10 +187,13 @@ STEP_CLOCK_GAP = 2
 STEPS = tuple(f"S{i}" for i in range(1, 12))
 J2A_STEPS = ("S1", "S2", "S3", "S4", "S5", "S6")
 SBA_STEPS = ("S7", "S8", "S9", "S10")
-# JTAG2AXI accesses: S1 2, S2 8, S3 6, S4 4, S5 4, S6 19 (sum 43).
-J2A_EXPECTED = 43
-# System-bus accesses: S7 6 + 2x2, S8 2x4, S9 2x2, S10 2x(2+2+1) (sum 32).
-SBA_EXPECTED = 32
+# JTAG2AXI accesses: S1 2, S2 8, S3 6, S4 4, S5 4, S6 19 (sum 43) and, per walked alias region,
+# three register writes, three reads, four write and read pairs and three clearing writes.
+J2A_EXPECTED = 43 + (3 + 3 + 4 * 2 + 3) * len(ALIAS_EDGE_REGIONS)
+# System-bus accesses: S7 6 + 2x2, S8 2x4, S9 2x2, S10 2x(2+2+1) (sum 32) and, per table, the
+# walked output region's register write and read, three write and read pairs, the write that clears
+# valid and its read, one write and read pair and the restoring write.
+SBA_EXPECTED = 32 + (1 + 1 + 3 * 2 + 1 + 1 + 2 + 1) * len(TABLES)
 EXPECTED_WAIT_LABELS = (
     "j2a_poll",
     "responder_observe",
@@ -666,6 +682,54 @@ class smu_remap_attr_rand_test_seq(smu_sep_out_filter_rule_matrix_test_seq):
             f"55 is discarded), {self.drawn}",
             evidence="CHK-RMAPA-TRANSLATE",
         )
+        await self._alias_edge_regions(sb)
+
+    async def _alias_edge_regions(self, sb) -> None:
+        """Alias regions 0 and 7, the first and the last, each alone over the drawn window: the hits
+        at start and one granule below end_addr and the misses one granule below start and at
+        end_addr, at the region's cacheable value (alias_remap.rdl, start_addr, end_addr, offset,
+        cacheable)."""
+        low = self.d["low"]
+        points = {
+            "hit at start": (self.start + low, True),
+            "hit one granule below end": (self.end - PAGE + low, True),
+            "miss one granule below start": (self.start - PAGE + low, False),
+            "miss at end_addr": (self.end + low, False),
+        }
+        caches, want_cache = {}, {}
+        for region, cache in ALIAS_EDGE_REGIONS:
+            if cache in (self.ref_aw, self.ref_ar):
+                raise AssertionError(
+                    f"cacheable {cache} of region {region} equals the reference AxCACHE "
+                    f"(aw={self.ref_aw}, ar={self.ref_ar}), so a hit there shows no override"
+                )
+            attrs = self._attrs(self.offset, cache, True)
+            await self._alias_regs(region, self.start, self.end, attrs)
+            key = f"alias region {region} START, END, ATTRS (cacheable {cache})"
+            self.readback_obs[key] = await self._alias_readback(region, _A_START, _A_END, _A_ATTRS)
+            self.readback_want[key] = (self.start, self.end, attrs)
+            for name, (addr, hit) in points.items():
+                leave = self._leave(addr, hit)
+                self._prefill(leave)
+                got = await self._j2a_pair(addr, leave)
+                label = f"alias region {region} {name}"
+                self.edge_obs[label], self.edge_want[label], caches[label] = self._alias_cell(
+                    got, addr, hit
+                )
+                want_cache[label] = (cache, cache) if hit else (self.ref_aw, self.ref_ar)
+                self.hits += int(hit)
+                self.misses += int(not hit)
+            await self._alias_regs(region, 0, 0, 0)
+        self._grade(
+            sb,
+            "CHK-RMAPA-CACHE",
+            caches,
+            want_cache,
+            f"(AW, AR) AxCACHE at the edges of the first and the last alias region, (region, "
+            f"cacheable) {ALIAS_EDGE_REGIONS}: hits carry the region's cacheable value, misses the "
+            f"reference (aw={self.ref_aw}, ar={self.ref_ar}), {self.drawn}",
+            evidence="CHK-RMAPA-CACHE",
+        )
 
     # System-bus side.
 
@@ -750,8 +814,9 @@ class smu_remap_attr_rand_test_seq(smu_sep_out_filter_rule_matrix_test_seq):
             "CHK-RMAPA-EDGE",
             self.edge_obs,
             self.edge_want,
-            f"alias end_addr non-inclusive and output window ends: one granule below end and "
-            f"the last word inside hit, below start, end_addr and the first word past miss, "
+            f"alias end_addr non-inclusive and output window ends: start, one granule below end "
+            f"and the last word inside hit, below start, end_addr and the first word past miss, "
+            f"alias regions {[r for r, _ in ALIAS_EDGE_REGIONS]} beside the drawn one, "
             f"{self.drawn}",
             evidence="CHK-RMAPA-EDGE",
         )
@@ -785,6 +850,7 @@ class smu_remap_attr_rand_test_seq(smu_sep_out_filter_rule_matrix_test_seq):
             f"index other than 7 ({len(graded)} graded, {len(logged)} logged), {self.drawn}",
             evidence="CHK-RMAPA-OUTPUT",
         )
+        await self._output_edge_region(sb)
         self._grade(
             sb,
             "CHK-RMAPA-READBACK",
@@ -794,6 +860,83 @@ class smu_remap_attr_rand_test_seq(smu_sep_out_filter_rule_matrix_test_seq):
             evidence="CHK-RMAPA-READBACK",
         )
         self.graded_cleared = len(graded)
+
+    async def _output_edge_region(self, sb) -> None:
+        """Output region 1 of both tables at the table's drawn target: the drawn word and the last
+        word of the window leave by the offset and the first word past it, in region 2 (never
+        programmed or cleared before), leaves at its own address; with valid cleared and the offset
+        kept the drawn word leaves at its own address (output_remap.rdl, offset, valid)."""
+        k = OUT_EDGE_REGION
+        cell = {}
+        for t in TABLES:
+            target, word = self.d[f"{t}_target"], self.d[f"{t}_word"]
+            win = _OUT_WINDOW[t] + k * OUT_REGION_SIZE
+            csr = _indexed_addr(_OUT_CSR[t], k)
+            last = OUT_REGION_SIZE - 8
+            cell[t] = (
+                csr,
+                {
+                    "drawn word": (win + word, target + word),
+                    "last word inside": (win + last, target + last),
+                    "first word past": (win + OUT_REGION_SIZE,) * 2,
+                },
+                target,
+                win + word,
+            )
+            await self._bus_ok(csr, SIZE_DOUBLEWORD, OUT_VALID | target)
+            key = f"{t} region {k} ATTRS (valid, walked)"
+            self.readback_obs[key] = await self._read64(csr)
+            self.readback_want[key] = (0, OUT_VALID | target)
+        obs, want = {}, {}
+        for t in TABLES:
+            for name, (addr, leave) in cell[t][1].items():
+                self._prefill(leave)
+                label = f"{t} region {k} {name}"
+                obs[label], want[label] = self._out_cell(await self._sba_pair(addr, leave), leave)
+                self.hits += int(name != "first word past")
+                self.misses += int(name == "first word past")
+        cleared_obs, cleared_want = {}, {}
+        for t in TABLES:
+            csr, _, target, addr = cell[t]
+            await self._bus_ok(csr, SIZE_DOUBLEWORD, target)
+            key = f"{t} region {k} ATTRS (valid cleared, walked)"
+            self.readback_obs[key] = await self._read64(csr)
+            self.readback_want[key] = (0, target)
+            self._prefill(addr)
+            label = f"{t} region {k} valid cleared"
+            cleared_obs[label], cleared_want[label] = self._out_cell(
+                await self._sba_pair(addr, addr), addr
+            )
+            self.misses += 1
+            await self._bus_ok(csr, SIZE_DOUBLEWORD, 0)
+        inside = {label for label in obs if label.endswith("drawn word")}
+        self._grade(
+            sb,
+            "CHK-RMAPA-OUTPUT",
+            {label: obs[label] for label in obs if label in inside},
+            {label: want[label] for label in want if label in inside},
+            f"(AW, AR, sberror, read data, responder word) of the drawn in-window word of region "
+            f"{k} leave at the offset plus the 19 in-window bits on each table, {self.drawn}",
+            evidence="CHK-RMAPA-OUTPUT",
+        )
+        self._grade(
+            sb,
+            "CHK-RMAPA-EDGE",
+            {label: obs[label] for label in obs if label not in inside},
+            {label: want[label] for label in want if label not in inside},
+            f"output window ends of region {k}: the last word inside hits and the first word past "
+            f"it misses on each table, {self.drawn}",
+            evidence="CHK-RMAPA-EDGE",
+        )
+        self._grade(
+            sb,
+            "CHK-RMAPA-OUTPUT",
+            cleared_obs,
+            cleared_want,
+            f"region {k} cleared after programming with its offset kept passes the drawn word "
+            f"unchanged on each table, {self.drawn}",
+            evidence="CHK-RMAPA-OUTPUT",
+        )
 
     def _timeout_paths(self, sb) -> None:
         expired = [
@@ -851,7 +994,7 @@ class smu_remap_attr_rand_test_seq(smu_sep_out_filter_rule_matrix_test_seq):
         self._log(f"OBSERVATION step fence {fence} (logged, not compared)")
         self._log(
             f"CHK-NONVAC: JTAG2AXI accesses {j2a} system-bus accesses "
-            f"{sba} hits={self.hits} misses={self.misses} graded valid-cleared output cells="
+            f"{sba} hits={self.hits} misses={self.misses} graded valid-cleared drawn output cells="
             f"{self.graded_cleared}"
         )
         self._grade(

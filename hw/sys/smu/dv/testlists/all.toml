@@ -5864,9 +5864,9 @@ args = [
 ]
 
 [[tests]]
-# Eight pinned and two drawn error cells over the JTAG2AXI bridge, the iDMA and the SEP debug
-# system bus, each a control, an injected and a recovery access; the span is set by the JTAG
-# period and the DMI scans of the SEP cells.
+# Sixteen pinned and two drawn error cells over the JTAG2AXI bridge, the iDMA and the SEP
+# debug system bus, each a control, an injected and a recovery access; the span is set by the
+# JTAG period and the DMI scans of the SEP cells.
 # +pll_sys_period_ns=10 runs the SMU core at 100 MHz, one of the two periods
 # pll_wrap offers, so the bench toggles the core clock an eighth as often over
 # that span.
@@ -5946,8 +5946,9 @@ args = [
 ]
 
 [[tests]]
-# Thirty-nine JTAG2AXI accesses on one alias region, then thirty-two SEP debug system-bus
-# accesses on one AP and one STEE output remap region.
+# Seventy-seven JTAG2AXI accesses on the drawn alias region, a second one and regions 0 and 7,
+# then fifty-eight SEP debug system-bus accesses on up to two AP and two STEE output remap
+# regions.
 # +pll_sys_period_ns=10: the SMU core at 100 MHz, one of the two pll_wrap periods.
 name = "smu_remap_attr_rand_test"
 module = "smu_remap_attr_rand_test"
