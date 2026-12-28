@@ -88,7 +88,7 @@ Checks (anchor):
   CHK-EFW-TM      in secure test mode no fuse command is issued, read and
                   program starts complete without issuing a command, and a
                   blocked read returns all-zero data
-                  (``hw/ip/efuse/doc/architecture.adoc:431-433, 441-442``):
+                  (``hw/ip/efuse/doc/architecture.adoc:455-457, 465-467``):
                   on each path (KM, host) each read go and each program go
                   lands (the path reads EFUSE_PROGRAM_ADDR or EFUSE_READ_ADDR
                   back as written after the go), raises 0 command requests at
@@ -103,7 +103,7 @@ Checks (anchor):
                   results, program_status results and write responses are
                   equal; after each program go, program_status read back
                   through the path is 1 (the start completes with an error,
-                  ``architecture.adoc:431-433``, and program_done states that
+                  ``architecture.adoc:455-457``, and program_done states that
                   the status of the program is in program_status,
                   ``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:90``,
                   ``efuse_interface_ctrl.adoc:52``); each KM eFuse write
@@ -120,10 +120,10 @@ Checks (anchor):
                   read_status = 1: a blocked request is refused, issues no
                   command and completes at once with read_done 1 and
                   read_status 1 (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:115``;
-                  ``hw/ip/efuse/doc/architecture.adoc:431-433``, read starts
-                  complete with an error). The "default response values (all
-                  zeros)" of ``architecture.adoc:441-442`` is read as the read
-                  data, which CHK-EFW-TM grades. Control
+                  ``hw/ip/efuse/doc/architecture.adoc:455-457``, read starts
+                  complete with an error). The same document gives a refused
+                  read start read data 0 (``architecture.adoc:465-467``),
+                  which CHK-EFW-TM grades. Control
                   (``CTRL-EFW-TM-READ-STATUS``): the boot-one reads of the
                   same paths, which issue their command, read read_done = 1
                   and read_status = 0 (``efuse_interface_ctrl.rdl:133``,
@@ -1985,7 +1985,7 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
         # Control of CHK-EFW-TM: with secure_tm_o = 0 a program go triggers a
         # program and a read go a read to efuse (efuse_interface_ctrl.adoc,
         # efuse_program_go, efuse_read_go), so each go raises one request. Each
-        # start completes (architecture.adoc:431-433), so after the goes done
+        # start completes (architecture.adoc:455-457), so after the goes done
         # is 1 and busy is 0 on both interfaces.
         tm = self.rd(dut.secure_tm_o)
         for path in ("km", "host"):
@@ -2307,7 +2307,7 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
 
         A blocked read request is refused: it issues no command and completes
         at once with read_done 1 and read_status 1 (efuse_interface_ctrl.rdl:115;
-        architecture.adoc:431-433). The control is the boot-one reads of the
+        architecture.adoc:455-457). The control is the boot-one reads of the
         same paths, which issue their command and complete with read_status 0
         (efuse_interface_ctrl.rdl:133, 0: No Error).
         """
@@ -2391,14 +2391,14 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
             if r["req_err_before"]:
                 problems.append(f"path={path}: efuse_req_error read 1 after its clear (control)")
         # In secure test mode no fuse command is issued, and read and program
-        # starts complete without issuing a command (architecture.adoc:431-433);
-        # a blocked read returns all-zero data (architecture.adoc:441-442).
+        # starts complete without issuing a command (architecture.adoc:455-457);
+        # a blocked read returns all-zero data (architecture.adoc:465-467).
         # CTRL-EFW-TM shows that the same goes raise one request each with
         # secure_tm_o = 0, and the staged word is not 0, so a read that issued
         # its request would load other data.
         if not all(prog[p]["ctrl_seen"] for p in ("km", "host")):
             problems.append("control: CTRL-EFW-TM was not seen in boot one")
-        # Each start completes (architecture.adoc:431-433). done is set when the
+        # Each start completes (architecture.adoc:455-457). done is set when the
         # operation has completed and resets to 0 (efuse_interface_ctrl.adoc,
         # EFUSE_READ_CTRL read_done, EFUSE_PROGRAM_CTRL program_done). The goes
         # of each path follow a cold reset of their own, and no start runs on
@@ -2480,7 +2480,7 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
                     "expected the default all-zero response"
                 )
             # A blocked program start completes with an error
-            # (architecture.adoc:431-433), and the status of a completed program
+            # (architecture.adoc:455-457), and the status of a completed program
             # is in program_status, 1 = Error (efuse_interface_ctrl.rdl:96,
             # program_status). Each path reads EFUSE_PROGRAM_CTRL after its go.
             if r["status"] != 1:

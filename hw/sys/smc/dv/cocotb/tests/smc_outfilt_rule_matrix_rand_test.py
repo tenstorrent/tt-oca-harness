@@ -11,7 +11,7 @@ from smc_base_test import smc_base_test
 
 @pyuvm.test()
 class smc_outfilt_rule_matrix_rand_test(smc_base_test):
-    """Four drawn outbound rule tables, their JTAG probes graded against the table's golden."""
+    """Drawn and walked outbound rule tables, their JTAG probes graded against the golden."""
 
     required_evidence = (
         "CHK-NONVAC",
@@ -32,6 +32,6 @@ class smc_outfilt_rule_matrix_rand_test(smc_base_test):
             "smc_outfilt_rule_matrix_rand_test_seq", seed=self.random_seed()
         )
         await self.start_seq(seq, self.env.sys_axi_agent.sequencer)
-        assert seq.total >= 44 and seq.jtag_accesses == seq.total, (
-            f"{seq.jtag_accesses} JTAG probes, want the {seq.total} drawn and pinned"
+        assert seq.total >= 332 and seq.jtag_accesses == seq.total, (
+            f"{seq.jtag_accesses} JTAG probes, want the {seq.total} drawn, pinned and walked"
         )

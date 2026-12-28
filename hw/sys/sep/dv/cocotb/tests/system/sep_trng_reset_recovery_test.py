@@ -568,7 +568,7 @@ class sep_trng_reset_recovery_test(sep_base_test):
         else:
             raise AssertionError("coordinated TRNG reset did not assert")
         # A 2-flop synchronizer samples the inverted TRNG reset and drives
-        # trng_reset_active (hw/sys/sep/doc/crypto.adoc:110-111). Edge 0 is the
+        # trng_reset_active (hw/sys/sep/doc/crypto.adoc:112-113). Edge 0 is the
         # rising clk_i edge after which the gated reset first reads low; the
         # first flop takes the asserted reset on edge 1 and the second flop on
         # edge 2, so the clear asserts after edge 2 and not on another edge.

@@ -5,9 +5,10 @@
 The entropy-source register block takes AXI4-Lite write strobes
 (``hw/sys/sep/doc/fabric.adoc``, SEP interconnect: "Write strobes remain
 available on AXI4-Lite"), so a byte or halfword store changes only the fields
-in its own byte lanes (IHI 0022 A3.4.3). Every store here has an LSU shape: one
-beat, AxSIZE 0 or 1, WSTRB on the addressed lanes only, and the LSU
-attributes of ``lsu_attrs``.
+in its own byte lanes (IHI 0022 A3.4.3). Every byte or halfword store here has an
+LSU shape: one beat, AxSIZE 0 or 1, WSTRB on the addressed lanes only, and the
+LSU attributes of ``lsu_attrs``. The raw stores of the unstrobed-lane leg do not
+(below).
 
 The expected value of each field comes from its RDL access in the shared
 register model (``register_fields``): a read-write field takes the strobed
@@ -136,8 +137,9 @@ writes before the pairs (read-write fields in ``entropy_source.rdl``).
 Unstrobed-lane leg. After the MAIN_SM_STATUS store and before the FIPS_LOCK
 lane-0 store, each cell is one aligned AxSIZE 2 beat on ``s_axi``
 (``env/sep_ext_raw_write.py``) with ones on every register byte lane whose
-WSTRB bit is 0. The AxSIZE window covers the whole register, so the downsizer
-passes those ones to the register block. WSTRB is 1 only on the lowest register
+WSTRB bit is 0. These raw stores do not carry the LSU attributes: AxPROT is
+0b010, AxCACHE 0b0011, and AxREGION, AxUSER and WUSER are 0. The AxSIZE window
+covers the whole register, so the downsizer passes those ones to the register block. WSTRB is 1 only on the lowest register
 lane that holds no writable field bit, with data 0 there (``strobe_lane``, from
 the RDL access of each field); a register with a writable bit in every lane
 takes WSTRB 0. No specification line states how this register block uses
@@ -437,10 +439,14 @@ _MERGE_TARGETS: tuple[tuple[str, tuple[str, ...], tuple[int, ...]], ...] = (
     ("NOISE_OBS_CTRL", ("RAW_ENABLE", "LANE_SEL"), (1,)),
 )
 
-# Full-word value walk: each named field bit is written to 1 and back to its
-# reset value, and both read-backs are compared.
+# Full-word value walk: one named field bit at a time is written to 1 and back to
+# its reset value, and both read-backs are compared.
 _WALK_BITS: tuple[tuple[str, str, tuple[int, ...]], ...] = (
-    ("RING_OSC_TUNE", "SAMPLE_CLK_DETUNE", (6, 8, 10)),
+    (
+        "RING_OSC_TUNE",
+        "SAMPLE_CLK_DETUNE",
+        tuple(range(field_mask("RING_OSC_TUNE", "SAMPLE_CLK_DETUNE").bit_count())),
+    ),
     ("HEALTH_TEST_WINDOW_SIZE", "SIZE", (13,)),
 )
 
@@ -1374,9 +1380,8 @@ class SepEsrcStrobe:
             addr = esrc_addr(reg)
             reset = word_reset(addr)
             lsb = (field_mask(reg, name) & -field_mask(reg, name)).bit_length() - 1
-            value = reset | sum(1 << (lsb + b) for b in bits)
             mask = graded_mask(addr)
-            for want in (value, reset):
+            for want in (w for b in bits for w in (reset | 1 << (lsb + b), reset)):
                 await self._wr(addr, want)
                 got = await self._rd(addr)
                 if (got ^ want) & mask:

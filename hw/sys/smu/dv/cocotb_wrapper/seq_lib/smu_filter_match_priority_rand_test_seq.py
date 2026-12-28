@@ -30,7 +30,9 @@ also the source ID, its class, ``prot`` and the burst class of the admitted acce
 S1: TAP reset, JTAG2AXI gate open, SMC aperture at its local alias, external master; the draw.
 S2..S4: SYS_IN admit (lower entry permit over a higher entry deny on one window), term breaks
     (entry_enabled, range one granule up and down at both granules, allow_ns, src_id,
-    allow_burst), permission per channel, priority in both programming orders, src_id 0 wildcard.
+    allow_burst; src_id at both allow_ns and allow_burst values and allow_burst at both allow_ns
+    values, each from src_id 0 and from the driven source ID), permission per channel,
+    priority in both programming orders, src_id 0 wildcard.
 S5..S9: SMC outbound reset-entry iDMA copy and bridge polarity probe, admit, term breaks of a deny
     entry (an unmatched access passes), graded allow_ns and src_id cells, permission,
     priority, and the iDMA allow_burst cell (last: a refused copy may not complete).
@@ -239,6 +241,8 @@ PINNED_WILDCARD_USERS = (0, SRC_ID_MAX)
 # beats make a 16-byte INCR burst, AxLEN 3.
 BURST_BEATS = 4
 BEAT_SIZE = 2
+# AxPROT[1], the value the allow_ns term compares.
+PROT_NS = 0b010
 WORD_BYTES = 4
 OKAY = resp_name(RESP_OKAY)
 DECERR = resp_name(RESP_DECERR)
@@ -971,27 +975,36 @@ class smu_filter_match_priority_rand_test_seq(smu_sep_sba_fabric_sweep_test_seq)
                     {},
                 )
             )
-            cells.append(
-                (
-                    "src_id",
-                    w[ab],
-                    base(ab),
-                    lambda: cfg(base(ab, src_id=cell["src_break"])),
-                    drawn_edges["low edge"],
-                    {},
-                )
-            )
             burst_edges = self._edges(inst, 1, BURST_BEATS)
-            cells.append(
-                (
-                    "allow_burst",
-                    w[1],
-                    base(1),
-                    lambda: cfg(base(1, allow_burst=0)),
-                    burst_edges["low edge"],
-                    {"beats": BURST_BEATS},
-                )
-            )
+            # The drawn AxPROT and its copy with bit 1 inverted, each matched by allow_ns.
+            for prot in (cell["prot"], cell["prot"] ^ PROT_NS):
+                term_ns = int(bool(prot & PROT_NS))
+                for src_class, src in (("wildcard", 0), ("equal", cell["user"])):
+                    for gran in (1, 0):
+                        cells.append(
+                            (
+                                f"src_id {src_class} allow_ns={term_ns} allow_burst={gran}",
+                                w[gran],
+                                base(gran, allow_ns=term_ns, src_id=src),
+                                lambda g=gran, n=term_ns: cfg(
+                                    base(g, allow_ns=n, src_id=cell["src_break"])
+                                ),
+                                self._edges(inst, gran)["low edge"],
+                                {"prot": prot},
+                            )
+                        )
+                    cells.append(
+                        (
+                            f"allow_burst allow_ns={term_ns} src_id {src_class}",
+                            w[1],
+                            base(1, allow_ns=term_ns, src_id=src),
+                            lambda n=term_ns, s=src: cfg(
+                                base(1, allow_ns=n, src_id=s, allow_burst=0)
+                            ),
+                            burst_edges["low edge"],
+                            {"beats": BURST_BEATS, "prot": prot},
+                        )
+                    )
         for name, window, base_cfg, brk, addr, kw in cells:
             obs[name], exp[name] = await self._term_cell(
                 inst, name, window, base_cfg, brk, addr, **kw

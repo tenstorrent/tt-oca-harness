@@ -189,7 +189,8 @@ of `NEXT_ID_0` launches nothing and returns the ID of the waiting command.
 Read `STATUS_0` before each launch and launch only while it reports readiness.
 A command that enables a compute operation (`COMPUTE_CFG.COMPUTE_ENABLE` set
 and `COMPUTE_CFG.COMPUTE_OP` non-zero) is refused: it launches nothing and the
-read returns 0. SMC implements no compute operation; `COMPUTE_CFG`, `MX_CFG`,
+read returns 0. A command with `COMPUTE_ENABLE` set and `COMPUTE_OP` 0 launches
+a plain copy. SMC implements no compute operation; `COMPUTE_CFG`, `MX_CFG`,
 `SCALE_ADDRESS` and `SCALE_STRIDE` only store their values.
 
 The frontend does not otherwise validate the command, and every launched

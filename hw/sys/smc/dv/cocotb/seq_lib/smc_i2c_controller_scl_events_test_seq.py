@@ -46,7 +46,7 @@ import cocotb
 from cocotb.triggers import ClockCycles, Timer
 
 from .smc_addr_map import I2C_CG_EN, smc_indexed_addr
-from .smc_csr_seq_utils import ALL_ONES_WORD, TOP_BYTE_LANE, SmcCsrSeq
+from .smc_csr_seq_utils import SmcCsrSeq
 from .smc_i2c_field_masks import (
     I2C_HOST_FIFO_STATUS_FMTLVL_BM,
     I2C_TIMEOUT_CTRL_EN,
@@ -368,14 +368,13 @@ class smc_i2c_controller_scl_events_test_seq(SmcCsrSeq):
         await self.csr_write(f"{name}_ZERO", I2C0_CONTROLLER_EVENTS, 0)
         after_zero = await self.csr_read(f"{name}_AFTER_ZERO", I2C0_CONTROLLER_EVENTS)
         assert after_zero & bit, f"{name}: cleared on a word of zeros (0x{after_zero:08x})"
-        await self.csr_write_strobed(
-            f"{name}_LANE", I2C0_CONTROLLER_EVENTS, ALL_ONES_WORD, wstrb=TOP_BYTE_LANE
-        )
-        after_lane = await self.csr_read(f"{name}_AFTER_LANE", I2C0_CONTROLLER_EVENTS)
-        assert after_lane & bit, (
-            f"{name}: cleared on a word of ones that strobed only the top byte lane "
-            f"(0x{after_lane:08x}); its own lane was disabled, so the one it carried must "
-            f"not land"
+        others = I2C_CONTROLLER_EVENTS_ALL & ~after_zero
+        assert others, f"{name}: every event is set, so no other event can take a one"
+        await self.csr_write(f"{name}_OTHERS", I2C0_CONTROLLER_EVENTS, others)
+        after_others = await self.csr_read(f"{name}_AFTER_OTHERS", I2C0_CONTROLLER_EVENTS)
+        assert after_others & bit, (
+            f"{name}: cleared on a word with ones only in the other events (0x{others:08x}, "
+            f"read 0x{after_others:08x})"
         )
         await self.csr_write(f"{name}_CLEAR", I2C0_CONTROLLER_EVENTS, bit)
         cleared = await self.csr_read(f"{name}_CLEARED", I2C0_CONTROLLER_EVENTS)

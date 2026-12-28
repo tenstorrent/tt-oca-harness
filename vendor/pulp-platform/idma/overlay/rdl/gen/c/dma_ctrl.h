@@ -296,7 +296,7 @@ typedef union {
 } dma_ctrl__NUM_REPETITIONS_HI_t;
 
 // reg - dma_ctrl::COMPUTE_CFG
-// On-the-fly compute enable. Sampled when NEXT_ID is read. This configuration implements no compute operation, so a launch with this bit set and COMPUTE_OP non-zero is refused.
+// On-the-fly compute enable. Sampled when NEXT_ID is read. This configuration implements no compute operation, so a launch with this bit set and COMPUTE_OP non-zero is refused. A launch with this bit set and COMPUTE_OP 0 is a plain copy.
 #define DMA_CTRL__COMPUTE_CFG__COMPUTE_ENABLE_bm 0x1
 #define DMA_CTRL__COMPUTE_CFG__COMPUTE_ENABLE_bp 0
 #define DMA_CTRL__COMPUTE_CFG__COMPUTE_ENABLE_bw 1
@@ -328,7 +328,7 @@ typedef union {
 #define DMA_CTRL__COMPUTE_CFG__TRANSPOSE_COMPACT_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // On-the-fly compute enable. Sampled when NEXT_ID is read. This configuration implements no compute operation, so a launch with this bit set and COMPUTE_OP non-zero is refused.
+        // On-the-fly compute enable. Sampled when NEXT_ID is read. This configuration implements no compute operation, so a launch with this bit set and COMPUTE_OP non-zero is refused. A launch with this bit set and COMPUTE_OP 0 is a plain copy.
         uint32_t COMPUTE_ENABLE :1;
         // Compute operation: 0 none, 1 transpose, 2 MX quant from FP32, 3 MX quant from FP16, 4 MX dequant to FP32, 5 MX dequant to FP16. Only 0 is implemented.
         uint32_t COMPUTE_OP :4;

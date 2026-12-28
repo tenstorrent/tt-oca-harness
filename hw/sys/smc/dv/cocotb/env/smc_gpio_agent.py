@@ -20,7 +20,8 @@ Those move under real frontdoor GPIO CSR programming, which is what makes a
 stated expectation on them backable, and they are what
 ``smc_gpio_output_driveback_test`` and
 ``seq_lib.smc_probe_positive_control.prove_gpio_pad_bus_probe`` use to isolate a
-single GPIO wrap by delta.
+single GPIO wrap by delta. Of the input enables (``tb_pad2core_en_o``) it keeps
+only the mask of bits that read X or Z.
 """
 
 from __future__ import annotations
@@ -57,23 +58,20 @@ class SmcGpioDriver(uvm_driver):
             self.seq_item_port.item_done()
 
     @staticmethod
-    def _vec_int(sig) -> int:
-        """Read a wide pad-bus vector, resolving X/Z bits to 0 (positions kept).
+    def _vec_bits(value) -> tuple[int, int]:
+        """Split a wide pad-bus vector into ``(known bits, X/Z mask)``.
 
-        Mirrors ``smc_gpio_output_driveback_test_seq._resolve_int``: VCS leaves
-        undriven upper pad bits at X (X-init pessimism) while Verilator
-        zero-inits them. Every consumer of these vectors isolates GPIO wrap 0 by
-        a single-bit delta, so an undriven X bit reading 0 is harmless, and a
-        *driven* bit that is X also reads 0 -- which makes the delta and exact
-        compares fail loudly instead of passing.
+        A bit that is X or Z reads 0 in the first word and 1 in the second. The
+        scoreboard fails a sample whose pad enables have a mask that is not 0,
+        and refuses to compare any vector with such a mask. A 2-state simulator
+        always gives mask 0.
         """
-        v = sig.value
-        try:
-            return int(v)
-        except Exception:  # noqa: BLE001 - X/Z present (VCS undriven pads)
-            s = getattr(v, "binstr", None) or str(v)
-            bits = "".join(c if c in "01" else "0" for c in s if c not in " _")
-            return int(bits, 2) if bits else 0
+        if value.is_resolvable:
+            return int(value), 0
+        bits = [c for c in str(value) if c != "_"]
+        known = "".join("1" if c == "1" else "0" for c in bits)
+        unknown = "".join("0" if c in "01" else "1" for c in bits)
+        return int(known, 2), int(unknown, 2)
 
     def _sample(self, item: SmcGpioItem) -> None:
         dut = self.dut
@@ -94,9 +92,12 @@ class SmcGpioDriver(uvm_driver):
         # Raw pad-output bus vectors, sampled in the same delta cycle as the
         # aggregates so a scoreboard cross-check between them is coherent.
         if hasattr(dut, "tb_core2pad_o") and hasattr(dut, "tb_core2pad_en_o"):
-            item.core2pad_vec = self._vec_int(dut.tb_core2pad_o)
-            item.core2pad_en_vec = self._vec_int(dut.tb_core2pad_en_o)
+            item.core2pad_vec, item.core2pad_vec_unknown = self._vec_bits(dut.tb_core2pad_o.value)
+            item.core2pad_en_vec, item.core2pad_en_vec_unknown = self._vec_bits(
+                dut.tb_core2pad_en_o.value
+            )
             item.vec_width = len(dut.tb_core2pad_en_o.value)
+        _, item.pad2core_en_vec_unknown = self._vec_bits(dut.tb_pad2core_en_o.value)
         self.logger.info("Sampled %s", item)
 
 

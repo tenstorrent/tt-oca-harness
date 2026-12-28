@@ -256,6 +256,10 @@ class _Frame:
         The code is None when the frame is not a RESP_CMD echo of the command.
         """
         p = self.payload
+        if self.resp_id == KM_RESP_CMD and any(w >> 8 for w in p[:3]):
+            raise AssertionError(
+                f"RESP_CMD payload words 0 to 2: bits [31:8] must read 0 {self.text()}"
+            )
         if (
             self.resp_id != KM_RESP_CMD
             or len(p) < 3

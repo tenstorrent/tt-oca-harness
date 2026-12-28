@@ -33,8 +33,9 @@ Checkers:
                   observed.
 
 FCOV owner window (``env/sep_fcov_gate.py``): open from the first CMD_EXEC_ROM
-of CHK-INHIBIT to CHK-INHIBIT-RST, so ``cp_ho_inhibit`` samples only the
-responses those two checks grade. A FAIL closes it.
+of CHK-INHIBIT to CHK-INHIBIT-RST, so ``cp_ho_inhibit`` and the CMD_EXEC_ROM
+refusal of ``cp_cmd_x_outcome`` sample only the responses those two checks
+grade. A FAIL closes it.
 """
 
 from __future__ import annotations
@@ -201,6 +202,7 @@ class sep_km_handover_test(sep_base_test):
         # --- CHK-INHIBIT: first EXEC_ROM commits this warm-reset epoch -------
         rc, _ = await self.km.send_raw_expect_rc(KM_CMD_EXEC_ROM, [])
         assert rc == KM_RC_SUCCESS, f"CHK-INHIBIT FAIL: first CMD_EXEC_ROM rc={rc}"
+        rc_words = []
         for cmd, payload, name in (
             (KM_CMD_SRAM_LOAD_EXEC, [_FW_WORDS], "CMD_SRAM_LOAD_EXEC"),
             (KM_CMD_SRAM_EXEC, [], "CMD_SRAM_EXEC"),
@@ -210,8 +212,11 @@ class sep_km_handover_test(sep_base_test):
             assert rc == KM_RC_FAILURE, (
                 f"CHK-INHIBIT FAIL: {name} after EXEC_ROM rc={rc}, expected {KM_RC_FAILURE}"
             )
+            rc_words.append(f"0x{self.km.last_rc_word:08x}")
         self.logger.info(
-            "CHK-INHIBIT PASS: first CMD_EXEC_ROM rc=0; later 0x11/0x12/0x10 returned RC_FAILURE"
+            "CHK-INHIBIT PASS: first CMD_EXEC_ROM rc=0; later 0x11/0x12/0x10 returned RC_FAILURE, "
+            "return-code words %s",
+            ",".join(rc_words),
         )
 
         await self._warm_reset_km()

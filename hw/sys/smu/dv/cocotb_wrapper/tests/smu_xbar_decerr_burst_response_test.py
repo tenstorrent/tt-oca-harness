@@ -7,9 +7,10 @@ itself with DECERR and reaches no subordinate (`hw/sys/smu/doc/index.adoc`,
 "SMU aperture decode and routing"). On the `--dut smu` production wrapper
 built with compile_smu_chiplet the ext_in master issues single-beat and burst
 INCR, WRAP and FIXED reads and writes outside both apertures and at the bit-55
-alias of the SMC window, and the leaf grades the beat count, RLAST, write-beat
-acceptance, the single write response, the ID echo, the absence of a side
-effect and the responder's recovery from held read data. The four-state AXI
+alias of the SMC window, and the leaf grades the beat count, RLAST, the DECERR
+code and data word of every read beat, write-beat acceptance, the single write
+response, the ID echo, the absence of a side effect and the responder's recovery
+from held read data. The four-state AXI
 rules and the need gates grade on VCS only.
 
 CCACHE_DISABLE=1 python3 tools/dv/run_dv.py --dut smu \\

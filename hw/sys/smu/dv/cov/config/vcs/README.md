@@ -26,11 +26,13 @@ is gated on it, and the class tables say which points each class takes.
 
 ## The rule
 
-The scope follows the rule `hw/sys/sep/dv/cov/config/vcs/sep_cov_scope.hier`
-states and `hw/sys/smc/dv/cov/config/vcs/smc_cov_scope.hier` applies, so the
-three subsystems' signoff figures are read on one definition: the bench and
-the library and interconnect cells leave the database, a block graded on a
-bench of its own leaves as an instance tree, and the rest stays graded.
+The scope follows the rule `hw/sys/smc/dv/cov/config/vcs/smc_cov_scope.hier`
+applies: the bench and the library and interconnect cells leave the database,
+a block graded on a bench of its own leaves as an instance tree, and the rest
+stays graded. `hw/sys/sep/dv/cov/config/vcs/sep_cov_scope.hier` is a different
+definition: it names the `ocah_prim` cells it drops and keeps the others
+graded, where SMC and SMU drop `ocah_prim` by source path, except
+`prim_axi_to_axil_dw`.
 
 | Drop | Form | Why |
 |---|---|---|
@@ -39,7 +41,7 @@ bench of its own leaves as an instance tree, and the rest stays graded.
 | `u_dut.u_smc_ip_integration`, `u_dut.u_sep_ip_integration` | `-tree` | adopter-side collateral of SMC and SEP, owned by those packages |
 | `u_axi_out_bridge`, `u_axi_out_cut`, `u_axi_out_if` | `-tree` | bench-side AXI egress glue carrying the outbound port to the bench slave |
 | bench units (every unit compiled from a `dv/` directory: testbench tops, models, VIP and the `hw/common/dv/shims` wire models such as the open-drain cross-trigger wire) | `-module` | testbench code, wherever the bench instantiates it; no DUT source lives under `dv/`. A bench stand-in named like the product cell it replaces is listed once, as the product |
-| library cells (pulp `common_cells`, OpenTitan `prim*`, OCAH `ocah_prim`) | `-module` | leaf primitives whose behaviour is the same in every design; the same list SMC drops |
+| library cells (pulp `common_cells`, OpenTitan `prim*`, OCAH `ocah_prim`) | `-module` | dropped by source path, as the SMC scope does. `ocah_prim` holds functional units beside its leaf cells, and their branches leave the SMU score too. `prim_axi_to_axil_dw` is not listed, because the SMC scope keeps it graded; its instances are all inside the SMC and SEP trees, which this scope drops whole, so it adds nothing to the SMU figure |
 | interconnect cells (vendored pulp AXI, APB, AXI-Stream, OBI) | `-module` | the pulp `axi_xbar` inside `smu_axi_xbar` and the `axi_iw_converter` ID adapters; `smu_axi_xbar`, which configures and wraps them, stays graded, so a decode fault lands on SMU's own module |
 | `axi_pkg` | `-module` | a package, which would report an assertion row with no logic behind it |
 | `cov/sv` monitors | `-module` inside `begin line+cond+fsm+branch+tgl` | bench code for the code and toggle metrics; outside that block they stay in the assertion metric, which carries their `cover property` points, and their covergroups are outside `-cm_hier` altogether |
@@ -110,9 +112,8 @@ field that stays uncovered is a stimulus gap for a leaf on this bench.
 ## Block exclusions
 
 `smu_toggle_exclusions.el` (`-elfile`, named by the policy's `[[native_files]]`)
-leaves out toggle points of `smu`, `smu_wrapper` and `smu_axi_xbar` and the
-condition rows of the lifecycle integrity error, each for a stated fact. The
-file is written from urg's `-dump full_exclusions` templates of the merged
+leaves out toggle points of `smu`, `smu_wrapper` and `smu_axi_xbar`, each for a
+stated fact. The file is written from urg's `-dump full_exclusions` templates of the merged
 database and the run's raw report, so every checksum and signature comes from
 urg:
 
@@ -133,24 +134,32 @@ is taken only where the report says Not Covered, and a line block only where
 the report covers none of its first line's statements. Fields
 `smu_wrapper_toggle_exclusions.el` already names are skipped.
 
+Records that name a signal or condition their module no longer has were removed
+by hand, without a regeneration. The design moved the object to `sep_dtp_wrap`,
+renamed it or removed it. The file has no record for module `sep_dtp_wrap`, so
+an object that moved there is graded, also where a class below states its fact.
+`SEP-OTP-DBG-TIED`, `BENCH-NO-ECC-INJECTION` and the condition rows of
+`LC-SIGINT-ENCODED` have no record left. `UNION-ALIAS` has no record in this
+file either: its records are in `smu_wrapper_toggle_exclusions.el`.
+
 | Class | Fact | Retired by |
 |---|---|---|
 | `MEM-MACRO` | data, mask, strobe, parity and ECC words of the SMC and SEP RAM, ROM and TCM interfaces; `smu.sv` connects each such `u_smc`/`u_sep` port straight to its own port and `smu_wrapper.sv` connects that to `hw/top/smc_ip_integration.sv` or `hw/top/sep_ip_integration.sv`, where the macros are; no SMU logic reads or writes the words | an SMU process on these words, or the macros moving under `u_smu` |
 | `MEM-MACRO-CONTROL` | address, request, enable, write-enable, mode and handshake fields of the same interfaces; `smu.sv` (797-850, 930-971) connects each interface whole between `u_smc` or `u_sep` and its own port, `smu_wrapper.sv` carries it whole to the macros, and no SMU logic reads or drives a field; the rows left uncovered record which rows the owning CPU or controller touched, which the SMC and SEP benches grade | an SMU process on one of these interfaces, or a macro moving under `u_smu` |
 | `AXSIZE-BUS-WIDTH` | AxSIZE[2] of every AXI4 channel in scope: each carries a 64-bit data bus (`smu_axi_xbar_pkg.sv` 31 and the `smc_pkg`/`sep_pkg` channel types), and AXI4 allows no transfer size wider than the bus, so AxSIZE stays at or below 3 | an AXI4 channel wider than 64 bits |
-| `SEP-OTP-DBG-TIED` | the SMC and SEP OTP bridge terms of the SEP debug-disable vector in `smu`; `sep_lifecycle_ctrl.sv` (264-265) assigns both 1'b0 | `sep_lifecycle_ctrl` driving either term from the lifecycle state |
+| `SEP-OTP-DBG-TIED` | the SMC and SEP OTP bridge terms of the SEP debug-disable vector, `sep_dbg_disable` in `sep_dtp_wrap`; `sep_lifecycle_ctrl.sv` (264-265) assigns both 1'b0 | `sep_lifecycle_ctrl` driving either term from the lifecycle state |
 | `EXT-TRNG-STREAM-TIED` | the external TRNG AXI-stream requests into the SEP; `hw/top/sep_ip_integration.sv` (773) assigns every stream `'{default: '0}` | an integration shell that connects an external TRNG stream source |
 | `SEP-DEBUG-LANES` | bits [383:0] of the external debug bus in `smu`, the SEP half: `sep.sv` (1186-1275) packs SEP-internal status into 24 sixteen-bit lanes and `smu.sv` (1312-1315) only concatenates it under the adopter's bits for the SMC debug mux; the SEP bench grades each source | SMU logic that reads a SEP debug lane |
 | `JTAG2AXI-FIXED` | the AXI attributes the DTP JTAG2AXI bridges drive as constants -- AxID 0, AxLEN 0, INCR, AxLOCK 0, AxCACHE 4'b0010, AxPROT 3'b000, AxQOS and AxREGION 0 (`jtag2axi.sv` 147-151, 1248-1283, and 84/112 for the AXI4-Lite prot outputs) -- on the nets `smu.sv` (640-645, 720-723, 893-894) connects straight from each bridge to its target; only the bits those constants hold at 0 are taken | a JTAG2AXI bridge that programs any of these attributes |
 | `AXI-USER` | the user sideband, which the pulp crossbar and the ID converters copy beside the channel | an SMU decode or remap that reads it |
 | `AXI-DATA` | write data, write strobe and read data of every AXI and AXI-Lite channel; the SMU decodes addresses and converts ids and passes data through | an SMU unit that inspects or rewrites data or strobe |
 | `RTL-CONSTANT` | `lsio_interface_select_o` following the SPI enable `smu.sv` takes from `sep_io_pkg::ot_spi_pad_map`, which sets it to 1 with SEP present | the SPI enable becoming programmable |
-| `RTL-CONSTANT` | the SEP SPI pad fields `sep_io_pkg::ot_spi_pad_map` (`sep_io_pkg.sv` 79-96) assigns a constant -- enable, txd[7:4], the dqs and dq[7:4] enables and the three mem_rebar pads -- on `sep_spi_*` and `gen_sep.sep_spi_pads.*` in `smu` (`smu.sv` 1120-1137); `-cm_noconst` does not see through the function call | `ot_spi_pad_map` driving one of these fields from a register or a port |
+| `RTL-CONSTANT` | the SEP SPI pad fields `sep_io_pkg::ot_spi_pad_map` (`sep_io_pkg.sv` 79-96) assigns a constant -- enable, txd[7:4], the dqs and dq[7:4] enables and the three mem_rebar pads -- on `sep_spi_*` in `smu`; their source `gen_sep.sep_spi_pads.*` is in `sep_dtp_wrap` (`sep_dtp_wrap.sv` 837-854) and has no record; `-cm_noconst` does not see through the function call | `ot_spi_pad_map` driving one of these fields from a register or a port |
 | `UNION-ALIAS` | the `locks` and `fields` views of the packed-union eFuse shadow map; `values` stays graded | `efuse_map_t` ceasing to be a union |
 | `SEP-OWNED` | `sep_cpu_trace_o`, the lockstep pair, `sep_ext_interrupts_i` and `entropy_rosc_sample_clk_i`, which `smu.sv` only routes and the SEP bench grades | SMU logic consuming one of them |
 | `REGISTER-WIDTH` | bits [55:32] of `smu`'s `sep_region_size_o`: `sep_cpu_ctrl` SEP_REGION_SIZE carries its size in [31:0] and reserves [63:32], so the 56-bit port is that field zero-extended, and `smu.sv` hands the crossbar only [31:0] | SEP_REGION_SIZE.size widening past bit 31 |
 | `REGISTER-FIXED` | bits [31:0] of `smu`'s `sep_region_size_o`: `sep_cpu_ctrl` SEP_REGION_SIZE.size is read-only at `0x0100_0000` (`sep_cpu_ctrl.rdl`; `hw/sys/sep/doc/fabric.adoc`, "Address Remapping"), so the field is a constant, and so is the crossbar's `sep_region_size_i`, which `smu.sv` feeds from those bits. `smc_region_size_o` of `smu` and `smu_wrapper` and `smc_region_size_i` of the crossbar: `smc_base_config` REGION_SIZE.size is read-only at `0x0100_0000` (`smc_base_config.rdl`: "16MB (0x100_0000), fixed"), so every bit is a constant | SEP_REGION_SIZE.size or the SMC REGION_SIZE.size becoming software-writable |
-| `LC-SIGINT-ENCODED` | design fact: `efuse_shadow_regs.sv` (282-285, 350) keeps the raw 4-bit LC_STATE and re-encodes it with `prim_diff_encode_multi`, so the word the SEP exports is always a valid differential pair and the decoders in `sep_lifecycle_ctrl.sv` and `smc_efuse_wrapper.sv` fire only on corruption in flight. Takes `lc_sigint_err_o`, `sep_lc_sigint_err` and `smc_ras_o.lc_sigint_err` in `smu`, and the uncovered rows of the `smu.sv` assignments to `lc_sigint_err_o`, which the generator finds in the source | a fault-injection bench that corrupts the exported pair |
+| `LC-SIGINT-ENCODED` | design fact: `efuse_shadow_regs.sv` (282-285, 350) keeps the raw 4-bit LC_STATE and re-encodes it with `prim_diff_encode_multi`, so the word the SEP exports is always a valid differential pair and the decoders in `sep_lifecycle_ctrl.sv` and `smc_efuse_wrapper.sv` fire only on corruption in flight. Takes `lc_sigint_err_o` in `smu`. The OR of the SEP and SMC errors that drives it is in `sep_dtp_wrap` (`sep_dtp_wrap.sv` 832), and its condition rows have no record | a fault-injection bench that corrupts the exported pair |
 | `ATOP-DISABLED` | `smu_axi_xbar.sv` (107) builds the crossbar with `ATOPs(1'b0)` and `tb_wrapper_top.sv` ties the inbound AWATOP to 0; takes every `aw.atop` field | a crossbar built with ATOPs enabled |
 | `FIXED-OUTBOUND-ATTRIBUTES` | bench scope: AxCACHE, AxPROT, AxQOS, AxREGION, AxLOCK and AxBURST on `smc_output_axi_req` and the crossbar's `smc_out` port; the leaves reach that path only through the two SMC masters a toolchain-free leaf drives, which hold them constant (`jtag2axi.sv` 1184-1216, the iDMA frontend `idma_reg.sv.tpl` 155-159). On the crossbar's `ext_out` side and `smu_axi_out` SEP traffic moves AxCACHE and AxREGION, so only the fields `OUTBOUND-FIXED-ATTRIBUTES` names are taken there | outbound traffic from the SMC CPU |
 | `SEP-INITIATOR-FIXED` | AxLEN, AxLOCK, AxQOS, AxBURST[1], AxPROT[2:1] and ID bits 2 and 5 on the SEP's outbound channel up to the crossbar's `sep_out` port and on the dedicated SEP-to-SMC channel. Only the load/store unit, the debug system bus and the secure DMA reach them (`sep_local_axi_xbar_pkg.sv` 140-146); the load/store unit issues AxLEN 0, INCR, AxLOCK 0, AxQOS 0, AxPROT 3'b001 and a bus-buffer index below four as ID (`el2_lsu_bus_buffer.sv` 213, 519, 878-904), the system bus the same attributes with ID 0 (`el2_dbg.sv` 756-790), the DMA AxPROT 0 (`tlul_to_axi_lite.sv` 158) with FIXED and zero AxLEN, AxLOCK, AxQOS and ID (`axi_lite_to_axi.sv` 38-66); the crossbar puts an initiator index of at most 3 in ID bits [5:3] | a SEP initiator on these channels that issues bursts, locks, QoS, non-secure or instruction accesses, or IDs of four or more |

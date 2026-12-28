@@ -69,7 +69,7 @@ Requirements; ``doc/integrator/src/smu-sep.adoc``, ``dbg_disable_o`` polarity):
                     the leg B ``TOKEN_ZERO`` match every gated port reads 0.
   CHK-FUSE-DFT-CLASS ``sep_fuse_dft_disable_o`` and ``smc_fuse_dft_disable_o`` read 1
                     (path disabled) on the same clocks of every epoch (flops on
-                    ``clk_i``, ``lifecycle_controller.adoc:877-878``), 0 (path open)
+                    ``clk_i``, ``lifecycle_controller.adoc:885-886``), 0 (path open)
                     under the leg B
                     ``TOKEN_ZERO`` match, 1 at the first clock after the bring-up
                     ``rst_ni`` release with fuse sense running, SEC_DIS 0 and the
@@ -241,7 +241,7 @@ OKAY = 0
 # LC_STATE integrity error (hw/sys/sep/doc/otp_fuse_controller.adoc:157-168).
 DENY_RDATA = 0xBADCAB1E
 # First graded clock of the gate ports in an epoch, counted from the first clock the
-# error reads 1: the ports leave flops on clk_i (lifecycle_controller.adoc:865, :877-878).
+# error reads 1: the ports leave flops on clk_i (lifecycle_controller.adoc:865, :885-886).
 GATE_FIRST_CLK = 1
 # Bounds (clocks or reads). A timeout fails the check the wait feeds.
 SIGINT_BOUND = 200

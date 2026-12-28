@@ -126,7 +126,7 @@ base answers the response the memory-map RDL states for the row: ``ocah_gap_resp
 is ``OCAH_SEP_DECERR`` (DECERR, 0xBADCAB1E) in
 ``hw/sys/sep/regs/include/sep_memory_map.rdl``, read through
 ``env.sep_decode_resp.expected_unbacked`` (the response is the inbound-port
-answer, ``hw/sys/sep/doc/memory_map.adoc:69-72``).
+answer, ``hw/sys/sep/doc/memory_map.adoc:71-74``).
 CTRL-FILT-RSVD-ALLOW reads a staged SRAM word through the same entry first and
 needs that word back, so the DECERR is not a filter denial.
 
@@ -829,7 +829,7 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
         )
         # Each refused write is graded against a read of the same register just
         # before it: "reads still return the locked configuration"
-        # (hw/ip/axi_filter/doc/index.adoc:151-156). The read stays outside the
+        # (hw/ip/axi_filter/doc/index.adoc:158-162). The read stays outside the
         # coverage window; the window holds the write and its read-back.
         lock_bit = 1 << FILTER_LOCKED_HI_BIT
         lo_addr = cell.cfg_addr
@@ -1061,7 +1061,7 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
         states for the row (``ocah_gap_resp`` = ``OCAH_SEP_DECERR`` in
         ``hw/sys/sep/regs/include/sep_memory_map.rdl``), from
         ``expected_unbacked``; it is the answer at the inbound AXI port
-        (``hw/sys/sep/doc/memory_map.adoc:69-72``).
+        (``hw/sys/sep/doc/memory_map.adoc:71-74``).
         A filter denial gives the same code and data, so CTRL-FILT-RSVD-ALLOW
         first reads the last SRAM word through the same entry, whose window
         runs from that word to the Reserved base: the staged value shows the entry

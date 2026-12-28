@@ -485,9 +485,10 @@ Values with no stated golden are logged only (``INFO-EDN-*``, ``INFO-CSRNG-*``,
 ``INFO-DRBG-*``). ``INFO-DRBG-SEED-INGRESS`` logs the ESRC words the seed packer
 accepts and drops: no SEP text states the seed FIFO depth.
 ``INFO-CSRNG-GENBITS-GATE`` also logs the two CSRNG gate inputs at the DRBG instance
-(``csrng_sw_app_read_en_o``, ``csrng_lc_hw_debug_en_o``) and the run's lifecycle
-source: hw/ip/drbg/doc/architecture.adoc:47 says these signals gate the software
-read, and no text states their value per lifecycle state.
+(``csrng_sw_app_read_en_o``, ``csrng_lc_hw_debug_en_o``) and the run's lifecycle source: no text
+states the value of the software read enable per lifecycle state; the hardware-debug enable follows
+Case 3 (hw/sys/sep/doc/lifecycle_controller.adoc, Debug and Test Port Path Gating) and
+``CHK-CSRNG-LC-DBG-EN`` of ``sep_lcc_demote_feat_ctrl_matrix_test`` grades it.
 
 Open-value legs (logged, not graded; each control fails the leaf):
   CTRL-CSRNG-BUS-CMP  two known-answer Generates with the same seed (an

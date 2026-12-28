@@ -203,8 +203,12 @@ Checkers:
               RETURN_ARG 0, and with a reserved bit in DEST_VALID returns
               RC_INVALID_ARG with RETURN_ARG 1. Both responses must carry
               the RETURN_ARG word, so a missing one does not read as 0. The
-              five other reserved-bit and empty-mask frames are logged as
-              INFO-CMD-ARG-EDGE (no spec states their code or argument)
+              reserved-bit frames of REVOKE, TRANSFER and ENGINE_SHRED and
+              the TRANSFER mask 0 are logged as INFO-CMD-ARG-EDGE (no spec
+              states their code or argument)
+  CHK-SHRED-ARG
+              CMD_ENGINE_SHRED with mask 0 returns RC_INVALID_ARG with
+              RETURN_ARG 0 on the wire (firmware.adoc:538-540, :573-575)
   CHK-VAULT-FILL
               with F = KPV_SLOTS minus the slots of the leaf's live keys
               (each live key is at most 16 words, one slot), F single-slot
@@ -287,6 +291,11 @@ Not covered:
     key-path tap instead, as whole-vector terms that a correct KM fails with
     probability at most 2^-128 each; the shred write order and the number of
     shred passes are not graded.
+
+FCOV owner window (``env/sep_fcov_gate.py``): open from the transfer on the
+revoked handle (CHK-CLOSED) to the end of CHK-REVOKE-TWICE on the full vault. A
+refusal cell of ``cp_cmd_x_outcome`` samples when its ``km_cmdset_pass`` bit
+rises, after its check and CHK-ALIVE pass.
 """
 
 from __future__ import annotations
@@ -299,6 +308,7 @@ import pyuvm
 from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
 from env.sep_aes_golden import aes256_ecb_encrypt_words
 from env.sep_crc_golden import crc8_rohc, crc32c
+from env.sep_fcov_gate import close_graded_window, open_graded_window, set_km_cmdset_pass
 from env.sep_km_img_h import KPV_SLOT_WORDS, KPV_SLOTS
 from env.sep_reg_meta import CHeaderRegBlock, ip_c_header
 from env.sep_seeded_rng import SepSeededRng
@@ -340,6 +350,8 @@ from seq_lib.sep_km_mailbox_seq import (
     SepKmMailbox,
 )
 from seq_lib.sep_sw_reset_seq import SW_RESET_N_BIT
+
+TEST = "sep_km_command_set_rand_test"
 
 # Lowest reserved bit of the KEY_HANDLE and DEST_VALID / DEST_ENGINE payload
 # words (bits [7:0] carry the field), and the first REQ_SIZE above the 7-bit
@@ -1084,6 +1096,7 @@ class sep_km_command_set_rand_test(sep_base_test):
         )
         self.logger.info("CHK-REVOKE PASS: rc=0 with handle 0x%02x echoed", gen_handle)
 
+        open_graded_window(TEST, self.logger)
         # The handle is still a legal value, so this too is refused by the
         # registry lookup rather than by argument validation.
         rc, _ = await self.km.key_transfer(handle=gen_handle, dest=KM_DEST_AES)
@@ -1101,6 +1114,7 @@ class sep_km_command_set_rand_test(sep_base_test):
             rc,
         )
         await self._check_alive("post-revoked-transfer")
+        await self._fcov_refusal(KM_CMD_KEY_TRANSFER)
         await self._revoke_twice(gen_handle, "revoked", full_vault=False)
         await self._arg_edge(gen_handle)
 
@@ -1280,6 +1294,7 @@ class sep_km_command_set_rand_test(sep_base_test):
             arg,
         )
         await self._check_alive("post-otp-lock")
+        await self._fcov_refusal(KM_CMD_OTP_READ_LOCK_COLD)
 
         # --- CHK-RECOV: SEP flush raises recoverable fault, ACK clears it -----
         await self.poll_internal_irq(_KM_RECOV, 0)
@@ -1434,6 +1449,7 @@ class sep_km_command_set_rand_test(sep_base_test):
         )
         await self._vault_fill(cfg, live, revoked=gen_handle)
         await self._revoke_twice(gen_handle, "full-vault", full_vault=True)
+        close_graded_window(self.logger)
 
         # --- CHK-OTP-CHG-DORMANT: the OTP-change bit stays set -----------------
         await self._otp_change_dormant(otp_en_boot)
@@ -1658,6 +1674,7 @@ class sep_km_command_set_rand_test(sep_base_test):
         )
         self.logger.info("INFO-VAULT-FULL-GEN-ARG LOG arg=%s", _arg_str(gen_arg))
         await self._check_alive("post-vault-full")
+        await self._fcov_refusal(KM_CMD_KEY_LOAD)
 
     async def _aes_shred(self, cap: _AesKeyPortWrites) -> tuple[int, int, int]:
         """CMD_ENGINE_SHRED of AES under the key-path capture.
@@ -1815,6 +1832,7 @@ class sep_km_command_set_rand_test(sep_base_test):
             slot,
         )
         await self._check_alive(f"post-revoke-twice-{site}")
+        await self._fcov_refusal(KM_CMD_KEY_REVOKE)
 
     async def _vault_warm_load(self, *, stale: int) -> None:
         """CHK-VAULT-WARM-LOAD: after a KM warm reset the full vault takes a load
@@ -1987,8 +2005,9 @@ class sep_km_command_set_rand_test(sep_base_test):
         """Key commands with a reserved argument bit, an empty mask or an
         out-of-range field. Each targets the revoked handle or the unused ML-KEM
         message engine, so a command the KM accepts changes no state a later
-        check reads. The two CMD_KEY_GENERATE frames are graded (CHK-GEN-ARG);
-        the others are logged (INFO-CMD-ARG-EDGE)."""
+        check reads. The two CMD_KEY_GENERATE frames (CHK-GEN-ARG) and the
+        CMD_ENGINE_SHRED mask 0 (CHK-SHRED-ARG) are graded; the others are
+        logged (INFO-CMD-ARG-EDGE)."""
         cases = (
             ("revoke_rsvd", KM_CMD_KEY_REVOKE, [revoked | _ARG_RESERVED]),
             ("transfer_rsvd", KM_CMD_KEY_TRANSFER, [revoked | _ARG_RESERVED, KM_DEST_AES]),
@@ -2004,17 +2023,24 @@ class sep_km_command_set_rand_test(sep_base_test):
         )
         # firmware.adoc "0x22 - CMD_KEY_GENERATE" states RC_INVALID_ARG with the
         # index of the invalid payload word: 0 for REQ_SIZE, 1 for DEST_VALID.
-        graded_arg = {"generate_size": 0, "generate_dest": 1}
+        # "0x25 - CMD_ENGINE_SHRED" allows any nonzero subset of the engines and
+        # answers an invalid argument the same way; its mask is payload word 0.
+        graded = {
+            "generate_size": ("CHK-GEN-ARG", 0),
+            "generate_dest": ("CHK-GEN-ARG", 1),
+            "shred_mask0": ("CHK-SHRED-ARG", 0),
+        }
         for case, cmd, payload in cases:
-            if case in graded_arg:
+            if case in graded:
                 # The graded frames require a RETURN_ARG on the wire: a missing
-                # one would read as 0, which is the golden of generate_size.
+                # one would read as 0, which is the golden of generate_size and
+                # shred_mask0.
                 seq = await self.km.send_command(cmd, payload)
                 rc, arg = await self.km.recv_resp_cmd(cmd, seq, require_arg=True)
                 await self.km.check_outbound_empty(f"POST-RAW-0x{cmd:02x}")
             else:
                 rc, arg = await self._resp_cmd(cmd, payload)
-            if case not in graded_arg:
+            if case not in graded:
                 self.logger.info(
                     "INFO-CMD-ARG-EDGE LOG cmd=0x%02x case=%s code=%d arg=%s",
                     cmd,
@@ -2023,13 +2049,23 @@ class sep_km_command_set_rand_test(sep_base_test):
                     _arg_str(arg),
                 )
                 continue
-            exp_arg = graded_arg[case]
+            chk, exp_arg = graded[case]
             assert rc == KM_RC_INVALID_ARG and arg == exp_arg, (
-                f"CHK-GEN-ARG FAIL: case={case} code={rc} arg=0x{arg:08x}, expected "
+                f"{chk} FAIL: case={case} code={rc} arg=0x{arg:08x}, expected "
                 f"code={KM_RC_INVALID_ARG} (RC_INVALID_ARG) arg=0x{exp_arg:08x}"
             )
-            self.logger.info("CHK-GEN-ARG PASS: case=%s code=%d arg=0x%08x", case, rc, arg)
+            self.logger.info("%s PASS: case=%s code=%d arg=0x%08x", chk, case, rc, arg)
         await self._check_alive("post-arg-edge")
+        await self._fcov_refusal(KM_CMD_KEY_GENERATE)
+        await self._fcov_refusal(KM_CMD_ENGINE_SHRED)
+
+    async def _fcov_refusal(self, cmd: int) -> None:
+        """Label the graded refusal of ``cmd`` as passed for the coverage sampler."""
+        clk = cocotb.top.clk_i
+        set_km_cmdset_pass(cmd, self.logger)
+        await ClockCycles(clk, 2)
+        set_km_cmdset_pass(None, self.logger)
+        await ClockCycles(clk, 2)
 
     async def _check_alive(self, tag: str) -> None:
         """CHK-ALIVE: the KM is still in its loop and has not latched a fault.

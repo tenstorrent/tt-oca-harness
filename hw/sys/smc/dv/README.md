@@ -264,7 +264,7 @@ leaf set. Use `--dut smc --items all --list` for the catalog.
 | `sanity` | SMC_DUAL class: the three `target = "dual"` bring-up leaves, each loading a ROM or firmware image; held out of `all`, which elaborates one target per run, and of the coverage merge, which cannot combine the `dual` elaboration with `default` |
 | `axil`, `clock`, `combined`, `gpio`, `i2c`, `irq`, `reset`, `uart` | feature subsets of `all` for a local run of one area |
 | `occp_rom` | every BL0/SMC ROM case except `smc_occp_ring_buffer_stress_test`, left out for runtime; includes the hours-long `smc_occp_dual_unsecure_boot_test` and is run on demand |
-| `occp_boot`, `held_out` | on-demand hold-outs (runtime, or waiting on an RTL fix); not in `all` |
+| `occp_boot`, `held_out` | on-demand hold-outs (runtime, waiting on an RTL fix, or a sweep of rules `all` also grades); not in `all` |
 
 Non-ROM leaves outside `all` are defined in `testlists/holdout.toml`, which
 states why. ROM/OCCP leaves outside `all` are defined in

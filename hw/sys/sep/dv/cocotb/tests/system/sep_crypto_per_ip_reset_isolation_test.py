@@ -175,7 +175,7 @@ Isolation proof (both directions, then the remaining isolated bits):
                     TRNG-only reset reads its RDL reset value after the
                     release: the TRNG reset is a full-IP reset in which "all
                     entropy-source CSRs and FIPS_LOCK return to reset values"
-                    (``hw/ip/entropy_source/doc/architecture.adoc:224-227``).
+                    (``hw/ip/entropy_source/doc/architecture.adoc:221-224``).
                     Control: FIPS_LOCK reads 1 after the set, before the reset.
   * CHK-TRNG-NEIGHBORS  idle HMAC DIGEST and AES DATA_OUT survive a shared
                     TRNG-only reset. SW_RESET_N inside the window shows the
@@ -3217,7 +3217,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         # Self-reset evidence is the first CTRL_SHADOWED read after the AES
         # pulse: every field returns to its register-map reset
         # (vendor/lowRISC/opentitan/upstream/hw/ip/aes/data/aes.hjson:627-804;
-        # hw/sys/sep/doc/crypto.adoc:97 gives each accelerator its own
+        # hw/sys/sep/doc/crypto.adoc:99 gives each accelerator its own
         # software reset). The read before the pulse shows the programmed
         # ECB-256 ENC value, which differs from that reset, so the check can
         # fail on a pulse that did not land. DATA_OUT after the pulse has no

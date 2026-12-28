@@ -528,7 +528,7 @@ class sep_efuse_lcc_lc_state_stitch_test(sep_base_test):
                 # The four fields read as zero downstream while SECURE_TM is 1
                 # (hw/sys/sep/doc/otp_fuse_controller.adoc:24-25), and the eFuse
                 # controller masks the secret shadow outputs to zero
-                # (hw/sys/sep/doc/test_mode.adoc:61-62).
+                # (hw/sys/sep/doc/test_mode.adoc:62-63).
                 for name in _SECRET_FIELDS:
                     blanked = self._sensed_secret(image, name)
                     assert blanked == 0, (

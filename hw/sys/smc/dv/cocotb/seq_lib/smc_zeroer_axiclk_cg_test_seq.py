@@ -15,28 +15,32 @@ evidence token carries a `*_scored` field per cell naming the verdict it scored:
 * COMPLETION -- the follow-on op must start and complete a write to its own
   destination `P2_DEST_OP2`, at every swept timing including the
   1-cycle-before overlap (`completion_scored=1`).
-* MID-BUSY GLITCH -- while zeroer_busy_o==1 for either operation,
-  axi_clk_enable must stay asserted, at every swept timing
-  (`mid_busy_glitch_scored=1`).
+* MID-BUSY GLITCH -- from the first edge after zeroer_busy_o rises until it
+  falls, for either operation, axi_clk must have a rising edge at every
+  clk_smc_i rise, at every swept timing (`mid_busy_glitch_scored=1`).
 
-A deassert gap STRICTLY BETWEEN the two busy pulses is permitted and logged,
-never scored.
+A deassert gap STRICTLY BETWEEN the two busy pulses is permitted and logged. The
+clock is compared with busy over the busy window of the P1 flow and over the whole
+P2 sweep: `zeroer.adoc` runs axi_clk while the zeroer is busy and names no idle
+cycles after it, so it has an edge at every clk_smc_i rise with busy high and at no
+other rise, the gap included.
 
 CHK-ZEROER-AXICLK-NOGLITCH is scoped to the busy spans, not to the whole
 busy-to-idle boundary: the 3-write DEST_ADDR->SIZE->CTRL_STATUS trigger protocol
 has a multi-cycle turnaround through this frontdoor, so a deassert gap between
 the two busy pulses is inherent at every swept timing regardless of the DUT.
 
-`_p2_race_cell` classifies every deasserted (enable==0) sample as either
+`_p2_race_cell` classifies every clk_smc_i rise without an axi_clk edge as either
 mid-busy (busy==1 at that sample: scored) or an inter-busy gap (busy==0,
 strictly between op1's busy-fall and op2's busy-reassert: logged with start
-cycle, end cycle and duration), independent of the swept timing.
+cycle, end cycle and duration), independent of the swept timing. A clock that runs
+on in the gap is caught by the compare over the sweep.
 """
 
 from __future__ import annotations
 
 import cocotb
-from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge, Timer
+from cocotb.triggers import ClockCycles, RisingEdge
 from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
 
 from . import smc_addr_map as _addr
@@ -49,9 +53,6 @@ IDLE_OBSERVE = 16
 GATE_OFF_TIMEOUT_SMC = 256
 BUSY_TIMEOUT_SMC = 256
 ZEROER_WAIT_CYCLES = 200
-# Bound on the frontdoor accesses that program the gate enable, from the start
-# of the latency sampling task to the enable's rising edge.
-ENABLE_EDGE_TIMEOUT_SMC = 256
 
 # Authoritative map (also re-exported via smc_cg_obs_utils).
 CLOCK_GATE_CONTROL = _addr.CLOCK_GATE_CONTROL
@@ -161,6 +162,26 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
         """
         return int(self._dut().tb_output_axi_last_addr.value)
 
+    async def _clock_after_enable(self) -> tuple[int, int, int]:
+        """Raise tb_zeroer_cg_en on an idle zeroer; return (axi_clk edges, rises, high samples).
+
+        The recording starts before the enable write and ends IDLE_OBSERVE rises after its
+        readback, so no edge in between goes unseen. axi_clk has to run at every rise before
+        the enable. The last IDLE_OBSERVE rises also sample the level of the clock, since a
+        clock that is parked at 1 has no edge.
+        """
+        dut = self._dut()
+        meter = cg.GatedClockMeter(dut, "tb_zeroer_gated_axi_clk", "tb_zeroer_cg_en")
+        await self._program_cg(zeroer_en=True)
+        high = await cg.count_enabled_at_smc_rise(dut, "tb_zeroer_gated_axi_clk", IDLE_OBSERVE)
+        assert cg.sample_bit(dut, "tb_zeroer_busy") == 0
+        before, after = cg.split_at_enable(await meter.finish(), "tb_zeroer_cg_en")
+        assert all(before), (
+            f"axi_clk has {sum(before)} edges in the {len(before)} clk_smc_i rises before the "
+            f"gate enable, expected one at each"
+        )
+        return sum(after), len(after), high
+
     async def _wait_zeroer_idle(self) -> None:
         dut = self._dut()
         for _ in range(ZEROER_WAIT_CYCLES):
@@ -176,11 +197,41 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
         await self.csr_write("ZEROER_SIZE", ZEROER_CTRL_SIZE, len(ZEROER_POISON), length=8)
         await self.csr_write("ZEROER_CTRL_STATUS_START", ZEROER_CTRL_STATUS, 0x1, length=8)
 
+    async def _sample_cycle(self) -> tuple[int, int]:
+        """One clk_smc_i period; returns (busy after the rise, axi_clk rose with the rise).
+
+        The clock is taken by its edge, not by its level, so a clock stuck at 1 reads as off.
+        """
+        dut = self._dut()
+        _, edge = await cg.clock_step(dut, "tb_zeroer_gated_axi_clk", "tb_zeroer_busy")
+        return cg.sample_bit(dut, "tb_zeroer_busy"), edge
+
+    @staticmethod
+    def _check_run_condition(samples: list[tuple[int, int]], label: str) -> tuple[int, int]:
+        """axi_clk has an edge at exactly the rises with busy high (`zeroer.adoc`, table).
+
+        The recording starts with the gate enabled and busy low. Returns the number of rises
+        with busy high, and of the idle ones after the first of them.
+        """
+        errors = cg.gated_clock_errors(samples, 0)
+        assert not errors, (
+            f"{label}: axi_clk differs from zeroer_busy_o at {len(errors)} of {len(samples)} "
+            f"clk_smc_i rises: {errors[:8]}"
+        )
+        levels = [busy for busy, _ in samples]
+        busy_rises = sum(levels)
+        idle_after = len(levels) - levels.index(1) - busy_rises if busy_rises else 0
+        assert busy_rises and idle_after >= IDLE_OBSERVE, (
+            f"{label}: {busy_rises} busy rises and {idle_after} idle rises after the first of "
+            f"them, expected both in the recording"
+        )
+        return busy_rises, idle_after
+
     async def _measure_busy_window_toggles(self) -> tuple[int, int, int]:
         """Resume delta + every-cycle enable count from resume through busy clear.
 
         `zeroer.adoc`, clock gating control table: axi_clk "runs while" the zeroer is busy.
-        Busy and the clock are sampled after the same clk_smc_i edge, so a busy that rises
+        Busy is sampled after the clk_smc_i edge the clock is compared with, so a busy that rises
         after edge T can turn on edge T+1 at the earliest: a delta of 1 is the sampling
         offset, not an allowance. The every-cycle proof starts at that edge.
         """
@@ -196,15 +247,8 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
 
         async def _mon() -> None:
             while not state["done"] and state["smc"] < BUSY_TIMEOUT_SMC * 8:
-                await RisingEdge(dut.clk_smc_i)
+                busy, gated_on = await self._sample_cycle()
                 state["smc"] += 1
-                await ReadOnly()
-                busy = cg.sample_bit(dut, "tb_zeroer_busy") == 1
-                gval = dut.tb_zeroer_gated_axi_clk.value
-                if gval.is_resolvable is False:
-                    raise AssertionError("tb_zeroer_gated_axi_clk sample is X/Z")
-                gated_on = int(gval) == 1
-                await Timer(1, unit="ps")
                 if state["busy_at"] < 0 and busy:
                     state["busy_at"] = state["smc"]
                 if state["busy_at"] >= 0 and state["resume_at"] < 0 and gated_on:
@@ -232,20 +276,6 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
 
     # ---- P2 (SMC_CG_P2_002) helpers -----------------------------------
 
-    async def _p2_sample_cycle(self) -> tuple[int, int]:
-        """One clk_smc_i period; returns (busy, axi_clk_enabled) sampled at
-        ReadOnly, same technique as `_measure_busy_window_toggles`."""
-        dut = self._dut()
-        await RisingEdge(dut.clk_smc_i)
-        await ReadOnly()
-        busy = cg.sample_bit(dut, "tb_zeroer_busy")
-        gval = dut.tb_zeroer_gated_axi_clk.value
-        if gval.is_resolvable is False:
-            raise AssertionError("tb_zeroer_gated_axi_clk sample is X/Z")
-        enabled = int(gval)
-        await Timer(1, unit="ps")
-        return busy, enabled
-
     async def _p2_trigger_op(self, dest_addr: int, size: int) -> None:
         await self.csr_write("P2_ZEROER_DEST_ADDR", ZEROER_CTRL_DEST_ADDR, dest_addr, length=8)
         await self.csr_write("P2_ZEROER_SIZE", ZEROER_CTRL_SIZE, size, length=8)
@@ -272,14 +302,14 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
                     f"{int(self._dut().tb_zeroer_gated_axi_clk.value)} "
                     f"tail={timeline[-10:]})"
                 )
-            busy, _en = await self._p2_sample_cycle()
+            busy, _en = await self._sample_cycle()
             timeline.append(busy)
         start_idx = next((i for i, b in enumerate(timeline) if b == 1), None)
         fall_idx = None
         calib_used = 0
         for _ in range(P2_CALIB_TIMEOUT_SMC):
             calib_used += 1
-            busy, _en = await self._p2_sample_cycle()
+            busy, _en = await self._sample_cycle()
             timeline.append(busy)
             if start_idx is None and timeline[-1] == 1:
                 start_idx = len(timeline) - 1
@@ -322,7 +352,7 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
         timeline: list[tuple[int, int]] = []
 
         async def _step() -> None:
-            busy, en = await self._p2_sample_cycle()
+            busy, en = await self._sample_cycle()
             timeline.append((busy, en))
 
         trig1 = cocotb.start_soon(self._p2_trigger_op(P2_DEST_OP1, P2_OP_SIZE))
@@ -453,8 +483,8 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
 
         # Mid-busy glitch scope: op1's own busy tail (resume_idx..fall_idx-1)
         # plus, if observed, op2's own busy span from ITS resume sample
-        # (op2_resume_idx..last_busy_idx). A deassert sample here means
-        # axi_clk_enable==0 WHILE zeroer_busy_o==1 (post turn-on) for one of
+        # (op2_resume_idx..last_busy_idx). A miss here means a
+        # clk_smc_i rise without an axi_clk edge WHILE zeroer_busy_o==1 (post turn-on) for one of
         # the two operations -- exactly what CHK-ZEROER-AXICLK-NOGLITCH's
         # scored claim forbids at every swept timing, no carve-out.
         mid_busy_ranges = [range(resume_idx, fall_idx)]
@@ -548,6 +578,7 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
             timeout_smc=GATE_OFF_TIMEOUT_SMC,
             diag_names=("tb_zeroer_busy",),
         )
+        meter = cg.GatedClockMeter(self._dut(), "tb_zeroer_gated_axi_clk", "tb_zeroer_busy")
         busy_hold = await self._p2_measure_busy_hold()
         cg.mark_fence(self.fence, "FIRST-OP-BUSY")
 
@@ -560,6 +591,9 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
         results: dict[str, dict] = {}
         for label, offset in P2_CELLS:
             results[label] = await self._p2_race_cell(label, offset, busy_hold)
+        await self._wait_zeroer_idle()
+        await ClockCycles(self._dut().clk_smc_i, IDLE_OBSERVE)
+        sweep_samples = await meter.finish()
         cg.mark_fence(self.fence, "BOUNDARY-SWEEP(3-cells)")
         cg.mark_fence(self.fence, "FOLLOWON-OBSERVED")
 
@@ -641,6 +675,8 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
             "cells (full per-cell evidence above in CHK-ZEROER-AXICLK-NOGLITCH/"
             "-COMPLETION lines): " + " | ".join(violations)
         )
+        # Over the whole sweep, the gaps between two busy pulses included.
+        sweep_busy, sweep_idle = self._check_run_condition(sweep_samples, "P2 sweep")
         # Measured contrast carried inside the token: every swept cell must have
         # actually observed its follow-on write-address phase and completed at
         # least one write, and busy_hold must be a real, non-zero measurement.
@@ -661,7 +697,8 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
             "CHK-NONVAC-P2",
             "CHK-NONVAC-P2: SETUP@{}ns < FIRST-OP-BUSY@{}ns < "
             "BOUNDARY-SWEEP(3-cells)@{}ns (FOLLOWON-OBSERVED@{}ns) < PASS "
-            "busy_hold={} cells={} completed={} writes_delta_total={}".format(
+            "busy_hold={} cells={} completed={} writes_delta_total={} "
+            "sweep_busy_rises={} sweep_idle_rises={} sweep_idle_edges=0".format(
                 p2_times[0],
                 p2_times[1],
                 p2_times[2],
@@ -670,6 +707,8 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
                 len(results),
                 cells_completed,
                 cells_writes,
+                sweep_busy,
+                sweep_idle,
             ),
         )
         cg.mark_fence(self.fence, "PASS")
@@ -695,53 +734,36 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
         await self._write_bytes(OUTPUT_FABRIC_ADDR, ZEROER_POISON)
 
         # ---- S1: idle gate-off from the first edge after the gate enable rises ----
-        # With the enable high, busy low and no reset, no row of the table runs axi_clk; the
-        # 1 below is the sampling offset of `measure_gate_off_from_enable`.
+        # With the enable high, busy low and no reset, no row of the table runs axi_clk.
         cg.log_step("S1", "disable_cg=0 (zeroer_cg_en=1), idle, observe axi_clk gates off")
         # Positive control: free-run via disable_cg=1, then drop enable to establish idle.
         await self._program_cg(zeroer_en=False)
         assert cg.sample_bit(dut, "tb_zeroer_cg_en") == 0
         await ClockCycles(dut.clk_smc_i, 4)
-        free = await cg.count_enabled_at_smc_rise(dut, "tb_zeroer_gated_axi_clk", 4)
+        (free,) = await cg.count_edges_at_smc_rise(dut, ("tb_zeroer_gated_axi_clk",), 4)
         assert free == 4, f"axi_clk not free-running under disable_cg: {free}"
         assert cg.sample_bit(dut, "tb_zeroer_busy") == 0
-        # The latency origin is the enable's own rising edge on
-        # tb_zeroer_cg_en: the sampling task starts before the enable write,
-        # so the frontdoor accesses that program the enable cannot move it.
-        gate_off = cocotb.start_soon(
-            cg.measure_gate_off_from_enable(
-                dut,
-                "tb_zeroer_cg_en",
-                "tb_zeroer_gated_axi_clk",
-                enable_wait_smc=ENABLE_EDGE_TIMEOUT_SMC,
-                max_smc=GATE_OFF_TIMEOUT_SMC,
-                diag_names=("tb_zeroer_busy", "tb_zeroer_cg_en"),
-            )
+        idle_enabled, idle_rises, idle_high = await self._clock_after_enable()
+        assert idle_enabled == 0, (
+            f"axi_clk gave {idle_enabled} edges in the {idle_rises} clk_smc_i rises after "
+            f"tb_zeroer_cg_en rose on an idle zeroer, expected none"
         )
-        await self._program_cg(zeroer_en=True)
-        enable_at, gate_off_lat = await gate_off
-        assert cg.sample_bit(dut, "tb_zeroer_cg_en") == 1
-        assert gate_off_lat <= 1, (
-            f"axi_clk still on at the first edge after tb_zeroer_cg_en rose: latency={gate_off_lat}"
+        assert idle_high == 0, (
+            f"axi_clk is high at {idle_high} of {IDLE_OBSERVE} clk_smc_i rises while it is stopped"
         )
-        idle_enabled = await cg.count_enabled_at_smc_rise(
-            dut, "tb_zeroer_gated_axi_clk", IDLE_OBSERVE
-        )
-        edges = idle_enabled
-        assert edges == 0, f"axi_clk still toggling idle: {edges}"
-        within_1 = int(gate_off_lat <= 1)
         cg.emit_chk(
             self.chk_seen,
             "CHK-ZAXI-GATE-OFF-IDLE",
-            f"CHK-ZAXI-GATE-OFF-IDLE: gate_off_within_1cyc={within_1} "
-            f"gate_off_latency={gate_off_lat} origin=tb_zeroer_cg_en_rise "
-            f"enable_edge_sample={enable_at} zero_toggles_idle={IDLE_OBSERVE}",
+            f"CHK-ZAXI-GATE-OFF-IDLE: edges_after_enable={idle_enabled} "
+            f"rises_after_enable={idle_rises} high_samples={idle_high}/{IDLE_OBSERVE} "
+            f"origin=tb_zeroer_cg_en_rise",
         )
         cg.mark_fence(self.fence, "idle-gate-off-observed")
 
         # ---- S2: busy enables clock every cycle for entire busy window ----
         cg.log_step("S2", "trigger zeroer; axi_clk resumes for busy window")
         start_writes = self._write_count()
+        meter = cg.GatedClockMeter(dut, "tb_zeroer_gated_axi_clk", "tb_zeroer_busy")
         delta, enabled_hits, post_resume_cycles = await self._measure_busy_window_toggles()
         assert delta <= 1, f"axi_clk was off on the first edge after busy rose: delta={delta}"
         assert post_resume_cycles > 0, "post-resume busy window empty"
@@ -754,6 +776,10 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
                 break
             await ClockCycles(dut.clk_smc_i, 1)
         await self._wait_zeroer_idle()
+        await ClockCycles(dut.clk_smc_i, IDLE_OBSERVE)
+        busy_rises, idle_rises_after = self._check_run_condition(
+            await meter.finish(), "busy window"
+        )
         resume_ok = int(delta <= 1)
         every_ok = int(enabled_hits == post_resume_cycles)
         cg.emit_chk(
@@ -761,7 +787,8 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
             "CHK-ZAXI-BUSY-ENABLE",
             f"CHK-ZAXI-BUSY-ENABLE: resume_within_1cyc={resume_ok} resume_cyc={delta} "
             f"toggles_every_cycle={every_ok} enabled_hits={enabled_hits} "
-            f"post_resume_cycles={post_resume_cycles}",
+            f"post_resume_cycles={post_resume_cycles} "
+            f"idle_edges_after_busy=0/{idle_rises_after} edges_while_busy={busy_rises}/{busy_rises}",
         )
         cg.mark_fence(self.fence, "busy-enable-observed")
 
@@ -780,8 +807,8 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
         await self._program_cg(zeroer_en=False)
         assert cg.sample_bit(dut, "tb_zeroer_cg_en") == 0
         await ClockCycles(dut.clk_smc_i, 4)
-        disable_cg_enabled = await cg.count_enabled_at_smc_rise(
-            dut, "tb_zeroer_gated_axi_clk", IDLE_OBSERVE
+        (disable_cg_enabled,) = await cg.count_edges_at_smc_rise(
+            dut, ("tb_zeroer_gated_axi_clk",), IDLE_OBSERVE
         )
         edges = disable_cg_enabled
         assert edges == IDLE_OBSERVE, (
@@ -796,7 +823,12 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
         )
         cg.mark_fence(self.fence, "disable-cg-observed")
 
-        # ---- S4: reset override — cool reset asserts ~rst_ni ----
+        # ---- S4: cool reset asserts ~rst_ni; the clock must run ----
+        # `zeroer.adoc`: axi_clk runs while cg_enable_i is low, the zeroer is
+        # busy, or rst_ni is asserted. The reset that asserts rst_ni also
+        # returns zeroer_cg_en to its reset value 0, so the enable is sampled
+        # over the window and reported: with it low, this step shows that the
+        # clock runs during the reset, not which of the two terms runs it.
         cg.log_step("S4", "re-enable CG, gate off, assert cool reset; axi_clk enabled")
         await self._program_cg(zeroer_en=True)
         await cg.wait_gated_off(
@@ -816,7 +848,9 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
             ref_cycles=cg.COOL_RESET_ASSERT_BOUND_REF_CYCLES,
             ref_period_ns=self.cfg.ref_clk_period_ns,
         )
-        edges = await cg.count_enabled_at_smc_rise(dut, "tb_zeroer_gated_axi_clk", IDLE_OBSERVE)
+        cg_en_first = cg.sample_bit(dut, "tb_zeroer_cg_en")
+        (edges,) = await cg.count_edges_at_smc_rise(dut, ("tb_zeroer_gated_axi_clk",), IDLE_OBSERVE)
+        cg_en_last = cg.sample_bit(dut, "tb_zeroer_cg_en")
         assert edges == IDLE_OBSERVE, (
             f"axi_clk gated during reset: edges={edges} "
             f"rst_primary={int(dut.rst_primary_smc_clk_no.value)}"
@@ -826,7 +860,8 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
             self.chk_seen,
             "CHK-ZAXI-RESET-OVERRIDE",
             f"CHK-ZAXI-RESET-OVERRIDE: toggles_during_reset={toggles_rst} "
-            f"edges={edges} window={IDLE_OBSERVE}",
+            f"edges={edges} window={IDLE_OBSERVE} "
+            f"zeroer_cg_en_at_window_start={cg_en_first} zeroer_cg_en_at_window_end={cg_en_last}",
         )
         cg.mark_fence(self.fence, "reset-override-observed")
         # Release the cool reset and wait, bounded, for the primary reset to
@@ -856,27 +891,12 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
         await self._program_cg(zeroer_en=False)
         assert cg.sample_bit(dut, "tb_zeroer_cg_en") == 0
         assert cg.sample_bit(dut, "tb_zeroer_busy") == 0
-        # Same origin as S1: the enable's own rising edge, sampled by a task
-        # that starts before the enable write.
-        post_reset_gate_off = cocotb.start_soon(
-            cg.measure_gate_off_from_enable(
-                dut,
-                "tb_zeroer_cg_en",
-                "tb_zeroer_gated_axi_clk",
-                enable_wait_smc=ENABLE_EDGE_TIMEOUT_SMC,
-                max_smc=GATE_OFF_TIMEOUT_SMC,
-                diag_names=(
-                    "tb_zeroer_busy",
-                    "tb_zeroer_cg_en",
-                    "rst_primary_smc_clk_no",
-                ),
-            )
-        )
-        await self._program_cg(zeroer_en=True)
-        _, post_reset_gate_off_lat = await post_reset_gate_off
-        post_reset_idle_enabled = await cg.count_enabled_at_smc_rise(
-            dut, "tb_zeroer_gated_axi_clk", IDLE_OBSERVE
-        )
+        # Same window as S1: from the enable's own rising edge on.
+        (
+            post_reset_idle_enabled,
+            post_reset_rises,
+            post_reset_high,
+        ) = await self._clock_after_enable()
         cg.mark_fence(self.fence, "post-reset-regate-observed")
 
         # `assert_fence_progress` requires strictly increasing simulation
@@ -901,15 +921,18 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
             f"NONVAC reset-override contrast absent on tb_zeroer_gated_axi_clk: "
             f"reset_override_enabled={edges}/{IDLE_OBSERVE} then, after reset "
             f"release with the Zeroer idle and zeroer_cg_en=1, "
-            f"post_reset_idle_enabled={post_reset_idle_enabled}/{IDLE_OBSERVE} "
-            f"(gate-off latency after release={post_reset_gate_off_lat})"
+            f"post_reset_idle_enabled={post_reset_idle_enabled}/{post_reset_rises}"
+        )
+        assert post_reset_high == 0, (
+            f"after the reset axi_clk is high at {post_reset_high} of {IDLE_OBSERVE} clk_smc_i "
+            f"rises while it is stopped"
         )
         # `idle_enabled == 0` restates S1's assert, `disable_cg_enabled ==
         # IDLE_OBSERVE` restates S3's, and `enabled_hits == post_resume_cycles`
         # restates S2's; the token below carries these measured contrasts.
         assert idle_enabled == 0 and disable_cg_enabled == IDLE_OBSERVE, (
             f"NONVAC contrast absent on tb_zeroer_gated_axi_clk: "
-            f"idle_enabled={idle_enabled}/{IDLE_OBSERVE} "
+            f"idle_enabled={idle_enabled}/{idle_rises} "
             f"disable_cg_enabled={disable_cg_enabled}/{IDLE_OBSERVE}"
         )
         assert post_resume_cycles > 0 and enabled_hits == post_resume_cycles, (
@@ -924,23 +947,24 @@ class smc_zeroer_axiclk_cg_test_seq(SmcCsrSeq):
             "< post-reset-regate-observed@{}ns < PASS "
             "idle_enabled={}/{} busy_enabled={}/{} disable_cg_enabled={}/{} "
             "reset_override_enabled={}/{} "
-            "post_reset_gate_off_latency={} (origin=tb_zeroer_cg_en_rise) "
-            "post_reset_idle_enabled={}/{}".format(
+            "post_reset_idle_enabled={}/{} (from the rise of tb_zeroer_cg_en) "
+            "post_reset_high_samples={}/{}".format(
                 fence_times[0],
                 fence_times[1],
                 fence_times[2],
                 fence_times[3],
                 fence_times[4],
                 idle_enabled,
-                IDLE_OBSERVE,
+                idle_rises,
                 enabled_hits,
                 post_resume_cycles,
                 disable_cg_enabled,
                 IDLE_OBSERVE,
                 edges,
                 IDLE_OBSERVE,
-                post_reset_gate_off_lat,
                 post_reset_idle_enabled,
+                post_reset_rises,
+                post_reset_high,
                 IDLE_OBSERVE,
             ),
         )

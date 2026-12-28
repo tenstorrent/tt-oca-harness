@@ -41,7 +41,10 @@ Commit the source and the lockfile together.
 `workflow_dispatch`. The window is state-driven: every open item with
 incomplete fields, missing assignee, non-house-style title/body, or a
 due reminder is processed; fully-managed items without pending reminders
-are skipped to bound credit use. It applies Project 291 fills,
+are skipped to bound credit use. Items that are archived on the board are
+skipped too. The agent holds no project token: `project-291-read.yml` puts the
+board state into its prompt, and `project-291-write.yml` checks and applies its
+one list of Project 291 changes. It applies Project 291 fills,
 assignments, milestone backstop (`v1.0.0` only for clearly TT-owned issues), and
 title/body consistency. Issue titles keep `[WORKSTREAM/SUBSYSTEM]`. PR
 titles use a path-like scope (`hw/smc:`, `dv:`), or `treewide:`; a PR body

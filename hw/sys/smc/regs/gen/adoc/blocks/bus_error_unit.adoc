@@ -26,7 +26,9 @@ Status registers reporting correctable and uncorrectable I-cache, D-cache, and T
 |===
 | Bits | Field | Access | Reset | Description
 | 63:3 | `Reserved` | - | - a| Reserved
-| 2:0 | `data` | RW | 0x0 a| Cause register. Enumerates different kinds of errors
+| 2:0 | `data` | RW | 0x0 a| Cause of the first captured error; 0 when none is held. Each value equals the bit number of its event in ENABLE, PLIC_ENABLE, ACCRUED_ENABLE and LOCAL_ENABLE.
+While the field is 0, an event enabled in ENABLE loads its cause: 1 ICache TileLink bus error, 2 ICache ECC correctable error, 5 DCache TileLink bus error, 6 DCache ECC correctable error, 7 DCache ECC uncorrectable error. Events in the same cycle load the highest of these values. Hardware never loads 3 or 4.
+Software writes that include byte 0 store the 3-bit value as written, 3 and 4 included, and take priority over a capture in the same cycle; writes to bytes 1-7 only have no effect. Any nonzero value blocks capture until software writes 0.
 |===
 
 [#reg-{regmap-instance}-bus_error_unit-PHYS_ADDR]

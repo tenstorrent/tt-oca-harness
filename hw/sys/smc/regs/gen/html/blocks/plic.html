@@ -56,52 +56,52 @@
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
 <tr><td>31:3</td><td>Reserved</td><td>-</td><td>-</td><td>Reserved</td></tr>
-<tr><td>2:0</td><td>value</td><td>RW</td><td>-</td><td>Priority of interrupt. The higher the set value, the higher the priority.<br>For interrupts with the same priority, the tie is broken by interrupt ID; interrupts with the lowest ID has highest effective priority.<br>Interrupts start counting at 1.</td></tr>
+<tr><td>2:0</td><td>value</td><td>RW</td><td>-</td><td>Priority of interrupt. The higher the set value, the higher the priority.<br>For interrupts with the same priority, the tie is broken by interrupt ID; interrupts with the lowest ID has highest effective priority.<br>Entry s of the PRIORITY array is the priority of source ID s; entry 0 is not a source, reads 0 and ignores writes.</td></tr>
 </table>
 <h3 id="PENDING_11_">PENDING[11]</h3>
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
-<tr><td>31:0</td><td>value</td><td>R</td><td>0x0</td><td>Set to 1 if interrupt source 1 is pending, regardless of its enable or priority setting.<br>Interrupts start counting at 1.</td></tr>
+<tr><td>31:0</td><td>value</td><td>R</td><td>0x0</td><td>Pending bits of sources 1-336, 32 per word: bit n of word k is source ID 32k + n, so source ID s is bit s % 32 of word s / 32. A bit reads 1 while its source is pending, regardless of its enable or priority setting.<br>Bit 0 of word 0 and bits 17-31 of word 10 are not sources and read 0; source ID 0 means no interrupt.</td></tr>
 </table>
 <h3 id="CORE0_MEIP_ENABLE_11_">CORE0_MEIP_ENABLE[11]</h3>
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
-<tr><td>31:0</td><td>value</td><td>RW</td><td>-</td><td>Set bits to 1 if interrupt should be enabled.<br>Interrupts start counting at 1.</td></tr>
+<tr><td>31:0</td><td>value</td><td>RW</td><td>-</td><td>Enable bits of sources 1-336 for this context, 32 per word: bit n of word k is source ID 32k + n, so source ID s is bit s % 32 of word s / 32.<br>Set a bit to 1 to enable its source in this context. Bit 0 of word 0 and bits 17-31 of word 10 are not sources: they read 0 and ignore writes.</td></tr>
 </table>
 <h3 id="CORE1_MEIP_ENABLE_11_">CORE1_MEIP_ENABLE[11]</h3>
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
-<tr><td>31:0</td><td>value</td><td>RW</td><td>-</td><td>Set bits to 1 if interrupt should be enabled.<br>Interrupts start counting at 1.</td></tr>
+<tr><td>31:0</td><td>value</td><td>RW</td><td>-</td><td>Enable bits of sources 1-336 for this context, 32 per word: bit n of word k is source ID 32k + n, so source ID s is bit s % 32 of word s / 32.<br>Set a bit to 1 to enable its source in this context. Bit 0 of word 0 and bits 17-31 of word 10 are not sources: they read 0 and ignore writes.</td></tr>
 </table>
 <h3 id="CORE2_MEIP_ENABLE_11_">CORE2_MEIP_ENABLE[11]</h3>
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
-<tr><td>31:0</td><td>value</td><td>RW</td><td>-</td><td>Set bits to 1 if interrupt should be enabled.<br>Interrupts start counting at 1.</td></tr>
+<tr><td>31:0</td><td>value</td><td>RW</td><td>-</td><td>Enable bits of sources 1-336 for this context, 32 per word: bit n of word k is source ID 32k + n, so source ID s is bit s % 32 of word s / 32.<br>Set a bit to 1 to enable its source in this context. Bit 0 of word 0 and bits 17-31 of word 10 are not sources: they read 0 and ignore writes.</td></tr>
 </table>
 <h3 id="CORE3_MEIP_ENABLE_11_">CORE3_MEIP_ENABLE[11]</h3>
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
-<tr><td>31:0</td><td>value</td><td>RW</td><td>-</td><td>Set bits to 1 if interrupt should be enabled.<br>Interrupts start counting at 1.</td></tr>
+<tr><td>31:0</td><td>value</td><td>RW</td><td>-</td><td>Enable bits of sources 1-336 for this context, 32 per word: bit n of word k is source ID 32k + n, so source ID s is bit s % 32 of word s / 32.<br>Set a bit to 1 to enable its source in this context. Bit 0 of word 0 and bits 17-31 of word 10 are not sources: they read 0 and ignore writes.</td></tr>
 </table>
 <h3 id="CORE0_SEIP_ENABLE_11_">CORE0_SEIP_ENABLE[11]</h3>
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
-<tr><td>31:0</td><td>value</td><td>RW</td><td>-</td><td>Set bits to 1 if interrupt should be enabled.<br>Interrupts start counting at 1.</td></tr>
+<tr><td>31:0</td><td>value</td><td>RW</td><td>-</td><td>Enable bits of sources 1-336 for this context, 32 per word: bit n of word k is source ID 32k + n, so source ID s is bit s % 32 of word s / 32.<br>Set a bit to 1 to enable its source in this context. Bit 0 of word 0 and bits 17-31 of word 10 are not sources: they read 0 and ignore writes.</td></tr>
 </table>
 <h3 id="CORE1_SEIP_ENABLE_11_">CORE1_SEIP_ENABLE[11]</h3>
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
-<tr><td>31:0</td><td>value</td><td>RW</td><td>-</td><td>Set bits to 1 if interrupt should be enabled.<br>Interrupts start counting at 1.</td></tr>
+<tr><td>31:0</td><td>value</td><td>RW</td><td>-</td><td>Enable bits of sources 1-336 for this context, 32 per word: bit n of word k is source ID 32k + n, so source ID s is bit s % 32 of word s / 32.<br>Set a bit to 1 to enable its source in this context. Bit 0 of word 0 and bits 17-31 of word 10 are not sources: they read 0 and ignore writes.</td></tr>
 </table>
 <h3 id="CORE2_SEIP_ENABLE_11_">CORE2_SEIP_ENABLE[11]</h3>
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
-<tr><td>31:0</td><td>value</td><td>RW</td><td>-</td><td>Set bits to 1 if interrupt should be enabled.<br>Interrupts start counting at 1.</td></tr>
+<tr><td>31:0</td><td>value</td><td>RW</td><td>-</td><td>Enable bits of sources 1-336 for this context, 32 per word: bit n of word k is source ID 32k + n, so source ID s is bit s % 32 of word s / 32.<br>Set a bit to 1 to enable its source in this context. Bit 0 of word 0 and bits 17-31 of word 10 are not sources: they read 0 and ignore writes.</td></tr>
 </table>
 <h3 id="CORE3_SEIP_ENABLE_11_">CORE3_SEIP_ENABLE[11]</h3>
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
-<tr><td>31:0</td><td>value</td><td>RW</td><td>-</td><td>Set bits to 1 if interrupt should be enabled.<br>Interrupts start counting at 1.</td></tr>
+<tr><td>31:0</td><td>value</td><td>RW</td><td>-</td><td>Enable bits of sources 1-336 for this context, 32 per word: bit n of word k is source ID 32k + n, so source ID s is bit s % 32 of word s / 32.<br>Set a bit to 1 to enable its source in this context. Bit 0 of word 0 and bits 17-31 of word 10 are not sources: they read 0 and ignore writes.</td></tr>
 </table>
 <h3 id="CORE0_MEIP_THRESHOLD">CORE0_MEIP_THRESHOLD</h3>
 <table>

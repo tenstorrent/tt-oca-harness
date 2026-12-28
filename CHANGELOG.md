@@ -28,6 +28,21 @@ ports) may change in any release; the notes list what an adopter must change.
 
 ### Fixed
 
+- A write to an SMC or SEP register behind a 64-bit to 32-bit converter could
+  get the DECERR or SLVERR response of an earlier write, also one of another
+  manager, when at least three writes were in flight. In the SMC, a core store
+  to an unmapped address during a DMA to registers made later stores to valid
+  registers report an error, and the bus-error unit of another core could
+  record it. An error in the first part of a burst of more than 128 beats of
+  64 bits was lost, and the burst answered OKAY. Each write now gets the
+  errors of its own accesses only. The vendored axi revision has the
+  `axi_dw_downsizer` fix of pulp-platform/axi#451 (#4666).
+- The first full 8-byte write to an SMC scratchpad bank after an uncore reset
+  could raise `smc_ras_o.cluster_ded` with no memory error, and the flag then
+  stayed high until a read of that bank. One of the two read-data registers of
+  the bank had no reset, so the write moved its power-up value, or the last word
+  read before the reset, into the error check. Both registers now reset to 0
+  (#4646).
 - A Test-Logic-Reset or TRST of the DTP TAP, while the JTAG boot-stall override
   held a stall that the pad-57 strap also requested, could release boot stall
   until the next primary reset. The override select and value now cross into
@@ -52,6 +67,16 @@ ports) may change in any release; the notes list what an adopter must change.
   with no source. `ERROR_CODE` now clears only once `STATUS.ERROR` is clear.
   Vendored OpenTitan takes the clear condition of lowRISC/opentitan#31950
   (#3742).
+- The SMC DV firmware driver returned only bits 7:0 of the Bus Error Unit
+  `PHYS_ADDR` from `metal_buserror_get_event_address()`. It now returns the
+  full address (#4662).
+- The Bus Error Unit service sequence in the Programmer's Guide lost an error of
+  another type that arrived between the read and the clear of `ACCRUED_ENABLE`.
+  The sequence now clears `CAUSE` first and reads it again at the end (#4662).
+- An SMC DMA launch with `COMPUTE_CFG.COMPUTE_ENABLE` set and `COMPUTE_OP` 0 made
+  an assertion of the vendored iDMA fail in simulation, though the copy was
+  correct. The register frontend now launches it as a plain copy, without the
+  compute enable. The registers keep the written value (#4709).
 
 ## [0.8.1] - 2026-12-23 (Beta)
 

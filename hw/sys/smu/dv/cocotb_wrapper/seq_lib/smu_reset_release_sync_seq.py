@@ -6,8 +6,9 @@ rst_cold_ni is released at a random phase that sits on no clock edge; the
 deassertion edges of the reference-domain outputs are then required to land
 on a clk_ref_i rising edge and the subsystem primary-reset deassertions on a
 clk_smu_i rising edge, none of them at the release instant itself. Only
-alignment is asserted; the synchronizer depth is unstated, so the cycle count
-is logged, not compared.
+alignment is asserted. ``smc_reset_sync`` has four stages
+(``hw/sys/smc/doc/clk_rst.adoc``, "Reset Synchronization"); the leaf does not
+grade that depth, and logs the cycle count from the release to each output.
 """
 
 from __future__ import annotations

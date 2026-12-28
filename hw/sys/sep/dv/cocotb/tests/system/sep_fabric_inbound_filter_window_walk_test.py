@@ -50,7 +50,7 @@ Checkers:
                      granule that holds it, so the external master reaches
                      every probe word through the filter.
   CHK-WALK-WRITEBACK one drawn entry, two range writes from the reset bounds
-                     (hw/ip/axi_filter/doc/index.adoc:124-129): START and END
+                     (hw/ip/axi_filter/doc/index.adoc:131-136): START and END
                      in one 8-byte granule, neither on its granule edge, read
                      back as the widened values (START rounded down, END
                      rounded up); START and END in two adjacent granules,
