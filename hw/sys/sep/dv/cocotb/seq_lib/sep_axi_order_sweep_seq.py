@@ -1429,6 +1429,18 @@ def _sram_words(rng: SepSeededRng, page: int, n: int) -> tuple[Word, ...]:
     return tuple(out)
 
 
+def _distinct_reg_words(target: str, regs: list[RegInfo], rng: SepSeededRng) -> tuple[Word, ...]:
+    """One word per register, no two primes equal, so a swapped response miscompares."""
+    while True:
+        words = tuple(_reg_word(target, i, rng) for i in regs)
+        if _primes_distinct(words):
+            return words
+
+
+def _primes_distinct(words: tuple[Word, ...]) -> bool:
+    return len({w.prime & w.mask for w in words}) == len(words)
+
+
 def _held_pool(blocks: tuple[str, ...]) -> list[RegInfo]:
     regs, _ = sweep_candidates("m_axi")
     return [i for i in regs if i.block in blocks and "SHADOWED" not in i.name and write_mask(i)]
@@ -1465,7 +1477,7 @@ class SepReadyPressureCfg:
         for label, blocks in HELD_TARGETS:
             pool = _held_pool(blocks)
             picked = rng.sample(pool, min(HELD_MAX_WORDS, len(pool)))
-            words = tuple(_reg_word(label, i, rng) for i in picked)
+            words = _distinct_reg_words(label, picked, rng)
             targets.append(
                 HeldTarget(
                     label,
@@ -1934,12 +1946,13 @@ class SepReadyPressure:
                 "CHK-LSU-COLLIDE", f"readback {w.name}", r, 0, cfg.lsu_final[w.addr], w.mask
             )
         peak = watch.in_flight_max()
-        if peak < 2:
+        if peak < LSU_TAGS:
             self._fail(
                 "CTRL-MISSING LSU-PIN-DEPTH",
-                f"at most {peak} LSU access in flight; the rounds never overlapped",
+                f"at most {peak} LSU access(es) in flight, floor {LSU_TAGS}; "
+                "no round had all its tags in flight",
             )
-        self.test.logger.info("CTRL-LSU-PIN-DEPTH PASS: max_in_flight=%d", peak)
+        self.test.logger.info("CTRL-LSU-PIN-DEPTH PASS: max_in_flight=%d floor %d", peak, LSU_TAGS)
         self.test.logger.info(
             "CHK-LSU-COLLIDE PASS: %d round(s) of %d tags, every response OKAY on its tag "
             "with the modelled value, SW_RESET_N at its RDL reset 0x%08x; %s",
@@ -2031,6 +2044,7 @@ def _selftest() -> None:
             assert w.mask and (w.prime & w.mask) != (w.new & w.mask), w
         for t in rp.held:
             assert len(t.words) >= HELD_MIN_WORDS, t.label
+            assert _primes_distinct(t.words), t.label
             assert len(set(t.read_ids)) == len(set(t.write_ids)) == len(t.words), t.label
         assert not {w.addr for w in rp.sys_reads} & set(rp.sys_final), rp.summary()
         assert len(rp.sys_reads) == SYSCSR_READS and len(set(rp.sys_write_ids)) == 2

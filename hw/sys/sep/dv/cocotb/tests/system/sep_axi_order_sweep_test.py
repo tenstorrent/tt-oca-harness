@@ -61,11 +61,11 @@ response on the pins, and three accepted at the system-CSR AXI-Lite port behind
 the bridge by the first response on that port. The leg raises on its first
 miss, and the walk does not run.
 
-Before the walk, the s_axi leaf also holds several accepted requests while the
-first response waits, from the two masters that may legally do so (hw/sys/sep/doc/fabric.adoc,
-Interconnect: the SMN inbound master reaches the system CSRs and, through the
-loopback, every local-crossbar target except CPU TCM, the reset controller and
-System Periph):
+Before the walk, the s_axi leaf also keeps several requests in flight from two
+masters. The SMN inbound master holds its responses at the pins; it reaches the
+system CSRs and, through the loopback, every local-crossbar target except CPU
+TCM, the reset controller and System Periph (hw/sys/sep/doc/fabric.adoc,
+Interconnect). The CPU-LSU master keeps READY high and overlaps its tags:
 
 The CPU-LSU master programs the six m_axi walk windows, the last of them the
 whole SEP SRAM, in inbound-filter entries 0 to 5. It closes them again after
@@ -75,8 +75,8 @@ LSU request shape.
 
 CTRL-HELD-RSP-PRIME, CTRL-HELD-RSP-PIN-HOLD, CHK-HELD-RSP: through
 inbound-filter allow windows, the SMN inbound master primes words in the DMA
-registers, the crypto block, the SPI host and SRAM, then reads them on
-distinct IDs with RREADY held low and writes new values on distinct IDs with
+registers, the crypto block, the SPI host and SRAM, each word of a target with
+its own value, then reads them on distinct IDs with RREADY held low and writes new values on distinct IDs with
 BREADY held low. The pin-hold control requires R (B) VALID seen with READY low
 at the m_axi pins, and at least two requests accepted there by the first
 response. The floor is a stimulus condition: no SEP document states a depth.
@@ -102,8 +102,8 @@ beat, AxPROT 0b001, AxCACHE 0b0000, AxREGION address bits [31:28], SEP source
 ID, tags 0..3), sends four tags per round to SW_RESET_N and to scratch,
 DMA-register and SRAM words at once. SW_RESET_N reads its RDL reset value and
 is written only with it. Every response is OKAY on its tag, every read
-returns the modelled word, and the pin-depth control requires at least two
-accesses in flight at the s_axi pins.
+returns the modelled word, and the pin-depth control requires all four
+tags of a round in flight at the s_axi pins.
 
 CTRL-COVERAGE: the cell tally is logged, including every cell that could not run
 and why. A dropped cell is named rather than absorbed, so partial coverage
