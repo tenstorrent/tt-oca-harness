@@ -242,7 +242,12 @@ class _CpuIsolateFlushSeq(output_fabric_pass_all_cfg_seq):
         expected_addr: int,
         bound: int,
         label: str,
-    ) -> None:
+        cache_handle=None,
+    ) -> int | None:
+        """Wait for one address handshake; return the value of cache_handle in that cycle.
+
+        An X or Z in that value fails the leaf.
+        """
         dut = cocotb.top
         last_addr = None
         for cycle in range(1, bound + 1):
@@ -258,7 +263,9 @@ class _CpuIsolateFlushSeq(output_fabric_pass_all_cfg_seq):
                         expected_addr,
                         cycle,
                     )
-                    return
+                    if cache_handle is None:
+                        return None
+                    return self._value(cache_handle, f"{label} cache")
         raise AssertionError(
             f"{label} did not accept 0x{expected_addr:x} within {bound} clk_smc_i cycles "
             f"(last accepted={'none' if last_addr is None else hex(last_addr)})"
@@ -749,6 +756,7 @@ class _CpuMmioWedgeSeq(_CpuIsolateFlushSeq):
     output_ready_name = ""
     output_addr_name = ""
     output_count_name = ""
+    output_cache_name = ""
     flavor = ""
 
     async def _boot_phase1(self) -> int:
@@ -811,10 +819,19 @@ class _CpuMmioWedgeSeq(_CpuIsolateFlushSeq):
                     MMIO_WEDGE_EXT_ADDR,
                     BOOT_BOUND,
                     f"cluster MMIO {self.flavor}",
+                    getattr(dut.u_output_axi_if, self.output_cache_name),
                 )
             )
             await self.csr_write("PHASE1_GO", GO_FLAG_ADDR, self.go_magic, length=8)
-            await request_seen
+            cache = await request_seen
+            cocotb.log.info(
+                "OBS-CPU-MMIO-CACHE: CPU %s to 0x%x left SYS_OUT with %s 0x%x; not compared; "
+                "spec question: which AxCACHE does a CPU MMIO access carry?",
+                self.flavor,
+                MMIO_WEDGE_EXT_ADDR,
+                self.output_cache_name.upper(),
+                cache,
+            )
             await self._wait_nonzero(self.pending_name, STATE_BOUND, f"MMIO {self.flavor} count")
             await self._wait_eq(self.other_pending_name, 0, STATE_BOUND, "unused MMIO count")
             if self.flavor == "write":
@@ -922,6 +939,7 @@ class smc_cpu_mmio_read_wedge_test_seq(_CpuMmioWedgeSeq):
     output_ready_name = "tb_output_axi_arready"
     output_addr_name = "tb_output_axi_araddr"
     output_count_name = "tb_output_axi_read_count"
+    output_cache_name = "arcache"
     flavor = "read"
 
 
@@ -935,4 +953,5 @@ class smc_cpu_mmio_write_wedge_test_seq(_CpuMmioWedgeSeq):
     output_ready_name = "tb_output_axi_awready"
     output_addr_name = "tb_output_axi_awaddr"
     output_count_name = "tb_output_axi_write_count"
+    output_cache_name = "awcache"
     flavor = "write"
