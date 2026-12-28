@@ -71,7 +71,7 @@ Checkers:
                    reset value 0 with no flag set, so the done and status of the go
                    are its own.
   CTRL-IF-GO-LANDED  after each refused go (both
-                   enables, data 0, ``program_enable`` 0) the software-owned fields of
+                   enables; data 0 and ``program_enable`` 0, first and repeated) the software-owned fields of
                    the written control register read back as written, so a go that did
                    not land fails. ``read_enable`` is already 1 from the case frame
                    read before the both-enables go, so that line also requires
@@ -190,10 +190,11 @@ event outside a graded step is dropped.
 Log-only: the flags of the pre-sense and both-enables cases
 (``INFO-IF-STATUS-FLAGS``; CHK-IF-PRESENSE-LC-DENY grades the refusal of the pre-sense
 go and CHK-IF-CMD the withheld read of the both-enables case), the data of the
-lock-blocked read, the status flags, ``program_done``, ``program_status``
-and bank diff of the in-range program after the out-of-range programs
-(``INFO-IF-OOR-PROG-TWIN``), and, after the lock-program case, a read held by
-``program_enable`` with ``program_enable`` cleared first: the READ commands at
+lock-blocked read, the field and prior bit value of the in-range program after the
+out-of-range programs (``INFO-IF-OOR-PROG-TWIN``, which also prints the flags,
+``program_done``, ``program_status`` and bank diff that CHK-IF-CTRL grades), and,
+after the lock-program case, a read held by ``program_enable`` with
+``program_enable`` cleared first: the READ commands at
 ``efuse_shim_command_req_o`` while held and after the clear, ``read_done`` and the
 flags (``INFO-IF-ENABLE-CLEAR-ORDER``); ``read_done`` on the first and last busy clock of each
 accepted read twin and the clocks with busy and done both 1
@@ -776,14 +777,25 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
     async def _refused_again(
         self, case: str, bit: int, twin: dict[str, int], kind: str, **go: int
     ) -> bool:
-        """Repeat a refused ``kind`` go after its accepted twin left done 1 and status 0."""
+        """Repeat a refused ``kind`` go after its accepted twin left done 1 and status 0.
+
+        CTRL-IF-GO-LANDED reads the registers of a repeated program back.
+        """
         program = kind == "program"
         snap = self.bank.read()
         mark = self.cmds.mark()
         f = await (self._run_program if program else self._run_read)(bit, **go)
         diff = self.bank.diff_since(snap)
         n_cmds = len((self.cmds.programs_since if program else self.cmds.reads_since)(mark))
-        return self._refused_done(
+        landed = True
+        if program:
+            for reg, addr, wrote in (
+                ("EFUSE_PROGRAM_CTRL", PROGRAM_CTRL_ADDR, program_ctrl_word(**{"data": 1, **go})),
+                ("EFUSE_PROGRAM_ADDR", PROGRAM_ADDR_ADDR, program_addr_word(bit)),
+            ):
+                got = await self._rd(addr)
+                landed = self._landed(f"{case}.after_done", reg, wrote, got) and landed
+        ok = self._refused_done(
             f"{case}.after_done",
             bit,
             f,
@@ -793,6 +805,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
             **{f"{kind}_cmds": n_cmds},
             otp_diff="none" if not diff else diff_log(diff),
         )
+        return ok and landed
 
     # -- cases --------------------------------------------------------------
 
@@ -1285,11 +1298,11 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
             field=self.oor_twin["field"],
             addr=twin,
             pre_bit=pre_bit,
+            chk="CHK-IF-CTRL",
             status=self._s4(f),
             pg_done=f["pg_done"],
             pg_status=f["pg_status"],
             otp_diff="none" if not diff else diff_log(diff),
-            graded=0,
         )
         ok = self._twin_program("oor_program", f, diff, twin)
         await self._pass(tag, ok and pre_bit == 0)
