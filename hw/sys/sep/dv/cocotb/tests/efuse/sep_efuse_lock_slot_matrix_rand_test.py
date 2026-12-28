@@ -275,7 +275,9 @@ Checkers:
                     leaf kind, or ``no_unlocked_uid_slot``); a lock leg whose UID
                     field has no 0 bit fails the check.
 
-Controls: ``CTRL-LOCK-READ-DATA-LIVE`` is the accepted request before the last
+Controls: before every program and read-interface go the address register reads back
+the address that the test wrote (``CTRL-EFUSE-ADDR-RB``; another value ends the leaf
+with ``CHK-EFUSE-ADDR-RB FAIL``); ``CTRL-LOCK-READ-DATA-LIVE`` is the accepted request before the last
 request on the target slot: it ends with ``read_done`` 1 and ``read_status`` 0, and the
 read-data register reads the non-zero bank word before and after the disable write. The
 unlocked neighbours of the target slot are the accepted read and landed program twins of
@@ -848,7 +850,8 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         pre_data = await self._rd32(_RD_DATA_ADDR) if data else None
         addr = read_addr_word(bit_addr)
         await self._wr(READ_ADDR_ADDR, addr)
-        await require_addr_readback(self._rd32, READ_ADDR_ADDR, addr)
+        got = await require_addr_readback(self._rd32, READ_ADDR_ADDR, addr)
+        self._addr_seen("EFUSE_READ_ADDR", addr, got)
         start = self._pulse_mark()
         await self._wr(READ_CTRL_ADDR, read_ctrl_word())
         polls = await self._wait_done(
@@ -893,7 +896,8 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         write = wr or self._wr
         addr = program_addr_word(bit_addr)
         await write(PROGRAM_ADDR_ADDR, addr)
-        await require_addr_readback(self._rd32, PROGRAM_ADDR_ADDR, addr)
+        got = await require_addr_readback(self._rd32, PROGRAM_ADDR_ADDR, addr)
+        self._addr_seen("EFUSE_PROGRAM_ADDR", addr, got)
         go_resp = await write(PROGRAM_CTRL_ADDR, program_ctrl_word())
         polls = await self._wait_done(
             PROGRAM_CTRL_ADDR, _PG_BUSY, _PG_DONE, f"program bit_addr={bit_addr}"
@@ -919,6 +923,16 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         if r["req_err"]:
             r["clr_req_err"] = await self._clear_status()
         return r
+
+    def _addr_seen(self, reg: str, wrote: int, got: int) -> None:
+        """CTRL-EFUSE-ADDR-RB: the address register holds the address of the next go."""
+        self._control(
+            "EFUSE-ADDR-RB",
+            got == wrote,
+            reg=reg,
+            wrote=f"0x{wrote:08x}",
+            readback=f"0x{got:08x}",
+        )
 
     def _pulse_mark(self) -> WatchMark | None:
         """Start of a request window, when the command monitor runs (lock leg, single bit)."""

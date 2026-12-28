@@ -70,6 +70,9 @@ Checkers:
                    ``program_status``, ``read_done`` and ``read_status`` at their
                    reset value 0 with no flag set, so the done and status of the go
                    are its own.
+  CTRL-EFUSE-ADDR-RB  before every frontdoor go the address register reads back
+                   the address that the test wrote; another value ends the leaf with
+                   ``CHK-EFUSE-ADDR-RB FAIL``.
   CTRL-IF-GO-LANDED  after the both-enables go (refused or held) and
                    each refused go (data 0 and ``program_enable`` 0, first and
                    repeated) the software-owned fields of the written control
@@ -415,17 +418,29 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
     def _idle(f: dict[str, int]) -> bool:
         return f["rd_busy"] == 0 and f["pg_busy"] == 0
 
+    def _addr_seen(self, reg: str, wrote: int, got: int) -> None:
+        """CTRL-EFUSE-ADDR-RB: the address register holds the address of the next go."""
+        self._ctrl(
+            "EFUSE-ADDR-RB",
+            got == wrote,
+            reg=reg,
+            wrote=f"0x{wrote:08x}",
+            readback=f"0x{got:08x}",
+        )
+
     async def _set_program_addr(self, bit_addr: int) -> None:
         """Write EFUSE_PROGRAM_ADDR and require the readback to equal it before a go."""
         addr = program_addr_word(bit_addr)
         await self._wr(PROGRAM_ADDR_ADDR, addr)
-        await require_addr_readback(self._rd, PROGRAM_ADDR_ADDR, addr)
+        got = await require_addr_readback(self._rd, PROGRAM_ADDR_ADDR, addr)
+        self._addr_seen("EFUSE_PROGRAM_ADDR", addr, got)
 
     async def _set_read_addr(self, bit_addr: int) -> None:
         """Write EFUSE_READ_ADDR and require the readback to equal it before a go."""
         addr = read_addr_word(bit_addr)
         await self._wr(READ_ADDR_ADDR, addr)
-        await require_addr_readback(self._rd, READ_ADDR_ADDR, addr)
+        got = await require_addr_readback(self._rd, READ_ADDR_ADDR, addr)
+        self._addr_seen("EFUSE_READ_ADDR", addr, got)
 
     async def _run_program(
         self, bit_addr: int, *, data: int = 1, enable: int = 1
