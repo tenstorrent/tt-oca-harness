@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import contextlib
 from collections import defaultdict
+from dataclasses import replace
 
 from env.sep_axi_agent import SepAxiOp
 from env.sep_seeded_rng import SepSeededRng
@@ -579,8 +580,8 @@ def dead_reset_rows(inventory: tuple[RegInfo, ...]) -> list[str]:
     return sorted(row for row, seen in hits.items() if not seen)
 
 
-def readonly_bits(info: RegInfo) -> int:
-    """Bits of the row's word in a field that software can only read (sw=r).
+def _access_bits(info: RegInfo, sw: str) -> int:
+    """Bits of the row's word in a field with software access ``sw``.
 
     A hand-built row carries no instance and has none.
     """
@@ -588,9 +589,22 @@ def readonly_bits(info: RegInfo) -> int:
         return 0
     bits = 0
     for field in info.inst.fields:
-        if field.sw == "r":
+        if field.sw == sw:
             bits |= field.mask
     return (bits >> (32 * info.word)) & 0xFFFF_FFFF
+
+
+def readonly_bits(info: RegInfo) -> int:
+    """Bits of the row's word in a field that software can only read (sw=r)."""
+    return _access_bits(info, "r")
+
+
+def writeonly_bits(info: RegInfo) -> int:
+    """Bits of the row's word in a field that software can only write (sw=w).
+
+    No source states what such a bit reads, so no reset compare grades it.
+    """
+    return _access_bits(info, "w")
 
 
 def graded_bits(info: RegInfo) -> int:
@@ -642,13 +656,14 @@ def restore_value(info: RegInfo, before: int) -> int:
 
 
 def reset_compare_mask(info: RegInfo) -> int:
-    """Bits a reset read-compare grades: ``graded_bits`` minus unreset-field bits
-    and word-0 bits no field holds.
+    """Bits a reset read-compare grades: ``graded_bits`` minus unreset-field bits,
+    write-only-field bits and word-0 bits no field holds.
 
     Reserved fields stay in the compare (they read 0). Fields with no RDL reset
     leave it, because ``info.reset`` holds a generator placeholder for them.
     """
-    return graded_bits(info) & ~info.unreset & ~nofield_bits(info) & 0xFFFF_FFFF
+    ungraded = info.unreset | writeonly_bits(info) | nofield_bits(info)
+    return graded_bits(info) & ~ungraded & 0xFFFF_FFFF
 
 
 # Entropy-source sample-clock registers. Software changes a lane's clock source
@@ -991,8 +1006,8 @@ class SepRegBitBash:
             self.reset_masked += 1
             self.log.info(
                 "INFO-RESET-MASKED %s.%s @0x%08x read 0x%08x, reset 0x%08x under "
-                "mask 0x%08x (unreset-field bits 0x%08x and bits with no "
-                "field 0x%08x not graded) chk=CHK-RESET",
+                "mask 0x%08x (unreset-field bits 0x%08x, write-only-field bits "
+                "0x%08x and bits with no field 0x%08x not graded) chk=CHK-RESET",
                 info.block,
                 info.label,
                 info.addr,
@@ -1000,6 +1015,7 @@ class SepRegBitBash:
                 info.reset,
                 keep,
                 info.unreset,
+                writeonly_bits(info),
                 (~graded_bits(info) | nofield) & 0xFFFF_FFFF,
             )
         if nofield:
@@ -1548,6 +1564,15 @@ def _selftest() -> None:
     assert reset_compare_mask(word_row(attrs, 0, 0xFFFF_F000)) == 0xFFFF_F000
     assert nofield_bits(word_row(attrs, 0, 0xFFFF_F000)) == 0x0000_0FFF
     assert graded_bits(word_row(attrs, 0, 0xFFFF_F000)) == 0xFFFF_FFFF
+    # A write-only field leaves the reset compare.
+    trigger = replace(
+        attrs,
+        fields=(
+            FieldSpec("enable", 0, 0, "rw", "r", "", "", False, False, 0),
+            FieldSpec("flush", 1, 1, "w", "r", "", "", True, False, 0),
+        ),
+    )
+    assert reset_compare_mask(word_row(trigger, 0, 0x3)) == 0x0000_0001
     assert nofield_bits(word_row(attrs, 1, 0x8FFF_FFFF)) == 0
     assert touch_reason(read_only) == "sw=r; a write does not reach storage"
     assert touch_reason(scratch) is None

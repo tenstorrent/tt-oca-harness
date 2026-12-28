@@ -32,7 +32,9 @@ The same rule applies per field. A field the RDL gives no reset value has no
 POR value, and the generated DEFAULT holds a 0 placeholder for it. A word made
 only of such fields is skipped (HMAC DIGEST_*, MSG_LENGTH_*); a word with some
 stays in the walk, and CHK-RESET masks those bits out of its compare (HMAC
-CFG.hmac_en/sha_en). Full-mask write-lands covers the scratch-cold,
+CFG.hmac_en/sha_en). The bits of a write-only field in a register that
+software can read have no stated read value, and CHK-RESET masks them out too
+(Secure DMA CONTROL.ABORT, ENTROPY_SOURCE NOISE_OBS_CTRL.FLUSH). Full-mask write-lands covers the scratch-cold,
 scratch-warm and CPU_CTRL registers; the inbound START/END registers use the
 wrap model.
 
