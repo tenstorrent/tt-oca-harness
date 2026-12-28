@@ -155,7 +155,7 @@ BLOCK_EXCLUDE_M_AXI: dict[str, str] = {
 # below is the last byte address inside the window and reads back with its low
 # three bits set. allow_burst stays 0, so the 4 KB page widen does not apply.
 #
-# Five windows out of the sixteen filter entries, coarse so the walk needs no
+# Six windows out of the sixteen filter entries, coarse so the walk needs no
 # reprogramming mid-sweep. None of them covers the filter CSR bank at
 # INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0__REG_MAP_BASE_ADDR: the external master must not be able
 # to rewrite the rules that gate it.
@@ -1365,6 +1365,9 @@ HELD_CYCLES = 192
 # Words per held target; the selftest keeps at least this many.
 HELD_MIN_WORDS = 2
 HELD_MAX_WORDS = 8
+# Requests of a held set accepted by the first response. No SEP document states
+# how many requests the path accepts, so this is a stimulus condition.
+HELD_DEPTH_FLOOR = 2
 # (label, blocks) of each local-crossbar target the held legs drive.
 HELD_TARGETS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("dma_csr", ("SECURE_DMA",)),
@@ -1383,6 +1386,7 @@ SYSCSR_READS = 3
 # twice on one ID, so the bank must keep same-ID writes in order (IHI 0022 A6).
 SYSCSR_WRITE_PLAN: tuple[tuple[int, int], ...] = ((0, 0), (1, 1), (0, 0), (2, 1), (3, 0), (4, 1))
 SYSCSR_AW_BEFORE_READS = 2
+SYSCSR_AR_FLOOR = 1
 LSU_ROUNDS = 24
 LSU_WORDS_PER_TARGET = 4
 READY_TIMEOUT_CYCLES = 8000
@@ -1477,7 +1481,7 @@ class SepReadyPressureCfg:
             )
         )
         self.held = tuple(targets)
-        self.windows = M_AXI_ALLOW_WINDOWS + (("sram", held_page, held_page + SRAM_PAGE - 1),)
+        self.windows = M_AXI_ALLOW_WINDOWS
 
         cold = [i for i in iter_register_walk().regs if i.block == SYSCSR_BLOCK]
         rng.shuffle(cold)
@@ -1728,11 +1732,7 @@ class SepReadyPressure:
         return results, watch
 
     def _grade_hold(self, rec: str, what: str, watch: _PinWatch, ch: str) -> str:
-        """A response waited at the master with READY low.
-
-        How many requests the path accepted by the first response is logged,
-        not graded: the depth the fabric admits is what the leg measures.
-        """
+        """A response waited at the master with READY low, behind several accepted requests."""
         reqs = watch.ar if ch == "r" else watch.aw
         first = watch.first_response(ch)
         depth = sum(1 for c, *_ in reqs if first is not None and c <= first)
@@ -1743,14 +1743,21 @@ class SepReadyPressure:
                 f"{what}: {ch} VALID never met READY low (stall={stall}); the "
                 "responses were not held",
             )
+        if depth < HELD_DEPTH_FLOOR:
+            self._fail(
+                f"CTRL-MISSING {rec}-PIN-HOLD",
+                f"{what}: {depth} request(s) accepted by the first {ch} response, "
+                f"floor {HELD_DEPTH_FLOOR}; the requests were not in flight together",
+            )
         self.test.logger.info(
-            "CTRL-%s-PIN-HOLD PASS: %s %s_stall=%d requests_by_first_%s=%d",
+            "CTRL-%s-PIN-HOLD PASS: %s %s_stall=%d requests_by_first_%s=%d floor %d",
             rec,
             what,
             ch,
             stall,
             ch,
             depth,
+            HELD_DEPTH_FLOOR,
         )
         return f"{ch}_stall={stall} depth={depth}"
 
@@ -1803,7 +1810,7 @@ class SepReadyPressure:
         try:
             wtasks = [cocotb.start_soon(self._write(bus, w.addr, v, i)) for w, i, v in plan]
             # Pacing only: the reads go out once two writes are accepted, or
-            # after half the hold. How many were accepted is the INFO line.
+            # after half the hold. CTRL-SYSCSR-PIN-HOLD grades the accepted counts.
             for _ in range(SYSCSR_HOLD_CYCLES // 2):
                 if len(watch.aw) >= SYSCSR_AW_BEFORE_READS:
                     break
@@ -1829,7 +1836,21 @@ class SepReadyPressure:
                 f"B VALID never met BREADY low (b_stall={watch.stall['b']}); the "
                 "writes were not held",
             )
-        self.test.logger.info("CTRL-SYSCSR-PIN-HOLD PASS: b_stall=%d", watch.stall["b"])
+        if aw_held < SYSCSR_AW_BEFORE_READS or ar_held < SYSCSR_AR_FLOOR:
+            self._fail(
+                "CTRL-MISSING SYSCSR-PIN-HOLD",
+                f"{aw_held} AW and {ar_held} AR accepted by the first B, floor "
+                f"{SYSCSR_AW_BEFORE_READS} AW and {SYSCSR_AR_FLOOR} AR; no read met held writes",
+            )
+        self.test.logger.info(
+            "CTRL-SYSCSR-PIN-HOLD PASS: b_stall=%d aw_by_first_b=%d floor %d "
+            "ar_by_first_b=%d floor %d",
+            watch.stall["b"],
+            aw_held,
+            SYSCSR_AW_BEFORE_READS,
+            ar_held,
+            SYSCSR_AR_FLOOR,
+        )
         self.test.logger.info(
             "INFO-SYSCSR-AR-STALL: before the first B the path accepted %d of %d AW and "
             "%d of %d AR and returned %d R; m_axi ar_stall=%d aw_stall=%d w_stall=%d",
@@ -1858,7 +1879,8 @@ class SepReadyPressure:
             self._check(
                 "CHK-SYSCSR-HELD-B", f"readback {w.name}", res, 0, cfg.sys_final[w.addr], w.mask
             )
-            landed.append(f"{w.name}=0x{cfg.sys_final[w.addr]:08x}")
+            got = int.from_bytes(res.data_bytes[:4], "little")
+            landed.append(f"{w.name}=0x{got:08x}")
         self.test.logger.info(
             "CHK-SYSCSR-HELD-B PASS: %d write(s) on IDs %s and %d read(s) under BREADY hold "
             "answered OKAY on their IDs; reads returned the primed words; landed %s",

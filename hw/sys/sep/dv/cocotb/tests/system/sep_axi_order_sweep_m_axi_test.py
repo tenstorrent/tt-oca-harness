@@ -799,7 +799,6 @@ class InboundBackpressureLeg:
             len(in_r),
         )
 
-    # ---- refused accesses: error-subordinate fill and ID echo ---------------
     # ---- per-target holds past the local crossbar ---------------------------
     async def _target_set(self, t: str, ch: str, accesses: list[Access], issue) -> list:
         """One held set to target ``t``; CTRL-INB-TGT-HOLD needs a request stall and a wait."""
@@ -897,6 +896,7 @@ class InboundBackpressureLeg:
                 len(cfg.ids[t]),
             )
 
+    # ---- refused accesses: error-subordinate fill and ID echo ---------------
     async def _blocked(self, cfg: InboundBpCfg) -> None:
         resp0, before = await self._rd(self.s, cfg.blk_addr, lsu=True)
         m0 = self.pin.mark()

@@ -61,16 +61,15 @@ response on the pins, and three accepted at the system-CSR AXI-Lite port behind
 the bridge by the first response on that port. The leg raises on its first
 miss, and the walk does not run.
 
-Before the walk, the s_axi leaf also makes responses queue inside the fabric,
-from the two masters that may legally do so (hw/sys/sep/doc/fabric.adoc,
+Before the walk, the s_axi leaf also holds several accepted requests while the
+first response waits, from the two masters that may legally do so (hw/sys/sep/doc/fabric.adoc,
 Interconnect: the SMN inbound master reaches the system CSRs and, through the
 loopback, every local-crossbar target except CPU TCM, the reset controller and
 System Periph):
 
-The CPU-LSU master programs seven allow windows, inbound-filter entries 0 to
-6: the six m_axi walk windows, the last of them the whole SEP SRAM, and one
-4 KB SRAM page drawn by the seed. It closes them again after the held legs,
-also when a held leg fails. This set-up CSR traffic uses the bench
+The CPU-LSU master programs the six m_axi walk windows, the last of them the
+whole SEP SRAM, in inbound-filter entries 0 to 5. It closes them again after
+the held legs, also when a held leg fails. This set-up CSR traffic uses the bench
 default attributes; only the graded LSU accesses of CHK-LSU-COLLIDE carry the
 LSU request shape.
 
@@ -79,8 +78,9 @@ inbound-filter allow windows, the SMN inbound master primes words in the DMA
 registers, the crypto block, the SPI host and SRAM, then reads them on
 distinct IDs with RREADY held low and writes new values on distinct IDs with
 BREADY held low. The pin-hold control requires R (B) VALID seen with READY low
-at the m_axi pins, and logs how many requests the path accepted by the first
-response. It does not show that a ready behind the crossbar spill registers
+at the m_axi pins, and at least two requests accepted there by the first
+response. The floor is a stimulus condition: no SEP document states a depth.
+The control does not show that a ready behind the crossbar spill registers
 dropped. Every response is OKAY on its own ID, every held read returns the
 primed word, and every word then reads back the value written to it.
 
@@ -89,7 +89,8 @@ CHK-SYSCSR-HELD-B: with BREADY held low, six writes on two IDs go to five
 SEP_SCRATCH_COLD registers, one of them written twice on one ID, and once two
 writes are accepted three reads on distinct IDs go to the other three
 registers of the bank. The pin-hold control requires B VALID seen with BREADY
-low at the m_axi pins. Every B and R is OKAY on its ID, the reads return the
+low at the m_axi pins, and at least two AW and one AR accepted there by the
+first B. Every B and R is OKAY on its ID, the reads return the
 primed words, and each written register holds its last write in issue order
 (AXI orders same-ID writes, IHI 0022 A6). The INFO line records how many AW
 and AR the path accepted and how many R it returned before the first B, and
