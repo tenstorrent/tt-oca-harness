@@ -1,7 +1,7 @@
 # idma (vendored)
 
 Upstream: [`tenstorrent/tt-iDMA`](https://github.com/tenstorrent/tt-iDMA) @
-`b7c2efd0b5e53fcf95814133a6df611b5ac70f37`: upstream
+`456ab070835d1224c2173d4ac870a0336f310a65`: upstream
 [`pulp-platform/iDMA`](https://github.com/pulp-platform/iDMA) `v0.7.4` with the common_cells
 assertion macros renamed `OCAH_PULP_*`, its dependencies resolved to the TT forks of
 common_cells v2, axi and obi, and the TT delta below. tt-iDMA ships only the iDMA **source**
@@ -41,6 +41,8 @@ All of it is in-place edits to upstream files (no new modules).
   `src/frontend/reg/idma_reg.rdl`. Each `NEXT_ID_n` then occupies its own 64-bit word on a 64-bit
   control bus, so a 64-bit read launches at most one transfer and a read of `STATUS` or `DONE`
   launches none. The registers after `dst_addr` keep upstream's order and packing.
+- **Compute enable** — the register frontend sets the compute enable of a launched request only when
+  `compute_op` selects an operation, so an enable without an operation launches a plain copy.
 
 ## Regenerating `overlay/target/rtl/`
 

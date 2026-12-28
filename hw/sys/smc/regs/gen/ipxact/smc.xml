@@ -35004,7 +35004,7 @@ is discarded.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>COMPUTE_ENABLE</ipxact:name>
-            <ipxact:description>On-the-fly compute enable. Sampled when NEXT_ID is read. This configuration implements no compute operation, so a launch with this bit set and COMPUTE_OP non-zero is refused.</ipxact:description>
+            <ipxact:description>On-the-fly compute enable. Sampled when NEXT_ID is read. This configuration implements no compute operation, so a launch with this bit set and COMPUTE_OP non-zero is refused. A launch with this bit set and COMPUTE_OP 0 is a plain copy.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
