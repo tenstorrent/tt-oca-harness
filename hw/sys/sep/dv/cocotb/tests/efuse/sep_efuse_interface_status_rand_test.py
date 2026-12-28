@@ -43,8 +43,9 @@ busy bits must read 0.
 Checkers:
   CHK-IF-STATUS    the error flags and ``read_status`` of each refusal case, of the
                    data-0 program and of the program go with ``program_enable`` 0
-                   equal the case golden; each clear bit clears its flag only, graded
-                   with all three flags set (``case=clear_isolation``). Each out-of-range
+                   equal the case golden; from all three flags set, the clear bits
+                   written one at a time in a fixed order each clear their flag and
+                   no flag still set (``case=clear_isolation``). Each out-of-range
                    program also ends with ``program_done`` 1
                    and ``program_status`` 1, and each out-of-range read with
                    ``read_done`` 1 (``efuse_interface_ctrl.rdl``: an out-of-range
@@ -55,7 +56,9 @@ Checkers:
                    go with ``program_enable`` 0) ends with done 1, status 1 and both
                    busy bits 0 (``efuse_read_go``, ``efuse_program_go``,
                    ``efuse_data``: the request completes at once with done 1 and
-                   status 1). The data-0 program and the program go with
+                   status 1). The read go with ``read_enable`` 0 sends no read command
+                   (``efuse_read_go``: a refused request issues no command). The
+                   data-0 program and the program go with
                    ``program_enable`` 0 run once more after their accepted twin, which
                    left ``program_done`` 1 and ``program_status`` 0: the repeat must
                    end with ``program_done`` 1 and ``program_status`` 1 and send no
@@ -1175,7 +1178,9 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         snap = await self._frame("read_go_no_enable")
         pre = await self._pre_go_done("read_go_no_enable", bit)
         tag = self._step()
+        mark = self.cmds.mark()
         f = await self._run_read(bit, enable=0)
+        n_reads = len(self.cmds.reads_since(mark))
         diff = self.bank.diff_since(snap)
         ok = self._status("read_go_no_enable", bit, f, "0b1000", "na", True)
         ok_done = self._refused_done(
@@ -1184,7 +1189,8 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
             f,
             pre,
             "read",
-            extra_ok=not diff,
+            extra_ok=n_reads == 0 and not diff,
+            read_cmds=n_reads,
             otp_diff="none" if not diff else diff_log(diff),
         )
         ok = ok_done and ok
@@ -1521,8 +1527,8 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         await self._pass(tag, ok)
 
     async def _status_clear_isolation(self) -> None:
-        """CHK-IF-STATUS ``case=clear_isolation``: with all three flags set, each clear
-        bit clears its own flag and leaves the other set flags at 1."""
+        """CHK-IF-STATUS ``case=clear_isolation``: from all three flags set, each clear
+        bit in turn clears its own flag and leaves the flags still set at 1."""
         f = await self._raise_three_flags()
         armed = f["re"] == 1 and f["pae"] == 1 and f["rae"] == 1
         c1 = await self._clear(_M_CLR_RAE)
