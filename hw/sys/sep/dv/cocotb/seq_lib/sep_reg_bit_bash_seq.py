@@ -126,22 +126,19 @@ WRITE_EXCLUDE: dict[tuple[str, str | None], str] = {
 }
 
 # Registers whose write has a side effect beyond its own storage: it moves
-# the LSU, changes the fabric window, re-selects the entropy source, fires a
-# key wipe, or is not storage at all (read-only / write-once-set). No write
-# path may touch one, so write_reason and the masked storage touch both gate
-# on this table through side_effect_reason.
+# the LSU, changes the fabric window, re-selects the entropy source or fires a
+# key wipe. No write path may touch one, so write_reason and the masked storage
+# touch both gate on this table through side_effect_reason. What the RDL field
+# contract states (read-only, write-one-to-set) is refused before these rows by
+# contract_write_reason; dead_side_effect_rows keeps such a row out.
 SIDE_EFFECT_EXCLUDE: dict[tuple[str, str | None], str] = {
     ("SEP_CPU_CTRL", "CLOCK_GATE_CTRL"): "side-effect",
     ("SEP_CPU_CTRL", "SEP_GLOBAL_BASE_ADDR"): "side-effect: fabric remap",
     ("SEP_CPU_CTRL", "SEP_LOCAL_BASE_ADDR"): "side-effect: fabric remap",
-    ("SEP_CPU_CTRL", "SEP_REGION_SIZE"): "side-effect: fabric remap",
     ("SEP_CPU_CTRL", "SMU_GLOBAL_BASE_ADDR"): "side-effect: fabric remap",
     ("SEP_CPU_CTRL", "SMU_REGION_SIZE"): "side-effect: fabric remap",
-    ("SEP_CPU_CTRL", "SEP_NMI_VEC_LOCK"): "woset lock",
     ("SEP_CPU_CTRL", "EXT_TRNG_SRC_SEL"): "side-effect: entropy mux",
-    ("SEP_CPU_CTRL", "EXT_TRNG_SRC_SEL_LOCK"): "woset lock",
     ("SEP_CPU_CTRL", "KM_WIPE_CTRL"): "trigger",
-    ("SEP_CPU_CTRL", "SEP_VERSION_ID"): "read-only",
     ("SEP_CPU_CTRL", "SEP_SW_DEBUG"): "side-effect: debug",
 }
 
@@ -379,14 +376,39 @@ def dead_touch_rows(inventory: tuple[RegInfo, ...]) -> list[str]:
     return sorted(row for row in rows if row not in seen)
 
 
+def dead_side_effect_rows(inventory: tuple[RegInfo, ...]) -> list[str]:
+    """``SIDE_EFFECT_EXCLUDE`` rows that decide no register of the inventory.
+
+    ``write_reason`` and the storage touch both ask the reset arms and the RDL
+    write arms before this table. A row that decides none names no register of
+    the model, or only registers that those arms or a more specific row refuse.
+    ``SepRegBitBashCfg`` raises on a non-empty answer.
+    """
+    seen: set[tuple[str, str | None]] = set()
+    for info in inventory:
+        if reset_reason(info) is not None or contract_write_reason(info) is not None:
+            continue
+        for key in ((info.block, info.name), (info.block, None)):
+            if key in SIDE_EFFECT_EXCLUDE:
+                seen.add(key)
+                break
+    return sorted(
+        f"{block}.{name or '*'}" for block, name in SIDE_EFFECT_EXCLUDE if (block, name) not in seen
+    )
+
+
 # Registers no write path may reach, whatever table or arm refuses them. Only
 # an RDL field property (``woset`` / ``wzc`` / ``woclr``, read-only,
 # singlepulse, read-clear) keeps each one out of a write, and a write would
-# set a lock, clear a status or fire a trigger, so the names are pinned here:
-# ``SepRegBitBashCfg`` raises when one is admitted to the write bash or the
-# storage touch, and when a pattern matches no register.
+# set a lock, move the fabric window, clear a status or fire a trigger, so the
+# names are pinned here: ``SepRegBitBashCfg`` and the order sweep raise when one
+# is admitted to the write bash or the storage touch, and when a pattern matches
+# no register.
 MUST_REFUSE_NAME: dict[str, str] = {
     "FIPS_LOCK": "sticky lock; setting it freezes the block for the rest of the run",
+    "SEP_NMI_VEC_LOCK": "write-one-to-set lock",
+    "EXT_TRNG_SRC_SEL_LOCK": "write-one-to-set lock",
+    "SEP_REGION_SIZE": "read-only size of the fabric window",
     "WKUP_CAUSE": "write-zero-to-clear status",
     "NOISE_OBS_CTRL": "write-only singlepulse flush inside the mask",
     "INTR_STATE": "W1C status",
@@ -632,8 +654,7 @@ def side_effect_reason(info: RegInfo) -> str | None:
     The side-effect half of write_reason, shared with the masked storage touch
     so the two gates cannot drift apart. Covers the registers whose write
     reaches past their own storage -- fabric and alias remap, outbound filter,
-    the entropy mux, the write-once-set locks -- plus the ones that are not
-    storage at all. FILTER_CONFIG carries a read-only field in the same word,
+    the entropy mux. FILTER_CONFIG carries a read-only field in the same word,
     so a full-mask compare on it measures the generator, not the DUT.
     """
     if info.name == "FILTER_CONFIG":
@@ -712,6 +733,14 @@ class SepRegBitBashCfg:
             raise RuntimeError(
                 "hand touch exclusions that decide no register (not in the register "
                 "model, or already refused by the RDL field contract): " + ", ".join(dead)
+            )
+
+        dead = dead_side_effect_rows(walk.words)
+        if dead:
+            raise RuntimeError(
+                "side-effect exclusions that decide no register (not in the register "
+                "model, or already refused by a reset arm, the RDL field contract or a "
+                "more specific row): " + ", ".join(dead)
             )
 
         broken = must_refuse_violations(walk.words)
@@ -1373,6 +1402,27 @@ def _selftest() -> None:
     # A row the RDL write arms already refuse decides nothing, so it is dead.
     ro_ctrl = probe("AES", "CTRL", "r", 0, reset=0, mask=1, mask_all=1)
     assert "CTRL" in dead_touch_rows((ro_ctrl,))
+
+    # The same two cases for a side-effect row.
+    assert "SEP_CPU_CTRL.SEP_SW_DEBUG" in dead_side_effect_rows(())
+    sw_debug = probe("SEP_CPU_CTRL", "SEP_SW_DEBUG", "rw", 0, reset=0, mask=1, mask_all=1)
+    assert "SEP_CPU_CTRL.SEP_SW_DEBUG" not in dead_side_effect_rows((sw_debug,))
+    ro_debug = probe("SEP_CPU_CTRL", "SEP_SW_DEBUG", "r", 0, reset=0, mask=1, mask_all=1)
+    assert "SEP_CPU_CTRL.SEP_SW_DEBUG" in dead_side_effect_rows((ro_debug,))
+    # A row for a register that only a reset arm refuses is dead too, and a
+    # block-wide row is live as long as one register has no row of its own.
+    SIDE_EFFECT_EXCLUDE[("SEP_CPU_CTRL", "REFERENCE_COUNTER")] = "probe"
+    SIDE_EFFECT_EXCLUDE[("SEP_CPU_CTRL", None)] = "probe"
+    try:
+        counter = probe("SEP_CPU_CTRL", "REFERENCE_COUNTER", "rw", 0, reset=0, mask=1, mask_all=1)
+        other = probe("SEP_CPU_CTRL", "PKA_CTRL", "rw", 0, reset=0, mask=1, mask_all=1)
+        assert contract_write_reason(counter) is None
+        assert "SEP_CPU_CTRL.REFERENCE_COUNTER" in dead_side_effect_rows((counter,))
+        assert "SEP_CPU_CTRL.*" in dead_side_effect_rows((sw_debug,))
+        assert "SEP_CPU_CTRL.*" not in dead_side_effect_rows((sw_debug, other))
+    finally:
+        del SIDE_EFFECT_EXCLUDE[("SEP_CPU_CTRL", "REFERENCE_COUNTER")]
+        del SIDE_EFFECT_EXCLUDE[("SEP_CPU_CTRL", None)]
 
     # The RDL write arms that refuse the locks and the clear-on-write status
     # registers: a write-one-to-set bit and a write-zero-to-clear field under

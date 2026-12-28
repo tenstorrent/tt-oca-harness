@@ -81,6 +81,7 @@ from seq_lib.sep_abr_bus_seq import ID_WIDTH, lane_value
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 from seq_lib.sep_reg_bit_bash_seq import (
     TOUCH_BLOCKS,
+    must_refuse_violations,
     side_effect_reason,
     touch_reason,
     touch_write_value,
@@ -529,12 +530,18 @@ def sweep_candidates(bus: str = "s_axi") -> tuple[list[RegInfo], dict[str, int]]
 
     ``block_exclusions(bus)`` then removes blocks where the access itself,
     rather than the register, would decide the result.
+
+    Raises when a register of the must-refuse list passes either gate.
     """
+    walk = iter_register_walk()
+    broken = must_refuse_violations(walk.words)
+    if broken:
+        raise RuntimeError("must-refuse list: " + "; ".join(broken))
     skipped: dict[str, int] = defaultdict(int)
     out: list[RegInfo] = []
     seen: set[tuple[str, str]] = set()
     excluded = block_exclusions(bus)
-    for info in iter_register_walk().regs:
+    for info in walk.regs:
         block_why = excluded.get(info.block)
         if block_why is not None:
             skipped[block_why] += 1
