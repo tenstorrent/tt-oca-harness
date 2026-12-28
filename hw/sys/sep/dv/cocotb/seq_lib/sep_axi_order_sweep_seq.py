@@ -462,14 +462,14 @@ class _PinWatch:
                         self.held[ch] += 1
 
     def full_rounds(self, n: int) -> int:
-        """Rounds of ``n`` single-beat accesses whose last request came by their first response.
+        """Rounds of ``n`` single-beat accesses whose last request came before their first response.
 
         A round is issued only after the previous one is answered, so the k-th
         ``n`` requests and the k-th ``n`` responses belong to round k.
         """
         reqs = sorted(c for c, *_ in self.ar + self.aw)
         rsps = sorted(c for c, *_ in self.r + self.b)
-        return sum(last <= first for last, first in zip(reqs[n - 1 :: n], rsps[::n]))
+        return sum(last < first for last, first in zip(reqs[n - 1 :: n], rsps[::n]))
 
     def first_response(self, ch: str) -> int | None:
         beats = self.r if ch == "r" else self.b
@@ -1416,9 +1416,13 @@ def _reg_word(target: str, info: RegInfo, rng: SepSeededRng) -> Word:
 def _sram_words(rng: SepSeededRng, page: int, n: int) -> tuple[Word, ...]:
     offs = rng.sample(range(0, SRAM_PAGE, 4), n)
     out = []
-    for off in offs:
-        # Non-zero: SRAM reads zero after the bring-up init.
-        prime = rng.randrange(1, 1 << 32)
+    # Distinct and non-zero: SRAM reads zero after the bring-up init.
+    primes: list[int] = []
+    while len(primes) < n:
+        v = rng.randrange(1, 1 << 32)
+        if v not in primes:
+            primes.append(v)
+    for off, prime in zip(offs, primes):
         out.append(
             Word(
                 "sram",
