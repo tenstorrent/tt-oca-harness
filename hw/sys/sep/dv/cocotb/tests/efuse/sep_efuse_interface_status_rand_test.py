@@ -123,11 +123,10 @@ Checkers:
                    three flags read their reset value 0; then a program of a zero bit
                    in an unlocked spare field, that no other case programs, lands
                    (``CHK-IF-CTRL case=reset_flags``).
-  CHK-IF-CLEAR-ISO  after the flag reset, the three flags set again
-                   (``CTRL-IF-CLEAR-ISO-SET``), then one write-one clear bit at a time
-                   in a drawn order: the cleared flag reads 0, each flag not yet
-                   cleared reads 1 and each flag cleared earlier reads 0. A clear bit
-                   that clears another flag fails.
+  CHK-IF-CLEAR-ISO  after the flag reset, for each write-one clear bit in a drawn order:
+                   the three flags set again (``CTRL-IF-CLEAR-ISO-SET``), then that
+                   bit alone written: the cleared flag reads 0 and both other flags
+                   read 1. A clear bit that clears another flag fails.
   CHK-IF-PRESENSE-LC-DENY  the pre-sense case: from the reset release to the
                    sense-done rise, the OTP JTAG writes of ``EFUSE_PROGRAM_ADDR`` and
                    of ``EFUSE_PROGRAM_CTRL`` (enable, data 1, go) answer SLVERR with
@@ -1572,25 +1571,22 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         return f
 
     async def _clear_isolation(self) -> None:
-        """Each clear bit, in a drawn order, with the other error flags still set.
+        """Each clear bit, in a drawn order, with both other error flags set.
 
         Each write-one clear bit clears only its own flag (``efuse_interface_ctrl.rdl``:
-        each flag clears by its own clear bit). With all three flags at 1, one clear
-        at a time: the cleared flag reads 0, a flag not yet cleared reads 1 and a
-        flag cleared earlier reads 0. ``read_status`` is logged and not graded.
+        each flag clears by its own clear bit). The three flags are set before every
+        clear: the cleared flag reads 0 and both other flags read 1.
+        ``read_status`` is logged and not graded.
         """
         close_graded_window(self.logger)
-        await self._set_three_flags("IF-CLEAR-ISO-SET")
         order = ["re", "pae", "rae"]
         SepSeededRng(self.seed ^ _CLEAR_ISO_SALT).shuffle(order)
         self.logger.info("INFO-DRAW seed=%d clear_iso_order=%s", self.seed, ",".join(order))
         masks = {"re": _M_CLR_RE, "pae": _M_CLR_PAE, "rae": _M_CLR_RAE}
-        cleared: set[str] = set()
         for flag in order:
-            prev = await self._flags()
+            prev = await self._set_three_flags("IF-CLEAR-ISO-SET")
             f = await self._clear(masks[flag])
-            cleared.add(flag)
-            exp = {k: 0 if k in cleared else 1 for k in masks}
+            exp = {k: int(k != flag) for k in masks}
             self._grade(
                 "IF-CLEAR-ISO",
                 all(f[k] == v for k, v in exp.items()),
