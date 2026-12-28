@@ -870,8 +870,9 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
 
         ``efuse_req_error`` is sticky, so the request clears it and reads it back
         before the go (``pre_req_err``); a refused program graded on a flag that
-        was already set cannot pass. ``wr`` issues the go write (default: the
-        frontdoor); ``go_resp`` is its response code. Every other access is frontdoor.
+        was already set cannot pass. ``wr`` issues the address write and the go write
+        (default: the frontdoor); ``go_resp`` is the response code of the go. Every
+        other access is frontdoor.
         """
         pre = await self._clear_status()
         snap = self.bank.snapshot()

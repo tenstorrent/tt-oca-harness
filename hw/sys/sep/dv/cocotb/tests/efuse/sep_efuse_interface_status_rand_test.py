@@ -929,8 +929,8 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         free = [f for f in SPARE_FIELDS if f not in locked and f not in used]
         bits = [(f, w, b) for f in free for (w, b) in zero_bits(p.image, f)]
         if len(bits) < 3:
-            # The locks and the other cases took every spare field. Each check of this case
-            # compares single bits, so a bit that no other case uses is as good as a free field.
+            # The locks and the other cases took every spare field. A program changes only its
+            # own bit, so a bit that no other case uses is as good as a free field.
             taken = {r["addr"] for r in (*self.progs.values(), *self.reads.values())}
             taken.add(self.oor_twin["addr"])
             bits = [

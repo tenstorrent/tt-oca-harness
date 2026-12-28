@@ -1975,8 +1975,8 @@ _FUSE_LOCK_SLOTS = tuple(s for s in range(3, len(LOCK_SLOTS)) if s not in POLICY
 # Fields a landed JTAG twin program never targets: feature control, the token digests, the
 # UIDs (their read-locked program has a check of its own) and the class key.
 JTAG_PROG_TWIN_SKIP = frozenset(("SIP_DIS", "SYS_DIS", *DIGEST_FIELDS, *SECRET_FIELDS))
-# Slots that can hold the read-locked JTAG program twin. STATUS_RPT is out: it has one used
-# 0 bit, which a program of the slot loop can take first.
+# Slots that always keep a 0 bit for the read-locked JTAG program twin. STATUS_RPT is out: it
+# has one used 0 bit, which a program of the slot loop can take first.
 _READ_TWIN_SLOTS = tuple(
     s for s in _FUSE_LOCK_SLOTS if LOCK_SLOT_FIELD[s] not in JTAG_PROG_TWIN_SKIP | {"STATUS_RPT"}
 )
