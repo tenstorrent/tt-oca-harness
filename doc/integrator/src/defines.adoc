@@ -202,7 +202,7 @@ around the vendored header when `SYNTHESIS` is also set.
 An adopter that copies the native profile sees these in addition to
 `SIMULATION`. They are not required to elaborate OCAH RTL for silicon, but
 `RANDOMIZE_REG_INIT` and `RANDOMIZE_MEM_INIT` are required for any simulation of
-the SMC cluster that uses X-propagation or all-X start values (<<smc-defines-cluster>>).
+the SMC cluster that uses X-propagation (<<smc-defines-cluster>>).
 
 [cols="<30%,<70%",options="header"]
 |===
@@ -211,7 +211,7 @@ the SMC cluster that uses X-propagation or all-X start values (<<smc-defines-clu
 |`RANDOM=0`, `RANDOMIZE_MEM_INIT`, `RANDOMIZE_REG_INIT`, `RANDOMIZE_DELAY=0.02`
 |Chisel/FIRRTL random-init hooks on the generated SMC cluster. Native DV
 zero-fills rather than randomizing. `RANDOMIZE_REG_INIT` and `RANDOMIZE_MEM_INIT`
-are required under X-propagation or all-X start values.
+are required under X-propagation.
 
 |`UVM`
 |SV-UVM framework overlay. Assertion headers report through `uvm_report_error`.
@@ -376,12 +376,12 @@ reads none of the initialization macros.
 |`RANDOMIZE_REG_INIT`
 |Assigns every cluster register from `RANDOM` at time zero. Without it the
 registers hold X until their first clocked write. Required for any simulation
-that uses X-propagation or all-X start values.
+that uses X-propagation.
 
 |`RANDOMIZE_MEM_INIT`
 |Assigns every generated memory array from `RANDOM` at time zero. Without it a
 read before the first write returns X. Required for any simulation that uses
-X-propagation or all-X start values.
+X-propagation.
 
 |`RANDOM`
 |The value both initializers assign. Defaults to `$random`; `RANDOM=0` makes
