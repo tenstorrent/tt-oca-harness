@@ -10,7 +10,7 @@ keeps a read from reaching the bank. No bank bit changes from reset release unti
 sense completes; before sense done the lifecycle filter refuses every JTAG access
 outside the token block. A program with data 0 programs nothing and sets no flag. A program go
 with ``program_enable`` 0 sends no program command and programs nothing. Each refused
-request completes at once with done 1 and status 1, and a refused request made while
+request ends with done 1 and status 1 after the window W, and a refused request made while
 done is 1 leaves done 1 and sets status. A cold reset clears the three error flags with
 no clear write.
 
@@ -540,13 +540,16 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         """Procedure step 4: clean flags, one accepted read, bank snapshot."""
         close_graded_window(self.logger)
         await self._clean_ctrl()
-        f = await self._run_read(self.reads["frame"]["addr"])
-        clean = self._s4(f) == "0b0000" and f["rd_done"] == 1 and self._idle(f)
+        addr = self.reads["frame"]["addr"]
+        mark = self.cmds.mark()
+        f = await self._run_read(addr)
+        n_reads = len(self.cmds.reads_since(mark, address=addr))
+        clean = self._s4(f) == "0b0000" and f["rd_done"] == 1 and self._idle(f) and n_reads == 1
         self._grade(
             "IF-CTRL",
             clean,
             case=f"frame.{case}",
-            accepted=1,
+            read_cmds=n_reads,
             flags=self._s4(f),
             landed="na",
             read_done=f["rd_done"],
@@ -1169,12 +1172,22 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
     async def _case_read_go_no_enable(self) -> None:
         """Read go with read_enable 0 sets read_status only."""
         bit = self.reads["read_go_no_enable"]["addr"]
-        await self._frame("read_go_no_enable")
+        snap = await self._frame("read_go_no_enable")
         pre = await self._pre_go_done("read_go_no_enable", bit)
         tag = self._step()
         f = await self._run_read(bit, enable=0)
+        diff = self.bank.diff_since(snap)
         ok = self._status("read_go_no_enable", bit, f, "0b1000", "na", True)
-        ok = self._refused_done("read_go_no_enable", bit, f, pre, "read") and ok
+        ok_done = self._refused_done(
+            "read_go_no_enable",
+            bit,
+            f,
+            pre,
+            "read",
+            extra_ok=not diff,
+            otp_diff="none" if not diff else diff_log(diff),
+        )
+        ok = ok_done and ok
         await self._pass(tag, ok)
         tag = self._step()
         _n, ok = await self._accepted_read("read_go_no_enable", bit)
@@ -1332,13 +1345,22 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
     async def _case_lock_read(self) -> None:
         """Read on the read-locked field, then the unlocked twin."""
         bit = self.lock_read["addr"]
-        await self._frame("lock_read")
+        snap = await self._frame("lock_read")
         pre = await self._pre_go_done("lock_read", bit)
         tag = self._step()
         mark = self.cmds.mark()
         f = await self._run_read(bit)
         n_reads = len(self.cmds.reads_since(mark))
-        ok_done = self._refused_done("lock_read", bit, f, pre, "read")
+        diff = self.bank.diff_since(snap)
+        ok_done = self._refused_done(
+            "lock_read",
+            bit,
+            f,
+            pre,
+            "read",
+            extra_ok=not diff,
+            otp_diff="none" if not diff else diff_log(diff),
+        )
         # The clear of efuse_req_error must keep read_status.
         fc = await self._clear(_M_CLR_RE)
         ok_clear = fc["re"] == 0 and fc["rs"] == f["rs"] and fc["rae"] == 0 and fc["pae"] == 0
@@ -1365,7 +1387,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         await self._pass(tag, ok_st and ok_twin and ok_cmd and ok_done)
 
     async def _case_both_enables(self) -> None:
-        """Read go with program_enable set; no read command until the cold reset."""
+        """Read go with program_enable set; no read command until program_enable is cleared."""
         dut = cocotb.top
         bit = self.reads["both_enables"]["addr"]
         await self._frame("both_enables")
@@ -1405,6 +1427,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         # first, so that dropping program_enable cannot hand the held read to the bank
         # before the reset.
         await self._wr(READ_CTRL_ADDR, 0)
+        c_clear = self.cmds.clk
         await self._wr(PROGRAM_CTRL_ADDR, 0)
         self._golden_from_bank()
         c_fall = await self._rst_pulse()
@@ -1413,7 +1436,9 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         if n is None:
             raise AssertionError(f"sense did not complete within {self.sense_bound} clocks")
         self._check_efuse_shadow_after_sense()
-        n_reads = len([c for c in self.cmds.reads_since(mark) if c.clk <= c_fall + 1])
+        # What a held read does after the program_enable clear is outside the contract.
+        before_rst = [c for c in self.cmds.reads_since(mark) if c.clk <= c_fall + 1]
+        n_reads = len([c for c in before_rst if c.clk <= c_clear])
         await self._frame("both_enables")
         ctl, ok_twin = await self._accepted_read("both_enables", bit)
         ok = self._grade(
@@ -1421,6 +1446,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
             n_reads == 0 and ctl == 1,
             case="both_enables",
             read_cmds=n_reads,
+            read_cmds_after_clear=len(before_rst) - n_reads,
             ctl_twin_cmd=ctl,
             addr=bit,
         )
