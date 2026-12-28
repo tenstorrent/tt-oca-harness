@@ -174,10 +174,12 @@ Checkers:
                    port is live and the refusal is the allow-list of the filter, not a
                    port that refuses every access before sense done.
   INFO-IF-PRESENSE-SENSE-GATE  in the pre-sense case and in each JTAG leg: before
-                   sense done the sense gate of the program controls and of the MAP
-                   window is behind the lifecycle filter for JTAG, and the core is held
-                   in reset, so no initiator of this leaf reaches it before sense done.
-                   The line grades nothing.
+                   sense done the sense gate of the MAP window
+                   (``otp_fuse_controller.adoc:107-109``) and the command multiplexer
+                   that gives sensing priority over a program
+                   (``otp_fuse_controller.adoc:53-55``) are behind the lifecycle filter
+                   for JTAG, and the core is held in reset, so no initiator of this leaf
+                   reaches them before sense done. The line grades nothing.
 
 The JTAG case runs right after the pre-sense case. Its first leg is graded with
 the FCOV owner window closed; only when that leg passed does a second leg run with
@@ -521,8 +523,8 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         self.chk.info(
             "IF-PRESENSE-SENSE-GATE",
             case=case,
-            note="before sense done the sense gate is behind the lifecycle filter for "
-            "JTAG and no initiator of this leaf reaches it",
+            note="before sense done the MAP-window sense gate and the command multiplexer "
+            "are behind the lifecycle filter for JTAG and no initiator of this leaf reaches them",
             graded=0,
         )
 
@@ -1567,7 +1569,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         """CHK-IF-STATUS ``case=clear_isolation``: from all three flags set, each clear
         bit in turn clears its own flag and leaves the flags still set at 1."""
         f = await self._raise_three_flags()
-        armed = f["re"] == 1 and f["pae"] == 1 and f["rae"] == 1
+        armed = f["re"] == 1 and f["pae"] == 1 and f["rae"] == 1 and f["idle"] == 1
         c1 = await self._clear(_M_CLR_RAE)
         c2 = await self._clear(_M_CLR_PAE)
         c3 = await self._clear(_M_CLR_RE)
@@ -1579,6 +1581,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
             and (c3["rae"], c3["pae"], c3["re"]) == (0, 0, 0),
             case="clear_isolation",
             set=self._s4(f),
+            idle=f["idle"],
             after_rae_clear=self._s4(c1),
             after_pae_clear=self._s4(c2),
             after_re_clear=self._s4(c3),
@@ -1613,27 +1616,29 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         """Set the three error flags with no clear write and return the flags.
 
         The out-of-range program and read run before the write-locked program,
-        because ``efuse_req_error`` masks both enables.
+        because ``efuse_req_error`` masks both enables. ``idle`` is 1 when both busy
+        bits read 0 after each of the three requests.
         """
         await self._clean_ctrl()
         oob = self.oor[0]
-        await self._run_program(oob)
+        ends = [await self._run_program(oob)]
         await self._wr(PROGRAM_CTRL_ADDR, 0)
-        await self._run_read(oob)
+        ends.append(await self._run_read(oob))
         await self._wr(READ_CTRL_ADDR, 0)
-        await self._run_program(self.lock_prog["addr"])
+        ends.append(await self._run_program(self.lock_prog["addr"]))
         await self._wr(PROGRAM_CTRL_ADDR, 0)
-        return await self._flags()
+        return {**await self._flags(), "idle": int(all(self._idle(e) for e in ends))}
 
     async def _set_three_flags(self, ctrl: str) -> dict[str, int]:
-        """Set the three error flags; ``ctrl`` requires all three at 1."""
+        """Set the three error flags; ``ctrl`` requires all three at 1 and each request idle."""
         f = await self._raise_three_flags()
         self._ctrl(
             ctrl,
-            f["re"] == 1 and f["pae"] == 1 and f["rae"] == 1,
+            f["re"] == 1 and f["pae"] == 1 and f["rae"] == 1 and f["idle"] == 1,
             oob_addr=self.oor[0],
             lock_addr=self.lock_prog["addr"],
             status_before=self._s4(f),
+            idle=f["idle"],
         )
         return f
 
