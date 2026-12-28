@@ -58,13 +58,13 @@ Checkers:
                    ``efuse_data``: the request completes at once with done 1 and
                    status 1). The read go with ``read_enable`` 0 sends no read command
                    (``efuse_read_go``: a refused request issues no command). The
-                   data-0 program and the program go with
-                   ``program_enable`` 0 run once more after their accepted twin, which
-                   left ``program_done`` 1 and ``program_status`` 0: the repeat must
-                   end with ``program_done`` 1 and ``program_status`` 1 and send no
-                   program command (``program_done``: a refused request leaves it set
-                   and updates ``program_status``). The twin left the bit at 1, so the
-                   bank diff of the repeat is logged and not graded.
+                   read go with ``read_enable`` 0, the data-0 program and the program
+                   go with ``program_enable`` 0 run once more after their accepted
+                   twin, which left done 1 and status 0: the repeat must end with
+                   done 1 and status 1 and send no read or program command
+                   (``read_done``, ``program_done``: a refused request leaves it set
+                   and updates the status). The program twin left the bit at 1, so the
+                   bank diff of a repeated program is logged and not graded.
   CTRL-IF-PRE-GO-DONE  before each out-of-range go and each first refused go of
                    CHK-IF-REFUSED-DONE a cold reset puts ``program_done``,
                    ``program_status``, ``read_done`` and ``read_status`` at their
@@ -771,21 +771,24 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
             **extra,
         )
 
-    async def _refused_again(self, case: str, bit: int, twin: dict[str, int], **go: int) -> bool:
-        """Repeat a refused program go after its accepted twin left done 1 and status 0."""
+    async def _refused_again(
+        self, case: str, bit: int, twin: dict[str, int], kind: str, **go: int
+    ) -> bool:
+        """Repeat a refused ``kind`` go after its accepted twin left done 1 and status 0."""
+        program = kind == "program"
         snap = self.bank.read()
         mark = self.cmds.mark()
-        f = await self._run_program(bit, **go)
+        f = await (self._run_program if program else self._run_read)(bit, **go)
         diff = self.bank.diff_since(snap)
-        n_prog = len(self.cmds.programs_since(mark))
+        n_cmds = len((self.cmds.programs_since if program else self.cmds.reads_since)(mark))
         return self._refused_done(
             f"{case}.after_done",
             bit,
             f,
             twin,
-            "program",
-            extra_ok=n_prog == 0,
-            program_cmds=n_prog,
+            kind,
+            extra_ok=n_cmds == 0 and (program or not diff),
+            **{f"{kind}_cmds": n_cmds},
             otp_diff="none" if not diff else diff_log(diff),
         )
 
@@ -1173,7 +1176,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         await self._cold_reset()
 
     async def _case_read_go_no_enable(self) -> None:
-        """Read go with read_enable 0 sets read_status only."""
+        """Read go with read_enable 0 sets read_status only, before and after its accepted twin."""
         bit = self.reads["read_go_no_enable"]["addr"]
         snap = await self._frame("read_go_no_enable")
         pre = await self._pre_go_done("read_go_no_enable", bit)
@@ -1197,6 +1200,9 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         await self._pass(tag, ok)
         tag = self._step()
         _n, ok = await self._accepted_read("read_go_no_enable", bit)
+        if ok:
+            twin = await self._flags()
+            ok = await self._refused_again("read_go_no_enable", bit, twin, "read", enable=0)
         await self._pass(tag, ok)
 
     def _oob_cmd(self, case: str, addr: int, snap: Any, m_cmd: Any) -> bool:
@@ -1485,7 +1491,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         f = await self._run_program(bit, data=1)
         ok = self._twin_program("data0", f, self.bank.diff_since(snap), bit)
         if ok:
-            ok = await self._refused_again("data0", bit, f, data=0)
+            ok = await self._refused_again("data0", bit, f, "program", data=0)
         await self._pass(tag, ok)
 
     async def _case_prog_go_no_enable(self) -> None:
@@ -1523,7 +1529,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         f = await self._run_program(bit)
         ok = self._twin_program("prog_go_no_enable", f, self.bank.diff_since(snap), bit)
         if ok:
-            ok = await self._refused_again("prog_go_no_enable", bit, f, enable=0)
+            ok = await self._refused_again("prog_go_no_enable", bit, f, "program", enable=0)
         await self._pass(tag, ok)
 
     async def _status_clear_isolation(self) -> None:
