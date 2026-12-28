@@ -1,7 +1,7 @@
 # idma (vendored)
 
 Upstream: [`tenstorrent/tt-iDMA`](https://github.com/tenstorrent/tt-iDMA) @
-`456ab070835d1224c2173d4ac870a0336f310a65`: upstream
+`c4853c895bc0618f62df97453046f4014dc513d4` on `tt/master`: upstream
 [`pulp-platform/iDMA`](https://github.com/pulp-platform/iDMA) `v0.7.4` with the common_cells
 assertion macros renamed `OCAH_PULP_*`, its dependencies resolved to the TT forks of
 common_cells v2, axi and obi, and the TT delta below. tt-iDMA ships only the iDMA **source**
