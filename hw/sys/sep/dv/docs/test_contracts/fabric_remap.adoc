@@ -707,6 +707,10 @@ and STEE output-remap banks.
 |HMAC `INTR_ENABLE` bit 31 stores a write (at any seed).
 |`HMAC.INTR_ENABLE bits outside mask moved 0x80000000`
 
+|CHK-BLOCK-TOUCH, bits of a read-only field
+|The reserved bit 5 of the Key Manager mailbox `SEP_IRQ_ENABLE` stores a write (at any seed).
+|`KM_MAILBOX_SEP.SEP_IRQ_ENABLE bits outside mask moved 0x20`
+
 |CHK-BLOCK-TOUCH, restore of bits no field holds
 |KMAC `INTR_ENABLE` bit 31 sets on a write of 0, which only the restore writes (at any seed).
 |`KMAC.INTR_ENABLE restore read 0x80000000 != 0x0`
@@ -1199,7 +1203,7 @@ Response faults on warm `SCRATCH_3_` (seed 1): the register answers SLVERR to it
 
 *Negative controls*: CHK-ORDER-LAND, CHK-ORDER-DISPLACE and CHK-BRIDGE-ID-ORDER each fail on a planted DUT fault on the CPU-LSU path; CHK-HELD-RSP and CHK-SYSCSR-HELD-B on the SMN inbound path, and CHK-LSU-COLLIDE on the CPU-LSU path, each fail on a planted stimulus fault that leaves wrong the DUT state they grade. One fault per leaf, on VCS: CHK-ORDER-LAND, per cell, on the warm scratch block dropping sub-word write strobes, and its cell count on warm scratch register 0 ignoring its first write after reset, which drops the first cell of that register at the prime readback; CHK-ORDER-DISPLACE on a write that also lands on the previously written register (the swept-register re-read), on a write to a warm scratch register other than the one last written landing only on the one last written (the witness readback), and on warm scratch register 4 answering SLVERR to its first write, the follow-on write of the first warm cell (the follow-on response). Each remaining response check has a control at the test seed: warm scratch register 0 answering SLVERR to its second write, the profiled write of its first cell, fails the CHK-ORDER-LAND write response; to its second or third read, the CHK-ORDER-LAND readback response or the CHK-ORDER-DISPLACE re-read response; warm scratch register 4 answering SLVERR to its first or second read fails the witness read before or after the follow-on write. CHK-BRIDGE-ID-ORDER has one control per half: the read half on the system-CSR bridge port returning the previous beat's read data while two or more reads are outstanding, and on the same port dropping one R beat while two or more reads are outstanding, which fails the response timeout; the write half on the same port dropping the write strobes of a W while two or more writes are outstanding, so a register keeps its prime, and, for the B fields, answering SLVERR on a B while two or more writes are outstanding. CTRL-BRIDGE-ID-DEPTH fails on the system-CSR AXI-Lite port holding AR ready low while a read is outstanding there (read leg, `lite_ar_before_first_lite_r=1`), and on the same port holding AW ready low while a write is outstanding (write leg, `lite_aw_before_first_lite_b=1`); the bridge still takes the four requests on its AXI side. The controls on the first warm cell's witness register run at a pinned seed whose first warm cell is warm scratch register 0 with witness register 4. CHK-HELD-RSP, CHK-SYSCSR-HELD-B and CHK-LSU-COLLIDE each fail on a planted stimulus fault, one per leaf, that leaves wrong the DUT state the checker grades: CHK-HELD-RSP on the first held write of the first target carrying the word's prime instead of its new value, so the readback finds the prime, as after a held write whose data is lost; CHK-SYSCSR-HELD-B on the two same-ID writes to the register written twice issued with their values swapped, so the register holds the first value drawn, as after a same-ID write-order fault; CHK-LSU-COLLIDE on the first LSU write to a word other than `SW_RESET_N` carrying its value with the lowest software bit flipped, so a later read or the readback of that word differs from the model, and on the `SW_RESET_N` write of round 0 carrying the held value, so the read of round 1 finds the bit not moved. CTRL-LSU-SHAPE fails on one LSU read issued with AxPROT 0b000. CTRL-HELD-RSP-PRIME, CTRL-SYSCSR-PRIME and CTRL-LSU-COLLIDE-PRIME fail on a prime write issued as a read, CTRL-HELD-RSP-PIN-HOLD on the held requests issued two at a time and on RREADY not held, CTRL-SYSCSR-PIN-HOLD on BREADY not held, on the writes issued two at a time and on the reads issued after the first B, and CTRL-LSU-PIN-DEPTH on the LSU tags of one round of the 24 issued two at a time. CHK-HELD-RSP also fails on two held crypto reads with their addresses exchanged, as after two exchanged read responses, on the held OTBN read sent to the KMAC address, as after a read that returns another word, and on the values of the held OTBN and HMAC writes exchanged. CTRL-ORDER-STIM, CTRL-ORDER-BEAT and CTRL-COVERAGE grade the bench's own stimulus and configuration, not the DUT; each fails on a planted bench fault, one fault per leaf (the rows marked bench side). CTRL-RANDCFG logs the cell count against the configured total and has no FAIL of its own. CTRL-ORDER-XSIZE is a backstop with no control of its own: a fault that removes a cell fails the CHK-ORDER-LAND count or the CTRL-COVERAGE floor first.
 
-Each control runs at seed 1. Each row gives the fault and the check's FAIL line shortened to its key values (the check is in the first column; hex values without leading zeros). On a response fault the scoreboard logs `SCOREBOARD FAIL: <read|write> @ 0x<addr> returned a non-OKAY or unverifiable AXI response` first; the row quotes the check line that follows it.
+Each control runs at seed 1, except the rows marked "at any seed", whose values change with the seed. Each row gives the fault and the check's FAIL line shortened to its key values (the check is in the first column; hex values without leading zeros). On a response fault the scoreboard logs `SCOREBOARD FAIL: <read|write> @ 0x<addr> returned a non-OKAY or unverifiable AXI response` first; the row quotes the check line that follows it.
 
 [cols="3,6,5",options="header"]
 |===
@@ -1270,6 +1274,22 @@ Each control runs at seed 1. Each row gives the fault and the check's FAIL line 
 |CTRL-BRIDGE-ID-DEPTH, write leg
 |The same port holds AW ready low while a write is outstanding there.
 |`CTRL-MISSING BRIDGE-ID-DEPTH: bus=s_axi write id=3 aw_before_first_b=4 lite_aw_before_first_lite_b=1 floor 3`
+
+|CHK-HELD-RSP, held read (at any seed)
+|Bench side: the held OTBN read goes to the KMAC address, as after a read that returns another word.
+|`crypto held read OTBN.INTR_ENABLE: ... data=0x2; expected OKAY id=26 data 0x1 under 0x1`
+
+|CHK-HELD-RSP, readback (at any seed)
+|Bench side: the values of the held OTBN and HMAC writes are exchanged.
+|`crypto readback HMAC.INTR_ENABLE: ... data=0x0; expected OKAY id=0 data 0x5 under 0x7`
+
+|CHK-SYSCSR-HELD-B (at any seed)
+|Bench side: the two same-ID writes to the register written twice are issued with their values exchanged.
+|`readback SEP_SCRATCH_WRAP_SCRATCH_COLD.SCRATCH_7_: ... data=0xec3a28b5; expected OKAY id=0 data 0xbe292b08 under 0xffffffff`
+
+|CHK-LSU-COLLIDE (at any seed)
+|Bench side: the `SW_RESET_N` write of round 0 carries the held value.
+|`round 1 tag 0 read SEP_RESET_CTRL.SW_RESET_N: ... data=0x7e; expected OKAY id=0 data 0x76 under 0x7f`
 
 |CTRL-ORDER-STIM
 |Bench side: the first W-first cell is sent with the default timing profile, so AW and W go out in the same cycle.
@@ -1345,7 +1365,7 @@ Each control runs at seed 1. Each row gives the fault and the check's FAIL line 
 
 *Negative controls*: CHK-ORDER-LAND, CHK-ORDER-DISPLACE and CHK-BRIDGE-ID-ORDER each fail on a planted DUT fault on the SMN inbound path, and CHK-SI-BACKPRESSURE and CTRL-SI-BACKPRESSURE on a planted stimulus fault. One fault per leaf, on VCS: CHK-ORDER-LAND, per cell, on the warm scratch block dropping sub-word write strobes, and its cell count on warm scratch register 0 ignoring its first write after reset, which drops the first cell of that register at the prime readback; CHK-ORDER-DISPLACE on a write that also lands on the previously written register (the swept-register re-read), on a write to a warm scratch register other than the one last written landing only on the one last written (the witness readback), and on warm scratch register 4 answering SLVERR to its first write, the follow-on write of the first warm cell (the follow-on response). Each remaining response check has a control at the test seed: warm scratch register 0 answering SLVERR to its second write, the profiled write of its first cell, fails the CHK-ORDER-LAND write response; to its second or third read, the CHK-ORDER-LAND readback response or the CHK-ORDER-DISPLACE re-read response; warm scratch register 4 answering SLVERR to its first or second read fails the witness read before or after the follow-on write. CHK-BRIDGE-ID-ORDER has one control per half: the read half on the system-CSR bridge port returning the previous beat's read data while two or more reads are outstanding, and on the same port dropping one R beat while two or more reads are outstanding, which fails the response timeout; the write half on the same port dropping the write strobes of a W while two or more writes are outstanding, so a register keeps its prime, and, for the B fields, answering SLVERR on a B while two or more writes are outstanding. The allow windows are programmed with OKAY-checked writes; inbound filter entry 0 answering SLVERR to a `FILTER_CONFIG` write fails that set-up. CTRL-BRIDGE-ID-DEPTH fails on the system-CSR AXI-Lite port holding AR ready low while a read is outstanding there (read leg, `lite_ar_before_first_lite_r=1`), and on the same port holding AW ready low while a write is outstanding (write leg, `lite_aw_before_first_lite_b=1`); the bridge still takes the four requests on its AXI side. The controls on the first warm cell's witness register run at a pinned seed whose first warm cell is warm scratch register 0 with witness register 4. CTRL-ORDER-STIM, CTRL-ORDER-BEAT and CTRL-COVERAGE grade the bench's own stimulus and configuration, not the DUT; each fails on a planted bench fault, one fault per leaf (the rows marked bench side). CTRL-RANDCFG logs the cell count against the configured total and has no FAIL of its own. CTRL-ORDER-XSIZE is a backstop with no control of its own: a fault that removes a cell fails the CHK-ORDER-LAND count or the CTRL-COVERAGE floor first.
 
-Each control runs at seed 1. Each row gives the fault and the check's FAIL line shortened to its key values (the check is in the first column; hex values without leading zeros).
+Each control runs at seed 1, except the rows marked "at any seed", whose values change with the seed. Each row gives the fault and the check's FAIL line shortened to its key values (the check is in the first column; hex values without leading zeros).
 
 [cols="3,6,5",options="header"]
 |===
@@ -1420,6 +1440,14 @@ Each control runs at seed 1. Each row gives the fault and the check's FAIL line 
 |Allow-window set-up
 |Inbound filter entry 0 answers SLVERR to a `FILTER_CONFIG` write (`filter_ctrl_reg.sv`).
 |`SCOREBOARD FAIL: write @ 0x10a21000 returned a non-OKAY or unverifiable AXI response`
+
+|CHK-SI-BACKPRESSURE, held read (at any seed)
+|Bench side: the addresses of the held mailbox reads are exchanged, as after two exchanged read responses.
+|`bus=m_axi mailbox read: IRQEN rid=20 rresp=0 rlast=1 data=0x2, expected OKAY rlast=1 0x6 under mask 0x7`
+
+|CTRL-SI-BACKPRESSURE (at any seed)
+|Bench side: the held requests are issued two at a time.
+|`CTRL-MISSING SI-BACKPRESSURE: bus=m_axi crypto write hold=57 requests_before_first_resp=2 floor 3 resp_stall_cycles=34; ...`
 
 |CTRL-ORDER-STIM
 |Bench side: the first W-first cell is sent with the default timing profile, so AW and W go out in the same cycle.
