@@ -70,11 +70,12 @@ Checkers:
                    ``program_status``, ``read_done`` and ``read_status`` at their
                    reset value 0 with no flag set, so the done and status of the go
                    are its own.
-  CTRL-IF-GO-LANDED  after each refused go (both
-                   enables; data 0 and ``program_enable`` 0, first and repeated) the
-                   software-owned fields of the written control register read back as
-                   written, so a go that did not land fails. ``read_enable`` is already 1 from the case frame
-                   read before the both-enables go, so that line also requires
+  CTRL-IF-GO-LANDED  after the both-enables go (refused or held) and
+                   each refused go (data 0 and ``program_enable`` 0, first and
+                   repeated) the software-owned fields of the written control
+                   register read back as written, so a go that did not land fails.
+                   ``read_enable`` is already 1 from the case frame read before
+                   the both-enables go, so that line also requires
                    {``read_done``, ``read_status``} to read 0b10 before the go and
                    not 0b10 after it: an accepted go clears ``read_done``, a refused
                    go sets ``read_status``
@@ -448,7 +449,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
     def _landed(
         self, case: str, reg: str, wrote: int, got: int, *, seen: bool = True, **fields: Any
     ) -> bool:
-        """CTRL-IF-GO-LANDED: the software-owned fields of a refused go read back as written.
+        """CTRL-IF-GO-LANDED: the software-owned fields of a go read back as written.
 
         ``seen`` adds a condition the go must change; ``fields`` log its values.
         """
