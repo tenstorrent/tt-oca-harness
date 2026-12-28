@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""Copy picked issue-form fields onto Project 291 and apply W/S/C labels."""
+"""Apply W/S/C labels, title prefix, assignee and milestone from the issue form."""
 
 from __future__ import annotations
 
@@ -14,9 +14,6 @@ import sys
 from pathlib import Path
 from urllib.parse import quote
 
-PROJECT_NUMBER = 291
-PROJECT_OWNER = "tenstorrent"
-PROJECT_URL = "https://github.com/orgs/tenstorrent/projects/291"
 REPO = "tenstorrent/tt-oca-harness"
 
 EMPTY_MARKERS = {"", "_no response_", "none", "n/a", "skip"}
@@ -164,140 +161,9 @@ def gh_json(args: list[str], token: str | None = None) -> object:
     return json.loads(run(["gh", *args], env=env) or "null")
 
 
-def field_catalog(token: str) -> tuple[str, dict[str, dict]]:
-    project = gh_json(
-        ["project", "view", str(PROJECT_NUMBER), "--owner", PROJECT_OWNER, "--format", "json"],
-        token,
-    )
-    fields = gh_json(
-        [
-            "project",
-            "field-list",
-            str(PROJECT_NUMBER),
-            "--owner",
-            PROJECT_OWNER,
-            "--format",
-            "json",
-        ],
-        token,
-    )
-    catalog: dict[str, dict] = {}
-    for field in fields["fields"]:
-        options = {opt["name"]: opt["id"] for opt in field.get("options") or []}
-        catalog[field["name"]] = {"id": field["id"], "options": options}
-    return project["id"], catalog
-
-
-def issue_project_item(owner: str, repo: str, number: int, token: str) -> dict | None:
-    query = """
-    query($owner: String!, $name: String!, $number: Int!) {
-      repository(owner: $owner, name: $name) {
-        issue(number: $number) {
-          projectItems(first: 50) {
-            nodes {
-              id
-              project { id number }
-              fieldValues(first: 40) {
-                nodes {
-                  ... on ProjectV2ItemFieldSingleSelectValue {
-                    name
-                    field { ... on ProjectV2SingleSelectField { name } }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-    """
-    payload = gh_json(
-        [
-            "api",
-            "graphql",
-            "-f",
-            f"query={query}",
-            "-F",
-            f"owner={owner}",
-            "-F",
-            f"name={repo}",
-            "-F",
-            f"number={number}",
-        ],
-        token,
-    )
-    nodes = (
-        payload.get("data", {})
-        .get("repository", {})
-        .get("issue", {})
-        .get("projectItems", {})
-        .get("nodes")
-        or []
-    )
-    for node in nodes:
-        if node.get("project", {}).get("number") == PROJECT_NUMBER:
-            current = {}
-            for value in node.get("fieldValues", {}).get("nodes") or []:
-                field = value.get("field") or {}
-                name = field.get("name")
-                if name and value.get("name"):
-                    current[name] = value["name"]
-            return {"id": node["id"], "fields": current}
-    return None
-
-
-def ensure_item(url: str, owner: str, repo: str, number: int, token: str) -> dict:
-    existing = issue_project_item(owner, repo, number, token)
-    if existing:
-        return existing
-    gh_json(
-        [
-            "project",
-            "item-add",
-            str(PROJECT_NUMBER),
-            "--owner",
-            PROJECT_OWNER,
-            "--url",
-            url,
-            "--format",
-            "json",
-        ],
-        token,
-    )
-    existing = issue_project_item(owner, repo, number, token)
-    if not existing:
-        raise RuntimeError(f"failed to add {url} to project {PROJECT_NUMBER}")
-    return existing
-
-
-def set_select(project_id: str, item_id: str, field: dict, value: str, token: str) -> None:
-    option_id = field["options"][value]
-    env = os.environ.copy()
-    env["GH_TOKEN"] = token
-    env["GITHUB_TOKEN"] = token
-    run(
-        [
-            "gh",
-            "project",
-            "item-edit",
-            "--project-id",
-            project_id,
-            "--id",
-            item_id,
-            "--field-id",
-            field["id"],
-            "--single-select-option-id",
-            option_id,
-        ],
-        env=env,
-    )
-
-
 def ingest_issue(number: int, taxonomy: dict) -> None:
     repo_full = os.environ.get("GITHUB_REPOSITORY", REPO)
-    owner, repo = repo_full.split("/", 1)
     issue_token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
-    project_token = os.environ.get("GH_AW_WRITE_PROJECT_TOKEN") or issue_token
     if not issue_token:
         raise SystemExit("GITHUB_TOKEN is required")
 
@@ -309,7 +175,7 @@ def ingest_issue(number: int, taxonomy: dict) -> None:
             "--repo",
             repo_full,
             "--json",
-            "title,body,url,labels,author,assignees,milestone",
+            "title,body,labels,author,assignees,milestone",
         ],
         issue_token,
     )
@@ -328,37 +194,9 @@ def ingest_issue(number: int, taxonomy: dict) -> None:
         if not workstream:
             print("no complete Workstream/Subsystem/Component; skipping")
             return
-        values["Workstream"] = workstream
-        values["Subsystem"] = subsystem
-        values["Component"] = component
 
     author_login = (issue.get("author") or {}).get("login", "")
     is_protected = author_login in taxonomy.get("protection", {}).get("authors", [])
-
-    if project_token:
-        try:
-            project_id, catalog = field_catalog(project_token)
-            item = ensure_item(issue["url"], owner, repo, number, project_token)
-            for name, value in values.items():
-                if not value:
-                    continue
-                if item["fields"].get(name):
-                    print(f"leave {name}={item['fields'][name]}")
-                    continue
-                if name not in catalog or value not in catalog[name]["options"]:
-                    print(f"skip unknown {name}={value}")
-                    continue
-                set_select(project_id, item["id"], catalog[name], value, project_token)
-                print(f"set {name}={value}")
-        except (subprocess.CalledProcessError, RuntimeError, json.JSONDecodeError) as exc:
-            detail = (getattr(exc, "stderr", None) or str(exc)).strip()
-            print(
-                "project write skipped (org Project 291 needs GH_AW_WRITE_PROJECT_TOKEN):",
-                detail,
-                file=sys.stderr,
-            )
-    else:
-        print("no project token; skipped Project field writes")
 
     labels = [workstream, subsystem]
     if component != "General":

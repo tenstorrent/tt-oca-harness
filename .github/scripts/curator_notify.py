@@ -671,23 +671,14 @@ query($owner:String!,$name:String!,$cursor:String){
   pullRequests(states:OPEN,first:100,after:$cursor){
    pageInfo{hasNextPage endCursor} nodes{number}}}}
 """
-CURATION_QUERY = """
-query($owner:String!,$name:String!,$number:Int!){
- repository(owner:$owner,name:$name){issueOrPullRequest(number:$number){
-  ... on Issue{projectItems(first:10){nodes{%(field)s}}}
-  ... on PullRequest{projectItems(first:10){nodes{%(field)s}}}}}}
-""" % {
-    "field": 'project{number} fieldValueByName(name:"Curation state")'
-    "{... on ProjectV2ItemFieldSingleSelectValue{name}}"
-}
 
 
-def graphql(query: str, token: str | None, **variables) -> dict:
+def graphql(query: str, **variables) -> dict:
     args = ["api", "graphql", "-f", f"query={query}"]
     for key, value in variables.items():
         if value is not None:
             args += ["-F" if isinstance(value, int) else "-f", f"{key}={value}"]
-    return gh_json(args, token)["data"]["repository"]
+    return gh_json(args)["data"]["repository"]
 
 
 def login_of(node: dict | None) -> str:
@@ -785,10 +776,10 @@ def normalize_issue(node: dict) -> Item:
     return item
 
 
-def fetch_pr(owner: str, name: str, number: int, token: str | None) -> Item:
+def fetch_pr(owner: str, name: str, number: int) -> Item:
     pages, cursor = [], None
     while True:
-        page = graphql(PR_QUERY, token, owner=owner, name=name, number=number, cursor=cursor)
+        page = graphql(PR_QUERY, owner=owner, name=name, number=number, cursor=cursor)
         pages.append(page["pullRequest"])
         info = page["pullRequest"]["timelineItems"]["pageInfo"]
         if not info["hasNextPage"]:
@@ -796,10 +787,10 @@ def fetch_pr(owner: str, name: str, number: int, token: str | None) -> Item:
         cursor = info["endCursor"]
 
 
-def fetch_open_prs(owner: str, name: str, token: str | None) -> tuple[str, list[int]]:
+def fetch_open_prs(owner: str, name: str) -> tuple[str, list[int]]:
     numbers, cursor, default = [], None, "main"
     while True:
-        repo = graphql(OPEN_PRS_QUERY, token, owner=owner, name=name, cursor=cursor)
+        repo = graphql(OPEN_PRS_QUERY, owner=owner, name=name, cursor=cursor)
         default = (repo.get("defaultBranchRef") or {}).get("name") or default
         numbers += [n["number"] for n in repo["pullRequests"]["nodes"]]
         if not repo["pullRequests"]["pageInfo"]["hasNextPage"]:
@@ -807,30 +798,14 @@ def fetch_open_prs(owner: str, name: str, token: str | None) -> tuple[str, list[
         cursor = repo["pullRequests"]["pageInfo"]["endCursor"]
 
 
-def fetch_open_issues(owner: str, name: str, token: str | None) -> list[Item]:
+def fetch_open_issues(owner: str, name: str) -> list[Item]:
     items, cursor = [], None
     while True:
-        repo = graphql(ISSUES_QUERY, token, owner=owner, name=name, cursor=cursor)
+        repo = graphql(ISSUES_QUERY, owner=owner, name=name, cursor=cursor)
         items += [normalize_issue(n) for n in repo["issues"]["nodes"]]
         if not repo["issues"]["pageInfo"]["hasNextPage"]:
             return items
         cursor = repo["issues"]["pageInfo"]["endCursor"]
-
-
-def curation_locked(owner: str, name: str, number: int, project: int, token: str | None) -> bool:
-    if not token:
-        return False
-    try:
-        repo = graphql(CURATION_QUERY, token, owner=owner, name=name, number=number)
-    except (subprocess.CalledProcessError, KeyError, TypeError):
-        return False
-    for node in ((repo.get("issueOrPullRequest") or {}).get("projectItems") or {}).get(
-        "nodes"
-    ) or []:
-        value = node.get("fieldValueByName") or {}
-        if (node.get("project") or {}).get("number") == project and value.get("name") == "Locked":
-            return True
-    return False
 
 
 def taxonomy_list(text: str, section: str, key: str) -> list[str]:
@@ -858,7 +833,7 @@ def automation_enabled(text: str) -> bool:
 # --------------------------------------------------------------------------
 
 
-def make_picker(repo_full: str, pool: list[str], token: str | None):
+def make_picker(repo_full: str, pool: list[str]):
     owner, name = repo_full.split("/", 1)
     query = (
         "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){"
@@ -867,7 +842,7 @@ def make_picker(repo_full: str, pool: list[str], token: str | None):
     )
 
     def pick(item: Item, excluded: set[str]) -> tuple[str | None, str | None]:
-        pr = graphql(query, token, owner=owner, name=name, number=item.number)["pullRequest"]
+        pr = graphql(query, owner=owner, name=name, number=item.number)["pullRequest"]
         return pick_reviewer(
             item.author,
             _suggested_reviewer_logins(pr),
@@ -953,7 +928,6 @@ def main() -> None:
 
     repo_full = os.environ.get("GITHUB_REPOSITORY", REPO)
     owner, name = repo_full.split("/", 1)
-    read_token = os.environ.get("CURATOR_READ_TOKEN") or None
     taxonomy_path = github_dir() / "issue-taxonomy.yml"
     text = taxonomy_path.read_text(encoding="utf-8")
     if not automation_enabled(text):
@@ -962,27 +936,27 @@ def main() -> None:
     protected = set(taxonomy_list(text, "protection", "authors"))
     protected_milestones = {int(n) for n in taxonomy_list(text, "protection", "milestone_numbers")}
     pool = reviewer_pool(load_taxonomy(taxonomy_path))
-    pick = make_picker(repo_full, pool, read_token)
+    pick = make_picker(repo_full, pool)
     now = parse_time(args.now) if args.now else datetime.now(timezone.utc)
 
     if args.pr:
-        item = fetch_pr(owner, name, args.pr, read_token)
+        item = fetch_pr(owner, name, args.pr)
         if args.on_open:
             action, why = plan_reviewer_request(item, now, pick, on_open=True)
             plans = [(item, action, [] if action else [f"review_request: {why}"])]
         else:
-            default, _ = fetch_open_prs(owner, name, read_token)
+            default, _ = fetch_open_prs(owner, name)
             plans = [(item, *plan_pr(item, now, default, pick))]
     else:
-        default, numbers = fetch_open_prs(owner, name, read_token)
+        default, numbers = fetch_open_prs(owner, name)
         plans = []
         for number in numbers:
-            item = fetch_pr(owner, name, number, read_token)
+            item = fetch_pr(owner, name, number)
             plans.append((item, *plan_pr(item, now, default, pick)))
         if now.weekday() < 5:
             plans += [
                 (i, *plan_issue(i, now, protected_milestones))
-                for i in fetch_open_issues(owner, name, read_token)
+                for i in fetch_open_issues(owner, name)
             ]
 
     lines = [f"curator-notify {now.isoformat()} {'apply' if args.apply else 'dry run'}"]
@@ -1003,8 +977,6 @@ def main() -> None:
                 if action:
                     action.withdraw = withdraw
                 skipped = [*skipped, "deferred: per-person limit for this run"]
-        if action and curation_locked(owner, name, item.number, 291, read_token):
-            action, skipped = None, [*skipped, "Curation state is Locked"]
         if action and action.kind != "review_request":
             for login in action.logins:
                 per_person[login] = per_person.get(login, 0) + 1

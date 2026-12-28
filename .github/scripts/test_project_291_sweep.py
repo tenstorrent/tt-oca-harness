@@ -351,7 +351,6 @@ class ParityWithIngestGithub(unittest.TestCase):
         self.assertEqual(sweep.HEADING.flags, ingest.HEADING.flags)
         self.assertEqual(sweep.BRACKET_PREFIX.pattern, ingest.BRACKET_PREFIX.pattern)
         self.assertEqual(sweep.TAXONOMY_FIELDS, ingest.TAXONOMY_FIELDS)
-        self.assertEqual(ingest.PROJECT_NUMBER, sweep.PROJECT_NUMBER)
 
     def test_form_fields_and_picked(self):
         for text in self.SAMPLES:

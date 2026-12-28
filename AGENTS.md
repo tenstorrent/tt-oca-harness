@@ -614,9 +614,10 @@ Required: **Workstream**, **Subsystem**, **Component** (use `General` if unsure)
 Do not set a GitHub milestone. Description heading is **What happened** (Bug),
 **Goal** (Task), or **What and why** (Feature); it is optional.
 
-Do not add labels, assignees, or a milestone. Ingest copies those form picks
-onto empty Project 291 fields, applies matching labels, and prefixes the
-title. The curator fills leftover fields, assigns, and copy-edits titles
+Do not add labels, assignees, or a milestone. Ingest applies matching
+labels and prefixes the title. The Project 291 sweep copies those form picks
+onto empty board fields within about 15 minutes.
+The curator fills leftover fields, assigns, and copy-edits titles
 and bodies on its 05:00 and 16:00 PDT runs and on dispatch. Reviewer
 requests and every reminder come from `.github/scripts/curator_notify.py`,
 whose rules, and the weekly issue-activity and discussion-miner workflows,
