@@ -11,7 +11,8 @@
 //   Attached via `bind AOU_CORE_TOP`: no RTL/TB source modified, no
 //   VIP / BFM / UVM dependency, works in any TB that instantiates the core.
 //   Ports carry AOU_CORE_TOP's names so the bind connects with `.*`;
-//   all inputs (observe-only).
+//   all inputs (observe-only). All are AOU_CORE_TOP ports except one
+//   internal net, its core reset (w_DFTED_sw_resetn), used for coverage only.
 //
 //   Enable with +define+AOU_AXI4_FC_COV_EN (Makefile: COV=1).
 //
@@ -32,13 +33,32 @@ module aou_axi4_cov_bind #(
   parameter int AXI_ID_WD    = 10,
   parameter int AXI_LEN_WD   = 8,
   parameter int AXI_STRB_WD  = AXI_DATA_WD / 8,
-  parameter int S_RD_MO_CNT  = 32,
-  parameter int S_WR_MO_CNT  = 32,
-  parameter int M_RD_MO_CNT  = 32,
-  parameter int M_WR_MO_CNT  = 32
+  // Outstanding limits per RP, as AOU_CORE_TOP takes them: the S port's read and
+  // write limits, and the M port's, which bound remote requests in service (the
+  // pending-ID table depths), not M-port bursts.
+  parameter int RP0_S_RD_MO_CNT = 32,
+  parameter int RP0_S_WR_MO_CNT = 32,
+  parameter int RP0_M_RD_MO_CNT = 32,
+  parameter int RP0_M_WR_MO_CNT = 32,
+  parameter int RP1_S_RD_MO_CNT = 32,
+  parameter int RP1_S_WR_MO_CNT = 32,
+  parameter int RP1_M_RD_MO_CNT = 32,
+  parameter int RP1_M_WR_MO_CNT = 32,
+  parameter int RP2_S_RD_MO_CNT = 32,
+  parameter int RP2_S_WR_MO_CNT = 32,
+  parameter int RP2_M_RD_MO_CNT = 32,
+  parameter int RP2_M_WR_MO_CNT = 32,
+  parameter int RP3_S_RD_MO_CNT = 32,
+  parameter int RP3_S_WR_MO_CNT = 32,
+  parameter int RP3_M_RD_MO_CNT = 32,
+  parameter int RP3_M_WR_MO_CNT = 32
 ) (
   input wire                                     I_CLK,
   input wire                                     I_RESETN,
+  // AOU_CORE_TOP's core reset (I_RESETN and AOU_SW_RESET), the reset of every
+  // AXI port: transactions in flight at either are lost (MAS 7.3.6), so the
+  // monitors restart with it. An internal net, used for coverage only.
+  input wire                                     w_DFTED_sw_resetn,
 
   // ---- TX direction: AXI slave ports (local masters -> DUT) ----
   input wire [RP_COUNT-1:0][AXI_ID_WD-1:0]       I_AOU_TX_AXI_S_AWID,
@@ -119,16 +139,25 @@ module aou_axi4_cov_bind #(
   input wire [RP_COUNT-1:0]                      O_AOU_TX_AXI_M_RREADY
 );
 
-  // Sized per the AoU per-direction max-outstanding counts.
-  localparam int S_MAX_OS = (S_RD_MO_CNT > S_WR_MO_CNT) ? S_RD_MO_CNT : S_WR_MO_CNT;
-  localparam int M_MAX_OS = (M_RD_MO_CNT > M_WR_MO_CNT) ? M_RD_MO_CNT : M_WR_MO_CNT;
+  // Each RP's monitors are sized by that RP's larger read or write limit per
+  // direction.
   localparam int RP_DATA_WD[4] = '{RP0_AXI_DATA_WD, RP1_AXI_DATA_WD,
                                    RP2_AXI_DATA_WD, RP3_AXI_DATA_WD};
+  localparam int RP_S_RD_MO[4] = '{RP0_S_RD_MO_CNT, RP1_S_RD_MO_CNT,
+                                   RP2_S_RD_MO_CNT, RP3_S_RD_MO_CNT};
+  localparam int RP_S_WR_MO[4] = '{RP0_S_WR_MO_CNT, RP1_S_WR_MO_CNT,
+                                   RP2_S_WR_MO_CNT, RP3_S_WR_MO_CNT};
+  localparam int RP_M_RD_MO[4] = '{RP0_M_RD_MO_CNT, RP1_M_RD_MO_CNT,
+                                   RP2_M_RD_MO_CNT, RP3_M_RD_MO_CNT};
+  localparam int RP_M_WR_MO[4] = '{RP0_M_WR_MO_CNT, RP1_M_WR_MO_CNT,
+                                   RP2_M_WR_MO_CNT, RP3_M_WR_MO_CNT};
 
   for (genvar g = 0; g < RP_COUNT; g++) begin : g_rp
 
     localparam string RPS = $sformatf("rp%0d", g);
     localparam int    WD  = RP_DATA_WD[g];
+    localparam int    S_MAX_OS = (RP_S_RD_MO[g] > RP_S_WR_MO[g]) ? RP_S_RD_MO[g] : RP_S_WR_MO[g];
+    localparam int    M_MAX_OS = (RP_M_RD_MO[g] > RP_M_WR_MO[g]) ? RP_M_RD_MO[g] : RP_M_WR_MO[g];
 
     aou_axi4_coverage_mod #(
       .INST_NAME       ({"axi_tx_", RPS}),
@@ -138,7 +167,7 @@ module aou_axi4_cov_bind #(
       .MAX_OUTSTANDING (S_MAX_OS)
     ) u_cov_tx (
       .clk      (I_CLK),
-      .rst_n    (I_RESETN),
+      .rst_n    (w_DFTED_sw_resetn),
 
       .aw_valid (I_AOU_TX_AXI_S_AWVALID[g]),
       .aw_ready (O_AOU_TX_AXI_S_AWREADY[g]),
@@ -184,10 +213,17 @@ module aou_axi4_cov_bind #(
       .ADDR_WIDTH      (AXI_ADDR_WD),
       .DATA_WIDTH      (WD),
       .ID_WIDTH        (AXI_ID_WD),
-      .MAX_OUTSTANDING (M_MAX_OS)
+      .MAX_OUTSTANDING (M_MAX_OS),
+      // The M port's limit is on remote requests in service, each of which
+      // the DUT may split into several bursts (MAS "Outstanding requests"), so
+      // this monitor counts burst depth, which may pass M_MAX_OS legally. Its
+      // top outstanding and stall-at-limit bins are no limit evidence here,
+      // and a B stall at that depth is not counted at all; env.cg_mo shows the
+      // limit (aou_t1_mo_chk, FEAT-R22, checks it).
+      .OS_IS_LIMIT     (1'b0)
     ) u_cov_rx (
       .clk      (I_CLK),
-      .rst_n    (I_RESETN),
+      .rst_n    (w_DFTED_sw_resetn),
 
       .aw_valid (O_AOU_RX_AXI_M_AWVALID[g]),
       .aw_ready (I_AOU_RX_AXI_M_AWREADY[g]),
@@ -251,9 +287,21 @@ bind AOU_CORE_TOP aou_axi4_cov_bind #(
   .AXI_ID_WD       (AXI_ID_WD),
   .AXI_LEN_WD      (AXI_LEN_WD),
   .AXI_STRB_WD     (RP_AXI_STRB_WD_MAX),
-  .S_RD_MO_CNT     (S_RD_MO_CNT),
-  .S_WR_MO_CNT     (S_WR_MO_CNT),
-  .M_RD_MO_CNT     (M_RD_MO_CNT),
-  .M_WR_MO_CNT     (M_WR_MO_CNT)
+  .RP0_S_RD_MO_CNT (RP0_S_RD_MO_CNT),
+  .RP0_S_WR_MO_CNT (RP0_S_WR_MO_CNT),
+  .RP0_M_RD_MO_CNT (RP0_M_RD_MO_CNT),
+  .RP0_M_WR_MO_CNT (RP0_M_WR_MO_CNT),
+  .RP1_S_RD_MO_CNT (RP1_S_RD_MO_CNT),
+  .RP1_S_WR_MO_CNT (RP1_S_WR_MO_CNT),
+  .RP1_M_RD_MO_CNT (RP1_M_RD_MO_CNT),
+  .RP1_M_WR_MO_CNT (RP1_M_WR_MO_CNT),
+  .RP2_S_RD_MO_CNT (RP2_S_RD_MO_CNT),
+  .RP2_S_WR_MO_CNT (RP2_S_WR_MO_CNT),
+  .RP2_M_RD_MO_CNT (RP2_M_RD_MO_CNT),
+  .RP2_M_WR_MO_CNT (RP2_M_WR_MO_CNT),
+  .RP3_S_RD_MO_CNT (RP3_S_RD_MO_CNT),
+  .RP3_S_WR_MO_CNT (RP3_S_WR_MO_CNT),
+  .RP3_M_RD_MO_CNT (RP3_M_RD_MO_CNT),
+  .RP3_M_WR_MO_CNT (RP3_M_WR_MO_CNT)
 ) u_aou_axi4_cov_bind (.*);
 `endif

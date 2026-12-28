@@ -113,7 +113,8 @@ three of the SMC base configuration registers:
 * `GLOBAL_BASE` (read-write, defaults to `0x4000_0000`): The
   system-level base address. Firmware must program this during early boot
   to match the adopter's system address assignment, enabling the SMC to
-  issue outbound transactions using global system addresses.
+  issue outbound transactions using global system addresses outside the SMC
+  window.
 * `REGION_SIZE` (read-only, `0x0100_0000` / 16 MiB): The size of both the
   local alias window and the global aperture, used by the SMC input fabric's
   local/global split, SMU-level routing and SEP-to-SMC decode. An access from
@@ -237,6 +238,9 @@ The `smc_external_req_o` and `smc_external_resp_i` signals form a 32-bit
 AXI-Lite interface to the adopter's own peripheral register maps. Any
 technology- or product-specific block that SMC firmware needs to reach sits
 behind this window rather than on a dedicated per-peripheral port.
+The window sits behind the 64-to-32-bit conversion of the SMC local crossbar,
+so a 64-bit access reaches it as two 32-bit accesses, and in a write whose
+strobes select one word the other access carries no strobes.
 
 The window is the recommended home for the control/status registers of logic
 that the SMC must configure or monitor but that the SMC itself does not
@@ -453,14 +457,24 @@ Both operations follow these rules:
 byte addressing the macro uses; the reference SHIM shifts it right by three.
 * *One command at a time.* `valid` is a level, not a strobe. The controller
 holds `valid` and the whole request payload stable from the cycle it issues a
-command until it has received the response, so the SHIM may sample the payload
-at any point while the command runs.
+command until it has received the response, unless it withdraws the command
+as described below. Capture the payload when the command starts: after a
+withdrawal the request is all zeros or carries the next command.
 * *When `valid` falls.* After a firmware read or program, `valid` falls in the
 cycle after the response strobe. After sensing it stays high until
 `fuse_sense_done` moves the arbiter to the firmware path, two cycles after the
-last strobe; do not treat that still-asserted request as a second read. The
-controller also withdraws `valid` without waiting for a response in these
-cases, and the SHIM must abandon the command it had started:
+last strobe; do not treat that still-asserted request as a second read.
+* *Withdrawn commands.* The controller withdraws `valid` without waiting for a
+response in the two cases below. Two rules then bind the SHIM. It must send no
+response for that command, neither `valid` nor `status`: the controller cannot
+tell which command a response belongs to, and takes a late one as the answer to
+the next command. It must run the next command from its start, and only when the
+SHIM is idle again; `valid` is a level, so a command issued in the meantime
+waits and is not lost. How the macro access of the withdrawn command ends is the
+SHIM's choice, and the controller does not depend on it. Prefer to let it end in
+the macro's own time over cutting a program short. The reference SHIM completes
+the bank access, sends no response and then takes the next command. It reports
+nothing about a withdrawn program, so firmware should read that bit back.
 ** a firmware read or program timeout expires{asterisk}
 ** firmware changes the read or program enable, where program takes priority
 over read{asterisk}
@@ -662,6 +676,12 @@ successful repair. Both bits are set by the external repair controller. The SMC
 ROM FW monitors these bits during initialization to verify repair
 completion.
 
+Each input passes through a three-flop synchronizer on the SMC clock, and the
+`mem_repair_done` and `mbist_done` bits through two further flops. A done bit
+therefore reaches `STATUS_SMU` at least one SMC clock cycle after the result
+bits set with it, so software never reads a done bit set with its result bits
+still clear.
+
 === Bypass Configuration
 
 The `BYPASS_SRAM_REPAIR` configuration strap is reported in `STRAPS_LO[13]`
@@ -694,9 +714,11 @@ once all of them are safe to use.
 
 Drive `mem_repair_done_i`, `mem_repair_success_i`, `mem_repair_abort_i`,
 `mbist_done_i`, `mbist_pass_i` and `mbist_abort_i` to their final values before
-`ext_boot_seq_done_i` rises, and hold them until the next cold reset. They enter
-`DFX_CTRL_STATUS` without a synchronizer, and the boot ROM reads them once after
-the CPU cluster leaves reset.
+`ext_boot_seq_done_i` rises, and hold them until the next cold reset. Set each
+result bit (`mem_repair_success_i`, `mem_repair_abort_i`, `mbist_pass_i`,
+`mbist_abort_i`) no later than the done bit it belongs to. The six inputs may
+come from any clock domain: the SMC synchronizes them to its clock, and the boot
+ROM reads them once after the CPU cluster leaves reset.
 
 Note: For a standalone SEP, the adopter must synchronize `ext_boot_seq_done_i` to
 the system clock and ensure the signal is held until next cold reset.
@@ -736,12 +758,21 @@ External interrupt sources visible to the adopter are `smc_ext_interrupts_i` (SM
 external interrupt input vector, width `NUM_INT_TO_SMC`),
 `smc_ext_mailbox_interrupts_o` (outbound mailbox notifications, width
 `NumMailboxes`), `gpio_interrupt_o` (GPIO edge/level events, width
-`NumGpioWraps`), and `uart_interrupt_o` (UART TX/RX events, width `NumUart`).
+`NumGpioWraps`), `uart_interrupt_o` (UART TX/RX events, width `NumUart`),
+`i2c_interrupt_o` (one per I2C instance, width `NumI2c`) and `i3c_interrupt_o`
+(one per I3C instance, width `NumI3c`).
 Drive `smc_ext_interrupts_i` as an active-high level or as a pulse that stays
 high long enough to be sampled on `clk_smc`. The pin is three-flop
 synchronized; a short asynchronous pulse can be lost. There is no
 edge-triggered mode. For the full PLIC source map see the SMC Technical
 Reference Manual.
+
+`uart_interrupt_o`, `i2c_interrupt_o` and `i3c_interrupt_o` are on the
+peripheral clock. Each bit is combinational from the instance's interrupt
+flops and can glitch, so synchronize it at the consumer. Each line also reaches
+the SMC PLIC; when another CPU owns the instance, keep that PLIC source disabled
+in SMC firmware. While the instance's peripheral clock gate is closed, its line
+holds its last level.
 
 == Telemetry and Debug Integration
 
@@ -852,4 +883,13 @@ synchronization pulses (`timer_sync_load_o`, `timer_cnt_credit_o`) that
 secondary chiplets receive to maintain coherent timestamps across the system.
 The `chiplet_is_primary_i` input carries this strap and should be held constant
 while the SMC is out of cold reset.
+
+The `smc_core_reset_vector_strap_valid_i` and `smc_core_reset_vector_strap_i`
+inputs select the address every SMC core boots from. With the valid at 0, the
+cores boot from `0xC004_0000`, which assumes the SMC Boot ROM is at that
+address; an integration without that ROM must drive the valid to 1. With the
+valid at 1, the cores boot from the 56-bit vector, bit 0 ignored. Each
+`RESET_VECTOR` register reads the selected address until software writes it.
+Both inputs must settle before primary (cold or cool) reset releases and hold
+until primary reset next asserts; the vector is unused while the valid is 0.
 

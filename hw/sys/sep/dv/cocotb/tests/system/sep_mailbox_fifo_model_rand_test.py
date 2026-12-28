@@ -57,13 +57,17 @@ of unstrobed lanes that carry non-zero data is not claimed.
 
 Checks: CHK-ENTRY, CHK-STATUS, CHK-CLAMP, CHK-FLUSH, CHK-CTRL0, CHK-ALIAS,
 CHK-LINE-IN, CHK-LINE-OUT, CHK-SMC-MAP, CHK-LINE-ISO, CHK-GATE, CHK-W1C,
-CHK-WIDTH, CHK-GLITCH, CHK-NONVAC. The outbound mailbox 0 cells that open tests grade
+CHK-WIDTH, CHK-GLITCH, CHK-KM-LINE, CHK-NONVAC. The outbound mailbox 0 cells that open tests grade
 (the outbound write threshold and ``wtirq`` gate of FIFO A, the acknowledge
 of ``wtirq`` above the threshold, the outbound ``wflush`` and the outbound
 read threshold of FIFO B) run as controls and print ``CTRL-<NAME> LOG``;
 ``STATUS`` bits [1:0] print ``CTRL-STATUS LOG`` outside the flush check; the
 alias-leg pops print ``CTRL-ENTRY LOG``.
-Log only: ``OBS-KM-LINE`` (probe bit 14).
+``CHK-KM-LINE``: probe bit 14 (PIC source 15, Key Manager mailbox) is 0 on every
+clock from before the first operation to the leaf end. The enabled OR of the
+mailbox causes drives it (``hw/ip/key_manager/doc/architecture.adoc:246-248``) and
+the leaf leaves every enable at its reset value 0
+(``hw/ip/key_manager/regs/km_mailbox_sep.rdl:283-321``).
 
 Run mode: no_cpu (``lsu_stub_all_live``), ``+skip_fuse_sense``, RAND-REP.
 Every draw comes from ``SepSeededRng`` and the run seed: mailbox order,
@@ -102,6 +106,7 @@ from env.sep_mbox_pair_model import (
     popcount,
 )
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import agg_from_pic
 from sep_base_test import sep_base_test
 from sep_reg_meta import AXIL_MAILBOX_OUTBOUND_0 as MBX_REGS
 from seq_lib.sep_fabric_filter_bank_seq import SepFilterBank
@@ -155,7 +160,7 @@ GATE_CELLS = (("wtirq", "out"), ("rtirq", "out"), ("wtirq", "in"), ("rtirq", "in
 SETTLE_BOUND = 200
 QUIET_CLKS = 12
 EXPECTED_WIDTH = 8
-KM_BIT = 14
+KM_BIT = agg_from_pic("KM mailbox IRQ")
 
 
 class Ctx:
@@ -193,10 +198,9 @@ class Ctx:
 class CC:
     """The result of one check cycle."""
 
-    def __init__(self, probe: int, smc: int, km: int) -> None:
+    def __init__(self, probe: int, smc: int) -> None:
         self.probe = probe
         self.smc = smc
-        self.km = km
         self.r: dict[tuple[int, str], dict[str, int]] = {}
 
 
@@ -219,6 +223,7 @@ class sep_mailbox_fifo_model_rand_test(sep_base_test):
         "CHK-W1C",
         "CHK-WIDTH",
         "CHK-GLITCH",
+        "CHK-KM-LINE",
         "CHK-NONVAC",
     )
 
@@ -332,7 +337,6 @@ class sep_mailbox_fifo_model_rand_test(sep_base_test):
                 toggles += len([c for c in w.rise_clks_since(mk, b) if c <= end])
                 toggles += len([c for c in w.fall_clks_since(mk, b) if c <= end])
         set_quiet_window(False)
-        km = self.w_in.level("km")
         self.windows += 1
         if probe_end or smc_end:
             self.windows_high += 1
@@ -342,16 +346,7 @@ class sep_mailbox_fifo_model_rand_test(sep_base_test):
                 f"{self.ctx.tag()} {note} window={self.windows} toggles={toggles} "
                 f"probe=0x{probe:02x}->0x{probe_end:02x} smc=0x{smc:02x}->0x{smc_end:02x}",
             )
-        if km != self.last_km:
-            self.logger.info(
-                "OBS-KM-LINE LOG seed=%d bit14=%s window=%d %s",
-                self.seed,
-                km,
-                self.windows,
-                note,
-            )
-            self.last_km = km
-        cc = CC(probe_end, smc_end, km)
+        cc = CC(probe_end, smc_end)
 
         # ---- the 16 lines --------------------------------------------------
         # The settle wait counts high bits only, so a port-bit map defect reaches
@@ -966,7 +961,7 @@ class sep_mailbox_fifo_model_rand_test(sep_base_test):
         dut: Any = cocotb.top
         self.w_in = SepBitWatch(
             dut.sep_internal_interrupts_probe_o,
-            {**{f"in{m}": m for m in range(8)}, "km": KM_BIT},
+            {**{f"in{m}": agg_from_pic(f"Mailbox interrupt {m}") for m in range(8)}, "km": KM_BIT},
         ).start()
         self.w_out = SepBitWatch(
             dut.smc_mailbox_interrupt_o, {f"o{m}": m for m in range(8)}
@@ -979,7 +974,6 @@ class sep_mailbox_fifo_model_rand_test(sep_base_test):
         self.prev_out = [0] * 8
         self.prev_smc = 0
         self.prev_probe = 0
-        self.last_km = None
         self.ctx = Ctx("start", -1)
         self.half_cells: set = set()
 
@@ -998,6 +992,8 @@ class sep_mailbox_fifo_model_rand_test(sep_base_test):
 
         in_rises = sum(self.w_in.rises_since(mk_in, f"in{m}") for m in range(8))
         out_rises = sum(self.w_out.rises_since(mk_out, f"o{m}") for m in range(8))
+        km_high = self.w_in.high_clocks_since(mk_in, "km")
+        km_clks = self.w_in.clk - mk_in.clk
         await self.w_in.stop()
         await self.w_out.stop()
         if not self.seen_two or not self.seen_all_one:
@@ -1019,6 +1015,11 @@ class sep_mailbox_fifo_model_rand_test(sep_base_test):
         self._pass(
             "CHK-GLITCH",
             f"windows={self.windows} toggles=0 windows_line_high={self.windows_high}",
+        )
+        self._grade(
+            "CHK-KM-LINE",
+            km_high == 0,
+            f"bit14_high_clks={km_high} exp=0 clks={km_clks} windows={self.windows}",
         )
         self._grade(
             "CHK-NONVAC",

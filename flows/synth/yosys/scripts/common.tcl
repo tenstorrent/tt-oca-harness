@@ -12,6 +12,7 @@ proc ocah_env { name default } {
 set sv_flist [ocah_env SV_FLIST "build/synth/design.f"]
 set proj_name [ocah_env PROJ_NAME "design"]
 set top_design [ocah_env TOP_DESIGN $proj_name]
+set top_params [ocah_env TOP_PARAMS ""]
 set build_dir [ocah_env OUT_DIR "build/synth"]
 set timescale [ocah_env TIMESCALE "1ns/1ps"]
 set out_dir $build_dir/out

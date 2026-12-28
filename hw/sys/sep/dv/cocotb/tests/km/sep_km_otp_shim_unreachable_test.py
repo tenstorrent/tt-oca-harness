@@ -27,9 +27,11 @@ path, the SEP-side ``SEP_EXTERNAL_EFUSE_SHIM_CTRL`` window, before and after.
                           bit, so the window does not refuse every offset.
   CHK-KM-OTP-SHIM-EXCLUDED
                           the KM load and the KM store each set AXI_SLVERR
-                          and not AXI_DECERR; the load does not return the shim
-                          register value; the shim register still holds the
-                          host value after the KM store.
+                          and not AXI_DECERR; the load returns 0, the
+                          past-extent read data of the OTP MMR aperture
+                          (``hw/ip/key_manager/regs/key_manager.rdl:184``), and
+                          not the shim register value; the shim register still
+                          holds the host value after the KM store.
 """
 
 from __future__ import annotations
@@ -172,6 +174,9 @@ class sep_km_otp_shim_unreachable_test(sep_base_test):
             faults.append(
                 f"the KM load returned 0x{rd_data:08x}, the value the host wrote to {_SHIM_REG}"
             )
+        # key_manager.rdl:184: otp_efuse_mmr past-extent response rdata 0x0.
+        if rd_data != 0:
+            faults.append(f"the KM load returned 0x{rd_data:08x}, not the past-extent data 0")
         if wr_irq & IRQ_AXI_ERR != IRQ_AXI_SLVERR:
             faults.append(
                 f"the KM store did not answer SLVERR alone (IRQ_STATUS=0x{wr_irq:08x}, "
@@ -199,10 +204,11 @@ class sep_km_otp_shim_unreachable_test(sep_base_test):
         )
         self.logger.info(
             "CHK-KM-OTP-SHIM-EXCLUDED PASS: the KM load and store past the MMR register map "
-            "answered SLVERR (%s, %s), the load did not return %s, and the register kept "
-            "the host value 0x%08x",
+            "answered SLVERR (%s, %s), the load returned 0x%08x (past-extent data 0, not "
+            "%s), and the register kept the host value 0x%08x",
             irq_names(rd_irq),
             irq_names(wr_irq),
+            rd_data,
             _SHIM_REG,
             after,
         )

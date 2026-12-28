@@ -176,7 +176,7 @@ class smu_dtp_smc_stap_smoke_test_seq:
         value, width = ptap_prefixed(stap_word, stap_width)
         await jtag.shift_dr(value, width, back_to_rti=True)
         sec = self._hier_bit(
-            "u_dut.u_dtp.u_jtag_intf_unit.u_jtag_ptap.smc_jtag2axi_security_disable"
+            "u_dut.u_dtp.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.smc_jtag2axi_security_disable"
         )
         self._log(
             f"OBS SMC STAP TAP_3DCR selected "

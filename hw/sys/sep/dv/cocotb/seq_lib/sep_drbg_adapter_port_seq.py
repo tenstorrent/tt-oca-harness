@@ -163,6 +163,7 @@ class AdapterPortVehicle:
             "r_resp": None,
             "max_stall_run": 0,
             "presented": None,
+            "x_cycles": 0,
         }
         stall_run = 0
         aw_done = w_done = ar_done = False
@@ -186,6 +187,7 @@ class AdapterPortVehicle:
             await RisingEdge(d.clk_i)
             chan = self._chan()
             if chan is None:
+                obs["x_cycles"] += 1
                 continue
 
             for name, vbit, rbit in (
@@ -258,5 +260,5 @@ class AdapterPortVehicle:
             f"hs(aw={h['aw']},w={h['w']},ar={h['ar']}) "
             f"b_valid={obs['b_valid']}(resp={obs['b_resp']}) "
             f"r_valid={obs['r_valid']}(resp={obs['r_resp']}) "
-            f"max_all_ready_low={obs['max_stall_run']}cyc"
+            f"max_all_ready_low={obs['max_stall_run']}cyc x_cycles={obs['x_cycles']}"
         )

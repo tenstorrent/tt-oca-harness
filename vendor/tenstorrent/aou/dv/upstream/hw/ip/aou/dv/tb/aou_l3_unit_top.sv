@@ -47,6 +47,7 @@ module aou_l3_unit_top;
     .I_LP_IRDY               (uif.lp_valid),
     .I_LP_DATA               (uif.lp_data),
     .I_PL_TRDY               (1'b1),
+    .I_PL_STATE_ACTIVE       (1'b1),
     .I_PL_VALID              (uif.pl_valid),
     .I_PL_DATA               (uif.pl_data),
     .I_PL_FLIT_CANCEL        (1'b0),
@@ -90,6 +91,8 @@ module aou_l3_unit_top;
     .dir_violation (cif.dir_violation),
     .dir_flit_seq  (cif.dir_flit_seq)
   );
+
+  assign cif.late_adv = u_chk.w_late_adv_seen;
 
   initial begin
     uvm_config_db#(virtual aou_l3_unit_if)::set(null, "*", "l3_unit", uif);

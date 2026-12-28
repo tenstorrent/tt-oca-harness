@@ -186,6 +186,22 @@ clocked by an AVS clock, so no signal inside the controller crosses a clock
 domain. The strobes keep running while `STOP_AVS_CLOCK_ON_IDLE` holds
 `avs_clock_o` low, so the FSM keeps running too.
 
+The reply shift register samples `avs_sdata_i` directly on the fall strobe,
+because the target launches each reply bit from `avs_clock_o`, a `clk_reg_i`
+flop. In idle, in the slave resync and in the launch cycle after it, the target
+can instead pull `avs_sdata_i` low to signal an interrupt. While
+`STOP_AVS_CLOCK_ON_IDLE` holds `avs_clock_o` low, no pin-clock edge launches
+that change, so it is asynchronous to `clk_reg_i`. The interrupt detection
+therefore reads `avs_sdata_i` through a `prim_sync3` synchronizer on
+`clk_reg_i` and takes the value of each fall strobe three `clk_reg_i` cycles
+later. Two consecutive low samples taken in those states raise
+`AVS_SLAVE_ISSUED_INTERRUPT` at the first rise strobe that comes four or more
+`clk_reg_i` cycles after the fall strobe of the second sample. When the time
+from a fall strobe to the next rise strobe, the AVS period minus the high time,
+is four or more `clk_reg_i` cycles, this is that next rise strobe. When it is
+shorter, it is the rise strobe one AVS period later, and with the minimum
+divider of 2 it is the rise strobe two periods later.
+
 === Protocol State Machine
 
 `cur_state_debug_o` exposes the FSM state as a 17-bit one-hot vector on

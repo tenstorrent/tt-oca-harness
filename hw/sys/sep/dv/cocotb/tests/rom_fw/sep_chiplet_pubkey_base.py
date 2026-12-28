@@ -5,7 +5,7 @@
 Four members (``sep_firmware_chiplet_pubkey_{0,1}_test`` and ``..._{0,1}_revoke_test``)
 set ``_CHIPLET_KEY`` and pick the valid or the revoked base. The fused-key arm hashes the
 manifest modulus against the fuse, not against the compiled-in digest table
-(``bootrom/prod/include/key_digests.h``). ``CHIPLET_PUBK_REVOKE`` bits 16 and 17 revoke
+(``bootrom/prod/include/key_digests.h``). ``PUBK_REVOKE`` bits 16 and 17 revoke
 ``CHIPLET_PUBK_HASH0`` and ``_HASH1`` (``regs/blocks/sep_efuse_map/sep_efuse_map.rdl``).
 Both slots select the fused key and are re-sealed, so one revocation bit is the only cause
 of a refusal.
@@ -44,7 +44,7 @@ _PRIMARY_SRC = f"MANIFEST_SRC=0x{mm.PRIMARY_MANIFEST_OFFSET:08x}"
 _BACKUP_SRC = f"MANIFEST_SRC=0x{mm.BACKUP_MANIFEST_OFFSET:08x}"
 
 # Named here for the derivation below; the authority for the values is the
-# CHIPLET_PUBK_REVOKE description in sep_efuse_map.rdl, and the family asserts the
+# PUBK_REVOKE description in sep_efuse_map.rdl, and the family asserts the
 # fuse bitmap it was given rather than trusting either.
 PUBK_REVOKE_BIT_CHIPLET_HASH = (16, 17)
 
@@ -183,9 +183,9 @@ class _chiplet_key_mixin:
         """
         key = self._CHIPLET_KEY
         other = 1 - key
-        revoke = image.field_int("CHIPLET_PUBK_REVOKE")
+        revoke = image.field_int("PUBK_REVOKE")
         assert revoke == self._REVOKE_BITMAP, (
-            f"CHIPLET_PUBK_REVOKE is 0x{revoke:08x}, expected "
+            f"PUBK_REVOKE is 0x{revoke:08x}, expected "
             f"0x{self._REVOKE_BITMAP:08x}: exactly bit 0 (ROM dev key 0, the "
             f"ROM-key-arm counterfactual)"
             + (f" and bit {self._REVOKE_BIT} (CHIPLET_PUBK_HASH{key})" if self._REVOKED else "")
@@ -217,7 +217,7 @@ class _chiplet_key_mixin:
             f"keeps this verdict attributable to the check under test"
         )
         self.logger.info(
-            "CHK-STIMULUS-CHIPLET-EFUSE: CHIPLET_PUBK_REVOKE=0x%08x (bit 0 ROM dev "
+            "CHK-STIMULUS-CHIPLET-EFUSE: PUBK_REVOKE=0x%08x (bit 0 ROM dev "
             "key 0%s), CHIPLET_PUBK_HASH%d=dev0 digest, CHIPLET_PUBK_HASH%d=decoy "
             "(non-zero, != dev0), BL1_VERSION=0",
             revoke,
@@ -491,7 +491,7 @@ class sep_chiplet_pubkey_revoked_base(_chiplet_key_mixin, sep_backup_manifest_fa
         )
         self.logger.info(
             "CHK-BOTH-REVOKED: %s at lines %s, one before and one after the backup "
-            "read@%d -- both manifests were refused by CHIPLET_PUBK_REVOKE bit %d",
+            "read@%d -- both manifests were refused by PUBK_REVOKE bit %d",
             self.backup_defect_marker,
             hits,
             i_backup,

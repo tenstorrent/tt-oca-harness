@@ -20,7 +20,7 @@ Sources: ``hw/ip/efuse/regs/gen/adoc/efuse_interface_ctrl.adoc``
 command and completes at once with done 1 and status 1; ``program_done`` and
 ``read_done``: cleared when the next go is accepted, left set by a refused request);
 ``hw/ip/efuse/doc/architecture.adoc``
-(section Command-path ownership; ``:353-357``, the SEP JTAG restriction);
+(section Command-path ownership; ``:406-408``, the SEP JTAG restriction);
 ``hw/sys/sep/doc/lifecycle_controller.adoc:92-93`` (the ``LC_STATE`` shadow holds the
 INVALID encoding 4'b1111 before sensing completes);
 ``hw/sys/sep/doc/otp_fuse_controller.adoc`` (``:158-168``: in every ``LC_STATE`` except
@@ -43,7 +43,9 @@ busy bits must read 0.
 Checkers:
   CHK-IF-STATUS    the error flags and ``read_status`` of each refusal case, of the
                    data-0 program and of the program go with ``program_enable`` 0
-                   equal the case golden; each clear bit clears its flag only. Each out-of-range program also ends with ``program_done`` 1
+                   equal the case golden; each clear bit clears its flag only, graded
+                   with all three flags set (``case=clear_isolation``). Each out-of-range
+                   program also ends with ``program_done`` 1
                    and ``program_status`` 1, and each out-of-range read with
                    ``read_done`` 1 (``efuse_interface_ctrl.rdl``: an out-of-range
                    address is an error, done reports completion, status 1 is an
@@ -87,8 +89,10 @@ Checkers:
                    unchanged and ends with ``program_busy`` 0
                    (``program_enable``: enables the program request).
   CHK-IF-OOB-CMD   each out-of-range read and program passes 0 commands to
-                   ``efuse_shim_command_req_o`` and changes no bit at
-                   ``otp_bank_probe_o`` from the case frame to the flag clear
+                   ``efuse_shim_command_req_o`` from the status read after the
+                   pre-go sense to the flag check before the clear, and changes
+                   no bit at ``otp_bank_probe_o`` from the case frame to that
+                   flag check
                    (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl``,
                    ``EFUSE_PROGRAM_ADDR`` and ``EFUSE_READ_ADDR``: a start at or
                    beyond the implemented size is not issued). One address has an
@@ -118,6 +122,11 @@ Checkers:
                    three flags read their reset value 0; then a program of a zero bit
                    of an unlocked spare field that no other case uses lands
                    (``CHK-IF-CTRL case=reset_flags``).
+  CHK-IF-CLEAR-ISO  after the flag reset, the three flags set again
+                   (``CTRL-IF-CLEAR-ISO-SET``), then one write-one clear bit at a time
+                   in a drawn order: the cleared flag reads 0, each flag not yet
+                   cleared reads 1 and each flag cleared earlier reads 0. A clear bit
+                   that clears another flag fails.
   CHK-IF-PRESENSE-LC-DENY  the pre-sense case: from the reset release to the
                    sense-done rise, the OTP JTAG writes of ``EFUSE_PROGRAM_ADDR`` and
                    of ``EFUSE_PROGRAM_CTRL`` (enable, data 1, go) answer SLVERR with
@@ -147,7 +156,7 @@ Checkers:
                    check=IF-PRESENSE-JTAG-LC-DENY`` when a JTAG access completes after
                    the rise. Golden: ``otp_fuse_controller.adoc:158-168``,
                    ``lifecycle_controller.adoc:92-93`` and
-                   ``architecture.adoc:353-357``. The map read alone cannot tell the
+                   ``architecture.adoc:406-408``. The map read alone cannot tell the
                    filter from the MAP-window sense gate (``otp_fuse_controller.adoc:109``),
                    which also answers SLVERR; the SLVERR of the
                    two writes and the reset-value readback can.
@@ -156,7 +165,7 @@ Checkers:
                    block, answers OKAY with ``sep_fuse_sense_done_o`` 0, so the JTAG
                    port is live and the refusal is the allow-list of the filter, not a
                    port that refuses every access before sense done.
-  OBS-IF-PRESENSE-SENSE-GATE  in the pre-sense case and in each JTAG leg: before
+  INFO-IF-PRESENSE-SENSE-GATE  in the pre-sense case and in each JTAG leg: before
                    sense done the sense gate of the program controls and of the MAP
                    window is behind the lifecycle filter for JTAG, and the core is held
                    in reset, so no initiator of this leaf reaches it before sense done.
@@ -175,7 +184,9 @@ to the pass label (``set_ef_hold_pass``) after every check of the step passed. A
 event outside a graded step is dropped.
 
 Log-only: the flags of the pre-sense and both-enables cases
-(``OBS-IF-STATUS-FLAGS``), the data of the lock-blocked read, the status flags, ``program_done``, ``program_status``
+(``INFO-IF-STATUS-FLAGS``; CHK-IF-PRESENSE-LC-DENY grades the refusal of the pre-sense
+go and CHK-IF-CMD the withheld read of the both-enables case), the data of the
+lock-blocked read, the status flags, ``program_done``, ``program_status``
 and bank diff of the in-range program after the out-of-range programs
 (``INFO-IF-OOR-PROG-TWIN``), and, after the lock-program case, a read held by
 ``program_enable`` with ``program_enable`` cleared first: the READ commands at
@@ -299,6 +310,8 @@ _DBG_OTHER = 0xE0E0
 # The in-range program after the out-of-range ones draws its bit from a separate
 # stream, so the plan draws keep their seed mapping.
 _OOR_TWIN_SALT = 0x4F4F_5254
+# The clear order of the clear-isolation step draws from its own stream too.
+_CLEAR_ISO_SALT = 0x434C_5249
 
 
 def _b(v: int, m: int) -> int:
@@ -318,6 +331,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         "CHK-IF-PRESENSE-JTAG-LC-DENY",
         "CHK-IF-READ-LIFE",
         "CHK-IF-RESET-FLAGS",
+        "CHK-IF-CLEAR-ISO",
         "CHK-IF-REFUSED-DONE",
     )
 
@@ -483,7 +497,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         )
 
     def _sense_gate_obs(self, case: str) -> None:
-        self.chk.obs(
+        self.chk.info(
             "IF-PRESENSE-SENSE-GATE",
             case=case,
             note="before sense done the sense gate is behind the lifecycle filter for "
@@ -778,11 +792,12 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         unchanged, rb = await self._presense_unchanged(addr_word, go)
         self._sense_gate_obs("pre_sense")
         f = await self._flags()
-        self.chk.obs(
+        self.chk.info(
             "IF-STATUS-FLAGS",
             case="pre_sense",
             addr=bit,
             go_resp=RESP_NAME.get(go_resp, go_resp),
+            chk="CHK-IF-PRESENSE-LC-DENY",
             status=self._s4(f),
             pg_done=f["pg_done"],
             pg_busy=f["pg_busy"],
@@ -894,8 +909,8 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
 
         Three program bits, pairwise different and 0 in the staged image, in spare
         fields that no lock slot of this image burns and that no other case
-        programs: the bit of the graded leg, the bit of the window leg and the bit
-        of the program twin. One shadow word whose staged value is not 0, in a
+        programs (the out-of-range twin field included): the bit of the graded leg,
+        the bit of the window leg and the bit of the program twin. One shadow word whose staged value is not 0, in a
         field that is not read-locked, not write-locked, not ``LC_STATE`` and that
         no case programs, so the shadow holds the staged word at every sense.
         """
@@ -906,7 +921,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
             LOCK_SLOT_FIELD[p.leg["write_lock_slot"]],
             LOCK_SLOT_FIELD[p.leg["read_lock_slot"]],
         }
-        used = {r["field"] for r in self.progs.values()}
+        used = {r["field"] for r in self.progs.values()} | {self.oor_twin["field"]}
         free = [f for f in SPARE_FIELDS if f not in locked and f not in used]
         bits = [(f, w, b) for f in free for (w, b) in zero_bits(p.image, f)]
         picks = d.sample("jtag_presense.program_bits", bits, 3)
@@ -1341,7 +1356,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
             done_status_after=post_ds,
         )
         landed = self._landed("both_enables", "EFUSE_PROGRAM_CTRL", pg_go, pg) and landed
-        self.chk.obs(
+        self.chk.info(
             "IF-STATUS-FLAGS",
             case="both_enables",
             addr=bit,
@@ -1444,31 +1459,37 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
             ok = await self._refused_again("prog_go_no_enable", bit, f, enable=0)
         await self._pass(tag, ok)
 
+    async def _status_clear_isolation(self) -> None:
+        """CHK-IF-STATUS ``case=clear_isolation``: with all three flags set, each clear
+        bit clears its own flag and leaves the other set flags at 1."""
+        f = await self._raise_three_flags()
+        armed = f["re"] == 1 and f["pae"] == 1 and f["rae"] == 1
+        c1 = await self._clear(_M_CLR_RAE)
+        c2 = await self._clear(_M_CLR_PAE)
+        c3 = await self._clear(_M_CLR_RE)
+        self._grade(
+            "IF-STATUS",
+            armed
+            and (c1["rae"], c1["pae"], c1["re"]) == (0, 1, 1)
+            and (c2["rae"], c2["pae"], c2["re"]) == (0, 0, 1)
+            and (c3["rae"], c3["pae"], c3["re"]) == (0, 0, 0),
+            case="clear_isolation",
+            set=self._s4(f),
+            after_rae_clear=self._s4(c1),
+            after_pae_clear=self._s4(c2),
+            after_re_clear=self._s4(c3),
+            exp="0bx111,0bx011,0bx001,0bx000",
+        )
+
     async def _reset_flags(self) -> None:
         """The three error flags set, a cold reset with no clear write, then a program.
 
-        The out-of-range program and read run before the write-locked program,
-        because ``efuse_req_error`` masks both enables. The owner window stays
-        closed: the step adds no ``cp_case`` sample.
+        The owner window stays closed: the step adds no ``cp_case`` sample.
         """
         dut = cocotb.top
         close_graded_window(self.logger)
-        await self._clean_ctrl()
-        oob = self.oor[0]
-        await self._run_program(oob)
-        await self._wr(PROGRAM_CTRL_ADDR, 0)
-        await self._run_read(oob)
-        await self._wr(READ_CTRL_ADDR, 0)
-        await self._run_program(self.lock_prog["addr"])
-        await self._wr(PROGRAM_CTRL_ADDR, 0)
-        before = await self._flags()
-        self._ctrl(
-            "IF-RESET-FLAGS-SET",
-            before["re"] == 1 and before["pae"] == 1 and before["rae"] == 1,
-            oob_addr=oob,
-            lock_addr=self.lock_prog["addr"],
-            status_before=self._s4(before),
-        )
+        await self._status_clear_isolation()
+        before = await self._set_three_flags("IF-RESET-FLAGS-SET")
         await self._cold_reset()
         sense = self.rd(dut.sep_fuse_sense_done_o)
         after = await self._flags()
@@ -1483,6 +1504,66 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         snap = self.bank.read()
         f = await self._run_program(bit)
         self._twin_program("reset_flags", f, self.bank.diff_since(snap), bit)
+
+    async def _raise_three_flags(self) -> dict[str, int]:
+        """Set the three error flags with no clear write and return the flags.
+
+        The out-of-range program and read run before the write-locked program,
+        because ``efuse_req_error`` masks both enables.
+        """
+        await self._clean_ctrl()
+        oob = self.oor[0]
+        await self._run_program(oob)
+        await self._wr(PROGRAM_CTRL_ADDR, 0)
+        await self._run_read(oob)
+        await self._wr(READ_CTRL_ADDR, 0)
+        await self._run_program(self.lock_prog["addr"])
+        await self._wr(PROGRAM_CTRL_ADDR, 0)
+        return await self._flags()
+
+    async def _set_three_flags(self, ctrl: str) -> dict[str, int]:
+        """Set the three error flags; ``ctrl`` requires all three at 1."""
+        f = await self._raise_three_flags()
+        self._ctrl(
+            ctrl,
+            f["re"] == 1 and f["pae"] == 1 and f["rae"] == 1,
+            oob_addr=self.oor[0],
+            lock_addr=self.lock_prog["addr"],
+            status_before=self._s4(f),
+        )
+        return f
+
+    async def _clear_isolation(self) -> None:
+        """Each clear bit, in a drawn order, with the other error flags still set.
+
+        Each write-one clear bit clears only its own flag (``efuse_interface_ctrl.rdl``:
+        each flag clears by its own clear bit). With all three flags at 1, one clear
+        at a time: the cleared flag reads 0, a flag not yet cleared reads 1 and a
+        flag cleared earlier reads 0. ``read_status`` is logged and not graded.
+        """
+        close_graded_window(self.logger)
+        await self._set_three_flags("IF-CLEAR-ISO-SET")
+        order = ["re", "pae", "rae"]
+        SepSeededRng(self.seed ^ _CLEAR_ISO_SALT).shuffle(order)
+        self.logger.info("INFO-DRAW seed=%d clear_iso_order=%s", self.seed, ",".join(order))
+        masks = {"re": _M_CLR_RE, "pae": _M_CLR_PAE, "rae": _M_CLR_RAE}
+        cleared: set[str] = set()
+        for flag in order:
+            prev = await self._flags()
+            f = await self._clear(masks[flag])
+            cleared.add(flag)
+            exp = {k: 0 if k in cleared else 1 for k in masks}
+            self._grade(
+                "IF-CLEAR-ISO",
+                all(f[k] == v for k, v in exp.items()),
+                cleared=flag,
+                status_before=self._s4(prev),
+                status=self._s4(f),
+                exp_flags=f"{exp['rae']}{exp['pae']}{exp['re']}",
+                rs_before=prev["rs"],
+                rs=f["rs"],
+            )
+        await self._clean_ctrl()
 
     # -- leaf ---------------------------------------------------------------
 
@@ -1583,6 +1664,8 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
                 await self._case_presense_jtag()
         self.logger.info("INFO-IF-STATUS CASE seed=%d case=reset_flags", seed)
         await self._reset_flags()
+        self.logger.info("INFO-IF-STATUS CASE seed=%d case=clear_isolation", seed)
+        await self._clear_isolation()
         close_graded_window(self.logger)
         await self.cmds.stop()
         dbg["on"] = False

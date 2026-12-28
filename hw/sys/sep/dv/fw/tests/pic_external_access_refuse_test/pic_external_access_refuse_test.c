@@ -83,7 +83,7 @@ volatile uint32_t g_p[P_COUNT] = {
 #define ARM_PRI_J 9u
 #define ARM_PRI_LAST 11u
 #define ARM_MEIE 1u
-#define ARM_GWCTRL 2u // edge, active high
+#define ARM_GWCTRL EL2_PIC__MEIGWCTRL__IRQ_TYPE_bm // edge, active high
 #define SRC_FIRST 1u
 #define SRC_LAST 255u
 

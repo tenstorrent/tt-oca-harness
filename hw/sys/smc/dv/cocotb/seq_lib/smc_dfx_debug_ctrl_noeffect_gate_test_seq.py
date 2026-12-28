@@ -86,6 +86,7 @@ NOEFFECT_VALUES = {
     "DEBUG_MARKER": DEBUG_MARKER_VALUE << FIELDS["DEBUG_MARKER"][1],
 }
 ALL_NOEFFECT = sum(NOEFFECT_VALUES.values())
+ALL_FIELDS = sum(mask for mask, _lsb, _max in FIELDS.values())
 
 
 class _OverlapWatch:
@@ -277,12 +278,18 @@ class smc_dfx_debug_ctrl_noeffect_gate_test_seq(SmcResetSeqBase, SmcCsrSeq):
             f"register bit 31 read 1 after 0x{ALL_ONES_WORD:08x} was written "
             f"(read 0x{ones_back:08x})"
         )
+        # Bit 31 reading 0 says something only when the write reached the register: every
+        # declared field has to hold its ones.
+        assert ones_back == ALL_FIELDS, (
+            f"0x{ALL_ONES_WORD:08x} read back 0x{ones_back:08x}, expected every declared "
+            f"DEBUG_CTRL field set (0x{ALL_FIELDS:08x})"
+        )
         await self._write_expect("DEBUG_CTRL_RESTORE", 0)
         self._stamp("S4")
         self._chk(
             "CHK-DEBUGCTRL-RESET-BIT31",
             f"DEBUG_CTRL=0x{after_reset:08x} after a cold reset; write 0x{ALL_ONES_WORD:08x} read "
-            f"back 0x{ones_back:08x} with bit 31 = 0; restored to 0",
+            f"back 0x{ones_back:08x}, every declared field set and bit 31 = 0; restored to 0",
         )
 
         # S5

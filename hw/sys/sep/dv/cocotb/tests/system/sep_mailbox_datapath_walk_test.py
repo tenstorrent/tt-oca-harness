@@ -276,6 +276,8 @@ class sep_mailbox_datapath_walk_test(sep_base_test):
 
         words = {"h2p": 0, "p2h": 0}
         strobes = 0
+        strobe_unaligned = 0
+        strobe_partial = 0
         filled = 0
         self.fills = {
             "h2p": _WLaneFill(self.env.axi_agent, "s_axi"),
@@ -299,6 +301,8 @@ class sep_mailbox_datapath_walk_test(sep_base_test):
                     ]
                     await self._batch(port, d, cases, "STROBE")
                     strobes += len(cases)
+                    strobe_unaligned += sum(lo > 0 for lo, _, _ in cfg.strobes[(m, d)])
+                    strobe_partial += sum(n < 8 for _, n, _ in cfg.strobes[(m, d)])
                     await self._zero_batch(port, d, zero_plan[(m, d)])
                     filled += len(zero_plan[(m, d)])
                 self.logger.info(
@@ -328,10 +332,13 @@ class sep_mailbox_datapath_walk_test(sep_base_test):
             MAILBOX_COUNT,
         )
         self.logger.info(
-            "CHK-MBX-STROBE PASS: %d partial-strobe pushes at unaligned WRITE_DATA "
-            "addresses (every byte lane strobed in every batch) each pushed one entry "
-            "that popped with the strobed bytes in their own lanes",
+            "CHK-MBX-STROBE PASS: %d strobe-run pushes to WRITE_DATA (%d at an "
+            "unaligned start lane, %d with fewer than 8 lanes strobed; every byte lane "
+            "strobed in every batch) each pushed one entry that popped with the "
+            "strobed bytes in their own lanes",
             strobes,
+            strobe_unaligned,
+            strobe_partial,
         )
         assert len(self.zero_seen) == 2 * MAILBOX_COUNT, (
             f"CHK-MBX-ZERO-STROBE FAIL: {len(self.zero_seen)} zero-strobe writes "

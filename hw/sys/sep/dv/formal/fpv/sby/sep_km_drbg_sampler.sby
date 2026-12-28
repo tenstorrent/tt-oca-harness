@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 #
-# km_drbg_sampler DATA-read FSM arc (../../props/sep_km_drbg_sampler_props.sv), top
+# km_drbg_sampler DATA-read FSM arc and read slot and prefetch invariants
+# (../../props/sep_km_drbg_sampler_props.sv), top
 # km_drbg_sampler. One clock. Only assumptions: the cold reset model of
 # sep_km_drbg_sampler_sby_env.sv and the initial reset of the props (both counted); the warm reset,
 # the AXI-Lite port and the DRBG stream are free.
@@ -19,6 +20,15 @@ tw_km_byte_assembly_reached
 tw_km_stream_err_reached
 tw_km_request_to_stream_err
 tw_km_byte_assembly_to_timeout
+ast_km_drbg_done_in_slot
+ast_km_drbg_prefetch_idle_fsm
+ast_km_drbg_prefetch_run_pending
+tw_km_drbg_done_seen
+tw_km_drbg_reg_slot
+tw_km_drbg_prefetched_seen
+tw_km_drbg_prefetch_used
+tw_km_drbg_prefetch_running
+tw_km_drbg_pending_seen
 
 [options]
 mode prove
@@ -41,6 +51,15 @@ tw_km_byte_assembly_reached: select -set keep @asserts n:*tw_km_byte_assembly_re
 tw_km_stream_err_reached: select -set keep @asserts n:*tw_km_stream_err_reached* %i
 tw_km_request_to_stream_err: select -set keep @asserts n:*tw_km_request_to_stream_err* %i
 tw_km_byte_assembly_to_timeout: select -set keep @asserts n:*tw_km_byte_assembly_to_timeout* %i
+ast_km_drbg_done_in_slot: select -set keep @asserts n:*ast_km_drbg_done_in_slot* %i
+ast_km_drbg_prefetch_idle_fsm: select -set keep @asserts n:*ast_km_drbg_prefetch_idle_fsm* %i
+ast_km_drbg_prefetch_run_pending: select -set keep @asserts n:*ast_km_drbg_prefetch_run_pending* %i
+tw_km_drbg_done_seen: select -set keep @asserts n:*tw_km_drbg_done_seen* %i
+tw_km_drbg_reg_slot: select -set keep @asserts n:*tw_km_drbg_reg_slot* %i
+tw_km_drbg_prefetched_seen: select -set keep @asserts n:*tw_km_drbg_prefetched_seen* %i
+tw_km_drbg_prefetch_used: select -set keep @asserts n:*tw_km_drbg_prefetch_used* %i
+tw_km_drbg_prefetch_running: select -set keep @asserts n:*tw_km_drbg_prefetch_running* %i
+tw_km_drbg_pending_seen: select -set keep @asserts n:*tw_km_drbg_pending_seen* %i
 select -assert-count 1 @keep
 chformal -assert -remove @asserts @keep %d
 prep -top km_drbg_sampler

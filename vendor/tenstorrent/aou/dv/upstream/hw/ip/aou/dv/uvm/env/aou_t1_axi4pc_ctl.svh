@@ -6,7 +6,7 @@
 // Retrain for Reset, LinkError, LinkReset or Disabled, outside I_RESETN) strands
 // every transaction then in flight, and any the S ports accept before software resets
 // the core: they never complete, so the DUT's AXI ports break AXI4 until their reset
-// (BUGS/015 interim; the reset itself loses them, MAS 7.3.6). On that event every
+// (MAS 7.3.6: the link loss forces DISABLED, and the reset that follows loses them). On that event every
 // port's checker is held in reset (tb/aou_axi4pc_gate.sv) until its port's next
 // reset and then until the bench side of the port is idle; with no port reset it
 // stays off to the end of the test. Each hold and release is logged.
@@ -23,19 +23,27 @@
 // port never went idle: a transaction did not complete, and the checker ran on with
 // the stale entry), and so is a checker still held with no link event behind it (the
 // bench side of the port never went idle after a port reset, so Axi4PC was off). Holds
-// a link event caused are logged as before (BUGS/015).
-class aou_t1_axi4pc_ctl extends uvm_component;
+// a link event caused are logged as before.
+// A port a test has given up on until its reset (aou_unjudged, an M or S port) has its
+// checker held as a link event would, from two clocks after the test gives up (the
+// request crosses a clocking block and the gate's register) to the port's next reset:
+// the DUT owes nothing on that port until then. Tests give up before they inject. The
+// bench's response-tracking counters (tb/aou_axi4pc_gate.sv) could not tell an injected
+// response from a real one while real transactions are outstanding anyway, so they
+// would resync the checker before the last of them completed.
+// It follows the link state as an observer of the UCIe model's link-state
+// monitor (the env registers it).
+class aou_t1_axi4pc_ctl extends uvm_component implements ucie_lsm_observer;
   `uvm_component_utils(aou_t1_axi4pc_ctl)
 
-  uvm_analysis_imp #(aou_lsm_obs, aou_t1_axi4pc_ctl) lsm_imp;
   virtual aou_axi4pc_ctl_if vif;
+  virtual aou_bringup_if    brg_vif;
   aou_axi_sub_driver m_drv[];
   int unsigned n_events;
 
   protected bit             pending;
-  protected bit             have_prev;
-  protected aou_lsm_state_e prev_sts;
-  protected bit             prev_rst_n;
+  protected bit [7:0]       held_m;      // given up on (aou_unjudged), hold requested
+  protected bit [7:0]       held_s;
   protected bit             off_s[8];
   protected bit             off_m[8];
   protected time            since_s[8];
@@ -51,28 +59,40 @@ class aou_t1_axi4pc_ctl extends uvm_component;
 
   function new(string name, uvm_component parent);
     super.new(name, parent);
-    lsm_imp = new("lsm_imp", this);
   endfunction
 
   function void build_phase(uvm_phase phase);
     super.build_phase(phase);
     void'(uvm_config_db #(virtual aou_axi4pc_ctl_if)::get(this, "", "axi4pc_ctl", vif));
+    void'(uvm_config_db #(virtual aou_bringup_if)::get(this, "", "aou_bringup", brg_vif));
   endfunction
 
-  function void write(aou_lsm_obs o);
-    bit lost = have_prev && o.rst_n && prev_rst_n &&
-               prev_sts inside {LSM_ACTIVE, LSM_RETRAIN} &&
-               o.sts inside {LSM_RESET, LSM_LINKERROR, LSM_LINKRESET, LSM_DISABLED} &&
-               !o.act_st_disabled;
-    have_prev = 1'b1;
-    prev_sts = o.sts;
-    prev_rst_n = o.rst_n;
+  // ucie_lsm_observer: every clock.
+  virtual function void observe(ucie_lsm_obs_t cur, ucie_lsm_obs_t prev);
+    bit lost = cur.rst_n && prev.rst_n && prev.sts inside {LSM_ACTIVE, LSM_RETRAIN} &&
+               cur.sts inside {LSM_RESET, LSM_LINKERROR, LSM_LINKRESET, LSM_DISABLED} &&
+               !(brg_vif != null && brg_vif.mon_cb.act_st_disabled === 1'b1);
     if (!lost || vif == null || vif.present !== 1'b1) return;
     n_events++;
     pending = 1'b1;
     `uvm_info(get_type_name(), $sformatf({"Axi4PC held on every port: FDI link lost (%s) with ",
               "AoU not DISABLED; transactions in flight cannot complete until the ports' ",
-              "reset (BUGS/015)"}, o.sts.name()), UVM_LOW)
+              "reset (MAS 7.3.6)"}, cur.sts.name()), UVM_LOW)
+  endfunction
+
+  // One-cycle hold requests for the ports a test has given up on since the last
+  // call (header); a port's bit clears when the test's window does.
+  protected function bit [7:0] new_holds(aou_uj_path_e p, ref bit [7:0] held);
+    bit [7:0] now;
+    if (held == '0 && !aou_unjudged::any(p)) return '0;
+    for (int unsigned r = 0; r < 8; r++) now[r] = aou_unjudged::off(p, r);
+    new_holds = now & ~held;
+    held = now;
+    for (int unsigned r = 0; r < 8; r++)
+      if (new_holds[r])
+        `uvm_info(get_type_name(), $sformatf(
+                  "%s_axi%0d: Axi4PC held until the port's next reset (the test gave up on it)",
+                  p == AOU_UJ_M ? "m" : "s", r), UVM_LOW)
   endfunction
 
   task run_phase(uvm_phase phase);
@@ -90,6 +110,8 @@ class aou_t1_axi4pc_ctl extends uvm_component;
     forever begin
       @(vif.cb);
       vif.cb.off_set <= pending;
+      vif.cb.m_hold <= vif.present === 1'b1 ? new_holds(AOU_UJ_M, held_m) : '0;
+      vif.cb.s_hold <= vif.present === 1'b1 ? new_holds(AOU_UJ_S, held_s) : '0;
       pending = 1'b0;
       for (int unsigned r = 0; r < 8; r++) begin
         track("s_axi", r, vif.cb.s_off[r] === 1'b1, off_s[r], since_s[r]);

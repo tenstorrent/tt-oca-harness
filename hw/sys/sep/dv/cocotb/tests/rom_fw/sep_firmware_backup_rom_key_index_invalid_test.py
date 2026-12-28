@@ -90,9 +90,9 @@ class sep_firmware_backup_rom_key_index_invalid_test(sep_backup_manifest_fail_ba
             f"reject a manifest when the device carries no security flags, and "
             f"that is what keeps this verdict attributable to the key decision"
         )
-        revoke = image.field_int("CHIPLET_PUBK_REVOKE")
+        revoke = image.field_int("PUBK_REVOKE")
         assert revoke == 0, (
-            f"CHIPLET_PUBK_REVOKE is 0x{revoke:x}, expected 0: this testcase "
+            f"PUBK_REVOKE is 0x{revoke:x}, expected 0: this testcase "
             f"forbids the fuse echo to prove the index bound ran first, so the "
             f"bitmap must be clear for that forbid to be meaningful"
         )

@@ -4,16 +4,18 @@
 
 One real DRBG/ESRC/EDN stream feeds two real entropy sinks in one cocotb fork: the KM AXIS
 endpoint (KM firmware rom_main pulls the DRBG sampler) and the AES native crypto-EDN leg
-(ECB-256 reseed+encrypt). Consumption stays inside one CSRNG Generate (cfg.glen=32 blocks), so
-the CHK4 genbits golden stays bit-exact and its word pool covers every consumed word.
+(ECB-256 reseed+encrypt). Consumption stays inside one open CSRNG Generate: no Generate
+completes and gen_last is not observed, so the CHK4 genbits golden stays bit-exact and its
+word pool covers every consumed word.
 
 Checkers:
   CHK1..CHK4  bit-exact golden (decorrelator / compressor / seed / CTR_DRBG genbits).
   CHK-AESKAT  AES block-0 ciphertext == independent AES-256-ECB golden (FIPS-197).
   CHK5_aes    every AES post-adapter beat == the next word on the AXIS1 pre-adapter tap
               (sep_crypto.entropy_muxed_req[1]). The adapter is round-robin, so in-order
-              equality holds only because AES is the sole active crypto sink (OTBN/KMAC
-              parked); the scoreboard rejects more than one golden crypto sink.
+              equality holds only because AES is the sole scored crypto sink (OTBN/KMAC
+              parked); the scoreboard consumes one AXIS1 word per adapter grant, so
+              scoring several crypto sinks needs every granted client scored or popped.
   CHK5_axis1 / CHK5_km
               every AXIS1 word and every KM word is a member of the CHK4 genbits multiset
               (tally with removal), so the one DRBG stream partitions into the two sinks.
@@ -56,9 +58,8 @@ AES_PT = (0x00112233, 0x44556677, 0x8899AABB, 0xCCDDEEFF)
 
 # Concurrent-window consumers: KM keygen DRBG pulls (KM AXIS sink) interleaved with
 # AES reseed+encrypt blocks (crypto-EDN sink). KM_CMDS=1 and AES_BLOCKS=2 keep KM
-# boot plus the fork inside one CSRNG Generate (cfg.glen=32). Raising glen is not
-# a substitute: a longer Generate can drift the seed boundary on a longer
-# firmware run.
+# boot plus the fork inside one open CSRNG Generate, so no seed boundary falls
+# inside the consumed words.
 KM_CMDS = 1
 AES_BLOCKS = 2
 

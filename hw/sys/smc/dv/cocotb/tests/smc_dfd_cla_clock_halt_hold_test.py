@@ -4,7 +4,9 @@
 
 `dfd.adoc`: a halt-clock action sets a request that `CDbgEapStatus`,
 `EnableEap`, `EnableCla` and `DisableGlobalClockHalt` do not release, that the
-mask gates without clearing, and that the SMC primary reset ends.
+mask gates without clearing, and that the SMC primary reset ends; the
+clocks-stopped output follows `tdr_dbg_ctrl_clock_stop_en_i` through a
+synchronizer into `clk_smc_i` and an output register.
 """
 
 from __future__ import annotations
@@ -26,8 +28,9 @@ class smc_dfd_cla_clock_halt_hold_test(smc_base_test):
         "CHK-CLA-CLOCK-HALT-HOLD",
         "CHK-CLA-CLOCK-HALT-MASK-GATE",
         "CHK-CLA-CLOCK-HALT-PRIMARY-RESET",
+        "CHK-CLA-CLOCK-STOP-EN-SYNC",
     )
-    min_evidence = 4
+    min_evidence = 5
 
     auto_protocol_vip = False
 

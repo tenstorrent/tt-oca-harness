@@ -120,6 +120,13 @@ I2C_INTR_ENABLE_STRETCH_TIMEOUT = _field_mask(_I2C_H, "I2C__INTR_ENABLE__STRETCH
 I2C_INTR_STATE_TX_STRETCH = _field_mask(_I2C_H, "I2C__INTR_STATE__TX_STRETCH_bm")
 I2C_INTR_ENABLE_TX_STRETCH = _field_mask(_I2C_H, "I2C__INTR_ENABLE__TX_STRETCH_bm")
 I2C_TARGET_EVENTS_TX_PENDING = _field_mask(_I2C_H, "I2C__TARGET_EVENTS__TX_PENDING_bm")
+I2C_TARGET_EVENTS_ALL = (
+    I2C_TARGET_EVENTS_TX_PENDING
+    | _field_mask(_I2C_H, "I2C__TARGET_EVENTS__BUS_TIMEOUT_bm")
+    | _field_mask(_I2C_H, "I2C__TARGET_EVENTS__ARBITRATION_LOST_bm")
+    | _field_mask(_I2C_H, "I2C__TARGET_EVENTS__START_DETECT_bm")
+    | _field_mask(_I2C_H, "I2C__TARGET_EVENTS__STOP_DETECT_bm")
+)
 I2C_INTR_STATE_FMT_THRESHOLD = _field_mask(_I2C_H, "I2C__INTR_STATE__FMT_THRESHOLD_bm")
 I2C_INTR_ENABLE_FMT_THRESHOLD = _field_mask(_I2C_H, "I2C__INTR_ENABLE__FMT_THRESHOLD_bm")
 I2C_TIMEOUT_CTRL_EN = _field_mask(_I2C_H, "I2C__TIMEOUT_CTRL__EN_bm")
@@ -147,7 +154,7 @@ I2C_ACQ_SIGNAL_START = 1  # address byte preceded by a START
 I2C_ACQ_SIGNAL_STOP = 2  # STOP following ACKed data bytes
 I2C_ACQ_SIGNAL_RESTART = 3  # address byte preceded by a repeated START
 I2C_ACQ_SIGNAL_NACK_DATA = 4  # NACKed data byte
-I2C_ACQ_SIGNAL_NACK_START = 5  # address byte whose following data bytes were NACKed
+I2C_ACQ_SIGNAL_NACK_START = 5  # address byte refused when its address stretch timed out
 # "Error. A transaction preceding ended abnormally, for example, due to an
 # unexpected STOP condition, a Bus or Stretch Timeout, a software NACK, or a
 # lost arbitration."

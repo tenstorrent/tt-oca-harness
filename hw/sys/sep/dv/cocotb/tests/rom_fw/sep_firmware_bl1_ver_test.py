@@ -135,9 +135,9 @@ class sep_firmware_bl1_ver_test(sep_rom_ot_dma_boot_test):
             f"Distinct words are what make a mis-indexed read observable: reading one "
             f"word four times would reproduce an all-equal field exactly"
         )
-        revoke = image.field_int("CHIPLET_PUBK_REVOKE")
+        revoke = image.field_int("PUBK_REVOKE")
         assert revoke == 0, (
-            f"CHIPLET_PUBK_REVOKE is 0x{revoke:x}, expected 0: a revoked key would "
+            f"PUBK_REVOKE is 0x{revoke:x}, expected 0: a revoked key would "
             f"reject the manifest after the version check passed, and this positive "
             f"testcase would fail for a reason that has nothing to do with rollback"
         )

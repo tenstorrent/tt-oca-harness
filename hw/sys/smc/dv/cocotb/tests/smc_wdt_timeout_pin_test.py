@@ -19,12 +19,14 @@ class smc_wdt_timeout_pin_test(smc_base_test):
     """A programmed first timeout raises smc_ras_o.wdt_first_timeout; uncleared, the second follows."""
 
     required_evidence = (
+        "CHK-WDT-STAGE2-OTHER-BIT",
+        "CHK-WDT-STAGE2-RESTART",
         "CHK-WDT-TIMEOUT-CORES",
         "CHK-WDT-TIMEOUT-FIRST",
         "CHK-WDT-TIMEOUT-RESET",
         "CHK-WDT-TIMEOUT-SECOND",
     )
-    min_evidence = 4
+    min_evidence = 6
 
     auto_protocol_vip = False
 
@@ -51,6 +53,10 @@ class smc_wdt_timeout_pin_test(smc_base_test):
         )
         assert sorted(seq.other_cores) == [1, 2, 3], (
             f"cores {sorted(seq.other_cores)} ran both stages, expected 1, 2 and 3"
+        )
+        assert sorted(seq.restarts) == [0, 1, 2, 3] and sorted(seq.other_bits) == [0, 1, 2, 3], (
+            f"stage-2 count-reset passes ran on cores {sorted(seq.restarts)} (own bit) and "
+            f"{sorted(seq.other_bits)} (another core's bit), expected all four each"
         )
         assert seq.live_after_reset == (0, 0), (
             f"live pins {seq.live_after_reset} after the warm reset released"

@@ -3,7 +3,7 @@
 <!-- SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="1040" height="832" viewBox="0 0 1040 832" role="img" aria-labelledby="title desc">
 <title id="title">SMU reset sources and consumers</title>
-<desc id="desc">Reset inputs enter the SMC and DTP from the left, and scan_rst_ni reaches the DTP, SEP and SMC. The SMC generates powergood_stable for the DTP and SEP, rst_wdt_n for the SEP, and rst_primary_smc_clk_no for the DTP, SEP, AXI infrastructure and the boundary, together with the reference- and peripheral-domain boundary resets. The DTP drives the SEP STAP reset, the inverted SMC CPU JTAG reset, and the host TAP and scan-chain resets.</desc>
+<desc id="desc">Reset inputs enter the SMC and DTP from the left, and scan_rst_ni reaches the DTP, SEP and SMC. The SMC generates powergood_stable for the DTP and SEP, rst_wdt_n for the SEP, and rst_primary_smc_clk_no for the DTP, SEP, the AXI infrastructure (the register slice on smu_axi_in, the crossbar and its AXI ID-width converters when CFG.SEP is 1, and the SMC AXI ID-width converters when CFG.SEP is 0) and the boundary, together with the reference- and peripheral-domain boundary resets. The DTP drives the SEP STAP reset, the inverted SMC CPU JTAG reset, and the host TAP and scan-chain resets.</desc>
 <defs>
 <marker id="ae" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L10,4.5 L0,9 Z" fill="#103525"/></marker>
 <marker id="as" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="3" refY="4.5" orient="auto"><path d="M10,0 L0,4.5 L10,9 Z" fill="#103525"/></marker>
@@ -142,10 +142,13 @@ text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
 <text class="s" x="532" y="476" text-anchor="end">smc_cpu_jtag_reset_i</text>
 <text class="s" x="532" y="500" text-anchor="end">powergood_stable</text>
 <text class="s" x="532" y="524" text-anchor="end">rst_wdt_n</text>
-<rect class="core" x="290" y="660" width="250" height="98" rx="6"/>
-<text class="bs" x="300" y="680" text-anchor="start">u_smu_axi_xbar</text>
-<text class="bs" x="300" y="696" text-anchor="start">u_iw_conv_sep</text>
-<text class="bs" x="300" y="712" text-anchor="start">u_iw_conv_smc</text>
+<rect class="core" x="290" y="660" width="250" height="108" rx="6"/>
+<text class="bs" x="300" y="680" text-anchor="start">u_smu_axi_in_cut</text>
+<text class="bs" x="300" y="696" text-anchor="start">u_smu_axi_xbar</text>
+<text class="bs" x="300" y="712" text-anchor="start">u_iw_conv_sep/_smc</text>
+<text class="bs" x="300" y="728" text-anchor="start">(CFG.SEP=1)</text>
+<text class="bs" x="300" y="744" text-anchor="start">u_iw_conv_smc_in/_out</text>
+<text class="bs" x="300" y="760" text-anchor="start">(CFG.SEP=0)</text>
 <path d="M574.0,464.0 L558.0,472.0 L574.0,480.0 Z" fill="#ffffff" stroke="#42759b" stroke-width="1.5"/>
 <circle cx="555.0" cy="472.0" r="3" fill="#ffffff" stroke="#42759b" stroke-width="1.5"/>
 <circle cx="250" cy="160.0" r="3.2" fill="#77736b"/>

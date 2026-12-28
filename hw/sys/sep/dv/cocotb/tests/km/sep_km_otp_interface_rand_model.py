@@ -35,6 +35,8 @@ its bit 1.
 
 Seed plan. ``draw_rep`` turns one ``SepSeededRng`` into every RAND-REP value of
 the integrity and change legs and returns the ``INFO-DRAW`` lines the leaf logs.
+The single-rail points of the demotion field cover both groups: the first rail
+draws its group, and the second rail takes the other one.
 """
 
 from __future__ import annotations
@@ -42,6 +44,8 @@ from __future__ import annotations
 import importlib.util
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from env.sep_efuse_plan import used_bits
 
 WORD = 0xFFFF_FFFF
 WORD_BITS = 32
@@ -329,10 +333,10 @@ def _draw_point(rng, f: int, rail: str) -> FlipPoint:
     return FlipPoint(f, rail, rng.randrange(N_WORDS), rng.randrange(WORD_BITS))
 
 
-# Used bits of the two shadow-write fields (sep_efuse_map.adoc): bits 1:0 of
-# each REQUIRED_ALGS nibble, bits 1:0 of REQUIRED_SIGNERS.
-ALGS_USED_BITS = (0, 1, 4, 5, 8, 9)
-SIGNERS_USED_BITS = (0, 1)
+# Used bits of the two shadow-write fields, as bit positions in the 64-bit field
+# (``used_bits`` of ``env/sep_efuse_plan.py``, from the RDL field masks).
+ALGS_USED_BITS = tuple(32 * w + b for w, b in used_bits("REQUIRED_ALGS"))
+SIGNERS_USED_BITS = tuple(32 * w + b for w, b in used_bits("REQUIRED_SIGNERS"))
 
 
 def draw_rep(rng) -> RepPlan:
@@ -340,6 +344,8 @@ def draw_rep(rng) -> RepPlan:
     for f in range(N_FIELDS):
         for rail in RAILS:
             pt = _draw_point(rng, f, rail)
+            if f == F_DEM and rail == RAILS[1]:
+                pt = FlipPoint(f, rail, 1 - p.single[-1].word, pt.bit)
             p.single.append(pt)
             p.draws.append((f"single.{FIELD_NAMES[f]}.{rail}", f"w{pt.word}.b{pt.bit}"))
     for f in range(N_FIELDS):

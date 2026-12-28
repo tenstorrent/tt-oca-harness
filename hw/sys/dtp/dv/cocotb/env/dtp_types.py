@@ -15,18 +15,24 @@ against the SystemVerilog package, and the geometry gate compares each bridge's
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from enum import Enum, IntEnum, StrEnum
 
 __all__ = [
     "DMI_DATA_WIDTH",
     "DMI_LEN",
+    "DMI_TDR_REQ_CAPTURE_BIT",
+    "DMI_TDR_REQ_TCK_BIT",
+    "DMI_TDR_REQ_UPDATE_BIT",
     "DTMCS_LEN",
     "DTP_DMI_BUSY_TCK",
+    "DTP_DMI_IDLE_TCK",
     "DTP_DMI_SETTLE_TCK",
     "DTP_J2A_RESET_SYNC_TCK",
     "DTP_EXPECTED_DTMCS",
     "DTP_FEATURE_BYPASS",
+    "DTP_FEATURE_EXT_JTAG_PORTS",
     "DTP_FEATURE_IDCODE",
     "DTP_FEATURE_IR_DECODE",
     "DTP_FEATURE_JTAG2AXI_REQ",
@@ -50,8 +56,12 @@ __all__ = [
     "DtpScanKind",
     "JTAG2AXI_TARGETS",
     "RESET_COUNT_CHECK_ID",
+    "TAP_CTRL_TCK_BIT",
+    "TAP_CTRL_TMS_BIT",
+    "TAP_CTRL_TRST_N_BIT",
     "UNDEFINED_BYPASS_INSTRS",
     "decode_idcode",
+    "dtp_dmi_clock_scale",
     "get_jtag2axi_target",
     "ic_reset_after_tlr",
     "pack_dmi",
@@ -71,6 +81,12 @@ DTP_IR_WIDTH = 6
 # IDCODE opcode.
 DTP_IR_CAPTURE_PATTERN = 0b01
 
+# Bit positions in prim_jtag_pkg::jtag_tap_ctrl_t, the TAP control layout of
+# the CPU client and STAP host ports.
+TAP_CTRL_TCK_BIT = 0
+TAP_CTRL_TRST_N_BIT = 1
+TAP_CTRL_TMS_BIT = 2
+
 # Scoreboard feature names: one Dtp<Feature>RefModel each (a test names the
 # ones it must exercise in required_features).
 DTP_FEATURE_IR_DECODE = "ir_decode"
@@ -80,14 +96,21 @@ DTP_FEATURE_XTRIG_CSR = "xtrig_csr"
 DTP_FEATURE_XTRIG_DECODE = "xtrig_decode"
 DTP_FEATURE_JTAG2AXI_REQ = "jtag2axi_req"
 DTP_FEATURE_JTAG2AXI_STATUS = "jtag2axi_status"
+DTP_FEATURE_EXT_JTAG_PORTS = "ext_jtag_ports"
 
 # TCK cycles from the Update-DR of a DMI read or write to the first DMI
 # capture or update that finds it complete: the request crosses into the
 # system clock domain and the response back through the bridge's two-phase
 # CDCs, three synchronizer stages each, at a system clock no slower than TCK,
 # with the simulation CDC delay on every crossing. The bench's idle cycles
-# after each access exceed it.
+# after each access exceed it. At a slower system clock both take the factor
+# dtp_dmi_clock_scale gives.
 DTP_DMI_SETTLE_TCK = 24
+
+# TCK cycles in Run-Test/Idle after every register access at a system clock no
+# slower than TCK: beyond DTP_DMI_SETTLE_TCK, so the next scan finds a DMI
+# operation complete.
+DTP_DMI_IDLE_TCK = 64
 
 # TCK cycles from the Update-DR of a DMI read or write in which every DMI
 # capture or update still finds it in progress, at any clock ratio: the
@@ -308,6 +331,10 @@ DTP_OTP_AXIL_DATA_WIDTH = 32
 DTMCS_LEN = 32
 DMI_LEN = 41
 DMI_DATA_WIDTH = 32
+# Bits of a jtag_tap_pkg::dmi_tdr_req_t word above its DMI_LEN-bit update value.
+DMI_TDR_REQ_UPDATE_BIT = DMI_LEN
+DMI_TDR_REQ_CAPTURE_BIT = DMI_LEN + 1
+DMI_TDR_REQ_TCK_BIT = DMI_LEN + 2
 _DMI_ADDR_LSB = 34
 _DMI_DATA_LSB = 2
 # DTMCS capture with no sticky DMI status: idle 7 (14:12), abits 7 (9:4),
@@ -340,6 +367,10 @@ class DtpJtag2AxiTargetCfg:
     slave_if: str
     monitor_if: str
     reset_arm_bit: int
+    # The stem of the dtp_tb_if members for the bridge's DMI TDR port, which
+    # an external JTAG block drives in the build without the TAP:
+    # ext_jtag_<stem>_dmi_tdr_req and ext_jtag_<stem>_dmi_tdr_rsp.
+    dmi_tdr_port: str
 
     @property
     def data_size(self) -> int:
@@ -363,6 +394,16 @@ class DtpJtag2AxiTargetCfg:
     def default_size(self) -> int:
         """``sbaccess`` of a full-width beat."""
         return self.data_size
+
+    @property
+    def dmi_tdr_req_name(self) -> str:
+        """The dtp_tb_if member that drives the request of the bridge's DMI TDR port."""
+        return f"ext_jtag_{self.dmi_tdr_port}_dmi_tdr_req"
+
+    @property
+    def dmi_tdr_rsp_name(self) -> str:
+        """The dtp_tb_if member that carries the capture value of the bridge's DMI TDR port."""
+        return f"ext_jtag_{self.dmi_tdr_port}_dmi_tdr_rsp"
 
     @property
     def dtmcs_instr(self) -> DtpJtagInstr:
@@ -389,6 +430,7 @@ JTAG2AXI_TARGETS: dict[str, DtpJtag2AxiTargetCfg] = {
         slave_if="u_smc_axi_slave_if",
         monitor_if="u_m_axi_if",
         reset_arm_bit=0,
+        dmi_tdr_port="smc",
     ),
     "smc_otp": DtpJtag2AxiTargetCfg(
         name="smc_otp",
@@ -403,6 +445,7 @@ JTAG2AXI_TARGETS: dict[str, DtpJtag2AxiTargetCfg] = {
         slave_if="u_smc_otp_slave_if",
         monitor_if="u_smc_otp_axil_if",
         reset_arm_bit=1,
+        dmi_tdr_port="smc_otp",
     ),
     "sep_otp": DtpJtag2AxiTargetCfg(
         name="sep_otp",
@@ -417,6 +460,7 @@ JTAG2AXI_TARGETS: dict[str, DtpJtag2AxiTargetCfg] = {
         slave_if="u_sep_otp_slave_if",
         monitor_if="u_sep_otp_axil_if",
         reset_arm_bit=2,
+        dmi_tdr_port="sep_otp",
     ),
 }
 
@@ -426,6 +470,19 @@ def get_jtag2axi_target(target: str | DtpJtag2AxiTargetCfg) -> DtpJtag2AxiTarget
     if isinstance(target, DtpJtag2AxiTargetCfg):
         return target
     return JTAG2AXI_TARGETS[target]
+
+
+def dtp_dmi_clock_scale(tck_period_ns: int, sys_clk_period_ns: int) -> int:
+    """The factor DTP_DMI_SETTLE_TCK and DTP_DMI_IDLE_TCK take at a clock ratio.
+
+    A DMI operation spends a fixed number of cycles of each clock, which fit in
+    DTP_DMI_SETTLE_TCK TCK cycles while the system clock is no slower than TCK.
+    The factor is 1 there, and otherwise the TCK periods in one system clock
+    period, rounded up.
+    """
+    if sys_clk_period_ns <= tck_period_ns:
+        return 1
+    return math.ceil(sys_clk_period_ns / tck_period_ns)
 
 
 def pack_dmi(address: int, data: int, op: DtpDmiOp | int) -> int:

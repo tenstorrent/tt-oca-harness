@@ -84,9 +84,9 @@ class sep_firmware_backup_unpopulated_rom_key_slot_test(sep_backup_manifest_fail
             f"manifest when the device carries no security flags, and that is what "
             f"keeps this verdict attributable to the check under test"
         )
-        revoke = image.field_int("CHIPLET_PUBK_REVOKE")
+        revoke = image.field_int("PUBK_REVOKE")
         assert revoke == 0, (
-            f"CHIPLET_PUBK_REVOKE is 0x{revoke:x}, expected 0: slot "
+            f"PUBK_REVOKE is 0x{revoke:x}, expected 0: slot "
             f"{_RESERVED_SLOT} must not be revoked, or the rejection would be "
             f"attributable to revocation rather than to the reserved slot"
         )

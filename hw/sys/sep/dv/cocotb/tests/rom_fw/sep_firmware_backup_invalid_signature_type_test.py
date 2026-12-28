@@ -96,9 +96,9 @@ class sep_firmware_backup_invalid_signature_type_test(sep_backup_manifest_fail_b
             f"manifest when the device carries no security flags, and that is what "
             f"keeps this verdict attributable to the check under test"
         )
-        revoke = image.field_int("CHIPLET_PUBK_REVOKE")
+        revoke = image.field_int("PUBK_REVOKE")
         assert revoke == 0, (
-            f"CHIPLET_PUBK_REVOKE is 0x{revoke:x}, expected 0: a revocation "
+            f"PUBK_REVOKE is 0x{revoke:x}, expected 0: a revocation "
             f"verdict would come from a different arm of the same function"
         )
 

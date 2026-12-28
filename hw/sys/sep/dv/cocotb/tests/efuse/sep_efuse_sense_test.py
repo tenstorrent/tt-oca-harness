@@ -30,16 +30,21 @@ clock; this test takes the first clock with ``sep_fuse_sense_done_o`` = 1 as the
 sensing has completed, and requires ``lc_state_o`` on that clock to equal the sensed
 ``LC_STATE`` byte and the encoding of the staged raw state.
 
-Log-only: ``OBS-SHADOW-PRESENSE-WITHHELD`` records, for the three public identity fields
-``SEP_CHIPLET_ID``, ``SEP_SIP_ID`` and ``SEP_SYS_ID``, the first clock on which the field at
-``efuse_shadow_probe_o`` holds its sensed value, the first clock on which the Key Manager OTP
-input (taps ``km_otp_sep_*_id_o``, ``{~value, value}``) carries that value, and the clock of the
-``sep_fuse_sense_done_o`` rise. ``hw/sys/sep/doc/otp_fuse_controller.adoc`` (Fuse Sensing and
-Boot Sequencing) makes every field other than LOCKS and LC_STATE available downstream as soon as
-it is ready; the description of ``assets/sep-token-processing.svg`` has the shadow map withheld
-until sensing completes. The two texts disagree, so the record grades nothing.
+``CHK-SHADOW-PRESENSE-WITHHELD`` grades the shadow map gate that the description of
+``hw/sys/sep/doc/assets/sep-token-processing.svg`` (the figure of
+``hw/sys/sep/doc/token_processing.adoc:166``) states: the gate passes the shadow registers
+downstream once fuse sensing is done or ``security_disable_o`` is high, and otherwise drives
+zero. For the three public identity fields ``SEP_CHIPLET_ID``, ``SEP_SIP_ID`` and
+``SEP_SYS_ID``, the Key Manager OTP input (taps ``km_otp_sep_*_id_o``, ``{~value, value}``)
+must carry a valid zero on every clock from the ``rst_ni`` release until the
+``sep_fuse_sense_done_o`` rise, with ``security_disable_o`` at 0, and the sensed field value
+on the rise clock. The line logs, per field, the first clock on which the field at
+``efuse_shadow_probe_o`` holds its sensed value and the clocks on which it was held there
+but not downstream. ``CTRL-SHADOW-PRESENSE-LIVE`` requires one field with a non-zero sensed
+value that reaches ``efuse_shadow_probe_o`` before the rise, so the withheld clocks are not
+vacuous.
 
-Log-only: ``OBS-SENSE-FIELD-ORDER`` gives, per field, the first clock on which one of its
+Bench record: ``INFO-SENSE-FIELD-ORDER`` gives, per field, the first clock on which one of its
 words changed and the clock of the ``sep_fuse_sense_done_o`` rise, counted from the start of
 the leaf.
 """
@@ -173,28 +178,54 @@ class sep_efuse_sense_test(sep_base_test):
         "CHK-IMAGE-MATCH",
         "CHK-LC-STATE-PRESENSE-HOLD",
         "CHK-LC-STATE-RELEASE",
+        "CHK-SHADOW-PRESENSE-WITHHELD",
     )
 
-    def _log_id_withhold(self, rec: dict) -> None:
-        """OBS-SHADOW-PRESENSE-WITHHELD: when each identity field lands in the sensed shadow,
-        and when the Key Manager OTP input first carries it."""
+    def _check_id_withhold(self, rec: dict) -> None:
+        """CHK-SHADOW-PRESENSE-WITHHELD: each identity field reaches the Key Manager OTP
+        input only on the sense-done rise, and the input carries zero before it."""
+        label = "CHK-SHADOW-PRESENSE-WITHHELD"
         rows = rec["ids"]
-        parts = [] if rows else ["none"]
-        for i, (name, _) in enumerate(_ID_TAPS if rows else ()):
-            final = rows[-1][1][i]
-            landed = next((c for c, s, _ in rows if s[i] == final), None)
-            down = next((c for c, _, d in rows if d[i] == final), None)
-            withheld = sum(1 for c, s, d in rows if s[i] == final and d[i] != final)
-            zero = set(final) == {"0"}
-            parts.append(
-                f"{name}:landed={landed},downstream={down},"
-                f"withheld_clocks={withheld},sensed_zero={int(zero)}"
-            )
-        self.logger.info(
-            "OBS-SHADOW-PRESENSE-WITHHELD %s sense_done_cycle=%s",
-            " ".join(parts),
-            "none" if rec["done"] is None else rec["done"],
+        done = rec["done"]
+        assert rows and done is not None, (
+            f"{label} FAIL: rows={len(rows)} sense_done_cycle={done}: no clock recorded "
+            "from the rst_ni release to the sense-done rise"
         )
+        assert rec["lc"]["sdis"] == 0, (
+            f"{label} WINDOW-CLOSED: security_disable_o was 1 on {rec['lc']['sdis']} clocks "
+            "before sense done, so the gate is open by the override"
+        )
+        parts, bad, live = [], [], []
+        for i, (name, _) in enumerate(_ID_TAPS):
+            final = rows[-1][1][i]
+            zero = "0" * len(final)
+            landed = next((c for c, sh, _ in rows if sh[i] == final), None)
+            early = [c for c, _, d in rows if c < done and d[i] != zero]
+            at_done = next((d[i] for c, _, d in rows if c == done), None)
+            withheld = sum(1 for c, sh, d in rows if sh[i] == final and d[i] != final)
+            if early or at_done != final:
+                bad.append(
+                    f"{name}:first_nonzero_before_done={early[0] if early else None},"
+                    f"at_done_eq_sensed={int(at_done == final)}"
+                )
+            if final != zero and landed is not None and landed < done:
+                live.append(name)
+            parts.append(
+                f"{name}:landed={landed},withheld_clocks={withheld},"
+                f"sensed_zero={int(final == zero)}"
+            )
+        line = f"{' '.join(parts)} sense_done_cycle={done}"
+        assert not bad, f"{label} FAIL: {' '.join(bad)}; {line}"
+        self.logger.info(
+            "%s PASS: KM OTP input zero before and sensed value at the sense-done rise: %s",
+            label,
+            line,
+        )
+        assert live, (
+            "CTRL-MISSING SHADOW-PRESENSE-LIVE: no identity field had a non-zero sensed value "
+            f"at efuse_shadow_probe_o before the sense-done rise; {line}"
+        )
+        self.logger.info("CTRL-SHADOW-PRESENSE-LIVE seen: fields=%s", ",".join(live))
 
     async def run_scenario(self) -> None:
         img = self.select_efuse_image()
@@ -239,13 +270,13 @@ class sep_efuse_sense_test(sep_base_test):
         seen = sorted((c, f) for f, c in first.items() if c is not None)
         unseen = [f for f, c in first.items() if c is None]
         self.logger.info(
-            "OBS-SENSE-FIELD-ORDER first_change=%s sense_done_cycle=%s",
+            "INFO-SENSE-FIELD-ORDER first_change=%s sense_done_cycle=%s",
             ",".join([f"{f}:{c}" for c, f in seen] + [f"{f}:none" for f in unseen]),
             "none" if rec["done"] is None else rec["done"],
         )
-        self._log_id_withhold(rec)
         assert rec["done"] is not None, "CHK-SENSE-DONE FAIL: no sep_fuse_sense_done_o rise seen"
         self.logger.info("CHK-SENSE-DONE PASS: sep_fuse_sense_done_o rose at clock %d", rec["done"])
+        self._check_id_withhold(rec)
         words = sorted(rec["first"].items())
         last = rec["first"].get(255)
         order_ok = all(a[1] < b[1] for a, b in zip(words, words[1:]))

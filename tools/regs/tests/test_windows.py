@@ -107,6 +107,29 @@ class WindowSizerTest(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(self.sizes(sized), {"top.alone": 0x1000})
 
+    def test_an_adopter_window_is_the_one_its_line_states(self) -> None:
+        body = "addrmap top {{ small alone @0x0; vendored theirs @0x4000; {} }};"
+        adopter = f"theirs->ocah_hole_resp = {ADOPTER_RDL};"
+        _, sized, errors = _size(
+            body.format(_stated(f"{adopter}\ntheirs->ocah_aperture_size = 0x4000;"))
+        )
+        self.assertEqual(errors, [])
+        self.assertEqual(self.sizes(sized), {"top.alone": 0x1000, "top.theirs": 0x4000})
+        self.assertIn(
+            "localparam longint unsigned TOP_THEIRS_WINDOW_SIZE = 64'h4000;",
+            render_window_pkg("top", sized),
+        )
+        _, _, errors = _size(
+            body.format(_stated(f"{adopter}\ntheirs->ocah_aperture_size = 0x1000;"))
+        )
+        self.assertEqual(
+            errors,
+            [
+                "top.theirs: ocah_aperture_size 0x1000 does not widen the 0x1000 its pages "
+                "reach; remove the assignment"
+            ],
+        )
+
     def test_wrapper_children_own_the_space_to_the_next_child(self) -> None:
         _, sized, errors = _size(
             "addrmap wrap { small low @0x0; vendored mid @0x100; wide high @0x400;"
@@ -139,6 +162,24 @@ class WindowSizerTest(unittest.TestCase):
             [
                 "top.shared.low: ocah_aperture_size 0x800 does not narrow the 0x800 window the "
                 "map gives the unit; remove the assignment"
+            ],
+        )
+
+    def test_an_adopter_wrapper_child_states_no_window(self) -> None:
+        adopter = f"low->ocah_hole_resp = {ADOPTER_RDL};"
+        body = (
+            "addrmap wrap {{ vendored low @0x0; small high @0x800; {} }};"
+            "addrmap top {{ wrap shared @0x0; }};"
+        )
+        _, sized, errors = _size(body.format(_stated(adopter)))
+        self.assertEqual(errors, [])
+        self.assertNotIn("top.shared.low", sized["windows"])
+        _, _, errors = _size(body.format(_stated(f"{adopter}\nlow->ocah_aperture_size = 0x400;")))
+        self.assertEqual(
+            errors,
+            [
+                "top.shared.low: states ocah_aperture_size inside shared; an adopter unit "
+                "states one only in a page top"
             ],
         )
 

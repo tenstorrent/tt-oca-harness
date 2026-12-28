@@ -70,6 +70,10 @@ ocah_require_host_tool = @command -v "$(1)" >/dev/null 2>&1 || { \
 ocah_bender_flist = $(OCAH_BENDER) script flist-plus $(1) \
 	$(OCAH_FLOW_COMMON_BENDER_TARGETS) $(2)
 
+# FLOW_TOP_PARAMS (NAME=VALUE words, set in a block's flow.mk) overrides parameters of the
+# block top in lint and synthesis only; the integration filelists never carry them.
+ocah_flow_top_param_flags = $(addprefix -G,$(FLOW_TOP_PARAMS))
+
 # $(1) = block-specific bender targets (FLOW_BENDER_TARGETS)
 # $(2) = output .f path (relative to the recipe's own CWD)
 ocah_eda_flist = $(call ocah_bender_flist,$(OCAH_FLOW_COMMON_DEFINES),$(1)) > $(2) && \

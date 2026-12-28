@@ -5,9 +5,11 @@
 //
 // On a rising edge of isolate_sequence_trigger_i, counts down ISOLATE_REQ_FLR_COUNTER_VALUE
 // reference clock cycles, then holds rst_cool_no low while counting down
-// ISOLATE_REQ_FLR_RESET_COUNTER_VALUE cycles; no sequence starts while the reset count is
-// zero, and an edge that arrives before the hold ends is ignored. The first count ends early once isolate_req_ack_i is high for every subsystem
-// enabled in ISOLATE_REQ_SMCEN_REG and at least one is enabled.
+// ISOLATE_REQ_FLR_RESET_COUNTER_VALUE cycles. While the reset count is zero an edge still
+// sets ISOLATE_REQ_SMC but starts no countdown and no cool reset, and an edge that arrives
+// before the hold ends starts no countdown. The first count ends early once
+// isolate_req_ack_i is high for every subsystem enabled in ISOLATE_REQ_SMCEN_REG and at
+// least one is enabled.
 // Records the cause of each cool reset and, for a sequence, the acknowledges it saw, in
 // ISOLATE_REQ_VIS and ISOLATE_REQ_ACK_CAPTURE. Those and the ISOLATE_REQ_* registers are
 // reset only by the cold reset, so they survive the cool reset.

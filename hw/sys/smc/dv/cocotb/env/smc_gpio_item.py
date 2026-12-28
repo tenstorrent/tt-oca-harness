@@ -74,6 +74,13 @@ class SmcGpioItem(uvm_sequence_item):
         # width. -1 = not sampled (the tb_top mirror is absent).
         self.core2pad_vec: int = -1
         self.core2pad_en_vec: int = -1
+        # Bits of each vector that read X or Z. They are 0 in the vector itself,
+        # so a compare of a vector is only meaningful when its mask is 0.
+        self.core2pad_vec_unknown: int = 0
+        self.core2pad_en_vec_unknown: int = 0
+        # The same mask for the pad input enables (tb_pad2core_en_o). Only the
+        # mask is kept: no sequence states an expectation on their level.
+        self.pad2core_en_vec_unknown: int = 0
         self.vec_width: int = 0
         # --- Optional exact expectations (None = "not checked here") ---------
         # Aggregates: unbackable, so a stated expectation on one of these is
@@ -111,5 +118,8 @@ class SmcGpioItem(uvm_sequence_item):
             f"pad2core_en_any={self.pad2core_en_any}, "
             f"core2pad_vec={self.fmt_vec(self.core2pad_vec)}, "
             f"core2pad_en_vec={self.fmt_vec(self.core2pad_en_vec)}, "
+            f"X/Z bits core2pad_vec=0x{self.core2pad_vec_unknown:x} "
+            f"core2pad_en_vec=0x{self.core2pad_en_vec_unknown:x} "
+            f"pad2core_en_vec=0x{self.pad2core_en_vec_unknown:x}, "
             f"vec_width={self.vec_width})"
         )

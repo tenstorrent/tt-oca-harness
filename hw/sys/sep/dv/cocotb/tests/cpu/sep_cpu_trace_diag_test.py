@@ -57,6 +57,8 @@ _CALL_CHAIN = (
     ("diag_leaf2", "diag_leaf3"),
 )
 _TRAP_FUNC = "diag_leaf3"
+# mcause 3 is the breakpoint exception (VeeR EL2 PRM section 14.2 Table 14.3,
+# section 18 Table 18.1).
 _MCAUSE_BREAKPOINT = 3
 _CHAIN_SYMBOLS = ("diag_leaf1", "diag_leaf2", "diag_leaf3", "main")
 

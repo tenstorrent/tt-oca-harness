@@ -26,14 +26,14 @@ ANNOTATION: "CT_Ack_out is output-only: the cross-trigger network holds every CT
 Toggle xtrig_ctp_ack_out_din_i "logic xtrig_ctp_ack_out_din_i[15:0]"
 
 CHECKSUM: "282421448 501317893"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit
 ANNOTATION: "The JTAG2AXI bridge issues every SMC fabric request with AWID 0, and an AXI subordinate returns the request's ID as BID, so BID stays 0 on a compliant fabric."
 Toggle axi_smc_dbg_resp_i.b.id "logic axi_smc_dbg_resp_i.b.id[1:0]"
 ANNOTATION: "The JTAG2AXI bridge issues every SMC fabric request with ARID 0, and an AXI subordinate returns the request's ID as RID, so RID stays 0 on a compliant fabric."
 Toggle axi_smc_dbg_resp_i.r.id "logic axi_smc_dbg_resp_i.r.id[1:0]"
 
 CHECKSUM: "4175005557 2956291194"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap
 ANNOTATION: "The JTAG2AXI bridge issues every SMC fabric request with AWID 0, and an AXI subordinate returns the request's ID as BID, so BID stays 0 on a compliant fabric."
 Toggle axi_smc_dbg_resp_i.b.id "logic axi_smc_dbg_resp_i.b.id[1:0]"
 ANNOTATION: "The JTAG2AXI bridge issues every SMC fabric request with ARID 0, and an AXI subordinate returns the request's ID as RID, so RID stays 0 on a compliant fabric."
@@ -283,7 +283,7 @@ ANNOTATION: "The demux presents an AR only while its one-entry R FIFO is empty, 
 Assert gen_demux.ar_select_stable "assertion"
 
 CHECKSUM: "1858813213"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_aw_id_counter.i_aw_id_counter
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_aw_id_counter.i_aw_id_counter
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so no B or R pops counter 1, which counts the IDs with bit 0 set."
 Assert gen_counters[1].cnt_underflow "assertion"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. An AXI subordinate answers only a request it took, so the demux's ID counter 0 never reaches MaxTrans, 2 at jtag_dmi2axi.sv:279, and the full-means-limit check has no antecedent (axi_demux_id_counters.sv:134)."
@@ -292,7 +292,7 @@ ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46
 Assert gen_counters[1].cnt_full_means_limit "assertion"
 
 CHECKSUM: "1858813213"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so no B or R pops counter 1, which counts the IDs with bit 0 set."
 Assert gen_counters[1].cnt_underflow "assertion"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. An AXI subordinate answers only a request it took, so the demux's ID counter 0 never reaches MaxTrans, 2 at jtag_dmi2axi.sv:279, and the full-means-limit check has no antecedent (axi_demux_id_counters.sv:134)."
@@ -301,7 +301,7 @@ ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46
 Assert gen_counters[1].cnt_full_means_limit "assertion"
 
 CHECKSUM: "439946643"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. The demux sees an AW or AR refused only when the selected subordinate refuses it, at axi_demux_simple.sv:478 and :479: the cut's two-slot spill registers never fill, and the error subordinate refuses only while it holds an earlier request, at axi_err_slv.sv:87 and :158."
 Assert genblk1.ar_valid_stable "assertion"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. The demux sees an AW or AR refused only when the selected subordinate refuses it, at axi_demux_simple.sv:478 and :479: the cut's two-slot spill registers never fill, and the error subordinate refuses only while it holds an earlier request, at axi_err_slv.sv:87 and :158."
@@ -318,57 +318,57 @@ ANNOTATION: "axi_lite_from_mem.sv:132 and :133 raise a write's AW and W together
 Assert genblk1.w_underflow "assertion"
 
 CHECKSUM: "735799789"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_b_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_b_fifo
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. The error subordinate's B FIFO holds two entries at axi_err_slv.sv:124, so it never fills."
 Assert full_write "assertion"
 
 CHECKSUM: "735799789"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_w_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_w_fifo
 ANNOTATION: "axi_lite_from_mem.sv:132 and :133 raise a write's AW and W together, and the W waits at the demux while the AW crosses its spill register. The demux forwards the W in the AW's cycle, at axi_demux_simple.sv:314, where the cut has room and the error subordinate's fall-through W FIFO takes it, so the W counter never counts up alone and that FIFO never fills."
 Assert full_write "assertion"
 
 CHECKSUM: "735799789"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_w_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_w_fifo
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. The demux's FIFOs hold MaxTrans, 2, entries at axi_lite_demux.sv:277, :322 and :403, so they never fill."
 Assert full_write "assertion"
 
 CHECKSUM: "735799789"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_b_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_b_fifo
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. The demux's FIFOs hold MaxTrans, 2, entries at axi_lite_demux.sv:277, :322 and :403, so they never fill."
 Assert full_write "assertion"
 
 CHECKSUM: "735799789"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_r_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_r_fifo
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. The demux's FIFOs hold MaxTrans, 2, entries at axi_lite_demux.sv:277, :322 and :403, so they never fill."
 Assert full_write "assertion"
 
 CHECKSUM: "735799789"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_b_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_b_fifo
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. The error subordinate's B FIFO holds two entries at axi_err_slv.sv:124, so it never fills."
 Assert full_write "assertion"
 
 CHECKSUM: "735799789"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_w_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_w_fifo
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. The demux's FIFOs hold MaxTrans, 2, entries at axi_lite_demux.sv:277, :322 and :403, so they never fill."
 Assert full_write "assertion"
 
 CHECKSUM: "735799789"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_b_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_b_fifo
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. The demux's FIFOs hold MaxTrans, 2, entries at axi_lite_demux.sv:277, :322 and :403, so they never fill."
 Assert full_write "assertion"
 
 CHECKSUM: "735799789"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_r_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_r_fifo
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. The demux's FIFOs hold MaxTrans, 2, entries at axi_lite_demux.sv:277, :322 and :403, so they never fill."
 Assert full_write "assertion"
 
 CHECKSUM: "735799789"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_b_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv.u_axi_err_slv.i_b_fifo
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. The error subordinate's B FIFO holds two entries at axi_err_slv.sv:124, so it never fills."
 Assert full_write "assertion"
 
 CHECKSUM: "1572138890"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_err_slv
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. The error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158, and a W only before the write's AW, which the demux forwards first, so it never refuses a valid request."
 Assert ArValidStable_A "assertion"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. The error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158, and a W only before the write's AW, which the demux forwards first, so it never refuses a valid request."
@@ -377,7 +377,7 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Assert WValidStable_A "assertion"
 
 CHECKSUM: "1572138890"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_err_slv
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. The error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158, and a W only before the write's AW, which the demux forwards first, so it never refuses a valid request."
 Assert ArValidStable_A "assertion"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. The error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158, and a W only before the write's AW, which the demux forwards first, so it never refuses a valid request."
@@ -386,121 +386,121 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Assert WValidStable_A "assertion"
 
 CHECKSUM: "1028630644"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_b_mux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_b_mux
 ANNOTATION: "axi_lite_from_mem.sv:199 and :200 hold BREADY high from a write's grant to its B and RREADY high from a read's grant to its R, and that ready is the response arbiter's grant at axi_demux_simple.sv:341 and :464, so the arbiter never sees a request refused and the lock rules have no antecedent."
 Assert gen_arbiter.gen_int_rr.gen_lock.lock "assertion"
 ANNOTATION: "axi_lite_from_mem.sv:199 and :200 hold BREADY high from a write's grant to its B and RREADY high from a read's grant to its R, and that ready is the response arbiter's grant at axi_demux_simple.sv:341 and :464, so the arbiter never sees a request refused and the lock rules have no antecedent."
 Assert gen_arbiter.gen_int_rr.gen_lock.lock_req "assertion"
 
 CHECKSUM: "1028630644"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_r_mux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_r_mux
 ANNOTATION: "axi_lite_from_mem.sv:199 and :200 hold BREADY high from a write's grant to its B and RREADY high from a read's grant to its R, and that ready is the response arbiter's grant at axi_demux_simple.sv:341 and :464, so the arbiter never sees a request refused and the lock rules have no antecedent."
 Assert gen_arbiter.gen_int_rr.gen_lock.lock "assertion"
 ANNOTATION: "axi_lite_from_mem.sv:199 and :200 hold BREADY high from a write's grant to its B and RREADY high from a read's grant to its R, and that ready is the response arbiter's grant at axi_demux_simple.sv:341 and :464, so the arbiter never sees a request refused and the lock rules have no antecedent."
 Assert gen_arbiter.gen_int_rr.gen_lock.lock_req "assertion"
 
 CHECKSUM: "26180546"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_ar_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_ar_spill_reg.spill_register_flushable_i
 ANNOTATION: "The bridge's demux and cut spill registers come from the cc_spill_register wrapper, which ties flush_i low at cc_spill_register.sv:40, so the flush rule has no antecedent."
 Assert gen_spill_reg.flush_valid "assertion"
 
 CHECKSUM: "26180546"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_aw_select_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_aw_select_spill_reg.spill_register_flushable_i
 ANNOTATION: "The bridge's demux and cut spill registers come from the cc_spill_register wrapper, which ties flush_i low at cc_spill_register.sv:40, so the flush rule has no antecedent."
 Assert gen_spill_reg.flush_valid "assertion"
 
 CHECKSUM: "26180546"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_ar_sel_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_ar_sel_spill_reg.spill_register_flushable_i
 ANNOTATION: "The bridge's demux and cut spill registers come from the cc_spill_register wrapper, which ties flush_i low at cc_spill_register.sv:40, so the flush rule has no antecedent."
 Assert gen_spill_reg.flush_valid "assertion"
 
 CHECKSUM: "26180546"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_aw_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_aw_spill_reg.spill_register_flushable_i
 ANNOTATION: "The bridge's demux and cut spill registers come from the cc_spill_register wrapper, which ties flush_i low at cc_spill_register.sv:40, so the flush rule has no antecedent."
 Assert gen_spill_reg.flush_valid "assertion"
 
 CHECKSUM: "26180546"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_ar.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_ar.spill_register_flushable_i
 ANNOTATION: "The bridge's demux and cut spill registers come from the cc_spill_register wrapper, which ties flush_i low at cc_spill_register.sv:40, so the flush rule has no antecedent."
 Assert gen_spill_reg.flush_valid "assertion"
 
 CHECKSUM: "26180546"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_aw.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_aw.spill_register_flushable_i
 ANNOTATION: "The bridge's demux and cut spill registers come from the cc_spill_register wrapper, which ties flush_i low at cc_spill_register.sv:40, so the flush rule has no antecedent."
 Assert gen_spill_reg.flush_valid "assertion"
 
 CHECKSUM: "26180546"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_b.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_b.spill_register_flushable_i
 ANNOTATION: "The bridge's demux and cut spill registers come from the cc_spill_register wrapper, which ties flush_i low at cc_spill_register.sv:40, so the flush rule has no antecedent."
 Assert gen_spill_reg.flush_valid "assertion"
 
 CHECKSUM: "26180546"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_r.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_r.spill_register_flushable_i
 ANNOTATION: "The bridge's demux and cut spill registers come from the cc_spill_register wrapper, which ties flush_i low at cc_spill_register.sv:40, so the flush rule has no antecedent."
 Assert gen_spill_reg.flush_valid "assertion"
 
 CHECKSUM: "26180546"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_w.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_w.spill_register_flushable_i
 ANNOTATION: "The bridge's demux and cut spill registers come from the cc_spill_register wrapper, which ties flush_i low at cc_spill_register.sv:40, so the flush rule has no antecedent."
 Assert gen_spill_reg.flush_valid "assertion"
 
 CHECKSUM: "26180546"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_ar_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_ar_spill_reg.spill_register_flushable_i
 ANNOTATION: "The bridge's demux and cut spill registers come from the cc_spill_register wrapper, which ties flush_i low at cc_spill_register.sv:40, so the flush rule has no antecedent."
 Assert gen_spill_reg.flush_valid "assertion"
 
 CHECKSUM: "26180546"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_ar_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_ar_spill_reg.spill_register_flushable_i
 ANNOTATION: "The bridge's demux and cut spill registers come from the cc_spill_register wrapper, which ties flush_i low at cc_spill_register.sv:40, so the flush rule has no antecedent."
 Assert gen_spill_reg.flush_valid "assertion"
 
 CHECKSUM: "26180546"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_aw_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_aw_spill_reg.spill_register_flushable_i
 ANNOTATION: "The bridge's demux and cut spill registers come from the cc_spill_register wrapper, which ties flush_i low at cc_spill_register.sv:40, so the flush rule has no antecedent."
 Assert gen_spill_reg.flush_valid "assertion"
 
 CHECKSUM: "26180546"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_aw_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_aw_spill_reg.spill_register_flushable_i
 ANNOTATION: "The bridge's demux and cut spill registers come from the cc_spill_register wrapper, which ties flush_i low at cc_spill_register.sv:40, so the flush rule has no antecedent."
 Assert gen_spill_reg.flush_valid "assertion"
 
 CHECKSUM: "3048098331 3897460212"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Toggle 0to1 gen_axi_lite.bridge_resp.aw_ready "logic gen_axi_lite.bridge_resp.aw_ready"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Toggle 1to0 gen_axi_lite.bridge_resp.aw_ready "logic gen_axi_lite.bridge_resp.aw_ready"
 
 CHECKSUM: "4082420583 881988772"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Toggle 0to1 slv_resp_o.aw_ready "logic slv_resp_o.aw_ready"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Toggle 1to0 slv_resp_o.aw_ready "logic slv_resp_o.aw_ready"
 
 CHECKSUM: "1723055453 1379178641"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_aw_spill_reg
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_aw_spill_reg
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Toggle 0to1 ready_o "logic ready_o"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Toggle 1to0 ready_o "logic ready_o"
 
 CHECKSUM: "2834954607 904922332"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_aw_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_aw_spill_reg.spill_register_flushable_i
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Condition 5 "3543091471" "(gen_spill_reg.a_full_q && ((!gen_spill_reg.b_full_q))) 1 -1" (2 "10")
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Condition 9 "2303825733" "(((!gen_spill_reg.a_full_q)) || ((!gen_spill_reg.b_full_q))) 1 -1" (1 "00")
 
 CHECKSUM: "2834954607 530668126"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_aw_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_aw_spill_reg.spill_register_flushable_i
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Toggle 0to1 ready_o "logic ready_o"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Toggle 1to0 ready_o "logic ready_o"
 
 CHECKSUM: "3048098331 350726135"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. An AXI subordinate answers each request once, and axi_lite_from_mem.sv:199 and :200 hold BREADY and RREADY high from the request's grant to its response, so no response inside the bridge waits for a ready, no two responses meet at the demux's response arbiters, and the cut's B and R spill registers never park one in their second slot."
 Toggle 0to1 axi_req_o.b_ready "logic axi_req_o.b_ready"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. An AXI subordinate answers each request once, and axi_lite_from_mem.sv:199 and :200 hold BREADY and RREADY high from the request's grant to its response, so no response inside the bridge waits for a ready, no two responses meet at the demux's response arbiters, and the cut's B and R spill registers never park one in their second slot."
@@ -591,7 +591,7 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Toggle 1to0 gen_axi.demux_resp[1].aw_ready "logic gen_axi.demux_resp[1].aw_ready"
 
 CHECKSUM: "3234922218 1567450201"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Toggle 0to1 mst_resps_i[0].ar_ready "logic mst_resps_i[0].ar_ready"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
@@ -682,14 +682,14 @@ ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46
 Toggle 1to0 slv_resp_o.r.id [1] "logic slv_resp_o.r.id[1:0]"
 
 CHECKSUM: "1723055453 137395458"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_ar_sel_spill_reg
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_ar_sel_spill_reg
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
 Toggle 0to1 ready_o "logic ready_o"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
 Toggle 1to0 ready_o "logic ready_o"
 
 CHECKSUM: "3613859551 1816983826"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_ar_sel_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_ar_sel_spill_reg.spill_register_flushable_i
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
 Branch 4 "3025426652" "(!rst_ni)" (2) "(!rst_ni) 0,0,1"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
@@ -698,7 +698,7 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Branch 3 "3975966639" "(!rst_ni)" (2) "(!rst_ni) 0,0,1"
 
 CHECKSUM: "3613859551 1943977081"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_ar_sel_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_ar_sel_spill_reg.spill_register_flushable_i
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
 Condition 5 "3543091471" "(gen_spill_reg.a_full_q && ((!gen_spill_reg.b_full_q))) 1 -1" (2 "10")
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
@@ -723,14 +723,14 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Condition 3 "865928603" "(valid_i && ready_o && ((!flush_i))) 1 -1" (2 "101")
 
 CHECKSUM: "3613859551 519009270"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_ar_sel_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_ar_sel_spill_reg.spill_register_flushable_i
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
 Block 20 "4077675317" "gen_spill_reg.b_data_q <= gen_spill_reg.a_data_q;"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
 Block 27 "1760405217" "gen_spill_reg.b_full_q <= gen_spill_reg.b_fill;"
 
 CHECKSUM: "2834954607 215397876"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_ar_sel_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_ar_sel_spill_reg.spill_register_flushable_i
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
 Toggle 0to1 gen_spill_reg.b_data_q [0] "logic gen_spill_reg.b_data_q[0:0]"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
@@ -753,14 +753,14 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Toggle 1to0 ready_o "logic ready_o"
 
 CHECKSUM: "1723055453 2238927293"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_ar_spill_reg
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_ar_spill_reg
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
 Toggle 0to1 ready_o "logic ready_o"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
 Toggle 1to0 ready_o "logic ready_o"
 
 CHECKSUM: "3613859551 1816983826"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_ar_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_ar_spill_reg.spill_register_flushable_i
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
 Branch 4 "3025426652" "(!rst_ni)" (2) "(!rst_ni) 0,0,1"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
@@ -769,7 +769,7 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Branch 3 "3975966639" "(!rst_ni)" (2) "(!rst_ni) 0,0,1"
 
 CHECKSUM: "3613859551 780442854"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_ar_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_ar_spill_reg.spill_register_flushable_i
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
 Condition 5 "3543091471" "(gen_spill_reg.a_full_q && ((!gen_spill_reg.b_full_q))) 1 -1" (2 "10")
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
@@ -794,14 +794,14 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Condition 3 "865928603" "(valid_i && ready_o && ((!flush_i))) 1 -1" (2 "101")
 
 CHECKSUM: "3613859551 519009270"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_ar_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_ar_spill_reg.spill_register_flushable_i
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
 Block 20 "4077675317" "gen_spill_reg.b_data_q <= gen_spill_reg.a_data_q;"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
 Block 27 "1760405217" "gen_spill_reg.b_full_q <= gen_spill_reg.b_fill;"
 
 CHECKSUM: "2834954607 674212622"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_ar_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_ar_spill_reg.spill_register_flushable_i
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
 Toggle 0to1 gen_spill_reg.b_data_q.addr [0] "logic gen_spill_reg.b_data_q.addr[55:0]"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
@@ -1056,14 +1056,14 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Toggle 1to0 ready_o "logic ready_o"
 
 CHECKSUM: "1723055453 137395458"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_aw_select_spill_reg
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_aw_select_spill_reg
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
 Toggle 0to1 ready_o "logic ready_o"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
 Toggle 1to0 ready_o "logic ready_o"
 
 CHECKSUM: "3613859551 1816983826"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_aw_select_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_aw_select_spill_reg.spill_register_flushable_i
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
 Branch 4 "3025426652" "(!rst_ni)" (2) "(!rst_ni) 0,0,1"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
@@ -1072,7 +1072,7 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Branch 3 "3975966639" "(!rst_ni)" (2) "(!rst_ni) 0,0,1"
 
 CHECKSUM: "3613859551 1943977081"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_aw_select_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_aw_select_spill_reg.spill_register_flushable_i
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
 Condition 5 "3543091471" "(gen_spill_reg.a_full_q && ((!gen_spill_reg.b_full_q))) 1 -1" (2 "10")
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
@@ -1097,14 +1097,14 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Condition 3 "865928603" "(valid_i && ready_o && ((!flush_i))) 1 -1" (2 "101")
 
 CHECKSUM: "3613859551 519009270"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_aw_select_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_aw_select_spill_reg.spill_register_flushable_i
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
 Block 20 "4077675317" "gen_spill_reg.b_data_q <= gen_spill_reg.a_data_q;"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
 Block 27 "1760405217" "gen_spill_reg.b_full_q <= gen_spill_reg.b_fill;"
 
 CHECKSUM: "2834954607 215397876"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_aw_select_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_aw_select_spill_reg.spill_register_flushable_i
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
 Toggle 0to1 gen_spill_reg.b_data_q [0] "logic gen_spill_reg.b_data_q[0:0]"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
@@ -1127,14 +1127,14 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Toggle 1to0 ready_o "logic ready_o"
 
 CHECKSUM: "1723055453 3569025623"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_aw_spill_reg
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_aw_spill_reg
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
 Toggle 0to1 ready_o "logic ready_o"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
 Toggle 1to0 ready_o "logic ready_o"
 
 CHECKSUM: "3613859551 1816983826"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_aw_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_aw_spill_reg.spill_register_flushable_i
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
 Branch 4 "3025426652" "(!rst_ni)" (2) "(!rst_ni) 0,0,1"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
@@ -1143,7 +1143,7 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Branch 3 "3975966639" "(!rst_ni)" (2) "(!rst_ni) 0,0,1"
 
 CHECKSUM: "3613859551 3650453797"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_aw_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_aw_spill_reg.spill_register_flushable_i
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
 Condition 5 "3543091471" "(gen_spill_reg.a_full_q && ((!gen_spill_reg.b_full_q))) 1 -1" (2 "10")
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
@@ -1168,14 +1168,14 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Condition 3 "865928603" "(valid_i && ready_o && ((!flush_i))) 1 -1" (2 "101")
 
 CHECKSUM: "3613859551 519009270"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_aw_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_aw_spill_reg.spill_register_flushable_i
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
 Block 20 "4077675317" "gen_spill_reg.b_data_q <= gen_spill_reg.a_data_q;"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
 Block 27 "1760405217" "gen_spill_reg.b_full_q <= gen_spill_reg.b_fill;"
 
 CHECKSUM: "2834954607 1548512175"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_aw_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_aw_spill_reg.spill_register_flushable_i
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
 Toggle 0to1 gen_spill_reg.b_data_q.addr [0] "logic gen_spill_reg.b_data_q.addr[55:0]"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
@@ -1430,7 +1430,7 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Toggle 1to0 ready_o "logic ready_o"
 
 CHECKSUM: "1723055453 1409855884"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_b_spill_reg
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_b_spill_reg
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
 Toggle 0to1 data_i.id [0] "logic data_i.id[1:0]"
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
@@ -1449,7 +1449,7 @@ ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46
 Toggle 1to0 data_o.id [1] "logic data_o.id[1:0]"
 
 CHECKSUM: "2834954607 3620194387"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_b_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_b_spill_reg.spill_register_flushable_i
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
 Toggle 0to1 data_i.id [0] "logic data_i.id[1:0]"
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
@@ -1468,7 +1468,7 @@ ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46
 Toggle 1to0 data_o.id [1] "logic data_o.id[1:0]"
 
 CHECKSUM: "3378501250 3265935624"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
 Branch 1 "102310108" "genblk1.lock_aw_valid_q" (0) "genblk1.lock_aw_valid_q 1,1,-,-,-"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
@@ -1485,7 +1485,7 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Branch 2 "1102380397" "(!rst_ni)" (1) "(!rst_ni) 0,1"
 
 CHECKSUM: "2028564962 390637523"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple
 ANNOTATION: "axi_lite_from_mem.sv:132 and :133 raise a write's AW and W together, and the demux forwards the W in the AW's cycle at axi_demux_simple.sv:314, where the cut has room and the error subordinate's fall-through W FIFO passes it to the W channel. So the demux's open-W counter never counts, and the error subordinate's W FIFO never holds an AW and never refuses one."
 Condition 15 "2562940014" "(((|genblk1.w_open)) ? genblk1.w_select_q : slv_aw_select_i) 1 -1" (2 "1")
 ANNOTATION: "axi_lite_from_mem.sv:132 and :133 raise a write's AW and W together, and the demux forwards the W in the AW's cycle at axi_demux_simple.sv:314, where the cut has room and the error subordinate's fall-through W FIFO passes it to the W channel. So the demux's open-W counter never counts, and the error subordinate's W FIFO never holds an AW and never refuses one."
@@ -1500,7 +1500,7 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Condition 18 "531600892" "(genblk1.aw_valid & mst_resps_i[slv_aw_select_i].aw_ready) 1 -1" (2 "10")
 
 CHECKSUM: "2028564962 1001777162"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
 Block 19 "2291026188" "genblk1.lock_aw_valid_q <= genblk1.lock_aw_valid_d;"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. With its ID and open-W counters clear, the demux forwards each request in the cycle it arrives, and the selected subordinate takes it: the cut's spill registers hold at most that one request, and the error subordinate refuses an AW or AR only while it holds an earlier one, at axi_err_slv.sv:87 and :158. So the demux never sees a request refused at axi_demux_simple.sv:478 and :479, never locks one, and its request spill registers never park one in their second slot."
@@ -1515,7 +1515,7 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Block 7 "2314978414" "slv_resp_o.aw_ready = 1'b1;"
 
 CHECKSUM: "3378501250 269203385"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
 Toggle 0to1 genblk1.bid_hash [0] "logic genblk1.bid_hash[0:0]"
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
@@ -1614,12 +1614,12 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Toggle 1to0 genblk1.ar_id_cnt_full "logic genblk1.ar_id_cnt_full"
 
 CHECKSUM: "2650855645 2815861845"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
 Branch 5 "2162352242" "{push_en[1], inject_en[1], pop_en[1]}" (0) "{push_en[1], inject_en[1], pop_en[1]} 3'b001 "
 
 CHECKSUM: "920778460 93150915"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
 Condition 5 "1399763183" "(gen_counters[1].overflow | (gen_counters[1].in_flight >= cnt_t'(MaxTrans))) 1 -1" (2 "01")
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
@@ -1630,12 +1630,12 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Condition 4 "1383761534" "(gen_counters[0].overflow | (gen_counters[0].in_flight >= cnt_t'(MaxTrans))) 1 -1" (2 "01")
 
 CHECKSUM: "2650855645 1447470544"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
 Block 16 "1751242464" "gen_counters[1].cnt_en = 1'b1;"
 
 CHECKSUM: "920778460 3458432184"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
 Toggle 0to1 cnt_full [1] "logic cnt_full[1:0]"
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
@@ -1694,7 +1694,7 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Toggle 1to0 gen_counters[0].in_flight [1] "logic gen_counters[0].in_flight[1:0]"
 
 CHECKSUM: "2067303634 605823615"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter.gen_counters[0].i_in_flight_cnt
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter.gen_counters[0].i_in_flight_cnt
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. An AXI subordinate answers only a request it took, so the demux's ID counter 0 counts at most one access: it never overflows (axi_demux_id_counters.sv:129), and it never reaches MaxTrans, 2 at jtag_dmi2axi.sv:279, so it never reports full (axi_demux_id_counters.sv:134)."
 Toggle 0to1 counter_d [1] "logic counter_d[2:0]"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. An AXI subordinate answers only a request it took, so the demux's ID counter 0 counts at most one access: it never overflows (axi_demux_id_counters.sv:129), and it never reaches MaxTrans, 2 at jtag_dmi2axi.sv:279, so it never reports full (axi_demux_id_counters.sv:134)."
@@ -1721,19 +1721,19 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Toggle 1to0 q_o [1] "logic q_o[1:0]"
 
 CHECKSUM: "2067303634 1848073302"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter.gen_counters[1].i_in_flight_cnt
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter.gen_counters[1].i_in_flight_cnt
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
 Branch 0 "1780351735" "load_i" (1) "load_i 0,1,1"
 
 CHECKSUM: "2067303634 3362614254"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter.gen_counters[1].i_in_flight_cnt
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter.gen_counters[1].i_in_flight_cnt
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
 Block 6 "1914099325" "if (down_i)"
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
 Block 7 "2327177500" "counter_d = 3'((counter_q - delta_i));"
 
 CHECKSUM: "2067303634 605823615"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter.gen_counters[1].i_in_flight_cnt
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter.gen_counters[1].i_in_flight_cnt
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
 Toggle 0to1 counter_d [0] "logic counter_d[2:0]"
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
@@ -1784,17 +1784,17 @@ ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46
 Toggle 1to0 q_o [1] "logic q_o[1:0]"
 
 CHECKSUM: "2650855645 2815861845"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_aw_id_counter.i_aw_id_counter
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_aw_id_counter.i_aw_id_counter
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
 Branch 5 "2162352242" "{push_en[1], inject_en[1], pop_en[1]}" (0) "{push_en[1], inject_en[1], pop_en[1]} 3'b001 "
 
 CHECKSUM: "2650855645 1447470544"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_aw_id_counter.i_aw_id_counter
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_aw_id_counter.i_aw_id_counter
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
 Block 16 "1751242464" "gen_counters[1].cnt_en = 1'b1;"
 
 CHECKSUM: "920778460 3458432184"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_aw_id_counter.i_aw_id_counter
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_aw_id_counter.i_aw_id_counter
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
 Toggle 0to1 cnt_full [1] "logic cnt_full[1:0]"
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
@@ -1853,19 +1853,19 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Toggle 1to0 gen_counters[0].overflow "logic gen_counters[0].overflow"
 
 CHECKSUM: "2067303634 1848073302"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_aw_id_counter.i_aw_id_counter.gen_counters[1].i_in_flight_cnt
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_aw_id_counter.i_aw_id_counter.gen_counters[1].i_in_flight_cnt
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
 Branch 0 "1780351735" "load_i" (1) "load_i 0,1,1"
 
 CHECKSUM: "2067303634 3362614254"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_aw_id_counter.i_aw_id_counter.gen_counters[1].i_in_flight_cnt
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_aw_id_counter.i_aw_id_counter.gen_counters[1].i_in_flight_cnt
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
 Block 6 "1914099325" "if (down_i)"
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
 Block 7 "2327177500" "counter_d = 3'((counter_q - delta_i));"
 
 CHECKSUM: "2067303634 605823615"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_aw_id_counter.i_aw_id_counter.gen_counters[1].i_in_flight_cnt
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_aw_id_counter.i_aw_id_counter.gen_counters[1].i_in_flight_cnt
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
 Toggle 0to1 counter_d [0] "logic counter_d[2:0]"
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
@@ -1916,12 +1916,12 @@ ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46
 Toggle 1to0 q_o [1] "logic q_o[1:0]"
 
 CHECKSUM: "1130614108 2118680392"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_b_mux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_b_mux
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. An AXI subordinate answers each request once, and axi_lite_from_mem.sv:199 and :200 hold BREADY and RREADY high from the request's grant to its response, so no response inside the bridge waits for a ready, no two responses meet at the demux's response arbiters, and the cut's B and R spill registers never park one in their second slot."
 Branch 0 "3852098142" "gen_arbiter.gen_int_rr.gen_lock.lock_q" (0) "gen_arbiter.gen_int_rr.gen_lock.lock_q 1"
 
 CHECKSUM: "1130614108 2548963691"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_b_mux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_b_mux
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. An AXI subordinate answers each request once, and axi_lite_from_mem.sv:199 and :200 hold BREADY and RREADY high from the request's grant to its response, so no response inside the bridge waits for a ready, no two responses meet at the demux's response arbiters, and the cut's B and R spill registers never park one in their second slot."
 Condition 11 "2318095041" "(((~gen_arbiter.req_d[(0 * 2)])) | (gen_arbiter.req_d[((0 * 2) + 1)] & gen_arbiter.rr_q[((gen_arbiter.NumLevels - 1) - 0)])) 1 -1" (2 "01")
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. An AXI subordinate answers each request once, and axi_lite_from_mem.sv:199 and :200 hold BREADY and RREADY high from the request's grant to its response, so no response inside the bridge waits for a ready, no two responses meet at the demux's response arbiters, and the cut's B and R spill registers never park one in their second slot."
@@ -1930,7 +1930,7 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Condition 2 "3548235403" "(gen_arbiter.gen_int_rr.gen_lock.lock_q ? gen_arbiter.gen_int_rr.gen_lock.req_q : req_i) 1 -1" (2 "1")
 
 CHECKSUM: "1130614108 3066954068"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_b_mux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_b_mux
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. An AXI subordinate answers each request once, and axi_lite_from_mem.sv:199 and :200 hold BREADY and RREADY high from the request's grant to its response, so no response inside the bridge waits for a ready, no two responses meet at the demux's response arbiters, and the cut's B and R spill registers never park one in their second slot."
 Toggle 0to1 gen_arbiter.gen_int_rr.gen_lock.lock_d "logic gen_arbiter.gen_int_rr.gen_lock.lock_d"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. An AXI subordinate answers each request once, and axi_lite_from_mem.sv:199 and :200 hold BREADY and RREADY high from the request's grant to its response, so no response inside the bridge waits for a ready, no two responses meet at the demux's response arbiters, and the cut's B and R spill registers never park one in their second slot."
@@ -1949,7 +1949,7 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Toggle 1to0 gen_arbiter.gen_int_rr.gen_lock.req_tmp [1] "logic gen_arbiter.gen_int_rr.gen_lock.req_tmp[1:0]"
 
 CHECKSUM: "1504530725 3376208848"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_counter_open_w
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_counter_open_w
 ANNOTATION: "axi_lite_from_mem.sv:132 and :133 raise a write's AW and W together, and the demux forwards the W in the AW's cycle at axi_demux_simple.sv:314, where the cut has room and the error subordinate's fall-through W FIFO passes it to the W channel. So the demux's open-W counter never counts, and the error subordinate's W FIFO never holds an AW and never refuses one."
 Toggle 0to1 en_i "logic en_i"
 ANNOTATION: "axi_lite_from_mem.sv:132 and :133 raise a write's AW and W together, and the demux forwards the W in the AW's cycle at axi_demux_simple.sv:314, where the cut has room and the error subordinate's fall-through W FIFO passes it to the W channel. So the demux's open-W counter never counts, and the error subordinate's W FIFO never holds an AW and never refuses one."
@@ -1966,7 +1966,7 @@ ANNOTATION: "axi_lite_from_mem.sv:132 and :133 raise a write's AW and W together
 Toggle 1to0 overflow_o "logic overflow_o"
 
 CHECKSUM: "2067303634 605823615"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_counter_open_w.i_counter
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_counter_open_w.i_counter
 ANNOTATION: "axi_lite_from_mem.sv:132 and :133 raise a write's AW and W together, and the demux forwards the W in the AW's cycle at axi_demux_simple.sv:314, where the cut has room and the error subordinate's fall-through W FIFO passes it to the W channel. So the demux's open-W counter never counts, and the error subordinate's W FIFO never holds an AW and never refuses one."
 Toggle 0to1 counter_d [0] "logic counter_d[2:0]"
 ANNOTATION: "axi_lite_from_mem.sv:132 and :133 raise a write's AW and W together, and the demux forwards the W in the AW's cycle at axi_demux_simple.sv:314, where the cut has room and the error subordinate's fall-through W FIFO passes it to the W channel. So the demux's open-W counter never counts, and the error subordinate's W FIFO never holds an AW and never refuses one."
@@ -2003,12 +2003,12 @@ ANNOTATION: "axi_lite_from_mem.sv:132 and :133 raise a write's AW and W together
 Toggle 1to0 overflow_o "logic overflow_o"
 
 CHECKSUM: "1130614108 2118680392"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_r_mux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_r_mux
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. An AXI subordinate answers each request once, and axi_lite_from_mem.sv:199 and :200 hold BREADY and RREADY high from the request's grant to its response, so no response inside the bridge waits for a ready, no two responses meet at the demux's response arbiters, and the cut's B and R spill registers never park one in their second slot."
 Branch 0 "3852098142" "gen_arbiter.gen_int_rr.gen_lock.lock_q" (0) "gen_arbiter.gen_int_rr.gen_lock.lock_q 1"
 
 CHECKSUM: "1130614108 2548963691"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_r_mux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_r_mux
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. An AXI subordinate answers each request once, and axi_lite_from_mem.sv:199 and :200 hold BREADY and RREADY high from the request's grant to its response, so no response inside the bridge waits for a ready, no two responses meet at the demux's response arbiters, and the cut's B and R spill registers never park one in their second slot."
 Condition 5 "2597947225" "(gnt_i && req_o) 1 -1" (1 "01")
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. An AXI subordinate answers each request once, and axi_lite_from_mem.sv:199 and :200 hold BREADY and RREADY high from the request's grant to its response, so no response inside the bridge waits for a ready, no two responses meet at the demux's response arbiters, and the cut's B and R spill registers never park one in their second slot."
@@ -2021,7 +2021,7 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Condition 2 "3548235403" "(gen_arbiter.gen_int_rr.gen_lock.lock_q ? gen_arbiter.gen_int_rr.gen_lock.req_q : req_i) 1 -1" (2 "1")
 
 CHECKSUM: "1130614108 3066954068"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_r_mux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_r_mux
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. An AXI subordinate answers each request once, and axi_lite_from_mem.sv:199 and :200 hold BREADY and RREADY high from the request's grant to its response, so no response inside the bridge waits for a ready, no two responses meet at the demux's response arbiters, and the cut's B and R spill registers never park one in their second slot."
 Toggle 0to1 gen_arbiter.gen_int_rr.gen_lock.lock_d "logic gen_arbiter.gen_int_rr.gen_lock.lock_d"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. An AXI subordinate answers each request once, and axi_lite_from_mem.sv:199 and :200 hold BREADY and RREADY high from the request's grant to its response, so no response inside the bridge waits for a ready, no two responses meet at the demux's response arbiters, and the cut's B and R spill registers never park one in their second slot."
@@ -2040,7 +2040,7 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Toggle 1to0 gen_arbiter.gen_int_rr.gen_lock.req_tmp [1] "logic gen_arbiter.gen_int_rr.gen_lock.req_tmp[1:0]"
 
 CHECKSUM: "1723055453 2408397144"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_r_spill_reg
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_r_spill_reg
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
 Toggle 0to1 data_i.id [0] "logic data_i.id[1:0]"
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
@@ -2059,7 +2059,7 @@ ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46
 Toggle 1to0 data_o.id [1] "logic data_o.id[1:0]"
 
 CHECKSUM: "2834954607 1998026429"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_r_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_r_spill_reg.spill_register_flushable_i
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
 Toggle 0to1 data_i.id [0] "logic data_i.id[1:0]"
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
@@ -2078,17 +2078,17 @@ ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46
 Toggle 1to0 data_o.id [1] "logic data_o.id[1:0]"
 
 CHECKSUM: "3735329837 839981001"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. An AXI subordinate answers each request once, and axi_lite_from_mem.sv:199 and :200 hold BREADY and RREADY high from the request's grant to its response, so no response inside the bridge waits for a ready, no two responses meet at the demux's response arbiters, and the cut's B and R spill registers never park one in their second slot."
 Branch 2 "2620844533" "r_busy_q" (2) "r_busy_q 1,0,-,-"
 
 CHECKSUM: "3735329837 1521198537"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Condition 1 "423765036" "(((!w_fifo_empty)) && ((!b_fifo_full))) 1 -1" (2 "10")
 
 CHECKSUM: "3735329837 2490327142"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Toggle 0to1 b_fifo_full "logic b_fifo_full"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
@@ -2107,12 +2107,12 @@ ANNOTATION: "axi_lite_from_mem.sv:132 and :133 raise a write's AW and W together
 Toggle 1to0 w_fifo_full "logic w_fifo_full"
 
 CHECKSUM: "1554000969 1113470831"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_b_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_b_fifo
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Condition 7 "2342881732" "(status_cnt_q == FifoDepth[(UsageWidth - 1):0]) 1 -1" (2 "1")
 
 CHECKSUM: "130098302 434077299"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_b_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_b_fifo
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Toggle 0to1 full_o "logic full_o"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
@@ -2127,14 +2127,14 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Toggle 1to0 status_cnt_q [1] "logic status_cnt_q[1:0]"
 
 CHECKSUM: "1554000969 1642620095"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_w_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_w_fifo
 ANNOTATION: "axi_lite_from_mem.sv:132 and :133 raise a write's AW and W together, and the demux forwards the W in the AW's cycle at axi_demux_simple.sv:314, where the cut has room and the error subordinate's fall-through W FIFO passes it to the W channel. So the demux's open-W counter never counts, and the error subordinate's W FIFO never holds an AW and never refuses one."
 Condition 9 "1178586760" "(status_cnt_q == FifoDepth[0]) 1 -1" (2 "1")
 ANNOTATION: "axi_lite_from_mem.sv:132 and :133 raise a write's AW and W together, and the demux forwards the W in the AW's cycle at axi_demux_simple.sv:314, where the cut has room and the error subordinate's fall-through W FIFO passes it to the W channel. So the demux's open-W counter never counts, and the error subordinate's W FIFO never holds an AW and never refuses one."
 Condition 10 "3739587446" "((status_cnt_q == 1'b0) & ( ~ (FallThrough & push_i) )) 1 -1" (1 "01")
 
 CHECKSUM: "1554000969 3132735220"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_w_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_w_fifo
 ANNOTATION: "axi_lite_from_mem.sv:132 and :133 raise a write's AW and W together, and the demux forwards the W in the AW's cycle at axi_demux_simple.sv:314, where the cut has room and the error subordinate's fall-through W FIFO passes it to the W channel. So the demux's open-W counter never counts, and the error subordinate's W FIFO never holds an AW and never refuses one."
 Toggle 0to1 full_o "logic full_o"
 ANNOTATION: "axi_lite_from_mem.sv:132 and :133 raise a write's AW and W together, and the demux forwards the W in the AW's cycle at axi_demux_simple.sv:314, where the cut has room and the error subordinate's fall-through W FIFO passes it to the W channel. So the demux's open-W counter never counts, and the error subordinate's W FIFO never holds an AW and never refuses one."
@@ -2153,7 +2153,7 @@ ANNOTATION: "axi_lite_from_mem.sv:132 and :133 raise a write's AW and W together
 Toggle 1to0 usage_o [0] "logic usage_o[0:0]"
 
 CHECKSUM: "130361424 2569352361"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. An AXI subordinate answers each request once, and axi_lite_from_mem.sv:199 and :200 hold BREADY and RREADY high from the request's grant to its response, so no response inside the bridge waits for a ready, no two responses meet at the demux's response arbiters, and the cut's B and R spill registers never park one in their second slot."
 Toggle 0to1 mst_req_o.b_ready "logic mst_req_o.b_ready"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. An AXI subordinate answers each request once, and axi_lite_from_mem.sv:199 and :200 hold BREADY and RREADY high from the request's grant to its response, so no response inside the bridge waits for a ready, no two responses meet at the demux's response arbiters, and the cut's B and R spill registers never park one in their second slot."
@@ -2208,14 +2208,14 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Toggle 1to0 slv_resp_o.w_ready "logic slv_resp_o.w_ready"
 
 CHECKSUM: "1723055453 2238927293"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_ar
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_ar
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Toggle 0to1 ready_o "logic ready_o"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Toggle 1to0 ready_o "logic ready_o"
 
 CHECKSUM: "2834954607 780442854"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_ar.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_ar.spill_register_flushable_i
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Condition 5 "3543091471" "(gen_spill_reg.a_full_q && ((!gen_spill_reg.b_full_q))) 1 -1" (2 "10")
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
@@ -2224,21 +2224,21 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Condition 3 "865928603" "(valid_i && ready_o && ((!flush_i))) 1 -1" (2 "101")
 
 CHECKSUM: "2834954607 674212622"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_ar.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_ar.spill_register_flushable_i
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Toggle 0to1 ready_o "logic ready_o"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Toggle 1to0 ready_o "logic ready_o"
 
 CHECKSUM: "1723055453 3569025623"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_aw
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_aw
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Toggle 0to1 ready_o "logic ready_o"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Toggle 1to0 ready_o "logic ready_o"
 
 CHECKSUM: "2834954607 3650453797"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_aw.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_aw.spill_register_flushable_i
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Condition 5 "3543091471" "(gen_spill_reg.a_full_q && ((!gen_spill_reg.b_full_q))) 1 -1" (2 "10")
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
@@ -2247,14 +2247,14 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Condition 3 "865928603" "(valid_i && ready_o && ((!flush_i))) 1 -1" (2 "101")
 
 CHECKSUM: "2834954607 1548512175"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_aw.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_aw.spill_register_flushable_i
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Toggle 0to1 ready_o "logic ready_o"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Toggle 1to0 ready_o "logic ready_o"
 
 CHECKSUM: "1723055453 1409855884"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_b
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_b
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
 Toggle 0to1 data_i.id [0] "logic data_i.id[1:0]"
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
@@ -2277,7 +2277,7 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Toggle 1to0 ready_o "logic ready_o"
 
 CHECKSUM: "3613859551 1816983826"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_b.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_b.spill_register_flushable_i
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. An AXI subordinate answers each request once, and axi_lite_from_mem.sv:199 and :200 hold BREADY and RREADY high from the request's grant to its response, so no response inside the bridge waits for a ready, no two responses meet at the demux's response arbiters, and the cut's B and R spill registers never park one in their second slot."
 Branch 4 "3025426652" "(!rst_ni)" (2) "(!rst_ni) 0,0,1"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. An AXI subordinate answers each request once, and axi_lite_from_mem.sv:199 and :200 hold BREADY and RREADY high from the request's grant to its response, so no response inside the bridge waits for a ready, no two responses meet at the demux's response arbiters, and the cut's B and R spill registers never park one in their second slot."
@@ -2286,7 +2286,7 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Branch 3 "3975966639" "(!rst_ni)" (2) "(!rst_ni) 0,0,1"
 
 CHECKSUM: "3613859551 1624611442"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_b.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_b.spill_register_flushable_i
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. An AXI subordinate answers each request once, and axi_lite_from_mem.sv:199 and :200 hold BREADY and RREADY high from the request's grant to its response, so no response inside the bridge waits for a ready, no two responses meet at the demux's response arbiters, and the cut's B and R spill registers never park one in their second slot."
 Condition 5 "3543091471" "(gen_spill_reg.a_full_q && ((!gen_spill_reg.b_full_q))) 1 -1" (2 "10")
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. An AXI subordinate answers each request once, and axi_lite_from_mem.sv:199 and :200 hold BREADY and RREADY high from the request's grant to its response, so no response inside the bridge waits for a ready, no two responses meet at the demux's response arbiters, and the cut's B and R spill registers never park one in their second slot."
@@ -2311,14 +2311,14 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Condition 3 "865928603" "(valid_i && ready_o && ((!flush_i))) 1 -1" (2 "101")
 
 CHECKSUM: "3613859551 519009270"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_b.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_b.spill_register_flushable_i
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. An AXI subordinate answers each request once, and axi_lite_from_mem.sv:199 and :200 hold BREADY and RREADY high from the request's grant to its response, so no response inside the bridge waits for a ready, no two responses meet at the demux's response arbiters, and the cut's B and R spill registers never park one in their second slot."
 Block 20 "4077675317" "gen_spill_reg.b_data_q <= gen_spill_reg.a_data_q;"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. An AXI subordinate answers each request once, and axi_lite_from_mem.sv:199 and :200 hold BREADY and RREADY high from the request's grant to its response, so no response inside the bridge waits for a ready, no two responses meet at the demux's response arbiters, and the cut's B and R spill registers never park one in their second slot."
 Block 27 "1760405217" "gen_spill_reg.b_full_q <= gen_spill_reg.b_fill;"
 
 CHECKSUM: "2834954607 3201749725"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_b.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_b.spill_register_flushable_i
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
 Toggle 0to1 data_i.id [0] "logic data_i.id[1:0]"
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
@@ -2425,7 +2425,7 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Toggle 1to0 ready_o "logic ready_o"
 
 CHECKSUM: "1723055453 2408397144"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_r
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_r
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
 Toggle 0to1 data_i.id [0] "logic data_i.id[1:0]"
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
@@ -2448,7 +2448,7 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Toggle 1to0 ready_o "logic ready_o"
 
 CHECKSUM: "3613859551 1816983826"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_r.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_r.spill_register_flushable_i
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. An AXI subordinate answers each request once, and axi_lite_from_mem.sv:199 and :200 hold BREADY and RREADY high from the request's grant to its response, so no response inside the bridge waits for a ready, no two responses meet at the demux's response arbiters, and the cut's B and R spill registers never park one in their second slot."
 Branch 4 "3025426652" "(!rst_ni)" (2) "(!rst_ni) 0,0,1"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. An AXI subordinate answers each request once, and axi_lite_from_mem.sv:199 and :200 hold BREADY and RREADY high from the request's grant to its response, so no response inside the bridge waits for a ready, no two responses meet at the demux's response arbiters, and the cut's B and R spill registers never park one in their second slot."
@@ -2457,7 +2457,7 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Branch 3 "3975966639" "(!rst_ni)" (2) "(!rst_ni) 0,0,1"
 
 CHECKSUM: "3613859551 3574661732"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_r.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_r.spill_register_flushable_i
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. An AXI subordinate answers each request once, and axi_lite_from_mem.sv:199 and :200 hold BREADY and RREADY high from the request's grant to its response, so no response inside the bridge waits for a ready, no two responses meet at the demux's response arbiters, and the cut's B and R spill registers never park one in their second slot."
 Condition 5 "3543091471" "(gen_spill_reg.a_full_q && ((!gen_spill_reg.b_full_q))) 1 -1" (2 "10")
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. An AXI subordinate answers each request once, and axi_lite_from_mem.sv:199 and :200 hold BREADY and RREADY high from the request's grant to its response, so no response inside the bridge waits for a ready, no two responses meet at the demux's response arbiters, and the cut's B and R spill registers never park one in their second slot."
@@ -2482,14 +2482,14 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Condition 3 "865928603" "(valid_i && ready_o && ((!flush_i))) 1 -1" (2 "101")
 
 CHECKSUM: "3613859551 519009270"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_r.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_r.spill_register_flushable_i
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. An AXI subordinate answers each request once, and axi_lite_from_mem.sv:199 and :200 hold BREADY and RREADY high from the request's grant to its response, so no response inside the bridge waits for a ready, no two responses meet at the demux's response arbiters, and the cut's B and R spill registers never park one in their second slot."
 Block 20 "4077675317" "gen_spill_reg.b_data_q <= gen_spill_reg.a_data_q;"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. An AXI subordinate answers each request once, and axi_lite_from_mem.sv:199 and :200 hold BREADY and RREADY high from the request's grant to its response, so no response inside the bridge waits for a ready, no two responses meet at the demux's response arbiters, and the cut's B and R spill registers never park one in their second slot."
 Block 27 "1760405217" "gen_spill_reg.b_full_q <= gen_spill_reg.b_fill;"
 
 CHECKSUM: "2834954607 3644409070"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_r.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_r.spill_register_flushable_i
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
 Toggle 0to1 data_i.id [0] "logic data_i.id[1:0]"
 ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46 and :63, and an AXI subordinate returns the request's ID, so every B and R inside the bridge carries ID 0, and no request or response reaches the demux's ID counter 1, which counts the IDs with bit 0 set."
@@ -2856,14 +2856,14 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Toggle 1to0 ready_o "logic ready_o"
 
 CHECKSUM: "1723055453 3520296855"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_w
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_w
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Toggle 0to1 ready_o "logic ready_o"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Toggle 1to0 ready_o "logic ready_o"
 
 CHECKSUM: "2834954607 3799119553"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_w.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_w.spill_register_flushable_i
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Condition 5 "3543091471" "(gen_spill_reg.a_full_q && ((!gen_spill_reg.b_full_q))) 1 -1" (2 "10")
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
@@ -2872,49 +2872,49 @@ ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 rai
 Condition 3 "865928603" "(valid_i && ready_o && ((!flush_i))) 1 -1" (2 "101")
 
 CHECKSUM: "2834954607 4250736118"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_w.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_target_cut.i_reg_w.spill_register_flushable_i
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Toggle 0to1 ready_o "logic ready_o"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Toggle 1to0 ready_o "logic ready_o"
 
 CHECKSUM: "3048098331 3897460212"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Toggle 0to1 gen_axi_lite.bridge_resp.aw_ready "logic gen_axi_lite.bridge_resp.aw_ready"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Toggle 1to0 gen_axi_lite.bridge_resp.aw_ready "logic gen_axi_lite.bridge_resp.aw_ready"
 
 CHECKSUM: "4082420583 881988772"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Toggle 0to1 slv_resp_o.aw_ready "logic slv_resp_o.aw_ready"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Toggle 1to0 slv_resp_o.aw_ready "logic slv_resp_o.aw_ready"
 
 CHECKSUM: "1723055453 1379178641"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_aw_spill_reg
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_aw_spill_reg
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Toggle 0to1 ready_o "logic ready_o"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Toggle 1to0 ready_o "logic ready_o"
 
 CHECKSUM: "2834954607 904922332"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_aw_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_aw_spill_reg.spill_register_flushable_i
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Condition 5 "3543091471" "(gen_spill_reg.a_full_q && ((!gen_spill_reg.b_full_q))) 1 -1" (2 "10")
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Condition 9 "2303825733" "(((!gen_spill_reg.a_full_q)) || ((!gen_spill_reg.b_full_q))) 1 -1" (1 "00")
 
 CHECKSUM: "2834954607 530668126"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_aw_spill_reg.spill_register_flushable_i
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_security_demux.gen_demux.i_aw_spill_reg.spill_register_flushable_i
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Toggle 0to1 ready_o "logic ready_o"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Toggle 1to0 ready_o "logic ready_o"
 
 CHECKSUM: "920778460 93150915"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_aw_id_counter.i_aw_id_counter
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_aw_id_counter.i_aw_id_counter
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. An AXI subordinate answers only a request it took, so the demux's ID counter 0 counts at most one access: it never overflows (axi_demux_id_counters.sv:129), and it never reaches MaxTrans, 2 at jtag_dmi2axi.sv:279, so it never reports full (axi_demux_id_counters.sv:134)."
 Condition 4 "1383761534" "(gen_counters[0].overflow | (gen_counters[0].in_flight >= cnt_t'(MaxTrans))) 1 -1" (2 "01")
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. An AXI subordinate answers only a request it took, so the demux's ID counter 0 counts at most one access: it never overflows (axi_demux_id_counters.sv:129), and it never reaches MaxTrans, 2 at jtag_dmi2axi.sv:279, so it never reports full (axi_demux_id_counters.sv:134)."
@@ -2925,89 +2925,89 @@ ANNOTATION: "The bridge issues every request with ID 0, at axi_lite_to_axi.sv:46
 Condition 5 "1399763183" "(gen_counters[1].overflow | (gen_counters[1].in_flight >= cnt_t'(MaxTrans))) 1 -1" (3 "10")
 
 CHECKSUM: "1554000969 3449518960"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_b_fifo
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_err_slv.i_b_fifo
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Toggle 0to1 usage_o [1] "logic usage_o[1:0]"
 ANNOTATION: "The bridge holds one access in flight: axi_lite_from_mem.sv:122 raises a request only while its response FIFO is empty, and tdr2axi.sv:252 and :278 give that FIFO one entry. So the error subordinate's two-entry B FIFO (axi_err_slv.sv:124) never holds two, and no spill register holds a request in both slots, which keeps its ready high (cc_spill_register_flushable.sv:72)."
 Toggle 1to0 usage_o [1] "logic usage_o[1:0]"
 
 CHECKSUM: "920778460 2815861845"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter
 ANNOTATION: "vcs_gen_start:i=1:vcs_gen_end:No access reaches this point while the AXI subordinate of each JTAG2AXI bridge keeps the rules of ARM IHI 0022 A3.1.2, A3.2.1, A3.3.1, A3.4.1 and A5.3: a response only after its request, with the request's ID, held until its handshake. The bench's AXI responders keep these rules; a subordinate that breaks them can reach the point."
 Branch 5 "2162352242" "{push_en[1], inject_en[1], pop_en[1]}" (0) "{push_en[1], inject_en[1], pop_en[1]} 3'b001 "
 CHECKSUM: "3407443006 922376902"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_r_mux
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.i_r_mux
 ANNOTATION: "vcs_gen_start:level=0,l=0:vcs_gen_end:No access reaches this point while the AXI subordinate of each JTAG2AXI bridge keeps the rules of ARM IHI 0022 A3.1.2, A3.2.1, A3.3.1, A3.4.1 and A5.3: a response only after its request, with the request's ID, held until its handshake. The bench's AXI responders keep these rules; a subordinate that breaks them can reach the point."
 Condition 9 "2318095041" "(((~gen_arbiter.req_d[(0 * 2)])) | (gen_arbiter.req_d[((0 * 2) + 1)] & gen_arbiter.rr_q[((gen_arbiter.NumLevels - 1) - 0)])) 1 -1" (2 "01")
 CHECKSUM: "920778460 93150915"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter
 ANNOTATION: "vcs_gen_start:i=1:vcs_gen_end:No access reaches this point while the AXI subordinate of each JTAG2AXI bridge keeps the rules of ARM IHI 0022 A3.1.2, A3.2.1, A3.3.1, A3.4.1 and A5.3: a response only after its request, with the request's ID, held until its handshake. The bench's AXI responders keep these rules; a subordinate that breaks them can reach the point."
 Condition 5 "1399763183" "(gen_counters[1].overflow | (gen_counters[1].in_flight >= cnt_t'(MaxTrans))) 1 -1" (3 "10")
 CHECKSUM: "920778460 2120125984"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_security_demux.i_demux_simple.genblk1.gen_ar_id_counter.i_ar_id_counter
 ANNOTATION: "vcs_gen_start:i=1:vcs_gen_end:No access reaches this point while the AXI subordinate of each JTAG2AXI bridge keeps the rules of ARM IHI 0022 A3.1.2, A3.2.1, A3.3.1, A3.4.1 and A5.3: a response only after its request, with the request's ID, held until its handshake. The bench's AXI responders keep these rules; a subordinate that breaks them can reach the point."
 Block 16 "1751242464" "gen_counters[1].cnt_en = 1'b1;"
 CHECKSUM: "232971007 1700146514"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi
 ANNOTATION: "No access reaches this point while the AXI subordinate of each JTAG2AXI bridge keeps the rules of ARM IHI 0022 A3.1.2, A3.2.1, A3.3.1, A3.4.1 and A5.3: a response only after its request, with the request's ID, held until its handshake. The bench's AXI responders keep these rules; a subordinate that breaks them can reach the point."
 Toggle 0to1 i_axi_rsp.aw_ready "logic i_axi_rsp.aw_ready"
 CHECKSUM: "232971007 1700146514"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi
 ANNOTATION: "No access reaches this point while the AXI subordinate of each JTAG2AXI bridge keeps the rules of ARM IHI 0022 A3.1.2, A3.2.1, A3.3.1, A3.4.1 and A5.3: a response only after its request, with the request's ID, held until its handshake. The bench's AXI responders keep these rules; a subordinate that breaks them can reach the point."
 Toggle 1to0 i_axi_rsp.aw_ready "logic i_axi_rsp.aw_ready"
 CHECKSUM: "232971007 1700146514"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi
 ANNOTATION: "No access reaches this point while the AXI subordinate of each JTAG2AXI bridge keeps the rules of ARM IHI 0022 A3.1.2, A3.2.1, A3.3.1, A3.4.1 and A5.3: a response only after its request, with the request's ID, held until its handshake. The bench's AXI responders keep these rules; a subordinate that breaks them can reach the point."
 Toggle 0to1 i_axi_rsp.aw_ready "logic i_axi_rsp.aw_ready"
 CHECKSUM: "232971007 1700146514"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi
 ANNOTATION: "No access reaches this point while the AXI subordinate of each JTAG2AXI bridge keeps the rules of ARM IHI 0022 A3.1.2, A3.2.1, A3.3.1, A3.4.1 and A5.3: a response only after its request, with the request's ID, held until its handshake. The bench's AXI responders keep these rules; a subordinate that breaks them can reach the point."
 Toggle 1to0 i_axi_rsp.aw_ready "logic i_axi_rsp.aw_ready"
 
 CHECKSUM: "3404545218"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable
 ANNOTATION: "dmi_tdr_bridge.sv:283 ties src_clear_i of u_cdc_req to 1'b0, and cdc_2phase_clearable.sv:38 passes it to the assertion at cc_cdc_2phase_clearable.sv:170, whose antecedent is src_clear_i, so the assertion never attempts a match."
 Assert no_valid_i_during_clear_i "assertion"
 
 CHECKSUM: "3404545218"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable
 ANNOTATION: "dmi_tdr_bridge.sv:304 ties src_clear_i of u_cdc_resp to 1'b0, and cdc_2phase_clearable.sv:38 passes it to the assertion at cc_cdc_2phase_clearable.sv:170, whose antecedent is src_clear_i, so the assertion never attempts a match."
 Assert no_valid_i_during_clear_i "assertion"
 
 CHECKSUM: "1304773357 683629534"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_jtag2axi.u_smc_jtag2axi.gen_axi.u_tdr2axi.u_dmi_tdr_bridge
 Fsm error_q "376896241"
 ANNOTATION: "error_q enters DMI_OP_FAILED only at dmi_tdr_bridge.sv:233 and :234, on error_dmi_op_failed, which dmi_tdr_bridge.sv:171 and :197 set only for a DTM_ERR response. The response comes from dm_csrs through tdr2axi.sv:156 and dmi_tdr_bridge.sv:306 and :313, and dm_csrs.sv:329 to :504 assign it only DTM_SUCCESS or DTM_BUSY, so DMI_OP_FAILED and its exit to DMI_NO_ERROR are never reached."
 Transition DMI_OP_FAILED->DMI_NO_ERROR "2->0"
 
 CHECKSUM: "3404545218"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable
 ANNOTATION: "dmi_tdr_bridge.sv:283 ties src_clear_i of u_cdc_req to 1'b0, and cdc_2phase_clearable.sv:38 passes it to the assertion at cc_cdc_2phase_clearable.sv:170, whose antecedent is src_clear_i, so the assertion never attempts a match."
 Assert no_valid_i_during_clear_i "assertion"
 
 CHECKSUM: "3404545218"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable
 ANNOTATION: "dmi_tdr_bridge.sv:304 ties src_clear_i of u_cdc_resp to 1'b0, and cdc_2phase_clearable.sv:38 passes it to the assertion at cc_cdc_2phase_clearable.sv:170, whose antecedent is src_clear_i, so the assertion never attempts a match."
 Assert no_valid_i_during_clear_i "assertion"
 
 CHECKSUM: "1304773357 683629534"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge
 Fsm error_q "376896241"
 ANNOTATION: "error_q enters DMI_OP_FAILED only at dmi_tdr_bridge.sv:233 and :234, on error_dmi_op_failed, which dmi_tdr_bridge.sv:171 and :197 set only for a DTM_ERR response. The response comes from dm_csrs through tdr2axi.sv:156 and dmi_tdr_bridge.sv:306 and :313, and dm_csrs.sv:329 to :504 assign it only DTM_SUCCESS or DTM_BUSY, so DMI_OP_FAILED and its exit to DMI_NO_ERROR are never reached."
 Transition DMI_OP_FAILED->DMI_NO_ERROR "2->0"
 
 CHECKSUM: "3404545218"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_req.i_cc_cdc_2phase_clearable
 ANNOTATION: "dmi_tdr_bridge.sv:283 ties src_clear_i of u_cdc_req to 1'b0, and cdc_2phase_clearable.sv:38 passes it to the assertion at cc_cdc_2phase_clearable.sv:170, whose antecedent is src_clear_i, so the assertion never attempts a match."
 Assert no_valid_i_during_clear_i "assertion"
 
 CHECKSUM: "3404545218"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge.u_cdc_resp.i_cc_cdc_2phase_clearable
 ANNOTATION: "dmi_tdr_bridge.sv:304 ties src_clear_i of u_cdc_resp to 1'b0, and cdc_2phase_clearable.sv:38 passes it to the assertion at cc_cdc_2phase_clearable.sv:170, whose antecedent is src_clear_i, so the assertion never attempts a match."
 Assert no_valid_i_during_clear_i "assertion"
 
 CHECKSUM: "1304773357 683629534"
-INSTANCE: tb_top.u_dut.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge
+INSTANCE: tb_top.u_dut.gen_jtag.u_jtag_intf_unit.u_jtag_ptap.gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi.gen_axi_lite.u_tdr2axi.u_dmi_tdr_bridge
 Fsm error_q "376896241"
 ANNOTATION: "error_q enters DMI_OP_FAILED only at dmi_tdr_bridge.sv:233 and :234, on error_dmi_op_failed, which dmi_tdr_bridge.sv:171 and :197 set only for a DTM_ERR response. The response comes from dm_csrs through tdr2axi.sv:156 and dmi_tdr_bridge.sv:306 and :313, and dm_csrs.sv:329 to :504 assign it only DTM_SUCCESS or DTM_BUSY, so DMI_OP_FAILED and its exit to DMI_NO_ERROR are never reached."
 Transition DMI_OP_FAILED->DMI_NO_ERROR "2->0"

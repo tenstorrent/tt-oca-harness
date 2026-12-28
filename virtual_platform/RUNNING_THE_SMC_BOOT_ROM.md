@@ -5,32 +5,27 @@ How to load the SMC production boot ROM
 virtual platform — and, just as importantly, what you will and will not be
 able to see once it runs.
 
-Everything below was verified against `tt-oca-harness-model` at `416200e9`
-on 2026-09-04.
-
 ---
 
 ## TL;DR
 
 ```bash
-# 1. Build the ROM. It compiles against picolibc, which most host RISC-V
-#    toolchains lack, so build it in the container.
-./scripts/docker-run.sh run-here make -C hw/sys/smc/bootrom/prod
+# 1. Build the debug ROM, which prints. It compiles against picolibc, which most host
+#    RISC-V toolchains lack; the Makefile builds in the container when RISCV_TOOLCHAIN is
+#    unset. make -C virtual_platform smc-rom-build does the same.
+make -C hw/sys/smc/bootrom/prod BUILD_TYPE=debug ENABLE_RELEASE_PRINTS=1 toolchain-images
 
-# 2. Copy the SMC ini and point it at the ROM image + reset vector.
+# 2. Copy the SMC ini and point it at the ROM image, in its [string] section:
+#      dut.bootrom.init_file : <abs path>/hw/sys/smc/bootrom/prod/build/debug/bin/prod_rom.bin
 cp virtual_platform/tt-oca-harness-model/vp/platform/smc/config/smc_platform_vp.ini my_rom.ini
-#    ... then set, in the [string] and [uint] sections respectively:
-#      dut.bootrom.init_file : <abs path>/hw/sys/smc/bootrom/prod/build/release/bin/prod_rom.bin
-#      dut.cluster.reset_pc  : 0xC0040000
 
-# 3. Run. argv[2] is mandatory but the ROM does not need it — see "The ELF
-#    argument" below. Any ELF whose loadable segments stay inside fast mem
-#    (0x80000000–0x90000000) will do.
-smc-vp my_rom.ini some-fastmem.elf 20 --uart-live
+# 3. Run with `none` for the ELF: the harts start at the boot ROM base, 0xC0040000.
+smc-vp my_rom.ini none 20 --uart-live
 ```
 
 `smc-vp` comes from `make -C virtual_platform smc-vp`; `make env` puts it on
-`PATH`.
+`PATH`. To run the ROM as part of the SMU first-stage boot, with the SEP Boot ROM and
+both BL1s, see [Running the SMU boot on `smu-vp`](#running-the-smu-boot-on-smu-vp).
 
 ---
 
@@ -81,60 +76,37 @@ If you see `init_file=""` and `init_file_format=hex`, your ini was not read at
 all. `smc-vp` warns and continues in that case:
 `WARNING: cannot open ini '...' (skipping)`.
 
-### `dut.cluster.reset_pc` — where the harts start
+### `dut.cluster.isa` — the harts' instruction set
+
+The shipped ini sets the cluster's ISA, which the ROM is built against:
 
 ```ini
-[uint]
-dut.cluster.reset_pc : 0xC0040000
+[string]
+dut.cluster.isa : rv64imafdcsu_zba_zbb_zbs
 ```
 
-`main.cpp` presets `reset_pc` from the ELF's `e_entry` and *then* applies the
-ini — the comment in the source is literally "Defaults first, then ini
-overrides" — so the ini wins. That is what lets you point the reset vector at
-the ROM while passing an unrelated ELF.
+Keep it when you copy the ini.
 
 ---
 
-## The ELF argument, and why you must not pass `prod_rom.elf`
+## The ELF argument
 
-`smc-vp <ini> <elf> [sim_time_ms] [--uart-live] [--uart-interactive]` requires
-the ELF, and loads it unconditionally:
+`smc-vp <ini> <elf|none> [sim_time_ms] [--uart-live] [--uart-interactive]`. With `none`
+nothing is loaded and the harts start at the boot ROM base, which is what the ROM needs:
 
-```cpp
-// Load the firmware into the cluster's Whisper ISS (fast-mem backed).
-if (!dut.cluster.load_elf({elf_path})) { ... }
+```
+smc-vp: no ELF; cores start at the boot ROM base 0xc0040000
 ```
 
-**Fast-mem backed** is the operative phrase. Addresses inside
-`[fast_mem_lo, fast_mem_hi)` = `[0x80000000, 0x90000000)` are written straight
-into the ISS's own memory. Anything outside that goes out over TLM — and the
-load happens *before* `sc_start()`, when the platform's routers are not yet
-able to accept transactions. A ROM ELF's segments live at `0xC004xxxx` /
-`0xC006xxxx`, so passing it aborts elaboration:
+With an ELF, `smc-vp` loads it into the ISS's fast memory, `[0x80000000, 0x90000000)`,
+and starts the harts at its entry point; `dut.cluster.reset_pc` in the ini overrides that.
+Do not pass `prod_rom.elf`: its segments are at `0xC004xxxx` and `0xC006xxxx`, outside fast
+memory, and loading them before `sc_start()` aborts elaboration:
 
 ```
 Error: /OSCI_TLM-2/multi_socket: dut.front_port_router.tgt:
   Call to b_transport without a registered callback for b_transport.
 ```
-
-So pass something harmless. A three-instruction stub is enough:
-
-```bash
-printf '.section .text\n.globl _start\n_start:\n  nop\n' > stub.S
-riscv64-unknown-elf-gcc -march=rv64imac_zicsr -mabi=lp64 \
-  -nostdlib -nostartfiles -Wl,-z,max-page-size=0x1000 \
-  -Wl,-Ttext=0x80010000 stub.S -o fastmem-stub.elf
-```
-
-Check it lands inside fast mem — `readelf -lW` should show a `LOAD` at
-`0x8000f000` or similar, **not** below `0x80000000`:
-
-```
-readelf -lW fastmem-stub.elf | grep LOAD
-```
-
-(A default `-Ttext=0x80000000` puts the ELF headers in a page *below* the
-segment, which falls outside fast mem.)
 
 ---
 
@@ -187,26 +159,22 @@ for it explicitly:
 (`ENABLE_RELEASE_PRINTS=1` adds `-DDEBUG=1`. Plain `BUILD_TYPE=debug` defines
 it too, but produces a much larger image.)
 
-### Current status: the production ROM stays silent
+### What a standalone run shows
 
-With all of the above in place — image preloaded, reset vector at
-`0xC0040000`, prints enabled, decoder working — the production ROM **runs to
-completion with exit 0, no trap and no output**, out to a 200 ms window.
+The debug ROM prints its progress, then stops at the lifecycle check:
 
-The decoder itself is known-good. Driven from ROM-resident code over the real
-bus, each path behaves: ASCII-with-newline, HEX16, an unterminated line
-appearing at flush, a *read* of `SCRATCH[2]` correctly not re-emitting, and
-`vconsole_enable : false` emitting nothing. Separately, a ROM-resident program
-that initialises UART0 and writes to it prints normally.
+```
+[SMC_VCONSOLE] === SMC Production ROM v1.0 ===
+[SMC_VCONSOLE] [MAIN] POST codes and scratchpad initialized
+[SMC_VCONSOLE] [MAIN] SEP safe SRAM region information configured
+[SMC_VCONSOLE] [MAIN] SRAM initialization status signaled to SEP
+[SMC_VCONSOLE] [MAIN] Reading hardware straps and fuses
+[SMC_VCONSOLE] [error] Device is in invalid mode
+```
 
-So the silence means the ROM is not reaching its first `simputs()`, rather than
-that its output is being missed. Somewhere in early ROM init it stops making
-progress. That is the open question; the console decoder is the tool for
-chasing it.
-
-If you want to reproduce the decoder check, the shape is: assemble a few `sw`
-instructions to `0xC0039090` with the word encodings above, `objcopy -O binary`
-it, and point `dut.bootrom.init_file` at the result.
+That is expected in `smc-vp`: the SMC's lifecycle comes from the SEP, and `smc-vp` has
+none, so the ROM reads an invalid lifecycle, reports it and parks hart 0. `smu-vp` supplies
+it.
 
 ---
 
@@ -245,57 +213,24 @@ that, four copies of your output interleave.
 `WARNING: cannot open ini`. Either keep it in the tree or use a natively built
 `smc-vp`.
 
-**`smu-vp` takes two inis and its own ELFs** — it is a different invocation
-(`smu-vp <smc-ini> <smc-elf> <sep-ini> <sep-elf> [ms]`); none of the above has
-been tried through it.
-
 ---
 
-## Model changes this needed
+## Running the SMU boot on `smu-vp`
 
-Both are in the `tt-oca-harness-model` submodule, on branch
-`smc/scratch-console-and-offset`, and need their own PR there — they are not
-part of the harness repo.
+`smu-vp <smc-ini> <smc-elf|none> <sep-ini> <sep-elf> [sim_time_ms]` runs the SMC and the SEP
+in one process. The SMU first-stage boot scenarios drive it:
 
-1. **The virtual-console decoder**, added to the SMC CPU cluster's ctrl block
-   (`smc/cpu_cluster`), gated on the new `vconsole_enable` CCI parameter. It
-   reuses the decoder the SEP already had for the identical protocol, which
-   moved from `sep/peripherals/sep_scratch_cold/include/` to the shared
-   `common/include/` so the two cannot drift.
+```bash
+make -C virtual_platform smu-test-boot                    # all of them
+make -C virtual_platform smu-test-boot SMU_BOOT_ARGS=smc_sram_secure_boot
+```
 
-   It went into the *cluster*, not the `cpu_ctrl` peripheral model, because
-   `vp/platform/smc` routes the `0xC0039000` control window to
-   `cluster.ctrl` and binds the `cpu_ctrl` module's socket to an idle
-   initiator — that model is not on the bus in `smc-vp` at all, and keeps
-   only its WDT sideband.
-
-2. **`cpu_ctrl`'s whole offset table**, aligned to `cpu_ctrl.rdl`. Nine
-   registers were in the wrong place — `SCRATCH` at `0x100` (where the rdl
-   puts `WB_PC_CORE0`), `TEST_CTRL` at `0x200` (`SMC_ATTRIBUTES`), the entire
-   generic space at `0x1000` — and `RESET_TIMEOUT` was missing. None of it
-   affects the ROM path, since that model is not on the bus, but the rdl, the
-   production ROM and the cluster's own ctrl block all agree against it.
-
-   Six registers have no rdl counterpart at all (`GLOBAL_BASE`, `LOCAL_BASE`,
-   `REGION_SIZE`, `DEBUG_CTRL`, `DEBUG_BUS_MUX`, `CLOCK_GATE_CONTROL`); they
-   were interleaved with the real ones, which is what displaced the map. They
-   are preserved but moved into one block above the rdl's highest register, so
-   the list says plainly which half is RTL-backed. Whether they belong there
-   at all is for the block owner to decide.
-
-   The reason this drifted unnoticed is worth knowing if you touch that model:
-   every case in its testbench addresses registers through the `OFF_*` symbols,
-   so the suite passes for *any* self-consistent map. It now also has an "rdl
-   offset conformance" case that restates every offset as a literal.
-
-There is also one harness-side fix (`virtual_platform/Makefile`): the SMC/SMU
-build recipes now export `WHISPER_HOME`/`BOOST_DIR`, not just the configure
-step. CMake re-runs its own configure during a build whenever any
-`CMakeLists.txt` in the tree changes — a model uprev, or an edit to any of the
-~20 peripherals it pulls in — and that re-configure inherits the build step's
-environment. Without those variables the smc/smu platforms are silently
-skipped and the next build fails with `No rule to make target 'smc-vp'`.
-`make smc-clean` recovers a tree already in that state.
+`smu-test-boot` builds the SEP Boot ROM, the debug SMC Boot ROM and both BL1s, packs the
+boot images (`hw/sys/smu/bl1`), and runs `tests/smu_boot` through `sepvp/smu_harness.py`.
+The harness passes `none` for the SMC ELF, stages the boot image in SMC SRAM, and selects
+the PROD or TEST_DEV SEP configuration. The knobs it uses to stand in for an OCCP host, to
+force park paths, to corrupt state at a named status or to warm-reset the SEP are listed
+in the model's `vp/platform/smu/docs/README.md` ("Test knobs").
 
 ---
 
@@ -308,8 +243,9 @@ skipped and the next build fails with `No rule to make target 'smc-vp'`.
 | ROM scratch/console addresses | `hw/sys/smc/bootrom/prod/include/smc_rom_defs.h`, `lib/src/virt_console.c` |
 | Authoritative cpu_ctrl map | `hw/sys/smc/regs/blocks/cpu_ctrl/cpu_ctrl.rdl` |
 | VP address map | `…/vp/platform/smc/src/smc_platform.cpp` (`A_*` constants, `add_route` calls) |
-| VP CLI + ini handling | `…/vp/platform/smc/main.cpp` |
-| Default SMC ini | `…/vp/platform/smc/config/smc_platform_vp.ini` |
+| VP CLI + ini handling | `…/vp/platform/smc/main.cpp`, `…/vp/platform/smu/main.cpp` |
+| Default SMC ini | `…/vp/platform/smc/config/smc_platform_vp.ini`; under `smu-vp`, `…/vp/platform/smu/config/smc_smu_vp.ini` |
+| SMU knobs and configurations | `…/vp/platform/smu/docs/README.md` |
 | Boot ROM model | `…/smc/peripherals/bootrom/include/bootrom.h` |
 | Console decoder | `…/common/include/virt_console_decoder.h` |
 | Building the VPs | `virtual_platform/README.md`, `make -C virtual_platform help` |

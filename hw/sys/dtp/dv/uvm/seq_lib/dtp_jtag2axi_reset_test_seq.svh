@@ -579,7 +579,7 @@ class dtp_jtag2axi_reset_test_seq extends dtp_jtag2axi_base_test_seq;
     select_dmi(t);
     dmi_raw(t, DTP_DM_DMCONTROL, 32'h1, DTP_DMI_OP_WRITE, DTP_DMI_SUCCESS, {ctx, ".sticky"}, 1'b1);
     dmi_zero_shift();
-    run_test_idle(DmiIdleTck);
+    run_test_idle(idle_tck());
   endtask
 
   // --- the bridge reset ----------------------------------------------------------
@@ -1139,7 +1139,7 @@ class dtp_jtag2axi_reset_test_seq extends dtp_jtag2axi_base_test_seq;
   task dmi_tdr(input dtp_j2a_target_t t, input bit [6:0] address, input bit [31:0] data,
                input dtp_dmi_op_e op, output bit [63:0] value);
     read_tdr(IrWidth'(t.dmi_instr), DtpDmiLen, value, dtp_j2a_pack_dmi(address, data, op));
-    run_test_idle(DmiIdleTck);
+    run_test_idle(idle_tck());
   endtask
 
   // The capture of a DMI NOP scan carrying `address` and `data`; the scan
@@ -1158,7 +1158,7 @@ class dtp_jtag2axi_reset_test_seq extends dtp_jtag2axi_base_test_seq;
                     output bit [1:0] dmistat);
     bit [63:0] value;
     read_tdr(IrWidth'(t.dtmcs_instr), DtpDtmcsLen, value, 64'(shift_value));
-    run_test_idle(DmiIdleTck);
+    run_test_idle(idle_tck());
     check_dtmcs_fields(t, value, ctx);
     dmistat = value[DtpDtmcsDmistatLsb+:2];
   endtask

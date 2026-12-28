@@ -33,12 +33,23 @@ make smc-test                     # the model's SMC firmware suite  (16 tests)
 make smu-test                     # the model's SMU firmware suite  (5 tests)
 make smc-test SMC_ARGS=smc-wdt-test        # one test
 make smu-test SMU_ARGS=smu-link-test       # one test
+make smu-test-boot                # the SMU first-stage boot scenarios on smu-vp
+make smu-test-boot SMU_BOOT_ARGS=smc_sram_secure_boot  # those a pytest -k expression selects
 make deps-info                    # where every prefix resolves, Whisper included
 ```
 
 SMC/SMU testing goes through the model's own `sw/{smc,smu}-vp-tests` runners, which
 these targets wrap with our resolved prefixes; the `sepvp` package is SEP-specific and
 does not drive them.
+
+`smu-test-boot` is the exception: the `tests/smu_boot` scenarios run the production SEP
+and SMC Boot ROMs, then SEP BL1 and SMC BL1, through `sepvp`'s SMU harness, one
+scenario per SEP BL1 decision. Before running them it rebuilds both ROMs (the SMC ROM as
+its debug build) and both BL1s, checks the PROD and TEST_DEV fuse preloads against the
+RTL fuse configurations (`make -C hw/sys/smu/bl1 vp-preload-check`), and packs the boot
+images (`make -C hw/sys/smu/bl1 images`). The scenarios skip unless `SEPVP_SMU_BOOT=1`,
+which only this target sets, so `vp-test` never runs them. They need a model with the
+SMU boot knobs.
 
 > **`smu-vp` has a companion artifact.** `libsmc_cluster_smu.so` (the SMC CPU cluster,
 > repackaged so Whisper's symbols stay local to it and the SEP side can link its own

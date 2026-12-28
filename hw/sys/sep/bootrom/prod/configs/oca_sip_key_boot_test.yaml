@@ -41,6 +41,6 @@ payload_images:
     # which is mandatory for an ICCM destination: the LSU cannot store to ICCM.
     load_addr: 0xC0000000
 
-# The second OTP anchor family. Bit 24 is SIP_PUBK_HASH1 per CHIPLET_PUBK_REVOKE's
+# The second OTP anchor family. Bit 24 is SIP_PUBK_HASH1 per PUBK_REVOKE's
 # bit map, a bank that only became reachable when the VP eFuse model was
 # re-synced to the RDL -- it sat inside a generic RESERVED block before.

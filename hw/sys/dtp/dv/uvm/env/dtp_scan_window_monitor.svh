@@ -223,9 +223,10 @@ class dtp_scan_window_monitor extends ocah_subscriber #(ocah_jtag_event);
     return m_final_high.exists(name) ? m_final_high[name] : 1'b0;
   endfunction
 
-  // Named scan observable (boundary-scan controls, iJTAG SIB controls, STAP
-  // forwarding pins and their TMS mismatch flags, STAP host scan controls,
-  // iJTAG and STAP host scan outputs), four-state as sampled.
+  // Named scan observable (the primary TDO and its enable, boundary-scan
+  // controls, iJTAG SIB controls, STAP forwarding pins and their TMS mismatch
+  // flags, STAP host scan controls, boundary-scan, iJTAG and STAP host scan
+  // outputs), four-state as sampled.
   function logic sample_scan_signal(string name);
     case (name)
       "jtag_bsr_select":            return scan_vif.jtag_bsr_select;
@@ -252,13 +253,19 @@ class dtp_scan_window_monitor extends ocah_subscriber #(ocah_jtag_event);
       "jtag_dfd_capture_en":        return scan_vif.jtag_dfd_capture_en;
       "jtag_dfd_update_en":         return scan_vif.jtag_dfd_update_en;
       "jtag_stap_io_tms":           return scan_vif.jtag_stap_io_tms;
+      "jtag_stap_io_tck":           return scan_vif.jtag_stap_io_tck;
+      "jtag_tdo":                   return jtag_vif.tdo;
+      "jtag_tdo_oen":               return jtag_vif.tdo_oen;
       "jtag_stap_io_tdo_oen":       return scan_vif.jtag_stap_io_tdo_oen;
+      "jtag_stap_io_tdo":           return scan_vif.jtag_stap_io_tdo;
       "jtag_stap_smc_tms":          return scan_vif.jtag_stap_smc_tms;
       "jtag_stap_smc_tdo_oen":      return scan_vif.jtag_stap_smc_tdo_oen;
       "jtag_stap_sep_tms":          return scan_vif.jtag_stap_sep_tms;
       "jtag_stap_sep_tdo_oen":      return scan_vif.jtag_stap_sep_tdo_oen;
       "jtag_stap_extra0_tms":       return scan_vif.jtag_stap_extra0_tms;
+      "jtag_stap_extra0_tck":       return scan_vif.jtag_stap_extra0_tck;
       "jtag_stap_extra0_tdo_oen":   return scan_vif.jtag_stap_extra0_tdo_oen;
+      "jtag_stap_extra0_tdo":       return scan_vif.jtag_stap_extra0_tdo;
       "jtag_stap_io_tms_mismatch":     return scan_vif.jtag_stap_io_tms_mismatch;
       "jtag_stap_smc_tms_mismatch":    return scan_vif.jtag_stap_smc_tms_mismatch;
       "jtag_stap_sep_tms_mismatch":    return scan_vif.jtag_stap_sep_tms_mismatch;
@@ -271,6 +278,7 @@ class dtp_scan_window_monitor extends ocah_subscriber #(ocah_jtag_event);
       "jtag_stap_host_shift_en":    return scan_vif.jtag_stap_host_shift_en;
       "jtag_stap_host_capture_en":  return scan_vif.jtag_stap_host_capture_en;
       "jtag_stap_host_update_en":   return scan_vif.jtag_stap_host_update_en;
+      "jtag_bsr_host_scan_out":        return scan_vif.jtag_bsr_host_scan_out;
       "jtag_dft_secure_host_scan_out": return scan_vif.jtag_dft_secure_host_scan_out;
       "jtag_dft_host_scan_out":        return scan_vif.jtag_dft_host_scan_out;
       "jtag_dfd_host_scan_out":        return scan_vif.jtag_dfd_host_scan_out;

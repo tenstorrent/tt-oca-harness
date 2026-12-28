@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+# OCA-classic unsigned (non-secure) payload carrying SEP BL1 and SMC BL1.
+#
+# Paths are relative to hw/sys/smu/bl1, where the Makefile runs the packer. The Makefile
+# derives the fixture and short-limit variants from this file by replacing the two image
+# paths, so keep each on one line.
+manifest_format: oca-classic
+manifest_identifier: "OCAHSMU"
+description: "SMU first-stage boot, non-secure: SEP BL1 and SMC BL1"
+secure_boot: 0
+
+timestamp: 1764633600
+manifest_content_version:
+  major: 1
+  minor: 0
+  patch: 0
+payload_images:
+  # Runs from ICCM: SEP BL1 links .text at 0xC0000000.
+  - type: "OCAHSEP BLSTAGE1"
+    path: "../../sep/bl1/build/debug/sep_bl1.bin"
+    load_addr: 0xC0000000
+  # SMC-local, in the SEP zone's image window; entry_point is an offset from load_addr.
+  - type: "OCAHSMC BLSTAGE1"
+    path: "../../smc/bl1/build/debug/smc_bl1.bin"
+    load_addr: 0xC0080000
+    entry_point: 0

@@ -54,6 +54,7 @@
 #define SEP_BL1_ERR_CONFIRM_BAD 0x0191
 #define SEP_BL1_ERR_REHASH 0x0192
 #define SEP_BL1_ERR_WARM_RESET 0x0193
+#define SEP_BL1_ERR_TRAP 0x0194
 
 // cold_scratch indices SEP BL1 reports through.
 #define SEP_BL1_SCRATCH_VERDICT 0

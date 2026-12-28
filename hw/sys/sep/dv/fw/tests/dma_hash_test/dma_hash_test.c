@@ -33,14 +33,23 @@
 #include "sha256.h"
 #include "sep_pic.h"
 
-// PIC sources of the secure DMA done and error interrupts.
+// PIC sources of the secure DMA done and error interrupts
+// (hw/sys/sep/doc/interrupts.adoc, sep-pic-source-assignments-table).
 #define EXT_INT_DMA_DONE 9
 #define EXT_INT_DMA_ERROR 11
 
 static volatile uint32_t dma_interrupt_fired = 0;
+// STATUS and ERROR_CODE as the ISR read them before its clear, ORed over every
+// ISR entry since the last dma_irq_arm(). The STATUS.ERROR write-1-to-clear
+// also clears ERROR_CODE, so a read after the ISR returns 0 on an errored
+// transfer too.
+static volatile uint32_t dma_isr_status = 0;
+static volatile uint32_t dma_isr_error_code = 0;
 
-// Clears the DMA interrupt at its source.
+// Saves STATUS and ERROR_CODE, then clears the DMA interrupt at its source.
 void __attribute__((interrupt("machine"))) dma_isr(void) {
+    dma_isr_status |= READ_REG(SEP_TOP_SECURE_DMA_STATUS_BASE_ADDR);
+    dma_isr_error_code |= READ_REG(SEP_TOP_SECURE_DMA_ERROR_CODE_BASE_ADDR);
     dma_interrupt_fired = 1;
     volatile uint32_t *status = (volatile uint32_t *)SEP_TOP_SECURE_DMA_STATUS_BASE_ADDR;
     *status = SECURE_DMA__STATUS__DONE_bm | SECURE_DMA__STATUS__ERROR_bm |
@@ -48,14 +57,25 @@ void __attribute__((interrupt("machine"))) dma_isr(void) {
     __asm__ volatile("fence" ::: "memory");
 }
 
+// Clears the ISR flag and the saved STATUS and ERROR_CODE before a GO.
+static void dma_irq_arm(void) {
+    dma_interrupt_fired = 0;
+    dma_isr_status = 0;
+    dma_isr_error_code = 0;
+    __asm__ volatile("fence" ::: "memory");
+}
+
+// The saved STATUS has DONE=1 and ERROR=0, and the saved ERROR_CODE is 0.
+static int dma_saved_clean(uint32_t status, uint32_t error_code) {
+    return (status & SECURE_DMA__STATUS__DONE_bm) && !(status & SECURE_DMA__STATUS__ERROR_bm) &&
+           error_code == 0;
+}
+
 // CFG_REGWEN reset value: the DMA configuration is writable.
 #define MUBI4_TRUE SEP_DMA_REGWEN_UNLOCKED
 
-// ASID / opcode / width used by every pass.
-#define ASID_OT_ADDR 0x7
-#define OPCODE_SHA256 0x1
+// Opcode of the SHA-384 pass.
 #define OPCODE_SHA384 SEP_DMA_OPCODE_SHA384
-#define TRANSFER_WIDTH_FOUR_BYTE 0x2
 
 // A SHA-384 digest fills the first 12 of the 16 digest words.
 #define SHA384_DIGEST_WORDS 12
@@ -220,13 +240,12 @@ int main(void) {
 
     // Both ends are internal OT addresses.
     secure_dma__ADDR_SPACE_ID_t addr_space_id = {
-        .f = {.SRC_ASID = ASID_OT_ADDR, .DST_ASID = ASID_OT_ADDR}};
+        .f = {.SRC_ASID = SEP_DMA_ASID_OT, .DST_ASID = SEP_DMA_ASID_OT}};
     WRITE_REG(SEP_TOP_SECURE_DMA_ADDR_SPACE_ID_BASE_ADDR, addr_space_id.w);
     printf("  ADDR_SPACE_ID = 0x%x (SRC=OT_ADDR, DST=OT_ADDR)\n",
            READ_REG(SEP_TOP_SECURE_DMA_ADDR_SPACE_ID_BASE_ADDR));
 
-    secure_dma__TRANSFER_WIDTH_t transfer_width = {
-        .f = {.TRANSACTION_WIDTH = TRANSFER_WIDTH_FOUR_BYTE}};
+    secure_dma__TRANSFER_WIDTH_t transfer_width = {.f = {.TRANSACTION_WIDTH = SEP_DMA_WIDTH_4B}};
     WRITE_REG(SEP_TOP_SECURE_DMA_TRANSFER_WIDTH_BASE_ADDR, transfer_width.w);
 
     // One chunk carries the whole transfer.
@@ -264,12 +283,15 @@ int main(void) {
     printf("\nStarting DMA transfer...\n");
     printf("  Waiting for DMA completion (WFI-based)...\n");
 
+    dma_irq_arm();
+
     // DIGEST_SWAP converts digest to big-endian to match SW SHA-256 output
     secure_dma__CONTROL_t control = {
-        .f = {.OPCODE = OPCODE_SHA256, .DIGEST_SWAP = 1, .INITIAL_TRANSFER = 1, .GO = 1}};
+        .f = {.OPCODE = SEP_DMA_OPCODE_SHA256, .DIGEST_SWAP = 1, .INITIAL_TRANSFER = 1, .GO = 1}};
     WRITE_REG(SEP_TOP_SECURE_DMA_CONTROL_BASE_ADDR, control.w);
 
-    // The ISR clears the DMA status, so completion is seen through its flag.
+    // The ISR clears the DMA status, so completion is seen through its flag
+    // and the STATUS and ERROR_CODE it saved.
     int timeout = 100000;
     while (timeout-- > 0) {
         __asm__ volatile("wfi");
@@ -277,14 +299,16 @@ int main(void) {
         if (dma_interrupt_fired) break;
     }
 
-    // The error code survives the ISR's status clear.
+    uint32_t sha256_status = dma_isr_status;
     secure_dma__ERROR_CODE_t error_code;
-    error_code.w = READ_REG(SEP_TOP_SECURE_DMA_ERROR_CODE_BASE_ADDR);
+    error_code.w = dma_isr_error_code;
 
-    if (dma_interrupt_fired && error_code.w == 0) {
-        printf("  SHA-256 pass DMA_DONE seen, ERROR_CODE = 0x%x\n", error_code.w);
-    } else if (error_code.w != 0) {
-        printf("  ERROR: DMA transfer failed!\n");
+    if (dma_interrupt_fired && dma_saved_clean(sha256_status, error_code.w)) {
+        printf("  SHA-256 pass DMA_DONE seen, ERROR_CODE = 0x%x, STATUS = 0x%x\n", error_code.w,
+               sha256_status);
+    } else if (dma_interrupt_fired) {
+        printf("  ERROR: DMA transfer failed! STATUS = 0x%x (want DONE=1 ERROR=0)\n",
+               sha256_status);
         printf("  ERROR_CODE = 0x%x\n", error_code.w);
 
         if (error_code.f.SRC_ADDR_ERROR)
@@ -371,8 +395,7 @@ int main(void) {
     WRITE_REG(SEP_TOP_SECURE_DMA_CHUNK_DATA_SIZE_BASE_ADDR, FIPS_MSG_LEN);
     WRITE_REG(SEP_TOP_SECURE_DMA_TOTAL_DATA_SIZE_BASE_ADDR, FIPS_MSG_LEN);
 
-    dma_interrupt_fired = 0;
-    __asm__ volatile("fence" ::: "memory");
+    dma_irq_arm();
 
     secure_dma__CONTROL_t sha384_ctrl = {
         .f = {.OPCODE = OPCODE_SHA384, .DIGEST_SWAP = 1, .INITIAL_TRANSFER = 1, .GO = 1}};
@@ -384,20 +407,24 @@ int main(void) {
         if (dma_interrupt_fired) break;
     }
 
+    uint32_t sha384_status = dma_isr_status;
     secure_dma__ERROR_CODE_t sha384_err;
-    sha384_err.w = READ_REG(SEP_TOP_SECURE_DMA_ERROR_CODE_BASE_ADDR);
+    sha384_err.w = dma_isr_error_code;
 
     if (!dma_interrupt_fired) {
         printf("  ERROR: SHA-384 DMA transfer timeout!\n");
         secure_dma__CONTROL_t abort_ctrl = {.f = {.ABORT = 1}};
         WRITE_REG(SEP_TOP_SECURE_DMA_CONTROL_BASE_ADDR, abort_ctrl.w);
         errors++;
-    } else if (sha384_err.w != 0) {
-        printf("  ERROR: SHA-384 DMA transfer failed, ERROR_CODE = 0x%x\n", sha384_err.w);
+    } else if (!dma_saved_clean(sha384_status, sha384_err.w)) {
+        printf("  ERROR: SHA-384 DMA transfer failed, STATUS = 0x%x (want DONE=1 ERROR=0), "
+               "ERROR_CODE = 0x%x\n",
+               sha384_status, sha384_err.w);
         if (sha384_err.f.OPCODE_ERROR) printf("    - OPCODE_ERROR: SHA-384 opcode rejected\n");
         errors++;
     } else {
-        printf("  SHA-384 DMA transfer completed!\n");
+        printf("  SHA-384 DMA transfer completed, STATUS = 0x%x, ERROR_CODE = 0x%x\n",
+               sha384_status, sha384_err.w);
 
         uint32_t hw384[SHA384_DIGEST_WORDS];
         for (int i = 0; i < SHA384_DIGEST_WORDS; i++) {
@@ -414,7 +441,9 @@ int main(void) {
             printf("  ERROR: SHA-384 digest does not match the FIPS 180-4 vector!\n");
             errors++;
         } else {
-            printf("  PASS: SHA-384 digest matches the FIPS 180-4 vector\n");
+            printf("  PASS: SHA-384 digest matches the FIPS 180-4 vector (STATUS = 0x%x, "
+                   "ERROR_CODE = 0x%x)\n",
+                   sha384_status, sha384_err.w);
         }
 
         // The same transfer also copied the message.
@@ -472,7 +501,8 @@ int main(void) {
     int mc_timed_out = 0;
     uint32_t mc_initial = SECURE_DMA__CONTROL__INITIAL_TRANSFER_bm;
     for (uint32_t guard = 0; guard < 16u; guard++) {
-        secure_dma__CONTROL_t mc_ctrl = {.f = {.OPCODE = OPCODE_SHA256, .DIGEST_SWAP = 1, .GO = 1}};
+        secure_dma__CONTROL_t mc_ctrl = {
+            .f = {.OPCODE = SEP_DMA_OPCODE_SHA256, .DIGEST_SWAP = 1, .GO = 1}};
         WRITE_REG(SEP_TOP_SECURE_DMA_CONTROL_BASE_ADDR, mc_ctrl.w | mc_initial);
 
         int t = 100000;
@@ -563,7 +593,7 @@ int main(void) {
     for (int pass = 0; pass < 2; pass++) {
         WRITE_REG(SEP_TOP_SECURE_DMA_TOTAL_DATA_SIZE_BASE_ADDR, FIPS_MSG_LEN);
         WRITE_REG(SEP_TOP_SECURE_DMA_CHUNK_DATA_SIZE_BASE_ADDR, FIPS_MSG_LEN);
-        secure_dma__CONTROL_t sw_ctrl = {.f = {.OPCODE = OPCODE_SHA256,
+        secure_dma__CONTROL_t sw_ctrl = {.f = {.OPCODE = SEP_DMA_OPCODE_SHA256,
                                                .DIGEST_SWAP = (pass == 0) ? 1u : 0u,
                                                .INITIAL_TRANSFER = 1,
                                                .GO = 1}};
@@ -644,11 +674,11 @@ int main(void) {
     printf("ICCM-HASH-DST iccm_base=0x%08x dst=0x%08x len=%u\n",
            (unsigned)SEP_TOP_SEP_ICCM_BASE_ADDR, (unsigned)ICCM_HASH_DST, (unsigned)TEST_DATA_SIZE);
 
-    dma_interrupt_fired = 0;
-    __asm__ volatile("fence" ::: "memory");
+    dma_irq_arm();
     sep_dma_sha256_start(SEP_TOP_SEP_SRAM_BASE_ADDR, ICCM_HASH_DST, TEST_DATA_SIZE);
     int iccm_done = wait_dma_irq();
-    uint32_t iccm_err = READ_REG(SEP_TOP_SECURE_DMA_ERROR_CODE_BASE_ADDR);
+    uint32_t iccm_status = dma_isr_status;
+    uint32_t iccm_err = dma_isr_error_code;
     if (!iccm_done) {
         secure_dma__CONTROL_t abort_ctrl = {.f = {.ABORT = 1}};
         WRITE_REG(SEP_TOP_SECURE_DMA_CONTROL_BASE_ADDR, abort_ctrl.w);
@@ -664,21 +694,40 @@ int main(void) {
     char iccm_sw_hex[2 * SHA256_DIGEST_BYTES + 1];
     digest_to_hex((const uint8_t *)iccm_hw, SHA256_DIGEST_BYTES, iccm_hw_hex);
     digest_to_hex(iccm_sw, SHA256_DIGEST_BYTES, iccm_sw_hex);
-    printf("ICCM-HASH done=%d error_code=0x%x\n", iccm_done, iccm_err);
+    printf("ICCM-HASH done=%d error_code=0x%x status=0x%x\n", iccm_done, iccm_err, iccm_status);
     printf("ICCM-HASH HW = %s\n", iccm_hw_hex);
     printf("ICCM-HASH SW = %s\n", iccm_sw_hex);
-    if (!iccm_done || iccm_err != 0 || strcmp(iccm_hw_hex, iccm_sw_hex) != 0) {
+    if (!iccm_done || !dma_saved_clean(iccm_status, iccm_err) ||
+        strcmp(iccm_hw_hex, iccm_sw_hex) != 0) {
         printf("  ERROR: SHA-256 into ICCM did not complete with the software digest\n");
         errors++;
     } else {
         printf("  PASS: SHA-256 into ICCM digest matches the software SHA-256\n");
     }
 
-    dma_interrupt_fired = 0;
+    // Keep the hashed words in DCCM and replace the SRAM source with their complement,
+    // so the copy-back can match only words the DMA read from ICCM.
+    static uint32_t iccm_ref[TEST_DATA_SIZE / 4];
+    int scrub_changed = 0;
+    for (int i = 0; i < TEST_DATA_SIZE / 4; i++) {
+        iccm_ref[i] = iccm_src[i];
+        iccm_src[i] = ~iccm_ref[i];
+    }
     __asm__ volatile("fence" ::: "memory");
+    for (int i = 0; i < TEST_DATA_SIZE / 4; i++) {
+        if (iccm_src[i] == ~iccm_ref[i]) scrub_changed++;
+    }
+    printf("ICCM-SRC-SCRUB changed=%d/%d\n", scrub_changed, TEST_DATA_SIZE / 4);
+    if (scrub_changed != TEST_DATA_SIZE / 4) {
+        printf("  ERROR: the SRAM source of the ICCM pass still holds hashed words\n");
+        errors++;
+    }
+
+    dma_irq_arm();
     sep_dma_copy_start(ICCM_HASH_DST, ICCM_READBACK_ADDR, TEST_DATA_SIZE);
     int rb_done = wait_dma_irq();
-    uint32_t rb_err = READ_REG(SEP_TOP_SECURE_DMA_ERROR_CODE_BASE_ADDR);
+    uint32_t rb_status = dma_isr_status;
+    uint32_t rb_err = dma_isr_error_code;
     if (!rb_done) {
         secure_dma__CONTROL_t abort_ctrl = {.f = {.ABORT = 1}};
         WRITE_REG(SEP_TOP_SECURE_DMA_CONTROL_BASE_ADDR, abort_ctrl.w);
@@ -686,22 +735,25 @@ int main(void) {
     int rb_match = 0;
     int rb_sentinel = 0;
     for (int i = 0; i < TEST_DATA_SIZE / 4; i++) {
-        if (iccm_buf[i] == iccm_src[i]) {
+        if (iccm_buf[i] == iccm_ref[i]) {
             rb_match++;
         } else {
             printf("  ERROR: ICCM copy mismatch at word %d: got 0x%08x want 0x%08x\n", i,
-                   iccm_buf[i], iccm_src[i]);
+                   iccm_buf[i], iccm_ref[i]);
         }
         if (iccm_buf[i] == DST_SENTINEL) rb_sentinel++;
     }
-    printf("ICCM-HASH-COPY done=%d error_code=0x%x match=%d/%d sentinel_left=%d\n", rb_done, rb_err,
-           rb_match, TEST_DATA_SIZE / 4, rb_sentinel);
-    if (!rb_done || rb_err != 0 || rb_match != TEST_DATA_SIZE / 4) {
+    printf("ICCM-HASH-COPY done=%d error_code=0x%x status=0x%x match=%d/%d sentinel_left=%d\n",
+           rb_done, rb_err, rb_status, rb_match, TEST_DATA_SIZE / 4, rb_sentinel);
+    if (!rb_done || !dma_saved_clean(rb_status, rb_err) || rb_match != TEST_DATA_SIZE / 4) {
         printf("  ERROR: the ICCM words read back by DMA differ from the hashed source\n");
         errors++;
     } else {
         printf("  PASS: SHA-256 into ICCM also copied the source to ICCM intact\n");
     }
+    // The host's ICCM array compare reads the source words from the SRAM array.
+    for (int i = 0; i < TEST_DATA_SIZE / 4; i++) iccm_src[i] = iccm_ref[i];
+    __asm__ volatile("fence" ::: "memory");
 
     printf("\n=== Test Summary ===\n");
 

@@ -3,8 +3,8 @@
 
 # PROD lifecycle with ROM public-key slot 0 revoked.
 #
-# CHIPLET_PUBK_REVOKE.select[7:0] is the ROM chiplet-creator classical key
-# bitmap (CHIPLET_PUBK_REVOKE in sep_efuse_map.rdl); the ROM refuses a manifest that
+# PUBK_REVOKE.select[7:0] is the ROM chiplet-creator classical key
+# bitmap (PUBK_REVOKE in sep_efuse_map.rdl); the ROM refuses a manifest that
 # selects ROM key slot N when bit N is set. 0x01 revokes slot 0 and
 # nothing else, so a rejection can only be attributed to the selected slot.
 #
@@ -24,6 +24,6 @@
   [LC_STATE.fields.lc_state]
   value = 0xE1   # PROD (raw=0x1)
 
-[CHIPLET_PUBK_REVOKE]
-  [CHIPLET_PUBK_REVOKE.fields.select]
+[PUBK_REVOKE]
+  [PUBK_REVOKE.fields.select]
   value = 0x01   # bit 0 -> ROM public-key slot 0 revoked

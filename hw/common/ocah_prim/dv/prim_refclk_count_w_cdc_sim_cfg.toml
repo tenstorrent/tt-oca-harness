@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+schema_version = 1
+
+# Launch entry: selected by `--dut prim_refclk_count_w_cdc`, registered in
+# hw/common/dv/configs/duts.toml because this DV root already holds the
+# prim_axil_addr_demux bench. IP-level cocotb bench for the reference counter's
+# readback across reloads, with both clocks and the update port driven from cocotb.
+name = "prim_refclk_count_w_cdc"
+profile = "native"
+default_framework = "cocotb"
+description = "Reference counter CDC readback IP-level cocotb DV flow"
+default_tool = "verilator"
+tools = ["verilator"]
+
+[testlist]
+path = "testlists/prim_refclk_count_w_cdc.toml"
+format = "toml_list"
+
+[native.stages.clean]
+kind = "clean"
+paths = ["{run_dir}", "hw/common/ocah_prim/dv/build/prim_refclk_count_w_cdc"]
+
+[build]
+top_module = "prim_refclk_count_w_cdc_tb_top"
+top_file = "hw/common/ocah_prim/dv/tb/prim_refclk_count_w_cdc_tb_top.sv"
+filelist = "hw/common/ocah_prim/dv/build/prim_refclk_count_w_cdc/dut_compile.f"
+bender_filelist = "hw/common/ocah_prim/dv/build/prim_refclk_count_w_cdc/bender.f"
+work_dir = "hw/common/ocah_prim/dv/build/prim_refclk_count_w_cdc"
+bender_targets = ["prim_refclk_count_w_cdc"]
+
+[frameworks.cocotb]
+python_root = "hw/common/ocah_prim/dv/cocotb"
+test_dir = "hw/common/ocah_prim/dv/cocotb/tests"
+results_dir = "{run_dir}/{item}/results"
+cocotb_log = "{run_dir}/{item}/logs/{item}.log"
+
+[run_modes.smoke]
+description = "Random reloads with the synchronizer delay model on"
+timeout_sec = 600
+args = []
+
+[targets.default]
+description = "Reference counter CDC IP-level cocotb target"
+build_dir = "hw/common/ocah_prim/dv/build/prim_refclk_count_w_cdc/cocotb"
+
+[targets.default.tools.verilator]
+flags = [
+  "-Wno-TIMESCALEMOD",
+  "+define+VERILATOR",
+  "+define+OCAH_OT_INC_ASSERT",
+  "--assert",
+]

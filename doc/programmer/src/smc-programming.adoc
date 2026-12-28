@@ -66,15 +66,20 @@ The SMC CPU consists of 4 Rocket RV64 cores. The cores implement the
 RV64GC instruction set, as well as the Zba, Zbb, and Zbs instructions.
 The cores support Machine, Supervisor, and User mode privilege levels.
 
-The CPU cold-reset vector is `0xC004_0000`, corresponding to the start of ROM
-memory -- see the SMC's address map above. Each core's `RESET_VECTOR` register,
-part of the CPU Control block, sets the address the core first fetches from,
-with bit 0 ignored, each time `RESET_CTRL` releases the core after a per-core
-reset, a reset pulse or a warm reset. A warm reset keeps the programmed vectors,
-so a core restarts at its `RESET_VECTOR`, which software can set to a warm-reset
-vector beforehand. A primary reset returns every `RESET_VECTOR` to
-`0xC004_0000`, so a core released after it starts at that address unless
-software writes its `RESET_VECTOR` before that release.
+The CPU cold-reset vector is the boot address the integration selects. An
+integration that selects none uses `0xC004_0000`, the start of ROM memory --
+see the SMC's address map above. Each core's `RESET_VECTOR` register, part of
+the CPU Control block, reads the selected address until software writes it, and
+sets the address the core first fetches from, with bit 0 ignored, each time
+`RESET_CTRL` releases the core after a per-core reset, a reset pulse or a warm
+reset. A warm reset keeps the programmed vectors, so a core restarts at its
+`RESET_VECTOR`, which software can set to a warm-reset vector beforehand. A
+primary reset returns every `RESET_VECTOR` to the selected address, so a core
+released after it starts there unless software writes its `RESET_VECTOR` before
+that release. Writing 1 to `RESET_VECTOR_LOCK` makes every later `RESET_VECTOR`
+write a no-op until the next primary reset, so set it only once software has
+finished writing `RESET_VECTOR`; in the SMU, not before SEP BL1 has restored
+`RESET_VECTOR[0]`.
 
 During early bring-up, it is advised to allow only one core to perform some
 early initialization procedures. Each core's ID can be read from the `mhartid`
@@ -122,22 +127,21 @@ in the Technical Reference Manual give the attributes of every range.
 This section describes how control can reach code in an executable window
 behind the SMC output fabric, and what caching that code gets.
 
-After a cold reset, hardware releases all four cores at the SMC Boot ROM base
-`0xC004_0000`, and no SEP software releases a core for the ROM
-(<<req-SMU-BOOT-HW-040,SMU-BOOT-HW-040>>). That address is the reset value of
-every `RESET_VECTOR` register, a constant of the register definition that no
-strap or fuse changes (see the
+After a cold reset, hardware releases all four cores at the boot address the
+integration selects, which is the SMC Boot ROM base `0xC004_0000` when the
+integration selects none, and no SEP software releases a core for the ROM
+(<<req-SMU-BOOT-HW-040,SMU-BOOT-HW-040>>). Every `RESET_VECTOR` register reads
+that address until software writes it (see the
 ifdef::backend-html5[]
 xref:ocah-docs:smc:cpu.adoc#smc-per-core-reset[SMC CPU reset description]
 endif::backend-html5[]
 ifdef::backend-pdf[]
 https://docs.tenstorrent.com/tt-oca-harness/ocah-docs/latest/smc/cpu.html#smc-per-core-reset[SMC CPU reset description]
 endif::backend-pdf[]
-in the Technical Reference Manual). A different cold-reset vector therefore
-needs an RTL change. A value written to `RESET_VECTOR[n]` takes effect when
-`RESET_CTRL` next releases core `n`, after a held core reset, a reset pulse or
-a warm reset, unless a primary reset returns the register to `0xC004_0000`
-first.
+in the Technical Reference Manual). A value written to `RESET_VECTOR[n]` takes
+effect when `RESET_CTRL` next releases core `n`, after a held core reset, a
+reset pulse or a warm reset, unless a primary reset returns the register to the
+selected address first.
 Code started at a programmed vector does not run the ROM's start-up code. It
 must not rely on the ROM's early initialization, such as the conditional SRAM
 zeroing and the memory-health checks.
@@ -167,7 +171,8 @@ bit does not appear within 10 ms. It stages SMC BL1 in SMC SRAM, verifies its
 hash and measures it. It then sets `RESET_VECTOR[0]` to the SMC BL1 entry and
 pulses hart 0 alone. SMC BL1 answers the challenge from SEP BL1 and parks. After
 the confirmation, SEP BL1 re-hashes the image and restores `RESET_VECTOR[0]` to
-`0xC004_0000`. Neither the confirmation nor the re-hash gates what the SMC
+`0xC004_0000`, the address an integration that selects no boot address uses.
+Neither the confirmation nor the re-hash gates what the SMC
 executes. If a step after the release fails, such as the confirmation or the
 re-hash, SEP BL1 holds hart 0 in reset, records and reports the failure, and
 stops. Otherwise the boot ends with hart 0 parked in SMC BL1 and harts 1 to 3 in
@@ -439,6 +444,7 @@ held core reset, the pulse requests no drain and starts when it is written. To
 restart core `n`:
 
 . Program `RESET_VECTOR[n]` if the core must start at a different address.
+A write while `RESET_VECTOR_LOCK` is set has no effect.
 . Program `CORE_RESET_PULSE_COUNT`. Once the pulse starts, the core stays
 out of reset for `pre_reset_count + 1` SMC clock cycles and is then held in
 reset for `post_reset_count + 1` cycles. The reset values give 9 and 17
@@ -767,9 +773,13 @@ clears them. `ENABLE` gates capture of the first error's `CAUSE` and
 directly to the core, bypassing the PLIC, and `PLIC_ENABLE` selects the PLIC
 output; in machine mode, `mstatus.MIE = 0` still suppresses the local delivery.
 
-To service a BEU, capture `CAUSE`, `PHYS_ADDR` and `ACCRUED_ENABLE` first, then
-clear `ACCRUED_ENABLE` and rearm capture by writing `CAUSE` to zero. Both
-delivery paths select from the same accrued bits, so clearing them affects both.
+To service a BEU, read `CAUSE` and `PHYS_ADDR`, write zero to `CAUSE`, read
+`ACCRUED_ENABLE`, write zero to it, then read `CAUSE` again and, if it is not
+zero, repeat from the first read. With `ENABLE` at its reset value, `CAUSE`
+then holds an error that arrives between the read and the clear of
+`ACCRUED_ENABLE`. It holds only the first error since its own clear, so a
+second one in that interval can be lost. Both delivery paths select from the
+same accrued bits, so clearing them affects both.
 
 [[smc-watchdog]]
 ==== Watchdog Timers
@@ -787,6 +797,12 @@ The scaled counter after shifting can be read from the `SCALED_COUNT` register.
 The `SCALED_COUNT` register is compared to the `CMP` register to determine if
 the WDT has expired. If `SCALED_COUNT >= CMP`, a watchdog timer interrupt is
 raised.
+
+`SCALED_COUNT` and `CMP` are 16 bits wide. `SCALED_COUNT` is the low 16 bits
+of the shifted count, so it wraps to 0 every 2^16+wdogscale^ counts, and
+`SCALED_COUNT >= CMP` stops holding once `COUNT` passes that point. Feed the
+watchdog, or set `wdogzerocmp`, before `COUNT` reaches 2^16+wdogscale^. With
+`wdogzerocmp` set, `COUNT` returns to 0 at the compare and does not wrap.
 
 Every register write (with the exception of `KEY`) requires unlocking by writing
 the value `0x51F15E` to the `KEY` register. The WDT automatically locks after
@@ -887,6 +903,10 @@ void wdt_configure(void) {
     // = 500000 cycles. Use a divisor of 8
     // (wdogscale = 3) so that the compare
     // value fits in `CMP`, which is 16-bits.
+    // The scaled count wraps at 2^19 = 524288
+    // cycles, so the compare holds for 24288
+    // cycles; `wdogrsten` latches the reset
+    // request on the first of them.
     uint32_t wdogscale = 3;
     uint16_t compare = (uint16_t)(500000 >> wdogscale);
     uint32_t ctrl = wdogscale | WDT_CTRL_WDOGRSTEN | WDT_CTRL_WDOGENALWAYS;
@@ -961,6 +981,10 @@ Data is written by writing to the `THR` register. If the FIFO is enabled, the
 written data will be pushed onto the transmission FIFO. Data is popped from the
 receive FIFO by reading the `RBR` register. Note that the `THR` and `RBR`
 registers are accessible only when the `DLAB` bit of `LCR` is disabled.
+Access the UART registers with 32-bit accesses. A 64-bit read is two 32-bit
+reads, so one that covers `RBR`, `IIR`, `LSR` or `MSR` also performs that
+register's read side effect: it pops the receive FIFO or clears the status the
+register clears on read.
 
 .UART example C definitions.
 [source,sourceCode,c]
@@ -1021,7 +1045,7 @@ void uart_configure_nofifo(void) {
     write32(UART_REG_LCR, uart_config | UART_LCR_DLAB);
 
     // Calculate clock divisor for the intended baud rate, rounded to nearest.
-    uint16_t divisor = (CLOCK_FREQUENCY + 8 * TARGET_BAUD) / (16 * TARGET_BAUD) - 1;
+    uint16_t divisor = (CLOCK_FREQUENCY + 8 * TARGET_BAUD) / (16 * TARGET_BAUD);
 
     // Write divisor bytes to DLL and DLM.
     write32(UART_REG_DLL, (uint32_t)((uint8_t)divisor));
@@ -1073,7 +1097,7 @@ void uart_configure_fifo(void) {
     write32(UART_REG_LCR, uart_config | UART_LCR_DLAB);
 
     // Calculate clock divisor for the intended baud rate, rounded to nearest.
-    uint16_t divisor = (CLOCK_FREQUENCY + 8 * TARGET_BAUD) / (16 * TARGET_BAUD) - 1;
+    uint16_t divisor = (CLOCK_FREQUENCY + 8 * TARGET_BAUD) / (16 * TARGET_BAUD);
 
     // Write divisor bytes to DLL and DLM.
     write32(UART_REG_DLL, (uint32_t)((uint8_t)divisor));
@@ -1108,14 +1132,14 @@ void uart_write_fifo(const char *str) {
   finish, and serialize accesses so that no other context uses `THR`, `RBR` or
   `IER` while `DLAB` selects the divisor view.
 . Choose a supported frame format in `LCR`. Compute
-  `divisor = round(clock_frequency / (16 * baud_rate)) - 1`, and check that it is
-  in the usable range 1 to 65535. The resulting rate is
-  `clock_frequency / (16 * (divisor + 1))`.
+  `divisor = round(clock_frequency / (16 * baud_rate))`, and check that it is in
+  the usable range 1 to 65535. The resulting rate is
+  `clock_frequency / (16 * divisor)`.
 . Set `LCR.DLAB`, preserving the frame format.
 . Write `DLL` and then `DLM`, then clear `DLAB` before any data or `IER`
   access. The two divisor writes are not an atomic update.
 
-At 50 MHz, 115200 baud gives divisor 26 (`0x001A`) and an actual rate of
+At 50 MHz, 115200 baud gives divisor 27 (`0x001B`) and an actual rate of
 `50000000 / (16 * 27)`, approximately 115741 baud. Divisor zero disables both
 the transmitter and the receiver; it is not the highest-speed setting.
 
@@ -1131,7 +1155,7 @@ void uart_set_baud(uint32_t clock_frequency, uint32_t baud) {
     while (!(read32(UART_REG_LSR) & UART_LSR_TEMT));
 
     uint32_t lcr = read32(UART_REG_LCR) & ~UART_LCR_DLAB;
-    uint32_t divisor = (clock_frequency + 8 * baud) / (16 * baud) - 1;
+    uint32_t divisor = (clock_frequency + 8 * baud) / (16 * baud);
 
     write32(UART_REG_LCR, lcr | UART_LCR_DLAB);
     write32(UART_REG_DLL, divisor & 0xFF);
@@ -1607,6 +1631,11 @@ A level interrupt can assert as soon as it is enabled if the selected level is
 already present. The block has no pending-event queue or software-clear bit:
 handle or mask the condition at its source.
 
+The interrupt detector is not gated by the pad receiver enable. Keep
+`DATA_CTRL.interrupt_enable` clear while the pin's receiver is disabled,
+whichever owner disables it, including an LSIO function that drives the pin as
+an output.
+
 [[smc-gpio-lsio]]
 ===== Selecting and Reclaiming LSIO
 
@@ -1755,6 +1784,16 @@ _Memory Map_ section of the eFuse chapter of the Technical Reference
 Manual.
 endif::backend-pdf[]
 
+[[smc-efuse-security-disable]]
+===== Security Disable
+
+While the SEP asserts security disable before fuse sensing completes, sensing
+is skipped and the SMC leaves reset only through the JTAG fuse-reset override.
+The shadow registers then read as zero, lock words included, and accept
+accesses at once; a write changes only the shadow copy, not the fuses. The
+program and read interfaces stay in reset until sensing completes, so firmware
+cannot read or program the fuses while security disable is asserted.
+
 [[smc-efuse-command-path]]
 ===== Command-Path Ownership
 
@@ -1813,6 +1852,12 @@ A failure that reaches the bank, such as an error from the eFuse macro or, when
 that exceeds its timeout, sets only the command's status bit. A program or read
 issued while its enable is 0, or a program with `efuse_data` 0, also sets only
 the status bit.
+
+A timeout ends the wait of the controller, not the command in the eFuse macro
+interface. The command can still complete there, so after a program timeout
+read the bit back before treating it as unprogrammed. A later command waits
+until the interface is idle again. If later commands also time out, the
+interface is not responding, and only a reset recovers it.
 
 [[smc-efuse-program-sequence]]
 ===== Program Sequence
@@ -1996,6 +2041,9 @@ To run a transfer:
   record the returned transfer ID. The read completes at once; the command then
   waits for room in the request FIFO. A read made while the previous command is
   still waiting submits nothing and returns that command's ID.
+  The request FIFO holds four commands, counting the one still issuing rows,
+  so readiness falls once three commands wait behind a command whose rows are
+  stalled.
 . Track retirement with `DONE_0`. While every command submitted since reset
   has retired once, the returned ID is the value `DONE_0` reaches when that
   command retires. With a single outstanding command, wait for its ID; with
@@ -2003,8 +2051,11 @@ To run a transfer:
   leave an equality test on an earlier ID waiting forever. IDs start at 2
   (`DONE_0` resets to 1) and wrap as `DONE_0` does, so comparisons must be
   wrap-aware. A zero-length command with N repetitions leaves `DONE_0` N - 1
-  counts ahead of the returned IDs from then on; count retirements instead of
-  comparing IDs once one has been submitted.
+  counts ahead of the returned IDs from then on, and a command with
+  `ENABLED_ND` non-zero and zero repetitions can retire before earlier
+  commands, so `DONE_0` can reach an earlier command's ID before that command
+  retires. Once either has been submitted, count retirements instead of
+  comparing IDs.
 . Apply the platform's completion-ordering and cache rules before consuming the
   destination. Treat a timeout as a recovery decision: there is no abort
   register.
@@ -2014,6 +2065,17 @@ completion. `STATUS_0[8]` falls when the backend accepts the last row, which
 can be before the command retires. The DMA interrupt (PLIC ID 323) is a pulse on the falling edge of
 the engine's busy state, not one interrupt per transfer; use it as a hint to
 poll `DONE_0`.
+
+Commands run and retire in submission order, and their rows never
+interleave; a command with `ENABLED_ND` non-zero and zero repetitions retires
+as soon as it reaches the head of the queue, possibly before earlier commands.
+Submission order does not order
+a later command's reads after an earlier command's writes, so before copying
+data that an earlier command writes, wait for that command to retire. Where
+the destination rows of a 2D copy overlap, including with a `DST_STRIDE` of
+0, the later row's bytes remain. A read beat answered with an AXI error is
+still written to the destination with the data the responder returned, and
+no DMA register reports it.
 
 .DMA example C definitions.
 [source,sourceCode,c]
@@ -2143,7 +2205,10 @@ subsystem in cold reset, and `SS_WARM_RESET_N` reads all ones. The Boot ROMs do
 not write either register, so later firmware releases the subsystems it uses.
 The reset unit does not sequence releases: the order between subsystems is
 firmware policy. These resets have no drain handshake, so quiesce traffic to and
-from a subsystem before asserting either of its resets. To release subsystem
+from a subsystem before asserting either of its resets. Write the reset-unit
+registers with 32-bit writes: `SS_CONFIG` and `SS_CONFIG_LOCK`, and
+`SS_COLD_RESET_N` and `SS_WARM_RESET_N`, share 8-byte words, so a full-strobe
+64-bit write meant for one also writes the other. To release subsystem
 `i` from cold reset:
 
 . Program `SS_CONFIG` and lock it with `SS_CONFIG_LOCK`, if the integration
@@ -2169,7 +2234,8 @@ subsystem requires; the reset unit does not time the warm reset.
 . Clear the hold bits.
 
 A JTAG IC_RESET override can replace any subsystem's cold or warm reset, as
-<<dtp-ic-reset-overrides>> describes.
+<<dtp-ic-reset-overrides>> describes. The SMC debug level gates these overrides
+(<<dtp-ic-reset-gated-ports>>).
 
 .Subsystem reset example C definitions.
 [source,sourceCode,c]
@@ -2292,7 +2358,12 @@ this chiplet.
 `cool_reset_cause` reads 0 for `none`, 1 for `pin`, 2 for `seq_ack` and 3 for
 `seq_timeout`. A dash means the pin level does not change the action. A cold reset returns
 `cool_reset_cause` to `none` and clears `ISOLATE_REQ_ACK_CAPTURE`; the next
-cool reset overwrites both. A JTAG cool-reset override is not recorded and leaves both unchanged. On a secondary chiplet, the isolation sequence rows do not occur
+cool reset overwrites `cool_reset_cause`, and the next isolation sequence also
+overwrites `ISOLATE_REQ_ACK_CAPTURE`. A JTAG cool-reset override is not recorded and leaves both unchanged.
+A pin fall while this chiplet's sequence cool reset is asserted is that reset
+looping back through the board and is not recorded, so the record keeps
+`seq_ack` or `seq_timeout`. A `BP_COOL_RESET_N_I` still low when the cold reset
+releases is not recorded as `pin`, so the record stays `none`. On a secondary chiplet, the isolation sequence rows do not occur
 and `ISOLATE_REQ_ACK_CAPTURE` stays zero.
 
 Before reset, isolation or a clock change, quiesce the affected block following
@@ -2465,6 +2536,9 @@ section shows the timing of each case.
 The count occupies two live 32-bit registers with no snapshot latch.
 For a primary counting monotonically between reads, read high, low, then
 high again; retry if the high halves differ. Do not restart it during the read.
+Read each half with a 32-bit access: `TIMER_PRESET_HI` and `TIMER_COUNT_LO`
+share an 8-byte word, so a 64-bit read at `0x10` returns `TIMER_PRESET_HI` and
+`TIMER_COUNT_LO`.
 Use a bounded retry in software if register access can stall.
 
 .OCTS timestamp read example C usage.
@@ -2722,3 +2796,16 @@ the controller ends a long hold with `CONTROLLER_EVENTS.BUS_TIMEOUT` and drops
 the held byte, or set `CTRL.RX_FULL_DROP_EN` so a byte that finds the FIFO full
 is dropped with `INTR_STATE.RX_OVERFLOW` instead.
 ====
+
+To abandon a controller transfer, clear `CTRL.ENABLEHOST`: the controller
+finishes the byte in progress and ends the transaction with a STOP. Wait for
+`STATUS.HOSTIDLE = 1` with a time limit, write `FIFO_CTRL.FMTRST` and
+`FIFO_CTRL.RXRST`, clear `CONTROLLER_EVENTS`, then set `CTRL.ENABLEHOST` again.
+A target that commits a write at its STOP acts on the bytes it received. The
+ifdef::backend-html5[]
+xref:ocah-docs:ip:i2c/doc/index.adoc#i2c-controller-disable[Clearing CTRL.ENABLEHOST]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+https://docs.tenstorrent.com/tt-oca-harness/ocah-docs/latest/ip/i2c/doc/index.html#i2c-controller-disable[Clearing CTRL.ENABLEHOST]
+endif::backend-pdf[]
+section of the Technical Reference Manual gives every case.

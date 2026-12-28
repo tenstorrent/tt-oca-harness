@@ -743,6 +743,24 @@ def set_km_otp_chg_pass(passed: bool, log=None) -> bool:
     return _set_bound("km_otp_chg_pass", int(bool(passed)), "FCOV-KM-OTP-CHG-PASS", log)
 
 
+def set_km_cmdset_pass(cmd: int | None, log=None) -> bool:
+    """Write ``u_sep_fcov.km_cmdset_pass`` (the bit of ``cmd`` after its check passes, else 0).
+
+    The pass label of the refusals that ``sep_km_command_set_rand_test`` grades
+    for ``sep_km_command_cg.cp_cmd_x_outcome``. ``cmd`` is the command ID:
+    CMD_KEY_GENERATE, CMD_KEY_REVOKE, CMD_KEY_TRANSFER, CMD_KEY_LOAD,
+    CMD_OTP_READ_LOCK_COLD or CMD_ENGINE_SHRED. Inside the window of that leaf
+    the sampler holds whether the last frame of each command that reached its
+    handler ended with the graded code, and samples the cell only when the bit
+    rises. The leaf writes the command after the check of its refusal and the
+    ``CHK-ALIVE`` behind it pass, and None at least one ``clk_i`` edge later.
+    Same rules as ``graded_owner``: a no-op that returns False on Verilator. On
+    VCS a sampler without the variable is a testbench error.
+    """
+    value = 0 if cmd is None else 1 << (0x22, 0x23, 0x24, 0x26, 0x28, 0x25).index(cmd)
+    return _set_bound("km_cmdset_pass", value, "FCOV-KM-CMDSET-PASS", log)
+
+
 def set_km_strm_pass(passed: bool, log=None) -> bool:
     """Write ``u_sep_fcov.km_strm_pass`` (1 after the check passes, else 0).
 
@@ -1163,7 +1181,7 @@ ESRC_PA_HALT = 1 << 5  # CHK-PF-HALT
 ESRC_PA_RECOVER_E = 1 << 6  # CHK-PF-RECOVER, exit by MODULE_ENABLE
 ESRC_PA_RECOVER_R = 1 << 7  # CHK-PF-RECOVER, exit by TRNG reset
 # CHK-SM-ERR legs set and reset_clears (cp_sm_err, PERSISTENT_FAILURE), and
-# CHK-SM-ERR-W1C (cp_sm_err w1c_clears only).
+# CHK-SM-ERR-W1C (cp_sm_err w1c_clears and w0_keeps only).
 ESRC_PA_SM_ERR = 1 << 8
 
 
@@ -1768,6 +1786,49 @@ def set_spi_tx_wm_pass(wm: int, log=None) -> bool:
     if wm < 0 or wm >> 8:
         raise ValueError(f"spi_tx_wm_pass {wm} is not an 8-bit TX_WATERMARK")
     return _set_bound("spi_tx_wm_pass", wm, "FCOV-SPI-TX-WM-PASS", log)
+
+
+# Bits of ``u_sep_fcov.spi_fifo_qd_rd``: the STATUS counters a check compares.
+SPI_FIFO_QD_CMDQD = 0x1
+SPI_FIFO_QD_TXQD = 0x2
+SPI_FIFO_QD_RXQD = 0x4
+
+
+def set_spi_fifo_qd_graded_read(counters: int) -> bool:
+    """Write ``u_sep_fcov.spi_fifo_qd_rd`` (SPI_FIFO_QD_* bits, or 0).
+
+    The graded-read mark of ``sep_spi_fifo_stall_watermark_rand_test``. The
+    leaf writes the bits of the counters that a check of the leaf compares
+    immediately before such a STATUS read and 0 after it. A marked read with
+    ACTIVE = 1 inside the window of that owner holds the ACTIVE = 1 cell of
+    ``cp_depth_counter`` of each marked counter until the next
+    ``bump_spi_fifo_qd_pass``. The write is not logged, because the leaf
+    writes it around many reads. Same rules as ``graded_owner``: a no-op that
+    returns False on Verilator. On VCS a sampler without the variable is a
+    testbench error.
+    """
+    if counters < 0 or counters >> 3:
+        raise ValueError(f"spi_fifo_qd_rd 0x{counters:x} is not a set of SPI_FIFO_QD_* bits")
+    return _set_bound("spi_fifo_qd_rd", counters, "FCOV-SPI-FIFO-QD-RD")
+
+
+def bump_spi_fifo_qd_pass() -> bool:
+    """Add 1 to ``u_sep_fcov.spi_fifo_qd_pass``.
+
+    The pass strobe of ``sep_spi_fifo_stall_watermark_rand_test``: each change
+    samples the ``cp_depth_counter`` cells that the marked STATUS reads hold
+    (``set_spi_fifo_qd_graded_read``). Call only after every check of those
+    reads passed. Not logged, because the leaf calls it once per graded read.
+    Same rules as ``graded_owner``: a no-op that returns False on Verilator.
+    On VCS a sampler without the variable is a testbench error.
+    """
+    if _gate_handle() is None:
+        return False
+    fcov = cocotb.top.u_sep_fcov
+    if not hasattr(fcov, "spi_fifo_qd_pass"):
+        raise AttributeError("u_sep_fcov has no spi_fifo_qd_pass variable (cov/sv/sep_fcov.sv)")
+    fcov.spi_fifo_qd_pass.value = (int(fcov.spi_fifo_qd_pass.value) + 1) & 0xFFFF_FFFF
+    return True
 
 
 # Bits of ``u_sep_fcov.hs_mask_pass``.

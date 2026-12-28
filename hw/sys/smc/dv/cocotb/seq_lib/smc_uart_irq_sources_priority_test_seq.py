@@ -191,12 +191,26 @@ class smc_uart_irq_sources_priority_test_seq(SmcCsrSeq):
             ("RDR", IER_ERBFI, ITR_TRBFI, _INTR_RDR),
             ("LSR", IER_ELSI, ITR_TLSI, _INTR_LSR),
             ("FIFO", IER_EFEI, ITR_TFEI, _INTR_FIFO_ERR),
+            ("TIMEOUT", IER_ERBFI, ITR_TRTI, _INTR_TIMEOUT),
         ]
+        ier_all = IER_ERBFI | IER_ETBEI | IER_ELSI | IER_EDSSI | IER_EFEI
         for name, ier_bit, itr_bit, expect in cases:
-            await self.csr_write(f"{name}_IER0", UART_IER, 0)
+            # The Reception Timeout shares IER.ERBFI with Received Data Ready, so
+            # its gated leg leaves every other enable set: only ERBFI may gate it.
+            ier_gated = ier_all & ~ier_bit if name == "TIMEOUT" else 0
+            await self.csr_write(f"{name}_IER0", UART_IER, ier_gated)
+            ier_rb = await self.csr_read(f"{name}_IER0_RB", UART_IER) & ier_all
+            assert ier_rb == ier_gated, (
+                f"{name}_IER0_RB: IER reads 0x{ier_rb:02x} after 0x{ier_gated:02x} was "
+                f"written, so the gated leg does not run with the enables it claims"
+            )
             await self.csr_write(f"{name}_ITR0", UART_ITR, 0)
             await self.csr_write(f"{name}_ITR_GATE", UART_ITR, itr_bit)
             gated_id = await self._expect_not_id(f"{name}_GATED", expect)
+            assert gated_id is None or _IIR_PRIORITY.get(gated_id, -1) > _IIR_PRIORITY[expect], (
+                f"{name}_GATED: IIR id 0x{gated_id:x} outranks 0x{expect:x} (or is unranked) and was pending "
+                f"with the enable clear, so it could hide the gated source"
+            )
             await self.csr_write(f"{name}_ITR1", UART_ITR, 0)
             await self.csr_write(f"{name}_IER1", UART_IER, ier_bit)
             await self.csr_write(f"{name}_ITR_MAP", UART_ITR, itr_bit)
@@ -204,34 +218,26 @@ class smc_uart_irq_sources_priority_test_seq(SmcCsrSeq):
             await self.csr_write(f"{name}_ITR_CLR", UART_ITR, 0)
             self.gate_map_ids[name] = (gated_id, mapped_id)
             cocotb.log.info(
-                "CHK-UART-IRQ-GATE-%s: with the IER enable clear the forced "
-                "source did not reach IIR (last pending id=%s); with the enable "
-                "set the same ITR force produced IIR id=0x%x, the encoding "
-                "uart_16550_main.rdl IIR.INTERRUPT_ID gives this source",
+                "CHK-UART-IRQ-GATE-%s: with the IER enable clear (IER read 0x%02x) "
+                "the forced source did not reach IIR (last pending id=%s); with "
+                "the enable set the same ITR force produced IIR id=0x%x, the "
+                "encoding uart_16550_main.rdl IIR.INTERRUPT_ID gives this source",
                 name,
+                ier_rb,
                 "none" if gated_id is None else f"0x{gated_id:x}",
                 mapped_id,
             )
-
-        # Reception Timeout: IER has no enable for it (uart_16550_main.rdl lists
-        # ERBFI/ETBEI/ELSI/EDSSI/EFEI), so there is no gated leg. ITR.TRTI: "Test
-        # Reception Timeout Interrupt. Writing a `1` forces the interrupt and
-        # writing `0` releases it." Both directions are checked.
-        await self.csr_write("TO_IER", UART_IER, IER_ERBFI)
-        await self.csr_write("TO_ITR", UART_ITR, ITR_TRTI)
-        to_id = await self._expect_id("TO_MAP", _INTR_TIMEOUT)
-        await self.csr_write("TO_ITR_CLR", UART_ITR, 0)
-        released_id = await self._expect_not_id("TO_RELEASED", _INTR_TIMEOUT)
-        self.gate_map_ids["TIMEOUT"] = (released_id, to_id)
-        cocotb.log.info(
-            "CHK-UART-IRQ-MAP-TIMEOUT: ITR.TRTI=1 forced IIR id=0x%x (the "
-            "Reception Timeout encoding in uart_16550_main.rdl) and writing 0 "
-            "released it (last pending id=%s). Named MAP, not GATE: the RDL's "
-            "IER has no Reception Timeout enable, so this source has no "
-            "IER-gated negative leg to run",
-            to_id,
-            "none" if released_id is None else f"0x{released_id:x}",
-        )
+            if name == "TIMEOUT":
+                # ITR.TRTI (uart_16550_main.rdl): "Writing a `1` forces the
+                # interrupt and writing `0` releases it." IER.ERBFI is still set
+                # and nothing was received, so only the force can hold the id.
+                released_id = await self._expect_not_id("TIMEOUT_RELEASED", expect)
+                cocotb.log.info(
+                    "CHK-UART-IRQ-REL-TIMEOUT: with IER.ERBFI still set, writing "
+                    "ITR.TRTI=0 released the forced Reception Timeout (last "
+                    "pending id=%s)",
+                    "none" if released_id is None else f"0x{released_id:x}",
+                )
 
     async def _init_loopback_clear(self) -> None:
         await self.csr_write("ITR0", UART_ITR, 0)
@@ -338,9 +344,8 @@ class smc_uart_irq_sources_priority_test_seq(SmcCsrSeq):
                 (_INTR_THRE, _INTR_MODEM),
             ),
             ("TO_vs_RDR", IER_ERBFI, ITR_TRBFI | ITR_TRTI, (_INTR_TIMEOUT, _INTR_RDR)),
-            # Reception Timeout needs IER.ERBFI (its only enable, see the
-            # MAP-TIMEOUT leg); no RDR source is forced here, so the two
-            # contenders are LSR and TIMEOUT alone.
+            # No RDR source is forced here, so the two contenders are LSR and
+            # TIMEOUT alone.
             ("LSR_vs_TO", IER_ELSI | IER_ERBFI, ITR_TLSI | ITR_TRTI, (_INTR_LSR, _INTR_TIMEOUT)),
             ("FIFO_vs_LSR", IER_ELSI | IER_EFEI, ITR_TLSI | ITR_TFEI, (_INTR_FIFO_ERR, _INTR_LSR)),
         ]

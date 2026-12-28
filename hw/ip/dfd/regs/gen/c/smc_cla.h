@@ -94,6 +94,7 @@ typedef union {
 #define DFD_DST_SINK__TRDSTRAMSTARTLOW__RSVD10_bp 0
 #define DFD_DST_SINK__TRDSTRAMSTARTLOW__RSVD10_bw 2
 #define DFD_DST_SINK__TRDSTRAMSTARTLOW__RSVD10_reset 0x0
+// Bits [31:2] of the window start address. While Trdstrammode is 0 (RAM mode), a write of a value greater than the trace RAM size in bytes stores the RAM size, and the sink uses the RAM size in place of a greater value stored in memory mode.
 #define DFD_DST_SINK__TRDSTRAMSTARTLOW__TRDSTRAMSTARTLOW_bm 0xfffffffc
 #define DFD_DST_SINK__TRDSTRAMSTARTLOW__TRDSTRAMSTARTLOW_bp 2
 #define DFD_DST_SINK__TRDSTRAMSTARTLOW__TRDSTRAMSTARTLOW_bw 30
@@ -101,18 +102,21 @@ typedef union {
 typedef union {
     struct __attribute__ ((__packed__)) {
         uint32_t Rsvd10 :2;
+        // Bits [31:2] of the window start address. While Trdstrammode is 0 (RAM mode), a write of a value greater than the trace RAM size in bytes stores the RAM size, and the sink uses the RAM size in place of a greater value stored in memory mode.
         uint32_t Trdstramstartlow :30;
     } f;
     uint32_t w;
 } dfd_dst_sink__Trdstramstartlow_t;
 
 // reg - dfd_dst_sink::Trdstramstarthigh
+// Bits [63:32] of the window start address, which memory mode uses. While Trdstrammode is 0 (RAM mode), a write is ignored.
 #define DFD_DST_SINK__TRDSTRAMSTARTHIGH__TRDSTRAMSTARTHIGH_bm 0xffffffff
 #define DFD_DST_SINK__TRDSTRAMSTARTHIGH__TRDSTRAMSTARTHIGH_bp 0
 #define DFD_DST_SINK__TRDSTRAMSTARTHIGH__TRDSTRAMSTARTHIGH_bw 32
 #define DFD_DST_SINK__TRDSTRAMSTARTHIGH__TRDSTRAMSTARTHIGH_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
+        // Bits [63:32] of the window start address, which memory mode uses. While Trdstrammode is 0 (RAM mode), a write is ignored.
         uint32_t Trdstramstarthigh :32;
     } f;
     uint32_t w;
@@ -123,6 +127,7 @@ typedef union {
 #define DFD_DST_SINK__TRDSTRAMLIMITLOW__RSVD10_bp 0
 #define DFD_DST_SINK__TRDSTRAMLIMITLOW__RSVD10_bw 2
 #define DFD_DST_SINK__TRDSTRAMLIMITLOW__RSVD10_reset 0x0
+// Bits [31:2] of the window limit address. While Trdstrammode is 0 (RAM mode), a write of a value greater than the trace RAM size in bytes stores the RAM size, and the sink uses the RAM size in place of a greater value stored in memory mode.
 #define DFD_DST_SINK__TRDSTRAMLIMITLOW__TRDSTRAMLIMITLOW_bm 0xfffffffc
 #define DFD_DST_SINK__TRDSTRAMLIMITLOW__TRDSTRAMLIMITLOW_bp 2
 #define DFD_DST_SINK__TRDSTRAMLIMITLOW__TRDSTRAMLIMITLOW_bw 30
@@ -130,18 +135,21 @@ typedef union {
 typedef union {
     struct __attribute__ ((__packed__)) {
         uint32_t Rsvd10 :2;
+        // Bits [31:2] of the window limit address. While Trdstrammode is 0 (RAM mode), a write of a value greater than the trace RAM size in bytes stores the RAM size, and the sink uses the RAM size in place of a greater value stored in memory mode.
         uint32_t Trdstramlimitlow :30;
     } f;
     uint32_t w;
 } dfd_dst_sink__Trdstramlimitlow_t;
 
 // reg - dfd_dst_sink::Trdstramlimithigh
+// Bits [63:32] of the window limit address, which memory mode uses. While Trdstrammode is 0 (RAM mode), a write is ignored.
 #define DFD_DST_SINK__TRDSTRAMLIMITHIGH__TRDSTRAMLIMITHIGH_bm 0xffffffff
 #define DFD_DST_SINK__TRDSTRAMLIMITHIGH__TRDSTRAMLIMITHIGH_bp 0
 #define DFD_DST_SINK__TRDSTRAMLIMITHIGH__TRDSTRAMLIMITHIGH_bw 32
 #define DFD_DST_SINK__TRDSTRAMLIMITHIGH__TRDSTRAMLIMITHIGH_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
+        // Bits [63:32] of the window limit address, which memory mode uses. While Trdstrammode is 0 (RAM mode), a write is ignored.
         uint32_t Trdstramlimithigh :32;
     } f;
     uint32_t w;

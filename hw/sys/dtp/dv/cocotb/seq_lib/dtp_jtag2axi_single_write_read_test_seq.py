@@ -31,7 +31,8 @@ class dtp_jtag2axi_single_write_read_test_seq(dtp_jtag2axi_base_test_seq):
     async def body(self) -> None:
         self.log_banner(f"{self.target} single write-read")
         await self.enable_all_debug()
-        await self.reset_tap()
+        if self.cfg.tb_if.has_tap():
+            await self.reset_tap()
         rng = self.rng(f"{self.target}_single_wr_rd")
         addr = self.random_target_addr(self.target, rng)
         rdata, data = await self.write_neighbour_then_read(

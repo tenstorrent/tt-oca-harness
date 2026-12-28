@@ -27,6 +27,11 @@
 // ATB telemetry, JTAG, ...) is passed straight through; see
 // hw/top/README.md.
 //
+// The TAP-side inputs of smu for an external JTAG block are tied to their closed values in each
+// configuration. With CFG.JTAG_ENABLE at 0 (CFG_IDX 2 and 3), smu has no TAP and this wrapper
+// has no external JTAG block, so that build has no JTAG access. An adopter of that build connects
+// its own external JTAG block to these smu ports.
+//
 // This is a reference integration example, provided for adopters to
 // substitute with their own vendor IP/macros.
 //
@@ -222,6 +227,10 @@ module smu_wrapper #(
   input  logic  chiplet_is_primary_i,
   output logic [63:0]  timer_count_o,
 
+  // SMC Core Boot Address Straps
+  input  logic         smc_core_reset_vector_strap_valid_i,
+  input  logic [55:0]  smc_core_reset_vector_strap_i,
+
   // Test Mode
   input  logic  test_en_i,
   input  logic  scan_rst_ni,
@@ -271,6 +280,8 @@ module smu_wrapper #(
 
   output logic [smc_pkg::NumGpioWraps-1:0]   gpio_interrupt_o,
   output logic [smc_config_pkg::NumUart-1:0] uart_interrupt_o,
+  output logic [smc_config_pkg::NumI2c-1:0]  i2c_interrupt_o,
+  output logic [smc_config_pkg::NumI3c-1:0]  i3c_interrupt_o,
 
   // eFuse debug buses (internal shim state, surfaced for DV visibility)
   output logic [15:0] sep_efuse_debug_bus_o,
@@ -392,6 +403,11 @@ module smu_wrapper #(
       CFG
   ) : CFG;
 
+  // Closed values of the IC_RESET slices: no override, and each value at reset not asserted,
+  // the reset value of the IC_RESET TDR.
+  localparam smc_pkg::jtag_smc_reset_ctrl_t JtagIcResetSmcClosed = '{ovrd: '0, val: '1};
+  localparam sep_pkg::jtag_sep_reset_ctrl_t JtagIcResetSepClosed = '{ovrd: '0, val: '1};
+
   smu #(
     .CFG            (SmuCfg),
     .ic_reset_ext_t (ic_reset_ext_t)
@@ -433,6 +449,28 @@ module smu_wrapper #(
     .jtag_ptap_state_o,
     .jtag_ptap_inst_decoded_o,
     .jtag_ic_reset_ext_o,
+    // TAP side of an external JTAG block: closed values, outputs open
+    .jtag_clock_stop_i              (1'b0),
+    .jtag_cla_clock_stop_en_i       (1'b0),
+    .jtag_boot_stall_ovrd_i         (1'b0),
+    .jtag_boot_stall_i              (1'b0),
+    .dtp_cla_clock_stop_o           (),
+    .jtag_ic_reset_smc_i            (JtagIcResetSmcClosed),
+    .jtag_ic_reset_sep_i            (JtagIcResetSepClosed),
+    .jtag_smc_dmi_tdr_i             ('0),
+    .jtag_smc_dmi_tdr_o             (),
+    .jtag_smc_otp_dmi_tdr_i         ('0),
+    .jtag_smc_otp_dmi_tdr_o         (),
+    .jtag_sep_otp_dmi_tdr_i         ('0),
+    .jtag_sep_otp_dmi_tdr_o         (),
+    .jtag_smc_cpu_client_tap_ctrl_i ('0),
+    .jtag_smc_cpu_client_tdi_i      (1'b0),
+    .jtag_smc_cpu_client_tdo_o      (),
+    .jtag_sep_cpu_client_tap_ctrl_i ('0),
+    .jtag_sep_cpu_client_tdi_i      (1'b0),
+    .jtag_sep_cpu_client_tdo_o      (),
+    .sep_dbg_disable_o              (),
+    .powergood_stable_o             (),
     .xtrig_ctm_src_req_o,
     .xtrig_ctm_src_ack_i,
     .xtrig_ctm_dst_req_i,
@@ -498,6 +536,8 @@ module smu_wrapper #(
     .smc_init_mem_done_o,
     .chiplet_is_primary_i,
     .timer_count_o,
+    .smc_core_reset_vector_strap_valid_i,
+    .smc_core_reset_vector_strap_i,
     .test_en_i,
     .scan_rst_ni,
     .mem_repair_done_i,
@@ -524,6 +564,8 @@ module smu_wrapper #(
     .ext_debug_bus_i,
     .gpio_interrupt_o,
     .uart_interrupt_o,
+    .i2c_interrupt_o,
+    .i3c_interrupt_o,
     .abr_mem_req_o (abr_mem_req),
     .abr_mem_rsp_i (abr_mem_rsp),
 

@@ -97,7 +97,8 @@ byte Receiver Buffer Register.
 | 2 | `ELSI` | RW | 0x0 a| Enable (Receiver) Line Status Interrupt.
 | 1 | `ETBEI` | RW | 0x0 a| Enable Transmitter Buffer Empty (Transmitter Holding Register Empty)
 Interrupt.
-| 0 | `ERBFI` | RW | 0x0 a| Enable Receiver Buffer Full (Received Data Ready) Interrupt.
+| 0 | `ERBFI` | RW | 0x0 a| Enable Receiver Buffer Full (Received Data Ready) and Reception Timeout
+Interrupts.
 |===
 
 [#reg-{regmap-instance}-uart_wrap-uart_log_engine_wrap-uart-IIR]

@@ -14,7 +14,7 @@ write in big-endian byte order and leaves a one-byte write unchanged
 word and keeps the word order (kmac.adoc lines 152-156). With
 ``INTR_ENABLE.kmac_done`` set, the completion sets ``INTR_STATE.kmac_done``
 and vector bit 20 (source 21) rises (kmac.adoc lines 57 and 69;
-``hw/sys/sep/doc/interrupts.adoc`` lines 129-131; ``hw/sys/sep/doc/kmac.adoc``
+``hw/sys/sep/doc/interrupts.adoc`` lines 137-139; ``hw/sys/sep/doc/kmac.adoc``
 line 40). ``CFG_REGWEN`` resets to 1 (kmac.adoc line 102) and the contents of
 ``CFG_SHADOWED`` cannot change while the KMAC is in operation (kmac.hjson
 lines 354-358). The digest golden is FIPS 202 (``env/sep_kmac_golden.py``).
@@ -136,8 +136,8 @@ clear; no text states the clock at which the line falls.
 ``INFO-KMAC-REGWEN-GATED-ERR`` logs ``INTR_STATE.kmac_err`` and ``ERR_CODE``
 after the gated writes. The ``PREFIX`` text (registers.md lines 722-725) says
 that while the engine hashes it discards attempts to update "the secret keys"
-and reports an error, and states no code. Not graded; no open specification
-question. ``INFO-KMAC-REGWEN-GATED-RSVD`` logs the
+and reports an error, and states no code. Not graded: no text states whether that
+error applies to a gated ``PREFIX`` write. ``INFO-KMAC-REGWEN-GATED-RSVD`` logs the
 ENTROPY_PERIOD reserved bits, which have no stated value.
 ``INFO-KMAC-REGWEN-SQUEEZE`` logs ``CFG_REGWEN`` in squeeze and at idle after
 ``CMD.done`` of each cell, and ``regwen_return_clk``: the clocks from the
@@ -206,6 +206,7 @@ from env.sep_decode_resp import RESP_CODE
 from env.sep_fcov_gate import close_graded_window, open_graded_window, set_kmac_stream_pass
 from env.sep_kmac_golden import sha3, shake
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import agg_from_pic
 from sep_base_test import sep_base_test
 from sep_reg_meta import KMAC, sym
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
@@ -270,8 +271,7 @@ _PREFIX_STRIDE = sym("KMAC_PREFIX_1__REG_ADDR") - KMAC_PREFIX_0
 _PREFIX_COUNT = (sym("KMAC_PREFIX_10__REG_ADDR") - KMAC_PREFIX_0) // _PREFIX_STRIDE + 1
 _PREFIX_FIELD = KMAC.field_mask("PREFIX", "prefix_0")
 
-# hw/sys/sep/doc/interrupts.adoc lines 129-131: KMAC done is source 21, bit 20.
-_VEC_KMAC_DONE = 20
+_VEC_KMAC_DONE = agg_from_pic("KMAC done")
 
 # The six legal (mode, strength) pairs of the walk.
 _PAIRS = (

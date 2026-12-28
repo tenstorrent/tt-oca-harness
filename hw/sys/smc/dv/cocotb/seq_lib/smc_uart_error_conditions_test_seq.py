@@ -112,19 +112,22 @@ DIVISOR = 1
 # S10 needs 33 THR writes inside one frame time: at this divisor a frame is longer than the
 # writes take over SEP_IN, at DIVISOR it is not.
 FIFO_ACCESS_DIVISOR = 4
+# S9 needs its THR writes, LSR read and FIFO reset inside the first queued character: at this
+# divisor a frame is longer than those accesses take, at DIVISOR it is not.
+XMIT_RESET_DIVISOR = 2
 FRAME_BITS = 10
 OVERSAMPLE = 16
 
 
 def _frame_clocks(divisor: int) -> int:
-    """uart_16550_dl: baud = clk / (16 * (divisor + 1)); one 8N1 frame is 10 bits."""
-    return FRAME_BITS * OVERSAMPLE * (divisor + 1)
+    """uart_16550_dl: baud = clk / (16 * divisor); one 8N1 frame is 10 bits."""
+    return FRAME_BITS * OVERSAMPLE * divisor
 
 
 FRAME_CLOCKS = _frame_clocks(DIVISOR)
 FIFO_ACCESS_FRAME_CLOCKS = _frame_clocks(FIFO_ACCESS_DIVISOR)
 BREAK_CLOCKS = 2 * FRAME_CLOCKS
-XMIT_WINDOW_CLOCKS = 12 * FRAME_CLOCKS
+XMIT_WINDOW_CLOCKS = 12 * _frame_clocks(XMIT_RESET_DIVISOR)
 POLL_LIMIT = 160
 DRAIN_LIMIT = 40
 COLLECT_LIMIT = 4000
@@ -984,6 +987,8 @@ class smc_uart_error_conditions_test_seq(SmcCsrSeq):
 
     async def _s9(self) -> None:
         rows = []
+        for idx in range(4):
+            await self._set_divisor(idx, "S9", XMIT_RESET_DIVISOR)
         for n in RECEIVERS:
             p = PEER[n]
             await self._wr(p, "thr", "S9_THR_HELD", XMIT_HELD_CHAR)

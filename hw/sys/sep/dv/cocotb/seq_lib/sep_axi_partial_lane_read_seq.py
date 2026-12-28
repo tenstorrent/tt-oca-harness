@@ -40,8 +40,8 @@ SEP_SRAM_BASE = sym("SEP_SRAM_MEM_BASE_ADDR")
 # obligates only RDATA[31:0].
 SW_DEBUG_ADDR = SEP_CPU_CTRL.addr("SEP_SW_DEBUG")
 
-# Non-zero RO register used as the disturbing read between CSR repeats; its
-# value is also checked, so the disturbance itself is evidence.
+# Disturbing read between CSR repeats: a non-zero register this leaf does not
+# write, graded against its RDL reset, so the disturbance itself is evidence.
 LOCAL_BASE_ADDR_ADDR = SEP_CPU_CTRL.addr("SEP_LOCAL_BASE_ADDR")
 LOCAL_BASE_ADDR_EXP = SEP_CPU_CTRL.reset32("SEP_LOCAL_BASE_ADDR")
 

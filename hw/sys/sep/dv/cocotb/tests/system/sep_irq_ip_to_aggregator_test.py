@@ -171,7 +171,7 @@ from seq_lib.sep_irq_aggregator_seq import (
     periph_holes,
 )
 from seq_lib.sep_irq_fanin_seq import FANIN_SOURCES
-from seq_lib.sep_sw_reset_seq import SepSwReset
+from seq_lib.sep_sw_reset_seq import SW_RESET_N_RESET_DEFAULT, SepSwReset
 
 
 def _baseline_x_field() -> str:
@@ -223,7 +223,7 @@ LEG_RESET = {
     "csrng": ("trng", "trng_reset_active_probe_o", 1),
     "edn": ("trng", "trng_reset_active_probe_o", 1),
 }
-LEG_BASELINE = 0x7E
+LEG_BASELINE = SW_RESET_N_RESET_DEFAULT
 _IP_BLOCK = {"hmac": HMAC, "kmac": KMAC, "csrng": CSRNG, "edn": EDN}
 # Cells graded here. The other cells are controls: the cell (1, 1) and the write-one clear
 # with the enable set of every source but kmac_err, and the cell (0, 0) of the seven

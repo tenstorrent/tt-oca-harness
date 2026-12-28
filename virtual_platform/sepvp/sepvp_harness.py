@@ -57,7 +57,42 @@ class _Tee:
                 pass
 
 
-class SepVpHarness(Harness):
+class VpProcessHarness(Harness):
+    """A harness that runs one VP executable in ``<run_root>/<name>/`` and logs its output."""
+
+    def __init__(self, config, *, run_root: Path | None, stream: bool, log_name: str):
+        super().__init__(config)
+        self.run_root = Path(run_root) if run_root else paths.LOGS_DIR
+        self.run_dir = self.run_root / config.name
+        self.stream = stream
+        self.log_path = self.run_dir / log_name
+        self._log_file = None
+
+    def _launch(self, binary: Path, argv: list[str]):
+        self._log_file = open(self.log_path, "w")
+        self.child = pexpect.spawn(
+            str(binary),
+            argv,
+            cwd=str(self.run_dir),
+            env=paths.vp_env(),
+            encoding="utf-8",
+            codec_errors="replace",
+            timeout=self.config.boot_timeout,
+            dimensions=(200, 400),
+        )
+        self.child.logfile_read = _Tee(self._log_file, sys.stdout if self.stream else None)
+        return self
+
+    def _close_log(self):
+        if self._log_file is not None:
+            try:
+                self._log_file.flush()
+                self._log_file.close()
+            finally:
+                self._log_file = None
+
+
+class SepVpHarness(VpProcessHarness):
     """Launch one :class:`~sepvp.config.SimConfig` on sep-vp."""
 
     def __init__(
@@ -69,15 +104,10 @@ class SepVpHarness(Harness):
         base_ini: Path | None = None,
         stream: bool = False,
     ):
-        super().__init__(config)
+        super().__init__(config, run_root=run_root, stream=stream, log_name="sep-vp.log")
         self.sep_vp_bin = Path(sep_vp_bin) if sep_vp_bin else paths.sep_vp_bin()
         self.base_ini = Path(base_ini) if base_ini else paths.base_ini()
-        self.run_root = Path(run_root) if run_root else paths.LOGS_DIR
-        self.run_dir = self.run_root / config.name
-        self.stream = stream
-        self.log_path = self.run_dir / "sep-vp.log"
         self.overlay_path = self.run_dir / "overlay.ini"
-        self._log_file = None
         self._efuse_image = (
             fuses.load_toml_image(config.otp) if config.otp and fuses.is_toml(config.otp) else None
         )
@@ -274,25 +304,4 @@ class SepVpHarness(Harness):
         elf = str(Path(self.config.elf).resolve())
 
         # Pass the overlay by basename so main.cpp's chdir() lands in the run dir.
-        argv = ["overlay.ini", elf]
-        self._log_file = open(self.log_path, "w")
-        self.child = pexpect.spawn(
-            str(self.sep_vp_bin),
-            argv,
-            cwd=str(self.run_dir),
-            env=paths.vp_env(),
-            encoding="utf-8",
-            codec_errors="replace",
-            timeout=self.config.boot_timeout,
-            dimensions=(200, 400),
-        )
-        self.child.logfile_read = _Tee(self._log_file, sys.stdout if self.stream else None)
-        return self
-
-    def _close_log(self):
-        if self._log_file is not None:
-            try:
-                self._log_file.flush()
-                self._log_file.close()
-            finally:
-                self._log_file = None
+        return self._launch(self.sep_vp_bin, ["overlay.ini", elf])

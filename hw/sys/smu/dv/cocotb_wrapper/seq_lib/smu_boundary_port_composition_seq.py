@@ -209,7 +209,7 @@ class smu_boundary_port_composition_seq:
             ("u_iw_conv_smc", SMC_SYS_IN_ID_WIDTH, "CHK-SMU-EXT-SMN-S4"),
             ("u_iw_conv_sep", SEP_SYS_IN_ID_WIDTH, "CHK-SMU-SEP-IN-ID-WIDTH"),
         ):
-            inst = hier(smu, f"gen_sep.{conv}")
+            inst = hier(smu, f"u_sep_dtp_wrap.gen_sep.{conv}")
             sb.expect_eq(
                 f"{conv} crossbar-side ID width",
                 sample(inst.AxiSlvPortIdWidth, f"{conv}.AxiSlvPortIdWidth"),
@@ -248,7 +248,7 @@ class smu_boundary_port_composition_seq:
             )
             sb.expect_eq(
                 f"{name} {label} at the DTP consumer",
-                sample(hier(smu, f"u_dtp.{name}"), f"u_dtp.{name}"),
+                sample(hier(smu, f"u_sep_dtp_wrap.u_dtp.{name}"), f"u_dtp.{name}"),
                 rest[group],
                 evidence="CHK-SMU-XTRIG-CTP-S6",
             )

@@ -116,7 +116,7 @@ class sep_backup_manifest_fail_base(sep_base_test):
             "CHK-STIMULUS-EFUSE PASS: LC raw=0x%x, BL1_VERSION=0x%x, PUBK_REVOKE=0x%x",
             lc,
             image.field_int("BL1_VERSION"),
-            image.field_int("CHIPLET_PUBK_REVOKE"),
+            image.field_int("PUBK_REVOKE"),
         )
 
         console: list[str] = []

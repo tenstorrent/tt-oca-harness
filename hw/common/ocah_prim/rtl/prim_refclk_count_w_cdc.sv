@@ -12,6 +12,8 @@
 // out_clk_i for the FIFO write side.
 // Split the counter into parallel chunks for timing.
 // count_o crosses into out_clk_i in Gray code through a three-flop synchronizer.
+// From an accepted update strobe until every accepted load has crossed, count_o keeps its
+// last value.
 
 `include "ocah_registers.svh"
 
@@ -123,10 +125,8 @@ module prim_refclk_count_w_cdc #(
                   !prstb_synced_write)
 
   // Tie off unused signals to satisfy lint. Keep in separate reductions because they live in diff clk domains
-  logic unused_cnt_fifo_wready;
   logic unused_cnt_fifo_wdepth;
   logic unused_cnt_fifo_rdepth;
-  assign unused_cnt_fifo_wready = ^cnt_fifo_wready;
   assign unused_cnt_fifo_wdepth = ^cnt_fifo_wdepth;
   assign unused_cnt_fifo_rdepth = ^cnt_fifo_rdepth;
 
@@ -220,11 +220,49 @@ module prim_refclk_count_w_cdc #(
     .q_o  (ref_count_sync_gray)
   );
 
+  ref_count_t count_sync, count_held;
+  logic loaded_q, load_settled, load_accepted, hold;
+  logic [1:0] loads_pending_q, loads_pending_d;
+
   prim_gray2bin #(
     .N(REF_COUNT_WIDTH)
   ) u_prim_gray2bin (
     .a_i(ref_count_sync_gray),
-    .z_o(count_o)
+    .z_o(count_sync)
   );
+
+  // A load changes many bits of gray_count_sync on one refclk_i edge, so the per-bit
+  // synchronizer can capture a mix of the old and new count. The settled pulse leaves
+  // refclk_i on that same edge and crosses the same three stages. The hold lasts until one
+  // out_clk_i cycle after the pulse of the last accepted update, when every bit of that load
+  // has resolved. With a one-entry FIFO at most two updates are pending: one in the FIFO and
+  // one whose pulse is crossing back.
+  `OCAH_FF(loaded_q, cnt_update_value_valid, 1'b0, refclk_i, prstb_synced_rd)
+
+  prim_sync3_pulse u_sync_load_settled (
+    .src_clk_i  (refclk_i),
+    .src_pulse_i(loaded_q),
+    .src_rst_ni (prstb_synced_rd),
+    .dst_clk_i  (out_clk_i),
+    .test_en_i  (test_en_i),
+    .scan_rst_ni(scan_rst_ni),
+    .dst_pulse_o(load_settled)
+  );
+
+  assign load_accepted = cnt_update_i & cnt_fifo_wready;
+  assign loads_pending_d = loads_pending_q + {1'b0, load_accepted} - {1'b0, load_settled};
+  assign hold = |loads_pending_q;
+
+  `OCAH_FF(loads_pending_q, loads_pending_d, 2'd0, out_clk_i, prstb_synced_write)
+  `OCAH_FFL(count_held, count_sync, !hold, ref_count_t'(0), out_clk_i, prstb_synced_write)
+
+  `OCAH_OT_ASSERT(LoadsPendingNoOverflow_A,
+                  load_accepted & !load_settled |-> loads_pending_q != 2'd3, out_clk_i,
+                  !prstb_synced_write)
+  `OCAH_OT_ASSERT(LoadsPendingNoUnderflow_A,
+                  load_settled & !load_accepted |-> loads_pending_q != 2'd0, out_clk_i,
+                  !prstb_synced_write)
+
+  assign count_o = hold ? count_held : count_sync;
 
 endmodule

@@ -67,22 +67,24 @@ Checks:
                        the ICCM range in the DCCM region fault; codes
                        ``physical-memory-protection.md`` "Exceptions"
                        ``:102-107``; ICCM and DCCM
-                       share region 12, ``hw/sys/sep/doc/memory_map.adoc:41-43``).
+                       share region 12, ``hw/sys/sep/doc/memory_map.adoc:42-44``).
                        Control: the DCCM pair reads K, writes V2 and reads V2.
   CHK-EXT-READ-NMI   : the LSU read at 0x2000_0100 raises exactly one NMI
                        between the EXT_B and EXT_E markers, with mcause
                        0xF000_0001 (load bus error) and mdseac 0x2000_0100
-                       (the extension port answers DECERR, SEP_TB_ARCH.adoc
-                       "AXI Extension port responder"; NMI mcause values, VeeR
-                       EL2 PRM linked from cpu.adoc). Control: the read is on
-                       PR-EXT.
+                       (the extension port answers DECERR: an unused port is
+                       tied to DECERR, hw/sys/sep/doc/port_table.adoc
+                       axi_extension_axi_resp_i, and the bench does so,
+                       SEP_TB_ARCH.adoc "AXI Extension port responder"; NMI
+                       mcause values, VeeR EL2 PRM linked from cpu.adoc).
+                       Control: the read is on PR-EXT.
   CHK-LSU-ICCM-WE    : no ICCM write enable on PR-TCM during the LSU store.
                        Control: the DMA copy of an SRAM word to another ICCM
                        word shows the ICCM write enable.
   CHK-LSU-GAP-FAULT  : at each gap address G (the first and the last word of
                        each Reserved gap of the SEP EL2 CPU Resources region,
                        ``hw/sys/sep/regs/sep.rdl:161-167``,
-                       ``hw/sys/sep/regs/include/sep_memory_map.rdl:77`` and
+                       ``hw/sys/sep/regs/include/sep_memory_map.rdl:52`` and
                        ``hw/sys/sep/regs/include/sep_cpu_logical.rdl:32-33``:
                        0xC006_0000, 0xC007_FFFC, 0xC008_8000, 0xCFFF_FFFC)
                        the LSU load traps once with mcause 0x5 (load access
@@ -108,7 +110,7 @@ Checks:
                        EB marker; the bench then flips two drawn data bits of the
                        E macro word (``env/sep_mem_backdoor``), and the routine
                        jumps to E. The PR-IFU R beat of the fetch at E answers
-                       SLVERR (``doc/integrator/src/smu-sep.adoc:101-106``,
+                       SLVERR (``doc/integrator/src/smu-sep.adoc:110-115``,
                        ``hw/ip/memory_interface/README.adoc:241``: a
                        double-bit SRAM error answers SLVERR).
   CHK-IFU-ECC-TRAP   : that fetch traps once between the EB and EE markers, with
@@ -140,7 +142,7 @@ the leaf (``CTRL-DEMUX-MRAC``). The gap addresses come from the generated
 memory map; the leaf stops at import when one is outside the 256 MiB region of
 the DCCM or when that region's ``mrac`` bits are not 0. The core then issues each store at its own size, so a 32-bit
 register write reaches a register block with its own strobe and no zero-strobe
-neighbour beat. ``OBS-DMA-CSR-WRITE`` logs the shape and BRESP of every LSU
+neighbour beat. ``INFO-DMA-CSR-WRITE`` logs the shape and BRESP of every LSU
 write to the secure DMA registers. The CHK-EXT-READ-NMI line also lists every
 NMI record of the run with the last marker before it.
 
@@ -152,14 +154,14 @@ the bench preset; when it does not, ``CHK-LSU-ICCM`` grades it and the line name
 no check grades. Every expected value comes from the drawn plan and the staged images; no
 expected value is read from the DUT.
 
-``OBS-TRACE-TVAL`` logs, and does not grade, the trace port trap value. It pairs
+``INFO-TRACE-TVAL`` logs, and does not grade, the trace port trap value. It pairs
 each exception trap event of the trace monitor (``env/sep_cpu_trace_monitor.py``,
 interrupt flag 0), in order, with the ``mtval`` record that the trap handler
 stores for each synchronous trap, and logs per pair the trace ecause, the
 exception and interrupt flags, the trace tval, the firmware ``mtval`` and
 whether the two are equal. The extension-read NMI is a trace event with the
-interrupt flag 1 and has no ``mtval`` record, so it is not paired. Open
-question: the VeeR EL2 PRM (``complex-ports.md``, delegated by cpu.adoc) names
+interrupt flag 1 and has no ``mtval`` record, so it is not paired. Not
+graded: the VeeR EL2 PRM (``complex-ports.md``, delegated by cpu.adoc) names
 ``trace_rv_i_tval_ip`` only "Exception trap value", and port_table.adoc
 describes ``sep_cpu_trace_o`` as "CPU trace output for debug"; no text states
 that the port carries, for each exception trap, the value the core writes to
@@ -298,7 +300,7 @@ U_DMA_CSR = sym("SECURE_DMA_REG_MAP_BASE_ADDR")
 # bits 27:25 set. Both are outside the boot ROM and the SRAM, so the IFU demux
 # answers them with DECERR.
 U_HI = (0x1008_0000, 0x1E00_0000)
-EXT_ADDR = 0x2000_0100  # extension port read of step 6
+EXT_ADDR = sym("SEP_EXTERNAL_REG_MAP_BASE_ADDR") + 0x100  # extension port read of step 6
 NMI_LOAD_BUS_ERROR = 0xF000_0001
 OUT_ADDR = MBX  # outbound port store of step 6 (the console address)
 OUT_VAL = 0x5EC0_0006
@@ -1101,7 +1103,7 @@ class sep_cpu_demux_unmapped_fetch_test(sep_base_test):
         )
 
     def _log_dma_csr_writes(self) -> None:
-        """OBS: each LSU write to the secure DMA registers, with its shape and BRESP."""
+        """INFO: each LSU write to the secure DMA registers, with its shape and BRESP."""
         lo = SECURE_DMA.addr("STATUS") & ~0xFFF
         beats = self.taps["PR-LSU-XBAR"].beats
         aws = [b for b in beats if b.ch == "aw"]
@@ -1122,10 +1124,10 @@ class sep_cpu_demux_unmapped_fetch_test(sep_base_test):
                 f"0x{aw.addr:08x}/sz{aw.size}/strb=0x{(w.strb if w else 0):02x}"
                 f"/resp={'X' if b is None else b.resp}"
             )
-        self.logger.info("OBS-DMA-CSR-WRITE LOG writes=%d %s", len(rows), " ".join(rows))
+        self.logger.info("INFO-DMA-CSR-WRITE LOG writes=%d %s", len(rows), " ".join(rows))
 
     def _log_trace_tval(self) -> None:
-        """OBS: trace tval against the firmware mtval of each exception trap, logged only."""
+        """INFO: trace tval against the firmware mtval of each exception trap, logged only."""
         traps = [e for e in self.cpu_trace_mon.trap_events if e[3] == 0]
         nmis = len(self.cpu_trace_mon.trap_events) - len(traps)
         recs = self.mbx.records()
@@ -1139,7 +1141,7 @@ class sep_cpu_demux_unmapped_fetch_test(sep_base_test):
             same = tr is not None and mt is not None and tr[4] == mt
             equal += same
             self.logger.info(
-                "OBS-TRACE-TVAL LOG pair=%d cycle=%s pc=%s ecause=%s exception=%s interrupt=%s "
+                "INFO-TRACE-TVAL LOG pair=%d cycle=%s pc=%s ecause=%s exception=%s interrupt=%s "
                 "trace_tval=%s fw_mcause=%s fw_mtval=%s equal=%s",
                 k,
                 "-" if tr is None else tr[0],
@@ -1153,8 +1155,8 @@ class sep_cpu_demux_unmapped_fetch_test(sep_base_test):
                 "yes" if same else "no",
             )
         self.logger.info(
-            "OBS-TRACE-TVAL LOG trace_exceptions=%d fw_mtval_records=%d equal=%d "
-            "trace_interrupts_not_paired=%d open=no text states whether trace_rv_i_tval_ip "
+            "INFO-TRACE-TVAL LOG trace_exceptions=%d fw_mtval_records=%d equal=%d "
+            "trace_interrupts_not_paired=%d not_graded=no text states whether trace_rv_i_tval_ip "
             "(sep_cpu_trace_o) carries, for each exception trap, the value the core writes "
             "to mtval for the same trap, or what it carries for an interrupt",
             len(traps),
@@ -1422,7 +1424,7 @@ class sep_cpu_demux_unmapped_fetch_test(sep_base_test):
             resp == RESP_SLVERR,
             f"fetch=0x{SRAM_ECC:08x} resp={'X' if resp is None else resp} "
             f"expect={RESP_SLVERR} beats={len(burst)} ifu_req_at_E={len(ars)} "
-            f"contract=smu-sep.adoc:101-106 memory_interface/README.adoc:241",
+            f"contract=smu-sep.adoc:110-115 memory_interface/README.adoc:241",
         )
         causes = [r.val for r in self._recs("EB", "EE", "TRAP_CAUSE")]
         tvals = [r.val for r in self._recs("EB", "EE", "TRAP_VAL")]

@@ -33,5 +33,9 @@ void bl1_record_serialize(const struct bl1_smc_record *rec, uint8_t out[BL1_RECO
 // Returns 0 on success, as the SEP ROM's sha256() does.
 typedef int (*bl1_sha256_fn)(const uint8_t *data, uint32_t len, uint8_t *digest);
 
+// Two digests are equal: compared twice, the second time on laundered bytes, each loop checked
+// for running to completion.
+int bl1_digest_equal(const uint8_t a[BL1_DIGEST_BYTES], const uint8_t b[BL1_DIGEST_BYTES]);
+
 bl1_result_t bl1_pcr_extend(uint8_t pcr[BL1_DIGEST_BYTES], const uint8_t *record, uint32_t len,
                             bl1_sha256_fn sha256);

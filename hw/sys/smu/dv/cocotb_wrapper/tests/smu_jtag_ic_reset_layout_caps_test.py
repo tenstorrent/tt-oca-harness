@@ -171,7 +171,7 @@ def _slices(dut) -> tuple[int, int, int, int]:
     """(smc ovrd half, smc val half, sep ovrd half, sep val half) of the IC_RESET slices."""
     smu = smu_scope(dut)
     smc_slice = hier(smu, "jtag_smc_reset_ctrl")
-    sep_slice = hier(smu, "jtag_sep_reset_ctrl")
+    sep_slice = hier(smu, "u_sep_dtp_wrap.jtag_sep_reset_ctrl")
     widths = (len(smc_slice), len(sep_slice))
     if widths != (2 * N_SMC, 2 * N_SEP):
         raise AssertionError(f"IC_RESET slice widths {widths} do not match the TDR geometry")

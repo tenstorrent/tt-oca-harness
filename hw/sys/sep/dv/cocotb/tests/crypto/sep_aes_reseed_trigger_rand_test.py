@@ -45,9 +45,12 @@ Checkers:
                           clear returns to idle before the STATUS read that
                           follows the trigger write, so that clause of the
                           same sentence is not a sample.
-  CHK-AES-CLEAR-KEY       after KEY_IV_DATA_IN_CLEAR and a reload of a key row
-                          that differs from the key loaded before the clear,
-                          the ciphertext equals the golden of the reloaded key.
+  CHK-AES-CLEAR-KEY       after a KEY_IV_DATA_IN_CLEAR trigger write and a reload
+                          of a key row that differs from the key loaded before
+                          the write, the ciphertext equals the golden of the
+                          reloaded key. The reload rewrites every key word, so
+                          this does not show that the clear took effect: no text
+                          states an observable effect of the clear (blocked leg).
                           Control: the IV read before the clear equals the
                           written IV.
   CHK-AES-RATE-CT         every block of the five rate runs equals the golden.
@@ -57,7 +60,8 @@ read effect. A check that the value differs from the output before the clear
 fails a healthy DUT with probability 2^-128 and passes a partial clear, so it is
 not a check. The leaf logs ``INFO-BLOCKED CHK-AES-CLEAR-OUT`` and
 ``INFO-AES-CLEAR-OUT`` and grades nothing there. The IV after the clear is logged
-as ``INFO-AES-CLEAR-IV``.
+as ``INFO-AES-CLEAR-IV``: the specification states no value for IV and DATA_OUT after
+the clear (``aes.hjson``:904 for IV, :912 for DATA_OUT, "pseudo-random data").
 
 The count of EDN requests and acknowledges per reseed trigger is logged:
   INFO-AES-RESEED-SRC     one line per event: the AES reset pulse, the CTRL
@@ -96,9 +100,9 @@ from sep_base_test import sep_base_test
 from sep_reg_meta import AES
 from seq_lib.sep_aes_seq import (
     AES_CTRL_SHADOWED,
-    AES_DATA_IN_0,
-    AES_DATA_OUT_0,
-    AES_IV_0,
+    AES_DATA_IN,
+    AES_DATA_OUT,
+    AES_IV,
     AES_KEY_LEN_256,
     AES_MODE_ECB,
     AES_OP_ENC,
@@ -364,17 +368,17 @@ class sep_aes_reseed_trigger_rand_test(sep_base_test):
 
     async def _write_block(self, words) -> None:
         for i, w in enumerate(words):
-            await self.aes._wr(AES_DATA_IN_0 + 4 * i, w)
+            await self.aes._wr(AES_DATA_IN[i], w)
 
     async def _read_out(self) -> list[int]:
-        return [await self.aes._rd(AES_DATA_OUT_0 + 4 * i) for i in range(4)]
+        return [await self.aes._rd(AES_DATA_OUT[i]) for i in range(4)]
 
     async def _read_iv(self) -> list[int]:
-        return [await self.aes._rd(AES_IV_0 + 4 * i) for i in range(4)]
+        return [await self.aes._rd(AES_IV[i]) for i in range(4)]
 
     async def _write_iv(self, iv: list[int]) -> None:
         for i, w in enumerate(iv):
-            await self.aes._wr(AES_IV_0 + 4 * i, w)
+            await self.aes._wr(AES_IV[i], w)
 
     # --- rate runs --------------------------------------------------------------
     async def _rate_run(self, run: str) -> tuple[int | None, int]:

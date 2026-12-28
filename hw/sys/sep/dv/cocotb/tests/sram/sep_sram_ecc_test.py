@@ -47,6 +47,13 @@ Checks (each logs a PASS or FAIL line; the leaf fails once after the last leg):
                         write (``hw/ip/memory_interface/README.adoc``, ECC: the
                         write-back is skipped when a write to the same word was issued
                         after the read).
+  CHK-SRAM-ECC-LATE     after the last race attempt, the macro word of each uncorrectable leg
+                        still holds its word with the two flipped bits, and the rises
+                        of each RAS field from the first leg to then equal the sum the
+                        legs and race attempts expect, so a write-back or a pulse that
+                        comes after a leg's ``SETTLE_CLOCKS`` window fails
+                        (``hw/ip/memory_interface/README.adoc``, ECC, does not bound
+                        the read-path write-back).
 Controls: CTRL-SRAM-ECC-INJECT, per leg and race attempt: the macro word holds
 ``sram_ecc_word(value)`` after the 8-byte write and that word with the drawn bits
 flipped after the backdoor write. CTRL-SRAM-ECC-RACE-WINDOW: at least one race attempt
@@ -100,7 +107,7 @@ from cocotb.handle import Immediate
 from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge, Timer, with_timeout
 from cocotb.utils import get_sim_time
 from env.sep_axi_agent import SepAxiOp
-from env.sep_bit_watch import SepBitWatch
+from env.sep_bit_watch import BitMark, SepBitWatch
 from env.sep_fabric_tap import SepFabricTap
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_mem_backdoor import (
@@ -125,10 +132,15 @@ RESP_NAME = {0: "OKAY", 1: "EXOKAY", 2: "SLVERR", 3: "DECERR"}
 WORD_BITS = 72
 DATA_BITS = 64
 RAS_FIELDS = ("sram_ecc_ce", "sram_ecc_ue")
-# Environment choice: clocks after the last access of a leg before the macro word and
-# the RAS record are read; the write-back and the pulse follow the read data within
-# three clocks.
-SETTLE_CLOCKS = 8
+# Clocks after the last access of a leg before the macro word and the RAS record are
+# read. A read-modify-write takes READ_FLOP_STAGES + 2 clocks and the corrected-word
+# write-back follows the read data (hw/ip/memory_interface/README.adoc, ECC). The SEP
+# SRAM read flop stage count CFG.SEP_SRAM_READ_FLOP_STAGES is 0 by default
+# (doc/integrator/src/smu-composition.adoc). The margin is an environment choice that
+# also covers the RAS pulse to sep_ras_probe_o.
+SRAM_READ_FLOP_STAGES = 0
+SETTLE_MARGIN_CLOCKS = 6
+SETTLE_CLOCKS = SRAM_READ_FLOP_STAGES + 2 + SETTLE_MARGIN_CLOCKS
 
 LEGS = ("CE-DATA", "CE-CHECK", "UE-READ", "UE-RMW", "RMW", "RMW-CE")
 INIT_CHECKS = ("TIME", "ZERO", "STALL", "NARROW", "CLEAR", "KEEP")
@@ -307,7 +319,10 @@ class _InitWatch:
                 epoch = {
                     "release": edge,
                     "memif_rst_n": rd(dut.pr_sram_memif_rst_n_o, allow_unknown=True),
-                    "done_at_release": done,
+                    # init_done_o is ~init_active_q, which the memif reset sets
+                    # (hw/ip/memory_interface/rtl/memory_interface.sv), so it is
+                    # known at the release edge and an X here fails.
+                    "done_at_release": rd(dut.pr_sram_init_done_o),
                     "done": None,
                     "cpu_low_clocks": 0,
                     "t_done_ps": None,
@@ -327,7 +342,7 @@ class _InitWatch:
 class sep_sram_ecc_test(sep_base_test):
     """Stored SRAM errors: correction with write-back, SLVERR refusal and RAS pulses."""
 
-    required_evidence = tuple(f"CHK-SRAM-ECC-{leg}" for leg in (*LEGS, "RACE")) + tuple(
+    required_evidence = tuple(f"CHK-SRAM-ECC-{leg}" for leg in (*LEGS, "RACE", "LATE")) + tuple(
         f"CHK-SRAM-INIT-{chk}" for chk in INIT_CHECKS
     )
 
@@ -418,6 +433,10 @@ class sep_sram_ecc_test(sep_base_test):
             want_word, want_rdata = sram_ecc_word(value), value
         else:
             want_word, want_rdata = sram_ecc_word(merged), merged
+        self.want_rises["sram_ecc_ce"] += want_ce
+        self.want_rises["sram_ecc_ue"] += want_ue
+        if leg.startswith("UE-"):
+            self.ue_words[leg] = (widx, stored)
         ok = (
             code == want_resp
             and (want_rdata is None or rdata == want_rdata)
@@ -535,7 +554,7 @@ class sep_sram_ecc_test(sep_base_test):
 
         sweep = cocotb.start_soon(_sweep())
         await FallingEdge(dut.clk_i)
-        done_at_issue = self.rd(dut.pr_sram_init_done_o, allow_unknown=True)
+        done_at_issue = self.rd_known(dut.pr_sram_init_done_o)
         lsu_write = cocotb.start_soon(self._inbound("W", p["lsu_addr"], p["lsu_value"], lsu=True))
         wcode, _, t_wresp = await self._inbound("W", p["addr"], p["value"])
         lsu_wcode, _, t_lsu_wresp = await lsu_write
@@ -608,7 +627,7 @@ class sep_sram_ecc_test(sep_base_test):
                 dut.wdt_rst_ni_i.value = 1
             await RisingEdge(dut.clk_i)
             await FallingEdge(dut.clk_i)
-            cpu_low += self.rd(dut.sep_cpu_reset_n_o, allow_unknown=True) == 0
+            cpu_low += self.rd_known(dut.sep_cpu_reset_n_o) == 0
             done = self.rd(dut.pr_sram_init_done_o, allow_unknown=True)
             memif = self.rd(dut.pr_sram_memif_rst_n_o, allow_unknown=True)
             if done != 1 or memif != 1:
@@ -763,6 +782,7 @@ class sep_sram_ecc_test(sep_base_test):
         highs = {f: self.ras.high_clocks_since(mark, f) for f in RAS_FIELDS}
         want_rdata = value if read_first else new
         want_word = sram_ecc_word(new)
+        self.want_rises["sram_ecc_ce"] += int(read_first)
         ok = (
             rresp == OKAY
             and wresp == OKAY
@@ -791,6 +811,21 @@ class sep_sram_ecc_test(sep_base_test):
             self.logger.error(msg)
             self.fails.append(msg)
         return in_window
+
+    async def _late(self, mark: BitMark) -> None:
+        """CHK-SRAM-ECC-LATE: no write-back or RAS pulse arrives after a leg's window."""
+        words = {leg: (await self._stored(w), stored) for leg, (w, stored) in self.ue_words.items()}
+        rises = {f: self.ras.rises_since(mark, f) for f in RAS_FIELDS}
+        self._grade(
+            "CHK-SRAM-ECC-LATE",
+            all(now == stored for now, stored in words.values()) and rises == self.want_rises,
+            " ".join(
+                f"{leg}_final=0x{now:018x} {leg}_stored=0x{stored:018x}"
+                for leg, (now, stored) in words.items()
+            )
+            + f" ce_rises={rises['sram_ecc_ce']} ue_rises={rises['sram_ecc_ue']}"
+            f" want_ce={self.want_rises['sram_ecc_ce']} want_ue={self.want_rises['sram_ecc_ue']}",
+        )
 
     async def run_scenario(self) -> None:
         self.seed = self.random_seed()
@@ -828,10 +863,14 @@ class sep_sram_ecc_test(sep_base_test):
         self.clk_ps = int(round(self.cfg.sys_clk_period_ns * 1000))
         await RisingEdge(cocotb.top.clk_i)
         open_graded_window(TEST, self.logger)
+        self.want_rises = {f: 0 for f in RAS_FIELDS}
+        self.ue_words: dict[str, tuple[int, int]] = {}
+        legs_mark = self.ras.mark()
         try:
             for leg, p in plan.legs.items():
                 await self._leg(leg, p)
             hits = [p["offset"] for p in plan.race if await self._race(p)]
+            await self._late(legs_mark)
         finally:
             close_graded_window(self.logger)
         await self.macro_tap.stop()

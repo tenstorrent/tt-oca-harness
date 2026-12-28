@@ -97,6 +97,14 @@ OTP_WORD0_MARKER = efuse_preload_word_at(
 )
 _BIT = 0
 _POLL = 10_000
+# Fuse bits of word 0 that the preload leaves clear, above bit 0. The count-0 program that
+# times out takes the first and the timeout-enabled positive control the second, so that bit 0
+# is left for the recovery program: the efuse architecture document (Interface SHIM Layer) lets
+# the reference SHIM finish a bank access whose request the controller withdrew, so the
+# timed-out program may still burn its bit after the abort.
+_CLEAR_BITS = [b for b in range(1, 32) if not (OTP_WORD0_MARKER >> b) & 1]
+TMO_BIT = _CLEAR_BITS[0] if _CLEAR_BITS else None
+EN_LONG_BIT = _CLEAR_BITS[1] if len(_CLEAR_BITS) > 1 else None
 
 # Drawn timeout legs (RAND-REP). Per interface the seed draws a timeout count C and a stall length
 # on either side of it, applied through the bank-model stall knob (tb_efuse_bank_stall_*):
@@ -259,8 +267,8 @@ class smc_efuse_read_program_timeout_test_seq(SmcCsrSeq):
         await self.csr_write("STATUS_CLR", STATUS, REQ_ERR_CLR)
         await self.csr_write("STATUS_CLR0", STATUS, 0)
 
-    async def _program(self, label: str, idle: bool = True) -> int:
-        await self.csr_write(f"{label}_ADDR", PROGRAM_ADDR, _BIT)
+    async def _program(self, label: str, idle: bool = True, bit: int = _BIT) -> int:
+        await self.csr_write(f"{label}_ADDR", PROGRAM_ADDR, bit)
         cmd = PROG_DATA | PROG_GO | PROG_EN
         await self.csr_write(f"{label}_GO", PROGRAM_CTRL, cmd)
         st = await self._wait_mask(PROGRAM_CTRL, PROG_DONE, f"{label}_DONE")
@@ -429,7 +437,10 @@ class smc_efuse_read_program_timeout_test_seq(SmcCsrSeq):
 
         await self.csr_write("PROG_TMO_SHORT", PROG_TMO, TMO_EN_P)
         got = await self.csr_read("PROG_TMO_RB", PROG_TMO, expected=TMO_EN_P)
-        st = await self._program("PROG_TMO", idle=False)
+        assert TMO_BIT is not None and EN_LONG_BIT is not None, (
+            f"preload word 0 0x{OTP_WORD0_MARKER:08x} has fewer than two clear bits above bit 0"
+        )
+        st = await self._program("PROG_TMO", idle=False, bit=TMO_BIT)
         otp = int(dut.tb_efuse_programmed_word0.value)
         assert st & PROG_ERR, f"short program timeout expected status=1 got 0x{st:x}"
         assert otp == OTP_WORD0_MARKER, f"timed-out program sticky-OR OTP: 0x{otp:08x}"
@@ -476,7 +487,51 @@ class smc_efuse_read_program_timeout_test_seq(SmcCsrSeq):
         await self.csr_write("PROG_TMO_IDLE", PROGRAM_CTRL, 0)
         await self._clear_req_err()
 
+        # SAME-CONFIGURATION POSITIVE CONTROL for the program timeout, as the read leg has:
+        # the enable bit stays 1 and only the count changes, from 0 to the RDL default, so
+        # the program must complete with PROGRAM_STATUS clear where the 0-count one set it.
+        prog_tmo_enabled_long = TMO_EN_P | TMO_CYC_RST_P
+        await self.csr_write("PROG_TMO_EN_LONG", PROG_TMO, prog_tmo_enabled_long)
+        await self.csr_read("PROG_TMO_EN_LONG_RB", PROG_TMO, expected=prog_tmo_enabled_long)
+        # It programs its own bit of word 0, not bit 0, so the recovery program below
+        # still has to burn bit 0 itself.
+        # Word 0 is the preload, plus at most the bit of the timed-out program.
+        otp_pre = int(dut.tb_efuse_programmed_word0.value)
+        assert otp_pre & ~(1 << TMO_BIT) == OTP_WORD0_MARKER, (
+            f"word 0 before the positive control program: 0x{otp_pre:08x}, "
+            f"preload 0x{OTP_WORD0_MARKER:08x} plus at most bit {TMO_BIT}"
+        )
+        st_pctl = await self._program("PROG_TMO_EN_LONG", bit=EN_LONG_BIT)
+        otp_pctl = int(dut.tb_efuse_programmed_word0.value)
+        assert (st_pctl & PROG_ERR) == 0, (
+            f"positive control program (PROGRAM_REQ_TIMEOUT_ENABLE=1, cycles=RDL default "
+            f"0x{TMO_CYC_RST_P:x}) reported PROGRAM_STATUS=1 CTRL=0x{st_pctl:x}"
+        )
+        assert otp_pctl == otp_pre | (1 << EN_LONG_BIT), (
+            f"positive control program of bit {EN_LONG_BIT}: word 0 0x{otp_pctl:08x}, "
+            f"expected 0x{otp_pre | (1 << EN_LONG_BIT):08x} (its own burn, nothing else)"
+        )
+        assert pinned_prog[0] & PROG_ERR, "the 0-count program did not set PROGRAM_STATUS"
+        cocotb.log.info(
+            "CHK-EFUSE-TMO-PROG-EN-LONG: with PROGRAM_REQ_TIMEOUT_ENABLE=1 the 0-count program "
+            "aborted (PROGRAM_CTRL=0x%x, PROGRAM_STATUS set) and the RDL-default count 0x%x "
+            "program completed (PROGRAM_CTRL=0x%x, PROGRAM_STATUS clear, tmo=0x%x) and "
+            "burned its bit %d: bank word0 0x%x -> 0x%x (model-backed)",
+            pinned_prog[0],
+            TMO_CYC_RST_P,
+            st_pctl,
+            prog_tmo_enabled_long,
+            EN_LONG_BIT,
+            otp_pre,
+            otp_pctl,
+        )
+        self.chk_seen.add("CHK-EFUSE-TMO-PROG-EN-LONG")
+
         await self.csr_write("PROG_TMO_DEF", PROG_TMO, TMO_CYC_RST_P)
+        otp_rec_pre = int(dut.tb_efuse_programmed_word0.value)
+        assert (otp_rec_pre & 1) == 0, (
+            f"bit 0 of word 0 already set before the recovery program: 0x{otp_rec_pre:08x}"
+        )
         watch = cocotb.start_soon(self._watch_busy(dut.tb_efuse_program_busy, "PROG_REC"))
         st = await self._program("PROG_REC")
         w0_pg = await watch

@@ -64,13 +64,24 @@ one 64-bit word. This is a direct memory interface, not AXI-Lite. The 128 KiB
 ROM FW image must be present before the first boot; its build is under
 `hw/sys/smc/bootrom/prod/`.
 
-Connect the ROM macro configuration input reached as `rom_cfg_i` and
-`mem_cfg_i` according to the selected macro's contract. OCAH forwards these 11
-bits without assigning technology-specific semantics; the reference
-`smc_ip_integration.sv` ties them to zero. Set the eFuse shadow value that
-drives the CPU's `rom_flip_endianness_i` path to match the byte order of the
-image and ROM macro. Deasserted passes each 64-bit read word unchanged;
-asserted reverses its eight bytes.
+Leave the request's `wdata`, `wmode` and `wmask` members unconnected at the
+ROM. The
+ifdef::backend-html5[]
+xref:ocah-docs:smc:rom.adoc#smc-rom-request-members[SMC ROM request and response members]
+endif::backend-html5[]
+ifdef::backend-pdf[]
+https://docs.tenstorrent.com/tt-oca-harness/ocah-docs/latest/smc/rom.html#smc-rom-request-members[SMC ROM request and response members]
+endif::backend-pdf[]
+table in the TRM gives the bit position and value of each member.
+
+The ROM macro's configuration, test, repair and power pins are not ports of
+`smc` or `smu`. The adopter's ROM implementation, below the
+`smc_rom_intf_req_o` boundary, drives them as the selected macro requires. The
+reference `smc_ip_integration.sv` ties them to zero.
+
+Set the eFuse shadow value that drives the CPU's `rom_flip_endianness_i` path
+to match the byte order of the image and ROM macro. Deasserted passes each
+64-bit read word unchanged; asserted reverses its eight bytes.
 
 .SMC ROM FW override inventory
 [width="100%",cols="18%,20%,27%,35%",options="header"]

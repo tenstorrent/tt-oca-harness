@@ -2327,9 +2327,10 @@ module trace_sink
   end
 
   // DST
-  assign trdstRamStartLow_ANY = Trdstramstartlow.Trdstramstartlow;
+  // In RAM mode, bound the window to the RAM: a start or limit stored in memory mode can lie past it.
+  assign trdstRamStartLow_ANY = (~trdstRamMode_ANY & (Trdstramstartlow.Trdstramstartlow > trdstRamSMEMLimitLow_ANY))?trdstRamSMEMLimitLow_ANY:Trdstramstartlow.Trdstramstartlow;
   assign trdstRamStartHigh_ANY = Trdstramstarthigh.Trdstramstarthigh;
-  assign trdstRamLimitLow_ANY = Trdstramlimitlow.Trdstramlimitlow;
+  assign trdstRamLimitLow_ANY = (~trdstRamMode_ANY & (Trdstramlimitlow.Trdstramlimitlow > trdstRamSMEMLimitLow_ANY))?trdstRamSMEMLimitLow_ANY:Trdstramlimitlow.Trdstramlimitlow;
   assign trdstRamLimitHigh_ANY = Trdstramlimithigh.Trdstramlimithigh;
   assign trdstRamWpLow_ANY = Trdstramwplow.Trdstramwplow;
   assign trdstRamWpHigh_ANY = Trdstramwphigh.Trdstramwphigh;

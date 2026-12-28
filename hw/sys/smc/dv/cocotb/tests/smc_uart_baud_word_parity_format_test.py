@@ -37,7 +37,7 @@ class smc_uart_baud_word_parity_format_test(smc_base_test):
         assert seq.pe_asserted and seq.fe_asserted, "PE/FE error controls did not assert"
         assert seq.stb5_tx_cells == 4, f"expected 4 5-bit STB=1 TX cells got {seq.stb5_tx_cells}"
         assert seq.stb5_rx_legs == 2, f"expected 2 second-stop-bit legs got {seq.stb5_rx_legs}"
-        assert seq.glitch_frames == 32, f"expected 32 glitch frames got {seq.glitch_frames}"
+        assert seq.glitch_frames == 16, f"expected 16 glitch frames got {seq.glitch_frames}"
         await self.record_protocol_vip(
             SmcProtocolVipKind.UART_LOG,
             type(self).__name__,

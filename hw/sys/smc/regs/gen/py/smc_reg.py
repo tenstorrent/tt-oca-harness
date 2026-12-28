@@ -5411,6 +5411,9 @@ SMC_CPU_CTRL_CORE_RESET_PULSE_COUNT_REG_TYPE = 'CPU_CTRL_CORE_RESET_PULSE_COUNT'
 SMC_CPU_CTRL_RESET_TIMEOUT_REG_OFFSET = 0x00000030
 SMC_CPU_CTRL_RESET_TIMEOUT_REG_ADDR = 0xC0039030
 SMC_CPU_CTRL_RESET_TIMEOUT_REG_TYPE = 'CPU_CTRL_RESET_TIMEOUT'
+SMC_CPU_CTRL_RESET_VECTOR_LOCK_REG_OFFSET = 0x00000038
+SMC_CPU_CTRL_RESET_VECTOR_LOCK_REG_ADDR = 0xC0039038
+SMC_CPU_CTRL_RESET_VECTOR_LOCK_REG_TYPE = 'CPU_CTRL_RESET_VECTOR_LOCK'
 SMC_CPU_CTRL_REFERENCE_COUNTER_REG_OFFSET = 0x00000040
 SMC_CPU_CTRL_REFERENCE_COUNTER_REG_ADDR = 0xC0039040
 SMC_CPU_CTRL_REFERENCE_COUNTER_REG_TYPE = 'CPU_CTRL_REFERENCE_COUNTER'
@@ -19870,6 +19873,43 @@ class CPU_CTRL_RESET_TIMEOUT_reg_u(Union):
     def __init__(self, *args, **kwargs):
         super(CPU_CTRL_RESET_TIMEOUT_reg_u, self).__init__(*args, **kwargs)
         self.val = CPU_CTRL_RESET_TIMEOUT_REG_DEFAULT
+
+    def as_bytes(self):
+        size = 4 if isinstance(self.val, c_uint32) else 8
+        return self.val.to_bytes(size, 'little')
+
+    @classmethod
+    def from_bytes(cls, byte_seq):
+        instance = cls()
+        instance.val = int.from_bytes(byte_seq, 'little')
+        return instance
+
+CPU_CTRL_RESET_VECTOR_LOCK_REG_DEFAULT = 0x0000000000000000
+CPU_CTRL_RESET_VECTOR_LOCK_REG_FIELD_ACCESS = (
+    ('reset_vector_lock', 'rw', 'woset', '', False),
+)
+
+CPU_CTRL_RESET_VECTOR_LOCK_REG_WIDTH = 64
+CPU_CTRL_RESET_VECTOR_LOCK_REG_FIELDS = (
+    ('reset_vector_lock', 0, 0, 'rw', 'r', 'woset', '', False, False, 0),
+)
+
+class CPU_CTRL_RESET_VECTOR_LOCK_reg_t(Structure):
+    _fields_ = [
+        ('reset_vector_lock', c_uint8, 1),
+    ]
+
+CPU_CTRL_RESET_VECTOR_LOCK_REG_DEFAULT = 0x0000000000000000
+
+class CPU_CTRL_RESET_VECTOR_LOCK_reg_u(Union):
+    _fields_ = [
+        ('val', c_uint64),
+        ('f', CPU_CTRL_RESET_VECTOR_LOCK_reg_t),
+    ]
+
+    def __init__(self, *args, **kwargs):
+        super(CPU_CTRL_RESET_VECTOR_LOCK_reg_u, self).__init__(*args, **kwargs)
+        self.val = CPU_CTRL_RESET_VECTOR_LOCK_REG_DEFAULT
 
     def as_bytes(self):
         size = 4 if isinstance(self.val, c_uint32) else 8

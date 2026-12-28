@@ -4,10 +4,12 @@
 #include "occp_test_common.h"
 #include "virt_console.h"
 
-/* Local I2C wrapper register subset; smc_i2c_regs.h says why. */
-#include "smc_i2c_regs.h"
+#include "i2c_wrap.h"
+#include "smc_addr.h"
 
-#define I2C_INSTANCE_STRIDE 0x200u
+/* Offset of an I2C register from its instance base, from the generated SMC map. */
+#define I2C_REG_OFF(reg) \
+    (SMC_TOP_SMC_I2C_WRAP_I2C_##reg##_BASE_ADDR(0) - SMC_TOP_SMC_I2C_WRAP_I2C_BASE_ADDR(0))
 #define I2C_MAX_CONTROLLERS 2u
 #define I2C_DEFAULT_TIMEOUT 10000u
 
@@ -87,8 +89,8 @@ typedef struct {
 
 static uint8_t g_target_addr[I2C_MAX_CONTROLLERS];
 static const uintptr_t kCtrlGateAddrs[I2C_MAX_CONTROLLERS] = {
-    SMC_I2C_WRAP_I2C_CTRL_REGS_I2C_CTRL_0__REG_ADDR,
-    SMC_I2C_WRAP_I2C_CTRL_REGS_I2C_CTRL_1__REG_ADDR,
+    SMC_TOP_SMC_I2C_WRAP_I2C_CTRL_REGS_I2C_CTRL_BASE_ADDR(0),
+    SMC_TOP_SMC_I2C_WRAP_I2C_CTRL_REGS_I2C_CTRL_BASE_ADDR(1),
 };
 
 static inline bool is_valid_controller(uint8_t i2c_id) {
@@ -96,7 +98,8 @@ static inline bool is_valid_controller(uint8_t i2c_id) {
 }
 
 static inline uintptr_t i2c_reg_base(int i2c_id) {
-    return SMC_I2C_WRAP_I2C_0__REG_MAP_BASE_ADDR + (uintptr_t)i2c_id * I2C_INSTANCE_STRIDE;
+    return SMC_TOP_SMC_I2C_WRAP_I2C_BASE_ADDR(0) +
+           (uintptr_t)i2c_id * SMC_TOP_SMC_I2C_WRAP_I2C_STRIDE;
 }
 
 static inline uintptr_t i2c_reg_addr(int i2c_id, uint32_t offset) {
@@ -232,99 +235,98 @@ static bool compute_timing(const i2c_timing_input_t *input, i2c_timing_config_t 
 static void program_controller_timing(uint8_t i2c_id, const i2c_timing_config_t *config) {
     simputs("[I2C_CTRL][program_timing] enter\n");
 
-    I2C_TIMING0_reg_u timing0 = {.val = 0};
-    timing0.f.thigh = config->scl_time_high_cycles;
-    timing0.f.tlow = config->scl_time_low_cycles;
-    simputshex32("[I2C_CTRL][program_timing] TIMING0 write begin: ", timing0.val);
-    write_i2c_reg(i2c_id, SMC_I2C_WRAP_I2C_0__TIMING0_REG_OFFSET, timing0.val);
+    i2c__TIMING0_t timing0 = {.w = 0};
+    timing0.f.THIGH = config->scl_time_high_cycles;
+    timing0.f.TLOW = config->scl_time_low_cycles;
+    simputshex32("[I2C_CTRL][program_timing] TIMING0 write begin: ", timing0.w);
+    write_i2c_reg(i2c_id, I2C_REG_OFF(TIMING0), timing0.w);
     simputs("[I2C_CTRL][program_timing] TIMING0 write done\n");
 
-    I2C_TIMING1_reg_u timing1 = {.val = 0};
-    timing1.f.t_r = config->rise_cycles;
-    timing1.f.t_f = config->fall_cycles;
-    simputshex32("[I2C_CTRL][program_timing] TIMING1 write begin: ", timing1.val);
-    write_i2c_reg(i2c_id, SMC_I2C_WRAP_I2C_0__TIMING1_REG_OFFSET, timing1.val);
+    i2c__TIMING1_t timing1 = {.w = 0};
+    timing1.f.T_R = config->rise_cycles;
+    timing1.f.T_F = config->fall_cycles;
+    simputshex32("[I2C_CTRL][program_timing] TIMING1 write begin: ", timing1.w);
+    write_i2c_reg(i2c_id, I2C_REG_OFF(TIMING1), timing1.w);
     simputs("[I2C_CTRL][program_timing] TIMING1 write done\n");
 
-    I2C_TIMING2_reg_u timing2 = {.val = 0};
-    timing2.f.tsu_sta = config->start_signal_setup_cycles;
-    timing2.f.thd_sta = config->start_signal_hold_cycles;
-    simputshex32("[I2C_CTRL][program_timing] TIMING2 write begin: ", timing2.val);
-    write_i2c_reg(i2c_id, SMC_I2C_WRAP_I2C_0__TIMING2_REG_OFFSET, timing2.val);
+    i2c__TIMING2_t timing2 = {.w = 0};
+    timing2.f.TSU_STA = config->start_signal_setup_cycles;
+    timing2.f.THD_STA = config->start_signal_hold_cycles;
+    simputshex32("[I2C_CTRL][program_timing] TIMING2 write begin: ", timing2.w);
+    write_i2c_reg(i2c_id, I2C_REG_OFF(TIMING2), timing2.w);
     simputs("[I2C_CTRL][program_timing] TIMING2 write done\n");
 
-    I2C_TIMING3_reg_u timing3 = {.val = 0};
-    timing3.f.tsu_dat = config->data_signal_setup_cycles;
-    timing3.f.thd_dat = config->data_signal_hold_cycles;
-    simputshex32("[I2C_CTRL][program_timing] TIMING3 write begin: ", timing3.val);
-    write_i2c_reg(i2c_id, SMC_I2C_WRAP_I2C_0__TIMING3_REG_OFFSET, timing3.val);
+    i2c__TIMING3_t timing3 = {.w = 0};
+    timing3.f.TSU_DAT = config->data_signal_setup_cycles;
+    timing3.f.THD_DAT = config->data_signal_hold_cycles;
+    simputshex32("[I2C_CTRL][program_timing] TIMING3 write begin: ", timing3.w);
+    write_i2c_reg(i2c_id, I2C_REG_OFF(TIMING3), timing3.w);
     simputs("[I2C_CTRL][program_timing] TIMING3 write done\n");
 
-    I2C_TIMING4_reg_u timing4 = {.val = 0};
-    timing4.f.tsu_sto = config->stop_signal_setup_cycles;
-    timing4.f.t_buf = config->stop_signal_hold_cycles;
-    simputshex32("[I2C_CTRL][program_timing] TIMING4 write begin: ", timing4.val);
-    write_i2c_reg(i2c_id, SMC_I2C_WRAP_I2C_0__TIMING4_REG_OFFSET, timing4.val);
+    i2c__TIMING4_t timing4 = {.w = 0};
+    timing4.f.TSU_STO = config->stop_signal_setup_cycles;
+    timing4.f.T_BUF = config->stop_signal_hold_cycles;
+    simputshex32("[I2C_CTRL][program_timing] TIMING4 write begin: ", timing4.w);
+    write_i2c_reg(i2c_id, I2C_REG_OFF(TIMING4), timing4.w);
     simputs("[I2C_CTRL][program_timing] TIMING4 write done\n");
     simputs("[I2C_CTRL][program_timing] exit\n");
 }
 
 static void reset_controller_fifos(uint8_t i2c_id) {
-    I2C_FIFO_CTRL_reg_u fifo_ctrl = {.val = 0};
-    fifo_ctrl.f.rxrst = 1;
-    fifo_ctrl.f.fmtrst = 1;
-    fifo_ctrl.f.txrst = 1;
-    simputshex32("[I2C_CTRL][reset_fifos] FIFO_CTRL write begin: ", fifo_ctrl.val);
-    write_i2c_reg(i2c_id, SMC_I2C_WRAP_I2C_0__FIFO_CTRL_REG_OFFSET, fifo_ctrl.val);
+    i2c__FIFO_CTRL_t fifo_ctrl = {.w = 0};
+    fifo_ctrl.f.RXRST = 1;
+    fifo_ctrl.f.FMTRST = 1;
+    fifo_ctrl.f.TXRST = 1;
+    simputshex32("[I2C_CTRL][reset_fifos] FIFO_CTRL write begin: ", fifo_ctrl.w);
+    write_i2c_reg(i2c_id, I2C_REG_OFF(FIFO_CTRL), fifo_ctrl.w);
     simputs("[I2C_CTRL][reset_fifos] FIFO_CTRL write done\n");
 }
 
 static void configure_threshold(uint8_t i2c_id, uint16_t fmt_thresh, uint16_t rx_thresh) {
-    I2C_HOST_FIFO_CONFIG_reg_u host_cfg = {.val = 0};
-    host_cfg.f.fmt_thresh = fmt_thresh;
-    host_cfg.f.rx_thresh = rx_thresh;
-    simputshex32("[I2C_CTRL][threshold] HOST_FIFO_CONFIG write begin: ", host_cfg.val);
-    write_i2c_reg(i2c_id, SMC_I2C_WRAP_I2C_0__HOST_FIFO_CONFIG_REG_OFFSET, host_cfg.val);
+    i2c__HOST_FIFO_CONFIG_t host_cfg = {.w = 0};
+    host_cfg.f.FMT_THRESH = fmt_thresh;
+    host_cfg.f.RX_THRESH = rx_thresh;
+    simputshex32("[I2C_CTRL][threshold] HOST_FIFO_CONFIG write begin: ", host_cfg.w);
+    write_i2c_reg(i2c_id, I2C_REG_OFF(HOST_FIFO_CONFIG), host_cfg.w);
     simputs("[I2C_CTRL][threshold] HOST_FIFO_CONFIG write done\n");
 }
 
 static void clear_controller_interrupts(uint8_t i2c_id) {
-    write_i2c_reg(i2c_id, SMC_I2C_WRAP_I2C_0__INTR_ENABLE_REG_OFFSET, 0);
-    write_i2c_reg(i2c_id, SMC_I2C_WRAP_I2C_0__INTR_STATE_REG_OFFSET, 0xFFFFFFFF);
+    write_i2c_reg(i2c_id, I2C_REG_OFF(INTR_ENABLE), 0);
+    write_i2c_reg(i2c_id, I2C_REG_OFF(INTR_STATE), 0xFFFFFFFF);
 }
 
 static void disable_controller(uint8_t i2c_id) {
-    I2C_CTRL_reg_u ctrl = {.val = read_i2c_reg(i2c_id, SMC_I2C_WRAP_I2C_0__CTRL_REG_OFFSET)};
-    ctrl.f.enablehost = 0;
-    ctrl.f.enabletarget = 0;
-    write_i2c_reg(i2c_id, SMC_I2C_WRAP_I2C_0__CTRL_REG_OFFSET, ctrl.val);
+    i2c__CTRL_t ctrl = {.w = read_i2c_reg(i2c_id, I2C_REG_OFF(CTRL))};
+    ctrl.f.ENABLEHOST = 0;
+    ctrl.f.ENABLETARGET = 0;
+    write_i2c_reg(i2c_id, I2C_REG_OFF(CTRL), ctrl.w);
 }
 
 static void enable_controller(uint8_t i2c_id) {
     simputs("[I2C_CTRL][enable_controller] CTRL read begin\n");
-    I2C_CTRL_reg_u ctrl = {.val = read_i2c_reg(i2c_id, SMC_I2C_WRAP_I2C_0__CTRL_REG_OFFSET)};
-    simputshex32("[I2C_CTRL][enable_controller] CTRL read value: ", ctrl.val);
-    ctrl.f.enabletarget = 0;
-    ctrl.f.enablehost = 1;
-    ctrl.f.tx_stretch_ctrl_en = 1;
-    simputshex32("[I2C_CTRL][enable_controller] CTRL write begin: ", ctrl.val);
-    write_i2c_reg(i2c_id, SMC_I2C_WRAP_I2C_0__CTRL_REG_OFFSET, ctrl.val);
+    i2c__CTRL_t ctrl = {.w = read_i2c_reg(i2c_id, I2C_REG_OFF(CTRL))};
+    simputshex32("[I2C_CTRL][enable_controller] CTRL read value: ", ctrl.w);
+    ctrl.f.ENABLETARGET = 0;
+    ctrl.f.ENABLEHOST = 1;
+    ctrl.f.TX_STRETCH_CTRL_EN = 1;
+    simputshex32("[I2C_CTRL][enable_controller] CTRL write begin: ", ctrl.w);
+    write_i2c_reg(i2c_id, I2C_REG_OFF(CTRL), ctrl.w);
     simputs("[I2C_CTRL][enable_controller] CTRL write done\n");
 }
 
 static void configure_controller_timeout(uint8_t i2c_id) {
     simputshex32("[I2C_CTRL][timeout] HOST_TIMEOUT_CTRL write begin: ",
                  I2C_CONTROLLER_TIMEOUT_CYCLES);
-    write_i2c_reg(i2c_id, SMC_I2C_WRAP_I2C_0__HOST_TIMEOUT_CTRL_REG_OFFSET,
-                  I2C_CONTROLLER_TIMEOUT_CYCLES);
+    write_i2c_reg(i2c_id, I2C_REG_OFF(HOST_TIMEOUT_CTRL), I2C_CONTROLLER_TIMEOUT_CYCLES);
     simputs("[I2C_CTRL][timeout] HOST_TIMEOUT_CTRL write done\n");
 
-    I2C_TIMEOUT_CTRL_reg_u timeout_ctrl = {.val = 0};
-    timeout_ctrl.f.val = I2C_CONTROLLER_TIMEOUT_CYCLES;
-    timeout_ctrl.f.mode = 1;
-    timeout_ctrl.f.en = 1;
-    simputshex32("[I2C_CTRL][timeout] TIMEOUT_CTRL write begin: ", timeout_ctrl.val);
-    write_i2c_reg(i2c_id, SMC_I2C_WRAP_I2C_0__TIMEOUT_CTRL_REG_OFFSET, timeout_ctrl.val);
+    i2c__TIMEOUT_CTRL_t timeout_ctrl = {.w = 0};
+    timeout_ctrl.f.VAL = I2C_CONTROLLER_TIMEOUT_CYCLES;
+    timeout_ctrl.f.MODE = 1;
+    timeout_ctrl.f.EN = 1;
+    simputshex32("[I2C_CTRL][timeout] TIMEOUT_CTRL write begin: ", timeout_ctrl.w);
+    write_i2c_reg(i2c_id, I2C_REG_OFF(TIMEOUT_CTRL), timeout_ctrl.w);
     simputs("[I2C_CTRL][timeout] TIMEOUT_CTRL write done\n");
 }
 
@@ -333,9 +335,8 @@ static I2C_Status wait_for_host_idle(uint8_t i2c_id, uint32_t timeout) {
     if (timeout == 0) {
         uint32_t spin = 0;
         while (1) {
-            I2C_STATUS_reg_u status = {
-                .val = read_i2c_reg(i2c_id, SMC_I2C_WRAP_I2C_0__STATUS_REG_OFFSET)};
-            if (status.f.hostidle) {
+            i2c__STATUS_t status = {.w = read_i2c_reg(i2c_id, I2C_REG_OFF(STATUS))};
+            if (status.f.HOSTIDLE) {
                 return I2C_OK;
             }
             if (((++spin) & 0xFFFu) == 0u) {
@@ -346,9 +347,8 @@ static I2C_Status wait_for_host_idle(uint8_t i2c_id, uint32_t timeout) {
 
     uint32_t remaining = timeout;
     while (remaining--) {
-        I2C_STATUS_reg_u status = {.val =
-                                       read_i2c_reg(i2c_id, SMC_I2C_WRAP_I2C_0__STATUS_REG_OFFSET)};
-        if (status.f.hostidle) {
+        i2c__STATUS_t status = {.w = read_i2c_reg(i2c_id, I2C_REG_OFF(STATUS))};
+        if (status.f.HOSTIDLE) {
             return I2C_OK;
         }
     }
@@ -362,19 +362,18 @@ static I2C_Status wait_for_fmt_space(uint8_t i2c_id, uint32_t timeout) {
     if (timeout == 0) {
         uint32_t spin = 0;
         while (1) {
-            I2C_STATUS_reg_u status = {
-                .val = read_i2c_reg(i2c_id, SMC_I2C_WRAP_I2C_0__STATUS_REG_OFFSET)};
-            if (!status.f.fmtfull) {
-                I2C_HOST_FIFO_STATUS_reg_u fifo = {
-                    .val = read_i2c_reg(i2c_id, SMC_I2C_WRAP_I2C_0__HOST_FIFO_STATUS_REG_OFFSET)};
-                if (fifo.f.fmtlvl < I2C_PARAM_FIFO_DEPTH) {
+            i2c__STATUS_t status = {.w = read_i2c_reg(i2c_id, I2C_REG_OFF(STATUS))};
+            if (!status.f.FMTFULL) {
+                i2c__HOST_FIFO_STATUS_t fifo = {
+                    .w = read_i2c_reg(i2c_id, I2C_REG_OFF(HOST_FIFO_STATUS))};
+                if (fifo.f.FMTLVL < I2C_PARAM_FIFO_DEPTH) {
                     return I2C_OK;
                 }
             }
             if (((++spin) & 0xFFFu) == 0u) {
                 simputs("[I2C_CTRL][wait_for_fmt_space] polling (no-timeout)...\n");
                 simputs("STATUS.fmtfull=");
-                simputshex16("", status.f.fmtfull);
+                simputshex16("", status.f.FMTFULL);
             }
         }
     }
@@ -382,12 +381,11 @@ static I2C_Status wait_for_fmt_space(uint8_t i2c_id, uint32_t timeout) {
     uint32_t remaining = timeout;
     uint32_t initial = remaining;
     while (remaining--) {
-        I2C_STATUS_reg_u status = {.val =
-                                       read_i2c_reg(i2c_id, SMC_I2C_WRAP_I2C_0__STATUS_REG_OFFSET)};
-        if (!status.f.fmtfull) {
-            I2C_HOST_FIFO_STATUS_reg_u fifo = {
-                .val = read_i2c_reg(i2c_id, SMC_I2C_WRAP_I2C_0__HOST_FIFO_STATUS_REG_OFFSET)};
-            if (fifo.f.fmtlvl < I2C_PARAM_FIFO_DEPTH) {
+        i2c__STATUS_t status = {.w = read_i2c_reg(i2c_id, I2C_REG_OFF(STATUS))};
+        if (!status.f.FMTFULL) {
+            i2c__HOST_FIFO_STATUS_t fifo = {
+                .w = read_i2c_reg(i2c_id, I2C_REG_OFF(HOST_FIFO_STATUS))};
+            if (fifo.f.FMTLVL < I2C_PARAM_FIFO_DEPTH) {
                 return I2C_OK;
             }
         }
@@ -396,7 +394,7 @@ static I2C_Status wait_for_fmt_space(uint8_t i2c_id, uint32_t timeout) {
         if ((elapsed & 0xFFFu) == 0u) {
             simputs("[I2C_CTRL][wait_for_fmt_space] polling...\n");
             simputs("STATUS.fmtfull=");
-            simputshex16("", status.f.fmtfull);
+            simputshex16("", status.f.FMTFULL);
         }
     }
 
@@ -409,15 +407,15 @@ static I2C_Status wait_for_rx_level(uint8_t i2c_id, size_t level, uint32_t timeo
     if (timeout == 0) {
         uint32_t spin = 0;
         while (1) {
-            I2C_HOST_FIFO_STATUS_reg_u fifo = {
-                .val = read_i2c_reg(i2c_id, SMC_I2C_WRAP_I2C_0__HOST_FIFO_STATUS_REG_OFFSET)};
-            if (fifo.f.rxlvl >= level) {
+            i2c__HOST_FIFO_STATUS_t fifo = {
+                .w = read_i2c_reg(i2c_id, I2C_REG_OFF(HOST_FIFO_STATUS))};
+            if (fifo.f.RXLVL >= level) {
                 return I2C_OK;
             }
             if (((++spin) & 0xFFFu) == 0u) {
                 simputs("[I2C_CTRL][wait_for_rx_level] polling (no-timeout)...\n");
                 simputs("  HOST_FIFO.rxlvl=");
-                simputshex16("", fifo.f.rxlvl);
+                simputshex16("", fifo.f.RXLVL);
             }
         }
     }
@@ -425,9 +423,8 @@ static I2C_Status wait_for_rx_level(uint8_t i2c_id, size_t level, uint32_t timeo
     uint32_t remaining = timeout;
     uint32_t initial = remaining;
     while (remaining--) {
-        I2C_HOST_FIFO_STATUS_reg_u fifo = {
-            .val = read_i2c_reg(i2c_id, SMC_I2C_WRAP_I2C_0__HOST_FIFO_STATUS_REG_OFFSET)};
-        if (fifo.f.rxlvl >= level) {
+        i2c__HOST_FIFO_STATUS_t fifo = {.w = read_i2c_reg(i2c_id, I2C_REG_OFF(HOST_FIFO_STATUS))};
+        if (fifo.f.RXLVL >= level) {
             return I2C_OK;
         }
 
@@ -435,7 +432,7 @@ static I2C_Status wait_for_rx_level(uint8_t i2c_id, size_t level, uint32_t timeo
         if ((elapsed & 0xFFFu) == 0u) {
             simputs("[I2C_CTRL][wait_for_rx_level] polling...\n");
             simputs("  HOST_FIFO.rxlvl=");
-            simputshex16("", fifo.f.rxlvl);
+            simputshex16("", fifo.f.RXLVL);
         }
     }
 
@@ -454,10 +451,10 @@ void I2C_release_reset(uint8_t i2c_id) {
         return;
     }
 
-    I2C_CTRL_I2C_CTRL_reg_u ctrl_gate = {.val = read_reg(kCtrlGateAddrs[i2c_id])};
-    ctrl_gate.f.i2c_en = 0;
-    ctrl_gate.f.i2c_controller_mode_en = 1;
-    write_reg(kCtrlGateAddrs[i2c_id], ctrl_gate.val);
+    i2c_ctrl__I2C_CTRL_t ctrl_gate = {.w = read_reg(kCtrlGateAddrs[i2c_id])};
+    ctrl_gate.f.I2C_EN = 0;
+    ctrl_gate.f.I2C_CONTROLLER_MODE_EN = 1;
+    write_reg(kCtrlGateAddrs[i2c_id], ctrl_gate.w);
 
     disable_controller(i2c_id);
     reset_controller_fifos(i2c_id);
@@ -479,10 +476,10 @@ I2C_Status init_i2c_ctrlr(I2C_Driver *drv, uint8_t i2c_addr) {
     log_simputs("[I2C_CTRL][init_i2c_ctrlr] target_addr=");
     log_simputshex16("", i2c_addr);
     I2C_release_reset(i2c_id);
-    I2C_CTRL_I2C_CTRL_reg_u ctrl_gate = {.val = read_reg(kCtrlGateAddrs[i2c_id])};
-    ctrl_gate.f.i2c_en = 1;
-    ctrl_gate.f.i2c_controller_mode_en = 1;
-    write_reg(kCtrlGateAddrs[i2c_id], ctrl_gate.val);
+    i2c_ctrl__I2C_CTRL_t ctrl_gate = {.w = read_reg(kCtrlGateAddrs[i2c_id])};
+    ctrl_gate.f.I2C_EN = 1;
+    ctrl_gate.f.I2C_CONTROLLER_MODE_EN = 1;
+    write_reg(kCtrlGateAddrs[i2c_id], ctrl_gate.w);
 
     static const i2c_timing_input_t kDefaultTiming = {
         .clock_period_nanos = I2C_CLOCK_PERIOD_NS,
@@ -552,25 +549,25 @@ I2C_Status ctrlr_send_data_w_timeout(I2C_Driver *drv, const uint8_t *tx_buf, siz
         return status;
     }
 
-    I2C_FDATA_reg_u addr_cmd = {.val = 0};
-    addr_cmd.f.fbyte = compose_address_byte(g_target_addr[i2c_id], false);
-    addr_cmd.f.start = 1;
-    write_i2c_reg(i2c_id, SMC_I2C_WRAP_I2C_0__FDATA_REG_OFFSET, addr_cmd.val);
+    i2c__FDATA_t addr_cmd = {.w = 0};
+    addr_cmd.f.FBYTE = compose_address_byte(g_target_addr[i2c_id], false);
+    addr_cmd.f.START = 1;
+    write_i2c_reg(i2c_id, I2C_REG_OFF(FDATA), addr_cmd.w);
     log_simputs("[I2C_CTRL][TX] addr_cmd=");
-    log_simputshex16("", addr_cmd.val);
+    log_simputshex16("", addr_cmd.w);
 
     for (size_t i = 0; i < tx_buf_len; ++i) {
         status = wait_for_fmt_space(i2c_id, effective_timeout);
         if (status != I2C_OK) {
             return status;
         }
-        I2C_FDATA_reg_u data_cmd = {.val = 0};
-        data_cmd.f.fbyte = tx_buf[i];
-        data_cmd.f.stop = (i == tx_buf_len - 1);
-        if (data_cmd.f.stop) simputs("[I2C_CTRL][TX] stop bit\n");
-        write_i2c_reg(i2c_id, SMC_I2C_WRAP_I2C_0__FDATA_REG_OFFSET, data_cmd.val);
+        i2c__FDATA_t data_cmd = {.w = 0};
+        data_cmd.f.FBYTE = tx_buf[i];
+        data_cmd.f.STOP = (i == tx_buf_len - 1);
+        if (data_cmd.w & I2C__FDATA__STOP_bm) simputs("[I2C_CTRL][TX] stop bit\n");
+        write_i2c_reg(i2c_id, I2C_REG_OFF(FDATA), data_cmd.w);
         log_simputs("[I2C_CTRL][TX] data_cmd=");
-        log_simputshex16("", data_cmd.val);
+        log_simputshex16("", data_cmd.w);
     }
 
     I2C_Status final_status = wait_for_host_idle(i2c_id, effective_timeout);
@@ -580,12 +577,11 @@ I2C_Status ctrlr_send_data_w_timeout(I2C_Driver *drv, const uint8_t *tx_buf, siz
         simputs("[I2C_CTRL][TX] exit OK\n");
     }
     simputs("[I2C_CTRL][TX] DONE----------\n");
-    I2C_HOST_FIFO_STATUS_reg_u fifo_dbg = {
-        .val = read_i2c_reg(i2c_id, SMC_I2C_WRAP_I2C_0__HOST_FIFO_STATUS_REG_OFFSET)};
+    i2c__HOST_FIFO_STATUS_t fifo_dbg = {.w = read_i2c_reg(i2c_id, I2C_REG_OFF(HOST_FIFO_STATUS))};
     simputs("fmtlvl=");
-    simputshex16("", fifo_dbg.f.fmtlvl);
+    simputshex16("", fifo_dbg.f.FMTLVL);
     simputs("rxlvl=");
-    simputshex16("", fifo_dbg.f.rxlvl);
+    simputshex16("", fifo_dbg.f.RXLVL);
 
     return final_status;
 }
@@ -632,13 +628,13 @@ I2C_Status ctrlr_receive_data_w_timeout(I2C_Driver *drv, uint8_t *rx_buf, size_t
         return status;
     }
 
-    I2C_FDATA_reg_u addr_cmd = {.val = 0};
-    addr_cmd.f.fbyte = compose_address_byte(g_target_addr[i2c_id], true);
-    addr_cmd.f.start = 1;
-    addr_cmd.f.stop = 0;
-    write_i2c_reg(i2c_id, SMC_I2C_WRAP_I2C_0__FDATA_REG_OFFSET, addr_cmd.val);
+    i2c__FDATA_t addr_cmd = {.w = 0};
+    addr_cmd.f.FBYTE = compose_address_byte(g_target_addr[i2c_id], true);
+    addr_cmd.f.START = 1;
+    addr_cmd.f.STOP = 0;
+    write_i2c_reg(i2c_id, I2C_REG_OFF(FDATA), addr_cmd.w);
     log_simputs("[I2C_CTRL][RX] addr_cmd=");
-    simputshex16("", addr_cmd.val);
+    simputshex16("", addr_cmd.w);
 
     // FDATA.FBYTE counts 1-256 bytes (0 means 256), so longer reads are chained with RCONT.
     // The controller NACKs the final byte but sends no STOP; the caller ends the transaction.
@@ -657,12 +653,12 @@ I2C_Status ctrlr_receive_data_w_timeout(I2C_Driver *drv, uint8_t *rx_buf, size_t
             return status;
         }
 
-        I2C_FDATA_reg_u read_cmd = {.val = 0};
-        read_cmd.f.fbyte = (uint8_t)(chunk_len & 0xFF);
-        read_cmd.f.readb = 1;
-        read_cmd.f.rcont = is_last_chunk ? 0 : 1;
-        read_cmd.f.stop = 0;
-        write_i2c_reg(i2c_id, SMC_I2C_WRAP_I2C_0__FDATA_REG_OFFSET, read_cmd.val);
+        i2c__FDATA_t read_cmd = {.w = 0};
+        read_cmd.f.FBYTE = (uint8_t)(chunk_len & I2C__FDATA__FBYTE_bm);
+        read_cmd.f.READB = 1;
+        read_cmd.f.RCONT = is_last_chunk ? 0 : 1;
+        read_cmd.f.STOP = 0;
+        write_i2c_reg(i2c_id, I2C_REG_OFF(FDATA), read_cmd.w);
 
         if (!is_last_chunk) {
             simputs("[I2C_CTRL][RX] remaining=");
@@ -673,7 +669,7 @@ I2C_Status ctrlr_receive_data_w_timeout(I2C_Driver *drv, uint8_t *rx_buf, size_t
         }
 
         log_simputs("[I2C_CTRL][RX] read_cmd=");
-        log_simputshex32("", read_cmd.val);
+        log_simputshex32("", read_cmd.w);
         for (size_t i = 0; i < chunk_len; ++i) {
             status = wait_for_rx_level(i2c_id, 1, effective_timeout);
             if (status != I2C_OK) {
@@ -682,11 +678,10 @@ I2C_Status ctrlr_receive_data_w_timeout(I2C_Driver *drv, uint8_t *rx_buf, size_t
                 }
                 return status;
             }
-            I2C_RDATA_reg_u rdata = {
-                .val = read_i2c_reg(i2c_id, SMC_I2C_WRAP_I2C_0__RDATA_REG_OFFSET)};
+            i2c__RDATA_t rdata = {.w = read_i2c_reg(i2c_id, I2C_REG_OFF(RDATA))};
             log_simputs("[I2C_CTRL][RX] data_byte=");
-            log_simputshex16("", (uint32_t)rdata.f.data);
-            rx_buf[received++] = (uint8_t)rdata.f.data;
+            log_simputshex16("", (uint32_t)rdata.f.DATA);
+            rx_buf[received++] = (uint8_t)rdata.f.DATA;
         }
 
         remaining -= chunk_len;
@@ -707,12 +702,11 @@ I2C_Status ctrlr_receive_data_w_timeout(I2C_Driver *drv, uint8_t *rx_buf, size_t
 
     simputs("[I2C_CTRL][RX] DONE-----------\n");
 
-    I2C_HOST_FIFO_STATUS_reg_u fifo_dbg = {
-        .val = read_i2c_reg(i2c_id, SMC_I2C_WRAP_I2C_0__HOST_FIFO_STATUS_REG_OFFSET)};
+    i2c__HOST_FIFO_STATUS_t fifo_dbg = {.w = read_i2c_reg(i2c_id, I2C_REG_OFF(HOST_FIFO_STATUS))};
     simputs("fmtlvl=");
-    simputshex16("", fifo_dbg.f.fmtlvl);
+    simputshex16("", fifo_dbg.f.FMTLVL);
     simputs("rxlvl=");
-    simputshex16("", fifo_dbg.f.rxlvl);
+    simputshex16("", fifo_dbg.f.RXLVL);
 
     return I2C_OK;
 }

@@ -16,8 +16,8 @@ Three orderings. Only one of them is presentable through the SEP fabric:
 
 * **aw-then-ar.** AW arrives, THEN AR while W is still outstanding.
   Presentable, and the one the leaves drive.
-* **all-same-cycle.** AW, W and AR in one cycle. NOT presentable from a SEP
-  AXI master: the crossbar between the master and the adapter delivers W one
+* **all-same-cycle.** AW, W and AR in one cycle. NOT presentable to an idle
+  adapter from a SEP AXI master: the crossbar between the master and the adapter delivers W one
   cycle after AW and re-serializes to that order whatever the master presents,
   and AxiTimingProfile can only delay a channel, never advance one, so the
   stagger cannot be closed from this side. CHK-CONCURRENT-CAL measures the
@@ -31,6 +31,10 @@ Three orderings. Only one of them is presentable through the SEP fabric:
 The two orderings the fabric cannot present are covered at the module's own
 port by `sep_drbg_axil_adapter_port_arbitration_test`, which drives a
 TB-instantiated instance of the same adapter directly.
+
+A BUSY adapter holds every READY low, so AW, W and AR that arrive while it
+serves an earlier read wait together and handshake in one clock when it is idle
+again. `held_write_leg` uses that state to grade the read-first rule.
 
 With plain untimed traffic AW and AR land in the same cycle whenever a store
 and a load are in flight together, so the overlap needs no timing manipulation.
@@ -54,7 +58,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 
 import cocotb
-from cocotb.triggers import RisingEdge
+from cocotb.triggers import ClockCycles, RisingEdge
 from env.sep_axi_agent import SepAxiOp
 from env.sep_seeded_rng import SepSeededRng
 from ocah_axi_vip import AxiTimingProfile
@@ -109,6 +113,13 @@ ORDER_GAP = dict(CONCURRENT_ORDERS)
 INTR_ENABLE_PROBE = 0xFFFF_FFFF
 LANE_REGS = {"csrng": CSRNG, "edn": EDN}
 
+# Held-write leg. The clocks from the issue of the first read to the issue of the
+# write and the second read are swept over this range.
+HELD_GAPS = range(1, 9)
+HELD_WRITE_SALT = 0x4E1D << 48
+# One ID per access, all different from ID 0 of the sequencer accesses.
+HELD_BUSY_ID, HELD_WR_ID, HELD_RD_ID = 1, 2, 3
+
 
 class SepAxiConcurrentRwCfg:
     """The single cell this leaf will drive, fixed by the leaf and the seed.
@@ -128,6 +139,7 @@ class SepAxiConcurrentRwCfg:
         self.lane = lane
         self.order = order
         self.gap = ORDER_GAP[order]
+        self.seed = seed
         rng = SepSeededRng(seed)
         self.wr_addr, self.rd_addr = LANE_ADDRS[lane]
         self.rdl_mask = LANE_REGS[lane].mask("INTR_ENABLE")
@@ -170,6 +182,9 @@ class AdapterPortObserver:
         self.overlap_cycles = 0  # cycles with 2+ valids up, one of them AR
         self.stall_run = 0
         self.max_stall_run = 0
+        self.x_cycles = 0
+        # The channels that handshook, for each clock with a handshake.
+        self.hs_log: list[tuple[int, frozenset[str]]] = []
 
     def start(self) -> None:
         self.reset()
@@ -188,14 +203,18 @@ class AdapterPortObserver:
             try:
                 chan = int(self.signal.value)
             except ValueError:
-                # An X on the port during this window is not a stall verdict;
-                # skip the cycle rather than score it either way.
+                # Counted, not scored as a stall: the leaf fails CHK-CONCURRENT-STIM
+                # on a nonzero x_cycles.
+                self.x_cycles += 1
                 continue
             for name, vbit, rbit in pairs:
                 if chan & vbit and self.valid_cycle[name] is None:
                     self.valid_cycle[name] = self.cycles
                 if chan & vbit and chan & rbit and self.hs_cycle[name] is None:
                     self.hs_cycle[name] = self.cycles
+            took = frozenset(name for name, vbit, rbit in pairs if chan & vbit and chan & rbit)
+            if took:
+                self.hs_log.append((self.cycles, took))
             up = chan & VALID_BITS
             n_up = bin(up).count("1")
             if n_up >= 2 and up & AR_VALID:
@@ -233,12 +252,23 @@ class AdapterPortObserver:
             return "interlock"
         return f"other(aw={aw},w={w},ar={ar})"
 
+    def joint_cycle(self) -> int | None:
+        """The clock on which AW, W and AR handshook together, after one lone AR.
+
+        The lone AR is the read that keeps the adapter busy, so the AR of the
+        joint clock is the second read.
+        """
+        if [took for _, took in self.hs_log] == [{"ar"}, {"aw", "w", "ar"}]:
+            return self.hs_log[1][0]
+        return None
+
     def summary(self) -> str:
         return (
             f"valid(aw={self.valid_cycle['aw']},w={self.valid_cycle['w']},"
             f"ar={self.valid_cycle['ar']}) "
             f"hs(aw={self.hs_cycle['aw']},w={self.hs_cycle['w']},ar={self.hs_cycle['ar']}) "
-            f"overlap={self.overlap_cycles}cyc max_all_ready_low={self.max_stall_run}cyc"
+            f"overlap={self.overlap_cycles}cyc max_all_ready_low={self.max_stall_run}cyc "
+            f"x_cycles={self.x_cycles}"
         )
 
 
@@ -263,6 +293,7 @@ class SepAxiConcurrentRw:
         self.covered: int = 0
         # First handshake cycle of each channel at the adapter port, per cell.
         self.hs: dict[str, int | None] = {"aw": None, "w": None, "ar": None}
+        self.x_cycles = 0
         self.unreachable: str | None = None
         # Set once a lane adapter has stalled. It cannot be cleared without a
         # reset, so the walk stops rather than reporting later cells as
@@ -306,8 +337,9 @@ class SepAxiConcurrentRw:
         the scoreboard is fed from the agent's analysis port, and a test whose
         every access bypassed it would finish with no positive evidence and
         could never report a pass, whatever the DUT did. Only the OVERLAPPING
-        pair bypasses the sequencer, because concurrency is the one thing the
-        sequencer cannot express.
+        accesses (the pair of `run_cell`, the three of `held_write_leg`) bypass
+        the sequencer, because concurrency is the one thing the sequencer
+        cannot express.
         """
         seq = SepAxiAccessSeq(
             f"conc_wr_0x{addr:08x}",
@@ -317,12 +349,10 @@ class SepAxiConcurrentRw:
             length=4,
             size=2,
         )
-        # No allow_timeout on this path: every sequencer
-        # access this walk makes -- calibration, prime, readback -- happens
-        # BEFORE the overlapping pair, so none of them can meet a wedged
-        # adapter. A hang here would mean the lane was already stuck on
-        # arrival, which is a hard error and should surface as one rather than
-        # be folded into an arbitration verdict.
+        # No allow_timeout on this path: a sequencer access runs before an
+        # overlap, or after every access of the overlap has retired, so none
+        # is issued to an adapter already seen to stall. A timeout here is a
+        # hard error, not an arbitration verdict.
         await self._start(seq)
         return seq.resp_code
 
@@ -499,6 +529,125 @@ class SepAxiConcurrentRw:
         )
         return AxiTimingProfile(aw_delay=holds["aw"], w_delay=holds["w"], ar_delay=holds["ar"])
 
+    async def held_write_leg(self, lane: str, seed: int) -> None:
+        """A write and a read that reach the busy adapter together: read first, write held.
+
+        For each gap N, prime INTR_ENABLE with ~v, issue a read of INTR_STATE,
+        and N clocks later a write of v and a read of INTR_ENABLE together. The
+        sweep ends at the first N whose AW, W and AR handshake in one clock.
+        """
+        log = self.test.logger
+        wr_addr, busy_addr = LANE_ADDRS[lane]
+        mask = LANE_REGS[lane].mask("INTR_ENABLE")
+        value = SepSeededRng(seed ^ HELD_WRITE_SALT).randrange(1, mask)
+        prime = ~value & mask
+        log.info(
+            "INFO-CONCURRENT-HELD-DRAW: seed=%d lane=%s value=0x%x prime=0x%x mask=0x%x",
+            seed,
+            lane,
+            value,
+            prime,
+            mask,
+        )
+
+        def fail(msg: str) -> None:
+            log.error("%s", msg)
+            raise AssertionError(msg)
+
+        axi = self._master()
+        kw = {
+            "size": 2,
+            "check_response": False,
+            "timeout_ns": CELL_TIMEOUT_NS,
+            "allow_timeout": True,
+        }
+        self._driver().set_timing(AxiTimingProfile())
+        obs = AdapterPortObserver(lane)
+        seen: list[str] = []
+        for gap in HELD_GAPS:
+            where = f"seed={seed} lane={lane} n={gap}"
+            resp = await self._wr(wr_addr, prime)
+            rd_resp, got = await self._rd(wr_addr)
+            if (resp, rd_resp, got & mask) != (RESP_OKAY, RESP_OKAY, prime):
+                fail(
+                    f"CTRL-MISSING CONCURRENT-HELD-REACH: {where} prime write resp={resp}, "
+                    f"read-back resp={rd_resp} data=0x{got:x}, expected OKAY and 0x{prime:x}"
+                )
+            obs.start()
+            try:
+                tasks = [
+                    cocotb.start_soon(axi.read_bytes_result(busy_addr, 4, id=HELD_BUSY_ID, **kw))
+                ]
+                await ClockCycles(cocotb.top.clk_i, gap)
+                tasks += [
+                    cocotb.start_soon(
+                        axi.write_bytes_result(
+                            wr_addr, value.to_bytes(4, "little"), id=HELD_WR_ID, **kw
+                        )
+                    ),
+                    cocotb.start_soon(axi.read_bytes_result(wr_addr, 4, id=HELD_RD_ID, **kw)),
+                ]
+                busy, write, read = [await t for t in tasks]
+            finally:
+                obs.stop()
+            hs = " ".join(f"{c}:{'+'.join(sorted(took))}" for c, took in obs.hs_log)
+            seen.append(f"n={gap}[{hs}]")
+            if obs.x_cycles:
+                fail(
+                    f"CTRL-MISSING CONCURRENT-HELD-REACH: {where} {obs.x_cycles} X/Z cycles on "
+                    f"the adapter port channel probe"
+                )
+            codes = {"busy_read": busy, "write": write, "read": read}
+            if any(r.timed_out or r.resp != RESP_OKAY for r in codes.values()):
+                fail(
+                    f"CHK-CONCURRENT-HELD-RESP FAIL: {where} "
+                    + " ".join(
+                        f"{k}={'no response' if r.timed_out else r.resp}" for k, r in codes.items()
+                    )
+                    + f", expected OKAY within {CELL_TIMEOUT_NS} ns; handshakes {hs}"
+                )
+            joint = obs.joint_cycle()
+            read_val = read.data & mask
+            allowed = (prime, value) if joint is None else (prime,)
+            if read_val not in allowed:
+                fail(
+                    f"CHK-CONCURRENT-READ-FIRST FAIL: {where} joint_clock={joint} "
+                    f"read=0x{read_val:x}, expected {' or '.join(f'0x{a:x}' for a in allowed)}; "
+                    f"handshakes {hs}"
+                )
+            resp, got = await self._rd(wr_addr)
+            if resp != RESP_OKAY or got & mask != value:
+                fail(
+                    f"CHK-CONCURRENT-HELD-LAND FAIL: {where} joint_clock={joint} later read "
+                    f"resp={resp} data=0x{got:x}, expected OKAY and 0x{value:x}; handshakes {hs}"
+                )
+            if joint is not None:
+                break
+        else:
+            fail(
+                f"CTRL-MISSING CONCURRENT-HELD-REACH: seed={seed} lane={lane} no clock with an "
+                f"AW, W and AR handshake at the adapter port; {' '.join(seen)}"
+            )
+        log.info(
+            "CTRL-CONCURRENT-HELD-REACH seen: %s joint_clock=%d handshakes %s", where, joint, hs
+        )
+        log.info(
+            "CHK-CONCURRENT-HELD-RESP PASS: seed=%d lane=%s gaps=%d busy_read=OKAY write=OKAY "
+            "read=OKAY",
+            seed,
+            lane,
+            len(seen),
+        )
+        log.info(
+            "CHK-CONCURRENT-READ-FIRST PASS: %s read=0x%x expected=0x%x", where, read_val, prime
+        )
+        log.info(
+            "CHK-CONCURRENT-HELD-LAND PASS: %s later_read=0x%x expected=0x%x",
+            where,
+            got & mask,
+            value,
+        )
+
     async def run_cell(
         self,
         cfg: SepAxiConcurrentRwCfg,
@@ -580,6 +729,15 @@ class SepAxiConcurrentRw:
                 f"mask 0x{mask:x}; the cell cannot tell a dropped "
                 f"concurrent write from a register that never took the prime"
             )
+        self.test.logger.info(
+            "CTRL-CONCURRENT-PRIME seen: seed=%d lane=%s readback=0x%x expected=0x%x "
+            "overlapping_write=0x%x",
+            cfg.seed,
+            cfg.lane,
+            staged & mask,
+            prime,
+            value,
+        )
 
         if on_shot is not None:
             await on_shot()
@@ -616,6 +774,7 @@ class SepAxiConcurrentRw:
         self.presented = obs.presented()
         self.observation = obs.summary()
         self.hs = dict(obs.hs_cycle)
+        self.x_cycles = obs.x_cycles
         self.test.logger.info(
             "CHK-CONCURRENT-STIM %s: requested=%s presented=%s %s.INTR_ENABLE %s",
             "OK " if self.presented == cfg.order else "DIFF",

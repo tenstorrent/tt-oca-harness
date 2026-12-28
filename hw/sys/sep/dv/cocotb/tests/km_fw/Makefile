@@ -17,7 +17,7 @@ ROMS := km_rom km_rom_entropy km_rom_coexist km_rom_vault km_rom_crc \
 # The KM PicoRV32 is built with ENABLE_REGS_16_31=0, so an image that runs on
 # it must be assembled for RV32E and may use x0-x15 only. Images that only feed
 # the tb keep the wider base ISA.
-RV32E_ROMS := km_rom km_rom_vault km_rom_crc km_rom_kpv_scrambler km_rom_iso km_rom_otp_id \
+RV32E_ROMS := km_rom km_rom_coexist km_rom_vault km_rom_crc km_rom_kpv_scrambler km_rom_iso km_rom_otp_id \
               km_rom_bus_err km_rom_abr_absent km_rom_drbg_sampler km_rom_poke
 ROMS += km_rom_scr
 RV32E_ROMS += km_rom_scr
@@ -25,6 +25,10 @@ ROMS += km_rom_mbox_km
 RV32E_ROMS += km_rom_mbox_km
 ROMS += km_img_h
 RV32E_ROMS += km_img_h
+ROMS += km_rom_err_src
+RV32E_ROMS += km_rom_err_src
+ROMS += km_rom_drbg_sampler_neg
+RV32E_ROMS += km_rom_drbg_sampler_neg
 ARCH_FLAGS = -march=rv32i -mabi=ilp32
 $(addprefix $(OUT_DIR)/,$(addsuffix .parhex,$(RV32E_ROMS))): \
         ARCH_FLAGS := -march=rv32e -mabi=ilp32e
@@ -154,7 +158,7 @@ KM_FIELD_INC := $(OBJ_DIR)/km_fields.inc
 KM_CSR_DEFS := KM_CSR__((IRQ_STATUS_REG__(AXI_SLVERR|AXI_DECERR|SRAM_WRITE_LOCK_ERR|DRBG_ERR|ROM_PARITY_ERR|SRAM_PARITY_ERR|ROM_WRITE_ERR|RSVD)|IRQ_ENABLE_REG__DRBG_ERR_EN|IRQ_SET_REG__DRBG_ERR_SET|OTP_READ_LOCK_REG__SEP_(CHIPLET|SIP|SYS)_ID|SCRAMBLER_CTRL_REG__ENABLE|BOOT_STATUS_REG__COLD_BOOT_DONE)_bm|SRAM_LOCK_REG__LOCK_BITS_bw)
 KM_KPV_DEFS := KM_KPV__(CTRL_REG__(LOCK_WRITE|LOCK_USE|ERASE|SEAL)|KPV_SCRAMBLER_CTRL_REG__(ENABLE|LOCK))_bm
 KM_MBOX_KM_DEFS := KM_MAILBOX_KM__(STATUS_REG__(INBOUND_EMPTY|OUTBOUND_FULL)|WRITE_SEPARATOR_REG__SET)_bm
-KM_DRBG_DEFS := KM_DRBG_SAMPLER__(STATUS_REG__DRBG_READY_bm|CFG_REG__TIMEOUT_bp)
+KM_DRBG_DEFS := KM_DRBG_SAMPLER__(STATUS_REG__(DRBG_READY|PREFETCHED)_bm|CFG_REG__(TIMEOUT_bp|PREFETCH_bm))
 KMAC_KEY_DEFS := KMAC_WRAPPER_KEY__KEY_CTRL_REG__KEY_VALID_bm
 
 # Written to a temporary name, then moved into place, so a reader never sees a partial file.

@@ -45,7 +45,7 @@ the probe's scan path selects the bridge, and four observations of one probe:
 * with SMC_DMI in the IR, a non-zero 41-bit pattern and then its complement,
   each followed by 41 zeros, come back on TDO after exactly 41 bits, the width
   of the RISC-V dmi register with abits 7 that
-  hw/ip/jtag/jtag_ptap/rtl/jtag_dmi2axi.sv gives the DMI TDR. The zeros leave
+  hw/ip/jtag/jtag_ptap/rtl/jtag_dmi_tdr.sv gives the DMI TDR. The zeros leave
   op 0 (nop) in the register at Update-DR, so the scan starts nothing even on
   an open bridge. BYPASS returns the pattern after one bit, another register
   after its own length, and a deselected bridge returns nothing, so none of

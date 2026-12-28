@@ -40,6 +40,8 @@ class SepRmaTokenCfg:
             self.chiplet_token ^= 1 << 8
         self.sip_digest = token_digest(self.sip_token)
         self.chiplet_digest = token_digest(self.chiplet_token)
+        # All-copies collapse leg: rail level of RMA_SIP; RMA_CHIPLET takes the other.
+        self.collapse_all_sip_high = rng.getrandbits(1) == 1
 
     def image_fixed(self) -> dict[str, int]:
         """``select_efuse_image(fixed=...)`` pins that match this config."""
@@ -53,5 +55,6 @@ class SepRmaTokenCfg:
         """Seed and token digests; a token is never printed."""
         return (
             f"seed={self.seed} sip_token_sha={word_digest(self.sip_token)} "
-            f"chiplet_token_sha={word_digest(self.chiplet_token)}"
+            f"chiplet_token_sha={word_digest(self.chiplet_token)} "
+            f"collapse_all_sip={'high' if self.collapse_all_sip_high else 'low'}"
         )

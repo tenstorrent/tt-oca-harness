@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""Pin-level I3C targets for the I3C0 bus of the single-instance SMC bench.
+"""Pin-level I3C targets for the I3C buses of the single-instance SMC bench.
 
 ``tb/tb_top.sv`` resolves the I3C0 pads as a wired-AND of the controller's pull
 and ``tb_i3c0_{scl,sda}_ext_low``. This model owns ``tb_i3c0_sda_ext_low`` and
@@ -22,6 +22,12 @@ assignment and a private write, from the MIPI I3C Basic specification:
 * a target with a dynamic address acknowledges that address with RnW = 0 and
   stores the data bytes that follow (each has a ninth bit, the odd parity T
   bit, which the model checks and records).
+
+`SmcI3cPadTargetModel` puts the same targets on the bus of one of I3C1 to I3C5.
+The bench resolves only the I3C0 pads, so for those instances it pulls the SDA
+pad through ``tb_gpio_ext_drive_en`` / ``tb_gpio_ext_drive_value``: the pad is
+driven to 0 while a target pulls and is not driven otherwise, which leaves it to
+the controller and the pad pull-up.
 
 The bus is sampled once per ``clk_periph_i`` cycle. The model changes its pull
 only on a sample that sees SCL fall, so it cannot create a START or STOP.
@@ -93,16 +99,28 @@ class SmcI3cTargetModel:
         self._reset_frame()
         self._daa_mode = False
 
+    # -- the bus this model sits on ----------------------------------------
+    def _sample(self, dut) -> tuple[int, int, int]:
+        """(SCL, SDA, controller pulls SDA low) of this sample."""
+        return (
+            self._level(dut.tb_i3c0_scl),
+            self._level(dut.tb_i3c0_sda),
+            self._level(dut.tb_i3c0_sda_dut_low),
+        )
+
+    def _drive(self, dut, pull: bool) -> None:
+        dut.tb_i3c0_sda_ext_low.value = int(pull)
+
     # -- lifecycle ---------------------------------------------------------
     def start(self) -> None:
-        cocotb.top.tb_i3c0_sda_ext_low.value = 0
+        self._drive(cocotb.top, False)
         self._stop = False
         self._task = cocotb.start_soon(self._run())
 
     async def stop(self) -> None:
         self._stop = True
         await self._task
-        cocotb.top.tb_i3c0_sda_ext_low.value = 0
+        self._drive(cocotb.top, False)
 
     # -- frame state -------------------------------------------------------
     def _reset_frame(self) -> None:
@@ -128,8 +146,7 @@ class SmcI3cTargetModel:
         prev_scl = prev_sda = 1
         while not self._stop:
             await RisingEdge(dut.clk_periph_i)
-            scl = self._level(dut.tb_i3c0_scl)
-            sda = self._level(dut.tb_i3c0_sda)
+            scl, sda, controller_low = self._sample(dut)
             if prev_scl and scl and prev_sda and not sda:
                 self.starts += 1
                 self._reset_frame()
@@ -139,10 +156,10 @@ class SmcI3cTargetModel:
                 self._reset_frame()
                 self._daa_mode = False
             elif not prev_scl and scl:
-                self._on_rise(sda, self._level(dut.tb_i3c0_sda_dut_low))
+                self._on_rise(sda, controller_low)
             elif prev_scl and not scl:
                 self._on_fall()
-                dut.tb_i3c0_sda_ext_low.value = int(self._pull)
+                self._drive(dut, self._pull)
             prev_scl, prev_sda = scl, sda
 
     # -- SCL rising: sample ------------------------------------------------
@@ -258,3 +275,77 @@ class SmcI3cTargetModel:
             f"{h.addr:02x}/{'R' if h.rnw else 'W'}:{'+'.join(h.acked_by) or 'nack'}"
             for h in self.headers
         )
+
+
+class OpenDrainPads:
+    """The pads several target models pull low, merged into one drive vector.
+
+    ``tb_gpio_ext_drive_en`` is one vector over all pads. Models that wrote their own bit
+    with a read-modify-write on the same clock would lose each other's update, so they
+    share this image of the vector.
+    """
+
+    def __init__(self) -> None:
+        self._enable = 0
+        self._claimed: set[int] = set()
+
+    def claim(self, pad: int) -> None:
+        dut = cocotb.top
+        assert pad not in self._claimed, f"pad {pad} already has a target model"
+        if not self._claimed:
+            self._enable = int(dut.tb_gpio_ext_drive_en.value)
+        assert not (self._enable >> pad) & 1, f"pad {pad} is already driven by the bench"
+        self._claimed.add(pad)
+        value = int(dut.tb_gpio_ext_drive_value.value)
+        assert not (value >> pad) & 1, f"pad {pad} would be driven high, not pulled low"
+
+    def pull(self, pad: int, low: bool) -> None:
+        enable = (self._enable | (1 << pad)) if low else (self._enable & ~(1 << pad))
+        if enable != self._enable:
+            self._enable = enable
+            cocotb.top.tb_gpio_ext_drive_en.value = enable
+
+
+class SmcI3cPadTargetModel(SmcI3cTargetModel):
+    """A set of I3C targets on the bus of I3C1 to I3C5 (``inst``), pulling its SDA pad."""
+
+    def __init__(
+        self, targets: list[I3cTarget], inst: int, sda_pad: int, pads: OpenDrainPads
+    ) -> None:
+        super().__init__(targets)
+        assert inst != 0, "the GPIO pad drive does not reach the I3C0 pads"
+        self.inst = inst
+        self.sda_pad = sda_pad
+        self.pads = pads
+        self._driven_low = False
+        #: Bench contention guard. The model forms the bus level as the AND of the
+        #: controller's and the targets' pulls, which stands for the pad only while
+        #: the controller does not drive it high against a target. `pull_samples`
+        #: counts the samples with SCL high on which a target pulled the pad low,
+        #: `high_against_pull` those on which the controller drove it high.
+        self.pull_samples = 0
+        self.high_against_pull = 0
+
+    def start(self) -> None:
+        self.pads.claim(self.sda_pad)
+        super().start()
+
+    @staticmethod
+    def _bit(handle, index: int) -> int:
+        """One bit of a vector; an X or Z on any other bit is of no concern here."""
+        bit = str(handle.value)[-1 - index]
+        assert bit in "01", f"{handle._name}[{index}] is not resolvable: {bit}"
+        return int(bit)
+
+    def _sample(self, dut) -> tuple[int, int, int]:
+        scl_low = self._bit(dut.tb_i3c_scl_dut_low_all, self.inst)
+        sda_low = self._bit(dut.tb_i3c_sda_dut_low_all, self.inst)
+        if self._driven_low and not scl_low:
+            self.pull_samples += 1
+            if self._bit(dut.tb_core2pad_en_o, self.sda_pad):
+                self.high_against_pull += self._bit(dut.tb_core2pad_o, self.sda_pad)
+        return 1 - scl_low, int(not (sda_low or self._driven_low)), sda_low
+
+    def _drive(self, dut, pull: bool) -> None:
+        self._driven_low = pull
+        self.pads.pull(self.sda_pad, pull)

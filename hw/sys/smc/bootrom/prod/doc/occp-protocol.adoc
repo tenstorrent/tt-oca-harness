@@ -176,7 +176,7 @@ The current implementation also copies the internal-error byte into bits 15:8.
 
 Other status IDs return `Unsupported_StatusID`.
 If the `STATUS_RPT_DISABLE` strap is asserted, every `GetStatus` request returns that error.
-An empty SEP or SMC ring buffer returns a zero value.
+An empty SEP or SMC ring buffer, or one whose `head` or `tail` is 512 or more, returns a zero value.
 
 The internal error field returned for status ID `0x0003` is distinct from the
 protocol error codes carried by error-response bodies:

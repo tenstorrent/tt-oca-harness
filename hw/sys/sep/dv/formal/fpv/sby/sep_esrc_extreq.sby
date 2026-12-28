@@ -22,6 +22,9 @@ ast_esrc_extpend_zero
 ast_esrc_stall_rd_zero
 ast_esrc_stall_wr_zero
 ast_esrc_ext_never_wr
+ast_esrc_rst_no_fifo_req
+ast_esrc_rst_no_biw_req
+ast_esrc_rst_no_noise_req
 tw_esrc_extreq_fifo_req
 tw_esrc_extreq_biw_req
 tw_esrc_extreq_noise_req
@@ -30,6 +33,8 @@ tw_esrc_extpend_rst_seen
 tw_esrc_extpend_ext_req
 tw_esrc_extpend_rd_ack
 tw_esrc_ext_dec_wr
+tw_esrc_rst_asserted
+tw_esrc_rst_after_req
 
 [options]
 mode prove
@@ -54,6 +59,9 @@ ast_esrc_extpend_zero: select -set keep @asserts n:*ast_esrc_extpend_zero* %i
 ast_esrc_stall_rd_zero: select -set keep @asserts n:*ast_esrc_stall_rd_zero* %i
 ast_esrc_stall_wr_zero: select -set keep @asserts n:*ast_esrc_stall_wr_zero* %i
 ast_esrc_ext_never_wr: select -set keep @asserts n:*ast_esrc_ext_never_wr* %i
+ast_esrc_rst_no_fifo_req: select -set keep @asserts n:*ast_esrc_rst_no_fifo_req* %i
+ast_esrc_rst_no_biw_req: select -set keep @asserts n:*ast_esrc_rst_no_biw_req* %i
+ast_esrc_rst_no_noise_req: select -set keep @asserts n:*ast_esrc_rst_no_noise_req* %i
 tw_esrc_extreq_fifo_req: select -set keep @asserts n:*tw_esrc_extreq_fifo_req* %i
 tw_esrc_extreq_biw_req: select -set keep @asserts n:*tw_esrc_extreq_biw_req* %i
 tw_esrc_extreq_noise_req: select -set keep @asserts n:*tw_esrc_extreq_noise_req* %i
@@ -62,6 +70,8 @@ tw_esrc_extpend_rst_seen: select -set keep @asserts n:*tw_esrc_extpend_rst_seen*
 tw_esrc_extpend_ext_req: select -set keep @asserts n:*tw_esrc_extpend_ext_req* %i
 tw_esrc_extpend_rd_ack: select -set keep @asserts n:*tw_esrc_extpend_rd_ack* %i
 tw_esrc_ext_dec_wr: select -set keep @asserts n:*tw_esrc_ext_dec_wr* %i
+tw_esrc_rst_asserted: select -set keep @asserts n:*tw_esrc_rst_asserted* %i
+tw_esrc_rst_after_req: select -set keep @asserts n:*tw_esrc_rst_after_req* %i
 select -assert-count 1 @keep
 chformal -assert -remove @asserts @keep %d
 prep -top sep_esrc_extreq_sby_top

@@ -124,6 +124,9 @@ The ring-buffer algorithm reserves one slot to distinguish full from empty, so
 at most 511 entries can be unread.
 A write to a full buffer advances the tail and overwrites the oldest entry.
 A read returns the oldest unread entry and advances the tail.
+Other bus masters can write the `head` and `tail` words in SRAM, so the ROM checks both
+against the 512 slots before it uses them. If either is 512 or more, a write restarts the
+buffer at slot 0, and a read returns no entry and changes nothing.
 
 Status messages use this format:
 

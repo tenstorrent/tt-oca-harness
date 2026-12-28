@@ -74,16 +74,18 @@ internal host port (``hw/sys/sep/doc/dma.adoc``).
 After CHK-SRAM-XMASTER passes for a leg, the test writes its pair to the pass
 label of ``sep_sram_access_cg.cp_xmaster_pair`` (``set_sram_access_pass``).
 
-Logged, not graded: after the cross-master legs, one SRAM word in the window takes an
-exclusive read and then a write with AWLOCK 1 and the same ID and address. No
-SEP document states whether the SRAM target has an exclusive monitor, and AXI4
-(Arm IHI 0022) gives a different result for each case: OKAY with the write
-landed without one, EXOKAY or OKAY with no write with one. CTRL-SRAM-IN-ATTR:
-the AR handshake of the read and the AW handshake of the write on the m_axi
-port carried lock 1, the drawn ID and the word address. INFO-SRAM-IN-EXCL-WR
-logs the response of each access and the word before and after, read by the
-CPU-LSU master. The
-cross-master legs and this leg run in the coverage window of this leaf.
+CHK-SRAM-IN-EXCL-WR: after the cross-master legs, one SRAM word in the window
+takes an inbound exclusive read and then a write with AWLOCK 1 and the same ID
+and address, with no write to the word between them. The read returns the word
+that the CPU-LSU master read before it, the read answers OKAY or EXOKAY, the
+write answers the same code with BID equal to the ID, and the CPU-LSU master
+reads the word back as the written data. No SEP document states whether the
+SRAM target has an exclusive monitor; AXI4 (AMBA AXI, IHI 0022, A7.2 exclusive
+accesses) gives this result in both cases: without a monitor both answer OKAY
+and the write lands, with one this pair succeeds, answers EXOKAY and the write
+lands. CTRL-SRAM-IN-ATTR: the AR handshake of the read and the AW handshake of
+the write on the m_axi port carried lock 1, the drawn ID and the word address.
+The cross-master legs and this leg run in the coverage window of this leaf.
 
 CHK-SRAM-CONC-DATA: after the coverage window closes, one inbound INCR burst
 write (16 to 256 beats inside one 4 KiB page of the window, every strobe
@@ -133,6 +135,7 @@ from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, take_handshake
 from seq_lib.sep_dma_ops import OP_COPY, SepDmaOps
 from seq_lib.sep_inbound_attr_seq import (
     BURST_INCR,
+    RESP_EXOKAY,
     RESP_OKAY,
     SepInboundAttrs,
     SepInboundAttrTally,
@@ -242,6 +245,7 @@ class sep_sram_inbound_burst_attr_test(sep_base_test):
         "CHK-SRAM-IN-STRB",
         "CHK-SRAM-IN-XPATH",
         "CHK-SRAM-XMASTER",
+        "CHK-SRAM-IN-EXCL-WR",
         "CHK-SRAM-CONC-DATA",
     )
 
@@ -282,6 +286,7 @@ class sep_sram_inbound_burst_attr_test(sep_base_test):
             "rlast": 0,
             "strb": 0,
             "xpath": 0,
+            "xpath_poked": 0,
             "excl": 0,
         }
         self.excl_resps: set[int] = set()
@@ -333,9 +338,13 @@ class sep_sram_inbound_burst_attr_test(sep_base_test):
             self.n["strb"],
         )
         self.logger.info(
-            "CHK-SRAM-IN-XPATH PASS: %d CPU-LSU spot reads matched the inbound "
-            "writes, and every inbound read returned the %d CPU-LSU-written words",
+            "CHK-SRAM-IN-XPATH PASS: %d CPU-LSU spot reads of inbound-written beats "
+            "(at least one in each of %d cases) matched the inbound writes, %d spot "
+            "reads of CPU-LSU-poked beats, and every inbound read returned the %d "
+            "CPU-LSU-written words",
             self.n["xpath"],
+            len(cfg.cases),
+            self.n["xpath_poked"],
             sum(len(c.pokes) for c in cfg.cases),
         )
 
@@ -527,22 +536,30 @@ class sep_sram_inbound_burst_attr_test(sep_base_test):
         line = f"ar_seen={seen['ar']} aw_seen={seen['aw']} expect={want}"
         assert seen["ar"] == want and seen["aw"] == want, f"CTRL-SRAM-IN-ATTR FAIL: {line}"
         self.logger.info("CTRL-SRAM-IN-ATTR LOG: %s", line)
+        rdata = rd.rdata & MASK64
+        terms = {
+            "rresp": rd.resp_code in (RESP_OKAY, RESP_EXOKAY),
+            "bresp": wr.resp_code == rd.resp_code,
+            "bid": wr.resp_id == axi_id,
+            "rdata": rdata == before,
+            "after": after == data,
+        }
+        bid = "none" if wr.resp_id is None else f"0x{wr.resp_id:x}"
+        line = (
+            f"addr=0x{word:08x} id=0x{axi_id:x} rresp={resp_name(rd.resp_code)} "
+            f"rdata={_w(rdata)} bresp={resp_name(wr.resp_code)} bid={bid} "
+            f"wdata={_w(data)} before={_w(before)} after={_w(after)} "
+            f"failed={[k for k, ok in terms.items() if not ok]} "
+            "expect=rresp in OKAY|EXOKAY,bresp==rresp,bid==id,rdata==before,after==wdata"
+        )
+        if not all(terms.values()):
+            msg = f"CHK-SRAM-IN-EXCL-WR FAIL: {line}"
+            self.logger.error(msg)
+            raise AssertionError(msg)
+        self.logger.info("CHK-SRAM-IN-EXCL-WR PASS: %s", line)
         set_open_value_leg_pass("sram_in_excl_write", self.logger)
         await ClockCycles(cocotb.top.clk_i, 2)
         set_open_value_leg_pass(None, self.logger)
-        self.logger.info(
-            "INFO-SRAM-IN-EXCL-WR addr=0x%08x id=0x%x excl_read_resp=%s rdata=%s "
-            "write_resp=%s bid=%s wdata=%s before=%s after=%s",
-            word,
-            axi_id,
-            resp_name(rd.resp_code),
-            _w(rd.rdata & MASK64),
-            resp_name(wr.resp_code),
-            wr.resp_id,
-            _w(data),
-            _w(before),
-            _w(after),
-        )
 
     async def _lsu(self, op: SepAxiOp, addr: int, word: int = 0) -> SepAxiAccessSeq:
         """One 8-byte CPU-LSU access that tolerates any response."""
@@ -803,6 +820,8 @@ class sep_sram_inbound_burst_attr_test(sep_base_test):
         if a.locked:
             self.n["excl"] += 1
             self.excl_resps.update(resps)
+            for r in resps:
+                self.tally.graded_resp(a, r)
         got = [(seq.rdata >> (WORD_BITS * i)) & MASK64 for i in range(c.beats)]
         beat_addr = [c.start + i * BEAT_BYTES for i in range(c.beats)]
 
@@ -837,6 +856,7 @@ class sep_sram_inbound_burst_attr_test(sep_base_test):
         self.n["rd_beats"] += c.beats
 
         # CPU-LSU spot reads of what the inbound master wrote.
+        n_inbound = 0
         for addr in c.spots:
             g = await self._lsu_read(addr)
             exp = self.model.word(addr)
@@ -846,7 +866,17 @@ class sep_sram_inbound_burst_attr_test(sep_base_test):
                     f"case {c.idx} CPU-LSU read @0x{addr:08x} = {_w(g)}, expected "
                     f"{_w(exp)}; xor={_w(g ^ exp)}",
                 )
-            self.n["xpath"] += 1
+            if addr in poked:
+                self.n["xpath_poked"] += 1
+            else:
+                n_inbound += 1
+        if n_inbound == 0:
+            bad += self._miss(
+                "CHK-SRAM-IN-XPATH",
+                f"case {c.idx}: no CPU-LSU spot read of an inbound-written beat "
+                f"(spots {[hex(x) for x in c.spots]}, poked {sorted(hex(x) for x in poked)})",
+            )
+        self.n["xpath"] += n_inbound
         self.logger.info(
             "case %d: %d-beat burst + overlay + %d CPU-LSU words: %d data mismatch(es) (read %s)",
             c.idx,

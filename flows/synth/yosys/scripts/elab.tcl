@@ -9,7 +9,7 @@
 # --single-unit: slang defaults to one compilation unit per file in -f, so
 # macros defined in one file (including ocah_vendor_defines.svh) are not
 # visible in another. scripts/run.sh loads the plugin before this driver runs.
-yosys read_slang --top $top_design -f $sv_flist \
+yosys read_slang --top $top_design {*}$top_params -f $sv_flist \
     --single-unit --keep-hierarchy \
     --allow-use-before-declare --ignore-assertions \
     --unroll-limit=100000 --error-limit=100 \

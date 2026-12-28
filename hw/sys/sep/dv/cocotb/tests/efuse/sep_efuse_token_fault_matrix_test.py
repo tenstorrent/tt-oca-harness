@@ -10,8 +10,8 @@ hook stages the same image). The seed draws one fault cell per channel (kind,
 comparator copy and, on an RMA channel, the held phase), the order of the eight
 cells and every token word-write order.
 
-Fault cell (one per channel): a collapsed pair or a disagreeing copy, injected
-while the held result is non-Idle, forces ``0x3f``, sets the channel flag of
+Fault cell (one per channel): a collapsed pair in one copy or a disagreeing copy,
+injected while the held result is non-Idle, forces ``0x3f``, sets the channel flag of
 ``TOKEN_MATCH_FAULT`` and the PIC source 40 request, and never raises
 ``security_disable_o``. A retry with the token of the opposite verdict returns
 that verdict while the flag and the request stay set; a write of 1 to each flag
@@ -21,12 +21,19 @@ sections Matching Logic Countermeasures and Token Submission;
 ``hw/sys/sep/doc/interrupts.adoc``, row Token match fault). The same reset leaves
 the eight token words of the channel array equal to the token the leaf last wrote
 to that array before the reset (``token_processing.adoc:12-13``: the arrays have
-no reset; ``:124-125``: reset does not erase the input arrays). The comparator rail
+no reset; ``:125-126``: reset does not erase the input arrays). The comparator rail
 taps show the injected kind on the copy of the cell only (hook control).
 
-After the eight cells, a fixed SEC_DIS cell: a disagreeing copy 1 with a held
-Mismatch, graded as a fault cell, so every seed runs a SEC_DIS comparator
-disagreement whatever the drawn SEC_DIS cell is.
+After the eight cells, three fixed cells, each graded as a fault cell on every seed:
+a disagreeing copy 1 on SEC_DIS with a held Mismatch, then on RMA_SIP a disagreeing
+copy 1 with a held Match and a disagreeing copy 2 with a held Mismatch. One
+disagreeing copy forces ``0x3f`` and is not outvoted
+(``hw/sys/sep/doc/token_processing.adoc:122``, ``:133-137``) and sets the flag of the
+channel and the source 40 request (``:139-142``).
+
+Negative control (scratch runs only, never in a testlist): with
+``+sep_neg_sip_disagree=flip`` the two fixed RMA_SIP cells inject a unanimous legal
+flip in place of the disagreement, so CHK-FAULT-CELL and CHK-SRC40-RISE must FAIL.
 
 Common-mode cells (RMA_CHIPLET, held Match and held Mismatch): a unanimous legal
 flip inverts the held result with no flag and no request.
@@ -41,7 +48,7 @@ Source 40 rise (each fault cell): vector bit 39 (PIC source 40) rises exactly
 once after the inject (CHK-SRC40-RISE; ``hw/sys/sep/doc/interrupts.adoc:22-23``
 bit ``i`` is PIC source ``i + 1``; ``:231-235`` source 40 is the OR of the three
 sticky ``TOKEN_MATCH_FAULT`` bits and stays asserted;
-``hw/sys/sep/doc/token_processing.adoc:138-141`` the fault flags remain set until
+``hw/sys/sep/doc/token_processing.adoc:139-142`` the fault flags remain set until
 reset). The level before the inject is 0 (graded by CHK-FAULT-CELL) and no reset
 lies in the window, so a second rise needs a fall the specification forbids. A
 cell with no rise of bit 39 fails. The other bits of ``sep_internal_interrupts``
@@ -150,7 +157,7 @@ _WR_SETTLE = 16
 # Token arrays have no reset: a reset clears the registered result and the sticky
 # fault flags but leaves the input array words.
 _RESET_WORDS_CONTRACT = (
-    "sep/doc/token_processing.adoc:12-13(Token_Processing),124-125(Token_Submission)"
+    "sep/doc/token_processing.adoc:12-13(Token_Processing),125-126(Token_Submission)"
 )
 # Vector bit of PIC source 40, Token match fault (hw/sys/sep/doc/interrupts.adoc:22-23,
 # :231-232).
@@ -198,8 +205,14 @@ _TE_INJECT = {
 }
 # Token B of a freeze cell: a mismatch token of the channel, other than TOKEN_OTHER.
 _FREEZE_B = {CH_SIP: TOKEN_T2, CH_CHIPLET: TOKEN_T1, CH_SEC_DIS: TOKEN_T1}
-# The fixed SEC_DIS cell after the drawn cells: kind, copy and held phase.
-_SDIS_FIXED = {"kind": "disagree", "copy": 1, "held": "mismatch"}
+# The fixed cells after the drawn cells: channel, kind, copy and held phase.
+_FIXED_CELLS = (
+    (CH_SEC_DIS, "disagree", 1, "mismatch"),
+    (CH_SIP, "disagree", 1, "match"),
+    (CH_SIP, "disagree", 2, "mismatch"),
+)
+# Negative control of the fixed RMA_SIP cells (scratch runs only, never in a testlist).
+_NEG_SIP_DISAGREE = "sep_neg_sip_disagree"
 # Cell label of the plan -> (kind, channel).
 _CELLS = {
     "fault_sip": ("fault", CH_SIP),
@@ -299,7 +312,7 @@ class sep_efuse_token_fault_matrix_test(sep_base_test):
     ) -> bool:
         """CHK-SRC40-RISE: bit 39 rises exactly once after ``mark``; INFO-SRC40-COINCIDENT.
 
-        The OBS line logs the other bits that moved in the clock of each rise: the
+        The INFO line logs the other bits that moved in the clock of each rise: the
         whole vector except bit 39 and the six bits with an unstated idle level, no
         bit exempt for the same clock. It grades nothing. A cell with no rise of
         bit 39 fails CHK-SRC40-RISE.
@@ -465,8 +478,15 @@ class sep_efuse_token_fault_matrix_test(sep_base_test):
 
     # ------------------------------------------------------------------ cells
 
-    async def _fault_like_cell(self, ch: str, kind: str, copy: int | None, held: str) -> None:
-        """Collapse, disagree or common-mode cell on ``ch`` (steps 4 to 10)."""
+    async def _fault_like_cell(
+        self, ch: str, kind: str, copy: int | None, held: str, *, neg_flip: bool = False
+    ) -> None:
+        """Collapse, disagree or common-mode cell on ``ch`` (steps 4 to 10).
+
+        ``neg_flip`` (negative control) injects the unanimous legal flip and keeps the
+        golden of ``kind``. The rails then show no odd copy, so the rail hook control
+        does not run, and the cell ends after its first two checks.
+        """
         dut = cocotb.top
         seed = self.leaf_seed
         cm = kind.startswith("cm_")
@@ -487,7 +507,7 @@ class sep_efuse_token_fault_matrix_test(sep_base_test):
 
         tag = await self._open_step(_STEP_CELL)
         mark = vec.mark()
-        if cm:
+        if cm or neg_flip:
             pattern = TOKEN_CMP_INJECT_COMMON if held == "match" else TOKEN_CMP_INJECT_COMMON_MATCH
         else:
             pattern = TOKEN_CMP_INJECT_COLLAPSE if kind == "collapse" else TOKEN_CMP_INJECT_DISAGREE
@@ -501,7 +521,7 @@ class sep_efuse_token_fault_matrix_test(sep_base_test):
         n_rail = int(sig_bits(dut.token_cmp_match_n_o), 2)
         pairs = [_pair(p_rail, n_rail, ch, i) for i in range(3)]
         rail_copy: int | None = None
-        if not cm:
+        if not cm and not neg_flip:
             ok_rail, rail_copy = _rail_ok(kind, copy or 0, pairs)
             if not ok_rail:
                 await RisingEdge(dut.clk_i)
@@ -574,7 +594,7 @@ class sep_efuse_token_fault_matrix_test(sep_base_test):
 
         self._release_inject()
         await ClockCycles(dut.clk_i, 3)
-        if cm:
+        if cm or neg_flip:
             for chk in ("FAULT-STICKY", "FAULT-NO-W1C", "FAULT-RESET"):
                 self.logger.info("CHK-%s N/A seed=%d kind=%s", chk, seed, kind)
             await self._end_match(ch, f"{label}.end")
@@ -808,6 +828,10 @@ class sep_efuse_token_fault_matrix_test(sep_base_test):
         if p.setup_fail:
             raise AssertionError(f"SETUP FAIL seed={seed} reason={p.setup_fail}")
         self.logger.info("EVIDENCE-REQUIRED seed=%d ids=%s", seed, ",".join(self.required_evidence))
+        neg = cocotb.plusargs.get(_NEG_SIP_DISAGREE, "off")
+        if neg not in ("off", "flip"):
+            raise AssertionError(f"+{_NEG_SIP_DISAGREE}={neg}: want flip")
+        self.chk.info("NEG-CONTROL", sip_disagree=neg)
         faults = p.leg["faults"]
         order = p.leg["cell_order"]
 
@@ -836,10 +860,13 @@ class sep_efuse_token_fault_matrix_test(sep_base_test):
                 else:
                     held = kind.removeprefix("cm_")
                     await self._fault_like_cell(ch, kind, None, held)
-            self.cell_idx = len(order)
-            await self._sec_dis_control("ctl.fixed_sec_dis")
-            f = _SDIS_FIXED
-            await self._fault_like_cell(CH_SEC_DIS, f["kind"], f["copy"], f["held"])
+            for idx, (ch, kind, copy, held) in enumerate(_FIXED_CELLS, start=len(order)):
+                self.cell_idx = idx
+                if ch == CH_SEC_DIS:
+                    await self._sec_dis_control("ctl.fixed_sec_dis")
+                await self._fault_like_cell(
+                    ch, kind, copy, held, neg_flip=neg == "flip" and ch == CH_SIP
+                )
         finally:
             set_ef_hold_tag(0, self.logger)
             close_graded_window(self.logger)

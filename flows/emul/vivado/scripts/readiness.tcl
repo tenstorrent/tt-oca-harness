@@ -24,5 +24,5 @@ if { [llength $verilog] } {
 
 set_property top $top_design [current_fileset]
 report_compile_order -used_in synthesis -file "$rep_dir/${top_design}_compile_order.rpt"
-synth_design -rtl -top $top_design -part $part
+synth_design -rtl -top $top_design -part $part {*}$top_generics
 puts "VIVADO_ELABORATION_PASS: $top_design"

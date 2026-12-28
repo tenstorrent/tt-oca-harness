@@ -261,8 +261,9 @@ class smc_uart_fifo_basic_trigger_reset_test_seq(SmcCsrSeq):
         * ``depth - 1`` characters in the RX FIFO must NOT raise
           RECEIVED_DATA_READY (IIR id 0x2), held over several samples;
         * the ``depth``-th character must raise it within a bounded wait -- a
-          newly received character also clears any pending Reception Timeout, so
-          the higher-priority 0x6 cannot mask this;
+          newly received character restarts the Reception Timeout count (it does
+          not clear a latched timeout; only an RBR read or a receive FIFO reset
+          does), and the wait accepts id 0x2 only, so a pending 0x6 fails it;
         * popping one character back below the level must clear it again
           within one character time, before the Reception Timeout, which
           outranks it in IIR, could stand in for a level that did not clear.
@@ -415,9 +416,10 @@ class smc_uart_fifo_basic_trigger_reset_test_seq(SmcCsrSeq):
         """Pop one character and loop one back, so the FIFO returns to its depth.
 
         The arrival re-evaluates the trigger level against the encoding that is
-        programmed at that moment and clears any Reception Timeout, so the IIR
-        sampled right after it reports the level compare and not a timeout
-        left over from the previous encoding.
+        programmed at that moment. The RBR read before it clears any latched
+        Reception Timeout and the arrival restarts the timeout count, so the IIR
+        sampled right after it reports the level compare and not a timeout left
+        over from the previous encoding.
         """
         await self.csr_read(f"{label}_POP", UART_RBR)
         await self.csr_write(f"{label}_REFILL_THR", UART_RBR, 0x7E)

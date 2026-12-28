@@ -19,14 +19,15 @@ S1: with one entry matching secure and one matching non-secure traffic over
 S2: AxREGION, AxQOS and AxCACHE at 0x0 and 0xF and AxLOCK at 0 and 1 leave
     the response and the data unchanged, on AR and on AW. The cells are 4-byte
     transfers (AxSIZE 2). The probe registers sit behind the 64-to-32-bit
-    width converter of the SMC local crossbar (``fabric.adoc``, "Fabric
-    Topology": every AXI data path is 64 bits wide unless a converter narrows
-    it), which has to split a full-width beat in two, and AXI4 forbids
-    splitting a non-modifiable transaction (IHI 0022, A3.4.1), so a full-width
-    beat with AxCACHE[1] = 0 is not a transfer the filter alone decides.
-    One such 8-byte read with AxCACHE 0x0 is issued after the cells and its
-    response is printed as OBS-AXIIN-ATTR-FULLWIDTH without a compare; the
-    expected answer is the open question of #4246.
+    width converter of the SMC local crossbar (``fabric.adoc``,
+    "Dual-Network Architecture": the converters in front of the 32-bit
+    peripheral port mark each single-beat access modifiable, so a 64-bit access is two
+    32-bit accesses). After the cells, 8-byte transfers with AxCACHE 0x0, each
+    one address phase at the port: a read of VERSION_LO/VERSION_HI is OKAY
+    with both reset values; a write of two words to the first two
+    SCRATCH_COLD words is OKAY and 32-bit reads return each word in its own
+    register; a read of that pair, after 32-bit writes of two other words,
+    is OKAY with both words in their halves.
 S3: AxSIZE 0..3 on the 64-bit port each return the byte slice of the
     VERSION_LO RDL reset value that the size selects.
 S4: with ``allow_burst = 0`` the granule is the 8-byte data bus and only
@@ -66,6 +67,7 @@ from ocah_axi_vip import PROT_NONSECURE, RESP_OKAY, resp_name, worst_resp
 from ocah_jtag_vip import OcahJtagState
 
 from seq_lib.smu_addr_map import (
+    SMC_CHIP_CONFIG_VERSION_HI_RESET,
     SMC_CHIP_CONFIG_VERSION_LO,
     SMC_CHIP_CONFIG_VERSION_LO_RESET,
     filter_ctrl_bm,
@@ -92,6 +94,7 @@ from seq_lib.smu_tb_pins import smc_primary_reset, smu_axi_in_prefix
 
 VERSION_LO = SMC_CHIP_CONFIG_VERSION_LO
 VERSION_LO_RESET = SMC_CHIP_CONFIG_VERSION_LO_RESET
+VERSION_RESET = (SMC_CHIP_CONFIG_VERSION_HI_RESET << 32) | VERSION_LO_RESET
 SCRATCH_COLD = smc_addr("SMC_TOP_SMC_MISC_WRAP_SCRATCH_COLD_BASE_ADDR")
 
 _IN_CFG = "SMC_TOP_SMC_INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_FILTER_CONFIG_BASE_ADDR"
@@ -160,6 +163,12 @@ BURST_TYPE_BEATS = 4
 
 SCRATCH_PROT_BASE = 0x5A00_0000
 SCRATCH_QUAL_BASE = 0x5B00_0000
+SCRATCH_WIDE_HELD_LO = 0x3C5A_0F01
+SCRATCH_WIDE_HELD_HI = 0xC3A5_F0FE
+SCRATCH_WIDE_WR_LO = 0x6E17_A55A
+SCRATCH_WIDE_WR_HI = 0x91E8_5AA5
+SCRATCH_WIDE_RD_LO = 0x2D4B_7896
+SCRATCH_WIDE_RD_HI = 0xD2B4_8769
 SCRATCH_SINGLE = 0x5C5C_A5A5
 OUTBOUND_PATTERN = 0x5D5D_B6B6
 
@@ -187,7 +196,7 @@ OUTBOUND_TARGET = LOCAL_BASE_RESET + REMAP_WINDOWS_END
 # AxSIZE of the S2 qualifier cells: one 32-bit beat, which the 64-to-32-bit
 # width converter in front of the probe registers forwards without a split.
 QUAL_AXSIZE = 2
-# AxSIZE of the ungraded S2 observation: the whole 64-bit beat.
+# AxSIZE of the S2 full-width read: the whole 64-bit beat.
 FULL_WIDTH_AXSIZE = 3
 
 
@@ -518,7 +527,6 @@ class smu_axi_in_attribute_sweep_test_seq:
             "CHK-AXIIN-ATTR-QUAL 8 of 8 qualifier reads are OKAY with the VERSION_LO reset value",
             reads,
             {f"{f}=0x{v:x}": ("OKAY", VERSION_LO_RESET) for f, v in QUALIFIER_CELLS},
-            evidence="CHK-AXIIN-ATTR-QUAL",
         )
         sb.expect_eq(
             "CHK-AXIIN-ATTR-QUAL 8 of 8 qualifier writes are OKAY and land in SCRATCH_COLD",
@@ -533,33 +541,83 @@ class smu_axi_in_attribute_sweep_test_seq:
             (ar_count.take(), aw_count.take()),
             (16, 8),
         )
-        await self._observe_full_width_non_modifiable(master)
+        await self._check_full_width_non_modifiable(master, sb, ar_count, aw_count)
         self.s2_ok = True
 
-    async def _observe_full_width_non_modifiable(self, master) -> None:
-        """S2 observation: one full-width non-modifiable read, logged and not graded.
+    async def _check_full_width_non_modifiable(self, master, sb, ar_count, aw_count) -> None:
+        """S2: an 8-byte non-modifiable beat reaches both 32-bit registers it covers.
 
-        The qualifier cells above run at AxSIZE 2. This read keeps the 8-byte
-        beat with AxCACHE 0x0 in the run: the width converter in front of the
-        32-bit probe register has to split it, and a non-modifiable transfer
-        may not be split. Whether the answer is OKAY or SLVERR is the open
-        question of #4246, so the response and the data are printed under an
-        OBS token and neither is compared. The read is bounded by the same
-        AXI_TIMEOUT_NS as every other transfer of the leaf: a response that
-        never arrives still fails the leaf with the TIMEOUT message of _ax.
+        The qualifier cells above run at AxSIZE 2. These are 8-byte beats with
+        AxCACHE 0x0 to 32-bit registers behind the 64-to-32-bit converter.
+        Every word below differs from the other word of its pair and from the
+        word its register held, so a dropped, stale, copied or swapped half
+        fails.
         """
+        full = {"cache": 0x0, "size": FULL_WIDTH_AXSIZE}
+        scratch_hi = SCRATCH_COLD + 4
         resp, data = await self._read(
-            master,
-            VERSION_LO,
-            label="s2_obs_full_width_cache0",
-            length=8,
-            cache=0x0,
-            size=FULL_WIDTH_AXSIZE,
+            master, VERSION_LO, label="s2_rd_full_width_cache0", length=8, **full
         )
         self._log(
-            f"OBS-AXIIN-ATTR-FULLWIDTH cache=0x0 size={FULL_WIDTH_AXSIZE} (8B) "
-            f"resp={resp_name(resp)} data=0x{data:016x} (not graded, see #4246)"
+            f"CHK-AXIIN-ATTR-QUAL full-width cache=0x0 size={FULL_WIDTH_AXSIZE} (8B) "
+            f"read VERSION resp={resp_name(resp)} data=0x{data:016x}"
         )
+        sb.expect_eq(
+            "CHK-AXIIN-ATTR-QUAL the 8-byte AxCACHE 0x0 read of VERSION_LO/VERSION_HI is OKAY "
+            "with both reset values on one AR address phase",
+            (resp_name(resp), data, ar_count.take()),
+            ("OKAY", VERSION_RESET, 1),
+            evidence="CHK-AXIIN-ATTR-QUAL",
+        )
+
+        held = (SCRATCH_WIDE_HELD_LO, SCRATCH_WIDE_HELD_HI)
+        for addr, word in zip((SCRATCH_COLD, scratch_hi), held):
+            await self._write(master, addr, word, label=f"s2_wide_hold@0x{addr:08x}")
+        aw_count.take()
+        wresp, _ = await self._ax(
+            master,
+            write=True,
+            addr=SCRATCH_COLD,
+            payload=((SCRATCH_WIDE_WR_HI << 32) | SCRATCH_WIDE_WR_LO).to_bytes(8, "little"),
+            label="s2_wr_full_width_cache0",
+            **full,
+        )
+        aw_wide = aw_count.take()
+        landed = [
+            await self._read(master, addr, label=f"s2_wide_rb@0x{addr:08x}")
+            for addr in (SCRATCH_COLD, scratch_hi)
+        ]
+        landed = [(resp_name(r), d & 0xFFFF_FFFF) for r, d in landed]
+        self._log(
+            f"CHK-AXIIN-ATTR-QUAL full-width cache=0x0 write resp={resp_name(wresp)} "
+            f"32-bit read-back lo={landed[0]} hi={landed[1]}"
+        )
+        sb.expect_eq(
+            "CHK-AXIIN-ATTR-QUAL the 8-byte AxCACHE 0x0 write is OKAY on one AW address phase "
+            "and lands each word in its own SCRATCH_COLD register",
+            (resp_name(wresp), landed, aw_wide),
+            ("OKAY", [("OKAY", SCRATCH_WIDE_WR_LO), ("OKAY", SCRATCH_WIDE_WR_HI)], 1),
+            evidence="CHK-AXIIN-ATTR-QUAL",
+        )
+
+        for addr, word in zip((SCRATCH_COLD, scratch_hi), (SCRATCH_WIDE_RD_LO, SCRATCH_WIDE_RD_HI)):
+            await self._write(master, addr, word, label=f"s2_wide_load@0x{addr:08x}")
+        ar_count.take()
+        resp, data = await self._read(
+            master, SCRATCH_COLD, label="s2_rd_full_width_cache0_scratch", length=8, **full
+        )
+        self._log(
+            f"CHK-AXIIN-ATTR-QUAL full-width cache=0x0 read SCRATCH_COLD resp={resp_name(resp)} "
+            f"data=0x{data:016x}"
+        )
+        sb.expect_eq(
+            "CHK-AXIIN-ATTR-QUAL the 8-byte AxCACHE 0x0 read of two SCRATCH_COLD words is OKAY "
+            "with each word in its half on one AR address phase",
+            (resp_name(resp), data, ar_count.take()),
+            ("OKAY", (SCRATCH_WIDE_RD_HI << 32) | SCRATCH_WIDE_RD_LO, 1),
+            evidence="CHK-AXIIN-ATTR-QUAL",
+        )
+        aw_count.take()
 
     async def _step_size(self, master, sb, ar_count) -> None:
         """S3: every legal AxSIZE returns the byte slice of VERSION_LO it selects."""

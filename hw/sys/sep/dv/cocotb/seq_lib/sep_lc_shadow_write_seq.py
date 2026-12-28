@@ -48,8 +48,8 @@ class SepLcShadowWriteSeq(uvm_sequence):
     ``wstrb`` selects the bytes of the word the write carries; it is one
     contiguous run. A partial run is one 4-byte-size beat at the first strobed
     byte. ``graded`` False leaves the FEAT_CTRL reads ungraded too.
-    No text states the response of an LC_STATE write, so the scoreboard does not
-    grade it and the caller logs ``write_resp``.
+    The scoreboard does not grade the write response: the caller knows whether the
+    lifecycle rules refuse the write, and grades or logs ``write_resp``.
     """
 
     def __init__(

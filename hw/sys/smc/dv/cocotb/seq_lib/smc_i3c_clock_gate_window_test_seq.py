@@ -284,23 +284,29 @@ class smc_i3c_clock_gate_window_test_seq(SmcCsrSeq):
             ),
         )
 
-        # S4 other windows unaffected
-        await self._set_gate("S4")
+        # S4 other windows unaffected: the gate reads back set, and an I3C read after
+        # the probes is still refused, so the probes ran under the gate
+        s4_word = await self._set_gate("S4")
+        await self._read_ok("CG_S4_RB", CLOCK_GATE_CONTROL, s4_word)
         gpio = await self._read_ok("GPIO_PROBE_GATED", GPIO_PROBE)
         uart = await self._read_ok("UART_PROBE_GATED", UART_PROBE)
         assert gpio != GATED_RDATA and uart != GATED_RDATA, (
             f"GPIO 0x{gpio:08x} or UART 0x{uart:08x} returned the error word"
         )
+        await self._read_gated("S4_GATED", hci_version(0))
         await self._clear_gate("S4")
         i2c_only = (original & ~I3C_CG_EN) | I2C_CG_EN
         await self._write_ok("CG_I2C_ONLY", CLOCK_GATE_CONTROL, i2c_only)
+        await self._read_ok("CG_I2C_ONLY_RB", CLOCK_GATE_CONTROL, i2c_only)
         await self._read_ok("HCI_VERSION_I2C_ONLY", hci_version(0), I3C_HCI_VERSION_RESET)
         await self._write_ok("CG_I2C_RESTORE", CLOCK_GATE_CONTROL, original)
         self._mark("OTHER_WINDOWS")
         self._chk(
             "CHK-I3C-GATE-OTHER-WINDOWS",
-            "i3c_cg_en set: GPIO @ 0x%08x OKAY 0x%08x and UART @ 0x%08x OKAY 0x%08x, neither "
-            "0x%08X; only i2c_cg_en set (CLOCK_GATE_CONTROL=0x%x): I3C0 HCI_VERSION OKAY 0x%08x",
+            "i3c_cg_en set (CLOCK_GATE_CONTROL reads 0x%x): GPIO @ 0x%08x OKAY 0x%08x and UART "
+            "@ 0x%08x OKAY 0x%08x, then I3C0 HCI_VERSION SLVERR 0x%08X; only i2c_cg_en set "
+            "(CLOCK_GATE_CONTROL reads 0x%x): I3C0 HCI_VERSION OKAY 0x%08x",
+            s4_word,
             GPIO_PROBE,
             gpio,
             UART_PROBE,

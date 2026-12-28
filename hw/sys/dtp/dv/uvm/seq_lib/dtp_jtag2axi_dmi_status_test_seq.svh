@@ -87,7 +87,7 @@ class dtp_jtag2axi_dmi_status_test_seq extends dtp_jtag2axi_base_test_seq;
     select_dmi(t);
     dmi_raw(t, DTP_DM_DMCONTROL, 32'h1, DTP_DMI_OP_WRITE, DTP_DMI_SUCCESS, {ctx, ".write"}, 1'b1);
     dmi_zero_shift();
-    run_test_idle(DmiIdleTck);
+    run_test_idle(idle_tck());
     dtmcs_scan(t, complement | (32'(1) << DtpDtmcsDmihardresetBit), DTP_DMI_BUSY, {ctx, ".hard"});
     dtmcs_scan(t, ignored | (32'(1) << DtpDtmcsDmiresetBit), DTP_DMI_BUSY, {ctx, ".dmireset"});
     dtmcs_scan(t, complement, DTP_DMI_SUCCESS, {ctx, ".cleared"});
@@ -111,10 +111,10 @@ class dtp_jtag2axi_dmi_status_test_seq extends dtp_jtag2axi_base_test_seq;
             1'b1, nop_address, nop_data);
     dmi_raw(t, DTP_DM_SBADDRESS0, sbaddress0, DTP_DMI_OP_WRITE, DTP_DMI_SUCCESS, {ctx, ".write"},
             1'b0, 1'b1, clear_address, clear_data);
-    run_test_idle(DmiIdleTck);
+    run_test_idle(idle_tck());
     dmi_raw(t, DTP_DM_SBADDRESS0, $urandom(), DTP_DMI_OP_READ, DTP_DMI_SUCCESS, {ctx, ".read"},
             1'b0, 1'b1, DTP_DM_SBADDRESS0, sbaddress0);
-    run_test_idle(DmiIdleTck);
+    run_test_idle(idle_tck());
     dmi_raw(t, '0, '0, DTP_DMI_OP_NOP, DTP_DMI_SUCCESS, {ctx, ".fetch"}, 1'b0, 1'b1,
             DTP_DM_SBADDRESS0, sbaddress0);
   endtask
@@ -132,13 +132,13 @@ class dtp_jtag2axi_dmi_status_test_seq extends dtp_jtag2axi_base_test_seq;
     dmi_raw(t, DTP_DM_SBADDRESS0, op_data, DTP_DMI_OP_READ, DTP_DMI_SUCCESS, ctx, 1'b1);
     dmi_raw(t, DTP_DM_SBADDRESS0, ignored, DTP_DMI_OP_WRITE, DTP_DMI_BUSY, {ctx, ".busy"}, 1'b0,
             1'b1, DTP_DM_SBADDRESS0, op_data);
-    run_test_idle(DmiIdleTck);
+    run_test_idle(idle_tck());
     dmi_raw(t, '0, '0, DTP_DMI_OP_CLEAR, DTP_DMI_BUSY, {ctx, ".after_clear"}, 1'b0, 1'b1,
             DTP_DM_SBADDRESS0, sbaddress0);
     dmi_raw(t, '0, '0, DTP_DMI_OP_NOP, DTP_DMI_SUCCESS, {ctx, ".after_nop"}, 1'b0, 1'b1,
             DTP_DM_SBADDRESS0, sbaddress0);
     dmi_raw(t, DTP_DM_SBADDRESS0, '0, DTP_DMI_OP_READ, DTP_DMI_SUCCESS, ctx);
-    run_test_idle(DmiIdleTck);
+    run_test_idle(idle_tck());
     dmi_raw(t, '0, '0, DTP_DMI_OP_NOP, DTP_DMI_SUCCESS, {ctx, ".unwritten"}, 1'b0, 1'b1,
             DTP_DM_SBADDRESS0, sbaddress0);
   endtask
@@ -152,15 +152,15 @@ class dtp_jtag2axi_dmi_status_test_seq extends dtp_jtag2axi_base_test_seq;
     select_dmi(t);
     dmi_raw(t, DTP_DM_SBADDRESS0, sbaddress0, DTP_DMI_OP_WRITE, DTP_DMI_SUCCESS, ctx, 1'b1);
     dmi_zero_shift();
-    run_test_idle(DmiIdleTck);
+    run_test_idle(idle_tck());
     dmi_raw(t, DTP_DM_SBDATA0, $urandom(), DTP_DMI_OP_WRITE, DTP_DMI_BUSY, {ctx, ".ignored"}, 1'b0,
             1'b1, DTP_DM_SBADDRESS0, sbaddress0);
-    run_test_idle(DmiIdleTck);
+    run_test_idle(idle_tck());
     dtmcs_scan(t, 32'(1) << DtpDtmcsDmiresetBit, DTP_DMI_BUSY, {ctx, ".dmireset"});
     select_dmi(t);
     dmi_raw(t, DTP_DM_SBADDRESS0, '0, DTP_DMI_OP_READ, DTP_DMI_SUCCESS, {ctx, ".read"}, 1'b0, 1'b1,
             DTP_DM_SBADDRESS0, sbaddress0);
-    run_test_idle(DmiIdleTck);
+    run_test_idle(idle_tck());
     dmi_raw(t, '0, '0, DTP_DMI_OP_NOP, DTP_DMI_SUCCESS, {ctx, ".written"}, 1'b0, 1'b1,
             DTP_DM_SBADDRESS0, sbaddress0);
   endtask
@@ -174,7 +174,7 @@ class dtp_jtag2axi_dmi_status_test_seq extends dtp_jtag2axi_base_test_seq;
     select_dmi(t);
     dmi_raw(t, DTP_DM_SBADDRESS0, $urandom(), DTP_DMI_OP_READ, DTP_DMI_SUCCESS, ctx, 1'b1);
     dmi_zero_shift();
-    run_test_idle(DmiIdleTck);
+    run_test_idle(idle_tck());
     dmi_raw(t, '0, '0, DTP_DMI_OP_NOP, DTP_DMI_SUCCESS, {ctx, ".completed"}, 1'b0, 1'b1,
             DTP_DM_SBADDRESS0, sbaddress0);
   endtask
@@ -219,7 +219,7 @@ class dtp_jtag2axi_dmi_status_test_seq extends dtp_jtag2axi_base_test_seq;
     check_target_word(t, addr, data, size, {ctx, ".mem"});
     select_dmi(t);
     dmi_raw(t, DTP_DM_SBDATA0, '0, DTP_DMI_OP_READ, DTP_DMI_SUCCESS, {ctx, ".read"});
-    run_test_idle(DmiIdleTck);
+    run_test_idle(idle_tck());
     dmi_raw(t, '0, '0, DTP_DMI_OP_NOP, DTP_DMI_BUSY, {ctx, ".refused_read_nop"}, 1'b0, 1'b1,
             DTP_DM_SBDATA0, DmiDataBusy);
     dmi_raw(t, '0, '0, DTP_DMI_OP_CLEAR, DTP_DMI_BUSY, {ctx, ".refused_read_clear"}, 1'b0, 1'b1,
@@ -244,7 +244,7 @@ class dtp_jtag2axi_dmi_status_test_seq extends dtp_jtag2axi_base_test_seq;
     wait_sys_cycles($urandom_range(TckStopMax, TckStopMin));
     dmi_raw(t, DTP_DM_DMSTATUS, '0, DTP_DMI_OP_READ, DTP_DMI_BUSY, {ctx, ".stopped"}, 1'b0, 1'b1,
             DTP_DM_SBADDRESS0, op_data);
-    run_test_idle(DmiIdleTck);
+    run_test_idle(idle_tck());
     dmi_raw(t, '0, '0, DTP_DMI_OP_CLEAR, DTP_DMI_BUSY, {ctx, ".after_clear"}, 1'b0, 1'b1,
             DTP_DM_SBADDRESS0, sbaddress0);
     dmi_raw(t, '0, '0, DTP_DMI_OP_NOP, DTP_DMI_SUCCESS, {ctx, ".after_nop"}, 1'b0, 1'b1,

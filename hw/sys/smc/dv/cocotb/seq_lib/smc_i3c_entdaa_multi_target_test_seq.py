@@ -2,11 +2,9 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """ENTDAA on I3C0 with two targets, then a private write to each.
 
-The single-instance bench has no I3C target, so every transfer the other I3C
-leaves queue ends in an address NACK. This leaf puts two pin-level targets on
-the I3C0 bus (`smc_i3c_target_model.py`) and runs the dynamic address
-assignment the MIPI I3C Basic specification defines for a bus with several
-targets.
+This leaf puts two pin-level targets on the I3C0 bus
+(`smc_i3c_target_model.py`) and runs the dynamic address assignment the MIPI
+I3C Basic specification defines for a bus with several targets.
 
 I3C0 is brought up as the active controller the way
 `smc_i3c_private_write_test_seq.py` does. DAT entries 0 and 1 are preloaded
@@ -24,8 +22,9 @@ What must hold, and where it comes from:
 * The response descriptor reports success with the command's TID and, as the
   MIPI I3C HCI specification defines for an Address Assignment command, a data
   length of zero: no requested device is left without an address.
-* `hw/ip/i3ccore_wrap/doc/index.adoc` states the DCT layout: `PID_LO` holds the
-  first two PID bytes and `PID_HI` the next four, and `DYNAMIC_ADDRESS` holds
+* `hw/ip/i3ccore_wrap/doc/index.adoc` states the DCT layout: `PID_HI` holds
+  PID[47:16] (the first four PID bytes) and `PID_LO` holds PID[15:0] (the last
+  two), as MIPI I3C HCI Table 131 lays them out, and `DYNAMIC_ADDRESS` holds
   the address in bits 7:1 and its odd parity in bit 0. DCT entries 0 and 1 must
   hold the two targets' PID, BCR, DCR and address in the order they won.
 * Each target must then answer at its own address only: an Immediate Data
@@ -163,8 +162,8 @@ def entdaa_command(dev_index: int, dev_count: int, tid: int) -> tuple[int, int]:
 def expected_dct(target: I3cTarget, addr: int) -> dict[str, int]:
     """The DCT fields the wrapper document states for ``target`` given ``addr``."""
     return {
-        "PID_LO": target.pid >> 32,
-        "PID_HI": target.pid & 0xFFFF_FFFF,
+        "PID_LO": target.pid & 0xFFFF,
+        "PID_HI": target.pid >> 16,
         "BCR": target.bcr,
         "DCR": target.dcr,
         "DYNAMIC_ADDRESS": (addr << 1) | odd_parity(addr),
@@ -379,6 +378,11 @@ class smc_i3c_entdaa_multi_target_test_seq(SmcI3cHostSeq):
                 f"{ {k: hex(v) for k, v in self.dct[entry].items()} }; target '{target.name}' "
                 f"sent PID 0x{target.pid:012x}, BCR 0x{target.bcr:02x}, DCR 0x{target.dcr:02x} "
                 f"and was given 0x{addr:02x}, so it holds { {k: hex(v) for k, v in want.items()} }"
+            )
+            decoded_pid = (self.dct[entry]["PID_HI"] << 16) | self.dct[entry]["PID_LO"]
+            assert decoded_pid == target.pid, (
+                f"I3C{inst} DCT entry {entry} decodes as PID 0x{decoded_pid:012x} "
+                f"(PID_HI << 16 | PID_LO); target '{target.name}' sent PID 0x{target.pid:012x}"
             )
 
     async def write_each(self) -> None:

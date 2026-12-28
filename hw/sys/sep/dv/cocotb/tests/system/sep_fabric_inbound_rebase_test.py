@@ -195,7 +195,7 @@ LSU_PROT = 0b001
 def lsu_kwargs(addr: int, size: int, write: bool = False) -> dict:
     """SepAxiAccessSeq arguments for one access shaped as the VeeR LSU issues it.
 
-    hw/sys/sep/doc/cpu.adoc:76-92: AxPROT 0b001, SEP's source ID and one beat;
+    hw/sys/sep/doc/cpu.adoc:76-93: AxPROT 0b001, SEP's source ID and one beat;
     the other attributes, WUSER on a write included, come from ``lsu_attrs``.
     """
     return {
@@ -524,7 +524,7 @@ class sep_fabric_inbound_rebase_test(sep_base_test):
     async def _check_aperture_ports(self, base: int, size: int) -> None:
         """CHK-APERTURE-PORTS: the DUT aperture outputs carry the CSR read-back.
 
-        doc/integrator/src/smu-composition.adoc:127-133: ``sep_global_base_addr_o``
+        doc/integrator/src/smu-composition.adoc:156-164: ``sep_global_base_addr_o``
         and ``sep_region_size_o`` are 56 bits wide and come from the
         ``SEP_GLOBAL_BASE_ADDR`` and ``SEP_REGION_SIZE`` CSRs; the 32-bit
         ``SEP_REGION_SIZE`` is zero-extended to 56 bits. An X or Z bit fails.

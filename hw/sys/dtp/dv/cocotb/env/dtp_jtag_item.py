@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from enum import Enum
 
-from pyuvm import uvm_sequence_item
+from ocah_lib import OcahSequenceItem
 
 __all__ = ["DtpJtagItem", "DtpJtagOp"]
 
@@ -31,7 +31,7 @@ class DtpJtagOp(Enum):
     WRITE = "write"  # write a TDR by name with value
 
 
-class DtpJtagItem(uvm_sequence_item):
+class DtpJtagItem(OcahSequenceItem):
     """One TAP action with its stimulus fields and the results the driver fills in."""
 
     def __init__(self, name: str = "DtpJtagItem") -> None:

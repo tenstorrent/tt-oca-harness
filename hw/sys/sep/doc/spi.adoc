@@ -51,8 +51,9 @@ vendored OpenTitan SPI Host. Software submits command segments and moves data
 through the FIFOs; controller activity is available in `STATUS.ACTIVE`,
 not on a separate busy output.
 
-An 8-byte write is split into two 4-byte writes. If the byte strobes select
-only one half, the other reaches the AXI4-Lite bridge with all strobes clear.
+An 8-byte read or write is split into two 4-byte accesses, so it is not
+atomic. If the byte strobes of a write select only one half, the other reaches
+the AXI4-Lite bridge with all strobes clear.
 The bridge completes that no-op locally with OKAY and sends no TL-UL request.
 Forwarding it to the core would set `ERROR_STATUS.ACCESSINVAL` and return
 an error.

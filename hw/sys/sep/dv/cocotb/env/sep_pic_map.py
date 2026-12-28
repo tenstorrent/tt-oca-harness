@@ -18,9 +18,10 @@ Written from the specification, never from the RTL or a DUT read:
 
 The six sources whose idle level the specification does not state (13, 15, 16,
 37, 38 and 39) are masked in every compare that expects 0 or an exact word,
-and their value is logged with :func:`idle_unstated_line`. A firmware leaf
-receives :func:`meip_idle_mask_words` through its parameter block, so the host
-and the firmware use one mask.
+and their value is logged with :func:`idle_unstated_line`. A before == after
+compare over a window grades them too, except ``SELF_MOVING_SOURCES``; a
+firmware leaf receives :func:`meip_self_moving_words` through its parameter
+block, so the host and the firmware use one mask.
 
 Usage::
 
@@ -54,6 +55,16 @@ EXCLUDED_IDLE_SOURCES: tuple[int, ...] = (
     pic("Entropy pool pointer fault"),
 )
 
+# Excluded idle sources that move on their own: the pool low-water and fill
+# stall conditions follow the pool occupancy, which the EDN fills autonomously
+# (hw/sys/sep/doc/entropy_pool.adoc:25-28; sep_entropy_pool.rdl pool_low,
+# fill_stall). A before == after compare over a window masks only these and
+# logs their values; it grades the other excluded sources.
+SELF_MOVING_SOURCES: tuple[int, ...] = (
+    pic("Entropy pool low"),
+    pic("Entropy pool fill stall"),
+)
+
 SRC_MAILBOX: tuple[int, ...] = tuple(pic(f"Mailbox interrupt {k}") for k in range(8))
 SRC_DMA_ALERT = pic("DMA alert")
 SRC_SPI = pic("SPI IRQ")
@@ -84,6 +95,7 @@ def vec_mask(sources) -> int:
 VEC_ALL = (1 << NUM_VEC) - 1
 VEC_IDLE_MASK = vec_mask(EXCLUDED_IDLE_SOURCES)
 VEC_GRADED = VEC_ALL & ~VEC_IDLE_MASK
+VEC_SELF_MOVING = vec_mask(SELF_MOVING_SOURCES)
 
 
 def vec_masked(vec: int) -> int:
@@ -110,6 +122,11 @@ def meip_words(sources) -> list[int]:
 def meip_idle_mask_words() -> list[int]:
     """Per word, the bits of the six excluded idle sources."""
     return meip_words(EXCLUDED_IDLE_SOURCES)
+
+
+def meip_self_moving_words() -> list[int]:
+    """Per word, the bits of the self-moving sources (``SELF_MOVING_SOURCES``)."""
+    return meip_words(SELF_MOVING_SOURCES)
 
 
 def meip_masked(words) -> list[int]:

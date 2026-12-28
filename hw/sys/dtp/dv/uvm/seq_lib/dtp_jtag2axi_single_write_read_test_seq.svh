@@ -29,8 +29,10 @@ class dtp_jtag2axi_single_write_read_test_seq extends dtp_jtag2axi_base_test_seq
     seed_scenario_rng();
     `uvm_info(get_type_name(), $sformatf("=== %s single write-read ===", target), UVM_LOW)
     enable_all_debug();
-    tap_reset();
-    step(1'b0);
+    if (dtp_dv_cfg_pkg::JtagEnable) begin
+      tap_reset();
+      step(1'b0);
+    end
     addr = random_target_addr(t);
     write_neighbour_then_read(t, addr, "single_wr_rd", rdata, data);
     check_responder_activity(t, 3, "single_wr_rd");

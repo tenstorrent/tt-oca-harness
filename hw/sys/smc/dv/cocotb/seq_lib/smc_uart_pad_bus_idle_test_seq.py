@@ -35,8 +35,18 @@ Meanwhile no pad of the three other instances is selected or driven. After `UART
 four pads are released again.
 
 Before any write, pads 52 and 58 to 61 are not LSIO selected and their drivers are off on 64
-cycles: the direction map leaves the driver of a pad nobody owns off, and no function claims these
-five pads at reset.
+cycles. For pads 59 to 61 that is the `CTRL.PAD_EN` reset above. For pads 52 and 58 no single
+sentence says it; it is read from four texts together:
+
+* `hw/ip/gpio/doc/architecture.adoc`, "SMC Pad Ring": the functions the LSIO pad map assigns to
+  fixed pads do not include Thermal Emergency or OCCP, the functions of these two pads in the pad
+  table.
+* `doc/programmer/src/smc-programming.adoc`, "Selecting and Reclaiming LSIO": the pads with
+  permanently selected hardware functions do not include them either.
+* `hw/ip/gpio/regs/gpio_intf.rdl`: `lsio_select`, `interface_enable` and the `use_reg_*` bits reset
+  to 0, so no software selection exists at reset.
+* `architecture.adoc`, "GPIO data and direction selection": with no selection the pad has "Output
+  data 0, TX disabled".
 """
 
 from __future__ import annotations
@@ -78,8 +88,8 @@ FCR_RX_RESET = uart_16550_wo_u32("UART_16550_MAIN_WO__FCR__FIFO_ENABLE_bm") | ua
 
 #: Divisor latch value of the graded instances.
 DIVISOR = 1
-#: Upper bound of one bit time in peripheral clock periods: 16 samples of DIVISOR + 1 periods.
-BIT_PERIPH_CLOCKS = 16 * (DIVISOR + 1)
+#: Upper bound of one bit time in peripheral clock periods: 16 samples of DIVISOR periods.
+BIT_PERIPH_CLOCKS = 16 * DIVISOR
 #: Bit times the RX pad is held low: four 8N1 frames of ten bits.
 BREAK_BITS = 40
 #: `clk_smc_i` cycles a pad bus may take to follow a register write, and the length of a hold.

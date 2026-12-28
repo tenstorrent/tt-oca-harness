@@ -5,7 +5,7 @@
 Closes the UART cell of SMC-CLK-PERIPH.S1 (clk_rst.adoc: The Peripheral Clock
 Domain): UART0 transmits an all-zero frame and the TX low pulse, timestamped
 at simulation-time resolution, must equal nine bit times of
-16 x (DIVISOR + 1) clk_periph_i periods within two peripheral clocks; the
+16 x DIVISOR clk_periph_i periods within two peripheral clocks; the
 same frame on the SMC clock would fall outside that window on every seed.
 The AVSBus/I2C/I3C cells, SMC-CLK-REF.S4 (behavioural PLL model) and
 SMC-CLK-TELEM.S2 (smc_telemetry_reset_hold_test holds rst_telemetry_ni) are

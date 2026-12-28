@@ -11,9 +11,10 @@ from seq_lib.dtp_jtag2axi_clock_ratio_test_seq import dtp_jtag2axi_clock_ratio_t
 
 @pyuvm.test()
 class dtp_jtag2axi_clock_ratio_test(dtp_base_test):
-    """On every bridge, at a system clock retimed into each pass's ratio band, a DMI
-    operation is in progress within DTP_DMI_BUSY_TCK and complete from DTP_DMI_SETTLE_TCK
-    TCK cycles on, and a bus write and read complete."""
+    """On every bridge, at a system clock retimed into each pass's ratio band, faster or
+    slower than TCK, a DMI operation is in progress within DTP_DMI_BUSY_TCK and complete
+    from DTP_DMI_SETTLE_TCK TCK cycles times dtp_dmi_clock_scale on, and a bus write and
+    read complete."""
 
     use_axi_scoreboard = True
     axi_checker_required_ids = (

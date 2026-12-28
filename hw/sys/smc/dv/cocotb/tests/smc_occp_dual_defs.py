@@ -98,6 +98,33 @@ SCRATCH_SEP_RB_SECOND = SMC_CPU_CTRL_SCRATCH_6__REG_ADDR
 # makes the controller run ENTDAA instead of SETDASA).
 SCRATCH_TARGET_IDS = SMC_CPU_CTRL_SCRATCH_4__REG_ADDR
 SCRATCH_I3C_STATIC_ADDR_SHIFT = 16
+# Controller only, read by the occp_i2c_addr_probe image: four probe slots per word, one per
+# byte, bit 7 the valid flag and bits 6:0 the 7-bit I2C address of one write transfer.
+SCRATCH_I2C_PROBE_SLOTS = (SMC_CPU_CTRL_SCRATCH_5__REG_ADDR, SMC_CPU_CTRL_SCRATCH_6__REG_ADDR)
+I2C_PROBE_SLOT_VALID = 0x80
+
+# Controller only, latch pair test: the ordered pair (A, B) of LATCH_INTERFACES slots, B in bits
+# 15:8 and A in bits 7:0 under LATCH_PAIR_MARKER in bits 31:24; 0 when unpublished. On the target
+# this index carries the ROM's status buffer offset.
+SCRATCH_LATCH_PAIR = SMC_CPU_CTRL_SCRATCH_11__REG_ADDR
+LATCH_PAIR_MARKER = 0xA5
+LATCH_PAIR_SALT = 0x9E37_79B1
+
+# The ROM's polling order, so a slot is also the index it logs on latching.
+LATCH_INTERFACES = ("I3C0", "I3C1", "I3C3", "I2C0", "I2C1")
+
+
+def draw_latch_pair(seed: int) -> tuple[int, int]:
+    """Return the ordered pair (A, B) of distinct LATCH_INTERFACES slots for a run seed."""
+    a, b = random.Random((seed * LATCH_PAIR_SALT) & 0xFFFF_FFFF).sample(
+        range(len(LATCH_INTERFACES)), 2
+    )
+    return a, b
+
+
+def encode_latch_pair(a: int, b: int) -> int:
+    return (LATCH_PAIR_MARKER << 24) | (b << 8) | a
+
 
 # Target side: write the entry offset first; the controller proceeds once the base is non-zero.
 SCRATCH_JUMP_BASE = SMC_CPU_CTRL_SCRATCH_4__REG_ADDR
@@ -140,6 +167,7 @@ def status_mode_word(primary: bool, recovery: bool) -> int:
 SMC_STATUS_FW_ID_SMC_BL0 = 0x03
 SMC_STATUS_TYPE_STATUS = 0x01
 SMC_STATUS_TYPE_WARNING = 0x08
+SMC_STATUS_TYPE_ERROR = 0x0F
 
 
 def smc_status_word(msg_type: int, value: int) -> int:
@@ -214,6 +242,11 @@ def occp_i2c_address(addr_sel: int, chiplet_type: int = 0) -> int:
     return addr
 
 
+def occp_i2c_static_addresses(chiplet_type: int = 0) -> tuple[int, ...]:
+    """The fallback address of every ADDR_SEL value, each listed once."""
+    return tuple(sorted({occp_i2c_address(sel, chiplet_type) for sel in range(16)}))
+
+
 # interfaces.adoc, Address selection: {CHIPLET_TYPE[1:0], 1'b0, ADDR_SEL[3:0]}. Valid only while
 # the target's eFuse I3C slots are unprogrammed; I3C has no 0x55 replacement.
 def occp_i3c_fallback_address(addr_sel: int, chiplet_type: int = 0) -> int:
@@ -240,6 +273,14 @@ def strap_reg_addr(bit: int) -> tuple[int, int]:
 
 
 OCCP_SRAM_UPPER = 0xC016_0000
+# The SMC and SEP status rings, three metadata words and 512 slots each, end SRAM.
+STATUS_RING_BYTES = 4 * (3 + 512)
+SMC_STATUS_RING_BASE = OCCP_SRAM_UPPER - 2 * STATUS_RING_BYTES
+SEP_STATUS_RING_BASE = OCCP_SRAM_UPPER - STATUS_RING_BYTES
+# The target refuses OCCP access to its status rings, so target addresses end below them.
+OCCP_TARGET_UPPER = SMC_STATUS_RING_BASE
+# A secure target confines OCCP access to the SEP-safe range it publishes, which ends here.
+OCCP_SEP_SAFE_END = 0xC015_B000
 
 # Must clear the controller image's .data/.bss/stack, or the firmware overwrites the payload.
 BFM_STAGING_FLOOR = 0xC007_1000
@@ -257,7 +298,7 @@ def pick_payload_addresses(seed: int, payload_size: int) -> tuple[int, int]:
         return rng.randint(low, top) & ~0x7
 
     # The payload's main() must be position independent: the target address varies per run.
-    target = draw(OCCP_SRAM_BASE, OCCP_SRAM_UPPER)
+    target = draw(OCCP_SRAM_BASE, OCCP_TARGET_UPPER)
     staging = draw(BFM_STAGING_FLOOR, OCCP_SRAM_UPPER)
     return staging, target
 

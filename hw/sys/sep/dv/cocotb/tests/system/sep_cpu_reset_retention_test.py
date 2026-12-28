@@ -70,10 +70,12 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                           ``DMA_BUS_ERR_STATUS`` reads ``reg_path_err`` alone
                           and ``PERIPH_BUS_ERR_STATUS`` reads the aes, kmac,
                           otbn and wdt bits that the leaf latched before the
-                          pulses, and no other bit (``sep_cpu_ctrl.rdl:361-362``
-                          "Neither bit is cleared by a CPU-only reset",
-                          ``:413-414`` "No bit is cleared by a CPU-only
-                          reset"); the bits read 0 after the clear writes.
+                          pulses, and no other bit
+                          (``sep_cpu_ctrl.rdl:368``, DMA_BUS_ERR_STATUS:
+                          "Neither bit is cleared by a CPU-only reset";
+                          ``:421``, PERIPH_BUS_ERR_STATUS: "No bit is cleared
+                          by a CPU-only reset"); the bits read 0 after the
+                          clear writes.
                           Reach control CTRL-LATCH: each of those bits reads 1
                           before the first pulse.
   CHK-DBG-SYNC            full-CPU build: ``mpc_run_sync`` is constant while
@@ -103,16 +105,18 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
   CHK-DMA-COLDRST         the cold reset in the middle of a copy returns every
                           moved Secure DMA register, both status registers and
                           ``SW_RESET_N`` to their reset values, and
-                          ``ADDR_SPACE_ID`` reads its reset value; ``STATUS``
-                          reads its reset value in the SRAM zeroing window, and
-                          the destination reads 0 and does not change after it.
+                          ``ADDR_SPACE_ID`` reads its reset value; ``CONTROL``
+                          (armed field GO, read as 1 by CTRL-DMA-COLD-MID) reads
+                          its reset value; ``STATUS`` reads its reset value
+                          after the SRAM zeroing, and the destination reads 0
+                          and does not change after it.
   CHK-DMA-COLDRST-RECOVER a new copy after the cold reset completes and matches.
   CHK-SWRST-KEEP          per overlap run without a cold reset: the SPI
                           ``CONFIGOPTS``, DMA ``SRC_ADDR_LO`` and DMA range
                           registers written before the run read their written
                           values after the ``SW_RESET_N`` engine reset and the
                           pulse (``reset_controller.adoc:45-50``; SW_RESET_N
-                          fields table ``:92-104``: no SPI or DMA bit). The WDT pulse
+                          fields table ``:94-106``: no SPI or DMA bit). The WDT pulse
                           of the "before" band cannot cut the write, so every
                           seed has such a run; a leaf with none fails.
   CHK-WDT-COLD-RECOVER    last leg, every seed and build: a ``wdt_rst_ni`` pulse
@@ -126,8 +130,8 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                           bound after that B. The B of the cut write is logged,
                           not graded (INFO-WDT-INFLIGHT).
   CHK-MBX-CPURST          after each pulse sequence: the word pushed into one
-                          drawn mailbox before the sequence pops back equal (the
-                          read response code is logged in the same line). The mailboxes are system peripherals
+                          drawn mailbox before the sequence pops back equal, with
+                          an OKAY read response. The mailboxes are system peripherals
                           (``fabric.adoc``, Fabric Topology), which take
                           ``sep_reset_n`` (``clk_rst.adoc``, Reset
                           Architecture); a watchdog reset does not assert it,
@@ -155,7 +159,7 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                           ``doc/programmer/src/sep-programming.adoc``, lines
                           68-70 and 80-81); ``dbg_rstb_i`` resets only the EL2
                           debug module and the run-request synchronizer
-                          (``hw/sys/sep/doc/reset_controller.adoc``, line 81).
+                          (``hw/sys/sep/doc/reset_controller.adoc``, line 82).
                           Control CTRL-CPUCTRL-ARMED: before each sequence,
                           after the fault latch, each register reads its armed
                           value, which differs from its RDL reset value. The
@@ -204,10 +208,11 @@ handshake, from that handshake to the domain ``ip_rst_n`` fall, or at or after
 that fall); ``CTRL-WDT-INFLIGHT-PLACE`` (the cold-recover pulse falls after the
 write AW handshake with no ID-0 B seen, and rises before the calibrated B
 clock); ``CTRL-DMA-COLD-MID`` (``STATUS``
-reads BUSY=1 and DONE=0 before the cold reset, which falls less than one
-calibrated copy time after GO); ``CTRL-DEMOTE-COLD-CLEAR`` (the ``rst_ni`` pulse
-at the end of the demotion-hold leg returns ``DEMOTE_1`` and ``DEMOTE_2`` to
-their RDL reset value, so the readback of CHK-DEMOTE-HELD is live);
+reads BUSY=1 and DONE=0 and ``CONTROL`` reads GO=1 before the cold reset, which
+falls less than one calibrated copy time after GO); ``CTRL-DEMOTE-COLD-CLEAR``
+(the ``rst_ni`` pulse at the end of the demotion-hold leg returns ``DEMOTE_1``
+and ``DEMOTE_2`` to their RDL reset value, so the readback of CHK-DEMOTE-HELD is
+live);
 ``CTRL-JTAG-TRST-EDGE`` (``jtag_trst_probe_o`` falls and then rises in the
 ``jtag_trst_ni`` pulse). Info: ``INFO-AGG-UNLATCHED``
 records that ``host_path_err`` and the hmac, csrng and edn bits of
@@ -270,6 +275,7 @@ from seq_lib.sep_dma_ops import (
     SepDmaOps,
     SepMemWords,
     control_word,
+    dma_width_codes,
 )
 from seq_lib.sep_irq_aggregator_seq import (
     DMA_CLEAR_ADDR,
@@ -372,7 +378,7 @@ def _partial_byte_addr(block, reg: str) -> int:
 
 # Bridge faults latched before each CPU-only pulse sequence: the two in-extent
 # holes and a 1-byte write that misses an owned byte (a partial write) of an AES
-# and a watchdog register (sep_cpu_ctrl.rdl:402-406). Each access answers SLVERR.
+# and a watchdog register (sep_cpu_ctrl.rdl:410-414). Each access answers SLVERR.
 PERIPH_PARTIAL = {
     "aes": _partial_byte_addr(AES, "CTRL_AUX_REGWEN"),
     "wdt": _partial_byte_addr(WDT_TIMER, "WDOG_BARK_THOLD"),
@@ -404,7 +410,7 @@ COPY_SRC = SRAM_BASE + 0x0_8000
 COPY_DST = SRAM_BASE + 0x1_0000
 COPY_BYTES = 1024
 COPY_WORDS = COPY_BYTES // 4
-WIDTH_ENC = 2  # 4-byte beats
+WIDTH_ENC = dma_width_codes()["FOUR_BYTE"]
 
 _D = SECURE_DMA
 DMA_REGS = [
@@ -416,6 +422,7 @@ DMA_REG_BY_NAME = {r.name: r for r in DMA_REGS}
 CONTROL_ADDR = _D.addr("CONTROL")
 CONTROL_RD_MASK = sum(f.mask for f in register_fields(CONTROL_ADDR)[1] if f.access != "write-only")
 CONTROL_RESET = word_reset(CONTROL_ADDR) & CONTROL_RD_MASK
+CONTROL_GO = _D.field_mask("CONTROL", "go")
 INTR_STATE_ADDR = _D.addr("INTR_STATE")
 INTR_STATE_MASK = _D.mask32("INTR_STATE")
 INTR_STATE_RESET = _D.reset32("INTR_STATE")
@@ -1087,7 +1094,7 @@ class sep_cpu_reset_retention_test(sep_base_test):
             data = int(rd.rdata) & ((1 << 64) - 1)
             self._chk(
                 "CHK-MBX-CPURST",
-                data == self.mbx_word,
+                data == self.mbx_word and rd.resp_code == RESP_OKAY,
                 f"event={event} mbox={self.mbx_m} status=0x{int(st.rdata) & 0xFFFF_FFFF:x} "
                 f"status_resp={RESP_NAME[st.resp_code]} data=0x{data:016x} "
                 f"data_resp={RESP_NAME[rd.resp_code]} expect=0x{self.mbx_word:016x}",
@@ -1140,15 +1147,22 @@ class sep_cpu_reset_retention_test(sep_base_test):
                 f"bank={name} got=" + ",".join(f"0x{v:08x}" for v in got),
             )
 
-    async def _bank_ctl(self, event: str) -> None:
+    async def _bank_ctl(self, event: str, graded: bool = True) -> None:
         """CHK-BANK: the scratch banks after a reset event (``cpu.adoc``, Dual Scratch
         Register Banks; ``clk_rst.adoc``, Reset Architecture).
 
         Both banks hold their drawn non-reset words before the event. ``sep_reset_n``
         clears both (``COLD``); ``sep_cpu_reset_n`` clears the warm bank and the cold
         bank keeps its data (``WDT``); ``dbg_rstb_i`` asserts neither (``DBG``).
+
+        With ``graded`` the bank reads are the first scratch accesses after the
+        event and run in the caller's graded window; the window closes after them,
+        for the warm bank rewrite. An overlap run passes ``graded=False``: its
+        ``SW_RESET_N`` fall is a later reset event than the pulse, so the reads
+        run with the window closed.
         """
-        await self._close()
+        if not graded:
+            await self._close()
         expect = BANK_EXPECT[event]
         out = {}
         for name, addrs in (("warm", SCRATCH_WARM_ADDRS), ("cold", SCRATCH_COLD_ADDRS)):
@@ -1159,6 +1173,7 @@ class sep_cpu_reset_retention_test(sep_base_test):
                 out[name] = "cleared"
             else:
                 out[name] = "mixed:" + ",".join(f"0x{v:x}" for v in vals)
+        await self._close()
         line = (
             f"event={event} warm={out['warm']} cold={out['cold']} "
             f"expect_warm={expect[0]} expect_cold={expect[1]}"
@@ -1357,7 +1372,7 @@ class sep_cpu_reset_retention_test(sep_base_test):
             f"DMA_BUS_ERR_STATUS=0x{dst:x} expect=0x{DMA_REG_PATH_BIT:x} "
             f"PERIPH_BUS_ERR_STATUS=0x{pst:x} expect=0x{SEQ_SET:x}({','.join(SEQ_LATCHED)}) "
             f"after_clear={a40 | a42} status_after_clear=0x{dst2:x},0x{pst2:x} "
-            f"golden=sep_cpu_ctrl.rdl:361-362,413-414"
+            f"golden=sep_cpu_ctrl.rdl:368(DMA_BUS_ERR_STATUS),421(PERIPH_BUS_ERR_STATUS)"
         )
         if not ok:
             self.logger.error("CHK-AGG-SURVIVE FAIL: %s", self.agg[cls])
@@ -1550,7 +1565,7 @@ class sep_cpu_reset_retention_test(sep_base_test):
             self.armed[pd_.name] = pd_.reset
             if cold:
                 await self._rearm_after_cold()
-            await self._bank_ctl(f"{run.cls}+COLD" if cold else run.cls)
+            await self._bank_ctl(f"{run.cls}+COLD" if cold else run.cls, graded=False)
         # The WDT pulse of the "before" band ends before the write's AW handshake,
         # so it cannot cut the write and its run takes no cold reset.
         if n_keep == 0:
@@ -1565,7 +1580,7 @@ class sep_cpu_reset_retention_test(sep_base_test):
         """CHK-SWRST-KEEP: a SW_RESET_N engine reset leaves the SPI host and the DMA.
 
         ``hw/sys/sep/doc/reset_controller.adoc:45-50``: ``sep_reset_no`` resets
-        the SPI host and the DMA; the ``SW_RESET_N`` fields table (``:92-104``)
+        the SPI host and the DMA; the ``SW_RESET_N`` fields table (``:94-106``)
         has no SPI or DMA bit. Each SPI, DMA and DMA range register written
         before the run reads its written value after the engine reset and the
         CPU reset pulse.
@@ -2109,8 +2124,12 @@ class sep_cpu_reset_retention_test(sep_base_test):
         await self.mem.fill(COPY_DST, pat_b)
         await self.dma.wr(HSIE, 0)
         written = await self._program_copy()
-        # CONTROL with GO=0 and INITIAL_TRANSFER=1, then the INTR_STATE force: both
-        # read a value other than their RDL reset before the reset.
+        # CONTROL with INITIAL_TRANSFER=1 before GO, then the INTR_STATE force: both
+        # read a value other than their RDL reset at CTRL-COLD-ARMED. The armed
+        # CONTROL field at the reset is GO, which the DMA clears only after the
+        # operation completes (secure_dma.rdl CONTROL.GO): CTRL-DMA-COLD-MID
+        # requires GO=1 in the CONTROL read after GO, and that read is the
+        # CONTROL_pre of CHK-DMA-COLDRST.
         await self.dma.wr(CONTROL_ADDR, control_word(initial=1))
         await self.dma.wr(INTR_TEST_ADDR, INTR_TEST_MASK)
         # Both bus-error latches set before the reset (the step 4 error injection: a
@@ -2176,11 +2195,14 @@ class sep_cpu_reset_retention_test(sep_base_test):
         while self.clk < t_go + self.copy_delay:
             await RisingEdge(dut.clk_i)
         st_mid = await self.dma.read_status()
+        ctl_mid = await self.dma.rd(CONTROL_ADDR)
+        go_mid = int(bool(ctl_mid & CONTROL_GO))
         rst_clk = self.clk - t_go
         self._ctl(
             "CTRL-DMA-COLD-MID",
-            st_mid.busy == 1 and st_mid.done == 0 and rst_clk < self.c_run,
-            f"{st_mid.fmt()} rst_clk_after_go={rst_clk} copy_run_min={self.c_run} C={self.c}",
+            st_mid.busy == 1 and st_mid.done == 0 and go_mid == 1 and rst_clk < self.c_run,
+            f"{st_mid.fmt()} CONTROL=0x{ctl_mid & CONTROL_RD_MASK:08x} go={go_mid} expect_go=1 "
+            f"rst_clk_after_go={rst_clk} copy_run_min={self.c_run} C={self.c}",
         )
         m = self.taps.mark()
         res = await self.pulse_rst_ni(hold_cycles=self.plan.cold_width)
@@ -2210,16 +2232,17 @@ class sep_cpu_reset_retention_test(sep_base_test):
             "sw_pre": sw_pre,
             "armed_pre": armed_pre,
             "intr_pre": intr_pre,
-            "ctl_pre": ctl_pre,
+            "ctl_pre": ctl_mid,
             "dst_pre": dst_pre,
             "pst_pre": pst_pre,
             "st_mid": st_mid.raw,
         }
 
     async def _after_cold(self, c: dict) -> None:
-        # STATUS is read inside the SRAM zeroing window (clk_rst.adoc:58), where the
-        # next SRAM access of a copy that survived the reset still waits, so such a
-        # copy reads BUSY = 1 here.
+        # STATUS is read after the SRAM zeroing is done (pulse_rst_ni waits for it;
+        # clk_rst.adoc:58). BUSY and DONE reset to 0 and DONE was cleared before GO,
+        # so a copy that survived the reset reads BUSY = 1 (still running) or
+        # DONE = 1 (finished after the reset).
         st_r = DMA_REG_BY_NAME["STATUS"]
         st_cold = await self.dma.rd(st_r.addr)
         st_ok = field_compare(st_cold, st_r.reset, st_r.mask).ok
@@ -2245,7 +2268,8 @@ class sep_cpu_reset_retention_test(sep_base_test):
         asid = await self.dma.rd(asid_r.addr)
         asid_ok = field_compare(asid, asid_r.reset, asid_r.mask).ok
         # CONTROL (readable fields) and INTR_STATE are graded on every seed:
-        # CTRL-COLD-ARMED read both at a value other than their RDL reset.
+        # CTRL-DMA-COLD-MID read CONTROL with GO=1 and CTRL-COLD-ARMED read
+        # INTR_STATE at a value other than its RDL reset.
         ctl = await self.dma.rd(CONTROL_ADDR)
         intr = await self.dma.rd(INTR_STATE_ADDR)
         for name, got, exp, msk in (

@@ -15,7 +15,19 @@ could only be checked by verifying it, which is a weaker claim.
 VERIFY is walked twice, with the ACVP case that must verify and the one that
 must not. The RDL pass condition is ``MLDSA_VERIFY_RES`` equal to the first
 part of the submitted signature (c~). An engine that copies each submitted c~
-into the result register fails the rejecting case.
+into the result register fails the rejecting case. After VALID on each verify
+leg the leaf reads back ``MLDSA_PUBKEY`` and ``MLDSA_SIGNATURE`` (``sw = rw``,
+abr_reg.rdl), as the driver does after VALID
+(``hw/sys/sep/bootrom/prod/doc/abr-mldsa-driver.adoc:80-83``), and requires the
+vector (``CTRL-VERIFY-INPUT-LOADED``), so a reject is not caused by a lost
+``MLDSA_PUBKEY`` or ``MLDSA_SIGNATURE`` write after the zeroize.
+``MLDSA_EXTERNAL_MU`` is write-only (``abr_reg.rdl:190``) and cannot be read
+back, and a lost mu makes any engine reject, so the reject leg is graded only
+as far as mu delivery is shown. Delivery rests on the write gate, logged per
+leg as ``CTRL-VERIFY-MU-WRITTEN``: all 16 mu writes answer OKAY,
+READY is 1 before them, and VALID follows the ``MLDSA_CTRL`` write, which has
+the same ``swwe = abr_ready`` as ``MLDSA_EXTERNAL_MU`` (``abr_reg.rdl:77``,
+``:194``).
 
 VALID is sticky and READY does not re-assert until a zeroize, so each command
 is preceded by one. ML-KEM, the key-vault seed path and KEYGEN_SIGN (0x4) are
@@ -61,6 +73,7 @@ from seq_lib.sep_abr_keygen_seq import (
     CTRL_ZEROIZE,
     ERROR_INTERNAL_STS,
     IRQ_ABR_ERROR,
+    MU_WORDS,
     SIG_WORDS,
     ST_ERROR,
     ST_READY,
@@ -74,6 +87,14 @@ from seq_lib.sep_abr_keygen_seq import (
 # rather than the simulation timeout.
 _POLL_ITERS = 40000
 _POLL_GAP = 200
+# Zeroize wait: a bench reach bound, not a specification time. The ABR register
+# text gives no zeroize duration (vendor/chipsalliance/adams-bridge/upstream/src/
+# abr_top/rtl/abr_reg.rdl:78-80, CTRL.ZEROIZE). On this bench VALID reads 0 at the
+# first poll and READY returns about 1.6k clk_i cycles after the write, the same
+# on every leg. 100 polls of _POLL_GAP clocks (20k cycles) is over 12 times that,
+# so a legal zeroize passes and one that never completes fails on its own
+# CHK-ZEROIZE line inside the leaf timeout.
+_ZEROIZE_POLL_ITERS = 100
 
 
 @pyuvm.test()
@@ -101,24 +122,33 @@ class sep_abr_mldsa_sign_verify_kat_test(sep_base_test):
             "defect from a bit that is genuinely low."
         )
 
-    async def _wait_status(self, abr: SepAbr, mask: int, expect: int, *, what: str) -> int:
-        for _ in range(_POLL_ITERS):
+    async def _wait_status(
+        self, abr: SepAbr, mask: int, expect: int, *, what: str, iters: int = _POLL_ITERS
+    ) -> int:
+        for _ in range(iters):
             st = await abr.rd32(ABR_STATUS)
             if (st & mask) == expect:
                 return st
             if st & ST_ERROR:
                 raise AssertionError(f"{what}: STATUS.ERROR set (0x{st:08x})")
             await ClockCycles(cocotb.top.clk_i, _POLL_GAP)
-        raise AssertionError(
-            f"{what}: STATUS mask 0x{mask:x} never 0x{expect:x} in {_POLL_ITERS} polls"
-        )
+        raise AssertionError(f"{what}: STATUS mask 0x{mask:x} never 0x{expect:x} in {iters} polls")
 
     async def _zeroize(self, abr: SepAbr, *, what: str) -> int:
         """VALID is sticky and READY stays low until a zeroize, so commands cannot
         be issued back to back. Returns the first STATUS read with VALID clear."""
         await abr.wr32(ABR_CTRL, CTRL_ZEROIZE)
-        st_z = await self._wait_status(abr, ST_VALID, 0, what=f"{what} post-zeroize VALID clear")
-        await self._wait_status(abr, ST_READY, ST_READY, what=f"{what} post-zeroize READY")
+        tag = f"CHK-ZEROIZE FAIL leg={what}"
+        st_z = await self._wait_status(
+            abr,
+            ST_VALID,
+            0,
+            what=f"{tag}: post-zeroize VALID clear",
+            iters=_ZEROIZE_POLL_ITERS,
+        )
+        await self._wait_status(
+            abr, ST_READY, ST_READY, what=f"{tag}: post-zeroize READY", iters=_ZEROIZE_POLL_ITERS
+        )
         return st_z
 
     async def run_scenario(self) -> None:
@@ -199,7 +229,7 @@ class sep_abr_mldsa_sign_verify_kat_test(sep_base_test):
         # gated on the valid register and ZEROIZE also clears the signature
         # storage, so a zero window shows the signature is not readable,
         # NOT which of the two mechanisms closed it.
-        st_z = await self._zeroize(abr, what="after sign")
+        st_z = await self._zeroize(abr, what="sign")
         sig_z = await abr.read_words(ABR_SIGNATURE, SIG_WORDS)
         assert len(sig_z) == SIG_WORDS, (
             f"CHK-ZEROIZE FAIL: read {len(sig_z)} signature words after zeroize, "
@@ -238,13 +268,31 @@ class sep_abr_mldsa_sign_verify_kat_test(sep_base_test):
             ("accept", NIST_SV_OK_PK, NIST_SV_OK_MU, NIST_SV_OK_SIG, NIST_SV_OK_VERDICT),
             ("reject", NIST_SV_BAD_PK, NIST_SV_BAD_MU, NIST_SV_BAD_SIG, NIST_SV_BAD_VERDICT),
         ):
-            await self._wait_status(abr, ST_READY, ST_READY, what=f"pre-verify-{tag} READY")
+            st_rdy = await self._wait_status(
+                abr, ST_READY, ST_READY, what=f"pre-verify-{tag} READY"
+            )
             await abr.write_words(ABR_PUBKEY, list(pk))
-            await abr.write_words(ABR_EXTERNAL_MU, list(mu))
+            mu_okay = 0
+            for i, w in enumerate(mu):
+                await abr.wr32(ABR_EXTERNAL_MU + 4 * i, w)
+                mu_okay += 1
             await abr.write_words(ABR_SIGNATURE, list(vsig))
             await abr.wr32(ABR_CTRL, CMD_VERIFY | CTRL_EXTERNAL_MU)
             st = await self._wait_status(abr, ST_VALID, ST_VALID, what=f"verify-{tag} VALID")
             assert (st & ST_ERROR) == 0, f"verify-{tag}: VALID with ERROR (0x{st:08x})"
+            assert mu_okay == MU_WORDS and len(mu) == MU_WORDS, (
+                f"CTRL-VERIFY-MU-WRITTEN FAIL: leg={tag} {mu_okay} of {len(mu)} mu "
+                f"word(s) written OKAY, MLDSA_EXTERNAL_MU is {MU_WORDS} words"
+            )
+            self.logger.info(
+                "CTRL-VERIFY-MU-WRITTEN: leg=%s words=%d okay=%d "
+                "gate=READY_before(0x%08x),CTRL_taken(VALID 0x%08x)",
+                tag,
+                MU_WORDS,
+                mu_okay,
+                st_rdy,
+                st,
+            )
             res = await abr.read_words(ABR_VERIFY_RES, VERIFY_RES_WORDS)
             # Length before value: zip() stops at the shorter list.
             assert len(res) == VERIFY_RES_WORDS, (
@@ -256,6 +304,23 @@ class sep_abr_mldsa_sign_verify_kat_test(sep_base_test):
                 f"shorter than c~ ({VERIFY_RES_WORDS})"
             )
             results[tag] = res
+            for name, addr, exp in (
+                ("MLDSA_PUBKEY", ABR_PUBKEY, list(pk)),
+                ("MLDSA_SIGNATURE", ABR_SIGNATURE, list(vsig)),
+            ):
+                rb = await abr.read_words(addr, len(exp))
+                diff = [i for i, (a, b) in enumerate(zip(rb, exp)) if a != b]
+                assert len(rb) == len(exp) and not diff, (
+                    f"CTRL-VERIFY-INPUT-LOADED FAIL: verify-{tag}: {name} read back "
+                    f"{len(rb)} word(s), {len(diff)} different from the written "
+                    f"{len(exp)} word(s){f', first at word {diff[0]}' if diff else ''}"
+                )
+                self.logger.info(
+                    "CTRL-VERIFY-INPUT-LOADED: verify-%s: %s words 0..%d read back as written",
+                    tag,
+                    name,
+                    len(exp) - 1,
+                )
             mismatch = next(
                 (i for i, (got, exp) in enumerate(zip(res, c_tilde)) if got != exp),
                 None,
@@ -286,10 +351,18 @@ class sep_abr_mldsa_sign_verify_kat_test(sep_base_test):
                     res[mismatch],
                     c_tilde[mismatch],
                 )
-            await self._zeroize(abr, what=f"after verify-{tag}")
+            st_vz = await self._zeroize(abr, what=f"verify-{tag}")
+            self.logger.info(
+                "CHK-ZEROIZE PASS: leg=verify-%s status=0x%08x (VALID=0, then READY=1)",
+                tag,
+                st_vz,
+            )
 
         assert results["accept"] != results["reject"], (
             "CHK-VERIFY-REJECT FAIL: accept and reject returned the same "
             f"{VERIFY_RES_WORDS}-word MLDSA_VERIFY_RES, so the result register "
             "is not updated per command"
+        )
+        self.logger.info(
+            "CHK-VERIFY-REJECT PASS: results_differ=1 (accept and reject MLDSA_VERIFY_RES differ)"
         )

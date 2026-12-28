@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+#
+# ROM lockout of the Key Manager CPU against SRAM_EXEC_MODE.enable
+# (../../props/sep_km_lockout_props.sv). Top sep_km_lockout_sby_top: the real
+# km_reset_conditioner, picorv32_wrapper, km_axi_lite_xbar and km_csr, wired as key_manager wires
+# them, with every top input free. There is no assumption: the props gate their checks on a flop
+# that is set by the first cycle with both KM resets asserted. The files are read without FORMAL:
+# picorv32.sv holds a FORMAL block that the slang front end rejects, so the props are plain
+# immediate asserts.
+#
+# One task per label: the task removes every other assert after flatten and checks that its label
+# is there exactly once. A task named ast_* must PASS: the property holds unbounded. A task named
+# tw_* is a twin and must FAIL with a counterexample that replays the failure: it shows that the
+# signals of the ast_ labels move in this model, so their proofs are not vacuous.
+# Engine per task: every ast_ task runs abc pdr in prove mode. The twins (tag deep) run abc bmc3
+# in bmc mode to depth 150: each needs the CPU to boot from free ROM data and write km_csr, they
+# are graded only on FAIL with a replayed counterexample, so the engine bounds how long they
+# search and never backs a claim.
+# aigsmt none keeps the AIGER witness and skips the SMT replay; run_sep_fv.sh replays the witness
+# with yosys sim. See ../../README.md.
+
+[tasks]
+ast_km_lockout_needs_exec_mode
+ast_km_rav_needs_exec_mode
+tw_km_lockout_engage : deep
+tw_km_rav_raised : deep
+tw_km_exec_mode_set : deep
+tw_km_exec_mode_drop : deep
+
+[options]
+~deep: mode prove
+deep: mode bmc
+deep: depth 150
+timeout 3600
+aigsmt none
+
+[engines]
+~deep: abc pdr
+deep: abc bmc3
+
+[script]
+plugin -i slang
+read_slang --top sep_km_lockout_sby_top --compat vcs --single-unit --allow-use-before-declare --timescale=1ns/1ps -f sep_fv.f sep_km_lockout_props.sv sep_km_lockout_sby_top.sv
+hierarchy -top sep_km_lockout_sby_top
+flatten
+chformal -assume -remove t:$assume t:$check %u n:*asm_* %d
+select -assert-count 0 t:$assume t:$check %u n:*asm_* %i
+select -set asserts t:$assert t:$check %u
+ast_km_lockout_needs_exec_mode: select -set keep @asserts n:*ast_km_lockout_needs_exec_mode* %i
+ast_km_rav_needs_exec_mode: select -set keep @asserts n:*ast_km_rav_needs_exec_mode* %i
+tw_km_lockout_engage: select -set keep @asserts n:*tw_km_lockout_engage* %i
+tw_km_rav_raised: select -set keep @asserts n:*tw_km_rav_raised* %i
+tw_km_exec_mode_set: select -set keep @asserts n:*tw_km_exec_mode_set* %i
+tw_km_exec_mode_drop: select -set keep @asserts n:*tw_km_exec_mode_drop* %i
+select -assert-count 1 @keep
+chformal -assert -remove @asserts @keep %d
+prep -top sep_km_lockout_sby_top
+
+[files]
+../../build/sep_fv.f
+../../props/sep_km_lockout_props.sv
+sep_km_lockout_sby_top.sv

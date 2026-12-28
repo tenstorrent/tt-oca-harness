@@ -1,13 +1,20 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc. -->
 
-AXI-Lite Address Demux DV
-=========================
+Primitive IP-level DV
+=====================
 
-IP-level cocotb bench for `hw/common/ocah_prim/rtl/prim_axil_addr_demux.sv`,
-running on the unified DV flow (`tools/dv/run_dv.py`, DUT name
-`prim_axil_addr_demux`). The DV root sits outside the `hw/ip/<name>/dv`
-convention, so the DUT is registered in `hw/common/dv/configs/duts.toml`.
+IP-level cocotb benches for three primitives, running on the unified DV flow
+(`tools/dv/run_dv.py`): the AXI-Lite address demux
+`hw/common/ocah_prim/rtl/prim_axil_addr_demux.sv` (DUT name
+`prim_axil_addr_demux`), described first, the reference counter
+`hw/common/ocah_prim/rtl/prim_refclk_count_w_cdc.sv` (DUT name
+`prim_refclk_count_w_cdc`, see [Reference Counter CDC Bench](#reference-counter-cdc-bench))
+and the AXI to narrower AXI-Lite converter
+`hw/common/ocah_prim/rtl/prim_axi_to_axil_dw.sv` (DUT name
+`prim_axi_to_axil_dw`, see [AXI to AXI-Lite Converter Bench](#axi-to-axi-lite-converter-bench)).
+The DV root sits outside the `hw/ip/<name>/dv` convention, so the DUTs are
+registered in `hw/common/dv/configs/duts.toml`.
 
 Layout
 ------
@@ -87,3 +94,68 @@ last carried.
 * `addr_demux_sweep_test` — every word of the ranges' page and of the pages
   either side of it, then the first word of every range with each address bit
   above the page offset flipped in turn.
+
+Reference Counter CDC Bench
+---------------------------
+
+* `prim_refclk_count_w_cdc_sim_cfg.toml` — flow configuration. The Bender
+  target `prim_refclk_count_w_cdc` selects the counter and its closure. It defines `OCAH_OT_INC_ASSERT` and passes `--assert`, so
+  the counter's assertions are checked.
+* `tb/prim_refclk_count_w_cdc_tb_top.sv` — one 64-bit counter with counting
+  enabled. Both clocks, the reset and the update port are driven from cocotb.
+* `cocotb/tests/refclk_count_reload_test.py` — the reload test.
+* `testlists/prim_refclk_count_w_cdc.toml` — the test at three clock ratios.
+
+```bash
+python3 tools/dv/run_dv.py --dut prim_refclk_count_w_cdc --items all --tool verilator
+```
+
+`refclk_count_reload_test` writes random 64-bit values in three legs: 300
+single writes, each followed by a wait until the readback is at or just above
+it; 100 runs of three writes exactly eight refclk periods apart; and 100 runs of
+three writes, each on the first out_clk cycle the update FIFO accepts one. Two
+rules grade every out_clk sample of the readback. It equals the previous sample
+or one more, or, while a write is pending, lies within 64 counts above a written
+value. For four samples after a refclk edge that changes more than one bit of
+the synchronizer input, it equals the sample before that edge.
+
+`+out_clk_ratio=<n>` sets out_clk to n times the refclk frequency; the testlist
+runs 1, 2 and 5. At 2 and 5 the test adds `+cdc_instrumentation_enabled=1`,
+which lets the synchronizer model delay each changing bit by one destination
+cycle at random, so a mixed capture also breaks the first rule. Below 2 the
+model can delay one bit over several cycles while the source keeps changing,
+which no flop does, so the 1 item runs without it and relies on the second rule.
+
+AXI to AXI-Lite Converter Bench
+-------------------------------
+
+* `prim_axi_to_axil_dw_sim_cfg.toml` — flow configuration. The Bender target
+  `prim_axi_to_axil_dw` selects the converter; `axi_rtl` and
+  `common_cells_rtl` bring its closure.
+* `tb/prim_axi_to_axil_dw_tb_top.sv` — one 64-bit to 32-bit converter. The
+  write channels of both ports are driven from cocotb, `s_bready` included.
+* `cocotb/tests/axi_to_axil_dw_bresp_test.py` — the write response tests.
+* `testlists/prim_axi_to_axil_dw.toml` — the testlist.
+
+```bash
+python3 tools/dv/run_dv.py --dut prim_axi_to_axil_dw --items all --tool verilator
+```
+
+`axi_to_axil_dw_bresp_test` checks that a write is answered with the errors of
+its own narrow writes and no others. In every test a response must hold until its
+handshake, and no further response may follow in the 32 cycles after the last
+expected one:
+
+* `error_stays_with_its_write` — SLVERR for one write and OKAY for the next
+  return while a third write still waits for its data. Only the first is
+  answered SLVERR.
+* `stalled_response_does_not_change` — the same writes, but each response waits
+  10 cycles for `s_bready`. The third write gets its data while the response of
+  the second one waits, and that response must stay OKAY.
+* `split_burst_keeps_its_error` — a 200-beat burst of 64-bit data leaves the
+  width converter as two bursts, with an error in the first. The burst is
+  answered SLVERR and the write after it OKAY.
+* `split_burst_merges_its_errors` — the same burst with an error in the second
+  part only, and with SLVERR and DECERR in the two parts in both orders. The
+  answer is the one `axi_pkg::resp_precedence` gives: DECERR before SLVERR before
+  OKAY.

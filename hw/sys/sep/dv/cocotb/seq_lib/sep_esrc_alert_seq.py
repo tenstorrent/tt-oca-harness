@@ -17,6 +17,7 @@ any real failure, which is what makes the aggregate slot provable per source.
 
 from __future__ import annotations
 
+from env.sep_spec_tables import agg_from_pic
 from sep_reg_meta import ENTROPY_SOURCE, sym
 
 from seq_lib.sep_axi_reg_driver import SepAxiRegDriver
@@ -46,8 +47,7 @@ ERR_MASK = ENTROPY_SOURCE.fields("MAIN_SM_STATUS")["ERR"]["bm"]
 PF_BIT = PF_MASK.bit_length() - 1
 ALERT_BIT = ALERT_MASK.bit_length() - 1
 ERR_BIT = ERR_MASK.bit_length() - 1
-# Aggregator slot, not an RDL CSR field: no symbol exists for it.
-IRQ_AGG_IDX = 15  # PIC source 16
+IRQ_AGG_IDX = agg_from_pic("Entropy source IRQ")
 TRIP_WINDOW = 64
 # Three failing windows, not one. entropy_source.rdl ALERT_THRESHOLD.THRESHOLD is
 # the "number of consecutive failing windows that triggers the alert", and
@@ -57,10 +57,6 @@ TRIP_WINDOW = 64
 # and no denomination -- windows, per-test pulses, or per-lane events -- is
 # distinguishable at a count of one.
 TRIP_THRESHOLD = 3
-# Windows keep accumulating between the trip and the poll that observes it, so
-# the upper bound carries slack. It stays far below the per-test pulse rate the
-# same run produces, which is what rejects a counter denominated in events.
-ANY_FAIL_SLACK = 8
 
 # entropy_source.rdl INTR_TEST: every source the register defines, each a
 # write-one-to-pulse singlepulse field. Taken from the generated export so a
@@ -84,7 +80,8 @@ HEALTH_STATUS_MASK = ENTROPY_SOURCE.fields("HEALTH_TEST_STATUS")["HEALTH_STATUS"
 
 # entropy_source.rdl HEALTH_TEST_STATUS: "repetition [0], APT high or low [3],
 # Markov high [4], and Markov low [5]". The generator-status registers carry the
-# same allocation. Bits 1:2 and 6:7 are reserved and must never latch.
+# same allocation. The RDL assigns no failure to bits 1:2 and 6:7; INFO-HT-RSVD
+# logs them, not graded.
 HEALTH_LANE_MASK = (1 << 0) | (1 << 3) | (1 << 4) | (1 << 5)
 HEALTH_RSVD_MASK = HEALTH_STATUS_MASK & ~HEALTH_LANE_MASK
 
@@ -97,6 +94,9 @@ HEALTH_RSVD_MASK = HEALTH_STATUS_MASK & ~HEALTH_LANE_MASK
 FAIL_LANES = ("REPCNT", "APT_HI", "APT_LO", "MARKOV_HI", "MARKOV_LO")
 TOTAL_FAILS_ADDR = {lane: sym(f"ENTROPY_SOURCE_{lane}_TOTAL_FAILS_REG_ADDR") for lane in FAIL_LANES}
 ALERT_FAIL_FIELD = {lane: f"{lane}_FAIL_COUNT" for lane in FAIL_LANES}
+_REPCNT_ALERT = ENTROPY_SOURCE.fields("ALERT_FAIL_COUNTS")["REPCNT_FAIL_COUNT"]
+# Saturation value of the 4-bit alert counter: a baseline already here cannot rise.
+ALERT_FAIL_MAX = _REPCNT_ALERT["bm"] >> _REPCNT_ALERT["bp"]
 
 # entropy_source.rdl instantiates one health-status register per generator.
 GENERATOR_HEALTH_ADDR = tuple(
@@ -131,6 +131,12 @@ class SepEsrcAlert(SepAxiRegDriver):
         )
         await self._wr(ESRC_DECORRELATOR_CTRL, DECOR_CTRL_DIV8)
         await self._wr(ESRC_RING_OSC_ENABLE, RING_OSC_ALL_ON)
+
+    async def set_module_enable(self, value: int) -> None:
+        """Write CTRL.MODULE_ENABLE and keep every other CTRL field as read."""
+        meta = ENTROPY_SOURCE.fields("CTRL")["MODULE_ENABLE"]
+        ctrl = await self._rd(ESRC_CTRL)
+        await self._wr(ESRC_CTRL, (ctrl & ~meta["bm"]) | ((value << meta["bp"]) & meta["bm"]))
 
     async def leave_alert_hang(self) -> None:
         await self._wr(

@@ -29,10 +29,11 @@ Two halves, the same split as the port-arbitration leaf:
   and CSRNG rows). The probe is therefore the observable that a control shows
   live; the status bit is a second consequence only. Read data is graded on the
   whole 64-bit s_axi R beat.
-* The TB-owned instance ``u_tbadp_vehicle``, driven pin-level, for the refusal
-  conditions one AXI master transfer cannot place at a DUT port (a full 64-bit
-  beat, a zero strobe, the strobe of the other lane, a misaligned write
-  address) and the misaligned reads at every byte offset of both lanes. Its
+* The TB-owned instance ``u_tbadp_vehicle``, driven pin-level, for the refused
+  write patterns the DUT adapters do not get in this leaf (WSTRB 0x0F at address
+  bit 2 = 1, a full 64-bit strobe, a zero strobe, a misaligned write address),
+  also WSTRB 0xF0 at bit 2 = 0, and the misaligned reads at every byte offset of
+  both lanes. Its
   downstream side is observed directly on ``tbadp_fwd_o``.
 
 CHK-REFUSE-ANCHOR: both lanes' PERIPH_BUS_ERR_STATUS bits are clear before any
@@ -56,6 +57,19 @@ the forward probe, and reads back through a read the probe sees as a read. This
 is what makes the "probe low" and "register unchanged" halves able to fail: the
 probe sees a forwarded access, and the value the refused write carried lands
 when the adapter does forward it. The register is then restored and read back.
+
+CHK-REFUSE-DUT-WRONG-LANE: one AxSIZE 3 beat at the lane's 8-byte granule
+{INTR_STATE, INTR_ENABLE} (address bit 2 = 0) with WSTRB 0xF0, the strobe of
+the bit 2 = 1 lane, and WDATA carrying the control pattern in both words.
+architecture.adoc:81-82 forwards a write at bit 2 = 0 only with WSTRB 0x0F, so
+:87 refuses this beat: BRESP is SLVERR, the lane adapter accepted the AW and W
+at its AXI-Lite-64 input (drbg_<lane>_axil_chan_o, no X/Z cycle), the forward
+probe is low and known on every cycle, the lane's status bit stays clear, and
+both words of the granule read back as before the beat. CHK-REFUSE-STIM first
+grades the s_axi pins: one AW at the granule with AWSIZE 3 and one W beat with
+WSTRB 0xF0, the WDATA given and WLAST 1. The positive control is
+CHK-REFUSE-DUT-CONTROL of the same lane: the pattern does land through a
+supported write, and the probe sees it.
 
 CHK-REFUSE-DUT-LANE: an AxSIZE 2 read of the bit 2 = 0 word of the granule
 answers OKAY with the whole R beat equal to {32'h0, word}, and one of the bit
@@ -85,10 +99,11 @@ responder's word in the lane address bit 2 selects and zero in the other lane.
 FCOV: ``sep_crypto_bus_access_cg`` bins ``x_drbg_lane`` and ``cp_lane_refuse``
 sample only in the owner window of this leaf, and only for a cell whose pass
 bit of ``crypto_bus_pass`` the leaf sets after the check that grades that
-access passes. Per DUT lane there are three windows: the refused write with
-CHK-REFUSE-DUT-WRITE and CHK-REFUSE-DUT-CONTROL, the two lane reads with
-CHK-REFUSE-DUT-LANE, and the misaligned read with CHK-REFUSE-DUT-READ. The
-neighbour reads run with the window closed. A FAIL closes the window before it
+access passes. Per DUT lane there are four windows: the refused write with
+CHK-REFUSE-DUT-WRITE and CHK-REFUSE-DUT-CONTROL, the wrong-lane strobe beat with
+CHK-REFUSE-DUT-WRONG-LANE, the two lane reads with CHK-REFUSE-DUT-LANE, and the
+misaligned read with CHK-REFUSE-DUT-READ. The neighbour reads and the granule
+reads before the wrong-lane beat run with the window closed. A FAIL closes the window before it
 raises, so the cell of a failing access never samples. The vehicle has no bins.
 """
 
@@ -98,6 +113,7 @@ import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles
 from env.sep_axi_agent import SepAxiOp
+from env.sep_ext_raw_write import SepExtRawWrite
 from env.sep_fcov_gate import (
     CRYPTO_BUS_PASS_DRBG_LANE,
     CRYPTO_BUS_PASS_LANE_REFUSE,
@@ -108,16 +124,25 @@ from env.sep_fcov_gate import (
 from env.sep_seeded_rng import SepSeededRng
 from env.sep_spec_tables import axi_lane_strobe
 from sep_base_test import sep_base_test
-from seq_lib.sep_drbg_adapter_port_seq import AR_VALID, AW_VALID, W_VALID
+from sep_reg_meta import sym
+from seq_lib.sep_drbg_adapter_port_seq import (
+    AR_VALID,
+    AW_VALID,
+    RETIRE_TIMEOUT_CYCLES,
+    W_VALID,
+)
 from seq_lib.sep_drbg_adapter_refusal_seq import (
     DUT_LANES,
     FWD_READ,
     FWD_WRITE,
+    LANE_BYTES,
     POST_RESP_CYCLES,
     RESP_OKAY,
     RESP_SLVERR,
     TBADP_RESPONDER_RDATA,
     VEHICLE_REFUSED,
+    FwdWatch,
+    PortWatch,
     RefusalVehicle,
     SepDrbgLaneRefusal,
     granule_for,
@@ -131,11 +156,14 @@ TEST = "sep_drbg_axil_adapter_refusal_test"
 
 # Pass bits of crypto_bus_pass for this leaf's cells (cov/sv/sep_fcov.sv,
 # CxbPassDl and CxbPassLr): x_drbg_lane value v = {edn, kind} on bit
-# PASS_DL + v (kind 0 bit 2 = 0 read, 1 bit 2 = 1 read, 2 misaligned read);
-# cp_lane_refuse value edn on bit PASS_LR + edn.
+# PASS_DL + v (kind 0 bit 2 = 0 read, 1 bit 2 = 1 read, 2 misaligned read,
+# 3 wrong-lane strobe write); cp_lane_refuse value edn on bit PASS_LR + edn.
 PASS_DL = CRYPTO_BUS_PASS_DRBG_LANE
 PASS_LR = CRYPTO_BUS_PASS_LANE_REFUSE
-DL_RD_LANE0, DL_RD_LANE1, DL_MISALIGNED = 0, 1, 2
+DL_RD_LANE0, DL_RD_LANE1, DL_MISALIGNED, DL_WRONG_LANE = 0, 1, 2, 3
+
+# AxSIZE of one full 64-bit beat.
+SIZE_64 = 3
 
 # clk_i edges the window stays open after the pass bits are written: the edge
 # that registers the write plus one on which the sampler compares it.
@@ -159,6 +187,7 @@ class sep_drbg_axil_adapter_refusal_test(sep_base_test):
         "CHK-REFUSE-STIM",
         "CHK-REFUSE-DUT-WRITE",
         "CHK-REFUSE-DUT-CONTROL",
+        "CHK-REFUSE-DUT-WRONG-LANE",
         "CHK-REFUSE-DUT-LANE",
         "CHK-REFUSE-DUT-READ",
         "CHK-REFUSE-VEH",
@@ -227,6 +256,7 @@ class sep_drbg_axil_adapter_refusal_test(sep_base_test):
         self, drv: SepDrbgLaneRefusal, idx: int, lane, plan, granule, baseline: int
     ) -> None:
         await self._dut_refused_write(drv, idx, lane, plan, baseline)
+        await self._dut_wrong_lane_write(drv, idx, lane, plan, baseline)
         await self._dut_lane_read(drv, idx, lane, granule)
         await self._dut_misaligned_read(drv, idx, lane, plan)
 
@@ -320,6 +350,107 @@ class sep_drbg_axil_adapter_refusal_test(sep_base_test):
             ctl_rd_fwd.describe(),
             baseline,
             rst_rd,
+        )
+
+    async def _dut_wrong_lane_write(
+        self, drv: SepDrbgLaneRefusal, idx: int, lane, plan, baseline: int
+    ) -> None:
+        tag = lane.name
+        base = sym(f"{lane.block.block}_INTR_STATE_REG_ADDR")
+        if base % (2 * LANE_BYTES) or lane.reg_addr != base + LANE_BYTES:
+            raise ValueError(
+                f"{tag} INTR_STATE@0x{base:08x} / INTR_ENABLE@0x{lane.reg_addr:08x} is not one "
+                f"8-byte granule with INTR_ENABLE in the bit 2 = 1 word"
+            )
+        state_mask = lane.block.mask("INTR_STATE")
+        wstrb = axi_lane_strobe(base + LANE_BYTES)
+        wdata = plan.pattern << (8 * LANE_BYTES) | plan.pattern
+
+        # Window closed: the granule's words before the beat. INTR_STATE is read
+        # twice, so a bit an unrelated event sets cannot pass as a lane leak.
+        st0 = await drv.read32(f"{tag}_wl_state_rd0", base)
+        st1 = await drv.read32(f"{tag}_wl_state_rd1", base)
+        en0 = await drv.read32(f"{tag}_wl_enable_rd0", lane.reg_addr)
+        self._grade(
+            st0 & state_mask == st1 & state_mask
+            and en0 & lane.mask == baseline & lane.mask
+            and plan.pattern != baseline & lane.mask,
+            f"CTRL-MISSING CHK-REFUSE-DUT-WRONG-LANE: [{tag}] INTR_STATE read 0x{st0:x} then "
+            f"0x{st1:x} (mask 0x{state_mask:x}); INTR_ENABLE 0x{en0:x}, restored baseline "
+            f"0x{baseline:x}, pattern 0x{plan.pattern:x} (mask 0x{lane.mask:x}). The granule "
+            f"must be stable and the pattern must differ from INTR_ENABLE, or 'both words "
+            f"unchanged' cannot fail",
+        )
+
+        raw = SepExtRawWrite(
+            self.env.axi_agent,
+            cocotb.top,
+            cocotb.top.clk_i,
+            "s_axi",
+            timeout_ns=int(RETIRE_TIMEOUT_CYCLES * self.cfg.sys_clk_period_ns),
+        )
+        self._open()
+        fwd = FwdWatch(lane.fwd_signal).start()
+        port = PortWatch(lane.port_signal).start()
+        res = await raw.write(base, wdata, wstrb, size=SIZE_64)
+        await ClockCycles(cocotb.top.clk_i, 1)
+        fwd = await fwd.stop()
+        port = port.halt()
+        self._grade(
+            res.aw == [(base, SIZE_64)] and res.w == [(wstrb, wdata, 1)],
+            f"CHK-REFUSE-STIM FAIL: [{tag}] s_axi AW {res.aw}, W "
+            f"{[(b, None if d is None else hex(d), last) for b, d, last in res.w]}; expected "
+            f"AW (0x{base:08x}, {SIZE_64}) and one W beat WSTRB=0x{wstrb:02x} "
+            f"WDATA=0x{wdata:016x} WLAST=1",
+        )
+        self.logger.info(
+            "CHK-REFUSE-STIM PASS: [%s] AW addr=0x%08x size=%d; W WSTRB=0x%02x WDATA=0x%016x "
+            "WLAST=1",
+            tag,
+            base,
+            SIZE_64,
+            wstrb,
+            wdata,
+        )
+        st2 = await drv.read32(f"{tag}_wl_state_rd2", base)
+        en2 = await drv.read32(f"{tag}_wl_enable_rd2", lane.reg_addr)
+        status = await drv.periph_status()
+        self._grade(
+            res.resp == RESP_SLVERR
+            and port.bits & (AW_VALID | W_VALID) == AW_VALID | W_VALID
+            and port.unknown == 0
+            and fwd.bits == 0
+            and fwd.unknown == 0
+            and st2 & state_mask == st0 & state_mask
+            and en2 & lane.mask == baseline & lane.mask
+            and status & lane.status_bit == 0,
+            f"CHK-REFUSE-DUT-WRONG-LANE FAIL: [{tag}] AxSIZE 3 write at 0x{base:08x} (bit 2 = 0) "
+            f"with WSTRB 0x{wstrb:02x} answered resp={res.resp} (want SLVERR={RESP_SLVERR}, "
+            f"architecture.adoc:81-82 and :87); drbg_{tag}_axil_chan_o {port.describe()} (want "
+            f"AW and W handshakes, 0 X/Z); drbg_{tag}_fwd_o {fwd.describe()} (want 0b00, 0 X/Z); "
+            f"INTR_STATE 0x{st0:x} -> 0x{st2:x} (mask 0x{state_mask:x}); INTR_ENABLE "
+            f"0x{baseline:x} -> 0x{en2:x} (mask 0x{lane.mask:x}); PERIPH_BUS_ERR_STATUS="
+            f"0x{status:x} ({tag} bit 0x{lane.status_bit:x})",
+        )
+        await self._pass(_dl_bit(idx, DL_WRONG_LANE))
+        self.logger.info(
+            "CHK-REFUSE-DUT-WRONG-LANE PASS: [%s] AxSIZE 3 write at 0x%08x with WSTRB 0x%02x "
+            "(WDATA 0x%016x) -> resp=%d SLVERR; drbg_%s_axil_chan_o %s; drbg_%s_fwd_o %s; "
+            "INTR_STATE still 0x%x; INTR_ENABLE still 0x%x (pattern 0x%x); "
+            "PERIPH_BUS_ERR_STATUS=0x%x",
+            tag,
+            base,
+            wstrb,
+            wdata,
+            res.resp,
+            tag,
+            port.describe(),
+            tag,
+            fwd.describe(),
+            st2,
+            en2,
+            plan.pattern,
+            status,
         )
 
     async def _dut_lane_read(self, drv: SepDrbgLaneRefusal, idx: int, lane, granule) -> None:

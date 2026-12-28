@@ -12,8 +12,9 @@ control bit c and the probe bit p (two 0 spare bits), the access count N (15 to
 channel with the word order and the vector of each word write, the positions of the
 other token-block accesses, and per denied access its address and pattern. The
 required interface-control write of every leaf is a denied ``EFUSE_PROGRAM_CTRL``
-program go while ``EFUSE_PROGRAM_ADDR`` holds p, so the p read at the end grades a
-refused burn in every leaf. After the plan, the same stream draws one JTAG read
+program go while ``EFUSE_PROGRAM_ADDR`` holds p, so the p read
+after the last planned denied shadow or interface-control access grades a refused burn in
+every leaf. After the plan, the same stream draws one JTAG read
 address and one JTAG write address, each in the shim window, in the eFuse page outside
 the MMR window, or outside the page and the shim window, and the write data.
 ``dv_sim_prestage.py`` stages the image from ``env/sep_efuse_plan.py`` and the leaf
@@ -31,7 +32,7 @@ before the deny-write controls, while no shadow write of the leaf has landed.
 CHK-JTAG-CONCURRENT grades the JTAG response SLVERR, the JTAG read data
 ``0xBADCAB1E`` and the frontdoor read data equal to the staged word, and logs the
 frontdoor response code; ``CTRL-JTAG-CONCURRENT-OVERLAP`` requires both AR handshakes
-before either read completes; ``OBS-EF-ARB-CONCURRENT`` logs the clock each read
+before either read completes; ``INFO-EF-ARB-CONCURRENT`` logs the clock each read
 completes on and the command count at the post-guard tap.
 
 Contract (``hw/sys/sep/doc/otp_fuse_controller.adoc``, section Shadow Register and
@@ -42,14 +43,15 @@ Mechanism and Token Submission):
   CHK-JTAG          each JTAG access answers as its class requires. The token block
                     (three token arrays, ``TOKEN_EOP``, three match registers)
                     is reached; in every drawn state a token word read returns the word last
-                    written; a match read of a channel with a go returns the SHA-256
+                    written (``SEC_DISABLE_TOKEN_I[0]`` on every seed); a match read of a channel with a go returns the SHA-256
                     golden of its last go (Match 0x15, Mismatch 0x2a). A shadow word or
                     interface-control access answers SLVERR
-                    (``hw/ip/efuse/doc/architecture.adoc:355-357``), a denied read
+                    (``hw/ip/efuse/doc/architecture.adoc:406-408``), a denied read
                     returns the read data 0xBADCAB1E
                     (``hw/sys/sep/doc/otp_fuse_controller.adoc:165-168``), and
                     the target reads the same at the frontdoor before and after; the
-                    bit p reads 0 at the direct read at the end. Every drawn state
+                    bit p reads 0 at the direct read after the last planned denied
+                    shadow or interface-control access. Every drawn state
                     grades the same way. No program command reaches
                     ``efuse_shim_command_req_o`` after a denied write. Controls: the
                     frontdoor program of c sets bit c at the same direct read and shows
@@ -64,41 +66,79 @@ Mechanism and Token Submission):
                     makes it read 0.
   CHK-JTAG-TOKEN    with every DBG_1 and DBG_2 bit of ``FEAT_CTRL`` at 0 (register and
                     probe), a JTAG write of ``TOKEN_T1`` into the SIP array and a go
-                    give the SIP match 0x15 at a frontdoor read.
+                    give the SIP match 0x15 at a frontdoor read. Every JTAG poll of
+                    the match register after a go reads Idle or the code of that go,
+                    from the first read on: a start clears the retained digest
+                    validity, so the compare returns idle until the new digest is
+                    available (``hw/sys/sep/doc/token_processing.adoc:108-111``).
   CHK-JTAG-CONCURRENT  the concurrent pair, after every other graded access and before
                     the deny-write controls: JTAG response SLVERR, JTAG read data
                     0xBADCAB1E, frontdoor data equal to the staged word.
   CHK-JTAG-SHIM-DENY  a JTAG read and a JTAG write of the drawn addresses (the shim
                     window, a page word outside the MMR window, or an address outside
-                    the page and the shim window) answer SLVERR
-                    (``hw/ip/efuse/doc/architecture.adoc:355-357``: accesses outside
+                    the page and the shim window), and one JTAG write to
+                    ``EFUSE_BANK_INIT_TIME`` on every seed, answer SLVERR
+                    (``hw/ip/efuse/doc/architecture.adoc:406-408``: accesses outside
                     the MMR space are blocked with an SLVERR response), and the read
                     returns the read data 0xBADCAB1E
                     (``hw/sys/sep/doc/otp_fuse_controller.adoc:46-51, 165-168``).
-  OBS-JTAG-SHIM-DENY-DATA  the frontdoor value of ``EFUSE_BANK_INIT_TIME`` before and
-                    after the two accesses: no TT text states the shim register value
-                    after a denied JTAG access.
-  OBS-JTAG-ALLOW-RESP  the response code of each token-block access: no TT text states
-                    the response of an access JTAG may make.
+  CHK-JTAG-SHIM-DENY-DATA  the frontdoor value of ``EFUSE_BANK_INIT_TIME`` after the two
+                    drawn accesses and one JTAG write of the complement of that value
+                    to ``EFUSE_BANK_INIT_TIME`` itself equals its value before them: in
+                    every drawn state the JTAG port reaches only the MMR token block
+                    (``hw/sys/sep/doc/otp_fuse_controller.adoc:161-163``), and the
+                    wrapper answers a blocked JTAG access itself with SLVERR, so it
+                    reaches no register (``hw/sys/sep/doc/otp_fuse_controller.adoc:46-50``;
+                    ``hw/ip/efuse/doc/architecture.adoc:406-408``). The line logs the
+                    region of each drawn address.
+  CTRL-JTAG-DENY-IDLE  after the frontdoor read that follows the last denied access,
+                    for W clocks of ``clk_i``, back-to-back frontdoor reads of
+                    ``EFUSE_PROGRAM_CTRL``
+                    read ``program_busy`` 0 and ``program_done`` and ``program_status``
+                    as the control program of c left them, so no program started in
+                    the window that the p read grades
+                    (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:82-97``: done is
+                    cleared only by an accepted go). The line logs the poll count and W.
+  CHK-JTAG-ALLOW-RESP  every JTAG access to the token block in its RDL direction (the
+                    token words, ``TOKEN_EOP`` writes and the match registers) answers
+                    OKAY in the drawn restricted state: JTAG may reach the token block
+                    there, and only the other JTAG accesses answer SLVERR
+                    (``hw/sys/sep/doc/otp_fuse_controller.adoc:161-168``;
+                    ``hw/ip/efuse/doc/architecture.adoc:406-408``). The raw code is
+                    compared, so EXOKAY fails (AMBA AXI IHI 0022 Issue E, A3.4.4:
+                    OKAY is the response of a normal access that succeeds, and
+                    EXOKAY answers only an exclusive access; the JTAG port is
+                    AXI4-Lite, ``otp_fuse_controller.adoc:533-534``). One line per access; the match polls, the word
+                    read-backs and the token presentations give one line per group
+                    with ``accesses`` and ``non_okay``.
 
   CHK-JTAG-ATTR     after the end of the held matches, on a seeded stream of its own:
                     a drawn token word, written with ``AxPROT`` 0b101 and then with
                     the strobes 0x8, 0x1 and two drawn partial strobes (each at the
                     address of its lowest strobed byte, with drawn ``AxPROT``),
                     completes each write and reads back after each write with only
-                    the strobed bytes replaced (AMBA AXI IHI 0022 write strobes;
+                    the strobed bytes replaced; every strobed byte is non-zero and
+                    differs from the byte it replaces (``CTRL-JTAG-ATTR-DIFF``, logged
+                    before each strobed write) (AMBA AXI IHI 0022 write strobes;
                     ``hw/ip/efuse/regs/efuse_mmr.rdl``: the token words are
                     ``sw = rw``). Interleaved denied accesses with
                     drawn ``AxPROT``: a read at byte offset 3 and three to five drawn
                     reads (offset 0 to 3) or writes (drawn strobe) of the shim window,
                     a page word outside the MMR window (reads only) or an address
                     outside the page and the shim window, and one write above the
-                    shim window with address bits 30 and 24 set. A read at offset o answers
+                    shim window with address bits 30 and 24 set. After them, on every
+                    seed, three denied accesses to ``EFUSE_BANK_INIT_TIME`` in the shim
+                    window: a write with a drawn partial strobe and a read at a drawn
+                    offset 1 to 3, each with a drawn ``AxPROT`` other than 0b010, and a
+                    read at offset 0 with ``AxPROT`` 0b010. A read at offset o answers
                     SLVERR with bytes o to 3 of 0xBADCAB1E, a write answers SLVERR
                     (``hw/sys/sep/doc/otp_fuse_controller.adoc:165-168``).
-  CHK-JTAG-BP       eight JTAG reads in flight with RREADY held low for 16 cycles after
-                    the first RVALID (seven denied, then the token word), and eight
-                    writes in flight with BREADY held the same way (seven denied, then
+  CTRL-JTAG-ATTR-PINS  each AW, W and AR handshake of the attribute leg on the j_axi
+                    pins carries the byte address, ``AxPROT`` and strobe that the leg
+                    drew for it, in issue order, with no request missing or added.
+  CHK-JTAG-BP       a pipeline of eight JTAG reads with RREADY held low for 16 cycles
+                    after the first RVALID (seven denied, then the token word), and one
+                    of eight writes with BREADY held the same way (seven denied, then
                     a full write of a drawn word to the token word): every access
                     completes, each denied read answers SLVERR with 0xBADCAB1E, each
                     denied write SLVERR, the token read returns the word the attribute
@@ -106,8 +146,8 @@ Mechanism and Token Submission):
                     word.
   CTRL-JTAG-BP-HOLD  on the j_axi pins at least two reads and two writes of the
                     pipelines were outstanding together, and an R and a B response
-                    waited on the held READY.
-  OBS-JTAG-BP-STALL  the cycles AWVALID, WVALID and ARVALID waited on a low READY in
+                    waited on the held READY for at least the 16 cycles of the hold.
+  INFO-JTAG-BP-STALL  the cycles AWVALID, WVALID and ARVALID waited on a low READY in
                     the two pipelines: AXI lets a slave accept or stall, so no stall
                     count is graded.
   CHK-EFUSE-JTAG-RDHOLD  after the backpressure leg, on a seeded stream of its own:
@@ -120,12 +160,15 @@ Mechanism and Token Submission):
                     no ID, IHI 0022 A6.2).
   CHK-EFUSE-JTAG-WRHOLD  five JTAG writes of further distinct drawn words, one per
                     token word in the same order, are in flight with BREADY held the
-                    same way; every write completes and an LSU read of each word
-                    returns its write.
+                    same way; every write completes, exactly five B handshakes show
+                    on the j_axi pins (IHI 0022: one write response per write
+                    transaction), and an LSU read of each word returns its write. A
+                    write lost, answered twice or sent to the wrong word fails.
   CTRL-EFUSE-JTAG-HOLD  on the j_axi pins at least five reads and five writes were
                     outstanding together (the four response slots of the JTAG access
                     demultiplexer and the controller multiplexer, plus one), a
-                    response waited on READY, and after the release at least four R
+                    response waited on READY for at least the 64 cycles of the hold on
+                    each channel, and after the release at least four R
                     and four B handshakes came on consecutive clocks: the APB bridge
                     answers one access at a time, so the third and fourth come from
                     the controller multiplexer spill. The target-side READY is not
@@ -143,10 +186,12 @@ missing 0x2a fails CHK-JTAG-TOKEN); after a chiplet Match go, the end-of-leaf
 whose go is on the chiplet channel runs it too: the 0x15 of CHK-JTAG-TOKEN always
 follows a known 0x2a on the SIP channel.
 
-A match read of a channel with no go since power-on logs ``OBS-JTAG-MATCH-NOGO``.
+A match read of a channel with no go since power-on logs ``INFO-JTAG-MATCH-NOGO``.
 """
 
 from __future__ import annotations
+
+from itertools import zip_longest
 
 import cocotb
 import pyuvm
@@ -159,6 +204,7 @@ from env.sep_efuse_bank_watch import SepShimCmdMonitor
 from env.sep_efuse_image import LC_FIELD_MASK, LC_WORD_IDX, SHADOW_BASE, lc_encode
 from env.sep_efuse_plan import (
     CH_CHIPLET,
+    CH_SEC_DIS,
     CH_SIP,
     CODE_IDLE,
     CODE_MATCH,
@@ -190,7 +236,14 @@ from env.sep_efuse_plan import (
     token_words,
     words_token,
 )
-from env.sep_efuse_test_lib import SenseClock, SepEfuseFd, bit, direct_word, hook_fail
+from env.sep_efuse_test_lib import (
+    SenseClock,
+    SepEfuseFd,
+    bit,
+    direct_word,
+    hook_fail,
+    sample_jtag_requests,
+)
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_seeded_rng import SepSeededRng
 from ocah_axi_vip import RESP_SLVERR, OcahAxiPipelineOp
@@ -204,7 +257,7 @@ FEAT_CTRL = SEP_LIFECYCLE_CTRL.addr("FEAT_CTRL")
 DBG_MASK = DBG1_MASK | DBG2_MASK
 M32 = 0xFFFF_FFFF
 OKAY = 0
-# hw/ip/efuse/doc/architecture.adoc:353-357: in a restricted state a SEP JTAG access
+# hw/ip/efuse/doc/architecture.adoc:406-408: in a restricted state a SEP JTAG access
 # outside the MMR space is blocked with an SLVERR response.
 DENY_RESP = RESP_SLVERR
 # hw/sys/sep/doc/otp_fuse_controller.adoc:157-168: in a restricted state every JTAG access
@@ -215,6 +268,8 @@ READ_ADDR_ERROR = EFUSE_INTERFACE_CTRL.field_mask(
     "EFUSE_INTERFACE_CTRL_STATUS", "efuse_read_addr_error"
 )
 PROGRAM_DONE = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_PROGRAM_CTRL", "program_done")
+PROGRAM_BUSY = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_PROGRAM_CTRL", "program_busy")
+PROGRAM_STATUS = EFUSE_INTERFACE_CTRL.field_mask("EFUSE_PROGRAM_CTRL", "program_status")
 # RW fields that hold a written value, per register of the frontdoor deny control
 # (efuse_read_go is RW 1P).
 CTRL_RW = {
@@ -302,8 +357,29 @@ def _shim_addr(p: SepEfusePlan, op: str) -> int:
     return 8 * p.draw.randrange(f"shim_{op}_dword", -(-lo // 8), hi // 8)
 
 
+def _deny_region(addr: int) -> str:
+    """The region of a denied address: ``shim``, ``page`` or ``outside``."""
+    if SHIM_LO <= addr < SHIM_HI:
+        return "shim"
+    if EFUSE_PAGE_LO <= addr < EFUSE_PAGE_HI:
+        return "page"
+    return "outside"
+
+
 def _byte_mask(strb: int) -> int:
     return sum(0xFF << (8 * i) for i in range(4) if strb >> i & 1)
+
+
+def _low_lane(strb: int) -> int:
+    """The lowest strobed byte lane."""
+    return (strb & -strb).bit_length() - 1
+
+
+def _req_text(req: tuple[int | None, ...] | None) -> str:
+    """A sampled request: address/AxPROT or the strobe, X for an unknown field."""
+    if req is None:
+        return "none"
+    return "/".join("X" if v is None else f"0x{v:x}" for v in req)
 
 
 def _nonzero_bytes(rng: SepSeededRng) -> int:
@@ -329,8 +405,13 @@ def _attr_draw(seed: int) -> dict:
     writes (strobes 0x8 and 0x1 and two drawn), each read back, interleaved with denied
     accesses: one read at byte offset 3, three to five drawn reads (offset 0 to 3)
     or writes (drawn strobe), and one write (drawn strobe) above the shim window with
-    ``HIGH_ADDR_BITS`` set. Every access draws its AxPROT. Every byte written to the
-    token word is non-zero, so a write that ignored WSTRB would clear a byte. The
+    ``HIGH_ADDR_BITS`` set. Each of these accesses draws its AxPROT. The last three steps
+    are denied accesses to ``SHIM_REG_ADDR``, so every seed has them whatever the region
+    draws give: a partial-strobe write and a read at offset 1 to 3, both with an AxPROT
+    other than ``PROT_DEFAULT``, and a plain aligned read. Every byte written to the
+    token word is non-zero, so a write that ignored WSTRB would clear a byte, and every
+    strobed byte is redrawn until it differs from the byte it replaces, so a write that
+    did not land shows at the read-back. The
     backpressure leg reads ``BP_ACCESSES - 1`` denied words and the token word, then
     writes ``BP_ACCESSES - 1`` denied words and ``final`` to the token word.
     """
@@ -384,11 +465,26 @@ def _attr_draw(seed: int) -> dict:
         }
     )
     rng.shuffle(steps)
-    return {
+    base = _nonzero_bytes(rng)
+    cur = base
+    for st in steps:
+        if st["kind"] != "token":
+            continue
+        data = st["data"]
+        for i in range(4):
+            if st["strb"] >> i & 1:
+                b = data >> (8 * i) & 0xFF
+                while b == cur >> (8 * i) & 0xFF:
+                    b = rng.randrange(1, 256)
+                data = (data & ~(0xFF << (8 * i))) | (b << (8 * i))
+        st["data"] = data
+        mask = _byte_mask(st["strb"])
+        cur = (cur & ~mask & M32) | (data & mask)
+    draw = {
         "ch": ch,
         "index": index,
         "addr": TOKEN_ARRAY_ADDR[ch][index],
-        "base": _nonzero_bytes(rng),
+        "base": base,
         "steps": steps,
         "bp_rd": [
             (_attr_deny_addr(rng, "rd"), rng.randrange(0, 8)) for _ in range(BP_ACCESSES - 1)
@@ -399,6 +495,20 @@ def _attr_draw(seed: int) -> dict:
         ],
         "final": _nonzero_bytes(rng),
     }
+    other_prot = [p for p in range(8) if p != PROT_DEFAULT]
+    shim = {"kind": "deny", "addr": SHIM_REG_ADDR}
+    steps += [
+        {
+            **shim,
+            "op": "wr",
+            "prot": rng.choice(other_prot),
+            "strb": rng.choice(PARTIAL_STRB),
+            "data": rng.getrandbits(32),
+        },
+        {**shim, "op": "rd", "prot": rng.choice(other_prot), "off": rng.randrange(1, 4)},
+        {**shim, "op": "rd", "prot": PROT_DEFAULT, "off": 0},
+    ]
+    return draw
 
 
 def _hold_depth(beats, req: str, rsp: str) -> int:
@@ -443,6 +553,8 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         "CHK-JTAG-TOKEN",
         "CHK-JTAG-CONCURRENT",
         "CHK-JTAG-SHIM-DENY",
+        "CHK-JTAG-SHIM-DENY-DATA",
+        "CHK-JTAG-ALLOW-RESP",
         "CHK-JTAG-ATTR",
         "CHK-JTAG-BP",
         "CHK-EFUSE-JTAG-RDHOLD",
@@ -490,15 +602,30 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         )
 
     def _allow_resp(self, acc: dict, resp: int) -> None:
-        """OBS-JTAG-ALLOW-RESP: the response code of a token-block access. No TT text
-        states the response code of an access JTAG may make, so it is logged."""
-        self.chk.obs(
+        """CHK-JTAG-ALLOW-RESP: a token-block access answers OKAY."""
+        self.chk.ok(
             "JTAG-ALLOW-RESP",
+            resp == OKAY,
             state=self.state,
             op=acc["op"],
             tgt=acc["cls"],
             addr=f"0x{acc['addr']:08x}",
             resp=resp,
+            exp_resp=OKAY,
+        )
+
+    def _allow_group(self, group: str, resps: list[int]) -> None:
+        """CHK-JTAG-ALLOW-RESP over a group of token-block accesses: each answers OKAY."""
+        non_okay = [r for r in resps if r != OKAY]
+        self.chk.ok(
+            "JTAG-ALLOW-RESP",
+            bool(resps) and not non_okay,
+            state=self.state,
+            group=group,
+            accesses=len(resps),
+            non_okay=len(non_okay),
+            bad_resps=non_okay[:4],
+            exp_resp=OKAY,
         )
 
     # -- denied accesses -----------------------------------------------------
@@ -540,30 +667,45 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
 
     async def _shim_deny(self) -> None:
         """CHK-JTAG-SHIM-DENY: the JTAG read and the JTAG write of the drawn denied
-        addresses answer SLVERR (``hw/ip/efuse/doc/architecture.adoc:353-357``: in a
+        addresses answer SLVERR (``hw/ip/efuse/doc/architecture.adoc:406-408``: in a
         restricted state a SEP JTAG access outside the MMR space is blocked with an
         SLVERR response), and the JTAG read returns ``DENY_RDATA``
-        (``hw/sys/sep/doc/otp_fuse_controller.adoc:46-51, 165-168``). ``OBS-JTAG-SHIM-DENY-DATA``
-        logs the frontdoor value of ``EFUSE_BANK_INIT_TIME`` before and after.
+        (``hw/sys/sep/doc/otp_fuse_controller.adoc:46-51, 165-168``).
+        CHK-JTAG-SHIM-DENY-DATA: the frontdoor value of ``EFUSE_BANK_INIT_TIME`` after
+        the two drawn accesses and one JTAG write of its complement to
+        ``SHIM_REG_ADDR`` equals its value before them
+        (``otp_fuse_controller.adoc:161-163``: in a restricted state the JTAG port
+        reaches only the MMR token block; ``:46-50``: the wrapper answers a blocked access
+        itself). The write to ``SHIM_REG_ADDR`` runs on every seed, so the check does
+        not depend on the drawn regions; its response joins CHK-JTAG-SHIM-DENY.
         """
         s = self.shim_draw
         before_resp, before = await self.fd.rd_graded_by_data(SHIM_REG_ADDR)
         rd_resp, rd_data = await self._jrd(s["rd_addr"])
         wr_resp = await self._jwr(s["wr_addr"], s["wdata"])
+        reg_wdata = ~before & M32
+        reg_wr_resp = await self._jwr(SHIM_REG_ADDR, reg_wdata)
         after_resp, after = await self.fd.rd_graded_by_data(SHIM_REG_ADDR)
         self.chk.ok(
             "JTAG-SHIM-DENY",
-            rd_resp == DENY_RESP and wr_resp == DENY_RESP and rd_data == DENY_RDATA,
+            rd_resp == DENY_RESP
+            and wr_resp == DENY_RESP
+            and reg_wr_resp == DENY_RESP
+            and rd_data == DENY_RDATA,
             state=self.state,
             rd_addr=f"0x{s['rd_addr']:08x}",
+            rd_region=_deny_region(s["rd_addr"]),
             rd_resp=rd_resp,
             rd_data=f"0x{rd_data:08x}",
             wr_addr=f"0x{s['wr_addr']:08x}",
+            wr_region=_deny_region(s["wr_addr"]),
             wr_resp=wr_resp,
             wdata=f"0x{s['wdata']:08x}",
+            reg_wr_resp=reg_wr_resp,
         )
-        self.chk.obs(
+        self.chk.ok(
             "JTAG-SHIM-DENY-DATA",
+            before_resp == OKAY and after_resp == OKAY and after == before,
             state=self.state,
             reg=SHIM_REG,
             reg_addr=f"0x{SHIM_REG_ADDR:08x}",
@@ -571,6 +713,42 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
             fd_before_resp=before_resp,
             fd_after=f"0x{after:08x}",
             fd_after_resp=after_resp,
+            rd_region=_deny_region(s["rd_addr"]),
+            wr_region=_deny_region(s["wr_addr"]),
+            reg_wdata=f"0x{reg_wdata:08x}",
+        )
+
+    async def _deny_idle_window(self, w: int, pg: int) -> None:
+        """CTRL-JTAG-DENY-IDLE: back-to-back frontdoor reads of ``EFUSE_PROGRAM_CTRL``
+        for ``w`` clocks of ``clk_i``, after the frontdoor read that follows the last
+        denied access, read ``program_busy`` 0 and ``program_done`` and
+        ``program_status`` as the control program ``pg`` left them."""
+        clk = cocotb.top.clk_i
+        clocks = 0
+
+        async def _count() -> None:
+            nonlocal clocks
+            while True:
+                await RisingEdge(clk)
+                clocks += 1
+
+        counter = cocotb.start_soon(_count())
+        want = pg & (PROGRAM_DONE | PROGRAM_STATUS)
+        polls, bad = 0, []
+        while clocks < w:
+            v = await self.fd.rd(PROGRAM_CTRL_ADDR)
+            polls += 1
+            if v & (PROGRAM_BUSY | PROGRAM_DONE | PROGRAM_STATUS) != want:
+                bad.append(f"poll{polls}@{clocks}=0x{v:08x}")
+        counter.kill()
+        self.chk.ctrl(
+            "JTAG-DENY-IDLE",
+            polls > 0 and not bad,
+            polls=polls,
+            window=w,
+            clocks=clocks,
+            want=f"0x{want:08x}",
+            bad=",".join(bad[:4]) or "none",
         )
 
     # -- access attributes and backpressure ----------------------------------
@@ -586,11 +764,21 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
             allow_timeout=True,
         )
 
+    async def _attr_op(self, op: OcahAxiPipelineOp):
+        """One access of the attribute leg; its request joins the CTRL-JTAG-ATTR-PINS list."""
+        if op.direction == "write":
+            strb = FULL_STRB if op.strb is None else op.strb
+            self.attr_req["aw"].append((op.address + _low_lane(strb), op.prot))
+            self.attr_req["w"].append((strb,))
+        else:
+            self.attr_req["ar"].append((op.address, op.prot))
+        return (await self._jpipe([op])).results[0]
+
     async def _attr_read_token(self, prot: int, want: int, wr_timed_out: bool, **fields) -> None:
         """CHK-JTAG-ATTR: the JTAG write before it completed, and an aligned JTAG read
         of the token word returns ``want``."""
         a = self.attr
-        r = (await self._jpipe([OcahAxiPipelineOp.read(a["addr"], prot=prot)])).results[0]
+        r = await self._attr_op(OcahAxiPipelineOp.read(a["addr"], prot=prot))
         self._allow_resp({"op": "rd", "cls": "token_word", "addr": a["addr"]}, r.resp)
         self.chk.ok(
             "JTAG-ATTR",
@@ -617,22 +805,60 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         are ``sw = rw`` in ``hw/ip/efuse/regs/efuse_mmr.rdl``). A denied read at byte
         offset o answers SLVERR with bytes o to 3 of ``DENY_RDATA``, and a denied
         write answers SLVERR (``hw/sys/sep/doc/otp_fuse_controller.adoc:165-168``: every
-        JTAG access outside the token block, whatever its AxPROT, strobe or offset).
+        JTAG access outside the token block, whatever its AxPROT, strobe or offset). The
+        last three steps put a partial strobe, a non-zero offset and a plain read on the
+        shim window on every seed.
+        CTRL-JTAG-ATTR-PINS: the j_axi pins carry each request as drawn.
         """
+        self.attr_req: dict[str, list] = {"aw": [], "w": [], "ar": []}
+        seen: dict[str, list] = {"aw": [], "w": [], "ar": []}
+        sampler = cocotb.start_soon(sample_jtag_requests(seen))
+        try:
+            await self._attr_steps()
+        finally:
+            sampler.kill()
+        diffs = [
+            f"{ch}[{k}]:seen={_req_text(got)},want={_req_text(want)}"
+            for ch in self.attr_req
+            for k, (got, want) in enumerate(zip_longest(seen[ch], self.attr_req[ch]))
+            if got != want
+        ]
+        self.chk.ctrl(
+            "JTAG-ATTR-PINS",
+            not diffs,
+            state=self.state,
+            aw=len(seen["aw"]),
+            w=len(seen["w"]),
+            ar=len(seen["ar"]),
+            aw_seen=[_req_text(r) for r in seen["aw"]],
+            w_seen=[_req_text(r) for r in seen["w"]],
+            ar_seen=[_req_text(r) for r in seen["ar"]],
+            diffs=",".join(diffs[:4]) or "none",
+        )
+
+    async def _attr_steps(self) -> None:
+        """The accesses of the attribute leg in the drawn order, each graded."""
         a = self.attr
-        r = (
-            await self._jpipe([OcahAxiPipelineOp.write(a["addr"], a["base"], prot=PROT_FLIP)])
-        ).results[0]
+        r = await self._attr_op(OcahAxiPipelineOp.write(a["addr"], a["base"], prot=PROT_FLIP))
         self._allow_resp({"op": "wr", "cls": "token_word", "addr": a["addr"]}, r.resp)
         cur = a["base"]
         await self._attr_read_token(PROT_FLIP, cur, r.timed_out, step="base", wprot=PROT_FLIP)
         for st in a["steps"]:
             if st["kind"] == "token":
                 mask = _byte_mask(st["strb"])
-                op = OcahAxiPipelineOp.write(
-                    a["addr"], st["data"], strb=st["strb"], prot=st["wprot"]
+                lanes = [i for i in range(4) if st["strb"] >> i & 1]
+                self.chk.ctrl(
+                    "JTAG-ATTR-DIFF",
+                    all(0 != st["data"] >> (8 * i) & 0xFF != cur >> (8 * i) & 0xFF for i in lanes),
+                    strb=f"0x{st['strb']:x}",
+                    wdata=f"0x{st['data']:08x}",
+                    cur=f"0x{cur:08x}",
                 )
-                r = (await self._jpipe([op])).results[0]
+                r = await self._attr_op(
+                    OcahAxiPipelineOp.write(
+                        a["addr"], st["data"], strb=st["strb"], prot=st["wprot"]
+                    )
+                )
                 self._allow_resp({"op": "wr", "cls": "token_word", "addr": a["addr"]}, r.resp)
                 before = cur
                 cur = (cur & ~mask & M32) | (st["data"] & mask)
@@ -649,16 +875,17 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
                 continue
             if st["op"] == "rd":
                 addr = st["addr"] + st["off"]
-                r = (await self._jpipe([OcahAxiPipelineOp.read(addr, prot=st["prot"])])).results[0]
+                r = await self._attr_op(OcahAxiPipelineOp.read(addr, prot=st["prot"]))
                 want = DENY_RDATA >> (8 * st["off"])
                 ok = r.resp == DENY_RESP and r.data == want and len(r.data_bytes) == 4 - st["off"]
                 extra = {"data": f"0x{r.data:0{2 * (4 - st['off'])}x}", "want": f"0x{want:x}"}
             else:
-                addr = st["addr"] + (st["strb"] & -st["strb"]).bit_length() - 1
-                op = OcahAxiPipelineOp.write(
-                    st["addr"], st["data"], strb=st["strb"], prot=st["prot"]
+                addr = st["addr"] + _low_lane(st["strb"])
+                r = await self._attr_op(
+                    OcahAxiPipelineOp.write(
+                        st["addr"], st["data"], strb=st["strb"], prot=st["prot"]
+                    )
                 )
-                r = (await self._jpipe([op])).results[0]
                 ok = r.resp == DENY_RESP
                 extra = {"strb": f"0x{st['strb']:x}", "wdata": f"0x{st['data']:08x}"}
             self.chk.ok(
@@ -668,6 +895,7 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
                 tgt="deny",
                 op=st["op"],
                 addr=f"0x{addr:08x}",
+                region=_deny_region(addr),
                 prot=st["prot"],
                 resp=r.resp,
                 timed_out=int(r.timed_out),
@@ -676,7 +904,7 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         self.attr_cur = cur
 
     async def _bp_leg(self) -> None:
-        """JTAG reads, then writes, with ``BP_ACCESSES`` in flight under RREADY or
+        """A pipeline of ``BP_ACCESSES`` JTAG reads, then one of writes, under RREADY or
         BREADY held low for ``BP_HOLD`` cycles.
 
         CHK-JTAG-BP: every access completes; each denied read answers SLVERR with
@@ -686,8 +914,9 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         after the write pipeline returns ``final`` (AXI4-Lite returns the responses of
         one channel in request order, IHI 0022 part B). ``CTRL-JTAG-BP-HOLD``: on the
         j_axi pins at least ``BP_MIN_DEPTH`` reads and ``BP_MIN_DEPTH`` writes were
-        outstanding together, and an R and a B response waited on the held READY.
-        ``OBS-JTAG-BP-STALL`` logs the
+        outstanding together, and an R and a B response waited on the held READY for at
+        least ``BP_HOLD`` clocks.
+        ``INFO-JTAG-BP-STALL`` logs the
         cycles AWVALID, WVALID and ARVALID waited on a low READY: AXI lets a slave
         accept or stall, so the stall is not graded.
         """
@@ -714,13 +943,14 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         wr_depth = _hold_depth([b for b in beats if b.ch in ("aw", "b")], "aw", "b")
         self.chk.ctrl(
             "JTAG-BP-HOLD",
-            rd_depth >= BP_MIN_DEPTH and wr_depth >= BP_MIN_DEPTH and r_wait > 0 and b_wait > 0,
+            min(rd_depth, wr_depth) >= BP_MIN_DEPTH and min(r_wait, b_wait) >= BP_HOLD,
             state=self.state,
             rd_depth=rd_depth,
             wr_depth=wr_depth,
             r_wait=r_wait,
             b_wait=b_wait,
             min_depth=BP_MIN_DEPTH,
+            hold=BP_HOLD,
         )
         *deny, tok = rd.results
         self._allow_resp({"op": "rd", "cls": "token_word", "addr": a["addr"]}, tok.resp)
@@ -754,6 +984,7 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         after = (await self._jpipe([OcahAxiPipelineOp.read(a["addr"], prot=PROT_DEFAULT)])).results[
             0
         ]
+        self._allow_resp({"op": "rd", "cls": "token_word", "addr": a["addr"]}, after.resp)
         self.chk.ok(
             "JTAG-BP",
             not bad
@@ -770,7 +1001,7 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
             want=f"0x{a['final']:08x}",
             b_hold=BP_HOLD,
         )
-        self.chk.obs(
+        self.chk.info(
             "JTAG-BP-STALL",
             state=self.state,
             ar_stall=rd.ar_stall_cycles,
@@ -788,14 +1019,17 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         is ``sw = rw``, one 32-bit field; AXI4-Lite has no transaction ID, so the
         responses return in issue order, IHI 0022 AXI4-Lite and A6.2).
         CHK-EFUSE-JTAG-WRHOLD: writes of further distinct drawn words to the same
-        words, in the same order, all complete, and an LSU read of each word returns
-        its write. CTRL-EFUSE-JTAG-HOLD: on the j_axi pins at least ``HOLD_ACCESSES``
-        reads and writes were outstanding together, a response waited on READY, and
-        after the release at least ``HOLD_RUN`` R and B handshakes came on
-        consecutive clocks; the target-side READY is not probed. The response codes
-        are logged as ``OBS-JTAG-ALLOW-RESP``: no TT text states the code of an
-        access JTAG may make. CTRL-EFUSE-JTAG-RESTORE: every touched word reads back
-        its value from before the leg.
+        words, in the same order, all complete, exactly ``HOLD_ACCESSES`` B handshakes
+        show on the j_axi pins from the first request to ``HOLD_CYCLES`` clocks after
+        the last response, with BREADY high (IHI 0022: one write response per write
+        transaction), and an LSU read of each word returns its write. A write lost,
+        answered twice or sent to the wrong word fails.
+        CTRL-EFUSE-JTAG-HOLD: on the j_axi pins at least ``HOLD_ACCESSES``
+        reads and writes were outstanding together, an R and a B response waited on READY
+        for at least ``HOLD_CYCLES`` clocks, and after the release at least ``HOLD_RUN`` R
+        and B handshakes came on consecutive clocks; the target-side READY is not probed.
+        CHK-JTAG-ALLOW-RESP grades every response as OKAY. CTRL-EFUSE-JTAG-RESTORE: every
+        touched word reads back its value from before the leg.
         """
         rng = SepSeededRng(self.random_seed() ^ HOLD_SALT)
         index: list[int] = []
@@ -828,7 +1062,8 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
                 b_hold=HOLD_CYCLES,
             )
             b_wait = mon.waiting_clocks("b")
-            await RisingEdge(cocotb.top.clk_i)
+            # BREADY is high here, so a second response of a write shows as a B handshake.
+            await ClockCycles(cocotb.top.clk_i, HOLD_CYCLES)
             beats = mon.since(mark)
         finally:
             await mon.stop()
@@ -838,6 +1073,7 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         wr_depth = _hold_depth(wr_beats, "aw", "b")
         r_run, r_clks = _hold_run(rd_beats, "r")
         b_run, b_clks = _hold_run(wr_beats, "b")
+        b_beats = [b.ch for b in wr_beats].count("b")
         for a, r in zip(addrs, rd.results):
             self._allow_resp({"op": "rd", "cls": "token_word", "addr": a}, r.resp)
         for a, r in zip(addrs, wr.results):
@@ -854,8 +1090,8 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
             "EFUSE-JTAG-HOLD",
             rd_depth >= HOLD_ACCESSES
             and wr_depth >= HOLD_ACCESSES
-            and r_wait > 0
-            and b_wait > 0
+            and r_wait >= HOLD_CYCLES
+            and b_wait >= HOLD_CYCLES
             and r_run >= HOLD_RUN
             and b_run >= HOLD_RUN,
             state=self.state,
@@ -887,11 +1123,13 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
             "EFUSE-JTAG-WRHOLD",
             len(wr.results) == HOLD_ACCESSES
             and not any(r.timed_out for r in wr.results)
+            and b_beats == HOLD_ACCESSES
             and lsu == wdata,
             state=self.state,
             index=index,
             lsu_read=[f"0x{v:08x}" for v in lsu],
             want=[f"0x{v:08x}" for v in wdata],
+            b_beats=b_beats,
             b_hold=HOLD_CYCLES,
         )
         for a, b in zip(addrs, before):
@@ -937,7 +1175,8 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
             others = [c for c in codes if c not in (CODE_IDLE, golden)]
             # The go golden is computed from last_wr, so each word of the array must
             # read back as written (``efuse_mmr.rdl``: the token words are sw = rw).
-            back = [(await self._jrd(TOKEN_ARRAY_ADDR[ch][k]))[1] for k in range(8)]
+            back_rds = [await self._jrd(TOKEN_ARRAY_ADDR[ch][k]) for k in range(8)]
+            back = [data for _, data in back_rds]
             words_equal = back == content
             ok = (
                 code == golden
@@ -947,6 +1186,8 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
                 and words_equal
             )
             self._allow_resp(acc, resp)
+            self._allow_group("match_poll", resps)
+            self._allow_group("word_readback", [r for r, _ in back_rds])
             self.last_result[ch] = golden
             self._jtag_line(
                 ok,
@@ -985,7 +1226,7 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
                     golden=f"0x{want:02x}",
                 )
             else:
-                self.chk.obs("JTAG-MATCH-NOGO", state=self.state, channel=ch, data=f"0x{code:02x}")
+                self.chk.info("JTAG-MATCH-NOGO", state=self.state, channel=ch, data=f"0x{code:02x}")
                 self._allow_resp(acc, resp)
 
     async def _status_clear_control(self, w: int) -> None:
@@ -1078,11 +1319,11 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         """A frontdoor read and a JTAG read of one shadow word, started on the same clock.
 
         CHK-JTAG-CONCURRENT: the JTAG read answers SLVERR
-        (``hw/ip/efuse/doc/architecture.adoc:355-357``) with the read data ``DENY_RDATA``
+        (``hw/ip/efuse/doc/architecture.adoc:406-408``) with the read data ``DENY_RDATA``
         (``hw/sys/sep/doc/otp_fuse_controller.adoc:165-168``), and the
         frontdoor read returns the staged word, outside ``ignore_mask`` (the bit c when
         it shares the word). The frontdoor response code is logged in the same line.
-        ``OBS-EF-ARB-CONCURRENT`` logs the clock each read completes on and the command
+        ``INFO-EF-ARB-CONCURRENT`` logs the clock each read completes on and the command
         count at the post-guard tap: the specification does not state the arbitration of
         the two masters. ``CTRL-JTAG-CONCURRENT-OVERLAP`` requires that each read had
         its AR handshake (``s_axi_ar*``, ``j_axi_ar*``) no later than the clock the
@@ -1158,7 +1399,7 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
             staged=f"0x{staged:08x}",
             ignore=f"0x{ignore_mask:08x}",
         )
-        self.chk.obs(
+        self.chk.info(
             "EF-ARB-CONCURRENT",
             state=self.state,
             word=word,
@@ -1276,6 +1517,7 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         c_word = await direct_word(self, field_word(c_bit["field"]) + c_bit["word"])
         p_word0 = await direct_word(self, field_word(p_bit["field"]) + p_bit["word"])
         ctl_bit_read = (c_word >> c_bit["bit"]) & 1
+        prog_status = int(bool(pg & PROGRAM_STATUS))
         if not ctl_cmd:
             hook_fail(
                 self.chk,
@@ -1284,8 +1526,12 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
             )
         self.chk.ctrl(
             "JTAG-PROGRAM",
-            bool(pg & PROGRAM_DONE) and ctl_bit_read == 1 and (p_word0 >> p_bit["bit"]) & 1 == 0,
+            bool(pg & PROGRAM_DONE)
+            and prog_status == 0
+            and ctl_bit_read == 1
+            and (p_word0 >> p_bit["bit"]) & 1 == 0,
             program_ctrl=f"0x{pg:08x}",
+            prog_status=prog_status,
             ctl_bit_read=ctl_bit_read,
             p_bit_read=(p_word0 >> p_bit["bit"]) & 1,
         )
@@ -1303,33 +1549,44 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         for acc in p.leg["denied"]:
             await self._denied(acc)
         await self._shim_deny()
-        await ClockCycles(dut.clk_i, w)
+        await self._deny_idle_window(w, pg)
         p_word = await direct_word(self, field_word(p_bit["field"]) + p_bit["word"])
         denied_progs = self.shim.programs_since(deny_mark)
         p_bit_read = (p_word >> p_bit["bit"]) & 1
         for acc in p.leg["token_block"]:
             await self._token_access(acc)
+        # One SEC_DIS word on every seed: the go of the leaf never uses that array.
+        last = self.last_wr.get((CH_SEC_DIS, 0), token_words(TOKEN_OTHER)[0])
+        sec_dis = {"cls": "token_word", "channel": CH_SEC_DIS, "index": 0}
+        sec_dis["addr"] = TOKEN_ARRAY_ADDR[CH_SEC_DIS][0]
+        await self._token_access({**sec_dis, "op": "wr", "data": ~last & M32})
+        await self._token_access({**sec_dis, "op": "rd"})
 
         # Token match with every debug bit closed. The 0x15 must follow a known
-        # 0x2a on the SIP channel: the SIP code has no reset value after power-on,
-        # so only a graded Mismatch go of this leaf skips the TOKEN_OTHER step.
+        # 0x2a on the SIP channel: the SIP code after power-on is not stated
+        # (the retained digest has no reset value), so only a graded Mismatch go of this leaf skips the TOKEN_OTHER step.
         pre_resps: list[int] = []
         pre_ran = self.last_result.get(CH_SIP) != CODE_MISMATCH
         pre_code = None
+        others: list[int] = []
         if pre_ran:
             pre_resps = await self._jtag_token(CH_SIP, TOKEN_OTHER)
-            pre_code, _codes, more = await self._jtag_poll(CH_SIP, CODE_MISMATCH)
+            pre_code, pre_codes, more = await self._jtag_poll(CH_SIP, CODE_MISMATCH)
             pre_resps += more
+            others += [c for c in pre_codes if c not in (CODE_IDLE, CODE_MISMATCH)]
         t1_resps = await self._jtag_token(CH_SIP, TOKEN_T1)
         code, codes, poll_resps = await self._jtag_poll(CH_SIP, CODE_MATCH)
+        others += [c for c in codes if c not in (CODE_IDLE, CODE_MATCH)]
         fd_match = await self.fd.rd(MATCH_ADDR[CH_SIP]) & MATCH_STATUS_MASK
         feat2, probe2 = await self._feat_dbg()
         self.last_result[CH_SIP] = CODE_MATCH
         resps = pre_resps + t1_resps + poll_resps
+        self._allow_group("token_match", resps)
         self.chk.ok(
             "JTAG-TOKEN",
             (not pre_ran or pre_code == CODE_MISMATCH)
             and code == CODE_MATCH
+            and not others
             and fd_match == CODE_MATCH
             and feat & DBG_MASK == 0
             and feat2 & DBG_MASK == 0
@@ -1343,6 +1600,7 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
             else ("none" if pre_code is None else f"0x{pre_code:02x}"),
             sip_match=f"0x{fd_match:02x}",
             jtag_polls=len(codes),
+            other_codes=",".join(f"0x{c:02x}" for c in others[:4]) or "none",
             non_okay=sum(1 for r in resps if r != OKAY),
         )
         close_graded_window(self.logger)
@@ -1371,6 +1629,7 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
             if self.last_result.get(ch) != CODE_MATCH:
                 continue
             resps = await self._jtag_token(ch, TOKEN_OTHER)
+            self._allow_group("match_end", resps)
             got = None
             reads = 0
             for reads in range(1, MATCH_READS + 1):

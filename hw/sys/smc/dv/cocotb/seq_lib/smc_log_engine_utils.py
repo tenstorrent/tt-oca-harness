@@ -94,8 +94,8 @@ INTR_STATUS_MASK = log_engine_u32("LOG_ENGINE__INTR_STATUS__LOG_FETCH_ERR_bm") |
 # uart_16550_main.rdl, LCR.WLS: "0x3 - 8 bits per character". The log engine
 # hands the UART whole bytes, so the character has to be eight bits wide.
 WLS_8_BITS = 3
-# uart_16550_dl.rdl, DLL: "baud_rate = system_clock_frequency / (16 * (divisor
-# + 1))", and "When the divisor is set to 0, the transmitter and receiver logic
+# uart_16550_dl.rdl, DLL: "baud_rate = system_clock_frequency / (16 * divisor)",
+# and "When the divisor is set to 0, the transmitter and receiver logic
 # are disabled". 1 is the smallest divisor that keeps them running, so it is
 # the fastest the loopback can carry the log.
 DIVISOR = 1

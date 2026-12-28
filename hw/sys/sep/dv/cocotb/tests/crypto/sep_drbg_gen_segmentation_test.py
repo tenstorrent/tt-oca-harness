@@ -7,7 +7,9 @@ legality loop never runs ("segmentation NOT EXERCISED"). Two independent reasons
 both needed to close it:
 
   * ``EDN.BOOT_GEN_CMD`` resets to ``glen=4095``. ``EDN_CTRL_AUTO`` sets
-    ``BOOT_REQ``, so the first Generate is the boot command, not
+    ``BOOT_REQ``, and in boot-time request mode the EDN issues the instantiate and
+    the boot Generate itself (``vendor/lowRISC/opentitan/upstream/hw/ip/edn/doc/
+    theory_of_operation.md``:30-37), so the Generate is the boot command, not
     ``GENERATE_CMD``. Programming only ``GENERATE_CMD`` (the default
     ``SepEntropyCfg.glen`` path) does not shorten that command.
   * Even after the boot generate is shortened, the length must be short enough
@@ -21,7 +23,9 @@ the one-open-command CHK4 budget of a test that does not set it.
 What this proves:
   * ``gen_last`` is observed asserted at the end of a Generate command;
   * every completed command carries exactly ``cfg.glen`` blocks -- a segment of
-    any other length fails;
+    any other length fails (the generate repeats until the ``glen`` count is
+    matched, ``vendor/lowRISC/opentitan/upstream/hw/ip/csrng/doc/
+    theory_of_operation.md``:44-46);
   * CHK1..CHK4 stay bit-exact at every stage of the entropy stack.
 
 Not proven here: bit-exactness *across* a trailing CTR_DRBG Update boundary.
@@ -79,9 +83,11 @@ class sep_drbg_gen_segmentation_test(sep_base_test):
         # pulsing the TRNG bit, and that default keeps KM held.
         await self.start_seq(sep_km_release_seq("km_release"))
 
-        # Concurrent FIFO_RDATA drain after the last bring-up write, where CHK2 is
-        # scored on FIFO_RDATA. Starting it earlier would contend the AXI sequencer
-        # with the bring-up writes.
+        # Under +skip_fuse_sense ENTROPY_DBG is off, so the scoreboard takes the
+        # conditioned words from the FIFO-input tap (esrc_chk2_source() is
+        # "backdoor") and the drain is a no-op.
+        # A FIFO_RDATA source starts its drain here, after the last bring-up write,
+        # so it does not contend the AXI sequencer with the bring-up writes.
         self.start_fifo_drain()
 
         assert await self.wait_genbits(), "CSRNG CTR_DRBG never produced genbits"

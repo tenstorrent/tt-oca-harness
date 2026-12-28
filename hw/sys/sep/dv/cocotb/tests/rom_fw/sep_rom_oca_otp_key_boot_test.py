@@ -8,7 +8,7 @@ selects bit 16 of ``public_key_select_classic``, so ``plat_is_key_authorized()``
 (``oca_platform.c``) reads ``CHIPLET_PUBK_HASH0`` through the eFuse sense path and
 compares it with SHA-256 of the manifest modulus. A mismatch is
 ``OCA_FAIL_ROOT_KEY_UNAUTHORIZED``. The selector shares its bit map with
-``CHIPLET_PUBK_REVOKE`` (``sep_efuse_map.rdl``).
+``PUBK_REVOKE`` (``sep_efuse_map.rdl``).
 
 The digest below is SHA-256 over ROM key 0's 384-byte RSA-3072 modulus, not the 388-byte
 raw blob with the exponent. Word order matches ``fuse_read_bytes()``: word[0] holds

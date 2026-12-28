@@ -22,7 +22,8 @@ from ocah_axi_vip import (
     OcahAxiSlaveAgent,
     OcahAxiSlaveSequence,
 )
-from pyuvm import ConfigDB, uvm_agent, uvm_analysis_port
+from ocah_lib import OcahAgent
+from pyuvm import ConfigDB, uvm_analysis_port
 
 from .dtp_axi_port_history import DtpAxiPortHistory
 from .dtp_types import (
@@ -35,7 +36,7 @@ from .dtp_types import (
 __all__ = ["DtpAxiAgent"]
 
 
-class DtpAxiAgent(uvm_agent):
+class DtpAxiAgent(OcahAgent):
     """The bridge-port responders and monitors, one of each per JTAG2AXI bridge."""
 
     def build_phase(self) -> None:

@@ -5,12 +5,14 @@
 from __future__ import annotations
 
 import itertools
+import json
 import re
 from functools import lru_cache
 from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parents[6]
 _SMC_ADDR_H = _REPO_ROOT / "hw" / "sys" / "smc" / "regs" / "gen" / "c" / "smc_addr.h"
+_WINDOWS_JSON = _REPO_ROOT / "hw" / "common" / "regs" / "gen" / "windows.json"
 _FILTER_CTRL_H = _REPO_ROOT / "hw" / "ip" / "axi_filter" / "regs" / "gen" / "c" / "filter_ctrl.h"
 _CPU_CTRL_H = _REPO_ROOT / "hw" / "sys" / "smc" / "regs" / "gen" / "c" / "blocks" / "cpu_ctrl.h"
 _CHIP_CONFIG_H = (
@@ -126,6 +128,20 @@ def filter_ctrl_field_reset_encode(field: str) -> int:
     except KeyError as exc:
         raise KeyError(f"FILTER_CONFIG.{field} not in {_FILTER_CTRL_H}") from exc
     return filter_ctrl_field_encode(field, meta["reset"])
+
+
+@lru_cache(maxsize=1)
+def _smc_window_table() -> dict[str, int]:
+    windows = json.loads(_WINDOWS_JSON.read_text())["windows"]
+    return {path: int(unit["size"], 16) for path, unit in windows.items()}
+
+
+def smc_window_size(unit: str) -> int:
+    """Byte size of the window the generated ``windows.json`` gives ``smc_top.<unit>``."""
+    try:
+        return _smc_window_table()[f"smc_top.{unit}"]
+    except KeyError as exc:
+        raise KeyError(f"smc_top.{unit} not in {_WINDOWS_JSON}") from exc
 
 
 def smc_addr(symbol: str) -> int:
@@ -301,6 +317,9 @@ def smc_indexed_stride(symbol: str) -> int:
 SMC_CHIP_CONFIG_VERSION_LO = smc_addr("SMC_TOP_SMC_MISC_WRAP_CHIP_CONFIG_VERSION_LO_BASE_ADDR")
 SMC_CHIP_CONFIG_VERSION_LO_RESET = c_header_u32(
     _CHIP_CONFIG_H, "CHIP_CONFIG__VERSION_LO__VERSION_LO_reset"
+)
+SMC_CHIP_CONFIG_VERSION_HI_RESET = c_header_u32(
+    _CHIP_CONFIG_H, "CHIP_CONFIG__VERSION_HI__VERSION_HI_reset"
 )
 SMC_CHIP_CONFIG_CHIPLET_TYPE = smc_addr("SMC_TOP_SMC_MISC_WRAP_CHIP_CONFIG_CHIPLET_TYPE_BASE_ADDR")
 

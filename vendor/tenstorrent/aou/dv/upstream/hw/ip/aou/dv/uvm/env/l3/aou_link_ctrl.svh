@@ -24,10 +24,22 @@ class aou_link_ctrl extends uvm_object;
   int unsigned dack_hold;       // received flits left before our DeactivateAck
   bit grant_due;       // initial CrdtGrant owed after our ActivateAck
   bit want_deact;      // DeactivateReq wanted once our requests complete
+  // We decided to send our ActivateReq / DeactivateReq on our own, before the
+  // DUT's arrived (coverage of who started it, cg_act_order).
+  bit own_act, own_deact;
   int unsigned enabled_cnt;
   int unsigned epoch;           // activation epochs, bumped on every return to DISABLED
   int unsigned illegal_rcvd;
   bit          link_lost;       // set_state() is returning to DISABLED after a link loss
+  // We sent an injected DeactivateAck in ENABLED, which no compliant peer
+  // sends; aou_t1_status records what the DUT did with it (cg_stray_dack).
+  // Cleared when we next reach DISABLED, or on a reset.
+  bit          stray_dack_enabled;
+  // We reached DISABLED by sending the final DeactivateAck. The DUT is
+  // DISABLED only once that Ack reaches it (8.2) and may advertise until then,
+  // so its credits are tolerated, and funded nowhere, until its next
+  // Activation message (peer_adv_ok). Cleared by that message or a reset.
+  bit          peer_late;
   aou_msg_act out_q[$];
   uvm_event   state_ev;
 
@@ -41,7 +53,20 @@ class aou_link_ctrl extends uvm_object;
     m.op = op;
     m.property_req = prop;
     m.spec_rev = cfg.spec_rev;
+    fill_profile(m);
     return m;
+  endfunction
+
+  // v0.8 Ch. 11: our ActivateReq announces the configured profile of each RP
+  // we have; the fields of an RP we do not have are reserved (0). Also applied
+  // to an ActivateReq a test injects (aou_l3_model::send), unless it fixed the
+  // fields itself (profile_fixed).
+  function void fill_profile(aou_msg_act m);
+    for (int unsigned r = 0; r < AOU_RP_MAX; r++) begin
+      m.profile_id[r]  = (r < cfg.rp_count) ? cfg.profile_id[r]  : '0;
+      m.profile_rev[r] = (r < cfg.rp_count) ? cfg.profile_rev[r] : '0;
+      m.profile_opt[r] = (r < cfg.rp_count) ? cfg.profile_opt[r] : '0;
+    end
   endfunction
 
   function bit queued(bit [3:0] op);
@@ -55,11 +80,19 @@ class aou_link_ctrl extends uvm_object;
 
   function void request_activate();
     if (state == AOU_LS_ERROR) return;
+    if (!req_sent && !req_rcvd) own_act = 1'b1;
     if (!req_sent) queue_op(AOU_ACT_REQ);
   endfunction
 
   function void request_deactivate();
+    if (!dreq_rcvd) own_deact = 1'b1;
     want_deact = 1'b1;
+  endfunction
+
+  // Who started the handshake, as the DUT's Req arrives: 1 we did (ours is on
+  // the wire), 2 both (ours was decided but not sent yet), 0 the DUT.
+  static function int unsigned order_of(bit sent, bit own);
+    return sent ? 1 : (own ? 2 : 0);
   endfunction
 
   // Called by the model once our own requests have completed (8.4).
@@ -75,16 +108,21 @@ class aou_link_ctrl extends uvm_object;
     if (state inside {AOU_LS_DISABLED, AOU_LS_ERROR}) return 1'b0;
     open = cfg.send_after_ack_rcvd ? (req_sent && ack_rcvd) :
                                      (state inside {AOU_LS_ENABLED, AOU_LS_DEACTIVATE});
-    if ((cfg.cm0_deact || c inside {AOU_CC_WREQ, AOU_CC_RREQ}) && dreq_sent) return 1'b0;
+    if (c inside {AOU_CC_WREQ, AOU_CC_RREQ} && dreq_sent) return 1'b0;
     return open;
   endfunction
 
-  // Credits may be advertised now (8.4: after our ActivateAck, not after
-  // our DeactivateAck).
+  // Credits may be advertised now: after our ActivateAck (8.4). Response
+  // credits fund the answers to our own open requests and stop at our
+  // DeactivateReq, after which none is open. Request credits go on until we
+  // are DISABLED (cfg.late_adv): v0.8 8.4 permits them after our DeactivateAck,
+  // and DISABLED is ours only once we have also received the DUT's
+  // DeactivateAck (8.2), so the ones sent while it is on its way reach a DUT
+  // that is already DISABLED and must drop them. With late_adv off they stop
+  // at our DeactivateAck, as the DUT's do (MAS 7.3.1).
   function bit can_advertise(bit rsp_class);
     if (state inside {AOU_LS_DISABLED, AOU_LS_ERROR} || !ack_sent) return 1'b0;
-    if (dack_sent) return rsp_class && cfg.resp_credits_after_deact_ack;
-    return 1'b1;
+    return rsp_class ? !dreq_sent : (cfg.late_adv || !dack_sent);
   endfunction
 
   // An activation message of ours went out in a flit.
@@ -92,7 +130,9 @@ class aou_link_ctrl extends uvm_object;
     // An injected message bypasses the state machine but is still covered,
     // judged as the peer would judge it.
     if (m.ignore_state) begin
-      if (cov != null) cov.sample_act_op(m.op, AOU_L3_TX, legal_sent(m.op));
+      bit legal = legal_sent(m.op);
+      if (cov != null) cov.sample_act_op(m.op, AOU_L3_TX, legal);
+      if (!legal && m.op == AOU_DEACT_ACK && state == AOU_LS_ENABLED) stray_dack_enabled = 1'b1;
       return;
     end
     case (m.op)
@@ -101,12 +141,18 @@ class aou_link_ctrl extends uvm_object;
         ack_sent = 1'b1;
         grant_due = cfg.initial_grant;
       end
-      AOU_DEACT_REQ: dreq_sent = 1'b1;
+      AOU_DEACT_REQ: begin
+        dreq_sent = 1'b1;
+        // Stimulus: the credit held back for this moment (late_adv_hold) goes
+        // out behind our DeactivateReq, racing the DUT's final DeactivateAck.
+        crd.release_late_held();
+      end
       AOU_DEACT_ACK: dack_sent = 1'b1;
       default: ;
     endcase
     if (cov != null) cov.sample_act_op(m.op, AOU_L3_TX, 1'b1);
     update_state();
+    if (m.op == AOU_DEACT_ACK && state == AOU_LS_DISABLED) peer_late = 1'b1;
   endfunction
 
   // Whether the peer may receive op from us now (legal_rcvd from its side).
@@ -135,6 +181,8 @@ class aou_link_ctrl extends uvm_object;
   function bit on_rcvd(aou_msg_act m);
     bit legal;
     if (state == AOU_LS_ERROR) return 1'b1;   // ERROR ignores everything received
+    // Any Activation message from the DUT shows it has left DEACTIVATE.
+    peer_late = 1'b0;
     legal = legal_rcvd(m.op);
     if (cov != null) cov.sample_act_op(m.op, AOU_L3_RX, legal);
     if (!legal) begin
@@ -142,13 +190,16 @@ class aou_link_ctrl extends uvm_object;
       if (cfg.spec_rev == AOU_SPEC_V08 && cfg.error_state_en) begin
         enter_error();
       end else if (m.op == AOU_ACT_REQ && cfg.auto_ack) begin
-        // MAS 7.2.3: a late ActivateReq is still acknowledged.
+        // With the v0.8 error state off, the remote model still answers a late
+        // ActivateReq; the DUT answers neither a late ActivateReq nor a late
+        // ActivateAck (MAS 7.2.3).
         out_q.push_back(mk(AOU_ACT_ACK));
       end
       return 1'b0;
     end
     case (m.op)
       AOU_ACT_REQ: begin
+        if (cov != null) cov.sample_act_order(1'b0, order_of(req_sent, own_act));
         req_rcvd = 1'b1;
         if (cfg.ack_first && cfg.auto_ack) queue_op(AOU_ACT_ACK);
         if (cfg.auto_activate && !req_sent) queue_op(AOU_ACT_REQ);
@@ -156,6 +207,7 @@ class aou_link_ctrl extends uvm_object;
       end
       AOU_ACT_ACK:   ack_rcvd = 1'b1;
       AOU_DEACT_REQ: begin
+        if (cov != null) cov.sample_act_order(1'b1, order_of(dreq_sent, own_deact));
         dreq_rcvd = 1'b1;
         if (cfg.deact_ack_hold != 0) dack_hold = cfg.deact_ack_hold;
         else answer_deact_req();
@@ -198,7 +250,9 @@ class aou_link_ctrl extends uvm_object;
     {dreq_sent, dreq_rcvd, dack_sent, dack_rcvd} = 4'b0;
     grant_due = 1'b0;
     want_deact = 1'b0;
+    {own_act, own_deact} = 2'b0;
     dack_hold = 0;
+    stray_dack_enabled = 1'b0;
     epoch++;
     crd.reset_link();
   endfunction
@@ -222,6 +276,7 @@ class aou_link_ctrl extends uvm_object;
   function void recover();
     out_q.delete();
     clear_events();
+    peer_late = 1'b0;
     link_lost = state != AOU_LS_ERROR;
     set_state(AOU_LS_DISABLED);
     link_lost = 1'b0;

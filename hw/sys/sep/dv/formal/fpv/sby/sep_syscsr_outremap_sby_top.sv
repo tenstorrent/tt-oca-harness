@@ -89,6 +89,7 @@ module sep_syscsr_outremap_sby_top (
   end
 
   logic [N-1:0] arvalid, arready, awvalid, awready, wvalid, wready, rvalid, bvalid;
+  logic [N-1:0] awheld, wheld;
   for (genvar i = 0; i < N; i++) begin : gen_taps
     assign arvalid[i] = ap_output_remap_reqs[i].ar_valid;
     assign arready[i] = ap_output_remap_resps[i].ar_ready;
@@ -98,6 +99,8 @@ module sep_syscsr_outremap_sby_top (
     assign wready[i]  = ap_output_remap_resps[i].w_ready;
     assign rvalid[i]  = ap_output_remap_resps[i].r_valid;
     assign bvalid[i]  = ap_output_remap_resps[i].b_valid;
+    assign awheld[i]  = gen_ap_output_remap_reg[i].u_ap_output_remap_reg.axil_awvalid;
+    assign wheld[i]   = gen_ap_output_remap_reg[i].u_ap_output_remap_reg.axil_wvalid;
   end
 
   sep_syscsr_demux_props #(
@@ -110,7 +113,9 @@ module sep_syscsr_outremap_sby_top (
     .wvalid_i  (wvalid),
     .wready_i  (wready),
     .rvalid_i  (rvalid),
-    .bvalid_i  (bvalid)
+    .bvalid_i  (bvalid),
+    .awheld_i  (awheld),
+    .wheld_i   (wheld)
   );
 
 endmodule : sep_syscsr_outremap_sby_top

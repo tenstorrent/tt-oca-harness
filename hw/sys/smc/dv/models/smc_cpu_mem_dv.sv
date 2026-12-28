@@ -99,6 +99,9 @@ module smc_cpu_mem_dv
   // fetched from, so a caller can check an image's bank residency rather than
   // only that some scratch read happened.
   logic [NumSramBanks-1:0][31:0] scratch_ram_bank_read_count_q;
+  // Per-bank write counters. scratch_ram_write_count_q adds one per clock however many banks
+  // write, so it cannot show a bank that a zero-fill skips.
+  logic [NumSramBanks-1:0][31:0] scratch_ram_bank_write_count_q;
   logic        scratch0_inject_fire_q;
 
   // Counts scratch bank0 reads taken while an inject pin is asserted. No data
@@ -243,6 +246,7 @@ module smc_cpu_mem_dv
       scratch_ram_read_count_q <= '0;
       scratch_ram_write_count_q <= '0;
       scratch_ram_bank_read_count_q <= '0;
+      scratch_ram_bank_write_count_q <= '0;
       dcache_data_write_count_q <= '0;
       fw_mailbox_q <= '0;
       fw_mailbox_valid_q <= 1'b0;
@@ -253,6 +257,7 @@ module smc_cpu_mem_dv
       for (int unsigned bank = 0; bank < NumSramBanks; bank++) begin
         if (scratch_ram_req_i[bank].en && scratch_ram_req_i[bank].wmode) begin
           scratch_ram_write_count_q <= scratch_ram_write_count_q + 32'd1;
+          scratch_ram_bank_write_count_q[bank] <= scratch_ram_bank_write_count_q[bank] + 32'd1;
         end else if (scratch_ram_req_i[bank].en) begin
           scratch_ram_read_count_q <= scratch_ram_read_count_q + 32'd1;
           scratch_ram_bank_read_count_q[bank] <= scratch_ram_bank_read_count_q[bank] + 32'd1;

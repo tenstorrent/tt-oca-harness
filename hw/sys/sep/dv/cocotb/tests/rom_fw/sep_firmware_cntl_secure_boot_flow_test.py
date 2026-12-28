@@ -166,7 +166,7 @@ class sep_firmware_cntl_secure_boot_flow_test(sep_backup_manifest_fail_base):
         lc = image.lc_raw()
         sboot_dis = image.field_int("SBOOT_DIS") & SBOOT_DIS_MASK
         bl1_ver = image.field_int("BL1_VERSION")
-        revoke = image.field_int("CHIPLET_PUBK_REVOKE")
+        revoke = image.field_int("PUBK_REVOKE")
         assert lc == 0x1, (
             f"LC_STATE raw is 0x{lc:x}, expected 0x1 (PROD). In TEST_DEV a cleared "
             f"manifest flag legitimately disables secure boot, so the override "
@@ -177,7 +177,7 @@ class sep_firmware_cntl_secure_boot_flow_test(sep_backup_manifest_fail_base):
             f"secure boot would be off for a different reason than the manifest flag"
         )
         assert bl1_ver == 0, f"BL1_VERSION is 0x{bl1_ver:x}, expected 0 (rollback would mask this)"
-        assert revoke == 0, f"CHIPLET_PUBK_REVOKE is 0x{revoke:x}, expected 0"
+        assert revoke == 0, f"PUBK_REVOKE is 0x{revoke:x}, expected 0"
         self.logger.info(
             "CHK-SBOOT-STIMULUS: OTP LC raw=0x%x (PROD), SBOOT_DIS=%d, "
             "BL1_VERSION=0x%x, PUBK_REVOKE=0x%x",

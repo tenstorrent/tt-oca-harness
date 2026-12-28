@@ -24,8 +24,11 @@ S4: sixty-four reads, alternately single and eight-beat INCR bursts, and
     sixty-four writes over sixteen IDs are launched together at the external
     target, and then at the DTP CONFIG word, before the first response is
     taken, with RREADY and BREADY held back; every one completes, and the DTP
-    word written back is unchanged. A read and write-back of eFuse SPARE[0] at
-    AxPROT 0 follow.
+    word written back is unchanged. At the DTP word the single-beat reads and
+    the writes are OKAY, and each burst read is OKAY on every beat or SLVERR on
+    every beat, the two outcomes ``hw/sys/smc/doc/memmap.adoc``, "Single-Beat
+    Register Access", allows, with the same outcome for all of them. A read
+    and write-back of eFuse SPARE[0] at AxPROT 0 follow.
 S5: holding the cool reset pin asserts the SMC primary reset, which also resets
     the SMU crossbar and ID converters (``smu.sv``), and releasing it releases
     the SMC.
@@ -33,9 +36,11 @@ S5: holding the cool reset pin asserts the SMC primary reset, which also resets
 
 from __future__ import annotations
 
+from collections import Counter
+
 import cocotb
-from cocotb.triggers import ClockCycles, with_timeout
-from ocah_axi_vip import RESP_OKAY, AxiTimingProfile, resp_name, worst_resp
+from cocotb.triggers import ClockCycles, RisingEdge, with_timeout
+from ocah_axi_vip import RESP_OKAY, RESP_SLVERR, AxiTimingProfile, resp_name, worst_resp
 
 from seq_lib.smu_addr_map import (
     SMC_CHIP_CONFIG_VERSION_LO,
@@ -49,7 +54,7 @@ from seq_lib.smu_axi_in_burst_outstanding_test_seq import smu_axi_in_burst_outst
 from seq_lib.smu_boundary_regs import cross_trigger_network_indexed_addr, cross_trigger_u32
 from seq_lib.smu_filter_helpers import PASS_ALL_END, await_smn_resp
 from seq_lib.smu_jtag_helpers import J2A_STATUS_SUCCESS, jtag2axi_single_write
-from seq_lib.smu_tb_pins import smc_primary_reset
+from seq_lib.smu_tb_pins import smc_primary_reset, smu_axi_in_prefix
 
 WINDOW_BASE = smc_addr("SMC_TOP_SMC_EXTERNAL_BASE_ADDR")
 EXTERNAL = WINDOW_BASE + 0x1000
@@ -78,6 +83,8 @@ CFG_SECURE = (
 SIZE_CELLS = ((2, 0), (0, 1), (1, 2), (2, 4), (3, 8), (2, 16), (2, 32), (2, 64), (0, 0x7F), (3, 0))
 ID_TRAIN = 16
 HELD_TRAIN = 64
+HELD_IDS = 16
+HELD_BURST_BEATS = 8
 # RREADY and BREADY stay low this long after each train starts
 # (the VIP's pause countdown), then every response is taken.
 HELD_HOLD_CYCLES = 20000
@@ -214,12 +221,31 @@ class smu_smc_inbound_window_sweep_test_seq(smu_axi_in_burst_outstanding_test_se
         sb.expect_eq("CHK-SMC-WINDOW-AWID-TRAIN", bad, [], evidence="CHK-SMC-WINDOW-AWID-TRAIN")
         self.steps["S3"] = True
 
+    @staticmethod
+    def _held_read(i: int) -> tuple[int, int]:
+        """(ARID, beats) of read ``i`` of a held train: an ID carries one length only."""
+        return 16 * (i % HELD_IDS) + 7, HELD_BURST_BEATS if i % 2 else 1
+
+    async def _watch_reads(self, reads: dict[int, list[list[str]]]) -> None:
+        """Per RID, the RRESP of every beat of each read, split at RLAST, on the ext_in pins."""
+        prefix = smu_axi_in_prefix(self.dut)
+        open_beats: dict[int, list[str]] = {}
+        while True:
+            await RisingEdge(self.dut.clk_smu_i)
+            if not (self._sample_int(f"{prefix}_rvalid") and self._sample_int(f"{prefix}_rready")):
+                continue
+            rid = self._sample_int(f"{prefix}_rid")
+            open_beats.setdefault(rid, []).append(resp_name(self._sample_int(f"{prefix}_rresp")))
+            if self._sample_int(f"{prefix}_rlast"):
+                reads.setdefault(rid, []).append(open_beats.pop(rid))
+
     async def _held_trains(self, master, sb) -> None:
         resp_dtp0, dtp_word = await self._ax(
             master, write=False, addr=DTP_CTP_CONFIG, payload=4, size=2, label="dtp0"
         )
         done = {}
-        train_resps = {}
+        write_resps = {}
+        seen_reads: dict[str, dict[int, list[list[str]]]] = {"external": {}, "dtp": {}}
         try:
             for name, addr, word in (
                 ("external", EXTERNAL, bytes(4)),
@@ -228,20 +254,24 @@ class smu_smc_inbound_window_sweep_test_seq(smu_axi_in_burst_outstanding_test_se
                 master.driver.set_timing(
                     AxiTimingProfile(r_ready_delay=HELD_HOLD_CYCLES, b_ready_delay=HELD_HOLD_CYCLES)
                 )
+                watch = cocotb.start_soon(self._watch_reads(seen_reads[name]))
                 reads = [
-                    master.init_read(addr, 4 * (1 + (i % 2) * 7), size=2, id=16 * (i % 16) + 7)
-                    for i in range(HELD_TRAIN)
+                    master.init_read(addr, 4 * beats, size=2, id=arid)
+                    for arid, beats in map(self._held_read, range(HELD_TRAIN))
                 ]
                 writes = [
                     master.init_write(addr, word, size=2, id=16 * (i % 16) + 9)
                     for i in range(HELD_TRAIN)
                 ]
-                for event in reads + writes:
-                    await with_timeout(event.wait(), HELD_WAIT_NS, "ns")
+                try:
+                    for event in reads + writes:
+                        await with_timeout(event.wait(), HELD_WAIT_NS, "ns")
+                    await ClockCycles(self.dut.clk_smu_i, 2)
+                finally:
+                    watch.cancel()
                 done[name] = len(reads) + len(writes)
-                train_resps[name] = {
-                    resp_name(worst_resp(getattr(event.data, "resp", None)))
-                    for event in reads + writes
+                write_resps[name] = {
+                    resp_name(worst_resp(getattr(event.data, "resp", None))) for event in writes
                 }
         finally:
             master.driver.set_timing(AxiTimingProfile())
@@ -259,18 +289,43 @@ class smu_smc_inbound_window_sweep_test_seq(smu_axi_in_burst_outstanding_test_se
             size=2,
             label="efuse1w",
         )
-        okay = resp_name(RESP_OKAY)
+        okay, slverr = resp_name(RESP_OKAY), resp_name(RESP_SLVERR)
+        beats_of = dict(map(self._held_read, range(HELD_TRAIN)))
+        bad_reads = {}
+        for arid, beats in beats_of.items():
+            got = seen_reads["dtp"].get(arid, [])
+            allowed = [[okay] * beats] + ([[slverr] * beats] if beats > 1 else [])
+            if len(got) != HELD_TRAIN // HELD_IDS or any(resps not in allowed for resps in got):
+                bad_reads[hex(arid)] = ["/".join(resps) for resps in got]
+        # The burst reads differ only in ARID. memmap.adoc, "Single-Beat Register Access": the
+        # outcome depends on the unit and on the burst type, length and AxCACHE, so they share one.
+        bursts = Counter(
+            "/".join(resps)
+            for arid, beats in beats_of.items()
+            if beats > 1
+            for resps in seen_reads["dtp"].get(arid, [])
+        )
+        self._log(f"CHK-SMC-WINDOW-HELD-TRAIN dtp burst reads {dict(bursts)}")
         observed = (
             done,
             after[:4] == dtp_word[:4],
             (resp_name(resp_dtp0), resp_name(resp_dtp1), resp_name(resp_efuse1)),
-            train_resps["dtp"],
+            write_resps["dtp"],
+            bad_reads,
+            len(bursts),
         )
         self._log(f"CHK-SMC-WINDOW-HELD-TRAIN {observed}")
         sb.expect_eq(
             "CHK-SMC-WINDOW-HELD-TRAIN",
             observed,
-            ({"external": 2 * HELD_TRAIN, "dtp": 2 * HELD_TRAIN}, True, (okay, okay, okay), {okay}),
+            (
+                {"external": 2 * HELD_TRAIN, "dtp": 2 * HELD_TRAIN},
+                True,
+                (okay, okay, okay),
+                {okay},
+                {},
+                1,
+            ),
             evidence="CHK-SMC-WINDOW-HELD-TRAIN",
         )
         self.steps["S4"] = True

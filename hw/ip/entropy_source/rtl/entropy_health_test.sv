@@ -31,6 +31,8 @@ module entropy_health_test #(
   input       logic [2:0]            enable_i,  // Per-test enables: bit 0 repetition, bit 1 APT,
                                                 // bit 2 Markov; a clear bit holds that test's
                                                 // counters cleared.
+  input       logic                  clear_i,  // Clears the counters and the previous sample of
+                                               // every test, restarting the current window.
   input       logic [7:0]            repetition_limit_i,  // Repetition-count failure threshold: a
                                                           // bit repeating this many consecutive
                                                           // samples fails.
@@ -153,7 +155,7 @@ module entropy_health_test #(
     .entropy_bit_vld_i (entropy_valid_i),
     .rng_bit_en_i      (1'b0),  // test all bits in parallel
     .rng_bit_sel_i     ('0),
-    .clear_i           (~enable_i[0]),
+    .clear_i           (clear_i),
     .active_i          (enable_i[0]),
     .thresh_i          ({8'd0, repetition_limit_i}),
     .test_cnt_o        (repcnt_test_cnt),
@@ -172,7 +174,7 @@ module entropy_health_test #(
     .entropy_bit_vld_i    (entropy_valid_i),
     .rng_bit_en_i         (1'b0),  // test all bits in parallel
     .rng_bit_sel_i        ('0),
-    .clear_i              (~enable_i[1]),
+    .clear_i              (clear_i),
     .active_i             (enable_i[1]),
     .thresh_hi_i          (apt_thresh_hi),
     .thresh_lo_i          (apt_thresh_lo),
@@ -196,7 +198,7 @@ module entropy_health_test #(
     .entropy_bit_vld_i    (entropy_valid_i),
     .rng_bit_en_i         (1'b0),  // test all bits in parallel
     .rng_bit_sel_i        ('0),
-    .clear_i              (~enable_i[2]),
+    .clear_i              (clear_i),
     .active_i             (enable_i[2]),
     .thresh_hi_i          (markov_thresh_hi),
     .thresh_lo_i          (markov_thresh_lo),

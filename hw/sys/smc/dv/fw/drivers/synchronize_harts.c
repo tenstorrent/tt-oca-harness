@@ -6,10 +6,12 @@
 #include <metal/machine.h>
 #include <metal/machine/platform.h>
 
+#include "clint.h"
+
 #define METAL_REG(base, offset) (((unsigned long)(base) + (offset)))
 #define METAL_REGW(base, offset) \
     (__METAL_ACCESS_ONCE((__metal_io_u32 *)METAL_REG((base), (offset))))
-#define METAL_MSIP(base, hart) (METAL_REGW((base), 4 * (hart)))
+#define METAL_MSIP(base, hart) (METAL_REGW((base), METAL_RISCV_CLINT0_MSIP_STRIDE * (hart)))
 
 /*
  * _synchronize_harts() is called by crt0.S to cause harts > 0 to wait for
@@ -51,11 +53,11 @@ __attribute__((section(".init"))) void __metal_synchronize_harts() {
         }
     } else {
         /* Other harts set their MSIP bit to indicate they're ready */
-        METAL_MSIP(msip_base, hart) = 1;
+        METAL_MSIP(msip_base, hart) = CLINT__MSIP__VALUE_bm;
         __asm__ volatile("fence w,rw");
 
         /* Wait for hart 0 to clear the MSIP bit */
-        while (METAL_MSIP(msip_base, hart) == 1)
+        while (METAL_MSIP(msip_base, hart) == CLINT__MSIP__VALUE_bm)
             ;
     }
 

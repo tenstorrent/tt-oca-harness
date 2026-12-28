@@ -122,6 +122,9 @@ module entropy_generator_complex #(
   input       logic [15:0]             health_test_window_size_i,  // Health-test window length,
                                                                    // counted in cycles with at
                                                                    // least one new lane byte.
+  input       logic                    health_test_clear_i,  // Restarts the shared window and
+                                                             // clears every lane's health-test
+                                                             // counts.
 
   output      logic                    window_wrap_pulse_o  // Strobe when the shared window counter
                                                             // reaches health_test_window_size_i;
@@ -208,7 +211,7 @@ module entropy_generator_complex #(
     .clk_i             (clk_i),
     .rst_ni            (rst_ni),
     // Run whenever module or any health test is enabled; clr halts the counter
-    .clr_i             (~(module_enable_i | health_test_enable)),
+    .clr_i             (~(module_enable_i | health_test_enable) | health_test_clear_i),
     .set_i             (window_wrap_pulse),
     .set_cnt_i         (16'h0),
     .incr_en_i         (|entropy_byte_valid),
@@ -237,6 +240,7 @@ module entropy_generator_complex #(
       .bypass_decorrelator_i      (decorrelator_bypass_i        [i]),
       .entropy_byte_mask_i        (decorrelator_entropy_byte_mask_i),
       .test_enable_i              (health_test_enable_i),
+      .test_clear_i               (health_test_clear_i),
       .repetition_limit_i         (health_test_repetition_limit_i),
       .proportion_limit_1bit_i    (health_test_proportion_limit_1bit_i),
       .proportion_limit_lo_i      (health_test_proportion_limit_lo_i),

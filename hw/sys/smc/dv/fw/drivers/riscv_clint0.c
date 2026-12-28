@@ -12,16 +12,28 @@
 #include <metal/io.h>
 #include <metal/machine.h>
 
+#include "clint.h"
+
+/* The 64-bit timer registers are read and written as two 32-bit words; the high word is the
+ * upper half of the register. */
+#define MTIME_HI_OFF (sizeof(clint__MTIME_t) / 2u)
+#define MTIMECMP_HI_OFF (sizeof(clint__MTIMECMP_t) / 2u)
+#define MSIP_ADDR(base, hartid) \
+    ((base) + METAL_RISCV_CLINT0_MSIP_BASE + ((hartid)*METAL_RISCV_CLINT0_MSIP_STRIDE))
+#define MTIMECMP_ADDR(base, hartid) \
+    ((base) + (METAL_RISCV_CLINT0_MTIMECMP_STRIDE * (hartid)) + METAL_RISCV_CLINT0_MTIMECMP_BASE)
+
 unsigned long long __metal_clint0_mtime_get(struct __metal_driver_riscv_clint0 *clint) {
     __metal_io_u32 lo, hi;
     unsigned long control_base = __metal_driver_sifive_clint0_control_base(&clint->controller);
 
     /* Guard against rollover when reading */
     do {
-        hi = __METAL_ACCESS_ONCE((__metal_io_u32 *)(control_base + METAL_RISCV_CLINT0_MTIME + 4));
+        hi = __METAL_ACCESS_ONCE(
+            (__metal_io_u32 *)(control_base + METAL_RISCV_CLINT0_MTIME + MTIME_HI_OFF));
         lo = __METAL_ACCESS_ONCE((__metal_io_u32 *)(control_base + METAL_RISCV_CLINT0_MTIME));
-    } while (__METAL_ACCESS_ONCE((__metal_io_u32 *)(control_base + METAL_RISCV_CLINT0_MTIME + 4)) !=
-             hi);
+    } while (__METAL_ACCESS_ONCE(
+                 (__metal_io_u32 *)(control_base + METAL_RISCV_CLINT0_MTIME + MTIME_HI_OFF)) != hi);
 
     return (((unsigned long long)hi) << 32) | lo;
 }
@@ -36,13 +48,11 @@ int __metal_driver_riscv_clint0_mtimecmp_set(struct metal_interrupt *controller,
      * spurious interrupts: For that set the high word to a max
      * value first.
      */
-    __METAL_ACCESS_ONCE((__metal_io_u32 *)(control_base + (8 * hartid) +
-                                           METAL_RISCV_CLINT0_MTIMECMP_BASE + 4)) = 0xFFFFFFFF;
-    __METAL_ACCESS_ONCE(
-        (__metal_io_u32 *)(control_base + (8 * hartid) + METAL_RISCV_CLINT0_MTIMECMP_BASE)) =
+    __METAL_ACCESS_ONCE((__metal_io_u32 *)(MTIMECMP_ADDR(control_base, hartid) + MTIMECMP_HI_OFF)) =
+        0xFFFFFFFF;
+    __METAL_ACCESS_ONCE((__metal_io_u32 *)MTIMECMP_ADDR(control_base, hartid)) =
         (__metal_io_u32)time;
-    __METAL_ACCESS_ONCE(
-        (__metal_io_u32 *)(control_base + (8 * hartid) + METAL_RISCV_CLINT0_MTIMECMP_BASE + 4)) =
+    __METAL_ACCESS_ONCE((__metal_io_u32 *)(MTIMECMP_ADDR(control_base, hartid) + MTIMECMP_HI_OFF)) =
         (__metal_io_u32)(time >> 32);
     return 0;
 }
@@ -201,14 +211,14 @@ int __metal_driver_riscv_clint0_command_request(struct metal_interrupt *controll
     case METAL_SOFTWARE_IPI_CLEAR:
         if (data) {
             hartid = *(int *)data;
-            __METAL_ACCESS_ONCE((__metal_io_u32 *)(control_base + (hartid * 4))) = METAL_DISABLE;
+            __METAL_ACCESS_ONCE((__metal_io_u32 *)MSIP_ADDR(control_base, hartid)) = METAL_DISABLE;
             rc = 0;
         }
         break;
     case METAL_SOFTWARE_IPI_SET:
         if (data) {
             hartid = *(int *)data;
-            __METAL_ACCESS_ONCE((__metal_io_u32 *)(control_base + (hartid * 4))) = METAL_ENABLE;
+            __METAL_ACCESS_ONCE((__metal_io_u32 *)MSIP_ADDR(control_base, hartid)) = METAL_ENABLE;
             /* Callers of this function assume it's blocking, in the sense that
              * the IPI is guaranteed to have been delivered before the function
              * returns.  We can't really guaranteed it's delivered, but we can
@@ -219,7 +229,7 @@ int __metal_driver_riscv_clint0_command_request(struct metal_interrupt *controll
              * don't have an IO memory model so I'm being a bit overkill here.
              */
             __METAL_IO_FENCE(o, i);
-            rc = __METAL_ACCESS_ONCE((__metal_io_u32 *)(control_base + (hartid * 4)));
+            rc = __METAL_ACCESS_ONCE((__metal_io_u32 *)MSIP_ADDR(control_base, hartid));
             rc = 0;
         }
         break;
@@ -227,7 +237,7 @@ int __metal_driver_riscv_clint0_command_request(struct metal_interrupt *controll
         rc = 0;
         if (data) {
             hartid = *(int *)data;
-            rc = __METAL_ACCESS_ONCE((__metal_io_u32 *)(control_base + (hartid * 4)));
+            rc = __METAL_ACCESS_ONCE((__metal_io_u32 *)MSIP_ADDR(control_base, hartid));
         }
         break;
     default:

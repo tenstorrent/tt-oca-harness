@@ -7,15 +7,15 @@ comes from the generated register map through :mod:`seq_lib.smc_rdl_regmap`.
 The vendored RTL is not a source for any value this sequence programs or
 compares against.
 
-The other DFD MMR leaves write whole registers. This sequence covers two parts
+The other DFD MMR leaves write whole registers. This sequence covers four parts
 of the write and read decode of the DST, DST-sink and funnel blocks:
 
 * **Byte writes.** A one-byte store covers only part of a register's 4-byte
   lane. Every register of the three blocks except the sink's RAM data port takes
-  one: the low byte is written with its complement. What a register may do is
-  either ignore the write or take the byte in its software-writable bits; what
-  it must not do is change any other byte. The readback is held to exactly
-  those outcomes, and the register is then written back whole.
+  one: the low byte is written with its complement. No document gives the
+  response to such a store or its effect on the bytes it does not cover, so
+  both are logged. The register is then written back whole, and its
+  software-writable bits have to read the value written.
 * **Unmapped offsets.** The RDL leaves holes inside each block's register
   range. Offsets in each block's hole are read and written: one each in the DST
   and sink blocks, and in the funnel block the four words at the offsets the
@@ -30,25 +30,36 @@ of the write and read decode of the DST, DST-sink and funnel blocks:
   A read and a write at the first word past that window and at the last word
   of the unmapped gap above it have to answer DECERR, and none of the swept
   registers may move.
+* **Full width.** The sink's ScratchLo/ScratchHi pair takes a 64-bit read and
+  write with AxCACHE 0, which reach the 32-bit DFD port as two 32-bit accesses
+  each: the read has to return the two words loaded before it, and the write
+  has to land each word in its register.
 """
 
 from __future__ import annotations
 
+from collections import Counter
 from functools import lru_cache
 
 import cocotb
 from env.smc_sys_axi_agent import SmcSysAxiItem, SmcSysAxiOp
 
 from .smc_addr_map import generated_decoded_extent, smc_addr, smc_deadspace_ranges
-from .smc_csr_seq_utils import SmcCsrSeq
+from .smc_csr_seq_utils import PAIR_HI_WORD, PAIR_LO_WORD, SmcCsrSeq
 from .smc_rdl_regmap import RdlReg, rdl_registers_under
 
 _CLA_ADDRMAP = "smc_cla"
 _BLOCKS = ("dst", "dst_sink", "funnel")
 # Registers of the three blocks the byte sweep leaves out: the sink's RAM data
 # port, whose read has a side effect on the RAM read side. Everything else the
-# generated map declares in the three blocks is swept.
+# generated map declares in the three blocks is swept. Each name has to be a
+# register of one of the three blocks: a name the map does not have would leave
+# nothing out, and the register it once meant would be swept.
 _NOT_SWEPT = ("Trdstramdata",)
+# Swept DST, DST-sink and funnel registers the generated map declares. The literal access floor
+# of the test file (``min_csr_accesses``) already fails a run on a map that lost one; this floor
+# fails before the sweep is counted and names the number of registers. A larger map passes.
+_MIN_SWEPT = 23
 # Unmapped offsets, relative to each block's first register: inside the hole
 # between the DST's last low register and its trace configuration register,
 # inside the hole between the sink's implementation and window registers, and
@@ -100,13 +111,22 @@ def _block_registers() -> dict[str, tuple[RdlReg, ...]]:
 
 @lru_cache(maxsize=1)
 def _swept() -> tuple[RdlReg, ...]:
+    declared = {r.path.rsplit("/", 1)[1] for b in _BLOCKS for r in _block_registers()[b]}
+    stale = sorted(set(_NOT_SWEPT) - declared)
+    assert not stale, (
+        f"registers named as not swept that the generated map does not declare in "
+        f"{list(_BLOCKS)}: {', '.join(stale)}"
+    )
     regs = tuple(
         r
         for b in _BLOCKS
         for r in _block_registers()[b]
         if r.path.rsplit("/", 1)[1] not in _NOT_SWEPT
     )
-    assert regs, f"the generated map carries no registers to sweep across {list(_BLOCKS)}"
+    assert len(regs) >= _MIN_SWEPT, (
+        f"the generated map carries {len(regs)} registers to sweep across {list(_BLOCKS)}, "
+        f"fewer than the {_MIN_SWEPT} this sweep was written against"
+    )
     return regs
 
 
@@ -121,6 +141,8 @@ class smc_dfd_mmr_lane_test_seq(SmcCsrSeq):
         self.unmapped: dict[str, tuple[int, int, int]] = {}
         self.past_window: dict[int, tuple[int, int]] = {}
         self.value_checks = 0
+        self.byte_resps: Counter[int] = Counter()
+        self.byte_spread: list[str] = []
 
     @staticmethod
     def _word_mask(reg: RdlReg) -> int:
@@ -146,23 +168,16 @@ class smc_dfd_mmr_lane_test_seq(SmcCsrSeq):
     async def _byte_write(self, reg: RdlReg) -> None:
         before = await self._read(reg, "before")
         low = (before & _BYTE_MASK) ^ _BYTE_MASK
-        await self.csr_write(f"{reg.path}:byte", reg.addr, low, length=1)
+        self.byte_resps[await self.csr_write_observed(f"{reg.path}:byte", reg.addr, low, 1)] += 1
         self.byte_written += 1
         after = await self._read(reg, "after")
         writable_low = _writable_mask(reg) & _BYTE_MASK
-        assert (after ^ before) & ~_BYTE_MASK == 0 and (after & writable_low) in (
-            before & writable_low,
-            low & writable_low,
-        ), (
-            f"{reg.path} @ 0x{reg.addr:08x}: a one-byte write of 0x{low:02x} to its low byte "
-            f"changed it from 0x{before:x} to 0x{after:x}: either a byte the store did not "
-            f"cover moved, or the written bits took neither their old nor their new value"
-        )
+        if (after ^ before) & ~_BYTE_MASK:
+            self.byte_spread.append(f"{reg.path} 0x{before:x} to 0x{after:x}")
         if (after & writable_low) == (before & writable_low):
             self.byte_dropped += 1
         else:
             self.byte_taken += 1
-        self.value_checks += 1
         await self.csr_write(f"{reg.path}:restore", reg.addr, before, length=reg.width_bytes)
         restored = await self._read(reg, "restore_rb")
         mask = _writable_mask(reg)
@@ -230,14 +245,21 @@ class smc_dfd_mmr_lane_test_seq(SmcCsrSeq):
             f"the byte sweep wrote {self.byte_written} of the {len(regs)} writable registers"
         )
         cocotb.log.info(
-            "CHK-DFD-MMR-BYTE: every one of the %d DST, DST-sink and funnel registers other than "
+            "CHK-DFD-MMR-BYTE: every one of the %d DST, DST-sink and funnel registers (min=%d) "
+            "other than "
             "the "
-            "sink's RAM data port took a one-byte write of its low byte's complement and "
-            "changed no other byte (%d ignored the write, %d took it in their writable bits), "
-            "then was written back whole and read back",
+            "sink's RAM data port was sent a one-byte write of its low byte's complement, "
+            "then written back whole, and its writable bits read the value written back",
             len(regs),
+            _MIN_SWEPT,
+        )
+        cocotb.log.info(
+            "OBS-DFD-MMR-BYTE: not compared: %d registers kept their writable low bits and %d "
+            "changed them; responses %s; another byte moved in: %s",
             self.byte_dropped,
             self.byte_taken,
+            ", ".join(f"resp {r} on {n} writes" for r, n in sorted(self.byte_resps.items())),
+            "; ".join(self.byte_spread) or "none",
         )
 
         for block in _BLOCKS:
@@ -258,4 +280,17 @@ class smc_dfd_mmr_lane_test_seq(SmcCsrSeq):
             "(%s, as read/write response codes), and none of the %d swept registers moved",
             {f"0x{a:08x}": f"rd={r} wr={w}" for a, (r, w) in self.past_window.items()},
             len(_swept()),
+        )
+
+        pair_addr = await self.csr_pair_non_modifiable(
+            "smc_cla/dst_sink/ScratchLo", "smc_cla/dst_sink/ScratchHi"
+        )
+        cocotb.log.info(
+            "CHK-DFD-MMR-FULL-WIDTH-NONMOD: a 64-bit AxCACHE 0 read of the sink's "
+            "ScratchLo/ScratchHi at 0x%08x answered OKAY with the two words 32-bit writes had loaded "
+            "(0x%08x low, 0x%08x high), a 64-bit AxCACHE 0 write of them swapped landed each "
+            "in the other register, and the pair was restored",
+            pair_addr,
+            PAIR_LO_WORD,
+            PAIR_HI_WORD,
         )

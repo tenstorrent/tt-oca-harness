@@ -219,7 +219,7 @@ static int uart_test_ier_gating_and_mapping(uint32_t uart_base) {
                            SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_UART_BASE_ADDR(0)),
               itr.w);
 
-    // RX Timeout: only the identifier is checked, because this source is not masked by an enable.
+    // RX Timeout: only the identifier is checked; IER.ERBFI enables it.
     itr.w = 0;
     ier.w = 0;
     ier.f.ERBFI = 1;

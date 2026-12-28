@@ -17,17 +17,19 @@ from smc_base_test import smc_base_test
 # Fail-capable stimulus floor, written out here rather than read back from
 # `seq.accesses`: a floor derived from the sequence's own counter shrinks with a
 # sequence that silently stopped issuing accesses.
-# Composition (smc_mailbox_irq_test_seq, directed, no polling): 20 SEP_IN AXI
+# Composition (smc_mailbox_irq_test_seq, directed, no polling): 28 SEP_IN AXI
 # accesses, every mailbox address an SMC_MAILBOX_OUTBOUND_MAILBOX_0_* symbol --
 #   3  CLOCK_GATE_CONTROL: read, write (mailbox_cg_en set), read-back
 #   2  MAILBOX_STATUS read + MAILBOX_ERROR_FLAGS read (exact idle expectations)
 #   1  CPU_CTRL.SMC_ATTRIBUTES read, compared with the documented MailboxDepth
 #      the WIRQT/RIRQT clamp expectation (min(written, MailboxDepth-1)) uses
 #   6  WIRQT / RIRQT / IRQEN write + read-back pairs
+#   8  WIRQT / RIRQT written 0 and read back, then written MailboxDepth-1
+#      and read back
 #   6  the same three restored to 0, write + read-back pairs
 #   2  CLOCK_GATE_CONTROL restore write + read-back
 # The floor is a minimum, not the exact count: the sequence's own end gate
-# asserts the exact 20 (`EXPECTED_ACCESSES`).
+# asserts the exact 28 (`EXPECTED_ACCESSES`).
 MAILBOX_IRQ_MIN_CSR_ACCESSES = 19
 
 

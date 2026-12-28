@@ -12,7 +12,7 @@ each axis where it is visible:
   ``tb_uart0_tx_from_dut`` are decoded at simulation-time resolution: the
   start bit, every data bit, the parity bit and the stop bit are sampled at
   their bit centres, and the interval between consecutive start bits is
-  compared with ``(1 + data + parity + stop) x 16 x (DLL + 1)`` peripheral
+  compared with ``(1 + data + parity + stop) x 16 x DLL`` peripheral
   clocks (``clk_rst.adoc``: the UART runs on the peripheral clock;
   ``uart_16550_main.rdl``: ``STB`` selects 1 or 2 stop bits, and with it set
   "the transmitter always sends 2 stop bits", 5-bit words included; ``EPS``
@@ -101,7 +101,7 @@ DLM_MASK = _field_mask(_UART_DL_H, "UART_16550_DL__DLM__DLM_bm")
 DLM_SHIFT = DLL_MASK.bit_length()
 
 # uart_16550: 16 baud-generator ticks per bit, the generator divides the
-# peripheral clock by DLL + 1 (the same relation smc_clock_domain_connectivity
+# peripheral clock by DLL (the same relation smc_clock_domain_connectivity
 # measures against clk_periph_i).
 TICKS_PER_BIT = 16
 _DIVISORS = (1, 8)
@@ -148,7 +148,7 @@ _STB_BYTE = 0x15
 # Characters the receiver may start on the low second stop bit are drained
 # and logged within this many frame times.
 _STB_DRAIN_FRAMES = 4
-# The glitch leg runs 8N1 at divisor 1: a bit is 16 x 2 = 32 peripheral
+# The glitch leg runs 8N1 at divisor 1: a bit is 16 x 1 = 16 peripheral
 # clocks, and one low pulse of one peripheral clock is placed at each of
 # those offsets of data bit 3 of _GLITCH_BYTE, which carries a 1 there.
 _GLITCH_DIVISOR = 1
@@ -196,7 +196,7 @@ class smc_uart_baud_word_parity_format_test_seq(SmcCsrSeq):
 
     # ------------------------------------------------------------------ setup
     def _bit_ps(self, divisor: int) -> int:
-        return TICKS_PER_BIT * (divisor + 1) * self._periph_ps
+        return TICKS_PER_BIT * divisor * self._periph_ps
 
     async def _program(self, divisor: int, wls: int, stb: int, pen: int, eps: int) -> None:
         # No MCR.LOOP: the frames go out on pad 12 and come in on pad 11.
@@ -639,7 +639,7 @@ class smc_uart_baud_word_parity_format_test_seq(SmcCsrSeq):
         assert self.stb5_rx_legs == len(_DIVISORS), (
             f"{self.stb5_rx_legs} second-stop-bit legs, {len(_DIVISORS)} planned"
         )
-        assert self.glitch_frames == TICKS_PER_BIT * (_GLITCH_DIVISOR + 1), (
+        assert self.glitch_frames == TICKS_PER_BIT * _GLITCH_DIVISOR, (
             f"{self.glitch_frames} glitch frames, one per clock of a bit planned"
         )
         cocotb.log.info(

@@ -13,7 +13,9 @@
 // smc_external window. Each peripheral clock-gate enable steers that peripheral's crossbar
 // leg into an error slave when high, so an access to a gated peripheral completes with
 // SLVERR and read data 0xBADCAB1E instead of stalling, and stops the peripheral's clock once
-// every access already handed to the peripheral has completed. The DTP
+// every access already handed to the peripheral has completed. The UART clock also waits
+// until the log engines' fetch port has no request presented and none awaiting its
+// response. The DTP
 // CSR, smc_external, eFuse shim and JTAG eFuse AXI-Lite ports each pass through an axi_cut.
 
 `include "ocah_assert.svh"
@@ -216,7 +218,8 @@ module smc_peripherals #(
                                         // override being complete) - the rest of SMC can
                                         // now boot. Held low while the boot stall is set.
   output logic fuse_reset_n_delayed_o,  // fuse_reset_n_o after 16 SMC clock pipe stages
-                                        // reset by the primary reset.
+                                        // reset by the primary reset; scan_rst_ni while
+                                        // test_en_i is high.
   output logic fuse_sense_done_o,       // Fuse sensing done.
                                         // High once shadow-register loading from the
                                         // fuses completes.
@@ -333,6 +336,10 @@ module smc_peripherals #(
                                                                  // the peripheral clock,
                                                                  // without the error and
                                                                  // log-engine sources.
+  output logic [smc_config_pkg::NumI2c-1:0]  i2c_interrupt_o,    // Per-I2C interrupt on the
+                                                                 // peripheral clock.
+  output logic [smc_config_pkg::NumI3c-1:0]  i3c_interrupt_o,    // Per-I3C interrupt on the
+                                                                 // peripheral clock.
   output logic                               uart_intg_err_o,    // OR of the UART FIFO and
                                                                  // holding-register integrity
                                                                  // errors, on the SMC clock.
@@ -520,7 +527,6 @@ module smc_peripherals #(
 
   // Boot Stall
   logic boot_stall_from_bp;
-  logic boot_stall_combined;
   logic boot_stall_sticky;
   logic boot_stall_sticky_n;
   logic fuse_reset_stalled_n;
@@ -1141,10 +1147,34 @@ module smc_peripherals #(
   //////////
 
   logic gated_clk_periph_uart;
+  logic uart_log_fetch_active;
+
+  // The log engines are bus masters on the UART clock, so the clock stops only once their fetch
+  // port has no request presented and none awaiting its response.
+  prim_axi_snoop #(
+    .OUTSTANDING_TX(1)
+  ) u_uart_log_fetch_snoop (
+    .clk_i            (clk_periph_i),
+    .rst_ni           (rst_primary_periph_clk_n),
+    .snoop_aw_valid_i (axil_log_engine_req_periph_clk.aw_valid),
+    .snoop_aw_ready_i (axil_log_engine_resp_periph_clk.aw_ready),
+    .snoop_w_valid_i  (axil_log_engine_req_periph_clk.w_valid),
+    .snoop_b_valid_i  (axil_log_engine_resp_periph_clk.b_valid),
+    .snoop_b_ready_i  (axil_log_engine_req_periph_clk.b_ready),
+    .snoop_ar_valid_i (axil_log_engine_req_periph_clk.ar_valid),
+    .snoop_ar_ready_i (axil_log_engine_resp_periph_clk.ar_ready),
+    .snoop_r_valid_i  (axil_log_engine_resp_periph_clk.r_valid),
+    .snoop_r_ready_i  (axil_log_engine_req_periph_clk.r_ready),
+    .snoop_r_last_i   (1'b1),
+    .bus_active_o     (uart_log_fetch_active),
+    .complete_aw_o    (/* UNUSED */),
+    .complete_ar_o    (/* UNUSED */),
+    .req_count_q_o    (/* UNUSED */)
+  );
 
   prim_clock_gating u_uart_clk_periph_gater (
     .clk_i(clk_periph_i),
-    .en_i(~uart_cg_en_periph_clk),
+    .en_i(~uart_cg_en_periph_clk | uart_log_fetch_active),
     .test_en_i(test_en_i),
     .clk_o(gated_clk_periph_uart)
   );
@@ -1347,7 +1377,7 @@ module smc_peripherals #(
 
   `OCAH_ASSERT_STATIC(
       SupplementaryFuseWindow_A,
-      SUPPLEMENTARY_FUSE.WORDS == 0 || (SUPPLEMENTARY_FUSE.BASE % 4 == 0 && SUPPLEMENTARY_FUSE.BASE >= EFUSE_SHIM_SIZE && 64'(SUPPLEMENTARY_FUSE.BASE) + 4 * SUPPLEMENTARY_FUSE.WORDS <= 64'(smc_pkg::SmcExternalWindowSize)),
+      SUPPLEMENTARY_FUSE.WORDS == 0 || (SUPPLEMENTARY_FUSE.BASE % 4 == 0 && SUPPLEMENTARY_FUSE.BASE >= EFUSE_SHIM_SIZE && 64'(SUPPLEMENTARY_FUSE.BASE) + 4 * SUPPLEMENTARY_FUSE.WORDS <= smc_top_window_pkg::SMC_TOP_SMC_EXTERNAL_WINDOW_SIZE),
       "SUPPLEMENTARY_FUSE.BASE must be word aligned with the window in smc_external at or above EFUSE_SHIM_SIZE")
   `OCAH_ASSERT_STATIC(
       SupplementaryFuseWords_A,
@@ -1400,33 +1430,38 @@ module smc_peripherals #(
     .locked_field_access_interrupt_o (locked_field_access_interrupt)
   );
 
-  prim_pipe_stages #(
-    .WIDTH(1),
-    .NUM_STAGES(16)
-  ) u_fuse_reset_n_delay (
-    .clk_i(clk_smc_i),
-    .rst_ni(rst_primary_smc_clk_no),
-    .en_i(1'b1),
-    .d_i(fuse_reset_n_o),
-    .q_o(fuse_reset_n_delayed_o)
+  logic boot_stall_jtag_ovrd_smc_clk;
+  logic boot_stall_jtag_val_smc_clk;
+  logic boot_stall_from_bp_smc_clk;
+  prim_sync3 #(
+    .WIDTH(3)
+  ) u_boot_stall_combined_sync (
+    .clk_i (clk_smc_i),
+    .d_i   ({boot_stall_jtag_ovrd_i, boot_stall_jtag_val_i, boot_stall_from_bp}),
+    .q_o   ({boot_stall_jtag_ovrd_smc_clk,
+             boot_stall_jtag_val_smc_clk,
+             boot_stall_from_bp_smc_clk})
   );
-
-  // choose JTAG override for boot stall if available
-  assign boot_stall_combined = boot_stall_jtag_ovrd_i ? boot_stall_jtag_val_i : boot_stall_from_bp;
 
   logic boot_stall_combined_smc_clk;
-  prim_sync3 u_boot_stall_combined_sync (
-    .clk_i (clk_smc_i),
-    .d_i   (boot_stall_combined),
-    .q_o   (boot_stall_combined_smc_clk)
-  );
+  logic boot_stall_combined_smc_clk_q;
+  assign boot_stall_combined_smc_clk = boot_stall_jtag_ovrd_smc_clk ? boot_stall_jtag_val_smc_clk
+                                                                    : boot_stall_from_bp_smc_clk;
 
-  // Once boot stall is deasserted, it cannot be reasserted until next primary reset
+  always_ff @(posedge clk_smc_i) begin
+    boot_stall_combined_smc_clk_q <= boot_stall_combined_smc_clk;
+  end
+
+  // Once boot stall is deasserted, it cannot be reasserted until next primary reset.
+  // A TAP reset clears the JTAG override select and value on the same TCK edge, and their
+  // synchronizers can resolve that change one clock apart. The selection can then read the
+  // old select with the new value for one clock, so only a selection that reads 0 on two
+  // consecutive clocks releases boot stall.
   always_ff @(posedge clk_smc_i) begin
     if (~rst_primary_smc_clk_no) begin
       boot_stall_sticky <= boot_stall_combined_smc_clk;
     end else begin
-      if (~boot_stall_combined_smc_clk) begin
+      if (~(boot_stall_combined_smc_clk | boot_stall_combined_smc_clk_q)) begin
         boot_stall_sticky <= 1'b0;
       end else begin
         boot_stall_sticky <= boot_stall_sticky;
@@ -1635,6 +1670,7 @@ module smc_peripherals #(
     .rst_primary_smc_clk_no     (rst_primary_smc_clk_no),
     .rst_warm_smc_clk_no        (rst_warm_smc_clk_no),
     .rst_fuse_smc_clk_no        (fuse_reset_n_o),
+    .rst_fuse_delayed_smc_clk_no(fuse_reset_n_delayed_o),
     .rst_wdt_smc_clk_no         (rst_wdt_smc_clk_no),
     .rst_primary_periph_clk_no  (rst_primary_periph_clk_n),
 
@@ -1679,6 +1715,8 @@ module smc_peripherals #(
   // async assignment to top level ports
   assign gpio_interrupt_o = gpio_interrupt;
   assign uart_interrupt_o = uart_irq_periph_clk;
+  assign i2c_interrupt_o  = i2c_irqs_periph_clk;
+  assign i3c_interrupt_o  = i3c_irqs_periph_clk;
 
   assign gated_clk_periph_i3c_o = gated_clk_periph_i3c;
   assign rst_primary_periph_clk_no = rst_primary_periph_clk_n;

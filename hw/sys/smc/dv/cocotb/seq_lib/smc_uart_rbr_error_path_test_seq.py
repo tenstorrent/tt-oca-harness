@@ -54,7 +54,7 @@ text says so.
 
 Bench bound: `architecture.adoc` (Interrupt Priority and Service) puts the
 receive timeout, raised when the occupancy "has not changed for roughly four
-character times" and not gated by IER, above Received Data Ready in IIR. Both
+character times" and enabled by IER.ERBFI, above Received Data Ready in IIR. Both
 IIR reads have to fall before it. A timeout ID at either read fails the leg
 with a message that says the premise changed; it is never read as the absence
 of Received Data Ready.

@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+# The SMU boot image: one manifest and payload, used unchanged from SPI flash or staged in SMC
+# SRAM. The SEP Boot ROM reads the primary manifest at 0x1000 in flash; in SMC SRAM the image
+# sits at offset 0x10000, so the manifest the SMC publishes is at 0x11000. total_size keeps
+# 0x10000 plus the image within 256 KiB, the RTL bench's SMC SRAM backdoor.
+#
+# Paths are relative to hw/sys/smu/bl1. The Makefile derives the variants by replacing config.
+manifest_format: oca-combined
+name: "SMU first-stage boot image"
+
+total_size: 0x30000
+pad_byte: 0xFF
+
+combos:
+  - name: primary
+    config: configs/smu_bl1_secure.yaml
+    manifest_offset: 0x1000
+    payload_offset: 0x2000

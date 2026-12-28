@@ -71,7 +71,7 @@ ELF := $(OUT_DIR)/$(NAME).elf
 BIN := $(OUT_DIR)/$(NAME).bin
 DIS := $(OUT_DIR)/$(NAME).dis
 
-.PHONY: all toolchain-images toolchain-images-build check-multilib clean
+.PHONY: all toolchain-images toolchain-images-build check-multilib clean FORCE
 all: toolchain-images
 
 toolchain-images:
@@ -99,6 +99,17 @@ check-multilib:
 	  *) echo "error: $(GCC) has no picolibc multilib for $(ARCH)/$(ABI) (got '$$dir')" >&2; \
 	     exit 1 ;; \
 	esac
+
+# Objects also depend on the compiler and the flags, which Make does not track by itself. The
+# stamp is rewritten only when either changes.
+BUILD_STAMP := $(OBJ_DIR)/build.stamp
+BUILD_ID = $(shell $(GCC) --version 2>/dev/null | head -1) $(CFLAGS)
+$(OBJS): $(BUILD_STAMP)
+$(BUILD_STAMP): FORCE
+	@mkdir -p $(@D)
+	@printf '%s\n' '$(subst ','\'',$(BUILD_ID))' > $@.new
+	@if cmp -s $@.new $@; then rm -f $@.new; else mv $@.new $@; fi
+FORCE:
 
 $(OBJ_DIR)/%.o: $(SMC_BL1_DIR)/src/%.S
 	@mkdir -p $(@D)

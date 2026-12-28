@@ -139,9 +139,9 @@ class sep_firmware_primary_invalid_security_version_test(sep_primary_fail_backup
             f"0x{_FUSE_SECURITY_VERSION:x}: the missing device flag is what "
             f"makes the primary's version a rollback"
         )
-        revoke = image.field_int("CHIPLET_PUBK_REVOKE")
+        revoke = image.field_int("PUBK_REVOKE")
         assert revoke == 0, (
-            f"CHIPLET_PUBK_REVOKE is 0x{revoke:x}, expected 0: a revocation "
+            f"PUBK_REVOKE is 0x{revoke:x}, expected 0: a revocation "
             f"verdict comes from a different check and the backup must be able to "
             f"use ROM slot 0"
         )

@@ -28,17 +28,17 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
 import cocotb
-from cocotb.triggers import ClockCycles
+from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
 from env import sep_km_poke as kp
 
 from seq_lib.sep_km_mailbox_seq import (
+    KM_MBOX_DEPTH,
     KM_STATUS_INBOUND_DEPTH_LSB,
     KM_STATUS_INBOUND_DEPTH_MASK,
     SepKmMailbox,
 )
 from seq_lib.sep_km_mem_smoke_seq import sep_km_release_seq
 
-MBOX_FIFO_WORDS = 16
 WORD_BITS = 32
 
 # Bounds of the waits, in clk_i cycles. A list of reporting ops costs about
@@ -66,6 +66,7 @@ class SepKmPoke:
         self.log = logger if logger is not None else test.logger
         self.mbox = mbox if mbox is not None else SepKmMailbox(test, logger=self.log)
         self._tag = 0
+        self._bus: dict[int, tuple[kp.PokeResult, int | None]] = {}
         kp.check_image()
 
     # --- KM release and boot ------------------------------------------------
@@ -183,7 +184,7 @@ class SepKmPoke:
         while pos < len(words):
             status = await self.mbox.read_status()
             depth = (status >> KM_STATUS_INBOUND_DEPTH_LSB) & KM_STATUS_INBOUND_DEPTH_MASK
-            free = MBOX_FIFO_WORDS - depth
+            free = KM_MBOX_DEPTH - depth
             if free <= 0:
                 if full_cycles >= POST_TIMEOUT_CYCLES:
                     raise AssertionError(
@@ -328,6 +329,9 @@ class SepKmPoke:
         host action and returns the word to post (None posts 0). A list with a
         ``sync`` op and no ``on_sync`` raises.
         """
+        stores = [op for op in ops if op.code == kp.OP_STB]
+        seen: list[tuple[int | None, ...]] = []
+        watch = cocotb.start_soon(self._watch_stores(seen)) if stores else None
         handle = await self.post(ops)
         k = 0
         while True:
@@ -341,4 +345,60 @@ class SepKmPoke:
                 handle, 0 if word is None else word, timeout_cycles=timeout_cycles
             )
             k += 1
-        return self.results(handle, allow_unknown=allow_unknown)
+        res = self.results(handle, allow_unknown=allow_unknown)
+        if watch is not None:
+            watch.cancel()
+            self._bind_stores(res, seen)
+        return res
+
+    # --- W data of the sub-word stores ---------------------------------------
+    async def _watch_stores(self, seen: list[tuple[int | None, ...]]) -> None:
+        """Append (address, strobes, W data) of each sub-word write handshake of
+        the KM AXI adapter (``km_axi_subword_wr_count_o``, ``km_axi_wr_addr_o``,
+        ``km_axi_wr_strb_o``, ``km_axi_wr_data_o``). An unknown field is None."""
+        top = cocotb.top
+
+        def known(sig) -> int | None:
+            try:
+                return self.test.rd(sig)
+            except AssertionError:
+                return None
+
+        prev = self.test.rd(top.km_axi_subword_wr_count_o, allow_unknown=True)
+        while True:
+            await RisingEdge(top.clk_i)
+            await ReadOnly()
+            cur = self.test.rd(top.km_axi_subword_wr_count_o, allow_unknown=True)
+            if cur != prev:
+                seen.append(
+                    (
+                        known(top.km_axi_wr_addr_o),
+                        known(top.km_axi_wr_strb_o),
+                        known(top.km_axi_wr_data_o),
+                    )
+                )
+                prev = cur
+
+    def _bind_stores(self, res: Sequence[kp.PokeResult], seen) -> None:
+        """Pair each ``stb`` result with the W data of its write handshake.
+
+        The pairing holds only when the run made one sub-word write per ``stb``
+        op, in op order, at the word address and lanes of that op. Otherwise
+        every ``stb`` of the run gets None.
+        """
+        stb = [r for r in res if r.op.code == kp.OP_STB]
+        want = []
+        for r in stb:
+            addr, size = r.op.words[1], (r.op.words[0] >> 16) & 0xFFFF
+            want.append((addr & ~3, ((1 << size) - 1) << (addr & 3)))
+        ok = len(seen) == len(stb) and all(
+            (a, m) == w for (a, m, _), w in zip(seen, want, strict=True)
+        )
+        for i, r in enumerate(stb):
+            self._bus[id(r)] = (r, seen[i][2] if ok else None)
+
+    def bus_word(self, r: kp.PokeResult) -> int | None:
+        """The W data the KM CPU drove for the ``stb`` op of result ``r``, as the
+        tb write capture showed it. None when that write was not observed."""
+        entry = self._bus.get(id(r))
+        return None if entry is None or entry[0] is not r else entry[1]

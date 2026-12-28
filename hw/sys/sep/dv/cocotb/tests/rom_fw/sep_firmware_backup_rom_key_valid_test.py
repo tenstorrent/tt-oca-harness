@@ -72,9 +72,9 @@ class sep_firmware_backup_rom_key_valid_test(sep_primary_fail_backup_boot_base):
         )
 
     def check_efuse(self, image) -> None:
-        revoke = image.field_int("CHIPLET_PUBK_REVOKE")
+        revoke = image.field_int("PUBK_REVOKE")
         assert revoke == 0, (
-            f"CHIPLET_PUBK_REVOKE is 0x{revoke:x}, expected 0: slot "
+            f"PUBK_REVOKE is 0x{revoke:x}, expected 0: slot "
             f"{_VALID_SLOT} must not be revoked, or this positive case becomes its "
             f"own negative twin"
         )

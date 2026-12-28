@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 //
-// Formal properties for one JTAG2AXI bridge, a jtag_dmi2axi instance: the op-3 update a DTMCS
-// dmireset gives tdr2axi, the DTMCS capture word, the security select, the routing of requests to
-// the manager port or the error slave, the error slave's response, and the request attributes on
-// the port. Attached to jtag_ptap once per bridge by dtp_j2a_bind.sv and checked with dtp as the
-// formal top. Every property body is a boolean over current and one-cycle-past values
-// (hw/common/dv/docs/formal-property-style.adoc).
+// Formal properties for one JTAG2AXI bridge, a jtag_dmi_tdr and its jtag_dmi2axi core: the op-3
+// update a DTMCS dmireset gives tdr2axi, the DTMCS capture word, the security select, the routing
+// of requests to the manager port or the error slave, the error slave's response, and the request
+// attributes on the port. Attached to jtag_ptap once per bridge by dtp_j2a_bind.sv and checked
+// with dtp as the formal top. Every property body is a boolean over current and one-cycle-past
+// values (hw/common/dv/docs/formal-property-style.adoc).
 //
 // The TDR side is sampled at the tck posedge that leaves Capture-DR or Update-DR; the update
 // register, a negedge flop, holds the scanned value there. The select, the demultiplexer, the
@@ -41,7 +41,7 @@ module dtp_j2a_props #(
   // Select and demultiplexer
   input logic                  clk_i,
   input logic                  rst_ni,
-  input logic                  select_i,             // security_select_q, 1 for the error slave
+  input logic                  select_i,             // security_select_q_n0_scan, 1: error slave
   input logic                  requesting_i,         // bridge_requesting
   // Error slave port of the demultiplexer
   input logic                  err_b_valid_i,

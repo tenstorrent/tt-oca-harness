@@ -2187,9 +2187,11 @@ is not in scope.
 #### DAT Entry Boundaries
 
 - **First Entry (index 0)**: Primary target device
-- **Last Entry (index 127)**: Maximum DAT table size
-- **Tests**: `test_i3ccore.py` writes/reads DAT[0] and DAT[127]
-- **Coverage**: DAT memory decode, index range validation
+- **Last Entry (index 15)**: The core implements 16 DAT entries; slots 16-127
+  (`0x480`-`0x7FF`) alias entries 0-15
+- **Tests**: `test_i3ccore.py` writes/reads DAT[0] at `0x400` and slot 127 at
+  `0x7F8`, which it labels `DAT_ENTRY_127` but which is DAT[15]
+- **Coverage**: DAT memory decode
 
 #### FIFO Thresholds
 

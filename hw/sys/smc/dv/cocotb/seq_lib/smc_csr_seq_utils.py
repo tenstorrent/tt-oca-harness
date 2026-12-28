@@ -24,11 +24,19 @@ from .smc_i2c_field_masks import (
     I2C_WRAP_CTRL_HOST,
 )
 from .smc_pad_table import pad_index
+from .smc_rdl_regmap import rdl_register
 
 #: A one on every bit of a 32-bit word.
 ALL_ONES_WORD = 0xFFFF_FFFF
 #: Strobe that enables only the top byte lane of a 32-bit word.
 TOP_BYTE_LANE = 0b1000
+#: Words `csr_pair_non_modifiable` loads into a register pair: different from
+#: each other in every byte, so a swapped or dropped half shows.
+PAIR_LO_WORD = 0x0123_4567
+PAIR_HI_WORD = 0x89AB_CDEF
+
+# AXI response codes, for the log of a response that no document gives.
+RESP_NAME = {0: "OKAY", 1: "EXOKAY", 2: "SLVERR", 3: "DECERR"}
 
 
 class SmcCsrSeq(smc_base_test_seq):
@@ -95,6 +103,27 @@ class SmcCsrSeq(smc_base_test_seq):
         await self.finish_item(item)
         self.accesses += 1
 
+    async def csr_write_observed(
+        self, name: str, addr: int, data: int, length: int = 4, wstrb: int | None = None
+    ) -> int:
+        """Write where no document gives the response, and return the response code.
+
+        Nothing is compared: the caller logs the code. With `wstrb` the write
+        carries `data` on every lane, as `csr_write_strobed` does.
+        """
+        item = SmcSysAxiItem(f"wr_{name}")
+        item.op = SmcSysAxiOp.WRITE
+        item.addr = addr
+        item.length = length
+        item.wdata = data
+        item.wstrb = wstrb
+        item.allow_error = True
+        await self.start_item(item)
+        await self.finish_item(item)
+        self.accesses += 1
+        assert item.resp_code is not None, f"{name} @ 0x{addr:08x}: no response code resolved"
+        return item.resp_code
+
     async def rw_coresident(
         self,
         entries: list[tuple[str, int, int, int]],
@@ -127,9 +156,10 @@ class SmcCsrSeq(smc_base_test_seq):
     # (``hw/ip/efuse/doc/architecture.adoc``, JTAG access control: "the error
     # slave returns an SLVERR response with data value 0xbadcab1e") and the RDL
     # ``LOCKS`` description for a locked SMC_EFUSE_MAP shadow access;
-    # ``EFUSE_BLOCKED_READ_DATA`` is the DV-owned copy of that word. Expecting
-    # it from the other error-terminated windows the sweeps probe is a DV-owned
-    # assumption, declared here rather than cited.
+    # ``EFUSE_BLOCKED_READ_DATA`` is the DV-owned copy of that word. memmap.adoc
+    # gives the same word for an address between unit apertures and for a
+    # clock-gated peripheral window. Where the documents give a response code
+    # alone, use ``csr_read_expect_error`` and log the word.
     ERR_SLAVE_SIGNATURE = EFUSE_BLOCKED_READ_DATA
 
     async def csr_read_err_signature(
@@ -143,9 +173,9 @@ class SmcCsrSeq(smc_base_test_seq):
         """Read a window terminated by an AXI error slave and
         DETERMINISTICALLY assert its known error signature: the access must
         complete with an error response (SLVERR/DECERR, or exactly ``resp``
-        when the scenario states the code) AND return ``ERR_SLAVE_SIGNATURE``,
-        the data word every error slave in the design returns. Used for TB-side
-        terminators (e.g. DTP CSR) and design-side error slaves."""
+        when the scenario states the code) AND return ``ERR_SLAVE_SIGNATURE``.
+        For windows whose read data the documents give; a window documented by
+        its response code alone takes ``csr_read_expect_error``."""
         mask = (1 << (length * 8)) - 1
         item = SmcSysAxiItem(f"rd_{name}")
         item.op = SmcSysAxiOp.READ
@@ -208,13 +238,17 @@ class SmcCsrSeq(smc_base_test_seq):
         assert got == 0, f"{name} @ 0x{addr:08x}: expected rdata=0, got 0x{got:0{length * 2}x}"
         return item.rdata
 
-    async def csr_read_expect_error(self, name: str, addr: int, length: int = 4) -> int:
+    async def csr_read_expect_error(
+        self, name: str, addr: int, length: int = 4, resp: int | None = None, prot: int = 0
+    ) -> int:
         """Read a window that deterministically returns an AXI error response
-        (SLVERR/DECERR) without asserting a data signature."""
+        (SLVERR/DECERR, or exactly ``resp`` when the scenario states the code)
+        without asserting a data signature."""
         item = SmcSysAxiItem(f"rd_{name}")
         item.op = SmcSysAxiOp.READ
         item.addr = addr
         item.length = length
+        item.prot = prot
         item.allow_error = True
         item.expect_error = True  # scoreboard also enforces the error response
         await self.start_item(item)
@@ -223,6 +257,10 @@ class SmcCsrSeq(smc_base_test_seq):
         assert item.resp_code is not None and item.resp_code > 1, (
             f"{name} @ 0x{addr:08x}: expected an error response (SLVERR/DECERR), "
             f"got resp={item.resp_code} (rdata=0x{item.rdata:x})"
+        )
+        assert resp is None or item.resp_code == resp, (
+            f"{name} @ 0x{addr:08x}: expected resp={resp}, got resp={item.resp_code} "
+            f"(rdata=0x{item.rdata:x})"
         )
         return item.rdata
 
@@ -300,6 +338,43 @@ class SmcCsrSeq(smc_base_test_seq):
     async def csr_write_readback(self, name: str, addr: int, data: int) -> None:
         await self.csr_write(name, addr, data)
         await self.csr_read(name, addr, expected=data)
+
+    async def csr_pair_non_modifiable(self, lo_path: str, hi_path: str) -> int:
+        """Read, then write, the pair `lo_path`/`hi_path`, each as one 64-bit AxCACHE 0 access.
+
+        The pair must be two adjacent registers, read-write in all 32 bits,
+        the first 8-byte aligned. 32-bit writes load PAIR_LO_WORD and
+        PAIR_HI_WORD; the 64-bit read must return them in their halves, and a
+        64-bit write of the two words swapped must land each in its register.
+        Both 64-bit accesses must answer OKAY. The pair is then restored and
+        read back. Twelve accesses; returns the pair's address.
+        """
+        lo, hi = rdl_register(lo_path), rdl_register(hi_path)
+        assert lo.addr % 8 == 0 and hi.addr == lo.addr + 4, f"{lo_path}/{hi_path}: not a pair"
+        assert lo.rw_mask == hi.rw_mask == ALL_ONES_WORD, f"{lo_path}/{hi_path}: not all RW"
+        held = [await self.csr_read(f"{reg.path}:held", reg.addr) for reg in (lo, hi)]
+        await self.csr_write(f"{lo_path}:load", lo.addr, PAIR_LO_WORD)
+        await self.csr_write(f"{hi_path}:load", hi.addr, PAIR_HI_WORD)
+        for op in (SmcSysAxiOp.READ, SmcSysAxiOp.WRITE):
+            item = SmcSysAxiItem(f"{op.value}64_{lo_path}")
+            item.op = op
+            item.addr = lo.addr
+            item.length = 8
+            item.axi_cache = 0
+            item.expected_resp = 0
+            if op is SmcSysAxiOp.READ:
+                item.expected = (PAIR_HI_WORD << 32) | PAIR_LO_WORD
+            else:
+                item.wdata = (PAIR_LO_WORD << 32) | PAIR_HI_WORD
+            await self.start_item(item)
+            await self.finish_item(item)
+            self.accesses += 1
+        await self.csr_read(f"{lo_path}:swapped", lo.addr, expected=PAIR_HI_WORD)
+        await self.csr_read(f"{hi_path}:swapped", hi.addr, expected=PAIR_LO_WORD)
+        for reg, word in zip((lo, hi), held):
+            await self.csr_write(f"{reg.path}:restore", reg.addr, word)
+            await self.csr_read(f"{reg.path}:restored", reg.addr, expected=word)
+        return lo.addr
 
     async def csr_restore(self, name: str, addr: int, data: int = 0) -> None:
         await self.csr_write(f"{name}_RESTORE", addr, data)

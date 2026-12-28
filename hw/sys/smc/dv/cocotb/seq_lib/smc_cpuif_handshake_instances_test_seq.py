@@ -25,7 +25,8 @@ read of that register is compared with.
 
 On the pinned-map families (GPIO interface, filter entries, alias and output
 remaps, reset unit, cpu_ctrl, mailbox IRQEN) the register also takes distinct
-written values, chosen so that the entry stays disabled:
+written values that spread over all its free bits, so a free bit that is stuck
+makes a readback differ, chosen so that the entry stays disabled:
 
 * GPIO ``ACCESS_FILTER``: only ``arprot_requirement`` / ``awprot_requirement``,
   with both filter enables held clear; the second register is ``DATA_CTRL``,
@@ -140,6 +141,9 @@ SWEEP_OFFSETS = range(12)
 _REMAP_OFFSET_LSB = 20
 # Filter START/END and alias region values move in 4 KiB steps.
 _PAGE_LSB = 12
+# An odd factor for the write values. No six neighbouring bits of it repeat, which keeps
+# all but a few pairs of driven bits from carrying equal values in every write.
+_SPREAD = 0x0218_A392_CD3D_5DBF
 
 TERMS = (
     "REFERENCE",
@@ -325,7 +329,7 @@ def _indexed(sym: str, path: str, idx: int) -> RdlReg:
     offset = rdl_contract(path.format(0)).addr - base0
     addr = smc_indexed_addr(sym, idx) + offset
     assert addr == reg.addr, (
-        f"{reg.path}: smc_addr.h places it at 0x{addr:x}, the IP-XACT map at 0x{reg.addr:x}"
+        f"{reg.path}: smc_addr.h places it at 0x{addr:x}, smc_reg.py at 0x{reg.addr:x}"
     )
     return reg
 
@@ -861,13 +865,21 @@ class smc_cpuif_handshake_instances_test_seq(SmcCsrSeq):
         self.stamps[term].append(now)
 
     def _values(self, x: Inst, ref: int):
-        """Distinct values in the free bits; a narrow field space repeats from the start."""
+        """Distinct values in the free bits; a narrow field space repeats from the start.
+
+        Half the count times an odd factor, with the top bit 0, inverted for an odd count:
+        two values in a row, the first of an even count, hold every free bit as 0 and as 1.
+        """
         width = bin(x.free).count("1")
         assert width >= 2, f"{x.name}: free bits 0x{x.free:x} hold fewer than two values"
+        ones = (1 << width) - 1
         k = 0
         while True:
             k = k + 1 if width >= 32 or k + 1 < (1 << width) else 1
-            v = (ref & ~x.free) | _deposit(k, x.free)
+            word = (k >> 1) * _SPREAD & ones >> 1
+            if k & 1:
+                word ^= ones
+            v = (ref & ~x.free) | _deposit(word, x.free)
             if v != ref:
                 yield v
 
@@ -970,6 +982,14 @@ class smc_cpuif_handshake_instances_test_seq(SmcCsrSeq):
         assert rb.rdata & x.b_cmp == wb & x.b_cmp, (
             f"{x.name}: readB 0x{rb.rdata:x}, wrote 0x{wb:x} (compared under 0x{x.b_cmp:x})"
         )
+        wc = wb ^ x.b_free
+        await self._write(x, "b2b_wc", wc, addr=x.b_addr, width=x.b_width)
+        got = await self._read(x, "b2b_wc_rb", addr=x.b_addr, width=x.b_width)
+        assert got & x.b_cmp == wc & x.b_cmp, (
+            f"{x.name}: second register read 0x{got:x}, wrote the inverted free bits 0x{wc:x} "
+            f"(compared under 0x{x.b_cmp:x})"
+        )
+        self._bits("B2B-DIFF", (rb.rdata ^ got) & x.b_free, x.b_free)
         await self._write(x, "b2b_b_restore", ref_b, addr=x.b_addr, width=x.b_width)
         got = await self._read(x, "b2b_b_restore_rb", addr=x.b_addr, width=x.b_width)
         assert got & x.b_cmp == ref_b & x.b_cmp, (
@@ -977,6 +997,12 @@ class smc_cpuif_handshake_instances_test_seq(SmcCsrSeq):
         )
         await self._restore(x, ref, "b2b")
         self.tally["B2B-DIFF"].instances += 1
+
+    def _bits(self, term: str, both: int, driven: int) -> None:
+        """Count the driven bits read back both as 0 and as 1."""
+        extra = self.tally[term].extra
+        extra["both"] = extra.get("both", 0) + both.bit_count()
+        extra["driven"] = extra.get("driven", 0) + driven.bit_count()
 
     def _lead(self, label: str, evs: list[Ev], want: int) -> int:
         w = [e.cycle for e in evs if e.kind == "wstart"]
@@ -990,6 +1016,7 @@ class smc_cpuif_handshake_instances_test_seq(SmcCsrSeq):
         return lead
 
     async def _w_ahead(self, x: Inst, ref: int, values) -> None:
+        ones = zeros = 0
         for lead in W_LEADS:
             v = next(values)
             label = f"{x.name}_w_ahead{lead}"
@@ -997,6 +1024,13 @@ class smc_cpuif_handshake_instances_test_seq(SmcCsrSeq):
             self.leads[lead].append(self._lead(label, evs, lead))
             got = await self._read(x, f"wa{lead}_rb", expected=v)
             assert got == v, f"{label}: readback 0x{got:x}, wrote 0x{v:x}"
+            ones |= got
+            zeros |= ~got
+        assert ones & zeros & x.free == x.free, (
+            f"{x.name}: free bits 0x{x.free & ~(ones & zeros):x} were not read back as both 0 "
+            f"and 1, so a stuck one would pass"
+        )
+        self._bits("W-AHEAD", ones & zeros & x.free, x.free)
         await self._restore(x, ref, "wa")
         self.tally["W-AHEAD"].instances += 1
 
@@ -1432,12 +1466,18 @@ class smc_cpuif_handshake_instances_test_seq(SmcCsrSeq):
             t["B2B-SAME"].instances,
         )
         cocotb.log.info(
-            "CHK-CPUIF-B2B-DIFF: %d instances, readA==wA readB==wB",
+            "CHK-CPUIF-B2B-DIFF: %d instances, readA==wA readB==wB, inverted wB read back, "
+            "%d/%d driven bits of the second register read as 0 and as 1",
             t["B2B-DIFF"].instances,
+            t["B2B-DIFF"].extra["both"],
+            t["B2B-DIFF"].extra["driven"],
         )
         cocotb.log.info(
-            "CHK-CPUIF-W-AHEAD: %d instances x leads {1,2,4}, BRESP OKAY, readback==written",
+            "CHK-CPUIF-W-AHEAD: %d instances x leads {1,2,4}, BRESP OKAY, readback==written, "
+            "%d/%d driven bits read as 0 and as 1",
             t["W-AHEAD"].instances,
+            t["W-AHEAD"].extra["both"],
+            t["W-AHEAD"].extra["driven"],
         )
         cocotb.log.info(
             "CHK-CPUIF-W-AHEAD-WRITEBACK: %d compared instances read==reference, %d logged-only",

@@ -379,9 +379,8 @@ module zeroer #(
       prev_busy <= zeroer_busy_o;
       if (nxt_state == ST_ERROR) begin
         zeroer_intp_o <= 1'b0;
-      end else if (int_en) begin
-        // trigger on falling edge of busy
-        zeroer_intp_o <= prev_busy & !zeroer_busy_o;
+      end else begin
+        zeroer_intp_o <= int_en & prev_busy & ~zeroer_busy_o;
       end
     end
   end

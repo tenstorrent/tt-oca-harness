@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+#
+# AR and W handshake rows at the s_axil port of the warm scratch register bank of sep_system_csr
+# (../../props/sep_syscsr_scratchwarm_props.sv). Top sep_syscsr_scratchwarm_sby_top: the real
+# warm-scratch demux, SLVERR slave, warm-reset synchronizer and register bank, and the SEP reset
+# cells that drive rst_ni and rst_warm_ni, with every top input free. There is no assumption: the
+# props check from the first clock edge with both resets low. The tasks tagged free are the
+# free-warm build: SCRW_FREE_WARM makes rst_warm_ni a free input independent of rst_ni, and its
+# twins show that the rows are reached when a demux reset leaves the bank running.
+#
+# One task per label: the task removes every other assert after flatten and checks that its label
+# is there exactly once. A task named ast_* must PASS: the property holds unbounded. A task named
+# tw_* is a twin and must FAIL with a counterexample that replays the failure: it shows that the
+# signals of the ast_ labels move in this model, so their proofs are not vacuous. aigsmt none keeps
+# the AIGER witness and skips the SMT replay; run_sep_fv.sh replays the witness with yosys sim.
+# See ../../README.md.
+
+[tasks]
+ast_scrw_ar_row10 : real
+ast_scrw_w_row10 : real
+tw_scrw_ar_valid : real
+tw_scrw_ar_ready_low : real
+tw_scrw_w_valid : real
+tw_scrw_w_ready_low : real
+tw_scrw_warm_alone : real
+tw_scrw_warm_inflight : real
+tw_scrw_free_warm_ar : free
+tw_scrw_free_warm_w : free
+
+[options]
+mode prove
+timeout 3600
+aigsmt none
+
+[engines]
+abc pdr
+
+[script]
+plugin -i slang
+real: read_slang -D FORMAL --top sep_syscsr_scratchwarm_sby_top --compat vcs --single-unit --allow-use-before-declare --timescale=1ns/1ps -f sep_fv.f sep_syscsr_scratchwarm_props.sv sep_syscsr_scratchwarm_sby_top.sv
+free: read_slang -D FORMAL -D SCRW_FREE_WARM --top sep_syscsr_scratchwarm_sby_top --compat vcs --single-unit --allow-use-before-declare --timescale=1ns/1ps -f sep_fv.f sep_syscsr_scratchwarm_props.sv sep_syscsr_scratchwarm_sby_top.sv
+hierarchy -top sep_syscsr_scratchwarm_sby_top
+flatten
+chformal -assume -remove t:$assume t:$check %u n:*asm_* %d
+select -assert-count 0 t:$assume t:$check %u n:*asm_* %i
+select -set asserts t:$assert t:$check %u
+ast_scrw_ar_row10: select -set keep @asserts n:*ast_scrw_ar_row10* %i
+ast_scrw_w_row10: select -set keep @asserts n:*ast_scrw_w_row10* %i
+tw_scrw_ar_valid: select -set keep @asserts n:*tw_scrw_ar_valid* %i
+tw_scrw_ar_ready_low: select -set keep @asserts n:*tw_scrw_ar_ready_low* %i
+tw_scrw_w_valid: select -set keep @asserts n:*tw_scrw_w_valid* %i
+tw_scrw_w_ready_low: select -set keep @asserts n:*tw_scrw_w_ready_low* %i
+tw_scrw_warm_alone: select -set keep @asserts n:*tw_scrw_warm_alone* %i
+tw_scrw_warm_inflight: select -set keep @asserts n:*tw_scrw_warm_inflight* %i
+tw_scrw_free_warm_ar: select -set keep @asserts n:*tw_scrw_free_warm_ar* %i
+tw_scrw_free_warm_w: select -set keep @asserts n:*tw_scrw_free_warm_w* %i
+select -assert-count 1 @keep
+chformal -assert -remove @asserts @keep %d
+prep -top sep_syscsr_scratchwarm_sby_top
+
+[files]
+../../build/sep_fv.f
+../../props/sep_syscsr_scratchwarm_props.sv
+sep_syscsr_scratchwarm_sby_top.sv

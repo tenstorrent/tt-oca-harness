@@ -5,10 +5,10 @@
 rom.adoc, Pre-Hand-off Self-Check (Gate Ledger):
 
 * SEP-ROM-HOFF-050: "Each evaluation returns its own build-time pass constant when its
-  invariant holds, never a boolean, and the six constants are distinct. The checks are
+  invariant holds, never a boolean, and the eight constants are distinct. The checks are
   evaluated fail-fast: each return is compared with that check's pass constant as soon as it
   returns, the first mismatch halts, and each return is added to an accumulator." "A final
-  tally re-confirms ... that the accumulator equals the sum, modulo 2^32^, of the six pass
+  tally re-confirms ... that the accumulator equals the sum, modulo 2^32^, of the eight pass
   constants. Any shortfall or disagreement is fatal (`ROM_ERR_HANDOFF_SELFCHECK_FAILED`,
   `0xF004`)."
 * "The self-check returns the accumulator as a token, and only from its completed pass exit

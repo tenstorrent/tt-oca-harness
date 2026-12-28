@@ -11,7 +11,10 @@ silently agreeing with a broken DUT.
 Register byte/word/endian convention (defaults key_word_rev=1, key_be=1,
 msg_be=0):
   * KEY: KEY_SHARE0[7] is the most-significant 32-bit word of the 256-bit
-    sideload key and KEY_SHARE0[0] is the least-significant; each word is
+    sideload key and KEY_SHARE0[0] is the least-significant
+    (hw/sys/sep/doc/crypto.adoc, "Key Manager Key Delivery": word index N
+    carries bits [32N+31:32N]; hw/sys/sep/doc/hmac.adoc: the delivered key is
+    most-significant-bit justified in the engine key field); each word is
     big-endian on the byte lane.
   * MSG: pushed to MSG_FIFO as 32-bit words, consumed little-endian per word
     (msg_be=0).

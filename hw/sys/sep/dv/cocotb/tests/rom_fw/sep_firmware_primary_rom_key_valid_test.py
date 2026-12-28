@@ -13,7 +13,7 @@ Boot completion alone does not prove that key selection ran, so four channels ar
 
 The flash image is byte-identical to ``sep_firmware_primary_pubkey_rom_0_revoked_key_test``'s
 (``select_primary_rom_slot(buf, 0)`` is a no-op on the shipped primary); only bit 0 of
-``CHIPLET_PUBK_REVOKE`` differs. Against ``sep_rom_ot_secure_boot_test`` this run adds a PROD
+``PUBK_REVOKE`` differs. Against ``sep_rom_ot_secure_boot_test`` this run adds a PROD
 preload, the key-selection echoes and the backup-span check. The shipped primary sets the
 manifest's secure-boot enforced bit, so enforcement is not attributed to the lifecycle
 (``sep_firmware_enforced_secure_boot_flow_test``). Needs ``+esrc_noise_force``: the primary runs a
@@ -117,9 +117,9 @@ class sep_firmware_primary_rom_key_valid_test(sep_rom_ot_dma_boot_test):
         assert sboot_dis == 0, (
             f"SBOOT_DIS is {sboot_dis}: the crypto chain would be skipped entirely"
         )
-        revoke = image.field_int("CHIPLET_PUBK_REVOKE")
+        revoke = image.field_int("PUBK_REVOKE")
         assert revoke == 0, (
-            f"CHIPLET_PUBK_REVOKE is 0x{revoke:x}, expected 0: slot {_VALID_SLOT} "
+            f"PUBK_REVOKE is 0x{revoke:x}, expected 0: slot {_VALID_SLOT} "
             f"must not be revoked, or this positive case becomes its own negative "
             f"twin"
         )

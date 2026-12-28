@@ -5,37 +5,25 @@
 ``CHIP_CONFIG_*`` mirrors eFuse fields; this test reads the structured
 SMC_EFUSE_MAP window (PeakRDL map) itself over real SEP_IN AXI.
 
-**Proof class: transport.** Every expectation below is the word the bench-wide
-``+smc_efuse_hex`` preload (``smc_sim_cfg.toml``) deposited into the
-eFuse bank model at time 0, so what is proven is that the map window decodes and
-returns the sensed word -- not that fuse *programming* works. The bank itself is
-a declared simulation stand-in for the OTP macro (see
+**Proof class: transport.** Every expectation below is a word of the image the
+testcase module writes and ``+smc_efuse_hex`` deposits into the eFuse bank
+model, so what is proven is that the map window decodes and returns the sensed
+word -- not that fuse *programming* works. The bank itself is a declared
+simulation stand-in for the OTP macro (see
 ``hw/ip/efuse/doc/architecture.adoc``).
 
-**Where each expected value comes from.** No expectation is a hand-transcribed
-literal and none is locked to an observed read:
+**Where each expected value comes from.** Nothing is locked to an observed read:
 
-* readable words -- ``efuse_preload_word_at(addr)`` parses
-  ``hw/sys/smc/dv/assets/smc_efuse_default.hex`` at run time and indexes it by
-  ``(addr - SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_BASE_ADDR)/4``, the same word ordering
-  ``efuse_bank_model.sv`` uses. Regenerating the asset moves the
-  expectation with it instead of leaving a stale literal asserting a false
-  identity.
-* read-locked words -- ``efuse_map_read_locked()`` reads the ``*_READ_LOCK`` bit
-  out of the *preloaded* ``LOCKS`` word using the generated bit position from
-  ``regs/gen/c/blocks/smc_efuse_map.h``; the RDL ``LOCKS`` description then fixes
-  the response of a read-locked read, SLVERR with ``0xbadcab1e``, and
-  ``lock[0] = 1`` is "read-locked" (``architecture.adoc``, Access Permissions
-  and Security).
+* readable words -- word ``n`` of the image backs map address ``base + 4*n``,
+  the word ordering ``efuse_bank_model.sv`` uses. ``IMAGE_WORDS`` gives every
+  readable row of the sweep its own non-zero word, so a window stuck at one
+  value, an address line that is not decoded, or a row that reads 0 fails.
+* read-locked words -- the image sets ``jtag_public_identity_read_lock``, the
+  one lock bit it carries. The RDL ``HARNESS_LOCKS`` description fixes the
+  response of a read of a read-locked field: SLVERR with ``0xBADCAB1E``.
 
-Every row carries an exact, independently sourced expectation: a "map read"
-with ``expected=None`` compares nothing while counting toward the stimulus
-floor, and would let a region returning the ``0xBADCAB1E`` blocked signature
-pass unnoticed ([NO-ALWAYS-PASS-CHECKER]). ``RESERVED_0`` is not read: its
-block comes from the hardware field-map lock (``rule_t.lock[0]``,
-``architecture.adoc``, Access Permissions and Security), which is fused into
-the array rather than published in any artifact this testbench can read, so no
-expectation for it can be derived independently of the DUT.
+The locked row predicts a refusal and says nothing about fuse content, so it is
+counted apart from the content rows and takes no part in the distinctness gate.
 """
 
 from __future__ import annotations
@@ -44,144 +32,103 @@ import cocotb
 
 from .smc_addr_map import smc_addr, smc_indexed_addr
 from .smc_csr_seq_utils import SmcCsrSeq
-from .smc_efuse_vip_utils import (
-    EFUSE_BLOCKED_READ_DATA,
-    efuse_map_read_locked,
-    efuse_preload_word_at,
-)
+from .smc_efuse_image_pattern_test_seq import EFUSE_MAP_WORDS, EfuseImage
+from .smc_efuse_vip_utils import EFUSE_BLOCKED_READ_DATA, EFUSE_MAP_BASE
 
-_LOCKS = smc_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_HARNESS_LOCKS_BASE_ADDR")
-#: AXI response of a read-locked shadow read (smc_efuse_map.rdl, LOCKS).
+_MAP = "SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP"
+_LOCKS = smc_addr(f"{_MAP}_HARNESS_LOCKS_BASE_ADDR")
+#: AXI response of a read-locked shadow read (smc_efuse_map.rdl, HARNESS_LOCKS).
 _RESP_SLVERR = 2
 
-
-def _map_expect(addr: int, lock_field: str | None) -> int:
-    """Exact expectation for a 32-bit SMC_EFUSE_MAP read.
-
-    Read-locked by the preloaded LOCKS word -> the SPEC blocked-read data;
-    otherwise the preload word backing that address.
-
-    The LOCKS half is sound in the blocking direction only: SPEC says the guard
-    enforces "whichever is more restrictive" of the software LOCKS CSR and the
-    fused hardware field map (``architecture.adoc``, Hardware vs. Software
-    Locks), so a set LOCKS bit always blocks, while a clear one still leaves the
-    fused lock free to block.
-    A region that is clear here and nevertheless answers with the blocked
-    signature fails this compare.
-    """
-    if lock_field is not None and efuse_map_read_locked(lock_field):
-        return EFUSE_BLOCKED_READ_DATA, True
-    return efuse_preload_word_at(addr), False
+# HARNESS_LOCKS: the read lock of JTAG_PUBLIC_IDENTITY (bit 1), and in the upper
+# word bit 62, one of the reserved lock slots no fuse field uses.
+_LOCKS_LO = 0x0000_0002
+_LOCKS_HI = 0x4000_0000
 
 
-# Every SMC_EFUSE_MAP region that has BOTH a generated base address and a
-# generated `*_READ_LOCK` bit in blocks/smc_efuse_map.h, so `_map_expect` can
-# derive an exact expectation for it from the preload asset plus the generated
-# map ([ADDRESS-FROM-AUTHORITATIVE-MAP]).
-_MAP_REGIONS = (
-    (
-        "JTAG_PUBLIC_IDENTITY",
-        "SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY_BASE_ADDR",
-        "SMC_EFUSE_MAP__HARNESS_LOCKS__JTAG_PUBLIC_IDENTITY_READ_LOCK_bm",
-    ),
-    (
-        "SMC_CONFIG",
-        "SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_SMC_CONFIG_BASE_ADDR",
-        "SMC_EFUSE_MAP__HARNESS_LOCKS__SMC_CONFIG_READ_LOCK_bm",
-    ),
-    (
-        "OCCP_TRANSPORT_TIMEOUT",
-        "SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_OCCP_TRANSPORT_TIMEOUT_BASE_ADDR",
-        "SMC_EFUSE_MAP__HARNESS_LOCKS__OCCP_TRANSPORT_TIMEOUT_READ_LOCK_bm",
-    ),
-)
-# `I2C_I3C_ID` is a 9-entry array. The authoritative map carries it as a PeakRDL
-# indexed macro so the base AND the stride come from the generated map via
-# `smc_indexed_addr`, not from arithmetic invented here. All nine entries share
-# one read-lock bit but are backed by distinct preload words, widening the
-# distinctness gate below.
+def _marker(n: int) -> int:
+    """Word ``n`` of the image: non-zero and distinct for every map word."""
+    return 0x5A5A_0000 | (n << 8) | (0xA5 ^ n)
+
+
+#: The image the testcase module writes, one 32-bit word per map word.
+IMAGE_WORDS = (_LOCKS_LO, _LOCKS_HI, *(_marker(n) for n in range(2, EFUSE_MAP_WORDS)))
+
+# `I2C_I3C_ID` is a 9-entry array; the base and the stride come from the
+# generated map through `smc_indexed_addr`. The first two SPARE entries stand
+# for the rest, which `smc_efuse_map_layout_decode_test` reads.
 _I2C_I3C_ID_COUNT = 9
-# Probe the first two SPARE regions as a representative sample; all 28 share
-# independent read-lock bits.
 _SPARE_PROBE_COUNT = 2
 
-EFUSE_MAP_READS = [
-    # LOCKS itself is not read-locked by any LOCKS bit; it is words 0/1 of the
-    # preload asset.
-    ("EFUSE_MAP_LOCKS_LO", _LOCKS, *_map_expect(_LOCKS, None)),
-    ("EFUSE_MAP_LOCKS_HI", _LOCKS + 4, *_map_expect(_LOCKS + 4, None)),
-]
-for _rname, _asym, _lsym in _MAP_REGIONS:
-    _a = smc_addr(_asym)
-    EFUSE_MAP_READS.append((f"EFUSE_MAP_{_rname}", _a, *_map_expect(_a, _lsym)))
-for _i in range(_I2C_I3C_ID_COUNT):
-    _a = smc_indexed_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_I2C_I3C_ID_BASE_ADDR", _i)
-    EFUSE_MAP_READS.append(
-        (
-            f"EFUSE_MAP_I2C_I3C_ID_{_i}",
-            _a,
-            *_map_expect(_a, "SMC_EFUSE_MAP__HARNESS_LOCKS__I2C_I3C_ID_READ_LOCK_bm"),
-        )
-    )
-for _i in range(_SPARE_PROBE_COUNT):
-    _a = smc_indexed_addr("SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_SPARE_BASE_ADDR", _i)
-    _lsym = f"SMC_EFUSE_MAP__HARNESS_LOCKS__SPARE{_i}_READ_LOCK_bm"
-    EFUSE_MAP_READS.append((f"EFUSE_MAP_SPARE_{_i}", _a, *_map_expect(_a, _lsym)))
+#: (row name, map address)
+EFUSE_MAP_READS: tuple[tuple[str, int], ...] = (
+    ("EFUSE_MAP_LOCKS_LO", _LOCKS),
+    ("EFUSE_MAP_LOCKS_HI", _LOCKS + 4),
+    *(
+        (f"EFUSE_MAP_{name}", smc_addr(f"{_MAP}_{name}_BASE_ADDR"))
+        for name in ("JTAG_PUBLIC_IDENTITY", "SMC_CONFIG", "OCCP_TRANSPORT_TIMEOUT")
+    ),
+    *(
+        (f"EFUSE_MAP_I2C_I3C_ID_{i}", smc_indexed_addr(f"{_MAP}_I2C_I3C_ID_BASE_ADDR", i))
+        for i in range(_I2C_I3C_ID_COUNT)
+    ),
+    *(
+        (f"EFUSE_MAP_SPARE_{i}", smc_indexed_addr(f"{_MAP}_SPARE_BASE_ADDR", i))
+        for i in range(_SPARE_PROBE_COUNT)
+    ),
+)
+#: Rows the image leaves readable: all but JTAG_PUBLIC_IDENTITY.
+MIN_CONTENT_ROWS = len(EFUSE_MAP_READS) - 1
 
 
 class smc_efuse_map_read_test_seq(SmcCsrSeq):
     def __init__(self, name: str = "smc_efuse_map_read_test_seq") -> None:
         super().__init__(name)
+        self.image: EfuseImage | None = None
         self.chk_seen: set[str] = set()
 
     async def body(self) -> None:
-        # Before fuse-sense completes the map window is error-slaved
-        # (SLVERR/0xBADCAB1E). Wait for sense so VCS/Verilator hit the real path.
+        image = self.image
+        assert image is not None, "the testcase module sets the image before starting"
+        assert image.words == IMAGE_WORDS, f"{image.path} does not hold the image of this leaf"
+
+        rows = [(name, addr, (addr - EFUSE_MAP_BASE) // 4) for name, addr in EFUSE_MAP_READS]
+        blocked = [row for row in rows if image.read_locked(row[2])]
+        content = [row for row in rows if not image.read_locked(row[2])]
+        words = {image.words[word] for _name, _addr, word in content}
+        assert len(content) == MIN_CONTENT_ROWS and len(words) == len(content), (
+            f"{len(content)} content rows carry {len(words)} distinct words; every content "
+            f"row needs its own word for the sweep to tell one address from another"
+        )
+        assert not words & {0, EFUSE_BLOCKED_READ_DATA}, (
+            "a content row expects 0 or the blocked-read word, which an unprogrammed or a "
+            "refused read returns as well"
+        )
+
+        # Before fuse sense completes the map window answers SLVERR with
+        # 0xBADCAB1E (hw/ip/efuse/doc/architecture.adoc, Access Before Sensing).
         await self.wait_fuse_sense_done()
 
-        for name, addr, expected, locked in EFUSE_MAP_READS:
-            if locked:
-                # A read-locked row completes with SLVERR and the signature
-                # (smc_efuse_map.rdl, LOCKS); the helper grades both.
+        for name, addr, word in rows:
+            if image.read_locked(word):
                 await self.csr_read_err_signature(name, addr, resp=_RESP_SLVERR)
             else:
-                await self.csr_read(name, addr, expected=expected)
+                await self.csr_read(name, addr, expected=image.words[word])
 
         # Scoreboard cross-check, not a self-count: `accesses` is bumped by
         # `csr_read` regardless of what the DUT returned, so on its own it
         # cannot see a mis-bound analysis path ([NO-ZERO-ACTIVITY-PASS]).
-        self.assert_all_reachable(len(EFUSE_MAP_READS), "EFUSE_MAP_READ")
+        self.assert_all_reachable(len(rows), "EFUSE_MAP_READ")
 
-        # Non-vacuity of the sweep: the expectations must not all be the same
-        # word, or a window stuck at one value would satisfy every row.
-        distinct = {exp for _n, _a, exp, _l in EFUSE_MAP_READS}
-        assert len(distinct) >= 3, (
-            "EFUSE_MAP_READ: the preload asset makes "
-            f"{len(distinct)} distinct expectation(s) across "
-            f"{len(EFUSE_MAP_READS)} rows -- the sweep can no longer "
-            "discriminate a stuck map window from a working one"
-        )
-        # Split the rows by what each one proves. A blocked row's expectation is
-        # the SPEC error-slave signature, so it predicts a refusal and says
-        # nothing about fuse content; an unlocked row compares the preload word
-        # and is the content proof. Naming both in the token keeps a reader from
-        # counting the first kind as the second.
-        blocked = [r for r in EFUSE_MAP_READS if r[3]]
-        content = [r for r in EFUSE_MAP_READS if not r[3]]
-        assert content, (
-            "every SMC_EFUSE_MAP row expects the blocked signature, so no read "
-            "in this sweep proves fuse content"
-        )
         cocotb.log.info(
-            "CHK-EFUSE-MAP-READ: %d content rows compared against "
-            "assets/smc_efuse_default.hex (%s); %d blocked rows answered SLVERR with "
-            "the SPEC error-slave signature 0x%08x, which predicts a refusal and "
-            "is not a content proof (%s); %d distinct values overall",
+            "CHK-EFUSE-MAP-READ: %d content rows each returned their own word of the image, "
+            "%d distinct non-zero words (%s); %d read-locked row(s) answered SLVERR with "
+            "0x%08x, a refusal and not a content proof (%s)",
             len(content),
-            "; ".join(f"{n}@0x{a:08x}==0x{e:08x}" for n, a, e, _l in content),
+            len(words),
+            "; ".join(f"{n}@0x{a:08x}==0x{image.words[w]:08x}" for n, a, w in content),
             len(blocked),
             EFUSE_BLOCKED_READ_DATA,
-            "; ".join(f"{n}@0x{a:08x}" for n, a, _e, _l in blocked) or "none",
-            len(distinct),
+            "; ".join(f"{n}@0x{a:08x}" for n, a, _w in blocked) or "none",
         )
         self.chk_seen.add("CHK-EFUSE-MAP-READ")

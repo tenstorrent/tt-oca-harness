@@ -19,7 +19,7 @@ console output:
     ecause/interrupt/tval and pushed as a synthetic stack frame (popped by
     ``mret``), so a backtrace shows the trap and where it hit.
   * **Hang watch** -- after the first retirement, a long retirement-free gap
-    out of reset logs a one-shot warning with a full dump. Diagnostic only:
+    out of reset logs a one-shot record with a full dump. Diagnostic only:
     a core idling in a wait loop or halt is legitimate.
 
 Passive and self-gating: idles unless the ``+cpu_boot`` run mode is active
@@ -119,7 +119,7 @@ class SepCpuTraceMonitor(uvm_component):
     """Retirement-trace observer: PC history, shadow call stack, trap records."""
 
     # Retirement-free cycles (out of reset, after first retirement) before the
-    # one-shot hang warning. Overridable per test before run_phase.
+    # one-shot hang record. Overridable per test before run_phase.
     hang_cycles = 20_000
 
     def build_phase(self) -> None:
@@ -141,18 +141,18 @@ class SepCpuTraceMonitor(uvm_component):
         self.reset_flushes = 0
         self.resync_notes = 0
         self._fill_target = False
-        self._hang_warned = False
+        self._hang_logged = False
         self._trace_file = None
         self._coverage_trace: RenodeTraceWriter | None = None
 
     def add_symbols(self, path) -> None:
-        """Merge one nm listing (missing file is a warning, not an error --
+        """Merge one nm listing (a missing file is logged, not an error --
         symbolization is a debug aid, never a pass gate)."""
         try:
             n = self.symbols.load(path)
             self.logger.info("loaded %d code symbols from %s", n, path)
         except OSError as exc:
-            self.logger.warning("symbol file unavailable (%s); PCs stay numeric", exc)
+            self.logger.info("symbol file unavailable (%s); PCs stay numeric", exc)
 
     # ------------------------------------------------------------------
     # Reconstruction
@@ -180,7 +180,7 @@ class SepCpuTraceMonitor(uvm_component):
             self._push(["trap", pc, ecause, interrupt, tval])
             self.trap_depth = len(self.stack)
             self.trap_stack = [list(frame) for frame in self.stack]
-            self.logger.warning(
+            self.logger.info(
                 "trap at cycle %d: %s pc=0x%08x (%s) tval=0x%08x",
                 cycle,
                 self._cause_str(ecause, interrupt),
@@ -245,8 +245,9 @@ class SepCpuTraceMonitor(uvm_component):
             )
         }
         if sig["cpu_trace_valid_o"] is None or sig["cpu_trace_addr_o"] is None:
-            self.logger.warning("cpu trace ports not found; CPU trace monitor idle")
-            return
+            raise RuntimeError(
+                "+cpu_boot run without cpu_trace_valid_o/cpu_trace_addr_o on the top level"
+            )
         if "cpu_trace_log" in cocotb.plusargs:
             self._trace_file = open("cpu_trace.log", "w")
         if "sep_rom_fw_coverage" in cocotb.plusargs:
@@ -289,7 +290,7 @@ class SepCpuTraceMonitor(uvm_component):
             was_in_reset = False
             if rd("cpu_trace_valid_o"):
                 idle = 0
-                self._hang_warned = False
+                self._hang_logged = False
                 self._note_retire(
                     cycle,
                     rd("cpu_trace_addr_o") & 0xFFFF_FFFF,
@@ -299,18 +300,18 @@ class SepCpuTraceMonitor(uvm_component):
                     rd("cpu_trace_interrupt_o"),
                     rd("cpu_trace_tval_o") & 0xFFFF_FFFF,
                 )
-            elif self.trace_count and not self._hang_warned:
+            elif self.trace_count and not self._hang_logged:
                 idle += 1
                 if idle >= self.hang_cycles:
-                    self._hang_warned = True
-                    self.logger.warning(
+                    self._hang_logged = True
+                    self.logger.info(
                         "no instruction retired for %d cycles (last pc 0x%08x %s); "
                         "possible hang -- diagnostic only, idle/halt is legitimate",
                         idle,
                         self.last_pc,
                         self._sym(self.last_pc),
                     )
-                    self.dump_diagnostics(logging.WARNING)
+                    self.dump_diagnostics(logging.INFO)
 
     # ------------------------------------------------------------------
     # Reporting

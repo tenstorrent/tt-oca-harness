@@ -25,13 +25,13 @@
 #    flipped. It is non-zero, so a ROM that addressed the WRONG chiplet fuse would
 #    pass the PUBK_OTP_EMPTY test and fail with PUBK_UNAUTHORIZED instead of booting.
 #
-# 3. CHIPLET_PUBK_REVOKE bit 0 revokes ROM key slot 0. It is inert on a correct ROM,
+# 3. PUBK_REVOKE bit 0 revokes ROM key slot 0. It is inert on a correct ROM,
 #    because the manifest selects a fused key. A ROM that ignored the selector would
 #    resolve slot 0 and echo PUBK_SEL=0x00000000, which every member forbids. The
-#    CHIPLET_PUBK_REVOKE description in sep_efuse_map.rdl also requires the
+#    PUBK_REVOKE description in sep_efuse_map.rdl also requires the
 #    development-key bits to be set before a part is transferred.
 #
-# Bits 16 and 17 revoke CHIPLET_PUBK_HASH0 and HASH1 (CHIPLET_PUBK_REVOKE in
+# Bits 16 and 17 revoke CHIPLET_PUBK_HASH0 and HASH1 (PUBK_REVOKE in
 # sep_efuse_map.rdl). They are disjoint from the ROM-slot bits [7:0]; nothing
 # here is derived by counting past ROM slot 5. Bits 6 and 7 are unused ROM-slot
 # bits in this map.
@@ -54,6 +54,6 @@
   # reads the wrong fuse fails PUBK_UNAUTHORIZED rather than PUBK_OTP_EMPTY.
   value = 0xf65082842b03dfecbb617d03d2a7fd9ca03a7e6494c96e1ac2f5a83763ca71a6
 
-[CHIPLET_PUBK_REVOKE]
-  [CHIPLET_PUBK_REVOKE.fields.select]
+[PUBK_REVOKE]
+  [PUBK_REVOKE.fields.select]
   value = 0x00000001   # bit 0 = ROM dev key 0

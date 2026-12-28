@@ -80,7 +80,9 @@ Inside the watchdog, `u_rst_wdt_sync` synchronizes `sep_wdt_reset_no` into
 `wdt_timer_rst_req_o`.
 
 `dbg_rstb_i` resets the EL2 debug module and `u_mpc_reset_run_req_sync`, and
-`jtag_trst_ni` resets the EL2 JTAG TAP. While `test_en_i` is high,
+`jtag_trst_ni` resets the EL2 JTAG TAP. The EL2 debug module is also in reset
+while `dbg_disable_o.stap_sep` of the Life Cycle Controller is 1;
+`u_mpc_reset_run_req_sync` is not. While `test_en_i` is high,
 `scan_rst_ni` replaces the outputs of `u_sep_reset_sync`, each scan bypass mux,
 `u_rst_wdt_sync` and both Key Manager reset conditioner paths.
 
@@ -173,8 +175,10 @@ domain; the mailbox's SEP-facing side is in the Key Manager's cold domain. No
 The sequenced resets are ANDed with `sep_reset_n`, which holds every IP in reset
 until eFuse sensing completes during boot. JTAG can drive `sep_reset_n` in
 place of the eFuse reset through the SEP slice of the IC_RESET TDR (see
-{dtp-ic-reset-overrides-ref} in the DTP chapter), which releases it on a part
-whose fuse sensing does not complete. The per-IP JTAG override muxes are
+{dtp-ic-reset-overrides-ref} in the DTP chapter). In the SMU, the `stap_sep`
+debug level gates that override. On a part whose fuse sensing does not
+complete, the override releases `sep_reset_n` only after a SEC_DIS match opens
+that level. The per-IP JTAG override muxes are
 applied last, allowing debug to force reset without waiting for isolation.
 
 [[sep-km-reset]]

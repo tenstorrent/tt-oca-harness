@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""SEP_LOCAL_BASE_ADDR reads its reset value, and four SEP_CPU_CTRL registers read back.
+"""SEP_LOCAL_BASE_ADDR reads its reset value, and three SEP_CPU_CTRL registers read back.
 
-The CPU-LSU master reads SEP_LOCAL_BASE_ADDR and writes and reads back four
+The CPU-LSU master reads SEP_LOCAL_BASE_ADDR and writes and reads back three
 SEP_CPU_CTRL registers. Each read must return the expected value (CHK-DECODE,
 CHK-WR-RB, in seq_lib/sep_axi_smoke_seq.py), and the scoreboard judges every read
 value and rejects no access (CHK-NONVAC). The shared scoreboard grades OKAY;
@@ -19,7 +19,7 @@ from seq_lib.sep_axi_smoke_seq import WRITE_READBACK, sep_axi_smoke_seq
 
 @pyuvm.test()
 class sep_axi_smoke_test(sep_base_test):
-    """SEP_LOCAL_BASE_ADDR equals its reset value, and four SEP_CPU_CTRL registers
+    """SEP_LOCAL_BASE_ADDR equals its reset value, and three SEP_CPU_CTRL registers
     return the written pattern over the CPU LSU bus."""
 
     required_evidence = ("CHK-DECODE", "CHK-WR-RB", "CHK-NONVAC")

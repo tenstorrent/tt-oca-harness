@@ -251,7 +251,7 @@ class smc_uart_pad_mux_enable_test_seq(SmcCsrSeq):
             f"{TX_PAD_FUNCTION!r}"
         )
         periph_ns = int(getattr(self.cfg, "periph_clk_period_ns", 10) or 10)
-        self.divisor = max(1, int(1.0 / ((periph_ns * 1e-9) * 16 * BAUD) + 0.5) - 1)
+        self.divisor = max(1, int(1.0 / ((periph_ns * 1e-9) * 16 * BAUD) + 0.5))
         self.cg_saved = await self.csr_read("UART_CG_SAVE", CLOCK_GATE_CONTROL)
         await self.csr_write("UART_UNGATE", CLOCK_GATE_CONTROL, self.cg_saved & ~UART_CG_EN)
         await self.csr_write("UART0_LCR_DLAB", UART0_LCR, LCR_8N1 | LCR_DLAB)

@@ -11,9 +11,11 @@ package aou_seq_lib_pkg;
   `include "uvm_macros.svh"
   `include "aou_macros.svh"
   import aou_rule_pkg::*;
+  import aou_fc_pkg::*;
   import aou_axi_pkg::*;
-  import aou_fdi_pkg::*;
-  import aou_lsm_pkg::*;
+  import ucie_fdi_pkg::*;
+  import ucie_lsm_pkg::*;
+  import aou_fdi_layer_pkg::*;
   import aou_l3_pkg::*;
   import aou_reg_pkg::*;
   import aou_core_csr_uvm_pkg::*;

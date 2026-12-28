@@ -39,7 +39,7 @@ records, the trace events, the pulse counts and the field record:
                   ``docs/source/error-protection.md:375`` and ``:429``, ``:433``:
                   the count rises for each correctable error detected on a fetch
                   or on a retired load; ``:247``: every fetch error is counted,
-                  independent of execution; ``hw/sys/sep/doc/interrupts.adoc:426-428``:
+                  independent of execution; ``hw/sys/sep/doc/interrupts.adoc:427-429``:
                   bit 367 pulses once per ICCM single-bit error). Each load of
                   the straight-line DCCM leg retires. A correctable store is not
                   driven, so the store clause of ``:382`` is not graded.
@@ -57,7 +57,7 @@ records, the trace events, the pulse counts and the field record:
                   trap, with mcause 0x1 (instruction access fault) and mscause
                   1, and no NMI; the ``iccm_ue`` window holds one trace
                   exception event with ecause 1
-                  (``hw/sys/sep/doc/interrupts.adoc:379-390`` and ``:405-406``;
+                  (``hw/sys/sep/doc/interrupts.adoc:380-391`` and ``:406-407``;
                   ``sep_cpu_ctrl.rdl``, ``SEP_NMI_VEC``: an uncorrectable ICCM
                   fetch error raises an instruction access fault through
                   mtvec, not the NMI).
@@ -69,7 +69,7 @@ records, the trace events, the pulse counts and the field record:
 * CHK-TCM-DBG366  inside the ``iccm_ue`` window (the fetch of the ICCM word
                   with the double-bit flip) bit 366 pulses at least once and
                   every bit-366 pulse there is one clock wide
-                  (``hw/sys/sep/doc/interrupts.adoc:426-428``: bit 366 is the
+                  (``hw/sys/sep/doc/interrupts.adoc:427-429``: bit 366 is the
                   ICCM double-bit lane, driven as single-cycle pulses). Control:
                   ``sep_ras_o.iccm_ecc_ue`` rises in the same window.
 * CHK-TCM-NO-PIC  the meip words equal their baseline and MICECT reads 0 after
@@ -129,6 +129,7 @@ from env.sep_fcov_gate import close_graded_window, set_tcm_trap_pass
 from env.sep_fw_console import ConsoleRec, SepFwConsole, parse_kv
 from env.sep_ras_map import RasChkLines, check_tap_width, ras_bit
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import pic
 from env.sep_tcm_flip import (
     DATA_BITS,
     DCCM_BASE,
@@ -183,7 +184,7 @@ CLAMP_MAX = 26
 MIP_MCEIP = 1 << 30
 MIE_MCEIE = 1 << 30
 MSTATUS_MIE = 1 << 3
-PIC_SRC = 2  # mailbox interrupt 1; vector bit PIC_SRC - 1
+PIC_SRC = pic("Mailbox interrupt 1")  # vector bit PIC_SRC - 1
 
 # ext_debug_bus_o[367:364] (hw/sys/sep/doc/interrupts.adoc, Debug bus mirror).
 BIT_I_SB, BIT_I_DB, BIT_D_SB, BIT_D_DB = 367, 366, 365, 364
@@ -388,6 +389,7 @@ class sep_tcm_ecc_cpu_trap_test(sep_base_test):
         "CHK-TCM-DBG366",
         "CHK-TCM-NO-PIC",
         "CHK-TCM-INCR",
+        "CHK-UNHANDLED-IRQ",
         *(
             f"CHK-RAS-{fld.upper()}-{half}"
             for fld in ("iccm_ecc_ce", "iccm_ecc_ue", "dccm_ecc_ce", "dccm_ecc_ue")
@@ -613,7 +615,7 @@ class sep_tcm_ecc_cpu_trap_test(sep_base_test):
             raise AssertionError(f"CHK-TCM-CE FAIL: {body}")
         self.logger.info("CHK-TCM-CE PASS: %s", body)
         n += 1
-        iccm_trap_ok = True
+        iccm_arm_traps = len(itraps)
 
         # ICCM silent: the block runs with mstatus.MIE set and mie clear.
         bwin = self._window("iccm_block")
@@ -623,7 +625,7 @@ class sep_tcm_ecc_cpu_trap_test(sep_base_test):
         body = (
             f"{csr_text} mem=ICCM accesses={cfg.n} counter={qcnt} "
             f"traps={int(qui['traps']) - int(bef['traps'])} trace_irq_events={len(bev)} "
-            f"mceip={(int(qui['mip']) & MIP_MCEIP) >> 30} control_trap_at_arming={int(iccm_trap_ok)}"
+            f"mceip={(int(qui['mip']) & MIP_MCEIP) >> 30} control_trap_at_arming={iccm_arm_traps}"
         )
         if int(qui["traps"]) != int(bef["traps"]) or bev or qcnt < thr or csr_bad:
             raise AssertionError(f"CHK-TCM-SILENT FAIL: {body} {csr_bad}")
@@ -1000,6 +1002,19 @@ class sep_tcm_ecc_cpu_trap_test(sep_base_test):
         self.logger.info("CHK-TCM-NMI PASS: %s", body)
         return 1
 
+    def _chk_unhandled_irq(self) -> int:
+        """The NMI handler reports the crt0 default-handler claim count, and it is 0."""
+        recs = self._recs("UNHANDLED")
+        end = self._line_idx("M C end")
+        body = (
+            f"records={len(recs)} claims={[r.kv.get('claims') for r in recs]} "
+            f"lines={[r.clk for r in recs]} end_marker_line={end}"
+        )
+        if len(recs) != 1 or recs[0].kv.get("claims") != 0 or recs[0].clk <= end:
+            raise AssertionError(f"CHK-UNHANDLED-IRQ FAIL: {body}")
+        self.logger.info("CHK-UNHANDLED-IRQ PASS: unhandled interrupt claims=0 %s", body)
+        return 1
+
     def _chk_dbg(self) -> int:
         cfg = self.tcfg
         bad = []
@@ -1063,7 +1078,7 @@ class sep_tcm_ecc_cpu_trap_test(sep_base_test):
             raise AssertionError(msg)
         widths = [p.width for p in self._pulses_in(win)[BIT_I_DB]]
         body = (
-            f"contract=hw/sys/sep/doc/interrupts.adoc:426-428 window=iccm_ue "
+            f"contract=hw/sys/sep/doc/interrupts.adoc:427-429 window=iccm_ue "
             f"pulses={len(widths)} widths={widths[:8]} expect_width=1 ras_ue_rises={len(rises)}"
         )
         if not widths or any(w != 1 for w in widths):
@@ -1350,6 +1365,7 @@ class sep_tcm_ecc_cpu_trap_test(sep_base_test):
         n += self._chk_ue()
         n += self._chk_iue()
         n += self._chk_nmi(sy)
+        n += self._chk_unhandled_irq()
         n += self._chk_dbg()
         n += self._chk_dbg366()
         n += self._chk_no_pic()

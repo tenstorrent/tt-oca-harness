@@ -1,14 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: © 2026 Tenstorrent USA Inc
 
-// TX low-power mode (FEAT-R08; BUGS/017 interim expectation). After traffic
+// TX low-power mode (FEAT-R08; interim expectation, tenstorrent/tt-oca-harness-aou#205). After traffic
 // drains and credits settle, counts the flits the DUT starts in an idle window
 // of WINDOW cycles:
 // - TX_LP_MODE=0: flits keep flowing, at least a quarter of the flit slots
 //   (the L1 model's trdy holes take some);
 // - TX_LP_MODE=1, threshold 0: no flit;
 // - TX_LP_MODE=1, threshold T: at most one per max(T+1, flit cycles) plus one,
-//   and at least half the rate of one flit T+1 cycles after each flit ends.
+//   and at least half the rate of one flit T+1 cycles after each flit ends;
+// - the reset configuration (neither field programmed): no flit (FEAT-R31,
+//   tenstorrent/tt-oca-harness-aou#170): an empty flit takes a slot from every other protocol that
+//   shares the FDI.
+// The expectation comes from the setting in effect (the register mirror), so a
+// value the seed's feature draw programmed is judged as programmed; a reset-
+// configuration run that finds anything but the reset values fails as such.
+// The setting judged feeds env.cg_lp_thr (plan 21.1, 21.3-21.5), by threshold
+// against the flit time.
 // Then traffic runs again, so leaving the idle state is covered too.
 class aou_lp_mode_vseq extends aou_dp_vseq;
   `uvm_object_utils(aou_lp_mode_vseq)
@@ -34,6 +42,9 @@ class aou_lp_mode_vseq extends aou_dp_vseq;
     int unsigned n;
     int unsigned lo;
     int unsigned hi;
+    int unsigned lp;
+    int unsigned thr;
+    string what;
     time t0;
     super.scenario();
     drain();
@@ -41,26 +52,36 @@ class aou_lp_mode_vseq extends aou_dp_vseq;
     t0 = $time;
     wait_cycles(WINDOW);
     n = cnt.count(t0, $time);
-    if (k.feat.lp_mode == 0) begin
+    lp = int'(p_sequencer.regs.aou_con0.tx_lp_mode.get_mirrored_value());
+    thr = int'(p_sequencer.regs.aou_con0.tx_lp_mode_threshold.get_mirrored_value());
+    what = $sformatf("FEAT-R08: TX_LP_MODE=%0d threshold=%0d", lp, thr);
+    if (k.feat.lp_mode < 0) begin
+      what = "FEAT-R31: TX_LP_MODE and threshold at reset";
+      if (lp != 1 || thr != 0)
+        `uvm_error(get_type_name(), $sformatf(
+            "%s: TX_LP_MODE=%0d threshold=%0d in effect, not the reset values 1 and 0",
+            what, lp, thr))
+    end
+    if (lp == 0) begin
       lo = slots / 4;
       hi = slots + 1;
-    end else if (k.feat.lp_threshold == 0) begin
+    end else if (thr == 0) begin
       lo = 0;
       hi = 0;
     end else begin
-      int unsigned per = (k.feat.lp_threshold + 1 > flit_cyc) ? k.feat.lp_threshold + 1 : flit_cyc;
+      int unsigned per = (thr + 1 > flit_cyc) ? thr + 1 : flit_cyc;
       // Half the rate of a heartbeat T+1 cycles after each flit ends.
-      lo = WINDOW / (k.feat.lp_threshold + 1 + flit_cyc) / 2;
+      lo = WINDOW / (thr + 1 + flit_cyc) / 2;
       if (lo == 0) lo = 1;
       hi = (WINDOW + per - 1) / per + 1;
     end
+    env.lp_cfg_chk.judged(lp, thr, flit_cyc);
     if (n < lo || n > hi)
       `uvm_error(get_type_name(), $sformatf(
-          "FEAT-R08: TX_LP_MODE=%0d threshold=%0d: %0d flits in %0d idle cycles, expected %0d..%0d",
-          k.feat.lp_mode, k.feat.lp_threshold, n, WINDOW, lo, hi))
+          "%s: %0d flits in %0d idle cycles, expected %0d..%0d", what, n, WINDOW, lo, hi))
     else
-      `uvm_info(get_type_name(), $sformatf("TX_LP_MODE=%0d thr=%0d: %0d idle flits (%0d..%0d)",
-                                           k.feat.lp_mode, k.feat.lp_threshold, n, lo, hi), UVM_LOW)
+      `uvm_info(get_type_name(), $sformatf("%s: %0d idle flits (%0d..%0d)", what, n, lo, hi),
+                UVM_LOW)
     super.scenario();
   endtask
 endclass

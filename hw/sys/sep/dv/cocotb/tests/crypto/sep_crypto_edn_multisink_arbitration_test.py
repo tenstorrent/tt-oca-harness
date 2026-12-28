@@ -20,9 +20,9 @@ CHK5 ROUTING: each AES and each KMAC post-adapter beat equals the AXIS1 word
 the adapter granted that cycle. Membership of those words in the CHK4 genbits
 set follows because AXIS1 is chained to genbits in report().
 
-Budget: total genbits consumption is kept < cfg.glen=32 blocks so the CHK4
-one-Generate-per-seed golden stays bit-exact (do not overrun glen). No KM boot
-here, so the full 32-block budget is available for AES+KMAC; a few ops each is far
+Budget: total genbits consumption is kept below _EDN_BUDGET_WORDS (half of the
+boot Generate) so the CHK4 one-Generate-per-seed golden stays bit-exact. No KM
+boot here, so the whole budget is available for AES+KMAC; a few ops each is far
 under it.
 
 Checkers:
@@ -35,7 +35,8 @@ Checkers:
                  is not always-true).
   CHK-BOTH-COMPLETE  under contention: every contended AES block == golden and every
                  KMAC digest == golden (both engines compute correctly while sharing
-                 the arbiter).
+                 the arbiter). Each contended AES block has its own plaintext, so a
+                 block that leaves the previous DATA_OUT in place fails.
   CHK-BOTH-BEATS every engaged crypto sink (AES, KMAC) takes real post-adapter EDN
                  beats DURING the concurrent fork (per-sink beat delta > 0).
   CHK-OVERLAP    positive arbiter-CONTENTION proof: AES's and KMAC's crypto-EDN beat
@@ -66,9 +67,11 @@ without an HMAC member, HMAC holds a finished SHA-256 digest (the bystander) and
 further task reads its DIGEST words while the peers run. The EDN words acked on
 crypto_edn_ack_o[3:0] are counted from the first word of the run against the
 generate budget of the open boot Generate (CTRL-CONC-BUDGET). Before the members
-start, the OTBN DMEM result word reads back the complement of the OTBN golden
-(CTRL-CONC-CFG), so a result the program never stores cannot match; the configure
-readbacks of the other members are logged as INFO-CONC-CFG.
+start, the OTBN DMEM result word reads back the complement of the OTBN golden and
+the KMAC STATE words of both shares read 0 (CTRL-CONC-CFG), so a result the engine
+never stores cannot match; the configure readbacks of the other members are logged
+as INFO-CONC-CFG. The group HMAC op hashes a fresh message of the clean-run length,
+so a DIGEST left from the clean run cannot match either.
   CHK-CONC-RESULT  each member result under overlap equals its independent golden
                    (SHA-2/HMAC, Keccak, AES, Python operator) and every host access
                    of the member answers OKAY; control: CTRL-CONC-CLEAN of the same
@@ -114,7 +117,7 @@ from sep_base_test import sep_base_test
 from sep_reg_meta import EDN
 from seq_lib.sep_aes_seq import (
     AES_CTRL_SHADOWED,
-    AES_DATA_IN_0,
+    AES_DATA_IN,
     AES_KEYLEN_CTRL,
     AES_MODE_CTRL,
     AES_STATUS,
@@ -131,7 +134,7 @@ from seq_lib.sep_hmac_seq import (
     HMAC_CMD,
     HMAC_CMD_HASH_PROCESS,
     HMAC_CMD_HASH_START,
-    HMAC_DIGEST_0,
+    HMAC_DIGEST,
     HMAC_ILLEGAL_KEYED,
     HMAC_INTR_DONE,
     HMAC_INTR_STATE,
@@ -203,9 +206,8 @@ KMAC_KEY = (
 KMAC_S = b"crypto EDN arbiter"
 
 # Concurrent-window op counts. Kept small so AES+KMAC consumption stays well under
-# one CSRNG Generate (cfg.glen=32 genbits blocks) -- else the bit-exact CHK4 golden
-# (one Generate per seed) desyncs. No KM boot here, so the whole 32-block budget is
-# for these ops.
+# _EDN_BUDGET_WORDS -- else the bit-exact CHK4 golden (one Generate per seed)
+# desyncs. No KM boot here, so the whole budget is for these ops.
 AES_BLOCKS_FORK = 2
 KMAC_OPS_FORK = 2
 
@@ -216,7 +218,10 @@ class CryptoEdnMultisinkCfg:
 
     Key material is fixed -- the test exercises the entropy datapath and the
     crypto-EDN arbiter, not a key contract -- while the seed randomizes the AES
-    plaintext and the KMAC message shape/content. All resolved values are logged
+    plaintexts and the KMAC message shape/content. Each contended AES block gets
+    its own plaintext, different from the baseline plaintext and from the other
+    blocks, so under one key each block has its own golden and a block that leaves
+    the previous DATA_OUT in place fails. All resolved values are logged
     so any seeded failure is reproducible. The fork op counts are pinned and
     budget-bounded to keep total genbits consumption under one CSRNG Generate.
     """
@@ -229,16 +234,20 @@ class CryptoEdnMultisinkCfg:
     kmac_ops_fork: int = KMAC_OPS_FORK
     aes_pt: list = field(default_factory=list)  # resolved from seed
     kmac_msg: list = field(default_factory=list)  # resolved from seed
+    aes_pt_fork: list = field(default_factory=list)  # resolved from seed
 
     @classmethod
     def randomize(cls, seed: int) -> "CryptoEdnMultisinkCfg":
         """Resolve the seeded fields from `seed` (single RNG = reproducible)."""
         rng = SepSeededRng(seed)
-        return cls(
-            seed=seed,
-            aes_pt=[rng.getrandbits(32) for _ in range(4)],
-            kmac_msg=[rng.getrandbits(32) for _ in range(rng.randrange(2, 7))],
-        )
+        aes_pt = [rng.getrandbits(32) for _ in range(4)]
+        kmac_msg = [rng.getrandbits(32) for _ in range(rng.randrange(2, 7))]
+        seen = [aes_pt]
+        while len(seen) < 1 + AES_BLOCKS_FORK:
+            pt = [rng.getrandbits(32) for _ in range(4)]
+            if pt not in seen:
+                seen.append(pt)
+        return cls(seed=seed, aes_pt=aes_pt, kmac_msg=kmac_msg, aes_pt_fork=seen[1:])
 
     def log_resolved(self, logger) -> None:
         """Log every resolved value so a seeded failure is reproducible."""
@@ -247,6 +256,8 @@ class CryptoEdnMultisinkCfg:
             self.seed,
         )
         logger.info("  aes_pt   = %s", [hex(w) for w in self.aes_pt])
+        for i, pt in enumerate(self.aes_pt_fork):
+            logger.info("  aes_pt_fork[%d] = %s", i, [hex(w) for w in pt])
         logger.info(
             "  kmac_msg = %s (%d words)", [hex(w) for w in self.kmac_msg], len(self.kmac_msg)
         )
@@ -293,6 +304,9 @@ _CLEAN_RUN_CLK = 400_000
 # Domain tag that separates the leg stream from the stream of the open test.
 # A tag, not a credential.
 _LEG_RNG_TAG = 0xC0_7C_26
+# Domain tag of the fresh HMAC group message stream, one stream per group, so
+# the draw does not move the skews of the later groups. A tag, not a credential.
+_HMAC_FRESH_TAG = 0x4D_53_47
 
 # HMAC test keys: RFC 4231 test cases 1 to 5, zero-padded to the 128 bytes of
 # KEY_0..KEY_31. AES keys: FIPS 197 Appendix C.1 / C.3 and SP 800-38A AES-128 / AES-256
@@ -684,7 +698,7 @@ class LegHmac(_LegAccess, SepHmac, _LegMember):
         if await self._leg_poll(res, bound, lambda v: v & HMAC_INTR_DONE) is None:
             return res
         n = len(op.golden())
-        res.result = [await self._rd(HMAC_DIGEST_0 + i * 4) for i in range(n)]
+        res.result = [await self._rd(HMAC_DIGEST[i]) for i in range(n)]
         await self._wr(HMAC_INTR_STATE, HMAC_INTR_DONE)
         return res
 
@@ -732,7 +746,7 @@ class LegAes(_LegAccess, SepAes, _LegMember):
             if not await _wait_bit(AES_STATUS_INPUT_READY):
                 return False
             for i, word in enumerate(op.pt[4 * blk : 4 * blk + 4]):
-                await self._wr(AES_DATA_IN_0 + i * 4, word)
+                await self._wr(AES_DATA_IN[i], word)
             return True
 
         n = op.count()
@@ -936,18 +950,19 @@ class sep_crypto_edn_multisink_arbitration_test(sep_base_test):
 
         async def aes_arm():
             """AES crypto-EDN pulls: each iteration re-loads the key (its key-write
-            reseed pulls a fresh crypto-EDN word) then runs an ECB block; every block's ct
-            is value-checked against the golden under contention."""
-            for i in range(cfg.aes_blocks_fork):
+            reseed pulls a fresh crypto-EDN word) then runs an ECB block on its own
+            plaintext; every block's ct is value-checked against its golden under
+            contention."""
+            for i, pt in enumerate(cfg.aes_pt_fork):
+                golden = aes256_ecb_encrypt_words(list(cfg.aes_key), pt)
                 await self.aes.load_key_iv(list(cfg.aes_key))
-                ct = await self.aes.run_ecb_block(aes_pt)
-                # Every fork block is compared bit-exact: ECB is stateless and the
-                # key/plaintext are identical per iteration, so the expected value is
-                # known for every block and each one is a contended data point.
-                assert ct == aes_golden, (
-                    f"AES contended block-{i} ct != golden:\n"
+                ct = await self.aes.run_ecb_block(pt)
+                # AES is a permutation under one key, so distinct plaintexts give
+                # distinct goldens: a block that leaves the previous DATA_OUT fails.
+                assert ct == golden, (
+                    f"CHK-BOTH-COMPLETE FAIL: AES contended block-{i} ct != golden:\n"
                     f"  ct    ={[hex(w) for w in ct]}\n"
-                    f"  golden={[hex(w) for w in aes_golden]}"
+                    f"  golden={[hex(w) for w in golden]}"
                 )
 
         async def kmac_arm():
@@ -956,7 +971,7 @@ class sep_crypto_edn_multisink_arbitration_test(sep_base_test):
             for i in range(cfg.kmac_ops_fork):
                 digest = await self.kmac.run_family(kmac_cfg, tag=f"KMAC-fork{i}")
                 assert digest == kmac_golden, (
-                    f"KMAC contended op-{i} digest != golden:\n"
+                    f"CHK-BOTH-COMPLETE FAIL: KMAC contended op-{i} digest != golden:\n"
                     f"  digest={[hex(w) for w in digest]}\n"
                     f"  golden={[hex(w) for w in kmac_golden]}"
                 )
@@ -1216,7 +1231,7 @@ class sep_crypto_edn_multisink_arbitration_test(sep_base_test):
                 f"bystander SHA-256 in group {g.name} set no hmac_done within "
                 f"{_BYSTANDER_DONE_CLK} clocks"
             )
-        digest = [await drv._rd(HMAC_DIGEST_0 + i * 4) for i in range(8)]
+        digest = [await drv._rd(HMAC_DIGEST[i]) for i in range(8)]
         raw = sha2_bytes(g.bystander_msg, 256)
         hit, _ = self._dorder.match(digest, raw)
         golden = self._dorder.expected(raw)
@@ -1289,6 +1304,25 @@ class sep_crypto_edn_multisink_arbitration_test(sep_base_test):
             " ".join(f"{e}={skew[e]}" for e in order),
             min_t,
         )
+        # No text states that the member reset clears DIGEST (hmac.hjson:472: only
+        # a sha_en 1 -> 0 transition clears it), so the group HMAC op hashes a
+        # fresh message of the clean-run length, from its own per-group stream,
+        # whose digest differs from the clean-run digest left in DIGEST.
+        if "hmac" in g.members:
+            clean_op = ops["hmac"]
+            group_tag = int.from_bytes(g.name.encode(), "little")
+            msg_rng = SepSeededRng(self.random_seed() ^ _LEG_RNG_TAG ^ _HMAC_FRESH_TAG ^ group_tag)
+            while True:
+                fresh = replace(clean_op, msg=_unique_bytes(msg_rng, len(clean_op.msg)))
+                if fresh.digest() != clean_op.digest():
+                    break
+            ops["hmac"] = fresh
+            self.logger.info(
+                "LEG group=%s hmac group message drawn fresh: %d bytes, clean-run digest "
+                "differs from the group golden",
+                g.name,
+                len(fresh.msg),
+            )
 
         by_golden = await self._bystander_job(chk, g, drivers["hmac"]) if g.has_bystander else None
 
@@ -1305,6 +1339,23 @@ class sep_crypto_edn_multisink_arbitration_test(sep_base_test):
                         engine=eng,
                         wrote=f"0x{wrote:08x}",
                         readback=f"0x{readback:08x}",
+                    )
+                elif eng == "kmac":
+                    # In the idle state STATE reads zero (vendor/lowRISC/opentitan/
+                    # upstream/hw/ip/kmac/doc/theory_of_operation.md:211), so the
+                    # clean-run digest is not left where the group run reads it.
+                    n = ops[eng].out_bytes // 4
+                    state = [await drivers[eng]._rd(KMAC_STATE_S0 + i * 4) for i in range(n)]
+                    state += [await drivers[eng]._rd(KMAC_STATE_S1 + i * 4) for i in range(n)]
+                    nonzero = sum(1 for w in state if w)
+                    chk.ctrl(
+                        "CONC-CFG",
+                        nonzero == 0,
+                        group=g.name,
+                        engine=eng,
+                        readback=f"0x{readback:08x}",
+                        state_words=len(state),
+                        state_nonzero=nonzero,
                     )
                 else:
                     chk.info("CONC-CFG", group=g.name, engine=eng, readback=f"0x{readback:08x}")
@@ -1368,7 +1419,7 @@ class sep_crypto_edn_multisink_arbitration_test(sep_base_test):
             await first.wait()
             idx = 0
             while not stop.is_set():
-                value = await by._rd(HMAC_DIGEST_0 + idx * 4)
+                value = await by._rd(HMAC_DIGEST[idx])
                 reads.append((by.last_resp_clk, idx, value, by.record[-1][2]))
                 idx = (idx + 1) % 8
                 await ClockCycles(dut.clk_i, _BYSTANDER_GAP_CLK)

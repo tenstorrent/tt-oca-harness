@@ -50,8 +50,7 @@ on:
     types: [published]
 
 permissions:
-  contents: write
-  actions: write
+  contents: read
 
 # A deploy restores the release snapshots present when it starts, so deploys
 # of one ref run in order rather than racing each other.
@@ -66,6 +65,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       SNAPSHOT_TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag || '' }}
+    outputs:
+      snapshot_tag: ${{ env.SNAPSHOT_TAG }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -142,12 +143,10 @@ jobs:
             echo "::endgroup::"
           done
 
-      # The snapshot is the staged site of the tag, served under /vX.Y/. The
-      # main deploy it dispatches is what publishes it.
-      - name: Publish the release documentation snapshot
+      # The snapshot is the staged site of the tag, served under /vX.Y/.
+      - name: Pack the release documentation snapshot
         if: env.SNAPSHOT_TAG != ''
         env:
-          GH_TOKEN: ${{ github.token }}
           OCAH_DOC_SNAPSHOT: ${{ env.SNAPSHOT_TAG }}
         run: |
           uv run python tools/doc/release_docs.py stamp "$SNAPSHOT_TAG"
@@ -155,8 +154,15 @@ jobs:
           make ocah-doc-stage-ghpages OCAH_DOC_SITE_URL="/$site_dir"
           tarball="$RUNNER_TEMP/docs-$SNAPSHOT_TAG.tar.gz"
           uv run python tools/doc/release_docs.py pack doc/_build/html_antora "$tarball"
-          gh release upload "$SNAPSHOT_TAG" "$tarball" --clobber
-          gh workflow run doc.yml --ref main
+
+      - name: Upload the release documentation snapshot
+        if: env.SNAPSHOT_TAG != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: doc-snapshot
+          path: ${{ runner.temp }}/docs-${{ env.SNAPSHOT_TAG }}.tar.gz
+          retention-days: 1
+          if-no-files-found: error
 
       - name: Stage the site
         if: env.SNAPSHOT_TAG == ''
@@ -170,6 +176,35 @@ jobs:
         with:
           path: doc/_build/html_antora
           retention-days: 1
+
+  # Repository write permissions belong only in this job, which no pull
+  # request runs.
+  publish-snapshot:
+    needs: build
+    if: >-
+      github.event_name == 'release' ||
+      (github.event_name == 'workflow_dispatch' && inputs.tag != '')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # attach the snapshot to its release
+      actions: write  # dispatch the main deploy
+    env:
+      SNAPSHOT_TAG: ${{ needs.build.outputs.snapshot_tag }}
+    steps:
+      - name: Download the release documentation snapshot
+        uses: actions/download-artifact@v4
+        with:
+          name: doc-snapshot
+          path: snapshot
+
+      # The main deploy that this step dispatches publishes the snapshot.
+      - name: Publish the release documentation snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release upload "$SNAPSHOT_TAG" "snapshot/docs-$SNAPSHOT_TAG.tar.gz" --clobber
+          gh workflow run doc.yml --ref main
 
   # A push to main, a dispatch on main, or a successful dashboard run
   # deploys.

@@ -897,7 +897,6 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
             "pool_delta": pool_delta,
             "settle_reads": settle,
             "ctrl_f_delta": ctrl_delta,
-            "source_reset": 1,
             "post_reset_f_beat": int(post_ok),
         }
         if reason:
@@ -930,10 +929,23 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
         post = post_xfers(rows, i)
         ctrl = self.xfer_seen.get(i, 0)
         self._ctrl("EXT-DROP", ctrl >= 1, stream=i, ctrl_xfers=ctrl)
-        reason = {} if settled else {"reason": "timeout:settle"}
+        post_unknown = any(r.pv[i] is None for r in rows)
+        # An X or Z post-mux tready with tvalid 1 is unknown, not a refused beat.
+        ready_unknown = any(r.pv[i] == 1 and r.pr[i] is None for r in rows)
+        reason = (
+            {"reason": "timeout:settle"}
+            if not settled
+            else {"reason": "unknown:post_mux_tvalid"}
+            if post_unknown
+            else {"reason": "unknown:post_mux_tready"}
+            if ready_unknown
+            else {}
+        )
         self._grade(
             "EXT-DROP",
             settled
+            and not post_unknown
+            and not ready_unknown
             and got == sel
             and done is not None
             and tready_low == 0
@@ -1031,7 +1043,7 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
         self.trace.begin()
         await self._clocks(DRAIN_WINDOW)
         rows = self.trace.end()
-        level1 = pool_level(await self.pool.status())
+        level1, settle_after = await self._status_settled()
         seq = await self.pool.access(POOL_POP, allow_timeout=True)
         await self._sel(old)
         want = RESP_SLVERR if level1 == 0 else RESP_OKAY
@@ -1061,13 +1073,13 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
             "level_after": level1,
             "port_xfers": xfers,
             "pool_acks": acks,
-            "settle_reads": settle_reads,
+            "settle_reads": [settle_reads, settle_after],
         }
-        if settle_reads < 0:
+        if min(settle_reads, settle_after) < 0:
             fields["reason"] = "timeout:settle"
         self.chk.ok(
             "EXT-NOSRC-LEVEL",
-            settle_reads > 0 and level1 == level0 and xfers == 0 and acks == 0,
+            min(settle_reads, settle_after) > 0 and level1 == level0 and xfers == 0 and acks == 0,
             **fields,
         )
         self.chk.info(
@@ -1169,7 +1181,7 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
                     break
                 await self._pop()
         reason = ""
-        level0 = pool_level(await self.pool.status()) if i == 2 else 0
+        level0, settle0 = await self._status_settled() if i == 2 else (0, 0)
         n = await self._until(lambda: _bit(_known(dut.drbg_int_tvalid_o), i) == 1, SETTLE_CAP)
         self._open()
         changes = 0
@@ -1197,6 +1209,7 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
         # Reselect the internal source for the stream; a consumer is active.
         resel = SEL_MASK & ~sp.bit
         self.trace.begin()
+        self.trace.gap_reset(i)
         got = await self._sel(resel)
         reseeds = await self._drain(i)
         rows = self.trace.end()
@@ -1218,7 +1231,10 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
             "sel_all": f"0x{sel_all:x}",
             "reselect": f"0x{got:x}",
             "pool_level_before_hold": level0 if i == 2 else "na",
+            "settle_reads": settle0 if i == 2 else "na",
         }
+        if not reason and settle0 < 0:
+            reason = "timeout:settle"
         if reason:
             fields["reason"] = reason
         self._grade(
@@ -1265,7 +1281,6 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
         t = self.trace
         got = await self._sel(SEL_MASK)
         pops0 = t.pops[i]
-        t.gap_reset(i)
         n = await self._until(lambda: t.quiet[i] >= ADAPTER_QUIET, SETTLE_CAP)
         await self._clocks(2)
         expect = ENDPOINT_FIFO_DEPTH

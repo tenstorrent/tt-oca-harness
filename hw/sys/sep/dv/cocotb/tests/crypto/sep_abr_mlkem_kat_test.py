@@ -28,7 +28,8 @@ issued to a busy engine is dropped silently; and the key/ciphertext read ports
 are gated on the valid register, so they read zero before a command completes.
 
 After the KAT, the leaf holds a live encaps result across a sibling HMAC SW reset
-(it must survive, CHK-ABR-NEIGHBOR-SURVIVES), then across the ABR SW_RESET_N bit:
+(it must survive, CHK-ABR-NEIGHBOR-SURVIVES; CTRL-ABR-NEIGHBOR-RESET proves the
+HMAC gated reset asserted before the release), then across the ABR SW_RESET_N bit:
 the host path answers SLVERR while the bit is held (CHK-ABR-ISOLATE), and VALID is
 clear after release (CHK-ABR-SELF-RESET). CHK-KEM-ZEROIZE checks that ZEROIZE
 clears the shared-key window.
@@ -288,15 +289,17 @@ class sep_abr_mlkem_kat_test(sep_base_test):
         # default before the domain ever enters reset -- and a surviving ABR
         # result would then prove only that nothing happened. Wait for the
         # observed assert edge before releasing.
-        for _ in range(1_000):
+        for n_clk in range(1_000):
             if int(cocotb.top.hmac_gated_rst_n_probe_o.value) == 0:
                 break
             await ClockCycles(cocotb.top.clk_i, 1)
         else:
             raise AssertionError(
-                "HMAC gated reset never asserted, so the sibling-reset leg has no "
-                "stimulus to grade the ABR result against"
+                "CTRL-MISSING CTRL-ABR-NEIGHBOR-RESET: HMAC gated reset never asserted "
+                "in 1000 clk, so the sibling-reset leg has no stimulus to grade the "
+                "ABR result against"
             )
+        self.logger.info("CTRL-ABR-NEIGHBOR-RESET SEEN: hmac_gated_rst_n=0 after %d clk", n_clk)
         await rst.release_resets()
         st_sib = await kem.rd32(MLKEM_STATUS)
         k_sib = await kem.read_words(MLKEM_SHARED_KEY, KEM_K_WORDS)

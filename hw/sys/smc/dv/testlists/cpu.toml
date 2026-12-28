@@ -172,6 +172,14 @@ tags = ["ci"]
 run_modes = ["smoke"]
 
 [[tests]]
+name = "smc_cpu_reset_vector_strap_test"
+module = "smc_cpu_reset_vector_strap_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci"]
+run_modes = ["smoke"]
+
+[[tests]]
 name = "smc_cpu_ctrl_wb_pc_test"
 module = "smc_cpu_ctrl_wb_pc_test"
 seed = 1
@@ -508,6 +516,16 @@ args = [
 ]
 
 [[tests]]
+# Bank 0 returns an uncorrectable word, the uncore resets, and the bank is then
+# written with no read since the reset: cluster_ded must stay low.
+name = "smc_ecc_scratch_write_after_reset_test"
+module = "smc_ecc_scratch_write_after_reset_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci"]
+run_modes = ["smoke"]
+
+[[tests]]
 # Every scratch bank, not bank 0 alone: one and two stored bits flipped in a
 # codeword of each bank, read over SEP_IN with the cores held.
 # VCS only, as the two cache leaves below: the every-word flip of the bound
@@ -521,10 +539,10 @@ tags = ["cpu", "mem"]
 run_modes = ["smoke"]
 
 [[tests]]
-# The four cores run ecc_load_loop: each stores to and loads a scratchpad word
-# of its own in a loop, so it keeps an I-cache and a dirty D-cache line in use,
-# and publishes its bus error unit in CPU_CTRL scratch registers. Stored cache
-# bits are then flipped.
+# The four cores run ecc_load_loop: each stores to one scratchpad word and loads
+# the next in a cache line of its own, so it keeps an I-cache and a dirty D-cache
+# line in use, and publishes its bus error unit in CPU_CTRL scratch registers.
+# Stored cache bits are then flipped.
 name = "smc_ecc_icache_parity_beu_test"
 module = "smc_ecc_icache_parity_beu_test"
 seed = 1
@@ -540,6 +558,21 @@ args = [
 [[tests]]
 name = "smc_ecc_dcache_secded_beu_test"
 module = "smc_ecc_dcache_secded_beu_test"
+seed = 1
+timeout_sec = 1800
+tools = ["vcs"]
+tags = ["cpu", "mem"]
+run_modes = ["smoke"]
+args = [
+    "+smc_hold_cpu_boot",
+    "+smc_scratch_ram_hex={repo_root}/hw/sys/smc/dv/assets/ecc_load_loop.ecc.hex",
+]
+
+[[tests]]
+# The same loop in load-only mode (CPU_CTRL SCRATCH[13] nonzero), so the core's
+# D-cache line stays clean.
+name = "smc_ecc_dcache_clean_line_sec_beu_test"
+module = "smc_ecc_dcache_clean_line_sec_beu_test"
 seed = 1
 timeout_sec = 1800
 tools = ["vcs"]

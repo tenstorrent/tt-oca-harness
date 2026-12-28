@@ -11,7 +11,10 @@ from smu_base_test import smu_base_test
 
 @pyuvm.test()
 class smu_smc_gpio_spi_pad_ownership_test(smu_base_test):
-    """Pads 0-3, 8 and 9 follow the SPI host until lsio_disable; pads 4-7, 10, 54 are not driven."""
+    """Pad 8 reads 1 once the host outputs are on.
+
+    Host pads keep their level under core2pad writes until lsio_disable.
+    """
 
     use_shared_env = True
 

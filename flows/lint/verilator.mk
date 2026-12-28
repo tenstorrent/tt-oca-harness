@@ -74,6 +74,7 @@ ocah-lint-verilator: ocah-lint-verilator-flist
 	verilator --lint-only $(OCAH_LINT_VERILATOR_FLAGS) \
 		--top-module $(OCAH_LINT_VERILATOR_TOP) \
 		-FI $(OCAH_VENDOR_DEFINES_SVH) \
+		$(ocah_flow_top_param_flags) \
 		$(OCAH_LINT_VERILATOR_EXTRA_FLAGS) \
 		$(OCAH_LINT_VERILATOR_WAIVER_FILES) \
 		$(if $(VERILATOR_LINT_PATH),$(OCAH_LINT_VERILATOR_FILTER_PATHS)) \

@@ -50,7 +50,7 @@ typedef union {
 #define ENTROPY_SOURCE__CTRL__RSVD0_bp 0
 #define ENTROPY_SOURCE__CTRL__RSVD0_bw 1
 #define ENTROPY_SOURCE__CTRL__RSVD0_reset 0x0
-// Enables startup health testing and entropy output. Clearing this field holds the main state machine idle. FIPS_LOCK.LOCK prevents software changes.
+// Enables startup health testing and entropy output. A rising edge, with or without CTRL.BYPASS_ENTROPY_COMPRESSOR set, restarts startup health testing: it clears the health-test window counter, the counts and previous samples of the per-generator and 32-bit health tests, and the latched mid-window failure. Clearing this field holds the main state machine idle. FIPS_LOCK.LOCK prevents software changes.
 #define ENTROPY_SOURCE__CTRL__MODULE_ENABLE_bm 0x2
 #define ENTROPY_SOURCE__CTRL__MODULE_ENABLE_bp 1
 #define ENTROPY_SOURCE__CTRL__MODULE_ENABLE_bw 1
@@ -79,7 +79,7 @@ typedef union {
     struct __attribute__ ((__packed__)) {
         // Reserved; reads zero and ignores writes.
         uint32_t RSVD0 :1;
-        // Enables startup health testing and entropy output. Clearing this field holds the main state machine idle. FIPS_LOCK.LOCK prevents software changes.
+        // Enables startup health testing and entropy output. A rising edge, with or without CTRL.BYPASS_ENTROPY_COMPRESSOR set, restarts startup health testing: it clears the health-test window counter, the counts and previous samples of the per-generator and 32-bit health tests, and the latched mid-window failure. Clearing this field holds the main state machine idle. FIPS_LOCK.LOCK prevents software changes.
         uint32_t MODULE_ENABLE :1;
         uint32_t :2;
         // Enables per-generator automatic detuning after a lane health-test failure. FIPS_LOCK.LOCK prevents software changes.

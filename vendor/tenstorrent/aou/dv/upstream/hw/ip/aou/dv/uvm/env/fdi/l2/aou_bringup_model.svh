@@ -3,7 +3,7 @@
 
 // Reference model of the DUT's FDI bringup controller, from the integrator
 // guide (§3.14-3.16 encodings and pins, §6.6.2 sequence, §6.6.3
-// transitions) and UCIe r1.1 §8.2-8.3 where the guide is silent (LinkError
+// transitions) and UCIe r3.0 §10.2-10.3 where the guide is silent (LinkError
 // from any state, the clk/rx_active handshakes). step() runs once per clock
 // with that clock's samples: it first checks the DUT outputs against the
 // prediction from the current state, then advances the state.
@@ -11,14 +11,15 @@
 // pl_state_sts, lp_state_req and O_FDI_FSM_STATE carry UCIe values. In
 // Retrain the protocol layer must not request Retrain, and the Adapter leaves
 // a Retrain entered from Active only after a NOP->Active transition on
-// lp_state_req (UCIe r1.1 §8.3.3.4 and rule 1). NOP may be held as long as the
+// lp_state_req (UCIe r3.0 §10.3.3.4 rule 1). NOP may be held as long as the
 // protocol layer likes, so in Retrain the model accepts NOP, and Active once
 // NOP has been seen in this Retrain.
 //
 // lp_linkerror (FDI-M07): a LinkError the protocol layer raises itself
 // (O_AOU_REQ_LINKRESET or I_SW_LINKERROR_INJECT) must reach the Adapter on
-// lp_linkerror (r1.1 Table 8-2), which moves to LinkError and stays there while
-// it is 1; it is "the quickest path for error containment", so it must rise within ref_slack of LINKERROR entry and hold
+// lp_linkerror (UCIe r3.0 Table 10-3), which moves to LinkError and stays there while
+// it is 1; it is "the quickest path for error containment", so it must be 1
+// from the first clock in LINKERROR (unless ref_slack is raised) and hold
 // until the Adapter reports LinkError (or the FSM leaves LINKERROR). After
 // that either value is accepted, and outside LINKERROR it must be low.
 //
@@ -29,27 +30,56 @@
 //  - LinkError holds the link down until software has applied
 //    AOU_CON0.AOU_SW_RESET (guide §6.6.3, MAS §7.3.6): a LinkError can
 //    interrupt a flit in either direction and only that reset clears the
-//    DUT's data-path position. So BRG_LINKERROR leaves for BRG_RESET only
+//    DUT's TX flit position and a message received in part. So BRG_LINKERROR
+//    leaves for BRG_RESET only
 //    once the Adapter reports Reset and a software reset has been seen since
 //    the LinkError began (either order), and requests nothing meanwhile (NOP;
-//    the Adapter leaves LinkError on its own, §8.3.3.7);
+//    the Adapter leaves LinkError on its own, §10.3.3.7);
 //  - LinkReset or Disabled from the Adapter (BRG_LINKDOWN)
-//    means Link Status Down (Table 8-2): O_FDI_LINK_UP=0, O_FDI_FSM_STATE
+//    means Link Status Down (Table 10-3): O_FDI_LINK_UP=0, O_FDI_FSM_STATE
 //    follows pl_state_sts, lp_state_req=NOP and lp_wake_req=0 until the
 //    Adapter reports Reset;
 //  - in BRG_RESET the request is NOP whatever the state was entered from:
-//    the training trigger after a link-down (§8.3.3.8) is software's or the
+//    the training trigger after a link-down (§10.3.3.8) is software's or the
 //    remote die's, and the FSM leaves Reset as after a cold reset, on
 //    pl_inband_pres and then an activation request or pl_clk_req.
 //
-// Any other output that differs from the prediction for more than ref_slack
-// cycles is an error (FDI-M01..M07). Where the guide is silent the interim
-// expectations are listed in BUGS/011.
+// Output timing (guide §6.6.3): the FSM moves on the first clock edge at
+// which its trigger is present and drives the new state's outputs from that
+// edge, so each output follows the input that caused it by one clock, with no
+// further delay. The prediction, made from the state the previous clock's
+// samples led to, already includes that clock. The status pins
+// O_FDI_FSM_STATE and O_FDI_LINK_UP are not named there; the guide (§3.16)
+// says they show the current FDI state and are asserted in the ACTIVE state.
+// The model reads that strictly: they follow the FSM's state with no delay of
+// their own, so they change on the same edge as the new state's other outputs
+// (the RTL decodes both from the state register).
+//
+// One transition is an exception: leaving LINKERROR for RESET needs both the
+// Adapter's Reset and AOU_SW_RESET, in either order (guide §6.6.3 transition
+// table), and the guide does not say which of the two inputs its one-clock
+// output timing counts from. Until it does, the bench's interim expectation
+// is taken from the RTL, which first records the software reset and leaves
+// LINKERROR on the next clock, from the recorded flag. So when AOU_SW_RESET
+// comes last (or in the same clock as Reset), the outputs change two clocks
+// after it; when Reset comes last, one clock after Reset, as usual.
+//
+// Apart from the exceptions above, an output that differs from the
+// prediction for more than ref_slack cycles (0 by default) is an error
+// (FDI-M01..M07).
 class aou_bringup_model extends uvm_object;
   `uvm_object_utils(aou_bringup_model)
 
-  aou_lsm_cfg     cfg;
+  ucie_lsm_cfg     cfg;
   aou_lsm_cov     cov;
+  // Cycles a DUT output may lag the prediction before it is a mismatch: none,
+  // since the guide allows no delay beyond the clock the prediction already
+  // includes (§6.6.3 for the FDI outputs, §3.16 read strictly for the status
+  // pins). The one longer delay, leaving LINKERROR two clocks after an
+  // AOU_SW_RESET that arrives last, is in the prediction itself (the interim
+  // expectation described in the header), not in this slack. This is the DUT's output
+  // timing only; the UCIe model's liveness bounds are separate (ucie_lsm_cfg).
+  int unsigned    ref_slack = 0;
   aou_brg_state_e st = BRG_RESET;
   int unsigned    n_mismatch;
 
@@ -69,7 +99,7 @@ class aou_bringup_model extends uvm_object;
     super.new(name);
   endfunction
 
-  function aou_lsm_req_e pred_req();
+  function ucie_lsm_req_e pred_req();
     case (st)
       BRG_REQ_ACTIVE, BRG_ACTIVE: return LSM_REQ_ACTIVE;
       BRG_L1, BRG_L1_CLK_WAKE:    return LSM_REQ_L1;
@@ -81,7 +111,7 @@ class aou_bringup_model extends uvm_object;
     return st inside {BRG_WAKE_ASSERT, BRG_WAKE_WAIT_ACK, BRG_REQ_ACTIVE, BRG_ACTIVE, BRG_RETRAIN};
   endfunction
 
-  function aou_lsm_state_e pred_fsm();
+  function ucie_lsm_state_e pred_fsm();
     case (st)
       BRG_ACTIVE:              return LSM_ACTIVE;
       BRG_LINKERROR:           return LSM_LINKERROR;
@@ -98,49 +128,53 @@ class aou_bringup_model extends uvm_object;
       BRG_LINKERROR: return {" (held down after a LinkError until AOU_SW_RESET, requesting ",
                              "nothing: the restart is software's; guide 6.6.2-6.6.3, MAS 7.3.6)"};
       BRG_LINKDOWN:  return {" (Adapter in LinkReset/Disabled: Link Status is Down and the IP ",
-                             "requests nothing; UCIe r1.1 Table 8-2, guide 6.6.2)"};
+                             "requests nothing; UCIe r3.0 Table 10-3, guide 6.6.2)"};
       default:       return "";
     endcase
   endfunction
 
-  // Comparisons and mismatches per FDI-M rule, for the ledger (the L2 monitor
-  // flushes them).
-  int unsigned    n_cmp[string];
-  int unsigned    n_bad[string];
+  // The FDI-M rules, by the index of the output they compare, and their
+  // comparisons and mismatches for the ledger (aou_fdi_layer flushes them).
+  static const string RULE[7] = '{"FDI-M01", "FDI-M02", "FDI-M03", "FDI-M04", "FDI-M05",
+                                   "FDI-M06", "FDI-M07"};
+  int unsigned    n_cmp[7];
+  int unsigned    n_bad[7];
 
-  local function void cmp(int unsigned idx, string rule, string what, bit ok, string detail);
-    if (cfg.checks_en) n_cmp[rule] = n_cmp.exists(rule) ? n_cmp[rule] + 1 : 1;
+  // One comparison of output idx: 1 when it has differed from the prediction
+  // for ref_slack + 1 cycles, the cycle to report it. The caller formats the
+  // report only then, so a matching clock builds no strings.
+  local function bit cmp(int unsigned idx, bit ok);
+    if (cfg.checks_en) n_cmp[idx]++;
     if (ok) begin
       miss[idx] = 0;
-      return;
+      return 1'b0;
     end
     miss[idx]++;
-    if (miss[idx] == cfg.ref_slack + 1) mismatch(rule, what, detail);
+    return miss[idx] == ref_slack + 1;
   endfunction
 
-  local function void mismatch(string rule, string what, string detail);
+  local function void mismatch(int unsigned idx, string what, string detail);
     n_mismatch++;
-    if (cfg.checks_en) n_bad[rule] = n_bad.exists(rule) ? n_bad[rule] + 1 : 1;
-    if (cfg.checks_en)
-      `uvm_error(get_type_name(), $sformatf("%s: %s mismatch in %s: %s", rule, what, st.name(),
-                                            detail))
+    if (!cfg.checks_en) return;
+    n_bad[idx]++;
+    `uvm_error(get_type_name(), $sformatf("%s: %s mismatch in %s: %s", RULE[idx], what,
+                                          st.name(), detail))
   endfunction
 
   // A protocol-layer LinkError that ends (the Adapter reports LinkError, the
   // FSM leaves LINKERROR, or the test ends) without lp_linkerror ever high.
   local function void check_linkerror_raised();
     if (st != BRG_LINKERROR || !le_by_req || le_seen) return;
-    if (cfg.checks_en) n_cmp["FDI-M07"] = n_cmp.exists("FDI-M07") ? n_cmp["FDI-M07"] + 1 : 1;
+    if (cfg.checks_en) n_cmp[6]++;
     if (!le_raised)
-      mismatch("FDI-M07", "lp_linkerror",
-               "DUT 0, never raised in this protocol-layer LinkError");
+      mismatch(6, "lp_linkerror", "DUT 0, never raised in this protocol-layer LinkError");
   endfunction
 
   function void final_check();
     check_linkerror_raised();
   endfunction
 
-  function void step(aou_lsm_obs o);
+  function void step(ucie_lsm_obs_t o, aou_brg_obs_t b);
     bit ok;
     bit rx_sts_exp;
     logic [3:0] fsm_code;
@@ -164,48 +198,54 @@ class aou_bringup_model extends uvm_object;
     fsm_code = sts_code(pred_fsm(), ok);
     if (st == BRG_RETRAIN) begin
       if (o.lp_state_req == req_code(LSM_REQ_NOP)) rt_nop_seen = 1'b1;
-      cmp(0, "FDI-M01", "lp_state_req", o.lp_state_req == req_code(LSM_REQ_NOP) ||
-          (rt_nop_seen && o.lp_state_req == req_code(LSM_REQ_ACTIVE)),
-          $sformatf("DUT 0x%0h, expected LSM_REQ_NOP, or LSM_REQ_ACTIVE after NOP",
-                    o.lp_state_req));
+      if (cmp(0, o.lp_state_req == req_code(LSM_REQ_NOP) ||
+              (rt_nop_seen && o.lp_state_req == req_code(LSM_REQ_ACTIVE))))
+        mismatch(0, "lp_state_req", $sformatf(
+                 "DUT 0x%0h, expected LSM_REQ_NOP, or LSM_REQ_ACTIVE after NOP", o.lp_state_req));
     end else begin
-      cmp(0, "FDI-M01", "lp_state_req", o.lp_state_req == req_code(pred_req()),
-          $sformatf("DUT 0x%0h, expected %s%s", o.lp_state_req, pred_req().name(), why()));
+      if (cmp(0, o.lp_state_req == req_code(pred_req())))
+        mismatch(0, "lp_state_req", $sformatf("DUT 0x%0h, expected %s%s", o.lp_state_req,
+                                              pred_req().name(), why()));
     end
-    cmp(1, "FDI-M02", "lp_wake_req", o.wake_req == pred_wake_req(),
-        $sformatf("DUT %0b%s", o.wake_req, why()));
-    cmp(2, "FDI-M03", "lp_clk_ack", o.clk_ack == prev_clk_req, $sformatf("DUT %0b", o.clk_ack));
+    if (cmp(1, o.wake_req == pred_wake_req()))
+      mismatch(1, "lp_wake_req", $sformatf("DUT %0b%s", o.wake_req, why()));
+    if (cmp(2, o.clk_ack == prev_clk_req))
+      mismatch(2, "lp_clk_ack", $sformatf("DUT %0b", o.clk_ack));
     // lp_rx_active_sts rises on pl_rx_active_req outside Reset/LinkError and,
-    // once high, falls only after the request has (UCIe r1.1 8.2.7), whatever
+    // once high, falls only after the request has (UCIe r3.0 10.2.7), whatever
     // the state. A drop while the request is still high is wrong in the cycle
-    // it happens: no ref_slack allowance, since a one-cycle glitch would hide
-    // under it, and FDI-R28 in the monitor only catches late drops.
+    // it happens, even if ref_slack is raised, since a one-cycle glitch would
+    // hide under any allowance; it gets its own message, and FDI-R28 in the
+    // monitor only catches late drops.
     rx_sts_exp = prev_rx_req && (prev_rx_sts || !(st inside {BRG_RESET, BRG_LINKERROR}));
     if (prev_rx_sts && prev_rx_req && !o.rx_active_sts) begin
-      if (cfg.checks_en) n_cmp["FDI-M04"] = n_cmp.exists("FDI-M04") ? n_cmp["FDI-M04"] + 1 : 1;
-      mismatch("FDI-M04", "lp_rx_active_sts",
-               "DUT 0, fell while pl_rx_active_req is still high (UCIe r1.1 8.2.7)");
+      if (cfg.checks_en) n_cmp[3]++;
+      mismatch(3, "lp_rx_active_sts",
+               "DUT 0, fell while pl_rx_active_req is still high (UCIe r3.0 10.2.7)");
     end else begin
-      cmp(3, "FDI-M04", "lp_rx_active_sts", o.rx_active_sts == rx_sts_exp,
-          $sformatf("DUT %0b, expected %0b", o.rx_active_sts, rx_sts_exp));
+      if (cmp(3, o.rx_active_sts == rx_sts_exp))
+        mismatch(3, "lp_rx_active_sts", $sformatf("DUT %0b, expected %0b", o.rx_active_sts,
+                                                  rx_sts_exp));
     end
-    cmp(4, "FDI-M05", "O_FDI_FSM_STATE", o.fsm_state == fsm_code,
-        $sformatf("DUT 0x%0h, expected 0x%0h (%s)", o.fsm_state, fsm_code, pred_fsm().name()));
-    cmp(5, "FDI-M06", "O_FDI_LINK_UP", o.link_up == (st == BRG_ACTIVE),
-        $sformatf("DUT %0b%s", o.link_up, why()));
+    if (cmp(4, b.fsm_state == fsm_code))
+      mismatch(4, "O_FDI_FSM_STATE", $sformatf("DUT 0x%0h, expected 0x%0h (%s)", b.fsm_state,
+                                               fsm_code, pred_fsm().name()));
+    if (cmp(5, b.link_up == (st == BRG_ACTIVE)))
+      mismatch(5, "O_FDI_LINK_UP", $sformatf("DUT %0b%s", b.link_up, why()));
     if (st != BRG_LINKERROR) begin
-      cmp(6, "FDI-M07", "lp_linkerror", !o.linkerror, $sformatf("DUT %0b", o.linkerror));
+      if (cmp(6, !o.linkerror)) mismatch(6, "lp_linkerror", $sformatf("DUT %0b", o.linkerror));
     end else if (le_by_req && !le_seen) begin
-      // Rises within ref_slack of LINKERROR entry; once high it holds until
-      // the Adapter reports LinkError (the Adapter LSM follows RDI there).
+      // High from the first clock in LINKERROR (unless ref_slack is raised);
+      // once high it holds until the Adapter reports LinkError (the Adapter
+      // LSM follows RDI there).
       if (!le_raised) begin
-        cmp(6, "FDI-M07", "lp_linkerror", o.linkerror,
-            {"DUT 0, not raised within ref_slack of this protocol-layer LinkError ",
-             "(UCIe r1.1 Table 8-2)"});
+        if (cmp(6, o.linkerror))
+          mismatch(6, "lp_linkerror", {"DUT 0, not raised on entry to LINKERROR for ",
+                                       "this protocol-layer LinkError (UCIe r3.0 Table 10-3)"});
       end else if (!o.linkerror && !le_fell) begin
-        if (cfg.checks_en) n_cmp["FDI-M07"] = n_cmp.exists("FDI-M07") ? n_cmp["FDI-M07"] + 1 : 1;
-        mismatch("FDI-M07", "lp_linkerror",
-                 "DUT 0, fell before the Adapter reported LinkError (UCIe r1.1 Table 8-2)");
+        if (cfg.checks_en) n_cmp[6]++;
+        mismatch(6, "lp_linkerror",
+                 "DUT 0, fell before the Adapter reported LinkError (UCIe r3.0 Table 10-3)");
         le_fell = 1'b1;
       end
     end else begin
@@ -213,11 +253,14 @@ class aou_bringup_model extends uvm_object;
     end
     if (st == BRG_LINKERROR && o.linkerror) le_raised = 1'b1;
 
-    nxt = next_state(o);
+    nxt = next_state(o, b);
     if (nxt != BRG_LINKERROR || o.sts == LSM_LINKERROR) check_linkerror_raised();
-    // The DUT registers the software reset it sees in LINKERROR and leaves on
-    // the registered flag, so the reset counts from the next clock.
-    if (st == BRG_LINKERROR && o.sw_reset) le_sw_reset = 1'b1;
+    // Interim expectation, taken from the RTL until the guide says which input
+    // the LINKERROR exit timing counts from (see the header): the software
+    // reset seen in LINKERROR is recorded and the exit follows from the
+    // recorded flag, so the reset counts from the next clock and, when it
+    // comes last, the outputs change two clocks after it.
+    if (st == BRG_LINKERROR && b.sw_reset) le_sw_reset = 1'b1;
     if (nxt == BRG_LINKERROR && st != BRG_LINKERROR) begin
       le_by_req = o.sts != LSM_LINKERROR;
       le_seen = 1'b0;
@@ -238,12 +281,12 @@ class aou_bringup_model extends uvm_object;
     prev_rx_sts = o.rx_active_sts;
   endfunction
 
-  local function aou_brg_state_e next_state(aou_lsm_obs o);
+  local function aou_brg_state_e next_state(ucie_lsm_obs_t o, aou_brg_obs_t b);
     bit pl_reset = o.sts == LSM_RESET;
     bit pl_active = o.sts == LSM_ACTIVE;
     bit pl_linkerror = o.sts == LSM_LINKERROR;
-    bit activate = o.sw_activate || o.int_activate;
-    bit linkerror_req = o.req_linkreset || o.sw_linkerror;
+    bit activate = b.sw_activate || b.int_activate;
+    bit linkerror_req = b.req_linkreset || b.sw_linkerror;
     bit pl_linkdown = o.sts inside {LSM_LINKRESET, LSM_DISABLED};
     if (pl_linkerror && st != BRG_LINKERROR) return BRG_LINKERROR;
     if (pl_linkdown && !(st inside {BRG_LINKERROR, BRG_LINKDOWN}) &&

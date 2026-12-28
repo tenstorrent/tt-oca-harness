@@ -172,11 +172,20 @@ class SepHtWatermark(SepAxiRegDriver):
             ENTROPY_SOURCE.value("HEALTH_TEST_CTRL"),
         )
 
-    async def pulse_module_enable(self) -> None:
+    async def read_health_test_ctrl(self) -> int:
+        return await self._rd(ESRC_HEALTH_TEST_CTRL)
+
+    async def module_enable_fall(self) -> None:
         await self._wr(ESRC_CTRL, ENTROPY_SOURCE.value("CTRL", MODULE_ENABLE=0))
         await self._settle(2)
+
+    async def module_enable_rise(self) -> None:
         await self._wr(ESRC_CTRL, ENTROPY_SOURCE.value("CTRL", MODULE_ENABLE=1))
         await self._settle(2)
+
+    async def pulse_module_enable(self) -> None:
+        await self.module_enable_fall()
+        await self.module_enable_rise()
 
     async def enable_sample_path(self) -> None:
         await self._wr(ESRC_DECORRELATOR_CTRL, DECOR_CTRL_DIV8)

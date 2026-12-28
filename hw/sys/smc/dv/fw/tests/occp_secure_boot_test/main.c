@@ -104,7 +104,7 @@ int main(void) {
     }
 
     test_ctx.test_base_addr = OCCP_TEST_BASE_ADDR;
-    test_ctx.test_upper_addr_bound = OCCP_TEST_UPPER_ADDR;
+    test_ctx.test_upper_addr_bound = OCCP_SEP_SAFE_END_ADDR;
     test_ctx.overall_result = true;
     test_ctx.sram_scoreboard_idx = 0;
     test_ctx.cmd_count = 0;

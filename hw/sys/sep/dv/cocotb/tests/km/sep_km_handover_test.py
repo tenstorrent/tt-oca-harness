@@ -33,8 +33,9 @@ Checkers:
                   observed.
 
 FCOV owner window (``env/sep_fcov_gate.py``): open from the first CMD_EXEC_ROM
-of CHK-INHIBIT to CHK-INHIBIT-RST, so ``cp_ho_inhibit`` samples only the
-responses those two checks grade. A FAIL closes it.
+of CHK-INHIBIT to CHK-INHIBIT-RST, so ``cp_ho_inhibit`` and the CMD_EXEC_ROM
+refusal of ``cp_cmd_x_outcome`` sample only the responses those two checks
+grade. A FAIL closes it.
 """
 
 from __future__ import annotations
@@ -149,9 +150,13 @@ class sep_km_handover_test(sep_base_test):
         # flush can set it again.
         await self.km.write_irq_status(1 << KM_IRQ_FLUSHED_BY_KM)
         irq = await self.km.read_irq_status()
-        assert not irq & (1 << KM_IRQ_FLUSHED_BY_KM), (
-            f"CHK-COMMIT FAIL: FLUSHED_BY_KM still set after W1C before the stream "
-            f"(SEP_IRQ_STATUS=0x{irq:08x})"
+        if irq & (1 << KM_IRQ_FLUSHED_BY_KM):
+            raise AssertionError(
+                "CTRL-MISSING COMMIT-CLR: FLUSHED_BY_KM=1 after W1C before the stream "
+                f"(SEP_IRQ_STATUS=0x{irq:08x})"
+            )
+        self.logger.info(
+            "CTRL-COMMIT-CLR PASS: FLUSHED_BY_KM=0 after W1C (SEP_IRQ_STATUS=0x%08x)", irq
         )
         await self.km.post_raw_words(list(_MUTABLE_FW_BLOB_SMALL) + [_blob_crc()])
         for _ in range(20_000):
@@ -197,6 +202,7 @@ class sep_km_handover_test(sep_base_test):
         # --- CHK-INHIBIT: first EXEC_ROM commits this warm-reset epoch -------
         rc, _ = await self.km.send_raw_expect_rc(KM_CMD_EXEC_ROM, [])
         assert rc == KM_RC_SUCCESS, f"CHK-INHIBIT FAIL: first CMD_EXEC_ROM rc={rc}"
+        rc_words = []
         for cmd, payload, name in (
             (KM_CMD_SRAM_LOAD_EXEC, [_FW_WORDS], "CMD_SRAM_LOAD_EXEC"),
             (KM_CMD_SRAM_EXEC, [], "CMD_SRAM_EXEC"),
@@ -206,8 +212,11 @@ class sep_km_handover_test(sep_base_test):
             assert rc == KM_RC_FAILURE, (
                 f"CHK-INHIBIT FAIL: {name} after EXEC_ROM rc={rc}, expected {KM_RC_FAILURE}"
             )
+            rc_words.append(f"0x{self.km.last_rc_word:08x}")
         self.logger.info(
-            "CHK-INHIBIT PASS: first CMD_EXEC_ROM rc=0; later 0x11/0x12/0x10 returned RC_FAILURE"
+            "CHK-INHIBIT PASS: first CMD_EXEC_ROM rc=0; later 0x11/0x12/0x10 returned RC_FAILURE, "
+            "return-code words %s",
+            ",".join(rc_words),
         )
 
         await self._warm_reset_km()

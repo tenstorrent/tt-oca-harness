@@ -42,6 +42,12 @@
 #define PARAM_STRIDE (3 + MAX_WORDS)
 #define TX_WATERMARK 4 // words; the watermark fires while the TX FIFO holds fewer
 #define DMA_CHUNK 16   // bytes (= TX_WATERMARK words) per refill
+// Bound, in mcycle, on the drain after DMA DONE. DONE means every word is in
+// the TX FIFO, so at most one case segment (the header word and MAX_WORDS data
+// words) is left to shift. At one lane and CLKDIV 9 an sck period is 20 core
+// clocks (spi.adoc, f_SCK = f_clk_i / (2 * (CLKDIV + 1))); the bound is four
+// times that segment, for the CSN timing and the STATUS reads.
+#define SPI_IDLE_CYCLES (4u * (1u + MAX_WORDS) * 32u * 20u)
 
 // SRAM staging for the DMA source: the page program header, then the data words.
 #define SRC_STAGING_OFF 0x5000u
@@ -228,6 +234,28 @@ static void dma_arm_tx(uint32_t src, uint32_t total_bytes) {
                    SECURE_DMA__CONTROL__HARDWARE_HANDSHAKE_ENABLE_bm | SEP_DMA_OPCODE_COPY);
 }
 
+// Set when a case leaves the host active; the later cases and the overflow
+// check need an idle host, so the sweep stops there.
+static int g_spi_stuck;
+
+static inline uint32_t read_mcycle(void) {
+    uint32_t c;
+    __asm__ volatile("csrr %0, mcycle" : "=r"(c));
+    return c;
+}
+
+// Waits until STATUS.ACTIVE reads 0, for at most `budget` mcycle.
+static int spi_wait_idle_cycles(uint32_t budget) {
+    uint32_t t0 = read_mcycle();
+    do {
+        if (!(spi_rd(SEP_TOP_SPI_CONTROLLER_STATUS_BASE_ADDR) &
+              SPI_CONTROLLER__STATUS__ACTIVE_bm)) {
+            return 0;
+        }
+    } while (read_mcycle() - t0 < budget);
+    return -1;
+}
+
 static int run_case(uint32_t case_idx, uint32_t addr, uint32_t opcode, volatile uint32_t *data,
                     uint32_t nwords) {
     int errors = 0;
@@ -343,9 +371,11 @@ static int run_case(uint32_t case_idx, uint32_t addr, uint32_t opcode, volatile 
     }
 
     // --- CHK-SPI-IDLE: SPI drains and reports no error ---
-    if (spi_wait_idle(TIMEOUT)) {
-        sep_mbx_puts("FAIL: SPI not idle\n");
-        errors++;
+    int idle_ok = spi_wait_idle_cycles(SPI_IDLE_CYCLES) == 0;
+    if (!idle_ok) {
+        sep_mbx_puts("FAIL: CHK-SPI-IDLE STATUS.ACTIVE still 1 after SPI_IDLE_CYCLES\n");
+        g_spi_stuck = 1;
+        return errors + 1;
     }
     uint32_t serr = spi_rd(SEP_TOP_SPI_CONTROLLER_ERROR_STATUS_BASE_ADDR);
     if (serr != 0) {
@@ -353,7 +383,7 @@ static int run_case(uint32_t case_idx, uint32_t addr, uint32_t opcode, volatile 
         sep_mbx_puthex(serr);
         sep_mbx_putc('\n');
         errors++;
-    } else {
+    } else if (idle_ok) {
         sep_mbx_puts("CHK-SPI-IDLE PASS: OT SPI idle + ERROR_STATUS==0\n");
     }
 
@@ -540,13 +570,15 @@ int main(void) {
         uint32_t opcode = g_spi3_params[base + 2u];
         volatile uint32_t *data = &g_spi3_params[base + 3u];
         errors += run_case(c, addr, opcode, data, nwords);
+        if (g_spi_stuck) {
+            return errors;
+        }
     }
 
     // Last: the TX-FIFO flow-control error edge the paced DMA never reaches.
     errors += chk_err_overflow();
 
     if (errors == 0) {
-        sep_mbx_puts("CHK-RAND-REP PASS: walked deterministic DMA length/trigger cells\n");
         sep_mbx_puts("PASS: OT SPI DMA-TX program/readback all OK\n");
     }
     return errors;

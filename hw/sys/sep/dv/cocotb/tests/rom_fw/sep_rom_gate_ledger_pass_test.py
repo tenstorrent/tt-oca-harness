@@ -11,9 +11,9 @@ rom.adoc, Pre-Hand-off Self-Check (Gate Ledger) and Release and Jump ([S29]):
   `STARTING_BL1` reports and the PMP release, the ROM shall require
   `gate_ok == BOOT_GATE_EXPECT` *and* `gate_inv == ~BOOT_GATE_EXPECT` (`0xFFFF_FFF0`)."
 * SEP-ROM-HOFF-050: "The checks run in this order: the ledger pair of SEP-ROM-HOFF-040 twice,
-  the manifest locus twice, the lock state twice — six checks." "A final tally re-confirms
-  that the loop index and the counter both equal the number of checks and that the
-  accumulator equals the sum, modulo 2^32^, of the six pass constants."
+  the manifest locus twice, the lock state twice, the entry record twice — eight checks." "A
+  final tally re-confirms that the loop index and the counter both equal the number of checks
+  and that the accumulator equals the sum, modulo 2^32^, of the eight pass constants."
 * "The self-check returns the accumulator as a token, and only from its completed pass exit
   after the tally." "The caller compares the token with that value".
 * Item 2 of Release and Jump: "Only when the self-check and the token compare pass does the
@@ -29,7 +29,7 @@ rom_handoff_bl1 of the loaded image) and the first PMP CSR write after the cold 
 Checks: CHK-STAMP-<GATE> (both stores of each gate retired after the attempt's reset),
 CHK-LEDGER-READBACK (gate_ok and gate_inv hold 0xF and 0xFFFF_FFF0 in DCCM when the
 self-check starts; BL1 reuses that memory later),
-CHK-SELFCHECK-RAN (each of the six checks in the order SEP-ROM-HOFF-050 gives, the loop-index
+CHK-SELFCHECK-RAN (each of the eight checks in the order SEP-ROM-HOFF-050 gives, the loop-index
 and counter arms and the accumulator arm of the tally, and the return retired),
 CHK-SELFCHECK-ORDER (copy return < self-check < its return < caller's token compare <
 EXEC_IMAGE < STARTING_BL1 < release),
@@ -55,7 +55,8 @@ from rom_fw.sep_rom_gate_ledger_base import (
 )
 from rom_fw.sep_rom_observe_base import ROM_BASE
 
-# SEP-ROM-HOFF-050: the ledger pair twice, the manifest locus twice, the lock state twice.
+# SEP-ROM-HOFF-050: the ledger pair, the manifest locus, the lock state and the entry record,
+# each twice.
 SPEC_ORDER = (
     "check_ledger_first",
     "check_ledger_second",
@@ -63,6 +64,8 @@ SPEC_ORDER = (
     "check_locus_second",
     "check_locks_first",
     "check_locks_second",
+    "check_entry_first",
+    "check_entry_second",
 )
 
 

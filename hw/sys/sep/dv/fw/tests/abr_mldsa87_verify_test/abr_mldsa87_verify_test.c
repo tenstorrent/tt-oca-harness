@@ -67,11 +67,15 @@ static int report(unsigned id, const char *name, const outcome_t *o, const expec
     ok &= e->inv < 0 || o->diag.res_inverse == (uint32_t)e->inv;
     ok &= e->nz < 0 || o->diag.res_nonzero == (uint32_t)e->nz;
     ok &= o->diag.done_count == e->done;
-    printf("case %u %s: %s status=%d stage=%lu written=%lu early=%lu inv=%lu nz=%lu done=%lu\n", id,
-           name, ok ? "PASS" : "FAIL", o->status, (unsigned long)o->diag.stage,
+    const char *verdict = "other";
+    if (o->verdict == PASS_TOKEN) verdict = "pass";
+    if (o->verdict == ~PASS_TOKEN) verdict = "inv";
+    printf("case %u %s: %s status=%d stage=%lu written=%lu early=%lu inv=%lu nz=%lu done=%lu "
+           "verdict=%s\n",
+           id, name, ok ? "PASS" : "FAIL", o->status, (unsigned long)o->diag.stage,
            (unsigned long)o->diag.bytes_written, (unsigned long)o->diag.early_valid,
            (unsigned long)o->diag.res_inverse, (unsigned long)o->diag.res_nonzero,
-           (unsigned long)o->diag.done_count);
+           (unsigned long)o->diag.done_count, verdict);
     return ok;
 }
 

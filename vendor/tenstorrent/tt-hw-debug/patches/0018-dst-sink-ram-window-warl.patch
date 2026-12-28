@@ -1,0 +1,136 @@
+mmrs, dst_sink_mmrs, trace_sink: bound the DST sink trace RAM window to the RAM in RAM mode
+
+The trace RAM start and limit WARL check matched only the NTR sink
+registers and the NTR sink RAM mode, so a write to trDstRamStartLow or
+trDstRamLimitLow stored any value, and the DST sink pointers, which wrap
+from the limit to the start, could walk past the trace RAM and alias onto
+its low addresses. The spec marks all four DST sink window registers WARL.
+Apply the check to the DST sink registers as well, qualified by the DST
+sink's own trDstRamMode and gated by DST_SINK_EN, since with the DST sink
+absent its block index aliases another block. While trDstRamMode is 0, a
+start or limit above the RAM size stores the RAM size and a write to
+either high half is ignored, as for the NTR sink.
+
+The check applies to the mode at the time of the write. Memory mode
+stores any address, and the register keeps it when trDstRamMode returns
+to 0, so trace_sink also bounds the start and limit where it uses them:
+in RAM mode it takes the RAM size in place of a greater value, whatever
+the order of the writes. Describe both in the register descriptions.
+
+Recorded as a patch so the hand-mirrored upstream/ tree stays
+reproducible from the vendored spec plus patches/ applied in order.
+diff -u --new-file -r a/rtl/mmr/spec/dst_sink_mmrs.yml b/rtl/mmr/spec/dst_sink_mmrs.yml
+--- a/rtl/mmr/spec/dst_sink_mmrs.yml
++++ b/rtl/mmr/spec/dst_sink_mmrs.yml
+@@ -133,7 +133,10 @@
+     FIELDS_RANGE: '31:2'
+     RESET_VALUE: PARAM
+     LEGAL_VALUE: ''
+-    DESCRIPTION: ''
++    DESCRIPTION: Bits [31:2] of the window start address. While trDstRamMode is
++      0 (RAM mode), a write of a value greater than the trace RAM size in bytes stores
++      the RAM size, and the sink uses the RAM size in place of a greater value stored
++      in memory mode.
+     HW_WRITE: DST_SINK
+     SW_WRITE: W
+     SW_READ: R
+@@ -163,7 +166,8 @@
+     FIELDS_RANGE: '31:0'
+     RESET_VALUE: '0'
+     LEGAL_VALUE: ''
+-    DESCRIPTION: ''
++    DESCRIPTION: Bits [63:32] of the window start address, which memory mode
++      uses. While trDstRamMode is 0 (RAM mode), a write is ignored.
+     SW_WRITE: W
+     SW_READ: R
+     SW_TYPE: ''
+@@ -183,7 +187,10 @@
+     FIELDS_RANGE: '31:2'
+     RESET_VALUE: '0'
+     LEGAL_VALUE: ''
+-    DESCRIPTION: ''
++    DESCRIPTION: Bits [31:2] of the window limit address. While trDstRamMode is
++      0 (RAM mode), a write of a value greater than the trace RAM size in bytes stores
++      the RAM size, and the sink uses the RAM size in place of a greater value stored
++      in memory mode.
+     HW_WRITE: DST_SINK
+     SW_WRITE: W
+     SW_READ: R
+@@ -213,7 +220,8 @@
+     FIELDS_RANGE: '31:0'
+     RESET_VALUE: '0'
+     LEGAL_VALUE: ''
+-    DESCRIPTION: ''
++    DESCRIPTION: Bits [63:32] of the window limit address, which memory mode
++      uses. While trDstRamMode is 0 (RAM mode), a write is ignored.
+     SW_WRITE: W
+     SW_READ: R
+     SW_TYPE: ''
+diff -u --new-file -r a/rtl/mmrs.sv b/rtl/mmrs.sv
+--- a/rtl/mmrs.sv
++++ b/rtl/mmrs.sv
+@@ -676,7 +676,7 @@
+     );
+ 
+     // --------------------------------------------------------------------------
+-    // WARL Checks for Trace RAM Start and Limit (NTR sink trace RAM).
++    // WARL Checks for Trace RAM Start and Limit (NTR and DST sink trace RAMs).
+     // Hoisted to module scope so the WARL-muxed write enable/data can drive the
+     // sink MMR instances in their respective generate blocks.
+     // --------------------------------------------------------------------------
+@@ -684,26 +684,32 @@
+     localparam MIN_RAM_SIZE = 32'h0;
+     localparam MAX_RAM_STARTLOW = MAX_RAM_SIZE - MIN_RAM_SIZE;
+ 
+-    logic         Trntrissrammode;
++    logic         Trntrissrammode, Trdstissrammode;
++    logic         Trntrsramsel, Trdstsramsel;
+     logic         Trramstartlow_Warl_Check_ANY, Trramlimitlow_Warl_Check_ANY;
+     logic         Trramstarthigh_Warl_Check_ANY, Trramlimithigh_Warl_Check_ANY;
+     logic         Warl_Updated_WrEn_ANY;
+     logic [31:0]  Trramstartlow_Warl_Data_ANY, Trramlimitlow_Warl_Data_ANY, Warl_Updated_Data_ANY, Warl_Muxed_MmrWrData;
+ 
+     assign Trntrissrammode = ~NtrSinkMmrs.Trramcontrol.Trrammode; // Check if the mode config is SRAM mode
+-    assign Trramstartlow_Warl_Check_ANY = (MmrAddr == NTR_SINK_TRRAMSTARTLOW_REG_ADDR) & MmrCs[NTR_SINK_BLK_IDX];
+-    assign Trramlimitlow_Warl_Check_ANY = (MmrAddr == NTR_SINK_TRRAMLIMITLOW_REG_ADDR) & MmrCs[NTR_SINK_BLK_IDX];
++    assign Trdstissrammode = ~DstSinkMmrs.Trdstramcontrol.Trdstrammode;
++    // Without a DST sink, DST_SINK_BLK_IDX is the NTR sink block, whose registers sit at the same offsets.
++    assign Trntrsramsel = MmrCs[NTR_SINK_BLK_IDX] & Trntrissrammode;
++    assign Trdstsramsel = DST_SINK_EN & MmrCs[DST_SINK_BLK_IDX] & Trdstissrammode;
+ 
+-    assign Trramstarthigh_Warl_Check_ANY = (MmrAddr == NTR_SINK_TRRAMSTARTHIGH_REG_ADDR) & MmrCs[NTR_SINK_BLK_IDX];
+-    assign Trramlimithigh_Warl_Check_ANY = (MmrAddr == NTR_SINK_TRRAMLIMITHIGH_REG_ADDR) & MmrCs[NTR_SINK_BLK_IDX];
++    assign Trramstartlow_Warl_Check_ANY = ((MmrAddr == NTR_SINK_TRRAMSTARTLOW_REG_ADDR) & Trntrsramsel) | ((MmrAddr == DST_SINK_TRDSTRAMSTARTLOW_REG_ADDR) & Trdstsramsel);
++    assign Trramlimitlow_Warl_Check_ANY = ((MmrAddr == NTR_SINK_TRRAMLIMITLOW_REG_ADDR) & Trntrsramsel) | ((MmrAddr == DST_SINK_TRDSTRAMLIMITLOW_REG_ADDR) & Trdstsramsel);
++
++    assign Trramstarthigh_Warl_Check_ANY = ((MmrAddr == NTR_SINK_TRRAMSTARTHIGH_REG_ADDR) & Trntrsramsel) | ((MmrAddr == DST_SINK_TRDSTRAMSTARTHIGH_REG_ADDR) & Trdstsramsel);
++    assign Trramlimithigh_Warl_Check_ANY = ((MmrAddr == NTR_SINK_TRRAMLIMITHIGH_REG_ADDR) & Trntrsramsel) | ((MmrAddr == DST_SINK_TRDSTRAMLIMITHIGH_REG_ADDR) & Trdstsramsel);
+ 
+     assign Trramstartlow_Warl_Data_ANY = (MmrWrData > MAX_RAM_STARTLOW)?MAX_RAM_STARTLOW:MmrWrData;
+     assign Trramlimitlow_Warl_Data_ANY = (MmrWrData > MAX_RAM_SIZE)?MAX_RAM_SIZE:MmrWrData;
+ 
+-    assign Warl_Updated_WrEn_ANY = ((Trramstarthigh_Warl_Check_ANY | Trramlimithigh_Warl_Check_ANY) & MmrWrEn & Trntrissrammode)?1'b0:MmrWrEn;
++    assign Warl_Updated_WrEn_ANY = ((Trramstarthigh_Warl_Check_ANY | Trramlimithigh_Warl_Check_ANY) & MmrWrEn)?1'b0:MmrWrEn;
+ 
+     assign Warl_Updated_Data_ANY = Trramstartlow_Warl_Check_ANY?Trramstartlow_Warl_Data_ANY:Trramlimitlow_Warl_Data_ANY;
+-    assign Warl_Muxed_MmrWrData = ((Trramstartlow_Warl_Check_ANY | Trramlimitlow_Warl_Check_ANY) & MmrWrEn & Trntrissrammode)?Warl_Updated_Data_ANY:MmrWrData;
++    assign Warl_Muxed_MmrWrData = ((Trramstartlow_Warl_Check_ANY | Trramlimitlow_Warl_Check_ANY) & MmrWrEn)?Warl_Updated_Data_ANY:MmrWrData;
+ 
+     assign MmrHit = |{MmrHit_CLA, MmrHit_DST, MmrHit_NTR, MmrHit_NTR_SINK, MmrHit_DST_SINK, MmrHit_FUNNEL};
+ 
+diff -u --new-file -r a/rtl/trace/trace_sink.sv b/rtl/trace/trace_sink.sv
+--- a/rtl/trace/trace_sink.sv
++++ b/rtl/trace/trace_sink.sv
+@@ -2327,9 +2327,10 @@
+   end
+ 
+   // DST
+-  assign trdstRamStartLow_ANY = Trdstramstartlow.Trdstramstartlow;
++  // In RAM mode, bound the window to the RAM: a start or limit stored in memory mode can lie past it.
++  assign trdstRamStartLow_ANY = (~trdstRamMode_ANY & (Trdstramstartlow.Trdstramstartlow > trdstRamSMEMLimitLow_ANY))?trdstRamSMEMLimitLow_ANY:Trdstramstartlow.Trdstramstartlow;
+   assign trdstRamStartHigh_ANY = Trdstramstarthigh.Trdstramstarthigh;
+-  assign trdstRamLimitLow_ANY = Trdstramlimitlow.Trdstramlimitlow;
++  assign trdstRamLimitLow_ANY = (~trdstRamMode_ANY & (Trdstramlimitlow.Trdstramlimitlow > trdstRamSMEMLimitLow_ANY))?trdstRamSMEMLimitLow_ANY:Trdstramlimitlow.Trdstramlimitlow;
+   assign trdstRamLimitHigh_ANY = Trdstramlimithigh.Trdstramlimithigh;
+   assign trdstRamWpLow_ANY = Trdstramwplow.Trdstramwplow;
+   assign trdstRamWpHigh_ANY = Trdstramwphigh.Trdstramwphigh;

@@ -22,7 +22,13 @@
 # result store could overwrite a drawn word that is still in use.
 #
 # Transport. Each boot starts with a bounded poll of KM_STATUS.inbound_empty
-# for one phase word (PHASE_MAGIC | n, n = 1..5) that the host posts. Each
+# for one phase word (PHASE_MAGIC | n, n = 1..5) that the host posts. With
+# PHASE_NEG_LOCK also set in the phase word (negative control), the two
+# phase 1 writes of SCRAMBLER_CTRL that set LOCK write it as 0, so the
+# register stays unlocked in boot 1, and the first two sub-word stores run in
+# the other order (halfword first); the other stores and their bits do not
+# change.
+# Each
 # report is one message of at most 16 words with the separator on its last
 # word. After each message the image polls KM_STATUS.outbound_depth until it
 # is 0 (bounded), so the outbound FIFO never holds more than one message. A
@@ -38,6 +44,9 @@
 #   8   the 8 words after kB is written with the lock set
 #   9   SCRAMBLER_CTRL after a write of enable 0 / lock 1, 8 words
 #   9   SCRAMBLER_CTRL after a write of enable 1 / lock 0, 8 words
+#   3   SCRAMBLER_CTRL after a byte store of 0x03 to byte 1, after a
+#       halfword store of 0 to bytes 2-3, and after a byte store of 0 to
+#       byte 0, all with the lock set
 # Phase 2 (after a warm reset): 9   SCRAMBLER_CTRL, the 8 words, no key write
 # Phase 3 (after a cold reset): 2   SCRAMBLER_CTRL, SCRAMBLER_KEY after kB
 #                               8   the 8 words after the 8 stores to addrs8
@@ -94,6 +103,7 @@
     .equ PAYLOAD_WORDS,   175
 
     .equ PHASE_MAGIC,     0x50480000
+    .equ PHASE_NEG_LOCK,  0x8000
     .equ MSG_READY,       0x52454459
     .equ MSG_ONE,         0x4F4E4531
     .equ MSG_DONE,        0x444F4E45
@@ -103,13 +113,24 @@
 
     .equ SIG_ADDR,        0x40
     .equ SIG_MAGIC,       0x53435231   // "SCR1"
-    .equ LAYOUT_VERSION,  3
+    .equ LAYOUT_VERSION,  4
+
+    // PicoRV32 custom0 instruction (q-register IRQ mode); q2 is free while
+    // every IRQ line stays masked.
+    .macro setq qd, rs          // q[qd] = rs
+    .word ((0b0000001 << 25) | (\rs << 15) | (0b010 << 12) | (\qd << 7) | 0b0001011)
+    .endm
+    .macro getq rd, qs          // rd = q[qs]
+    .word ((0b0000000 << 25) | (\qs << 15) | (0b100 << 12) | (\rd << 7) | 0b0001011)
+    .endm
 
     // Registers:
     //   x1  link (calls from the phase code)   x2  KM mailbox base
     //   x3  payload base (ROM)                 x4  SCRAMBLER_KEY address
     //   x5  scratch, poll count                x6..x13  the 8 words
     //   x14 scratch, phase word, status        x15 link (calls from routines)
+    //   q2  mask of the two phase 1 SCRAMBLER_CTRL writes that set LOCK:
+    //       all-ones, or ~SCR_LOCK with PHASE_NEG_LOCK
     // drain and wait_in change x5 and x14 only.
 
     // \reg = payload word \off
@@ -180,6 +201,7 @@ irq_vec:
     .word OUTBOUND_DEPTH_BW
     .word MBOX_INBOUND_EMPTY
     .word PHASE_MAGIC
+    .word PHASE_NEG_LOCK
     .word MSG_READY, MSG_ONE, MSG_DONE, ERR_PARAM, ERR_PHASE
 
 boot:
@@ -207,6 +229,14 @@ boot:
     bne   x6, x5, bad_phase
     li    x5, 0xFFFF
     and   x14, x14, x5
+    li    x5, PHASE_NEG_LOCK
+    and   x6, x14, x5
+    xor   x14, x14, x6
+    snez  x6, x6
+    sub   x6, x0, x6
+    andi  x6, x6, SCR_LOCK
+    xori  x6, x6, -1
+    setq  2, 6
     addi  x5, x0, 1
     beq   x14, x5, phase1
     addi  x5, x0, 2
@@ -316,6 +346,8 @@ phase1:
     lw    x14, 0(x4)
     put_last x14                    // key read before the lock
     addi  x6, x0, (SCR_ENABLE | SCR_LOCK)
+    getq  5, 2
+    and   x6, x6, x5
     sw    x6, SCR_CTRL_OFF(x4)      // enable 1, lock 1 in one write
 
     lw    x14, SCR_CTRL_OFF(x4)
@@ -329,6 +361,8 @@ phase1:
     jal   x1, emit8
 
     addi  x6, x0, SCR_LOCK
+    getq  5, 2
+    and   x6, x6, x5
     sw    x6, SCR_CTRL_OFF(x4)      // enable 0, lock 1
     lw    x14, SCR_CTRL_OFF(x4)
     put   x14
@@ -341,6 +375,39 @@ phase1:
     put   x14
     jal   x1, rd8
     jal   x1, emit8
+
+    // Sub-word stores with the lock set. The KM CPU drives the stored byte or
+    // halfword on every lane and strobes only the addressed lanes, so lane 0
+    // carries 0x03 and then 0x00 with its strobe off. The last store strobes
+    // byte 0 alone and writes 0 to ENABLE and LOCK.
+    addi  x6, x0, (SCR_ENABLE | SCR_LOCK)
+    getq  5, 2
+    addi  x5, x5, 1                 // 0 unless PHASE_NEG_LOCK
+    bnez  x5, subword_neg
+    sb    x6, (SCR_CTRL_OFF + 1)(x4)
+    lw    x14, SCR_CTRL_OFF(x4)
+    put   x14
+    sh    x0, (SCR_CTRL_OFF + 2)(x4)
+    lw    x14, SCR_CTRL_OFF(x4)
+    put   x14
+    sb    x0, SCR_CTRL_OFF(x4)
+    lw    x14, SCR_CTRL_OFF(x4)
+    put_last x14
+    j     halt
+
+    // With PHASE_NEG_LOCK the register is unlocked (0x1), and the halfword
+    // store comes first: whether the strobes are used, ignored or answered
+    // with an error, the first report word is 0x1 or 0x0, never 0x3.
+subword_neg:
+    sh    x0, (SCR_CTRL_OFF + 2)(x4)
+    lw    x14, SCR_CTRL_OFF(x4)
+    put   x14
+    sb    x6, (SCR_CTRL_OFF + 1)(x4)
+    lw    x14, SCR_CTRL_OFF(x4)
+    put   x14
+    sb    x0, SCR_CTRL_OFF(x4)
+    lw    x14, SCR_CTRL_OFF(x4)
+    put_last x14
     j     halt
 
     // ------------------------------------------------------------- phase 2

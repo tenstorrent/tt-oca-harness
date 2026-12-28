@@ -142,7 +142,11 @@ class sep_km_abr_seed_sideload_test(sep_base_test):
         assert pk_contrast == pk_direct, (
             "CHK-RANDCFG FAIL: inverted masking entropy changed the public key"
         )
-        self.logger.info("CHK-RANDCFG PASS: inverted masking entropy left the public key unchanged")
+        self.logger.info(
+            "CHK-RANDCFG PASS: a KEYGEN after an OKAY write of the inverted ABR_ENTROPY "
+            "vector (issued at READY) gave the same public key; arrival of the vector "
+            "at the masking logic is not observed (ABR_ENTROPY is write-only)"
+        )
 
         await abr.wr32(ABR_CTRL, CTRL_ZEROIZE)
         await self._wait_status(abr, ST_READY, ST_READY, what="post-zeroize READY")
@@ -168,6 +172,15 @@ class sep_km_abr_seed_sideload_test(sep_base_test):
         )
         self.logger.info(
             "CHK-CLEAR PASS: post-zeroize keygen without a seed differs from the reference PK"
+        )
+        # The first direct-seed KEYGEN differs from a KEYGEN with no seed, so the
+        # first seed write landed.
+        assert pk_cleared != pk_direct, (
+            "CTRL-DIRECT-SEED FAIL: the first direct-seed KEYGEN equals a KEYGEN with "
+            "no seed, so the first seed write is not shown to land"
+        )
+        self.logger.info(
+            "CTRL-DIRECT-SEED PASS: the first direct-seed PK differs from the no-seed PK"
         )
 
         await abr.wr32(ABR_CTRL, CTRL_ZEROIZE)

@@ -3,7 +3,7 @@
 
 // L3: the remote die's AoU protocol layer (messages, flits, packing,
 // credits, activation) and the AOU_FDI_CHECKER adapter.
-// See docs/ARCHITECTURE.md for the L1 and L4a boundaries.
+// See docs/AOU_TB_ARCH.adoc for the L1 and L4a boundaries.
 `timescale 1ns/1ps
 package aou_l3_pkg;
   import uvm_pkg::*;
@@ -14,6 +14,7 @@ package aou_l3_pkg;
   `include "aou_fc_macros.svh"
 
   typedef class aou_l3_cov;
+  typedef class aou_unpacker;
 
   `include "aou_l3_types.svh"
   `include "aou_l3_rule_chk.svh"

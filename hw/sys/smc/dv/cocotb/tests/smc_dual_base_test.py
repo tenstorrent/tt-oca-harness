@@ -371,6 +371,7 @@ class SmcDualHarness:
         if seed_firmware_rng:
             await self._seed_firmware_rng(csr, instance, SCRATCH_FW_SEED)
             await self._publish_target_ids(csr, instance)
+            await self._publish_latch_pair(csr, instance)
             await self._check_boot_interface_strap(csr, instance)
         # Values the firmware must find on its first instruction, written after the seed and
         # straps so that they override them.
@@ -519,6 +520,33 @@ class SmcDualHarness:
             "would fall back to a frozen LFSR"
         )
         self.log.info("%s: firmware RNG seeded %#010x", instance, seed)
+
+    async def _publish_latch_pair(self, csr: DualCsr, instance: str) -> None:
+        if cocotb.plusargs.get("occp_latch_pair") is None or instance != "bfm":
+            return
+        from smc_occp_dual_defs import (
+            LATCH_INTERFACES,
+            SCRATCH_LATCH_PAIR,
+            draw_latch_pair,
+            encode_latch_pair,
+        )
+
+        a, b = draw_latch_pair(random_seed())
+        field = encode_latch_pair(a, b)
+        self.log.info(
+            "latch pair draw: A=%s B=%s (slots %d, %d) field %#010x",
+            LATCH_INTERFACES[a],
+            LATCH_INTERFACES[b],
+            a,
+            b,
+            field,
+        )
+        await csr.write("LATCH_PAIR", SCRATCH_LATCH_PAIR, field, length=8)
+        readback = await csr.read("LATCH_PAIR_RDBK", SCRATCH_LATCH_PAIR, length=8)
+        assert readback == field, (
+            f"{instance}: latch pair readback {readback:#x} != {field:#x}; the firmware would "
+            "draw its own pair"
+        )
 
     async def _publish_target_ids(self, csr: DualCsr, instance: str) -> None:
         from smc_occp_dual_defs import (

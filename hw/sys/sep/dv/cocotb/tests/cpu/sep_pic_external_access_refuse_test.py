@@ -69,7 +69,7 @@ from env.sep_dtcm_param_patch import patch_param_block
 from env.sep_efuse_image import LC_FIELD_MASK, LC_RAW_WIDTH, LC_WORD_IDX, lc_encode
 from env.sep_fw_console import SepFwConsole, parse_kv
 from env.sep_lcc_golden import LC_PROD, lc_state_name
-from env.sep_pic_map import EXCLUDED_IDLE_SOURCES, meip_idle_mask_words, meip_words
+from env.sep_pic_map import EL2_PIC, EXCLUDED_IDLE_SOURCES, meip_idle_mask_words, meip_words
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
 from sep_reg_meta import INBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_0, sep_addr_define, sym
@@ -136,7 +136,8 @@ assert MEIGWCLR0 + N_ENTRY * WORD == PIC_OCCUPIED_END
 ARM_PRIORD = 1
 ARM_PRI = (7, 9, 11)
 ARM_MEIE = 1
-ARM_GWCTRL = 2
+# Edge-triggered, active high (el2_pic.h, MEIGWCTRL.IRQ_TYPE).
+ARM_GWCTRL = EL2_PIC.fields("MEIGWCTRL")["IRQ_TYPE"]["bm"]
 SRC_FIRST, SRC_LAST = 1, 255
 INTERIOR_EXCLUDED = set(EXCLUDED_IDLE_SOURCES)
 
@@ -278,8 +279,9 @@ class sep_pic_external_access_refuse_test(sep_base_test):
         "CHK-LANDED",
         "CHK-WINDOW-LIVE",
         "CHK-WINDOW",
+        "CHK-PIC-ARMED",
         "CHK-FW-IDENTITY",
-        "CHK-FW-CONSOLE",
+        "CHK-FW-MBX-PASS",
     )
 
     # The CPU owns the CPU-LSU port; only the SMN master is a testbench master.
@@ -437,6 +439,23 @@ class sep_pic_external_access_refuse_test(sep_base_test):
         ]
         assert got == want[2:10], f"firmware ran params {got}, patched {want[2:10]}"
         assert prm["pic_end"] == PIC_END, f"firmware ran pic_end 0x{prm['pic_end']:08x}"
+
+        _, armed = self._fw_line("PIC-ARMED")
+        pack = lambda vals: (vals[0] << 16) | (vals[1] << 8) | vals[2]  # noqa: E731
+        want_armed = {
+            "mpiccfg": ARM_PRIORD,
+            "pri": pack(ARM_PRI),
+            "en": pack((ARM_MEIE,) * 3),
+            "gw": pack((ARM_GWCTRL,) * 3),
+        }
+        for key, want_val in want_armed.items():
+            assert armed[key] == want_val, (
+                f"CHK-PIC-ARMED FAIL {key}: firmware armed 0x{armed[key]:x}, host expects "
+                f"0x{want_val:x}"
+            )
+        self.logger.info(
+            "CHK-PIC-ARMED PASS %s", " ".join(f"{k}=0x{v:x}" for k, v in want_armed.items())
+        )
 
         win_ok = self._windows_match()
         n_acc = len(self.rc.accesses())

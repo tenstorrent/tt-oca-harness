@@ -42,8 +42,14 @@ module AOU_AXIMUX_1XN_SS #(
     parameter   AXI_QOS_WD    = 4,
     parameter   AXI_LEN_WD    = 8,
 
+    // Most bursts that can be outstanding on the M side at once, reads and writes.
+    parameter   AR_PENDING_MAX = 255,
+    parameter   AW_PENDING_MAX = 255,
+
     localparam  AXI_WSTRB_WD  = AXI_DATA_WD / 8,
-    localparam  LOG_SN        = $clog2(SN)
+    localparam  LOG_SN        = $clog2(SN),
+    localparam  AR_CNT_WD     = $clog2(AR_PENDING_MAX + 1),
+    localparam  AW_CNT_WD     = $clog2(AW_PENDING_MAX + 1)
 )
 (
     input                                     I_CLK         ,
@@ -58,12 +64,14 @@ module AOU_AXIMUX_1XN_SS #(
     input         [2:0]                       I_S_ARPROT    ,
     input                                     I_S_ARLOCK    ,
     input         [AXI_QOS_WD-1:0]            I_S_ARQOS     ,
+    input         [15:0]                      I_S_ARUSER    ,
     input                                     I_S_ARVALID   ,
     output                                    O_S_ARREADY   ,
 
     output        [AXI_ID_WD-1:0]             O_S_RID       ,
     output        [AXI_DATA_WD-1:0]           O_S_RDATA     ,
     output        [1:0]                       O_S_RRESP     ,
+    output        [15:0]                      O_S_RUSER     ,
     output                                    O_S_RLAST     ,
     output                                    O_S_RVALID    ,
     input                                     I_S_RREADY    ,
@@ -77,17 +85,20 @@ module AOU_AXIMUX_1XN_SS #(
     input         [3:0]                       I_S_AWCACHE   ,
     input         [2:0]                       I_S_AWPROT    ,
     input         [AXI_QOS_WD-1:0]            I_S_AWQOS     ,
+    input         [15:0]                      I_S_AWUSER    ,
     input                                     I_S_AWVALID   ,
     output                                    O_S_AWREADY   ,
 
     input         [AXI_DATA_WD-1:0]           I_S_WDATA     ,
     input         [AXI_WSTRB_WD-1:0]          I_S_WSTRB     ,
     input                                     I_S_WLAST     ,
+    input         [15:0]                      I_S_WUSER     ,
     input                                     I_S_WVALID    ,
     output                                    O_S_WREADY    ,
 
     output        [AXI_ID_WD-1:0]             O_S_BID       ,
     output        [1:0]                       O_S_BRESP     ,
+    output        [15:0]                      O_S_BUSER     ,
     output                                    O_S_BVALID    ,
     input                                     I_S_BREADY    ,
 
@@ -100,17 +111,20 @@ module AOU_AXIMUX_1XN_SS #(
     output        [SN-1:0][3:0]               O_M_AWCACHE   ,
     output        [SN-1:0][2:0]               O_M_AWPROT    ,
     output        [SN-1:0][AXI_QOS_WD-1:0]    O_M_AWQOS     ,
+    output        [SN-1:0][15:0]              O_M_AWUSER    ,
     output        [SN-1:0]                    O_M_AWVALID   ,
     input         [SN-1:0]                    I_M_AWREADY   ,
 
     output        [SN-1:0][AXI_DATA_WD-1:0]   O_M_WDATA     ,
     output        [SN-1:0][AXI_WSTRB_WD-1:0]  O_M_WSTRB     ,
     output        [SN-1:0]                    O_M_WLAST     ,
+    output        [SN-1:0][15:0]              O_M_WUSER     ,
     output        [SN-1:0]                    O_M_WVALID    ,
     input         [SN-1:0]                    I_M_WREADY    ,
 
     input         [SN-1:0][AXI_ID_WD-1:0]     I_M_BID       ,
     input         [SN-1:0][1:0]               I_M_BRESP     ,
+    input         [SN-1:0][15:0]              I_M_BUSER     ,
     input         [SN-1:0]                    I_M_BVALID    ,
     output        [SN-1:0]                    O_M_BREADY    ,
 
@@ -123,15 +137,22 @@ module AOU_AXIMUX_1XN_SS #(
     output        [SN-1:0][2:0]               O_M_ARPROT    ,
     output        [SN-1:0]                    O_M_ARLOCK    ,
     output        [SN-1:0][AXI_QOS_WD-1:0]    O_M_ARQOS     ,
+    output        [SN-1:0][15:0]              O_M_ARUSER    ,
     output        [SN-1:0]                    O_M_ARVALID   ,
     input         [SN-1:0]                    I_M_ARREADY   ,
 
     input         [SN-1:0][AXI_ID_WD-1:0]     I_M_RID       ,
     input         [SN-1:0][AXI_DATA_WD-1:0]   I_M_RDATA     ,
     input         [SN-1:0][1:0]               I_M_RRESP     ,
+    input         [SN-1:0][15:0]              I_M_RUSER     ,
     input         [SN-1:0]                    I_M_RLAST     ,
     input         [SN-1:0]                    I_M_RVALID    ,
     output        [SN-1:0]                    O_M_RREADY    ,
+
+    output                                    O_STRAY_B_ERR ,
+    output        [AXI_ID_WD-1:0]             O_STRAY_BID   ,
+    output                                    O_STRAY_R_ERR ,
+    output        [AXI_ID_WD-1:0]             O_STRAY_RID   ,
 
     input         [31:0]                      I_DEBUG_ERR_UPPER_ADDR,
     input         [31:0]                      I_DEBUG_ERR_LOWER_ADDR,
@@ -143,7 +164,7 @@ module AOU_AXIMUX_1XN_SS #(
 reg                                 r_s_wbusy_tt     ;
 
 //--------------------------------------------------------------
-localparam AOU_AXIMUX_1XN_AWCH_PAYLOAD_WD = AXI_ID_WD + AXI_ADDR_WD + AXI_LEN_WD + 3 + 2 + 1 + 4 + 3 + 4; 
+localparam AOU_AXIMUX_1XN_AWCH_PAYLOAD_WD = AXI_ID_WD + AXI_ADDR_WD + AXI_LEN_WD + 3 + 2 + 1 + 4 + 3 + 4 + 16; // + AWUSER
 wire [AOU_AXIMUX_1XN_AWCH_PAYLOAD_WD - 1:0] w_aou_aximux_1xn_awch_rs_sdata;
 wire [AOU_AXIMUX_1XN_AWCH_PAYLOAD_WD - 1:0] w_aou_aximux_1xn_awch_rs_mdata;
 
@@ -156,6 +177,7 @@ wire                             I_S_AWLOCK_RS;
 wire [3:0]                       I_S_AWCACHE_RS;
 wire [2:0]                       I_S_AWPROT_RS;
 wire [3:0]                       I_S_AWQOS_RS;
+wire [15:0]                      I_S_AWUSER_RS;
 wire                             I_S_AWVALID_RS;
 reg                              O_S_AWREADY_RS;
 
@@ -167,7 +189,8 @@ assign w_aou_aximux_1xn_awch_rs_sdata = {I_S_AWID,
                                       I_S_AWLOCK,
                                       I_S_AWCACHE,
                                       I_S_AWPROT,
-                                      I_S_AWQOS};
+                                      I_S_AWQOS,
+                                      I_S_AWUSER};
 
 assign {I_S_AWID_RS,
        I_S_AWADDR_RS,
@@ -177,7 +200,8 @@ assign {I_S_AWID_RS,
        I_S_AWLOCK_RS,
        I_S_AWCACHE_RS,
        I_S_AWPROT_RS,
-       I_S_AWQOS_RS} = w_aou_aximux_1xn_awch_rs_mdata;
+       I_S_AWQOS_RS,
+       I_S_AWUSER_RS} = w_aou_aximux_1xn_awch_rs_mdata;
 
 generate
 if (AOU_AXIMUX_1XN_AWCH_RS_EN == 1) begin
@@ -208,23 +232,26 @@ endgenerate
 
 //--------------------------------------------------------------
 
-localparam AOU_AXIMUX_1XN_WCH_PAYLOAD_WD = AXI_DATA_WD + AXI_WSTRB_WD + 1; 
+localparam AOU_AXIMUX_1XN_WCH_PAYLOAD_WD = AXI_DATA_WD + AXI_WSTRB_WD + 1 + 16; // + WUSER
 wire [AOU_AXIMUX_1XN_WCH_PAYLOAD_WD - 1:0] w_aou_aximux_1xn_wch_rs_sdata;
 wire [AOU_AXIMUX_1XN_WCH_PAYLOAD_WD - 1:0] w_aou_aximux_1xn_wch_rs_mdata;
 
 wire [ AXI_DATA_WD-1: 0]            I_S_WDATA_RS;
 wire [ AXI_WSTRB_WD-1: 0]           I_S_WSTRB_RS;
 wire                                I_S_WLAST_RS;
+wire [15:0]                         I_S_WUSER_RS;
 wire                                I_S_WVALID_RS;
 reg                                 O_S_WREADY_RS;
 
 assign w_aou_aximux_1xn_wch_rs_sdata = {I_S_WDATA, 
                                  I_S_WSTRB, 
-                                 I_S_WLAST};
+                                 I_S_WLAST,
+                                 I_S_WUSER};
 
 assign {I_S_WDATA_RS, 
         I_S_WSTRB_RS, 
-        I_S_WLAST_RS} = w_aou_aximux_1xn_wch_rs_mdata;
+        I_S_WLAST_RS,
+        I_S_WUSER_RS} = w_aou_aximux_1xn_wch_rs_mdata;
 
 generate
 if (AOU_AXIMUX_1XN_WCH_RS_EN == 1) begin
@@ -254,7 +281,7 @@ end
 endgenerate
 
 //--------------------------------------------------------------
-localparam AOU_AXIMUX_1XN_ARCH_PAYLOAD_WD = AXI_ID_WD + AXI_ADDR_WD + AXI_LEN_WD + 3 + 2 + 1 + 4 + 3 + 4; 
+localparam AOU_AXIMUX_1XN_ARCH_PAYLOAD_WD = AXI_ID_WD + AXI_ADDR_WD + AXI_LEN_WD + 3 + 2 + 1 + 4 + 3 + 4 + 16; // + ARUSER
 wire [AOU_AXIMUX_1XN_ARCH_PAYLOAD_WD - 1:0] w_aou_aximux_1xn_arch_rs_sdata;
 wire [AOU_AXIMUX_1XN_ARCH_PAYLOAD_WD - 1:0] w_aou_aximux_1xn_arch_rs_mdata;
 
@@ -267,6 +294,7 @@ wire                             I_S_ARLOCK_RS;
 wire [3:0]                       I_S_ARCACHE_RS;
 wire [2:0]                       I_S_ARPROT_RS;
 wire [3:0]                       I_S_ARQOS_RS;
+wire [15:0]                      I_S_ARUSER_RS;
 wire                             I_S_ARVALID_RS;
 reg                              O_S_ARREADY_RS;
 
@@ -278,7 +306,8 @@ assign w_aou_aximux_1xn_arch_rs_sdata = {I_S_ARID,
                                       I_S_ARLOCK,
                                       I_S_ARCACHE,
                                       I_S_ARPROT,
-                                      I_S_ARQOS};
+                                      I_S_ARQOS,
+                                      I_S_ARUSER};
 
 assign {I_S_ARID_RS,
        I_S_ARADDR_RS,
@@ -288,7 +317,8 @@ assign {I_S_ARID_RS,
        I_S_ARLOCK_RS,
        I_S_ARCACHE_RS,
        I_S_ARPROT_RS,
-       I_S_ARQOS_RS} = w_aou_aximux_1xn_arch_rs_mdata;
+       I_S_ARQOS_RS,
+       I_S_ARUSER_RS} = w_aou_aximux_1xn_arch_rs_mdata;
 
 generate
 if (AOU_AXIMUX_1XN_ARCH_RS_EN == 1) begin
@@ -318,13 +348,14 @@ end
 endgenerate
 
 //--------------------------------------------------------------
-localparam AOU_AXIMUX_1XN_RCH_PAYLOAD_WD = AXI_ID_WD + AXI_DATA_WD + 2 + 1; 
+localparam AOU_AXIMUX_1XN_RCH_PAYLOAD_WD = AXI_ID_WD + AXI_DATA_WD + 2 + 16 + 1; // + RUSER
 wire [AOU_AXIMUX_1XN_RCH_PAYLOAD_WD - 1:0] w_aou_aximux_1xn_rch_rs_sdata;
 wire [AOU_AXIMUX_1XN_RCH_PAYLOAD_WD - 1:0] w_aou_aximux_1xn_rch_rs_mdata;
 
 wire        [AXI_ID_WD-1:0]             O_S_RID_RS       ;
 wire        [AXI_DATA_WD-1:0]           O_S_RDATA_RS     ;
 wire        [1:0]                       O_S_RRESP_RS     ;
+wire        [15:0]                      O_S_RUSER_RS     ;
 wire                                    O_S_RLAST_RS     ;
 wire                                    O_S_RVALID_RS    ;
 wire                                    I_S_RREADY_RS    ;
@@ -332,11 +363,13 @@ wire                                    I_S_RREADY_RS    ;
 assign w_aou_aximux_1xn_rch_rs_sdata = {O_S_RID_RS       ,
                                         O_S_RDATA_RS     ,
                                         O_S_RRESP_RS     ,
+                                        O_S_RUSER_RS     ,
                                         O_S_RLAST_RS     };
 
 assign {O_S_RID   ,    
         O_S_RDATA ,   
         O_S_RRESP ,  
+        O_S_RUSER ,
         O_S_RLAST} = w_aou_aximux_1xn_rch_rs_mdata;
 
 generate
@@ -378,8 +411,8 @@ reg r_cur_aw_valid;
 reg [LOG_SN-1:0] r_selected_ar_ch;
 reg [LOG_SN-1:0] r_selected_aw_ch;
 
-reg [7:0] ar_pending_cnt;
-reg [7:0] aw_pending_cnt;
+reg [AR_CNT_WD-1:0] ar_pending_cnt;
+reg [AW_CNT_WD-1:0] aw_pending_cnt;
 
 always @(posedge I_CLK or negedge I_RESETN) begin
     if (!I_RESETN) begin
@@ -445,8 +478,8 @@ assign O_S_ARREADY_RS = I_M_ARREADY[w_ar_sel_err_info] & (~r_cur_ar_valid | (r_c
 assign O_S_AWREADY_RS = ~r_s_wbusy_tt & I_M_AWREADY_RS[w_aw_tt_sel_err_info] & (~r_cur_aw_valid | (r_cur_aw_valid & (w_aw_tt_sel_err_info == r_selected_aw_ch)));
 assign O_S_WREADY_RS  = ((~r_s_wbusy_tt & I_S_AWVALID_RS & O_S_AWREADY_RS) | r_s_wbusy_tt) & (r_cur_aw_valid ? I_M_WREADY_RS[r_selected_aw_ch] : I_M_WREADY_RS[w_aw_tt_sel_err_info]);
 
-parameter AOU_AXIMUX_1XN_M_AWCH_PAYLOAD_WD = AXI_ID_WD + AXI_ADDR_WD + AXI_LEN_WD + 3 + 2 + 1 + 4 + 3 + 4; 
-parameter AOU_AXIMUX_1XN_M_WCH_PAYLOAD_WD = AXI_DATA_WD + AXI_WSTRB_WD + 1; 
+parameter AOU_AXIMUX_1XN_M_AWCH_PAYLOAD_WD = AXI_ID_WD + AXI_ADDR_WD + AXI_LEN_WD + 3 + 2 + 1 + 4 + 3 + 4 + 16; // + AWUSER
+parameter AOU_AXIMUX_1XN_M_WCH_PAYLOAD_WD = AXI_DATA_WD + AXI_WSTRB_WD + 1 + 16; // + WUSER
 
 genvar p;
 generate
@@ -468,6 +501,7 @@ generate
         assign O_M_ARPROT[p]   = I_S_ARPROT_RS    ;
         assign O_M_ARLOCK[p]   = I_S_ARLOCK_RS    ;
         assign O_M_ARQOS[p]    = I_S_ARQOS_RS     ;
+        assign O_M_ARUSER[p]   = I_S_ARUSER_RS    ;
 
         //--------------------------------------------------------------
         wire [AOU_AXIMUX_1XN_M_AWCH_PAYLOAD_WD - 1:0] w_aou_aximux_1xn_m_awch_rs_sdata;
@@ -482,6 +516,7 @@ generate
         wire [3:0]                       O_M_AWCACHE_RS;
         wire [2:0]                       O_M_AWPROT_RS;
         wire [3:0]                       O_M_AWQOS_RS;
+        wire [15:0]                      O_M_AWUSER_RS;
         
         assign w_aou_aximux_1xn_m_awch_rs_sdata = {O_M_AWID_RS,
                                               O_M_AWADDR_RS,
@@ -491,7 +526,8 @@ generate
                                               O_M_AWLOCK_RS,
                                               O_M_AWCACHE_RS,
                                               O_M_AWPROT_RS,
-                                              O_M_AWQOS_RS};
+                                              O_M_AWQOS_RS,
+                                              O_M_AWUSER_RS};
         
         assign {O_M_AWID[p],
                O_M_AWADDR[p],
@@ -501,7 +537,8 @@ generate
                O_M_AWLOCK[p],
                O_M_AWCACHE[p],
                O_M_AWPROT[p],
-               O_M_AWQOS[p]} = w_aou_aximux_1xn_m_awch_rs_mdata;
+               O_M_AWQOS[p],
+               O_M_AWUSER[p]} = w_aou_aximux_1xn_m_awch_rs_mdata;
         
         if ((AOU_AXIMUX_1XN_M_AWCH_RS_EN == 1) & (p==0)) begin
         
@@ -535,14 +572,17 @@ generate
         wire [ AXI_DATA_WD-1: 0]            O_M_WDATA_RS;
         wire [ AXI_WSTRB_WD-1: 0]           O_M_WSTRB_RS;
         wire                                O_M_WLAST_RS;
+        wire [15:0]                         O_M_WUSER_RS;
         
         assign w_aou_aximux_1xn_m_wch_rs_sdata = {O_M_WDATA_RS, 
                                             O_M_WSTRB_RS, 
-                                            O_M_WLAST_RS};
+                                            O_M_WLAST_RS,
+                                            O_M_WUSER_RS};
         
         assign {O_M_WDATA[p], 
                 O_M_WSTRB[p], 
-                O_M_WLAST[p]} = w_aou_aximux_1xn_m_wch_rs_mdata;
+                O_M_WLAST[p],
+                O_M_WUSER[p]} = w_aou_aximux_1xn_m_wch_rs_mdata;
     
         if ((AOU_AXIMUX_1XN_M_WCH_RS_EN == 1) & (p==0)) begin
         
@@ -580,10 +620,12 @@ generate
         assign O_M_AWPROT_RS   = I_S_AWPROT_RS    ;
         assign O_M_AWLOCK_RS   = I_S_AWLOCK_RS    ;
         assign O_M_AWQOS_RS    = I_S_AWQOS_RS     ;
+        assign O_M_AWUSER_RS   = I_S_AWUSER_RS    ;
         
         assign O_M_WDATA_RS = I_S_WDATA_RS     ;
         assign O_M_WSTRB_RS = I_S_WSTRB_RS     ;
         assign O_M_WLAST_RS = I_S_WLAST_RS     ;
+        assign O_M_WUSER_RS = I_S_WUSER_RS     ;
     end
 
 endgenerate
@@ -591,12 +633,22 @@ endgenerate
 assign O_S_RID_RS      = I_M_RID[r_selected_ar_ch];
 assign O_S_RDATA_RS    = I_M_RDATA[r_selected_ar_ch];
 assign O_S_RRESP_RS    = I_M_RRESP[r_selected_ar_ch];
+assign O_S_RUSER_RS    = I_M_RUSER[r_selected_ar_ch];
 assign O_S_RLAST_RS    = I_M_RLAST[r_selected_ar_ch];
-assign O_S_RVALID_RS   = I_M_RVALID[r_selected_ar_ch];
+// Gated like O_M_RREADY, so an S-side handshake always takes the M-side beat.
+assign O_S_RVALID_RS   = I_M_RVALID[r_selected_ar_ch] & r_cur_ar_valid;
 
 assign O_S_BID      = I_M_BID[r_selected_aw_ch];
 assign O_S_BRESP    = I_M_BRESP[r_selected_aw_ch];
-assign O_S_BVALID   = I_M_BVALID[r_selected_aw_ch];
+assign O_S_BUSER    = I_M_BUSER[r_selected_aw_ch];
+assign O_S_BVALID   = I_M_BVALID[r_selected_aw_ch] & r_cur_aw_valid;
+
+// M channel 0 is the external port. A response on it with no burst outstanding
+// was never requested; it is not taken, so it stays presented.
+assign O_STRAY_B_ERR = I_M_BVALID[0] & ~r_cur_aw_valid;
+assign O_STRAY_BID   = I_M_BID[0];
+assign O_STRAY_R_ERR = I_M_RVALID[0] & ~r_cur_ar_valid;
+assign O_STRAY_RID   = I_M_RID[0];
 
 //--------------------------------------------------------------
 `ifdef ASSERTION_ON

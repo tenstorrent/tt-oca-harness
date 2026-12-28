@@ -106,7 +106,7 @@ module smc_periph_axi_lite_xbar
   // The four external rules tile the window in this order: shim, gap, supplementary, tail.
   `OCAH_ASSERT_STATIC(SupplementaryWindowAboveShim_A,
       !HasSupplementaryRule ||
-      (SUPPLEMENTARY_FUSE_BASE >= EFUSE_SHIM_SIZE && SupplementaryEnd <= smc_pkg::SmcExternalWindowSize),
+      (SUPPLEMENTARY_FUSE_BASE >= EFUSE_SHIM_SIZE && SupplementaryEnd <= 32'(smc_top_window_pkg::SMC_TOP_SMC_EXTERNAL_WINDOW_SIZE)),
       "The supplementary fuse window must lie in smc_external at or above EFUSE_SHIM_SIZE")
   localparam longint unsigned EfusePageStart = smc_top_addrmap_pkg::SMC_TOP_SMC_EFUSE_WRAP_BASE_ADDR;
   localparam longint unsigned EfusePageEnd =
@@ -116,7 +116,8 @@ module smc_periph_axi_lite_xbar
   localparam longint unsigned SupplementaryRuleEnd = HasSupplementaryRule ?
       smc_top_addrmap_pkg::SMC_TOP_SMC_EXTERNAL_BASE_ADDR + SupplementaryEnd : EfusePageEnd;
   localparam int unsigned GapRuleStart = HasGapRule ? EFUSE_SHIM_SIZE : SupplementaryEnd;
-  localparam int unsigned GapRuleEnd = HasGapRule ? SupplementaryStart : smc_pkg::SmcExternalWindowSize;
+  localparam int unsigned GapRuleEnd =
+      HasGapRule ? SupplementaryStart : 32'(smc_top_window_pkg::SMC_TOP_SMC_EXTERNAL_WINDOW_SIZE);
   localparam smc_periph_axi_lite_xbar_pkg::addr_rule_t [smc_periph_axi_lite_xbar_pkg::NumAddrRules-1:0] AddrMap = '{
     // reset_unit
     '{idx: 0,
@@ -184,7 +185,7 @@ module smc_periph_axi_lite_xbar
       start_addr: 32'(smc_top_addrmap_pkg::SMC_TOP_SMC_EXTERNAL_BASE_ADDR
                     + SupplementaryEnd),
       end_addr:   33'(smc_top_addrmap_pkg::SMC_TOP_SMC_EXTERNAL_BASE_ADDR
-                    + smc_pkg::SmcExternalWindowSize)},
+                    + smc_top_window_pkg::SMC_TOP_SMC_EXTERNAL_WINDOW_SIZE)},
     '{idx: 12,
       start_addr: 32'(smc_top_addrmap_pkg::SMC_TOP_SMC_PWM_BASE_ADDR),
       end_addr:   33'(smc_top_addrmap_pkg::SMC_TOP_SMC_PWM_BASE_ADDR

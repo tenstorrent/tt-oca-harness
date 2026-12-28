@@ -1,0 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+// Boot ROM word 0 (0x1004_0000): lui t0, 0xc0000 ; jalr x0, 0(t0), with its parity
+// byte. The core jumps from the Boot ROM base to the ICCM base 0xC000_0000.
+// tools/dv/tests/test_sep_committed_boot_images.py checks this word.
+8d00028067c00002b7

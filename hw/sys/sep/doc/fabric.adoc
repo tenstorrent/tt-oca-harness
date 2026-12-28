@@ -151,8 +151,9 @@ system CSR block. It answers every other address in `0x10A0_8000` to
 `0x10A4_FFFF`, and any address at or above `0x4000_0000`, with DECERR on reads
 and writes. Every remaining address below `0x4000_0000` is truncated to 32
 bits, its ID reduced from 7 to 3 bits, and forwarded to the `ext` initiator of
-the local crossbar. The system CSRs program the inbound filter entries and the
-SEP aperture base, as well as the output fabric's remaps and outbound filter.
+the local crossbar with its AxPROT and AxUSER unchanged. The system CSRs
+program the inbound filter entries and the SEP aperture base, as well as the
+output fabric's remaps and outbound filter.
 
 [[sep-local-fabric-diagram]]
 .SEP local fabric
@@ -327,6 +328,7 @@ path sets.
 |AP region, through the AP-controlled remapper |`OTHERS` |1
 |STEE region, through the STEE-controlled remapper |`OTHERS` |Inverse of bit 55 of the remapped address
 |SMC aperture |Initiator's |Initiator's
+|AXI extension port (`sep_external`) |Initiator's |Initiator's
 |===
 
 On the SMC path the CPU masters drive SEP's ID and the secure DMA master drives
@@ -343,6 +345,15 @@ endif::backend-html5[]
 ifdef::backend-pdf[]
 https://docs.tenstorrent.com/tt-oca-harness/ocah-programmer-guide/latest/index.html#sep-smc-address-remapping[select the outbound path and restrict `OTHERS` traffic].
 endif::backend-pdf[]
+
+The AXI extension port carries the whole AxUSER and the AxPROT of each request
+as its initiator drove them: AxUSER `0x00F`, SEP's source ID, and AxPROT
+`0b001` from the LSU and the debug master; AxUSER zero (`OTHERS`) and AxPROT
+`0b001` from the secure DMA (<<sep-cpu-axprot-table>>); and from the `ext`
+initiator, the values the SMN initiator drove. A source ID of `OTHERS` at the
+port does not tell the secure DMA from an SMN initiator that drives `OTHERS`.
+The inbound filter checks the NS and source ID of SMN requests before they
+reach the local crossbar, except while SEP-scope debug bypasses it.
 
 The inbound filter blocks traffic by default. Its entries reside in the system
 CSRs, reached directly by local masters and by external masters only through

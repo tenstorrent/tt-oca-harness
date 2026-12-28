@@ -74,7 +74,7 @@ for the `dtp` target.
 
 | Need | Add to |
 |------|--------|
-| Same job as an OpenTitan `prim_*` / `prim_generic` cell | OpenTitan vendor tree (patch) or instantiate the existing OT cell |
+| Same job as an OpenTitan `prim_*` / `prim_generic` cell | The TT OpenTitan fork (`tenstorrent/tt-opentitan`), repinned in `Bender.yml`, or instantiate the existing OT cell |
 | New mappable standard cell (gate, latch, N-stage sync flop chain) | [`ocah_prim_generic/`](ocah_prim_generic/) |
 | New composed block (mux, arbiter, reset sequencer, CDC handshake) | [`ocah_prim/`](ocah_prim/) |
 | Change how PULP `common_cells` builds its synchronizers | [`tc_sync.sv`](tc_sync.sv) |

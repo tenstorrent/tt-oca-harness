@@ -61,6 +61,8 @@ TOKEN_CMP_INJECT_COLLAPSE = 1
 TOKEN_CMP_INJECT_DISAGREE = 2
 TOKEN_CMP_INJECT_COMMON = 3
 TOKEN_CMP_INJECT_COMMON_MATCH = 4
+TOKEN_CMP_INJECT_COLLAPSE_ALL_LOW = 5
+TOKEN_CMP_INJECT_COLLAPSE_ALL_HIGH = 6
 TOKEN_CMP_SEL_SIP = 0
 TOKEN_CMP_SEL_CHIPLET = 1
 TOKEN_CMP_SEL_SEC = 2
@@ -75,19 +77,27 @@ _POLL_CYCLES = 200
 
 
 class SepRmaTokenMatchSeq(uvm_sequence):
-    """Present a token and publish whether the match code landed."""
+    """Present a token and publish whether the match code landed.
+
+    With ``read_first`` set, the match status is also read once right after the
+    ``TOKEN_EOP`` write response, with no clock wait, and published as
+    ``first_code``; the poll then runs unchanged.
+    """
 
     def __init__(
         self,
         kind: int,
         token: int,
         *,
+        read_first: bool = False,
         name: str = "sep_rma_token_match_seq",
     ) -> None:
         super().__init__(name)
         assert kind in (TOKEN_RMA_SIP, TOKEN_RMA_CHIPLET, TOKEN_SEC_DISABLE)
         self.kind = kind
         self.token = token
+        self.read_first = read_first
+        self.first_code: int | None = None
         self.matched: bool | None = None
         self.match_code: int | None = None
         self.timed_out = False
@@ -134,6 +144,9 @@ class SepRmaTokenMatchSeq(uvm_sequence):
                 "token_input",
             )
         await self._write(_TOKEN_EOP, eop_value, "token_eop")
+        if self.read_first:
+            raw = await self._read(match_addr, "token_match_first")
+            self.first_code = (raw & _MATCH_STATUS_MASK) >> _MATCH_STATUS_LSB
 
         for _ in range(_POLL_CYCLES):
             await ClockCycles(cocotb.top.clk_i, 1)

@@ -10,6 +10,11 @@ and valid hold their captured values through a full token operation.
 Checkers:
   CHK-DIGEST-LATCH  the record for the whole contract above (DUT probes on the
                     tb_top token_digest_* ports).
+
+Control: after the frozen presentation, a frontdoor read of ``RMA_SIP_TOKEN_I_0``
+returns the mutated word (``sw = rw``, ``hw/ip/efuse/regs/efuse_mmr.rdl``), which
+differs from the word of the first presentation, so a capture during the freeze
+would land a different digest (``CTRL-DIGEST-MUTATED-TOKEN``).
 """
 
 from __future__ import annotations
@@ -18,8 +23,10 @@ import cocotb
 import pyuvm
 from cocotb.triggers import NextTimeStep, ReadOnly, RisingEdge
 from env.sep_chk_log import word_digest
+from env.sep_efuse_test_lib import SepEfuseFd
 from env.sep_lcc_golden import LC_PROD
 from sep_base_test import sep_base_test
+from sep_reg_meta import sym
 from seq_lib.sep_efuse_rma_token_seq import (
     TOKEN_RMA_SIP,
     SepRmaTokenCfg,
@@ -27,6 +34,7 @@ from seq_lib.sep_efuse_rma_token_seq import (
 )
 
 _BOUND = 20_000
+_RMA_SIP_TOKEN_I_0 = sym("SEP_EFUSE_WRAP_EFUSE_MMR_RMA_SIP_TOKEN_I_0__REG_ADDR")
 
 
 @pyuvm.test()
@@ -106,11 +114,20 @@ class sep_efuse_digest_latch_fault_test(sep_base_test):
         dut.token_digest_test_en_inject_i.value = 1
         await RisingEdge(dut.clk_i)
         await RisingEdge(dut.clk_i)
+        mutated = cfg.sip_token ^ 1
         await self._present_and_watch(
-            cfg.sip_token ^ 1,
+            mutated,
             frozen_digest=captured_digest,
             frozen_valid=captured_valid,
         )
+        word0 = await SepEfuseFd(self).rd(_RMA_SIP_TOKEN_I_0)
+        exp_word0 = mutated & 0xFFFF_FFFF
+        first_word0 = cfg.sip_token & 0xFFFF_FFFF
+        line = f"got=0x{word0:08x} exp=0x{exp_word0:08x} first=0x{first_word0:08x}"
+        assert word0 == exp_word0 and word0 != first_word0, (
+            f"CTRL-MISSING DIGEST-MUTATED-TOKEN: RMA_SIP_TOKEN_I_0 {line}"
+        )
+        self.logger.info("CTRL-DIGEST-MUTATED-TOKEN seen: RMA_SIP_TOKEN_I_0 %s", line)
         await RisingEdge(dut.clk_i)
         await ReadOnly()
         assert int(dut.token_digest_sticky_o.value) == captured_digest

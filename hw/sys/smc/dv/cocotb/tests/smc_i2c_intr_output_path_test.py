@@ -20,12 +20,14 @@ class smc_i2c_intr_output_path_test(smc_base_test):
         "CHK-I2C-ENABLE-MASK-OBS",
         "CHK-I2C-INSTANCE-INTR-ISOLATION",
         "CHK-I2C-IRQ-PERIPH-ONEHOT",
+        "CHK-I2C-IRQ-PORT-FALL",
+        "CHK-I2C-IRQ-PORT-ONEHOT",
         "CHK-I2C-IRQ-RESET-LOW",
         "CHK-I2C-IRQ-THREE-INDEPENDENT",
         "CHK-I2C-PAIR-MASK",
         "CHK-NONVAC",
     )
-    min_evidence = 10
+    min_evidence = 12
 
     auto_protocol_vip = False
 

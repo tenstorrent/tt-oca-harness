@@ -21,7 +21,7 @@ Contracts (spec text, not RTL):
   hashes on from them (hmac.adoc:141, :161;
   vendor/lowRISC/opentitan/upstream/hw/ip/hmac/data/hmac.hjson:365-366, :372, :386).
   The context switch follows the OpenTitan HMAC programmer's guide that
-  doc/programmer/src/sep-programming.adoc:886-887 names: write whole blocks, then
+  doc/programmer/src/sep-programming.adoc:894-895 names: write whole blocks, then
   ``hash_stop``; wait for ``hmac_done``; save DIGEST and MSG_LENGTH; clear
   ``sha_en``; before the restore ``sha_en`` reads 0; write ``CFG``, DIGEST and
   MSG_LENGTH; set ``sha_en``; write ``hash_continue``.
@@ -92,6 +92,7 @@ from env.sep_chk_log import SepChkLog
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_hmac_golden import DSWAP_ORDER, sha2_bytes
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import agg_from_pic
 from sep_base_test import sep_base_test
 from sep_reg_meta import HMAC
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
@@ -110,7 +111,7 @@ from seq_lib.sep_hmac_seq import (
     SepHmac,
     build_cfg,
 )
-from seq_lib.sep_sw_reset_seq import SepSwReset
+from seq_lib.sep_sw_reset_seq import SW_RESET_N_RESET_DEFAULT, SepSwReset
 
 TEST = "sep_hmac_swap_context_rand_test"
 
@@ -127,9 +128,8 @@ assert len(HMAC_DIGEST) == CTX_DIGEST_WORDS, "register map does not declare DIGE
 
 # SW_RESET_N baseline: every crypto engine and the TRNG released, Key Manager held
 # (hw/sys/sep/regs/gen/adoc/blocks/sep_reset_ctrl.adoc).
-SW_RESET_N_BASELINE = 0x7E
-# Vector bit 17 carries PIC source 18, HMAC done (hw/sys/sep/doc/interrupts.adoc:23, :125-127).
-VEC_HMAC_DONE_BIT = 17
+SW_RESET_N_BASELINE = SW_RESET_N_RESET_DEFAULT
+VEC_HMAC_DONE_BIT = agg_from_pic("HMAC done")
 
 SHA_SIZES = (256, 384, 512)
 # SHA-2 block size in bytes (FIPS 180-4): 64 for SHA-256, 128 for SHA-384 and SHA-512.

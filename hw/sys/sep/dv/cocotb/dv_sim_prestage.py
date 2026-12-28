@@ -214,7 +214,7 @@ _SIP_SYS_DIS_PINS_DBG_OPEN = {
 # Mirrors each test's select_efuse_image(...).
 EFUSE_IMAGE_REGISTRY: dict[str, dict] = {
     # Full-shadow proof + W1S persistence: seed-random with CHIPLET_UID pinned to 0
-    # (the test programs one bit of it after the first sense). The disable vectors
+    # (the test programs bits of it after the first sense). The disable vectors
     # stay random; feat_ctrl_nonvacuous_fixed() replaces them ONLY on a draw that
     # would make post-sense FEAT_CTRL zero, which would leave the test's
     # fail-closed contrast comparing 0 against 0.
@@ -388,6 +388,7 @@ EFUSE_IMAGE_REGISTRY: dict[str, dict] = {
     "sep_efuse_secure_tm_matrix_rand_test": {"mode": "random", "fixed_from": "efuse_plan"},
     "sep_efuse_jtag_access_rand_test": {"mode": "random", "fixed_from": "efuse_plan"},
     "sep_sec_dis_timing_rand_test": {"mode": "random", "fixed_from": "efuse_plan"},
+    "sep_efuse_policy_lock_test": {"mode": "random", "fixed_from": "efuse_plan"},
     # Key Manager OTP and eFuse-window tests whose t=0 image has a seed-drawn
     # dimension. The whole image comes from env/sep_km_fuse_plan.py; see
     # _km_fuse_plan_words().

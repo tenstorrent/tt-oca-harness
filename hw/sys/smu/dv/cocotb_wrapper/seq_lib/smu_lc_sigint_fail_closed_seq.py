@@ -45,6 +45,9 @@ S4, pair released after the drawn hold: ``lc_sigint_err_o`` is 0 and ``lc_state_
     the TEST_DEV word again; SPARE[0] reads back the S1 pattern, so the refused write did not
     land, the JTAG_PUBLIC_IDENTITY read returns SUCCESS with the image word, and SEP SPARE0
     still reads the S1 pattern.
+S5, rail walk on every seed: the inject breaks each of the eight rails in turn, bit 0 to 3, n
+    rail then p rail; each time ``lc_sigint_err_o`` is 1 once ``lc_state_o`` carries the broken
+    pair and 0 again once the input is driven 0 and the TEST_DEV word is back.
 """
 
 from __future__ import annotations
@@ -85,6 +88,8 @@ PATTERN_KEEP = 0x5EC1_0A7E
 PATTERN_REFUSED = 0x0BAD_F00D
 SEP_PATTERN = 0x3C5A_A5C3
 INJECT_TAKE_CYCLES = 16
+#: clk_smu_i cycles with the inject low between two rails of the walk.
+REARM_IDLE_CYCLES = 2
 HOLD_MAX_CYCLES = 4095
 #: The pinned window on every seed: a drive of 1, the n rail of LC_STATE bit 0, hold 0.
 PINNED_INJECT = INJECT_ARM
@@ -92,6 +97,8 @@ PINNED_BROKEN = LC_TEST_DEV ^ (1 << N_RAIL_SHIFT)
 PINNED_LABEL = "pinned bit=0 rail=n hold=0"
 SMC_OTP = "smc_otp"
 SEP_OTP = "sep_otp"
+#: The rail walk of S5: every LC_STATE bit, n rail then p rail.
+RAIL_WALK = tuple((bit, rail) for bit in range(LC_BITS) for rail in ("n", "p"))
 
 
 class smu_lc_sigint_fail_closed_seq(smu_otp_prod_error_resp_seq):
@@ -99,7 +106,7 @@ class smu_lc_sigint_fail_closed_seq(smu_otp_prod_error_resp_seq):
 
     def __init__(self, test) -> None:
         super().__init__(test)
-        self.steps = {"S1": False, "S2": False, "S3": False, "S4": False}
+        self.steps = {"S1": False, "S2": False, "S3": False, "S4": False, "S5": False}
         self.seed = test.random_seed()
         self.rng = random.Random(self.seed)
         self.bit = self.rng.randrange(LC_BITS)
@@ -215,8 +222,53 @@ class smu_lc_sigint_fail_closed_seq(smu_otp_prod_error_resp_seq):
             )
             await self._release(jtag, self.drawn)
             self.steps["S4"] = True
+
+            await self._rail_walk()
+            self.steps["S5"] = True
         finally:
             self.dut.tb_fcov_gate.value = 0
+
+    @staticmethod
+    def _rail_inject(bit: int, rail: str) -> tuple[int, int]:
+        """The lc_sigint_inject_i value and the broken pair for one bit and rail."""
+        flip = 1 << (bit + (0 if rail == "p" else N_RAIL_SHIFT))
+        inject = INJECT_ARM | (bit << INJECT_BIT_SHIFT) | (INJECT_P_RAIL if rail == "p" else 0)
+        return inject, LC_TEST_DEV ^ flip
+
+    async def _rail_walk(self) -> None:
+        """S5: break each of the eight rails in turn; grade lc_sigint_err_o raised, then cleared."""
+        got = []
+        want = []
+        for bit, rail in RAIL_WALK:
+            label = f"walk bit={bit} rail={rail}"
+            inject, broken = self._rail_inject(bit, rail)
+            # smu_lc_sigint_cg counts a window at the inject's fall with the gate high.
+            self.dut.tb_fcov_gate.value = 1
+            await self._set_inject(inject, broken)
+            raised = self._rd("lc_sigint_err_o")
+            await self._set_inject(0, LC_TEST_DEV)
+            self.dut.tb_fcov_gate.value = 0
+            cleared = self._rd("lc_sigint_err_o")
+            self.log.info(
+                "OBSERVATION CHK-LC-SIGINT-RAIL-WALK %s inject=0x%x broken=0x%02x "
+                "sigint raised=%d cleared=%d",
+                label,
+                inject,
+                broken,
+                raised,
+                cleared,
+            )
+            # The bench saves the pair to invert on each clock with the inject low, and can save
+            # the still-broken pair on the clock that releases it.
+            await ClockCycles(self.dut.clk_smu_i, REARM_IDLE_CYCLES)
+            got.append((label, raised, cleared))
+            want.append((label, 1, 0))
+        self.test.env.scoreboard.expect_eq(
+            "CHK-LC-SIGINT-RAIL-WALK lc_sigint_err_o raised and cleared on every bit and rail",
+            got,
+            want,
+            evidence="CHK-LC-SIGINT-RAIL-WALK",
+        )
 
     async def _raise(self, jtag, inject: int, broken: int, label: str) -> None:
         """Break the pair; grade lc_sigint_err_o and the three SMC OTP refusals."""

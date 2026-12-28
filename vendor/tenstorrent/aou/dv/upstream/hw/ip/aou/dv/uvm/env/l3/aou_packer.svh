@@ -3,12 +3,18 @@
 
 // Messages -> flits for the model's TX direction (spec 4.4, 6). Per flit:
 //   1. the continuation of a message that spans from the previous flit, at G0;
-//   2. an Activation message, only at G0 and at most one per flit;
+//   2. an Activation message, only at G0 and at most one per flit, sharing
+//      the flit only with what 4.4 (v0.9 draft) permits and the policy's
+//      act_share_pct asks for: the initial CrdtGrant after an ActivateAck (or
+//      an ActivateReq that follows our Ack), responses after a DeactivateReq;
 //   3. returned credits: the initial CrdtGrant after our ActivateAck, then
-//      header MsgCredit and/or CrdtGrant per the policy;
+//      header MsgCredit and/or CrdtGrant per the policy, or (grant_spread_pct)
+//      CrdtGrants spread over both halves of the flit, placed between the
+//      messages of step 4;
 //   4. credited messages whose class has credit for every granule (consumed
-//      at the start) and whose class the link state allows, oldest first or
-//      in random order across (RP, class) queues, never reordered within one;
+//      at the start) and whose class the link state allows, oldest first
+//      with requests and responses ahead of ReadData/WriteData (bulk_last),
+//      or in random order across (RP, class) queues, never reordered within one;
 //      a WriteReq the policy picked for wdata_first waits while its own
 //      WriteData goes ahead of it (held()).
 // The policy object shapes the layout; injection fields corrupt one flit.
@@ -38,6 +44,9 @@ class aou_packer extends uvm_object;
   aou_msg        carry_msg;
   int unsigned   flit_cnt;
   int unsigned   credit_stalls;
+  // While building a DeactivateReq's flit that shares (pol.act_share_pct):
+  // pick() and pick_fit() offer WriteResp and ReadData only.
+  bit            rsp_only;
 
   // One-shot injections applied to the next flit built.
   int            inj_flip_start = -1;   // invert MsgStart[k]
@@ -85,15 +94,28 @@ class aou_packer extends uvm_object;
   // now. Once that data can't go (no WDATA credit, nothing queued) the
   // WriteReq goes, so the order never waits on credit the DUT returns only
   // after the WriteReq has arrived (its RX W FIFO holds the early data).
+  // A WriteReq on an RP of pol.hold_wreq_rps is held whatever its data does,
+  // and WriteResps while the env batches them (pol.hold_wresp, ENABLED only).
   function bit held(int i);
     int unsigned rp;
     int unsigned d;
     int unsigned own;
-    if (wf_tgt[i].size() == 0 || wf_tgt[i][0] == 0) return 1'b0;
     rp = i / AOU_CC_NUM;
+    if (i % AOU_CC_NUM == int'(AOU_CC_WREQ) && cfg.pol.hold_wreq_rps[rp]) return 1'b1;
+    if (i % AOU_CC_NUM == int'(AOU_CC_WRESP) && cfg.pol.hold_wresp &&
+        lnk.state == AOU_LS_ENABLED && !lnk.want_deact)
+      return 1'b1;
+    if (wf_tgt[i].size() == 0 || wf_tgt[i][0] == 0) return 1'b0;
     d = rp * AOU_CC_NUM + int'(AOU_CC_WDATA);
     own = (wd_placed[rp] > wd_owed[rp]) ? wd_placed[rp] - wd_owed[rp] : 0;
     return own < wf_tgt[i][0] && q[d].size() > 0 && eligible(q[d][0]);
+  endfunction
+
+  function int unsigned queued_wresps();
+    int unsigned n = 0;
+    for (int unsigned r = 0; r < AOU_RP_MAX; r++)
+      n += q[r * AOU_CC_NUM + int'(AOU_CC_WRESP)].size();
+    return n;
   endfunction
 
   function int unsigned queued_msgs();
@@ -140,7 +162,7 @@ class aou_packer extends uvm_object;
     if (cfg.pol.credit_only_flits &&
         crd.rx_has_pending(lnk.can_advertise(1'b0), lnk.can_advertise(1'b1))) return 1'b1;
     if (misc_q.size() > 0 && eligible(misc_q[0])) return 1'b1;
-    foreach (q[i]) if (q[i].size() > 0 && eligible(q[i][0])) return 1'b1;
+    foreach (q[i]) if (q[i].size() > 0 && eligible(q[i][0]) && !held(i)) return 1'b1;
     return 1'b0;
   endfunction
 
@@ -150,16 +172,21 @@ class aou_packer extends uvm_object;
     int best = -1;
     int unsigned best_len;
     foreach (q[i]) begin
-      if (q[i].size() > 0 && eligible(q[i][0]) && !held(i) && q[i][0].num_granules() <= room &&
-          (best < 0 || q[i][0].num_granules() > best_len)) begin
+      if (q[i].size() > 0 && eligible(q[i][0]) && !held(i) && offered(q[i][0]) &&
+          q[i][0].num_granules() <= room && (best < 0 || q[i][0].num_granules() > best_len)) begin
         best = i;
         best_len = q[i][0].num_granules();
       end
     end
-    if (misc_q.size() > 0 && eligible(misc_q[0]) && misc_half_cnt < cfg.pol.misc_per_half_max &&
+    if (!rsp_only && misc_q.size() > 0 && eligible(misc_q[0]) &&
+        misc_half_cnt < cfg.pol.misc_per_half_max &&
         misc_q[0].num_granules() <= room && (best < 0 || misc_q[0].num_granules() > best_len))
       best = NQ;
     return best;
+  endfunction
+
+  function bit offered(aou_msg m);
+    return !rsp_only || m.cred_class() inside {AOU_CC_WRESP, AOU_CC_RDATA};
   endfunction
 
   // Index of the next message to place: a q[] index, NQ for misc_q, or -1.
@@ -170,14 +197,20 @@ class aou_packer extends uvm_object;
     foreach (q[i]) begin
       if (q[i].size() > 0) begin
         if (eligible(q[i][0])) begin
-          if (!held(i)) cand.push_back(i);
+          if (!held(i) && offered(q[i][0])) cand.push_back(i);
         end else if (lnk.can_send(q[i][0].cred_class()) && !cfg.pol.hold_credited) credit_stalls++;
       end
     end
-    if (misc_q.size() > 0 && eligible(misc_q[0]) && misc_half_cnt < cfg.pol.misc_per_half_max)
+    if (!rsp_only && misc_q.size() > 0 && eligible(misc_q[0]) &&
+        misc_half_cnt < cfg.pol.misc_per_half_max)
       cand.push_back(NQ);
     if (cand.size() == 0) return -1;
     if (cfg.pol.random_order) return cand[$urandom_range(0, cand.size() - 1)];
+    if (cfg.pol.bulk_last) begin
+      int ctl[$] = cand.find(c) with (c == NQ || !(c % AOU_CC_NUM inside
+                                       {int'(AOU_CC_WDATA), int'(AOU_CC_RDATA)}));
+      if (ctl.size() > 0) cand = ctl;
+    end
     foreach (cand[k]) begin
       int unsigned s = (cand[k] == NQ) ? misc_s[0] : qs[cand[k]][0];
       if (best < 0 || s < best_s) begin
@@ -193,7 +226,12 @@ class aou_packer extends uvm_object;
     aou_granule_t g[$];
     aou_cred_class_e c = m.cred_class();
     m.dir = AOU_L3_TX;
-    if (c != AOU_CC_NONE && cfg.pol.prof_pct != 0 && $urandom_range(99) < cfg.pol.prof_pct)
+    // Random FLEX to the DUT (aou_packer_policy::prof_pct): the low 12 bits,
+    // FLEX[15:12] 0 for a v0.7 receiver. Not on a message whose sender chose
+    // the FLEX (flex_fixed: the remote AXI agents' USER, checked at the DUT's
+    // AXI ports by aou_t1_attr_chk).
+    if (c != AOU_CC_NONE && !m.flex_fixed && cfg.pol.prof_pct != 0 &&
+        $urandom_range(99) < cfg.pol.prof_pct)
       m.flex[11:0] = 12'($urandom());
     m.to_granules(g);
     f.msg_start[gp] = 1'b1;
@@ -216,6 +254,53 @@ class aou_packer extends uvm_object;
     else if (m.msg_type == AOU_MT_WREQ && $cast(r, m)) wd_owed[m.rp] += int'(r.len) + 1;
   endfunction
 
+  // A CrdtGrant of a spread flit (pol.grant_spread_pct) at granule gp: part
+  // of the credit due, or all of it when last (the flit's last one). Returns 0,
+  // and places nothing, when no credit is left to carry.
+  function bit place_spread(aou_flit f, int unsigned gp, bit last);
+    aou_msg_crdtgrant g = aou_msg_crdtgrant::type_id::create("g");
+    bit req_ok = lnk.can_advertise(1'b0);
+    bit rsp_ok = lnk.can_advertise(1'b1);
+    if (!(last ? crd.take_grant(g, req_ok, rsp_ok) : crd.take_grant_part(g, req_ok, rsp_ok)))
+      return 1'b0;
+    place(f, g, gp);
+    return 1'b1;
+  endfunction
+
+  // Misc messages other than Activation already in the half-flits that a
+  // message of len granules starting at sg would occupy: the larger count of
+  // the two when it crosses G23/G24, since AOU-R7 counts a crossing message in
+  // both halves (the bench's strict reading of AoU v0.8 4.4). One continuing
+  // from G47 into the next flit's G0 counts there too: build() starts that
+  // flit's first-half count at 1.
+  function int unsigned misc_at(int unsigned mh[2], int unsigned sg, int unsigned len);
+    int unsigned h = sg / AOU_HALF_G;
+    if (h == 0 && sg + len > AOU_HALF_G && mh[1] > mh[0]) return mh[1];
+    return mh[h];
+  endfunction
+
+  // Counts a Misc message of len granules at sg in every half it occupies.
+  function void add_misc(ref int unsigned mh[2], input int unsigned sg, int unsigned len);
+    mh[sg / AOU_HALF_G]++;
+    if (sg < AOU_HALF_G && sg + len > AOU_HALF_G) mh[1]++;
+  endfunction
+
+  // The length of the Misc queue's head (a CrdtGrant's when it is empty).
+  function int unsigned misc_len();
+    return (misc_q.size() > 0) ? misc_q[0].num_granules() : 2;
+  endfunction
+
+  // A spread CrdtGrant goes at sg, in a half that still wants one (left) and
+  // has a Misc slot free (misc), before the next message of len granules: on a
+  // coin flip, or when that message would leave it no room in this half. It
+  // stays inside its half.
+  function bit spread_here(int unsigned sg, int unsigned len, int unsigned left,
+                           int unsigned misc);
+    int unsigned hend = (sg / AOU_HALF_G + 1) * AOU_HALF_G;
+    if (left == 0 || misc >= cfg.pol.misc_per_half_max || sg + 2 > hend) return 1'b0;
+    return sg + len + 2 > hend || $urandom_range(0, 1) == 0;
+  endfunction
+
   function aou_msg_crdtgrant mk_grant();
     aou_msg_crdtgrant g = aou_msg_crdtgrant::type_id::create("g");
     if (!crd.take_grant(g, lnk.can_advertise(1'b0), lnk.can_advertise(1'b1))) return null;
@@ -227,8 +312,14 @@ class aou_packer extends uvm_object;
     int unsigned gp;
     int unsigned nmsgs;
     int unsigned misc_half[2];
-    bit alone;
+    bit alone;          // an Activation message at G0: nothing else unless shared below
+    bit share_grant;    // ... except the initial CrdtGrant (after our ActivateAck)
+    bit share_rsp;      // ... except WriteResp/ReadData (after our DeactivateReq)
     bit first_new = 1'b1;
+    int last_wreq_rp = -1;   // RP of a WriteReq just placed, else -1
+    bit span_grant;     // this flit's CrdtGrant goes at G47 (pol.grant_span_pct)
+    bit spread;         // this flit's credit goes in CrdtGrants over both halves
+    int unsigned spread_left[2];   // ... still to place in each half
     aou_cred_method_e meth = cfg.pol.cred_method;
     f.seq = flit_cnt++;
     f.dir = AOU_L3_TX;
@@ -243,9 +334,13 @@ class aou_packer extends uvm_object;
     end
 
     if (carry_g.size() > 0) begin
+      aou_msg_act ca;
       foreach (carry_g[i]) f.g[i] = carry_g[i];
       f.carry_in = carry_g.size();
       gp = carry_g.size();
+      // A Misc message other than Activation continuing from G47 (a spanning
+      // CrdtGrant) occupies G0, so AOU-R7 counts it in this half too.
+      if (carry_msg != null && carry_msg.is_misc() && !$cast(ca, carry_msg)) misc_half[0] = 1;
       carry_g.delete();
       carry_msg = null;
     end
@@ -257,32 +352,60 @@ class aou_packer extends uvm_object;
       lnk.on_sent(a);
       gp = a.num_granules();
       nmsgs++;
-      alone = 1'b1;   // v0.8 4.4: nothing else in an Activation's flit
+      alone = 1'b1;   // 4.4: nothing else in an Activation's flit, except:
+      if (!a.ignore_state && cfg.pol.act_share_pct != 0 &&
+          $urandom_range(0, 99) < int'(cfg.pol.act_share_pct)) begin
+        // The initial CrdtGrant: on_sent() has just set grant_due after our Ack;
+        // after our Req it is still due only when our Ack went first (ack_first)
+        // without it, and adv_any() below keeps it behind our Ack (AOU-R29).
+        share_grant = a.op inside {AOU_ACT_ACK, AOU_ACT_REQ};
+        share_rsp = a.op == AOU_DEACT_REQ;     // responses still go after it (8.4)
+      end
     end
 
     if (meth == AOU_CRM_MIXED) meth = aou_cred_method_e'($urandom_range(0, 2));
-    if (adv_any() && !alone && lnk.grant_due && gp + 2 <= AOU_GRANULES) begin
+    span_grant = cfg.pol.grant_span_pct != 0 && !alone &&
+                 $urandom_range(0, 99) < int'(cfg.pol.grant_span_pct);
+    // Spread flits only once the initial CrdtGrant has gone (it stays one
+    // message), and only with credit due; the random draws are made only then,
+    // so a seed without the policy builds its flits as before.
+    if (cfg.pol.grant_spread_pct > 0 && !alone && !lnk.grant_due && adv_any() &&
+        crd.rx_has_pending(lnk.can_advertise(1'b0), lnk.can_advertise(1'b1)) &&
+        $urandom_range(0, 99) < cfg.pol.grant_spread_pct) begin
+      int unsigned room0 = cfg.pol.misc_per_half_max;
+      spread = 1'b1;
+      span_grant = 1'b0;
+      // A carry from the previous flit may fill most of the first half, or
+      // take one of its Misc slots.
+      if (gp + 2 > AOU_HALF_G || misc_half[0] >= room0) room0 = 0;
+      else room0 -= misc_half[0];
+      spread_left[0] = $urandom_range(0, 2);
+      spread_left[1] = $urandom_range(1, 2);
+      if (spread_left[0] > room0) spread_left[0] = room0;
+      if (spread_left[1] > cfg.pol.misc_per_half_max) spread_left[1] = cfg.pol.misc_per_half_max;
+    end
+    if (adv_any() && (!alone || share_grant) && lnk.grant_due && gp + 2 <= AOU_GRANULES) begin
       aou_msg_crdtgrant g = mk_grant();
       lnk.grant_due = 1'b0;
       if (g != null) begin
         place(f, g, gp);
         gp += 2;
         nmsgs++;
-        misc_half[(gp - 2) / AOU_HALF_G]++;
+        add_misc(misc_half, gp - 2, 2);
       end
     end
-    if (adv_any() && !lnk.grant_due) begin
+    if (adv_any() && !lnk.grant_due && !spread) begin
       bit [15:0] mc;
       if (meth != AOU_CRM_GRANT &&
           crd.take_hdr(mc, lnk.can_advertise(1'b0), lnk.can_advertise(1'b1)))
         f.msg_credit = mc;
       if ((meth == AOU_CRM_GRANT || (cfg.pol.cred_method == AOU_CRM_MIXED &&
                                      $urandom_range(0, 3) == 0)) &&
-          !alone && carry_g.size() == 0 && gp < AOU_GRANULES &&
-          misc_half[gp / AOU_HALF_G] < cfg.pol.misc_per_half_max) begin
+          !alone && !span_grant && carry_g.size() == 0 && gp < AOU_GRANULES &&
+          misc_at(misc_half, gp, 2) < cfg.pol.misc_per_half_max) begin
         aou_msg_crdtgrant g = mk_grant();
         if (g != null) begin
-          misc_half[gp / AOU_HALF_G]++;
+          add_misc(misc_half, gp, 2);
           place(f, g, gp);
           gp += 2;
           nmsgs++;
@@ -290,23 +413,39 @@ class aou_packer extends uvm_object;
       end
     end
 
-    while (!alone && gp < AOU_GRANULES && carry_g.size() == 0) begin
+    rsp_only = share_rsp;
+    while ((!alone || share_rsp) && gp < AOU_GRANULES && carry_g.size() == 0) begin
       int idx;
       aou_msg m;
       int unsigned len;
       int unsigned sg = gp;
-      if (cfg.pol.max_msgs_per_flit != 0 && nmsgs >= cfg.pol.max_msgs_per_flit) break;
+      bit at_max = cfg.pol.max_msgs_per_flit != 0 && nmsgs >= cfg.pol.max_msgs_per_flit;
+      // At the limit, only the WriteData of a WriteReq just placed may still go.
+      if (at_max && !(cfg.pol.wreq_wdata_pair && last_wreq_rp >= 0)) break;
       if (cfg.pol.hole_pct != 0 && $urandom_range(0, 99) < cfg.pol.hole_pct)
         sg += $urandom_range(1, cfg.pol.max_hole);
       if (first_new && cfg.pol.start_granule >= 0 && sg <= cfg.pol.start_granule)
         sg = cfg.pol.start_granule;
       if (sg >= AOU_GRANULES) break;
-      idx = pick(misc_half[sg / AOU_HALF_G]);
+      idx = pick(misc_at(misc_half, sg, misc_len()));
       if (idx < 0) break;
       m = (idx == NQ) ? misc_q[0] : q[idx][0];
+      // Its RP's next WriteData (the model sends an RP's write data in order).
+      if (at_max && (m.cred_class() != AOU_CC_WDATA || int'(m.rp) != last_wreq_rp)) break;
       len = m.num_granules();
+      if (spread && spread_here(sg, len, spread_left[sg / AOU_HALF_G],
+                                misc_half[sg / AOU_HALF_G])) begin
+        int unsigned h = sg / AOU_HALF_G;
+        if (place_spread(f, sg, spread_left[0] + spread_left[1] == 1)) begin
+          spread_left[h]--;
+          misc_half[h]++;
+          gp = sg + 2;
+          continue;
+        end
+        spread = 1'b0;   // nothing left to carry
+      end
       if (cfg.pol.best_fit && sg + len > AOU_GRANULES) begin
-        int alt = pick_fit(misc_half[sg / AOU_HALF_G], AOU_GRANULES - sg);
+        int alt = pick_fit(misc_at(misc_half, sg, misc_len()), AOU_GRANULES - sg);
         if (alt >= 0) begin
           idx = alt;
           m = (idx == NQ) ? misc_q[0] : q[idx][0];
@@ -320,7 +459,7 @@ class aou_packer extends uvm_object;
       if (idx == NQ) begin
         void'(misc_q.pop_front());
         void'(misc_s.pop_front());
-        misc_half[sg / AOU_HALF_G]++;
+        add_misc(misc_half, sg, len);
       end else begin
         void'(q[idx].pop_front());
         void'(qs[idx].pop_front());
@@ -330,14 +469,41 @@ class aou_packer extends uvm_object;
       gp = sg + len;
       nmsgs++;
       first_new = 1'b0;
+      last_wreq_rp = (m.msg_type == AOU_MT_WREQ) ? int'(m.rp) : -1;
+    end
+    rsp_only = 1'b0;
+    // Spread CrdtGrants still to place: after the last message, or in an empty
+    // stretch of their half (4.4 allows empty granules before a message).
+    for (int unsigned h = 0; h < 2; h++) begin
+      while (spread && spread_left[h] > 0 && carry_g.size() == 0 &&
+             misc_half[h] < cfg.pol.misc_per_half_max) begin
+        int unsigned at = (gp > h * AOU_HALF_G) ? gp : h * AOU_HALF_G + $urandom_range(0, 8);
+        if (at + 2 > (h + 1) * AOU_HALF_G ||
+            !place_spread(f, at, spread_left[0] + spread_left[1] == 1))
+          break;
+        spread_left[h]--;
+        misc_half[h]++;
+        gp = at + 2;
+      end
+    end
+    // The flit's CrdtGrant at G47, continuing in G0 of the next flit.
+    if (span_grant && adv_any() && !lnk.grant_due && carry_g.size() == 0 &&
+        gp < AOU_GRANULES && misc_half[1] < cfg.pol.misc_per_half_max) begin
+      aou_msg_crdtgrant g = mk_grant();
+      if (g != null) begin
+        misc_half[1]++;
+        place(f, g, AOU_GRANULES - 1);
+        gp = AOU_GRANULES;
+        nmsgs++;
+      end
     end
     for (int unsigned z = 0; z < cfg.pol.zero_grants; z++) begin
       aou_msg_crdtgrant zg;
       // A CrdtGrant, even an empty one, only once we may advertise (AOU-R29).
       if (alone || !adv_any() || lnk.grant_due || carry_g.size() > 0 || gp + 2 > AOU_GRANULES ||
-          misc_half[gp / AOU_HALF_G] >= cfg.pol.misc_per_half_max) break;
+          misc_at(misc_half, gp, 2) >= cfg.pol.misc_per_half_max) break;
       zg = aou_msg_crdtgrant::type_id::create("zg");
-      misc_half[gp / AOU_HALF_G]++;
+      add_misc(misc_half, gp, 2);
       place(f, zg, gp);
       gp += 2;
     end

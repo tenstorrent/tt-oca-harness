@@ -10,7 +10,7 @@ rom.adoc, Pre-Hand-off Self-Check (Gate Ledger), SEP-ROM-HOFF-050:
   An iteration counter is confirmed to equal `i+1` on every iteration; it counts loop
   iterations and does not witness which check ran. A final tally re-confirms that the loop
   index and the counter both equal the number of checks and that the accumulator equals the
-  sum, modulo 2^32^, of the six pass constants. Any shortfall or disagreement is fatal
+  sum, modulo 2^32^, of the eight pass constants. Any shortfall or disagreement is fatal
   (`ROM_ERR_HANDOFF_SELFCHECK_FAILED`, `0xF004`)."
 
 Each leaf replaces self-check instructions once DMA_INIT_OK ([S20], after the [S17]

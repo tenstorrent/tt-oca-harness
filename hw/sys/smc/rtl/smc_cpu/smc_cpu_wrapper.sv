@@ -78,7 +78,7 @@ module smc_cpu_wrapper #(
                                              // cpu_ctrl.
   input  wire logic rst_warm_smc_clk_ni,  // Active-low warm reset in the SMC clock domain; holds
                                           // the cluster core and uncore resets asserted and
-                                          // selects the default core reset vector.
+                                          // drives the strap-selected core boot address.
   input  wire logic fuse_reset_ni,      // Active-low reset for the scratch RAM zero-fill sequencer;
                                         // its release starts the zero-fill.
   input  wire logic scan_rst_ni,        // Active-low scan reset that replaces the cluster uncore
@@ -88,6 +88,13 @@ module smc_cpu_wrapper #(
 
   input  wire logic chiplet_is_primary_i,  // High on the primary chiplet; reported by cpu_ctrl in
                                            // SMC_ATTRIBUTES.
+  input  wire logic core_reset_vector_strap_valid_i,  // Boot address select for every core: high
+                                                      // takes core_reset_vector_strap_i, low takes
+                                                      // 0xC0040000. Settles before primary reset
+                                                      // releases and holds until it next asserts.
+  input  wire logic [55:0] core_reset_vector_strap_i,  // Boot address for every core while
+                                                       // core_reset_vector_strap_valid_i is high;
+                                                       // bit 0 is ignored. Held like the valid.
 
   input  wire smc_pkg::smc_local_32_64_8_12_axi_req_t axi_front_port_req_i,  // Front-port AXI request
                                                                              // from the local fabric
@@ -223,6 +230,8 @@ module smc_cpu_wrapper #(
     .wb_pc_valid_i                      (wb_pc_valid),
     .wdt_timeout_cluster_i              (wdt_timeout_cluster),
     .chiplet_is_primary_i               (chiplet_is_primary_i),
+    .core_reset_vector_strap_valid_i    (core_reset_vector_strap_valid_i),
+    .core_reset_vector_strap_i          (core_reset_vector_strap_i),
     .wdt_second_timeout_o               (wdt_second_timeout_o),
 
     .core_reset_n_n0_scan_o             (core_reset_n),

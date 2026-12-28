@@ -41,3 +41,6 @@ void test_message(void);
 void test_secure_state(void);
 void test_record(void);
 void test_handoff(void);
+void test_csrng(void);
+void test_ring(void);
+void test_dma_guard(void);

@@ -70,7 +70,18 @@ early_trap_vector:
     csrr t2, mtval
 
     csrr t3, mhartid
-    slli t3, t3, 3
+    /* Scale the hart ID by the SCRATCH stride, as a shift by its log2. */
+    .set .Lscratch_stride, SMC_TOP_SMC_CPU_CTRL_SCRATCH_BASE_ADDR(1) - SMC_TOP_SMC_CPU_CTRL_SCRATCH_BASE_ADDR(0)
+    .set .Lscratch_shift, 0
+    .rept 31
+    .if (1 << .Lscratch_shift) < .Lscratch_stride
+    .set .Lscratch_shift, .Lscratch_shift + 1
+    .endif
+    .endr
+    .if (1 << .Lscratch_shift) != .Lscratch_stride
+    .error "the SCRATCH stride is not a power of two; scale the hart ID with a multiply instead of slli"
+    .endif
+    slli t3, t3, .Lscratch_shift
     li t5, SMC_TOP_SMC_CPU_CTRL_SCRATCH_BASE_ADDR(0)
     add t5, t5, t3
     li t6, 0xffffffff

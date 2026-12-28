@@ -7,7 +7,7 @@ The positive member of the chiplet fused-key pair for key 0. Both manifest slots
 that modulus, so the primary verifies and the ROM boots without reading the backup.
 
 Matched pair with ``sep_firmware_chiplet_pubkey_0_revoke_test``: both build the flash image from
-``select_chiplet_fuse_key(buf, 0)`` and differ only in ``CHIPLET_PUBK_REVOKE`` bit 16. Bit clear
+``select_chiplet_fuse_key(buf, 0)`` and differ only in ``PUBK_REVOKE`` bit 16. Bit clear
 boots from the primary; bit set refuses both manifests with ``MANIFEST_ERR_KEY_REVOKED`` before
 ``RSA_EXEC``. The scenario and assertions are in ``sep_chiplet_pubkey_base``.
 """

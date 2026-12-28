@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: © 2026 Tenstorrent USA Inc
 
 // M-port outstanding limit, always on (MAS software-operation 7.2.2 and 3.6.2;
-// integration guide M_RD_MO_CNT/M_WR_MO_CNT, default 32 and not overridden by
-// the bench). The pending-ID tables hold one entry per remote request, from
+// integration guide M_RD_MO_CNT/M_WR_MO_CNT, which the top builds AOU_TOP with
+// from AOU_T1_M_MO_CNT, 32 by default). The pending-ID tables hold one entry per remote request, from
 // the first sub-burst's AR/AW handshake until the last sub-burst's RLAST or B,
 // so the limit is on requests in service, not on M-port bursts: a request the
 // splitter divides (MAX_AxBURSTLEN) puts up to ceil(beats / (MAX + 1)) bursts
@@ -15,16 +15,24 @@
 // Requests come from the remote die's ReadReq/WriteReq messages (L3
 // ap_tx_msg, seen as the message enters a flit, before the DUT can act on
 // it): RP, ID and the size-aligned byte range. An M-port AR/AW belongs to the
-// oldest request of its RP, direction and ID whose range it overlaps and
-// that is not yet fully issued; the splitter issues one request's sub-bursts
-// in order and requests of one ID in order, so that request is the right one
-// whatever the sub-burst lengths, alignment or width conversion. The first
-// burst matched puts the request in service; the B or last R of its last
-// burst (bursts are answered in order per ID) takes it out. A burst that
-// matches no request counts as a request of its own rather than being
-// dropped. A request the DUT answers without putting it on the M port leaves
-// the list on its WriteResp/ReadData (L3 ap_rx_msg); one the DUT never
-// answers leaves when a later request of the same ID starts. The DUT's
+// oldest request of its RP, direction and ID that it continues: its first
+// burst overlaps the request's range, and each later one starts inside the
+// range above the previous burst's start address (the splitter issues one
+// request's sub-bursts in address order, and requests of one ID in order).
+// Progress goes by each burst's own start address, not its range rounded to
+// the burst size: when the port is wider than the request's beats, the
+// aggregator puts several narrow sub-bursts in one port-width block, so the
+// rounded range of one burst may already reach the request's end while more
+// bursts follow. Such a request whose last burst was wider than its beats
+// may leave service early, on that burst's answer, and still takes the
+// bursts that follow without counting again: an early exit can only make
+// the count low, never high. The first burst matched puts the request in
+// service; the B or last R of its last burst (bursts are answered in order
+// per ID) takes it out. A burst that matches no request counts as a request
+// of its own rather than being dropped, and never retires other requests.
+// A request the DUT answers without putting it on the M port leaves the
+// list on its WriteResp/ReadData (L3 ap_rx_msg); one the DUT never answers
+// leaves when a later request of the same ID starts. The DUT's
 // table allocates at its internal AR/AW handshake and frees when the
 // response has passed its register slices, so it runs a few cycles ahead of
 // this count and never behind it (checked against r_arcnt/r_awcnt of
@@ -41,16 +49,20 @@ class aou_t1_mo_chk extends uvm_component;
 
   aou_axi_vif_t vif[];
   aou_l3_cfg    l3_cfg;    // dest_rp: the remote die's plane -> the DUT's RP, for the responses
-  int unsigned  rd_mo = 32;
-  int unsigned  wr_mo = 32;
+  int unsigned  rd_mo = AOU_T1_M_MO_CNT;
+  int unsigned  wr_mo = AOU_T1_M_MO_CNT;
 
   typedef struct {
     int unsigned     seq;
     bit [9:0]        id;
     bit [64:0]       lo;               // size-aligned first byte
     bit [64:0]       hi;               // one past the last byte (65 bits: the map's top)
-    bit [64:0]       issued;           // one past the last byte put on the M port
+    bit [64:0]       issued;           // furthest end of a burst's size-rounded range
+    bit [64:0]       last;             // start address of the latest burst
+    bit [2:0]        size;             // the request's beat size
+    bit              wide;             // the latest burst's beats are wider than the request's
     bit              started;          // holds a table entry
+    bit              done;             // out of service; may still take late narrow bursts
     int unsigned     pend;             // bursts issued and not yet answered
   } req_t;
 
@@ -95,11 +107,14 @@ class aou_t1_mo_chk extends uvm_component;
     aou_fc_db db = aou_fc_db::get();
     aou_fc_point p;
     bit fresh;
-    fc_mo = db.group("t1.mo_cg", fresh);
+    fc_mo = db.group("env.cg_mo", fresh);
     if (fresh) begin
       p = fc_mo.cp("cp_dir"); `AOU_T1_MO_FC_DIR(AOU_FC_REG)
       p = fc_mo.cp("cp_occ"); `AOU_T1_MO_FC_OCC(AOU_FC_REG)
       void'(fc_mo.add_cross("x_mo", "cp_dir cp_occ"));
+      fc_mo.plan("8.1");
+      fc_mo.plan("9.20", "cp_occ", "full");
+      fc_mo.plan("9.20", "x_mo", "*,full");
     end
   endfunction
 
@@ -152,7 +167,11 @@ class aou_t1_mo_chk extends uvm_component;
     q.lo = align_down(rq.addr, rq.size);
     q.hi = q.lo + ((65'(rq.len) + 65'd1) << rq.size);
     q.issued = q.lo;
+    q.last = q.lo;
+    q.size = rq.size;
+    q.wide = 1'b0;
     q.started = 1'b0;
+    q.done = 1'b0;
     q.pend = 0;
     reqs[m.rp][d].push_back(q);
   endfunction
@@ -180,6 +199,12 @@ class aou_t1_mo_chk extends uvm_component;
     for (int i = 0; i < served[r][d].size(); i++) begin
       if (served[r][d][i] == id) begin
         served[r][d].delete(i);
+        // That request's last burst has been answered: once no response of
+        // this ID is pending, a request kept for late narrow bursts is done.
+        for (int j = 0; j < served[r][d].size(); j++)
+          if (served[r][d][j] == id) return;
+        for (int j = reqs[r][d].size() - 1; j >= 0; j--)
+          if (reqs[r][d][j].id == id && reqs[r][d][j].done) reqs[r][d].delete(j);
         return;
       end
     end
@@ -199,9 +224,10 @@ class aou_t1_mo_chk extends uvm_component;
     cg_mo.sample();
     fc_mo.sample(d, int'(insvc[r][d]));
     aou_rule_pkg::aou_rule_log::check("FEAT-R22", get_type_name());
-    if (insvc[r][d] > limit(d) && n_over[r][d]++ == 0) begin
-      aou_rule_pkg::aou_rule_log::fire("FEAT-R22", get_type_name());
-      `uvm_error(get_type_name(), $sformatf(
+    // Reported once per test, RP and direction; an excess on a given-up port is
+    // only logged and does not use up that report.
+    if (insvc[r][d] > limit(d) && (aou_unjudged::off(AOU_UJ_M, r) || n_over[r][d]++ == 0)) begin
+      `AOU_UJ_RULE_ERROR("FEAT-R22", AOU_UJ_M, r, $sformatf(
           "FEAT-R22: RP%0d M port has %0d %s in service, limit %0d", r, insvc[r][d],
           kind(d), limit(d)))
     end
@@ -210,13 +236,16 @@ class aou_t1_mo_chk extends uvm_component;
   // An AR or AW handshake on RP r.
   protected function void issued(int unsigned r, int d, bit [9:0] id, bit [63:0] addr,
                                  bit [7:0] len, bit [2:0] size);
+    bit [64:0] a = {1'b0, addr};
     bit [64:0] blo = align_down(addr, size);
     bit [64:0] bhi = blo + ((65'(len) + 65'd1) << size);
     burst_t b;
     int k = -1;
     for (int i = 0; i < reqs[r][d].size(); i++) begin
-      if (reqs[r][d][i].id == id && reqs[r][d][i].issued < reqs[r][d][i].hi &&
-          blo < reqs[r][d][i].hi && bhi > reqs[r][d][i].lo) begin
+      if (reqs[r][d][i].id != id) continue;
+      if (!reqs[r][d][i].started ? (blo < reqs[r][d][i].hi && bhi > reqs[r][d][i].lo) :
+          (a > reqs[r][d][i].last && a < reqs[r][d][i].hi &&
+           (reqs[r][d][i].issued < reqs[r][d][i].hi || reqs[r][d][i].wide))) begin
         k = i;
         break;
       end
@@ -229,23 +258,30 @@ class aou_t1_mo_chk extends uvm_component;
       q.lo = blo;
       q.hi = bhi;
       q.issued = blo;
-      q.started = 1'b0;
+      q.last = blo;
+      q.size = size;
+      q.wide = 1'b0;
+      q.started = 1'b1;
+      q.done = 1'b0;
       q.pend = 0;
       reqs[r][d].push_back(q);
       k = reqs[r][d].size() - 1;
-    end
-    if (!reqs[r][d][k].started) begin
+      entered(r, d);
+    end else if (!reqs[r][d][k].started) begin
       reqs[r][d][k].started = 1'b1;
       entered(r, d);
-      // Older requests of this ID the DUT never issued are not coming.
+      // Older requests of this ID are finished or not coming: ones the DUT
+      // never issued, and ones kept only for late narrow bursts.
       for (int i = k - 1; i >= 0; i--) begin
-        if (reqs[r][d][i].id == id && !reqs[r][d][i].started) begin
+        if (reqs[r][d][i].id == id && (!reqs[r][d][i].started || reqs[r][d][i].done)) begin
           reqs[r][d].delete(i);
           k--;
         end
       end
     end
     if (bhi > reqs[r][d][k].issued) reqs[r][d][k].issued = bhi;
+    reqs[r][d][k].last = a;
+    reqs[r][d][k].wide = size > reqs[r][d][k].size;
     reqs[r][d][k].pend++;
     b.seq = reqs[r][d][k].seq;
     b.id = id;
@@ -272,10 +308,13 @@ class aou_t1_mo_chk extends uvm_component;
     for (int i = 0; i < reqs[r][d].size(); i++) begin
       if (reqs[r][d][i].seq == seq) begin
         if (reqs[r][d][i].pend > 0) reqs[r][d][i].pend--;
-        if (reqs[r][d][i].pend == 0 && reqs[r][d][i].issued >= reqs[r][d][i].hi) begin
+        if (reqs[r][d][i].pend == 0 && reqs[r][d][i].issued >= reqs[r][d][i].hi &&
+            !reqs[r][d][i].done) begin
           served[r][d].push_back(id);
-          reqs[r][d].delete(i);
           if (insvc[r][d] > 0) insvc[r][d]--;
+          // A wider-than-request last burst may not have been the last one.
+          if (reqs[r][d][i].wide) reqs[r][d][i].done = 1'b1;
+          else reqs[r][d].delete(i);
         end
         return;
       end

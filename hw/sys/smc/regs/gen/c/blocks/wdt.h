@@ -55,7 +55,7 @@ extern "C" {
 #define WDT__CTRL__RSVD2_bp 14
 #define WDT__CTRL__RSVD2_bw 14
 #define WDT__CTRL__RSVD2_reset 0x0
-// Pending interrupt. Hardware sets this bit on every cycle the scaled count has reached the compare value.
+// Pending interrupt. Hardware sets this bit on every cycle SCALED_COUNT is greater than or equal to CMP. SCALED_COUNT wraps to 0 every 2^(16 + wdogscale) counts, so with the counter left running past that point the condition ends by itself and the bit can be cleared without a feed.
 // To clear it, write KEY and then write 0 to this bit while the scaled count is below the compare value. Writing FEED does not clear it.
 #define WDT__CTRL__WDOGIP0_bm 0x10000000
 #define WDT__CTRL__WDOGIP0_bp 28
@@ -84,7 +84,7 @@ typedef union {
         uint32_t wdogcoreawake :1;
         // Reserved
         uint32_t rsvd2 :14;
-        // Pending interrupt. Hardware sets this bit on every cycle the scaled count has reached the compare value.
+        // Pending interrupt. Hardware sets this bit on every cycle SCALED_COUNT is greater than or equal to CMP. SCALED_COUNT wraps to 0 every 2^(16 + wdogscale) counts, so with the counter left running past that point the condition ends by itself and the bit can be cleared without a feed.
         // To clear it, write KEY and then write 0 to this bit while the scaled count is below the compare value. Writing FEED does not clear it.
         uint32_t wdogip0 :1;
         // Reserved
@@ -125,7 +125,7 @@ typedef union {
 } wdt__COUNT_HI_t;
 
 // reg - wdt::SCALED_COUNT
-// Scaled value of wdt counter. (i.e. count >> wdogscale). Writing to this reg has no effect, but will lock the WDT (meaning KEY must be written to KEY reg to unlock it again).
+// The low 16 bits of COUNT shifted right by wdogscale. Higher bits are dropped, so the value wraps to 0 every 2^(16 + wdogscale) counts. Writing to this reg has no effect, but will lock the WDT (meaning KEY must be written to KEY reg to unlock it again).
 // KEY reg must be written to before any other register in this addrmap can be written to, unlocking the WDT. After writing to another register, the WDT will be locked again, and KEY must be written to again to unlock it.
 #define WDT__SCALED_COUNT__WDOGS_bm 0xffff
 #define WDT__SCALED_COUNT__WDOGS_bp 0
@@ -133,7 +133,7 @@ typedef union {
 #define WDT__SCALED_COUNT__WDOGS_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Scaled value of wdt counter. (i.e. count >> wdogscale). Writing to this reg has no effect, but will lock the WDT (meaning KEY must be written to KEY reg to unlock it again).
+        // The low 16 bits of COUNT shifted right by wdogscale. Higher bits are dropped, so the value wraps to 0 every 2^(16 + wdogscale) counts. Writing to this reg has no effect, but will lock the WDT (meaning KEY must be written to KEY reg to unlock it again).
         // KEY reg must be written to before any other register in this addrmap can be written to, unlocking the WDT. After writing to another register, the WDT will be locked again, and KEY must be written to again to unlock it.
         uint32_t wdogs :16;
         uint32_t :16;
@@ -174,7 +174,7 @@ typedef union {
 } wdt__KEY_t;
 
 // reg - wdt::CMP
-// Compare register. Value that gets compared to wdogs.
+// Compare register. The watchdog has reached the compare value while SCALED_COUNT, which is 16 bits wide and wraps, is greater than or equal to it.
 // KEY reg must be written to before any other register in this addrmap can be written to, unlocking the WDT. After writing to another register, the WDT will be locked again, and KEY must be written to again to unlock it.
 #define WDT__CMP__WDOGCMP0_bm 0xffff
 #define WDT__CMP__WDOGCMP0_bp 0
@@ -182,7 +182,7 @@ typedef union {
 #define WDT__CMP__WDOGCMP0_reset 0x1000
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Compare register. Value that gets compared to wdogs.
+        // Compare register. The watchdog has reached the compare value while SCALED_COUNT, which is 16 bits wide and wraps, is greater than or equal to it.
         // KEY reg must be written to before any other register in this addrmap can be written to, unlocking the WDT. After writing to another register, the WDT will be locked again, and KEY must be written to again to unlock it.
         uint32_t wdogcmp0 :16;
         uint32_t :16;

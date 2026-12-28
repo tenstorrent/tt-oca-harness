@@ -25,8 +25,8 @@
           <ipxact:field>
             <ipxact:name>DLL</ipxact:name>
             <ipxact:description>Divisor Latch Least Significant Byte. Baud rate is calculated as
-`baud_rate = system_clock_frequency / (16 * (divisor + 1))`. When the divisor is set
-to `0`, the transmitter and receiver logic are disabled.</ipxact:description>
+`baud_rate = system_clock_frequency / (16 * divisor)`. When the divisor is set to
+`0`, the transmitter and receiver logic are disabled.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -45,8 +45,8 @@ to `0`, the transmitter and receiver logic are disabled.</ipxact:description>
           <ipxact:field>
             <ipxact:name>DLM</ipxact:name>
             <ipxact:description>Divisor Latch Most Significant Byte. Baud rate is calculated as
-`baud_rate = system_clock_frequency / (16 * (divisor + 1))`. When the divisor is set
-to `0`, the transmitter and receiver logic are disabled.</ipxact:description>
+`baud_rate = system_clock_frequency / (16 * divisor)`. When the divisor is set to
+`0`, the transmitter and receiver logic are disabled.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>

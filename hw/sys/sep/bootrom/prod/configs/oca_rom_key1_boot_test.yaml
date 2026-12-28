@@ -11,7 +11,7 @@
 #
 # public_key_select_classic is a bitmap, not an index: slot 1 is bit 1 =
 # 0x02. Bits [7:0] are the ROM classical keys; the same numbering
-# indexes CHIPLET_PUBK_REVOKE, which is what makes the revocation tests meaningful.
+# indexes PUBK_REVOKE, which is what makes the revocation tests meaningful.
 #
 # key_digests.c slot 1 pins the accepted key to the SHA-256 of this modulus.
 # Regenerate with tools/generate_key_digests.py if the key changes.

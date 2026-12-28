@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+#
+# km_mailbox SEP response-route and KM register-block dispatch claims
+# (../../props/sep_km_mbox_props.sv), top sep_km_mbox_sby_top: km_mailbox with the key_manager
+# parameters and every input free. No assumption: every assume is removed after flatten and the
+# count of what is left is checked to be 0.
+#
+# One task per label: the task removes every other assert after flatten and checks that its label
+# is there exactly once. A task named ast_* must PASS: the property holds unbounded. A task named
+# tw_* is a twin and must FAIL with a counterexample that replays the failure: it shows that the
+# signals of the ast_ labels move in this model, so their proofs are not vacuous. aigsmt none keeps
+# the AIGER witness and skips the SMT replay; run_sep_fv.sh replays the witness with yosys sim.
+# See ../../README.md.
+
+[tasks]
+ast_mbox_sep_aw_route
+ast_mbox_sep_ar_route
+tw_mbox_sep_aw_hs
+tw_mbox_sep_aw_reg
+tw_mbox_sep_aw_data
+tw_mbox_sep_ar_hs
+tw_mbox_sep_ar_reg
+tw_mbox_sep_ar_data
+ast_mbox_kmreg_wr_req
+ast_mbox_kmreg_idle_addr
+ast_mbox_kmreg_wd_strb
+tw_mbox_kmreg_req
+tw_mbox_kmreg_isw
+tw_mbox_kmreg_addr8
+tw_mbox_kmreg_wdsel
+
+[options]
+mode prove
+timeout 3600
+aigsmt none
+
+[engines]
+abc pdr
+
+[script]
+plugin -i slang
+read_slang -D FORMAL --top sep_km_mbox_sby_top --compat vcs --single-unit --allow-use-before-declare --timescale=1ns/1ps -f sep_fv.f sep_km_mbox_props.sv sep_km_mbox_sby_top.sv
+hierarchy -top sep_km_mbox_sby_top
+flatten
+chformal -assume -remove t:$assume t:$check %u n:*asm_* %d
+select -assert-count 0 t:$assume t:$check %u n:*asm_* %i
+select -set asserts t:$assert t:$check %u
+ast_mbox_sep_aw_route: select -set keep @asserts n:*ast_mbox_sep_aw_route* %i
+ast_mbox_sep_ar_route: select -set keep @asserts n:*ast_mbox_sep_ar_route* %i
+tw_mbox_sep_aw_hs: select -set keep @asserts n:*tw_mbox_sep_aw_hs* %i
+tw_mbox_sep_aw_reg: select -set keep @asserts n:*tw_mbox_sep_aw_reg* %i
+tw_mbox_sep_aw_data: select -set keep @asserts n:*tw_mbox_sep_aw_data* %i
+tw_mbox_sep_ar_hs: select -set keep @asserts n:*tw_mbox_sep_ar_hs* %i
+tw_mbox_sep_ar_reg: select -set keep @asserts n:*tw_mbox_sep_ar_reg* %i
+tw_mbox_sep_ar_data: select -set keep @asserts n:*tw_mbox_sep_ar_data* %i
+ast_mbox_kmreg_wr_req: select -set keep @asserts n:*ast_mbox_kmreg_wr_req* %i
+ast_mbox_kmreg_idle_addr: select -set keep @asserts n:*ast_mbox_kmreg_idle_addr* %i
+ast_mbox_kmreg_wd_strb: select -set keep @asserts n:*ast_mbox_kmreg_wd_strb* %i
+tw_mbox_kmreg_req: select -set keep @asserts n:*tw_mbox_kmreg_req* %i
+tw_mbox_kmreg_isw: select -set keep @asserts n:*tw_mbox_kmreg_isw* %i
+tw_mbox_kmreg_addr8: select -set keep @asserts n:*tw_mbox_kmreg_addr8* %i
+tw_mbox_kmreg_wdsel: select -set keep @asserts n:*tw_mbox_kmreg_wdsel* %i
+select -assert-count 1 @keep
+chformal -assert -remove @asserts @keep %d
+prep -top sep_km_mbox_sby_top
+
+[files]
+../../build/sep_fv.f
+../../props/sep_km_mbox_props.sv
+sep_km_mbox_sby_top.sv

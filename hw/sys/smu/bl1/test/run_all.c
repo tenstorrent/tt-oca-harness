@@ -26,6 +26,9 @@ int main(void) {
     test_secure_state();
     test_record();
     test_handoff();
+    test_csrng();
+    test_ring();
+    test_dma_guard();
     printf("%u/%u checks passed\n", unit_checks - unit_failures, unit_checks);
     return unit_failures == 0 ? 0 : 1;
 }

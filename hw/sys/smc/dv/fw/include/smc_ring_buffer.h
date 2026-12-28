@@ -40,16 +40,4 @@ smc_ring_buffer_result_t smc_ring_buffer_write(smc_ring_buffer_t *buffer, uint32
 /* Read entry from ring buffer */
 smc_ring_buffer_result_t smc_ring_buffer_read(smc_ring_buffer_t *buffer, uint32_t *entry);
 
-/* Check if buffer is empty */
-bool smc_ring_buffer_is_empty(const smc_ring_buffer_t *buffer);
-
-/* Check if buffer is full */
-bool smc_ring_buffer_is_full(const smc_ring_buffer_t *buffer);
-
-/* Get number of used entries */
-uint32_t smc_ring_buffer_count(const smc_ring_buffer_t *buffer);
-
-/* Get ring buffer capacity (number of entries) */
-uint32_t smc_ring_buffer_capacity(const smc_ring_buffer_t *buffer);
-
 #endif /* SMC_RING_BUFFER_H */

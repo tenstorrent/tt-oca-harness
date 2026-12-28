@@ -53,6 +53,7 @@ _MARKERS = [
     "release: only meaningful on a release firmware build.",
     "skip_release: skip on a release firmware build.",
     "hostonly: needs only the vp Python dependencies -- no sep-vp binary, firmware or toolchain.",
+    "smu_boot: SMU boot scenarios on smu-vp; run by `make smu-test-boot`, which sets SEPVP_SMU_BOOT=1.",
 ]
 
 

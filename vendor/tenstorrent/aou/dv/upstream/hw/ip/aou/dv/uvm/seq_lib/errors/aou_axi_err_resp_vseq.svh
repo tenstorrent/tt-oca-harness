@@ -21,11 +21,15 @@
 // into OKAY memory; every beat's response must reach the requester unchanged.
 // split (plan 15.11, 15.13; run with the limits below under 15): the remote
 // die's 16-beat bursts into local memory, which the RP splits, each touching
-// 32-byte error regions that fall in one M-port beat and so one sub-burst
-// (first, middle or last; two, SLVERR and DECERR, in the fourth). The merged
-// BRESP must be the worst of the sub-burst responses and each remote R beat
-// the worst of the M-port beats it is built from (AXI4 A3.4.4 and MAS 3.6),
-// which is what the scoreboard expects from the error regions.
+// error regions near its start, middle or end (two, SLVERR and DECERR, in the
+// fourth). The merged BRESP must be the worst of the sub-burst responses and
+// each remote R beat the worst of the M-port beats it is built from (AXI4
+// A3.4.4 and MAS 3.6), which is what the scoreboard expects from the error
+// regions. Each region is one RP beat wide and aligned to it, so an M-port
+// beat lies wholly inside or wholly outside it, also where the read
+// aggregator has merged narrow remote beats into one RP beat. The DUT gives
+// such a beat's RRESP to every narrow beat built from it (MAS 3.8.3), so a
+// narrower region would leave narrow neighbours that rightly return its error.
 // Then ordinary traffic must still complete.
 // Knobs:
 //   +part=all|fifo|resp|split
@@ -37,6 +41,11 @@
 //                   single beat software issues; max: the longest burst inside
 //                   the 4 KB window; the window answers any length).
 //   +dbg_cache=N    AxCACHE of every debug-window read and pop (default 0).
+//   +dbg_pop_size=N AxSIZE of every debug-window pop where it is narrower than
+//                   the remote die (default: the remote die's width). With
+//                   +dbg_cache=2, +dbg_len above 0 and +agg_en=1 a pop narrower
+//                   than any RP is a write the aggregator would merge on every
+//                   RP width, 256-bit included.
 //   +agg_en=0|1     RPn_AXI_AGGREGATOR_EN on every RP before activation. With
 //                   +dbg_cache=2, +dbg_len above 0 and a remote die narrower
 //                   than the RP (+remote_bytes), a debug pop is a write the
@@ -72,6 +81,33 @@
 //                   queues behind the flood's, the pop completes first and the
 //                   read returns the entry the pop removed, sampled when the
 //                   read became active.
+//   +read_after_pop=1  with +take_overlap: once the pop has completed, a
+//                   second debug read with another ID, issued while the first
+//                   still waits behind the take_flood read's data. It was
+//                   issued after the pop, so it returns the entry behind the
+//                   popped one and tells the checker the head, although the
+//                   first read, which the pop overlapped, is still in flight.
+//                   A section before the pairs pushes a B and an R error
+//                   together and a third error well after them, then takes
+//                   all three: the second read of the first take shows which
+//                   of the pair is left, and that of the second take must not
+//                   return the entry its pop removed.
+//   +take_pair=1    two takes at once wherever the fifo part takes two or
+//                   more entries in a row: two debug reads one cycle apart
+//                   (both return the head; the second request is accepted
+//                   while the first burst is still being returned), then two
+//                   pops one cycle apart (the second's address and data
+//                   arrive while the first pop's response may still wait).
+//                   +take_wflood=N issues N single-beat OKAY writes on the
+//                   RP just ahead of each group; with few WriteResp credits
+//                   (+wresp_crd, +crd_delay) their responses back up behind
+//                   the credit, so the first pop's response waits at the
+//                   window while the second pop's address and data arrive.
+//                   +take_group=N (2 to 4, default 2) takes up to N at once
+//                   the same way, each read and pop a cycle after the one
+//                   before. Behind a held response the window accepts the
+//                   second pop whole and then holds the third pop's address
+//                   until the second pop has completed.
 //   +pop_lead=G +wresp_crd=N  each take is an OKAY write on the RP, then the
 //                   debug pop and, G cycles after it, the debug read, then a
 //                   second debug read once both have completed. The remote
@@ -92,6 +128,10 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
   int          take_overlap = -1; // fifo part: cycles from debug read to pop (-1: after the data)
   int          take_flood = -1;   // fifo part: AxLEN of an OKAY read before a debug read (-1: none)
   int          pop_lead = -1;     // fifo part: cycles from debug pop to read (-1: read first)
+  bit          read_after_pop;    // fifo part: a second debug read once the pop has completed
+  bit          take_pair;         // fifo part: two takes at once where two or more are due
+  int unsigned take_group = 2;    // fifo part: with take_pair, up to this many takes at once
+  int unsigned take_wflood = 0;   // fifo part: OKAY writes ahead of each take_pair group
   int unsigned err_len = 0;       // fifo part: AxLEN of the failing transactions
   bit [3:0]    err_cache = 4'd0;  // fifo part: their AxCACHE
   bit [63:0]   err_off = 64'd0;   // fifo part: added to their addresses
@@ -108,9 +148,12 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
            64'(rp) * 64'h0100_0000;
   endfunction
 
-  // Called by the test before the scoreboard copies the memories.
+  // Called by the test once the env has drawn the remote die and DEST_RP (the
+  // split regions follow the width of the remote RP that reaches each DUT RP)
+  // and before the scoreboard copies the memories.
   static function void add_regions(aou_t1_env_cfg c);
     for (int unsigned r = 0; r < c.n_rp; r++) begin
+      int src = c.remote_rp_to(r);
       for (int m = 0; m < 2; m++) begin
         bit [63:0] b = err_base(m[0], r);
         aou_mem mem = m[0] ? c.remote_cfg.mem : c.local_mem;
@@ -118,14 +161,13 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
         mem.add_error_region(b + 64'h100, b + 64'h1FF, AOU_AXI_DECERR);
       end
       for (int unsigned k = 0; k < N_SPLIT; k++) begin
-        int unsigned bb = c.remote_bytes_of(r);
+        int unsigned bb = c.remote_bytes_of(src < 0 ? r : src);
+        int unsigned w = c.rp_bytes[r];
         bit [63:0] p = split_page(r, k);
-        if (k != 1) c.local_mem.add_error_region(p + split_err_off(k, bb, 1'b0),
-                                                 p + split_err_off(k, bb, 1'b0) + 64'h1F,
-                                                 AOU_AXI_SLVERR);
-        if (k == 1 || k == 3) c.local_mem.add_error_region(p + split_err_off(k, bb, 1'b1),
-                                                           p + split_err_off(k, bb, 1'b1) + 64'h1F,
-                                                           AOU_AXI_DECERR);
+        bit [63:0] s = p + split_err_off(k, bb, w, 1'b0);
+        bit [63:0] d = p + split_err_off(k, bb, w, 1'b1);
+        if (k != 1) c.local_mem.add_error_region(s, s + 64'(w) - 1, AOU_AXI_SLVERR);
+        if (k == 1 || k == 3) c.local_mem.add_error_region(d, d + 64'(w) - 1, AOU_AXI_DECERR);
       end
     end
   endfunction
@@ -135,17 +177,22 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
     return err_base(1'b0, rp) + 64'h1_0000 + 64'(k) * 64'h1000;
   endfunction
 
-  // Offset in page k of its 32-byte SLVERR (dec = 0) or DECERR (dec = 1)
-  // region, for bb-byte remote beats: page 0 the upper half of beat 0, page 1
-  // the top of beat 7, page 2 the last 32 bytes, page 3 SLVERR as in page 0
-  // and DECERR at the start of beat 12.
-  static function bit [63:0] split_err_off(int unsigned k, int unsigned bb, bit dec);
+  // Offset in page k of its SLVERR (dec = 0) or DECERR (dec = 1) region, for
+  // bb-byte remote beats and a w-byte RP: the w-byte block, aligned to w, that
+  // holds byte 0x20 (page 0), the top 32 bytes of remote beat 7 (page 1), the
+  // last 32 bytes of the burst (page 2), and for page 3 byte 0x20 (SLVERR) and
+  // the start of remote beat 12 (DECERR). Every M-port beat, merged or not,
+  // then lies wholly inside a region or wholly outside them all.
+  static function bit [63:0] split_err_off(int unsigned k, int unsigned bb, int unsigned w,
+                                           bit dec);
+    bit [63:0] o;
     case (k)
-      0: return 64'h20;
-      1: return 64'(bb) * 64'd8 - 64'h20;
-      2: return 64'(bb) * 64'(SPLIT_LEN + 32'd1) - 64'h20;
-      default: return dec ? 64'(bb) * 64'd12 : 64'h20;
+      0: o = 64'h20;
+      1: o = 64'(bb) * 64'd8 - 64'h20;
+      2: o = 64'(bb) * 64'(SPLIT_LEN + 32'd1) - 64'h20;
+      default: o = dec ? 64'(bb) * 64'd12 : 64'h20;
     endcase
+    return o & ~(64'(w) - 64'd1);
   endfunction
 
   // Splitter limits and aggregator enable from the knobs, if any.
@@ -169,6 +216,7 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
     string dl = arg_str("dbg_len", "0");
     dbg_len = dl == "max" ? 255 : dl.atoi();
     dbg_cache = 4'(arg_int("dbg_cache", 0));
+    dbg_pop_size = arg_int("dbg_pop_size", -1);
     err_len = arg_int("err_len", 0);
     err_cache = 4'(arg_int("err_cache", 0));
     err_off = 64'(arg_int("err_off", 0));
@@ -178,16 +226,31 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
     take_overlap = arg_int("take_overlap", -1);
     take_flood = arg_int("take_flood", -1);
     pop_lead = arg_int("pop_lead", -1);
+    read_after_pop = arg_int("read_after_pop", 0) != 0;
+    take_pair = arg_int("take_pair", 0) != 0;
+    take_group = arg_int("take_group", 2);
+    if (take_group < 2 || take_group > 4)
+      `uvm_fatal(get_type_name(), $sformatf("+take_group=%0d: 2 to 4", take_group))
+    take_wflood = arg_int("take_wflood", 0);
+    if (take_wflood > 16)
+      `uvm_fatal(get_type_name(), $sformatf("+take_wflood=%0d: 0 to 16", take_wflood))
     if (pair_writes < 1 || pair_writes > 8)
       `uvm_fatal(get_type_name(), $sformatf("+pair_writes=%0d: 1 to 8", pair_writes))
     flood_len = arg_int("flood_len", 15);
     for (int unsigned r = 0; r < cfg.n_rp; r++) begin
+      if (!reached(r)) begin
+        `uvm_info(get_type_name(), $sformatf(
+                  "RP%0d: no remote RP reaches it, so no remote traffic on it", r), UVM_LOW)
+        continue;
+      end
       program_dbg(r);
-      `uvm_info(get_type_name(), $sformatf("RP%0d: debug reads and pops of %0d beats", r,
-                                           dbg_len_of(r) + 1), UVM_LOW)
+      `uvm_info(get_type_name(), $sformatf(
+                "RP%0d: debug reads and pops of %0d beats from remote RP%0d", r,
+                dbg_len_of(r) + 1, src_rp(r)), UVM_LOW)
     end
     program_feat();
     link_up();
+    check_crd_knobs();
     if (arg_int("rdata_crd", -1) >= 0 || arg_int("wresp_crd", -1) >= 0) begin
       if (arg_int("rdata_crd", -1) >= 0) begin
         cfg.l3_cfg.rx_depth[AOU_CC_RDATA] = arg_int("rdata_crd", 0);
@@ -203,6 +266,7 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
     sw_activate();
     if (part inside {"all", "fifo"}) begin
       for (int unsigned r = 0; r < cfg.n_rp; r++) begin
+        if (!reached(r)) continue;
         fork
           automatic int unsigned rr = r;
           fifo_part(rr);
@@ -215,6 +279,30 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
     check_traffic(num_txns);
     sw_deactivate();
   endtask
+
+  // +rdata_crd and +wresp_crd size the remote die's receive buffer, so each
+  // must hold at least one whole message of its kind. Credits are consumed in
+  // full at a message's start (AoU v0.8 flow control), so with fewer the DUT
+  // can never send one and every read or write on the RP hangs. A ReadData
+  // message is as wide as the remote die's beat on that RP: 8, 14 or 27
+  // granules for 256, 512 or 1024 bits; a WriteResp is one granule.
+  function void check_crd_knobs();
+    int rd = arg_int("rdata_crd", -1);
+    int wr = arg_int("wresp_crd", -1);
+    for (int unsigned r = 0; r < cfg.n_rp; r++) begin
+      int unsigned bb = cfg.remote_bytes_of(r);
+      bit [1:0] dl = (bb <= 32) ? 2'd0 : (bb == 64) ? 2'd1 : 2'd2;
+      int unsigned need = aou_data_len(AOU_MT_RDATA, dl);
+      if (rd >= 0 && rd < int'(need))
+        `uvm_fatal(get_type_name(), $sformatf(
+            {"+rdata_crd=%0d is less than one ReadData message on RP%0d (%0d granules ",
+             "for a %0d-byte remote beat): the DUT could never send read data"},
+            rd, r, need, bb))
+    end
+    if (wr == 0)
+      `uvm_fatal(get_type_name(),
+                 "+wresp_crd=0 grants no WriteResp credit: the DUT could never send a B")
+  endfunction
 
   // ---------------------------------------------------------------------
   // A failing remote transaction of the fifo part (err_len, err_cache, err_off).
@@ -238,11 +326,23 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
                       b + (dec ? 64'h100 : 64'h0) + (64'(i) * 64'h40) % 64'hC0));
     end
     for (int unsigned i = 0; i < 6; i++) run_one(1'b1, rp, e[i]);
-    for (int unsigned i = 0; i < 4; i++) fifo_take(rp);
+    fifo_takes(rp, 4);
     run_one(1'b1, rp, e[6]);
     fifo_take(rp);
+    if (read_after_pop) begin
+      // Two errors together (either may enter first), a third well after.
+      fork
+        run_one(1'b1, rp, err(rp, AOU_AXI_WR, 10'h0A0, b + 64'h40));
+        run_one(1'b1, rp, err(rp, AOU_AXI_RD, 10'h0A1, b + 64'h140));
+      join
+      wait_cycles(64);
+      run_one(1'b1, rp, err(rp, AOU_AXI_WR, 10'h0A2, b + 64'h80));
+      for (int unsigned i = 0; i < 3; i++) fifo_take(rp);
+    end
     // B and R errors close together (behind a flood of read data, if asked).
+    // Each pair is taken whole, so the FIFO is empty before the next one.
     for (int unsigned d = 0; d < n_pairs; d++) begin
+      aou_axi_txn pt[$];
       if (flood != 0) begin
         aou_txn_list_seq fl = aou_txn_list_seq::type_id::create("flood");
         for (int unsigned i = 0; i < flood; i++)
@@ -256,24 +356,116 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
       fork
         begin
           wait_cycles(pair_gap);
-          for (int unsigned w = 0; w < pair_writes; w++)
-            run_one(1'b1, rp, err(rp, AOU_AXI_WR, 10'h200 + 10'(d) + 10'(w) * 10'h10, b + 64'h80));
+          for (int unsigned w = 0; w < pair_writes; w++) begin
+            aou_axi_txn t = err(rp, AOU_AXI_WR, 10'h200 + 10'(d) + 10'(w) * 10'h10, b + 64'h80);
+            pt.push_back(t);
+            run_one(1'b1, rp, t);
+          end
         end
         begin
+          aou_axi_txn t = err(rp, AOU_AXI_RD, 10'h280 + 10'(d), b + 64'h180);
+          pt.push_back(t);
           wait_cycles(d);
-          run_one(1'b1, rp, err(rp, AOU_AXI_RD, 10'h280 + 10'(d), b + 64'h180));
+          run_one(1'b1, rp, t);
         end
       join
       wait fork;  // the flood, before the debug reads queue behind its data
-      for (int unsigned w = 0; w <= pair_writes; w++) fifo_take(rp);
+      fifo_takes(rp, pair_entries(rp, pt));
     end
+  endtask
+
+  // Debug-FIFO entries a B/R pair pushed, from its responses. A failing
+  // write pushes one B entry per M-port burst the splitter cut it into:
+  // ceil(n / (MAX_AWBURSTLEN + 1)) for a write of n beats at the RP's width
+  // (remote/RP beats per remote beat when the remote die is wider, one per
+  // remote beat when it is narrower), with the RP's split limit as programmed
+  // (drawn or pinned; register mirror). The aggregator, which a modifiable
+  // err_cache makes eligible, promotes each of those bursts on its own and
+  // never merges separate writes (MAS 3.8.2), so it changes no count. A
+  // failing read pushes one entry per failing beat as the splitter sees it:
+  // remote/RP beats per remote beat when the remote die is wider, otherwise
+  // one per remote beat (the aggregator re-expands a merged beat into the
+  // narrow beats it was built from first). At most the FIFO's depth, since
+  // later pushes were dropped.
+  function int unsigned pair_entries(int unsigned rp, aou_axi_txn pt[$]);
+    int unsigned rb = rbytes(rp);
+    int unsigned k = (rb > cfg.rp_bytes[rp]) ? rb / cfg.rp_bytes[rp] : 1;
+    int unsigned per = int'(rpf("axi_split_tr", rp, "max_awburstlen").get_mirrored_value()) + 1;
+    int unsigned n = 0;
+    foreach (pt[i]) begin
+      if (pt[i].dir == AOU_AXI_WR) begin
+        if (pt[i].bresp != AOU_AXI_OKAY) n += (pt[i].beats() * k + per - 1) / per;
+      end else begin
+        if (pt[i].rresp.size() != pt[i].beats())
+          `uvm_fatal(get_type_name(), $sformatf(
+              "RP%0d: pair read 0x%0h has %0d responses for %0d beats",
+              rp, pt[i].id, pt[i].rresp.size(), pt[i].beats()))
+        foreach (pt[i].rresp[j]) if (pt[i].rresp[j] != AOU_AXI_OKAY) n += k;
+      end
+    end
+    return (n < env.dbg_chk.depth) ? n : env.dbg_chk.depth;
+  endfunction
+
+  // n takes in a row; with take_pair up to take_group at a time.
+  task fifo_takes(int unsigned rp, int unsigned n);
+    while (n != 0) begin
+      if (take_pair && n >= 2) begin
+        int unsigned k = n < take_group ? n : take_group;
+        fifo_take_group(rp, k);
+        n -= k;
+      end else begin
+        fifo_take(rp);
+        n--;
+      end
+    end
+  endtask
+
+  // k reads of the head one cycle apart, then k pops one cycle apart, all
+  // without waiting for the earlier ones' responses (legal AXI: different IDs,
+  // 3F0/3D0/3B0/390 for the reads and 3F8/3D8/3B8/398 for the pops, plus the RP).
+  task fifo_take_group(int unsigned rp, int unsigned k);
+    int unsigned n_rd = 0;
+    if (take_wflood != 0) begin
+      aou_txn_list_seq fl = aou_txn_list_seq::type_id::create("take_wflood");
+      // The writes run concurrently with different IDs, so each gets its own
+      // bytes: one remote beat (up to 128 bytes) per write, at least 64 bytes
+      // apart. Sixteen of them stay inside one 4 KB page of OKAY memory.
+      int unsigned stride = (rbytes(rp) > 64) ? rbytes(rp) : 64;
+      for (int unsigned i = 0; i < take_wflood; i++)
+        fl.items.push_back(mk(1'b1, rp, AOU_AXI_WR, 10'h340 + 10'(i),
+                              err_base(1'b0, rp) + 64'h4_0000 + 64'(i) * 64'(stride)));
+      fork
+        run(fl, 1'b1, rp);
+      join_none
+      wait_cycles(16);
+    end
+    for (int unsigned i = 0; i < k; i++)
+      fork
+        automatic int unsigned ii = i;
+        begin
+          wait_cycles(ii);
+          fifo_read(rp, 10'h3F0 - 10'(ii) * 10'h20);
+          n_rd++;
+        end
+      join_none
+    wait (n_rd == k);
+    for (int unsigned i = 0; i < k; i++)
+      fork
+        automatic int unsigned ii = i;
+        begin
+          wait_cycles(ii);
+          fifo_pop(rp, 10'h3F8 - 10'(ii) * 10'h20);
+        end
+      join_none
+    wait fork;  // the pops and the write flood
   endtask
 
   // With take_overlap at or above 0 the pop is issued that many cycles after
   // the debug read without waiting for the read's data: the window has
   // sampled the head for the read by then. A take_flood read just ahead
   // holds the debug read's data back behind its own while the pop's B flows,
-  // so the pop completes first.
+  // so the pop completes first. With read_after_pop a second debug read
+  // follows the pop's B while the first may still be in flight.
   virtual task fifo_take(int unsigned rp);
     if (pop_lead >= 0) begin
       pop_then_read(rp);
@@ -297,6 +489,7 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
       begin
         wait_cycles(take_overlap);
         fifo_pop(rp);
+        if (read_after_pop) fifo_read(rp, 10'h3D0);
       end
     join
     wait fork;
@@ -323,6 +516,7 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
   task resp_part();
     for (int unsigned r = 0; r < cfg.n_rp; r++) begin
       for (int m = 0; m < 2; m++) begin
+        if (m[0] && !reached(r)) continue;
         fork
           automatic int unsigned rr = r;
           automatic bit remote = m[0];
@@ -341,8 +535,9 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
     aou_txn_list_seq rd = aou_txn_list_seq::type_id::create("err_rd");
     // The writes run concurrently with different IDs, so they must not share
     // writable bytes: four 128-byte beats from b+100 would reach the OKAY
-    // bytes the next write puts at b+200.
-    int unsigned dec_len = ((remote ? cfg.remote_bytes : cfg.rp_bytes[rp]) > 64) ? 1 : 3;
+    // bytes the next write puts at b+200. The beat is the one mk uses: the
+    // remote die's width on this RP, or the RP's own width locally.
+    int unsigned dec_len = ((remote ? rbytes(rp) : cfg.rp_bytes[rp]) > 64) ? 1 : 3;
     w.items.push_back(mk(remote, rp, AOU_AXI_WR, 10'h031, b + 64'h00));          // SLVERR
     w.items.push_back(mk(remote, rp, AOU_AXI_WR, 10'h032, b + 64'h100, dec_len)); // DECERR
     w.items.push_back(mk(remote, rp, AOU_AXI_WR, 10'h033, b + 64'h1C0, 3));      // DEC, OKAY
@@ -366,6 +561,7 @@ class aou_axi_err_resp_vseq extends aou_err_base_vseq;
           "+part=split needs legal +max_awburstlen and +max_arburstlen below %0d (got %0d, %0d)",
           SPLIT_LEN, aw, ar))
     for (int unsigned r = 0; r < cfg.n_rp; r++) begin
+      if (!reached(r)) continue;
       fork
         automatic int unsigned rr = r;
         split_one(rr);

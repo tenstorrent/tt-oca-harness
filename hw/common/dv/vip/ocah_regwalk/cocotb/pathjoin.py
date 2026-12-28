@@ -5,10 +5,11 @@
 The generated Python header upper-cases every instance name and has no symbol
 for the declaration of an arrayed block, so it cannot name a register the way
 the RDL hierarchy does (``smc_cla/CDbgAnyChangeHi``, ``wrap/i2c/CTRL``). A walk
-that addresses registers by such a path keeps taking the paths, and their
-order, from the export that has them (IP-XACT), and takes every field property
-from the model. ``join_paths`` is that join: the address is the key, so no
-caller rebuilds a symbol name from a path.
+that takes such paths, and their order, from a path-keyed export (IP-XACT) and
+every field property from the model joins the two with ``join_paths``: the
+address is the key, so no caller rebuilds a symbol name from a path. The SMC
+walks do not use the join: ``smc_rdl_regmap.py`` rebuilds its paths from the
+header.
 
 The join is total in both directions. A path with no model register at its
 address, a model register no path reaches, a width that differs, and an address

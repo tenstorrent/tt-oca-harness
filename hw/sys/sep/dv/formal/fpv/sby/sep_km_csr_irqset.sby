@@ -1,0 +1,101 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+#
+# km_csr IRQ_SET claim on the Key Manager CPU path, with the PicoRV32 core datapath cut. Top
+# sep_km_csr_irqset_sby_top (km_csr real on xbar port 1). The claim and its twins are in
+# sep_km_csr_irqset_props.sv, bound by sep_km_csr_irqset_bind.sv.
+#
+# Cut (yosys cutpoint, after flatten): each listed net loses its driver and takes a free value in
+# every cycle. Kept real: the core memory FSM (mem_state, mem_valid, mem_instr, mem_do_*,
+# mem_wordsize), the mem_addr/mem_wstrb/mem_wdata latches (vendor/tenstorrent/tt-picorv32/upstream/
+# picorv32.sv:642-649), cpu_state, the decoder flops, trap/IRQ control, the wrapper, the AXI
+# adapter, the xbar, the reset conditioner and km_csr. The cut only adds behaviors, so a PASS holds
+# on the uncut core. The script fails unless every listed net exists exactly once before the cut
+# and the cut adds exactly 19 free cells.
+#
+# IRQ lines: the wrapper drives only PicoRV32 irq bits 3-5 and ties the others, irq[1] and irq[2]
+# among them, to 0 (hw/ip/key_manager/rtl/picorv32_wrapper.sv:208-214), but graded runs force
+# irq[1] and irq[2]. The whole 32-bit irq input of the core is reconnected to a new free top input,
+# kmcp_irq_free, with connect -nomap -set (read_slang emits one flat module, so there is no cell to
+# connect -port). check -assert then confirms one driver per net.
+#
+# Assumptions: none. The script removes every assume after flatten and checks that none is left,
+# before and after the cut.
+#
+# Tasks: ast_* must PASS (abc pdr, unbounded). tw_* must FAIL with a replayed trace (abc bmc3,
+# depth 24): each shows that one term of the ast moves on this cut model.
+# Read without FORMAL: picorv32.sv holds a FORMAL block that the slang front end rejects.
+
+[tasks]
+ast_km_cpu_csr_irqset_held : prove
+tw_kmcp_seen : twin
+tw_km_cpu_csr_irqset_wr : twin
+tw_km_cpu_csr_irqset_val : twin
+tw_kmcp_irq_line : twin
+tw_kmcp_irq_pend : twin
+
+[options]
+prove: mode prove
+twin: mode bmc
+twin: depth 24
+timeout 3600
+aigsmt none
+
+[engines]
+prove: abc pdr
+twin: abc bmc3
+
+[script]
+plugin -i slang
+read_slang --top sep_km_csr_irqset_sby_top --compat vcs --single-unit --allow-use-before-declare --timescale=1ns/1ps -f sep_fv.f sep_km_csr_irqset_props.sv sep_km_csr_irqset_sby_top.sv sep_km_csr_irqset_bind.sv
+hierarchy -top sep_km_csr_irqset_sby_top
+flatten
+chformal -assume -remove t:$assume t:$check %u n:*asm_* %d
+select -assert-count 0 t:$assume t:$check %u n:*asm_* %i
+# Free the core irq input (32 bits): one new top input replaces the tied driver.
+select -assert-count 1 w:u_cpu.u_picorv32.irq
+add -input kmcp_irq_free 32
+connect -nomap -set u_cpu.u_picorv32.irq kmcp_irq_free
+check -assert
+# Cut list: 19 nets. Each name must resolve once; a renamed net fails the setup here.
+select -assert-count 1 w:u_cpu.u_picorv32.reg_pc
+select -assert-count 1 w:u_cpu.u_picorv32.reg_next_pc
+select -assert-count 1 w:u_cpu.u_picorv32.reg_op1
+select -assert-count 1 w:u_cpu.u_picorv32.reg_op2
+select -assert-count 1 w:u_cpu.u_picorv32.reg_out
+select -assert-count 1 w:u_cpu.u_picorv32.reg_sh
+select -assert-count 1 w:u_cpu.u_picorv32.alu_out_q
+select -assert-count 1 w:u_cpu.u_picorv32.mem_rdata_q
+select -assert-count 1 w:u_cpu.u_picorv32.mem_rdata
+select -assert-count 1 w:u_cpu.u_picorv32.cpuregs_rs1
+select -assert-count 1 w:u_cpu.u_picorv32.cpuregs_rs2
+select -assert-count 1 w:u_cpu.u_picorv32.pcpi_mul_wr
+select -assert-count 1 w:u_cpu.u_picorv32.pcpi_mul_rd
+select -assert-count 1 w:u_cpu.u_picorv32.pcpi_mul_wait
+select -assert-count 1 w:u_cpu.u_picorv32.pcpi_mul_ready
+select -assert-count 1 w:u_cpu.u_picorv32.pcpi_div_wr
+select -assert-count 1 w:u_cpu.u_picorv32.pcpi_div_rd
+select -assert-count 1 w:u_cpu.u_picorv32.pcpi_div_wait
+select -assert-count 1 w:u_cpu.u_picorv32.pcpi_div_ready
+select -set cut w:u_cpu.u_picorv32.reg_pc w:u_cpu.u_picorv32.reg_next_pc w:u_cpu.u_picorv32.reg_op1 w:u_cpu.u_picorv32.reg_op2 w:u_cpu.u_picorv32.reg_out w:u_cpu.u_picorv32.reg_sh w:u_cpu.u_picorv32.alu_out_q w:u_cpu.u_picorv32.mem_rdata_q w:u_cpu.u_picorv32.mem_rdata w:u_cpu.u_picorv32.cpuregs_rs1 w:u_cpu.u_picorv32.cpuregs_rs2 w:u_cpu.u_picorv32.pcpi_mul_wr w:u_cpu.u_picorv32.pcpi_mul_rd w:u_cpu.u_picorv32.pcpi_mul_wait w:u_cpu.u_picorv32.pcpi_mul_ready w:u_cpu.u_picorv32.pcpi_div_wr w:u_cpu.u_picorv32.pcpi_div_rd w:u_cpu.u_picorv32.pcpi_div_wait w:u_cpu.u_picorv32.pcpi_div_ready
+select -assert-count 19 @cut
+select -set pre_any t:$anyseq
+cutpoint @cut
+select -assert-count 19 t:$anyseq @pre_any %d
+select -assert-count 0 t:$assume t:$check %u n:*asm_* %i
+select -set asserts t:$assert t:$check %u
+ast_km_cpu_csr_irqset_held: select -set keep @asserts n:*ast_km_cpu_csr_irqset_held* %i
+tw_kmcp_seen: select -set keep @asserts n:*tw_kmcp_seen* %i
+tw_km_cpu_csr_irqset_wr: select -set keep @asserts n:*tw_km_cpu_csr_irqset_wr* %i
+tw_km_cpu_csr_irqset_val: select -set keep @asserts n:*tw_km_cpu_csr_irqset_val* %i
+tw_kmcp_irq_line: select -set keep @asserts n:*tw_kmcp_irq_line* %i
+tw_kmcp_irq_pend: select -set keep @asserts n:*tw_kmcp_irq_pend* %i
+select -assert-count 1 @keep
+chformal -assert -remove @asserts @keep %d
+prep -top sep_km_csr_irqset_sby_top
+
+[files]
+../../build/sep_fv.f
+../../props/sep_km_csr_irqset_props.sv
+../../props/sep_km_csr_irqset_bind.sv
+sep_km_csr_irqset_sby_top.sv

@@ -64,6 +64,22 @@ image: every field including the reserved bits carries random data (its
 `SBOOT_DIS.disable_secure_boot` is 1). It is a committed image, and every test
 loading the bare `+sep_efuse_preload` depends on its exact contents.
 
+## Committed shadow preload
+
+`../sep_efuse_lc_test_dev.hex` is the `--emit` output of
+`sep_efuse_lc_test_dev.toml`, committed because the RTL reads it directly: a
+CPU firmware boot test that skips fuse sense names it with
+`+sep_shadow_reg_preload`, so the life-cycle state permits SEP core debug and
+the CPU takes its reset vector from the reset-vector TDR. Regenerate it from
+`hw/sys/sep/dv` with Python 3.11 or later (the script re-runs itself under the
+repository `.venv` when the interpreter is older):
+
+    python3 cocotb/env/sep_generate_efuse_preload.py --emit tb/efuse_preloads/efuse_configurations/sep_efuse_lc_test_dev.toml
+
+The script writes `tb/efuse_preloads/sep_efuse_lc_test_dev.hex`.
+`tools/dv/tests/test_sep_committed_boot_images.py` fails when the committed
+image differs from that output.
+
 ## Placement comes from the register map
 
 Register offsets, field bit ranges and lock bit positions are all read from the

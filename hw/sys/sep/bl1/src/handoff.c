@@ -42,7 +42,7 @@ bl1_result_t bl1_check_handoff(const struct bl0_state *state, const uint8_t *bod
 
     const uint32_t payload_addr = state->sep_sram_manifest_addr + payload_off;
     const uint32_t payload_len = (uint32_t)toc.payload_length;
-    if (state->bl1_image_src_addr < payload_addr ||
+    if ((state->bl1_image_src_addr & 3u) != 0u || state->bl1_image_src_addr < payload_addr ||
         state->bl1_image_src_addr - payload_addr >= payload_len) {
         return fail(detail, BL1_HANDOFF_DETAIL_BL1_SOURCE);
     }

@@ -13,6 +13,12 @@ release by more than ``PIPE_HOLD_CYCLES`` still shows a stalled B. A
 response that does not arrive within ``timeout_cycles`` after the release
 leaves its event unset, so the caller's check reports it as missing.
 
+``held_burst`` issues groups of single-beat reads and writes with the chosen
+response channels held. Each group goes out once the fabric has stopped taking
+the requests of the group before it, and the holds end once the last group has
+stopped too. ``skewed_burst`` issues writes and reads with a fixed number of
+clocks between the first write and the first read, and holds nothing.
+
 The caller owns the ``AbrBusWatch`` whose record (``rec``) the helpers read,
 and grades the counts they return.
 """
@@ -25,6 +31,7 @@ from typing import Any
 
 import cocotb
 from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
+from cocotb.utils import get_sim_time
 
 from seq_lib.sep_abr_bus_seq import ACCESS_TIMEOUT_CYCLES, BusRecord
 
@@ -48,14 +55,20 @@ async def wait_until(cond: Callable[[], bool], cycles: int) -> bool:
 class HandshakeCount:
     """Clocks with VALID and READY both high on one channel of a TB master port.
 
-    Sampled in ReadOnly after each clock edge while started.
+    ``waits`` counts the clocks with VALID high and READY low. Sampled in
+    ReadOnly after each clock edge while started. A VALID or READY sample that
+    is not 0 or 1 is neither a handshake nor a wait: it is recorded and
+    ``stop()`` raises, so an unresolved channel cannot pass as stalled or idle.
     """
 
     def __init__(self, bus: str, channel: str) -> None:
         top: Any = cocotb.top
+        self._name = f"{bus} {channel.upper()}"
         self._valid = getattr(top, f"{bus}_{channel}valid")
         self._ready = getattr(top, f"{bus}_{channel}ready")
         self.count = 0
+        self.waits = 0
+        self._unknown: str | None = None
         self._task: Any = None
 
     def start(self) -> None:
@@ -65,6 +78,9 @@ class HandshakeCount:
         if self._task is not None:
             self._task.cancel()
             self._task = None
+        if self._unknown is not None:
+            msg, self._unknown = self._unknown, None
+            raise AssertionError(msg)
         return self.count
 
     async def _run(self) -> None:
@@ -72,8 +88,19 @@ class HandshakeCount:
         while True:
             await RisingEdge(clk)
             await ReadOnly()
-            if str(self._valid.value) == "1" and str(self._ready.value) == "1":
-                self.count += 1
+            valid, ready = str(self._valid.value), str(self._ready.value)
+            if valid not in ("0", "1") or ready not in ("0", "1"):
+                self._unknown = self._unknown or (
+                    f"CTRL-MISSING HELD-PIPE-HS: {self._name} VALID={valid} READY={ready} "
+                    f"at {get_sim_time('ns')} ns; an unresolved sample is "
+                    "neither a handshake nor a wait, so the counts cannot be graded"
+                )
+                continue
+            if valid == "1":
+                if ready == "1":
+                    self.count += 1
+                else:
+                    self.waits += 1
 
 
 @dataclass
@@ -146,3 +173,106 @@ async def held_writes(
         w_hold.pause = b_hold.pause = False
         w_count.stop()
     return HeldWrites(evs, aw_in_w_hold, w_in_w_hold, wr_in_b_hold)
+
+
+@dataclass(frozen=True)
+class PipeAccess:
+    """One single-beat access of ``held_burst``; ``data`` None is a read of ``nbytes``."""
+
+    addr: int
+    axi_id: int
+    size: int
+    data: bytes | None = None
+    nbytes: int = 0
+
+
+@dataclass
+class HeldBurst:
+    """The events of ``held_burst`` in issue order and the waits taken before the release."""
+
+    evs: list[Any]
+    aw_wait: int  # clocks with AWVALID high and AWREADY low before the release
+    ar_wait: int
+    w_wait: int
+
+
+def _issue(drv: Any, acc: PipeAccess) -> Any:
+    if acc.data is None:
+        return drv.init_read(acc.addr, acc.nbytes, arid=acc.axi_id, size=acc.size)
+    return drv.init_write(acc.addr, acc.data, awid=acc.axi_id, size=acc.size)
+
+
+async def _wait_quiet(rec: BusRecord) -> None:
+    """Wait until no AW or AR handshake for ``PIPE_HOLD_CYCLES`` clocks, at most
+    ``PIPE_ISSUE_CYCLES`` clocks."""
+    clk = cocotb.top.clk_i
+    last, quiet = len(rec.aw) + len(rec.ar), 0
+    for _ in range(PIPE_ISSUE_CYCLES):
+        await RisingEdge(clk)
+        now = len(rec.aw) + len(rec.ar)
+        quiet = quiet + 1 if now == last else 0
+        last = now
+        if quiet >= PIPE_HOLD_CYCLES:
+            return
+
+
+async def held_burst(
+    drv: Any,
+    rec: BusRecord,
+    bus: str,
+    groups: list[list[PipeAccess]],
+    *,
+    hold: str,
+    timeout_cycles: int = ACCESS_TIMEOUT_CYCLES,
+) -> HeldBurst:
+    """Issue ``groups`` in order with the response channels in ``hold`` ("b", "r") held.
+
+    A group goes out once the AW and AR channels have been quiet for
+    ``PIPE_HOLD_CYCLES`` clocks after the group before it. The holds end once
+    the channels are quiet after the last group.
+    """
+    holds = [
+        drv.channels[k] for c, k in (("b", "b_ready_delay"), ("r", "r_ready_delay")) if c in hold
+    ]
+    counts = {c: HandshakeCount(bus, c) for c in ("aw", "ar", "w")}
+    for c in counts.values():
+        c.start()
+    evs: list[Any] = []
+    try:
+        for h in holds:
+            h.pause = True
+        for group in groups:
+            evs += [_issue(drv, a) for a in group]
+            await _wait_quiet(rec)
+        for c in counts.values():
+            c.stop()
+        for h in holds:
+            h.pause = False
+        await wait_until(lambda: all(ev.is_set() for ev in evs), timeout_cycles)
+    finally:
+        for h in holds:
+            h.pause = False
+        for c in counts.values():
+            c.stop()
+    return HeldBurst(evs, counts["aw"].waits, counts["ar"].waits, counts["w"].waits)
+
+
+async def skewed_burst(
+    drv: Any,
+    writes: list[PipeAccess],
+    reads: list[PipeAccess],
+    skew: int,
+    *,
+    timeout_cycles: int = ACCESS_TIMEOUT_CYCLES,
+) -> tuple[list[Any], list[Any]]:
+    """Issue ``writes`` and ``reads``, the reads ``skew`` clocks after the writes
+    (before them for a negative ``skew``); return (write events, read events)."""
+    clk = cocotb.top.clk_i
+    first, second = (writes, reads) if skew >= 0 else (reads, writes)
+    evs_first = [_issue(drv, a) for a in first]
+    if skew:
+        await ClockCycles(clk, abs(skew))
+    evs_second = [_issue(drv, a) for a in second]
+    evs = evs_first + evs_second
+    await wait_until(lambda: all(ev.is_set() for ev in evs), timeout_cycles)
+    return (evs_first, evs_second) if skew >= 0 else (evs_second, evs_first)

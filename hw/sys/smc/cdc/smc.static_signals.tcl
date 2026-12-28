@@ -34,15 +34,6 @@ proc _smc_static_pin { path } {
 
 # The following can be marked as Quasi-static
 
-# Final before ext_boot_seq_done_i rises and held until the next cold reset, as the
-# integrator guide requires (smu-smc.adoc, Integration Requirements).
-_smc_static_port {mem_repair_done_i}
-_smc_static_port {mem_repair_success_i}
-_smc_static_port {mem_repair_abort_i}
-_smc_static_port {mbist_done_i}
-_smc_static_port {mbist_pass_i}
-_smc_static_port {mbist_abort_i}
-
 # Boot Stall
 _smc_static_port {pad2core_i[57]}
 
@@ -52,6 +43,10 @@ _smc_static_port {lc_state_i}
 # will transition once as a strap (one time capture on cold reset de-assertion)
 _smc_static_port {smc_disable_sram_auto_init_i}
 _smc_static_port {chiplet_is_primary_i}
+
+# Core boot address straps, settled before primary reset releases and held until it next asserts
+_smc_static_port {smc_core_reset_vector_strap_valid_i}
+_smc_static_port {smc_core_reset_vector_strap_i}
 
 # controlled by internal register, expected to set once during boot and not expected to change frequently
 _smc_static_port {smc_region_size_o*}

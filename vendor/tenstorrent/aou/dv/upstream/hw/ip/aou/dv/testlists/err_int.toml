@@ -3,10 +3,10 @@
 
 schema_version = 1
 
-# Error and interrupt registers (stream G).
+# Error and interrupt registers.
 #
 # AXI error responses, the response error debug FIFO, ID mismatch, credit
-# violations and interrupts (plan 2.9, 2.19; TB=t1). Format as in link.yaml.
+# violations and interrupts (plan items 9.x, 19.x; TB=t1). Format as in link.toml.
 #
 # Scenario -> test-plan items: plan_ids.yaml. Scenario names are unique across
 # every list all.toml includes; a name carries the plusargs, target or area only
@@ -30,7 +30,8 @@ tags = ["err_int"]
 run_modes = ["err_int"]
 
 # Splitter error merge: 16-beat remote bursts split into sub-bursts, one (or
-# two) of which hit a 32-byte error region; merged BRESP and per-beat RRESP.
+# two) of which hit an error region one RP beat wide; merged BRESP and
+# per-beat RRESP.
 [[tests]]
 name = "aou_axi_err_resp_test.part-split.max_awburstlen-3.max_arburstlen-3"
 module = { uvm = "aou_axi_err_resp_test" }
@@ -92,6 +93,19 @@ tags = ["err_int"]
 run_modes = ["err_int"]
 args = ["+part=fifo", "+dbg_len=63", "+dbg_cache=2", "+agg_en=1", "+remote_bytes=32"]
 
+# The same with 16-byte pops on every RP width (1024, 512 and 256 bits): a
+# modifiable multi-beat write narrower than any RP, which the aggregator would
+# merge on each of them, must still reach the window whole.
+[[tests]]
+name = "aou_axi_err_resp_test.part-fifo.dbg_len-3.dbg_cache-2.dbg_pop_size-4.agg_en-1.remote_bytes-32.4xmix4211-sp128"
+module = { uvm = "aou_axi_err_resp_test" }
+target = "4xmix4211-sp128"
+seed = 1
+reseed = 2
+tags = ["err_int"]
+run_modes = ["err_int"]
+args = ["+part=fifo", "+dbg_len=3", "+dbg_cache=2", "+dbg_pop_size=4", "+agg_en=1", "+remote_bytes=32"]
+
 # Failing reads the read aggregator merged: two 32-byte remote beats become one
 # 64-byte M-port beat whose error pushes one entry per remote beat (MAS 3.8.3,
 # 7.2.4); the pops drain them. The debug accesses stay single-beat.
@@ -108,6 +122,32 @@ args = ["+part=fifo", "+err_len=1", "+agg_en=1", "+remote_bytes=32"]
 # The same, with the failing transactions at a 32-byte offset: the first
 # aggregated M-port beat is based below the read's start and holds one of its
 # two beats, the second holds the other.
+# Debug-window takes two at a time: two 16-beat reads of the head one cycle
+# apart, so the second request is accepted while the first burst is still being
+# returned, then two pops one cycle apart. Then four-beat accesses, up to three
+# at once, with six OKAY writes just ahead of each group and one WriteResp
+# credit, on every configuration: the writes' responses back up, so the first
+# pop's response waits at the window while the second pop's address and data
+# are accepted and the third pop's address waits for the window.
+# aou_t1_dbg_fifo_chk checks every read and pop.
+[[tests]]
+name = "aou_axi_err_resp_test.part-fifo.take_pair-1.dbg_len-15"
+module = { uvm = "aou_axi_err_resp_test" }
+seed = 1
+reseed = 2
+tags = ["err_int"]
+run_modes = ["err_int"]
+args = ["+part=fifo", "+take_pair=1", "+dbg_len=15"]
+
+[[tests]]
+name = "aou_axi_err_resp_test.part-fifo.take_pair-1.take_group-3.take_wflood-6.dbg_len-3.wresp_crd-1.crd_delay-48"
+module = { uvm = "aou_axi_err_resp_test" }
+seed = 1
+reseed = 2
+tags = ["err_int"]
+run_modes = ["err_int"]
+args = ["+part=fifo", "+take_pair=1", "+take_group=3", "+take_wflood=6", "+dbg_len=3", "+wresp_crd=1", "+crd_delay=48"]
+
 [[tests]]
 name = "aou_axi_err_resp_test.part-fifo.err_len-1.err_off-32.agg_en-1.remote_bytes-32.4x512-sp64"
 module = { uvm = "aou_axi_err_resp_test" }
@@ -193,6 +233,20 @@ tags = ["err_int"]
 run_modes = ["err_int"]
 args = ["+part=fifo", "+take_overlap=4", "+take_flood=15"]
 
+# As above, and once each pop has completed a second debug read with another
+# ID, issued while the first still waits behind the flood. It was issued after
+# the pop, so it must return the entry behind the popped one, never the popped
+# one, and it settles which of two errors pushed together is left.
+[[tests]]
+name = "aou_axi_err_resp_test.part-fifo.take_overlap-4.take_flood-15.read_after_pop-1.4x512-sp64"
+module = { uvm = "aou_axi_err_resp_test" }
+target = "4x512-sp64"
+seed = 1
+reseed = 2
+tags = ["err_int"]
+run_modes = ["err_int"]
+args = ["+part=fifo", "+take_overlap=4", "+take_flood=15", "+read_after_pop=1"]
+
 # Each debug pop issued first and the debug read 16 cycles later, behind an
 # OKAY write whose B holds the RP's only WriteResp credit: the pop takes the
 # head before the read becomes active, and the read's data completes before
@@ -253,8 +307,9 @@ tags = ["err_int"]
 run_modes = ["err_int"]
 args = ["+side=mgr", "+kind=b", "+mask=1"]
 
-# Detection only (decision D8): status, INFO, interrupt and mask are checked,
-# then a hard reset ends the scenario without the write-1 clear.
+# Detection only (decision D22): status, INFO, interrupt and mask are checked,
+# then a hard reset ends the scenario without the write-1 clear, after which the
+# RP's mismatch bits must read clear.
 [[tests]]
 name = "aou_id_mismatch_test.side-mgr.kind-b.detect_only-1"
 module = { uvm = "aou_id_mismatch_test" }
@@ -316,6 +371,102 @@ reseed = 2
 tags = ["err_int"]
 run_modes = ["err_int"]
 args = ["+side=sub", "+kind=b", "+mask=1"]
+
+# Stray response while traffic is outstanding on the port: detection must compare
+# IDs (plan 9.9-9.12). On the M port, +split=1 has the DUT split every in-flight
+# burst into two-beat sub-bursts and +split=31 sets the 32-beat limit, which
+# leaves them whole unless the remote die is wider than the RP; on the S port
+# each seed draws the limit. The RP's port and its in-flight traffic are not
+# judged from the stray to the reset that ends the scenario: I_RESETN and I_PRESETN
+# when the DUT has not taken the stray (MAS 7.2.2), or AOU_SW_RESET with the local
+# agents' reset when it has (decision D22, aou_id_mismatch_vseq).
+[[tests]]
+name = "aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-1"
+module = { uvm = "aou_id_mismatch_test" }
+seed = 1
+reseed = 2
+tags = ["err_int"]
+run_modes = ["err_int"]
+args = ["+side=mgr", "+kind=b", "+inflight=1", "+split=1"]
+
+[[tests]]
+name = "aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-31"
+module = { uvm = "aou_id_mismatch_test" }
+seed = 1
+reseed = 2
+tags = ["err_int"]
+run_modes = ["err_int"]
+args = ["+side=mgr", "+kind=b", "+inflight=1", "+split=31"]
+
+[[tests]]
+name = "aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-1"
+module = { uvm = "aou_id_mismatch_test" }
+seed = 1
+reseed = 2
+tags = ["err_int"]
+run_modes = ["err_int"]
+args = ["+side=mgr", "+kind=r", "+inflight=1", "+split=1"]
+
+[[tests]]
+name = "aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-31"
+module = { uvm = "aou_id_mismatch_test" }
+seed = 1
+reseed = 2
+tags = ["err_int"]
+run_modes = ["err_int"]
+args = ["+side=mgr", "+kind=r", "+inflight=1", "+split=31"]
+
+# The same on 4 RPs of 1024, 512, 256 and 256 bits on a 128 B FDI: the other RPs'
+# traffic runs and is judged while one RP is given up on.
+[[tests]]
+name = "aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-1.4xmix4211-sp128"
+module = { uvm = "aou_id_mismatch_test" }
+target = "4xmix4211-sp128"
+seed = 1
+tags = ["err_int"]
+run_modes = ["err_int"]
+args = ["+side=mgr", "+kind=b", "+inflight=1", "+split=1"]
+
+[[tests]]
+name = "aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-1.4xmix4211-sp128"
+module = { uvm = "aou_id_mismatch_test" }
+target = "4xmix4211-sp128"
+seed = 1
+tags = ["err_int"]
+run_modes = ["err_int"]
+args = ["+side=mgr", "+kind=r", "+inflight=1", "+split=1"]
+
+# On the S port only the detection of the stray is judged before the reset: what
+# the DUT presents there in that window (tenstorrent/tt-oca-harness-aou#208) is
+# logged, not reported.
+[[tests]]
+name = "aou_id_mismatch_test.side-sub.kind-b.inflight-1"
+module = { uvm = "aou_id_mismatch_test" }
+seed = 1
+reseed = 2
+tags = ["err_int"]
+run_modes = ["err_int"]
+args = ["+side=sub", "+kind=b", "+inflight=1"]
+
+[[tests]]
+name = "aou_id_mismatch_test.side-sub.kind-r.inflight-1"
+module = { uvm = "aou_id_mismatch_test" }
+seed = 1
+reseed = 2
+tags = ["err_int"]
+run_modes = ["err_int"]
+args = ["+side=sub", "+kind=r", "+inflight=1"]
+
+# The same with the local manager holding RREADY low while each stray ReadData
+# arrives; the mismatch must be reported once RREADY is released.
+[[tests]]
+name = "aou_id_mismatch_test.side-sub.kind-r.inflight-1.rready_low-1"
+module = { uvm = "aou_id_mismatch_test" }
+seed = 1
+reseed = 2
+tags = ["err_int"]
+run_modes = ["err_int"]
+args = ["+side=sub", "+kind=r", "+inflight=1", "+rready_low=1"]
 
 [[tests]]
 name = "aou_int_test.mode-w1c"
@@ -380,6 +531,37 @@ tags = ["err_int"]
 run_modes = ["err_int"]
 args = ["+mode=race"]
 
+# Every mode in one run: the race follows the multi part's link recovery.
+[[tests]]
+name = "aou_int_test.mode-all"
+module = { uvm = "aou_int_test" }
+seed = 1
+reseed = 2
+tags = ["err_int"]
+run_modes = ["err_int"]
+args = ["+mode=all"]
+
+[[tests]]
+name = "aou_int_test.mode-all.4xmix4211-sp128"
+module = { uvm = "aou_int_test" }
+target = "4xmix4211-sp128"
+seed = 1
+reseed = 2
+tags = ["err_int"]
+run_modes = ["err_int"]
+args = ["+mode=all"]
+
+# Nothing pending: status reads with the masks clear and all set, and a write of 1
+# to every clear W1C status bit, which leaves it clear and raises nothing.
+[[tests]]
+name = "aou_int_test.mode-idle"
+module = { uvm = "aou_int_test" }
+seed = 1
+reseed = 2
+tags = ["err_int"]
+run_modes = ["err_int"]
+args = ["+mode=idle"]
+
 # 9.18: debug address programmed with RPn_ERROR_INFO_ACCESS_EN=0 is ordinary memory
 # (scoreboard); on 4x512-sp64 RPs 0 and 2 keep the window and run the FIFO checks.
 [[tests]]
@@ -427,7 +609,7 @@ args = ["+part=fifo"]
 
 [[groups]]
 name = "err_int"
-expected_count = 39
+expected_count = 55
 tests = [
   "aou_axi_err_resp_test",
   "aou_axi_err_resp_test.4x512-sp64",
@@ -437,12 +619,16 @@ tests = [
   "aou_axi_err_resp_test.part-fifo.dbg_len-max",
   "aou_axi_err_resp_test.part-fifo.dbg_len-3.max_awburstlen-0.max_arburstlen-0",
   "aou_axi_err_resp_test.part-fifo.dbg_len-63.dbg_cache-2.agg_en-1.remote_bytes-32.4x512-sp64",
+  "aou_axi_err_resp_test.part-fifo.dbg_len-3.dbg_cache-2.dbg_pop_size-4.agg_en-1.remote_bytes-32.4xmix4211-sp128",
   "aou_axi_err_resp_test.part-fifo.err_len-1.agg_en-1.remote_bytes-32.4x512-sp64",
   "aou_axi_err_resp_test.part-fifo.err_len-1.agg_en-1.remote_bytes-32.rdata_crd-8.crd_delay-64.flood-1.flood_len-3.pair_gap-64.4x512-sp64",
   "aou_axi_err_resp_test.part-fifo.err_len-1.agg_en-1.remote_bytes-32.rdata_crd-8.crd_delay-64.flood-1.flood_len-3.pair_gap-64.pair_writes-3.4x512-sp64",
   "aou_axi_err_resp_test.part-fifo.err_len-7.agg_en-1.remote_bytes-32.pair_gap-64.4xmix2144-sp64",
   "aou_axi_err_resp_test.part-fifo.take_overlap-4.take_flood-15.4x512-sp64",
+  "aou_axi_err_resp_test.part-fifo.take_overlap-4.take_flood-15.read_after_pop-1.4x512-sp64",
   "aou_axi_err_resp_test.part-fifo.pop_lead-16.wresp_crd-1.crd_delay-256.4x512-sp64",
+  "aou_axi_err_resp_test.part-fifo.take_pair-1.dbg_len-15",
+  "aou_axi_err_resp_test.part-fifo.take_pair-1.take_group-3.take_wflood-6.dbg_len-3.wresp_crd-1.crd_delay-48",
   "aou_axi_err_resp_test.part-fifo.err_len-1.err_off-32.agg_en-1.remote_bytes-32.4x512-sp64",
   "aou_axi_err_resp_test.part-fifo.err_len-3.err_off-32.agg_en-1.remote_bytes-32.max_awburstlen-3.max_arburstlen-1.4x512-sp64",
   "aou_axi_err_resp_test.part-fifo.err_off-32.1x256-sp32",
@@ -457,6 +643,15 @@ tests = [
   "aou_id_mismatch_test.side-sub.kind-b.4x512-sp64",
   "aou_id_mismatch_test.side-sub.kind-r",
   "aou_id_mismatch_test.side-sub.kind-b.mask-1",
+  "aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-1",
+  "aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-31",
+  "aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-1",
+  "aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-31",
+  "aou_id_mismatch_test.side-mgr.kind-b.inflight-1.split-1.4xmix4211-sp128",
+  "aou_id_mismatch_test.side-mgr.kind-r.inflight-1.split-1.4xmix4211-sp128",
+  "aou_id_mismatch_test.side-sub.kind-b.inflight-1",
+  "aou_id_mismatch_test.side-sub.kind-r.inflight-1",
+  "aou_id_mismatch_test.side-sub.kind-r.inflight-1.rready_low-1",
   "aou_int_test.mode-w1c",
   "aou_int_test.mode-early",
   "aou_int_test.mode-early.4x512-sp64",
@@ -464,6 +659,9 @@ tests = [
   "aou_int_test.mode-multi",
   "aou_int_test.mode-multi.4x512-sp64",
   "aou_int_test.mode-race",
+  "aou_int_test.mode-all",
+  "aou_int_test.mode-all.4xmix4211-sp128",
+  "aou_int_test.mode-idle",
   "aou_axi_err_resp_test.T1_VSEQ-aou_dbg_off_vseq",
   "aou_axi_err_resp_test.T1_VSEQ-aou_dbg_off_vseq.dbg_on-5",
   "aou_axi_err_resp_test.part-fifo.1x256-sp32",

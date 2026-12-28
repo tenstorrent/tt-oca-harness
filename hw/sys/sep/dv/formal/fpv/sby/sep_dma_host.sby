@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+#
+# Write order of the secure_dma host bridge inside sep_dma_wrap (../../props/sep_dma_host_props.sv),
+# top sep_dma_wrap with the parameters sep gives it. The host bridge's whole downstream is real:
+# axi_lite_to_axi, axi_dw_upsizer and the alias remap up to dma_req_o; dma_resp_i is a free input
+# with no protocol rule on it. The clock is modelled explicitly (multiclock on) because secure_dma
+# clocks its FSM from a latch-based clock gate. The register TL-UL port and the SHA-2 ready, done
+# and digest nets are cut, so they are free at every step: a superset of what the register bus and
+# the engine can present. Only assumption: the reset model of sep_dma_wrap_sby_env.sv (counted).
+#
+# One task per label: the task removes every other assert after flatten and checks that its label
+# is there exactly once. A task named ast_* must PASS: the property holds unbounded. A task named
+# tw_* is a twin and must FAIL with a counterexample that replays the failure: it shows that the
+# signals of the ast_ labels move in this model, so their proofs are not vacuous. aigsmt none keeps
+# the AIGER witness and skips the SMT replay; run_sep_fv.sh replays the witness with yosys sim.
+# See ../../README.md.
+
+[tasks]
+ast_t2a_w_done_alone
+ast_t2a_w_done_held
+tw_t2a_aw_first
+tw_t2a_w_hs
+tw_t2a_aw_stall
+
+[options]
+mode prove
+timeout 14400
+aigsmt none
+multiclock on
+
+[engines]
+abc pdr
+
+[script]
+plugin -i slang
+read_slang -D FORMAL --top sep_dma_wrap -G ALERT_ASYNC_ON=0 -G ALERT_SKEW_CYCLES=0 -G SECURE_DMA_REG_MAP_BASE_ADDR=32'h10800000 --compat vcs --single-unit --allow-use-before-declare --timescale=1ns/1ps -f sep_fv.f sep_dma_wrap_sby_env.sv sep_dma_host_props.sv sep_dma_host_bind.sv
+hierarchy -top sep_dma_wrap
+flatten
+select -assert-count 1 sep_dma_wrap/w:tl_d_i
+cutpoint sep_dma_wrap/w:tl_d_i
+select -assert-count 1 sep_dma_wrap/w:u_secure_dma.sha2_ready
+cutpoint sep_dma_wrap/w:u_secure_dma.sha2_ready
+select -assert-count 1 sep_dma_wrap/w:u_secure_dma.sha2_hash_done
+cutpoint sep_dma_wrap/w:u_secure_dma.sha2_hash_done
+select -assert-count 1 sep_dma_wrap/w:u_secure_dma.sha2_digest
+cutpoint sep_dma_wrap/w:u_secure_dma.sha2_digest
+chformal -assume -remove t:$assume t:$check %u n:*asm_* %d
+select -assert-count 1 t:$assume t:$check %u n:*asm_* %i
+select -set asserts t:$assert t:$check %u
+ast_t2a_w_done_alone: select -set keep @asserts n:*ast_t2a_w_done_alone* %i
+ast_t2a_w_done_held: select -set keep @asserts n:*ast_t2a_w_done_held* %i
+tw_t2a_aw_first: select -set keep @asserts n:*tw_t2a_aw_first* %i
+tw_t2a_w_hs: select -set keep @asserts n:*tw_t2a_w_hs* %i
+tw_t2a_aw_stall: select -set keep @asserts n:*tw_t2a_aw_stall* %i
+select -assert-count 1 @keep
+chformal -assert -remove @asserts @keep %d
+prep -top sep_dma_wrap
+
+[files]
+../../build/sep_fv.f
+sep_dma_wrap_sby_env.sv
+../../props/sep_dma_host_props.sv
+../../props/sep_dma_host_bind.sv

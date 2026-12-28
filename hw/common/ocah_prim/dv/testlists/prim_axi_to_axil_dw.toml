@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+schema_version = 1
+
+# prim_axi_to_axil_dw IP-level scenarios.
+
+[[tests]]
+name = "axi_to_axil_dw_bresp"
+module = { cocotb = "axi_to_axil_dw_bresp_test" }
+seed = 1
+timeout_sec = 600
+tags = ["smoke", "ci"]
+run_modes = ["smoke"]
+
+[[groups]]
+name = "smoke"
+tests = ["axi_to_axil_dw_bresp"]
+
+[[groups]]
+name = "all"
+tests = ["axi_to_axil_dw_bresp"]

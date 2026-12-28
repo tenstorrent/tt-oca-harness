@@ -139,9 +139,12 @@ create_reset -name BOOT_STALL_N [cdc_inst "u_smc_peripherals/boot_stall_sticky/Q
 
 # u_refclk_counter (inside u_smc_cpu_ctrl_wrap): prim_refclk_count_w_cdc syncs the
 # primary reset into the SMCCLK (write) and REFCLK (read) domains using two WIDTH=16
-# prim_sync_reset chains. Source: hw/common/ocah_prim/rtl/prim_refclk_count_w_cdc.sv.
+# prim_sync_reset chains; its load-settled pulse synchronizer syncs the REFCLK tail back
+# into SMCCLK with a WIDTH=3 chain, whose last stage is gen_sync.u_sync. Sources:
+# hw/common/ocah_prim/rtl/prim_refclk_count_w_cdc.sv, prim_sync3_pulse.sv.
 create_reset -name PRIMARY_RESET_N_REFCNT_SMC_CLK [cdc_inst "${cpu_ctrl_wrap_hier}/u_refclk_counter/u_prst_wr_clk_domain_sync/gen_rst_sync_stage\[15\].u_sync_dffr/q_o"] -both -type reset -value low -disable_assertions_db
 create_reset -name PRIMARY_RESET_N_REFCNT_REF_CLK [cdc_inst "${cpu_ctrl_wrap_hier}/u_refclk_counter/u_prst_rd_clk_domain_sync/gen_rst_sync_stage\[15\].u_sync_dffr/q_o"] -both -type reset -value low -disable_assertions_db
+create_reset -name PRIMARY_RESET_N_REFCNT_SETTLED_SMC_CLK [cdc_inst "${cpu_ctrl_wrap_hier}/u_refclk_counter/u_sync_load_settled/u_dest/u_src_reset_n_sync/gen_sync.u_sync/q_o"] -both -type reset -value low -disable_assertions_db
 
 # AVS-bus controller internal reset sync (hw/ip/avsbus_controller/rtl/avsbus_controller.sv).
 #   apb_clk_reset_sync : 6-stage sync of rst_ni = rst_primary_periph_clk_n into clk_reg_i (PERIPHCLK).
@@ -204,7 +207,13 @@ set_rdc_define_assertion_sequence \
 # PRIMARY_RESET_N_SMC_CLK => u_refclk_counter prstb syncs (both clock domains).
 set_rdc_define_assertion_sequence \
     -from_reset {PRIMARY_RESET_N_SMC_CLK} \
-    -to_reset {PRIMARY_RESET_N_REFCNT_SMC_CLK PRIMARY_RESET_N_REFCNT_REF_CLK}
+    -to_reset {PRIMARY_RESET_N_REFCNT_SMC_CLK PRIMARY_RESET_N_REFCNT_REF_CLK PRIMARY_RESET_N_REFCNT_SETTLED_SMC_CLK}
+
+# PRIMARY_RESET_N_REFCNT_REF_CLK => the load-settled synchronizer's tail, whose chain
+# it asynchronously resets.
+set_rdc_define_assertion_sequence \
+    -from_reset {PRIMARY_RESET_N_REFCNT_REF_CLK} \
+    -to_reset {PRIMARY_RESET_N_REFCNT_SETTLED_SMC_CLK}
 
 # PRIMARY_PERIPH_CLK => AVS APB clock reset sync.
 # u_avsbus_controller.rst_ni = rst_primary_periph_clk_n (PRIMARY_RESET_N_PERIPH_CLK)
@@ -233,3 +242,14 @@ asyncrst_assert_sequence \
 asyncrst_assert_sequence \
     -from_reset {AVS_APB_CLK_RESET_N} \
     -to_reset {PRIMARY_RESET_N PRIMARY_RESET_N_SMC_CLK PRIMARY_RESET_N_PERIPH_CLK}
+
+# u_refclk_counter tails => PRIMARY: the two counter tails are prim_sync_reset chains of
+# rst_primary_smc_clk_no, and the load-settled tail is a chain of the REFCLK tail, so each
+# asserts only when rst_primary_no and rst_primary_smc_clk_no do, and the REFCLK and
+# load-settled tails only when the SMCCLK tail does.
+asyncrst_assert_sequence \
+    -from_reset {PRIMARY_RESET_N_REFCNT_SMC_CLK PRIMARY_RESET_N_REFCNT_REF_CLK PRIMARY_RESET_N_REFCNT_SETTLED_SMC_CLK} \
+    -to_reset {PRIMARY_RESET_N PRIMARY_RESET_N_SMC_CLK}
+asyncrst_assert_sequence \
+    -from_reset {PRIMARY_RESET_N_REFCNT_REF_CLK PRIMARY_RESET_N_REFCNT_SETTLED_SMC_CLK} \
+    -to_reset {PRIMARY_RESET_N_REFCNT_SMC_CLK}

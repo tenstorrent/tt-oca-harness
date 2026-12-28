@@ -81,7 +81,7 @@ from env.sep_chk_log import SepChkLog
 from env.sep_dtcm_param_patch import patch_param_block
 from env.sep_edge_timer import SepEdgeTimer
 from env.sep_seeded_rng import SepSeededRng
-from env.sep_spec_tables import ot_rdl_table_code
+from env.sep_spec_tables import agg_from_pic, ot_rdl_table_code, pic
 from sep_base_test import sep_base_test
 from sep_reg_meta import OTBN, sym
 
@@ -112,9 +112,8 @@ M_STATUS = OTBN.field_mask("STATUS", "status")
 M_DONE = OTBN.field_mask("INTR_STATE", "done")
 EXEC_CODES = (ST_BUSY_EXECUTE, ST_SEC_WIPE_INT)
 
-# Vector bit 29 is PIC source 30, OTBN done (interrupts.adoc:22-27, :173-175).
-VEC_OTBN_DONE = 29
-PIC_SRC_OTBN_DONE = VEC_OTBN_DONE + 1
+VEC_OTBN_DONE = agg_from_pic("OTBN done")
+PIC_SRC_OTBN_DONE = pic("OTBN done")
 
 LEGS = ("irq", "poll")
 _FIELD = re.compile(r"(\w+)=(0x[0-9a-f]+|\w+)")

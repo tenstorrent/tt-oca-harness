@@ -197,7 +197,7 @@ def test_otp_anchored_key_unprovisioned_refused(vp, bootcode_elf, oca_images):
 def test_otp_anchored_key_revocation_uses_the_same_slot_numbering(vp, bootcode_elf, oca_images):
     """Provisioned AND revoked: the same bit index must mean the same key.
 
-    public_key_select_classic and CHIPLET_PUBK_REVOKE index the same key entries,
+    public_key_select_classic and PUBK_REVOKE index the same key entries,
     so bit 16 in the manifest and bit 16 in the fuse have to name one key. The
     fuse map provisions the anchor (so authorization passes) and revokes slot 16,
     which must then refuse.

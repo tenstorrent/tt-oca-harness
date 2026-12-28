@@ -77,7 +77,10 @@ DRAWN_SIZE_RANGE = (18, 127)
 GOLD_MIN_SIZE = 17
 # Sizes whose witness output is a control: the open sideload tests grade 8-16.
 CONTROL_SIZES = (8, 9, 16)
-SIZE_CLASSES = ("below", "equal", "above")
+# Size classes drawn for an engine with no witness. A round below the width does
+# not run, so the draw holds only the classes that run: every seed then runs one
+# delivery round for each engine with no witness.
+NO_WITNESS_CLASSES = ("equal", "above")
 
 
 # --- key-path decode ----------------------------------------------------------
@@ -300,8 +303,6 @@ def _subset(rng: SepSeededRng, of: int) -> int:
 
 
 def _class_size(rng: SepSeededRng, cls: str, width: int) -> int:
-    if cls == "below":
-        return rng.randrange(1, width)
     if cls == "equal":
         return width
     return rng.randrange(width + 1, MAX_KEY_WORDS + 1)
@@ -315,7 +316,7 @@ def draw_plan(seed: int) -> Plan:
     witness_drawn = {
         e: rng.randrange(DRAWN_SIZE_RANGE[0], DRAWN_SIZE_RANGE[1] + 1) for e in WITNESS
     }
-    other_class = {e: rng.choice(SIZE_CLASSES) for e in NO_WITNESS}
+    other_class = {e: rng.choice(NO_WITNESS_CLASSES) for e in NO_WITNESS}
     specs: list[tuple[int, int, str]] = []
     for e in WITNESS:
         for size in (*FORCED_SIZES, witness_drawn[e]):
@@ -382,9 +383,10 @@ def draw_plan(seed: int) -> Plan:
 
 # Shards of the leaf (``env/sep_shard.py``). Shard 1 runs the AES rounds and shard 2
 # the HMAC rounds of the delivery leg. Shard 3 runs the rounds of the engines with no
-# witness. Shard 4 runs the warm reset and the policy leg. Shards 3 and 4 also run the
-# AES round at the share width: in shard 4 its AES read is the first AES output of the
-# shard, which sets W; in shard 3 it gives a CHK-POLICY line on every seed.
+# witness and grades that each of them ran. Shard 4 runs the warm reset and the policy
+# leg. Shards 3 and 4 also run the AES round at the share width: in shard 4 its AES
+# read is the first AES output of the shard, which sets W; in shard 3 it gives a
+# CHK-POLICY line on every seed.
 SHARD_EVIDENCE = {
     1: ("CHK-GOLD", "CHK-POLICY", "CHK-BANKS"),
     2: ("CHK-GOLD", "CHK-POLICY", "CHK-BANKS"),
@@ -401,6 +403,7 @@ SHARD_EVIDENCE = {
     ),
 }
 POLICY_SHARD = 4
+NO_WITNESS_SHARD = 3
 
 
 def in_shard(shard: int | None, r: Round) -> bool:
@@ -412,7 +415,7 @@ def in_shard(shard: int | None, r: Round) -> bool:
         return r.eng == AES
     if shard == 2:
         return r.eng == HMAC
-    if shard == 3:
+    if shard == NO_WITNESS_SHARD:
         return r.eng in NO_WITNESS or aes_width
     return aes_width
 
@@ -447,6 +450,8 @@ def check_plan(plan: Plan) -> None:
     for r in plan.rounds:
         assert 1 <= r.size <= MAX_KEY_WORDS and len(r.words) == r.size
         assert all(r.words) and len(set(r.words)) == r.size
+    for e in NO_WITNESS:
+        assert sum(1 for r in plan.rounds if r.eng == e and r.runs) == 1
     assert plan.p1 & (1 << HMAC) and _popcount(plan.p1) >= 3 and plan.p1 != ALL_BANKS
     assert plan.m & ~plan.p1 == 0 and plan.m & (1 << HMAC) and _popcount(plan.m) >= 2
     assert plan.x & (1 << HMAC) and plan.x & ~plan.p1 & ALL_BANKS

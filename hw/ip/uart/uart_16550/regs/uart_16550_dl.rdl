@@ -20,8 +20,8 @@ addrmap uart_16550_dl {
             sw = rw;
             hw = r;
             desc = "Divisor Latch Least Significant Byte. Baud rate is calculated as
-                    `baud_rate = system_clock_frequency / (16 * (divisor + 1))`. When the divisor is set
-                    to `0`, the transmitter and receiver logic are disabled.";
+                    `baud_rate = system_clock_frequency / (16 * divisor)`. When the divisor is set to
+                    `0`, the transmitter and receiver logic are disabled.";
         } DLL[7:0] = 0x0;
     };
 
@@ -32,8 +32,8 @@ addrmap uart_16550_dl {
             sw = rw;
             hw = r;
             desc = "Divisor Latch Most Significant Byte. Baud rate is calculated as
-                    `baud_rate = system_clock_frequency / (16 * (divisor + 1))`. When the divisor is set
-                    to `0`, the transmitter and receiver logic are disabled.";
+                    `baud_rate = system_clock_frequency / (16 * divisor)`. When the divisor is set to
+                    `0`, the transmitter and receiver logic are disabled.";
         } DLM[7:0] = 0x0;
     };
 

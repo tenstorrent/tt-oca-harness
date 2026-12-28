@@ -25,10 +25,17 @@ from dataclasses import dataclass
 
 from env.sep_axi_agent import SepAxiOp
 from env.sep_axi_decode_map import (
+    _LOGICAL,
+    _SYS_ROWS,
+    _aperture,
+    _block_span,
+    _gen_span,
+    _map_label_span,
     may_complete,
     region_of,
     spec_regions,
 )
+from env.sep_decode_resp import sep_map_row
 from env.sep_seeded_rng import SepSeededRng
 from sep_reg_meta import SEP_CPU_CTRL, SEP_RESET_CTRL, sym
 
@@ -52,11 +59,13 @@ OTP_ONE_PAST = sym("SEP_EFUSE_WRAP_EFUSE_MMR_REG_MAP_BASE_ADDR") + sym(
     "SEP_EFUSE_WRAP_EFUSE_MMR_REG_MAP_SIZE"
 )
 
-# Live words a refused read must not return. A refused access never reaches a
-# unit (memory_map.adoc), so a refused read that hands back one of these values
-# has reached the unit that owns it. The set is the live-bus control plus the
-# first word of the two blocks that directed read anchors sit directly above:
-# the reset controller (anchor 0x1080_3008) and the boot ROM (ROM_ONE_PAST).
+# Live words a refused read must not return. A refusal is the decoder's DECERR
+# or the past-extent SLVERR of the unit (doc/trm/src/memory_map.adoc:83-92,
+# hw/sys/sep/doc/memory_map.adoc:83-85), never a live word of another register,
+# so a refused read that hands back one of these values has aliased onto it.
+# The set is the live-bus control plus the first word of the two blocks that
+# directed read anchors sit directly above: the reset controller (anchor
+# 0x1080_3008) and the boot ROM (ROM_ONE_PAST).
 # Each is sampled at run time over the ordinary path; a zero word is dropped,
 # because it cannot tell a refusal that returns zero from an aliased zero.
 LIVE_DATA_ADDRS: tuple[tuple[int, str], ...] = (
@@ -70,16 +79,19 @@ LIVE_DATA_ADDRS: tuple[tuple[int, str], ...] = (
 _PROBE_EXCLUDE: dict[tuple[int, int], str] = {
     # Reading the CPU TCM aperture with the core held off drives the LSU stub
     # rather than the fabric, so the response says nothing about decode.
-    (0xC000_0000, 0xCFFF_FFFF): "CPU TCM aperture, not fabric-decoded here",
-    # The external chiplet and SMU apertures leave SEP entirely; the responder
-    # is the testbench, so a refusal there is a TB property.
-    (0x0000_0000, 0x0FFF_FFFF): "external chiplet aperture, TB-terminated",
-    (0x4000_0000, 0xBFFF_FFFF): "external SMU aperture, TB-terminated",
+    _gen_span("logical:sep_cpu_resources", _LOGICAL): "CPU TCM aperture, not fabric-decoded here",
+    # The external chiplet, SMC and SMU apertures leave SEP entirely; the
+    # responder is the testbench, so a refusal there is a TB property.
+    _gen_span("logical:external_region", _LOGICAL): "external chiplet aperture, TB-terminated",
+    (
+        _gen_span("logical:smc", _LOGICAL)[0],
+        _gen_span("logical:smu", _LOGICAL)[1],
+    ): "external SMC and SMU apertures, TB-terminated",
     # The system-bus reserved span is graded for refusal and for its sep.rdl
     # code by sep_unmapped_access_policy_test.
     (0x10A4_0000, 0x10A5_FFFF): "reserved SYS gap, graded by sep_unmapped_access_policy_test",
     # SEP External: memory_map.adoc gives an adopter-defined response.
-    (0x2000_0000, 0x3FFF_FFFF): "SEP External window, adopter-defined",
+    _gen_span("logical:sep_external", _LOGICAL): "SEP External window, adopter-defined",
 }
 
 
@@ -108,23 +120,31 @@ SHORT_ROW_LIMIT = 5
 
 # Anchors that survive the exclude list. A drop here does not move
 # short_regions, so the count is held on its own.
-ANCHOR_KEPT = 10
+ANCHOR_KEPT = 11
 
 # Reserved gaps walked on every seed: one address just past the end of a live
-# block. One sits in the excluded system-bus span and is dropped, so ten
-# survive.
+# block, from the generated register and memory-map exports. All eleven lie
+# outside the probe exclude list.
+_RESET_CTRL_PAST = _block_span("SEP_RESET_CTRL")[1] + 1
+# The EDN row's Past Extent note gives a span the EDN answers itself; the first
+# address past it is the refused one.
+_EDN_PAST = sep_map_row(_block_span("EDN")[0]).past_from
+# Bench picks inside the span that no detailed SEP-local row describes; the map
+# gives that span no symbol.
+_SEP_LOCAL_HOLE_RD = 0x10FF_0000
+_SEP_LOCAL_HOLE_WR = 0x10FF_1000
 _ANCHORS: tuple[tuple[int, str], ...] = (
     (ROM_ONE_PAST, "r"),
-    (0x1080_3008, "r"),  # first byte above the reset controller
-    (0x1080_3008, "w"),
-    (0x1091_4080, "r"),  # past the span the EDN answers itself (no latch)
-    (0x1092_1000, "r"),  # above the Key Manager window
+    (_RESET_CTRL_PAST, "r"),  # first byte above the reset controller
+    (_RESET_CTRL_PAST, "w"),
+    (_EDN_PAST, "r"),  # past the span the EDN answers itself (no latch)
+    (_aperture("KM_MAILBOX_SEP_REG_MAP_BASE_ADDR")[1] + 1, "r"),  # above the Key Manager window
     (OTP_ONE_PAST, "r"),  # past the eFuse token register block
-    (0x1095_1000, "r"),  # above the entropy pool
-    (0x10A4_0000, "r"),  # above the system-bus window
-    (0x1200_0000, "r"),  # above the STEE remap region
-    (0x10FF_0000, "r"),  # inside the span no detailed SEP-local row describes
-    (0x10FF_1000, "w"),
+    (_aperture("ENTROPY_POOL_REG_MAP_BASE_ADDR")[1] + 1, "r"),  # above the entropy pool
+    (_SYS_ROWS[-1][1] + 1, "r"),  # above the system-bus window
+    (_map_label_span("stee_region")[1] + 1, "r"),  # above the STEE remap region
+    (_SEP_LOCAL_HOLE_RD, "r"),
+    (_SEP_LOCAL_HOLE_WR, "w"),
 )
 
 
@@ -167,7 +187,9 @@ class SepAxiMapRefuseCfg:
                 op = "r" if rng.getrandbits(1) else "w"
                 if (addr, op) in seen:
                     continue
-                if _excluded(addr) is not None:
+                why = _excluded(addr)
+                if why is not None:
+                    self.skipped[why] = self.skipped.get(why, 0) + 1
                     continue
                 seen.add((addr, op))
                 probes.append(MapProbe(addr, op, reg.unit, False))
@@ -274,7 +296,7 @@ class SepAxiMapRefuse:
         else:
             resp, rd, timed_out = await self._access(SepAxiOp.READ, item.addr)
             # The data of a refused read is compared whatever its flavour: a
-            # refusal that still returns a live word has reached the unit.
+            # refusal that returns a live word has aliased onto that register.
             if not timed_out and resp != RESP_OKAY:
                 self.reads_compared += 1
                 for live_addr, (val, label) in self.live.items():

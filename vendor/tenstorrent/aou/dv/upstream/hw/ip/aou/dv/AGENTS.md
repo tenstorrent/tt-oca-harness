@@ -44,6 +44,11 @@ so nothing may be added that works only through it.
   be on a shared filesystem, never `/tmp`. Never start a regression on a shared
   login host. Without `bsub` (or with `LSF=0`) builds and runs execute on the
   current host (README "Compute").
+- **The full regression is `scripts/regress.py`** (README "Run everything";
+  `python3 scripts/regress.py --help` lists every option, and `make regress` is a
+  shorthand for it): every bench, configuration and testlist, built and run, then one
+  summary that exits non-zero on any FAIL or XPASS. `--configs`, `--items`, `--steps`
+  and `--rerun-failed` narrow, resume or repeat it.
 - **Regressions run through `scripts/run_list.py`, which can be steered live.** It
   prints a control file (`out/<build>/<rid>.ctl`). Change `jobs`, `pause`, `drain`,
   `priority`, `queue` or `order` with `scripts/run_ctl.py <ctl> key=value` instead of
@@ -62,13 +67,28 @@ so nothing may be added that works only through it.
 - `make lint` must stay clean. New files get no waivers. Its tool-free part is
   `make check-config` (sim configs, testlists, rules, bug citations, RAL and docs
   freshness), which the GitHub smoke workflow runs before building.
+- **Script changes come with self-tests of their edge cases.** The scripts need
+  Python 3.12 or later; `ruff check` (repository root) must stay clean, and every
+  `scripts/test_*.py` and `scripts/bugs/test_*.py` must pass (the GitHub
+  `python.yml` workflow runs both). A change that selects, matches, filters or
+  summarizes runs adds a self-test case for each of these that applies: an empty
+  selection, which must mean nothing or an explicit error, never "all"; IDs that
+  share a prefix (`a` and `a.b`, since `run_list.py` accepts a dotted RID, and `a`
+  and `ab`); a reused RID, with earlier results present and then a failed or
+  partial rebuild; a name with an extra component (`-axi4pc-nowaves`); an unknown
+  name that falls back to a default (a custom list file); an option value that
+  starts with `-` (`--lists=-perf`); and two outputs over the same runs, which
+  must agree when the change affects either. Write the case first and see it
+  fail on the old code, then fix.
 - **Testlists carry the plan.** A scenario is a `[[tests]]` entry of
   `testlists/<area>.toml` (harness schema: `name`, `module = { uvm = "<class>" }`,
   `args`, `seed`/`reseed`, `target`, `tags`, `run_modes`, `expect_fail`); the
   bench's aggregate `all.toml` includes every area and defines the groups. The
   test-plan items a scenario covers are listed under its name in
-  `testlists/plan_ids.yaml` (IDs from `docs/test_plan_items.yaml`; prefer the
-  surviving ID of a merged item; IDs are text, so write `4.10`, never `4.1`).
+  `testlists/plan_ids.yaml` (IDs from `docs/test_plan_items.yaml`; a merged item
+  is listed, beside the item it is merged into, on the scenarios that reach its own
+  case, and coverage bins name it the same way; IDs are text, so write `4.10`,
+  never `4.1`).
   A scenario without `target` runs on every target; `reseed = N` means seeds
   `seed`..`seed+N-1`. A scenario that can't run yet gets the `blocked` tag, stays
   out of every group and has its reason under `blocked:` in `plan_ids.yaml`.
@@ -76,11 +96,26 @@ so nothing may be added that works only through it.
   `make plan_status` reports the plan status from the runs under `out/`.
 - `scripts/check_run.py` judges every run: PASS (no errors), XFAIL (every error
   matches an `expected_fail.yaml` entry for that test, each naming a bug), FAIL
-  (anything else, including no UVM report summary). An entry that stops matching
-  is reported as XPASS and must be reviewed: the bug may be fixed. A generic
+  (anything else, including no UVM report summary or a non-zero simulator exit
+  status), NOSTART (the simulator never started: no `sim.log`, or only the
+  loader's or shell's "could not execute" messages; no result, so `run_list.py`
+  reruns it by itself, avoiding that host where the site maps
+  `SUBMIT_AVOID_HOSTS`). An entry that stops matching is reported
+  as XPASS and must be reviewed: the bug may be fixed. A generic
   symptom a bug causes (a stall, a scoreboard mismatch, a failed handshake) gets
   `requires: <bug>`: it explains an error only when a bug-specific entry for that
   bug matched in the same run, so it cannot hide a new failure.
+- **Known bugs stay visible.** A failure caused by a known DUT bug stays a FAIL
+  until its fix merges (the existing entries below excepted). A comment on the test or its testlist entry cites the
+  bug's GitHub issue. The `ci` group must pass: keep a scenario that fails on a
+  known bug out of it; it may join the group when the fix merges. A fault that
+  a test injects on purpose is declared with the test's `expect_event`, so the
+  run is a PASS. `expected_fail.yaml` takes no new entries. The only exception
+  is a fault injected on purpose that `expect_event` cannot declare: its entry
+  has no `bug:` field, and its `note:` says what is injected and how. The
+  existing entries for the open issues #127 and #131 stay, so their runs are
+  still graded XFAIL until the fix merges. Narrow them where possible, and
+  remove an entry when its bug is fixed or it can no longer match.
 - **Coverage counts passing runs only.** `make run` writes each verdict to
   `<run>/verdict.txt`, and `make cov_report` merges only PASS runs (code and
   functional coverage, every simulator). FAIL, XFAIL and unjudged runs never
@@ -113,7 +148,7 @@ so nothing may be added that works only through it.
   queued request is not held back while another RP has none" fires wherever the
   bug occurs; "in this test every RP sends exactly k requests" only where the
   test was written. When a new invariant then fires in other tests, it has
-  found real failures: tie each to its bug in `expected_fail.yaml`, don't
+  found real failures: cite each one's issue and let it fail; don't
   narrow the check to the test it came from.
 - Three carve-outs:
   1. Test intent. When the expectation depends on what the test means to do
@@ -186,8 +221,8 @@ so nothing may be added that works only through it.
   status and questions go on the issue; an interim expectation the bench chose
   is stated there. A fix branch (`bugfix/<issue>-<slug>`, RTL change only, off
   `main`) links the issue. An `expected_fail.yaml` entry that stops matching is
-  reported as XPASS: check the issue, and remove the entry when the fix is on
-  `main`.
+  reported as XPASS: check the issue. When the fix is on `main`, remove the
+  bug's entries; its scenarios may then join the `ci` group.
 - **Resolved, not yet closed.** When a merged PR or commit fixes the problem
   (in the DUT, a document or the spec) but testbench, test-plan or other
   follow-ups remain, set the draft to `state: resolved` with `resolved_by` (the
@@ -198,15 +233,15 @@ so nothing may be added that works only through it.
 ## Boundaries
 
 - Never edit `RTL/`, `csr/`, `DOC/` or anything outside `hw/ip/aou/dv`. A DUT bug
-  goes in `expected_fail.yaml` with its bug ID and gets a draft in the git-ignored
-  staging area; filing it on GitHub is the user's decision ("Reporting bugs").
+  gets a draft in the git-ignored staging area, and its failures stay FAIL;
+  filing it on GitHub is the user's decision ("Reporting bugs").
 - Expected behaviour comes from the AXI4/UCIe/AoU specs and the MAS, never from
   reading the RTL.
 - When behaviour is unspecified or the documents disagree, don't stop to ask:
   draft a report in the staging area (`BUGS/` at the repository root unless
   `site/SITE.md` says otherwise), choose a sensible interim expectation, implement
-  it, note the choice in the draft, and tie any resulting failure to it in
-  `expected_fail.yaml`.
+  it, note the choice in the draft, and cite the draft at any resulting failure
+  (a comment on the test or its testlist entry).
 - Nothing from Avery, Synopsys SVT or Arm is committed (Arm's `Axi4PC` lives in
   the git-ignored `.deps/BP063/`).
 - Commits: short subject, `verif:` prefix, one concern per commit, tests with the

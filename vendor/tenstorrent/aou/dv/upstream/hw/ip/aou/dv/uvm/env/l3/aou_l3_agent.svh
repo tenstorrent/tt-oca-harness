@@ -39,6 +39,13 @@ class aou_l3_agent extends uvm_component;
   int unsigned      reads_done;
   bit               warned_no_l4a;
   int unsigned      resp_epoch;   // bumped by reset_flush(); older responses are dropped
+  // hold_responses() keeps every answered request's response back (the
+  // request has been executed) until release_responses(); messages sent with
+  // send() still go. n_held counts the responses waiting at the hold, [0]
+  // writes, [1] reads; a later response with the same ID waits for its turn
+  // first and is not counted until the one before it goes.
+  bit               hold_resp;
+  int unsigned      n_held[2];
 
   function new(string name, uvm_component parent);
     super.new(name, parent);
@@ -89,6 +96,7 @@ class aou_l3_agent extends uvm_component;
   // serving get no response.
   function void reset_flush();
     resp_epoch++;
+    hold_resp = 1'b0;
     for (int r = 0; r < AOU_RP_MAX; r++) begin
       wreq_q[r].delete();
       wdata_q[r].delete();
@@ -99,6 +107,12 @@ class aou_l3_agent extends uvm_component;
     ticket_next.delete();
     ticket_serve.delete();
     model.recover();
+    resp_gen++;
+  endfunction
+
+  // Stops (on = 1) or restarts the remote die's downstream (cfg.rx_stall).
+  function void set_rx_stall(bit on);
+    cfg.rx_stall = on;
     resp_gen++;
   endfunction
 
@@ -171,6 +185,9 @@ class aou_l3_agent extends uvm_component;
     end
   endfunction
 
+  // Tickets count requests per kind, plane and ID: kinds 0 and 1 order the
+  // WriteResps and ReadData, kinds 2 and 3 the start of writes and reads (both
+  // use the ticket taken here, as every request takes one turn of each).
   function int unsigned take_ticket(int kind, int unsigned rp, bit [9:0] id);
     int key = kind * 4096 + int'(rp) * 1024 + int'(id);
     int unsigned t = ticket_next.exists(key) ? ticket_next[key] : 0;
@@ -193,7 +210,7 @@ class aou_l3_agent extends uvm_component;
   task write_worker(int rp);
     forever begin
       aou_l3_wr_txn t;
-      while (wr_ready[rp].size() == 0) wait_resp(resp_gen);
+      while (wr_ready[rp].size() == 0 || cfg.rx_stall) wait_resp(resp_gen);
       t = wr_ready[rp].pop_front();
       if (cfg.resp_fork) begin
         fork
@@ -209,7 +226,7 @@ class aou_l3_agent extends uvm_component;
     forever begin
       aou_msg_rreq rq;
       int unsigned t;
-      while (rd_ready[rp].size() == 0) wait_resp(resp_gen);
+      while (rd_ready[rp].size() == 0 || cfg.rx_stall) wait_resp(resp_gen);
       rq = rd_ready[rp].pop_front();
       t = rd_tickets[rp].pop_front();
       if (cfg.resp_fork) begin
@@ -224,6 +241,23 @@ class aou_l3_agent extends uvm_component;
 
   task wait_resp(int unsigned seen);
     wait (resp_gen != seen);
+  endtask
+
+  function void hold_responses();
+    hold_resp = 1'b1;
+  endfunction
+
+  function void release_responses();
+    hold_resp = 1'b0;
+    resp_gen++;
+  endfunction
+
+  // Waits while hold_resp is set (kind 0 write, 1 read).
+  task held(int kind, int unsigned epoch);
+    if (!hold_resp) return;
+    n_held[kind]++;
+    while (hold_resp && epoch == resp_epoch) wait_resp(resp_gen);
+    n_held[kind]--;
   endtask
 
   task wait_turn(int kind, int unsigned rp, bit [9:0] id, int unsigned t, int unsigned epoch);
@@ -241,17 +275,29 @@ class aou_l3_agent extends uvm_component;
   // Dequeueing from the modelled RX buffer is the handover to L4a (MAS 3.9).
   task serve_write(aou_l3_wr_txn t);
     bit [1:0] bresp;
+    bit [15:0] bflex;
     aou_msg_wresp b;
     int unsigned epoch = resp_epoch;
     model.consume(t.req);
     foreach (t.beats[i]) model.consume(t.beats[i]);
-    cfg.l4a.handle_write(t.req, t.beats, bresp);
+    // Same-ID writes on a plane start in arrival order (with resp_fork they
+    // could otherwise start in either order in one time step). handle_write
+    // lands a write before it first waits, so a later same-ID write lands
+    // after every piece of this one: AXI4 A6.4 requires that for same-ID
+    // writes to the same or overlapping bytes. Other IDs stay concurrent.
+    wait_turn(2, int'(t.req.rp), t.req.id, t.ticket, epoch);
+    if (epoch != resp_epoch) return;
+    end_turn(2, int'(t.req.rp), t.req.id);
+    cfg.l4a.handle_write(t.req, t.beats, bresp, bflex);
     wait_turn(0, int'(t.req.rp), t.req.id, t.ticket, epoch);
+    held(0, epoch);
     if (epoch != resp_epoch) return;
     b = aou_msg_wresp::type_id::create("b");
     b.rp = cfg.dest_rp[t.req.rp];
     b.id = t.req.id;
     b.resp = bresp;
+    b.flex = bflex;  // the remote subordinate's BUSER (FLEX = USER[15:0])
+    b.flex_fixed = 1'b1;
     model.send(b);
     writes_done++;
     end_turn(0, int'(t.req.rp), t.req.id);
@@ -260,10 +306,17 @@ class aou_l3_agent extends uvm_component;
   task serve_read(aou_msg_rreq rq, int unsigned t);
     bit [1023:0] data[$];
     bit [1:0] resp[$];
+    bit [15:0] flex[$];
     int unsigned epoch = resp_epoch;
     model.consume(rq);
-    cfg.l4a.handle_read(rq, data, resp);
+    // Same-ID reads start in arrival order too, so their pieces reach the
+    // subordinate in that order (AXI4 A5.3.1, A6.4).
+    wait_turn(3, int'(rq.rp), rq.id, t, epoch);
+    if (epoch != resp_epoch) return;
+    end_turn(3, int'(rq.rp), rq.id);
+    cfg.l4a.handle_read(rq, data, resp, flex);
     wait_turn(1, int'(rq.rp), rq.id, t, epoch);
+    held(1, epoch);
     if (epoch != resp_epoch) return;
     foreach (data[i]) begin
       aou_msg_rdata d = aou_msg_rdata::type_id::create("d");
@@ -272,6 +325,8 @@ class aou_l3_agent extends uvm_component;
       d.dlength = aou_dl_for_size(rq.size);
       d.data = data[i];
       d.resp = (i < resp.size()) ? resp[i] : 2'b00;
+      d.flex = (i < flex.size()) ? flex[i] : 16'h0;  // the remote subordinate's RUSER
+      d.flex_fixed = 1'b1;
       d.last = (i == data.size() - 1);
       model.send(d);
       if (cfg.rdata_ilv && !d.last) begin

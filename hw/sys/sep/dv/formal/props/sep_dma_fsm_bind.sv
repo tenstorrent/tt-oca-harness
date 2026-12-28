@@ -7,5 +7,9 @@ bind sep_dma_wrap sep_dma_fsm_props u_sep_dma_fsm_props (
   .clk_i          (clk_i),
   .rst_ni         (rst_ni),
   .ctrl_state_q_i (u_secure_dma.ctrl_state_q),
-  .ctrl_state_d_i (u_secure_dma.ctrl_state_d)
+  .ctrl_state_d_i (u_secure_dma.ctrl_state_d),
+  .abort_en_i     (u_secure_dma.cfg_abort_en),
+  .clear_go_i     (u_secure_dma.clear_go),
+  .chunk_done_i   (u_secure_dma.chunk_done),
+  .busy_i         (u_secure_dma.reg2hw.status.busy.q)
 );

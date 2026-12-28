@@ -315,9 +315,9 @@ def _selftest() -> int:
     ok(
         "REQUIRED_ALGS packs its bitfields LSB-first",
         "[REQUIRED_ALGS]\n"
-        "  [REQUIRED_ALGS.fields.chiplet_algs]\n  value = 0x1\n"
-        "  [REQUIRED_ALGS.fields.sip_algs]\n  value = 0x6\n"
-        "  [REQUIRED_ALGS.fields.sys_algs]\n  value = 0x3\n",
+        "  [REQUIRED_ALGS.fields.root_algs]\n  value = 0x1\n"
+        "  [REQUIRED_ALGS.fields.verifier_algs]\n  value = 0x6\n"
+        "  [REQUIRED_ALGS.fields.co_signer_algs]\n  value = 0x3\n",
         0x1 | (0x6 << 4) | (0x3 << 8),
         lambda i: i.field_int("REQUIRED_ALGS"),
     )
@@ -402,7 +402,7 @@ def _selftest() -> int:
     )
     err(
         "value wider than its field",
-        "[REQUIRED_ALGS]\n  [REQUIRED_ALGS.fields.sip_algs]\n  value = 0x10\n",
+        "[REQUIRED_ALGS]\n  [REQUIRED_ALGS.fields.verifier_algs]\n  value = 0x10\n",
         "does not fit in 4 bits",
     )
     err(

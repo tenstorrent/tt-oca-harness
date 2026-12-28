@@ -7,6 +7,8 @@
 
 #include <stdint.h>
 
+#include "bl0_state.h"
+#include "bl1_detail.h"
 #include "bl1_result.h"
 #include "oca_validator.h"
 
@@ -30,11 +32,11 @@ struct bl1_secure_live {
 
 // Which input disagreed, reported as the detail of SEP_BL1_ERR_SECURE_STATE_MISMATCH.
 enum {
-    BL1_SECURE_DETAIL_VERDICT = 1u,
-    BL1_SECURE_DETAIL_SBOOT_DIS = 2u,
-    BL1_SECURE_DETAIL_SBOOT_DIS_RSVD = 3u,
-    BL1_SECURE_DETAIL_LIFECYCLE = 4u,
-    BL1_SECURE_DETAIL_SMC_LIFECYCLE = 5u,
+    BL1_SECURE_DETAIL_VERDICT = BL1_DETAIL_SECURE_BOOT,
+    BL1_SECURE_DETAIL_SBOOT_DIS = BL1_DETAIL_SBOOT_DIS,
+    BL1_SECURE_DETAIL_SBOOT_DIS_RSVD = BL1_DETAIL_SBOOT_DIS_RSVD,
+    BL1_SECURE_DETAIL_LIFECYCLE = BL1_DETAIL_LC_STATE,
+    BL1_SECURE_DETAIL_SMC_LIFECYCLE = BL1_DETAIL_SMC_LC_STATE,
 };
 
 // FEAT_CTRL bits that together leave the SMC JTAG-to-AXI bridge open.
@@ -47,3 +49,8 @@ enum {
 bl1_result_t bl1_check_secure_state(const struct bl1_secure_record *rec,
                                     const struct bl1_secure_live *live, uint32_t *detail,
                                     uint32_t *warnings);
+
+// bl1_check_secure_state() on the live device: the SEP lifecycle and SBOOT_DIS fuse shadows,
+// the chiplet-debug lock, FEAT_CTRL and the SMC's LC_STATE, against what s0 records.
+bl1_result_t bl1_recheck_secure_state(const struct bl0_state *s0, const uint8_t *manifest_body,
+                                      uint32_t *detail, uint32_t *warnings);

@@ -4,13 +4,20 @@
 // Early-response table backpressure (MAS 3.7.5/3.7.6, plan 16.11/16.12), on
 // every RP whose EARLY_BRESP_EN is set (register mirror), in every test. Every
 // write, bufferable or not, holds a table entry from its WLAST until the
-// DUT has the remote die's actual B; with wr_mo_cnt entries held the DUT
-// accepts no AW. The checker counts an entry from the S-port WLAST handshake
+// DUT has received and consumed the remote die's actual B; with wr_mo_cnt
+// entries held the DUT accepts no AW. The DUT consumes that B only once any
+// early B it is offering on the S port has been taken, so an S-port manager
+// holding BREADY low keeps the entry held; where the asymmetric RP mapping
+// merges ports onto one lane, the remote B for one port also waits behind
+// another port's. The checker counts an entry from the S-port WLAST handshake
 // until the remote die sends the WriteResp, a lower bound of the occupancy
 // (the WriteResp is still on its way to the DUT).
 //   FEAT-R15: no S-port AW is accepted while wr_mo_cnt entries are held.
 //   FEAT-R16: an AW held while the table was full is accepted within
-//             free_bound cycles of the WriteResp that frees an entry.
+//             free_bound cycles of the WriteResp that frees an entry. Cycles
+//             in which the manager refuses a B (BVALID without BREADY) on the
+//             same port, or on a port the asymmetric RP mapping merges onto
+//             the same lane, are backpressure and are not counted.
 //   FEAT-R21 (plan 16.17) is not checked: PR #89 removed the
 //             O_PENDING_CNT_OVER it observed (MAS 3.7.5) for a write-transaction
 //             watchdog (INT_EARLY_WDT_ERR), which aou_t1_wdt_chk checks. With
@@ -18,15 +25,34 @@
 //             waits at the limit, for the report.
 // Whether a run filled the table and saw a stall end is coverage
 // (env.cg_early_tbl), not a check.
-class aou_t1_early_tbl_chk extends uvm_component;
+//
+// It is also the scoreboard's read filter (aou_sb_rd_filter). The DUT answers a
+// write early, before it reaches the remote die, and has nothing that holds a
+// later read of the same bytes behind it (MAS 3.7, Write Early Response
+// Controller), while AXI4 A6.5 lets a manager count on a read issued after a
+// write's response seeing that write. Integrators who enable early response
+// guarantee that no read overlaps such a write, so the bench does not check the
+// data of a local read that does: one whose AR was accepted after the B of a
+// local write it overlaps (on any RP) that had not landed at the remote die by
+// then. That is decided at the AR handshake, from the writes the scoreboard
+// keeps for their landing (aou_scoreboard::early_overlap()), since the write
+// may land while the read is in flight and the read may still have seen the
+// bytes from before it. Every other read is checked as usual, on an RP with
+// early response on or not; each read let through counts as cp_ev
+// rd_data_unchecked. The local managers keep a write's page reserved until it
+// lands (aou_axi_landing), so random traffic does not reach it; the early
+// response test's overlap mode does.
+class aou_t1_early_tbl_chk extends uvm_component implements aou_sb_rd_filter;
   `uvm_component_utils(aou_t1_early_tbl_chk)
 
   uvm_analysis_imp #(aou_msg, aou_t1_early_tbl_chk) rem_msg_imp;   // L3 ap_tx_msg
 
   aou_t1_env_cfg cfg;
   aou_core       rm;
+  aou_t1_rp_map_chk rp_map;   // the port a WriteResp is for; null: the RP it names
+  aou_scoreboard sb;          // asked at each local AR (early_overlap()); null: no reads skipped
   aou_axi_vif_t  vif[];
-  int unsigned   wr_mo_cnt = 32;
+  int unsigned   wr_mo_cnt = AOU_T1_S_MO_CNT;   // S_WR_MO_CNT
   int unsigned   free_bound = 1000;
   bit            over_chk = 1'b0;
 
@@ -46,6 +72,13 @@ class aou_t1_early_tbl_chk extends uvm_component;
   protected virtual aou_irq_if irq_vif;
   protected int unsigned n_wdt[AOU_RP_MAX];       // INT_EARLY_WDT_ERR cycles, AW at the limit
   protected int unsigned n_attempt[AOU_RP_MAX];   // cycles an AW waited at the limit
+  // Reads whose AR overlapped an unlanded early-answered write, until they
+  // complete: ID, address and AR time, per RP. At most the reads in flight.
+  protected bit [9:0]    ovl_id[AOU_RP_MAX][$];
+  protected bit [63:0]   ovl_addr[AOU_RP_MAX][$];
+  protected time         ovl_t[AOU_RP_MAX][$];
+  protected aou_axi_txn  ar_t[AOU_RP_MAX];   // the AR being looked at (allocated once)
+  protected int unsigned n_rd_nodata[AOU_RP_MAX];
 
   function new(string name, uvm_component parent);
     aou_fc_db db;
@@ -58,6 +91,8 @@ class aou_t1_early_tbl_chk extends uvm_component;
     fc_early_tbl = db.group("env.cg_early_tbl", fresh);
     if (fresh) begin
       p = fc_early_tbl.cp("cp_ev"); `AOU_T1_EARLY_FC_EV(AOU_FC_REG)
+      fc_early_tbl.plan("16.11", "cp_ev", "full_stall");
+      fc_early_tbl.plan("16.12", "cp_ev", "stall_resumed");
     end
   endfunction
 
@@ -73,15 +108,78 @@ class aou_t1_early_tbl_chk extends uvm_component;
     return rg != null && rg.get_field_by_name("early_bresp_en").get_mirrored_value() != 0;
   endfunction
 
-  function void write(aou_msg m);
-    if (m.msg_type == AOU_MT_WRESP && int'(m.rp) < AOU_RP_MAX) freed[m.rp]++;
+  // WRITE_EARLY_RESPONSE_RPr.EARLY_ALWAYS_EN (register mirror): every
+  // non-exclusive write is answered early, bufferable or not.
+  function bit always_en(int unsigned r);
+    uvm_reg rg;
+    if (rm == null) return 1'b0;
+    rg = rm.get_reg_by_name($sformatf("write_early_response_rp%0d", r));
+    return rg != null && rg.get_field_by_name("early_always_en").get_mirrored_value() != 0;
   endfunction
 
-  // Reset contract: the table empties with the core.
+  // Entries RP r's early table holds (a lower bound, see the header); 0 while
+  // EARLY_BRESP_EN is clear, when the table is a pass-through (MAS 3.7.5).
+  function int unsigned held(int unsigned r);
+    if (r >= AOU_RP_MAX || !early_en(r)) return 0;
+    return (wlast[r] > freed[r]) ? wlast[r] - freed[r] : 0;
+  endfunction
+
+  // aou_sb_rd_filter: local read t overlapped, at its AR, a write answered
+  // early that had not landed (header), so its data is not compared.
+  virtual function bit rd_data_unchecked(aou_axi_txn t);
+    if (t.dir != AOU_AXI_RD || !t.local_side || t.rp >= AOU_RP_MAX) return 1'b0;
+    foreach (ovl_t[t.rp][i]) begin
+      if (ovl_t[t.rp][i] != t.t_addr || ovl_id[t.rp][i] != t.id || ovl_addr[t.rp][i] != t.addr)
+        continue;
+      ovl_t[t.rp].delete(i);
+      ovl_id[t.rp].delete(i);
+      ovl_addr[t.rp].delete(i);
+      n_rd_nodata[t.rp]++;
+      sample(2);
+      return 1'b1;
+    end
+    return 1'b0;
+  endfunction
+
+  // An AR was accepted on RP r this cycle: is it a read the early response
+  // rule lets through? The time matches the monitor's t_addr for the read.
+  protected function void note_ar(int unsigned r);
+    aou_axi_txn t = ar_t[r];
+    t.id     = vif[r].mon_cb.arid;
+    t.addr   = vif[r].mon_cb.araddr;
+    t.len    = vif[r].mon_cb.arlen;
+    t.size   = vif[r].mon_cb.arsize;
+    t.burst  = vif[r].mon_cb.arburst;
+    t.t_addr = $time;
+    if (!sb.early_overlap(t)) return;
+    ovl_id[r].push_back(t.id);
+    ovl_addr[r].push_back(t.addr);
+    ovl_t[r].push_back(t.t_addr);
+  endfunction
+
+  // Both counts are indexed by the DUT's own RP. WLAST is counted at that RP's
+  // S port; a WriteResp names the DUT's TX lane the write went on, since the
+  // remote die sends responses through its own DEST_RP, the symmetric inverse
+  // of the DUT's (MAS 3.10.1), so a remapped DEST_RP needs no translation. On a
+  // lane the asymmetric RP mapping merges, the ID's source tag names the port
+  // (MAS 3.10.5).
+  function void write(aou_msg m);
+    aou_msg_wresp b;
+    int x;
+    if (m.msg_type != AOU_MT_WRESP || !$cast(b, m) || int'(m.rp) >= AOU_RP_MAX) return;
+    x = (rp_map == null) ? int'(m.rp) : rp_map.rsp_port(int'(m.rp), b.id);
+    if (x >= 0) freed[x]++;
+  endfunction
+
+  // Reset contract: the table empties with the core, and the reads in
+  // flight end; the scoreboard makes the bytes of unlanded writes unknown.
   function void reset_flush();
     foreach (wlast[r]) begin
       wlast[r] = 0;
       freed[r] = 0;
+      ovl_id[r].delete();
+      ovl_addr[r].delete();
+      ovl_t[r].delete();
     end
   endfunction
 
@@ -96,11 +194,27 @@ class aou_t1_early_tbl_chk extends uvm_component;
       `uvm_fatal(get_type_name(), "no aou_irq_if under config_db key irq")
     foreach (vif[r]) begin
       automatic int unsigned rr = r;
+      ar_t[r] = aou_axi_txn::type_id::create($sformatf("ar%0d", r));
+      ar_t[r].dir = AOU_AXI_RD;
+      ar_t[r].rp = r;
+      ar_t[r].data_bytes = cfg.s_mgr_cfg[r].data_bytes;
       fork
         watch(rr);
       join_none
     end
   endtask
+
+  // A manager holds a B back this cycle (BVALID, no BREADY) on port r, or on a
+  // port merged onto r's lane: merged ports share the lane's response path
+  // (MAS 3.10.4), so a B held for one of them also holds the others'. Ports on
+  // other lanes have their own path and must not delay r.
+  protected function bit b_refused(int unsigned r);
+    foreach (vif[p])
+      if (vif[p].mon_cb.bvalid === 1'b1 && vif[p].mon_cb.bready !== 1'b1 &&
+          (p == r || (rp_map != null && rp_map.enabled() && rp_map.lane(p) == rp_map.lane(r))))
+        return 1'b1;
+    return 1'b0;
+  endfunction
 
   protected task watch(int unsigned r);
     bit          stalled = 1'b0;
@@ -109,8 +223,13 @@ class aou_t1_early_tbl_chk extends uvm_component;
     int unsigned last_freed = 0;
     forever begin
       int unsigned occ;
+      bit en;
       @(vif[r].mon_cb);
-      if (vif[r].mon_cb.resetn !== 1'b1 || !early_en(r)) begin
+      en = early_en(r);
+      if (sb != null && sb.track_landing && vif[r].mon_cb.resetn === 1'b1 &&
+          vif[r].mon_cb.arvalid === 1'b1 && vif[r].mon_cb.arready === 1'b1)
+        note_ar(r);
+      if (vif[r].mon_cb.resetn !== 1'b1 || !en) begin
         stalled = 1'b0;
         continue;
       end
@@ -131,8 +250,7 @@ class aou_t1_early_tbl_chk extends uvm_component;
       if (vif[r].mon_cb.awready === 1'b1) begin
         aou_rule_log::check("FEAT-R15", get_type_name());
         if (occ >= wr_mo_cnt) begin
-          aou_rule_log::fire("FEAT-R15", get_type_name());
-          `uvm_error(get_type_name(), $sformatf(
+          `AOU_UJ_RULE_ERROR("FEAT-R15", AOU_UJ_S, r, $sformatf(
               "FEAT-R15: RP%0d accepted an AW with %0d writes pending (early table holds %0d)",
               r, occ, wr_mo_cnt))
         end
@@ -151,11 +269,10 @@ class aou_t1_early_tbl_chk extends uvm_component;
         end
         stalled = 1'b1;
         freed_since = 1'b0;
-      end else if (stalled && freed_since) begin
+      end else if (stalled && freed_since && !b_refused(r)) begin
         since_free++;
         if (since_free == free_bound) begin
-          aou_rule_log::fire("FEAT-R16", get_type_name());
-          `uvm_error(get_type_name(), $sformatf(
+          `AOU_UJ_RULE_ERROR("FEAT-R16", AOU_UJ_S, r, $sformatf(
               "FEAT-R16: RP%0d AW held %0d cycles after a WriteResp freed an entry (%0d left)", r,
               free_bound, occ))
         end
@@ -165,10 +282,11 @@ class aou_t1_early_tbl_chk extends uvm_component;
 
   function void report_phase(uvm_phase phase);
     foreach (vif[r])
-      if (n_full[r] != 0 || occ_max[r] != 0)
+      if (n_full[r] != 0 || occ_max[r] != 0 || n_rd_nodata[r] != 0)
         `uvm_info(get_type_name(), $sformatf(
             {"RP%0d early table: %0d writes, at most %0d held, %0d full stalls, %0d resumed, ",
-             "%0d AW cycles waited at the limit (INT_EARLY_WDT_ERR high for %0d of them)"}, r,
-            wlast[r], occ_max[r], n_full[r], n_resumed[r], n_attempt[r], n_wdt[r]), UVM_LOW)
+             "%0d AW cycles waited at the limit (INT_EARLY_WDT_ERR high for %0d of them); ",
+             "%0d reads' data not compared"}, r, wlast[r], occ_max[r], n_full[r], n_resumed[r],
+            n_attempt[r], n_wdt[r], n_rd_nodata[r]), UVM_LOW)
   endfunction
 endclass

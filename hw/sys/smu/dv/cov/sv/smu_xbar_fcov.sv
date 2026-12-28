@@ -398,9 +398,9 @@ module smu_xbar_fcov #(
 
     // Routing cells, by the SMU crossbar routing table: the initiator and
     // the aperture its address decodes to select sep_in, smc_in, ext_out
-    // or DECERR. An aperture is [base, base + size) in a 57-bit sum, and a
-    // zero size disables it. An address in both apertures selects no
-    // cell. Lane r = 2i + d of initiator i arms on an address phase
+    // or DECERR. An aperture is [base, base + size) in a 57-bit sum. An
+    // address in both apertures selects no cell. Lane r = 2i + d of
+    // initiator i arms on an address phase
     // accepted with nothing outstanding on that lane, records the ID and
     // the selection, and completes on the first B or RLAST of that lane
     // carrying the recorded ID. A forwarding cell arms only when, on the
@@ -446,10 +446,8 @@ module smu_xbar_fcov #(
       wire [2:0] others = ~(3'b001 << Init);
       wire others_idle = ((chan_idle[2:0] & others) == others);
       wire others_hs = |(chan_hs[2:0] & others);
-      wire in_sep = (sep_region_size_i != '0) && ({1'b0, addr} >= {1'b0, sep_global_base_i})
-          && ({1'b0, addr} < sep_end);
-      wire in_smc = (smc_region_size_i != '0) && ({1'b0, addr} >= {1'b0, smc_global_base_i})
-          && ({1'b0, addr} < smc_end);
+      wire in_sep = ({1'b0, addr} >= {1'b0, sep_global_base_i}) && ({1'b0, addr} < sep_end);
+      wire in_smc = ({1'b0, addr} >= {1'b0, smc_global_base_i}) && ({1'b0, addr} < smc_end);
       wire [2:0] dest = (in_sep && in_smc) ? DestNone
           : in_sep ? ((Init == 0) ? DestDecerr : PortSepIn)
           : in_smc ? ((Init == 1) ? DestDecerr : PortSmcIn)

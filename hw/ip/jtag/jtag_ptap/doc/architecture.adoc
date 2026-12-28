@@ -116,16 +116,20 @@ endif::backend-html5[]
 |60-bit capabilities readback register
 |Always instantiated
 
+|`jtag_dmi_tdr` (SMC OTP, SEP OTP, SMC fabric)
+|DTMCS and DMI registers of one JTAG2AXI bridge
+|When `SMC_DBG_ENABLE=1` (SMC OTP, SMC fabric) or `SEP_DBG_ENABLE=1` (SEP OTP)
+
 |`jtag_dmi2axi` (SMC OTP)
-|JTAG2AXI bridge to the AXI4-Lite port of the SMC OTP controller: DTMCS and DMI registers, `tdr2axi`, debug-disable demultiplexer and error slave
+|JTAG2AXI bridge core to the AXI4-Lite port of the SMC OTP controller: `tdr2axi`, debug-disable demultiplexer and error slave
 |When `SMC_DBG_ENABLE=1`
 
 |`jtag_dmi2axi` (SEP OTP)
-|JTAG2AXI bridge to the AXI4-Lite port of the SEP OTP controller
+|JTAG2AXI bridge core to the AXI4-Lite port of the SEP OTP controller
 |When `SEP_DBG_ENABLE=1`
 
 |`jtag_dmi2axi` (SMC fabric)
-|JTAG2AXI bridge to the AXI4 port of the SMC system fabric
+|JTAG2AXI bridge core to the AXI4 port of the SMC system fabric
 |When `SMC_DBG_ENABLE=1`
 |===
 
@@ -178,6 +182,18 @@ run-test-idle signals are decoded combinationally from the current state as
 Moore machine outputs. The capture, shift, test-logic-reset and TDO output
 enable signals are decoded from the current state and registered on the falling
 edge of TCK, so they are stable before the next rising edge samples data.
+
+[[ptap-bsr-select]]
+The DR scan select is high in SELECT_DR_SCAN, CAPTURE_DR, SHIFT_DR, EXIT1_DR,
+PAUSE_DR, EXIT2_DR, UPDATE_DR and SELECT_IR_SCAN, and the IR scan select is
+high in the other eight states. Both are decoded combinationally from the
+current state. The `select` of `bsr_host_scan_ctrl_o` is the DR scan select
+while EXTEST or SAMPLE/PRELOAD is in the instruction register and boundary scan
+is enabled, or while EXTEST_TRAIN, EXTEST_PULSE or INTEST is and that
+instruction is also enabled. It is 0 for every other instruction, CLAMP and
+HIGHZ included. An N-bit DR scan from Run-Test/Idle back to Run-Test/Idle without
+a pause holds it high for N + 4 TCK cycles. A pause, or a next scan that leaves
+Update-DR through Select-DR-Scan, holds it high longer.
 
 === Reset Hierarchy
 
@@ -384,7 +400,8 @@ selectively enable support for each instruction. Any disabled instruction has
 the same behavior as the BYPASS instruction.
 
 Any boundary scan instruction that selects the BSRs shifts their contents out
-on TDO. The Programmer's Guide gives the
+on TDO. <<ptap-bsr-select>> gives when `select` of the boundary-scan host
+interface is high. The Programmer's Guide gives the
 ifdef::backend-html5[]
 xref:ocah-programmer-guide::index.adoc#dtp-ptap-tdr-access[TDR access sequence]
 endif::backend-html5[]
@@ -631,14 +648,19 @@ manager ports.
 |`axi_smc_dbg_req_o`, `axi_smc_dbg_resp_i` (AXI4)
 |===
 
-Each bridge is one instance of `jtag_dmi2axi` (<<ptap-jtag2axi-bridge-figure>>).
-The module holds the DTMCS register and the DMI register, the `tdr2axi` bridge
-of the vendored `riscv-dbg` package, and a demultiplexer with an error slave
-that applies the debug disable (<<ptap-debug-disable>>). `tdr2axi` contains the
-Debug Module registers, the SBA engine and the AXI manager. Its Debug Module has
-one hart, which always reports unavailable, so only the SBA registers have a
-function. The bridge with an AXI4 manager port also has a register slice on
-every channel of that port, after the demultiplexer.
+Each bridge is an instance of `jtag_dmi_tdr` (`u_<bridge>_jtag2axi_tdr`) and an
+instance of `jtag_dmi2axi` (`u_<bridge>_jtag2axi`), in one generate block
+(<<ptap-jtag2axi-bridge-figure>>). `jtag_dmi_tdr` holds the DTMCS register and
+the DMI register. `jtag_dmi2axi`, the core, holds the `tdr2axi` bridge of the
+vendored `riscv-dbg` package and a demultiplexer with an error slave that
+applies the debug disable (<<ptap-debug-disable>>). The two modules connect
+through the DMI TDR I/O: `jtag_tap_pkg::dmi_tdr_req_t` (TCK, the capture and
+update strobes, and the 41-bit update value) toward the core, and
+`jtag_tap_pkg::dmi_tdr_rsp_t` (the 41-bit capture value) back. `tdr2axi`
+contains the Debug Module registers, the SBA engine and the AXI manager. Its
+Debug Module has one hart, which always reports unavailable, so only the SBA
+registers have a function. The bridge with an AXI4 manager port also has a
+register slice on every channel of that port, after the demultiplexer.
 
 [[ptap-jtag2axi-bridge-figure]]
 .JTAG2AXI bridge structure
@@ -745,26 +767,26 @@ registers that have a function in a JTAG2AXI bridge.
 
 |0x38
 |sbcs
-|SBA control and status. `sbversion` reads 1. `sbasize` reads the address width of the bridge. `sbaccess8`, `sbaccess16` and `sbaccess32` read 1, and `sbaccess64` reads 1 when the data width is 64 bits. `sbaccess`, `sbreadonaddr`, `sbreadondata` and `sbautoincrement` configure the accesses. `sbbusy`, `sbbusyerror` and `sberror` report their state.
+|SBA control and status. While `dmactive` is 1, `sbversion` reads 1, `sbasize` reads the address width of the bridge, `sbaccess8`, `sbaccess16` and `sbaccess32` read 1, and `sbaccess64` reads 1 when the data width is 64 bits. After the bridge reset, and while `dmactive` is 0 with no access in progress, `sbcs` reads `0x0004_0000`: `sbaccess` is 2 and every other field is 0, the capability fields included, unlike the preset reset values of version 0.13 of the debug specification. A debugger sets `dmactive` before it reads the geometry. `sbaccess`, `sbreadonaddr`, `sbreadondata` and `sbautoincrement` configure the accesses. `sbbusy`, `sbbusyerror` and `sberror` report their state.
 
 |0x39
 |sbaddress0
-|Address bits 31:0. A write starts a read when `sbreadonaddr` is 1.
+|Address bits 31:0. Resets to 0. A write starts a read when `sbreadonaddr` is 1.
 
 |0x3A
 |sbaddress1
-|Address bits 63:32, for a bridge with an address wider than 32 bits.
+|Address bits 63:32, for a bridge with an address wider than 32 bits. Resets to 0.
 
 |0x3C
 |sbdata0
-|Data bits 31:0. A write starts a bus write. A read starts the next bus read when `sbreadondata` is 1.
+|Data bits 31:0. Resets to 0. A write starts a bus write. A read starts the next bus read when `sbreadondata` is 1.
 
 |0x3D
 |sbdata1
-|Data bits 63:32, for a bridge with a 64-bit data width.
+|Data bits 63:32, for a bridge with a 64-bit data width. Resets to 0.
 |===
 
-The geometry of a bridge is in `sbcs`: `sbasize` gives the address width, and
+While `dmactive` is 1, the geometry of a bridge is in `sbcs`: `sbasize` gives the address width, and
 the `sbaccess*` bits give the access sizes, of which the largest is the data
 width. When `sbautoincrement` is 1, the address advances by the access size
 after each access that completes without an error. After an access that ends
@@ -905,8 +927,8 @@ read data is `0xBADCAB1E` in each 32 bits. The debugger sees `sbcs.sberror` = 2
 for each access.
 
 The DTMCS register, the DMI register and the Debug Module registers stay
-accessible while a bridge is disabled, so `sbcs` still gives the geometry of the
-bridge.
+accessible while a bridge is disabled, so while `dmactive` is 1, `sbcs` still
+gives the geometry of the bridge.
 
 A disable does not clear the system-bus registers of a bridge (`sbcs`,
 `sbaddress0`, `sbaddress1`, `sbdata0`, `sbdata1`). A write of `dmactive` = 0

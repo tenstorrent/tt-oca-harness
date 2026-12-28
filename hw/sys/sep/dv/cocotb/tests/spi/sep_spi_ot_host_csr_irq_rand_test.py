@@ -4,9 +4,10 @@
 
 A combined-per-group `[RAND-REP]` for the OT SPI host control plane: register R/W,
 TX FIFO, command queue, interrupts, error handling, watermark and enable/disable.
-Not covered, because nothing here checks them: the clock configuration (CFG.CLKDIV
-is R/W-walked but no transfer runs at a programmed divider) and the RX FIFO (the
-only RX touch is the empty-FIFO read that triggers UNDERFLOW). Drives the upstream
+The legs below run segments at CONFIGOPTS CLKDIV 1 and at a drawn CLKDIV of 1 to 3,
+and read RXDATA to move the RX FIFO levels (RXWM, RXFULL, UNDERFLOW). The SCK period
+at a programmed divider is graded by ``sep_spi_pad_timing_cfg_rand_test``, not
+here. Drives the upstream
 OpenTitan spi_host CSRs (@0x10B0_0000, NUM_CS=1) directly over the CPU-LSU AXI splice
 (no_cpu, no firmware, no flash BFM).
 This is the host control plane, distinct from `sep_spi_ot_flash_cmd_rand_test`
@@ -42,9 +43,9 @@ Checks (each emits a positive CHK-X PASS line; assert fails the test on a bad DU
                   write of 0 to INTR_TEST returns SPI_EVENT to 0 and drops the
                   line: SPI_EVENT is a "Level-sensitive status of the
                   conditions selected by EVENT_ENABLE ... not a latched error
-                  event" (hw/sys/sep/doc/spi.adoc:84-86) and "follows the level
+                  event" (hw/sys/sep/doc/spi.adoc:85-87) and "follows the level
                   of the events selected by EVENT_ENABLE"
-                  (doc/programmer/src/sep-programming.adoc:828-829).
+                  (doc/programmer/src/sep-programming.adoc:836-837).
                   INTR_ENABLE raises and drops sep_internal_interrupts[13]
                   (PIC source 14) for both sources.
   CHK-SPI-ALERT-TEST: with INTR_ENABLE = both bits, a write of 1 to
@@ -89,8 +90,8 @@ Checks (each emits a positive CHK-X PASS line; assert fails the test on a bad DU
                   pair reads idle before the write and fired inside the
                   window (CTRL-SPI-ALERT-REACH), and the write does not
                   answer SLVERR (CTRL-SPI-ALERT-NO-BRIDGE-ERR; a bridge
-                  error also sets the bit, hw/sys/sep/doc/spi.adoc:97-99), so
-                  the bit comes from the alert (spi.adoc:99-102). The
+                  error also sets the bit, hw/sys/sep/doc/spi.adoc:98-100), so
+                  the bit comes from the alert (spi.adoc:100-103). The
                   response code of the write is logged (INFO-SPI-ALERT-RESP).
   CHK-SPI-INTG-FAULT: the bench input ``spi_host_intg_inject_i`` forces the
                   command-integrity checker input of the SPI host register
@@ -127,9 +128,6 @@ Checks (each emits a positive CHK-X PASS line; assert fails the test on a bad DU
                   lands that write, and leaves ERROR_STATUS clear. The empty
                   STATUS half is the neighbour the 64-to-32 downsizer would
                   present as WSTRB==0; the wrapper acks that beat locally.
-
-RXWM is covered by the RX-path tests (`sep_spi_ot_flash_cmd_rand_test` /
-`sep_spi_ot_dma_rx_test`).
 
 The checks above run first, with the graded FCOV window closed except around the
 ALERT_TEST write of CHK-SPI-ALERT-TEST (open from the write to the end of its
@@ -170,8 +168,11 @@ and CSID 0, and read the pads through ``env/sep_spi_pad_sampler.py``.
                       or (ERROR and INTR_ENABLE.ERROR) at each state read, with
                       a twin sample at INTR_ENABLE=3 where INTR_STATE equals
                       the read at INTR_ENABLE=I, and on the 16-cell line
-                      walk. The five walk cells that the checks above grade log
-                      CTRL-SPI-LINE and fail the leaf on a mismatch.
+                      walk. The three walk cells INTR_ENABLE 0, 1 and 2 with
+                      INTR_STATE none log CTRL-SPI-LINE and fail the leaf on
+                      a mismatch; CHK-SPI-LINE grades the other 13 cells, the
+                      ERROR state at INTR_ENABLE 0 (line 0) and 1 (line 1)
+                      included.
   L2 CHK-SPI-ERR-KIND : each of the five error kinds sets ERROR_STATUS to its own
                       bit alone and sets INTR_STATE.ERROR, which survives the
                       ERROR_STATUS clear and clears on its own W1C.
@@ -196,7 +197,7 @@ and CSID 0, and read the pads through ``env/sep_spi_pad_sampler.py``.
                       theory_of_operation.md:606 "The ERROR_STATUS register
                       will continue to report all violations even if a
                       particular class of error event has been disabled.";
-                      hw/sys/sep/doc/spi.adoc:79 "An enabled error event or an
+                      hw/sys/sep/doc/spi.adoc:80 "An enabled error event or an
                       INTR_TEST write sets it." Control: the bit and
                       INTR_STATE.ERROR read 0 before the injection, and the
                       same kind with ERROR_ENABLE set gives INTR_STATE.ERROR=1
@@ -221,11 +222,11 @@ and CSID 0, and read the pads through ``env/sep_spi_pad_sampler.py``.
                       completes that half locally with OKAY and sends no
                       TL-UL request; forwarding it would set
                       ERROR_STATUS.ACCESSINVAL (hw/sys/sep/doc/spi.adoc:54-58;
-                      hw/sys/sep/regs/gen/ipxact/sep.xml:20368-20369). With
+                      ACCESSINVAL in hw/sys/sep/regs/gen/ipxact/sep.xml). With
                       ERROR_STATUS and INTR_STATE 0 before the write, the
                       ERROR_ENABLE half lands, TXQD stays 0, INTR_STATE reads
-                      0 (no error event, hw/sys/sep/doc/spi.adoc:79; no event
-                      source selected, hw/sys/sep/doc/spi.adoc:84-86) and
+                      0 (no error event, hw/sys/sep/doc/spi.adoc:80; no event
+                      source selected, hw/sys/sep/doc/spi.adoc:85-87) and
                       ERROR_STATUS.ACCESSINVAL reads 0.
                       No frontdoor stimulus sets ACCESSINVAL (its only cause
                       is the forwarded empty write), so CHK-SPI-STRB-EMPTY and
@@ -247,9 +248,11 @@ and CSID 0, and read the pads through ``env/sep_spi_pad_sampler.py``.
                       with an invalid width (speed) ... will trigger a
                       ERROR_STATUS.CMDINVAL error event"; :601 "They will also
                       halt the IP until the corresponding bit is cleared".
-                      Neither depends on SPIEN. T is a reference Dummy segment
-                      of the same sck count, run just before on the same
-                      sampler, so a dead sck tap fails that reference.
+                      Neither depends on SPIEN. T is the chip-select window of
+                      a reference Dummy segment of the same sck count;
+                      CHK-SPI-SPIEN, run just before on the same sampler,
+                      grades the sck edge counts, so a dead sck tap fails
+                      there.
                       Control (CTRL-SPI-CMDINVAL-SPIEN1, else CTRL-MISSING):
                       CONTROL reads SPIEN=1 and ERROR_STATUS reads 0 before
                       the reserved COMMAND. Control
@@ -297,7 +300,12 @@ polls, waits and logged reads carry no mark and hold nothing. A FAIL or
 CTRL-MISSING line writes the drop bit (bit 1) and closes the window before the
 leaf stops. RANDCFG and RAND-REP draws of the legs come from ``SepSeededRng``
 and the run seed and are logged on the PLAN and DRAW lines.
-CHK-SPI-INTG-FAULT runs last, after the four legs.
+CHK-SPI-ALERT-INTEG runs after the four legs: the bench forces the pair at the input
+of the SPI host alert receiver to a drawn 2'b00 or 2'b11 for a drawn 1 to 4 clocks
+(SPI host alert sender inject). The integrity fail sets PERIPH_BUS_ERR_STATUS.spi, the
+RAS bit and PIC source 43, leaves INTR_STATE 0, and a PERIPH_BUS_ERR_CLEAR.spi write
+returns all three to 0. CTRL-SPI-INTEG-TERM reads the alert latch 0 and the integrity
+fail 1 on the first forced clock. CHK-SPI-INTG-FAULT runs last.
 """
 
 from __future__ import annotations
@@ -336,6 +344,7 @@ from env.sep_fcov_gate import (
     set_spi_tx_wm_pass,
 )
 from env.sep_field_compare import field_compare
+from env.sep_pair_inject import SepPairInject
 from env.sep_ras_map import PERIPH_BUS_ERR_BLOCKS, check_tap_width, ras_bit
 from env.sep_reg_meta import SEP_CPU_CTRL, SPI_CONTROLLER
 from env.sep_seeded_rng import SepSeededRng
@@ -439,6 +448,20 @@ _INTG_ROUNDS = 3
 # takes the idle levels from the tap before the ALERT_TEST write (they must be
 # complementary) and counts an alert as a flip of both wires from idle.
 _ALERT_PAIR = 0b11
+# Alert integrity leg: the receiver pair idles at {alert_p, alert_n} = 2'b01; the leg
+# forces a drawn 2'b00 or 2'b11 for a drawn 1 to 4 clocks from its own salted stream.
+_INTEG_SALT = 0x5350_4947
+_INTEG_WIDTH = (1, 4)
+_INTEG_PAIR_IDLE = 0b01
+# spi_alert_rx_terms_o = {alert_err_q, alert_o, integ_fail_o}: the first forced clock
+# reads the latch 0 and the integrity fail 1; the latch holds 1 from the next clock.
+_INTEG_TERM_FIRST = 0b001
+_INTEG_TERM_HELD = 0b101
+# Negative controls of the alert integrity leg (scratch runs only, never in a
+# testlist): legal = value 2'b01, noclear = no PERIPH_BUS_ERR_CLEAR.spi write after
+# the inject, latched = an ALERT_TEST write and no PERIPH_BUS_ERR_CLEAR.spi write
+# before the inject, so the alert latch reads 1, off = no inject.
+_NEG_SPI_INTEG = "sep_neg_spi_integ"
 
 # ---- Legs L1 to L4 -----------------------------------------------------------
 TEST = "sep_spi_ot_host_csr_irq_rand_test"
@@ -617,6 +640,7 @@ class sep_spi_ot_host_csr_irq_rand_test(sep_base_test):
         "CHK-SPI-BUS-ERR",
         "CHK-SPI-ALERT-BUS-ERR",
         "CHK-SPI-INTG-FAULT",
+        "CHK-SPI-ALERT-INTEG",
         "CHK-ERR-W1C",
         "CHK-WATERMARK",
         "CHK-ENABLE",
@@ -642,6 +666,7 @@ class sep_spi_ot_host_csr_irq_rand_test(sep_base_test):
             await self._chk_watermark(half, wm, fill)
         await self._chk_enable()
         await self._extension_legs()
+        await self._chk_alert_integ()
         await self._chk_intg_fault()
 
     # ---- helpers ----------------------------------------------------------
@@ -905,8 +930,8 @@ class sep_spi_ot_host_csr_irq_rand_test(sep_base_test):
         #   SPI_EVENT is Status-type. INTR_STATE.SPI_EVENT is read-only, a
         #   write of 1 to INTR_TEST.SPI_EVENT forces it to 1, and with
         #   EVENT_ENABLE = 0 it follows the selected event level back to 0 once
-        #   INTR_TEST is written back to 0 (spi.adoc:84-86,
-        #   sep-programming.adoc:828-829).
+        #   INTR_TEST is written back to 0 (spi.adoc:85-87,
+        #   sep-programming.adoc:836-837).
         #
         # The wrapper ORs the two core lines onto one SEP interrupt. That OR
         # is sampled on sep_internal_interrupts[13].
@@ -1058,8 +1083,13 @@ class sep_spi_ot_host_csr_irq_rand_test(sep_base_test):
         await self._pbe_clear()
         pre = await self._pbe()
         ist_pre = await self.spi.rd(INTR_STATE)
-        steps = [self._pbe_text("pre", pre), f"intr_state_pre=0x{ist_pre:x}"]
-        ok = pre == (0, 0, 0) and ist_pre == 0
+        ien = await self.spi.rd(INTR_ENABLE)
+        steps = [
+            self._pbe_text("pre", pre),
+            f"intr_state_pre=0x{ist_pre:x}",
+            f"intr_enable_rb=0x{ien:x}",
+        ]
+        ok = pre == (0, 0, 0) and ist_pre == 0 and ien == INTR_STATE_MASK
         resp: list[int] = []
 
         async def inject() -> None:
@@ -1109,6 +1139,109 @@ class sep_spi_ot_host_csr_irq_rand_test(sep_base_test):
         assert ok, f"CHK-SPI-INTG-FAULT FAIL: {text}"
         self.logger.info("CHK-SPI-INTG-FAULT PASS: %s", text)
 
+    async def _chk_alert_integ(self) -> None:
+        """CHK-SPI-ALERT-INTEG: an alert integrity fail sets PERIPH_BUS_ERR_STATUS.spi.
+
+        The bench forces the pair at the input of the SPI host alert receiver to a
+        drawn 2'b00 or 2'b11 for a drawn 1 to 4 clocks (SPI host alert sender inject,
+        ``docs/SEP_TB_ARCH.adoc``). The receiver's "alert pulse and its integrity
+        failure both set the bit", which "holds until firmware writes
+        PERIPH_BUS_ERR_CLEAR.spi", drives the RAS bit and the peripheral bus error PIC
+        source, and "Neither fault sets INTR_STATE" (``hw/sys/sep/doc/spi.adoc:94-110``;
+        ``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:407-416,467-474,537-542``;
+        ``hw/sys/sep/doc/port_table.adoc:131``). Runs with the graded window closed,
+        after the ALERT_TEST and extension legs and before CHK-SPI-INTG-FAULT, whose
+        repeated alert would hold the pulse term at 1.
+        """
+        dut = cocotb.top
+        neg = cocotb.plusargs.get(_NEG_SPI_INTEG, "")
+        rng = SepSeededRng(self.scfg.seed ^ _INTEG_SALT)
+        value = rng.choice((0b00, 0b11))
+        width = rng.randrange(_INTEG_WIDTH[0], _INTEG_WIDTH[1] + 1)
+        if neg == "legal":
+            value = _INTEG_PAIR_IDLE
+        self.logger.info(
+            "INFO-DRAW alert_integ: value=0b%s width=%d neg=%s",
+            format(value, "02b"),
+            width,
+            neg or "none",
+        )
+
+        def taps() -> tuple[int, int]:
+            return self.rd(dut.spi_alert_rx_probe_o), self.rd(dut.spi_alert_rx_terms_o)
+
+        dut.spi_alert_integ_inject_i.value = 0
+        await self._clear_error_status()
+        await self.spi.wr(INTR_STATE, INTR_STATE_MASK)
+        if neg == "latched":
+            await self.start_seq(
+                SepAxiAccessSeq(
+                    "spi_integ_latched_wr",
+                    op=SepAxiOp.WRITE,
+                    addr=ALERT_TEST,
+                    wdata=1,
+                    length=4,
+                    allow_unverified_write_resp=True,
+                )
+            )
+            await ClockCycles(dut.clk_i, _ALERT_WIN)
+        else:
+            await self._pbe_clear()
+        pre = await self._pbe()
+        ist_pre = await self.spi.rd(INTR_STATE)
+        await RisingEdge(dut.clk_i)
+        await ReadOnly()
+        pair_pre, terms_pre = taps()
+        await NextTimeStep()
+        pre_txt = (
+            f"{self._pbe_text('pre', pre)} intr_state_pre=0x{ist_pre:x} "
+            f"pair=0b{pair_pre:02b} terms=0b{terms_pre:03b}"
+        )
+        fails = []
+        if pre != (0, 0, 0) or ist_pre or pair_pre != _INTEG_PAIR_IDLE or terms_pre:
+            fails.append(f"CTRL-MISSING SPI-INTEG-PRE: {pre_txt}")
+        else:
+            self.logger.info("CTRL-SPI-INTEG-PRE PASS: %s", pre_txt)
+
+        inj = SepPairInject(dut.spi_alert_integ_inject_i, dut.spi_alert_integ_inject_val_i, taps)
+        if neg != "off":
+            await inj.start(value)
+            await inj.hold(width)
+            await inj.stop(_INTEG_PAIR_IDLE)
+        else:
+            await ClockCycles(dut.clk_i, width + 2)
+        forced = inj.forced()
+        post = await self._pbe()
+        ist = await self.spi.rd(INTR_STATE)
+        if neg != "noclear":
+            await self._pbe_clear()
+        clr = await self._pbe()
+
+        want = [_INTEG_TERM_FIRST] + [_INTEG_TERM_HELD] * (width - 1)
+        n_val = sum(1 for t in forced if t[0] == value)
+        term_txt = (
+            f"value=0b{value:02b} width={width} forced_clk={len(forced)} value_clk={n_val} "
+            f"terms={[f'{t[1]:03b}' for t in forced]} want={[f'{w:03b}' for w in want]}"
+        )
+        chk_txt = (
+            f"value=0b{value:02b} width={width} {self._pbe_text('post', post)} "
+            f"intr_state=0x{ist:x} {self._pbe_text('clr', clr)}"
+        )
+        if not forced:
+            fails.append(f"CTRL-MISSING SPI-INTEG-TERM: {term_txt}")
+        elif n_val != width or [t[1] for t in forced] != want:
+            fails.append(f"CTRL-SPI-INTEG-TERM FAIL: {term_txt}")
+        else:
+            self.logger.info("CTRL-SPI-INTEG-TERM PASS: %s", term_txt)
+        if post == (_PBE_SPI_MASK, 1, 1) and ist == 0 and clr == (0, 0, 0):
+            self.logger.info("CHK-SPI-ALERT-INTEG PASS: %s", chk_txt)
+        else:
+            fails.append(f"CHK-SPI-ALERT-INTEG FAIL: {chk_txt}")
+        for line in fails:
+            self.logger.error(line)
+        if fails:
+            raise AssertionError("; ".join(fails))
+
     async def _chk_alert_test(self) -> None:
         await self._clear_error_status()
         await self.spi.wr(INTR_TEST, 0)
@@ -1153,7 +1286,7 @@ class sep_spi_ot_host_csr_irq_rand_test(sep_base_test):
             "CTRL-SPI-ALERT-RESP seed=%d reg=ALERT_TEST data=0x1 write response received", seed
         )
         self.logger.info("INFO-SPI-ALERT-RESP seed=%d bresp=%d", seed, alert_wr.resp_code)
-        # spi.adoc:97-99: a bridge SLVERR also sets the SPI bit of
+        # spi.adoc:98-100: a bridge SLVERR also sets the SPI bit of
         # PERIPH_BUS_ERR_STATUS, so the bit follows the alert only without one.
         if alert_wr.resp_code == _RESP_SLVERR:
             msg = (
@@ -1808,7 +1941,7 @@ class sep_spi_ot_host_csr_irq_rand_test(sep_base_test):
         )
         i = self.intr_en
         expect_pic = expect_ev & int(bool(i & _IE_EVENT))
-        # INTR_ENABLE does not gate either state bit (hw/sys/sep/doc/spi.adoc:89-90).
+        # INTR_ENABLE does not gate either state bit (hw/sys/sep/doc/spi.adoc:90-91).
         twin_state = ist_twin & INTR_STATE_MASK
         expect_twin_state = (INTR_SPI_EVENT if event else 0) | (INTR_ERROR if error else 0)
         self._grade(
@@ -1932,9 +2065,9 @@ class sep_spi_ot_host_csr_irq_rand_test(sep_base_test):
 
         At each step SPI_EVENT equals the OR of the STATUS levels of the
         sources that EVENT_ENABLE selects ("Level-sensitive status of the
-        conditions selected by EVENT_ENABLE", hw/sys/sep/doc/spi.adoc:84-86),
+        conditions selected by EVENT_ENABLE", hw/sys/sep/doc/spi.adoc:85-87),
         INTR_STATE.ERROR reads 0, and PIC source 14 equals SPI_EVENT and
-        INTR_ENABLE.SPI_EVENT (hw/sys/sep/doc/spi.adoc:70-72, 89-90).
+        INTR_ENABLE.SPI_EVENT (hw/sys/sep/doc/spi.adoc:71-73, 89-90).
         """
         ie_ev = int(bool(self.intr_en & _IE_EVENT))
         ok = True
@@ -2151,7 +2284,7 @@ class sep_spi_ot_host_csr_irq_rand_test(sep_base_test):
             await self._set_ev(0)
             await self.ops.wr(INTR_ENABLE, i)
             for n, (state, ev, err) in enumerate(_WALK):
-                control = (state == "none" and i in (0, 1, 2)) or (state == "error" and i in (0, 1))
+                control = state == "none" and i in (0, 1, 2)
                 if n:
                     self._window(not control)
                     if state == "error":

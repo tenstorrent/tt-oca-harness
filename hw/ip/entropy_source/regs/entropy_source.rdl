@@ -42,7 +42,7 @@ addrmap entropy_source {
             sw = rw;
             hw = r;
             swwel = true;  // Locked by FIPS_LOCK: SW writes ignored while FIPS_LOCK.LOCK=1 (cleared only by reset).
-            desc = "Enables startup health testing and entropy output. Clearing this field holds the main state machine idle. FIPS_LOCK.LOCK prevents software changes.";
+            desc = "Enables startup health testing and entropy output. A rising edge, with or without CTRL.BYPASS_ENTROPY_COMPRESSOR set, restarts startup health testing: it clears the health-test window counter, the counts and previous samples of the per-generator and 32-bit health tests, and the latched mid-window failure. Clearing this field holds the main state machine idle. FIPS_LOCK.LOCK prevents software changes.";
         } MODULE_ENABLE[1:1] = 0x1;
         field {
             sw = rw;

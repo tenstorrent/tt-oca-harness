@@ -25,11 +25,11 @@ cross-checked against pulp's `AXI_BUS_DV` assertion list. No pulp code is copied
 | `aou_axi_txn` | The contract transaction, plus `beats`, `beat_addr`, `beat_base`, `lane_lo/hi`, `lane_mask`, `crosses_4k`, `to_bytes` and `fill_wdata` |
 | `aou_axi_cfg` | Per-agent config: `vif_key`/`vif`, `data_bytes`, `rp`, `local_side`, outstanding limits, `w_before_aw_en`, `reorder_en`, `r_interleave_en`, `exclusive_en`, `mem`, `checks_en`, `cov_en`, `timing` |
 | `aou_axi_timing`, `aou_axi_delay` | Per-channel delays: zero, fixed, range or bursty. `apply(AOU_AXI_TIMING_*)` sets a profile |
-| `aou_mem` | Sparse memory with seeded hashed initial contents, error regions (SLVERR/DECERR) and an exclusive monitor |
+| `aou_mem` | Sparse memory with seeded hashed initial contents, error regions (SLVERR/DECERR) and an exclusive monitor, absent on `no_excl_pct`% of its 4 KB pages |
 | `aou_axi_mgr_agent` | `sqr` (`aou_axi_sequencer`), `drv`, `mon`, `ap` |
 | `aou_axi_sub_agent` | `drv` (answers from `cfg.mem`), `mon`, `ap` |
-| `aou_axi_monitor` | Rebuilds transactions and publishes them on `ap` (writes after B, reads after RLAST). Checks rules AXI-R01..R18 (`checkers/rules.csv`). Coverage in `txn_cg` and `zero_cg` |
-| `aou_remote_axi_model` | L4a remote subordinate: `execute(req, rsp)`. See ARCHITECTURE.md |
+| `aou_axi_monitor` | Rebuilds transactions and publishes them on `ap` (writes after B, reads after RLAST). Checks rules AXI-R01..R19 (`checkers/rules.csv`). Coverage in `txn_cg`, `zero_cg`, `depth_cg` (writes and reads outstanding together, same-ID requests in flight) and `order_cg` (responses out of request order) |
+| `aou_remote_axi_model` | L4a remote subordinate: `execute(req, rsp)`. See AOU_TB_ARCH.adoc |
 | `aou_axi_rand_seq` | Random legal traffic. Each in-flight transaction gets its own 4KB slot |
 | `aou_axi_unaligned_wr_seq` | #56: single-beat writes and reads of every size at every offset |
 | `aou_axi_b_zero_seq` | #64: back-to-back single-beat writes, then reads |
@@ -38,6 +38,9 @@ cross-checked against pulp's `AXI_BUS_DV` assertion list. No pulp code is copied
 
 - Manager: `*_valid` is the idle gap before each AW, W beat or AR. `b_ready` and
   `r_ready` are the cycles that ready stays low after each handshake.
+  `aw_ahead` (0: off) holds each burst's W until that many later AWs have been
+  accepted, or `aw_ahead_wait` cycles pass without one, so several W bursts are
+  open while new AWs go; `+aw_ahead=n` fixes it on every manager.
 - Subordinate: `*_ready` is the cycles ready stays low after each handshake.
   `b_lat` counts from the write's last AW/W handshake to BVALID, `r_lat` from the
   AR handshake to the first RVALID, and `r_beat` is the gap between R beats.
@@ -68,3 +71,11 @@ A VIP adapter has to keep these four points.
   top-level README) covers the rest.
 - Verilator 5.052 builds the covergroups but `get_coverage()` returns 0. The
   monitor's counters (`n_b_zero`, `n_r_zero`) are what tests check.
+
+The monitor's rules, the subordinate's W-beat count and the manager's check that a response matches a
+request are reported through `aou_unjudged::report()` (`checkers/aou_unjudged.svh`, called through
+the `` `AOU_UJ_ERROR`` macro of `pkg/aou_macros.svh`, which adds the caller's file and line): while
+a test has given up on the port until its reset they are only logged. `cfg.uj_path` names the path:
+a DUT M or S port, the remote die's manager plane whose requests land on a DUT M port
+(`AOU_UJ_M_PEER`), or none (the default `AOU_UJ_NONE`, always judged); `cfg.rp` names the port or the
+plane.

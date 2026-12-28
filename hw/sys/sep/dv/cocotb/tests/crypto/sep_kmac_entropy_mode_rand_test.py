@@ -114,6 +114,7 @@ from env.sep_chk_log import SepChkLog
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_kmac_golden import right_encode, sha3
 from env.sep_seeded_rng import SepSeededRng
+from env.sep_spec_tables import agg_from_pic
 from sep_base_test import sep_base_test
 from sep_reg_meta import KMAC
 from seq_lib.sep_kmac_seq import (
@@ -127,8 +128,8 @@ from seq_lib.sep_kmac_seq import (
     KMAC_INTR_STATE,
     KMAC_KEY_LEN,
     KMAC_KEY_LEN_256,
-    KMAC_KEY_SHARE0_0,
-    KMAC_KEY_SHARE1_0,
+    KMAC_KEY_SHARE0,
+    KMAC_KEY_SHARE1,
     KMAC_KEYED_OUT_BITS,
     KMAC_KEYED_PREFIX,
     KMAC_MODE,
@@ -137,6 +138,7 @@ from seq_lib.sep_kmac_seq import (
     KMAC_STATUS,
     KMAC_STRENGTH,
     SepKmac,
+    kmac_entropy_modes,
 )
 
 TEST = "sep_kmac_entropy_mode_rand_test"
@@ -171,13 +173,11 @@ ERR_CODE_DEBUG_MASK = 0x00FF_FFFF
 # theory_of_operation.md:724 WaitTimerExpired.
 EXP_ERR_WAIT_TIMER_EXPIRED = 0x04
 
-# CFG_SHADOWED.entropy_mode enum (kmac.hjson:511 idle_mode, :522 edn_mode, :544 sw_mode).
-ENTROPY_MODE = {"idle": 0, "edn": 1, "sw": 2}
+ENTROPY_MODE = {k.removesuffix("_mode"): v for k, v in kmac_entropy_modes().items()}
 
-# Vector bit of the KMAC error line: PIC source 23 (interrupts.adoc, KMAC error
-# row) at vector index 22 (interrupts.adoc, Sources and Routing: bit i is
-# source i + 1).
-VEC_KMAC_ERR = 22
+# Vector bit of the KMAC error line: bit i is PIC source i + 1 (interrupts.adoc,
+# Sources and Routing).
+VEC_KMAC_ERR = agg_from_pic("KMAC error")
 # Native crypto EDN client 1 is KMAC (trng.adoc, SEP entropy sink paths).
 EDN_CLIENT_KMAC = 1
 
@@ -304,8 +304,8 @@ class _KmacEntropy(SepKmac):
         await self._wr(KMAC_KEY_LEN, KMAC_KEY_LEN_256)
         await self._write_prefix(KMAC_KEYED_PREFIX)
         for i, word in enumerate(_le_words(key)):
-            await self._wr(KMAC_KEY_SHARE0_0 + 4 * i, word)
-            await self._wr(KMAC_KEY_SHARE1_0 + 4 * i, 0)
+            await self._wr(KMAC_KEY_SHARE0[i], word)
+            await self._wr(KMAC_KEY_SHARE1[i], 0)
 
     async def seed(self, word: int) -> None:
         await self._wr(KMAC_ENTROPY_SEED, word)
@@ -514,13 +514,22 @@ class sep_kmac_entropy_mode_rand_test(sep_base_test):
         await self.kmac.program(entropy_mode="sw", keyed=False)
         await self._ctrl_cfg("KMAC-SWSEED", "sw")
         seed_words = SEED_ROW
+        seeds_okay = 0
         for word in seed_words[:6]:
             await self.kmac.seed(word)
+            seeds_okay += 1
         t0 = self._clk()
         await self.kmac.cmd(KMAC_CMD_START)
         absorb = await self._poll(ST_ABSORB, BOUND_CLK)
         if absorb is None:
-            self.chk.ok("KMAC-SWSEED", False, seeds=6, absorb=0, reason="timeout", bound=BOUND_CLK)
+            self.chk.ok(
+                "KMAC-SWSEED",
+                False,
+                seeds=seeds_okay,
+                absorb=0,
+                reason="timeout",
+                bound=BOUND_CLK,
+            )
             self._close()
             await self._reset_kmac()
             return
@@ -529,8 +538,8 @@ class sep_kmac_entropy_mode_rand_test(sep_base_test):
         golden = _le_words(sha3(self.msg, 256))
         self.chk.ok(
             "KMAC-SWSEED",
-            status == "ok" and digest == golden,
-            seeds=6,
+            status == "ok" and digest == golden and seeds_okay == 6,
+            seeds=seeds_okay,
             absorb=1,
             t_ctrl_clk=self.t_ctrl,
             stage=status,

@@ -131,7 +131,7 @@ TEST = "sep_kmac_mode_strength_rand_test"
 # Walk set: FIPS 202 SHA-3 family + kmac.adoc/RDL SHAKE/cSHAKE 128/256 +
 # keyed KMAC (cSHAKE + kmac_en) at those XOF strengths. XOF output lengths
 # and customization strings are the test instance. KEY_LEN widths are the
-# DV-owned walk (RDL has no enum). The last cell is cSHAKE-256 with N = S = "":
+# five codes of kmac.hjson:949-970. The last cell is cSHAKE-256 with N = S = "":
 # the engine does not convert cSHAKE to SHAKE for an empty PREFIX
 # (programmers_guide.md lines 15-19), so its golden is cshake_empty_prefix_words.
 CELLS = (
@@ -250,7 +250,7 @@ class sep_kmac_mode_strength_rand_test(sep_base_test):
             seed,
             " ".join(
                 f"{k}=match{res[k].matches}/mismatch{res[k].mismatches}"
-                for k in ("CHK1_decor", "CHK2_compress", "CHK3_seed", "CHK4_genbits")
+                for k in ("CHK1_decor", "CHK2_sha", "CHK3_seed", "CHK4_genbits")
             ),
         )
         route = res["CHK5_kmac"]

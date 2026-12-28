@@ -53,35 +53,35 @@ proc _dtp_gen_reset { name sense master net } {
 # The only true ordering is kept explicitly: power-good asserting forces trst_n_combined low
 # through the AND gate, so POWERGOOD -> trst_n_combined crossings stay pruned.
 if { [cdc_is_block_top] } {
-    _dtp_gen_reset trst_n_combined low pwr_on_rst_ni {u_jtag_intf_unit/u_jtag_ptap/u_trst_n_and/out_o[0]}
+    _dtp_gen_reset trst_n_combined low pwr_on_rst_ni {gen_jtag.u_jtag_intf_unit/u_jtag_ptap/u_trst_n_and/out_o[0]}
 } else {
-    set _trst_obj [get_nets -quiet [cdc_inst {u_jtag_intf_unit/u_jtag_ptap/u_trst_n_and/out_o[0]}]]
+    set _trst_obj [get_nets -quiet [cdc_inst {gen_jtag.u_jtag_intf_unit/u_jtag_ptap/u_trst_n_and/out_o[0]}]]
     if { [sizeof_collection $_trst_obj] > 0 } {
         create_reset -name trst_n_combined -async -type reset -value low $_trst_obj
         set_rdc_define_assertion_sequence -from_reset [cdc_rst pwr_on_rst_ni] -to_reset {trst_n_combined}
         puts "INFO: dtp.resets: trst_n_combined declared as an independent reset under prefix '$::cdc_hier_prefix' (ordered after [cdc_rst pwr_on_rst_ni])"
     } else {
-        puts "WARNING: dtp.resets: no net matches '[cdc_inst {u_jtag_intf_unit/u_jtag_ptap/u_trst_n_and/out_o[0]}]' - reset 'trst_n_combined' skipped"
+        puts "WARNING: dtp.resets: no net matches '[cdc_inst {gen_jtag.u_jtag_intf_unit/u_jtag_ptap/u_trst_n_and/out_o[0]}]' - reset 'trst_n_combined' skipped"
     }
     unset _trst_obj
 }
 
 # JTAG TLR soft reset: synchronous active-high reset within the TCK domain.
-_dtp_gen_reset tlr_reset high trst_n_combined {u_jtag_intf_unit/u_jtag_ptap/u_jtag_tap_ctrlr/u_test_logic_reset_flop/q_o[0]}
+_dtp_gen_reset tlr_reset high trst_n_combined {gen_jtag.u_jtag_intf_unit/u_jtag_ptap/u_jtag_tap_ctrlr/u_test_logic_reset_flop/q_o[0]}
 
 # Per-STAP gated resets: each is prim_and2(trst_n_combined, local rst_n). Guarded per
 # entry: which STAPs exist depends on the DTP elaboration parameters.
 foreach {rst_name rst_net} {
-    stap_sep_dbg_rst  {u_jtag_intf_unit/gen_stap_sep_dbg.u_stap_sep_dbg/u_rst_n_and/out_o[0]}
-    stap_io_rst       {u_jtag_intf_unit/gen_stap_io.u_stap_io/u_rst_n_and/out_o[0]}
-    stap_3dcr_rst     {u_jtag_intf_unit/u_jtag_ptap/gen_tap_3dcr_reg.u_jtag_3dcr_reg/u_rst_n_and/out_o[0]}
-    stap_extra0_rst   {u_jtag_intf_unit/gen_extra_staps.gen_extra_stap[0].u_stap_extra/u_rst_n_and/out_o[0]}
-    stap_smc_dbg_rst  {u_jtag_intf_unit/gen_stap_smc_dbg.u_stap_smc_dbg/u_rst_n_and/out_o[0]}
+    stap_sep_dbg_rst  {gen_jtag.u_jtag_intf_unit/gen_stap_sep_dbg.u_stap_sep_dbg/u_rst_n_and/out_o[0]}
+    stap_io_rst       {gen_jtag.u_jtag_intf_unit/gen_stap_io.u_stap_io/u_rst_n_and/out_o[0]}
+    stap_3dcr_rst     {gen_jtag.u_jtag_intf_unit/u_jtag_ptap/gen_tap_3dcr_reg.u_jtag_3dcr_reg/u_rst_n_and/out_o[0]}
+    stap_extra0_rst   {gen_jtag.u_jtag_intf_unit/gen_extra_staps.gen_extra_stap[0].u_stap_extra/u_rst_n_and/out_o[0]}
+    stap_smc_dbg_rst  {gen_jtag.u_jtag_intf_unit/gen_stap_smc_dbg.u_stap_smc_dbg/u_rst_n_and/out_o[0]}
 } {
     _dtp_gen_reset $rst_name low trst_n_combined $rst_net
 }
 
-_dtp_gen_reset ic_reset_ctrl_rst_n low trst_n_combined {u_jtag_intf_unit/u_jtag_ptap/gen_ic_reset_reg.u_jtag_ic_reset_reg/reset_enable_control_scan_ctrl.rst_n}
+_dtp_gen_reset ic_reset_ctrl_rst_n low trst_n_combined {gen_jtag.u_jtag_intf_unit/u_jtag_ptap/gen_ic_reset_reg.u_jtag_ic_reset_reg/reset_enable_control_scan_ctrl.rst_n}
 
 # JTAG2AXI bridge reset synchronizers. Each tdr2axi instance synchronizes rst_n_i into its
 # system clock (u_rst_clk_sync) and into TCK (u_rst_tck_sync) with rstgen_bypass, a wrapper
@@ -95,12 +95,12 @@ _dtp_gen_reset ic_reset_ctrl_rst_n low trst_n_combined {u_jtag_intf_unit/u_jtag_
 # on the DTP elaboration parameters.
 set jtag2axi_resets {}
 foreach {rst_name rst_pin} {
-    jtag2axi_smc_clk_rst_n      {u_jtag_intf_unit/u_jtag_ptap/gen_smc_jtag2axi.u_smc_jtag2axi/gen_axi.u_tdr2axi/u_rst_clk_sync/rst_no}
-    jtag2axi_smc_tck_rst_n      {u_jtag_intf_unit/u_jtag_ptap/gen_smc_jtag2axi.u_smc_jtag2axi/gen_axi.u_tdr2axi/u_rst_tck_sync/rst_no}
-    jtag2axi_smc_otp_clk_rst_n  {u_jtag_intf_unit/u_jtag_ptap/gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi/gen_axi_lite.u_tdr2axi/u_rst_clk_sync/rst_no}
-    jtag2axi_smc_otp_tck_rst_n  {u_jtag_intf_unit/u_jtag_ptap/gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi/gen_axi_lite.u_tdr2axi/u_rst_tck_sync/rst_no}
-    jtag2axi_sep_otp_clk_rst_n  {u_jtag_intf_unit/u_jtag_ptap/gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi/gen_axi_lite.u_tdr2axi/u_rst_clk_sync/rst_no}
-    jtag2axi_sep_otp_tck_rst_n  {u_jtag_intf_unit/u_jtag_ptap/gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi/gen_axi_lite.u_tdr2axi/u_rst_tck_sync/rst_no}
+    jtag2axi_smc_clk_rst_n      {gen_jtag.u_jtag_intf_unit/u_jtag_ptap/gen_smc_jtag2axi.u_smc_jtag2axi/gen_axi.u_tdr2axi/u_rst_clk_sync/rst_no}
+    jtag2axi_smc_tck_rst_n      {gen_jtag.u_jtag_intf_unit/u_jtag_ptap/gen_smc_jtag2axi.u_smc_jtag2axi/gen_axi.u_tdr2axi/u_rst_tck_sync/rst_no}
+    jtag2axi_smc_otp_clk_rst_n  {gen_jtag.u_jtag_intf_unit/u_jtag_ptap/gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi/gen_axi_lite.u_tdr2axi/u_rst_clk_sync/rst_no}
+    jtag2axi_smc_otp_tck_rst_n  {gen_jtag.u_jtag_intf_unit/u_jtag_ptap/gen_smc_otp_jtag2axi.u_smc_otp_jtag2axi/gen_axi_lite.u_tdr2axi/u_rst_tck_sync/rst_no}
+    jtag2axi_sep_otp_clk_rst_n  {gen_jtag.u_jtag_intf_unit/u_jtag_ptap/gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi/gen_axi_lite.u_tdr2axi/u_rst_clk_sync/rst_no}
+    jtag2axi_sep_otp_tck_rst_n  {gen_jtag.u_jtag_intf_unit/u_jtag_ptap/gen_sep_otp_jtag2axi.u_sep_otp_jtag2axi/gen_axi_lite.u_tdr2axi/u_rst_tck_sync/rst_no}
 } {
     set obj [get_pins -quiet [cdc_inst $rst_pin]]
     if { [sizeof_collection $obj] > 0 } {

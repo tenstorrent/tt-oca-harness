@@ -9,7 +9,7 @@
 # The caller must check the repository out first: a local composite action is
 # loaded from the checked-out tree.
 name: 'Run an smc-vp/smu-vp leg'
-description: 'Build smc-vp and smu-vp for one environment and run the model firmware suites'
+description: 'Build smc-vp and smu-vp for one environment, run the model firmware suites and the SMU boot scenarios'
 inputs:
   mode:
     required: true
@@ -305,6 +305,30 @@ runs:
         echo "SMU tests passed (${{ inputs.mode }}): ${n:-0}" | tee -a "$GITHUB_STEP_SUMMARY"
         [ -n "$n" ] && [ "$n" -gt 0 ] || { echo "::error::no SMU test actually ran"; exit 1; }
 
+    # The SMU first-stage boot scenarios run both production Boot ROMs, then SEP BL1 and SMC BL1
+    # from packed boot images; smu-test-boot builds every one of those itself. Packing the images
+    # and running the scenarios need the harness Python environment, which the image carries.
+    - name: Install uv
+      if: inputs.mode == 'native'
+      uses: astral-sh/setup-uv@v6
+      with:
+        python-version: "3.11"
+
+    - name: Sync harness Python deps
+      if: inputs.mode == 'native'
+      shell: bash
+      run: make -C virtual_platform vp-py-deps
+
+    - name: Run the SMU boot scenarios
+      shell: bash
+      run: |
+        make -C virtual_platform smu-test-boot VP_CONTAINER=${{ inputs.vp_container }} \
+          2>&1 | tee "$RUNNER_TEMP/smu-test-boot.log"
+        # pytest exits 0 when it collects nothing, so gate on the pass count too.
+        n=$(sed -n 's/^=* \([0-9]\+\) passed.*/\1/p' "$RUNNER_TEMP/smu-test-boot.log" | tail -1)
+        echo "SMU boot scenarios passed (${{ inputs.mode }}): ${n:-0}" | tee -a "$GITHUB_STEP_SUMMARY"
+        [ -n "$n" ] && [ "$n" -gt 0 ] || { echo "::error::no SMU boot scenario ran"; exit 1; }
+
     # The DSO travels with the binary. An smu-vp uploaded on its own cannot
     # run anywhere else: its RUNPATH points into this runner's build tree.
     - name: Upload run artifacts
@@ -321,5 +345,7 @@ runs:
           ${{ runner.temp }}/deps-info.txt
           ${{ runner.temp }}/smc-test.log
           ${{ runner.temp }}/smu-test.log
+          ${{ runner.temp }}/smu-test-boot.log
+          virtual_platform/logs/sepvp/smu_boot
         retention-days: 14
         if-no-files-found: ignore

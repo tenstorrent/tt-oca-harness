@@ -11,9 +11,13 @@ Checks, for each bench's aggregate (the [testlist] of its sim config):
     its `run_modes` are run modes of the sim config;
   - `expect_fail_match` compiles and comes with `expect_fail`;
   - a scenario tagged `blocked` is in no group and has its reason in plan_ids.yaml;
-  - the `all` group holds every scenario that is not blocked;
+  - the `all` group holds every scenario that is not blocked, and an area list's group of
+    the same name (features.toml's `features`) every scenario of that list that is not;
   - plan_ids.yaml names only scenarios, and every T1-area and register scenario
     has plan IDs (the sanity scenario of all.toml is the gate, not plan coverage);
+  - every plan ID there is an item of docs/test_plan_items.yaml and not dropped. A
+    merged item is accepted: a scenario that reaches its own case lists it, and
+    plan_status.py counts it for the item it is merged into as well;
 Exit 1 with one line per problem.
 """
 
@@ -23,6 +27,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import listyaml  # noqa: E402
 import sim_cfg  # noqa: E402
 import testlist  # noqa: E402
 
@@ -101,6 +106,9 @@ def check_bench(tb, side, problems):
             problems.append(f"{src}: {name}: blocked without a reason in plan_ids.yaml")
         if not blocked and "all" in groups and name not in groups["all"]:
             problems.append(f"{src}: {name}: not in the `all` group")
+        area = os.path.splitext(os.path.basename(src))[0]
+        if not blocked and area != "all" and area in groups and name not in groups[area]:
+            problems.append(f"{src}: {name}: not in its list's `{area}` group")
         is_gate = t["_source"] == path and tb == "t1"
         if tb in ("t1", "reg") and not is_gate and name not in side["plan_ids"]:
             problems.append(f"{src}: {name}: not in plan_ids.yaml (give it plan IDs, or '' for none)")
@@ -116,6 +124,20 @@ def check_bench(tb, side, problems):
           f"{sum(1 for t in tests.values() if 'blocked' in t.get('tags', []))} blocked")
 
 
+PLAN_ITEMS = os.path.join(UVM_ROOT, "docs", "test_plan_items.yaml")
+
+
+def check_plan_ids(side, problems, items_path=PLAN_ITEMS):
+    items = {i["id"]: i for i in listyaml.load(items_path)}
+    for name, ids in side["plan_ids"].items():
+        for pid in testlist.ids(ids):
+            it = items.get(pid)
+            if it is None:
+                problems.append(f"plan_ids.yaml: {name}: plan ID {pid} is not an item of the plan")
+            elif it.get("dropped"):
+                problems.append(f"plan_ids.yaml: {name}: plan ID {pid} is dropped ({it['dropped']})")
+
+
 def main():
     problems = []
     try:
@@ -125,6 +147,7 @@ def main():
         return 1
     for tb in ("t1", "reg", "l3_unit", "axi_selftest"):
         check_bench(tb, side, problems)
+    check_plan_ids(side, problems)
     for p in problems:
         print(f"check_testlists: {p}", file=sys.stderr)
     return 1 if problems else 0

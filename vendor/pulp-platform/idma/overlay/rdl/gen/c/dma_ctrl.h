@@ -44,7 +44,7 @@ extern "C" {
 #define DMA_CTRL__CONFIG__DST_MAX_LLEN_bp 7
 #define DMA_CTRL__CONFIG__DST_MAX_LLEN_bw 3
 #define DMA_CTRL__CONFIG__DST_MAX_LLEN_reset 0x0
-// Repetition enable. Non-zero: the copy is performed NUM_REPETITIONS times, with SRC_STRIDE and DST_STRIDE added to the addresses between rows, modulo 2^56 and without an error when a row address wraps. 0: the repetition count is forced to one, so the command copies a single row of LENGTH bytes.
+// Repetition enable. Non-zero: the copy is performed NUM_REPETITIONS times, with SRC_STRIDE and DST_STRIDE added to the addresses between rows, modulo 2^56 and without an error when a row address wraps. 0: the repetition count is forced to one, so the command copies a single row of LENGTH bytes. Rows are written in order, so where the destinations of two rows overlap, including with a DST_STRIDE of 0, the later row's bytes remain.
 #define DMA_CTRL__CONFIG__ENABLED_ND_bm 0xc00
 #define DMA_CTRL__CONFIG__ENABLED_ND_bp 10
 #define DMA_CTRL__CONFIG__ENABLED_ND_bw 2
@@ -73,7 +73,7 @@ typedef union {
         uint32_t SRC_MAX_LLEN :3;
         // Base-2 logarithm of the maximum write burst length in 64-bit beats, applied when DST_REDUCE_LEN is 1. A write burst does not cross a boundary aligned to 2^(DST_MAX_LLEN+3) bytes; 0 gives single-beat bursts. Ignored when DST_REDUCE_LEN is 0.
         uint32_t DST_MAX_LLEN :3;
-        // Repetition enable. Non-zero: the copy is performed NUM_REPETITIONS times, with SRC_STRIDE and DST_STRIDE added to the addresses between rows, modulo 2^56 and without an error when a row address wraps. 0: the repetition count is forced to one, so the command copies a single row of LENGTH bytes.
+        // Repetition enable. Non-zero: the copy is performed NUM_REPETITIONS times, with SRC_STRIDE and DST_STRIDE added to the addresses between rows, modulo 2^56 and without an error when a row address wraps. 0: the repetition count is forced to one, so the command copies a single row of LENGTH bytes. Rows are written in order, so where the destinations of two rows overlap, including with a DST_STRIDE of 0, the later row's bytes remain.
         uint32_t ENABLED_ND :2;
         // Source protocol. This configuration implements AXI (0) only; program 0.
         uint32_t SRC_PROTOCOL :3;
@@ -85,14 +85,14 @@ typedef union {
 } dma_ctrl__CONFIG_t;
 
 // reg - dma_ctrl::STATUS
-// Status for the active stream: bits [7:0] each indicate readiness to accept another command, bit 8 reads 1 while a submitted command is queued or still being expanded into rows and falls when the backend accepts the last row of the last queued command, and bit 9 is zero. These bits do not report backend busy or prove transfer completion; use DONE for completed transfer IDs. Unused streams read zero.
+// Status for the active stream: bits [7:0] each indicate readiness to accept another command, bit 8 reads 1 while a submitted command is queued or still being expanded into rows and falls when the backend accepts the last row of the last queued command, and bit 9 is zero. These bits do not report backend busy or prove transfer completion; use DONE for completed transfer IDs. Unused streams read zero. The command queue holds four commands, counting the one being expanded into rows, which keeps its place until its last row is issued; behind a stalled command, bits [7:0] read 0 once three more commands wait.
 #define DMA_CTRL__STATUS__BUSY_bm 0x3ff
 #define DMA_CTRL__STATUS__BUSY_bp 0
 #define DMA_CTRL__STATUS__BUSY_bw 10
 #define DMA_CTRL__STATUS__BUSY_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Status for the active stream: bits [7:0] each indicate readiness to accept another command, bit 8 reads 1 while a submitted command is queued or still being expanded into rows and falls when the backend accepts the last row of the last queued command, and bit 9 is zero. These bits do not report backend busy or prove transfer completion; use DONE for completed transfer IDs. Unused streams read zero.
+        // Status for the active stream: bits [7:0] each indicate readiness to accept another command, bit 8 reads 1 while a submitted command is queued or still being expanded into rows and falls when the backend accepts the last row of the last queued command, and bit 9 is zero. These bits do not report backend busy or prove transfer completion; use DONE for completed transfer IDs. Unused streams read zero. The command queue holds four commands, counting the one being expanded into rows, which keeps its place until its last row is issued; behind a stalled command, bits [7:0] read 0 once three more commands wait.
         uint32_t BUSY :10;
         uint32_t :22;
     } f;
@@ -100,28 +100,28 @@ typedef union {
 } dma_ctrl__STATUS_t;
 
 // reg - dma_ctrl::NEXT_ID
-// Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.
+// Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0. Commands run in the order their NEXT_ID reads launch them, and rows of different commands never interleave.
 #define DMA_CTRL__NEXT_ID__DATA_bm 0xffffffff
 #define DMA_CTRL__NEXT_ID__DATA_bp 0
 #define DMA_CTRL__NEXT_ID__DATA_bw 32
 #define DMA_CTRL__NEXT_ID__DATA_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0.
+        // Reading this register starts the DMA transfer and returns its transfer ID. The read completes without waiting for the command to be queued. IDs start at 2, advance by one per command and never read 0; 0xFFFFFFFF reads as 1 from the cycle after it is reached. A read made while the previous command is still waiting for space in the command queue starts no transfer and returns the ID of that waiting command; read STATUS before each launch and launch only while it reports readiness. A command that enables a compute operation (COMPUTE_CFG.COMPUTE_ENABLE set and COMPUTE_CFG.COMPUTE_OP non-zero) is refused: it starts no transfer and the read returns 0. The descriptor is not otherwise validated: a command with zero repetitions while CONFIG.ENABLED_ND is non-zero, or with a length of 0, still retires without copying any data. A stream bank that is not implemented starts no transfer and returns 0. Commands run in the order their NEXT_ID reads launch them, and rows of different commands never interleave.
         uint32_t DATA :32;
     } f;
     uint32_t w;
 } dma_ctrl__NEXT_ID_t;
 
 // reg - dma_ctrl::DONE
-// Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once. Unused streams read zero.
+// Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times, and a command with CONFIG.ENABLED_ND set and zero repetitions can retire before earlier commands. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once and no later command retired before it. Unused streams read zero.
 #define DMA_CTRL__DONE__DATA_bm 0xffffffff
 #define DMA_CTRL__DONE__DATA_bp 0
 #define DMA_CTRL__DONE__DATA_bw 32
 #define DMA_CTRL__DONE__DATA_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once. Unused streams read zero.
+        // Retirement counter for the stream. Resets to 1 and adds 1 per retirement, never reads 0, and reads 1 from the cycle after it reaches 0xFFFFFFFF. A command retires once, except that a command with CONFIG.ENABLED_ND set, a LENGTH of 0 and NUM_REPETITIONS N of 1 or more retires N times, and a command with CONFIG.ENABLED_ND set and zero repetitions can retire before earlier commands. The value therefore equals the ID NEXT_ID returned for the last retired command only while every earlier command retired once and no later command retired before it. Unused streams read zero.
         uint32_t DATA :32;
     } f;
     uint32_t w;

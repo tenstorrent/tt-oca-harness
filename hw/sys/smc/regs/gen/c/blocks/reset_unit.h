@@ -293,7 +293,10 @@ typedef union {
 #define RESET_UNIT__ISOLATE_REQ_VIS__ISOLATE_REQ_PIN_reset 0x1
 // Cause of the most recent cool reset: 0 none, 1 pin, 2 seq_ack, 3 seq_timeout.
 // Held through the cool reset and overwritten by the next one; cleared only by
-// the cold reset.
+// the cold reset. A pin fall while this chiplet's sequence cool reset is asserted
+// is not recorded, so the record keeps seq_ack or seq_timeout. A cool reset pin
+// still low when the cold reset releases is not recorded as pin, so the record
+// stays none.
 #define RESET_UNIT__ISOLATE_REQ_VIS__COOL_RESET_CAUSE_bm 0x30
 #define RESET_UNIT__ISOLATE_REQ_VIS__COOL_RESET_CAUSE_bp 4
 #define RESET_UNIT__ISOLATE_REQ_VIS__COOL_RESET_CAUSE_bw 2
@@ -305,7 +308,10 @@ typedef union {
         uint32_t :3;
         // Cause of the most recent cool reset: 0 none, 1 pin, 2 seq_ack, 3 seq_timeout.
         // Held through the cool reset and overwritten by the next one; cleared only by
-        // the cold reset.
+        // the cold reset. A pin fall while this chiplet's sequence cool reset is asserted
+        // is not recorded, so the record keeps seq_ack or seq_timeout. A cool reset pin
+        // still low when the cold reset releases is not recorded as pin, so the record
+        // stays none.
         uint32_t cool_reset_cause :2;
         uint32_t :26;
     } f;
@@ -336,9 +342,10 @@ typedef union {
 
 // reg - reset_unit::ISOLATE_REQ_FLR_RESET_COUNTER_VALUE
 // Isolation sequence hold M: the number of reference clock cycles cool_reset_n stays
-// asserted. A value of 0 prevents the sequence from starting, whatever
-// ISOLATE_REQ_FLR_COUNTER_VALUE holds. Cleared only by the cold reset; survives the
-// cool reset.
+// asserted. While it is 0 a trigger still sets ISOLATE_REQ_SMC_REG, so the isolation
+// requests are raised, but no timeout count runs and no cool reset is asserted,
+// whatever ISOLATE_REQ_FLR_COUNTER_VALUE holds. Cleared only by the cold reset;
+// survives the cool reset.
 #define RESET_UNIT__ISOLATE_REQ_FLR_RESET_COUNTER_VALUE__ISOLATE_REQ_FLR_RESET_COUNTER_VALUE_bm 0xffffffff
 #define RESET_UNIT__ISOLATE_REQ_FLR_RESET_COUNTER_VALUE__ISOLATE_REQ_FLR_RESET_COUNTER_VALUE_bp 0
 #define RESET_UNIT__ISOLATE_REQ_FLR_RESET_COUNTER_VALUE__ISOLATE_REQ_FLR_RESET_COUNTER_VALUE_bw 32
@@ -346,9 +353,10 @@ typedef union {
 typedef union {
     struct __attribute__ ((__packed__)) {
         // Isolation sequence hold M: the number of reference clock cycles cool_reset_n stays
-        // asserted. A value of 0 prevents the sequence from starting, whatever
-        // ISOLATE_REQ_FLR_COUNTER_VALUE holds. Cleared only by the cold reset; survives the
-        // cool reset.
+        // asserted. While it is 0 a trigger still sets ISOLATE_REQ_SMC_REG, so the isolation
+        // requests are raised, but no timeout count runs and no cool reset is asserted,
+        // whatever ISOLATE_REQ_FLR_COUNTER_VALUE holds. Cleared only by the cold reset;
+        // survives the cool reset.
         uint32_t isolate_req_flr_reset_counter_value :32;
     } f;
     uint32_t w;

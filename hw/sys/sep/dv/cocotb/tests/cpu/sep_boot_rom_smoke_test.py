@@ -7,7 +7,12 @@ retired-instruction trace from before the CPU release.
 
 Checks:
   CHK-ROM-EXEC : the trace retires base+0/4/8/12 of cocotb/tests/sep_boot_rom.hex, so a
-                 fetch path that skips a ROM word or breaks control flow fails.
+                 fetch path that skips a ROM word or breaks control flow fails. A trace
+                 beat counts as a retire only with the exception and interrupt flags low;
+                 VeeR EL2 also raises trace valid on exception and interrupt beats
+                 (vendor/chipsalliance/Cores-VeeR-EL2/upstream/design/dec/el2_dec.sv
+                 trace_rv_i_valid_ip). Any exception or interrupt beat in the boot-ROM
+                 window fails.
                  sep_boot_rom_lsu_read_test checks the ROM content.
 
 cpu / +skip_fuse_sense (no fuse data is read).
@@ -22,6 +27,7 @@ from sep_base_test import sep_base_test
 from sep_reg_meta import sym
 
 _BOOT_ROM_BASE = sym("SEP_BOOT_ROM_MEM_BASE_ADDR")
+_BOOT_ROM_END = _BOOT_ROM_BASE + sym("SEP_BOOT_ROM_MEM_SIZE")
 _LOOP_PC = _BOOT_ROM_BASE + 12
 _MAX_CYCLES = 50_000
 
@@ -35,6 +41,7 @@ class sep_boot_rom_smoke_test(sep_base_test):
     async def run_scenario(self) -> None:
         dut = cocotb.top
         pcs: set[int] = set()
+        rom_traps: list[tuple[int, int, int]] = []
 
         # Sample the retire trace from BEFORE the CPU is released. The ROM program's
         # first three PCs are transient -- the core retires them and then spins at
@@ -44,7 +51,13 @@ class sep_boot_rom_smoke_test(sep_base_test):
             while True:
                 await RisingEdge(dut.clk_i)
                 if self.rd(dut.cpu_trace_valid_o):
-                    pcs.add(self.rd_known(dut.cpu_trace_addr_o) & 0xFFFF_FFFF)
+                    pc = self.rd_known(dut.cpu_trace_addr_o) & 0xFFFF_FFFF
+                    exc = self.rd_known(dut.dbg_cpu_trace_exc_o)
+                    irq = self.rd_known(dut.cpu_trace_interrupt_o)
+                    if not exc and not irq:
+                        pcs.add(pc)
+                    elif _BOOT_ROM_BASE <= pc < _BOOT_ROM_END:
+                        rom_traps.append((pc, exc, irq))
 
         sampler = cocotb.start_soon(_trace_sampler())
         try:
@@ -71,8 +84,14 @@ class sep_boot_rom_smoke_test(sep_base_test):
             "boot ROM fetch did not retire the full known program; missing "
             f"{[hex(pc) for pc in missing]}, saw {sorted(hex(pc) for pc in pcs)}"
         )
+        assert not rom_traps, (
+            "CHK-ROM-EXEC FAIL: exception or interrupt trace beats in the boot-ROM window "
+            f"(pc, exc, irq): {[(hex(pc), e, i) for pc, e, i in rom_traps]}"
+        )
         self.logger.info(
-            "CHK-ROM-EXEC PASS: retired all %d instructions of the staged boot-ROM program (%s)",
+            "CHK-ROM-EXEC PASS: retired all %d instructions of the staged boot-ROM program (%s); "
+            "exception or interrupt beats in the boot-ROM window=%d",
             len(expected),
             " ".join(hex(pc) for pc in expected),
+            len(rom_traps),
         )

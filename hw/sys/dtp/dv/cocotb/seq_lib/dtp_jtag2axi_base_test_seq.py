@@ -75,9 +75,6 @@ SBA_POLLS = 8
 # Fewest and most sbcs reads that find sbbusy 1 under a held response, past the
 # SBA_POLLS bound.
 BUSY_POLLS = (SBA_POLLS + 1, 2 * SBA_POLLS)
-# TCK cycles in Run-Test/Idle after a raw DMI scan, beyond DTP_DMI_SETTLE_TCK,
-# so the next scan finds its operation complete.
-RAW_SCAN_IDLE_TCK = 64
 DTMCS_DMIRESET = 1 << 16
 DTMCS_DMIHARDRESET = 1 << 17
 _DTMCS_DMISTAT_LSB = 10
@@ -128,8 +125,9 @@ class dtp_jtag2axi_base_test_seq(dtp_base_test_seq):
         Debug Module active, sbcs publishes the SBA version, address width and
         access sizes. Records ``CHK-J2A-GEOMETRY`` per bridge and fails the
         pass on a mismatch, before any bus access is packed with the table's
-        widths. ``DTP_J2A_GEOMETRY_NEGATIVE=1`` corrupts the expected address
-        width, so the run must fail.
+        widths. In the build without the TAP, the external JTAG block holds
+        DTMCS, so only sbcs is compared. ``DTP_J2A_GEOMETRY_NEGATIVE=1``
+        corrupts the expected address width, so the run must fail.
         """
         checker = OcahJtagChecker(
             name=f"{self.get_name()}.geometry",
@@ -139,16 +137,25 @@ class dtp_jtag2axi_base_test_seq(dtp_base_test_seq):
         )
         if OcahKnobs.is_set(GEOMETRY_NEGATIVE_KNOB):
             self.log.warning("NEGATIVE VALIDATION: geometry gate expectations will be corrupted")
-        await self.reset_tap()
+        has_tap = self.cfg.tb_if.has_tap()
+        if has_tap:
+            await self.reset_tap()
         for cfg in JTAG2AXI_TARGETS.values():
-            dtmcs = await self.read_tdr(cfg.dtmcs_reg)
+            observed: dict[str, object] = {}
+            expected: dict[str, object] = {}
+            dtmcs_text = ""
+            if has_tap:
+                dtmcs = await self.read_tdr(cfg.dtmcs_reg)
+                observed["dtmcs"] = dtmcs
+                expected["dtmcs"] = DTP_EXPECTED_DTMCS
+                dtmcs_text = f" dtmcs=0x{dtmcs:08x}"
             await self.activate_dm(cfg.name)
             sbcs = await self.dmi_read(cfg.name, DtpDmReg.SBCS, context="geometry")
-            self.log.info("GEOMETRY %s dtmcs=0x%08x sbcs=0x%08x", cfg.name, dtmcs, sbcs)
+            self.log.info("GEOMETRY %s%s sbcs=0x%08x", cfg.name, dtmcs_text, sbcs)
             checker.expect_equal(
                 GEOMETRY_CHECK_ID,
-                {"dtmcs": dtmcs, **self.sbcs_geometry(sbcs)},
-                {"dtmcs": DTP_EXPECTED_DTMCS, **self.expected_geometry(cfg.name)},
+                {**observed, **self.sbcs_geometry(sbcs)},
+                {**expected, **self.expected_geometry(cfg.name)},
                 context=f"{cfg.name} DTMCS and sbcs geometry",
             )
         checker.finalize()
@@ -201,9 +208,21 @@ class dtp_jtag2axi_base_test_seq(dtp_base_test_seq):
         """One DMI scan of ``{address, data, op}``; returns the captured data.
 
         The capture carries the sticky status, which ``CHK-J2A-FAULT-STATUS``
-        compares with ``status``.
+        compares with ``status``. In the build without the TAP, the scan goes
+        through the bridge's DMI TDR port, the way an external JTAG block makes it,
+        and a capture value with an X or Z bit fails ``CHK-J2A-FAULT-STATUS``.
         """
-        captured = await self.read_tdr(self.target_cfg(target).dmi_reg, pack_dmi(address, data, op))
+        tdr = pack_dmi(address, data, op)
+        if self.cfg.tb_if.has_tap():
+            captured = await self.read_tdr(self.target_cfg(target).dmi_reg, tdr)
+        else:
+            captured = await self.cfg.tb_if.dmi_tdr_scan(target, tdr, idle_tck=self.cfg.idle_tck)
+            self.check_true(
+                self.target_evidence(target),
+                FAULT_STATUS_CHECK_ID,
+                captured is not None,
+                context=f"{context} target={target} dmi_capture has no X or Z bit",
+            )
         _, captured_data, captured_status = unpack_dmi(captured)
         self.check_dmi_status(
             target, captured_status, status, context=f"{context} dmi_capture=0x{captured:x}"
@@ -309,8 +328,11 @@ class dtp_jtag2axi_base_test_seq(dtp_base_test_seq):
         for tms in (0, 1, 1, int(chain)):
             await self.tms_step(tms)
 
-    async def run_test_idle(self, cycles: int = RAW_SCAN_IDLE_TCK) -> None:
-        """Clock ``cycles`` TCK cycles in Run-Test/Idle."""
+    async def run_test_idle(self, cycles: int | None = None) -> None:
+        """Clock ``cycles`` TCK cycles in Run-Test/Idle; by default the bench's idle cycles
+        after a register access, after which the next scan finds a DMI operation complete."""
+        if cycles is None:
+            cycles = self.cfg.idle_tck
         for _ in range(cycles):
             await self.tms_step(0)
 

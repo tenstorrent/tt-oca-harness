@@ -19,6 +19,17 @@
 source [file join $ocah_sdc_dir sep_cdc_max_delay_generated.tcl]
 
 ################################################################################
+# REFERENCE COUNTER
+################################################################################
+# The CDC elements of the reference counter's load-settled pulse, which the
+# generated file does not list: the REFCLK to SEPCLK pulse synchronizer and the
+# reset synchronizer of its destination side.
+set _inst u_sep_system_peripherals/u_sep_system_csr/u_reference_counter_counter
+set_cdc_max_delay_prim_sync3_pulse $_inst/u_sync_load_settled SEPCLK
+set_cdc_max_delay_prim_sync_reset $_inst/u_sync_load_settled/u_dest/u_src_reset_n_sync SEPCLK
+unset -nocomplain _inst
+
+################################################################################
 # OVERRIDES
 ################################################################################
 # Every proc takes an optional trailing delay in ps that replaces the computed

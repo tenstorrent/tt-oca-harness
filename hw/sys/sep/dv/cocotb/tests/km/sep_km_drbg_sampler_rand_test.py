@@ -56,10 +56,11 @@ Checkers:
                   the fed reads at T = 0 and 65535 complete OKAY with COUNT_GOOD
                   + 1 each.
   CHK-SMP-CNT     COUNT_BAD saturates at 0xFF and stays there after two more
-                  reads; a write of 0 keeps a counter, a non-zero write clears
-                  COUNT_BAD from a low value and from saturation and COUNT_GOOD
-                  from a low value. Control: each counter is non-zero before
-                  each clear.
+                  reads, and each of the 258 stalled reads and the two further
+                  reads answers SLVERR, one read at a time; a write of 0 keeps
+                  a counter, a non-zero write clears COUNT_BAD from a low value
+                  and from saturation and COUNT_GOOD from a low value. Control:
+                  each counter is non-zero before each clear.
   CHK-SMP-CNT-SAT (``+sep_smp_sat=1`` leaf only) after the entropy chain starts
                   with the KM running, a 65540-read DATA loop on the live stream
                   saturates COUNT_GOOD at 0xFFFF from 0; two more reads answer
@@ -75,7 +76,7 @@ Checkers:
                   held, PREFETCH_DATA reads it three times, DATA returns it
                   without a COUNT_GOOD count, and a handshake refills it;
                   PREFETCH 0 clears PREFETCHED and PREFETCH_DATA
-                  (architecture.adoc:827-831). Controls: a stalled active read
+                  (architecture.adoc:831-835). Controls: a stalled active read
                   at timeout 8 times out; each fed read pair takes a handshake;
                   DRBG_READY reads 1 while the held word blocks the stream.
   CHK-SMP-PRE-WITHDRAW
@@ -85,12 +86,12 @@ Checkers:
                   rises by exactly 1 plus TIMEOUT_ERR after the span, which
                   reads 0 before it (the span includes the DATA read that
                   gives the withdrawal its TREADY-low clock, which can time
-                  out; architecture.adoc:842, 844), DRBG_ERR changes from 0
+                  out; architecture.adoc:846, 848), DRBG_ERR changes from 0
                   before the withdrawal to 1 and PREFETCHED reads 0
                   (PREFETCHED also 0 after the partial beat); the next DATA read returns the first live beat
                   and the next prefetched word (PREFETCH_DATA and DATA) is the
                   second live beat, with no byte of the partial beat
-                  (architecture.adoc:856-860, 821-825, 830; trng.adoc:120 for
+                  (architecture.adoc:860-864, 825-829, 834; trng.adoc:120 for
                   the full live beats). The check does not show whether the
                   withdrawal or the start of the DATA read drops the partial
                   byte; CHK-SMP-PRE-PARTIAL grades PREFETCHED after the same
@@ -101,8 +102,8 @@ Checkers:
                   with PREFETCH 1, PREFETCHED 0 and a DATA read waiting on the
                   stalled stream (timeout off), the first live beat goes to the
                   read: OKAY, data equal to the first handshaken beat on
-                  KM-ENTROPY, COUNT_GOOD + 1 (architecture.adoc:886-887, 878-881,
-                  848). Controls: CFG reads PREFETCH 1 and timeout 0, STATUS reads
+                  KM-ENTROPY, COUNT_GOOD + 1 (architecture.adoc:890-891, 882-885,
+                  852). Controls: CFG reads PREFETCH 1 and timeout 0, STATUS reads
                   PREFETCHED 0 before the read, TREADY is high before the read
                   and the read start shows a TREADY-low stretch (length logged,
                   INFO-SMP-READ-DIP) before the entropy initialization starts.
@@ -115,9 +116,11 @@ Checkers:
                   halfword store to lanes 2 and 3, a byte store of 0 to lane 0
                   and a byte store of 0xFF to lane 1 each end in an outcome AXI
                   allows (IHI 0022 Issue H.c, B1.1, "Write strobes"): OKAY with
-                  the strobed lanes merged or the whole bus word written; on
-                  SLVERR either of those or CFG unchanged; never DECERR. The
-                  exact value is OBS-SMP-CFG-SUBWORD. Controls:
+                  the strobed lanes merged or the whole bus word written (the W
+                  data ``km_axi_wr_data_o`` observed for the store; an
+                  unobserved store fails); on SLVERR either of those or CFG
+                  unchanged; never DECERR. The
+                  exact value is INFO-SMP-CFG-SUBWORD. Controls:
                   CTRL-SMP-CFG-SUBWORD-SEED, the word write reads back;
                   CTRL-SMP-CFG-SUBWORD-RESTORE, a word write restores CFG and
                   at least one store had to change it.
@@ -129,14 +132,14 @@ Checkers:
                   COUNT_GOOD to 0 and leave COUNT_BAD (non-zero) unchanged
                   ("Writing any non-zero value clears the field to 0; writing 0
                   has no effect", km_drbg_sampler.rdl, STATUS;
-                  architecture.adoc:846-848). STREAM_ERR and COUNT_GOOD read 0
+                  architecture.adoc:850-852). STREAM_ERR and COUNT_GOOD read 0
                   before the clears on the stalled stream (logged); CHK-SMP-STRM
                   and CHK-SMP-CNT grade their clears from 1 and from a non-zero
                   count. Then a byte store of 0x0C to the COUNT_BAD lane (1).
                   TIMEOUT_ERR, STREAM_ERR, COUNT_BAD and COUNT_GOOD
                   end in an outcome AXI allows (IHI 0022 Issue H.c, B1.1, "Write
                   strobes"): OKAY with the strobed lane written (COUNT_BAD 0) or
-                  the whole bus word written (all four 0); on SLVERR either of
+                  the observed W data written as a whole word; on SLVERR either of
                   those or STATUS unchanged; never DECERR. DRBG_READY and
                   PREFETCHED (sw = r) are not graded. Control
                   CTRL-SMP-STATUS-SUBWORD-SEED: the clears answer OKAY and
@@ -146,7 +149,7 @@ Checkers:
                   and DRBG_ERR 0. The pulse is seen on the reset-sequencer
                   probes: the TRNG gated reset is low for at least one clock,
                   every such clock has the three TRNG host paths isolated and
-                  the KM warm reset low (reset_controller.adoc:204-207, 225-227),
+                  the KM warm reset low (reset_controller.adoc:208-211, 229-231),
                   and it is high before and after the pulse. Control: before the
                   pulse the producer offers a beat (TVALID 1) that the held
                   sampler does not take (TREADY 0).
@@ -205,10 +208,10 @@ Checkers:
                   one handshake and packs no byte; the handshakes at the source
                   and on the KM entropy taps equal the queued beats; STREAM_ERR
                   and TIMEOUT_ERR 0, COUNT_BAD unchanged, COUNT_GOOD plus the
-                  reads (architecture.adoc:826-829). The text does not state
+                  reads (architecture.adoc:830-833). The text does not state
                   where each byte lands in the word, so the placement is not
                   graded: the line logs the placements that fit
-                  (``lane_maps``), and ``OBS-SMP-PACK-WORD`` logs each word
+                  (``lane_maps``), and ``INFO-SMP-PACK-WORD`` logs each word
                   beside the word with the first byte at bits 7:0.
   CHK-SMP-TO-ASM  with PREFETCH 0 and a drawn T of 4 to 20, one beat with 1 to 3
                   valid bytes and then no beat, the idle port showing TSTRB 0xF
@@ -216,16 +219,16 @@ Checkers:
                   TIMEOUT_ERR 1 (0 before), STREAM_ERR 0, COUNT_BAD + 1,
                   IRQ_STATUS.DRBG_ERR 1 (0 before), one handshake
                   (architecture.adoc, CFG.TIMEOUT and "Errors and reset"; bytes
-                  come only from handshaken beats, architecture.adoc:825-827).
+                  come only from handshaken beats, architecture.adoc:829-831).
   CHK-SMP-PRE-HELD-WD
                   with PREFETCH 1, a full beat fills the prefetched word, the
                   next beat waits with TREADY 0, and the source withdraws it
                   (one beat dropped, no read active): STREAM_ERR 1 (0 before),
                   COUNT_BAD + 1, TIMEOUT_ERR 0, COUNT_GOOD unchanged,
                   IRQ_STATUS.DRBG_ERR 1 (0 before), one handshake
-                  (architecture.adoc:858-861). The text does not state whether
+                  (architecture.adoc:862-865). The text does not state whether
                   a held prefetched word survives a stream error, so
-                  ``OBS-SMP-PRE-HELD-WD-WORD`` logs PREFETCHED and PREFETCH_DATA.
+                  ``INFO-SMP-PRE-HELD-WD-WORD`` logs PREFETCHED and PREFETCH_DATA.
                   Control: ``CTRL-SMP-PRE-HELD-WD-OFFER``, the second beat shows
                   TVALID 1 and TREADY 0 on the KM entropy taps before the
                   withdrawal.
@@ -235,16 +238,25 @@ Checkers:
                   beats while the KM is held, and the KM is released. Then CFG
                   reads its reset value, STATUS reads COUNT_GOOD, COUNT_BAD,
                   TIMEOUT_ERR, STREAM_ERR and PREFETCHED 0, IRQ_STATUS.DRBG_ERR
-                  0, and the next DATA read of one full beat answers OKAY with
+                  0 (TIMEOUT_ERR reads 1 before this reset and PREFETCHED 1
+                  before the second one below, so each restore is shown), and
+                  the next DATA read of one full beat answers OKAY with
                   that beat's word, with no byte of the partial beat, COUNT_GOOD
-                  1, COUNT_BAD 0 and no error (architecture.adoc:871-872, 823-824).
+                  1, COUNT_BAD 0 and no error (architecture.adoc:875-876, 827-828).
+                  A second KM reset, taken with PREFETCH 1 and one prefetched
+                  word held, also leaves CFG at its reset value and the same
+                  STATUS fields 0.
                   Controls: ``CTRL-SMP-ASM-RST-PRE``, before the reset CFG reads
-                  timeout 0, STREAM_ERR 1, COUNT_BAD non-zero and
-                  IRQ_STATUS.DRBG_ERR 1 (left set by CHK-SMP-PRE-HELD-WD);
-                  ``CTRL-SMP-ASM-RST-LIVE``, the clock before the sampler
-                  TREADY falls shows TVALID 1 and TREADY 1 (a beat was
-                  in transfer when the reset reached the read), and the KM is
-                  still held when the source drops its beats.
+                  timeout 0, a DATA read with no beat offered answered SLVERR
+                  and TIMEOUT_ERR reads 1, STREAM_ERR 1, COUNT_GOOD and
+                  COUNT_BAD non-zero and IRQ_STATUS.DRBG_ERR 1 (left set by
+                  CHK-SMP-PRE-HELD-WD); ``CTRL-SMP-ASM-RST-PF-PRE``, before the
+                  second reset CFG reads PREFETCH 1, the beat transferred,
+                  PREFETCHED reads 1, PREFETCH_DATA reads that beat's word and
+                  COUNT_GOOD is non-zero; ``CTRL-SMP-ASM-RST-LIVE``, the clock
+                  before the sampler TREADY falls shows TVALID 1 and TREADY 1
+                  (a beat was in transfer when the reset reached the read), and
+                  the KM is still held when the source drops its beats.
   CHK-SMP-STRM-CTRL
                   a full beat taken by the prefetch path and then TVALID low for a
                   drawn gap, and one-clock TVALID pulses that complete their
@@ -270,13 +282,13 @@ start gives the withdrawal its TREADY-low clock: the text does not state
 whether that read ends through the stream error, so it is not graded; the
 line also carries the exact COUNT_BAD delta of CHK-SMP-PRE-WITHDRAW),
 ``INFO-SMP-STRM`` (TIMEOUT_ERR and the exact COUNT_BAD delta of a withdrawal in
-the first active cycle), ``OBS-SMP-NEXT-HELD``
+the first active cycle), ``INFO-SMP-NEXT-HELD``
 (whether the refilled word differs), ``INFO-SMP-LOOP`` (the read-loop data
 summary), ``INFO-SMP-STRM-CTRL-READS`` (the responses and data of the reads of
-CHK-SMP-STRM-CTRL, not graded there), ``OBS-SMP-PACK-WORD`` and
-``OBS-SMP-PRE-PARTIAL-WORD`` (each DATA word of CHK-SMP-PACK and
+CHK-SMP-STRM-CTRL, not graded there), ``INFO-SMP-PACK-WORD`` and
+``INFO-SMP-PRE-PARTIAL-WORD`` (each DATA word of CHK-SMP-PACK and
 CHK-SMP-PRE-PARTIAL beside the word with the first byte at bits 7:0; no text
-states the in-word byte position) and ``OBS-SMP-PRE-HELD-WD-WORD``.
+states the in-word byte position) and ``INFO-SMP-PRE-HELD-WD-WORD``.
 """
 
 from __future__ import annotations
@@ -372,6 +384,8 @@ _EDN_CTRL = sym("EDN_CTRL_REG_ADDR")
 _EDN_SW_CMD_REQ = sym("EDN_SW_CMD_REQ_REG_ADDR")
 _EDN_SW_CMD_STS = sym("EDN_SW_CMD_STS_REG_ADDR")
 _ESRC_FIPS_LOCK = sym("ENTROPY_SOURCE_FIPS_LOCK_REG_ADDR")
+_ESRC_CTRL = sym("ENTROPY_SOURCE_CTRL_REG_ADDR")
+_ESRC_MODULE_ENABLE = ENTROPY_SOURCE.fields("CTRL")["MODULE_ENABLE"]["bm"]
 _EDN_STS = EDN.fields("SW_CMD_STS")
 _EDN_RDY = _EDN_STS["CMD_REG_RDY"]["bm"] | _EDN_STS["CMD_RDY"]["bm"]
 _EDN_ACK = _EDN_STS["CMD_ACK"]["bm"]
@@ -458,19 +472,20 @@ class _Ops:
 
 
 # Sub-word CFG stores (byte offset, size, data), all fields sw = rw
-# (km_drbg_sampler.rdl): lanes 1 to 3 first, with data whose bit 0 is 0 so a
-# whole-word write would clear PREFETCH, then lane 0 with 0, then lane 1 with
-# all ones while PREFETCH reads 0, so a whole-word write would set it.
+# (km_drbg_sampler.rdl): lanes 1 to 3 first, with data whose bit 0 is 0, then
+# lane 0 with 0, then lane 1 with all ones while PREFETCH reads 0. When the W
+# data repeats the store data on every lane, a whole-word write of the first
+# stores clears PREFETCH and one of the last sets it.
 _CFG_SUBWORD = ((1, 1, 0xFE), (3, 1, 0xFE), (2, 2, 0xFEFE), (0, 1, 0x00), (1, 1, 0xFF))
-# Byte store (byte offset, size, data) to the STATUS lane of COUNT_BAD. The bus word
-# carries the data on every lane, so a whole-word write also writes 1 to
+# Byte store (byte offset, size, data) to the STATUS lane of COUNT_BAD. When the W
+# data repeats it on every lane, a whole-word write also writes 1 to
 # TIMEOUT_ERR and STREAM_ERR and a non-zero value to COUNT_GOOD.
 _STATUS_SUBWORD = (pl.ST_COUNT_BAD_LANE, 1, 0x0C)
 _STATUS_GRADED = pl.ST_STICKY | pl.ST_COUNT_BAD | pl.ST_COUNT_GOOD
 
 
-def _h(v: int) -> str:
-    return f"0x{v:08x}"
+def _h(v: int | None) -> str:
+    return "X" if v is None else f"0x{v:08x}"
 
 
 def _bytes(seq: list[int]) -> str:
@@ -484,6 +499,28 @@ def _maps(maps: frozenset[tuple[int, ...]]) -> str:
 def _clear_ops() -> list[kp.PokeOp]:
     """Write 1 to the sticky STATUS bits and to IRQ_STATUS.DRBG_ERR (counters untouched)."""
     return [kp.wr(pl.A_STATUS, pl.ST_STICKY), kp.wr(pl.A_IRQ_STATUS, pl.IRQ_DRBG_ERR)]
+
+
+def _read_lists(
+    head: list[kp.PokeOp], addr: int, n: int, tail: list[kp.PokeOp]
+) -> list[list[kp.PokeOp]]:
+    """POKE lists that run ``head``, then ``n`` loads of ``addr`` with one result slot
+    each (``rdblk``, so each load has its own slv/dec), then ``tail``."""
+    lists, cur = [], list(head)
+    free = kp.N_SLOTS - sum(o.slots for o in cur)
+    while n:
+        k = min(n, free)
+        if k:
+            cur.append(kp.rdblk(addr, k, stride=0))
+            n, free = n - k, free - k
+        if n:
+            lists.append(cur)
+            cur, free = [], kp.N_SLOTS
+    if sum(o.slots for o in tail) > free:
+        lists.append(cur)
+        cur = []
+    lists.append(cur + list(tail))
+    return lists
 
 
 def _withdraw_bad_want(st_pre: int, st_post: int) -> int:
@@ -578,8 +615,11 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
 
     async def _entropy_init(self, *, reset_trng: bool, what: str) -> None:
         """The entropy initialization: ESRC, CSRNG and EDN programming, the bounded
-        startup poll for the first seed, then EDN enable."""
+        startup poll for the first seed, then EDN enable. Without a TRNG reset it
+        first clears ESRC CTRL.MODULE_ENABLE (``_esrc_disable``)."""
         await self.assert_noise_force_active()
+        if not reset_trng:
+            await self._esrc_disable()
         cfg = self.entropy_cfg
         await self.start_seq(
             SepEsrcConfigSeq(f"esrc_config_{what}", cfg=cfg, reset_trng=reset_trng)
@@ -597,6 +637,28 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
             await self.report_entropy_stall()
             raise AssertionError(f"ESRC produced no seed in the {what} entropy initialization")
         await self.start_seq(_EdnAutoOnlySeq(f"edn_enable_{what}"))
+
+    async def _esrc_disable(self) -> None:
+        """Write ESRC CTRL with MODULE_ENABLE 0 and read it back.
+
+        MODULE_ENABLE and every generator reset to 1 (entropy_source.rdl:46, :565),
+        so from its last reset the entropy source health-tests the noise input,
+        which the leaf holds until its noise driver starts. ALERT_THRESHOLD (4)
+        failing windows put the main state machine in AlertHang, which only
+        ``rst_ni`` or MODULE_ENABLE 0 ends (hw/ip/entropy_source/doc/architecture.adoc:137).
+        The CTRL write of SepEsrcConfigSeq then gives the enable pulse that restarts
+        startup health testing (hw/ip/entropy_source/doc/architecture.adoc:228).
+        """
+        off = ENTROPY_SOURCE.value("CTRL", MODULE_ENABLE=0)
+        wr = SepAxiAccessSeq("wr_esrc_ctrl", op=SepAxiOp.WRITE, addr=_ESRC_CTRL, wdata=off, size=2)
+        await self.start_seq(wr)
+        rd = SepAxiAccessSeq("rd_esrc_ctrl", op=SepAxiOp.READ, addr=_ESRC_CTRL, size=2)
+        await self.start_seq(rd)
+        if not (wr.resp_ok and rd.resp_ok) or rd.rdata & _ESRC_MODULE_ENABLE:
+            raise AssertionError(
+                f"ESRC CTRL did not read MODULE_ENABLE 0 after the write of {_h(off)}: "
+                f"wr_ok={int(wr.resp_ok)} rd_ok={int(rd.resp_ok)} ctrl={_h(rd.rdata)}"
+            )
 
     async def _watch_trng_reset(self) -> None:
         """Count the clocks with the TRNG gated reset low until ``self._trng_watch_stop``.
@@ -632,11 +694,11 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         fired = 0
         for _ in range(_FIRE_BOUND):
             await RisingEdge(dut.clk_i)
-            if self.rd(dut.km_strm_wd_fired_o, allow_unknown=True):
+            if self.rd(dut.km_strm_wd_fired_o):
                 fired = 1
                 break
         await ClockCycles(dut.clk_i, 4)
-        tready = self.rd(dut.km_strm_wd_tready_o, allow_unknown=True)
+        tready = self.rd(dut.km_strm_wd_tready_o)
         self._strm(0)
         await ClockCycles(dut.clk_i, 2)
         self.logger.info(
@@ -655,16 +717,19 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         dut.km_strm_pat_data_i.value = data & pl.WORD_MASK
         dut.km_strm_pat_arm_i.value = arm
 
-    async def _pat_wait_beat(self) -> None:
-        """Wait (bounded) for ``km_strm_pat_beat_o`` = 1: the partial beat was driven."""
+    async def _pat_wait_beat(self) -> int:
+        """Wait (bounded) for ``km_strm_pat_beat_o`` = 1, the partial beat that
+        the sink takes. Returns 1 when it rose within ``_FIRE_BOUND`` clocks,
+        else 0; the caller's named check grades it."""
         dut = cocotb.top
         for _ in range(_FIRE_BOUND):
             await RisingEdge(dut.clk_i)
             await ReadOnly()
-            if self.rd(dut.km_strm_pat_beat_o, allow_unknown=True):
+            if self.rd(dut.km_strm_pat_beat_o):
                 await RisingEdge(dut.clk_i)
-                return
-        raise AssertionError(f"HK-STRM-PAT drove no partial beat within {_FIRE_BOUND} clocks")
+                return 1
+        await RisingEdge(dut.clk_i)
+        return 0
 
     async def _pat_drop(self) -> dict[str, int]:
         """Drop the arm. The hook ends its force by forcing the live values and
@@ -676,8 +741,8 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         await ClockCycles(dut.clk_i, _PAT_SETTLE_CLKS)
         await ReadOnly()
         out = {
-            "beat_after_drop": self.rd(dut.km_strm_pat_beat_o, allow_unknown=True),
-            "fired_after_drop": self.rd(dut.km_strm_pat_fired_o, allow_unknown=True),
+            "beat_after_drop": self.rd(dut.km_strm_pat_beat_o),
+            "fired_after_drop": self.rd(dut.km_strm_pat_fired_o),
             "sink_eq_live": int(
                 self.rd(dut.km_strm_sink_tvalid_o, allow_unknown=True)
                 == self.rd(dut.km_entropy_tvalid_o, allow_unknown=True)
@@ -696,7 +761,7 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
 
         Before the read the prefetch path requests (TREADY 1). A DATA read that
         starts stops the prefetch path, and the read path enters its request
-        state (architecture.adoc:878, 886-887), so the read start shows a
+        state (architecture.adoc:882, 890-891), so the read start shows a
         TREADY-low stretch and then TREADY high with the read waiting. The text
         gives no length for the stretch, so its length is logged.
         The entropy initialization starts after that clock. A handshake is a
@@ -956,8 +1021,9 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
 
         A word write first sets PREFETCH and RSVD, so lane 0 holds ones the
         lane 1 to 3 stores must keep when the slave merges the strobed lanes.
-        AXI also lets it write the whole bus word, or answer an error
-        (``kp.stb_outcomes``). The exact value is OBS-SMP-CFG-SUBWORD. A word
+        AXI also lets it write the whole bus word (the W data the tb write
+        capture observed for the store), or answer an error
+        (``kp.stb_outcomes``). The exact value is INFO-SMP-CFG-SUBWORD. A word
         write restores CFG.
         """
         before = (await self._run([kp.rd(pl.A_CFG, raw=True)]))[0]
@@ -974,23 +1040,29 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         live = 0
         for off, size, data in _CFG_SUBWORD:
             st, r = await self._run([kp.stb(pl.A_CFG + off, data, size), kp.rd(pl.A_CFG)])
-            merged, full = kp.stb_outcomes(cur, pl.A_CFG + off, size, data, 0xFFFF_FFFF)
+            bus = self.poke.bus_word(st)
+            merged, full = kp.stb_outcomes(
+                cur, pl.A_CFG + off, size, data, pl.CFG_PREFETCH | pl.CFG_RSVD | pl.CFG_TIMEOUT, bus
+            )
             known = r.known and st.flags_known
             slv, dec = (st.slv, st.dec) if known else (None, None)
-            allowed = (cur, merged, full) if slv else (merged, full)
+            allowed = tuple(
+                v for v in ((cur, merged, full) if slv else (merged, full)) if v is not None
+            )
             live += cur not in allowed
             self.chk.ok(
                 "SMP-CFG-SUBWORD",
-                known and not dec and r.value in allowed,
+                known and full is not None and not dec and r.value in allowed,
                 offset=off,
                 size=size,
                 data=_h(data),
+                w_data=_h(bus),
                 slverr=slv,
                 decerr=dec,
                 allowed=",".join(_h(v) for v in allowed),
                 rdata=_h(r.value),
             )
-            self.chk.obs(
+            self.chk.info(
                 "SMP-CFG-SUBWORD",
                 offset=off,
                 size=size,
@@ -998,6 +1070,7 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
                 rdata=_h(r.value),
                 lanes_merged=_h(merged),
                 whole_word=_h(full),
+                chk="CHK-SMP-CFG-SUBWORD",
             )
             cur = r.value
         await self._status_subword()
@@ -1019,7 +1092,10 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         stream is stalled and no withdrawal has run, so STREAM_ERR and
         COUNT_GOOD read 0 before the clears (logged). The byte store then ends
         in an outcome AXI allows; an OKAY store must change STATUS, because
-        both the merged lane and the whole word clear COUNT_BAD. No DATA read
+        the strobed COUNT_BAD lane carries non-zero data in both the merged and
+        the whole-word outcome. The whole word is the W data the tb write
+        capture observed for the store; W data not observed, or without the
+        store data on its strobed lane, fails the grade. No DATA read
         runs between the clears and the store.
         """
         off, size, data = _STATUS_SUBWORD
@@ -1067,22 +1143,32 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
             clear_slv=[res[3].slv, res[4].slv],
         )
         lanes = kp.stb_lane_mask(a + off, size)
-        word = kp.stb_bus_word(data, size)
-        merged = pl.status_after_write(cur, word, lanes)
-        full = pl.status_after_write(cur, word, pl.WORD_MASK)
+        bus = self.poke.bus_word(st)
+        lane_data = kp.stb_lane_data(a + off, size, data)
+        merged = pl.status_after_write(cur, lane_data, lanes)
+        w = None if bus is None or bus & lanes != lane_data else bus
+        full = None if w is None else pl.status_after_write(cur, w, pl.WORD_MASK)
+        got = self._status(r.value) & _STATUS_GRADED
+        changed = got != cur & _STATUS_GRADED
         known = before.known and r.known and st.flags_known
         slv, dec = (st.slv, st.dec) if known else (None, None)
-        allowed = {v & _STATUS_GRADED for v in ((cur, merged, full) if slv else (merged, full))}
+        allowed = {
+            v & _STATUS_GRADED
+            for v in ((cur, merged, full) if slv else (merged, full))
+            if v is not None
+        }
         self.chk.ok(
             "SMP-STATUS-SUBWORD",
-            known and not dec and (self._status(r.value) & _STATUS_GRADED) in allowed,
+            known and full is not None and not dec and got in allowed and (slv or changed),
             before=_h(before.value),
             rdata=_h(r.value),
             offset=off,
             size=size,
             data=_h(data),
+            w_data=_h(bus),
             slverr=slv,
             decerr=dec,
+            changed=int(changed),
             allowed=",".join(_h(v) for v in sorted(allowed)),
         )
 
@@ -1171,16 +1257,17 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
 
     # Step 6.
     async def _step_bad_counter(self) -> None:
-        ops = [
+        head = [
             kp.rd(pl.A_STATUS),
             kp.wr(pl.A_STATUS, pl.CLR_BAD_LOW),
             kp.rd(pl.A_STATUS),
             kp.wr(pl.A_CFG, pl.cfg(1, 0)),
             kp.wr(pl.A_STATUS, pl.ST_STICKY),
             kp.rd(pl.A_STATUS),
-            kp.rdloop(pl.A_DATA, pl.BAD_LOOP_READS, stride=0),
+        ]
+        tail = [
             kp.rd(pl.A_STATUS),
-            kp.rdloop(pl.A_DATA, pl.EXTRA_READS, stride=0),
+            *[kp.rd(pl.A_DATA) for _ in range(pl.EXTRA_READS)],
             kp.rd(pl.A_STATUS),
             kp.wr(pl.A_STATUS, 0),
             kp.rd(pl.A_STATUS),
@@ -1188,8 +1275,29 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
             kp.rd(pl.A_STATUS),
             *_clear_ops(),
         ]
-        res = await self._run(ops, timeout_cycles=_BAD_LOOP_CYCLES)
-        b = [pl.st(self._status(res[i].value), "COUNT_BAD") for i in (0, 2, 5, 7, 9, 11, 13)]
+        lists = _read_lists(head, pl.A_DATA, pl.BAD_LOOP_READS, tail)
+        runs = [await self._run(ops, timeout_cycles=_BAD_LOOP_CYCLES) for ops in lists]
+        h, t = runs[0], runs[-1][len(runs[-1]) - len(tail) :]
+        ne = pl.EXTRA_READS
+        b = [
+            pl.st(self._status(r.value), "COUNT_BAD")
+            for r in (h[0], h[2], h[5], t[0], t[1 + ne], t[3 + ne], t[5 + ne])
+        ]
+        loop = [
+            (d, f)
+            for res in runs
+            for r in res
+            if r.op.name == "rdblk"
+            for d, f in zip(r.data, r.flags)
+        ]
+        loop_slverr = sum(1 for _, f in loop if f.clean and (f.slv, f.dec) == (1, 0))
+        acc = []
+        for k, res in enumerate(runs):
+            err = {t[1 + i].index for i in range(ne)} if k == len(runs) - 1 else set()
+            blk = {r.index for r in res if r.op.name == "rdblk"}
+            acc += [f"list{k}:{a}" for a in self._acc(res, err, skip=blk)]
+        if len(loop) != pl.BAD_LOOP_READS or loop_slverr != pl.BAD_LOOP_READS:
+            acc.append(f"loop_slverr={loop_slverr}/{pl.BAD_LOOP_READS}")
         self.bad = {
             "low_before": b[0],
             "clear_low": b[1],
@@ -1198,7 +1306,8 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
             "extra": b[4],
             "zero_write": b[5],
             "clear_full": b[6],
-            "acc": self._acc(res, {6, 8}),
+            "loop_slverr": loop_slverr,
+            "acc": acc,
         }
         self.chk.ctrl(
             "SMP-CNT-BAD-NONZERO",
@@ -1206,13 +1315,16 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
             bad_low_before=b[0],
             bad_before_full_clear=b[5],
         )
+        or_loads = 0
+        for d, _ in loop:
+            or_loads |= d
         self.chk.info(
             "SMP-LOOP",
             side="bad",
-            reads=pl.BAD_LOOP_READS,
-            nonzero_loads=res[6].data[0],
-            or_loads=_h(res[6].data[1]),
-            loop_slv=res[6].slv,
+            reads=len(loop),
+            nonzero_loads=sum(1 for d, _ in loop if d),
+            or_loads=_h(or_loads),
+            loop_slverr=loop_slverr,
         )
 
     # After step 6: the KM CPU interrupt gate of a sampler timeout (stalled stream).
@@ -1439,8 +1551,9 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
             timeout_err=pl.st(post, "TIMEOUT_ERR"),
             bad_responses=",".join(acc) or "none",
         )
-        self.chk.obs(
+        self.chk.info(
             "SMP-PACK-WORD",
+            chk="CHK-SMP-PACK",
             words=[_h(w) for w in words],
             byte0_first=[_h(w) for w in want],
             same=words == want,
@@ -1518,7 +1631,12 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
             )
         f["lane_maps"] = _maps(maps)
         self.pre_partial = {"ok": ok and bool(maps), "fields": f}
-        self.chk.obs("SMP-PRE-PARTIAL-WORD", data=f["data"], byte0_first=byte0_first)
+        self.chk.info(
+            "SMP-PRE-PARTIAL-WORD",
+            chk="CHK-SMP-PRE-PARTIAL",
+            data=f["data"],
+            byte0_first=byte0_first,
+        )
 
     async def _leg_strm_ctrl(self) -> None:
         """A full beat to the prefetch path and then TVALID low for the drawn gap;
@@ -1810,7 +1928,7 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
             drbg_err=[int(bool(irq_pre & pl.IRQ_DRBG_ERR)), int(bool(irq & pl.IRQ_DRBG_ERR))],
             bad_responses=",".join(acc) or "none",
         )
-        self.chk.obs(
+        self.chk.info(
             "SMP-PRE-HELD-WD-WORD",
             prefetched=pl.st(post, "PREFETCHED"),
             prefetch_data=_h(res[at["pdata"]].value),
@@ -1824,6 +1942,10 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         beat = self.ext_plan.asm_rst_beat
         word = self.ext_plan.asm_rst_word
         L = _Ops()
+        # A DATA read with no beat offered times out and sets TIMEOUT_ERR, which
+        # the KM reset must then clear.
+        L.add(None, kp.wr(pl.A_CFG, pl.cfg(pl.PREFETCH_T, 0)))
+        L.add("to", kp.rd(pl.A_DATA))
         L.add(None, kp.wr(pl.A_CFG, pl.cfg(0, 0)))
         L.add("cfg", kp.rd(pl.A_CFG))
         L.add("pre", kp.rd(pl.A_STATUS))
@@ -1846,6 +1968,7 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         if any(not r.known for r in pre_res):
             raise AssertionError("POKE result with an unknown bit before the KM reset")
         pre_cfg = pre_res[L.at["cfg"]].value
+        pre_to = pre_res[L.at["to"]]
         pre = self._status(pre_res[L.at["pre"]].value)
         irq_pre = self._irq(pre_res[L.at["irq_pre"]].value)
         park = cocotb.start_soon(self.swrst.park("km"))
@@ -1891,13 +2014,19 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
             "SMP-ASM-RST-PRE",
             pre_cfg == pl.cfg(0, 0)
             and pre_cfg != pl.CFG_RESET
+            and pre_to.slv == 1
+            and pl.st(pre, "TIMEOUT_ERR") == 1
             and pl.st(pre, "STREAM_ERR") == 1
+            and pl.st(pre, "COUNT_GOOD") != 0
             and pl.st(pre, "COUNT_BAD") != 0
             and irq_pre & pl.IRQ_DRBG_ERR,
             cfg=_h(pre_cfg),
+            timeout_read_slv=pre_to.slv,
+            timeout_err=pl.st(pre, "TIMEOUT_ERR"),
             count_good=pl.st(pre, "COUNT_GOOD"),
             count_bad=pl.st(pre, "COUNT_BAD"),
             stream_err=pl.st(pre, "STREAM_ERR"),
+            prefetched=pl.st(pre, "PREFETCHED"),
             drbg_err=int(bool(irq_pre & pl.IRQ_DRBG_ERR)),
         )
         L2 = _Ops()
@@ -1925,12 +2054,15 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         d = res[at["data"]]
         want = word
         acc = self._acc(res)
+        pf_cfg, pf_rst = await self._prefetch_reset_point(word)
         rst_fields = ("COUNT_GOOD", "COUNT_BAD", "TIMEOUT_ERR", "STREAM_ERR", "PREFETCHED")
         self.chk.ok(
             "SMP-ASM-RST",
             live
             and res[at["cfg"]].value == pl.CFG_RESET
             and all(pl.st(rst, f) == 0 for f in rst_fields)
+            and pf_cfg == pl.CFG_RESET
+            and all(pl.st(pf_rst, f) == 0 for f in rst_fields)
             and not irq_rst & pl.IRQ_DRBG_ERR
             and got == [(word, pl.STRB_ALL)]
             and d.value == want
@@ -1944,6 +2076,8 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
             cfg=_h(res[at["cfg"]].value),
             cfg_reset=_h(pl.CFG_RESET),
             status_after_reset={f: pl.st(rst, f) for f in rst_fields},
+            prefetch_point_cfg=_h(pf_cfg),
+            prefetch_point_after_reset={f: pl.st(pf_rst, f) for f in rst_fields},
             data=_h(d.value),
             want=_h(want),
             count_good=pl.st(post, "COUNT_GOOD"),
@@ -1953,6 +2087,60 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
             drbg_err=[int(bool(irq_rst & pl.IRQ_DRBG_ERR)), int(bool(irq & pl.IRQ_DRBG_ERR))],
             bad_responses=",".join(acc) or "none",
         )
+
+    async def _prefetch_reset_point(self, word: int) -> tuple[int, int]:
+        """PREFETCH 1 with one prefetched word held and COUNT_GOOD non-zero; the KM
+        is parked in software reset and released. Returns CFG and STATUS read
+        after the release (architecture.adoc:875-876)."""
+        L = _Ops()
+        L.add(None, kp.wr(pl.A_CFG, pl.cfg(0, 1)))
+        L.add(None, kp.sync())
+        L.add("cfg", kp.rd(pl.A_CFG))
+        L.add("pre", kp.rd(pl.A_STATUS))
+        L.add("pdata", kp.rd(pl.A_PDATA))
+        span: dict = {}
+
+        async def on_sync(_k: int) -> None:
+            span["mark"] = self.ext.mark()
+            self.ext.send(_EXT, [word])
+            await self._wait_ext_beats(span["mark"], 1)
+            return None
+
+        res = await self._run(L.ops, on_sync=on_sync)
+        got = self._ext_beats(span["mark"])
+        pre = self._status(res[L.at["pre"]].value)
+        pre_cfg = res[L.at["cfg"]].value
+        pdata = res[L.at["pdata"]].value
+        acc = self._acc(res)
+        self.chk.ctrl(
+            "SMP-ASM-RST-PF-PRE",
+            pre_cfg == pl.cfg(0, 1)
+            and pre_cfg != pl.CFG_RESET
+            and got == [(word, pl.STRB_ALL)]
+            and pl.st(pre, "PREFETCHED") == 1
+            and pdata == word
+            and pl.st(pre, "COUNT_GOOD") != 0
+            and not acc,
+            cfg=_h(pre_cfg),
+            beats=len(got),
+            prefetched=pl.st(pre, "PREFETCHED"),
+            prefetch_data=_h(pdata),
+            word=_h(word),
+            count_good=pl.st(pre, "COUNT_GOOD"),
+            bad_responses=",".join(acc) or "none",
+        )
+        self._gate(False)
+        await self.poke.prepare_reset()
+        await self.poke.mbox.flush()
+        await self.swrst.park("km")
+        await self.swrst.release("km")
+        await self.poke.wait_boot()
+        self._gate(True)
+        L2 = _Ops()
+        L2.add("cfg", kp.rd(pl.A_CFG))
+        L2.add("rst", kp.rd(pl.A_STATUS))
+        res = await self._run(L2.ops)
+        return res[L2.at["cfg"]].value, self._status(res[L2.at["rst"]].value)
 
     # Step 6a: the withdrawal of a partial prefetch word (stalled stream), then
     # the first live beats with a DATA read waiting.
@@ -2010,15 +2198,14 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         async def on_sync(k: int) -> None:
             if k == 0:
                 self._pat(1, self.pat_word)
-                await self._pat_wait_beat()
-                hook["twin_fired"] = self.rd(cocotb.top.km_strm_pat_fired_o, allow_unknown=True)
+                hook["twin_beat"] = await self._pat_wait_beat()
+                hook["twin_fired"] = self.rd(cocotb.top.km_strm_pat_fired_o)
                 hook["twin_drop"] = await self._pat_drop()
             elif k == 1:
                 self._pat(1, self.pat_word)
-                await self._pat_wait_beat()
-                hook["beat"] = 1
+                hook["beat"] = await self._pat_wait_beat()
             elif k == 2:
-                hook["fired"] = self.rd(cocotb.top.km_strm_pat_fired_o, allow_unknown=True)
+                hook["fired"] = self.rd(cocotb.top.km_strm_pat_fired_o)
                 hook["drop"] = await self._pat_drop()
             else:
                 tasks.append(cocotb.start_soon(self._active_release(rel)))
@@ -2051,7 +2238,8 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         )
         tw_irq = self._irq(res[at["tw_irq"]].value)
         twin_ok = (
-            hook.get("twin_fired") == 0
+            hook.get("twin_beat") == 1
+            and hook.get("twin_fired") == 0
             and self._pat_dropped(hook["twin_drop"])
             and pl.st(tw0, "STREAM_ERR") == 0
             and pl.st(tw1, "STREAM_ERR") == 0
@@ -2062,6 +2250,7 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         self.chk.ctrl(
             "SMP-PRE-WITHDRAW-TWIN",
             twin_ok,
+            pattern_beat=hook.get("twin_beat", 0),
             pattern_fired=hook.get("twin_fired"),
             stream_err=pl.st(tw1, "STREAM_ERR"),
             count_bad=[pl.st(tw0, "COUNT_BAD"), pl.st(tw1, "COUNT_BAD")],
@@ -2440,7 +2629,7 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
         self.chk.ctrl("SMP-PRE-FED-HANDSHAKE", fed_ok, fed_handshakes=self.fed_hs)
         ps = self.pre_stalled
         next_differs = int(res[10].value != res[6].value)
-        self.chk.obs("SMP-NEXT-HELD", next_held_differs=next_differs)
+        self.chk.info("SMP-NEXT-HELD", next_held_differs=next_differs)
         self.chk.ok(
             "SMP-PRE",
             ps["ok"]
@@ -2508,6 +2697,7 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
             good_low_before=gl["before"],
             good_low_zero_write=gl["zero_write"],
             loop_reads=pl.BAD_LOOP_READS,
+            loop_slverr=f"{bd['loop_slverr']}/{pl.BAD_LOOP_READS}",
             bad_responses=",".join(bd["acc"] + gl["acc"]) or "none",
         )
 
@@ -2610,8 +2800,8 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
                     self._strm(1, 1)
                 else:
                     dut = cocotb.top
-                    hook["fired"] = self.rd(dut.km_strm_wd_fired_o, allow_unknown=True)
-                    hook["tready"] = self.rd(dut.km_strm_wd_tready_o, allow_unknown=True)
+                    hook["fired"] = self.rd(dut.km_strm_wd_fired_o)
+                    hook["tready"] = self.rd(dut.km_strm_wd_tready_o)
                     self._strm(0)
                     await ClockCycles(dut.clk_i, 2)
                 return None
@@ -2669,7 +2859,7 @@ class sep_km_drbg_sampler_rand_test(sep_base_test):
                 )
                 fields.update(
                     contract=(
-                        "key_manager/doc/architecture.adoc:883-884,888-890(Errors_and_reset)"
+                        "key_manager/doc/architecture.adoc:887-888,892-894(Errors_and_reset)"
                     ),
                     cfg_rd=_h(cfg_rd),
                     cfg_want=_h(pl.cfg(t, 0)),

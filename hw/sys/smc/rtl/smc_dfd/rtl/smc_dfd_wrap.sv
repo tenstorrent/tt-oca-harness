@@ -57,11 +57,13 @@ module smc_dfd_wrap #(
                                              // bit 0 of the clock-halt trigger mask is set.
   input  smc_pkg::xtrigger_t xtrigger_ss_i,  // Cross-trigger lanes into the CLA.
   input  logic               tdr_dbg_ctrl_clock_stop_en_i,  // Enables reporting a CLA halt-clock
-                                                            // action as a clock stop.
+                                                            // action as a clock stop. Asynchronous;
+                                                            // synchronized into clk_smc_i.
   output logic               tdr_dbg_ctrl_clocks_stopped_by_cla_o,  // CLA clock-halt request, set by a
                                                                     // halt-clock action and held until
                                                                     // primary reset; gated by the mask
-                                                                    // and tdr_dbg_ctrl_clock_stop_en_i.
+                                                                    // and tdr_dbg_ctrl_clock_stop_en_i,
+                                                                    // registered on clk_smc_i.
 
   input  tt_dbm_pkg::DbgMuxSelMmr_s             dbg_mux_sel_csr_i,  // Debug-bus mux select register,
                                                                     // shared by every level-2 and
@@ -352,9 +354,21 @@ module smc_dfd_wrap #(
   ////////////////////////////////////////
 
   logic halt_clock_global_or_o;
+  logic tdr_dbg_ctrl_clock_stop_en;
 
-  assign halt_clock_global_or_o               = smc_action_halt_clock_o & dfd_enables_i.xtrig_clk_halt_mask[0];
-  assign tdr_dbg_ctrl_clocks_stopped_by_cla_o = tdr_dbg_ctrl_clock_stop_en_i && halt_clock_global_or_o;
+  assign halt_clock_global_or_o = smc_action_halt_clock_o & dfd_enables_i.xtrig_clk_halt_mask[0];
+
+  prim_sync3r u_clock_stop_en_sync (
+    .clk_i (clk_smc_i),
+    .d_i   (tdr_dbg_ctrl_clock_stop_en_i),
+    .rst_ni(rst_primary_ni),
+    .q_o   (tdr_dbg_ctrl_clock_stop_en)
+  );
+
+  // Registered so that the PLIC edge detector and the DTP clock-stop synchronizer each see one
+  // clk_smc_i flop rather than a gate of two flops.
+  `OCAH_FF(tdr_dbg_ctrl_clocks_stopped_by_cla_o,
+           tdr_dbg_ctrl_clock_stop_en && halt_clock_global_or_o, 1'b0, clk_smc_i, rst_primary_ni)
 
   //////////////////////////
   // Time Tick Generation //

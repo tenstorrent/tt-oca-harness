@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+#
+# LC_STATE sense term of the SEP shadow register file (../../props/sep_efuse_shadow_lc_props.sv).
+# Top sep_efuse_wrapper at its default parameters, which are the ones sep_crypto gives it. Its
+# outputs are turned into internal nets after flatten, so the model keeps only the cone of the
+# bound properties, and every input is free. There is no assumption: the props check from the
+# first clock edge with the shadow register file's rst_ni low.
+#
+# efuse_shadow_regs unrolls its shadow-word loops at elaboration beyond yosys-slang's default
+# unroll limit; --unroll-limit=100000 is the value sep_efuse_sense_fsm.sby and the yosys synthesis
+# flow use for the same RTL (flows/synth/yosys/scripts/elab.tcl). Every loop has a parameter bound,
+# so the limit only caps elaboration effort and does not change the model.
+#
+# efuse_shadow_regs clear_lock_bits takes a part-select of a LockWords*32 vector at a variable word
+# index, under an idx < LockWords guard. Yosys builds that select as a $shiftx cell whose
+# out-of-range result is x constants, which write_aiger rejects. The script maps every $shiftx to
+# gates and turns each x constant into a free value (setundef -anyseq). A free value only adds
+# behaviours, so a PASS still holds for the RTL and a twin FAIL stays reachable; the guard keeps
+# those bits off every register.
+#
+# One task per label: the task removes every other assert after flatten and checks that its label
+# is there exactly once. A task named ast_* must PASS: the property holds unbounded. A task named
+# tw_* is a twin and must FAIL with a counterexample that replays the failure: it shows that the
+# signals of the ast_ labels move in this model, so their proofs are not vacuous. aigsmt none keeps
+# the AIGER witness and skips the SMT replay; run_sep_fv.sh replays the witness with yosys sim.
+# See ../../README.md.
+
+[tasks]
+ast_shadow_lc_idx_in_range
+tw_shadow_lc_idx
+
+[options]
+mode prove
+timeout 3600
+aigsmt none
+
+[engines]
+abc pdr
+
+[script]
+plugin -i slang
+read_slang -D FORMAL --top sep_efuse_wrapper --unroll-limit=100000 --compat vcs --single-unit --allow-use-before-declare --timescale=1ns/1ps -f sep_fv.f sep_efuse_shadow_lc_props.sv sep_efuse_shadow_lc_bind.sv
+hierarchy -top sep_efuse_wrapper
+flatten
+delete -port sep_efuse_wrapper/o:*
+chformal -assume -remove t:$assume t:$check %u n:*asm_* %d
+select -assert-count 0 t:$assume t:$check %u n:*asm_* %i
+select -set asserts t:$assert t:$check %u
+ast_shadow_lc_idx_in_range: select -set keep @asserts n:*ast_shadow_lc_idx_in_range* %i
+tw_shadow_lc_idx: select -set keep @asserts n:*tw_shadow_lc_idx* %i
+select -assert-count 1 @keep
+chformal -assert -remove @asserts @keep %d
+prep -top sep_efuse_wrapper
+techmap t:$shiftx
+setundef -anyseq
+
+[files]
+../../build/sep_fv.f
+../../props/sep_efuse_shadow_lc_props.sv
+../../props/sep_efuse_shadow_lc_bind.sv

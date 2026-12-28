@@ -408,6 +408,15 @@ class ResponderDelay:
     VALID while it is up. ``hold_for`` keeps the hold up for a bounded run of
     clocks regardless of the draw, so requests issued in that run are
     outstanding at the port together.
+
+    ``hold_met_clocks`` counts the clocks with the hold up while at least one
+    request accepted at the PR-OUT tap (AW or AR handshake) has no response
+    there yet (B handshake, or R handshake with RLAST). An X or Z on a tap
+    VALID, READY or RLAST counts no handshake on that clock. With
+    ``prime_hold``, until ``hold_met_clocks`` is not 0, a clock that ends with
+    such a request pending raises the hold for the next clock, so the hold
+    meets a pending response by construction; the per-clock draws are the same
+    with or without it.
     """
 
     def __init__(
@@ -417,14 +426,17 @@ class ResponderDelay:
         p_hold: int,
         hold_max: int,
         prime: bool = False,
+        prime_hold: bool = False,
     ):
         self.rng = rng
         self.p_stall = p_stall
         self.p_hold = p_hold
         self.hold_max = hold_max
         self.hold_clocks = 0
+        self.hold_met_clocks = 0
         self.stall_clocks = [0, 0, 0]
         self.prime = prime
+        self.prime_hold = prime_hold
         self.primed = [not (prime and p) for p in p_stall]
         self._mask = 0
         self.forced_left = 0
@@ -461,9 +473,21 @@ class ResponderDelay:
     async def _run(self) -> None:
         dut = cocotb.top
         valid = (dut.pr_out_awvalid_o, dut.pr_out_wvalid_o, dut.pr_out_arvalid_o)
+        hs = {
+            ch: (getattr(dut, f"pr_out_{ch}valid_o"), getattr(dut, f"pr_out_{ch}ready_o"))
+            for ch in ("aw", "ar", "b", "r")
+        }
         left = 0
+        hold = 0
+        pending = 0
         while True:
             await RisingEdge(dut.clk_i)
+            if hold and pending > 0:
+                self.hold_met_clocks += 1
+            fire = {ch: _ctl(v) == 1 and _ctl(r) == 1 for ch, (v, r) in hs.items()}
+            pending += fire["aw"] + fire["ar"] - fire["b"]
+            pending -= fire["r"] and _ctl(dut.pr_out_rlast_o) == 1
+            pending = max(pending, 0)
             for bit in range(3):
                 if not self.primed[bit] and (self._mask >> bit) & 1 and _ctl(valid[bit]) == 1:
                     self.primed[bit] = True
@@ -484,6 +508,8 @@ class ResponderDelay:
                 hold = 1
             else:
                 hold = 0
+            if self.prime_hold and not self.hold_met_clocks and pending > 0:
+                hold = 1
             self.hold_clocks += hold
             self._mask = mask
             dut.smn_outbound_ready_stall_i.value = mask
@@ -832,6 +858,7 @@ class OutboundLeaf:
     async def bench_start(self) -> None:
         self.dut_clk = cocotb.top.clk_i
         self.fence_seen: list[str] = []
+        self.guards_seen: set[str] = set()
         self.waits_logged: dict[str, str] = {}
         self.windows_logged: dict[str, str] = {}
         self.wait_use: dict[str, tuple] = {}
@@ -901,9 +928,21 @@ class OutboundLeaf:
     def _pass(self, chk: str) -> None:
         self.logger.info("%s PASS: compared as stated seed=%d", chk, self.c.seed)
 
+    def _require_guards(self, guards: tuple) -> None:
+        """Fail with ``GUARD-MISSING <tag>`` for each guard that logged no seen line."""
+        for tag in guards:
+            if tag not in self.guards_seen:
+                msg = f"GUARD-MISSING {tag} seed={self.c.seed}: no {tag} seen line in the run"
+                self.logger.error(msg)
+                raise AssertionError(msg)
+
     def _emit(self, chk: str, line: str) -> None:
         self._line(chk, line)
         self._pass(chk)
+
+    def _guard_seen(self, guard: str, line: str) -> None:
+        self.guards_seen.add(guard)
+        self.logger.info("%s seen: %s seed=%d", guard, line, self.c.seed)
 
     def _info_row(self, tag: str, line: str) -> None:
         self.logger.info("INFO-%s: %s", tag, line)
@@ -919,7 +958,7 @@ class OutboundLeaf:
     def _fence(self, term: str) -> None:
         self.fence_seen.append(term)
         self.logger.info(
-            "CHK-NONVAC: fence=%s index=%d seed=%d", term, len(self.fence_seen), self.c.seed
+            "GUARD-NONVAC: fence=%s index=%d seed=%d", term, len(self.fence_seen), self.c.seed
         )
 
     def _port_state(self) -> str:
@@ -937,7 +976,7 @@ class OutboundLeaf:
             return
         self.waits_logged[kind] = bound
         self.logger.info(
-            "CHK-TIMEOUT-PATHS: wait=%s kind=bounded bound=%s "
+            "GUARD-TIMEOUT-PATHS: wait=%s kind=bounded bound=%s "
             "on_expiry=raises_with_initiator_txn_and_last_port_state last_port_state=%s",
             kind,
             bound,
@@ -962,20 +1001,17 @@ class OutboundLeaf:
             self.wait_use[kind] = (used, limit)
 
     def _emit_timeout_paths(self, extra: str) -> None:
-        """CHK-TIMEOUT-PATHS over the bounded waits of the run.
+        """GUARD-TIMEOUT-PATHS over the bounded waits of the run.
 
         Every bounded wait logged has at least one measured use, and its use
         closest to its limit is within that limit (the wait ended on its
-        condition, not on expiry). A run with no bounded wait logs
-        ``INFO-BLOCKED CHK-TIMEOUT-PATHS reason=no_bounded_wait`` and no PASS.
+        condition, not on expiry). A run with no bounded wait fails with
+        ``reason=no_bounded_wait``.
         """
-        chk = "CHK-TIMEOUT-PATHS"
+        chk = "GUARD-TIMEOUT-PATHS"
         windows = ",".join(f"{k}:{v}" for k, v in sorted(self.windows_logged.items()))
         if not self.waits_logged:
-            self._blocked_row(
-                chk, "no_bounded_wait", f"bounded_waits=0 windows={{{windows}}} {extra}"
-            )
-            return
+            self._fail(chk, f"reason=no_bounded_wait bounded_waits=0 windows={{{windows}}} {extra}")
         rows = []
         for kind, bound in sorted(self.waits_logged.items()):
             use = self.wait_use.get(kind)
@@ -986,7 +1022,7 @@ class OutboundLeaf:
                 self._fail(chk, f"wait={kind} used={used} limit={limit}: past its bound")
             fmt = f"{used:.1f}" if isinstance(used, float) else str(used)
             rows.append(f"{kind}:closest_use={fmt}/limit={limit}")
-        self._emit(
+        self._guard_seen(
             chk,
             f"bounded={{{','.join(rows)}}} on_expiry=raises windows={{{windows}}} {extra}",
         )
@@ -999,5 +1035,7 @@ class OutboundLeaf:
 
     def _check_fence(self, fence: tuple) -> None:
         if self.fence_seen != list(fence):
-            self._fail("CHK-NONVAC", f"fence order {self.fence_seen}")
-        self._emit("CHK-NONVAC", "fence=" + "<".join(self.fence_seen) + f" terms={len(fence)}")
+            self._fail("GUARD-NONVAC", f"fence order {self.fence_seen}")
+        self._guard_seen(
+            "GUARD-NONVAC", "fence=" + "<".join(self.fence_seen) + f" terms={len(fence)}"
+        )

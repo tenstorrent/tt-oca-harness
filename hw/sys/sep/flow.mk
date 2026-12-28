@@ -9,6 +9,8 @@ include $(FLOW_DIR)/../../../flows/preamble.mk
 FLOW_DESIGN := sep
 FLOW_BENDER_TARGETS := -t sep -t sep_el2
 FLOW_VERILATOR_WAIVERS := hw/sys/sep/lint/sep.verilator.vlt
+# The reference sep top keeps the all-zero SEP_SEC_DISABLE_TOKEN.
+FLOW_TOP_PARAMS := SEP_SEC_DISABLE_TOKEN_INSECURE_OK=1
 
 include $(OCAH_ROOT)/flows/common.mk
 include $(OCAH_ROOT)/flows/lint/slang.mk

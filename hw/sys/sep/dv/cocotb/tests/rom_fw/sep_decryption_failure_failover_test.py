@@ -86,13 +86,13 @@ class sep_decryption_failure_failover_test(sep_primary_fail_backup_boot_base):
             f"decrypts to garbage, which surfaces as AES_PAD_BAD rather than as "
             f"anything mentioning keys"
         )
-        revoke = image.field_int("CHIPLET_PUBK_REVOKE")
+        revoke = image.field_int("PUBK_REVOKE")
         assert revoke == 0, (
-            f"CHIPLET_PUBK_REVOKE is 0x{revoke:x}, expected 0: both slots select "
+            f"PUBK_REVOKE is 0x{revoke:x}, expected 0: both slots select "
             f"ROM key slot 0 and must be able to use it, or the backup could not boot"
         )
         self.logger.info(
             "CHK-STIMULUS-EFUSE PASS: CLASS_KEY is the packer's secret and "
-            "CHIPLET_PUBK_REVOKE=0, so decryption and key authorization can only "
+            "PUBK_REVOKE=0, so decryption and key authorization can only "
             "succeed or fail on the stimulus"
         )

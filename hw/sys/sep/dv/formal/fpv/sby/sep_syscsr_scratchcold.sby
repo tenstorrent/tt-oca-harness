@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+#
+# Write request order at the cold scratch register bank of sep_system_csr
+# (../../props/sep_syscsr_scratchcold_props.sv). Top sep_syscsr_scratchcold_sby_top: the
+# real system CSR address demux (prim_axil_addr_demux with its axi_lite_demux, MAX_TRANS 16) and
+# the cold sep_scratch_reg on window SEP_SCRATCH_COLD, wired as sep_system_csr wires them
+# (hw/sys/sep/rtl/sep_system_peripherals/rtl/sep_system_csr.sv:152-221, 823-848). The demux slave
+# request, rst_ni and the responses of the other windows are free in every cycle. No net is cut.
+# No assumption: every assume is removed after flatten and the count of what is left is checked to
+# be 0. The tasks tagged free are the free-bank build: SCRC_FREE_BANK drives the bank request from
+# a free input, and its twin shows that the row is reached without the demux.
+#
+# Task ast_scrc_w_alone keeps its label and the seven hlp_scrc_* helper invariants, all as asserts
+# (count checked: 8), and must PASS: abc pdr proves each of them unbounded. The helpers relate the
+# demux W FIFO pointers and count, a slot-valid observer register of the props, the cold-window
+# selects in the valid slots, the AW lock and the bank AW/W flags. Each helper has a small clause
+# form, so pdr can learn it; together they are inductive in one step.
+# Every tw_* task keeps its own label only (count checked: 1) and must FAIL with a counterexample
+# that replays the failure. aigsmt none keeps the AIGER witness and skips the SMT replay;
+# run_sep_fv.sh replays the witness with yosys sim. See ../../README.md.
+
+[tasks]
+ast_scrc_w_alone : real
+tw_scrc_w_valid : real
+tw_scrc_aw_accept : real
+tw_scrc_w_late : real
+tw_scrc_cold_two : real
+tw_scrc_fifo_wrap : real
+tw_scrc_slot_cold : real
+tw_scrc_free_w_alone : free
+
+[options]
+mode prove
+timeout 3600
+aigsmt none
+
+[engines]
+abc pdr
+
+[script]
+plugin -i slang
+real: read_slang -D FORMAL --top sep_syscsr_scratchcold_sby_top --compat vcs --single-unit --allow-use-before-declare --timescale=1ns/1ps -f sep_fv.f sep_syscsr_scratchcold_props.sv sep_syscsr_scratchcold_sby_top.sv
+free: read_slang -D FORMAL -D SCRC_FREE_BANK --top sep_syscsr_scratchcold_sby_top --compat vcs --single-unit --allow-use-before-declare --timescale=1ns/1ps -f sep_fv.f sep_syscsr_scratchcold_props.sv sep_syscsr_scratchcold_sby_top.sv
+hierarchy -top sep_syscsr_scratchcold_sby_top
+flatten
+chformal -assume -remove t:$assume t:$check %u n:*asm_* %d
+select -assert-count 0 t:$assume t:$check %u n:*asm_* %i
+select -set asserts t:$assert t:$check %u
+select -assert-count 7 @asserts n:*hlp_scrc_* %i
+ast_scrc_w_alone: select -set keep @asserts n:*ast_scrc_w_alone* n:*hlp_scrc_* %u %i
+ast_scrc_w_alone: select -assert-count 8 @keep
+tw_scrc_w_valid: select -set keep @asserts n:*tw_scrc_w_valid* %i
+tw_scrc_aw_accept: select -set keep @asserts n:*tw_scrc_aw_accept* %i
+tw_scrc_w_late: select -set keep @asserts n:*tw_scrc_w_late* %i
+tw_scrc_cold_two: select -set keep @asserts n:*tw_scrc_cold_two* %i
+tw_scrc_fifo_wrap: select -set keep @asserts n:*tw_scrc_fifo_wrap* %i
+tw_scrc_slot_cold: select -set keep @asserts n:*tw_scrc_slot_cold* %i
+tw_scrc_free_w_alone: select -set keep @asserts n:*tw_scrc_free_w_alone* %i
+tw_scrc_w_valid: select -assert-count 1 @keep
+tw_scrc_aw_accept: select -assert-count 1 @keep
+tw_scrc_w_late: select -assert-count 1 @keep
+tw_scrc_cold_two: select -assert-count 1 @keep
+tw_scrc_fifo_wrap: select -assert-count 1 @keep
+tw_scrc_slot_cold: select -assert-count 1 @keep
+tw_scrc_free_w_alone: select -assert-count 1 @keep
+chformal -assert -remove @asserts @keep %d
+prep -top sep_syscsr_scratchcold_sby_top
+
+[files]
+../../build/sep_fv.f
+../../props/sep_syscsr_scratchcold_props.sv
+sep_syscsr_scratchcold_sby_top.sv

@@ -85,8 +85,11 @@ system AXI output. The route demux selects by address. The 8 MiB M-mode window
 at `0x0100_0000` and the 8 MiB Xvisor window at `0x0180_0000`, each above either
 the local or the global SMC base, go through their output remaps; every other
 address goes straight through. Each output remap divides its window into eight
-1 MiB regions and replaces address bits [55:20] with the region's offset. Each
-path also sets the AxUSER source ID
+1 MiB regions and replaces address bits [55:20] with the region's offset.
+On both copies the region is `(addr - 0xC100_0000)[22:20]` for M-mode and
+`(addr - 0xC180_0000)[22:20]` for Xvisor, so `GLOBAL_BASE` must be 8 MiB-aligned
+for the global copy to use the same regions as the local copy; otherwise its
+requests reach the wrong region's target. The hardware does not check this. Each path also sets the AxUSER source ID
 (<<smc-source-id-by-traffic-path-table>>). The output mux merges the three paths
 and widens the ID to 8 bits. The dashed outline marks the stage that the
 `NO_ADDR_REMAP` parameter removes: `smc_config_pkg` clears it, so the remap
@@ -187,7 +190,9 @@ The AXI4 network has a 64-bit data bus. In the AXI4-Lite network, the
 internal CSR crossbar and the CPU control registers have a 64-bit data bus, and
 the peripheral crossbar and its targets have a 32-bit data bus. The CLA
 register window of the DFD block is the only APB4 port of the fabric and has a
-32-bit data bus.
+32-bit data bus. The converters in front of these two 32-bit ports mark each
+single-beat access modifiable, so a 64-bit access is two 32-bit accesses and is
+not atomic.
 
 The CPU cluster sends requests into the fabric through one AXI4 manager port,
 the MMIO port. The fabric sends requests into the cluster through one AXI4

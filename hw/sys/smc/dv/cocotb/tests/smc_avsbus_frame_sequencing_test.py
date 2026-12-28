@@ -15,7 +15,7 @@ from smc_base_test import smc_base_test
 
 @pyuvm.test()
 class smc_avsbus_frame_sequencing_test(smc_base_test):
-    """A lone command, a late command, and a buffered reply that turns out good."""
+    """A lone command, a late command, and a good reply held behind a retry."""
 
     required_evidence = (
         "CHK-AVS-BACK-TO-BACK",

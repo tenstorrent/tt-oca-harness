@@ -47,7 +47,7 @@ from sep_seeded_rng import SepSeededRng
 PUBK_SEL_ROM_KEY = 0
 PUBK_SEL_NUM_ROM_KEYS = 6
 
-# sep_efuse_map.rdl: CHIPLET_PUBK_REVOKE.select[7:0] is the ROM chiplet-creator
+# sep_efuse_map.rdl: PUBK_REVOKE.select[7:0] is the ROM chiplet-creator
 # classical key bitmap. [15:8] are PQC keys and 16+ are the fused keys, so
 # nothing here may be derived by counting past bit 7.
 REVOKE_BITMAP_WIDTH = 8
@@ -169,7 +169,7 @@ def efuse_fixed(bitmap: int) -> Dict[str, int]:
     Both readers take these from here, so the pre-staged image and the golden match.
     Every extra pin narrows the randomization this test exists to perform:
 
-      * ``CHIPLET_PUBK_REVOKE`` is the stimulus;
+      * ``PUBK_REVOKE`` is the stimulus;
       * ``BL1_VERSION`` 0 keeps the rollback check, which runs before key selection,
         from rejecting a slot first;
       * ``SBOOT_DIS`` 0 keeps the crypto chain from being skipped.
@@ -182,7 +182,7 @@ def efuse_fixed(bitmap: int) -> Dict[str, int]:
     """
     _check_bitmap(bitmap)
     return {
-        "CHIPLET_PUBK_REVOKE": bitmap,
+        "PUBK_REVOKE": bitmap,
         "BL1_VERSION": 0,
         "SBOOT_DIS": 0,
     }
@@ -235,7 +235,7 @@ def _check_slot(slot: int, what: str) -> None:
 def _check_bitmap(bitmap: int) -> None:
     if not 0 <= bitmap < (1 << REVOKE_BITMAP_WIDTH):
         raise ValueError(
-            f"bitmap 0x{bitmap:x} does not fit CHIPLET_PUBK_REVOKE.select[7:0]; "
+            f"bitmap 0x{bitmap:x} does not fit PUBK_REVOKE.select[7:0]; "
             f"bits 8 and above belong to the PQC and fused-key halves"
         )
 

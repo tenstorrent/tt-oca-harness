@@ -37,6 +37,8 @@ if {![array exists ::clock_periods]} {
 #                        children supply the constraints reaching into it.
 if {![info exists smu_sam_flow]}         { set smu_sam_flow 0 }
 if {![info exists smu_inherit_children]} { set smu_inherit_children 0 }
+# smu_jtag_enable follows CFG.JTAG_ENABLE; 0 when an external JTAG block holds the TAP.
+if {![info exists smu_jtag_enable]}      { set smu_jtag_enable 1 }
 set smu_full_hier [expr {!$smu_sam_flow}]
 set smu_owns_child_copies [expr {$smu_full_hier && !$smu_inherit_children}]
 
@@ -48,60 +50,68 @@ create_clock -add -name REFCLK            -period $clock_periods(REFCLK_PERIOD) 
 create_clock -add -name SMUCLK            -period $clock_periods(SYSCLK_PERIOD)                [get_ports "clk_smu_i"]
 create_clock -add -name PERIPHERALCLK     -period $clock_periods(PERIPHERALCLK_PERIOD)         [get_ports "clk_periph_i"]
 create_clock -add -name TELEMETRYCLK      -period $clock_periods(TELEMETRYCLK_PERIOD)          [get_ports "clk_telemetry_i"]
-create_clock -add -name JTAG_TCK          -period $clock_periods(JTAG_TCK_PERIOD)              [get_ports "jtag_ptap_client_tap_ctrl_i*tck*"]
+# With smu_jtag_enable at 0, JTAG_TCK enters on the five TCK roots of the external JTAG block.
+if {$smu_jtag_enable} {
+    create_clock -add -name JTAG_TCK -period $clock_periods(JTAG_TCK_PERIOD) [get_ports "jtag_ptap_client_tap_ctrl_i*tck*"]
+} else {
+    create_clock -add -name JTAG_TCK -period $clock_periods(JTAG_TCK_PERIOD) \
+        [get_ports {jtag_*_dmi_tdr_i*tck* jtag_*_cpu_client_tap_ctrl_i*tck*}]
+}
 
-# JTAG STAP generated clocks (TCK outputs from DTP)
-create_generated_clock [get_ports {jtag_stap_io_host_tap_ctrl_o*tck*}] \
-    -name JTAG_STAP_IO_TCK \
-    -master_clock JTAG_TCK \
-    -divide_by 1 \
-    -source [get_ports "jtag_ptap_client_tap_ctrl_i*tck*"] \
-    -combinational
+if {$smu_jtag_enable} {
+    # JTAG STAP generated clocks (TCK outputs from DTP)
+    create_generated_clock [get_ports {jtag_stap_io_host_tap_ctrl_o*tck*}] \
+        -name JTAG_STAP_IO_TCK \
+        -master_clock JTAG_TCK \
+        -divide_by 1 \
+        -source [get_ports "jtag_ptap_client_tap_ctrl_i*tck*"] \
+        -combinational
 
-# Extra STAP TCK outputs (parameterized array - will match 0 or more ports)
-create_generated_clock [get_ports {jtag_stap_extra_host_tap_ctrl_o*tck*}] \
-    -name JTAG_STAP_EXTRA_TCK \
-    -master_clock JTAG_TCK \
-    -divide_by 1 \
-    -source [get_ports "jtag_ptap_client_tap_ctrl_i*tck*"] \
-    -combinational \
-    -add
+    # Extra STAP TCK outputs (parameterized array - will match 0 or more ports)
+    create_generated_clock [get_ports {jtag_stap_extra_host_tap_ctrl_o*tck*}] \
+        -name JTAG_STAP_EXTRA_TCK \
+        -master_clock JTAG_TCK \
+        -divide_by 1 \
+        -source [get_ports "jtag_ptap_client_tap_ctrl_i*tck*"] \
+        -combinational \
+        -add
 
-# JTAG Scan Control (jtag_scan_ctrl_t) generated clocks
-create_generated_clock [get_ports {jtag_bsr_host_scan_ctrl_o*tck*}] \
-    -name JTAG_BSR_TCK \
-    -master_clock JTAG_TCK \
-    -divide_by 1 \
-    -source [get_ports "jtag_ptap_client_tap_ctrl_i*tck*"] \
-    -combinational
+    # JTAG Scan Control (jtag_scan_ctrl_t) generated clocks
+    create_generated_clock [get_ports {jtag_bsr_host_scan_ctrl_o*tck*}] \
+        -name JTAG_BSR_TCK \
+        -master_clock JTAG_TCK \
+        -divide_by 1 \
+        -source [get_ports "jtag_ptap_client_tap_ctrl_i*tck*"] \
+        -combinational
 
-create_generated_clock [get_ports {jtag_stap_host_scan_ctrl_o*tck*}] \
-    -name JTAG_STAP_SCAN_TCK \
-    -master_clock JTAG_TCK \
-    -divide_by 1 \
-    -source [get_ports "jtag_ptap_client_tap_ctrl_i*tck*"] \
-    -combinational
+    create_generated_clock [get_ports {jtag_stap_host_scan_ctrl_o*tck*}] \
+        -name JTAG_STAP_SCAN_TCK \
+        -master_clock JTAG_TCK \
+        -divide_by 1 \
+        -source [get_ports "jtag_ptap_client_tap_ctrl_i*tck*"] \
+        -combinational
 
-create_generated_clock [get_ports {jtag_dfd_host_scan_ctrl_o*tck*}] \
-    -name JTAG_DFD_TCK \
-    -master_clock JTAG_TCK \
-    -divide_by 1 \
-    -source [get_ports "jtag_ptap_client_tap_ctrl_i*tck*"] \
-    -combinational
+    create_generated_clock [get_ports {jtag_dfd_host_scan_ctrl_o*tck*}] \
+        -name JTAG_DFD_TCK \
+        -master_clock JTAG_TCK \
+        -divide_by 1 \
+        -source [get_ports "jtag_ptap_client_tap_ctrl_i*tck*"] \
+        -combinational
 
-create_generated_clock [get_ports {jtag_dft_secure_host_scan_ctrl_o*tck*}] \
-    -name JTAG_DFT_SECURE_TCK \
-    -master_clock JTAG_TCK \
-    -divide_by 1 \
-    -source [get_ports "jtag_ptap_client_tap_ctrl_i*tck*"] \
-    -combinational
+    create_generated_clock [get_ports {jtag_dft_secure_host_scan_ctrl_o*tck*}] \
+        -name JTAG_DFT_SECURE_TCK \
+        -master_clock JTAG_TCK \
+        -divide_by 1 \
+        -source [get_ports "jtag_ptap_client_tap_ctrl_i*tck*"] \
+        -combinational
 
-create_generated_clock [get_ports {jtag_dft_host_scan_ctrl_o*tck*}] \
-    -name JTAG_DFT_TCK \
-    -master_clock JTAG_TCK \
-    -divide_by 1 \
-    -source [get_ports "jtag_ptap_client_tap_ctrl_i*tck*"] \
-    -combinational
+    create_generated_clock [get_ports {jtag_dft_host_scan_ctrl_o*tck*}] \
+        -name JTAG_DFT_TCK \
+        -master_clock JTAG_TCK \
+        -divide_by 1 \
+        -source [get_ports "jtag_ptap_client_tap_ctrl_i*tck*"] \
+        -combinational
+}
 
 # memories
 # The SMC SRAM/cache/ROM interface output clocks are defined and signed off

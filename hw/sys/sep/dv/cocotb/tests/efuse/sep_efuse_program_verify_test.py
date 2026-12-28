@@ -55,8 +55,9 @@ A lock set while a program is in flight (last step, after the dropped write is s
   CHK-VERIFY-INFLIGHT-LOCK  after the hold drops: program_done 1, program_busy 0,
                       program_status 0, ``efuse_req_error`` 0 (it read 0 before the
                       go), and the OTP word of X equals its golden with bit X set.
-  CTRL-VERIFY-INFLIGHT-LOCK  the lock took effect: a program of bit Y in the same
-                      field ends with program_done 1 and program_status 1,
+  CTRL-VERIFY-INFLIGHT-LOCK  the lock took effect: ``EFUSE_PROGRAM_ADDR`` reads back
+                      the address of Y before its go, and a program of bit Y in
+                      the same field ends with program_done 1 and program_status 1,
                       ``efuse_req_error`` goes from 0 to 1, the command tap shows no
                       fuse command after the go, and the OTP word of Y is unchanged.
 
@@ -83,6 +84,7 @@ from env.sep_efuse_plan import (
     STATUS_ADDR,
     program_addr_word,
     program_ctrl_word,
+    require_addr_readback,
     shadow_addr,
 )
 from env.sep_efuse_test_lib import SepEfuseFd
@@ -313,6 +315,7 @@ class sep_efuse_program_verify_test(sep_base_test):
         want_y = self.golden.words[word_y]
         pre_y = await self._req_err()
         await self.fd.wr(PROGRAM_ADDR_ADDR, program_addr_word(y))
+        addr_y = await require_addr_readback(self.fd.rd, PROGRAM_ADDR_ADDR, program_addr_word(y))
         m_y = cmds.mark()
         await self.fd.wr(PROGRAM_CTRL_ADDR, program_ctrl_word())
         pg_y = await self._poll_pg(_M_PG_DONE)
@@ -323,7 +326,8 @@ class sep_efuse_program_verify_test(sep_base_test):
         clr_y = await self._clear_req_err()
         got_y = await self._otp_word(word_y)
         line = (
-            f"bit_y={y} pg={'none' if pg_y is None else f'0x{pg_y:08x}'} "
+            f"bit_y={y} program_addr=0x{addr_y:08x} "
+            f"pg={'none' if pg_y is None else f'0x{pg_y:08x}'} "
             f"program_done={'none' if pg_y is None else _b(pg_y, _M_PG_DONE)} "
             f"program_status={'none' if pg_y is None else _b(pg_y, _M_PG_STATUS)} "
             f"req_err={pre_y}->{err_y} clr_req_err={clr_y} cmds={y_cmds} "

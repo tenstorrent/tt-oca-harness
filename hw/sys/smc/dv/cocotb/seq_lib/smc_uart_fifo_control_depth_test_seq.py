@@ -277,7 +277,7 @@ class smc_uart_fifo_control_depth_test_seq(SmcCsrSeq):
             f"S2: after FIFO_ENABLE 0 then 1 LSR=0x{after:08x}, expected DR=0 and THRE=1"
         )
         await self._wait_temt("S2_CHANGE")
-        await ClockCycles(cocotb.top.clk_periph, OVERSAMPLE * FRAME_BITS * (self.divisor + 1))
+        await ClockCycles(cocotb.top.clk_periph, OVERSAMPLE * FRAME_BITS * self.divisor)
         late = await self._lsr("S2_LSR_LATE")
         iir = await self._iir("S2_IIR")
         assert late & LSR_THRE, f"S2: a frame after TEMT LSR=0x{late:08x}, expected THRE=1"
@@ -323,7 +323,7 @@ class smc_uart_fifo_control_depth_test_seq(SmcCsrSeq):
         self.lsr_seen = 0
         await self._send("S3_OVER", over)
         await self._wait_temt("S3_OVER")
-        await ClockCycles(cocotb.top.clk_periph, OVERSAMPLE * FRAME_BITS * (self.divisor + 1))
+        await ClockCycles(cocotb.top.clk_periph, OVERSAMPLE * FRAME_BITS * self.divisor)
         self.lsr_seen |= await self._lsr("S3_LSR_OVER")
         assert self.lsr_seen & LSR_OE, (
             f"S3: no overrun after {len(over)} characters with no RBR read "

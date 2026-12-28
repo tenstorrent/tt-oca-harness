@@ -2,8 +2,8 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """Seeded UART0 receive frames with an injected fault, graded on the `LSR` flag of the fault.
 
-Specs: hw/ip/uart/uart_16550/regs/uart_16550_dl.rdl (DLL, DLM: baud = clock / (16 x (divisor +
-1))), hw/ip/uart/uart_16550/regs/uart_16550_main.rdl (LCR.WLS, PEN, EPS, DLAB; LSR.DR, PE, FE,
+Specs: hw/ip/uart/uart_16550/regs/uart_16550_dl.rdl (DLL, DLM: baud = clock / (16 x
+divisor)), hw/ip/uart/uart_16550/regs/uart_16550_main.rdl (LCR.WLS, PEN, EPS, DLAB; LSR.DR, PE, FE,
 BI, each `rclr`) and hw/ip/uart/uart_16550/doc/architecture.adoc (FIFO Protection and Line
 Errors, the UART serial errors table).
 
@@ -76,7 +76,7 @@ LCR_FIELDS = reduce(
     ),
 )
 
-# uart_16550_dl.rdl: 16 baud ticks per bit, the clock divided by divisor + 1; the UART runs on
+# uart_16550_dl.rdl: 16 baud ticks per bit, the clock divided by divisor; the UART runs on
 # the peripheral clock.
 TICKS_PER_BIT = 16
 DIVISOR_MIN, DIVISOR_MAX = 1, 8
@@ -230,7 +230,7 @@ class smc_uart_frame_error_inject_rand_test_seq(SmcCsrSeq):
         cocotb.log.info("%s: %s", chk_id, text)
 
     def _bit_ps(self, div: int) -> int:
-        return TICKS_PER_BIT * (div + 1) * self.periph_ps
+        return TICKS_PER_BIT * div * self.periph_ps
 
     async def _rd(self, name: str, addr: int) -> int:
         return int(await self.csr_read(name, addr))

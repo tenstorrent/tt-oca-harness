@@ -121,6 +121,7 @@ def status_write(**fields: int) -> int:
 # CFG.RSVD (15:1) is sw = rw (km_drbg_sampler.rdl), so a word write keeps it.
 CFG_PREFETCH = _f(KM_SMP, "CFG_REG", "PREFETCH")["bm"]
 CFG_RSVD = _f(KM_SMP, "CFG_REG", "RSVD")["bm"]
+CFG_TIMEOUT = _f(KM_SMP, "CFG_REG", "TIMEOUT")["bm"]
 
 
 def status_after_write(before: int, data: int, lanes: int) -> int:
@@ -235,7 +236,7 @@ def pack_seq(beats: list[Beat]) -> tuple[list[int], int]:
     """The four bytes a DATA read takes from ``beats`` in beat order, and the bytes it drops.
 
     Each beat gives its TSTRB-selected bytes, lanes 0 to 3 in order; bytes
-    past the fourth are dropped (architecture.adoc:826-829). A TSTRB 0x0 beat
+    past the fourth are dropped (architecture.adoc:830-833). A TSTRB 0x0 beat
     gives no byte. The text does not state where each byte lands in the word.
     """
     got: list[int] = []

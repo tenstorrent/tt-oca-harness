@@ -31,6 +31,11 @@ CONFIG_DIR = SIM_DIR / "vp" / "platform" / "sep" / "config"
 DEFAULT_BASE_INI = CONFIG_DIR / "accellera_config.ini"
 VEERISS_CONFIG = CONFIG_DIR / "veeriss_config.json"
 
+# --- smu-vp platform (SEP and SMC in one process) ---------------------------
+SMC_BUILD_DIR = SIM_DIR / "vp" / "build_smc"
+DEFAULT_SMU_VP_BIN = SMC_BUILD_DIR / "bin" / "smu-vp"
+SMU_CONFIG_DIR = SIM_DIR / "vp" / "platform" / "smu" / "config"
+
 # Runtime env script written by `make env` (sourced by the sw/sep-vp-tests run.sh).
 ENV_SCRIPT = VP_DIR / "setup_environment.sh"
 
@@ -142,6 +147,11 @@ def default_riscv_toolchain() -> str:
 def sep_vp_bin() -> Path:
     """Path to the sep-vp executable (env SEP_VP_BIN wins)."""
     return Path(os.environ.get("SEP_VP_BIN", DEFAULT_SEP_VP_BIN))
+
+
+def smu_vp_bin() -> Path:
+    """Path to the smu-vp executable (env SMU_VP_BIN wins)."""
+    return Path(os.environ.get("SMU_VP_BIN", DEFAULT_SMU_VP_BIN))
 
 
 def base_ini() -> Path:

@@ -13,7 +13,9 @@ queued and a bounded observation window on the pads:
 * arm A writes FIFO_CTRL.FMTRST and a W1C of BUS_TIMEOUT with CTRL.ENABLEHOST left set;
 * arm B clears CTRL.ENABLEHOST first, writes FMTRST and the W1C, then sets ENABLEHOST.
 
-Each arm prints three fact lines: a START decoded on the pads, INTR_STATE.CMD_COMPLETE
+Each arm first shows that the recovery landed: after it CONTROLLER_HALT, BUS_TIMEOUT and
+FMTLVL read 0, all three non-zero while halted, and CMD_COMPLETE read 0 after its W1C.
+Each arm then prints three fact lines: a START decoded on the pads, INTR_STATE.CMD_COMPLETE
 and the FMTLVL change across the window. A value of 0 on a fact line is a valid outcome.
 TLOW of the bench bring-up timing is L; the timeout value V is 4L. Holds and the
 observation window are counted on the peripheral clock.
@@ -232,6 +234,7 @@ class smc_i2c_fmtrst_repro_test_seq(SmcCsrSeq):
         self.last_state: dict[str, int] = {}
         self.decoder_error: AssertionError | None = None
 
+        self.halted_fmtlvl = 0
         self.start_seen_ns: int | None = None
         self.pad_stats: dict[str, int | None] = {}
 
@@ -445,6 +448,10 @@ class smc_i2c_fmtrst_repro_test_seq(SmcCsrSeq):
             await self.csr_read(f"{tag}_FMTLVL_A", I2C0_HOST_FIFO_STATUS)
             & I2C_HOST_FIFO_STATUS_FMTLVL
         )
+        assert fmt1 > 0, (
+            f"{tag}: FMTLVL reads 0 while halted at the address acknowledge of a three-entry "
+            f"transfer; FMTRST would have nothing to clear"
+        )
         await ClockCycles(cocotb.top.clk_periph_i, FMTLVL_GAP_CYCLES)
         fmt2 = (
             await self.csr_read(f"{tag}_FMTLVL_B", I2C0_HOST_FIFO_STATUS)
@@ -464,6 +471,7 @@ class smc_i2c_fmtrst_repro_test_seq(SmcCsrSeq):
             f"{tag}: the EEPROM saw {self.slave.starts - starts_before} STARTs for one "
             f"queued transfer"
         )
+        self.halted_fmtlvl = fmt2
         mark_fence(self.fence, tag)
 
     # -------------------------------------------------------------- repro --
@@ -545,20 +553,47 @@ class smc_i2c_fmtrst_repro_test_seq(SmcCsrSeq):
         else:
             await self.csr_write(f"{pfx}_INTR_W1C_CMD_COMPLETE", I2C0_INTR_STATE, INTR_CMD_COMPLETE)
             intr_w1c = await self.csr_read(f"{pfx}_INTR_AFTER_W1C", I2C0_INTR_STATE)
-            cocotb.log.info("%s: INTR_STATE=0x%08x after the CMD_COMPLETE W1C", tag, intr_w1c)
         await self.csr_write(f"{pfx}_FIFO_CTRL_FMTRST", I2C0_FIFO_CTRL, I2C_FIFO_CTRL_FMTRST)
         await self.csr_write(
             f"{pfx}_EVENTS_W1C_BUS_TIMEOUT", I2C0_CONTROLLER_EVENTS, EVENTS_BUS_TIMEOUT
         )
         if toggle:
-            await self.csr_write(f"{pfx}_INTR_W1C_CMD_COMPLETE", I2C0_INTR_STATE, INTR_CMD_COMPLETE)
+            # i2c.rdl: clearing ENABLEHOST ends the transfer with a STOP that raises
+            # CMD_COMPLETE, and HOSTIDLE returns to 1 after that STOP.
             await self._wait_hostidle(f"{pfx}_RECOVERY")
+            await self.csr_write(f"{pfx}_INTR_W1C_CMD_COMPLETE", I2C0_INTR_STATE, INTR_CMD_COMPLETE)
+            intr_w1c = await self.csr_read(f"{pfx}_INTR_AFTER_W1C", I2C0_INTR_STATE)
             await self.csr_write(f"{pfx}_CTRL_ENABLEHOST", I2C0_CTRL, I2C_CTRL_ENABLEHOST)
+        cocotb.log.info("%s: INTR_STATE=0x%08x after the CMD_COMPLETE W1C", tag, intr_w1c)
+        assert intr_w1c & INTR_CMD_COMPLETE == 0, (
+            f"{tag}: CMD_COMPLETE still set after its W1C (INTR_STATE=0x{intr_w1c:08x})"
+        )
+        await self._poll(f"{pfx}_HALT_CLEAR", I2C0_INTR_STATE, INTR_CONTROLLER_HALT, False)
         snap = await self._snapshot(f"{pfx}_AFTER_RECOVERY")
         cocotb.log.info(
             "%s: after recovery %s", tag, " ".join(f"{k}=0x{v:08x}" for k, v in snap.items())
         )
         fmt_before = snap["HOST_FIFO_STATUS"] & I2C_HOST_FIFO_STATUS_FMTLVL
+        # The facts below describe a START queued after a recovery, so the recovery itself
+        # has to be shown: the halt, its cause and the stale format entries are gone.
+        assert (
+            fmt_before == 0
+            and snap["CONTROLLER_EVENTS"] & EVENTS_BUS_TIMEOUT == 0
+            and snap["INTR_STATE"] & INTR_CONTROLLER_HALT == 0
+        ), (
+            f"{tag}: the recovery did not land: FMTLVL={fmt_before} "
+            f"CONTROLLER_EVENTS=0x{snap['CONTROLLER_EVENTS']:08x} "
+            f"INTR_STATE=0x{snap['INTR_STATE']:08x}; FMTRST empties the format FIFO and the W1C "
+            f"of BUS_TIMEOUT clears the event and CONTROLLER_HALT"
+        )
+        cocotb.log.info(
+            "CHK-FMTRST-RECOVERED%s: FMTLVL %d->0, BUS_TIMEOUT 1->0, CONTROLLER_HALT 1->0, "
+            "CMD_COMPLETE 0 after its W1C and %d before the queue; recovery=%s",
+            suffix,
+            self.halted_fmtlvl,
+            int(bool(snap["INTR_STATE"] & INTR_CMD_COMPLETE)),
+            recovery,
+        )
         starts_before = self.decoder.starts
         slave_starts_before = self.slave.starts
         bytes_before = self.slave.bytes
@@ -639,11 +674,12 @@ class smc_i2c_fmtrst_repro_test_seq(SmcCsrSeq):
             last_edge,
         )
         cocotb.log.info(
-            "CHK-FMTRST-REPRO-CMD-COMPLETE%s: value=%d INTR_STATE=0x%08x (CMD_COMPLETE cleared by "
-            "W1C before the queue) CONTROLLER_EVENTS=0x%08x STATUS=0x%08x HOSTIDLE=%d",
+            "CHK-FMTRST-REPRO-CMD-COMPLETE%s: value=%d INTR_STATE=0x%08x (CMD_COMPLETE read %d "
+            "before the queue) CONTROLLER_EVENTS=0x%08x STATUS=0x%08x HOSTIDLE=%d",
             suffix,
             cmd_complete,
             intr,
+            int(bool(snap["INTR_STATE"] & INTR_CMD_COMPLETE)),
             events,
             status,
             hostidle,

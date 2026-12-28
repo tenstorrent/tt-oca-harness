@@ -102,7 +102,7 @@ WRITE_READBACK = [
 
 # Directed, non-polling access count of `body()`; the callers' protocol-VIP
 # stimulus floors are minima below this.
-EXPECTED_ACCESSES = 24
+EXPECTED_ACCESSES = 28
 
 
 class smc_mailbox_irq_test_seq(smc_base_test_seq):
@@ -179,18 +179,24 @@ class smc_mailbox_irq_test_seq(smc_base_test_seq):
 
         # In-range leg. Every threshold write above is >= depth, so all of them
         # clamp, and a register that returned depth-1 for any write -- or
-        # ignored writes entirely -- satisfied them all. Writing depth-1, the
-        # largest value the SPEC does NOT clamp, must read back unchanged.
+        # ignored writes entirely -- satisfied them all. The clamp leg leaves
+        # depth-1 in both registers, and depth-1 is also the largest value the
+        # SPEC does NOT clamp, so each register is first written 0 and read
+        # back 0: the write of depth-1 that follows then changes the register,
+        # and a write of depth-1 that is dropped reads 0.
         in_range = depth - 1
         for name, addr, _pattern, readback in WRITE_READBACK:
             if readback != CLAMPED_THRESHOLD:
                 continue
+            await self._write(f"{name}_ZERO", addr, 0)
+            await self._read(f"{name}_ZERO", addr, expected=0)
             await self._write(f"{name}_IN_RANGE", addr, in_range)
             await self._read(f"{name}_IN_RANGE", addr, expected=in_range)
         cocotb.log.info(
-            "CHK-MAILBOX-IRQT-IN-RANGE: WIRQT/RIRQT took 0x%x (depth-1, the "
-            "largest unclamped value) back exactly, so the clamp above is a "
-            "clamp and not a register stuck at depth-1",
+            "CHK-MAILBOX-IRQT-IN-RANGE: WIRQT/RIRQT read 0 after a write of 0 and "
+            "then took 0x%x (depth-1, the largest unclamped value) back exactly, "
+            "so the clamp above is a clamp and not a register stuck at depth-1, "
+            "and the write of depth-1 changed the register",
             in_range,
         )
 
@@ -203,7 +209,8 @@ class smc_mailbox_irq_test_seq(smc_base_test_seq):
             "CLOCK_GATE_CONTROL_RESTORE", CLOCK_GATE_CONTROL, expected=self.clock_gate_value
         )
         # 19 mailbox/clock-gate accesses, the SMC_ATTRIBUTES read compared with
-        # the documented depth, and the two in-range write/readback pairs.
+        # the documented depth, and for each of the two thresholds a write and
+        # readback of 0 and then of the in-range value.
         assert self.accesses == EXPECTED_ACCESSES, (
             f"mailbox CSR access sequence issued {self.accesses} accesses, "
             f"expected {EXPECTED_ACCESSES}"

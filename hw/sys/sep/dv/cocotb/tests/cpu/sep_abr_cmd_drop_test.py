@@ -11,8 +11,14 @@ its preload check with ``ABR_DRV_ERR_STATE`` before it streams any word, and the
 firmware must complete with FAIL. A PASS line would mean the driver trusted a verify
 that never ran.
 
-The driver stops before it reads the command-done counter, so the ``done=`` field of
-its case line is the driver's initial value and is logged only, never graded.
+The refused line must carry ``status=-7 stage=6 written=0`` and ``verdict=inv``.
+``status`` and ``stage`` name the preload failure, and ``written=0`` holds because
+the preload check comes before any word streams
+(hw/sys/sep/bootrom/prod/doc/abr-mldsa-driver.adoc failure table and sequence).
+``verdict=inv`` is the inverted pass token: the document says a signature is valid
+only when the verdict word equals the pass token, and ``ABR_DRV_OK`` alone is not
+evidence. No document states ``early``, ``inv``, ``nz`` or ``done`` at an early
+return, so they are logged only.
 
 The case runs from the same image as sep_abr_mldsa87_verify_test, with its case
 mask patched to the genuine case alone.
@@ -45,10 +51,13 @@ _MAX_RUN_CYCLES = 10_000_000
 _NO_BOOT_CYCLES = 80_000
 _PROGRESS_EVERY = 500_000
 
-# The driver's status, stage and diagnostics when the preload never appears:
-# ABR_DRV_ERR_STATE (-7) at ABR_DRV_STAGE_PRELOAD (6), nothing streamed. The line
-# continues with ``done=``, which this test does not grade (see the module docstring).
-_REFUSED_LINE = "case 1 genuine: FAIL status=-7 stage=6 written=0 early=0 inv=0 nz=0"
+# ABR_DRV_ERR_STATE (-7) at ABR_DRV_STAGE_PRELOAD (6) with no byte streamed, then the
+# diagnostic fields, then the verdict word the driver returned.
+_REFUSED_PREFIX = "case 1 genuine: FAIL status=-7 stage=6 written=0"
+_REFUSED_LINE = re.compile(
+    re.escape(_REFUSED_PREFIX) + r" early=(\S+) inv=(\S+) nz=(\S+) done=(\S+) verdict=(\S+)$",
+    re.MULTILINE,
+)
 _ACCEPTED_LINE = "case 1 genuine: PASS"
 
 
@@ -57,7 +66,7 @@ class sep_abr_cmd_drop_test(sep_base_test):
     """A dropped ML-DSA command is refused at the preload check, never accepted."""
 
     build_env = False
-    required_evidence = ("CHK-FW-CONSOLE", "CHK-FW-DONE-FAIL")
+    required_evidence = ("CHK-FW-CONSOLE", "CHK-ABR-REFUSED-VERDICT", "CHK-FW-DONE-FAIL")
 
     def build_phase(self) -> None:
         super().build_phase()
@@ -75,7 +84,7 @@ class sep_abr_cmd_drop_test(sep_base_test):
             _DTCM_HEX, dtcm_hex, _CASE_PARAM_MAGIC, [_CASE_PARAM_MAGIC, _GENUINE_ONLY]
         )
 
-        self.sb.expected_line = _REFUSED_LINE
+        self.sb.expected_line = _REFUSED_PREFIX
         self.sb.expect_fw_pass = False
         await self.boot_firmware(
             self.sb,
@@ -92,16 +101,30 @@ class sep_abr_cmd_drop_test(sep_base_test):
         assert _ACCEPTED_LINE not in console, (
             "CHK-FW-CONSOLE FAIL: the driver accepted a verify whose command was dropped"
         )
-        assert _REFUSED_LINE in console, (
-            f"CHK-FW-CONSOLE FAIL: firmware console missing {_REFUSED_LINE!r}"
+        refused = _REFUSED_LINE.search(console)
+        assert refused, (
+            f"CHK-FW-CONSOLE FAIL: firmware console has no line {_REFUSED_PREFIX!r} "
+            "followed by the diagnostic and verdict fields"
         )
         self.logger.info(
-            "CHK-FW-CONSOLE PASS: the dropped command was refused at the preload check"
+            "CHK-FW-CONSOLE PASS: the dropped command was refused at the preload check "
+            "(status=-7 stage=6 written=0)"
         )
-        done_field = re.search(re.escape(_REFUSED_LINE) + r" done=(\S+)", console)
+        early, inv, nz, done, verdict = refused.groups()
+        assert verdict == "inv", (
+            f"CHK-ABR-REFUSED-VERDICT FAIL: verdict={verdict}, expected inv (the inverted "
+            "pass token) on a refused verify"
+        )
         self.logger.info(
-            "driver done counter field (initial value, not graded): done=%s",
-            done_field.group(1) if done_field else "absent",
+            "CHK-ABR-REFUSED-VERDICT PASS: verdict=inv, the driver returned the inverted "
+            "pass token with the refusal"
+        )
+        self.logger.info(
+            "INFO-ABR-EARLY-DIAG: early=%s inv=%s nz=%s done=%s (not graded)",
+            early,
+            inv,
+            nz,
+            done,
         )
         # The scoreboard only forbids a PASS here; this test also requires the
         # firmware to report completion, so a hang after the case line fails.

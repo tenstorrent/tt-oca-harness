@@ -99,9 +99,9 @@ class sep_firmware_primary_rom_key_slot1_valid_test(sep_rom_ot_dma_boot_test):
         assert sboot_dis == 0, (
             f"SBOOT_DIS is {sboot_dis}: the crypto chain would be skipped entirely"
         )
-        revoke = image.field_int("CHIPLET_PUBK_REVOKE")
+        revoke = image.field_int("PUBK_REVOKE")
         assert revoke == 0, (
-            f"CHIPLET_PUBK_REVOKE is 0x{revoke:x}, expected 0: slot {_VALID_SLOT} "
+            f"PUBK_REVOKE is 0x{revoke:x}, expected 0: slot {_VALID_SLOT} "
             f"must not be revoked, or this positive case becomes its own negative "
             f"twin"
         )

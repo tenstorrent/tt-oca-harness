@@ -14,7 +14,7 @@ Revocation is then the only cause of the refusal. ``RSA_EXEC`` and ``RSA_VERIFY_
 forbidden: the refusal lands before the verifier. Slot 0 is the matched partner of
 ``sep_firmware_backup_rom_key_valid_test``: same flash bytes, revoke fuse clear, boots.
 
-The fuse bit is the slot number: ``CHIPLET_PUBK_REVOKE.select[7:0]`` is the ROM-key bitmap
+The fuse bit is the slot number: ``PUBK_REVOKE.select[7:0]`` is the ROM-key bitmap
 (``regs/blocks/sep_efuse_map/sep_efuse_map.rdl``). No member needs ``+esrc_noise_force``.
 """
 
@@ -44,7 +44,7 @@ def select_backup_rom_slot(buf: bytearray, slot_index: int) -> tuple[int, bool]:
     rather than through two copies that could drift apart. Both callers pair it with
     the standard ``mm.break_magic(buf, "primary")`` failover trigger, so with
     ``slot_index == 0`` the two produce byte-identical flash images and differ only in
-    ``CHIPLET_PUBK_REVOKE``. Returns ``(encoded_selector, grafted)``.
+    ``PUBK_REVOKE``. Returns ``(encoded_selector, grafted)``.
 
     Slot 0 needs nothing: the shipped backup already selects it. Slots 1-5 graft in
     the backup slot of the per-slot image signed by that key
@@ -146,7 +146,7 @@ class sep_pubkey_rom_revoked_base(sep_backup_manifest_fail_base):
         )
         self.logger.info(
             "CHK-STIMULUS-REVOKED-SLOT: backup public_key_sel=0x%04x (ROM key slot "
-            "%d, revoked by CHIPLET_PUBK_REVOKE bit %d); backup manifest %s, and fully "
+            "%d, revoked by PUBK_REVOKE bit %d); backup manifest %s, and fully "
             "sealed either way -- authorized, valid, and refused only by the fuse",
             got,
             self._REVOKED_SLOT,
@@ -157,9 +157,9 @@ class sep_pubkey_rom_revoked_base(sep_backup_manifest_fail_base):
         )
 
     def check_efuse(self, image) -> None:
-        revoke = image.field_int("CHIPLET_PUBK_REVOKE")
+        revoke = image.field_int("PUBK_REVOKE")
         assert revoke == self._REVOKE_BITMAP, (
-            f"CHIPLET_PUBK_REVOKE is 0x{revoke:x}, expected "
+            f"PUBK_REVOKE is 0x{revoke:x}, expected "
             f"0x{self._REVOKE_BITMAP:x}: exactly bit {self._REVOKED_SLOT} must be "
             f"blown -- a wider bitmap could reject the manifest through a slot "
             f"this testcase did not select"

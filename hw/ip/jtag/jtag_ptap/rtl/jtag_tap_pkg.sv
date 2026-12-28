@@ -3,9 +3,9 @@
 
 // Define TAP state enums and default IC_RESET slice typedefs for the primary TAP.
 //
-// Provides the one-hot tap_state_e, state-classification functions, and the stub IC_RESET
+// Provides the one-hot tap_state_e, state-classification functions, the stub IC_RESET
 // packed struct jtag_ic_reset_default_t (ovrd, val) overridden by integrators with real
-// slice widths.
+// slice widths, and the DMI TDR I/O types of a JTAG2AXI bridge.
 // Stub defaults exist so the IP elaborates standalone.
 
 package jtag_tap_pkg;
@@ -83,5 +83,22 @@ package jtag_tap_pkg;
     logic ovrd;
     logic val;
   } jtag_ic_reset_default_t;
+
+  //--------------------------------------------------------------------------
+  // JTAG2AXI DMI TDR I/O between the DMI TDR cells and a jtag_dmi2axi core
+  //--------------------------------------------------------------------------
+
+  localparam int unsigned DmiTdrWidth = 41;  // RISC-V dmi register with abits = 7.
+
+  typedef struct packed {
+    logic                   tck;      // TCK of the DMI TDR.
+    logic                   capture;  // High for the TCK rising edge that loads the capture
+                                      // value.
+    logic                   update;   // High for the one TCK rising edge that leaves Update-DR,
+                                      // or that applies a DTMCS dmireset.
+    logic [DmiTdrWidth-1:0] tdr;      // Update-stage value: address, data and op.
+  } dmi_tdr_req_t;
+
+  typedef logic [DmiTdrWidth-1:0] dmi_tdr_rsp_t;  // Capture value: address, data and status.
 
 endpackage : jtag_tap_pkg

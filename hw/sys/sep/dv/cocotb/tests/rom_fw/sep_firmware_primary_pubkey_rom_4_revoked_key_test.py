@@ -4,7 +4,7 @@
 
 The stimulus and assertions are in ``sep_pubkey_rom_revoked_primary_base``; this module picks the
 slot and the outcome. ``sep_efuse_lc_prod_pubk_revoke4.toml`` is ``sep_efuse_lc_prod.toml`` plus
-only ``CHIPLET_PUBK_REVOKE`` bit 4. Only the primary selects slot 4; the backup keeps the shipped
+only ``PUBK_REVOKE`` bit 4. Only the primary selects slot 4; the backup keeps the shipped
 ROM slot 0 (``configs/oca_secure_boot_test.yaml``), which bit 4 does not revoke, so the backup
 boots. The run is not terminal.
 

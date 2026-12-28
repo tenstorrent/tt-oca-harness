@@ -100,7 +100,7 @@ jobs:
         #
         # runner: the label this DUT's job runs on; --build-jobs "$(nproc)"
         # follows it unless the DUT config sets build_jobs. Every row uses
-        # ubuntu-latest except smu uvm.
+        # ubuntu-latest except smu uvm and smc uvm.
         include:
           # The DTP rows pass `--target default`: they build only the default
           # model and skip the tests that name only the `bsr_disabled` target.
@@ -138,10 +138,13 @@ jobs:
             framework: uvm
             label: uvm
             runner: ubuntu-latest-16-cores
+          # With g++, the SMC UVM model's four -Os units compile together
+          # while verilator_bin keeps 3.3 GB resident: about 18 GB at four
+          # build jobs, more than the standard runner's 16 GB.
           - dut: smc
             framework: uvm
             label: uvm
-            runner: ubuntu-latest
+            runner: ubuntu-latest-16-cores
           - dut: aou
             framework: uvm
             label: uvm

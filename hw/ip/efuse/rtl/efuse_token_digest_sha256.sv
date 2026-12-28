@@ -154,10 +154,12 @@ module efuse_token_digest_sha256 (
   // Ungated retention controls. The digest captures on the clock edge after hash_done_q marks
   // digest_o valid. The sticky valid updates on start_i or that capture; start_i clears the valid
   // bit on the next edge so a new hash does not leave match enabled while the engine is still busy.
+  // vld_latch_d is 1 only with hash_done_q, so a reset that clears start_i (a PRIMARY-reset CSR)
+  // and hash_done_q together can only clear or hold the retained valid bit, never set it.
   always_comb begin
     digest_latch_en_pre = hash_done_q;
     vld_latch_en_pre    = start_i || hash_done_q;
-    vld_latch_d         = ~start_i;
+    vld_latch_d         = ~start_i && hash_done_q;
   end
 
   // test_en_i forces both retention enables low for scan test. The _n0_scan flops stay off the

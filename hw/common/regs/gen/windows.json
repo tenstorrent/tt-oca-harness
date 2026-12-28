@@ -112,6 +112,7 @@
     "smc_top.spm_rom_memory": {"size": "0x20000"},
     "smc_top.spm_memory": {"size": "0x100000"},
     "smc_top.smc_cla": {"size": "0x4000"},
+    "smc_top.smc_external": {"size": "0x400000"},
     "smc_top.mmode_region": {"size": "0x800000"},
     "smc_top.xvisor_region": {"size": "0x800000"},
     "smc_top.smc_cluster_core0_beu": {"size": "0x1000"},

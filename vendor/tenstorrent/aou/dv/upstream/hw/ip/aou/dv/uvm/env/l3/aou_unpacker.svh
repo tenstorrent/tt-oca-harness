@@ -24,6 +24,16 @@ class aou_unpacker extends uvm_object;
   aou_granule_t   st_g0[$];
   int unsigned    st_pos[$];
   int unsigned    st_len[$];
+  // AOU-R7's count for the last flit unpacked: Misc messages other than
+  // Activation in each half (G0-23, G24-47), each counted in every half it
+  // occupies, and whether a message crossing G23/G24 or G47/G0 occupies that
+  // half. Coverage samples these counts.
+  int unsigned    misc_n[2];
+  bit             misc_x[2];
+
+  // The Basic Profile (0/0/0) for every RP: what the DUT's ActivateReq carries.
+  const bit [4:0]  zero5[AOU_RP_MAX] = '{default: '0};
+  const bit [15:0] zero16[AOU_RP_MAX] = '{default: '0};
 
   function new(string name = "aou_unpacker");
     super.new(name);
@@ -54,6 +64,25 @@ class aou_unpacker extends uvm_object;
     carry_need = 0;
   endfunction
 
+  // The kind of a message from its first granule alone, for one that has
+  // not been decoded yet (it continues into the next flit).
+  static function string start_kind(aou_granule_t g0);
+    case (g0[39:36])
+      AOU_MT_WREQ:   return "WriteReq";
+      AOU_MT_RREQ:   return "ReadReq";
+      AOU_MT_WDATA:  return $sformatf("WriteData%0d", aou_dl_bits(g0[33:32]));
+      AOU_MT_WDATAF: return $sformatf("WriteDataFull%0d", aou_dl_bits(g0[33:32]));
+      AOU_MT_RDATA:  return $sformatf("ReadData%0d", aou_dl_bits(g0[33:32]));
+      AOU_MT_WRESP:  return "WriteResp";
+      AOU_MT_MISC: begin
+        if (g0[35:33] == AOU_MISCOP_CRDT) return "CrdtGrant";
+        if (g0[35:33] == AOU_MISCOP_ACT) return aou_msg_act::op_name(g0[32:29]);
+        return $sformatf("MiscOp%0d", g0[35:33]);
+      end
+      default:       return $sformatf("MT%0d", g0[39:36]);
+    endcase
+  endfunction
+
   function void finish(aou_flit f, aou_granule_t g[$], int sflit, int spos, int unsigned nflits);
     aou_msg m = aou_msg_codec::decode(g, cfg.spec_rev);
     string r;
@@ -64,6 +93,13 @@ class aou_unpacker extends uvm_object;
     m.start_granule = spos;
     m.span_flits = nflits;
     r = m.rsvd_nonzero();
+    // The DeactivateReq a DEACTIVATE_FORCE write sends carries PropertyReq=1
+    // (taken from the RTL; the force is implementation-defined). Accepted on
+    // the DUT's stream, within the force window, when that is the only
+    // reserved bit set.
+    if (r != "" && dir == AOU_L3_RX && $cast(a, m) && a.forced_deact_mark() &&
+        cfg.force_deact_window())
+      r = "";
     ledger_chk("AOU-R11");
     if (r != "") viol("AOU-R11", f, spos, $sformatf("%s: %s non-zero", m.kind(), r));
     if (m.cred_class() != AOU_CC_NONE) ledger_chk("AOU-R14");
@@ -72,21 +108,31 @@ class aou_unpacker extends uvm_object;
                                          cfg.eff_rp_count()));
     if ($cast(cg, m) && cg.unsupported_rp_nonzero(sender_rp_count()))
       viol("AOU-R11", f, spos, $sformatf("CrdtGrant grants an RP >= %0d", sender_rp_count()));
-    if ($cast(a, m) && cfg.spec_rev == AOU_SPEC_V08) ledger_chk("AOU-R12");
-    if ($cast(a, m) && a.profile_nonzero())
-      viol("AOU-R12", f, spos, "ActivateReq profile fields non-zero under the Basic Profile");
+    // v0.8 Ch. 11: the ActivateReq announces the sender's configured profile
+    // per RP it has and 0 for an RP it has not. The DUT implements the Basic
+    // Profile only (PROFILE_CFG_RPn read-only 0/0/0), so its ActivateReq
+    // carries 0 in every granule; ours carries cfg.profile_*.
+    if ($cast(a, m) && a.v08_req()) begin
+      string pm = (dir == AOU_L3_RX) ?
+          a.profile_mismatch(zero5, zero5, zero16, sender_rp_count()) :
+          a.profile_mismatch(cfg.profile_id, cfg.profile_rev, cfg.profile_opt,
+                             sender_rp_count());
+      ledger_chk("AOU-R12");
+      if (pm != "") viol("AOU-R12", f, spos, {"ActivateReq profile ", pm});
+    end
     done.push_back(m);
   endfunction
 
   function void unpack(aou_flit f);
     int unsigned g = 0;
     int unsigned acts[$];
-    int unsigned misc_half[2];
     bit [3:0] act_ops[$];
     done.delete();
     st_g0.delete();
     st_pos.delete();
     st_len.delete();
+    misc_n = '{0, 0};
+    misc_x = '{0, 0};
     flits++;
 
     ledger_chk("AOU-R1");
@@ -118,6 +164,13 @@ class aou_unpacker extends uvm_object;
         end
       end
       if (!bad) begin
+        // A Misc message other than Activation continuing from G47 of the
+        // last flit occupies G0 here, so it counts in this flit's first half
+        // too (see AOU-R7 below).
+        if (carry_g[0][39:36] == AOU_MT_MISC && carry_g[0][35:33] != AOU_MISCOP_ACT) begin
+          misc_n[0]++;
+          misc_x[0] = 1'b1;
+        end
         for (int unsigned i = 0; i < owed; i++) carry_g.push_back(f.g[i]);
         finish(f, carry_g, carry_flit, carry_pos, 2);
         g = owed;
@@ -140,7 +193,14 @@ class aou_unpacker extends uvm_object;
           acts.push_back(g);
           act_ops.push_back(f.g[g][32:29]);
         end else begin
-          misc_half[g / AOU_HALF_G]++;
+          // Counted in every half-flit it occupies (see AOU-R7 below).
+          misc_n[g / AOU_HALF_G]++;
+          if (g < AOU_HALF_G && g + len > AOU_HALF_G) begin
+            misc_n[1]++;
+            misc_x = '{1'b1, 1'b1};
+          end else if (g + len > AOU_GRANULES) begin
+            misc_x[1] = 1'b1;   // continues into the next flit's G0
+          end
         end
       end
       if (len == 0) begin
@@ -194,22 +254,54 @@ class aou_unpacker extends uvm_object;
       viol((req && ack) ? "AOU-R8" : "AOU-R6", f, acts[1],
            $sformatf("%0d Activation messages in one flit", acts.size()));
     end
-    // v0.8 4.4 placement, independent of the wire format (spec_rev): the
-    // Activation alone in its flit, at most 2 other Misc per half-flit. Always
-    // on our own flits; on the DUT's only with cfg.v0p8 (+v0p8) or the v0.8
-    // wire format, since the DUT implements v0.7.1's rule.
-    if (dir == AOU_L3_TX || cfg.spec_rev == AOU_SPEC_V08 || cfg.v0p8) begin
-      ledger_chk("AOU-R7");
+    // AoU v0.8 4.4 allows at most two Misc messages other than Activation per
+    // half-flit. It does not define the half-flit or say where a message that
+    // crosses from G23 into G24, or from G47 into the next flit's G0, counts;
+    // the bench takes the halves as G0-23 and G24-47 and the strict reading: a
+    // message counts in every half it occupies, so a crossing one counts in
+    // both. Checked on every flit, the DUT's and ours, whatever the wire
+    // format (spec_rev).
+    ledger_chk("AOU-R7");
+    foreach (misc_n[h]) begin
+      if (misc_n[h] > 2)
+        viol("AOU-R7", f, h * AOU_HALF_G, $sformatf("%0d Misc messages in half %0d%s",
+             misc_n[h], h, misc_x[h] ? {" (one crosses a half-flit or flit boundary ",
+             "and counts in every half it occupies: AoU v0.8 4.4 does not say where a ",
+             "crossing message counts, and the bench takes the strict reading)"} : ""));
+    end
+    // What may share an Activation message's flit, as the v0.9 draft words
+    // 4.4: nothing, except one CrdtGrant after an ActivateReq or ActivateAck
+    // and WriteResp/ReadData after a DeactivateReq (a message continuing into
+    // the next flit counts by its kind). Whether a credit may be sent yet is
+    // AOU-R29's question, not this one. Always on our own flits; on the DUT's
+    // only with cfg.v0p9draft (+v0p9draft), whatever the wire format: the DUT
+    // sends the v0.8 ActivateReq but places Activation messages by v0.7.1's
+    // rule (GitHub #127).
+    if (dir == AOU_L3_TX || cfg.v0p9draft) begin
       if (acts.size() > 0 && f.num_starts() > acts.size()) begin
-        string k = "";
-        foreach (done[j]) k = {k, " ", done[j].kind()};
-        if (carry_need != 0) k = {k, " (+1 continuing)"};
-        viol("AOU-R6", f, acts[0], {"Activation message shares its flit:", k});
-      end
-      foreach (misc_half[h]) begin
-        if (misc_half[h] > 2)
-          viol("AOU-R7", f, h * AOU_HALF_G, $sformatf("%0d Misc messages in half %0d",
-                                                     misc_half[h], h));
+        string k = "", bad = "";
+        int unsigned grants = 0;
+        foreach (st_g0[i]) begin
+          string kind = start_kind(st_g0[i]);
+          bit ok;
+          if (st_g0[i][39:36] == AOU_MT_MISC && st_g0[i][35:33] == AOU_MISCOP_ACT) continue;
+          k = {k, " ", kind};
+          if (st_pos[i] + st_len[i] > AOU_GRANULES) k = {k, "(continuing)"};
+          case (act_ops[0])
+            AOU_ACT_REQ, AOU_ACT_ACK: begin
+              ok = st_g0[i][39:36] == AOU_MT_MISC && st_g0[i][35:33] == AOU_MISCOP_CRDT &&
+                   grants == 0;
+              if (st_g0[i][39:36] == AOU_MT_MISC && st_g0[i][35:33] == AOU_MISCOP_CRDT) grants++;
+            end
+            AOU_DEACT_REQ: ok = st_g0[i][39:36] inside {AOU_MT_WRESP, AOU_MT_RDATA};
+            default:       ok = 1'b0;
+          endcase
+          if (!ok) bad = {bad, " ", kind};
+        end
+        if (bad != "")
+          viol("AOU-R6", f, acts[0],
+               $sformatf("Activation message shares its flit: %s%s (not permitted:%s)",
+                         aou_msg_act::op_name(act_ops[0]), k, bad));
       end
     end
   endfunction

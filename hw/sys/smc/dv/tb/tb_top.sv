@@ -648,6 +648,8 @@ module smc_uvm_top
     logic sync_irq;
     logic [smc_pkg::NumGpioWraps-1:0]     gpio_interrupt;
     logic [smc_config_pkg::NumUart-1:0]   uart_interrupt;
+    logic [smc_config_pkg::NumI2c-1:0]    i2c_interrupt;
+    logic [smc_config_pkg::NumI3c-1:0]    i3c_interrupt;
     // Boundary ports observed only by the cov/sv functional-coverage modules.
     logic                                  rst_primary_periph_clk_n;
     smc_efuse_pkg::efuse_map_t             shadow_regs;
@@ -685,6 +687,10 @@ module smc_uvm_top
     localparam int unsigned Uart2TxPad = 12 + (2 * 4); // pad 20
     localparam int unsigned Uart3RxPad = 11 + (3 * 4); // pad 23
     localparam int unsigned Uart3TxPad = 12 + (3 * 4); // pad 24
+
+    // Raw `cpu_interrupts_o` bit of the AXI hang detector OR: the bit 286 row
+    // of hw/sys/smc/doc/interrupts.adoc.
+    localparam int unsigned AxiHangIrqBit = 286;
     // smc_padring.sv: boot_stall is an lsio pad, active-high.
     // Default pullup/'1 would sticky-stall fuse_reset_n and hold the warm
     // reset domain (SCRATCH_COLD_WARM hang). Drive 0 unless +smc_hold_cpu_boot.
@@ -777,8 +783,8 @@ module smc_uvm_top
                                  !u_dut.u_smc.core2pad_o[I2c1SdaPad];
     assign tb_i2c1_scl = !(tb_i2c1_scl_pad_low || tb_i2c1_scl_ext_low);
     assign tb_i2c1_sda = !(tb_i2c1_sda_pad_low || tb_i2c1_sda_ext_low);
-    // SMBus sideband open-drain resolve: wrap *_no is 0 while that controller
-    // asserts the open-drain line.
+    // SMBus sideband open-drain resolve. SMBALERT# only: wrap *_no is 0 while that
+    // controller asserts the open-drain line. SMBSUS# is taken from the pads, below.
     logic tb_i2c0_smbalert_dut_low;
     logic tb_i2c1_smbalert_dut_low;
     logic tb_i2c2_smbalert_dut_low;
@@ -793,12 +799,15 @@ module smc_uvm_top
         !u_dut.u_smc.u_smc_peripherals.i2c_smbalert_no[1];
     assign tb_i2c2_smbalert_dut_low =
         !u_dut.u_smc.u_smc_peripherals.i2c_smbalert_no[2];
+    // The DUT pulls a shared SMBSUS# line low only where its own pad drives 0: the
+    // padring output enable and data of the instance's SMBSUS# pad (i2c index.adoc,
+    // the controller "drives that pad low"), not the I2C core output ahead of it.
     assign tb_i2c0_smbsus_dut_low =
-        !u_dut.u_smc.u_smc_peripherals.i2c_smbsus_no[0];
+        u_dut.u_smc.core2pad_en_o[I2c0SmbSusPad] && !u_dut.u_smc.core2pad_o[I2c0SmbSusPad];
     assign tb_i2c1_smbsus_dut_low =
-        !u_dut.u_smc.u_smc_peripherals.i2c_smbsus_no[1];
+        u_dut.u_smc.core2pad_en_o[I2c1SmbSusPad] && !u_dut.u_smc.core2pad_o[I2c1SmbSusPad];
     assign tb_i2c2_smbsus_dut_low =
-        !u_dut.u_smc.u_smc_peripherals.i2c_smbsus_no[2];
+        u_dut.u_smc.core2pad_en_o[I2c2SmbSusPad] && !u_dut.u_smc.core2pad_o[I2c2SmbSusPad];
     assign tb_i2c_smbalert = !(tb_i2c0_smbalert_dut_low ||
                                (tb_i2c_shared_bus &&
                                 (tb_i2c1_smbalert_dut_low ||
@@ -1546,6 +1555,8 @@ module smc_uvm_top
         .smc_init_mem_done_o,
         .chiplet_is_primary_i       (tb_chiplet_is_primary),
         .timer_count_o              (timer_count),
+        .smc_core_reset_vector_strap_valid_i (tb_core_reset_vector_strap_valid),
+        .smc_core_reset_vector_strap_i       (tb_core_reset_vector_strap),
         .boot_stall_jtag_ovrd_i     (tb_boot_stall_jtag_ovrd_i),
         .boot_stall_jtag_val_i      (tb_boot_stall_jtag_val_i),
         .boot_stall_combined_o      (tb_boot_stall_combined_o),
@@ -1553,7 +1564,7 @@ module smc_uvm_top
         .cla_ext_action_custom_o    (cla_ext_action_custom),
         .xtrigger_ss_o              (),
         .xtrigger_ss_i              ('0),
-        .tdr_dbg_ctrl_clock_stop_en_i (1'b0),
+        .tdr_dbg_ctrl_clock_stop_en_i (tb_tdr_dbg_ctrl_clock_stop_en),
         .tdr_dbg_ctrl_clocks_stopped_by_cla_o (),
         .ext_debug_bus_i            (ext_debug_bus_tb),
         // DFT scan controls: cocotb drives tb_test_en_i (default 0 in bring-up) and
@@ -1580,6 +1591,8 @@ module smc_uvm_top
         .smc_cpu_jtag_version_i     (4'h1),
         .gpio_interrupt_o           (gpio_interrupt),
         .uart_interrupt_o           (uart_interrupt),
+        .i2c_interrupt_o            (i2c_interrupt),
+        .i3c_interrupt_o            (i3c_interrupt),
         .efuse_debug_bus_o          ()
     );
 
@@ -1678,6 +1691,10 @@ module smc_uvm_top
     assign tb_efuse_readback = `SMC_EFUSE_READ.read_back_data_o;
     assign tb_efuse_read_addr = 16'(`SMC_EFUSE_IFC.reg_interface_read_addr_csr);
     assign tb_efuse_program_addr = 16'(`SMC_EFUSE_IFC.reg_interface_program_addr_csr);
+    // APB request the eFuse controller decodes into its shadow, control and supplementary windows.
+    assign tb_efuse_apb_psel = `SMC_EFUSE_IFC.apb_mux_req.psel;
+    assign tb_efuse_apb_penable = `SMC_EFUSE_IFC.apb_mux_req.penable;
+    assign tb_efuse_apb_paddr = 32'(`SMC_EFUSE_IFC.apb_mux_req.paddr);
     // eFuse bank-model response stall knob: the counts of efuse_bank_reg are forced from the
     // hooks while the enable reads 1 and to the model default 0 otherwise, so a leaf that does not
     // drive the hooks sees the bank without a stall.
@@ -1742,13 +1759,14 @@ module smc_uvm_top
     assign tb_axi_hang_irq_sep  = u_dut.u_smc.u_smc_base.hang_irq_sep_axi;
     assign tb_axi_hang_irq_data = u_dut.u_smc.u_smc_base.hang_irq_data_accel;
     assign tb_axi_hang_irq_periph30 = u_dut.u_smc.peripheral_interrupts[30];
-    assign tb_axi_hang_irq_plic_src =
-        u_dut.u_smc.cpu_interrupts[smc_4core_cpu_pkg::NumExtInterrupts + 30];
+    assign tb_axi_hang_irq_plic_src = u_dut.u_smc.cpu_interrupts[AxiHangIrqBit];
     assign tb_gpio_pad57      = u_dut.u_smc.pad2core_i[BootStallPad];
     assign tb_uart_irq_any    = |uart_interrupt;
     assign tb_uart_irq_combined = u_dut.u_smc.peripheral_interrupts[21:18];
     assign tb_i2c_irq = u_dut.u_smc.peripheral_interrupts[25:23];
     assign tb_i3c_irq = u_dut.u_smc.peripheral_interrupts[12 +: smc_config_pkg::NumI3c];
+    assign tb_i2c_interrupt = i2c_interrupt;
+    assign tb_i3c_interrupt = i3c_interrupt;
     assign tb_mailbox_irq_any = |u_dut.u_smc.peripheral_interrupts[7:0];
     assign tb_avsbus_irq      = u_dut.u_smc.peripheral_interrupts[22];
     assign tb_telemetry_irq_any = |u_dut.u_smc.peripheral_interrupts[10:8];
@@ -1764,6 +1782,8 @@ module smc_uvm_top
     assign tb_rst_cool_from_flr =
         u_dut.u_smc.u_smc_peripherals.u_smc_reset_unit.rst_cool_no;
     assign tb_avsbus_cur_state_debug = u_dut.u_smc.avsbus_cur_state_debug;
+    // CPU scratch RAM zero-fill FSM state, the field dfd.adoc gives as debug-bus lane 9 [5:3].
+    assign tb_cpu_mem_zero_state = u_dut.u_smc.cpu_mem_zero_state_debug;
 
     assign tb_gpio_core2pad_any    = |u_dut.u_smc.core2pad_o;
     assign tb_gpio_core2pad_en_any = |u_dut.u_smc.core2pad_en_o;
@@ -1853,6 +1873,8 @@ module smc_uvm_top
         u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.wb_reg_pc_raw[2];
     assign tb_cpu_wb_pc3 =
         u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.wb_reg_pc_raw[3];
+    assign tb_cpu_core_reset_vector =
+        u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu_ctrl_wrap.core_reset_vector_o;
     // Core 0's tile domain carries no suffix; 1-3 are _1.._3
     // (OCAH4CORECluster_DigitalTop.sv:3975-4218).
     assign tb_cpu_mcause0 = u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu
@@ -1967,6 +1989,25 @@ module smc_uvm_top
     assign tb_plic_enables0_w0  = `SMC_PLIC.enables_0_0;
     assign tb_plic_claim0       = `SMC_PLIC.claimer_0;
     assign tb_plic_complete0    = `SMC_PLIC.completer_0;
+
+    // Cluster front bus toward the system bus, for smc_map_fcov's Debug Module
+    // system-bus points. The front-bus crossbar puts the Debug Module's
+    // system-bus master on source id 5'h10.
+    `define SMC_FBUS_XING u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu.u_digital_top.fbus
+    assign tb_dm_sba_a_valid   = `SMC_FBUS_XING.auto_bus_xing_out_a_valid;
+    assign tb_dm_sba_a_ready   = `SMC_FBUS_XING.auto_bus_xing_out_a_ready;
+    assign tb_dm_sba_a_opcode  = `SMC_FBUS_XING.auto_bus_xing_out_a_bits_opcode;
+    assign tb_dm_sba_a_source  = `SMC_FBUS_XING.auto_bus_xing_out_a_bits_source;
+    assign tb_dm_sba_a_address = `SMC_FBUS_XING.auto_bus_xing_out_a_bits_address;
+    assign tb_dm_sba_a_data    = `SMC_FBUS_XING.auto_bus_xing_out_a_bits_data;
+    assign tb_dm_sba_a_mask    = `SMC_FBUS_XING.auto_bus_xing_out_a_bits_mask;
+    assign tb_dm_sba_d_valid   = `SMC_FBUS_XING.auto_bus_xing_out_d_valid;
+    assign tb_dm_sba_d_ready   = `SMC_FBUS_XING.auto_bus_xing_out_d_ready;
+    assign tb_dm_sba_d_source  = `SMC_FBUS_XING.auto_bus_xing_out_d_bits_source;
+    assign tb_dm_sba_d_denied  = `SMC_FBUS_XING.auto_bus_xing_out_d_bits_denied;
+    assign tb_dm_sba_d_corrupt = `SMC_FBUS_XING.auto_bus_xing_out_d_bits_corrupt;
+    assign tb_dm_sba_d_data    = `SMC_FBUS_XING.auto_bus_xing_out_d_bits_data;
+    `undef SMC_FBUS_XING
     assign tb_plic_completer_dev = `SMC_PLIC.completerDev;
     // The PLIC's pending_N and priority_N registers hold source N + 1, since
     // source 0 is reserved.
@@ -2067,6 +2108,7 @@ module smc_uvm_top
     assign tb_zeroer_outstanding = `SMC_ZEROER.outstanding_reqs;
     assign tb_zeroer_dest_addr   = `SMC_ZEROER.dest_addr;
     assign tb_zeroer_size        = `SMC_ZEROER.size;
+    assign tb_zeroer_int_en      = `SMC_ZEROER.int_en;
     assign tb_zeroer_trigger     = `SMC_ZEROER.status_swacc[1];
     assign tb_zeroer_status_read = `SMC_ZEROER.status_swacc[0];
     assign tb_zeroer_strb_dest   = `SMC_ZEROER.u_zeroer_reg.decoded_reg_strb.DEST_ADDR;
@@ -2792,7 +2834,19 @@ module smc_uvm_top
         .jtag_rready_i  (jtag_axi_rready),
         .jtag_rlast_i   (jtag_axi_rlast),
         .lc_state_i     (tb_lc_state),
-        .region_size_i  (smc_region_size),
+        .dm_a_valid_i   (tb_dm_sba_a_valid),
+        .dm_a_ready_i   (tb_dm_sba_a_ready),
+        .dm_a_opcode_i  (tb_dm_sba_a_opcode),
+        .dm_a_source_i  (tb_dm_sba_a_source),
+        .dm_a_address_i (tb_dm_sba_a_address),
+        .dm_a_data_i    (tb_dm_sba_a_data),
+        .dm_a_mask_i    (tb_dm_sba_a_mask),
+        .dm_d_valid_i   (tb_dm_sba_d_valid),
+        .dm_d_ready_i   (tb_dm_sba_d_ready),
+        .dm_d_source_i  (tb_dm_sba_d_source),
+        .dm_d_denied_i  (tb_dm_sba_d_denied),
+        .dm_d_corrupt_i (tb_dm_sba_d_corrupt),
+        .dm_d_data_i    (tb_dm_sba_d_data),
         .ext_active_i   (tb_axil_external_active)
     );
 
@@ -6399,6 +6453,7 @@ module smc_uvm_top
     // Telemetry reset follows the cold reset; external debug bus idle at 0.
     assign tb_rst_telemetry_hold = 1'b0;
     assign tb_ext_debug_bus      = '0;
+    assign tb_tdr_dbg_ctrl_clock_stop_en = 1'b0;
 
     // Telemetry ATB receivers quiet with AFREADY high.
     assign tb_telemetry0_atdata  = '0;
@@ -6448,6 +6503,8 @@ module smc_uvm_top
     // inject idle-low; SEP mailbox interrupts idle; GPIO drive owned by the sequence.
     assign tb_avs_sdata_ext          = 1'b1;
     assign tb_chiplet_is_primary     = 1'b1;
+    assign tb_core_reset_vector_strap_valid = 1'b0;
+    assign tb_core_reset_vector_strap       = '0;
     assign tb_octs_sync_load_ext     = 1'b0;
     assign tb_octs_cnt_credit_ext    = 1'b0;
     assign tb_sep_mailbox_interrupts = '0;
@@ -6673,6 +6730,8 @@ module smc_dual_inst
         .smc_init_mem_done_o        (smc_init_mem_done_o),
         .chiplet_is_primary_i       (chiplet_is_primary_i),
         .timer_count_o              (),
+        .smc_core_reset_vector_strap_valid_i (1'b0),
+        .smc_core_reset_vector_strap_i       (56'h0),
         .boot_stall_jtag_ovrd_i     (1'b0),
         .boot_stall_jtag_val_i      (1'b0),
         .boot_stall_combined_o      (),
@@ -6705,6 +6764,8 @@ module smc_dual_inst
         .gated_clk_periph_i3c_o     (),
         .gpio_interrupt_o           (),
         .uart_interrupt_o           (),
+        .i2c_interrupt_o            (),
+        .i3c_interrupt_o            (),
         .efuse_debug_bus_o          ()
     );
 

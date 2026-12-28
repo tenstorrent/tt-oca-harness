@@ -83,6 +83,7 @@ from env.sep_boot_scoreboard import SepBootScoreboard
 from env.sep_chk_log import SepChkLog, word_digest
 from env.sep_crc_golden import crc32c
 from env.sep_dtcm_param_patch import patch_param_block
+from env.sep_efuse_image import LC_PROD
 from env.sep_fw_console import SepFwConsole
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
@@ -339,7 +340,7 @@ class sep_km_aes_sram_cpu_rand_test(sep_base_test):
             sram_salt=f"0x{SRAM_SALT:04x}",
         )
 
-        image = self.select_efuse_image(lc_raw=0x1)  # LC_PROD
+        image = self.select_efuse_image(lc_raw=LC_PROD)
         self.write_efuse_image(image)
         dtcm = os.path.join(os.getcwd(), "sep_dtcm_kmaes.hex")
         patch_param_block(_DTCM_HEX, dtcm, P_MAGIC, plan.param_words())
@@ -372,7 +373,7 @@ class sep_km_aes_sram_cpu_rand_test(sep_base_test):
         self._grade(chk, plan)
         if boot_err is not None:
             raise boot_err
-        chk.finish(f"n={plan.n}")
+        chk.finish(f" n={plan.n}")
 
     def _grade(self, chk: SepChkLog, plan: _Plan) -> None:
         # Parameter block echo and key CRCs.

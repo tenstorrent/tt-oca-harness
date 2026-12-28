@@ -29,9 +29,10 @@ class smc_uart_sanity_test(smc_base_test):
         await self.record_protocol_vip(
             SmcProtocolVipKind.UART_LOG,
             type(self).__name__,
-            # Stimulus floor, literal here rather than read from `seq.accesses`: it sits below the
-            # run-to-run minimum because the LSR/RBR polls are timing-dependent.
-            min_csr_accesses=52,
+            # Stimulus floor, literal here rather than read from `seq.accesses`: the clock-gate
+            # read and write, 8 setup writes per UART and per pair a THR write, at least one IIR
+            # poll and an RBR read (2 + 32 + 2 x 3 = 40); the IIR polls are timing-dependent.
+            min_csr_accesses=40,
             csr_accesses=seq.accesses,
             proxy=False,
             details=f"sanity pairs={seq.pairs_ok}",

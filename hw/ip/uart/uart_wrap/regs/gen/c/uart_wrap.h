@@ -69,7 +69,8 @@ typedef union {
 
 // reg - uart_16550_main::IER
 // Interrupt Enable Register
-// Enable Receiver Buffer Full (Received Data Ready) Interrupt.
+// Enable Receiver Buffer Full (Received Data Ready) and Reception Timeout
+// Interrupts.
 #define UART_16550_MAIN__IER__ERBFI_bm 0x1
 #define UART_16550_MAIN__IER__ERBFI_bp 0
 #define UART_16550_MAIN__IER__ERBFI_bw 1
@@ -97,7 +98,8 @@ typedef union {
 #define UART_16550_MAIN__IER__EFEI_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Enable Receiver Buffer Full (Received Data Ready) Interrupt.
+        // Enable Receiver Buffer Full (Received Data Ready) and Reception Timeout
+        // Interrupts.
         uint32_t ERBFI :1;
         // Enable Transmitter Buffer Empty (Transmitter Holding Register Empty)
         // Interrupt.

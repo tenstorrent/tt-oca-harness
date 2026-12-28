@@ -340,7 +340,7 @@ class dtp_jtag2axi_reset_test_seq(dtp_jtag2axi_base_test_seq):
         ctx = "slow_clock_release"
         targets = self.shuffled(JTAG2AXI_TARGETS, rng)
         await self.set_bridge_state(targets, rng, ctx=ctx)
-        drawn = self.cfg.sys_clk_period_ns
+        drawn = self.cfg.clk_period_ns
         tck_ns = self.cfg.jtag_period_ns
         slow = 2 * rng.randint(tck_ns // 2 + 1, SLOW_CLK_MAX_TCK * tck_ns // 2)
         self.log.info("%s: TCK %d ns, clk_i %d ns retimed to %d ns", ctx, tck_ns, drawn, slow)
@@ -588,7 +588,7 @@ class dtp_jtag2axi_reset_test_seq(dtp_jtag2axi_base_test_seq):
         the R; returns whether it asserted. With ``held`` the sequence holds the reset from a
         seeded time before the pulse's first clk_i edge and scans the bridge in it."""
         tb_if = self.cfg.tb_if
-        period_ps = round(self.cfg.sys_clk_period_ns * 1000)
+        period_ps = round(self.cfg.clk_period_ns * 1000)
         hold = None
         tb_if.arm_reset_on_read(target, cycles=rng.randint(1, RESET_HOLD_MAX))
         if held:
@@ -828,7 +828,7 @@ class dtp_jtag2axi_reset_test_seq(dtp_jtag2axi_base_test_seq):
     async def with_tck_running(self, change: Coroutine[Any, Any, None], clk_cycles: int) -> None:
         """Run the reset ``change``, which takes up to ``clk_cycles`` clk_i cycles, while TCK
         runs in Run-Test/Idle from before it starts until TCK_RUN_MARGIN TCK cycles past it."""
-        clk_ns = clk_cycles * self.cfg.sys_clk_period_ns
+        clk_ns = clk_cycles * self.cfg.clk_period_ns
         tck_cycles = -(-clk_ns // self.cfg.jtag_period_ns) + TCK_RUN_MARGIN
         task = cocotb.start_soon(change)
         await self.run_test_idle(tck_cycles)
@@ -837,7 +837,7 @@ class dtp_jtag2axi_reset_test_seq(dtp_jtag2axi_base_test_seq):
     def reassert_offsets(self, rng: random.Random) -> list[int]:
         """Each count of clk_i cycles up to REASSERT_CLK_MAX and the clk_i cycles of each count
         of TCK cycles up to REASSERT_TCK_MAX, without repeats, in a seeded order."""
-        clk_ns = self.cfg.sys_clk_period_ns
+        clk_ns = self.cfg.clk_period_ns
         offsets = set(range(1, REASSERT_CLK_MAX + 1))
         for tck_cycles in range(1, REASSERT_TCK_MAX + 1):
             offsets.add(-(-tck_cycles * self.cfg.jtag_period_ns // clk_ns))
@@ -890,7 +890,7 @@ class dtp_jtag2axi_reset_test_seq(dtp_jtag2axi_base_test_seq):
     async def retime(self, period_ns: int) -> None:
         """Give clk_i ``period_ns``; every bridge is idle."""
         await self.cfg.tb_if.retime_clk(period_ns)
-        self.cfg.sys_clk_period_ns = period_ns
+        self.cfg.clk_period_ns = period_ns
 
     def release_fields(self, *, tck_released: bool, test_mode: bool) -> list[tuple[str, int, int]]:
         """Every bridge's synchronized resets released on clk_i, and on TCK once
@@ -1004,7 +1004,7 @@ class dtp_jtag2axi_reset_test_seq(dtp_jtag2axi_base_test_seq):
 
     async def drive_reset(self, member: str, value: int, rng: random.Random) -> None:
         """Drive the dtp_tb_if reset ``member`` at a seeded time between two clk_i edges."""
-        period_ps = round(self.cfg.sys_clk_period_ns * 1000)
+        period_ps = round(self.cfg.clk_period_ns * 1000)
         await RisingEdge(self.cfg.tb_if.clk)
         await Timer(rng.randint(1, period_ps - 1), unit="ps")
         self.cfg.tb_if.handle(member).value = value
