@@ -6548,6 +6548,14 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "inject is consumed",
         ),
         (
+            "CHK-EXTERR-IDMA",
+            "CHK-EXTERR-IDMA",
+            "the iDMA copy with the errored beat retires once in DONE_0; the destination word of "
+            "an errored read beat holds the data the responder returned with the error, the word "
+            "of an errored write beat, which the responder does not store, keeps its cleared "
+            "value, and every other word holds the source image",
+        ),
+        (
             "CHK-EXTERR-NOXBAR",
             "CHK-EXTERR-NOXBAR",
             "with the hook disarmed the same access answers OKAY at the initiator with the bytes "
@@ -6580,8 +6588,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-TIMEOUT-PATHS",
             "every JTAG2AXI poll, system-bus wait, iDMA DONE poll and external-response wait "
             "records its use in the unit of its bound (polls, clk_smu_i cycles, ns) and finishes "
-            "inside it with a recorded last state, four tap waits per cell plus one; the iDMA "
-            "DONE window after an errored copy is logged, its expiry not graded",
+            "inside it with a recorded last state, four tap waits per cell plus one and two iDMA "
+            "DONE polls per iDMA cell",
         ),
     ],
     "smu_reset_retention_matrix_rand_test": [

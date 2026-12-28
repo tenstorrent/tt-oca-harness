@@ -2132,7 +2132,9 @@ Drive `smc_5agent_observability_test_seq`. Each checker below is a named compare
 
 *Scope limit*: The three `tb_gpio_*_any` aggregates cannot be backed in this bench and stay
 observed-only; the scoreboard refuses a stated expectation on them.
-An X or Z on a pad vector fails this entry only in a four-state simulator; the Verilator run is two-state.
+An X or Z on any bit of `core2pad_en_o` or `pad2core_en_o` at a GPIO sample, or of `core2pad_en_o` or
+`core2pad_o` in the pad-bus control, fails this entry; an unknown `core2pad_o` bit at a sample is only
+logged. This needs a four-state simulator; the Verilator run is two-state.
 '''''
 
 [[sec-002-smc_6agent_observability_test]]
@@ -2185,7 +2187,9 @@ Drive `smc_6agent_observability_test_seq`. Each checker below is a named compare
 
 *Scope limit*: The ordered `chk_seen` list is a log record of which legs ran, not a compare; the
 composition check is the scoreboard's typed counters.
-An X or Z on a pad vector fails this entry only in a four-state simulator; the Verilator run is two-state.
+An X or Z on any bit of `core2pad_en_o` or `pad2core_en_o` at a GPIO sample, or of `core2pad_en_o` or
+`core2pad_o` in the pad-bus control, fails this entry; an unknown `core2pad_o` bit at a sample is only
+logged. This needs a four-state simulator; the Verilator run is two-state.
 '''''
 
 [[sec-003-smc_canonical_smoke_test]]
@@ -2239,7 +2243,9 @@ Drive `smc_canonical_smoke_test_seq`. Each checker below is a named compare the 
 
 *Pass Criteria*: `CHK-CANONICAL-SMOKE`, `CHK-RESET-WAIT-COLD_PRIMARY_ASSERTED`, `CHK-RESET-WAIT-COLD_RELEASED`, `CHK-RESET-WAIT-COOL_PRIMARY_ASSERTED`, `CHK-RESET-WAIT-COOL_RELEASED`, `CHK-RESET-WAIT-PG_ASSERTED` (and 1 more) hold after their compares. Enrolled in: `all`, `hosted`, `combined`, `smoke`.
 
-*Scope limit*: An X or Z on a pad vector fails this entry only in a four-state simulator; the Verilator run is two-state.
+*Scope limit*: An X or Z on any bit of `core2pad_en_o` or `pad2core_en_o` at a GPIO sample, or of `core2pad_en_o` or
+`core2pad_o` in the pad-bus control, fails this entry; an unknown `core2pad_o` bit at a sample is only
+logged. This needs a four-state simulator; the Verilator run is two-state.
 '''''
 
 [[sec-004-smc_combined_observability_test]]
@@ -18465,7 +18471,7 @@ hold cell of `smc_powergood_glitch_test` stays with that test; 3 seeds per regre
 *Test Coverage*:
 
 * **the glitch is proven to have happened** -- a bounded `WAIT_STATE` plus an exact mid-glitch `RAW_SAMPLE` (`powergood_stable_o==0` with the cold-stable and both primary resets asserted) ride on reset items, so the scoreboard owns the verdict. A DUT that ignores `powergood_i` fails here instead of quietly turning the whole test into a no-op ([NO-ALWAYS-PASS-CHECKER]).
-* **the window is observed continuously** -- a cycle-accurate `clk_ref_i` watcher runs from before the glitch until after recovery and fails on the first resolvable non-zero (or on an unresolvable) IRQ aggregate. Bookend samples alone could not catch a transient assert that is gone again by the final sample.
+* **the window is observed continuously** -- a cycle-accurate `clk_smc_i` watcher runs from one `clk_ref_i` cycle before the glitch until after recovery and fails on the first resolvable non-zero (or on an unresolvable) IRQ aggregate. Bookend samples alone could not catch a transient assert that is gone again by the final sample.
 * **mid-window SAMPLEs are dispatched** during the glitch hold and while recovery is in flight, so the scoreboard books checked (not observed-only) IRQ evidence from inside the window as well.
 * **recovery is proven, not assumed** -- the recovered idle-IRQ leg is a negative check, so it is preceded by a bounded `WAIT_STATE` on all five reset observables released. Without it, a DUT stuck in reset presents the same all-zero IRQ aggregates and passes identically.
 
@@ -18849,7 +18855,7 @@ draws nothing from the seed.
 * mid-glitch (`clk_rst.adoc` "SMC reset sources and effects": power-good low "Holds functional reset and resets the JTAG/TDR POR path"): with `powergood_stable_o==0` the cold-stable and both primary resets must read asserted -- and at **every** sample of the glitch, not at one instant, since a single snapshot also passes for a DUT that releases the functional reset path anywhere else inside the same window ([EXACT-EXPECTATION]). Those expectations ride on the reset items, so the scoreboard -- not this sequence -- owns the verdict, and a DUT that ignores `powergood_i` fails instead of producing an OBSERVED-ONLY snapshot.
 * recovery: a `WAIT_STATE` handshake on the released levels, not a fixed settle, so recovery latency is bounded and expiry raises with the last observed state ([NO-BLIND-DELAY-SYNC] / [TIMEOUT-MUST-FAIL]).
 * extension after a power-good loss (`clk_rst.adoc` "SMC Reset Unit": the stretched power-good "holds the cold-reset extender"; "Power-Good and Cold Reset": "A 255-cycle reference-clock extension holds cold reset after the filtered input releases"): with the cold pin high throughout, the stable cold reset stays asserted for at least 259 `clk_ref_i` cycles after `powergood_stable_o` rises: the 255 cycles and the four stages of the release synchroniser (`clk_rst.adoc`: "`smc_reset_sync` uses four-stage `prim_sync_reset` instances").
-* de-glitcher cleared by a power-good loss (`clk_rst.adoc` "SMC Reset Unit": the stretched power-good "clears the de-glitchers while low"): in a second glitch the cold pin falls after 24 checked samples of the 32-cycle power-good stretch and releases after 16 checked `clk_ref_i` samples with `powergood_stable_o` 1. The sequence requires the pin to be low for less than the 32 cycles of the filter, so the pin alone cannot clear it: a filter that keeps its samples from before the glitch, or takes samples during it, starts the extension too early. The stable cold reset stays asserted for at least 259 cycles after the pin release.
+* de-glitcher cleared by a power-good loss (`clk_rst.adoc` "SMC Reset Unit": the stretched power-good "clears the de-glitchers while low"): in a second glitch the cold pin falls after 30 checked samples of the 32-cycle power-good stretch and releases after 16 checked `clk_ref_i` samples with `powergood_stable_o` 1. The sequence requires the pin to be low for less than the 32 cycles of the filter, so the pin alone cannot clear it: a filter that keeps its samples from before the glitch, or takes samples during it while the pin is high, starts the extension too early. The stable cold reset stays asserted for at least 259 cycles after the pin release.
 
 *Test Procedure*:
 
@@ -18861,7 +18867,7 @@ Drive `smc_powergood_glitch_test_seq`. Each checker below is a named compare the
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-MID-ASSERT-HOLD` |Every `clk_ref_i` sample of four windows carries the asserted levels (`_hold_raw` in `smc_reset_seq_base.py`): the `MID_GLITCH_HOLD_REF_CYCLES` window of each glitch after the assert handshake matched, the first 24 samples of the power-good stretch of the second glitch with `powergood_stable_o` 0, and the 16 samples of the second glitch with `powergood_stable_o` 1 and the cold pin low; each sample carries the expectation, so the scoreboard fails the run at the first sample that leaves them, one token per window
+|`CHK-MID-ASSERT-HOLD` |Every `clk_ref_i` sample of four windows carries the asserted levels (`_hold_raw` in `smc_reset_seq_base.py`): the `MID_GLITCH_HOLD_REF_CYCLES` window of each glitch after the assert handshake matched, the first 30 samples of the power-good stretch of the second glitch with `powergood_stable_o` 0, and the 16 samples of the second glitch with `powergood_stable_o` 1 and the cold pin low; each sample carries the expectation, so the scoreboard fails the run at the first sample that leaves them, one token per window
 |`CHK-COLD-EXTENSION-AFTER-POWERGOOD` |`rst_cold_stable_ref_clk_no` stays 0 for at least 259 `clk_ref_i` cycles from the first falling edge with `powergood_stable_o` 1 and the cold pin high; the line prints the measured count, which is not compared with an upper limit
 |`CHK-DEGLITCH-CLEARED-BY-POWERGOOD` |After the second glitch the same count from the cold pin release is at least 259 cycles; the line prints the measured count, which is not compared with an upper limit
 |===
@@ -19218,7 +19224,7 @@ draws nothing from the seed.
 `rst_primary_smc_clk_no` as its own reset and can present no request inside the window, so a
 no-response would be the bench's reset rather than the DUT's refusal. The pre-reset fetch count is
 reported as the precondition.
-An X or Z on a pad vector fails this entry only in a four-state simulator; the Verilator run is two-state.
+An X or Z on any bit of `core2pad_en_o` fails this entry only in a four-state simulator; the Verilator run is two-state.
 
 '''''
 
@@ -21863,7 +21869,7 @@ the register reset; an IP-level test with the cold reset asserted alone would. T
 release synchroniser are not separated from each other; only the extension is isolated, by the
 difference. Subsystem 5 represents the 32 subsystems; the hold, force and configuration fields of
 `ss_reset_ctrl_o` are not exported by `tb_top`.
-An X or Z on a pad vector fails this entry only in a four-state simulator; the Verilator run is two-state.
+An X or Z on any bit of `core2pad_en_o` fails this entry only in a four-state simulator; the Verilator run is two-state.
 
 '''''
 
@@ -36474,7 +36480,9 @@ Drive `smc_gpio_output_driveback_test_seq`. Each checker below is a named compar
 
 *Pass Criteria*: `CHK-GPIO-OUTPUT-DRIVEBACK`, `CHK-GPIO-PAD-BOTH-DISABLED`, `CHK-GPIO-PAD-RESTORE`, `CHK-GPIO-PAD-TX-ENABLE`, `CHK-NONVAC` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`, `gpio`.
 
-*Scope limit*: An X or Z on a pad vector fails this entry only in a four-state simulator; the Verilator run is two-state.
+*Scope limit*: An X or Z on any bit of `core2pad_en_o` or `pad2core_en_o`, on any bit of `core2pad_o` in the
+wrap 0 leg, or on the `core2pad_o` bit of the walked pad fails this entry only in a four-state
+simulator; the Verilator run is two-state.
 '''''
 
 [[sec-550-smc_gpio_pad_enable_walk_test]]
@@ -36728,7 +36736,7 @@ Drive `smc_gpio_pad_input_readback_test_seq` on the SEP_IN AXI sequencer. Per wr
 *Scope limit*: The levels of `pad2core_en_o` and `lsio_interface_select_o` are not compared here, so the RX
 direction enable and the interface-select output are not claimed. The number
 of reads each pad level needed before `pad2core` followed it is reported, not compared.
-An X or Z on a pad vector fails this entry only in a four-state simulator; the Verilator run is two-state.
+An X or Z on any bit of `core2pad_en_o` fails this entry only in a four-state simulator; the Verilator run is two-state.
 
 '''''
 
@@ -37046,7 +37054,7 @@ register returns to its reset value after each phase. Enrolled in: `all`, `hoste
 
 *Scope limit*: The `core2pad_en_o` bit of instance 60 is sampled and printed after the
 `enable_rx_tx` leg without being compared.
-An X or Z on a pad vector fails this entry only in a four-state simulator; the Verilator run is two-state.
+An X or Z on any bit of `core2pad_en_o` fails this entry only in a four-state simulator; the Verilator run is two-state.
 
 '''''
 
@@ -37846,7 +37854,8 @@ and the `ACCESS_FILTER` allow and deny legs stay with the directed entries and t
 the memory-map sweeps of the three consolidated leaves are not repeated beyond the drawn instances.
 This entry consolidates the cells of `smc_gpio_ctrl_full_sweep_test`,
 `smc_gpio_intf_full_sweep_test` and `smc_gpio_irq_type_matrix_test`, which stay enrolled.
-An X or Z on a pad vector fails this entry only in a four-state simulator; the Verilator run is two-state.
+An X or Z on any bit of `core2pad_en_o` or `lsio_interface_select_o`, or on the `core2pad_o` bit of a
+pad that the drawn register drives, fails this entry only in a four-state simulator; the Verilator run is two-state.
 
 '''''
 
