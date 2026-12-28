@@ -37,9 +37,10 @@ AxCACHE 0, IDs 0..3, at most four in flight, RREADY and BREADY high.
 
   CTRL-INB-BP-WHOLD, CTRL-INB-BP-RHOLD
                     with BREADY (RREADY) held low and the write (read) set in
-                    flight, the m_axi pins show B (R) VALID without READY and
-                    AW (AR) VALID without READY: the hold reached the port and
-                    the path in front of it stopped accepting.
+                    flight, the m_axi pins show B (R) VALID without READY, and
+                    AW (AR) VALID without READY in each of the 8 clocks before
+                    the first B (R) handshake: the hold reached the port and
+                    the path in front of it is full at the release.
   CHK-INB-BP-WRITE  per AWID, one B per AW, in AW order (IHI 0022 A6); every
                     BID is an issued AWID; BRESP OKAY at an RW register and
                     SLVERR in the Secure DMA page past its 512-byte register
@@ -68,9 +69,10 @@ AxCACHE 0, IDs 0..3, at most four in flight, RREADY and BREADY high.
                     contention answers OKAY, every scratch word reads back the
                     value its own master wrote, and the reads return them.
   CTRL-INB-BP-BLK   with RREADY (BREADY) held low, refused reads (writes) fill
-                    the path to the inbound filter's error subordinate: AR (AW)
-                    VALID without READY and R (B) VALID without READY at the
-                    m_axi pins.
+                    the path to the inbound filter's error subordinate: R (B)
+                    VALID without READY at the m_axi pins, and AR (AW) VALID
+                    without READY in each of the 8 clocks before the first
+                    R (B) handshake.
   CHK-INB-BP-BLOCKED
                     each access outside every allow window answers DECERR
                     (hw/ip/axi_filter/doc/index.adoc, Blocked Transactions),
@@ -189,6 +191,7 @@ WDT_CLK_RATIO = 8
 # Bounds, in system clocks.
 FILL_CAP = 4000
 QUEUE_HOLD = 32
+FULL_HOLD = 256
 DRAIN_CAP = 40000
 LSU_HOLD = 400
 SETTLE = 8
@@ -203,7 +206,6 @@ _INB_BP_SALT = 0x494E_4250
 TGT_IDS = 4
 TGT_ACCESSES = 48
 TGT_SRAM_WORDS = 0x100
-TGT_QUEUE_HOLD = 256
 _TGT_HOLD_SALT = 0x5447_484C
 SRAM_BASE = sym("SEP_SRAM_MEM_BASE_ADDR")
 
@@ -528,37 +530,52 @@ class InboundBackpressureLeg:
             self.hold.release(ch)
 
     # ---- R/B holds over the four crossbar legs ------------------------------
-    async def _held_set(self, ch: str, accesses: list[Access], issue) -> tuple[int, int, int]:
-        """Issue ``accesses`` with ``ch`` READY held; return (stall, wait, drain clocks)."""
-        stalls = self.pin.aw_stalls if ch == "b" else self.pin.ar_stalls
-        hs = self.pin.aw if ch == "b" else self.pin.ar
-        st0, hs0, w0 = len(stalls), len(hs), self.chan.waiting_clocks(ch)
-        self._hold_on(ch)
-        evs = [issue(a) for a in accesses]
-        n = len(evs)
-        await _wait_until(lambda: len(stalls) > st0 or len(hs) - hs0 >= n, FILL_CAP)
-        await ClockCycles(self.clk, QUEUE_HOLD)
-        stall, wait = len(stalls) - st0, self.chan.waiting_clocks(ch) - w0
-        self._hold_off(ch)
-        took = await _wait_all(evs, DRAIN_CAP)
-        if took < 0:
-            done = sum(1 for e in evs if e.is_set())
-            self._fail(
-                "GUARD-INB-BP-LIVE",
-                f"{ch}-hold set: {done}/{n} completed in {DRAIN_CAP} clocks after the release",
-            )
-        await ClockCycles(self.clk, SETTLE)
-        self._no_xz()
-        return stall, wait, took
+    async def _held_set(self, name: str, ch: str, accesses: list[Access], issue, tag="") -> list:
+        """Issue ``accesses`` with ``ch`` READY held, release it, return the events.
 
-    def _ctrl_hold(self, name: str, ch: str, req: str, stall: int, wait: int, n: int) -> None:
+        CTRL-``name`` needs a waiting response and a request channel that is
+        stalled in each of the SETTLE clocks before the first response handshake:
+        the path is full when READY is released.
+        """
+        req = "aw" if ch == "b" else "ar"
+        stalls = self.pin.aw_stalls if ch == "b" else self.pin.ar_stalls
+        rsps = self.pin.b if ch == "b" else self.pin.r
+        st0, rsp0, w0 = len(stalls), len(rsps), self.chan.waiting_clocks(ch)
+        # W stalls before AW when BREADY is low. An unbounded W queue keeps the
+        # master issuing AWs, so AW stalls at the pins.
+        wch = self.m.channels["w_delay"]
+        w_depth = wch.queue_occupancy_limit
+        wch.queue_occupancy_limit = -1
+        try:
+            evs = await self.t.run_held_response_set(
+                self.chan,
+                self.hold,
+                ch,
+                lambda: [issue(a) for a in accesses],
+                fill_cap=FILL_CAP,
+                queue_clocks=FULL_HOLD,
+                drain_cap=DRAIN_CAP,
+                guard="GUARD-INB-BP-LIVE",
+            )
+        finally:
+            wch.queue_occupancy_limit = w_depth
+        stall, wait = len(stalls) - st0, self.chan.waiting_clocks(ch) - w0
+        stalled = {c for c, *_ in stalls[st0:]}
+        first = rsps[rsp0][0] if len(rsps) > rsp0 else 0
+        full = 0
+        while first - full - 1 in stalled:
+            full += 1
         line = (
-            f"{ch}valid-without-ready clocks={wait} {req}valid-without-ready clocks={stall} "
-            f"accesses={n}"
+            f"{tag}{ch}valid-without-ready clocks={wait} "
+            f"{req}valid-without-ready clocks={stall}, {full} of them up to the first {ch} "
+            f"(floor {SETTLE}) accesses={len(accesses)}"
         )
-        if stall <= 0 or wait <= 0:
+        if full < SETTLE or wait <= 0:
             self._ctrl_missing(name, line)
         self.log.info("CTRL-%s seen: %s", name, line)
+        await ClockCycles(self.clk, SETTLE)
+        self._no_xz()
+        return evs
 
     @staticmethod
     def _by_id(req: list, rsp: list) -> dict:
@@ -580,16 +597,16 @@ class InboundBackpressureLeg:
         )
         m0 = self.pin.mark()
         issued = list(cfg.writes)
-        stall, wait, took = await self._held_set(
+        await self._held_set(
+            "INB-BP-WHOLD",
             "b",
             issued,
             lambda a: self.m.init_write(a.addr, a.value, awid=a.axi_id, size=SIZE_4B),
         )
-        self._ctrl_hold("INB-BP-WHOLD", "b", "aw", stall, wait, len(issued))
         self.log.info(
-            "GUARD-INB-BP-LIVE seen: write set of %d completed %d clocks after the release",
+            "GUARD-INB-BP-LIVE seen: write set of %d completed within %d clocks of the release",
             len(issued),
-            took,
+            DRAIN_CAP,
         )
         aw, b = self.pin.aw[m0[0] :], self.pin.b[m0[1] :]
         dead = set(cfg.dead)
@@ -635,16 +652,16 @@ class InboundBackpressureLeg:
     async def _read_hold(self, cfg: InboundBpCfg) -> None:
         m0 = self.pin.mark()
         issued = list(cfg.reads)
-        stall, wait, took = await self._held_set(
+        await self._held_set(
+            "INB-BP-RHOLD",
             "r",
             issued,
             lambda a: self.m.init_read(a.addr, 4, arid=a.axi_id, size=SIZE_4B),
         )
-        self._ctrl_hold("INB-BP-RHOLD", "r", "ar", stall, wait, len(issued))
         self.log.info(
-            "GUARD-INB-BP-LIVE seen: read set of %d completed %d clocks after the release",
+            "GUARD-INB-BP-LIVE seen: read set of %d completed within %d clocks of the release",
             len(issued),
-            took,
+            DRAIN_CAP,
         )
         ar, r = self.pin.ar[m0[2] :], self.pin.r[m0[3] :]
         dead = set(cfg.dead)
@@ -812,65 +829,20 @@ class InboundBackpressureLeg:
         )
 
     # ---- per-target holds past the local crossbar ---------------------------
-    async def _target_set(self, t: str, ch: str, accesses: list[Access], issue) -> list:
-        """One held set to target ``t``.
-
-        CTRL-INB-TGT-HOLD needs a waiting response and a request channel that is
-        stalled in each of the SETTLE clocks before the first response handshake:
-        the path is full when READY is released.
-        """
-        stalls = self.pin.aw_stalls if ch == "b" else self.pin.ar_stalls
-        rsps = self.pin.b if ch == "b" else self.pin.r
-        st0, rsp0, w0 = len(stalls), len(rsps), self.chan.waiting_clocks(ch)
-        evs = await self.t.run_held_response_set(
-            self.chan,
-            self.hold,
-            ch,
-            lambda: [issue(a) for a in accesses],
-            fill_cap=FILL_CAP,
-            queue_clocks=TGT_QUEUE_HOLD,
-            drain_cap=DRAIN_CAP,
-            guard="GUARD-INB-BP-LIVE",
-        )
-        req = "aw" if ch == "b" else "ar"
-        stall, wait = len(stalls) - st0, self.chan.waiting_clocks(ch) - w0
-        stalled = {c for c, *_ in stalls[st0:]}
-        first = rsps[rsp0][0] if len(rsps) > rsp0 else 0
-        full = 0
-        while first - full - 1 in stalled:
-            full += 1
-        line = (
-            f"target={t} {ch}valid-without-ready clocks={wait} "
-            f"{req}valid-without-ready clocks={stall}, {full} of them up to the first {ch} "
-            f"(floor {SETTLE}) accesses={len(accesses)}"
-        )
-        if full < SETTLE or wait <= 0:
-            self._ctrl_missing("INB-TGT-HOLD", line)
-        self.log.info("CTRL-INB-TGT-HOLD seen: %s", line)
-        await ClockCycles(self.clk, SETTLE)
-        self._no_xz()
-        return evs
-
     async def _target_holds(self, cfg: TargetHoldCfg) -> None:
         """CHK-INB-TGT-WRITE / CHK-INB-TGT-READ: a held set to each local-crossbar target."""
         self.log.info("INB-TGT config: %s", cfg.summary())
-        wch = self.m.channels["w_delay"]
-        w_depth = wch.queue_occupancy_limit
         for t in cfg.cells:
             await self._prime(
                 "INB-TGT-PRIME", [(c.addr, c.mask, cfg.final[c.addr]) for c in cfg.cells[t]]
             )
-            # An unbounded W queue keeps the master issuing AWs while W stalls.
-            wch.queue_occupancy_limit = -1
-            try:
-                evs = await self._target_set(
-                    t,
-                    "b",
-                    cfg.writes[t],
-                    lambda a: self.m.init_write(a.addr, a.value, awid=a.axi_id, size=SIZE_4B),
-                )
-            finally:
-                wch.queue_occupancy_limit = w_depth
+            evs = await self._held_set(
+                "INB-TGT-HOLD",
+                "b",
+                cfg.writes[t],
+                lambda a: self.m.init_write(a.addr, a.value, awid=a.axi_id, size=SIZE_4B),
+                f"target={t} ",
+            )
             bad = [
                 f"id={a.axi_id} 0x{a.addr:08x} bresp={worst_resp(ev.data.resp)}"
                 for a, ev in zip(cfg.writes[t], evs)
@@ -895,11 +867,12 @@ class InboundBackpressureLeg:
                 len(cfg.cells[t]),
             )
 
-            evs = await self._target_set(
-                t,
+            evs = await self._held_set(
+                "INB-TGT-HOLD",
                 "r",
                 cfg.reads[t],
                 lambda a: self.m.init_read(a.addr, 4, arid=a.axi_id, size=SIZE_4B),
+                f"target={t} ",
             )
             bad = []
             for a, ev in zip(cfg.reads[t], evs):
@@ -924,35 +897,21 @@ class InboundBackpressureLeg:
     async def _blocked(self, cfg: InboundBpCfg) -> None:
         resp0, before = await self._rd(self.s, cfg.blk_addr, lsu=True)
         m0 = self.pin.mark()
-        refused = [Access(cfg.blk_addr, i) for i in cfg.blk_rids]
-        stall, wait, _took = await self._held_set(
+        await self._held_set(
+            "INB-BP-BLK",
             "r",
-            refused,
+            [Access(cfg.blk_addr, i) for i in cfg.blk_rids],
             lambda a: self.m.init_read(a.addr, 4, arid=a.axi_id, size=SIZE_4B),
+            "refused reads ",
         )
         flipped = ~before & 0xFFFF_FFFF
-        # The error subordinate takes W only while its two-entry B FIFO has
-        # room, so with BREADY low W stalls first. The master's W queue is
-        # unbounded for the hold: at its default depth of 2 a stalled W
-        # channel stops the master's AWs before AW stalls at the pins.
-        wch = self.m.channels["w_delay"]
-        w_depth = wch.queue_occupancy_limit
-        wch.queue_occupancy_limit = -1
-        try:
-            stall_w, wait_w, _took = await self._held_set(
-                "b",
-                [Access(cfg.blk_addr, i) for i in cfg.blk_wids],
-                lambda a: self.m.init_write(a.addr, flipped, awid=a.axi_id, size=SIZE_4B),
-            )
-        finally:
-            wch.queue_occupancy_limit = w_depth
-        line = (
-            f"refused reads={len(cfg.blk_rids)} ar_stall={stall} r_wait={wait} "
-            f"refused writes={len(cfg.blk_wids)} aw_stall={stall_w} b_wait={wait_w}"
+        await self._held_set(
+            "INB-BP-BLK",
+            "b",
+            [Access(cfg.blk_addr, i) for i in cfg.blk_wids],
+            lambda a: self.m.init_write(a.addr, flipped, awid=a.axi_id, size=SIZE_4B),
+            "refused writes ",
         )
-        if min(stall, wait, stall_w, wait_w) <= 0:
-            self._ctrl_missing("INB-BP-BLK", line)
-        self.log.info("CTRL-INB-BP-BLK seen: %s", line)
         bad: list[str] = []
         want_resp = RESP_DECERR
         ar, r = self.pin.ar[m0[2] :], self.pin.r[m0[3] :]

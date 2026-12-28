@@ -97,20 +97,22 @@ primed words, and each written register holds its last write in issue order
 and AR the path accepted and how many R it returned before the first B, and
 the AR stall cycles at the master.
 
-CTRL-LSU-COLLIDE-PRIME, CTRL-LSU-PIN-DEPTH, CTRL-LSU-SHAPE, CHK-LSU-COLLIDE: the CPU-LSU
-master, with RREADY and BREADY held high and only the LSU request shape (one
-beat, AxPROT 0b001, AxCACHE 0b0000, AxREGION address bits [31:28], SEP source
-ID, tags 0..3), sends four tags per round to SW_RESET_N and to scratch,
-DMA-register and SRAM words at once. A write in a round with one SW_RESET_N
-access flips its HMAC reset bit (hw/sys/sep/doc/reset_controller.adoc,
-SW_RESET_N fields), and no other access of the leg goes to HMAC; with two
-accesses in the round a write keeps the held value, because AXI does not order
-a read against a write. The first round flips the bit and the second reads it
-back. After the rounds SW_RESET_N is restored to its RDL reset value and read
-back. Every response is OKAY on its tag, every read returns the modelled word,
-the pin-depth control requires all four tags of every round in flight at the
-s_axi pins, and the shape control requires each AR, AW and W handshake of the
-rounds at those pins to carry the LSU request shape.
+CTRL-LSU-COLLIDE-PRIME, CTRL-LSU-PIN-DEPTH, CTRL-LSU-SHAPE, CHK-LSU-COLLIDE:
+the CPU-LSU master, with RREADY and BREADY held high and only the LSU request
+shape (one beat, AxPROT 0b001, AxCACHE 0b0000, AxREGION address bits [31:28],
+SEP source ID, tags 0..3), sends four tags per round to SW_RESET_N and to
+scratch, DMA-register and SRAM words at once. A write in a round with one
+SW_RESET_N access flips its HMAC reset bit
+(hw/sys/sep/doc/reset_controller.adoc, SW_RESET_N fields), and no other access
+of the leg goes to HMAC; with two accesses in the round a write keeps the held
+value, because AXI does not order a read against a write. The first round flips
+the bit on every seed. Each round is followed by a round that reads its four
+words on the same tags, so every write is read back before the next write to
+its word. After the rounds SW_RESET_N is restored to its RDL reset value and
+read back. Every response is OKAY on its tag, every read returns the modelled
+word, the pin-depth control requires all four tags of every round in flight at
+the s_axi pins, and the shape control requires each AR, AW and W handshake of
+the rounds at those pins to carry the LSU request shape.
 
 CTRL-COVERAGE: the cell tally is logged, including every cell that could not run
 and why. A dropped cell is named rather than absorbed, so partial coverage

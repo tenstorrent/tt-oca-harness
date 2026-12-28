@@ -1600,16 +1600,15 @@ class SepReadyPressureCfg:
             # A second reset-controller access on the last tag in about half
             # the rounds, so that block sees a request while one is in flight.
             # AXI orders no read against a write, so SW_RESET_N moves only in a
-            # round with one access to it. Rounds 0 and 1 write the moved value
-            # and read it back on every seed.
-            pair = bool(rng.randrange(0, 2)) and n > 1
+            # round with one access to it. The first round moves it on every seed.
+            pair = bool(rng.randrange(0, 2)) and n > 0
             if pair:
                 picks[-1] = rst
             ops = []
             for tag, w in enumerate(picks):
                 write = bool(rng.randrange(0, 2))
-                if tag == 0 and n < 2:
-                    write = n == 0
+                if tag == 0 and n == 0:
+                    write = True
                 if write:
                     if w is rst:
                         v = model[w.addr] ^ (0 if pair else SW_RESET_N_MOVE)
@@ -1622,17 +1621,11 @@ class SepReadyPressureCfg:
                 if op.write:
                     model[op.word.addr] = op.value
             rounds.append(tuple(ops))
+            # Each round is followed by a read of its words on the same tags, so
+            # every write is read back before the next write to its word.
+            rounds.append(tuple(LsuOp(op.tag, op.word, False, model[op.word.addr]) for op in ops))
         self.lsu_rounds = tuple(rounds)
         self.lsu_final = model
-
-    def rst_moves(self) -> int:
-        """Writes of the LSU rounds that change SW_RESET_N."""
-        held, moves = self.rst.prime, 0
-        for op in (op for rnd in self.lsu_rounds for op in rnd):
-            if op.write and op.word is self.rst:
-                moves += op.value != held
-                held = op.value
-        return moves
 
     def lsu_counts(self) -> dict[str, int]:
         out: dict[str, int] = defaultdict(int)
@@ -2055,15 +2048,12 @@ class SepReadyPressure:
                 op.word.mask,
                 pins[k],
             )
-        r = await self._read(bus, cfg.rst.addr, 0)
-        self._check(
-            "CHK-LSU-COLLIDE",
-            "readback SW_RESET_N",
-            r,
-            0,
-            cfg.lsu_final[cfg.rst.addr],
-            cfg.rst.mask,
-        )
+        held, moves = cfg.rst.prime, 0
+        for _n, op, r in done:
+            if op.word is cfg.rst and not op.write:
+                got = int.from_bytes(r.data_bytes[:4], "little") & cfg.rst.mask
+                moves += got != held
+                held = got
         # Release every engine the walk needs before the walk starts.
         r = await self._write(bus, cfg.rst.addr, cfg.rst.prime, 0)
         self._check("CHK-LSU-COLLIDE", "restore write SW_RESET_N", r, 0, None, cfg.rst.mask)
@@ -2075,24 +2065,24 @@ class SepReadyPressure:
             self._check("CHK-LSU-COLLIDE", f"readback {w.name}", r, 0, want, w.mask)
         self._grade_shape(watch, done)
         full = watch.full_rounds(LSU_TAGS)
-        if full != LSU_ROUNDS:
+        if full != len(cfg.lsu_rounds):
             self._fail(
                 "CTRL-MISSING LSU-PIN-DEPTH",
-                f"{full} of {LSU_ROUNDS} round(s) had all {LSU_TAGS} tags in flight",
+                f"{full} of {len(cfg.lsu_rounds)} round(s) had all {LSU_TAGS} tags in flight",
             )
         self.test.logger.info(
             "CTRL-LSU-PIN-DEPTH PASS: %d of %d round(s) had all %d tags in flight",
             full,
-            LSU_ROUNDS,
+            len(cfg.lsu_rounds),
             LSU_TAGS,
         )
         self.test.logger.info(
             "CHK-LSU-COLLIDE PASS: %d round(s) of %d tags, every response OKAY on its tag "
-            "with the modelled value, SW_RESET_N moved by %d write(s) and restored to its "
+            "with the modelled value, SW_RESET_N read back moved %d time(s) and restored to its "
             "RDL reset 0x%08x; %s",
             len(cfg.lsu_rounds),
             LSU_TAGS,
-            cfg.rst_moves(),
+            moves,
             cfg.rst.prime,
             " ".join(f"{k}={v}" for k, v in sorted(cfg.lsu_counts().items())),
         )
@@ -2194,7 +2184,11 @@ def _selftest() -> None:
         assert not {w.addr for w in rp.sys_reads} & set(rp.sys_final), rp.summary()
         assert len(rp.sys_reads) == SYSCSR_READS and len(set(rp.sys_write_ids)) == 2
         held = SW_RESET_N_RESET
-        assert rp.rst_moves() >= 1, rp.summary()
+        for rnd, reads in zip(rp.lsu_rounds[::2], rp.lsu_rounds[1::2]):
+            assert [(o.tag, o.word) for o in rnd] == [(o.tag, o.word) for o in reads], rp.summary()
+            assert not any(o.write for o in reads), rp.summary()
+        first = rp.lsu_rounds[0][0]
+        assert first.write and first.value != rp.rst.prime, rp.summary()
         for rnd in rp.lsu_rounds:
             assert [op.tag for op in rnd] == list(range(LSU_TAGS)), rnd
             assert len({op.word.target for op in rnd}) >= 2, rnd
