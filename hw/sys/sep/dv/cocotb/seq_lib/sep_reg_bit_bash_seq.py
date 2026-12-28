@@ -830,7 +830,7 @@ class SepRegBitBashCfg:
             )
 
         # Masked storage touch: every register that is plain storage AND whose
-        # write has no side effect. touch_reason alone would admit the
+        # write is on no side-effect exclusion. touch_reason alone would admit the
         # outbound-filter, alias-remap and fabric-remap banks, so the two
         # halves are ANDed and the side-effect half is the shared predicate,
         # not a second copy of the tables.
