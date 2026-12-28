@@ -125,21 +125,22 @@ WRITE_EXCLUDE: dict[tuple[str, str | None], str] = {
     ("SPI_CONTROLLER", None): "trigger",
 }
 
-# Registers whose write has a side effect beyond its own storage: it moves
+# Registers whose write has a side effect beyond its own storage (it moves
 # the LSU, changes the fabric window, re-selects the entropy source or fires a
-# key wipe. No write path may touch one, so write_reason and the masked storage
-# touch both gate on this table through side_effect_reason. What the RDL field
-# contract states (read-only, write-one-to-set) is refused before these rows by
-# contract_write_reason; dead_side_effect_rows keeps such a row out.
+# key wipe), or whose storage another test grades. No write path may touch one,
+# so write_reason and the masked storage touch both gate on this table through
+# side_effect_reason. What the RDL field contract states (read-only,
+# write-one-to-set) is refused before these rows by contract_write_reason;
+# dead_side_effect_rows keeps such a row out.
 SIDE_EFFECT_EXCLUDE: dict[tuple[str, str | None], str] = {
-    ("SEP_CPU_CTRL", "CLOCK_GATE_CTRL"): "side-effect",
+    ("SEP_CPU_CTRL", "CLOCK_GATE_CTRL"): "storage graded by sep_address_map_test",
     ("SEP_CPU_CTRL", "SEP_GLOBAL_BASE_ADDR"): "side-effect: fabric remap",
     ("SEP_CPU_CTRL", "SEP_LOCAL_BASE_ADDR"): "side-effect: fabric remap",
     ("SEP_CPU_CTRL", "SMU_GLOBAL_BASE_ADDR"): "side-effect: fabric remap",
     ("SEP_CPU_CTRL", "SMU_REGION_SIZE"): "side-effect: fabric remap",
     ("SEP_CPU_CTRL", "EXT_TRNG_SRC_SEL"): "side-effect: entropy mux",
     ("SEP_CPU_CTRL", "KM_WIPE_CTRL"): "trigger",
-    ("SEP_CPU_CTRL", "SEP_SW_DEBUG"): "side-effect: debug",
+    ("SEP_CPU_CTRL", "SEP_SW_DEBUG"): "storage graded by sep_address_map_test",
 }
 
 # Write bash stays on blocks whose restore cannot redirect the LSU.

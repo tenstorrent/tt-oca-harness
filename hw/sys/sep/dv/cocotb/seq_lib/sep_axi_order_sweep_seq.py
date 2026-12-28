@@ -211,7 +211,7 @@ M_AXI_ALLOW_WINDOWS: tuple[tuple[str, int, int], ...] = (
     # SEP SRAM: the System Interface reaches every local target except the CPU
     # TCM, reset controller and System Periph (hw/sys/sep/doc/fabric.adoc,
     # System Interface initiator). No register is swept here; the backpressure
-    # leg uses it.
+    # leg and the per-target hold leg use it.
     (
         "sram",
         sym("SEP_SRAM_MEM_BASE_ADDR"),
