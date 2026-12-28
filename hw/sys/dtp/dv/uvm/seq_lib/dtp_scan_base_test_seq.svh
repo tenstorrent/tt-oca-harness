@@ -376,6 +376,16 @@ class dtp_scan_base_test_seq extends dtp_jtag_base_test_seq;
     end
   endfunction
 
+  // A downstream TAP state expectation, moved one TMS step on under the
+  // family negative knob.
+  function ocah_jtag_tap_state_e ds_expected_state(ocah_jtag_tap_state_e state);
+    ocah_jtag_tap_state_e moved;
+    if (!m_family_negative) return state;
+    moved = ocah_jtag_next_state(state, 1'b0);
+    if (moved == state) moved = ocah_jtag_next_state(state, 1'b1);
+    return moved;
+  endfunction
+
   function bit ds_attached(int unsigned stap);
     return stap_model.attached(stap);
   endfunction
@@ -687,6 +697,22 @@ class dtp_scan_base_test_seq extends dtp_jtag_base_test_seq;
     set_trst(1'b1, 2);
     step(1'b0);
     check_tap_state("CHK-TAP-STATE", tb_vif.tap_state, RUN_TEST_IDLE, "after TRST");
+    stap_model.trst();
+    ijtag_model.reset();
+  endtask
+
+  // Pulse power-on reset with TRST_N high, then step into Run-Test/Idle. The
+  // PTAP combines power-on reset with TRST, so the scan network resets as
+  // under TRST. The debug-disable synchronizers on TCK reset to disabled and
+  // follow dbg_disable_i again after 2 TCK cycles.
+  task apply_por();
+    bit [15:0] state_under_por;
+    bit trst_n_under_por;
+    pulse_por(5, state_under_por, trst_n_under_por);
+    check_tap_state("CHK-TAP-POR-TLR", state_under_por, TEST_LOGIC_RESET, "during POR");
+    family_check("CHK-TAP-POR-TLR", "TRST_N deasserted during POR", 64'(trst_n_under_por), 64'd1,
+                 "apply_por");
+    tms_expect(1'b0, RUN_TEST_IDLE);
     stap_model.trst();
     ijtag_model.reset();
   endtask

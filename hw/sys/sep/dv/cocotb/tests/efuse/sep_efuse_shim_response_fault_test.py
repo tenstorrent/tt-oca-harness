@@ -147,7 +147,7 @@ Checkers:
                     ``program_done`` 1 and ``program_status`` 1. A program that times out
                     fails, and a failed program completes with its done and status bits
                     set (``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:96``;
-                    ``doc/programmer/src/smc-programming.adoc:1824-1825,1846-1850``).
+                    ``doc/programmer/src/smc-programming.adoc:1828-1829,1846-1850``).
                     Control (``CTRL-PROG-TIMEOUT-PRE``): ``EFUSE_PROGRAM_CTRL`` shows
                     ``program_done`` and ``program_status`` 0 before the go, so a done or
                     status bit left from before the go cannot pass. A refused go also
@@ -164,7 +164,7 @@ Checkers:
                     one line per leg of CHK-READ-BANK-ERR-DATA.
                     A read that fails completes with its done and status bits set, and
                     an error from the eFuse macro is a failure that reaches the bank
-                    (``doc/programmer/src/smc-programming.adoc:1824-1825,1846-1850``).
+                    (``doc/programmer/src/smc-programming.adoc:1828-1829,1846-1850``).
                     No done fails. Control (``CTRL-READ-BANK-ERR-PRE``):
                     ``EFUSE_READ_CTRL`` shows ``read_done``, ``read_busy`` and
                     ``read_status`` 0 before the go, so a status bit left from before
@@ -254,7 +254,7 @@ Checkers:
                     ``efuse_req_error``, ``efuse_program_addr_error`` and
                     ``efuse_read_addr_error`` 0 after the done. A command that exceeds
                     its timeout sets only its status bit, so no write-1-to-clear bit
-                    needs a clear (``doc/programmer/src/smc-programming.adoc:1846-1850``).
+                    needs a clear (``doc/programmer/src/smc-programming.adoc:1850-1854``).
   CHK-TMO-LONG-NEXT  ``leg=read``: the READ after it, with the timeout disabled, ends with
                     ``read_done`` 1 and ``read_status`` 0, returns the word r of the OTP
                     bank at ``otp_bank_probe_o``, and ``efuse_read_done_o``

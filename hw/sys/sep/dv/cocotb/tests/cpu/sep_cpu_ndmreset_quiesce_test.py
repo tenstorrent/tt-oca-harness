@@ -258,7 +258,7 @@ VALID_READY = {
 }
 NOTHING_IN_FLIGHT = (0, 0, 0, 0, 0)
 
-# hw/sys/sep/doc/cpu.adoc:362-365: the debug module resets the core anyway if it does
+# hw/sys/sep/doc/cpu.adoc:379-382: the debug module resets the core anyway if it does
 # not halt within 65536 clock cycles of the last halt request.
 NDMRESET_HALT_CYCLES = 65536
 

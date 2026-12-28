@@ -743,15 +743,17 @@ while the owner `smc_infilt_rule_matrix_rand_test` holds `tb_fcov_gate` high ove
 the first table write of its first rule set to the last restore of its last, and while an inbound
 entry at an index of 2 to 15 has been written since the gate rose and the sampler's shadow of the
 inbound table holds one enabled). Owner's draw:
-"the seed draws 4 rule sets, each of 2 to
-6 inbound entries at distinct indices 2 to 15, and 12 SYS_IN probes per set"; the field goes on to
+"the seed draws 4 rule sets and then walks the rule cells in 22 more
+(last paragraph of this field). Each drawn set has 2 to 6 inbound entries at distinct indices 2 to
+15 and 12 SYS_IN probes"; the field goes on to
 the terms and the window of each entry (a two-page `allow_burst` 1 window with its edges inside its
 granules), the overlap placement, per probe the cell kind, the address, AxPROT[1], AxUSER[3:0],
 AxLEN and the channel, and the no-match probes pinned in every set (one granule outside each
 enabled window with a permission bit set whose outside granule matches no entry, inside a disabled
 window, AxPROT[1] failing, a 2-beat burst against `allow_burst` 0) and, in every set holding a
-lowest-entry block, the pinned twin of one such probe on the other channel; filter: entries 0 and
-1 stay unprogrammed.
+lowest-entry block, the pinned twin of one such probe on the other channel; its last paragraph
+states the walk, which visits the 224 entry cells of `cp_rule` and the 20 cells of `cp_probe` on
+every seed; filter: entries 0 and 1 stay unprogrammed.
 
 [cols="2,6,3,3,2",options="header"]
 |===
@@ -784,8 +786,9 @@ probe shape on SMC-initiated requests.
 one per SYS_OUT address handshake of an admitted probe, while the owner
 `smc_outfilt_rule_matrix_rand_test` holds `tb_fcov_gate` high over its step 2, from the first table
 write of its first rule set to the last restore of its last, and while an outbound entry has been
-written since the gate rose). Owner's draw: "the seed draws 4 rule sets, each of 2 to
-6 outbound entries at distinct indices 0 to 15, and 10 JTAG probes per set"; two of the four sets
+written since the gate rose). Owner's draw: "the seed draws 4 rule sets and then walks the rule
+cells in 24 more (last paragraph of this field). Each drawn set has 2 to 6 outbound entries at
+distinct indices 0 to 15 and 10 JTAG probes"; two of the four sets
 are secure, with address bit 55 set on every window edge and every probe, so their probes reach the
 filter with NS 0, and the other two sit below bit 55 with NS 1; the field goes on to
 the terms and the window of each entry (a two-page `allow_burst` 1 window with its edges inside its
@@ -793,7 +796,8 @@ granules), the overlap placement, per probe the cell kind, the address, AxPROT[1
 direction, a 2-beat burst against `allow_burst` 0 pinned in every set, one probe pinned one
 granule outside each enabled window whose entry has the bit of the probe's direction clear, at an
 address that matches no entry, and, in every set holding a lowest-entry denial, the pinned twin of
-one such probe in the other direction; filter: every `src_id` is 0.
+one such probe in the other direction; its last paragraph states the walk, which visits the 256
+cells of `cp_rule` on every seed; filter: every `src_id` is 0.
 
 [cols="2,6,3,3,2",options="header"]
 |===
@@ -831,13 +835,14 @@ entry 0 has been written over SEP_IN since the gate rose (a write completed OKAY
 `START_ADDR`, `END_ADDR` or `FILTER_CONFIG` register with every strobe set; the flag clears on
 every rise) and the sampler's shadow of `CLOCK_GATE_CONTROL` holds the I2C, UART, I3C, AVSBus and
 Telemetry Receiver enables clear, with the I2C enable the DUT drives agreeing). Owner's draw:
-"every seed walks all 24 rows whose Past
-Extent cell states a response, all 6 gaps between consecutive unit apertures (5 inside the window
-and the one after the Xvisor region) and 8 classes of address outside both inbound apertures; the
-seed selects offset, size, direction, port and order only"; the field goes on to the per-row pair
-(a pinned 4-byte point and a point of drawn AxSIZE on one drawn port), the per-gap pair (each point
-on its own drawn port), one point of drawn AxSIZE per outside class on each port, the four drawn
-and the four pinned classes, and the read and write of every point in a drawn order.
+"every seed walks every row whose Past Extent cell states an SMC
+response in the generated component map", "all gaps between consecutive unit apertures" and "8
+classes of address outside both inbound apertures, each with the four AxSIZE values (1, 2, 4 and 8
+bytes) on both inbound ports"; the seed selects the offset inside the row or gap, the address of
+four classes, the order of the read and the write of a point and the order of the walk. The owner
+reads its rows from the generated component map and walks 25 rows and 5 gaps: it takes the page tail
+of the Debug Module Hart Interface as that row's past-extent span, which this group counts as the gap
+after the row (`gap_debug_module`). The addresses and the stated response are the same.
 
 [cols="2,6,3,3,2",options="header"]
 |===
@@ -877,11 +882,12 @@ on the JTAG initiator.
 while the owner `smc_alias_remap_attr_rand_test` holds `tb_fcov_gate` high from its S1 reset-word
 reads to its S7 restore, and while a region register has been accessed over SEP_IN since the gate
 rose: a write that completed OKAY at `REGION_START`, `REGION_END` or `REGION_ATTRS` of one of the
-eight regions, or a read of one, the flag clearing on every rise of the gate). Owner's draw: "the
-seed draws 4 configurations, each of 1 to
-3 valid regions plus one region programmed with `valid` clear"; the field goes on to the region
-indices, page counts, start and translated pages and `cacheable` values, and per probe the target
-region, the offset and AxCACHE; filter: the drawn regions do not overlap and the offset sum stays
+eight regions, or a read of one, the flag clearing on every rise of the gate). Owner's draw: "every
+seed walks the eight regions, each with `cacheable` 0 and with a drawn non-zero `cacheable`, at five
+positions against the region bounds", the 80 cells of `cp_region_hit`; the field goes on to the
+spread over 8 configurations of 1 to 3 valid regions plus one region programmed with `valid` clear,
+the page counts, start and translated pages, and per probe the interior offset and AxCACHE; filter:
+the drawn regions do not overlap and the offset sum stays
 below bit 56.
 
 [cols="2,6,3,3,2",options="header"]
@@ -915,21 +921,19 @@ recovery pair of its last pass, low over each DMA launch it issues (the register
 `NEXT_ID_0` read is the sample event of `smc_dma_geometry_cg`, and the copy's first burst follows
 the read), and once the zeroer `DEST_ADDR` or `SIZE` register has been written over SEP_IN while the
 gate was high, a flag that holds to the next cold reset so the dips do not clear it). Owner's draw:
-"the seed draws, for 8 passes, the manager
-(JTAG, DMA, zeroer; five passes are pinned legs in a drawn order, a JTAG single access, a JTAG
-group, a DMA read, a DMA write and a zeroer write, so every seed runs each of them at least once,
-and the other three are drawn freely), the direction (read or write; the zeroer pass is a write),
-SLVERR or DECERR, the burst that takes the error (first, middle or last of the bursts the reference
-job issued; on a JTAG group the first, middle or last member)"; filters: "the zeroer takes write
-errors only, the 12 KiB zeroer job and the 6 KiB DMA copy each span at least 3 bursts in the
-reference run (read and write bursts of the copy counted apart), and a JTAG injection lands on one
-access or one member of a group".
+"every seed walks 26 passes in a drawn order. 18 are job passes: a DMA read, a DMA write and a
+zeroer write, each with SLVERR and with DECERR
+on the first, the middle and the last of the bursts the reference job issued. 8 are JTAG passes: a
+read and a write, each with SLVERR and with DECERR, as a single access and as a group"; filters:
+"the zeroer takes write errors only, the 12 KiB zeroer job and the 6 KiB DMA copy each span at least
+3 bursts in the reference run (read and write bursts of the copy counted apart), and a JTAG
+injection lands on one access or one member of a group".
 
 [cols="2,6,3,3,2",options="header"]
 |===
 |Coverpoint |Bins and crosses |Sampled signal |Owning tests |Reach
 |`cp_mgr_dir` |issuing manager and direction (JTAG read, JTAG write, DMA read, DMA write, zeroer write: 5); 5 cells, one tuple coverpoint with one bin per cell, the manager and direction of the transaction whose response carries the injected code (`zeroer.adoc`, AXI Master Interface; `dma.adoc`, Submission and Completion; `fabric.adoc`, Outbound Traffic Flow) |`tb_output_axi_awaddr`, `tb_output_axi_araddr` and `u_output_axi_if` `awlen`, `awsize`, `arlen`, `arsize` at the SYS_OUT AW and AR handshakes, attributed by the sampler from bench state: a zeroer write when `tb_zeroer_busy` is 1 and the address lies in the zeroer job of its shadow (`DEST_ADDR` and `SIZE` as written over SEP_IN), a DMA write or read when `tb_dma_busy` is 1 and the address lies in the destination or source of the shadowed copy (`DST_ADDRESS`, `SRC_ADDRESS` and `LENGTH` as written over SEP_IN, each 32-bit register from the lane its address selects), a JTAG write or read when the address equals that of a JTAG request of the same direction outstanding at the JTAG port (`jtag_axi_awaddr`, `jtag_axi_araddr`, kept per request with `jtag_axi_awid` / `jtag_axi_arid` from the AW or AR handshake to the `jtag_axi_bid` / `jtag_axi_rid` completion of that ID), no manager otherwise; `u_output_axi_if` `awid`, `arid`, `bid`, `rid`, which pair each `tb_output_axi_bresp` and `tb_output_axi_rresp` with its request (a table of 32 per direction, oldest of the ID first); the sample is the B or R-last handshake whose code is SLVERR or DECERR (a read's first non-OKAY beat) |`smc_sys_out_error_inject_rand_test` |live
-|`cp_job_code_burst` |job manager (DMA read, DMA write, zeroer write: 3) x code (SLVERR, DECERR: 2) x burst of the job (first, middle, last: 3); 6 cells plus 12 recorded bins: the 6 zeroer write cells, whose stated outcome is the zeroer finishing with `STATUS` 0 and no error report (`zeroer.adoc`, Status Features, Error Reporting; AMBA AXI4, response codes), and the 12 DMA cells, recorded bins (visited, compared with nothing): no document states what an errored copy does with its ID, `DONE_0` and `STATUS_0`, the question is the Blocked legs row of SMC_VPLAN on the `NEXT_ID` and `DONE` reset values and the meaning of `DONE_0`, and the owner's `CHK-SOE-DMA-RETIRES` grades only the recovery copy issued after the errored burst, which completes byte-exact (`dma.adoc`, Submission and Completion) |`output_axi_resp_i` BRESP and RRESP; `tb_output_axi_bresp`, `tb_output_axi_rresp`; `CTRL_STATUS`, `DONE_0` as the owner reads them; as `cp_mgr_dir`, with the burst's position read against the shadowed job range at its address handshake: first at the job base, last when the burst's bytes (AxLEN + 1 shifted by AxSIZE) reach the job end, middle otherwise, the position the same burst has in the uninjected reference job the owner keys its injection to; the code from `tb_output_axi_bresp` or the first non-OKAY `tb_output_axi_rresp` of the burst; the 12 DMA cells are `rec_*` bins |`smc_sys_out_error_inject_rand_test` |live
+|`cp_job_code_burst` |job manager (DMA read, DMA write, zeroer write: 3) x code (SLVERR, DECERR: 2) x burst of the job (first, middle, last: 3); 6 cells plus 12 recorded bins: the 6 zeroer write cells, whose stated outcome is the zeroer finishing with `STATUS` 0 and no error report (`zeroer.adoc`, Status Features, Error Reporting; AMBA AXI4, response codes), and the 12 DMA cells, recorded bins (visited, not in the goal): the owner's `CHK-SOE-DMA-RETIRES` compares the retirement of the errored copy, which `dma.adoc` (Retirement Counting) states as one, `STATUS_0` once it has retired (`0x0FF`, the "DMA status and notification" table), the data of an errored read beat, the bytes outside an errored write burst, and the recovery copy after it, which completes byte-exact (Submission and Completion), but no document states what the errored write burst itself leaves at the destination, and the owner prints those bytes |`output_axi_resp_i` BRESP and RRESP; `tb_output_axi_bresp`, `tb_output_axi_rresp`; `CTRL_STATUS`, `DONE_0` as the owner reads them; as `cp_mgr_dir`, with the burst's position read against the shadowed job range at its address handshake: first at the job base, last when the burst's bytes (AxLEN + 1 shifted by AxSIZE) reach the job end, middle otherwise, the position the same burst has in the uninjected reference job the owner keys its injection to; the code from `tb_output_axi_bresp` or the first non-OKAY `tb_output_axi_rresp` of the burst; the 12 DMA cells are `rec_*` bins |`smc_sys_out_error_inject_rand_test` |live
 |`cp_jtag_code` |JTAG direction (read, write: 2) x code (SLVERR, DECERR: 2); 4 cells, one tuple coverpoint with one bin per cell; the code returns at the JTAG port (AMBA AXI4, response codes): with the access's own ID on a single access (`capture_resp_id`), and on the injected member's own item in a group (`expect_error` with `expected_resp`; the ID is not captured there, because a capturing access cannot share a group, the owner's step 2), the other members answering OKAY |`jtag_axi_bresp` at the JTAG B handshake and `jtag_axi_rresp` at the R-last handshake (the first non-OKAY beat of the read, kept per `jtag_axi_rid`), SLVERR or DECERR; the ID compare is the owner's (`CHK-SOE-JTAG-CODE`) |`smc_sys_out_error_inject_rand_test` |live
 |`cp_recovery` |the recovery write then read after a pass answers OKAY with the word written (1 bin) |after a SYS_OUT completion with SLVERR or DECERR inside the window: a JTAG write issued alone at an address inside no shadowed job (neither the zeroer job nor the copy's source or destination; `jtag_axi_awaddr`) completing OKAY, then a JTAG read of that address, issued alone (`jtag_axi_araddr`), completing OKAY on every beat; the word compare is the owner's (`CHK-SOE-RECOVERY`) |`smc_sys_out_error_inject_rand_test` |live
 |===
@@ -937,9 +941,9 @@ access or one member of a group".
 *Ignore bins*: JTAG x middle and last burst (a JTAG injection lands on one access or one member of
 a group; the owner's 3-burst filter applies to the DMA copies and zeroer jobs); zeroer read errors
 (the owner's filter); the SEP_IN pass-through and the log engine as managers, and the bus-error
-unit's view (the owner's Scope limit); the bytes at the destination of an errored burst, `DONE_0`
-and `STATUS_0` after an errored copy, and the response order (printed; the Unstated cells and
-Blocked legs lists of SMC_VPLAN); an error outside the owner's window or before a zeroer job
+unit's view (the owner's Scope limit); the bytes at the destination of an errored write burst
+(printed; the Unstated cells list of SMC_VPLAN) and the response order (the owner's Scope limit in
+SMC_VPLAN); an error outside the owner's window or before a zeroer job
 register was written while the gate was high (the gate and the sticky qualifier: the stress leaf
 injects SYS_OUT errors on JTAG accesses under its own gate and writes no zeroer register, so its
 errors open no cell); an error on a transaction the attribution names no manager for (a sampler
@@ -1172,8 +1176,9 @@ without extension legs (the owner's compares, not an outcome axis of `cp_width`)
 
 *Tool*: Verilator and VCS. *Class*: live (sampler `smc_reset_fcov::smc_powergood_glitch_cg`,
 handle `u_cg_powergood_glitch`, sampled while the owner `smc_irq_during_powergood_glitch_test`
-holds `tb_fcov_gate` high from after its idle baseline IRQ sample to after its watcher ruling,
-before its recovered IRQ sample, behind the gate alone: its trackers clear when the gate rises and
+holds `tb_fcov_gate` high once per glitch, from after its idle baseline IRQ sample to after its
+watcher ruling, before its recovered IRQ sample, moving the gate on falling `clk_ref_i` edges,
+behind the gate alone: its trackers clear when the gate rises and
 not on the `powergood_i` low that is its stimulus, and a `powergood_i` fall at the gate's rising
 sample starts a run; a run inside which `powergood_stable_o` fell leaves the window's glitch
 record at the `powergood_i` rise, the first high `clk_ref_i` sample after the run: the count of
@@ -1188,13 +1193,14 @@ checker grades carry it), and when
 record and before the gate fell (the recovery the owner proves with its step 5 `WAIT_STATE`); a
 window with no glitch record, or whose gate falls without that recovery, samples nothing; `cp_cold_assert` is sampled at the first `clk_ref_i` sample inside
 the low run at which `powergood_stable_o`, `rst_cold_stable_ref_clk_no`, `rst_primary_ref_clk_no`
-and `rst_primary_smc_clk_no` all read 0, once per run). Owner's draw: "the seed draws the glitch
-length"; the owner drives no external interrupt, so no edge position is a cell.
+and `rst_primary_smc_clk_no` all read 0, once per run). Owner's draw: "each run drives
+three glitches, one below, one equal to and one above the 32-cycle cold de-glitch value"; the owner
+drives no external interrupt, so no edge position is a cell.
 
 [cols="2,6,3,3,2",options="header"]
 |===
 |Coverpoint |Bins and crosses |Sampled signal |Owning tests |Reach
-|`cp_glitch_len` |glitch length in reference cycles (below 32, 32, above 32: 3); 3 cells; the stated outcome of every cell is the three IRQ aggregates reading 0 at every sample from the gate's rise, before the glitch, to its fall, after the recovery (`clk_rst.adoc`, Power-Good and Cold Reset, Power-good low holds functional reset); the shortest length is the 8 reference cycles the owner's sequence holds while it dispatches its mid-glitch samples, a bench bucket; 32 is the cold de-glitch value of `clk_rst.adoc`, which `port_table.adoc` (the `rst_cold_ni` row) states the power-good path asserts the cold reset without waiting for |`powergood_i`, `powergood_stable_o`, `tb_sync_irq`, `tb_gpio_irq_any`, `tb_uart_irq_any` |`smc_irq_during_powergood_glitch_test` |live
+|`cp_glitch_len` |glitch length in reference cycles (below 32, 32, above 32: 3); 3 cells; the stated outcome of every cell is the three IRQ aggregates reading 0 at every sample from the gate's rise, before the glitch, to its fall, after the recovery (`clk_rst.adoc`, Power-Good and Cold Reset, Power-good low holds functional reset); the shortest length is 24 reference cycles, the about 17 the owner's sequence takes for its mid-glitch samples plus margin, a bench bucket; 32 is the cold de-glitch value of `clk_rst.adoc`, which `port_table.adoc` (the `rst_cold_ni` row) states the power-good path asserts the cold reset without waiting for |`powergood_i`, `powergood_stable_o`, `tb_sync_irq`, `tb_gpio_irq_any`, `tb_uart_irq_any` |`smc_irq_during_powergood_glitch_test` |live
 |`cp_cold_assert` |the cold-stable reset and both primary resets asserted with `powergood_stable_o` at 0, sampled at the first `clk_ref_i` sample inside the `powergood_i` low run at which `powergood_stable_o`, `rst_cold_stable_ref_clk_no`, `rst_primary_ref_clk_no` and `rst_primary_smc_clk_no` read 0 (1 recorded bin); the assertion latency against the 32-cycle de-glitch wait is left out by the group's Ignore-bins line (`port_table.adoc`, the `rst_cold_ni` row: "A falling `powergood_i` asserts the downstream cold reset without that wait") |`powergood_i`, `powergood_stable_o`, `rst_cold_stable_ref_clk_no`, `rst_primary_ref_clk_no`, `rst_primary_smc_clk_no` |`smc_irq_during_powergood_glitch_test` |live
 |===
 
@@ -1365,11 +1371,11 @@ table and not applied.
 *Tool*: Verilator and VCS. *Class*: live (sampler `smc_dma_fcov::smc_dma_geometry_cg`, handle
 `u_cg_dma_geometry`, one sample per `NEXT_ID_0` read while the owner
 `smc_dma_transfer_matrix_rand_test` holds `tb_fcov_gate` high, from after its draw to the end of
-its zero-length launch). Owner's draw: "the seed draws, for 12 transfers, the
-row width (`LENGTH`, 1 to 2048 bytes), the row count (`NUM_REPETITIONS`, 1 to 16), the source and
-destination strides (each the row width plus 0 to 256 bytes), the source and destination start
-offsets within a 64-bit word (0 to 7), `DECOUPLE_AW`, `SRC_REDUCE_LEN`, `SRC_MAX_LLEN` (0 to 7),
-`DST_REDUCE_LEN` and `DST_MAX_LLEN` (0 to 7)".
+its zero-length launch). Owner's draw: "every seed launches 80 transfers, one per cell of row width
+(`LENGTH` 1, 2 to 7, 8, 9 to 255, 256 to 2048 bytes) x row count (`NUM_REPETITIONS` 1, 2, 3 to 15,
+16) x source start offset within a 64-bit word (0, 1 to 7) x destination start offset (0, 1 to 7),
+in a drawn order. Each combination of `SRC_REDUCE_LEN`, `DST_REDUCE_LEN` and `DECOUPLE_AW` goes to
+10 of them, dealt at random"; so each seed samples every bin of the group.
 
 [cols="2,6,3,3,2",options="header"]
 |===
@@ -1392,7 +1398,8 @@ one tuple coverpoint; copy launches only; the stated outcome, graded by the owne
 `CHK-DXM-BURST-BOUND` on `u_output_axi_if` `arlen` and `awlen` at the handshakes: every burst lies
 inside the bound its field states: with the reduce bit set at most 2^`*_MAX_LLEN` beats inside the
 2^(`*_MAX_LLEN`+3)-byte boundary, with it clear 256 beats inside a 2 KiB-aligned block, so the (0,
-x) and (x, 0) cells are graded on the reduce-clear bound of the clear side (`dma_ctrl.rdl`,
+x) and (x, 0) cells are graded on the reduce-clear bound of the clear side; the owner does not grade
+the effect of `DECOUPLE_AW`, which `smc_dma_burst_shaping_test` does (`dma_ctrl.rdl`,
 `SRC_REDUCE_LEN`, `DST_REDUCE_LEN`, `SRC_MAX_LLEN`, `DST_MAX_LLEN`, `DECOUPLE_AW`) |the `CONFIG`
 write data on `sep_axi_in_req_i` decoded to the DMA `CONFIG` register (the last SEP_IN write that
 completed OKAY at its address; the decode assumes one SEP_IN write outstanding at a time, all four

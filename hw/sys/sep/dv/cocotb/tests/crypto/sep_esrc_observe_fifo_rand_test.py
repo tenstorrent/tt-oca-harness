@@ -172,9 +172,9 @@ fill value z. A NOISE_OBS_CTRL write is issued on the AXI master itself, and the
                     Negative control ``+sep_neg_esrc_obs_flush_full``: FLUSH 0.
   CTRL-OBS-FLUSH-POP-STIM a FLUSH write and a NOISE_OBS_RDATA read issued s ``clk_i``
                     apart on the AXI master, with word a buffered: the read returns a
-                    up to and in the FLUSH cycle and 0 after it. s is bisected from -24
-                    to 24, and the leg keeps the last s that returns a next to an
-                    s + 1 that returns 0.
+                    up to and in the FLUSH cycle and not after it. s is bisected from
+                    -24 to 24, and the leg keeps the last s that returns a next to an
+                    s + 1 that does not. LEVEL is 1 before every attempt.
   CHK-OBS-FLUSH-POP at that s with words a and a2 buffered: LEVEL 0 and
                     (WPTR - RPTR) mod 64 = 0 after the pair; 32 samples of c then give
                     LEVEL 1 and (WPTR - RPTR) mod 64 = 1, the pop returns c, then
@@ -198,8 +198,8 @@ fill value z. A NOISE_OBS_CTRL write is issued on the AXI master itself, and the
                     ``end``: 32 samples of c after the pop, so LEVEL 1 at the end.
                     ``error``: an INTR_TEST.FIFO_ERROR write before the INTR_STATUS
                     read, so FIFO_ERROR reads 1 (cleared after the read).
-  CTRL-OBS-COIN-CLEAN NOISE_OBS_OVERFLOW and FIFO_ERROR read 0 after a write-one
-                    before the legs.
+  CTRL-OBS-COIN-CLEAN before the legs, the stopped sample clock has no edge and
+                    NOISE_OBS_OVERFLOW and FIFO_ERROR read 0 after a write-one.
 Logged only: ``INFO-OBS-EMPTY-READ`` logs, as the last action of the leaf and for both
 observe FIFOs at LEVEL 0 with capture off, RDATA and LEVEL, WPTR and RPTR before and
 after one RDATA read (no text states the result of a read of an empty observe FIFO).
@@ -218,7 +218,7 @@ from dataclasses import dataclass
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles, Event, First, NextTimeStep, ReadOnly, RisingEdge
+from cocotb.triggers import ClockCycles, Edge, Event, First, NextTimeStep, ReadOnly, RisingEdge
 from cocotb.utils import get_sim_time
 from env.sep_axi_agent import SepAxiOp
 from env.sep_chk_log import SepChkLog
@@ -354,6 +354,8 @@ COIN_D_LO = -3
 COIN_S_SPAN = 24
 # Bound of one aimed access, in clk_i.
 COIN_OP_CYCLES = 2000
+# Window with the sample clock stopped, in clk_i: several default sample periods.
+COIN_QUIET_CLK = 64
 NEG_FLUSH_PUSH = "sep_neg_esrc_obs_flush_push"
 NEG_FLUSH_FULL = "sep_neg_esrc_obs_flush_full"
 NEG_FLUSH_POP = "sep_neg_esrc_obs_flush_pop"
@@ -808,6 +810,21 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         """Stop the sample clock and let the last sample reach the observe FIFO."""
         self.restart_clock(SCLK, self.cfg.entropy_clk_period_ns, SCLK_STOP_PS)
         await ClockCycles(cocotb.top.clk_i, DRAIN_CLK)
+
+    async def _sample_edges(self, clocks: int) -> int:
+        """Sample clock edges, rising and falling, seen in ``clocks`` clk_i periods."""
+        edges = 0
+
+        async def count() -> None:
+            nonlocal edges
+            while True:
+                await Edge(cocotb.top.entropy_rosc_sample_clk_i)
+                edges += 1
+
+        task = cocotb.start_soon(count())
+        await ClockCycles(cocotb.top.clk_i, clocks)
+        task.cancel()
+        return edges
 
     def _start_samples(self) -> None:
         self.restart_clock(SCLK, self.cfg.entropy_clk_period_ns)
@@ -1848,7 +1865,8 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
 
         The period is SEQ_PERIOD_CLK x clk_i + SAMPLE_DRIFT_PS and the first edge lies
         SAMPLE_GUARD_PS after a clk_i rising edge, as in the sequence windows. The
-        clock stops after the last edge. Returns the edges driven.
+        clock stops after the last edge. Returns the sample edges seen up to the end of
+        the drain, so an edge from any other clock makes the count differ from n.
         """
         n = len(bits)
         if n == 0:
@@ -1864,13 +1882,14 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
 
         async def drive() -> None:
             nonlocal count
-            for k in range(n):
+            while True:
                 await RisingEdge(dut.entropy_rosc_sample_clk_i)
                 count += 1
-                if k + 1 < n:
-                    dut.esrc_noise_stuck_val_i.value = bits[k + 1] << lane
-            self.restart_clock(SCLK, period_ns, SCLK_STOP_PS)
-            done.set()
+                if count < n:
+                    dut.esrc_noise_stuck_val_i.value = bits[count] << lane
+                elif count == n:
+                    self.restart_clock(SCLK, period_ns, SCLK_STOP_PS)
+                    done.set()
 
         await RisingEdge(dut.clk_i)
         high = self.rd(dut.entropy_rosc_sample_clk_i)
@@ -1880,9 +1899,9 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         bound = (n + 2) * (SEQ_PERIOD_CLK + 1) + 2 * SAMPLE_LEAD_CLK
         await First(done.wait(), ClockCycles(dut.clk_i, bound))
         if not done.is_set():
-            task.cancel()
             self.restart_clock(SCLK, period_ns, SCLK_STOP_PS)
         await ClockCycles(dut.clk_i, DRAIN_CLK)
+        task.cancel()
         return count
 
     async def _aimed(self, lane: int, bit: int, d: int, addr: int, data: int) -> tuple[int, int]:
@@ -1891,7 +1910,8 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         From the stopped sample clock: the write is issued on the COIN_WRITE_CLK-th
         clk_i rising edge after a reference edge, and the sample edge lies
         (COIN_WRITE_CLK + d) x clk_i + SAMPLE_GUARD_PS after the reference edge. The
-        clock stops after that edge. Returns (sample edges seen, B code; -1 if none).
+        clock stops after that edge. Returns (sample edges seen up to the end of the
+        drain, B code; -1 if none).
         """
         dut = cocotb.top
         t = self._clk_ps()
@@ -1900,11 +1920,16 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         dut.esrc_noise_stuck_val_i.value = bit << lane
         dut.esrc_noise_stuck_en_i.value = 1 << lane
         seen = Event()
+        count = 0
 
         async def one() -> None:
-            await RisingEdge(dut.entropy_rosc_sample_clk_i)
-            self.restart_clock(SCLK, period_ns, SCLK_STOP_PS)
-            seen.set()
+            nonlocal count
+            while True:
+                await RisingEdge(dut.entropy_rosc_sample_clk_i)
+                count += 1
+                if count == 1:
+                    self.restart_clock(SCLK, period_ns, SCLK_STOP_PS)
+                    seen.set()
 
         await RisingEdge(dut.clk_i)
         high = self.rd(dut.entropy_rosc_sample_clk_i)
@@ -1920,11 +1945,11 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             seen.wait(), ClockCycles(dut.clk_i, COIN_WRITE_CLK + abs(d) + 4 * COIN_PERIOD_CLK)
         )
         if not seen.is_set():
-            task.cancel()
             self.restart_clock(SCLK, period_ns, SCLK_STOP_PS)
         await self._wait_events([ev])
         await ClockCycles(dut.clk_i, DRAIN_CLK)
-        return int(seen.is_set()), self._ev_resp(ev)
+        task.cancel()
+        return count, self._ev_resp(ev)
 
     async def _pop_words(self) -> list[int]:
         level = await self._level("noise")
@@ -1944,10 +1969,13 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         self.chk.info("COIN-PLAN", lane=lane, plan=self.coin.describe())
         await self._stop_samples()
         await self._wr(ESRC_INTR_STATUS, NOISE_OVF | FIFO_ERROR)
+        edges = await self._sample_edges(COIN_QUIET_CLK)
         intr = await self._rd(ESRC_INTR_STATUS)
         self.chk.ctrl(
             "OBS-COIN-CLEAN",
-            not intr & (NOISE_OVF | FIFO_ERROR),
+            edges == 0 and not intr & (NOISE_OVF | FIFO_ERROR),
+            sample_edges=edges,
+            quiet_clk=COIN_QUIET_CLK,
             noise_obs_overflow=int(bool(intr & NOISE_OVF)),
             fifo_error=int(bool(intr & FIFO_ERROR)),
         )
@@ -1976,6 +2004,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         if fresh:
             await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(1, lane))
             rec["fresh_edges"] = await self._edges(lane, p.c)
+            rec["valid"] = rec["valid"] and rec["fresh_edges"] == len(p.c)
             rec["words"] = await self._pop_words()
         return rec
 
@@ -2006,6 +2035,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         self.chk.obs(
             "RAW-OFF-WORDS",
             d=d_star,
+            edges_valid=int(rec["valid"]),
             level_after_aim=rec["level"],
             fresh_edges=rec["fresh_edges"],
             words=[f"0x{w:08x}" for w in rec["words"]],
@@ -2163,6 +2193,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             "s": s,
             "valid": done
             and n == 32 * len(preload)
+            and level_pre == len(preload)
             and self._ev_resp(evw) == 0
             and self._ev_resp(evr) == 0,
             "rdata": self._ev_rdata(evr),
@@ -2173,6 +2204,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         rec["hit"] = bool(preload) and rec["rdata"] == _words(preload[0])[0]
         if fresh is not None:
             rec["fresh_edges"] = await self._capture(lane, fresh)
+            rec["valid"] = rec["valid"] and rec["fresh_edges"] == len(fresh)
             level_f, w_f, r_f = await self._status_fields("noise")
             word = await self._pop("noise") if level_f else None
             if neg == "end":
@@ -2194,7 +2226,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         return rec
 
     async def _capture(self, lane: int, bits) -> int:
-        """Capture on, drive ``bits`` on ``lane``, capture off. Returns the edges driven."""
+        """Capture on, drive ``bits`` on ``lane``, capture off. Returns the edges seen."""
         await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(1, lane))
         n = await self._edges(lane, bits)
         await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(0, lane))
@@ -2237,12 +2269,12 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
     async def _flush_pop_leg(self, lane: int) -> int | None:
         """CHK-OBS-FLUSH-POP: a NOISE_OBS_RDATA pop in the FLUSH cycle, FIFO not empty.
 
-        The read returns the head word up to and in the FLUSH cycle and 0 after it
+        The read returns the head word up to and in the FLUSH cycle and not after it
         (the FIFO is then empty). The last skew s that returns the head word, next to
-        an s that returns 0, puts the read in the FLUSH cycle. Returns that s.
+        an s that does not, puts the read in the FLUSH cycle. Returns that s.
         """
         p = self.coin
-        ok, s_star, s_zero, log = await _search(
+        ok, s_star, s_miss, log = await _search(
             -COIN_S_SPAN, COIN_S_SPAN, lambda s: self._pop_try(lane, s, (p.a,))
         )
         self.chk.info(
@@ -2251,9 +2283,9 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         )
         self.chk.ctrl(
             "OBS-FLUSH-POP-STIM",
-            ok and s_zero - s_star == 1,
+            ok and s_miss - s_star == 1,
             last_head_s=s_star,
-            first_zero_s=s_zero,
+            first_no_head_s=s_miss,
             searched=f"[{-COIN_S_SPAN},{COIN_S_SPAN}]",
         )
         s = s_star if ok else None

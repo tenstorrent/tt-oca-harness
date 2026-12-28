@@ -2327,7 +2327,7 @@ toggle_selects = [["axi_mmio_port_req_prepend_id.ar.burst", "[1]", "both"], ["ax
 class = "R2-FABRIC-WINDOWS"
 list = 12
 module = "smc_local_xbar"
-toggle_selects = [["periph_reg_stage1_req.ar.burst", "[1]", "both"], ["smc_dfd_reg_stage1_req.ar.burst", "[1]", "both"], ["smc_dfd_reg_stage1_req.aw.burst", "[1]", "both"], ["xbar_mst_req[*].ar.burst", "[1]", "both"], ["xbar_mst_req[*].aw.burst", "[1]", "both"], ["xbar_out_local_reg_req.ar.burst", "[1]", "both"], ["xbar_out_local_reg_req.aw.burst", "[1]", "both"], ["xbar_out_periph_reg_req.ar.burst", "[1]", "both"], ["xbar_out_smc_dfd_reg_req.ar.burst", "[1]", "both"], ["xbar_out_smc_dfd_reg_req.aw.burst", "[1]", "both"]]
+toggle_selects = [["xbar_mst_req[*].ar.burst", "[1]", "both"], ["xbar_mst_req[*].aw.burst", "[1]", "both"], ["xbar_out_local_reg_req.ar.burst", "[1]", "both"], ["xbar_out_local_reg_req.aw.burst", "[1]", "both"], ["xbar_out_periph_reg_req.ar.burst", "[1]", "both"], ["xbar_out_smc_dfd_reg_req.ar.burst", "[1]", "both"], ["xbar_out_smc_dfd_reg_req.aw.burst", "[1]", "both"]]
 
 [[object]]
 class = "R2-FABRIC-WINDOWS"

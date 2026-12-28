@@ -146,7 +146,8 @@ contract), after the AES leg, with the owner window closed:
                    each end with a B response other than DECERR.
   CHK-ESRC-RO-NO-POP : a FIFO_RDATA write and a BIW_OBS_RDATA write each leave
                    their RPTR in place.
-  CHK-ESRC-VALUE-WALK : the walked field bits read back as written.
+  CHK-ESRC-VALUE-WALK : each walked field bit, set alone, reads back as written,
+                   and so does the reset value after it.
   CHK-ESRC-DEBUG-SELECT-WALK : DEBUG_CTRL reads back every SELECT_SIGNAL value
                    0..255 and SELECT_FREQ_DIV 0..7 as written.
   CTRL-ESRC-RW-OVERLAP : every read-write pair has, on the s_axi pins, a clock

@@ -234,6 +234,7 @@ class SepKmMailbox:
         # Next expected response sequence. The firmware increments
         # rom_resp_seq_num on every frame, boot RESP_KM_READY included.
         self._resp_seq = 0
+        self.last_rc_word: int | None = None
 
     def reset_host_seq(self) -> None:
         """Resynchronize host counters with a KM that just reset its own.
@@ -306,9 +307,10 @@ class SepKmMailbox:
 
     def _validate_frame(self, words: list[int]) -> None:
         """Integrity-check a received frame against the KM wire protocol: header
-        CRC-8, declared payload length, payload CRC-32C, and the monotonic response
-        sequence number. A stale/misframed frame fails here instead of being
-        silently trusted by a downstream value check."""
+        CRC-8, declared payload length, payload CRC-32C, the monotonic response
+        sequence number and, for a RESP_CMD, zero in bits [31:8] of payload words 0
+        to 2 (firmware.adoc, "0x00 - RESP_CMD"). A stale/misframed frame fails here
+        instead of being silently trusted by a downstream value check."""
         hdr = words[0]
         resp_seq = hdr & 0xFF
         resp_id = (hdr >> 8) & 0xFF
@@ -334,6 +336,11 @@ class SepKmMailbox:
             if got_c32 != exp_c32:
                 raise AssertionError(
                     f"KM resp payload CRC32C mismatch: got 0x{got_c32:08x} exp 0x{exp_c32:08x}"
+                )
+            if resp_id == KM_RESP_CMD and any(w >> 8 for w in payload[:3]):
+                raise AssertionError(
+                    "KM RESP_CMD: bits [31:8] of CMD_SEQ_NUM, COMMAND_ID and RETURN_CODE must "
+                    f"read 0 (frame={[hex(w) for w in words]})"
                 )
         if resp_seq != self._resp_seq:
             raise AssertionError(
@@ -390,6 +397,7 @@ class SepKmMailbox:
             raise AssertionError(
                 f"RESP_CMD echoed cmd_id 0x{echo_id:02x} != sent 0x{expected_cmd_id & 0xFF:02x}"
             )
+        self.last_rc_word = words[3]
         rc_raw = words[3] & 0xFF
         return_code = rc_raw - 256 if rc_raw >= 128 else rc_raw  # signed int8
         has_arg = payload_len >= 4 and len(words) >= 5

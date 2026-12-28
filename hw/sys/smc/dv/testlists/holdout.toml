@@ -26,11 +26,8 @@ schema_version = 1
 #     demand. The hours-long dual-SMC boot case belongs to `occp_rom`.
 #   * `held_out` -- leaves whose comparison the specification does not support,
 #     and leaves blocked by a filed RTL defect; each entry's comment states the
-#     disagreement or the defect in words. An observation leaf waiting on a
-#     specification ruling belongs here too: it passes, logs `OBS-*` lines for
-#     the disputed value and grades nothing about it; its comment states the
-#     open question in words and the VPLAN held-out table names the issue that
-#     holds the ruling.
+#     disagreement or the defect in words. A graded leaf whose rules leaves of
+#     `all` also grade may stay here and run on demand; its comment says so.
 #   * scope-named UVM groups -- UVM-only leaves excluded from `all` and
 #     `hosted` because those groups do not run the UVM framework. Each group is
 #     named for the verification scope it exercises (`csr_uvm_extended`,
@@ -82,10 +79,10 @@ args = [
 ]
 
 [[tests]]
-# Observation leaf: the FLR pre-delay is N+1 clk_ref_i cycles, the
-# hold is M, and an edge during a running sequence is ignored; reset_unit.rdl
-# names neither the clock nor the offset. The OBS-FLR lines record each
-# (N, M) leg; the CHK line grades liveness only.
+# Graded against reset_unit.rdl: the FLR pre-delay is N+1 clk_ref_i cycles, the
+# hold is M, and an edge during a running sequence is ignored. The
+# isolate-acknowledge and hold-edge leaves of `all` grade the same rules at
+# other counts; this one sweeps small counts, on demand.
 name = "smc_flr_counter_timing_obs_test"
 module = "smc_flr_counter_timing_obs_test"
 seed = 1
@@ -304,8 +301,8 @@ tests = [
 ]
 
 [[groups]]
-# Leaves whose comparison the specification does not support, and the
-# observation leaf waiting on a specification ruling; run on demand.
+# Leaves whose comparison the specification does not support, and the graded
+# FLR counter sweep whose rules `all` also grades; run on demand.
 name = "held_out"
 expected_count = 1
 tests = [

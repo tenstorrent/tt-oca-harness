@@ -27,7 +27,7 @@ Contract (``hw/sys/sep/doc/reset_controller.adoc``, SEP Reset Controller;
   the OTP JTAG port lets JTAG reach only the eFuse MMR token block: every other
   JTAG access to the fuse block completes with SLVERR and read data
   ``0xBADCAB1E`` (``hw/sys/sep/doc/otp_fuse_controller.adoc:158-168``;
-  ``hw/ip/efuse/doc/architecture.adoc:380-384``). After sensing the same
+  ``hw/ip/efuse/doc/architecture.adoc:406-408``). After sensing the same
   shadow-map word reads OKAY with the staged word.
 
 Each leaf runs three cold boots with a real sense of a staged image: a
