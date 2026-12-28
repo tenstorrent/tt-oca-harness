@@ -728,7 +728,8 @@ needs the stop.
 The DTP ORs all lanes with the DEBUG_CONTROL `jtag_clock_stop` bit, and one
 two-flop synchronizer samples the OR in `clk_smu_i`. The CDC waivers of this OR,
 `ocah_dtp_CDC_GLITCH_CTRL_ctn_clk_stop_or` in the DTP and
-`SMU_CDC_GLITCH_CTRL_dtp_clk_stop_or` in the SMU, rest on clean-level inputs.
+`SMU_CDC_UNSYNC_NOSCHEME_dtp_clk_stop_sync` in the SMU, rest on clean-level
+inputs.
 An OR of clean levels cannot pulse high, so it does not request a stop that no
 input requested. It can only dip low when one request falls as another rises.
 This dip has the same result as the two requests in the opposite order. A glitch
