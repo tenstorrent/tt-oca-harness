@@ -35,13 +35,13 @@ produced a data compare, so the ordering axis is crossed with the lane axis and
 not only at the bus width. A missing cell fails the test as
 CTRL-MISSING ORDER-XSIZE.
 
-CTRL-ORDER-BEAT: a control on the bench's own master, not a check of the DUT,
-which drives none of the graded fields. Each profiled write went out on the
+CTRL-ORDER-BEAT: a control on the bench's own stimulus, not a check of the DUT. Each profiled write went out on the
 pins at the size its cell asked for: one AW with AWADDR at the register, AWLEN 0 and the cell's AWSIZE,
 and one W with WLAST and the WSTRB of a narrow transfer at that address
 (IHI 0022H A3.4.3). The readback alone cannot tell a 1- or 2-byte write from a
 4-byte beat whose WSTRB covers the same lanes, so XSIZE counts only cells that
-pass this check. AWSIZE and WSTRB are printed on each CTRL-ORDER-STIM line. A
+pass this check. The first BVALID of the write and the RVALID of its readback also
+each wait at least the drawn 0 to 2 clocks for READY. AWSIZE and WSTRB are printed on each CTRL-ORDER-STIM line. A
 mismatch fails the test as CTRL-MISSING ORDER-BEAT.
 
 CTRL-ORDER-STIM: a control on the bench, not a check of the DUT. The ordering
@@ -223,9 +223,12 @@ class sep_axi_order_sweep_test(sep_base_test):
         )
         self.logger.info(
             "CTRL-ORDER-BEAT PASS: %d cell(s) presented one AW at the cell's AWSIZE "
-            "with AWLEN 0 and one W with WLAST and the narrow-transfer WSTRB, by size %s",
+            "with AWLEN 0 and one W with WLAST and the narrow-transfer WSTRB, by size %s; "
+            "drawn stall seen on B in %d and on R in %d cell(s)",
             beats,
             " ".join(f"{k}B={v}" for k, v in sorted(sweep.beats.items())),
+            sweep.stalled["b"],
+            sweep.stalled["r"],
         )
 
         missing_cross = cfg.cross_cells() - set(sweep.cross_covered)

@@ -32,7 +32,9 @@ whole inventory, and crosses ordering with 1/2/4-byte sizes on the scratch
 words, where a narrow write has no side effect and the lane model is exact.
 The readback cannot tell a narrow write from a 4-byte beat whose WSTRB covers
 the same lanes, so each cell's AW and W are also sampled on the pins: AWSIZE,
-AWLEN and AWADDR, and WSTRB and WLAST, against the cell (CTRL-ORDER-BEAT).
+AWLEN and AWADDR, and WSTRB and WLAST, against the cell (CTRL-ORDER-BEAT). The
+same control requires the drawn response stall of the cell: BVALID of the write
+and RVALID of its readback each wait at least the drawn clocks for READY.
 sep_axi_strobe_window_test owns the strobe and window-data axis at default
 timing; the size cells here exist to cross size WITH ordering, which no other
 test does.
@@ -67,7 +69,7 @@ outstanding to another target, so a second target would serialize the leg.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import cocotb
 from cocotb.triggers import ReadOnly, RisingEdge
@@ -684,6 +686,8 @@ class SepAxiOrderSweep:
         self.witnessed = 0
         # Cells whose AW and W on the pins matched the cell, per transfer size.
         self.beats: dict[int, int] = defaultdict(int)
+        # Cells whose B (R) waited for a drawn stall of at least one clock.
+        self.stalled: dict[str, int] = defaultdict(int)
         self.stim_seen: dict[str, int] = defaultdict(int)
         self.hs_seen: dict[str, int] = defaultdict(int)
         self.dropped: dict[tuple[str, str, str, int], str] = {}
@@ -773,6 +777,36 @@ class SepAxiOrderSweep:
             )
         return None
 
+    async def _hold_ready(self, ch: str, clocks: int) -> None:
+        """Hold BREADY or RREADY low until ``clocks`` clocks after VALID rises."""
+        chan = self._driver().channels[f"{ch}_ready_delay"]
+        clk, valid = cocotb.top.clk_i, getattr(cocotb.top, f"{self.bus}_{ch}valid")
+        while True:
+            await RisingEdge(clk)
+            await ReadOnly()
+            if valid.value.is_resolvable and int(valid.value) == 1:
+                break
+        for _ in range(clocks):
+            await RisingEdge(clk)
+        chan.pause = False
+
+    def _start_stall(self, ch: str, clocks: int):
+        """Pause the response channel now, before the request it stalls is issued."""
+        if not clocks:
+            return None
+        self._driver().channels[f"{ch}_ready_delay"].pause = True
+        return cocotb.start_soon(self._hold_ready(ch, clocks))
+
+    def _grade_stall(self, cell: OrderCell, pins: _PinWatch, ch: str, clocks: int) -> str | None:
+        """CTRL-ORDER-BEAT: the first response on ``ch`` waited at least ``clocks`` clocks."""
+        if pins.held[ch] < clocks:
+            return (
+                f"0x{cell.info.addr:08x} {ch.upper()}VALID waited {pins.held[ch]} clock(s) "
+                f"for {ch.upper()}READY, drawn stall {clocks}"
+            )
+        self.stalled[ch] += clocks > 0
+        return None
+
     async def run_cell(self, cell: OrderCell) -> tuple[str, str] | None:
         """None when the cell passed, else (record, failure)."""
         drv = self._driver()
@@ -814,8 +848,10 @@ class SepAxiOrderSweep:
 
         mon = self._mon
         mon.arm_write_order()
-        drv.set_timing(cell.profile)
+        prof = cell.profile
+        drv.set_timing(replace(prof, b_ready_delay=0, r_ready_delay=0))
         pins = _PinWatch(self.bus).start()
+        stall = self._start_stall("b", prof.b_ready_delay)
         try:
             resp = await self._commit(info, cell.value, size=cell.size)
             await pins.settle()
@@ -830,14 +866,22 @@ class SepAxiOrderSweep:
                     f"OKAY -- all three orderings are legal AXI",
                 )
             beat_miss = self._grade_beats(cell, pins, 2 if "SHADOWED" in info.name else 1)
+            beat_miss = beat_miss or self._grade_stall(cell, pins, "b", prof.b_ready_delay)
+            if beat_miss is not None:
+                return BEAT, f"{tag} {beat_miss}"
+            # The AR goes out at default timing; only the R beat of the readback waits.
+            drv.set_timing(AxiTimingProfile())
+            stall = self._start_stall("r", prof.r_ready_delay)
+            resp, after = await self._rd(info.addr)
+            await pins.settle()
+            beat_miss = self._grade_stall(cell, pins, "r", prof.r_ready_delay)
             if beat_miss is not None:
                 return BEAT, f"{tag} {beat_miss}"
             self.beats[nbytes] += 1
-            # Read at default timing so the compare tests the write, not the read.
-            drv.set_timing(AxiTimingProfile())
-            resp, after = await self._rd(info.addr)
         finally:
             pins.stop()
+            if stall is not None:
+                stall.cancel()
             drv.set_timing(AxiTimingProfile())
 
         if resp != RESP_OKAY:

@@ -13,8 +13,10 @@ address bits) is reset-compared like a low-word one. Upper-word bits that no
 field holds have no stated read value: an upper word is graded only on its
 field bits, and an upper word with no field is skipped. In word 0, bits that no
 field holds leave the reset compare and are logged as INFO-RESET-NOFIELD;
-CHK-RO and CHK-BLOCK-TOUCH write their complement and grade them as unchanged.
-Both restore readbacks compare them with the value before the first write. The skips
+for a register of the write or storage-touch walk, CHK-RO or CHK-BLOCK-TOUCH
+writes their complement and grades them as unchanged, and the restore readback
+compares them with the value before the first write. For every other register they
+are logged only. The skips
 below apply per word as well.
 
 Two of those skips are read off the RDL rather than named: a write-only
@@ -94,6 +96,7 @@ from seq_lib.sep_reg_bit_bash_seq import (
     SepRegBitBash,
     SepRegBitBashCfg,
     needs_gen_off,
+    nofield_bits,
     write_mask,
 )
 
@@ -162,13 +165,20 @@ class sep_reg_bit_bash_rand_test(sep_base_test):
                 f"CHK-RESET FAIL: {len(reset_fails)} register word(s) missed the "
                 f"exported reset ({bash.reset_ok} matched)"
             )
+        nofield = {
+            i.addr for i in cfg.reset_regs if i.addr not in AES_SCRUB_ADDRS and nofield_bits(i)
+        }
+        written = {i.addr for i in cfg.write_regs} | {i.addr for i, _x in cfg.touch_regs}
         self.logger.info(
             "CHK-RESET PASS: %d register word(s) matched the exported reset; %d of them "
-            "under a mask that drops fields with no RDL reset or bits no field holds "
-            "(word-0 ones logged as INFO-RESET-NOFIELD); %d AES IV/DATA_OUT "
+            "under a mask that drops fields with no RDL reset, write-only fields or bits no "
+            "field holds; %d row(s) with such word-0 bits logged as INFO-RESET-NOFIELD, %d of "
+            "them graded on those bits by the write or touch walk; %d AES IV/DATA_OUT "
             "row(s) logged as INFO-RESET-AES-SCRUB",
             bash.reset_ok,
             bash.reset_masked,
+            len(nofield),
+            len(nofield & written),
             n_scrub,
         )
 

@@ -637,8 +637,8 @@ def nofield_bits(info: RegInfo) -> int:
 
     No source states their reset value, so ``reset_compare_mask`` leaves them
     out and ``check_reset`` logs their value as ``INFO-RESET-NOFIELD``. They
-    stay in ``graded_bits``: CHK-RO and CHK-BLOCK-TOUCH grade them as unchanged
-    by a write. A hand-built row carries no instance and has none.
+    stay in ``graded_bits``: in a row of the write or storage-touch walk, CHK-RO
+    or CHK-BLOCK-TOUCH grades them as unchanged by a write. A hand-built row carries no instance and has none.
     """
     if info.word != 0 or info.inst is None:
         return 0
