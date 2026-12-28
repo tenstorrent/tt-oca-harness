@@ -188,7 +188,7 @@ addrmap dma_ctrl {
         field {
             sw=rw;
             hw=r;
-            desc="On-the-fly compute enable. Sampled when NEXT_ID is read. This configuration implements no compute operation, so a launch with this bit set and COMPUTE_OP non-zero is refused.";
+            desc="On-the-fly compute enable. Sampled when NEXT_ID is read. This configuration implements no compute operation, so a launch with this bit set and COMPUTE_OP non-zero is refused. A launch with this bit set and COMPUTE_OP 0 is a plain copy.";
         } COMPUTE_ENABLE[0:0] = 0x0;
 
         field {

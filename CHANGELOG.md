@@ -73,6 +73,10 @@ ports) may change in any release; the notes list what an adopter must change.
 - The Bus Error Unit service sequence in the Programmer's Guide lost an error of
   another type that arrived between the read and the clear of `ACCRUED_ENABLE`.
   The sequence now clears `CAUSE` first and reads it again at the end (#4662).
+- An SMC DMA launch with `COMPUTE_CFG.COMPUTE_ENABLE` set and `COMPUTE_OP` 0 made
+  an assertion of the vendored iDMA fail in simulation, though the copy was
+  correct. The register frontend now launches it as a plain copy, without the
+  compute enable. The registers keep the written value (#4709).
 
 ## [0.8.1] - 2026-12-23 (Beta)
 
