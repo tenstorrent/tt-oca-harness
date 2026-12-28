@@ -82,13 +82,14 @@ AxCACHE 0, IDs 0..3, at most four in flight, RREADY and BREADY high.
                     registers, watchdog timer, SPI controller, crypto region)
                     and each of a
                     write set with BREADY held and a read set with RREADY held:
-                    the m_axi pins show B (R) VALID without READY and AW (AR)
-                    VALID without READY.
+                    the m_axi pins show B (R) VALID without READY, and AW (AR)
+                    VALID without READY in each of the SETTLE clocks before the
+                    first B (R) handshake, so the path is full at the release.
   CHK-INB-TGT-WRITE per target, four registers (SRAM words) on four IDs, each
                     register on its own ID (three on the crypto region),
                     primed first as CTRL-INB-TGT-PRIME (the complement of its
                     final value under its mask, read back), and
-                    at least 20 single-beat writes in all, the same count on
+                    at least 48 single-beat writes in all, the same count on
                     each ID: every write answers OKAY, and each
                     register then reads back, under its RDL software mask, the
                     last value written to it.
@@ -192,11 +193,11 @@ SETTLE = 8
 _INB_BP_SALT = 0x494E_4250
 
 # Per-target holds past the local crossbar: one register (an SRAM word) per ID,
-# TGT_IDS IDs, TGT_ACCESSES accesses in all. The inbound ID remapper keeps four
+# TGT_IDS IDs, at least TGT_ACCESSES accesses in all. The inbound ID remapper keeps four
 # IDs with four transactions each in flight, so the set outnumbers it and the
 # responses back up from the m_axi pins to the target port.
 TGT_IDS = 4
-TGT_ACCESSES = 20
+TGT_ACCESSES = 48
 TGT_SRAM_WORDS = 0x100
 TGT_QUEUE_HOLD = 256
 _TGT_HOLD_SALT = 0x5447_484C
@@ -801,9 +802,15 @@ class InboundBackpressureLeg:
 
     # ---- per-target holds past the local crossbar ---------------------------
     async def _target_set(self, t: str, ch: str, accesses: list[Access], issue) -> list:
-        """One held set to target ``t``; CTRL-INB-TGT-HOLD needs a request stall and a wait."""
+        """One held set to target ``t``.
+
+        CTRL-INB-TGT-HOLD needs a waiting response and a request channel that is
+        stalled in each of the SETTLE clocks before the first response handshake:
+        the path is full when READY is released.
+        """
         stalls = self.pin.aw_stalls if ch == "b" else self.pin.ar_stalls
-        st0, w0 = len(stalls), self.chan.waiting_clocks(ch)
+        rsps = self.pin.b if ch == "b" else self.pin.r
+        st0, rsp0, w0 = len(stalls), len(rsps), self.chan.waiting_clocks(ch)
         evs = await self.t.run_held_response_set(
             self.chan,
             self.hold,
@@ -816,11 +823,17 @@ class InboundBackpressureLeg:
         )
         req = "aw" if ch == "b" else "ar"
         stall, wait = len(stalls) - st0, self.chan.waiting_clocks(ch) - w0
+        stalled = {c for c, *_ in stalls[st0:]}
+        first = rsps[rsp0][0] if len(rsps) > rsp0 else 0
+        full = 0
+        while first - full - 1 in stalled:
+            full += 1
         line = (
             f"target={t} {ch}valid-without-ready clocks={wait} "
-            f"{req}valid-without-ready clocks={stall} accesses={len(accesses)}"
+            f"{req}valid-without-ready clocks={stall}, {full} of them up to the first {ch} "
+            f"(floor {SETTLE}) accesses={len(accesses)}"
         )
-        if stall <= 0 or wait <= 0:
+        if full < SETTLE or wait <= 0:
             self._ctrl_missing("INB-TGT-HOLD", line)
         self.log.info("CTRL-INB-TGT-HOLD seen: %s", line)
         await ClockCycles(self.clk, SETTLE)

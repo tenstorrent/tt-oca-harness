@@ -13,7 +13,8 @@ address bits) is reset-compared like a low-word one. Upper-word bits that no
 field holds have no stated read value: an upper word is graded only on its
 field bits, and an upper word with no field is skipped. In word 0, bits that no
 field holds leave the reset compare and are logged as INFO-RESET-NOFIELD;
-CHK-RO and CHK-BLOCK-TOUCH still grade them as unchanged by a write. The skips
+CHK-RO and CHK-BLOCK-TOUCH write their complement and grade them as unchanged.
+Both restore readbacks compare them with the value before the first write. The skips
 below apply per word as well.
 
 Two of those skips are read off the RDL rather than named: a write-only
@@ -44,8 +45,9 @@ only: an unprogrammed alias region still rewrites a live beat.
 The masked storage touch adds a frontdoor RW proof for every register the
 safety gate admits -- ``touch_reason`` clear (plain storage) AND
 ``side_effect_reason`` clear (a write reaches no further than the register):
-write seed-derived ``x`` inside the software-usable mask, check
-``(readback & mask) == (x & mask)``, restore reset. No key / lock / remap /
+write seed-derived ``x`` inside the software-usable mask and the complement of
+the word-0 bits that no field holds, check ``(readback & mask) == (x & mask)``
+and that the other bits did not move, restore reset. No key / lock / remap /
 outbound filter / GO. The seed picks the values and the block order, not the
 register set, so the touch count is the same at every seed. Always-on
 threshold registers stay busy until ``prim_reg_cdc`` finishes on
@@ -223,7 +225,7 @@ class sep_reg_bit_bash_rand_test(sep_base_test):
         for info, x in cfg.touch_regs:
             try:
                 async with bash.gen_off(info):
-                    after = await bash.touch_write(info, x)
+                    wrote, after = await bash.touch_write(info, x)
                 mask = write_mask(info)
                 self.logger.info(
                     "CHK-BLOCK-TOUCH PASS: %s.%s @0x%08x wrote 0x%08x, "
@@ -231,7 +233,7 @@ class sep_reg_bit_bash_rand_test(sep_base_test):
                     info.block,
                     info.label,
                     info.addr,
-                    x,
+                    wrote,
                     after,
                     mask,
                     after & mask,
@@ -244,10 +246,16 @@ class sep_reg_bit_bash_rand_test(sep_base_test):
             raise AssertionError(
                 f"CHK-BLOCK-TOUCH FAIL: {len(touch_fails)} storage touch(es) ({bash.touch_ok} ok)"
             )
+        assert bash.touch_nofield > 0, (
+            "CHK-BLOCK-TOUCH FAIL: no storage touch wrote a bit that no field holds, so "
+            "nothing exercised the out-of-mask compare"
+        )
         self.logger.info(
             "CHK-BLOCK-TOUCH PASS: %d masked storage touch(es) landed inside "
-            "the software-usable mask and restored reset",
+            "the software-usable mask and restored reset; %d of them also wrote the "
+            "complement of the bits no field holds and left those unchanged",
             bash.touch_ok,
+            bash.touch_nofield,
         )
 
         # Completeness (CTRL-RANDCFG): the whole seed-built

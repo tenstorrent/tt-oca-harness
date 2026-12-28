@@ -75,35 +75,42 @@ LSU request shape.
 
 CTRL-HELD-RSP-PRIME, CTRL-HELD-RSP-PIN-HOLD, CHK-HELD-RSP: through
 inbound-filter allow windows, the SMN inbound master primes words in the DMA
-registers, the crypto block, the SPI host and SRAM, each word of a target with
-its own value, then reads them on distinct IDs with RREADY held low and writes new values on distinct IDs with
-BREADY held low. The pin-hold control requires R (B) VALID seen with READY low
-at the m_axi pins, and at least two requests accepted there by the first
-response. The floor is a stimulus condition: no SEP document states a depth.
+registers, the crypto block, the SPI host and SRAM, then reads them on distinct
+IDs with RREADY held low and writes new values on distinct IDs with BREADY held
+low. Every two primes, and every two new values, of a target differ on the
+software bits both words hold. The pin-hold control requires R (B) VALID seen
+with READY low at the m_axi pins, and at least three requests accepted there
+before the first response. The floor is a stimulus condition: no SEP document states a depth.
 The control does not show that a ready behind the crossbar spill registers
 dropped. Every response is OKAY on its own ID, every held read returns the
 primed word, and every word then reads back the value written to it.
 
 CTRL-SYSCSR-PRIME, CTRL-SYSCSR-PIN-HOLD, INFO-SYSCSR-AR-STALL,
 CHK-SYSCSR-HELD-B: with BREADY held low, six writes on two IDs go to five
-SEP_SCRATCH_COLD registers, one of them written twice on one ID, and once two
+SEP_SCRATCH_COLD registers, one of them written twice on one ID, and once three
 writes are accepted three reads on distinct IDs go to the other three
 registers of the bank. The pin-hold control requires B VALID seen with BREADY
-low at the m_axi pins, and at least two AW and one AR accepted there by the
-first B. Every B and R is OKAY on its ID, the reads return the
+low at the m_axi pins, and at least three AW, which hold both writes to the
+register written twice, and three AR accepted there before the first B. Every B and R is OKAY on its ID, the reads return the
 primed words, and each written register holds its last write in issue order
 (AXI orders same-ID writes, IHI 0022 A6). The INFO line records how many AW
 and AR the path accepted and how many R it returned before the first B, and
 the AR stall cycles at the master.
 
-CTRL-LSU-COLLIDE-PRIME, CTRL-LSU-PIN-DEPTH, CHK-LSU-COLLIDE: the CPU-LSU
+CTRL-LSU-COLLIDE-PRIME, CTRL-LSU-PIN-DEPTH, CTRL-LSU-SHAPE, CHK-LSU-COLLIDE: the CPU-LSU
 master, with RREADY and BREADY held high and only the LSU request shape (one
 beat, AxPROT 0b001, AxCACHE 0b0000, AxREGION address bits [31:28], SEP source
 ID, tags 0..3), sends four tags per round to SW_RESET_N and to scratch,
-DMA-register and SRAM words at once. SW_RESET_N reads its RDL reset value and
-is written only with it. Every response is OKAY on its tag, every read
-returns the modelled word, and the pin-depth control requires all four
-tags of every round in flight at the s_axi pins.
+DMA-register and SRAM words at once. A write in a round with one SW_RESET_N
+access flips its HMAC reset bit (hw/sys/sep/doc/reset_controller.adoc,
+SW_RESET_N fields), and no other access of the leg goes to HMAC; with two
+accesses in the round a write keeps the held value, because AXI does not order
+a read against a write. The first round flips the bit and the second reads it
+back. After the rounds SW_RESET_N is restored to its RDL reset value and read
+back. Every response is OKAY on its tag, every read returns the modelled word,
+the pin-depth control requires all four tags of every round in flight at the
+s_axi pins, and the shape control requires each AR, AW and W handshake of the
+rounds at those pins to carry the LSU request shape.
 
 CTRL-COVERAGE: the cell tally is logged, including every cell that could not run
 and why. A dropped cell is named rather than absorbed, so partial coverage

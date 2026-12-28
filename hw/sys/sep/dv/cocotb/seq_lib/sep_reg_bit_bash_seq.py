@@ -621,6 +621,16 @@ def nofield_bits(info: RegInfo) -> int:
     return ~_field_bits(info) & 0xFFFF_FFFF
 
 
+def restore_value(info: RegInfo, before: int) -> int:
+    """Expected word after the reset value is written back.
+
+    The reset value, with the value read before the first write on the word-0
+    bits that no field holds: no source states a reset value for those.
+    """
+    nofield = nofield_bits(info)
+    return (info.reset & ~nofield) | (before & nofield)
+
+
 def reset_compare_mask(info: RegInfo) -> int:
     """Bits a reset read-compare grades: ``graded_bits`` minus unreset-field bits
     and word-0 bits no field holds.
@@ -868,6 +878,8 @@ class SepRegBitBash:
         self.write_ok = 0
         self.lands_ok = 0
         self.touch_ok = 0
+        # Touches that also wrote word-0 bits no field holds.
+        self.touch_nofield = 0
         # Falsifiable-only tallies, reported separately from the register
         # count. ro_ok counts registers with out-of-mask bits that are not
         # reserved, the only bits CHK-RO grades; reserved_ok counts registers
@@ -1124,16 +1136,21 @@ class SepRegBitBash:
         assert wr == 0, f"CHK-WRITE FAIL: {info.block}.{info.label} restore write resp={wr}"
         rd, got = await self._rd(info.addr, name=f"{tag}_restore")
         assert rd == 0, f"CHK-WRITE FAIL: {info.block}.{info.label} restore read resp={rd}"
-        assert got & graded == info.reset & graded, (
+        want = restore_value(info, before)
+        assert got & graded == want & graded, (
             f"CHK-WRITE FAIL: {info.block}.{info.label} restore read 0x{got:08x} "
-            f"!= reset 0x{info.reset:08x} under mask 0x{graded:08x}"
+            f"!= 0x{want:08x} (reset 0x{info.reset:08x}) under mask 0x{graded:08x}"
         )
         self.write_ok += 1
 
-    async def touch_write(self, info: RegInfo, x: int) -> int:
+    async def touch_write(self, info: RegInfo, x: int) -> tuple[int, int]:
         """RW storage proof: write ``x``, check ``(read & mask) == (x & mask)``.
 
-        Returns the readback the compare graded, before the restore.
+        The word-0 bits that no field holds are written with the complement of
+        their value before the write, so a register that stores one moves it.
+
+        Returns the value written and the readback the compare graded, before
+        the restore.
 
         Inbound-filter START/END compare against the same-beat wrap model
         instead of ``x``: the peer is at reset here (each touch restores before
@@ -1149,6 +1166,8 @@ class SepRegBitBash:
             f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.label} @0x{info.addr:08x} "
             f"resp={resp} before write"
         )
+        nofield = nofield_bits(info)
+        x = (x & ~nofield) | (~before & nofield)
         wr = await self._wr(info.addr, x, name=f"{tag}_wr")
         assert wr == 0, f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.label} write resp={wr}"
         if shadowed:
@@ -1179,12 +1198,14 @@ class SepRegBitBash:
             )
         rd, got = await self._rd(info.addr, name=f"{tag}_restore")
         assert rd == 0, f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.label} restore read resp={rd}"
-        assert got & graded == info.reset & graded, (
+        want = restore_value(info, before)
+        assert got & graded == want & graded, (
             f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.label} restore read "
-            f"0x{got:08x} != reset 0x{info.reset:08x} under mask 0x{graded:08x}"
+            f"0x{got:08x} != 0x{want:08x} (reset 0x{info.reset:08x}) under mask 0x{graded:08x}"
         )
         self.touch_ok += 1
-        return after
+        self.touch_nofield += nofield != 0
+        return x, after
 
 
 def _selftest() -> None:
