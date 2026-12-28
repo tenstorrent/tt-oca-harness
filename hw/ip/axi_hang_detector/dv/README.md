@@ -57,6 +57,7 @@ Tests
   fewer-than-threshold cycles never times out.
 * `ahd_read_completion_test` — a read beat finishes the read only when `r_last`
   is high: with it `irq_o` stays low, without it the detector still times out.
+
 Expected behaviour is taken from `../README.md`.
 
 Scope
