@@ -169,10 +169,8 @@ Checkers:
                     a locked target completes the operation with an error;
                     ``efuse_interface_ctrl.rdl:90-101``; the field is read-only and holds its value
                     until the next program completes, so ``pre_status`` is read before the go).
-                    ``go_resp`` of the refused program is logged and is no term of this
-                    check (no text states the response of its go write); as for every
-                    register write that no check grades, a code that is not OKAY stops
-                    the leaf.
+                    ``go_resp`` of the refused program is logged, not graded: no text
+                    states the response of its go write.
   CHK-LOCK-EXEMPT   exempt cell: ``LC_STATE``, ``LOCKS`` and ``LOCKS_SPARE`` read their
                     staged values through the frontdoor with every assigned lock bit
                     burned, except the signing-policy lock bits, which read 0, and a
@@ -226,10 +224,11 @@ Checkers:
                     ``SYS_DIS`` as SLVERR (``otp_fuse_controller.adoc:117-120``); on
                     the two writable policy fields no write is blocked, and the line
                     is ``CHK-LOCK-ORDER-RESP N/A``. ``CHK-LOCK-ORDER-WR-RESP``
-                    grades every write that no lock blocks as OKAY: the field
-                    writes before the lock, the lock write and the zero writes to
-                    ``LOCKS`` (which has no lock slot, ``:125``), and the post-lock
-                    writes of the two policy fields (``:136-138``).
+                    grades every write that no lock blocks as OKAY: the control
+                    write on the second slot, the field writes before the lock,
+                    the lock write and the zero writes to ``LOCKS`` (which has no
+                    lock slot, ``:125``), and the post-lock writes of the two
+                    policy fields (``:136-138``).
   CHK-LOCK-SLOT0-STORE order cell, after CHK-LOCK-ORDER: a write of ``LOCKS`` bits [1:0]
                     (slot 0, ``LC_STATE``) reads both bits 1, and a later write of 0
                     leaves both 1 (``sep_efuse_map.rdl`` ``LOCKS``, woset); no
@@ -2037,7 +2036,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         cstaged = [img.words[field_word(cname) + k] & _WORD for k in range(field_n_words(cname))]
         cexp = list(cstaged)
         cexp[cbit["word"]] |= 1 << cbit["bit"]
-        await self._wr(
+        control_resp = await self._wr(
             shadow_addr(cname, cbit["word"]),
             cstaged[cbit["word"]] | (1 << cbit["bit"]),
             shadow=True,
@@ -2116,7 +2115,9 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         final = self._probe(name)
         third = (final[wc] >> bc) & 1
         ok &= lock_after_zero == 1 and locks_after == (1 << lock_bit) and final == gold
-        allowed = [*legal_resps, lock_resp, *zero_resps, *(after_lock_resps if lands else ())]
+        allowed = [control_resp, *legal_resps, lock_resp, *zero_resps]
+        if lands:
+            allowed += after_lock_resps
         ok &= self._grade(
             "LOCK-ORDER-WR-RESP",
             all(r == _RESP_OKAY for r in allowed),
@@ -2124,6 +2125,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
             exp_resp="OKAY",
             n_allowed=len(allowed),
             lands_under_lock=int(lands),
+            control_wr_resp=resp_name(control_resp),
             legal_wr_resp="/".join(resp_name(r) for r in legal_resps) or "none",
             lock_wr_resp=resp_name(lock_resp),
             zero_wr_resp="/".join(resp_name(r) for r in zero_resps),

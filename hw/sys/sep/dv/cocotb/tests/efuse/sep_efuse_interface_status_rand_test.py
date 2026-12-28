@@ -110,10 +110,11 @@ Checkers:
                    enable set as its twin.
   CHK-IF-READ-LIFE  every accepted read twin, sampled on each ``clk_i`` at
                    ``efuse_read_busy_o`` and ``efuse_read_done_o`` from before the go
-                   to the end of W: busy is 1 in exactly one run, the one response at
-                   ``efuse_shim_resp_valid_o`` starts inside that run, done is 0 on
-                   every clock strictly inside it (at least one), and done is 1 on the
-                   first clock after it (``read_busy``: the read is in
+                   to the end of W: busy is 1 in exactly one run,
+                   ``efuse_shim_resp_valid_o`` is 1 on exactly one clock, inside that
+                   run (one strobe per word, ``hw/ip/efuse/doc/interface.adoc``,
+                   Fuse Command Protocol), done is 0 on every clock strictly inside it
+                   (at least one), and done is 1 on the first clock after it (``read_busy``: the read is in
                    progress; ``read_done``: the read has completed, cleared when the
                    next ``efuse_read_go`` is accepted). Done is 1 before each twin go,
                    from the case frame read or a refused read. The first and last busy
@@ -647,7 +648,8 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
             elif busy:
                 runs[-1] = (runs[-1][0], i)
         busy_clocks = sum(b for b, _d, _r in samples)
-        resps = [i for i, s in enumerate(samples) if s[2] and (i == 0 or not samples[i - 1][2])]
+        # Strobes may come on consecutive clocks, so each clock with valid 1 is a response.
+        resps = [i for i, s in enumerate(samples) if s[2]]
         inside_clocks = 0
         resp_in_busy = 0
         done_inside: Any = "na"
