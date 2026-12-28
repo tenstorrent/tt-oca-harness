@@ -62,9 +62,9 @@ generator disabled (``RING_OSC_ENABLE`` = 0, restored after): software changes
 a lane's sample-clock source or divide only while that generator is disabled.
 CTRL-GEN-OFF reads ``RING_OSC_ENABLE`` back after the disable (0) and after the
 restore (its reset value) in every window. CTRL-RANDCFG counts those windows.
-HMAC, KMAC and OTBN contribute INTR_ENABLE only -- the generated interrupt
-shim, so those rows are block decode/storage evidence, not evidence about
-the engine.
+HMAC and OTBN contribute INTR_ENABLE only -- the generated interrupt shim.
+KMAC adds its prefix words, entropy period and shadowed refresh threshold.
+These rows are block decode/storage evidence, not evidence about the engine.
 
 AES IV_0..3 and DATA_OUT_0..3 leave the CHK-RESET compare. The RDL declares a
 reset of 0, but aes.hjson:550,563,607,620 and programmers_guide.md:8-11 state

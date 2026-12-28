@@ -1397,6 +1397,8 @@ HELD_TARGETS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("crypto", ("OTBN", "HMAC", "KMAC")),
     ("io", ("SPI_CONTROLLER",)),
 )
+# The register of each block of a multi-block target that every seed holds.
+HELD_BLOCK_REG = "INTR_ENABLE"
 SRAM_BASE = sym("SEP_SRAM_MEM_BASE_ADDR")
 SRAM_SIZE = sym("SEP_SRAM_MEM_SIZE")
 SRAM_PAGE = 0x1000
@@ -1534,7 +1536,10 @@ class SepReadyPressureCfg:
         targets = []
         for label, blocks in HELD_TARGETS:
             pool = _held_pool(blocks)
-            picked = rng.sample(pool, min(HELD_MAX_WORDS, len(pool)))
+            fixed = [i for i in pool if len(blocks) > 1 and i.name == HELD_BLOCK_REG]
+            rest = [i for i in pool if i not in fixed]
+            picked = fixed + rng.sample(rest, min(HELD_MAX_WORDS - len(fixed), len(rest)))
+            rng.shuffle(picked)
             words = distinct_words(label, picked, rng)
             targets.append(
                 HeldTarget(
@@ -1876,12 +1881,13 @@ class SepReadyPressure:
             self._check("CHK-HELD-RSP", f"{t.label} readback {w.name}", res, 0, w.new, w.mask)
         self.test.logger.info(
             "CHK-HELD-RSP PASS: target=%s %d read(s) under RREADY hold (%s) and %d write(s) "
-            "under BREADY hold (%s) answered OKAY on their IDs with the primed and written values",
+            "under BREADY hold (%s) answered OKAY on their IDs with the primed and written values: %s",
             t.label,
             len(t.words),
             rhold,
             len(t.words),
             bhold,
+            ", ".join(w.name for w in t.words),
         )
 
     async def run_syscsr_held_b(self) -> None:
@@ -2179,6 +2185,10 @@ def _selftest() -> None:
             assert w.mask and (w.prime & w.mask) != (w.new & w.mask), w
         for t in rp.held:
             assert len(t.words) >= HELD_MIN_WORDS, t.label
+            blocks = dict(HELD_TARGETS).get(t.label, ())
+            if len(blocks) > 1:
+                names = {w.name for w in t.words}
+                assert {f"{b}.{HELD_BLOCK_REG}" for b in blocks} <= names, (t.label, names)
             assert _distinct(t.words), t.label
             assert len(set(t.read_ids)) == len(set(t.write_ids)) == len(t.words), t.label
         assert not {w.addr for w in rp.sys_reads} & set(rp.sys_final), rp.summary()

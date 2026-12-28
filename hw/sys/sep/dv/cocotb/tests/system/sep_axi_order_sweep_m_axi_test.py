@@ -86,7 +86,7 @@ AxCACHE 0, IDs 0..3, at most four in flight, RREADY and BREADY high.
                     VALID without READY in each of the SETTLE clocks before the
                     first B (R) handshake, so the path is full at the release.
   CHK-INB-TGT-WRITE per target, four registers (SRAM words) on four IDs, each
-                    register on its own ID (three on the crypto region),
+                    register on its own ID,
                     primed first as CTRL-INB-TGT-PRIME (the complement of its
                     final value under its mask, read back), and
                     at least 48 single-beat writes in all, the same count on
