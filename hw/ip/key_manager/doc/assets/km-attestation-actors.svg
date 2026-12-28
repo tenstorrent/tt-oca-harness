@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+<!-- SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1168" height="486" viewBox="0 0 1168 486" role="img" aria-labelledby="title desc">
+<title id="title">Actors of attestation</title>
+<desc id="desc">Three areas side by side. Outside the part: the certificate authority, which certifies the identity key; the verifier, which checks the chain of certificates; and the tester, which runs the provisioning flow. They exchange only public keys and certificates with SEP software. The SEP outside the Key Manager: the SEP CPU, which runs in this order the SEP boot ROM, which is immutable and which its specification calls BL0, then BL1, which is mutable and is the first mutable code, then BL2, BL3 or the runtime, which are mutable; and the SEP hardware, which is the SEP fuse controller with DEVICE_UID and its lock bits, the life-cycle controller with the device state, the SEP reset controller with the Key Manager reset, and the crypto engines with the crypto interconnect. The Key Manager: the KM CPU, which runs either the KM ROM, which is immutable and during which the Key Manager is in ROM mode, or loaded KM firmware, which is mutable and is loaded by SEP software; the new Key Manager hardware, which is the PCR vault, the SHA-2 engine, the attestation key vault and the engine ownership bits; and the KPV, which holds the keys of the KM key chain. Between the SEP CPU and the KM CPU is the mailbox, which carries requests and answers. From the SEP hardware to the Key Manager hardware run hardwired signals: DEVICE_UID, the device state and attestation-off. From the Key Manager to the crypto engines run the key ports and the front-door paths.</desc>
+<defs>
+<marker id="ae" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L10,4.5 L0,9 Z" fill="#103525"/></marker>
+<marker id="as" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="3" refY="4.5" orient="auto"><path d="M10,0 L0,4.5 L10,9 Z" fill="#103525"/></marker>
+<marker id="ge" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="7" refX="5" refY="3.5" orient="auto"><path d="M0,0 L8,3.5 L0,7 Z" fill="#5b6670"/></marker>
+<style>
+text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
+.b { font-size: 17px; font-weight: bold; fill: #103525; }
+.bs { font-size: 15px; font-weight: bold; fill: #103525; }
+.s { font-size: 13px; fill: #484848; }
+.area { fill: #ffffff; stroke: #77736b; stroke-width: 1.5; }
+.core { fill: #ffffff; stroke: #937027; stroke-width: 2; }
+.external { fill: #f2f2f2; stroke: #77736b; stroke-width: 1.5; }
+.new { fill: #e8f0e8; stroke: #336633; stroke-width: 2; }
+.axi { fill: none; stroke: #103525; stroke-width: 2.5; marker-start: url(#as); marker-end: url(#ae); }
+.der { fill: none; stroke: #103525; stroke-width: 2.5; marker-end: url(#ae); }
+.sigo { fill: none; stroke: #5b6670; stroke-width: 1.5; marker-end: url(#ge); }
+</style>
+</defs>
+<rect width="1168" height="486" fill="#ffffff"/>
+
+<!-- Area: outside the part -->
+<rect class="area" x="16" y="46" width="210" height="424" rx="8"/>
+<text class="b" x="121" y="72" text-anchor="middle">Outside the part</text>
+<rect class="external" x="32" y="92" width="178" height="66" rx="6"/>
+<text class="bs" x="121" y="120" text-anchor="middle">Certificate authority</text>
+<text class="s" x="121" y="138" text-anchor="middle">certifies the identity key</text>
+<rect class="external" x="32" y="172" width="178" height="66" rx="6"/>
+<text class="bs" x="121" y="200" text-anchor="middle">Verifier</text>
+<text class="s" x="121" y="218" text-anchor="middle">checks the certificates</text>
+<rect class="external" x="32" y="252" width="178" height="66" rx="6"/>
+<text class="bs" x="121" y="280" text-anchor="middle">Tester</text>
+<text class="s" x="121" y="298" text-anchor="middle">runs the provisioning flow</text>
+<text class="s" x="121" y="352" text-anchor="middle">Exchanged with</text>
+<text class="s" x="121" y="369" text-anchor="middle">SEP software:</text>
+<text class="s" x="121" y="386" text-anchor="middle">public keys and</text>
+<text class="s" x="121" y="403" text-anchor="middle">certificates only</text>
+
+<!-- Area: SEP outside the Key Manager -->
+<rect class="area" x="262" y="46" width="380" height="424" rx="8"/>
+<text class="b" x="452" y="72" text-anchor="middle">SEP, outside the Key Manager</text>
+<rect class="external" x="278" y="92" width="348" height="196" rx="6"/>
+<text class="bs" x="452" y="114" text-anchor="middle">SEP CPU runs, in this order</text>
+<rect class="core" x="292" y="126" width="320" height="44" rx="5"/>
+<text class="bs" x="452" y="144" text-anchor="middle">SEP boot ROM</text>
+<text class="s" x="452" y="161" text-anchor="middle">immutable; its specification calls it BL0</text>
+<rect class="core" x="292" y="178" width="320" height="44" rx="5"/>
+<text class="bs" x="452" y="196" text-anchor="middle">BL1</text>
+<text class="s" x="452" y="213" text-anchor="middle">mutable; the first mutable code</text>
+<rect class="core" x="292" y="230" width="320" height="44" rx="5"/>
+<text class="bs" x="452" y="248" text-anchor="middle">BL2, BL3 or the runtime</text>
+<text class="s" x="452" y="265" text-anchor="middle">mutable</text>
+<rect class="external" x="278" y="304" width="348" height="150" rx="6"/>
+<text class="bs" x="452" y="328" text-anchor="middle">SEP hardware</text>
+<text class="s" x="294" y="354">SEP fuse controller: DEVICE_UID, lock bits</text>
+<text class="s" x="294" y="378">life-cycle controller: device state</text>
+<text class="s" x="294" y="402">SEP reset controller: Key Manager reset</text>
+<text class="s" x="294" y="426">crypto engines and crypto interconnect</text>
+
+<!-- Area: Key Manager -->
+<rect class="area" x="770" y="46" width="382" height="424" rx="8"/>
+<text class="b" x="961" y="72" text-anchor="middle">Key Manager</text>
+<rect class="external" x="786" y="92" width="350" height="144" rx="6"/>
+<text class="bs" x="961" y="114" text-anchor="middle">KM CPU runs one of</text>
+<rect class="core" x="802" y="126" width="318" height="44" rx="5"/>
+<text class="bs" x="961" y="144" text-anchor="middle">KM ROM</text>
+<text class="s" x="961" y="161" text-anchor="middle">immutable; the Key Manager is in ROM mode</text>
+<rect class="core" x="802" y="178" width="318" height="44" rx="5"/>
+<text class="bs" x="961" y="196" text-anchor="middle">Loaded KM firmware</text>
+<text class="s" x="961" y="213" text-anchor="middle">mutable; loaded by SEP software</text>
+<rect class="new" x="786" y="252" width="350" height="128" rx="6"/>
+<text class="bs" x="961" y="276" text-anchor="middle">New Key Manager hardware</text>
+<text class="s" x="802" y="300">PCR vault</text>
+<text class="s" x="802" y="322">SHA-2 engine</text>
+<text class="s" x="802" y="344">attestation key vault</text>
+<text class="s" x="802" y="366">engine ownership bits</text>
+<rect class="core" x="786" y="396" width="350" height="58" rx="6"/>
+<text class="bs" x="961" y="420" text-anchor="middle">KPV</text>
+<text class="s" x="961" y="438" text-anchor="middle">keys of the KM key chain</text>
+
+<!-- Outside the part <-> SEP software -->
+<path class="axi" d="M230,190 L274,190"/>
+
+<!-- Mailbox between the SEP CPU and the KM CPU -->
+<path class="axi" d="M630,164 L782,164"/>
+<text class="bs" x="706" y="152" text-anchor="middle">mailbox</text>
+<text class="s" x="706" y="186" text-anchor="middle">requests and</text>
+<text class="s" x="706" y="202" text-anchor="middle">answers</text>
+
+<!-- Hardwired signals from the SEP hardware to the Key Manager hardware -->
+<path class="sigo" d="M628,316 L781,316"/>
+<text class="bs" x="706" y="304" text-anchor="middle">hardwired</text>
+<text class="s" x="706" y="336" text-anchor="middle">DEVICE_UID,</text>
+<text class="s" x="706" y="352" text-anchor="middle">device state,</text>
+<text class="s" x="706" y="368" text-anchor="middle">attestation-off</text>
+
+<!-- Key ports and front-door paths from the Key Manager to the crypto engines -->
+<path class="der" d="M768,424 L632,424"/>
+<text class="bs" x="706" y="412" text-anchor="middle">to the engines</text>
+<text class="s" x="706" y="444" text-anchor="middle">key ports and</text>
+<text class="s" x="706" y="460" text-anchor="middle">front-door paths</text>
+</svg>

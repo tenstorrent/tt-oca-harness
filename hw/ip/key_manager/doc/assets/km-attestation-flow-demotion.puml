@@ -1,0 +1,70 @@
+' SPDX-License-Identifier: CC-BY-4.0
+' SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+'
+' Source of km-attestation-flow-demotion.svg.
+' Rendered with PlantUML 1.2026.2 (plantuml -tsvg). After rendering, the SVG gets the font
+' family "Arial, sans-serif" and the two SPDX comments, and loses its textLength and
+' lengthAdjust attributes, so that it renders in the PDF like the other figures.
+@startuml
+skinparam defaultFontName Liberation Sans
+skinparam defaultFontSize 13
+skinparam shadowing false
+skinparam sequenceMessageAlign left
+skinparam maxMessageSize 185
+skinparam ParticipantPadding 2
+skinparam BoxPadding 2
+skinparam sequence {
+  ParticipantBackgroundColor #ffffff
+  ParticipantBorderColor #555555
+  LifeLineBorderColor #888888
+  ArrowColor #333333
+  GroupBorderColor #888888
+  GroupBackgroundColor #fdf6e3
+  GroupBodyBackgroundColor transparent
+  DividerBackgroundColor #e6f0f8
+  DividerBorderColor #888888
+  BoxBorderColor #aaaaaa
+  ReferenceBackgroundColor #ffffff
+  ReferenceBorderColor #888888
+}
+skinparam NoteBackgroundColor #f0f8e6
+skinparam NoteBorderColor #888888
+hide footbox
+autonumber "<b>0"
+box "SEP CPU" #f2f2f2
+participant "SEP boot ROM" as BL0
+participant "BL1" as BL1
+end box
+box "SEP hardware" #e6e6e6
+participant "Life-cycle\ncontroller" as LCC
+participant "SEP fuse\ncontroller" as FUSE
+participant "SEP reset\ncontroller" as RST
+end box
+box "Key Manager" #ffffff
+participant "Key Manager\nhardware" as KMHW
+participant "KM ROM" as ROM
+end box
+ref over BL0, ROM : Flow 1, steps 1 to 15. The current secret is the stage secret of BL1 for "PROD, not demoted".
+== Fetch before the demotion ==
+BL0 -> ROM : fetch requests
+ROM --> BL0 : the certificate of the stage key of BL1 and the public keys of the identity key
+== Demotion ==
+BL0 -> LCC : write DEMOTE_1
+LCC -> KMHW : demotion state 1: demoted
+LCC -> LCC : a debug bit is set:\ndebug access is open
+LCC -> FUSE : debug access has been open
+FUSE -> KMHW : zero in place of DEVICE_UID
+== KM restart by hardware ==
+KMHW -> KMHW : set the device-state\nrestart flag
+KMHW -> RST : start a KM restart
+RST -> RST : close the bus paths\nof the Key Manager
+RST -> KMHW : assert the KM warm reset\nand release it again
+BL0 -> BL1 : start BL1 and hand over\nthe certificate and the\npublic keys, without waiting\nfor the Key Manager
+== Device-state step ==
+ROM -> KMHW : sample the device state:\n"PROD, demotion 1"
+ROM -> ROM : derive the new stage\nsecret of BL1; sign the\ncertificate of its key with\nthe stage key of BL1
+ROM -> KMHW : erase the stage secret\nof BL1 for "PROD, not\ndemoted"; clear the device-\nstate restart flag
+ROM --> BL1 : RESP_KM_READY
+BL1 -> ROM : fetch requests
+ROM --> BL1 : the certificate of the stage key of BL1 for "PROD, demotion 1"
+@enduml

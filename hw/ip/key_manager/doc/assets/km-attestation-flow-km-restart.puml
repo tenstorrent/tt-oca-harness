@@ -1,0 +1,58 @@
+' SPDX-License-Identifier: CC-BY-4.0
+' SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+'
+' Source of km-attestation-flow-km-restart.svg.
+' Rendered with PlantUML 1.2026.2 (plantuml -tsvg). After rendering, the SVG gets the font
+' family "Arial, sans-serif" and the two SPDX comments, and loses its textLength and
+' lengthAdjust attributes, so that it renders in the PDF like the other figures.
+@startuml
+skinparam defaultFontName Liberation Sans
+skinparam defaultFontSize 13
+skinparam shadowing false
+skinparam sequenceMessageAlign left
+skinparam maxMessageSize 185
+skinparam ParticipantPadding 2
+skinparam BoxPadding 2
+skinparam sequence {
+  ParticipantBackgroundColor #ffffff
+  ParticipantBorderColor #555555
+  LifeLineBorderColor #888888
+  ArrowColor #333333
+  GroupBorderColor #888888
+  GroupBackgroundColor #fdf6e3
+  GroupBodyBackgroundColor transparent
+  DividerBackgroundColor #e6f0f8
+  DividerBorderColor #888888
+  BoxBorderColor #aaaaaa
+  ReferenceBackgroundColor #ffffff
+  ReferenceBorderColor #888888
+}
+skinparam NoteBackgroundColor #f0f8e6
+skinparam NoteBorderColor #888888
+hide footbox
+autonumber "<b>0"
+box "SEP CPU" #f2f2f2
+participant "SEP software" as SW
+end box
+box "SEP hardware" #e6e6e6
+participant "SEP reset\ncontroller" as RST
+end box
+box "Key Manager" #ffffff
+participant "Key Manager\nhardware" as KMHW
+participant "KM ROM" as ROM
+end box
+alt SEP software requests the KM restart
+  SW -> RST : write km_sw_rst_n = 0
+  RST -> RST : close the bus paths\nof the Key Manager
+  RST -> KMHW : assert the KM warm reset
+  SW -> RST : write km_sw_rst_n = 1
+  RST -> KMHW : release the KM warm reset;\nopen the bus paths
+else The KM CPU requests the KM restart
+  ROM -> KMHW : write SOFT_RST_CODE
+  KMHW -> KMHW : KM warm reset; the bus\npaths are not closed first
+end
+== Start of the KM ROM ==
+ROM -> KMHW : wipe each engine that\nthe Key Manager owns and\nreturn it to the SEP
+ROM -> KMHW : read the current secret\nand its device state;\nsample the device state:\nno change
+ROM --> SW : RESP_KM_READY
+@enduml

@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+<!-- SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1168" height="368" viewBox="0 0 1168 368" role="img" aria-labelledby="title desc">
+<title id="title">The SHA-2 engine</title>
+<desc id="desc">The SHA-2 engine, a new block of the Key Manager, with who reaches it and what each event does to it. The SHA-2 engine computes SHA-256 and SHA-384 and holds the state of one hash. The KM ROM, on the KM CPU in ROM mode, gives it a message and reads the digest through the KM-internal crossbar. Loaded KM firmware, on the KM CPU outside ROM mode, does the same. SEP software and every other SEP-side master have no bus path to the SHA-2 engine. A cold reset, a KM restart and a KM wipe each clear the state of the engine. A SEP CPU reset has no effect on it.</desc>
+<defs>
+<marker id="ae" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L10,4.5 L0,9 Z" fill="#103525"/></marker>
+<marker id="as" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="3" refY="4.5" orient="auto"><path d="M10,0 L0,4.5 L10,9 Z" fill="#103525"/></marker>
+<marker id="ge" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="7" refX="5" refY="3.5" orient="auto"><path d="M0,0 L8,3.5 L0,7 Z" fill="#5b6670"/></marker>
+<style>
+text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
+.b { font-size: 17px; font-weight: bold; fill: #103525; }
+.bs { font-size: 15px; font-weight: bold; fill: #103525; }
+.s { font-size: 13px; fill: #484848; }
+.h { font-size: 13px; font-weight: bold; fill: #5b6670; }
+.core { fill: #ffffff; stroke: #937027; stroke-width: 2; }
+.external { fill: #f2f2f2; stroke: #77736b; stroke-width: 1.5; }
+.new { fill: #e8f0e8; stroke: #336633; stroke-width: 2; }
+.inner { fill: #ffffff; stroke: #336633; stroke-width: 1.5; }
+.ev { fill: #ffffff; stroke: #5b6670; stroke-width: 1.5; }
+.axi { fill: none; stroke: #103525; stroke-width: 2.5; marker-start: url(#as); marker-end: url(#ae); }
+.rd { fill: none; stroke: #103525; stroke-width: 2.5; marker-start: url(#as); }
+.no { fill: none; stroke: #103525; stroke-width: 2.5; }
+.sigo { fill: none; stroke: #5b6670; stroke-width: 1.5; marker-end: url(#ge); }
+.sign { fill: none; stroke: #5b6670; stroke-width: 1.5; stroke-dasharray: 6 4; marker-end: url(#ge); }
+</style>
+</defs>
+<rect width="1168" height="368" fill="#ffffff"/>
+<text class="h" x="16" y="34">Who reaches the block</text>
+<text class="h" x="862" y="34">What an event does to the block</text>
+<rect class="new" x="476" y="52" width="250" height="234" rx="8"/>
+<text class="b" x="601" y="80" text-anchor="middle">SHA-2 engine</text>
+<rect class="inner" x="494" y="96" width="214" height="30" rx="5"/>
+<text class="bs" x="601" y="116" text-anchor="middle">SHA-256</text>
+<rect class="inner" x="494" y="136" width="214" height="30" rx="5"/>
+<text class="bs" x="601" y="156" text-anchor="middle">SHA-384</text>
+<text class="s" x="601" y="186" text-anchor="middle">It holds the state</text>
+<text class="s" x="601" y="203" text-anchor="middle">of one hash.</text>
+<rect class="core" x="16" y="52" width="290" height="66" rx="6"/>
+<text class="bs" x="161" y="81" text-anchor="middle">KM ROM</text>
+<text class="s" x="161" y="100" text-anchor="middle">on the KM CPU, in ROM mode</text>
+<path class="axi" d="M311,91 L471,91"/>
+<text class="s" x="391" y="84" text-anchor="middle">message in, digest out</text>
+<rect class="core" x="16" y="136" width="290" height="66" rx="6"/>
+<text class="bs" x="161" y="165" text-anchor="middle">Loaded KM firmware</text>
+<text class="s" x="161" y="184" text-anchor="middle">on the KM CPU, outside ROM mode</text>
+<path class="axi" d="M311,175 L471,175"/>
+<text class="s" x="391" y="168" text-anchor="middle">message in, digest out</text>
+<rect class="external" x="16" y="220" width="290" height="66" rx="6"/>
+<text class="bs" x="161" y="249" text-anchor="middle">SEP software</text>
+<text class="s" x="161" y="268" text-anchor="middle">and every other SEP-side master</text>
+<text class="s" x="391" y="252" text-anchor="middle">no bus path</text>
+<rect class="ev" x="862" y="52" width="290" height="51" rx="5"/>
+<text class="bs" x="1007" y="74" text-anchor="middle">Cold reset</text>
+<text class="s" x="1007" y="92" text-anchor="middle">clears the state of the engine</text>
+<path class="sigo" d="M862,77 L732,77"/>
+<rect class="ev" x="862" y="113" width="290" height="51" rx="5"/>
+<text class="bs" x="1007" y="135" text-anchor="middle">KM restart</text>
+<text class="s" x="1007" y="153" text-anchor="middle">clears the state of the engine</text>
+<path class="sigo" d="M862,138 L732,138"/>
+<rect class="ev" x="862" y="174" width="290" height="51" rx="5"/>
+<text class="bs" x="1007" y="196" text-anchor="middle">KM wipe</text>
+<text class="s" x="1007" y="214" text-anchor="middle">clears the state of the engine</text>
+<path class="sigo" d="M862,199 L732,199"/>
+<rect class="ev" x="862" y="235" width="290" height="51" rx="5"/>
+<text class="bs" x="1007" y="257" text-anchor="middle">SEP CPU reset</text>
+<text class="s" x="1007" y="275" text-anchor="middle">no effect</text>
+<rect class="new" x="16" y="306" width="40" height="18" rx="4"/>
+<text class="s" x="64" y="320">New block</text>
+<rect class="core" x="150" y="306" width="40" height="18" rx="4"/>
+<text class="s" x="198" y="320">Code on the KM CPU</text>
+<rect class="external" x="346" y="306" width="40" height="18" rx="4"/>
+<text class="s" x="394" y="320">Outside the Key Manager</text>
+<rect class="ev" x="570" y="306" width="40" height="18" rx="4"/>
+<text class="s" x="618" y="320">Event</text>
+<path class="axi" d="M20,345 L56,345"/>
+<text class="s" x="70" y="350">Access through the KM-internal crossbar</text>
+<path class="no" d="M346,345 L374,345 M374,336 L374,354"/>
+<text class="s" x="394" y="350">Access that hardware refuses</text>
+<path class="sigo" d="M606,345 L642,345"/>
+<text class="s" x="656" y="350">The event changes the block</text>
+</svg>

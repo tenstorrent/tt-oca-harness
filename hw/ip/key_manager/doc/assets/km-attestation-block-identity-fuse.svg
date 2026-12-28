@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+<!-- SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1168" height="460" viewBox="0 0 1168 460" role="img" aria-labelledby="title desc">
+<title id="title">The identity fuse</title>
+<desc id="desc">The identity fuse, with who reaches the fuse field DEVICE_UID and what changes the value that is read. DEVICE_UID has 256 bits, one value for each chiplet, and two lock fuse bits, which are set when the part is provisioned. Two read-lock bits for it are in KMCSR. Its value is delivered hardwired to the Key Manager only. The KM ROM, at its first start after a cold reset, reads the value once and then sets the cold read lock. For loaded KM firmware and for the KM ROM at a later start the read gives zero. SEP software and JTAG can neither read nor program the field through the SEP fuse controller. The value is delivered to no other block. In secure test mode zero is delivered. Once debug access has been open, zero is delivered until a power-on reset. While the cold read lock is set, the read gives zero until a cold reset. While the attestation-off input is set, the read gives zero. A cold reset senses the fuses again and clears the read locks. A power-on reset ends the zero rule for debug access.</desc>
+<defs>
+<marker id="ae" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L10,4.5 L0,9 Z" fill="#103525"/></marker>
+<marker id="as" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="9" refX="3" refY="4.5" orient="auto"><path d="M10,0 L0,4.5 L10,9 Z" fill="#103525"/></marker>
+<marker id="ge" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="7" refX="5" refY="3.5" orient="auto"><path d="M0,0 L8,3.5 L0,7 Z" fill="#5b6670"/></marker>
+<style>
+text { font-family: Arial, sans-serif; font-size: 15px; fill: #484848; }
+.b { font-size: 17px; font-weight: bold; fill: #103525; }
+.bs { font-size: 15px; font-weight: bold; fill: #103525; }
+.s { font-size: 13px; fill: #484848; }
+.h { font-size: 13px; font-weight: bold; fill: #5b6670; }
+.core { fill: #ffffff; stroke: #937027; stroke-width: 2; }
+.external { fill: #f2f2f2; stroke: #77736b; stroke-width: 1.5; }
+.new { fill: #e8f0e8; stroke: #336633; stroke-width: 2; }
+.inner { fill: #ffffff; stroke: #336633; stroke-width: 1.5; }
+.ev { fill: #ffffff; stroke: #5b6670; stroke-width: 1.5; }
+.axi { fill: none; stroke: #103525; stroke-width: 2.5; marker-start: url(#as); marker-end: url(#ae); }
+.rd { fill: none; stroke: #103525; stroke-width: 2.5; marker-start: url(#as); }
+.no { fill: none; stroke: #103525; stroke-width: 2.5; }
+.sigo { fill: none; stroke: #5b6670; stroke-width: 1.5; marker-end: url(#ge); }
+.sign { fill: none; stroke: #5b6670; stroke-width: 1.5; stroke-dasharray: 6 4; marker-end: url(#ge); }
+</style>
+</defs>
+<rect width="1168" height="460" fill="#ffffff"/>
+<text class="h" x="16" y="34">Who reaches the field</text>
+<text class="h" x="862" y="34">What changes the value that is read</text>
+<rect class="new" x="476" y="52" width="250" height="326" rx="8"/>
+<text class="b" x="601" y="80" text-anchor="middle">Identity fuse</text>
+<rect class="inner" x="494" y="96" width="214" height="46" rx="5"/>
+<text class="bs" x="601" y="116" text-anchor="middle">DEVICE_UID</text>
+<text class="s" x="601" y="133" text-anchor="middle">256 bits, one value per chiplet</text>
+<rect class="inner" x="494" y="152" width="214" height="46" rx="5"/>
+<text class="bs" x="601" y="172" text-anchor="middle">Two lock fuse bits</text>
+<text class="s" x="601" y="189" text-anchor="middle">set when the part is provisioned</text>
+<rect class="inner" x="494" y="208" width="214" height="46" rx="5"/>
+<text class="bs" x="601" y="228" text-anchor="middle">Two read-lock bits</text>
+<text class="s" x="601" y="245" text-anchor="middle">in KMCSR, for the KM CPU</text>
+<text class="s" x="601" y="274" text-anchor="middle">delivered hardwired</text>
+<text class="s" x="601" y="291" text-anchor="middle">to the Key Manager only</text>
+<rect class="core" x="16" y="52" width="290" height="68" rx="6"/>
+<text class="bs" x="161" y="82" text-anchor="middle">KM ROM</text>
+<text class="s" x="161" y="101" text-anchor="middle">at its first start after a cold reset</text>
+<path class="rd" d="M311,92 L476,92"/>
+<text class="s" x="391" y="85" text-anchor="middle">one read, then the lock</text>
+<rect class="core" x="16" y="138" width="290" height="68" rx="6"/>
+<text class="bs" x="161" y="168" text-anchor="middle">Loaded KM firmware</text>
+<text class="s" x="161" y="187" text-anchor="middle">and the KM ROM at a later start</text>
+<path class="no" d="M306,178 L462,178 M462,169 L462,187"/>
+<text class="s" x="391" y="171" text-anchor="middle">the read gives zero</text>
+<rect class="external" x="16" y="224" width="290" height="68" rx="6"/>
+<text class="bs" x="161" y="254" text-anchor="middle">SEP software and JTAG</text>
+<text class="s" x="161" y="273" text-anchor="middle">through the SEP fuse controller</text>
+<path class="no" d="M306,264 L462,264 M462,255 L462,273"/>
+<text class="s" x="391" y="257" text-anchor="middle">no access</text>
+<rect class="external" x="16" y="310" width="290" height="68" rx="6"/>
+<text class="bs" x="161" y="340" text-anchor="middle">Every other block</text>
+<text class="s" x="161" y="359" text-anchor="middle">of the SEP</text>
+<text class="s" x="391" y="343" text-anchor="middle">not delivered</text>
+<rect class="ev" x="862" y="52" width="290" height="46" rx="5"/>
+<text class="bs" x="1007" y="72" text-anchor="middle">Secure test mode</text>
+<text class="s" x="1007" y="90" text-anchor="middle">zero is delivered</text>
+<path class="sigo" d="M862,75 L732,75"/>
+<rect class="ev" x="862" y="108" width="290" height="46" rx="5"/>
+<text class="bs" x="1007" y="128" text-anchor="middle">Debug access has been open</text>
+<text class="s" x="1007" y="146" text-anchor="middle">zero is delivered until a power-on reset</text>
+<path class="sign" d="M862,131 L732,131"/>
+<rect class="ev" x="862" y="164" width="290" height="46" rx="5"/>
+<text class="bs" x="1007" y="184" text-anchor="middle">Cold read lock, while set</text>
+<text class="s" x="1007" y="202" text-anchor="middle">the read gives zero until a cold reset</text>
+<path class="sigo" d="M862,187 L732,187"/>
+<rect class="ev" x="862" y="220" width="290" height="46" rx="5"/>
+<text class="bs" x="1007" y="240" text-anchor="middle">Attestation-off input, while set</text>
+<text class="s" x="1007" y="258" text-anchor="middle">the read gives zero</text>
+<path class="sign" d="M862,243 L732,243"/>
+<rect class="ev" x="862" y="276" width="290" height="46" rx="5"/>
+<text class="bs" x="1007" y="296" text-anchor="middle">Cold reset</text>
+<text class="s" x="1007" y="314" text-anchor="middle">fuses sensed again, read locks cleared</text>
+<path class="sigo" d="M862,299 L732,299"/>
+<rect class="ev" x="862" y="332" width="290" height="46" rx="5"/>
+<text class="bs" x="1007" y="352" text-anchor="middle">Power-on reset</text>
+<text class="s" x="1007" y="370" text-anchor="middle">ends the zero rule for debug access</text>
+<path class="sign" d="M862,355 L732,355"/>
+<rect class="new" x="16" y="398" width="40" height="18" rx="4"/>
+<text class="s" x="64" y="412">New field</text>
+<rect class="core" x="150" y="398" width="40" height="18" rx="4"/>
+<text class="s" x="198" y="412">Code on the KM CPU</text>
+<rect class="external" x="346" y="398" width="40" height="18" rx="4"/>
+<text class="s" x="394" y="412">Outside the Key Manager</text>
+<rect class="ev" x="570" y="398" width="40" height="18" rx="4"/>
+<text class="s" x="618" y="412">Event or condition</text>
+<path class="axi" d="M20,437 L56,437"/>
+<text class="s" x="70" y="442">Access that hardware allows</text>
+<path class="no" d="M346,437 L374,437 M374,428 L374,446"/>
+<text class="s" x="394" y="442">Access that hardware refuses</text>
+<path class="sigo" d="M606,437 L642,437"/>
+<text class="s" x="656" y="442">It changes what is read</text>
+<path class="sign" d="M876,437 L912,437"/>
+<text class="s" x="926" y="442">New hardwired signal</text>
+</svg>

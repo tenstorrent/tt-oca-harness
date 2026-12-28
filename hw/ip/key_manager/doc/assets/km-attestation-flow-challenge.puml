@@ -1,0 +1,51 @@
+' SPDX-License-Identifier: CC-BY-4.0
+' SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+'
+' Source of km-attestation-flow-challenge.svg.
+' Rendered with PlantUML 1.2026.2 (plantuml -tsvg). After rendering, the SVG gets the font
+' family "Arial, sans-serif" and the two SPDX comments, and loses its textLength and
+' lengthAdjust attributes, so that it renders in the PDF like the other figures.
+@startuml
+skinparam defaultFontName Liberation Sans
+skinparam defaultFontSize 13
+skinparam shadowing false
+skinparam sequenceMessageAlign left
+skinparam maxMessageSize 185
+skinparam ParticipantPadding 2
+skinparam BoxPadding 2
+skinparam sequence {
+  ParticipantBackgroundColor #ffffff
+  ParticipantBorderColor #555555
+  LifeLineBorderColor #888888
+  ArrowColor #333333
+  GroupBorderColor #888888
+  GroupBackgroundColor #fdf6e3
+  GroupBodyBackgroundColor transparent
+  DividerBackgroundColor #e6f0f8
+  DividerBorderColor #888888
+  BoxBorderColor #aaaaaa
+  ReferenceBackgroundColor #ffffff
+  ReferenceBorderColor #888888
+}
+skinparam NoteBackgroundColor #f0f8e6
+skinparam NoteBorderColor #888888
+hide footbox
+autonumber "<b>0"
+box "Outside the part" #ffffff
+participant "Verifier" as V
+end box
+box "SEP CPU" #f2f2f2
+participant "SEP software" as SW
+end box
+box "Key Manager" #ffffff
+participant "Key Manager\nhardware" as KMHW
+participant "KM ROM" as ROM
+end box
+V -> SW : nonce
+SW -> ROM : challenge request with the nonce
+ROM -> KMHW : read the current secret\nfrom the attestation\nkey vault
+ROM -> ROM : generate the current key;\nsign a fixed mark and the\nnonce with both key pairs;\nerase the private keys
+ROM --> SW : the two signatures
+SW --> V : the certificates of the boot\nand the two signatures
+V -> V : check the chain of certificates,\nthe measurements and the\ndevice state in them, and the\ntwo signatures on the nonce
+@enduml
