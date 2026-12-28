@@ -107,9 +107,10 @@ Checkers:
                    enable set as its twin.
   CHK-IF-READ-LIFE  every accepted read twin, sampled on each ``clk_i`` at
                    ``efuse_read_busy_o`` and ``efuse_read_done_o`` from before the go
-                   to the end of W: busy is 1 in exactly one run of one or more
-                   clocks, done is 0 on every clock strictly inside that run, and done
-                   is 1 on the first clock after it (``read_busy``: the read is in
+                   to the end of W: busy is 1 in exactly one run, the one response at
+                   ``efuse_shim_resp_valid_o`` starts inside that run, done is 0 on
+                   every clock strictly inside it (at least one), and done is 1 on the
+                   first clock after it (``read_busy``: the read is in
                    progress; ``read_done``: the read has completed, cleared when the
                    next ``efuse_read_go`` is accepted). Done is 1 before each twin go,
                    from the case frame read or a refused read. The first and last busy
@@ -617,41 +618,62 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         return n, ok_twin and ok_life
 
     async def _read_life_watch(self, st: dict[str, Any]) -> None:
-        """Sample (``efuse_read_busy_o``, ``efuse_read_done_o``) on every ``clk_i`` while ``st["on"]``."""
+        """Sample read busy, read done and the shim response valid on every ``clk_i``."""
         dut = cocotb.top
         while st["on"]:
             await RisingEdge(dut.clk_i)
             await ReadOnly()
-            st["samples"].append((self.rd(dut.efuse_read_busy_o), self.rd(dut.efuse_read_done_o)))
+            st["samples"].append(
+                (
+                    self.rd(dut.efuse_read_busy_o),
+                    self.rd(dut.efuse_read_done_o),
+                    self.rd(dut.efuse_shim_resp_valid_o),
+                )
+            )
         await NextTimeStep()
 
-    def _read_life(self, case: str, addr: int, samples: list[tuple[int, int]]) -> bool:
-        """CHK-IF-READ-LIFE: one busy run, done 0 strictly inside it, done 1 on the clock after it."""
+    def _read_life(self, case: str, addr: int, samples: list[tuple[int, int, int]]) -> bool:
+        """CHK-IF-READ-LIFE: one busy run that holds the one shim response, done 0 strictly
+        inside it (at least one clock), done 1 on the clock after it."""
         runs: list[tuple[int, int]] = []
-        for i, (busy, _done) in enumerate(samples):
+        for i, (busy, _done, _resp) in enumerate(samples):
             if busy and (i == 0 or not samples[i - 1][0]):
                 runs.append((i, i))
             elif busy:
                 runs[-1] = (runs[-1][0], i)
-        busy_clocks = sum(b for b, _d in samples)
+        busy_clocks = sum(b for b, _d, _r in samples)
+        resps = [i for i, s in enumerate(samples) if s[2] and (i == 0 or not samples[i - 1][2])]
+        inside_clocks = 0
+        resp_in_busy = 0
         done_inside: Any = "na"
         done_after: Any = "none"
         first: Any = "na"
         last: Any = "na"
         if runs:
             s, e = runs[0]
-            done_inside = sum(d for _b, d in samples[s + 1 : e])
+            inside = samples[s + 1 : e]
+            inside_clocks = len(inside)
+            done_inside = sum(d for _b, d, _r in inside)
+            resp_in_busy = sum(s <= i <= e for i in resps)
             if e + 1 < len(samples):
                 done_after = samples[e + 1][1]
             first, last = samples[s][1], samples[e][1]
         ok = self._grade(
             "IF-READ-LIFE",
-            len(runs) == 1 and done_inside == 0 and done_after == 1,
+            len(runs) == 1
+            and len(resps) == 1
+            and resp_in_busy == 1
+            and inside_clocks >= 1
+            and done_inside == 0
+            and done_after == 1,
             case=case,
             bit_addr=addr,
             clocks=len(samples),
             busy_clocks=busy_clocks,
             busy_runs=len(runs),
+            resps=len(resps),
+            resp_in_busy=resp_in_busy,
+            inside_clocks=inside_clocks,
             done_inside=done_inside,
             done_after_run=done_after,
         )
@@ -661,7 +683,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
             bit_addr=addr,
             done_first_busy=first,
             done_last_busy=last,
-            overlap_clocks=sum(1 for b, d in samples if b and d),
+            overlap_clocks=sum(1 for b, d, _r in samples if b and d),
             busy_clocks=busy_clocks,
             graded=0,
         )
@@ -765,7 +787,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
     # -- cases --------------------------------------------------------------
 
     async def _case_presense(self) -> None:
-        """Steps 6-7: program go before sense done, then the post-sense twin."""
+        """Program go before sense done, then the post-sense twin."""
         dut = cocotb.top
         bit = self.progs["pre_sense"]["addr"]
         self._golden_from_bank()
@@ -832,7 +854,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
             and not win["progs"]
             and unchanged
             and twin_ok
-            and ctl_cmd >= 1,
+            and ctl_cmd == 1,
             addr_resp=RESP_NAME.get(a_resp, a_resp),
             go_resp=RESP_NAME.get(go_resp, go_resp),
             sense_done_at_go=sense_at_go,
@@ -1146,7 +1168,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         await self._cold_reset()
 
     async def _case_read_go_no_enable(self) -> None:
-        """Step 8: read go with read_enable 0 sets read_status only."""
+        """Read go with read_enable 0 sets read_status only."""
         bit = self.reads["read_go_no_enable"]["addr"]
         await self._frame("read_go_no_enable")
         pre = await self._pre_go_done("read_go_no_enable", bit)
@@ -1173,7 +1195,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         )
 
     async def _case_oor_read(self) -> None:
-        """Step 9: accepted read of bit 8191, then reads at the four out-of-range addresses."""
+        """Accepted read of bit 8191, then reads at the four out-of-range addresses."""
         await self._frame("oor_read")
         tag = self._step()
         _n, ok = await self._accepted_read("oor_read", _BIT_8191)
@@ -1202,7 +1224,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
             await self._pass(tag, ok)
 
     async def _case_oor_program(self) -> None:
-        """Step 10: programs at the four out-of-range addresses."""
+        """Programs at the four out-of-range addresses."""
         for a in self.oor:
             snap = await self._frame("oor_program")
             pre = await self._pre_go_done("oor_program", a)
@@ -1247,7 +1269,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         await self._pass(tag, ok and pre_bit == 0)
 
     async def _case_lock_program(self) -> None:
-        """Step 11: program on the write-locked field, then the unlocked twin."""
+        """Program on the write-locked field, then the unlocked twin."""
         bit = self.lock_prog["addr"]
         snap = await self._frame("lock_program")
         pre = await self._pre_go_done("lock_program", bit)
@@ -1309,7 +1331,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         )
 
     async def _case_lock_read(self) -> None:
-        """Step 12: read on the read-locked field, then the unlocked twin."""
+        """Read on the read-locked field, then the unlocked twin."""
         bit = self.lock_read["addr"]
         await self._frame("lock_read")
         pre = await self._pre_go_done("lock_read", bit)
@@ -1344,7 +1366,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         await self._pass(tag, ok_st and ok_twin and ok_cmd and ok_done)
 
     async def _case_both_enables(self) -> None:
-        """Step 13: read go with program_enable set; no read command until the cold reset."""
+        """Read go with program_enable set; no read command until the cold reset."""
         dut = cocotb.top
         bit = self.reads["both_enables"]["addr"]
         await self._frame("both_enables")
@@ -1406,7 +1428,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         await self._pass(tag, ok and ok_twin and landed)
 
     async def _case_data0(self) -> None:
-        """Step 14: program with data 0 changes no bank bit; then the data-1 twin."""
+        """Program with data 0 changes no bank bit; then the data-1 twin."""
         bit = self.progs["data0"]["addr"]
         snap = await self._frame("data0")
         pre = await self._pre_go_done("data0", bit)
