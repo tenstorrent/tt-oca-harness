@@ -103,19 +103,10 @@ class smc_gpio_output_driveback_test_seq(SmcCsrSeq):
 
     @staticmethod
     def _resolve_int(sig) -> int:
-        """Read a wide pad-bus vector, resolving X/Z bits to 0 (bit positions
-        preserved). VCS leaves undriven upper pad bits at X (X-init pessimism)
-        while Verilator zero-inits them; this test isolates GPIO wrap 0 by a
-        single-bit delta, so the undriven X bits are irrelevant and safely read
-        as 0. The pad under test is separately required to read a driven 0/1
-        by ``_require_resolved`` before each compare."""
-        v = sig.value
-        try:
-            return int(v)
-        except Exception:  # noqa: BLE001 - X/Z present (VCS undriven pads)
-            s = getattr(v, "binstr", None) or str(v)
-            bits = "".join(c if c in "01" else "0" for c in s if c not in " _")
-            return int(bits, 2) if bits else 0
+        """Read a vector; an X or Z on any bit fails the leaf instead of reading 0."""
+        value = sig.value
+        assert value.is_resolvable, f"{sig._name} reads X or Z: {value}"
+        return int(value)
 
     def _en_vec(self, dut) -> int:
         return self._resolve_int(dut.tb_core2pad_en_o)
@@ -147,10 +138,8 @@ class smc_gpio_output_driveback_test_seq(SmcCsrSeq):
     async def _wrap0_leg(self) -> None:
         dut = cocotb.top
 
-        # Baseline pad-output vectors before any GPIO programming. Undriven upper
-        # pad bits may be X on VCS, so we do NOT require the whole vector to be
-        # resolvable; the single-bit wrap-0 delta below is the real gate (and a
-        # driven bit stuck at X would resolve to 0 and trip those asserts).
+        # Baseline pad-output enables before any GPIO programming. Every bit must
+        # be known: an enable that is unknown here would look like a new one later.
         await ClockCycles(dut.clk_smc_i, 4)
         width = len(dut.tb_core2pad_en_o.value)
         mask = (1 << width) - 1

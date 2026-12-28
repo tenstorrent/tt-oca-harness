@@ -2132,6 +2132,7 @@ Drive `smc_5agent_observability_test_seq`. Each checker below is a named compare
 
 *Scope limit*: The three `tb_gpio_*_any` aggregates cannot be backed in this bench and stay
 observed-only; the scoreboard refuses a stated expectation on them.
+An X or Z on a pad vector fails this entry only in a four-state simulator; the Verilator run is two-state.
 '''''
 
 [[sec-002-smc_6agent_observability_test]]
@@ -2184,6 +2185,7 @@ Drive `smc_6agent_observability_test_seq`. Each checker below is a named compare
 
 *Scope limit*: The ordered `chk_seen` list is a log record of which legs ran, not a compare; the
 composition check is the scoreboard's typed counters.
+An X or Z on a pad vector fails this entry only in a four-state simulator; the Verilator run is two-state.
 '''''
 
 [[sec-003-smc_canonical_smoke_test]]
@@ -2237,7 +2239,7 @@ Drive `smc_canonical_smoke_test_seq`. Each checker below is a named compare the 
 
 *Pass Criteria*: `CHK-CANONICAL-SMOKE`, `CHK-RESET-WAIT-COLD_PRIMARY_ASSERTED`, `CHK-RESET-WAIT-COLD_RELEASED`, `CHK-RESET-WAIT-COOL_PRIMARY_ASSERTED`, `CHK-RESET-WAIT-COOL_RELEASED`, `CHK-RESET-WAIT-PG_ASSERTED` (and 1 more) hold after their compares. Enrolled in: `all`, `hosted`, `combined`, `smoke`.
 
-*Scope limit*: None stated.
+*Scope limit*: An X or Z on a pad vector fails this entry only in a four-state simulator; the Verilator run is two-state.
 '''''
 
 [[sec-004-smc_combined_observability_test]]
@@ -19212,6 +19214,7 @@ draws nothing from the seed.
 `rst_primary_smc_clk_no` as its own reset and can present no request inside the window, so a
 no-response would be the bench's reset rather than the DUT's refusal. The pre-reset fetch count is
 reported as the precondition.
+An X or Z on a pad vector fails this entry only in a four-state simulator; the Verilator run is two-state.
 
 '''''
 
@@ -21856,6 +21859,7 @@ the register reset; an IP-level test with the cold reset asserted alone would. T
 release synchroniser are not separated from each other; only the extension is isolated, by the
 difference. Subsystem 5 represents the 32 subsystems; the hold, force and configuration fields of
 `ss_reset_ctrl_o` are not exported by `tb_top`.
+An X or Z on a pad vector fails this entry only in a four-state simulator; the Verilator run is two-state.
 
 '''''
 
@@ -36362,7 +36366,9 @@ Drive `smc_gpio_multi_sample_test_seq`. Each checker below is a named compare th
 
 *Pass Criteria*: `CHK-GPIO-MULTI-SAMPLE-MATCHES-REF-1`, `CHK-GPIO-MULTI-SAMPLE-MATCHES-REF-2`, `CHK-GPIO-MULTI-SAMPLE-STABLE` hold after their compares. Enrolled in: `all`, `hosted`, `gpio`.
 
-*Scope limit*: None stated.
+*Scope limit*: The scoreboard fails a sample whose pad output or input enables carry an X or Z, and the
+pad-bus control fails when either pad-output vector does. A two-state simulator reads every bit as 0 or 1,
+so the Verilator run of this entry cannot fail these checks; they need a four-state simulator.
 '''''
 
 [[sec-108-smc_gpio_observe_test]]
@@ -36407,7 +36413,9 @@ Drive `smc_gpio_observe_test_seq`. Each checker below is a named compare the DUT
 
 *Pass Criteria*: `CHK-GPIO-PAD-BUS-STABLE`, `CHK-PROBE-CONTROLS`, `CHK-PROBE-GPIO-PAD-BUS-ALIVE` hold after their compares. Enrolled in: `all`, `hosted`, `gpio`.
 
-*Scope limit*: None stated.
+*Scope limit*: The scoreboard fails a sample whose pad output or input enables carry an X or Z, and the
+pad-bus control fails when either pad-output vector does. A two-state simulator reads every bit as 0 or 1,
+so the Verilator run of this entry cannot fail these checks; they need a four-state simulator.
 '''''
 
 [[sec-109-smc_gpio_output_driveback_test]]
@@ -36462,7 +36470,7 @@ Drive `smc_gpio_output_driveback_test_seq`. Each checker below is a named compar
 
 *Pass Criteria*: `CHK-GPIO-OUTPUT-DRIVEBACK`, `CHK-GPIO-PAD-BOTH-DISABLED`, `CHK-GPIO-PAD-RESTORE`, `CHK-GPIO-PAD-TX-ENABLE`, `CHK-NONVAC` hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`, `gpio`.
 
-*Scope limit*: None stated.
+*Scope limit*: An X or Z on a pad vector fails this entry only in a four-state simulator; the Verilator run is two-state.
 '''''
 
 [[sec-550-smc_gpio_pad_enable_walk_test]]
@@ -36695,7 +36703,7 @@ draws nothing from the seed.
 * Each wrap's `core2pad_en_o` bit is required to read 0 before it is programmed, so the bit that later moves is the one this test caused to move; a wrap already enabled fails rather than being skipped.
 * The pad is driven 0, then 1, then 0, and `DATA_CTRL.pad2core` is polled to follow each level within a bounded number of reads; the bound raises, and the number of reads each level needed is reported.
 * While a wrap's output enable is programmed, exactly one bit of `tb_core2pad_en_o` may move: any other bit moving raises, which is what attributes the change to that wrap rather than to the write itself.
-* `pad2core_en_o` has no vector probe in `tb_top` and `lsio_interface_select_o` is unconnected, so the RX direction enable and the interface-select output are not claimed.
+* The levels of `pad2core_en_o` and `lsio_interface_select_o` are not compared here, so the RX direction enable and the interface-select output are not claimed.
 
 *Test Procedure*:
 
@@ -36707,15 +36715,16 @@ Drive `smc_gpio_pad_input_readback_test_seq` on the SEP_IN AXI sequencer. Per wr
 |===
 |Checker |Description
 |`CHK-GPIO-PAD-INPUT-WRAP<wrap>` |Per wrap: the pad 0 -> 1 -> 0 sequence was followed in `DATA_CTRL.pad2core` inside the read bound at each level, and the wrap's own `core2pad_en_o` bit rose under TX enable and cleared on the restore without any other bit of the vector moving. One token per member of `WRAPS`, so the recorded name carries the wrap number
-|`CHK-GPIO-PAD-INPUT-READBACK` |Summary line: the wraps that completed both legs and the SEP_IN access count, restating that `pad2core_en_o` and `lsio_interface_select_o` are not probed. Logged after every wrap's compares and the access floors have held
+|`CHK-GPIO-PAD-INPUT-READBACK` |Summary line: the wraps that completed both legs and the SEP_IN access count, restating that `pad2core_en_o` and `lsio_interface_select_o` are not compared. Logged after every wrap's compares and the access floors have held
 |`CHK-GPIO-PAD-INPUT-FLOOR` |The leaf requires every wrap in `WRAPS` to have completed both legs before this token is logged; the line prints the SEP_IN access count against the stimulus floor the sequence already asserted
 |===
 
 *Pass Criteria*: on every wrap, `DATA_CTRL.pad2core` follows the driven pad at all three levels inside the read bound, and the wrap's own `core2pad_en_o` bit rises and falls with the register while no other bit of the vector moves. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: `pad2core_en_o` has no vector probe in the bench and `lsio_interface_select_o` is
-unconnected, so the RX direction enable and the interface-select output are not claimed. The number
+*Scope limit*: The levels of `pad2core_en_o` and `lsio_interface_select_o` are not compared here, so the RX
+direction enable and the interface-select output are not claimed. The number
 of reads each pad level needed before `pad2core` followed it is reported, not compared.
+An X or Z on a pad vector fails this entry only in a four-state simulator; the Verilator run is two-state.
 
 '''''
 
@@ -37033,6 +37042,7 @@ register returns to its reset value after each phase. Enrolled in: `all`, `hoste
 
 *Scope limit*: The `core2pad_en_o` bit of instance 60 is sampled and printed after the
 `enable_rx_tx` leg without being compared.
+An X or Z on a pad vector fails this entry only in a four-state simulator; the Verilator run is two-state.
 
 '''''
 
@@ -37832,6 +37842,7 @@ and the `ACCESS_FILTER` allow and deny legs stay with the directed entries and t
 the memory-map sweeps of the three consolidated leaves are not repeated beyond the drawn instances.
 This entry consolidates the cells of `smc_gpio_ctrl_full_sweep_test`,
 `smc_gpio_intf_full_sweep_test` and `smc_gpio_irq_type_matrix_test`, which stay enrolled.
+An X or Z on a pad vector fails this entry only in a four-state simulator; the Verilator run is two-state.
 
 '''''
 
