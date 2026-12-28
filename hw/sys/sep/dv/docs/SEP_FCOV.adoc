@@ -6476,16 +6476,18 @@ for `x_slot_prog`, `x_slot_read` and `x_neighbor_free`: in a
 lock leaf of `sep_efuse_lock_slot_matrix_rand_test` the drawn target slot takes
 the lock kind write and read with both neighbours unlocked, every other data
 slot of 3 to 42 that is not a policy slot takes a drawn lock kind, the policy
-slots take no lock, and the leaf reads every slot of 1 to 42. Constraint for `cp_round_count`: the chain leaf draws the
+slots are unlocked in effect (their fuse lock bits load as 0), and the leaf reads every slot of 1 to 42. Constraint for `cp_round_count`: the chain leaf draws the
 round count R in 1 to 4, so the round index 1 to R is sampled at each
 post-program sense. Every coverpoint of the group is seed-dependent (one leaf
 kind and one image per leaf) and closes over a merge of regressions:
 `x_slot_read` in about 4, `x_slot_prog` in about 35,
 and `x_exempt` in about 3; every listed bin of the group closes in about 40
 regressions. The JTAG cells of `x_kind_op` and `x_shadow_write_lock` (other than `x_shadow_write_lock` cells 13 and 15, which `sep_efuse_policy_lock_test` fills on every leaf) are drawn by the lock leg only (6 of 12 leaf kinds); every lock leg fills the JTAG `x_kind_op` cells of kind none and kind read, and one write-locked kind; the shadow-write cells need a drawn layout that has a write-locked shadow-write field and a twin without a write-lock, and fill in the leaves that run the shadow-write part of `CHK-LOCK-JTAG-WR`. The lock kind
-read alone is not stimulated on slots 11, 13 and 15 (the UID fields), because the
-RDL and the field table differ on whether a read-lock removes writability, so the
-(read-lock, program) cell of `x_kind_op` is filled by the other slots and the UID
+read alone is not drawn on slots 11, 13 and 15 (the UID fields) while the owner
+window is open, because the
+RDL and the field table differ on whether a read-lock removes writability;
+`CHK-UID-RDLOCK-PROG` programs a UID bit under a read-lock alone with the owner
+window closed. The (read-lock, program) cell of `x_kind_op` is filled by the other slots and the UID
 slots fill their `x_slot_prog` cells with the kinds none, write and write and read.
 
 ===== `sep_lc_demotion_cg`

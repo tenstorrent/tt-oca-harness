@@ -168,9 +168,11 @@ Checkers:
                     to 1 and ends with ``program_done`` 1 (``hw/ip/efuse/doc/architecture.adoc:281-283``:
                     a locked target completes the operation with an error;
                     ``efuse_interface_ctrl.rdl:90-101``; the field is read-only and holds its value
-                    until the next program completes, so ``pre_status`` is read before the go). Logged, not
-                    graded: ``go_resp`` of the refused program (no text states the
-                    response of its go write).
+                    until the next program completes, so ``pre_status`` is read before the go).
+                    ``go_resp`` of the refused program is logged and is no term of this
+                    check (no text states the response of its go write); as for every
+                    register write that no check grades, a code that is not OKAY stops
+                    the leaf.
   CHK-LOCK-EXEMPT   exempt cell: ``LC_STATE``, ``LOCKS`` and ``LOCKS_SPARE`` read their
                     staged values through the frontdoor with every assigned lock bit
                     burned, except the signing-policy lock bits, which read 0, and a
@@ -629,14 +631,25 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         )
 
     async def _rd32(self, addr: int) -> int:
-        return await self.fd.rd(addr)
+        """32-bit frontdoor read; a response code that is not OKAY fails the leaf."""
+        seq = await self._rd(addr)
+        self._require_okay("read", addr, seq)
+        return seq.rdata & _WORD
+
+    @staticmethod
+    def _require_okay(op: str, addr: int, seq: SepAxiAccessSeq) -> None:
+        if seq.resp_code != _RESP_OKAY:
+            raise AssertionError(f"{op} @0x{addr:08x}: {resp_name(seq.resp_code)}, expected OKAY")
 
     async def _wr(self, addr: int, data: int, *, shadow: bool = False) -> int:
         """One 32-bit frontdoor write. A shadow write passes the scoreboard with any
-        response; its raw response code is returned for the caller to grade or log."""
+        response; its raw response code is returned for the caller to grade or log.
+        Any other write must answer OKAY."""
         seq = await self.fd.access(SepAxiOp.WRITE, addr, data & _WORD, unverified_write=shadow)
         if shadow:
             await ClockCycles(cocotb.top.clk_i, _WR_SETTLE)
+        else:
+            self._require_okay("write", addr, seq)
         return int(seq.resp_code)
 
     def _probe(self, name: str) -> list[int]:
@@ -657,7 +670,7 @@ class sep_efuse_lock_slot_matrix_rand_test(sep_base_test):
         for k in range(slot_n_words(name)):
             seq = await self._rd(shadow_addr(name, k))
             words.append(seq.rdata & _WORD)
-            bad |= 0 if seq.resp_ok else max(seq.resp_code, 1)
+            bad |= 0 if seq.resp_code == _RESP_OKAY else max(seq.resp_code, 1)
         return words, bad
 
     @staticmethod
