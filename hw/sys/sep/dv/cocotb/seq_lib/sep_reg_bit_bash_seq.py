@@ -906,6 +906,8 @@ class SepRegBitBash:
         # bits [2:0] are pinned by that model compare, not by the move, so
         # they are not full-mask CHK-WRITE-LANDS evidence.
         self.lands_upper_ok = 0
+        # Inbound START/END writes that the same-beat wrap changed on readback.
+        self.rounded_ok = 0
         # All-ones writes that read back every software-usable bit set.
         self.lands_ones_ok = 0
         # Registers cleared before the all-ones write because they already
@@ -1139,6 +1141,26 @@ class SepRegBitBash:
                 self.lands_ones_ok += 1
             return after
 
+        async def do_round() -> None:
+            """Write the peer's beat with every granule bit opposite to its wrap value.
+
+            The wrap returns the register to its reset value, so the steps that
+            follow start from the same state.
+            """
+            pat = _GRANULE if info.name == "START_ADDR" else 0
+            expected = inbound_addr_expected(info.name, pat)
+            wr = await self._wr(info.addr, pat, name=f"{tag}_round")
+            assert wr == 0, f"CHK-WRITE FAIL: {info.block}.{info.label} rounding write resp={wr}"
+            rd, after = await self._rd(info.addr, name=f"{tag}_round")
+            assert rd == 0, f"CHK-WRITE FAIL: {info.block}.{info.label} rounding read resp={rd}"
+            assert after == expected, (
+                f"CHK-WRITE FAIL: {info.block}.{info.label} rounding wrote "
+                f"0x{pat:08x} read 0x{after:08x}, expected 0x{expected:08x}"
+            )
+            self.rounded_ok += 1
+
+        if inbound:
+            await do_round()
         if ones_first:
             mid = await do_ones(before)
             await do_complement(mid)

@@ -574,7 +574,7 @@ and STEE output-remap banks.
 . Build the seeded configuration from `SepRegBitBashCfg`. Set `clk_wdt` to eight core periods and bring up in `no_cpu`.
 . Read HMAC `STATUS` once, after bring-up and before any HMAC access or HMAC `SW_RESET_N` change. Require `hmac_idle` = 1 and `fifo_empty` = 1; log `fifo_full`, `fifo_depth` and the other bits (CHK-HMAC-STATUS-POR).
 . Read every register word in the reset walk and compare it to its exported reset, with the bits of fields that have no RDL reset masked out, in an upper word the bits no field holds, and in word 0 the bits no RDL field holds (CHK-RESET). The eight rows `IV_0..3` and `DATA_OUT_0..3` of AES leave that compare: each is read, its response must be OKAY (CHK-RESET), and its address, value and RDL reset are logged (INFO-RESET-AES-SCRUB). The walk must hold exactly eight such rows.
-. For every register word in the write walk, write the complement of the current value and all ones, in the seeded order of the two, and read back after each write. Compare inbound START/END readback to the same-beat wrap model. Then write the reset value and read it back (CHK-WRITE-LANDS, CHK-RO, CHK-RESERVED).
+. For every register word in the write walk, write the complement of the current value and all ones, in the seeded order of the two, and read back after each write. Compare inbound START/END readback to the same-beat wrap model. Before those two writes, each inbound START/END low word is written with a value that must round while the other bound is at reset: START 7 reads back 0 and END 0 reads back 7. Then write the reset value and read it back (CHK-WRITE-LANDS, CHK-RO, CHK-RESERVED).
 . For every register word in the storage-touch walk, write a seed-derived value (twice for a shadowed register) with the complement of the current value on the word-0 bits that no field holds and on the bits of a field that software can only read, read it back under the software-usable mask, require the other bits unchanged, and restore the reset value (CHK-BLOCK-TOUCH). A write to `RING_OSC_CTRL` or `GENERATOR_<n>_SAMPLE_CLK_CONFIG` runs inside a generator-off window: write `RING_OSC_ENABLE` = 0 and read it back as 0, and after the touch write its reset value and read it back (control CTRL-GEN-OFF).
 . Require the reset, write and storage-touch walks each to cover every register word the configuration named, and each to hold at least one upper word, and log the walk sizes (control CTRL-RANDCFG). The reset walk counts the registers it named less the eight AES rows, and the eight AES rows count as a walk of their own (`reset_obs`).
 
@@ -592,7 +592,7 @@ and STEE output-remap banks.
 |CHK-HMAC-STATUS-POR
 |One frontdoor read of HMAC `STATUS` after bring-up and before any HMAC access or HMAC `SW_RESET_N` change: `hmac_idle` = 1 and `fifo_empty` = 1 (`vendor/lowRISC/opentitan/upstream/hw/ip/hmac/data/hmac.hjson:384-393`, reset value 1 on bits 0 and 1; `vendor/lowRISC/opentitan/overlay/regs/hmac/regs/hmac.rdl:194`, `:199`). `fifo_full`, `fifo_depth` and the other bits have no stated reset (`hmac.rdl:204`, `:209`) and are logged in the same line, not graded. A construction guard requires that the generated reset of the two graded fields equals their field masks. A DUT whose `STATUS` reads not idle or not empty at power-on fails. Anchor: the `STATUS` readback; the compare is on the two field bits only. `required_evidence` names the check. Evidence: `CHK-HMAC-STATUS-POR PASS: status=0x<s> graded_mask=0x<m> want=0x<w> fifo_full=<f> fifo_depth=<d> other_bits=0x<o> (fifo_full, fifo_depth and other bits logged, not graded)`.
 |CHK-WRITE-LANDS
-|A complement write moves exactly the software-usable mask bits: the full-mask registers over the full mask, plus the inbound START/END pairs, whose readback is compared whole against the same-beat wrap model (`CHK-WRITE`). The pattern is the complement of the value before the write, so that compare also proves that ``mask[31:3]`` moved. When a register already reads the all-ones result, its software-usable bits are first written to 0 and read back clear, so the all-ones write that follows must move them. The all-ones write reads back with every software-usable bit set; the inbound START/END all-ones write is compared against the wrap model instead (`CHK-WRITE`).
+|A complement write moves exactly the software-usable mask bits: the full-mask registers over the full mask, plus the inbound START/END pairs, whose readback is compared whole against the same-beat wrap model (`CHK-WRITE`). The pattern is the complement of the value before the write, so that compare also proves that ``mask[31:3]`` moved. When a register already reads the all-ones result, its software-usable bits are first written to 0 and read back clear, so the all-ones write that follows must move them. The all-ones write reads back with every software-usable bit set; the inbound START/END all-ones write is compared against the wrap model instead (`CHK-WRITE`). On every seed, each inbound START low word rounds a write of 7 down to 0 and each END low word rounds a write of 0 up to 7 (`CHK-WRITE`).
 |CHK-RO
 |Bits outside the mask that are not reserved stay unchanged across the write bash (in an upper word, the field bits only). In word 0 these are bits that no field holds; no register of the write walk has a field that software can only read, other than a reserved field. Reserved bits are graded by CHK-RESERVED only, so a stored reserved bit fails there and not here. Counted only where the register has such bits; on a register whose mask and reserved bits cover the word the compare cannot fail, so it is not counted. The PASS line gives the count, and the check fails when the count is 0.
 |CHK-RESERVED
@@ -686,6 +686,14 @@ and STEE output-remap banks.
 |CHK-WRITE, inbound arm, pre-ones clear
 |`START_ADDR` of `INB3` ignores a write of 0 while bits [31:3] are all ones.
 |`INB3.START_ADDR pre-ones clear read 0xffffffff, expected 0x0`
+
+|CHK-WRITE, inbound arm, rounding step, START (at any seed)
+|`INB5` returns START unrounded.
+|`INB5.START_ADDR rounding wrote 0x7 read 0x7, expected 0x0`
+
+|CHK-WRITE, inbound arm, rounding step, END (at any seed)
+|`INB6` returns END unrounded.
+|`INB6.END_ADDR rounding wrote 0x0 read 0x0, expected 0x7`
 
 |CHK-WRITE, restore
 |Warm `SCRATCH_7_` ignores its second write of 0 while it holds `0xFFFFFFFF`.
