@@ -554,7 +554,7 @@ Observation probe groups:
 * RMA-SIP token-digest latch probes (`token_digest_*`).
 * eFuse and lifecycle taps (read-only, no force). `efuse_shim_cmd_*_o`, the
   post-guard fuse command at the `sep` output `efuse_shim_command_req_o`
-  (valid, command, bit address, program data, word count); the request valids
+  (valid, command, bit address, word count); the request valids
   of the read and program interfaces sit before the guard and cannot show a
   refusal. `sep_efuse_illegal_state_fail_closed_test` counts
   `efuse_shim_cmd_valid_o` for its no-command terms (CHK-READ-ERR-BLOCKED,
