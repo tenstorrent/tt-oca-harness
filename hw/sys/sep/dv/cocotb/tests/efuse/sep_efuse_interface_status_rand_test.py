@@ -1387,7 +1387,7 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         await self._pass(tag, ok_st and ok_twin and ok_cmd and ok_done)
 
     async def _case_both_enables(self) -> None:
-        """Read go with program_enable set; no read command until program_enable is cleared."""
+        """Read go with program_enable set; no read command until the cold reset."""
         dut = cocotb.top
         bit = self.reads["both_enables"]["addr"]
         await self._frame("both_enables")
@@ -1427,7 +1427,6 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         # first, so that dropping program_enable cannot hand the held read to the bank
         # before the reset.
         await self._wr(READ_CTRL_ADDR, 0)
-        c_clear = self.cmds.clk
         await self._wr(PROGRAM_CTRL_ADDR, 0)
         self._golden_from_bank()
         c_fall = await self._rst_pulse()
@@ -1436,9 +1435,9 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
         if n is None:
             raise AssertionError(f"sense did not complete within {self.sense_bound} clocks")
         self._check_efuse_shadow_after_sense()
-        # What a held read does after the program_enable clear is outside the contract.
-        before_rst = [c for c in self.cmds.reads_since(mark) if c.clk <= c_fall + 1]
-        n_reads = len([c for c in before_rst if c.clk <= c_clear])
+        # "a read issued while program_enable is set does not reach the bank"
+        # (hw/ip/efuse/doc/architecture.adoc, Command-path ownership).
+        n_reads = len([c for c in self.cmds.reads_since(mark) if c.clk <= c_fall + 1])
         await self._frame("both_enables")
         ctl, ok_twin = await self._accepted_read("both_enables", bit)
         ok = self._grade(
@@ -1446,7 +1445,6 @@ class sep_efuse_interface_status_rand_test(sep_base_test):
             n_reads == 0 and ctl == 1,
             case="both_enables",
             read_cmds=n_reads,
-            read_cmds_after_clear=len(before_rst) - n_reads,
             ctl_twin_cmd=ctl,
             addr=bit,
         )
