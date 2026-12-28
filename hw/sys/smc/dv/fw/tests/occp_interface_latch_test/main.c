@@ -18,6 +18,10 @@
 
 /* Polls per I2C bus wait of a probe send and of B's response read. */
 #define PROBE_POLL_BUDGET 10000
+/* Polls per I2C bus wait of a command on A, except the send of the probe. The longest wait of a
+ * live target is the ROM's receive-FIFO drain of 10000 iterations at a zero eFuse transport
+ * timeout, about 25000 polls; a drawn eFuse timeout is shorter. */
+#define A_I2C_POLL_LIMIT 50000
 #define B_VERDICT_ROUND_TRIPS 3
 /* Header reads that an I3C interface B must refuse. */
 #define B_I3C_VERDICT_READS 4
@@ -79,6 +83,7 @@ static bool init_ctx_for_iface(test_context_t *ctx, iface_id_t iface) {
     ctx->drv.i2c_drv = drv;
     ctx->type = DRIVER_TYPE_I2C;
     ctx->slave_addr = 0;
+    ctx->timeout = A_I2C_POLL_LIMIT;
     return true;
 }
 
@@ -243,8 +248,8 @@ static int check_probe_success_body(test_context_t *ctx, const probe_t *p,
 
 /*
  * Returns A's complete round trip for the probe in cycles; fails the test on a wrong response.
- * The caller's ctx->timeout must be 0, no poll limit: the ROM may drain its receive FIFO for its
- * whole transport timeout before it answers.
+ * The ROM may drain its receive FIFO for its whole transport timeout before it answers, so an I2C A
+ * needs the A_I2C_POLL_LIMIT of its context. An I3C A has no limit.
  */
 static uint64_t time_probe_on_a(test_context_t *ctx, const probe_t *p) {
     I2C_Driver *drv = ctx->drv.i2c_drv;
@@ -271,6 +276,7 @@ static uint64_t time_probe_on_a(test_context_t *ctx, const probe_t *p) {
     ctx->exp_response_code = saved_code;
     uint64_t round_trip = cycle_count() - start;
     if (rc != OCCP_SUCCESS) {
+        if (rc == OCCP_INTERFACE_ERR) simputs("FAIL: ifaceA did not complete the probe response\n");
         simputshex16("FAIL: ifaceA probe response, code ", (uint16_t)rc);
         test_fail(0);
     }
@@ -280,6 +286,16 @@ static uint64_t time_probe_on_a(test_context_t *ctx, const probe_t *p) {
     }
     simputshex64("ifaceA probe answered; T_A cycles: ", round_trip);
     return round_trip;
+}
+
+/* Stops at the first failed command, so later commands do not wait again. */
+static void run_command_on_a(test_context_t *ctx, const char *step) {
+    execute_random_commands(ctx, 1);
+    if (!ctx->overall_result) {
+        simputs("FAIL: the random command on ifaceA failed in ");
+        simputs(step);
+        test_fail(0);
+    }
 }
 
 static bool get_status_and_check_cmd_count(test_context_t *ctx, uint8_t expected_cmd_count) {
@@ -360,7 +376,7 @@ int main(void) {
     // The draw is unused but advances the random sequence that later steps consume.
     int num_initial_commands = (get_random_int() % 2) ? (1) : ((get_random_int() % 10) + 1);
     simputs("Step 1: Send valid commands on ifaceA to trigger latch\n");
-    execute_random_commands(&ctxA, 1);
+    run_command_on_a(&ctxA, "Step 1\n");
 
     simputs("Step 2: Time a probe on ifaceA, then send the same probe on ifaceB\n");
     probe_t probe;
@@ -396,7 +412,7 @@ int main(void) {
     increment_cmd_count(&ctxA);
 
     simputs("Step 4: Sanity check ifaceA remains responsive\n");
-    execute_random_commands(&ctxA, 1);
+    run_command_on_a(&ctxA, "Step 4\n");
 
     simputs("Step 5: Expect no response on ifaceB\n");
     uint64_t verdict_at;
