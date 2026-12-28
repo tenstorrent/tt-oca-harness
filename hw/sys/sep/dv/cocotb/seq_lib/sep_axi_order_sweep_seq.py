@@ -408,6 +408,8 @@ class _PinWatch:
         self.b: list[tuple[int, int, int]] = []
         # Cycles each channel held VALID high with READY low.
         self.stall: dict[str, int] = defaultdict(int)
+        # The part of ``stall`` before the first handshake of the channel.
+        self.held: dict[str, int] = defaultdict(int)
         self.lite = lite
         self._task = None
 
@@ -456,17 +458,18 @@ class _PinWatch:
             for ch in ("ar", "aw", "w", "r", "b"):
                 if v(f"{ch}valid") == 1 and v(f"{ch}ready") == 0:
                     self.stall[ch] += 1
+                    if not getattr(self, ch):
+                        self.held[ch] += 1
 
-    def in_flight_max(self) -> int:
-        """Most requests accepted and not yet answered at any sampled cycle."""
-        events = sorted(
-            [(c, 0, 1) for c, *_ in self.ar + self.aw] + [(c, 1, -1) for c, *_ in self.r + self.b]
-        )
-        depth = peak = 0
-        for _c, _order, step in events:
-            depth += step
-            peak = max(peak, depth)
-        return peak
+    def full_rounds(self, n: int) -> int:
+        """Rounds of ``n`` single-beat accesses whose last request came by their first response.
+
+        A round is issued only after the previous one is answered, so the k-th
+        ``n`` requests and the k-th ``n`` responses belong to round k.
+        """
+        reqs = sorted(c for c, *_ in self.ar + self.aw)
+        rsps = sorted(c for c, *_ in self.r + self.b)
+        return sum(last <= first for last, first in zip(reqs[n - 1 :: n], rsps[::n]))
 
     def first_response(self, ch: str) -> int | None:
         beats = self.r if ch == "r" else self.b
@@ -1748,11 +1751,11 @@ class SepReadyPressure:
         reqs = watch.ar if ch == "r" else watch.aw
         first = watch.first_response(ch)
         depth = sum(1 for c, *_ in reqs if first is not None and c <= first)
-        stall = watch.stall[ch]
+        stall = watch.held[ch]
         if first is None or stall == 0:
             self._fail(
                 f"CTRL-MISSING {rec}-PIN-HOLD",
-                f"{what}: {ch} VALID never met READY low (stall={stall}); the "
+                f"{what}: {ch} VALID never met READY low before the first {ch} (stall=0); the "
                 "responses were not held",
             )
         if depth < HELD_DEPTH_FLOOR:
@@ -1842,10 +1845,10 @@ class SepReadyPressure:
         aw_held = sum(1 for c, *_ in watch.aw if first_b is not None and c <= first_b)
         ar_held = sum(1 for c, *_ in watch.ar if first_b is not None and c <= first_b)
         r_held = sum(1 for c, *_ in watch.r if first_b is not None and c < first_b)
-        if first_b is None or watch.stall["b"] == 0:
+        if first_b is None or watch.held["b"] == 0:
             self._fail(
                 "CTRL-MISSING SYSCSR-PIN-HOLD",
-                f"B VALID never met BREADY low (b_stall={watch.stall['b']}); the "
+                f"B VALID never met BREADY low before the first B (b_stall={watch.held['b']}); the "
                 "writes were not held",
             )
         if aw_held < SYSCSR_AW_BEFORE_READS or ar_held < SYSCSR_AR_FLOOR:
@@ -1857,7 +1860,7 @@ class SepReadyPressure:
         self.test.logger.info(
             "CTRL-SYSCSR-PIN-HOLD PASS: b_stall=%d aw_by_first_b=%d floor %d "
             "ar_by_first_b=%d floor %d",
-            watch.stall["b"],
+            watch.held["b"],
             aw_held,
             SYSCSR_AW_BEFORE_READS,
             ar_held,
@@ -1945,14 +1948,18 @@ class SepReadyPressure:
             self._check(
                 "CHK-LSU-COLLIDE", f"readback {w.name}", r, 0, cfg.lsu_final[w.addr], w.mask
             )
-        peak = watch.in_flight_max()
-        if peak < LSU_TAGS:
+        full = watch.full_rounds(LSU_TAGS)
+        if full != LSU_ROUNDS:
             self._fail(
                 "CTRL-MISSING LSU-PIN-DEPTH",
-                f"at most {peak} LSU access(es) in flight, floor {LSU_TAGS}; "
-                "no round had all its tags in flight",
+                f"{full} of {LSU_ROUNDS} round(s) had all {LSU_TAGS} tags in flight",
             )
-        self.test.logger.info("CTRL-LSU-PIN-DEPTH PASS: max_in_flight=%d floor %d", peak, LSU_TAGS)
+        self.test.logger.info(
+            "CTRL-LSU-PIN-DEPTH PASS: %d of %d round(s) had all %d tags in flight",
+            full,
+            LSU_ROUNDS,
+            LSU_TAGS,
+        )
         self.test.logger.info(
             "CHK-LSU-COLLIDE PASS: %d round(s) of %d tags, every response OKAY on its tag "
             "with the modelled value, SW_RESET_N at its RDL reset 0x%08x; %s",

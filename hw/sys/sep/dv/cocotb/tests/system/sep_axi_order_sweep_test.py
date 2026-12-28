@@ -103,7 +103,7 @@ ID, tags 0..3), sends four tags per round to SW_RESET_N and to scratch,
 DMA-register and SRAM words at once. SW_RESET_N reads its RDL reset value and
 is written only with it. Every response is OKAY on its tag, every read
 returns the modelled word, and the pin-depth control requires all four
-tags of a round in flight at the s_axi pins.
+tags of every round in flight at the s_axi pins.
 
 CTRL-COVERAGE: the cell tally is logged, including every cell that could not run
 and why. A dropped cell is named rather than absorbed, so partial coverage
