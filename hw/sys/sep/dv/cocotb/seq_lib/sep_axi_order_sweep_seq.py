@@ -311,9 +311,9 @@ def _window_of(addr: int) -> str | None:
 
 
 @dataclass(frozen=True)
-class _MemWord:
-    """A 32-bit SRAM word in the shape write_mask() reads: every bit is storage
-    (hw/sys/sep/doc/fabric.adoc, SRAM target)."""
+class MemWord:
+    """A 32-bit location in the shape write_mask() reads. The defaults are those of
+    an SRAM word: every bit is storage (hw/sys/sep/doc/fabric.adoc, SRAM target)."""
 
     block: str
     name: str
@@ -327,7 +327,7 @@ class BackpressureGroup:
     """One allow window: registers, their distinct IDs, primes and values."""
 
     window: str
-    regs: tuple[RegInfo | _MemWord, ...]
+    regs: tuple[RegInfo | MemWord, ...]
     ids: tuple[int, ...]
     primes: tuple[int, ...]
     writes: tuple[int, ...]
@@ -351,27 +351,21 @@ class BackpressureLeg:
                 by_win[win].append(info)
         sram_base = sym("SEP_SRAM_MEM_BASE_ADDR")
         offs = rng.sample(range(sym("SEP_SRAM_MEM_SIZE") // 4), BP_REQUESTS)
-        by_win["sram"] = [_MemWord("SRAM", f"W{o}", sram_base + 4 * o) for o in offs]
+        by_win["sram"] = [MemWord("SRAM", f"W{o}", sram_base + 4 * o) for o in offs]
         groups = []
         for win in sorted(by_win):
             pool = by_win[win]
             picked = rng.sample(pool, min(BP_REQUESTS, len(pool)))
             ids = rng.sample(range(1, 1 << ID_WIDTH[bus]), len(picked))
-            primes, writes = [], []
             for info in picked:
-                mask = write_mask(info)
-                # The prime is the complement under the mask, so every
-                # software-usable bit moves and a dropped write cannot match.
-                assert mask, f"{info.block}.{info.name} has no software-usable bit"
-                v = rng.getrandbits(32) & mask
-                primes.append(~v & mask)
-                writes.append(v)
+                assert write_mask(info), f"{info.block}.{info.name} has no software-usable bit"
+            # The prime is the complement under the mask, so every
+            # software-usable bit moves and a dropped write cannot match.
+            words = distinct_words(win, picked, rng)
+            primes = tuple(w.prime & w.mask for w in words)
+            writes = tuple(w.new & w.mask for w in words)
             hold = rng.randrange(*BP_HOLD_RANGE)
-            groups.append(
-                BackpressureGroup(
-                    win, tuple(picked), tuple(ids), tuple(primes), tuple(writes), hold
-                )
-            )
+            groups.append(BackpressureGroup(win, tuple(picked), tuple(ids), primes, writes, hold))
         return BackpressureLeg(tuple(groups))
 
     def summary(self) -> str:
@@ -1437,7 +1431,7 @@ class Word:
     new: int
 
 
-def _reg_word(target: str, info: RegInfo, rng: SepSeededRng) -> Word:
+def _reg_word(target: str, info: RegInfo | MemWord, rng: SepSeededRng) -> Word:
     mask = write_mask(info)
     prime = touch_write_value(info.reset, mask, rng)
     return Word(target, f"{info.block}.{info.name}", info.addr, mask, prime, prime ^ mask)
@@ -1466,7 +1460,9 @@ def _sram_words(rng: SepSeededRng, page: int, n: int) -> tuple[Word, ...]:
     return tuple(out)
 
 
-def _distinct_reg_words(target: str, regs: list[RegInfo], rng: SepSeededRng) -> tuple[Word, ...]:
+def distinct_words(
+    target: str, regs: list[RegInfo] | list[MemWord], rng: SepSeededRng
+) -> tuple[Word, ...]:
     """One word per register, every two told apart under either register's mask."""
     words: dict[int, Word] = {}
     # Narrow masks first: they have the fewest values to choose from.
@@ -1492,6 +1488,15 @@ def _distinct(words: tuple[Word, ...]) -> bool:
         for k, a in enumerate(words)
         for b in words[:k]
     )
+
+
+def exchange_seen(words: tuple[Word, ...]) -> bool:
+    """Of every two words, an exchange of the new values fails the compare of at least one.
+
+    This holds for words of different targets, whose narrow masks can offer
+    fewer values than ``_distinct`` needs.
+    """
+    return all((a.new ^ b.new) & (a.mask | b.mask) for k, a in enumerate(words) for b in words[:k])
 
 
 def _held_pool(blocks: tuple[str, ...]) -> list[RegInfo]:
@@ -1530,7 +1535,7 @@ class SepReadyPressureCfg:
         for label, blocks in HELD_TARGETS:
             pool = _held_pool(blocks)
             picked = rng.sample(pool, min(HELD_MAX_WORDS, len(pool)))
-            words = _distinct_reg_words(label, picked, rng)
+            words = distinct_words(label, picked, rng)
             targets.append(
                 HeldTarget(
                     label,
@@ -2155,6 +2160,11 @@ def _selftest() -> None:
             assert len(set(vals)) == len(vals), leg
             assert not {i.reset & write_mask(i) for i in leg.regs} & set(vals), leg
             if bus == "m_axi":
+                for g in SepAxiOrderSweepCfg(seed, bus=bus).bp_leg.groups:
+                    vals = list(zip(g.writes, (write_mask(i) for i in g.regs)))
+                    assert all(
+                        (v ^ x) & m & n for k, (v, m) in enumerate(vals) for x, n in vals[:k]
+                    ), g
                 for i in leg.regs:
                     assert any(lo <= i.addr <= hi for _n, lo, hi in M_AXI_ALLOW_WINDOWS), i
     # The backpressure legs: every inbound word inside an allow window, the

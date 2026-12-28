@@ -46,8 +46,9 @@ The masked storage touch adds a frontdoor RW proof for every register the
 safety gate admits -- ``touch_reason`` clear (plain storage) AND
 ``side_effect_reason`` clear (a write reaches no further than the register):
 write seed-derived ``x`` inside the software-usable mask and the complement of
-the word-0 bits that no field holds, check ``(readback & mask) == (x & mask)``
-and that the other bits did not move, restore reset. No key / lock / remap /
+the word-0 bits that no field holds and of the reserved fields that software
+can only read, check ``(readback & mask) == (x & mask)`` and that the other
+bits did not move, restore reset. No key / lock / remap /
 outbound filter / GO. The seed picks the values and the block order, not the
 register set, so the touch count is the same at every seed. Always-on
 threshold registers stay busy until ``prim_reg_cdc`` finishes on
@@ -250,12 +251,18 @@ class sep_reg_bit_bash_rand_test(sep_base_test):
             "CHK-BLOCK-TOUCH FAIL: no storage touch wrote a bit that no field holds, so "
             "nothing exercised the out-of-mask compare"
         )
+        assert bash.touch_readonly > 0, (
+            "CHK-BLOCK-TOUCH FAIL: no storage touch wrote a bit of a read-only field, so "
+            "nothing exercised the reserved bits outside the write bash"
+        )
         self.logger.info(
             "CHK-BLOCK-TOUCH PASS: %d masked storage touch(es) landed inside "
-            "the software-usable mask and restored reset; %d of them also wrote the "
-            "complement of the bits no field holds and left those unchanged",
+            "the software-usable mask and restored reset; the complement written to the "
+            "bits no field holds (%d of them) and to read-only field bits (%d of them) "
+            "left those bits unchanged",
             bash.touch_ok,
             bash.touch_nofield,
+            bash.touch_readonly,
         )
 
         # Completeness (CTRL-RANDCFG): the whole seed-built

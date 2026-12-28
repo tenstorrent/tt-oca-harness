@@ -121,8 +121,12 @@ from sep_reg_meta import RegBlock, RegInfo, sym
 from seq_lib.sep_axi_order_sweep_seq import (
     M_AXI_ALLOW_WINDOWS,
     M_AXI_CELL_FLOOR,
+    WORD_DRAWS,
+    MemWord,
     SepAxiOrderSweep,
     SepAxiOrderSweepCfg,
+    distinct_words,
+    exchange_seen,
     sweep_candidates,
 )
 from seq_lib.sep_inbound_filter_rule_seq import (
@@ -158,10 +162,10 @@ WRITES_PER_REG = 3
 READS_PER_REG = 3
 DEAD_ACCESSES = 6
 IDS_PER_TARGET = 2
-# Refused reads and writes: more than the inbound filter's error-subordinate
-# depth (ERR_SLV_MAX_TRANS 32) plus the cut and demux spill in front of it, on
-# four IDs so no per-ID counter (MAX_TRANS 16) stops them first. The write IDs
-# are two seed draws and their complements, so every BID bit takes both values.
+# Refused reads and writes on four IDs. The set size is a stimulus choice: no
+# document states how many refused accesses the path holds, and CTRL-INB-BP-BLK
+# fails if the set does not fill it. The write IDs are two seed draws and their
+# complements, so every BID bit takes both values.
 BLOCKED_READS = 48
 BLOCKED_READ_IDS = 4
 BLOCKED_WRITES = 48
@@ -193,9 +197,9 @@ SETTLE = 8
 _INB_BP_SALT = 0x494E_4250
 
 # Per-target holds past the local crossbar: one register (an SRAM word) per ID,
-# TGT_IDS IDs, at least TGT_ACCESSES accesses in all. The inbound ID remapper keeps four
-# IDs with four transactions each in flight, so the set outnumbers it and the
-# responses back up from the m_axi pins to the target port.
+# TGT_IDS IDs, at least TGT_ACCESSES accesses in all. The set size is a stimulus
+# choice: no document states how many accesses the inbound path holds, and
+# CTRL-INB-TGT-HOLD fails if the set does not fill it.
 TGT_IDS = 4
 TGT_ACCESSES = 48
 TGT_SRAM_WORDS = 0x100
@@ -220,6 +224,14 @@ class Access:
     axi_id: int
     value: int = 0
     reg: RegInfo | None = None
+
+
+def _values_to(final: int, mask: int, n: int, rng: SepSeededRng) -> list[int]:
+    """``n`` write values that end in ``final``, each different from the next under ``mask``."""
+    out = [final]
+    while len(out) < n:
+        out.append(touch_write_value(out[-1], mask, rng))
+    return out[::-1]
 
 
 class InboundBpCfg:
@@ -257,28 +269,36 @@ class InboundBpCfg:
 
         # Writes: WRITES_PER_REG values per register on one ID, merged in a
         # seeded order that keeps each register's own order. The dead probes
-        # go first and share the DMA IDs: the Secure DMA register path holds
-        # four transactions, so its first four are all past the register
-        # window, and the B ranks of one ID mix SLVERR and OKAY.
+        # go first and share the DMA IDs, so the B ranks of one ID mix SLVERR
+        # and OKAY.
         self.final: dict[int, int] = {}
         wq: list[list[Access]] = []
         rq: list[list[Access]] = []
+        # Within a target, and so on one ID, no register's final value passes
+        # as another's; across targets an exchange of two values fails.
+        for _ in range(WORD_DRAWS):
+            words = {t: distinct_words(t, regs, rng) for t, regs in self.regs.items()}
+            if exchange_seen(tuple(w for ws in words.values() for w in ws)):
+                break
+        else:
+            raise ValueError("inbound backpressure: no distinct values for the read set")
         for t, regs in self.regs.items():
-            for j, info in enumerate(regs):
+            for j, (info, word) in enumerate(zip(regs, words[t])):
                 axi_id = self.ids[t][j % IDS_PER_TARGET]
-                cur, q = info.reset, []
-                for _ in range(WRITES_PER_REG):
-                    cur = touch_write_value(cur, write_mask(info), rng)
-                    q.append(Access(info.addr, axi_id, cur, info))
-                self.final[info.addr] = cur
-                wq.append(q)
-                rq.append([Access(info.addr, axi_id, cur, info)] * READS_PER_REG)
+                self.final[info.addr] = word.new
+                wq.append(
+                    [
+                        Access(info.addr, axi_id, v, info)
+                        for v in _values_to(word.new, word.mask, WRITES_PER_REG, rng)
+                    ]
+                )
+                rq.append([Access(info.addr, axi_id, word.new, info)] * READS_PER_REG)
         self.writes = dead_q + self._merge(rng, wq)
         self.reads = dead_q + self._merge(rng, rq)
 
         # LSU contention: inbound contenders on the csr set, the LSU on four
         # other scratch words.
-        self.lsu_values = [touch_write_value(i.reset, write_mask(i), rng) for i in self.lsu_regs]
+        self.lsu_values = [w.new for w in distinct_words("lsu", self.lsu_regs, rng)]
         csr = self.regs["csr"]
         self.inb_w = [
             Access(
@@ -364,53 +384,44 @@ def _rdata(ev) -> int:
     return int.from_bytes(bytes(ev.data.data), "little") & 0xFFFF_FFFF
 
 
-@dataclass(frozen=True)
-class HoldCell:
-    """One 4-byte location of a target hold: its address, RDL write mask and reset."""
-
-    addr: int
-    mask: int
-    reset: int
-
-
 class TargetHoldCfg:
     """Seed draws of the per-target holds: cells, IDs and the access order per target."""
 
     def __init__(self, rng: SepSeededRng) -> None:
         cands, _ = sweep_candidates("m_axi")
-        regs: dict[str, list[HoldCell]] = {}
+        regs: dict[str, list[RegInfo] | list[MemWord]] = {}
         for t, blocks in TGT_BLOCKS.items():
             pool = [
-                HoldCell(i.addr, write_mask(i), i.reset)
-                for i in cands
-                if i.block in blocks and "SHADOWED" not in i.name and write_mask(i)
+                i for i in cands if i.block in blocks and "SHADOWED" not in i.name and write_mask(i)
             ]
             assert pool, f"target hold: {t} has no write-safe register"
             regs[t] = rng.sample(pool, min(TGT_IDS, len(pool)))
         words = rng.sample(range(TGT_SRAM_WORDS), TGT_IDS)
-        regs["sram"] = [HoldCell(SRAM_BASE + 8 * w, 0xFFFF_FFFF, 0) for w in words]
-        wdt = [HoldCell(WDT.addr(r), WDT.mask32(r), WDT.reset32(r)) for r in WDT_HOLD_REGS]
+        regs["sram"] = [MemWord("SRAM", f"D{w}", SRAM_BASE + 8 * w) for w in words]
+        wdt = [
+            MemWord("WDT_TIMER", r, WDT.addr(r), WDT.reset32(r), WDT.mask32(r))
+            for r in WDT_HOLD_REGS
+        ]
         regs["sep_wdt"] = rng.sample(wdt, min(TGT_IDS, len(wdt)))
-        for t, cells in regs.items():
+        # No cell's final value passes as another's under either mask.
+        self.cells = {t: distinct_words(t, r, rng) for t, r in regs.items()}
+        for t, cells in self.cells.items():
             for c in cells:
                 assert _in_window(c.addr), f"{t} 0x{c.addr:08x} is outside every allow window"
-        self.cells = regs
         self.ids: dict[str, list[int]] = {}
         self.writes: dict[str, list[Access]] = {}
         self.reads: dict[str, list[Access]] = {}
         self.final: dict[int, int] = {}
-        for t, cells in regs.items():
+        for t, cells in self.cells.items():
             ids = rng.sample(list(range(64)), len(cells))
             per_id = -(-TGT_ACCESSES // len(cells))
             wq, rq = [], []
             for c, axi_id in zip(cells, ids):
-                cur, q = c.reset, []
-                for _ in range(per_id):
-                    cur = touch_write_value(cur, c.mask, rng)
-                    q.append(Access(c.addr, axi_id, cur))
-                self.final[c.addr] = cur
-                wq.append(q)
-                rq.append([Access(c.addr, axi_id, cur)] * per_id)
+                self.final[c.addr] = c.new
+                wq.append(
+                    [Access(c.addr, axi_id, v) for v in _values_to(c.new, c.mask, per_id, rng)]
+                )
+                rq.append([Access(c.addr, axi_id, c.new)] * per_id)
             self.ids[t] = ids
             self.writes[t] = InboundBpCfg._merge(rng, wq)
             self.reads[t] = InboundBpCfg._merge(rng, rq)

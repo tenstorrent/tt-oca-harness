@@ -217,11 +217,9 @@ _TOUCH_DENY_NAME: dict[str, str] = {
     "ENTROPY_REFRESH_THRESHOLD_SHADOWED": "needs KMAC cfg",
     # ABR key-vault read controls (kv_def.rdl `kv_read_ctrl_reg`, `swwe` on
     # every field). `read_en` is `hwclr` and "initiates copying of data from the
-    # key vault"; abr_ctrl.sv drives the software write enables: `read_en` and
-    # `read_entry` only while the engine is ready and no key-vault data is
-    # present, `pcr_hash_extend` and `rsvd` never. A written value does not
-    # read back, and a set `read_en` locks the API registers under the rest of
-    # the sweep. KV_MLKEM_SHAREDKEY_WR_CTRL is refused as key material above.
+    # key vault". Hardware decides when a write lands, so a written value has no
+    # stated readback, and a set `read_en` starts an operation under the rest
+    # of the sweep. KV_MLKEM_SHAREDKEY_WR_CTRL is refused as key material above.
     "KV_MLDSA_SEED_RD_CTRL": "starts a key-vault read; hw-gated write enable",
     "KV_MLKEM_SEED_RD_CTRL": "starts a key-vault read; hw-gated write enable",
     "KV_MLKEM_MSG_RD_CTRL": "starts a key-vault read; hw-gated write enable",
@@ -583,6 +581,20 @@ def dead_reset_rows(inventory: tuple[RegInfo, ...]) -> list[str]:
     return sorted(row for row, seen in hits.items() if not seen)
 
 
+def readonly_bits(info: RegInfo) -> int:
+    """Bits of the row's word in a field that software can only read (sw=r).
+
+    A hand-built row carries no instance and has none.
+    """
+    if info.inst is None:
+        return 0
+    bits = 0
+    for field in info.inst.fields:
+        if field.sw == "r":
+            bits |= field.mask
+    return (bits >> (32 * info.word)) & 0xFFFF_FFFF
+
+
 def graded_bits(info: RegInfo) -> int:
     """Bits of the row's word that the write checks grade.
 
@@ -880,6 +892,8 @@ class SepRegBitBash:
         self.touch_ok = 0
         # Touches that also wrote word-0 bits no field holds.
         self.touch_nofield = 0
+        # Touches that also wrote bits of a field software can only read.
+        self.touch_readonly = 0
         # Falsifiable-only tallies, reported separately from the register
         # count. ro_ok counts registers with out-of-mask bits that are not
         # reserved, the only bits CHK-RO grades; reserved_ok counts registers
@@ -1146,8 +1160,9 @@ class SepRegBitBash:
     async def touch_write(self, info: RegInfo, x: int) -> tuple[int, int]:
         """RW storage proof: write ``x``, check ``(read & mask) == (x & mask)``.
 
-        The word-0 bits that no field holds are written with the complement of
-        their value before the write, so a register that stores one moves it.
+        The word-0 bits that no field holds, and the bits of a field that
+        software can only read, are written with the complement of their value
+        before the write, so a register that stores one moves it.
 
         Returns the value written and the readback the compare graded, before
         the restore.
@@ -1166,8 +1181,9 @@ class SepRegBitBash:
             f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.label} @0x{info.addr:08x} "
             f"resp={resp} before write"
         )
-        nofield = nofield_bits(info)
-        x = (x & ~nofield) | (~before & nofield)
+        nofield, readonly = nofield_bits(info), readonly_bits(info)
+        flip = nofield | readonly
+        x = (x & ~flip) | (~before & flip)
         wr = await self._wr(info.addr, x, name=f"{tag}_wr")
         assert wr == 0, f"CHK-BLOCK-TOUCH FAIL: {info.block}.{info.label} write resp={wr}"
         if shadowed:
@@ -1205,6 +1221,7 @@ class SepRegBitBash:
         )
         self.touch_ok += 1
         self.touch_nofield += nofield != 0
+        self.touch_readonly += readonly != 0
         return x, after
 
 
