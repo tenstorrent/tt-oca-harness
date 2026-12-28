@@ -104,7 +104,6 @@ def esrc_reset_skip() -> frozenset[str]:
 RESET_EXCLUDE_SUFFIX: dict[str, str] = {
     "STATUS": "hw-driven",
     "READ_DATA": "FIFO",
-    "CMD": "trigger",
 }
 
 # Blocks the aggressive complement/all-ones bash may not enter, block-wide.
@@ -184,7 +183,6 @@ _TOUCH_DENY_SUBSTR: dict[str, str] = {
     "KEY": "key material",
     "IV_": "key material",
     "WIPE": "trigger",
-    "PREFIX_": "multi-field encoding",
     "LOAD_CHECKSUM": "hw-produced result",
     "INSN_CNT": "engine-updated",
     # Labels follow the access vocabulary of sep_reg_meta (read-write, read-only, ...).
@@ -196,7 +194,7 @@ _TOUCH_DENY_SUBSTR: dict[str, str] = {
     "WDOG_CTRL": "arms the watchdog",
     "WKUP_CTRL": "arms the wakeup timer",
     "SW_RESET": "trigger",
-    "CLEAR_INTR": "trigger",
+    "CLEAR_INTR": "selects the interrupt-clear writes of a handshake transfer",
 }
 
 # Exact names: enable-ish and multi-field CSRs the RDL declares as plain rw
@@ -206,15 +204,15 @@ _TOUCH_DENY_NAME: dict[str, str] = {
     # "Unsupported values are sanitized to REPCNT_HI", so a legal encoding lands
     # and any other reads back 0.
     "HT_WATERMARK_NUM": "enumerated selector; an unsupported value sanitizes",
-    "CTRL": "trigger",
+    # EDN and CSRNG CTRL enable the block; otbn.hjson CTRL: "Writes are ignored
+    # if OTBN is not idle".
+    "CTRL": "enables the block, or accepts a write only while the block is idle",
     "CFG": "multi-field encoding",
     "RANGE_VALID": "arms the range",
-    # Thresholds clamp to FIFO depth; export mask is wider than storage.
+    # axil_mailbox.rdl WIRQT / RIRQT: a value of MailboxDepth or more "gets
+    # reduced to MailboxDepth - 1", so most mask-legal values do not read back.
     "RIRQT": "clamped to FIFO depth",
     "WIRQT": "clamped to FIFO depth",
-    # Entropy CSRs need KMAC CFG / runtime; not plain POR storage.
-    "ENTROPY_PERIOD": "needs KMAC cfg",
-    "ENTROPY_REFRESH_THRESHOLD_SHADOWED": "needs KMAC cfg",
     # ABR key-vault read controls (kv_def.rdl `kv_read_ctrl_reg`, `swwe` on
     # every field). `read_en` is `hwclr` and "initiates copying of data from the
     # key vault". Hardware decides when a write lands, so a written value has no
