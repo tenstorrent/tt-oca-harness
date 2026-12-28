@@ -126,18 +126,3 @@ discussion images 404. Set the depth back to 1 before committing.
 gh aw compile weekly-issue-activity --validate
 gh aw update weekly-issue-activity
 ```
-
-## Discussion task miner
-
-Catalog source: `githubnext/agentics/discussion-task-miner`.
-Overlay: no `[task-miner]` title prefix, no 1-day expiry, Ideas
-only, Task form headings, label `discussion-miner`, type Task.
-
-`.github/workflows/discussion-task-miner.lock.yml` runs daily and
-on `workflow_dispatch`. Ingest prefixes and copies fields from the
-form headings. The curator assigns.
-
-```bash
-gh aw compile discussion-task-miner --validate
-gh aw update discussion-task-miner
-```
