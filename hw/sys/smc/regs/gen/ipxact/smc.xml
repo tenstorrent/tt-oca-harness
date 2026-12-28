@@ -50902,7 +50902,7 @@ Strap assignments in this range:
             <ipxact:name>value</ipxact:name>
             <ipxact:description>Priority of interrupt. The higher the set value, the higher the priority.
 For interrupts with the same priority, the tie is broken by interrupt ID; interrupts with the lowest ID has highest effective priority.
-Interrupts start counting at 1.</ipxact:description>
+Entry s of the PRIORITY array is the priority of source ID s; entry 0 is not a source, reads 0 and ignores writes.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:bitWidth>3</ipxact:bitWidth>
             <ipxact:access>read-write</ipxact:access>
@@ -50915,8 +50915,8 @@ Interrupts start counting at 1.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>value</ipxact:name>
-            <ipxact:description>Set to 1 if interrupt source 1 is pending, regardless of its enable or priority setting.
-Interrupts start counting at 1.</ipxact:description>
+            <ipxact:description>Pending bits of sources 1-336, 32 per word: bit n of word k is source ID 32k + n, so source ID s is bit s % 32 of word s / 32. A bit reads 1 while its source is pending, regardless of its enable or priority setting.
+Bit 0 of word 0 and bits 17-31 of word 10 are not sources and read 0; source ID 0 means no interrupt.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -50935,8 +50935,8 @@ Interrupts start counting at 1.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>value</ipxact:name>
-            <ipxact:description>Set bits to 1 if interrupt should be enabled.
-Interrupts start counting at 1.</ipxact:description>
+            <ipxact:description>Enable bits of sources 1-336 for this context, 32 per word: bit n of word k is source ID 32k + n, so source ID s is bit s % 32 of word s / 32.
+Set a bit to 1 to enable its source in this context. Bit 0 of word 0 and bits 17-31 of word 10 are not sources: they read 0 and ignore writes.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:bitWidth>32</ipxact:bitWidth>
             <ipxact:access>read-write</ipxact:access>
@@ -50949,8 +50949,8 @@ Interrupts start counting at 1.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>value</ipxact:name>
-            <ipxact:description>Set bits to 1 if interrupt should be enabled.
-Interrupts start counting at 1.</ipxact:description>
+            <ipxact:description>Enable bits of sources 1-336 for this context, 32 per word: bit n of word k is source ID 32k + n, so source ID s is bit s % 32 of word s / 32.
+Set a bit to 1 to enable its source in this context. Bit 0 of word 0 and bits 17-31 of word 10 are not sources: they read 0 and ignore writes.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:bitWidth>32</ipxact:bitWidth>
             <ipxact:access>read-write</ipxact:access>
@@ -50963,8 +50963,8 @@ Interrupts start counting at 1.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>value</ipxact:name>
-            <ipxact:description>Set bits to 1 if interrupt should be enabled.
-Interrupts start counting at 1.</ipxact:description>
+            <ipxact:description>Enable bits of sources 1-336 for this context, 32 per word: bit n of word k is source ID 32k + n, so source ID s is bit s % 32 of word s / 32.
+Set a bit to 1 to enable its source in this context. Bit 0 of word 0 and bits 17-31 of word 10 are not sources: they read 0 and ignore writes.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:bitWidth>32</ipxact:bitWidth>
             <ipxact:access>read-write</ipxact:access>
@@ -50977,8 +50977,8 @@ Interrupts start counting at 1.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>value</ipxact:name>
-            <ipxact:description>Set bits to 1 if interrupt should be enabled.
-Interrupts start counting at 1.</ipxact:description>
+            <ipxact:description>Enable bits of sources 1-336 for this context, 32 per word: bit n of word k is source ID 32k + n, so source ID s is bit s % 32 of word s / 32.
+Set a bit to 1 to enable its source in this context. Bit 0 of word 0 and bits 17-31 of word 10 are not sources: they read 0 and ignore writes.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:bitWidth>32</ipxact:bitWidth>
             <ipxact:access>read-write</ipxact:access>
@@ -50991,8 +50991,8 @@ Interrupts start counting at 1.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>value</ipxact:name>
-            <ipxact:description>Set bits to 1 if interrupt should be enabled.
-Interrupts start counting at 1.</ipxact:description>
+            <ipxact:description>Enable bits of sources 1-336 for this context, 32 per word: bit n of word k is source ID 32k + n, so source ID s is bit s % 32 of word s / 32.
+Set a bit to 1 to enable its source in this context. Bit 0 of word 0 and bits 17-31 of word 10 are not sources: they read 0 and ignore writes.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:bitWidth>32</ipxact:bitWidth>
             <ipxact:access>read-write</ipxact:access>
@@ -51005,8 +51005,8 @@ Interrupts start counting at 1.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>value</ipxact:name>
-            <ipxact:description>Set bits to 1 if interrupt should be enabled.
-Interrupts start counting at 1.</ipxact:description>
+            <ipxact:description>Enable bits of sources 1-336 for this context, 32 per word: bit n of word k is source ID 32k + n, so source ID s is bit s % 32 of word s / 32.
+Set a bit to 1 to enable its source in this context. Bit 0 of word 0 and bits 17-31 of word 10 are not sources: they read 0 and ignore writes.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:bitWidth>32</ipxact:bitWidth>
             <ipxact:access>read-write</ipxact:access>
@@ -51019,8 +51019,8 @@ Interrupts start counting at 1.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>value</ipxact:name>
-            <ipxact:description>Set bits to 1 if interrupt should be enabled.
-Interrupts start counting at 1.</ipxact:description>
+            <ipxact:description>Enable bits of sources 1-336 for this context, 32 per word: bit n of word k is source ID 32k + n, so source ID s is bit s % 32 of word s / 32.
+Set a bit to 1 to enable its source in this context. Bit 0 of word 0 and bits 17-31 of word 10 are not sources: they read 0 and ignore writes.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:bitWidth>32</ipxact:bitWidth>
             <ipxact:access>read-write</ipxact:access>
@@ -51033,8 +51033,8 @@ Interrupts start counting at 1.</ipxact:description>
           <ipxact:size>32</ipxact:size>
           <ipxact:field>
             <ipxact:name>value</ipxact:name>
-            <ipxact:description>Set bits to 1 if interrupt should be enabled.
-Interrupts start counting at 1.</ipxact:description>
+            <ipxact:description>Enable bits of sources 1-336 for this context, 32 per word: bit n of word k is source ID 32k + n, so source ID s is bit s % 32 of word s / 32.
+Set a bit to 1 to enable its source in this context. Bit 0 of word 0 and bits 17-31 of word 10 are not sources: they read 0 and ignore writes.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:bitWidth>32</ipxact:bitWidth>
             <ipxact:access>read-write</ipxact:access>
@@ -51346,7 +51346,9 @@ Writing the interrupt number back completes the interrupt.</ipxact:description>
           <ipxact:size>64</ipxact:size>
           <ipxact:field>
             <ipxact:name>data</ipxact:name>
-            <ipxact:description>Cause register. Enumerates different kinds of errors</ipxact:description>
+            <ipxact:description>Cause of the first captured error; 0 when none is held. Each value equals the bit number of its event in ENABLE, PLIC_ENABLE, ACCRUED_ENABLE and LOCAL_ENABLE.
+While the field is 0, an event enabled in ENABLE loads its cause: 1 ICache TileLink bus error, 2 ICache ECC correctable error, 5 DCache TileLink bus error, 6 DCache ECC correctable error, 7 DCache ECC uncorrectable error. Events in the same cycle load the highest of these values. Hardware never loads 3 or 4.
+Software writes that include byte 0 store the 3-bit value as written, 3 and 4 included, and take priority over a capture in the same cycle; writes to bytes 1-7 only have no effect. Any nonzero value blocks capture until software writes 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -51373,12 +51375,12 @@ Writing the interrupt number back completes the interrupt.</ipxact:description>
               </ipxact:enumeratedValue>
               <ipxact:enumeratedValue>
                 <ipxact:name>ieu_error</ipxact:name>
-                <ipxact:description>ICache ECC uncorrectable error</ipxact:description>
+                <ipxact:description>Reserved. Hardware never reports this cause; the instruction cache reports no uncorrectable errors.</ipxact:description>
                 <ipxact:value>'h3</ipxact:value>
               </ipxact:enumeratedValue>
               <ipxact:enumeratedValue>
                 <ipxact:name>rsvd</ipxact:name>
-                <ipxact:description>Reserved/Unused bit</ipxact:description>
+                <ipxact:description>Reserved. Hardware never reports this cause.</ipxact:description>
                 <ipxact:value>'h4</ipxact:value>
               </ipxact:enumeratedValue>
               <ipxact:enumeratedValue>
@@ -51839,7 +51841,9 @@ Writing the interrupt number back completes the interrupt.</ipxact:description>
           <ipxact:size>64</ipxact:size>
           <ipxact:field>
             <ipxact:name>data</ipxact:name>
-            <ipxact:description>Cause register. Enumerates different kinds of errors</ipxact:description>
+            <ipxact:description>Cause of the first captured error; 0 when none is held. Each value equals the bit number of its event in ENABLE, PLIC_ENABLE, ACCRUED_ENABLE and LOCAL_ENABLE.
+While the field is 0, an event enabled in ENABLE loads its cause: 1 ICache TileLink bus error, 2 ICache ECC correctable error, 5 DCache TileLink bus error, 6 DCache ECC correctable error, 7 DCache ECC uncorrectable error. Events in the same cycle load the highest of these values. Hardware never loads 3 or 4.
+Software writes that include byte 0 store the 3-bit value as written, 3 and 4 included, and take priority over a capture in the same cycle; writes to bytes 1-7 only have no effect. Any nonzero value blocks capture until software writes 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -51866,12 +51870,12 @@ Writing the interrupt number back completes the interrupt.</ipxact:description>
               </ipxact:enumeratedValue>
               <ipxact:enumeratedValue>
                 <ipxact:name>ieu_error</ipxact:name>
-                <ipxact:description>ICache ECC uncorrectable error</ipxact:description>
+                <ipxact:description>Reserved. Hardware never reports this cause; the instruction cache reports no uncorrectable errors.</ipxact:description>
                 <ipxact:value>'h3</ipxact:value>
               </ipxact:enumeratedValue>
               <ipxact:enumeratedValue>
                 <ipxact:name>rsvd</ipxact:name>
-                <ipxact:description>Reserved/Unused bit</ipxact:description>
+                <ipxact:description>Reserved. Hardware never reports this cause.</ipxact:description>
                 <ipxact:value>'h4</ipxact:value>
               </ipxact:enumeratedValue>
               <ipxact:enumeratedValue>
@@ -52332,7 +52336,9 @@ Writing the interrupt number back completes the interrupt.</ipxact:description>
           <ipxact:size>64</ipxact:size>
           <ipxact:field>
             <ipxact:name>data</ipxact:name>
-            <ipxact:description>Cause register. Enumerates different kinds of errors</ipxact:description>
+            <ipxact:description>Cause of the first captured error; 0 when none is held. Each value equals the bit number of its event in ENABLE, PLIC_ENABLE, ACCRUED_ENABLE and LOCAL_ENABLE.
+While the field is 0, an event enabled in ENABLE loads its cause: 1 ICache TileLink bus error, 2 ICache ECC correctable error, 5 DCache TileLink bus error, 6 DCache ECC correctable error, 7 DCache ECC uncorrectable error. Events in the same cycle load the highest of these values. Hardware never loads 3 or 4.
+Software writes that include byte 0 store the 3-bit value as written, 3 and 4 included, and take priority over a capture in the same cycle; writes to bytes 1-7 only have no effect. Any nonzero value blocks capture until software writes 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -52359,12 +52365,12 @@ Writing the interrupt number back completes the interrupt.</ipxact:description>
               </ipxact:enumeratedValue>
               <ipxact:enumeratedValue>
                 <ipxact:name>ieu_error</ipxact:name>
-                <ipxact:description>ICache ECC uncorrectable error</ipxact:description>
+                <ipxact:description>Reserved. Hardware never reports this cause; the instruction cache reports no uncorrectable errors.</ipxact:description>
                 <ipxact:value>'h3</ipxact:value>
               </ipxact:enumeratedValue>
               <ipxact:enumeratedValue>
                 <ipxact:name>rsvd</ipxact:name>
-                <ipxact:description>Reserved/Unused bit</ipxact:description>
+                <ipxact:description>Reserved. Hardware never reports this cause.</ipxact:description>
                 <ipxact:value>'h4</ipxact:value>
               </ipxact:enumeratedValue>
               <ipxact:enumeratedValue>
@@ -52825,7 +52831,9 @@ Writing the interrupt number back completes the interrupt.</ipxact:description>
           <ipxact:size>64</ipxact:size>
           <ipxact:field>
             <ipxact:name>data</ipxact:name>
-            <ipxact:description>Cause register. Enumerates different kinds of errors</ipxact:description>
+            <ipxact:description>Cause of the first captured error; 0 when none is held. Each value equals the bit number of its event in ENABLE, PLIC_ENABLE, ACCRUED_ENABLE and LOCAL_ENABLE.
+While the field is 0, an event enabled in ENABLE loads its cause: 1 ICache TileLink bus error, 2 ICache ECC correctable error, 5 DCache TileLink bus error, 6 DCache ECC correctable error, 7 DCache ECC uncorrectable error. Events in the same cycle load the highest of these values. Hardware never loads 3 or 4.
+Software writes that include byte 0 store the 3-bit value as written, 3 and 4 included, and take priority over a capture in the same cycle; writes to bytes 1-7 only have no effect. Any nonzero value blocks capture until software writes 0.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>
@@ -52852,12 +52860,12 @@ Writing the interrupt number back completes the interrupt.</ipxact:description>
               </ipxact:enumeratedValue>
               <ipxact:enumeratedValue>
                 <ipxact:name>ieu_error</ipxact:name>
-                <ipxact:description>ICache ECC uncorrectable error</ipxact:description>
+                <ipxact:description>Reserved. Hardware never reports this cause; the instruction cache reports no uncorrectable errors.</ipxact:description>
                 <ipxact:value>'h3</ipxact:value>
               </ipxact:enumeratedValue>
               <ipxact:enumeratedValue>
                 <ipxact:name>rsvd</ipxact:name>
-                <ipxact:description>Reserved/Unused bit</ipxact:description>
+                <ipxact:description>Reserved. Hardware never reports this cause.</ipxact:description>
                 <ipxact:value>'h4</ipxact:value>
               </ipxact:enumeratedValue>
               <ipxact:enumeratedValue>

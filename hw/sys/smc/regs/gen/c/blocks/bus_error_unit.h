@@ -14,14 +14,18 @@ extern "C" {
 #include <assert.h>
 
 // reg - bus_error_unit::CAUSE
-// Cause register. Enumerates different kinds of errors
+// Cause of the first captured error; 0 when none is held. Each value equals the bit number of its event in ENABLE, PLIC_ENABLE, ACCRUED_ENABLE and LOCAL_ENABLE.
+// While the field is 0, an event enabled in ENABLE loads its cause: 1 ICache TileLink bus error, 2 ICache ECC correctable error, 5 DCache TileLink bus error, 6 DCache ECC correctable error, 7 DCache ECC uncorrectable error. Events in the same cycle load the highest of these values. Hardware never loads 3 or 4.
+// Software writes that include byte 0 store the 3-bit value as written, 3 and 4 included, and take priority over a capture in the same cycle; writes to bytes 1-7 only have no effect. Any nonzero value blocks capture until software writes 0.
 #define BUS_ERROR_UNIT__CAUSE__DATA_bm 0x7
 #define BUS_ERROR_UNIT__CAUSE__DATA_bp 0
 #define BUS_ERROR_UNIT__CAUSE__DATA_bw 3
 #define BUS_ERROR_UNIT__CAUSE__DATA_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
-        // Cause register. Enumerates different kinds of errors
+        // Cause of the first captured error; 0 when none is held. Each value equals the bit number of its event in ENABLE, PLIC_ENABLE, ACCRUED_ENABLE and LOCAL_ENABLE.
+        // While the field is 0, an event enabled in ENABLE loads its cause: 1 ICache TileLink bus error, 2 ICache ECC correctable error, 5 DCache TileLink bus error, 6 DCache ECC correctable error, 7 DCache ECC uncorrectable error. Events in the same cycle load the highest of these values. Hardware never loads 3 or 4.
+        // Software writes that include byte 0 store the 3-bit value as written, 3 and 4 included, and take priority over a capture in the same cycle; writes to bytes 1-7 only have no effect. Any nonzero value blocks capture until software writes 0.
         uint64_t data :3;
         uint64_t :61;
     } f;
