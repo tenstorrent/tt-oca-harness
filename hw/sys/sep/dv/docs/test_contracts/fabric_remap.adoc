@@ -627,6 +627,10 @@ and STEE output-remap banks.
 |`FILTER_CONFIG.locked` (bit 63) of `INB5` resets to 1.
 |`INB5.FILTER_CONFIG[w1] read 0x80000000 != reset 0x0`
 
+|CHK-RESET, EDN boot command
+|EDN `BOOT_INS_CMD` reads with bit 0 inverted.
+|`EDN.BOOT_INS_CMD read 0x900 != reset 0x901`
+
 |CHK-HMAC-STATUS-POR
 |`STATUS.hmac_idle` reads 0.
 |`status=0x2 want=0x3`
@@ -710,6 +714,22 @@ and STEE output-remap banks.
 |CHK-BLOCK-TOUCH
 |HMAC `INTR_ENABLE` ignores writes.
 |`HMAC.INTR_ENABLE read 0x0, expected 0x7 under mask 0x7`
+
+|CHK-BLOCK-TOUCH, KMAC prefix
+|KMAC `PREFIX_3_` ignores writes.
+|`KMAC.PREFIX_3_ read 0x0, expected 0xf78db329 under mask 0xffffffff`
+
+|CHK-BLOCK-TOUCH, KMAC entropy period
+|KMAC `ENTROPY_PERIOD` ignores writes.
+|`KMAC.ENTROPY_PERIOD read 0x0, expected 0xb72f007a under mask 0xffff03ff`
+
+|CHK-BLOCK-TOUCH, KMAC shadowed threshold
+|KMAC `ENTROPY_REFRESH_THRESHOLD_SHADOWED` ignores writes.
+|`KMAC.ENTROPY_REFRESH_THRESHOLD_SHADOWED read 0x0, expected 0x7e under mask 0x3ff`
+
+|CHK-BLOCK-TOUCH, EDN boot command
+|EDN `BOOT_GEN_CMD` ignores writes, so it keeps its reset value.
+|`EDN.BOOT_GEN_CMD read 0xfff003, expected 0xf6964d43 under mask 0xffffffff`
 
 |CHK-BLOCK-TOUCH, inbound arm
 |`END_ADDR` of `INB1` ignores a write of any value except `0x0`, `0x7`, `0xFFFFFFF8` and `0xFFFFFFFF`, the only values the write leg and the restores write there.
