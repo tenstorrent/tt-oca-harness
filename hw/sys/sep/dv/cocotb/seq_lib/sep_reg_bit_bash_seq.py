@@ -1038,13 +1038,9 @@ class SepRegBitBash:
         inbound = _is_inbound_addr(info)
         mask = write_mask(info)
         # CHK-RESERVED grades the reserved bits and CHK-RO the other out-of-mask
-        # bits, so each fails on its own fault. A register with no
-        # software-usable field (mask 0) has no reserved compare: its RDL
-        # `reserved` field is sw=rw storage (TIMEOUT_COUNT_*) and reads back
-        # what was written. A register whose write mask drops a field has none
-        # either.
+        # bits, so each fails on its own fault.
         graded = graded_bits(info)
-        rsvd = info.reserved & graded if mask != 0 and mask == info.mask else 0
+        rsvd = info.reserved & graded
         ro = ~(mask | rsvd) & graded
 
         def check_reserved(after: int, step: str) -> None:
@@ -1083,14 +1079,13 @@ class SepRegBitBash:
             )
             if ro:
                 self.ro_ok += 1
-            if mask != 0:
-                landed = moved & mask
-                assert landed == mask, (
-                    f"CHK-WRITE-LANDS FAIL: {info.block}.{info.label} mask "
-                    f"0x{mask:08x} moved 0x{landed:08x} "
-                    f"(before 0x{entry:08x} after 0x{after:08x})"
-                )
-                self.lands_ok += 1
+            landed = moved & mask
+            assert landed == mask, (
+                f"CHK-WRITE-LANDS FAIL: {info.block}.{info.label} mask "
+                f"0x{mask:08x} moved 0x{landed:08x} "
+                f"(before 0x{entry:08x} after 0x{after:08x})"
+            )
+            self.lands_ok += 1
             return after
 
         async def clear_before_ones(entry: int) -> int:
@@ -1104,7 +1099,7 @@ class SepRegBitBash:
                 expected = inbound_addr_expected(info.name, 0)
                 pat = 0
             else:
-                if mask == 0 or entry & mask != mask:
+                if entry & mask != mask:
                     return entry
                 pat = entry & ~mask & 0xFFFF_FFFF
             wr = await self._wr(info.addr, pat, name=f"{tag}_clear")
@@ -1148,12 +1143,11 @@ class SepRegBitBash:
                 f"CHK-RO FAIL: {info.block}.{info.label} all-ones moved outside mask "
                 f"and reserved 0x{leaked:08x}"
             )
-            if mask != 0:
-                assert after & mask == mask, (
-                    f"CHK-WRITE-LANDS FAIL: {info.block}.{info.label} all-ones read "
-                    f"0x{after:08x} mask 0x{mask:08x}"
-                )
-                self.lands_ones_ok += 1
+            assert after & mask == mask, (
+                f"CHK-WRITE-LANDS FAIL: {info.block}.{info.label} all-ones read "
+                f"0x{after:08x} mask 0x{mask:08x}"
+            )
+            self.lands_ones_ok += 1
             return after
 
         async def do_round() -> None:

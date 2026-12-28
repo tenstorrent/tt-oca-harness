@@ -48,7 +48,9 @@ only: an unprogrammed alias region still rewrites a live beat.
 
 The masked storage touch adds a frontdoor RW proof for every register the
 safety gate admits -- ``touch_reason`` clear (plain storage) AND
-``side_effect_reason`` clear (a write reaches no further than the register):
+``side_effect_reason`` clear (a write reaches no further than the register,
+except that a write of CSRNG or EDN ``ERR_CODE_TEST`` also forces an error
+pulse; the reset reads are all done by then):
 write seed-derived ``x`` inside the software-usable mask and the complement of
 the word-0 bits that no field holds and of the reserved fields that software
 can only read, check ``(readback & mask) == (x & mask)`` and that the other
