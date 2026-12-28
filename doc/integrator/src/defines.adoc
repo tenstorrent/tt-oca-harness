@@ -409,7 +409,7 @@ failure. Defaults to 1.
 |===
 
 Without `RANDOMIZE_REG_INIT` and `RANDOMIZE_MEM_INIT`, a simulation with
-X-propagation (for example VCS `-xprop=tmerge`) or all-X start values hits two
+X-propagation (for example VCS `-xprop=tmerge`) hits two
 fatal generated assertions right after reset: `Plic.scala:298` ("completerDev
 should be consistent for all harts"), which reads an unreset queue memory, and
 `DCache.scala:1188`, which reads unreset core request registers. Both fire only
