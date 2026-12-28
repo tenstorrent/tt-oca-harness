@@ -71,9 +71,9 @@ Checkers:
                    reset value 0 with no flag set, so the done and status of the go
                    are its own.
   CTRL-IF-GO-LANDED  after each refused go (both
-                   enables; data 0 and ``program_enable`` 0, first and repeated) the software-owned fields of
-                   the written control register read back as written, so a go that did
-                   not land fails. ``read_enable`` is already 1 from the case frame
+                   enables; data 0 and ``program_enable`` 0, first and repeated) the
+                   software-owned fields of the written control register read back as
+                   written, so a go that did not land fails. ``read_enable`` is already 1 from the case frame
                    read before the both-enables go, so that line also requires
                    {``read_done``, ``read_status``} to read 0b10 before the go and
                    not 0b10 after it: an accepted go clears ``read_done``, a refused
