@@ -1,13 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""A read is finished only when r_valid, r_ready and r_last are all high.
+"""A read beat finishes the read only when r_last is high.
 
 Case A: a beat with r_last high finishes the read, so irq_o stays low.
-Case B: the same beat with r_last low does not finish the read, so the
-detector keeps counting and irq_o goes high.
-
-Only r_last differs between the two cases, so it must be the cause of any
-difference in irq_o.
+Case B: a beat with r_last low, sent halfway through the count, does not
+finish the read or restart the count, so irq_o still rises on time.
 """
 
 from __future__ import annotations
@@ -20,6 +17,7 @@ from ahd_base_test import (
     reset_dut,
     setup_dut,
     uncomplete_read,
+    wait_for_irq,
 )
 from cocotb.triggers import ClockCycles
 
@@ -38,8 +36,9 @@ async def ahd_read_completion_test(dut) -> None:
 
     await reset_dut(dut)
 
-    # Case B: r_last is the only signal not high, so the read does not finish.
+    # Case B: r_last is low, so the read does not finish and the count goes on.
     await issue_read(dut)
+    await ClockCycles(dut.clk, THRESH // 2)
     await uncomplete_read(dut)
-    await ClockCycles(dut.clk, THRESH + 2)
-    assert dut.irq_o.value == 1, "a read beat without r_last should not finish the read"
+    fired = await wait_for_irq(dut, THRESH + 2)
+    assert fired == THRESH // 2, f"irq_o rose {fired} cycles after the beat, not {THRESH // 2}"
