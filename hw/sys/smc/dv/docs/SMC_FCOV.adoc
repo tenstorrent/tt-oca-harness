@@ -390,9 +390,6 @@ bins and cells that fact removes:
 [cols="2,2,4",options="header"]
 |===
 |Group |Bin or cell |Why it is left out
-|`smc_rst_seq_fcov::cg_primary_holds` |`cp_fabric` released |The primary
-reset covers the fabric infrastructure (`clk_rst.adoc`, Primary Reset), so
-both SEP_IN ready terms are low for the whole hold
 |`smc_fabric_fcov::cg_sep_in_shape` |`cp_wstrb` none |Not yet lifted: directed
 leaves present a zero-strobe beat (`smc_rdl_field_sweep_test`,
 `CHK-RDL-ISO-ZERO-STROBE`), and <<smc-fcov-planned>> lifts the bin once a

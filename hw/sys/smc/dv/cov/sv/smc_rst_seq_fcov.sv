@@ -43,9 +43,7 @@ module smc_rst_seq_fcov (
   input wire fuse_reset_ni,
   input wire cpu_core_reset_ni,
 
-  // What the primary reset holds.
-  input wire sep_awready_i,
-  input wire sep_arready_i,
+  // Registers the primary reset returns to their reset values, and ss_config_o.
   input wire [31:0] region_size_i,
   input wire [31:0] scratch_0_i,
   input wire [31:0] ss_config_i
@@ -131,13 +129,10 @@ module smc_rst_seq_fcov (
 
   wire primary_held = (rst_primary_smc_clk_ni === 1'b0);
   wire cores_held_e = core_released_seen_q && primary_held && (cpu_core_reset_ni === 1'b0);
-  wire fabric_held_e = primary_released_seen_q && primary_held && (sep_awready_i === 1'b0)
-      && (sep_arready_i === 1'b0);
   wire peripherals_held_e = primary_released_seen_q && primary_held
       && (rst_primary_periph_clk_ni === 1'b0);
   wire warm_cascaded_e = warm_released_seen_q && primary_held && (rst_warm_smc_clk_ni === 1'b0);
   `OCAH_FCOV_COVER(c_cores_held_in_primary_reset, cores_held_e, clk_smc_i, not_powered)
-  `OCAH_FCOV_COVER(c_fabric_held_in_primary_reset, fabric_held_e, clk_smc_i, not_powered)
   `OCAH_FCOV_COVER(c_peripherals_held_in_primary_reset, peripherals_held_e, clk_smc_i, not_powered)
   `OCAH_FCOV_COVER(c_warm_cascaded_from_primary, warm_cascaded_e, clk_smc_i, not_powered)
 
@@ -187,21 +182,21 @@ module smc_rst_seq_fcov (
   // which the flat list cannot cross.
   // ------------------------------------------------------------------
   covergroup cg_primary_holds with function sample (
-      logic core_held, logic fabric_held, logic periph_held, logic warm_held
+      logic core_held, logic periph_held, logic warm_held
   );
     option.per_instance = 1;
     // Sampled only while the primary SMC reset is held. The primary reset
-    // covers the cores, the fabric infrastructure and the peripheral
-    // controllers (clk_rst.adoc, Primary Reset), and the warm reset cascades
-    // from it, so none of them is released during the hold: the fabric holds
-    // both SEP_IN ready terms low.
+    // covers the cores and the peripheral controllers (clk_rst.adoc, Primary
+    // Reset), and the warm reset cascades from it, so none of them is released
+    // during the hold. The fabric infrastructure it also covers has no
+    // coverpoint: no document gives the level of the SEP_IN AWREADY and
+    // ARREADY outputs in reset.
     cp_core: coverpoint core_held {
       ignore_bins released_during_hold = {1'b0};
     }
-    cp_fabric: coverpoint fabric_held {ignore_bins released_during_hold = {1'b0};}
     cp_periph: coverpoint periph_held {ignore_bins released_during_hold = {1'b0};}
     cp_warm: coverpoint warm_held {ignore_bins released_during_hold = {1'b0};}
-    x_holds: cross cp_core, cp_fabric, cp_periph, cp_warm;
+    x_holds: cross cp_core, cp_periph, cp_warm;
   endgroup
 
   cg_primary_holds u_cg_primary_holds = new();
@@ -209,7 +204,6 @@ module smc_rst_seq_fcov (
   always_ff @(posedge clk_smc_i) begin
     if (!not_powered && primary_held) begin
       u_cg_primary_holds.sample(cpu_core_reset_ni === 1'b0,
-                                (sep_awready_i === 1'b0) && (sep_arready_i === 1'b0),
                                 rst_primary_periph_clk_ni === 1'b0, rst_warm_smc_clk_ni === 1'b0);
     end
   end

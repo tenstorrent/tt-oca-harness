@@ -2914,8 +2914,6 @@ module smc_uvm_top
         .fuse_sense_done_i          (smc_fuse_sense_done_o),
         .fuse_reset_ni              (tb_fuse_reset_n),
         .cpu_core_reset_ni          (tb_cpu_core_reset_n),
-        .sep_awready_i              (s_axi_awready),
-        .sep_arready_i              (s_axi_arready),
         .region_size_i              (smc_region_size),
         .scratch_0_i                (smc_scratch_0_o),
         .ss_config_i                (ss_config)
