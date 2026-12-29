@@ -74,6 +74,15 @@ ports) may change in any release; the notes list what an adopter must change.
   the digest were wrong. A refused start now captures no address, and the next
   chunk continues where the last one ended. Vendored OpenTitan takes the
   address capture condition of tenstorrent/tt-opentitan#6 (#4726).
+- A chunk of the SEP secure DMA that started after software changed
+  `TRANSFER_WIDTH`, with incrementing addresses and `WRAP` clear, began at the
+  wrong byte: the address stepped by the new width, not by the width of the
+  previous transaction. The copied data could be wrong and no error was
+  reported. The chunk now continues at the next byte, provided that the size of
+  the previous chunk is a multiple of its width. If the next byte is not aligned
+  to the new width, the start ends in an address error and moves no data.
+  Vendored OpenTitan takes the transaction width change of
+  lowRISC/opentitan#33218 from tenstorrent/tt-opentitan#FORKPR (#THISPR).
 - The SMC DV firmware driver returned only bits 7:0 of the Bus Error Unit
   `PHYS_ADDR` from `metal_buserror_get_event_address()`. It now returns the
   full address (#4662).

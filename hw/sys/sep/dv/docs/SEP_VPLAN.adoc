@@ -1631,7 +1631,7 @@ SV-UVM realization of a scenario keeps the cocotb name (<<sv-uvm-smoke>>).
 |3
 |no_cpu, +skip_fuse_sense
 |ocah_axi_vip, `spi_lsio_trigger_probe_o` (approved); `dma_axi_req_probe_o`, `dma_status_probe_o` (observation taps)
-|Proves that a start with no bytes left, GO=1 with INITIAL_TRANSFER=0 after DONE or after TOTAL_DATA_SIZE is cut to or below the bytes moved, ends in SIZE_ERROR alone with no AR or AW and the destination unchanged: for a copy at widths 4, 2 and 1, with a fixed and a wrapping destination and with HARDWARE_HANDSHAKE_ENABLE set (CHK-DMA-NBL-COPY, CHK-DMA-NBL-HS), for SHA-256, SHA-384 and SHA-512 with SHA2_DIGEST_VALID and the digest unchanged (CHK-DMA-NBL-HASH), and for a zero fill (CHK-DMA-NBL-ZERO). With HARDWARE_HANDSHAKE_ENABLE set and the trigger low, the start waits with no error and no beat until the trigger rises (CHK-DMA-NBL-HS-WAIT). After TOTAL_DATA_SIZE is raised again, the next chunk of a copy at widths 4, 2 and 1 and with a fixed and a wrapping destination reads and writes where the previous chunk ended, in the DST_CONFIG mode, so the refused start kept the addresses (CHK-DMA-NBL-COPY-CONT); a refused hash start passes no word to the SHA engine, and the next chunk completes the digest of the whole message (CHK-DMA-NBL-HASH-CONT). A copy and a SHA-256 start with bytes left and a reserved SRC_ASID ends in ASID_ERROR alone with no beat, and once SRC_ASID is valid the next chunk continues where the previous one ended (the same four checks).
+|Proves that a start with no bytes left, GO=1 with INITIAL_TRANSFER=0 after DONE or after TOTAL_DATA_SIZE is cut to or below the bytes moved, ends in SIZE_ERROR alone with no AR or AW and the destination unchanged: for a copy at widths 4, 2 and 1, with a fixed and a wrapping destination and with HARDWARE_HANDSHAKE_ENABLE set (CHK-DMA-NBL-COPY, CHK-DMA-NBL-HS), for SHA-256, SHA-384 and SHA-512 with SHA2_DIGEST_VALID and the digest unchanged (CHK-DMA-NBL-HASH), and for a zero fill (CHK-DMA-NBL-ZERO). With HARDWARE_HANDSHAKE_ENABLE set and the trigger low, the start waits with no error and no beat until the trigger rises (CHK-DMA-NBL-HS-WAIT). After TOTAL_DATA_SIZE is raised again, the next chunk of a copy at widths 4, 2 and 1 and with a fixed and a wrapping destination reads and writes where the previous chunk ended, in the DST_CONFIG mode, so the refused start kept the addresses (CHK-DMA-NBL-COPY-CONT); a refused hash start passes no word to the SHA engine, and the next chunk completes the digest of the whole message (CHK-DMA-NBL-HASH-CONT). A copy and a SHA-256 start with bytes left and a reserved SRC_ASID ends in ASID_ERROR alone with no beat, and once SRC_ASID is valid the next chunk continues where the previous one ended (the same four checks). A copy start with bytes left ends in SIZE_ERROR alone at TRANSFER_WIDTH 3, and in SRC_ADDR_ERROR and DST_ADDR_ERROR alone at a 4-byte or 2-byte width the next byte is not aligned to, with no beat; the next chunk then continues at the next byte, also at another width than the first one, 4 then 1, 1 then 4 and 1 then 2 bytes (CHK-DMA-NBL-COPY, CHK-DMA-NBL-COPY-CONT).
 |<<sep_dma_zero_test,`sep_dma_zero_test`>>
 |3
 |cpu, +skip_fuse_sense
@@ -5812,11 +5812,11 @@ annotation of the entry cites. *Count* is the number of hole entries that the en
 |`sep_cond_branch_exclusions.el`, `SEP-DMA-HOST-FORMAL`
 |`ast_t2a_w_done_alone`, `ast_t2a_w_done_held`
 |Secure DMA wrapper
-|Out-of-bound sub-expressions of the memory-range checks (`vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:922` and `:935`, row `[1 0 0]` each): an address above the limit always puts the end of the transfer above the limit, because both operands are 32-bit and the sum is 64-bit
+|Out-of-bound sub-expressions of the memory-range checks (`vendor/lowRISC/opentitan/upstream/hw/ip/dma/rtl/secure_dma.sv:921` and `:934`, row `[1 0 0]` each): an address above the limit always puts the end of the transfer above the limit, because both operands are 32-bit and the sum is 64-bit
 |2
 |`sep_dma_bound`
 |`sep_cond_branch_exclusions.el`, `SEP-DMA-BOUND-FORMAL`
-|`ast_dma_bound_dst_922`, `ast_dma_bound_src_935`
+|`ast_dma_bound_dst_921`, `ast_dma_bound_src_934`
 |eFuse controller
 |Token hash start condition with the SHA-256 core busy, in the three token digest blocks (`hw/ip/efuse/rtl/efuse_token_digest_sha256.sv:80`)
 |3
