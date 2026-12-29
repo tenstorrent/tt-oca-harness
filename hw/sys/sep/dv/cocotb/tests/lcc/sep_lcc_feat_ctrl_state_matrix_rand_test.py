@@ -12,8 +12,9 @@ With ``+sep_pin_cell=<cell>`` the plan seed is the fixed seed of the cell in
 ``_PIN`` in place of the run seed: ``rma_chiplet_c`` draws leg C at RMA_CHIPLET,
 ``test_dev_b`` leg B at TEST_DEV and ``prod_b`` leg B at PROD. The entry that sets
 it stages the same image with ``+sep_efuse_preload``. The run seed stays the
-``seed=`` of every check line and draws the ``rsvd`` marker bits; INFO-SEED prints
-the plan seed as ``seed=`` and ``run_seed=``, ``plan_seed=`` and ``pin=``.
+``seed=`` of every check line and draws the ``rsvd`` marker bits and the leg A fill
+and past-end values; INFO-SEED prints the plan seed as ``seed=`` and ``run_seed=``,
+``plan_seed=`` and ``pin=``.
 ``+sep_pin_plan_seed=<n>`` replaces the plan seed of the cell. CTRL-PIN-LEG: the
 plan draws the pinned cell; a plan that draws another cell logs
 ``CTRL-MISSING PIN-LEG`` and ends the leaf before its first DUT access.
@@ -1525,8 +1526,8 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
                 sip=f"0x{c['sip']:016x}",
                 sip_exp=f"0x{c['sip_exp']:016x}",
             )
-            sep_open = all(not (c["sip"] >> b) & 1 for b in SEP_CASE_BITS)
-            smc_open = all(not (c["sip"] >> b) & 1 for b in SMC_CASE_BITS)
+            sep_open = all(not (c["sip_exp"] >> b) & 1 for b in SEP_CASE_BITS)
+            smc_open = all(not (c["sip_exp"] >> b) & 1 for b in SMC_CASE_BITS)
             sep_want = 0 if sep_open else 1
             smc_want = 0 if smc_open else 1
             self.chk.ok(
@@ -1602,7 +1603,11 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
         await ctrl_bind(self.chk)
         self.write_efuse_image(p.image)
         open_graded_window(TEST, self.logger)
+        edges: list[tuple[str, ...]] = []
+        sampler = cocotb.start_soon(_sample_presense_port(edges))
         await self.bring_up_no_cpu(max_cycles=SENSE_BOUND)
+        await sampler
+        self._feat_port_sense(edges)
         await self._leg_a()
         if leg == LEG_B:
             await self._leg_b()

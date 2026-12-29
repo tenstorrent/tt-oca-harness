@@ -568,9 +568,8 @@ word 0 inside the window, which ends at 0xFFFF_FFFF and shortens as B rises,
 while the reset alias and B - 8 stay below it), the size order of the
 moved-alias leg and, per outside access, its 32-bit write value (redrawn while
 it equals the low word of SRAM word 0). After the alias legs
-the leaf draws, in this order: the reset-controller and CSID values, the pool
-write word, the extension word and its reply and write words, the ICCM word, the DMA
-probe word,
+the leaf draws, in this order: the reset-controller and CSID values, the
+extension word and its reply and write words, the ICCM word, the DMA probe word,
 the write words of the boot ROM and ICCM legs, and for AP then STEE the region,
 the word offset, the remap offset and the write word; then for the logged leg
 the hole word, the disabled inbound filter entry, the DEMOTE_2 rsvd bit,
@@ -593,8 +592,9 @@ before or to each other), the extension word with its reply and two write
 words, from a fifth stream the ABR write word (redrawn while it is 0 on the
 field mask), and from two more streams the pool write word and the four pool
 write words of the initiator mix (each redrawn while it equals the ``STATUS``
-read on its fields). Every entry runs one seed per
-regression.
+read on its fields). The extension-port read pair, the eFuse register read pair
+and the crypto-port targets of entry S each draw from their own stream. Every
+entry runs one seed per regression.
 
 VCS only (``tools = ["vcs"]``), ``+skip_fuse_sense`` except the two SEP_DBG
 access entries, which sense their preload image and compare the sensed
@@ -995,7 +995,6 @@ LABEL_HOLD = 2  # clk_i cycles a pass label holds its value
 # shortest drawn TCK, so 1024 reads bound it with margin.
 SB_BUSY_READS = 1024
 DMSTATUS_POLLS = 64  # dmstatus reads after a haltreq or resumereq before CTRL-MISSING
-WDOG_CTRL_POLLS = 4  # reads of a watchdog register after its write before CTRL-MISSING
 HALT_TICKS = 16  # clk_wdt_i rising edges between the two count samples of the halt leg
 UNCORE_ADDRS = (0x50, 0x7F)  # lowest and highest 7-bit DMI address at or above 0x50
 UNCORE_FIRST = UNCORE_ADDRS[0]
@@ -3863,12 +3862,9 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             (WDT_BITE, WDOG_FAR, WORD32),
             (WDT_CTRL, want, WDOG_CTRL_FIELDS),
         ):
-            for _ in range(WDOG_CTRL_POLLS):
-                _, e = await self._sbdata_sentinel(exp, mask)
-                serr.append(e)
-                val, e = await self.dmi.sba_read(addr)
-                if val & mask == exp:
-                    break
+            _, e = await self._sbdata_sentinel(exp, mask)
+            serr.append(e)
+            val, e = await self.dmi.sba_read(addr)
             rerr.append(e)
             got.append(val & mask)
         bark, bite, ctrl = got
