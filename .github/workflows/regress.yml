@@ -289,10 +289,11 @@ jobs:
             coverage: false
             runner: ubuntu-latest
           - dut: smu
-            # The build with SMC_DM_TEST_RST_BYPASS_ENABLE = 1. Its two tests use
-            # `elaboration` firmware, as every leaf of `hosted` does.
-            items: dm_test_rst_bypass
-            label: dm_test_rst_bypass
+            # The build with SMC_DM_TEST_RST_BYPASS_ENABLE = 1 and
+            # JTAG_TEST_RST_BYPASS_ENABLE = 1. Its two tests use `elaboration`
+            # firmware, as every leaf of `hosted` does.
+            items: test_rst_bypass
+            label: test_rst_bypass
             reseed: 1
             coverage: false
             runner: ubuntu-latest

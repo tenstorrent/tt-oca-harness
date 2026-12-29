@@ -4,7 +4,7 @@
 schema_version = 1
 
 # The SMU regression, run via `run_dv.py --dut smu` (smu_sim_cfg.toml selects
-# this file). Every leaf but the two of `dm_test_rst_bypass` shares one compile
+# this file). Every leaf but the two of `test_rst_bypass` shares one compile
 # profile, compile_smu_chiplet: the wrapper with the real SEP subsystem and EL2
 # CPU. `hosted` and `all` thus pay one Verilator build, and coverage merges
 # across the whole selection.
@@ -14,7 +14,7 @@ schema_version = 1
 # (real SMC and SEP fuse sense).
 #
 # `all` is every test in this file but the `secure_boot` tests, the two OpenOCD
-# tests, which need an OpenOCD executable, and the two `dm_test_rst_bypass`
+# tests, which need an OpenOCD executable, and the two `test_rst_bypass`
 # tests, which need a second build. `smoke` is the toolchain-free PR gate,
 # `hosted` the toolchain-free nightly set, `fw_boot` the firmware boot smokes
 # with the SMC firmware fabric leaf, and `elaboration` the elaboration leaf
@@ -2892,7 +2892,7 @@ args = [
 [[tests]]
 name = "smu_smc_dm_test_rst_bypass_test"
 module = "smu_smc_dm_test_rst_bypass_test"
-target = "dm_test_rst_bypass"
+target = "test_rst_bypass"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
 timeout_sec = 1800
@@ -2914,7 +2914,7 @@ args = [
 [[tests]]
 name = "smu_smc_dm_test_rst_bypass_stap_dis_test"
 module = "smu_smc_dm_test_rst_bypass_stap_dis_test"
-target = "dm_test_rst_bypass"
+target = "test_rst_bypass"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
 timeout_sec = 1800
@@ -4552,12 +4552,13 @@ tests = [
 ]
 expected_count = 176
 
-# The tests of the build with SMC_DM_TEST_RST_BYPASS_ENABLE = 1. They are not in
-# `hosted`, because a group with a second target builds a second wrapper model in
-# the same job. They are not in `all`, because the VCS coverage setup of this DUT
-# names one design database, and the runner refuses to merge a second target.
+# The tests of the build with SMC_DM_TEST_RST_BYPASS_ENABLE = 1 and
+# JTAG_TEST_RST_BYPASS_ENABLE = 1. They are not in `hosted`, because a group with
+# a second target builds a second wrapper model in the same job. They are not in
+# `all`, because the VCS coverage setup of this DUT names one design database, and
+# the runner refuses to merge a second target.
 [[groups]]
-name = "dm_test_rst_bypass"
+name = "test_rst_bypass"
 tests = [
   "smu_smc_dm_test_rst_bypass_test",
   "smu_smc_dm_test_rst_bypass_stap_dis_test",

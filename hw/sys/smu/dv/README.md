@@ -22,9 +22,9 @@ open-source IP integration attached -- under `tb/tb_wrapper_top.sv`
 (`smu_wrapper_uvm_top`), in the compile profile `compile_smu_chiplet`
 (`SEP=1`, the real SEP EL2 core). Every leaf of `hosted` and `all` runs on that
 elaboration, so a regression pays one Verilator build and coverage merges across
-the whole selection. A second profile, `dm_test_rst_bypass`, sets
-`SMC_DM_TEST_RST_BYPASS_ENABLE` for the two leaves of the group with the same
-name. `smu_wrapper` is a registered
+the whole selection. A second profile, `test_rst_bypass`, sets
+`SMC_DM_TEST_RST_BYPASS_ENABLE` and `JTAG_TEST_RST_BYPASS_ENABLE` for the two
+leaves of the group with the same name. `smu_wrapper` is a registered
 alias of `smu` (`hw/common/dv/configs/duts.toml`), so the two names resolve to
 one config and one identity; logs carry `DUT_TAG=WRAPPER`.
 The `SEP=0` composition (`smu #(.CFG(smu_pkg::NoSepCfg))`: no crossbar, direct ID converters,
@@ -479,7 +479,7 @@ check. It also has the number of Run-Test/Idle cycles at which OpenOCD's busy re
 
 `--dut smu` carries the regression: `all` is every entry of
 `testlists/all.toml` outside the `secure_boot` development group, the two OpenOCD tests and
-the two `dm_test_rst_bypass` tests, `hosted` is the toolchain-free subset the workflows run,
+the two `test_rst_bypass` tests, `hosted` is the toolchain-free subset the workflows run,
 and the rest of `all` is the SEP firmware set.
 
 Every other test entry of the testlist is in `all`, and every test module under

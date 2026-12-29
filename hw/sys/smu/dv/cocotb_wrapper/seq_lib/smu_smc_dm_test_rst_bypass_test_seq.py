@@ -2,8 +2,9 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """JTAG access to the SMC debug module in test mode, with the SMC STAP open or disabled.
 
-The build sets ``SMC_DM_TEST_RST_BYPASS_ENABLE``: while ``test_en_i`` is 1, ``scan_rst_ni`` is the
-reset of the SMC debug module, so the module leaves reset although CPU_CTRL RESET_CTRL bit 24 is 0.
+The build sets the two test-mode reset bypasses of the SMU. With ``SMC_DM_TEST_RST_BYPASS_ENABLE``,
+``scan_rst_ni`` is the reset of the SMC debug module while ``test_en_i`` is 1. The module then
+leaves reset although CPU_CTRL RESET_CTRL bit 24 is 0.
 The SMC STAP disable of the SEP lifecycle controller is then the only control between JTAG and the
 debug module interface (DMI). The eFuse image of the test selects one of two cases:
 
@@ -12,8 +13,11 @@ debug module interface (DMI). The eFuse image of the test selects one of two cas
   the TDO enable of the SMC STAP stay parked, and the data register is only the PTAP 3DCR and the
   SIB bits long.
 
-Each round enters test mode under ``scan_rst_ni`` low, releases ``scan_rst_ni``, uses JTAG, and
-returns to functional mode, where RESET_CTRL holds the debug module again. With the STAP open, the
+With ``JTAG_TEST_RST_BYPASS_ENABLE``, a TMS reset of the primary TAP keeps its instruction while
+``test_en_i`` is 1. In functional mode the same TMS reset loads IDCODE.
+
+Each round enters test mode under ``scan_rst_ni`` and TRST low, releases both, and uses JTAG. It
+then returns to functional mode, where RESET_CTRL holds the debug module again. With the STAP open, the
 last step writes RESET_CTRL bit 24 to 1 and back to 0 over JTAG2AXI in functional mode, so the
 debug reset must follow both levels of the functional input of the multiplexer. While the bit is 1,
 ``scan_rst_ni`` goes low once, and the debug reset must stay at 1.
@@ -22,16 +26,18 @@ Overlap: ``scan_rst_ni`` falls in the middle of the last DMI scan of each round,
 counts the TCK edges of that scan while ``scan_rst_ni`` is low. The low level also returns the STAP
 disable to its closed reset value.
 Random: the length of each reset phase, the TCK cycle at which ``scan_rst_ni`` falls, the number of
-access attempts, the hart selection, and the marker of the length scan.
+access attempts, the hart selection, the TCK count of the TAP resets in a round, and the marker of
+each scan that measures a register.
 Traffic: in the rounds the next scan starts on the next TCK. Only a DMI access waits, for the idle
 TCK count that the debug transport module needs. The last step also waits for the JTAG2AXI gate and
 for each RESET_CTRL write to settle.
 Background check: ``_observe`` grades the reset multiplexer and the parked pins at every
-``clk_ref_i`` edge after the first IDCODE scan.
+``clk_ref_i`` edge after the two scans before test mode.
 
 Sources: hw/sys/smc/doc/clk_rst.adoc (Debug-Module Reset in Test Mode), hw/sys/smc/doc/cpu.adoc
-(Debug Module Configuration), hw/ip/jtag/jtag_stap/doc/architecture.adoc and
-hw/sys/sep/doc/lifecycle_controller.adoc.
+(Debug Module Configuration), hw/ip/jtag/jtag_stap/doc/architecture.adoc,
+hw/sys/sep/doc/lifecycle_controller.adoc and doc/integrator/src/smu-composition.adoc (the rule for
+a change of ``test_en_i``).
 """
 
 from __future__ import annotations
@@ -108,6 +114,8 @@ SMC_HART_COUNT = 4
 #: in the SIBs, and a 1 there opens a SIB and adds 3 bits to the chain.
 SMC_TAP_IR_IDCODE = 0x01
 SMC_TAP_IDCODE_WIDTH = 32
+#: hw/ip/jtag/jtag_ptap/doc/architecture.adoc: the IDCODE register of the primary TAP.
+PTAP_IDCODE_WIDTH = 32
 #: Bits of the random marker that measures the length of the data register.
 CHAIN_MARKER_BITS = 24
 #: Data register length with the SMC STAP closed: PTAP 3DCR and one SIB bit per STAP.
@@ -136,8 +144,18 @@ CHK_GATE = "CHK-SMC-DM-TEST-RST-GATE"
 CHK_CHAIN = "CHK-SMC-DM-TEST-RST-CHAIN"
 CHK_ACCESS = "CHK-SMC-DM-TEST-RST-ACCESS"
 CHK_IDCODE = "CHK-SMC-DM-TEST-RST-IDCODE"
+CHK_TAP = "CHK-DTP-TAP-TEST-RST-TLR"
 CHK_OVERLAP = "CHK-OVERLAP-JTAG-SCAN-RST"
-SEQUENCE_CHECKS = (CHK_MUX, CHK_LANE, CHK_GATE, CHK_CHAIN, CHK_ACCESS, CHK_IDCODE, CHK_OVERLAP)
+SEQUENCE_CHECKS = (
+    CHK_MUX,
+    CHK_LANE,
+    CHK_GATE,
+    CHK_CHAIN,
+    CHK_ACCESS,
+    CHK_IDCODE,
+    CHK_TAP,
+    CHK_OVERLAP,
+)
 
 
 @dataclass(frozen=True)
@@ -271,7 +289,19 @@ class smu_smc_dm_test_rst_bypass_test_seq(smu_dtp_smc_dm_dmi_test_seq):
         await FallingEdge(self.dut.clk_ref_i)
         getattr(self.dut, name).value = value
 
+    async def _set_test_mode(self, value: int) -> None:
+        """Change ``test_en_i`` in the middle of a TRST pulse, with ``scan_rst_ni`` held low.
+
+        Each reset multiplexer needs settled inputs when its select changes. TCK runs before and
+        after the change, so neither TRST edge is in the time step of the change.
+        """
+        await self.jtag.assert_trst(tck_cycles=1)
+        await self._set_pin("tb_test_en", value)
+        await self.jtag.step_tms(1)
+        await self.jtag.release_trst(tck_cycles=1)
+
     async def _restart_tap(self, cycles: int) -> None:
+        """Reset the primary TAP with TRST, which resets it in every mode."""
         await self.jtag.reset_tap(cycles)
         self.selected = False
         self.ir_key = None
@@ -285,6 +315,32 @@ class smu_smc_dm_test_rst_bypass_test_seq(smu_dtp_smc_dm_dmi_test_seq):
         self.scans += 1
         self._log(f"SCAN {self.scans} IDCODE {label} out=0x{idcode:08x}")
         self._leg(CHK_IDCODE, f"IDCODE {label}", idcode, DTP_DEFAULT_IDCODE)
+
+    async def _check_tms_reset(
+        self, label: str, reset_tck_cycles: int, *, keeps_instruction: bool
+    ) -> None:
+        """Load BYPASS, reset the TAP with TMS alone, and scan the register that is selected.
+
+        BYPASS is one bit, so it returns the marker one TCK late. After a reset that loads
+        IDCODE, the scan returns the IDCODE.
+        """
+        await self._restart_tap(reset_tck_cycles)
+        await self.jtag.goto_state(OcahJtagState.RUN_TEST_IDLE)
+        await self.jtag.bypass()
+        for _ in range(reset_tck_cycles):
+            await self.jtag.step_tms(1)
+        await self.jtag.goto_state(OcahJtagState.RUN_TEST_IDLE)
+        marker = self.rng.getrandbits(PTAP_IDCODE_WIDTH)
+        captured = await self.jtag.shift_dr(marker, PTAP_IDCODE_WIDTH, back_to_rti=True)
+        require_jtag_tdo_resolved(f"TMS reset {label}")
+        self.scans += 1
+        expected = DTP_DEFAULT_IDCODE
+        if keeps_instruction:
+            expected = (marker << 1) & ((1 << PTAP_IDCODE_WIDTH) - 1)
+        self._log(
+            f"SCAN {self.scans} after a TMS reset {label} in=0x{marker:08x} out=0x{captured:08x}"
+        )
+        self._leg(CHK_TAP, f"scan after a TMS reset {label}", captured, expected)
 
     async def _wait_pin(
         self, kind: str, name: str, clock, *, bound: int, label: str, level: int = 1
@@ -417,7 +473,7 @@ class smu_smc_dm_test_rst_bypass_test_seq(smu_dtp_smc_dm_dmi_test_seq):
         await self._finish()
 
     async def _run_rounds(self) -> None:
-        """Run every round with the background check, and leave test mode at the end."""
+        """Run every round with the background check."""
         try:
             await self._start()
             monitor = cocotb.start_soon(self._observe())
@@ -432,19 +488,19 @@ class smu_smc_dm_test_rst_bypass_test_seq(smu_dtp_smc_dm_dmi_test_seq):
             await self._join(monitor, "background check")
         finally:
             self.monitor_stop = True
-            self.dut.tb_test_en.value = 0
-            self.dut.tb_scan_rst_assert.value = 0
 
     async def _start(self) -> None:
         await self._mark("START", "functional mode, primary TAP reset and IDCODE")
         self.jtag = make_smu_jtag_tap(self.dut, self.cfg.jtag_period_ns)
-        await self._check_idcode("before test mode", self.plans[0].reset_tck_cycles)
+        reset_tck_cycles = self.plans[0].reset_tck_cycles
+        await self._check_idcode("before test mode", reset_tck_cycles)
+        await self._check_tms_reset("before test mode", reset_tck_cycles, keeps_instruction=False)
 
     async def _enter_test_mode(self, index: int, plan: RoundPlan) -> None:
         await self._mark(f"ENTER{index}", "test mode under scan_rst_ni low, then the eFuse sense")
         await self._set_pin("tb_scan_rst_assert", 1)
         await ClockCycles(self.dut.clk_ref_i, plan.enter_setup_cycles)
-        await self._set_pin("tb_test_en", 1)
+        await self._set_test_mode(1)
         await ClockCycles(self.dut.clk_ref_i, plan.enter_hold_cycles)
         await self._set_pin("tb_scan_rst_assert", 0)
         await self._wait_pin(
@@ -454,7 +510,9 @@ class smu_smc_dm_test_rst_bypass_test_seq(smu_dtp_smc_dm_dmi_test_seq):
             bound=SENSE_DONE_BOUND_CYCLES,
             label=f"sense{index}",
         )
-        await self._check_idcode(f"in test mode, round {index}", plan.reset_tck_cycles)
+        label = f"in test mode, round {index}"
+        await self._check_idcode(label, plan.reset_tck_cycles)
+        await self._check_tms_reset(label, plan.reset_tck_cycles, keeps_instruction=True)
 
     async def _access(self, index: int, plan: RoundPlan) -> None:
         await self._mark(f"ACCESS{index}", "SMC STAP select and dmactive after the sense")
@@ -502,7 +560,7 @@ class smu_smc_dm_test_rst_bypass_test_seq(smu_dtp_smc_dm_dmi_test_seq):
             self._pin("lcc_dbg_disable_stap_smc_o"),
             1,
         )
-        await self._set_pin("tb_test_en", 0)
+        await self._set_test_mode(0)
         await ClockCycles(self.dut.clk_ref_i, plan.exit_hold_cycles)
         await self._set_pin("tb_scan_rst_assert", 0)
         for pin in RESET_RELEASE_PINS:
@@ -513,7 +571,9 @@ class smu_smc_dm_test_rst_bypass_test_seq(smu_dtp_smc_dm_dmi_test_seq):
                 bound=RESET_RELEASE_BOUND_CYCLES,
                 label=f"exit{index}_{pin}",
             )
-        await self._check_idcode(f"after round {index}", plan.reset_tck_cycles)
+        label = f"after round {index}"
+        await self._check_idcode(label, plan.reset_tck_cycles)
+        await self._check_tms_reset(label, plan.reset_tck_cycles, keeps_instruction=False)
         self._leg(
             CHK_MUX,
             f"round {index} functional debug reset_n, dmactive",

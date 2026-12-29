@@ -6420,6 +6420,13 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "after each round",
         ),
         (
+            "CHK-DTP-TAP-TEST-RST-TLR",
+            "CHK-DTP-TAP-TEST-RST-TLR",
+            "after a TMS reset of the primary TAP the scan returns the marker one bit late in "
+            "test mode, where BYPASS stays selected, and the documented IDCODE before test mode "
+            "and after each round",
+        ),
+        (
             "CHK-OVERLAP-JTAG-SCAN-RST",
             "CHK-OVERLAP-JTAG-SCAN-RST",
             "scan_rst_ni falls during a DMI scan: at least one TCK edge of the scan falls while "
@@ -6479,6 +6486,13 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-SMC-DM-TEST-RST-IDCODE",
             "the primary TAP returns the documented IDCODE before test mode, in test mode and "
             "after each round",
+        ),
+        (
+            "CHK-DTP-TAP-TEST-RST-TLR",
+            "CHK-DTP-TAP-TEST-RST-TLR",
+            "after a TMS reset of the primary TAP the scan returns the marker one bit late in "
+            "test mode, where BYPASS stays selected, and the documented IDCODE before test mode "
+            "and after each round",
         ),
         (
             "CHK-OVERLAP-JTAG-SCAN-RST",

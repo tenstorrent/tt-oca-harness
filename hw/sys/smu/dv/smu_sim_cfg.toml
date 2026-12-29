@@ -708,16 +708,17 @@ flags = [
   "+define+PRINTF_COND=0",
 ]
 
-# SMU_DM_TEST_RST_BYPASS elaborates the DUT with SMC_DM_TEST_RST_BYPASS_ENABLE set, so
-# test_en_i selects scan_rst_ni for the reset of the SMC debug module
-# (tb/tb_wrapper_top.sv). The tool flags are those of compile_smu_chiplet.
-[targets.dm_test_rst_bypass]
-description = "OSS smu_wrapper with the test-mode reset bypass of the SMC debug module"
-build_dir = "hw/sys/smu/dv/build/dm_test_rst_bypass/cocotb_wrapper"
-defines = ["SMU_DM_TEST_RST_BYPASS"]
+# SMU_TEST_RST_BYPASS elaborates the DUT with SMC_DM_TEST_RST_BYPASS_ENABLE and
+# JTAG_TEST_RST_BYPASS_ENABLE set (tb/tb_wrapper_top.sv). While test_en_i is 1,
+# scan_rst_ni is the reset of the SMC debug module, and a TMS reset does not reset the
+# instruction of the primary TAP. The tool flags are those of compile_smu_chiplet.
+[targets.test_rst_bypass]
+description = "OSS smu_wrapper with both test-mode reset bypasses set"
+build_dir = "hw/sys/smu/dv/build/test_rst_bypass/cocotb_wrapper"
+defines = ["SMU_TEST_RST_BYPASS"]
 pinned_only = true
 
-[targets.dm_test_rst_bypass.tools.verilator]
+[targets.test_rst_bypass.tools.verilator]
 flags = [
   "-Wno-BLKLOOPINIT",
   "+define+PRINTF_COND=0",
@@ -727,7 +728,7 @@ flags = [
   "--assert",
 ]
 
-[targets.dm_test_rst_bypass.tools.vcs]
+[targets.test_rst_bypass.tools.vcs]
 flags = [
   "+define+PRINTF_COND=0",
 ]

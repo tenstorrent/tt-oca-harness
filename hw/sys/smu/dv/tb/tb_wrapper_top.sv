@@ -136,8 +136,9 @@ module smu_wrapper_uvm_top
     smu_pkg::smu_cfg_t cfg = SmuBaseCfg;
     cfg.XTRIG_INT_CT_MODE[7].mode = cross_trigger_port_pkg::MODE_POINT_TO_POINT;
     cfg.SEP_SEC_DISABLE_TOKEN = SEC_DIS_TB_DIGEST;
-`ifdef SMU_DM_TEST_RST_BYPASS
+`ifdef SMU_TEST_RST_BYPASS
     cfg.SMC_DM_TEST_RST_BYPASS_ENABLE = 1'b1;
+    cfg.JTAG_TEST_RST_BYPASS_ENABLE = 1'b1;
 `endif
     return cfg;
   endfunction
