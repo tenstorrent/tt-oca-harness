@@ -227,14 +227,15 @@ module idma_${identifier} #(
       end
     end
 
-    // set on the read strobe (or an accept-and-reload in the same cycle), clear on accept
+    // set on the read strobe while nothing is pending, clear on accept; a read during a pending
+    // launch (including its accept cycle) latches nothing, so no transfer reuses the pending id
     always_ff @(posedge clk_i or negedge rst_ni) begin : proc_launch_pending
         if (!rst_ni) begin
             launch_pending_q[i] <= 1'b0;
             held_stream_q   [i] <= '0;
             arb_dma_req_q   [i] <= '0;
         end else begin
-            if (read_happens && (!launch_pending_q[i] || arb_ready[i])) begin
+            if (read_happens && !launch_pending_q[i]) begin
                 launch_pending_q[i] <= 1'b1;
                 held_stream_q   [i] <= read_stream;
                 arb_dma_req_q   [i] <= nxt_dma_req;
