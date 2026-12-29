@@ -531,10 +531,10 @@ RTL bugs fixed on `main` since v0.8.0, each with the pull request that fixed it.
   its LSU and IFU AXI masters, while the SEP fabric kept its state, so core
   writes in progress were cut. The SEP debug module now requests a debug halt
   first and asserts the core reset when the core is halted, which occurs only
-  after the LSU and the IFU have no AXI access in progress. If the core does not
-  halt within 65536 clock cycles of the last halt request, the debug module
-  asserts the reset anyway, and an access in progress then does not complete
-  (#4378).
+  after the LSU and the IFU have no AXI access in progress. The wait has no
+  limit, so a core with an access to a target that never answers needs a SEP
+  reset. A forced debug halt (`mfdht`) abandons the accesses in progress and also
+  needs a SEP reset (#4100, #4378).
 - The SMC output `tdr_dbg_ctrl_clocks_stopped_by_cla_o` combined the
   asynchronous `tdr_dbg_ctrl_clock_stop_en_i` with the CLA halt request without
   a register, and the SMC PLIC sampled it on `clk_smc_i`, so a debugger change

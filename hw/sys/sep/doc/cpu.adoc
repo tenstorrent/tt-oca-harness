@@ -376,10 +376,20 @@ asserts the core reset when the core is halted, which occurs only after the LSU
 and the IFU have no AXI access in progress. A CPU reset in this wait, such as a
 watchdog reset, does not end the request: the debug module requests the halt
 again when the core leaves that reset. Until then, the request stays pending,
-the core reset waits and `dmstatus` reports the hart unavailable. If the core
-does not halt within 65536 clock cycles of the last halt request, the debug
-module asserts the reset anyway, and an AXI access in progress at that time does
-not complete.
+the core reset waits and `dmstatus` reports the hart unavailable. The wait has
+no limit. A core with an access to a target that never answers does not halt,
+and `ndmreset` does not reset it. The recovery is a SEP reset.
+
+The forced debug halt of the core is one exception. The core CSR `mfdht` enables
+it and sets its timeout; it is disabled after a core reset. When the timeout
+ends, the core abandons the AXI accesses in progress and halts, and the core
+reset follows. The SEP fabric keeps these accesses open, and their responses can
+reach the restarted core. The recovery is a SEP reset.
+
+An MPC run request that arrives before the core completes an MPC halt request is
+the other exception. The core then reports the next debug halt early, and an AXI
+access, such as an IFU read, can be in progress when the core reset asserts. The
+recovery is a SEP reset.
 
 The core DMA slave port is reset with the core, and the halt does not wait for
 it to be idle, so the core reset also stops an inbound access in progress on
@@ -388,8 +398,8 @@ debug-module hold (SEP core debug disabled) during the wait clears the
 request, and the debug module does not reset the core. The core keeps the halt
 request: it enters Debug Mode when its LSU and IFU accesses complete and stays
 halted, although `dmcontrol.haltreq` is 0. The request is pending only until the
-core halts or the wait ends, so this occurs only while the core cannot halt, for
-example while an AXI access of the core waits for its response.
+core halts, so this occurs only while the core cannot halt, for example while an
+AXI access of the core waits for its response.
 
 [[alarm-aggregation-processor-agp-alarm-aggregation-processor-agp]]
 == Alarm Aggregation Processor (AGP)
