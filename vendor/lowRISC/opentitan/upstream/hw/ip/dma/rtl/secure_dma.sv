@@ -788,7 +788,6 @@ module secure_dma
 
         DmaAddrSetup: begin
           capture_transfer_width = 1'b1;
-          capture_addr           = (transfer_byte_q < reg2hw.total_data_size.q);
           capture_be             = 1'b1;
           sha2_consumed_d        = 1'b0;
           // A zero fill clears the data register, which may still hold the last word of an
@@ -984,6 +983,7 @@ module secure_dma
           if (|next_error) begin
             ctrl_state_d = DmaError;
           end else begin
+            capture_addr = 1'b1;  // A refused start keeps the addresses
             // Start the inline hashing if we are in the very first transfer. This is indicated
             // when transfer_byte_q is still 0
             if (transfer_byte_q == '0) begin
