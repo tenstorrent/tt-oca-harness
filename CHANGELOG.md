@@ -77,6 +77,12 @@ ports) may change in any release; the notes list what an adopter must change.
   an assertion of the vendored iDMA fail in simulation, though the copy was
   correct. The register frontend now launches it as a plain copy, without the
   compute enable. The registers keep the written value (#4709).
+- Documentation: the Technical Reference Manual PDF builds again, so the
+  download of the current documentation no longer gives a 404 error. The SMC
+  fabric and GPIO chapters now include the wrapper maps of the alias remap,
+  output remap, filter and GPIO interface registers, which give the offset of
+  each region, filter entry or pad. The documentation check of a pull request
+  now fails when a PDF does not build (#4734).
 - An SMC DMA read of `NEXT_ID_0` in the cycle the engine accepted a pending
   launch started a second transfer that reused the ID of the accepted command,
   so two transfers showed one ID. A read while a launch is pending now starts
