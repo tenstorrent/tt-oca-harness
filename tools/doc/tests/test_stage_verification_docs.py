@@ -90,6 +90,11 @@ class StagingTest(unittest.TestCase):
             with self.subTest(text=text), self.assertRaisesRegex(SystemExit, "does not exist"):
                 self.stage_bench(text)
 
+    def test_a_staged_page_without_a_source_is_an_error(self) -> None:
+        self.write("doc/modules/ROOT/pages/renamed.adoc", "= Bench\n")
+        with self.assertRaisesRegex(SystemExit, "renamed.adoc is not a page of the book"):
+            self.stage_bench("== Bench\n")
+
     def test_a_file_in_two_pages_is_an_error(self) -> None:
         self.write("doc/src/copy.adoc", "include::../../dv/BENCH.adoc[]\n")
         with self.assertRaisesRegex(SystemExit, "is in both bench.adoc and copy.adoc"):
@@ -117,8 +122,8 @@ class BookTest(unittest.TestCase):
     def test_the_index_links_to_every_plan(self) -> None:
         index = BOOK_DIR / "src" / "index.adoc"
         text = stage.rewrite_references(self.book, index, index.read_text(encoding="utf-8"))
-        for pattern in ("hw/**/dv/docs/*_VPLAN.adoc", "hw/**/dv/docs/*_FCOV.adoc"):
-            for plan in sorted(stage.ROOT.glob(pattern)):
+        for name in ("*_VPLAN.adoc", "*_FCOV.adoc", "*_DEFERRED_DISPOSITION.adoc"):
+            for plan in sorted(stage.ROOT.glob(f"hw/**/dv/docs/{name}")):
                 with self.subTest(plan=plan.name):
                     self.assertIn(f"{GITHUB_FILES}{plan.relative_to(stage.ROOT).as_posix()}[", text)
 

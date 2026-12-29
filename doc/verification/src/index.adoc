@@ -57,7 +57,8 @@ link:../../../hw/sys/smc/dv/docs/SMC_ROM_VPLAN.adoc[SMC boot ROM test plan]
 
 |SMU
 |xref:smu-testbench.adoc[SMU testbench]
-|link:../../../hw/sys/smu/dv/docs/SMU_VPLAN.adoc[SMU test plan]
+|link:../../../hw/sys/smu/dv/docs/SMU_VPLAN.adoc[SMU test plan] +
+link:../../../hw/sys/smu/dv/docs/SMU_DEFERRED_DISPOSITION.adoc[SMU deferred tests]
 |link:../../../hw/sys/smu/dv/docs/SMU_FCOV.adoc[SMU functional coverage] +
 link:../../../hw/sys/smu/dv/docs/SMU_COVERAGE_POLICY.adoc[SMU coverage policy]
 |===

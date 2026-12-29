@@ -121,9 +121,20 @@ def copy_images(images: Sequence[Path], image_dir: Path) -> None:
         shutil.copyfile(image, image_dir / name)
 
 
+def check_staged_pages(book: Book, staged_page_dir: Path) -> None:
+    """Stop when a staged page has no source in the book, because Antora publishes that page."""
+    for page in sorted(staged_page_dir.glob("*.adoc")):
+        if page.name not in book.page_of.values():
+            raise SystemExit(
+                f"error: {page} is not a page of the book; "
+                "run 'make ocah-doc-verification-clean' and build again"
+            )
+
+
 def stage_book(root: Path, page_dir: Path, module_dir: Path) -> Book:
     """Write the staged pages, partials and images of the book into ``module_dir``."""
     book = read_book(root, page_dir)
+    check_staged_pages(book, module_dir / "pages")
     images: list[Path] = []
     for source in book.page_of:
         text = source.read_text(encoding="utf-8")
