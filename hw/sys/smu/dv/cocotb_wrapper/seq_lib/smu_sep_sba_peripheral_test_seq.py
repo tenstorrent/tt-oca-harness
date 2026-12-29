@@ -64,18 +64,94 @@ S8: the bench drives GPIO pads 4..7, 10 and 54 high while the chip runs, in
     SPI (``doc/integrator/meta/ocah_gpio_table.adoc``), no specification
     states what the SEP lanes read from them, and a GPIO pad's receiver is
     enabled while cold reset is asserted (``hw/ip/gpio/doc/memmap.adoc``).
+
+S9 to S12 run between S5 and S6, before the watchdog resets the SEP.
+
+S9: register-bridge faults. "A partial write: a byte strobe that misses a byte
+    the register owns" is refused, "the faulting access also received SLVERR
+    synchronously", and the bit of the block latches until its clear bit is
+    written (``sep_cpu_ctrl.rdl``, ``PERIPH_BUS_ERR_STATUS`` and
+    ``DMA_BUS_ERR_STATUS``). ``sep_ras_o`` carries the same sticky faults,
+    ``periph_bus_err`` indexed by ``periph_bus_err_e``
+    (``hw/sys/smu/doc/port_table.adoc``). For AES, HMAC, KMAC, OTBN, CSRNG, EDN,
+    the watchdog, the SPI host and the secure DMA in turn, a write of the whole
+    word with its RDL reset value is accepted and latches nothing; a refused
+    write returns a non-zero ``sberror`` and sets that block's status bit and RAS
+    bit alone; the write of its clear bit returns both to 0. The refused write is
+    a one-byte write of byte 1 of the same register, which owns byte 0. CSRNG and
+    EDN sit behind the DRBG lane adapter, which answers such a write with SLVERR
+    "and sends no downstream request" (``hw/ip/drbg/doc/architecture.adoc``), so
+    there it returns a non-zero ``sberror`` and latches nothing, and the fault is
+    a word write to the first word past the registers, which "also latches
+    PERIPH_BUS_ERR_STATUS.csrng" and ``.edn`` (``sep_memory_map.rdl``).
+S10: alert indications. A write of 1 to a fatal field of ``ALERT_TEST`` triggers
+    "one alert event of this kind" (``csrng.adoc``, ``edn.adoc``,
+    ``secure_dma.adoc``). ``csrng_fatal`` and ``edn_fatal`` are one-cycle pulses,
+    one per event, and each alert handshake gives a one-cycle pulse on
+    ``dma_alert`` and ``crypto_alert`` (``hw/sys/smu/doc/port_table.adoc``); the
+    CSRNG and EDN alerts are ORed into the crypto alert
+    (``hw/sys/sep/doc/crypto.adoc``). Counted on every clk_smu_i edge, the write
+    to each block gives one high cycle on its own indications and none on the
+    others.
+S11: the secure DMA to the external aperture. The local crossbar sends every
+    address of the external window above the eFuse SHIM "out of SEP on the AXI
+    extension port" (``hw/sys/sep/doc/fabric.adoc``), so each access to
+    0x2000_1000 below gives one address handshake with that address on
+    ``sep_external_req_o``, AR for a read and AW for a write, and the copy inside
+    SRAM gives none. No adopter peripheral is attached to the port, whose
+    response is DECERR then (``hw/sys/smu/doc/port_table.adoc``,
+    ``sep_external_resp_i``). After a
+    refused system-bus read and write there, a one-word DMA copy from SEP SRAM
+    to SEP SRAM completes and moves the word, a copy from the external aperture
+    and a copy to it each end with STATUS.error and ERROR_CODE.bus_error alone
+    ("The bus transfer returned an error"), and latch
+    ``DMA_BUS_ERR_STATUS.host_path_err`` alone ("the fabric returned a non-OKAY
+    AXI response to a DMA transfer", ``sep_cpu_ctrl.rdl``) with
+    ``dma_host_intg_err`` of ``sep_ras_o`` high until the clear.
+S12: the SEP OTP bridge at the eFuse SHIM. EFUSE_BANK_INIT_TIME is software
+    read-write (``efuse_shim_ctrl.rdl``). The word 0xA5A55A5A the system bus
+    writes reads back over the JTAG SEP OTP bridge, and its complement and then
+    the word itself written through the bridge read back through it; the bridge
+    then writes the RDL reset value back. TRST returns the 3DCR select to its
+    reset value, which takes the SEP STAP off the scan path for the bridge
+    accesses, and the STAP is selected again afterwards.
 """
 
 from __future__ import annotations
 
 import cocotb
-from cocotb.triggers import ClockCycles
+from cocotb.triggers import ClockCycles, RisingEdge
+from ocah_jtag_vip import OcahJtagState
 
 from seq_lib.smu_addr_map import c_header_u32
 from seq_lib.smu_compose_helpers import hier, sample
-from seq_lib.smu_dtp_sep_dm_dmi_test_seq import smu_dtp_sep_dm_dmi_test_seq
-from seq_lib.smu_dtp_sep_dm_sba_test_seq import _REPO_ROOT, _SEP_ADDR_H, _indexed_addr
-from seq_lib.smu_sep_sba_fabric_sweep_test_seq import smu_sep_sba_fabric_sweep_test_seq
+from seq_lib.smu_dtp_sep_dm_dmi_test_seq import (
+    DMCONTROL_ADDR,
+    DMCONTROL_DMACTIVE,
+    DMI_OP_WRITE,
+    SEP_TAP_IR_DMI,
+    network_ir_scan,
+    smu_dtp_sep_dm_dmi_test_seq,
+)
+from seq_lib.smu_dtp_sep_dm_sba_test_seq import (
+    _REPO_ROOT,
+    _SEP_ADDR_H,
+    _SEP_CPU_CTRL_H,
+    _indexed_addr,
+)
+from seq_lib.smu_jtag_helpers import (
+    DTP_IR_TAP_3DCR,
+    J2A_STATUS_SUCCESS,
+    require_jtag_tdo_resolved,
+    sep_otp_jtag2axi_single_read,
+    sep_otp_jtag2axi_single_write,
+)
+from seq_lib.smu_sep_sba_fabric_sweep_test_seq import (
+    EFUSE_SHIM_BASE,
+    SB_NO_ERROR,
+    SEP_EXTERNAL_BASE,
+    smu_sep_sba_fabric_sweep_test_seq,
+)
 from seq_lib.smu_tb_pins import smu_scope
 
 _MBOX_C = _REPO_ROOT / "hw" / "ip" / "axi_lite_mailbox_unit" / "regs" / "gen" / "c"
@@ -85,6 +161,11 @@ _MMR_H = _REPO_ROOT / "hw" / "ip" / "efuse" / "regs" / "gen" / "c" / "efuse_mmr.
 _OT_REGS = _REPO_ROOT / "vendor" / "lowRISC" / "opentitan" / "overlay" / "regs"
 _SPI_H = _OT_REGS / "spi_controller" / "regs" / "gen" / "c" / "spi_controller.h"
 _AON_H = _OT_REGS / "aon_timer" / "regs" / "gen" / "c" / "aon_timer.h"
+_AES_H = _OT_REGS / "aes" / "regs" / "gen" / "c" / "aes.h"
+_CSRNG_H = _OT_REGS / "csrng" / "regs" / "gen" / "c" / "csrng.h"
+_EDN_H = _OT_REGS / "edn" / "regs" / "gen" / "c" / "edn.h"
+_DMA_H = _OT_REGS / "secure_dma" / "regs" / "gen" / "c" / "secure_dma.h"
+_SHIM_H = _REPO_ROOT / "hw/ip/efuse/dv/models/regs/gen/c/efuse_shim_ctrl.h"
 
 
 def _sep(symbol: str) -> int:
@@ -93,6 +174,14 @@ def _sep(symbol: str) -> int:
 
 def _spi(symbol: str) -> int:
     return c_header_u32(_SPI_H, f"SPI_CONTROLLER__{symbol}")
+
+
+def _dma(symbol: str) -> int:
+    return c_header_u32(_DMA_H, f"SECURE_DMA__{symbol}")
+
+
+def _cpu_ctrl(symbol: str) -> int:
+    return c_header_u32(_SEP_CPU_CTRL_H, f"SEP_CPU_CTRL__{symbol}")
 
 
 def _mbox_off(name: str) -> int:
@@ -188,6 +277,215 @@ WDT_BOUND = 200000
 POLL_CYCLES = 200
 
 
+# Blocks of PERIPH_BUS_ERR_STATUS in ``periph_bus_err_e`` order: the register whose byte 0 the
+# block owns, and its RDL reset value, which the whole-word control write keeps.
+BRIDGE_BLOCKS = (
+    (
+        "aes",
+        _sep("AES_CTRL_AUX_REGWEN_BASE_ADDR"),
+        c_header_u32(_AES_H, "AES__CTRL_AUX_REGWEN__CTRL_AUX_REGWEN_reset"),
+    ),
+    ("hmac", _sep("HMAC_INTR_ENABLE_BASE_ADDR"), 0),
+    ("kmac", _sep("KMAC_INTR_ENABLE_BASE_ADDR"), 0),
+    ("otbn", _sep("OTBN_INTR_ENABLE_BASE_ADDR"), 0),
+    ("csrng", _sep("CSRNG_INTR_ENABLE_BASE_ADDR"), 0),
+    ("edn", _sep("EDN_INTR_ENABLE_BASE_ADDR"), 0),
+    ("wdt", WDOG_BARK, 0),
+    ("spi", SPI_INTR_ENABLE, 0),
+)
+# First word past the registers of the blocks behind the DRBG lane adapter.
+PAST_EXTENT = {
+    "csrng": _sep("CSRNG_BASE_ADDR") + _sep("CSRNG_SIZE"),
+    "edn": _sep("EDN_BASE_ADDR") + _sep("EDN_SIZE"),
+}
+PERIPH_ERR_STATUS = _sep("SEP_CPU_CTRL_PERIPH_BUS_ERR_STATUS_BASE_ADDR")
+PERIPH_ERR_CLEAR = _sep("SEP_CPU_CTRL_PERIPH_BUS_ERR_CLEAR_BASE_ADDR")
+DMA_ERR_STATUS = _sep("SEP_CPU_CTRL_DMA_BUS_ERR_STATUS_BASE_ADDR")
+DMA_ERR_CLEAR = _sep("SEP_CPU_CTRL_DMA_BUS_ERR_CLEAR_BASE_ADDR")
+DMA_ERR_CLR = _cpu_ctrl("DMA_BUS_ERR_CLEAR__CLR_bm")
+DMA_ERR_REG_PATH = _cpu_ctrl("DMA_BUS_ERR_STATUS__REG_PATH_ERR_bm")
+DMA_ERR_HOST_PATH = _cpu_ctrl("DMA_BUS_ERR_STATUS__HOST_PATH_ERR_bm")
+
+# Fatal ALERT_TEST field of each block and the RAS indications one alert event of it drives.
+ALERT_TESTS = (
+    (
+        "csrng",
+        _sep("CSRNG_ALERT_TEST_BASE_ADDR"),
+        c_header_u32(_CSRNG_H, "CSRNG__ALERT_TEST__FATAL_ALERT_bm"),
+        ("csrng_fatal", "crypto_alert"),
+    ),
+    (
+        "edn",
+        _sep("EDN_ALERT_TEST_BASE_ADDR"),
+        c_header_u32(_EDN_H, "EDN__ALERT_TEST__FATAL_ALERT_bm"),
+        ("edn_fatal", "crypto_alert"),
+    ),
+    (
+        "dma",
+        _sep("SECURE_DMA_ALERT_TEST_BASE_ADDR"),
+        _dma("ALERT_TEST__FATAL_FAULT_bm"),
+        ("dma_alert",),
+    ),
+)
+ALERT_FIELDS = ("csrng_fatal", "edn_fatal", "crypto_alert", "dma_alert")
+# clk_smu_i cycles after an ALERT_TEST write or a clear write before the indications are read.
+# A bench bound: no document gives the latency of the alert handshake.
+RAS_SETTLE_CYCLES = 256
+
+# The secure DMA: address space 0x7 is the SEP-internal port (hw/sys/sep/doc/dma.adoc), which is
+# the reset value of both fields. CONTROL.OPCODE 0 is a copy and TRANSFER_WIDTH 2 is 4 bytes, the
+# RDL reset values of both fields.
+DMA_ASID = c_header_u32(_DMA_H, "SECURE_DMA__ADDR_SPACE_ID__SRC_ASID_reset") << _dma(
+    "ADDR_SPACE_ID__SRC_ASID_bp"
+) | c_header_u32(_DMA_H, "SECURE_DMA__ADDR_SPACE_ID__DST_ASID_reset") << _dma(
+    "ADDR_SPACE_ID__DST_ASID_bp"
+)
+DMA_WIDTH = _dma("TRANSFER_WIDTH__TRANSACTION_WIDTH_reset")
+DMA_START = _dma("CONTROL__GO_bm") | _dma("CONTROL__INITIAL_TRANSFER_bm")
+DMA_DONE = _dma("STATUS__DONE_bm")
+DMA_ERROR = _dma("STATUS__ERROR_bm")
+DMA_W1C = DMA_DONE | DMA_ERROR | _dma("STATUS__CHUNK_DONE_bm")
+DMA_BUS_ERROR = _dma("ERROR_CODE__BUS_ERROR_bm")
+DMA_ERROR_FIELDS = (
+    _dma("ERROR_CODE__SRC_ADDR_ERROR_bm")
+    | _dma("ERROR_CODE__DST_ADDR_ERROR_bm")
+    | _dma("ERROR_CODE__OPCODE_ERROR_bm")
+    | _dma("ERROR_CODE__SIZE_ERROR_bm")
+    | DMA_BUS_ERROR
+    | _dma("ERROR_CODE__BASE_LIMIT_ERROR_bm")
+    | _dma("ERROR_CODE__RANGE_VALID_ERROR_bm")
+    | _dma("ERROR_CODE__ASID_ERROR_bm")
+)
+DMA_SRAM_SRC = _sep("SEP_SRAM_BASE_ADDR") + 0x1000
+DMA_SRAM_DST = DMA_SRAM_SRC + 0x100
+DMA_WORD = 0x5AC3_3CA5
+# Past the eFuse SHIM word at the window base, so the request leaves on the extension port.
+DMA_EXTERNAL = SEP_EXTERNAL_BASE + 0x1000
+
+SHIM_RESET = c_header_u32(_SHIM_H, "EFUSE_SHIM_CTRL__EFUSE_BANK_INIT_TIME__INIT_TIME_reset")
+SHIM_PATTERN = 0xA5A5_5A5A
+SHIM_COMPLEMENT = SHIM_PATTERN ^ 0xFFFF_FFFF
+TRST_TCKS = 4
+IDLE_TCKS = 8
+
+# Packed fields of ``sep_ras_o``, LSB first: (field, width). The names, and that ``periph_bus_err``
+# is indexed by ``periph_bus_err_e``, are documented (``hw/sys/smu/doc/port_table.adoc``); no
+# document fixes the packing order, so the order is the bench's decode of the port, an observation
+# point and not an expected value.
+_RAS_FIELDS = (
+    ("token_match_fault", 1),
+    ("entropy_pool_err", 1),
+    ("entropy_fill_stall", 1),
+    ("crypto_alert", 1),
+    ("edn_fatal", 1),
+    ("csrng_fatal", 1),
+    ("periph_bus_err", len(BRIDGE_BLOCKS)),
+    ("dma_host_intg_err", 1),
+    ("dma_reg_bus_err", 1),
+    ("dma_alert", 1),
+    ("km_correctable", 1),
+    ("km_uncorrectable", 1),
+    ("boot_rom_parity_err", 1),
+    ("sram_ecc_ue", 1),
+    ("sram_ecc_ce", 1),
+    ("dccm_ecc_ue", 1),
+    ("dccm_ecc_ce", 1),
+    ("iccm_ecc_ue", 1),
+    ("iccm_ecc_ce", 1),
+    ("wdt_bite", 1),
+    ("wdt_bark", 1),
+    ("lockstep_err", 1),
+    ("lc_sigint_err", 1),
+)
+RAS_PATH = "sep_ras_o"
+
+
+# Packed fields of the SEP extension port, LSB first: (field, width), for its 32-bit address, 64-bit
+# data, 6-bit ID and 12-bit user AXI4. The order is the bench's decode of the port, an observation
+# point; a value of another width fails the leaf. ``*_attr`` is AxLEN to AxREGION.
+_EXT_REQ_FIELDS = (
+    ("r_ready", 1),
+    ("ar_valid", 1),
+    ("ar_user", 12),
+    ("ar_attr", 29),
+    ("ar_addr", 32),
+    ("ar_id", 6),
+    ("b_ready", 1),
+    ("w_valid", 1),
+    ("w", 85),
+    ("aw_valid", 1),
+    ("aw_user", 12),
+    ("aw_atop", 6),
+    ("aw_attr", 29),
+    ("aw_addr", 32),
+    ("aw_id", 6),
+)
+_EXT_RESP_FIELDS = (
+    ("r", 85),
+    ("r_valid", 1),
+    ("b", 20),
+    ("b_valid", 1),
+    ("w_ready", 1),
+    ("ar_ready", 1),
+    ("aw_ready", 1),
+)
+
+
+def _packed_field(fields: tuple[tuple[str, int], ...], bits: str, name: str) -> int:
+    """Return one field of a packed value, given MSB first, whose fields are listed LSB first.
+
+    An X or Z in the field raises; one in any other field does not.
+    """
+    total = sum(width for _, width in fields)
+    if len(bits) != total:
+        raise AssertionError(f"packed value is {len(bits)} bits wide, not {total}")
+    lsb = 0
+    for field, width in fields:
+        if field == name:
+            text = bits[total - lsb - width : total - lsb]
+            if set(text) - {"0", "1"}:
+                raise AssertionError(f"X/Z in {name}: {text}")
+            return int(text, 2)
+        lsb += width
+    raise KeyError(name)
+
+
+def _ras_field(value: str, name: str) -> int:
+    """Return one field of a ``sep_ras_o`` value."""
+    return _packed_field(_RAS_FIELDS, value, name)
+
+
+class _ExternalPortTap:
+    """AxADDR of every address handshake on the SEP extension port."""
+
+    def __init__(self, dut) -> None:
+        self._clk = dut.clk_smu_i
+        self._req = hier(smu_scope(dut), "sep_external_req_o")
+        self._resp = hier(smu_scope(dut), "sep_external_resp_i")
+        self._seen: dict[str, list[int]] = {"aw": [], "ar": []}
+        self._task = cocotb.start_soon(self._watch())
+
+    async def _watch(self) -> None:
+        while True:
+            await RisingEdge(self._clk)
+            req, resp = str(self._req.value), str(self._resp.value)
+            for ch, addrs in self._seen.items():
+                valid = _packed_field(_EXT_REQ_FIELDS, req, f"{ch}_valid")
+                ready = _packed_field(_EXT_RESP_FIELDS, resp, f"{ch}_ready")
+                if valid and ready:
+                    addrs.append(_packed_field(_EXT_REQ_FIELDS, req, f"{ch}_addr"))
+
+    def take(self) -> tuple[list[int], list[int]]:
+        """(AWADDR, ARADDR) of the handshakes since the last call."""
+        aw, ar = self._seen["aw"][:], self._seen["ar"][:]
+        self._seen["aw"].clear()
+        self._seen["ar"].clear()
+        return aw, ar
+
+    def stop(self) -> None:
+        self._task.cancel()
+
+
 # Packed fields of the SEP ``sep_io_spi_req_o`` port, LSB first: (field, width).
 # The field names are the documented ones (``hw/sys/sep/doc/spi.adoc:71`` irq,
 # ``:96`` lsio_trigger; ``doc/integrator/src/smu-sep.adoc:271-283`` sd, sd_oe,
@@ -224,7 +522,7 @@ class smu_sep_sba_peripheral_test_seq(smu_sep_sba_fabric_sweep_test_seq):
 
     def __init__(self, test) -> None:
         super().__init__(test)
-        self.steps = {"s4": False, "s5": False, "s6": False, "s7": False, "s8": False}
+        self.steps = {f"s{n}": False for n in range(4, 13)}
 
     def _smu(self, path: str) -> int:
         return sample(hier(smu_scope(self.dut), path), path)
@@ -414,6 +712,216 @@ class smu_sep_sba_peripheral_test_seq(smu_sep_sba_fabric_sweep_test_seq):
             self._smu("sep_spi_mem_rebar_ipad"),
         )
 
+    def _ras(self) -> str:
+        """The bits of ``sep_ras_o``, MSB first; ``_ras_field`` resolves the graded fields."""
+        return str(hier(smu_scope(self.dut), RAS_PATH).value)
+
+    async def _err_state(self, jtag) -> tuple[int, int, int, int, int]:
+        """(PERIPH status, DMA status, RAS periph_bus_err, dma_reg_bus_err, dma_host_intg_err)."""
+        status = (
+            await self._read_ok(jtag, PERIPH_ERR_STATUS),
+            await self._read_ok(jtag, DMA_ERR_STATUS),
+        )
+        ras = self._ras()
+        return (
+            *status,
+            _ras_field(ras, "periph_bus_err"),
+            _ras_field(ras, "dma_reg_bus_err"),
+            _ras_field(ras, "dma_host_intg_err"),
+        )
+
+    async def _bridge_faults(self, jtag, sb) -> None:
+        cases = [
+            (name, addr, reset, PERIPH_ERR_CLEAR, 1 << i, (1 << i, 0, 1 << i, 0, 0))
+            for i, (name, addr, reset) in enumerate(BRIDGE_BLOCKS)
+        ]
+        cases.append(
+            (
+                "dma",
+                _sep("SECURE_DMA_INTR_ENABLE_BASE_ADDR"),
+                0,
+                DMA_ERR_CLEAR,
+                DMA_ERR_CLR,
+                (0, DMA_ERR_REG_PATH, 0, 1, 0),
+            )
+        )
+        clean = (0, 0, 0, 0, 0)
+        observed, verdict, want = {}, {}, {}
+        for name, addr, reset, clear, clear_bit, latched in cases:
+            whole_err, _ = await self._sb(jtag, addr, 2, reset)
+            before = await self._err_state(jtag)
+            fault_err, _ = await self._sb(jtag, addr + 1, 0, 0)
+            if name in PAST_EXTENT:
+                lane = (fault_err, await self._err_state(jtag))
+                observed[f"{name} lane adapter"] = lane
+                verdict[f"{name} lane adapter"] = (lane[0] != SB_NO_ERROR, lane[1])
+                want[f"{name} lane adapter"] = (True, clean)
+                fault_err, _ = await self._sb(jtag, PAST_EXTENT[name], 2, 0)
+            after = await self._err_state(jtag)
+            await self._sb_ok(jtag, clear, 2, clear_bit)
+            await ClockCycles(self.dut.clk_smu_i, RAS_SETTLE_CYCLES)
+            cleared = await self._err_state(jtag)
+            observed[name] = (whole_err, before, fault_err, after, cleared)
+            verdict[name] = (whole_err, before, fault_err != SB_NO_ERROR, after, cleared)
+            want[name] = (SB_NO_ERROR, clean, True, latched, clean)
+        self._log(f"CHK-SEP-BUS-ERR-RAILS {observed}")
+        self._log(
+            "OBSERVATION sberror code of the refused writes "
+            f"{ {name: row[0 if len(row) == 2 else 2] for name, row in observed.items()} }"
+        )
+        sb.expect_eq("CHK-SEP-BUS-ERR-RAILS", verdict, want, evidence="CHK-SEP-BUS-ERR-RAILS")
+        self.steps["s9"] = True
+
+    async def _alert_tests(self, jtag, sb) -> None:
+        high = dict.fromkeys(ALERT_FIELDS, 0)
+
+        async def watch() -> None:
+            while True:
+                await RisingEdge(self.dut.clk_smu_i)
+                ras = self._ras()
+                for field in ALERT_FIELDS:
+                    high[field] += _ras_field(ras, field)
+
+        observed, want = {}, {}
+        watcher = cocotb.start_soon(watch())
+        try:
+            for name, addr, fatal, fields in ALERT_TESTS:
+                start = dict(high)
+                await self._sb_ok(jtag, addr, 2, fatal)
+                await ClockCycles(self.dut.clk_smu_i, RAS_SETTLE_CYCLES)
+                observed[name] = {field: high[field] - start[field] for field in ALERT_FIELDS}
+                want[name] = {field: int(field in fields) for field in ALERT_FIELDS}
+        finally:
+            watcher.cancel()
+        self._log(f"CHK-SEP-ALERT-RAILS clk_smu_i cycles high {observed}")
+        sb.expect_eq("CHK-SEP-ALERT-RAILS", observed, want, evidence="CHK-SEP-ALERT-RAILS")
+        self.steps["s10"] = True
+
+    async def _dma_word_copy(self, jtag, src: int, dst: int) -> tuple[int, int]:
+        """One 4-byte secure DMA copy; returns STATUS done and error, and the ERROR_CODE fields."""
+        for name, value in (
+            ("SRC_ADDR_LO", src),
+            ("SRC_ADDR_HI", 0),
+            ("DST_ADDR_LO", dst),
+            ("DST_ADDR_HI", 0),
+            ("ADDR_SPACE_ID", DMA_ASID),
+            ("TRANSFER_WIDTH", DMA_WIDTH),
+            ("CHUNK_DATA_SIZE", 4),
+            ("TOTAL_DATA_SIZE", 4),
+            ("CONTROL", DMA_START),
+        ):
+            await self._sb_ok(jtag, _sep(f"SECURE_DMA_{name}_BASE_ADDR"), 2, value)
+        status_reg = _sep("SECURE_DMA_STATUS_BASE_ADDR")
+        for _ in range(SPI_POLLS):
+            status = await self._read_ok(jtag, status_reg) & (DMA_DONE | DMA_ERROR)
+            if status:
+                break
+        else:
+            raise AssertionError(f"secure DMA copy 0x{src:08x} to 0x{dst:08x} never ended")
+        code = await self._read_ok(jtag, _sep("SECURE_DMA_ERROR_CODE_BASE_ADDR"))
+        await self._sb_ok(jtag, status_reg, 2, DMA_W1C)
+        return status, code & DMA_ERROR_FIELDS
+
+    async def _dma_external(self, jtag, sb) -> None:
+        tap = _ExternalPortTap(self.dut)
+        try:
+            await self._dma_external_copies(jtag, sb, tap)
+        finally:
+            tap.stop()
+        self.steps["s11"] = True
+
+    async def _dma_external_copies(self, jtag, sb, tap: _ExternalPortTap) -> None:
+        for name, value in (
+            ("ENABLED_MEMORY_RANGE_BASE", DMA_SRAM_SRC),
+            ("ENABLED_MEMORY_RANGE_LIMIT", DMA_SRAM_SRC + 0xFFF),
+            ("RANGE_VALID", 1),
+        ):
+            await self._sb_ok(jtag, _sep(f"SECURE_DMA_{name}_BASE_ADDR"), 2, value)
+        await self._sb_ok(jtag, DMA_SRAM_SRC, 3, DMA_WORD)
+        await self._sb_ok(jtag, DMA_SRAM_DST, 3, 0)
+        tap.take()
+        wrote = (await self._sb(jtag, DMA_EXTERNAL, 2, DMA_WORD))[0] != SB_NO_ERROR
+        reached = {"system bus write": tap.take()}
+        read = (await self._sb(jtag, DMA_EXTERNAL, 2))[0] != SB_NO_ERROR
+        reached["system bus read"] = tap.take()
+        want_reached = {
+            "system bus write": ([DMA_EXTERNAL], []),
+            "system bus read": ([], [DMA_EXTERNAL]),
+        }
+        sba = (wrote, read)
+        observed, want = {"system bus refused": sba}, {"system bus refused": (True, True)}
+        clean = (0, 0, 0, 0, 0)
+        for name, src, dst, end, latched in (
+            ("sram to sram", DMA_SRAM_SRC, DMA_SRAM_DST, (DMA_DONE, 0), clean),
+            (
+                "external to sram",
+                DMA_EXTERNAL,
+                DMA_SRAM_DST + 0x40,
+                (DMA_ERROR, DMA_BUS_ERROR),
+                (0, DMA_ERR_HOST_PATH, 0, 0, 1),
+            ),
+            (
+                "sram to external",
+                DMA_SRAM_SRC,
+                DMA_EXTERNAL,
+                (DMA_ERROR, DMA_BUS_ERROR),
+                (0, DMA_ERR_HOST_PATH, 0, 0, 1),
+            ),
+        ):
+            tap.take()
+            ended = await self._dma_word_copy(jtag, src, dst)
+            reached[name] = tap.take()
+            want_reached[name] = (
+                [DMA_EXTERNAL] if dst == DMA_EXTERNAL else [],
+                [DMA_EXTERNAL] if src == DMA_EXTERNAL else [],
+            )
+            after = await self._err_state(jtag)
+            await self._sb_ok(jtag, DMA_ERR_CLEAR, 2, DMA_ERR_CLR)
+            await ClockCycles(self.dut.clk_smu_i, RAS_SETTLE_CYCLES)
+            observed[name] = (ended, after, await self._err_state(jtag))
+            want[name] = (end, latched, clean)
+        observed["copied word"] = await self._read_ok(jtag, DMA_SRAM_DST)
+        want["copied word"] = DMA_WORD
+        self._log(f"CHK-SEP-EXTERNAL-REACH (AWADDR, ARADDR) {reached}")
+        self._log(f"CHK-SEP-DMA-EXTERNAL {observed}")
+        sb.expect_eq(
+            "CHK-SEP-EXTERNAL-REACH", reached, want_reached, evidence="CHK-SEP-EXTERNAL-REACH"
+        )
+        sb.expect_eq("CHK-SEP-DMA-EXTERNAL", observed, want, evidence="CHK-SEP-DMA-EXTERNAL")
+
+    async def _otp_bridge_patterns(self, jtag, sb) -> None:
+        await self._sb_ok(jtag, EFUSE_SHIM_BASE, 2, SHIM_PATTERN)
+        await jtag.assert_trst(tck_cycles=TRST_TCKS)
+        await jtag.release_trst()
+        await jtag.goto_state(OcahJtagState.RUN_TEST_IDLE)
+        for _ in range(IDLE_TCKS):
+            await jtag.step_tms(0)
+
+        async def read(label: str) -> tuple[int, int]:
+            status, data = await sep_otp_jtag2axi_single_read(jtag.tap, EFUSE_SHIM_BASE)
+            require_jtag_tdo_resolved(f"SEP OTP bridge read {label}")
+            return status, data & 0xFFFF_FFFF
+
+        observed = {"system-bus word": await read("system-bus word")}
+        want = {"system-bus word": (J2A_STATUS_SUCCESS, SHIM_PATTERN)}
+        for word in (SHIM_COMPLEMENT, SHIM_PATTERN, SHIM_RESET):
+            status, _ = await sep_otp_jtag2axi_single_write(jtag.tap, EFUSE_SHIM_BASE, word)
+            key = f"0x{word:08x}"
+            observed[key] = (status, *await read(key))
+            want[key] = (J2A_STATUS_SUCCESS, J2A_STATUS_SUCCESS, word)
+        self._log(f"CHK-SEP-OTP-SHIM-PATTERN {observed}")
+        sb.expect_eq(
+            "CHK-SEP-OTP-SHIM-PATTERN", observed, want, evidence="CHK-SEP-OTP-SHIM-PATTERN"
+        )
+
+        # Back to the SEP debug module, with its dmi register selected and dmactive held at 1.
+        await self._select_sep_stap(jtag)
+        ir_value, ir_width = network_ir_scan(DTP_IR_TAP_3DCR, SEP_TAP_IR_DMI)
+        await jtag.shift_ir(ir_value, width=ir_width, back_to_rti=True)
+        await self._dmi(jtag, DMCONTROL_ADDR, DMCONTROL_DMACTIVE, DMI_OP_WRITE)
+        self._sbcs = None
+        self.steps["s12"] = True
+
     def _security_disable_net(self) -> tuple[int, int, int]:
         """(SMU wire, SMC input, SEP eFuse controller output) of the security-disable net."""
         return (
@@ -522,6 +1030,10 @@ class smu_sep_sba_peripheral_test_seq(smu_sep_sba_fabric_sweep_test_seq):
         jtag = self.jtag
         await self._mailboxes(jtag, sb)
         await self._spi_host(jtag, sb)
+        await self._bridge_faults(jtag, sb)
+        await self._alert_tests(jtag, sb)
+        await self._dma_external(jtag, sb)
+        await self._otp_bridge_patterns(jtag, sb)
         await self._security_disable(jtag, sb)
         await self._watchdog_bite(jtag, sb)
         await self._unused_lanes_in_cold_reset(sb)

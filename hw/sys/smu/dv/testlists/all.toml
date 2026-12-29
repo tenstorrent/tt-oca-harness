@@ -2799,6 +2799,11 @@ args = [
 ]
 
 [[tests]]
+# Every access is driven through the SEP debug module's system bus over JTAG
+# DMI, so the span is set by the JTAG period and the far-end handshakes.
+# +pll_sys_period_ns=10 runs the SMU core at 100 MHz, one of the two periods
+# pll_wrap offers, so the bench toggles the core clock an eighth as often over
+# that span.
 name = "smu_sep_sba_peripheral_test"
 module = "smu_sep_sba_peripheral_test"
 target = "compile_smu_chiplet"
@@ -2818,6 +2823,7 @@ args = [
   "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
   # TEST_DEV: SEP debug open, so the debug module's system bus is reachable.
   "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload",
+  "+pll_sys_period_ns=10",
 ]
 
 [[tests]]
