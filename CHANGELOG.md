@@ -83,6 +83,10 @@ ports) may change in any release; the notes list what an adopter must change.
   output remap, filter and GPIO interface registers, which give the offset of
   each region, filter entry or pad. The documentation check of a pull request
   now fails when a PDF does not build (#4734).
+- An SMC DMA read of `NEXT_ID_0` in the cycle the engine accepted a pending
+  launch started a second transfer that reused the ID of the accepted command,
+  so two transfers showed one ID. A read while a launch is pending now starts
+  nothing (#4699).
 
 ## [0.8.1] - 2026-12-23 (Beta)
 
