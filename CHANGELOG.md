@@ -82,7 +82,7 @@ ports) may change in any release; the notes list what an adopter must change.
   the previous chunk is a multiple of its width. If the next byte is not aligned
   to the new width, the start ends in an address error and moves no data.
   Vendored OpenTitan takes the transaction width change of
-  lowRISC/opentitan#33218 from tenstorrent/tt-opentitan#FORKPR (#THISPR).
+  lowRISC/opentitan#33218 from tenstorrent/tt-opentitan#7 (#4742).
 - The SMC DV firmware driver returned only bits 7:0 of the Bus Error Unit
   `PHYS_ADDR` from `metal_buserror_get_event_address()`. It now returns the
   full address (#4662).
