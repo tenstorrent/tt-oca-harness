@@ -21,10 +21,11 @@ class smc_i3c_csr_sweep_ext_test(smc_base_test):
         "CHK-I3C-SWEEP-RESET-READ",
         "CHK-I3C-SWEEP-RO-IGNORED",
         "CHK-I3C-SWEEP-RW-ROUNDTRIP",
+        "CHK-I3C-SWEEP-THLD-FORCE",
         "CHK-I3C-SWEEP-W1C-CLEAR",
         "CHK-NONVAC",
     )
-    min_evidence = 6
+    min_evidence = 7
 
     auto_protocol_vip = False
 

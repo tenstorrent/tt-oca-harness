@@ -1871,9 +1871,10 @@ not move with `TIMING4.T_BUF`, as the `T_BUF` description states.
 [cols="2,1,3",options="header",]
 |===
 |Testcase |Phase |Objective
-|`smc_i3c_dxt_table_test` |2 |Write and read back the Device Address Table of all six I3C instances through their CSR windows, then have every instance assign two targets and compare Device Characteristic Table entries 0 and 1 with what the targets sent.
+|`smc_i3c_dxt_table_test` |2 |Write and read back the Device Address Table of all six I3C instances through their CSR windows, then have every instance assign fourteen targets with one command, each to the address of its own DAT entry, and compare Device Characteristic Table entries 0 to 13 with what the targets sent.
 |`smc_i3c_to_fabric_test` |1 |Run the I3C CSR decode smoke through the SMC SEP_IN AXI input.
-|`smc_i3c_entdaa_multi_target_test` |2 |Dynamic address assignment on I3C0 with two targets on the bus: ENTDAA gives them two different
+|`smc_i3c_entdaa_multi_target_test` |2 |Dynamic address assignment on I3C0: with no target ENTDAA ends with an error response and the
+next queued command runs; with two targets on the bus ENTDAA gives them two different
 addresses in arbitration order, the DCT holds what each sent, and each then answers at its own
 address only.
 |`smc_i3c_six_controller_test` |2 |All six I3C controllers inside a transfer at the same time: I3C0 completes a two-target ENTDAA
@@ -45250,28 +45251,25 @@ reset, access type and write-one-to-clear behaviour in each instance.
   through its force bit with its status enable set; where it sets it reads 1, stays latched after
   the force is dropped, clears on a write of 1 while a second pre-set bit of the same register keeps
   reading 1, and that second bit then clears. The RDL describes eighteen force fields with "Forces
-  the corresponding interrupt bit ... to be set to 1". Fifteen of their statuses have to set in
-  every instance, and one that stays 0 fails the sweep: `RX_DESC_THLD_STAT` and `RX_DATA_THLD_STAT`
-  of `INTERRUPT_STATUS` and the thirteen fields of `TARGET_ERR_INTR_STATUS`; the sequence finds
-  them by that text and requires the same set in each instance. The other three
-  (`IBI_THLD_STAT`, `TX_DESC_THLD_STAT`, `TX_DATA_THLD_STAT`) read 0 after the force with the
-  thresholds at reset and are
-  measured and printed, not failed, until issue #4429 is ruled: the same RDL describes them as
-  write-one-to-clear with no hardware auto-clear and gives their force fields the "set to 1"
-  text, and the issue asks whether the description or the RTL changes. The leaf grades the three
-  against the ruling once it is given. The remaining force fields carry the text "Enables the corresponding
+  the corresponding interrupt bit ... to be set to 1". Their eighteen statuses have to set in
+  every instance, and one that stays 0 fails the sweep: `RX_DESC_THLD_STAT`, `RX_DATA_THLD_STAT`,
+  `IBI_THLD_STAT`, `TX_DESC_THLD_STAT` and `TX_DATA_THLD_STAT` of `INTERRUPT_STATUS` and the
+  thirteen fields of `TARGET_ERR_INTR_STATUS`; the sequence finds
+  them by that text and requires the same set in each instance. The remaining force fields carry the text "Enables the corresponding
   interrupt bit ...", which does not say the status sets; a status of theirs that stays 0 is
   measured and printed per instance and not failed (the set and not-set counts per block are
   printed). Fields the RDL describes as not implemented are driven and printed, not asserted;
   self-clearing `singlepulse` fields read 0 after a write of 1.
-* Measured, not compared (`OBS-I3C-THLD-FORCE-ZERO`, the run issue #4429 names): in each instance
-  the force of each of the three threshold statuses is repeated with its enable set, once with the
-  ready threshold fields `IBI_THLD` and `TX_DESC_THLD` of `QUEUE_THLD_CTRL` and `TX_DATA_THLD` of
-  `DATA_BUFFER_THLD_CTRL` written to 0 and once with the thresholds as found; the threshold
-  read-back, the status before the enable and force writes, under the force and after the drop are
-  printed per instance.
-  No document sentence other than the force text under that ruling gives a value, so none is
-  compared.
+* Force against a source that is already high: the sources of `IBI_THLD_STAT`, `TX_DESC_THLD_STAT` and
+  `TX_DATA_THLD_STAT` are levels, high while the queue has at least the threshold number of free
+  entries. In each instance the force of each of the three is repeated with its enable set, once
+  with the ready threshold fields `IBI_THLD` and `TX_DESC_THLD` of `QUEUE_THLD_CTRL` and
+  `TX_DATA_THLD` of `DATA_BUFFER_THLD_CTRL` written to 0 and once with the thresholds as found. In
+  both legs the status must read 0 with the enable set and no force, 1 under the force and 1 after the
+  drop; a bit the enable alone sets is cleared before the force. A threshold of 0
+  switches the source of the first two off; `TX_DATA_THLD` encodes 2^(N+1) entries, so the source of
+  the third is high in both legs. The queues are empty throughout; the source level itself is not
+  probed.
 * Instance isolation: a distinct pattern written to a read-write register of each block in instance
   n leaves the same register in the other five instances at its reset, and is then restored.
 
@@ -45294,28 +45292,30 @@ reset, access type and write-one-to-clear behaviour in each instance.
   complement, read back, write the reset, read back, requiring each in-scope field to match each
   time; stamp RW_SWEPT.
 . For each instance, status register and `woclr` field: clear any residual set status bits, require
-  the status clear, set the enable, write the force bit, read the status and drop the force; where
+  the status clear, set the enable, read the status again, clear and count what the enable set,
+  write the force bit, read the status and drop the force; where
   the field sets require it to read 1 and still read 1 after the force drop, pre-set a second bit
   where the register has one, write 1 to the field and require it clear with the second bit kept,
   then clear the second bit and restore the enable; where it stays 0 fail if its force text says
-  "set to 1" and it is not one of the three threshold statuses of issue #4429, else print it; print a field
-  that is not implemented; require the fifteen required statuses to have set in each instance and
-  the three of issue #4429 to carry the "set to 1" text; then write 1 to each `singlepulse` field and
+  "set to 1", else print it; print a field
+  that is not implemented; require the eighteen required statuses to have set in each instance and
+  the three threshold statuses to be among them; then write 1 to each `singlepulse` field and
   require 0; stamp W1C_SWEPT.
-. Measured step, no compare of a DUT value. For each instance read `QUEUE_THLD_CTRL` and
+. Threshold force step. For each instance read `QUEUE_THLD_CTRL` and
   `DATA_BUFFER_THLD_CTRL`, write them with `IBI_THLD`, `TX_DESC_THLD` and `TX_DATA_THLD` at 0 and
-  read them back; for each of the three threshold statuses read the status, set its enable, write
-  its force bit, read the status, drop the force, read the status, restore the enable and write 1
+  read them back; for each of the three threshold statuses read the status, set its enable, read the status again and clear what the enable set, write
+  its force bit, read the status, drop the force, read the status, require 0, 1 and 1, restore the enable and write 1
   to what is set; write the thresholds back as found, read the status and write 1 to what is set;
   then repeat the three forces with the thresholds as found. Bench guards, which fail the leaf: the
   status reads 0 after each write of 1 and the two threshold registers read as found after the
-  restore. Print `OBS-I3C-THLD-FORCE-ZERO`.
+  restore. Print `CHK-I3C-SWEEP-THLD-FORCE`.
 . For one read-write register of each of the TTI, SoC management and recovery blocks and each
   instance n write a distinct pattern, require it to read back where the register's read-write bits
   are all in scope, require every other instance's stable and writable fields at reset, restore and
   read back; stamp ISOLATION_SWEPT.
-. Require the six stamps strictly increasing, the five checker lines printed at their own steps and
-  print the fence line.
+. Require the six stamps strictly increasing and the five checker lines of the stamped steps printed
+  at their own steps, and print the fence line. `CHK-I3C-SWEEP-THLD-FORCE` has no stamp and is not
+  part of this order check.
 
 *Checkers*:
 
@@ -45333,26 +45333,27 @@ before the write, so the sw=r bits do not follow the written value.
 are listed with the reason.
 |`CHK-I3C-SWEEP-W1C-CLEAR` |In every instance each `woclr` field whose force sets its status reads 1
 after the force with the enable set, still 1 after the force drop, and 0 after a write of 1 with the
-second pre-set bit kept, which then clears; each of the fifteen statuses whose force text says "set
-to 1" and that is not one of the three threshold statuses of issue #4429 sets in every instance,
-and one that stays 0 fails it; any other status that stays 0 after its force or a field not implemented is printed per instance
+second pre-set bit kept, which then clears; each of the eighteen statuses whose force text says "set
+to 1" sets in every instance, and one that stays 0 fails it; any other status that stays 0 after its force or a field not implemented is printed per instance
 without a compare; each `singlepulse` field reads 0 after a write of 1.
+|`CHK-I3C-SWEEP-THLD-FORCE` |In every instance the force of `IBI_THLD_STAT`, `TX_DESC_THLD_STAT` and
+`TX_DATA_THLD_STAT` raises the status from 0, read with its enable already set, to 1 and it stays 1
+after the force drop, with the ready thresholds at 0 and with them as found; a force lost while the source is high
+fails it.
 |`CHK-I3C-SWEEP-INSTANCE-ISOLATION` |After a distinct pattern is written to one register of each
 block in instance n, the same register in each of the other five instances reads its reset in the
 stable and writable fields, for every n, and the pattern is restored.
 |`CHK-NONVAC` |The fence terms TABLE_PARSED, RESET_SWEPT, RO_SWEPT, RW_SWEPT, W1C_SWEPT and
-ISOLATION_SWEPT occur in order with strictly increasing stamps and each checker line prints at its
-own step.
+ISOLATION_SWEPT occur in order with strictly increasing stamps and each checker line of a stamped
+step prints at its own step; `CHK-I3C-SWEEP-THLD-FORCE` has no stamp and is required as an evidence line.
 |===
 
 *Pass Criteria*: `CHK-I3C-SWEEP-RESET-READ`, `CHK-I3C-SWEEP-RO-IGNORED`,
-`CHK-I3C-SWEEP-RW-ROUNDTRIP`, `CHK-I3C-SWEEP-W1C-CLEAR` (for the fields that set, the fifteen
-required statuses among them in every instance) and
+`CHK-I3C-SWEEP-RW-ROUNDTRIP`, `CHK-I3C-SWEEP-W1C-CLEAR` (for the fields that set, the eighteen
+required statuses among them in every instance), `CHK-I3C-SWEEP-THLD-FORCE` and
 `CHK-I3C-SWEEP-INSTANCE-ISOLATION` hold after their compares, with `CHK-NONVAC` printed at the end;
 the values of hardware-updated fields, the status fields whose force does not set them and whose
-force text does not require it, the three threshold statuses of issue #4429 (measured in the
-write-one-to-clear step and on `OBS-I3C-THLD-FORCE-ZERO`, which is an observation line and no
-checker), the fields
+force text does not require it, the fields
 the RDL marks not implemented, the pad effect of `SOC_PAD_CONF` and `SOC_PAD_ATTR`, and the action
 registers are not claimed. Zero reset words cannot fail on an unknown value under a two-state
 simulator. Enrolled in: `all`, `hosted`.
@@ -45360,14 +45361,10 @@ simulator. Enrolled in: `all`, `hosted`.
 *Scope limit*: The values of the fields hardware can write are read and printed, not asserted. The
 response of the read-only step is printed, so a write the core refused passes that step too. A
 `woclr` status field that stays 0 after its force is measured and printed per instance and not
-failed when its force text is "Enables the corresponding interrupt bit ..." or it is one of the
-three threshold statuses of issue #4429 (`IBI_THLD_STAT`, `TX_DESC_THLD_STAT`, `TX_DATA_THLD_STAT`), so the
-latch and the clear of those fields are graded only where they set, and the three are not graded
-until that issue is ruled; the threshold-0 repeat of their force is printed, not compared, and its
-two bench guards (status clear, thresholds as found) are not a claim about the DUT. The
-status-clear guard writes 1 to every set bit of `INTERRUPT_STATUS` and requires 0, so it fails the
-leaf if issue #4429 is ruled toward an RTL that sets a threshold status from the level; the guard
-is reworked with that ruling. The fields the RDL describes
+failed when its force text is "Enables the corresponding interrupt bit ...", so the latch and the
+clear of those fields are graded only where they set. The bench guards of the threshold force step
+(status clear, thresholds as found) are not a claim about the DUT, and a status that rises when the
+threshold itself is crossed is not graded here. The fields the RDL describes
 as not implemented are driven and printed, not asserted. The force is written with the status
 enable set: whether the enable gates the force is not graded. `SOC_PAD_CONF` and `SOC_PAD_ATTR` are accessed as
 registers only and their effect on any pad is not observed. The TTI queue ports and the recovery
@@ -45394,11 +45391,12 @@ value under the two-state simulator.
 *Randomization*: RAND-NONE: directed, the stimulus is the named frame, command or sequence the
 specification states.
 
-*Objective*: Dynamic address assignment on I3C0 with two targets on the bus. The dual-instance OCCP flow runs ENTDAA only as setup for one target. In the single build `smc_i3c_dxt_table_test` also puts targets on the bus, two on each instance, and grades the DCT entries they leave.
+*Objective*: Dynamic address assignment on I3C0, first with no target on the bus, then with two. The dual-instance OCCP flow runs ENTDAA only as setup for one target. In the single build `smc_i3c_dxt_table_test` also puts targets on the bus, fourteen on each instance, and grades the DCT entries they leave.
 
 *Test Coverage*:
 
 * I3C0 is brought up as the active controller the way `smc_i3c_private_write_test` does it. DAT entries 0 and 1 are preloaded with dynamic addresses 0x32 and 0x4B, one with each value of the parity bit, and DAT entry 2 with 0x55, which the assignment never hands out.
+* With no target on the bus, `PIO_CONTROL.RS` is held at 0 while the Address Assignment command and a one-byte private write to DAT entry 2 are queued, and no START may be seen; then `RS` is set. Nothing acknowledges the `7'h7E` header with RnW = 0 of the ENTDAA. `CHANGELOG.md` states that this NACK ends the command with an `ADDRESS_HEADER` error response: the response must carry error status 0x4 and the command's TID; its data length is printed, not compared, because no document in the repository gives it for this error. The queued write must then run with no write to `HC_CONTROL` and report an address NACK (0x5) with its own TID. The bus must carry those two headers only, two STARTs, two STOPs and no CCC byte. The HDR Exit Pattern of the MIPI I3C Basic specification, four SDA falls with SCL held low, must be on the bus once, after the unanswered `7'h7E` header and before its STOP. The patterns and STOPs seen when the response was read are printed, not compared.
 * The two targets have Provisional IDs that differ only in their low four bits, so both drive the bus through most of the first round and the open-drain bus decides the arbitration. Each target follows the MIPI I3C Basic specification: it acknowledges `7'h7E` with RnW = 0, enters the procedure on ENTDAA (0x07), acknowledges `7'h7E` with RnW = 1 while it has no address, sends its 48-bit PID, BCR and DCR most significant bit first, goes silent when it reads a 0 where it released a 1, and acknowledges the address it is given only when the odd parity bit is correct.
 * One HCI Address Assignment command (`CMD_ATTR` 2, CCC 0x07, `DEV_INDEX` 0, `dev_count` 2) is queued. The response must report success, the command's TID and, as the MIPI I3C HCI specification defines for this command, a data length of zero: no requested device is left without an address.
 * The lower Provisional ID must win the first round and take the address of DAT entry 0; the other target must take the address of DAT entry 1; the third `7'h7E` read header must go unanswered. The controller must not pull SDA low on any of the 64 bits a target sends.
@@ -45409,7 +45407,8 @@ specification states.
 *Test Procedure*:
 
 [arabic]
-. Check `HC_CONTROL` at reset, bring I3C0 up as the active controller, start the two targets and the pad-gate sampler.
+. Check `HC_CONTROL` at reset, bring I3C0 up as the active controller, start the pad-gate sampler.
+. With no target on the bus, clear `PIO_CONTROL.RS`, queue the ENTDAA and the private write, set `RS`, read the two responses and compare them and the headers, STARTs, STOPs and CCC bytes on the bus. Start the two targets.
 . Program and read back DAT entries 0 to 2, write the two words of the Address Assignment command, poll `PIO_INTR_STATUS.RESP_READY` and read `RESPONSE_PORT`.
 . Compare the response, the targets' addresses, the assignment rounds and the answered headers, then read DCT entries 0 and 1 and compare every declared field.
 . Queue the three one-byte writes one after another, compare each response and what each target received.
@@ -45420,14 +45419,15 @@ specification states.
 [cols="1,2",options="header",]
 |===
 |Checker |Description
+|`CHK-I3C-ENTDAA-HEADER-NACK` |With no target on the bus the ENTDAA answered `ADDRESS_HEADER` (0x4) with its TID, and the private write queued behind it ran without a write to `HC_CONTROL` and answered NACK with its own TID; the bus carried the two unanswered headers only, one START and one STOP each, one HDR Exit Pattern between the first header and its STOP, and no CCC byte
 |`CHK-I3C-ENTDAA-UNIQUE-ADDR` |ENTDAA with `dev_count` 2 answered success with its TID and data length 0; the lower Provisional ID won the first round and holds the address of DAT entry 0, the other target holds that of DAT entry 1, the third round went unanswered, the controller never pulled SDA low on an ID bit, and DCT entries 0 and 1 hold each target's PID, BCR, DCR and address with its odd parity
 |`CHK-I3C-ENTDAA-OWN-ADDR` |A private write to each assigned address was acknowledged and delivered its byte, with a correct T bit, to the target that holds the address and to no other, and a write to an address no target holds reported NACK with its own TID
 |`CHK-I3C-SDA-PP-DRIVE` |During the private writes, after the assignment, the SDA output enable was asserted with the SDA level high on at least one sample with push-pull selected; over the whole leaf it was never asserted with the level high without push-pull and equalled the push-pull select OR the inverse of the SDA level on every sample
 |===
 
-*Pass Criteria*: all three checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: all four checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
 
-*Scope limit*: Two targets and `dev_count` 2 only: a `dev_count` above or below the number of targets, a target that refuses its address, and a Hot-Join are not driven. The targets do not issue an In-Band Interrupt, serve no read and take no direct CCC. Only DAT and DCT entries 0 to 2 are used; the entries beyond the sixteen that are backed are not part of this leaf.
+*Scope limit*: No target or two targets, and `dev_count` 2 only (`smc_i3c_dxt_table_test` drives 14): with targets on the bus, a `dev_count` above or below their number is not driven, nor are a target that refuses its address and a Hot-Join. The targets do not issue an In-Band Interrupt, serve no read and take no direct CCC. Only DAT and DCT entries 0 to 2 are used; the entries beyond the sixteen that are backed are not part of this leaf.
 
 '''''
 
@@ -53760,7 +53760,7 @@ draws nothing from the seed.
 
 *Source Module*: `smc_i3c_dxt_table_test`
 
-*BFM / Model*: SEP_IN AXI driver; `smc_i3c_target_model.py`, two pin-level I3C SDR targets on the bus of each instance, pulling I3C0 SDA through `tb_i3c0_sda_ext_low` and the SDA pads of I3C1 to I3C5 low through `tb_gpio_ext_drive_en` / `tb_gpio_ext_drive_value`; on I3C1 to I3C5 SCL and the controller's SDA pull are sampled at the wrapper outputs, in front of the pad ring (`tb_i3c_scl_dut_low_all`, `tb_i3c_sda_dut_low_all`), so this leaf does not compare the SCL level driven at the pad; `smc_i3c_six_controller_test` compares the SCL pad bus bits (no external VIP)
+*BFM / Model*: SEP_IN AXI driver; `smc_i3c_target_model.py`, fourteen pin-level I3C SDR targets on the bus of each instance, pulling I3C0 SDA through `tb_i3c0_sda_ext_low` and the SDA pads of I3C1 to I3C5 low through `tb_gpio_ext_drive_en` / `tb_gpio_ext_drive_value`; on I3C1 to I3C5 SCL and the controller's SDA pull are sampled at the wrapper outputs, in front of the pad ring (`tb_i3c_scl_dut_low_all`, `tb_i3c_sda_dut_low_all`), so this leaf does not compare the SCL level driven at the pad; `smc_i3c_six_controller_test` compares the SCL pad bus bits (no external VIP)
 
 *Run mode*: one testlist entry in `testlists/fabric.toml`; groups `all`, `hosted`; `run_modes`
 `smoke`; `timeout_sec` 1800; tags `ci`, `fabric`; seed 1; tool Verilator (cocotb).
@@ -53768,7 +53768,7 @@ draws nothing from the seed.
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: Write and read back the Device Address Table of all six I3C instances through their CSR windows, then have every instance assign two targets and compare Device Characteristic Table entries 0 and 1 with what the targets sent.
+*Objective*: Write and read back the Device Address Table of all six I3C instances through their CSR windows, then have every instance assign fourteen targets with one command, each to the address of its own DAT entry, and compare Device Characteristic Table entries 0 to 13 with what the targets sent.
 
 *Test Coverage*:
 
@@ -53778,14 +53778,14 @@ draws nothing from the seed.
 * **DCT before assignment.** `DCT_structure.rdl` makes every field `sw = r`. Only dynamic address assignment writes the table, and none has run yet at this point, so its content is not specified: X under a four-state simulator, 0 under a two-state one. The leaf reads entry 0 of every instance twice, as four 32-bit words. Every read must complete with RRESP OKAY, and the two passes must agree on every bit known in both; an X matches anything. On VCS every DCT bit reads X, so the passes agree on zero bits and CHK-I3C-DCT-TABLE-READ grades only the RRESP of each read there; the agreement check has teeth on a two-state simulator only. The read completing is what sets the RAM's read-valid flop.
 * The SEP_IN master converts each read beat to an int and cannot hold X, so the reads of unwritten entries are taken from a tap on its R channel. The tap records each beat's RRESP and data as sampled and hands the master a copy with unresolvable data zeroed; the master's return value is not used for those reads. Each tapped read is declared to the AXI monitor as observed-only, so its beats are exempt from the monitor's X rules and from the bench's R-data-known assertion; every other read of the leaf is judged. The leaf counts the reads it declares and fails when the monitor's exempt AR and exempt beat tallies are not exactly that count, so an exemption that covered an undeclared beat is caught.
 * **Window aliases.** `memmap.adoc` states that only 16 entries of each table are implemented, that index decoding keeps four bits so higher window slots alias lower entries (DAT slot 16 at `0x480` aliases slot 0 at `0x400`, DCT slot 16 at `0x900` aliases slot 0 at `0x800`), and `oca_i3c_wrap.rdl` adds that DCT writes are dropped; #2501 asks the RTL to define that behaviour and the leaf holds the tree to what the documents state meanwhile. On every instance DAT entry 0 is written and read back through slot 16, slot 16 is written and entry 0 read back, and both are cleared; the first word of DCT entry 0 and of DCT slot 16 is then written and both slots are read raw, which must agree with the pre-write pass on every bit known in both and must not hold the written word.
-* **DCT after assignment.** Two targets on the bus of each instance are assigned with one ENTDAA command per instance, all six commands queued before the first ends, which the leaf asserts. `DCT_SECTION_OFFSET.TABLE_INDEX` ("Index to DCT used during ENTDAA") must read 0 first, so the assignments belong in entries 0 and 1. `hw/ip/i3ccore_wrap/doc/index.adoc` states the layout: `PID_HI` holds PID[47:16], `PID_LO` PID[15:0], and `DYNAMIC_ADDRESS` the address in bits 7:1 with its odd parity in bit 0. Every declared field of each entry is compared with the PID, BCR and DCR the winner of that round sent and the address it accepted, all taken from the target's own record.
-* The twelve identities and the twelve addresses are all different, so an entry of another instance or of another index does not match. On every instance each of the 72 declared entry bits is 0 in one entry and 1 in another; the sequence asserts this when it builds the targets.
-* A write to the four words of DCT entry 0 follows on every instance, and window slots 16 and 17 are then read and compared with the same twelve expected entries: `memmap.adoc` states that a higher slot aliases the entry its low four index bits name, and DCT writes are dropped.
+* **DCT after assignment.** Fourteen targets on the bus of each instance are assigned with one ENTDAA command (`dev_count` 14; `DEV_INDEX` 0 on I3C0 and I3C3, 1 on I3C1 and I3C4, 2 on I3C2 and I3C5) per instance, all six commands queued before the first ends, which the leaf asserts. The target of round N, counted from 1, must take the address of DAT entry `DEV_INDEX` + N - 1. All sixteen DAT entries of an instance are programmed with different addresses, the two the command does not name included, so a round given the address of another entry fails the compare. `DCT_SECTION_OFFSET.TABLE_INDEX` ("Index to DCT used during ENTDAA") must read 0 first, so the assignments belong in entries 0 to 13. `hw/ip/i3ccore_wrap/doc/index.adoc` states the layout: `PID_HI` holds PID[47:16], `PID_LO` PID[15:0], and `DYNAMIC_ADDRESS` the address in bits 7:1 with its odd parity in bit 0. Every declared field of each entry is compared with the PID, BCR and DCR the winner of that round sent and the address it accepted, all taken from the target's own record.
+* The 84 identities and the 84 addresses are all different, so an entry of another instance or of another index does not match. On every instance each of the 72 declared entry bits is 0 in one entry and 1 in another; the sequence asserts this when it builds the targets.
+* A write to the four words of DCT entry 0 follows on every instance, and window slots 16 to 29 are then read and compared with the same 84 expected entries: `memmap.adoc` states that a higher slot aliases the entry its low four index bits name, and DCT writes are dropped.
 * The I3C cores themselves are outside this plan's scope; the leaf credits the shell's table RAMs, the DCT port of each core and the CSR-window path, not I3C protocol.
 
 *Test Procedure*:
 
-Drive `smc_i3c_dxt_table_test_seq`, then `smc_i3c_dct_fill_seq`. The leaf fails unless 12 targets were assigned, 12 entries were compared at their own slot and 12 through the aliasing slot. Each checker below is a named compare the DUT can fail; a token is emitted only after that compare holds.
+Drive `smc_i3c_dxt_table_test_seq`, then `smc_i3c_dct_fill_seq`. The leaf fails unless 84 targets were assigned, 84 entries were compared at their own slot and 84 through the aliasing slot. Each checker below is a named compare the DUT can fail; a token is emitted only after that compare holds.
 
 *Checkers*:
 
@@ -53797,8 +53797,8 @@ Drive `smc_i3c_dxt_table_test_seq`, then `smc_i3c_dct_fill_seq`. The leaf fails 
 |`CHK-I3C-DCT-TABLE-READ` |DCT entry 0 of each of the six instances was read twice, every read completed with RRESP OKAY, and the two passes agreed on every bit known in both
 |`CHK-I3C-DAT-ALIAS-16` |On every instance DAT entry 0 written at its own offset read back through slot 16 and a write through slot 16 read back at entry 0, after which both read 0 once entry 0 was cleared; a slot with storage of its own or one that does not reach entry 0 fails it
 |`CHK-I3C-DCT-WRITE-DROPPED` |On every instance a write to the first word of DCT entry 0 and of DCT slot 16 completed, and both slots read back agreeing with the pre-write pass on every bit known in both with neither holding the written word; a write that lands in either slot fails it
-|`CHK-I3C-DCT-CONTENT` |On every instance the ENTDAA response is success with its own TID and data length 0, the two targets won in ascending order of their identity and took the addresses of DAT entries 0 and 1, and DCT entries 0 and 1 each hold the PID, BCR, DCR and dynamic address with odd parity of the target that won that round. Bench contention guard, not a graded property of the controller: on I3C1 to I3C5 no SDA pad was driven high on the samples with SCL high and a target pulling it low, and each instance had such samples
-|`CHK-I3C-DCT-ALIAS-CONTENT` |After a write to the four words of DCT entry 0 on every instance, slots 16 and 17 read the content expected in entries 0 and 1; a slot with storage of its own, a wrong index decode or a write that lands fails it
+|`CHK-I3C-DCT-CONTENT` |On every instance the ENTDAA response is success with its own TID and data length 0, the fourteen targets won in ascending order of their identity and took the addresses of the fourteen DAT entries from `DEV_INDEX` (0, 1 or 2) on in that order, and DCT entries 0 to 13 each hold the PID, BCR, DCR and dynamic address with odd parity of the target that won that round. Bench contention guard, not a graded property of the controller: on I3C1 to I3C5 no SDA pad was driven high on the samples with SCL high and a target pulling it low, and each instance had such samples
+|`CHK-I3C-DCT-ALIAS-CONTENT` |After a write to the four words of DCT entry 0 on every instance, slots 16 to 29 read the content expected in entries 0 to 13; a slot with storage of its own, a wrong index decode or a write that lands fails it
 |===
 
 *Pass Criteria*: all seven checkers hold after their compares and every sequence assert holds. Enrolled in: `all`, `hosted`.
@@ -53806,8 +53806,8 @@ Drive `smc_i3c_dxt_table_test_seq`, then `smc_i3c_dct_fill_seq`. The leaf fails 
 *Scope limit*: The I3C cores themselves are outside this plan's scope; the leaf credits the shell's
 table RAMs, the DCT port of each core and the CSR-window path, not I3C protocol. DCT content before
 the assignment is not specified, so those two passes are required only to agree on every bit known in
-both, and an X matches anything. Each instance runs one ENTDAA with two
-targets, so DCT entries 2 to 15 are not filled; no document states in which entry a second command
+both, and an X matches anything. Each instance runs one ENTDAA with
+fourteen targets, so DCT entries 14 and 15 are not filled; no document states in which entry a second command
 continues. The reserved DCT bits (127:104, 95:80 and
 63:48) are not compared.
 
@@ -57823,8 +57823,8 @@ burst with the watchdog warm reset and asserts the drain reading under `expect_f
 |`smc_i2c_controller_control_symbol_test` grades the interrupt the theory of operation names for each pulse and logs the whole `INTR_STATE` word each pulse left.
 |<<smc-vplan-area-i3c,I3C>>
 |A write of bit n to a TTI `INTERRUPT_FORCE` register sets bit n of `INTERRUPT_STATUS`.
-|For the three threshold statuses `TX_DATA_THLD_STAT`, `TX_DESC_THLD_STAT` and `IBI_THLD_STAT`, whose force text says "set to 1" and which the same RDL describes as write-one-to-clear with no hardware auto-clear, the force leaves the status at 0 in every instance with the thresholds at reset: issue #4429 asks whether the register description or the RTL changes, and the three are measured until it is ruled. Separately, whether the enable gates the force of the error-interrupt register. Source: `vendor/chipsalliance/i3c-core/upstream/src/rdl/target_transaction_interface.rdl` (`INTERRUPT_FORCE`, `INTERRUPT_STATUS`, `TARGET_ERR_INTR_FORCE`).
-|`smc_i3c_csr_sweep_ext_test` grades the latch and the write-one-to-clear of every status its force sets, requires every status whose force text says "set to 1", that is implemented and that is not one of the three threshold statuses, to set (fifteen at this RDL; the number is logged, not compared), and logs per field whether the force set the status, without grading the three threshold statuses; it also logs, on `OBS-I3C-THLD-FORCE-ZERO`, the force of those three with the ready thresholds written to 0 and with the thresholds as found (the run issue #4429 names), without a compare.
+|Whether the enable gates the force of the error-interrupt register. Source: `vendor/chipsalliance/i3c-core/upstream/src/rdl/target_transaction_interface.rdl` (`INTERRUPT_FORCE`, `INTERRUPT_STATUS`, `TARGET_ERR_INTR_FORCE`).
+|`smc_i3c_csr_sweep_ext_test` grades the latch and the write-one-to-clear of every status its force sets, requires every status whose force text says "set to 1" and that is implemented to set (eighteen at this RDL; the number is logged, not compared), and logs per field whether the force set the status; `CHK-I3C-SWEEP-THLD-FORCE` repeats the force of the three threshold statuses with the ready thresholds at 0 and as found.
 |<<smc-vplan-area-mailbox,MAILBOX>>
 |A `CTRL` write that sets both flush bits.
 |What a write of 0x3 (`wflush` and `rflush` together) does: its response and which FIFOs drain. Source: `hw/ip/axi_lite_mailbox_unit/regs/axil_mailbox.rdl` (`CTRL`); `hw/ip/axi_lite_mailbox_unit/doc/interface.adoc` (Access Results).
@@ -58456,7 +58456,7 @@ item it rests on.
 |Not claimed: `smc_i2c_controller_sda_interference_test` and `smc_i2c_controller_control_symbol_test` reset or re-enable both instances between injections and assert nothing about the transaction that follows an event (`hw/ip/i2c/doc/index.adoc`; `INTR_STATE.SDA_INTERFERENCE`).
 |<<smc-vplan-area-i3c,I3C>>
 |The I3C cores and the I3C protocol: CCC and IBI scenarios other than dynamic address assignment, the PIO and TTI queue ports and their action fields.
-|Block-level I3C DV owns the protocol (Verification Scope), and the single-instance bench has no bus-level I3C VIP. `smc_i3c_to_fabric_test` is decode-only and takes no feature credit; `smc_i3c_dxt_table_test` credits the shell's table RAMs, the DCT port of each core and the CSR-window path, with one two-target ENTDAA per instance as stimulus; `smc_i3c_csr_sweep_core_test` and `smc_i3c_csr_sweep_ext_test` leave the queue ports and action fields at reset.
+|Block-level I3C DV owns the protocol (Verification Scope), and the single-instance bench has no bus-level I3C VIP. `smc_i3c_to_fabric_test` is decode-only and takes no feature credit; `smc_i3c_dxt_table_test` credits the shell's table RAMs, the DCT port of each core and the CSR-window path, with one fourteen-target ENTDAA per instance as stimulus; `smc_i3c_csr_sweep_core_test` and `smc_i3c_csr_sweep_ext_test` leave the queue ports and action fields at reset.
 |<<smc-vplan-area-uart,UART>>
 |UART protocol loopback and ROM firmware as feature credit.
 |Credit rules: `smc_uart_loopback_test` and `smc_uart_char_loopback_test` are graded, and the ROM boot runs under `occp_rom` and <<smc-rom-dv-verification-plan>>, but neither is a feature-credit row of the Matrix.
