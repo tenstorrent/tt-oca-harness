@@ -54,6 +54,13 @@ steps:
       mkdir -p /tmp/gh-aw/agent/charts /tmp/gh-aw/agent/data
       pip install --user --quiet numpy pandas matplotlib seaborn scipy
       python3 -c "import pandas, matplotlib, seaborn; print('Python environment ready')"
+  - name: Fetch all issues
+    env:
+      GH_TOKEN: ${{ github.token }}
+    run: |
+      gh issue list --repo "$GITHUB_REPOSITORY" --state all --limit 100000 \
+        --json number,title,state,author,labels,createdAt,closedAt \
+        > /tmp/gh-aw/agent/data/issues.json
 source: githubnext/agentics/workflows/weekly-issue-activity.md@42c2ab5b4e4c9273534c39259b2e0df7f20f07e9
 ---
 
@@ -61,14 +68,16 @@ source: githubnext/agentics/workflows/weekly-issue-activity.md@42c2ab5b4e4c92735
 
 Create a comprehensive weekly summary of issue activity for repository ${{ github.repository }}.
 
-## Step 1: Collect Issue Data
+## Step 1: Read the Issue Data
 
-Use GitHub API tools to gather data for the past 30 days:
+`/tmp/gh-aw/agent/data/issues.json` holds every issue of the repository, open and closed, without pull requests. Each entry has `number`, `title`, `state`, `author.login`, `labels[].name`, `createdAt` and `closedAt` (null while the issue is open).
 
-1. **Issue Activity Data**  -  Count of issues opened per day, closed per day, and running open count
-2. **Issue Resolution Data**  -  Average time to close issues, distribution of issue lifespans, breakdown by label
+Compute every number in the charts and in the discussion from this file with Python. Never count from a sample or from the results of the GitHub tools.
 
-Fetch enough issues to compute weekly and daily trends over the past 30 days. Use the GitHub toolset to query issues filtered by `created` and `closed` dates.
+- This week is the 168 hours before now, and last week is the 168 hours before that. Compare full UTC timestamps, not calendar dates. The weeks of Chart 1 continue back in the same steps.
+- An issue is closed in a period when `closedAt` is in it. Its time to close is `closedAt` minus `createdAt`.
+- An issue is open at a time when `createdAt` is before it and `closedAt` is null or after it.
+- Next to each label or author count, state which issues it counts, such as opened this week or open now.
 
 ## Step 2: Generate Trend Charts
 
@@ -111,7 +120,7 @@ Run your Python scripts via bash and verify the charts exist before proceeding.
 
 ## Step 3: Upload Charts
 
-Upload both chart images using the `upload-asset` safe output tool. Collect the returned URLs to embed in the discussion.
+Upload both chart images using the `upload-asset` safe output tool. Collect the unquoted URLs to embed in the discussion.
 
 ## Step 4: Create Weekly Discussion
 
@@ -170,7 +179,6 @@ Create a discussion with the title format: `Weekly Summary - [YYYY-MM-DD]`
 
 ## Step 5: Notes
 
-- If fewer than 7 days of data are available, generate charts with available data and note the limited range
 - If no issues exist this week, still create a discussion noting the quiet week
 - Always create the discussion even if charts fail to generate (omit chart sections and explain)
 
