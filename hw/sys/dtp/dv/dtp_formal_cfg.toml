@@ -64,6 +64,10 @@ cwd = "hw/sys/dtp/dv/formal/fpv/sby"
 script = "dtp.sby"
 args = ["ir_bmc", "ir_cover", "ir_prove"]
 
+# Every assertion of the reset_bypass build proves unbounded, and with test_en_i free its bmc run
+# needs far more time than all other tasks of the item: the item runs reset_bypass_cover and
+# reset_bypass_prove, and the reset_bypass_bmc task stays in the task file for a counterexample
+# trace by hand.
 [formal.apps.reset_fpv.sby]
 cwd = "hw/sys/dtp/dv/formal/fpv/sby"
 script = "dtp.sby"
@@ -71,6 +75,8 @@ args = [
   "reset_bmc",
   "reset_cover",
   "reset_prove",
+  "reset_bypass_cover",
+  "reset_bypass_prove",
   "reset_gate_smc_bmc",
   "reset_gate_smc_cover",
   "reset_gate_smc_prove",

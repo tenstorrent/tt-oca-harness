@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """Sequence for smu_smc_fuse_sense_sequence_test.
 
-SMU-FUSE-SENSE.S1 and .S3 on the wrapper (its single profile elaborates SEP=1),
+SMU-FUSE-SENSE.S1 and .S3 on the wrapper (each profile elaborates SEP=1),
 with the run mode leaving
 +skip_fuse_sense unset so the SMC eFuse bank model supplies the sensed data.
 The observers are armed before bring-up; this sequence scores what they

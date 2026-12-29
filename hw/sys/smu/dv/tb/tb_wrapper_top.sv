@@ -136,6 +136,9 @@ module smu_wrapper_uvm_top
     smu_pkg::smu_cfg_t cfg = SmuBaseCfg;
     cfg.XTRIG_INT_CT_MODE[7].mode = cross_trigger_port_pkg::MODE_POINT_TO_POINT;
     cfg.SEP_SEC_DISABLE_TOKEN = SEC_DIS_TB_DIGEST;
+`ifdef SMU_DM_TEST_RST_BYPASS
+    cfg.SMC_DM_TEST_RST_BYPASS_ENABLE = 1'b1;
+`endif
     return cfg;
   endfunction
 
@@ -990,6 +993,11 @@ module smu_wrapper_uvm_top
   // SMC/DTP always elaborate; SEP/xbar only under SEP=1 generate.
   assign obs_compose_smc_present_o = 1'b1;
   assign obs_compose_dtp_present_o = 1'b1;
+  assign obs_smc_debug_reset_ctrl_o = u_dut.u_smu.u_smc.u_smc_cpu_wrapper.debug_reset_n;
+  assign obs_smc_cpu_debug_reset_n_o =
+      u_dut.u_smu.u_smc.u_smc_cpu_wrapper.cpu_debug_reset_n;
+  assign obs_smc_dmactive_o =
+      u_dut.u_smu.u_smc.u_smc_cpu_wrapper.u_smc_cpu.debug_dmactive;
   assign obs_smc_clk_o = u_dut.u_smu.u_smc.clk_smc_i;
   assign obs_dtp_clk_o = u_dut.u_smu.u_sep_dtp_wrap.u_dtp.clk_i;
   assign obs_smc_rst_n_o = u_dut.u_smu.u_smc.rst_primary_smc_clk_no;
@@ -1976,8 +1984,8 @@ module smu_wrapper_uvm_top
     .smc_core_reset_vector_strap_valid_i (1'b0),
     .smc_core_reset_vector_strap_i (56'h0),
 
-    .test_en_i (1'b0),
-    .scan_rst_ni (1'b1),
+    .test_en_i (tb_test_en),
+    .scan_rst_ni (~tb_scan_rst_assert),
 
     // No external BISR/MBIST agent on this bench: the done and pass straps
     // read asserted unless a leaf holds them down.
@@ -3773,7 +3781,7 @@ module smu_wrapper_uvm_top
   // exports, the assertion counters of the DTP's system and power-on
   // resets observed on the DTP instance pins (pwr_on_rst_ni is the SMC
   // reset unit's powergood_stable; rst_n_i is the primary smc-clock reset,
-  // and with test_en_i tied 0 also the reset the JTAG2AXI bridges
+  // and with test_en_i at 0 also the reset the JTAG2AXI bridges
   // synchronize), and the debug-disable vector the SEP lifecycle controller
   // hands the DTP, which gates the JTAG2AXI bridges the reference models
   // predict.
@@ -3927,6 +3935,8 @@ module smu_wrapper_uvm_top
   assign tb_mbist_abort          = 1'b0;
   assign tb_mem_repair_hold      = 1'b0;
   assign tb_mbist_hold           = 1'b0;
+  assign tb_test_en              = 1'b0;
+  assign tb_scan_rst_assert      = 1'b0;
   assign tb_ss_reset_incomplete  = '0;
   assign tb_chiplet_secondary    = 1'b0;
   assign tb_cool_reset_pin       = 1'b0;

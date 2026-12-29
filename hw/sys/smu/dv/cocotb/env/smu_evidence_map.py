@@ -6376,6 +6376,124 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "with a recorded last state and the stated site count per kind",
         ),
     ],
+    "smu_smc_dm_test_rst_bypass_test": [
+        (
+            "CHK-SMC-DM-TEST-RST-MUX",
+            "CHK-SMC-DM-TEST-RST-MUX",
+            "at every clk_ref_i edge the reset of the SMC debug module equals RESET_CTRL "
+            "debug_reset_n in functional mode and scan_rst_ni in test mode; all three modes "
+            "are sampled, and after each return to functional mode the reset and dmactive read "
+            "0",
+        ),
+        (
+            "CHK-SMC-DM-TEST-RST-LANE",
+            "CHK-SMC-DM-TEST-RST-LANE",
+            "after the eFuse sense of each round lcc_feat_ctrl_o and "
+            "lcc_dbg_disable_stap_smc_o equal the values of the eFuse image, all features "
+            "enabled and the SMC STAP disable at 0",
+        ),
+        (
+            "CHK-SMC-DM-TEST-RST-GATE",
+            "CHK-SMC-DM-TEST-RST-GATE",
+            "at every clk_ref_i edge with lcc_dbg_disable_stap_smc_o at 1 the SMC STAP host "
+            "TMS is parked, its TDO enable is 0 and dmactive is 0",
+        ),
+        (
+            "CHK-SMC-DM-TEST-RST-CHAIN",
+            "CHK-SMC-DM-TEST-RST-CHAIN",
+            "a random marker comes back from TDI to TDO after the length of the PTAP 3DCR, the "
+            "SIB bits and the IDCODE register of the SMC TAP",
+        ),
+        (
+            "CHK-SMC-DM-TEST-RST-ACCESS",
+            "CHK-SMC-DM-TEST-RST-ACCESS",
+            "the DMI write of dmactive with a random hart selection reads back with op 0, "
+            "dmstatus reads version 2 with op 0, and dmactive of the debug module reads 1, "
+            "with RESET_CTRL debug_reset_n at 0",
+        ),
+        (
+            "CHK-SMC-DM-TEST-RST-IDCODE",
+            "CHK-SMC-DM-TEST-RST-IDCODE",
+            "the primary TAP returns the documented IDCODE before test mode, in test mode and "
+            "after each round",
+        ),
+        (
+            "CHK-OVERLAP-JTAG-SCAN-RST",
+            "CHK-OVERLAP-JTAG-SCAN-RST",
+            "scan_rst_ni falls during a DMI scan: at least one TCK edge of the scan falls while "
+            "scan_rst_ni is low",
+        ),
+        (
+            "CHK-NONVAC",
+            "CHK-NONVAC",
+            "the steps have rising time stamps and each step before the last has at least one scan",
+        ),
+        (
+            "CHK-TIMEOUT-PATHS",
+            "CHK-TIMEOUT-PATHS",
+            "the waits for the eFuse sense, the reset releases and the DMI responses end "
+            "inside their bounds, with the planned number of waits per kind",
+        ),
+    ],
+    "smu_smc_dm_test_rst_bypass_stap_dis_test": [
+        (
+            "CHK-SMC-DM-TEST-RST-MUX",
+            "CHK-SMC-DM-TEST-RST-MUX",
+            "at every clk_ref_i edge the reset of the SMC debug module equals RESET_CTRL "
+            "debug_reset_n in functional mode and scan_rst_ni in test mode; all three modes "
+            "are sampled, and after each return to functional mode the reset and dmactive read "
+            "0",
+        ),
+        (
+            "CHK-SMC-DM-TEST-RST-LANE",
+            "CHK-SMC-DM-TEST-RST-LANE",
+            "after the eFuse sense of each round lcc_feat_ctrl_o and "
+            "lcc_dbg_disable_stap_smc_o equal the values of the eFuse image, feature-control "
+            "bit 1 clear and the SMC STAP disable at 1",
+        ),
+        (
+            "CHK-SMC-DM-TEST-RST-GATE",
+            "CHK-SMC-DM-TEST-RST-GATE",
+            "at every clk_ref_i edge with lcc_dbg_disable_stap_smc_o at 1 the SMC STAP host "
+            "TMS is parked, its TDO enable is 0 and dmactive is 0, with TCK edges of JTAG "
+            "scans in test mode among those samples",
+        ),
+        (
+            "CHK-SMC-DM-TEST-RST-CHAIN",
+            "CHK-SMC-DM-TEST-RST-CHAIN",
+            "a random marker comes back from TDI to TDO after the length of the PTAP 3DCR and "
+            "the SIB bits only",
+        ),
+        (
+            "CHK-SMC-DM-TEST-RST-ACCESS",
+            "CHK-SMC-DM-TEST-RST-ACCESS",
+            "after the same select scans and a DMI write of dmactive, dmactive of the debug "
+            "module reads 0 and the module is out of reset",
+        ),
+        (
+            "CHK-SMC-DM-TEST-RST-IDCODE",
+            "CHK-SMC-DM-TEST-RST-IDCODE",
+            "the primary TAP returns the documented IDCODE before test mode, in test mode and "
+            "after each round",
+        ),
+        (
+            "CHK-OVERLAP-JTAG-SCAN-RST",
+            "CHK-OVERLAP-JTAG-SCAN-RST",
+            "scan_rst_ni falls during a DMI scan: at least one TCK edge of the scan falls while "
+            "scan_rst_ni is low",
+        ),
+        (
+            "CHK-NONVAC",
+            "CHK-NONVAC",
+            "the steps have rising time stamps and each step before the last has at least one scan",
+        ),
+        (
+            "CHK-TIMEOUT-PATHS",
+            "CHK-TIMEOUT-PATHS",
+            "the waits for the eFuse sense, the reset releases and the DMI responses end "
+            "inside their bounds, with the planned number of waits per kind",
+        ),
+    ],
     "smu_dtp_smc_dm_dmi_test": [
         (
             "CHK-DBG-SMC-DM-SETUP",

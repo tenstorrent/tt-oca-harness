@@ -37,6 +37,8 @@
 //   ext_jtag_ports   expected: dtp_ext_jtag_ports_ref_model. Observed: the
 //                    outputs of each dtp_ext_jtag_ports_monitor sample; one
 //                    verdict per sample names every output that differs.
+//   tap_reset        expected: dtp_tap_reset_ref_model. Observed: rst_n and
+//                    chrst_n of each dtp_tap_reset_monitor sample.
 //
 // A required feature (dtp_test_cfg.required_features through the env cfg)
 // that ends with zero comparisons fails the run. The cocotb twin is
@@ -58,6 +60,8 @@
 `uvm_analysis_imp_decl(_dtp_jtag2axi_status_expected)
 `uvm_analysis_imp_decl(_dtp_ext_jtag_ports_observed)
 `uvm_analysis_imp_decl(_dtp_ext_jtag_ports_expected)
+`uvm_analysis_imp_decl(_dtp_tap_reset_observed)
+`uvm_analysis_imp_decl(_dtp_tap_reset_expected)
 
 class dtp_scoreboard extends ocah_scoreboard;
   `uvm_component_utils(dtp_scoreboard)
@@ -99,6 +103,10 @@ class dtp_scoreboard extends ocah_scoreboard;
         ext_jtag_ports_observed_export;
   uvm_analysis_imp_dtp_ext_jtag_ports_expected #(dtp_ext_jtag_ports_item, dtp_scoreboard)
         ext_jtag_ports_expected_export;
+  uvm_analysis_imp_dtp_tap_reset_observed #(dtp_tap_reset_item, dtp_scoreboard)
+        tap_reset_observed_export;
+  uvm_analysis_imp_dtp_tap_reset_expected #(dtp_expected_item, dtp_scoreboard)
+        tap_reset_expected_export;
 
   protected bit [31:0] m_sys_rst_seen;
 
@@ -128,6 +136,8 @@ class dtp_scoreboard extends ocah_scoreboard;
     jtag2axi_status_expected_export = new("jtag2axi_status_expected_export", this);
     ext_jtag_ports_observed_export  = new("ext_jtag_ports_observed_export", this);
     ext_jtag_ports_expected_export  = new("ext_jtag_ports_expected_export", this);
+    tap_reset_observed_export       = new("tap_reset_observed_export", this);
+    tap_reset_expected_export       = new("tap_reset_expected_export", this);
     add_feature(DtpFeatureIrDecode);
     add_feature(DtpFeatureIdcode);
     add_feature(DtpFeatureBypass);
@@ -136,6 +146,7 @@ class dtp_scoreboard extends ocah_scoreboard;
     add_feature(DtpFeatureJtag2axiReq);
     add_feature(DtpFeatureJtag2axiStatus);
     add_feature(DtpFeatureExtJtagPorts);
+    add_feature(DtpFeatureTapReset);
     foreach (cfg.required_features[i]) require_feature(cfg.required_features[i]);
   endfunction
 
@@ -230,6 +241,14 @@ class dtp_scoreboard extends ocah_scoreboard;
     push_expected(DtpFeatureExtJtagPorts, t);
   endfunction
 
+  function void write_dtp_tap_reset_observed(dtp_tap_reset_item t);
+    push_observed(DtpFeatureTapReset, t);
+  endfunction
+
+  function void write_dtp_tap_reset_expected(dtp_expected_item t);
+    push_expected(DtpFeatureTapReset, t);
+  endfunction
+
   // ------------------------------------------------------------------
   // Pair verdicts.
   // ------------------------------------------------------------------
@@ -242,6 +261,7 @@ class dtp_scoreboard extends ocah_scoreboard;
     else if (feature == DtpFeatureJtag2axiReq) compare_jtag2axi_req(expected, observed);
     else if (feature == DtpFeatureJtag2axiStatus) compare_jtag2axi_status(expected, observed);
     else if (feature == DtpFeatureExtJtagPorts) compare_ext_jtag_ports(expected, observed);
+    else if (feature == DtpFeatureTapReset) compare_tap_reset(expected, observed);
     else super.compare_pair(feature, observed, expected);
   endfunction
 
@@ -380,6 +400,23 @@ class dtp_scoreboard extends ocah_scoreboard;
     context_s = $sformatf("sample at %0t, %0d outputs compared", obs.timestamp, exp.outputs.num());
     if (mismatched != "") context_s = {context_s, ", mismatched:", mismatched};
     record_compare(DtpFeatureExtJtagPorts, mismatched == "", expected_s, observed_s, context_s);
+  endfunction
+
+  // One verdict per reset sample, over rst_n and chrst_n.
+  protected function void compare_tap_reset(uvm_object expected, uvm_object observed);
+    dtp_expected_item  exp = cast_expected(expected);
+    dtp_tap_reset_item obs;
+    logic [63:0]       resets = '0;
+    if (!$cast(obs, observed)) `uvm_fatal(get_type_name(), "tap_reset: observed item type mismatch")
+    if (!exp.compare) return;
+    if ($isunknown({obs.rst_n, obs.chrst_n})) begin
+      record_compare(DtpFeatureTapReset, 1'b0, $sformatf("0x%0h", exp.expected), $sformatf(
+                     "rst_n=%0b chrst_n=%0b", obs.rst_n, obs.chrst_n), exp.context_s);
+      return;
+    end
+    resets[dtp_tap_reset_ref_model::RstNBit]   = obs.rst_n;
+    resets[dtp_tap_reset_ref_model::ChrstNBit] = obs.chrst_n;
+    void'(compare_equal(DtpFeatureTapReset, resets, exp.expected & exp.mask, exp.context_s));
   endfunction
 
   // ------------------------------------------------------------------

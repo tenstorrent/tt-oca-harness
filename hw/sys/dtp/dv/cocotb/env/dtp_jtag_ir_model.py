@@ -10,7 +10,8 @@ without a Shift-IR cycle it is the Capture-IR pattern
 spanning the STAP chain) or a re-shifted instruction scan leaves it unknown
 until the next plain load or TAP reset. Test-Logic-Reset by TRST or TMS, and
 power-on reset, load the device-identification instruction (IEEE 1149.1
-6.1.1).
+6.1.1). While test mode bypasses the Test-Logic-Reset reset, a TMS reset moves
+the TAP state alone, and TRST and power-on reset are the only resets.
 
 The model also tracks the PTAP 3DCR, ``{stap_sel, config_hold}``. The 3DCR
 takes TDI directly, so Update-DR under TAP_3DCR latches the last two bits the
@@ -48,10 +49,12 @@ class DtpJtagIrModel:
         self.reset_tap()
 
     # --- monitor streams ------------------------------------------------------
-    def on_event(self, event: OcahJtagEvent) -> bool:
+    def on_event(self, event: OcahJtagEvent, *, tlr_rst_bypassed: bool) -> bool:
         """One TCK cycle or TRST edge; True when an instruction became active on it.
 
         An instruction becomes active on the cycle leaving Update-IR.
+        ``tlr_rst_bypassed`` is the ``dtp_tb_if`` member of that name: while it is
+        set, Test-Logic-Reset by TMS keeps the instruction and the 3DCR.
         """
         if event.kind == "TRST":
             if event.trst_asserted:
@@ -66,7 +69,7 @@ class DtpJtagIrModel:
         if self._tap is OcahJtagState.UPDATE_DR:
             self._commit_data_scan()
         self._tap = next_jtag_state(self._tap, event.tms)
-        if self._tap is OcahJtagState.TEST_LOGIC_RESET:
+        if self._tap is OcahJtagState.TEST_LOGIC_RESET and not tlr_rst_bypassed:
             self.reset_tap()
             if not self._ptap_config_hold:
                 self._ptap_select = 0

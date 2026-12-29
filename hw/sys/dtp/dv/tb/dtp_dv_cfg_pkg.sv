@@ -24,7 +24,10 @@
 // it, so those instructions select BYPASS. DTP_JTAG_DISABLED elaborates the
 // DUT without its TAP: the inputs for an external JTAG block drive the CPU
 // debug TAPs, the IC_RESET slices, the boot stall, the CLA clock-stop enable,
-// the JTAG clock stop and the bridges. tb_top wires one extra STAP and
+// the JTAG clock stop and the bridges. DTP_TEST_RST_BYPASS sets
+// JTAG_TEST_RST_BYPASS_ENABLE: while test_en_i is 1, TRST and the power-on
+// reset alone drive the TAP resets, so Test-Logic-Reset does not clear the
+// instruction register. tb_top wires one extra STAP and
 // one-bit IC_RESET slices and stops elaboration on any other count. The
 // IDCODE fields and the version differ from the dtp parameter defaults, so a
 // DUT that drops a parameter publishes a value the bench does not expect.
@@ -99,6 +102,11 @@ package dtp_dv_cfg_pkg;
   localparam bit JtagEnable = 1'b0;
 `else
   localparam bit JtagEnable = 1'b1;
+`endif
+`ifdef DTP_TEST_RST_BYPASS
+  localparam bit TestRstBypassEnable = 1'b1;
+`else
+  localparam bit TestRstBypassEnable = 1'b0;
 `endif
   localparam int unsigned NumExtraStaps = 1;
 `ifdef DTP_BSR_DISABLED

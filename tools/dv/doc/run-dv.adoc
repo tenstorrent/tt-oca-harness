@@ -3627,10 +3627,12 @@ AoU `smoke`, and the IP-level benches' `all` groups. A second SMC row
 filed defects stand and red the week one is fixed. A second `axi_lite_to_ahb`
 row (`label: sva_live`) runs the converter's SVA negative control, whose one
 leaf carries `expect_fail` and fails only when an assertion fires, so the row
-is green only while the assertions are compiled in. `--sim-jobs` follows the
-runner core count. The coverage regression runs on the licensed simulator
-flow outside hosted CI; the coverage-instrumented Verilator models of DTP,
-SEP, and SMU do not fit a hosted job.
+is green only while the assertions are compiled in. A second DTP row
+(`label: test_rst_bypass`) and a second SMU row (`label: dm_test_rst_bypass`)
+each run the tests of one build that sets a test-mode reset bypass parameter.
+`--sim-jobs` follows the runner core count. The coverage regression runs on the
+licensed simulator flow outside hosted CI; the coverage-instrumented Verilator
+models of DTP, SEP, and SMU do not fit a hosted job.
 |===
 
 Pull requests never run the `all` regression; `sim.yml` carries only the
