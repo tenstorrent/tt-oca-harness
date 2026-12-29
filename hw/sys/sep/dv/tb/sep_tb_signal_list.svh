@@ -2055,6 +2055,9 @@
 // The packed 64-bit sep_efuse_map_lc_disable_reg_t feature-control decode,
 // read-only XMR.
 `SEP_TB_OUT(logic [63:0], lcc_feat_ctrl_probe_o)
+// feat_ctrl_o of sep: the registered feature-control vector (frontdoor DUT
+// output), one clk_i after the decode above, 0 in reset.
+`SEP_TB_OUT(logic [63:0], feat_ctrl_o)
 // lc_state_o of sep: the differentially encoded lifecycle state (frontdoor DUT
 // output).
 `SEP_TB_OUT(logic [2*sep_pkg::LcStateBitWidth-1:0], lc_state_probe_o)
@@ -2083,6 +2086,9 @@
 `SEP_TB_OUT(logic, dbg_disable_smc_otp_jtag2axi_o)
 `SEP_TB_OUT(logic, dbg_disable_sep_otp_jtag2axi_o)
 `SEP_TB_OUT(logic [$bits(sep_lifecycle_ctrl_pkg::dbg_disable_t)-1:0], dbg_disable_all_o)
+// DMI core enable at the sep_cpu input (read-only XMR): dmi_core_enable_i gated
+// with dbg_disable_o.stap_sep.
+`SEP_TB_OUT(logic, dmi_core_en_probe_o)
 // DFT-inserted fuse-path disables. Real DUT outputs (sep_wrapper), not
 // internal probes: no functional consumer and no CSR mirror. Disable
 // polarity: SEP is Case 3 AND sep_fuse_dbg (bit 2), inverted; SMC is

@@ -466,7 +466,8 @@ target = "lsu_stub_all_live"
 name = "sep_lcc_feat_ctrl_state_matrix_rand_test_rma_chiplet_c"
 module = "lcc.sep_lcc_feat_ctrl_state_matrix_rand_test"
 seed = 1
-# No reseed: the plan, and so the stimulus, is fixed by the plan seed.
+# No reseed: the plan seed fixes the leaf plan; the run seed draws only the marker bits and the
+# leg A fill and past-end values.
 timeout_sec = 900
 tags = ["lcc", "feat_ctrl", "demotion", "rand_rep", "subsystem", "sep_spec_log", "fcov_gate_owner", "lcc_gate_checks"]
 run_modes = ["no_cpu"]
@@ -482,7 +483,8 @@ args = [
 name = "sep_lcc_feat_ctrl_state_matrix_rand_test_test_dev_b"
 module = "lcc.sep_lcc_feat_ctrl_state_matrix_rand_test"
 seed = 1
-# No reseed: the plan, and so the stimulus, is fixed by the plan seed.
+# No reseed: the plan seed fixes the leaf plan; the run seed draws only the marker bits and the
+# leg A fill and past-end values.
 timeout_sec = 1800
 tags = ["lcc", "feat_ctrl", "demotion", "rand_rep", "subsystem", "sep_spec_log", "fcov_gate_owner", "lcc_gate_checks"]
 run_modes = ["no_cpu"]
@@ -498,7 +500,8 @@ args = [
 name = "sep_lcc_feat_ctrl_state_matrix_rand_test_prod_b"
 module = "lcc.sep_lcc_feat_ctrl_state_matrix_rand_test"
 seed = 1
-# No reseed: the plan, and so the stimulus, is fixed by the plan seed.
+# No reseed: the plan seed fixes the leaf plan; the run seed draws only the marker bits and the
+# leg A fill and past-end values.
 timeout_sec = 1800
 tags = ["lcc", "feat_ctrl", "demotion", "rand_rep", "subsystem", "sep_spec_log", "fcov_gate_owner", "lcc_gate_checks"]
 run_modes = ["no_cpu"]
@@ -506,6 +509,23 @@ target = "lsu_stub_all_live"
 args = [
   "+sep_pin_cell=prod_b",
   "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_feat_ctrl_prod_b.toml",
+]
+
+[[tests]]
+# Same module with leg E pinned, so each regression closes each debug bit of the fuse
+# DFT disables alone: the plan comes from plan seed 3, and the preload is that plan's t=0 image.
+name = "sep_lcc_feat_ctrl_state_matrix_rand_test_leg_e"
+module = "lcc.sep_lcc_feat_ctrl_state_matrix_rand_test"
+seed = 1
+# No reseed: the plan seed fixes the leaf plan; the run seed draws only the marker bits and the
+# leg A fill and past-end values.
+timeout_sec = 1800
+tags = ["lcc", "feat_ctrl", "demotion", "rand_rep", "subsystem", "sep_spec_log", "fcov_gate_owner", "lcc_gate_checks"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = [
+  "+sep_pin_cell=leg_e",
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_feat_ctrl_leg_e.toml",
 ]
 
 [[tests]]
