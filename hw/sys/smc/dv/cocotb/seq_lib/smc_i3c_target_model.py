@@ -42,6 +42,9 @@ from cocotb.triggers import RisingEdge
 
 BROADCAST_ADDR = 0x7E
 CCC_ENTDAA = 0x07
+#: SDA falls with SCL held low that make up the HDR Exit Pattern of the MIPI I3C
+#: Basic specification; the STOP follows them.
+HDR_EXIT_SDA_FALLS = 4
 DAA_ID_BITS = 64
 
 
@@ -92,6 +95,9 @@ class SmcI3cTargetModel:
         self.daa_rounds: list[tuple[str, int, bool]] = []
         self.starts = 0
         self.stops = 0
+        #: Per HDR Exit Pattern: (headers, STOPs) seen when its last SDA fall came.
+        self.hdr_exits: list[tuple[int, int]] = []
+        self._sda_falls_scl_low = 0
         #: Samples of an SCL rise inside the 64 ID bits on which the controller pulled SDA low.
         self.controller_low_in_id = 0
         self._stop = False
@@ -158,8 +164,13 @@ class SmcI3cTargetModel:
             elif not prev_scl and scl:
                 self._on_rise(sda, controller_low)
             elif prev_scl and not scl:
+                self._sda_falls_scl_low = 0
                 self._on_fall()
                 self._drive(dut, self._pull)
+            elif not prev_scl and prev_sda and not sda:
+                self._sda_falls_scl_low += 1
+                if self._sda_falls_scl_low == HDR_EXIT_SDA_FALLS:
+                    self.hdr_exits.append((len(self.headers), self.stops))
             prev_scl, prev_sda = scl, sda
 
     # -- SCL rising: sample ------------------------------------------------

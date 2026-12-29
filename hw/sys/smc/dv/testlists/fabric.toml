@@ -12,7 +12,8 @@ tags = ["ci", "fabric", "i3c"]
 run_modes = ["smoke"]
 
 [[tests]]
-# ENTDAA on I3C0 with two pin-level targets: two different addresses, the DCT, a write to each.
+# ENTDAA on I3C0 with no target (an error response, the next command runs), then with two
+# pin-level targets: two different addresses, the DCT, a write to each.
 name = "smc_i3c_entdaa_multi_target_test"
 module = "smc_i3c_entdaa_multi_target_test"
 seed = 1
@@ -80,7 +81,7 @@ run_modes = ["smoke"]
 
 [[tests]]
 # DAT write/read and DCT reads on all six I3C instances through the CSR window,
-# with DCT entries 0 and 1 filled by a two-target ENTDAA on each instance.
+# with DCT entries 0 to 13 filled by a fourteen-target ENTDAA on each instance.
 name = "smc_i3c_dxt_table_test"
 module = "smc_i3c_dxt_table_test"
 seed = 1

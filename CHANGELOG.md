@@ -82,6 +82,12 @@ ports) may change in any release; the notes list what an adopter must change.
   the output of a flip-flop on `clk_smc_i`. A request from a register or from the
   isolation sequence appears on the same clock edge as before, and a request
   from the isolation pin appears one `clk_smc_i` cycle later.
+- Documentation: the Technical Reference Manual PDF builds again, so the
+  download of the current documentation no longer gives a 404 error. The SMC
+  fabric and GPIO chapters now include the wrapper maps of the alias remap,
+  output remap, filter and GPIO interface registers, which give the offset of
+  each region, filter entry or pad. The documentation check of a pull request
+  now fails when a PDF does not build (#4734).
 - An SMC DMA read of `NEXT_ID_0` in the cycle the engine accepted a pending
   launch started a second transfer that reused the ID of the accepted command,
   so two transfers showed one ID. A read while a launch is pending now starts
@@ -467,6 +473,15 @@ This patch release carries interface changes. Before you update from 0.8.0:
   PID[47:32] in `PID_LO` and PID[31:0] in `PID_HI`. Vendored i3c-core now pins
   tt-i3c-core `36206607`, which stores PID[47:16] in `PID_HI` and PID[15:0] in
   `PID_LO` as MIPI I3C HCI Table 131 lays them out (#4422).
+
+- An I3C controller ENTDAA with three or more targets gave the third and later
+  targets the address of DAT entry `DEV_INDEX + 1`, the second target's, because
+  the DAT index did not advance after each assignment; each target now gets the
+  address of its own entry (#4722). A NACK on the `7E/W` that starts ENTDAA left
+  the command without a response; it now ends with an `ADDRESS_HEADER` error
+  response, queued on the NACK before the HDR exit (#4723). Vendored i3c-core now pins tt-i3c-core
+  `d1cdb2e0`, which also takes the separate edge detection of the interrupt
+  source and its force bit.
 
 - The documentation build fetched its UI bundle from a pinned job artifact that
   the hosting service had since expired, so every build failed; it now fetches

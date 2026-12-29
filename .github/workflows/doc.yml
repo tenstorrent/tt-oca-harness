@@ -133,15 +133,21 @@ jobs:
         # Each PDF product builds independently: one product's build failure must
         # not skip the others (a single `set -e` block would abort on the first
         # failure). A missing PDF degrades gracefully at the staging step, so a
-        # failed build is a warning here, not a deploy failure.
+        # failed build is a warning here, not a deploy failure. A pull request
+        # deploys nothing, so there a failed build fails the job after the loop.
         run: |
+          failed=
           for product in trm integrator programmer appnotes datasheets; do
             echo "::group::make ocah-doc-$product-pdf"
             if ! make "ocah-doc-$product-pdf"; then
               echo "::warning title=PDF build failed::ocah-doc-$product-pdf did not complete; its Downloads link will 404 until fixed"
+              failed=1
             fi
             echo "::endgroup::"
           done
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ -n "$failed" ]; then
+            exit 1
+          fi
 
       # The snapshot is the staged site of the tag, served under /vX.Y/.
       - name: Pack the release documentation snapshot
