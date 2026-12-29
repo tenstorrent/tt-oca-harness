@@ -10,10 +10,10 @@ the disable-vector pair (or the exception of the leg) and the leg dimensions.
 
 With ``+sep_pin_cell=<cell>`` the plan seed is the fixed seed of the cell in
 ``_PIN`` in place of the run seed: ``rma_chiplet_c`` draws leg C at RMA_CHIPLET,
-``test_dev_b`` leg B at TEST_DEV and ``prod_b`` leg B at PROD. The entry that sets
-it stages the same image with ``+sep_efuse_preload``. The run seed stays the
-``seed=`` of every check line and draws the ``rsvd`` marker bits and the leg A fill
-and past-end values; INFO-SEED prints the plan seed as ``seed=`` and ``run_seed=``,
+``test_dev_b`` leg B at TEST_DEV, ``prod_b`` leg B at PROD and ``leg_e`` leg E. The
+entry that sets it stages the same image with ``+sep_efuse_preload``. The run seed
+stays the ``seed=`` of every check line and draws the ``rsvd`` marker bits and the
+leg A fill and past-end values; INFO-SEED prints the plan seed as ``seed=`` and ``run_seed=``,
 ``plan_seed=`` and ``pin=``.
 ``+sep_pin_plan_seed=<n>`` replaces the plan seed of the cell. CTRL-PIN-LEG: the
 plan draws the pinned cell; a plan that draws another cell logs
@@ -275,6 +275,7 @@ _PIN = {
         lambda p: p.leg["leg"] == LEG_B and lc_state_class(p.lc_raw) == ST_TEST_DEV,
     ),
     "prod_b": (35, lambda p: p.leg["leg"] == LEG_B and lc_state_class(p.lc_raw) == ST_PROD),
+    "leg_e": (3, lambda p: p.leg["leg"] == LEG_E),
 }
 
 
