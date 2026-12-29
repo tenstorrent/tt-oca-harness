@@ -126,9 +126,12 @@ aperture and the buffers in front of it fill.
   resets to 1, ``aes.rdl`` line 159; ``aes.hjson`` lines 877-879). So the leaf
   brings up the entropy stack first and waits for ``STATUS.IDLE``
   (GUARD-AES-IDLE). Before
-  each leg ``s_axi`` writes seeded non-zero values to ``IV_0``..``IV_3`` and
+  each leg ``s_axi`` writes seeded odd values to ``IV_0``..``IV_3`` and
   reads them back (CTRL-AES-IV-PRIME), and the entry values are written back
-  after both legs. The leg runs once with 32-bit writes from
+  after both legs. In each leg one of the three writes covers a word that lies
+  a seeded multiple of 0x100 above ``IV_n`` or ``CTRL_AUX_REGWEN``, so a write
+  that also lands at its offset modulo 0x100 moves a graded register. The leg
+  runs once with 32-bit writes from
   ``s_axi`` and once with 64-bit writes at 8-byte aligned addresses from
   ``m_axi``. ``s_axi`` stands for the RV32 CPU load/store unit, which issues
   no 64-bit store, so the 64-bit writes use the SMN inbound port, through an
@@ -137,12 +140,14 @@ aperture and the buffers in front of it fill.
   SLVERR, so its one write response is SLVERR. The AES host path converts a
   64-bit write to two 32-bit writes (``hw/sys/sep/doc/crypto.adoc``,
   data-width conversion), so the 64-bit writes put two write addresses at the
-  AES map ahead of their data. Before the held 64-bit writes, one 64-bit
-  ``m_axi`` write to the 8-byte aligned ``sw = rw`` pair ``IV_1``/``IV_2``
-  (``aes.rdl`` lines 39-46) with seeded halves that differ from each other and
-  from the primed values must answer OKAY and read back both halves from
-  ``s_axi`` (CTRL-AES-WIDE-WR64), so the converter takes a 64-bit write to
-  the AES map on the path the SLVERR legs use.
+  AES map ahead of their data; the slave side of the AES host isolate stage,
+  after the converter, shows them (``iso_slv_aw_hs_probe_o[1]``). Before the
+  held 64-bit writes, one 64-bit ``m_axi`` write to the 8-byte aligned
+  ``sw = rw`` pair ``IV_1``/``IV_2`` (``aes.rdl`` lines 39-46) with seeded
+  odd halves that differ from each other and from the primed values must
+  answer OKAY and read back both halves from ``s_axi`` (CTRL-AES-WIDE-WR64), so
+  the converter takes a 64-bit write to the AES map on the path the SLVERR
+  legs use.
 * TRNG window. SEP forwards the whole window to ``ext_trng_axil``
   (``hw/sys/sep/doc/memory_map.adoc`` lines 87-93). The DUT is the reference
   integration with no TRNG fitted, which answers DECERR, 0xBADCAB1E / DECERR
@@ -162,12 +167,13 @@ Checkers:
                    its address}, at CSRNG and EDN
   CTRL-WIDE-LANE-NEIGHBOUR  the register in the other lane of the granule reads
                    non-zero, so a leak into bits [63:32] is visible
-  CHK-WIDE-NONVAC  every aperture in the table read the same twice and was
-                   compared
+  CHK-WIDE-NONVAC  every aperture in the table read the same twice, was
+                   compared and held a non-zero golden
   CHK-WIDE-OUTSTANDING  eight concurrent 64-bit reads at the entropy source,
                    distinct ids and distinct addresses, all eight ARs accepted
-                   before the first R, each returning its own data -- the
-                   shape that catches one slot answering with another's
+                   before the first R, each returning its own data, and the
+                   eight goldens all distinct -- the shape that catches one
+                   slot answering with another's
   CHK-WIDE-SLOTS   concurrent 64-bit reads at every aperture, distinct ids,
                    all ARs accepted before the first R, each returning the
                    whole-beat golden of that aperture's contract -- the same
@@ -183,21 +189,24 @@ Checkers:
                    B stalled
   GUARD-AES-IDLE   AES STATUS.IDLE reads 1, after the entropy stack is up and
                    before the held-write legs
-  CTRL-AES-IV-PRIME  IV_0..IV_3 read back the seeded non-zero values written
+  CTRL-AES-IV-PRIME  IV_0..IV_3 read back the seeded odd values written
                    before each held-write leg
   CHK-AES-ERRSLV-PIPE-WR  each held write past the AES map answers the map's
                    past-extent write code (SLVERR), and AES CTRL_SHADOWED,
                    CTRL_AUX_SHADOWED, STATUS, IV_0..IV_3 and CTRL_AUX_REGWEN
                    read the same before and after
   CTRL-AES-ERRSLV-SEED  CTRL_AUX_REGWEN reads its reset value 1 before the
-                   held writes, and bit 0 of every data word of those writes
-                   is 0, so one stray write clears it (also -SEED64 for the
-                   64-bit phase)
+                   held writes, bit 0 of every data word of those writes
+                   is 0, so one stray write clears it, and at least one held
+                   write covers a word a multiple of 0x100 above IV_n or
+                   CTRL_AUX_REGWEN (also -SEED64 for the 64-bit phase)
   CTRL-AES-WIDE-WR64  one 64-bit m_axi write (AW len 0, size 3) to AES
                    IV_1/IV_2 answers OKAY and both words read back the
                    written halves, before the 64-bit held writes
   CTRL-AES-ERRSLV-PIPE-64  CTRL-AES-ERRSLV-PIPE for the 64-bit held writes,
-                   counted on the m_axi pins
+                   counted on the m_axi pins, and at least two AW handshakes
+                   at the slave side of the AES host isolate stage while W was
+                   held
   CHK-AES-ERRSLV-PIPE-WR64  CHK-AES-ERRSLV-PIPE-WR for 64-bit held writes, each
                    covering two past-extent words
   CTRL-TRNG-PIPE   on s_axi: at least two reads accepted before the first R
@@ -250,7 +259,7 @@ RESP_OKAY = 0
 # The register choice is the point. A pair that reads zero compares 0 against 0,
 # which a path that dropped the data entirely would also satisfy. Every pair
 # below has a non-zero 64-bit value, and the lane-select paths have a non-zero
-# low word. KMAC and ESRC additionally have two distinct non-zero halves, so the
+# low word (CHK-WIDE-NONVAC). KMAC and ESRC additionally have two distinct non-zero halves, so the
 # representative floor can detect zeroing, duplication and swapping. Pairs with
 # one zero or equal halves still grade exact re-beating on their own path, but
 # do not claim every mutation class locally.
@@ -272,10 +281,8 @@ LANE_SELECT = frozenset({"csrng", "edn"})
 WORD_MASK = 0xFFFF_FFFF
 BEAT_MASK = 0xFFFF_FFFF_FFFF_FFFF
 
-# At least this many apertures must compare a non-zero golden, or the run is
-# vacuous however green it looks. A separate floor requires both halves to be
-# non-zero and distinct, which makes zero/duplicate/swap mutations observable.
-MIN_NONZERO_APERTURES = 3
+# At least this many apertures must have two non-zero and distinct halves, which
+# makes zero/duplicate/swap mutations observable.
 MIN_FULL_SENSITIVE_APERTURES = 2
 
 # Concurrent-outstanding phase. Serial reads are answered by an otherwise idle
@@ -342,6 +349,11 @@ AES_SNAPSHOT = (
 # Low word of the 8-byte aligned sw = rw pair IV_1/IV_2 (aes.rdl:39-46) that the
 # 64-bit m_axi control write lands on.
 AES_WIDE_PAIR = AES_IV[1]
+# Registers one stray write with bit 0 clear always moves: the IV words hold odd
+# values and CTRL_AUX_REGWEN its reset 1.
+AES_ALIAS_TARGETS = (*AES_IV, AES_LOCK)
+# Bit of iso_slv_aw_hs_probe_o for the AES host isolate stage.
+ISO_AES_HOST = 1
 BUS = "s_axi"
 EXT_BUS = "m_axi"
 # The reference-integration answer in the TRNG row note of the generated map
@@ -368,6 +380,44 @@ async def _ar_accepted_before_r() -> int:
             return accepted
         if arvalid.value == 1 and arready.value == 1:
             accepted += 1
+
+
+class _AesAwAhead:
+    """AW handshakes at the AES host isolate stage before the first ``m_axi`` W handshake.
+
+    The slave side of that stage is after the 64-to-32-bit converter, so the
+    count is the write addresses the AES path holds ahead of their data.
+    Sampled in ReadOnly after each clock edge. A sample that is not 0 or 1 is
+    recorded and ``stop()`` raises.
+    """
+
+    def __init__(self) -> None:
+        self.count = 0
+        self._unknown: str | None = None
+        self._task = cocotb.start_soon(self._run())
+
+    def stop(self) -> int:
+        self._task.cancel()
+        if self._unknown is not None:
+            raise AssertionError(f"CTRL-MISSING AES-ERRSLV-PIPE-64: {self._unknown}")
+        return self.count
+
+    async def _run(self) -> None:
+        dut = cocotb.top
+        while True:
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            wvalid, wready = str(dut.m_axi_wvalid.value), str(dut.m_axi_wready.value)
+            aw = str(dut.iso_slv_aw_hs_probe_o.value)[-1 - ISO_AES_HOST]
+            if any(b not in ("0", "1") for b in (wvalid, wready, aw)):
+                self._unknown = (
+                    f"m_axi WVALID={wvalid} WREADY={wready}, AES host stage AW handshake={aw}; "
+                    "an unresolved sample cannot be counted"
+                )
+                return
+            if wvalid == "1" and wready == "1":
+                return
+            self.count += aw == "1"
 
 
 @pyuvm.test()
@@ -410,13 +460,11 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
             f"CHK-WIDE-NONVAC FAIL: {len(self.compared)} of {total} apertures "
             f"compared ({', '.join(self.compared) or 'none'})"
         )
-        assert len(self.nonzero) >= MIN_NONZERO_APERTURES, (
-            "CHK-WIDE-NONVAC FAIL: only "
-            f"{len(self.nonzero)} aperture(s) compared a non-zero value "
-            f"({', '.join(self.nonzero) or 'none'}), below the floor of "
-            f"{MIN_NONZERO_APERTURES}. A compare of zero against zero passes "
-            "even if the path returned nothing, so this run would be green "
-            "without having tested re-beating."
+        zero = [name for name, _symbol in APERTURES if name not in self.nonzero]
+        assert not zero, (
+            f"CHK-WIDE-NONVAC FAIL: the golden reads zero at {', '.join(zero)}; the RDL "
+            "reset value of every pair in the table is non-zero, and a compare of zero "
+            "against zero passes even if the path returned nothing"
         )
         assert len(self.full_sensitive) >= MIN_FULL_SENSITIVE_APERTURES, (
             "CHK-WIDE-NONVAC FAIL: only "
@@ -458,10 +506,10 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
         want = [(h << 32) | lo for lo, h in zip(golden, golden_hi)]
 
         distinct = len(set(want))
-        assert distinct >= 2, (
-            "CHK-WIDE-OUTSTANDING FAIL: the eight pairs produced only "
-            f"{distinct} distinct value(s), so a slot returning another slot's "
-            "data would compare equal and go unseen"
+        assert distinct == len(addrs), (
+            f"CHK-WIDE-OUTSTANDING FAIL: the {len(addrs)} pairs read {distinct} distinct "
+            f"value(s) ({' '.join(f'0x{v:016x}' for v in want)}); their RDL reset values "
+            "all differ, and two equal goldens hide a slot returning another slot's data"
         )
 
         # Non-blocking: every AR is presented before any R is consumed, so
@@ -516,7 +564,7 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
         Integrity under concurrency, carried to every host path in the table:
         each read must return the whole-beat golden of that path's contract
         (both words, or ``{32'h0, low}`` at CSRNG and EDN), so an aperture answering a
-        concurrent read with zeros or stale data fails. A cross-wire between
+        concurrent read with zeros fails. A cross-wire between
         concurrent reads is not visible here, because every id reads the same
         word -- the entropy-source phase owns that case with distinct addresses.
         """
@@ -859,20 +907,29 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
         return rec, rd_evs, wr
 
     @staticmethod
-    def _held_ctrl(tag: str, rec: BusRecord, wr: HeldWrites, *, reads: bool) -> str:
-        """CTRL-<tag>: the holds kept requests outstanding with the responses stalled."""
+    def _held_ctrl(
+        tag: str, rec: BusRecord, wr: HeldWrites, *, reads: bool, aw_ahead: int | None = None
+    ) -> str:
+        """CTRL-<tag>: the holds kept requests outstanding with the responses stalled.
+
+        ``aw_ahead`` is the AES host stage count of ``_AesAwAhead``, required to
+        reach two when given.
+        """
         ctrl = (
             f"ar_before_first_r={rec.ar_before_first_r} r_stall_clocks={rec.r_stall_cycles} "
             f"max_rd_outstanding={rec.max_rd_outstanding} aw_in_w_hold={wr.aw_in_w_hold} "
             f"w_in_w_hold={wr.w_in_w_hold} max_wr_outstanding={rec.max_wr_outstanding} "
             f"wr_in_b_hold={wr.wr_in_b_hold} b_stall_clocks={rec.b_stall_cycles}"
         )
+        if aw_ahead is not None:
+            ctrl += f" aes_host_aw_in_w_hold={aw_ahead}"
         rd_ok = not reads or (rec.ar_before_first_r >= 2 and rec.r_stall_cycles > 0)
         wr_ok = (
             wr.aw_in_w_hold >= 1
             and wr.w_in_w_hold == 0
             and wr.wr_in_b_hold >= 2
             and rec.b_stall_cycles > 0
+            and (aw_ahead is None or aw_ahead >= 2)
         )
         if not (rd_ok and wr_ok):
             raise AssertionError(
@@ -880,6 +937,11 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
                 + ("at least two reads accepted before the first R with R held, " if reads else "")
                 + "at least one AW and no W handshake while W was held, and at least two "
                 "writes outstanding at the end of the B hold with B stalled"
+                + (
+                    ""
+                    if aw_ahead is None
+                    else ", and at least two AW handshakes at the AES host stage while W was held"
+                )
             )
         return ctrl
 
@@ -904,9 +966,30 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
             first = -(-row.past_from // step) * step
             slots = (row.end + 1 - first) // step
             bit0 = sum(1 << (32 * k) for k in range(step // 4))
+            # A write that also lands at its offset modulo the AES extent moves
+            # a graded register only from an address above one, so one of the
+            # writes covers such a word.
+            span = row.past_from - row.base
+            graded = {sym(n) - row.base: n for n in AES_ALIAS_TARGETS}
+            aliased = rng.randrange(AES_PIPE_DEPTH)
+            alias = (
+                row.base
+                + rng.choice(list(graded))
+                + span * rng.randrange(1, (row.end + 1 - row.base) // span)
+            )
             writes = [
-                (first + step * rng.randrange(slots), i, rng.getrandbits(8 * step) & ~bit0)
+                (
+                    alias // step * step if i == aliased else first + step * rng.randrange(slots),
+                    i,
+                    rng.getrandbits(8 * step) & ~bit0,
+                )
                 for i in range(AES_PIPE_DEPTH)
+            ]
+            targets = [
+                f"{graded[(w - row.base) % span]}@0x{w:08x}/id{i}"
+                for a, i, _d in writes
+                for w in range(a, a + step, 4)
+                if w >= row.past_from and (w - row.base) % span in graded
             ]
             exp = [
                 [expected_unbacked(w, "w") for w in range(a, a + step, 4)] for a, _i, _d in writes
@@ -915,7 +998,7 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
             # only when idle, which GUARD-AES-IDLE established
             # (vendor/lowRISC/opentitan/overlay/regs/aes/regs/aes.rdl:39-46,
             # vendor/lowRISC/opentitan/upstream/hw/ip/aes/data/aes.hjson:546).
-            iv = [rng.randrange(1, WORD_MASK + 1) for _ in iv_addrs]
+            iv = [rng.getrandbits(32) | 1 for _ in iv_addrs]
             for a, v in zip(iv_addrs, iv, strict=True):
                 await self._wr(a, v)
             data_words = [
@@ -925,10 +1008,12 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
             lock_got = before[AES_SNAPSHOT.index(AES_LOCK)]
             seed_line = (
                 f"CTRL_AUX_REGWEN=0x{lock_got:08x}/0x{AES_LOCK_RESET:08x} "
-                f"data_bit0={sorted({w & 1 for w in data_words})}"
+                f"data_bit0={sorted({w & 1 for w in data_words})} "
+                f"alias_targets={','.join(targets) or 'none'}"
             )
             if (
-                lock_got != AES_LOCK_RESET
+                not targets
+                or lock_got != AES_LOCK_RESET
                 or AES_LOCK_RESET & 1 == 0
                 or any(w & 1 for w in data_words)
             ):
@@ -956,15 +1041,19 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
             )
             if bus == EXT_BUS:
                 await open_ext_window(self, sym(AES_WIDE_PAIR), row.end, write=True)
+            aw_ahead = None
             try:
                 if bus == EXT_BUS:
                     await self._aes_wide_write_ctrl(rng, before)
+                    ahead = _AesAwAhead()
                 rec, _rd, wr = await self._held([], writes, wsize, bus)
+                if bus == EXT_BUS:
+                    aw_ahead = ahead.stop()
             finally:
                 if bus == EXT_BUS:
                     await SepInboundFilter(self).disable_all()
             ctrl_tag = "AES-ERRSLV-PIPE" + (f"-{tag}" if tag else "")
-            ctrl = self._held_ctrl(ctrl_tag, rec, wr, reads=False)
+            ctrl = self._held_ctrl(ctrl_tag, rec, wr, reads=False, aw_ahead=aw_ahead)
             self.logger.info("CTRL-%s seen: %s", ctrl_tag, ctrl)
 
             after = [await self._rd(a, SIZE_4B) & WORD_MASK for a in snap]
@@ -1007,7 +1096,7 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
         held = before[lo_at : lo_at + 2]
         halves: list[int] = []
         while len(halves) < 2:
-            v = rng.randrange(1, WORD_MASK + 1)
+            v = rng.getrandbits(32) | 1
             if v not in held and v not in halves:
                 halves.append(v)
         lo, hi = halves

@@ -55,8 +55,10 @@ complement of bit 158, so a single lost or repeated sample among samples 0 to 15
 changes a graded bit or the word count.
 
 Checkers:
-  CHK-OBS-UNGATED   failing startup: BOOT_PHASE_DONE 0 and noise LEVEL > 0; control:
-                    BIW LEVEL 0 in the same trial.
+  CHK-OBS-UNGATED   failing startup: BOOT_PHASE_DONE 0 and noise LEVEL > 0, with the
+                    capture enabled after the repetition test has failed. Controls:
+                    HEALTH_TEST_STATUS bit 0 reads 1 before the capture is enabled
+                    (CTRL-OBS-UNGATED-FAIL), and BIW LEVEL 0 in the same trial.
   CHK-OBS-LANE      LEVEL falls at an effective lane change; words 2 to 8 of the change
                     equal the lane value.
   CHK-OBS-PACK      the first word after each lane change equals the lane value in all
@@ -116,7 +118,7 @@ Checkers:
                     FIFO_DEPTH_MAX + 2 words of a seeded sequence with the noise
                     observe FIFO empty and nothing popped: the edges driven equal the
                     sequence length, LEVEL is 64, NOISE_OBS_OVERFLOW is 1, 64 words
-                    pop, and popped words 1 to 63 equal written words 1 to 63 (the
+                    pop, and popped words 0 to 63 equal written words 0 to 63 (the
                     two last words are the discarded ones). Words are compared at
                     sample offset 0 (32 LSB-first samples per word,
                     entropy_source.rdl:1076), so a sample lost or repeated before or
@@ -125,7 +127,7 @@ Checkers:
                     k that lands on a clk_i rising edge in the same time step, bit k
                     is the complement of bit k - 1: a lost or repeated sample at that
                     edge changes a compared bit on every seed. Controls: for this
-                    sequence the kept words differ from popped words 1 to 63 of a
+                    sequence the kept words differ from the 64 popped words of a
                     FIFO that discards its two oldest words; CTRL-OBS-OVF-CLK-EDGE:
                     the measured sample edges at 0 ps from a clk_i rising edge are
                     the predicted set, at least one, each inside kept words 1 to 63
@@ -246,6 +248,7 @@ from seq_lib.sep_esrc_bringup_seq import (
     ESRC_DECORRELATOR_CTRL,
     ESRC_FIFO_CTRL,
     ESRC_FIPS_LOCK,
+    ESRC_HEALTH_TEST_STATUS,
     ESRC_INTR_ENABLE,
     ESRC_INTR_STATUS,
     ESRC_INTR_TEST,
@@ -281,6 +284,9 @@ LOCK_EXTRA_POPS = 2
 LOCK_FLUSH_WORDS = 4
 LOCK0_WAIT_FACTOR = 4
 UNGATED_WAIT_FACTOR = 4
+# Reset value of HEALTH_TEST_CTRL.REPETITION_LIMIT, in strobes.
+REPETITION_LIMIT = ENTROPY_SOURCE.fields("HEALTH_TEST_CTRL")["REPETITION_LIMIT"]["reset"]
+HT_FAIL_BOUND_FACTOR = 8
 # Decorrelator strobes per main-chain window.
 MAIN_STROBES = 256
 # Strobes of the capture-off leg: eight observe words of 32 samples.
@@ -894,6 +900,22 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         await self._wr(ESRC_DECORRELATOR_CTRL, _val("DECORRELATOR_CTRL", BYPASS=BYPASS_ALL))
         self.noise.set_lanes([Stuck(0)] * NUM_LANES)
         await self.noise.wait_words(2, 4 * self._period() * 4)
+        # The capture starts after the failure, so every noise word is one that a failed
+        # startup lets through.
+        ht_bound = HT_FAIL_BOUND_FACTOR * REPETITION_LIMIT * self._period()
+        failed, status, t_fail = await self._poll(
+            ESRC_HEALTH_TEST_STATUS,
+            lambda v: _get(v, "HEALTH_TEST_STATUS", "HEALTH_STATUS"),
+            lambda v: v & 1,
+            ht_bound,
+        )
+        self.chk.ctrl(
+            "OBS-UNGATED-FAIL",
+            failed,
+            health_status=f"0x{status:02x}",
+            t_fail_clk=t_fail,
+            bound=ht_bound,
+        )
         bc0, bm0 = self.noise.byte_control()
         self.noise.byte_check(True)
         open_graded_window(TEST, self.logger)
@@ -1528,10 +1550,9 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         res = await self._seq_window(lane, bits, SEQ_PERIOD_CLK, depth=False, clk_log=True)
         ovf = int(bool(await self._rd(ESRC_INTR_STATUS) & NOISE_OVF))
         await self._wr(ESRC_INTR_STATUS, NOISE_OVF)
-        n = OBS_FIFO_DEPTH - 1
         dropped = OVF_SEQ_WORDS - OBS_FIFO_DEPTH
-        keep = {o: _offset_words(bits, 1, n, o) for o in PACK_OFFSETS}
-        drop = {o: _offset_words(bits, 1 + dropped, n, o) for o in PACK_OFFSETS}
+        keep = {o: _offset_words(bits, 0, OBS_FIFO_DEPTH, o) for o in PACK_OFFSETS}
+        drop = {o: _offset_words(bits, dropped, OBS_FIFO_DEPTH, o) for o in PACK_OFFSETS}
         self.chk.ctrl(
             "OBS-OVF-KEEP",
             all(keep[a] != drop[b] for a in PACK_OFFSETS for b in PACK_OFFSETS),
@@ -1553,11 +1574,11 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             clk_edges=len(res["clk_times"]),
         )
         words = res["words"]
-        offset = next((o for o in PACK_OFFSETS if words[1:] == keep[o]), None)
+        offset = next((o for o in PACK_OFFSETS if words == keep[o]), None)
         ref = keep[0 if offset is None else offset]
-        oldest_dropped = next((o for o in PACK_OFFSETS if words[1:] == drop[o]), None)
+        oldest_dropped = next((o for o in PACK_OFFSETS if words == drop[o]), None)
         timeout = res["edges"] != len(bits)
-        bad = [w for w in range(1, min(OBS_FIFO_DEPTH, len(words))) if words[w] != ref[w - 1]]
+        bad = [w for w in range(min(OBS_FIFO_DEPTH, len(words))) if words[w] != ref[w]]
         fields = {
             "lane": lane,
             "seq_words": OVF_SEQ_WORDS,
@@ -2043,7 +2064,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         )
         return d_star
 
-    async def _push_try(self, lane: int, d: int, preload, *, flush: int) -> dict:
+    async def _push_try(self, lane: int, d: int, *, flush: int) -> dict:
         """31 samples of b, then a NOISE_OBS_CTRL write with FLUSH=``flush`` (capture on)
         and the 32nd sample edge d clk_i after it; then 32 samples of c and every word
         popped."""
@@ -2065,7 +2086,6 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             "ovf_post": ovf,
             "words": words,
             "level_end": level_end,
-            "preload": preload,
         }
 
     def _grade_push(self, name: str, d: int | None, rec: dict, old: set[int]) -> None:
@@ -2106,7 +2126,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             )
         await self._restart_packer(lane)
         n = await self._edges(lane, p.a)
-        rec = await self._push_try(lane, d, 1, flush=int(not neg))
+        rec = await self._push_try(lane, d, flush=int(not neg))
         rec["valid"] = rec["valid"] and n == 32
         self.chk.ctrl(
             "OBS-FLUSH-PUSH-STIM",
@@ -2138,7 +2158,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(1, lane))
         await self._wr(ESRC_INTR_STATUS, NOISE_OVF)
         ovf_pre = int(bool(await self._rd(ESRC_INTR_STATUS) & NOISE_OVF))
-        rec = await self._push_try(lane, d, OBS_FIFO_DEPTH, flush=int(not neg))
+        rec = await self._push_try(lane, d, flush=int(not neg))
         self.chk.ctrl(
             "OBS-FLUSH-FULL-STIM",
             ok

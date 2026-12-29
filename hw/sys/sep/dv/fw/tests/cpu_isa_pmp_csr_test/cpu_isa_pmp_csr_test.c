@@ -28,7 +28,10 @@
 //   writes
 //   PMPX a= v= wtr= wmc= b= btr= bmc= n= ntr= n0= n15= aft= atr= amc=
 //                                          pmpaddr16 and pmpaddr63 probes (pmpx_probe)
-//   MSECCFG v= traps= MRAC j= v= rb= traps= mcause= mscause= mepc= rok= rden= cfg= addr2=
+//   MSECCFG v= traps=
+//   MRAC j= v= rb= traps= mcause= mscause= mepc= rok= rden= dword= cfg= addr2=
+//                                          user-mode load pass (dword: the denied word that
+//                                          machine mode reads after the load)
 //   INSTRET r1= r2= pc1= pc2=
 //   PERF p= e3..e6= c3..c6= h3..h6=        mhpmevent readback and mhpmcounter3-6 after
 //                                          perf_block() (pass p of k_perf_ev; pass 2 holds
@@ -957,6 +960,7 @@ int main(void) {
         run_user(areg, dreg, upage, 0u);
         uint32_t nt = g_ntrap - n0;
         pmp_cfg_zero();
+        uint32_t dword = *(volatile uint32_t *)dreg;
         CSR_WRITE(0x7C0, MRAC_BOOT);
         sep_mbx_puts("MRAC");
         rec_hex("j", j);
@@ -968,6 +972,7 @@ int main(void) {
         rec_hex("mepc", g_mepc);
         rec_hex("rok", g_t3);
         rec_hex("rden", g_t4);
+        rec_hex("dword", dword);
         rec_hex("cfg", cfg);
         rec_hex("addr2", addr2);
         rec_end();

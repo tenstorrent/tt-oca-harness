@@ -10,7 +10,11 @@ performed one at a time, each returning the value of the address it names.
 This leaf drives that: s_axi and m_axi each run a seeded stream of reads and
 writes at the same time, with both response channels throttled from the master
 side. The first half of each stream runs with one access outstanding per master
-(lockstep), the second half with a seeded number from 3 to 6 outstanding.
+(lockstep), the second half with a seeded number from 3 to 6 outstanding. The
+second half is two segments; a master starts its second segment once its first
+has drained. The first three accesses of a segment are issued together: two of
+them are writes in the first segment and two are reads in the second, so every
+seed presents both a write pair and a read pair on each master.
 
 Ownership keeps the expectation exact without assuming any order between the
 masters: every read-write register is written by one master only, and that
@@ -89,10 +93,17 @@ OPS_PER_MASTER = 96
 # masters together hold two (the depth-2 x_abr_concurrent cells); the rest run
 # at the seeded depth.
 LOCKSTEP_OPS = OPS_PER_MASTER // 2
+# Each stream's second half runs as two segments, the second issued once the
+# first has drained.
+SEGMENT_OPS = LOCKSTEP_OPS // 2
+WRITE_SEGMENT = LOCKSTEP_OPS
+READ_SEGMENT = LOCKSTEP_OPS + SEGMENT_OPS
 
 # The lowest second-half depth, so CHK-ABR-CRW-STRESS requires every master to
 # hold at least this many accesses outstanding at once.
 MIN_DEEP_DEPTH = 3
+# Reads, and writes, each master must hold outstanding at once.
+MIN_PER_DIRECTION = 2
 
 # The x_abr_concurrent cell value v (0 to 5: {rd, wr, mixed} x
 # {depth 2, depth 3 to 6}) passes on bit CRYPTO_BUS_PASS_ABR_CONCURRENT + v of
@@ -149,11 +160,12 @@ _MIX = (
     ("rd64", 100),
 )
 
-# Write kinds every stream holds at least once, placed where accesses overlap.
+# The write pair every stream issues together, and so holds at least once each.
 FLOOR_TAGS: dict[str, tuple[str, ...]] = {
     "s_axi": ("wr_partial", "wr64"),
-    "m_axi": ("wr_partial",),
+    "m_axi": ("wr_partial", "wr32"),
 }
+READ_TAGS = ("rd32", "rd64")
 
 # Share of reads that name a read-write register rather than an identity word.
 RW_READ_PCT = 60
@@ -167,6 +179,8 @@ def _selftest() -> None:
     assert sorted(owned) == sorted(RW), "every read-write register has exactly one owner"
     assert all(w in OWNED["s_axi"] for w in PAIR)
     assert PAIR[1].addr == PAIR[0].addr + 4 and PAIR[0].addr % 8 == 0
+    assert MIN_PER_DIRECTION <= MIN_DEEP_DEPTH
+    assert all(len(tags) == MIN_PER_DIRECTION for tags in FLOOR_TAGS.values())
 
 
 _selftest()
@@ -209,12 +223,14 @@ class SepAbrConcurrentRwCfg:
         rw = [w.addr for w in RW_WORDS]
         identity = [w.addr for w in self.pool]
         identity_granules = list(self.granules)
-        # The first MIN_DEEP_DEPTH ops of the second half are issued together,
-        # so a kind placed there always overlaps other accesses.
-        slots = list(range(LOCKSTEP_OPS, LOCKSTEP_OPS + MIN_DEEP_DEPTH))
+        # The first MIN_DEEP_DEPTH ops of a segment are issued together, so the
+        # kinds placed there always overlap each other.
         placed = {}
-        for tag in FLOOR_TAGS[bus]:
-            placed[slots.pop(rng.randrange(len(slots)))] = tag
+        read_tags = tuple(rng.choice(READ_TAGS) for _ in range(MIN_PER_DIRECTION))
+        for start, tags in ((WRITE_SEGMENT, FLOOR_TAGS[bus]), (READ_SEGMENT, read_tags)):
+            slots = list(range(start, start + MIN_DEEP_DEPTH))
+            for tag in tags:
+                placed[slots.pop(rng.randrange(len(slots)))] = tag
         for k in range(OPS_PER_MASTER):
             roll = rng.randrange(100)
             kind = placed.get(k) or next(name for name, edge in _MIX if roll < edge)
@@ -321,7 +337,7 @@ class sep_abr_concurrent_rw_test(sep_base_test):
                         cocotb.start_soon(
                             abr.stream(cfg.ops[bus][:LOCKSTEP_OPS], 1)
                             if phase == "lockstep"
-                            else abr.stream(cfg.ops[bus][LOCKSTEP_OPS:], cfg.depth[bus])
+                            else self._deep(abr, cfg, bus)
                         )
                         for bus in OWNED
                     ]
@@ -377,6 +393,12 @@ class sep_abr_concurrent_rw_test(sep_base_test):
             "CHK-ABR-CRW-RESTORE PASS: %d registers read back their entry values",
             len(RW_WORDS),
         )
+
+    @staticmethod
+    async def _deep(abr: SepAbrBus, cfg: SepAbrConcurrentRwCfg, bus: str) -> None:
+        """The second half of one stream: each segment starts with nothing outstanding."""
+        for start in (WRITE_SEGMENT, READ_SEGMENT):
+            await abr.stream(cfg.ops[bus][start : start + SEGMENT_OPS], cfg.depth[bus])
 
     async def _pass_label(self) -> None:
         """Write the x_abr_concurrent bits of crypto_bus_pass inside the owner window.
@@ -549,6 +571,12 @@ class sep_abr_concurrent_rw_test(sep_base_test):
                     f"{bus}: at most {rec.max_outstanding} accesses outstanding at once, "
                     f"below its stream depth of {cfg.depth[bus]}"
                 )
+            if min(rec.max_rd_outstanding, rec.max_wr_outstanding) < MIN_PER_DIRECTION:
+                problems.append(
+                    f"{bus}: at most {rec.max_rd_outstanding} reads and "
+                    f"{rec.max_wr_outstanding} writes outstanding at once, expected at "
+                    f"least {MIN_PER_DIRECTION} of each"
+                )
             if not (rec.r_stall_cycles and rec.b_stall_cycles):
                 problems.append(f"{bus}: a response channel was never held off")
         self.logger.info(
@@ -561,11 +589,17 @@ class sep_abr_concurrent_rw_test(sep_base_test):
         assert not problems, "CHK-ABR-CRW-STRESS FAIL: " + "; ".join(problems)
         self.logger.info(
             "CHK-ABR-CRW-STRESS PASS: each master reached its stream depth (s_axi %d of "
-            "%d, m_axi %d of %d accesses outstanding), overlapped for %d cycles, and had "
-            "R and B held off by RREADY/BREADY",
+            "%d, m_axi %d of %d accesses outstanding) and at least %d outstanding in each "
+            "direction (s_axi %d reads %d writes, m_axi %d reads %d writes), overlapped "
+            "for %d cycles, and had R and B held off by RREADY/BREADY",
             watch.rec["s_axi"].max_outstanding,
             cfg.depth["s_axi"],
             watch.rec["m_axi"].max_outstanding,
             cfg.depth["m_axi"],
+            MIN_PER_DIRECTION,
+            watch.rec["s_axi"].max_rd_outstanding,
+            watch.rec["s_axi"].max_wr_outstanding,
+            watch.rec["m_axi"].max_rd_outstanding,
+            watch.rec["m_axi"].max_wr_outstanding,
             watch.all_busy_cycles,
         )

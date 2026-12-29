@@ -539,7 +539,7 @@ and `fw/drivers/sep_efuse.h` use the same derived table.
 |CTRL-LCC-SEC-DIS
 |Control, not a check: before each cell `lcc_security_disable_probe_o` reads 0. SEC_DIS 1 forces `FEAT_CTRL` to all ones in every cell (`lifecycle_controller.adoc:336-338`), so no cell would grade the demotion. A value of 1 fails the leaf with `CTRL-MISSING LCC-SEC-DIS`. Evidence: `CTRL-LCC-SEC-DIS: <cell tag> sec_dis=0`.
 |CTRL-LCC-CELLS
-|Reach control: fifteen demote cells were graded in one invocation (eight DIS=0, three compose, four pinned DIS). A cell counts after its `FEAT_CTRL`, CHK-LIVE-GATE, CHK-DBG-DISABLE and CHK-FUSE-DFT-DIS compares passed; the repeated undemoted cell after the resense inside a walk does not count. A lower count fails the leaf with `CTRL-MISSING LCC-CELLS`. Evidence: `CTRL-LCC-CELLS seen: graded 15/15 demote cells: <cell tags>`.
+|Reach control: fifteen demote cells were graded in one invocation (eight DIS=0, three compose, four pinned DIS). A cell counts after its `FEAT_CTRL`, CHK-LIVE-GATE, CHK-DBG-DISABLE, CHK-CSRNG-LC-DBG-EN and CHK-FUSE-DFT-DIS compares passed; the repeated undemoted cell after the resense inside a walk does not count. A lower count fails the leaf with `CTRL-MISSING LCC-CELLS`. Evidence: `CTRL-LCC-CELLS seen: graded 15/15 demote cells: <cell tags>`.
 |CHK-DEMOTE-LOCK
 |With `lock` set and `demote` still 0, a later write of `demote` that also sets one `rsvd` marker bit (drawn with `SepSeededRng`) reads back `demote` 0 and `lock` 1, and `FEAT_CTRL` stays at the undemoted golden (`lifecycle_controller.adoc`, section Programming and Locking; `sep_lifecycle_ctrl.rdl`, `DEMOTE_1`/`DEMOTE_2`: `rsvd` is write-one-to-set with no write enable). Its write response is logged (`INFO-LCC-WR-RESP`), not graded.
 |CTRL-DEMOTE-LOCK-SET

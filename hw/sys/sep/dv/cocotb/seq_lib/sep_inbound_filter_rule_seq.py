@@ -108,8 +108,8 @@ WALK_ENTRIES = (0, 7)
 ALLOW_MODES = (("rw", True, True), ("r", True, False), ("w", False, True))
 # Non-zero FILTER_CONFIG.src_id and a distinct AXI user[3:0] for the mismatch
 # cell. 0x5 is the CSR-bank RW pattern; 0xA is a legal 4-bit non-equal.
-# The filter reads the source ID as AxUSER[3:0] (stand-in record
-# ``sep-standin-src-id-carrier`` in ``hw/sys/sep/dv/docs/SEP_TB_ARCH.adoc``).
+# The filter reads the source ID as AxUSER[3:0]
+# (``doc/integrator/src/smu-composition.adoc:215-217``, ``:243-247``).
 SRC_ID_MATCH = 0x5
 SRC_ID_MISMATCH_USER = 0xA
 SRC_ID_USER_MASK = 0xF
@@ -277,17 +277,39 @@ class SepInboundFilterMatrixCfg:
     Continuous knobs (window values) come from the run seed so a failing seed
     reproduces the staged data. Entry 0 / window A / rw / match-all is always
     first, so the allow-rule proof line comes first in the log.
+
+    ``blocked`` holds one address per window, on the 4 KB page of the window and
+    outside its 8-byte granule: CLOCK_GATE_CTRL for window 0, warm scratch 0 for
+    window 1. ``warm_value`` is the non-zero word staged at warm scratch 0, so a
+    grant of the whole page returns it.
     """
 
     def __init__(
-        self, *, seed: int, windows: list[tuple[int, int]], widen: SepInboundFilterWidenCfg
+        self,
+        *,
+        seed: int,
+        windows: list[tuple[int, int]],
+        widen: SepInboundFilterWidenCfg,
+        warm_value: int,
     ) -> None:
         self.seed = seed
         self.windows = list(windows)
         self.entries = WALK_ENTRIES
         self.modes = ALLOW_MODES
-        self.blocked_addr = BLOCKED_ADDR
+        self.blocked: list[tuple[int, int | None]] = [
+            (BLOCKED_ADDR, None),
+            (SCRATCH_WARM_0, warm_value),
+        ]
         self.widen = widen
+        for (win, _), (blocked, _) in zip(self.windows, self.blocked, strict=True):
+            if blocked >> PAGE_SHIFT != win >> PAGE_SHIFT:
+                raise RuntimeError(
+                    f"blocked address 0x{blocked:08x} is not on the page of window 0x{win:08x}"
+                )
+            if blocked // GRANULE_BYTES == win // GRANULE_BYTES:
+                raise RuntimeError(
+                    f"blocked address 0x{blocked:08x} is inside the granule of window 0x{win:08x}"
+                )
 
     @classmethod
     def from_seed(cls, seed: int) -> "SepInboundFilterMatrixCfg":
@@ -297,11 +319,18 @@ class SepInboundFilterMatrixCfg:
         vb = rng.getrandbits(32) or WINDOW_B_VALUE
         if va == vb:
             vb ^= 0xFFFF_FFFF
+        widen = SepInboundFilterWidenCfg.from_rng(rng)
         return cls(
             seed=seed,
             windows=[(TARGET_ADDR, va), (WINDOW_B_ADDR, vb)],
-            widen=SepInboundFilterWidenCfg.from_rng(rng),
+            widen=widen,
+            warm_value=rng.getrandbits(32) or WINDOW_B_VALUE,
         )
+
+    @property
+    def staged(self) -> list[tuple[int, int]]:
+        """(addr, value) that the CPU-LSU stages before the walk."""
+        return self.windows + [(a, v) for a, v in self.blocked if v is not None]
 
     def cells(self):
         """Yield (entry, window_idx, mode_name, addr, value, read_ok, write_ok,
@@ -391,9 +420,13 @@ class SepInboundFilterMatrixCfg:
 
     def summary(self) -> str:
         wins = " ".join(f"w{i}=0x{a:08x}/0x{v:08x}" for i, (a, v) in enumerate(self.windows))
+        blocked = " ".join(
+            f"w{i}_blocked=0x{a:08x}" + ("" if v is None else f"/0x{v:08x}")
+            for i, (a, v) in enumerate(self.blocked)
+        )
         return (
             f"seed={self.seed} entries={self.entries} {wins} "
-            f"blocked=0x{self.blocked_addr:08x} cells={self.n_cells()} "
+            f"{blocked} cells={self.n_cells()} "
             f"src_match=0x{SRC_ID_MATCH:x} src_mismatch_user=0x{SRC_ID_MISMATCH_USER:x} "
             f"widen[{self.widen.summary()}]"
         )

@@ -114,9 +114,11 @@ bring-up with every slot at reset:
                    a write that would move START_ADDR: the
                    lock write's W is held a drawn number of cycles, and the
                    m_axi pins show both later AWs accepted before it. The lock
-                   write completes OKAY. Same-ID writes take effect in issue
-                   order (AMBA IHI 0022, A6 transaction ordering), so both
-                   later writes are subsequent to it: each completes SLVERR
+                   write completes OKAY. The writes carry AWCACHE 0b0000
+                   (Device), and Device writes with one ID to one subordinate
+                   keep their issue order whatever their addresses (Arm IHI
+                   0022E, A4.3.2, A6.2, A6.4 and Table A6-1), so both later
+                   writes are subsequent to it: each completes SLVERR
                    and the entry is unchanged
                    (hw/ip/axi_filter/regs/filter_ctrl.rdl:80-84 locked;
                    hw/ip/axi_filter/doc/index.adoc:155-162). Every register

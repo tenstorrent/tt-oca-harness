@@ -67,10 +67,12 @@ admitting entries, a write to ``END_ADDR`` that changes the entry lands while
 the entry is unlocked. Then a write that
 sets ``locked`` and, on the same AXI ID, a write of the ``FILTER_CONFIG`` low
 word and a write that would move ``START_ADDR`` are issued together, with the
-lock write's W held until both later AWs have been accepted. Same-ID writes
-take effect in issue order (AMBA IHI 0022, A6 transaction ordering), so both
-are subsequent to the lock write: each completes SLVERR and leaves the entry
-unchanged (``hw/ip/axi_filter/regs/filter_ctrl.rdl:80-84``).
+lock write's W held until both later AWs have been accepted. The writes carry
+AWCACHE 0b0000 (Device), and Device writes with one ID to one subordinate keep
+their issue order whatever their addresses (Arm IHI 0022E, A4.3.2, A6.2, A6.4
+and Table A6-1), so both are subsequent to the lock write: each completes
+SLVERR and leaves the entry unchanged
+(``hw/ip/axi_filter/regs/filter_ctrl.rdl:80-84``).
 
 FCOV: when the caller names its owner in ``graded_owner``, the owner window is
 open for one refused ``START_ADDR`` or ``END_ADDR`` write, or one refused write
@@ -168,6 +170,10 @@ RACE_ID = 1
 # AxPROT of every SMN-inbound access: non-secure data access. The admitting
 # inbound entries set allow_ns.
 RACE_PROT = 0b010
+# AWCACHE of every SMN-inbound write of the lock race: Device Non-bufferable.
+# AXI orders same-ID writes to different addresses for Device memory only
+# (Arm IHI 0022E, Table A6-1).
+RACE_AWCACHE = 0b0000
 # Cycles the lock write's W is held after its AW is presented.
 RACE_W_HOLD = (8, 24)
 
@@ -1078,6 +1084,7 @@ class SepFabricSlotCsrStrobe:
             size=SIZE_OF[acc.nbytes],
             id=RACE_ID,
             prot=RACE_PROT,
+            attrs={"cache": RACE_AWCACHE},
             check_response=False,
         )
 
@@ -1103,14 +1110,14 @@ class SepFabricSlotCsrStrobe:
             await self._read(reg, Access(0, 8), chk)
 
     async def _watch_race(self, obs: dict) -> None:
-        """Record the cycle and address of each AW, and the cycle of each W, handshake on m_axi."""
+        """Record the m_axi handshakes: cycle, address and AWCACHE of each AW, cycle of each W."""
         dut = cocotb.top
         cycle = 0
         while True:
             await RisingEdge(dut.clk_i)
             cycle += 1
             if dut.m_axi_awvalid.value == 1 and dut.m_axi_awready.value == 1:
-                obs["aw"].append((cycle, int(dut.m_axi_awaddr.value)))
+                obs["aw"].append((cycle, int(dut.m_axi_awaddr.value), int(dut.m_axi_awcache.value)))
             if dut.m_axi_wvalid.value == 1 and dut.m_axi_wready.value == 1:
                 obs["w"].append(cycle)
 
@@ -1135,9 +1142,10 @@ class SepFabricSlotCsrStrobe:
         The lock write strobes only the ``FILTER_CONFIG`` word that holds
         ``locked``. Behind it, on the same ``RACE_ID``: a write of the other
         word that moves ``group_id`` (the ``locked`` lane is not strobed), then a
-        write that would move ``START_ADDR``. Same-ID writes take effect in
-        issue order (AMBA IHI 0022, A6 transaction ordering), so both are
-        subsequent to the lock write. The m_axi pins must show both AWs
+        write that would move ``START_ADDR``. The writes carry AWCACHE 0b0000
+        (Device), and Device writes with one ID to one subordinate keep their
+        issue order whatever their addresses (Arm IHI 0022E, A4.3.2, A6.2, A6.4
+        and Table A6-1), so both are subsequent to the lock write. The m_axi pins must show both AWs
         accepted before the lock write's W. ``group_id`` has no effect on SEP
         (``hw/ip/axi_filter/regs/filter_ctrl.rdl:61-64``), so the admitting
         entries still admit.
@@ -1171,12 +1179,18 @@ class SepFabricSlotCsrStrobe:
         where = f"{chk} {slot.tag} [W hold {hold}]"
         aw, w = obs["aw"], obs["w"]
         want_addr = [cfg.addr + lock_acc.offset] + [r.addr + a.offset for r, a, _ in queued]
-        shape = len(aw) >= 3 and w and [x[1] for x in aw[:3]] == want_addr and aw[2][0] < w[0]
+        shape = (
+            len(aw) >= 3
+            and w
+            and [x[1] for x in aw[:3]] == want_addr
+            and all(x[2] == RACE_AWCACHE for x in aw[:3])
+            and aw[2][0] < w[0]
+        )
         if not shape:
             self.mismatches.append(
-                f"{where} m_axi AW handshakes (cycle, addr) {aw[:3]}, first W at "
-                f"{w[0] if w else None}; the writes after the lock were not both accepted "
-                "before the lock write's W"
+                f"{where} m_axi AW handshakes (cycle, addr, awcache) {aw[:3]}, first W at "
+                f"{w[0] if w else None}; the lock write and the two writes after it were not "
+                "all accepted with AWCACHE 0b0000 before the lock write's W"
             )
         else:
             obs["lead"] = w[0] - aw[2][0]

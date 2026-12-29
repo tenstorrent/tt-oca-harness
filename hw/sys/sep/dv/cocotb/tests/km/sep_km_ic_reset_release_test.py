@@ -43,8 +43,11 @@ The cocotb checks prove the path each window exercises:
 
 Readback controls (CTRL-TDR-STAGED, -APPLIED, -RELEASED, -DISABLED): the
 Capture-DR of each following scan returns the word of the previous Update-DR,
-so every stage, apply, release and disable write is shown to have taken. These
-are readback controls, not goldens.
+so every stage, apply, release and disable write is shown to have taken.
+CTRL-TDR-CAPTURE-LIVE shows that Capture-DR loads the shift stage: before the
+apply scan, a word that differs from the staged one in every bit is shifted with
+no Capture-DR and no Update-DR, and the apply scan must still return the staged
+word. These are readback controls, not goldens.
 """
 
 from __future__ import annotations
@@ -175,7 +178,21 @@ class sep_km_ic_reset_release_test(sep_base_test):
         # Apply: reset_enable=0, reset_control=0.
         self._stamp("apply km_jtag_rst_n")
         applied = tdr_word(apply=(_PORT,), hold=(_PORT,))
-        self._check_captured(await tdr.capture_shift_update(applied), staged, "STAGED")
+        decoy = staged ^ IC_RESET_IDLE
+        await tdr.shift_only(decoy)
+        captured = await tdr.capture_shift_update(applied)
+        assert captured == staged, (
+            f"CTRL-TDR-CAPTURE-LIVE FAIL: shift stage held 0x{decoy:x} before Capture-DR and the "
+            f"scan returned 0x{captured:x}, want the staged word 0x{staged:x} "
+            "(the held word means a dead Capture-DR; any other word means a lost "
+            "or wrong Update-DR)"
+        )
+        self.logger.info(
+            "CTRL-TDR-CAPTURE-LIVE PASS: shift stage held 0x%x before Capture-DR, captured 0x%x",
+            decoy,
+            captured,
+        )
+        self._check_captured(captured, staged, "STAGED")
         await self._cycles(_SETTLE_CYCLES)
         before = self._count()
         await self._cycles(_SETTLE_CYCLES)

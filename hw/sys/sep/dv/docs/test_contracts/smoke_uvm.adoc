@@ -203,7 +203,7 @@ Every graded "unchanged" or "cleared" cell of this area names the CTRL line that
 |===
 |Checker |Contract
 |CTRL-SRAM-PRE
-|A read of the target location before any write answers `OKAY` with a word other than the 64-bit pattern, so CHK-STORE cannot pass on a word that was already there. The `OKAY` is required because a refused read returns 0, which also differs from the pattern. The read data is logged and not graded: the macro has no array reset, and the value comes from simulator memory initialisation. A miss logs `CTRL-MISSING SRAM-PRE` and fails the leaf.
+|A read of the target location before any write answers `OKAY` with a word other than the 64-bit pattern, so CHK-STORE cannot pass on a word that was already there. The `OKAY` is required because a refused read returns 0, which also differs from the pattern. The read data is logged and not graded here: the SEP zeroes the whole SRAM after each SEP reset (`doc/integrator/src/smu-sep.adoc:118-120`), and `sep_sram_ecc_test` (`CHK-SRAM-INIT-ZERO`) grades that. A miss logs `CTRL-MISSING SRAM-PRE` and fails the leaf.
 |CHK-STORE
 |A 64-bit write stores and reads back exactly.
 |CTRL-SRAM-NARROW

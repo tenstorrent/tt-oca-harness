@@ -175,8 +175,10 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     writes are graded by CHK-ISO-WR-SLVERR). The written value
                     is absent after the release.
   CHK-ISO-WR-SLVERR HMAC, TRNG: every write of the isolated window completes
-                    SLVERR while ``ip_rst_n[D]`` is still low; a window
-                    without a write fails.
+                    SLVERR while ``ip_rst_n[D]`` is still low. The writes
+                    are one of each size (1, 2, 4 and 8 bytes) to the probe of
+                    D and, for TRNG, one 4-byte write to each of the CSRNG and
+                    EDN probes; a window without one of them fails.
   CHK-ISO-REL       the ``ip_rst_n[D]`` rise and the fall of every
                     isolate-complete bit of D, counted from the first rise of
                     that bit in the pass, follow the release write of D,
@@ -185,12 +187,13 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     taps, answers OKAY with its RDL default, and so does
                     the read after the release. No order or cycle bound
                     between the two edges is graded.
-  CHK-ISO-NEVER     the drawn never-isolated port answers as in the memory map
-                    in the isolated window: OKAY, and DECERR for the external
+  CHK-ISO-NEVER     each never-isolated port answers as in the memory map in
+                    the isolated window: the external TRNG window, the eFuse
+                    wrapper port and the lifecycle controller in every pass,
+                    the Key Manager mailbox in every pass but TRNG, and the
+                    entropy pool in the TRNG pass. OKAY, and DECERR for the external
                     TRNG window, which has no TRNG connected
-                    (``hw/sys/sep/doc/memory_map.adoc:91-93``). The TRNG pass
-                    also reads the external TRNG window on every seed, graded
-                    the same way.
+                    (``hw/sys/sep/doc/memory_map.adoc:91-93``).
   CHK-ISO-PAIR      in each pair pass each victim's tap falls at or after the
                     cycle its host isolate-complete bits are high,
                     and its tap rises and each of its isolate-complete bits
@@ -321,7 +324,14 @@ from pathlib import Path
 
 import cocotb
 import pyuvm
-from cocotb.triggers import FallingEdge, NextTimeStep, ReadOnly, RisingEdge
+from cocotb.triggers import (
+    FallingEdge,
+    NextTimeStep,
+    ReadOnly,
+    RisingEdge,
+    SimTimeoutError,
+    with_timeout,
+)
 from env.sep_axi_agent import SepAxiOp
 from env.sep_axi_chan_mon import SepAxiChanMon, SepAxiReadyHold
 from env.sep_decode_resp import sep_map_rows
@@ -625,7 +635,7 @@ class PassDraw:
     reads: list[tuple[int, int]]  # (size, addr)
     writes: list[tuple[int, int, int]]  # (size, addr, data)
     hold: int
-    never: str
+    never: list[str]  # every never-isolated port that applies to the pass, in read order
     # The second release write also waits for the first write's response, with no gap.
     rel_held: bool = False
 
@@ -732,23 +742,27 @@ class Plan:
             reads += [(4, a) for a in WINDOW_REGS[d] if (4, a) not in reads]
         probe = PROBES_B[d][0]
         writes = []
-        for s in (4, rng.choice(SIZES)):
+        rest = [s for s in SIZES if s != 4]
+        rng.shuffle(rest)
+        for s in (4, *rest):
             # A shadowed register takes a value only from two equal writes.
             if not (writes and probe.shadowed):
                 val = other_value(rng, probe.mask, (probe.reset,))
             addr = probe.addr & ~(s - 1)
             lane = (probe.addr - addr) * 8
             writes.append((s, addr, (val << lane) & ((1 << (8 * s)) - 1)))
+        # TRNG: one 4-byte write to each of the CSRNG and EDN probes too.
+        writes += [(4, p.addr, other_value(rng, p.mask, (p.reset,))) for p in PROBES_B[d][1:]]
         hold = rng.randrange(1, 201)
         ports = ["ext_trng", "efuse", "lifecycle"] + (["pool"] if d == "trng" else ["km_mbox"])
-        never = rng.choice(ports)
-        pd = PassDraw(name, victims, order, gap, n_txn, ops, delay, reads, writes, hold, never)
+        rng.shuffle(ports)
+        pd = PassDraw(name, victims, order, gap, n_txn, ops, delay, reads, writes, hold, ports)
         self.lines.append(
             f"DRAW legB pass={name} victims={','.join(victims)} order={order} gap={gap} "
             f"txn={n_txn}:{','.join(ops)} delay={delay} "
             f"reads={','.join(f'{s}@0x{a:08x}' for s, a in reads)} "
             f"writes={','.join(f'{s}@0x{a:08x}=0x{v:x}' for s, a, v in writes)} "
-            f"hold={hold} never={never}"
+            f"hold={hold} never={','.join(ports)}"
         )
         return pd
 
@@ -1532,6 +1546,15 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             "CHK-ISO-REL" if name == dom else "CHK-ISO-PAIR",
         )
 
+    async def _resp(self, ev, what: str) -> None:
+        """Wait for the response event of ``what`` for at most ``DRAIN_BOUND`` clocks."""
+        if ev.is_set():
+            return
+        try:
+            await with_timeout(ev.wait(), DRAIN_BOUND * self.cfg.sys_clk_period_ns, "ns")
+        except SimTimeoutError:
+            raise AssertionError(f"{what}: no response within {DRAIN_BOUND} clocks") from None
+
     async def _wait_ip(self, i: int, level: int, what: str) -> None:
         try:
             await self.taps.ip_rst[i].wait_level(level, TAP_BOUND)
@@ -1765,8 +1788,8 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                     awid=SW_ID,
                 )
             )
-        for ev in evs:
-            await ev.wait()
+        for k, ev in enumerate(evs):
+            await self._resp(ev, f"leg A write {k}")
         return evs, moved
 
     async def _grade_write_fields(
@@ -1979,7 +2002,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             m["iso_req"], TAP_BOUND, bit=iso_name(X["host_hmac"])
         )
         self.lat_req = rise - c0
-        await ev.wait()
+        await self._resp(ev, "drain calibration SW_RESET_N write")
         await self._wait_ip(IPRST["hmac"], 0, "drain calibration")
         await self._sw_write_seq(self.sw)
         await self._wait_ip(IPRST["hmac"], 1, "drain calibration release")
@@ -2000,7 +2023,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                         size=2,
                         awid=HOST_IDS[0],
                     )
-                await ev.wait()
+                await self._resp(ev, f"drain calibration {d} {op}")
                 await self._cycles(4)
                 ch = "ar" if op == "rd" else "aw"
                 hs = self.isolog.since(start, HOST_MASK[d], self.iso_off)[ch]
@@ -2123,7 +2146,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             ev = self.axi.init_read(address=post_probe.addr, length=4, size=2, arid=POST_RD_ID)
             host_evs.append(("rd", POST_RD_ID, ev))
             # A shadowed register takes a value only from two equal writes, so this
-            # write and the two window writes carry the same value.
+            # write and the window writes carry the same value.
             post_val = pd.writes[0][2] if post_probe.shadowed else self.armed[post_probe.name]
             ev = self.axi.init_write(
                 address=post_probe.addr,
@@ -2141,7 +2164,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             else:
                 raise AssertionError(f"pass={pd.name}: host {op} id={tid} never completed")
         for ev in sw_evs:
-            await ev.wait()
+            await self._resp(ev, f"pass={pd.name} SW_RESET_N assert write")
         for v in victims:
             await self._wait_ip(IPRST[v], 0, f"pass={pd.name} {v} reset")
         fall = {v: view.ip_fall(IPRST[v]) for v in victims}
@@ -2168,7 +2191,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             if i:
                 first = rel_order[0]
                 if pd.rel_held:
-                    await rel_evs[0].wait()
+                    await self._resp(rel_evs[0], f"pass={pd.name} {first} release write")
                 await self._wait_ip(IPRST[first], 1, f"pass={pd.name} {first} release")
                 other_at_rise = self._ip(IPRST[v])
                 if pd.rel_held:
@@ -2178,8 +2201,8 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             self.sw |= 1 << IPRST[v]
             rel_marks.append((v, rel_base + i))
             rel_evs.append(self._sw_issue(self.sw))
-        for ev in rel_evs:
-            await ev.wait()
+        for v, ev in zip(rel_order, rel_evs):
+            await self._resp(ev, f"pass={pd.name} {v} release write")
         # The first access to each victim is read after the release write responses,
         # and its ip_rst_n is already high when that read returns. Only the first read
         # has no wait on the reset or isolate taps before it, as firmware uses an engine
@@ -2289,16 +2312,12 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                 RESP_NAME[seq.resp_code],
                 int(seq.rdata) & 0xFFFF_FFFF,
             )
-        # A sibling outside the victims, and the drawn never-isolated port. The
-        # TRNG pass also reads the external TRNG window on every seed.
+        # A sibling outside the victims, and every never-isolated port of the pass.
         sib = next(s for s in DOMS if s not in pd.victims and s != "trng")
         ok, desc = await self._expect(PROBE[sib], self.armed[PROBE[sib].name])
         self._ctl("CTRL-ISO-SIBLING", ok, f"pass={pd.name} sibling={sib} {desc}")
         res["sibling_ok"] = ok
-        ports = [pd.never]
-        if pd.victims[0] == "trng" and pd.never != "ext_trng":
-            ports.append("ext_trng")
-        res["never"] = [await self._never_read(port) for port in ports]
+        res["never"] = [await self._never_read(port) for port in pd.never]
         res["still_low"] = all(self._ip(IPRST[v]) == 0 for v in pd.victims)
         return res
 
@@ -2690,9 +2709,17 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                 win["writes"],
                 win["slverr"],
             )
+        # The window writes of D cover the four sizes and every probe of D.
+        wr = win["wr"]
+        wr_sizes = sorted({s for s, *_ in wr})
+        wr_probes = sum(any(a <= p.addr < a + s for s, a, *_ in wr) for p in PROBES_B[d])
+        wr_reach = wr_sizes == list(SIZES) and wr_probes == len(PROBES_B[d])
+        reach_txt = (
+            f"wr_sizes={'/'.join(map(str, wr_sizes))} wr_probes={wr_probes}/{len(PROBES_B[d])}"
+        )
         ok = rd4_ok and written_absent and win["still_low"]
         if graded:
-            ok = ok and win["slverr"] == win["n"]
+            ok = ok and win["slverr"] == win["n"] and wr_reach
         self._chk_late(
             "CHK-ISO-RESP",
             ok,
@@ -2712,18 +2739,17 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             )
             + f" graded_slverr={win['slverr'] if graded else 0}"
             f"{('/' + str(win['n'])) if graded else ''} "
-            f"other_size_data=[{';'.join(win['other'])}] "
+            f"{reach_txt} other_size_data=[{';'.join(win['other'])}] "
             f"written_absent={int(written_absent)} in_window={int(win['still_low'])}",
         )
         if d in ("hmac", "trng"):
             # Every window write answers SLVERR (reset_controller.adoc, Isolation and
-            # Reset Sequencing, step 2); a window without a write grades nothing.
-            wr = win["wr"]
+            # Reset Sequencing, step 2).
             n_slverr = sum(1 for *_, r in wr if r == RESP_SLVERR)
             self._chk_late(
                 "CHK-ISO-WR-SLVERR",
-                bool(wr) and n_slverr == len(wr) and win["still_low"],
-                f"dom={d} pass={name} writes={len(wr)} slverr={n_slverr}/{len(wr)} wr="
+                wr_reach and n_slverr == len(wr) and win["still_low"],
+                f"dom={d} pass={name} writes={len(wr)} slverr={n_slverr}/{len(wr)} {reach_txt} wr="
                 + ",".join(f"{s}B@0x{a:08x}=0x{v:x}/{RESP_NAME[r]}" for s, a, v, r in wr)
                 + f" in_window={int(win['still_low'])}",
             )
@@ -2761,7 +2787,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         await RisingEdge(dut.clk_i)
         view = PassView(self.taps, self.chan, self.off)
         ev = self._sw_issue(self.sw & ~KM_BIT)
-        await ev.wait()
+        await self._resp(ev, "km pass assert write")
         self.sw &= ~KM_BIT
         await self._wait_ip(IPRST["km"], 0, "km pass reset")
         fall = view.ip_fall(IPRST["km"])
@@ -2769,7 +2795,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             await RisingEdge(dut.clk_i)
         aw_idx = len(view.beats("aw", (SW_ID,)))
         ev = self._sw_issue(self.sw | KM_BIT)
-        await ev.wait()
+        await self._resp(ev, "km pass release write")
         self.sw |= KM_BIT
         await self._wait_ip(IPRST["km"], 1, "km pass release")
         await self._wait_ack(KM_SET, 0, "km pass isolate-complete release")
@@ -2987,7 +3013,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
                 await FallingEdge(dut.clk_i)
             issued = self.taps.iso_req.clk
             ev = self._sw_issue(self.sw & ~bitd)
-            await ev.wait()
+            await self._resp(ev, f"leg C dest={d} attempt={k} assert write")
             self.sw &= ~bitd
             await self._wait_ip(IPRST[d], 0, f"leg C dest={d} attempt={k} reset")
             await self._sw_write_seq(self.sw | bitd)

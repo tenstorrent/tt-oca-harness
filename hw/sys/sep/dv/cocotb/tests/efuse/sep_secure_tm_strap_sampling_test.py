@@ -358,9 +358,10 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
         return line
 
     def _sense_zero(self, leg: str, sense: int) -> str:
-        """CHK-STM-SENSE-CAPTURE at a strap-0 sense: ``secure_tm_o`` reads 0 up to now."""
+        """CHK-STM-SENSE-CAPTURE at a strap-0 sense: ``secure_tm_o`` reads 0 from the rise
+        to ``_STM_BOUND`` samples after it."""
         strap = self.rec[sense]["strap"]
-        vals = self._window(sense, self._now() - 1)
+        vals = self._window(sense, sense + _STM_BOUND)
         line = (
             f"leg={leg} strap_at_rise={strap} exp_secure_tm_o=0 sense_rise={sense} "
             f"zero_after_rise={sum(1 for v in vals if v == 0)}/{len(vals)}"
@@ -391,16 +392,24 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
         before = _bit(dut.secure_tm_o)
         self.restart_clock("clk_i", period_ns, phase_ps=gap_ps)
         await Timer(gap_ps // 4, units="ps")
+        n0 = len(self.rec)
         dut.rst_ni.value = 0
         await Timer(gap_ps // 4, units="ps")
         await ReadOnly()
         stm = _bit(dut.secure_tm_o)
         strap = _bit(dut.test_en_strap_i)
+        edges = len(self.rec) - n0
+        assert edges == 0, (
+            f"no-clock clear: {edges} clk_i edges between the rst_ni fall and the read"
+        )
         self.logger.info(
-            "INFO-STM-CLEAR-NOCLK secure_tm_o=%s strap=%s before=%s clk_stopped_ps=%d",
+            "INFO-STM-CLEAR-NOCLK secure_tm_o=%s strap=%s before=%s rst_ni=%s clk_i_edges=%d "
+            "clk_stopped_ps=%d",
             stm,
             strap,
             before,
+            _bit(dut.rst_ni),
+            edges,
             gap_ps,
         )
         a = await self._edge()
@@ -815,8 +824,8 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
 
         # Leg C, strap 0 -> 1.
         _rel, sense = await self._cold_boot(0, "leg C0")
+        c0_sense = sense
         await self._until(sense + _STM_BOUND)
-        zero_caps = [self._sense_zero("C0", sense)]
         open_graded_window(TEST, self.logger)
         await self._until(sense + c)
         dut.test_en_strap_i.value = 1
@@ -860,7 +869,8 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
             last = self.rec[-1]["feat"]
             raise AssertionError(
                 f"CHK-STM-SECDIS-FEAT FAIL: control: leg D0 FEAT_CTRL did not read the profile "
-                f"word 0x{feat_d0.value:016x} within {_STM_BOUND} cycles of secure_tm_o=1 "
+                f"word 0x{feat_d0.value:016x} within {_STM_BOUND} cycles of the read of "
+                f"secure_tm_o=1 "
                 f"(last {'X' if last is None else f'0x{last:016x}'})"
             ) from None
         self.logger.info(
@@ -871,8 +881,8 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
 
         # Leg E: late SEC_DIS.
         _rel, sense = await self._cold_boot(0, "leg E")
+        e_sense = sense
         await self._until(sense + _STM_BOUND)
-        zero_caps.append(self._sense_zero("E", sense))
         self.logger.info("INFO-LEG-E match_present=0 (sense completed at sample %d)", sense)
         open_graded_window(TEST, self.logger)
         await self._edge()
@@ -1029,12 +1039,14 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
         captures = [
             self._sense_capture("A", a_rel, a_sense, a_one),
             self._sense_capture("D0", d0_rel, d0_sense, d0_one),
+            self._sense_zero("C0", c0_sense),
+            self._sense_zero("E", e_sense),
         ]
         ones = sum(1 for r in self.rec if r["stm"] == 1)
         assert ones > 0, "CHK-STM-RETAIN FAIL: secure_tm_o never read 1 in the leaf"
         for line in retain:
             self.logger.info("CHK-STM-RETAIN PASS: %s control_legA=1", line)
-        for line in captures + zero_caps:
+        for line in captures:
             self.logger.info("CHK-STM-SENSE-CAPTURE PASS: %s", line)
         self.logger.info(
             "CHK-STM-LATE PASS: match_present=0 strap_at_go=0 strap=1 SEC_DIS late "

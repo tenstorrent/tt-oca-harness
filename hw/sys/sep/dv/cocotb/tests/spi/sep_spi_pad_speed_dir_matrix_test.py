@@ -93,7 +93,7 @@ Checks:
 * INFO-SPI-RX-PAD: per such segment, the pad position (``upper``) and
   STATUS.BYTEORDER, logged; CHK-SPI-RX-PAD and CHK-SPI-BYTEORDER grade them.
 * CHK-SPI-DUMMY: a dummy segment leaves TXQD and RXQD unchanged and runs LEN+1
-  sck cycles. Control: both
+  sck cycles in exactly one chip-select-low window. Control: both
   are at least 1 before the segment.
 * CHK-SPI-CHAIN: a CSAAT chain of 2 to 6 segments shows one chip-select-low
   window, its sck count is the sum of the segment counts, and chip select is
@@ -104,7 +104,8 @@ Checks:
   chip-select window.
 * CHK-SPI-SB-FRAME (``SepSpiScoreboard.expect_frame``): each graded frame
   (every legal cell, the dummy segment of the FIFO leg, every chain) has
-  exactly the sample edges of its segments; the wire decode of each TX
+  exactly the sample edges of its segments, and the monitor holds exactly one
+  frame after the mark of that frame; the wire decode of each TX
   segment equals its seeded bytes (taken from the TXDATA words in the leaf's
   in-word byte order), the wire decode of each RX segment equals the seeded
   bytes given to the responder, and the RXDATA words carry them in the leaf's
@@ -113,7 +114,8 @@ Checks:
 * CHK-SPI-LANE-DATA: one line per data segment and direction, with its width
   and byte count, after the frame passed CHK-SPI-SB-FRAME: the TX line
   compares the monitor decode and the RX line the RXDATA bytes with the seeded
-  bytes, both in the leaf's in-word byte order. Control: x1, x2 and x4 are
+  bytes, both in the leaf's in-word byte order. A lane sampled as X or Z
+  fails. Control: x1, x2 and x4 are
   each graded in both directions.
 * CHK-SPI-OE-SEG: in each graded frame, the data lane output enables at every
   sample edge of a segment equal the pattern of that segment. Control: every
@@ -287,10 +289,19 @@ def _swap_lanes_23(byte: int) -> int:
     return (byte & 0x33) | ((byte & 0x44) << 1) | ((byte & 0x88) >> 1)
 
 
-def _decode(beats: Sequence[tuple], field_index: int, lanes: int, shift: int) -> bytes:
-    """Bytes of one beat field on ``lanes`` lanes, lane ``shift`` least significant."""
-    values = [((beat[field_index] or 0) >> shift) for beat in beats]
+def _decode(beats: Sequence[tuple], field_index: int, lanes: int, shift: int) -> bytes | None:
+    """Bytes of one beat field on ``lanes`` lanes, lane ``shift`` least significant.
+
+    ``None`` when the field is X/Z at one of the beats.
+    """
+    if any(beat[field_index] is None for beat in beats):
+        return None
+    values = [beat[field_index] >> shift for beat in beats]
     return bytes(lanes_to_bytes(values, lanes)[0])
+
+
+def _fmt_wire(wire: bytes | None) -> str:
+    return "X/Z" if wire is None else wire.hex()
 
 
 def _fmt_oe(values: set) -> str:
@@ -631,6 +642,13 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
                 f"CHK-SPI-SB-FRAME FAIL seed={seed} {label} rx_words={len(words)} expect={pos}"
             )
 
+        frames = len(self.wire.monitor.get_transactions()) - mark
+        if frames != 1:
+            raise AssertionError(
+                f"CHK-SPI-SB-FRAME FAIL seed={seed} {label} frames_after_mark={frames} expect=1"
+            )
+        self.logger.info("INFO-SPI-SB-COUNT seed=%s %s frames_after_mark=%d", seed, label, frames)
+
         last = len(segs) - 1
         has_bidir = any(s.direction == DIR_BIDIR for s in segs)
         for bidir_as in ("tx", "rx") if has_bidir else ("tx",):
@@ -685,11 +703,11 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
             if seg.is_tx:
                 wire = _decode(seg_beats, 0, seg.lanes, 0)
                 gold = self.order.tx_bytes(
-                    self._golden(seg, where, "tx", i == last), wire, where=f"{label} seg={i}"
+                    self._golden(seg, where, "tx", i == last), wire or b"", where=f"{label} seg={i}"
                 )
                 line = (
-                    f"seed={seed} {label} seg={i} dir=tx width=x{seg.lanes} bytes={len(wire)} "
-                    f"expect_bytes={len(gold)} wire={wire.hex()}"
+                    f"seed={seed} {label} seg={i} dir=tx width=x{seg.lanes} "
+                    f"bytes={len(wire or b'')} expect_bytes={len(gold)} wire={_fmt_wire(wire)}"
                 )
                 if wire != gold:
                     raise AssertionError(f"CHK-SPI-LANE-DATA FAIL {line} expected={gold.hex()}")
@@ -700,7 +718,7 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
                 wire = _decode(seg_beats, 2, seg.lanes, 1 if seg.lanes == 1 else 0)
                 line = (
                     f"seed={seed} {label} seg={i} dir=rx width=x{seg.lanes} bytes={len(got)} "
-                    f"expect_bytes={len(gold)} rxdata={got.hex()} wire={wire.hex()}"
+                    f"expect_bytes={len(gold)} rxdata={got.hex()} wire={_fmt_wire(wire)}"
                 )
                 if got != gold or wire != gold:
                     raise AssertionError(f"CHK-SPI-LANE-DATA FAIL {line} expected={gold.hex()}")
@@ -964,16 +982,23 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
         self._graded()
         mark = self.pads.mark()
         await self.ops.issue_command(seg.cmd)
-        wins = await self.ops.wait_segment_done(self.pads, mark, bound_clks=SEG_BOUND_CLKS)
+        await self.ops.wait_segment_done(self.pads, mark, bound_clks=SEG_BOUND_CLKS)
         after = await self.ops.read_status()
+        wins = self.pads.windows_since(mark, complete_only=False)
         self._ungraded()
         got = sum(w.leading_edges for w in wins)
         line = (
             f"seed={seed} txqd_before={before.txqd} txqd_after={after.txqd} "
             f"rxqd_before={before.rxqd} rxqd_after={after.rxqd} speed={seg.speed} "
-            f"len={seg.len_field} len_class={seg.len_class} sck_cycles={got} expect={seg.expect}"
+            f"len={seg.len_field} len_class={seg.len_class} sck_cycles={got} expect={seg.expect} "
+            f"windows={len(wins)}"
         )
-        if before.txqd != after.txqd or before.rxqd != after.rxqd or got != seg.expect:
+        if (
+            before.txqd != after.txqd
+            or before.rxqd != after.rxqd
+            or got != seg.expect
+            or len(wins) != 1
+        ):
             raise AssertionError(f"CHK-SPI-DUMMY FAIL {line}")
         self.logger.info("CHK-SPI-DUMMY PASS %s", line)
         self.ran.add("CHK-SPI-DUMMY")

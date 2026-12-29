@@ -38,8 +38,9 @@ Checks:
                     SCRAMBLER_CTRL reads 0x3 and the 16 reads equal the plaintexts
   CHK-SSCR-RST      a warm reset keeps 0x3 and the 8 words; a cold reset reads 0x0
                     and a kB write reads back
-  CHK-SSCR-LOCK0    the lock written with the enable at 0 makes the next store a
-                    scrambled write
+  CHK-SSCR-LOCK0    the lock written with the enable at 0 makes the next two
+                    stores scrambled writes: both count, and one word stored at
+                    two addresses reaches the SRAM port as two different words
   CHK-SSCR-ROWS     the 64 stores are 64 accepted SRAM writes that change at most
                     64 rows of the array
   CHK-SSCR-EN0      after the cold reset, with ``SCRAMBLER_CTRL.enable`` at its
@@ -102,16 +103,18 @@ stored word and the key write after the lock that reaches SCRAMBLER_KEY
 (``key_wr_reached``), each of the two SCRAMBLER_CTRL writes after the lock (enable
 0, then lock 0) seen as exactly one completed KM CPU store to the SCRAMBLER_CTRL
 address on ``KM-FETCH`` between the message before it and the message after it
-(``CTRL-SSCR-LOCKED-CTRL-WR``), SCRAMBLER_CTRL 0x3 before the two sub-word
-stores and exactly those two stores on ``KM-FETCH`` with the strobes of byte 1
-and of bytes 2-3 (``CTRL-SSCR-SUBWORD-PRE``), the SCRAMBLER_KEY write count at each kept slot (slots 0
+(``CTRL-SSCR-LOCKED-CTRL-WR``), SCRAMBLER_CTRL 0x3 before the three sub-word
+stores and exactly those three stores on ``KM-FETCH`` with the strobes of byte 1,
+of bytes 2-3 and of byte 0 (a byte store of 0, lane-0 strobe on)
+(``CTRL-SSCR-SUBWORD-PRE``), the SCRAMBLER_KEY write count at each kept slot (slots 0
 and 1 under one key, slot 2 one key write later, slot 3 two), the store before
 the lock that does not count, the tap word at the kept rows, the empty mailbox
 before the warm reset, SCRAMBLER_CTRL with the enable at 0 before the enable-0
 stores, and the 64 stores of the 64-store run each seen as one rise of the
 scrambled-write count, with SCRAMBLER_KEY (``KM-CSR``) reading kA at the ready
 and at the done message (``CTRL-SSCR-SBOX-STORES``). For each key epoch of
-the last boot (``CTRL-SSCR-EPOCH``): the scrambled-write count (``KM-SRAM-MON``)
+the last boot (``CTRL-SSCR-EPOCH``), with kA in SCRAMBLER_KEY at the ready
+message, so the write of key 0 changes the register: the scrambled-write count (``KM-SRAM-MON``)
 and the accepted SRAM write count (``KM-COUNT``) each rise by 8 between the
 previous message and the epoch message, SCRAMBLER_KEY (``KM-CSR``) holds the
 epoch key at the epoch message, and the message reports SCRAMBLER_CTRL = 0x1 and
@@ -1077,8 +1080,9 @@ class sep_km_sram_scrambler_key_rand_test(sep_base_test):
         )
 
     async def _boot4(self) -> None:
-        """Lock written with the enable at 0: the next store is a scrambled write."""
+        """Lock written with the enable at 0: the next two stores are scrambled writes."""
         await self._cold_release(4)
+        kept: list[int] = []
         cnt: dict[str, int] = {}
         wr: dict[str, int] = {}
 
@@ -1091,7 +1095,13 @@ class sep_km_sram_scrambler_key_rand_test(sep_base_test):
 
         r0 = await self._recv(1, "lock0-ready", "SSCR-LOCK0", before=sample("c0"))
         r1 = await self._recv(1, "lock0-one", "SSCR-LOCK0", before=sample("c1"))
-        g = await self._recv(2, "lock0-done", "SSCR-LOCK0", before=sample("c2"))
+
+        async def at_done() -> None:
+            await sample("c2")()
+            data = self.rd_known(self.dut.km_sram_scr_wr_data_o)
+            kept.extend((data >> (32 * i)) & WORD for i in range(2))
+
+        g = await self._recv(2, "lock0-done", "SSCR-LOCK0", before=at_done)
         close_graded_window(self.logger)
         d10 = cnt["c1"] - cnt["c0"]
         d21 = cnt["c2"] - cnt["c1"]
@@ -1103,10 +1113,13 @@ class sep_km_sram_scrambler_key_rand_test(sep_base_test):
         )
         self.chk.ok(
             "SSCR-LOCK0",
-            d21 == 1 and w21 == 1 and frames,
+            d21 == 2 and w21 == 2 and kept[0] != kept[1] and frames,
             c1_minus_c0=f"{d10}(control)",
             c2_minus_c1=d21,
             writes_c1_c2=w21,
+            expect_writes=2,
+            stored=[_h(v) for v in kept],
+            stored_differ=kept[0] != kept[1],
             ctrl_rd_logged=_h(g[0]),
             frames_ok=frames,
         )
@@ -1154,10 +1167,13 @@ class sep_km_sram_scrambler_key_rand_test(sep_base_test):
         self.chk.ctrl(
             "SSCR-EPOCH",
             ready == [MSG_READY]
+            and key["ep-ready"] == p.ka
             and scr_d == [8, 8, 8]
             and wr_d == [8, 8, 8]
             and all(key_ok)
             and ctrl_rd == [SCR_ENABLE] * 3,
+            key_before_sha=word_digest([key["ep-ready"]]),
+            exp_key_before_sha=word_digest([p.ka]),
             epochs=[t for t, _, _ in epochs],
             scr_writes=scr_d,
             sram_writes=wr_d,

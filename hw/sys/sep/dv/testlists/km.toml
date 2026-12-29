@@ -172,7 +172,8 @@ module = "km.sep_km_command_set_rand_test"
 firmware = { name = "rom_main", mode = "km_rom_main" }
 seed = 1
 # No reseed: every run walks both key sizes and every command. The sideload KATs fill
-# the four classic transfer cells; the seed adds one refused dest and two undefined IDs.
+# the four classic transfer cells; the seed adds one refused dest, two undefined IDs,
+# the generated key's gen_dest and refuse_dest, and the vault-fill sizes.
 # Wall budget covers VCS with coverage: rom_main + entropy + the shredded-engine
 # refuse window. CLI --timeout overrides this value.
 timeout_sec = 7200

@@ -14,9 +14,12 @@ outside the global window unchanged.
 Walks entries 0 and 7 x two address windows x {rw, read-only, write-only} at
 src_id=0 (match-all), plus entry 0 / window 0 x {rw, r, w} at src_id=5 with a
 matching AXI user and one src-mismatch cell. SepInboundFilterMatrixCfg is the
-single source of truth. CHK-CELL reads each programmed entry back through the
-CPU-LSU (FILTER_CONFIG under FILTER_RW_MASK, START_ADDR and END_ADDR under the
-RDL storage mask at the granule write-back of ``hw/ip/axi_filter/doc/index.adoc``) and, on entry 7,
+single source of truth. Every cell also reads a blocked address on the 4 KB page
+of its own window (CLOCK_GATE_CTRL for window 0, the staged warm scratch 0 for
+window 1), which answers DECERR (CHK-BLOCK-DEFAULT). CHK-CELL reads each
+programmed entry back through the CPU-LSU (FILTER_CONFIG under FILTER_RW_MASK,
+START_ADDR and END_ADDR under the RDL storage mask at the granule write-back of
+``hw/ip/axi_filter/doc/index.adoc``) and, on entry 7,
 requires entry 0 still disabled, so the OKAY/DECERR split is tied to the
 programmed entry and src_id. Stays at sep_debug=0 the whole time and proves
 the per-entry allow-by-rule vs block-by-default policy, not the global
@@ -75,7 +78,7 @@ to 0 fails.
 CHK-SI-PRESENSE-READ runs last: after an ``rst_ni`` pulse, one external
 read of SRAM word 0 with ARID 63 is sent while fuse sensing runs. While
 ``sep_reset_n`` is low the port accepts AR beats and discards them without a
-response (``hw/sys/sep/doc/fabric.adoc:359-362``;
+response (``hw/sys/sep/doc/fabric.adoc:363-366``;
 ``doc/integrator/src/smu-sep.adoc:72-76``). The check needs the AR handshake
 on the m_axi pins with ``dbg_sep_reset_n_o`` 0, and no R beat with RID 63 from
 then until 256 clocks after ``sep_reset_n`` releases, nor during the control
@@ -83,7 +86,7 @@ read that follows. CTRL-SI-POSTRELEASE-READ sends the same read with ARID 62
 after that window: it must get its R beat, RID 62 and RLAST 1, within 256
 clocks of its AR handshake, and DECERR, since after the release the filter
 answers every request with DECERR until firmware enables an entry and the
-``rst_ni`` pulse left none enabled (``fabric.adoc:362-364``). So the window of
+``rst_ni`` pulse left none enabled (``fabric.adoc:366-368``). So the window of
 the check is at least the time the released port takes to answer that read.
 CHK-PAGE-WIDEN / CHK-PAGE-BOUND / CHK-CONFIG-LOCK cover the same-page
 allow_burst=1 window on entry 15. An 8-byte window inside the
@@ -988,7 +991,7 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
     async def _presense_si_read_log(self, addr: int, rec: dict, watch, read) -> None:
         """CHK-SI-PRESENSE-READ and its control CTRL-SI-POSTRELEASE-READ.
 
-        ``hw/sys/sep/doc/fabric.adoc:359-364``: while ``sep_reset_n`` is low the
+        ``hw/sys/sep/doc/fabric.adoc:363-368``: while ``sep_reset_n`` is low the
         port accepts AR beats and discards them without a response; after the
         release the filter answers DECERR until firmware enables an entry.
 
@@ -1151,8 +1154,8 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
         proves the source-ID mismatch only once the FILTER_CONFIG read-back
         equals the programmed word and a read with ``user`` equal to the
         programmed ``src_id`` returns the staged value through the same entry.
-        CHK-SRC-ID and this control read the source ID as AxUSER[3:0] (stand-in
-        record ``sep-standin-src-id-carrier`` in ``hw/sys/sep/dv/docs/SEP_TB_ARCH.adoc``).
+        CHK-SRC-ID and this control read the source ID as AxUSER[3:0]
+        (``doc/integrator/src/smu-composition.adoc:215-217``, ``:243-247``).
         """
         expected = cell.config_word(read_allowed=read_ok, write_allowed=write_ok)
         cfg_rb = await self.filt.read_cpu(cell.cfg_addr)
@@ -1206,7 +1209,7 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
         await self._bring_up_prod_filter_active()
         self.filt = SepInboundFilter(self)
 
-        for addr, val in mcfg.windows:
+        for addr, val in mcfg.staged:
             await self.filt.stage_target(addr, val)
             staged = await self.filt.read_cpu(addr)
             assert staged == val, f"staged target 0x{addr:08x}=0x{staged:08x} != 0x{val:08x}"
@@ -1333,20 +1336,21 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
                     )
                     src_match_logged = True
 
+            blocked_addr, blocked_val = mcfg.blocked[widx]
             data = await self._assert_ext_deny_read(
-                mcfg.blocked_addr,
+                blocked_addr,
                 chk="CHK-BLOCK-DEFAULT",
                 user=axi_user,
+                staged=blocked_val,
                 tag=(
-                    f"cell entry={entry} w{widx} {mode} {src_class}: "
-                    f"blocked 0x{mcfg.blocked_addr:08x}"
+                    f"cell entry={entry} w{widx} {mode} {src_class}: blocked 0x{blocked_addr:08x}"
                 ),
             )
             if first:
                 self.logger.info(
                     "CHK-BLOCK-DEFAULT PASS: ext read 0x%08x -> DECERR, "
                     "rdata=0x%08x (block-by-default)",
-                    mcfg.blocked_addr,
+                    blocked_addr,
                     data,
                 )
             if expect_hit and mode == "r":
@@ -1382,12 +1386,13 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
                     src_class,
                 )
             self.logger.info(
-                "CHK-CELL PASS: entry=%d window=%d mode=%s src=%s addr=0x%08x %s",
+                "CHK-CELL PASS: entry=%d window=%d mode=%s src=%s addr=0x%08x blocked=0x%08x %s",
                 entry,
                 widx,
                 mode,
                 src_class,
                 addr,
+                blocked_addr,
                 rb_detail,
             )
             first = False

@@ -134,10 +134,14 @@ class sep_sram_burst_type_test(sep_base_test):
                 if not hits:
                     what = "untouched in AXI4"
                 elif len(hits) == 1:
-                    what = f"wrote beat{hits[0]} d{hits[0]}={_w(golden[a])} (AXI4 target)"
+                    what = (
+                        f"an OKAY burst would write beat{hits[0]} "
+                        f"d{hits[0]}={_w(golden[a])} (AXI4 target)"
+                    )
                 else:
                     what = (
-                        f"wrote beat{hits[-1]} d{hits[-1]}={_w(golden[a])} (AXI4 target of "
+                        f"an OKAY burst would write beat{hits[-1]} "
+                        f"d{hits[-1]}={_w(golden[a])} (AXI4 target of "
                         f"beats {','.join(str(i) for i in hits)}; the last beat stays)"
                     )
                 exp = bg[a]

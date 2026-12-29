@@ -168,6 +168,13 @@ class SepOutboundRemap(SepAxiRegDriver):
             cfg_lo |= F_ENTRY_ENABLED
         await self._wr(ebase + FILTER_CONFIG, cfg_lo)
 
+    async def set_filter_window(self, cfg: SepOutboundRemapCfg, addr: int) -> None:
+        """Move the allow entry to START = END = ``addr``; FILTER_CONFIG keeps its value."""
+        ebase = OUTFILT_BASE + cfg.entry * FILTER_STRIDE
+        for reg in (FILTER_START_ADDR, FILTER_END_ADDR):
+            await self._wr(ebase + reg, addr & 0xFFFF_FFFF)
+            await self._wr(ebase + reg + 4, addr >> 32)
+
     async def read_filter_config(self, cfg: SepOutboundRemapCfg) -> int:
         """FILTER_CONFIG low word of the allow entry."""
         return await self._rd(OUTFILT_BASE + cfg.entry * FILTER_STRIDE + FILTER_CONFIG)
