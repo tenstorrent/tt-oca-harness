@@ -750,9 +750,10 @@ regression schedules them and they earn no credit. Their Phase column reads "dev
 [[smu-test-procedures]]
 === Test Procedures
 
-Each entry below is a test body and its sequence: one card for every member
-of the wrapper `all` group (`testlists/all.toml`, `--dut smu`), and no card for
-anything else. Scenarios
+Each entry below is a test body and its sequence. The cards cover the members
+of the wrapper `all` group (`testlists/all.toml`, `--dut smu`), the
+`secure_boot` tests and the two OpenOCD tests, and nothing else. One card can
+cover several tests. Scenarios
 that cannot run or cannot pass on this bench are recorded in
 `hw/sys/smu/dv/docs/SMU_DEFERRED_DISPOSITION.adoc`, not here. The
 Checkers table lists the evidence tokens the body emits, and those tokens are
@@ -14059,12 +14060,12 @@ block-level evidence, not SMU integration evidence.
 |`fw_boot` |4 |The firmware boot smokes, the SMC firmware fabric leaf and the elaboration leaf; needs the RISC-V toolchain, so no workflow schedules it
 |`elaboration` |1 |The elaboration leaf alone
 |`fabric` |32 |The fabric and filter leaves; every member is in `hosted`
-|`smc_under_smu` |27 |The SMC-facing leaves reached through the SMU; every member is in `hosted`
-|`dtp_under_smu` |37 |The DTP-facing leaves reached through the SMU; every member is in `hosted` except `smu_dtp_jtag_chain_length_test`, which has no entry in this plan and takes no credit
+|`smc_under_smu` |28 |The SMC-facing leaves reached through the SMU; every member is in `hosted`
+|`dtp_under_smu` |39 |The DTP-facing leaves reached through the SMU; every member is in `hosted` except `smu_dtp_jtag_chain_length_test`, which has no entry in this plan and takes no credit
 |`smoke` |2 |The PR gate: `sim.yml` runs `--items smoke` on every hardware diff. Toolchain-free by construction
-|`hosted` |173 |The toolchain-free nightly and weekly set (`regress.yml`); every leaf uses `elaboration` firmware. The name records the runner class the scheduled tiers run on, not a feature
+|`hosted` |176 |The toolchain-free nightly and weekly set (`regress.yml`); every leaf uses `elaboration` firmware. The name records the runner class the scheduled tiers run on, not a feature
 |`axi_sva` |13 |The group a VCS run of the AXI protocol checkers takes (no workflow schedules it, so its credit is conditional on a recorded run of the candidate): the leaves that drive the checked links, run with `--tool vcs`
-|`all` |221 |Every test in `testlists/all.toml`; the regression, and the denominator of this plan's wrapper cards
+|`all` |225 |The regression, and the denominator of this plan's wrapper cards: every test in `testlists/all.toml` except the five `secure_boot` tests and the two OpenOCD tests
 |`sep_real_fw` |14 |Wrapper leaves that boot real SEP DV firmware images
 |`sep_entropy` |1 |The firmware-driven entropy stack
 |`sep_probe` |1 |The probe leaf that keeps SEP instruction retirement live while the TAP answers
