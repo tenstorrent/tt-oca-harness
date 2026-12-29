@@ -179,7 +179,6 @@ SBA_POLL_LIMIT = 16
 # sbbusy polls (write one, reads two).
 EXPECTED_SITE_KINDS = {"gate": 1, "op_capture": 5, "dmi_retry": 16, "sba_busy": 3}
 STEPS = ("S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10", "S11")
-SCANNED_STEPS = STEPS[:-1]
 FENCE_CYCLES = 2
 CHECK_ORDER = (
     "CHK-DBG-SMC-DM-SETUP",
@@ -214,6 +213,11 @@ def _field(word: int, lsb: int, mask: int) -> int:
 
 class smu_dtp_smc_dm_dmi_test_seq:
     """SMC debug module reset release, capability read-backs and system-bus access."""
+
+    # What `_finish` grades; a subclass with other steps sets its own.
+    steps = STEPS
+    check_order = CHECK_ORDER
+    site_kinds = EXPECTED_SITE_KINDS
 
     def __init__(self, test) -> None:
         self.test = test
@@ -942,7 +946,7 @@ class smu_dtp_smc_dm_dmi_test_seq:
 
     async def _finish(self) -> None:
         sb = self.sb
-        await self._mark("S11", "ordered checker lines, wait sites and the pass stamp")
+        await self._mark(self.steps[-1], "ordered checker lines, wait sites and the pass stamp")
         self._queue_checks()
         failures: list[str] = []
 
@@ -952,7 +956,7 @@ class smu_dtp_smc_dm_dmi_test_seq:
             except AssertionError as exc:
                 failures.append(str(exc))
 
-        for chk in CHECK_ORDER:
+        for chk in self.check_order:
             proof, legs = self.checks[chk]
             self._log(f"{chk}: {proof}")
             for name, got, want in legs:
@@ -969,29 +973,31 @@ class smu_dtp_smc_dm_dmi_test_seq:
         no_last = [rec["label"] for rec in self.sites if not rec["last"]]
         self._log(
             f"CHK-TIMEOUT-PATHS: sites={len(self.sites)} kinds={kinds} expired={expired} "
-            f"without_last_state={no_last} (want kinds {EXPECTED_SITE_KINDS}, expired 0)"
+            f"without_last_state={no_last} (want kinds {self.site_kinds}, expired 0)"
         )
         run_check(
             "CHK-TIMEOUT-PATHS",
-            "wait records",
+            "CHK-TIMEOUT-PATHS wait records",
             (expired, no_last, kinds),
-            (0, [], EXPECTED_SITE_KINDS),
+            (0, [], self.site_kinds),
         )
 
         await ClockCycles(self.dut.clk_smu_i, FENCE_CYCLES)
         self.step_ns["PASS"] = self._now()
         self.step_scans["PASS"] = self.scans
-        order = [*STEPS, "PASS"]
+        reached = [step for step in self.steps if step in self.step_ns]
+        order = [*reached, "PASS"]
         stamps = [self.step_ns[s] for s in order]
         deltas = [b - a for a, b in zip(stamps, stamps[1:])]
         counts = tuple(
-            self.step_scans[b] - self.step_scans[a] for a, b in zip(SCANNED_STEPS, STEPS[1:])
+            self.step_scans[b] - self.step_scans[a] for a, b in zip(reached, reached[1:])
         )
         fence = "<".join(f"{s}@{t:.1f}" for s, t in zip(order, stamps))
         self._log(
             f"CHK-NONVAC: ordered sim-time fence {fence} scans={self.scans} polls={self.polls} "
-            f"scans per step S1..S10={counts}"
+            f"scans per step {reached[0]}..{reached[-2]}={counts}"
         )
+        run_check("CHK-NONVAC", "CHK-NONVAC steps reached", tuple(reached), tuple(self.steps))
         run_check(
             "CHK-NONVAC", "CHK-NONVAC ordered sim-time fence", all(d > 0 for d in deltas), True
         )
@@ -999,7 +1005,7 @@ class smu_dtp_smc_dm_dmi_test_seq:
             "CHK-NONVAC",
             "CHK-NONVAC scans per step",
             tuple(n > 0 for n in counts),
-            (True,) * len(SCANNED_STEPS),
+            (True,) * len(counts),
         )
         if failures:
             raise AssertionError(f"{len(failures)} checker compare(s) failed: {failures}")

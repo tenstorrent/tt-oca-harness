@@ -53,7 +53,7 @@ class dtp_bypass_ref_model extends ocah_ref_model #(ocah_jtag_scan_item, dtp_exp
 
   function void write_dtp_bypass_event(ocah_jtag_event t);
     void'(m_model.sync_power_on_reset(tb_vif.por_assert_count));
-    void'(m_model.on_event(t));
+    void'(m_model.on_event(t, tb_vif.tlr_rst_bypassed));
   endfunction
 
   protected function void predict_dr_scan(ocah_jtag_scan_item t, dtp_expected_item exp);

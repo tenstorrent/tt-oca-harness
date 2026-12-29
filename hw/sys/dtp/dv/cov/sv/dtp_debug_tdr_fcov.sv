@@ -32,6 +32,7 @@ module dtp_debug_tdr_fcov (
   input wire [15:0] tap_state_i,
   input wire [63:0] inst_decoded_i,
   input wire        ptap_stap_select_i,  // PTAP 3DCR select: the STAP chain drives TDO
+  input wire        tlr_rst_bypassed_i,  // test_en_i holds the TAP resets off Test-Logic-Reset
 
   // Flattened TDR outputs (TCK domain)
   input wire        ic_reset_smc_ovrd_i,
@@ -128,9 +129,11 @@ module dtp_debug_tdr_fcov (
   wire tap_reset_done = tap_rst_seen_q && !in_reset;
   // TMS reaches Test-Logic-Reset only from Select-IR-Scan. The
   // Test-Logic-Reset reset applies on the falling edge after entry, so the
-  // next rising edge sees its result.
+  // next rising edge sees its result. While the reset bypass is active
+  // Test-Logic-Reset resets nothing, so no outcome is judged.
   wire tlr_entered = (tap_state_i == jtag_tap_pkg::TEST_LOGIC_RESET)
-      && (tap_state_prev == jtag_tap_pkg::SELECT_IR_SCAN) && !in_reset && !tap_rst_seen_q;
+      && (tap_state_prev == jtag_tap_pkg::SELECT_IR_SCAN) && !in_reset && !tap_rst_seen_q
+      && !tlr_rst_bypassed_i;
 
   logic [63:0] tdi_accum_q, tdo_accum_q;
   logic [6:0] shift_count_q;

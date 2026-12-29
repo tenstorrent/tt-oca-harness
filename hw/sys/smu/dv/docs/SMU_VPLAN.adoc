@@ -34,7 +34,7 @@ negative plusarg must fail the run.
 === Verification Strategy
 
 The SMU is verified at its own boundary on the production wrapper
-(`hw/top/smu_wrapper.sv`, one compile profile, `compile_smu_chiplet`): the
+(`hw/top/smu_wrapper.sv`, compile profile `compile_smu_chiplet`): the
 SMC, DTP and SEP below it are real RTL, the SEP runs its EL2 core, and the
 external SMN fabric is driven by the shared AXI VIP. Four surfaces are covered
 on the wrapper, plus the SEP firmware set:
@@ -284,7 +284,10 @@ the open-source IP integration attached). The behaviours below sit inside a bloc
 plan owns, behind a pad the bench does not model, or on a path the tree has
 no stimulus for; a green SMU regression says nothing about them, and
 `hw/sys/smu/dv/docs/SMU_DEFERRED_DISPOSITION.adoc` records the disposition of
-every name that was catalogued against them.
+every name that was catalogued against them. A second profile,
+`test_rst_bypass`, differs only in `SMC_DM_TEST_RST_BYPASS_ENABLE` and
+`JTAG_TEST_RST_BYPASS_ENABLE`, and serves
+<<sec-236-smu_smc_dm_test_rst_bypass_test>>.
 
 [cols="1,2",options="header",]
 |===
@@ -312,7 +315,7 @@ membership for `--dut smu` is `testlists/all.toml`.
 [cols=",",options="header",]
 |===
 |Field |Value
-|DUT |`--dut smu` → `hw/top/smu_wrapper.sv` under `smu_wrapper_uvm_top`, on its compile profile `compile_smu_chiplet` (alias `smu_wrapper`)
+|DUT |`--dut smu` → `hw/top/smu_wrapper.sv` under `smu_wrapper_uvm_top`, on the compile profile `compile_smu_chiplet` (alias `smu_wrapper`); `test_rst_bypass` for the group of the same name
 |Spec / plan |<<smu-feature-list,hosted feature list>> Features 1–7
 |Coverage intent |`TEST_EVIDENCE` tokens for feature credit; the `cov/sv` cover properties (the `user` family) on Verilator and VCS, and toggle over the SMU's own logic on VCS (`hw/sys/smu/dv/docs/SMU_COVERAGE_POLICY.adoc`)
 |Checker |`SmuScoreboard` named `evidence=` / `expect_*` tokens + `results.xml`
@@ -439,8 +442,9 @@ Signoff Package; this table is the credit decision.
 |F1 GPIO strap |none: `smc_wrapper` declares no `captured_straps_i`, so the feature has no testcase in this package (`hw/sys/smu/dv/docs/SMU_DEFERRED_DISPOSITION.adoc`) |none |none |none |NO
 |F1 boot-sequence gate |`smu_ext_boot_seq_gate_test` |`hosted`, `smoke` |`smu_boot_fcov` `c_ext_boot_seq_done`, `smu_rst_fcov` `c_reset_release_after_boot_seq_done` |`CHK-BOOT-SEQ-GATE` |YES
 |F1 mailbox IRQ export |`smu_smc_mailbox_int_test` |`hosted`, `smc_under_smu` |`smu_ext_fcov` `c_mailbox_irq_out_width_32` |`CHK-SMC-MBX-IRQ-EXT-S2` |YES
-|F2 Real SEP under SMU |`smu_sep_smoke_test` |`fw_boot`, `all` |none |`SEP_BOOT_ROM_OK` (F1 observe / F6 export on the wrapper) |NO. OUT of `hosted` credit: the leaf boots SEP firmware, so its `c_build` stage needs the RISC-V toolchain and it sits in `fw_boot` / `all`, which no workflow schedules; `regress.yml` schedules `hosted` alone
+|F2 Real SEP under SMU |`smu_sep_smoke_test` |`fw_boot`, `all` |none |`SEP_BOOT_ROM_OK` (F1 observe / F6 export on the wrapper) |NO. OUT of `hosted` credit: the leaf boots SEP firmware, so its `c_build` stage needs the RISC-V toolchain and it sits in `fw_boot` / `all`, which no workflow schedules
 |F3 DTP debug and test access |PTAP / STAP / BSR / JTAG2AXI / OTP / boot-stall / IC_RESET cluster |`hosted` |`smu_dbg_fcov` (`c_jtag2axi_write_reaches_smc_csr`, `c_jtag2axi_read_returns_csr_value`, `c_smc_otp_read_response_returned`, `g_sep.c_sep_otp_read_response_returned`), `smu_dtp_fcov` override slice (`c_ovrd_field_present`, `c_val_field_active_low`), `smu_boot_fcov` (`c_boot_stall_jtag_applied`, `c_boot_stall_jtag_released`, `g_sep.c_lc_sigint_err`) |`CHK-DTP-JTAG-PTAP-S1`, `STALL_COLD_STICKY`, `CHK-OTP-SMC-MAP-RW`, `CHK-LC-SIGINT-SMC-OTP-CLOSED`, `CHK-ICGATE-*`, `J2A_*` |YES
+|F3 SMC debug module and primary TAP in test mode |`smu_smc_dm_test_rst_bypass_test`, `smu_smc_dm_test_rst_bypass_stap_dis_test` |`test_rst_bypass` |none |`CHK-SMC-DM-TEST-RST-*`, `CHK-DTP-TAP-TEST-RST-TLR`, `CHK-OVERLAP-JTAG-SCAN-RST` |YES. The weekly run of `regress.yml` has a row for the group
 |F4 AXI fabric |ID convert, filters, alias remap, fabric BAR |`hosted` |`smu_xbar_fcov` (`c_map_smc_base_programmed`, `c_axi_in_aw_accept`, `c_axi_in_rresp_okay`, `c_axi_in_bresp_decerr`, `c_no_route_ext_in_to_ext_out`), `smu_alias_fcov` (`g_sep.c_alias_path_bypasses_xbar`, `g_sep.c_sep_access_outside_window_observed_at_xbar`), `smu_ext_fcov` `c_inbound_id_width_8` |`AXI_ID_WIDTH_OK`, `AXI_NON_ATOP_OK` (non-ATOP path completes), `AXI_FILTER_OKAY` |YES for the SEP=1 fabric. The SEP=0 shape (`smu_axi_xbar` absent, direct ID converters) is OUT: no target elaborates it
 |F4 ATOP — OUT by contract |`smu_axi_atomic_operation_test` covers the non-ATOP path only |`hosted` |none |none — the `smu_axi_in` boundary contract (`doc/integrator/src/smu-composition.adoc`, AXI boundary contract) requires `AWATOP` = 0, and the SMU neither refuses nor answers an atomic (`hw/sys/smu/rtl/smu_axi_xbar.sv` builds the crossbar with `ATOPs(1'b0)`: an atomic is forwarded as an ordinary write and its read data never returns); `tb/tb_wrapper_top.sv` ties `smu_axi_in_req.aw.atop` to `'0` as the contract requires |OUT by contract: the SMU has no rejection to grade
 |AXI4 protocol on the SMU crossbar and boundary links |<<sec-113-smu_axi_out_addr_len_size_test,`smu_axi_out_addr_len_size_test`>>, <<sec-122-smu_smc_inbound_window_sweep_test,`smu_smc_inbound_window_sweep_test`>>, <<sec-050-smu_dtp_jtag2axi_smc_rw_matrix_test,`smu_dtp_jtag2axi_smc_rw_matrix_test`>>, <<sec-079-smu_wrapper_jtag_ptap_test,`smu_wrapper_jtag_ptap_test`>>, <<sec-093-smu_sep_bidirect_test,`smu_sep_bidirect_test`>> |`axi_sva`, `fabric`, `dtp_under_smu`, `sep_probe`, `sep_real_fw`, `hosted`, `all` |none (protocol checker, no coverage point) |`CHK-AXI-SVA-SMU-IN`, `CHK-AXI-SVA-SMU-OUT`, `CHK-AXI-SVA-XBAR-SEP-OUT`, `CHK-AXI-SVA-XBAR-SMC-OUT`, `CHK-AXI-SVA-XBAR-EXT-IN`, `CHK-AXI-SVA-XBAR-SEP-IN`, `CHK-AXI-SVA-XBAR-SMC-IN`, `CHK-AXI-SVA-XBAR-EXT-OUT`, `CHK-AXI-SVA-SEP-TO-SMC`, `CHK-AXI-SVA-DTP-DBG` |CONDITIONAL, on VCS only: YES for all ten ports for a candidate that carries the result of a VCS run of the `axi_sva` group (`--dut smu --tool vcs --items axi_sva`; the VCS `all` run includes it, <<smu-dv-functional-coverage-plan>>) made on that candidate, and NO otherwise. No workflow schedules `axi_sva` or `all` for `--dut smu`, and this tree records no such run: the X rules and the `+axi_sva_need_*` gates exist only on VCS, the `hosted` workflow runs on Verilator and grades the two-state rules only, and the `smu_wrapper_jtag_ptap_test` and `smu_sep_bidirect_test` drivers sit in `sep_probe` / `sep_real_fw`, OUT of `hosted` credit
@@ -516,8 +520,9 @@ Every card in <<smu-test-procedures>>, one row each, in card order: the
 members of the wrapper `all` group (`testlists/all.toml`, `--dut smu`), plus
 the planned entries of <<smu-vplan-phase3>>, which are in no group yet and
 read "3, planned" (a planned upgrade of a member reads "<phase>, planned
-upgrade"), and the two OpenOCD tests of
-<<sec-235-smu_dtp_jtag2axi_openocd_test>>, which run on demand. The
+upgrade"), the two OpenOCD tests of
+<<sec-235-smu_dtp_jtag2axi_openocd_test>>, which run on demand, and the two tests of
+<<sec-236-smu_smc_dm_test_rst_bypass_test>>, which run on their own build. The
 Leaf column is the family section the card sits in (`wrapper` is the
 wrapper-native SEP firmware and probe set); the Phase column is the scope
 tier of the card's entry (<<smu-vplan-tiers>>; a parked Phase 3 test would
@@ -571,6 +576,7 @@ read "3, parked", and none is); the Scenario column is the one-line intent.
 |`smu_ext_boot_seq_gate_test` |reset |1 |SMU P0 external boot-sequence gate (SMU_006)
 |`smu_ic_reset_dual_domain_illegal_test` |reset |3 |dual IC_RESET in one DR
 |`smu_ic_reset_gate_test` |reset |2 |IC_RESET overrides under the `stap_smc` and `stap_sep` debug levels (two lifecycle images)
+|`smu_smc_dm_test_rst_bypass_test` |wrapper |2 |With `SMC_DM_TEST_RST_BYPASS_ENABLE` set and `test_en_i` at 1, `scan_rst_ni` releases the SMC debug module. JTAG reaches the module through an open SMC STAP and does not reach it through a disabled one (two lifecycle images). With `JTAG_TEST_RST_BYPASS_ENABLE` set, a TMS reset keeps the instruction of the primary TAP in test mode
 |`smu_ic_reset_smc_multi_domain_test` |reset |2 |IC_RESET SMC multi-domain
 |`smu_ic_reset_ss_domain_matrix_test` |reset |2 |IC_RESET SS cold/warm domains
 |`smu_jtag_reset_override_test` |reset |2 |IC_RESET TDR override of EXT/SMC slices
@@ -752,7 +758,8 @@ regression schedules them and they earn no credit. Their Phase column reads "dev
 
 Each entry below is a test body and its sequence. The cards cover the members
 of the wrapper `all` group (`testlists/all.toml`, `--dut smu`), the
-`secure_boot` tests and the two OpenOCD tests, and nothing else. One card can
+`secure_boot` tests, the two OpenOCD tests and the two `test_rst_bypass`
+tests, and nothing else. One card can
 cover several tests. Scenarios
 that cannot run or cannot pass on this bench are recorded in
 `hw/sys/smu/dv/docs/SMU_DEFERRED_DISPOSITION.adoc`, not here. The
@@ -5745,7 +5752,7 @@ run on cocotb only.
 
 *Source Module*: `smu_smc_smoke_test` (`cocotb_wrapper/tests/`)
 
-*BFM / Model*: TB pin drive only (no external VIP); `smc_smoke` firmware mode -- the SMC runs the `smu_smc_smoke` image from ROM under the SEP=1 wrapper build (`compile_smu_chiplet`, the wrapper's one profile); verdict through `SmuSmcBootScoreboard`
+*BFM / Model*: TB pin drive only (no external VIP); `smc_smoke` firmware mode -- the SMC runs the `smu_smc_smoke` image from ROM under the SEP=1 wrapper build (`compile_smu_chiplet`); verdict through `SmuSmcBootScoreboard`
 
 *Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `fw_boot`, `all`; `timeout_sec` 1800; tags `firmware`, `smoke`, `smc`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `smu_smc_smoke` (mode `smc_smoke`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`; plusargs `+smc_rom_image=smu_smc_smoke.rom.hex`.
 
@@ -13150,6 +13157,85 @@ These tests have no SV-UVM twin, because the `remote_bitbang` server that drives
 
 '''''
 
+[[sec-236-smu_smc_dm_test_rst_bypass_test]]
+===== 236 `smu_smc_dm_test_rst_bypass_test`
+
+*Phase*: 2
+
+*Area*: SMU_WRAPPER
+
+*Source Module*: `smu_smc_dm_test_rst_bypass_test` and `smu_smc_dm_test_rst_bypass_stap_dis_test` (`cocotb_wrapper/tests/`; one sequence for both, `smu_smc_dm_test_rst_bypass_test_seq` in `cocotb_wrapper/seq_lib/`, which extends the sequence of <<sec-188-smu_dtp_smc_dm_dmi_test>>)
+
+*BFM / Model*: `ocah_jtag_vip` on the primary TAP. The bench inputs `tb_test_en` and `tb_scan_rst_assert` drive the ports `test_en_i` and `scan_rst_ni`. The observation outputs are `obs_smc_debug_reset_ctrl_o`, `obs_smc_cpu_debug_reset_n_o`, `obs_smc_dmactive_o`, `lcc_feat_ctrl_o`, `lcc_dbg_disable_stap_smc_o`, `sep_fuse_sense_done_o`, `tb_smc_jtag2axi_security_disable`, `tb_stap_smc_tms` and `tb_stap_smc_tdo_oen`
+
+*Run mode*: two testlist entries (`testlists/all.toml`, `--dut smu`) on `target = "test_rst_bypass"`, the build that sets `SMC_DM_TEST_RST_BYPASS_ENABLE` and `JTAG_TEST_RST_BYPASS_ENABLE`. Each entry has its image as `+sep_shadow_reg_preload` under `+skip_fuse_sense`. `smu_smc_dm_test_rst_bypass_test` has `sep_efuse_shadow_lc_test_dev.preload`. `smu_smc_dm_test_rst_bypass_stap_dis_test` has `sep_efuse_shadow_lc_test_dev_sys_dis_chiplet_dbg.preload`. Group `test_rst_bypass`; `timeout_sec` 1800; tags `dtp`, `smc`, `dmi`, `stap`, `lifecycle`, `test_mode`; run mode `sep_rtl`; firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator.
+
+*Randomization*: RAND-REP: the seed draws these values for each round. Two rounds run on each seed; the knob `SMU_SMC_DM_TEST_RST_BYPASS_TEST_LOOPS` sets another count.
+
+* The `clk_ref_i` cycles of each reset phase: 1 to 16 before `test_en_i` changes, 4 to 40 after.
+* The TCK count of the TAP resets in the round, with TRST or with TMS alone: 5 to 24. The TRST pulse around a change of `test_en_i` has a fixed length.
+* The TCK cycle of the last scan at which `scan_rst_ni` falls: 4 to 44.
+* The number of access attempts, 1 to 3, and the hart selection of each attempt.
+* The marker of each length scan and of each scan after a TMS reset.
+
+*Overlap*: `CHK-OVERLAP-JTAG-SCAN-RST`: `scan_rst_ni` falls in the middle of the last DMI scan of each round.
+
+*Objective*: in test mode `scan_rst_ni` is the reset of the SMC debug module when the build sets `SMC_DM_TEST_RST_BYPASS_ENABLE`. JTAG cannot reach the debug module when the SMC STAP is disabled. When the build sets `JTAG_TEST_RST_BYPASS_ENABLE`, a TMS reset keeps the instruction of the primary TAP in test mode.
+
+*Test Coverage*:
+
+* With `test_en_i` at 1 the debug module leaves reset although `RESET_CTRL` bit 24 is 0. The SMC STAP disable is then the only control between JTAG and the debug module (`hw/sys/smc/doc/clk_rst.adoc`, Debug-Module Reset in Test Mode).
+* The two entries make the same STAP select, length and DMI write scans with a different eFuse image. The first entry shows that the scans of the second one reach the module when the STAP is open.
++
+[cols="3,3,3,2",options="header",]
+|===
+|Observation in test mode |STAP open |STAP disabled |Checker
+|Feature control and SMC STAP disable |all features enabled, disable 0 |feature-control bit 1 clear, disable 1 |`CHK-SMC-DM-TEST-RST-LANE`
+|Data register length |PTAP 3DCR, SIB bits and the IDCODE register of the SMC TAP |PTAP 3DCR and SIB bits only |`CHK-SMC-DM-TEST-RST-CHAIN`
+|`dmcontrol` write with `dmactive` 1 |reads back with op 0, `dmstatus` reads `version` 2, `dmactive` 1 |`dmactive` stays 0 with the module out of reset |`CHK-SMC-DM-TEST-RST-ACCESS`
+|===
+* A low `scan_rst_ni` returns the STAP disable to its closed reset value, in both entries. The interrupted scan runs under that value. The entry with the STAP open shows the change from 0 to 1.
+* The disable does not gate the SIB of the STAP (`hw/ip/jtag/jtag_stap/doc/architecture.adoc`, Debug Disable). The length scan thus uses an SMC TAP instruction that leaves every SIB closed.
+* The bench changes `test_en_i` only while `scan_rst_ni` and TRST are low, as the reset multiplexers need (`clk_rst.adoc` and `doc/integrator/src/smu-composition.adoc`).
+* The parameter `JTAG_TEST_RST_BYPASS_ENABLE` reaches the primary TAP through the SMU. The bench loads BYPASS, resets the TAP with TMS alone, and scans. In test mode the scan returns the marker one bit late, because BYPASS stays selected. In functional mode it returns the IDCODE.
+* After each round the bench returns to functional mode, where `RESET_CTRL` bit 24 at 0 holds the debug module in reset again.
+* With the STAP open, the last step writes `RESET_CTRL` bit 24 to 1 and back to 0 in functional mode, so the debug reset must follow both levels of the functional input of the multiplexer. While the bit is 1, `scan_rst_ni` goes low once and the debug reset must stay at 1. The entry with the STAP disabled samples this input at 0 only.
+
+*Test Procedure*:
+
+[arabic]
+. In functional mode, reset the primary TAP, read IDCODE and do the TMS reset check. Start the background observation of the debug reset and of the parked STAP pins at every `clk_ref_i` edge.
+. Drive `scan_rst_ni` low. Drive `test_en_i` high while TRST is low. Drive `scan_rst_ni` high.
+. Wait for `sep_fuse_sense_done_o`, read IDCODE and do the TMS reset check. Compare `lcc_feat_ctrl_o` and the SMC STAP disable with the values of the image.
+. For each attempt, reset the TAP, select the SMC STAP and measure the data register length with a random marker. Write `dmactive`, then write the hart selection. With the STAP open, read `dmcontrol` and `dmstatus`.
+. Start one more DMI write scan and drive `scan_rst_ni` low during that scan. After the scan, compare the SMC STAP disable with 1. Drive `test_en_i` low while TRST is low, then `scan_rst_ni` high. Wait for the reset releases, read IDCODE, do the TMS reset check, and compare the debug reset and `dmactive` with 0.
+. Repeat steps 2 to 5 for each round.
+. With the STAP open, wait for the SMC JTAG2AXI gate to open in functional mode, and read `RESET_CTRL`. Write bit 24 to 1, then to 0, and compare the debug reset after each write. Between the two writes, drive `scan_rst_ni` low and high again, and compare the debug reset with 1 while it is low.
+. Report every checker.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-SMC-DM-TEST-RST-MUX` |At every `clk_ref_i` edge the reset of the debug module equals `RESET_CTRL` bit 24 in functional mode and `scan_rst_ni` in test mode. All three modes are sampled. After each return to functional mode the reset and `dmactive` read 0. With the STAP open, the reset reads 1 after `RESET_CTRL` bit 24 is written to 1, stays at 1 while `scan_rst_ni` is low, and reads 0 after bit 24 is written to 0
+|`CHK-SMC-DM-TEST-RST-LANE` |After the eFuse sense of each round, `lcc_feat_ctrl_o` and `lcc_dbg_disable_stap_smc_o` equal the values of the image. After the interrupted scan of each round, with `scan_rst_ni` still low, `lcc_dbg_disable_stap_smc_o` reads 1
+|`CHK-SMC-DM-TEST-RST-GATE` |At every `clk_ref_i` edge with the SMC STAP disable at 1, the host TMS of that STAP is parked, its TDO enable is 0 and `dmactive` is 0. In the entry with the STAP disabled, TCK edges of scans in test mode are among those samples
+|`CHK-SMC-DM-TEST-RST-CHAIN` |A random marker comes back from TDI to TDO after exactly the expected data register length
+|`CHK-SMC-DM-TEST-RST-ACCESS` |STAP open: the DMI write reads back with op 0, `dmstatus` reads `version` 2 with op 0, and `dmactive` reads 1. STAP disabled: after the same scans `dmactive` reads 0 and the debug module is out of reset. Both: `RESET_CTRL` bit 24 is still 0 after the scans of each attempt
+|`CHK-SMC-DM-TEST-RST-IDCODE` |The primary TAP returns the documented IDCODE before test mode, in test mode and after each round
+|`CHK-DTP-TAP-TEST-RST-TLR` |BYPASS is loaded and TMS alone resets the primary TAP. In test mode the next scan returns the marker one bit late. Before test mode and after each round it returns the documented IDCODE
+|`CHK-OVERLAP-JTAG-SCAN-RST` |In each round, at least one TCK edge of a scan falls while `scan_rst_ni` is low
+|`CHK-NONVAC` |The run reaches every step, the steps have rising time stamps, and each step before the last has at least one scan
+|`CHK-TIMEOUT-PATHS` |The waits for the eFuse sense, the reset releases, the DMI responses, the JTAG2AXI gate and accesses, and the parallel tasks end inside their bounds, with the planned number of waits of each kind. An expired wait ends the rounds, and every checker then reports
+|===
+
+*Pass Criteria*: every checker above holds in both entries and the scoreboard reports zero errors. Enrolled in: `test_rst_bypass`.
+
+*Scope limit*: `obs_smc_debug_reset_ctrl_o`, `obs_smc_cpu_debug_reset_n_o` and `obs_smc_dmactive_o` read signals inside the SMC CPU wrapper, because no port carries them. `CHK-SMC-DM-TEST-RST-CHAIN` and, with the STAP open, `CHK-SMC-DM-TEST-RST-ACCESS` grade the same access at the JTAG port. The test runs on cocotb only, because the SV-UVM realization has no sequence for the DMI of the SMC debug module. The SEP debug module is out of scope. For the reset bypass of the DTP TAP, the test shows that the SMU connects the parameter and `test_en_i` to the TAP; `dtp_jtag_test_rst_bypass_test` of the DTP bench owns the behaviour of the TAP itself.
+
+'''''
+
 [[smu-vplan-phase3]]
 === Phase 3 Tests
 
@@ -13835,7 +13921,7 @@ The column "Tests that use it" names the entries whose checks read the tap.
 |STAP host TMS and TDO-enable samplers
 |Existing bench observation outputs (`tb_stap_sep_tms`, `tb_stap_smc_tms`, the TDO-enable lanes)
 |The parked or following level of a secondary TAP's host TMS and its TDO enable while the primary TAP toggles.
-|`smu_sep_stap_hold_reset_test`, `smu_dtp_smc_dm_dmi_test`, the lifecycle leaves
+|`smu_sep_stap_hold_reset_test`, `smu_dtp_smc_dm_dmi_test`, `smu_smc_dm_test_rst_bypass_test`, the lifecycle leaves
 |SMU_WRAPPER
 |Key Manager ROM port taps
 |Read-only tap (`tb_km_rom_clk`, `tb_km_rom_req`, `tb_km_rom_addr`, `tb_km_rom_rdata`, `tb_km_rom_parity`, `tb/tb_wrapper_top.sv`)
@@ -14072,7 +14158,8 @@ block-level evidence, not SMU integration evidence.
 |`smoke` |2 |The PR gate: `sim.yml` runs `--items smoke` on every hardware diff. Toolchain-free by construction
 |`hosted` |176 |The toolchain-free nightly and weekly set (`regress.yml`); every leaf uses `elaboration` firmware. The name records the runner class the scheduled tiers run on, not a feature
 |`axi_sva` |13 |The group a VCS run of the AXI protocol checkers takes (no workflow schedules it, so its credit is conditional on a recorded run of the candidate): the leaves that drive the checked links, run with `--tool vcs`
-|`all` |225 |The regression, and the denominator of this plan's wrapper cards: every test in `testlists/all.toml` except the five `secure_boot` tests and the two OpenOCD tests
+|`all` |225 |The regression, and the denominator of this plan's wrapper cards: every test in `testlists/all.toml` except the five `secure_boot` tests, the two OpenOCD tests and the two `test_rst_bypass` tests
+|`test_rst_bypass` |2 |The leaves of the build that sets `SMC_DM_TEST_RST_BYPASS_ENABLE` and `JTAG_TEST_RST_BYPASS_ENABLE`; the weekly run of `regress.yml` has a row for this group. Not in `all`, because the VCS coverage setup names one design database
 |`sep_real_fw` |14 |Wrapper leaves that boot real SEP DV firmware images
 |`sep_entropy` |1 |The firmware-driven entropy stack
 |`sep_probe` |1 |The probe leaf that keeps SEP instruction retirement live while the TAP answers
@@ -14228,6 +14315,7 @@ emits; the map must not invent a checkbox the body cannot prove.
 |`smu_jtag_chain_enhanced_test` |F3 |dtp_under_smu, hosted |`JTAG_CHAIN_ENHANCED_OK`
 |`smu_boot_stall_jtag_cold_reset_matrix_test` |F3 |dtp_under_smu, hosted |`STALL_COLD_STICKY`
 |`smu_ic_reset_gate_test` |F3 |dtp_under_smu, hosted |`CHK-ICGATE-POSTURE`, `CHK-ICGATE-SS`, `CHK-ICGATE-EXT`, `CHK-ICGATE-SEP`, `CHK-ICGATE-READBACK`, `CHK-ICGATE-UNGATED`
+|`smu_smc_dm_test_rst_bypass_test`, `smu_smc_dm_test_rst_bypass_stap_dis_test` |F3 |test_rst_bypass |`CHK-DTP-TAP-TEST-RST-TLR`, `CHK-SMC-DM-TEST-RST-MUX`, `CHK-SMC-DM-TEST-RST-LANE`, `CHK-SMC-DM-TEST-RST-GATE`, `CHK-SMC-DM-TEST-RST-CHAIN`, `CHK-SMC-DM-TEST-RST-ACCESS`, `CHK-SMC-DM-TEST-RST-IDCODE`, `CHK-OVERLAP-JTAG-SCAN-RST`, `CHK-NONVAC`, `CHK-TIMEOUT-PATHS`
 |`smu_ic_reset_smc_multi_domain_test` |F3 |dtp_under_smu, hosted |`IC_RESET_DOMAIN_EXCL`, `IC_RESET_GATED_UNDER_COOL`, `IC_RESET_PAIR_WRITE_BACK`, `IC_RESET_FINAL_IDLE`
 |`smu_ic_reset_dual_domain_illegal_test` |F3 |dtp_under_smu, hosted |`IC_RESET_DUAL_PACK`
 |`smu_boot_stall_vs_ic_reset_priority_test` |F3 |dtp_under_smu, hosted |`STALL_VS_IC_RESET`, `IC_RESET_TRST_CLEAR`, `IC_RESET_TLR_HOLD`

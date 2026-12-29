@@ -133,10 +133,12 @@ class dtp_scan_base_test_seq extends dtp_jtag_base_test_seq;
   // through to TDO. The captured bits are checked against the model
   // (CHK-SCAN-CHAIN): a SIB captures its effective state, an open
   // instrument its stored register. new_pattern < 0 keeps the stored SIB
-  // bits; width 0 scans exactly the chain.
+  // bits; width 0 scans exactly the chain. With load_instruction at 0 the
+  // scan runs under the instruction the TAP already holds.
   task ijtag_scan(input sep_lifecycle_ctrl_pkg::dbg_disable_t d, input int new_pattern,
                   input bit [63:0] new_inst[int], input int unsigned width, input bit [63:0] marker,
-                  input string context_s, output bit [63:0] observed);
+                  input string context_s, output bit [63:0] observed,
+                  input bit load_instruction = 1'b1);
     int unsigned chain_len = ijtag_model.chain_len(d);
     int unsigned scan_width = (width == 0) ? chain_len : width;
     int unsigned expected_len;
@@ -146,7 +148,7 @@ class dtp_scan_base_test_seq extends dtp_jtag_base_test_seq;
     ijtag_model.expected_capture(d, expected, expected_len);
     `uvm_info(get_type_name(), $sformatf("%s SELECT_IJTAG scan value=0x%0h width=%0d chain_len=%0d",
                                          context_s, value, scan_width, chain_len), UVM_MEDIUM)
-    load_ir(6'(SELECT_IJTAG_INSTR));
+    if (load_instruction) load_ir(6'(SELECT_IJTAG_INSTR));
     shift_dr(value, scan_width, observed);
     ijtag_model.apply_scan(d, new_pattern, new_inst);
     family_check("CHK-SCAN-CHAIN", "ijtag_chain_readback", observed & ocah_rng::bit_mask(chain_len),

@@ -63,9 +63,15 @@ def _selftest_ir_model() -> None:
     active instruction unknown while the shifted value stays known, a
     TAP_3DCR write that sets stap_sel with config_hold so a TMS
     Test-Logic-Reset keeps the select, TRST and power-on reset clearing it,
-    and a one-bit TAP_3DCR scan.
+    a one-bit TAP_3DCR scan, and a TMS reset under the Test-Logic-Reset
+    bypass, which keeps the instruction and the select until TRST.
     """
-    state = {"tap": OcahJtagState.TEST_LOGIC_RESET, "acc": [], "kind": ""}
+    state = {
+        "tap": OcahJtagState.TEST_LOGIC_RESET,
+        "acc": [],
+        "kind": "",
+        "tlr_rst_bypassed": False,
+    }
     model = DtpJtagIrModel()
     model.sync_power_on_reset(0)
 
@@ -89,7 +95,17 @@ def _selftest_ir_model() -> None:
                 bit_count=len(bits),
             )
             (model.on_ir_scan if item.is_ir else model.on_dr_scan)(item)
-        return model.on_event(OcahJtagEvent(kind="STEP", tms=tms, tdi=tdi))
+        return model.on_event(
+            OcahJtagEvent(kind="STEP", tms=tms, tdi=tdi),
+            tlr_rst_bypassed=state["tlr_rst_bypassed"],
+        )
+
+    def assert_trst() -> None:
+        model.on_event(
+            OcahJtagEvent(kind="TRST", trst_n=0, trst_asserted=1),
+            tlr_rst_bypassed=state["tlr_rst_bypassed"],
+        )
+        state["tap"] = OcahJtagState.TEST_LOGIC_RESET
 
     def tlr() -> None:
         for _ in range(5):
@@ -122,7 +138,7 @@ def _selftest_ir_model() -> None:
     assert not model.ptap_select_clear(), "TAP_3DCR scan should set stap_sel"
     tlr()
     assert not model.ptap_select_clear(), "config_hold keeps the select through a TMS reset"
-    model.on_event(OcahJtagEvent(kind="TRST", trst_n=0, trst_asserted=1))
+    assert_trst()
     assert model.ptap_select_clear(), "TRST clears the 3DCR"
     tlr()
     scan(True, int(DtpJtagInstr.TAP_3DCR), DTP_IR_WIDTH)
@@ -138,6 +154,19 @@ def _selftest_ir_model() -> None:
     scan(True, int(DtpJtagInstr.TAP_3DCR), DTP_IR_WIDTH)
     scan(False, 0b1, 1)
     assert not model.ptap_select_clear(), "a one-bit scan sets stap_sel"
+    assert_trst()
+    state["tlr_rst_bypassed"] = True
+    model.take_tap_reset()
+    step(0)
+    scan(True, int(DtpJtagInstr.TAP_3DCR), DTP_IR_WIDTH)
+    scan(False, 0b10, 2)
+    tlr()
+    assert model.ir() == int(DtpJtagInstr.TAP_3DCR), "a bypassed TMS reset keeps the instruction"
+    assert not model.ptap_select_clear(), "a bypassed TMS reset keeps the select"
+    assert not model.take_tap_reset(), "a bypassed TMS reset is no TAP reset"
+    assert_trst()
+    assert model.ir() == int(DtpJtagInstr.IDCODE), "TRST loads IDCODE under the bypass"
+    assert model.ptap_select_clear(), "TRST clears the 3DCR under the bypass"
 
 
 def _selftest_ijtag() -> None:

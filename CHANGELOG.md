@@ -82,6 +82,10 @@ ports) may change in any release; the notes list what an adopter must change.
   the output of a flip-flop on `clk_smc_i`. A request from a register or from the
   isolation sequence appears on the same clock edge as before, and a request
   from the isolation pin appears one `clk_smc_i` cycle later.
+- An SMC DMA read of `NEXT_ID_0` in the cycle the engine accepted a pending
+  launch started a second transfer that reused the ID of the accepted command,
+  so two transfers showed one ID. A read while a launch is pending now starts
+  nothing (#4699).
 
 ## [0.8.1] - 2026-12-23 (Beta)
 

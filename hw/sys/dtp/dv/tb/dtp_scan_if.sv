@@ -14,9 +14,11 @@ interface dtp_scan_if;
   // jtag_bsr_host_scan_ctrl_o). select is qualified by the boundary-scan
   // instructions; the capture/shift/update strobes are the TAP's DR strobes
   // under every instruction; run_test_idle and test_logic_reset decode the
-  // TAP state; runbist follows the RUNBIST instruction decode; chrst_n is the
+  // TAP state; runbist follows the RUNBIST instruction decode; rst_n is the
+  // active-low TAP register reset, low in Test-Logic-Reset; chrst_n is the
   // active-low TMP conditional reset, low in Test-Logic-Reset unless
-  // persistence is on.
+  // persistence is on. In a DTP_TEST_RST_BYPASS build, both follow TRST AND
+  // power-on reset while test_en_i is 1.
   logic jtag_bsr_select;
   logic jtag_bsr_shift_en;
   logic jtag_bsr_capture_en;
@@ -25,6 +27,7 @@ interface dtp_scan_if;
   logic jtag_bsr_test_logic_reset;
   logic jtag_bsr_runbist;
   logic jtag_bsr_chrst_n;
+  logic jtag_bsr_rst_n;
 
   // iJTAG SIB scan controls (driven by tb_top): the secure DFT, non-secure
   // DFT, and DFD host scan chains. The non-secure DFT host also exposes the

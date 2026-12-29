@@ -708,6 +708,31 @@ flags = [
   "+define+PRINTF_COND=0",
 ]
 
+# SMU_TEST_RST_BYPASS elaborates the DUT with SMC_DM_TEST_RST_BYPASS_ENABLE and
+# JTAG_TEST_RST_BYPASS_ENABLE set (tb/tb_wrapper_top.sv). While test_en_i is 1,
+# scan_rst_ni is the reset of the SMC debug module, and a TMS reset does not reset the
+# instruction of the primary TAP. The tool flags are those of compile_smu_chiplet.
+[targets.test_rst_bypass]
+description = "OSS smu_wrapper with both test-mode reset bypasses set"
+build_dir = "hw/sys/smu/dv/build/test_rst_bypass/cocotb_wrapper"
+defines = ["SMU_TEST_RST_BYPASS"]
+pinned_only = true
+
+[targets.test_rst_bypass.tools.verilator]
+flags = [
+  "-Wno-BLKLOOPINIT",
+  "+define+PRINTF_COND=0",
+  "-Werror-COVERIGN",
+  "+define+VERILATOR",
+  "+define+ASSERTS_OFF",
+  "--assert",
+]
+
+[targets.test_rst_bypass.tools.vcs]
+flags = [
+  "+define+PRINTF_COND=0",
+]
+
 # --- SV-UVM framework overlay (selected by `--framework uvm`; VCS via the shared native
 # profile). Shares the DUT RTL recipe above; only the SV-UVM deltas live here. ONE top module
 # for both frameworks: +define+UVM (from the profile's [frameworks.uvm] overlay) switches

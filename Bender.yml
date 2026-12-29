@@ -180,7 +180,7 @@ vendor_package:
   # idma: vendored src; generated bundle lives in overlay/.
   - name: idma
     target_dir: "vendor/pulp-platform/idma/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-iDMA.git", rev: "c4853c895bc0618f62df97453046f4014dc513d4" }
+    upstream: { git: "https://github.com/tenstorrent/tt-iDMA.git", rev: "1a25d28c40f1a02d41dde8e193b3edc36685e759" }
     include_from_upstream:
       - "src"
     patch_dir: "vendor/pulp-platform/idma/patches"

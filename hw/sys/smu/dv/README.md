@@ -19,12 +19,14 @@ traceability matrix, the release matrix and the component scope),
 
 **DUT.** `--dut smu` builds `hw/top/smu_wrapper.sv` -- the SMU with the
 open-source IP integration attached -- under `tb/tb_wrapper_top.sv`
-(`smu_wrapper_uvm_top`), in one compile profile, `compile_smu_chiplet`
-(`SEP=1`, the real SEP EL2 core). Every leaf of the regression runs on that
+(`smu_wrapper_uvm_top`), in the compile profile `compile_smu_chiplet`
+(`SEP=1`, the real SEP EL2 core). Every leaf of `hosted` and `all` runs on that
 elaboration, so a regression pays one Verilator build and coverage merges across
-the whole selection. `smu_wrapper` is a registered
+the whole selection. A second profile, `test_rst_bypass`, sets
+`SMC_DM_TEST_RST_BYPASS_ENABLE` and `JTAG_TEST_RST_BYPASS_ENABLE` for the two
+leaves of the group with the same name. `smu_wrapper` is a registered
 alias of `smu` (`hw/common/dv/configs/duts.toml`), so the two names resolve to
-one config, one build cache and one identity; logs carry `DUT_TAG=WRAPPER`.
+one config and one identity; logs carry `DUT_TAG=WRAPPER`.
 The `SEP=0` composition (`smu #(.CFG(smu_pkg::NoSepCfg))`: no crossbar, direct ID converters,
 SEP aperture and lifecycle tie-offs) is not elaborated by this package; the
 names that need it, and the JTAG2AXI abort scenario, which the bridge as built
@@ -275,7 +277,7 @@ Every directory and top-level file under `dv/` is listed here.
 | `uvm/{env,seq_lib,tests}/` | the SV-UVM realization (`--framework uvm`): `env/` holds the bench constants, the two cfg levels, the virtual sequencer, the SMU-level reference models, the reset-release monitor, `smu_scoreboard` and `smu_env`; `seq_lib/` `smu_base_test_seq`, which starts the DTP operation sequences of `dtp_seq_lib_pkg` and packs the JTAG2AXI DMI scans through the `dtp_env_pkg` codec, and one scenario sequence per bound test; `tests/` `smu_base_test`, one thin test class per scenario and the `smu_tests.sv` manifest the top includes |
 | `testlists/` | `all.toml`, the SMU regression and the one root `smu_sim_cfg.toml` selects |
 | `tools/` | `smu_wrapper_tb_readiness_test.py`, the static readiness gates below, and `smu_jtag2axi_openocd.py`, which validates OpenOCD on the JTAG2AXI bridges of a build |
-| `smu_sim_cfg.toml` | the `--dut smu` launch config: Bender targets, the single compile profile, run modes, `c_build` stages, the coverage scope and policy files |
+| `smu_sim_cfg.toml` | the `--dut smu` launch config: Bender targets, the compile profiles, run modes, `c_build` stages, the coverage scope and policy files |
 | `build/` | generated: models, firmware, `build/runs/`; gitignored |
 
 `assets/`, `cocotb_wrapper/`, `fw/`, `tools/` and `uvm/` are additional to the shared
@@ -476,9 +478,9 @@ check. It also has the number of Run-Test/Idle cycles at which OpenOCD's busy re
 ## Enrollment
 
 `--dut smu` carries the regression: `all` is every entry of
-`testlists/all.toml` outside the `secure_boot` development group and the two OpenOCD tests,
-`hosted` is the toolchain-free subset the workflows run, and the rest of `all` is the SEP
-firmware set.
+`testlists/all.toml` outside the `secure_boot` development group, the two OpenOCD tests and
+the two `test_rst_bypass` tests, `hosted` is the toolchain-free subset the workflows run,
+and the rest of `all` is the SEP firmware set.
 
 Every other test entry of the testlist is in `all`, and every test module under
 `cocotb_wrapper/tests/` has an entry. Names that cannot run or cannot pass on
