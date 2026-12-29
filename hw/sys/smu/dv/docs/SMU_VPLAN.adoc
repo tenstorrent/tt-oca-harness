@@ -13165,7 +13165,7 @@ These tests have no SV-UVM twin, because the `remote_bitbang` server that drives
 
 *Source Module*: `smu_smc_dm_test_rst_bypass_test` and `smu_smc_dm_test_rst_bypass_stap_dis_test` (`cocotb_wrapper/tests/`; one sequence for both, `smu_smc_dm_test_rst_bypass_test_seq` in `cocotb_wrapper/seq_lib/`, which extends the sequence of <<sec-188-smu_dtp_smc_dm_dmi_test>>)
 
-*BFM / Model*: `ocah_jtag_vip` on the primary TAP. The bench inputs `tb_test_en` and `tb_scan_rst_assert` drive the ports `test_en_i` and `scan_rst_ni`. The observation outputs are `obs_smc_debug_reset_ctrl_o`, `obs_smc_cpu_debug_reset_n_o`, `obs_smc_dmactive_o`, `lcc_feat_ctrl_o`, `lcc_dbg_disable_stap_smc_o`, `sep_fuse_sense_done_o`, `tb_stap_smc_tms` and `tb_stap_smc_tdo_oen`
+*BFM / Model*: `ocah_jtag_vip` on the primary TAP. The bench inputs `tb_test_en` and `tb_scan_rst_assert` drive the ports `test_en_i` and `scan_rst_ni`. The observation outputs are `obs_smc_debug_reset_ctrl_o`, `obs_smc_cpu_debug_reset_n_o`, `obs_smc_dmactive_o`, `lcc_feat_ctrl_o`, `lcc_dbg_disable_stap_smc_o`, `sep_fuse_sense_done_o`, `tb_smc_jtag2axi_security_disable`, `tb_stap_smc_tms` and `tb_stap_smc_tdo_oen`
 
 *Run mode*: two testlist entries (`testlists/all.toml`, `--dut smu`) on `target = "dm_test_rst_bypass"`, the build that sets `SMC_DM_TEST_RST_BYPASS_ENABLE`. Each entry has its image as `+sep_shadow_reg_preload` under `+skip_fuse_sense`. `smu_smc_dm_test_rst_bypass_test` has `sep_efuse_shadow_lc_test_dev.preload`. `smu_smc_dm_test_rst_bypass_stap_dis_test` has `sep_efuse_shadow_lc_test_dev_sys_dis_chiplet_dbg.preload`. Group `dm_test_rst_bypass`; `timeout_sec` 1800; tags `dtp`, `smc`, `dmi`, `stap`, `lifecycle`, `test_mode`; run mode `sep_rtl`; firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator.
 
@@ -13193,10 +13193,11 @@ These tests have no SV-UVM twin, because the `remote_bitbang` server that drives
 |Data register length |PTAP 3DCR, SIB bits and the IDCODE register of the SMC TAP |PTAP 3DCR and SIB bits only |`CHK-SMC-DM-TEST-RST-CHAIN`
 |`dmcontrol` write with `dmactive` 1 |reads back with op 0, `dmstatus` reads `version` 2, `dmactive` 1 |`dmactive` stays 0 with the module out of reset |`CHK-SMC-DM-TEST-RST-ACCESS`
 |===
-* A low `scan_rst_ni` returns the STAP disable to its closed reset value, in both entries. The interrupted scan tests that value.
+* A low `scan_rst_ni` returns the STAP disable to its closed reset value, in both entries. The interrupted scan runs under that value. The entry with the STAP open shows the change from 0 to 1.
 * The disable does not gate the SIB of the STAP (`hw/ip/jtag/jtag_stap/doc/architecture.adoc`, Debug Disable). The length scan thus uses an SMC TAP instruction that leaves every SIB closed.
 * The bench changes `test_en_i` only while `scan_rst_ni` is low, as the reset multiplexers need (`clk_rst.adoc`).
 * After each round the bench returns to functional mode, where `RESET_CTRL` bit 24 at 0 holds the debug module in reset again.
+* With the STAP open, the last step writes `RESET_CTRL` bit 24 to 1 and back to 0 in functional mode, so the debug reset must follow both levels of the functional input of the multiplexer. The entry with the STAP disabled samples this input at 0 only.
 
 *Test Procedure*:
 
@@ -13205,23 +13206,25 @@ These tests have no SV-UVM twin, because the `remote_bitbang` server that drives
 . Drive `scan_rst_ni` low, then `test_en_i` high, then `scan_rst_ni` high.
 . Wait for `sep_fuse_sense_done_o` and read IDCODE. Compare `lcc_feat_ctrl_o` and the SMC STAP disable with the values of the image.
 . For each attempt, reset the TAP, select the SMC STAP and measure the data register length with a random marker. Write `dmactive`, then write the hart selection. With the STAP open, read `dmcontrol` and `dmstatus`.
-. Start one more DMI write scan and drive `scan_rst_ni` low during that scan. After the scan, drive `test_en_i` low, then `scan_rst_ni` high. Wait for the reset releases, read IDCODE, and compare the debug reset and `dmactive` with 0.
-. Repeat steps 2 to 5 for each round, then report every checker.
+. Start one more DMI write scan and drive `scan_rst_ni` low during that scan. After the scan, drive `test_en_i` low, then `scan_rst_ni` high. Wait for the reset releases, read IDCODE, and compare the debug reset and `dmactive` with 0. Before `test_en_i` changes, compare the SMC STAP disable with 1.
+. Repeat steps 2 to 5 for each round.
+. With the STAP open, wait for the SMC JTAG2AXI gate to open in functional mode, and read `RESET_CTRL`. Write bit 24 to 1, then to 0, and compare the debug reset after each write.
+. Report every checker.
 
 *Checkers*:
 
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-SMC-DM-TEST-RST-MUX` |At every `clk_ref_i` edge the reset of the debug module equals `RESET_CTRL` bit 24 in functional mode and `scan_rst_ni` in test mode. All three modes are sampled. After each return to functional mode the reset and `dmactive` read 0
-|`CHK-SMC-DM-TEST-RST-LANE` |After the eFuse sense of each round, `lcc_feat_ctrl_o` and `lcc_dbg_disable_stap_smc_o` equal the values of the image
+|`CHK-SMC-DM-TEST-RST-MUX` |At every `clk_ref_i` edge the reset of the debug module equals `RESET_CTRL` bit 24 in functional mode and `scan_rst_ni` in test mode. All three modes are sampled. After each return to functional mode the reset and `dmactive` read 0. With the STAP open, the reset reads 1 after `RESET_CTRL` bit 24 is written to 1, and 0 after it is written to 0
+|`CHK-SMC-DM-TEST-RST-LANE` |After the eFuse sense of each round, `lcc_feat_ctrl_o` and `lcc_dbg_disable_stap_smc_o` equal the values of the image. After the interrupted scan of each round, with `scan_rst_ni` still low, `lcc_dbg_disable_stap_smc_o` reads 1
 |`CHK-SMC-DM-TEST-RST-GATE` |At every `clk_ref_i` edge with the SMC STAP disable at 1, the host TMS of that STAP is parked, its TDO enable is 0 and `dmactive` is 0. In the entry with the STAP disabled, TCK edges of scans in test mode are among those samples
 |`CHK-SMC-DM-TEST-RST-CHAIN` |A random marker comes back from TDI to TDO after exactly the expected data register length
 |`CHK-SMC-DM-TEST-RST-ACCESS` |STAP open: the DMI write reads back with op 0, `dmstatus` reads `version` 2 with op 0, and `dmactive` reads 1. STAP disabled: after the same scans `dmactive` reads 0 and the debug module is out of reset
 |`CHK-SMC-DM-TEST-RST-IDCODE` |The primary TAP returns the documented IDCODE before test mode, in test mode and after each round
 |`CHK-OVERLAP-JTAG-SCAN-RST` |In each round, at least one TCK edge of a scan falls while `scan_rst_ni` is low
 |`CHK-NONVAC` |The run reaches every step, the steps have rising time stamps, and each step before the last has at least one scan
-|`CHK-TIMEOUT-PATHS` |The waits for the eFuse sense, the reset releases, the DMI responses and the parallel tasks end inside their bounds, with the planned number of waits of each kind. An expired wait ends the rounds, and every checker then reports
+|`CHK-TIMEOUT-PATHS` |The waits for the eFuse sense, the reset releases, the DMI responses, the JTAG2AXI gate and accesses, and the parallel tasks end inside their bounds, with the planned number of waits of each kind. An expired wait ends the rounds, and every checker then reports
 |===
 
 *Pass Criteria*: every checker above holds in both entries and the scoreboard reports zero errors. Enrolled in: `dm_test_rst_bypass`.

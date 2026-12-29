@@ -6382,15 +6382,16 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-SMC-DM-TEST-RST-MUX",
             "at every clk_ref_i edge the reset of the SMC debug module equals RESET_CTRL "
             "debug_reset_n in functional mode and scan_rst_ni in test mode; all three modes "
-            "are sampled, and after each return to functional mode the reset and dmactive read "
-            "0",
+            "are sampled, after each return to functional mode the reset and dmactive read 0, "
+            "and at the end the reset follows a RESET_CTRL write of bit 24 to 1 and back to 0",
         ),
         (
             "CHK-SMC-DM-TEST-RST-LANE",
             "CHK-SMC-DM-TEST-RST-LANE",
             "after the eFuse sense of each round lcc_feat_ctrl_o and "
             "lcc_dbg_disable_stap_smc_o equal the values of the eFuse image, all features "
-            "enabled and the SMC STAP disable at 0",
+            "enabled and the SMC STAP disable at 0; scan_rst_ni low in test mode returns the "
+            "disable to 1",
         ),
         (
             "CHK-SMC-DM-TEST-RST-GATE",
@@ -6449,7 +6450,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-SMC-DM-TEST-RST-LANE",
             "after the eFuse sense of each round lcc_feat_ctrl_o and "
             "lcc_dbg_disable_stap_smc_o equal the values of the eFuse image, feature-control "
-            "bit 1 clear and the SMC STAP disable at 1",
+            "bit 1 clear and the SMC STAP disable at 1; the disable is 1 while scan_rst_ni is "
+            "low in test mode",
         ),
         (
             "CHK-SMC-DM-TEST-RST-GATE",

@@ -12,7 +12,9 @@ debug module interface (DMI). The eFuse image of the test selects one of two cas
   stay parked, and the data register is only the PTAP 3DCR and the SIB bits long.
 
 Each round enters test mode under ``scan_rst_ni`` low, releases ``scan_rst_ni``, uses JTAG, and
-returns to functional mode, where RESET_CTRL holds the debug module again.
+returns to functional mode, where RESET_CTRL holds the debug module again. With the STAP open, the
+last step writes RESET_CTRL bit 24 to 1 and back to 0 over JTAG2AXI in functional mode, so the
+debug reset must follow both levels of the functional input of the multiplexer.
 
 Overlap: ``scan_rst_ni`` falls in the middle of the last DMI scan of each round, and ``_observe``
 counts the TCK edges of that scan while ``scan_rst_ni`` is low. The low level also returns the STAP
@@ -54,7 +56,14 @@ from seq_lib.smu_dtp_smc_dm_dmi_test_seq import (
     CONFIG_HOLD_CLEAR,
     DMSTATUS_VERSION_MASK,
     DMSTATUS_VERSION_SPEC_0_13,
+    FABRIC_OP_OKAY,
+    GATE_POLL_CLK,
+    GATE_POLL_LIMIT,
     PTAP_3DCR_SELECT,
+    RESET_CTRL_ADDR,
+    RESET_DEBUG_BIT,
+    RESET_DEBUG_HELD,
+    RESET_DEBUG_RELEASED,
     SIBS_BEFORE_SMC,
     SIBS_FROM_SMC,
     smu_dtp_smc_dm_dmi_test_seq,
@@ -62,7 +71,10 @@ from seq_lib.smu_dtp_smc_dm_dmi_test_seq import (
 from seq_lib.smu_jtag_helpers import (
     DTP_DEFAULT_IDCODE,
     DTP_IR_TAP_3DCR,
+    J2A_OP_READ,
+    J2A_OP_WRITE,
     PTAP_3DCR_WIDTH,
+    SMC_DBG_AXSIZE_8B,
     make_smu_jtag_tap,
     ptap_3dcr_value,
     require_jtag_tdo_resolved,
@@ -104,6 +116,8 @@ OPEN_CHAIN_BITS = PTAP_3DCR_WIDTH + SIBS_BEFORE_SMC + SMC_TAP_IDCODE_WIDTH + SIB
 #: about 100 TCK.
 JOIN_BOUND_TCK = 400
 RESET_RELEASE_BOUND_CYCLES = 2000
+#: Cycles from the end of a RESET_CTRL write to the sample of the debug reset.
+RESET_CTRL_SETTLE_CYCLES = 16
 RESET_RELEASE_PINS = ("rst_cold_n_o", "rst_primary_smc_clk_n_o", "rst_primary_periph_clk_no")
 
 MODE_FUNCTIONAL = "functional"
@@ -169,6 +183,8 @@ class smu_smc_dm_test_rst_bypass_test_seq(smu_dtp_smc_dm_dmi_test_seq):
         self.steps = ("START",)
         for index in range(rounds):
             self.steps += (f"ENTER{index}", f"ACCESS{index}", f"EXIT{index}")
+        if not is_stap_disabled:
+            self.steps += ("RELEASE",)
         self.steps += ("FINISH",)
         self.site_kinds = {
             "sense": rounds,
@@ -180,6 +196,9 @@ class smu_smc_dm_test_rst_bypass_test_seq(smu_dtp_smc_dm_dmi_test_seq):
             dmi_accesses_per_attempt = 4
             attempts = sum(len(plan.harts) for plan in self.plans)
             self.site_kinds["dmi_retry"] = dmi_accesses_per_attempt * attempts
+            # The JTAG2AXI gate, then one read and two writes of RESET_CTRL.
+            self.site_kinds["gate"] = 1
+            self.site_kinds["op_capture"] = 3
         self.legs: dict[str, list[tuple[str, object, object]]] = {}
         self.samples: Counter[str] = Counter()
         self.closed_samples = 0
@@ -263,11 +282,13 @@ class smu_smc_dm_test_rst_bypass_test_seq(smu_dtp_smc_dm_dmi_test_seq):
         self._log(f"SCAN {self.scans} IDCODE {label} out=0x{idcode:08x}")
         self._leg(CHK_IDCODE, f"IDCODE {label}", idcode, DTP_DEFAULT_IDCODE)
 
-    async def _wait_pin(self, kind: str, name: str, clock, *, bound: int, label: str) -> None:
+    async def _wait_pin(
+        self, kind: str, name: str, clock, *, bound: int, label: str, level: int = 1
+    ) -> None:
         for used in range(bound + 1):
             value = getattr(self.dut, name).value
-            if value.is_resolvable and int(value) == 1:
-                self._site(kind, label, bound, "cycles", used, f"{name}=1", False)
+            if value.is_resolvable and int(value) == level:
+                self._site(kind, label, bound, "cycles", used, f"{name}={level}", False)
                 return
             await RisingEdge(clock)
         self._site(kind, label, bound, "cycles", bound, f"{name}={value}", True)
@@ -390,6 +411,8 @@ class smu_smc_dm_test_rst_bypass_test_seq(smu_dtp_smc_dm_dmi_test_seq):
                 await self._enter_test_mode(index, plan)
                 await self._access(index, plan)
                 await self._exit_test_mode(index, plan)
+            if not self.is_stap_disabled:
+                await self._release_by_reset_ctrl()
             self.monitor_stop = True
             await self._join(monitor, "background check")
         finally:
@@ -458,6 +481,12 @@ class smu_smc_dm_test_rst_bypass_test_seq(smu_dtp_smc_dm_dmi_test_seq):
             self.interrupted_scan_tcks > tcks_before,
             True,
         )
+        self._leg(
+            CHK_LANE,
+            f"round {index} SMC STAP disable while scan_rst_ni is low",
+            self._pin("lcc_dbg_disable_stap_smc_o"),
+            1,
+        )
         await self._set_pin("tb_test_en", 0)
         await ClockCycles(self.dut.clk_ref_i, plan.exit_hold_cycles)
         await self._set_pin("tb_scan_rst_assert", 0)
@@ -476,6 +505,43 @@ class smu_smc_dm_test_rst_bypass_test_seq(smu_dtp_smc_dm_dmi_test_seq):
             (self._pin("obs_smc_cpu_debug_reset_n_o"), self._pin("obs_smc_dmactive_o")),
             (0, 0),
         )
+
+    async def _release_by_reset_ctrl(self) -> None:
+        """Functional mode: the debug reset follows RESET_CTRL bit 24 to 1 and back to 0."""
+        await self._mark("RELEASE", "RESET_CTRL bit 24 to 1 and back to 0 in functional mode")
+        await self._wait_pin(
+            "gate",
+            "tb_smc_jtag2axi_security_disable",
+            self.dut.clk_smu_i,
+            bound=GATE_POLL_LIMIT * GATE_POLL_CLK,
+            label="JTAG2AXI gate",
+            level=0,
+        )
+        status, word, _ = await self._fabric(
+            J2A_OP_READ, RESET_CTRL_ADDR, 0, SMC_DBG_AXSIZE_8B, "reset_ctrl_rd"
+        )
+        self._leg(CHK_MUX, "RESET_CTRL read op", status, FABRIC_OP_OKAY)
+        held = word & ~(1 << RESET_DEBUG_BIT)
+        for level in (RESET_DEBUG_RELEASED, RESET_DEBUG_HELD):
+            status, _, _ = await self._fabric(
+                J2A_OP_WRITE,
+                RESET_CTRL_ADDR,
+                held | (level << RESET_DEBUG_BIT),
+                SMC_DBG_AXSIZE_8B,
+                f"reset_ctrl_wr{level}",
+            )
+            await ClockCycles(self.dut.clk_smu_i, RESET_CTRL_SETTLE_CYCLES)
+            self._leg(
+                CHK_MUX,
+                f"functional mode, RESET_CTRL bit 24 written {level}: op, RESET_CTRL output, "
+                "debug reset_n",
+                (
+                    status,
+                    self._pin("obs_smc_debug_reset_ctrl_o"),
+                    self._pin("obs_smc_cpu_debug_reset_n_o"),
+                ),
+                (FABRIC_OP_OKAY, level, level),
+            )
 
     # ---- end-of-run checks -------------------------------------------------------------------
 
