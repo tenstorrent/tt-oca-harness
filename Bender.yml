@@ -348,7 +348,7 @@ vendor_package:
   # this tree supplies its own through i3ccore_wrap.
   - name: i3c-core
     target_dir: "vendor/chipsalliance/i3c-core/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-i3c-core.git", rev: "362066079f15199752bc48ffd6a39588a3939a32" }
+    upstream: { git: "https://github.com/tenstorrent/tt-i3c-core.git", rev: "c70871008ed12deb15b62329eedfffbc8dbebb9c" }
     include_from_upstream:
       - "LICENSE"
       - "src"
