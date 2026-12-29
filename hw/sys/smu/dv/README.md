@@ -91,11 +91,13 @@ from, and a value with no pin says so.
 | Bender | whatever `pulp-platform/pulp-actions/bender-install@v2.5.1` installs; no Bender version is pinned in this repository | `.github/actions/dv-run/action.yml` |
 | g++ | the `g++` package of `ubuntu-latest` at run time; no version pinned. cocotb 2.x compiles with `-fcoroutines`, so a C++20 compiler is required | `.github/actions/dv-run/action.yml` |
 | RISC-V GCC (firmware leaves only) | the `riscv-unknown-elf-toolchain` package of the Nix-built `ocah-container` image: `gcc-riscv-unknown-elf` built with picolibc and `picolibc-riscv-unknown-elf`, pinned by the flake | `nix/packages/riscv-unknown-elf-toolchain.nix`, `ocah_deps.nix`, `flake.lock`; `scripts/docker.md` |
+| OpenOCD (the two OpenOCD tests only) | 0.12; no version pinned, and neither CI nor the `ocah-container` image has it | not pinned |
 
 Environment variables the package reads:
 
 | Variable | Read by | Effect |
 |---|---|---|
+| `DTP_OPENOCD` | the two OpenOCD tests | the OpenOCD executable; unset, `openocd` on `PATH` |
 | `TMPDIR` | the runner and the container scripts | scratch; must exist and be large (`AGENTS.md`). Never `/tmp` |
 | `RANDOM_SEED` | `smu_base_test`, two fabric sequences | the run seed; set by the runner from `--seed` or its own draw |
 | `RISCV_TOOLCHAIN`, `RISCV_PREFIX` | `fw/build_firmware.py`, i.e. every `[c_build.*]` stage | directory and tool prefix (default `riscv64-unknown-elf-`) of a RISC-V toolchain that has picolibc; unset, or without picolibc, the stage re-runs itself in the `ocah-container` image through `scripts/docker-run.sh run-here`. No `PATH` or site probe |
@@ -272,7 +274,7 @@ Every directory and top-level file under `dv/` is listed here.
 | `tb/` | `tb_wrapper_top.sv` (the HDL top, `smu_wrapper_uvm_top`, one module in two shapes: the cocotb port list and the SV-UVM harness), `smu_tb_signal_list.svh` (the single declaration of its TB signals, expanded as ports or as internal signals), `smu_tb_if.sv` (the SMU-local TB interface of the SV-UVM shape), `sep_boot_rom_zero.hex` (the SEP boot ROM init file of the SV-UVM shape) and `smu_wrapper_public_scope.vlt` (the Verilator public-signal scope `smu_sim_cfg.toml` `[build.verilator].public_scope` names) |
 | `uvm/{env,seq_lib,tests}/` | the SV-UVM realization (`--framework uvm`): `env/` holds the bench constants, the two cfg levels, the virtual sequencer, the SMU-level reference models, the reset-release monitor, `smu_scoreboard` and `smu_env`; `seq_lib/` `smu_base_test_seq`, which starts the DTP operation sequences of `dtp_seq_lib_pkg` and packs the JTAG2AXI DMI scans through the `dtp_env_pkg` codec, and one scenario sequence per bound test; `tests/` `smu_base_test`, one thin test class per scenario and the `smu_tests.sv` manifest the top includes |
 | `testlists/` | `all.toml`, the SMU regression and the one root `smu_sim_cfg.toml` selects |
-| `tools/` | `smu_wrapper_tb_readiness_test.py`, the static readiness gates below |
+| `tools/` | `smu_wrapper_tb_readiness_test.py`, the static readiness gates below, and `smu_jtag2axi_openocd.py`, which validates OpenOCD on the JTAG2AXI bridges of a build |
 | `smu_sim_cfg.toml` | the `--dut smu` launch config: Bender targets, the single compile profile, run modes, `c_build` stages, the coverage scope and policy files |
 | `build/` | generated: models, firmware, `build/runs/`; gitignored |
 
@@ -291,7 +293,8 @@ held here because:
   must be versioned with the tests that boot it; `build_firmware.py` builds
   them into `build/firmware/`.
 * `tools/` -- the readiness gates check the wrapper TB against its source and
-  its filelist without a simulation, and are not tests.
+  its filelist without a simulation, and are not tests. The OpenOCD runner also
+  runs without the bench, on an emulation build.
 * `uvm/` -- the SystemVerilog UVM realization of the scenarios that carry
   one, the same layout the DTP, SEP and SMC benches use for theirs
   (`hw/common/dv/docs/uvm-framework.adoc`).
@@ -423,14 +426,62 @@ bench's "SMU first-stage boot" outputs and judged by `cocotb_wrapper/seq_lib/smu
 The stand-ins replace the OCCP host that would announce the image; each is declared in
 `docs/SMU_DEFERRED_DISPOSITION.adoc` ("Bench stand-ins and exceptions").
 
+### OpenOCD on the JTAG2AXI bridges
+
+`tools/smu_jtag2axi_openocd.py` validates the OpenOCD setup of the Programmer's Guide on an
+SMU build, through any adapter that OpenOCD supports. Two tests run it on the simulated SMU:
+
+```bash
+python3 tools/dv/run_dv.py --dut smu --tool verilator \
+  --items smu_dtp_jtag2axi_openocd_test smu_dtp_jtag2axi_openocd_dbg_disable_test --sim-jobs 2
+```
+
+To run it on an emulation build:
+
+1. Write an OpenOCD file that selects the adapter. This example is for a JTAG transactor with a
+   `jtag_vpi` server:
+
+   ```tcl
+   adapter driver jtag_vpi
+   jtag_vpi set_address 127.0.0.1
+   jtag_vpi set_port 5555
+   ```
+
+   If the scan chain has other TAPs than the primary TAP, declare every TAP in this file with
+   `jtag newtap`, in chain order. Name the primary TAP `chiplet.ptap`.
+
+2. Release the SMU from reset, and wait until the SMC has initialized its memory.
+3. Run the script with the IDCODE of the build. The script overwrites SMC memory from
+   `--memory-base`, `CPU_CTRL` SCRATCH[12] and, with `--write-otp`, one spare word of each OTP
+   shadow map:
+
+   ```bash
+   python3 hw/sys/smu/dv/tools/smu_jtag2axi_openocd.py \
+     --adapter-config adapter.cfg --idcode <idcode> --tck-khz <rate> \
+     --memory-base <address> --image <file> --write-otp --output-dir <directory>
+   ```
+
+4. In a lifecycle state that disables the fabric bridge, run the script again with
+   `--fabric-disabled`. In each state except TEST_DEV and RMA_CHIPLET, also give
+   `--otp-policy restricted`.
+5. Repeat step 3 for each TCK rate. If the adapter sets TCK, give all the rates in one run. The
+   `jtag_vpi` and `remote_bitbang` adapters do not set TCK: set the rate in the transactor, and
+   give the script that one rate. Give each run its own `--output-dir`, because a run
+   replaces the `results.json` of the run before it.
+
+The exit status is 0 when every check passed. `results.json` in the output directory records
+the OpenOCD version, the adapter file, the SHA-256 of each Tcl script, the TCK rate and each
+check. It also has the number of Run-Test/Idle cycles at which OpenOCD's busy recovery settled.
+
 ## Enrollment
 
 `--dut smu` carries the regression: `all` is every entry of
-`testlists/all.toml` outside the `secure_boot` development group, `hosted` is the
-toolchain-free subset the workflows run, and the rest of `all` is the SEP firmware set.
+`testlists/all.toml` outside the `secure_boot` development group and the two OpenOCD tests,
+`hosted` is the toolchain-free subset the workflows run, and the rest of `all` is the SEP
+firmware set.
 
-Every test entry of the testlist outside `secure_boot` is in `all`, and every test module under
-`cocotb_wrapper/tests/` is enrolled. Names that cannot run or cannot pass on
+Every other test entry of the testlist is in `all`, and every test module under
+`cocotb_wrapper/tests/` has an entry. Names that cannot run or cannot pass on
 this bench -- among them the SEP=0 composition proofs, which need the
 `smu #(.CFG(smu_pkg::NoSepCfg))` elaboration this package does not build -- are enrolled
 nowhere and have no module in the tree:

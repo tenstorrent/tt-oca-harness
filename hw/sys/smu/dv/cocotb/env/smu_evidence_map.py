@@ -3939,6 +3939,62 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "answers above are attributable to the blocked-fabric state",
         ),
     ],
+    "smu_dtp_jtag2axi_openocd_test": [
+        (
+            "CHK-J2A-OCD-POSTURE",
+            "CHK-J2A-OCD-POSTURE",
+            "the TEST_DEV SEP shadow image leaves dbg_disable.smc_jtag2axi at 0, and lc_state "
+            "carries that state",
+        ),
+        (
+            "CHK-J2A-OCD-RUNNER",
+            "CHK-J2A-OCD-RUNNER",
+            "the emulation runner exits 0 after one OpenOCD process on each bridge: IDCODE, the "
+            "failed examine, DTMCS, sbcs, and every planned access, the block load and the block "
+            "verify included, end as planned",
+        ),
+        (
+            "CHK-J2A-OCD-PORT-COUNT",
+            "CHK-J2A-OCD-PORT-COUNT",
+            "the AW and AR handshakes on the DTP -> SMC debug port equal the writes and reads that "
+            "the runner planned on the fabric bridge",
+        ),
+        (
+            "CHK-J2A-OCD-OTP-SHADOW",
+            "CHK-J2A-OCD-OTP-SHADOW",
+            "the SMC eFuse SPARE[1] shadow register holds the word that OpenOCD wrote",
+        ),
+        (
+            "CHK-J2A-OCD-IMAGE",
+            "CHK-J2A-OCD-IMAGE",
+            "SPM holds the image that OpenOCD loaded, read through the external AXI port",
+        ),
+    ],
+    "smu_dtp_jtag2axi_openocd_dbg_disable_test": [
+        (
+            "CHK-J2A-OCD-POSTURE",
+            "CHK-J2A-OCD-POSTURE",
+            "the PROD_END SEP shadow image sets dbg_disable.smc_jtag2axi, and lc_state carries "
+            "that state",
+        ),
+        (
+            "CHK-J2A-OCD-RUNNER",
+            "CHK-J2A-OCD-RUNNER",
+            "the emulation runner exits 0 after one OpenOCD process on each bridge: OpenOCD reads "
+            "sberror 2 for every access to the disabled fabric bridge and for each OTP access that "
+            "the policy refuses, clears it, and reads JTAG_PUBLIC_IDENTITY",
+        ),
+        (
+            "CHK-J2A-OCD-PORT-COUNT",
+            "CHK-J2A-OCD-PORT-COUNT",
+            "no AW and no AR handshake reaches the DTP -> SMC debug port",
+        ),
+        (
+            "CHK-J2A-OCD-OTP-SHADOW",
+            "CHK-J2A-OCD-OTP-SHADOW",
+            "the refused OpenOCD write leaves the SMC eFuse SPARE[1] shadow register unchanged",
+        ),
+    ],
     "smu_otp_vs_fabric_map_race_test": [
         (
             "CHK-OTPFAB-GATE-OPEN",
