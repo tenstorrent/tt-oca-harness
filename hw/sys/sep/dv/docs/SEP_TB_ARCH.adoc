@@ -364,6 +364,12 @@ Observation probe groups:
   hold window of CHK-NDMRESET-RESTART), `sep_cpu_ndmreset_quiesce_test` (the
   `dmcontrol` write strobe that starts the wait of CHK-NDM-HOLD and
   CHK-NDM-TIMEOUT).
+  `dmi_core_en_probe_o`, the DMI core enable that `sep_cpu` receives
+  (`u_sep_cpu.dmi_core_enable_i`), which is the pin `dmi_core_enable_i` gated
+  with `dbg_disable_o.stap_sep`; it exists on both CPU builds. While that level
+  is 1 the debug-module reset also stops each DMI request, so no frontdoor
+  access shows the gate. Read-only; owner
+  `sep_debug_master_target_matrix_test` (CHK-DMI-CORE-EN-GATE).
   `cpu_ndmreset_probe_o`, the core reset and debug halt state, the
   debug-module halt request to the core and the LSU and IFU channels at the
   core (bit 6 `core_rst_l`, bit 5 `dec_tlu_dbg_halted` and bit 7
@@ -656,6 +662,14 @@ Observation probe groups:
   `sep_secure_tm_strap_sampling_test`, `sep_lcc_state_codeword_rand_test`,
   `sep_efuse_lcc_lc_state_stitch_test`, `sep_pic_external_access_refuse_test`
   (`lcc_feat_ctrl_probe_o`, CHK-DBG-OFF).
+* Feature-control output (`feat_ctrl_o[63:0]`): the `sep_wrapper` output
+  `feat_ctrl_o` (`hw/sys/sep/doc/port_table.adoc`), brought to a top-level
+  port. A real DUT output, read only; no force. `FEAT_CTRL` and
+  `lcc_feat_ctrl_probe_o` show the decode before the output flop, so neither
+  shows the port wiring, its reset value or its one-clock lag. Owners:
+  `sep_sec_dis_override_test` (CHK-FEAT-PORT-RST, CHK-FEAT-PORT-LATENCY) and
+  `sep_lcc_feat_ctrl_state_matrix_rand_test` (CHK-FEAT-PORT,
+  CHK-FEAT-PORT-SENSE).
 * JTAG TRST tap (`jtag_trst_probe_o`): the `sep` input `jtag_trst_ni` as the
   DUT receives it, after the core TAP pin select of `tb_top`. No register
   shows it. Read-only. Owner: `sep_cpu_reset_retention_test`

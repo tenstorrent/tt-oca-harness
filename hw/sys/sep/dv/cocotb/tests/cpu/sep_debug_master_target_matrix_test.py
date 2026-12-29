@@ -42,7 +42,9 @@ EL2 debug module exists only in the full ``sep_cpu``:
   SEP core debug permitted the debug module takes DMI requests
   (``hw/sys/sep/doc/cpu.adoc``, Debug; ``hw/sys/sep/doc/port_table.adoc``,
   ``dmi_core_enable_i``). The line also logs ``dbg_disable_stap_sep_o`` and the
-  raw ``FEAT_CTRL``. The SBA matrix and the later legs do not run. In
+  raw ``FEAT_CTRL``. The entry then closes and reopens SEP core debug for
+  CHK-DM-HOLD-RESET. Both entries grade CHK-DMI-CORE-EN-GATE at the end. The SBA
+  matrix and the later legs do not run. In
   ``_sepdbg_closed`` SEP core debug is disabled, so the TAP is held in reset:
   after the TRST pulse the leaf grades CHK-TAP-HELD in place of CHK-DTMCS, does
   not run steps 2 to 4, and issues the same debug-master write and read of SRAM
@@ -512,6 +514,35 @@ Checks:
                   ``dmi`` scans at the TAP pins, ``dmi_core_enable_i`` at 1 and
                   the LSU word on the probe.
                   In ``_sepdbg_open`` the same accesses reach the word.
+                  CHK-TAP-HELD, CHK-DM-HOLD-RESET and CHK-DMI-CORE-EN-GATE grade
+                  the TAP hold, the reset hold and the enable gate one by one.
+  CHK-DMI-CORE-EN-GATE: (entry S_SEPDBG) with ``dmi_core_enable_i`` = 1, on every
+                  ``clk_i`` sample from the sense control to the last access of
+                  the entry, the DMI core enable of the CPU
+                  (``dmi_core_en_probe_o``) reads 0 while
+                  ``dbg_disable_stap_sep_o`` reads 1, and 1 while it reads 0
+                  (``hw/sys/sep/doc/cpu.adoc:303-306``,
+                  ``hw/sys/sep/doc/port_table.adoc:48``). ``_sepdbg_closed`` has
+                  the level 1 only; ``_sepdbg_open`` has both levels. An X or Z
+                  on one of the three signals fails.
+  CHK-DM-HOLD-RESET: (entry S_SEPDBG, ``_sepdbg_open``) with ``dmcontrol.dmactive``
+                  read back as 1 and ``sbcs.sbbusy`` 0 (CTRL-DM-HOLD-SET), the
+                  bench LSU master sets the ``SYS_DIS.sep_debug`` shadow bit and
+                  then ``DEMOTE_1.demote``, so ``dbg_disable_stap_sep_o`` reads
+                  0, 1, 0. After a Test-Logic-Reset the first DMI access is a
+                  read of ``dmcontrol``, and ``dmactive`` reads 0: the debug
+                  module is in reset while the level is 1, and each period with
+                  SEP core debug permitted starts at its reset values
+                  (``hw/sys/sep/doc/cpu.adoc:327-331``,
+                  ``hw/sys/sep/doc/lifecycle_controller.adoc:807-809``; reset
+                  value 0 of ``dmactive``: RISC-V Debug Specification 0.13,
+                  ``dmcontrol``, the version of ``dmstatus.version`` 2,
+                  ``hw/sys/sep/doc/cpu.adoc:324``). The DTM request tap
+                  shows that one read and no other request from before the
+                  close, and ``rst_ni`` and ``dbg_rstb_i`` read 1 on every
+                  ``clk_i`` sample from the sense control, so no ``dmcontrol``
+                  write and no other reset clears the bit. A write of 1 then reads back 1, so the 0 is not
+                  the TDO of a held TAP.
 
 The expected values are the drawn write values, the addresses of the generated
 register map and the rules of the specification; no expected value is read
@@ -575,6 +606,7 @@ reset decode. The leaf fails on a build without the full ``sep_cpu``.
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 
 import cocotb
@@ -662,6 +694,7 @@ from seq_lib.sep_fabric_csr_bank_seq import (
     STEE_BASE,
 )
 from seq_lib.sep_fabric_filter_bank_seq import SepFilterBank
+from seq_lib.sep_lcc_inbound_filter_gating_seq import SepLccDemoteSeq
 from seq_lib.sep_outbound_remap_seq import (
     AP_REGION_BASE,
     IDX_START,
@@ -954,6 +987,7 @@ PULSE_CLKS = 16  # clk_i cycles of the dbg_rstb_i and wdt_rst_ni_i pulses (test 
 TAP_BOUND = 2_000  # clk_i cycles for the sep_cpu_reset_n fall and rise
 RST_HOLD = 20  # clk_i cycles of rst_ni low at bring-up
 SETTLE = 8  # clk_i cycles after a system-bus access before a tap is read
+DBG_LEVEL_BOUND = 64  # clk_i cycles from a debug close or open to its dbg_disable level
 LABEL_HOLD = 2  # clk_i cycles a pass label holds its value
 # sbcs reads while sbbusy is 1 (and DMI busy retries). A watchdog register sits in
 # the clk_wdt_i domain (5 us period on this bench), so its access waits for the
@@ -1155,6 +1189,14 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                 if not self.dtm:
                     self.dmi_idle_clk += 1
                     self.dmi_idle_low += act == 0
+            if self.core_en_on:
+                level = str(dut.dbg_disable_stap_sep_o.value)
+                pin = str(dut.dmi_core_enable_i.value)
+                self.core_en_rows[(pin, level, str(dut.dmi_core_en_probe_o.value))] += 1
+                if self.dbg_levels[-1:] != [level]:
+                    self.dbg_levels.append(level)
+                resets = (str(dut.rst_ni.value), str(dut.dbg_rstb_i.value))
+                self.rst_not1 += resets != ("1", "1")
             if self.uncore_armed:
                 en = self.rd(dut.dmi_uncore_en_o)
                 wr = self.rd(dut.dmi_uncore_wr_en_o)
@@ -3418,6 +3460,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         dut.dmi_core_enable_i.value = 1
         dut.dmi_uncore_enable_i.value = 0
         await ClockCycles(dut.clk_i, 2)
+        self.core_en_on = True
         fd = SepEfuseFd(self)
         sys_dis = await fd.rd64(shadow_addr("SYS_DIS"))
         sip_dis = await fd.rd64(shadow_addr("SIP_DIS"))
@@ -3446,6 +3489,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         )
         if self.tap_held:
             await self._sepdbg_blocked()
+            self._grade_core_en_gate()
             return
         before = self._probe(4)
         wval = self._draw_word32_except(before)
@@ -3519,6 +3563,116 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             f"sberror_sentinel={_h(serr, 1)} sram_after_sentinel={_h(sram_sent, 8)} "
             f"sram_before_rd={_h(sram_rd, 8)} sberror_rd={_h(rerr, 1)} "
             f"rdata={_h(rdata, 8)} sram_end={_h(sram_end, 8)}",
+        )
+        await self._dm_hold_leg(fd, sys_dis)
+        self._grade_core_en_gate()
+
+    async def _wait_dbg_level(self, level: int) -> None:
+        """Wait, bounded, for ``dbg_disable_stap_sep_o`` to read ``level``."""
+        dut = cocotb.top
+        for _ in range(DBG_LEVEL_BOUND):
+            await RisingEdge(dut.clk_i)
+            if self.rd_known(dut.dbg_disable_stap_sep_o) == level:
+                return
+        self.logger.error(
+            "dbg_disable_stap_sep_o did not read %d within %d clk_i cycles", level, DBG_LEVEL_BOUND
+        )
+
+    async def _dm_hold_leg(self, fd: SepEfuseFd, sys_dis: int) -> None:
+        """CHK-DM-HOLD-RESET: a close and reopen of SEP core debug resets the debug module.
+
+        A set of the ``SYS_DIS.sep_debug`` shadow bit closes SEP core debug and
+        ``DEMOTE_1.demote`` opens it again (TEST_DEV: the demotion forces DBG_1
+        open over the disable vectors). The close waits for an idle system bus,
+        because it can corrupt or hang an access in progress
+        (hw/sys/sep/doc/cpu.adoc:332-335).
+        """
+        dut = cocotb.top
+        errors = []
+        set_word = sbcs = None
+        try:
+            await self.dmi.dmi_write(DM_DMCONTROL, DMCONTROL_DMACTIVE)
+            set_word = await self.dmi.dmi_read(DM_DMCONTROL)
+            sbcs = await self.dmi.dmi_read(DM_SBCS)
+        except DmiError as exc:
+            errors.append(f"set:{exc}")
+        armed = (
+            set_word is not None
+            and bool(set_word & DMCONTROL_DMACTIVE)
+            and sbcs is not None
+            and not sbcs & SBCS_SBBUSY
+        )
+        self._ctrl(
+            "DM-HOLD-SET",
+            armed,
+            f"dmcontrol_set={_h(set_word, 8)} sbcs={_h(sbcs, 8)} expect dmactive=1 sbbusy=0"
+            + "".join(f" dmi_error={e!r}" for e in errors),
+        )
+        if not armed:
+            return
+
+        await ClockCycles(dut.clk_i, SETTLE)
+        mark = len(self.dtm)
+        await fd.wr64(shadow_addr("SYS_DIS"), sys_dis | (1 << SEP_DBG_BIT))
+        await self._wait_dbg_level(1)
+        await ClockCycles(dut.clk_i, SETTLE)
+        await self.start_seq(SepLccDemoteSeq(group=1))
+        await self._wait_dbg_level(0)
+
+        # The TAP leaves its hold on the second TCK rise after the open; the five
+        # TMS-high clocks also bring the state tracker of the driver to the TAP state.
+        after = ctl = None
+        reopened: list[_DtmReq] = []
+        try:
+            await self.dmi.tlr()
+            after = await self.dmi.dmi_read(DM_DMCONTROL)
+            await ClockCycles(dut.clk_i, SETTLE)
+            reopened = self.dtm[mark:]
+            await self.dmi.dmi_write(DM_DMCONTROL, DMCONTROL_DMACTIVE)
+            ctl = await self.dmi.dmi_read(DM_DMCONTROL)
+        except DmiError as exc:
+            errors.append(f"reopen:{exc}")
+        n_rd = [(r.wr, r.addr, r.core_en) for r in reopened].count((0, DM_DMCONTROL, 1))
+        n_other = len(reopened) - n_rd
+        # A TAP that stays held returns 0 for every read: the one read request at the
+        # DTM and the control read of 1 show that the 0 comes from the debug module.
+        self._grade(
+            "CHK-DM-HOLD-RESET",
+            self.dbg_levels == ["0", "1", "0"]
+            and self.rst_not1 == 0
+            and after is not None
+            and not after & DMCONTROL_DMACTIVE
+            and n_rd == 1
+            and n_other == 0
+            and ctl is not None
+            and bool(ctl & DMCONTROL_DMACTIVE),
+            f"seed={self.random_seed()} dbg_disable_stap_sep_o={','.join(self.dbg_levels)} "
+            f"dmcontrol_set={_h(set_word, 8)} dmcontrol_reopen={_h(after, 8)} "
+            f"dmcontrol_control={_h(ctl, 8)} dtm_rd_0x10={n_rd} dtm_other={n_other} "
+            f"resets_not1={self.rst_not1} expect levels=0,1,0 dmactive set=1 reopen=0 control=1 "
+            f"dtm_rd_0x10=1 dtm_other=0 resets_not1=0"
+            + "".join(f" dmi_error={e!r}" for e in errors),
+        )
+
+    def _grade_core_en_gate(self) -> None:
+        """CHK-DMI-CORE-EN-GATE: the DMI core enable of the CPU is 0 while SEP core debug is off.
+
+        Each sampled row is (``dmi_core_enable_i``, ``dbg_disable_stap_sep_o``,
+        ``dmi_core_en_probe_o``); an X or Z in any of them is a row of its own and
+        fails. The open entry has both levels, the closed entry only 1.
+        """
+        self.core_en_on = False
+        gated, enabled = ("1", "1", "0"), ("1", "0", "1")
+        want = {gated} if self.tap_held else {gated, enabled}
+        rows = self.core_en_rows
+        bad = {"/".join(k): n for k, n in sorted(rows.items()) if k not in (gated, enabled)}
+        self._grade(
+            "CHK-DMI-CORE-EN-GATE",
+            set(rows) == want,
+            f"seed={self.random_seed()} image={'closed' if self.tap_held else 'open'} "
+            f"samples={sum(rows.values())} disabled_en0={rows[gated]} permitted_en1={rows[enabled]} "
+            f"bad_pin/stap_sep/core_en={bad} expect core_en=0 while stap_sep=1"
+            + ("" if self.tap_held else ", core_en=1 while stap_sep=0"),
         )
 
     # ---------------------------------------------------------------- entry C
@@ -3917,6 +4071,10 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         self.dmi_act_high = self.dmi_act_rises = 0
         self.dmi_idle_clk = self.dmi_idle_low = 0
         self.prev_act = None
+        self.core_en_on = False
+        self.core_en_rows: Counter[tuple[str, str, str]] = Counter()
+        self.dbg_levels: list[str] = []
+        self.rst_not1 = 0
         self.uncore_ctl = None
         self.never_cycles = self.never_en = self.never_wr = 0
         self.prev_en = self.prev_wr = 0
@@ -3946,7 +4104,12 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             self.gate_expect = int(expect)
             self.tap_held = self.gate_expect == 1
             self.required_evidence = (
-                ("CHK-TAP-HELD", "CHK-SENSE-BACKDOOR", "CHK-DBG-SEPDBG-BLOCKED")
+                (
+                    "CHK-TAP-HELD",
+                    "CHK-SENSE-BACKDOOR",
+                    "CHK-DBG-SEPDBG-BLOCKED",
+                    "CHK-DMI-CORE-EN-GATE",
+                )
                 if self.tap_held
                 else (
                     "CHK-DTMCS",
@@ -3955,6 +4118,8 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                     "CHK-DMI-ACTIVE-IDLE",
                     "CHK-SENSE-BACKDOOR",
                     "CHK-DBG-SEPDBG-SBA",
+                    "CHK-DM-HOLD-RESET",
+                    "CHK-DMI-CORE-EN-GATE",
                 )
             )
             entry = "S_SEPDBG"

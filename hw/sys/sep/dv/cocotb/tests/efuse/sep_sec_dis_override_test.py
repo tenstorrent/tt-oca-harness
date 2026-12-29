@@ -96,6 +96,15 @@ In the retained window the decode opens every gated path, yet while ``rst_ni``
 is low and at its release each gated port reads 1, and the first edge after
 the release loads the decode (CHK-DBG-DISABLE-RST).
 
+``feat_ctrl_o``, ``sep_fuse_dft_disable_o`` and ``smc_fuse_dft_disable_o`` leave
+``sep_lifecycle_ctrl`` from flops on ``clk_i`` too; ``feat_ctrl_o`` resets to all
+zeros and the two fuse DFT disables reset to 1 (lifecycle_controller.adoc:885-887,
+hw/sys/sep/doc/port_table.adoc:111, :113-114). The same two windows grade them:
+the match changes all 64 feature bits from 0 to 1, and in the retained window the
+decode is all ones and both fuse DFT paths are open, so each reset value differs
+from the decode. These four checks record a failure and the leaf runs on; the
+scenario raises for all of them at its end.
+
 The CSRNG ``lc_hw_debug_en_i`` input (``csrng_lc_hw_debug_en_o``) carries Case 3
 from flops on ``clk_i`` that reset to ``Off`` (the same section). It is read at
 the points of CHK-DBG-DISABLE (CHK-CSRNG-LC-DBG-EN) and of CHK-DBG-DISABLE-RST
@@ -111,7 +120,8 @@ locks are in force (CTRL-SECDIS-LOCK-LIVE, otp_fuse_controller.adoc). The same
 two accesses then run with the SEC_DIS match held, and the locks still refuse
 them (CHK-SECDIS-LOCK-ACCESS, hw/sys/sep/doc/otp_fuse_controller.adoc:117-120).
 
-Checks (``CHK-<ID>`` and ``CTRL-<ID>`` PASS lines; every failure raises;
+Checks (``CHK-<ID>`` and ``CTRL-<ID>`` PASS lines; every failure raises, the
+CHK-FEAT-PORT-* and CHK-FUSE-DFT-RST/-LATENCY failures at the scenario end;
 INFO-SECDIS-DBG-BUS is a log line):
 
   CHK-LC-STATE-PORT      first clk_i edge after the rst_ni release, sense open:
@@ -127,6 +137,11 @@ INFO-SECDIS-DBG-BUS is a log line):
                          decode of lcc_feat_ctrl_probe_o on the edge before; at least
                          one edge changes the decode (the match: old decode on that
                          edge, new decode one edge later)
+  CHK-FEAT-PORT-LATENCY  on the same edges: feat_ctrl_o equals lcc_feat_ctrl_probe_o
+                         on the edge before; one edge changes it from 0 to all ones
+  CHK-FUSE-DFT-LATENCY   on the same edges: both fuse DFT ports equal the decode of
+                         lcc_feat_ctrl_probe_o on the edge before; one edge changes
+                         the decode of both ports from 1 to 0
   CTRL-SECDIS-ZERO-LANDS a marker token with every word nonzero answers MISMATCH
                          with sec_dis 0 and all eight token words then read
                          0xffffffff at token_sdis_words_o; the zero token after it
@@ -152,6 +167,12 @@ INFO-SECDIS-DBG-BUS is a log line):
   CHK-CSRNG-LC-DBG-EN-RST  in that pulse: csrng_lc_hw_debug_en_o Off on each edge with
                          rst_ni low and at the release, On at the first clk_i edge
                          after the release
+  CHK-FEAT-PORT-RST      in that pulse (decode all ones): feat_ctrl_o 0 on each edge with
+                         rst_ni low and at the release, the decode at the first
+                         clk_i edge after the release
+  CHK-FUSE-DFT-RST       in that pulse (decode 0, open): both fuse DFT ports 1 on each
+                         edge with rst_ni low and at the release, 0 at the first
+                         clk_i edge after the release
   CHK-RETAIN-*           the same five contracts after rst_ni with the token kept
   CHK-RETAIN-LC-RESET    after that rst_ni the LC_STATE word reads its reset value
                          0x0F (control: the word read a sensed value before it)
@@ -223,6 +244,7 @@ pass label rises, so its pending ``x_secdis_stm_feat`` event drops: there
 from __future__ import annotations
 
 from collections.abc import Awaitable
+from typing import NamedTuple
 
 import cocotb
 import pyuvm
@@ -387,6 +409,36 @@ def _dbg_word(bits: dict[str, int]) -> str:
     return "".join(str(bits[n]) for n in DBG_DISABLE_FIELDS)
 
 
+class _PortSample(NamedTuple):
+    """One sample of the registered outputs; the ports are bit strings, so X and Z stay visible."""
+
+    rst: int
+    done: int
+    sec_dis: int
+    feat: int  # lcc_feat_ctrl_probe_o, the decode before the flops
+    feat_port: str
+    dft_ports: str  # in _FUSE_DFT_PORTS order
+
+
+def _dft_decode(feat: int) -> str:
+    """Both fuse DFT disables that ``feat`` gives, in ``_FUSE_DFT_PORTS`` order."""
+    want = fuse_dft_disable_expected(feat)
+    return "".join(str(want[n]) for n in _FUSE_DFT_PORTS)
+
+
+# Check name stem, observed port bits, golden port bits for a decode, and reset value
+# (lifecycle_controller.adoc:885-887) of each registered output.
+_REG_PORTS = (
+    ("CHK-FEAT-PORT", lambda s: s.feat_port, lambda feat: f"{feat:064b}", "0" * 64),
+    ("CHK-FUSE-DFT", lambda s: s.dft_ports, _dft_decode, "11"),
+)
+
+
+def _show(bits: str) -> str:
+    """A known 64-bit value in hex; a short value, or one with an X or Z bit, in binary."""
+    return f"0x{int(bits, 2):016x}" if len(bits) == 64 and set(bits) <= {"0", "1"} else f"0b{bits}"
+
+
 # Eight token words, the go and at least one match read.
 _TOKEN_ACCESSES_MIN = 10
 
@@ -437,7 +489,14 @@ class _CountedTokenSeq(SepRmaTokenMatchSeq):
 class sep_sec_dis_override_test(sep_base_test):
     """Match opens FEAT_CTRL but does not release the sense-gated reset."""
 
-    required_evidence = ("CHK-CSRNG-LC-DBG-EN", "CHK-CSRNG-LC-DBG-EN-RST")
+    required_evidence = (
+        "CHK-CSRNG-LC-DBG-EN",
+        "CHK-CSRNG-LC-DBG-EN-RST",
+        "CHK-FEAT-PORT-LATENCY",
+        "CHK-FEAT-PORT-RST",
+        "CHK-FUSE-DFT-LATENCY",
+        "CHK-FUSE-DFT-RST",
+    )
 
     async def _present(self, token: int) -> _CountedTokenSeq:
         seq = _CountedTokenSeq(TOKEN_SEC_DISABLE, token)
@@ -994,13 +1053,118 @@ class sep_sec_dis_override_test(sep_base_test):
         dut = cocotb.top
         return self.rd_known(dut.sep_cpu_reset_n_o), self.rd_known(dut.dbg_sep_reset_n_o)
 
-    def _match_sample(self) -> tuple[tuple, int, int, int]:
-        """(``_dbg_sample()``, ``sep_cpu_reset_n_o``, ``dbg_sep_reset_n_o``, sense done)."""
+    def _match_sample(self) -> tuple[tuple, int, int, int, _PortSample]:
+        """(``_dbg_sample()``, both reset probes, sense done, ``_port_sample()``)."""
         sense_done = self.rd_known(cocotb.top.sep_fuse_sense_done_o)
-        return (self._dbg_sample(), *self._reset_sample(), sense_done)
+        return (self._dbg_sample(), *self._reset_sample(), sense_done, self._port_sample())
+
+    def _port_sample(self) -> _PortSample:
+        """The registered lifecycle outputs next to the decode that they load."""
+        dut = cocotb.top
+        return _PortSample(
+            self.rd_known(dut.rst_ni),
+            self.rd_known(dut.sep_fuse_sense_done_o),
+            self.rd_known(dut.lcc_security_disable_probe_o) & 0x1,
+            self.rd_known(dut.lcc_feat_ctrl_probe_o),
+            str(dut.feat_ctrl_o.value),
+            "".join(str(getattr(dut, f"{n}_o").value) for n in _FUSE_DFT_PORTS),
+        )
+
+    def _port_verdict(self, label: str, bad: list[str], passed: str) -> None:
+        """Log the verdict of a registered-output check; a failure raises at the scenario end."""
+        if bad:
+            line = f"{label} FAIL: {bad[0]} (first of {len(bad)} failing samples)"
+            self.logger.error(line)
+            self._port_fails.append(line)
+        else:
+            self.logger.info("%s PASS: %s", label, passed)
+
+    def _check_port_latency(self, rows: list[_PortSample]) -> None:
+        """CHK-FEAT-PORT-LATENCY, CHK-FUSE-DFT-LATENCY: the ports follow the decode by one clk_i.
+
+        port_table.adoc:111, :113-114: each output is "Registered on ``clk_i``", read as
+        one flop (lifecycle_controller.adoc:885-887). So the port on an edge equals the
+        decode of ``lcc_feat_ctrl_probe_o`` on the edge before. The decode is a DUT value,
+        so its two levels are graded too: before sensing it is the INVALID row, 0 with
+        SEC_DIS 0 and all ones with SEC_DIS 1 (lifecycle_controller.adoc:395-397). The
+        window needs an edge that changes the decode from the first level to the second
+        and has a successor in ``rows``. A pair with ``rst_ni`` 0 on either edge is left
+        out, because the reset acts between clock edges.
+        """
+        closed = feat_ctrl_expected(_WITHHELD_LC, 0, 0, sec_dis=0)
+        opened = feat_ctrl_expected(_WITHHELD_LC, 0, 0, sec_dis=1)
+        pairs = [k for k in range(1, len(rows)) if rows[k - 1].rst and rows[k].rst]
+        opens = [
+            k
+            for k in pairs
+            if (rows[k - 1].feat, rows[k].feat) == (closed, opened) and k + 1 in pairs
+        ]
+        for stem, port, decode, _reset in _REG_PORTS:
+            bad = []
+            for k in pairs:
+                prev, now = rows[k - 1], rows[k]
+                want = decode(prev.feat)
+                if port(now) != want or prev.feat not in (closed, opened):
+                    bad.append(
+                        f"edge {k} port={_show(port(now))} want {_show(want)}, the decode on the "
+                        f"edge before (decode now {_show(decode(now.feat))}, feat "
+                        f"0x{prev.feat:016x}->0x{now.feat:016x}, "
+                        f"sec_dis {prev.sec_dis}->{now.sec_dis}, sense_done={now.done})"
+                    )
+            if not opens:
+                bad.append(
+                    f"WINDOW-CLOSED: no edge of {len(rows)} changes feat from 0x{closed:016x} "
+                    f"to 0x{opened:016x} with an edge after it"
+                )
+            passed = "".join(
+                f"; edge {n} feat 0x{closed:016x}->0x{opened:016x}: port={_show(port(rows[n]))} on "
+                f"that edge (old decode), {_show(port(rows[n + 1]))} one edge later (new decode)"
+                for n in opens
+            )
+            self._port_verdict(f"{stem}-LATENCY", bad, f"{len(pairs)} edges compared{passed}")
+
+    def _check_port_rst(self, held: list[_PortSample], first: _PortSample) -> None:
+        """CHK-FEAT-PORT-RST, CHK-FUSE-DFT-RST: the reset value, then the decode one clk_i later.
+
+        ``held`` has each clk_i edge with ``rst_ni`` low, then the release;
+        ``first`` is the first edge after the release. port_table.adoc:111, :113-114 and
+        lifecycle_controller.adoc:885-887: ``feat_ctrl_o`` resets to all zeros and the
+        two fuse DFT disables reset to 1. The retained match keeps feature control at
+        all ones (security_disable.adoc:60-66), so the decode is the inverse of each
+        reset value; a sample where it is not cannot show the reset. The first edge is
+        the live-port control: a two-state simulator reads an open port as 0.
+        """
+        opened = feat_ctrl_expected(_WITHHELD_LC, 0, 0, sec_dis=1)
+        for stem, port, decode, reset in _REG_PORTS:
+            want = decode(opened)
+            bad = []
+            for k, row in enumerate(held):
+                phase = "release" if k == len(held) - 1 else f"held edge {k}"
+                if row.sec_dis != 1 or row.feat != opened:
+                    bad.append(
+                        f"WINDOW-CLOSED: {phase} sec_dis={row.sec_dis} feat=0x{row.feat:016x}: "
+                        "the decode does not differ from the reset value"
+                    )
+                if port(row) != reset:
+                    bad.append(
+                        f"{phase} rst_ni={row.rst} port={_show(port(row))} want the reset value "
+                        f"{_show(reset)} (decode would give {_show(want)})"
+                    )
+            if port(first) != want:
+                bad.append(
+                    f"first clk_i edge after the release rst_ni={first.rst} "
+                    f"port={_show(port(first))} want the decode {_show(want)}"
+                )
+            self._port_verdict(
+                f"{stem}-RST",
+                bad,
+                f"sec_dis=1 decode={_show(want)}; rst_ni low for {len(held) - 1} edges and at the "
+                f"release port={_show(port(held[-1]))}; first clk_i edge after the release "
+                f"port={_show(port(first))}",
+            )
 
     async def _pulse_rst_dbg_disable(self) -> None:
-        """Pulse ``rst_ni`` with the match retained; grade CHK-DBG-DISABLE-RST and the CSRNG twin.
+        """Pulse ``rst_ni`` with the match retained; grade the reset level of each gated output.
 
         lifecycle_controller.adoc (Debug and Test Port Path Gating):
         ``dbg_disable_o`` leaves ``sep_lifecycle_ctrl`` from flops on ``clk_i``
@@ -1011,7 +1175,8 @@ class sep_sec_dis_override_test(sep_base_test):
         while ``rst_ni`` is low, and at the release, every gated port reads 1 and
         both OTP bits read 0. The release is driven on a falling edge, so the next
         rising edge is the first that loads the flop: there each port reads the
-        decode of the feature control sampled at the release.
+        decode of the feature control sampled at the release. CHK-FEAT-PORT-RST,
+        CHK-FUSE-DFT-RST and CHK-CSRNG-LC-DBG-EN-RST grade the same samples.
 
         Both reset probes read 0 on the same held edges and at the release
         (CHK-RETAIN-RESET). The task returns on the first rising edge after the
@@ -1023,23 +1188,26 @@ class sep_sec_dis_override_test(sep_base_test):
         reset_level = {n: int(n in _GATED_DBG) for n in DBG_DISABLE_FIELDS}
         self.logger.info("Pulsing rst_ni")
         dut.rst_ni.value = 0
-        held, resets, csrng_held = [], [], []
+        held, resets, csrng_held, ports_held = [], [], [], []
         for _ in range(_RST_HOLD_CYCLES):
             await RisingEdge(dut.clk_i)
             await ReadOnly()
             held.append(self._dbg_sample())
             resets.append(self._reset_sample())
             csrng_held.append(self._csrng_dbg_en())
+            ports_held.append(self._port_sample())
         await FallingEdge(dut.clk_i)
         dut.rst_ni.value = 1
         await ReadOnly()
         release = self._dbg_sample()
         resets.append(self._reset_sample())
         csrng_held.append(self._csrng_dbg_en())
+        ports_held.append(self._port_sample())
         await RisingEdge(dut.clk_i)
         await ReadOnly()
         first = self._dbg_sample()
         csrng_first = self._csrng_dbg_en()
+        self._check_port_rst(ports_held, self._port_sample())
 
         for k, (rst, sec_dis, feat, ports) in enumerate(held + [release]):
             phase = "release" if k == len(held) else f"held edge {k}"
@@ -1149,7 +1317,7 @@ class sep_sec_dis_override_test(sep_base_test):
             f"{label} WINDOW-CLOSED: {len(rows)} edges, sec_dis rises at {rises} want one, "
             f"sense done on {done} edges want 0"
         )
-        moved = [(k, cpu, fabric) for k, (_d, cpu, fabric, _s) in enumerate(rows) if cpu or fabric]
+        moved = [(k, cpu, fabric) for k, (_d, cpu, fabric, *_) in enumerate(rows) if cpu or fabric]
         assert not moved, (
             f"{label} FAIL: (edge, sep_cpu_reset_n_o, dbg_sep_reset_n_o)={moved[0]} is the first "
             f"of {len(moved)} edges with a reset released, sec_dis rises at edge {rises[0]}, want "
@@ -1495,6 +1663,7 @@ class sep_sec_dis_override_test(sep_base_test):
         assert closed != opened, "CHK-OVERRIDE FAIL: fail-closed and override goldens are identical"
 
         self._gates: dict[str, tuple[dict[str, int], int]] = {}
+        self._port_fails: list[str] = []
         open_graded_window(_TEST, self.logger)
         first = cocotb.start_soon(self._first_clock_port())
         await self.release_no_cpu_reset()
@@ -1539,6 +1708,7 @@ class sep_sec_dis_override_test(sep_base_test):
         await trace.stop()
         self._check_reset_over_match(trace.rows)
         self._check_dbg_disable_latency([dbg for dbg, *_ in trace.rows])
+        self._check_port_latency([row[4] for row in trace.rows])
         await ClockCycles(cocotb.top.clk_i, _GATE_SETTLE_CYCLES)
         self._require_sense_open("CHK-DBG-DISABLE", sec_dis=1)
         self._read_gates("sec_dis", feat_ctrl_expected(_WITHHELD_LC, 0, 0, sec_dis=1))
@@ -1619,6 +1789,7 @@ class sep_sec_dis_override_test(sep_base_test):
         await self._locked_access_under_sec_dis()
         self._check_fuse_dft_class()
         await self._deactivate_restore()
+        assert not self._port_fails, "; ".join(self._port_fails)
 
     async def _graded(self, step: Awaitable[None], bit: int) -> None:
         """Run ``step`` inside the owner window; raise pass label ``bit`` only after it passes.

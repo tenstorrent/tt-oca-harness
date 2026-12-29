@@ -47,6 +47,19 @@ OR-merged with the writes of the leaf).
                     ``lc_state_probe_o``) equals the ``LC_STATE`` shadow byte and
                     ``{~r, r}`` (``doc/integrator/src/smu-sep.adoc``, ``lc_state_o``;
                     ``otp_fuse_controller.adoc``, LC_STATE encoding).
+  CHK-FEAT-PORT     every CHK-FEAT-CELL cell, and leg A with SEC_DIS 1: the 64-bit
+                    ``feat_ctrl_o`` port equals the profile row
+                    (``port_table.adoc:111``: "1 = enabled", "as ``FEAT_CTRL``";
+                    ``lifecycle_controller.adoc:197``, ``:360-398``, and ``:336-337``
+                    for SEC_DIS 1). An X or Z bit fails.
+                    The SEC_DIS cell of leg A is all ones in every leaf, so a bit that
+                    is stuck at 0 fails there.
+  CHK-FEAT-PORT-SENSE every cold reset of the leaf: ``feat_ctrl_o`` reads 0 on every
+                    clk_i edge with ``rst_ni`` high, ``sep_fuse_sense_done_o`` 0 and SEC_DIS 0
+                    (``phase=presense``; the INVALID profile and the reset value,
+                    ``lifecycle_controller.adoc:147-148``, ``:885-887``), then the
+                    undemoted profile row after sensing (``phase=sensed``).
+                    ``contrast`` is 0 when that row is 0.
   CHK-SDIS-DEMOTE-SET leg A, every leaf: after a TOKEN_ZERO match raises
                     ``security_disable_o``, a write of ``demote`` (with a marker bit) to
                     ``DEMOTE_1`` reads back ``demote`` 1 and ``lock`` 0, and
@@ -297,6 +310,34 @@ PROGRAM_READS = 400
 SENSE_BOUND = 20_000
 
 
+async def _sample_presense_port(edges: list[tuple[str, ...]]) -> None:
+    """Append (``rst_ni``, sense done, SEC_DIS, ``feat_ctrl_o``) on each clk_i edge of a cold
+    reset, from the first with ``rst_ni`` not 0 after a low to the last before sense done.
+
+    Start it before the reset. It returns on the edge that shows
+    ``sep_fuse_sense_done_o`` 1, which it leaves out. The samples are bit strings, so X
+    and Z stay visible.
+    """
+    dut = cocotb.top
+    seen_low = False
+    while True:
+        await RisingEdge(dut.clk_i)
+        await ReadOnly()
+        rst, done = str(dut.rst_ni.value), str(dut.sep_fuse_sense_done_o.value)
+        if rst == "0":
+            seen_low = True
+        elif seen_low:
+            if done == "1":
+                return
+            sdis = str(dut.lcc_security_disable_probe_o.value)
+            edges.append((rst, done, sdis, str(dut.feat_ctrl_o.value)))
+
+
+def _port_text(bits: str) -> str:
+    """A 64-bit port sample in hex, or in binary when a bit is X or Z."""
+    return f"0x{int(bits, 2):016x}" if set(bits) <= {"0", "1"} else f"0b{bits}"
+
+
 async def _sample_lsu_requests(seen: dict[str, list]) -> None:
     """Append each AW and AR handshake on the ``s_axi_*`` ports to ``seen`` as (AxID,
     address, AxSIZE, AxPROT) and each W handshake as (strobe,), until killed. A field
@@ -366,6 +407,8 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
     required_evidence = (
         "CHK-FEAT-CELL",
         "CHK-LC-STATE-PORT",
+        "CHK-FEAT-PORT",
+        "CHK-FEAT-PORT-SENSE",
         "CHK-SDIS-DEMOTE-SET",
         "CHK-DEMOTE-MARK",
         "CHK-DEMOTE-PAIR-LEVEL",
@@ -460,15 +503,74 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
         )
 
     async def _cold_reset(self, *, strap: int | None = None) -> None:
-        """Cold reset with clocks running; the strap changes only while rst_ni is low."""
+        """Cold reset with clocks running; the strap changes only while rst_ni is low.
+
+        Grades CHK-FEAT-PORT-SENSE over the reset.
+        """
+        edges: list[tuple[str, ...]] = []
+        sampler = cocotb.start_soon(_sample_presense_port(edges))
         await rst_pulse(self, strap=strap)
         await self.wait_fuse_sense(max_cycles=SENSE_BOUND)
+        await sampler
         self.cfg.reset_done.set()
         self.sip_m, self.sys_m = self.p.sip_dis, self.p.sys_dis
         self.dem = {1: [0, 0], 2: [0, 0]}
         self.both_unlocked: int | None = None
         self.rsvd = {1: 0, 2: 0}
         self.sdis = 0
+        self._feat_port_sense(edges)
+
+    def _feat_port_sense(self, edges: list[tuple[str, ...]]) -> None:
+        """CHK-FEAT-PORT-SENSE: ``feat_ctrl_o`` is 0 until sensing completes, then the row.
+
+        A SEC_DIS match kept through the reset gives all ones (security_disable.adoc:63-64),
+        so SEC_DIS must read 0 on every graded edge.
+        """
+        bad = [(k, e) for k, e in enumerate(edges) if e != ("1", "0", "0", "0" * 64)]
+
+        def text(item) -> str:
+            k, (rst, done, sdis, port) = item
+            return f"edge:{k},rst_ni:{rst},sense_done:{done},sec_dis:{sdis},port:{_port_text(port)}"
+
+        self.chk.ok(
+            "FEAT-PORT-SENSE",
+            bool(edges) and not bad,
+            phase="presense",
+            edges=len(edges),
+            bad_edges=len(bad),
+            first_bad=text(bad[0]) if bad else "none",
+            last_bad=text(bad[-1]) if bad else "none",
+            exp="0x0000000000000000",
+        )
+        row = self._golden()
+        port = str(cocotb.top.feat_ctrl_o.value)
+        self.chk.ok(
+            "FEAT-PORT-SENSE",
+            port == f"{row.value:064b}",
+            phase="sensed",
+            state=self.state,
+            port=_port_text(port),
+            exp=f"0x{row.value:016x}",
+            contrast=int(row.value != 0),
+            row=row.row,
+        )
+
+    def _feat_port(self, leg: str, after: str) -> None:
+        """CHK-FEAT-PORT: ``feat_ctrl_o`` equals the profile row of the cell, all 64 bits."""
+        row = self._golden()
+        port = str(cocotb.top.feat_ctrl_o.value)
+        self.chk.ok(
+            "FEAT-PORT",
+            port == f"{row.value:064b}",
+            leg=leg,
+            raw=f"0x{self.raw:x}",
+            state=self.state,
+            secdis=self.sdis,
+            port=_port_text(port),
+            exp=f"0x{row.value:016x}",
+            row=row.row,
+            after=after,
+        )
 
     async def _feat_cell(
         self,
@@ -504,6 +606,7 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
             secdis=self.sdis,
             after=extra.get("after", "na"),
         )
+        self._feat_port(leg, extra.get("after", "na"))
         pairs_ok = self.ref_pairs is not None and all(
             pairs[r] in (0b01, 0b10)
             and (pairs[r] != self.ref_pairs[r]) == bool(exp[r] & DEMOTE_BIT)
@@ -795,6 +898,7 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
             row=row.row,
             **contrast,
         )
+        self._feat_port("a", "sdis_demote")
         code, reads = await sec_dis_go(self.fd, TOKEN_OTHER, CODE_MISMATCH, max_reads=MATCH_READS)
         fell = await wait_bit(self, "lcc_security_disable_probe_o", 0, SDIS_BOUND)
         self.sdis = 0

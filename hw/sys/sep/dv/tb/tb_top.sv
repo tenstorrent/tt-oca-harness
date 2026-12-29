@@ -705,7 +705,7 @@ module sep_uvm_top
         // Wrapper status/debug outputs. Unconnected ports have no consumer
         // in this TB; the rest are real DUT outputs brought to tb ports.
         .lc_state_o                   (lc_state_probe_o),
-        .feat_ctrl_o                  (),
+        .feat_ctrl_o                  (feat_ctrl_o),
         .dbg_disable_o                (dbg_disable_w),
         .sep_fuse_dft_disable_o       (sep_fuse_dft_disable_o),
         .smc_fuse_dft_disable_o       (smc_fuse_dft_disable_o),
@@ -8542,6 +8542,11 @@ module sep_uvm_top
 `undef FC_AES
 `undef FC_KMAC
 `undef FC_OTBN
+
+    // DMI core enable as the CPU receives it, after the SEP gates the pin with
+    // dbg_disable_o.stap_sep. The debug-module reset hold stops every DMI request
+    // while that level is 1, so no frontdoor access shows the gate.
+    assign dmi_core_en_probe_o = `SEP_CORE.u_sep_cpu.dmi_core_enable_i;
 
 `undef SEP_ESRC
 `undef SEP_DRBG
