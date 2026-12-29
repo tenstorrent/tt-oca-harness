@@ -464,7 +464,7 @@ This patch release carries interface changes. Before you update from 0.8.0:
   the DAT index did not advance after each assignment; each target now gets the
   address of its own entry (#4722). A NACK on the `7E/W` that starts ENTDAA left
   the command without a response; it now ends with an `ADDRESS_HEADER` error
-  response after the HDR exit (#4723). Vendored i3c-core now pins tt-i3c-core
+  response, queued on the NACK before the HDR exit (#4723). Vendored i3c-core now pins tt-i3c-core
   `378cf054`, which also takes the separate edge detection of the interrupt
   source and its force bit.
 
