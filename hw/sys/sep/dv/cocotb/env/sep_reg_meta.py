@@ -73,10 +73,10 @@ def _storage_mask(fields) -> int:
     """Every bit from bit 0 through the top field of a register.
 
     That is the declared fields plus the gaps between and below them. A gap bit
-    is reserved: no field holds it, software cannot use it, and it reads 0. It
-    stays in the storage mask so a caller that subtracts the software-usable
-    mask from it (``RegInfo.reserved``) grades the gap bits as well as the
-    fields the RDL names ``reserved``.
+    is reserved: no field holds it, software cannot use it, and no source states
+    its read value. It stays in the storage mask so a caller that subtracts the
+    software-usable mask from it (``RegInfo.reserved``) grades the gap bits as
+    well as the fields the RDL names ``reserved``.
     """
     return (1 << (max(one.msb for one in fields) + 1)) - 1
 

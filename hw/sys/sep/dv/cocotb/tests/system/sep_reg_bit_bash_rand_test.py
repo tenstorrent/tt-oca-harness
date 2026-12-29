@@ -13,7 +13,10 @@ address bits) is reset-compared like a low-word one. Upper-word bits that no
 field holds have no stated read value: an upper word is graded only on its
 field bits, and an upper word with no field is skipped. In word 0, bits that no
 field holds leave the reset compare and are logged as INFO-RESET-NOFIELD;
-CHK-RO and CHK-BLOCK-TOUCH still grade them as unchanged by a write. The skips
+for a register of the write or storage-touch walk, CHK-RO or CHK-BLOCK-TOUCH
+writes their complement and grades them as unchanged, and the restore readback
+compares them with the value before the first write. For every other register they
+are logged only. The skips
 below apply per word as well.
 
 Two of those skips are read off the RDL rather than named: a write-only
@@ -31,7 +34,9 @@ The same rule applies per field. A field the RDL gives no reset value has no
 POR value, and the generated DEFAULT holds a 0 placeholder for it. A word made
 only of such fields is skipped (HMAC DIGEST_*, MSG_LENGTH_*); a word with some
 stays in the walk, and CHK-RESET masks those bits out of its compare (HMAC
-CFG.hmac_en/sha_en). Full-mask write-lands covers the scratch-cold,
+CFG.hmac_en/sha_en). The bits of a write-only field in a register that
+software can read have no stated read value, and CHK-RESET masks them out too
+(Secure DMA CONTROL.ABORT, ENTROPY_SOURCE NOISE_OBS_CTRL.FLUSH). Full-mask write-lands covers the scratch-cold,
 scratch-warm and CPU_CTRL registers; the inbound START/END registers use the
 wrap model.
 
@@ -43,9 +48,14 @@ only: an unprogrammed alias region still rewrites a live beat.
 
 The masked storage touch adds a frontdoor RW proof for every register the
 safety gate admits -- ``touch_reason`` clear (plain storage) AND
-``side_effect_reason`` clear (a write reaches no further than the register):
-write seed-derived ``x`` inside the software-usable mask, check
-``(readback & mask) == (x & mask)``, restore reset. No key / lock / remap /
+``side_effect_reason`` clear (the write is on no side-effect exclusion). A
+write of some of these registers also acts on the block, such as the error
+pulse of CSRNG and EDN ``ERR_CODE_TEST``; the touch grades storage only, and
+every reset read is done by then. The touch does this:
+write seed-derived ``x`` inside the software-usable mask and the complement of
+the word-0 bits that no field holds and of the reserved fields that software
+can only read, check ``(readback & mask) == (x & mask)`` and that the other
+bits did not move, restore reset. No key / lock / remap /
 outbound filter / GO. The seed picks the values and the block order, not the
 register set, so the touch count is the same at every seed. Always-on
 threshold registers stay busy until ``prim_reg_cdc`` finishes on
@@ -59,9 +69,9 @@ generator disabled (``RING_OSC_ENABLE`` = 0, restored after): software changes
 a lane's sample-clock source or divide only while that generator is disabled.
 CTRL-GEN-OFF reads ``RING_OSC_ENABLE`` back after the disable (0) and after the
 restore (its reset value) in every window. CTRL-RANDCFG counts those windows.
-HMAC, KMAC and OTBN contribute INTR_ENABLE only -- the generated interrupt
-shim, so those rows are block decode/storage evidence, not evidence about
-the engine.
+HMAC and OTBN contribute INTR_ENABLE only -- the generated interrupt shim.
+KMAC adds its prefix words, entropy period and shadowed refresh threshold.
+These rows are block decode/storage evidence, not evidence about the engine.
 
 AES IV_0..3 and DATA_OUT_0..3 leave the CHK-RESET compare. The RDL declares a
 reset of 0, but aes.hjson:550,563,607,620 and programmers_guide.md:8-11 state
@@ -89,6 +99,7 @@ from seq_lib.sep_reg_bit_bash_seq import (
     SepRegBitBash,
     SepRegBitBashCfg,
     needs_gen_off,
+    nofield_bits,
     write_mask,
 )
 
@@ -157,13 +168,20 @@ class sep_reg_bit_bash_rand_test(sep_base_test):
                 f"CHK-RESET FAIL: {len(reset_fails)} register word(s) missed the "
                 f"exported reset ({bash.reset_ok} matched)"
             )
+        nofield = {
+            i.addr for i in cfg.reset_regs if i.addr not in AES_SCRUB_ADDRS and nofield_bits(i)
+        }
+        written = {i.addr for i in cfg.write_regs} | {i.addr for i, _x in cfg.touch_regs}
         self.logger.info(
             "CHK-RESET PASS: %d register word(s) matched the exported reset; %d of them "
-            "under a mask that drops fields with no RDL reset or bits no field holds "
-            "(word-0 ones logged as INFO-RESET-NOFIELD); %d AES IV/DATA_OUT "
+            "under a mask that drops fields with no RDL reset, write-only fields or bits no "
+            "field holds; %d row(s) with such word-0 bits logged as INFO-RESET-NOFIELD, %d of "
+            "them graded on those bits by the write or touch walk; %d AES IV/DATA_OUT "
             "row(s) logged as INFO-RESET-AES-SCRUB",
             bash.reset_ok,
             bash.reset_masked,
+            len(nofield),
+            len(nofield & written),
             n_scrub,
         )
 
@@ -185,11 +203,13 @@ class sep_reg_bit_bash_rand_test(sep_base_test):
             "CHK-WRITE-LANDS PASS: %d complementary write(s) moved exactly "
             "the software-usable mask, %d all-ones write(s) set every "
             "software-usable bit, plus %d inbound START/END that moved "
-            "mask[31:3] and matched the same-beat wrap model; %d register(s) "
+            "mask[31:3] and matched the same-beat wrap model and %d that rounded "
+            "START down or END up to the granule; %d register(s) "
             "already read the all-ones result and were cleared first",
             bash.lands_ok,
             bash.lands_ones_ok,
             bash.lands_upper_ok,
+            bash.rounded_ok,
             bash.ones_cleared,
         )
         # Both counts are floors, not decorations: a regenerated export that
@@ -223,7 +243,7 @@ class sep_reg_bit_bash_rand_test(sep_base_test):
         for info, x in cfg.touch_regs:
             try:
                 async with bash.gen_off(info):
-                    after = await bash.touch_write(info, x)
+                    wrote, after = await bash.touch_write(info, x)
                 mask = write_mask(info)
                 self.logger.info(
                     "CHK-BLOCK-TOUCH PASS: %s.%s @0x%08x wrote 0x%08x, "
@@ -231,7 +251,7 @@ class sep_reg_bit_bash_rand_test(sep_base_test):
                     info.block,
                     info.label,
                     info.addr,
-                    x,
+                    wrote,
                     after,
                     mask,
                     after & mask,
@@ -244,10 +264,22 @@ class sep_reg_bit_bash_rand_test(sep_base_test):
             raise AssertionError(
                 f"CHK-BLOCK-TOUCH FAIL: {len(touch_fails)} storage touch(es) ({bash.touch_ok} ok)"
             )
+        assert bash.touch_nofield > 0, (
+            "CHK-BLOCK-TOUCH FAIL: no storage touch wrote a bit that no field holds, so "
+            "nothing exercised the out-of-mask compare"
+        )
+        assert bash.touch_readonly > 0, (
+            "CHK-BLOCK-TOUCH FAIL: no storage touch wrote a bit of a read-only field, so "
+            "nothing exercised the reserved bits outside the write bash"
+        )
         self.logger.info(
             "CHK-BLOCK-TOUCH PASS: %d masked storage touch(es) landed inside "
-            "the software-usable mask and restored reset",
+            "the software-usable mask and restored reset; the complement written to the "
+            "bits no field holds (%d of them) and to read-only field bits (%d of them) "
+            "left those bits unchanged",
             bash.touch_ok,
+            bash.touch_nofield,
+            bash.touch_readonly,
         )
 
         # Completeness (CTRL-RANDCFG): the whole seed-built
