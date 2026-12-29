@@ -62,6 +62,11 @@ Checks (HOST-UNREC unless marked):
                      (``firmware.adoc:504-506,1811``).
   CHK-FATAL-WIPE     a KM_WIPE_CTRL write gives exactly one fault frame
                      0xFFFFFFFF and PIC bit 30 rises (HOST: control=1).
+                     CHK-FATAL-WIPE, CHK-FLUSH-FIRST, CHK-FATAL-SET,
+                     CHK-DRBG-STALL and CHK-KEYPATH-FATAL count the frames at
+                     the rise and the frames of the trap window after it
+                     (late_frames, 0 expected), so a second frame that comes
+                     late fails too.
   CHK-FLUSH-FIRST    (both) the r unread responses are flushed: one frame after
                      the rise, no stale RESP_CMD.
   CHK-SRAM-SHRED     the SRAM write count rises by 8192 or more by the rise.
@@ -89,7 +94,9 @@ Checks (HOST-UNREC unless marked):
                      (control CTRL-TRAP-STAT-QUEUED: at every trap window the
                      inbound depth rises with the posted CMD_STAT frame.)
   CHK-RESTORE        (both, control) a warm reset restores CMD_STAT and bit 30 = 0.
-  CHK-PARITY-CLEAN   (both, control) a clean run and each no-flip twin raise no fault.
+  CHK-PARITY-CLEAN   (both, control) a clean run and each no-flip twin raise no
+                     fault, and every CMD_STAT of the run gets a well-formed
+                     RESP_CMD in sequence with KM_RC_SUCCESS (answered = stats).
   CHK-FATAL-SET      HK-IRQSET sets report the code of the first source, the
                      forced {drbg_err, axi_slverr} set included (-8).
   CHK-SHRED-FIRST    no bank key_valid and no shared key at the first fault word
@@ -1630,7 +1637,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
 
     # ================================================================ step 2 and twins
     async def _clean_run(self, n: int, mem: int | None, label: str) -> None:
-        """CHK-PARITY-CLEAN: CMD_STAT traffic to ``n`` reads with no fault.
+        """CHK-PARITY-CLEAN: CMD_STAT traffic to ``n`` reads with no fault, each answered.
 
         The run follows the first CMD_STAT of the boot. ``mem`` None runs both
         memories to ``n`` reads; otherwise the memory of a parity point.
@@ -1642,6 +1649,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
         rom0, sram0 = self._reads()
         faults = 0
         stats = 0
+        answered = 0
         rom_d = sram_d = 0
         while stats < CLEAN_STATS:
             rom1, sram1 = self._reads()
@@ -1656,12 +1664,15 @@ class sep_km_fault_inject_rand_test(sep_base_test):
                 fr = await self._read_frame(FRAME_POLLS)
                 if fr is None:
                     break
+                in_seq = fr.seq == self.resp_next
                 self.resp_next = (fr.seq + 1) & 0xFF
                 if fr.resp_id in (KM_RESP_RECOVERABLE_FAULT, KM_RESP_UNRECOVERABLE_FAULT):
                     faults += 1
                     continue
-                if fr.resp_cmd(KM_CMD_STAT, sent)[0] is not None:
+                code = fr.resp_cmd(KM_CMD_STAT, sent)[0]
+                if code is not None:
                     got = True
+                    answered += in_seq and code == KM_RC_SUCCESS
                     break
             if not got:
                 break
@@ -1671,13 +1682,14 @@ class sep_km_fault_inject_rand_test(sep_base_test):
         reached = (rom_d >= n and sram_d >= n) if mem is None else ((rom_d, sram_d)[mem] >= n)
         self.chk.ok(
             "PARITY-CLEAN",
-            reached and b == 0 and faults == 0,
+            reached and b == 0 and faults == 0 and answered == stats,
             run=label,
             reads=n,
             mem="both" if mem is None else pl.MEM_NAME[mem],
             rom_reads=rom_d,
             sram_reads=sram_d,
             stats=stats,
+            answered=answered,
             err_o=b,
             frames=faults,
         )
@@ -1712,9 +1724,10 @@ class sep_km_fault_inject_rand_test(sep_base_test):
         if self.unrec:
             self.chk.ok(
                 "FATAL-WIPE",
-                pre.quiet_high == 0 and rose and is_wipe,
+                pre.quiet_high == 0 and rose and is_wipe and not wframes,
                 code=_hx(code),
                 frames=len(frames),
+                late_frames=len(wframes),
                 err_o=int(rose),
                 control_quiet=pre.quiet_high,
                 frame_ids=_ids(frames),
@@ -1724,19 +1737,21 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             # line shows that the point reached the fatal state.
             self.chk.ok(
                 "FATAL-WIPE",
-                pre.quiet_high == 0 and rose and fault_frames >= 1,
+                pre.quiet_high == 0 and rose and one and fault_frames == 1 and not wframes,
                 control=1,
                 code=_hx(code),
                 frames=len(frames),
+                late_frames=len(wframes),
                 err_o=int(rose),
             )
         stale = sum(1 for f in frames if f.resp_id == KM_RESP_CMD)
         # Control: r responses sat unread in the outbound FIFO before the write.
         self.chk.ok(
             "FLUSH-FIRST",
-            depth_before > 0 and len(frames) == 1 and stale == 0 and rose,
+            depth_before > 0 and len(frames) == 1 and not wframes and stale == 0 and rose,
             out_depth_before=depth_before,
             out_frames_after=len(frames),
+            late_frames=len(wframes),
             stale_resp=stale,
             r=p.r,
         )
@@ -1900,7 +1915,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
         rose = await self._wait_rise(watch, f"HK-IRQSET {names}")
         fired = self.rd(top.km_irqset_fired_o)
         frames = await self._drain()
-        high, answered, _wf = await self._trap_window(pre.w_clk, point)
+        high, answered, wframes = await self._trap_window(pre.w_clk, point)
         status = self._csr_status()
         # "Interrupt Priority": only sources with status and enable set rank.
         enable = self.rd_known(top.km_csr_irq_enable_o) & mask
@@ -1921,6 +1936,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             order_first=first,
             code=_hx(code),
             frames=len(frames),
+            late_frames=len(wframes),
             control_err_o=control_err,
             fired=fired,
             enable=f"0x{enable:03x}",
@@ -1936,6 +1952,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             and enable == mask
             and pre.quiet_high == 0
             and one
+            and not wframes
             and frames[0].is_fault(KM_RESP_UNRECOVERABLE_FAULT, exp)
             and control_err == 1
         )
@@ -2683,7 +2700,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             err_o=int(rose),
         )
         frames = await self._drain()
-        high, answered, _wf = await self._trap_window(self.w_ref, "drbg_stall")
+        high, answered, wframes = await self._trap_window(self.w_ref, "drbg_stall")
         watch.stop()
         one = len(frames) == 1
         code = frames[0].fault_word if one else None
@@ -2693,6 +2710,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             and not irq & drbg_bit
             and rose
             and one
+            and not wframes
             and frames[0].is_fault(KM_RESP_UNRECOVERABLE_FAULT, pl.CODE["drbg_err"])
             and high == TRAP_SAMPLES,
             req_words=DRBG_REQ_WORDS,
@@ -2700,6 +2718,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             drbg_err_before=int(bool(irq & drbg_bit)),
             code=_hx(code),
             frames=len(frames),
+            late_frames=len(wframes),
             err_o=int(rose),
             samples_high=high,
             stat_answered_logged=answered,
@@ -2750,7 +2769,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
         rose = await self._wait_rise(watch, "key path")
         await self.bus.stop()
         frames = await self._drain()
-        high, answered, _wf = await self._trap_window(self.w_ref, "keypath")
+        high, answered, wframes = await self._trap_window(self.w_ref, "keypath")
         watch.stop()
         one = len(frames) == 1
         code = frames[0].fault_word if one else None
@@ -2763,11 +2782,13 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             and b0 == 0
             and rose
             and one
+            and not wframes
             and frames[0].resp_id == KM_RESP_UNRECOVERABLE_FAULT
             and code == expected
             and high == TRAP_SAMPLES,
             iso=iso,
             frames=len(frames),
+            late_frames=len(wframes),
             expected=_hx(expected),
             code=_hx(code),
             err_o=int(rose),
