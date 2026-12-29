@@ -77,6 +77,14 @@ ports) may change in any release; the notes list what an adopter must change.
   an assertion of the vendored iDMA fail in simulation, though the copy was
   correct. The register frontend now launches it as a plain copy, without the
   compute enable. The registers keep the written value (#4709).
+- A debugger write of `dmcontrol.ndmreset` = 1 reset a SEP core that did not
+  halt within 65536 clock cycles, and cut the AXI accesses that were still open.
+  Their responses then reached the restarted core. The debug module now resets
+  the core only when the core is halted, and the wait has no limit, so a core
+  with an access to a target that never answers needs a SEP reset. A forced debug
+  halt (`mfdht`) abandons the accesses in progress and also needs a SEP reset.
+  Vendored VeeR EL2 pins tt-Cores-VeeR-EL2 `8aa186e7`, which carries the change
+  (#4100).
 
 ## [0.8.1] - 2026-12-23 (Beta)
 
@@ -531,10 +539,10 @@ RTL bugs fixed on `main` since v0.8.0, each with the pull request that fixed it.
   its LSU and IFU AXI masters, while the SEP fabric kept its state, so core
   writes in progress were cut. The SEP debug module now requests a debug halt
   first and asserts the core reset when the core is halted, which occurs only
-  after the LSU and the IFU have no AXI access in progress. The wait has no
-  limit, so a core with an access to a target that never answers needs a SEP
-  reset. A forced debug halt (`mfdht`) abandons the accesses in progress and also
-  needs a SEP reset (#4100, #4378).
+  after the LSU and the IFU have no AXI access in progress. If the core does not
+  halt within 65536 clock cycles of the last halt request, the debug module
+  asserts the reset anyway, and an access in progress then does not complete
+  (#4378).
 - The SMC output `tdr_dbg_ctrl_clocks_stopped_by_cla_o` combined the
   asynchronous `tdr_dbg_ctrl_clock_stop_en_i` with the CLA halt request without
   a register, and the SMC PLIC sampled it on `clk_smc_i`, so a debugger change

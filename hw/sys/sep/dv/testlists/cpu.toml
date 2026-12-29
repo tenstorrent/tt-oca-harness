@@ -484,6 +484,21 @@ args = [
 ]
 
 [[tests]]
+# Same module as sep_cpu_ndmreset_quiesce_test, with leg F only. It pins a documented
+# limit: with the forced halt (mfdht) enabled, ndmreset resets the core with its accesses
+# open, and a SEP reset recovers the core and the fabric.
+name = "sep_cpu_ndmreset_quiesce_test_forced_halt_limit"
+module = "cpu.sep_cpu_ndmreset_quiesce_test"
+seed = 1
+timeout_sec = 1800
+tags = ["reset", "cpu", "jtag", "debug", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_efuse_preload={repo_root}/hw/sys/sep/dv/tb/efuse_preloads/efuse_configurations/sep_efuse_lc_test_dev.toml",
+  "+sep_ndm_forced_halt",
+]
+
+[[tests]]
 # dmi_core_enable_i gates the debug-module core accesses, dmi_uncore_enable_i gates the
 # uncore outputs, and dbg_rstb_i resets the debug module only. The core runs a ROM spin
 # loop.
