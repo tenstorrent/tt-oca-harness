@@ -632,6 +632,7 @@ class sep_dma_no_bytes_left_start_test(sep_base_test):
             idle = await ops.read_status()
             return out + f" recovered=0 reason=busy_after_abort {idle.fmt()}"
 
+        await ops.set_asid(ASID, ASID)
         msg = FIPS_MSG if leg.is_hash else src_bytes(COPY_TOTAL)
         size = len(msg)
         rsrc = RECOVERY_BASE
