@@ -2285,7 +2285,12 @@ its cool reset:
 . Choose `ISOLATE_REQ_FLR_COUNTER_VALUE` as the pre-reset timeout, or zero
   for none, and a nonzero `ISOLATE_REQ_FLR_RESET_COUNTER_VALUE` for the
   cool-reset hold. A zero hold count disables the timed reset, but a trigger edge
-  still sets the isolation latch. The cool reset asserts before the timeout once
+  still sets the isolation latch. The isolation request rises before the cool
+  reset only if the pre-reset timeout is greater than
+  4 × (`clk_ref_i` frequency / `clk_smc_i` frequency) − 3: at equal frequencies
+  the smallest safe timeout is 2, with 1 both can change on the same edge, and
+  with 0 the cool reset can assert one cycle before the request. The cool reset
+  asserts before the timeout once
   every subsystem enabled in `ISOLATE_REQ_SMCEN_REG` raises its isolation
   acknowledge, `isolate_req_ack_i`. With no bit enabled, or with the
   acknowledges tied low, the full timeout runs. A subsystem enabled in

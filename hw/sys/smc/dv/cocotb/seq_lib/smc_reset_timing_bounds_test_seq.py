@@ -25,8 +25,8 @@ again after the chain releases; the GPIO registers are on the primary reset,
 which is asserted throughout that window, so the level is graded at the SMC
 boundary and the cold gate is not separated from the register reset. `ss_reset_ctrl_o[5]` follows an
 `SS_WARM_RESET_N` write the same number of `clk_smc_i` after the write's W
-handshake as `isolate_req_o[3]` follows an `ISOLATE_REQ_REG` write, a path that
-`clk_rst.adoc` (Isolation and FLR) gives as reaching the output directly, and
+handshake as `isolate_req_o[3]` follows an `ISOLATE_REQ_REG` write, which
+`clk_rst.adoc` (Isolation Controls) shows on the clock edge of its register, and
 the JTAG cold override within one `clk_smc_i` of the override.
 """
 
@@ -385,8 +385,8 @@ class smc_reset_timing_bounds_test_seq(SmcResetSeqBase, SmcCsrSeq):
             "%s PASS: tb_ss_warm_reset_n[%d] changed %d and %d clk_smc_i cycles after the W "
             "handshake of the SS_WARM_RESET_N writes that assert and release it (%d and %d after "
             "the B handshake), the same counts as isolate_req_o[%d] after the ISOLATE_REQ_REG "
-            "writes that set and clear it (%d and %d after W), whose path from its register is "
-            "combinational; tb_ss_cold_reset_n[%d] changed %d and %d clk_smc_i cycles after the "
+            "writes that set and clear it (%d and %d after W), which appears on the clock edge of "
+            "its register; tb_ss_cold_reset_n[%d] changed %d and %d clk_smc_i cycles after the "
             "JTAG cold override was driven and cleared (bound %d)",
             CHK_SS,
             SS_INDEX,

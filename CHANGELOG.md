@@ -77,6 +77,11 @@ ports) may change in any release; the notes list what an adopter must change.
   an assertion of the vendored iDMA fail in simulation, though the copy was
   correct. The register frontend now launches it as a plain copy, without the
   compute enable. The registers keep the written value (#4709).
+- The SMC outputs `isolate_req_o` and `skip_mem_repair_o` came from an OR gate,
+  so they could glitch when one isolation request replaced another. Each is now
+  the output of a flip-flop on `clk_smc_i`. A request from a register or from the
+  isolation sequence appears on the same clock edge as before, and a request
+  from the isolation pin appears one `clk_smc_i` cycle later.
 
 ## [0.8.1] - 2026-12-23 (Beta)
 

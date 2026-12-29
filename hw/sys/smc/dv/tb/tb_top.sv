@@ -3930,8 +3930,9 @@ module smc_uvm_top
 
     // Reset-protocol rules of cpu.adoc and clk_rst.adoc (smc_reset_sva.sv):
     // the uncore reset handshake, the cluster boundary isolate, the reset
-    // tree, the isolated ports, the force-mode flush and the FLR cool-reset
-    // pulse, graded on every edge. Two-state, live on both simulators.
+    // tree, the isolated ports, the force-mode flush, the FLR cool-reset pulse
+    // and the registered isolation request, graded on every edge. Two-state,
+    // live on both simulators.
 `define SMC_RST_SVA_CPU  u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu
 `define SMC_RST_SVA_CTRL u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu_ctrl_wrap
 `define SMC_RST_SVA_L2   `SMC_RST_SVA_CPU.u_l2_frontend_axi_isolate
@@ -3952,6 +3953,7 @@ module smc_uvm_top
         .rst_wdt_smc_clk_ni         (rst_wdt_smc_clk_no),
         .rst_warm_smc_clk_ni        (tb_rst_warm_smc_clk_n),
         .rst_cold_stable_ref_clk_ni (rst_cold_stable_ref_clk_no),
+        .rst_cold_stable_smc_clk_ni (`SMC_RST_SVA_COOL.rst_cold_smc_ni),
         .jtag_reset_ctrl_i          (jtag_smc_reset_ctrl_t'(tb_jtag_reset_ctrl)),
         .cpu_isolate_req_i          (tb_cpu_isolate_req),
         .cpu_drained_i              (tb_cpu_drained),
@@ -3996,7 +3998,14 @@ module smc_uvm_top
         .cool_reset_ni              (tb_rst_cool_from_flr),
         .cool_pad_lsio_pin_i        (`SMC_RST_SVA_COOL_PAD.lsio_pin),
         .cool_pad_core2pad_i        (tb_core2pad_o[CoolResetOutPad]),
-        .cool_pad_core2pad_en_i     (tb_core2pad_en_o[CoolResetOutPad])
+        .cool_pad_core2pad_en_i     (tb_core2pad_en_o[CoolResetOutPad]),
+        .isolate_req_i              (tb_isolate_req_o),
+        .skip_mem_repair_i          (tb_skip_mem_repair_o),
+        .isolate_req_reg_i          (tb_isolate_req_reg),
+        .isolate_req_pinen_reg_i    (`SMC_RST_SVA_COOL.isolate_req_pinen_reg),
+        .isolate_req_smcen_reg_i    (tb_isolate_req_smcen_reg),
+        .isolate_req_smc_reg_i      (tb_isolate_req_smc_reg),
+        .isolate_req_pin_sync_i     (`SMC_RST_SVA_COOL.isolate_req_pin_sync_smc)
     );
 
     // CPU_CTRL.MUTEX grant rule (smc_cpu_ctrl_mutex_sva.sv), graded at the AXI-Lite port of the

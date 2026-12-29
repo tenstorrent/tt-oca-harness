@@ -1355,7 +1355,7 @@ release write.
 the cool pin's by exactly 255 `clk_ref_i` cycles, `powergood_stable_o` rises 32 `clk_ref_i`
 edges after `powergood_i`, every `core2pad_en_o` bit reads 0 on every `clk_smc_i` edge of the
 cold hold after GPIO wrap 0 had its output enabled, and `ss_reset_ctrl_o[5]` follows its register
-with the latency of the combinational `isolate_req_o` path and the JTAG override within one
+with the latency at which `isolate_req_o` follows its register, and the JTAG override within one
 `clk_smc_i`.
 |`smc_isolate_pinen_cold_test` |2 |`ISOLATE_REQ_PINEN_REG` and the pin request hold across a cold pulse with the isolation pin high and the register clears across one with the pin low.
 |`smc_isolate_ack_exit_test` |3 |The acknowledges of every enabled subsystem end the isolation sequence's pre-reset wait early; a missing lane runs it to the timeout and `ISOLATE_REQ_ACK_CAPTURE` names the lane; an acknowledge walked across the expiry cycle finds the boundary between the two.
@@ -58188,6 +58188,11 @@ names them for their Phase 3 users.
 |Monitor (`OCAH_SVA_ASSERT`)
 |On `clk_ref`, disabled while `rst_cold_stable_ref_clk_no` is low. A fall of the sequencer's cool reset (`u_smc_cool_reset_wrap.rst_cool_no`, before the JTAG override) sees a pending FLR edge, set by a synchronized edge (`tb_flr_posedge_ref`) arriving with the pre-reset counter idle (`tb_flr_counter_state`), the hold counter idle (`u_smc_cool_reset_wrap.flr_reset_counter_state`), the cool reset high and the reference-domain hold count nonzero, and cleared by the fall, so one edge starts at most one pulse and an edge inside the hold, or on the cycle the hold ends, starts none (`clk_rst.adoc` "Timing and Recovery", the sequencer is not a queue of overlapping trigger edges); the hold count latched at the edge the sequencer judged was nonzero (`clk_rst.adoc` "Timing and Recovery", the hold count must be nonzero to start the timed flow), so a count rewritten during the flow does not fire the rule. While the cool-reset-out pad (`BP_COOL_RESET_N_O`, GPIO 64, the `CoolResetOutPad` constant of `tb_top`) is on its LSIO function, `tb_rst_cool_from_flr` low drives its `tb_core2pad_en_o` bit high with its `tb_core2pad_o` bit low, and high leaves the enable low (`clk_rst.adoc` "Isolation Connections"); a move of the pad zeroes `CHK-RESET-SVA-cool_pad_low`, which the need plusarg of `smc_flr_sequencer_single_pulse_test` reports. Wiring guards: `SMC_FLR_COOL_PAD_PULLS_LOW` and `SMC_FLR_COOL_PAD_UNDRIVEN` pin the pad ring's cool-reset-out drive (enable from the cool reset, data zero) through that pad's GPIO interface; the two FLR rules grade the sequencer. `CHK-RESET-SVA-flr_fall` and `CHK-RESET-SVA-cool_pad_low`.
 |Every single-instance test; the pulse is driven by `smc_flr_sequencer_single_pulse_test` (`+smc_reset_sva_need_flr_fall`, `+smc_reset_sva_need_cool_pad_low`), `smc_flr_hold_edge_requeue_test`, `smc_cool_reset_from_pcie_test`, `smc_cool_reset_pin_flr_overlap_test` and `smc_cool_reset_zero_delay_test`
+|<<smc-vplan-area-reset,RESET>>
+|Reset-protocol assertions, registered isolation request (`SMC_ISO_REQ_REGISTERED`, `SMC_ISO_SKIP_REPAIR_REGISTERED`)
+|Monitor (`OCAH_SVA_ASSERT`)
+|On `clk_smc`, disabled only while the stable cold reset is low, so a cool reset is graded (`clk_rst.adoc` "Isolation Controls"). `tb_isolate_req_o` equals `ISOLATE_REQ_REG`, or `ISOLATE_REQ_SMCEN_REG` under the sequence latch, or `ISOLATE_REQ_PINEN_REG` under the synchronized pin of the previous edge. `tb_skip_mem_repair_o` equals the OR of the sequence latch and the synchronized pin of the previous edge; the first edge after a cold reset is not judged, because a trigger held high through the reset raises the skip in the reset and the latch after it. Wiring guards: an output with a combinational path from the pin fails on the edge at which the pin changes. No knob. `CHK-RESET-SVA-iso_pin_edge` counts the edges at which the synchronized pin differs from its previous value.
+|Every single-instance test; the pin is driven by `smc_flr_isolation_sources_test` (`+smc_reset_sva_need_iso_pin_edge`)
 |===
 
 [[smc-vplan-phase3-added-hooks]]

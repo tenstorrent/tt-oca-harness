@@ -452,6 +452,12 @@ OR (ISOLATE_REQ_PINEN_REG[i] AND synchronized isolate_req_pin_i)
 OR (ISOLATE_REQ_SMCEN_REG[i] AND ISOLATE_REQ_SMC_REG)
 ----
 
+Each bit is the output of a flip-flop on `clk_smc_i`, so it has no glitch when
+one request replaces another. A register request appears on the clock edge that
+changes its register, and a pin request one `clk_smc_i` cycle after the
+synchronized pin. The flip-flop has no reset: a cold reset removes a register or
+sequence request on the next `clk_smc_i` edge.
+
 The trigger edge sets `ISOLATE_REQ_SMC_REG`. After recovery, software clears the
 latch by writing 1 to bit 0 with that byte's strobe set. A write of 0, or a
 write that does not strobe byte 0, leaves it set. A trigger edge in the same cycle
@@ -477,6 +483,10 @@ The reset timeout count values cross from SMC to the reference domain through ha
 synchronizers; readback in the SMC domain does not acknowledge arrival in the
 reference domain. `ISOLATE_REQ_FLR_COUNTER_VALUE` selects the pre-reset
 countdown; zero allows assertion without that countdown.
+The isolation request rises before the cool reset only if this count is greater
+than 4 × (`clk_ref_i` frequency / `clk_smc_i` frequency) − 3: at equal
+frequencies the smallest safe count is 2, with 1 both can change on the same
+edge, and with 0 the cool reset can assert one cycle before the request.
 `ISOLATE_REQ_FLR_RESET_COUNTER_VALUE` selects the cool-reset hold count, and
 must be nonzero to start the timed flow.
 
@@ -499,9 +509,10 @@ the synchronized pin and the cause of the most recent cool reset, and
 both are reset only by the cold reset.
 
 `skip_mem_repair_o` is the OR of the synchronized isolation pin and the isolation
-sequence latch. It does not depend on the per-subsystem masks, and a software-only
-`ISOLATE_REQ_REG` request does not assert it. The receiving logic determines how
-this request bypasses memory repair/MBIST; it is not a general SRAM-retention guarantee.
+sequence latch, registered on `clk_smc_i`. It does not depend on the
+per-subsystem masks, and a software-only `ISOLATE_REQ_REG` request does not
+assert it. The receiving logic determines how this request bypasses memory
+repair/MBIST; it is not a general SRAM-retention guarantee.
 
 === Isolation Connections
 
@@ -534,7 +545,8 @@ The drawing leaves out the de-glitchers and synchronisers shown in
 <<smc-reset-unit-figure>>.
 
 <<smc-flr-software-diagram>> shows isolation propagation for an SMC software request.
-Software sets bits of `ISOLATE_REQ_REG`, which reach `isolate_req_o` directly.
+Software sets bits of `ISOLATE_REQ_REG`, which appear on `isolate_req_o` on the
+same clock edge.
 Software cannot start the reset timeout counters, so this request isolates tiles without
 a cool reset.
 

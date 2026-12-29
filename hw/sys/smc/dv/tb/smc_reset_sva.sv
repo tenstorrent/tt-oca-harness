@@ -11,8 +11,10 @@
 // Clocks and disables: the CPU cluster rules sample clk_smc_i; the rules that
 // grade a reset of that domain are disabled while powergood is low, the others
 // while the primary reset is low. The FLR rules sample clk_ref_i and are
-// disabled while the stable cold reset of that domain is low. en_i is the
-// bench's checker enable and is ANDed into every antecedent.
+// disabled while the stable cold reset of that domain is low. The isolation
+// request rules sample clk_smc_i and are disabled only while its stable cold
+// reset is low, so a cool reset is graded. en_i is the bench's checker enable
+// and is ANDed into every antecedent.
 //
 // Non-vacuity: a counter per rule group counts the clock edges at which its
 // antecedent held; the final block prints each as
@@ -41,6 +43,7 @@ module smc_reset_sva #(
   input  wire logic                       rst_wdt_smc_clk_ni,
   input  wire logic                       rst_warm_smc_clk_ni,
   input  wire logic                       rst_cold_stable_ref_clk_ni,
+  input  wire logic                       rst_cold_stable_smc_clk_ni,
   input  smc_pkg::jtag_smc_reset_ctrl_t   jtag_reset_ctrl_i,
   // CPU control wrapper: the software uncore reset handshake.
   input  wire logic                       cpu_isolate_req_i,
@@ -92,7 +95,15 @@ module smc_reset_sva #(
   input  wire logic                       cool_reset_ni,
   input  wire logic                       cool_pad_lsio_pin_i,
   input  wire logic                       cool_pad_core2pad_i,
-  input  wire logic                       cool_pad_core2pad_en_i
+  input  wire logic                       cool_pad_core2pad_en_i,
+  // Isolation request, its source registers and the synchronized pin.
+  input  wire logic [31:0]                isolate_req_i,
+  input  wire logic                       skip_mem_repair_i,
+  input  wire logic [31:0]                isolate_req_reg_i,
+  input  wire logic [31:0]                isolate_req_pinen_reg_i,
+  input  wire logic [31:0]                isolate_req_smcen_reg_i,
+  input  wire logic                       isolate_req_smc_reg_i,
+  input  wire logic                       isolate_req_pin_sync_i
 );
 
   localparam logic [1:0] RespSlvErr = 2'b10;
@@ -107,13 +118,15 @@ module smc_reset_sva #(
 
   // The disable term of every rule in this module is a net: a negation inside the disable
   // iff of a non-top module does not compile under expression coverage.
-  logic primary_reset_active, powergood_lost, cold_reset_ref_active;
+  logic primary_reset_active, powergood_lost, cold_reset_ref_active, cold_reset_smc_active;
   assign primary_reset_active  = !rst_primary_smc_clk_ni;
   assign powergood_lost        = !powergood_stable_i;
   assign cold_reset_ref_active = !rst_cold_stable_ref_clk_ni;
+  assign cold_reset_smc_active = !rst_cold_stable_smc_clk_ni;
 
   // Previous-edge values on clk_smc_i.
   logic warm_q, withheld_q, applied_q, isolate_q, flush_active_q, force_apply_q, w_held_q;
+  logic iso_pin_q, cold_smc_q;
   logic [3:0] ready_q;
   always_ff @(posedge clk_smc_i) begin
     warm_q         <= rst_warm_smc_clk_ni;
@@ -123,6 +136,8 @@ module smc_reset_sva #(
     flush_active_q <= flush_active;
     force_apply_q  <= force_apply;
     w_held_q       <= mmio_port_w_valid_i && !mmio_port_w_ready_i;
+    iso_pin_q      <= isolate_req_pin_sync_i;
+    cold_smc_q     <= rst_cold_stable_smc_clk_ni;
     ready_q        <= {ready_q[2:0], cluster_ready};
   end
 
@@ -325,12 +340,32 @@ module smc_reset_sva #(
                    clk_ref_i, cold_reset_ref_active)
 
   // ------------------------------------------------------------------
+  // A11: isolate_req_o and skip_mem_repair_o are flop outputs. A software or
+  // sequence request appears with its register, and a pin request one clk_smc_i
+  // cycle after the synchronized pin (clk_rst.adoc "Isolation Controls"). A
+  // trigger held high through a cold reset raises the skip in the reset and the
+  // latch after it, so the skip rule leaves out the first edge after the reset.
+  // ------------------------------------------------------------------
+  logic a11_ant;
+  logic [31:0] isolate_req_exp;
+  assign a11_ant = en_i && isolate_req_pin_sync_i != iso_pin_q;
+  assign isolate_req_exp = isolate_req_reg_i | (isolate_req_pinen_reg_i & {32{iso_pin_q}}) |
+                           (isolate_req_smcen_reg_i & {32{isolate_req_smc_reg_i}});
+
+  `OCAH_SVA_ASSERT(SMC_ISO_REQ_REGISTERED, en_i |-> (isolate_req_i == isolate_req_exp), clk_smc_i,
+                   cold_reset_smc_active)
+  `OCAH_SVA_ASSERT(
+      SMC_ISO_SKIP_REPAIR_REGISTERED,
+      (en_i && cold_smc_q) |-> (skip_mem_repair_i == (iso_pin_q || isolate_req_smc_reg_i)),
+      clk_smc_i, cold_reset_smc_active)
+
+  // ------------------------------------------------------------------
   // Non-vacuity counts, one per rule group, on the group's clock.
   // ------------------------------------------------------------------
   int unsigned cnt_uncore_withheld, cnt_uncore_cause, cnt_uncore_applied;
   int unsigned cnt_iso_release, cnt_iso_ready_held, cnt_uncore_low;
   int unsigned cnt_iso_l2_blocked, cnt_iso_mmio_resp, cnt_mmio_held, cnt_flush_rose;
-  int unsigned cnt_flr_fall, cnt_cool_pad_low;
+  int unsigned cnt_flr_fall, cnt_cool_pad_low, cnt_iso_pin_edge;
 
   // A release that follows an applied software request, and an uncore reset
   // after the first release: the cold-boot release and the bring-up reset of
@@ -356,6 +391,7 @@ module smc_reset_sva #(
       if (a8_rose_ant) cnt_flush_rose <= cnt_flush_rose + 1;
     end
     if (powergood_stable_i && uncore_released_once && a3_ant) cnt_uncore_low <= cnt_uncore_low + 1;
+    if (rst_cold_stable_smc_clk_ni && a11_ant) cnt_iso_pin_edge <= cnt_iso_pin_edge + 1;
   end
 
   always_ff @(posedge clk_ref_i) begin
@@ -391,6 +427,7 @@ module smc_reset_sva #(
     `SMC_RESET_SVA_REPORT("flush_rose", "smc_reset_sva_need_flush_rose", cnt_flush_rose)
     `SMC_RESET_SVA_REPORT("flr_fall", "smc_reset_sva_need_flr_fall", cnt_flr_fall)
     `SMC_RESET_SVA_REPORT("cool_pad_low", "smc_reset_sva_need_cool_pad_low", cnt_cool_pad_low)
+    `SMC_RESET_SVA_REPORT("iso_pin_edge", "smc_reset_sva_need_iso_pin_edge", cnt_iso_pin_edge)
     if (need_present && !need_known)
       $error("smc_reset_sva: +smc_reset_sva_need_%0s names no rule group", need_group);
   end
