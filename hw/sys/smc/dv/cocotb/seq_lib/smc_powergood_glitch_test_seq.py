@@ -32,8 +32,8 @@ Four proof properties, all fail-capable:
   checked samples with ``powergood_stable_o`` 1. The pin is low for less than
   the 32 samples of the filter, so only the power-good loss can clear it. A
   filter that keeps its samples from before the glitch, or that takes samples
-  during it, starts the extension before the pin releases, and the count from
-  the pin release is too short.
+  during it while the pin is high, starts the extension before the pin
+  releases, and the count from the pin release is too short.
 
 Both counts are graded against 255 + 4 cycles ("``smc_reset_sync`` uses
 four-stage ``prim_sync_reset`` instances for asynchronous assertion and
@@ -73,7 +73,7 @@ class smc_powergood_glitch_test_seq(SmcResetSeqBase):
     # In the second glitch the cold pin falls after this many of the 32 stretch cycles and
     # stays low for the checked samples below with powergood_stable_o 1. The low time must stay
     # under COLD_FILTER_REF_CYCLES, or the pin alone would empty the filter.
-    PIN_HIGH_IN_STRETCH_REF_CYCLES = 24
+    PIN_HIGH_IN_STRETCH_REF_CYCLES = 30
     PIN_LOW_AFTER_STABLE_REF_CYCLES = 16
 
     # Stimulus-derived floors on the scoreboard's fail-capable counters. Without
@@ -181,6 +181,7 @@ class smc_powergood_glitch_test_seq(SmcResetSeqBase):
             expect_powergood_stable=0,
             expect_rst_cold_stable_ref_clk_n=0,
             expect_rst_primary_ref_clk_n=0,
+            expect_rst_primary_smc_clk_n=0,
         )
         await self._send(SmcResetOp.COLD_RST_LO)
         pin_low = cocotb.start_soon(self._count_cold_pin_low())
@@ -196,6 +197,7 @@ class smc_powergood_glitch_test_seq(SmcResetSeqBase):
             expect_powergood_stable=1,
             expect_rst_cold_stable_ref_clk_n=0,
             expect_rst_primary_ref_clk_n=0,
+            expect_rst_primary_smc_clk_n=0,
         )
         counter = cocotb.start_soon(self._count_cold_extension())
         await self._send(SmcResetOp.COLD_RST_HI)

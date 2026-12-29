@@ -15,7 +15,7 @@ Four things make that claim fail-capable:
   scoreboard owns the verdict. A DUT that ignores ``powergood_i`` fails here
   instead of quietly turning the whole test into a no-op
   ([NO-ALWAYS-PASS-CHECKER]).
-* **the window is observed continuously** -- a cycle-accurate ``clk_ref_i``
+* **the window is observed continuously** -- a cycle-accurate ``clk_smc_i``
   watcher runs from before the glitch until after recovery and fails on the
   first resolvable non-zero (or on an unresolvable) IRQ aggregate. Bookend
   samples alone could not catch a transient assert that is gone again by the
@@ -108,6 +108,7 @@ class smc_irq_during_powergood_glitch_test_seq(smc_base_test_seq):
         self.dispatch_irq = None
         # Continuous-observer state, cleared at the start of each window.
         self._watch_cycles = 0
+        self._watch_smc_cycles = 0
         # clk_ref_i samples of the window at which powergood_i read 0.
         self._watch_low_cycles = 0
         self._watch_violations: list[str] = []
@@ -133,16 +134,15 @@ class smc_irq_during_powergood_glitch_test_seq(smc_base_test_seq):
     async def _watch_irq(self, dut) -> None:
         """Cycle-accurate observer of the three IRQ aggregates.
 
+        One ``clk_ref_i`` period spans several ``clk_smc_i`` cycles, so a pulse of one
+        ``clk_smc_i`` cycle needs this sample rate.
         Records rather than raises: the sequence body owns the verdict so the
         diagnostics (and the observed-cycle count that proves the watcher ran)
         are reported together at the end of the window.
         """
         while True:
-            await RisingEdge(dut.clk_ref_i)
-            self._watch_cycles += 1
-            pg = dut.powergood_i.value
-            if pg.is_resolvable and int(pg) == 0:
-                self._watch_low_cycles += 1
+            await RisingEdge(dut.clk_smc_i)
+            self._watch_smc_cycles += 1
             now = get_sim_time("ns")
             for field, probe in _IRQ_PROBES.items():
                 raw = getattr(dut, probe).value
@@ -155,19 +155,28 @@ class smc_irq_during_powergood_glitch_test_seq(smc_base_test_seq):
                 if int(raw) != 0:
                     self._watch_violations.append(f"{probe} asserted ({int(raw)}) at {now}ns")
 
+    async def _count_ref(self, dut) -> None:
+        """Count the clk_ref_i samples of the window and those with powergood_i 0."""
+        while True:
+            await RisingEdge(dut.clk_ref_i)
+            self._watch_cycles += 1
+            pg = dut.powergood_i.value
+            if pg.is_resolvable and int(pg) == 0:
+                self._watch_low_cycles += 1
+
     def _check_watch(self, label: str) -> None:
-        assert self._watch_cycles > 0, (
-            f"{label}: the continuous IRQ observer saw 0 clk_ref_i edges -- it "
-            f"never ran, so 'no spurious IRQ' is unproven"
+        assert self._watch_smc_cycles > self._watch_cycles > 0, (
+            f"{label}: the continuous IRQ observer saw {self._watch_smc_cycles} clk_smc_i edges "
+            f"over {self._watch_cycles} clk_ref_i edges, so 'no spurious IRQ' is unproven"
         )
         assert not self._watch_unresolvable, (
             f"{label}: IRQ aggregate(s) unresolvable during the "
-            f"glitch/recovery window over {self._watch_cycles} clk_ref_i "
+            f"glitch/recovery window over {self._watch_smc_cycles} clk_smc_i "
             f"cycles: {self._watch_unresolvable[:8]}"
         )
         assert not self._watch_violations, (
             f"{label}: spurious IRQ assertion(s) observed during the "
-            f"glitch/recovery window over {self._watch_cycles} clk_ref_i "
+            f"glitch/recovery window over {self._watch_smc_cycles} clk_smc_i "
             f"cycles: {self._watch_violations[:8]}"
         )
 
@@ -178,6 +187,7 @@ class smc_irq_during_powergood_glitch_test_seq(smc_base_test_seq):
         baseline = await self._irq_sample(f"irq_baseline_{idx}")
 
         self._watch_cycles = 0
+        self._watch_smc_cycles = 0
         self._watch_low_cycles = 0
         self._watch_violations = []
         self._watch_unresolvable = []
@@ -188,8 +198,9 @@ class smc_irq_during_powergood_glitch_test_seq(smc_base_test_seq):
         dut.tb_fcov_gate.value = 1
         cocotb.log.info("CTRL-FCOV-GATE: rise %d ps", get_sim_time("ps"))
         try:
-            # S2: arm the continuous observer, then glitch powergood.
-            watcher = cocotb.start_soon(self._watch_irq(dut))
+            # S2: arm the continuous observer, then glitch powergood one clk_ref_i cycle later.
+            watchers = [cocotb.start_soon(w(dut)) for w in (self._watch_irq, self._count_ref)]
+            await FallingEdge(dut.clk_ref_i)
             await self._reset_item(f"pg_lo_{idx}", SmcResetOp.POWERGOOD_LO)
             # Bounded proof that the glitch reached the DUT.
             effect = await self._reset_item(
@@ -245,7 +256,8 @@ class smc_irq_during_powergood_glitch_test_seq(smc_base_test_seq):
             await FallingEdge(dut.clk_ref_i)
 
             # S6: close the observation window and rule on it.
-            watcher.kill()
+            for watcher in watchers:
+                watcher.kill()
             self._check_watch(f"powergood glitch {idx + 1} + recovery")
             assert self._watch_low_cycles == length, (
                 f"glitch {idx + 1}: powergood_i read 0 at {self._watch_low_cycles} "
@@ -276,7 +288,7 @@ class smc_irq_during_powergood_glitch_test_seq(smc_base_test_seq):
             "powergood_i read 0 at %d clk_ref_i samples (drawn %d), "
             "recovery proven after %d ref cycles, %d dispatched SAMPLEs "
             "(1 baseline + %d mid-glitch + %d recovering + 1 recovered) and %d "
-            "continuously observed clk_ref_i cycles with every IRQ aggregate "
+            "continuously observed clk_smc_i cycles with every IRQ aggregate "
             "resolvable and 0; drawn=seed %d glitch_length %d",
             idx + 1,
             len(self.glitch_lengths),
@@ -287,7 +299,7 @@ class smc_irq_during_powergood_glitch_test_seq(smc_base_test_seq):
             2 + self.GLITCH_IRQ_SAMPLES + self.RECOVERY_IRQ_SAMPLES,
             self.GLITCH_IRQ_SAMPLES,
             self.RECOVERY_IRQ_SAMPLES,
-            self._watch_cycles,
+            self._watch_smc_cycles,
             self.seed,
             length,
         )
