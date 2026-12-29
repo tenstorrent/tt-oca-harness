@@ -237,6 +237,7 @@ class dtp_scan_window_monitor extends ocah_subscriber #(ocah_jtag_event);
       "jtag_bsr_test_logic_reset":  return scan_vif.jtag_bsr_test_logic_reset;
       "jtag_bsr_runbist":           return scan_vif.jtag_bsr_runbist;
       "jtag_bsr_chrst_n":           return scan_vif.jtag_bsr_chrst_n;
+      "jtag_bsr_rst_n":             return scan_vif.jtag_bsr_rst_n;
       "jtag_dft_secure_select":     return scan_vif.jtag_dft_secure_select;
       "jtag_dft_secure_shift_en":   return scan_vif.jtag_dft_secure_shift_en;
       "jtag_dft_secure_capture_en": return scan_vif.jtag_dft_secure_capture_en;

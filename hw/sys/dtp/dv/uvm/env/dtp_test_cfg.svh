@@ -47,6 +47,9 @@ class dtp_test_cfg extends ocah_test_cfg;
   // +DTP_DBG_DISABLE_MULTI_HOT_ROWS: multi-hot rows of the scan dbg_disable
   // matrix.
   int unsigned scan_matrix_multi_hot_rows = 6;
+  // +DTP_JTAG_TEST_RST_BYPASS_TEST_LOOPS: instruction rounds of
+  // dtp_jtag_test_rst_bypass_test.
+  int unsigned test_rst_bypass_rounds = 2;
 
   // +DTP_J2A_DM_SWEEP_CASE=<case>: the reproducer of a Debug Module field
   // fixed at 0 that dtp_jtag2axi_dm_csr_sweep_test runs in place of its
@@ -55,6 +58,7 @@ class dtp_test_cfg extends ocah_test_cfg;
 
   // --- negative-validation switches (must FAIL the run when set) ----------
   bit family_checker_negative;   // +DTP_JTAG_FAMILY_CHECKER_NEGATIVE
+  bit overlap_negative;          // +DTP_OVERLAP_NEGATIVE
   bit tap_checker_negative;      // +DTP_JTAG_TAP_CHECKER_NEGATIVE
   bit xtrig_checker_negative;    // +DTP_XTRIG_CHECKER_NEGATIVE
   // +DTP_XTRIG_NEGATIVE_CHECK=<n>: index of the cross-trigger evidence ID
@@ -91,6 +95,7 @@ class dtp_test_cfg extends ocah_test_cfg;
   bit xtrig_csr_ref_model_negative;  // +DTP_XTRIG_CSR_REF_MODEL_NEGATIVE
   bit xtrig_decode_ref_model_negative;  // +DTP_XTRIG_DECODE_REF_MODEL_NEGATIVE
   bit ext_jtag_ports_ref_model_negative;  // +DTP_EXT_JTAG_PORTS_REF_MODEL_NEGATIVE
+  bit tap_reset_ref_model_negative;  // +DTP_TAP_RESET_REF_MODEL_NEGATIVE
 
   // --- bench topology -------------------------------------------------------
   // Bit i splices the shared JTAG slave device behind STAP host port i
@@ -129,7 +134,9 @@ class dtp_test_cfg extends ocah_test_cfg;
     rand_walks            = ocah_knobs::get_int_min("DTP_RAND_WALKS", 16, 1);
     scan_matrix_multi_hot_rows =
             ocah_knobs::get_int_min("DTP_DBG_DISABLE_MULTI_HOT_ROWS", 6, 1);
+    test_rst_bypass_rounds = ocah_knobs::get_int_min("DTP_JTAG_TEST_RST_BYPASS_TEST_LOOPS", 2, 1);
     family_checker_negative = ocah_knobs::is_set("DTP_JTAG_FAMILY_CHECKER_NEGATIVE");
+    overlap_negative        = ocah_knobs::is_set("DTP_OVERLAP_NEGATIVE");
     tap_checker_negative    = ocah_knobs::is_set("DTP_JTAG_TAP_CHECKER_NEGATIVE");
     xtrig_checker_negative  = ocah_knobs::is_set("DTP_XTRIG_CHECKER_NEGATIVE");
     xtrig_negative_check    = ocah_knobs::get_int("DTP_XTRIG_NEGATIVE_CHECK", 0);
@@ -161,6 +168,7 @@ class dtp_test_cfg extends ocah_test_cfg;
     xtrig_decode_ref_model_negative = ocah_knobs::is_set("DTP_XTRIG_DECODE_REF_MODEL_NEGATIVE");
     ext_jtag_ports_ref_model_negative =
         ocah_knobs::is_set("DTP_EXT_JTAG_PORTS_REF_MODEL_NEGATIVE");
+    tap_reset_ref_model_negative = ocah_knobs::is_set("DTP_TAP_RESET_REF_MODEL_NEGATIVE");
   endfunction
 
   // A part-selecting negative knob: 0 when absent, 1 when bare, else its value.

@@ -85,7 +85,7 @@ class smu_ic_reset_tdr_ref_model
     bit trst = (t.kind == ocah_jtag_uvm_pkg::OCAH_JTAG_EV_TRST) ? t.trst_asserted
                                                                   : (t.trst_n === 1'b0);
     sync_power_on_reset();
-    void'(m_ir.on_event(t));
+    void'(m_ir.on_event(t, dtp_tb_vif.tlr_rst_bypassed));
     if (trst) m_tdr = SmuIcResetDefault;
     else if (m_ir.take_tap_reset()) apply_tlr();
   endfunction

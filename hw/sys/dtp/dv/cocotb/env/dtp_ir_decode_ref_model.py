@@ -36,7 +36,7 @@ class DtpIrDecodeRefModel(OcahRefModel):
     def write(self, item: OcahJtagEvent) -> None:
         """Per-TCK events: the instruction commits on the cycle leaving Update-IR."""
         self._model.sync_power_on_reset(self.tb_if.sample("por_assert_count"))
-        if not self._model.on_event(item):
+        if not self._model.on_event(item, tlr_rst_bypassed=self.tb_if.tlr_rst_bypassed()):
             return
         ir = self._model.ir()
         self.expected_ap.write(

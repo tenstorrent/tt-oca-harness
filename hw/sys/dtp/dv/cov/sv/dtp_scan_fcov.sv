@@ -3,8 +3,9 @@
 //
 // Scan-network functional coverage: the iJTAG SIB network (cg_ijtag_sib),
 // the STAP 3DCRs (cg_stap_3dcr), the STAP chain behind the PTAP 3DCR select
-// (cg_stap_chain), CONFIG_HOLD across the TAP resets (cg_3dcr_hold), and the
-// scan-side debug-disable cells (cg_dbg_disable_scan).
+// (cg_stap_chain), CONFIG_HOLD across the TAP resets (cg_3dcr_hold), the
+// scan-side debug-disable cells (cg_dbg_disable_scan), and the TAP while
+// test_en_i bypasses its Test-Logic-Reset reset (cg_test_rst_bypass).
 //
 // One instance in the shared tb_top serves both flows. The iJTAG chain
 // controls, the STAP host ports, and the extended STAP host shift enable are
@@ -29,6 +30,7 @@ module dtp_scan_fcov (
   input wire [15:0] tap_state_i,
   input wire [63:0] inst_decoded_i,
   input wire sep_lifecycle_ctrl_pkg::dbg_disable_t dbg_disable_sync_i,
+  input wire        tlr_rst_bypassed_i,  // test_en_i holds the TAP resets off Test-Logic-Reset
 
   // iJTAG chain controls (flattened DUT outputs)
   input wire dft_secure_select_i,
@@ -194,9 +196,11 @@ module dtp_scan_fcov (
     if (!in_reset) tdcr_snap_q <= tdcr_image;
   end
   wire [3*HoldRegs-1:0] tdcr_before = tdcr_snap_q;
-  wire tlr_reset = !in_reset && !tap_rst_seen_q
+  wire tlr_entered = !in_reset && !tap_rst_seen_q
       && (tap_state_i == jtag_tap_pkg::TEST_LOGIC_RESET)
       && (tap_state_prev == jtag_tap_pkg::SELECT_IR_SCAN);
+  // While the reset bypass is active Test-Logic-Reset resets no 3DCR.
+  wire tlr_reset = tlr_entered && !tlr_rst_bypassed_i;
   wire trst_reset = !in_reset && tap_rst_seen_q;
   logic [HoldRegs-1:0] hold_loaded, hold_held, hold_ok;
   always_comb begin
@@ -411,6 +415,45 @@ module dtp_scan_fcov (
     x_sequence: cross cp_field, cp_sequence iff (phase != PhaseAttempt);
   endgroup
 
+  // Sampled only while the reset bypass is active: one sample per TMS entry
+  // to Test-Logic-Reset, with the instruction the TAP holds through it, and
+  // one per attempt of cg_dbg_disable_scan.
+  covergroup cg_test_rst_bypass with function sample (
+      logic is_tlr, logic [5:0] instruction, logic [2:0] field, logic is_blocked
+  );
+    option.per_instance = 1;
+    cp_tlr_instruction: coverpoint instruction iff (is_tlr) {
+      bins bypass_alt = {6'h00};
+      bins sample_preload = {6'h03};
+      bins extest = {6'h04};
+      bins clamp = {6'h07};
+      bins highz = {6'h08};
+      bins tap_3dcr = {6'h0E};
+      bins select_ijtag = {6'h1A};
+      bins bypass = {6'h3F};
+    }
+    cp_field: coverpoint field iff (!is_tlr) {
+      bins stap_io = {3'd0};
+      bins stap_smc = {3'd1};
+      bins stap_sep = {3'd2};
+      bins stap_extra = {3'd3};
+      bins stap_host = {3'd4};
+      bins dft_secure = {3'd5};
+      bins dft_nonsecure = {3'd6};
+      bins dfd = {3'd7};
+    }
+    cp_outcome: coverpoint is_blocked iff (!is_tlr) {bins allowed = {1'b0}; bins blocked = {1'b1};}
+    x_field_outcome: cross cp_field, cp_outcome iff (!is_tlr);
+  endgroup
+
+  // The index of the set bit of a one-hot instruction decode.
+  function automatic logic [5:0] instruction_index(logic [63:0] decoded);
+    instruction_index = '0;
+    for (int unsigned i = 0; i < 64; i++) begin
+      if (decoded[i]) instruction_index = 6'(i);
+    end
+  endfunction
+
   wire [1:0] sib_dft_secure_state = {sib_gated[2], sib_open[2]};
   wire [1:0] sib_dft_nonsecure_state = {sib_gated[1], sib_open[1]};
   wire [1:0] sib_dfd_state = {sib_gated[0], sib_open[0]};
@@ -420,6 +463,7 @@ module dtp_scan_fcov (
   cg_stap_chain u_cg_stap_chain = new();
   cg_3dcr_hold u_cg_3dcr_hold = new();
   cg_dbg_disable_scan u_cg_dbg_disable_scan = new();
+  cg_test_rst_bypass u_cg_test_rst_bypass = new();
 
   always_ff @(posedge tck_i) begin
     if (ijtag_update) begin
@@ -442,10 +486,16 @@ module dtp_scan_fcov (
         end
       end
     end
+    if (tlr_entered && tlr_rst_bypassed_i) begin
+      u_cg_test_rst_bypass.sample(1'b1, instruction_index(inst_decoded_i), '0, 1'b0);
+    end
     for (int unsigned f = 0; f < ScanFields; f++) begin
       if (dbg_attempt[f]) begin
         u_cg_dbg_disable_scan.sample(3'(f), PhaseAttempt, scan_disable[f], dbg_blocked[f],
                                      scan_disable_count, |(scan_disable & ~(ScanFields'(1) << f)));
+        if (tlr_rst_bypassed_i) begin
+          u_cg_test_rst_bypass.sample(1'b0, '0, 3'(f), dbg_blocked[f]);
+        end
       end
       if (dbg_release[f]) begin
         u_cg_dbg_disable_scan.sample(3'(f), PhaseRelease, scan_disable[f], dbg_blocked[f],

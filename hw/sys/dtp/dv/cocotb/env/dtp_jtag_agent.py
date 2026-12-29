@@ -36,6 +36,7 @@ JTAG_SAMPLE_NAMES: tuple[str, ...] = (
     "jtag_bsr_test_logic_reset",
     "jtag_bsr_runbist",
     "jtag_bsr_chrst_n",
+    "jtag_bsr_rst_n",
     "jtag_dft_secure_select",
     "jtag_dft_secure_shift_en",
     "jtag_dft_secure_capture_en",

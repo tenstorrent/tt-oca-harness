@@ -29,7 +29,7 @@ compares a golden.
 [cols=",",options="header",]
 |===
 |Field |Value
-|DUT |`smu_wrapper` (`hw/top/smu_wrapper.sv`) on its one compile profile, `compile_smu_chiplet`, with the SEP elaborated
+|DUT |`smu_wrapper` (`hw/top/smu_wrapper.sv`) on the compile profile of the coverage set, `compile_smu_chiplet`, with the SEP elaborated
 |Reference specification |`hw/sys/smu/doc/` and the generated register collateral under `hw/sys/*/regs/gen/`
 |Reference VPLAN |`SMU_VPLAN.adoc`
 |Reference architecture |`SMU_TB_ARCH.adoc`

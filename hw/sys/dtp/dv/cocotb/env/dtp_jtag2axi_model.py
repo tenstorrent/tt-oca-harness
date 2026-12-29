@@ -917,7 +917,7 @@ class DtpJtag2AxiTracker:
                 else:
                     launched = self._update()
             self._prev_step_ns = item.time_ns or 0.0
-        self.ir.on_event(item)
+        self.ir.on_event(item, tlr_rst_bypassed=self.tb_if.tlr_rst_bypassed())
         if self.ir.take_tap_reset():
             self._captured = None
         return launched
