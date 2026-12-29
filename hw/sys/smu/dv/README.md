@@ -452,7 +452,7 @@ To run it on an emulation build:
 
 2. Release the SMU from reset, and wait until the SMC has initialized its memory.
 3. Run the script with the IDCODE of the build. The script overwrites SMC memory from
-   `--memory-base`, `CPU_CTRL` SCRATCH[15] and, with `--write-otp`, one spare word of each OTP
+   `--memory-base`, `CPU_CTRL` SCRATCH[12] and, with `--write-otp`, one spare word of each OTP
    shadow map:
 
    ```bash

@@ -17,7 +17,7 @@ and ``sbcs``, and then runs a seeded plan of System Bus Accesses:
   ``--otp-policy restricted`` expects a bus error where the life-cycle state refuses JTAG.
 
 The run overwrites the memory from ``--memory-base`` (``MATRIX_BYTES`` and the block after
-them) and CPU_CTRL SCRATCH[15]. ``results.json`` records the OpenOCD version, the
+them) and CPU_CTRL SCRATCH[12]. ``results.json`` records the OpenOCD version, the
 configuration files, the TCK rates, every check, and the Run-Test/Idle delay that OpenOCD's
 busy recovery settled on. The exit status is 0 when every check passed, 1 when one failed,
 and 2 for a usage error.
@@ -66,7 +66,8 @@ from smu_addr_map import c_header_u32, smc_addr, smc_indexed_addr  # noqa: E402
 
 SEP_ADDR_H = REPO_ROOT / "hw/sys/sep/regs/gen/c/sep_addr.h"
 
-SMC_SCRATCH = smc_indexed_addr("SMC_TOP_SMC_CPU_CTRL_SCRATCH_BASE_ADDR", 15)
+# The boot ROMs and the BL1s do not use SCRATCH[12], so a run keeps their status registers.
+SMC_SCRATCH = smc_indexed_addr("SMC_TOP_SMC_CPU_CTRL_SCRATCH_BASE_ADDR", 12)
 SMC_PUBLIC_IDENTITY = smc_addr(
     "SMC_TOP_SMC_EFUSE_WRAP_SMC_EFUSE_MAP_JTAG_PUBLIC_IDENTITY_BASE_ADDR"
 )
@@ -581,6 +582,11 @@ def require_usable(args: argparse.Namespace) -> None:
         if bridge not in args.bridge:
             raise UsageError(
                 f"--expect {bridge}:0x{addr:x} names a bridge that --bridge leaves out"
+            )
+        if bridge == FABRIC and args.fabric_disabled:
+            raise UsageError(
+                f"--expect {bridge}:0x{addr:x} reads through the bridge that --fabric-disabled "
+                "declares disabled: remove one of the two options"
             )
 
 

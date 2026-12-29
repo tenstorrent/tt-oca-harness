@@ -13108,7 +13108,7 @@ grade.
 
 * The runner and its Tcl scripts are the ones that an emulation build uses. Only the adapter differs: here it is the bench's `remote_bitbang` server.
 * The runner starts one OpenOCD process for each bridge. Each process finds the IDCODE of the primary TAP, fails to examine the target, reads DTMCS and `sbcs`, and then runs its accesses.
-* Fabric bridge, TEST_DEV: a write and a read at each access size in SPM, at 1, 2 and 4 bytes in the `CPU_CTRL` SCRATCH[15] register, and a block write and a block read of the image with `sbautoincrement`.
+* Fabric bridge, TEST_DEV: a write and a read at each access size in SPM, at 1, 2 and 4 bytes in the `CPU_CTRL` SCRATCH[12] register, and a block write and a block read of the image with `sbautoincrement`.
 * OTP bridges, TEST_DEV: a read of SMC JTAG_PUBLIC_IDENTITY word 0 and of SEP LC_STATE, and a read, a write and a read of SMC SPARE[1] and of SEP SPARE0.
 * PROD_END: OpenOCD reads `sberror` 2 for each access to the fabric bridge and for each OTP access that the eFuse JTAG policy refuses, and a refused OTP read returns `0xBADCAB1E`. OpenOCD clears `sberror` after each one. The read of JTAG_PUBLIC_IDENTITY word 0 completes.
 * The bench checks the result at the SMU itself, and not only in the report of the runner.

@@ -18,6 +18,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -30,6 +31,8 @@ TESTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = TESTS_DIR.parents[2]
 FAKE_OPENOCD = TESTS_DIR / "fake_openocd.py"
 RUNNER = REPO_ROOT / "hw/sys/smu/dv/tools/smu_jtag2axi_openocd.py"
+# The indices of the SMC SCRATCH registers that the boot ROMs use.
+BOOT_SCRATCH_H = REPO_ROOT / "hw/sys/sep/bootrom/prod/include/sep_smc_interface.h"
 
 _SPEC = importlib.util.spec_from_file_location("smu_jtag2axi_openocd", RUNNER)
 assert _SPEC is not None and _SPEC.loader is not None
@@ -90,6 +93,18 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(
             [session["bridge"] for session in record["sessions"]], list(runner.BRIDGES)
         )
+
+    def test_plan_leaves_the_boot_registers(self) -> None:
+        indices = re.findall(r"#define SMC_SCRATCH_\w+_IDX (\d+)", BOOT_SCRATCH_H.read_text())
+        self.assertIn("15", indices)
+        boot_registers = {
+            runner.smc_indexed_addr("SMC_TOP_SMC_CPU_CTRL_SCRATCH_BASE_ADDR", int(index))
+            for index in indices
+        }
+        _, record = self.run_runner("--bridge", "smc_axi")
+        planned = {step["access"]["addr"] for step in record["sessions"][0]["steps"]}
+        self.assertIn(runner.SMC_SCRATCH, planned)
+        self.assertEqual(planned & boot_registers, set())
 
     def test_restricted_build_passes_when_expected(self) -> None:
         status, _ = self.run_runner(
@@ -219,6 +234,7 @@ class RunnerTest(unittest.TestCase):
             ("--image", str(self.directory / "missing.bin")),
             ("--image", str(empty_image)),
             ("--bridge", "smc_axi", "--expect", "sep_otp:0x10=0x99"),
+            ("--fabric-disabled", "--expect", "smc_axi:0xC0068000=0x99"),
             ("--openocd", str(self.directory / "missing_openocd")),
         ):
             with self.subTest(options=options):
