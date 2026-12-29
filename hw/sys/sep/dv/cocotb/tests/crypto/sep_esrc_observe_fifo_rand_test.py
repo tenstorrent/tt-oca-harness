@@ -58,7 +58,13 @@ Checkers:
   CHK-OBS-UNGATED   failing startup: BOOT_PHASE_DONE 0 and noise LEVEL > 0, with the
                     capture enabled after the repetition test has failed. Controls:
                     HEALTH_TEST_STATUS bit 0 reads 1 before the capture is enabled
-                    (CTRL-OBS-UNGATED-FAIL), and BIW LEVEL 0 in the same trial.
+                    (CTRL-OBS-UNGATED-FAIL), and BIW LEVEL 0 in the same trial. The
+                    first noise word must come within LATENCY_FACTOR word times of the
+                    enable, a word time being 32 sample clocks, and the noise LEVEL is
+                    read less than WINDOW strobes after the TRNG reset release
+                    (CTRL-OBS-UNGATED), so inside the health window that failed: a path
+                    that closes on the failure and lets a word through at the window
+                    wrap fails.
   CHK-OBS-LANE      LEVEL falls at an effective lane change; words 2 to 8 of the change
                     equal the lane value.
   CHK-OBS-PACK      the first word after each lane change equals the lane value in all
@@ -219,6 +225,7 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from dataclasses import dataclass
+from math import ceil
 
 import cocotb
 import pyuvm
@@ -274,6 +281,7 @@ ESRC_BIW_OBS_STATUS = sym("ENTROPY_SOURCE_BIW_OBS_STATUS_REG_ADDR")
 ESRC_BIW_OBS_RDATA = sym("ENTROPY_SOURCE_BIW_OBS_RDATA_REG_ADDR")
 
 PARK = ("otbn", "aes", "hmac", "kmac", "abr")
+# Reset value of HEALTH_TEST_WINDOW_SIZE.SIZE, in strobes (entropy_source.rdl:332).
 WINDOW = 2048
 LANE_SEL_VALUES = 16
 # entropy_source.adoc:825: values 0 to 11 select the lane, other values lane 0.
@@ -337,7 +345,8 @@ DRAIN_CLK = 16
 
 LAT_FACTOR = LATENCY_FACTOR
 # Outer cap of the first observe wait of a kind, in clk_i per observe word: 32
-# samples at a sample clock period of at most 128 clk_i. A cap only, never a
+# samples at a sample clock period of at most 128 clk_i. The first noise word of the
+# failing ungated trial has a tighter bound of its own. A cap only, never a
 # contract; later waits use 16 x the clean time of the same seed.
 OBS_WORD_CAP = 32 * 128
 
@@ -859,7 +868,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
 
     async def _setup(self, *, clean: bool = True, extra_writes=(), ctrl_fields=None) -> None:
         close_graded_window(self.logger)
-        mark = await self._trng_reset()
+        self.release_mark = await self._trng_reset()
         # entropy_source.adoc RING_OSC_CTRL: a clear bit selects the external sample
         # clock; the source of a lane changes only while its generator is disabled.
         await self._wr(ESRC_RING_OSC_ENABLE, _val("RING_OSC_ENABLE", ENABLE=0))
@@ -876,7 +885,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             window=WINDOW,
             ctrl_fields=ctrl_fields,
             extra_writes=extra_writes,
-        ).run(release_mark=mark)
+        ).run(release_mark=self.release_mark)
         self.p = await self.setup.measure_period(self.chk)
         await self.setup.wait_boot_done(self.esrc, WINDOW)
 
@@ -923,7 +932,10 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         open_graded_window(TEST, self.logger)
         await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(1, 0))
         await self._wr(ESRC_BIW_OBS_CTRL, _val("BIW_OBS_CTRL", RAW_ENABLE=1))
-        bound = self._bound("noise_first", 2 * OBS_WORD_CAP * 20)
+        # One word is 32 samples (entropy_source.rdl:1076) of the external sample clock,
+        # which the lane divides by 1 (SAMPLE_CLK_DIVIDE resets to 0, :676).
+        word_clk = ceil(32 * self.cfg.entropy_clk_period_ns / self.cfg.sys_clk_period_ns)
+        bound = self._bound("noise_first", LAT_FACTOR * word_clk)
         ok, _, clocks = await self._poll_level("noise", lambda v: v > 0, bound)
         self.t_noise_word = clocks if ok else None
         if ok:
@@ -932,22 +944,31 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         await ClockCycles(cocotb.top.clk_i, wait)
         done = _get(await self._rd(ESRC_MAIN_SM_STATUS), "MAIN_SM_STATUS", "BOOT_PHASE_DONE")
         noise_level = await self._level("noise")
+        strobes = self.noise.words_since(self.release_mark)
         biw_level = await self._level("biw")
         close_graded_window(self.logger)
         self.noise.byte_check(False)
         bc1, bm1 = self.noise.byte_control()
         compared, mism = bc1 - bc0, bm1 - bm0
         self.chk.ctrl("NOISE-BYTES", mism == 0 and compared > 0, compared=compared, mismatched=mism)
-        self.chk.ctrl("OBS-UNGATED", biw_level == 0, ctrl_biw_obs_level=biw_level)
+        self.chk.ctrl(
+            "OBS-UNGATED",
+            biw_level == 0 and strobes < WINDOW,
+            ctrl_biw_obs_level=biw_level,
+            window_strobes=strobes,
+            window=WINDOW,
+        )
         fields = {
             "boot_done": done,
             "noise_obs_level": noise_level,
             "ctrl_biw_obs_level": biw_level,
             "t_clean_clk": t_clean,
             "wait_clk": wait,
+            "first_word_clk": clocks,
+            "bound": bound,
         }
         if not ok:
-            fields["reason"] = f"timeout:noise_obs_level bound={bound}"
+            fields["reason"] = "timeout:noise_obs_level"
         self.chk.ok("OBS-UNGATED", ok and done == 0 and noise_level > 0, **fields)
         await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(0, 0))
         await self._wr(ESRC_BIW_OBS_CTRL, _val("BIW_OBS_CTRL", RAW_ENABLE=0))

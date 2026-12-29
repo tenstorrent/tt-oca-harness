@@ -89,7 +89,10 @@ Checkers:
                    (KM_IRQ_STATUS bit AND KM_IRQ_ENABLE bit) of the model is
                    non-zero; KM_IRQ_STATUS[4:0] matches the model sources,
                    KM_IRQ_ENABLE reads the written value, IRQ_STATUS reads 0
-                   and the CPU IRQ 3 count does not change. CTRL-KMBOX-IRQ-LIVE
+                   and the CPU IRQ 3 count does not change. After both runs a
+                   KMCSR interrupt (IRQ_SET of DRBG_ERR) raises the CPU IRQ 3
+                   count by 1, and the CPU IRQ 4 count does not change with
+                   KM_IRQ_ENABLE at 0 (CTRL-KMBOX-IRQ-BIT3). CTRL-KMBOX-IRQ-LIVE
                    needs, for each source, one enabled raise cycle where the
                    count rises and the model line without that source is low.
                    S has bit 4 equal to the inverse of bit 1, so sources 1 and 4
@@ -1556,11 +1559,12 @@ class sep_km_mailbox_km_side_rand_test(sep_base_test):
         await self._wait((m.PH_IRQ_CTL,), "the KMCSR route control")
         self._wstrb_watch_on = False
         c = self._report(24)
-        bit3_ok = bool(c[2] & m.CSR_DRBG) and c[4] == 1
+        bit3_ok = bool(c[2] & m.CSR_DRBG) and c[4] == 1 and c[3] == 0 and (c[1] & m.EN_FIELDS) == 0
         self._ctrl(
             "KMBOX-IRQ-BIT3",
             bit3_ok,
             irq_status=_h(c[2]),
+            km_irq_enable=_h(c[1]),
             bit3_count=c[4],
             bit4_count=c[3],
         )

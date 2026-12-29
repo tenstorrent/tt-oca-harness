@@ -29,7 +29,12 @@ those whose captured value no other of them holds, so a response swapped
 between two of them is a mismatch. A 64-bit access is graded per word.
 Partial-word writes are mixed in and must answer SLVERR without
 moving their register; each stream holds at least one, and the s_axi stream at
-least one 64-bit write.
+least one 64-bit write. The last access of each stream is a partial-word write
+of byte 0 of a register its master owns, with bit 0 inverted against the last
+value the stream wrote there, or its start value. Bit 0 is implemented in all
+five registers and no later write names the register, so a refused write that
+lands, with zeros or the old value in the other bytes, leaves a wrong final
+value on every seed (CHK-ABR-CRW-FINAL).
 
 After both streams drain, every read-write register must hold the last value
 its owner wrote. Registers are restored to their entry values at the end.
@@ -179,6 +184,8 @@ def _selftest() -> None:
     assert sorted(owned) == sorted(RW), "every read-write register has exactly one owner"
     assert all(w in OWNED["s_axi"] for w in PAIR)
     assert PAIR[1].addr == PAIR[0].addr + 4 and PAIR[0].addr % 8 == 0
+    assert all(w.mask & 1 for w in RW_WORDS), "bit 0 implemented in every read-write register"
+    assert READ_SEGMENT + MIN_DEEP_DEPTH < OPS_PER_MASTER, "the last access is not a placed one"
     assert MIN_PER_DIRECTION <= MIN_DEEP_DEPTH
     assert all(len(tags) == MIN_PER_DIRECTION for tags in FLOOR_TAGS.values())
 
@@ -191,6 +198,16 @@ class _Write:
     t_issue: int
     t_done: int
     value: int
+
+
+def _landed(acc: AbrAccess) -> dict[int, int]:
+    """Register address -> stored value for a write expected to land."""
+    if acc.tag == "wr32":
+        return {acc.addr: acc.wdata & RW[acc.addr].mask}
+    if acc.tag == "wr64":
+        lo, hi = PAIR
+        return {lo.addr: acc.wdata & lo.mask, hi.addr: (acc.wdata >> 32) & hi.mask}
+    return {}
 
 
 def _throttle(rng: SepSeededRng):
@@ -231,7 +248,7 @@ class SepAbrConcurrentRwCfg:
             slots = list(range(start, start + MIN_DEEP_DEPTH))
             for tag in tags:
                 placed[slots.pop(rng.randrange(len(slots)))] = tag
-        for k in range(OPS_PER_MASTER):
+        for k in range(OPS_PER_MASTER - 1):
             roll = rng.randrange(100)
             kind = placed.get(k) or next(name for name, edge in _MIX if roll < edge)
             if kind == "wr64" and bus != "s_axi":
@@ -265,6 +282,12 @@ class SepAbrConcurrentRwCfg:
                 on_rw = rng.randrange(100) < RW_READ_PCT
                 granule = PAIR[0].addr if on_rw else rng.choice(identity_granules)
                 ops.append(AbrAccess(bus, "rd", granule, 8, 3, axi_id=rid, tag="rd64"))
+        reg = rng.choice(list(OWNED[bus]))
+        value = self.initial[reg.addr]
+        for acc in ops:
+            value = _landed(acc).get(reg.addr, value)
+        data = (rng.getrandbits(8) & ~1) | (~value & 1)
+        ops.append(AbrAccess(bus, "wr", reg.addr, 1, 0, wdata=data, tag="wr_partial"))
         for acc in ops:
             if acc.op == "wr":
                 acc.axi_id = self.awid[bus]
@@ -374,6 +397,7 @@ class sep_abr_concurrent_rw_test(sep_base_test):
             close_graded_window(self.logger)
 
         # --- CHK-ABR-CRW-FINAL ------------------------------------------------
+        final = {}
         for reg in RW_WORDS:
             want = history[reg.addr][-1].value if history[reg.addr] else cfg.initial[reg.addr]
             for bus in OWNED:
@@ -383,10 +407,17 @@ class sep_abr_concurrent_rw_test(sep_base_test):
                     f"0x{acc.data:08x} on {bus} after both streams drained, expected "
                     f"0x{want:08x}, the last value its owner wrote"
                 )
+            final[reg.addr] = want
         self.logger.info(
             "CHK-ABR-CRW-FINAL PASS: after both streams drained, each of %d registers "
-            "reads the last value its owner wrote, from both masters",
+            "reads the last value its owner wrote, from both masters; last access of each "
+            "stream, a refused write of byte 0: %s",
             len(RW_WORDS),
+            ", ".join(
+                f"{bus} {RW[ops[-1].addr].name} data=0x{ops[-1].wdata:02x} "
+                f"final=0x{final[ops[-1].addr]:08x}"
+                for bus, ops in cfg.ops.items()
+            ),
         )
 
         # --- CHK-ABR-CRW-RESTORE ----------------------------------------------
@@ -428,22 +459,12 @@ class sep_abr_concurrent_rw_test(sep_base_test):
             f"{rd.resp_name} 0x{rd.data:08x}"
         )
 
-    @staticmethod
-    def _landed(acc: AbrAccess) -> dict[int, int]:
-        """Register address -> stored value for a write expected to land."""
-        if acc.tag == "wr32":
-            return {acc.addr: acc.wdata & RW[acc.addr].mask}
-        if acc.tag == "wr64":
-            lo, hi = PAIR
-            return {lo.addr: acc.wdata & lo.mask, hi.addr: (acc.wdata >> 32) & hi.mask}
-        return {}
-
     def _history(self, cfg: SepAbrConcurrentRwCfg) -> dict[int, list[_Write]]:
         """Per register, the owner's landing writes in issue order."""
         hist: dict[int, list[_Write]] = {w.addr: [] for w in RW_WORDS}
         for ops in cfg.ops.values():
             for acc in ops:
-                for addr, value in self._landed(acc).items():
+                for addr, value in _landed(acc).items():
                     hist[addr].append(_Write(acc.t_issue, acc.t_done, value))
         return hist
 

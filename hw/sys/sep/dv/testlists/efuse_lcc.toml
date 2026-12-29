@@ -388,7 +388,8 @@ args = ["+lc_start=8", "+lc_transient_rma"]
 name = "sep_secure_tm_strap_sampling_test"
 module = "efuse.sep_secure_tm_strap_sampling_test"
 seed = 1
-# No reseed: every run runs all four events; the seed selects only the flip offset and their order.
+# No reseed: every run runs its whole event set (dbg_rstb_i on VCS only); the seed selects only the
+# flip offset and the event order.
 timeout_sec = 900
 tags = ["lcc", "efuse", "strap", "reset", "subsystem", "scan_secure_tm", "sep_spec_log", "lcc_gate_checks", "grades_spec_km_efuse_scan"]
 run_modes = ["no_cpu"]

@@ -51,8 +51,9 @@ beat (AxLEN=0), so ``pass_burst = cfg_burst_en | (tx_len == 0)`` is
 otherwise always true. Each deny cell is anti-vacuous: a single-beat
 access of the same scratch window is OKAY, then a 2-beat INCR is DECERR
 (and a denied write does not land). Each allow cell programs a window
-that already spans two 4 KB pages so axi_filter_wrap.sv's same-page
-widen does not fire; the checker asserts the programmed range.
+that already spans two 4 KB pages, so the same-page widen of the readback
+does not fire (``hw/ip/axi_filter/doc/index.adoc``, "Address Range Granule");
+the checker asserts the programmed range.
 CHK-BURST-TO-SINGLE watches the system-CSR AXI-Lite AR/AW after
 ``u_system_csr_a2l_1``: a denied AxLEN=1 produces zero Lite handshakes
 (filter before the converter); an allowed AxLEN=1 produces two Lite
@@ -90,8 +91,8 @@ answers every request with DECERR until firmware enables an entry and the
 the check is at least the time the released port takes to answer that read.
 CHK-PAGE-WIDEN / CHK-PAGE-BOUND / CHK-CONFIG-LOCK cover the same-page
 allow_burst=1 window on entry 15. An 8-byte window inside the
-dual-scratch page (0x1080_2000) is rewritten by axi_filter_wrap.sv to the
-whole page, and traffic_filter.sv then compares only addr[ADDR_WIDTH-1:12].
+dual-scratch page (0x1080_2000) is widened to the whole page, in the match and
+in the readback (``hw/ip/axi_filter/doc/index.adoc``, "Address Range Granule").
 CHK-PAGE-WIDEN proves the 4 KB page grant on the bus
 (hw/ip/axi_filter/doc/index.adoc: START down, END up):
 an external access to an address inside the granted page but outside the

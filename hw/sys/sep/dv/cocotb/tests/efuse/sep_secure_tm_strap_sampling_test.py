@@ -12,12 +12,16 @@ Contract (``hw/sys/sep/doc/test_mode.adoc``, Entry and Exit;
   the cold-reset release. No other event samples it, and the sampled value is
   held until the next sampling event.
 
-Legs, in this order: A (cold clear), B (four non-sampling events with
-``secure_tm_o`` = 1 and the strap driven to 0 before the first event, so a
-resample at an event reads 0), C (a strap change 1 to 0 and 0 to 1 after a capture), D0
+Legs, in this order: A (cold clear), B (the non-sampling events,
+``dbg_rstb_i`` on VCS only, with ``secure_tm_o`` = 1 and the strap driven to 0
+before the first event, so a resample at an event reads 0), C (a strap change 1 to 0 and 0 to 1 after a capture), D0
 (early-capture control, no match), E (late ``SEC_DIS``: the token arrives after
-sensing with no later cold reset) and D (early capture with the match present,
-strap 1, then strap 0). The ``SEC_DIS`` token is presented over the JTAG
+sensing with no later cold reset), D (early capture with the match present,
+strap 1, then strap 0), the later-sense wait (after the leg-D hold, the match still
+present and the strap at 1: no fuse sense completes and ``secure_tm_o`` keeps its
+value) and F (a token that does not match clears the match, a cold boot samples
+strap 1, and a new match then arrives with ``secure_tm_o`` at 1 and the strap at
+0). The ``SEC_DIS`` token is presented over the JTAG
 AXI-Lite port ``j_axi`` with the token whose digest ``tb_top`` binds, with the
 strap at 0: the ``TEST_EN`` strap drives ``secure_tm_req_i``
 (``test_mode.adoc``, Entry and Exit) and test enable freezes the retained digest
@@ -45,7 +49,7 @@ Checkers:
   CHK-STM-RETAIN   in legs B, C and D ``secure_tm_o`` keeps its value on every
                    sample through every event and after every strap change. In
                    leg B the strap reads 0 and ``secure_tm_o`` holds 1 through
-                   all four events, so a resample at an event changes it.
+                   every event that runs, so a resample at an event changes it.
                    In the leg-D strap-0 boot ``secure_tm_o`` reads 0 on every
                    sample from the release to the strap flip (the clear and the
                    capture of strap 0 both give 0). In legs C and D the

@@ -201,7 +201,8 @@ Observation probe groups:
   address of an unmapped KM store, CTRL-KM-UNMAP-REACH), `sep_km_mailbox_km_side_rand_test` (the
   address, strobe and W data of the `KM_CTRL` lane store,
   CTRL-KMBOX-CTRL-LANE-REACH; the address and strobes of the five
-  `KM_WRITE_DATA` stores, CTRL-KMBOX-WSTRB-REACH),
+  `KM_WRITE_DATA` stores, CTRL-KMBOX-WSTRB-REACH; the address and strobes of
+  the `KM_READ_DATA` store, CTRL-KMBOX-RO-WRITE-REACH),
   `sep_km_kpv_rand_test` (CTRL-KPV-SUBWORD-LAND),
   `sep_km_sram_scrambler_key_rand_test` (the address, strobes and W data of the
   SCRAMBLER_CTRL and SCRAMBLER_KEY stores: CTRL-SSCR-LOCKED-CTRL-WR,
@@ -384,8 +385,10 @@ Observation probe groups:
   CHK-DM-HOLD-RESET),
   `sep_cpu_reset_entry_test` (the `dmcontrol` write strobe that ends the
   hold window of CHK-NDMRESET-RESTART), `sep_cpu_ndmreset_quiesce_test` (the
-  `dmcontrol` write strobe that starts the wait of CHK-NDM-HOLD and
-  CHK-NDM-TIMEOUT).
+  `dmcontrol` write strobe, which starts the wait of CHK-NDM-HOLD and
+  CHK-NDM-TIMEOUT and bounds the windows of CHK-NDM-CPU-RESET,
+  CHK-NDM-HALTREQ, CHK-NDM-HALT-PULSE, CHK-NDM-DM-CLEAR, CTRL-NDM-WINDOW and
+  CTRL-NDM-LONG-CPU-RESET).
   `dmi_core_en_probe_o`, the DMI core enable that `sep_cpu` receives
   (`u_sep_cpu.dmi_core_enable_i`), which is the pin `dmi_core_enable_i` gated
   with `dbg_disable_o.stap_sep`; it exists on both CPU builds. While that level
@@ -923,7 +926,9 @@ Observation probe groups:
   CTRL-KMBOX-FLUSH-ZERO-WR and CTRL-KMBOX-RO-WRITE-REACH; the W handshake also
   gives the KM write clock of CTRL-KMBOX-FLUSH-RACE), `sep_km_fault_inject_rand_test`,
   `sep_km_kmcsr_reset_rand_test` (`km_cpu_rst_n_o` only, in CHK-HOLD,
-  CHK-RST-WRONG and CTRL-RST-SOFT-WRST) and `sep_km_command_set_rand_test`
+  CHK-RST-WRONG and CTRL-RST-SOFT-WRST), `sep_km_ic_reset_release_test`
+  (`km_cpu_rst_n_o` only, in CHK-TDR-STAGE, CHK-TDR-APPLY and
+  CHK-TDR-RELEASE) and `sep_km_command_set_rand_test`
   (`km_cpu_rst_n_o` only, in CTRL-BOOT-FETCH-DECODE).
 * Key Manager sampler taps (KM-COV): the KM nets that only the coverage
   sampler `u_sep_fcov` reads, bound by hierarchical reference in the
@@ -2297,9 +2302,9 @@ Exceptions (a closed set):
   (INFO-DMA-BEAT-HOLD, one logged run), `sep_dma_irq_error_lock_rand_test`
   for `smn_outbound_resp_hold_i` (the held write response of
   CHK-DMA-HASH-SLOW-B and CTRL-DMA-HASH-SLOW-B-AIM, entry `_tieoff_hash`), and
-  `sep_cpu_ndmreset_quiesce_test` for `smn_outbound_resp_hold_i` (CHK-NDM-TIMEOUT:
-  the held B and R responses keep core accesses in progress, so the core does
-  not halt; CHK-NDM-HOLD and CHK-NDM-QUIESCE in leg R: a held load and store
+  `sep_cpu_ndmreset_quiesce_test` for `smn_outbound_resp_hold_i` (CHK-NDM-TIMEOUT
+  and CHK-NDM-HALT-PULSE in leg T: the held B and R responses keep core accesses
+  in progress, so the core does not halt; CHK-NDM-HOLD, CHK-NDM-QUIESCE and CHK-NDM-HALT-PULSE in leg R: a held load and store
   keep the core from halting until the release).
   Request-side hooks, both 0 by default: `smn_outbound_ready_stall_i`
   (3 bits) holds AW READY (bit 0), W READY (bit 1) and AR READY (bit 2) of the
@@ -2320,7 +2325,8 @@ Exceptions (a closed set):
   responses for the hold window and grade the read data against the
   `{~a, a}` responder word),
   `sep_cpu_ndmreset_quiesce_test` (CHK-NDM-HOLD, CHK-NDM-QUIESCE,
-  CHK-NDM-EARLY-CLEAR, CHK-NDM-CPU-RESET, CHK-NDM-HALTREQ and CHK-NDM-DM-CLEAR: bit 1 of
+  CHK-NDM-EARLY-CLEAR, CHK-NDM-CPU-RESET, CHK-NDM-HALTREQ, CHK-NDM-HALT-PULSE
+  and CHK-NDM-DM-CLEAR: bit 1 of
   `smn_outbound_ready_stall_i` keeps core stores in progress while the debug
   module waits for the halt),
   `sep_outbound_stall_saturation_test` (every checker: the READY stall mask and

@@ -46,13 +46,13 @@ short name ``ToO`` below):
   dummy segment "Holds the bus in a high-impedance state for some number of
   "dummy" clock cycles (neither side transmits)", ``ToO:63``). No source
   states lanes 3:2 at x1 or x2; the leaf logs them as INFO-SPI-OE-UNUSED, and
-  no check grades them. An
-  x1 dummy segment is logged as INFO-SPI-OE-DUMMY: OT ToO:29 and :63 give
-  different x1 dummy patterns (``ToO:29``: "for Standard-mode commands
-  `SD[0]` is always configured as an output"). An x1 RX-only segment is logged as
-  INFO-SPI-OE-X1RX: ``ToO:29`` gives lane 0 driven in Standard mode, while
-  ``ToO:31-33`` allows half-duplex Standard-mode commands and no text names
-  the x1 RX-only segment. Not graded; open item in the contract document.
+  no check grades them. An x1 RX-only and an x1 dummy segment do not drive
+  lane 1 ("`SD[1]` is always an input", ``ToO:29``; "neither side transmits",
+  ``ToO:63``). Lane 0 of these two is logged as INFO-SPI-OE-X1RX and
+  INFO-SPI-OE-DUMMY and not graded: ``ToO:29`` ("for Standard-mode commands
+  `SD[0]` is always configured as an output") and ``ToO:63`` differ for the x1
+  dummy, and ``ToO:31-33`` allows half-duplex Standard-mode commands with no
+  text on lane 0 of an x1 RX-only segment. Open item in the contract document.
 
 The leaf walks the 10 legal SPEED x DIRECTION cells as single segments, then
 one TX cell per SPEED at a CLKDIV above 15, a dummy segment between FIFO
@@ -121,9 +121,9 @@ Checks:
   each graded in both directions.
 * CHK-SPI-OE-SEG: in each graded frame, the data lane output enables at every
   sample edge of a segment equal the pattern of that segment. Control: every
-  pattern row (x1 TX, x1 bidirectional, x2 TX, x2 RX, x4 TX, x4 RX, x2
-  dummy, x4 dummy) is graded. x1 RX-only and x1 dummy segments are logged as
-  INFO lines.
+  pattern row (x1 TX, x1 RX, x1 bidirectional, x2 TX, x2 RX, x4 TX, x4 RX,
+  x1 dummy, x2 dummy, x4 dummy) is graded; x1 RX and x1 dummy on lane 1 only,
+  with all lanes logged as INFO lines.
 * CHK-SPI-ILLEGAL: each of the 5 graded illegal cells sets ERROR_STATUS to
   CMDINVAL only, and a legal control command after the SPI clean state runs
   on the pad (one chip-select-low window of LEN+1 sck cycles) and reads
@@ -149,7 +149,8 @@ Checks:
   counts. The leg runs last, after every graded frame. The
   wire monitor and the responder are stopped for this leg, so it runs at the
   cost of the sampler alone.
-* CHK-SPI-WIRE: the wire checks of ``SepSpiWireMonitor`` over the leaf.
+* CHK-SPI-WIRE: the wire checks of ``SepSpiWireMonitor`` over every frame
+  except the long dummy segment, for which the monitor is stopped.
 * CHK-SPI-BYTEORDER: one line at the end of the leaf: no data word matched
   only the first-byte-in-bits-31:24 order and the last STATUS.BYTEORDER read
   is 1 (``spi_controller.rdl:124-127``), with the word counts.
@@ -243,9 +244,19 @@ LONG_DUMMY_CYCLES = LONG_DUMMY_LEN + 1
 # monitor and the responder, which the frames of these legs need.
 LEGS = ("_single_cells", "_dummy_fifo_leg", "_chain_leg", "_illegal_leg")
 
-# Output-enable pattern rows the leaf must grade. The x1 RX-only and x1 dummy rows
-# are logged as INFO-SPI-OE-X1RX and INFO-SPI-OE-DUMMY.
-OE_ROWS = ("x1_tx", "x1_bidir", "x2_tx", "x2_rx", "x4_tx", "x4_rx", "x2_dummy", "x4_dummy")
+# Output-enable pattern rows the leaf must grade.
+OE_ROWS = (
+    "x1_tx",
+    "x1_rx",
+    "x1_bidir",
+    "x2_tx",
+    "x2_rx",
+    "x4_tx",
+    "x4_rx",
+    "x1_dummy",
+    "x2_dummy",
+    "x4_dummy",
+)
 
 # Bounds. Each expiry fails the check that the wait feeds.
 SERVICE_READS = 50_000
@@ -272,16 +283,19 @@ def sck_expect(speed: int, direction: int, len_field: int) -> int:
     return (len_field + 1) * 8 // LANES[speed]
 
 
-def oe_expect(speed: int, direction: int) -> tuple[int, int] | None:
-    """The stated (pattern, graded lanes) of one segment's data lane enables, or None.
+def oe_expect(speed: int, direction: int) -> tuple[int, int]:
+    """The stated (pattern, graded lanes) of one segment's data lane enables.
 
-    Only the lanes the segment uses are graded: lanes 1:0 at x1 and x2, all
-    four at x4. No source states lanes 3:2 at x1 or x2; the leaf logs them.
+    Graded are lanes 1:0 at x1 and x2 and all four at x4, except an x1 RX-only
+    and an x1 dummy segment: lane 1 only, not driven (``ToO:29``, ``ToO:63``).
+    The leaf logs lane 0 of these two and lanes 3:2 at x1 and x2.
     """
+    if speed == 0 and direction in (DIR_RX, DIR_DUMMY):
+        return (0b0000, 0b0010)
     if direction == DIR_DUMMY:
-        return None if speed == 0 else (0b0000, 0b0011 if speed == 1 else 0b1111)
+        return (0b0000, 0b0011 if speed == 1 else 0b1111)
     if speed == 0:
-        return None if direction == DIR_RX else (0b0001, 0b0011)
+        return (0b0001, 0b0011)
     if direction == DIR_RX:
         return (0b0000, 0b0011 if speed == 1 else 0b1111)
     if speed == 2:
@@ -698,25 +712,22 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
         for i, (seg, got) in enumerate(zip(segs, delivered)):
             seg_beats = beats[pos : pos + seg.clocks]
             pos += seg.clocks
-            exp = oe_expect(seg.speed, seg.direction)
+            exp_oe, used = oe_expect(seg.speed, seg.direction)
             seen = {b[1] for b in seg_beats}
-            if exp is None:
+            oe_rows.append(f"{i}:{seg.oe_row}:{_fmt_oe(seen)}/exp{exp_oe:04b}/lanes{used:04b}")
+            oe_ok = oe_ok and {None if v is None else v & used for v in seen} == {exp_oe}
+            if seg.speed == 0 and seg.direction in (DIR_RX, DIR_DUMMY):
                 rec = "INFO-SPI-OE-DUMMY" if seg.direction == DIR_DUMMY else "INFO-SPI-OE-X1RX"
                 self.logger.info("%s seed=%s %s seg=%d oe=%s", rec, seed, label, i, _fmt_oe(seen))
-                oe_rows.append(f"{i}:{seg.oe_row}:{_fmt_oe(seen)}/obs")
-            else:
-                exp_oe, used = exp
-                oe_rows.append(f"{i}:{seg.oe_row}:{_fmt_oe(seen)}/exp{exp_oe:04b}/lanes{used:04b}")
-                oe_ok = oe_ok and {v & used for v in seen} == {exp_oe}
-                if used != 0b1111:
-                    self.logger.info(
-                        "INFO-SPI-OE-UNUSED seed=%s %s seg=%d row=%s lanes_3_2=%s",
-                        seed,
-                        label,
-                        i,
-                        seg.oe_row,
-                        ",".join(sorted({f"{(v >> 2) & 3:02b}" for v in seen})),
-                    )
+            if used != 0b1111:
+                self.logger.info(
+                    "INFO-SPI-OE-UNUSED seed=%s %s seg=%d row=%s lanes_3_2=%s",
+                    seed,
+                    label,
+                    i,
+                    seg.oe_row,
+                    ",".join(sorted({"xx" if v is None else f"{(v >> 2) & 3:02b}" for v in seen})),
+                )
             if seg.direction == DIR_DUMMY:
                 continue
             if seg.is_tx:

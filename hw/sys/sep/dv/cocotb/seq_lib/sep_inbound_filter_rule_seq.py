@@ -26,12 +26,13 @@ NONSECURE prot.
 
 FILTER_CONFIG.allow_burst (bit 24) is walked on both filter instances
 (AR and AW). A 2-beat INCR (AxLEN=1) makes traffic_filter.sv pass_burst
-depend on the bit. The burst deny/allow window spans two 4 KB pages so
-the wrap same-page widen does not fire there.
+depend on the bit. The burst deny/allow window spans two 4 KB pages, so the
+same-page widen of the readback does not fire there
+(hw/ip/axi_filter/doc/index.adoc, "Address Range Granule").
 
 SepInboundFilterWidenCfg covers the widen itself: with allow_burst=1 and
-START/END in one 4 KB page, axi_filter_wrap.sv rewrites the window to that
-whole page and traffic_filter.sv compares only addr[ADDR_WIDTH-1:12], so the
+START/END in one 4 KB page, the filter admits that whole page and the readback
+returns it (hw/ip/axi_filter/doc/index.adoc, "Address Range Granule"), so the
 grant is the page, not the programmed range. FILTER_CONFIG.locked (bit 63)
 is write-once, so the field must not change once set, and every later write to
 the entry's FILTER_CONFIG, START_ADDR and END_ADDR completes SLVERR
@@ -118,14 +119,14 @@ SRC_ID_USER_MASK = 0xF
 AXI_BURST_INCR = 1
 BURST_BYTES = 8
 # The burst deny/allow checkers isolate pass_burst from the granule rewrite: their
-# window already spans two 4 KB pages, so the same-page widen does not fire there.
+# window already spans two 4 KB pages, so the same-page widen does not fire there
+# (hw/ip/axi_filter/doc/index.adoc, "Address Range Granule").
 # SepInboundFilterWidenCfg owns the widen.
 BURST_ALLOW_SPAN = 0x2000
 
 # --- same-page 4 KB widen -----------------------------------------------------
-# axi_filter_wrap.sv rewrites an allow_burst=1 window whose START and END share a
-# 4 KB page to that whole page, and traffic_filter.sv then compares only
-# addr[ADDR_WIDTH-1:12]. `hw/sys/sep/doc/memory_map.adoc` packs distinct blocks of
+# An allow_burst=1 window whose START and END share a 4 KB page admits that whole
+# page (hw/ip/axi_filter/doc/index.adoc, "Address Range Granule"). `hw/sys/sep/doc/memory_map.adoc` packs distinct blocks of
 # the SEP System aperture at that same 4 KB pitch -- DMA CSR 0x1080_0000, WDT
 # 0x1080_1000, the dual scratch banks 0x1080_2000 -- so a grant that crossed the
 # page edge would reach a neighbouring block.
@@ -375,7 +376,8 @@ class SepInboundFilterMatrixCfg:
         """Scratch window used by the burst checkers: (addr, value, end_addr).
 
         ``end_addr`` is two 4 KB pages past ``addr`` so allow_burst=1 does not
-        trigger the same-page widen in axi_filter_wrap.sv.
+        trigger the same-page widen of the readback
+        (``hw/ip/axi_filter/doc/index.adoc``, "Address Range Granule").
         """
         addr, val = self.windows[1]
         end = addr + BURST_ALLOW_SPAN
