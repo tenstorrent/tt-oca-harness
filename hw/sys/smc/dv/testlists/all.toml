@@ -56,7 +56,7 @@ includes = [
 # list and the count diverge, so a leaf cannot be added to a feature testlist
 # and silently miss the regression.
 name = "all"
-expected_count = 649
+expected_count = 651
 tests = [
     "smc_dfd_csr_field_access_test",
     "smc_dfx_aperture_extent_test",
@@ -454,11 +454,13 @@ tests = [
     "smc_output_fabric_wr_rd_responder_test",
     "smc_output_filter_remap_security_test",
     "smc_output_remap_window_test",
+    "smc_periph_lane_off_write_walk_test",
     "smc_periph_regblock_sweep_test",
     "smc_peripheral_instance_decode_test",
     "smc_powergood_glitch_test",
     "smc_primary_reset_inflight_links_test",
     "smc_primary_reset_scope_test",
+    "smc_pwm_blink_heartbeat_test",
     "smc_pwm_sanity_test",
     "smc_rdl_field_sweep_test",
     "smc_reference_counter_test",
@@ -722,7 +724,7 @@ name = "hosted"
 # smc_ecc_dcache_clean_line_sec_beu_test) stay out: they have run on VCS only.
 # smc_isolate_pad_lsio_disable_idle_test stays out for the same reason.
 # smc_uart_pad_bus_idle_test passes on Verilator and is not enrolled here.
-expected_count = 624
+expected_count = 626
 tests = [
     "smc_5agent_observability_test",
     "smc_6agent_observability_test",
@@ -1013,10 +1015,12 @@ tests = [
     "smc_output_fabric_wr_rd_responder_test",
     "smc_output_filter_remap_security_test",
     "smc_output_remap_window_test",
+    "smc_periph_lane_off_write_walk_test",
     "smc_periph_regblock_sweep_test",
     "smc_peripheral_instance_decode_test",
     "smc_powergood_glitch_test",
     "smc_primary_reset_scope_test",
+    "smc_pwm_blink_heartbeat_test",
     "smc_pwm_sanity_test",
     "smc_rdl_field_sweep_test",
     "smc_reference_counter_test",

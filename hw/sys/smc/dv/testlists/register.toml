@@ -67,6 +67,16 @@ tags = ["ci", "register"]
 run_modes = ["smoke"]
 
 [[tests]]
+# Writes with the byte lane of the controls off, to every GPIO, I2C, UART, log-engine, telemetry
+# and eFuse register-block instance.
+name = "smc_periph_lane_off_write_walk_test"
+module = "smc_periph_lane_off_write_walk_test"
+seed = 1
+timeout_sec = 1800
+tags = ["ci", "register"]
+run_modes = ["smoke"]
+
+[[tests]]
 # Sub-word reads of 133 register-block instances, strobed FILTER_CONFIG writes, window sweeps.
 name = "smc_regblock_subword_strobe_sweep_test"
 module = "smc_regblock_subword_strobe_sweep_test"
@@ -104,6 +114,16 @@ run_modes = ["smoke"]
 [[tests]]
 name = "smc_pwm_sanity_test"
 module = "smc_pwm_sanity_test"
+seed = 1
+reseed = 3
+timeout_sec = 1800
+tags = ["ci", "axil"]
+run_modes = ["smoke"]
+
+[[tests]]
+# Blink and heartbeat duty-cycle modulation, graded pulse by pulse on pads 59-62.
+name = "smc_pwm_blink_heartbeat_test"
+module = "smc_pwm_blink_heartbeat_test"
 seed = 1
 reseed = 3
 timeout_sec = 1800
