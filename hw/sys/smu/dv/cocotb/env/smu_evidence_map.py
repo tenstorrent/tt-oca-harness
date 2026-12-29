@@ -6383,7 +6383,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "at every clk_ref_i edge the reset of the SMC debug module equals RESET_CTRL "
             "debug_reset_n in functional mode and scan_rst_ni in test mode; all three modes "
             "are sampled, after each return to functional mode the reset and dmactive read 0, "
-            "and at the end the reset follows a RESET_CTRL write of bit 24 to 1 and back to 0",
+            "and at the end the reset follows a RESET_CTRL write of bit 24 to 1 and back to 0, and "
+            "stays at 1 while scan_rst_ni is low in functional mode",
         ),
         (
             "CHK-SMC-DM-TEST-RST-LANE",
@@ -6432,8 +6433,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-TIMEOUT-PATHS",
             "CHK-TIMEOUT-PATHS",
-            "the waits for the eFuse sense, the reset releases and the DMI responses end "
-            "inside their bounds, with the planned number of waits per kind",
+            "the waits for the eFuse sense, the reset releases, the interrupted scans, the DMI "
+            "responses, the JTAG2AXI gate and the RESET_CTRL accesses end inside their bounds, "
+            "with the planned number of waits per kind",
         ),
     ],
     "smu_smc_dm_test_rst_bypass_stap_dis_test": [
@@ -6492,7 +6494,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-TIMEOUT-PATHS",
             "CHK-TIMEOUT-PATHS",
-            "the waits for the eFuse sense, the reset releases and the DMI responses end "
+            "the waits for the eFuse sense, the reset releases and the interrupted scans end "
             "inside their bounds, with the planned number of waits per kind",
         ),
     ],

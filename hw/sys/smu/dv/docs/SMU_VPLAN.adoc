@@ -13184,7 +13184,7 @@ These tests have no SV-UVM twin, because the `remote_bitbang` server that drives
 *Test Coverage*:
 
 * With `test_en_i` at 1 the debug module leaves reset although `RESET_CTRL` bit 24 is 0. The SMC STAP disable is then the only control between JTAG and the debug module (`hw/sys/smc/doc/clk_rst.adoc`, Debug-Module Reset in Test Mode).
-* The two entries run the same stimulus with a different eFuse image. The first entry shows that the scans of the second one reach the module when the STAP is open.
+* The two entries make the same STAP select, length and DMI write scans with a different eFuse image. The first entry shows that the scans of the second one reach the module when the STAP is open.
 +
 [cols="3,3,3,2",options="header",]
 |===
@@ -13197,7 +13197,7 @@ These tests have no SV-UVM twin, because the `remote_bitbang` server that drives
 * The disable does not gate the SIB of the STAP (`hw/ip/jtag/jtag_stap/doc/architecture.adoc`, Debug Disable). The length scan thus uses an SMC TAP instruction that leaves every SIB closed.
 * The bench changes `test_en_i` only while `scan_rst_ni` is low, as the reset multiplexers need (`clk_rst.adoc`).
 * After each round the bench returns to functional mode, where `RESET_CTRL` bit 24 at 0 holds the debug module in reset again.
-* With the STAP open, the last step writes `RESET_CTRL` bit 24 to 1 and back to 0 in functional mode, so the debug reset must follow both levels of the functional input of the multiplexer. The entry with the STAP disabled samples this input at 0 only.
+* With the STAP open, the last step writes `RESET_CTRL` bit 24 to 1 and back to 0 in functional mode, so the debug reset must follow both levels of the functional input of the multiplexer. While the bit is 1, `scan_rst_ni` goes low once and the debug reset must stay at 1. The entry with the STAP disabled samples this input at 0 only.
 
 *Test Procedure*:
 
@@ -13206,9 +13206,9 @@ These tests have no SV-UVM twin, because the `remote_bitbang` server that drives
 . Drive `scan_rst_ni` low, then `test_en_i` high, then `scan_rst_ni` high.
 . Wait for `sep_fuse_sense_done_o` and read IDCODE. Compare `lcc_feat_ctrl_o` and the SMC STAP disable with the values of the image.
 . For each attempt, reset the TAP, select the SMC STAP and measure the data register length with a random marker. Write `dmactive`, then write the hart selection. With the STAP open, read `dmcontrol` and `dmstatus`.
-. Start one more DMI write scan and drive `scan_rst_ni` low during that scan. After the scan, drive `test_en_i` low, then `scan_rst_ni` high. Wait for the reset releases, read IDCODE, and compare the debug reset and `dmactive` with 0. Before `test_en_i` changes, compare the SMC STAP disable with 1.
+. Start one more DMI write scan and drive `scan_rst_ni` low during that scan. After the scan, compare the SMC STAP disable with 1. Drive `test_en_i` low, then `scan_rst_ni` high. Wait for the reset releases, read IDCODE, and compare the debug reset and `dmactive` with 0.
 . Repeat steps 2 to 5 for each round.
-. With the STAP open, wait for the SMC JTAG2AXI gate to open in functional mode, and read `RESET_CTRL`. Write bit 24 to 1, then to 0, and compare the debug reset after each write.
+. With the STAP open, wait for the SMC JTAG2AXI gate to open in functional mode, and read `RESET_CTRL`. Write bit 24 to 1, then to 0, and compare the debug reset after each write. Between the two writes, drive `scan_rst_ni` low and high again, and compare the debug reset with 1 while it is low.
 . Report every checker.
 
 *Checkers*:
@@ -13216,7 +13216,7 @@ These tests have no SV-UVM twin, because the `remote_bitbang` server that drives
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-SMC-DM-TEST-RST-MUX` |At every `clk_ref_i` edge the reset of the debug module equals `RESET_CTRL` bit 24 in functional mode and `scan_rst_ni` in test mode. All three modes are sampled. After each return to functional mode the reset and `dmactive` read 0. With the STAP open, the reset reads 1 after `RESET_CTRL` bit 24 is written to 1, and 0 after it is written to 0
+|`CHK-SMC-DM-TEST-RST-MUX` |At every `clk_ref_i` edge the reset of the debug module equals `RESET_CTRL` bit 24 in functional mode and `scan_rst_ni` in test mode. All three modes are sampled. After each return to functional mode the reset and `dmactive` read 0. With the STAP open, the reset reads 1 after `RESET_CTRL` bit 24 is written to 1, stays at 1 while `scan_rst_ni` is low, and reads 0 after bit 24 is written to 0
 |`CHK-SMC-DM-TEST-RST-LANE` |After the eFuse sense of each round, `lcc_feat_ctrl_o` and `lcc_dbg_disable_stap_smc_o` equal the values of the image. After the interrupted scan of each round, with `scan_rst_ni` still low, `lcc_dbg_disable_stap_smc_o` reads 1
 |`CHK-SMC-DM-TEST-RST-GATE` |At every `clk_ref_i` edge with the SMC STAP disable at 1, the host TMS of that STAP is parked, its TDO enable is 0 and `dmactive` is 0. In the entry with the STAP disabled, TCK edges of scans in test mode are among those samples
 |`CHK-SMC-DM-TEST-RST-CHAIN` |A random marker comes back from TDI to TDO after exactly the expected data register length

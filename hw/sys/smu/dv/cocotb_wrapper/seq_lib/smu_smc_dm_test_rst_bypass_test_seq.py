@@ -14,15 +14,17 @@ debug module interface (DMI). The eFuse image of the test selects one of two cas
 Each round enters test mode under ``scan_rst_ni`` low, releases ``scan_rst_ni``, uses JTAG, and
 returns to functional mode, where RESET_CTRL holds the debug module again. With the STAP open, the
 last step writes RESET_CTRL bit 24 to 1 and back to 0 over JTAG2AXI in functional mode, so the
-debug reset must follow both levels of the functional input of the multiplexer.
+debug reset must follow both levels of the functional input of the multiplexer. While the bit is 1,
+``scan_rst_ni`` goes low once, and the debug reset must stay at 1.
 
 Overlap: ``scan_rst_ni`` falls in the middle of the last DMI scan of each round, and ``_observe``
 counts the TCK edges of that scan while ``scan_rst_ni`` is low. The low level also returns the STAP
 disable to its closed reset value.
 Random: the length of each reset phase, the TCK cycle at which ``scan_rst_ni`` falls, the number of
 access attempts, the hart selection, and the marker of the length scan.
-Traffic: the next scan starts on the next TCK. Only a DMI access waits, for the idle TCK count that
-the debug transport module needs.
+Traffic: in the rounds the next scan starts on the next TCK. Only a DMI access waits, for the idle
+TCK count that the debug transport module needs. The last step also waits for the JTAG2AXI gate and
+for each RESET_CTRL write to settle.
 Background check: ``_observe`` grades the reset multiplexer and the parked pins at every
 ``clk_ref_i`` edge, for the whole test.
 
@@ -118,6 +120,7 @@ JOIN_BOUND_TCK = 400
 RESET_RELEASE_BOUND_CYCLES = 2000
 #: Cycles from the end of a RESET_CTRL write to the sample of the debug reset.
 RESET_CTRL_SETTLE_CYCLES = 16
+FUNCTIONAL_SCAN_RESET_CYCLES = 8
 RESET_RELEASE_PINS = ("rst_cold_n_o", "rst_primary_smc_clk_n_o", "rst_primary_periph_clk_no")
 
 MODE_FUNCTIONAL = "functional"
@@ -542,6 +545,20 @@ class smu_smc_dm_test_rst_bypass_test_seq(smu_dtp_smc_dm_dmi_test_seq):
                 ),
                 (FABRIC_OP_OKAY, level, level),
             )
+            if level == RESET_DEBUG_RELEASED:
+                await self._pulse_scan_reset_in_functional_mode()
+
+    async def _pulse_scan_reset_in_functional_mode(self) -> None:
+        """``scan_rst_ni`` is not a source of the debug reset while ``test_en_i`` is 0."""
+        await self._set_pin("tb_scan_rst_assert", 1)
+        await ClockCycles(self.dut.clk_ref_i, FUNCTIONAL_SCAN_RESET_CYCLES)
+        self._leg(
+            CHK_MUX,
+            "functional mode, RESET_CTRL bit 24 at 1, scan_rst_ni low: debug reset_n",
+            self._pin("obs_smc_cpu_debug_reset_n_o"),
+            RESET_DEBUG_RELEASED,
+        )
+        await self._set_pin("tb_scan_rst_assert", 0)
 
     # ---- end-of-run checks -------------------------------------------------------------------
 
