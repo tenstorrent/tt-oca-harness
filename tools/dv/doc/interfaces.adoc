@@ -267,16 +267,18 @@ directories `build/ci/runs/<dut>/<tool>/<tier>/<run-id>`; check contexts
 |Branch protection, the publication workflow, the documentation site
 |Callers pass matrix and tier policy as action inputs, so a regression-tier
 change cannot alter the pull-request gate. Pull requests run the smoke group
-only. The weekly tier is the only one the dashboard publishes, every
-unlabelled row of it; the run directory shape is hashed into the trend-point
-identity. A red weekly
+only. The weekly tier is the only one the dashboard publishes: every
+unlabelled row of it, and the SMU result that the `verilator-weekly (smu)` job
+merges from the four labelled `hosted_1` to `hosted_4` rows. The run directory
+shape is hashed into the trend-point identity. A red weekly
 publishes as well, because the workflow gates on the presence of the native
 result, not on the run's conclusion. Verilator is built from a pinned tag on
 a cache miss. Retention: run artifacts 14 days (30 for the weekly tier), the
 dashboard artifact 90 days, history on the branch trimmed to 90 points and
 archives to 90 runs per DUT. Checked by the required `verilator-smoke (<dut>)`
 contexts and by the `dv-unit-tests` job in `unit.yml`, which runs
-`tools/dv/tests` on DV-scoped changes
+`tools/dv/tests` on DV-scoped changes and, on every change, checks the SMU
+`hosted` split (`.github/scripts/test_merge_dv_runs.py`)
 (xref:run-dv.adoc#runner-ci-support-matrix[CI support matrix]).
 
 |Contributor environment: `pyproject.toml`, `uv.lock` (the `dv` dependency

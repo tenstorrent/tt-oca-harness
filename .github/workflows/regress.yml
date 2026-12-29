@@ -15,7 +15,8 @@ name: regress
 #            nightly is a triage signal, not a merge gate.
 #   weekly   the regression the dashboard publishes (dashboard.yml listens
 #            for `dv-run-<dut>-<tool>-weekly`); one random seed per test,
-#            on the standard runner.
+#            on the standard runner. The smu group runs as several rows,
+#            and one job merges them into that artifact.
 #
 # Neither tier collects coverage: the coverage regression runs on the
 # licensed simulator flow outside hosted CI, and the coverage-instrumented
@@ -71,7 +72,9 @@ jobs:
           echo "Tier: $tier" >> "$GITHUB_STEP_SUMMARY"
 
   verilator-nightly:
-    name: verilator-nightly (${{ matrix.dut }})
+    # A row may carry `label` to run a second group of the same DUT; it reaches
+    # the job name and the artifact name so the two rows never collide.
+    name: verilator-nightly (${{ matrix.dut }}${{ matrix.label && format(' {0}', matrix.label) || '' }})
     needs: [tier]
     if: needs.tier.outputs.tier == 'nightly'
     runs-on: ${{ matrix.runner }}
@@ -111,8 +114,29 @@ jobs:
             # stage on hosted runners. `smu` is the wrapper DUT on its single
             # compile profile (real SEP). `smu`'s own `all` is not usable
             # here -- it carries the SEP firmware set, which needs the
-            # toolchain container.
-            items: hosted
+            # toolchain container. The whole of `hosted` does not fit one job
+            # under the six-hour cap, so each row runs one of its parts;
+            # .github/scripts/merge_dv_runs.py --check holds the parts to it.
+            items: hosted_1
+            label: hosted_1
+            reseed: 1
+            coverage: false
+            runner: ubuntu-latest
+          - dut: smu
+            items: hosted_2
+            label: hosted_2
+            reseed: 1
+            coverage: false
+            runner: ubuntu-latest
+          - dut: smu
+            items: hosted_3
+            label: hosted_3
+            reseed: 1
+            coverage: false
+            runner: ubuntu-latest
+          - dut: smu
+            items: hosted_4
+            label: hosted_4
             reseed: 1
             coverage: false
             runner: ubuntu-latest
@@ -236,6 +260,7 @@ jobs:
           dut: ${{ matrix.dut }}
           tool: verilator
           tier: nightly
+          label: ${{ matrix.label || '' }}
           items: ${{ matrix.items }}
           extra-args: ${{ matrix.extra-args || '' }}
           reseed: ${{ matrix.reseed }}
@@ -284,7 +309,28 @@ jobs:
             coverage: false
             runner: ubuntu-latest
           - dut: smu
-            items: hosted
+            # The parts of `hosted`, as in the nightly tier. The
+            # verilator-weekly-smu job merges them for the dashboard.
+            items: hosted_1
+            label: hosted_1
+            reseed: 1
+            coverage: false
+            runner: ubuntu-latest
+          - dut: smu
+            items: hosted_2
+            label: hosted_2
+            reseed: 1
+            coverage: false
+            runner: ubuntu-latest
+          - dut: smu
+            items: hosted_3
+            label: hosted_3
+            reseed: 1
+            coverage: false
+            runner: ubuntu-latest
+          - dut: smu
+            items: hosted_4
+            label: hosted_4
             reseed: 1
             coverage: false
             runner: ubuntu-latest
@@ -435,3 +481,52 @@ jobs:
           sim-jobs: nproc
           run-dir: build/ci/runs/${{ matrix.dut }}/verilator/weekly/${{ github.run_id }}
           retention-days: 30
+
+  # The dashboard reads one run tree per DUT and finds it by the job name
+  # `verilator-weekly (<dut>)` and the artifact name dv-run-<dut>-verilator-weekly.
+  # The smu rows of `hosted` are labelled, so this job publishes their merged
+  # tree under both names. The `test_rst_bypass` row is not merged: it has its
+  # own result and does not reach the dashboard. The job runs whatever the rows
+  # ended with: a red or interrupted part is merged as it is and turns the job
+  # red after the upload, and a part without a run tree fails the merge, which
+  # leaves the dashboard without an smu artifact and stops that week's
+  # publication.
+  verilator-weekly-smu:
+    name: verilator-weekly (smu)
+    needs: [tier, verilator-weekly]
+    if: always() && needs.tier.outputs.tier == 'weekly'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions: { contents: read }
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download the run trees of the parts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: dv-run-smu-verilator-weekly-hosted_*
+          path: parts
+
+      - name: Merge the parts
+        run: |
+          # The step fails when the merge fails, not only when tee does.
+          set -o pipefail
+          python3 .github/scripts/merge_dv_runs.py \
+            --testlist hw/sys/smu/dv/testlists/all.toml --group hosted \
+            --output merged parts/* | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the merged run tree
+        uses: actions/upload-artifact@v4
+        with:
+          name: dv-run-smu-verilator-weekly
+          path: merged
+          retention-days: 30
+          if-no-files-found: error
+
+      # After the upload, so that a red week is published too. The merge
+      # succeeds on red or incomplete parts; this job is the result of the smu
+      # `hosted` group and is green only for a complete PASS, as the dv-run gate is.
+      - name: Gate on the merged result
+        run: |
+          jq -e '.status == "PASS" and .tests.completed == true' merged/result.json

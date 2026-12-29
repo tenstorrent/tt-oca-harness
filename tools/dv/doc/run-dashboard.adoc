@@ -1325,8 +1325,13 @@ files.
 . The `regress` workflow's weekly tier uploads each row's native run tree as
   the artifact `dv-run-<dut>-<tool>-weekly` (see the CI section in
   xref:run-dv.adoc[DV and FV Runner]). A labelled row's artifact ends in
-  `-<label>` and is not published. The nightly tier uploads
-  `dv-run-<dut>-<tool>-nightly`, which the dashboard ignores; nightly trees
+  `-<label>` and is not published by itself. SMU runs its group as the four
+  labelled rows `hosted_1` to `hosted_4`; the job `verilator-weekly (smu)`
+  merges their trees (`.github/scripts/merge_dv_runs.py`) and uploads the
+  result as `dv-run-smu-verilator-weekly`, which is published. If one of the
+  four leaves no run tree, that artifact is missing and nothing is published
+  for the week. The nightly tier uploads
+  `dv-run-<dut>-<tool>-nightly[-<label>]`, which the dashboard ignores; nightly trees
   are triage evidence only.
 . `dashboard.yml` triggers on `regress` completion (scheduled weeklies
   publish automatically; scheduled nightlies run no weekly job and publish

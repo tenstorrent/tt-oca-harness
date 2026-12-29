@@ -86,6 +86,10 @@ jobs:
       - name: Run the DV unit tests
         if: steps.scope.outputs.run == 'true'
         run: uv run --locked --group dv python -m unittest discover tools/dv/tests
+      # Not behind the scope: the split is held in regress.yml as well as in the
+      # testlist, and the check takes seconds.
+      - name: Check the split of the smu regression group
+        run: python3 .github/scripts/test_merge_dv_runs.py
 
   # Host unit tests for the SEP BL1 decision logic. Its manifest fixtures are
   # packed with the tt-oca-manifest packer, so the job needs that submodule and uv.
