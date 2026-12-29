@@ -8,7 +8,7 @@ spin loop, so the KM fetches from its ROM on every loop turn.
 
 The stimulus is the real ``jtag_ic_reset_reg`` in ``tb_top`` driving the SEP
 reset-control port. The port is ``km_jtag_rst_n``, the TDO-end port of the SEP
-slice (``doc/integrator/src/smu.adoc``). The TAP instruction that selects the
+slice (``doc/integrator/src/smu-composition.adoc``). The TAP instruction that selects the
 TDR is outside this DUT. The walk is the IEEE 1149.1 section 17 order: stage
 the reset value with the override off, apply the override, release it. The TDR
 field layout is the PTAP IC_RESET fields table in
@@ -37,8 +37,10 @@ The cocotb checks prove the path each window exercises:
 * CHK-KM-ROM-WINDOW  the KM fetches through a bounded window after that
                      first request. ``noXOnCsI`` grades every cycle of it.
 * CHK-KM-ROM-KNOWN   the tb count of clocks with an unknown KM ROM request
-                     (``km_rom_req_x_count_o``) does not move across that
-                     window, which holds at least one ROM request. Verilator is
+                     (``km_rom_req_x_count_o``) does not move from before the
+                     stage scan to the end of that window, so it covers the
+                     stage, the apply, the release and the window. The window
+                     holds at least one ROM request. Verilator is
                      2-state, so the count is graded on the VCS run.
 
 Readback controls (CTRL-TDR-STAGED, -APPLIED, -RELEASED, -DISABLED): the
@@ -154,6 +156,7 @@ class sep_km_ic_reset_release_test(sep_base_test):
 
         # Stage: reset_control=0 with reset_enable still 1.
         self._stamp("stage km_jtag_rst_n")
+        x_before = self._x_count()
         staged = tdr_word(hold=(_PORT,))
         await tdr.capture_shift_update(staged)
         # Let the staged value cross into clk_i before the count starts; the
@@ -254,7 +257,7 @@ class sep_km_ic_reset_release_test(sep_base_test):
         )
 
         self._stamp("ROM request window start")
-        start, x_start = self._count(), self._x_count()
+        start = self._count()
         await self._cycles(_WINDOW_CYCLES)
         end, x_end = self._count(), self._x_count()
         self._stamp("ROM request window end")
@@ -268,13 +271,16 @@ class sep_km_ic_reset_release_test(sep_base_test):
             end - start,
             _WINDOW_CYCLES,
         )
-        assert end - start > 0 and x_end == x_start, (
-            f"CHK-KM-ROM-KNOWN FAIL: {x_end - x_start} clocks with an unknown KM ROM request "
-            f"in {_WINDOW_CYCLES} cycles holding {end - start} ROM requests"
+        assert end - start > 0 and x_end == x_before, (
+            f"CHK-KM-ROM-KNOWN FAIL: {x_end - x_before} clocks with an unknown KM ROM request "
+            f"from before the stage scan to the window end (x_count {x_before}->{x_end}); "
+            f"{end - start} ROM requests in the {_WINDOW_CYCLES}-cycle window"
         )
         self.logger.info(
-            "CHK-KM-ROM-KNOWN PASS: unknown_req_clocks=0 requests=%d window=%d x_count=%d",
+            "CHK-KM-ROM-KNOWN PASS: unknown_req_clocks=0 requests=%d window=%d "
+            "x_count_before_stage=%d x_count=%d",
             end - start,
             _WINDOW_CYCLES,
+            x_before,
             x_end,
         )

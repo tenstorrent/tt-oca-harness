@@ -132,21 +132,25 @@ Checks:
                      flight at the core and no VALID dropped. After the write
                      of ``dmactive`` | ``haltreq`` the core reset releases
                      within ``RISE_BOUND`` clocks, ``dec_tlu_dbg_halted``
-                     reads 1 within ``FALL_BOUND`` clocks of the release, and
-                     ``dmstatus`` then reads ``allhalted`` and ``anyhalted`` 1
+                     reads 1 within ``FALL_BOUND`` clocks of the release, no
+                     instruction retires from the release to the halt (CPU
+                     trace port), the core makes no AW handshake after the
+                     release, and ``dmstatus`` then reads ``allhalted`` and ``anyhalted`` 1
                      and ``allunavail`` and ``anyunavail`` 0
                      (``hw/sys/sep/doc/cpu.adoc:363-365``; RISC-V External
                      Debug Support 0.13.2, section 3.2: a hart that comes out
-                     of reset with ``haltreq`` set enters Debug Mode).
+                     of reset with ``haltreq`` set immediately enters Debug
+                     Mode). Control: CTRL-NDM-TRACE-LIVE.
   CHK-NDM-HALT-PULSE: legs Q, R, E, T, DA and DR, one halt request (rising
                      edge of the debug-module halt request) from the
                      ``ndmreset`` write strobe to the core reset (to the end
                      of the watch in legs DA and DR); legs W and WL, one from
-                     the strobe to the CPU reset and one from the CPU reset
-                     release to the ``ndmreset`` core reset; leg W2, at most
+                     the strobe to the CPU reset, none while the CPU reset
+                     holds the core and one from the CPU reset release to the
+                     ``ndmreset`` core reset; leg W2, at most
                      one before and one after the CPU reset release. The
                      width of each request and the requests of leg H are
-                     logged (OBS-NDM-HALT-PULSE).
+                     logged (INFO-NDM-HALT-PULSE).
   CHK-NDM-DM-CLEAR : legs DA and DR, the core reset does not fall from the
                      ``ndmreset`` write to the end of the watch; the core does
                      not halt before the stall release, halts after it with
@@ -300,6 +304,8 @@ WL_LEFT = 4  # clk_i cycles left of NDMRESET_HALT_CYCLES from the strobe at the 
 DBG_PULSE = 8  # clk_i cycles of dbg_rstb_i = 0 (leg DR)
 SBA_BOUND = 20_000  # clk_i cycles for the system-bus word to reach the mailbox
 TCK_NS = 40
+# Allowed numbers of halt requests in one window of CHK-NDM-HALT-PULSE.
+NONE, ONE, AT_MOST_ONE = range(1), range(1, 2), range(2)
 
 
 @dataclass
@@ -593,14 +599,15 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
     def _drops(self, lo: int, hi: int) -> list[tuple[int, str]]:
         return [d for d in self.core.drops if lo <= d[0] <= hi]
 
-    def _halt_pulses(self, label: str, windows: list[tuple[str, int, int, bool]]) -> None:
-        """Grade the halt requests in each window: one, or at most one where marked."""
+    def _halt_pulses(self, label: str, windows: list[tuple[str, int, int, range]]) -> None:
+        """Grade the number of halt requests in each window against its allowed counts."""
         c = self.core
         ok, parts = True, []
-        for name, lo, hi, at_most in windows:
+        for name, lo, hi, allowed in windows:
             got = [t for t in c.hr_rises if lo <= t < hi]
-            ok = ok and (len(got) <= 1 if at_most else len(got) == 1)
-            parts.append(f"{name}[{lo},{hi})={got[:4]}{'<=1' if at_most else '==1'}")
+            ok = ok and len(got) in allowed
+            rel = "==" if len(allowed) == 1 else "<="
+            parts.append(f"{name}[{lo},{hi})={got[:4]}{rel}{allowed[-1]}")
         self._grade("CHK-NDM-HALT-PULSE", ok, f"leg={label} halt_requests " + " ".join(parts))
         self._log_pulse_width(label, windows[0][1], windows[-1][2])
 
@@ -608,7 +615,7 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
         c = self.core
         pulses = [(t, w) for t, w in zip(c.hr_rises, c.hr_widths) if lo <= t < hi]
         self.logger.info(
-            "OBS-NDM-HALT-PULSE leg=%s halt_request(rise_clk, high_clocks)=%s (logged; no spec "
+            "INFO-NDM-HALT-PULSE leg=%s halt_request(rise_clk, high_clocks)=%s (logged; no spec "
             "states the width of the halt request or how a haltreq written with ndmreset "
             "combines with it)",
             label,
@@ -724,7 +731,7 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
             f"{int(bool(halted_before))} valid_drops={drops[:4]} expect in_flight="
             f"{NOTHING_IN_FLIGHT} halted=1 drops=[]",
         )
-        self._halt_pulses(label, [("request", set_clk, fall or self.clk, False)])
+        self._halt_pulses(label, [("request", set_clk, fall or self.clk, ONE)])
         await self._restart_and_sba(label, mark)
 
     async def _leg_early_clear(self) -> None:
@@ -767,7 +774,7 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
             f"{int(bool(halted_before))} valid_drops={drops[:4]} expect unavail=1/1 falls=[] "
             f"in_flight={NOTHING_IN_FLIGHT} halted=1 drops=[]",
         )
-        self._halt_pulses("E", [("request", set_clk, fall or self.clk, False)])
+        self._halt_pulses("E", [("request", set_clk, fall or self.clk, ONE)])
 
     async def _leg_cpu_reset(self, label: str) -> None:
         dut = cocotb.top
@@ -865,13 +872,12 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
             f"release, retired=0 aw=0 drops=[] in_flight={NOTHING_IN_FLIGHT}",
         )
         if rose:
-            self._halt_pulses(
-                label,
-                [
-                    ("request", set_clk, rise if window else cpu_fall or rise, window),
-                    ("after_cpu_reset", rise, fall or self.clk, False),
-                ],
-            )
+            if window:
+                before = [("request", set_clk, rise, AT_MOST_ONE)]
+            else:
+                held = cpu_fall or rise
+                before = [("request", set_clk, held, ONE), ("in_cpu_reset", held, rise, NONE)]
+            self._halt_pulses(label, [*before, ("after_cpu_reset", rise, fall or self.clk, ONE)])
         else:
             self._grade("CHK-NDM-HALT-PULSE", False, f"leg={label} no CPU reset release")
         await self._restart_and_sba(label, mark)
@@ -937,10 +943,13 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
             self._grade("CHK-NDM-HALTREQ", False, text)
             return
         st = await self.dmi.dmi_read(DM_DMSTATUS)
+        retired = [t for t in c.retired if rise <= t < halt]
+        aw_since = c.aw_since
         self._grade(
             "CHK-NDM-HALTREQ",
-            st & HALTED == HALTED and not st & UNAVAIL,
-            f"{text} dmstatus=0x{st:08x} expect halted=1/1 unavail=0/0",
+            st & HALTED == HALTED and not st & UNAVAIL and not retired and aw_since == 0,
+            f"{text} retired_before_halt={len(retired)} aw_since_release={aw_since} "
+            f"dmstatus=0x{st:08x} expect retired=0 aw=0 halted=1/1 unavail=0/0",
         )
 
     async def _leg_dm_clear(self, label: str) -> None:
@@ -998,7 +1007,7 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
             f"valid_drops={drops[:4]} dmstatus=0x{st:08x} expect falls=[] in_flight="
             f"{NOTHING_IN_FLIGHT} halted_to_end=1 retired=0 drops=[] halted=1/1 unavail=0/0",
         )
-        self._halt_pulses(label, [("request", set_clk, end_clk + 1, False)])
+        self._halt_pulses(label, [("request", set_clk, end_clk + 1, ONE)])
         await self._reset_halted(label)
         await self._restart_and_sba(label, mark)
 
@@ -1031,7 +1040,7 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
             f"core_rst_fall_clk={fall} wait={wait} from_last_request={from_req} expect both "
             f"{NDMRESET_HALT_CYCLES}..{NDMRESET_HALT_CYCLES + T_SLACK} halted_clk={halted[:4]}",
         )
-        self._halt_pulses("T", [("request", set_clk, fall or self.clk, False)])
+        self._halt_pulses("T", [("request", set_clk, fall or self.clk, ONE)])
         self.logger.info(
             "INFO-NDM-TIMEOUT-INFLIGHT in_flight_at_fall(aw_no_w,w_no_b,writes,lsu_reads,"
             "ifu_reads)=%s (logged)",

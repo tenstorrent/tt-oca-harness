@@ -9,9 +9,12 @@ exercises the interface that PRODUCES, MOVES and DESTROYS one. This leaf owns
 that surface: the SEP-facing KM mailbox command set, driven frontdoor against
 the real KM firmware, with the AES engine as the consume witness.
 
-Every command is framed by ``SepKmMailbox`` with a correct header CRC-8, a
-correct declared length and a correct payload CRC-32C, so a rejection is a
-verdict on the command ID or its arguments, never on framing.
+``SepKmMailbox`` builds every frame except the three of CHK-FRAME with a correct
+header CRC-8, a correct declared length and a correct payload CRC-32C, so a
+rejection of one of these frames is a verdict on the command ID or its
+arguments, never on framing. The refusal checks require the exact documented
+code, or, for CHK-NULL and CHK-REVOKE-TWICE, one of the two codes the
+specification allows, with the argument that belongs to it.
 
 Checkers:
   CHK-KM-READY rom_main boots on real entropy -> RESP_KM_READY
@@ -2006,7 +2009,7 @@ class sep_km_command_set_rand_test(sep_base_test):
         )
         assert ok, f"CHK-OTP-CHG-DORMANT FAIL: {fields}"
         self.logger.info(
-            "CHK-OTP-CHG-DORMANT PASS: contract=key_manager/doc/firmware.adoc:1624-1626"
+            "CHK-OTP-CHG-DORMANT PASS: contract=key_manager/doc/firmware.adoc:1626-1628"
             "(OTP_Change_Status) %s",
             fields,
         )

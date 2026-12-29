@@ -343,6 +343,9 @@ class sep_abr_concurrent_rw_test(sep_base_test):
                     ]
                     for t in tasks:
                         await t
+                    if phase == "lockstep":
+                        lock_max = {bus: watch.rec[bus].max_outstanding for bus in OWNED}
+                        lock_busy = watch.all_busy_cycles
             finally:
                 watch.stop()
                 for bus in OWNED:
@@ -365,7 +368,7 @@ class sep_abr_concurrent_rw_test(sep_base_test):
             history = self._history(cfg)
             self._grade_writes(every)
             self._grade_reads(cfg, every, history)
-            self._grade_stress(cfg, watch)
+            self._grade_stress(cfg, watch, lock_max, lock_busy)
             await self._pass_label()
         finally:
             close_graded_window(self.logger)
@@ -540,7 +543,15 @@ class sep_abr_concurrent_rw_test(sep_base_test):
             cross,
         )
 
-    def _grade_stress(self, cfg: SepAbrConcurrentRwCfg, watch: AbrBusWatch) -> None:
+    def _grade_stress(
+        self,
+        cfg: SepAbrConcurrentRwCfg,
+        watch: AbrBusWatch,
+        lock_max: dict[str, int],
+        lock_busy: int,
+    ) -> None:
+        """Grade the pin record; ``lock_max`` and ``lock_busy`` are its values at the
+        end of the lockstep half."""
         # --- CHK-ABR-CRW-STRESS -----------------------------------------------
         problems = []
         for bus in OWNED:
@@ -566,6 +577,11 @@ class sep_abr_concurrent_rw_test(sep_base_test):
                     f"{bus}: {len(rec.ar)} AR / {len(rec.aw)} AW / {len(rec.b)} B on the "
                     f"pins for {n_rd} reads and {n_wr} writes issued"
                 )
+            if lock_max[bus] != 1:
+                problems.append(
+                    f"{bus}: {lock_max[bus]} accesses outstanding at once in the lockstep "
+                    "half, expected 1"
+                )
             if rec.max_outstanding < cfg.depth[bus]:
                 problems.append(
                     f"{bus}: at most {rec.max_outstanding} accesses outstanding at once, "
@@ -579,19 +595,24 @@ class sep_abr_concurrent_rw_test(sep_base_test):
                 )
             if not (rec.r_stall_cycles and rec.b_stall_cycles):
                 problems.append(f"{bus}: a response channel was never held off")
+        deep_busy = watch.all_busy_cycles - lock_busy
         self.logger.info(
             "INFO-ABR-CRW cycles with both masters outstanding: %d of %d",
             watch.all_busy_cycles,
             watch.cycles,
         )
-        if watch.all_busy_cycles == 0:
-            problems.append("the two masters were never outstanding in the same cycle")
+        for half, busy in (("lockstep", lock_busy), ("deep", deep_busy)):
+            if busy == 0:
+                problems.append(
+                    f"the two masters were never outstanding in the same cycle of the {half} half"
+                )
         assert not problems, "CHK-ABR-CRW-STRESS FAIL: " + "; ".join(problems)
         self.logger.info(
             "CHK-ABR-CRW-STRESS PASS: each master reached its stream depth (s_axi %d of "
             "%d, m_axi %d of %d accesses outstanding) and at least %d outstanding in each "
-            "direction (s_axi %d reads %d writes, m_axi %d reads %d writes), overlapped "
-            "for %d cycles, and had R and B held off by RREADY/BREADY",
+            "direction (s_axi %d reads %d writes, m_axi %d reads %d writes), and had R and "
+            "B held off by RREADY/BREADY; lockstep_max=s_axi:%d,m_axi:%d "
+            "lockstep_busy_cycles=%d deep_busy_cycles=%d",
             watch.rec["s_axi"].max_outstanding,
             cfg.depth["s_axi"],
             watch.rec["m_axi"].max_outstanding,
@@ -601,5 +622,8 @@ class sep_abr_concurrent_rw_test(sep_base_test):
             watch.rec["s_axi"].max_wr_outstanding,
             watch.rec["m_axi"].max_rd_outstanding,
             watch.rec["m_axi"].max_wr_outstanding,
-            watch.all_busy_cycles,
+            lock_max["s_axi"],
+            lock_max["m_axi"],
+            lock_busy,
+            deep_busy,
         )

@@ -127,11 +127,12 @@ Checkers:
   CHK-KMBOX-SEP-IRQ  the SEP-facing mailbox line of the interrupt aggregator
                    follows SEP_IRQ_STATUS AND SEP_IRQ_ENABLE (``km_mailbox_sep.rdl``
                    SEP_IRQ_ENABLE: "Enable interrupt to SEP when ..."). In outbound
-                   pass 0 the line reads 0 with SEP_IRQ_ENABLE 0 while the outbound
-                   FIFO holds the words, 1 with only outbound_read_data_avail_en
-                   set, 0 once the host has drained the FIFO (the level bit,
-                   "1 = data available, 0 = empty"), and 0 after the enable is
-                   written back to 0. In the first KM flush cell, with only
+                   pass 0, while the outbound FIFO holds the words, the line
+                   reads 0 with SEP_IRQ_ENABLE 0, 1 with only
+                   outbound_read_data_avail_en set, 0 after the enable is written
+                   back to 0 and 1 after it is set again; it reads 0 once the
+                   host has drained the FIFO with the enable set (the level bit,
+                   "1 = data available, 0 = empty"). In the first KM flush cell, with only
                    flushed_by_km_en set, the line reads 0 before the flush, 1 after
                    it and after a write of 0 to SEP_IRQ_STATUS, and 0 after the
                    write of 1 to flushed_by_km.
@@ -175,8 +176,11 @@ Checkers:
                    SEP_CTRL.outbound_underflow_resp selects
                    (CTRL-KMBOX-RO-WRITE-STICKY); exactly one KM AXI-adapter
                    write handshake to KM_READ_DATA, with all four strobes
-                   (CTRL-KMBOX-RO-WRITE-REACH, ``km_axi_wr_addr_o`` and
-                   ``km_axi_wr_strb_o``), and KMCSR IRQ_STATUS AXI_SLVERR and
+                   (``km_axi_wr_addr_o`` and ``km_axi_wr_strb_o``), that is one AW
+                   and one W handshake at the KM mailbox port of the KM
+                   crossbar (``km_cpu_axi_port_aw_hs_o`` and
+                   ``km_cpu_axi_port_w_hs_o`` bit 3), so the store reached the
+                   mailbox (CTRL-KMBOX-RO-WRITE-REACH), and KMCSR IRQ_STATUS AXI_SLVERR and
                    AXI_DECERR read 0 after their clear, before the store
                    (CTRL-KMBOX-RO-WRITE-PRE). No text settles the write-side
                    decode of the READ_DATA address
@@ -262,9 +266,9 @@ SEP_CTRL.flush as soon as SEP_STATUS shows both words left the inbound FIFO.
 A host stream of the seed XOR a leg salt draws the first d and the host delay
 of the search; later attempts move d (or, below d = 0, the host delay) by
 bisection until the KM write lands inside the flush write, for at most
-``_RACE_ATTEMPTS`` attempts. The KM write handshake clock is the first clock
-the KM AXI-adapter write capture (``km_axi_wr_addr_o``) shows KM_WRITE_DATA in
-the attempt; the flush window is the clocks from the start of the host
+``_RACE_ATTEMPTS`` attempts. The KM write clock is the clock edge that takes the
+first W handshake of the attempt at the KM mailbox port of the KM crossbar
+(``km_cpu_axi_port_w_hs_o`` bit 3); the flush window is the clocks from the start of the host
 SEP_CTRL write to its response.
   CTRL-KMBOX-FLUSH-RACE  in one attempt the KM write handshake falls inside the
                    flush window and the image saw flushed_by_sep.
@@ -708,23 +712,27 @@ class sep_km_mailbox_km_side_rand_test(sep_base_test):
             for i, w in enumerate(words):
                 self.mb.outb.push(w, sep=i == n - 1)
             if k == 0:
-                avail = [self._irq_agg(), await self._agg_after(1 << KM_IRQ_EN_OUTBOUND_DATA_AVAIL)]
+                # The enable moves while the words are queued, so the source stays 1.
+                on = 1 << KM_IRQ_EN_OUTBOUND_DATA_AVAIL
+                avail = [self._irq_agg(), *[await self._agg_after(en) for en in (on, 0, on)]]
             got, seps = [], []
             for _ in range(n):
                 got.append(await self._sep_rd(KM_MBOX_READ_DATA))
                 seps.append(m.fld(await self._sep_rd(KM_MBOX_STATUS), m.S_OUT_SEP))
             final = await self._sep_rd(KM_MBOX_STATUS)
             if k == 0:
-                avail += [self._irq_agg(), await self._agg_after(0)]
+                avail.append(self._irq_agg())
+                await self._agg_after(0)
                 self.chk.ok(
                     "KMBOX-SEP-IRQ",
-                    avail == [0, 1, 0, 0],
+                    avail == [0, 1, 0, 1, 0],
                     source="outbound_read_data_avail",
                     words=n,
                     line_disabled=avail[0],
                     line_enabled=avail[1],
-                    line_drained=avail[2],
-                    line_after_disable=avail[3],
+                    line_after_disable=avail[2],
+                    line_reenabled=avail[3],
+                    line_drained=avail[4],
                 )
             model = [self.mb.outb.pop() for _ in range(n)]
             equal = sum(1 for a, b in zip(got, model) if a == b)
@@ -1363,17 +1371,19 @@ class sep_km_mailbox_km_side_rand_test(sep_base_test):
 
     # Flush race.
     async def _race_clock(self) -> None:
-        """Clock count, and the clock of each new KM_WRITE_DATA adapter write."""
+        """Clock count, and the edge that takes the first mailbox W handshake of an attempt.
+
+        W valid and ready are sampled after edge ``clk``, so the next edge takes
+        the handshake. The image makes no mailbox store between ``PH_RACE_READY``
+        and its KM_WRITE_DATA store.
+        """
         dut = cocotb.top
-        prev = None
         while True:
             await RisingEdge(dut.clk_i)
             await ReadOnly()
             self.clk += 1
-            wa = self.rd(dut.km_axi_wr_addr_o)
-            if wa == _KM_WRITE_DATA_A and prev != _KM_WRITE_DATA_A and self.wr_clk is None:
-                self.wr_clk = self.clk
-            prev = wa
+            if self.wr_clk is None and self.rd(dut.km_cpu_axi_port_w_hs_o, _MBOX_PORT):
+                self.wr_clk = self.clk + 1
 
     async def _race_attempt(self, k: int, x: int) -> tuple[str, dict]:
         """One attempt at search point ``x``: d = x, or host delay -x units below 0."""
@@ -1383,7 +1393,6 @@ class sep_km_mailbox_km_side_rand_test(sep_base_test):
         if self._report(1)[0] != k:
             raise AssertionError(f"IMG-MBOX-KM race attempt {self._report(1)[0]}, host {k}")
         self.wr_clk = None
-        stale = self.rd(cocotb.top.km_axi_wr_addr_o) == _KM_WRITE_DATA_A
         await self._sep_wr(KM_MBOX_WRITE_DATA, m.SYNC_WORD)
         await self._sep_wr(KM_MBOX_WRITE_DATA, d)
         for _ in range(_SEP_FLUSH_POLL):
@@ -1394,9 +1403,10 @@ class sep_km_mailbox_km_side_rand_test(sep_base_test):
         if host_wait:
             await ClockCycles(cocotb.top.clk_i, host_wait)
         keep = await self._sep_rd(KM_MBOX_CTRL)
-        a = self.clk
+        # ``self.clk`` counts the current edge only after ``ReadOnly``.
+        a = self.clk + 1
         await self._sep_wr(KM_MBOX_CTRL, (keep & m.S_CTRL_FIELDS) | m.S_CTRL_FLUSH)
-        b = self.clk
+        b = self.clk + 1
         last = m.S_CTRL_FLUSH
         for _ in range(_SEP_FLUSH_POLL):
             last = await self._sep_rd(KM_MBOX_CTRL)
@@ -1413,7 +1423,7 @@ class sep_km_mailbox_km_side_rand_test(sep_base_test):
         while not m.fld(st, m.S_OUT_EMPTY) and len(drained) < m.DEPTH:
             drained.append(_h(await self._sep_rd(KM_MBOX_READ_DATA)))
             st = await self._sep_rd(KM_MBOX_STATUS)
-        wr = None if stale else self.wr_clk
+        wr = self.wr_clk
         if wr is None:
             where = "unseen"
         elif wr < a:
@@ -1563,7 +1573,8 @@ class sep_km_mailbox_km_side_rand_test(sep_base_test):
         self._grade_wstrb(c[8:24])
         await self._set_ro_stickies()
         # The image makes its KM_READ_DATA store after this sync.
-        self.ro_wr = {"hits": 0, "strb": None, "bounded_out": False}
+        self.ro_wr = {"hits": 0, "strb": None, "bounded_out": False, "aw_hs": 0, "w_hs": 0}
+        mbox_wr_pre = dict(self.mbox_wr)
         self.lane_wr = {
             "data": 0,
             "pre": 0,
@@ -1573,7 +1584,7 @@ class sep_km_mailbox_km_side_rand_test(sep_base_test):
             "order_ok": False,
         }
         self._ro_watch_on = True
-        cocotb.start_soon(self._ro_write_watch())
+        cocotb.start_soon(self._ro_write_watch(mbox_wr_pre))
         negs = [p for p in (_NEG_RO_WRITE, _NEG_CTRL_LANE, _NEG_CTRL_RESP) if p in cocotb.plusargs]
         if len(negs) > 1:
             raise ValueError(f"+{negs[0]} and +{negs[1]} are separate negative controls")
@@ -1794,7 +1805,7 @@ class sep_km_mailbox_km_side_rand_test(sep_base_test):
                 self.wstrb_seen.append(self.rd(dut.km_axi_wr_strb_o))
             prev = wa
 
-    async def _ro_write_watch(self) -> None:
+    async def _ro_write_watch(self, mbox_wr_pre: dict[str, int]) -> None:
         """Count KM AXI-adapter write handshakes to KM_READ_DATA, KM_WRITE_DATA
         and KM_CTRL.
 
@@ -1804,8 +1815,9 @@ class sep_km_mailbox_km_side_rand_test(sep_base_test):
         one store, and back-to-back stores to one address count once. After
         the watch starts the image writes KM_READ_DATA once, KM_CTRL (the
         clear), KM_WRITE_DATA once and KM_CTRL once more (the lane store,
-        whose strobe is kept). Runs until ``_ro_watch_on`` is cleared, for at
-        most ``_PHASE_BOUND`` clocks.
+        whose strobe is kept). The first KM_READ_DATA hit also takes the AW and
+        W handshakes at the mailbox port since ``mbox_wr_pre``. Runs until
+        ``_ro_watch_on`` is cleared, for at most ``_PHASE_BOUND`` clocks.
         """
         dut = cocotb.top
         prev = self.rd(dut.km_axi_wr_addr_o)
@@ -1816,6 +1828,9 @@ class sep_km_mailbox_km_side_rand_test(sep_base_test):
             await ReadOnly()
             wa = self.rd(dut.km_axi_wr_addr_o)
             if wa == _KM_READ_DATA_A and prev != wa:
+                if self.ro_wr["hits"] == 0:
+                    for ch in ("aw", "w"):
+                        self.ro_wr[f"{ch}_hs"] = self.mbox_wr[ch] - mbox_wr_pre[ch]
                 self.ro_wr["hits"] += 1
                 self.ro_wr["strb"] = self.rd(dut.km_axi_wr_strb_o)
             if prev != wa and wa == _KM_WRITE_DATA_A:
@@ -1882,10 +1897,15 @@ class sep_km_mailbox_km_side_rand_test(sep_base_test):
         w = self.ro_wr
         self._ctrl(
             "KMBOX-RO-WRITE-REACH",
-            w["hits"] == 1 and w["strb"] == 0xF and not w["bounded_out"],
+            w["hits"] == 1
+            and w["strb"] == 0xF
+            and (w["aw_hs"], w["w_hs"]) == (1, 1)
+            and not w["bounded_out"],
             addr=_h(_KM_READ_DATA_A),
             stores=w["hits"],
             strb="-" if w["strb"] is None else f"0x{w['strb']:x}",
+            aw_hs=w["aw_hs"],
+            w_hs=w["w_hs"],
             bounded_out=int(w["bounded_out"]),
         )
         self._ctrl("KMBOX-RO-WRITE-PRE", (csr_clr & errs) == 0, csr_irq_after_clear=_h(csr_clr))

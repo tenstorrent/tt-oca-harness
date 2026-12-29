@@ -52,7 +52,7 @@ short name ``ToO`` below):
   `SD[0]` is always configured as an output"). An x1 RX-only segment is logged as
   INFO-SPI-OE-X1RX: ``ToO:29`` gives lane 0 driven in Standard mode, while
   ``ToO:31-33`` allows half-duplex Standard-mode commands and no text names
-  the x1 RX-only segment. Not graded; no open specification question.
+  the x1 RX-only segment. Not graded; open item in the contract document.
 
 The leaf walks the 10 legal SPEED x DIRECTION cells as single segments, then
 one TX cell per SPEED at a CLKDIV above 15, a dummy segment between FIFO
@@ -70,7 +70,9 @@ scoreboard (``env/sep_spi_scoreboard.py``) decodes them.
 Checks:
 
 * CHK-SPI-CELL: per legal cell, the sck count of the one chip-select-low window
-  equals the stated count, and ERROR_STATUS reads 0 after the segment.
+  equals the stated count, and ERROR_STATUS reads 0 after the segment. Every
+  CONFIGOPTS write of the leaf is read back and must hold the written fields
+  (CTRL-SPI-CONFIGOPTS); the cell and chain lines print the readback.
 * CHK-SPI-RXCNT: for DIRECTION 1 and 3, the RXDATA words read (in the segment
   plus drained after it) equal ceil((LEN+1)/4), the words drained equal RXQD
   at the segment end, and the words read in the segment plus RXQD equal the
@@ -127,8 +129,10 @@ Checks:
   on the pad (one chip-select-low window of LEN+1 sck cycles) and reads
   ERROR_STATUS 0. SPEED 3 with DIRECTION 2 runs as the control
   ``CTRL-SPI-ILLEGAL LOG`` and prints no CHK line. The illegal COMMAND is written
-  with the core held (CONTROL.SPIEN=0), so the reserved cell never runs on the
-  pads, and the SW_RST of the SPI clean state empties the command queue.
+  with the core held (CONTROL.SPIEN=0): from before the SPIEN=0 write to the
+  write that sets SPIEN again, the pads show no chip-select-low window
+  (``spien0_windows=0``). The SW_RST of the SPI clean state empties the command
+  queue.
 * CHK-SPI-CLKDIV-PERIOD: on every seed, one TX cell per SPEED runs at a CLKDIV
   drawn from 16 up to the per-cell cap that keeps the cell within 65,536 core
   clocks (at most 9,361), and every sck period of its chip-select-low window is
@@ -186,6 +190,7 @@ from ocah_spi_vip import lanes_to_bytes
 from sep_base_test import sep_base_test
 from seq_lib.sep_spi_host_csr_seq import (
     COMMAND,
+    CONFIGOPTS,
     CONTROL,
     CSID,
     CTRL_OUTPUT_EN,
@@ -226,6 +231,11 @@ CLKDIV_CLASSES = {"zero": (0, 0), "small": (1, 3), "mid": (4, 7)}
 # OTHER_CELL_CLKS, so the largest value drawn is 9,361.
 CLKDIV_OTHER = (16, 0xFFFF)
 OTHER_CELL_CLKS = 65_536
+
+# Every CONFIGOPTS field; each is sw = rw.
+CONFIGOPTS_MASK = configopts_word(
+    clkdiv=0xFFFF, csnidle=0xF, csntrail=0xF, csnlead=0xF, fullcyc=1, cpha=1, cpol=1
+)
 
 LONG_DUMMY_LEN = 0xFFFFF
 LONG_DUMMY_CYCLES = LONG_DUMMY_LEN + 1
@@ -569,9 +579,18 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
     async def _err_status(self) -> int:
         return int(await self.ops.rd(ERROR_STATUS)) & 0xFFFF_FFFF
 
-    async def _configopts(self, clkdiv: int) -> None:
+    async def _configopts(self, clkdiv: int) -> int:
+        """Write CONFIGOPTS, require its fields to read back as written, return the readback."""
         assert not self.pads.cs_low(), "CONFIGOPTS write with chip select low"
-        await self.ops.write_configopts(configopts_word(clkdiv=clkdiv))
+        word = configopts_word(clkdiv=clkdiv)
+        await self.ops.write_configopts(word)
+        rd = field_compare(int(await self.ops.rd(CONFIGOPTS)), word, CONFIGOPTS_MASK)
+        if not rd.ok:
+            raise AssertionError(
+                f"CTRL-SPI-CONFIGOPTS FAIL seed={self.seed} wrote=0x{word:08x} "
+                f"read=0x{rd.got:08x} mask=0x{rd.mask:08x}"
+            )
+        return rd.got
 
     @staticmethod
     def _drive_bytes(seg: Seg, where: str) -> bytes:
@@ -804,7 +823,7 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
         skew = int(NEG_CLKDIV_SKEW in cocotb.plusargs)
         for seg, ck_cls, clkdiv in self.cells:
             self._ungraded()
-            await self._configopts(clkdiv + skew if ck_cls == "other" else clkdiv)
+            cfg_rd = await self._configopts(clkdiv + skew if ck_cls == "other" else clkdiv)
             sb = self._scoreboard()
             mark = sb.frame_mark()
             self._load([seg], "cell")
@@ -826,7 +845,8 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
             err = field_compare(await self._err_status(), 0, ERR_STATUS_MASK)
             line = (
                 f"seed={seed} speed={seg.speed} dir={seg.direction} len={seg.len_field} "
-                f"csaat={seg.csaat} clkdiv={clkdiv} sck_cycles={got} expect={exp} "
+                f"csaat={seg.csaat} clkdiv={clkdiv} configopts_rd=0x{cfg_rd:08x} "
+                f"sck_cycles={got} expect={exp} "
                 f"err_status=0x{err.got & err.mask:02x} err_mask=0x{err.mask:02x} "
                 f"windows={len(wins)} len_class={seg.len_class} clkdiv_class={ck_cls}"
             )
@@ -1042,7 +1062,7 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
                     f"data_speeds={sorted(data_speeds)} width_changes={width_changes}"
                 )
             self._ungraded()
-            await self._configopts(clkdiv)
+            cfg_rd = await self._configopts(clkdiv)
             sb = self._scoreboard()
             frame = sb.frame_mark()
             self._load(segs, where)
@@ -1058,7 +1078,8 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
             line = (
                 f"seed={seed} segs={len(segs)} sck_cycles_in_chain={got} expect={exp} "
                 f"cs_dropped_mid={len(wins) - 1} cs_high_after={cs_high_after} "
-                f"control_cs_rise_between_csaat0={rise} clkdiv={clkdiv} changes={changes} "
+                f"control_cs_rise_between_csaat0={rise} clkdiv={clkdiv} "
+                f"configopts_rd=0x{cfg_rd:08x} changes={changes} "
                 f"width_changes={width_changes} chain={','.join(s.fmt() for s in segs)} "
                 f"rx_words={res['rx_read'] + len(drained_words)} "
                 f"err_status=0x{err.got & err.mask:02x} err_mask=0x{err.mask:02x}"
@@ -1119,9 +1140,10 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
             control = (speed, direction) == CONTROL_ILLEGAL
             await self._clean_state()
             # The core is held (SPIEN=0) while the illegal COMMAND is written, so
-            # the reserved cell is refused at the register interface and never
-            # runs on the pads. The SW_RST of the next clean state empties the
-            # command queue before the core is enabled again.
+            # neither the legal control command nor the reserved cell runs on the
+            # pads. The SW_RST of the next clean state empties the command queue
+            # before the core is enabled again.
+            held = self.pads.mark()
             await self.ops.wr(CONTROL, self.ctrl & ~CTRL_SPIEN)
             await self.ops.wait_ready()
             # Control: a legal COMMAND written with SPIEN=0 raises no error, so
@@ -1149,16 +1171,19 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
                     break
             self._ungraded()
             err = field_compare(err_v, ERR_CMDINVAL, ERR_STATUS_MASK)
+            await self._clean_state()
+            held_wins = self.pads.windows_since(held, complete_only=False)
+            line = (
+                f"seed={seed} speed={speed} dir={direction} "
+                f"err_status=0x{err.got & err.mask:02x} err_mask=0x{err.mask:02x} "
+                f"spien0_windows={len(held_wins)}"
+            )
+            tag = "CTRL-SPI-ILLEGAL" if control else "CHK-SPI-ILLEGAL"
+            if held_wins or not err.ok:
+                raise AssertionError(f"{tag} FAIL {line}")
             if control:
-                line = (
-                    f"seed={seed} speed={speed} dir={direction} "
-                    f"err_status=0x{err.got & err.mask:02x} err_mask=0x{err.mask:02x}"
-                )
-                if not err.ok:
-                    raise AssertionError(f"CTRL-SPI-ILLEGAL FAIL {line}")
                 self.logger.info("CTRL-SPI-ILLEGAL LOG %s", line)
             # Legal control command after the SPI clean state.
-            await self._clean_state()
             await self.ops.wr(CONTROL, self.ctrl)
             flushed = await self.ops.read_status()
             if flushed.cmdqd or flushed.active:
@@ -1185,14 +1210,12 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
                         f"{ctl_txt}"
                     )
                 continue
-            line = (
-                f"seed={seed} speed={speed} dir={direction} "
-                f"err_status=0x{err.got & err.mask:02x} "
-                f"control_err_status=0x{ctl.got & ctl.mask:02x} {ctl_txt} "
-                f"spien0_legal_err_status=0x{pre.got & pre.mask:02x} err_mask=0x{err.mask:02x} "
+            line += (
+                f" control_err_status=0x{ctl.got & ctl.mask:02x} {ctl_txt} "
+                f"spien0_legal_err_status=0x{pre.got & pre.mask:02x} "
                 f"len={self.illegal_lens[(speed, direction)]}"
             )
-            if not err.ok or not ctl.ok or not ctl_ran:
+            if not ctl.ok or not ctl_ran:
                 raise AssertionError(f"CHK-SPI-ILLEGAL FAIL {line}")
             self.logger.info("CHK-SPI-ILLEGAL PASS %s", line)
         self.ran.add("CHK-SPI-ILLEGAL")

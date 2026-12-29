@@ -203,6 +203,9 @@ Observation probe groups:
   CTRL-KMBOX-CTRL-LANE-REACH; the address and strobes of the five
   `KM_WRITE_DATA` stores, CTRL-KMBOX-WSTRB-REACH),
   `sep_km_kpv_rand_test` (CTRL-KPV-SUBWORD-LAND),
+  `sep_km_sram_scrambler_key_rand_test` (the address, strobes and W data of the
+  SCRAMBLER_CTRL and SCRAMBLER_KEY stores: CTRL-SSCR-LOCKED-CTRL-WR,
+  CTRL-SSCR-LOCK-KEYWR, CTRL-SSCR-SUBWORD-PRE, CTRL-SSCR-LOCK0-WR),
   `sep_km_kmcsr_reset_rand_test`, `sep_km_drbg_sampler_rand_test`. In the
   CHK-*-SUBWORD checks of `sep_km_key_bank_register_rand_test`,
   `sep_km_kpv_rand_test`, `sep_km_kmcsr_reset_rand_test` and
@@ -223,7 +226,11 @@ Observation probe groups:
   `sep_fabric_filter_match_priority_rand_test` (as PR-CSR, the AR and AW
   handshakes of each inbound probe: CHK-FILTER-CELL, CHK-RESET-DENY-IN,
   CHK-RESET-DENY-ARMED, CHK-RESET-DENY-CONTROL, CHK-GRANULE, CHK-FILT-GROUP,
-  CHK-FILT-PAGE), `sep_unmapped_access_policy_test` (the AR and AW addresses of
+  CHK-FILT-PAGE), `sep_fabric_inbound_filter_rule_matrix_test` (the AR and AW
+  addresses of each single-beat control and of each 2-beat INCR read and write:
+  two Lite singles when the filter passes the burst, none when it refuses it;
+  CTRL-BURST-LITE-LIVE, CHK-BURST-TO-SINGLE),
+  `sep_unmapped_access_policy_test` (the AR and AW addresses of
   each system-CSR hole and reserved-row probe on both masters,
   CHK-SYSCSR-HOLE-DECODE).
 * Local-crossbar `ext`-initiator handshakes (`xbar_ext_in_*`). Owner:
@@ -875,8 +882,9 @@ Observation probe groups:
    on a clock with valid and ready high; `instr` high marks an instruction
    fetch; `wstrb` 0 marks a read. Read-only. Users: `sep_km_command_set_rand_test`
    (CHK-BOOT-SRAM-LOCK-NOWR, CTRL-BOOT-FETCH-DECODE),
-   `sep_km_sram_scrambler_key_rand_test` (CTRL-SSCR-LOCKED-CTRL-WR: completed
-   stores to the `SCRAMBLER_CTRL` address).
+   `sep_km_sram_scrambler_key_rand_test` (CTRL-SSCR-LOCKED-CTRL-WR,
+   CTRL-SSCR-LOCK-KEYWR, CTRL-SSCR-SUBWORD-PRE and CTRL-SSCR-LOCK0-WR: completed
+   stores to the `SCRAMBLER_CTRL` and `SCRAMBLER_KEY` addresses).
 ** KM-WMAP (`km_sram_wmap_region_o[32*9-1:0]`, clear `km_sram_wmap_clr_i`):
    for each SRAM write-lock region of 256 words, the count of distinct
    logical word addresses (the KM CPU store address before the scrambler)
@@ -911,8 +919,9 @@ Observation probe groups:
   CTRL-KPV-CYCLE-WR, CTRL-KPV-RSVD-WR-LANDED, CTRL-KPV-CTRLW-LANDED and
   CTRL-KPV-RETIRED-LANDED),
   `sep_km_mailbox_km_side_rand_test` (`km_cpu_axi_port_aw_hs_o` and
-  `km_cpu_axi_port_w_hs_o` bit 3, in CTRL-KMBOX-ERR-WRITES and
-  CTRL-KMBOX-FLUSH-ZERO-WR), `sep_km_fault_inject_rand_test`,
+  `km_cpu_axi_port_w_hs_o` bit 3, in CTRL-KMBOX-ERR-WRITES,
+  CTRL-KMBOX-FLUSH-ZERO-WR and CTRL-KMBOX-RO-WRITE-REACH; the W handshake also
+  gives the KM write clock of CTRL-KMBOX-FLUSH-RACE), `sep_km_fault_inject_rand_test`,
   `sep_km_kmcsr_reset_rand_test` (`km_cpu_rst_n_o` only, in CHK-HOLD,
   CHK-RST-WRONG and CTRL-RST-SOFT-WRST) and `sep_km_command_set_rand_test`
   (`km_cpu_rst_n_o` only, in CTRL-BOOT-FETCH-DECODE).

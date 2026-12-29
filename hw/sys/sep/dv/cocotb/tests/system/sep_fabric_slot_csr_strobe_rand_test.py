@@ -22,7 +22,7 @@ Checkers:
                    register block (tb_top.sv fabric_slot_w_*): the two counts
                    match, and every slot's block saw fill. Before its plan,
                    each FILTER_CONFIG takes a 64-bit write that sets every
-                   writable bit, then a write of 0 to lane 2 alone with 1 on
+                   writable bit except locked, then a write of 0 to lane 2 alone with 1 on
                    every inactive lane: only lane 2 clears.
   CHK-SLOT-PIPE    per slot, a write and a read issued together on s_axi: once
                    with BREADY and RREADY held, once with W ahead of AW. On the

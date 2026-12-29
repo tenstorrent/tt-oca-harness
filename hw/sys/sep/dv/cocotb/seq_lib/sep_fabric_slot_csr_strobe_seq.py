@@ -574,7 +574,7 @@ class SepFabricSlotCsrStrobe:
         self.slot_probe_after = self._slot_probe()
 
     async def _held_lanes(self, slot: SlotModel, reg: RegModel) -> None:
-        """Set every writable bit, then write 0 to lane 2 alone with all-ones fill.
+        """Set every writable bit but ``locked``, then write 0 to lane 2 with all-ones fill.
 
         The second write leaves lanes 0, 1 and 3 to 7 holding 1 while the W beat
         carries 1 on them, so a block that took an inactive lane, or cleared a

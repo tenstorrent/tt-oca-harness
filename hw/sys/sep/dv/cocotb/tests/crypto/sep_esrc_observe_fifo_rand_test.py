@@ -126,9 +126,10 @@ Checkers:
                     walks the sample edges across the clk_i period, and at each edge
                     k that lands on a clk_i rising edge in the same time step, bit k
                     is the complement of bit k - 1: a lost or repeated sample at that
-                    edge changes a compared bit on every seed. Controls: for this
-                    sequence the kept words differ from the 64 popped words of a
-                    FIFO that discards its two oldest words; CTRL-OBS-OVF-CLK-EDGE:
+                    edge changes a compared bit on every seed. Controls: overflow 0
+                    before the first sample; for this sequence the kept words
+                    differ from the 64 popped words of a FIFO that discards its two
+                    oldest words; CTRL-OBS-OVF-CLK-EDGE:
                     the measured sample edges at 0 ps from a clk_i rising edge are
                     the predicted set, at least one, each inside kept words 1 to 63
                     and with bit k unequal to bit k - 1.
@@ -158,16 +159,17 @@ fill value z. A NOISE_OBS_CTRL write is issued on the AXI master itself, and the
                     popped words. No text states whether clearing RAW_ENABLE discards
                     the samples already packed, so the words are not graded.
   CHK-OBS-FLUSH-PUSH with word a buffered, a FLUSH write at the same d (the 32nd sample
-                    of b on the FLUSH cycle), then 32 samples of c: no popped word
-                    equals a, the last popped word equals c, and LEVEL reads 0 after
-                    the pops (entropy_source.rdl FLUSH: discards buffered words).
+                    of b on the FLUSH cycle), then 32 samples of c: the popped words
+                    are c alone, or b then c, so no buffered word is left, and
+                    LEVEL reads 0 after the pops (entropy_source.rdl FLUSH:
+                    discards buffered words).
                     INFO-OBS-FLUSH-PUSH-WORD logs LEVEL after the FLUSH and whether
                     word b was kept: no text states the fate of a word completed in
                     the FLUSH cycle. Control: LEVEL 1 before. Negative control
                     ``+sep_neg_esrc_obs_flush_push``: the aimed write has FLUSH 0.
   CHK-OBS-FLUSH-FULL the same with the FIFO full of words of z (free-running sample
                     clock until LEVEL 64, then capture off and on) and
-                    NOISE_OBS_OVERFLOW cleared: no popped word equals the word of z.
+                    NOISE_OBS_OVERFLOW cleared: the popped words are c alone, or b then c.
                     INFO-OBS-FLUSH-FULL-WORD logs NOISE_OBS_OVERFLOW after the FLUSH
                     (no text states whether a word offered in the FLUSH cycle of a
                     full FIFO overflows). Controls: LEVEL 64 and overflow 0 before.
@@ -1519,9 +1521,9 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             sample_clk_select=f"0x{sel:03x}",
         )
         open_graded_window(TEST, self.logger)
-        slow = await self._seq_window(lane, plan.seq, SEQ_PERIOD_CLK, depth=True)
+        slow = await self._seq_window(lane, plan.seq, SEQ_PERIOD_CLK, window="sync", depth=True)
         self._grade_seq(lane, plan.seq, slow)
-        fast = await self._seq_window(lane, plan.fast, FAST_PERIOD_CLK, depth=False)
+        fast = await self._seq_window(lane, plan.fast, FAST_PERIOD_CLK, window="fast", depth=False)
         close_graded_window(self.logger)
         await self._ovf_keep_leg(lane)
         self.restart_clock(SCLK, self.cfg.entropy_clk_period_ns)
@@ -1547,7 +1549,10 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         """CHK-OBS-OVF-KEEP: a full noise observe FIFO keeps its oldest words."""
         bits = self.plan.ovf_seq
         await self._wr(ESRC_INTR_STATUS, NOISE_OVF)
-        res = await self._seq_window(lane, bits, SEQ_PERIOD_CLK, depth=False, clk_log=True)
+        ovf_pre = int(bool(await self._rd(ESRC_INTR_STATUS) & NOISE_OVF))
+        res = await self._seq_window(
+            lane, bits, SEQ_PERIOD_CLK, window="ovf_keep", depth=False, clk_log=True
+        )
         ovf = int(bool(await self._rd(ESRC_INTR_STATUS) & NOISE_OVF))
         await self._wr(ESRC_INTR_STATUS, NOISE_OVF)
         dropped = OVF_SEQ_WORDS - OBS_FIFO_DEPTH
@@ -1555,8 +1560,9 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         drop = {o: _offset_words(bits, dropped, OBS_FIFO_DEPTH, o) for o in PACK_OFFSETS}
         self.chk.ctrl(
             "OBS-OVF-KEEP",
-            all(keep[a] != drop[b] for a in PACK_OFFSETS for b in PACK_OFFSETS),
+            ovf_pre == 0 and all(keep[a] != drop[b] for a in PACK_OFFSETS for b in PACK_OFFSETS),
             lane=lane,
+            overflow_before=ovf_pre,
             seq_words=OVF_SEQ_WORDS,
         )
         clk = set(res["clk_times"])
@@ -1605,18 +1611,24 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         )
 
     async def _seq_window(
-        self, lane: int, bits, period_clk: int, *, depth: bool, clk_log: bool = False
+        self,
+        lane: int,
+        bits,
+        period_clk: int,
+        *,
+        window: str,
+        depth: bool,
+        clk_log: bool = False,
     ) -> dict:
         """Drive ``bits`` on ``lane``, one bit per sample edge, from a stopped sample clock;
         returns the edges driven, the edge times, the depth samples and the popped words.
-        ``clk_log`` (with ``depth`` False) records the clk_i rising edge times of the
-        window."""
+        ``window`` names the window in the log lines. ``clk_log`` (with ``depth`` False)
+        records the clk_i rising edge times of the window."""
         dut = cocotb.top
         t = self._clk_ps()
         period = period_clk * t + SAMPLE_DRIFT_PS
         period_ns = period / 1000
         n = len(bits)
-        window = "sync" if depth else "fast"
         # Preamble: the lane carries the complement of bit 0 on the running clock, so
         # sample edge 0 changes the synchronized bit.
         await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(0, lane))
@@ -2093,6 +2105,8 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         want, b_word = _words(p.c)[0], _words(p.b)[0]
         words = rec["words"]
         kept_old = sum(1 for w in words if w in old)
+        # b completes in the FLUSH cycle; no text states whether it stays.
+        allowed = words in ([want], [b_word, want])
         self.chk.info(
             f"{name}-WORD",
             level_after_flush=rec["level_post"],
@@ -2101,18 +2115,13 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         )
         self.chk.ok(
             name,
-            d is not None
-            and rec["valid"]
-            and kept_old == 0
-            and bool(words)
-            and words[-1] == want
-            and rec["level_end"] == 0,
+            d is not None and rec["valid"] and kept_old == 0 and allowed and rec["level_end"] == 0,
             d=d if d is not None else "none",
             level_before=rec["level_pre"],
             old_words_after=kept_old,
             words=len(words),
-            last_word=f"0x{words[-1]:08x}" if words else "none",
-            expect_last=f"0x{want:08x}",
+            popped=[f"0x{w:08x}" for w in words[:4]],
+            expect=f"[0x{want:08x}]|[0x{b_word:08x},0x{want:08x}]",
             level_end=rec["level_end"],
         )
 

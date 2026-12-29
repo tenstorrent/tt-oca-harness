@@ -1863,10 +1863,10 @@ def set_slot_lock_pass(passed: bool, log=None) -> bool:
 
     The pass label of ``sep_filter_match_cg.cp_locked_range_write`` (owner
     ``sep_fabric_slot_csr_strobe_rand_test``). The sampler holds the cell of a
-    refused ``START_ADDR`` or ``END_ADDR`` write inside the window of that leaf
-    and samples it only when this value rises; a window close and a reset drop
+    refused ``START_ADDR``, ``END_ADDR`` or unused-word write inside the window of
+    that leaf and samples it only when this value rises; a window close and a reset drop
     it. The leaf writes 0 when it opens the window for one refused write, and 1
-    after the DECERR response, the read-back of the written lanes and the whole
+    after the SLVERR response, the read-back of the written lanes and the whole
     read of every register of the entry passed, holds it two clocks and writes
     0. Same rules as ``graded_owner``: a no-op that returns False on Verilator.
     On VCS a sampler without the variable is a testbench error.

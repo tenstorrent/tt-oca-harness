@@ -20,9 +20,10 @@ Two contracts apply, one per kind of path:
   ``{32'h0, register}`` (CHK-WIDE-LANE). The register in the other lane of the
   granule reads non-zero (CTRL-WIDE-LANE-NEIGHBOUR), so a lane adapter that
   leaks it into bits [63:32] fails the compare.
-* OTBN, HMAC, AES, KMAC and ESRC. Nothing narrows these paths, so the
-  data-width conversion must return both words: a 64-bit read equals the two
-  32-bit reads of the same words (CHK-WIDE-SPLIT).
+* OTBN, HMAC, AES, KMAC and ESRC. Where the path narrows to 32 bits, a 64-bit
+  access to a register pair is two 32-bit accesses (`hw/sys/sep/doc/crypto.adoc`),
+  so the data-width conversion must return both words: a 64-bit read equals the
+  two 32-bit reads of the same words (CHK-WIDE-SPLIT).
 
 `AxSIZE=3` is the whole stimulus. No burst is involved and none is possible:
 `hw/sys/sep/doc/crypto.adoc` section "Single-Beat Access Only" states that any
@@ -42,10 +43,11 @@ reset needs randomness (OTBN theory of operation, "Secure Wipe"): this leaf
 writes no register before the sideband leg, and EDN stays disabled until the
 wide and sideband legs are done.
 
-Addresses come from the generated register map by symbol, and only one 8-byte
-aligned register pair of each block is touched: an address past a block's
-populated extent is refused by design, and a refusal on this master is a
-monitor failure, so the test does not go looking for one.
+Addresses come from the generated register map by symbol. The 64-bit read legs
+touch one 8-byte aligned register pair of each block, and the concurrent read leg
+eight pairs of the entropy source (``OUTSTANDING_REGS``): an address past a
+block's populated extent is refused by design, and a refusal on this master is a
+monitor failure, so these legs do not go looking for one.
 
 Every graded 64-bit read also grades the address handshake the testbench
 master presented (AxADDR, AxLEN 0, AxSIZE 3), so the compare is made on the
@@ -76,9 +78,10 @@ the concurrency.
 
 The depth is DV-owned (`CRYPTO_CONCURRENT_READS`), not read from the RTL: the
 claim is data integrity under concurrency, which holds at any depth. The
-concurrency itself is measured on the `s_axi` port: each phase counts the AR
-handshakes accepted before the first R handshake and requires all of its reads
-among them, so a path that accepts one read at a time fails the phase.
+concurrency itself is measured on the `s_axi` port: each phase records the AR
+handshakes accepted before the first R handshake and requires them to be all of
+its reads, each with its ARID, ARADDR, AxLEN 0 and AxSIZE 3, so a path that
+accepts one read at a time fails the phase.
 
 Sideband leg (after every graded read phase). The SMN inbound master
 (``m_axi``) writes and reads one read-write register of the HMAC, KMAC and AES
@@ -361,25 +364,32 @@ EXT_BUS = "m_axi"
 TRNG_REF_NOTE = re.compile(r"the reference integration answers (\w+), (0x[0-9A-Fa-f]+) / (\w+)\.")
 
 
-async def _ar_accepted_before_r() -> int:
-    """AR handshakes on ``s_axi`` before its first R handshake.
+async def _ars_before_r() -> list[tuple[int, int, int, int]]:
+    """(ARID, ARADDR, ARLEN, ARSIZE) of each AR handshake on ``s_axi`` before its first R.
 
     Sampled in ReadOnly after each clock edge. An AR on the same edge as the
-    first R is not counted, so the count holds only reads accepted while no
+    first R is not recorded, so the list holds only reads accepted while no
     response had yet been returned.
     """
     dut = cocotb.top
     arvalid, arready, rvalid, rready = (
         getattr(dut, f"s_axi_{s}") for s in ("arvalid", "arready", "rvalid", "rready")
     )
-    accepted = 0
+    fields = [getattr(dut, f"s_axi_{s}") for s in ("arid", "araddr", "arlen", "arsize")]
+    accepted: list[tuple[int, int, int, int]] = []
     while True:
         await RisingEdge(dut.clk_i)
         await ReadOnly()
         if rvalid.value == 1 and rready.value == 1:
             return accepted
         if arvalid.value == 1 and arready.value == 1:
-            accepted += 1
+            arid, addr, length, size = (int(f.value) for f in fields)
+            accepted.append((arid, addr, length, size))
+
+
+def _issued_ars(addrs: list[int]) -> list[tuple[int, int, int, int]]:
+    """The AR of each issued 64-bit single-beat read, with its index as ARID."""
+    return [(i, a, 0, SIZE_8B) for i, a in enumerate(addrs)]
 
 
 class _AesAwAhead:
@@ -516,7 +526,7 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
         # all eight reads are in flight together. Awaiting each read in turn would retire
         # it before the next is issued, leaving nothing concurrent.
         axi = self.env.axi_agent.driver.axi
-        inflight = cocotb.start_soon(_ar_accepted_before_r())
+        inflight = cocotb.start_soon(_ars_before_r())
         events = [
             axi.init_read(address=a, length=8, size=SIZE_8B, arid=i) for i, a in enumerate(addrs)
         ]
@@ -543,18 +553,22 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
                 f"32 bits at a time are 0x{exp:016x}. With eight reads in flight "
                 "the path returned data that is not this transaction's."
             )
-        accepted = take_handshake(inflight)
-        assert accepted is not None and accepted >= len(addrs), (
-            f"CHK-WIDE-OUTSTANDING FAIL: s_axi accepted {accepted} AR(s) before the "
-            f"first R, not all {len(addrs)}; the reads were not in flight together"
+        accepted = take_handshake(inflight) or []
+        issued = _issued_ars(addrs)
+        assert sorted(accepted) == issued, (
+            f"CHK-WIDE-OUTSTANDING FAIL: before the first R, s_axi accepted the ARs "
+            f"{self._ars_txt(accepted)}, not the {len(issued)} issued reads "
+            f"{self._ars_txt(issued)}"
         )
 
         self.logger.info(
             "CHK-WIDE-OUTSTANDING PASS: %d concurrent 64-bit reads (%d ARs accepted "
-            "before the first R), distinct ids, each returned its own data (%d "
-            "distinct values across the set)",
+            "before the first R, arlen=%s arsize=%s), distinct ids, each returned its "
+            "own data (%d distinct values across the set)",
             len(addrs),
-            accepted,
+            len(accepted),
+            sorted({ar[2] for ar in accepted}),
+            sorted({ar[3] for ar in accepted}),
             distinct,
         )
 
@@ -574,7 +588,7 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
         want = lo if lane else (hi << 32) | lo
 
         axi = self.env.axi_agent.driver.axi
-        inflight = cocotb.start_soon(_ar_accepted_before_r())
+        inflight = cocotb.start_soon(_ars_before_r())
         events = [
             axi.init_read(address=addr, length=8, size=SIZE_8B, arid=i)
             for i in range(OUTSTANDING_DEPTH)
@@ -600,20 +614,23 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
                 f"@0x{addr:08x} returned 0x{got:016x}, expected 0x{want:016x} "
                 f"from the single-beat golden (low=0x{lo:08x} high=0x{hi:08x})"
             )
-        accepted = take_handshake(inflight)
-        assert accepted is not None and accepted >= OUTSTANDING_DEPTH, (
-            f"CHK-WIDE-SLOTS FAIL [{name}]: s_axi accepted {accepted} AR(s) before "
-            f"the first R, not all {OUTSTANDING_DEPTH}; the reads were not in "
-            "flight together"
+        accepted = take_handshake(inflight) or []
+        issued = _issued_ars([addr] * OUTSTANDING_DEPTH)
+        assert sorted(accepted) == issued, (
+            f"CHK-WIDE-SLOTS FAIL [{name}]: before the first R, s_axi accepted the ARs "
+            f"{self._ars_txt(accepted)}, not the {len(issued)} issued reads "
+            f"{self._ars_txt(issued)}"
         )
         self.slots_spread.append(name)
         self.logger.info(
             "CHK-WIDE-SLOTS PASS [%s]: %d concurrent 64-bit reads (%d ARs accepted "
-            "before the first R), distinct ids, each returned the whole beat "
-            "0x%016x (low=0x%08x high=0x%08x)",
+            "before the first R, arlen=%s arsize=%s), distinct ids, each returned the "
+            "whole beat 0x%016x (low=0x%08x high=0x%08x)",
             name,
             OUTSTANDING_DEPTH,
-            accepted,
+            len(accepted),
+            sorted({ar[2] for ar in accepted}),
+            sorted({ar[3] for ar in accepted}),
             want,
             lo,
             hi,
@@ -657,6 +674,10 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
     @staticmethod
     def _ar_ok(ar: dict[str, int] | None, base: int) -> bool:
         return ar is not None and ar["addr"] == base and ar["len"] == 0 and ar["size"] == SIZE_8B
+
+    @staticmethod
+    def _ars_txt(ars: list[tuple[int, int, int, int]]) -> str:
+        return "[" + " ".join(f"id{i}:0x{a:08x}/len{n}/size{s}" for i, a, n, s in ars) + "]"
 
     @staticmethod
     def _ar_txt(ar: dict[str, int] | None) -> str:

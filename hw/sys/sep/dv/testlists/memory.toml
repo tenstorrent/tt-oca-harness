@@ -204,7 +204,7 @@ args = ["+skip_fuse_sense", "+km_rom_hex=km_rom_poke.parhex", "+sep_swiso_km_key
 [[tests]]
 # Shard 1 of 3 of sep_ip_reset_override_matrix_test: the per-IP JTAG override pair
 # forces each domain reset or release whatever SW_RESET_N holds, without isolation.
-# The sep_reset_n override leaves the rst_ni-domain blocks intact.
+# The sep_reset_n override leaves fuse-sense done, aon_rst_n, DEMOTE_2 and WDOG_BARK_THOLD intact.
 # The regression runs the shards; together they grade every check of the whole leaf (env/sep_shard.py).
 name = "sep_ip_reset_override_matrix_test"
 module = "system.sep_ip_reset_override_matrix_test"

@@ -42,7 +42,7 @@ from seq_lib.sep_fabric_csr_bank_seq import (
 # sep_top_addrmap / hw/sys/sep/regs/gen/c/sep_addr.h
 AP_REGION_BASE = sym("AP_REGION_MEM_BASE_ADDR")
 STEE_REGION_BASE = sym("STEE_REGION_MEM_BASE_ADDR")
-# Region count from fabric.adoc ("Sixteen remap regions") and the RDL array.
+# Region count from output_remap.rdl:24 ("SEP: 16 * 512KB regions") and the RDL array.
 # IDX_START is log2(AP window / N), so a size or count change fails import.
 N_REGIONS = indexed_block_count("SEP_REMAP_WRAP_AP_OUTPUT_REMAP_OUTPUT_REMAP")
 _AP_WINDOW = sym("AP_REGION_MEM_SIZE")
@@ -56,7 +56,8 @@ if _REGION_SPAN.bit_count() != 1:
 IDX_START = _REGION_SPAN.bit_length() - 1
 if N_REGIONS != fabric_output_remap_regions():
     raise RuntimeError(
-        f"RDL has {N_REGIONS} AP remap regions; fabric.adoc states {fabric_output_remap_regions()}"
+        f"RDL has {N_REGIONS} AP remap regions; "
+        f"output_remap.rdl:24 states {fabric_output_remap_regions()}"
     )
 # `outbound_filter_ctrl_wrap` holds NUM_ENTRIES (32); the count comes from the export so a seed can
 # select any entry the bank actually has.

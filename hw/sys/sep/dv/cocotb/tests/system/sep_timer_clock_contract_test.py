@@ -1087,8 +1087,8 @@ class sep_timer_clock_contract_test(sep_base_test):
                 # previous sample minus the completion-to-completion cycles of a gap-0
                 # read (lat, measured on each read), mod k. Claim: the completing clk_i
                 # edge of the walk reads takes every position of the clk_ref_i period
-                # (hw/sys/sep/dv/docs/test_contracts/memory_boot_reset.adoc:1849-1850,
-                # CHK-REFCNT-PHASE; hw/sys/sep/dv/docs/SEP_FCOV.adoc:5338, cp_xdomain_phase).
+                # (CHK-REFCNT-PHASE in hw/sys/sep/dv/docs/test_contracts/memory_boot_reset.adoc,
+                # cp_xdomain_phase in hw/sys/sep/dv/docs/SEP_FCOV.adoc).
                 prev, tp = r2, t2
                 pos_prev = self._ref_pos(tp, k)
                 lat = 0

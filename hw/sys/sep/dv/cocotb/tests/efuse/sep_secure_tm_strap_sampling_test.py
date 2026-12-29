@@ -94,6 +94,15 @@ Checkers:
                    (``test_mode.adoc``: asserting ``SEC_DIS`` later does not
                    itself sample the strap). The recorded strap reads 1 on every
                    sample of the hold. Control: leg D shows the early capture to 1.
+                   Leg F grades the match instant (``held=1``): after a cold boot
+                   with strap 1 and no match, ``secure_tm_o`` reads 1 and the strap
+                   goes to 0. The ``SEC_DIS`` token then matches, and
+                   ``secure_tm_o`` reads 1 on every sample from before the token
+                   write to the end of the hold, with the strap at 0 on each. A
+                   DUT that samples the strap at the match reads 0. Controls
+                   (``CTRL-STM-F-TOKEN``): a wrong token first drops the match of
+                   leg D, and ``security_disable`` goes from 0 to 1 inside the
+                   graded samples.
   CHK-STM-SECDIS-FEAT
                    in leg D with the match present and ``secure_tm_o`` = 1,
                    ``FEAT_CTRL`` (``lcc_feat_ctrl_probe_o``) reads all ones on
@@ -170,6 +179,7 @@ _SIP_DIS = 0x0F0F_0F0F_0F0F_0F0F
 _SYS_DIS = 0x00FF_00FF_00FF_00FF
 # The token whose SHA-256 digest tb_top binds as SEP_SEC_DISABLE_TOKEN (32 zero bytes).
 _SEC_DIS_TOKEN = 0
+_WRONG_TOKEN = 1
 _SEC_DIS_TOKEN_I = tuple(
     sym(f"SEP_EFUSE_WRAP_EFUSE_MMR_SEC_DISABLE_TOKEN_I_{i}__REG_ADDR") for i in range(8)
 )
@@ -630,6 +640,69 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
             held,
         )
 
+    async def _late_match_held_one(self) -> str:
+        """Leg F: a SEC_DIS match with ``secure_tm_o`` at 1 and the strap at 0.
+
+        Returns the CHK-STM-LATE PASS text. ``test_mode.adoc:33-34``: asserting
+        ``SEC_DIS`` later does not itself sample the strap, so the value sampled at
+        sense completion stays (``:29-30``).
+        """
+        dut = cocotb.top
+        code = await self._present_sec_dis(_WRONG_TOKEN)
+        dropped = self.rd(dut.lcc_security_disable_probe_o)
+        assert code == TOKEN_MISMATCH and dropped == 0, (
+            f"CTRL-STM-F-TOKEN FAIL: wrong token code=0x{code:02x} security_disable={dropped}, "
+            f"want MISMATCH 0x{TOKEN_MISMATCH:02x} and 0"
+        )
+        _rel, sense = await self._cold_boot(1, "leg F")
+        await self._stm_after_sense(sense, 1, "CTRL-STM-F-TOKEN FAIL: leg F")
+        await self._until(sense + _STM_BOUND)
+        dut.test_en_strap_i.value = 0
+        await self._edge()
+        t0 = self._now()
+        code = await self._present_sec_dis()
+        await self._hold()
+        end = len(self.rec) - 1
+        secdis = self._window(t0, end, "secdis")
+        match = next((t0 + i for i, v in enumerate(secdis) if v == 1), None)
+        assert (
+            code == TOKEN_MATCH
+            and secdis[0] == 0
+            and match is not None
+            and end - match >= _HOLD
+            and all(v == 1 for v in secdis[match - t0 :])
+        ), (
+            f"CTRL-STM-F-TOKEN FAIL: right token code=0x{code:02x} want 0x{TOKEN_MATCH:02x}, "
+            f"security_disable first={secdis[0]} rise={match} last={secdis[-1]} end={end}"
+        )
+        self.logger.info(
+            "CTRL-STM-F-TOKEN seen: wrong_code=0x%02x code=0x%02x go_start=%d secdis_rise=%d "
+            "hold_end=%d",
+            TOKEN_MISMATCH,
+            code,
+            t0,
+            match,
+            end,
+        )
+        straps = self._window(t0, end, "strap")
+        stms = self._window(t0, end)
+        line = (
+            f"leg=F held=1 strap_at_match={self.rec[match]['strap']} "
+            f"secure_tm_o_ones={sum(1 for v in stms if v == 1)}/{len(stms)} "
+            f"strap_zeros={sum(1 for v in straps if v == 0)}/{len(straps)} "
+            f"after_match={end - match} test_mode.adoc:33-34(Entry_and_Exit)"
+        )
+        assert all(v == 0 for v in straps), (
+            f"CHK-STM-LATE FAIL: {line}: test_en_strap_i did not read 0 at samples "
+            f"{[t0 + i for i, v in enumerate(straps) if v != 0][:8]}"
+        )
+        assert all(v == 1 for v in stms), (
+            f"CHK-STM-LATE FAIL: {line}: secure_tm_o left 1 at samples "
+            f"{[(t0 + i, 'X' if v is None else v) for i, v in enumerate(stms) if v != 1][:8]} "
+            f"(match at {match})"
+        )
+        return line
+
     # -- scenario --------------------------------------------------------------
 
     async def run_scenario(self) -> None:
@@ -1034,6 +1107,7 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
         )
         close_graded_window(self.logger)
         await self._later_sense(t_sense, self.rec[rel + _CAPTURE_EDGE]["strap"])
+        late_held_one = await self._late_match_held_one()
 
         # Evaluate the controls read at the end of the leaf.
         captures = [
@@ -1054,4 +1128,5 @@ class sep_secure_tm_strap_sampling_test(sep_base_test):
             len(late),
             len(late_straps),
         )
+        self.logger.info("CHK-STM-LATE PASS: %s", late_held_one)
         self.result_pass(TEST, seed, len(self.required_evidence))

@@ -163,7 +163,7 @@ draw is logged on a ``DRAW`` line.
 
 Write-locked shadow word, after the boot-one checks and before the boot-two
 re-sense (``otp_fuse_controller.adoc:115-120``; ``hw/ip/key_manager/doc/
-architecture.adoc:925-929``, the KM eFuse path honors the native per-field
+architecture.adoc:928-932``, the KM eFuse path honors the native per-field
 locks): ``CHK-EFW-WLOCK-SHADOW`` grades that a KM write of a drawn value, which
 differs from the staged word in a used bit of the field (it sets a used bit
 that is 0, or clears a used bit when every used bit is 1), to a word of the
@@ -985,7 +985,7 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
         A write-lock blocks shadow writes, and a write to a locked field
         completes with SLVERR and leaves the shadow unchanged
         (``otp_fuse_controller.adoc:115-120``); the KM eFuse path honors the
-        same per-field locks (``key_manager/doc/architecture.adoc:925-929``).
+        same per-field locks (``key_manager/doc/architecture.adoc:928-932``).
         The control writes a SW-writable spare word that is not a plan target
         (read-write, ``otp_fuse_controller.adoc:469-484,572-575``), so a KM path
         that drops every write fails the control first. A second control writes

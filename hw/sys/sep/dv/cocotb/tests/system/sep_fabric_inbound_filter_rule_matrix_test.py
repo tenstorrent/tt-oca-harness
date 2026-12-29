@@ -131,7 +131,7 @@ is ``OCAH_SEP_DECERR`` (DECERR, 0xBADCAB1E) in
 ``env.sep_decode_resp.expected_unbacked`` (the response is the inbound-port
 answer, ``hw/sys/sep/doc/memory_map.adoc:71-74``).
 CTRL-FILT-RSVD-ALLOW reads a staged SRAM word through the same entry first and
-needs that word back, so the DECERR is not a filter denial.
+needs OKAY with that word back, so the DECERR is not a filter denial.
 
 Functional coverage: the window of this leaf holds only the graded bursts
 and the refused FILTER_CONFIG writes with their read-backs. A
@@ -929,17 +929,20 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
         """Send one SI read of SRAM word 0 before fuse sensing ends; watch its handshakes.
 
         The watch records, per ARID, the clock and ``dbg_sep_reset_n_o`` of the
-        first AR handshake, and every R beat as (clock, RID, RRESP, RLAST).
+        first AR handshake, every R beat as (clock, RID, RRESP, RLAST), and the
+        clock of the first sample with ``dbg_sep_reset_n_o`` at 1.
         """
         dut = cocotb.top
         addr = sym("SEP_SRAM_MEM_BASE_ADDR")
-        rec: dict = {"stop": False, "clk": 0, "ar": {}, "r": []}
+        rec: dict = {"stop": False, "clk": 0, "ar": {}, "r": [], "release": None}
 
         async def _watch() -> None:
             while not rec["stop"]:
                 await RisingEdge(dut.clk_i)
                 await ReadOnly()
                 rec["clk"] += 1
+                if rec["release"] is None and self.rd(dut.dbg_sep_reset_n_o, allow_unknown=True):
+                    rec["release"] = rec["clk"]
                 if self.rd(dut.m_axi_arvalid) == 1 and self.rd(dut.m_axi_arready) == 1:
                     arid = int(dut.m_axi_arid.value)
                     if arid in (_PRESENSE_ARID, _POSTRELEASE_ARID) and arid not in rec["ar"]:
@@ -985,7 +988,7 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
         dut.rst_ni.value = 1
         await ClockCycles(dut.clk_i, 2)
         pre_sense = self._presense_si_read_start()
-        await self.wait_fuse_sense(max_cycles=_MAX_SENSE_CYCLES)
+        await self.wait_fuse_sense(max_cycles=_MAX_SENSE_CYCLES, sram_init=False)
         await self._presense_si_read_log(*pre_sense)
 
     async def _presense_si_read_log(self, addr: int, rec: dict, watch, read) -> None:
@@ -1003,7 +1006,7 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
         """
         dut = cocotb.top
         for _ in range(_MAX_SENSE_CYCLES):
-            if self.rd(dut.dbg_sep_reset_n_o, allow_unknown=True):
+            if rec["release"] is not None:
                 break
             await RisingEdge(dut.clk_i)
         else:
@@ -1011,7 +1014,7 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
                 f"CTRL-MISSING PRESENSE-RELEASE: sep_reset_n stayed low {_MAX_SENSE_CYCLES} "
                 "clocks after fuse sense ended"
             )
-        release_clk = rec["clk"]
+        release_clk = rec["release"]
         await ClockCycles(dut.clk_i, _PRESENSE_WAIT)
         window_end_clk = rec["clk"]
         vip = self.env.ext_axi_agent.driver.axi
@@ -1067,8 +1070,8 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
         (``hw/sys/sep/doc/memory_map.adoc:71-74``).
         A filter denial gives the same code and data, so CTRL-FILT-RSVD-ALLOW
         first reads the last SRAM word through the same entry, whose window
-        runs from that word to the Reserved base: the staged value shows the entry
-        admits the read (the response code is logged in the same line).
+        runs from that word to the Reserved base: OKAY with the staged value shows
+        the entry admits the read.
         CTRL-FILT-RSVD-PASSED then requires the Reserved read itself to show one
         AR at the local crossbar's ext initiator, which is past the filter.
         """
@@ -1083,9 +1086,9 @@ class sep_fabric_inbound_filter_rule_matrix_test(sep_base_test):
         resp, data = await self._ext_read(ctrl)
         self._grade(
             "CTRL-FILT-RSVD-ALLOW",
-            data == staged,
+            resp == RESP_OKAY and data == staged,
             f"entry=0 window=0x{ctrl:08x}..0x{addr:08x} addr=0x{ctrl:08x} resp={resp} "
-            f"rdata=0x{data:08x} expect=0x{staged:08x}",
+            f"rdata=0x{data:08x} expect={RESP_OKAY}/0x{staged:08x}",
         )
         task, ars = self.watch_xbar_ext_in(write=False)
         try:

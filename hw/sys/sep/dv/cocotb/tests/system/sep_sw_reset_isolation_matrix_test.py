@@ -747,7 +747,8 @@ class Plan:
         for s in (4, *rest):
             # A shadowed register takes a value only from two equal writes.
             if not (writes and probe.shadowed):
-                val = other_value(rng, probe.mask, (probe.reset,))
+                strobed = probe.mask & ((1 << min(8 * s, 32)) - 1)
+                val = other_value(rng, strobed, (probe.reset,))
             addr = probe.addr & ~(s - 1)
             lane = (probe.addr - addr) * 8
             writes.append((s, addr, (val << lane) & ((1 << (8 * s)) - 1)))
@@ -2172,8 +2173,10 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         win_start = view.cyc
         win = await self._window(pd)
         win["start_cyc"] = win_start
-        # Step 10: hold, release in the order of the pass, wait for the rise.
-        while view.cyc < fall[d] + pd.hold:
+        win_end = view.cyc
+        # Step 10: hold from the end of the window, release in the order of the pass,
+        # wait for the rise.
+        while view.cyc < win_end + pd.hold:
             await RisingEdge(dut.clk_i)
         rel_order = list(victims) if pd.order != "rev" else list(reversed(victims))
         rel_evs = []
