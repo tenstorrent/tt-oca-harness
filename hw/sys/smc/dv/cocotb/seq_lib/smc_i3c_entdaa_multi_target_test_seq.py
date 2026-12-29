@@ -24,8 +24,8 @@ What must hold, and where it comes from:
   that status and the command's TID. Its data length is printed, not compared: no
   document in the repository gives it for this error. The HDR Exit Pattern (four
   SDA falls with SCL held low) must be on the bus once, after the unanswered
-  header and before its STOP. Whether the response is readable before or after the
-  pattern is printed, not compared.
+  header and before its STOP. The patterns and STOPs seen when the response was read
+  are printed, not compared.
 * The write queued behind it then runs with no write to `HC_CONTROL`: its own
   header is the next one on the bus and its response is an address NACK with its
   own TID. The two headers are the only ones, each followed by one STOP, and no
@@ -352,7 +352,7 @@ class smc_i3c_entdaa_multi_target_test_seq(SmcI3cHostSeq):
         self.entdaa_resp = 0
         self.no_target_resps: tuple[int, int] = (0, 0)
         self.no_target_trace = ""
-        self.stops_at_response = 0
+        self.exits_stops_at_response = (0, 0)
         self.write_resps: list[int] = []
         self.unassigned_resp = 0
         self.dct: list[dict[str, int]] = []
@@ -380,7 +380,7 @@ class smc_i3c_entdaa_multi_target_test_seq(SmcI3cHostSeq):
         )
         await self.csr_write(f"I3C{inst}_PIO_RELEASE", _pio("PIO_CONTROL", inst), PIO_RUN)
         entdaa = await self.response(inst, "ENTDAA_NO_TARGET")
-        stops_at_response = bus.stops
+        exits_stops_at_response = (len(bus.hdr_exits), bus.stops)
         err, resp_tid, _length = response_fields(entdaa)
         assert (err, resp_tid) == (ERR_ADDRESS_HEADER, TID_ENTDAA_NO_TARGET), (
             f"I3C{inst}: the ENTDAA no target acknowledged came back as 0x{entdaa:08x}: error "
@@ -418,7 +418,7 @@ class smc_i3c_entdaa_multi_target_test_seq(SmcI3cHostSeq):
             f"and the write sends none"
         )
         self.no_target_resps = (entdaa, behind)
-        self.stops_at_response = stops_at_response
+        self.exits_stops_at_response = exits_stops_at_response
         self.no_target_trace = bus.trace()
 
     async def assign(self) -> None:
@@ -536,15 +536,15 @@ class smc_i3c_entdaa_multi_target_test_seq(SmcI3cHostSeq):
             "(ADDRESS_HEADER, TID %d; data length %d printed, not compared), and the private "
             "write already queued behind it then ran without a write to HC_CONTROL and answered "
             "0x%08x (NACK, TID %d); bus: %s, one STOP after each header, one HDR Exit Pattern "
-            "between the first header and its STOP, no CCC byte; STOPs seen when the ENTDAA "
-            "response was read: %d (printed, not compared)",
+            "between the first header and its STOP, no CCC byte; HDR Exit Patterns and "
+            "STOPs seen when the ENTDAA response was read: %d and %d (printed, not compared)",
             self.no_target_resps[0],
             TID_ENTDAA_NO_TARGET,
             response_fields(self.no_target_resps[0])[2],
             self.no_target_resps[1],
             TID_WRITE_BEHIND,
             self.no_target_trace,
-            self.stops_at_response,
+            *self.exits_stops_at_response,
         )
         self.model.start()
         await self.assign()

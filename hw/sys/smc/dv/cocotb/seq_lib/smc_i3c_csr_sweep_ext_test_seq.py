@@ -286,6 +286,7 @@ class smc_i3c_csr_sweep_ext_test_seq(SmcCsrSeq):
         self.stamps: list[tuple[str, int]] = []
         self.chk_order: list[tuple[str, str]] = []
         self.instances = 0
+        self.enable_rises = 0
 
     def _stamp(self, step: str) -> None:
         self.stamps.append((step, int(get_sim_time("ps"))))
@@ -487,6 +488,7 @@ class smc_i3c_csr_sweep_ext_test_seq(SmcCsrSeq):
         await self._wr("W1C_ENABLE", n, enable, bit)
         armed = (await self._rd(n, status)) & w1c_mask
         if armed & ~prior:
+            self.enable_rises += 1
             await self._wr("W1C_ENABLE_RISE_CLEAR", n, status, armed & ~prior)
             armed = (await self._rd(n, status)) & w1c_mask
         assert armed == prior, (
@@ -505,6 +507,7 @@ class smc_i3c_csr_sweep_ext_test_seq(SmcCsrSeq):
         force_dead_fields: set[str] = set()
         must_set: set[str] = set()
         must_set_seen = 0
+        self.enable_rises = 0
         per_block: Counter = Counter()
         sets: Counter = Counter()
         linked: Counter = Counter()
@@ -610,7 +613,8 @@ class smc_i3c_csr_sweep_ext_test_seq(SmcCsrSeq):
             f"{self.instances} instances, woclr fields per block {counts}; set/not-set counts "
             f"over all instances {sc}; lifecycle set (force write with status enable set) -> "
             f"observed (status read) -> latched (force dropped, status read) -> cleared (write 1 "
-            f"with a second pre-set bit) -> checked_cleared (status read, neighbour kept): "
+            f"with a second pre-set bit) -> checked_cleared (status read, neighbour kept); "
+            f"statuses the enable alone set, cleared before the force: {self.enable_rises}; per field: "
             f"{'; '.join(lines)}; self-clearing fields write 1 then read 0: "
             f"{'; '.join(pulse_lines)}; statuses the RDL force text says are set to 1, each "
             f"required to set in every instance ({len(must_set)} per instance, {must_set_seen} "
@@ -704,8 +708,8 @@ class smc_i3c_csr_sweep_ext_test_seq(SmcCsrSeq):
         cocotb.log.info(
             "CHK-I3C-SWEEP-THLD-FORCE: in each instance the force of each of the three threshold "
             "statuses raised the status from 0, read with the enable already set, to 1 and it "
-            "stayed 1 after the force drop, first with the ready threshold fields written to 0, then with the "
-            "thresholds as found: %s",
+            "stayed 1 after the force drop, first with the ready threshold fields written to 0, "
+            "then with the thresholds as found: %s",
             " | ".join(lines),
         )
 
