@@ -44077,8 +44077,9 @@ in the I2C0 target's data setup equals the difference in `TSU_DAT`.
   STOP completes with one acknowledge and one STOP. `i2c.rdl` states that `THIGH` and `TLOW`
   "Must be `>= 2`", so 4 is a legal setting, and it is the smallest setting the leaf grades. The
   value 3 is not run.
-* No document states that the controller completes a transfer at the smallest legal value, so
-  transfer Y at `THIGH` and `TLOW` of 2 runs after the graded minimum set and is logged
+* The two sources disagree on the minimum: `i2c.rdl` allows 2, and the comment on the stretch
+  detection in `i2c_controller_fsm.sv` requires `thigh >= 4`. Which one is the contract is an open
+  question, so transfer Y at `THIGH` and `TLOW` of 2 runs after the graded minimum set and is logged
   (`OBS-I2C-WIRE-RDL-MIN`), completed or not. It is not graded.
 
 *Test Procedure*:
@@ -44158,7 +44159,8 @@ is printed, not compared (`i2c.rdl` `TIMING4.T_BUF`: a queued START waits `T_BUF
 and printed, transfer Y shows a START, an acknowledged address, one STOP, `HOSTIDLE` and
 `CMD_COMPLETE`, and its measured SCL high and low times are printed; a missing START or
 acknowledge, another STOP count or either flag clear fails it. The RDL minimum (`THIGH` and
-`TLOW` at 2) is observed only (`OBS-I2C-WIRE-RDL-MIN`) while the ruling on the description is open.
+`TLOW` at 2) is observed only (`OBS-I2C-WIRE-RDL-MIN`) because `i2c.rdl` and the controller disagree on
+the minimum.
 |`CHK-NONVAC` |The steps are stamped in order with increasing simulation times and the checker
 lines follow them in order; a missing or misordered term fails it.
 |`CHK-TIMEOUT-PATHS` |The wait for the STOP edges, the `HOSTIDLE` poll, the LSIO ready poll and the
@@ -57627,8 +57629,8 @@ ordered by area.
 |`smc_narrow_access_side_effect_test` runs on Verilator or VCS; on Verilator `CHK-NARROW-ZEROER-CONTROL` grades the busy-sample increase and `CHK-NARROW-ZEROER-POLL` grades the idle and unchanged window, and the X/Z legs cannot fail; on a four-state simulator `CHK-NARROW-ZEROER-POLL` and the CSR read helper's `SMC-CSR-READ-XZ` on an upper `CTRL_STATUS` poll catch an X busy, because the TB tap counts X as busy; `CHK-NARROW-ZEROER-CONTROL` passes on an X busy, since the X raises the sample count. The `!$isunknown` guards cover the TB counter `zeroer_busy_sample_count`, which cannot be X on any simulator.
 |<<smc-vplan-area-power,POWER>>
 |The `NEXT_ID` and `DONE` reset values.
-|The register description `integration/rdl/smc/dma_ctrl.rdl` gives `NEXT_ID` and `DONE` the reset value 0x0 where `hw/sys/smc/doc/dma.adoc` (Retirement Counting) and the RTL reset them to 2 and 1; which one is normative. Source: `hw/sys/smc/doc/dma.adoc` (Stream and Register Ownership); `integration/rdl/smc/dma_ctrl.rdl` (`NEXT_ID`, `DONE`); GitHub issue tenstorrent/tt-oca-harness#2455.
-|`smc_dma_invalid_descriptor_test` grades every `NEXT_ID_0` read non-zero and logs `DONE_0` and `STATUS_0[9:0]` for the `ENABLED_ND`-cleared and zero-length commands without comparing them until the issue is resolved; `smc_dma_completion_status_test` grades the values the chapter states. `smc_dma_transfer_matrix_rand_test` grades the returned ID, the untouched destination and `DONE_0` after its zero-length launch as its pre-launch value plus the drawn `NUM_REPETITIONS` (`dma.adoc`, Retirement Counting).
+|`hw/sys/smc/doc/dma.adoc` (Retirement Counting) and the field descriptions of `integration/rdl/smc/dma_ctrl.rdl` start `NEXT_ID_0` at 2 and `DONE_0` at 1, while the reset property of both fields in that RDL file is 0x0; the documents do not state which one a reader of the register map must use. Source: `hw/sys/smc/doc/dma.adoc` (Stream and Register Ownership); `integration/rdl/smc/dma_ctrl.rdl` (`NEXT_ID`, `DONE`).
+|`smc_dma_invalid_descriptor_test` grades every `NEXT_ID_0` read non-zero and logs `DONE_0` and `STATUS_0[9:0]` for the `ENABLED_ND`-cleared and zero-length commands without comparing them; `smc_dma_completion_status_test` grades the values the chapter states. `smc_dma_transfer_matrix_rand_test` grades the returned ID, the untouched destination and `DONE_0` after its zero-length launch as its pre-launch value plus the drawn `NUM_REPETITIONS` (`dma.adoc`, Retirement Counting).
 |<<smc-vplan-area-power,POWER>>
 |The AXI bursts of a DMA command with `LENGTH` 0.
 |Whether a command with a length of 0 may issue an AR or AW burst that moves no data to the destination. The chapter states that the command moves no data and that the backend answers each row with an error response; it does not state whether a burst may appear on the bus. Source: `hw/sys/smc/doc/dma.adoc` (Linear and Two-Dimensional Copies).
