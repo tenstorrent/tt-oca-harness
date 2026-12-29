@@ -11,8 +11,10 @@ target that won that round sent and holds.
 
 **Address order.** One command with `DEV_COUNT` 14 assigns from consecutive DAT
 entries: the target of round N takes the address of entry `DEV_INDEX` + N - 1.
-The fourteen addresses of an instance all differ, so a round that reads the entry
-of another round gives an address the compare refuses.
+`DEV_INDEX` is 0, 1 and 2 on two instances each. All sixteen DAT entries of an
+instance hold different addresses, the entries outside the command included, so a
+round that reads the entry of another round, or that counts from entry 0 instead
+of `DEV_INDEX`, gives an address the compare refuses.
 
 **Index.** `DCT_SECTION_OFFSET.TABLE_INDEX` ("Index to DCT used during ENTDAA")
 is checked to read 0 first, so the assignments belong in entries 0 to 13. No
@@ -76,6 +78,10 @@ NUM_I3C = smc_addr("SMC_TOP_OCA_I3C_WRAP_I3C_CSR_DCT_NUM")
 #: Even: the targets come in complementary pairs. DEV_COUNT[29:26] of the HCI
 #: Address Assignment command holds at most 15.
 TARGETS_PER_INSTANCE = 14
+#: Entries of a DAT, all of them programmed (memmap.adoc).
+DAT_ENTRIES = 16
+#: DEV_INDEX of the ENTDAA of each instance: its targets take DAT entries from here on.
+DEV_INDEX = tuple(inst % (DAT_ENTRIES - TARGETS_PER_INSTANCE + 1) for inst in range(NUM_I3C))
 #: Window slot that aliases entry 0 (memmap.adoc).
 ALIAS_SLOT = 16
 #: DCT_SECTION_OFFSET.TABLE_INDEX is bits 23:19 (oca_i3c_wrap.adoc).
@@ -135,6 +141,23 @@ def build_plan() -> list[tuple[list[I3cTarget], list[int]]]:
     return plan
 
 
+def dat_tables(plan: list[tuple[list[I3cTarget], list[int]]]) -> list[list[int]]:
+    """Per instance the addresses of all DAT entries: the plan's from DEV_INDEX on.
+
+    The entries the command does not name hold addresses no target may be given.
+    """
+    used = {a for _targets, addrs in plan for a in addrs}
+    spare = [a for a in ASSIGNABLE if a not in used]
+    tables = []
+    for first, (_targets, addrs) in zip(DEV_INDEX, plan):
+        below = [spare.pop() for _ in range(first)]
+        above = [spare.pop() for _ in range(DAT_ENTRIES - first - len(addrs))]
+        tables.append(below + addrs + above)
+    every = [a for table in tables for a in table]
+    assert len(set(every)) == len(every) == NUM_I3C * DAT_ENTRIES
+    return tables
+
+
 def _both_values(targets: list[I3cTarget], addrs: list[int]) -> bool:
     """True when every declared entry bit is 1 in some entry and 0 in another."""
     ones, zeros = 0, 0
@@ -151,6 +174,7 @@ class smc_i3c_dct_fill_seq(SmcI3cHostSeq):
     def __init__(self, name: str = "smc_i3c_dct_fill_seq") -> None:
         super().__init__(name)
         self.plan = build_plan()
+        self.dat = dat_tables(self.plan)
         pads = OpenDrainPads()
         self.models: list[SmcI3cTargetModel] = [
             SmcI3cTargetModel(targets)
@@ -209,7 +233,8 @@ class smc_i3c_dct_fill_seq(SmcI3cHostSeq):
         want = [(target.name, addr, True) for target, addr in zip(targets, addrs)]
         assert model.daa_rounds == want, (
             f"I3C{inst}: assignment rounds {model.daa_rounds}; the lowest identity wins each "
-            f"round and takes the next DAT entry, so they are {want}"
+            f"round and takes the next DAT entry from DEV_INDEX {DEV_INDEX[inst]} on, so they are "
+            f"{want}"
         )
         assert model.cccs == [CCC_ENTDAA], (
             f"I3C{inst}: broadcast CCCs {[hex(c) for c in model.cccs]}; one ENTDAA was queued"
@@ -255,12 +280,13 @@ class smc_i3c_dct_fill_seq(SmcI3cHostSeq):
                 f"reset value is 0 and nothing wrote it"
             )
             await self.bring_up(inst)
-            for entry, addr in enumerate(self.plan[inst][1]):
+            for entry, addr in enumerate(self.dat[inst]):
                 await self.set_dynamic_address(inst, entry, addr)
         for model in self.models:
             model.start()
         for inst in instances:
-            await self.queue(inst, "ENTDAA", entdaa_command(0, TARGETS_PER_INSTANCE, inst + 1))
+            command = entdaa_command(DEV_INDEX[inst], TARGETS_PER_INSTANCE, inst + 1)
+            await self.queue(inst, "ENTDAA", command)
         ended = [inst for inst, model in enumerate(self.models) if model.stops]
         assert not ended, (
             f"the ENTDAA of instances {ended} ended before the last of the {NUM_I3C} commands was "
@@ -283,12 +309,14 @@ class smc_i3c_dct_fill_seq(SmcI3cHostSeq):
                 await self._check_entry(inst, entry, entry)
                 self.entries_checked += 1
         cocotb.log.info(
-            "CHK-I3C-DCT-CONTENT: ENTDAA with dev_count %d ran on all %d I3C instances and %d "
+            "CHK-I3C-DCT-CONTENT: ENTDAA with dev_count %d and DEV_INDEX %s ran on all %d I3C "
+            "instances and %d "
             "targets took the address of their DAT entry; each of the %d DCT entries read back "
             "(entries 0 to %d of every instance) holds the PID, BCR and DCR the winner of that "
             "round sent and the address it accepted with its odd parity; bench contention guard: "
             "no SDA pad was driven high on the samples with SCL high and a target pulling, %s",
             TARGETS_PER_INSTANCE,
+            DEV_INDEX,
             NUM_I3C,
             self.assigned,
             self.entries_checked,
@@ -315,4 +343,4 @@ class smc_i3c_dct_fill_seq(SmcI3cHostSeq):
             self.alias_entries_checked,
         )
         for inst in instances:
-            await self.restore(inst, TARGETS_PER_INSTANCE)
+            await self.restore(inst, DAT_ENTRIES)

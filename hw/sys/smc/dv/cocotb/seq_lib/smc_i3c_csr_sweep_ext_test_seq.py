@@ -478,8 +478,21 @@ class smc_i3c_csr_sweep_ext_test_seq(SmcCsrSeq):
         return groups, unforced
 
     async def _force_set(self, n, status, enable, force, bit, w1c_mask) -> int:
-        """Set status bits through enable and force, drop the force, return the status read."""
+        """Set status bits through enable and force, drop the force, return the status read.
+
+        A bit the enable alone sets is cleared before the force, so the status read after the
+        force write shows what the force did.
+        """
+        prior = (await self._rd(n, status)) & w1c_mask
         await self._wr("W1C_ENABLE", n, enable, bit)
+        armed = (await self._rd(n, status)) & w1c_mask
+        if armed & ~prior:
+            await self._wr("W1C_ENABLE_RISE_CLEAR", n, status, armed & ~prior)
+            armed = (await self._rd(n, status)) & w1c_mask
+        assert armed == prior, (
+            f"I3C{n} {status.name}: w1c bits 0x{armed:x} with the enable 0x{bit:x} set and no "
+            f"force, 0x{prior:x} before the enable; the effect of the force cannot be told apart"
+        )
         await self._wr("W1C_FORCE", n, force, bit)
         observed = (await self._rd(n, status)) & w1c_mask
         await self._wr("W1C_FORCE_DROP", n, force, force.reset_word)
@@ -690,8 +703,8 @@ class smc_i3c_csr_sweep_ext_test_seq(SmcCsrSeq):
                 lines.append(f"I3C{n} {leg} thresholds read {thld}: {'; '.join(seen)}")
         cocotb.log.info(
             "CHK-I3C-SWEEP-THLD-FORCE: in each instance the force of each of the three threshold "
-            "statuses with its enable set raised the status from 0 to 1 and it stayed 1 after the "
-            "force drop, first with the ready threshold fields written to 0, then with the "
+            "statuses raised the status from 0, read with the enable already set, to 1 and it "
+            "stayed 1 after the force drop, first with the ready threshold fields written to 0, then with the "
             "thresholds as found: %s",
             " | ".join(lines),
         )
