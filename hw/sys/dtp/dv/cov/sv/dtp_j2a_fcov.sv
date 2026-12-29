@@ -119,6 +119,8 @@
 module dtp_j2a_fcov (
   input wire            tck_i,
   input wire            tap_rst_ni,
+  // test_en_i holds the TAP resets off Test-Logic-Reset.
+  input wire            tlr_rst_bypassed_i,
   input wire [2:0]      capture_en_i,
   input wire [2:0]      update_en_i,
   input wire [2:0]      dmireset_i,
@@ -1312,7 +1314,8 @@ module dtp_j2a_fcov (
   endfunction
 
   always_ff @(posedge tck_i) begin
-    if (tap_rst_ni && tap_state_i == jtag_tap_pkg::TEST_LOGIC_RESET && !tap_tlr_q)
+    if (tap_rst_ni && tap_state_i == jtag_tap_pkg::TEST_LOGIC_RESET && !tap_tlr_q
+        && !tlr_rst_bypassed_i)
       sample_tap_reset(TapSourceTms);
     for (int unsigned b = 0; b < Bridges; b++) begin
       if (!bridge_rst_n) begin

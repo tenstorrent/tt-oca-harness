@@ -185,6 +185,24 @@ flags = [
   "--no-assert-case",
 ]
 
+# DTP_TEST_RST_BYPASS elaborates the DUT with JTAG_TEST_RST_BYPASS_ENABLE set, so
+# test_en_i selects TRST for the TAP resets (tb/dtp_dv_cfg_pkg.sv).
+[targets.test_rst_bypass]
+description = "DTP cocotb target with the TAP reset bypass of test mode"
+build_dir = "hw/sys/dtp/dv/build/test_rst_bypass/cocotb"
+defines = ["DTP_TEST_RST_BYPASS"]
+pinned_only = true
+
+[targets.test_rst_bypass.tools.verilator]
+flags = [
+  "-Wno-BLKLOOPINIT",
+  "-Werror-COVERIGN",
+  "+define+VERILATOR",
+  "+define+ASSERTS_OFF",
+  "--assert",
+  "--no-assert-case",
+]
+
 [coverage.verilator]
 # Instrument line/branch (--coverage-line), expression, and SVL user coverage
 # (the coverage modules' points); toggle instrumentation stays off to keep
@@ -315,3 +333,8 @@ work_dir = "hw/sys/dtp/dv/build/jtag_disabled/uvm"
 description = "DTP SV-UVM target with internal cross-trigger lanes in toggle mode"
 build_dir = "hw/sys/dtp/dv/build/toggle_lanes/uvm"
 work_dir = "hw/sys/dtp/dv/build/toggle_lanes/uvm"
+
+[frameworks.uvm.targets.test_rst_bypass]
+description = "DTP SV-UVM target with the TAP reset bypass of test mode"
+build_dir = "hw/sys/dtp/dv/build/test_rst_bypass/uvm"
+work_dir = "hw/sys/dtp/dv/build/test_rst_bypass/uvm"

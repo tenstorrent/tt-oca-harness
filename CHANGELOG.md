@@ -67,6 +67,13 @@ ports) may change in any release; the notes list what an adopter must change.
   with no source. `ERROR_CODE` now clears only once `STATUS.ERROR` is clear.
   Vendored OpenTitan takes the clear condition of lowRISC/opentitan#31950
   (#3742).
+- A later-chunk start of the SEP secure DMA, `GO` with `INITIAL_TRANSFER`
+  clear, that was refused for a configuration error with bytes left still
+  moved the source and destination address by one beat. After software
+  corrected the error, the next chunk started one beat late, and the image and
+  the digest were wrong. A refused start now captures no address, and the next
+  chunk continues where the last one ended. Vendored OpenTitan takes the
+  address capture condition of tenstorrent/tt-opentitan#6 (#4726).
 - The SMC DV firmware driver returned only bits 7:0 of the Bus Error Unit
   `PHYS_ADDR` from `metal_buserror_get_event_address()`. It now returns the
   full address (#4662).
@@ -77,6 +84,16 @@ ports) may change in any release; the notes list what an adopter must change.
   an assertion of the vendored iDMA fail in simulation, though the copy was
   correct. The register frontend now launches it as a plain copy, without the
   compute enable. The registers keep the written value (#4709).
+- Documentation: the Technical Reference Manual PDF builds again, so the
+  download of the current documentation no longer gives a 404 error. The SMC
+  fabric and GPIO chapters now include the wrapper maps of the alias remap,
+  output remap, filter and GPIO interface registers, which give the offset of
+  each region, filter entry or pad. The documentation check of a pull request
+  now fails when a PDF does not build (#4734).
+- An SMC DMA read of `NEXT_ID_0` in the cycle the engine accepted a pending
+  launch started a second transfer that reused the ID of the accepted command,
+  so two transfers showed one ID. A read while a launch is pending now starts
+  nothing (#4699).
 - A debugger write of `dmcontrol.ndmreset` = 1 reset a SEP core that did not
   halt within 65536 clock cycles, and cut the AXI accesses that were still open.
   Their responses then reached the restarted core. The debug module now resets
@@ -466,6 +483,15 @@ This patch release carries interface changes. Before you update from 0.8.0:
   PID[47:32] in `PID_LO` and PID[31:0] in `PID_HI`. Vendored i3c-core now pins
   tt-i3c-core `36206607`, which stores PID[47:16] in `PID_HI` and PID[15:0] in
   `PID_LO` as MIPI I3C HCI Table 131 lays them out (#4422).
+
+- An I3C controller ENTDAA with three or more targets gave the third and later
+  targets the address of DAT entry `DEV_INDEX + 1`, the second target's, because
+  the DAT index did not advance after each assignment; each target now gets the
+  address of its own entry (#4722). A NACK on the `7E/W` that starts ENTDAA left
+  the command without a response; it now ends with an `ADDRESS_HEADER` error
+  response, queued on the NACK before the HDR exit (#4723). Vendored i3c-core now pins tt-i3c-core
+  `d1cdb2e0`, which also takes the separate edge detection of the interrupt
+  source and its force bit.
 
 - The documentation build fetched its UI bundle from a pinned job artifact that
   the hosting service had since expired, so every build failed; it now fetches

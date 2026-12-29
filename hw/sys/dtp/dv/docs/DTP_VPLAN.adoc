@@ -129,6 +129,9 @@ elaborates the DUT without its TAP (`JTAG_ENABLE` = 0). `dtp_ext_jtag_ports_test
 (1.11), `dtp_jtag_ic_reset_gate_test` (1.10) and the single write-read scenarios
 (2.1 to 2.3) also run on it. In 1.10 and 1.11 the DMI TDR requests stay at their
 tie-off values. In 2.1 to 2.3 the bench drives them the way an external JTAG block does.
+The `test_rst_bypass` build target compiles the table with `DTP_TEST_RST_BYPASS`,
+which sets `JTAG_TEST_RST_BYPASS_ENABLE`; only `dtp_jtag_test_rst_bypass_test` (0.20)
+runs on it.
 The behaviours
 below exist only where DTP is integrated and are the integration level's plan, not this
 one; a green DTP regression says nothing about them.
@@ -136,7 +139,7 @@ one; a green DTP regression says nothing about them.
 [cols="1,2",options="header",]
 |===
 |Behaviour |Why it is out of scope here
-|DTP parameterizations other than the bench configuration and its `bsr_disabled`, `toggle_lanes` and `jtag_disabled` variants (`XTRIG_INT_CT_MODE` lanes in point-to-point mode, toggle lanes at other positions or `stretch_mult` values, the other `JTAG_*_ENABLE` flags, the bridge types and widths, the IDCODE fields) |The bench elaborates the bench configuration (`tb/dtp_dv_cfg_pkg.sv`); for 0.19 and the scenarios whose testlist entries name both targets, that configuration with the boundary-scan enables clear; for the toggle-lane scenarios, that configuration with four internal lanes in toggle mode; and for 1.10, 1.11 and 2.1 to 2.3, that configuration without the TAP. Every other entry here is closed for the bench configuration only
+|DTP parameterizations other than the bench configuration and its `bsr_disabled`, `toggle_lanes`, `jtag_disabled` and `test_rst_bypass` variants (`XTRIG_INT_CT_MODE` lanes in point-to-point mode, toggle lanes at other positions or `stretch_mult` values, the other `JTAG_*_ENABLE` flags, the bridge types and widths, the IDCODE fields) |The bench elaborates the bench configuration (`tb/dtp_dv_cfg_pkg.sv`); for 0.19 and the scenarios whose testlist entries name both targets, that configuration with the boundary-scan enables clear; for the toggle-lane scenarios, that configuration with four internal lanes in toggle mode; for 1.10, 1.11 and 2.1 to 2.3, that configuration without the TAP; and for 0.20, that configuration with the TAP reset bypass of test mode. Every other entry here is closed for the bench configuration only
 |The `dbg_disable_i` producer (deriving the eleven disables from lifecycle policy) |SEP-level verification; the bench drives the pre-resolved vector directly
 |The CLA clock-stop loop, the acknowledge handshake of a handshake-mode internal lane, and the CTM lane partition of an integration |Tie-offs and wiring outside DTP
 |Address decode on the three JTAG2AXI bridge paths |The bench responders map every address; the fabric's decoder and default subordinate are SMC-level
@@ -274,6 +277,7 @@ with `<target>` expand over `smc_axi`, `smc_otp_axi`, and `sep_otp_axi`.
 |F1.4 Instruction decode; BYPASS, INV_BYPASS, ZERO_LENGTH_BYPASS; undefined opcodes select BYPASS |`dtp_jtag_bypass_test`, `dtp_jtag_inv_bypass_test`, `dtp_jtag_zero_length_bypass_test`, `dtp_jtag_undef_instr_test` |basic_jtag |`cg_jtag_instruction` `cp_opcode`, `cp_category`, and `cp_ir_update`; `cg_dr_scan` `cp_dr_instruction` BYPASS, INV_BYPASS, ZERO_LENGTH_BYPASS, reserved, and undefined bins and `cp_zero_length_path`; `cg_instruction_gate` `cx_gate_disabled` |`CHK-IR-DECODE`, `+CHK-BYPASS-<opcode>+`, `CHK-BYPASS-DELAY`, `CHK-BYPASS-LATENCY`, `CHK-INV-BYPASS`, `CHK-ZLB-PASSTHROUGH`, `CHK-ZLB-CHAIN-ALIGN`, `CHK-SCAN-CHAIN`, `CHK-UNDEF-NO-SELECT`; `ir_decode` and `bypass` scoreboard features |YES
 |F1.5 Boundary-scan instructions: SAMPLE/PRELOAD, EXTEST, INTEST, CLAMP, HIGHZ, EXTEST_TRAIN, EXTEST_PULSE; with boundary scan disabled, JTAG_CAPS reports the enables clear and the boundary-scan instructions leave the boundary-scan select low and return the TDO of BYPASS |`dtp_jtag_sample_preload_test`, `dtp_jtag_extest_test`, `dtp_jtag_intest_test`, `dtp_jtag_clamp_test`, `dtp_jtag_highz_test`, `dtp_jtag_ac_extest_train_test`, `dtp_jtag_ac_extest_pulse_test`, `dtp_jtag_bsr_disabled_test` |basic_jtag |`cg_jtag_instruction` `cp_opcode` boundary-scan opcodes; `cg_dr_scan` `cp_dr_instruction` boundary-scan bins |`CHK-BSR-LOOPBACK`, `CHK-BSR-SELECT`, `CHK-BSR-SCAN-CTRL`, `CHK-BSR-RTI`, `CHK-BYPASS-DELAY`, `CHK-SCAN-IR-LEN`, `CHK-SCAN-DR-LEN`, `CHK-SCAN-COUNT` cross-check against the DUT's exported TAP state, `CHK-IR-DECODE`, `CHK-CAPS` on the `bsr_disabled` build |YES, against the compact identity BSR loopback in `tb_top`; not a boundary-cell model
 |F1.6 RUNBIST; TMP CLAMP_HOLD and CLAMP_RELEASE |`dtp_jtag_runbist_test`, `dtp_jtag_clamp_hold_test`, `dtp_jtag_clamp_release_test` |basic_jtag |`cg_jtag_instruction` `cp_opcode`; `cg_dr_scan` `cp_dr_instruction` `runbist`, `clamp_hold`, and `clamp_release`; `cg_instruction_gate` `cx_gate_disabled` RUNBIST bins; `cg_tmp` `cp_change` and `cp_bypass` |`CHK-RUNBIST-RESPONSE`, `CHK-RUNBIST-DR-LEN`, `CHK-DFT-RUNBIST`, `CHK-DFT-SIB-SELECT`, `CHK-DFT-SCAN-CTRL`, `CHK-TMP-PERSIST`, `CHK-BSR-SELECT`, `CHK-BSR-SCAN-CTRL`, `CHK-BSR-LOOPBACK`, `CHK-BYPASS-DELAY`, `CHK-IR-DECODE` |YES
+|F1.7 TAP reset in test mode with `JTAG_TEST_RST_BYPASS_ENABLE` 1: `rst_n` and `chrst_n` follow TRST AND the power-on reset, a TMS reset clears no TAP register, and each scan-side debug disable keeps its STAP and SIB closed |`dtp_jtag_test_rst_bypass_test` |basic_jtag, dbg_disable |`cg_test_rst_bypass` `cp_tlr_instruction` and `x_field_outcome` |`CHK-TEST-RST-PINS`, `CHK-TEST-RST-IR`, `CHK-OVERLAP-TRST-POR`, `CHK-RESET-COUNT`, `CHK-SCAN-WIN`, `CHK-SCAN-LEN`, `CHK-SCAN-CHAIN`; `tap_reset` scoreboard feature; the `reset_bypass_*` formal tasks |YES for the `test_rst_bypass` build
 |F2.1 TMP_STATUS: reset value, persistence across the system reset and Test-Logic-Reset, the TMP conditional reset `chrst_n`, BYPASS escape and recovery |`dtp_jtag_tmp_status_register_smoke_test`, `dtp_jtag_tmp_status_chrst_n_in_persistence_test`, `dtp_jtag_tmp_status_bypass_escape_test` |debug_tdr; smoke also carries `dtp_jtag_tmp_status_register_smoke_test` |`cg_tmp` `cp_read_value`, `cp_read_match`, `cp_change`, `cp_bypass`, `cp_tlr`, and `cp_sys_reset` |`CHK-TMP-PERSIST`, `CHK-TMP-ESCAPE`, `CHK-TMP-CHRST`, `CHK-DBG-TDR`, `CHK-BYPASS-DELAY`, `CHK-RESET-COUNT`, `CHK-TAP-RESET-TLR` in both realizations |YES
 |F2.2 IC_RESET: per-port `reset_control` and `reset_enable`, `reset_hold` across Test-Logic-Reset, TRST clears the hold; outputs on `jtag_ic_reset_{smc,sep,ext}_o`; the lifecycle gate: when `dbg_disable_i.stap_sep` is 1, the SEP `.ovrd` is 0; when `stap_smc` is 1, the SMC `.ovrd` bits that `JTAG_IC_RESET_SMC_GATE` selects are 0; when a level that `JTAG_IC_RESET_EXT_GATE` selects is 1, the external `.ovrd` is 0. Each gate acts in the time step the level changes. `.val`, the TDR and its capture do not change, so an override acts again when its level clears |`dtp_jtag_ic_reset_test`, `dtp_jtag_ic_reset_gate_test` |debug_tdr; the gate test also dbg_disable |`cg_ic_reset` `cp_smc`, `cp_sep`, `cp_ext`, `cp_hold`, and `cp_reset`; for the gate, no covergroup: the code coverage of the gate terms in `dtp` |`CHK-DBG-TDR`, `CHK-DBG-PIN`, `CHK-TAP-RESET-TLR` in both realizations; `CHK-IC-RESET-GATE` (each slice output in the time step that drives a level vector and after it settles) |YES for this instantiation, which enables all three slices and gates the SMC slice with `stap_smc` and the external slice with `stap_smc` alone
 |F2.3 DEBUG_CONTROL clock stop: `jtag_clock_stop` and CLA requests OR into the registered `stop_clks_o`; `cla_clock_stop` readback reflects CLA requests alone; `cla_clock_stop_en` exported |`dtp_dbg_ctrl_clk_stop_jtag_clock_stop_test`, `dtp_dbg_ctrl_clk_stop_cla_clock_stop_test`, `dtp_dbg_ctrl_clk_stop_random_clock_stop_test` |debug_tdr |`cg_debug_control` `cp_jtag_stop`, `cp_cla_en`, `x_readback`, and `cp_reset`; `cg_clock_stop` `cp_stop_clks` and `x_aggregation` |`CHK-DBG-TDR`, `CHK-DBG-PIN` (`stop_clks` polled), `CHK-DBG-STOP-EDGE` (the `tb_top` `stop_clks_o` change counters), `CHK-TAP-RESET-TLR` in both realizations |YES; also the F5.7 credit
@@ -339,6 +343,7 @@ with `<target>` expand over `smc_axi`, `smc_otp_axi`, and `sep_otp_axi`.
 |`dtp_jtag_ac_extest_train_test` |`ocah_jtag_vip`, OCAH-local BSR model |EXTEST_TRAIN
 |`dtp_jtag_ac_extest_pulse_test` |`ocah_jtag_vip`, OCAH-local BSR model |EXTEST_PULSE
 |`dtp_jtag_bsr_disabled_test` |`ocah_jtag_vip` |JTAG_CAPS and the boundary-scan instructions on the `bsr_disabled` build
+|`dtp_jtag_test_rst_bypass_test` |`ocah_jtag_vip`, OCAH-local BSR model |TAP resets and debug disables in test mode on the `test_rst_bypass` build
 |===
 
 ==== TMP, Debug Control, and Capabilities
@@ -1227,6 +1232,53 @@ b. Scan the edge, alternating, walking-one, walking-zero, and seeded patterns un
 |===
 
 *Pass Criteria*: JTAG_CAPS reports boundary scan disabled, and every boundary-scan instruction decodes as itself, leaves the boundary-scan select low while the TAP's strobes pulse, and returns the TDO of BYPASS, with zero scoreboard/reference-model errors.
+
+'''''
+
+[[sec-020-dtp_jtag_test_rst_bypass_test]]
+===== 0.20 `dtp_jtag_test_rst_bypass_test`
+
+*BFM / Model*: `ocah_jtag_vip`, OCAH-local BSR model
+
+*Objective*: TAP resets and debug disables while test mode bypasses the reset by Test-Logic-Reset
+
+*Test Coverage*:
+
+* Runs on the `test_rst_bypass` build target, which elaborates the DUT with `JTAG_TEST_RST_BYPASS_ENABLE` = 1
+* In test mode (`test_en_i` = 1), the TAP resets `rst_n` and `chrst_n` follow TRST AND the power-on reset, with persistence on and off
+* In test mode, a TMS reset keeps the active instruction: BYPASS (IR=0x00 and 0x3F), SAMPLE/PRELOAD, EXTEST, CLAMP and HIGHZ
+* In test mode, a TRST pulse, a power-on reset pulse, and both pulses overlapped each load IDCODE
+* In test mode, each scan-side debug disable keeps its STAP and its SIB closed, before and after a TMS reset that keeps the stored select
+* In functional mode, before and after test mode, a TMS reset pulls both resets low and loads IDCODE
+* `test_en_i` changes only while TRST is 0
+* Overlap: TRST and the power-on reset, each with a drawn offset and hold. The other steps are serial because the TAP has one serial port, so each scan also waits for the scan before it
+* Random: the instruction order, the persistence, the start state of each reset, the kind of each hard reset, the scan data and widths, and the multi-hot disable masks
+
+*Test Procedure*:
+
+[arabic]
+. In functional mode, load an instruction, drive a TMS reset, and check the two reset pins and the decoded instruction.
+. Drive TRST to 0, set `test_en_i`, and release TRST.
+. For each instruction, load it from a drawn start state, drive a TMS reset, and run a DR scan with no new instruction load. Then drive a drawn hard reset. The knob `DTP_JTAG_TEST_RST_BYPASS_TEST_LOOPS` sets the number of rounds (default 2).
+. For each scan-side disable and for each drawn mask, request the STAPs and the SIBs. Then open them, set the disable, drive a TMS reset, and scan again.
+. Drive TRST to 0, clear `test_en_i`, release TRST, and repeat step 1.
+
+*Checkers*:
+
+[cols=",",options="header",]
+|===
+|Checker |Description
+|`test_rst_pins_chk` |`rst_n` and `chrst_n` on the boundary-scan host port are 1 in Test-Logic-Reset in test mode, and 0 in functional mode (`CHK-TEST-RST-PINS`)
+|`test_rst_sb_chk` |The scoreboard compares both resets with the prediction of `dtp_tap_reset_ref_model` at each change of TRST, the power-on reset, the mode or a reset (`CHK-SB-TAP-RESET`)
+|`test_rst_ir_chk` |The decoded instruction stays through a TMS reset in test mode, and is IDCODE after each hard reset (`CHK-TEST-RST-IR`, `CHK-IR-DECODE`, `CHK-SB-IR-DECODE`)
+|`test_rst_scan_chk` |The DR scan after the TMS reset runs under the kept instruction (`CHK-BSR-SELECT`, `CHK-BSR-SCAN-CTRL`, `CHK-SB-BYPASS`, `CHK-SB-IDCODE`)
+|`test_rst_disable_chk` |A closed STAP or SIB shows no host select and no strobe, and adds no bit to the chain (`CHK-SCAN-WIN`, `CHK-SCAN-LEN`, `CHK-SCAN-CHAIN`)
+|`test_rst_state_chk` |Each reset ends in Test-Logic-Reset, and each planned reset pulse occurs once (`CHK-TAP-RESET-TLR`, `CHK-TAP-TLR-TMS5`, `CHK-TAP-STATE`, `CHK-RESET-COUNT`)
+|`test_rst_overlap_chk` |TRST and the power-on reset are low at the same time in each round (`CHK-OVERLAP-TRST-POR`)
+|`test_rst_scan_len_chk` |Each scan has the driven number of shift clocks (`CHK-SCAN-IR-LEN`, `CHK-SCAN-DR-LEN`)
+|===
+
+*Pass Criteria*: In test mode only TRST and the power-on reset clear the TAP, and each debug disable keeps its path closed, with zero scoreboard/reference-model errors.
 
 '''''
 
@@ -4790,7 +4842,7 @@ fixed access policy. Data movement is out (<<dtp-formal-exclusions>>).
 |Target |Described block |Rows |Formal top and item |Path
 |T1 TAP controller |`jtag_tap_ctrlr`: the sixteen-state Moore machine and the scan-control flags |F1.1, F1.2 |`dtp`, `dtp_tap_fpv` |Open
 |T2 Instruction register and TDR selection |`jtag_inst_reg` (6-bit shift, 64-bit one-hot decode, IDCODE on reset) and the PTAP select and TDO multiplexer terms: bypass for undefined opcodes, one TDR selected per instruction, zero-length bypass, the read-only IDCODE and JTAG_CAPS captures |F1.3, F1.4, F1.5 (selection), F2.5 |`dtp`, `dtp_ir_fpv` |Open for the opcodes up to `0x1E` (<<dtp-formal-observations>>)
-|T3 Reset hierarchy and persistence |`jtag_trst_n = trst_n AND pwr_on_rst_ni`, `rst_n = !test_logic_reset`, `chrst_n` under `jtag_tmp`; `jtag_tmp_status_reg`; `jtag_ic_reset_reg` with `reset_hold`; `jtag_3dcr_reg` with `config_hold`; the IC_RESET override gate of `dtp` |F1.2, F1.6, F2.1, F2.2 |`dtp`, `dtp_reset_fpv` |Open; the gate also with a gated SMC override and with `JTAG_ENABLE` 0, each slice one bit wide
+|T3 Reset hierarchy and persistence |`jtag_trst_n = trst_n AND pwr_on_rst_ni`, `rst_n = !test_logic_reset`, `chrst_n` under `jtag_tmp`; `jtag_tmp_status_reg`; `jtag_ic_reset_reg` with `reset_hold`; `jtag_3dcr_reg` with `config_hold`; the IC_RESET override gate of `dtp` |F1.2, F1.6, F2.1, F2.2 |`dtp`, `dtp_reset_fpv` |Open; the gate also with a gated SMC override and with `JTAG_ENABLE` 0, each slice one bit wide; the scan-control resets also with `JTAG_TEST_RST_BYPASS_ENABLE` 1
 |T4 STAP selection and debug disable |The PTAP 3DCR select, the four `jtag_stap` instances (I/O, SMC, SEP, extra) with their 3DCR and lockup flops, the `stap_host` return path in `jtag_intf_unit`, the two-flop `dbg_disable_i` synchronizers and the route of the three JTAG2AXI bridge fields to their bridges |F3.3, F3.4, F3.5, F3.6, F4.8 |`dtp`, `dtp_stap_fpv` |Open
 |T5 iJTAG SIB network and debug disable |The three `prim_jtag_sib_mux_post` instances (DFT secure, DFT non-secure, DFD) |F3.1, F3.2, F3.6 |`dtp`, `dtp_sib_fpv` |Open
 |T6 Debug control and clock stop |`jtag_debug_ctrl_reg` with its `cla_clock_stop` synchronizer; `ctn_clock_stop_ctrl` |F2.3, F2.4, F5.7 |`dtp`, `dtp_dbgctl_fpv`; `cross_trigger_network`, `dtp_ctn_clkstop_fpv` |Open
@@ -4875,7 +4927,8 @@ toggle mode:
 |===
 |Target |Module |Property intents |Prio
 |T2 |`dtp_ir_props.sv` on `jtag_inst_reg` and the PTAP select terms |`ast_ir_decoded_one_hot`: the decoded instruction is one-hot. `ast_ir_capture_loads_01`: Capture-IR loads `6'b000001`. `ast_ir_update_decodes_shift_reg`: after Update-IR the decoded instruction is `1 << shift_reg`. `ast_ir_reset_is_idcode`: Test-Logic-Reset, TRST and power-on reset leave IDCODE decoded. `ast_tdr_select_one_hot`: at most one register select is high in a DR scan, each select equals the DR select under its own instruction, the bypass register is also clocked by IDCODE, INV_BYPASS and SELECT_IJTAG scans and by ZERO_LENGTH_BYPASS scans with the PTAP 3DCR select set, and the TDO multiplexer reads the register of the instruction. `ast_undefined_selects_bypass`: every opcode outside the defined set selects the bypass register. `ast_zlb_bypasses_retimer`: under ZERO_LENGTH_BYPASS in Shift-DR with the PTAP 3DCR select clear, TDO follows TDI in the same step; with the select set the bypass register is selected as under BYPASS. `ast_idcode_caps_read_only`: the IDCODE and JTAG_CAPS captures load the parameter constants. Covers: each of the 31 opcodes from `0x00` to `0x1E` decoded, the bypass selection for the undefined opcode `0x0F` and for the RISC-V reserved block, a read of the JTAG_CAPS TDR and of the SMC OTP DTMCS TDR, a DEBUG_CONTROL shift. The module runs with every optional feature of the DTP configuration enabled, and the ir tasks load the opcodes up to `0x1E` alone, so every clause over an instruction from `0x1F` up goes unchecked on the open path: `ast_zlb_bypasses_retimer`, `ast_undefined_selects_bypass` for `0x21` to `0x3C`, and the `ast_ir_update_decodes_shift_reg` and `ast_tdr_select_one_hot` terms for the SMC fabric bridge's DTMCS and DMI instructions `0x1F` and `0x20`, ZERO_LENGTH_BYPASS, INV_BYPASS and BYPASS (<<dtp-formal-observations>>). |P1; the decode one-hot and the undefined-to-bypass rule P0
-|T3 |`dtp_reset_props.sv` on the PTAP reset terms, `jtag_tmp`, `jtag_tmp_status_reg`, `jtag_ic_reset_reg`, `jtag_3dcr_reg` |`ast_trst_or_por_resets_tap`: either source low forces Test-Logic-Reset and the IDCODE instruction. `ast_tlr_asserts_rst_n`: `rst_n` is low exactly while the negedge-sampled state is Test-Logic-Reset. `ast_chrst_follows_rst_unless_persistent`: `chrst_n` equals `rst_n` while persistence is off and stays high in Test-Logic-Reset while it is on. `ast_tmp_on_only_by_clamp_hold`, `ast_tmp_off_by_release_or_escape`: the two TMP transitions and no other; the bypass escape needs Update-IR, an explicit BYPASS opcode and the escape bit. `ast_tmp_survives_tlr`: Test-Logic-Reset leaves the TMP state unchanged. `ast_ic_reset_hold_blocks_tlr`: with `reset_hold` 0, Test-Logic-Reset leaves `reset_enable` and `reset_control` unchanged; with `reset_hold` 1 it restores them to all-ones. `ast_ic_reset_trst_clears_all`: TRST restores every IC_RESET bit including `reset_hold`. `ast_ic_reset_ovrd_is_not_enable`: `.ovrd` is the inversion of `reset_enable` and `.val` equals `reset_control`. `ast_3dcr_config_hold_blocks_tlr`: the PTAP 3DCR survives Test-Logic-Reset while `config_hold` is set and clears on TRST. Covers: TRST alone and the power-on reset alone asserted, persistence on then off by each exit, an IC_RESET override held across a Test-Logic-Reset, a 3DCR held across a Test-Logic-Reset. |P0
+|T3 |`dtp_reset_props.sv` on the PTAP reset terms, `jtag_tmp`, `jtag_tmp_status_reg`, `jtag_ic_reset_reg`, `jtag_3dcr_reg` |`ast_trst_or_por_resets_tap`: either source low forces Test-Logic-Reset and the IDCODE instruction. `ast_tlr_asserts_rst_n`: `rst_n` is low exactly while the negedge-sampled state is Test-Logic-Reset, except in test mode with `TEST_RST_BYPASS_ENABLE` 1. `ast_chrst_follows_rst_unless_persistent`: `chrst_n` equals `rst_n` while persistence is off and stays high in Test-Logic-Reset while it is on. `ast_tmp_on_only_by_clamp_hold`, `ast_tmp_off_by_release_or_escape`: the two TMP transitions and no other; the bypass escape needs Update-IR, an explicit BYPASS opcode and the escape bit. `ast_tmp_survives_tlr`: Test-Logic-Reset leaves the TMP state unchanged. `ast_ic_reset_hold_blocks_tlr`: with `reset_hold` 0, Test-Logic-Reset leaves `reset_enable` and `reset_control` unchanged; with `reset_hold` 1 it restores them to all-ones. `ast_ic_reset_trst_clears_all`: TRST restores every IC_RESET bit including `reset_hold`. `ast_ic_reset_ovrd_is_not_enable`: `.ovrd` is the inversion of `reset_enable` and `.val` equals `reset_control`. `ast_3dcr_config_hold_blocks_tlr`: the PTAP 3DCR survives Test-Logic-Reset while `config_hold` is set and clears on TRST. Covers: TRST alone and the power-on reset alone asserted, persistence on then off by each exit, an IC_RESET override held across a Test-Logic-Reset, a 3DCR held across a Test-Logic-Reset. |P0
+|T3 |`dtp_reset_props.sv` with `TEST_RST_BYPASS_ENABLE` 1, the `reset_bypass_cover` and `reset_bypass_prove` tasks |`ast_bypass_scan_rst_follows_trst`: in test mode `rst_n` and `chrst_n` of the DR and IR scan controls equal the combined TRST. `ast_bypass_tlr_keeps_inst`: in test mode a Test-Logic-Reset that TMS causes leaves the instruction register unchanged. The other T3 properties hold in the same build for both values of `test_en_i`. Covers: TRST asserted in test mode, and Test-Logic-Reset in test mode with an instruction other than IDCODE. |P0
 |T3 |`dtp_ic_reset_gate_props.sv` on the IC_RESET override gate of `dtp` |The level of a slice is `dbg_disable_i.stap_smc` for the SMC bits that `JTAG_IC_RESET_SMC_GATE` selects, `dbg_disable_i.stap_sep` for the SEP slice, and the OR of the `JTAG_IC_RESET_EXT_GATE` levels for the external slice. `ast_ic_reset_<slice>_closed_holds_ovrd_low`: while the level is 1, each `.ovrd` bit that it gates is 0 at `jtag_ic_reset_<slice>_o`. `ast_ic_reset_<slice>_open_passes_ovrd`: while the level is 0, each gated bit equals the ungated value. `ast_ic_reset_smc_unselected_passes_ovrd`: an SMC bit that `JTAG_IC_RESET_SMC_GATE` does not select always equals the ungated value. `ast_ic_reset_<slice>_val_passes`: `.val` always equals the ungated value. The ungated value is the IC_RESET TDR slice. With `JTAG_ENABLE` 0, it is the `jtag_ic_reset_<slice>_i` input, and for the external slice no override with each `.val` bit at 1. The assertions are immediate, so they hold at every step. Covers: for each slice, an override while its level is 1 and while it is 0, an unselected SMC override while `stap_smc` is 1, and a `.val` of 0 while the level is 1. The reset tasks check the gate at the default parameters, where `JTAG_IC_RESET_SMC_GATE` selects no bit. Three more task triples elaborate `dtp` through parameter overrides: a gated SMC override with an external gate of `stap_smc`, `stap_extra` and `dfd`; the same gates with `JTAG_ENABLE` 0; and `JTAG_ENABLE` 0 with the default gates. Each slice keeps its one-bit default type, because the open frontend takes no type parameter override. |P1
 |T4 |`dtp_stap_props.sv` on the PTAP 3DCR, each `jtag_stap`, and the `stap_host` terms of `jtag_intf_unit` |`ast_stap_disable_forces_sel_low`, `ast_stap_disable_tdo_low`, `ast_stap_disable_blocks_3dcr_update`: with the STAP's disable field high, `stap_sel` is 0, `host_tdo_o` is 0, and the 3DCR update register holds its value. `ast_stap_unselected_parks_tms`: with `stap_sel` 0, `host_tap_ctrl_o.tms` equals `tms_hold`; with 1 it follows the client TMS. `ast_stap_3dcr_reset_parks_host`: during TRST, power-on reset, and Test-Logic-Reset with `config_hold` 0, the STAP 3DCR is in reset with `tms_hold` 1, `stap_sel` 0 and `config_hold` 0, and `host_tap_ctrl_o.tms` is 1; the property stays active during TRST. `ast_stap_tdo_oen_only_when_selected_shifting`: `host_tdo_oen_o` is `stap_sel AND shift_en`. `ast_stap_host_disable_loops_back`: with `stap_host` disabled the PTAP scan input is the chain's own output and every host scan-control enable is 0. `ast_ptap_stap_select_routes_tdo`: with the PTAP 3DCR select set, TDO comes from the STAP chain, else from the TDR multiplexer. `ast_stap_chain_quiet_unselected`: with the PTAP 3DCR select clear, the select, capture, shift and update enables of the STAP chain's scan control are 0. `ast_dbg_disable_sync_fail_closed`, `ast_dbg_disable_sync_sys_fail_closed`: each synchronizer resets to 1 and follows its input after two edges of its clock, `clk_i` for the three JTAG2AXI bridge fields and `tck` for the others. `ast_dbg_disable_bridge_fields_route`: each synchronized bridge field is the `security_disable_i` of its own bridge. Covers: the I/O, SMC, SEP and extra STAP each selected; a STAP disabled while selected; each STAP 3DCR in reset under TRST, and in reset by Test-Logic-Reset right after its `stap_sel` was 1; the return path disabled during a shift, and enabled during a shift with the PTAP select set. |P0
 |T5 |`dtp_sib_props.sv` on the three SIBs |`ast_sib_disable_forces_en_low`, `ast_sib_disable_blocks_update`, `ast_sib_disable_host_quiet`: with the SIB's field high, the segment enable is 0, the SIB bit does not update, and the host `capture_en`, `shift_en`, `update_en`, `select` and `host_scan_out_o` are 0. `ast_sib_open_routes_host`: with the enable set, the client scan output is the host scan input, else the SIB's own bit. `ast_sib_host_ctrl_follows_client`: the host enables equal the client enables AND `select` while enabled. `ast_sib_chain_order`: the DFD SIB's input is the non-secure SIB's output, whose input is the secure SIB's output. Covers: every SIB pattern (eight), each SIB disabled while open. |P0
@@ -4954,8 +5007,12 @@ by those tasks only. Beyond that:
   the system reset is low. The `dbg_disable_i` synchronizers, which only the
   power-on reset clears, start from any value when TRST alone is low, as after
   a power-on reset long past. `asm_env_scan_reset_inactive` holds the scan
-  reset high, which the RTL leaves unused, and `asm_env_test_mode_inactive`
-  holds DFT test mode off. `dbg_disable_i`, `tms`, `tdi` and every host scan
+  reset high, which only the JTAG2AXI bridges use and only in test mode, and
+  `asm_env_test_mode_inactive` holds DFT test mode off. In a build with
+  `JTAG_TEST_RST_BYPASS_ENABLE` 1, `asm_env_test_mode_static` takes the place
+  of `asm_env_test_mode_inactive`: `test_en_i` takes either value and keeps it
+  for the whole trace, because an integrator changes it only while TRST is
+  low. `dbg_disable_i`, `tms`, `tdi` and every host scan
   input are free, except that the return data of the external scan chains and
   of the downstream TAPs holds through the tck-high phase
   (`asm_env_scan_returns_hold_while_tck_high`), the shape of a JTAG slave's
@@ -5014,7 +5071,8 @@ top (`formal-property-style.adoc`, cover reachability).
 
 Each block has its own `bmc`, `cover` and `prove` task triple, named
 `<block>_bmc`, `<block>_cover` and `<block>_prove`; the T7 item runs the
-first two and the T9 item the last two. On the `dtp` top the
+first two and the T9 item the last two. The T3 item also runs the last two
+of the `reset_bypass` triple, at the T3 depth. On the `dtp` top the
 triples share `formal/fpv/sby/dtp.sby`, selected by task tags, and one app
 table per block passes its triple in `args`, so `testlists/formal.toml` lists
 one item per block. The `cross_trigger_network` top has its own task file.

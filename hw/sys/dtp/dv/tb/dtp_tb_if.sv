@@ -80,7 +80,8 @@ interface dtp_tb_if;
   // DFT controls of the DUT (driven by the sequences): test_en_i, the
   // test-mode enable of the JTAG2AXI bridges, and scan_rst_ni, which resets
   // the bridges while test_en_i is 1. test_en changes only while scan_rst_n
-  // and rst_n are both 1.
+  // and rst_n are both 1, and in a DTP_TEST_RST_BYPASS build also only while
+  // TRST is 0, because it selects the TAP resets there.
   logic test_en    = 1'b0;
   logic scan_rst_n = 1'b1;
 
@@ -109,6 +110,9 @@ interface dtp_tb_if;
   // re-baseline the CSR shadow and the TAP instruction on them.
   logic [31:0] sys_rst_assert_count;
   logic [31:0] por_assert_count;
+  // Times that TRST and the power-on reset became 0 together (driven by
+  // tb_top).
+  logic [31:0] trst_por_overlap_count;
 
   // Driven by the DUT top (jtag_tap_pkg::tap_state_e, one-hot).
   logic [15:0] tap_state;
@@ -447,6 +451,13 @@ interface dtp_tb_if;
   // The build target's TAP: 0 elaborates the DUT without it, for an external
   // JTAG block.
   logic cfg_jtag_enable = dtp_dv_cfg_pkg::JtagEnable;
+
+  // The build target's TAP reset bypass: with 1, test_en selects TRST AND
+  // power-on reset for the TAP resets. While tlr_rst_bypassed is 1,
+  // Test-Logic-Reset by TMS therefore resets no TAP register.
+  logic cfg_test_rst_bypass_enable = dtp_dv_cfg_pkg::TestRstBypassEnable;
+  logic tlr_rst_bypassed;
+  assign tlr_rst_bypassed = cfg_test_rst_bypass_enable & test_en;
 
   // The build target's boundary-scan enables, which the bypass reference
   // models read.

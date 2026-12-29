@@ -961,7 +961,7 @@ class dtp_jtag2axi_tracker;
       end
       m_prev_step = t.timestamp;
     end
-    void'(ir.on_event(t));
+    void'(ir.on_event(t, tb_vif.tlr_rst_bypassed));
     if (ir.take_tap_reset()) m_captured = 1'b0;
     return started;
   endfunction

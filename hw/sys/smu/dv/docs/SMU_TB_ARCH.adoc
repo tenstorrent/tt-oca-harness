@@ -18,8 +18,11 @@ One DUT view lives in this DV root:
 |===
 |Launch name |HDL top |What it is for
 |`--dut smu` (alias `smu_wrapper`) |`tb/tb_wrapper_top.sv` (`smu_wrapper_uvm_top`) |
-`hw/top/smu_wrapper.sv` with production pins, in one compile profile,
+`hw/top/smu_wrapper.sv` with production pins, in the compile profile
 `compile_smu_chiplet` (SEP=1). The SMU regression (`testlists/all.toml`);
+a second profile, `test_rst_bypass`, sets
+`SMC_DM_TEST_RST_BYPASS_ENABLE` and `JTAG_TEST_RST_BYPASS_ENABLE` for the group
+of the same name;
 the same module in its `UVM` shape under `--framework uvm`
 |===
 

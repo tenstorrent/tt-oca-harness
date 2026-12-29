@@ -22,8 +22,9 @@ The controller's interface bank contains `DATA_CTRL`, `DATA_CTRL_ENABLE`
 and `ACCESS_FILTER`; the shim's control bank contains `CONTROL`.
 The generated `gpio_intf` and `gpio_ctrl` maps in
 <<gpio-detailed-register-map>> define their register offsets, and `gpio_wrap`
-defines the bank placement within the composite aperture. The enclosing
-padring determines their system addresses.
+defines the bank placement within the composite aperture. The SMC uses the
+`gpio_intf_wrap` map instead, which gives the offset of the interface bank of
+each pad. The enclosing padring determines their system addresses.
 
 ifdef::backend-html5[]
 ++++
@@ -59,6 +60,7 @@ ifdef::backend-html5[]
 include::partial$gpio/regs/gen/html/gpio_intf.html[]
 include::partial$gpio/regs/gen/html/gpio_ctrl.html[]
 include::partial$gpio/regs/gen/html/gpio_wrap.html[]
+include::partial$gpio/regs/gen/html/gpio_intf_wrap.html[]
 ++++
 endif::backend-html5[]
 
@@ -66,4 +68,5 @@ ifdef::backend-pdf[]
 include::../regs/gen/adoc/gpio_intf.adoc[leveloffset=+2]
 include::../regs/gen/adoc/gpio_ctrl.adoc[leveloffset=+2]
 include::../regs/gen/adoc/gpio_wrap.adoc[leveloffset=+2]
+include::../regs/gen/adoc/gpio_intf_wrap.adoc[leveloffset=+2]
 endif::backend-pdf[]

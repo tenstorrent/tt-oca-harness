@@ -60,6 +60,32 @@ class dtp_scan_dbg_disable_matrix_test_seq extends dtp_scan_base_test_seq;
     return d;
   endfunction
 
+  // Matrix rows: all clear, each field alone, seeded multi-hot masks, all
+  // disabled.
+  protected function void build_rows(ref bit [ScanFieldCount-1:0] row_bits[$],
+                                     ref string row_labels[$]);
+    row_bits.push_back('0);
+    row_labels.push_back("all_clear");
+    for (int unsigned f = 0; f < ScanFieldCount; f++) begin
+      row_bits.push_back(ScanFieldCount'(1) << f);
+      row_labels.push_back({"one_hot_", scan_field_name(f)});
+    end
+    for (int unsigned idx = 0; idx < multi_hot_rows; idx++) begin
+      bit [ScanFieldCount-1:0] bits;
+      do
+      bits = ScanFieldCount'($urandom);
+      while ($countones(
+          bits
+      ) < 2 || $countones(
+          bits
+      ) >= ScanFieldCount);
+      row_bits.push_back(bits);
+      row_labels.push_back($sformatf("multi_hot_%0d", idx));
+    end
+    row_bits.push_back('1);
+    row_labels.push_back("all_disabled");
+  endfunction
+
   // Request all three SIBs open; each SIB's outcome follows its disable.
   protected task check_ijtag_row(sep_lifecycle_ctrl_pkg::dbg_disable_t d, string context_s);
     check_ijtag_pattern(3'b111, d, {context_s, ".ijtag"});
@@ -144,27 +170,7 @@ class dtp_scan_dbg_disable_matrix_test_seq extends dtp_scan_base_test_seq;
     enable_all_debug();
     reset_to_tlr();
 
-    row_bits.push_back('0);
-    row_labels.push_back("all_clear");
-    for (int unsigned f = 0; f < ScanFieldCount; f++) begin
-      row_bits.push_back(ScanFieldCount'(1) << f);
-      row_labels.push_back({"one_hot_", scan_field_name(f)});
-    end
-    for (int unsigned idx = 0; idx < multi_hot_rows; idx++) begin
-      bit [ScanFieldCount-1:0] bits;
-      do
-      bits = ScanFieldCount'($urandom);
-      while ($countones(
-          bits
-      ) < 2 || $countones(
-          bits
-      ) >= ScanFieldCount);
-      row_bits.push_back(bits);
-      row_labels.push_back($sformatf("multi_hot_%0d", idx));
-    end
-    row_bits.push_back('1);
-    row_labels.push_back("all_disabled");
-
+    build_rows(row_bits, row_labels);
     foreach (row_bits[r]) begin
       log_iteration(r + 1, row_bits.size(), $sformatf(
                     "row=%s mask=0b%08b", row_labels[r], row_bits[r]));

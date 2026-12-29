@@ -473,6 +473,15 @@
 // pin leaves the strap at its boot value.
 `SMU_TB_IN(logic, tb_mem_repair_hold)
 `SMU_TB_IN(logic, tb_mbist_hold)
+// DFT pins. 0 on both is functional mode; tb_scan_rst_assert is the inverse of
+// scan_rst_ni.
+`SMU_TB_IN(logic, tb_test_en)
+`SMU_TB_IN(logic, tb_scan_rst_assert)
+// SMC debug module: RESET_CTRL debug_reset_n, the reset the CPU cluster receives,
+// and dmcontrol.dmactive.
+`SMU_TB_OUT(logic, obs_smc_debug_reset_ctrl_o)
+`SMU_TB_OUT(logic, obs_smc_cpu_debug_reset_n_o)
+`SMU_TB_OUT(logic, obs_smc_dmactive_o)
 `SMU_TB_IN(logic [31:0], tb_ss_reset_incomplete)
 `SMU_TB_IN(logic, tb_chiplet_secondary)
 `SMU_TB_IN(logic, tb_cool_reset_pin)

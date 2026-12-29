@@ -14,6 +14,10 @@
 // before the first sampling edge, TRST and the power-on reset each alone or both together
 // (dtp_sby_env.sv), so the properties on them are never disabled and describe the reset state
 // itself.
+//
+// With TEST_RST_BYPASS_ENABLE, test mode hands the scan resets rst_n and chrst_n to the combined
+// TRST, so the rule that Test-Logic-Reset asserts rst_n applies only outside test mode.
+// dtp_sby_env.sv keeps test_en_i at one value for the whole trace of such a build.
 
 `include "ocah_fv_macros.svh"
 
@@ -21,12 +25,14 @@ module dtp_reset_props
   import jtag_tap_pkg::*;
   import jtag_inst_reg_pkg::*;
 #(
-  parameter int unsigned NUM_IC_RESET = 3
+  parameter int unsigned NUM_IC_RESET           = 3,
+  parameter bit          TEST_RST_BYPASS_ENABLE = 0
 ) (
   input logic                      tck_i,
   input logic                      client_trst_ni,     // client_tap_ctrl_i.trst_n
   input logic                      pwr_on_rst_ni,
   input logic                      jtag_trst_ni,       // jtag_trst_n, the combined reset
+  input logic                      test_en_i,
   input tap_state_e                state_i,            // current_state_o
   input jtag_instruction_decoded_e inst_i,             // inst_decoded_o
   input logic                      tlr_flag_i,         // u_jtag_tap_ctrlr.test_logic_reset
@@ -52,6 +58,9 @@ module dtp_reset_props
   assign escape_now = ir_update_en_i && escape_i &&
                       (inst_i[BYPASS_INSTR] || inst_i[BYPASS_ALT_INSTR]);
 
+  logic is_rst_bypassed;
+  assign is_rst_bypassed = TEST_RST_BYPASS_ENABLE && test_en_i;
+
   // IC_RESET packs {reset_control, reset_enable} per port from TDI to TDO; the override output is
   // the inversion of the active-low reset_enable field.
   logic ovrd_is_not_enable;
@@ -75,7 +84,8 @@ module dtp_reset_props
                   tck_i, 1'b1)
   `OCAH_FV_ASSERT(ast_tlr_asserts_rst_n,
                   tlr_flag_i == (state_i == TEST_LOGIC_RESET) &&
-                  dr_rst_ni == !tlr_flag_i && ir_rst_ni == dr_rst_ni,
+                  `OCAH_FV_IMPLIES(!is_rst_bypassed, dr_rst_ni == !tlr_flag_i) &&
+                  ir_rst_ni == dr_rst_ni,
                   tck_i, jtag_trst_ni)
   `OCAH_FV_ASSERT(ast_chrst_follows_rst_unless_persistent,
                   dr_chrst_ni == (dr_rst_ni || persistence_i) && ir_chrst_ni == dr_chrst_ni,
@@ -141,6 +151,25 @@ module dtp_reset_props
   `OCAH_FV_COVER(cov_3dcr_held_across_tlr,
                  state_i == TEST_LOGIC_RESET && ptap_3dcr_i != '0,
                  tck_i, jtag_trst_ni)
+
+  // ---- Test-mode bypass: TRST drives the scan resets in place of Test-Logic-Reset ------------
+  if (TEST_RST_BYPASS_ENABLE) begin : gen_test_rst_bypass
+    `OCAH_FV_ASSERT(ast_bypass_scan_rst_follows_trst,
+                    `OCAH_FV_IMPLIES(is_rst_bypassed,
+                                     dr_rst_ni == jtag_trst_ni && dr_chrst_ni == jtag_trst_ni &&
+                                     ir_rst_ni == jtag_trst_ni && ir_chrst_ni == jtag_trst_ni),
+                    tck_i, 1'b1)
+    `OCAH_FV_ASSERT(ast_bypass_tlr_keeps_inst,
+                    `OCAH_FV_IMPLIES(is_rst_bypassed && $past(jtag_trst_ni) &&
+                                     state_i == TEST_LOGIC_RESET,
+                                     inst_i == $past(inst_i)),
+                    tck_i, jtag_trst_ni)
+    `OCAH_FV_COVER(cov_bypass_trst_asserted, is_rst_bypassed && !jtag_trst_ni, tck_i, 1'b1)
+    `OCAH_FV_COVER(cov_bypass_tlr_keeps_inst,
+                   is_rst_bypassed && state_i == TEST_LOGIC_RESET &&
+                   inst_i != IDCODE_INSTR_DECODED,
+                   tck_i, jtag_trst_ni)
+  end
   // verilog_format: on
 
 endmodule : dtp_reset_props

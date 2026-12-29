@@ -34,6 +34,9 @@ from .dtp_scoreboard import DtpScoreboard
 from .dtp_stap_3dcr_model import DtpStap3dcrModel
 from .dtp_stap_ds_state import DtpStapDsState
 from .dtp_tap_device import dtp_tap_device
+from .dtp_tap_reset_item import DtpTapResetItem
+from .dtp_tap_reset_monitor import DtpTapResetMonitor
+from .dtp_tap_reset_ref_model import DtpTapResetRefModel
 from .dtp_tb_if import DtpTbIf
 from .dtp_types import (
     DTP_IR_WIDTH,
@@ -70,6 +73,9 @@ __all__ = [
     "DtpExtJtagPortsItem",
     "DtpExtJtagPortsMonitor",
     "DtpExtJtagPortsRefModel",
+    "DtpTapResetItem",
+    "DtpTapResetMonitor",
+    "DtpTapResetRefModel",
     "DtpIrDecodeRefModel",
     "DtpIdcodeRefModel",
     "DtpBypassRefModel",
