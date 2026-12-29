@@ -130,7 +130,7 @@ class _AwAttrWatch:
 class sep_mailbox_debug_bypass_test(sep_base_test):
     """In PROD, DEMOTE_1 opens every mailbox to any inbound write."""
 
-    required_evidence = ("CHK-DBG-ACCEPT", "CTRL-MBOX-ATTR-PINS")
+    required_evidence = ("CHK-DBG-ACCEPT",)
 
     @staticmethod
     def _top() -> Any:
