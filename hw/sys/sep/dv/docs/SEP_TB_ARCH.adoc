@@ -3101,8 +3101,8 @@ and no run gate on a percentage. Do not mix the two numbers.
 === Canonical RTL and Shim Selection
 
 Bender targets are `["sep", "sep_el2", "sep_wrapper"]` only — never
-`"simulation"`. Excluded for OSS hygiene: proprietary IPs in nonfree. They stay
-out of the filelist rather than being blackbox-stubbed. Verilator override
+`"simulation"`. The filelist holds open sources only and carries no blackbox
+stub of a proprietary IP. Verilator override
 shims under `shims/` are listed ahead of the Bender filelist so first-def-wins
 selects them (`sep_cpu` stub on no_cpu, entropy RO). Scoped `sep_public_scope.vlt` replaces global
 `--public-flat-rw` so AXI ready/valid cones stay optimizable.
