@@ -13220,7 +13220,7 @@ These tests have no SV-UVM twin, because the `remote_bitbang` server that drives
 |`CHK-SMC-DM-TEST-RST-LANE` |After the eFuse sense of each round, `lcc_feat_ctrl_o` and `lcc_dbg_disable_stap_smc_o` equal the values of the image. After the interrupted scan of each round, with `scan_rst_ni` still low, `lcc_dbg_disable_stap_smc_o` reads 1
 |`CHK-SMC-DM-TEST-RST-GATE` |At every `clk_ref_i` edge with the SMC STAP disable at 1, the host TMS of that STAP is parked, its TDO enable is 0 and `dmactive` is 0. In the entry with the STAP disabled, TCK edges of scans in test mode are among those samples
 |`CHK-SMC-DM-TEST-RST-CHAIN` |A random marker comes back from TDI to TDO after exactly the expected data register length
-|`CHK-SMC-DM-TEST-RST-ACCESS` |STAP open: the DMI write reads back with op 0, `dmstatus` reads `version` 2 with op 0, and `dmactive` reads 1. STAP disabled: after the same scans `dmactive` reads 0 and the debug module is out of reset
+|`CHK-SMC-DM-TEST-RST-ACCESS` |STAP open: the DMI write reads back with op 0, `dmstatus` reads `version` 2 with op 0, and `dmactive` reads 1. STAP disabled: after the same scans `dmactive` reads 0 and the debug module is out of reset. Both: `RESET_CTRL` bit 24 is still 0 after the scans of each attempt
 |`CHK-SMC-DM-TEST-RST-IDCODE` |The primary TAP returns the documented IDCODE before test mode, in test mode and after each round
 |`CHK-OVERLAP-JTAG-SCAN-RST` |In each round, at least one TCK edge of a scan falls while `scan_rst_ni` is low
 |`CHK-NONVAC` |The run reaches every step, the steps have rising time stamps, and each step before the last has at least one scan

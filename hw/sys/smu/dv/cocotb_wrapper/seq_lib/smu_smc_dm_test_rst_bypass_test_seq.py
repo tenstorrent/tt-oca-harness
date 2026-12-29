@@ -8,8 +8,9 @@ The SMC STAP disable of the SEP lifecycle controller is then the only control be
 debug module interface (DMI). The eFuse image of the test selects one of two cases:
 
 * STAP open: a DMI write sets dmactive, and dmcontrol and dmstatus read back over JTAG.
-* STAP disabled (SYS_DIS CHIPLET_DBG): the same scans leave dmactive at 0, the SMC STAP host pins
-  stay parked, and the data register is only the PTAP 3DCR and the SIB bits long.
+* STAP disabled (SYS_DIS CHIPLET_DBG): the same scans leave dmactive at 0, the host TMS and
+  the TDO enable of the SMC STAP stay parked, and the data register is only the PTAP 3DCR and the
+  SIB bits long.
 
 Each round enters test mode under ``scan_rst_ni`` low, releases ``scan_rst_ni``, uses JTAG, and
 returns to functional mode, where RESET_CTRL holds the debug module again. With the STAP open, the
@@ -26,7 +27,7 @@ Traffic: in the rounds the next scan starts on the next TCK. Only a DMI access w
 TCK count that the debug transport module needs. The last step also waits for the JTAG2AXI gate and
 for each RESET_CTRL write to settle.
 Background check: ``_observe`` grades the reset multiplexer and the parked pins at every
-``clk_ref_i`` edge, for the whole test.
+``clk_ref_i`` edge after the first IDCODE scan.
 
 Sources: hw/sys/smc/doc/clk_rst.adoc (Debug-Module Reset in Test Mode), hw/sys/smc/doc/cpu.adoc
 (Debug Module Configuration), hw/ip/jtag/jtag_stap/doc/architecture.adoc and
@@ -369,6 +370,7 @@ class smu_smc_dm_test_rst_bypass_test_seq(smu_dtp_smc_dm_dmi_test_seq):
             self._pin("obs_smc_cpu_debug_reset_n_o"),
             1,
         )
+        self._check_reset_ctrl_held(label)
 
     async def _attempt_open(self, hart: int, label: str) -> None:
         # The debug module holds the other dmcontrol fields at reset while dmactive is 0.
@@ -391,6 +393,16 @@ class smu_smc_dm_test_rst_bypass_test_seq(smu_dtp_smc_dm_dmi_test_seq):
             (DMSTATUS_VERSION_SPEC_0_13, DMI_STATUS_OK),
         )
         self._leg(CHK_ACCESS, f"{label} dmactive", self._pin("obs_smc_dmactive_o"), 1)
+        self._check_reset_ctrl_held(label)
+
+    def _check_reset_ctrl_held(self, label: str) -> None:
+        """RESET_CTRL still asks for reset, so only ``scan_rst_ni`` released the module."""
+        self._leg(
+            CHK_ACCESS,
+            f"{label} RESET_CTRL output",
+            self._pin("obs_smc_debug_reset_ctrl_o"),
+            RESET_DEBUG_HELD,
+        )
 
     # ---- steps -------------------------------------------------------------------------------
 

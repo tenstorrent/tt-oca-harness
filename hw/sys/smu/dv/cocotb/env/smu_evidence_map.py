@@ -6472,7 +6472,7 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-SMC-DM-TEST-RST-ACCESS",
             "CHK-SMC-DM-TEST-RST-ACCESS",
             "after the same select scans and a DMI write of dmactive, dmactive of the debug "
-            "module reads 0 and the module is out of reset",
+            "module reads 0 and the module is out of reset, with RESET_CTRL debug_reset_n at 0",
         ),
         (
             "CHK-SMC-DM-TEST-RST-IDCODE",
