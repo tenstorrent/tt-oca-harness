@@ -21,7 +21,10 @@ ways and each aggregate names the number of lanes it expects:
   pad gets the binary code of its index in its half: the half is driven with
   every index-bit pattern and its complement, so a lane carries its own pad's
   code and two pads swapped inside a half fail the ``gpio_interrupt_o``
-  compare. ``PAD2CORE`` is read with the half all high and all low.
+  compare. ``PAD2CORE`` is read with the half all high and all low. Then the
+  first pad of each bank in the half is acknowledged, masked and driven: its
+  ``gpio_bank_interrupt_o`` lane alone rises, holds after the pad falls, and
+  drops on the acknowledge.
 * ``uart_interrupt_o``, each UART instance raising and retiring its own lane
   through ``IER.ETBEI`` and the ``IIR`` read.
 * ``i2c_interrupt_o``, each I2C instance raising its own lane through an
@@ -94,6 +97,7 @@ SS_CONFIG_LOCK = smc_addr("SMC_TOP_SMC_RESET_UNIT_SS_CONFIG_LOCK_BASE_ADDR")
 ISOLATE_REQ_REG = smc_addr("SMC_TOP_SMC_RESET_UNIT_ISOLATE_REQ_REG_BASE_ADDR")
 CLOCK_GATE_CONTROL = smc_addr("SMC_TOP_SMC_BASE_CONFIG_CLOCK_GATE_CONTROL_BASE_ADDR")
 GPIO_DATA_CTRL_SYM = "SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_DATA_CTRL_BASE_ADDR"
+GPIO_INTERRUPT_STATUS_SYM = "SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_INTERRUPT_STATUS_BASE_ADDR"
 UART_BASE_SYM = "SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_UART_BASE_ADDR"
 SMC_BASE_PATH = "u_smc.u_smc_base"
 MBX_PORT = "smc_ext_mailbox_interrupts_o"
@@ -103,6 +107,9 @@ SS_CONFIG_WIDTH = reset_unit_u32("RESET_UNIT__SS_CONFIG__SS_CONFIG_bw")
 SS_CONFIG_RESET = reset_unit_u32("RESET_UNIT__SS_CONFIG__SS_CONFIG_reset")
 MBX_LANES = smc_outbound_mailbox_count()
 GPIO_LANES = smc_addr("SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_DATA_CTRL_NUM")
+GPIO_BANKS = smc_addr("SMC_TOP_GPIO_INTF_WRAP_GPIO_INTR_SUMMARY_PENDING_NUM")
+# Bank b is pads 32*b to 32*b+31: one 32-bit summary word per bank.
+GPIO_PADS_PER_BANK = 32
 UART_LANES = smc_addr("SMC_TOP_SMC_UART_WRAP_UART_LOG_ENGINE_WRAP_UART_NUM")
 I2C_LANES = smc_addr("SMC_TOP_SMC_I2C_WRAP_I2C_NUM")
 I3C_LANES = smc_addr("SMC_TOP_OCA_I3C_WRAP_I3C_CSR_NUM")
@@ -117,6 +124,8 @@ INTERRUPT_ENABLE_BM = gpio_intf_u32("GPIO_INTF__DATA_CTRL__INTERRUPT_ENABLE_bm")
 LSIO_DISABLE_BM = gpio_intf_u32("GPIO_INTF__DATA_CTRL__LSIO_DISABLE_bm")
 INTERRUPT_TYPE_BM = gpio_intf_u32("GPIO_INTF__DATA_CTRL__INTERRUPT_TYPE_bm")
 PAD2CORE_BM = gpio_intf_u32("GPIO_INTF__DATA_CTRL__PAD2CORE_bm")
+INTERRUPT_PENDING_ENABLE_BM = gpio_intf_u32("GPIO_INTF__DATA_CTRL__INTERRUPT_PENDING_ENABLE_bm")
+INTERRUPT_PENDING_BM = gpio_intf_u32("GPIO_INTF__INTERRUPT_STATUS__PENDING_bm")
 # gpio_intf.rdl DATA_CTRL.ENABLE_RX_TX: 2'b10 is "RX enabled". INTERRUPT_TYPE
 # stays at its reset encoding, an active-high level, so a CSR poll cannot miss
 # the assertion the way it can miss an edge type's one-cycle pulse.
@@ -577,7 +586,68 @@ class smu_smc_boundary_lane_sweep_seq:
             evidence="CHK-SMU-LANE-GPIO",
         )
 
+        await self._gpio_bank_lanes(pins)
         dut.tb_gpio_drive_en.value = 0
+
+    async def _gpio_bank_lanes(self, pins: range) -> None:
+        """One pad per bank of ``pins``, masked: it raises its bank lane alone until acknowledged."""
+        banks = self._lane_count("tb_gpio_bank_interrupt", GPIO_BANKS, "gpio_bank_interrupt_o")
+        self.sb.expect_eq(
+            f"gpio_bank_interrupt_o[{banks - 1}:0] stays low with the half pending and unmasked",
+            self._sample("tb_gpio_bank_interrupt"),
+            0,
+            evidence="CHK-SMU-LANE-GPIO-BANK",
+        )
+        first_pad_of_bank: dict[int, int] = {}
+        for pin in pins:
+            first_pad_of_bank.setdefault(pin // GPIO_PADS_PER_BANK, pin)
+        for bank, pin in first_pad_of_bank.items():
+            pad = f"pad {pin} (bank {bank})"
+            status_addr = smc_indexed_addr(GPIO_INTERRUPT_STATUS_SYM, pin)
+            data_ctrl_addr = smc_indexed_addr(GPIO_DATA_CTRL_SYM, pin)
+            status_name = f"GPIO_INTF[{pin}] INTERRUPT_STATUS"
+            data_ctrl_name = f"GPIO_INTF[{pin}] DATA_CTRL"
+
+            self.sb.expect_eq(
+                f"{pad} still reads pending after its level fell",
+                await self._rd32(status_addr, status_name),
+                INTERRUPT_PENDING_BM,
+                evidence="CHK-SMU-LANE-GPIO-BANK",
+            )
+            await self._wr32(status_addr, INTERRUPT_PENDING_BM, status_name)
+            await self._wr32(data_ctrl_addr, GPIO_ARM | INTERRUPT_PENDING_ENABLE_BM, data_ctrl_name)
+            await ClockCycles(self.dut.clk_smu_i, CSR_SETTLE_CYCLES)
+            self.sb.expect_eq(
+                f"acknowledged and then masked, {pad} leaves every bank lane low",
+                self._sample("tb_gpio_bank_interrupt"),
+                0,
+                evidence="CHK-SMU-LANE-GPIO-BANK",
+            )
+
+            for level, value in (("high", 1 << pin), ("back low", 0)):
+                await self._gpio_drive(value)
+                self.sb.expect_eq(
+                    f"{pad} reads pending with its pad {level}",
+                    await self._rd32(status_addr, status_name),
+                    INTERRUPT_PENDING_BM,
+                    evidence="CHK-SMU-LANE-GPIO-BANK",
+                )
+                self.sb.expect_eq(
+                    f"with {pad} driven {level}, only gpio_bank_interrupt_o[{bank}] is high",
+                    self._sample("tb_gpio_bank_interrupt"),
+                    1 << bank,
+                    evidence="CHK-SMU-LANE-GPIO-BANK",
+                )
+
+            await self._wr32(status_addr, INTERRUPT_PENDING_BM, status_name)
+            await ClockCycles(self.dut.clk_smu_i, CSR_SETTLE_CYCLES)
+            self.sb.expect_eq(
+                f"acknowledging {pad} lowers gpio_bank_interrupt_o[{bank}]",
+                self._sample("tb_gpio_bank_interrupt"),
+                0,
+                evidence="CHK-SMU-LANE-GPIO-BANK",
+            )
+            await self._wr32(data_ctrl_addr, GPIO_ARM, data_ctrl_name)
 
     async def _gpio_drive(self, value: int) -> None:
         """Drive ``value`` onto the enabled pads and let it reach the interrupt lanes."""

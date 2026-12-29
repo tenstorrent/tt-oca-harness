@@ -118,7 +118,7 @@ class smc_gpio_data_ctrl_ro_status_test_seq(SmcCsrSeq):
         rw = reg.rw_mask
         lsio = 1 << _LSIO_ENABLE_BIT
         p2c = 1 << _PAD2CORE_BIT
-        assert rw == 0x003F_0031, f"software-writable mask 0x{rw:08x}"
+        assert rw == 0x007F_0031, f"software-writable mask 0x{rw:08x}"
         assert reg.declared_mask == rw | lsio | p2c, f"declared mask 0x{reg.declared_mask:08x}"
         reset = reg.reset_word
         assert reset == 0, f"DATA_CTRL reset word 0x{reset:08x}"

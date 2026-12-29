@@ -36,6 +36,7 @@ _RW_FIELDS = (
     "interrupt_enable",
     "lsio_disable",
     "interrupt_type",
+    "interrupt_pending_enable",
 )
 _BASE = {
     "core2pad": 1,
@@ -45,6 +46,7 @@ _BASE = {
     "interrupt_enable": 1,
     "lsio_disable": 1,
     "interrupt_type": 2,
+    "interrupt_pending_enable": 1,
 }
 _NEW = {
     "core2pad": 0,
@@ -54,6 +56,7 @@ _NEW = {
     "interrupt_enable": 0,
     "lsio_disable": 0,
     "interrupt_type": 1,
+    "interrupt_pending_enable": 0,
 }
 _PG_CONSTANTS = (
     (0x1, "core2pad"),
@@ -62,6 +65,7 @@ _PG_CONSTANTS = (
     (0x10000, "interface_enable"),
     (0x40000, "interrupt_enable"),
     (0x200000, "interrupt_type"),
+    (0x400000, "interrupt_pending_enable"),
 )
 
 STEP_ORDER = (
@@ -160,7 +164,7 @@ class smc_gpio_data_ctrl_rw_values_test_seq(SmcCsrSeq):
             parts.append(f"{field}={_BASE[field]}->{self._field(got, field)}")
             exercised += 1
             await self.csr_write(f"GPIO{_INSTANCE}_{field}_RMW_BASE", dc.addr, base)
-        assert exercised == 7, f"{exercised} of 7 fields exercised"
+        assert exercised == len(_RW_FIELDS), f"{exercised} of {len(_RW_FIELDS)} fields exercised"
         await self._restore("RMW", dc)
         return ", ".join(parts)
 
@@ -174,7 +178,9 @@ class smc_gpio_data_ctrl_rw_values_test_seq(SmcCsrSeq):
             assert owners == [field], f"constant 0x{const:x} sets fields {owners}"
             parts.append(f"0x{const:x}->{field}")
             await self._restore(f"PG_0x{const:x}", dc)
-        assert len(parts) == 6, f"{len(parts)} of 6 constants driven"
+        assert len(parts) == len(_PG_CONSTANTS), (
+            f"{len(parts)} of {len(_PG_CONSTANTS)} constants driven"
+        )
         return ", ".join(parts)
 
     def _nonvac(self) -> None:
@@ -233,8 +239,8 @@ class smc_gpio_data_ctrl_rw_values_test_seq(SmcCsrSeq):
         self._chk(
             "RMW_ISOLATION",
             "CHK-GPIO-DATA-CTRL-RMW-ISOLATION",
-            f"on GPIO instance {_INSTANCE} each of 7 fields changed alone from base "
-            f"0x{self._word(**_BASE):x} with the other six unchanged ({rmw})",
+            f"on GPIO instance {_INSTANCE} each of {len(_RW_FIELDS)} fields changed alone from "
+            f"base 0x{self._word(**_BASE):x} with the others unchanged ({rmw})",
         )
 
         consts = await self._constants(dc)

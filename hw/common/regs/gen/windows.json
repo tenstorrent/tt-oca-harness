@@ -70,6 +70,7 @@
     "smc_top.smc_reset_unit": {"size": "0x1000", "hole": {"rresp": "OKAY", "rdata": "0x0", "bresp": "OKAY"}, "past": {"rresp": "SLVERR", "rdata": "0x0", "bresp": "SLVERR"}},
     "smc_top.gpio_intf_wrap": {"size": "0x1000", "past": {"rresp": "DECERR", "rdata": "0xBADCAB1E", "bresp": "DECERR"}},
     "smc_top.gpio_intf_wrap.gpio_intf": {"size": "0x430", "hole": {"rresp": "OKAY", "rdata": "0x0", "bresp": "OKAY"}, "past": {"rresp": "OKAY", "rdata": "0x0", "bresp": "OKAY"}},
+    "smc_top.gpio_intf_wrap.gpio_intr_summary": {"size": "0x20", "hole": {"rresp": "OKAY", "rdata": "0x0", "bresp": "OKAY"}, "past": {"rresp": "SLVERR", "rdata": "0x0", "bresp": "SLVERR"}},
     "smc_top.smc_avsbus_controller": {"size": "0x1000", "hole": {"rresp": "OKAY", "rdata": "0x0", "bresp": "OKAY"}, "past": {"rresp": "SLVERR", "rdata": "0x0", "bresp": "SLVERR"}},
     "smc_top.smc_i2c_wrap": {"size": "0x1000", "past": {"rresp": "DECERR", "rdata": "0xBADCAB1E", "bresp": "DECERR"}},
     "smc_top.smc_i2c_wrap.i2c": {"size": "0x600", "hole": {"rresp": "OKAY", "rdata": "0x0", "bresp": "OKAY"}, "past": {"rresp": "SLVERR", "rdata": "0x0", "bresp": "SLVERR"}},

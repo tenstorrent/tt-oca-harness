@@ -655,7 +655,9 @@ def _slot_edge_island() -> Island:
     )
 
 
-def _gpio_regs(slot: int) -> tuple[Reg, Reg, Reg]:
+def _gpio_regs(slot: int) -> tuple[Reg, Reg, Reg, Reg]:
+    """The slot's three seeded registers, then INTERRUPT_STATUS, which is never seeded: its
+    pending bit is write-1-to-clear and its test bit sets pending, so it is only written 0."""
     sym = "SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_{}_BASE_ADDR"
     return (
         Reg(
@@ -674,6 +676,9 @@ def _gpio_regs(slot: int) -> tuple[Reg, Reg, Reg]:
             f"GPIO{slot}.ACCESS_FILTER",
             smc_indexed_addr(sym.format("ACCESS_FILTER"), slot),
             GPIO_ACCESS_SEED,
+        ),
+        _r32(
+            f"GPIO{slot}.INTERRUPT_STATUS", smc_indexed_addr(sym.format("INTERRUPT_STATUS"), slot)
         ),
     )
 
@@ -1454,9 +1459,11 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
     async def _gpio(self, port: str, pidx: int) -> int:
         fam = self.fams["GPIO"]
         isl = self.gpio_isl
-        regs = [*isl.neighbours[:3], *isl.regs, *isl.neighbours[3:]]
+        per_slot = len(_gpio_regs(GPIO_K))
+        regs = [*isl.neighbours[:per_slot], *isl.regs, *isl.neighbours[per_slot:]]
         by_addr = {reg.addr: reg for reg in regs}
         landing = {reg.addr: v for reg in regs if (v := _gpio_landing().get(reg.name)) is not None}
+        landing.update((reg.addr, 0) for reg in regs if not reg.seed_mask)
 
         async def read_all(tag: str) -> dict[int, int | None]:
             return {
@@ -1477,8 +1484,8 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
         shapes = (("slot-cross/wr", "S1", True), ("slot-cross/rd", "S2", False))
         orig = await read_all("ORIG")
         seeds = {}
-        for j, slot in zip(GPIO_SEED_J, range(0, len(regs), 3)):
-            for reg, value in zip(regs[slot : slot + 3], _gpio_seeds(j)):
+        for j, slot in zip(GPIO_SEED_J, range(0, len(regs), per_slot)):
+            for reg, value in zip(regs[slot : slot + per_slot], _gpio_seeds(j)):
                 await self._wr(
                     fam, "SEP_IN", f"GPIO_SEED_{reg.name}", reg.addr, value, 4, PROT_PRIVILEGED
                 )
@@ -1512,6 +1519,14 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
                 inside = []
                 for reg in regs:
                     value = after[reg.addr]
+                    if not reg.seed_mask:
+                        fam.compares += 1
+                        if value != 0:
+                            fam.findings.append(
+                                f"{ctx}: {reg.name} @ 0x{reg.addr:x} reads {_hx(value)}, want 0: "
+                                "no beat carries a set bit to it"
+                            )
+                        continue
                     if reg.word in set(words):
                         inside.append(f"{reg.name}:{_hx(value)}")
                         if bresp == OKAY:
@@ -1557,7 +1572,7 @@ class smc_axi_fabric_burst_type_islands_test_seq(SmcCsrSeq):
             self._cell(fam, scen, f"{port}/{shape}")
             n += 1
         for reg in regs:
-            if orig[reg.addr] is not None:
+            if orig[reg.addr] is not None and reg.seed_mask:
                 await self._wr(
                     fam,
                     "SEP_IN",

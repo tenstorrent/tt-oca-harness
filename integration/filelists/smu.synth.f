@@ -721,6 +721,7 @@ hw/ip/efuse/regs/gen/sv/efuse_interface_ctrl_addrmap_pkg.sv
 hw/ip/efuse/regs/gen/sv/efuse_mmr_addrmap_pkg.sv
 hw/ip/entropy_source/regs/gen/sv/entropy_source_addrmap_pkg.sv
 hw/ip/gpio/regs/gen/sv/gpio_intf_addrmap_pkg.sv
+hw/ip/gpio/regs/gen/sv/gpio_intr_summary_addrmap_pkg.sv
 hw/ip/i2c/regs/gen/sv/i2c_addrmap_pkg.sv
 hw/ip/i2c/regs/gen/sv/i2c_ctrl_addrmap_pkg.sv
 hw/ip/i2c/regs/gen/sv/i2c_wrap_addrmap_pkg.sv
@@ -769,6 +770,7 @@ hw/ip/efuse/rtl/efuse_pkg.sv
 hw/ip/entropy_source/regs/gen/sv/entropy_source_reg_pkg.sv
 hw/ip/entropy_source/rtl/entropy_source_pkg.sv
 hw/ip/gpio/regs/gen/sv/gpio_intf_reg_pkg.sv
+hw/ip/gpio/regs/gen/sv/gpio_intr_summary_reg_pkg.sv
 hw/ip/gpio/rtl/gpio_pkg.sv
 hw/ip/i2c/regs/gen/sv/i2c_reg_pkg.sv
 hw/ip/i2c/rtl/i2c_pkg.sv
@@ -967,6 +969,8 @@ hw/ip/entropy_source/rtl/entropy_rosc_array.sv
 hw/ip/gpio/regs/gen/sv/gpio_intf_reg.sv
 hw/ip/gpio/rtl/gpio.sv
 hw/ip/gpio/rtl/gpio_filter.sv
+hw/ip/gpio/regs/gen/sv/gpio_intr_summary_reg.sv
+hw/ip/gpio/rtl/gpio_intr_summary.sv
 hw/ip/i2c/regs/gen/sv/i2c_reg.sv
 hw/ip/i2c/rtl/i2c.sv
 hw/ip/i2c/rtl/i2c_bus_monitor.sv

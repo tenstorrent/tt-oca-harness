@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""GPIO_INTF instance decode and aliasing.
+"""GPIO_INTF instance decode and aliasing, and the interrupt summary window.
 
-Spec sources: hw/ip/gpio/regs/gpio_intf.rdl, doc/programmer/src/smc-programming.adoc.
+Spec sources: hw/ip/gpio/regs/gpio_intf.rdl, hw/ip/gpio/regs/gpio_intr_summary.rdl,
+doc/programmer/src/smc-programming.adoc.
 """
 
 from __future__ import annotations
@@ -21,9 +22,10 @@ class smc_gpio_intf_decode_map_test(smc_base_test):
         "CHK-GPIO-DECODE-NO-ALIAS",
         "CHK-GPIO-DECODE-PG-FORMULA",
         "CHK-GPIO-DECODE-REG-DISTINCT",
+        "CHK-GPIO-DECODE-SUMMARY-WINDOW",
         "CHK-NONVAC",
     )
-    min_evidence = 5
+    min_evidence = 6
 
     auto_protocol_vip = False
 

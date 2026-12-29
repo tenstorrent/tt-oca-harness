@@ -17,6 +17,8 @@ package smc_pkg;
 
   // Peripheral parameters
   localparam int unsigned NumGpioWraps = 67;
+  // Number of 32-pin GPIO interrupt banks.
+  localparam int unsigned NumGpioBanks = (NumGpioWraps + 31) / 32;
 
   // DFD parameters
   localparam int unsigned XtriggerWidth = 2;

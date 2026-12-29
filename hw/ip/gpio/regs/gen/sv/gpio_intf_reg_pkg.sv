@@ -8,7 +8,7 @@ package gpio_intf_reg_pkg;
 
     localparam GPIO_INTF_REG_DATA_WIDTH = 32;
     localparam GPIO_INTF_REG_MIN_ADDR_WIDTH = 4;
-    localparam GPIO_INTF_REG_SIZE = 'hc;
+    localparam GPIO_INTF_REG_SIZE = 'h10;
 
     typedef struct {
         logic next;
@@ -24,7 +24,16 @@ package gpio_intf_reg_pkg;
     } gpio_intf__DATA_CTRL__in_t;
 
     typedef struct {
+        logic next;
+    } gpio_intf__INTERRUPT_STATUS__pending__in_t;
+
+    typedef struct {
+        gpio_intf__INTERRUPT_STATUS__pending__in_t pending;
+    } gpio_intf__INTERRUPT_STATUS__in_t;
+
+    typedef struct {
         gpio_intf__DATA_CTRL__in_t DATA_CTRL;
+        gpio_intf__INTERRUPT_STATUS__in_t INTERRUPT_STATUS;
     } gpio_intf__in_t;
 
     typedef struct {
@@ -56,6 +65,10 @@ package gpio_intf_reg_pkg;
     } gpio_intf__DATA_CTRL__interrupt_type__out_t;
 
     typedef struct {
+        logic value;
+    } gpio_intf__DATA_CTRL__interrupt_pending_enable__out_t;
+
+    typedef struct {
         gpio_intf__DATA_CTRL__core2pad__out_t core2pad;
         gpio_intf__DATA_CTRL__enable_rx_tx__out_t enable_rx_tx;
         gpio_intf__DATA_CTRL__interface_enable__out_t interface_enable;
@@ -63,6 +76,7 @@ package gpio_intf_reg_pkg;
         gpio_intf__DATA_CTRL__interrupt_enable__out_t interrupt_enable;
         gpio_intf__DATA_CTRL__lsio_disable__out_t lsio_disable;
         gpio_intf__DATA_CTRL__interrupt_type__out_t interrupt_type;
+        gpio_intf__DATA_CTRL__interrupt_pending_enable__out_t interrupt_pending_enable;
     } gpio_intf__DATA_CTRL__out_t;
 
     typedef struct {
@@ -107,8 +121,23 @@ package gpio_intf_reg_pkg;
     } gpio_intf__ACCESS_FILTER__out_t;
 
     typedef struct {
+        logic value;
+    } gpio_intf__INTERRUPT_STATUS__pending__out_t;
+
+    typedef struct {
+        logic value;
+    } gpio_intf__INTERRUPT_STATUS__test__out_t;
+
+    typedef struct {
+        gpio_intf__INTERRUPT_STATUS__pending__out_t pending;
+        gpio_intf__INTERRUPT_STATUS__test__out_t test;
+        logic intr;
+    } gpio_intf__INTERRUPT_STATUS__out_t;
+
+    typedef struct {
         gpio_intf__DATA_CTRL__out_t DATA_CTRL;
         gpio_intf__DATA_CTRL_ENABLE__out_t DATA_CTRL_ENABLE;
         gpio_intf__ACCESS_FILTER__out_t ACCESS_FILTER;
+        gpio_intf__INTERRUPT_STATUS__out_t INTERRUPT_STATUS;
     } gpio_intf__out_t;
 endpackage

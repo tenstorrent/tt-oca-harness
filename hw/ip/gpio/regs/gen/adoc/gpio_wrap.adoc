@@ -15,6 +15,7 @@ Top-level GPIO address map composing the interface and control register blocks.
 | 0x4 | <<reg-{regmap-instance}-gpio_wrap-gpio_intf-DATA_CTRL_ENABLE,DATA_CTRL_ENABLE>> | RW a| -
 | 0x8 | <<reg-{regmap-instance}-gpio_wrap-gpio_intf-ACCESS_FILTER,ACCESS_FILTER>> | RW a| GPIO Access Filter Register. WARNING: please read back this register to ensure the filter was written correctly. If you do not do so
 the filter may not update before your next transaction, causing unexpected behavior.
+| 0xC | <<reg-{regmap-instance}-gpio_wrap-gpio_intf-INTERRUPT_STATUS,INTERRUPT_STATUS>> | RW a| Interrupt Status Register. Holds this pin's sticky interrupt pending bit and its test trigger.
 | 0x10 | <<reg-{regmap-instance}-gpio_wrap-gpio_ctrl-CONTROL,CONTROL>> | RW a| -
 |===
 
@@ -31,10 +32,16 @@ lsio_disable is clear. Because the hardware LSIO request outranks interface_enab
 a set value also means the LSIO plane is driving this pad's data and direction.
 This field does not reflect a software-forced selection via lsio_select, which ranks
 below the register interface - it reads 0 in that case even when LSIO drives the pad.
-| 24:22 | `Reserved` | - | - a| Reserved
+| 24:23 | `Reserved` | - | - a| Reserved
+| 22 | `interrupt_pending_enable` | RW | 0x0 a| Interrupt Pending Enable. While set, a set INTERRUPT_STATUS.pending raises this
+pin's bank interrupt and its bit in the interrupt summary's ACTIVE register.
+It masks only those outputs: INTERRUPT_STATUS.pending is set while this bit is
+clear as well.
 | 21:20 | `interrupt_type` | RW | 0x0 a| Interrupt type - 0: active-high level, 1: active-low level, 2: rising edge, 3: falling edge
 | 19 | `lsio_disable` | RW | 0x0 a| When set, LSIO accesses will be blocked from the GPIO interface
-| 18 | `interrupt_enable` | RW | 0x0 a| Interrupt Enable.
+| 18 | `interrupt_enable` | RW | 0x0 a| Interrupt Arm. While set, the condition selected by interrupt_type sets
+INTERRUPT_STATUS.pending and drives the pin's raw interrupt output. While clear,
+the pin's condition sets nothing and the raw interrupt output is low.
 | 17 | `lsio_select` | RW | 0x0 a| Force the LSIO interface to be used from software, when no hardware LSIO request is
 present on this pad. interface_enable has higher priority over this bit. This ranking
 applies to this software force bit only: the hardware lsio_interface_select_i input
@@ -80,6 +87,23 @@ the filter may not update before your next transaction, causing unexpected behav
 | 0 | `write_filter_enable` | RW | 0x0 a| Write Filter Enable. When set, writes require an exact match between AXI AWPROT and awprot_requirement. When clear, writes are unfiltered. PROT does not identify the initiator.
 WARNING: please read back this register to ensure the filter was written correctly. If you do not do so
 the filter may not update before your next transaction, causing unexpected behavior.
+|===
+
+[#reg-{regmap-instance}-gpio_wrap-gpio_intf-INTERRUPT_STATUS]
+=== INTERRUPT_STATUS
+
+[cols="1,3,1,1,6", options="header"]
+|===
+| Bits | Field | Access | Reset | Description
+| 31:2 | `Reserved` | - | - a| Reserved
+| 1 | `test` | W 1P | 0x0 a| Interrupt Test. Writing 1 sets pending, as an armed condition does. Reads 0.
+| 0 | `pending` | RW1C | 0x0 a| Interrupt Pending. Set while DATA_CTRL.interrupt_enable is set and the condition
+selected by DATA_CTRL.interrupt_type holds, or by a write of 1 to test, whatever
+the value of DATA_CTRL.interrupt_pending_enable. Software writes 1 to clear. A
+write of 0, or a write whose byte strobes do not select this field, leaves it
+unchanged; a condition or test in the same cycle as a clearing write wins. A level
+condition sets it again in every cycle while the condition holds and the pin is
+armed.
 |===
 
 [#reg-{regmap-instance}-gpio_wrap-gpio_ctrl-CONTROL]

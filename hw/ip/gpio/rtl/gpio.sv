@@ -11,7 +11,7 @@
 // software select; DATA_CTRL.lsio_disable blocks both LSIO selects.
 // The pad input is synchronized into clk_i by prim_sync3r for the register readback and the
 // interrupt, which DATA_CTRL.interrupt_type selects as active-high level, active-low level,
-// rising edge or falling edge.
+// rising edge or falling edge, and which sets the sticky INTERRUPT_STATUS.pending bit.
 // GPIO control-register access for the pad ring lives elsewhere; this block handles its
 // own interface registers only.
 // core2pad_* and pad2core_* are the pad-facing request wires.
@@ -67,6 +67,15 @@ module gpio
                                                             // registered in clk_i and gated by
                                                             // DATA_CTRL.interrupt_enable; a
                                                             // one-cycle pulse in the edge modes.
+  output logic interrupt_pending_o,                         // INTERRUPT_STATUS.pending,
+                                                            // active-high, held until software
+                                                            // clears it.
+  output logic interrupt_pending_enable_o,                  // DATA_CTRL.interrupt_pending_enable,
+                                                            // the mask of interrupt_pending_o.
+  output logic access_filter_read_enable_o,                 // ACCESS_FILTER.read_filter_enable,
+                                                            // active-high.
+  output logic [2:0] access_filter_arprot_requirement_o,    // ACCESS_FILTER.arprot_requirement,
+                                                            // the AR AxPROT a filtered read needs.
 
   output wire core2pad_o,                                   // Core-to-pad data.
   output wire core2pad_en_o,                                // Core-to-pad output enable,
@@ -317,5 +326,12 @@ module gpio
   end
 
   assign interrupt_o = interrupt && reg__interrupt_enable;
+
+  assign gpio_intf_hwif_in.INTERRUPT_STATUS.pending.next =
+      interrupt_o || gpio_intf_hwif_out.INTERRUPT_STATUS.test.value;
+  assign interrupt_pending_o = gpio_intf_hwif_out.INTERRUPT_STATUS.pending.value;
+  assign interrupt_pending_enable_o = gpio_intf_hwif_out.DATA_CTRL.interrupt_pending_enable.value;
+  assign access_filter_read_enable_o = filter__read_filter_enable;
+  assign access_filter_arprot_requirement_o = filter__arprot_requirement;
 
 endmodule

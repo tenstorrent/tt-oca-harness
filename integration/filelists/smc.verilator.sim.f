@@ -451,6 +451,7 @@ hw/ip/dfd/regs/gen/sv/smc_cla_addrmap_pkg.sv
 hw/ip/efuse/regs/gen/sv/efuse_interface_ctrl_addrmap_pkg.sv
 hw/ip/efuse/regs/gen/sv/efuse_mmr_addrmap_pkg.sv
 hw/ip/gpio/regs/gen/sv/gpio_intf_addrmap_pkg.sv
+hw/ip/gpio/regs/gen/sv/gpio_intr_summary_addrmap_pkg.sv
 hw/ip/i2c/regs/gen/sv/i2c_addrmap_pkg.sv
 hw/ip/i2c/regs/gen/sv/i2c_ctrl_addrmap_pkg.sv
 hw/ip/i2c/regs/gen/sv/i2c_wrap_addrmap_pkg.sv
@@ -477,6 +478,7 @@ hw/ip/efuse/regs/gen/sv/efuse_interface_ctrl_reg_pkg.sv
 hw/ip/efuse/regs/gen/sv/efuse_mmr_reg_pkg.sv
 hw/ip/efuse/rtl/efuse_pkg.sv
 hw/ip/gpio/regs/gen/sv/gpio_intf_reg_pkg.sv
+hw/ip/gpio/regs/gen/sv/gpio_intr_summary_reg_pkg.sv
 hw/ip/gpio/rtl/gpio_pkg.sv
 hw/ip/i2c/regs/gen/sv/i2c_reg_pkg.sv
 hw/ip/i2c/rtl/i2c_pkg.sv
@@ -621,6 +623,8 @@ hw/ip/efuse/rtl/efuse_triple_redundant_comparator.sv
 hw/ip/gpio/regs/gen/sv/gpio_intf_reg.sv
 hw/ip/gpio/rtl/gpio.sv
 hw/ip/gpio/rtl/gpio_filter.sv
+hw/ip/gpio/regs/gen/sv/gpio_intr_summary_reg.sv
+hw/ip/gpio/rtl/gpio_intr_summary.sv
 hw/ip/i2c/regs/gen/sv/i2c_reg.sv
 hw/ip/i2c/rtl/i2c.sv
 hw/ip/i2c/rtl/i2c_bus_monitor.sv

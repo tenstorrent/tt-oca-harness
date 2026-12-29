@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""GPIO interrupt OR halves to PLIC sources 284 and 285.
+"""GPIO bank interrupts on PLIC sources 284 (bank 0) and 285 (banks 1 and 2).
 
-Spec sources: hw/sys/smc/doc/interrupts.adoc, hw/ip/gpio/doc/architecture.adoc.
+Spec sources: hw/sys/smc/doc/interrupts.adoc, hw/ip/gpio/doc/architecture.adoc,
+hw/ip/gpio/regs/gpio_intf.rdl.
 """
 
 from __future__ import annotations
@@ -28,6 +29,8 @@ RAW_BASE = 256
 _RX_ENABLE = 2 << gpio_intf_u32("GPIO_INTF__DATA_CTRL__ENABLE_RX_TX_bp")
 _IF_ENABLE = gpio_intf_u32("GPIO_INTF__DATA_CTRL__INTERFACE_ENABLE_bm")
 _IRQ_ENABLE = gpio_intf_u32("GPIO_INTF__DATA_CTRL__INTERRUPT_ENABLE_bm")
+_PENDING_ENABLE = gpio_intf_u32("GPIO_INTF__DATA_CTRL__INTERRUPT_PENDING_ENABLE_bm")
+_PENDING = gpio_intf_u32("GPIO_INTF__INTERRUPT_STATUS__PENDING_bm")
 _LSIO_DISABLE = gpio_intf_u32("GPIO_INTF__DATA_CTRL__LSIO_DISABLE_bm")
 _LSIO_ENABLE = gpio_intf_u32("GPIO_INTF__DATA_CTRL__LSIO_ENABLE_bm")
 _PAD2CORE = gpio_intf_u32("GPIO_INTF__DATA_CTRL__PAD2CORE_bm")
@@ -48,7 +51,7 @@ STEP_ORDER = (
     "UPPER_TAIL",
     "HOLD",
     "IDLE",
-    "EDGE_PULSE",
+    "EDGE_LATCH",
     "RESTORE",
 )
 CHK_ORDER = (
@@ -57,12 +60,16 @@ CHK_ORDER = (
     "CHK-OR-UPPER-TAIL",
     "CHK-OR-HOLD-UNTIL-ALL-CLEAR",
     "CHK-OR-IDLE",
-    "CHK-OR-EDGE-PULSE",
+    "CHK-OR-EDGE-LATCH",
 )
 
 
 def _data_ctrl(wrap: int) -> int:
     return smc_indexed_addr("SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_DATA_CTRL_BASE_ADDR", wrap)
+
+
+def _interrupt_status(wrap: int) -> int:
+    return smc_indexed_addr("SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_INTERRUPT_STATUS_BASE_ADDR", wrap)
 
 
 class smc_gpio_irq_or_test_seq(SmcCsrSeq):
@@ -146,16 +153,40 @@ class smc_gpio_irq_or_test_seq(SmcCsrSeq):
             )
             await ClockCycles(dut.clk_smc_i, 1)
 
-    def _cfg(self, wrap: int, irq_type: int, irq_enable: bool) -> int:
+    def _cfg(self, wrap: int, irq_type: int, irq_enable: bool, mask: bool) -> int:
         word = _RX_ENABLE | _IF_ENABLE | irq_type | self.lsio_dis[wrap]
-        return word | (_IRQ_ENABLE if irq_enable else 0)
+        return word | (_IRQ_ENABLE if irq_enable else 0) | (_PENDING_ENABLE if mask else 0)
 
-    async def _program(self, wrap: int, irq_type: int, irq_enable: bool) -> None:
-        word = self._cfg(wrap, irq_type, irq_enable)
+    async def _program(
+        self, wrap: int, irq_type: int, irq_enable: bool, mask: bool | None = None
+    ) -> None:
+        """Program DATA_CTRL; the pending mask follows `irq_enable` unless given."""
+        mask = irq_enable if mask is None else mask
+        word = self._cfg(wrap, irq_type, irq_enable, mask)
         await self.csr_write(f"GPIO{wrap}_CFG", _data_ctrl(wrap), word)
 
     async def _arm_level(self, wrap: int) -> None:
         await self._program(wrap, _TYPE_LEVEL_HIGH, True)
+
+    async def _ack(self, wrap: int) -> None:
+        await self.csr_write(f"GPIO{wrap}_ACK", _interrupt_status(wrap), _PENDING)
+
+    async def _release_and_ack(self, wrap: int, line: int, label: str) -> None:
+        """Drive the pad low, require `line` to stay high for HOLD_CYCLES once the raw bit has
+        dropped, then acknowledge the wrap."""
+        dut = cocotb.top
+        self._drive(dut, wrap, 0)
+        await self._wait(
+            f"{label}_raw_clear",
+            lambda: self._bit(self._sample(dut)[0], wrap) == 0,
+            lambda: hex(self._sample(dut)[0]),
+        )
+        await self._hold(
+            f"{label} sticky",
+            1 if line == LOWER_LINE else None,
+            1 if line == UPPER_LINE else None,
+        )
+        await self._ack(wrap)
 
     # ---- steps ----
     async def _s1(self) -> None:
@@ -231,7 +262,7 @@ class smc_gpio_irq_or_test_seq(SmcCsrSeq):
                     f"want {want_raw}"
                 )
             await ClockCycles(dut.clk_smc_i, 1)
-        self._drive(dut, wrap, 0)
+        await self._release_and_ack(wrap, mine, f"wrap{wrap}")
         await self._wait(
             f"wrap{wrap}_line{mine}_clear",
             lambda: self._bit(self._sample(dut)[1], mine) == 0,
@@ -280,12 +311,7 @@ class smc_gpio_irq_or_test_seq(SmcCsrSeq):
         trace = []
         for wrap in (4, 32, 31, 60):
             half = half_of[wrap]
-            self._drive(dut, wrap, 0)
-            await self._wait(
-                f"wrap{wrap}_raw_clear",
-                lambda w=wrap: self._bit(self._sample(dut)[0], w) == 0,
-                lambda: hex(self._sample(dut)[0]),
-            )
+            await self._release_and_ack(wrap, half, f"wrap{wrap}")
             contributors[half].discard(wrap)
             other = UPPER_LINE if half == LOWER_LINE else LOWER_LINE
             if contributors[half]:
@@ -324,21 +350,21 @@ class smc_gpio_irq_or_test_seq(SmcCsrSeq):
                 lambda ln=line: self._bit(self._sample(dut)[1], ln) == 1,
                 lambda: hex(self._sample(dut)[1]),
             )
-            self._drive(dut, wrap, 0)
+            await self._release_and_ack(wrap, line, f"control{wrap}")
             await self._wait(
                 f"control{wrap}_release",
                 lambda ln=line: self._bit(self._sample(dut)[1], ln) == 0,
                 lambda: hex(self._sample(dut)[1]),
             )
-            await self._program(wrap, _TYPE_LEVEL_HIGH, False)
+            await self._program(wrap, _TYPE_LEVEL_HIGH, False, mask=True)
         for wrap in (4, 60):
             line = LOWER_LINE if wrap in LOWER else UPPER_LINE
             self._drive(dut, wrap, 1)
             for i in range(GATE_CYCLES):
                 per = self._sample(dut)[1]
                 assert self._bit(per, line) == 0, (
-                    f"wrap {wrap} pad high with interrupt_enable clear: line [{line}] rose at "
-                    f"cycle {i} ({hex(per)})"
+                    f"wrap {wrap} pad high with interrupt_enable clear and the mask set: line "
+                    f"[{line}] rose at cycle {i} ({hex(per)})"
                 )
                 await ClockCycles(dut.clk_smc_i, 1)
             self._drive(dut, wrap, 0)
@@ -350,12 +376,14 @@ class smc_gpio_irq_or_test_seq(SmcCsrSeq):
             await ClockCycles(dut.clk_smc_i, 1)
         self._mark("IDLE")
         return (
-            f"interrupt_enable clear on wraps {WRAPS}: pads 4 and 60 driven high for {GATE_CYCLES} "
-            f"cycles each left their line 0; then pads low, [29:28]=0 and raw vector 0 for "
+            f"interrupt_enable clear and the mask set on wraps 4 and 60: pads driven high for "
+            f"{GATE_CYCLES} cycles each left their line 0; then pads low, [29:28]=0 and raw vector 0 for "
             f"{IDLE_CYCLES} cycles, after positive controls on wraps 4 and 60 set and released"
         )
 
-    async def _pulse(self, wrap: int) -> tuple[int, int, int]:
+    async def _latch(self, wrap: int) -> tuple[int, int, int]:
+        """Rising edge on `wrap`: the raw bit pulses once, the line rises and holds after the
+        pulse until the acknowledge, then falls."""
         dut = cocotb.top
         line = LOWER_LINE if wrap in LOWER else UPPER_LINE
         other = UPPER_LINE if line == LOWER_LINE else LOWER_LINE
@@ -367,7 +395,7 @@ class smc_gpio_irq_or_test_seq(SmcCsrSeq):
             raw, per = self._sample(dut)
             raw_tr.append(self._bit(raw, wrap))
             line_tr.append(self._bit(per, line))
-            assert self._bit(per, other) == 0, f"wrap {wrap}: [{other}] asserted on edge pulse"
+            assert self._bit(per, other) == 0, f"wrap {wrap}: [{other}] asserted on edge latch"
 
         take()
         assert raw_tr[0] == 0 and line_tr[0] == 0, f"wrap {wrap}: pre-edge raw/line not 0"
@@ -375,48 +403,42 @@ class smc_gpio_irq_or_test_seq(SmcCsrSeq):
         for _ in range(LINE_BOUND + 1):
             await ClockCycles(dut.clk_smc_i, 1)
             take()
-            if 1 in raw_tr and raw_tr[-1] == 0 and 1 in line_tr and line_tr[-1] == 0:
+            if 1 in raw_tr and raw_tr[-1] == 0 and line_tr[-1] == 1:
                 break
         else:
-            self.waits.append((f"pulse{wrap}", LINE_BOUND, "EXPIRED"))
-            raise AssertionError(f"wrap {wrap}: pulse incomplete raw={raw_tr} line={line_tr}")
-        self.waits.append((f"pulse{wrap}", LINE_BOUND, f"done@{len(raw_tr)}"))
+            self.waits.append((f"latch{wrap}", LINE_BOUND, "EXPIRED"))
+            raise AssertionError(f"wrap {wrap}: latch incomplete raw={raw_tr} line={line_tr}")
+        self.waits.append((f"latch{wrap}", LINE_BOUND, f"done@{len(raw_tr)}"))
         for _ in range(PULSE_QUIET_CYCLES):
             await ClockCycles(dut.clk_smc_i, 1)
             take()
-
-        def pulses(tr: list[int]) -> list[int]:
-            widths, run = [], 0
-            for v in tr:
-                if v:
-                    run += 1
-                elif run:
-                    widths.append(run)
-                    run = 0
-            if run:
-                widths.append(run)
-            return widths
-
-        rw, lw = pulses(raw_tr), pulses(line_tr)
-        assert len(lw) == 1, f"wrap {wrap}: line pulses {lw}, want exactly one"
-        assert len(rw) == 1, f"wrap {wrap}: raw pulses {rw}, want exactly one"
-        assert lw[0] <= rw[0], f"wrap {wrap}: line width {lw[0]} wider than raw {rw[0]}"
-        assert lw[0] == rw[0], f"wrap {wrap}: line width {lw[0]} != raw width {rw[0]}"
-        assert not any(line_tr[-PULSE_QUIET_CYCLES:]), f"wrap {wrap}: line not 0 after pulse"
+        raw_rise = raw_tr.index(1)
+        raw_width = sum(raw_tr)
+        line_rise = line_tr.index(1)
+        assert raw_tr[raw_rise : raw_rise + raw_width] == [1] * raw_width, (
+            f"wrap {wrap}: raw pulses {raw_tr}, want exactly one"
+        )
+        assert all(line_tr[line_rise:]), f"wrap {wrap}: line dropped before the ack {line_tr}"
+        await self._ack(wrap)
+        await self._wait(
+            f"latch{wrap}_ack",
+            lambda: self._bit(self._sample(dut)[1], line) == 0,
+            lambda: hex(self._sample(dut)[1]),
+        )
         self._drive(dut, wrap, 0)
         await self._program(wrap, _TYPE_LEVEL_HIGH, False)
-        return line, rw[0], lw[0]
+        return line, raw_width, line_rise - raw_rise
 
     async def _s6(self) -> str:
         out = []
         for wrap in (4, 60):
-            line, rw, lw = await self._pulse(wrap)
+            line, raw_width, lag = await self._latch(wrap)
             out.append(
-                f"wrap{wrap} type2 pulse: [{line}] pulsed once, width {lw} clk_smc_i cycles, "
-                f"raw bit width {rw} clk_smc_i cycles, equal"
+                f"wrap{wrap} type2: raw bit pulsed once for {raw_width} clk_smc_i cycles, "
+                f"[{line}] rose {lag} cycles after it and held until the acknowledge"
             )
-        self._mark("EDGE_PULSE")
-        return "; ".join(out) + f"; line 0 for {PULSE_QUIET_CYCLES} cycles after each"
+        self._mark("EDGE_LATCH")
+        return "; ".join(out) + f"; held at least {PULSE_QUIET_CYCLES} cycles after each pulse"
 
     async def _s7(self) -> None:
         dut = cocotb.top
@@ -425,6 +447,7 @@ class smc_gpio_irq_or_test_seq(SmcCsrSeq):
         mask = ~(_PAD2CORE | _LSIO_ENABLE) & 0xFFFFFFFF
         for wrap in ALL_WRAPS:
             await self.csr_write(f"GPIO{wrap}_RESTORE", _data_ctrl(wrap), 0)
+            await self._ack(wrap)
             word = await self.csr_read(f"GPIO{wrap}_RESTORE_RB", _data_ctrl(wrap))
             assert word & mask == 0, f"wrap {wrap}: DATA_CTRL 0x{word:08x} after restore"
         self._mark("RESTORE")
@@ -444,7 +467,7 @@ class smc_gpio_irq_or_test_seq(SmcCsrSeq):
         )
         self._chk("HOLD", "CHK-OR-HOLD-UNTIL-ALL-CLEAR", await self._s4())
         self._chk("IDLE", "CHK-OR-IDLE", await self._s5())
-        self._chk("EDGE_PULSE", "CHK-OR-EDGE-PULSE", await self._s6())
+        self._chk("EDGE_LATCH", "CHK-OR-EDGE-LATCH", await self._s6())
         await self._s7()
         self.assert_all_reachable(self.accesses, "GPIO_IRQ_OR")
         self._nonvac()
@@ -461,12 +484,12 @@ class smc_gpio_irq_or_test_seq(SmcCsrSeq):
         assert all(b > a for a, b in zip(stamps, stamps[1:])), f"stamps not increasing {stamps}"
         assert tuple(c for _, c in self.chk_steps) == CHK_ORDER, f"checker lines {self.chk_steps}"
         step_ids = [s for s, _ in self.chk_steps]
-        assert step_ids == ["LOWER", "UPPER", "UPPER_TAIL", "HOLD", "IDLE", "EDGE_PULSE"], (
+        assert step_ids == ["LOWER", "UPPER", "UPPER_TAIL", "HOLD", "IDLE", "EDGE_LATCH"], (
             f"checker steps {step_ids}"
         )
         cocotb.log.info(
             "CHK-NONVAC: ordered fence BASELINE < LOWER < UPPER < UPPER_TAIL < HOLD < IDLE < "
-            "EDGE_PULSE < RESTORE; checker lines %s; stamps %s",
+            "EDGE_LATCH < RESTORE; checker lines %s; stamps %s",
             ",".join(c for _, c in self.chk_steps),
             ",".join(f"{s}={ps}" for s, ps in self.steps),
         )

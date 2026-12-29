@@ -11,7 +11,7 @@ from __future__ import annotations
 import cocotb
 from cocotb.utils import get_sim_time
 
-from .smc_addr_map import gpio_intf_u32, smc_indexed_addr
+from .smc_addr_map import gpio_intf_u32, smc_addr, smc_indexed_addr
 from .smc_regblock_field_sweep_utils import SmcRegblockFieldSweepSeq, reg_instances
 
 _ACCESS_FILTER = (
@@ -40,6 +40,12 @@ _PG_BASE = 0xC000_3000
 _PG_STRIDE = 0x10
 _PG_PINS = (0, 32, 64, 66)
 _DISTINCT_INSTANCE = 60
+_SUMMARY_OFFSET = 0x800
+_SUMMARY_WINDOW = 0x20
+_SUMMARY_HOLE = 0xC
+_SUMMARY_LAST_REGISTER = 0x18
+_WRAP_SIZE = 0x1000
+_AXI_RESP_DECERR = 3
 _EVENTS = (
     "SNAPSHOT_TAKEN",
     "ENDPOINT_PATTERNS",
@@ -48,12 +54,14 @@ _EVENTS = (
     "NO_ALIAS",
     "REGISTER_DISTINCT",
     "FORMULA_COMPARE",
+    "SUMMARY_WINDOW",
 )
 _CHK_ORDER = (
     ("ENDPOINT_PATTERNS", "CHK-GPIO-DECODE-ENDPOINTS"),
     ("NO_ALIAS", "CHK-GPIO-DECODE-NO-ALIAS"),
     ("REGISTER_DISTINCT", "CHK-GPIO-DECODE-REG-DISTINCT"),
     ("FORMULA_COMPARE", "CHK-GPIO-DECODE-PG-FORMULA"),
+    ("SUMMARY_WINDOW", "CHK-GPIO-DECODE-SUMMARY-WINDOW"),
 )
 
 
@@ -272,6 +280,13 @@ class smc_gpio_intf_decode_map_test_seq(SmcRegblockFieldSweepSeq):
                         "SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_ACCESS_FILTER_BASE_ADDR", pin
                     ),
                 ),
+                (
+                    "INTERRUPT_STATUS",
+                    0xC,
+                    smc_indexed_addr(
+                        "SMC_TOP_GPIO_INTF_WRAP_GPIO_INTF_INTERRUPT_STATUS_BASE_ADDR", pin
+                    ),
+                ),
             ):
                 assert base + off == reg_addr, (
                     f"pin {pin} {sym}: formula 0x{base + off:08x}, generated map 0x{reg_addr:08x}"
@@ -284,16 +299,55 @@ class smc_gpio_intf_decode_map_test_seq(SmcRegblockFieldSweepSeq):
             assert got == _ACCESS_FILTER_RESET_WORD, (
                 f"pin {pin}: ACCESS_FILTER at formula 0x{base + 8:08x} read 0x{got:08x}"
             )
-            rows.append(f"pin {pin} base 0x{base:08x} ACCESS_FILTER@0x{base + 8:08x}=0x{got:08x}")
+            status = await self.csr_read(
+                f"pin{pin}:formula_interrupt_status", base + 0xC, expected=0
+            )
+            rows.append(
+                f"pin {pin} base 0x{base:08x} ACCESS_FILTER@0x{base + 8:08x}=0x{got:08x} "
+                f"INTERRUPT_STATUS@0x{base + 0xC:08x}=0x{status:x}"
+            )
         assert len(rows) == len(_PG_PINS)
         self._stamp("FORMULA_COMPARE")
         self._chk(
             "FORMULA_COMPARE",
             "CHK-GPIO-DECODE-PG-FORMULA",
             "formula 0xC0003000 + pin*0x10 equals the generated DATA_CTRL address, +0x4 "
-            "DATA_CTRL_ENABLE, +0x8 ACCESS_FILTER; " + "; ".join(rows),
+            "DATA_CTRL_ENABLE, +0x8 ACCESS_FILTER, +0xC INTERRUPT_STATUS; " + "; ".join(rows),
         )
+        self._chk("SUMMARY_WINDOW", "CHK-GPIO-DECODE-SUMMARY-WINDOW", await self._summary_window())
         self._nonvac()
+
+    async def _summary_window(self) -> str:
+        """The summary answers at its own offset; the gap before it and the space after it
+        stay with the wrapper's error responder."""
+        summary = _PG_BASE + _SUMMARY_OFFSET
+        assert smc_addr("SMC_TOP_GPIO_INTF_WRAP_GPIO_INTR_SUMMARY_BASE_ADDR") == summary
+        gap_start = _PG_BASE + _INSTANCES * _PG_STRIDE
+        await self.csr_read("summary:pending0", summary, expected=0)
+        await self.csr_read("summary:active0", summary + 0x10, expected=0)
+        await self.csr_read("summary:last", summary + _SUMMARY_LAST_REGISTER, expected=0)
+        await self.csr_read("summary:hole", summary + _SUMMARY_HOLE, expected=0)
+        await self.csr_read_decerr_zero("summary:past", summary + _SUMMARY_LAST_REGISTER + 4)
+        decerr = (
+            gap_start,
+            summary - 4,
+            summary + _SUMMARY_WINDOW,
+            _PG_BASE + _WRAP_SIZE - 4,
+        )
+        # The wrapper's RDL window spans the gap before the summary, so the monitor counts
+        # DECERR there as a decode failure unless the gap addresses are registered.
+        self.env.axi_monitor.expected_decerr_addrs.update((gap_start, summary - 4))
+        for addr in decerr:
+            await self.csr_read_err_signature(
+                f"wrap:decerr_0x{addr:08x}", addr, resp=_AXI_RESP_DECERR
+            )
+        self._stamp("SUMMARY_WINDOW")
+        return (
+            f"PENDING[0], ACTIVE[0] and the last ACTIVE word at 0x{summary:08x}, +0x10 and "
+            f"+0x{_SUMMARY_LAST_REGISTER:x} answered OKAY 0, the hole at "
+            f"+0x{_SUMMARY_HOLE:x} OKAY 0 and +0x{_SUMMARY_LAST_REGISTER + 4:x} an error with 0; "
+            f"{', '.join(f'0x{a:08x}' for a in decerr)} answered DECERR with the error-slave word"
+        )
 
     def _nonvac(self) -> None:
         assert tuple(s for s, _ in self.events) == _EVENTS, f"event order {self.events}"

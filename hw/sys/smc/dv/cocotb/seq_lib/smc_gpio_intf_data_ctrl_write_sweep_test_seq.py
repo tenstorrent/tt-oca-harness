@@ -8,8 +8,9 @@ instance through one cycle:
 
 * the register read at its reset, recording the hardware LSIO request status
   (`lsio_enable`), which the pad's function fixes for the whole run;
-* `lsio_select` set on its own: the software select ranks below the hardware
-  request, so the status reads what it read at reset;
+* `lsio_select` set beside `interrupt_pending_enable` alone: the software
+  select ranks below the hardware request, so the status reads what it read at
+  reset, and the interrupt is not armed, so the mask cannot raise a bank line;
 * register control of the receiver with `lsio_disable` set, which withdraws
   the hardware request on every pad so the status reads 0, written first with
   `core2pad` clear and then with it set, then the pad driven
@@ -59,6 +60,7 @@ _FIELDS = frozenset(
         "interrupt_enable",
         "lsio_disable",
         "interrupt_type",
+        "interrupt_pending_enable",
     )
 )
 
@@ -202,7 +204,7 @@ class smc_gpio_intf_data_ctrl_write_sweep_test_seq(SmcRegblockFieldSweepSeq):
         lsio_request = 1 if idle & _LSIO_ENABLE else 0
         self.lsio_requests += lsio_request
 
-        word = self.pack_fields(inst, lsio_select=1)
+        word = self.pack_fields(inst, lsio_select=1, interrupt_pending_enable=1)
         await self.csr_write(f"{inst.label}:lsio_select", inst.addr, word)
         await self._read_word(inst, "lsio_select", word, lsio_request, 0)
 
@@ -314,7 +316,8 @@ class smc_gpio_intf_data_ctrl_write_sweep_test_seq(SmcRegblockFieldSweepSeq):
         )
         cocotb.log.info(
             "CHK-GPIO-INTF-DATA-CTRL-WRITE-SWEEP: %d GPIO_INTF DATA_CTRL instances each read "
-            "their RDL reset, took lsio_select on its own, then core2pad, enable_rx_tx, "
+            "their RDL reset, took lsio_select with interrupt_pending_enable, then core2pad, "
+            "enable_rx_tx, "
             "interface_enable, lsio_disable, interrupt_enable and every interrupt_type value "
             "under register control, and were restored to that reset; every readback matched "
             "its predicted word, with lsio_enable reading 0 under lsio_disable and its reset "

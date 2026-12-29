@@ -531,6 +531,12 @@ module smc #(
   output logic [smc_pkg::NumGpioWraps-1:0]  gpio_interrupt_o,    // Interrupt from each GPIO
                                                                  // interface, active-high,
                                                                  // in the SMC clock domain.
+  output logic [smc_pkg::NumGpioBanks-1:0]  gpio_bank_interrupt_o,  // Interrupt of each
+                                                                    // 32-pin GPIO bank,
+                                                                    // active-high, in the SMC
+                                                                    // clock domain; held while
+                                                                    // a pin of the bank is
+                                                                    // pending and enabled.
   output logic [smc_config_pkg::NumUart-1:0] uart_interrupt_o,   // UART interrupt from each
                                                                  // UART on the peripheral
                                                                  // clock, excluding UART
@@ -964,6 +970,7 @@ module smc #(
     .peripheral_interrupts_o               (peripheral_interrupts),
 
     .gpio_interrupt_o                      (gpio_interrupt_o),
+    .gpio_bank_interrupt_o                 (gpio_bank_interrupt_o),
     .uart_interrupt_o                      (uart_interrupt_o),
     .i2c_interrupt_o                       (i2c_interrupt_o),
     .i3c_interrupt_o                       (i3c_interrupt_o),
