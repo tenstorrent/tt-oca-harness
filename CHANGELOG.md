@@ -67,6 +67,13 @@ ports) may change in any release; the notes list what an adopter must change.
   with no source. `ERROR_CODE` now clears only once `STATUS.ERROR` is clear.
   Vendored OpenTitan takes the clear condition of lowRISC/opentitan#31950
   (#3742).
+- A later-chunk start of the SEP secure DMA, `GO` with `INITIAL_TRANSFER`
+  clear, that was refused for a configuration error with bytes left still
+  moved the source and destination address by one beat. After software
+  corrected the error, the next chunk started one beat late, and the image and
+  the digest were wrong. A refused start now captures no address, and the next
+  chunk continues where the last one ended. Vendored OpenTitan takes the
+  address capture condition of tenstorrent/tt-opentitan#6 (#4726).
 - The SMC DV firmware driver returned only bits 7:0 of the Bus Error Unit
   `PHYS_ADDR` from `metal_buserror_get_event_address()`. It now returns the
   full address (#4662).
