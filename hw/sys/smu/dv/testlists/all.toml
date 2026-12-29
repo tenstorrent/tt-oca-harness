@@ -4,16 +4,18 @@
 schema_version = 1
 
 # The SMU regression, run via `run_dv.py --dut smu` (smu_sim_cfg.toml selects
-# this file). One compile profile, compile_smu_chiplet: the wrapper with the
-# real SEP subsystem and EL2 CPU, shared by every leaf, so a regression pays
-# one Verilator build and coverage merges across the whole selection.
+# this file). Every leaf but the two of `test_rst_bypass` shares one compile
+# profile, compile_smu_chiplet: the wrapper with the real SEP subsystem and EL2
+# CPU. `hosted` and `all` thus pay one Verilator build, and coverage merges
+# across the whole selection.
 # Result-reporting policy: only enrolled groups report PASS.
 # Run modes: `sep_rtl` (+skip_fuse_sense, shadow preloads), `sep_rtl_no_shadow`
 # (the lifecycle leaves name their own SEP image) and `sep_rtl_fuse_sense`
 # (real SMC and SEP fuse sense).
 #
-# `all` is every test in this file but the `secure_boot` tests and the two
-# OpenOCD tests, which need an OpenOCD executable. `smoke` is the toolchain-free PR gate,
+# `all` is every test in this file but the `secure_boot` tests, the two OpenOCD
+# tests, which need an OpenOCD executable, and the two `test_rst_bypass`
+# tests, which need a second build. `smoke` is the toolchain-free PR gate,
 # `hosted` the toolchain-free nightly set, `fw_boot` the firmware boot smokes
 # with the SMC firmware fabric leaf, and `elaboration` the elaboration leaf
 # alone.
@@ -2886,6 +2888,50 @@ args = [
   "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/default_sep_efuse_shadow_reg.preload",
 ]
 
+# TEST_DEV image with no disable bit set: the SMC STAP is open.
+[[tests]]
+name = "smu_smc_dm_test_rst_bypass_test"
+module = "smu_smc_dm_test_rst_bypass_test"
+target = "test_rst_bypass"
+firmware = { name = "elaboration", mode = "elaboration" }
+seed = 1
+timeout_sec = 1800
+tags = ["dtp", "smc", "dmi", "stap", "lifecycle", "test_mode"]
+run_modes = ["sep_rtl"]
+args = [
+  "+smc_efuse_hex=smc_efuse_default.hex",
+  "+sep_efuse_hex=sep_efuse_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
+  "+sep_itcm_hex=sep_itcm_default.hex",
+  "+sep_dtcm_hex=sep_dtcm_default.hex",
+  # +skip_fuse_sense: no OTP/eFuse data is read.
+  "+skip_fuse_sense",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload",
+]
+
+# TEST_DEV image with SYS_DIS CHIPLET_DBG (bit 1) set: the SMC STAP is disabled.
+[[tests]]
+name = "smu_smc_dm_test_rst_bypass_stap_dis_test"
+module = "smu_smc_dm_test_rst_bypass_stap_dis_test"
+target = "test_rst_bypass"
+firmware = { name = "elaboration", mode = "elaboration" }
+seed = 1
+timeout_sec = 1800
+tags = ["dtp", "smc", "dmi", "stap", "lifecycle", "test_mode"]
+run_modes = ["sep_rtl"]
+args = [
+  "+smc_efuse_hex=smc_efuse_default.hex",
+  "+sep_efuse_hex=sep_efuse_default.hex",
+  "+sep_boot_rom_image=sep_boot_rom_default.hex",
+  "+sep_itcm_hex=sep_itcm_default.hex",
+  "+sep_dtcm_hex=sep_dtcm_default.hex",
+  # +skip_fuse_sense: no OTP/eFuse data is read.
+  "+skip_fuse_sense",
+  "+smc_shadow_reg_preload={repo_root}/hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload",
+  "+sep_shadow_reg_preload={repo_root}/hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev_sys_dis_chiplet_dbg.preload",
+]
+
 [[tests]]
 # The aperture windows are programmed through the SEP debug module's system
 # bus over JTAG DMI around the inbound ext_in transfers, so the span is set by
@@ -4506,6 +4552,19 @@ tests = [
 ]
 expected_count = 176
 
+# The tests of the build with SMC_DM_TEST_RST_BYPASS_ENABLE = 1 and
+# JTAG_TEST_RST_BYPASS_ENABLE = 1. They are not in `hosted`, because a group with
+# a second target builds a second wrapper model in the same job. They are not in
+# `all`, because the VCS coverage setup of this DUT names one design database, and
+# the runner refuses to merge a second target.
+[[groups]]
+name = "test_rst_bypass"
+tests = [
+  "smu_smc_dm_test_rst_bypass_test",
+  "smu_smc_dm_test_rst_bypass_stap_dis_test",
+]
+expected_count = 2
+
 # The VCS run of record of the AXI protocol checkers in tb_wrapper_top.sv: the
 # leaves that drive the checked links, all but one of which name a checker with a
 # +axi_sva_need_* plusarg while smu_axi_out_outstanding_test drives smu_out. Run it as
@@ -4529,8 +4588,8 @@ tests = [
   "smu_axi_sep_reset_in_flight_test",
 ]
 
-# `--items all`: every test in this file, so this group is the whole SMU
-# regression. Anything added to this file belongs here too, so that
+# `--items all`: every test in this file but the exceptions that the file header
+# names. Any other test added for compile_smu_chiplet belongs here too, so that
 # `--items all` keeps meaning "all of it". Scenarios that cannot run or cannot
 # pass on this bench are not entries here; hw/sys/smu/dv/docs/SMU_DEFERRED_DISPOSITION.adoc
 # records them and why.

@@ -34,6 +34,8 @@ per observed item. Expected values never originate here.
   ext_jtag_ports   expected: ``DtpExtJtagPortsRefModel``. Observed: the
                    outputs of each ``DtpExtJtagPortsMonitor`` sample; one
                    verdict per sample names every output that differs.
+  tap_reset        expected: ``DtpTapResetRefModel``. Observed: ``rst_n`` and
+                   ``chrst_n`` of each ``DtpTapResetMonitor`` sample.
 
 A required feature (``DtpEnvCfg.required_features``, set by the test) that
 ends with zero comparisons fails the run. ``ir_decode`` is required only in a
@@ -61,6 +63,8 @@ from .dtp_ext_jtag_ports_item import DtpExtJtagPortsItem
 from .dtp_jtag2axi_model import strobe_lanes
 from .dtp_jtag2axi_status_item import DtpJtag2AxiStatusItem
 from .dtp_jtag_scan_builder import DtpJtagScanBuilder
+from .dtp_tap_reset_item import DtpTapResetItem
+from .dtp_tap_reset_ref_model import TAP_RESET_CHRST_N_BIT, TAP_RESET_RST_N_BIT
 from .dtp_types import (
     DTP_FEATURE_BYPASS,
     DTP_FEATURE_EXT_JTAG_PORTS,
@@ -68,6 +72,7 @@ from .dtp_types import (
     DTP_FEATURE_IR_DECODE,
     DTP_FEATURE_JTAG2AXI_REQ,
     DTP_FEATURE_JTAG2AXI_STATUS,
+    DTP_FEATURE_TAP_RESET,
     DTP_FEATURE_XTRIG_CSR,
     DTP_FEATURE_XTRIG_DECODE,
 )
@@ -80,7 +85,7 @@ __all__ = ["DtpScoreboard"]
 
 
 class DtpScoreboard(OcahScoreboard):
-    """The eight DTP features over their monitor and reference-model streams."""
+    """The nine DTP features over their monitor and reference-model streams."""
 
     def __init__(self, name: str, parent: object) -> None:
         super().__init__(name, parent)
@@ -106,6 +111,7 @@ class DtpScoreboard(OcahScoreboard):
             DTP_FEATURE_JTAG2AXI_REQ,
             DTP_FEATURE_JTAG2AXI_STATUS,
             DTP_FEATURE_EXT_JTAG_PORTS,
+            DTP_FEATURE_TAP_RESET,
         ):
             self.add_feature(feature)
         for feature in sorted(self.cfg.required_features):
@@ -216,6 +222,8 @@ class DtpScoreboard(OcahScoreboard):
             self._compare_jtag2axi_status(observed, expected)
         elif feature == DTP_FEATURE_EXT_JTAG_PORTS:
             self._compare_ext_jtag_ports(observed, expected)
+        elif feature == DTP_FEATURE_TAP_RESET:
+            self._compare_tap_reset(observed, expected)
         else:
             super().compare_pair(feature, observed, expected)
 
@@ -344,6 +352,28 @@ class DtpScoreboard(OcahScoreboard):
             expected=self._outputs_string(expected.outputs, mismatched),
             observed=self._outputs_string(observed.outputs, mismatched),
             context=context,
+        )
+
+    def _compare_tap_reset(self, observed: object, expected: object) -> None:
+        """One verdict per reset sample, over ``rst_n`` and ``chrst_n``."""
+        if not isinstance(observed, DtpTapResetItem) or not isinstance(expected, DtpExpectedItem):
+            raise TypeError(f"tap_reset: unexpected pair {type(observed)}, {type(expected)}")
+        if not expected.compare:
+            return
+        if observed.rst_n is None or observed.chrst_n is None:
+            self.record_compare(
+                DTP_FEATURE_TAP_RESET,
+                passed=False,
+                expected=f"0x{expected.expected:x}",
+                observed=f"rst_n={observed.rst_n} chrst_n={observed.chrst_n} (None is X or Z)",
+                context=expected.context,
+            )
+            return
+        resets = (observed.rst_n << TAP_RESET_RST_N_BIT) | (
+            observed.chrst_n << TAP_RESET_CHRST_N_BIT
+        )
+        self.compare_equal(
+            DTP_FEATURE_TAP_RESET, resets, expected.expected & expected.mask, expected.context
         )
 
     @staticmethod

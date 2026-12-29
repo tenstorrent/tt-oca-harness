@@ -10,7 +10,9 @@
 // spanning the STAP chain) or a re-shifted instruction scan leaves it
 // unknown until the next plain load or TAP reset. Test-Logic-Reset by TRST
 // or TMS, and power-on reset, load the device-identification instruction
-// (IEEE 1149.1 6.1.1).
+// (IEEE 1149.1 6.1.1). While test mode bypasses the Test-Logic-Reset reset,
+// a TMS reset moves the TAP state alone, and TRST and power-on reset are the
+// only resets.
 //
 // The model also tracks the PTAP 3DCR, {stap_sel, config_hold}. The 3DCR
 // takes TDI directly, so Update-DR under TAP_3DCR latches the last two bits
@@ -55,7 +57,9 @@ class dtp_jtag_ir_model;
 
   // One completed TCK cycle or a TRST edge. Returns 1 when an instruction
   // became active on this event (the cycle leaving Update-IR).
-  function bit on_event(ocah_jtag_event t);
+  // tlr_rst_bypassed is the dtp_tb_if member of that name: while it is set,
+  // Test-Logic-Reset by TMS keeps the instruction and the 3DCR.
+  function bit on_event(ocah_jtag_event t, bit tlr_rst_bypassed);
     bit committed = 1'b0;
     if (t.kind == OCAH_JTAG_EV_TRST) begin
       if (t.trst_asserted) hard_reset();
@@ -68,7 +72,7 @@ class dtp_jtag_ir_model;
     if (m_tap == OCAH_JTAG_UPDATE_IR) committed = commit_instruction();
     if (m_tap == OCAH_JTAG_UPDATE_DR) commit_data_scan();
     m_tap = ocah_jtag_next_state(m_tap, t.tms);
-    if (m_tap == OCAH_JTAG_TEST_LOGIC_RESET) begin
+    if (m_tap == OCAH_JTAG_TEST_LOGIC_RESET && !tlr_rst_bypassed) begin
       reset_tap();
       if (!m_ptap_config_hold) m_ptap_select = 1'b0;
     end

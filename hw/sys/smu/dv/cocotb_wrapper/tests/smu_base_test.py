@@ -334,6 +334,8 @@ class smu_base_test(uvm_test):
         "tb_mbist_abort",
         "tb_mem_repair_hold",
         "tb_mbist_hold",
+        "tb_test_en",
+        "tb_scan_rst_assert",
         "tb_ss_reset_incomplete",
         "tb_chiplet_secondary",
         "tb_cool_reset_pin",

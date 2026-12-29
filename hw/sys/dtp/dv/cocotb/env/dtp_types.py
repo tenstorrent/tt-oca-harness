@@ -37,6 +37,7 @@ __all__ = [
     "DTP_FEATURE_IR_DECODE",
     "DTP_FEATURE_JTAG2AXI_REQ",
     "DTP_FEATURE_JTAG2AXI_STATUS",
+    "DTP_FEATURE_TAP_RESET",
     "DTP_FEATURE_XTRIG_CSR",
     "DTP_FEATURE_XTRIG_DECODE",
     "DTP_IR_CAPTURE_PATTERN",
@@ -97,6 +98,7 @@ DTP_FEATURE_XTRIG_DECODE = "xtrig_decode"
 DTP_FEATURE_JTAG2AXI_REQ = "jtag2axi_req"
 DTP_FEATURE_JTAG2AXI_STATUS = "jtag2axi_status"
 DTP_FEATURE_EXT_JTAG_PORTS = "ext_jtag_ports"
+DTP_FEATURE_TAP_RESET = "tap_reset"
 
 # TCK cycles from the Update-DR of a DMI read or write to the first DMI
 # capture or update that finds it complete: the request crosses into the

@@ -38,7 +38,7 @@ class dtp_ir_decode_ref_model extends ocah_ref_model #(ocah_jtag_event, dtp_expe
   function void write(ocah_jtag_event t);
     dtp_expected_item exp;
     void'(m_model.sync_power_on_reset(tb_vif.por_assert_count));
-    if (!m_model.on_event(t)) return;
+    if (!m_model.on_event(t, tb_vif.tlr_rst_bypassed)) return;
     exp           = dtp_expected_item::type_id::create("exp");
     exp.timestamp = t.timestamp;
     exp.expected  = 64'd1 << m_model.ir();

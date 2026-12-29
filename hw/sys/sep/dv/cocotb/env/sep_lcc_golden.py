@@ -456,8 +456,10 @@ def fuse_dft_disable_expected(feat_ctrl: int) -> dict[str, int]:
     }
 
 
-# lc_tx_t encodings (vendor/lowRISC/opentitan/upstream/hw/ip/lc_ctrl/rtl/lc_ctrl_pkg.sv),
-# as the bit string that ``str(port.value)`` gives, so an X or Z bit equals neither.
+# lc_tx_t codes. hw/sys/sep/doc/lifecycle_controller.adoc:877-881 gives the input "as an
+# `lc_tx_t`: `On` while the Case 3 paths are open, `Off` otherwise", so the enum of that type
+# (vendor/lowRISC/opentitan/upstream/hw/ip/lc_ctrl/rtl/lc_ctrl_pkg.sv:60-63) defines the bits.
+# Bit strings as ``str(port.value)`` gives them, so an X or Z bit equals neither.
 LC_TX_ON = "0101"
 LC_TX_OFF = "1010"
 

@@ -26,6 +26,7 @@ module dtp_fcov (
   input wire [15:0] tap_state_i,     // one-hot jtag_tap_pkg::tap_state_e
   input wire [63:0] inst_decoded_i,  // one-hot decoded IR
   input wire        stap_select_i,   // PTAP TAP_3DCR select: the STAP chain return drives TDO
+  input wire        tlr_rst_bypassed_i,  // test_en_i holds the TAP resets off Test-Logic-Reset
   input wire sep_lifecycle_ctrl_pkg::dbg_disable_t dbg_disable_i
 );
 
@@ -94,12 +95,14 @@ module dtp_fcov (
   // Select-IR-Scan TMS=1 arc.
   wire tms_to_tlr_e = (tap_state_prev == jtag_tap_pkg::SELECT_IR_SCAN)
       && tms_prev && (tap_state_i == jtag_tap_pkg::TEST_LOGIC_RESET);
+  // Test-Logic-Reset loads IDCODE unless the reset bypass is active.
+  wire tlr_loads_idcode = (tap_state_i == jtag_tap_pkg::TEST_LOGIC_RESET) && !tlr_rst_bypassed_i;
 
   always_ff @(posedge tck_i) begin
     tap_state_q <= tap_state_i;
     tms_q       <= tms_i;
     trst_q      <= trst_ni;
-    if (tap_state_i == jtag_tap_pkg::TEST_LOGIC_RESET || in_reset) begin
+    if (tlr_loads_idcode || in_reset) begin
       ir_loaded_since_tlr <= 1'b0;
     end else if (tap_state_i == jtag_tap_pkg::UPDATE_IR) begin
       ir_loaded_since_tlr <= 1'b1;
@@ -113,7 +116,7 @@ module dtp_fcov (
       last_reset_q <= RstTrst;
     end else if (por_seen) begin
       last_reset_q <= RstPor;
-    end else if (tms_to_tlr_e) begin
+    end else if (tms_to_tlr_e && tlr_loads_idcode) begin
       last_reset_q <= RstTms;
     end
   end

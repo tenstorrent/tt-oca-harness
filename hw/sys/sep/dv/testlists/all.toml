@@ -83,7 +83,7 @@ tests = ["sep_axi_smoke_test"]
 # - sep_km_otp_interface_rand_test, VCS only (km.toml `tools`). It grades the KM
 #   OTP integrity legs through the HK-OTP inject.
 name = "all"
-expected_count = 342
+expected_count = 343
 # Listed longest first by each entry's longest measured leaf time, over every
 # measured seed. An entry with no measured time is placed by its estimated time.
 # Place a new test by its runtime.
@@ -324,6 +324,7 @@ tests = [
     "sep_lcc_feat_ctrl_state_matrix_rand_test_rma_chiplet_c",
     "sep_lcc_feat_ctrl_state_matrix_rand_test_test_dev_b",
     "sep_lcc_feat_ctrl_state_matrix_rand_test_prod_b",
+    "sep_lcc_feat_ctrl_state_matrix_rand_test_leg_e",
     "sep_lcc_lc_state_w1s_prod_end_test",
     "sep_lcc_lc_state_w1s_transient_test",
     "sep_lcc_lc_state_w1s_prod_demote_test",
@@ -571,6 +572,7 @@ tests = [
     "sep_lcc_feat_ctrl_state_matrix_rand_test_rma_chiplet_c",
     "sep_lcc_feat_ctrl_state_matrix_rand_test_test_dev_b",
     "sep_lcc_feat_ctrl_state_matrix_rand_test_prod_b",
+    "sep_lcc_feat_ctrl_state_matrix_rand_test_leg_e",
     "sep_efuse_transient_rma_rand_test",
     "sep_efuse_transient_rma_rand_test_legb",
     "sep_efuse_transient_rma_rand_test_prod",
@@ -1299,7 +1301,7 @@ tests = [
 # Convenience group of the eFuse, lifecycle and SEC_DIS tests.
 # It is not a VPLAN group: `all` and `cpu_stub` hold the same tests.
 name = "phase3_efuse_lifecycle"
-expected_count = 25
+expected_count = 26
 tests = [
     "sep_efuse_window_decode_reset_test",
     "sep_efuse_field_layout_rand_test",
@@ -1308,6 +1310,7 @@ tests = [
     "sep_lcc_feat_ctrl_state_matrix_rand_test_rma_chiplet_c",
     "sep_lcc_feat_ctrl_state_matrix_rand_test_test_dev_b",
     "sep_lcc_feat_ctrl_state_matrix_rand_test_prod_b",
+    "sep_lcc_feat_ctrl_state_matrix_rand_test_leg_e",
     "sep_efuse_transient_rma_rand_test",
     "sep_efuse_transient_rma_rand_test_legb",
     "sep_efuse_transient_rma_rand_test_prod",

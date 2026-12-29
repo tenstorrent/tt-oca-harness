@@ -978,9 +978,13 @@ Scheduled and manually dispatched pipelines always run in full.
 | `make lint-slang-all BLOCK=smu` / `BLOCK=aou`
 
 | `lint-sv-verilator`
-| `lint-sv-verilator/<block>` for `aou`, `dtp`, `sep`, `smc`, and `smu`
+| `lint-sv-verilator/<block>` for `aou`, `dtp`, `sep`, `smc`, and `smu`, plus
+`dtp-test-rst-bypass` and `smc-test-rst-bypass`
 | `make lint-verilator-all [BLOCK=<block>]`, plus
-`make lint-verilator-public-all BLOCK=smu` on the `smu` row
+`make lint-verilator-public-all BLOCK=smu` on the `smu` row. The
+`test-rst-bypass` rows add
+`OCAH_LINT_VERILATOR_EXTRA_FLAGS=-GJTAG_TEST_RST_BYPASS_ENABLE=1` for `dtp`
+and `OCAH_LINT_VERILATOR_EXTRA_FLAGS=-GDM_TEST_RST_BYPASS_ENABLE=1` for `smc`
 
 | `lint-sv-verible` (disabled in CI)
 | `lint-sv-verible`

@@ -5,12 +5,14 @@
 // reach the property module through this port list only; the RTL carries no properties.
 
 bind jtag_ptap dtp_reset_props #(
-  .NUM_IC_RESET(NumIcReset)
+  .NUM_IC_RESET           (NumIcReset),
+  .TEST_RST_BYPASS_ENABLE (TEST_RST_BYPASS_ENABLE)
 ) u_dtp_reset_props (
   .tck_i              (client_tap_ctrl_i.tck),
   .client_trst_ni     (client_tap_ctrl_i.trst_n),
   .pwr_on_rst_ni      (pwr_on_rst_ni),
   .jtag_trst_ni       (jtag_trst_n),
+  .test_en_i          (test_en_i),
   .state_i            (current_state_o),
   .inst_i             (inst_decoded_o),
   .tlr_flag_i         (u_jtag_tap_ctrlr.test_logic_reset),
