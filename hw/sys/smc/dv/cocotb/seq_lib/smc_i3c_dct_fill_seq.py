@@ -4,13 +4,18 @@
 
 `DCT_structure.rdl` makes every DCT field read-only to software; the controller
 writes one entry per target it assigns a dynamic address to. This sequence puts
-two pin-level targets on the bus of each of the six instances
+fourteen pin-level targets on the bus of each of the six instances
 (`smc_i3c_target_model.py`), queues one ENTDAA command per instance, the last
 before the first ENTDAA ends, and compares every entry written with what the
 target that won that round sent and holds.
 
+**Address order.** One command with `DEV_COUNT` 14 assigns from consecutive DAT
+entries: the target of round N takes the address of entry `DEV_INDEX` + N - 1.
+The fourteen addresses of an instance all differ, so a round that reads the entry
+of another round gives an address the compare refuses.
+
 **Index.** `DCT_SECTION_OFFSET.TABLE_INDEX` ("Index to DCT used during ENTDAA")
-is checked to read 0 first, so the assignments belong in entries 0 and 1. No
+is checked to read 0 first, so the assignments belong in entries 0 to 13. No
 document states where a second command continues, so each instance runs one.
 
 **Expected values.** `index.adoc` of the wrapper states the layout: `PID_HI`
@@ -22,10 +27,10 @@ targets take the DAT entries in ascending order of their identity.
 
 **Values.** Every instance has its own targets, and no identity and no dynamic
 address is used twice across the six, so an entry read from another instance's
-table, or from another index, does not match. The two targets of an instance
-have complementary PID, BCR, DCR and dynamic address, so each declared bit of
-the entry, the parity bit included, is 0 in one entry and 1 in the other
-(asserted when the plan is built).
+table, or from another index, does not match. The targets of an instance come in
+pairs with complementary PID, BCR and DCR, and the addresses in complementary
+pairs, so each declared bit of the entry, the parity bit included, is 0 in one
+entry and 1 in another (asserted when the plan is built).
 
 **Bench contention guard.** The bench forms the bus level of I3C1 to I3C5 as the
 AND of the controller's and the targets' pulls, which stands for the pad only
@@ -70,7 +75,7 @@ from .smc_pad_table import pad_index
 NUM_I3C = smc_addr("SMC_TOP_OCA_I3C_WRAP_I3C_CSR_DCT_NUM")
 #: Even: the targets come in complementary pairs. DEV_COUNT[29:26] of the HCI
 #: Address Assignment command holds at most 15.
-TARGETS_PER_INSTANCE = 2
+TARGETS_PER_INSTANCE = 14
 #: Window slot that aliases entry 0 (memmap.adoc).
 ALIAS_SLOT = 16
 #: DCT_SECTION_OFFSET.TABLE_INDEX is bits 23:19 (oca_i3c_wrap.adoc).
@@ -84,7 +89,7 @@ DROPPED_WORDS = (0xA5C3_1E7B, 0x5A3C_E184, 0xFFFF_FFFF, 0x0F1E_2D3C)
 #: Constant of the generator that spreads the identities; not the run's seed.
 PLAN_CONSTANT = 0x1C3
 #: Bound of the wait for the six assignments, in steps of WAIT_STEP core clocks.
-WAIT_STEPS = 500
+WAIT_STEPS = 1000
 WAIT_STEP = 200
 
 
@@ -141,7 +146,7 @@ def _both_values(targets: list[I3cTarget], addrs: list[int]) -> bool:
 
 
 class smc_i3c_dct_fill_seq(SmcI3cHostSeq):
-    """Assign two targets on every I3C instance and grade the DCT entries they fill."""
+    """Assign fourteen targets on every I3C instance and grade the DCT entries they fill."""
 
     def __init__(self, name: str = "smc_i3c_dct_fill_seq") -> None:
         super().__init__(name)
