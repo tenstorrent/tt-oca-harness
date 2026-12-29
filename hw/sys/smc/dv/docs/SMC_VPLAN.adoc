@@ -50484,6 +50484,10 @@ draws nothing from the seed.
 
 Drive `smc_cpu_mmio_read_wedge_test_seq`. Each checker below is a named compare the DUT can fail; a token is emitted only after that compare holds.
 
+The ARCACHE of the first firmware read, sampled at its SYS_OUT AR handshake, is logged as
+`OBS-CPU-MMIO-CACHE`, not compared, with the open spec question: which AxCACHE does a CPU MMIO
+access carry? No alias region is programmed. An X or Z in the value fails the leaf.
+
 *Checkers*:
 
 [cols="1,2",options="header",]
@@ -50533,6 +50537,10 @@ draws nothing from the seed.
 *Test Procedure*:
 
 Drive `smc_cpu_mmio_write_wedge_test_seq`. Each checker below is a named compare the DUT can fail; a token is emitted only after that compare holds.
+
+The AWCACHE of the first firmware write, sampled at its SYS_OUT AW handshake, is logged as
+`OBS-CPU-MMIO-CACHE`, not compared, with the open spec question: which AxCACHE does a CPU MMIO
+access carry? No alias region is programmed. An X or Z in the value fails the leaf.
 
 *Checkers*:
 
@@ -57753,6 +57761,10 @@ burst with the watchdog warm reset and asserts the drain reading under `expect_f
 |The self-isolate release comes four cycles after SRAM initialisation completes and the cores are out of reset.
 |Which clock edge starts the count of four. Source: `hw/sys/smc/doc/cpu.adoc` (CPU AXI Isolation, the self-isolate release on cold boot).
 |`smc_cpu_boot_release_sequence_test` measures the release in `clk_smc_i` rises and grades the order of the boot terms; the count itself is logged.
+|<<smc-vplan-area-cpu,CPU>>
+|The AxCACHE of a CPU MMIO access at the SYS_OUT port.
+|Which AxCACHE an uncached CPU load or store carries, and whether its modifiable bit is always set. The documents state that an uncached range bypasses the L1 D-cache and that a transaction outside every alias region keeps the AxCACHE its initiator issued; they do not state the value the CPU issues. Source: `hw/sys/smc/doc/cpu.adoc` (Physical Memory Attributes); `hw/sys/smc/doc/fabric.adoc` (Outbound Traffic Flow).
+|`smc_cpu_mmio_write_wedge_test` and `smc_cpu_mmio_read_wedge_test` log the value of the first firmware store and load (`OBS-CPU-MMIO-CACHE`) without comparing it, and fail on an X or Z in it.
 |<<smc-vplan-area-jtag,JTAG>>
 |A disabled trace sink that still receives trace.
 |What the sink does with trace that arrives after its enable is cleared. Source: `integration/rdl/smc/dfd_dst.rdl` (`Trdstcontrol`).
