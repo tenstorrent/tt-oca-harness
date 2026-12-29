@@ -4779,7 +4779,7 @@ The column "Tests that use it" names the entries whose checks read the tap.
 |`dbg_sb_req` and `dbg_sb_rsp`
 |Read-only tap
 |The system-bus master port of the debug module: ID bits, AxSIZE, AxLEN, AxPROT, W strobes and beat shape.
-|`sep_debug_master_target_matrix_test` (CHK-DBG-SBA and the other system-bus checks, CHK-DBG-AXPROT, CHK-DBG-SEPDBG-BLOCKED), `sep_cpu_reset_entry_test_wdt_store` and `sep_cpu_reset_entry_test_rma_sip_wdt_store` (CHK-WDT-STORE-RESP, CHK-WDT-SB64-READ)
+|`sep_debug_master_target_matrix_test` (CHK-DBG-SBA, CHK-DBG-SB-NARROW, CHK-DBG-SB-SIZE, CHK-DBG-ALIAS-MOVE, CHK-ALIAS-OUTSIDE, CHK-DBG-POOL-RD, CHK-DBG-POOL-WR, CHK-DBG-EXT, CHK-DBGID-POOL-WR, CHK-DBG-ABR-WR, CHK-DBG-ABR-RD, CHK-DBG-NC, CHK-DBG-REMAP, CHK-DBG-OUT-BLOCKED, CHK-DBG-SBA-ISO, CHK-DBG-SBA-REG, CHK-DBG-SBA-CRYPTO, CHK-DBG-AXPROT, CHK-DBG-SEPDBG-BLOCKED), `sep_cpu_reset_entry_test_wdt_store` and `sep_cpu_reset_entry_test_rma_sip_wdt_store` (CHK-WDT-STORE-RESP, CHK-WDT-SB64-READ)
 |<<sep-vplan-phase3-mem-boot-reset,Memory, boot, reset>>
 |PR-DBG-IN and PR-DBG-OUT
 |Read-only tap
