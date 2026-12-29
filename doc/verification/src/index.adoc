@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: CC-BY-4.0
+// SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
+
+= Design Verification Guide
+
+This guide shows how to run the design verification (DV) and formal
+verification (FV) flows of the OCA Harness and how its testbenches work. It
+also links to the test plans, which say what each test checks.
+
+== Run the flows
+
+One command lists every design under test (DUT), and one command runs a DUT:
+
+[source,bash]
+----
+python3 tools/dv/run_dv.py --list
+python3 tools/dv/run_dv.py --dut smc --items smoke
+----
+
+* xref:run-dv.adoc[DV and FV Runner] explains the options, the result files and
+  how to debug a failed run.
+* xref:run-dashboard.adoc[DV and FV Dashboard] explains how completed runs become
+  the reports on the
+  https://docs.tenstorrent.com/tt-oca-harness/ocah-home/latest/dashboard.html[verification
+  dashboard].
+* xref:interfaces.adoc[DV Infrastructure Interfaces] lists the files and the
+  command lines that connect the tools.
+* xref:runbook.adoc[DV Infrastructure Runbook] explains how to operate the
+  scheduled runs.
+
+== Find a testbench or a test plan
+
+xref:shared-dv-guide.adoc[Shared DV and VIP Guide] describes the verification
+IP (VIP) and the rules that every testbench shares. Each subsystem has these
+documents:
+
+[cols="1,2,3,3",options="header"]
+|===
+|Subsystem |Testbench |Test plans |Coverage plans
+
+|DTP
+|xref:dtp-testbench.adoc[DTP testbench]
+|link:../../../hw/sys/dtp/dv/docs/DTP_VPLAN.adoc[DTP test plan]
+|link:../../../hw/sys/dtp/dv/docs/DTP_FCOV.adoc[DTP functional coverage]
+
+|SEP
+|xref:sep-testbench.adoc[SEP testbench]
+|link:../../../hw/sys/sep/dv/docs/SEP_VPLAN.adoc[SEP test plan] +
+link:../../../hw/sys/sep/dv/docs/SEP_ROM_VPLAN.adoc[SEP boot ROM test plan]
+|link:../../../hw/sys/sep/dv/docs/SEP_FCOV.adoc[SEP functional coverage]
+
+|SMC
+|xref:smc-testbench.adoc[SMC testbench]
+|link:../../../hw/sys/smc/dv/docs/SMC_VPLAN.adoc[SMC test plan] +
+link:../../../hw/sys/smc/dv/docs/SMC_ROM_VPLAN.adoc[SMC boot ROM test plan]
+|link:../../../hw/sys/smc/dv/docs/SMC_FCOV.adoc[SMC functional coverage]
+
+|SMU
+|xref:smu-testbench.adoc[SMU testbench]
+|link:../../../hw/sys/smu/dv/docs/SMU_VPLAN.adoc[SMU test plan]
+|link:../../../hw/sys/smu/dv/docs/SMU_FCOV.adoc[SMU functional coverage] +
+link:../../../hw/sys/smu/dv/docs/SMU_COVERAGE_POLICY.adoc[SMU coverage policy]
+|===
+
+The test plans and the coverage plans are on GitHub, because they are too large
+for this site. If GitHub does not show a plan as a formatted page, build the
+documents of its subsystem from a checkout:
+
+[source,bash]
+----
+asciidoctor hw/sys/smc/dv/docs/index.adoc
+----
+
+The command writes `hw/sys/smc/dv/docs/index.html`, which holds the testbench
+document and all plans of the subsystem.
+
+An IP block with its own testbench has a `dv/` directory under
+link:../../../hw/ip[`hw/ip/`]. The README in that directory names its tests and
+the command that runs them. The GPIO pad shim also has a
+link:../../../hw/ip/gpio/dv/docs/GPIO_SHIM_VPLAN.adoc[test plan].

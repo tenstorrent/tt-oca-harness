@@ -8,7 +8,7 @@ This document covers the site itself: layout, styling, navigation, and the under
 
 ## Architecture Overview
 
-The site is built with [Antora](https://antora.org), a static site generator for multi-component AsciiDoc documentation. It publishes **one combined site** covering a landing page and five books ("components," in Antora's terminology):
+The site is built with [Antora](https://antora.org), a static site generator for multi-component AsciiDoc documentation. It publishes **one combined site** covering a landing page and six books ("components," in Antora's terminology):
 
 | Section | Antora component name | Has a PDF? |
 |---|---|---|
@@ -18,11 +18,12 @@ The site is built with [Antora](https://antora.org), a static site generator for
 | Programmer's Guide | `ocah-programmer-guide` | Yes |
 | Application Notes | `ocah-appnotes` | Yes |
 | Getting Started Guide | `ocah-starting` | Yes |
+| Design Verification Guide | `ocah-verification` | No |
 
 **Home is the site's entry point.** `antora-playbook.yml`'s `site.start_page` points at `ocah-home::index.adoc`.
 Home is genuinely separate front-matter content (feature overview, motivation, use cases, licensing) rather than a book, and is structured as independent linked pages rather than a book-style `include::` chain.
 
-All six components are built in a single Antora invocation, driven by one playbook at the repository root: `antora-playbook.yml`.
+All seven components are built in a single Antora invocation, driven by one playbook at the repository root: `antora-playbook.yml`.
 This is what makes cross-book navigation and the book/version switcher panel work natively — Antora is aware of every component at once,
 rather than the site being stitched together from separately-built pieces.
 
@@ -39,7 +40,7 @@ Deployment is via GitHub Actions (`.github/workflows/doc.yml`), which builds the
 This is the single most important architectural fact for anyone editing content under `hw/`.
 
 `doc/stage-docs.sh` runs once per component during its build `-setup` step.
-For **every** component — including Home and the Getting Started Guide, neither of which has any content directly about SEP, SMC, DTP, or the IP catalog — it stages five Antora modules:
+For every component except the Design Verification Guide — including Home and the Getting Started Guide, neither of which has any content directly about SEP, SMC, DTP, or the IP catalog — it stages five Antora modules:
 
 - `ROOT` (that component's own pages)
 - `smc`, `sep`, `dtp`
@@ -47,10 +48,23 @@ For **every** component — including Home and the Getting Started Guide, neithe
 
 Practically, this means:
 
-- Editing a file under `hw/sys/smc/doc/` or `hw/ip/*/doc/` affects **every** component's build, not just whichever book you think of as "the SMC book" or "the peripherals book" — there isn't one; the same source is duplicated six times over.
+- Editing a file under `hw/sys/smc/doc/` or `hw/ip/*/doc/` affects the build of **every** one of these components, not just whichever book you think of as "the SMC book" or "the peripherals book" — there isn't one; the same source is duplicated six times over.
 - The same peripheral or subsystem page can be reached at a different URL under each component's own namespace (e.g. a page might appear under both `/ocah-docs/latest/ip/...` and `/ocah-home/latest/ip/...`), since each component's copy is genuinely independent, not a shared reference.
 - A full site rebuild is required to see a hardware-doc change reflected everywhere; rebuilding a single component's own standalone playbook only refreshes that one component's copy.
 - This is a deliberate, working design but it is a real build-time and output-size cost worth being aware of.
+
+### The Design Verification Guide stages only the documents it publishes
+
+`tools/doc/stage_verification_docs.py` stages this book.
+Each file in `doc/verification/src/` is one page, and the page includes a document from the place where the repository keeps it, such as `tools/dv/doc/run-dv.adoc`.
+The script copies the page, the files it includes and their images. It then rewrites the links between them:
+
+- A link to a document that the book publishes opens its page.
+- A link to any other repository file opens that file on GitHub. In a release snapshot, the link opens the file at the release tag.
+- A link to a file that does not exist stops the build.
+
+To add a page, add its file to `doc/verification/src/` and its entry to `doc/verification/modules/ROOT/nav.adoc`.
+The test plans and the coverage plans are too large for the site, so the index page links to them on GitHub.
 
 ### Register-table and shared-content includes are staged the same way
 
@@ -76,8 +90,8 @@ The navbar contains:
 - The OCA logo and site title, in-flow (not centered — centering caused overlap with the menus at narrower widths). **The logo is the site's link back to Home**.
 - A search box.
 - Three dropdown menus:
-  - **Guides** links to each book's home page — Getting Started, TRM, Integrator Guide, Programmer's Guide, Application Notes, in that order
-  - **Downloads** PDF downloads for every book that has one — all five except Home
+  - **Guides** links to each book's home page — Getting Started, TRM, Integrator Guide, Programmer's Guide, Application Notes, Design Verification Guide, in that order
+  - **Downloads** PDF downloads for every book that has one — all except Home and the Design Verification Guide
   - **Datasheets** per-subsystem datasheet PDFs, kept as a separate menu from Downloads for clarity, since combining them read as cluttered. Entries end in `(PDF)`, as Downloads entries do.
 - GitHub and Discussions icons linking to the tt-oca-harness repository and its GitHub Discussions page, set off from the menus by a thin divider.
 They are monochrome, in the navbar text color, so they read as utility links rather than competing with the OCA and Tenstorrent logos; each carries a `title` tooltip and an `aria-label`.
@@ -108,8 +122,8 @@ Getting Started's `nav.adoc` groups its eight sub-pages into two labeled section
 The matching PDF structure achieves the same visual grouping via two `==` group headings with `leveloffset=+1` applied to the includes underneath each, so the included
 pages nest correctly one level below the group heading rather than becoming siblings of it.
 
-Home's `nav.adoc` has three top-level entries, `Home`, `Guides` and `Verification`, and all collapse and expand the same way. `Guides` is an unlinked entry whose children link to each book's start page, in the same order as the navbar's Guides menu.
-`Verification` is likewise unlinked; its `Dashboard` child is the verification dashboard, whose pages (`doc/home/src/dashboard*.adoc`) belong to Home rather than to any book, since the dashboard covers every block.
+Home's `nav.adoc` has three top-level entries, `Home`, `Guides` and `Verification`, and all collapse and expand the same way. `Guides` is an unlinked entry whose children link to each book's start page, in the same order as the navbar's Guides menu. That menu also lists the Design Verification Guide.
+`Verification` is likewise unlinked; its first child links to the Design Verification Guide, and its `Dashboard` child is the verification dashboard, whose pages (`doc/home/src/dashboard*.adoc`) belong to Home rather than to any book, since the dashboard covers every block.
 Each dashboard page declares a `page-aliases` entry for its former `ocah-docs` location, so old links redirect.
 Below the theme's 1024px breakpoint the sidebar starts hidden, so Home's `index.adoc` also carries `[.home-guides]` Guides and Verification lists under the intro paragraph; `extra.css` shows them as cards only at those widths and sets them to `display: none` above them.
 All three are hand-written lists, so a new book needs a line in each. The nav entries are `xref:` links, so a renamed or removed book fails the combined build rather than leaving a dead link.
@@ -121,7 +135,7 @@ Each book's document title does the same on the website: the `=` heading in its 
 
 `doc/ui-supplemental/partials/breadcrumbs.hbs` overrides the stock partial so every trail starts at one of the Home sidebar's groups, without the component title in front.
 Home pages read `Home / Feature Overview` or `Verification / Dashboard`; book pages read `Guides / Starting with OCAH / Starting as a user / Environment Setup`.
-A book's first two crumbs are the Home sidebar's `Guides` entry and its child that links to the book's start page, which stands in for the book's own start-page crumb; a book must therefore be listed in Home's `nav.adoc` for its trail to name it.
+A book's first two crumbs are the Home sidebar's `Guides` or `Verification` entry and its child that links to the book's start page, which stands in for the book's own start-page crumb; a book must therefore be listed in Home's `nav.adoc` for its trail to name it.
 
 Below the navigation tree sits a collapsible panel (`.nav-panel-explore`, toggled via the `.context-bar` strip) — Antora's native book/version switcher.
 It lists every component known to the combined playbook automatically, including Home; adding a new component to `content.sources` is the only thing needed to make it appear here, no additional code.
@@ -240,7 +254,7 @@ The patch adds a defensive sort of the search index's internal data structure im
 that could otherwise cause the search index to fail to load entirely.
 If a future version of the extension resolves this at the source, this override could potentially be removed.
 
-Since search indexes content across all six components in one combined build, adding a new component to `content.sources` extends search coverage automatically — no separate search configuration is needed per component.
+Since search indexes content across all seven components in one combined build, adding a new component to `content.sources` extends search coverage automatically — no separate search configuration is needed per component.
 
 ---
 
