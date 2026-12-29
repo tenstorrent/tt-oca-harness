@@ -22,9 +22,11 @@ ports) may change in any release; the notes list what an adopter must change.
 - Vendored AoU pins tt-oca-harness-aou `49cada1`. The ports, parameters and
   defaults of `AOU_TOP` do not change (#2340, #2342).
   - Two TX lanes with the same `DEST_RP` value now block the activation:
-    `ACTIVATE_START` has no effect, and the new read-only bit
-    `DEST_RP.DEST_RP_DUP` [31] reads 1, until software corrects `DEST_RP`.
-    Before, the TX credit count went wrong with no indication. Give every lane
+    `ACTIVATE_START` stays set but the activation does not start, and the new
+    read-only bit `DEST_RP.DEST_RP_DUP` [31] reads 1. Correct all fields in one
+    write: the first write that makes the values unique starts the activation
+    and locks `DEST_RP`. Before, the TX credit count went wrong with no
+    indication. Give every lane
     below `RP_COUNT` a unique value, lanes without traffic included. A write to
     `DEST_RP` is ignored while `ACTIVATE_START` is set with unique values, and
     from the ActivateReq until the activation FSM is DISABLED again.
