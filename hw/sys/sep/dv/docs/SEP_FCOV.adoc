@@ -1365,8 +1365,8 @@ number of leaves is the `reseed` count of the owner in the testlist.
 |`sep_km_frame_validation_cg` `cp_km_seq_wrap` |`command_counter_255_to_0` |1 |`sep_km_command_protocol_rand_test_shard1` |The same draw as `cp_fv_seq`. 2/3
 |`sep_km_frame_validation_cg` `cp_fv_seq_after_reject` |`pcrc_advanced` |1 |`sep_km_command_protocol_rand_test_shard1` |Transfer fault kind and order of the fault pairs. 37%
 |`sep_sec_dis_activation_cg` `x_state_demote_forced` |`cells_02`, `cells_03`, `cells_08`, `cells_0a` |4 |`sep_lcc_feat_ctrl_state_matrix_rand_test` |Leg and raw state code. 2% to 18%
-|`sep_dtp_gating_ladder_cg` `x_sep_port` |`case3_fuse_same` |1 |`sep_lcc_feat_ctrl_state_matrix_rand_test` |Leg and order of the closed bits. 6%
-|`sep_dtp_gating_ladder_cg` `cp_nesting` |`case2_not_case3` |1 |`sep_lcc_feat_ctrl_state_matrix_rand_test` |Leg and order of the closed bits. 13%
+|`sep_dtp_gating_ladder_cg` `x_sep_port` |`case3_fuse_same` |1 |`sep_lcc_feat_ctrl_state_matrix_rand_test` |Leg. 18%
+|`sep_dtp_gating_ladder_cg` `cp_nesting` |`case2_not_case3` |1 |`sep_lcc_feat_ctrl_state_matrix_rand_test` |Leg. 18%
 |`sep_nmi_vector_cfg_cg` `cp_nmi_target` |`trampoline_copy3`, `trampoline_copy0` |2 |`sep_nmi_vector_bark_rand_test` |Trampoline copy of four. 1/4 per bin
 |`sep_esrc_noise_gen_cg` `cp_detune_lane` |`lane_4`, `lane_7`, `lane_8`, `lane_a`, `lane_b` |5 |`sep_esrc_autotune_detune_test_shard1`, `sep_esrc_autotune_detune_test_shard2` |Detuned lane of twelve. 1/12 per bin
 |`sep_sec_dis_robustness_cg` `x_state_strap_feat` |`cells_5` to `cells_7` (3), `cells_9` to `cells_b` (3) |6 |`sep_lcc_feat_ctrl_state_matrix_rand_test` |Raw state code and strap value. 5% to 18%
@@ -6319,12 +6319,12 @@ Gating"); `port_table.adoc` (rows `sep_fuse_dft_disable_o` and
 runs first (see Bins not graded). The check `CHK-DTP-PORT` of the owning test
 grades the level of each port in every cell (1 = path disabled,
 `doc/integrator/src/smu-sep.adoc:322-325`). Every
-coverpoint is seed-dependent: a leg E leaf of the owning test walks six of the
-32 combinations, one for each count of set bits, from all open to all closed.
-`x_sep_port`, `x_smc_port` and `cp_nesting` close in about 6 regressions. The
-"same" cell of `x_sep_port` fills only in a leaf whose leg E order closes
-SMC_FUSE_DBG first, and that of `x_smc_port` only in a leaf whose leg E order
-closes SEP_DBG or SEP_FUSE_DBG first, so both cells depend on the drawn bit order. The
+coverpoint is seed-dependent: a leg E leaf of the owning test grades ten of the
+32 combinations, a walk of six from all open to all closed and four more with one
+bit closed, so each named bit is closed alone once. One leg E leaf (about 18% of
+the leaves) fills every bin of `x_sep_port`, `x_smc_port` and `cp_nesting`,
+whatever the drawn bit order: SMC_FUSE_DBG closed alone fills the "same" cell of
+`x_sep_port`, and SEP_DBG or SEP_FUSE_DBG closed alone that of `x_smc_port`. The
 32 combinations are not a coverpoint (see Bins not graded).
 
 ===== `sep_lc_sigint_failclosed_cg`
@@ -7156,7 +7156,7 @@ not define, is a dead bin. The groups above do not declare these cells.
 |Sense response status on words 0 to 9 (`LOCKS`, `LOCKS_SPARE`, `LC_STATE`, `SBOOT_DIS`, `TRANSIENT_RMA_EN`, `SIP_DIS`, `SYS_DIS`) and word 255 in `cp_sense_status_word` |`CHK-SENSE-STATUS-CTRLWORD` and `CHK-SENSE-STATUS-CTRLWORD-FEAT` of `sep_efuse_shim_response_fault_test` grade a word of this set whose staged value differs from its RDL reset value (words 3, 6, 7, 8, 9 and 255 in the fixed image), with the graded window closed (`otp_fuse_controller.adoc:105-108`), so no bin names them. The other words are staged at their reset value, so the compare cannot show the rule there
 |Program request outcome when the program timeout fires in `x_prog_lifecycle` |`program_status` 1 and `program_done` 1 on a program timeout are stated (`hw/ip/efuse/regs/efuse_interface_ctrl.rdl:96`, `doc/programmer/src/smc-programming.adoc:1828-1829,1846-1850`) and graded by `CHK-PROG-TIMEOUT-STATUS`; `program_busy` 0 in the same read is graded by `CHK-PROG-TIMEOUT-BUSY` (`hw/ip/efuse/regs/efuse_interface_ctrl.rdl:84`, `:90`, `:96`); the next program after the timeout is graded by `CHK-PROG-AFTER-TIMEOUT` (`doc/integrator/src/smu-smc.adoc:467-473`)
 |Digest word and byte packing |The digest layout follows from FIPS 180-4 and the RDL field `token_digest[255:0]`. CHK-TOKEN of `sep_efuse_token_channel_rand_test` grades the Match code with this staging, so no bin names a packing
-|The 32 combinations of {SIP_DBG, CHIPLET_DBG, SEP_DBG, SEP_FUSE_DBG, SMC_FUSE_DBG} at the fuse DFT ports in TEST_DEV with DEMOTE 0/0 (no `cp_combo5` coverpoint is declared) |A leg E leaf of `sep_lcc_feat_ctrl_state_matrix_rand_test` walks six of the 32 combinations, so the 32 need about 50 regressions of 4 seeds to close. Every leg E leaf grades the gate formula on its drawn combinations (CHK-DTP-PORT), and the port crosses `x_sep_port` and `x_smc_port` stay graded as seed-dependent coverpoints
+|The 32 combinations of {SIP_DBG, CHIPLET_DBG, SEP_DBG, SEP_FUSE_DBG, SMC_FUSE_DBG} at the fuse DFT ports in TEST_DEV with DEMOTE 0/0 (no `cp_combo5` coverpoint is declared) |A leg E leaf of `sep_lcc_feat_ctrl_state_matrix_rand_test` grades the gate formula on ten of the 32 combinations, with each named bit closed alone (CHK-DTP-PORT), and the port crosses `x_sep_port` and `x_smc_port` stay graded as seed-dependent coverpoints
 |(bit 2, other channel matched only) in `x_lc_prog_gate` |`sep_efuse_transient_rma_rand_test` runs this program only as a control (`role=control`), and `sep_efuse_rma_token_rand_test` grades that refusal
 |Copy-0 collapsed-pair cells of the three channels and the copy-0 dissent cell of RMA_SIP in `x_ch_kind_copy` |`sep_efuse_token_fault_matrix_test` does not draw them, and the open tests that it extends (`sep_efuse_rma_token_rand_test`, `sep_efuse_token_match_fault_pic_test`) grade them
 |All-copies collapse (all three pairs of one comparator at `00` or `11`) in `x_ch_kind_copy` |The kind and copy decode gives no cell for it, and `sep_efuse_token_fault_matrix_test` does not draw it; `sep_efuse_rma_token_rand_test` grades it on RMA_SIP, RMA_CHIPLET and SEC_DISABLE, with RMA_CHIPLET at the rail level opposite to the seed-drawn one (CHK-COLLAPSE-ALL)

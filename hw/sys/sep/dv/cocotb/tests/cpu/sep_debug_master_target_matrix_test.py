@@ -154,7 +154,9 @@ Checks:
                   PR-DBG-SB and leave SRAM word 0 unchanged (VeeR EL2 PRM
                   ``debugging.md`` at bff44253, ``sbcs`` table: an access of a
                   size that is not supported is not performed and sets
-                  ``sberror`` to 4). Control:
+                  ``sberror`` to 4). ``sberror`` reads 0 before each attempt, so
+                  each 4 is the result of its own attempt; before the write
+                  ``sbaccess`` reads 4 and ``sbreadonaddr`` 0. Control:
                   CTRL-DBG-SB-SIZE-CLEAR, an ``sbcs`` write of ``sbaccess`` 3
                   with W1C reads ``sberror`` 0.
   CHK-DBG-TRIG  : (entry C, trigger leg) an ``mcontrol`` execute trigger on the
@@ -216,7 +218,10 @@ Checks:
                   (``hw/sys/sep/doc/reset_controller.adoc:45-55``, the terms of
                   ``sep_reset_n`` and ``sep_cpu_reset_n``; ``:82``,
                   ``dbg_rstb_i``). Controls:
-                  ``dmactive`` reads 1 before the pulse; the ``wdt_rst_ni_i``
+                  ``dmactive`` reads 1 before the pulse; one read request of
+                  ``dmcontrol`` and no other request shows on the DTM tap, and
+                  ``dmactive`` reads 1 after a write of 1, so the 0 comes from
+                  the debug module and not from a held TAP; the ``wdt_rst_ni_i``
                   pulse of step 12 drops the ``sep_cpu_reset_n`` tap and the
                   core reset; the cold
                   reset holds the ``sep_reset_n`` tap low until its release.
@@ -420,12 +425,14 @@ Checks:
                   inverted) matches no enabled outbound filter entry (every
                   entry resets disabled, ``hw/ip/axi_filter/regs/filter_ctrl.rdl``),
                   so the filter blocks it (``hw/sys/sep/doc/fabric.adoc:253-258``):
+                  one AR with the address of that granule shows on PR-DBG-SB,
                   no AR or AW leaves on PR-OUT, no reply on PR-OUT-RSP, one R beat
                   on PR-DBG-SB answers DECERR
                   (``hw/ip/axi_filter/doc/index.adoc:148-153``) and ``sberror``
                   is not 0.
   CHK-DBG-SBA-ISO: (entry S) with ``hmac_sw_rst_n`` written 0, a debug-master
                   4-byte read and write of HMAC ``MSG_LENGTH_LOWER`` each show
+                  one AR or AW with the address of the register and
                   one R or B beat on PR-DBG-SB that answers SLVERR, the R beat
                   carries 0x1501A7ED in the 32-bit lane of the access, and
                   ``sberror`` is not 0 (``hw/sys/sep/doc/reset_controller.adoc:142-144``:
@@ -1850,7 +1857,8 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         unsupported size when the DM starts a bus access means the access is
         not performed and ``sberror`` is set to 4. 128 bits is unsupported: ``sbcs.sbaccess128``
         = 0 (EL2 PRM ``sbcs`` table, cited at ``SBCS_SBACCESS128``). Graded: the
-        capability bits, ``sberror`` 4 after each attempt, no beat on PR-DBG-SB
+        capability bits, ``sberror`` 0 before each attempt and 4 after it, ``sbaccess``
+        4 and ``sbreadonaddr`` 0 read back before the write, no beat on PR-DBG-SB
         and SRAM word 0 unchanged (the write word differs from it).
         CTRL-DBG-SB-SIZE-CLEAR: a following ``sbcs`` write of a 64-bit size with W1C reads ``sberror`` 0.
         """
@@ -1873,6 +1881,7 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         rd_beats = tap.since(mark)
         mark = tap.mark()
         await self.dmi.dmi_write(DM_SBCS, self._sbcs_size(SBACCESS_128, read_on_addr=False))
+        armed = await self.dmi.dmi_read(DM_SBCS)
         await self.dmi.dmi_write(DM_SBADDRESS0, SRAM_WORD)
         await self.dmi.dmi_write(DM_SBDATA1, wword >> 32)
         await self.dmi.dmi_write(DM_SBDATA0, wword & 0xFFFF_FFFF)
@@ -1886,8 +1895,12 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         caps_ok = (
             not (caps & SBCS_SBACCESS128) and (caps & SBCS_SBACCESS_LE64) == SBCS_SBACCESS_LE64
         )
+        armed_code = (armed & SBCS_SBACCESS_MASK) >> SBCS_SBACCESS_LSB
         ok = (
             caps_ok
+            and not (caps | armed) & SBCS_SBERROR_MASK
+            and armed_code == SBACCESS_128
+            and not armed & SBCS_SBREADONADDR
             and rerr == SBERROR_SIZE
             and werr == SBERROR_SIZE
             and not rd_beats
@@ -1900,6 +1913,10 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             ok,
             f"sbaccess={SBACCESS_128} addr=0x{SRAM_WORD:08x} sbcs_caps=0x{caps & 0x1F:02x} "
             f"exp_caps=0x{SBCS_SBACCESS_LE64:02x} sberror_rd={rerr} sberror_wr={werr} "
+            f"sberror_before_rd={(caps & SBCS_SBERROR_MASK) >> SBCS_SBERROR_LSB} "
+            f"sberror_before_wr={(armed & SBCS_SBERROR_MASK) >> SBCS_SBERROR_LSB} "
+            f"sbaccess_before_wr={armed_code} "
+            f"sbreadonaddr_before_wr={int(bool(armed & SBCS_SBREADONADDR))} "
             f"exp_sberror={SBERROR_SIZE} beats_rd={len(rd_beats)} beats_wr={len(wr_beats)} "
             f"word_before=0x{before:016x} word_after_rd=0x{mid:016x} "
             f"word_after_wr=0x{after:016x} wword=0x{wword:016x}",
@@ -3071,13 +3088,16 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                 codes = " ".join(_h(b.resp, 1) for b in rsp) or "-"
                 if name == "ISOLATED":
                     lane = lane32(rsp[0].data, addr) if d == "r" and len(rsp) == 1 else None
+                    ax = [b.addr for b in self._beats(self.sb_tap, sm, "ar" if d == "r" else "aw")]
                     self._grade(
                         "CHK-DBG-SBA-ISO",
-                        len(rsp) == 1
+                        ax == [addr]
+                        and len(rsp) == 1
                         and rsp[0].resp == RESP_SLVERR
                         and err != 0
                         and (d == "w" or lane == ISO_DATA),
-                        f"target=ISOLATED dir={d.upper()} addr=0x{addr:08x} beats={len(rsp)} "
+                        f"target=ISOLATED dir={d.upper()} addr=0x{addr:08x} "
+                        f"pr_dbg_sb_a{d}=[{','.join(_h(a, 8) for a in ax)}] beats={len(rsp)} "
                         f"resp={codes} expect_resp=0x{RESP_SLVERR:x} sberror={err} "
                         + (
                             f"r_data={_h(rsp[0].data if rsp else None)} lane={_h(lane, 8)} "
@@ -3253,10 +3273,17 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             left = self._beats(out, om, "ar") + self._beats(out, om, "aw")
             reply = self._beats(rsp, rm, "r")
             sb = self._beats(self.sb_tap, sm, "r")
+            req = [b.addr for b in self._beats(self.sb_tap, sm, "ar")]
             self._grade(
                 "CHK-DBG-OUT-BLOCKED",
-                not left and not reply and len(sb) == 1 and sb[0].resp == RESP_DECERR and err != 0,
+                not left
+                and not reply
+                and req == [blk]
+                and len(sb) == 1
+                and sb[0].resp == RESP_DECERR
+                and err != 0,
                 f"path={path} dir=R local=0x{blk:08x} translated=0x{translated ^ 8:014x} "
+                f"pr_dbg_sb_ar=[{','.join(_h(a, 8) for a in req)}] "
                 f"out_captures={len(left)} out_rsp={len(reply)} dbg_r={len(sb)} "
                 f"resp={' '.join(_h(b.resp, 1) for b in sb) or '-'} "
                 f"expect_resp=0x{RESP_DECERR:x} sberror={err}",
@@ -3776,11 +3803,22 @@ class sep_debug_master_target_matrix_test(sep_base_test):
         dut.dbg_rstb_i.value = 1
         at_release = self.retired
         await self._wait_retire(at_release, "after dbg_rstb_i")
+        mark = len(self.dtm)
         after = await self.dmi.dmi_read(DM_DMCONTROL)
         self.dbg_window = self.core_rst_on = False
+        await ClockCycles(dut.clk_i, SETTLE)
+        reqs = [(r.wr, r.addr, r.core_en) for r in self.dtm[mark:]]
+        n_rd = reqs.count((0, DM_DMCONTROL, 1))
+        # A held TAP also reads 0: the one read request at the DTM and the control
+        # read of 1 show that the 0 comes from the debug module.
+        await self.dmi.dmi_write(DM_DMCONTROL, DMCONTROL_DMACTIVE)
+        control = await self.dmi.dmi_read(DM_DMCONTROL)
         return {
             "before": before & DMCONTROL_DMACTIVE,
             "after": after & DMCONTROL_DMACTIVE,
+            "dtm_rd": n_rd,
+            "dtm_other": len(reqs) - n_rd,
+            "control": control & DMCONTROL_DMACTIVE,
             "pc_advance": self.retired - at_release,
             "cpu_low": self.dbg_cpu_low,
             "sep_low": self.dbg_sep_low,
@@ -4193,6 +4231,9 @@ class sep_debug_master_target_matrix_test(sep_base_test):
             ok = (
                 dbg["before"] == 1
                 and dbg["after"] == 0
+                and dbg["dtm_rd"] == 1
+                and dbg["dtm_other"] == 0
+                and dbg["control"] == 1
                 and dbg["pc_advance"] > 0
                 and dbg["cpu_low"] == 0
                 and dbg["sep_low"] == 0
@@ -4206,6 +4247,8 @@ class sep_debug_master_target_matrix_test(sep_base_test):
                 "CHK-DBG-RST",
                 ok,
                 f"dmactive {dbg['before']}->{dbg['after']} after dbg_rstb_i; "
+                f"dmactive_control={dbg['control']} dtm_rd_0x10={dbg['dtm_rd']} "
+                f"dtm_other={dbg['dtm_other']} "
                 f"pc_advance={dbg['pc_advance']} sep_cpu_reset_n_low={dbg['cpu_low']} "
                 f"sep_reset_n_low={dbg['sep_low']} core_rst_l_low={dbg['core_low']} "
                 f"control_wdt_sep_cpu_reset_n_low={wdt_low} "

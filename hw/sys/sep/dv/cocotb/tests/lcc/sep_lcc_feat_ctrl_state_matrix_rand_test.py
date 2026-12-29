@@ -156,7 +156,9 @@ OR-merged with the writes of the leaf).
                     open, and 1 (path disabled) elsewhere; ``smc_fuse_dft_disable_o``
                     the same with SIP_DBG, CHIPLET_DBG and SMC_FUSE_DBG
                     (``doc/integrator/src/smu-sep.adoc:322-325``, "1 (disabled)").
-                    Control: the all-open and the all-closed cell differ on each port.
+                    Controls: the all-open and the all-closed cell differ on each port;
+                    each named bit is closed alone in one cell
+                    (``CTRL-DTP-PORT-ALONE``), so each term is graded without another.
   CHK-LCC-PAST-END  leg A, before the fill: 32-bit and 1-byte reads and writes past
                     ``DEMOTE_2`` with nonzero write data answer SLVERR (32-bit read data 0)
                     with the AxID of the access and change no register.
@@ -176,7 +178,7 @@ response of a write the block does not apply).
 
 ``secure_tm_req_i`` is s in leg A and 0 in every follow-on leg. The leg E walk sets
 the five named bits in the drawn order; the plan draws a permutation of the bits
-0, 1, 2, 3 and 24 (SIP_DBG).
+0, 1, 2, 3 and 24 (SIP_DBG). Then each bit but the first is set alone after a cold reset.
 """
 
 from __future__ import annotations
@@ -302,6 +304,13 @@ ALL_ONES = M64
 # Disable Vector Format and Debug and Test Port Path Gating).
 SEP_DBG, CHIPLET_DBG, SEP_FUSE_DBG, SMC_FUSE_DBG, SIP_DBG = DFT_GATE_BITS
 LEG_E_ORDER = (SEP_DBG, CHIPLET_DBG, SEP_FUSE_DBG, SMC_FUSE_DBG, SIP_DBG)
+LEG_E_ALONE = {
+    1 << SEP_DBG: "SEP_DBG",
+    1 << CHIPLET_DBG: "CHIPLET_DBG",
+    1 << SEP_FUSE_DBG: "SEP_FUSE_DBG",
+    1 << SMC_FUSE_DBG: "SMC_FUSE_DBG",
+    1 << SIP_DBG: "SIP_DBG",
+}
 SEP_CASE_BITS = (SIP_DBG, CHIPLET_DBG, SEP_DBG, SEP_FUSE_DBG)
 SMC_CASE_BITS = (SIP_DBG, CHIPLET_DBG, SMC_FUSE_DBG)
 # Bounds (clocks or reads). A timeout fails the check the wait feeds.
@@ -1499,14 +1508,25 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
             "smc": bit(self, "smc_fuse_dft_disable_o"),
         }
 
+    async def _leg_e_close(self, st: dict) -> dict:
+        """Set one SIP_DIS bit and sample the cell."""
+        await self._write_dis("SIP_DIS", 1 << st["bit"], st["width"])
+        self.sip_m |= 1 << st["bit"]
+        return await self._leg_e_cell()
+
     async def _leg_e(self) -> None:
+        steps = self.p.leg["leg_e"]
         cells = [await self._leg_e_cell()]
-        for st in self.p.leg["leg_e"]:
-            b = st["bit"]
-            await self._write_dis("SIP_DIS", 1 << b, st["width"])
-            self.sip_m |= 1 << b
-            cells.append(await self._leg_e_cell())
+        for st in steps:
+            cells.append(await self._leg_e_close(st))
         ctl_open, ctl_closed = cells[0], cells[-1]
+        # SIP_DIS is set-only, so the walk closes only its first bit alone. A cold
+        # reset reopens the bits, and each other bit is then closed alone.
+        for st in steps[1:]:
+            await self._cold_reset()
+            cells.append(await self._leg_e_close(st))
+        alone = [b for b in LEG_E_ORDER if any(c["sip"] == 1 << b for c in cells)]
+        self.chk.ctrl("DTP-PORT-ALONE", len(alone) == len(LEG_E_ORDER), bits_closed_alone=alone)
         ctl_ok = self.chk.ctrl(
             "DTP-PORT-CLASSES",
             ctl_open["sep"] != ctl_closed["sep"] and ctl_open["smc"] != ctl_closed["smc"],
@@ -1534,6 +1554,7 @@ class sep_lcc_feat_ctrl_state_matrix_rand_test(StrapHold, sep_base_test):
                 "DTP-PORT",
                 ctl_ok and c["sep"] == sep_want and c["smc"] == smc_want,
                 bits=f"0b{bits}",
+                alone=LEG_E_ALONE.get(c["sip"], "none"),
                 sep_port=c["sep"],
                 sep_exp=sep_want,
                 sep_class="open_case" if sep_open else "other",
