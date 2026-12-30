@@ -170,11 +170,12 @@ off 0 where a lane change clears it, so a FLUSH that keeps RPTR fails; ``rptr_be
 on the control lines logs RPTR and is not required (no text states what a lane change
 does to the pointers). A NOISE_OBS_CTRL write is issued on the AXI master itself, and the
 32nd sample edge of word b is placed d ``clk_i`` after it.
-  CTRL-OBS-RAW-OFF-STIM  the RAW_ENABLE=0 write meets the strobe of the 32nd sample:
-                    d is bisected from -3 to the measured B latency of the write, and
-                    the leg keeps the first d with no word next to a d - 1 with one
-                    word (before the strobe the capture is still on). A lane change
-                    restarts the packer before every attempt (entropy_source.rdl
+  CTRL-OBS-RAW-OFF-STIM  the RAW_ENABLE=0 write is aimed at the strobe of the 32nd
+                    sample: d is bisected from -3 to the measured B latency of the
+                    write, and the leg keeps the first d with no word next to a d - 1
+                    with one word. "No word" selects d and is not a graded result: no
+                    text states the clock on which RAW_ENABLE=0 takes effect. A lane
+                    change restarts the packer before every attempt (entropy_source.rdl
                     LANE_SEL), so the result does not depend on the partly packed word.
   OBS-RAW-OFF-WORDS at that d, RAW_ENABLE set again and 32 samples of c: logs the
                     popped words. No text states whether clearing RAW_ENABLE discards
@@ -182,9 +183,9 @@ does to the pointers). A NOISE_OBS_CTRL write is issued on the AXI master itself
                     Control ``CTRL-OBS-RAW-OFF-WORDS``: 31 + 1 and 32 sample edges
                     and an OKAY write. LEVEL after the aim is logged, not required: a
                     DUT that keeps the packed samples can hold a word there.
-  CHK-OBS-FLUSH-PUSH with word a buffered, a FLUSH write at the same d (the 32nd sample
-                    of b on the FLUSH cycle), then 32 samples of c: the popped words
-                    are c alone, or b then c, so no buffered word is left, and
+  CHK-OBS-FLUSH-PUSH with word a buffered, a FLUSH write at the same d (aimed to put the
+                    32nd sample of b on the FLUSH cycle), then 32 samples of c: the
+                    popped words are c alone, or b then c, so no buffered word is left, and
                     LEVEL reads 0 after the pops (entropy_source.rdl FLUSH:
                     discards buffered words).
                     INFO-OBS-FLUSH-PUSH-WORD logs LEVEL after the FLUSH and whether
@@ -370,10 +371,10 @@ PREAMBLE_CLK = 8
 DRAIN_CLK = 16
 
 LAT_FACTOR = LATENCY_FACTOR
-# Outer cap of the first observe wait of a kind, in clk_i per observe word: 32
-# samples at a sample clock period of at most 128 clk_i. The first noise word of the
-# failing ungated trial has a tighter bound of its own. A cap only, never a
-# contract; later waits use 16 x the clean time of the same seed.
+# Clocks per observe word in the outer caps of the lane, overflow and lock waits: 32
+# samples at a sample clock period of at most 128 clk_i. A cap only, never a
+# contract. The two ungated waits have bounds of their own; later lane, flush and
+# lock waits use 16 x a clean time of the same seed.
 OBS_WORD_CAP = 32 * 128
 
 INTR_ENABLE_ALL = ENTROPY_SOURCE.mask("INTR_ENABLE")
@@ -2166,11 +2167,10 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         return rec
 
     async def _raw_off_leg(self, lane: int) -> int:
-        """CTRL-OBS-RAW-OFF-STIM: RAW_ENABLE falls on the strobe of the 32nd sample.
+        """CTRL-OBS-RAW-OFF-STIM: a RAW_ENABLE=0 write aimed at the strobe of the 32nd sample.
 
-        The aim d at which a RAW_ENABLE=0 write meets the strobe of the 32nd sample is
-        the first d with no word, next to a d with one word: before the strobe the
-        capture is still on and the word is pushed. Returns that d.
+        The aim is the first d with no word, next to a d with one word: the first d at
+        which the 32nd sample finds the capture off. Returns that d.
         """
         lat = await self._write_latency(ESRC_NOISE_OBS_CTRL, _noise_ctrl(0, lane))
         hi = max(lat, COIN_D_LO + 2)
@@ -2237,7 +2237,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         want, b_word = _words(p.c)[0], _words(p.b)[0]
         words = rec["words"]
         kept_old = sum(1 for w in words if w in old)
-        # b completes in the FLUSH cycle; no text states whether it stays.
+        # b is aimed at the FLUSH cycle; no text states whether a word completed there stays.
         allowed = words in ([want], [b_word, want])
         self.chk.info(
             f"{name}-WORD",
@@ -2258,7 +2258,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         )
 
     async def _flush_push_leg(self, lane: int, d: int) -> None:
-        """CHK-OBS-FLUSH-PUSH: a FLUSH on the strobe of the 32nd sample, FIFO not full."""
+        """CHK-OBS-FLUSH-PUSH: a FLUSH aimed at the strobe of the 32nd sample, FIFO not full."""
         p = self.coin
         neg = NEG_FLUSH_PUSH in cocotb.plusargs
         if neg:
@@ -2280,7 +2280,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         await self._restart_packer(lane)
 
     async def _flush_full_leg(self, lane: int, d: int) -> None:
-        """CHK-OBS-FLUSH-FULL: a FLUSH on the strobe of the 32nd sample, FIFO full."""
+        """CHK-OBS-FLUSH-FULL: a FLUSH aimed at the strobe of the 32nd sample, FIFO full."""
         p = self.coin
         neg = NEG_FLUSH_FULL in cocotb.plusargs
         if neg:
