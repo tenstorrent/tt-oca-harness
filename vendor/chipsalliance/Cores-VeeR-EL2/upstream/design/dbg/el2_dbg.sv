@@ -324,7 +324,7 @@ import el2_pkg::*;
                                       .dout(ndmreset_halt_pend), .rst_l(dbg_dm_rst_l), .clk(dbg_free_clk));
    rvdff  #(1) ndmreset_halt_req_ff  (.din(ndmreset_halt_req_ns), .dout(ndmreset_halt_req), .rst_l(dbg_dm_rst_l), .clk(dbg_free_clk));
    rvdffs #(1) ndmreset_core_rst_ff  (.din(ndmreset_core_rst_set), .en(ndmreset_core_rst_set | ~dmcontrol_reg[1]),
-                                      .dout(ndmreset_core_rst), .rst_l(dbg_dm_rst_l), .clk(dbg_free_clk));
+                                      .dout(ndmreset_core_rst), .rst_l(dbg_rst_l), .clk(dbg_free_clk));  // not dbg_dm_rst_l: dmactive = 0 must not cut the reset below one clock
 
    // synchronize the rst
    rvsyncss #(1) rstl_syncff (.din(rst_l), .dout(rst_l_sync), .clk(free_clk), .rst_l(dbg_rst_l));
