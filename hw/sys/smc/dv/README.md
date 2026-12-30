@@ -360,22 +360,25 @@ default and on Verilator with `--tool verilator`. The bench architecture is
 in `docs/SMC_TB_ARCH.adoc` ("SystemVerilog UVM Realization"); the framework
 conventions it follows are in `hw/common/dv/docs/uvm-framework.adoc`.
 
-Sixteen scenarios are bound. Six carry both implementations:
+Eighteen scenarios are bound. Six carry both implementations:
 `smc_register_sanity_test`, `smc_default_reg_rd_test`, `smc_mutex_semaphore_test`,
 `smc_spm_mem_boundary_test`, `smc_reset_unit_lock_test` and
-`smc_multi_reset_csr_persistence_test`. Ten are SV-UVM only and sit in
+`smc_multi_reset_csr_persistence_test`. Twelve are SV-UVM only and sit in
 `testlists/holdout.toml`, by group:
 
 * `csr_uvm_extended`: `smc_regblock_sparse_strobe_test`, `smc_lock_pipelined_write_test`,
   `smc_external_reg_lane_test`, `smc_narrow_access_side_effect_test`;
 * `wdt_uvm_extended`: `smc_wdt_feed_zerocmp_test`, `smc_wdt_core_awake_gate_test`,
   `smc_wdt_second_stage_reset_test`;
-* `cg_uvm_extended`: `smc_fabric_reg_clock_gate_test`;
+* `cg_uvm_extended`: `smc_fabric_reg_clock_gate_test`, `smc_uart_log_engine_clock_gate_test`;
 * `mailbox_uvm_extended`: `smc_mailbox_cool_reset_recovery_test`;
-* `reset_uvm_extended`: `smc_ingress_reset_inflight_test`.
+* `reset_uvm_extended`: `smc_ingress_reset_inflight_test`;
+* `zeroer_uvm_extended`: `smc_zeroer_reset_during_operation_test`.
 
-`uvm_extended` collects the eight of them that run on Verilator or VCS; the
-other two, `smc_wdt_second_stage_reset_test` and
+`uvm_extended` collects the eight of them that run on Verilator or VCS.
+`smc_zeroer_reset_during_operation_test` runs on VCS only, and
+`smc_uart_log_engine_clock_gate_test` runs on VCS and has not been run on
+Verilator. The other two, `smc_wdt_second_stage_reset_test` and
 `smc_fabric_reg_clock_gate_test`, are kept on a four-state simulator (VCS)
 because each samples DUT taps on every clock of its watch window and grades
 `$isunknown` of those taps as a check term of its own, not as a guard on a
