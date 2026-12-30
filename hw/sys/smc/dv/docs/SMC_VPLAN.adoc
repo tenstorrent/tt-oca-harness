@@ -21481,8 +21481,8 @@ counter values come from a constant in the sequence, and nothing is drawn from t
 
 *Objective*: Each primary-reset kind asserted in each phase of each in-flight operation, and the SEP
 watchdog in each phase of the two engines, resets exactly its domain's registers. After a primary
-reset the interrupted operation, started again, completes; after the watchdog, which does not reset
-the engines, a second job completes. Extends
+reset the interrupted operation, started again, completes; after the watchdog a second job
+completes. Extends
 `smc_reset_mid_transaction_rand_test`, which draws the kind, the operation and the assertion cycle
 and so reaches a phase by chance.
 
@@ -21555,6 +21555,8 @@ SPM operation; a control-flow and stimulus invariant, not a DUT compare
 *Scope limit*: The watchdog kind never meets an SPM operation; that case is
 `smc_spm_write_cut_by_warm_reset_test`. The data and responses of the interrupted operation are
 printed, not compared. The X-resolution leg of `CHK-RMT-ALLZERO-X-FREE` is as in section 556.
+Whether the watchdog resets the DMA engine or the zeroer is not graded: an engine that the watchdog
+did reset could also go idle and pass the second job.
 
 '''''
 
@@ -33285,6 +33287,11 @@ carries the drawn order); 3 seeds per regression (`reseed = 3`).
 * Non-vacuity is a real baseline: a legal program runs first and the sequence
   asserts its read-back does *not* already equal the sentinel, so the
   post-injection compare could have failed.
+* Recovery of the read data: after each illegal read state the data must still be
+  the sentinel when the legal read starts and must differ from it when that read has
+  completed. Neither the control register reads nor the `REQ_ERROR` clear before it
+  changes the data, so this holds in both recovery orders. A failed read returns 0,
+  so after the injected read errors only the compare after the legal read applies.
 * Read-error sourcing: a new legal request must clear a prior read error, and an
   injected read error must set the status and zero the read-back; after each
   read-path injection the legal read and the `REQ_ERROR` clear run in the drawn
@@ -33373,9 +33380,10 @@ records that.
   the drawn order, then the injected read errors. Expected response:
   after each injection the legal read and the `REQ_ERROR` clear run in the drawn
   recovery order (after the injected guard error the clear comes first and after
-  the secure-test refusal the clear runs alone); each legal read completes
-  without error; an injected read error sets the status and zeroes the
-  read-back.
+  the secure-test refusal the clear runs alone); after an illegal state the
+  read-back is the sentinel until the legal read starts; each legal read completes
+  without error and its read-back is not the sentinel; an injected read error sets
+  the status and zeroes the read-back.
 . For each of the four illegal Zeroer encodings, run its start control first:
   program the inbound/outbound output-fabric filters to pass all, confirm the
   Zeroer is in `IDLE` with `CTRL_STATUS` not reporting busy, program `DEST_ADDR`
@@ -33408,7 +33416,7 @@ records that.
 |===
 |Checker |Description
 |`CHK-ZEROER-START-CONTROL` |Emitted once per illegal Zeroer encoding in the drawn order, immediately before that encoding's injection: with the pass-all output filters programmed and the Zeroer in `IDLE` with `DEST_ADDR`/`SIZE` set, the `CTRL_STATUS` start write raises busy with the FSM seen outside `IDLE` during the busy interval and never in `ERROR`, the SYS_OUT responder counts exactly one write beat of zero at `DEST_ADDR`, and the FSM returns to `IDLE` with `CTRL_STATUS` busy clear -- so the SYS_OUT write path is measured open under the filter configuration the deny that follows runs under
-|`CHK-STATE-FAULT` |At the drawn block order, encoding assignment, live injection cycles and read recovery orders (carried by its line), eFuse `00`/`11` fail closed on both the program and the read path, with done and status set in `EFUSE_PROGRAM_CTRL` / `EFUSE_READ_CTRL`, and a legal operation completes without error afterwards; a new legal request clears a prior read error and an injected read error sets the status; Zeroer `011`/`101`/`110`/`111` each enter the absorbing error state from `IDLE`, report busy in `CTRL_STATUS`, ignore the `CTRL_STATUS` start write that their own control had just run from `IDLE` over a path shown open (state, busy, `intp`, AXI valids and the responder write count all unchanged), and only a cold reset escapes it; each Zeroer encoding injected in `ST_ISSUE_ADDR` and `ST_ISSUE_DATA` of a live clear enters and holds `ERROR` with busy high and no interrupt until the cold reset
+|`CHK-STATE-FAULT` |At the drawn block order, encoding assignment, live injection cycles and read recovery orders (carried by its line), eFuse `00`/`11` fail closed on both the program and the read path, with done and status set in `EFUSE_PROGRAM_CTRL` / `EFUSE_READ_CTRL`, and a legal operation completes without error afterwards with a read-back that is no longer the `0xBADCAB1E` sentinel; a new legal request clears a prior read error and an injected read error sets the status; Zeroer `011`/`101`/`110`/`111` each enter the absorbing error state from `IDLE`, report busy in `CTRL_STATUS`, ignore the `CTRL_STATUS` start write that their own control had just run from `IDLE` over a path shown open (state, busy, `intp`, AXI valids and the responder write count all unchanged), and only a cold reset escapes it; each Zeroer encoding injected in `ST_ISSUE_ADDR` and `ST_ISSUE_DATA` of a live clear enters and holds `ERROR` with busy high and no interrupt until the cold reset
 |===
 
 
@@ -53148,7 +53156,7 @@ draws nothing from the seed.
 
 *Test Coverage*:
 
-* A read whose last byte carries no stop. The controller returns to the format FIFO for the entries queued behind it instead of stopping, which is the only way it leaves the read acknowledge into `POP_FMT_FIFO`. The target has to see a single stop for the whole sequence, not one per entry.
+* A read whose last byte carries no stop. The controller returns to the format FIFO for the entries queued behind it instead of stopping, which is the only way it leaves the read acknowledge into `POP_FMT_FIFO`. The target has to see a single stop for the whole sequence, not one per entry. The three instances share the target, so its byte is set to the complement of the write data at the start of the leg on each instance: a write an earlier instance made cannot stand in for this one.
 * A NACK left unhandled. `i2c.rdl` describes `HOST_NACK_HANDLER_TIMEOUT` as the limit on how long software may leave the controller halted on an unexpected NACK; past it `CONTROLLER_EVENTS.UNHANDLED_NACK_TIMEOUT` is raised beside the NACK. Every other leaf clears a NACK as soon as it sees one.
 * A read split across two format entries, the first carrying `FDATA.RCONT`. The flag makes the controller acknowledge that entry's last byte rather than NACK it and carry on reading from the next entry, so the three bytes come back as one read with one start pair and one stop.
 * A read count of zero. `i2c.rdl` gives `FBYTE` of zero with `READB` as a 256-byte read -- one more than any nonzero count can express, and four times the depth of the controller's receive FIFO, so software drains `RDATA` while it runs. The controller's bit period is shortened for this leg so the read costs a few hundred microseconds; the bench target samples on the SMC clock, far faster.
@@ -53162,7 +53170,7 @@ draws nothing from the seed.
 
 [arabic]
 . Bring up I2C0 as a host with the bench EEPROM target on the pads.
-. Queue a write of an offset, a repeated start and a one-byte read *without* a stop, then a further write with a stop. Require the byte read back, the later write at the target, and one stop.
+. Set the target's byte the later write goes to, to the complement of its data. Queue a write of an offset, a repeated start and a one-byte read *without* a stop, then a further write with a stop. Require the byte read back, the later write at the target, and one stop.
 . Error injection. Point: the controller's format FIFO, with `HOST_NACK_HANDLER_TIMEOUT` armed. Kind: a write queued to an address no device answers, with the NACK left unhandled. Expected response: `CONTROLLER_EVENTS.NACK` and then `UNHANDLED_NACK_TIMEOUT` raised beside it.
 . For each set field: write zeros, read it back set; write ones in the events that are not set, read it back set; write a one, read it back clear.
 . Error injection. Point: `CTRL.ENABLEHOST`, on I2C0 with a write, a repeated START and a one-byte read queued and `TIMING2.TSU_STA` long. Kind: cleared at the SCL rise of the repeated START, SDA still high. Expected response: 20 SCL rises in all, one START, one STOP, the two read entries left in the format FIFO and no controller event.
@@ -53175,13 +53183,13 @@ draws nothing from the seed.
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`CHK-I2C-CTRL-READ-CONTINUES` |A read whose last byte carried no stop returned to the format FIFO, the entry behind it reached the target, and the target saw a single stop
+|`CHK-I2C-CTRL-READ-CONTINUES` |A read whose last byte carried no stop returned to the format FIFO, the entry behind it changed the target's byte from the complement of its data to its data, and the target saw a single stop
 |`CHK-I2C-CTRL-NACK-TIMEOUT` |A NACK left unhandled past the programmed limit raised `UNHANDLED_NACK_TIMEOUT` beside it
 |`CHK-I2C-CTRL-EVENTS-RETAIN` |Both set fields survived a word of zeros and a word with ones only in the events that were not set, and cleared on a written one
 |`CHK-I2C-CTRL-READ-RCONT` |A read split across two format entries, the first carrying `RCONT`, came back as one continuous read inside a single transaction
 |`CHK-I2C-CTRL-READ-256` |A read with a count of zero returned 256 bytes, the target's whole memory in order
 |`CHK-I2C-CTRL-RESTART-SETUP-CLEAR` |On each of the three instances, `CTRL.ENABLEHOST` cleared with SCL released for a repeated START let that SCL high end and drove one STOP on the next: 20 SCL rises, one START, both read entries kept
-|`CHK-I2C-CTRL-INSTANCE-ENDINGS` |On I2C1 and I2C2, a read whose last byte carried no stop went on with the entry behind it, a clear before a repeated START drove one STOP and no START, and a clear inside or after a read address read one byte, NACKed it and drove one STOP
+|`CHK-I2C-CTRL-INSTANCE-ENDINGS` |On I2C1 and I2C2, a read whose last byte carried no stop went on with the entry behind it, seen as the change of a byte set again for each instance, a clear before a repeated START drove one STOP and no START, and a clear inside or after a read address read one byte, NACKed it and drove one STOP
 |`CHK-I2C-CTRL-BUS-RETAKEN` |On I2C1 and I2C2, with another controller's START inside `TIMING4.T_BUF` of its own STOP, the queued write stayed queued through that transfer and started at least `T_BUF` after the second STOP
 |===
 

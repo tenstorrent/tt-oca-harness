@@ -7,7 +7,8 @@ Two endings of an I2C controller transaction:
 * **A read that continues.** When the last byte of a read carries no STOP, the
   controller goes back to the format FIFO for the next entry instead of
   stopping, which is the only way it leaves the read acknowledge into
-  `POP_FMT_FIFO`.
+  `POP_FMT_FIFO`. The entries behind it write a byte whose place at the target
+  holds the complement when the leg starts, on every instance.
 * **A NACK left unhandled.** `i2c.rdl` describes `HOST_NACK_HANDLER_TIMEOUT`
   as the limit on how long software may leave the controller halted on an
   unexpected NACK; past it the controller raises
@@ -99,6 +100,9 @@ ABSENT_ADDR = 0x51
 EEPROM_OFFSET = 0x60
 READ_BACK_BYTE = 0xC3
 WRITE_BYTE = 0xD4
+#: What the target holds before the write of `WRITE_BYTE`: every bit differs. The target is shared
+#: by the three instances, so without it the byte one instance wrote would pass for the next.
+WRITE_BYTE_BEFORE = WRITE_BYTE ^ 0xFF
 
 I2C0_HOST_NACK_HANDLER_TIMEOUT = smc_indexed_addr(
     "SMC_TOP_SMC_I2C_WRAP_I2C_HOST_NACK_HANDLER_TIMEOUT_BASE_ADDR", 0
@@ -239,7 +243,7 @@ class smc_i2c_controller_exits_test_seq(smc_i2c_controller_disable_stop_test_seq
         """A read whose last byte carries no STOP, followed by another entry."""
         label = "READCONT"
         await self._enable_host(label)
-        self.slave.write_mem(EEPROM_OFFSET, bytes([READ_BACK_BYTE]))
+        self.slave.write_mem(EEPROM_OFFSET, bytes([READ_BACK_BYTE, WRITE_BYTE_BEFORE]))
         stops = self.slave.stops
         await self.csr_write(
             f"{label}_ADDR_W", I2C0_FDATA, _fdata(EEPROM_ADDR << 1, I2C_FDATA_START)
@@ -265,18 +269,23 @@ class smc_i2c_controller_exits_test_seq(smc_i2c_controller_disable_stop_test_seq
         )
         wrote = self.slave.read_mem(EEPROM_OFFSET + 1, 1)
         assert wrote == bytes([WRITE_BYTE]), (
-            f"{label}: the entry queued after the read left 0x{wrote.hex()} at the target, not "
-            f"0x{WRITE_BYTE:02x}; the controller has to come back to the format FIFO for it"
+            f"{label}: I2C{self.host}: the entry queued after the read left 0x{wrote.hex()} at "
+            f"the target, not 0x{WRITE_BYTE:02x} (0x{WRITE_BYTE_BEFORE:02x} before the leg); the "
+            f"controller has to come back to the format FIFO for it"
         )
         assert self.slave.stops == stops + 1, (
             f"{label}: the target saw {self.slave.stops - stops} stops; the read carried none, "
             f"so the whole sequence is one transaction ending in the write's stop"
         )
         cocotb.log.info(
-            "CHK-I2C-CTRL-READ-CONTINUES: a read whose last byte carried no stop returned to "
-            "the format FIFO instead of stopping: the byte read back was 0x%02x, the entry "
-            "queued behind it reached the target, and the target saw a single stop",
+            "CHK-I2C-CTRL-READ-CONTINUES: on I2C%d a read whose last byte carried no stop "
+            "returned to the format FIFO instead of stopping: the byte read back was 0x%02x, the "
+            "entry queued behind it changed the target's byte from 0x%02x to 0x%02x, and the "
+            "target saw a single stop",
+            self.host,
             READ_BACK_BYTE,
+            WRITE_BYTE_BEFORE,
+            WRITE_BYTE,
         )
 
     async def _read_continue_leg(self) -> None:

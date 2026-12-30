@@ -446,17 +446,33 @@ class smc_state_fault_inject_test_seq(SmcCsrSeq):
 
         The legal read must clear the prior read error (observed at its acceptance) and
         complete without one; the clear is the REQ_ERROR W1P write. Either order holds, as
-        the clear does not touch the read interface's own error flag.
+        the clear does not touch the read interface's own error flag or its data.
+
+        After the legal read the data is no longer the illegal-state sentinel. After an
+        illegal state it must still be the sentinel when that read starts, so the read is
+        what replaces it. A failed read returns 0 instead, so after the injected read errors
+        the data never held the sentinel.
         """
         dut = cocotb.top
+        illegal_state = key in ("ILLEGAL_IDLE", "ILLEGAL_LIVE")
         for step in self.recovery[key]:
             if step == "legal":
                 assert int(dut.tb_efuse_read_error.value) == 1, (
                     f"{label}: the read error is not set when the legal read starts"
                 )
+                before = int(dut.tb_efuse_readback.value)
+                assert not illegal_state or before == EFUSE_ERROR_DATA, (
+                    f"{label}: read data 0x{before:08x} when the legal read starts, not the "
+                    f"sentinel 0x{EFUSE_ERROR_DATA:08x} the illegal state left"
+                )
                 await self._read_once(f"READ_{label}_LEGAL")
                 assert int(dut.tb_efuse_read_error.value) == 0, (
                     f"{label}: the legal read after the injection left the read error set"
+                )
+                recovered = int(dut.tb_efuse_readback.value)
+                assert recovered != EFUSE_ERROR_DATA, (
+                    f"{label}: the legal read completed without error and its data is still "
+                    f"the sentinel 0x{recovered:08x}"
                 )
             else:
                 await self.csr_write(f"READ_{label}_REQ_ERR_CLEAR", STATUS, REQ_ERR_CLR)
@@ -853,7 +869,8 @@ class smc_state_fault_inject_test_seq(SmcCsrSeq):
             "dropped a request that was valid one cycle earlier, and both injected idle raised "
             "no request; each returned to the state seen before the legal operation, failed closed "
             "with done/status set in the CSR and the sentinel read-back, then completed a legal "
-            "operation; read error sources set status; Zeroer 011/101/110/111 each entered the "
+            "operation whose read-back was no longer the sentinel; read error sources set "
+            "status; Zeroer 011/101/110/111 each entered the "
             "absorbing error state from IDLE, reported busy over the CSR, ignored the CTRL_STATUS "
             "start write that its own control had just used to zero a programmed region from "
             "IDLE over an open SYS_OUT path, and a cold reset returned it to IDLE; each also "
