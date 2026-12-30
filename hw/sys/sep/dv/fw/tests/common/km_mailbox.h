@@ -218,10 +218,9 @@ static int km_release_reset(void) {
 /*
  * Load SEP-supplied key material into the KPV and transfer it to one or more
  * destination engines' sideload ports. `key_words` is the plaintext key length
- * in 32-bit words (1..10: a KEY_LOAD frame holds at most 12 payload words, two
- * of them KEY_SIZE and DEST_VALID); the KM re-masks it into XOR shares on
- * delivery. Returns 0 on success and, when handle_o != 0, stores the KPV key
- * handle.
+ * in 32-bit words (1..10: km_send_frame sends at most 12 payload words, two of
+ * them KEY_SIZE and DEST_VALID); the KM re-masks it into XOR shares on delivery.
+ * Returns 0 on success and, when handle_o != 0, stores the KPV key handle.
  */
 static int km_load_and_transfer_key(const uint32_t *key, uint8_t key_words, uint8_t dest_mask,
                                     uint8_t *handle_o) {
