@@ -13266,7 +13266,7 @@ These tests have no SV-UVM twin, because the `remote_bitbang` server that drives
 
 *BFM / Model*: `ocah_axi_vip` master on the flat `ext_in_*` pins for every Adams Bridge access; `ocah_jtag_vip` for the SEP STAP, the DMI and the SEP debug module's system bus (setup only); passive reads of `abr_mem_req_o` and `abr_mem_rsp_i` of `sep_dtp_wrap`, once per `clk_smu_i`; `elaboration` firmware mode; the TEST_DEV SEP shadow preload. No SEP firmware runs and no signal is forced.
 
-*Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `all`; `timeout_sec` 7200; tags `fabric`, `sep`, `crypto`, `memory`, `axi`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`; plusargs the `+smc_efuse_hex`, `+sep_efuse_hex`, `+sep_boot_rom_image`, `+sep_itcm_hex` and `+sep_dtcm_hex` default images, `+skip_fuse_sense`, `+smc_shadow_reg_preload=hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload`, `+sep_shadow_reg_preload=hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload` and `+pll_sys_period_ns=10`; no `+axi_sva_need_*` gate.
+*Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `all`; `timeout_sec` 3600; tags `fabric`, `sep`, `crypto`, `memory`, `axi`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`; plusargs the `+smc_efuse_hex`, `+sep_efuse_hex`, `+sep_boot_rom_image`, `+sep_itcm_hex` and `+sep_dtcm_hex` default images, `+skip_fuse_sense`, `+smc_shadow_reg_preload=hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload`, `+sep_shadow_reg_preload=hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload` and `+pll_sys_period_ns=10`; no `+axi_sva_need_*` gate.
 
 *Randomization*: RAND-NONE for the graded values: the vectors are fixed. The seed draws the masking entropy written before each command, on which no answer depends, and the bench clock periods and reset timing (`randomize_timing` in the base test).
 
@@ -13317,7 +13317,7 @@ The first checker that fails in an operation ends the run, because the state of 
 
 *Pass Criteria*: the guard and every checker above hold and the scoreboard reports zero errors. Enrolled in: `all`.
 
-*Scope limit*: a known answer grades each channel end to end, not each wire by name. The same permutation applied to the write and the read address of a channel, or to its write and read data, returns the right answer and is not detected. A read enable stuck at 1 is not expected to change an answer. The address bits above the depth of the INST0 and INST1 channels are constant 0 and are not counted. A bit that `OBS-ABRMEM-TOGGLE` reports as never moved is not graded.
+*Scope limit*: a known answer grades each channel end to end, not each wire by name. The same permutation applied to the write and the read address of a channel, or to its write and read data, returns the right answer and is not detected. A read enable stuck at 1 is not expected to change an answer. The address bits above the depth of the INST0 and INST1 channels are constant 0 and are not counted. A bit that `OBS-ABRMEM-TOGGLE` reports as never moved is not graded: bit 23 of each 24-bit coefficient lane, because the ML-DSA modulus 8380417 is below 2^23.
 
 '''''
 
@@ -13332,7 +13332,7 @@ The first checker that fails in an operation ends the run, because the state of 
 
 *BFM / Model*: as <<sec-237-smu_sep_abr_mem_kat_test>>, with passive reads of `sep_crypto_pka_imem_sram_req_o`, `sep_crypto_pka_dmem_sram_req_o` and their responses at `sep_dtp_wrap`, and `SmuEsrcNoiseDriver` on the ESRC raw-noise lanes under `+esrc_noise_force`. No SEP firmware runs.
 
-*Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `all`; `timeout_sec` 5400; tags `fabric`, `sep`, `crypto`, `entropy`, `memory`, `axi`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`; plusargs the `+smc_efuse_hex`, `+sep_efuse_hex`, `+sep_boot_rom_image`, `+sep_itcm_hex` and `+sep_dtcm_hex` default images, `+esrc_noise_force`, `+skip_fuse_sense`, `+smc_shadow_reg_preload=hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload`, `+sep_shadow_reg_preload=hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload` and `+pll_sys_period_ns=10`; no `+axi_sva_need_*` gate.
+*Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `all`; `timeout_sec` 3600; tags `fabric`, `sep`, `crypto`, `entropy`, `memory`, `axi`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`; plusargs the `+smc_efuse_hex`, `+sep_efuse_hex`, `+sep_boot_rom_image`, `+sep_itcm_hex` and `+sep_dtcm_hex` default images, `+esrc_noise_force`, `+skip_fuse_sense`, `+smc_shadow_reg_preload=hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload`, `+sep_shadow_reg_preload=hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload` and `+pll_sys_period_ns=10`; no `+axi_sva_need_*` gate.
 
 *Randomization*: RAND-REP: the seed draws the 3072 words written. The address range and the order are fixed.
 
@@ -13374,7 +13374,7 @@ The first checker that fails in an operation ends the run, because the state of 
 
 *Pass Criteria*: the guard and every checker above hold and the scoreboard reports zero errors. Enrolled in: `all`.
 
-*Scope limit*: each memory has one address port for reads and writes, so two crossed address wires, and the same permutation of the write and the read data, are not detected. The write mask of IMEM is all ones for every legal write. The leaf executes no OTBN program. A bit that `OBS-OTBNMEM-TOGGLE` reports as never moved is not graded.
+*Scope limit*: each memory has one address port for reads and writes, so two crossed address wires, and the same permutation of the write and the read data, are not detected. The write mask of IMEM is all ones for every legal write, so its bits rise once and are not seen to fall, and one of them stuck at 1 is not detected. The leaf executes no OTBN program. A bit that `OBS-OTBNMEM-TOGGLE` reports as never moved is not graded.
 
 '''''
 

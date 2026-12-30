@@ -38,7 +38,8 @@ S3  GUARD-ABRMEM-PORTS: a stimulus guard. Every write enable and read enable of 
 What a known answer cannot tell. The two sides of one memory agree with each other when the same
 permutation is applied to the write and the read address, or to the write and the read data, so
 such a pair of faults returns the right answer. A read enable stuck high repeats the last read. The
-address bits above the depth of the INST0 and INST1 channels are constant 0 and unused.
+address bits above the depth of the INST0 and INST1 channels are constant 0 and unused. Bit 23 of
+each 24-bit coefficient lane was not seen to move: the ML-DSA modulus is below 2^23.
 
 CCACHE_DISABLE=1 python3 tools/dv/run_dv.py --dut smu \\
     --items smu_sep_abr_mem_kat_test --target compile_smu_chiplet
@@ -147,9 +148,10 @@ DSA_VERIFY = _DSA_CMD["VERIFYING"] | _DSA_CTRL["EXTERNAL_MU"]
 
 # Accesses kept outstanding on ext_in; adams_bridge.adoc states no limit and in-order service.
 WINDOW = 8
-# Bench reach bounds in clk_smu_i, not specification times: the documents give no duration.
+# Bench reach bounds in clk_smu_i, not specification times: the documents give no duration. The
+# longest command, the signing vector, was seen to take about 240,000.
 READY_BOUND = 100_000
-COMMAND_BOUND = 1_500_000
+COMMAND_BOUND = 500_000
 POLL_GAP = 200
 KAT_ID = 0x30
 LEGS = (

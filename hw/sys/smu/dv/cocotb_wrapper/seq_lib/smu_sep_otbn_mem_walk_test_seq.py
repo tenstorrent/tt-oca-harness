@@ -131,8 +131,8 @@ STATUS_LOCKED = 0xFF
 # Words walked: a quarter of IMEM and half of the bus-visible DMEM (256 rows of eight words).
 WALK = (("IMEM", _reg("OTBN_IMEM"), 1024), ("DMEM", _reg("OTBN_DMEM"), 2048))
 # Bench reach bounds in clk_smu_i, not specification times.
-BOOT_BOUND = 1_000_000
-IDLE_BOUND = 500_000
+BOOT_BOUND = 500_000
+IDLE_BOUND = 50_000
 
 
 def _port(addr: int, width: int, mem: str) -> tuple[tuple[str, int], ...]:
