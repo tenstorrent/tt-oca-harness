@@ -109,8 +109,10 @@ Checks (HOST-UNREC unless marked):
   CHK-KPV-TRAP       (control) the KPV words and CTRL read 0 after the trap.
   CHK-PARITY         a parity flip sets the memory's parity bit and reports -2 or -3.
                      A second frame that comes late here or at CHK-CPU-TRAP stays
-                     in the outbound FIFO through the warm reset and fails the
-                     next boot, where RESP_KM_READY must be the first frame.
+                     in the outbound FIFO through the warm reset. The host polls
+                     the FIFO from the reset release, before the ROM flushes the
+                     mailbox late in its boot, so the frame fails the next boot,
+                     where RESP_KM_READY must be the first frame.
   CHK-PARITY-VAC     a flip that the CPU did not check is redrawn, at most 8 times.
   CHK-KEYCRC         a corrupt key word gives 0xFE key_slot_crc, then failure.
   CHK-KEYCRC-OUTSIDE-NOWRITE  the faulted transfer to an engine outside the
