@@ -3184,8 +3184,6 @@ ANNOTATION: "VC_COV_UNR"
 Condition 5 "2967620591" "(((!shadow_ready)) || addr_out_of_range) 1 -1" (2 "01")
 ANNOTATION: "VC_COV_UNR"
 Condition 34 "2369594287" "(apb_req_psel_i && apb_req_penable_i) 1 -1" (1 "01")
-ANNOTATION: "VC_COV_UNR"
-Condition 42 "4061622140" "(shadow_ready && shadow_reg_access && apb_req_pwrite_i && ((!addr_out_of_range)) && ((!apb_resp_q.pready))) 1 -1" (4 "11101")
 CHECKSUM: "1744798097 1936621949"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_misc_wrap.u_smc_scratch_reg_cold
 ANNOTATION: "VC_COV_UNR"
