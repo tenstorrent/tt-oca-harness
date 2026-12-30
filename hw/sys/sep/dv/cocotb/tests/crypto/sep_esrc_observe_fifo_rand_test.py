@@ -77,11 +77,15 @@ Checkers:
                     with the sample clock stopped across a FLUSH, LEVEL reads 0 right
                     after the FLUSH (entropy_source.adoc:827: it discards the buffered
                     words). A lane change lowers LEVEL.
-  CHK-OBS-OVERFLOW  plateau D = 64, overflow bit 1, LEVEL D after two fill times, W1C
-                    clears. D: the observe FIFOs use the same FIFO as the 64-entry
-                    output FIFO (architecture.adoc:190, :147).
-                    Control: the overflow bit reads 0 before the leg and 1 after
-                    the drain, before the write-one.
+  CHK-OBS-OVERFLOW  plateau D = 64; the overflow bit reads 0 at LEVEL 64, before a further
+                    word, and 1 less than 1.5 word times later (one word time: 64 clk_i
+                    for BIW, architecture.adoc:108; 32 sample clocks for noise,
+                    entropy_source.rdl:1076); LEVEL D after two fill times; W1C clears.
+                    D: the observe FIFOs use the same FIFO as the 64-entry output FIFO
+                    (architecture.adoc:190, :147).
+                    Controls: the overflow bit reads 0 before the leg and 1 after
+                    the drain, before the write-one; the bit read at LEVEL 64 ends less
+                    than one word time after the issue of the last LEVEL read below 64.
   CHK-OBS-LOCK      locked at 1: L + 2 words delivered, last two noise words equal the
                     lane value; a FLUSH with old words of z and words of 1 - z buffered
                     and the sample clock stopped gives LEVEL 0, and every word popped
@@ -121,29 +125,38 @@ Checkers:
                     are the two ends of one connection, so the check fails only on a
                     connectivity fault or a force that does not release. The count
                     of compared clocks must be above 0.
-  CHK-OBS-MAIN      with ``SHA256_WHITENING_ENABLE`` = 0, the ``esrc_compress_vld_o``
-                    word count over 256 decorrelator strobes with both observe paths
-                    on equals the count over 256 strobes with both off
+  CHK-OBS-MAIN      with ``SHA256_WHITENING_ENABLE`` = 0, over 256 decorrelator strobes
+                    with both observe paths on: the ``esrc_compress_vld_o`` words come at
+                    the same clocks of the window as over 256 strobes with both off
                     (entropy_source.rdl ``NOISE_OBS_CTRL``: "Copy-only: the main
                     datapath is unaffected"; ``BIW_OBS_CTRL``: "without disturbing
-                    the main datapath").
-                    Controls: two windows with capture off give the same non-zero
-                    count, and both observe LEVELs are above 0 after the on window.
+                    the main datapath"); each of the two windows takes 256 x
+                    (``SAMPLE_CLK_DIV`` + 1) ``clk_i`` cycles (architecture.adoc:108);
+                    and the span from the last capture-off strobe to the end of the
+                    window, with both RAW_ENABLE writes in it, takes
+                    (``SAMPLE_CLK_DIV`` + 1) cycles per strobe and holds one word
+                    per strobe (entropy_source.rdl ``SHA256_WHITENING_ENABLE``:
+                    "When clear, BIW words pass directly to the FIFO").
+                    Controls: two windows with capture off give the same word clocks, at
+                    least one word, and the same 256 x (``SAMPLE_CLK_DIV`` + 1) cycles;
+                    both observe LEVELs are above 0 after the on window.
   CHK-OBS-OVF-KEEP  after the sample-clock sequence leg, the same lane takes
                     FIFO_DEPTH_MAX + 2 words of a seeded sequence with the noise
                     observe FIFO empty and nothing popped: the edges driven equal the
-                    sequence length, LEVEL is 64, NOISE_OBS_OVERFLOW is 1, 64 words
-                    pop, and popped words 0 to 63 equal written words 0 to 63 (the
-                    two last words are the discarded ones). Words are compared at
+                    sequence length, LEVEL is 64, NOISE_OBS_OVERFLOW is 1,
+                    BIW_OBS_OVERFLOW is 0 in the same read (no BIW word is captured,
+                    entropy_source.rdl:157), 64 words pop, and popped words 0 to 63
+                    equal written words 0 to 63 (the two last words are the
+                    discarded ones). Words are compared at
                     sample offset 0 (32 LSB-first samples per word,
                     entropy_source.rdl:1076), so a sample lost or repeated before or
                     inside the kept words fails the compare. The sample period
                     walks the sample edges across the clk_i period, and at each edge
                     k that lands on a clk_i rising edge in the same time step, bit k
                     is the complement of bit k - 1: a lost or repeated sample at that
-                    edge changes a compared bit on every seed. Controls: overflow 0
-                    before the first sample; for this sequence the kept words
-                    differ from the 64 popped words of a FIFO that discards its two
+                    edge changes a compared bit on every seed. Controls: both
+                    overflow bits 0 before the first sample; for this sequence the kept
+                    words differ from the 64 popped words of a FIFO that discards its two
                     oldest words; CTRL-OBS-OVF-CLK-EDGE:
                     the measured sample edges at 0 ps from a clk_i rising edge are
                     the predicted set, at least one, each inside kept words 1 to 63
@@ -420,6 +433,14 @@ def _get(value: int, reg: str, field: str) -> int:
 
 def _val(reg: str, **fields: int) -> int:
     return ENTROPY_SOURCE.value(reg, **fields)
+
+
+# clk_i cycles per decorrelator strobe: SAMPLE_CLK_DIV + 1 (architecture.adoc:108), with
+# SAMPLE_CLK_DIV at the reset value that the clean start writes.
+STROBE_CLK = (
+    _get(ENTROPY_SOURCE.reset("DECORRELATOR_CTRL"), "DECORRELATOR_CTRL", "SAMPLE_CLK_DIV") + 1
+)
+MAIN_CLK = MAIN_STROBES * STROBE_CLK
 
 
 def _noise_ctrl(raw: int, lane_sel: int, flush: int = 0) -> int:
@@ -1185,6 +1206,26 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         )
 
     # --- overflow leg (steps 14-16) ------------------------------------------------------
+    async def _read_at_full(self, fifo: str, cap: int) -> dict:
+        """Poll LEVEL up to the depth, then read the overflow bit once.
+
+        ``window_clk`` runs from the issue of the last LEVEL read below the depth to the end
+        of the bit read. Below one word time, at most one word came in it: the word that
+        brought LEVEL to the depth, so none was discarded before the bit read.
+        """
+        t0 = self._now()
+        t_low = None
+        level = 0
+        while level < OBS_FIFO_DEPTH and self._now() - t0 <= cap:
+            t_read = self._now()
+            level = await self._level(fifo)
+            if level < OBS_FIFO_DEPTH:
+                t_low = t_read
+        t_full = self._now()
+        bit = int(bool(await self._rd(ESRC_INTR_STATUS) & FIFOS[fifo][3]))
+        window = self._now() - t_low if t_low is not None else None
+        return {"level": level, "bit": bit, "t_full": t_full, "window_clk": window}
+
     async def _overflow_leg(self) -> None:
         await self._setup()
         # A constant lane 0 gives the noise observe words a known source; the
@@ -1196,13 +1237,21 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         t0 = self._now()
         await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(1, 0))
         await self._wr(ESRC_BIW_OBS_CTRL, _val("BIW_OBS_CTRL", RAW_ENABLE=1))
+        # The BIW FIFO fills first: one word per strobe against 32 sample clocks.
+        word_clk = {
+            "biw": STROBE_CLK,
+            "noise": 32 * self.cfg.entropy_clk_period_ns / self.cfg.sys_clk_period_ns,
+        }
         depth: dict[str, int] = {}
         fill: dict[str, int] = {}
         seen: dict[str, bool] = {}
-        for fifo in ("noise", "biw"):
+        full: dict[str, dict] = {}
+        for fifo in ("biw", "noise"):
             bit = FIFOS[fifo][3]
             cap = FIFO_DEPTH_MAX * OBS_WORD_CAP * 2
+            full[fifo] = await self._read_at_full(fifo, cap)
             ok, _, _ = await self._poll(ESRC_INTR_STATUS, lambda v, b=bit: v & b, bool, cap)
+            full[fifo]["overflow_clk"] = self._now() - full[fifo]["t_full"]
             seen[fifo] = ok
             fill[fifo] = self._now() - t0
             depth[fifo] = await self._level(fifo)
@@ -1232,11 +1281,25 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             self.chk.ctrl(
                 "OBS-OVERFLOW", held[fifo] == 1, fifo=fifo, overflow_before_w1c=held[fifo]
             )
+            f = full[fifo]
+            self.chk.ctrl(
+                "OBS-OVERFLOW",
+                f["level"] == OBS_FIFO_DEPTH
+                and f["window_clk"] is not None
+                and f["window_clk"] < word_clk[fifo],
+                fifo=fifo,
+                level_at_read=f["level"],
+                window_clk=f["window_clk"] if f["window_clk"] is not None else "none",
+                word_clk=word_clk[fifo],
+            )
             fields = {
                 "fifo": fifo,
                 "depth": depth[fifo],
                 "expect_depth": OBS_FIFO_DEPTH,
+                "overflow_at_64": f["bit"],
                 "overflow": int(seen[fifo]),
+                "overflow_clk": f["overflow_clk"],
+                "word_clk": word_clk[fifo],
                 "level_after_two_fills": later[fifo],
                 "w1c": w1c[fifo],
                 "fill_clk": fill[fifo],
@@ -1247,6 +1310,8 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             self.chk.ok(
                 "OBS-OVERFLOW",
                 seen[fifo]
+                and f["bit"] == 0
+                and f["overflow_clk"] < 1.5 * word_clk[fifo]
                 and depth[fifo] == OBS_FIFO_DEPTH
                 and later[fifo] == depth[fifo]
                 and w1c[fifo] == 0,
@@ -1296,33 +1361,56 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
 
     # --- main-chain leg ------------------------------------------------------------
     async def _main_chain_leg(self) -> None:
-        """CHK-OBS-MAIN: observe capture leaves the main-chain word count unchanged.
+        """CHK-OBS-MAIN: observe capture leaves the main-chain words and their clocks unchanged.
 
         ``SHA256_WHITENING_ENABLE`` = 0 passes each BIW word straight to the FIFO
         stream (entropy_source.rdl ``CTRL``). Each window starts after a strobe and
-        ends on the MAIN_STROBES-th strobe after it, so every window spans the same
-        number of whole strobe periods; two windows with capture off give the same
-        count (the control) before the window with capture on is graded.
+        ends on the MAIN_STROBES-th strobe after it. The strobes come from the main
+        chain, so each window is also measured in ``clk_i`` cycles: MAIN_CLK. The
+        enable span runs from the last strobe of the second capture-off window to the
+        last strobe of the capture-on window, so it holds both RAW_ENABLE writes. Its
+        words are counted from the clock after the first of these strobes to the clock of
+        the last one: whole strobe periods, so the count equals the strobe count for any
+        constant strobe-to-word delay shorter than a period.
         """
         await self._setup(ctrl_fields={"SHA256_WHITENING_ENABLE": 0})
         # The field resets to 1, so the leg is graded only on a readback of 0.
         whiten_rb = _get(await self._rd(ESRC_CTRL), "CTRL", "SHA256_WHITENING_ENABLE")
         await self._wr(ESRC_FIFO_CTRL, _val("FIFO_CTRL", ENABLE=0))
-        bound = 2 * (MAIN_STROBES + 1) * self._period()
-        off_a = await self._words_over_strobes(MAIN_STROBES, bound)
-        off_b = await self._words_over_strobes(MAIN_STROBES, bound)
+        bound = 2 * (MAIN_STROBES + 1) * STROBE_CLK
+        off_a, clk_off_a = await self._words_over_strobes(MAIN_STROBES, bound)
+        off_b, clk_off_b = await self._words_over_strobes(MAIN_STROBES, bound)
+        t0, mark = self._now(), self.noise.mark()
+        span_words = 0
+
+        async def count_words() -> None:
+            nonlocal span_words
+            while True:
+                await RisingEdge(cocotb.top.clk_i)
+                await ReadOnly()
+                span_words += self.rd(cocotb.top.esrc_compress_vld_o)
+
+        counter = cocotb.start_soon(count_words())
         await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(1, 0))
         await self._wr(ESRC_BIW_OBS_CTRL, _val("BIW_OBS_CTRL", RAW_ENABLE=1))
-        on = await self._words_over_strobes(MAIN_STROBES, bound)
+        on, clk_on = await self._words_over_strobes(MAIN_STROBES, bound)
+        counter.cancel()
+        span_clk, span_strobes = self._now() - t0, self.noise.words_since(mark)
         levels = {fifo: await self._level(fifo) for fifo in FIFOS}
         await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(0, 0))
         await self._wr(ESRC_BIW_OBS_CTRL, _val("BIW_OBS_CTRL", RAW_ENABLE=0))
         self.chk.ctrl(
             "OBS-MAIN",
-            off_a is not None and off_a == off_b and off_a > 0 and whiten_rb == 0,
+            len(off_a) > 0
+            and off_a == off_b
+            and clk_off_a == clk_off_b == MAIN_CLK
+            and whiten_rb == 0,
             sha256_whitening_enable_rb=whiten_rb,
-            words_off_a=off_a,
-            words_off_b=off_b,
+            words_off_a=len(off_a),
+            words_off_b=len(off_b),
+            clk_off_a=clk_off_a,
+            clk_off_b=clk_off_b,
+            expect_clk=MAIN_CLK,
             strobes=MAIN_STROBES,
             bound=bound,
         )
@@ -1334,12 +1422,27 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         )
         fields = {
             "strobes": MAIN_STROBES,
-            "words_obs_on": on,
-            "words_obs_off": off_b,
+            "words_obs_on": len(on),
+            "words_obs_off": len(off_b),
+            "word_clk_diff": len(set(on) ^ set(off_b)),
+            "clk_obs_on": clk_on,
+            "clk_obs_off": clk_off_b,
+            "expect_clk": MAIN_CLK,
+            "enable_span_clk": span_clk,
+            "enable_span_strobes": span_strobes,
+            "enable_span_words": span_words,
+            "expect_span_clk": span_strobes * STROBE_CLK,
         }
-        if on is None or off_b is None:
+        if None in (clk_on, clk_off_b):
             fields["reason"] = f"timeout:strobes bound={bound}"
-        self.chk.ok("OBS-MAIN", on is not None and on == off_b, **fields)
+        self.chk.ok(
+            "OBS-MAIN",
+            on == off_b
+            and clk_on == clk_off_b == MAIN_CLK
+            and span_clk == span_strobes * STROBE_CLK
+            and span_words == span_strobes,
+            **fields,
+        )
 
     # --- capture-off leg ---------------------------------------------------------------
     async def _off_leg(self) -> None:
@@ -1393,13 +1496,14 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             **fields,
         )
 
-    async def _words_over_strobes(self, strobes: int, bound: int) -> int | None:
-        """``esrc_compress_vld_o`` words from the clock after a strobe of
-        ``esrc_decor_valid_o`` to the ``strobes``-th strobe after it, inclusive;
-        None when a strobe is missing after ``bound`` clocks."""
+    async def _words_over_strobes(self, strobes: int, bound: int) -> tuple[list[int], int | None]:
+        """The clock of each ``esrc_compress_vld_o`` word, counted from a strobe of
+        ``esrc_decor_valid_o``, up to the ``strobes``-th strobe after it, inclusive, and
+        the clock of that last strobe: None when it is missing after ``bound`` clocks."""
         dut = cocotb.top
         seen = None
-        words = 0
+        clocks = 0
+        words: list[int] = []
         for _ in range(bound):
             await RisingEdge(dut.clk_i)
             await ReadOnly()
@@ -1408,13 +1512,15 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
                 if strobe:
                     seen = 0
                 continue
-            words += self.rd(dut.esrc_compress_vld_o)
+            clocks += 1
+            if self.rd(dut.esrc_compress_vld_o):
+                words.append(clocks)
             seen += strobe
             if seen == strobes:
                 await NextTimeStep()
-                return words
+                return words, clocks
         await NextTimeStep()
-        return None
+        return words, None
 
     # --- lock leg (steps 19-23) ------------------------------------------------------------
     async def _write_raw(self, fifo: str, raw: int) -> None:
@@ -1666,20 +1772,27 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         """CHK-OBS-OVF-KEEP: a full noise observe FIFO keeps its oldest words."""
         bits = self.plan.ovf_seq
         await self._wr(ESRC_INTR_STATUS, NOISE_OVF)
-        ovf_pre = int(bool(await self._rd(ESRC_INTR_STATUS) & NOISE_OVF))
+        intr_pre = await self._rd(ESRC_INTR_STATUS)
+        ovf_pre = int(bool(intr_pre & NOISE_OVF))
+        biw_ovf_pre = int(bool(intr_pre & BIW_OVF))
         res = await self._seq_window(
             lane, bits, SEQ_PERIOD_CLK, window="ovf_keep", depth=False, clk_log=True
         )
-        ovf = int(bool(await self._rd(ESRC_INTR_STATUS) & NOISE_OVF))
+        intr = await self._rd(ESRC_INTR_STATUS)
+        ovf = int(bool(intr & NOISE_OVF))
+        biw_ovf = int(bool(intr & BIW_OVF))
         await self._wr(ESRC_INTR_STATUS, NOISE_OVF)
         dropped = OVF_SEQ_WORDS - OBS_FIFO_DEPTH
         keep = {o: _offset_words(bits, 0, OBS_FIFO_DEPTH, o) for o in PACK_OFFSETS}
         drop = {o: _offset_words(bits, dropped, OBS_FIFO_DEPTH, o) for o in PACK_OFFSETS}
         self.chk.ctrl(
             "OBS-OVF-KEEP",
-            ovf_pre == 0 and all(keep[a] != drop[b] for a in PACK_OFFSETS for b in PACK_OFFSETS),
+            ovf_pre == 0
+            and biw_ovf_pre == 0
+            and all(keep[a] != drop[b] for a in PACK_OFFSETS for b in PACK_OFFSETS),
             lane=lane,
             overflow_before=ovf_pre,
+            biw_overflow_before=biw_ovf_pre,
             seq_words=OVF_SEQ_WORDS,
         )
         clk = set(res["clk_times"])
@@ -1708,6 +1821,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             "edges": res["edges"],
             "expect_edges": len(bits),
             "overflow": ovf,
+            "biw_overflow": biw_ovf,
             "level": res["level"],
             "expect_level": OBS_FIFO_DEPTH,
             "popped": len(words),
@@ -1721,6 +1835,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             "OBS-OVF-KEEP",
             not timeout
             and ovf == 1
+            and biw_ovf == 0
             and res["level"] == OBS_FIFO_DEPTH
             and len(words) == OBS_FIFO_DEPTH
             and offset is not None,
