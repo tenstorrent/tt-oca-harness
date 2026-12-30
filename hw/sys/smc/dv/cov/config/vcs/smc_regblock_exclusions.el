@@ -9,10 +9,10 @@
 // the merged report; regenerate rather than edit. Only rows and branch
 // directions the report marks uncovered are listed. The generator's
 // docstring and the ANNOTATION before each block state each fact and
-// which blocks it applies to. B1 is the bench's own and says so.
+// which blocks it applies to.
 //==================================================
 
-CHECKSUM: "254295559 1297930971"
+CHECKSUM: "2783937511 1297930971"
 ANNOTATION: "SMC-REGBLOCK-A1-NOSTALL: the PeakRDL cpuif of this block hardwires cpuif_req_stall_rd and cpuif_req_stall_wr to zero, so the stall branches of the request path never execute and no row of a stall sub-expression that needs a stall input at one has an access that can produce it. The handshake's valid-without-ready rows stay graded: with two requests in flight the cpuif holds the next one, and its ready drops."
 ANNOTATION: "SMC-REGBLOCK-A2-NOERROR: the block is generated without an address or access check, so decoded_err, cpuif_wr_err and cpuif_rd_err hold zero and bresp/rresp never leave OKAY; the error branches have no access that can enter them. The fabric's own SLVERR and DECERR paths are graded on their modules, not here. A consumer that ORs the block's pslverr into its own, as avsbus_controller does, sees it zero."
 ANNOTATION: "SMC-REGBLOCK-C1-CONTRADICTORY-PATH: urg lists every combination of an if and else-if chain's decisions as a path, including combinations whose decisions contradict one another. PeakRDL's response logic enters `if (cpuif_rd_ack || cpuif_wr_ack)` and then tests each ack alone, so the path through the outer branch with both inner tests false needs the disjunction true and both of its terms false. A path is written only when its own decisions, read over the same signals, have no common solution."
@@ -23,101 +23,13 @@ Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2)
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 Branch 2 "3078954377" "(~arst_n)" (3) "(~arst_n) 0,1,0,0,-"
 
-CHECKSUM: "294228992 1735571216"
+CHECKSUM: "2192796786 3860654313"
 ANNOTATION: "SMC-REGBLOCK-C4-STROBE-CARRIES-DIRECTION: PeakRDL folds the access direction into the decode strobe of a read-only or write-only register, and into the req it presents for an external one, so the strobe or req is never high in the other direction. A row that needs it high in that direction, in the block or in the logic that consumes the req, cannot occur. avsbus_controller ANDs its AVS_CMD and AVS_READBACK reqs with req_is_wr and its negation, which PeakRDL latches from pwrite in the setup phase, and its AXI-Lite bridge holds pwrite from setup through access, so those enables carry the pwrite of the transfer in flight. The test rewrites each strobe, req or enable as itself and its direction, and takes a row only when that makes it unsatisfiable."
 MODULE: avsbus_controller
-Condition 81 "3153649340" "(hwif_out.AVS_CMD.req && hwif_out.AVS_CMD.req_is_wr) 1 -1" (2 "10")
-Condition 82 "2470372776" "(hwif_out.AVS_READBACK.req && ((!hwif_out.AVS_READBACK.req_is_wr))) 1 -1" (2 "10")
+Condition 70 "3153649340" "(hwif_out.AVS_CMD.req && hwif_out.AVS_CMD.req_is_wr) 1 -1" (2 "10")
+Condition 71 "2470372776" "(hwif_out.AVS_READBACK.req && ((!hwif_out.AVS_READBACK.req_is_wr))) 1 -1" (2 "10")
 
-CHECKSUM: "2267119575 68031599"
-ANNOTATION: "SMC-REGBLOCK-A6-SINGLEPULSE-RETAIN: the RDL declares these fields singlepulse, so the storage holds a written one for a single cycle and the cpuif accepts no second write in that cycle, which leaves the storage at zero at every write the block accepts. The retain row of the write-data ternary, and each row of its retain operand that asks for the storage at one, needs the storage at one during a write, and no access produces it. Fields of the same block that keep their value between writes stay graded."
-ANNOTATION: "SMC-REGBLOCK-A8-EXTERNAL-ACK-SAME-CYCLE: every external register of this block is acked in the cycle it is requested, since its integration drives each wr_ack and rd_ack from the register's own req and direction, and PeakRDL gates that req and the is_external term on the same direction. decoded_req_is_external therefore always meets an ack, external_pending never sets, and the stall inputs it drives hold zero: the stall rows and paths, and the pending-set row, cannot occur. The handshake's valid-without-ready rows stay graded."
-ANNOTATION: "SMC-REGBLOCK-B1-PARTIAL-LANE-WRITE: a property of this bench, not of the design. The SMC AXI agent takes a one- or two-byte length, but no leaf of the measured run writes a register block whose cpuif carries no more than 32 bits with a lane off. A row of a field's software-write branch that needs some lane off, the retain row, a row of the retain operand or of the write-data operand, is reachable in the design and uncovered for want of a partial write; a leaf that issues one covers it, and the next re-pin drops the rows it reaches. A block whose cpuif is wider takes a half-word write from this same agent, so its rows stay graded. The clear-on-write form of a W1C field is left out, and a leaf covers it."
-ANNOTATION: "SMC-REGBLOCK-C4-STROBE-CARRIES-DIRECTION: PeakRDL folds the access direction into the decode strobe of a read-only or write-only register, and into the req it presents for an external one, so the strobe or req is never high in the other direction. A row that needs it high in that direction, in the block or in the logic that consumes the req, cannot occur. avsbus_controller ANDs its AVS_CMD and AVS_READBACK reqs with req_is_wr and its negation, which PeakRDL latches from pwrite in the setup phase, and its AXI-Lite bridge holds pwrite from setup through access, so those enables carry the pwrite of the transfer in flight. The test rewrites each strobe, req or enable as itself and its direction, and takes a row only when that makes it unsatisfiable."
-MODULE: avsbus_controller_reg
-Condition 98 "553260962" "((field_storage.AVS_INTERRUPT_CLEAR.CLEAR_AVS_SLAVE_ISSUED_INTERRUPT.value & ((~decoded_wr_biten[0]))) | (decoded_wr_data[0] & decoded_wr_biten[0])) 1 -1" (3 "10")
-Condition 102 "1897250593" "((field_storage.AVS_INTERRUPT_CLEAR.CLEAR_CMD_FIFO_FULL_INT.value & ((~decoded_wr_biten[1]))) | (decoded_wr_data[1] & decoded_wr_biten[1])) 1 -1" (3 "10")
-Condition 106 "889399730" "((field_storage.AVS_INTERRUPT_CLEAR.CLEAR_READBACK_FIFO_FULL_INT.value & ((~decoded_wr_biten[2]))) | (decoded_wr_data[2] & decoded_wr_biten[2])) 1 -1" (3 "10")
-Condition 110 "3829027232" "((field_storage.AVS_INTERRUPT_CLEAR.CLEAR_READBACK_HAS_DATA_INT.value & ((~decoded_wr_biten[3]))) | (decoded_wr_data[3] & decoded_wr_biten[3])) 1 -1" (3 "10")
-Condition 114 "1190442178" "((field_storage.AVS_INTERRUPT_CLEAR.CLEAR_SLAVE_UNRESPONSIVE_INT.value & ((~decoded_wr_biten[4]))) | (decoded_wr_data[4] & decoded_wr_biten[4])) 1 -1" (3 "10")
-Condition 118 "1602255566" "((field_storage.AVS_INTERRUPT_CLEAR.CLEAR_MAX_RETRIES_ATTEMPTED_INT.value & ((~decoded_wr_biten[5]))) | (decoded_wr_data[5] & decoded_wr_biten[5])) 1 -1" (3 "10")
-Condition 122 "795222567" "((field_storage.AVS_INTERRUPT_CLEAR.CLEAR_CMD_FIFO_OVERFLOW_INT.value & ((~decoded_wr_biten[6]))) | (decoded_wr_data[6] & decoded_wr_biten[6])) 1 -1" (3 "10")
-Condition 126 "1413304740" "((field_storage.AVS_INTERRUPT_CLEAR.CLEAR_READBACK_UNDERFLOW_INT.value & ((~decoded_wr_biten[7]))) | (decoded_wr_data[7] & decoded_wr_biten[7])) 1 -1" (3 "10")
-Condition 130 "2792596154" "((field_storage.AVS_INTERRUPT_CLEAR.CLEAR_READBACK_OVERFLOW_INT.value & ((~decoded_wr_biten[8]))) | (decoded_wr_data[8] & decoded_wr_biten[8])) 1 -1" (3 "10")
-Condition 141 "4205383914" "((field_storage.AVS_CFG_1.FORCE_SLAVE_RESYNC_OPERATION.value & ((~decoded_wr_biten[9]))) | (decoded_wr_data[9] & decoded_wr_biten[9])) 1 -1" (3 "10")
-Condition 59 "2030511965" "(decoded_req_is_external & ((~external_wr_ack)) & ((~external_rd_ack))) 1 -1" (4 "111")
-Condition 168 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (2 "101")
-Condition 168 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (3 "110")
-Condition 169 "2444199068" "( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) 1 -1" (2 "1")
-Condition 170 "1170080477" "(((!cpuif_req_is_wr)) & cpuif_req_stall_rd) 1 -1" (1 "01")
-Condition 170 "1170080477" "(((!cpuif_req_is_wr)) & cpuif_req_stall_rd) 1 -1" (3 "11")
-Condition 171 "333285110" "( ! (cpuif_req_is_wr & cpuif_req_stall_wr) ) 1 -1" (2 "1")
-Condition 172 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
-Condition 172 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
-Condition 97 "3248563974" "(decoded_reg_strb.AVS_INTERRUPT_CLEAR && decoded_req_is_wr) 1 -1" (2 "10")
-Condition 101 "3248563974" "(decoded_reg_strb.AVS_INTERRUPT_CLEAR && decoded_req_is_wr) 1 -1" (2 "10")
-Condition 105 "3248563974" "(decoded_reg_strb.AVS_INTERRUPT_CLEAR && decoded_req_is_wr) 1 -1" (2 "10")
-Condition 109 "3248563974" "(decoded_reg_strb.AVS_INTERRUPT_CLEAR && decoded_req_is_wr) 1 -1" (2 "10")
-Condition 113 "3248563974" "(decoded_reg_strb.AVS_INTERRUPT_CLEAR && decoded_req_is_wr) 1 -1" (2 "10")
-Condition 117 "3248563974" "(decoded_reg_strb.AVS_INTERRUPT_CLEAR && decoded_req_is_wr) 1 -1" (2 "10")
-Condition 121 "3248563974" "(decoded_reg_strb.AVS_INTERRUPT_CLEAR && decoded_req_is_wr) 1 -1" (2 "10")
-Condition 125 "3248563974" "(decoded_reg_strb.AVS_INTERRUPT_CLEAR && decoded_req_is_wr) 1 -1" (2 "10")
-Condition 129 "3248563974" "(decoded_reg_strb.AVS_INTERRUPT_CLEAR && decoded_req_is_wr) 1 -1" (2 "10")
-Condition 64 "4138482005" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-Condition 68 "3264178128" "(decoded_wr_data[1] & decoded_wr_biten[1]) 1 -1" (2 "10")
-Condition 72 "1652416381" "(decoded_wr_data[2] & decoded_wr_biten[2]) 1 -1" (2 "10")
-Condition 76 "3042495299" "(decoded_wr_data[3] & decoded_wr_biten[3]) 1 -1" (2 "10")
-Condition 80 "4002694911" "(decoded_wr_data[4] & decoded_wr_biten[4]) 1 -1" (2 "10")
-Condition 84 "1615102505" "(decoded_wr_data[5] & decoded_wr_biten[5]) 1 -1" (2 "10")
-Condition 88 "1726991987" "(decoded_wr_data[6] & decoded_wr_biten[6]) 1 -1" (2 "10")
-Condition 92 "801489908" "(decoded_wr_data[7] & decoded_wr_biten[7]) 1 -1" (2 "10")
-Condition 96 "425979425" "(decoded_wr_data[8] & decoded_wr_biten[8]) 1 -1" (2 "10")
-Condition 99 "461176737" "(field_storage.AVS_INTERRUPT_CLEAR.CLEAR_AVS_SLAVE_ISSUED_INTERRUPT.value & ((~decoded_wr_biten[0]))) 1 -1" (1 "01")
-Condition 99 "461176737" "(field_storage.AVS_INTERRUPT_CLEAR.CLEAR_AVS_SLAVE_ISSUED_INTERRUPT.value & ((~decoded_wr_biten[0]))) 1 -1" (3 "11")
-Condition 100 "552197764" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-Condition 103 "1973840873" "(field_storage.AVS_INTERRUPT_CLEAR.CLEAR_CMD_FIFO_FULL_INT.value & ((~decoded_wr_biten[1]))) 1 -1" (1 "01")
-Condition 103 "1973840873" "(field_storage.AVS_INTERRUPT_CLEAR.CLEAR_CMD_FIFO_FULL_INT.value & ((~decoded_wr_biten[1]))) 1 -1" (3 "11")
-Condition 104 "1400406907" "(decoded_wr_data[1] & decoded_wr_biten[1]) 1 -1" (2 "10")
-Condition 107 "3347314445" "(field_storage.AVS_INTERRUPT_CLEAR.CLEAR_READBACK_FIFO_FULL_INT.value & ((~decoded_wr_biten[2]))) 1 -1" (1 "01")
-Condition 107 "3347314445" "(field_storage.AVS_INTERRUPT_CLEAR.CLEAR_READBACK_FIFO_FULL_INT.value & ((~decoded_wr_biten[2]))) 1 -1" (3 "11")
-Condition 108 "1708809743" "(decoded_wr_data[2] & decoded_wr_biten[2]) 1 -1" (2 "10")
-Condition 111 "3293356170" "(field_storage.AVS_INTERRUPT_CLEAR.CLEAR_READBACK_HAS_DATA_INT.value & ((~decoded_wr_biten[3]))) 1 -1" (1 "01")
-Condition 111 "3293356170" "(field_storage.AVS_INTERRUPT_CLEAR.CLEAR_READBACK_HAS_DATA_INT.value & ((~decoded_wr_biten[3]))) 1 -1" (3 "11")
-Condition 112 "3251533345" "(decoded_wr_data[3] & decoded_wr_biten[3]) 1 -1" (2 "10")
-Condition 115 "81179069" "(field_storage.AVS_INTERRUPT_CLEAR.CLEAR_SLAVE_UNRESPONSIVE_INT.value & ((~decoded_wr_biten[4]))) 1 -1" (1 "01")
-Condition 115 "81179069" "(field_storage.AVS_INTERRUPT_CLEAR.CLEAR_SLAVE_UNRESPONSIVE_INT.value & ((~decoded_wr_biten[4]))) 1 -1" (3 "11")
-Condition 116 "3912484749" "(decoded_wr_data[4] & decoded_wr_biten[4]) 1 -1" (2 "10")
-Condition 119 "3107786433" "(field_storage.AVS_INTERRUPT_CLEAR.CLEAR_MAX_RETRIES_ATTEMPTED_INT.value & ((~decoded_wr_biten[5]))) 1 -1" (1 "01")
-Condition 119 "3107786433" "(field_storage.AVS_INTERRUPT_CLEAR.CLEAR_MAX_RETRIES_ATTEMPTED_INT.value & ((~decoded_wr_biten[5]))) 1 -1" (3 "11")
-Condition 120 "2589667571" "(decoded_wr_data[5] & decoded_wr_biten[5]) 1 -1" (2 "10")
-Condition 123 "2295563769" "(field_storage.AVS_INTERRUPT_CLEAR.CLEAR_CMD_FIFO_OVERFLOW_INT.value & ((~decoded_wr_biten[6]))) 1 -1" (1 "01")
-Condition 123 "2295563769" "(field_storage.AVS_INTERRUPT_CLEAR.CLEAR_CMD_FIFO_OVERFLOW_INT.value & ((~decoded_wr_biten[6]))) 1 -1" (3 "11")
-Condition 124 "309949201" "(decoded_wr_data[6] & decoded_wr_biten[6]) 1 -1" (2 "10")
-Condition 127 "544719138" "(field_storage.AVS_INTERRUPT_CLEAR.CLEAR_READBACK_UNDERFLOW_INT.value & ((~decoded_wr_biten[7]))) 1 -1" (1 "01")
-Condition 127 "544719138" "(field_storage.AVS_INTERRUPT_CLEAR.CLEAR_READBACK_UNDERFLOW_INT.value & ((~decoded_wr_biten[7]))) 1 -1" (3 "11")
-Condition 128 "677528198" "(decoded_wr_data[7] & decoded_wr_biten[7]) 1 -1" (2 "10")
-Condition 131 "3810750151" "(field_storage.AVS_INTERRUPT_CLEAR.CLEAR_READBACK_OVERFLOW_INT.value & ((~decoded_wr_biten[8]))) 1 -1" (1 "01")
-Condition 131 "3810750151" "(field_storage.AVS_INTERRUPT_CLEAR.CLEAR_READBACK_OVERFLOW_INT.value & ((~decoded_wr_biten[8]))) 1 -1" (3 "11")
-Condition 132 "1844794179" "(decoded_wr_data[8] & decoded_wr_biten[8]) 1 -1" (2 "10")
-Condition 139 "569785034" "(decoded_wr_data[8] & decoded_wr_biten[8]) 1 -1" (2 "10")
-Condition 142 "2518759583" "(field_storage.AVS_CFG_1.FORCE_SLAVE_RESYNC_OPERATION.value & ((~decoded_wr_biten[9]))) 1 -1" (3 "11")
-Condition 153 "286644234" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-
-CHECKSUM: "2267119575 3197487389"
-ANNOTATION: "SMC-REGBLOCK-A7-SINGLEPULSE-LOADS: the RDL declares these fields singlepulse, and PeakRDL sets the field's load_next on its software-write arm and on the else arm that clears it back to zero, so the storage loads on every clock out of reset and the path of its flop that skips the load never runs."
-MODULE: avsbus_controller_reg
-Branch 24 "2185209041" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 26 "555799674" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 28 "1655090186" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 30 "99752209" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 32 "1962976693" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 34 "4200642379" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 36 "1703807137" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 38 "1961609115" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 40 "1780655356" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 50 "2605094396" "(~arst_n)" (2) "(~arst_n) 0,0"
-
-CHECKSUM: "1853088009 3575510968"
+CHECKSUM: "17833164 3205949264"
 ANNOTATION: "SMC-REGBLOCK-A1-NOSTALL: the PeakRDL cpuif of this block hardwires cpuif_req_stall_rd and cpuif_req_stall_wr to zero, so the stall branches of the request path never execute and no row of a stall sub-expression that needs a stall input at one has an access that can produce it. The handshake's valid-without-ready rows stay graded: with two requests in flight the cpuif holds the next one, and its ready drops."
 ANNOTATION: "SMC-REGBLOCK-C1-CONTRADICTORY-PATH: urg lists every combination of an if and else-if chain's decisions as a path, including combinations whose decisions contradict one another. PeakRDL's response logic enters `if (cpuif_rd_ack || cpuif_wr_ack)` and then tests each ack alone, so the path through the outer branch with both inner tests false needs the disjunction true and both of its terms false. A path is written only when its own decisions, read over the same signals, have no common solution."
 MODULE: chip_config_reg
@@ -126,33 +38,33 @@ Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2)
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 Branch 2 "3078954377" "(~arst_n)" (3) "(~arst_n) 0,1,0,0,-"
 
-CHECKSUM: "2651801466 3369014260"
+CHECKSUM: "306577824 1311073682"
 ANNOTATION: "SMC-REGBLOCK-A6-SINGLEPULSE-RETAIN: the RDL declares these fields singlepulse, so the storage holds a written one for a single cycle and the cpuif accepts no second write in that cycle, which leaves the storage at zero at every write the block accepts. The retain row of the write-data ternary, and each row of its retain operand that asks for the storage at one, needs the storage at one during a write, and no access produces it. Fields of the same block that keep their value between writes stay graded."
 ANNOTATION: "SMC-REGBLOCK-A8-EXTERNAL-ACK-SAME-CYCLE: every external register of this block is acked in the cycle it is requested, since its integration drives each wr_ack and rd_ack from the register's own req and direction, and PeakRDL gates that req and the is_external term on the same direction. decoded_req_is_external therefore always meets an ack, external_pending never sets, and the stall inputs it drives hold zero: the stall rows and paths, and the pending-set row, cannot occur. The handshake's valid-without-ready rows stay graded."
 MODULE: cpu_ctrl_reg
-Condition 79 "2648555519" "((field_storage.WDT_TIMEOUT_RESET.reset_cycle_count_0.value & ((~decoded_wr_biten[0]))) | (decoded_wr_data[0] & decoded_wr_biten[0])) 1 -1" (3 "10")
-Condition 83 "938649821" "((field_storage.WDT_TIMEOUT_RESET.reset_cycle_count_1.value & ((~decoded_wr_biten[1]))) | (decoded_wr_data[1] & decoded_wr_biten[1])) 1 -1" (3 "10")
-Condition 87 "2710835096" "((field_storage.WDT_TIMEOUT_RESET.reset_cycle_count_2.value & ((~decoded_wr_biten[2]))) | (decoded_wr_data[2] & decoded_wr_biten[2])) 1 -1" (3 "10")
-Condition 91 "196810938" "((field_storage.WDT_TIMEOUT_RESET.reset_cycle_count_3.value & ((~decoded_wr_biten[3]))) | (decoded_wr_data[3] & decoded_wr_biten[3])) 1 -1" (3 "10")
-Condition 67 "2030511965" "(decoded_req_is_external & ((~external_wr_ack)) & ((~external_rd_ack))) 1 -1" (4 "111")
-Condition 151 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (2 "101")
-Condition 151 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (3 "110")
-Condition 152 "2444199068" "( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) 1 -1" (2 "1")
-Condition 153 "1170080477" "(((!cpuif_req_is_wr)) & cpuif_req_stall_rd) 1 -1" (1 "01")
-Condition 153 "1170080477" "(((!cpuif_req_is_wr)) & cpuif_req_stall_rd) 1 -1" (3 "11")
-Condition 154 "333285110" "( ! (cpuif_req_is_wr & cpuif_req_stall_wr) ) 1 -1" (2 "1")
-Condition 155 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
-Condition 155 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
-Condition 80 "3750092312" "(field_storage.WDT_TIMEOUT_RESET.reset_cycle_count_0.value & ((~decoded_wr_biten[0]))) 1 -1" (2 "10")
-Condition 80 "3750092312" "(field_storage.WDT_TIMEOUT_RESET.reset_cycle_count_0.value & ((~decoded_wr_biten[0]))) 1 -1" (3 "11")
-Condition 84 "3378087292" "(field_storage.WDT_TIMEOUT_RESET.reset_cycle_count_1.value & ((~decoded_wr_biten[1]))) 1 -1" (2 "10")
-Condition 84 "3378087292" "(field_storage.WDT_TIMEOUT_RESET.reset_cycle_count_1.value & ((~decoded_wr_biten[1]))) 1 -1" (3 "11")
-Condition 88 "1096231514" "(field_storage.WDT_TIMEOUT_RESET.reset_cycle_count_2.value & ((~decoded_wr_biten[2]))) 1 -1" (2 "10")
-Condition 88 "1096231514" "(field_storage.WDT_TIMEOUT_RESET.reset_cycle_count_2.value & ((~decoded_wr_biten[2]))) 1 -1" (3 "11")
-Condition 92 "1468756286" "(field_storage.WDT_TIMEOUT_RESET.reset_cycle_count_3.value & ((~decoded_wr_biten[3]))) 1 -1" (2 "10")
-Condition 92 "1468756286" "(field_storage.WDT_TIMEOUT_RESET.reset_cycle_count_3.value & ((~decoded_wr_biten[3]))) 1 -1" (3 "11")
+Condition 86 "2648555519" "((field_storage.WDT_TIMEOUT_RESET.reset_cycle_count_0.value & ((~decoded_wr_biten[0]))) | (decoded_wr_data[0] & decoded_wr_biten[0])) 1 -1" (3 "10")
+Condition 90 "938649821" "((field_storage.WDT_TIMEOUT_RESET.reset_cycle_count_1.value & ((~decoded_wr_biten[1]))) | (decoded_wr_data[1] & decoded_wr_biten[1])) 1 -1" (3 "10")
+Condition 94 "2710835096" "((field_storage.WDT_TIMEOUT_RESET.reset_cycle_count_2.value & ((~decoded_wr_biten[2]))) | (decoded_wr_data[2] & decoded_wr_biten[2])) 1 -1" (3 "10")
+Condition 98 "196810938" "((field_storage.WDT_TIMEOUT_RESET.reset_cycle_count_3.value & ((~decoded_wr_biten[3]))) | (decoded_wr_data[3] & decoded_wr_biten[3])) 1 -1" (3 "10")
+Condition 71 "2030511965" "(decoded_req_is_external & ((~external_wr_ack)) & ((~external_rd_ack))) 1 -1" (4 "111")
+Condition 147 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (2 "101")
+Condition 147 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (3 "110")
+Condition 148 "2444199068" "( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) 1 -1" (2 "1")
+Condition 149 "1170080477" "(((!cpuif_req_is_wr)) & cpuif_req_stall_rd) 1 -1" (1 "01")
+Condition 149 "1170080477" "(((!cpuif_req_is_wr)) & cpuif_req_stall_rd) 1 -1" (3 "11")
+Condition 150 "333285110" "( ! (cpuif_req_is_wr & cpuif_req_stall_wr) ) 1 -1" (2 "1")
+Condition 151 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
+Condition 151 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
+Condition 87 "3750092312" "(field_storage.WDT_TIMEOUT_RESET.reset_cycle_count_0.value & ((~decoded_wr_biten[0]))) 1 -1" (2 "10")
+Condition 87 "3750092312" "(field_storage.WDT_TIMEOUT_RESET.reset_cycle_count_0.value & ((~decoded_wr_biten[0]))) 1 -1" (3 "11")
+Condition 91 "3378087292" "(field_storage.WDT_TIMEOUT_RESET.reset_cycle_count_1.value & ((~decoded_wr_biten[1]))) 1 -1" (2 "10")
+Condition 91 "3378087292" "(field_storage.WDT_TIMEOUT_RESET.reset_cycle_count_1.value & ((~decoded_wr_biten[1]))) 1 -1" (3 "11")
+Condition 95 "1096231514" "(field_storage.WDT_TIMEOUT_RESET.reset_cycle_count_2.value & ((~decoded_wr_biten[2]))) 1 -1" (2 "10")
+Condition 95 "1096231514" "(field_storage.WDT_TIMEOUT_RESET.reset_cycle_count_2.value & ((~decoded_wr_biten[2]))) 1 -1" (3 "11")
+Condition 99 "1468756286" "(field_storage.WDT_TIMEOUT_RESET.reset_cycle_count_3.value & ((~decoded_wr_biten[3]))) 1 -1" (2 "10")
+Condition 99 "1468756286" "(field_storage.WDT_TIMEOUT_RESET.reset_cycle_count_3.value & ((~decoded_wr_biten[3]))) 1 -1" (3 "11")
 
-CHECKSUM: "2651801466 3052565341"
+CHECKSUM: "306577824 265317423"
 ANNOTATION: "SMC-REGBLOCK-A8-EXTERNAL-ACK-SAME-CYCLE: every external register of this block is acked in the cycle it is requested, since its integration drives each wr_ack and rd_ack from the register's own req and direction, and PeakRDL gates that req and the is_external term on the same direction. decoded_req_is_external therefore always meets an ack, external_pending never sets, and the stall inputs it drives hold zero: the stall rows and paths, and the pending-set row, cannot occur. The handshake's valid-without-ready rows stay graded."
 ANNOTATION: "SMC-REGBLOCK-C1-CONTRADICTORY-PATH: urg lists every combination of an if and else-if chain's decisions as a path, including combinations whose decisions contradict one another. PeakRDL's response logic enters `if (cpuif_rd_ack || cpuif_wr_ack)` and then tests each ack alone, so the path through the outer branch with both inner tests false needs the disjunction true and both of its terms false. A path is written only when its own decisions, read over the same signals, have no common solution."
 MODULE: cpu_ctrl_reg
@@ -161,7 +73,7 @@ Branch 2 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2)
 Branch 2 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 Branch 3 "3078954377" "(~arst_n)" (3) "(~arst_n) 0,1,0,0,-"
 
-CHECKSUM: "3211908749 1591044204"
+CHECKSUM: "4253063978 1095585398"
 ANNOTATION: "SMC-REGBLOCK-A1-NOSTALL: the PeakRDL cpuif of this block hardwires cpuif_req_stall_rd and cpuif_req_stall_wr to zero, so the stall branches of the request path never execute and no row of a stall sub-expression that needs a stall input at one has an access that can produce it. The handshake's valid-without-ready rows stay graded: with two requests in flight the cpuif holds the next one, and its ready drops."
 ANNOTATION: "SMC-REGBLOCK-B7-DFX-INPUTS-TIED: a property of this bench, not of the design. The SMC passes mem_repair_done, mem_repair_success, mbist_done and mbist_pass straight to the DFX status register's sticky fields, whose load_next is that input, and the testbench ties all four high because the boot sequencer waits on them; a row or path that needs one of them, or its load, low has no stimulus here. Bench ports that drive those inputs retire the class."
 ANNOTATION: "SMC-REGBLOCK-C1-CONTRADICTORY-PATH: urg lists every combination of an if and else-if chain's decisions as a path, including combinations whose decisions contradict one another. PeakRDL's response logic enters `if (cpuif_rd_ack || cpuif_wr_ack)` and then tests each ack alone, so the path through the outer branch with both inner tests false needs the disjunction true and both of its terms false. A path is written only when its own decisions, read over the same signals, have no common solution."
@@ -170,48 +82,22 @@ Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (1) "(axil_n_in_flight < 2'd2)
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2) 1,0,-,1,0,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 Branch 2 "3078954377" "(~arst_n)" (3) "(~arst_n) 0,1,0,0,-"
-Branch 5 "2820799806" "hwif_in.STATUS_SMU.mem_repair_done.next" (1) "hwif_in.STATUS_SMU.mem_repair_done.next 0"
-Branch 6 "505048376" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 7 "2402907497" "hwif_in.STATUS_SMU.mem_repair_success.next" (1) "hwif_in.STATUS_SMU.mem_repair_success.next 0"
-Branch 8 "305914958" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 11 "3522055574" "hwif_in.STATUS_SMU.mbist_done.next" (1) "hwif_in.STATUS_SMU.mbist_done.next 0"
-Branch 12 "2028782702" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 13 "953917360" "hwif_in.STATUS_SMU.mbist_pass.next" (1) "hwif_in.STATUS_SMU.mbist_pass.next 0"
-Branch 14 "3173993039" "(~arst_n)" (2) "(~arst_n) 0,0"
 
-CHECKSUM: "4223574656 3008384933"
+CHECKSUM: "3091794880 2905984892"
 ANNOTATION: "SMC-REGBLOCK-A6-SINGLEPULSE-RETAIN: the RDL declares these fields singlepulse, so the storage holds a written one for a single cycle and the cpuif accepts no second write in that cycle, which leaves the storage at zero at every write the block accepts. The retain row of the write-data ternary, and each row of its retain operand that asks for the storage at one, needs the storage at one during a write, and no access produces it. Fields of the same block that keep their value between writes stay graded."
-ANNOTATION: "SMC-REGBLOCK-B1-PARTIAL-LANE-WRITE: a property of this bench, not of the design. The SMC AXI agent takes a one- or two-byte length, but no leaf of the measured run writes a register block whose cpuif carries no more than 32 bits with a lane off. A row of a field's software-write branch that needs some lane off, the retain row, a row of the retain operand or of the write-data operand, is reachable in the design and uncovered for want of a partial write; a leaf that issues one covers it, and the next re-pin drops the rows it reaches. A block whose cpuif is wider takes a half-word write from this same agent, so its rows stay graded. The clear-on-write form of a W1C field is left out, and a leaf covers it."
 MODULE: efuse_interface_ctrl_reg
-Condition 32 "4208065857" "((field_storage.EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error_clear.value & ((~decoded_wr_biten[8]))) | (decoded_wr_data[8] & decoded_wr_biten[8])) 1 -1" (3 "10")
-Condition 36 "2625133550" "((field_storage.EFUSE_INTERFACE_CTRL_STATUS.efuse_program_addr_error_clear.value & ((~decoded_wr_biten[9]))) | (decoded_wr_data[9] & decoded_wr_biten[9])) 1 -1" (3 "10")
-Condition 40 "976473490" "((field_storage.EFUSE_INTERFACE_CTRL_STATUS.efuse_read_addr_error_clear.value & ((~decoded_wr_biten[10]))) | (decoded_wr_data[10] & decoded_wr_biten[10])) 1 -1" (3 "10")
-Condition 49 "3341492462" "((field_storage.EFUSE_PROGRAM_CTRL.efuse_program_go.value & ((~decoded_wr_biten[17]))) | (decoded_wr_data[17] & decoded_wr_biten[17])) 1 -1" (3 "10")
-Condition 62 "1725121280" "((field_storage.EFUSE_READ_CTRL.efuse_read_go.value & ((~decoded_wr_biten[16]))) | (decoded_wr_data[16] & decoded_wr_biten[16])) 1 -1" (3 "10")
-Condition 33 "3682985624" "(field_storage.EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error_clear.value & ((~decoded_wr_biten[8]))) 1 -1" (1 "01")
-Condition 33 "3682985624" "(field_storage.EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error_clear.value & ((~decoded_wr_biten[8]))) 1 -1" (3 "11")
-Condition 34 "1417432267" "(decoded_wr_data[8] & decoded_wr_biten[8]) 1 -1" (2 "10")
-Condition 37 "3156793088" "(field_storage.EFUSE_INTERFACE_CTRL_STATUS.efuse_program_addr_error_clear.value & ((~decoded_wr_biten[9]))) 1 -1" (1 "01")
-Condition 37 "3156793088" "(field_storage.EFUSE_INTERFACE_CTRL_STATUS.efuse_program_addr_error_clear.value & ((~decoded_wr_biten[9]))) 1 -1" (3 "11")
-Condition 38 "2530975663" "(decoded_wr_data[9] & decoded_wr_biten[9]) 1 -1" (2 "10")
-Condition 41 "1339574214" "(field_storage.EFUSE_INTERFACE_CTRL_STATUS.efuse_read_addr_error_clear.value & ((~decoded_wr_biten[10]))) 1 -1" (1 "01")
-Condition 41 "1339574214" "(field_storage.EFUSE_INTERFACE_CTRL_STATUS.efuse_read_addr_error_clear.value & ((~decoded_wr_biten[10]))) 1 -1" (3 "11")
-Condition 42 "2137523323" "(decoded_wr_data[10] & decoded_wr_biten[10]) 1 -1" (2 "10")
-Condition 45 "1412610213" "((field_storage.EFUSE_PROGRAM_CTRL.efuse_data.value & ((~decoded_wr_biten[16]))) | (decoded_wr_data[16] & decoded_wr_biten[16])) 1 -1" (3 "10")
-Condition 46 "3085125358" "(field_storage.EFUSE_PROGRAM_CTRL.efuse_data.value & ((~decoded_wr_biten[16]))) 1 -1" (3 "11")
-Condition 47 "2308010589" "(decoded_wr_data[16] & decoded_wr_biten[16]) 1 -1" (2 "10")
-Condition 50 "900473020" "(field_storage.EFUSE_PROGRAM_CTRL.efuse_program_go.value & ((~decoded_wr_biten[17]))) 1 -1" (3 "11")
-Condition 51 "1922250827" "(decoded_wr_data[17] & decoded_wr_biten[17]) 1 -1" (2 "10")
-Condition 57 "3783167787" "((field_storage.EFUSE_PROGRAM_CTRL.program_enable.value & ((~decoded_wr_biten[27]))) | (decoded_wr_data[27] & decoded_wr_biten[27])) 1 -1" (3 "10")
-Condition 58 "639315718" "(field_storage.EFUSE_PROGRAM_CTRL.program_enable.value & ((~decoded_wr_biten[27]))) 1 -1" (3 "11")
-Condition 59 "3014319953" "(decoded_wr_data[27] & decoded_wr_biten[27]) 1 -1" (2 "10")
-Condition 63 "1789705183" "(field_storage.EFUSE_READ_CTRL.efuse_read_go.value & ((~decoded_wr_biten[16]))) 1 -1" (3 "11")
-Condition 64 "1706514420" "(decoded_wr_data[16] & decoded_wr_biten[16]) 1 -1" (2 "10")
-Condition 68 "4216422870" "(decoded_wr_data[28] & decoded_wr_biten[28]) 1 -1" (2 "10")
-Condition 73 "3489169323" "(decoded_wr_data[28] & decoded_wr_biten[28]) 1 -1" (2 "10")
-Condition 78 "2602468110" "(decoded_wr_data[28] & decoded_wr_biten[28]) 1 -1" (2 "10")
+Condition 40 "4208065857" "((field_storage.EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error_clear.value & ((~decoded_wr_biten[8]))) | (decoded_wr_data[8] & decoded_wr_biten[8])) 1 -1" (3 "10")
+Condition 44 "2625133550" "((field_storage.EFUSE_INTERFACE_CTRL_STATUS.efuse_program_addr_error_clear.value & ((~decoded_wr_biten[9]))) | (decoded_wr_data[9] & decoded_wr_biten[9])) 1 -1" (3 "10")
+Condition 48 "976473490" "((field_storage.EFUSE_INTERFACE_CTRL_STATUS.efuse_read_addr_error_clear.value & ((~decoded_wr_biten[10]))) | (decoded_wr_data[10] & decoded_wr_biten[10])) 1 -1" (3 "10")
+Condition 56 "3341492462" "((field_storage.EFUSE_PROGRAM_CTRL.efuse_program_go.value & ((~decoded_wr_biten[17]))) | (decoded_wr_data[17] & decoded_wr_biten[17])) 1 -1" (3 "10")
+Condition 64 "1725121280" "((field_storage.EFUSE_READ_CTRL.efuse_read_go.value & ((~decoded_wr_biten[16]))) | (decoded_wr_data[16] & decoded_wr_biten[16])) 1 -1" (3 "10")
+Condition 41 "3682985624" "(field_storage.EFUSE_INTERFACE_CTRL_STATUS.efuse_req_error_clear.value & ((~decoded_wr_biten[8]))) 1 -1" (3 "11")
+Condition 45 "3156793088" "(field_storage.EFUSE_INTERFACE_CTRL_STATUS.efuse_program_addr_error_clear.value & ((~decoded_wr_biten[9]))) 1 -1" (3 "11")
+Condition 49 "1339574214" "(field_storage.EFUSE_INTERFACE_CTRL_STATUS.efuse_read_addr_error_clear.value & ((~decoded_wr_biten[10]))) 1 -1" (3 "11")
+Condition 57 "900473020" "(field_storage.EFUSE_PROGRAM_CTRL.efuse_program_go.value & ((~decoded_wr_biten[17]))) 1 -1" (3 "11")
+Condition 65 "1789705183" "(field_storage.EFUSE_READ_CTRL.efuse_read_go.value & ((~decoded_wr_biten[16]))) 1 -1" (3 "11")
 
-CHECKSUM: "1147255362 363877172"
+CHECKSUM: "4241803912 363877172"
 ANNOTATION: "SMC-REGBLOCK-A1-NOSTALL: the PeakRDL cpuif of this block hardwires cpuif_req_stall_rd and cpuif_req_stall_wr to zero, so the stall branches of the request path never execute and no row of a stall sub-expression that needs a stall input at one has an access that can produce it. The handshake's valid-without-ready rows stay graded: with two requests in flight the cpuif holds the next one, and its ready drops."
 ANNOTATION: "SMC-REGBLOCK-A2-NOERROR: the block is generated without an address or access check, so decoded_err, cpuif_wr_err and cpuif_rd_err hold zero and bresp/rresp never leave OKAY; the error branches have no access that can enter them. The fabric's own SLVERR and DECERR paths are graded on their modules, not here. A consumer that ORs the block's pslverr into its own, as avsbus_controller does, sees it zero."
 ANNOTATION: "SMC-REGBLOCK-A10-HW-WRITE-EVERY-CYCLE: the RDL gives these fields hw = rw with no hardware write enable, so PeakRDL loads the hardware value on every clock without a software write and sets load_next on both arms; the path of the field's flop that skips the load never runs."
@@ -222,39 +108,8 @@ Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (1) "(axil_n_in_flight < 2'd2)
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2) 1,0,-,1,0,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 Branch 2 "3078954377" "(~arst_n)" (3) "(~arst_n) 0,1,0,0,-"
-Branch 22 "1813063680" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 24 "3372078797" "(~arst_n)" (2) "(~arst_n) 0,0"
 
-CHECKSUM: "274773119 2913940277"
-ANNOTATION: "SMC-REGBLOCK-B1-PARTIAL-LANE-WRITE: a property of this bench, not of the design. The SMC AXI agent takes a one- or two-byte length, but no leaf of the measured run writes a register block whose cpuif carries no more than 32 bits with a lane off. A row of a field's software-write branch that needs some lane off, the retain row, a row of the retain operand or of the write-data operand, is reachable in the design and uncovered for want of a partial write; a leaf that issues one covers it, and the next re-pin drops the rows it reaches. A block whose cpuif is wider takes a half-word write from this same agent, so its rows stay graded. The clear-on-write form of a W1C field is left out, and a leaf covers it."
-MODULE: gpio_intf_reg
-Condition 23 "2796091986" "((field_storage.DATA_CTRL.core2pad.value & ((~decoded_wr_biten[0]))) | (decoded_wr_data[0] & decoded_wr_biten[0])) 1 -1" (3 "10")
-Condition 24 "454294834" "(field_storage.DATA_CTRL.core2pad.value & ((~decoded_wr_biten[0]))) 1 -1" (1 "01")
-Condition 24 "454294834" "(field_storage.DATA_CTRL.core2pad.value & ((~decoded_wr_biten[0]))) 1 -1" (3 "11")
-Condition 25 "1498737447" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-Condition 28 "3922588506" "((field_storage.DATA_CTRL.interface_enable.value & ((~decoded_wr_biten[16]))) | (decoded_wr_data[16] & decoded_wr_biten[16])) 1 -1" (3 "10")
-Condition 29 "3171895446" "(field_storage.DATA_CTRL.interface_enable.value & ((~decoded_wr_biten[16]))) 1 -1" (1 "01")
-Condition 29 "3171895446" "(field_storage.DATA_CTRL.interface_enable.value & ((~decoded_wr_biten[16]))) 1 -1" (3 "11")
-Condition 30 "3569763246" "(decoded_wr_data[16] & decoded_wr_biten[16]) 1 -1" (2 "10")
-Condition 32 "3617067133" "((field_storage.DATA_CTRL.lsio_select.value & ((~decoded_wr_biten[17]))) | (decoded_wr_data[17] & decoded_wr_biten[17])) 1 -1" (3 "10")
-Condition 33 "267370412" "(field_storage.DATA_CTRL.lsio_select.value & ((~decoded_wr_biten[17]))) 1 -1" (1 "01")
-Condition 33 "267370412" "(field_storage.DATA_CTRL.lsio_select.value & ((~decoded_wr_biten[17]))) 1 -1" (3 "11")
-Condition 34 "1435192067" "(decoded_wr_data[17] & decoded_wr_biten[17]) 1 -1" (2 "10")
-Condition 36 "2630742341" "((field_storage.DATA_CTRL.interrupt_enable.value & ((~decoded_wr_biten[18]))) | (decoded_wr_data[18] & decoded_wr_biten[18])) 1 -1" (3 "10")
-Condition 37 "217739769" "(field_storage.DATA_CTRL.interrupt_enable.value & ((~decoded_wr_biten[18]))) 1 -1" (1 "01")
-Condition 37 "217739769" "(field_storage.DATA_CTRL.interrupt_enable.value & ((~decoded_wr_biten[18]))) 1 -1" (3 "11")
-Condition 38 "124944398" "(decoded_wr_data[18] & decoded_wr_biten[18]) 1 -1" (2 "10")
-Condition 40 "2236040217" "((field_storage.DATA_CTRL.lsio_disable.value & ((~decoded_wr_biten[19]))) | (decoded_wr_data[19] & decoded_wr_biten[19])) 1 -1" (3 "10")
-Condition 41 "3172042884" "(field_storage.DATA_CTRL.lsio_disable.value & ((~decoded_wr_biten[19]))) 1 -1" (1 "01")
-Condition 41 "3172042884" "(field_storage.DATA_CTRL.lsio_disable.value & ((~decoded_wr_biten[19]))) 1 -1" (3 "11")
-Condition 42 "2203264987" "(decoded_wr_data[19] & decoded_wr_biten[19]) 1 -1" (2 "10")
-Condition 47 "2819404851" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-Condition 51 "2007982752" "(decoded_wr_data[4] & decoded_wr_biten[4]) 1 -1" (2 "10")
-Condition 55 "2905345542" "(decoded_wr_data[5] & decoded_wr_biten[5]) 1 -1" (2 "10")
-Condition 59 "1914640929" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-Condition 63 "301462280" "(decoded_wr_data[1] & decoded_wr_biten[1]) 1 -1" (2 "10")
-
-CHECKSUM: "274773119 373616375"
+CHECKSUM: "1963472155 373616375"
 ANNOTATION: "SMC-REGBLOCK-A1-NOSTALL: the PeakRDL cpuif of this block hardwires cpuif_req_stall_rd and cpuif_req_stall_wr to zero, so the stall branches of the request path never execute and no row of a stall sub-expression that needs a stall input at one has an access that can produce it. The handshake's valid-without-ready rows stay graded: with two requests in flight the cpuif holds the next one, and its ready drops."
 ANNOTATION: "SMC-REGBLOCK-A2-NOERROR: the block is generated without an address or access check, so decoded_err, cpuif_wr_err and cpuif_rd_err hold zero and bresp/rresp never leave OKAY; the error branches have no access that can enter them. The fabric's own SLVERR and DECERR paths are graded on their modules, not here. A consumer that ORs the block's pslverr into its own, as avsbus_controller does, sees it zero."
 ANNOTATION: "SMC-REGBLOCK-C1-CONTRADICTORY-PATH: urg lists every combination of an if and else-if chain's decisions as a path, including combinations whose decisions contradict one another. PeakRDL's response logic enters `if (cpuif_rd_ack || cpuif_wr_ack)` and then tests each ack alone, so the path through the outer branch with both inner tests false needs the disjunction true and both of its terms false. A path is written only when its own decisions, read over the same signals, have no common solution."
@@ -265,7 +120,7 @@ Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2)
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 Branch 2 "3078954377" "(~arst_n)" (3) "(~arst_n) 0,1,0,0,-"
 
-CHECKSUM: "3766731198 4067590397"
+CHECKSUM: "491811458 4067590397"
 ANNOTATION: "SMC-REGBLOCK-C4-STROBE-CARRIES-DIRECTION: PeakRDL folds the access direction into the decode strobe of a read-only or write-only register, and into the req it presents for an external one, so the strobe or req is never high in the other direction. A row that needs it high in that direction, in the block or in the logic that consumes the req, cannot occur. avsbus_controller ANDs its AVS_CMD and AVS_READBACK reqs with req_is_wr and its negation, which PeakRDL latches from pwrite in the setup phase, and its AXI-Lite bridge holds pwrite from setup through access, so those enables carry the pwrite of the transfer in flight. The test rewrites each strobe, req or enable as itself and its direction, and takes a row only when that makes it unsatisfiable."
 MODULE: i2c_core
 Condition 21 "2316705117" "(reg_out_i.FDATA.req && reg_out_i.FDATA.req_is_wr) 1 -1" (2 "10")
@@ -276,27 +131,7 @@ Condition 42 "2145444778" "(reg_out_i.TXDATA.req && reg_out_i.TXDATA.req_is_wr &
 Condition 44 "1859700326" "(reg_out_i.ACQDATA.req && ((!reg_out_i.ACQDATA.req_is_wr))) 1 -1" (2 "10")
 Condition 46 "1505661065" "(reg_out_i.ACQDATA.req && ((!reg_out_i.ACQDATA.req_is_wr))) 1 -1" (2 "10")
 
-CHECKSUM: "3349051658 3120181549"
-ANNOTATION: "SMC-REGBLOCK-B1-PARTIAL-LANE-WRITE: a property of this bench, not of the design. The SMC AXI agent takes a one- or two-byte length, but no leaf of the measured run writes a register block whose cpuif carries no more than 32 bits with a lane off. A row of a field's software-write branch that needs some lane off, the retain row, a row of the retain operand or of the write-data operand, is reachable in the design and uncovered for want of a partial write; a leaf that issues one covers it, and the next re-pin drops the rows it reaches. A block whose cpuif is wider takes a half-word write from this same agent, so its rows stay graded. The clear-on-write form of a W1C field is left out, and a leaf covers it."
-MODULE: i2c_ctrl_reg
-Condition 19 "2343056619" "((field_storage.I2C_CTRL[0].I2C_EN.value & ((~decoded_wr_biten[0]))) | (decoded_wr_data[0] & decoded_wr_biten[0])) 1 -1" (3 "10")
-Condition 20 "2241324890" "(field_storage.I2C_CTRL[0].I2C_EN.value & ((~decoded_wr_biten[0]))) 1 -1" (3 "11")
-Condition 21 "3647788607" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-Condition 23 "3030868653" "((field_storage.I2C_CTRL[0].I2C_CONTROLLER_MODE_EN.value & ((~decoded_wr_biten[4]))) | (decoded_wr_data[4] & decoded_wr_biten[4])) 1 -1" (3 "10")
-Condition 24 "3333435659" "(field_storage.I2C_CTRL[0].I2C_CONTROLLER_MODE_EN.value & ((~decoded_wr_biten[4]))) 1 -1" (3 "11")
-Condition 25 "4098809404" "(decoded_wr_data[4] & decoded_wr_biten[4]) 1 -1" (2 "10")
-Condition 28 "1824308135" "(field_storage.I2C_CTRL[0].SMBUS_EN.value & ((~decoded_wr_biten[8]))) 1 -1" (1 "01")
-Condition 29 "434978298" "(decoded_wr_data[8] & decoded_wr_biten[8]) 1 -1" (2 "10")
-Condition 33 "2343050358" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-Condition 37 "3387182562" "(decoded_wr_data[4] & decoded_wr_biten[4]) 1 -1" (2 "10")
-Condition 40 "3947382242" "(field_storage.I2C_CTRL[1].SMBUS_EN.value & ((~decoded_wr_biten[8]))) 1 -1" (1 "01")
-Condition 41 "954291887" "(decoded_wr_data[8] & decoded_wr_biten[8]) 1 -1" (2 "10")
-Condition 45 "1052023753" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-Condition 49 "4141873636" "(decoded_wr_data[4] & decoded_wr_biten[4]) 1 -1" (2 "10")
-Condition 52 "1014715315" "(field_storage.I2C_CTRL[2].SMBUS_EN.value & ((~decoded_wr_biten[8]))) 1 -1" (1 "01")
-Condition 53 "1656240774" "(decoded_wr_data[8] & decoded_wr_biten[8]) 1 -1" (2 "10")
-
-CHECKSUM: "3349051658 3636893582"
+CHECKSUM: "466390652 3636893582"
 ANNOTATION: "SMC-REGBLOCK-A1-NOSTALL: the PeakRDL cpuif of this block hardwires cpuif_req_stall_rd and cpuif_req_stall_wr to zero, so the stall branches of the request path never execute and no row of a stall sub-expression that needs a stall input at one has an access that can produce it. The handshake's valid-without-ready rows stay graded: with two requests in flight the cpuif holds the next one, and its ready drops."
 ANNOTATION: "SMC-REGBLOCK-C1-CONTRADICTORY-PATH: urg lists every combination of an if and else-if chain's decisions as a path, including combinations whose decisions contradict one another. PeakRDL's response logic enters `if (cpuif_rd_ack || cpuif_wr_ack)` and then tests each ack alone, so the path through the outer branch with both inner tests false needs the disjunction true and both of its terms false. A path is written only when its own decisions, read over the same signals, have no common solution."
 MODULE: i2c_ctrl_reg
@@ -305,10 +140,9 @@ Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2)
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 Branch 2 "3078954377" "(~arst_n)" (3) "(~arst_n) 0,1,0,0,-"
 
-CHECKSUM: "4172558230 2059987398"
+CHECKSUM: "1212506626 2308256759"
 ANNOTATION: "SMC-REGBLOCK-A6-SINGLEPULSE-RETAIN: the RDL declares these fields singlepulse, so the storage holds a written one for a single cycle and the cpuif accepts no second write in that cycle, which leaves the storage at zero at every write the block accepts. The retain row of the write-data ternary, and each row of its retain operand that asks for the storage at one, needs the storage at one during a write, and no access produces it. Fields of the same block that keep their value between writes stay graded."
 ANNOTATION: "SMC-REGBLOCK-A8-EXTERNAL-ACK-SAME-CYCLE: every external register of this block is acked in the cycle it is requested, since its integration drives each wr_ack and rd_ack from the register's own req and direction, and PeakRDL gates that req and the is_external term on the same direction. decoded_req_is_external therefore always meets an ack, external_pending never sets, and the stall inputs it drives hold zero: the stall rows and paths, and the pending-set row, cannot occur. The handshake's valid-without-ready rows stay graded."
-ANNOTATION: "SMC-REGBLOCK-B1-PARTIAL-LANE-WRITE: a property of this bench, not of the design. The SMC AXI agent takes a one- or two-byte length, but no leaf of the measured run writes a register block whose cpuif carries no more than 32 bits with a lane off. A row of a field's software-write branch that needs some lane off, the retain row, a row of the retain operand or of the write-data operand, is reachable in the design and uncovered for want of a partial write; a leaf that issues one covers it, and the next re-pin drops the rows it reaches. A block whose cpuif is wider takes a half-word write from this same agent, so its rows stay graded. The clear-on-write form of a W1C field is left out, and a leaf covers it."
 MODULE: i2c_reg
 Condition 304 "4237267917" "((field_storage.INTR_TEST.RX_OVERFLOW.value & ((~decoded_wr_biten[3]))) | (decoded_wr_data[3] & decoded_wr_biten[3])) 1 -1" (3 "10")
 Condition 312 "835245033" "((field_storage.INTR_TEST.SCL_INTERFERENCE.value & ((~decoded_wr_biten[5]))) | (decoded_wr_data[5] & decoded_wr_biten[5])) 1 -1" (3 "10")
@@ -323,129 +157,58 @@ Condition 356 "2147526447" "((field_storage.INTR_TEST.CONTROLLER_TX_FIFO_ERROR.v
 Condition 360 "2318513102" "((field_storage.INTR_TEST.CONTROLLER_RX_FIFO_ERROR.value & ((~decoded_wr_biten[17]))) | (decoded_wr_data[17] & decoded_wr_biten[17])) 1 -1" (3 "10")
 Condition 364 "2207586480" "((field_storage.INTR_TEST.TARGET_TX_FIFO_ERROR.value & ((~decoded_wr_biten[18]))) | (decoded_wr_data[18] & decoded_wr_biten[18])) 1 -1" (3 "10")
 Condition 368 "2309229649" "((field_storage.INTR_TEST.TARGET_RX_FIFO_ERROR.value & ((~decoded_wr_biten[19]))) | (decoded_wr_data[19] & decoded_wr_biten[19])) 1 -1" (3 "10")
-Condition 412 "764686767" "((field_storage.FIFO_CTRL.RXRST.value & ((~decoded_wr_biten[0]))) | (decoded_wr_data[0] & decoded_wr_biten[0])) 1 -1" (3 "10")
-Condition 416 "2590629755" "((field_storage.FIFO_CTRL.FMTRST.value & ((~decoded_wr_biten[1]))) | (decoded_wr_data[1] & decoded_wr_biten[1])) 1 -1" (3 "10")
-Condition 420 "2238378298" "((field_storage.FIFO_CTRL.ACQRST.value & ((~decoded_wr_biten[7]))) | (decoded_wr_data[7] & decoded_wr_biten[7])) 1 -1" (3 "10")
-Condition 424 "1195032021" "((field_storage.FIFO_CTRL.TXRST.value & ((~decoded_wr_biten[8]))) | (decoded_wr_data[8] & decoded_wr_biten[8])) 1 -1" (3 "10")
-Condition 476 "791920299" "((field_storage.TARGET_ACK_CTRL.NACK.value & ((~decoded_wr_biten[31]))) | (decoded_wr_data[31] & decoded_wr_biten[31])) 1 -1" (3 "10")
+Condition 416 "764686767" "((field_storage.FIFO_CTRL.RXRST.value & ((~decoded_wr_biten[0]))) | (decoded_wr_data[0] & decoded_wr_biten[0])) 1 -1" (3 "10")
+Condition 420 "2590629755" "((field_storage.FIFO_CTRL.FMTRST.value & ((~decoded_wr_biten[1]))) | (decoded_wr_data[1] & decoded_wr_biten[1])) 1 -1" (3 "10")
+Condition 424 "2238378298" "((field_storage.FIFO_CTRL.ACQRST.value & ((~decoded_wr_biten[7]))) | (decoded_wr_data[7] & decoded_wr_biten[7])) 1 -1" (3 "10")
+Condition 428 "1195032021" "((field_storage.FIFO_CTRL.TXRST.value & ((~decoded_wr_biten[8]))) | (decoded_wr_data[8] & decoded_wr_biten[8])) 1 -1" (3 "10")
+Condition 480 "791920299" "((field_storage.TARGET_ACK_CTRL.NACK.value & ((~decoded_wr_biten[31]))) | (decoded_wr_data[31] & decoded_wr_biten[31])) 1 -1" (3 "10")
 Condition 157 "2030511965" "(decoded_req_is_external & ((~external_wr_ack)) & ((~external_rd_ack))) 1 -1" (4 "111")
-Condition 551 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (2 "101")
-Condition 551 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (3 "110")
-Condition 552 "2444199068" "( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) 1 -1" (2 "1")
-Condition 553 "1170080477" "(((!cpuif_req_is_wr)) & cpuif_req_stall_rd) 1 -1" (1 "01")
-Condition 553 "1170080477" "(((!cpuif_req_is_wr)) & cpuif_req_stall_rd) 1 -1" (3 "11")
-Condition 554 "333285110" "( ! (cpuif_req_is_wr & cpuif_req_stall_wr) ) 1 -1" (2 "1")
-Condition 555 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
-Condition 555 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
-Condition 214 "3785315650" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-Condition 218 "2696797505" "(decoded_wr_data[1] & decoded_wr_biten[1]) 1 -1" (2 "10")
-Condition 222 "2625372358" "(decoded_wr_data[2] & decoded_wr_biten[2]) 1 -1" (2 "10")
-Condition 226 "2776227815" "(decoded_wr_data[3] & decoded_wr_biten[3]) 1 -1" (2 "10")
-Condition 230 "3603603160" "(decoded_wr_data[4] & decoded_wr_biten[4]) 1 -1" (2 "10")
-Condition 234 "1285879610" "(decoded_wr_data[5] & decoded_wr_biten[5]) 1 -1" (2 "10")
-Condition 238 "2813437962" "(decoded_wr_data[6] & decoded_wr_biten[6]) 1 -1" (2 "10")
-Condition 242 "2162211868" "(decoded_wr_data[7] & decoded_wr_biten[7]) 1 -1" (2 "10")
-Condition 246 "3091713143" "(decoded_wr_data[8] & decoded_wr_biten[8]) 1 -1" (2 "10")
-Condition 250 "2075626599" "(decoded_wr_data[9] & decoded_wr_biten[9]) 1 -1" (2 "10")
-Condition 254 "428222355" "(decoded_wr_data[10] & decoded_wr_biten[10]) 1 -1" (2 "10")
-Condition 258 "2559467098" "(decoded_wr_data[11] & decoded_wr_biten[11]) 1 -1" (2 "10")
-Condition 262 "1381442540" "(decoded_wr_data[12] & decoded_wr_biten[12]) 1 -1" (2 "10")
-Condition 266 "1006278509" "(decoded_wr_data[13] & decoded_wr_biten[13]) 1 -1" (2 "10")
-Condition 270 "3999374291" "(decoded_wr_data[14] & decoded_wr_biten[14]) 1 -1" (2 "10")
-Condition 274 "1934531465" "(decoded_wr_data[15] & decoded_wr_biten[15]) 1 -1" (2 "10")
-Condition 278 "1190393741" "(decoded_wr_data[16] & decoded_wr_biten[16]) 1 -1" (2 "10")
-Condition 282 "1863410171" "(decoded_wr_data[17] & decoded_wr_biten[17]) 1 -1" (2 "10")
-Condition 286 "4192922168" "(decoded_wr_data[18] & decoded_wr_biten[18]) 1 -1" (2 "10")
-Condition 290 "3490217038" "(decoded_wr_data[19] & decoded_wr_biten[19]) 1 -1" (2 "10")
-Condition 294 "3910184825" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-Condition 298 "703224832" "(decoded_wr_data[1] & decoded_wr_biten[1]) 1 -1" (2 "10")
-Condition 302 "2499017469" "(decoded_wr_data[2] & decoded_wr_biten[2]) 1 -1" (2 "10")
+Condition 555 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (2 "101")
+Condition 555 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (3 "110")
+Condition 556 "2444199068" "( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) 1 -1" (2 "1")
+Condition 557 "1170080477" "(((!cpuif_req_is_wr)) & cpuif_req_stall_rd) 1 -1" (1 "01")
+Condition 557 "1170080477" "(((!cpuif_req_is_wr)) & cpuif_req_stall_rd) 1 -1" (3 "11")
+Condition 558 "333285110" "( ! (cpuif_req_is_wr & cpuif_req_stall_wr) ) 1 -1" (2 "1")
+Condition 559 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
+Condition 559 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
 Condition 305 "2461408530" "(field_storage.INTR_TEST.RX_OVERFLOW.value & ((~decoded_wr_biten[3]))) 1 -1" (2 "10")
 Condition 305 "2461408530" "(field_storage.INTR_TEST.RX_OVERFLOW.value & ((~decoded_wr_biten[3]))) 1 -1" (3 "11")
-Condition 306 "4245925020" "(decoded_wr_data[3] & decoded_wr_biten[3]) 1 -1" (2 "10")
-Condition 310 "3223606136" "(decoded_wr_data[4] & decoded_wr_biten[4]) 1 -1" (2 "10")
 Condition 313 "1874328777" "(field_storage.INTR_TEST.SCL_INTERFERENCE.value & ((~decoded_wr_biten[5]))) 1 -1" (2 "10")
 Condition 313 "1874328777" "(field_storage.INTR_TEST.SCL_INTERFERENCE.value & ((~decoded_wr_biten[5]))) 1 -1" (3 "11")
-Condition 314 "2622543276" "(decoded_wr_data[5] & decoded_wr_biten[5]) 1 -1" (2 "10")
 Condition 317 "1261080173" "(field_storage.INTR_TEST.SDA_INTERFERENCE.value & ((~decoded_wr_biten[6]))) 1 -1" (2 "10")
 Condition 317 "1261080173" "(field_storage.INTR_TEST.SDA_INTERFERENCE.value & ((~decoded_wr_biten[6]))) 1 -1" (3 "11")
-Condition 318 "2001046172" "(decoded_wr_data[6] & decoded_wr_biten[6]) 1 -1" (2 "10")
 Condition 321 "3855172079" "(field_storage.INTR_TEST.STRETCH_TIMEOUT.value & ((~decoded_wr_biten[7]))) 1 -1" (2 "10")
 Condition 321 "3855172079" "(field_storage.INTR_TEST.STRETCH_TIMEOUT.value & ((~decoded_wr_biten[7]))) 1 -1" (3 "11")
-Condition 322 "2517529020" "(decoded_wr_data[7] & decoded_wr_biten[7]) 1 -1" (2 "10")
 Condition 325 "1318428521" "(field_storage.INTR_TEST.SDA_UNSTABLE.value & ((~decoded_wr_biten[8]))) 1 -1" (2 "10")
 Condition 325 "1318428521" "(field_storage.INTR_TEST.SDA_UNSTABLE.value & ((~decoded_wr_biten[8]))) 1 -1" (3 "11")
-Condition 326 "823151926" "(decoded_wr_data[8] & decoded_wr_biten[8]) 1 -1" (2 "10")
 Condition 329 "1613741313" "(field_storage.INTR_TEST.CMD_COMPLETE.value & ((~decoded_wr_biten[9]))) 1 -1" (2 "10")
 Condition 329 "1613741313" "(field_storage.INTR_TEST.CMD_COMPLETE.value & ((~decoded_wr_biten[9]))) 1 -1" (3 "11")
-Condition 330 "4074769702" "(decoded_wr_data[9] & decoded_wr_biten[9]) 1 -1" (2 "10")
-Condition 334 "285859240" "(decoded_wr_data[10] & decoded_wr_biten[10]) 1 -1" (2 "10")
-Condition 338 "2388694010" "(decoded_wr_data[11] & decoded_wr_biten[11]) 1 -1" (2 "10")
-Condition 342 "1626341249" "(decoded_wr_data[12] & decoded_wr_biten[12]) 1 -1" (2 "10")
 Condition 345 "1710701336" "(field_storage.INTR_TEST.UNEXP_STOP.value & ((~decoded_wr_biten[13]))) 1 -1" (2 "10")
 Condition 345 "1710701336" "(field_storage.INTR_TEST.UNEXP_STOP.value & ((~decoded_wr_biten[13]))) 1 -1" (3 "11")
-Condition 346 "863333718" "(decoded_wr_data[13] & decoded_wr_biten[13]) 1 -1" (2 "10")
 Condition 349 "3616098267" "(field_storage.INTR_TEST.HOST_TIMEOUT.value & ((~decoded_wr_biten[14]))) 1 -1" (2 "10")
 Condition 349 "3616098267" "(field_storage.INTR_TEST.HOST_TIMEOUT.value & ((~decoded_wr_biten[14]))) 1 -1" (3 "11")
-Condition 350 "4170143347" "(decoded_wr_data[14] & decoded_wr_biten[14]) 1 -1" (2 "10")
 Condition 353 "1234749581" "(field_storage.INTR_TEST.SMBALERT.value & ((~decoded_wr_biten[15]))) 1 -1" (2 "10")
 Condition 353 "1234749581" "(field_storage.INTR_TEST.SMBALERT.value & ((~decoded_wr_biten[15]))) 1 -1" (3 "11")
-Condition 354 "723839218" "(decoded_wr_data[15] & decoded_wr_biten[15]) 1 -1" (2 "10")
 Condition 357 "3019646254" "(field_storage.INTR_TEST.CONTROLLER_TX_FIFO_ERROR.value & ((~decoded_wr_biten[16]))) 1 -1" (2 "10")
 Condition 357 "3019646254" "(field_storage.INTR_TEST.CONTROLLER_TX_FIFO_ERROR.value & ((~decoded_wr_biten[16]))) 1 -1" (3 "11")
-Condition 358 "3153801006" "(decoded_wr_data[16] & decoded_wr_biten[16]) 1 -1" (2 "10")
 Condition 361 "3441003148" "(field_storage.INTR_TEST.CONTROLLER_RX_FIFO_ERROR.value & ((~decoded_wr_biten[17]))) 1 -1" (2 "10")
 Condition 361 "3441003148" "(field_storage.INTR_TEST.CONTROLLER_RX_FIFO_ERROR.value & ((~decoded_wr_biten[17]))) 1 -1" (3 "11")
-Condition 362 "2451159384" "(decoded_wr_data[17] & decoded_wr_biten[17]) 1 -1" (2 "10")
 Condition 365 "3916791770" "(field_storage.INTR_TEST.TARGET_TX_FIFO_ERROR.value & ((~decoded_wr_biten[18]))) 1 -1" (2 "10")
 Condition 365 "3916791770" "(field_storage.INTR_TEST.TARGET_TX_FIFO_ERROR.value & ((~decoded_wr_biten[18]))) 1 -1" (3 "11")
-Condition 366 "1429196890" "(decoded_wr_data[18] & decoded_wr_biten[18]) 1 -1" (2 "10")
 Condition 369 "2542850168" "(field_storage.INTR_TEST.TARGET_RX_FIFO_ERROR.value & ((~decoded_wr_biten[19]))) 1 -1" (2 "10")
 Condition 369 "2542850168" "(field_storage.INTR_TEST.TARGET_RX_FIFO_ERROR.value & ((~decoded_wr_biten[19]))) 1 -1" (3 "11")
-Condition 370 "2093827628" "(decoded_wr_data[19] & decoded_wr_biten[19]) 1 -1" (2 "10")
-Condition 374 "1960375513" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-Condition 378 "3989411191" "(decoded_wr_data[4] & decoded_wr_biten[4]) 1 -1" (2 "10")
-Condition 380 "3567974476" "((field_storage.CTRL.ENABLEHOST.value & ((~decoded_wr_biten[0]))) | (decoded_wr_data[0] & decoded_wr_biten[0])) 1 -1" (3 "10")
-Condition 381 "2951450582" "(field_storage.CTRL.ENABLEHOST.value & ((~decoded_wr_biten[0]))) 1 -1" (3 "11")
-Condition 382 "4202464386" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-Condition 384 "2117524327" "((field_storage.CTRL.ENABLETARGET.value & ((~decoded_wr_biten[1]))) | (decoded_wr_data[1] & decoded_wr_biten[1])) 1 -1" (3 "10")
-Condition 385 "3981205142" "(field_storage.CTRL.ENABLETARGET.value & ((~decoded_wr_biten[1]))) 1 -1" (3 "11")
-Condition 386 "2242758261" "(decoded_wr_data[1] & decoded_wr_biten[1]) 1 -1" (2 "10")
-Condition 390 "2075687442" "(decoded_wr_data[2] & decoded_wr_biten[2]) 1 -1" (2 "10")
-Condition 394 "3236358491" "(decoded_wr_data[3] & decoded_wr_biten[3]) 1 -1" (2 "10")
-Condition 398 "2596563908" "(decoded_wr_data[4] & decoded_wr_biten[4]) 1 -1" (2 "10")
-Condition 402 "3964350561" "(decoded_wr_data[5] & decoded_wr_biten[5]) 1 -1" (2 "10")
-Condition 406 "3289087459" "(decoded_wr_data[6] & decoded_wr_biten[6]) 1 -1" (2 "10")
-Condition 410 "3622976797" "(decoded_wr_data[7] & decoded_wr_biten[7]) 1 -1" (2 "10")
-Condition 413 "2554420891" "(field_storage.FIFO_CTRL.RXRST.value & ((~decoded_wr_biten[0]))) 1 -1" (1 "01")
-Condition 413 "2554420891" "(field_storage.FIFO_CTRL.RXRST.value & ((~decoded_wr_biten[0]))) 1 -1" (2 "10")
-Condition 413 "2554420891" "(field_storage.FIFO_CTRL.RXRST.value & ((~decoded_wr_biten[0]))) 1 -1" (3 "11")
-Condition 414 "3389759845" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-Condition 417 "1126414675" "(field_storage.FIFO_CTRL.FMTRST.value & ((~decoded_wr_biten[1]))) 1 -1" (1 "01")
-Condition 417 "1126414675" "(field_storage.FIFO_CTRL.FMTRST.value & ((~decoded_wr_biten[1]))) 1 -1" (2 "10")
-Condition 417 "1126414675" "(field_storage.FIFO_CTRL.FMTRST.value & ((~decoded_wr_biten[1]))) 1 -1" (3 "11")
-Condition 418 "940755561" "(decoded_wr_data[1] & decoded_wr_biten[1]) 1 -1" (2 "10")
-Condition 421 "264206727" "(field_storage.FIFO_CTRL.ACQRST.value & ((~decoded_wr_biten[7]))) 1 -1" (1 "01")
-Condition 421 "264206727" "(field_storage.FIFO_CTRL.ACQRST.value & ((~decoded_wr_biten[7]))) 1 -1" (2 "10")
-Condition 421 "264206727" "(field_storage.FIFO_CTRL.ACQRST.value & ((~decoded_wr_biten[7]))) 1 -1" (3 "11")
-Condition 422 "2717418453" "(decoded_wr_data[7] & decoded_wr_biten[7]) 1 -1" (2 "10")
-Condition 425 "2335894321" "(field_storage.FIFO_CTRL.TXRST.value & ((~decoded_wr_biten[8]))) 1 -1" (1 "01")
-Condition 425 "2335894321" "(field_storage.FIFO_CTRL.TXRST.value & ((~decoded_wr_biten[8]))) 1 -1" (2 "10")
-Condition 425 "2335894321" "(field_storage.FIFO_CTRL.TXRST.value & ((~decoded_wr_biten[8]))) 1 -1" (3 "11")
-Condition 426 "1821251107" "(decoded_wr_data[8] & decoded_wr_biten[8]) 1 -1" (2 "10")
-Condition 434 "2647200411" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-Condition 438 "925047565" "(decoded_wr_data[1] & decoded_wr_biten[1]) 1 -1" (2 "10")
-Condition 442 "2605843858" "(decoded_wr_data[2] & decoded_wr_biten[2]) 1 -1" (2 "10")
-Condition 457 "3857346399" "(decoded_wr_data[30] & decoded_wr_biten[30]) 1 -1" (2 "10")
-Condition 461 "2002872070" "(decoded_wr_data[31] & decoded_wr_biten[31]) 1 -1" (2 "10")
-Condition 471 "1095760109" "(decoded_wr_data[31] & decoded_wr_biten[31]) 1 -1" (2 "10")
-Condition 477 "4146284438" "(field_storage.TARGET_ACK_CTRL.NACK.value & ((~decoded_wr_biten[31]))) 1 -1" (1 "01")
-Condition 477 "4146284438" "(field_storage.TARGET_ACK_CTRL.NACK.value & ((~decoded_wr_biten[31]))) 1 -1" (2 "10")
-Condition 477 "4146284438" "(field_storage.TARGET_ACK_CTRL.NACK.value & ((~decoded_wr_biten[31]))) 1 -1" (3 "11")
-Condition 478 "1588250491" "(decoded_wr_data[31] & decoded_wr_biten[31]) 1 -1" (2 "10")
-Condition 483 "756734046" "(decoded_wr_data[31] & decoded_wr_biten[31]) 1 -1" (2 "10")
+Condition 417 "2554420891" "(field_storage.FIFO_CTRL.RXRST.value & ((~decoded_wr_biten[0]))) 1 -1" (2 "10")
+Condition 417 "2554420891" "(field_storage.FIFO_CTRL.RXRST.value & ((~decoded_wr_biten[0]))) 1 -1" (3 "11")
+Condition 421 "1126414675" "(field_storage.FIFO_CTRL.FMTRST.value & ((~decoded_wr_biten[1]))) 1 -1" (2 "10")
+Condition 421 "1126414675" "(field_storage.FIFO_CTRL.FMTRST.value & ((~decoded_wr_biten[1]))) 1 -1" (3 "11")
+Condition 425 "264206727" "(field_storage.FIFO_CTRL.ACQRST.value & ((~decoded_wr_biten[7]))) 1 -1" (2 "10")
+Condition 425 "264206727" "(field_storage.FIFO_CTRL.ACQRST.value & ((~decoded_wr_biten[7]))) 1 -1" (3 "11")
+Condition 429 "2335894321" "(field_storage.FIFO_CTRL.TXRST.value & ((~decoded_wr_biten[8]))) 1 -1" (2 "10")
+Condition 429 "2335894321" "(field_storage.FIFO_CTRL.TXRST.value & ((~decoded_wr_biten[8]))) 1 -1" (3 "11")
+Condition 481 "4146284438" "(field_storage.TARGET_ACK_CTRL.NACK.value & ((~decoded_wr_biten[31]))) 1 -1" (2 "10")
+Condition 481 "4146284438" "(field_storage.TARGET_ACK_CTRL.NACK.value & ((~decoded_wr_biten[31]))) 1 -1" (3 "11")
 
-CHECKSUM: "4172558230 3039478896"
+CHECKSUM: "1212506626 806695780"
 ANNOTATION: "SMC-REGBLOCK-A7-SINGLEPULSE-LOADS: the RDL declares these fields singlepulse, and PeakRDL sets the field's load_next on its software-write arm and on the else arm that clears it back to zero, so the storage loads on every clock out of reset and the path of its flop that skips the load never runs."
 ANNOTATION: "SMC-REGBLOCK-A8-EXTERNAL-ACK-SAME-CYCLE: every external register of this block is acked in the cycle it is requested, since its integration drives each wr_ack and rd_ack from the register's own req and direction, and PeakRDL gates that req and the is_external term on the same direction. decoded_req_is_external therefore always meets an ack, external_pending never sets, and the stall inputs it drives hold zero: the stall rows and paths, and the pending-set row, cannot occur. The handshake's valid-without-ready rows stay graded."
 ANNOTATION: "SMC-REGBLOCK-C1-CONTRADICTORY-PATH: urg lists every combination of an if and else-if chain's decisions as a path, including combinations whose decisions contradict one another. PeakRDL's response logic enters `if (cpuif_rd_ack || cpuif_wr_ack)` and then tests each ack alone, so the path through the outer branch with both inner tests false needs the disjunction true and both of its terms false. A path is written only when its own decisions, read over the same signals, have no common solution."
@@ -454,44 +217,18 @@ Branch 6 "1722014690" "(axil_n_in_flight < 2'd2)" (1) "(axil_n_in_flight < 2'd2)
 Branch 6 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2) 1,0,-,1,0,-,-"
 Branch 6 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 Branch 7 "3078954377" "(~arst_n)" (3) "(~arst_n) 0,1,0,0,-"
-Branch 84 "1657689446" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 88 "2363467371" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 90 "437037762" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 92 "3188120468" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 94 "2329917130" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 96 "3545643673" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 104 "2811073688" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 106 "1704206764" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 108 "1307571093" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 110 "206790374" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 112 "3300090082" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 114 "1216207964" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 116 "2157830744" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 138 "1255217898" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 140 "515124220" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 142 "4143980261" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 144 "3094198831" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 206 "163551211" "(~arst_n)" (2) "(~arst_n) 0,0"
 
-CHECKSUM: "3399597473 4031081344"
+CHECKSUM: "2883233196 3376842995"
 ANNOTATION: "SMC-REGBLOCK-A6-SINGLEPULSE-RETAIN: the RDL declares these fields singlepulse, so the storage holds a written one for a single cycle and the cpuif accepts no second write in that cycle, which leaves the storage at zero at every write the block accepts. The retain row of the write-data ternary, and each row of its retain operand that asks for the storage at one, needs the storage at one during a write, and no access produces it. Fields of the same block that keep their value between writes stay graded."
-ANNOTATION: "SMC-REGBLOCK-B1-PARTIAL-LANE-WRITE: a property of this bench, not of the design. The SMC AXI agent takes a one- or two-byte length, but no leaf of the measured run writes a register block whose cpuif carries no more than 32 bits with a lane off. A row of a field's software-write branch that needs some lane off, the retain row, a row of the retain operand or of the write-data operand, is reachable in the design and uncovered for want of a partial write; a leaf that issues one covers it, and the next re-pin drops the rows it reaches. A block whose cpuif is wider takes a half-word write from this same agent, so its rows stay graded. The clear-on-write form of a W1C field is left out, and a leaf covers it."
 MODULE: log_engine_reg
 Condition 74 "3436629596" "((field_storage.INTR_TEST.LOG_FETCH_ERR.value & ((~decoded_wr_biten[0]))) | (decoded_wr_data[0] & decoded_wr_biten[0])) 1 -1" (3 "10")
 Condition 78 "3315472069" "((field_storage.INTR_TEST.LOG_WRITE_ERR.value & ((~decoded_wr_biten[4]))) | (decoded_wr_data[4] & decoded_wr_biten[4])) 1 -1" (3 "10")
-Condition 52 "1986721459" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-Condition 68 "1009495431" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-Condition 72 "2080185959" "(decoded_wr_data[4] & decoded_wr_biten[4]) 1 -1" (2 "10")
-Condition 75 "1029291229" "(field_storage.INTR_TEST.LOG_FETCH_ERR.value & ((~decoded_wr_biten[0]))) 1 -1" (1 "01")
 Condition 75 "1029291229" "(field_storage.INTR_TEST.LOG_FETCH_ERR.value & ((~decoded_wr_biten[0]))) 1 -1" (2 "10")
 Condition 75 "1029291229" "(field_storage.INTR_TEST.LOG_FETCH_ERR.value & ((~decoded_wr_biten[0]))) 1 -1" (3 "11")
-Condition 76 "883185596" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-Condition 79 "3177167649" "(field_storage.INTR_TEST.LOG_WRITE_ERR.value & ((~decoded_wr_biten[4]))) 1 -1" (1 "01")
 Condition 79 "3177167649" "(field_storage.INTR_TEST.LOG_WRITE_ERR.value & ((~decoded_wr_biten[4]))) 1 -1" (2 "10")
 Condition 79 "3177167649" "(field_storage.INTR_TEST.LOG_WRITE_ERR.value & ((~decoded_wr_biten[4]))) 1 -1" (3 "11")
-Condition 80 "1936909404" "(decoded_wr_data[4] & decoded_wr_biten[4]) 1 -1" (2 "10")
 
-CHECKSUM: "3399597473 2965795156"
+CHECKSUM: "2883233196 94704698"
 ANNOTATION: "SMC-REGBLOCK-A1-NOSTALL: the PeakRDL cpuif of this block hardwires cpuif_req_stall_rd and cpuif_req_stall_wr to zero, so the stall branches of the request path never execute and no row of a stall sub-expression that needs a stall input at one has an access that can produce it. The handshake's valid-without-ready rows stay graded: with two requests in flight the cpuif holds the next one, and its ready drops."
 ANNOTATION: "SMC-REGBLOCK-A7-SINGLEPULSE-LOADS: the RDL declares these fields singlepulse, and PeakRDL sets the field's load_next on its software-write arm and on the else arm that clears it back to zero, so the storage loads on every clock out of reset and the path of its flop that skips the load never runs."
 ANNOTATION: "SMC-REGBLOCK-C1-CONTRADICTORY-PATH: urg lists every combination of an if and else-if chain's decisions as a path, including combinations whose decisions contradict one another. PeakRDL's response logic enters `if (cpuif_rd_ack || cpuif_wr_ack)` and then tests each ack alone, so the path through the outer branch with both inner tests false needs the disjunction true and both of its terms false. A path is written only when its own decisions, read over the same signals, have no common solution."
@@ -500,10 +237,8 @@ Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (1) "(axil_n_in_flight < 2'd2)
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2) 1,0,-,1,0,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 Branch 2 "3078954377" "(~arst_n)" (3) "(~arst_n) 0,1,0,0,-"
-Branch 24 "2508892412" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 26 "134826827" "(~arst_n)" (2) "(~arst_n) 0,0"
 
-CHECKSUM: "2524040821 1109502550"
+CHECKSUM: "2787728678 1109502550"
 ANNOTATION: "SMC-REGBLOCK-A1-NOSTALL: the PeakRDL cpuif of this block hardwires cpuif_req_stall_rd and cpuif_req_stall_wr to zero, so the stall branches of the request path never execute and no row of a stall sub-expression that needs a stall input at one has an access that can produce it. The handshake's valid-without-ready rows stay graded: with two requests in flight the cpuif holds the next one, and its ready drops."
 ANNOTATION: "SMC-REGBLOCK-C1-CONTRADICTORY-PATH: urg lists every combination of an if and else-if chain's decisions as a path, including combinations whose decisions contradict one another. PeakRDL's response logic enters `if (cpuif_rd_ack || cpuif_wr_ack)` and then tests each ack alone, so the path through the outer branch with both inner tests false needs the disjunction true and both of its terms false. A path is written only when its own decisions, read over the same signals, have no common solution."
 MODULE: ndm_reset_reg
@@ -512,7 +247,7 @@ Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2)
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 Branch 2 "3078954377" "(~arst_n)" (3) "(~arst_n) 0,1,0,0,-"
 
-CHECKSUM: "3016705974 15924970"
+CHECKSUM: "1132004023 15924970"
 ANNOTATION: "SMC-REGBLOCK-A9-ADDRESS-FIXED: the integration presents this single-register block only address zero at the bit its cpuif decodes (output_remap_reg is fed {1'b0, addr[2:0]}, and uart_log_engine_ctrl_reg is selected only inside a four-byte window at an eight-byte aligned base), so cpuif_addr and rd_mux_addr hold zero and a row that needs either nonzero cannot occur."
 MODULE: output_remap_reg
 Condition 16 "4082264844" "(cpuif_req_masked & (cpuif_addr == 4'b0)) 1 -1" (2 "10")
@@ -521,7 +256,7 @@ Condition 18 "838402075" "(cpuif_req_masked & (cpuif_addr == 4'b0)) 1 -1" (2 "10
 Condition 19 "4285913093" "(cpuif_addr == 4'b0) 1 -1" (1 "0")
 Condition 26 "3847193581" "(rd_mux_addr == 4'b0) 1 -1" (1 "0")
 
-CHECKSUM: "3016705974 1795492639"
+CHECKSUM: "1132004023 1795492639"
 ANNOTATION: "SMC-REGBLOCK-A1-NOSTALL: the PeakRDL cpuif of this block hardwires cpuif_req_stall_rd and cpuif_req_stall_wr to zero, so the stall branches of the request path never execute and no row of a stall sub-expression that needs a stall input at one has an access that can produce it. The handshake's valid-without-ready rows stay graded: with two requests in flight the cpuif holds the next one, and its ready drops."
 ANNOTATION: "SMC-REGBLOCK-C1-CONTRADICTORY-PATH: urg lists every combination of an if and else-if chain's decisions as a path, including combinations whose decisions contradict one another. PeakRDL's response logic enters `if (cpuif_rd_ack || cpuif_wr_ack)` and then tests each ack alone, so the path through the outer branch with both inner tests false needs the disjunction true and both of its terms false. A path is written only when its own decisions, read over the same signals, have no common solution."
 MODULE: output_remap_reg
@@ -530,22 +265,20 @@ Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2)
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 Branch 2 "3078954377" "(~arst_n)" (3) "(~arst_n) 0,1,0,0,-"
 
-CHECKSUM: "1456691585 1796030592"
+CHECKSUM: "781381871 219324376"
 ANNOTATION: "SMC-REGBLOCK-A8-EXTERNAL-ACK-SAME-CYCLE: every external register of this block is acked in the cycle it is requested, since its integration drives each wr_ack and rd_ack from the register's own req and direction, and PeakRDL gates that req and the is_external term on the same direction. decoded_req_is_external therefore always meets an ack, external_pending never sets, and the stall inputs it drives hold zero: the stall rows and paths, and the pending-set row, cannot occur. The handshake's valid-without-ready rows stay graded."
-ANNOTATION: "SMC-REGBLOCK-B1-PARTIAL-LANE-WRITE: a property of this bench, not of the design. The SMC AXI agent takes a one- or two-byte length, but no leaf of the measured run writes a register block whose cpuif carries no more than 32 bits with a lane off. A row of a field's software-write branch that needs some lane off, the retain row, a row of the retain operand or of the write-data operand, is reachable in the design and uncovered for want of a partial write; a leaf that issues one covers it, and the next re-pin drops the rows it reaches. A block whose cpuif is wider takes a half-word write from this same agent, so its rows stay graded. The clear-on-write form of a W1C field is left out, and a leaf covers it."
 MODULE: reset_unit_reg
-Condition 109 "2030511965" "(decoded_req_is_external & ((~external_wr_ack)) & ((~external_rd_ack))) 1 -1" (4 "111")
-Condition 143 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (2 "101")
-Condition 143 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (3 "110")
-Condition 144 "2444199068" "( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) 1 -1" (2 "1")
-Condition 145 "1170080477" "(((!cpuif_req_is_wr)) & cpuif_req_stall_rd) 1 -1" (1 "01")
-Condition 145 "1170080477" "(((!cpuif_req_is_wr)) & cpuif_req_stall_rd) 1 -1" (3 "11")
-Condition 146 "333285110" "( ! (cpuif_req_is_wr & cpuif_req_stall_wr) ) 1 -1" (2 "1")
-Condition 147 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
-Condition 147 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
-Condition 122 "3228717886" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
+Condition 113 "2030511965" "(decoded_req_is_external & ((~external_wr_ack)) & ((~external_rd_ack))) 1 -1" (4 "111")
+Condition 148 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (2 "101")
+Condition 148 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (3 "110")
+Condition 149 "2444199068" "( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) 1 -1" (2 "1")
+Condition 150 "1170080477" "(((!cpuif_req_is_wr)) & cpuif_req_stall_rd) 1 -1" (1 "01")
+Condition 150 "1170080477" "(((!cpuif_req_is_wr)) & cpuif_req_stall_rd) 1 -1" (3 "11")
+Condition 151 "333285110" "( ! (cpuif_req_is_wr & cpuif_req_stall_wr) ) 1 -1" (2 "1")
+Condition 152 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
+Condition 152 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
 
-CHECKSUM: "1456691585 2051533637"
+CHECKSUM: "781381871 2943468742"
 ANNOTATION: "SMC-REGBLOCK-A8-EXTERNAL-ACK-SAME-CYCLE: every external register of this block is acked in the cycle it is requested, since its integration drives each wr_ack and rd_ack from the register's own req and direction, and PeakRDL gates that req and the is_external term on the same direction. decoded_req_is_external therefore always meets an ack, external_pending never sets, and the stall inputs it drives hold zero: the stall rows and paths, and the pending-set row, cannot occur. The handshake's valid-without-ready rows stay graded."
 ANNOTATION: "SMC-REGBLOCK-C1-CONTRADICTORY-PATH: urg lists every combination of an if and else-if chain's decisions as a path, including combinations whose decisions contradict one another. PeakRDL's response logic enters `if (cpuif_rd_ack || cpuif_wr_ack)` and then tests each ack alone, so the path through the outer branch with both inner tests false needs the disjunction true and both of its terms false. A path is written only when its own decisions, read over the same signals, have no common solution."
 MODULE: reset_unit_reg
@@ -554,7 +287,7 @@ Branch 2 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2)
 Branch 2 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 Branch 3 "3078954377" "(~arst_n)" (3) "(~arst_n) 0,1,0,0,-"
 
-CHECKSUM: "1744798097 3516621464"
+CHECKSUM: "4227513435 3516621464"
 ANNOTATION: "SMC-REGBLOCK-A1-NOSTALL: the PeakRDL cpuif of this block hardwires cpuif_req_stall_rd and cpuif_req_stall_wr to zero, so the stall branches of the request path never execute and no row of a stall sub-expression that needs a stall input at one has an access that can produce it. The handshake's valid-without-ready rows stay graded: with two requests in flight the cpuif holds the next one, and its ready drops."
 ANNOTATION: "SMC-REGBLOCK-C1-CONTRADICTORY-PATH: urg lists every combination of an if and else-if chain's decisions as a path, including combinations whose decisions contradict one another. PeakRDL's response logic enters `if (cpuif_rd_ack || cpuif_wr_ack)` and then tests each ack alone, so the path through the outer branch with both inner tests false needs the disjunction true and both of its terms false. A path is written only when its own decisions, read over the same signals, have no common solution."
 MODULE: scratch_reg
@@ -563,7 +296,7 @@ Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2)
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 Branch 2 "3078954377" "(~arst_n)" (3) "(~arst_n) 0,1,0,0,-"
 
-CHECKSUM: "667427974 504970378"
+CHECKSUM: "2806849676 1966861343"
 ANNOTATION: "SMC-REGBLOCK-A1-NOSTALL: the PeakRDL cpuif of this block hardwires cpuif_req_stall_rd and cpuif_req_stall_wr to zero, so the stall branches of the request path never execute and no row of a stall sub-expression that needs a stall input at one has an access that can produce it. The handshake's valid-without-ready rows stay graded: with two requests in flight the cpuif holds the next one, and its ready drops."
 ANNOTATION: "SMC-REGBLOCK-C1-CONTRADICTORY-PATH: urg lists every combination of an if and else-if chain's decisions as a path, including combinations whose decisions contradict one another. PeakRDL's response logic enters `if (cpuif_rd_ack || cpuif_wr_ack)` and then tests each ack alone, so the path through the outer branch with both inner tests false needs the disjunction true and both of its terms false. A path is written only when its own decisions, read over the same signals, have no common solution."
 MODULE: smc_base_config_reg
@@ -572,7 +305,7 @@ Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2)
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 Branch 2 "3078954377" "(~arst_n)" (3) "(~arst_n) 0,1,0,0,-"
 
-CHECKSUM: "4027335339 1901872711"
+CHECKSUM: "187091493 1901872711"
 ANNOTATION: "SMC-REGBLOCK-A1-NOSTALL: the PeakRDL cpuif of this block hardwires cpuif_req_stall_rd and cpuif_req_stall_wr to zero, so the stall branches of the request path never execute and no row of a stall sub-expression that needs a stall input at one has an access that can produce it. The handshake's valid-without-ready rows stay graded: with two requests in flight the cpuif holds the next one, and its ready drops."
 ANNOTATION: "SMC-REGBLOCK-C1-CONTRADICTORY-PATH: urg lists every combination of an if and else-if chain's decisions as a path, including combinations whose decisions contradict one another. PeakRDL's response logic enters `if (cpuif_rd_ack || cpuif_wr_ack)` and then tests each ack alone, so the path through the outer branch with both inner tests false needs the disjunction true and both of its terms false. A path is written only when its own decisions, read over the same signals, have no common solution."
 MODULE: straps_reg
@@ -581,28 +314,24 @@ Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2)
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 Branch 2 "3078954377" "(~arst_n)" (3) "(~arst_n) 0,1,0,0,-"
 
-CHECKSUM: "2028992760 1986385662"
+CHECKSUM: "2748716894 582950188"
 ANNOTATION: "SMC-REGBLOCK-A6-SINGLEPULSE-RETAIN: the RDL declares these fields singlepulse, so the storage holds a written one for a single cycle and the cpuif accepts no second write in that cycle, which leaves the storage at zero at every write the block accepts. The retain row of the write-data ternary, and each row of its retain operand that asks for the storage at one, needs the storage at one during a write, and no access produces it. Fields of the same block that keep their value between writes stay graded."
 ANNOTATION: "SMC-REGBLOCK-A8-EXTERNAL-ACK-SAME-CYCLE: every external register of this block is acked in the cycle it is requested, since its integration drives each wr_ack and rd_ack from the register's own req and direction, and PeakRDL gates that req and the is_external term on the same direction. decoded_req_is_external therefore always meets an ack, external_pending never sets, and the stall inputs it drives hold zero: the stall rows and paths, and the pending-set row, cannot occur. The handshake's valid-without-ready rows stay graded."
-ANNOTATION: "SMC-REGBLOCK-B1-PARTIAL-LANE-WRITE: a property of this bench, not of the design. The SMC AXI agent takes a one- or two-byte length, but no leaf of the measured run writes a register block whose cpuif carries no more than 32 bits with a lane off. A row of a field's software-write branch that needs some lane off, the retain row, a row of the retain operand or of the write-data operand, is reachable in the design and uncovered for want of a partial write; a leaf that issues one covers it, and the next re-pin drops the rows it reaches. A block whose cpuif is wider takes a half-word write from this same agent, so its rows stay graded. The clear-on-write form of a W1C field is left out, and a leaf covers it."
 MODULE: system_timer_octs_reg
 Condition 58 "3493643897" "((field_storage.TIMER_START.START.value & ((~decoded_wr_biten[0]))) | (decoded_wr_data[0] & decoded_wr_biten[0])) 1 -1" (3 "10")
 Condition 55 "2030511965" "(decoded_req_is_external & ((~external_wr_ack)) & ((~external_rd_ack))) 1 -1" (4 "111")
-Condition 80 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (2 "101")
-Condition 80 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (3 "110")
-Condition 81 "2444199068" "( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) 1 -1" (2 "1")
-Condition 82 "1170080477" "(((!cpuif_req_is_wr)) & cpuif_req_stall_rd) 1 -1" (1 "01")
-Condition 82 "1170080477" "(((!cpuif_req_is_wr)) & cpuif_req_stall_rd) 1 -1" (3 "11")
-Condition 83 "333285110" "( ! (cpuif_req_is_wr & cpuif_req_stall_wr) ) 1 -1" (2 "1")
-Condition 84 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
-Condition 84 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
-Condition 59 "1402790933" "(field_storage.TIMER_START.START.value & ((~decoded_wr_biten[0]))) 1 -1" (1 "01")
+Condition 85 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (2 "101")
+Condition 85 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (3 "110")
+Condition 86 "2444199068" "( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) 1 -1" (2 "1")
+Condition 87 "1170080477" "(((!cpuif_req_is_wr)) & cpuif_req_stall_rd) 1 -1" (1 "01")
+Condition 87 "1170080477" "(((!cpuif_req_is_wr)) & cpuif_req_stall_rd) 1 -1" (3 "11")
+Condition 88 "333285110" "( ! (cpuif_req_is_wr & cpuif_req_stall_wr) ) 1 -1" (2 "1")
+Condition 89 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
+Condition 89 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
 Condition 59 "1402790933" "(field_storage.TIMER_START.START.value & ((~decoded_wr_biten[0]))) 1 -1" (2 "10")
 Condition 59 "1402790933" "(field_storage.TIMER_START.START.value & ((~decoded_wr_biten[0]))) 1 -1" (3 "11")
-Condition 60 "4011720543" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-Condition 69 "1941977297" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
 
-CHECKSUM: "2028992760 1324937556"
+CHECKSUM: "2748716894 2713147920"
 ANNOTATION: "SMC-REGBLOCK-A8-EXTERNAL-ACK-SAME-CYCLE: every external register of this block is acked in the cycle it is requested, since its integration drives each wr_ack and rd_ack from the register's own req and direction, and PeakRDL gates that req and the is_external term on the same direction. decoded_req_is_external therefore always meets an ack, external_pending never sets, and the stall inputs it drives hold zero: the stall rows and paths, and the pending-set row, cannot occur. The handshake's valid-without-ready rows stay graded."
 ANNOTATION: "SMC-REGBLOCK-C1-CONTRADICTORY-PATH: urg lists every combination of an if and else-if chain's decisions as a path, including combinations whose decisions contradict one another. PeakRDL's response logic enters `if (cpuif_rd_ack || cpuif_wr_ack)` and then tests each ack alone, so the path through the outer branch with both inner tests false needs the disjunction true and both of its terms false. A path is written only when its own decisions, read over the same signals, have no common solution."
 MODULE: system_timer_octs_reg
@@ -611,28 +340,20 @@ Branch 2 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2)
 Branch 2 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 Branch 3 "3078954377" "(~arst_n)" (3) "(~arst_n) 0,1,0,0,-"
 
-CHECKSUM: "3382826603 3294589222"
+CHECKSUM: "1089609631 3294589222"
 ANNOTATION: "SMC-REGBLOCK-A6-SINGLEPULSE-RETAIN: the RDL declares these fields singlepulse, so the storage holds a written one for a single cycle and the cpuif accepts no second write in that cycle, which leaves the storage at zero at every write the block accepts. The retain row of the write-data ternary, and each row of its retain operand that asks for the storage at one, needs the storage at one during a write, and no access produces it. Fields of the same block that keep their value between writes stay graded."
-ANNOTATION: "SMC-REGBLOCK-B1-PARTIAL-LANE-WRITE: a property of this bench, not of the design. The SMC AXI agent takes a one- or two-byte length, but no leaf of the measured run writes a register block whose cpuif carries no more than 32 bits with a lane off. A row of a field's software-write branch that needs some lane off, the retain row, a row of the retain operand or of the write-data operand, is reachable in the design and uncovered for want of a partial write; a leaf that issues one covers it, and the next re-pin drops the rows it reaches. A block whose cpuif is wider takes a half-word write from this same agent, so its rows stay graded. The clear-on-write form of a W1C field is left out, and a leaf covers it."
 MODULE: telemetry_receiver_reg
 Condition 46 "1684124263" "((field_storage.CTRL.BUFFER_POP.value & ((~decoded_wr_biten[0]))) | (decoded_wr_data[0] & decoded_wr_biten[0])) 1 -1" (3 "10")
 Condition 50 "2589437783" "((field_storage.CTRL.TELEMETRY_RX_FLUSH.value & ((~decoded_wr_biten[4]))) | (decoded_wr_data[4] & decoded_wr_biten[4])) 1 -1" (3 "10")
 Condition 71 "2320845135" "((field_storage.INTR_TEST.MISSING_LAST.value & ((~decoded_wr_biten[0]))) | (decoded_wr_data[0] & decoded_wr_biten[0])) 1 -1" (3 "10")
 Condition 47 "2788960086" "(field_storage.CTRL.BUFFER_POP.value & ((~decoded_wr_biten[0]))) 1 -1" (2 "10")
 Condition 47 "2788960086" "(field_storage.CTRL.BUFFER_POP.value & ((~decoded_wr_biten[0]))) 1 -1" (3 "11")
-Condition 48 "253947308" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
 Condition 51 "3436931133" "(field_storage.CTRL.TELEMETRY_RX_FLUSH.value & ((~decoded_wr_biten[4]))) 1 -1" (2 "10")
 Condition 51 "3436931133" "(field_storage.CTRL.TELEMETRY_RX_FLUSH.value & ((~decoded_wr_biten[4]))) 1 -1" (3 "11")
-Condition 52 "3821888231" "(decoded_wr_data[4] & decoded_wr_biten[4]) 1 -1" (2 "10")
-Condition 56 "4214688443" "(decoded_wr_data[8] & decoded_wr_biten[8]) 1 -1" (2 "10")
-Condition 65 "3055669046" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-Condition 69 "615806284" "(decoded_wr_data[4] & decoded_wr_biten[4]) 1 -1" (2 "10")
 Condition 72 "1174863421" "(field_storage.INTR_TEST.MISSING_LAST.value & ((~decoded_wr_biten[0]))) 1 -1" (2 "10")
 Condition 72 "1174863421" "(field_storage.INTR_TEST.MISSING_LAST.value & ((~decoded_wr_biten[0]))) 1 -1" (3 "11")
-Condition 73 "1064717943" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-Condition 77 "4097857498" "(decoded_wr_data[4] & decoded_wr_biten[4]) 1 -1" (2 "10")
 
-CHECKSUM: "3382826603 3186388910"
+CHECKSUM: "1089609631 3186388910"
 ANNOTATION: "SMC-REGBLOCK-A1-NOSTALL: the PeakRDL cpuif of this block hardwires cpuif_req_stall_rd and cpuif_req_stall_wr to zero, so the stall branches of the request path never execute and no row of a stall sub-expression that needs a stall input at one has an access that can produce it. The handshake's valid-without-ready rows stay graded: with two requests in flight the cpuif holds the next one, and its ready drops."
 ANNOTATION: "SMC-REGBLOCK-A7-SINGLEPULSE-LOADS: the RDL declares these fields singlepulse, and PeakRDL sets the field's load_next on its software-write arm and on the else arm that clears it back to zero, so the storage loads on every clock out of reset and the path of its flop that skips the load never runs."
 ANNOTATION: "SMC-REGBLOCK-C1-CONTRADICTORY-PATH: urg lists every combination of an if and else-if chain's decisions as a path, including combinations whose decisions contradict one another. PeakRDL's response logic enters `if (cpuif_rd_ack || cpuif_wr_ack)` and then tests each ack alone, so the path through the outer branch with both inner tests false needs the disjunction true and both of its terms false. A path is written only when its own decisions, read over the same signals, have no common solution."
@@ -641,11 +362,8 @@ Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (1) "(axil_n_in_flight < 2'd2)
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2) 1,0,-,1,0,-,-"
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 Branch 2 "3078954377" "(~arst_n)" (3) "(~arst_n) 0,1,0,0,-"
-Branch 6 "2795062027" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 8 "3053296054" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 20 "2793890863" "(~arst_n)" (2) "(~arst_n) 0,0"
 
-CHECKSUM: "2793936147 3111610693"
+CHECKSUM: "1429899151 3111610693"
 ANNOTATION: "SMC-REGBLOCK-A1-NOSTALL: the PeakRDL cpuif of this block hardwires cpuif_req_stall_rd and cpuif_req_stall_wr to zero, so the stall branches of the request path never execute and no row of a stall sub-expression that needs a stall input at one has an access that can produce it. The handshake's valid-without-ready rows stay graded: with two requests in flight the cpuif holds the next one, and its ready drops."
 ANNOTATION: "SMC-REGBLOCK-C1-CONTRADICTORY-PATH: urg lists every combination of an if and else-if chain's decisions as a path, including combinations whose decisions contradict one another. PeakRDL's response logic enters `if (cpuif_rd_ack || cpuif_wr_ack)` and then tests each ack alone, so the path through the outer branch with both inner tests false needs the disjunction true and both of its terms false. A path is written only when its own decisions, read over the same signals, have no common solution."
 MODULE: uart_16550_dl_reg
@@ -654,9 +372,8 @@ Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2)
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 Branch 2 "3078954377" "(~arst_n)" (3) "(~arst_n) 0,1,0,0,-"
 
-CHECKSUM: "1513785052 2190459204"
+CHECKSUM: "3514022369 3021184348"
 ANNOTATION: "SMC-REGBLOCK-A8-EXTERNAL-ACK-SAME-CYCLE: every external register of this block is acked in the cycle it is requested, since its integration drives each wr_ack and rd_ack from the register's own req and direction, and PeakRDL gates that req and the is_external term on the same direction. decoded_req_is_external therefore always meets an ack, external_pending never sets, and the stall inputs it drives hold zero: the stall rows and paths, and the pending-set row, cannot occur. The handshake's valid-without-ready rows stay graded."
-ANNOTATION: "SMC-REGBLOCK-B1-PARTIAL-LANE-WRITE: a property of this bench, not of the design. The SMC AXI agent takes a one- or two-byte length, but no leaf of the measured run writes a register block whose cpuif carries no more than 32 bits with a lane off. A row of a field's software-write branch that needs some lane off, the retain row, a row of the retain operand or of the write-data operand, is reachable in the design and uncovered for want of a partial write; a leaf that issues one covers it, and the next re-pin drops the rows it reaches. A block whose cpuif is wider takes a half-word write from this same agent, so its rows stay graded. The clear-on-write form of a W1C field is left out, and a leaf covers it."
 ANNOTATION: "SMC-REGBLOCK-C3-NO-EXTERNAL-WRITE: the block's only external register is read-only, so PeakRDL gives external_wr_ack a constant zero, and a row that needs an external write acknowledged cannot occur."
 ANNOTATION: "SMC-REGBLOCK-C4-STROBE-CARRIES-DIRECTION: PeakRDL folds the access direction into the decode strobe of a read-only or write-only register, and into the req it presents for an external one, so the strobe or req is never high in the other direction. A row that needs it high in that direction, in the block or in the logic that consumes the req, cannot occur. avsbus_controller ANDs its AVS_CMD and AVS_READBACK reqs with req_is_wr and its negation, which PeakRDL latches from pwrite in the setup phase, and its AXI-Lite bridge holds pwrite from setup through access, so those enables carry the pwrite of the transfer in flight. The test rewrites each strobe, req or enable as itself and its direction, and takes a row only when that makes it unsatisfiable."
 MODULE: uart_16550_main_reg
@@ -682,31 +399,8 @@ Condition 183 "3203674146" "(decoded_reg_strb.MSR && ((!decoded_req_is_wr))) 1 -
 Condition 59 "2030511965" "(decoded_req_is_external & ((~external_wr_ack)) & ((~external_rd_ack))) 1 -1" (2 "101")
 Condition 60 "4034658667" "(external_wr_ack | external_rd_ack) 1 -1" (3 "10")
 Condition 185 "3607769644" "(external_wr_ack | (decoded_req & decoded_req_is_wr & ((~decoded_req_is_external)))) 1 -1" (3 "10")
-Condition 64 "1040506279" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-Condition 68 "3171620908" "(decoded_wr_data[1] & decoded_wr_biten[1]) 1 -1" (2 "10")
-Condition 72 "424183414" "(decoded_wr_data[2] & decoded_wr_biten[2]) 1 -1" (2 "10")
-Condition 76 "3912532914" "(decoded_wr_data[3] & decoded_wr_biten[3]) 1 -1" (2 "10")
-Condition 80 "3730224115" "(decoded_wr_data[4] & decoded_wr_biten[4]) 1 -1" (2 "10")
-Condition 85 "1197122749" "(decoded_wr_data[2] & decoded_wr_biten[2]) 1 -1" (2 "10")
-Condition 89 "97625224" "(decoded_wr_data[3] & decoded_wr_biten[3]) 1 -1" (2 "10")
-Condition 93 "3738569812" "(decoded_wr_data[4] & decoded_wr_biten[4]) 1 -1" (2 "10")
-Condition 97 "2142556074" "(decoded_wr_data[5] & decoded_wr_biten[5]) 1 -1" (2 "10")
-Condition 101 "3502364280" "(decoded_wr_data[6] & decoded_wr_biten[6]) 1 -1" (2 "10")
-Condition 105 "910478666" "(decoded_wr_data[7] & decoded_wr_biten[7]) 1 -1" (2 "10")
-Condition 109 "54033303" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-Condition 113 "497594566" "(decoded_wr_data[1] & decoded_wr_biten[1]) 1 -1" (2 "10")
-Condition 117 "3269226326" "(decoded_wr_data[2] & decoded_wr_biten[2]) 1 -1" (2 "10")
-Condition 121 "809116667" "(decoded_wr_data[3] & decoded_wr_biten[3]) 1 -1" (2 "10")
-Condition 125 "2800192357" "(decoded_wr_data[4] & decoded_wr_biten[4]) 1 -1" (2 "10")
-Condition 129 "1535505912" "(decoded_wr_data[5] & decoded_wr_biten[5]) 1 -1" (2 "10")
-Condition 143 "4259732805" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-Condition 147 "2129238222" "(decoded_wr_data[1] & decoded_wr_biten[1]) 1 -1" (2 "10")
-Condition 151 "895760360" "(decoded_wr_data[2] & decoded_wr_biten[2]) 1 -1" (2 "10")
-Condition 155 "718668624" "(decoded_wr_data[3] & decoded_wr_biten[3]) 1 -1" (2 "10")
-Condition 159 "4068082285" "(decoded_wr_data[4] & decoded_wr_biten[4]) 1 -1" (2 "10")
-Condition 163 "3234267788" "(decoded_wr_data[5] & decoded_wr_biten[5]) 1 -1" (2 "10")
 
-CHECKSUM: "1513785052 2946310052"
+CHECKSUM: "3514022369 3598738458"
 ANNOTATION: "SMC-REGBLOCK-A8-EXTERNAL-ACK-SAME-CYCLE: every external register of this block is acked in the cycle it is requested, since its integration drives each wr_ack and rd_ack from the register's own req and direction, and PeakRDL gates that req and the is_external term on the same direction. decoded_req_is_external therefore always meets an ack, external_pending never sets, and the stall inputs it drives hold zero: the stall rows and paths, and the pending-set row, cannot occur. The handshake's valid-without-ready rows stay graded."
 ANNOTATION: "SMC-REGBLOCK-C1-CONTRADICTORY-PATH: urg lists every combination of an if and else-if chain's decisions as a path, including combinations whose decisions contradict one another. PeakRDL's response logic enters `if (cpuif_rd_ack || cpuif_wr_ack)` and then tests each ack alone, so the path through the outer branch with both inner tests false needs the disjunction true and both of its terms false. A path is written only when its own decisions, read over the same signals, have no common solution."
 MODULE: uart_16550_main_reg
@@ -715,11 +409,10 @@ Branch 3 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2)
 Branch 3 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 Branch 4 "3078954377" "(~arst_n)" (3) "(~arst_n) 0,1,0,0,-"
 
-CHECKSUM: "975146159 3828133299"
+CHECKSUM: "2393601432 3828133299"
 ANNOTATION: "SMC-REGBLOCK-A3-NOREADCHANNEL: uart_16550.sv selects the write-only register map on the write channel only -- its read-channel select has no branch for that map -- and the AXI-Lite demux raises a port's AR valid only when that port is selected, so this block's arvalid is never asserted. Its arvalid register and ar_accept therefore stay low, every request it sees is a write, and its read acks never rise; a row or branch path that needs any of them high cannot occur. A row with ar_accept low and aw_accept high stays graded, as the write channel produces it."
 ANNOTATION: "SMC-REGBLOCK-A6-SINGLEPULSE-RETAIN: the RDL declares these fields singlepulse, so the storage holds a written one for a single cycle and the cpuif accepts no second write in that cycle, which leaves the storage at zero at every write the block accepts. The retain row of the write-data ternary, and each row of its retain operand that asks for the storage at one, needs the storage at one during a write, and no access produces it. Fields of the same block that keep their value between writes stay graded."
 ANNOTATION: "SMC-REGBLOCK-A8-EXTERNAL-ACK-SAME-CYCLE: every external register of this block is acked in the cycle it is requested, since its integration drives each wr_ack and rd_ack from the register's own req and direction, and PeakRDL gates that req and the is_external term on the same direction. decoded_req_is_external therefore always meets an ack, external_pending never sets, and the stall inputs it drives hold zero: the stall rows and paths, and the pending-set row, cannot occur. The handshake's valid-without-ready rows stay graded."
-ANNOTATION: "SMC-REGBLOCK-B1-PARTIAL-LANE-WRITE: a property of this bench, not of the design. The SMC AXI agent takes a one- or two-byte length, but no leaf of the measured run writes a register block whose cpuif carries no more than 32 bits with a lane off. A row of a field's software-write branch that needs some lane off, the retain row, a row of the retain operand or of the write-data operand, is reachable in the design and uncovered for want of a partial write; a leaf that issues one covers it, and the next re-pin drops the rows it reaches. A block whose cpuif is wider takes a half-word write from this same agent, so its rows stay graded. The clear-on-write form of a W1C field is left out, and a leaf covers it."
 MODULE: uart_16550_main_wo_reg
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (3 "11")
@@ -744,24 +437,12 @@ Condition 14 "1950024504" "(cpuif_rd_ack || cpuif_wr_ack) 1 -1" (3 "10")
 Condition 27 "2030511965" "(decoded_req_is_external & ((~external_wr_ack)) & ((~external_rd_ack))) 1 -1" (3 "110")
 Condition 28 "4034658667" "(external_wr_ack | external_rd_ack) 1 -1" (2 "01")
 Condition 56 "761411967" "(readback_done | readback_external_rd_ack) 1 -1" (2 "01")
-Condition 30 "663184004" "((field_storage.FCR.FIFO_ENABLE.value & ((~decoded_wr_biten[0]))) | (decoded_wr_data[0] & decoded_wr_biten[0])) 1 -1" (3 "10")
-Condition 31 "2120759678" "(field_storage.FCR.FIFO_ENABLE.value & ((~decoded_wr_biten[0]))) 1 -1" (1 "01")
-Condition 31 "2120759678" "(field_storage.FCR.FIFO_ENABLE.value & ((~decoded_wr_biten[0]))) 1 -1" (3 "11")
-Condition 32 "9238850" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-Condition 35 "3837417488" "(field_storage.FCR.RCVR_FIFO_RESET.value & ((~decoded_wr_biten[1]))) 1 -1" (1 "01")
 Condition 35 "3837417488" "(field_storage.FCR.RCVR_FIFO_RESET.value & ((~decoded_wr_biten[1]))) 1 -1" (2 "10")
 Condition 35 "3837417488" "(field_storage.FCR.RCVR_FIFO_RESET.value & ((~decoded_wr_biten[1]))) 1 -1" (3 "11")
-Condition 36 "4263552233" "(decoded_wr_data[1] & decoded_wr_biten[1]) 1 -1" (2 "10")
-Condition 39 "3378929538" "(field_storage.FCR.XMIT_FIFO_RESET.value & ((~decoded_wr_biten[2]))) 1 -1" (1 "01")
 Condition 39 "3378929538" "(field_storage.FCR.XMIT_FIFO_RESET.value & ((~decoded_wr_biten[2]))) 1 -1" (2 "10")
 Condition 39 "3378929538" "(field_storage.FCR.XMIT_FIFO_RESET.value & ((~decoded_wr_biten[2]))) 1 -1" (3 "11")
-Condition 40 "2397977136" "(decoded_wr_data[2] & decoded_wr_biten[2]) 1 -1" (2 "10")
-Condition 42 "3236079998" "((field_storage.FCR.DMA_MODE_SELECT.value & ((~decoded_wr_biten[3]))) | (decoded_wr_data[3] & decoded_wr_biten[3])) 1 -1" (3 "10")
-Condition 43 "3025825830" "(field_storage.FCR.DMA_MODE_SELECT.value & ((~decoded_wr_biten[3]))) 1 -1" (1 "01")
-Condition 43 "3025825830" "(field_storage.FCR.DMA_MODE_SELECT.value & ((~decoded_wr_biten[3]))) 1 -1" (3 "11")
-Condition 44 "2323973005" "(decoded_wr_data[3] & decoded_wr_biten[3]) 1 -1" (2 "10")
 
-CHECKSUM: "975146159 2953287278"
+CHECKSUM: "2393601432 2953287278"
 ANNOTATION: "SMC-REGBLOCK-A3-NOREADCHANNEL: uart_16550.sv selects the write-only register map on the write channel only -- its read-channel select has no branch for that map -- and the AXI-Lite demux raises a port's AR valid only when that port is selected, so this block's arvalid is never asserted. Its arvalid register and ar_accept therefore stay low, every request it sees is a write, and its read acks never rise; a row or branch path that needs any of them high cannot occur. A row with ar_accept low and aw_accept high stays graded, as the write channel produces it."
 ANNOTATION: "SMC-REGBLOCK-A7-SINGLEPULSE-LOADS: the RDL declares these fields singlepulse, and PeakRDL sets the field's load_next on its software-write arm and on the else arm that clears it back to zero, so the storage loads on every clock out of reset and the path of its flop that skips the load never runs."
 ANNOTATION: "SMC-REGBLOCK-A8-EXTERNAL-ACK-SAME-CYCLE: every external register of this block is acked in the cycle it is requested, since its integration drives each wr_ack and rd_ack from the register's own req and direction, and PeakRDL gates that req and the is_external term on the same direction. decoded_req_is_external therefore always meets an ack, external_pending never sets, and the stall inputs it drives hold zero: the stall rows and paths, and the pending-set row, cannot occur. The handshake's valid-without-ready rows stay graded."
@@ -776,27 +457,15 @@ Branch 3 "1722014690" "(axil_n_in_flight < 2'd2)" (4) "(axil_n_in_flight < 2'd2)
 Branch 3 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 Branch 4 "3078954377" "(~arst_n)" (1) "(~arst_n) 0,1,1,-,-"
 Branch 4 "3078954377" "(~arst_n)" (3) "(~arst_n) 0,1,0,0,-"
-Branch 11 "1764768895" "(~arst_n)" (2) "(~arst_n) 0,0"
-Branch 13 "2429376722" "(~arst_n)" (2) "(~arst_n) 0,0"
 
-CHECKSUM: "2042902213 3931477819"
+CHECKSUM: "3305236953 2295149190"
 ANNOTATION: "SMC-REGBLOCK-C4-STROBE-CARRIES-DIRECTION: PeakRDL folds the access direction into the decode strobe of a read-only or write-only register, and into the req it presents for an external one, so the strobe or req is never high in the other direction. A row that needs it high in that direction, in the block or in the logic that consumes the req, cannot occur. avsbus_controller ANDs its AVS_CMD and AVS_READBACK reqs with req_is_wr and its negation, which PeakRDL latches from pwrite in the setup phase, and its AXI-Lite bridge holds pwrite from setup through access, so those enables carry the pwrite of the transfer in flight. The test rewrites each strobe, req or enable as itself and its direction, and takes a row only when that makes it unsatisfiable."
 MODULE: uart_core
-Condition 51 "616401281" "(reg_out_i.main.RBR.req && ((!reg_out_i.main.RBR.req_is_wr))) 1 -1" (2 "10")
-Condition 52 "241523009" "(reg_out_i.main.RBR.req && ((!reg_out_i.main.RBR.req_is_wr))) 1 -1" (2 "10")
-Condition 53 "2019871000" "(reg_out_i.main_wo.THR.req && reg_out_i.main_wo.THR.req_is_wr) 1 -1" (2 "10")
-Condition 54 "1284311563" "(reg_out_i.main_wo.THR.req && reg_out_i.main_wo.THR.req_is_wr && ((|reg_out_i.main_wo.THR.wr_biten[7:0]))) 1 -1" (2 "101")
+Condition 51 "241523009" "(reg_out_i.main.RBR.req && ((!reg_out_i.main.RBR.req_is_wr))) 1 -1" (2 "10")
+Condition 52 "2019871000" "(reg_out_i.main_wo.THR.req && reg_out_i.main_wo.THR.req_is_wr) 1 -1" (2 "10")
+Condition 53 "1284311563" "(reg_out_i.main_wo.THR.req && reg_out_i.main_wo.THR.req_is_wr && ((|reg_out_i.main_wo.THR.wr_biten[7:0]))) 1 -1" (2 "101")
 
-CHECKSUM: "3839436778 2498886405"
-ANNOTATION: "SMC-REGBLOCK-A9-ADDRESS-FIXED: the integration presents this single-register block only address zero at the bit its cpuif decodes (output_remap_reg is fed {1'b0, addr[2:0]}, and uart_log_engine_ctrl_reg is selected only inside a four-byte window at an eight-byte aligned base), so cpuif_addr and rd_mux_addr hold zero and a row that needs either nonzero cannot occur."
-ANNOTATION: "SMC-REGBLOCK-B1-PARTIAL-LANE-WRITE: a property of this bench, not of the design. The SMC AXI agent takes a one- or two-byte length, but no leaf of the measured run writes a register block whose cpuif carries no more than 32 bits with a lane off. A row of a field's software-write branch that needs some lane off, the retain row, a row of the retain operand or of the write-data operand, is reachable in the design and uncovered for want of a partial write; a leaf that issues one covers it, and the next re-pin drops the rows it reaches. A block whose cpuif is wider takes a half-word write from this same agent, so its rows stay graded. The clear-on-write form of a W1C field is left out, and a leaf covers it."
-MODULE: uart_log_engine_ctrl_reg
-Condition 22 "3596939294" "((field_storage.CTRL.UART_EN.value & ((~decoded_wr_biten[0]))) | (decoded_wr_data[0] & decoded_wr_biten[0])) 1 -1" (3 "10")
-Condition 23 "1222642158" "(field_storage.CTRL.UART_EN.value & ((~decoded_wr_biten[0]))) 1 -1" (1 "01")
-Condition 23 "1222642158" "(field_storage.CTRL.UART_EN.value & ((~decoded_wr_biten[0]))) 1 -1" (3 "11")
-Condition 24 "760254986" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-
-CHECKSUM: "3839436778 510029441"
+CHECKSUM: "169302453 2196016809"
 ANNOTATION: "SMC-REGBLOCK-A1-NOSTALL: the PeakRDL cpuif of this block hardwires cpuif_req_stall_rd and cpuif_req_stall_wr to zero, so the stall branches of the request path never execute and no row of a stall sub-expression that needs a stall input at one has an access that can produce it. The handshake's valid-without-ready rows stay graded: with two requests in flight the cpuif holds the next one, and its ready drops."
 ANNOTATION: "SMC-REGBLOCK-C1-CONTRADICTORY-PATH: urg lists every combination of an if and else-if chain's decisions as a path, including combinations whose decisions contradict one another. PeakRDL's response logic enters `if (cpuif_rd_ack || cpuif_wr_ack)` and then tests each ack alone, so the path through the outer branch with both inner tests false needs the disjunction true and both of its terms false. A path is written only when its own decisions, read over the same signals, have no common solution."
 MODULE: uart_log_engine_ctrl_reg
@@ -805,7 +474,7 @@ Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2)
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 Branch 2 "3078954377" "(~arst_n)" (3) "(~arst_n) 0,1,0,0,-"
 
-CHECKSUM: "1081315095 2910525901"
+CHECKSUM: "4272793502 1172541743"
 ANNOTATION: "SMC-REGBLOCK-A1-NOSTALL: the PeakRDL cpuif of this block hardwires cpuif_req_stall_rd and cpuif_req_stall_wr to zero, so the stall branches of the request path never execute and no row of a stall sub-expression that needs a stall input at one has an access that can produce it. The handshake's valid-without-ready rows stay graded: with two requests in flight the cpuif holds the next one, and its ready drops."
 ANNOTATION: "SMC-REGBLOCK-C1-CONTRADICTORY-PATH: urg lists every combination of an if and else-if chain's decisions as a path, including combinations whose decisions contradict one another. PeakRDL's response logic enters `if (cpuif_rd_ack || cpuif_wr_ack)` and then tests each ack alone, so the path through the outer branch with both inner tests false needs the disjunction true and both of its terms false. A path is written only when its own decisions, read over the same signals, have no common solution."
 MODULE: zeroer_ctrl_reg
@@ -814,63 +483,63 @@ Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (3) "(axil_n_in_flight < 2'd2)
 Branch 1 "1722014690" "(axil_n_in_flight < 2'd2)" (5) "(axil_n_in_flight < 2'd2) 1,0,-,0,-,1,0"
 Branch 2 "3078954377" "(~arst_n)" (3) "(~arst_n) 0,1,0,0,-"
 
-CHECKSUM: "254295559 3808596618"
+CHECKSUM: "2783937511 3808596618"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_alias_remap_reg[0].u_smc_alias_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "254295559 3808596618"
+CHECKSUM: "2783937511 3808596618"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_alias_remap_reg[1].u_smc_alias_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "254295559 3808596618"
+CHECKSUM: "2783937511 3808596618"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_alias_remap_reg[2].u_smc_alias_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "254295559 3808596618"
+CHECKSUM: "2783937511 3808596618"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_alias_remap_reg[3].u_smc_alias_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "254295559 3808596618"
+CHECKSUM: "2783937511 3808596618"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_alias_remap_reg[4].u_smc_alias_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "254295559 3808596618"
+CHECKSUM: "2783937511 3808596618"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_alias_remap_reg[5].u_smc_alias_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "254295559 3808596618"
+CHECKSUM: "2783937511 3808596618"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_alias_remap_reg[6].u_smc_alias_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "254295559 3808596618"
+CHECKSUM: "2783937511 3808596618"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_alias_remap_reg[7].u_smc_alias_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "1147255362 2271730998"
+CHECKSUM: "4241803912 2271730998"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[0].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -878,7 +547,7 @@ Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "1147255362 2271730998"
+CHECKSUM: "4241803912 2271730998"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[10].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -886,7 +555,7 @@ Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "1147255362 2271730998"
+CHECKSUM: "4241803912 2271730998"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[11].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -894,7 +563,7 @@ Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "1147255362 2271730998"
+CHECKSUM: "4241803912 2271730998"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[12].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -902,7 +571,7 @@ Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "1147255362 2271730998"
+CHECKSUM: "4241803912 2271730998"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[13].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -910,7 +579,7 @@ Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "1147255362 2271730998"
+CHECKSUM: "4241803912 2271730998"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[14].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -918,7 +587,7 @@ Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "1147255362 2271730998"
+CHECKSUM: "4241803912 2271730998"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[15].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -926,7 +595,7 @@ Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "1147255362 2271730998"
+CHECKSUM: "4241803912 2271730998"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[1].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -934,7 +603,7 @@ Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "1147255362 2271730998"
+CHECKSUM: "4241803912 2271730998"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[2].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -942,7 +611,7 @@ Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "1147255362 2271730998"
+CHECKSUM: "4241803912 2271730998"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[3].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -950,7 +619,7 @@ Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "1147255362 2271730998"
+CHECKSUM: "4241803912 2271730998"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[4].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -958,7 +627,7 @@ Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "1147255362 2271730998"
+CHECKSUM: "4241803912 2271730998"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[5].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -966,7 +635,7 @@ Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "1147255362 2271730998"
+CHECKSUM: "4241803912 2271730998"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[6].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -974,7 +643,7 @@ Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "1147255362 2271730998"
+CHECKSUM: "4241803912 2271730998"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[7].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -982,7 +651,7 @@ Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "1147255362 2271730998"
+CHECKSUM: "4241803912 2271730998"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[8].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -990,7 +659,7 @@ Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "1147255362 2271730998"
+CHECKSUM: "4241803912 2271730998"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[9].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -998,7 +667,7 @@ Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "3016705974 15924970"
+CHECKSUM: "1132004023 15924970"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_mmode_remap_reg[0].u_smc_mmode_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1012,7 +681,7 @@ Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
 Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 Condition 26 "3847193581" "(rd_mux_addr == 4'b0) 1 -1" (1 "0")
 
-CHECKSUM: "3016705974 15924970"
+CHECKSUM: "1132004023 15924970"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_mmode_remap_reg[1].u_smc_mmode_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1026,7 +695,7 @@ Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
 Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 Condition 26 "3847193581" "(rd_mux_addr == 4'b0) 1 -1" (1 "0")
 
-CHECKSUM: "3016705974 15924970"
+CHECKSUM: "1132004023 15924970"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_mmode_remap_reg[2].u_smc_mmode_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1040,7 +709,7 @@ Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
 Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 Condition 26 "3847193581" "(rd_mux_addr == 4'b0) 1 -1" (1 "0")
 
-CHECKSUM: "3016705974 15924970"
+CHECKSUM: "1132004023 15924970"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_mmode_remap_reg[3].u_smc_mmode_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1054,7 +723,7 @@ Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
 Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 Condition 26 "3847193581" "(rd_mux_addr == 4'b0) 1 -1" (1 "0")
 
-CHECKSUM: "3016705974 15924970"
+CHECKSUM: "1132004023 15924970"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_mmode_remap_reg[4].u_smc_mmode_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1068,7 +737,7 @@ Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
 Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 Condition 26 "3847193581" "(rd_mux_addr == 4'b0) 1 -1" (1 "0")
 
-CHECKSUM: "3016705974 15924970"
+CHECKSUM: "1132004023 15924970"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_mmode_remap_reg[5].u_smc_mmode_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1082,7 +751,7 @@ Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
 Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 Condition 26 "3847193581" "(rd_mux_addr == 4'b0) 1 -1" (1 "0")
 
-CHECKSUM: "3016705974 15924970"
+CHECKSUM: "1132004023 15924970"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_mmode_remap_reg[6].u_smc_mmode_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1096,7 +765,7 @@ Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
 Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 Condition 26 "3847193581" "(rd_mux_addr == 4'b0) 1 -1" (1 "0")
 
-CHECKSUM: "3016705974 15924970"
+CHECKSUM: "1132004023 15924970"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_mmode_remap_reg[7].u_smc_mmode_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1110,7 +779,7 @@ Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
 Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 Condition 26 "3847193581" "(rd_mux_addr == 4'b0) 1 -1" (1 "0")
 
-CHECKSUM: "1147255362 2271730998"
+CHECKSUM: "4241803912 2271730998"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[0].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1118,7 +787,7 @@ Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "1147255362 2271730998"
+CHECKSUM: "4241803912 2271730998"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[10].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1126,7 +795,7 @@ Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "1147255362 2271730998"
+CHECKSUM: "4241803912 2271730998"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[11].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1134,7 +803,7 @@ Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "1147255362 2271730998"
+CHECKSUM: "4241803912 2271730998"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[12].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1142,7 +811,7 @@ Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "1147255362 2271730998"
+CHECKSUM: "4241803912 2271730998"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[13].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1150,7 +819,7 @@ Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "1147255362 2271730998"
+CHECKSUM: "4241803912 2271730998"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[14].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1158,7 +827,7 @@ Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "1147255362 2271730998"
+CHECKSUM: "4241803912 2271730998"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[15].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1166,7 +835,7 @@ Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "1147255362 2271730998"
+CHECKSUM: "4241803912 2271730998"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[1].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1174,7 +843,7 @@ Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "1147255362 2271730998"
+CHECKSUM: "4241803912 2271730998"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[2].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1182,7 +851,7 @@ Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "1147255362 2271730998"
+CHECKSUM: "4241803912 2271730998"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[3].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1190,7 +859,7 @@ Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "1147255362 2271730998"
+CHECKSUM: "4241803912 2271730998"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[4].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1198,7 +867,7 @@ Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "1147255362 2271730998"
+CHECKSUM: "4241803912 2271730998"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[5].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1206,7 +875,7 @@ Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "1147255362 2271730998"
+CHECKSUM: "4241803912 2271730998"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[6].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1214,7 +883,7 @@ Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "1147255362 2271730998"
+CHECKSUM: "4241803912 2271730998"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[7].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1222,7 +891,7 @@ Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "1147255362 2271730998"
+CHECKSUM: "4241803912 2271730998"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[8].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1230,7 +899,7 @@ Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "1147255362 2271730998"
+CHECKSUM: "4241803912 2271730998"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[9].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1238,7 +907,7 @@ Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "3016705974 15924970"
+CHECKSUM: "1132004023 15924970"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_xvisor_remap_reg[0].u_smc_xvisor_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1252,7 +921,7 @@ Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
 Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 Condition 26 "3847193581" "(rd_mux_addr == 4'b0) 1 -1" (1 "0")
 
-CHECKSUM: "3016705974 15924970"
+CHECKSUM: "1132004023 15924970"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_xvisor_remap_reg[1].u_smc_xvisor_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1266,7 +935,7 @@ Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
 Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 Condition 26 "3847193581" "(rd_mux_addr == 4'b0) 1 -1" (1 "0")
 
-CHECKSUM: "3016705974 15924970"
+CHECKSUM: "1132004023 15924970"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_xvisor_remap_reg[2].u_smc_xvisor_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1280,7 +949,7 @@ Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
 Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 Condition 26 "3847193581" "(rd_mux_addr == 4'b0) 1 -1" (1 "0")
 
-CHECKSUM: "3016705974 15924970"
+CHECKSUM: "1132004023 15924970"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_xvisor_remap_reg[3].u_smc_xvisor_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1294,7 +963,7 @@ Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
 Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 Condition 26 "3847193581" "(rd_mux_addr == 4'b0) 1 -1" (1 "0")
 
-CHECKSUM: "3016705974 15924970"
+CHECKSUM: "1132004023 15924970"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_xvisor_remap_reg[4].u_smc_xvisor_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1308,7 +977,7 @@ Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
 Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 Condition 26 "3847193581" "(rd_mux_addr == 4'b0) 1 -1" (1 "0")
 
-CHECKSUM: "3016705974 15924970"
+CHECKSUM: "1132004023 15924970"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_xvisor_remap_reg[5].u_smc_xvisor_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1322,7 +991,7 @@ Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
 Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 Condition 26 "3847193581" "(rd_mux_addr == 4'b0) 1 -1" (1 "0")
 
-CHECKSUM: "3016705974 15924970"
+CHECKSUM: "1132004023 15924970"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_xvisor_remap_reg[6].u_smc_xvisor_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1336,7 +1005,7 @@ Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
 Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 Condition 26 "3847193581" "(rd_mux_addr == 4'b0) 1 -1" (1 "0")
 
-CHECKSUM: "3016705974 15924970"
+CHECKSUM: "1132004023 15924970"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_xvisor_remap_reg[7].u_smc_xvisor_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1350,22 +1019,15 @@ Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
 Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 Condition 26 "3847193581" "(rd_mux_addr == 4'b0) 1 -1" (1 "0")
 
-CHECKSUM: "1081315095 1508567950"
+CHECKSUM: "4272793502 3099418646"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_data_accelerator_wrap.u_zeroer.u_zeroer_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
-Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
-Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
-Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
-Condition 28 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
-Condition 28 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 
-CHECKSUM: "2267119575 68031599"
+CHECKSUM: "3439194655 1015324949"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_avsbus_controller_reg_inst
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "612230268" "(cpuif_rd_ack || cpuif_wr_ack) 1 -1" (1 "00")
-Condition 58 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
-Condition 58 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 Condition 59 "2030511965" "(decoded_req_is_external & ((~external_wr_ack)) & ((~external_rd_ack))) 1 -1" (4 "111")
 Condition 97 "3248563974" "(decoded_reg_strb.AVS_INTERRUPT_CLEAR && decoded_req_is_wr) 1 -1" (2 "10")
 Condition 101 "3248563974" "(decoded_reg_strb.AVS_INTERRUPT_CLEAR && decoded_req_is_wr) 1 -1" (2 "10")
@@ -1376,25 +1038,23 @@ Condition 117 "3248563974" "(decoded_reg_strb.AVS_INTERRUPT_CLEAR && decoded_req
 Condition 121 "3248563974" "(decoded_reg_strb.AVS_INTERRUPT_CLEAR && decoded_req_is_wr) 1 -1" (2 "10")
 Condition 125 "3248563974" "(decoded_reg_strb.AVS_INTERRUPT_CLEAR && decoded_req_is_wr) 1 -1" (2 "10")
 Condition 129 "3248563974" "(decoded_reg_strb.AVS_INTERRUPT_CLEAR && decoded_req_is_wr) 1 -1" (2 "10")
-Condition 167 "2060249598" "(cpuif_rd_err | cpuif_wr_err) 1 -1" (2 "01")
-Condition 167 "2060249598" "(cpuif_rd_err | cpuif_wr_err) 1 -1" (3 "10")
-Condition 168 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (2 "101")
-Condition 168 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (3 "110")
-Condition 169 "2444199068" "( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) 1 -1" (2 "1")
-Condition 170 "1170080477" "(((!cpuif_req_is_wr)) & cpuif_req_stall_rd) 1 -1" (1 "01")
-Condition 170 "1170080477" "(((!cpuif_req_is_wr)) & cpuif_req_stall_rd) 1 -1" (3 "11")
-Condition 171 "333285110" "( ! (cpuif_req_is_wr & cpuif_req_stall_wr) ) 1 -1" (2 "1")
-Condition 172 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
-Condition 172 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
+Condition 162 "2060249598" "(cpuif_rd_err | cpuif_wr_err) 1 -1" (2 "01")
+Condition 162 "2060249598" "(cpuif_rd_err | cpuif_wr_err) 1 -1" (3 "10")
+Condition 163 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (2 "101")
+Condition 163 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (3 "110")
+Condition 164 "2444199068" "( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) 1 -1" (2 "1")
+Condition 165 "1170080477" "(((!cpuif_req_is_wr)) & cpuif_req_stall_rd) 1 -1" (1 "01")
+Condition 165 "1170080477" "(((!cpuif_req_is_wr)) & cpuif_req_stall_rd) 1 -1" (3 "11")
+Condition 166 "333285110" "( ! (cpuif_req_is_wr & cpuif_req_stall_wr) ) 1 -1" (2 "1")
+Condition 167 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
+Condition 167 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
 
-CHECKSUM: "4172558230 2059987398"
+CHECKSUM: "1212506626 2308256759"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_i2c_wrap.gen_i2cs[2].u_i2c.u_i2c_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
-Condition 156 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
-Condition 156 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 Condition 157 "2030511965" "(decoded_req_is_external & ((~external_wr_ack)) & ((~external_rd_ack))) 1 -1" (4 "111")
 Condition 304 "4237267917" "((field_storage.INTR_TEST.RX_OVERFLOW.value & ((~decoded_wr_biten[3]))) | (decoded_wr_data[3] & decoded_wr_biten[3])) 1 -1" (3 "10")
 Condition 305 "2461408530" "(field_storage.INTR_TEST.RX_OVERFLOW.value & ((~decoded_wr_biten[3]))) 1 -1" (2 "10")
@@ -1435,493 +1095,487 @@ Condition 366 "1429196890" "(decoded_wr_data[18] & decoded_wr_biten[18]) 1 -1" (
 Condition 368 "2309229649" "((field_storage.INTR_TEST.TARGET_RX_FIFO_ERROR.value & ((~decoded_wr_biten[19]))) | (decoded_wr_data[19] & decoded_wr_biten[19])) 1 -1" (3 "10")
 Condition 369 "2542850168" "(field_storage.INTR_TEST.TARGET_RX_FIFO_ERROR.value & ((~decoded_wr_biten[19]))) 1 -1" (2 "10")
 Condition 370 "2093827628" "(decoded_wr_data[19] & decoded_wr_biten[19]) 1 -1" (2 "10")
-Condition 412 "764686767" "((field_storage.FIFO_CTRL.RXRST.value & ((~decoded_wr_biten[0]))) | (decoded_wr_data[0] & decoded_wr_biten[0])) 1 -1" (3 "10")
-Condition 413 "2554420891" "(field_storage.FIFO_CTRL.RXRST.value & ((~decoded_wr_biten[0]))) 1 -1" (2 "10")
-Condition 414 "3389759845" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
-Condition 416 "2590629755" "((field_storage.FIFO_CTRL.FMTRST.value & ((~decoded_wr_biten[1]))) | (decoded_wr_data[1] & decoded_wr_biten[1])) 1 -1" (3 "10")
-Condition 417 "1126414675" "(field_storage.FIFO_CTRL.FMTRST.value & ((~decoded_wr_biten[1]))) 1 -1" (2 "10")
-Condition 418 "940755561" "(decoded_wr_data[1] & decoded_wr_biten[1]) 1 -1" (2 "10")
-Condition 420 "2238378298" "((field_storage.FIFO_CTRL.ACQRST.value & ((~decoded_wr_biten[7]))) | (decoded_wr_data[7] & decoded_wr_biten[7])) 1 -1" (3 "10")
-Condition 421 "264206727" "(field_storage.FIFO_CTRL.ACQRST.value & ((~decoded_wr_biten[7]))) 1 -1" (2 "10")
-Condition 422 "2717418453" "(decoded_wr_data[7] & decoded_wr_biten[7]) 1 -1" (2 "10")
-Condition 424 "1195032021" "((field_storage.FIFO_CTRL.TXRST.value & ((~decoded_wr_biten[8]))) | (decoded_wr_data[8] & decoded_wr_biten[8])) 1 -1" (3 "10")
-Condition 425 "2335894321" "(field_storage.FIFO_CTRL.TXRST.value & ((~decoded_wr_biten[8]))) 1 -1" (2 "10")
-Condition 426 "1821251107" "(decoded_wr_data[8] & decoded_wr_biten[8]) 1 -1" (2 "10")
-Condition 472 "1237604905" "(decoded_reg_strb.TARGET_NACK_COUNT && ((!decoded_req_is_wr))) 1 -1" (2 "10")
-Condition 473 "3096888878" "(decoded_reg_strb.TARGET_NACK_COUNT && decoded_req_is_wr) 1 -1" (2 "10")
-Condition 473 "3096888878" "(decoded_reg_strb.TARGET_NACK_COUNT && decoded_req_is_wr) 1 -1" (3 "11")
-Condition 474 "3989326225" "(decoded_reg_strb.TARGET_ACK_CTRL && decoded_req_is_wr && hwif_in.TARGET_ACK_CTRL.NBYTES.swwe) 1 -1" (3 "110")
-Condition 476 "791920299" "((field_storage.TARGET_ACK_CTRL.NACK.value & ((~decoded_wr_biten[31]))) | (decoded_wr_data[31] & decoded_wr_biten[31])) 1 -1" (3 "10")
-Condition 477 "4146284438" "(field_storage.TARGET_ACK_CTRL.NACK.value & ((~decoded_wr_biten[31]))) 1 -1" (2 "10")
-Condition 478 "1588250491" "(decoded_wr_data[31] & decoded_wr_biten[31]) 1 -1" (2 "10")
-Condition 493 "3179526460" "(field_storage.CONTROLLER_EVENTS.BUS_TIMEOUT.value & ( ~ (decoded_wr_data[2] & decoded_wr_biten[2]) )) 1 -1" (2 "10")
-Condition 495 "1340228895" "(decoded_wr_data[2] & decoded_wr_biten[2]) 1 -1" (2 "10")
-Condition 551 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (2 "101")
-Condition 551 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (3 "110")
-Condition 552 "2444199068" "( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) 1 -1" (2 "1")
-Condition 553 "1170080477" "(((!cpuif_req_is_wr)) & cpuif_req_stall_rd) 1 -1" (1 "01")
-Condition 553 "1170080477" "(((!cpuif_req_is_wr)) & cpuif_req_stall_rd) 1 -1" (3 "11")
-Condition 554 "333285110" "( ! (cpuif_req_is_wr & cpuif_req_stall_wr) ) 1 -1" (2 "1")
-Condition 555 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
-Condition 555 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
-Condition 561 "2985070047" "(((|field_storage.CONTROLLER_EVENTS.NACK.value)) || ((|field_storage.CONTROLLER_EVENTS.UNHANDLED_NACK_TIMEOUT.value)) || ((|field_storage.CONTROLLER_EVENTS.BUS_TIMEOUT.value)) || ((|field_storage.CONTROLLER_EVENTS.ARBITRATION_LOST.value))) 1 -1" (3 "0010")
+Condition 416 "764686767" "((field_storage.FIFO_CTRL.RXRST.value & ((~decoded_wr_biten[0]))) | (decoded_wr_data[0] & decoded_wr_biten[0])) 1 -1" (3 "10")
+Condition 417 "2554420891" "(field_storage.FIFO_CTRL.RXRST.value & ((~decoded_wr_biten[0]))) 1 -1" (2 "10")
+Condition 420 "2590629755" "((field_storage.FIFO_CTRL.FMTRST.value & ((~decoded_wr_biten[1]))) | (decoded_wr_data[1] & decoded_wr_biten[1])) 1 -1" (3 "10")
+Condition 421 "1126414675" "(field_storage.FIFO_CTRL.FMTRST.value & ((~decoded_wr_biten[1]))) 1 -1" (2 "10")
+Condition 424 "2238378298" "((field_storage.FIFO_CTRL.ACQRST.value & ((~decoded_wr_biten[7]))) | (decoded_wr_data[7] & decoded_wr_biten[7])) 1 -1" (3 "10")
+Condition 425 "264206727" "(field_storage.FIFO_CTRL.ACQRST.value & ((~decoded_wr_biten[7]))) 1 -1" (2 "10")
+Condition 428 "1195032021" "((field_storage.FIFO_CTRL.TXRST.value & ((~decoded_wr_biten[8]))) | (decoded_wr_data[8] & decoded_wr_biten[8])) 1 -1" (3 "10")
+Condition 429 "2335894321" "(field_storage.FIFO_CTRL.TXRST.value & ((~decoded_wr_biten[8]))) 1 -1" (2 "10")
+Condition 476 "1237604905" "(decoded_reg_strb.TARGET_NACK_COUNT && ((!decoded_req_is_wr))) 1 -1" (2 "10")
+Condition 477 "3096888878" "(decoded_reg_strb.TARGET_NACK_COUNT && decoded_req_is_wr) 1 -1" (2 "10")
+Condition 477 "3096888878" "(decoded_reg_strb.TARGET_NACK_COUNT && decoded_req_is_wr) 1 -1" (3 "11")
+Condition 478 "3989326225" "(decoded_reg_strb.TARGET_ACK_CTRL && decoded_req_is_wr && hwif_in.TARGET_ACK_CTRL.NBYTES.swwe) 1 -1" (3 "110")
+Condition 480 "791920299" "((field_storage.TARGET_ACK_CTRL.NACK.value & ((~decoded_wr_biten[31]))) | (decoded_wr_data[31] & decoded_wr_biten[31])) 1 -1" (3 "10")
+Condition 481 "4146284438" "(field_storage.TARGET_ACK_CTRL.NACK.value & ((~decoded_wr_biten[31]))) 1 -1" (2 "10")
+Condition 497 "3179526460" "(field_storage.CONTROLLER_EVENTS.BUS_TIMEOUT.value & ( ~ (decoded_wr_data[2] & decoded_wr_biten[2]) )) 1 -1" (2 "10")
+Condition 555 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (2 "101")
+Condition 555 "1986659825" "(cpuif_req & ( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) & ( ! (cpuif_req_is_wr & cpuif_req_stall_wr) )) 1 -1" (3 "110")
+Condition 556 "2444199068" "( ! (((!cpuif_req_is_wr)) & cpuif_req_stall_rd) ) 1 -1" (2 "1")
+Condition 557 "1170080477" "(((!cpuif_req_is_wr)) & cpuif_req_stall_rd) 1 -1" (1 "01")
+Condition 557 "1170080477" "(((!cpuif_req_is_wr)) & cpuif_req_stall_rd) 1 -1" (3 "11")
+Condition 558 "333285110" "( ! (cpuif_req_is_wr & cpuif_req_stall_wr) ) 1 -1" (2 "1")
+Condition 559 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
+Condition 559 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
+Condition 565 "2985070047" "(((|field_storage.CONTROLLER_EVENTS.NACK.value)) || ((|field_storage.CONTROLLER_EVENTS.UNHANDLED_NACK_TIMEOUT.value)) || ((|field_storage.CONTROLLER_EVENTS.BUS_TIMEOUT.value)) || ((|field_storage.CONTROLLER_EVENTS.ARBITRATION_LOST.value))) 1 -1" (3 "0010")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[0].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[10].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[11].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[12].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[13].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[14].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[15].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[16].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[17].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[18].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[19].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[1].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[20].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[21].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[22].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[23].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[24].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[25].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[26].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[27].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[28].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[29].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[2].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[30].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[31].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[32].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[33].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[34].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[35].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[36].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[37].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[38].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[39].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[3].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[40].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[41].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[42].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[43].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[44].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[45].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[46].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[47].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[48].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[49].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[4].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[50].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[51].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[52].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[53].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[54].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[55].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[56].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[57].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[58].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[59].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[5].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[60].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[61].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[62].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[63].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[64].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[6].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[7].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[8].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "274773119 2913940277"
+CHECKSUM: "1963472155 2913940277"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[9].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 
-CHECKSUM: "3382826603 3294589222"
+CHECKSUM: "1089609631 3294589222"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_telemetry_receiver_wrap.gen_telemetry_receivers[0].u_telemetry_receiver.u_telemetry_receiver_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1939,7 +1593,7 @@ Condition 71 "2320845135" "((field_storage.INTR_TEST.MISSING_LAST.value & ((~dec
 Condition 72 "1174863421" "(field_storage.INTR_TEST.MISSING_LAST.value & ((~decoded_wr_biten[0]))) 1 -1" (2 "10")
 Condition 73 "1064717943" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
 
-CHECKSUM: "3382826603 3294589222"
+CHECKSUM: "1089609631 3294589222"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_telemetry_receiver_wrap.gen_telemetry_receivers[1].u_telemetry_receiver.u_telemetry_receiver_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1955,15 +1609,13 @@ Condition 47 "2788960086" "(field_storage.CTRL.BUFFER_POP.value & ((~decoded_wr_
 Condition 48 "253947308" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
 Condition 50 "2589437783" "((field_storage.CTRL.TELEMETRY_RX_FLUSH.value & ((~decoded_wr_biten[4]))) | (decoded_wr_data[4] & decoded_wr_biten[4])) 1 -1" (3 "10")
 Condition 51 "3436931133" "(field_storage.CTRL.TELEMETRY_RX_FLUSH.value & ((~decoded_wr_biten[4]))) 1 -1" (2 "10")
-Condition 52 "3821888231" "(decoded_wr_data[4] & decoded_wr_biten[4]) 1 -1" (2 "10")
 Condition 54 "2746173117" "((field_storage.CTRL.TELEMETRY_TX_FLUSH.value & ((~decoded_wr_biten[8]))) | (decoded_wr_data[8] & decoded_wr_biten[8])) 1 -1" (3 "10")
 Condition 55 "503348629" "(field_storage.CTRL.TELEMETRY_TX_FLUSH.value & ((~decoded_wr_biten[8]))) 1 -1" (2 "10")
-Condition 56 "4214688443" "(decoded_wr_data[8] & decoded_wr_biten[8]) 1 -1" (2 "10")
 Condition 71 "2320845135" "((field_storage.INTR_TEST.MISSING_LAST.value & ((~decoded_wr_biten[0]))) | (decoded_wr_data[0] & decoded_wr_biten[0])) 1 -1" (3 "10")
 Condition 72 "1174863421" "(field_storage.INTR_TEST.MISSING_LAST.value & ((~decoded_wr_biten[0]))) 1 -1" (2 "10")
 Condition 73 "1064717943" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
 
-CHECKSUM: "3382826603 3294589222"
+CHECKSUM: "1089609631 3294589222"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_telemetry_receiver_wrap.gen_telemetry_receivers[2].u_telemetry_receiver.u_telemetry_receiver_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -1987,23 +1639,19 @@ Condition 71 "2320845135" "((field_storage.INTR_TEST.MISSING_LAST.value & ((~dec
 Condition 72 "1174863421" "(field_storage.INTR_TEST.MISSING_LAST.value & ((~decoded_wr_biten[0]))) 1 -1" (2 "10")
 Condition 73 "1064717943" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
 
-CHECKSUM: "3399597473 4031081344"
+CHECKSUM: "2883233196 3376842995"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[0].u_uart_log_engine_wrap.gen_log_engine.u_log_engine.u_log_engine_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
-Condition 48 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
-Condition 48 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 Condition 74 "3436629596" "((field_storage.INTR_TEST.LOG_FETCH_ERR.value & ((~decoded_wr_biten[0]))) | (decoded_wr_data[0] & decoded_wr_biten[0])) 1 -1" (3 "10")
 Condition 75 "1029291229" "(field_storage.INTR_TEST.LOG_FETCH_ERR.value & ((~decoded_wr_biten[0]))) 1 -1" (2 "10")
-Condition 76 "883185596" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
 Condition 78 "3315472069" "((field_storage.INTR_TEST.LOG_WRITE_ERR.value & ((~decoded_wr_biten[4]))) | (decoded_wr_data[4] & decoded_wr_biten[4])) 1 -1" (3 "10")
 Condition 79 "3177167649" "(field_storage.INTR_TEST.LOG_WRITE_ERR.value & ((~decoded_wr_biten[4]))) 1 -1" (2 "10")
-Condition 80 "1936909404" "(decoded_wr_data[4] & decoded_wr_biten[4]) 1 -1" (2 "10")
 
-CHECKSUM: "2793936147 3899781781"
+CHECKSUM: "1429899151 3899781781"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[0].u_uart_log_engine_wrap.u_uart_16550.u_uart_16550_dl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -2013,15 +1661,13 @@ Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 Condition 24 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
 Condition 24 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 
-CHECKSUM: "1513785052 2190459204"
+CHECKSUM: "3514022369 3021184348"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[0].u_uart_log_engine_wrap.u_uart_16550.u_uart_16550_main_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
-Condition 58 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
-Condition 58 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 Condition 59 "2030511965" "(decoded_req_is_external & ((~external_wr_ack)) & ((~external_rd_ack))) 1 -1" (2 "101")
 Condition 59 "2030511965" "(decoded_req_is_external & ((~external_wr_ack)) & ((~external_rd_ack))) 1 -1" (4 "111")
 Condition 60 "4034658667" "(external_wr_ack | external_rd_ack) 1 -1" (3 "10")
@@ -2047,7 +1693,7 @@ Condition 183 "3203674146" "(decoded_reg_strb.MSR && ((!decoded_req_is_wr))) 1 -
 Condition 185 "3607769644" "(external_wr_ack | (decoded_req & decoded_req_is_wr & ((~decoded_req_is_external)))) 1 -1" (3 "10")
 Condition 186 "3163379521" "(decoded_req & decoded_req_is_wr & ((~decoded_req_is_external))) 1 -1" (3 "110")
 
-CHECKSUM: "975146159 3828133299"
+CHECKSUM: "2393601432 3828133299"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[0].u_uart_log_engine_wrap.u_uart_16550.u_uart_16550_main_wo_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -2058,7 +1704,6 @@ Condition 4 "60604864" "((axil_ar_accept || axil_aw_accept) && ((!axil_resp_acke
 Condition 5 "1728812250" "(axil_ar_accept || axil_aw_accept) 1 -1" (3 "10")
 Condition 6 "2931631979" "(( ! (axil_ar_accept || axil_aw_accept) ) && axil_resp_acked) 1 -1" (1 "01")
 Condition 7 "2066406421" "( ! (axil_ar_accept || axil_aw_accept) ) 1 -1" (2 "1")
-Condition 8 "983935818" "(axil_ar_accept || axil_aw_accept) 1 -1" (2 "01")
 Condition 9 "1967922282" "(((!axil_arvalid)) || axil_ar_accept) 1 -1" (1 "00")
 Condition 9 "1967922282" "(((!axil_arvalid)) || axil_ar_accept) 1 -1" (2 "01")
 Condition 12 "222455864" "(axil_arvalid && ((!axil_prev_was_rd))) 1 -1" (2 "10")
@@ -2087,25 +1732,21 @@ Condition 50 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
 Condition 50 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
 Condition 56 "761411967" "(readback_done | readback_external_rd_ack) 1 -1" (2 "01")
 
-CHECKSUM: "3839436778 2498886405"
+CHECKSUM: "169302453 1215109712"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[0].u_uart_log_engine_wrap.u_uart_log_engine_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
-Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
-Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 
-CHECKSUM: "3399597473 4031081344"
+CHECKSUM: "2883233196 3376842995"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[1].u_uart_log_engine_wrap.gen_log_engine.u_log_engine.u_log_engine_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
-Condition 48 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
-Condition 48 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 Condition 74 "3436629596" "((field_storage.INTR_TEST.LOG_FETCH_ERR.value & ((~decoded_wr_biten[0]))) | (decoded_wr_data[0] & decoded_wr_biten[0])) 1 -1" (3 "10")
 Condition 75 "1029291229" "(field_storage.INTR_TEST.LOG_FETCH_ERR.value & ((~decoded_wr_biten[0]))) 1 -1" (2 "10")
 Condition 76 "883185596" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
@@ -2113,7 +1754,7 @@ Condition 78 "3315472069" "((field_storage.INTR_TEST.LOG_WRITE_ERR.value & ((~de
 Condition 79 "3177167649" "(field_storage.INTR_TEST.LOG_WRITE_ERR.value & ((~decoded_wr_biten[4]))) 1 -1" (2 "10")
 Condition 80 "1936909404" "(decoded_wr_data[4] & decoded_wr_biten[4]) 1 -1" (2 "10")
 
-CHECKSUM: "2793936147 3899781781"
+CHECKSUM: "1429899151 3899781781"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[1].u_uart_log_engine_wrap.u_uart_16550.u_uart_16550_dl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -2123,15 +1764,13 @@ Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 Condition 24 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
 Condition 24 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 
-CHECKSUM: "1513785052 2190459204"
+CHECKSUM: "3514022369 3021184348"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[1].u_uart_log_engine_wrap.u_uart_16550.u_uart_16550_main_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
-Condition 58 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
-Condition 58 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 Condition 59 "2030511965" "(decoded_req_is_external & ((~external_wr_ack)) & ((~external_rd_ack))) 1 -1" (2 "101")
 Condition 59 "2030511965" "(decoded_req_is_external & ((~external_wr_ack)) & ((~external_rd_ack))) 1 -1" (4 "111")
 Condition 60 "4034658667" "(external_wr_ack | external_rd_ack) 1 -1" (3 "10")
@@ -2161,7 +1800,7 @@ Condition 184 "841484986" "(((|field_storage.MSR.DCTS.value)) || ((|field_storag
 Condition 185 "3607769644" "(external_wr_ack | (decoded_req & decoded_req_is_wr & ((~decoded_req_is_external)))) 1 -1" (3 "10")
 Condition 186 "3163379521" "(decoded_req & decoded_req_is_wr & ((~decoded_req_is_external))) 1 -1" (3 "110")
 
-CHECKSUM: "975146159 3828133299"
+CHECKSUM: "2393601432 3828133299"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[1].u_uart_log_engine_wrap.u_uart_16550.u_uart_16550_main_wo_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -2172,7 +1811,6 @@ Condition 4 "60604864" "((axil_ar_accept || axil_aw_accept) && ((!axil_resp_acke
 Condition 5 "1728812250" "(axil_ar_accept || axil_aw_accept) 1 -1" (3 "10")
 Condition 6 "2931631979" "(( ! (axil_ar_accept || axil_aw_accept) ) && axil_resp_acked) 1 -1" (1 "01")
 Condition 7 "2066406421" "( ! (axil_ar_accept || axil_aw_accept) ) 1 -1" (2 "1")
-Condition 8 "983935818" "(axil_ar_accept || axil_aw_accept) 1 -1" (2 "01")
 Condition 9 "1967922282" "(((!axil_arvalid)) || axil_ar_accept) 1 -1" (1 "00")
 Condition 9 "1967922282" "(((!axil_arvalid)) || axil_ar_accept) 1 -1" (2 "01")
 Condition 12 "222455864" "(axil_arvalid && ((!axil_prev_was_rd))) 1 -1" (2 "10")
@@ -2201,25 +1839,21 @@ Condition 50 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
 Condition 50 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
 Condition 56 "761411967" "(readback_done | readback_external_rd_ack) 1 -1" (2 "01")
 
-CHECKSUM: "3839436778 2498886405"
+CHECKSUM: "169302453 1215109712"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[1].u_uart_log_engine_wrap.u_uart_log_engine_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
-Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
-Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 
-CHECKSUM: "3399597473 4031081344"
+CHECKSUM: "2883233196 3376842995"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[2].u_uart_log_engine_wrap.gen_log_engine.u_log_engine.u_log_engine_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
-Condition 48 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
-Condition 48 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 Condition 74 "3436629596" "((field_storage.INTR_TEST.LOG_FETCH_ERR.value & ((~decoded_wr_biten[0]))) | (decoded_wr_data[0] & decoded_wr_biten[0])) 1 -1" (3 "10")
 Condition 75 "1029291229" "(field_storage.INTR_TEST.LOG_FETCH_ERR.value & ((~decoded_wr_biten[0]))) 1 -1" (2 "10")
 Condition 76 "883185596" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
@@ -2227,7 +1861,7 @@ Condition 78 "3315472069" "((field_storage.INTR_TEST.LOG_WRITE_ERR.value & ((~de
 Condition 79 "3177167649" "(field_storage.INTR_TEST.LOG_WRITE_ERR.value & ((~decoded_wr_biten[4]))) 1 -1" (2 "10")
 Condition 80 "1936909404" "(decoded_wr_data[4] & decoded_wr_biten[4]) 1 -1" (2 "10")
 
-CHECKSUM: "2793936147 3899781781"
+CHECKSUM: "1429899151 3899781781"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[2].u_uart_log_engine_wrap.u_uart_16550.u_uart_16550_dl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -2237,15 +1871,13 @@ Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 Condition 24 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
 Condition 24 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 
-CHECKSUM: "1513785052 2190459204"
+CHECKSUM: "3514022369 3021184348"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[2].u_uart_log_engine_wrap.u_uart_16550.u_uart_16550_main_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
-Condition 58 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
-Condition 58 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 Condition 59 "2030511965" "(decoded_req_is_external & ((~external_wr_ack)) & ((~external_rd_ack))) 1 -1" (2 "101")
 Condition 59 "2030511965" "(decoded_req_is_external & ((~external_wr_ack)) & ((~external_rd_ack))) 1 -1" (4 "111")
 Condition 60 "4034658667" "(external_wr_ack | external_rd_ack) 1 -1" (3 "10")
@@ -2275,7 +1907,7 @@ Condition 184 "841484986" "(((|field_storage.MSR.DCTS.value)) || ((|field_storag
 Condition 185 "3607769644" "(external_wr_ack | (decoded_req & decoded_req_is_wr & ((~decoded_req_is_external)))) 1 -1" (3 "10")
 Condition 186 "3163379521" "(decoded_req & decoded_req_is_wr & ((~decoded_req_is_external))) 1 -1" (3 "110")
 
-CHECKSUM: "975146159 3828133299"
+CHECKSUM: "2393601432 3828133299"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[2].u_uart_log_engine_wrap.u_uart_16550.u_uart_16550_main_wo_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -2286,7 +1918,6 @@ Condition 4 "60604864" "((axil_ar_accept || axil_aw_accept) && ((!axil_resp_acke
 Condition 5 "1728812250" "(axil_ar_accept || axil_aw_accept) 1 -1" (3 "10")
 Condition 6 "2931631979" "(( ! (axil_ar_accept || axil_aw_accept) ) && axil_resp_acked) 1 -1" (1 "01")
 Condition 7 "2066406421" "( ! (axil_ar_accept || axil_aw_accept) ) 1 -1" (2 "1")
-Condition 8 "983935818" "(axil_ar_accept || axil_aw_accept) 1 -1" (2 "01")
 Condition 9 "1967922282" "(((!axil_arvalid)) || axil_ar_accept) 1 -1" (1 "00")
 Condition 9 "1967922282" "(((!axil_arvalid)) || axil_ar_accept) 1 -1" (2 "01")
 Condition 12 "222455864" "(axil_arvalid && ((!axil_prev_was_rd))) 1 -1" (2 "10")
@@ -2315,25 +1946,21 @@ Condition 50 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
 Condition 50 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
 Condition 56 "761411967" "(readback_done | readback_external_rd_ack) 1 -1" (2 "01")
 
-CHECKSUM: "3839436778 2498886405"
+CHECKSUM: "169302453 1215109712"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[2].u_uart_log_engine_wrap.u_uart_log_engine_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
-Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
-Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 
-CHECKSUM: "3399597473 4031081344"
+CHECKSUM: "2883233196 3376842995"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[3].u_uart_log_engine_wrap.gen_log_engine.u_log_engine.u_log_engine_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
-Condition 48 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
-Condition 48 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 Condition 74 "3436629596" "((field_storage.INTR_TEST.LOG_FETCH_ERR.value & ((~decoded_wr_biten[0]))) | (decoded_wr_data[0] & decoded_wr_biten[0])) 1 -1" (3 "10")
 Condition 75 "1029291229" "(field_storage.INTR_TEST.LOG_FETCH_ERR.value & ((~decoded_wr_biten[0]))) 1 -1" (2 "10")
 Condition 76 "883185596" "(decoded_wr_data[0] & decoded_wr_biten[0]) 1 -1" (2 "10")
@@ -2341,7 +1968,7 @@ Condition 78 "3315472069" "((field_storage.INTR_TEST.LOG_WRITE_ERR.value & ((~de
 Condition 79 "3177167649" "(field_storage.INTR_TEST.LOG_WRITE_ERR.value & ((~decoded_wr_biten[4]))) 1 -1" (2 "10")
 Condition 80 "1936909404" "(decoded_wr_data[4] & decoded_wr_biten[4]) 1 -1" (2 "10")
 
-CHECKSUM: "2793936147 3899781781"
+CHECKSUM: "1429899151 3899781781"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[3].u_uart_log_engine_wrap.u_uart_16550.u_uart_16550_dl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -2351,15 +1978,13 @@ Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 Condition 24 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
 Condition 24 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 
-CHECKSUM: "1513785052 2190459204"
+CHECKSUM: "3514022369 3021184348"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[3].u_uart_log_engine_wrap.u_uart_16550.u_uart_16550_main_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
-Condition 58 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
-Condition 58 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 Condition 59 "2030511965" "(decoded_req_is_external & ((~external_wr_ack)) & ((~external_rd_ack))) 1 -1" (2 "101")
 Condition 59 "2030511965" "(decoded_req_is_external & ((~external_wr_ack)) & ((~external_rd_ack))) 1 -1" (4 "111")
 Condition 60 "4034658667" "(external_wr_ack | external_rd_ack) 1 -1" (3 "10")
@@ -2389,7 +2014,7 @@ Condition 184 "841484986" "(((|field_storage.MSR.DCTS.value)) || ((|field_storag
 Condition 185 "3607769644" "(external_wr_ack | (decoded_req & decoded_req_is_wr & ((~decoded_req_is_external)))) 1 -1" (3 "10")
 Condition 186 "3163379521" "(decoded_req & decoded_req_is_wr & ((~decoded_req_is_external))) 1 -1" (3 "110")
 
-CHECKSUM: "975146159 3828133299"
+CHECKSUM: "2393601432 3828133299"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[3].u_uart_log_engine_wrap.u_uart_16550.u_uart_16550_main_wo_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -2400,7 +2025,6 @@ Condition 4 "60604864" "((axil_ar_accept || axil_aw_accept) && ((!axil_resp_acke
 Condition 5 "1728812250" "(axil_ar_accept || axil_aw_accept) 1 -1" (3 "10")
 Condition 6 "2931631979" "(( ! (axil_ar_accept || axil_aw_accept) ) && axil_resp_acked) 1 -1" (1 "01")
 Condition 7 "2066406421" "( ! (axil_ar_accept || axil_aw_accept) ) 1 -1" (2 "1")
-Condition 8 "983935818" "(axil_ar_accept || axil_aw_accept) 1 -1" (2 "01")
 Condition 9 "1967922282" "(((!axil_arvalid)) || axil_ar_accept) 1 -1" (1 "00")
 Condition 9 "1967922282" "(((!axil_arvalid)) || axil_ar_accept) 1 -1" (2 "01")
 Condition 12 "222455864" "(axil_arvalid && ((!axil_prev_was_rd))) 1 -1" (2 "10")
@@ -2429,17 +2053,15 @@ Condition 50 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (1 "01")
 Condition 50 "3073733329" "(cpuif_req_is_wr & cpuif_req_stall_wr) 1 -1" (3 "11")
 Condition 56 "761411967" "(readback_done | readback_external_rd_ack) 1 -1" (2 "01")
 
-CHECKSUM: "3839436778 2498886405"
+CHECKSUM: "169302453 1215109712"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[3].u_uart_log_engine_wrap.u_uart_log_engine_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
 Condition 2 "1034964844" "(s_axil_awvalid && s_axil_awready) 1 -1" (2 "10")
 Condition 3 "2335059135" "(s_axil_wvalid && s_axil_wready) 1 -1" (2 "10")
 Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
-Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
-Condition 20 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 
-CHECKSUM: "4027335339 4066947135"
+CHECKSUM: "187091493 4066947135"
 INSTANCE: smc_uvm_top.u_dut.u_smc_ip_integration.u_straps_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Condition 1 "719113132" "(s_axil_arvalid && s_axil_arready) 1 -1" (2 "10")
@@ -2448,869 +2070,765 @@ Condition 13 "2222823787" "(axil_awvalid && axil_wvalid) 1 -1" (1 "01")
 Condition 24 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (2 "10")
 Condition 24 "3861521638" "(((~is_valid_addr)) & decoded_req) 1 -1" (3 "11")
 
-CHECKSUM: "254295559 3758367161"
+CHECKSUM: "2783937511 3758367161"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_alias_remap_reg[0].u_smc_alias_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "254295559 3758367161"
+CHECKSUM: "2783937511 3758367161"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_alias_remap_reg[1].u_smc_alias_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "254295559 3758367161"
+CHECKSUM: "2783937511 3758367161"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_alias_remap_reg[2].u_smc_alias_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "254295559 3758367161"
+CHECKSUM: "2783937511 3758367161"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_alias_remap_reg[3].u_smc_alias_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "254295559 3758367161"
+CHECKSUM: "2783937511 3758367161"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_alias_remap_reg[4].u_smc_alias_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "254295559 3758367161"
+CHECKSUM: "2783937511 3758367161"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_alias_remap_reg[5].u_smc_alias_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "254295559 3758367161"
+CHECKSUM: "2783937511 3758367161"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_alias_remap_reg[6].u_smc_alias_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "254295559 3758367161"
+CHECKSUM: "2783937511 3758367161"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_alias_remap_reg[7].u_smc_alias_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1147255362 2772554739"
+CHECKSUM: "4241803912 2772554739"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[0].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1147255362 2772554739"
+CHECKSUM: "4241803912 2772554739"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[10].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1147255362 2772554739"
+CHECKSUM: "4241803912 2772554739"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[11].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1147255362 2772554739"
+CHECKSUM: "4241803912 2772554739"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[12].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1147255362 2772554739"
+CHECKSUM: "4241803912 2772554739"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[13].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1147255362 2772554739"
+CHECKSUM: "4241803912 2772554739"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[14].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1147255362 2772554739"
+CHECKSUM: "4241803912 2772554739"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[15].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1147255362 2772554739"
+CHECKSUM: "4241803912 2772554739"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[1].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1147255362 2772554739"
+CHECKSUM: "4241803912 2772554739"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[2].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1147255362 2772554739"
+CHECKSUM: "4241803912 2772554739"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[3].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1147255362 2772554739"
+CHECKSUM: "4241803912 2772554739"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[4].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1147255362 2772554739"
+CHECKSUM: "4241803912 2772554739"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[5].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1147255362 2772554739"
+CHECKSUM: "4241803912 2772554739"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[6].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1147255362 2772554739"
+CHECKSUM: "4241803912 2772554739"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[7].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1147255362 2772554739"
+CHECKSUM: "4241803912 2772554739"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[8].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1147255362 2772554739"
+CHECKSUM: "4241803912 2772554739"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[9].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "3016705974 2326403475"
+CHECKSUM: "1132004023 2326403475"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_mmode_remap_reg[0].u_smc_mmode_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "3016705974 2326403475"
+CHECKSUM: "1132004023 2326403475"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_mmode_remap_reg[1].u_smc_mmode_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "3016705974 2326403475"
+CHECKSUM: "1132004023 2326403475"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_mmode_remap_reg[2].u_smc_mmode_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "3016705974 2326403475"
+CHECKSUM: "1132004023 2326403475"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_mmode_remap_reg[3].u_smc_mmode_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "3016705974 2326403475"
+CHECKSUM: "1132004023 2326403475"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_mmode_remap_reg[4].u_smc_mmode_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "3016705974 2326403475"
+CHECKSUM: "1132004023 2326403475"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_mmode_remap_reg[5].u_smc_mmode_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "3016705974 2326403475"
+CHECKSUM: "1132004023 2326403475"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_mmode_remap_reg[6].u_smc_mmode_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "3016705974 2326403475"
+CHECKSUM: "1132004023 2326403475"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_mmode_remap_reg[7].u_smc_mmode_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1147255362 2772554739"
+CHECKSUM: "4241803912 2772554739"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[0].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1147255362 2772554739"
+CHECKSUM: "4241803912 2772554739"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[10].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1147255362 2772554739"
+CHECKSUM: "4241803912 2772554739"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[11].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1147255362 2772554739"
+CHECKSUM: "4241803912 2772554739"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[12].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1147255362 2772554739"
+CHECKSUM: "4241803912 2772554739"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[13].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1147255362 2772554739"
+CHECKSUM: "4241803912 2772554739"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[14].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1147255362 2772554739"
+CHECKSUM: "4241803912 2772554739"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[15].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1147255362 2772554739"
+CHECKSUM: "4241803912 2772554739"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[1].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1147255362 2772554739"
+CHECKSUM: "4241803912 2772554739"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[2].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1147255362 2772554739"
+CHECKSUM: "4241803912 2772554739"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[3].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1147255362 2772554739"
+CHECKSUM: "4241803912 2772554739"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[4].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1147255362 2772554739"
+CHECKSUM: "4241803912 2772554739"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[5].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1147255362 2772554739"
+CHECKSUM: "4241803912 2772554739"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[6].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1147255362 2772554739"
+CHECKSUM: "4241803912 2772554739"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[7].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1147255362 2772554739"
+CHECKSUM: "4241803912 2772554739"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[8].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1147255362 2772554739"
+CHECKSUM: "4241803912 2772554739"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[9].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "3016705974 2326403475"
+CHECKSUM: "1132004023 2326403475"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_xvisor_remap_reg[0].u_smc_xvisor_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "3016705974 2326403475"
+CHECKSUM: "1132004023 2326403475"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_xvisor_remap_reg[1].u_smc_xvisor_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "3016705974 2326403475"
+CHECKSUM: "1132004023 2326403475"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_xvisor_remap_reg[2].u_smc_xvisor_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "3016705974 2326403475"
+CHECKSUM: "1132004023 2326403475"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_xvisor_remap_reg[3].u_smc_xvisor_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "3016705974 2326403475"
+CHECKSUM: "1132004023 2326403475"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_xvisor_remap_reg[4].u_smc_xvisor_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "3016705974 2326403475"
+CHECKSUM: "1132004023 2326403475"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_xvisor_remap_reg[5].u_smc_xvisor_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "3016705974 2326403475"
+CHECKSUM: "1132004023 2326403475"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_xvisor_remap_reg[6].u_smc_xvisor_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "3016705974 2326403475"
+CHECKSUM: "1132004023 2326403475"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_xvisor_remap_reg[7].u_smc_xvisor_remap_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1081315095 933950414"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_data_accelerator_wrap.u_zeroer.u_zeroer_reg
-ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
-Block 67 "3040295231" "s_axil_bresp = 2'b10;"
-
-CHECKSUM: "4172558230 2746716627"
+CHECKSUM: "1212506626 3662798917"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_i2c_wrap.gen_i2cs[2].u_i2c.u_i2c_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
-Block 67 "3040295231" "s_axil_bresp = 2'b10;"
-Block 954 "2554105993" "next_c = ((field_storage.TARGET_NACK_COUNT.TARGET_NACK_COUNT.value & (~decoded_wr_biten[7:0])) | (decoded_wr_data[7:0] & decoded_wr_biten[7:0]));"
-Block 958 "3245580573" "next_c = 8'hff;"
-Block 1037 "2602817404" "next_c = '1;"
+Block 963 "2554105993" "next_c = ((field_storage.TARGET_NACK_COUNT.TARGET_NACK_COUNT.value & (~decoded_wr_biten[7:0])) | (decoded_wr_data[7:0] & decoded_wr_biten[7:0]));"
+Block 967 "3245580573" "next_c = 8'hff;"
 
-CHECKSUM: "3349051658 984624284"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_i2c_wrap.u_i2c_ctrl_reg
-ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Block 67 "3040295231" "s_axil_bresp = 2'b10;"
-
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[0].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[10].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[11].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[12].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[13].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[14].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[15].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[16].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[17].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[18].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[19].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[1].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[20].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[21].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[22].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[23].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[24].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[25].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[26].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[27].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[28].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[29].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[2].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[30].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[31].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[32].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[33].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[34].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[35].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[36].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[37].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[38].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[39].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[3].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[40].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[41].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[42].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[43].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[44].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[45].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[46].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[47].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[48].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[49].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[4].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[50].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[51].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[52].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[53].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[54].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[55].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[56].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[57].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[58].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[59].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[5].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[60].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[61].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[62].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[63].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[64].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[6].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[7].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[8].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "274773119 941798160"
+CHECKSUM: "1963472155 941798160"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring.gen_gpio_intf[9].u_gpio_interface.u_gpio_intf_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "3382826603 2635033621"
+CHECKSUM: "1089609631 2635033621"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_telemetry_receiver_wrap.gen_telemetry_receivers[0].u_telemetry_receiver.u_telemetry_receiver_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "3382826603 2635033621"
+CHECKSUM: "1089609631 2635033621"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_telemetry_receiver_wrap.gen_telemetry_receivers[1].u_telemetry_receiver.u_telemetry_receiver_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "3382826603 2635033621"
+CHECKSUM: "1089609631 2635033621"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_telemetry_receiver_wrap.gen_telemetry_receivers[2].u_telemetry_receiver.u_telemetry_receiver_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "3399597473 795266656"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[0].u_uart_log_engine_wrap.gen_log_engine.u_log_engine.u_log_engine_reg
-ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
-Block 67 "3040295231" "s_axil_bresp = 2'b10;"
-
-CHECKSUM: "2793936147 3191156307"
+CHECKSUM: "1429899151 3191156307"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[0].u_uart_log_engine_wrap.u_uart_16550.u_uart_16550_dl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1513785052 3702295698"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[0].u_uart_log_engine_wrap.u_uart_16550.u_uart_16550_main_reg
-ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
-Block 67 "3040295231" "s_axil_bresp = 2'b10;"
-
-CHECKSUM: "975146159 1900493786"
+CHECKSUM: "2393601432 1900493786"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[0].u_uart_log_engine_wrap.u_uart_16550.u_uart_16550_main_wo_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 4 "4235059485" "axil_prev_was_rd <= '1;"
 Block 7 "551694626" "axil_arvalid <= '1;"
-Block 29 "1115428250" "cpuif_req = '1;"
-Block 30 "544077293" "axil_ar_accept = '1;"
-Block 37 "329159682" "cpuif_req = '1;"
-Block 38 "3369338776" "axil_ar_accept = '1;"
 Block 48 "4256998023" "axil_resp_buffer_is_wr[axil_resp_wptr[0]] <= '0;"
 Block 62 "2571312949" "s_axil_rvalid = '1;"
-Block 63 "480062622" "axil_resp_acked = '1;"
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "3839436778 3180026592"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[0].u_uart_log_engine_wrap.u_uart_log_engine_ctrl_reg
-ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
-Block 67 "3040295231" "s_axil_bresp = 2'b10;"
-
-CHECKSUM: "3399597473 795266656"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[1].u_uart_log_engine_wrap.gen_log_engine.u_log_engine.u_log_engine_reg
-ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
-Block 67 "3040295231" "s_axil_bresp = 2'b10;"
-
-CHECKSUM: "2793936147 3191156307"
+CHECKSUM: "1429899151 3191156307"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[1].u_uart_log_engine_wrap.u_uart_16550.u_uart_16550_dl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1513785052 3702295698"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[1].u_uart_log_engine_wrap.u_uart_16550.u_uart_16550_main_reg
-ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
-Block 67 "3040295231" "s_axil_bresp = 2'b10;"
-Block 242 "236095624" "next_c = '1;"
-
-CHECKSUM: "975146159 1900493786"
+CHECKSUM: "2393601432 1900493786"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[1].u_uart_log_engine_wrap.u_uart_16550.u_uart_16550_main_wo_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 4 "4235059485" "axil_prev_was_rd <= '1;"
 Block 7 "551694626" "axil_arvalid <= '1;"
-Block 29 "1115428250" "cpuif_req = '1;"
-Block 30 "544077293" "axil_ar_accept = '1;"
-Block 37 "329159682" "cpuif_req = '1;"
-Block 38 "3369338776" "axil_ar_accept = '1;"
 Block 48 "4256998023" "axil_resp_buffer_is_wr[axil_resp_wptr[0]] <= '0;"
 Block 62 "2571312949" "s_axil_rvalid = '1;"
-Block 63 "480062622" "axil_resp_acked = '1;"
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "3839436778 3180026592"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[1].u_uart_log_engine_wrap.u_uart_log_engine_ctrl_reg
-ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
-Block 67 "3040295231" "s_axil_bresp = 2'b10;"
-
-CHECKSUM: "3399597473 795266656"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[2].u_uart_log_engine_wrap.gen_log_engine.u_log_engine.u_log_engine_reg
-ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
-Block 67 "3040295231" "s_axil_bresp = 2'b10;"
-
-CHECKSUM: "2793936147 3191156307"
+CHECKSUM: "1429899151 3191156307"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[2].u_uart_log_engine_wrap.u_uart_16550.u_uart_16550_dl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1513785052 3702295698"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[2].u_uart_log_engine_wrap.u_uart_16550.u_uart_16550_main_reg
-ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
-Block 67 "3040295231" "s_axil_bresp = 2'b10;"
-Block 242 "236095624" "next_c = '1;"
-
-CHECKSUM: "975146159 1900493786"
+CHECKSUM: "2393601432 1900493786"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[2].u_uart_log_engine_wrap.u_uart_16550.u_uart_16550_main_wo_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 4 "4235059485" "axil_prev_was_rd <= '1;"
 Block 7 "551694626" "axil_arvalid <= '1;"
-Block 29 "1115428250" "cpuif_req = '1;"
-Block 30 "544077293" "axil_ar_accept = '1;"
-Block 37 "329159682" "cpuif_req = '1;"
-Block 38 "3369338776" "axil_ar_accept = '1;"
 Block 48 "4256998023" "axil_resp_buffer_is_wr[axil_resp_wptr[0]] <= '0;"
 Block 62 "2571312949" "s_axil_rvalid = '1;"
-Block 63 "480062622" "axil_resp_acked = '1;"
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "3839436778 3180026592"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[2].u_uart_log_engine_wrap.u_uart_log_engine_ctrl_reg
-ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
-Block 67 "3040295231" "s_axil_bresp = 2'b10;"
-
-CHECKSUM: "3399597473 795266656"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[3].u_uart_log_engine_wrap.gen_log_engine.u_log_engine.u_log_engine_reg
-ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
-Block 67 "3040295231" "s_axil_bresp = 2'b10;"
-
-CHECKSUM: "2793936147 3191156307"
+CHECKSUM: "1429899151 3191156307"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[3].u_uart_log_engine_wrap.u_uart_16550.u_uart_16550_dl_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "1513785052 3702295698"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[3].u_uart_log_engine_wrap.u_uart_16550.u_uart_16550_main_reg
-ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
-Block 67 "3040295231" "s_axil_bresp = 2'b10;"
-Block 242 "236095624" "next_c = '1;"
-
-CHECKSUM: "975146159 1900493786"
+CHECKSUM: "2393601432 1900493786"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[3].u_uart_log_engine_wrap.u_uart_16550.u_uart_16550_main_wo_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 4 "4235059485" "axil_prev_was_rd <= '1;"
 Block 7 "551694626" "axil_arvalid <= '1;"
-Block 29 "1115428250" "cpuif_req = '1;"
-Block 30 "544077293" "axil_ar_accept = '1;"
-Block 37 "329159682" "cpuif_req = '1;"
-Block 38 "3369338776" "axil_ar_accept = '1;"
 Block 48 "4256998023" "axil_resp_buffer_is_wr[axil_resp_wptr[0]] <= '0;"
 Block 62 "2571312949" "s_axil_rvalid = '1;"
-Block 63 "480062622" "axil_resp_acked = '1;"
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "3839436778 3180026592"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[3].u_uart_log_engine_wrap.u_uart_log_engine_ctrl_reg
-ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
-Block 67 "3040295231" "s_axil_bresp = 2'b10;"
-
-CHECKSUM: "4027335339 1730778634"
+CHECKSUM: "187091493 2784257849"
 INSTANCE: smc_uvm_top.u_dut.u_smc_ip_integration.u_straps_reg
 ANNOTATION: "SMC-A13-REGBLOCK-IN-PORTS-ONLY-UNIT: this PeakRDL register block sits inside a unit graded on its ports (a T-series class), which design engineering reviewed excluding whole; its line blocks and condition rows are excluded while uncovered, and its toggle nets go with the unit's. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review of the enclosing unit."
 Block 67 "3040295231" "s_axil_bresp = 2'b10;"
 
-CHECKSUM: "254295559 3930243755"
+CHECKSUM: "2783937511 3930243755"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_alias_remap_reg[0].u_smc_alias_remap_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
 Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
-Toggle s_axil_arready "logic s_axil_arready"
 Toggle s_axil_rdata [62:60] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rdata [11:0] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "254295559 3930243755"
+CHECKSUM: "2783937511 3930243755"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_alias_remap_reg[1].u_smc_alias_remap_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
 Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
 Toggle s_axil_arready "logic s_axil_arready"
 Toggle s_axil_rdata [62:60] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rdata [11:0] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "254295559 3930243755"
+CHECKSUM: "2783937511 3930243755"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_alias_remap_reg[2].u_smc_alias_remap_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
 Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
 Toggle s_axil_arready "logic s_axil_arready"
 Toggle s_axil_rdata [62:60] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rdata [11:0] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "254295559 3930243755"
+CHECKSUM: "2783937511 3930243755"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_alias_remap_reg[3].u_smc_alias_remap_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
 Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
 Toggle s_axil_arready "logic s_axil_arready"
 Toggle s_axil_rdata [62:60] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rdata [11:0] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "254295559 3930243755"
+CHECKSUM: "2783937511 3930243755"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_alias_remap_reg[4].u_smc_alias_remap_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
 Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
 Toggle s_axil_arready "logic s_axil_arready"
 Toggle s_axil_rdata [62:60] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rdata [11:0] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "254295559 3930243755"
+CHECKSUM: "2783937511 3930243755"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_alias_remap_reg[5].u_smc_alias_remap_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
 Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
 Toggle s_axil_arready "logic s_axil_arready"
 Toggle s_axil_rdata [62:60] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rdata [11:0] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "254295559 3930243755"
+CHECKSUM: "2783937511 3930243755"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_alias_remap_reg[6].u_smc_alias_remap_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
 Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
 Toggle s_axil_arready "logic s_axil_arready"
 Toggle s_axil_rdata [62:60] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rdata [11:0] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "254295559 3930243755"
+CHECKSUM: "2783937511 3930243755"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_alias_remap_reg[7].u_smc_alias_remap_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
 Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
 Toggle s_axil_arready "logic s_axil_arready"
 Toggle s_axil_rdata [62:60] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rdata [11:0] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "1147255362 534567824"
+CHECKSUM: "4241803912 534567824"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[0].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
@@ -3319,7 +2837,7 @@ Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.FILTER_CONFIG.data_bus_width.next "logic hwif_in.FILTER_CONFIG.data_bus_width.next[2:0]"
 
-CHECKSUM: "1147255362 534567824"
+CHECKSUM: "4241803912 534567824"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[10].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
@@ -3328,7 +2846,7 @@ Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.FILTER_CONFIG.data_bus_width.next "logic hwif_in.FILTER_CONFIG.data_bus_width.next[2:0]"
 
-CHECKSUM: "1147255362 534567824"
+CHECKSUM: "4241803912 534567824"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[11].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
@@ -3337,7 +2855,7 @@ Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.FILTER_CONFIG.data_bus_width.next "logic hwif_in.FILTER_CONFIG.data_bus_width.next[2:0]"
 
-CHECKSUM: "1147255362 534567824"
+CHECKSUM: "4241803912 534567824"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[12].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
@@ -3346,7 +2864,7 @@ Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.FILTER_CONFIG.data_bus_width.next "logic hwif_in.FILTER_CONFIG.data_bus_width.next[2:0]"
 
-CHECKSUM: "1147255362 534567824"
+CHECKSUM: "4241803912 534567824"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[13].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
@@ -3355,7 +2873,7 @@ Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.FILTER_CONFIG.data_bus_width.next "logic hwif_in.FILTER_CONFIG.data_bus_width.next[2:0]"
 
-CHECKSUM: "1147255362 534567824"
+CHECKSUM: "4241803912 534567824"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[14].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
@@ -3364,7 +2882,7 @@ Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.FILTER_CONFIG.data_bus_width.next "logic hwif_in.FILTER_CONFIG.data_bus_width.next[2:0]"
 
-CHECKSUM: "1147255362 534567824"
+CHECKSUM: "4241803912 534567824"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[15].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
@@ -3372,7 +2890,7 @@ Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.FILTER_CONFIG.data_bus_width.next "logic hwif_in.FILTER_CONFIG.data_bus_width.next[2:0]"
 
-CHECKSUM: "1147255362 534567824"
+CHECKSUM: "4241803912 534567824"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[1].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
@@ -3381,7 +2899,7 @@ Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.FILTER_CONFIG.data_bus_width.next "logic hwif_in.FILTER_CONFIG.data_bus_width.next[2:0]"
 
-CHECKSUM: "1147255362 534567824"
+CHECKSUM: "4241803912 534567824"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[2].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
@@ -3390,7 +2908,7 @@ Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.FILTER_CONFIG.data_bus_width.next "logic hwif_in.FILTER_CONFIG.data_bus_width.next[2:0]"
 
-CHECKSUM: "1147255362 534567824"
+CHECKSUM: "4241803912 534567824"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[3].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
@@ -3399,7 +2917,7 @@ Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.FILTER_CONFIG.data_bus_width.next "logic hwif_in.FILTER_CONFIG.data_bus_width.next[2:0]"
 
-CHECKSUM: "1147255362 534567824"
+CHECKSUM: "4241803912 534567824"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[4].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
@@ -3408,7 +2926,7 @@ Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.FILTER_CONFIG.data_bus_width.next "logic hwif_in.FILTER_CONFIG.data_bus_width.next[2:0]"
 
-CHECKSUM: "1147255362 534567824"
+CHECKSUM: "4241803912 534567824"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[5].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
@@ -3417,7 +2935,7 @@ Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.FILTER_CONFIG.data_bus_width.next "logic hwif_in.FILTER_CONFIG.data_bus_width.next[2:0]"
 
-CHECKSUM: "1147255362 534567824"
+CHECKSUM: "4241803912 534567824"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[6].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
@@ -3426,7 +2944,7 @@ Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.FILTER_CONFIG.data_bus_width.next "logic hwif_in.FILTER_CONFIG.data_bus_width.next[2:0]"
 
-CHECKSUM: "1147255362 534567824"
+CHECKSUM: "4241803912 534567824"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[7].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
@@ -3435,7 +2953,7 @@ Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.FILTER_CONFIG.data_bus_width.next "logic hwif_in.FILTER_CONFIG.data_bus_width.next[2:0]"
 
-CHECKSUM: "1147255362 534567824"
+CHECKSUM: "4241803912 534567824"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[8].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
@@ -3444,7 +2962,7 @@ Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.FILTER_CONFIG.data_bus_width.next "logic hwif_in.FILTER_CONFIG.data_bus_width.next[2:0]"
 
-CHECKSUM: "1147255362 534567824"
+CHECKSUM: "4241803912 534567824"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_inbound_filter_config[9].u_inbound_filter_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
@@ -3453,87 +2971,70 @@ Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.FILTER_CONFIG.data_bus_width.next "logic hwif_in.FILTER_CONFIG.data_bus_width.next[2:0]"
 
-CHECKSUM: "3016705974 3790533153"
+CHECKSUM: "1132004023 3790533153"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_mmode_remap_reg[0].u_smc_mmode_remap_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[3:0]"
-Toggle 1to0 s_axil_awaddr [2] "net s_axil_awaddr[3:0]"
 Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
-Toggle s_axil_arready "logic s_axil_arready"
 Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "3016705974 3790533153"
+CHECKSUM: "1132004023 3790533153"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_mmode_remap_reg[1].u_smc_mmode_remap_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[3:0]"
-Toggle 1to0 s_axil_awaddr [2] "net s_axil_awaddr[3:0]"
 Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
 Toggle s_axil_arready "logic s_axil_arready"
 Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "3016705974 3790533153"
+CHECKSUM: "1132004023 3790533153"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_mmode_remap_reg[2].u_smc_mmode_remap_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[3:0]"
-Toggle 1to0 s_axil_awaddr [2] "net s_axil_awaddr[3:0]"
 Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
 Toggle s_axil_arready "logic s_axil_arready"
 Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "3016705974 3790533153"
+CHECKSUM: "1132004023 3790533153"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_mmode_remap_reg[3].u_smc_mmode_remap_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[3:0]"
-Toggle 1to0 s_axil_awaddr [2] "net s_axil_awaddr[3:0]"
 Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
 Toggle s_axil_arready "logic s_axil_arready"
 Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "3016705974 3790533153"
+CHECKSUM: "1132004023 3790533153"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_mmode_remap_reg[4].u_smc_mmode_remap_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[3:0]"
-Toggle 1to0 s_axil_awaddr [2] "net s_axil_awaddr[3:0]"
 Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
 Toggle s_axil_arready "logic s_axil_arready"
 Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "3016705974 3790533153"
+CHECKSUM: "1132004023 3790533153"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_mmode_remap_reg[5].u_smc_mmode_remap_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[3:0]"
-Toggle 1to0 s_axil_awaddr [2] "net s_axil_awaddr[3:0]"
 Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
 Toggle s_axil_arready "logic s_axil_arready"
 Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "3016705974 3790533153"
+CHECKSUM: "1132004023 3790533153"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_mmode_remap_reg[6].u_smc_mmode_remap_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[3:0]"
-Toggle 1to0 s_axil_awaddr [2] "net s_axil_awaddr[3:0]"
 Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
 Toggle s_axil_arready "logic s_axil_arready"
 Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "3016705974 3790533153"
+CHECKSUM: "1132004023 3790533153"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_mmode_remap_reg[7].u_smc_mmode_remap_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[3:0]"
-Toggle 1to0 s_axil_awaddr [2] "net s_axil_awaddr[3:0]"
 Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
 Toggle s_axil_arready "logic s_axil_arready"
 Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "1147255362 534567824"
+CHECKSUM: "4241803912 534567824"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[0].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
@@ -3542,7 +3043,7 @@ Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.FILTER_CONFIG.data_bus_width.next "logic hwif_in.FILTER_CONFIG.data_bus_width.next[2:0]"
 
-CHECKSUM: "1147255362 534567824"
+CHECKSUM: "4241803912 534567824"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[10].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
@@ -3551,7 +3052,7 @@ Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.FILTER_CONFIG.data_bus_width.next "logic hwif_in.FILTER_CONFIG.data_bus_width.next[2:0]"
 
-CHECKSUM: "1147255362 534567824"
+CHECKSUM: "4241803912 534567824"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[11].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
@@ -3560,7 +3061,7 @@ Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.FILTER_CONFIG.data_bus_width.next "logic hwif_in.FILTER_CONFIG.data_bus_width.next[2:0]"
 
-CHECKSUM: "1147255362 534567824"
+CHECKSUM: "4241803912 534567824"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[12].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
@@ -3569,7 +3070,7 @@ Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.FILTER_CONFIG.data_bus_width.next "logic hwif_in.FILTER_CONFIG.data_bus_width.next[2:0]"
 
-CHECKSUM: "1147255362 534567824"
+CHECKSUM: "4241803912 534567824"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[13].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
@@ -3578,7 +3079,7 @@ Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.FILTER_CONFIG.data_bus_width.next "logic hwif_in.FILTER_CONFIG.data_bus_width.next[2:0]"
 
-CHECKSUM: "1147255362 534567824"
+CHECKSUM: "4241803912 534567824"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[14].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
@@ -3587,7 +3088,7 @@ Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.FILTER_CONFIG.data_bus_width.next "logic hwif_in.FILTER_CONFIG.data_bus_width.next[2:0]"
 
-CHECKSUM: "1147255362 534567824"
+CHECKSUM: "4241803912 534567824"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[15].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
@@ -3595,7 +3096,7 @@ Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.FILTER_CONFIG.data_bus_width.next "logic hwif_in.FILTER_CONFIG.data_bus_width.next[2:0]"
 
-CHECKSUM: "1147255362 534567824"
+CHECKSUM: "4241803912 534567824"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[1].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
@@ -3604,7 +3105,7 @@ Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.FILTER_CONFIG.data_bus_width.next "logic hwif_in.FILTER_CONFIG.data_bus_width.next[2:0]"
 
-CHECKSUM: "1147255362 534567824"
+CHECKSUM: "4241803912 534567824"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[2].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
@@ -3613,7 +3114,7 @@ Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.FILTER_CONFIG.data_bus_width.next "logic hwif_in.FILTER_CONFIG.data_bus_width.next[2:0]"
 
-CHECKSUM: "1147255362 534567824"
+CHECKSUM: "4241803912 534567824"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[3].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
@@ -3622,7 +3123,7 @@ Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.FILTER_CONFIG.data_bus_width.next "logic hwif_in.FILTER_CONFIG.data_bus_width.next[2:0]"
 
-CHECKSUM: "1147255362 534567824"
+CHECKSUM: "4241803912 534567824"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[4].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
@@ -3631,7 +3132,7 @@ Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.FILTER_CONFIG.data_bus_width.next "logic hwif_in.FILTER_CONFIG.data_bus_width.next[2:0]"
 
-CHECKSUM: "1147255362 534567824"
+CHECKSUM: "4241803912 534567824"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[5].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
@@ -3640,7 +3141,7 @@ Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.FILTER_CONFIG.data_bus_width.next "logic hwif_in.FILTER_CONFIG.data_bus_width.next[2:0]"
 
-CHECKSUM: "1147255362 534567824"
+CHECKSUM: "4241803912 534567824"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[6].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
@@ -3649,7 +3150,7 @@ Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.FILTER_CONFIG.data_bus_width.next "logic hwif_in.FILTER_CONFIG.data_bus_width.next[2:0]"
 
-CHECKSUM: "1147255362 534567824"
+CHECKSUM: "4241803912 534567824"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[7].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
@@ -3658,7 +3159,7 @@ Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.FILTER_CONFIG.data_bus_width.next "logic hwif_in.FILTER_CONFIG.data_bus_width.next[2:0]"
 
-CHECKSUM: "1147255362 534567824"
+CHECKSUM: "4241803912 534567824"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[8].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
@@ -3667,7 +3168,7 @@ Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.FILTER_CONFIG.data_bus_width.next "logic hwif_in.FILTER_CONFIG.data_bus_width.next[2:0]"
 
-CHECKSUM: "1147255362 534567824"
+CHECKSUM: "4241803912 534567824"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_outbound_filter_config[9].u_outbound_filter_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[4:0]"
@@ -3676,113 +3177,87 @@ Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.FILTER_CONFIG.data_bus_width.next "logic hwif_in.FILTER_CONFIG.data_bus_width.next[2:0]"
 
-CHECKSUM: "3016705974 3790533153"
+CHECKSUM: "1132004023 3790533153"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_xvisor_remap_reg[0].u_smc_xvisor_remap_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[3:0]"
-Toggle 1to0 s_axil_awaddr [2] "net s_axil_awaddr[3:0]"
 Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
 Toggle s_axil_arready "logic s_axil_arready"
 Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "3016705974 3790533153"
+CHECKSUM: "1132004023 3790533153"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_xvisor_remap_reg[1].u_smc_xvisor_remap_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[3:0]"
-Toggle 1to0 s_axil_awaddr [2] "net s_axil_awaddr[3:0]"
 Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
 Toggle s_axil_arready "logic s_axil_arready"
 Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "3016705974 3790533153"
+CHECKSUM: "1132004023 3790533153"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_xvisor_remap_reg[2].u_smc_xvisor_remap_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[3:0]"
-Toggle 1to0 s_axil_awaddr [2] "net s_axil_awaddr[3:0]"
 Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
 Toggle s_axil_arready "logic s_axil_arready"
 Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "3016705974 3790533153"
+CHECKSUM: "1132004023 3790533153"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_xvisor_remap_reg[3].u_smc_xvisor_remap_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[3:0]"
-Toggle 1to0 s_axil_awaddr [2] "net s_axil_awaddr[3:0]"
 Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
 Toggle s_axil_arready "logic s_axil_arready"
 Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "3016705974 3790533153"
+CHECKSUM: "1132004023 3790533153"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_xvisor_remap_reg[4].u_smc_xvisor_remap_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[3:0]"
-Toggle 1to0 s_axil_awaddr [2] "net s_axil_awaddr[3:0]"
 Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
 Toggle s_axil_arready "logic s_axil_arready"
 Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "3016705974 3790533153"
+CHECKSUM: "1132004023 3790533153"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_xvisor_remap_reg[5].u_smc_xvisor_remap_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[3:0]"
-Toggle 1to0 s_axil_awaddr [2] "net s_axil_awaddr[3:0]"
 Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
 Toggle s_axil_arready "logic s_axil_arready"
 Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "3016705974 3790533153"
+CHECKSUM: "1132004023 3790533153"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_xvisor_remap_reg[6].u_smc_xvisor_remap_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[3:0]"
-Toggle 1to0 s_axil_awaddr [2] "net s_axil_awaddr[3:0]"
 Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
 Toggle s_axil_arready "logic s_axil_arready"
 Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "3016705974 3790533153"
+CHECKSUM: "1132004023 3790533153"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.gen_xvisor_remap_reg[7].u_smc_xvisor_remap_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_axil_awaddr [1:0] "net s_axil_awaddr[3:0]"
-Toggle 1to0 s_axil_awaddr [2] "net s_axil_awaddr[3:0]"
 Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
 Toggle s_axil_arready "logic s_axil_arready"
 Toggle s_axil_rdata [62:56] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "667427974 4010233410"
+CHECKSUM: "2806849676 2304562121"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.u_smc_base_config_wrap.u_smc_base_config_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_axil_awaddr [0] "net s_axil_awaddr[6:0]"
-Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
-Toggle s_axil_araddr [1:0] "net s_axil_araddr[6:0]"
 Toggle s_axil_rdata [63:40] "logic s_axil_rdata[63:0]"
 Toggle s_axil_rdata [34] "logic s_axil_rdata[63:0]"
-Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_out.LOCAL_BASE.base.value "logic hwif_out.LOCAL_BASE.base.value[55:0]"
 Toggle hwif_out.GLOBAL_BASE.base.value [55:40] "logic hwif_out.GLOBAL_BASE.base.value[55:0]"
 Toggle hwif_out.GLOBAL_BASE.base.value [34] "logic hwif_out.GLOBAL_BASE.base.value[55:0]"
 Toggle hwif_out.GLOBAL_BASE.base.value [27:0] "logic hwif_out.GLOBAL_BASE.base.value[55:0]"
 
-CHECKSUM: "3211908749 11353493"
+CHECKSUM: "4253063978 3047953657"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.u_smc_dfx_ctrl_status_wrap.u_dfx_ctrl_status_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_axil_awaddr [0] "net s_axil_awaddr[4:0]"
-Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
-Toggle s_axil_araddr [1:0] "net s_axil_araddr[4:0]"
-Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.STATUS_SMU.mbist_pass.next "logic hwif_in.STATUS_SMU.mbist_pass.next"
-Toggle hwif_in.STATUS_SMU.mbist_done.next "logic hwif_in.STATUS_SMU.mbist_done.next"
 Toggle hwif_in.STATUS_SMU.mem_repair_success.next "logic hwif_in.STATUS_SMU.mem_repair_success.next"
-Toggle hwif_in.STATUS_SMU.mem_repair_done.next "logic hwif_in.STATUS_SMU.mem_repair_done.next"
 
-CHECKSUM: "2651801466 1417411540"
+CHECKSUM: "306577824 2033676102"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_cpu_wrapper.u_smc_cpu_ctrl_wrap.u_cpu_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle hwif_in.SEMA[0].rd_data._reserved_63_16 "logic hwif_in.SEMA[0].rd_data._reserved_63_16[47:0]"
@@ -3802,309 +3277,218 @@ Toggle hwif_in.SMC_ATTRIBUTES.num_cpu_interrupts.next "logic hwif_in.SMC_ATTRIBU
 Toggle hwif_in.SMC_ATTRIBUTES.num_ext_interrupts.next "logic hwif_in.SMC_ATTRIBUTES.num_ext_interrupts.next[8:0]"
 Toggle hwif_in.WB_PC_CORE3[0].pc.next [57:32] "logic hwif_in.WB_PC_CORE3[0].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE3[0].pc.next [29:19] "logic hwif_in.WB_PC_CORE3[0].pc.next[57:0]"
-Toggle hwif_in.WB_PC_CORE3[0].pc.next [16:14] "logic hwif_in.WB_PC_CORE3[0].pc.next[57:0]"
+Toggle hwif_in.WB_PC_CORE3[0].pc.next [14] "logic hwif_in.WB_PC_CORE3[0].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE3[0].pc.next [0] "logic hwif_in.WB_PC_CORE3[0].pc.next[57:0]"
 Toggle 1to0 hwif_in.WB_PC_CORE3[0].pc.next [13] "logic hwif_in.WB_PC_CORE3[0].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE3[0].pc.next [11] "logic hwif_in.WB_PC_CORE3[0].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE3[1].pc.next [57:32] "logic hwif_in.WB_PC_CORE3[1].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE3[1].pc.next [29:19] "logic hwif_in.WB_PC_CORE3[1].pc.next[57:0]"
-Toggle hwif_in.WB_PC_CORE3[1].pc.next [16:14] "logic hwif_in.WB_PC_CORE3[1].pc.next[57:0]"
+Toggle hwif_in.WB_PC_CORE3[1].pc.next [14] "logic hwif_in.WB_PC_CORE3[1].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE3[1].pc.next [0] "logic hwif_in.WB_PC_CORE3[1].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE3[1].pc.next [17] "logic hwif_in.WB_PC_CORE3[1].pc.next[57:0]"
 Toggle 1to0 hwif_in.WB_PC_CORE3[1].pc.next [13] "logic hwif_in.WB_PC_CORE3[1].pc.next[57:0]"
 Toggle 1to0 hwif_in.WB_PC_CORE3[1].pc.next [11] "logic hwif_in.WB_PC_CORE3[1].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE3[2].pc.next [57:32] "logic hwif_in.WB_PC_CORE3[2].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE3[2].pc.next [29:19] "logic hwif_in.WB_PC_CORE3[2].pc.next[57:0]"
-Toggle hwif_in.WB_PC_CORE3[2].pc.next [16:14] "logic hwif_in.WB_PC_CORE3[2].pc.next[57:0]"
+Toggle hwif_in.WB_PC_CORE3[2].pc.next [14] "logic hwif_in.WB_PC_CORE3[2].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE3[2].pc.next [0] "logic hwif_in.WB_PC_CORE3[2].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE3[2].pc.next [17] "logic hwif_in.WB_PC_CORE3[2].pc.next[57:0]"
 Toggle 1to0 hwif_in.WB_PC_CORE3[2].pc.next [13] "logic hwif_in.WB_PC_CORE3[2].pc.next[57:0]"
 Toggle 1to0 hwif_in.WB_PC_CORE3[2].pc.next [11] "logic hwif_in.WB_PC_CORE3[2].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE3[3].pc.next [57:32] "logic hwif_in.WB_PC_CORE3[3].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE3[3].pc.next [29:19] "logic hwif_in.WB_PC_CORE3[3].pc.next[57:0]"
-Toggle hwif_in.WB_PC_CORE3[3].pc.next [16:14] "logic hwif_in.WB_PC_CORE3[3].pc.next[57:0]"
+Toggle hwif_in.WB_PC_CORE3[3].pc.next [14] "logic hwif_in.WB_PC_CORE3[3].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE3[3].pc.next [0] "logic hwif_in.WB_PC_CORE3[3].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE3[3].pc.next [17] "logic hwif_in.WB_PC_CORE3[3].pc.next[57:0]"
 Toggle 1to0 hwif_in.WB_PC_CORE3[3].pc.next [13] "logic hwif_in.WB_PC_CORE3[3].pc.next[57:0]"
 Toggle 1to0 hwif_in.WB_PC_CORE3[3].pc.next [11] "logic hwif_in.WB_PC_CORE3[3].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE3[4].pc.next [57:32] "logic hwif_in.WB_PC_CORE3[4].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE3[4].pc.next [29:19] "logic hwif_in.WB_PC_CORE3[4].pc.next[57:0]"
-Toggle hwif_in.WB_PC_CORE3[4].pc.next [16:13] "logic hwif_in.WB_PC_CORE3[4].pc.next[57:0]"
+Toggle hwif_in.WB_PC_CORE3[4].pc.next [14:13] "logic hwif_in.WB_PC_CORE3[4].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE3[4].pc.next [0] "logic hwif_in.WB_PC_CORE3[4].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE3[4].pc.next [17] "logic hwif_in.WB_PC_CORE3[4].pc.next[57:0]"
 Toggle 1to0 hwif_in.WB_PC_CORE3[4].pc.next [11] "logic hwif_in.WB_PC_CORE3[4].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE3[5].pc.next [57:32] "logic hwif_in.WB_PC_CORE3[5].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE3[5].pc.next [29:19] "logic hwif_in.WB_PC_CORE3[5].pc.next[57:0]"
-Toggle hwif_in.WB_PC_CORE3[5].pc.next [16:13] "logic hwif_in.WB_PC_CORE3[5].pc.next[57:0]"
+Toggle hwif_in.WB_PC_CORE3[5].pc.next [14:13] "logic hwif_in.WB_PC_CORE3[5].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE3[5].pc.next [0] "logic hwif_in.WB_PC_CORE3[5].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE3[5].pc.next [17] "logic hwif_in.WB_PC_CORE3[5].pc.next[57:0]"
 Toggle 1to0 hwif_in.WB_PC_CORE3[5].pc.next [11] "logic hwif_in.WB_PC_CORE3[5].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE3[6].pc.next [57:32] "logic hwif_in.WB_PC_CORE3[6].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE3[6].pc.next [29:19] "logic hwif_in.WB_PC_CORE3[6].pc.next[57:0]"
-Toggle hwif_in.WB_PC_CORE3[6].pc.next [16:13] "logic hwif_in.WB_PC_CORE3[6].pc.next[57:0]"
+Toggle hwif_in.WB_PC_CORE3[6].pc.next [14:13] "logic hwif_in.WB_PC_CORE3[6].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE3[6].pc.next [0] "logic hwif_in.WB_PC_CORE3[6].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE3[6].pc.next [17] "logic hwif_in.WB_PC_CORE3[6].pc.next[57:0]"
 Toggle 1to0 hwif_in.WB_PC_CORE3[6].pc.next [11] "logic hwif_in.WB_PC_CORE3[6].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE3[7].pc.next [57:32] "logic hwif_in.WB_PC_CORE3[7].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE3[7].pc.next [29:19] "logic hwif_in.WB_PC_CORE3[7].pc.next[57:0]"
-Toggle hwif_in.WB_PC_CORE3[7].pc.next [16:13] "logic hwif_in.WB_PC_CORE3[7].pc.next[57:0]"
+Toggle hwif_in.WB_PC_CORE3[7].pc.next [14:13] "logic hwif_in.WB_PC_CORE3[7].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE3[7].pc.next [0] "logic hwif_in.WB_PC_CORE3[7].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE3[7].pc.next [17] "logic hwif_in.WB_PC_CORE3[7].pc.next[57:0]"
 Toggle 1to0 hwif_in.WB_PC_CORE3[7].pc.next [11] "logic hwif_in.WB_PC_CORE3[7].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE2[0].pc.next [57:32] "logic hwif_in.WB_PC_CORE2[0].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE2[0].pc.next [29:19] "logic hwif_in.WB_PC_CORE2[0].pc.next[57:0]"
-Toggle hwif_in.WB_PC_CORE2[0].pc.next [16:14] "logic hwif_in.WB_PC_CORE2[0].pc.next[57:0]"
+Toggle hwif_in.WB_PC_CORE2[0].pc.next [14] "logic hwif_in.WB_PC_CORE2[0].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE2[0].pc.next [0] "logic hwif_in.WB_PC_CORE2[0].pc.next[57:0]"
 Toggle 1to0 hwif_in.WB_PC_CORE2[0].pc.next [13] "logic hwif_in.WB_PC_CORE2[0].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE2[0].pc.next [11] "logic hwif_in.WB_PC_CORE2[0].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE2[1].pc.next [57:32] "logic hwif_in.WB_PC_CORE2[1].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE2[1].pc.next [29:19] "logic hwif_in.WB_PC_CORE2[1].pc.next[57:0]"
-Toggle hwif_in.WB_PC_CORE2[1].pc.next [16:14] "logic hwif_in.WB_PC_CORE2[1].pc.next[57:0]"
+Toggle hwif_in.WB_PC_CORE2[1].pc.next [14] "logic hwif_in.WB_PC_CORE2[1].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE2[1].pc.next [0] "logic hwif_in.WB_PC_CORE2[1].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE2[1].pc.next [17] "logic hwif_in.WB_PC_CORE2[1].pc.next[57:0]"
 Toggle 1to0 hwif_in.WB_PC_CORE2[1].pc.next [13] "logic hwif_in.WB_PC_CORE2[1].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE2[1].pc.next [11] "logic hwif_in.WB_PC_CORE2[1].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE2[2].pc.next [57:32] "logic hwif_in.WB_PC_CORE2[2].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE2[2].pc.next [29:19] "logic hwif_in.WB_PC_CORE2[2].pc.next[57:0]"
-Toggle hwif_in.WB_PC_CORE2[2].pc.next [16:14] "logic hwif_in.WB_PC_CORE2[2].pc.next[57:0]"
+Toggle hwif_in.WB_PC_CORE2[2].pc.next [14] "logic hwif_in.WB_PC_CORE2[2].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE2[2].pc.next [0] "logic hwif_in.WB_PC_CORE2[2].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE2[2].pc.next [17] "logic hwif_in.WB_PC_CORE2[2].pc.next[57:0]"
 Toggle 1to0 hwif_in.WB_PC_CORE2[2].pc.next [13] "logic hwif_in.WB_PC_CORE2[2].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE2[2].pc.next [11] "logic hwif_in.WB_PC_CORE2[2].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE2[3].pc.next [57:32] "logic hwif_in.WB_PC_CORE2[3].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE2[3].pc.next [29:19] "logic hwif_in.WB_PC_CORE2[3].pc.next[57:0]"
-Toggle hwif_in.WB_PC_CORE2[3].pc.next [16:14] "logic hwif_in.WB_PC_CORE2[3].pc.next[57:0]"
+Toggle hwif_in.WB_PC_CORE2[3].pc.next [14] "logic hwif_in.WB_PC_CORE2[3].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE2[3].pc.next [0] "logic hwif_in.WB_PC_CORE2[3].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE2[3].pc.next [17] "logic hwif_in.WB_PC_CORE2[3].pc.next[57:0]"
 Toggle 1to0 hwif_in.WB_PC_CORE2[3].pc.next [13] "logic hwif_in.WB_PC_CORE2[3].pc.next[57:0]"
 Toggle 1to0 hwif_in.WB_PC_CORE2[3].pc.next [11] "logic hwif_in.WB_PC_CORE2[3].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE2[4].pc.next [57:32] "logic hwif_in.WB_PC_CORE2[4].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE2[4].pc.next [29:19] "logic hwif_in.WB_PC_CORE2[4].pc.next[57:0]"
-Toggle hwif_in.WB_PC_CORE2[4].pc.next [16:13] "logic hwif_in.WB_PC_CORE2[4].pc.next[57:0]"
+Toggle hwif_in.WB_PC_CORE2[4].pc.next [14:13] "logic hwif_in.WB_PC_CORE2[4].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE2[4].pc.next [0] "logic hwif_in.WB_PC_CORE2[4].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE2[4].pc.next [17] "logic hwif_in.WB_PC_CORE2[4].pc.next[57:0]"
 Toggle 1to0 hwif_in.WB_PC_CORE2[4].pc.next [11] "logic hwif_in.WB_PC_CORE2[4].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE2[5].pc.next [57:32] "logic hwif_in.WB_PC_CORE2[5].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE2[5].pc.next [29:19] "logic hwif_in.WB_PC_CORE2[5].pc.next[57:0]"
-Toggle hwif_in.WB_PC_CORE2[5].pc.next [16:13] "logic hwif_in.WB_PC_CORE2[5].pc.next[57:0]"
+Toggle hwif_in.WB_PC_CORE2[5].pc.next [14:13] "logic hwif_in.WB_PC_CORE2[5].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE2[5].pc.next [0] "logic hwif_in.WB_PC_CORE2[5].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE2[5].pc.next [17] "logic hwif_in.WB_PC_CORE2[5].pc.next[57:0]"
 Toggle 1to0 hwif_in.WB_PC_CORE2[5].pc.next [11] "logic hwif_in.WB_PC_CORE2[5].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE2[6].pc.next [57:32] "logic hwif_in.WB_PC_CORE2[6].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE2[6].pc.next [29:19] "logic hwif_in.WB_PC_CORE2[6].pc.next[57:0]"
-Toggle hwif_in.WB_PC_CORE2[6].pc.next [16:13] "logic hwif_in.WB_PC_CORE2[6].pc.next[57:0]"
+Toggle hwif_in.WB_PC_CORE2[6].pc.next [14:13] "logic hwif_in.WB_PC_CORE2[6].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE2[6].pc.next [0] "logic hwif_in.WB_PC_CORE2[6].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE2[6].pc.next [17] "logic hwif_in.WB_PC_CORE2[6].pc.next[57:0]"
 Toggle 1to0 hwif_in.WB_PC_CORE2[6].pc.next [11] "logic hwif_in.WB_PC_CORE2[6].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE2[7].pc.next [57:32] "logic hwif_in.WB_PC_CORE2[7].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE2[7].pc.next [29:19] "logic hwif_in.WB_PC_CORE2[7].pc.next[57:0]"
-Toggle hwif_in.WB_PC_CORE2[7].pc.next [16:13] "logic hwif_in.WB_PC_CORE2[7].pc.next[57:0]"
+Toggle hwif_in.WB_PC_CORE2[7].pc.next [14:13] "logic hwif_in.WB_PC_CORE2[7].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE2[7].pc.next [0] "logic hwif_in.WB_PC_CORE2[7].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE2[7].pc.next [17] "logic hwif_in.WB_PC_CORE2[7].pc.next[57:0]"
 Toggle 1to0 hwif_in.WB_PC_CORE2[7].pc.next [11] "logic hwif_in.WB_PC_CORE2[7].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE1[0].pc.next [57:32] "logic hwif_in.WB_PC_CORE1[0].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE1[0].pc.next [29:19] "logic hwif_in.WB_PC_CORE1[0].pc.next[57:0]"
-Toggle hwif_in.WB_PC_CORE1[0].pc.next [16:14] "logic hwif_in.WB_PC_CORE1[0].pc.next[57:0]"
+Toggle hwif_in.WB_PC_CORE1[0].pc.next [14] "logic hwif_in.WB_PC_CORE1[0].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE1[0].pc.next [0] "logic hwif_in.WB_PC_CORE1[0].pc.next[57:0]"
 Toggle 1to0 hwif_in.WB_PC_CORE1[0].pc.next [13] "logic hwif_in.WB_PC_CORE1[0].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE1[0].pc.next [11] "logic hwif_in.WB_PC_CORE1[0].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE1[1].pc.next [57:32] "logic hwif_in.WB_PC_CORE1[1].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE1[1].pc.next [29:19] "logic hwif_in.WB_PC_CORE1[1].pc.next[57:0]"
-Toggle hwif_in.WB_PC_CORE1[1].pc.next [16:14] "logic hwif_in.WB_PC_CORE1[1].pc.next[57:0]"
+Toggle hwif_in.WB_PC_CORE1[1].pc.next [14] "logic hwif_in.WB_PC_CORE1[1].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE1[1].pc.next [0] "logic hwif_in.WB_PC_CORE1[1].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE1[1].pc.next [17] "logic hwif_in.WB_PC_CORE1[1].pc.next[57:0]"
 Toggle 1to0 hwif_in.WB_PC_CORE1[1].pc.next [13] "logic hwif_in.WB_PC_CORE1[1].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE1[1].pc.next [11] "logic hwif_in.WB_PC_CORE1[1].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE1[2].pc.next [57:32] "logic hwif_in.WB_PC_CORE1[2].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE1[2].pc.next [29:19] "logic hwif_in.WB_PC_CORE1[2].pc.next[57:0]"
-Toggle hwif_in.WB_PC_CORE1[2].pc.next [16:14] "logic hwif_in.WB_PC_CORE1[2].pc.next[57:0]"
+Toggle hwif_in.WB_PC_CORE1[2].pc.next [14] "logic hwif_in.WB_PC_CORE1[2].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE1[2].pc.next [0] "logic hwif_in.WB_PC_CORE1[2].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE1[2].pc.next [17] "logic hwif_in.WB_PC_CORE1[2].pc.next[57:0]"
 Toggle 1to0 hwif_in.WB_PC_CORE1[2].pc.next [13] "logic hwif_in.WB_PC_CORE1[2].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE1[2].pc.next [11] "logic hwif_in.WB_PC_CORE1[2].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE1[3].pc.next [57:32] "logic hwif_in.WB_PC_CORE1[3].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE1[3].pc.next [29:19] "logic hwif_in.WB_PC_CORE1[3].pc.next[57:0]"
-Toggle hwif_in.WB_PC_CORE1[3].pc.next [16:14] "logic hwif_in.WB_PC_CORE1[3].pc.next[57:0]"
+Toggle hwif_in.WB_PC_CORE1[3].pc.next [14] "logic hwif_in.WB_PC_CORE1[3].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE1[3].pc.next [0] "logic hwif_in.WB_PC_CORE1[3].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE1[3].pc.next [17] "logic hwif_in.WB_PC_CORE1[3].pc.next[57:0]"
 Toggle 1to0 hwif_in.WB_PC_CORE1[3].pc.next [13] "logic hwif_in.WB_PC_CORE1[3].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE1[3].pc.next [11] "logic hwif_in.WB_PC_CORE1[3].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE1[4].pc.next [57:32] "logic hwif_in.WB_PC_CORE1[4].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE1[4].pc.next [29:19] "logic hwif_in.WB_PC_CORE1[4].pc.next[57:0]"
-Toggle hwif_in.WB_PC_CORE1[4].pc.next [16:13] "logic hwif_in.WB_PC_CORE1[4].pc.next[57:0]"
+Toggle hwif_in.WB_PC_CORE1[4].pc.next [14:13] "logic hwif_in.WB_PC_CORE1[4].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE1[4].pc.next [0] "logic hwif_in.WB_PC_CORE1[4].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE1[4].pc.next [17] "logic hwif_in.WB_PC_CORE1[4].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE1[4].pc.next [11] "logic hwif_in.WB_PC_CORE1[4].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE1[5].pc.next [57:32] "logic hwif_in.WB_PC_CORE1[5].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE1[5].pc.next [29:19] "logic hwif_in.WB_PC_CORE1[5].pc.next[57:0]"
-Toggle hwif_in.WB_PC_CORE1[5].pc.next [16:13] "logic hwif_in.WB_PC_CORE1[5].pc.next[57:0]"
+Toggle hwif_in.WB_PC_CORE1[5].pc.next [14:13] "logic hwif_in.WB_PC_CORE1[5].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE1[5].pc.next [0] "logic hwif_in.WB_PC_CORE1[5].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE1[5].pc.next [17] "logic hwif_in.WB_PC_CORE1[5].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE1[5].pc.next [11] "logic hwif_in.WB_PC_CORE1[5].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE1[6].pc.next [57:32] "logic hwif_in.WB_PC_CORE1[6].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE1[6].pc.next [29:19] "logic hwif_in.WB_PC_CORE1[6].pc.next[57:0]"
-Toggle hwif_in.WB_PC_CORE1[6].pc.next [16:13] "logic hwif_in.WB_PC_CORE1[6].pc.next[57:0]"
+Toggle hwif_in.WB_PC_CORE1[6].pc.next [14:13] "logic hwif_in.WB_PC_CORE1[6].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE1[6].pc.next [0] "logic hwif_in.WB_PC_CORE1[6].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE1[6].pc.next [17] "logic hwif_in.WB_PC_CORE1[6].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE1[6].pc.next [11] "logic hwif_in.WB_PC_CORE1[6].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE1[7].pc.next [57:32] "logic hwif_in.WB_PC_CORE1[7].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE1[7].pc.next [29:19] "logic hwif_in.WB_PC_CORE1[7].pc.next[57:0]"
-Toggle hwif_in.WB_PC_CORE1[7].pc.next [16:13] "logic hwif_in.WB_PC_CORE1[7].pc.next[57:0]"
+Toggle hwif_in.WB_PC_CORE1[7].pc.next [14:13] "logic hwif_in.WB_PC_CORE1[7].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE1[7].pc.next [0] "logic hwif_in.WB_PC_CORE1[7].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE1[7].pc.next [17] "logic hwif_in.WB_PC_CORE1[7].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE1[7].pc.next [11] "logic hwif_in.WB_PC_CORE1[7].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE0[0].pc.next [57:32] "logic hwif_in.WB_PC_CORE0[0].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE0[0].pc.next [29:19] "logic hwif_in.WB_PC_CORE0[0].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE0[0].pc.next [0] "logic hwif_in.WB_PC_CORE0[0].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE0[1].pc.next [57:32] "logic hwif_in.WB_PC_CORE0[1].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE0[1].pc.next [29:19] "logic hwif_in.WB_PC_CORE0[1].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE0[1].pc.next [0] "logic hwif_in.WB_PC_CORE0[1].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE0[1].pc.next [17] "logic hwif_in.WB_PC_CORE0[1].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE0[2].pc.next [57:32] "logic hwif_in.WB_PC_CORE0[2].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE0[2].pc.next [29:19] "logic hwif_in.WB_PC_CORE0[2].pc.next[57:0]"
-Toggle hwif_in.WB_PC_CORE0[2].pc.next [16:15] "logic hwif_in.WB_PC_CORE0[2].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE0[2].pc.next [0] "logic hwif_in.WB_PC_CORE0[2].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE0[2].pc.next [17] "logic hwif_in.WB_PC_CORE0[2].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE0[3].pc.next [57:32] "logic hwif_in.WB_PC_CORE0[3].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE0[3].pc.next [29:19] "logic hwif_in.WB_PC_CORE0[3].pc.next[57:0]"
-Toggle hwif_in.WB_PC_CORE0[3].pc.next [16:15] "logic hwif_in.WB_PC_CORE0[3].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE0[3].pc.next [0] "logic hwif_in.WB_PC_CORE0[3].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE0[3].pc.next [17] "logic hwif_in.WB_PC_CORE0[3].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE0[4].pc.next [57:32] "logic hwif_in.WB_PC_CORE0[4].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE0[4].pc.next [29:19] "logic hwif_in.WB_PC_CORE0[4].pc.next[57:0]"
-Toggle hwif_in.WB_PC_CORE0[4].pc.next [16:15] "logic hwif_in.WB_PC_CORE0[4].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE0[4].pc.next [0] "logic hwif_in.WB_PC_CORE0[4].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE0[4].pc.next [17] "logic hwif_in.WB_PC_CORE0[4].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE0[5].pc.next [57:32] "logic hwif_in.WB_PC_CORE0[5].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE0[5].pc.next [29:19] "logic hwif_in.WB_PC_CORE0[5].pc.next[57:0]"
-Toggle hwif_in.WB_PC_CORE0[5].pc.next [16:15] "logic hwif_in.WB_PC_CORE0[5].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE0[5].pc.next [0] "logic hwif_in.WB_PC_CORE0[5].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE0[5].pc.next [17] "logic hwif_in.WB_PC_CORE0[5].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE0[6].pc.next [57:32] "logic hwif_in.WB_PC_CORE0[6].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE0[6].pc.next [29:19] "logic hwif_in.WB_PC_CORE0[6].pc.next[57:0]"
-Toggle hwif_in.WB_PC_CORE0[6].pc.next [16:15] "logic hwif_in.WB_PC_CORE0[6].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE0[6].pc.next [0] "logic hwif_in.WB_PC_CORE0[6].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE0[6].pc.next [17] "logic hwif_in.WB_PC_CORE0[6].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE0[7].pc.next [57:32] "logic hwif_in.WB_PC_CORE0[7].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE0[7].pc.next [29:19] "logic hwif_in.WB_PC_CORE0[7].pc.next[57:0]"
-Toggle hwif_in.WB_PC_CORE0[7].pc.next [16:15] "logic hwif_in.WB_PC_CORE0[7].pc.next[57:0]"
 Toggle hwif_in.WB_PC_CORE0[7].pc.next [0] "logic hwif_in.WB_PC_CORE0[7].pc.next[57:0]"
-Toggle 1to0 hwif_in.WB_PC_CORE0[7].pc.next [17] "logic hwif_in.WB_PC_CORE0[7].pc.next[57:0]"
 Toggle hwif_in.TEST_CTRL.data.next "logic hwif_in.TEST_CTRL.data.next[31:0]"
 Toggle hwif_in.RESET_CTRL.rd_data.core0_reset_pulse_start_n0_scan "logic hwif_in.RESET_CTRL.rd_data.core0_reset_pulse_start_n0_scan"
 Toggle hwif_in.RESET_CTRL.rd_data.core1_reset_pulse_start_n0_scan "logic hwif_in.RESET_CTRL.rd_data.core1_reset_pulse_start_n0_scan"
 Toggle hwif_in.RESET_CTRL.rd_data.core2_reset_pulse_start_n0_scan "logic hwif_in.RESET_CTRL.rd_data.core2_reset_pulse_start_n0_scan"
 Toggle hwif_in.RESET_CTRL.rd_data.core3_reset_pulse_start_n0_scan "logic hwif_in.RESET_CTRL.rd_data.core3_reset_pulse_start_n0_scan"
 
-CHECKSUM: "4172558230 1419707144"
+CHECKSUM: "1212506626 3772748559"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_i2c_wrap.gen_i2cs[0].u_i2c.u_i2c_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
-Toggle 1to0 s_axil_araddr [1:0] "net s_axil_araddr[7:0]"
-Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.ACQDATA.rd_data._reserved_31_11 "logic hwif_in.ACQDATA.rd_data._reserved_31_11[20:0]"
-Toggle hwif_in.TARGET_FIFO_STATUS.ACQLVL.next [11:6] "logic hwif_in.TARGET_FIFO_STATUS.ACQLVL.next[11:0]"
+Toggle hwif_in.TARGET_FIFO_STATUS.ACQLVL.next [11:7] "logic hwif_in.TARGET_FIFO_STATUS.ACQLVL.next[11:0]"
 Toggle hwif_in.TARGET_FIFO_STATUS.TXLVL.next [11:7] "logic hwif_in.TARGET_FIFO_STATUS.TXLVL.next[11:0]"
 Toggle hwif_in.HOST_FIFO_STATUS.RXLVL.next [11:7] "logic hwif_in.HOST_FIFO_STATUS.RXLVL.next[11:0]"
 Toggle hwif_in.HOST_FIFO_STATUS.FMTLVL.next [11:7] "logic hwif_in.HOST_FIFO_STATUS.FMTLVL.next[11:0]"
 Toggle hwif_in.RDATA.rd_data._reserved_31_8 "logic hwif_in.RDATA.rd_data._reserved_31_8[23:0]"
 Toggle hwif_out.TARGET_ACK_CTRL.NBYTES.value [8:2] "logic hwif_out.TARGET_ACK_CTRL.NBYTES.value[8:0]"
 
-CHECKSUM: "4172558230 1419707144"
+CHECKSUM: "1212506626 3772748559"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_i2c_wrap.gen_i2cs[1].u_i2c.u_i2c_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
 Toggle s_axil_arready "logic s_axil_arready"
-Toggle 1to0 s_axil_araddr [1:0] "net s_axil_araddr[7:0]"
 Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.CONTROLLER_EVENTS.BUS_TIMEOUT.next "logic hwif_in.CONTROLLER_EVENTS.BUS_TIMEOUT.next"
 Toggle hwif_in.ACQDATA.rd_data._reserved_31_11 "logic hwif_in.ACQDATA.rd_data._reserved_31_11[20:0]"
-Toggle hwif_in.TARGET_FIFO_STATUS.ACQLVL.next [11:6] "logic hwif_in.TARGET_FIFO_STATUS.ACQLVL.next[11:0]"
+Toggle hwif_in.TARGET_FIFO_STATUS.ACQLVL.next [11:7] "logic hwif_in.TARGET_FIFO_STATUS.ACQLVL.next[11:0]"
 Toggle hwif_in.TARGET_FIFO_STATUS.TXLVL.next [11:7] "logic hwif_in.TARGET_FIFO_STATUS.TXLVL.next[11:0]"
 Toggle hwif_in.HOST_FIFO_STATUS.RXLVL.next [11:7] "logic hwif_in.HOST_FIFO_STATUS.RXLVL.next[11:0]"
 Toggle hwif_in.HOST_FIFO_STATUS.FMTLVL.next [11:7] "logic hwif_in.HOST_FIFO_STATUS.FMTLVL.next[11:0]"
 Toggle hwif_in.RDATA.rd_data._reserved_31_8 "logic hwif_in.RDATA.rd_data._reserved_31_8[23:0]"
 
-CHECKSUM: "3349051658 973666922"
+CHECKSUM: "466390652 973666922"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_i2c_wrap.u_i2c_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
-Toggle s_axil_arready "logic s_axil_arready"
-Toggle 1to0 s_axil_araddr [1:0] "net s_axil_araddr[3:0]"
 Toggle s_axil_rdata [31:9] "logic s_axil_rdata[31:0]"
 Toggle s_axil_rdata [7:5] "logic s_axil_rdata[31:0]"
 Toggle s_axil_rdata [3:1] "logic s_axil_rdata[31:0]"
-Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "4223574656 786261837"
+CHECKSUM: "3091794880 756221434"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_efuse_wrapper.u_efuse_interface_controller.u_efuse_interface_ctrl_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_apb_paddr [1:0] "net s_apb_paddr[4:0]"
-Toggle s_apb_pslverr "logic s_apb_pslverr"
-Toggle hwif_in.EFUSE_READ_INTERFACE_READ_DATA.dout.next [26] "logic hwif_in.EFUSE_READ_INTERFACE_READ_DATA.dout.next[31:0]"
-Toggle hwif_in.EFUSE_READ_INTERFACE_READ_DATA.dout.next [24] "logic hwif_in.EFUSE_READ_INTERFACE_READ_DATA.dout.next[31:0]"
-Toggle hwif_in.EFUSE_READ_INTERFACE_READ_DATA.dout.next [21] "logic hwif_in.EFUSE_READ_INTERFACE_READ_DATA.dout.next[31:0]"
-Toggle hwif_in.EFUSE_READ_INTERFACE_READ_DATA.dout.next [17:16] "logic hwif_in.EFUSE_READ_INTERFACE_READ_DATA.dout.next[31:0]"
-Toggle hwif_in.EFUSE_READ_INTERFACE_READ_DATA.dout.next [14] "logic hwif_in.EFUSE_READ_INTERFACE_READ_DATA.dout.next[31:0]"
-Toggle hwif_in.EFUSE_READ_INTERFACE_READ_DATA.dout.next [12] "logic hwif_in.EFUSE_READ_INTERFACE_READ_DATA.dout.next[31:0]"
-Toggle hwif_in.EFUSE_READ_INTERFACE_READ_DATA.dout.next [10] "logic hwif_in.EFUSE_READ_INTERFACE_READ_DATA.dout.next[31:0]"
-Toggle hwif_in.EFUSE_READ_INTERFACE_READ_DATA.dout.next [7:6] "logic hwif_in.EFUSE_READ_INTERFACE_READ_DATA.dout.next[31:0]"
-Toggle 1to0 hwif_in.EFUSE_READ_INTERFACE_READ_DATA.dout.next [30] "logic hwif_in.EFUSE_READ_INTERFACE_READ_DATA.dout.next[31:0]"
-Toggle hwif_in.EFUSE_PROGRAM_INTERFACE_READ_DATA.dout.next [30] "logic hwif_in.EFUSE_PROGRAM_INTERFACE_READ_DATA.dout.next[31:0]"
-Toggle hwif_in.EFUSE_PROGRAM_INTERFACE_READ_DATA.dout.next [26] "logic hwif_in.EFUSE_PROGRAM_INTERFACE_READ_DATA.dout.next[31:0]"
-Toggle hwif_in.EFUSE_PROGRAM_INTERFACE_READ_DATA.dout.next [24] "logic hwif_in.EFUSE_PROGRAM_INTERFACE_READ_DATA.dout.next[31:0]"
 Toggle hwif_in.EFUSE_PROGRAM_INTERFACE_READ_DATA.dout.next [21] "logic hwif_in.EFUSE_PROGRAM_INTERFACE_READ_DATA.dout.next[31:0]"
-Toggle hwif_in.EFUSE_PROGRAM_INTERFACE_READ_DATA.dout.next [17:16] "logic hwif_in.EFUSE_PROGRAM_INTERFACE_READ_DATA.dout.next[31:0]"
-Toggle hwif_in.EFUSE_PROGRAM_INTERFACE_READ_DATA.dout.next [14] "logic hwif_in.EFUSE_PROGRAM_INTERFACE_READ_DATA.dout.next[31:0]"
 Toggle hwif_in.EFUSE_PROGRAM_INTERFACE_READ_DATA.dout.next [12] "logic hwif_in.EFUSE_PROGRAM_INTERFACE_READ_DATA.dout.next[31:0]"
-Toggle hwif_in.EFUSE_PROGRAM_INTERFACE_READ_DATA.dout.next [10] "logic hwif_in.EFUSE_PROGRAM_INTERFACE_READ_DATA.dout.next[31:0]"
-Toggle hwif_in.EFUSE_PROGRAM_INTERFACE_READ_DATA.dout.next [7:5] "logic hwif_in.EFUSE_PROGRAM_INTERFACE_READ_DATA.dout.next[31:0]"
 
-CHECKSUM: "1853088009 4264359562"
+CHECKSUM: "17833164 1207154428"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_misc_wrap.u_smc_chip_config_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
-Toggle s_axil_arready "logic s_axil_arready"
 Toggle s_axil_rdata [31:17] "logic s_axil_rdata[31:0]"
 Toggle s_axil_rdata [15:8] "logic s_axil_rdata[31:0]"
 Toggle s_axil_rdata [3:1] "logic s_axil_rdata[31:0]"
-Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.CHIPLET_TYPE.chiplet_type.next "logic hwif_in.CHIPLET_TYPE.chiplet_type.next[31:0]"
 
-CHECKSUM: "2524040821 3233800566"
+CHECKSUM: "2787728678 3233800566"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_misc_wrap.u_smc_ndm_reset_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
-Toggle s_axil_arready "logic s_axil_arready"
-Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.NDMRESET_CLUSTER_COUNT.ndmreset_cluster_count.next "logic hwif_in.NDMRESET_CLUSTER_COUNT.ndmreset_cluster_count.next[7:0]"
 Toggle hwif_in.NDMRESET_REQUEST.ndmreset_request.next [31:4] "logic hwif_in.NDMRESET_REQUEST.ndmreset_request.next[31:0]"
 
-CHECKSUM: "1744798097 1350281502"
-INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_misc_wrap.u_smc_scratch_reg_cold
-ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
-Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
-
-CHECKSUM: "1744798097 1350281502"
+CHECKSUM: "4227513435 106992537"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_misc_wrap.u_smc_scratch_reg_cold_warm
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
 Toggle s_axil_arready "logic s_axil_arready"
-Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 
-CHECKSUM: "1456691585 306831124"
+CHECKSUM: "781381871 2107095351"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_reset_unit.u_reset_unit_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
-Toggle s_axil_araddr [1:0] "net s_axil_araddr[7:0]"
-Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.ISOLATE_REQ_SMC_REG.rd_data._reserved_31_1 "logic hwif_in.ISOLATE_REQ_SMC_REG.rd_data._reserved_31_1[30:0]"
 
-CHECKSUM: "2028992760 1716376841"
+CHECKSUM: "2748716894 1653392960"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_system_timer_octs.u_reg
 ANNOTATION: "SMC-A12-REGBLOCK-FIELDS-REVIEWED: design engineering reviewed these PeakRDL register-block fields and interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
-Toggle s_axil_bresp [1] "logic s_axil_bresp[1:0]"
-Toggle s_axil_rresp [1] "logic s_axil_rresp[1:0]"
 Toggle hwif_in.CREDIT_EXPIRED.rd_data.MAX_CYCLES_EXPIRED [31:18] "logic hwif_in.CREDIT_EXPIRED.rd_data.MAX_CYCLES_EXPIRED[31:0]"
 Toggle 1to0 hwif_in.CREDIT_EXPIRED.rd_data.MAX_CYCLES_EXPIRED [17] "logic hwif_in.CREDIT_EXPIRED.rd_data.MAX_CYCLES_EXPIRED[31:0]"

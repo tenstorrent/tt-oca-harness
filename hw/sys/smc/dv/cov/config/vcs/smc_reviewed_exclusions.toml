@@ -220,7 +220,7 @@ toggles = ["bus_active_o", "clk_i", "enable_i", "irq_en_i", "irq_o", "irq_test_i
 class = "R2-FABRIC-WINDOWS"
 list = 3
 module = "axi_filter_wrap"
-toggles = ["axi_filtered_out_req_o.*", "axi_filtered_out_resp_i.*", "axi_in_req_i.*", "axi_in_resp_o.*", "filter_ctrl_i[*].*", "filter_status_o[*].*", "clk_i", "filter_skip_i", "rst_ni", "test_en_i"]
+toggles = ["axi_filtered_out_req_o.*", "axi_filtered_out_resp_i.*", "axi_in_req_i.*", "axi_in_resp_o.*", "filter_ctrl_i[*].*", "filter_status_o[*].*", "clk_i", "filter_skip_i", "rst_ni"]
 
 [[object]]
 class = "R2-FABRIC-WINDOWS"
@@ -238,7 +238,7 @@ toggles = ["axi_in_req_i.*", "axi_in_resp_o.*", "axi_out_req_o.*", "axi_out_resp
 class = "R9-PERIPHERAL-FIELDS"
 list = 3
 module = "axi_lite_mailbox_unit"
-toggles = ["mailbox_axi_req_i.*", "mailbox_axi_resp_o.*", "clk_i", "inbound_interrupt_o", "outbound_interrupt_o", "rst_ni", "test_en_i"]
+toggles = ["mailbox_axi_req_i.*", "mailbox_axi_resp_o.*", "clk_i", "inbound_interrupt_o", "outbound_interrupt_o", "rst_ni"]
 
 [[object]]
 class = "R2-FABRIC-WINDOWS"
@@ -356,7 +356,7 @@ conditions = [["(inbound_filter_ctrl_o[7].FILTER_CONFIG.locked.value && (inbound
 class = "R2-FABRIC-WINDOWS"
 list = 1
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_input_fabric.u_smc_sys_inbound_filter"
-toggles = ["filter_ctrl_i[*].END_ADDR.*", "filter_status_o[*].END_ADDR.*", "filter_status_o[*].FILTER_CONFIG.*", "axi_filtered_out_req_o.ar.addr", "axi_filtered_out_req_o.ar.burst", "axi_filtered_out_req_o.ar.size", "axi_filtered_out_req_o.ar.user", "axi_filtered_out_req_o.aw.addr", "axi_filtered_out_req_o.aw.atop", "axi_filtered_out_req_o.aw.burst", "axi_filtered_out_req_o.aw.len", "axi_filtered_out_req_o.aw.user", "axi_filtered_out_resp_i.ar_ready", "axi_filtered_out_resp_i.aw_ready", "axi_filtered_out_resp_i.b.resp", "axi_filtered_out_resp_i.b.user", "axi_filtered_out_resp_i.r.resp", "axi_filtered_out_resp_i.r.user", "axi_filtered_out_resp_i.w_ready", "axi_in_req_i.ar.addr", "axi_in_req_i.ar.burst", "axi_in_req_i.ar.user", "axi_in_req_i.aw.addr", "axi_in_req_i.aw.atop", "axi_in_req_i.aw.burst", "axi_in_req_i.aw.len", "axi_in_req_i.aw.user", "axi_in_resp_o.ar_ready", "axi_in_resp_o.aw_ready", "axi_in_resp_o.b.resp", "axi_in_resp_o.b.user", "axi_in_resp_o.r.user", "axi_in_resp_o.w_ready", "filter_ctrl_i[0].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[1].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[2].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[3].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[4].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[5].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[6].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[7].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[8].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[9].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[0].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[10].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[11].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[12].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[13].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[15].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[1].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[2].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[3].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[4].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[5].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[6].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[7].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[8].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[9].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[0].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[12].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[1].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[2].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[3].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[4].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[5].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[6].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[7].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[8].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[9].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[0].FILTER_CONFIG.group_id.value", "filter_ctrl_i[10].FILTER_CONFIG.group_id.value", "filter_ctrl_i[11].FILTER_CONFIG.group_id.value", "filter_ctrl_i[12].FILTER_CONFIG.group_id.value", "filter_ctrl_i[13].FILTER_CONFIG.group_id.value", "filter_ctrl_i[15].FILTER_CONFIG.group_id.value", "filter_ctrl_i[1].FILTER_CONFIG.group_id.value", "filter_ctrl_i[2].FILTER_CONFIG.group_id.value", "filter_ctrl_i[3].FILTER_CONFIG.group_id.value", "filter_ctrl_i[4].FILTER_CONFIG.group_id.value", "filter_ctrl_i[5].FILTER_CONFIG.group_id.value", "filter_ctrl_i[6].FILTER_CONFIG.group_id.value", "filter_ctrl_i[7].FILTER_CONFIG.group_id.value", "filter_ctrl_i[8].FILTER_CONFIG.group_id.value", "filter_ctrl_i[9].FILTER_CONFIG.group_id.value", "filter_ctrl_i[0].FILTER_CONFIG.locked.value", "filter_ctrl_i[11].FILTER_CONFIG.locked.value", "filter_ctrl_i[12].FILTER_CONFIG.locked.value", "filter_ctrl_i[13].FILTER_CONFIG.locked.value", "filter_ctrl_i[14].FILTER_CONFIG.locked.value", "filter_ctrl_i[15].FILTER_CONFIG.locked.value", "filter_ctrl_i[1].FILTER_CONFIG.locked.value", "filter_ctrl_i[2].FILTER_CONFIG.locked.value", "filter_ctrl_i[3].FILTER_CONFIG.locked.value", "filter_ctrl_i[4].FILTER_CONFIG.locked.value", "filter_ctrl_i[5].FILTER_CONFIG.locked.value", "filter_ctrl_i[6].FILTER_CONFIG.locked.value", "filter_ctrl_i[7].FILTER_CONFIG.locked.value", "filter_ctrl_i[8].FILTER_CONFIG.locked.value", "filter_ctrl_i[9].FILTER_CONFIG.locked.value", "filter_ctrl_i[0].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[13].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[1].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[2].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[3].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[4].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[5].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[6].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[7].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[8].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[9].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[0].FILTER_CONFIG.src_id.value", "filter_ctrl_i[10].FILTER_CONFIG.src_id.value", "filter_ctrl_i[11].FILTER_CONFIG.src_id.value", "filter_ctrl_i[12].FILTER_CONFIG.src_id.value", "filter_ctrl_i[13].FILTER_CONFIG.src_id.value", "filter_ctrl_i[15].FILTER_CONFIG.src_id.value", "filter_ctrl_i[1].FILTER_CONFIG.src_id.value", "filter_ctrl_i[2].FILTER_CONFIG.src_id.value", "filter_ctrl_i[3].FILTER_CONFIG.src_id.value", "filter_ctrl_i[4].FILTER_CONFIG.src_id.value", "filter_ctrl_i[5].FILTER_CONFIG.src_id.value", "filter_ctrl_i[6].FILTER_CONFIG.src_id.value", "filter_ctrl_i[7].FILTER_CONFIG.src_id.value", "filter_ctrl_i[8].FILTER_CONFIG.src_id.value", "filter_ctrl_i[9].FILTER_CONFIG.src_id.value", "filter_ctrl_i[0].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[1].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[2].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[3].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[4].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[5].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[6].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[7].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[8].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[9].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[0].START_ADDR.start_addr.value", "filter_ctrl_i[11].START_ADDR.start_addr.value", "filter_ctrl_i[12].START_ADDR.start_addr.value", "filter_ctrl_i[13].START_ADDR.start_addr.value", "filter_ctrl_i[14].START_ADDR.start_addr.value", "filter_ctrl_i[15].START_ADDR.start_addr.value", "filter_ctrl_i[1].START_ADDR.start_addr.value", "filter_ctrl_i[2].START_ADDR.start_addr.value", "filter_ctrl_i[3].START_ADDR.start_addr.value", "filter_ctrl_i[4].START_ADDR.start_addr.value", "filter_ctrl_i[5].START_ADDR.start_addr.value", "filter_ctrl_i[6].START_ADDR.start_addr.value", "filter_ctrl_i[7].START_ADDR.start_addr.value", "filter_ctrl_i[8].START_ADDR.start_addr.value", "filter_ctrl_i[9].START_ADDR.start_addr.value", "filter_status_o[0].START_ADDR.start_addr.next", "filter_status_o[12].START_ADDR.start_addr.next", "filter_status_o[13].START_ADDR.start_addr.next", "filter_status_o[15].START_ADDR.start_addr.next", "filter_status_o[1].START_ADDR.start_addr.next", "filter_status_o[2].START_ADDR.start_addr.next", "filter_status_o[3].START_ADDR.start_addr.next", "filter_status_o[4].START_ADDR.start_addr.next", "filter_status_o[5].START_ADDR.start_addr.next", "filter_status_o[6].START_ADDR.start_addr.next", "filter_status_o[7].START_ADDR.start_addr.next", "filter_status_o[8].START_ADDR.start_addr.next", "filter_status_o[9].START_ADDR.start_addr.next", "test_en_i"]
+toggles = ["filter_ctrl_i[*].END_ADDR.*", "filter_status_o[*].END_ADDR.*", "filter_status_o[*].FILTER_CONFIG.*", "axi_filtered_out_req_o.ar.addr", "axi_filtered_out_req_o.ar.burst", "axi_filtered_out_req_o.ar.size", "axi_filtered_out_req_o.ar.user", "axi_filtered_out_req_o.aw.addr", "axi_filtered_out_req_o.aw.atop", "axi_filtered_out_req_o.aw.burst", "axi_filtered_out_req_o.aw.len", "axi_filtered_out_req_o.aw.user", "axi_filtered_out_resp_i.ar_ready", "axi_filtered_out_resp_i.aw_ready", "axi_filtered_out_resp_i.b.resp", "axi_filtered_out_resp_i.b.user", "axi_filtered_out_resp_i.r.resp", "axi_filtered_out_resp_i.r.user", "axi_filtered_out_resp_i.w_ready", "axi_in_req_i.ar.addr", "axi_in_req_i.ar.burst", "axi_in_req_i.ar.user", "axi_in_req_i.aw.addr", "axi_in_req_i.aw.atop", "axi_in_req_i.aw.burst", "axi_in_req_i.aw.len", "axi_in_req_i.aw.user", "axi_in_resp_o.ar_ready", "axi_in_resp_o.aw_ready", "axi_in_resp_o.b.resp", "axi_in_resp_o.b.user", "axi_in_resp_o.r.user", "axi_in_resp_o.w_ready", "filter_ctrl_i[0].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[1].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[2].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[3].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[4].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[5].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[6].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[7].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[8].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[9].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[0].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[10].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[11].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[12].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[13].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[15].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[1].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[2].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[3].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[4].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[5].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[6].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[7].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[8].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[9].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[0].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[12].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[1].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[2].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[3].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[4].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[5].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[6].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[7].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[8].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[9].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[0].FILTER_CONFIG.group_id.value", "filter_ctrl_i[10].FILTER_CONFIG.group_id.value", "filter_ctrl_i[11].FILTER_CONFIG.group_id.value", "filter_ctrl_i[12].FILTER_CONFIG.group_id.value", "filter_ctrl_i[13].FILTER_CONFIG.group_id.value", "filter_ctrl_i[15].FILTER_CONFIG.group_id.value", "filter_ctrl_i[1].FILTER_CONFIG.group_id.value", "filter_ctrl_i[2].FILTER_CONFIG.group_id.value", "filter_ctrl_i[3].FILTER_CONFIG.group_id.value", "filter_ctrl_i[4].FILTER_CONFIG.group_id.value", "filter_ctrl_i[5].FILTER_CONFIG.group_id.value", "filter_ctrl_i[6].FILTER_CONFIG.group_id.value", "filter_ctrl_i[7].FILTER_CONFIG.group_id.value", "filter_ctrl_i[8].FILTER_CONFIG.group_id.value", "filter_ctrl_i[9].FILTER_CONFIG.group_id.value", "filter_ctrl_i[0].FILTER_CONFIG.locked.value", "filter_ctrl_i[11].FILTER_CONFIG.locked.value", "filter_ctrl_i[12].FILTER_CONFIG.locked.value", "filter_ctrl_i[13].FILTER_CONFIG.locked.value", "filter_ctrl_i[14].FILTER_CONFIG.locked.value", "filter_ctrl_i[15].FILTER_CONFIG.locked.value", "filter_ctrl_i[1].FILTER_CONFIG.locked.value", "filter_ctrl_i[2].FILTER_CONFIG.locked.value", "filter_ctrl_i[3].FILTER_CONFIG.locked.value", "filter_ctrl_i[4].FILTER_CONFIG.locked.value", "filter_ctrl_i[5].FILTER_CONFIG.locked.value", "filter_ctrl_i[6].FILTER_CONFIG.locked.value", "filter_ctrl_i[7].FILTER_CONFIG.locked.value", "filter_ctrl_i[8].FILTER_CONFIG.locked.value", "filter_ctrl_i[9].FILTER_CONFIG.locked.value", "filter_ctrl_i[0].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[13].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[1].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[2].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[3].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[4].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[5].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[6].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[7].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[8].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[9].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[0].FILTER_CONFIG.src_id.value", "filter_ctrl_i[10].FILTER_CONFIG.src_id.value", "filter_ctrl_i[11].FILTER_CONFIG.src_id.value", "filter_ctrl_i[12].FILTER_CONFIG.src_id.value", "filter_ctrl_i[13].FILTER_CONFIG.src_id.value", "filter_ctrl_i[15].FILTER_CONFIG.src_id.value", "filter_ctrl_i[1].FILTER_CONFIG.src_id.value", "filter_ctrl_i[2].FILTER_CONFIG.src_id.value", "filter_ctrl_i[3].FILTER_CONFIG.src_id.value", "filter_ctrl_i[4].FILTER_CONFIG.src_id.value", "filter_ctrl_i[5].FILTER_CONFIG.src_id.value", "filter_ctrl_i[6].FILTER_CONFIG.src_id.value", "filter_ctrl_i[7].FILTER_CONFIG.src_id.value", "filter_ctrl_i[8].FILTER_CONFIG.src_id.value", "filter_ctrl_i[9].FILTER_CONFIG.src_id.value", "filter_ctrl_i[0].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[1].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[2].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[3].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[4].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[5].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[6].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[7].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[8].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[9].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[0].START_ADDR.start_addr.value", "filter_ctrl_i[11].START_ADDR.start_addr.value", "filter_ctrl_i[12].START_ADDR.start_addr.value", "filter_ctrl_i[13].START_ADDR.start_addr.value", "filter_ctrl_i[14].START_ADDR.start_addr.value", "filter_ctrl_i[15].START_ADDR.start_addr.value", "filter_ctrl_i[1].START_ADDR.start_addr.value", "filter_ctrl_i[2].START_ADDR.start_addr.value", "filter_ctrl_i[3].START_ADDR.start_addr.value", "filter_ctrl_i[4].START_ADDR.start_addr.value", "filter_ctrl_i[5].START_ADDR.start_addr.value", "filter_ctrl_i[6].START_ADDR.start_addr.value", "filter_ctrl_i[7].START_ADDR.start_addr.value", "filter_ctrl_i[8].START_ADDR.start_addr.value", "filter_ctrl_i[9].START_ADDR.start_addr.value", "filter_status_o[0].START_ADDR.start_addr.next", "filter_status_o[12].START_ADDR.start_addr.next", "filter_status_o[13].START_ADDR.start_addr.next", "filter_status_o[15].START_ADDR.start_addr.next", "filter_status_o[1].START_ADDR.start_addr.next", "filter_status_o[2].START_ADDR.start_addr.next", "filter_status_o[3].START_ADDR.start_addr.next", "filter_status_o[4].START_ADDR.start_addr.next", "filter_status_o[5].START_ADDR.start_addr.next", "filter_status_o[6].START_ADDR.start_addr.next", "filter_status_o[7].START_ADDR.start_addr.next", "filter_status_o[8].START_ADDR.start_addr.next", "filter_status_o[9].START_ADDR.start_addr.next"]
 toggle_selects = [["axi_filtered_out_req_o.ar.len", "[7:4]", "both"], ["axi_filtered_out_req_o.aw.size", "[2]", "both"], ["axi_filtered_out_req_o.aw.size", "[1:0]", "1to0"], ["axi_filtered_out_req_o.w.strb", "", "1to0"], ["axi_filtered_out_req_o.w.user", "[11:8]", "both"], ["axi_filtered_out_resp_i.r.data", "[63]", "both"], ["axi_filtered_out_resp_i.r.data", "[60:58]", "both"], ["axi_filtered_out_resp_i.r.data", "[56:54]", "both"], ["axi_filtered_out_resp_i.r.data", "[52]", "both"], ["axi_filtered_out_resp_i.r.data", "[50:49]", "both"], ["axi_filtered_out_resp_i.r.data", "[47]", "both"], ["axi_filtered_out_resp_i.r.data", "[45:44]", "both"], ["axi_filtered_out_resp_i.r.data", "[41:39]", "both"], ["axi_filtered_out_resp_i.r.data", "[36]", "both"], ["axi_filtered_out_resp_i.r.data", "[34]", "both"], ["axi_filtered_out_resp_i.r.data", "[32:31]", "both"], ["axi_filtered_out_resp_i.r.data", "[29]", "both"], ["axi_filtered_out_resp_i.r.data", "[24:22]", "both"], ["axi_filtered_out_resp_i.r.data", "[20]", "both"], ["axi_filtered_out_resp_i.r.data", "[18]", "both"], ["axi_filtered_out_resp_i.r.data", "[16]", "both"], ["axi_filtered_out_resp_i.r.data", "[13:11]", "both"], ["axi_filtered_out_resp_i.r.data", "[9]", "both"], ["axi_filtered_out_resp_i.r.data", "[4:3]", "both"], ["axi_in_req_i.ar.len", "[7:4]", "both"], ["axi_in_req_i.ar.size", "[2]", "both"], ["axi_in_req_i.ar.size", "[1:0]", "1to0"], ["axi_in_req_i.aw.size", "[2]", "both"], ["axi_in_req_i.aw.size", "[1:0]", "1to0"], ["axi_in_req_i.w.strb", "", "1to0"], ["axi_in_req_i.w.user", "[11:8]", "both"], ["axi_in_resp_o.r.data", "[60]", "both"], ["axi_in_resp_o.r.data", "[58]", "both"], ["axi_in_resp_o.r.data", "[56:54]", "both"], ["axi_in_resp_o.r.data", "[50:49]", "both"], ["axi_in_resp_o.r.data", "[44]", "both"], ["axi_in_resp_o.r.data", "[39]", "both"], ["axi_in_resp_o.r.data", "[32]", "both"], ["axi_in_resp_o.r.data", "[24:22]", "both"], ["axi_in_resp_o.r.data", "[16]", "both"], ["axi_in_resp_o.r.data", "[12]", "both"], ["axi_in_resp_o.r.data", "[63]", "1to0"], ["axi_in_resp_o.r.data", "[59]", "1to0"], ["axi_in_resp_o.r.data", "[52]", "1to0"], ["axi_in_resp_o.r.data", "[47]", "1to0"], ["axi_in_resp_o.r.data", "[45]", "1to0"], ["axi_in_resp_o.r.data", "[41:40]", "1to0"], ["axi_in_resp_o.r.data", "[36]", "1to0"], ["axi_in_resp_o.r.data", "[34]", "1to0"], ["axi_in_resp_o.r.data", "[31]", "1to0"], ["axi_in_resp_o.r.data", "[29]", "1to0"], ["axi_in_resp_o.r.data", "[20]", "1to0"], ["axi_in_resp_o.r.data", "[18]", "1to0"], ["axi_in_resp_o.r.data", "[13]", "1to0"], ["axi_in_resp_o.r.data", "[11]", "1to0"], ["axi_in_resp_o.r.data", "[9]", "1to0"], ["axi_in_resp_o.r.data", "[4:3]", "1to0"], ["axi_in_resp_o.r.resp", "", "1to0"], ["filter_ctrl_i[10].FILTER_CONFIG.allow_burst.value", "", "1to0"], ["filter_ctrl_i[10].FILTER_CONFIG.entry_enabled.value", "", "1to0"], ["filter_ctrl_i[10].FILTER_CONFIG.locked.value", "", "1to0"], ["filter_ctrl_i[10].FILTER_CONFIG.read_allowed.value", "", "1to0"], ["filter_ctrl_i[10].FILTER_CONFIG.write_allowed.value", "", "1to0"], ["filter_ctrl_i[10].START_ADDR.start_addr.value", "[55:32]", "both"], ["filter_ctrl_i[10].START_ADDR.start_addr.value", "[29:19]", "both"], ["filter_ctrl_i[10].START_ADDR.start_addr.value", "[16]", "both"], ["filter_ctrl_i[10].START_ADDR.start_addr.value", "[14]", "both"], ["filter_ctrl_i[10].START_ADDR.start_addr.value", "[12:0]", "both"], ["filter_ctrl_i[10].START_ADDR.start_addr.value", "[31:30]", "1to0"], ["filter_ctrl_i[10].START_ADDR.start_addr.value", "[18:17]", "1to0"], ["filter_ctrl_i[10].START_ADDR.start_addr.value", "[15]", "1to0"], ["filter_ctrl_i[10].START_ADDR.start_addr.value", "[13]", "1to0"], ["filter_ctrl_i[11].FILTER_CONFIG.allow_burst.value", "", "1to0"], ["filter_ctrl_i[11].FILTER_CONFIG.entry_enabled.value", "", "1to0"], ["filter_ctrl_i[11].FILTER_CONFIG.read_allowed.value", "", "1to0"], ["filter_ctrl_i[11].FILTER_CONFIG.write_allowed.value", "", "1to0"], ["filter_ctrl_i[12].FILTER_CONFIG.allow_burst.value", "", "1to0"], ["filter_ctrl_i[12].FILTER_CONFIG.read_allowed.value", "", "1to0"], ["filter_ctrl_i[12].FILTER_CONFIG.write_allowed.value", "", "1to0"], ["filter_ctrl_i[13].FILTER_CONFIG.allow_burst.value", "", "1to0"], ["filter_ctrl_i[13].FILTER_CONFIG.entry_enabled.value", "", "1to0"], ["filter_ctrl_i[13].FILTER_CONFIG.write_allowed.value", "", "1to0"], ["filter_ctrl_i[14].FILTER_CONFIG.write_allowed.value", "", "1to0"], ["filter_ctrl_i[15].FILTER_CONFIG.allow_burst.value", "", "1to0"], ["filter_ctrl_i[15].FILTER_CONFIG.entry_enabled.value", "", "1to0"], ["filter_ctrl_i[15].FILTER_CONFIG.read_allowed.value", "", "1to0"], ["filter_ctrl_i[15].FILTER_CONFIG.write_allowed.value", "", "1to0"], ["filter_status_o[10].START_ADDR.start_addr.next", "[55:32]", "both"], ["filter_status_o[10].START_ADDR.start_addr.next", "[29:19]", "both"], ["filter_status_o[10].START_ADDR.start_addr.next", "[16]", "both"], ["filter_status_o[10].START_ADDR.start_addr.next", "[14]", "both"], ["filter_status_o[10].START_ADDR.start_addr.next", "[12:0]", "both"], ["filter_status_o[10].START_ADDR.start_addr.next", "[31:30]", "1to0"], ["filter_status_o[10].START_ADDR.start_addr.next", "[18:17]", "1to0"], ["filter_status_o[10].START_ADDR.start_addr.next", "[15]", "1to0"], ["filter_status_o[10].START_ADDR.start_addr.next", "[13]", "1to0"], ["filter_status_o[11].START_ADDR.start_addr.next", "[55:32]", "both"], ["filter_status_o[11].START_ADDR.start_addr.next", "[29:19]", "both"], ["filter_status_o[11].START_ADDR.start_addr.next", "[16]", "both"], ["filter_status_o[11].START_ADDR.start_addr.next", "[14:0]", "both"], ["filter_status_o[11].START_ADDR.start_addr.next", "[31:30]", "1to0"], ["filter_status_o[11].START_ADDR.start_addr.next", "[18:17]", "1to0"], ["filter_status_o[11].START_ADDR.start_addr.next", "[15]", "1to0"], ["filter_status_o[14].START_ADDR.start_addr.next", "[55:32]", "both"], ["filter_status_o[14].START_ADDR.start_addr.next", "[29:19]", "both"], ["filter_status_o[14].START_ADDR.start_addr.next", "[16:14]", "both"], ["filter_status_o[14].START_ADDR.start_addr.next", "[12:0]", "both"], ["filter_status_o[14].START_ADDR.start_addr.next", "[31:30]", "1to0"], ["filter_status_o[14].START_ADDR.start_addr.next", "[18:17]", "1to0"], ["filter_status_o[14].START_ADDR.start_addr.next", "[13]", "1to0"]]
 blocks = ["if ((filters[0].start_addr[(AxiAddrWidth - 1):12] == filters[0].end_addr[(AxiAddrWidth - 1):12]))", "gen_filter_config[15].start_addr_converted = {filters[15].start_addr[(AxiAddrWidth - 1):12], 12'b0};", "gen_filter_config[14].start_addr_converted = {filters[14].start_addr[(AxiAddrWidth - 1):12], 12'b0};", "gen_filter_config[13].start_addr_converted = {filters[13].start_addr[(AxiAddrWidth - 1):12], 12'b0};", "gen_filter_config[12].start_addr_converted = {filters[12].start_addr[(AxiAddrWidth - 1):12], 12'b0};", "gen_filter_config[11].start_addr_converted = {filters[11].start_addr[(AxiAddrWidth - 1):12], 12'b0};", "gen_filter_config[10].start_addr_converted = {filters[10].start_addr[(AxiAddrWidth - 1):12], 12'b0};", "gen_filter_config[9].start_addr_converted = {filters[9].start_addr[(AxiAddrWidth - 1):12], 12'b0};", "gen_filter_config[8].start_addr_converted = {filters[8].start_addr[(AxiAddrWidth - 1):12], 12'b0};", "gen_filter_config[7].start_addr_converted = {filters[7].start_addr[(AxiAddrWidth - 1):12], 12'b0};", "gen_filter_config[6].start_addr_converted = {filters[6].start_addr[(AxiAddrWidth - 1):12], 12'b0};", "gen_filter_config[5].start_addr_converted = {filters[5].start_addr[(AxiAddrWidth - 1):12], 12'b0};", "gen_filter_config[4].start_addr_converted = {filters[4].start_addr[(AxiAddrWidth - 1):12], 12'b0};", "gen_filter_config[3].start_addr_converted = {filters[3].start_addr[(AxiAddrWidth - 1):12], 12'b0};", "gen_filter_config[2].start_addr_converted = {filters[2].start_addr[(AxiAddrWidth - 1):12], 12'b0};", "gen_filter_config[1].start_addr_converted = {filters[1].start_addr[(AxiAddrWidth - 1):12], 12'b0};", "gen_filter_config[0].start_addr_converted = {filters[0].start_addr[(AxiAddrWidth - 1):12], 12'b0};", "if ((filters[15].start_addr[(AxiAddrWidth - 1):12] == filters[15].end_addr[(AxiAddrWidth - 1):12]))", "if ((filters[14].start_addr[(AxiAddrWidth - 1):12] == filters[14].end_addr[(AxiAddrWidth - 1):12]))", "if ((filters[13].start_addr[(AxiAddrWidth - 1):12] == filters[13].end_addr[(AxiAddrWidth - 1):12]))", "if ((filters[12].start_addr[(AxiAddrWidth - 1):12] == filters[12].end_addr[(AxiAddrWidth - 1):12]))", "if ((filters[11].start_addr[(AxiAddrWidth - 1):12] == filters[11].end_addr[(AxiAddrWidth - 1):12]))", "if ((filters[10].start_addr[(AxiAddrWidth - 1):12] == filters[10].end_addr[(AxiAddrWidth - 1):12]))", "if ((filters[9].start_addr[(AxiAddrWidth - 1):12] == filters[9].end_addr[(AxiAddrWidth - 1):12]))", "if ((filters[8].start_addr[(AxiAddrWidth - 1):12] == filters[8].end_addr[(AxiAddrWidth - 1):12]))", "if ((filters[7].start_addr[(AxiAddrWidth - 1):12] == filters[7].end_addr[(AxiAddrWidth - 1):12]))", "if ((filters[6].start_addr[(AxiAddrWidth - 1):12] == filters[6].end_addr[(AxiAddrWidth - 1):12]))", "if ((filters[5].start_addr[(AxiAddrWidth - 1):12] == filters[5].end_addr[(AxiAddrWidth - 1):12]))", "if ((filters[4].start_addr[(AxiAddrWidth - 1):12] == filters[4].end_addr[(AxiAddrWidth - 1):12]))", "if ((filters[3].start_addr[(AxiAddrWidth - 1):12] == filters[3].end_addr[(AxiAddrWidth - 1):12]))", "if ((filters[2].start_addr[(AxiAddrWidth - 1):12] == filters[2].end_addr[(AxiAddrWidth - 1):12]))", "if ((filters[1].start_addr[(AxiAddrWidth - 1):12] == filters[1].end_addr[(AxiAddrWidth - 1):12]))"]
 
@@ -364,15 +364,15 @@ blocks = ["if ((filters[0].start_addr[(AxiAddrWidth - 1):12] == filters[0].end_a
 class = "R2-FABRIC-WINDOWS"
 list = 1
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter"
-toggles = ["filter_status_o[*].FILTER_CONFIG.*", "filter_status_o[*].START_ADDR.*", "filter_ctrl_i[*].FILTER_CONFIG.locked.*", "axi_filtered_out_req_o.ar.id", "axi_filtered_out_req_o.ar.size", "axi_filtered_out_req_o.ar.user", "axi_filtered_out_req_o.aw.atop", "axi_filtered_out_req_o.aw.id", "axi_filtered_out_req_o.aw.size", "axi_filtered_out_req_o.aw.user", "axi_filtered_out_req_o.w.user", "axi_filtered_out_resp_i.b.id", "axi_filtered_out_resp_i.b.user", "axi_filtered_out_resp_i.r.id", "axi_filtered_out_resp_i.r.user", "axi_in_req_i.ar.id", "axi_in_req_i.ar.size", "axi_in_req_i.ar.user", "axi_in_req_i.aw.atop", "axi_in_req_i.aw.id", "axi_in_req_i.aw.size", "axi_in_req_i.aw.user", "axi_in_req_i.w.user", "axi_in_resp_o.b.id", "axi_in_resp_o.b.user", "axi_in_resp_o.r.id", "axi_in_resp_o.r.user", "filter_ctrl_i[0].END_ADDR.end_addr.value", "filter_ctrl_i[10].END_ADDR.end_addr.value", "filter_ctrl_i[11].END_ADDR.end_addr.value", "filter_ctrl_i[12].END_ADDR.end_addr.value", "filter_ctrl_i[13].END_ADDR.end_addr.value", "filter_ctrl_i[14].END_ADDR.end_addr.value", "filter_ctrl_i[1].END_ADDR.end_addr.value", "filter_ctrl_i[2].END_ADDR.end_addr.value", "filter_ctrl_i[3].END_ADDR.end_addr.value", "filter_ctrl_i[4].END_ADDR.end_addr.value", "filter_ctrl_i[5].END_ADDR.end_addr.value", "filter_ctrl_i[6].END_ADDR.end_addr.value", "filter_ctrl_i[7].END_ADDR.end_addr.value", "filter_ctrl_i[8].END_ADDR.end_addr.value", "filter_ctrl_i[9].END_ADDR.end_addr.value", "filter_ctrl_i[0].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[10].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[11].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[12].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[13].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[14].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[15].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[1].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[2].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[3].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[5].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[6].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[7].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[8].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[9].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[10].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[11].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[12].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[13].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[14].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[15].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[1].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[2].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[3].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[5].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[6].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[7].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[8].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[9].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[0].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[10].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[11].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[12].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[13].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[14].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[15].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[1].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[2].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[3].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[5].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[6].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[7].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[8].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[9].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[10].FILTER_CONFIG.group_id.value", "filter_ctrl_i[11].FILTER_CONFIG.group_id.value", "filter_ctrl_i[12].FILTER_CONFIG.group_id.value", "filter_ctrl_i[13].FILTER_CONFIG.group_id.value", "filter_ctrl_i[14].FILTER_CONFIG.group_id.value", "filter_ctrl_i[15].FILTER_CONFIG.group_id.value", "filter_ctrl_i[1].FILTER_CONFIG.group_id.value", "filter_ctrl_i[2].FILTER_CONFIG.group_id.value", "filter_ctrl_i[3].FILTER_CONFIG.group_id.value", "filter_ctrl_i[5].FILTER_CONFIG.group_id.value", "filter_ctrl_i[6].FILTER_CONFIG.group_id.value", "filter_ctrl_i[7].FILTER_CONFIG.group_id.value", "filter_ctrl_i[8].FILTER_CONFIG.group_id.value", "filter_ctrl_i[9].FILTER_CONFIG.group_id.value", "filter_ctrl_i[0].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[1].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[2].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[3].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[5].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[6].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[7].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[8].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[9].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[0].FILTER_CONFIG.src_id.value", "filter_ctrl_i[10].FILTER_CONFIG.src_id.value", "filter_ctrl_i[11].FILTER_CONFIG.src_id.value", "filter_ctrl_i[12].FILTER_CONFIG.src_id.value", "filter_ctrl_i[13].FILTER_CONFIG.src_id.value", "filter_ctrl_i[14].FILTER_CONFIG.src_id.value", "filter_ctrl_i[15].FILTER_CONFIG.src_id.value", "filter_ctrl_i[1].FILTER_CONFIG.src_id.value", "filter_ctrl_i[2].FILTER_CONFIG.src_id.value", "filter_ctrl_i[3].FILTER_CONFIG.src_id.value", "filter_ctrl_i[5].FILTER_CONFIG.src_id.value", "filter_ctrl_i[6].FILTER_CONFIG.src_id.value", "filter_ctrl_i[7].FILTER_CONFIG.src_id.value", "filter_ctrl_i[8].FILTER_CONFIG.src_id.value", "filter_ctrl_i[9].FILTER_CONFIG.src_id.value", "filter_ctrl_i[0].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[10].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[11].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[12].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[13].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[14].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[15].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[1].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[2].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[3].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[5].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[6].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[7].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[8].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[9].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[10].START_ADDR.start_addr.value", "filter_ctrl_i[11].START_ADDR.start_addr.value", "filter_ctrl_i[12].START_ADDR.start_addr.value", "filter_ctrl_i[13].START_ADDR.start_addr.value", "filter_ctrl_i[14].START_ADDR.start_addr.value", "filter_ctrl_i[15].START_ADDR.start_addr.value", "filter_ctrl_i[1].START_ADDR.start_addr.value", "filter_ctrl_i[2].START_ADDR.start_addr.value", "filter_ctrl_i[3].START_ADDR.start_addr.value", "filter_ctrl_i[5].START_ADDR.start_addr.value", "filter_ctrl_i[6].START_ADDR.start_addr.value", "filter_ctrl_i[7].START_ADDR.start_addr.value", "filter_ctrl_i[8].START_ADDR.start_addr.value", "filter_ctrl_i[9].START_ADDR.start_addr.value", "filter_status_o[0].END_ADDR.end_addr.next", "filter_status_o[10].END_ADDR.end_addr.next", "filter_status_o[11].END_ADDR.end_addr.next", "filter_status_o[12].END_ADDR.end_addr.next", "filter_status_o[13].END_ADDR.end_addr.next", "filter_status_o[14].END_ADDR.end_addr.next", "filter_status_o[1].END_ADDR.end_addr.next", "filter_status_o[2].END_ADDR.end_addr.next", "filter_status_o[3].END_ADDR.end_addr.next", "filter_status_o[4].END_ADDR.end_addr.next", "filter_status_o[5].END_ADDR.end_addr.next", "filter_status_o[6].END_ADDR.end_addr.next", "filter_status_o[7].END_ADDR.end_addr.next", "filter_status_o[8].END_ADDR.end_addr.next", "filter_status_o[9].END_ADDR.end_addr.next", "test_en_i"]
+toggles = ["filter_status_o[*].FILTER_CONFIG.*", "filter_status_o[*].START_ADDR.*", "filter_ctrl_i[*].FILTER_CONFIG.locked.*", "axi_filtered_out_req_o.ar.id", "axi_filtered_out_req_o.ar.size", "axi_filtered_out_req_o.ar.user", "axi_filtered_out_req_o.aw.atop", "axi_filtered_out_req_o.aw.id", "axi_filtered_out_req_o.aw.size", "axi_filtered_out_req_o.aw.user", "axi_filtered_out_req_o.w.user", "axi_filtered_out_resp_i.b.id", "axi_filtered_out_resp_i.b.user", "axi_filtered_out_resp_i.r.id", "axi_filtered_out_resp_i.r.user", "axi_in_req_i.ar.id", "axi_in_req_i.ar.size", "axi_in_req_i.ar.user", "axi_in_req_i.aw.atop", "axi_in_req_i.aw.id", "axi_in_req_i.aw.size", "axi_in_req_i.aw.user", "axi_in_req_i.w.user", "axi_in_resp_o.b.id", "axi_in_resp_o.b.user", "axi_in_resp_o.r.id", "axi_in_resp_o.r.user", "filter_ctrl_i[0].END_ADDR.end_addr.value", "filter_ctrl_i[10].END_ADDR.end_addr.value", "filter_ctrl_i[11].END_ADDR.end_addr.value", "filter_ctrl_i[12].END_ADDR.end_addr.value", "filter_ctrl_i[13].END_ADDR.end_addr.value", "filter_ctrl_i[14].END_ADDR.end_addr.value", "filter_ctrl_i[1].END_ADDR.end_addr.value", "filter_ctrl_i[2].END_ADDR.end_addr.value", "filter_ctrl_i[3].END_ADDR.end_addr.value", "filter_ctrl_i[4].END_ADDR.end_addr.value", "filter_ctrl_i[5].END_ADDR.end_addr.value", "filter_ctrl_i[6].END_ADDR.end_addr.value", "filter_ctrl_i[7].END_ADDR.end_addr.value", "filter_ctrl_i[8].END_ADDR.end_addr.value", "filter_ctrl_i[9].END_ADDR.end_addr.value", "filter_ctrl_i[0].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[10].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[11].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[12].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[13].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[14].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[15].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[1].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[2].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[3].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[5].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[6].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[7].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[8].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[9].FILTER_CONFIG.allow_burst.value", "filter_ctrl_i[10].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[11].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[12].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[13].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[14].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[15].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[1].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[2].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[3].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[5].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[6].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[7].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[8].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[9].FILTER_CONFIG.allow_ns.value", "filter_ctrl_i[0].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[10].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[11].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[12].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[13].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[14].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[15].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[1].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[2].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[3].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[5].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[6].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[7].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[8].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[9].FILTER_CONFIG.entry_enabled.value", "filter_ctrl_i[10].FILTER_CONFIG.group_id.value", "filter_ctrl_i[11].FILTER_CONFIG.group_id.value", "filter_ctrl_i[12].FILTER_CONFIG.group_id.value", "filter_ctrl_i[13].FILTER_CONFIG.group_id.value", "filter_ctrl_i[14].FILTER_CONFIG.group_id.value", "filter_ctrl_i[15].FILTER_CONFIG.group_id.value", "filter_ctrl_i[1].FILTER_CONFIG.group_id.value", "filter_ctrl_i[2].FILTER_CONFIG.group_id.value", "filter_ctrl_i[3].FILTER_CONFIG.group_id.value", "filter_ctrl_i[5].FILTER_CONFIG.group_id.value", "filter_ctrl_i[6].FILTER_CONFIG.group_id.value", "filter_ctrl_i[7].FILTER_CONFIG.group_id.value", "filter_ctrl_i[8].FILTER_CONFIG.group_id.value", "filter_ctrl_i[9].FILTER_CONFIG.group_id.value", "filter_ctrl_i[0].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[1].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[2].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[3].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[5].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[6].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[7].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[8].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[9].FILTER_CONFIG.read_allowed.value", "filter_ctrl_i[0].FILTER_CONFIG.src_id.value", "filter_ctrl_i[10].FILTER_CONFIG.src_id.value", "filter_ctrl_i[11].FILTER_CONFIG.src_id.value", "filter_ctrl_i[12].FILTER_CONFIG.src_id.value", "filter_ctrl_i[13].FILTER_CONFIG.src_id.value", "filter_ctrl_i[14].FILTER_CONFIG.src_id.value", "filter_ctrl_i[15].FILTER_CONFIG.src_id.value", "filter_ctrl_i[1].FILTER_CONFIG.src_id.value", "filter_ctrl_i[2].FILTER_CONFIG.src_id.value", "filter_ctrl_i[3].FILTER_CONFIG.src_id.value", "filter_ctrl_i[5].FILTER_CONFIG.src_id.value", "filter_ctrl_i[6].FILTER_CONFIG.src_id.value", "filter_ctrl_i[7].FILTER_CONFIG.src_id.value", "filter_ctrl_i[8].FILTER_CONFIG.src_id.value", "filter_ctrl_i[9].FILTER_CONFIG.src_id.value", "filter_ctrl_i[0].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[10].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[11].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[12].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[13].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[14].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[15].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[1].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[2].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[3].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[5].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[6].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[7].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[8].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[9].FILTER_CONFIG.write_allowed.value", "filter_ctrl_i[10].START_ADDR.start_addr.value", "filter_ctrl_i[11].START_ADDR.start_addr.value", "filter_ctrl_i[12].START_ADDR.start_addr.value", "filter_ctrl_i[13].START_ADDR.start_addr.value", "filter_ctrl_i[14].START_ADDR.start_addr.value", "filter_ctrl_i[15].START_ADDR.start_addr.value", "filter_ctrl_i[1].START_ADDR.start_addr.value", "filter_ctrl_i[2].START_ADDR.start_addr.value", "filter_ctrl_i[3].START_ADDR.start_addr.value", "filter_ctrl_i[5].START_ADDR.start_addr.value", "filter_ctrl_i[6].START_ADDR.start_addr.value", "filter_ctrl_i[7].START_ADDR.start_addr.value", "filter_ctrl_i[8].START_ADDR.start_addr.value", "filter_ctrl_i[9].START_ADDR.start_addr.value", "filter_status_o[0].END_ADDR.end_addr.next", "filter_status_o[10].END_ADDR.end_addr.next", "filter_status_o[11].END_ADDR.end_addr.next", "filter_status_o[12].END_ADDR.end_addr.next", "filter_status_o[13].END_ADDR.end_addr.next", "filter_status_o[14].END_ADDR.end_addr.next", "filter_status_o[1].END_ADDR.end_addr.next", "filter_status_o[2].END_ADDR.end_addr.next", "filter_status_o[3].END_ADDR.end_addr.next", "filter_status_o[4].END_ADDR.end_addr.next", "filter_status_o[5].END_ADDR.end_addr.next", "filter_status_o[6].END_ADDR.end_addr.next", "filter_status_o[7].END_ADDR.end_addr.next", "filter_status_o[8].END_ADDR.end_addr.next", "filter_status_o[9].END_ADDR.end_addr.next"]
 toggle_selects = [["filter_ctrl_i[0].START_ADDR.start_addr.value", "[55:20]", "both"], ["filter_ctrl_i[0].START_ADDR.start_addr.value", "[18:17]", "both"], ["filter_ctrl_i[0].START_ADDR.start_addr.value", "[15:14]", "both"], ["filter_ctrl_i[0].START_ADDR.start_addr.value", "[11]", "both"], ["filter_ctrl_i[0].START_ADDR.start_addr.value", "[9]", "both"], ["filter_ctrl_i[0].START_ADDR.start_addr.value", "[7]", "both"], ["filter_ctrl_i[0].START_ADDR.start_addr.value", "[5]", "both"], ["filter_ctrl_i[0].START_ADDR.start_addr.value", "[3:0]", "both"], ["filter_ctrl_i[0].START_ADDR.start_addr.value", "[19]", "1to0"], ["filter_ctrl_i[0].START_ADDR.start_addr.value", "[16]", "1to0"], ["filter_ctrl_i[0].START_ADDR.start_addr.value", "[13:12]", "1to0"], ["filter_ctrl_i[15].END_ADDR.end_addr.value", "[2:0]", "0to1"], ["filter_ctrl_i[4].START_ADDR.start_addr.value", "[55:20]", "both"], ["filter_ctrl_i[4].START_ADDR.start_addr.value", "[18:17]", "both"], ["filter_ctrl_i[4].START_ADDR.start_addr.value", "[15:14]", "both"], ["filter_ctrl_i[4].START_ADDR.start_addr.value", "[11]", "both"], ["filter_ctrl_i[4].START_ADDR.start_addr.value", "[7]", "both"], ["filter_ctrl_i[4].START_ADDR.start_addr.value", "[5]", "both"], ["filter_ctrl_i[4].START_ADDR.start_addr.value", "[3:0]", "both"], ["filter_ctrl_i[4].START_ADDR.start_addr.value", "[19]", "1to0"], ["filter_ctrl_i[4].START_ADDR.start_addr.value", "[16]", "1to0"], ["filter_ctrl_i[4].START_ADDR.start_addr.value", "[13:12]", "1to0"], ["filter_status_o[15].END_ADDR.end_addr.next", "[2:0]", "0to1"]]
 
 [[object]]
 class = "R5-DMA"
 list = 1
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_data_accelerator_wrap"
-toggles = ["mst_axi_req_o.*", "ctrl_axi_req_i.ar.len", "ctrl_axi_req_i.aw.atop", "ctrl_axi_req_i.aw.len", "ctrl_axi_req_i.b_ready", "ctrl_axi_req_i.r_ready", "ctrl_axi_resp_o.ar_ready", "ctrl_axi_resp_o.aw_ready", "ctrl_axi_resp_o.b.resp", "ctrl_axi_resp_o.b.user", "ctrl_axi_resp_o.r.resp", "ctrl_axi_resp_o.r.user", "dma_busy_o", "mst_axi_resp_i.ar_ready", "mst_axi_resp_i.aw_ready", "mst_axi_resp_i.b_valid", "mst_axi_resp_i.r_valid", "mst_axi_resp_i.w_ready", "zeroer_busy_o", "zeroer_intp_o"]
-toggle_selects = [["cg_hysteresis_i", "[2]", "both"], ["cg_hysteresis_i", "[5]", "1to0"], ["cg_hysteresis_i", "[4:3]", "0to1"], ["cg_hysteresis_i", "[1:0]", "0to1"], ["ctrl_axi_req_i.ar.addr", "[29:18]", "both"], ["ctrl_axi_req_i.ar.addr", "[14:10]", "both"], ["ctrl_axi_req_i.ar.addr", "[7:6]", "both"], ["ctrl_axi_req_i.ar.addr", "[1:0]", "both"], ["ctrl_axi_req_i.ar.burst", "[1]", "both"], ["ctrl_axi_req_i.ar.id", "[7]", "both"], ["ctrl_axi_req_i.ar.size", "[2]", "both"], ["ctrl_axi_req_i.ar.user", "[11:4]", "both"], ["ctrl_axi_req_i.aw.addr", "[29:18]", "both"], ["ctrl_axi_req_i.aw.addr", "[14:10]", "both"], ["ctrl_axi_req_i.aw.addr", "[7:6]", "both"], ["ctrl_axi_req_i.aw.addr", "[1:0]", "both"], ["ctrl_axi_req_i.aw.burst", "[1]", "both"], ["ctrl_axi_req_i.aw.id", "[7]", "both"], ["ctrl_axi_req_i.aw.size", "[2]", "both"], ["ctrl_axi_req_i.aw.user", "[11:4]", "both"], ["ctrl_axi_req_i.w.user", "[11:8]", "both"], ["ctrl_axi_resp_o.b.id", "[7]", "both"], ["ctrl_axi_resp_o.r.id", "[7]", "both"], ["mst_axi_resp_i.b.id", "[3]", "both"], ["mst_axi_resp_i.b.user", "[11:4]", "both"], ["mst_axi_resp_i.r.id", "[3]", "both"], ["mst_axi_resp_i.r.user", "[11:8]", "both"], ["zeroer_cg_en_i", "", "1to0"]]
+toggles = ["mst_axi_req_o.*", "dma_busy_o", "mst_axi_resp_i.ar_ready", "mst_axi_resp_i.aw_ready", "mst_axi_resp_i.b_valid", "mst_axi_resp_i.r_valid", "mst_axi_resp_i.w_ready", "zeroer_busy_o", "zeroer_intp_o"]
+toggle_selects = [["cg_hysteresis_i", "[2]", "both"], ["cg_hysteresis_i", "[5]", "1to0"], ["cg_hysteresis_i", "[4:3]", "0to1"], ["cg_hysteresis_i", "[1:0]", "0to1"], ["dma_ctrl_axi_req_i.ar.burst", "[1]", "both"], ["dma_ctrl_axi_req_i.aw.burst", "[1]", "both"], ["mst_axi_resp_i.b.id", "[3]", "both"], ["mst_axi_resp_i.b.user", "[11:4]", "both"], ["mst_axi_resp_i.r.id", "[3]", "both"], ["mst_axi_resp_i.r.user", "[11:8]", "both"], ["zeroer_cg_en_i", "", "1to0"]]
 
 [[object]]
 class = "R2-FABRIC-WINDOWS"
@@ -517,7 +517,7 @@ toggle_selects = [["aR_ctrl_i[6].REGION.region_start.start_addr.value", "[43]", 
 class = "R2-FABRIC-WINDOWS"
 list = 1
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_local_fabric.u_smc_local_xbar"
-toggles = ["system_req_i.*", "system_resp_o.*", "data_accel_ctrl_req_o.ar.addr", "data_accel_ctrl_req_o.ar.burst", "data_accel_ctrl_req_o.ar.len", "data_accel_ctrl_req_o.ar.size", "data_accel_ctrl_req_o.ar.user", "data_accel_ctrl_req_o.aw.addr", "data_accel_ctrl_req_o.aw.atop", "data_accel_ctrl_req_o.aw.burst", "data_accel_ctrl_req_o.aw.len", "data_accel_ctrl_req_o.aw.size", "data_accel_ctrl_req_o.aw.user", "data_accel_ctrl_req_o.b_ready", "data_accel_ctrl_req_o.r_ready", "data_accel_ctrl_req_o.w.user", "data_accel_ctrl_resp_i.ar_ready", "data_accel_ctrl_resp_i.aw_ready", "data_accel_ctrl_resp_i.b.resp", "data_accel_ctrl_resp_i.b.user", "data_accel_ctrl_resp_i.r.resp", "data_accel_ctrl_resp_i.r.user", "front_port_req_o.ar.addr", "front_port_req_o.ar.burst", "front_port_req_o.ar.cache", "front_port_req_o.ar.id", "front_port_req_o.ar.len", "front_port_req_o.ar.lock", "front_port_req_o.ar.region", "front_port_req_o.ar.size", "front_port_req_o.ar.user", "front_port_req_o.aw.addr", "front_port_req_o.aw.atop", "front_port_req_o.aw.burst", "front_port_req_o.aw.lock", "front_port_req_o.aw.size", "front_port_req_o.aw.user", "front_port_req_o.b_ready", "front_port_req_o.r_ready", "front_port_req_o.w.user", "front_port_resp_i.b.resp", "front_port_resp_i.b.user", "front_port_resp_i.r.resp", "front_port_resp_i.r.user", "local_in_req_i.ar.size", "local_in_req_i.ar.user", "local_in_req_i.aw.atop", "local_in_req_i.aw.size", "local_in_req_i.aw.user", "local_in_req_i.w.user", "local_in_resp_o.ar_ready", "local_in_resp_o.b.resp", "local_in_resp_o.b.user", "local_in_resp_o.r.resp", "local_in_resp_o.r.user", "local_reg_req_o.ar.addr", "local_reg_req_o.aw.addr", "local_reg_resp_i.aw_ready", "local_reg_resp_i.r.resp", "local_reg_resp_i.w_ready", "sep_in_req_i.ar.addr", "sep_in_req_i.ar.burst", "sep_in_req_i.ar.size", "sep_in_req_i.ar.user", "sep_in_req_i.aw.addr", "sep_in_req_i.aw.atop", "sep_in_req_i.aw.burst", "sep_in_req_i.aw.size", "sep_in_req_i.aw.user", "sep_in_req_i.w.user", "sep_in_resp_o.ar_ready", "sep_in_resp_o.aw_ready", "sep_in_resp_o.b.user", "sep_in_resp_o.r.user", "smc_dfd_reg_req_o.paddr", "smc_dfd_reg_req_o.pprot", "test_i"]
+toggles = ["system_req_i.*", "system_resp_o.*", "data_accel_ctrl_req_o.ar.addr", "data_accel_ctrl_req_o.ar.burst", "data_accel_ctrl_req_o.ar.len", "data_accel_ctrl_req_o.ar.size", "data_accel_ctrl_req_o.ar.user", "data_accel_ctrl_req_o.aw.addr", "data_accel_ctrl_req_o.aw.atop", "data_accel_ctrl_req_o.aw.burst", "data_accel_ctrl_req_o.aw.len", "data_accel_ctrl_req_o.aw.size", "data_accel_ctrl_req_o.aw.user", "data_accel_ctrl_req_o.b_ready", "data_accel_ctrl_req_o.r_ready", "data_accel_ctrl_req_o.w.user", "data_accel_ctrl_resp_i.ar_ready", "data_accel_ctrl_resp_i.aw_ready", "data_accel_ctrl_resp_i.b.resp", "data_accel_ctrl_resp_i.b.user", "data_accel_ctrl_resp_i.r.resp", "data_accel_ctrl_resp_i.r.user", "front_port_req_o.ar.addr", "front_port_req_o.ar.burst", "front_port_req_o.ar.cache", "front_port_req_o.ar.id", "front_port_req_o.ar.len", "front_port_req_o.ar.lock", "front_port_req_o.ar.region", "front_port_req_o.ar.size", "front_port_req_o.ar.user", "front_port_req_o.aw.addr", "front_port_req_o.aw.atop", "front_port_req_o.aw.burst", "front_port_req_o.aw.lock", "front_port_req_o.aw.size", "front_port_req_o.aw.user", "front_port_req_o.b_ready", "front_port_req_o.r_ready", "front_port_req_o.w.user", "front_port_resp_i.b.resp", "front_port_resp_i.b.user", "front_port_resp_i.r.resp", "front_port_resp_i.r.user", "local_in_req_i.ar.size", "local_in_req_i.ar.user", "local_in_req_i.aw.atop", "local_in_req_i.aw.size", "local_in_req_i.aw.user", "local_in_req_i.w.user", "local_in_resp_o.ar_ready", "local_in_resp_o.b.resp", "local_in_resp_o.b.user", "local_in_resp_o.r.resp", "local_in_resp_o.r.user", "local_reg_req_o.ar.addr", "local_reg_req_o.aw.addr", "local_reg_resp_i.aw_ready", "local_reg_resp_i.r.resp", "local_reg_resp_i.w_ready", "sep_in_req_i.ar.addr", "sep_in_req_i.ar.burst", "sep_in_req_i.ar.size", "sep_in_req_i.ar.user", "sep_in_req_i.aw.addr", "sep_in_req_i.aw.atop", "sep_in_req_i.aw.burst", "sep_in_req_i.aw.size", "sep_in_req_i.aw.user", "sep_in_req_i.w.user", "sep_in_resp_o.ar_ready", "sep_in_resp_o.aw_ready", "sep_in_resp_o.b.user", "sep_in_resp_o.r.user", "smc_dfd_reg_req_o.paddr", "smc_dfd_reg_req_o.pprot"]
 toggle_selects = [["data_accel_ctrl_req_o.ar.id", "[7]", "both"], ["data_accel_ctrl_req_o.aw.id", "[7]", "both"], ["data_accel_ctrl_resp_i.b.id", "[7]", "both"], ["data_accel_ctrl_resp_i.r.id", "[7]", "both"], ["front_port_req_o.aw.id", "[7]", "both"], ["local_in_req_i.ar.addr", "[31:25]", "both"], ["local_in_req_i.ar.id", "[3]", "both"], ["local_in_req_i.aw.addr", "[31:25]", "both"], ["local_in_req_i.aw.id", "[3]", "both"], ["local_in_resp_o.b.id", "[3]", "both"], ["local_in_resp_o.r.id", "[3]", "both"], ["periph_reg_req_o.ar.addr", "[29:23]", "both"], ["periph_reg_req_o.aw.addr", "[29:23]", "both"], ["sep_in_req_i.ar.len", "[2:1]", "1to0"]]
 
 [[object]]
@@ -550,7 +550,7 @@ toggles = ["hysteresis_i", "test_clk_en_i"]
 class = "R2-FABRIC-WINDOWS"
 list = 1
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_local_fabric.u_smc_internal_axi_lite_xbar"
-toggles = ["aR_ctrl_resp_i.b.*", "mR_ctrl_resp_i.b.*", "xR_ctrl_resp_i.b.*", "aR_ctrl_req_o.ar.addr", "aR_ctrl_req_o.aw.addr", "aR_ctrl_req_o.b_ready", "aR_ctrl_req_o.r_ready", "aR_ctrl_resp_i.ar_ready", "aR_ctrl_resp_i.aw_ready", "aR_ctrl_resp_i.r.resp", "inbound_filter_ctrl_req_o.ar.addr", "inbound_filter_ctrl_req_o.aw.addr", "inbound_filter_ctrl_req_o.b_ready", "inbound_filter_ctrl_req_o.r_ready", "inbound_filter_ctrl_resp_i.ar_ready", "inbound_filter_ctrl_resp_i.aw_ready", "inbound_filter_ctrl_resp_i.r.resp", "local_in_req_i.ar.addr", "local_in_req_i.aw.addr", "local_in_resp_o.aw_ready", "local_in_resp_o.w_ready", "mR_ctrl_req_o.ar.addr", "mR_ctrl_req_o.aw.addr", "mR_ctrl_req_o.b_ready", "mR_ctrl_req_o.r_ready", "mR_ctrl_resp_i.ar_ready", "mR_ctrl_resp_i.r.resp", "mailbox_req_o.ar.addr", "mailbox_req_o.aw.addr", "mailbox_req_o.b_ready", "mailbox_req_o.r_ready", "outbound_filter_ctrl_req_o.ar.addr", "outbound_filter_ctrl_req_o.aw.addr", "outbound_filter_ctrl_req_o.b_ready", "outbound_filter_ctrl_req_o.r_ready", "outbound_filter_ctrl_resp_i.ar_ready", "outbound_filter_ctrl_resp_i.r.resp", "test_i", "xR_ctrl_req_o.ar.addr", "xR_ctrl_req_o.aw.addr", "xR_ctrl_req_o.b_ready", "xR_ctrl_req_o.r_ready", "xR_ctrl_resp_i.ar_ready", "xR_ctrl_resp_i.aw_ready", "xR_ctrl_resp_i.r.resp"]
+toggles = ["aR_ctrl_resp_i.b.*", "mR_ctrl_resp_i.b.*", "xR_ctrl_resp_i.b.*", "aR_ctrl_req_o.ar.addr", "aR_ctrl_req_o.aw.addr", "aR_ctrl_req_o.b_ready", "aR_ctrl_req_o.r_ready", "aR_ctrl_resp_i.ar_ready", "aR_ctrl_resp_i.aw_ready", "aR_ctrl_resp_i.r.resp", "inbound_filter_ctrl_req_o.ar.addr", "inbound_filter_ctrl_req_o.aw.addr", "inbound_filter_ctrl_req_o.b_ready", "inbound_filter_ctrl_req_o.r_ready", "inbound_filter_ctrl_resp_i.ar_ready", "inbound_filter_ctrl_resp_i.aw_ready", "inbound_filter_ctrl_resp_i.r.resp", "local_in_req_i.ar.addr", "local_in_req_i.aw.addr", "local_in_resp_o.aw_ready", "local_in_resp_o.w_ready", "mR_ctrl_req_o.ar.addr", "mR_ctrl_req_o.aw.addr", "mR_ctrl_req_o.b_ready", "mR_ctrl_req_o.r_ready", "mR_ctrl_resp_i.ar_ready", "mR_ctrl_resp_i.r.resp", "mailbox_req_o.ar.addr", "mailbox_req_o.aw.addr", "mailbox_req_o.b_ready", "mailbox_req_o.r_ready", "outbound_filter_ctrl_req_o.ar.addr", "outbound_filter_ctrl_req_o.aw.addr", "outbound_filter_ctrl_req_o.b_ready", "outbound_filter_ctrl_req_o.r_ready", "outbound_filter_ctrl_resp_i.ar_ready", "outbound_filter_ctrl_resp_i.r.resp", "xR_ctrl_req_o.ar.addr", "xR_ctrl_req_o.aw.addr", "xR_ctrl_req_o.b_ready", "xR_ctrl_req_o.r_ready", "xR_ctrl_resp_i.ar_ready", "xR_ctrl_resp_i.aw_ready", "xR_ctrl_resp_i.r.resp"]
 toggle_selects = [["aR_ctrl_resp_i.r.data", "[63:56]", "both"], ["aR_ctrl_resp_i.r.data", "[11:0]", "both"], ["inbound_filter_ctrl_resp_i.r.data", "[62:56]", "both"], ["local_in_resp_o.r.resp", "[0]", "both"], ["mR_ctrl_resp_i.r.data", "[63:56]", "both"], ["mailbox_resp_i.b.resp", "[0]", "both"], ["mailbox_resp_i.r.resp", "[0]", "both"], ["outbound_filter_ctrl_resp_i.r.data", "[62:56]", "both"], ["xR_ctrl_resp_i.r.data", "[63:56]", "both"]]
 
 [[object]]
@@ -571,7 +571,7 @@ toggle_selects = [["axi_remapped_req_o.ar.id", "[3]", "both"], ["axi_remapped_re
 class = "R2-FABRIC-WINDOWS"
 list = 1
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_local_fabric"
-toggles = ["input_axi_req_i.*", "input_axi_rsp_o.*", "axil_aR_ctrl_resp_i.b.*", "axil_aR_ctrl_resp_i.r.*", "axil_inbound_filter_ctrl_resp_i.b.*", "axil_mR_ctrl_resp_i.b.*", "axil_mailbox_resp_i.b.*", "axil_xR_ctrl_resp_i.b.*", "apb_smc_dfd_reg_req_o.paddr", "apb_smc_dfd_reg_req_o.pprot", "axi_data_accel_ctrl_req_o.ar.addr", "axi_data_accel_ctrl_req_o.ar.burst", "axi_data_accel_ctrl_req_o.ar.len", "axi_data_accel_ctrl_req_o.ar.size", "axi_data_accel_ctrl_req_o.ar.user", "axi_data_accel_ctrl_req_o.aw.addr", "axi_data_accel_ctrl_req_o.aw.atop", "axi_data_accel_ctrl_req_o.aw.burst", "axi_data_accel_ctrl_req_o.aw.len", "axi_data_accel_ctrl_req_o.aw.size", "axi_data_accel_ctrl_req_o.aw.user", "axi_data_accel_ctrl_req_o.b_ready", "axi_data_accel_ctrl_req_o.r_ready", "axi_data_accel_ctrl_req_o.w.user", "axi_data_accel_ctrl_rsp_i.ar_ready", "axi_data_accel_ctrl_rsp_i.aw_ready", "axi_data_accel_ctrl_rsp_i.b.resp", "axi_data_accel_ctrl_rsp_i.b.user", "axi_data_accel_ctrl_rsp_i.r.resp", "axi_data_accel_ctrl_rsp_i.r.user", "axi_front_port_req_o.ar.addr", "axi_front_port_req_o.ar.burst", "axi_front_port_req_o.ar.cache", "axi_front_port_req_o.ar.len", "axi_front_port_req_o.ar.lock", "axi_front_port_req_o.ar.size", "axi_front_port_req_o.ar.user", "axi_front_port_req_o.aw.addr", "axi_front_port_req_o.aw.atop", "axi_front_port_req_o.aw.burst", "axi_front_port_req_o.aw.lock", "axi_front_port_req_o.aw.size", "axi_front_port_req_o.aw.user", "axi_front_port_req_o.b_ready", "axi_front_port_req_o.r_ready", "axi_front_port_req_o.w.user", "axi_front_port_rsp_i.b.resp", "axi_front_port_rsp_i.b.user", "axi_front_port_rsp_i.r.resp", "axi_front_port_rsp_i.r.user", "axil_aR_ctrl_req_o.ar.addr", "axil_aR_ctrl_req_o.aw.addr", "axil_aR_ctrl_req_o.b_ready", "axil_aR_ctrl_req_o.r_ready", "axil_aR_ctrl_resp_i.ar_ready", "axil_aR_ctrl_resp_i.aw_ready", "axil_inbound_filter_ctrl_req_o.ar.addr", "axil_inbound_filter_ctrl_req_o.aw.addr", "axil_inbound_filter_ctrl_req_o.b_ready", "axil_inbound_filter_ctrl_req_o.r_ready", "axil_inbound_filter_ctrl_resp_i.ar_ready", "axil_inbound_filter_ctrl_resp_i.aw_ready", "axil_inbound_filter_ctrl_resp_i.r.resp", "axil_mR_ctrl_req_o.ar.addr", "axil_mR_ctrl_req_o.aw.addr", "axil_mR_ctrl_req_o.b_ready", "axil_mR_ctrl_req_o.r_ready", "axil_mR_ctrl_resp_i.ar_ready", "axil_mR_ctrl_resp_i.r.resp", "axil_mailbox_req_o.ar.addr", "axil_mailbox_req_o.aw.addr", "axil_mailbox_req_o.b_ready", "axil_mailbox_req_o.r_ready", "axil_mailbox_resp_i.r.resp", "axil_outbound_filter_ctrl_req_o.ar.addr", "axil_outbound_filter_ctrl_req_o.aw.addr", "axil_outbound_filter_ctrl_req_o.b_ready", "axil_outbound_filter_ctrl_req_o.r_ready", "axil_outbound_filter_ctrl_resp_i.ar_ready", "axil_outbound_filter_ctrl_resp_i.r.resp", "axil_xR_ctrl_req_o.ar.addr", "axil_xR_ctrl_req_o.aw.addr", "axil_xR_ctrl_req_o.b_ready", "axil_xR_ctrl_req_o.r_ready", "axil_xR_ctrl_resp_i.ar_ready", "axil_xR_ctrl_resp_i.aw_ready", "axil_xR_ctrl_resp_i.r.resp", "local_axi_req_i.ar.size", "local_axi_req_i.ar.user", "local_axi_req_i.aw.atop", "local_axi_req_i.aw.size", "local_axi_req_i.aw.user", "local_axi_req_i.w.user", "local_axi_rsp_o.ar_ready", "local_axi_rsp_o.b.resp", "local_axi_rsp_o.b.user", "local_axi_rsp_o.r.resp", "local_axi_rsp_o.r.user", "local_base_addr_i", "sep_in_axi_req_i.ar.burst", "sep_in_axi_req_i.ar.size", "sep_in_axi_req_i.ar.user", "sep_in_axi_req_i.aw.atop", "sep_in_axi_req_i.aw.burst", "sep_in_axi_req_i.aw.size", "sep_in_axi_req_i.aw.user", "sep_in_axi_req_i.w.user", "sep_in_axi_rsp_o.ar_ready", "sep_in_axi_rsp_o.aw_ready", "sep_in_axi_rsp_o.b.user", "sep_in_axi_rsp_o.r.user", "test_en_i"]
+toggles = ["input_axi_req_i.*", "input_axi_rsp_o.*", "axil_aR_ctrl_resp_i.b.*", "axil_aR_ctrl_resp_i.r.*", "axil_inbound_filter_ctrl_resp_i.b.*", "axil_mR_ctrl_resp_i.b.*", "axil_mailbox_resp_i.b.*", "axil_xR_ctrl_resp_i.b.*", "apb_smc_dfd_reg_req_o.paddr", "apb_smc_dfd_reg_req_o.pprot", "axi_data_accel_ctrl_req_o.ar.addr", "axi_data_accel_ctrl_req_o.ar.burst", "axi_data_accel_ctrl_req_o.ar.len", "axi_data_accel_ctrl_req_o.ar.size", "axi_data_accel_ctrl_req_o.ar.user", "axi_data_accel_ctrl_req_o.aw.addr", "axi_data_accel_ctrl_req_o.aw.atop", "axi_data_accel_ctrl_req_o.aw.burst", "axi_data_accel_ctrl_req_o.aw.len", "axi_data_accel_ctrl_req_o.aw.size", "axi_data_accel_ctrl_req_o.aw.user", "axi_data_accel_ctrl_req_o.b_ready", "axi_data_accel_ctrl_req_o.r_ready", "axi_data_accel_ctrl_req_o.w.user", "axi_data_accel_ctrl_rsp_i.ar_ready", "axi_data_accel_ctrl_rsp_i.aw_ready", "axi_data_accel_ctrl_rsp_i.b.resp", "axi_data_accel_ctrl_rsp_i.b.user", "axi_data_accel_ctrl_rsp_i.r.resp", "axi_data_accel_ctrl_rsp_i.r.user", "axi_front_port_req_o.ar.addr", "axi_front_port_req_o.ar.burst", "axi_front_port_req_o.ar.cache", "axi_front_port_req_o.ar.len", "axi_front_port_req_o.ar.lock", "axi_front_port_req_o.ar.size", "axi_front_port_req_o.ar.user", "axi_front_port_req_o.aw.addr", "axi_front_port_req_o.aw.atop", "axi_front_port_req_o.aw.burst", "axi_front_port_req_o.aw.lock", "axi_front_port_req_o.aw.size", "axi_front_port_req_o.aw.user", "axi_front_port_req_o.b_ready", "axi_front_port_req_o.r_ready", "axi_front_port_req_o.w.user", "axi_front_port_rsp_i.b.resp", "axi_front_port_rsp_i.b.user", "axi_front_port_rsp_i.r.resp", "axi_front_port_rsp_i.r.user", "axil_aR_ctrl_req_o.ar.addr", "axil_aR_ctrl_req_o.aw.addr", "axil_aR_ctrl_req_o.b_ready", "axil_aR_ctrl_req_o.r_ready", "axil_aR_ctrl_resp_i.ar_ready", "axil_aR_ctrl_resp_i.aw_ready", "axil_inbound_filter_ctrl_req_o.ar.addr", "axil_inbound_filter_ctrl_req_o.aw.addr", "axil_inbound_filter_ctrl_req_o.b_ready", "axil_inbound_filter_ctrl_req_o.r_ready", "axil_inbound_filter_ctrl_resp_i.ar_ready", "axil_inbound_filter_ctrl_resp_i.aw_ready", "axil_inbound_filter_ctrl_resp_i.r.resp", "axil_mR_ctrl_req_o.ar.addr", "axil_mR_ctrl_req_o.aw.addr", "axil_mR_ctrl_req_o.b_ready", "axil_mR_ctrl_req_o.r_ready", "axil_mR_ctrl_resp_i.ar_ready", "axil_mR_ctrl_resp_i.r.resp", "axil_mailbox_req_o.ar.addr", "axil_mailbox_req_o.aw.addr", "axil_mailbox_req_o.b_ready", "axil_mailbox_req_o.r_ready", "axil_mailbox_resp_i.r.resp", "axil_outbound_filter_ctrl_req_o.ar.addr", "axil_outbound_filter_ctrl_req_o.aw.addr", "axil_outbound_filter_ctrl_req_o.b_ready", "axil_outbound_filter_ctrl_req_o.r_ready", "axil_outbound_filter_ctrl_resp_i.ar_ready", "axil_outbound_filter_ctrl_resp_i.r.resp", "axil_xR_ctrl_req_o.ar.addr", "axil_xR_ctrl_req_o.aw.addr", "axil_xR_ctrl_req_o.b_ready", "axil_xR_ctrl_req_o.r_ready", "axil_xR_ctrl_resp_i.ar_ready", "axil_xR_ctrl_resp_i.aw_ready", "axil_xR_ctrl_resp_i.r.resp", "local_axi_req_i.ar.size", "local_axi_req_i.ar.user", "local_axi_req_i.aw.atop", "local_axi_req_i.aw.size", "local_axi_req_i.aw.user", "local_axi_req_i.w.user", "local_axi_rsp_o.ar_ready", "local_axi_rsp_o.b.resp", "local_axi_rsp_o.b.user", "local_axi_rsp_o.r.resp", "local_axi_rsp_o.r.user", "local_base_addr_i", "sep_in_axi_req_i.ar.burst", "sep_in_axi_req_i.ar.size", "sep_in_axi_req_i.ar.user", "sep_in_axi_req_i.aw.atop", "sep_in_axi_req_i.aw.burst", "sep_in_axi_req_i.aw.size", "sep_in_axi_req_i.aw.user", "sep_in_axi_req_i.w.user", "sep_in_axi_rsp_o.ar_ready", "sep_in_axi_rsp_o.aw_ready", "sep_in_axi_rsp_o.b.user", "sep_in_axi_rsp_o.r.user"]
 toggle_selects = [["axi_data_accel_ctrl_req_o.ar.id", "[7]", "both"], ["axi_data_accel_ctrl_req_o.aw.id", "[7]", "both"], ["axi_data_accel_ctrl_rsp_i.b.id", "[7]", "both"], ["axi_data_accel_ctrl_rsp_i.r.id", "[7]", "both"], ["axi_front_port_req_o.ar.id", "[7]", "both"], ["axi_front_port_req_o.ar.id", "[6]", "1to0"], ["axi_front_port_req_o.aw.id", "[7]", "both"], ["axi_front_port_rsp_i.r.data", "[56]", "both"], ["axi_front_port_rsp_i.r.data", "[47]", "both"], ["axi_front_port_rsp_i.r.data", "[41]", "both"], ["axi_front_port_rsp_i.r.data", "[22]", "both"], ["axi_front_port_rsp_i.r.data", "[4]", "both"], ["axil_inbound_filter_ctrl_resp_i.r.data", "[62:56]", "both"], ["axil_mR_ctrl_resp_i.r.data", "[63:56]", "both"], ["axil_outbound_filter_ctrl_resp_i.r.data", "[62:56]", "both"], ["axil_xR_ctrl_resp_i.r.data", "[63:56]", "both"], ["local_axi_req_i.ar.id", "[3]", "both"], ["local_axi_req_i.aw.id", "[3]", "both"], ["local_axi_rsp_o.b.id", "[3]", "both"], ["local_axi_rsp_o.r.id", "[3]", "both"], ["periph_reg_req_o.ar.addr", "[29:23]", "both"], ["periph_reg_req_o.aw.addr", "[29:23]", "both"], ["sep_in_axi_req_i.ar.addr", "[29:23]", "both"], ["sep_in_axi_req_i.ar.addr", "[0]", "both"], ["sep_in_axi_req_i.ar.addr", "[31:30]", "1to0"], ["sep_in_axi_req_i.ar.len", "[2:1]", "1to0"], ["sep_in_axi_req_i.aw.addr", "[29:23]", "both"], ["sep_in_axi_req_i.aw.addr", "[0]", "both"], ["sep_in_axi_req_i.aw.addr", "[31:30]", "1to0"]]
 
 [[object]]
@@ -635,7 +635,7 @@ class = "R3-SHELL-PASSTHROUGH"
 list = 1
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_base"
 toggles = ["cg_ctrl_tel_cg_en_o", "cla_ext_action_custom_o", "cpu_axi_front_port_req_o.aw.atop", "cpu_axi_front_port_req_o.b_ready", "cpu_axi_front_port_resp_i.b.user", "cpu_axi_front_port_resp_i.r.user", "cpu_axi_mmio_port_req_i.ar.cache", "cpu_axi_mmio_port_req_i.ar.region", "cpu_axi_mmio_port_req_i.ar.user", "cpu_axi_mmio_port_req_i.aw.atop", "cpu_axi_mmio_port_req_i.aw.lock", "cpu_axi_mmio_port_req_i.aw.region", "cpu_axi_mmio_port_req_i.aw.user", "cpu_axi_mmio_port_req_i.r_ready", "cpu_axi_mmio_port_req_i.w.user", "cpu_interrupts_o", "cpu_wdt_timeout_cluster_i", "ext_interrupts_i", "jtag_axi_in_req_i.ar.user", "jtag_axi_in_req_i.aw.atop", "jtag_axi_in_req_i.aw.user", "jtag_axi_in_resp_o.b.user", "output_axi_req_o.aw.atop", "sep_axi_in_req_i.aw.atop", "sep_axi_in_resp_o.ar_ready", "sep_axi_in_resp_o.aw_ready", "sep_axi_in_resp_o.b.user", "sep_axi_in_resp_o.r.user", "smc_global_base_o", "smc_region_size_o", "sys_axi_in_req_i.aw.addr", "sys_axi_in_req_i.aw.atop", "sys_axi_in_resp_o.ar_ready", "sys_axi_in_resp_o.aw_ready", "sys_axi_in_resp_o.b.resp", "sys_axi_in_resp_o.b.user", "sys_axi_in_resp_o.r.user", "sys_axi_in_resp_o.w_ready", "trace_mem_req_o[*].mem_wr_mask_en"]
-toggle_selects = [["avsbus_cur_state_debug_i", "[16:9]", "both"], ["avsbus_cur_state_debug_i", "[7:5]", "both"], ["avsbus_cur_state_debug_i", "[2]", "both"], ["axil_log_engine_req_i.ar.prot", "[2]", "both"], ["axil_log_engine_req_i.ar.prot", "[0]", "both"], ["axil_peripherals_req_o.ar.addr", "[29:23]", "both"], ["axil_peripherals_req_o.aw.addr", "[29:23]", "both"], ["cg_ctrl_avs_cg_en_o", "", "1to0"], ["cg_ctrl_i2c_cg_en_o", "", "1to0"], ["cg_ctrl_i3c_cg_en_o", "", "1to0"], ["cg_ctrl_uart_cg_en_o", "", "1to0"], ["cpu_axi_front_port_req_o.ar.addr", "[29:20]", "both"], ["cpu_axi_front_port_req_o.ar.addr", "[15:14]", "both"], ["cpu_axi_front_port_req_o.ar.addr", "[1:0]", "both"], ["cpu_axi_front_port_req_o.ar.addr", "[31:30]", "1to0"], ["cpu_axi_front_port_req_o.ar.addr", "[19]", "1to0"], ["cpu_axi_front_port_req_o.ar.addr", "[16]", "1to0"], ["cpu_axi_front_port_req_o.ar.burst", "[1]", "both"], ["cpu_axi_front_port_req_o.ar.burst", "[0]", "1to0"], ["cpu_axi_front_port_req_o.ar.id", "[7:6]", "1to0"], ["cpu_axi_front_port_req_o.ar.len", "[7:4]", "both"], ["cpu_axi_front_port_req_o.ar.len", "[3]", "1to0"], ["cpu_axi_front_port_req_o.ar.size", "[2]", "both"], ["cpu_axi_front_port_req_o.ar.size", "[1:0]", "1to0"], ["cpu_axi_front_port_req_o.ar.user", "[11:4]", "both"], ["cpu_axi_front_port_req_o.aw.addr", "[29:20]", "both"], ["cpu_axi_front_port_req_o.aw.addr", "[1:0]", "both"], ["cpu_axi_front_port_req_o.aw.addr", "[19]", "1to0"], ["cpu_axi_front_port_req_o.aw.addr", "[16:15]", "1to0"], ["cpu_axi_front_port_req_o.aw.burst", "[1]", "both"], ["cpu_axi_front_port_req_o.aw.id", "[7]", "both"], ["cpu_axi_front_port_req_o.aw.size", "[2]", "both"], ["cpu_axi_front_port_req_o.aw.user", "[11:4]", "both"], ["cpu_axi_front_port_req_o.w.user", "[11:8]", "both"], ["cpu_axi_front_port_resp_i.b.resp", "[0]", "both"], ["cpu_axi_front_port_resp_i.r.resp", "[0]", "both"], ["cpu_axi_mmio_port_req_i.ar.burst", "[0]", "both"], ["cpu_axi_mmio_port_req_i.ar.burst", "[1]", "0to1"], ["cpu_axi_mmio_port_req_i.ar.lock", "", "0to1"], ["cpu_axi_mmio_port_req_i.ar.prot", "[0]", "both"], ["cpu_axi_mmio_port_req_i.ar.prot", "[1]", "1to0"], ["cpu_axi_mmio_port_req_i.ar.prot", "[2]", "0to1"], ["cpu_axi_mmio_port_req_i.ar.qos", "[3:1]", "both"], ["cpu_axi_mmio_port_req_i.ar.qos", "[0]", "0to1"], ["cpu_axi_mmio_port_req_i.ar.size", "[1]", "both"], ["cpu_axi_mmio_port_req_i.ar.size", "[2]", "0to1"], ["cpu_axi_mmio_port_req_i.aw.addr", "[51:50]", "both"], ["cpu_axi_mmio_port_req_i.aw.addr", "[47]", "both"], ["cpu_axi_mmio_port_req_i.aw.addr", "[43:42]", "both"], ["cpu_axi_mmio_port_req_i.aw.addr", "[40]", "both"], ["cpu_axi_mmio_port_req_i.aw.addr", "[30]", "both"], ["cpu_axi_mmio_port_req_i.aw.addr", "[27]", "both"], ["cpu_axi_mmio_port_req_i.aw.addr", "[14]", "both"], ["cpu_axi_mmio_port_req_i.aw.burst", "[0]", "both"], ["cpu_axi_mmio_port_req_i.aw.cache", "[1]", "both"], ["cpu_axi_mmio_port_req_i.aw.len", "[7]", "both"], ["cpu_axi_mmio_port_req_i.aw.len", "[5:4]", "both"], ["cpu_axi_mmio_port_req_i.aw.prot", "[2]", "both"], ["cpu_axi_mmio_port_resp_o.b.user", "[11:4]", "both"], ["cpu_axi_mmio_port_resp_o.r.user", "[11:8]", "both"], ["cpu_wb_reg_pc_i", "[0][57]", "0to1"], ["cpu_wb_reg_pc_i", "[0][30]", "0to1"], ["cpu_wb_reg_pc_i", "[1][55]", "0to1"], ["cpu_wb_reg_pc_i", "[1][49]", "0to1"], ["cpu_wb_reg_pc_i", "[1][45:44]", "0to1"], ["cpu_wb_reg_pc_i", "[1][42]", "0to1"], ["cpu_wb_reg_pc_i", "[1][40:35]", "0to1"], ["cpu_wb_reg_pc_i", "[1][31:30]", "0to1"], ["cpu_wb_reg_pc_i", "[1][26]", "0to1"], ["cpu_wb_reg_pc_i", "[1][22]", "0to1"], ["cpu_wb_reg_pc_i", "[1][19]", "0to1"], ["cpu_wb_reg_pc_i", "[1][16:14]", "0to1"], ["cpu_wb_reg_pc_i", "[1][0]", "0to1"], ["cpu_wb_reg_pc_i", "[2][56:55]", "0to1"], ["cpu_wb_reg_pc_i", "[2][53:52]", "0to1"], ["cpu_wb_reg_pc_i", "[2][48:47]", "0to1"], ["cpu_wb_reg_pc_i", "[2][42]", "0to1"], ["cpu_wb_reg_pc_i", "[2][40:35]", "0to1"], ["cpu_wb_reg_pc_i", "[2][29]", "0to1"], ["cpu_wb_reg_pc_i", "[2][27]", "0to1"], ["cpu_wb_reg_pc_i", "[2][25:21]", "0to1"], ["cpu_wb_reg_pc_i", "[2][19]", "0to1"], ["cpu_wb_reg_pc_i", "[2][16:13]", "0to1"], ["cpu_wb_reg_pc_i", "[2][0]", "0to1"], ["cpu_wb_reg_pc_i", "[3][56]", "0to1"], ["cpu_wb_reg_pc_i", "[3][51:49]", "0to1"], ["cpu_wb_reg_pc_i", "[3][47:46]", "0to1"], ["cpu_wb_reg_pc_i", "[3][44:43]", "0to1"], ["cpu_wb_reg_pc_i", "[3][40]", "0to1"], ["cpu_wb_reg_pc_i", "[3][38:37]", "0to1"], ["cpu_wb_reg_pc_i", "[3][34]", "0to1"], ["cpu_wb_reg_pc_i", "[3][32:31]", "0to1"], ["cpu_wb_reg_pc_i", "[3][29:24]", "0to1"], ["cpu_wb_reg_pc_i", "[3][22]", "0to1"], ["cpu_wb_reg_pc_i", "[3][20]", "0to1"], ["cpu_wb_reg_pc_i", "[3][15:14]", "0to1"], ["ext_mailbox_interrupts_o", "[30]", "both"], ["ext_mailbox_interrupts_o", "[28]", "both"], ["ext_mailbox_interrupts_o", "[25:24]", "both"], ["ext_mailbox_interrupts_o", "[15:14]", "both"], ["ext_mailbox_interrupts_o", "[11:9]", "both"], ["ext_mailbox_interrupts_o", "[6:5]", "both"], ["ext_mailbox_interrupts_o", "[3]", "both"], ["ext_mailbox_interrupts_o", "[1]", "both"], ["ext_mailbox_interrupts_o", "[31]", "1to0"], ["ext_mailbox_interrupts_o", "[29]", "1to0"], ["ext_mailbox_interrupts_o", "[27:26]", "1to0"], ["ext_mailbox_interrupts_o", "[23:16]", "1to0"], ["ext_mailbox_interrupts_o", "[13:12]", "1to0"], ["ext_mailbox_interrupts_o", "[8:7]", "1to0"], ["ext_mailbox_interrupts_o", "[4]", "1to0"], ["ext_mailbox_interrupts_o", "[2]", "1to0"], ["ext_mailbox_interrupts_o", "[0]", "1to0"], ["jtag_axi_in_req_i.ar.size", "[2]", "both"], ["jtag_axi_in_req_i.aw.size", "[2]", "both"], ["jtag_axi_in_req_i.w.user", "[11:8]", "both"], ["jtag_axi_in_resp_o.r.user", "[11:8]", "both"], ["output_axi_req_o.ar.id", "[3]", "both"], ["output_axi_req_o.ar.size", "[2]", "both"], ["output_axi_req_o.ar.user", "[11:4]", "both"], ["output_axi_req_o.aw.id", "[4:2]", "both"], ["output_axi_req_o.aw.id", "[5]", "1to0"], ["output_axi_req_o.aw.size", "[2]", "both"], ["output_axi_req_o.aw.user", "[11:4]", "both"], ["output_axi_req_o.w.user", "[11:4]", "both"], ["output_axi_resp_i.b.id", "[4:2]", "both"], ["output_axi_resp_i.b.id", "[5]", "1to0"], ["output_axi_resp_i.b.user", "[11:4]", "both"], ["output_axi_resp_i.r.id", "[3]", "both"], ["output_axi_resp_i.r.id", "[4]", "1to0"], ["output_axi_resp_i.r.user", "[11:8]", "both"], ["peripheral_interrupts_i", "[27]", "both"], ["peripheral_interrupts_i", "[25:24]", "both"], ["peripheral_interrupts_i", "[22]", "both"], ["peripheral_interrupts_i", "[10:9]", "both"], ["peripheral_interrupts_i", "[21:19]", "1to0"], ["peripheral_interrupts_i", "[8]", "1to0"], ["sep_axi_in_req_i.ar.addr", "[55:32]", "both"], ["sep_axi_in_req_i.ar.addr", "[29:23]", "both"], ["sep_axi_in_req_i.ar.addr", "[0]", "both"], ["sep_axi_in_req_i.ar.addr", "[31:30]", "1to0"], ["sep_axi_in_req_i.ar.burst", "[1]", "both"], ["sep_axi_in_req_i.ar.len", "[2:1]", "1to0"], ["sep_axi_in_req_i.ar.size", "[2]", "both"], ["sep_axi_in_req_i.ar.user", "[11:4]", "both"], ["sep_axi_in_req_i.aw.addr", "[55:32]", "both"], ["sep_axi_in_req_i.aw.addr", "[29:23]", "both"], ["sep_axi_in_req_i.aw.addr", "[0]", "both"], ["sep_axi_in_req_i.aw.addr", "[31:30]", "1to0"], ["sep_axi_in_req_i.aw.burst", "[1]", "both"], ["sep_axi_in_req_i.aw.size", "[2]", "both"], ["sep_axi_in_req_i.aw.user", "[11:4]", "both"], ["sep_axi_in_req_i.w.user", "[11:8]", "both"], ["sys_axi_in_req_i.ar.addr", "[55:32]", "both"], ["sys_axi_in_req_i.ar.addr", "[29:19]", "both"], ["sys_axi_in_req_i.ar.addr", "[16:15]", "both"], ["sys_axi_in_req_i.ar.addr", "[2:0]", "both"], ["sys_axi_in_req_i.ar.addr", "[31:30]", "1to0"], ["sys_axi_in_req_i.ar.addr", "[18:17]", "1to0"], ["sys_axi_in_req_i.ar.addr", "[14]", "1to0"], ["sys_axi_in_req_i.ar.burst", "[1]", "both"], ["sys_axi_in_req_i.ar.burst", "[0]", "1to0"], ["sys_axi_in_req_i.ar.len", "[7:4]", "both"], ["sys_axi_in_req_i.ar.size", "[2]", "both"], ["sys_axi_in_req_i.ar.size", "[1:0]", "1to0"], ["sys_axi_in_req_i.ar.user", "[11:4]", "both"], ["sys_axi_in_req_i.ar.user", "[2]", "both"], ["sys_axi_in_req_i.ar.user", "[1]", "1to0"], ["sys_axi_in_req_i.aw.burst", "[1]", "both"], ["sys_axi_in_req_i.aw.burst", "[0]", "1to0"], ["sys_axi_in_req_i.aw.len", "[7:2]", "both"], ["sys_axi_in_req_i.aw.size", "[2]", "both"], ["sys_axi_in_req_i.aw.size", "[1:0]", "1to0"], ["sys_axi_in_req_i.aw.user", "[11:3]", "both"], ["sys_axi_in_req_i.aw.user", "[2]", "1to0"], ["sys_axi_in_req_i.w.strb", "", "1to0"], ["sys_axi_in_req_i.w.user", "[11:8]", "both"], ["sys_axi_in_resp_o.r.data", "[60]", "both"], ["sys_axi_in_resp_o.r.data", "[58]", "both"], ["sys_axi_in_resp_o.r.data", "[56:54]", "both"], ["sys_axi_in_resp_o.r.data", "[50:49]", "both"], ["sys_axi_in_resp_o.r.data", "[44]", "both"], ["sys_axi_in_resp_o.r.data", "[39]", "both"], ["sys_axi_in_resp_o.r.data", "[32]", "both"], ["sys_axi_in_resp_o.r.data", "[24]", "both"], ["sys_axi_in_resp_o.r.data", "[16]", "both"], ["sys_axi_in_resp_o.r.data", "[12]", "both"], ["sys_axi_in_resp_o.r.data", "[63]", "1to0"], ["sys_axi_in_resp_o.r.data", "[59]", "1to0"], ["sys_axi_in_resp_o.r.data", "[52]", "1to0"], ["sys_axi_in_resp_o.r.data", "[47]", "1to0"], ["sys_axi_in_resp_o.r.data", "[45]", "1to0"], ["sys_axi_in_resp_o.r.data", "[41:40]", "1to0"], ["sys_axi_in_resp_o.r.data", "[36]", "1to0"], ["sys_axi_in_resp_o.r.data", "[34]", "1to0"], ["sys_axi_in_resp_o.r.data", "[31]", "1to0"], ["sys_axi_in_resp_o.r.data", "[29]", "1to0"], ["sys_axi_in_resp_o.r.data", "[23:22]", "1to0"], ["sys_axi_in_resp_o.r.data", "[20]", "1to0"], ["sys_axi_in_resp_o.r.data", "[18]", "1to0"], ["sys_axi_in_resp_o.r.data", "[13]", "1to0"], ["sys_axi_in_resp_o.r.data", "[11]", "1to0"], ["sys_axi_in_resp_o.r.data", "[9]", "1to0"], ["sys_axi_in_resp_o.r.data", "[4:3]", "1to0"], ["sys_axi_in_resp_o.r.resp", "", "1to0"], ["system_timer_octs_credits_debug_i", "[8:4]", "both"], ["system_timer_octs_credits_debug_i", "[3]", "1to0"], ["system_timer_octs_credits_left_debug_i", "", "0to1"], ["trace_mem_req_o[0].mem_wr_data", "[48:16]", "both"], ["trace_mem_req_o[0].mem_wr_data", "[7:3]", "both"], ["trace_mem_req_o[0].mem_wr_data", "[1]", "both"], ["trace_mem_req_o[1].mem_wr_data", "[22:18]", "both"], ["trace_mem_req_o[1].mem_wr_data", "[16]", "both"], ["trace_mem_req_o[2].mem_wr_data", "[63:48]", "both"], ["trace_mem_req_o[2].mem_wr_data", "[39:35]", "both"], ["trace_mem_req_o[2].mem_wr_data", "[33:1]", "both"], ["trace_mem_req_o[3].mem_wr_data", "[54:50]", "both"], ["trace_mem_req_o[3].mem_wr_data", "[16:0]", "both"], ["trace_mem_req_o[4].mem_wr_data", "[62:57]", "both"], ["trace_mem_req_o[4].mem_wr_data", "[54:49]", "both"], ["trace_mem_req_o[4].mem_wr_data", "[46:41]", "both"], ["trace_mem_req_o[4].mem_wr_data", "[38:33]", "both"], ["trace_mem_req_o[5].mem_wr_data", "[46:43]", "both"], ["trace_mem_req_o[5].mem_wr_data", "[41]", "both"], ["trace_mem_req_o[5].mem_wr_data", "[38:35]", "both"], ["trace_mem_req_o[5].mem_wr_data", "[33]", "both"], ["trace_mem_req_o[5].mem_wr_data", "[30:27]", "both"], ["trace_mem_req_o[5].mem_wr_data", "[25]", "both"], ["trace_mem_req_o[5].mem_wr_data", "[22:19]", "both"], ["trace_mem_req_o[5].mem_wr_data", "[17]", "both"], ["trace_mem_req_o[5].mem_wr_data", "[6:3]", "both"], ["trace_mem_req_o[5].mem_wr_data", "[1]", "both"], ["trace_mem_req_o[6].mem_wr_data", "[22:18]", "both"], ["trace_mem_req_o[7].mem_wr_data", "[62:57]", "both"], ["trace_mem_req_o[7].mem_wr_data", "[54:49]", "both"], ["trace_mem_req_o[7].mem_wr_data", "[46:41]", "both"], ["trace_mem_req_o[7].mem_wr_data", "[38:33]", "both"], ["trace_mem_req_o[7].mem_wr_data", "[30:25]", "both"], ["trace_mem_req_o[7].mem_wr_data", "[22:17]", "both"], ["trace_mem_req_o[7].mem_wr_data", "[14:9]", "both"], ["trace_mem_req_o[7].mem_wr_data", "[6:1]", "both"], ["trace_mem_resp_i[0].mem_rd_data", "[48:16]", "both"], ["trace_mem_resp_i[0].mem_rd_data", "[7:3]", "both"], ["trace_mem_resp_i[0].mem_rd_data", "[1]", "both"], ["trace_mem_resp_i[1].mem_rd_data", "[22:18]", "both"], ["trace_mem_resp_i[1].mem_rd_data", "[16]", "both"], ["trace_mem_resp_i[2].mem_rd_data", "[63:48]", "both"], ["trace_mem_resp_i[2].mem_rd_data", "[39:35]", "both"], ["trace_mem_resp_i[2].mem_rd_data", "[33:1]", "both"], ["trace_mem_resp_i[3].mem_rd_data", "[54:50]", "both"], ["trace_mem_resp_i[3].mem_rd_data", "[16:0]", "both"], ["trace_mem_resp_i[4].mem_rd_data", "[62:57]", "both"], ["trace_mem_resp_i[4].mem_rd_data", "[54:49]", "both"], ["trace_mem_resp_i[4].mem_rd_data", "[46:41]", "both"], ["trace_mem_resp_i[4].mem_rd_data", "[38:33]", "both"], ["trace_mem_resp_i[5].mem_rd_data", "[46:43]", "both"], ["trace_mem_resp_i[5].mem_rd_data", "[41]", "both"], ["trace_mem_resp_i[5].mem_rd_data", "[38:35]", "both"], ["trace_mem_resp_i[5].mem_rd_data", "[33]", "both"], ["trace_mem_resp_i[5].mem_rd_data", "[30:27]", "both"], ["trace_mem_resp_i[5].mem_rd_data", "[25]", "both"], ["trace_mem_resp_i[5].mem_rd_data", "[22:19]", "both"], ["trace_mem_resp_i[5].mem_rd_data", "[17]", "both"], ["trace_mem_resp_i[5].mem_rd_data", "[6:3]", "both"], ["trace_mem_resp_i[5].mem_rd_data", "[1]", "both"], ["trace_mem_resp_i[6].mem_rd_data", "[22:18]", "both"], ["trace_mem_resp_i[7].mem_rd_data", "[62:57]", "both"], ["trace_mem_resp_i[7].mem_rd_data", "[54:49]", "both"], ["trace_mem_resp_i[7].mem_rd_data", "[46:41]", "both"], ["trace_mem_resp_i[7].mem_rd_data", "[38:33]", "both"], ["trace_mem_resp_i[7].mem_rd_data", "[30:25]", "both"], ["trace_mem_resp_i[7].mem_rd_data", "[22:17]", "both"], ["trace_mem_resp_i[7].mem_rd_data", "[14:9]", "both"], ["trace_mem_resp_i[7].mem_rd_data", "[6:1]", "both"], ["xtrigger_ss_o", "[1]", "both"], ["xtrigger_ss_o", "[0]", "1to0"]]
+toggle_selects = [["avsbus_cur_state_debug_i", "[16:9]", "both"], ["avsbus_cur_state_debug_i", "[7:5]", "both"], ["avsbus_cur_state_debug_i", "[2]", "both"], ["axil_log_engine_req_i.ar.prot", "[2]", "both"], ["axil_log_engine_req_i.ar.prot", "[0]", "both"], ["axil_peripherals_req_o.ar.addr", "[29:23]", "both"], ["axil_peripherals_req_o.aw.addr", "[29:23]", "both"], ["cg_ctrl_avs_cg_en_o", "", "1to0"], ["cg_ctrl_i2c_cg_en_o", "", "1to0"], ["cg_ctrl_i3c_cg_en_o", "", "1to0"], ["cg_ctrl_uart_cg_en_o", "", "1to0"], ["cpu_axi_front_port_req_o.ar.addr", "[29:20]", "both"], ["cpu_axi_front_port_req_o.ar.addr", "[15:14]", "both"], ["cpu_axi_front_port_req_o.ar.addr", "[1:0]", "both"], ["cpu_axi_front_port_req_o.ar.addr", "[31:30]", "1to0"], ["cpu_axi_front_port_req_o.ar.addr", "[19]", "1to0"], ["cpu_axi_front_port_req_o.ar.addr", "[16]", "1to0"], ["cpu_axi_front_port_req_o.ar.burst", "[1]", "both"], ["cpu_axi_front_port_req_o.ar.burst", "[0]", "1to0"], ["cpu_axi_front_port_req_o.ar.id", "[7:6]", "1to0"], ["cpu_axi_front_port_req_o.ar.len", "[7:4]", "both"], ["cpu_axi_front_port_req_o.ar.len", "[3]", "1to0"], ["cpu_axi_front_port_req_o.ar.size", "[2]", "both"], ["cpu_axi_front_port_req_o.ar.size", "[1:0]", "1to0"], ["cpu_axi_front_port_req_o.ar.user", "[11:4]", "both"], ["cpu_axi_front_port_req_o.aw.addr", "[29:20]", "both"], ["cpu_axi_front_port_req_o.aw.addr", "[1:0]", "both"], ["cpu_axi_front_port_req_o.aw.addr", "[19]", "1to0"], ["cpu_axi_front_port_req_o.aw.addr", "[16:15]", "1to0"], ["cpu_axi_front_port_req_o.aw.burst", "[1]", "both"], ["cpu_axi_front_port_req_o.aw.id", "[7]", "both"], ["cpu_axi_front_port_req_o.aw.size", "[2]", "both"], ["cpu_axi_front_port_req_o.aw.user", "[11:4]", "both"], ["cpu_axi_front_port_req_o.w.user", "[11:8]", "both"], ["cpu_axi_front_port_resp_i.b.resp", "[0]", "both"], ["cpu_axi_front_port_resp_i.r.resp", "[0]", "both"], ["cpu_axi_mmio_port_req_i.ar.burst", "[0]", "both"], ["cpu_axi_mmio_port_req_i.ar.burst", "[1]", "0to1"], ["cpu_axi_mmio_port_req_i.ar.lock", "", "0to1"], ["cpu_axi_mmio_port_req_i.ar.prot", "[0]", "both"], ["cpu_axi_mmio_port_req_i.ar.prot", "[1]", "1to0"], ["cpu_axi_mmio_port_req_i.ar.prot", "[2]", "0to1"], ["cpu_axi_mmio_port_req_i.ar.qos", "[3:1]", "both"], ["cpu_axi_mmio_port_req_i.ar.qos", "[0]", "0to1"], ["cpu_axi_mmio_port_req_i.ar.size", "[1]", "both"], ["cpu_axi_mmio_port_req_i.ar.size", "[2]", "0to1"], ["cpu_axi_mmio_port_req_i.aw.addr", "[51:50]", "both"], ["cpu_axi_mmio_port_req_i.aw.addr", "[47]", "both"], ["cpu_axi_mmio_port_req_i.aw.addr", "[43:42]", "both"], ["cpu_axi_mmio_port_req_i.aw.addr", "[40]", "both"], ["cpu_axi_mmio_port_req_i.aw.addr", "[30]", "both"], ["cpu_axi_mmio_port_req_i.aw.addr", "[27]", "both"], ["cpu_axi_mmio_port_req_i.aw.addr", "[14]", "both"], ["cpu_axi_mmio_port_req_i.aw.burst", "[0]", "both"], ["cpu_axi_mmio_port_req_i.aw.cache", "[1]", "both"], ["cpu_axi_mmio_port_req_i.aw.len", "[7]", "both"], ["cpu_axi_mmio_port_req_i.aw.len", "[5:4]", "both"], ["cpu_axi_mmio_port_req_i.aw.prot", "[2]", "both"], ["cpu_axi_mmio_port_resp_o.b.user", "[11:4]", "both"], ["cpu_axi_mmio_port_resp_o.r.user", "[11:8]", "both"], ["ext_mailbox_interrupts_o", "[30]", "both"], ["ext_mailbox_interrupts_o", "[28]", "both"], ["ext_mailbox_interrupts_o", "[25:24]", "both"], ["ext_mailbox_interrupts_o", "[15:14]", "both"], ["ext_mailbox_interrupts_o", "[11:9]", "both"], ["ext_mailbox_interrupts_o", "[6:5]", "both"], ["ext_mailbox_interrupts_o", "[3]", "both"], ["ext_mailbox_interrupts_o", "[1]", "both"], ["ext_mailbox_interrupts_o", "[31]", "1to0"], ["ext_mailbox_interrupts_o", "[29]", "1to0"], ["ext_mailbox_interrupts_o", "[27:26]", "1to0"], ["ext_mailbox_interrupts_o", "[23:16]", "1to0"], ["ext_mailbox_interrupts_o", "[13:12]", "1to0"], ["ext_mailbox_interrupts_o", "[8:7]", "1to0"], ["ext_mailbox_interrupts_o", "[4]", "1to0"], ["ext_mailbox_interrupts_o", "[2]", "1to0"], ["ext_mailbox_interrupts_o", "[0]", "1to0"], ["jtag_axi_in_req_i.ar.size", "[2]", "both"], ["jtag_axi_in_req_i.aw.size", "[2]", "both"], ["jtag_axi_in_req_i.w.user", "[11:8]", "both"], ["jtag_axi_in_resp_o.r.user", "[11:8]", "both"], ["output_axi_req_o.ar.id", "[3]", "both"], ["output_axi_req_o.ar.size", "[2]", "both"], ["output_axi_req_o.ar.user", "[11:4]", "both"], ["output_axi_req_o.aw.id", "[4:2]", "both"], ["output_axi_req_o.aw.id", "[5]", "1to0"], ["output_axi_req_o.aw.size", "[2]", "both"], ["output_axi_req_o.aw.user", "[11:4]", "both"], ["output_axi_req_o.w.user", "[11:4]", "both"], ["output_axi_resp_i.b.id", "[4:2]", "both"], ["output_axi_resp_i.b.id", "[5]", "1to0"], ["output_axi_resp_i.b.user", "[11:4]", "both"], ["output_axi_resp_i.r.id", "[3]", "both"], ["output_axi_resp_i.r.id", "[4]", "1to0"], ["output_axi_resp_i.r.user", "[11:8]", "both"], ["peripheral_interrupts_i", "[27]", "both"], ["peripheral_interrupts_i", "[25:24]", "both"], ["peripheral_interrupts_i", "[22]", "both"], ["peripheral_interrupts_i", "[10:9]", "both"], ["peripheral_interrupts_i", "[21:19]", "1to0"], ["peripheral_interrupts_i", "[8]", "1to0"], ["sep_axi_in_req_i.ar.addr", "[55:32]", "both"], ["sep_axi_in_req_i.ar.addr", "[29:23]", "both"], ["sep_axi_in_req_i.ar.addr", "[0]", "both"], ["sep_axi_in_req_i.ar.addr", "[31:30]", "1to0"], ["sep_axi_in_req_i.ar.burst", "[1]", "both"], ["sep_axi_in_req_i.ar.len", "[2:1]", "1to0"], ["sep_axi_in_req_i.ar.size", "[2]", "both"], ["sep_axi_in_req_i.ar.user", "[11:4]", "both"], ["sep_axi_in_req_i.aw.addr", "[55:32]", "both"], ["sep_axi_in_req_i.aw.addr", "[29:23]", "both"], ["sep_axi_in_req_i.aw.addr", "[0]", "both"], ["sep_axi_in_req_i.aw.addr", "[31:30]", "1to0"], ["sep_axi_in_req_i.aw.burst", "[1]", "both"], ["sep_axi_in_req_i.aw.size", "[2]", "both"], ["sep_axi_in_req_i.aw.user", "[11:4]", "both"], ["sep_axi_in_req_i.w.user", "[11:8]", "both"], ["sys_axi_in_req_i.ar.addr", "[55:32]", "both"], ["sys_axi_in_req_i.ar.addr", "[29:19]", "both"], ["sys_axi_in_req_i.ar.addr", "[16:15]", "both"], ["sys_axi_in_req_i.ar.addr", "[2:0]", "both"], ["sys_axi_in_req_i.ar.addr", "[31:30]", "1to0"], ["sys_axi_in_req_i.ar.addr", "[18:17]", "1to0"], ["sys_axi_in_req_i.ar.addr", "[14]", "1to0"], ["sys_axi_in_req_i.ar.burst", "[1]", "both"], ["sys_axi_in_req_i.ar.burst", "[0]", "1to0"], ["sys_axi_in_req_i.ar.len", "[7:4]", "both"], ["sys_axi_in_req_i.ar.size", "[2]", "both"], ["sys_axi_in_req_i.ar.size", "[1:0]", "1to0"], ["sys_axi_in_req_i.ar.user", "[11:4]", "both"], ["sys_axi_in_req_i.ar.user", "[2]", "both"], ["sys_axi_in_req_i.ar.user", "[1]", "1to0"], ["sys_axi_in_req_i.aw.burst", "[1]", "both"], ["sys_axi_in_req_i.aw.burst", "[0]", "1to0"], ["sys_axi_in_req_i.aw.len", "[7:2]", "both"], ["sys_axi_in_req_i.aw.size", "[2]", "both"], ["sys_axi_in_req_i.aw.size", "[1:0]", "1to0"], ["sys_axi_in_req_i.aw.user", "[11:3]", "both"], ["sys_axi_in_req_i.aw.user", "[2]", "1to0"], ["sys_axi_in_req_i.w.strb", "", "1to0"], ["sys_axi_in_req_i.w.user", "[11:8]", "both"], ["sys_axi_in_resp_o.r.data", "[60]", "both"], ["sys_axi_in_resp_o.r.data", "[58]", "both"], ["sys_axi_in_resp_o.r.data", "[56:54]", "both"], ["sys_axi_in_resp_o.r.data", "[50:49]", "both"], ["sys_axi_in_resp_o.r.data", "[44]", "both"], ["sys_axi_in_resp_o.r.data", "[39]", "both"], ["sys_axi_in_resp_o.r.data", "[32]", "both"], ["sys_axi_in_resp_o.r.data", "[24]", "both"], ["sys_axi_in_resp_o.r.data", "[16]", "both"], ["sys_axi_in_resp_o.r.data", "[12]", "both"], ["sys_axi_in_resp_o.r.data", "[63]", "1to0"], ["sys_axi_in_resp_o.r.data", "[59]", "1to0"], ["sys_axi_in_resp_o.r.data", "[52]", "1to0"], ["sys_axi_in_resp_o.r.data", "[47]", "1to0"], ["sys_axi_in_resp_o.r.data", "[45]", "1to0"], ["sys_axi_in_resp_o.r.data", "[41:40]", "1to0"], ["sys_axi_in_resp_o.r.data", "[36]", "1to0"], ["sys_axi_in_resp_o.r.data", "[34]", "1to0"], ["sys_axi_in_resp_o.r.data", "[31]", "1to0"], ["sys_axi_in_resp_o.r.data", "[29]", "1to0"], ["sys_axi_in_resp_o.r.data", "[23:22]", "1to0"], ["sys_axi_in_resp_o.r.data", "[20]", "1to0"], ["sys_axi_in_resp_o.r.data", "[18]", "1to0"], ["sys_axi_in_resp_o.r.data", "[13]", "1to0"], ["sys_axi_in_resp_o.r.data", "[11]", "1to0"], ["sys_axi_in_resp_o.r.data", "[9]", "1to0"], ["sys_axi_in_resp_o.r.data", "[4:3]", "1to0"], ["sys_axi_in_resp_o.r.resp", "", "1to0"], ["system_timer_octs_credits_debug_i", "[8:4]", "both"], ["system_timer_octs_credits_debug_i", "[3]", "1to0"], ["system_timer_octs_credits_left_debug_i", "", "0to1"], ["trace_mem_req_o[0].mem_wr_data", "[48:16]", "both"], ["trace_mem_req_o[0].mem_wr_data", "[7:3]", "both"], ["trace_mem_req_o[0].mem_wr_data", "[1]", "both"], ["trace_mem_req_o[1].mem_wr_data", "[22:18]", "both"], ["trace_mem_req_o[1].mem_wr_data", "[16]", "both"], ["trace_mem_req_o[2].mem_wr_data", "[63:48]", "both"], ["trace_mem_req_o[2].mem_wr_data", "[39:35]", "both"], ["trace_mem_req_o[2].mem_wr_data", "[33:1]", "both"], ["trace_mem_req_o[3].mem_wr_data", "[54:50]", "both"], ["trace_mem_req_o[3].mem_wr_data", "[16:0]", "both"], ["trace_mem_req_o[4].mem_wr_data", "[62:57]", "both"], ["trace_mem_req_o[4].mem_wr_data", "[54:49]", "both"], ["trace_mem_req_o[4].mem_wr_data", "[46:41]", "both"], ["trace_mem_req_o[4].mem_wr_data", "[38:33]", "both"], ["trace_mem_req_o[5].mem_wr_data", "[46:43]", "both"], ["trace_mem_req_o[5].mem_wr_data", "[41]", "both"], ["trace_mem_req_o[5].mem_wr_data", "[38:35]", "both"], ["trace_mem_req_o[5].mem_wr_data", "[33]", "both"], ["trace_mem_req_o[5].mem_wr_data", "[30:27]", "both"], ["trace_mem_req_o[5].mem_wr_data", "[25]", "both"], ["trace_mem_req_o[5].mem_wr_data", "[22:19]", "both"], ["trace_mem_req_o[5].mem_wr_data", "[17]", "both"], ["trace_mem_req_o[5].mem_wr_data", "[6:3]", "both"], ["trace_mem_req_o[5].mem_wr_data", "[1]", "both"], ["trace_mem_req_o[6].mem_wr_data", "[22:18]", "both"], ["trace_mem_req_o[7].mem_wr_data", "[62:57]", "both"], ["trace_mem_req_o[7].mem_wr_data", "[54:49]", "both"], ["trace_mem_req_o[7].mem_wr_data", "[46:41]", "both"], ["trace_mem_req_o[7].mem_wr_data", "[38:33]", "both"], ["trace_mem_req_o[7].mem_wr_data", "[30:25]", "both"], ["trace_mem_req_o[7].mem_wr_data", "[22:17]", "both"], ["trace_mem_req_o[7].mem_wr_data", "[14:9]", "both"], ["trace_mem_req_o[7].mem_wr_data", "[6:1]", "both"], ["trace_mem_resp_i[0].mem_rd_data", "[48:16]", "both"], ["trace_mem_resp_i[0].mem_rd_data", "[7:3]", "both"], ["trace_mem_resp_i[0].mem_rd_data", "[1]", "both"], ["trace_mem_resp_i[1].mem_rd_data", "[22:18]", "both"], ["trace_mem_resp_i[1].mem_rd_data", "[16]", "both"], ["trace_mem_resp_i[2].mem_rd_data", "[63:48]", "both"], ["trace_mem_resp_i[2].mem_rd_data", "[39:35]", "both"], ["trace_mem_resp_i[2].mem_rd_data", "[33:1]", "both"], ["trace_mem_resp_i[3].mem_rd_data", "[54:50]", "both"], ["trace_mem_resp_i[3].mem_rd_data", "[16:0]", "both"], ["trace_mem_resp_i[4].mem_rd_data", "[62:57]", "both"], ["trace_mem_resp_i[4].mem_rd_data", "[54:49]", "both"], ["trace_mem_resp_i[4].mem_rd_data", "[46:41]", "both"], ["trace_mem_resp_i[4].mem_rd_data", "[38:33]", "both"], ["trace_mem_resp_i[5].mem_rd_data", "[46:43]", "both"], ["trace_mem_resp_i[5].mem_rd_data", "[41]", "both"], ["trace_mem_resp_i[5].mem_rd_data", "[38:35]", "both"], ["trace_mem_resp_i[5].mem_rd_data", "[33]", "both"], ["trace_mem_resp_i[5].mem_rd_data", "[30:27]", "both"], ["trace_mem_resp_i[5].mem_rd_data", "[25]", "both"], ["trace_mem_resp_i[5].mem_rd_data", "[22:19]", "both"], ["trace_mem_resp_i[5].mem_rd_data", "[17]", "both"], ["trace_mem_resp_i[5].mem_rd_data", "[6:3]", "both"], ["trace_mem_resp_i[5].mem_rd_data", "[1]", "both"], ["trace_mem_resp_i[6].mem_rd_data", "[22:18]", "both"], ["trace_mem_resp_i[7].mem_rd_data", "[62:57]", "both"], ["trace_mem_resp_i[7].mem_rd_data", "[54:49]", "both"], ["trace_mem_resp_i[7].mem_rd_data", "[46:41]", "both"], ["trace_mem_resp_i[7].mem_rd_data", "[38:33]", "both"], ["trace_mem_resp_i[7].mem_rd_data", "[30:25]", "both"], ["trace_mem_resp_i[7].mem_rd_data", "[22:17]", "both"], ["trace_mem_resp_i[7].mem_rd_data", "[14:9]", "both"], ["trace_mem_resp_i[7].mem_rd_data", "[6:1]", "both"], ["xtrigger_ss_o", "[1]", "both"], ["xtrigger_ss_o", "[0]", "1to0"]]
 
 [[object]]
 class = "R3-SHELL-PASSTHROUGH"
@@ -680,7 +680,7 @@ toggles = ["arst_n", "clk", "s_axil_araddr", "s_axil_arprot", "s_axil_arready", 
 class = "R9-PERIPHERAL-FIELDS"
 list = 1
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_misc_wrap"
-toggles = ["reg_axi_lite_resp_o.b.*", "reg_axi_lite_req_i.ar.addr", "reg_axi_lite_req_i.aw.addr", "reg_axi_lite_req_i.b_ready", "reg_axi_lite_req_i.r_ready", "reg_axi_lite_resp_o.ar_ready", "reg_axi_lite_resp_o.aw_ready", "reg_axi_lite_resp_o.r.resp", "test_en_i"]
+toggles = ["reg_axi_lite_resp_o.b.*", "reg_axi_lite_req_i.ar.addr", "reg_axi_lite_req_i.aw.addr", "reg_axi_lite_req_i.b_ready", "reg_axi_lite_req_i.r_ready", "reg_axi_lite_resp_o.ar_ready", "reg_axi_lite_resp_o.aw_ready", "reg_axi_lite_resp_o.r.resp"]
 toggle_selects = [["reg_axi_lite_req_i.ar.prot", "[2]", "both"], ["reg_axi_lite_req_i.ar.prot", "[0]", "both"], ["reg_axi_lite_req_i.aw.prot", "[2]", "both"], ["reg_axi_lite_req_i.aw.prot", "[0]", "both"]]
 
 [[object]]
@@ -743,7 +743,7 @@ toggles = ["fmt_fifo_depth_i", "stretch_timeout_i", "t_f_i", "t_r_i", "thd_dat_i
 class = "R9-PERIPHERAL-FIELDS"
 list = 1
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring"
-toggles = ["axil_req_i.ar.*", "axil_req_i.aw.*", "axil_req_i.w.*", "axil_resp_o.b.*", "avs_enable_i", "avs_sdata_o", "axil_req_i.b_ready", "axil_req_i.r_ready", "axil_resp_o.ar_ready", "axil_resp_o.aw_ready", "axil_resp_o.r.data", "chiplet_is_primary_i", "core2pad_en_o", "core2pad_o", "gpio_interrupt_o", "i2c_scl_oen_i", "i2c_sda_oen_i", "i2c_smbus_alert_oe_i", "i2c_smbus_n_i", "i3c_scl_o", "i3c_sda_o", "isolate_req_pin_o", "lsio_interface_select_o", "pad2core_en_o", "pad2core_i", "spi_mem_rebar_ipad_o", "spi_rxd_o", "spi_rxds_o", "test_en_i", "timer_cnt_credit_o", "timer_sync_load_o", "uart_cts_n_o", "uart_rts_n_i", "uart_tx_i"]
+toggles = ["axil_req_i.ar.*", "axil_req_i.aw.*", "axil_req_i.w.*", "axil_resp_o.b.*", "avs_enable_i", "avs_sdata_o", "axil_req_i.b_ready", "axil_req_i.r_ready", "axil_resp_o.ar_ready", "axil_resp_o.aw_ready", "axil_resp_o.r.data", "chiplet_is_primary_i", "core2pad_en_o", "core2pad_o", "gpio_interrupt_o", "i2c_scl_oen_i", "i2c_sda_oen_i", "i2c_smbus_alert_oe_i", "i2c_smbus_n_i", "i3c_scl_o", "i3c_sda_o", "isolate_req_pin_o", "lsio_interface_select_o", "pad2core_en_o", "pad2core_i", "spi_mem_rebar_ipad_o", "spi_rxd_o", "spi_rxds_o", "timer_cnt_credit_o", "timer_sync_load_o", "uart_cts_n_o", "uart_rts_n_i", "uart_tx_i"]
 
 [[object]]
 class = "A12-REGBLOCK-FIELDS-REVIEWED"
@@ -845,7 +845,7 @@ toggles = ["clk_i", "completed_o", "issue_i", "next_o", "retire_i", "rst_ni"]
 class = "R1-EFUSE-FIELDS"
 list = 6
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_efuse_wrapper.u_efuse_interface_controller"
-toggles = ["axil_jtag_req_i.*", "axil_jtag_resp_o.*", "axil_req_i.*", "axil_resp_o.*", "fuse_bank_ctrl_req_o.*", "fuse_bank_ctrl_resp_i.*", "fuse_command_req_o.*", "fuse_command_resp_i.*", "clk_i", "efuse_field_map_i[0].end_addr", "efuse_field_map_i[10].end_addr", "efuse_field_map_i[11].end_addr", "efuse_field_map_i[12].end_addr", "efuse_field_map_i[13].end_addr", "efuse_field_map_i[14].end_addr", "efuse_field_map_i[15].end_addr", "efuse_field_map_i[1].end_addr", "efuse_field_map_i[2].end_addr", "efuse_field_map_i[3].end_addr", "efuse_field_map_i[4].end_addr", "efuse_field_map_i[5].end_addr", "efuse_field_map_i[6].end_addr", "efuse_field_map_i[7].end_addr", "efuse_field_map_i[8].end_addr", "efuse_field_map_i[9].end_addr", "efuse_field_map_i[0].idx", "efuse_field_map_i[10].idx", "efuse_field_map_i[11].idx", "efuse_field_map_i[12].idx", "efuse_field_map_i[13].idx", "efuse_field_map_i[14].idx", "efuse_field_map_i[15].idx", "efuse_field_map_i[1].idx", "efuse_field_map_i[2].idx", "efuse_field_map_i[3].idx", "efuse_field_map_i[4].idx", "efuse_field_map_i[5].idx", "efuse_field_map_i[6].idx", "efuse_field_map_i[7].idx", "efuse_field_map_i[8].idx", "efuse_field_map_i[9].idx", "efuse_field_map_i[0].lock", "efuse_field_map_i[10].lock", "efuse_field_map_i[11].lock", "efuse_field_map_i[12].lock", "efuse_field_map_i[13].lock", "efuse_field_map_i[14].lock", "efuse_field_map_i[15].lock", "efuse_field_map_i[1].lock", "efuse_field_map_i[2].lock", "efuse_field_map_i[3].lock", "efuse_field_map_i[4].lock", "efuse_field_map_i[5].lock", "efuse_field_map_i[6].lock", "efuse_field_map_i[7].lock", "efuse_field_map_i[8].lock", "efuse_field_map_i[9].lock", "efuse_field_map_i[0].start_addr", "efuse_field_map_i[10].start_addr", "efuse_field_map_i[11].start_addr", "efuse_field_map_i[12].start_addr", "efuse_field_map_i[13].start_addr", "efuse_field_map_i[14].start_addr", "efuse_field_map_i[15].start_addr", "efuse_field_map_i[1].start_addr", "efuse_field_map_i[2].start_addr", "efuse_field_map_i[3].start_addr", "efuse_field_map_i[4].start_addr", "efuse_field_map_i[5].start_addr", "efuse_field_map_i[6].start_addr", "efuse_field_map_i[7].start_addr", "efuse_field_map_i[8].start_addr", "efuse_field_map_i[9].start_addr", "ext_boot_seq_done_i", "fuse_sense_done_o", "is_efuse_req_err_o", "is_lc_state_access_o", "is_program_locked_o", "is_program_timeout_debug_o", "is_read_locked_o", "is_read_locked_shadow_regs_o", "is_read_timeout_debug_o", "is_secure_tm_blocked_o", "is_write_locked_shadow_regs_o", "is_write_setup_only_o", "locked_field_access_interrupt_o", "reset_n_o", "rst_ni", "scan_rst_ni", "secure_tm_i", "security_disable_i", "security_disable_o", "shadow_regs_o.values", "test_en_i"]
+toggles = ["axil_jtag_req_i.*", "axil_jtag_resp_o.*", "axil_req_i.*", "axil_resp_o.*", "fuse_command_req_o.*", "fuse_command_resp_i.*", "clk_i", "efuse_field_map_i[0].end_addr", "efuse_field_map_i[1].end_addr", "efuse_field_map_i[2].end_addr", "efuse_field_map_i[3].end_addr", "efuse_field_map_i[4].end_addr", "efuse_field_map_i[5].end_addr", "efuse_field_map_i[6].end_addr", "efuse_field_map_i[7].end_addr", "efuse_field_map_i[8].end_addr", "efuse_field_map_i[0].idx", "efuse_field_map_i[1].idx", "efuse_field_map_i[2].idx", "efuse_field_map_i[3].idx", "efuse_field_map_i[4].idx", "efuse_field_map_i[5].idx", "efuse_field_map_i[6].idx", "efuse_field_map_i[7].idx", "efuse_field_map_i[8].idx", "efuse_field_map_i[0].lock", "efuse_field_map_i[1].lock", "efuse_field_map_i[2].lock", "efuse_field_map_i[3].lock", "efuse_field_map_i[4].lock", "efuse_field_map_i[5].lock", "efuse_field_map_i[6].lock", "efuse_field_map_i[7].lock", "efuse_field_map_i[8].lock", "efuse_field_map_i[0].start_addr", "efuse_field_map_i[1].start_addr", "efuse_field_map_i[2].start_addr", "efuse_field_map_i[3].start_addr", "efuse_field_map_i[4].start_addr", "efuse_field_map_i[5].start_addr", "efuse_field_map_i[6].start_addr", "efuse_field_map_i[7].start_addr", "efuse_field_map_i[8].start_addr", "ext_boot_seq_done_i", "fuse_sense_done_o", "is_efuse_req_err_o", "is_lc_state_access_o", "is_program_locked_o", "is_program_timeout_debug_o", "is_read_locked_o", "is_read_locked_shadow_regs_o", "is_read_timeout_debug_o", "is_secure_tm_blocked_o", "is_write_locked_shadow_regs_o", "is_write_setup_only_o", "locked_field_access_interrupt_o", "reset_n_o", "rst_ni", "scan_rst_ni", "secure_tm_i", "security_disable_i", "security_disable_o", "shadow_regs_o.values", "test_en_i"]
 
 [[object]]
 class = "R9-PERIPHERAL-FIELDS"
@@ -857,7 +857,7 @@ toggles = ["version_id_o"]
 class = "R5-DMA"
 list = 6
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_data_accelerator_wrap.u_dma_wrap.u_idma_backend_wrapper.gen_iDMA_to_axi_out[0].u_iDMA_backend.gen_r_aw_coupler.i_idma_channel_coupler"
-toggles = ["aw_req_i.*", "aw_req_o.*", "aw_decouple_aw_i", "aw_ready_i", "aw_ready_o", "aw_valid_i", "aw_valid_o", "busy_o", "clk_i", "r_decouple_aw_i", "r_rsp_first_i", "r_rsp_ready_i", "r_rsp_valid_i", "rst_ni", "testmode_i"]
+toggles = ["aw_req_i.*", "aw_req_o.*", "aw_decouple_aw_i", "aw_ready_i", "aw_ready_o", "aw_valid_i", "aw_valid_o", "busy_o", "clk_i", "rst_ni"]
 
 [[object]]
 class = "R5-DMA"
@@ -893,7 +893,7 @@ toggles = ["axil_req_i.*", "axil_resp_o.*", "afready_i", "afvalid_o", "atdata_i"
 class = "R5-DMA"
 list = 6
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_data_accelerator_wrap.u_dma_wrap.u_idma_backend_wrapper.gen_iDMA_to_axi_out[0].u_iDMA_backend.i_idma_transport_layer"
-toggles = ["ar_req_i.*", "aw_req_i.*", "axi_read_req_o.*", "axi_read_rsp_i.*", "axi_write_req_o.*", "axi_write_rsp_i.*", "r_dp_req_i.*", "r_dp_rsp_o.*", "w_dp_req_i.*", "w_dp_rsp_o.*", "ar_ready_o", "ar_valid_i", "aw_ready_o", "aw_valid_i", "buffer_busy_o", "clk_i", "dp_poison_i", "r_chan_ready_o", "r_chan_valid_o", "r_dp_busy_o", "r_dp_ready_i", "r_dp_ready_o", "r_dp_valid_i", "r_dp_valid_o", "rst_ni", "testmode_i", "w_dp_busy_o", "w_dp_ready_i", "w_dp_ready_o", "w_dp_valid_i", "w_dp_valid_o"]
+toggles = ["ar_req_i.*", "aw_req_i.*", "axi_read_req_o.*", "axi_read_rsp_i.*", "axi_write_req_o.*", "axi_write_rsp_i.*", "r_dp_req_i.*", "r_dp_rsp_o.*", "w_dp_req_i.*", "w_dp_rsp_o.*", "ar_ready_o", "ar_valid_i", "aw_ready_o", "aw_valid_i", "buffer_busy_o", "clk_i", "dp_poison_i", "r_dp_busy_o", "r_dp_ready_i", "r_dp_ready_o", "r_dp_valid_i", "r_dp_valid_o", "rst_ni", "w_dp_busy_o", "w_dp_ready_i", "w_dp_ready_o", "w_dp_valid_i", "w_dp_valid_o"]
 
 [[object]]
 class = "R5-DMA"
@@ -911,25 +911,19 @@ toggles = ["hwif_out.*", "arst_n", "clk", "s_axil_araddr", "s_axil_arprot", "s_a
 class = "R1-EFUSE-FIELDS"
 list = 6
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs.u_efuse_shadow_reg_access_control"
-toggles = ["apb_req_from_ac_o.*", "apb_resp_from_ac_i.*", "apb_resp_o.*", "apb_req_paddr_i", "apb_req_penable_i", "apb_req_pprot_i", "apb_req_psel_i", "apb_req_pstrb_i", "apb_req_pwdata_i", "apb_req_pwrite_i", "clk_i", "efuse_field_map_i[0].end_addr", "efuse_field_map_i[10].end_addr", "efuse_field_map_i[11].end_addr", "efuse_field_map_i[12].end_addr", "efuse_field_map_i[13].end_addr", "efuse_field_map_i[14].end_addr", "efuse_field_map_i[15].end_addr", "efuse_field_map_i[1].end_addr", "efuse_field_map_i[2].end_addr", "efuse_field_map_i[3].end_addr", "efuse_field_map_i[4].end_addr", "efuse_field_map_i[5].end_addr", "efuse_field_map_i[6].end_addr", "efuse_field_map_i[7].end_addr", "efuse_field_map_i[8].end_addr", "efuse_field_map_i[9].end_addr", "efuse_field_map_i[0].idx", "efuse_field_map_i[10].idx", "efuse_field_map_i[11].idx", "efuse_field_map_i[12].idx", "efuse_field_map_i[13].idx", "efuse_field_map_i[14].idx", "efuse_field_map_i[15].idx", "efuse_field_map_i[1].idx", "efuse_field_map_i[2].idx", "efuse_field_map_i[3].idx", "efuse_field_map_i[4].idx", "efuse_field_map_i[5].idx", "efuse_field_map_i[6].idx", "efuse_field_map_i[7].idx", "efuse_field_map_i[8].idx", "efuse_field_map_i[9].idx", "efuse_field_map_i[0].lock", "efuse_field_map_i[10].lock", "efuse_field_map_i[11].lock", "efuse_field_map_i[12].lock", "efuse_field_map_i[13].lock", "efuse_field_map_i[14].lock", "efuse_field_map_i[15].lock", "efuse_field_map_i[1].lock", "efuse_field_map_i[2].lock", "efuse_field_map_i[3].lock", "efuse_field_map_i[4].lock", "efuse_field_map_i[5].lock", "efuse_field_map_i[6].lock", "efuse_field_map_i[7].lock", "efuse_field_map_i[8].lock", "efuse_field_map_i[9].lock", "efuse_field_map_i[0].start_addr", "efuse_field_map_i[10].start_addr", "efuse_field_map_i[11].start_addr", "efuse_field_map_i[12].start_addr", "efuse_field_map_i[13].start_addr", "efuse_field_map_i[14].start_addr", "efuse_field_map_i[15].start_addr", "efuse_field_map_i[1].start_addr", "efuse_field_map_i[2].start_addr", "efuse_field_map_i[3].start_addr", "efuse_field_map_i[4].start_addr", "efuse_field_map_i[5].start_addr", "efuse_field_map_i[6].start_addr", "efuse_field_map_i[7].start_addr", "efuse_field_map_i[8].start_addr", "efuse_field_map_i[9].start_addr", "lc_state_access_o", "locked_field_access_interrupt_o", "read_locked_o", "rst_ni", "secure_tm_i", "write_locked_o", "write_setup_only_o"]
-
-[[object]]
-class = "R5-DMA"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_data_accelerator_wrap.u_dma_wrap.u_idma_frontend_wrapper.gen_axi_to_iDMA_fe[0].u_iDMA_frontend.gen_core_regs[0].i_idma_reg64_2d_reg_top"
-toggles = ["hw2reg.*", "reg2hw.*", "reg_req_i.*", "reg_rsp_o.*", "clk_i", "devmode_i", "rst_ni"]
+toggles = ["efuse_field_map_i[0].end_addr", "efuse_field_map_i[1].end_addr", "efuse_field_map_i[2].end_addr", "efuse_field_map_i[3].end_addr", "efuse_field_map_i[4].end_addr", "efuse_field_map_i[5].end_addr", "efuse_field_map_i[6].end_addr", "efuse_field_map_i[7].end_addr", "efuse_field_map_i[8].end_addr", "efuse_field_map_i[0].idx", "efuse_field_map_i[1].idx", "efuse_field_map_i[2].idx", "efuse_field_map_i[3].idx", "efuse_field_map_i[4].idx", "efuse_field_map_i[5].idx", "efuse_field_map_i[6].idx", "efuse_field_map_i[7].idx", "efuse_field_map_i[8].idx", "efuse_field_map_i[0].lock", "efuse_field_map_i[1].lock", "efuse_field_map_i[2].lock", "efuse_field_map_i[3].lock", "efuse_field_map_i[4].lock", "efuse_field_map_i[5].lock", "efuse_field_map_i[6].lock", "efuse_field_map_i[7].lock", "efuse_field_map_i[8].lock", "efuse_field_map_i[0].start_addr", "efuse_field_map_i[1].start_addr", "efuse_field_map_i[2].start_addr", "efuse_field_map_i[3].start_addr", "efuse_field_map_i[4].start_addr", "efuse_field_map_i[5].start_addr", "efuse_field_map_i[6].start_addr", "efuse_field_map_i[7].start_addr", "efuse_field_map_i[8].start_addr", "lc_state_access_o", "read_locked_o", "secure_tm_i", "write_locked_o", "write_setup_only_o"]
 
 [[object]]
 class = "R2-FABRIC-WINDOWS"
 list = 6
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_input_fabric.u_smc_sys_inbound_filter"
-toggles = ["axi_filtered_out_req_o.*", "axi_filtered_out_resp_i.*", "axi_in_req_i.*", "axi_in_resp_o.*", "filter_ctrl_i[*].*", "filter_status_o[*].*", "clk_i", "filter_skip_i", "rst_ni", "test_en_i"]
+toggles = ["axi_filtered_out_req_o.*", "axi_filtered_out_resp_i.*", "axi_in_req_i.*", "axi_in_resp_o.*", "filter_ctrl_i[*].*", "filter_status_o[*].*", "clk_i", "filter_skip_i", "rst_ni"]
 
 [[object]]
 class = "R2-FABRIC-WINDOWS"
 list = 6
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter"
-toggles = ["axi_filtered_out_req_o.*", "axi_filtered_out_resp_i.*", "axi_in_req_i.*", "axi_in_resp_o.*", "filter_ctrl_i[*].*", "filter_status_o[*].*", "clk_i", "filter_skip_i", "rst_ni", "test_en_i"]
+toggles = ["axi_filtered_out_req_o.*", "axi_filtered_out_resp_i.*", "axi_in_req_i.*", "axi_in_resp_o.*", "filter_ctrl_i[*].*", "filter_status_o[*].*", "clk_i", "filter_skip_i", "rst_ni"]
 
 [[object]]
 class = "R5-DMA"
@@ -941,7 +935,7 @@ toggles = ["burst_req_o.*", "burst_rsp_i.*", "nd_req_i.*", "nd_rsp_o.*", "burst_
 class = "R5-DMA"
 list = 6
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_data_accelerator_wrap.u_dma_wrap.u_idma_backend_wrapper.gen_iDMA_to_axi_out[0].u_iDMA_backend"
-toggles = ["axi_read_req_o.*", "axi_read_rsp_i.*", "axi_write_req_o.*", "axi_write_rsp_i.*", "busy_o.*", "idma_req_i.*", "idma_rsp_o.*", "clk_i", "eh_req_ready_o", "eh_req_valid_i", "idma_eh_req_i", "req_ready_o", "req_valid_i", "rsp_ready_i", "rsp_valid_o", "rst_ni", "testmode_i"]
+toggles = ["axi_read_req_o.*", "axi_read_rsp_i.*", "axi_write_req_o.*", "axi_write_rsp_i.*", "busy_o.*", "idma_req_i.*", "idma_rsp_o.*", "clk_i", "eh_req_ready_o", "eh_req_valid_i", "idma_eh_req_i", "req_ready_o", "req_valid_i", "rsp_ready_i", "rsp_valid_o", "rst_ni"]
 
 [[object]]
 class = "R5-DMA"
@@ -977,7 +971,7 @@ toggles = ["aw_req_i.*", "w_dp_req_i.*", "w_dp_rsp_o.*", "write_req_o.*", "write
 class = "R5-DMA"
 list = 6
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_data_accelerator_wrap"
-toggles = ["ctrl_axi_req_i.*", "ctrl_axi_resp_o.*", "mst_axi_req_o.*", "mst_axi_resp_i.*", "cg_hysteresis_i", "clk_i", "dma_busy_o", "dma_cg_en_i", "dma_frontend_bus_active_o", "dma_frontend_clk_active_o", "dma_intp_o", "rst_ni", "test_en_i", "zeroer_bus_active_o", "zeroer_busy_o", "zeroer_cg_en_i", "zeroer_clk_active_o", "zeroer_intp_o"]
+toggles = ["mst_axi_req_o.*", "mst_axi_resp_i.*", "cg_hysteresis_i", "clk_i", "dma_busy_o", "dma_cg_en_i", "dma_frontend_bus_active_o", "dma_frontend_clk_active_o", "dma_intp_o", "rst_ni", "test_en_i", "zeroer_bus_active_o", "zeroer_busy_o", "zeroer_cg_en_i", "zeroer_clk_active_o", "zeroer_intp_o"]
 
 [[object]]
 class = "R4-CPU-INTERFACE"
@@ -989,13 +983,13 @@ toggles = ["axi_front_port_req_i.*", "axi_front_port_resp_o.*", "axi_mmio_port_r
 class = "R5-DMA"
 list = 6
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_data_accelerator_wrap.u_dma_wrap.u_idma_backend_wrapper"
-toggles = ["dma_mst_axi_req_o[*].*", "dma_mst_axi_resp_i[*].*", "req_i[*].*", "resp_o[*].*", "clk_i", "dma_backend_busy_o", "req_ready_o", "req_valid_i", "resp_ready_i", "resp_valid_o", "rst_ni", "test_en_i"]
+toggles = ["dma_mst_axi_req_o[*].*", "dma_mst_axi_resp_i[*].*", "req_i[*].*", "resp_o[*].*", "clk_i", "dma_backend_busy_o", "req_ready_o", "req_valid_i", "resp_ready_i", "resp_valid_o", "rst_ni"]
 
 [[object]]
 class = "R1-EFUSE-FIELDS"
 list = 6
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_efuse_wrapper.u_efuse_interface_controller.u_efuse_read_interface"
-toggles = ["fuse_command_req_o.*", "fuse_command_resp_i.*", "clk_i", "efuse_req_err_i", "is_read_timeout_debug_o", "is_reading_o", "read_addr_error_clear_i", "read_addr_error_o", "read_addr_i", "read_addr_oob_i", "read_back_data_o", "read_busy_o", "read_done_o", "read_enable_i", "read_error_o", "read_go_i", "read_req_timeout_cycles_i", "read_req_timeout_en_i", "read_target_addr_o", "rst_ni", "secure_tm_blocked_i", "test_en_i"]
+toggles = ["fuse_command_req_o.*", "fuse_command_resp_i.*", "clk_i", "efuse_req_err_i", "is_read_timeout_debug_o", "read_addr_error_clear_i", "read_addr_error_o", "read_addr_i", "read_addr_oob_i", "read_back_data_o", "read_busy_o", "read_done_o", "read_enable_i", "read_error_o", "read_go_i", "read_req_timeout_cycles_i", "read_req_timeout_en_i", "rst_ni", "secure_tm_blocked_i", "test_en_i"]
 
 [[object]]
 class = "R2-FABRIC-WINDOWS"
@@ -1026,306 +1020,6 @@ class = "R2-FABRIC-WINDOWS"
 list = 6
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_input_fabric"
 toggles = ["aR_ctrl_i[*].*", "axi_in_data_accel_req_i.*", "axi_in_data_accel_resp_o.*", "axi_in_jtag_req_i.*", "axi_in_jtag_resp_o.*", "axi_in_mmio_req_i.*", "axi_in_mmio_resp_o.*", "axi_lite_log_req_i.*", "axi_lite_log_resp_o.*", "axi_local_out_req_o.*", "axi_local_out_resp_i.*", "axi_out_req_o.*", "axi_out_resp_i.*", "filter_ctrl_i[*].*", "filter_status_o[*].*", "filtered_sys_axi_out_req_o.*", "filtered_sys_axi_out_resp_i.*", "remap_debug_dma_o.*", "remap_debug_jtag_o.*", "remap_debug_log_o.*", "remap_debug_mmio_o.*", "sep_axi_id_remap_req_o.*", "sep_axi_id_remap_resp_i.*", "sep_axi_in_req_i.*", "sep_axi_in_resp_o.*", "sys_axi_in_req_i.*", "sys_axi_in_resp_o.*", "cg_hysteresis_i", "clk_i", "filter_axi_cg_en_i", "global_base_addr_i", "local_base_addr_i", "rst_ni", "scan_rst_ni", "sys_in_filter_bus_active_o", "sys_in_filter_clk_active_o", "test_en_i"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_avsbus_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_src_aw.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_avsbus_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_src_w.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_avsbus_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_dst_b.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_avsbus_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_src_ar.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_avsbus_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_dst_r.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_avsbus_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_dst_aw.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_avsbus_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_dst_w.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_avsbus_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_src_b.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_avsbus_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_dst_ar.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_avsbus_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_src_r.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_i2c_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_src_aw.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_i2c_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_src_w.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_i2c_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_dst_b.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_i2c_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_src_ar.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_i2c_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_dst_r.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_i2c_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_dst_aw.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_i2c_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_dst_w.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_i2c_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_src_b.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_i2c_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_dst_ar.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_i2c_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_src_r.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_uart_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_src_aw.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_uart_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_src_w.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_uart_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_dst_b.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_uart_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_src_ar.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_uart_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_dst_r.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_uart_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_dst_aw.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_uart_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_dst_w.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_uart_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_src_b.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_uart_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_dst_ar.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_uart_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_src_r.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_log_engine_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_src_aw.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_log_engine_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_src_w.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_log_engine_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_dst_b.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_log_engine_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_src_ar.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_log_engine_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_dst_r.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_log_engine_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_dst_aw.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_log_engine_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_dst_w.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_log_engine_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_src_b.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_log_engine_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_dst_ar.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_log_engine_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_src_r.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_i3c_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_src_aw.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_i3c_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_src_w.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_i3c_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_dst_b.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_i3c_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_src_ar.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_i3c_axi_cdc.i_axi_cdc_src.i_cdc_fifo_gray_dst_r.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_i3c_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_dst_aw.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_i3c_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_dst_w.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_i3c_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_src_b.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_i3c_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_dst_ar.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
-
-[[object]]
-class = "R8-SYNC-CELLS"
-list = 6
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_peripherals_cdc.u_i3c_axi_cdc.i_axi_cdc_dst.i_cdc_fifo_gray_src_r.gen_sync[*].i_sync"
-toggles = ["clk_i", "rst_ni", "serial_i", "serial_o"]
 
 [[object]]
 class = "R2-FABRIC-WINDOWS"
@@ -1385,13 +1079,13 @@ toggles = ["hwif_in.*", "hwif_out.*", "arst_n", "clk", "s_axil_araddr", "s_axil_
 class = "R1-EFUSE-FIELDS"
 list = 6
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_efuse_wrapper.u_efuse_interface_controller.u_efuse_guard"
-toggles = ["fuse_command_req_filtered_o.*", "fuse_command_req_i.*", "fuse_command_resp_filtered_o.*", "fuse_command_resp_i.*", "clk_i", "efuse_err_o", "efuse_field_map_i[0].end_addr", "efuse_field_map_i[10].end_addr", "efuse_field_map_i[11].end_addr", "efuse_field_map_i[12].end_addr", "efuse_field_map_i[13].end_addr", "efuse_field_map_i[14].end_addr", "efuse_field_map_i[15].end_addr", "efuse_field_map_i[1].end_addr", "efuse_field_map_i[2].end_addr", "efuse_field_map_i[3].end_addr", "efuse_field_map_i[4].end_addr", "efuse_field_map_i[5].end_addr", "efuse_field_map_i[6].end_addr", "efuse_field_map_i[7].end_addr", "efuse_field_map_i[8].end_addr", "efuse_field_map_i[9].end_addr", "efuse_field_map_i[0].idx", "efuse_field_map_i[10].idx", "efuse_field_map_i[11].idx", "efuse_field_map_i[12].idx", "efuse_field_map_i[13].idx", "efuse_field_map_i[14].idx", "efuse_field_map_i[15].idx", "efuse_field_map_i[1].idx", "efuse_field_map_i[2].idx", "efuse_field_map_i[3].idx", "efuse_field_map_i[4].idx", "efuse_field_map_i[5].idx", "efuse_field_map_i[6].idx", "efuse_field_map_i[7].idx", "efuse_field_map_i[8].idx", "efuse_field_map_i[9].idx", "efuse_field_map_i[0].lock", "efuse_field_map_i[10].lock", "efuse_field_map_i[11].lock", "efuse_field_map_i[12].lock", "efuse_field_map_i[13].lock", "efuse_field_map_i[14].lock", "efuse_field_map_i[15].lock", "efuse_field_map_i[1].lock", "efuse_field_map_i[2].lock", "efuse_field_map_i[3].lock", "efuse_field_map_i[4].lock", "efuse_field_map_i[5].lock", "efuse_field_map_i[6].lock", "efuse_field_map_i[7].lock", "efuse_field_map_i[8].lock", "efuse_field_map_i[9].lock", "efuse_field_map_i[0].start_addr", "efuse_field_map_i[10].start_addr", "efuse_field_map_i[11].start_addr", "efuse_field_map_i[12].start_addr", "efuse_field_map_i[13].start_addr", "efuse_field_map_i[14].start_addr", "efuse_field_map_i[15].start_addr", "efuse_field_map_i[1].start_addr", "efuse_field_map_i[2].start_addr", "efuse_field_map_i[3].start_addr", "efuse_field_map_i[4].start_addr", "efuse_field_map_i[5].start_addr", "efuse_field_map_i[6].start_addr", "efuse_field_map_i[7].start_addr", "efuse_field_map_i[8].start_addr", "efuse_field_map_i[9].start_addr", "error_clear_i", "is_program_locked_o", "is_programing_i", "is_read_locked_o", "is_reading_i", "program_target_addr_i", "read_target_addr_i", "rma_chiplet_token_match_i", "rma_sip_token_match_i", "secure_tm_blocked_o", "secure_tm_i", "shadow_regs_i.values"]
+toggles = ["clk_i", "efuse_err_o", "efuse_field_map_i[0].end_addr", "efuse_field_map_i[1].end_addr", "efuse_field_map_i[2].end_addr", "efuse_field_map_i[3].end_addr", "efuse_field_map_i[4].end_addr", "efuse_field_map_i[5].end_addr", "efuse_field_map_i[6].end_addr", "efuse_field_map_i[7].end_addr", "efuse_field_map_i[8].end_addr", "efuse_field_map_i[0].idx", "efuse_field_map_i[1].idx", "efuse_field_map_i[2].idx", "efuse_field_map_i[3].idx", "efuse_field_map_i[4].idx", "efuse_field_map_i[5].idx", "efuse_field_map_i[6].idx", "efuse_field_map_i[7].idx", "efuse_field_map_i[8].idx", "efuse_field_map_i[0].lock", "efuse_field_map_i[1].lock", "efuse_field_map_i[2].lock", "efuse_field_map_i[3].lock", "efuse_field_map_i[4].lock", "efuse_field_map_i[5].lock", "efuse_field_map_i[6].lock", "efuse_field_map_i[7].lock", "efuse_field_map_i[8].lock", "efuse_field_map_i[0].start_addr", "efuse_field_map_i[1].start_addr", "efuse_field_map_i[2].start_addr", "efuse_field_map_i[3].start_addr", "efuse_field_map_i[4].start_addr", "efuse_field_map_i[5].start_addr", "efuse_field_map_i[6].start_addr", "efuse_field_map_i[7].start_addr", "efuse_field_map_i[8].start_addr", "error_clear_i", "is_program_locked_o", "is_read_locked_o", "program_target_addr_i", "read_target_addr_i", "rma_chiplet_token_match_i", "rma_sip_token_match_i", "secure_tm_blocked_o", "secure_tm_i"]
 
 [[object]]
 class = "R2-FABRIC-WINDOWS"
 list = 6
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_local_fabric.u_smc_local_xbar"
-toggles = ["data_accel_ctrl_req_o.*", "data_accel_ctrl_resp_i.*", "front_port_req_o.*", "front_port_resp_i.*", "local_in_req_i.*", "local_in_resp_o.*", "local_reg_req_o.*", "local_reg_resp_i.*", "periph_reg_req_o.*", "periph_reg_resp_i.*", "sep_in_req_i.*", "sep_in_resp_o.*", "smc_dfd_reg_req_o.*", "smc_dfd_reg_resp_i.*", "system_req_i.*", "system_resp_o.*", "clk_i", "rst_ni", "test_i"]
+toggles = ["data_accel_ctrl_req_o.*", "data_accel_ctrl_resp_i.*", "front_port_req_o.*", "front_port_resp_i.*", "local_in_req_i.*", "local_in_resp_o.*", "local_reg_req_o.*", "local_reg_resp_i.*", "periph_reg_req_o.*", "periph_reg_resp_i.*", "sep_in_req_i.*", "sep_in_resp_o.*", "smc_dfd_reg_req_o.*", "smc_dfd_reg_resp_i.*", "system_req_i.*", "system_resp_o.*", "clk_i", "rst_ni"]
 
 [[object]]
 class = "R9-PERIPHERAL-FIELDS"
@@ -1415,7 +1109,7 @@ toggles = ["hwif_in.*", "hwif_out.*", "arst_n", "clk", "s_axil_araddr", "s_axil_
 class = "R5-DMA"
 list = 6
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_data_accelerator_wrap.u_dma_wrap.u_idma_frontend_wrapper"
-toggles = ["dma_ctrl_axi_req_i[*].*", "dma_ctrl_axi_resp_o[*].*", "req_o[*].*", "resp_i[*].*", "clk_i", "dma_frontend_busy_o", "dma_frontend_wakeup_o", "req_ready_i", "req_valid_o", "resp_ready_o", "resp_valid_i", "rst_ni", "test_en_i"]
+toggles = ["dma_ctrl_axi_req_i[*].*", "dma_ctrl_axi_resp_o[*].*", "req_o[*].*", "resp_i[*].*", "clk_i", "dma_frontend_busy_o", "dma_frontend_wakeup_o", "req_ready_i", "req_valid_o", "resp_ready_o", "resp_valid_i", "rst_ni"]
 
 [[object]]
 class = "R2-FABRIC-WINDOWS"
@@ -1447,7 +1141,7 @@ toggles = ["l1_dcache_data_intf_req_o[*].*", "l1_dcache_data_intf_rsp_i[*].*", "
 class = "R9-PERIPHERAL-FIELDS"
 list = 6
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.u_smc_axil_mailbox"
-toggles = ["mailbox_axi_req_i.*", "mailbox_axi_resp_o.*", "clk_i", "inbound_interrupt_o", "outbound_interrupt_o", "rst_ni", "test_en_i"]
+toggles = ["mailbox_axi_req_i.*", "mailbox_axi_resp_o.*", "clk_i", "inbound_interrupt_o", "outbound_interrupt_o", "rst_ni"]
 
 [[object]]
 class = "R7-MEMORY-INTERFACE"
@@ -1561,13 +1255,13 @@ toggles = ["hwif_out.REGION.region_attrs.offset.*", "arst_n", "clk", "s_axil_ara
 class = "R2-FABRIC-WINDOWS"
 list = 6
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_local_fabric.u_smc_internal_axi_lite_xbar"
-toggles = ["aR_ctrl_req_o.*", "aR_ctrl_resp_i.*", "dfx_csr_req_o.*", "dfx_csr_resp_i.*", "inbound_filter_ctrl_req_o.*", "inbound_filter_ctrl_resp_i.*", "local_in_req_i.*", "local_in_resp_o.*", "mR_ctrl_req_o.*", "mR_ctrl_resp_i.*", "mailbox_req_o.*", "mailbox_resp_i.*", "outbound_filter_ctrl_req_o.*", "outbound_filter_ctrl_resp_i.*", "smc_base_config_req_o.*", "smc_base_config_resp_i.*", "xR_ctrl_req_o.*", "xR_ctrl_resp_i.*", "clk_i", "rst_ni", "test_i"]
+toggles = ["aR_ctrl_req_o.*", "aR_ctrl_resp_i.*", "dfx_csr_req_o.*", "dfx_csr_resp_i.*", "inbound_filter_ctrl_req_o.*", "inbound_filter_ctrl_resp_i.*", "local_in_req_i.*", "local_in_resp_o.*", "mR_ctrl_req_o.*", "mR_ctrl_resp_i.*", "mailbox_req_o.*", "mailbox_resp_i.*", "outbound_filter_ctrl_req_o.*", "outbound_filter_ctrl_resp_i.*", "smc_base_config_req_o.*", "smc_base_config_resp_i.*", "xR_ctrl_req_o.*", "xR_ctrl_resp_i.*", "clk_i", "rst_ni"]
 
 [[object]]
 class = "R5-DMA"
 list = 6
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_data_accelerator_wrap.u_zeroer"
-toggles = ["mst_axi_req_o.*", "mst_axi_resp_i.*", "zeroer_ctrl_axi_req_i.*", "zeroer_ctrl_axi_resp_o.*", "cg_enable_i", "cg_hysteresis_i", "clk_i", "rst_ni", "test_en_i", "zeroer_bus_active_o", "zeroer_busy_o", "zeroer_clk_active_o", "zeroer_intp_o"]
+toggles = ["mst_axi_req_o.*", "mst_axi_resp_i.*", "cg_enable_i", "cg_hysteresis_i", "clk_i", "rst_ni", "test_en_i", "zeroer_bus_active_o", "zeroer_busy_o", "zeroer_clk_active_o", "zeroer_intp_o"]
 
 [[object]]
 class = "R2-FABRIC-WINDOWS"
@@ -1585,19 +1279,19 @@ toggles = ["axi_remapped_req_o.*", "axi_remapped_resp_i.*", "axi_req_i.*", "axi_
 class = "R5-DMA"
 list = 6
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_data_accelerator_wrap.u_dma_wrap.u_idma_backend_wrapper.gen_iDMA_to_axi_out[0].u_iDMA_backend.i_idma_transport_layer.i_idma_axi_read"
-toggles = ["ar_req_i.*", "r_dp_req_i.*", "r_dp_rsp_o.*", "read_req_o.*", "read_rsp_i.*", "ar_ready_o", "ar_valid_i", "buffer_in_o", "buffer_in_ready_i", "buffer_in_valid_o", "clk_i", "r_chan_ready_o", "r_chan_valid_o", "r_dp_ready_i", "r_dp_ready_o", "r_dp_valid_i", "r_dp_valid_o", "rst_ni"]
+toggles = ["ar_req_i.*", "r_dp_req_i.*", "r_dp_rsp_o.*", "read_req_o.*", "read_rsp_i.*", "ar_ready_o", "ar_valid_i", "buffer_in_o", "buffer_in_ready_i", "buffer_in_valid_o", "clk_i", "r_dp_ready_i", "r_dp_ready_o", "r_dp_valid_i", "r_dp_valid_o", "rst_ni"]
 
 [[object]]
 class = "R2-FABRIC-WINDOWS"
 list = 6
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_local_fabric"
-toggles = ["apb_smc_dfd_reg_req_o.*", "apb_smc_dfd_reg_resp_i.*", "axi_data_accel_ctrl_req_o.*", "axi_data_accel_ctrl_rsp_i.*", "axi_front_port_req_o.*", "axi_front_port_rsp_i.*", "axil_aR_ctrl_req_o.*", "axil_aR_ctrl_resp_i.*", "axil_dfx_csr_req_o.*", "axil_dfx_csr_resp_i.*", "axil_inbound_filter_ctrl_req_o.*", "axil_inbound_filter_ctrl_resp_i.*", "axil_mR_ctrl_req_o.*", "axil_mR_ctrl_resp_i.*", "axil_mailbox_req_o.*", "axil_mailbox_resp_i.*", "axil_outbound_filter_ctrl_req_o.*", "axil_outbound_filter_ctrl_resp_i.*", "axil_smc_base_config_req_o.*", "axil_smc_base_config_resp_i.*", "axil_xR_ctrl_req_o.*", "axil_xR_ctrl_resp_i.*", "input_axi_req_i.*", "input_axi_rsp_o.*", "local_axi_req_i.*", "local_axi_rsp_o.*", "periph_reg_req_o.*", "periph_reg_resp_i.*", "sep_in_axi_req_i.*", "sep_in_axi_rsp_o.*", "clk_i", "local_base_addr_i", "rst_ni", "test_en_i"]
+toggles = ["apb_smc_dfd_reg_req_o.*", "apb_smc_dfd_reg_resp_i.*", "axi_data_accel_ctrl_req_o.*", "axi_data_accel_ctrl_rsp_i.*", "axi_front_port_req_o.*", "axi_front_port_rsp_i.*", "axil_aR_ctrl_req_o.*", "axil_aR_ctrl_resp_i.*", "axil_dfx_csr_req_o.*", "axil_dfx_csr_resp_i.*", "axil_inbound_filter_ctrl_req_o.*", "axil_inbound_filter_ctrl_resp_i.*", "axil_mR_ctrl_req_o.*", "axil_mR_ctrl_resp_i.*", "axil_mailbox_req_o.*", "axil_mailbox_resp_i.*", "axil_outbound_filter_ctrl_req_o.*", "axil_outbound_filter_ctrl_resp_i.*", "axil_smc_base_config_req_o.*", "axil_smc_base_config_resp_i.*", "axil_xR_ctrl_req_o.*", "axil_xR_ctrl_resp_i.*", "input_axi_req_i.*", "input_axi_rsp_o.*", "local_axi_req_i.*", "local_axi_rsp_o.*", "periph_reg_req_o.*", "periph_reg_resp_i.*", "sep_in_axi_req_i.*", "sep_in_axi_rsp_o.*", "clk_i", "local_base_addr_i", "rst_ni"]
 
 [[object]]
 class = "R1-EFUSE-FIELDS"
 list = 6
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_efuse_wrapper.u_efuse_interface_controller.u_efuse_program_interface"
-toggles = ["fuse_command_req_o.*", "fuse_command_resp_i.*", "clk_i", "efuse_req_err_i", "is_program_timeout_debug_o", "is_programing_o", "program_addr_error_clear_i", "program_addr_error_o", "program_addr_i", "program_addr_oob_i", "program_busy_o", "program_data_in_i", "program_done_o", "program_enable_i", "program_error_o", "program_go_i", "program_read_back_data_o", "program_read_back_enable_i", "program_req_timeout_cycles_i", "program_req_timeout_en_i", "program_target_addr_o", "rst_ni", "secure_tm_blocked_i", "test_en_i"]
+toggles = ["fuse_command_req_o.*", "fuse_command_resp_i.*", "clk_i", "efuse_req_err_i", "is_program_timeout_debug_o", "program_addr_error_clear_i", "program_addr_error_o", "program_addr_i", "program_addr_oob_i", "program_busy_o", "program_data_in_i", "program_done_o", "program_enable_i", "program_error_o", "program_go_i", "program_read_back_data_o", "program_req_timeout_cycles_i", "program_req_timeout_en_i", "rst_ni", "secure_tm_blocked_i", "test_en_i"]
 
 [[object]]
 class = "A12-REGBLOCK-FIELDS-REVIEWED"
@@ -1609,7 +1303,7 @@ toggles = ["hwif_out.*", "arst_n", "clk", "s_axil_araddr", "s_axil_arprot", "s_a
 class = "R1-EFUSE-FIELDS"
 list = 6
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs"
-toggles = ["apb_resp_o.*", "apb_req_paddr_i", "apb_req_penable_i", "apb_req_pprot_i", "apb_req_psel_i", "apb_req_pstrb_i", "apb_req_pwdata_i", "apb_req_pwrite_i", "clk_i", "efuse_field_map_i[0].end_addr", "efuse_field_map_i[10].end_addr", "efuse_field_map_i[11].end_addr", "efuse_field_map_i[12].end_addr", "efuse_field_map_i[13].end_addr", "efuse_field_map_i[14].end_addr", "efuse_field_map_i[15].end_addr", "efuse_field_map_i[1].end_addr", "efuse_field_map_i[2].end_addr", "efuse_field_map_i[3].end_addr", "efuse_field_map_i[4].end_addr", "efuse_field_map_i[5].end_addr", "efuse_field_map_i[6].end_addr", "efuse_field_map_i[7].end_addr", "efuse_field_map_i[8].end_addr", "efuse_field_map_i[9].end_addr", "efuse_field_map_i[0].idx", "efuse_field_map_i[10].idx", "efuse_field_map_i[11].idx", "efuse_field_map_i[12].idx", "efuse_field_map_i[13].idx", "efuse_field_map_i[14].idx", "efuse_field_map_i[15].idx", "efuse_field_map_i[1].idx", "efuse_field_map_i[2].idx", "efuse_field_map_i[3].idx", "efuse_field_map_i[4].idx", "efuse_field_map_i[5].idx", "efuse_field_map_i[6].idx", "efuse_field_map_i[7].idx", "efuse_field_map_i[8].idx", "efuse_field_map_i[9].idx", "efuse_field_map_i[0].lock", "efuse_field_map_i[10].lock", "efuse_field_map_i[11].lock", "efuse_field_map_i[12].lock", "efuse_field_map_i[13].lock", "efuse_field_map_i[14].lock", "efuse_field_map_i[15].lock", "efuse_field_map_i[1].lock", "efuse_field_map_i[2].lock", "efuse_field_map_i[3].lock", "efuse_field_map_i[4].lock", "efuse_field_map_i[5].lock", "efuse_field_map_i[6].lock", "efuse_field_map_i[7].lock", "efuse_field_map_i[8].lock", "efuse_field_map_i[9].lock", "efuse_field_map_i[0].start_addr", "efuse_field_map_i[10].start_addr", "efuse_field_map_i[11].start_addr", "efuse_field_map_i[12].start_addr", "efuse_field_map_i[13].start_addr", "efuse_field_map_i[14].start_addr", "efuse_field_map_i[15].start_addr", "efuse_field_map_i[1].start_addr", "efuse_field_map_i[2].start_addr", "efuse_field_map_i[3].start_addr", "efuse_field_map_i[4].start_addr", "efuse_field_map_i[5].start_addr", "efuse_field_map_i[6].start_addr", "efuse_field_map_i[7].start_addr", "efuse_field_map_i[8].start_addr", "efuse_field_map_i[9].start_addr", "fuse_sense_done_o", "is_lc_state_access_o", "is_read_locked_o", "is_write_locked_o", "is_write_setup_only_o", "locked_field_access_interrupt_o", "rma_chiplet_token_match_i", "rma_sip_token_match_i", "rst_ni", "secure_tm_i", "security_disable_i", "shadow_efuse_o.values", "test_en_i"]
+toggles = ["apb_resp_o.*", "apb_req_paddr_i", "apb_req_penable_i", "apb_req_psel_i", "apb_req_pstrb_i", "apb_req_pwdata_i", "apb_req_pwrite_i", "clk_i", "efuse_field_map_i[0].end_addr", "efuse_field_map_i[1].end_addr", "efuse_field_map_i[2].end_addr", "efuse_field_map_i[3].end_addr", "efuse_field_map_i[4].end_addr", "efuse_field_map_i[5].end_addr", "efuse_field_map_i[6].end_addr", "efuse_field_map_i[7].end_addr", "efuse_field_map_i[8].end_addr", "efuse_field_map_i[0].idx", "efuse_field_map_i[1].idx", "efuse_field_map_i[2].idx", "efuse_field_map_i[3].idx", "efuse_field_map_i[4].idx", "efuse_field_map_i[5].idx", "efuse_field_map_i[6].idx", "efuse_field_map_i[7].idx", "efuse_field_map_i[8].idx", "efuse_field_map_i[0].lock", "efuse_field_map_i[1].lock", "efuse_field_map_i[2].lock", "efuse_field_map_i[3].lock", "efuse_field_map_i[4].lock", "efuse_field_map_i[5].lock", "efuse_field_map_i[6].lock", "efuse_field_map_i[7].lock", "efuse_field_map_i[8].lock", "efuse_field_map_i[0].start_addr", "efuse_field_map_i[1].start_addr", "efuse_field_map_i[2].start_addr", "efuse_field_map_i[3].start_addr", "efuse_field_map_i[4].start_addr", "efuse_field_map_i[5].start_addr", "efuse_field_map_i[6].start_addr", "efuse_field_map_i[7].start_addr", "efuse_field_map_i[8].start_addr", "fuse_sense_done_o", "is_lc_state_access_o", "is_read_locked_o", "is_write_locked_o", "is_write_setup_only_o", "locked_field_access_interrupt_o", "rma_chiplet_token_match_i", "rma_sip_token_match_i", "rst_ni", "secure_tm_i", "security_disable_i", "shadow_efuse_o.values"]
 
 [[object]]
 class = "R5-DMA"
@@ -2027,16 +1721,6 @@ list = 1
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_apb_clk_reset_sync.gen_sync.u_sync"
 
 [[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_avs_clk_reset_sync.gen_rst_sync_stage[*].u_sync_dffr"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_avs_clk_reset_sync.gen_sync.u_sync"
-
-[[unit]]
 class = "T11-AVS-PORTS-ONLY"
 list = 1
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_avs_crc3_check_inst"
@@ -2047,189 +1731,9 @@ list = 1
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_avs_crc3_generate_inst"
 
 [[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_avs_readback_en_resync.u_sync3[0]"
-
-[[unit]]
 class = "T11-AVS-PORTS-ONLY"
 list = 1
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_avsbus_controller_reg_inst"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_clear_avs_slave_int_resync.u_dest.u_src_reset_n_sync.gen_sync.u_sync"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_clear_avs_slave_int_resync.u_dest.u_sync3"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_clear_slave_unresponsive_int_resync.u_dest.u_src_reset_n_sync.gen_sync.u_sync"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_clear_slave_unresponsive_int_resync.u_dest.u_sync3"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_clk_div.u_postdiv_mux.gen_sync_clk0_not_selected.u_sync_clk0"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_clk_div.u_postdiv_mux.gen_sync_clk1_selected.u_sync_clk1"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_clk_div.u_reset_sync.gen_rst_sync_stage[*].u_sync_dffr"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_clk_div.u_reset_sync.gen_sync.u_sync"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_cmd_async_fifo_inst"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_cur_state_resync.gen_depth_3.u_sync_ack_toggle"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_cur_state_resync.gen_depth_3.u_sync_req_toggle"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_divider_value_resync.gen_depth_3.u_sync_ack_toggle"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_divider_value_resync.gen_depth_3.u_sync_req_toggle"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_duty_numerator_resync.gen_depth_3.u_sync_ack_toggle"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_duty_numerator_resync.gen_depth_3.u_sync_req_toggle"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_gate_refclk_en_sync.u_sync3[0]"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_idle_clk_reg_resync.u_sync3[0]"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_max_retries_attempted_resync.u_sync3[0]"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_max_retries_resync.gen_depth_3.u_sync_ack_toggle"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_max_retries_resync.gen_depth_3.u_sync_req_toggle"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_pre_div_clk_reset_sync.gen_rst_sync_stage[*].u_sync_dffr"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_pre_div_clk_reset_sync.gen_sync.u_sync"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_readasync_back_fifo_inst"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_readback_fifo_full_resync.u_sync3[0]"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_readback_occupied_resync.gen_depth_3.u_sync_ack_toggle"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_readback_occupied_resync.gen_depth_3.u_sync_req_toggle"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_readback_vacant_resync.gen_depth_3.u_sync_ack_toggle"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_readback_vacant_resync.gen_depth_3.u_sync_req_toggle"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_refclk_apbclk_mux.gen_sync_clk0_not_selected.u_sync_clk0"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_refclk_apbclk_mux.gen_sync_clk1_selected.u_sync_clk1"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_slave_interrupt_resync.u_sync3[0]"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_slave_resync_pending_resync.u_sync3[0]"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_slave_unresponsive_resync.u_sync3[0]"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_total_retries_resync.gen_depth_3.u_sync_ack_toggle"
-
-[[unit]]
-class = "T10-CDC-SYNC-PORTS-ONLY"
-list = 1
-instance = "smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller.u_total_retries_resync.gen_depth_3.u_sync_req_toggle"
 
 [[unit]]
 class = "T4-UART-I2C-PORTS-ONLY"
@@ -2339,7 +1843,7 @@ toggle_selects = [["axi_filtered_req.ar.burst", "[1]", "both"], ["axi_filtered_r
 class = "R5-DMA"
 list = 12
 instance = "smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_data_accelerator_wrap"
-toggle_selects = [["axi_ctrl_demux_req[*].ar.burst", "[1]", "both"], ["axi_ctrl_demux_req[*].aw.burst", "[1]", "both"], ["dma_ctrl_axi_req.ar.burst", "[1]", "both"], ["dma_ctrl_axi_req.aw.burst", "[1]", "both"], ["zeroer_ctrl_axi_req.ar.burst", "[1]", "both"], ["zeroer_ctrl_axi_req.aw.burst", "[1]", "both"]]
+toggle_selects = [["dma_ctrl_demux_req[*].ar.burst", "[1]", "both"], ["dma_ctrl_demux_req[*].aw.burst", "[1]", "both"], ["dma_ctrl_axi_req.ar.burst", "[1]", "both"], ["dma_ctrl_axi_req.aw.burst", "[1]", "both"]]
 
 [[object]]
 class = "R3-SHELL-PASSTHROUGH"

@@ -10,8 +10,8 @@ schema_version = 1
 dut = "smc"
 scope_epoch = "smc-vcs-cov-v1"
 
-# PeakRDL register-block structural facts (A1 to A11, C1, C3, C4), the bench's
-# own B1 and B7, and the reviewed A12 and A13 from smc_reviewed_exclusions.toml.
+# PeakRDL register-block structural facts (A1 to A3, A6 to A11, C1, C3, C4), the bench's
+# own B7, and the reviewed A12 and A13 from smc_reviewed_exclusions.toml.
 # README.md states each class's fact, under "Exclusion files" and "Exclusions
 # design engineering reviewed".
 [[native_files]]
@@ -29,7 +29,7 @@ path = "smc_xor_network_exclusions.el"
 apply_phase = "report"
 args = ["-elfile", "{path}"]
 
-# FSM extraction and tie-off facts (F2 to F9), the bench's own B2 and B4, and
+# FSM extraction and tie-off facts (F2 to F4, F6 to F9), the bench's own B4, and
 # the reviewed F10 and F11 from smc_reviewed_exclusions.toml. README.md,
 # "Exclusion files" and "Exclusions design engineering reviewed".
 [[native_files]]
@@ -40,8 +40,9 @@ apply_phase = "report"
 args = ["-elfile", "{path}"]
 
 # Features the integration leaves out and the condition facts that follow from
-# them (P1 to P31, C5 to C16, D1, D2, A3, A11, C4, F3), plus the bench's own B6,
-# B8, B9 and B12 to B14. README.md, "Exclusion files" and "Why these
+# them (the P, C and D classes, A2, A3, A11, C4, F3, and the condition rows of
+# RACL-OFF, TLUL-CONST and FIELD-LOCK-CONST), plus the bench's own B6, B8, B9 and
+# B12. README.md, "Exclusion files" and "Why these
 # exclusions".
 [[native_files]]
 tool = "vcs"
@@ -54,7 +55,8 @@ args = ["-elfile", "{path}"]
 # split by scope: the module file holds the rows true of every instance of a
 # module, the instance file those true of one instance. T1 to T12, UNION-ALIAS,
 # EFUSE-IMAGE-COPY, EFUSE-FIELD-MAP-CONST, VERSION-ID-CONST, ERR-SLV-CONST,
-# ATOP-ZERO, EXT-IRQ-TIED and PARTIAL-VECTOR; README.md, "Toggle granularity"
+# ATOP-ZERO, PARTIAL-VECTOR and the constant-net classes RACL-OFF to
+# FIELD-LOCK-CONST; README.md, "Toggle granularity"
 # and "Units graded on their ports", gives each class's fact and granularity.
 # Only the bit-directions the graded run leaves uncovered are written, so both
 # files are regenerated from each graded run.

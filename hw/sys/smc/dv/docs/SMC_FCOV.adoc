@@ -1874,12 +1874,14 @@ the kind of fact the entry rests on.
 [cols="2,3,2",options="header",]
 |===
 |Class family |Fact it rests on |Review
-|A1 to A11, C1, C3 to C16, D1, D2, F2 to F9, P1 to P31, X1, and the toggle
-classes UNION-ALIAS, EFUSE-IMAGE-COPY, EFUSE-FIELD-MAP-CONST,
-VERSION-ID-CONST and ERR-SLV-CONST |a design fact: generated-code structure,
+|the A classes but A12 and A13, the C, D and P classes, F2 to F4, F6 to F9, X1, and the
+toggle classes UNION-ALIAS, EFUSE-IMAGE-COPY, EFUSE-FIELD-MAP-CONST,
+VERSION-ID-CONST, ERR-SLV-CONST, RACL-OFF, TLUL-CONST, REGION-SIZE-CONST,
+REMAP-LOW-BITS, RESERVED-READ-BITS, RESP-BIT0-CONST, SENSE-COMMAND-CONST,
+LOG-PORT-READ-ONLY and FIELD-LOCK-CONST |a design fact: generated-code structure,
 an elaboration constant, a tie in the RTL, or an XOR reduction |design review
-|B1, B2, B4, B6 to B9, B12 to B14, and the toggle classes ATOP-ZERO,
-EXT-IRQ-TIED and PARTIAL-VECTOR |a bench fact: what this testbench ties,
+|B4, B6 to B9, B12, and the toggle classes ATOP-ZERO
+and PARTIAL-VECTOR |a bench fact: what this testbench ties,
 drives or leaves undriven |DV review
 |T1 to T12, and the line and condition rows of the same units in
 `smc_ports_only_exclusions.el` |a unit graded on its ports |design review,
@@ -2022,18 +2024,20 @@ same README.
 [cols="2,2,3",options="header",]
 |===
 |File |Classes |Fact table
-|`smc_regblock_exclusions.el` |A1 to A11, B1, B7, C1, C3, C4, and the
+|`smc_regblock_exclusions.el` |A1 to A3, A6 to A11, B7, C1, C3, C4, and the
 reviewed A12 and A13 |README.md, "Exclusion files" and "Exclusions design
 engineering reviewed"
 |`smc_xor_network_exclusions.el` |X1 |README.md, "Exclusion files"
-|`smc_fsm_exclusions.el` |F2 to F9, B2, B4, and the reviewed F10 and F11
+|`smc_fsm_exclusions.el` |F2 to F4, F6 to F9, B4, and the reviewed F10 and F11
 |README.md, "Exclusion files" and "Exclusions design engineering reviewed"
-|`smc_disabled_feature_exclusions.el` |P1 to P31, C5 to C16, D1, D2, A3, A11,
-C4, F3, and the bench classes B6, B8, B9, B12 to B14 |README.md, "Exclusion
+|`smc_disabled_feature_exclusions.el` |the P, C and D classes, A2, A3, A11, C4,
+F3, the condition rows of RACL-OFF, TLUL-CONST and FIELD-LOCK-CONST, and the
+bench classes B6, B8, B9 and B12 |README.md, "Exclusion
 files" and "Why these exclusions"
 |`smc_toggle_module_exclusions.el`, `smc_toggle_instance_exclusions.el` |T1 to
 T12, UNION-ALIAS, EFUSE-IMAGE-COPY, EFUSE-FIELD-MAP-CONST, VERSION-ID-CONST,
-ERR-SLV-CONST, ATOP-ZERO, EXT-IRQ-TIED, PARTIAL-VECTOR |README.md, "Toggle
+ERR-SLV-CONST, ATOP-ZERO, PARTIAL-VECTOR and the constant-net classes RACL-OFF
+to FIELD-LOCK-CONST |README.md, "Toggle
 granularity" and "Units graded on their ports"
 |`smc_ports_only_exclusions.el` |T2 to T12, line blocks and condition rows
 |README.md, "Units graded on their ports"
