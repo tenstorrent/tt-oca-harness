@@ -30,6 +30,7 @@ REQUIRED_EVIDENCE = (
     "CHK-I3C-DA-ONE-VALID",
     "CHK-I3C-DA-EQ-SA",
     "CHK-I3C-SETDASA-SEEN",
+    "CHK-I3C-BUS-RECORD",
     "CHK-I3C-NO-ENTDAA",
 )
 
@@ -43,7 +44,7 @@ async def smc_occp_i3c_setdasa_test(harness: SmcDualHarness) -> None:
 
     result = await run_occp_rom_only(harness, case=CASE, before_release=watch_bus)
     decoder = decoders[0]
-    decoder.finish()
+    await decoder.finish()
     static_addr = require_i3c_static_addr(harness, CASE)
     verdicts = Verdicts(CASE)
 

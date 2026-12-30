@@ -46,6 +46,7 @@ REQUIRED_EVIDENCE = (
     "CHK-ADDRSEL-I3C-SETDASA-ACK",
     "CHK-ADDRSEL-I3C-DA",
     "CHK-ADDRSEL-I2C-TARGET-ID",
+    "CHK-I3C-BUS-RECORD",
     "CHK-I3C-NO-ENTDAA",
 )
 
@@ -60,7 +61,7 @@ async def smc_occp_i3c_addr_sel_static_addr_test(harness: SmcDualHarness) -> Non
 
     result = await run_occp_rom_only(harness, case=CASE, before_release=watch_bus)
     decoder = decoders[0]
-    decoder.finish()
+    await decoder.finish()
     verdicts = Verdicts(CASE)
 
     i3c_addr, i2c_addr = await check_strap_fallback_premises(

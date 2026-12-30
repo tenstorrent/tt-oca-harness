@@ -36,6 +36,7 @@ REQUIRED_EVIDENCE = (
     "CHK-I3C-SA-WRONG-PUBLISHED",
     "CHK-I3C-SETDASA-NACK",
     "CHK-I3C-SETDASA-FAIL-VERDICT",
+    "CHK-I3C-BUS-RECORD",
     "CHK-I3C-NO-ENTDAA",
 )
 
@@ -69,7 +70,7 @@ async def smc_occp_i3c_setdasa_wrong_addr_test(harness: SmcDualHarness) -> None:
             break
     bfm_console.flush()
     dut_console.flush()
-    decoder.finish()
+    await decoder.finish()
 
     published = harness.published_i3c_addr
     verdicts = Verdicts(CASE)
