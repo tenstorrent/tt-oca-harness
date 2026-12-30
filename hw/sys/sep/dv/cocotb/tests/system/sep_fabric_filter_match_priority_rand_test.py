@@ -9,13 +9,8 @@ reference model ``env.sep_filter_model``, written from
 ``hw/ip/axi_filter/doc/index.adoc`` ("Instances", "Match, Then Permit",
 "Address Range Granule", "Blocked Transactions"),
 ``hw/ip/axi_filter/regs/gen/adoc/filter_ctrl.adoc`` and
-``hw/sys/smc/doc/assets/smc-traffic-filters.svg`` (``src_id`` against
-AxUSER[3:0]). No TRM sentence names the source-ID carrier; that figure is the
-approved source for it (approved exception "Source ID carrier", recorded
-with its scope, approved-against revisions and review trigger as the stand-in
-entry ``sep-standin-src-id-carrier`` of ``hw/sys/sep/dv/docs/SEP_TB_ARCH.adoc``;
-see also the specification-question row "Source ID carrier of an inbound
-request" of ``hw/sys/sep/dv/docs/SEP_VPLAN.adoc``). The model reads only the programmed
+``doc/integrator/src/smu-composition.adoc:215-217`` and ``:243-247``
+(``src_id`` against AxUSER[3:0]). The model reads only the programmed
 entry fields and the probe attributes.
 
 Address sources:

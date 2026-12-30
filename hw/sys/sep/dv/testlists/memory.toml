@@ -204,7 +204,7 @@ args = ["+skip_fuse_sense", "+km_rom_hex=km_rom_poke.parhex", "+sep_swiso_km_key
 [[tests]]
 # Shard 1 of 3 of sep_ip_reset_override_matrix_test: the per-IP JTAG override pair
 # forces each domain reset or release whatever SW_RESET_N holds, without isolation.
-# The sep_reset_n override leaves the rst_ni-domain blocks intact.
+# The sep_reset_n override leaves fuse-sense done, aon_rst_n, DEMOTE_2 and WDOG_BARK_THOLD intact.
 # The regression runs the shards; together they grade every check of the whole leaf (env/sep_shard.py).
 name = "sep_ip_reset_override_matrix_test"
 module = "system.sep_ip_reset_override_matrix_test"
@@ -217,10 +217,11 @@ target = "lsu_stub_all_live"
 args = ["+sep_edn_jtag_reset_waive", "+sep_efuse_preload", "+sep_shard=1"]
 
 [[tests]]
-# Shard 2 of 3 of sep_ip_reset_override_matrix_test: the Key Manager and engine JTAG
-# overrides reset one end of each key path with a KM ROM access to it open. The overrides
-# skip isolation and the KM ROM restarts after the Key Manager one. Real fuse sense is not
-# needed: the graded paths are the reset controller, the key paths and the KM ROM.
+# Shard 2 of 3 of sep_ip_reset_override_matrix_test: the Key Manager JTAG override resets
+# the KM with a KM ROM read, and with a write, of each key CSR open; the engine overrides
+# are aimed at an open access. The overrides skip isolation and the KM ROM restarts after
+# the Key Manager one. Real fuse sense is not needed: the graded paths are the reset
+# controller, the key paths and the KM ROM.
 # The regression runs the shards; together they grade every check of the whole leaf (env/sep_shard.py).
 name = "sep_ip_reset_override_matrix_test_keypath"
 module = "system.sep_ip_reset_override_matrix_test"

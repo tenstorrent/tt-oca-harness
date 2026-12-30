@@ -143,12 +143,11 @@ class sep_lcc_demote_feat_ctrl_matrix_test(sep_base_test):
         The eleven debug-disable outputs are the consumer side of feature
         control: FEAT_CTRL says which debug scopes are open, dbg_disable is what
         the DTP, JTAG and SMU paths are actually gated on. The two OTP
-        JTAG2AXIL bits are tied to zero, so they cannot distinguish a correct
-        gating formula from a broken one. The walk checks the rest against
-        the same FEAT_CTRL the cell above just checked, so the two are one
-        consistent claim rather than two independent guesses. A field is 1
-        (path disabled, ``smu-sep.adoc`` ``dbg_disable_o``) exactly when the
-        case of its path does not hold.
+        JTAG2AXIL bits are ungated and must read 0 in every cell. The walk
+        checks all eleven against the same FEAT_CTRL the cell above just
+        checked, so the two are one consistent claim rather than two
+        independent guesses. A field is 1 (path disabled, ``smu-sep.adoc``
+        ``dbg_disable_o``) exactly when the case of its path does not hold.
         """
         sampled = dbg_disable_sample(cocotb.top)
         want = dbg_disable_expected(feat_ctrl)

@@ -70,8 +70,7 @@ class sep_sram_smoke_seq(uvm_sequence):
         await self._pre_read(base)
         await self._write(base, STORE_PATTERN, 8)
         await self._check("CHK-STORE", base, 8, STORE_PATTERN, "64-bit write")
-        # Drive a real 4-byte beat, not a full-width beat with narrowed strobes:
-        # nothing else in the suite exercises a narrow AxSIZE on this bus.
+        # Drive a real 4-byte beat, not a full-width beat with narrowed strobes.
         aw = cocotb.start_soon(capture_addr_handshake("aw"))
         await self._write(base + 4, 0xFEED_FACE, 4, size=AXSIZE_4_BYTES)
         hs = take_handshake(aw) or {}

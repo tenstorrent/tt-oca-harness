@@ -15,8 +15,8 @@
  * before the data word; inbound frames are delimited by the STATUS separator
  * bit. This client implements that frame format.
  *
- * Command / destination encodings match hw/ip/key_manager/approm/prod
- * (rom_defs.h rom_km_cmd_id_t / rom_km_dest_bits_t).
+ * Command, response and destination encodings follow the tables of
+ * hw/ip/key_manager/doc/firmware.adoc.
  */
 
 #ifndef KM_MAILBOX_H
@@ -27,16 +27,16 @@
 #include "och_sep_common.h"
 #include "sep.h"
 
-/* KM ROM command IDs (rom_defs.h rom_km_cmd_id_t). */
+/* KM ROM command IDs (firmware.adoc, "Key Manager command summary"). */
 #define KM_CMD_KEY_TRANSFER 0x24u
 #define KM_CMD_ENGINE_SHRED 0x25u
 #define KM_CMD_KEY_LOAD 0x26u
 
-/* KM response IDs. */
+/* KM response IDs (firmware.adoc, "Key Manager response summary"). */
 #define KM_RESP_CMD 0x00u
 #define KM_RESP_READY 0x55u
 
-/* KM destination bitmask (rom_defs.h rom_km_dest_bits_t). */
+/* KM destination bitmask (firmware.adoc, "Key-generation destination policy"). */
 #define KM_DEST_HMAC_SHA2 0x01u
 #define KM_DEST_KMAC_SHA3 0x02u
 #define KM_DEST_AES 0x04u
@@ -218,16 +218,17 @@ static int km_release_reset(void) {
 /*
  * Load SEP-supplied key material into the KPV and transfer it to one or more
  * destination engines' sideload ports. `key_words` is the plaintext key length
- * in 32-bit words (1..12); the KM re-masks it into XOR shares on delivery.
+ * in 32-bit words (1..10: km_send_frame sends at most 12 payload words, two of
+ * them KEY_SIZE and DEST_VALID); the KM re-masks it into XOR shares on delivery.
  * Returns 0 on success and, when handle_o != 0, stores the KPV key handle.
  */
 static int km_load_and_transfer_key(const uint32_t *key, uint8_t key_words, uint8_t dest_mask,
                                     uint8_t *handle_o) {
-    uint32_t load_payload[14];
+    uint32_t load_payload[12];
     uint32_t transfer_payload[2];
     uint32_t result = 0u;
 
-    if (key_words == 0u || key_words > 12u) return -1;
+    if (key_words == 0u || key_words > 10u) return -1;
 
     load_payload[0] = (uint32_t)(key_words - 1u); /* KEY_SIZE = words - 1 */
     load_payload[1] = dest_mask;

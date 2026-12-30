@@ -442,8 +442,10 @@ Checkers:
                     TOTAL_DATA_SIZE otherwise
                     (``vendor/lowRISC/opentitan/upstream/hw/ip/dma/doc/theory_of_operation.md:298-308``)
                     and LIMIT is inclusive (``secure_dma.rdl:129``). The started
-                    and the refused cases control each other; the first chunk
-                    before a continuation ends with CHUNK_DONE=1 and ERROR=0
+                    and the refused cases control each other; the buffer
+                    address, BASE, LIMIT and RANGE_VALID read back the values
+                    written before the graded GO, and the first chunk before a
+                    continuation ends with CHUNK_DONE=1 and ERROR=0
                     (CTRL-DMA-RANGE-EDGE, else CTRL-MISSING). A FAIL is raised
                     at the end of the run.
   CHK-DMA-LOCK      per L3 lock write and unlock attempt, in both contexts:
@@ -487,21 +489,27 @@ Checkers:
                     TOTAL_DATA_SIZE is the "Total size (in bytes) of the data
                     to be transferred" and transactions of the width are
                     issued "until TOTAL_DATA_SIZE bytes have been transferred"
-                    (``secure_dma.rdl:172``, ``:199``). The end, STATUS,
-                    ERROR_CODE, the AW and W counts and the last WSTRB have no
-                    stated value and are logged on ``INFO-DMA-SIZE-EDGE
-                    chk=CHK-DMA-SIZE-EDGE``.
+                    (``secure_dma.rdl:172``, ``:199``). The copy ends inside
+                    the STATUS poll bound with DONE=1 and ERROR=0: DONE is
+                    "Configured DMA operation is complete", ERROR is "Error
+                    occurred during the operation" and SIZE_ERROR does not list
+                    a tail (``secure_dma.rdl:301-302``, ``:315-316``, ``:353``;
+                    OpenTitan DMA ``programmers_guide.md:34``;
+                    ``sep-programming.adoc:764-768``). ERROR_CODE, the AW and W
+                    counts and the last WSTRB have no stated value and are
+                    logged on ``INFO-DMA-SIZE-EDGE chk=CHK-DMA-SIZE-EDGE``.
   CHK-DMA-SIZE-EDGE-HASH then, from a cold reset, a SHA-256 run of the same
-                    size: STATUS.ERROR reads 0, SHA2_DIGEST_VALID reads 1 and
+                    size: the run ends inside the STATUS poll bound with DONE=1
+                    and ERROR=0 (same sources), SHA2_DIGEST_VALID reads 1 and
                     the digest words equal the SHA-256 (FIPS 180-4, Python
                     ``hashlib``) of the first ``size`` source bytes, read at
                     DIGEST_SWAP 0 (``secure_dma.rdl:228-229``); the message is
                     TOTAL_DATA_SIZE bytes (``secure_dma.rdl:172``). Control
                     (``CTRL-DMA-SIZE-EDGE-HASH``, else CTRL-MISSING): the
-                    digest words before the GO differ from the golden. The
-                    end, DONE, ERROR_CODE and whether the digest equals the
-                    SHA-256 of the size rounded up to whole words are logged
-                    on ``INFO-DMA-SIZE-EDGE chk=CHK-DMA-SIZE-EDGE-HASH``.
+                    digest words before the GO differ from the golden.
+                    ERROR_CODE and whether the digest equals the SHA-256 of the
+                    size rounded up to whole words are logged on
+                    ``INFO-DMA-SIZE-EDGE chk=CHK-DMA-SIZE-EDGE-HASH``.
   CHK-DMA-TOTAL-MAX per TRANSFER_WIDTH encoding, an ASID 0x7 copy with 16-byte
                     chunks from a cold reset: with TOTAL_DATA_SIZE at 2^32
                     minus the bytes per transaction the first chunk ends with
@@ -2608,6 +2616,7 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
                     chunk=total // chunks,
                     **{f"{side}_wrap": wrap},
                 )
+                buf_rb = await self.ops.rd(_D.addr(f"{side.upper()}_ADDR_LO"))
                 base, limit, initial = SRAM_BASE, buf + total - 1 + offset, 1
                 if name == NEXT_CHUNK_CASE:
                     st, ecode, beats = await self._bounds_start()
@@ -2619,16 +2628,24 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
                     base, initial = buf + total // chunks, 0
                 await self.ops.program_range(base, limit)
                 await self.ops.wr(_D.addr("ADDR_SPACE_ID"), asid)
+                base_rb, limit_rb = [await self.ops.rd(a) for a in (RANGE_BASE, RANGE_LIMIT)]
+                valid = (await self.ops.rd(RANGE_VALID) & VALID_MASK) >> _VALID_LSB
+                line = (
+                    f"side={side} case={name} buf=0x{buf_rb:08x} total={total} "
+                    f"chunk={total // chunks} wrap={int(wrap)} "
+                    f"base=0x{base_rb:08x} limit=0x{limit_rb:08x} valid={valid} "
+                )
+                if (buf_rb, base_rb, limit_rb, valid) != (buf, base, limit, 1):
+                    self._ctrl_missing(
+                        "CTRL-DMA-RANGE-EDGE",
+                        f"{line}programmed=0x{buf:08x},0x{base:08x},0x{limit:08x},1",
+                    )
                 st, ecode, beats = await self._bounds_start(initial)
                 # An accepted start waits on the tied-off port: after its first
                 # read of an SRAM source, or before any beat.
                 expect = (1, bit, (0, 0, 0)) if refused else (0, 0, (int(side == "src"), 0, 0))
                 got = (st.error, ecode, beats)
-                line = (
-                    f"side={side} case={name} buf=0x{buf:08x} total={total} "
-                    f"chunk={total // chunks} wrap={int(wrap)} base=0x{base:08x} limit=0x{limit:08x} "
-                    f"error,error_code,beats={got} expect={expect} busy={st.busy}"
-                )
+                line += f"error,error_code,beats={got} expect={expect} busy={st.busy}"
                 if got != expect or not (refused or st.busy):
                     self._fail_at_end("CHK-DMA-RANGE-EDGE", line)
                 else:
@@ -2728,23 +2745,21 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         data_ok = int(data[g : g + size] == msg[:size])
         self.logger.info(
             "INFO-DMA-SIZE-EDGE chk=CHK-DMA-SIZE-EDGE seed=%d leg=copy size=%d width_enc=2 "
-            "ended=%d done=%d error=%d error_code=0x%x aw=%d w=%d last_wstrb=%s",
+            "error_code=0x%x aw=%d w=%d last_wstrb=%s",
             c.seed,
             size,
-            int(ended),
-            st.done,
-            st.error,
             ecode,
             len(ev.aw),
             len(ev.w),
             "-" if not ev.w or ev.w[-1].strb is None else f"0x{ev.w[-1].strb:x}",
         )
         line = (
-            f"leg=copy size={size} footprint_bytes={len(changed)}/{size} "
+            f"leg=copy size={size} ended={int(ended)}/1 done={st.done}/1 error={st.error}/0 "
+            f"footprint_bytes={len(changed)}/{size} "
             f"first_changed_byte={changed[0] if changed else '-'}/0 "
             f"last_changed_byte={changed[-1] if changed else '-'}/{size - 1} data_ok={data_ok}"
         )
-        if changed != list(range(size)) or not data_ok:
+        if not ended or not st.done or st.error or changed != list(range(size)) or not data_ok:
             self._fail("CHK-DMA-SIZE-EDGE", line)
         self._pass("CHK-DMA-SIZE-EDGE", line)
 
@@ -2764,17 +2779,16 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
         gold = {n: digest_words(sha2_bytes(msg[:n], 256), "be") for n in (size, rounded)}
         self.logger.info(
             "INFO-DMA-SIZE-EDGE chk=CHK-DMA-SIZE-EDGE-HASH seed=%d leg=hash opcode=%d size=%d "
-            "width_enc=2 ended=%d done=%d error_code=0x%x eq_sha256_word_rounded=%d",
+            "width_enc=2 error_code=0x%x eq_sha256_word_rounded=%d",
             c.seed,
             OP_SHA256,
             size,
-            int(ended),
-            st.done,
             ecode,
             int(digest == gold[rounded]),
         )
         line = (
-            f"leg=hash opcode={OP_SHA256} size={size} error={st.error}/0 "
+            f"leg=hash opcode={OP_SHA256} size={size} ended={int(ended)}/1 done={st.done}/1 "
+            f"error={st.error}/0 "
             f"digest_valid={st.digest_valid}/1 eq_sha256_size={int(digest == gold[size])}/1 "
             f"digest={','.join(f'0x{w:08x}' for w in digest)}"
         )
@@ -2786,7 +2800,7 @@ class sep_dma_irq_error_lock_rand_test(sep_base_test):
             size,
             ",".join(f"0x{w:08x}" for w in digest_pre),
         )
-        if st.error or not st.digest_valid or digest != gold[size]:
+        if not ended or not st.done or st.error or not st.digest_valid or digest != gold[size]:
             self._fail("CHK-DMA-SIZE-EDGE-HASH", line)
         self._pass("CHK-DMA-SIZE-EDGE-HASH", line)
 

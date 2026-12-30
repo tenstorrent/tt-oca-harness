@@ -80,9 +80,9 @@ on the AES output and the KEY_CTRL readback):
                    with its address, strobes 0xf and data, in order
   CHK-BANK-SK-SW   the 8 KEY words read 0 after the consume and after the
                    refused set
-  CHK-BANK-SK-IRQ  with the enable 0 the handler count does not rise and the
-                   status stays 1; with the enable 1 it rises; after the W1C it
-                   stops and the status reads 0
+  CHK-BANK-SK-IRQ  with the enable 0 the handler count is 0 after the delivery
+                   and does not rise, and the status stays 1; with the enable 1
+                   it rises; after the W1C it stops and the status reads 0
   CHK-SINGLE-SHARE after the wipe and a write of one share with K, the sideload
                    ciphertext equals the AES-256 golden of K (whole 128 bits);
                    in the same line KEY_VALID reads 1 before the wipe, 0 after
@@ -105,7 +105,10 @@ on the AES output and the KEY_CTRL readback):
                    ``crypto.adoc:195-196``). The words are read on the tap
                    ``km_share_nonzero_o``, one bit for each word, before the
                    next key-bus write: the KM bus returns 0 for a share word
-                   whatever it holds. An unknown word fails. Its control
+                   whatever it holds. An unknown word fails. The first wipe
+                   runs on the drawn words and the second on their bitwise
+                   complement, so each stored bit is 1 before one of the two
+                   wipes. Its control
                    ``CTRL-BANK-WIPE-SHARES-LIVE`` requires every share write
                    accepted and all 136 bits 1 right before the wipe.
                    ``CTRL-SHARE-TAP-MAP`` shows once per leaf that the tap bits
@@ -359,6 +362,8 @@ _KEM_POLL_GAP = 200
 _CT_PREFIX = 4  # ciphertext words logged against the vector
 _WIPE_HOLD_CLKS = 16  # clocks KM_WIPE_CTRL.wipe_state is held at 1
 _LEFT_NAMES = 8  # share words a CHK-BANK-WIPE-SHARES FAIL names
+# Share words before the wipe of each single-share instance (``Plan.wipe_fill``).
+_FILL_NAMES = ("drawn", "complement")
 _LABEL_CLKS = 2  # clocks after a pass-label write, so the sampler sees its rise
 
 # Sub-word leg: snippet region, result words, marker, bounds and leg salt.
@@ -1187,7 +1192,10 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             key_ctrl=_h(r[2].value),
         )
         set_masked = bool(r[9].value & pl.SK_IRQ) and bool(r[13].value & pl.SK_IRQ)
-        en0 = r[12].value - r[10].value
+        # Count after the delivery with the enable 0. The image clears the
+        # count at boot and this step has the only ``arm`` of the leaf.
+        first = r[10].value
+        en0 = r[12].value - first
         en1 = r[e + 3].value - r[e + 1].value
         after = r[e + 7].value - r[e + 5].value
         cleared = not r[e + 8].value & pl.SK_IRQ
@@ -1195,7 +1203,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
         self._control("IRQ-WINDOW-LIVE", en1 >= 1, en1_entries_rise=en1, window_ops=_QUIET_OPS)
         self.logger.info(
             "LOG irq_gate counts en0=%d->%d en1=%d->%d w1c=%d->%d status_after_w1c=%s",
-            r[10].value,
+            first,
             r[12].value,
             r[e + 1].value,
             r[e + 3].value,
@@ -1206,7 +1214,14 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
         if (
             self._grade(
                 "BANK-SK-IRQ",
-                en0 == 0 and en1 >= 1 and after == 0 and set_masked and cleared and resp,
+                first == 0
+                and en0 == 0
+                and en1 >= 1
+                and after == 0
+                and set_masked
+                and cleared
+                and resp,
+                en0_entries_first=first,
                 en0_entries_rise=en0,
                 en1_entries_rise=en1,
                 status_set_masked=set_masked,
@@ -1273,7 +1288,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
         await self._share_tap_map()
         self._open()
         for n, leg in enumerate(self.plan.single_share):
-            await self._single_share_leg(leg, 5 + n)
+            await self._single_share_leg(n, leg)
         await self._subword()
         close_graded_window(self.logger)
         await self.stop_fifo_drain()
@@ -1344,7 +1359,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
         fresh = not r[0].value & pl.SK_VALID and all(_ok(x) for x in r[:4])
         return fresh, r[6:]
 
-    async def _single_share_leg(self, leg: pl.SingleShare, encaps: int) -> None:
+    async def _single_share_leg(self, n_leg: int, leg: pl.SingleShare) -> None:
         a = pl.AES_BANK
         mask = a.valid_mask
         own = (a.share0, a.share1)[leg.share]
@@ -1352,15 +1367,17 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
         n = pl.N_BANKS
         # The encapsulation takes its message from the MLKEM_MSG shares, so it
         # comes before the share fill.
-        sk_fresh, sk_pre = await self._deliver_sk(encaps)
-        fill_ok = await self._write_shares({**self.plan.shares, a.bit: leg.pre})
+        sk_fresh, sk_pre = await self._deliver_sk(5 + n_leg)
+        fill_ok = await self._write_shares(self.plan.wipe_fill(n_leg))
         pre = await self._run(_set_all_ops() + _ctrl_ops())
         live, live_x = self._share_words()
         await self._km_wipe()
         # The stored words, before the next key-bus write.
         left, left_x = self._share_words()
         sk_post = await self._run(_sk_ops())
-        self._grade_wipe_shares(leg.share, fill_ok, (live, live_x), (left, left_x))
+        self._grade_wipe_shares(
+            leg.share, _FILL_NAMES[n_leg], fill_ok, (live, live_x), (left, left_x)
+        )
         self._grade_wipe_sk(leg.share, sk_fresh, sk_pre, sk_post)
         post = await self._run(
             _ctrl_ops() + [kp.wrblk(own[0], leg.key), kp.wr(a.ctrl, mask), kp.rd(a.ctrl)]
@@ -1426,13 +1443,19 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             await ClockCycles(self.dut.clk_i, _LABEL_CLKS)
 
     def _grade_wipe_shares(
-        self, share: int, fill_ok: bool, before: tuple[int, int], after: tuple[int, int]
+        self,
+        share: int,
+        fill: str,
+        fill_ok: bool,
+        before: tuple[int, int],
+        after: tuple[int, int],
     ) -> None:
         """CHK-BANK-WIPE-SHARES on the (non-zero, unknown) vectors around the wipe."""
         self._control(
             "BANK-WIPE-SHARES-LIVE",
             before == (pl.ALL_SHARE_WORDS, 0) and fill_ok,
             share=share,
+            fill=fill,
             words=pl.N_SHARE_WORDS,
             nonzero_before=before[0].bit_count(),
             unknown_before=before[1].bit_count(),
@@ -1444,6 +1467,7 @@ class sep_km_key_bank_register_rand_test(sep_base_test):
             not left,
             contract="sep/doc/crypto.adoc:195-198;key_manager/doc/architecture.adoc:516-518",
             share=share,
+            fill=fill,
             words=pl.N_SHARE_WORDS,
             nonzero_before=before[0].bit_count(),
             nonzero_after=after[0].bit_count(),

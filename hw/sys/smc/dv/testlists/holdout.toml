@@ -34,9 +34,10 @@ schema_version = 1
 #     `wdt_uvm_extended`, `cg_uvm_extended`, `mailbox_uvm_extended`,
 #     `reset_uvm_extended`, `zeroer_uvm_extended`) and runs on demand.
 #     `uvm_extended` (not scope-named) collects the UVM leaves that run on Verilator or VCS;
-#     the two left out of it are kept on VCS, a four-state simulator, because each samples
-#     DUT taps on every clock of its watch window with `$isunknown` as a check term of its own,
-#     and `zeroer_uvm_extended` runs on VCS only.
+#     four are left out of it. Two are kept on VCS, a four-state simulator, because each
+#     samples DUT taps on every clock of its watch window with `$isunknown` as a check term of
+#     its own; `smc_zeroer_reset_during_operation_test` runs on VCS only; and
+#     `smc_uart_log_engine_clock_gate_test` has not been run on Verilator.
 #
 # `ci` marks the leaves a hosted runner can run to PASS; no entry here carries
 # it.
@@ -184,12 +185,25 @@ run_modes = ["smoke"]
 expect_fail = "an SPM write cut by a watchdog warm reset receives no B after the release and later writes with its AXI ID bits [2:0] never complete"
 expect_fail_match = "CHK-SPM-WRITE-CUT-BY-WARM-RESET FAIL"
 
+[[tests]]
+# Checks UART log fetches across UART clock-gate requests with a held SYS_OUT response.
+# SV-UVM only and kept on VCS: it has not been run on Verilator. No check term of its own
+# needs a four-state simulator.
+name = "smc_uart_log_engine_clock_gate_test"
+module = { uvm = "smc_uart_log_engine_clock_gate_test" }
+seed = 1
+timeout_sec = 1800
+tools = ["vcs"]
+tags = ["uvm", "clock"]
+args = ["+SMC_UART_LOG_ENGINE_CLOCK_GATE_TEST_LOOPS=2"]
+
 [[groups]]
-# Register-clock gate mapping, traffic-bearing wakes and closure.
+# Register-clock gate mapping, wakes, closure and UART log-fetch completion.
 name = "cg_uvm_extended"
-expected_count = 1
+expected_count = 2
 tests = [
     "smc_fabric_reg_clock_gate_test",
+    "smc_uart_log_engine_clock_gate_test",
 ]
 
 [[tests]]

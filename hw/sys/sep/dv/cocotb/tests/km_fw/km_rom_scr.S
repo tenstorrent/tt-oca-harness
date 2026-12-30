@@ -52,9 +52,12 @@
 #                               8   the 8 words after the 8 stores to addrs8
 #                                   with the enable at 0
 # Phase 4 (after a cold reset): 1   MSG_READY; kA, store 1 with the lock clear
-#                               1   MSG_ONE;   lock 1 / enable 0, store 2
+#                               1   MSG_ONE;   lock 1 / enable 0, store 2, then
+#                                   store 3 (the word of store 2 at the address
+#                                   of store 1)
 #                               2   SCRAMBLER_CTRL, MSG_DONE
-# Phase 5 (after a cold reset): 1   MSG_READY after the write of enable 1 / lock 0
+# Phase 5 (after a cold reset): 1   MSG_READY after the writes of enable 1 / lock 0
+#                                   and of SCRAMBLER_KEY = kA
 #                               3 x 10  one message per key epoch, in the order
 #                                   0x00000000, 0xFFFFFFFF, kB: SCRAMBLER_CTRL,
 #                                   SCRAMBLER_KEY, then the 8 words at addrs8
@@ -456,6 +459,8 @@ phase4:
     pw    x7, OFF_ADDRS_LOCK + 1
     pw    x8, OFF_DATA_LOCK + 1
     sw    x8, 0(x7)                 // store 2, lock set
+    pw    x7, OFF_ADDRS_LOCK
+    sw    x8, 0(x7)                 // store 3, lock set, the word of store 2
     put   x14
     put_last_imm MSG_DONE
     j     halt
@@ -467,6 +472,8 @@ phase4:
 phase5:
     addi  x6, x0, SCR_ENABLE
     sw    x6, SCR_CTRL_OFF(x4)      // enable 1, lock 0
+    pw    x6, OFF_KA
+    sw    x6, 0(x4)                 // SCRAMBLER_KEY = kA, so key 0 changes it
     put_last_imm MSG_READY
     addi  x6, x0, 0
     epoch OFF_DATA_EP               // SCRAMBLER_KEY = 0x00000000

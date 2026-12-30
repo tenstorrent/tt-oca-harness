@@ -370,8 +370,8 @@ ABORT_WORDS = 16
 # RXDATA words a finished Rx segment leaves unread before the SW_RST abort.
 ABORT_RX_WORDS = 2
 # Data lane output enables of a Tx segment on the lanes it uses, per lane count
-# (spi_sd_oe_o[3:0]); no source states lanes 3:2 at x1 or x2, so they are not
-# compared.
+# (spi_sd_oe_o[3:0]). Lanes 3:2 at x1 and x2 are not compared here;
+# CHK-SPI-OE-SEG of sep_spi_pad_speed_dir_matrix_test grades them.
 TX_OE_MASK = {1: 0b0001, 2: 0b0011, 4: 0b1111}
 TX_OE_LANES = {1: 0b0011, 2: 0b0011, 4: 0b1111}
 # The watermark event leg: at most this many TX words queued.

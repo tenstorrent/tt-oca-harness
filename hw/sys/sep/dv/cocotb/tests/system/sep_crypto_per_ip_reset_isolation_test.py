@@ -271,7 +271,7 @@ Isolation proof (both directions, then the remaining isolated bits):
                     before OTBN can be used" and after reset OTBN wipes its
                     internal state "and then becomes *idle*"
                     (``vendor/lowRISC/opentitan/upstream/hw/ip/otbn/doc/theory_of_operation.md``
-                    lines 97, 484-486; STATUS codes ``.../otbn/data/otbn.hjson``
+                    lines 98, 484-486; STATUS codes ``.../otbn/data/otbn.hjson``
                     lines 536-541). The state is ``otbn_status_probe_o`` on the
                     last clock the OTBN gated reset is still released. After the
                     release, STATUS reaches IDLE within ``_OTBN_IDLE_POLLS`` polls
@@ -3282,7 +3282,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         assert await self.hmac.read_digest() == h_digest, "HMAC DIGEST lost before Case B"
         # Self-reset evidence is the first CFG read after the HMAC pulse: every
         # CFG field with a stated reset returns to it (hmac.rdl:110-153;
-        # hw/sys/sep/doc/crypto.adoc:97). The read before the pulse shows the
+        # hw/sys/sep/doc/crypto.adoc:99). The read before the pulse shows the
         # programmed SHA2_256 digest size, so the check can fail on a pulse that
         # did not land.
         cfg_pre = await self.hmac._rd(HMAC_CFG)

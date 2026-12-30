@@ -6,7 +6,8 @@ Exercises the external scratch SRAM (0x1000_0000, 256 KiB) over the CPU-LSU AXI 
 (no_cpu) beyond the smoke (a single 64-bit R/W + one 32-bit partial).
 
 The testlist entry passes ``+sep_sram_hex=sep_sram_preload.hex``: the bench loads that
-committed image into the SRAM macro at time 0 (``tb/tb_top.sv``, backdoor image loads).
+committed image into the SRAM macro on the falling ``clk_i`` edge after the SRAM reset
+zeroing ends (``tb/tb_top.sv``, ``backdoor_sram_image_load``).
 Word w of the image is ``preload_word(w)``: an address tag (0x5A, w, ~w) when w % 4 is 0,
 a walking one and a walking zero at bit (w >> 2) % 64 when w % 4 is 1 and 2, and a
 checkerboard (0xAAAA or 0x5555 by bit 2 of w) when w % 4 is 3. The leaf reads every word
@@ -56,7 +57,7 @@ request tap, the others value-compare an exact read-back against the cfg golden)
                  own value after all are written, so every SRAM address bit
                  selects distinct storage; the offsets at or above 0x1_0000
                  are the upper 192 KiB of the 256 KiB SRAM.
-  CHK-SRAM-MACRO-MAP: every SRAM access of the checks above makes the SRAM macro
+  CHK-SRAM-MACRO-MAP: every single-beat SRAM access after the preload read makes the SRAM macro
                  requests of its kind (PR-SRAM-MACRO tap, sampled after ReadOnly),
                  all at ``addr`` = the AXI byte offset from the SRAM base divided by
                  the word size and truncated to the word count: a read makes one

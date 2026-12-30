@@ -179,7 +179,7 @@ module sep_uvm_top
     sep_efuse_pkg::efuse_axil_resp_t  j_axil_resp_w;
     sep_pkg::jtag_sep_reset_ctrl_t   jtag_sep_reset_ctrl_drive;
     // IC_RESET TDR storage for the SEP slice. Width is the integrator SEP-slice
-    // table: 8 ports when SEP=1 (doc/integrator/src/smu.adoc). The TAP
+    // table: 8 ports when SEP=1 (doc/integrator/src/smu-composition.adoc). The TAP
     // instruction that selects the TDR is outside this DUT. tdr_en selects
     // the register; otherwise the per-port pins drive the same struct.
     localparam int unsigned SepIcResetPorts = 8;
