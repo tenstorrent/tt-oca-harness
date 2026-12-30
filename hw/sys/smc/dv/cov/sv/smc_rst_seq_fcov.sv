@@ -203,8 +203,8 @@ module smc_rst_seq_fcov (
 
   always_ff @(posedge clk_smc_i) begin
     if (!not_powered && primary_held) begin
-      u_cg_primary_holds.sample(cpu_core_reset_ni === 1'b0,
-                                rst_primary_periph_clk_ni === 1'b0, rst_warm_smc_clk_ni === 1'b0);
+      u_cg_primary_holds.sample(cpu_core_reset_ni === 1'b0, rst_primary_periph_clk_ni === 1'b0,
+                                rst_warm_smc_clk_ni === 1'b0);
     end
   end
 
