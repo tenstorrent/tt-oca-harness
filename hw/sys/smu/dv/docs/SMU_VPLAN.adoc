@@ -13278,7 +13278,7 @@ These tests have no SV-UVM twin, because the `remote_bitbang` server that drives
 * ML-DSA-87: key generation, signing with an external mu, verification of a valid and of an invalid signature. ML-KEM-1024: key generation, encapsulation, decapsulation and decapsulation of an invalid ciphertext (implicit rejection).
 * The host writes the public key and the signature word by word into 320-bit and 160-bit rows. The write strobes of these two channels select the words. After each verification the leaf reads both windows back. In the accept leg this compares the rows as the host wrote them, so a strobe that writes a neighbour word is seen in the read-back; in the reject leg it shows that the invalid case was delivered. A public key strobe stuck at 1 from the start of the run is already seen by the compare of the key generation, because the engine writes the same rows.
 * `MLDSA_EXTERNAL_MU` is write-only (`abr_reg.rdl`) and cannot be read back. `CTRL-VERIFY-MU-WRITTEN` logs for each verification that every mu write answered OKAY, that READY was 1 before the writes, and that VALID followed the command, which has the same write gate.
-* The verification of the invalid signature requires a difference, which a lost input also gives. It grades the verify result, not the memory ports.
+* The verification of the invalid signature requires a difference, which a lost input also gives. It grades the verify result, not the memory ports. Two values of the result register are "not written" values and also differ from the hash: 0, which the zeroize leaves, and the complement of the submitted hash, which the engine loads when the verification starts (`abr_ctrl.sv`). The check refuses both.
 * Accesses are 64 bits wide with at most eight outstanding (`hw/sys/sep/doc/adams_bridge.adoc` allows any number). Each operation ends with a zeroize.
 
 *Test Procedure*:
@@ -13299,7 +13299,7 @@ These tests have no SV-UVM twin, because the `remote_bitbang` server that drives
 |`CHK-ABRMEM-VERIFY-READBACK` |after the verification of the valid signature, the public key and signature windows return the words written before it
 |`CHK-ABRMEM-VERIFY-ACCEPT` |the verify result of a valid signature equals the commitment hash at the head of the signature
 |`CHK-ABRMEM-REJECT-INPUTS` |after the verification of the invalid signature, the public key and signature windows return the words of the invalid case
-|`CHK-ABRMEM-VERIFY-REJECT` |the verify result of an invalid signature differs from the commitment hash of that signature and from the result of the valid signature; not a check of the memory ports
+|`CHK-ABRMEM-VERIFY-REJECT` |the verify result of an invalid signature differs from the commitment hash of that signature and from the result of the valid signature, and it is neither 0 nor the complement of the submitted hash, the two values the register has when no result was written; not a check of the memory ports
 |`CHK-ABRMEM-KEM-KEYGEN` |the ML-KEM-1024 encapsulation and decapsulation keys equal the ACVP values
 |`CHK-ABRMEM-KEM-ENCAPS` |the ciphertext and the shared key equal the ACVP values
 |`CHK-ABRMEM-KEM-DECAPS` |the shared key of a valid ciphertext equals the ACVP value
@@ -14159,7 +14159,7 @@ Each item is an added hook (an error inject or a top-port drive the bench did no
 |`+esrc_noise_force` raw-noise lanes
 |Existing bench hook, listed (force)
 |The twelve ESRC raw-noise lanes of the SEP entropy source, driven by `esrc_noise.py`.
-|`smu_sep_entropy_test`, `smu_sep_modules_test`, `smu_sep_aes_test` (Phase 2; listed because the Phase 3 entropy aperture leaves share the bench)
+|`smu_sep_entropy_test`, `smu_sep_modules_test`, `smu_sep_aes_test`, `smu_sep_otbn_mem_walk_test` (the first three are Phase 2; listed because the Phase 3 entropy aperture leaves share the bench)
 |SMU_WRAPPER
 |Per-state SEP eFuse image (`+sep_efuse_hex`, `sep_rtl_no_shadow`) and the shadow preloads (`+skip_fuse_sense`)
 |Existing bench hook, listed (time-0 plusargs)

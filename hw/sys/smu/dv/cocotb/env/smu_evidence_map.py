@@ -3009,7 +3009,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-ABRMEM-VERIFY-REJECT",
             "CHK-ABRMEM-VERIFY-REJECT",
             "ML-DSA-87 verification of an ACVP invalid case: MLDSA_VERIFY_RES differs from the "
-            "leading 16 words of the submitted signature and from the result of the accepted case",
+            "leading 16 words of the submitted signature and from the result of the accepted case, "
+            "and is neither 0 nor the complement of those 16 words (no result written)",
         ),
         (
             "CHK-ABRMEM-KEM-KEYGEN",

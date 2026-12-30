@@ -44,8 +44,9 @@ S3  GUARD-ABRMEM-PORTS: a stimulus guard. Every write enable and read enable of 
 What a known answer cannot tell. The two sides of one memory agree with each other when the same
 permutation is applied to the write and the read address, or to the write and the read data, so
 such a pair of faults returns the right answer. ``mem_inst0_bank1.re`` stuck at 1 changed no
-answer when it was tried; only the guard reported it. The address bits above the depth of the INST0 and INST1 channels are constant 0 and unused. Bit 23 of
-each 24-bit coefficient lane was not seen to move: the ML-DSA modulus is below 2^23.
+answer when it was tried; only the guard reported it. The address bits above the depth of the INST0
+and INST1 channels are constant 0 and unused. Bit 23 of each 24-bit coefficient lane was not seen
+to move: the ML-DSA modulus is below 2^23.
 
 CCACHE_DISABLE=1 python3 tools/dv/run_dv.py --dut smu \\
     --items smu_sep_abr_mem_kat_test --target compile_smu_chiplet
@@ -513,21 +514,27 @@ class smu_sep_abr_mem_kat_test_seq(smu_sep_reset_inflight_test_seq):
             raise _LegFailed(leg)
         await self._zeroize(leg, "dsa")
 
-        # The accepted result equals ``head``, compared above.
+        # An invalid signature gives a result that differs from its hash c~ (the same RDL rule). The
+        # accepted result equals ``head``, compared above. The last two values mean "not written":
+        # the zeroize before the leg leaves 0, and the engine loads ~c~ at the start of a
+        # verification (abr_ctrl.sv, ``set_verify_valid``). Both differ from c~ without a result.
         leg = "VERIFY-REJECT"
         pk, mu, sig = DSA.NIST_SV_BAD_PK, DSA.NIST_SV_BAD_MU, DSA.NIST_SV_BAD_SIG
         loaded = await self._verify(leg, "CHK-ABRMEM-REJECT-INPUTS", pk, mu, sig)
         got = await self._read_words(VERIFY_RES, VERIFY_RES_WORDS)
         chk = f"CHK-ABRMEM-{leg}"
         self.compared[chk] = len(got)
-        same = (got == sig[:VERIFY_RES_WORDS], got == head)
+        own = sig[:VERIFY_RES_WORDS]
+        start = [word ^ 0xFFFFFFFF for word in own]
+        same = (got == own, got == head, not any(got), got == start)
         self._verdict(
             chk,
             f"{chk}: the verify result of ACVP tcId {DSA.NIST_SV_BAD_TCID} (first word "
             f"0x{got[0]:08x}) equals the commitment hash of the submitted signature={same[0]}, "
-            f"equals the result of the accepted signature={same[1]} (both must be False)",
+            f"equals the result of the accepted signature={same[1]}; not written: zero={same[2]}, "
+            f"complement of the submitted hash={same[3]} (all must be False)",
             same,
-            (False, False),
+            (False, False, False, False),
         )
         if any(same) or not loaded:
             raise _LegFailed(leg)

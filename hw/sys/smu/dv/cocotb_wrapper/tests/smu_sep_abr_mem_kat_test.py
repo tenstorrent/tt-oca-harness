@@ -3,7 +3,8 @@
 """smu_sep_abr_mem_kat_test - Adams Bridge known answers through the SMU-routed memory ports.
 
 Steps S1-S3; CHK-ABRMEM-KEYGEN, -SIGN, -VERIFY-READBACK, -VERIFY-ACCEPT, -REJECT-INPUTS,
--VERIFY-REJECT, -KEM-KEYGEN, -KEM-ENCAPS, -KEM-DECAPS, -KEM-REJECT, and the stimulus guard GUARD-ABRMEM-PORTS.
+-VERIFY-REJECT, -KEM-KEYGEN, -KEM-ENCAPS, -KEM-DECAPS, -KEM-REJECT, and the stimulus guard
+GUARD-ABRMEM-PORTS.
 Spec: hw/sys/sep/doc/adams_bridge.adoc; answers from NIST ACVP (FIPS 204, FIPS 203).
 
 CCACHE_DISABLE=1 python3 tools/dv/run_dv.py --dut smu \\
