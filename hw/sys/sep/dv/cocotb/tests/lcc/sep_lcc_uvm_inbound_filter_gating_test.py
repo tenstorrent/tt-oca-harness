@@ -56,8 +56,8 @@ Checkers (each logs positive evidence):
     release.
   * CHK-LCC-HS-WLEAD  a DEMOTE_1 write with AW paused behind W completes OKAY with
     one AW handshake and sets its own ``rsvd`` bit (AXI IHI 0022 A3.3.1 allows
-    W before AW). CTRL-LCC-HS-AWPAUSE shows WVALID high and no AW handshake in the
-    paused window.
+    W before AW). CTRL-LCC-HS-AWPAUSE requires WVALID high on at least one clock of
+    the paused window and no AW handshake in it.
   * CHK-DBG-REACH  with the filter bypassed, an external write and read-back of a
     Scratch SRAM word return OKAY and the written value, and the control bus
     reads the same value: the port reaches a unit the connectivity matrix

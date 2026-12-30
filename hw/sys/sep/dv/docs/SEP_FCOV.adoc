@@ -6365,7 +6365,7 @@ cells close in about 35 regressions. Constraint and seed-dependent
 for `x_sigint_state_secdis_out`: legs A and B of `sep_lcc_state_codeword_rand_test`
 inject the error with the bench input `lc_sigint_inject_i` in one nibble per
 leaf, drawn from the seven nibbles `{0000, 0001, 0010, 0011, 0110, 0111, 1000}`,
-and the seven nibbles close in about 4 regressions. Leg A at the nibble `0111` is the cell that `sep_efuse_lcc_lc_state_stitch_test`
+and the seven nibbles close in about 5 regressions. Leg A at the nibble `0111` is the cell that `sep_efuse_lcc_lc_state_stitch_test`
 injects, so it runs as a control of an open test, and the cells of that nibble still
 fill in leg B of `sep_lcc_state_codeword_rand_test`.
 PROD and PROD_END give a nonzero profile when the Function group has an open
