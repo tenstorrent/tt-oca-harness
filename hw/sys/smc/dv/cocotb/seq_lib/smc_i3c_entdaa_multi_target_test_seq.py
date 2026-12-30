@@ -14,6 +14,8 @@ and one Address Assignment command (`CMD_ATTR` 2, CCC 0x07, `DEV_INDEX` 0,
 
 Before that, the same command runs on the bus with no target on it, so nothing
 acknowledges the broadcast header `7'h7E` with RnW = 0 that opens the procedure.
+The DAT has no reset value, so entries 0 and 1 are already programmed, with the
+same two addresses, before this first command is queued.
 A private write is queued behind it while `PIO_CONTROL.RS` is 0, so both commands
 wait in the queue when the controller starts.
 
@@ -361,6 +363,10 @@ class smc_i3c_entdaa_multi_target_test_seq(SmcI3cHostSeq):
         """ENTDAA on a bus without a target, with a private write queued behind it."""
         inst = self.INST
         bus = SmcI3cTargetModel([])
+        # Bench precondition: the DAT has no reset value, and the ENTDAA below names entries 0
+        # and 1, so both hold the addresses assign() uses before the command is queued.
+        for entry, addr in enumerate(DYNAMIC_ADDRS):
+            await self.set_dynamic_address(inst, entry, addr)
         await self.set_dynamic_address(inst, UNASSIGNED_ENTRY, UNASSIGNED_ADDR)
         await self.csr_write(f"I3C{inst}_PIO_HOLD", _pio("PIO_CONTROL", inst), PIO_HELD)
         bus.start()

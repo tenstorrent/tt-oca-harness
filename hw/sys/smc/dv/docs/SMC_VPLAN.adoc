@@ -45417,8 +45417,8 @@ specification states.
 
 [arabic]
 . Check `HC_CONTROL` at reset, bring I3C0 up as the active controller, start the pad-gate sampler.
-. With no target on the bus, clear `PIO_CONTROL.RS`, queue the ENTDAA and the private write, set `RS`, read the two responses and compare them and the headers, STARTs, STOPs and CCC bytes on the bus. Start the two targets.
-. Program and read back DAT entries 0 to 2, write the two words of the Address Assignment command, poll `PIO_INTR_STATUS.RESP_READY` and read `RESPONSE_PORT`.
+. Program and read back DAT entries 0 to 2: a bench precondition, since the DAT has no reset value and the first ENTDAA names entries 0 and 1. With no target on the bus, clear `PIO_CONTROL.RS`, queue the ENTDAA and the private write, set `RS`, read the two responses and compare them and the headers, STARTs, STOPs and CCC bytes on the bus. Start the two targets.
+. Program and read back DAT entries 0 to 2 again, write the two words of the Address Assignment command, poll `PIO_INTR_STATUS.RESP_READY` and read `RESPONSE_PORT`.
 . Compare the response, the targets' addresses, the assignment rounds and the answered headers, then read DCT entries 0 and 1 and compare every declared field.
 . Queue the three one-byte writes one after another, compare each response and what each target received.
 . Stop the sampler and the targets, compare the pad-gate counts, clear the DAT entries and restore `PIO_CONTROL`, `HC_CONTROL` and `STBY_CR_CONTROL`.
