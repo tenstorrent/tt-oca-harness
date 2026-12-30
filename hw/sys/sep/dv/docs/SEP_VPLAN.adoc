@@ -4457,10 +4457,10 @@ item is blocked (<<sep-vplan-credit-rules>>).
 |ADD-PORT
 |The ROM never writes a full FIFO or reads an empty one. An injected Key Manager mailbox error (a set of KM_IRQ_STATUS.outbound_overflow or inbound_underflow) makes the codes and the ISR order observable. The inject exists in `tb_top.sv` (`km_mbox_ovf_inject_i`, `km_mbox_udf_inject_i`, a one-clock force of the detect net of each event), and no Phase 3 entry uses it. The codes -2 and -5 are graded in `sep_km_command_protocol_rand_test`.
 |<<sep-vplan-phase3-key-manager,Key Manager>>
-|Co-asserted fatal sources 1, 15, 16, 17
-|A stimulus for EBREAK or illegal instruction, the mailbox, the ABR shared key and the spurious interrupt as fatal co-asserted sources
+|Co-asserted fatal sources 15, 16, 17
+|A stimulus for the mailbox, the ABR shared key and the spurious interrupt as fatal co-asserted sources
 |PERMANENT-HOLE
-|These are CPU-internal or non-fatal sources. The eleven KMCSR fatal sources are graded in pairs in `sep_km_fault_inject_rand_test`, and the bus error (source 2) with one KMCSR source in the same clock in CHK-CPU-TRAP.
+|These are CPU-internal or non-fatal sources. The eleven KMCSR fatal sources are graded in pairs in `sep_km_fault_inject_rand_test`. CHK-CPU-TRAP of that test grades EBREAK or illegal instruction (source 1) with the bus error (source 2) and wipe_state in one clock, and the bus error with one KMCSR source in one clock.
 |<<sep-vplan-phase3-key-manager,Key Manager>>
 |Key registry metadata
 |The key registry metadata (base slot, word count, CRC, policy, reverse map)
@@ -5243,7 +5243,7 @@ use it" names the entries whose checks need the hook.
 |<<sep-vplan-phase3-key-manager,Key Manager>>
 |`HK-CPUIRQ`
 |Error inject
-|With `km_cpuirq_arm_i` at 1, drives PicoRV32 interrupt line 1 (EBREAK or illegal instruction; bit 0 of `km_cpuirq_lines_i[1:0]`) or line 2 (bus error; bit 1) of the KM CPU high for one clock, once per arm. Lines 3 to 5 keep their live value. Readbacks `km_cpuirq_fired_o` and `km_cpuirq_pending_o` (the core pending bits 2:1).
+|With `km_cpuirq_arm_i` at 1, drives PicoRV32 interrupt line 1 (EBREAK or illegal instruction; bit 0 of `km_cpuirq_lines_i[1:0]`), line 2 (bus error; bit 1) or both lines of the KM CPU high for one clock, once per arm. Lines 3 to 5 keep their live value. Readbacks `km_cpuirq_fired_o` and `km_cpuirq_pending_o` (the core pending bits 2:1).
 |Bits 1 and 2 of the `irq` input of the PicoRV32 core in the KM CPU wrapper, which the wrapper drives 0
 |`sep_km_fault_inject_rand_test` (CHK-CPU-TRAP)
 |<<sep-vplan-phase3-key-manager,Key Manager>>

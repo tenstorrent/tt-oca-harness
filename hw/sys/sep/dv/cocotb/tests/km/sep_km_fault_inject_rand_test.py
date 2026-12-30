@@ -13,13 +13,14 @@ so the legs follow the image that runs:
   KM_UNREC_WIPE=1``): every leg except the DRBG stall and the key-path points,
   with the hooks HK-IRQSET, HK-CPUIRQ, HK-PAR and HK-KPV.
 * HOST walk (HOST image plus ``+km_host_walk=<k>``, k = 1 to 3): the clean
-  boot, then a fixed list of fatal points (WALK_IRQSET, WALK_PARITY) in place
-  of the HOST points. The ROM dispatches and reports a fatal source the same
+  boot, then a fixed list of fatal points (WALK_IRQSET, WALK_CPU, WALK_PARITY)
+  in place of the HOST points. The ROM dispatches and reports a fatal source the same
   way in both builds; only the sideload and SRAM shreds depend on the wipe
   predicate (``firmware.adoc``, "Error Recovery"). A walk point therefore
   grades the report and not the shreds: an HK-IRQSET point has no keys and
-  grades CHK-FATAL-SET and CHK-STATUS-HELD; a parity point grades CHK-PARITY,
-  CHK-PARITY-VAC and its twin's CHK-PARITY-CLEAN. A walk takes no value from
+  grades CHK-FATAL-SET and CHK-STATUS-HELD; a CPU-line point grades
+  CHK-CPU-TRAP; a parity point grades CHK-PARITY, CHK-PARITY-VAC and its twin's
+  CHK-PARITY-CLEAN. A walk takes no value from
   the seed: its clean boot runs to WALK_CLEAN_N reads, and it logs no DRAW
   line.
 
@@ -117,7 +118,8 @@ Checks (HOST-UNREC unless marked):
                      unchanged (``firmware.adoc:500,979``).
   CHK-CRC-FIRST      the CRC fault precedes the policy refusal.
   CHK-NOFLUSH        the key fault keeps the sequence counters.
-  CHK-GATE-AFTER     the fault repeats after CMD_RECOV_ACK; a sibling is gated.
+  CHK-GATE-AFTER     the fault repeats after CMD_RECOV_ACK; a sibling is gated,
+                     then its transfer takes AES key_valid from 0 to 1.
   CHK-KEYCRC-CLASS   after the drawn flip, a flip on the first and then on the last
                      used word of key A each give 0xFE key_slot_crc, then failure
                      with no argument, RECOVERABLE_ERR set (CMD_STAT recov_fault
@@ -127,6 +129,8 @@ Checks (HOST-UNREC unless marked):
                      read of that word (control: the HK-KPV count of the key-A
                      flip is above 0).
   CHK-CPU-TRAP       CPU lines 1 and 2 report -9 and -10 and rank above KMCSR.
+                     HOST walk 2 pulses both lines with WIPE_STATE (-9), then
+                     line 2 with WIPE_STATE (-10).
                      The next boot fails on a late second frame (CHK-PARITY).
                      (control CTRL-CPU-TRAP-CSR-SET: the KMCSR source of the
                      shared clock latched its IRQ_STATUS bit; for WIPE_STATE,
@@ -377,8 +381,9 @@ SHARD_EVIDENCE_UNREC = {
 # HOST walk entries (+km_host_walk=<k>). An HK-IRQSET set lists its winner
 # first, then the lower-ranked sources ("Interrupt Priority" order). Walk 1
 # runs five single sources and the wipe_state winner with a lower source; walk
-# 2 runs six further winners, each with one lower source; walk 3 runs six
-# parity cells (memory, lane, first read index N). Each walk has six points.
+# 2 runs eight further sets, each a winner with one or two lower sources, and
+# two CPU-line points with wipe_state; walk 3 runs six parity cells (memory,
+# lane, first read index N).
 WALK_IRQSET = {
     1: (
         ("sram_write_lock",),
@@ -390,13 +395,17 @@ WALK_IRQSET = {
     ),
     2: (
         ("rom_parity", "sram_parity"),
+        ("sram_parity", "rom_write"),
+        ("rom_write", "sram_write_lock"),
         ("sram_write_lock", "axi_decerr"),
-        ("axi_decerr", "axi_slverr"),
+        ("axi_decerr", "drbg_err", "axi_slverr"),
         ("axi_slverr", "otp_sigint"),
         ("otp_sigint", "exec"),
         ("exec", "rom_access"),
     ),
 }
+# CPU-line points: (first line in the order, KMCSR source, HK-CPUIRQ line mask).
+WALK_CPU = {2: ((1, "wipe_state", 0b11), (2, "wipe_state", 0b10))}
 WALK_PARITY = {
     3: (
         (pl.MEM_ROM, 1, 2),
@@ -412,7 +421,13 @@ WALK_PARITY = {
 WALK_CLEAN_N = max(n for pts in WALK_PARITY.values() for _m, _l, n in pts)
 EVIDENCE_WALK = {
     1: ("CHK-PARITY-CLEAN", "CHK-FATAL-SET", "CHK-STATUS-HELD", "CHK-RESTORE"),
-    2: ("CHK-PARITY-CLEAN", "CHK-FATAL-SET", "CHK-STATUS-HELD", "CHK-RESTORE"),
+    2: (
+        "CHK-PARITY-CLEAN",
+        "CHK-FATAL-SET",
+        "CHK-STATUS-HELD",
+        "CHK-CPU-TRAP",
+        "CHK-RESTORE",
+    ),
     3: ("CHK-PARITY-CLEAN", "CHK-PARITY", "CHK-PARITY-VAC", "CHK-RESTORE"),
 }
 
@@ -922,10 +937,15 @@ class sep_km_fault_inject_rand_test(sep_base_test):
         for names in WALK_IRQSET[walk]:
             if pl.first_source(names) != names[0]:
                 raise AssertionError(f"walk set {names}: {names[0]} is not its first source")
-        return [
+        points = [
             ("irqset_" + "+".join(names), partial(self._irqset_point, names, walk=True))
             for names in WALK_IRQSET[walk]
         ]
+        points += [
+            (f"cpu_lines{mask:02b}+{src}", partial(self._cpu_point, line, src, mask))
+            for line, src, mask in WALK_CPU.get(walk, ())
+        ]
+        return points
 
     async def _bring_up(self) -> None:
         """Step 1: PROD image, real sense, entropy, engines idle, KM release."""
@@ -2322,6 +2342,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
         g_code, g_arg = g_frames[-1].resp_cmd(KM_CMD_KEY_TRANSFER, g_sent)
         g_one = len(g_frames) == 1
         ack2, _a2, _ = await self._cmd(KM_CMD_RECOV_ACK, [])
+        kv_b = self._kv()
         b_ok, b_ok_arg, _ = await self._cmd(KM_CMD_KEY_TRANSFER, [hb, AES_MASK])
         kv17 = self._kv()
         await self._keycrc_class_legs(ha, s_a, len(p.key_a), p.flip_bit)
@@ -2402,7 +2423,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
         )
         self.chk.ok(
             "GATE-AFTER",
-            flips16 > 0
+            flips16 > flips14
             and a16
             and g_one
             and g_code == KM_RC_FAILURE
@@ -2410,6 +2431,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             and ack1 == KM_RC_SUCCESS
             and ack2 == KM_RC_SUCCESS
             and b_ok == KM_RC_SUCCESS
+            and (kv_b & AES_MASK) == 0
             and (kv17 & AES_MASK) == AES_MASK,
             b_gated="none" if g_code is None else g_code,
             b_gated_arg=_hx(g_arg),
@@ -2418,6 +2440,9 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             b_ok=b_ok,
             b_ok_arg=_hx(b_ok_arg),
             a_again="fault" if a16 else "none",
+            flips=flips14,
+            flips_after_ack=flips16,
+            aes_key_valid_before=(kv_b >> pl.AES) & 1,
             aes_key_valid=(kv17 >> pl.AES) & 1,
         )
         self.chk.ok(
@@ -2435,11 +2460,14 @@ class sep_km_fault_inject_rand_test(sep_base_test):
         await self._boot("key CRC leg")
 
     # ================================================================ step 19
-    async def _cpu_point(self, line: int, csr_src: str | None) -> None:
+    async def _cpu_point(self, line: int, csr_src: str | None, lines: int | None = None) -> None:
+        """One HK-CPUIRQ point. ``line`` is the first pulsed line in the
+        "Interrupt Priority" order; ``lines`` is the pulse mask (default: ``line`` alone).
+        """
         top = cocotb.top
         await self._fresh(f"before CPU line {line}")
         b0 = self._b30()
-        lines = pl.CPU_LINE_MASK[line]
+        lines = pl.CPU_LINE_MASK[line] if lines is None else lines
         watch = _FatalWatch(self)
         watch.start()
         await RisingEdge(top.clk_i)
@@ -2469,7 +2497,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
         top.km_cpuirq_lines_i.value = 0
         top.km_irqset_arm_i.value = 0
         top.km_irqset_mask_i.value = 0
-        exp = pl.CPU_LINE_CODE[line] if csr_src is None else pl.CODE_BUS_ERROR
+        exp = pl.CPU_LINE_CODE[line]
         one = len(frames) == 1
         code = frames[0].fault_word if one else None
         # Control: the core took the pulsed line.
@@ -2623,9 +2651,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             await RisingEdge(top.clk_i)
             await ReadOnly()
             if self.rd_known(top.km_cpu_rst_n_o) == 0:
-                self.logger.info(
-                    "OBS-KM-HELD %s: KM warm reset asserted after %d clocks", what, i + 1
-                )
+                self.chk.ctrl("KM-HELD", True, step=what, clocks=i + 1)
                 return
         raise AssertionError(
             f"{what}: the KM warm reset did not assert within {KM_HELD_BOUND} clocks"
