@@ -1,22 +1,26 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""Secure DMA start with no bytes left, for every opcode.
+"""Secure DMA later-chunk start that is refused, for every opcode.
 
 DIRECTED. The leaf programs the secure DMA over the CPU-LSU splice (no CPU) and
 keeps every buffer in SEP SRAM. Each leg runs a complete transfer or its first
-chunk, then makes a later-chunk start (GO=1, INITIAL_TRANSFER=0) once the bytes
-already moved reach TOTAL_DATA_SIZE:
+chunk, then makes a later-chunk start (GO=1, INITIAL_TRANSFER=0) that the engine
+refuses, in C-DONE, C-EQ and C-BELOW because the bytes already moved reach
+TOTAL_DATA_SIZE:
 
 * C-DONE: GO alone after DONE of a two-chunk transfer.
 * C-EQ: after chunk 1, TOTAL_DATA_SIZE is written to the bytes moved, then GO
   alone.
 * C-BELOW: like C-EQ, with TOTAL_DATA_SIZE 4 bytes below the bytes moved.
+* C-ASID: after chunk 1, with bytes left, SRC_ASID is written to a reserved
+  value, then GO alone. The start ends in ERROR_CODE.ASID_ERROR.
 
 ``hw/sys/sep/doc/dma.adoc``, ``[[sep-dma-no-bytes-left]]``: whatever the
-OPCODE, such a start ends in ERROR_CODE.SIZE_ERROR without a read of the source
-or a write of the destination; a hashing opcode passes no data to the SHA
-engine, and STATUS.SHA2_DIGEST_VALID and the digest keep their values. With
-HARDWARE_HANDSHAKE_ENABLE set, the error comes when the first trigger arrives.
+OPCODE, a start with no bytes left ends in ERROR_CODE.SIZE_ERROR without a read
+of the source or a write of the destination; a hashing opcode passes no data to
+the SHA engine, and STATUS.SHA2_DIGEST_VALID and the digest keep their values.
+With HARDWARE_HANDSHAKE_ENABLE set, the error comes when the first trigger
+arrives. A start refused for any configuration error captures no address.
 
 Legs, in this order: zero fill at width 4, C-DONE; copy at widths 4, 2 and 1,
 each C-DONE, C-EQ and C-BELOW; copy at width 4, C-EQ, with a fixed destination
@@ -24,10 +28,11 @@ and with a wrapping destination; copy at width 4, C-DONE, with
 HARDWARE_HANDSHAKE_ENABLE=1 at the later start and the SPI trigger held high
 (SPI CONTROL.TX_WATERMARK 1 with an empty TX FIFO, ``hw/sys/sep/doc/spi.adoc``,
 DMA Trigger); the same with the trigger low at the GO write, raised ``HS_WAIT``
-clocks later; SHA-256, SHA-384 and SHA-512 at width 4, each C-DONE and C-EQ.
-After the later start of every C-EQ and C-BELOW leg, TOTAL_DATA_SIZE is written
-back to the whole transfer and GO is written alone, so the second chunk completes
-the copy or the hash.
+clocks later; SHA-256, SHA-384 and SHA-512 at width 4, each C-DONE and C-EQ;
+copy and SHA-256 at width 4, C-ASID.
+After the later start of every C-EQ, C-BELOW and C-ASID leg, TOTAL_DATA_SIZE is
+written back to the whole transfer (C-ASID: SRC_ASID to its valid value) and GO is
+written alone, so the second chunk completes the copy or the hash.
 
 A later start that has neither ended (BUSY=0) nor raised ERROR ``END_BOUND``
 clocks after its GO write is logged ``hung=1`` and fails its check; the leaf
@@ -44,13 +49,13 @@ and reads them back. No inject.
 Checkers (log shape ``CHK-<ID> PASS|FAIL seed=<n> leg=<leg> ...``; every leg is
 graded, and the leaf fails at the end when one or more checks fail). Each
 requires, for the later start: STATUS.ERROR=1, STATUS.DONE=0, ERROR_CODE equal
-to SIZE_ERROR alone, no AR and no AW on the tap from the GO write to the end of
-the window (``TAIL`` clocks after the ERROR read), and the destination with its
-guard words equal to their image before the GO.
+to SIZE_ERROR alone (C-ASID: ASID_ERROR alone), no AR and no AW on the tap from
+the GO write to the end of the window (``TAIL`` clocks after the ERROR read), and
+the destination with its guard words equal to their image before the GO.
   CHK-DMA-NBL-COPY  the copy legs.
   CHK-DMA-NBL-HASH  the SHA-2 legs; also SHA2_DIGEST_VALID and every used
                     SHA2_DIGEST word equal to their values before the GO.
-  CHK-DMA-NBL-COPY-CONT  each C-EQ and C-BELOW copy leg, after the later
+  CHK-DMA-NBL-COPY-CONT  each C-EQ, C-BELOW and C-ASID copy leg, after the later
                     start: the continuation with the whole TOTAL_DATA_SIZE reads
                     one beat per transfer width from the end of the first chunk
                     to TOTAL_DATA_SIZE (AxADDR[31:2] of each beat)
@@ -62,7 +67,7 @@ guard words equal to their image before the GO.
                     ``[[sep-dma-no-bytes-left]]``), ends with DONE=1, ERROR=0
                     and ERROR_CODE=0, and leaves the destination and its guards
                     equal to the image of both chunks written in that mode.
-  CHK-DMA-NBL-HASH-CONT  each C-EQ hash leg: as CHK-DMA-NBL-COPY-CONT, with
+  CHK-DMA-NBL-HASH-CONT  each C-EQ and C-ASID hash leg: as CHK-DMA-NBL-COPY-CONT, with
                     SHA2_DIGEST_VALID=1 and every SHA2_DIGEST word equal to the
                     ``hashlib`` digest of the whole message, so a word passed to
                     the SHA engine by the refused start changes the digest
@@ -144,7 +149,9 @@ HASHES = {
 }
 FIPS_MSG = b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
 
+ASID_RESERVED = 0x0  # not a value of the ADDR_SPACE_ID enum
 SIZE_ERR = _D.field_mask("ERROR_CODE", "size_error")
+ASID_ERR = _D.field_mask("ERROR_CODE", "asid_error")
 HS_RESET = _D.reset32("HANDSHAKE_INTR_ENABLE")
 HS_TRIGGER0 = 1 << _D.field_lsb("HANDSHAKE_INTR_ENABLE", "mask")
 SPI_TX_WM = SPI_CONTROLLER.field_mask("CONTROL", "tx_watermark")
@@ -170,7 +177,7 @@ class Leg:
     name: str
     opcode: int
     width_enc: int
-    case: str  # C-DONE, C-EQ or C-BELOW
+    case: str  # C-DONE, C-EQ, C-BELOW or C-ASID
     dst_inc: bool = True
     dst_wrap: bool = False
     hs: bool = False
@@ -183,6 +190,10 @@ class Leg:
     @property
     def total(self) -> int:
         return HASH_TOTAL if self.is_hash else COPY_TOTAL
+
+    @property
+    def error_code(self) -> int:
+        return ASID_ERR if self.case == "C-ASID" else SIZE_ERR
 
     @property
     def check(self) -> str:
@@ -211,6 +222,8 @@ LEGS: tuple[Leg, ...] = (
         for op in (OP_SHA256, OP_SHA384, OP_SHA512)
         for case in ("C-DONE", "C-EQ")
     ),
+    Leg("COPY-W4-C-ASID", OP_COPY, 2, "C-ASID"),
+    Leg("SHA256-W4-C-ASID", OP_SHA256, 2, "C-ASID"),
 )
 CHECKS = (
     "CHK-DMA-NBL-COPY",
@@ -262,7 +275,7 @@ def golden_digest(opcode: int, msg: bytes) -> list[int]:
 
 @pyuvm.test()
 class sep_dma_no_bytes_left_start_test(sep_base_test):
-    """Secure DMA later-chunk start with no bytes left: SIZE_ERROR, no beat, for every opcode."""
+    """Secure DMA later-chunk start that is refused: its error alone, no beat, addresses kept."""
 
     required_evidence = CHECKS
 
@@ -406,7 +419,7 @@ class sep_dma_no_bytes_left_start_test(sep_base_test):
                 bool(st.chunk_done) and not st.done and not st.error and len(ev.aw) == chunk // w,
                 f"{st.fmt()} writes={len(ev.aw)} expect={chunk // w}",
             )
-            cut = chunk if leg.case == "C-EQ" else chunk - BELOW
+            cut = {"C-EQ": chunk, "C-BELOW": chunk - BELOW, "C-ASID": total}[leg.case]
             await ops.wr(TOTAL_DATA_SIZE, cut)
             total_rb = await ops.rd(TOTAL_DATA_SIZE)
             self._ctrl(
@@ -414,6 +427,9 @@ class sep_dma_no_bytes_left_start_test(sep_base_test):
                 total_rb == cut,
                 f"total_readback={total_rb} expect={cut} moved={chunk}",
             )
+
+        if leg.case == "C-ASID":
+            await ops.set_asid(ASID_RESERVED, ASID)
 
         spi_ctrl = None
         if leg.hs:
@@ -487,7 +503,7 @@ class sep_dma_no_bytes_left_start_test(sep_base_test):
             not hung
             and bool(st.error)
             and not st.done
-            and ec == SIZE_ERR
+            and ec == leg.error_code
             and not ev.ar
             and not ev.aw
             and not changed
@@ -509,7 +525,7 @@ class sep_dma_no_bytes_left_start_test(sep_base_test):
             f"leg={leg.name} opcode={leg.opcode} width={w} case={leg.case} "
             f"dst_inc={int(leg.dst_inc)} dst_wrap={int(leg.dst_wrap)} hs={int(leg.hs)} "
             f"trigger_at_go={trig} hung={hung} {st.fmt()} error_code=0x{ec:x} "
-            f"expect_error_code=0x{SIZE_ERR:x} {self._beats(ev)} words_changed={changed} "
+            f"expect_error_code=0x{leg.error_code:x} {self._beats(ev)} words_changed={changed} "
             f"src_addr_lo=0x{src_lo:08x} dst_addr_lo=0x{dst_lo:08x}{digest}{wait_line}{abort}",
         )
         if leg.case != "C-DONE":
@@ -547,6 +563,7 @@ class sep_dma_no_bytes_left_start_test(sep_base_test):
             self._check(chk, False, f"{line} skipped=refused_start_hung")
             return
         await ops.clean_state()
+        await ops.set_asid(ASID, ASID)
         await ops.wr(TOTAL_DATA_SIZE, total)
         total_rb = await ops.rd(TOTAL_DATA_SIZE)
         self._ctrl(f"{leg.name}.cont_total", total_rb == total, f"total_readback={total_rb}")
@@ -615,6 +632,7 @@ class sep_dma_no_bytes_left_start_test(sep_base_test):
             idle = await ops.read_status()
             return out + f" recovered=0 reason=busy_after_abort {idle.fmt()}"
 
+        await ops.set_asid(ASID, ASID)
         msg = FIPS_MSG if leg.is_hash else src_bytes(COPY_TOTAL)
         size = len(msg)
         rsrc = RECOVERY_BASE

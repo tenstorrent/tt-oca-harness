@@ -227,11 +227,16 @@ class smc_gpio_output_driveback_test_seq(SmcCsrSeq):
         return bits
 
     def _snap(self, dut, width: int) -> dict[str, str]:
-        return {
+        snap = {
             "en": self._bits(dut.tb_core2pad_en_o, width),
             "rx": self._bits(dut.tb_pad2core_en_o, width),
             "val": self._bits(dut.tb_core2pad_o, width),
         }
+        # An unknown enable that stays unknown compares as unchanged, so every enable must be 0/1.
+        for key in ("en", "rx"):
+            unknown = [p for p in range(width) if self._at(snap[key], p) not in "01"]
+            assert not unknown, f"{key} reads X or Z on pads {unknown}: {snap[key]}"
+        return snap
 
     @staticmethod
     def _at(bits: str, pad: int) -> str:

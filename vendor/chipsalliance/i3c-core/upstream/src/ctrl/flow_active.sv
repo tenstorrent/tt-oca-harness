@@ -1511,6 +1511,7 @@ module flow_active
                 if (assigned_addr_cnt_d < addr_cmd_desc.dev_count) begin
                   dat_read_valid_hw_o = 1'b1;
                   dat_index_hw_o = dat_index_q + 1;
+                  dat_index_d = dat_index_q + 1;
                 end
 
               end
@@ -1927,6 +1928,9 @@ module flow_active
       end
       DynamicAddrAssignment: begin
         if (ccc_done) begin
+          state_next = WriteResp;
+        end else if (transfer_cnt_q == 32'd0 && fmt_fifo_rdone_i && fmt_receive_nack_i) begin
+          // NACK on 7E/W; later NACKs are the normal end (count 2) or an address retry (count 11)
           state_next = WriteResp;
         end
       end
