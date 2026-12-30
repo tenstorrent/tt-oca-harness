@@ -375,10 +375,9 @@ Eighteen scenarios are bound. Six carry both implementations:
 * `reset_uvm_extended`: `smc_ingress_reset_inflight_test`;
 * `zeroer_uvm_extended`: `smc_zeroer_reset_during_operation_test`.
 
-`uvm_extended` collects the eight of them that run on Verilator or VCS.
-`smc_zeroer_reset_during_operation_test` runs on VCS only, and
-`smc_uart_log_engine_clock_gate_test` runs on VCS and has not been run on
-Verilator. The other two, `smc_wdt_second_stage_reset_test` and
+`uvm_extended` collects the nine of them that run on Verilator or VCS.
+`smc_zeroer_reset_during_operation_test` runs on VCS only.
+The other two, `smc_wdt_second_stage_reset_test` and
 `smc_fabric_reg_clock_gate_test`, are kept on a four-state simulator (VCS)
 because each samples DUT taps on every clock of its watch window and grades
 `$isunknown` of those taps as a check term of its own, not as a guard on a
