@@ -37,7 +37,8 @@ short name ``ToO`` below):
   dropped ("unused bytes from the latest TX FIFO word are simply ignored at
   the end of a segment.", ``ToO:484``), and each RX segment starts
   word-aligned in RXDATA ("The first byte for each read segment is always
-  word-aligned in the RXFIFO", ``ToO:736``).
+  word-aligned in the RXFIFO", ``ToO:736``; "The first byte in each segment
+  is loaded into `word_o[31:24]`", ``ToO:739``).
 * Data lane output enables per segment, on all four lanes: x1 TX and x1
   bidirectional drive lane 0 only (0b0001: "transmitted in Standard-mode (only
   on `SD[0]`)", ``ToO:196``; lanes 3:1 are ``z`` in the x1 TX segment of
@@ -64,9 +65,10 @@ short name ``ToO`` below):
   necessary" (``ToO:192``). Open item in the contract document.
 
 The leaf walks the 10 legal SPEED x DIRECTION cells as single segments, then
-one TX cell per SPEED at a CLKDIV above 15, a dummy segment between FIFO
-reads, CSAAT chains that change speed or direction, the long dummy segment and
-the 6 illegal cells. A test-side sampler
+one TX cell per SPEED at a CLKDIV above 15 and a second bidirectional cell
+with a partial last word, a dummy segment between FIFO reads, CSAAT chains
+that change speed or direction, the long dummy segment and the 6 illegal
+cells. A test-side sampler
 (``env/sep_spi_pad_sampler.py``) reads ``spi_sck_o`` and ``spi_cs_n_o`` on each
 core clock and counts one sck cycle at each leading edge while chip select is
 low. The lane responder (``env/sep_spi_lane_responder.py``) drives the seeded
@@ -96,11 +98,13 @@ Checks:
   multiple of 4, the bytes of the last RXDATA word that carry no received
   byte read 0 ("the partial word will be zero-padded", ``ToO:485``), at the
   pad position of ``ByteOrder = 1``, the most significant bytes
-  (``ToO:486``). Every seed draws at least one Rx cell whose LEN+1 is
-  greater than 4 and not a multiple of 4, with no zero byte in the RXDATA word
-  before the last, so a pad byte that keeps stale data does not read 0;
-  ``CTRL-SPI-RX-PAD`` logs the count of graded segments and of those longer
-  than 4 bytes, and a count of 0 longer ones fails the leaf.
+  (``ToO:486``). Every seed draws at least one Rx-only cell and one
+  bidirectional cell whose LEN+1 is greater than 4 and not a multiple of 4,
+  with no zero byte in the RXDATA word before the last, so a pad byte that
+  keeps stale data does not read 0; ``CTRL-SPI-RX-PAD`` logs the count of
+  graded cells with a partial last word and, per direction, of those longer
+  than 4 bytes, and a count of 0 longer ones in a direction fails the leaf.
+  Each partial Rx segment of a chain is graded too.
 * INFO-SPI-RX-PAD: per such segment, the pad position (``upper``) and
   STATUS.BYTEORDER, logged; CHK-SPI-RX-PAD and CHK-SPI-BYTEORDER grade them.
 * CHK-SPI-DUMMY: a dummy segment leaves TXQD and RXQD unchanged and runs LEN+1
@@ -110,9 +114,11 @@ Checks:
   window, its sck count is the sum of the segment counts, and chip select is
   high at the end. Control: two back-to-back CSAAT=0 dummy commands show a
   chip-select rise between them. Each seed runs a chain of two or more data
-  segments at one width, a chain whose data segments change width, and a lane
+  segments at one width, a chain whose data segments change width, a lane
   chain: an x1 command byte, an x2 or x4 address of 3 bytes, a dummy segment
-  and x4 data in one chip-select window.
+  and x4 data in one chip-select window, and an RX packing chain: an x2 or x4
+  Rx segment and an x1 bidirectional segment, each with a partial last word,
+  then an Rx segment.
 * CHK-SPI-SB-FRAME (``SepSpiScoreboard.expect_frame``): each graded frame
   (every legal cell, the dummy segment of the FIFO leg, every chain) has
   exactly the sample edges of its segments, and the monitor holds exactly one
@@ -121,7 +127,9 @@ Checks:
   in-word byte order), the wire decode of each RX segment equals the seeded
   bytes given to the responder, and the RXDATA words carry them in the leaf's
   in-word byte order. A bidirectional segment is graded as TX and as RX on
-  the same sample edges.
+  the same sample edges. Each Rx segment is read from its own first RXDATA
+  word (``ToO:736``). ``CTRL-SPI-RX-ALIGN`` logs the count of Rx segments that
+  follow a partial one; a count below 2 fails the leaf.
 * CHK-SPI-LANE-DATA: one line per data segment and direction, with its width
   and byte count, after the frame passed CHK-SPI-SB-FRAME: the TX line
   compares the monitor decode with the seeded bytes, and the RX line the
@@ -232,6 +240,8 @@ LANES = {0: 1, 1: 2, 2: 4}
 LEGAL = [(s, d) for s in (0, 1, 2) for d in (0, 1, 2, 3) if not (d == DIR_BIDIR and s != 0)]
 ILLEGAL = [(3, 0), (3, 1), (3, 2), (3, 3), (1, 3), (2, 3)]
 CONTROL_ILLEGAL = (3, 2)
+# LEN values of a data segment of more than 4 bytes whose last word is partial.
+LONG_PARTIAL_LENS = [v for v in range(4, 64) if (v + 1) % 4]
 
 LEN_CLASSES = ("len0", "sub_word", "word_multiple", "non_multiple")
 LEN_WEIGHTS = (3, 1, 3, 2)
@@ -307,7 +317,7 @@ def oe_expect(speed: int, direction: int) -> tuple[int, int]:
 
 
 def _long_partial(seg) -> bool:
-    """Rx data segment of more than 4 bytes whose last RXDATA word is padded."""
+    """Rx or bidirectional segment of more than 4 bytes whose last RXDATA word is padded."""
     return seg.nbytes > 4 and seg.nbytes % 4 != 0
 
 
@@ -441,6 +451,24 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
         if seg.is_rx:
             seg.rx_bytes = bytes(rng.getrandbits(8) for _ in range(seg.nbytes))
 
+    def _draw_long_partial(self, rng: SepSeededRng, speed: int, direction: int, csaat: int) -> Seg:
+        """Rx or bidirectional segment of more than 4 bytes with a partial last word.
+
+        The RXDATA word before the last has no zero byte, so a pad byte that
+        keeps stale data does not read 0.
+        """
+        seg = Seg(speed, direction, int(rng.choice(LONG_PARTIAL_LENS)), csaat, "non_multiple")
+        self._fill_data(rng, seg)
+        self._no_zero_before_last(seg)
+        return seg
+
+    @staticmethod
+    def _no_zero_before_last(seg: Seg) -> None:
+        """Replace each zero byte of the RXDATA word before the last by 0x5A."""
+        lo = 4 * (seg.nbytes // 4 - 1)
+        word = bytes(b or 0x5A for b in seg.rx_bytes[lo : lo + 4])
+        seg.rx_bytes = seg.rx_bytes[:lo] + word + seg.rx_bytes[lo + 4 :]
+
     def _draw_chain(self, rng: SepSeededRng, cells: list[tuple[int, int]]) -> list[Seg]:
         segs = []
         for i, (speed, direction) in enumerate(cells):
@@ -463,7 +491,8 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
         self.illegal_order = [c for c in order if c in ILLEGAL]
 
         classes = {c: self._draw_class(rng) for c in self.legal_order}
-        # DIRECTION 3 is legal only at SPEED 0, so that one cell is word_multiple.
+        # DIRECTION 3 is legal only at SPEED 0, so that one cell is word_multiple;
+        # the second bidirectional cell has a partial last word.
         classes[(0, DIR_BIDIR)] = "word_multiple"
         rx1 = [c for c in self.legal_order if c[1] == DIR_RX]
         if not any(classes[c] == "word_multiple" for c in rx1):
@@ -490,15 +519,9 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
             keep = next(seg for seg in rx_segs if seg.len_class == "word_multiple")
             seg = rng.choice([s for s in rx_segs if s is not keep])
             seg.len_class = "non_multiple"
-            seg.len_field = int(rng.choice([v for v in range(4, 64) if (v + 1) % 4]))
+            seg.len_field = int(rng.choice(LONG_PARTIAL_LENS))
             self._fill_data(rng, seg)
-        seg = next(seg for seg in rx_segs if _long_partial(seg))
-        lo = 4 * (seg.nbytes // 4 - 1)
-        seg.rx_bytes = (
-            seg.rx_bytes[:lo]
-            + bytes(b or 0x5A for b in seg.rx_bytes[lo : lo + 4])
-            + seg.rx_bytes[lo + 4 :]
-        )
+        self._no_zero_before_last(next(seg for seg in rx_segs if _long_partial(seg)))
         if MUT_X4_RX_LANE_SWAP:
             seg = next(seg for seg in rx_segs if seg.speed == 2)
             # Byte 0 has lane 2 != lane 3, so the swap changes it.
@@ -544,10 +567,22 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
 
         self.illegal_lens = {c: rng.randrange(64) for c in self.illegal_order}
         self.illegal_ctl_lens = {c: rng.randrange(16) for c in self.illegal_order}
-        # Drawn last, so the earlier values of a seed do not depend on them.
+        # Drawn after the values above, so those do not depend on them.
         for speed in (0, 1, 2):
             seg, clkdiv = self._draw_other(rng, speed)
             self.cells.append((seg, "other", clkdiv))
+        ck_cls, clkdiv = self._draw_clkdiv(rng)
+        self.cells.append((self._draw_long_partial(rng, 0, DIR_BIDIR, 0), ck_cls, clkdiv))
+        # RX packing chain: an x2 or x4 Rx segment and an x1 bidirectional
+        # segment, each with a partial last word, then an Rx segment.
+        _, clkdiv = self._draw_clkdiv(rng)
+        pack = [
+            self._draw_long_partial(rng, rng.choice((1, 2)), DIR_RX, 1),
+            self._draw_long_partial(rng, 0, DIR_BIDIR, 1),
+            Seg(rng.randrange(3), DIR_RX, rng.randrange(3, 64), 0, "rxpack"),
+        ]
+        self._fill_data(rng, pack[-1])
+        self.chains.append((clkdiv, 1, "rxpack", pack))
 
         cell_txt = " ".join(
             f"s{s.speed}d{s.direction}:{s.len_class}/L{s.len_field}/{ck}{cd}"
@@ -889,13 +924,15 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
                 f"non-Rx controls {len(nonrx_rxqd)}"
             )
         partial = 0
-        long_partial = 0
+        long_partial = {DIR_RX: 0, DIR_BIDIR: 0}
         for seg, in_seg, rxqd, drained, last_word, byteorder in rx_rows:
             nbytes = seg.len_field + 1
             if nbytes % 4:
                 partial += 1
-                long_partial += _long_partial(seg)
-                self._grade_rx_pad(seg, nbytes, last_word, byteorder)
+                long_partial[seg.direction] += _long_partial(seg)
+                self._grade_rx_pad(
+                    seg, last_word, byteorder, label=f"cell=s{seg.speed}d{seg.direction}"
+                )
             words = in_seg + drained
             row = (
                 f"seed={seed} speed={seg.speed} dir={seg.direction} bytes={nbytes} "
@@ -910,16 +947,19 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
                 raise AssertionError(f"CHK-SPI-RXCNT FAIL {line}")
             self.logger.info("CHK-SPI-RXCNT PASS %s", line)
         self.logger.info(
-            "CTRL-SPI-RX-PAD LOG seed=%d partial_segments=%d long_partial=%d",
+            "CTRL-SPI-RX-PAD LOG seed=%d partial_segments=%d long_partial_rx=%d "
+            "long_partial_bidir=%d",
             seed,
             partial,
-            long_partial,
+            long_partial[DIR_RX],
+            long_partial[DIR_BIDIR],
         )
-        if not long_partial:
+        if not all(long_partial.values()):
             raise AssertionError(
                 f"CTRL-MISSING seed={seed} CHK-SPI-RX-PAD: partial_segments={partial} "
-                "long_partial=0, no graded Rx cell whose LEN+1 is greater than 4 and not "
-                "a multiple of 4"
+                f"long_partial_rx={long_partial[DIR_RX]} "
+                f"long_partial_bidir={long_partial[DIR_BIDIR]}, each direction needs a graded "
+                "cell whose LEN+1 is greater than 4 and not a multiple of 4"
             )
         if self.period_speeds != {0, 1, 2}:
             raise AssertionError(
@@ -944,9 +984,10 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
         self.logger.info("CHK-SPI-CLKDIV-PERIOD PASS %s", line)
         self.period_speeds.add(seg.speed)
 
-    def _grade_rx_pad(self, seg: Seg, nbytes: int, last_word: int, byteorder: int) -> None:
+    def _grade_rx_pad(self, seg: Seg, last_word: int, byteorder: int, *, label: str) -> None:
         """CHK-SPI-RX-PAD (zero pad at the leaf order) and INFO-SPI-RX-PAD (pad position)."""
         seed = self.seed
+        nbytes = seg.nbytes
         data_bytes = nbytes % 4
         pad_bytes = 4 - data_bytes
         # Pad mask per in-word order: the first byte in bits 7:0 leaves the pad
@@ -960,9 +1001,10 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
         orders = [self.order.order]
         zero = [o for o in orders if not last_word & masks[o]]
         self.logger.info(
-            "INFO-SPI-RX-PAD seed=%d speed=%d dir=%d bytes=%d last_word=0x%08x pad_bytes=%s "
+            "INFO-SPI-RX-PAD seed=%d %s speed=%d dir=%d bytes=%d last_word=0x%08x pad_bytes=%s "
             "byteorder=%d",
             seed,
+            label,
             seg.speed,
             seg.direction,
             nbytes,
@@ -971,13 +1013,35 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
             byteorder,
         )
         line = (
-            f"seed={seed} speed={seg.speed} dir={seg.direction} bytes={nbytes} "
+            f"seed={seed} {label} speed={seg.speed} dir={seg.direction} bytes={nbytes} "
             f"last_word=0x{last_word:08x} order={self.order.order} "
             f"pad=" + ",".join(f"0x{last_word & masks[o]:08x}" for o in orders) + " expect_pad=0"
         )
         if not zero:
             raise AssertionError(f"CHK-SPI-RX-PAD FAIL {line}")
         self.logger.info("CHK-SPI-RX-PAD PASS %s", line)
+
+    def _grade_chain_pads(
+        self, segs: list[Seg], words: list[int], byteorder: int, *, label: str
+    ) -> int:
+        """CHK-SPI-RX-PAD of each partial Rx segment of a chain.
+
+        ``words`` are the RXDATA words of the chain, each segment from its own
+        first word (``_grade_frame`` checks their count). Returns the count of
+        Rx segments that follow a partial one.
+        """
+        pos = 0
+        after_partial = 0
+        prev_partial = False
+        for i, seg in enumerate(segs):
+            if not seg.is_rx:
+                continue
+            pos += (seg.nbytes + 3) // 4
+            after_partial += prev_partial
+            prev_partial = seg.nbytes % 4 != 0
+            if prev_partial:
+                self._grade_rx_pad(seg, words[pos - 1], byteorder, label=f"{label} seg={i}")
+        return after_partial
 
     async def _dummy_fifo_leg(self) -> None:
         seed = self.seed
@@ -1054,6 +1118,7 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
         )
 
         widths_seen: set[int] = set()
+        rx_after_partial = 0
         for n, (clkdiv, width_changes, where, segs) in enumerate(self.chains):
             changes = sum(
                 1
@@ -1081,7 +1146,7 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
             res = await self._run_segments(segs, tag="CHK-SPI-CHAIN")
             self._ungraded()
             wins = res["wins"]
-            drained_words = await ops.drain_rx()
+            rx_words = [int(w) for w in res["rx_words"] + await ops.drain_rx()]
             got = sum(w.leading_edges for w in wins)
             exp = sum(s.expect for s in segs)
             cs_high_after = int(not pads.cs_low())
@@ -1092,7 +1157,7 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
                 f"control_cs_rise_between_csaat0={rise} clkdiv={clkdiv} "
                 f"configopts_rd=0x{cfg_rd:08x} changes={changes} data_segs={n_data} "
                 f"width_changes={width_changes} chain={','.join(s.fmt() for s in segs)} "
-                f"rx_words={res['rx_read'] + len(drained_words)} "
+                f"rx_words={len(rx_words)} "
                 f"err_status=0x{err.got & err.mask:02x} err_mask=0x{err.mask:02x}"
             )
             if len(wins) != 1 or got != exp or not cs_high_after or not err.ok:
@@ -1102,9 +1167,12 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
                 sb,
                 frame,
                 segs,
-                [int(w) for w in res["rx_words"] + drained_words],
+                rx_words,
                 where=where,
                 label=f"{where}={n} width_changes={width_changes}",
+            )
+            rx_after_partial += self._grade_chain_pads(
+                segs, rx_words, res["done"].byteorder, label=f"{where}={n}"
             )
             await spi_lane_fcov(TEST, "chain", chain=width_changes)
             widths_seen.add(width_changes)
@@ -1112,6 +1180,14 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
         if widths_seen != {0, 1}:
             raise AssertionError(
                 f"CTRL-MISSING seed={seed} CHK-SPI-CHAIN: width patterns {sorted(widths_seen)}"
+            )
+        self.logger.info(
+            "CTRL-SPI-RX-ALIGN LOG seed=%d rx_after_partial=%d", seed, rx_after_partial
+        )
+        if rx_after_partial < 2:
+            raise AssertionError(
+                f"CTRL-MISSING seed={seed} CHK-SPI-SB-FRAME: rx_after_partial={rx_after_partial}, "
+                "expect at least 2 Rx segments that follow a partial one"
             )
         self.ran.add("CHK-SPI-CHAIN")
 
