@@ -38,11 +38,23 @@
 //   tw_dma_chunk_done_seen       chunk_done is 1 at some step.
 //   tw_dma_busy_set              STATUS.busy is 1 at some step.
 //   tw_dma_busy_cleared          STATUS.busy falls from 1 to 0 at some step.
+//
+// Enabled memory range. With exactly one side in the internal address space, the engine leaves
+// DmaAddrSetup for a request only when the whole buffer on that side is inside the range that the
+// start took, both ends inclusive (hw/sys/sep/doc/dma.adoc, Configuration Taken at Each Start). The
+// buffer is computed here in 64 bits from the registers and the engine address; the internal port
+// takes the low 32 address bits.
+//   ast_dma_start_in_range       no such request with a byte of the buffer outside the range.
+//   tw_dma_start_src, _dst       such a request occurs with the source, the destination internal.
+//   tw_dma_start_below, _above, _past
+//                                a buffer that starts below BASE, starts above LIMIT, or starts in
+//                                the range and ends past LIMIT reaches the check.
 
 `include "ocah_fv_macros.svh"
 
 module sep_dma_fsm_props
   import secure_dma_pkg::*;
+  import secure_dma_reg_pkg::*;
 (
   input logic            clk_i,
   input logic            rst_ni,
@@ -51,11 +63,35 @@ module sep_dma_fsm_props
   input logic            abort_en_i,
   input logic            clear_go_i,
   input logic            chunk_done_i,
-  input logic            busy_i
+  input logic            busy_i,
+  input dma_reg2hw_t     reg2hw_i,
+  input control_state_t  control_q_i,
+  input logic [63:0]     src_addr_d_i,
+  input logic [63:0]     dst_addr_d_i,
+  input logic [31:0]     xfer_byte_q_i
 );
 
 `ifdef FORMAL
   `OCAH_FV_INITIAL_RESET(clk_i, rst_ni)
+
+  logic src_int, mixed, go, below, above, past;
+  logic [63:0] first, size;
+  assign src_int = reg2hw_i.addr_space_id.src_asid.q == OtInternalAddr;
+  assign mixed   = ctrl_state_q_i == DmaAddrSetup &&
+                   src_int != (reg2hw_i.addr_space_id.dst_asid.q == OtInternalAddr);
+  assign go      = ctrl_state_d_i == DmaSendRead || ctrl_state_d_i == DmaSendWrite;
+  always_comb begin
+    if (src_int ? reg2hw_i.src_config.wrap.q : reg2hw_i.dst_config.wrap.q) begin
+      first = 64'(src_int ? reg2hw_i.src_addr_lo.q : reg2hw_i.dst_addr_lo.q);
+      size  = 64'(reg2hw_i.chunk_data_size.q);
+    end else begin
+      first = 64'(src_int ? src_addr_d_i[31:0] : dst_addr_d_i[31:0]);
+      size  = 64'(reg2hw_i.total_data_size.q) - 64'(xfer_byte_q_i);
+    end
+  end
+  assign below = first < 64'(control_q_i.enabled_memory_range_base);
+  assign above = first > 64'(control_q_i.enabled_memory_range_limit);
+  assign past  = size != 0 && first + size - 1 > 64'(control_q_i.enabled_memory_range_limit);
 
   // verilog_format: off
   `OCAH_FV_ASSERT(ast_dma_send_read_to_error_1032,
@@ -106,6 +142,13 @@ module sep_dma_fsm_props
   `OCAH_FV_ASSERT(tw_dma_chunk_done_seen, !chunk_done_i, clk_i, rst_ni)
   `OCAH_FV_ASSERT(tw_dma_busy_set,        !busy_i,       clk_i, rst_ni)
   `OCAH_FV_ASSERT(tw_dma_busy_cleared,    !(`OCAH_FV_FELL(busy_i)), clk_i, rst_ni)
+
+  `OCAH_FV_ASSERT(ast_dma_start_in_range, !(mixed && go && (below || above || past)), clk_i, rst_ni)
+  `OCAH_FV_ASSERT(tw_dma_start_src,   !(mixed && go && src_int),              clk_i, rst_ni)
+  `OCAH_FV_ASSERT(tw_dma_start_dst,   !(mixed && go && !src_int),             clk_i, rst_ni)
+  `OCAH_FV_ASSERT(tw_dma_start_below, !(mixed && below && !past),             clk_i, rst_ni)
+  `OCAH_FV_ASSERT(tw_dma_start_above, !(mixed && above),                      clk_i, rst_ni)
+  `OCAH_FV_ASSERT(tw_dma_start_past,  !(mixed && !below && !above && past),   clk_i, rst_ni)
   // verilog_format: on
 `endif
 
