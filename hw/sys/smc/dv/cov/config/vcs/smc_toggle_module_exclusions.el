@@ -73,15 +73,11 @@
 // unit.
 //
 // EFUSE-FIELD-MAP-CONST (design, whole signal): smc_efuse_wrapper.sv:403 connects
-// efuse_field_map_i to the localparam smc_efuse_pkg::EfuseFieldMap (smc_efuse_pkg.sv:255), and
-// smc_efuse_wrapper.sv:404 connects supplementary_field_map_i to the localparam SupplementaryFieldMap
-// (smc_efuse_wrapper.sv:308); the controller passes them on unchanged
-// (efuse_interface_controller.sv:732,828,929); -cm_noconst does not prune a struct constant
-// passed through ports, so the field map is listed while it never changes. The supplementary map
-// has more entries than EfuseFieldMap, so urg warns that the elements past the main map's last
-// entry are missing from the main map's parameterization of efuse_shadow_regs and
-// efuse_shadow_reg_access_control; they stay at module scope, where they apply to the
-// supplementary parameterization. Retired by a field map that is programmable or loaded from fuses.
+// efuse_field_map_i to the localparam smc_efuse_pkg::EfuseFieldMap (smc_efuse_pkg.sv:255), and the
+// controller passes it on unchanged (efuse_interface_controller.sv:732,929); -cm_noconst does not
+// prune a struct constant passed through ports, so the field map is listed while it never changes.
+// The supplementary map is a second localparam, and the instance file holds it. Retired by a field
+// map that is programmable or loaded from fuses.
 //
 // VERSION-ID-CONST (design, whole signal): smc_version_id_wrap.sv builds the version identifier
 // from prim_rev_cell instances whose src_low_i and src_high_i are tied to 1'b0 and 1'b1
@@ -108,6 +104,11 @@
 // valid stay graded.
 // Reviewer: DE. Retired by an error slave that passes user or data through, or a RespData chosen
 // per transaction.
+//
+// REGION-SIZE-CONST (design, bit window): smc_local_fabric.sv:121-122 derives the local fabric's
+// local base from the region size and local base fields of smc_base_config, which are read-only to
+// software and hardware (smc_base_config_reg.sv:548-549), so it never changes. Retired by a
+// writable region size or local base.
 //
 // PARTIAL-VECTOR (bench, per bit, report-gated): bench and stimulus scope: at least one bit-
 // direction of this multi-bit payload vector toggles in the graded run, which shows the net is
@@ -389,7 +390,7 @@ Toggle hwif_in.AVS_LATEST_SLAVE_SUBFRAME.AVS_SLAVE_SUBFRAME.next [7:3] "logic hw
 
 CHECKSUM: "2934829334 2312311699"
 MODULE: axi_alias_remap
-ANNOTATION: "SMC-ATOP-ZERO: bench scope: no initiator of this bench issues an atomic, so AWATOP stays zero. Retired by an initiator that issues atomics, or a bench port that drives AWATOP."
+ANNOTATION: "SMC-ATOP-ZERO: {axi_in_req_i,axi_out_req_o}.aw.atop carry the AWATOP of one of these sources: the JTAG port, tied to zero (tb_top.sv:1139); the CPU MMIO port, tied to zero (smc_4core_cpu.sv:523); the iDMA legalizer, a literal zero (idma_generated.sv:5924); the zeroer, tied to zero (zeroer.sv:408); the log port's converter, a zero default (axi_lite_to_axi.sv:46). Retired by an initiator that issues atomics, or a bench port that drives AWATOP."
 Toggle axi_in_req_i.aw.atop "logic axi_in_req_i.aw.atop[5:0]"
 Toggle axi_out_req_o.aw.atop "logic axi_out_req_o.aw.atop[5:0]"
 
@@ -789,7 +790,7 @@ Toggle 1to0 gen_mailbox[31].outbound_req.aw.addr [31:30] "logic gen_mailbox[31].
 
 CHECKSUM: "17833164 1207154428"
 MODULE: chip_config_reg
-ANNOTATION: "SMC-VERSION-ID-CONST: the version identifier comes from revision cells tied to constants. Retired by a version identifier driven from anything other than tied revision cells."
+ANNOTATION: "SMC-VERSION-ID-CONST: hwif_in.VERSION_HI.version_hi.next is the constant version word (smc_misc_wrap.sv:190, smc_version_id_wrap.sv:26-34). hwif_in.VERSION_LO.version_lo.next is the constant version word (smc_misc_wrap.sv:189, smc_version_id_wrap.sv:26-34). Retired by a version identifier driven from anything other than tied revision cells."
 Toggle hwif_in.VERSION_HI.version_hi.next "logic hwif_in.VERSION_HI.version_hi.next[31:0]"
 Toggle hwif_in.VERSION_LO.version_lo.next "logic hwif_in.VERSION_LO.version_lo.next[31:0]"
 ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
@@ -2739,7 +2740,7 @@ Toggle dst_inst[0].TrdstcontrolWr.Data.Trdstformat "logic dst_inst[0].Trdstcontr
 
 CHECKSUM: "2496313891 539875276"
 MODULE: efuse_guard
-ANNOTATION: "SMC-EFUSE-FIELD-MAP-CONST: efuse_field_map_i is the localparam EfuseFieldMap passed through ports and never changes. Retired by a field map that is programmable or loaded from fuses."
+ANNOTATION: "SMC-EFUSE-FIELD-MAP-CONST: efuse_field_map_i[0-8].{end_addr,start_addr,lock,idx} are the localparam of smc_efuse_pkg.sv:255, connected at smc_efuse_wrapper.sv:403 and efuse_interface_controller.sv:929. Retired by a field map that is programmable or loaded from fuses."
 Toggle efuse_field_map_i[0].end_addr "logic efuse_field_map_i[0].end_addr[31:0]"
 Toggle efuse_field_map_i[0].start_addr "logic efuse_field_map_i[0].start_addr[31:0]"
 Toggle efuse_field_map_i[0].lock "logic efuse_field_map_i[0].lock[3:0]"
@@ -2779,7 +2780,7 @@ Toggle efuse_field_map_i[8].idx "logic efuse_field_map_i[8].idx[5:0]"
 
 CHECKSUM: "3278995488 1791623960"
 MODULE: efuse_interface_controller
-ANNOTATION: "SMC-EFUSE-FIELD-MAP-CONST: efuse_field_map_i is the localparam EfuseFieldMap passed through ports and never changes. Retired by a field map that is programmable or loaded from fuses."
+ANNOTATION: "SMC-EFUSE-FIELD-MAP-CONST: efuse_field_map_i[0-8].{end_addr,start_addr,lock,idx} are the localparam of smc_efuse_pkg.sv:255, connected at smc_efuse_wrapper.sv:403. Retired by a field map that is programmable or loaded from fuses."
 Toggle efuse_field_map_i[0].end_addr "logic efuse_field_map_i[0].end_addr[31:0]"
 Toggle efuse_field_map_i[0].start_addr "logic efuse_field_map_i[0].start_addr[31:0]"
 Toggle efuse_field_map_i[0].lock "logic efuse_field_map_i[0].lock[3:0]"
@@ -4334,7 +4335,7 @@ Toggle aw_req_i.axi.aw_chan.id "logic aw_req_i.axi.aw_chan.id[1:0]"
 
 CHECKSUM: "2798269376 549101028"
 MODULE: idma_wrapper
-ANNOTATION: "SMC-ATOP-ZERO: bench scope: no initiator of this bench issues an atomic, so AWATOP stays zero. Retired by an initiator that issues atomics, or a bench port that drives AWATOP."
+ANNOTATION: "SMC-ATOP-ZERO: dma_ctrl_axi_req_i[0].aw.atop carries the AWATOP of one of these sources: the system port, tied to zero (tb_top.sv:1086); the SEP port, tied to zero (tb_top.sv:1033); the JTAG port, tied to zero (tb_top.sv:1139); the CPU MMIO port, tied to zero (smc_4core_cpu.sv:523); the iDMA legalizer, a literal zero (idma_generated.sv:5924); the zeroer, tied to zero (zeroer.sv:408); the log port's converter, a zero default (axi_lite_to_axi.sv:46). dma_mst_axi_req_o[0].aw.atop carries the AWATOP of the iDMA legalizer, a literal zero (idma_generated.sv:5924). Retired by an initiator that issues atomics, or a bench port that drives AWATOP."
 Toggle dma_ctrl_axi_req_i[0].aw.atop "logic dma_ctrl_axi_req_i[0].aw.atop[5:0]"
 Toggle dma_mst_axi_req_o[0].aw.atop "logic dma_mst_axi_req_o[0].aw.atop[5:0]"
 
@@ -5129,7 +5130,7 @@ Toggle axil_awaddr [1:0] "logic axil_awaddr[3:0]"
 
 CHECKSUM: "3347592333 393856329"
 MODULE: output_remap
-ANNOTATION: "SMC-ATOP-ZERO: bench scope: no initiator of this bench issues an atomic, so AWATOP stays zero. Retired by an initiator that issues atomics, or a bench port that drives AWATOP."
+ANNOTATION: "SMC-ATOP-ZERO: {axi_req_i,axi_remapped_req_o,axi_req_remapped}.aw.atop carry the AWATOP of one of these sources: the JTAG port, tied to zero (tb_top.sv:1139); the CPU MMIO port, tied to zero (smc_4core_cpu.sv:523); the iDMA legalizer, a literal zero (idma_generated.sv:5924); the zeroer, tied to zero (zeroer.sv:408); the log port's converter, a zero default (axi_lite_to_axi.sv:46). Retired by an initiator that issues atomics, or a bench port that drives AWATOP."
 Toggle axi_req_i.aw.atop "logic axi_req_i.aw.atop[5:0]"
 Toggle axi_remapped_req_o.aw.atop "logic axi_remapped_req_o.aw.atop[5:0]"
 Toggle axi_req_remapped.aw.atop "logic axi_req_remapped.aw.atop[5:0]"
@@ -5167,7 +5168,7 @@ Toggle axil_n_in_flight [1] "logic axil_n_in_flight[1:0]"
 
 CHECKSUM: "3519510731 3509150625"
 MODULE: smc
-ANNOTATION: "SMC-ATOP-ZERO: bench scope: no initiator of this bench issues an atomic, so AWATOP stays zero. Retired by an initiator that issues atomics, or a bench port that drives AWATOP."
+ANNOTATION: "SMC-ATOP-ZERO: sys_axi_in_req_i.aw.atop carries the AWATOP of the system port, tied to zero (tb_top.sv:1086). jtag_axi_in_req_i.aw.atop carries the AWATOP of the JTAG port, tied to zero (tb_top.sv:1139). sep_axi_in_req_i.aw.atop carries the AWATOP of the SEP port, tied to zero (tb_top.sv:1033). output_axi_req_o.aw.atop carries the AWATOP of one of these sources: the JTAG port, tied to zero (tb_top.sv:1139); the CPU MMIO port, tied to zero (smc_4core_cpu.sv:523); the iDMA legalizer, a literal zero (idma_generated.sv:5924); the zeroer, tied to zero (zeroer.sv:408); the log port's converter, a zero default (axi_lite_to_axi.sv:46). cpu_axi_front_port_req.aw.atop carries the AWATOP of one of these sources: the system port, tied to zero (tb_top.sv:1086); the SEP port, tied to zero (tb_top.sv:1033); the JTAG port, tied to zero (tb_top.sv:1139); the CPU MMIO port, tied to zero (smc_4core_cpu.sv:523); the iDMA legalizer, a literal zero (idma_generated.sv:5924); the zeroer, tied to zero (zeroer.sv:408); the log port's converter, a zero default (axi_lite_to_axi.sv:46). cpu_axi_mmio_port_req.aw.atop carries the AWATOP of the CPU MMIO port, tied to zero (smc_4core_cpu.sv:523). Retired by an initiator that issues atomics, or a bench port that drives AWATOP."
 Toggle sys_axi_in_req_i.aw.atop "logic sys_axi_in_req_i.aw.atop[5:0]"
 Toggle jtag_axi_in_req_i.aw.atop "logic jtag_axi_in_req_i.aw.atop[5:0]"
 Toggle sep_axi_in_req_i.aw.atop "logic sep_axi_in_req_i.aw.atop[5:0]"
@@ -5406,13 +5407,13 @@ Toggle 1to0 cpu_axi_mmio_port_resp.b.user [4:1] "logic cpu_axi_mmio_port_resp.b.
 
 CHECKSUM: "2522261908 2279516441"
 MODULE: smc_4core_cpu
-ANNOTATION: "SMC-ATOP-ZERO: bench scope: no initiator of this bench issues an atomic, so AWATOP stays zero. Retired by an initiator that issues atomics, or a bench port that drives AWATOP."
+ANNOTATION: "SMC-ATOP-ZERO: mmio_axi_req_o.aw.atop carries the AWATOP of the CPU MMIO port, tied to zero (smc_4core_cpu.sv:523). l2_frontend_axi_req_i.aw.atop carries the AWATOP of one of these sources: the system port, tied to zero (tb_top.sv:1086); the SEP port, tied to zero (tb_top.sv:1033); the JTAG port, tied to zero (tb_top.sv:1139); the CPU MMIO port, tied to zero (smc_4core_cpu.sv:523); the iDMA legalizer, a literal zero (idma_generated.sv:5924); the zeroer, tied to zero (zeroer.sv:408); the log port's converter, a zero default (axi_lite_to_axi.sv:46). Retired by an initiator that issues atomics, or a bench port that drives AWATOP."
 Toggle mmio_axi_req_o.aw.atop "logic mmio_axi_req_o.aw.atop[5:0]"
 Toggle l2_frontend_axi_req_i.aw.atop "logic l2_frontend_axi_req_i.aw.atop[5:0]"
 
 CHECKSUM: "4202357155 4104736184"
 MODULE: smc_alias_remap_wrap
-ANNOTATION: "SMC-ATOP-ZERO: bench scope: no initiator of this bench issues an atomic, so AWATOP stays zero. Retired by an initiator that issues atomics, or a bench port that drives AWATOP."
+ANNOTATION: "SMC-ATOP-ZERO: {axi_in_jtag_req_i,axi_out_remapped_jtag_req_o}.aw.atop carry the AWATOP of the JTAG port, tied to zero (tb_top.sv:1139). {axi_in_data_accel_req_i,axi_out_remapped_data_accel_req_o}.aw.atop carry the AWATOP of one of these sources: the iDMA legalizer, a literal zero (idma_generated.sv:5924); the zeroer, tied to zero (zeroer.sv:408). {axi_in_mmio_req_i,axi_out_remapped_mmio_req_o}.aw.atop carry the AWATOP of the CPU MMIO port, tied to zero (smc_4core_cpu.sv:523). {axi_in_log_req_i,axi_out_remapped_log_req_o}.aw.atop carry the AWATOP of the log port's converter, a zero default (axi_lite_to_axi.sv:46). Retired by an initiator that issues atomics, or a bench port that drives AWATOP."
 Toggle axi_in_jtag_req_i.aw.atop "logic axi_in_jtag_req_i.aw.atop[5:0]"
 Toggle axi_in_data_accel_req_i.aw.atop "logic axi_in_data_accel_req_i.aw.atop[5:0]"
 Toggle axi_in_mmio_req_i.aw.atop "logic axi_in_mmio_req_i.aw.atop[5:0]"
@@ -5433,7 +5434,7 @@ Toggle remap_table[7].offset [11:0] "logic remap_table[7].offset[55:0]"
 
 CHECKSUM: "2507865243 1971003648"
 MODULE: smc_base
-ANNOTATION: "SMC-ATOP-ZERO: bench scope: no initiator of this bench issues an atomic, so AWATOP stays zero. Retired by an initiator that issues atomics, or a bench port that drives AWATOP."
+ANNOTATION: "SMC-ATOP-ZERO: sys_axi_in_req_i.aw.atop carries the AWATOP of the system port, tied to zero (tb_top.sv:1086). jtag_axi_in_req_i.aw.atop carries the AWATOP of the JTAG port, tied to zero (tb_top.sv:1139). sep_axi_in_req_i.aw.atop carries the AWATOP of the SEP port, tied to zero (tb_top.sv:1033). output_axi_req_o.aw.atop carries the AWATOP of one of these sources: the JTAG port, tied to zero (tb_top.sv:1139); the CPU MMIO port, tied to zero (smc_4core_cpu.sv:523); the iDMA legalizer, a literal zero (idma_generated.sv:5924); the zeroer, tied to zero (zeroer.sv:408); the log port's converter, a zero default (axi_lite_to_axi.sv:46). {cpu_axi_front_port_req_o,axi_data_accel_ctrl_req}.aw.atop carry the AWATOP of one of these sources: the system port, tied to zero (tb_top.sv:1086); the SEP port, tied to zero (tb_top.sv:1033); the JTAG port, tied to zero (tb_top.sv:1139); the CPU MMIO port, tied to zero (smc_4core_cpu.sv:523); the iDMA legalizer, a literal zero (idma_generated.sv:5924); the zeroer, tied to zero (zeroer.sv:408); the log port's converter, a zero default (axi_lite_to_axi.sv:46). cpu_axi_mmio_port_req_i.aw.atop carries the AWATOP of the CPU MMIO port, tied to zero (smc_4core_cpu.sv:523). axi_data_accel_req.aw.atop carries the AWATOP of one of these sources: the iDMA legalizer, a literal zero (idma_generated.sv:5924); the zeroer, tied to zero (zeroer.sv:408). Retired by an initiator that issues atomics, or a bench port that drives AWATOP."
 Toggle sys_axi_in_req_i.aw.atop "logic sys_axi_in_req_i.aw.atop[5:0]"
 Toggle jtag_axi_in_req_i.aw.atop "logic jtag_axi_in_req_i.aw.atop[5:0]"
 Toggle sep_axi_in_req_i.aw.atop "logic sep_axi_in_req_i.aw.atop[5:0]"
@@ -6034,7 +6035,7 @@ Toggle timeout_cnt [15:7] "logic timeout_cnt[15:0]"
 
 CHECKSUM: "2839298026 548041798"
 MODULE: smc_cpu_wrapper
-ANNOTATION: "SMC-ATOP-ZERO: bench scope: no initiator of this bench issues an atomic, so AWATOP stays zero. Retired by an initiator that issues atomics, or a bench port that drives AWATOP."
+ANNOTATION: "SMC-ATOP-ZERO: axi_front_port_req_i.aw.atop carries the AWATOP of one of these sources: the system port, tied to zero (tb_top.sv:1086); the SEP port, tied to zero (tb_top.sv:1033); the JTAG port, tied to zero (tb_top.sv:1139); the CPU MMIO port, tied to zero (smc_4core_cpu.sv:523); the iDMA legalizer, a literal zero (idma_generated.sv:5924); the zeroer, tied to zero (zeroer.sv:408); the log port's converter, a zero default (axi_lite_to_axi.sv:46). axi_mmio_port_req_o.aw.atop carries the AWATOP of the CPU MMIO port, tied to zero (smc_4core_cpu.sv:523). Retired by an initiator that issues atomics, or a bench port that drives AWATOP."
 Toggle axi_front_port_req_i.aw.atop "logic axi_front_port_req_i.aw.atop[5:0]"
 Toggle axi_mmio_port_req_o.aw.atop "logic axi_mmio_port_req_o.aw.atop[5:0]"
 ANNOTATION: "SMC-PARTIAL-VECTOR: bench scope: the vector toggles on this bench; its untoggled bits wait on data values no enrolled leaf drives. Retired by a leaf that drives those values, or the vector becoming fully covered."
@@ -6062,7 +6063,7 @@ Toggle rom_tilelink_intf_rsp.d_bits_source [4] "logic rom_tilelink_intf_rsp.d_bi
 
 CHECKSUM: "2236113308 3805363865"
 MODULE: smc_data_accelerator_wrap
-ANNOTATION: "SMC-ATOP-ZERO: bench scope: no initiator of this bench issues an atomic, so AWATOP stays zero. Retired by an initiator that issues atomics, or a bench port that drives AWATOP."
+ANNOTATION: "SMC-ATOP-ZERO: mst_axi_req_o.aw.atop carries the AWATOP of one of these sources: the iDMA legalizer, a literal zero (idma_generated.sv:5924); the zeroer, tied to zero (zeroer.sv:408). axi_mst_mux_req[0].aw.atop carries the AWATOP of the iDMA legalizer, a literal zero (idma_generated.sv:5924). axi_mst_mux_req[1].aw.atop carries the AWATOP of the zeroer, tied to zero (zeroer.sv:408). dma_ctrl_axi_req.aw.atop carries the AWATOP of one of these sources: the system port, tied to zero (tb_top.sv:1086); the SEP port, tied to zero (tb_top.sv:1033); the JTAG port, tied to zero (tb_top.sv:1139); the CPU MMIO port, tied to zero (smc_4core_cpu.sv:523); the iDMA legalizer, a literal zero (idma_generated.sv:5924); the zeroer, tied to zero (zeroer.sv:408); the log port's converter, a zero default (axi_lite_to_axi.sv:46). Retired by an initiator that issues atomics, or a bench port that drives AWATOP."
 Toggle mst_axi_req_o.aw.atop "logic mst_axi_req_o.aw.atop[5:0]"
 Toggle axi_mst_mux_req[0].aw.atop "logic axi_mst_mux_req[0].aw.atop[5:0]"
 Toggle axi_mst_mux_req[1].aw.atop "logic axi_mst_mux_req[1].aw.atop[5:0]"
@@ -6134,7 +6135,7 @@ Toggle 1to0 axil_smc_otp_jtag_req_filtered[1].aw.addr [15] "logic axil_smc_otp_j
 
 CHECKSUM: "2474214902 1211332787"
 MODULE: smc_fabric
-ANNOTATION: "SMC-ATOP-ZERO: bench scope: no initiator of this bench issues an atomic, so AWATOP stays zero. Retired by an initiator that issues atomics, or a bench port that drives AWATOP."
+ANNOTATION: "SMC-ATOP-ZERO: axi_in_jtag_req_i.aw.atop carries the AWATOP of the JTAG port, tied to zero (tb_top.sv:1139). axi_in_mmio_req_i.aw.atop carries the AWATOP of the CPU MMIO port, tied to zero (smc_4core_cpu.sv:523). axi_in_data_accel_req_i.aw.atop carries the AWATOP of one of these sources: the iDMA legalizer, a literal zero (idma_generated.sv:5924); the zeroer, tied to zero (zeroer.sv:408). {sys_axi_in_req_i,filtered_sys_axi_out_req}.aw.atop carry the AWATOP of the system port, tied to zero (tb_top.sv:1086). {sep_axi_in_req_i,sep_axi_id_remap_req}.aw.atop carry the AWATOP of the SEP port, tied to zero (tb_top.sv:1033). {axi_front_port_req_o,axi_data_accel_ctrl_req_o}.aw.atop carry the AWATOP of one of these sources: the system port, tied to zero (tb_top.sv:1086); the SEP port, tied to zero (tb_top.sv:1033); the JTAG port, tied to zero (tb_top.sv:1139); the CPU MMIO port, tied to zero (smc_4core_cpu.sv:523); the iDMA legalizer, a literal zero (idma_generated.sv:5924); the zeroer, tied to zero (zeroer.sv:408); the log port's converter, a zero default (axi_lite_to_axi.sv:46). {axi_filtered_remapped_req_o,axi_local_out_req,axi_to_output_fabric_req}.aw.atop carry the AWATOP of one of these sources: the JTAG port, tied to zero (tb_top.sv:1139); the CPU MMIO port, tied to zero (smc_4core_cpu.sv:523); the iDMA legalizer, a literal zero (idma_generated.sv:5924); the zeroer, tied to zero (zeroer.sv:408); the log port's converter, a zero default (axi_lite_to_axi.sv:46). Retired by an initiator that issues atomics, or a bench port that drives AWATOP."
 Toggle axi_in_jtag_req_i.aw.atop "logic axi_in_jtag_req_i.aw.atop[5:0]"
 Toggle axi_in_mmio_req_i.aw.atop "logic axi_in_mmio_req_i.aw.atop[5:0]"
 Toggle axi_in_data_accel_req_i.aw.atop "logic axi_in_data_accel_req_i.aw.atop[5:0]"
@@ -6156,7 +6157,7 @@ Toggle axi_to_output_fabric_resp.b.user [0] "logic axi_to_output_fabric_resp.b.u
 
 CHECKSUM: "3191555602 1213834960"
 MODULE: smc_input_fabric
-ANNOTATION: "SMC-ATOP-ZERO: bench scope: no initiator of this bench issues an atomic, so AWATOP stays zero. Retired by an initiator that issues atomics, or a bench port that drives AWATOP."
+ANNOTATION: "SMC-ATOP-ZERO: {axi_in_jtag_req_i,jtag_axi_cut_req,axi_jtag_port_req_prepend_id}.aw.atop and axi_to_input_mux_req.jtag.aw.atop carry the AWATOP of the JTAG port, tied to zero (tb_top.sv:1139). {axi_in_mmio_req_i,axi_mmio_port_req_prepend_id}.aw.atop and axi_to_input_mux_req.mmio.aw.atop carry the AWATOP of the CPU MMIO port, tied to zero (smc_4core_cpu.sv:523). axi_in_data_accel_req_i.aw.atop and axi_to_input_mux_req.data_accel.aw.atop carry the AWATOP of one of these sources: the iDMA legalizer, a literal zero (idma_generated.sv:5924); the zeroer, tied to zero (zeroer.sv:408). {axi_local_out_req_o,axi_out_req_o,axi_from_input_mux_req}.aw.atop and axi_from_demux_req.{output_fabric.aw.atop,local_fabric.aw.atop} carry the AWATOP of one of these sources: the JTAG port, tied to zero (tb_top.sv:1139); the CPU MMIO port, tied to zero (smc_4core_cpu.sv:523); the iDMA legalizer, a literal zero (idma_generated.sv:5924); the zeroer, tied to zero (zeroer.sv:408); the log port's converter, a zero default (axi_lite_to_axi.sv:46). {sys_axi_in_req_i,filtered_sys_axi_out_req_o,sys_axi_cut_req,sys_axi_in_filtered_req,sys_axi_in_region_req,sys_err_slv_req}.aw.atop carry the AWATOP of the system port, tied to zero (tb_top.sv:1086). {sep_axi_in_req_i,sep_axi_id_remap_req_o,sep_axi_cut_req,sep_axi_in_region_req,sep_err_slv_req}.aw.atop carry the AWATOP of the SEP port, tied to zero (tb_top.sv:1033). log_axi_req.aw.atop and axi_to_input_mux_req.log.aw.atop carry the AWATOP of the log port's converter, a zero default (axi_lite_to_axi.sv:46). Retired by an initiator that issues atomics, or a bench port that drives AWATOP."
 Toggle axi_in_jtag_req_i.aw.atop "logic axi_in_jtag_req_i.aw.atop[5:0]"
 Toggle axi_in_mmio_req_i.aw.atop "logic axi_in_mmio_req_i.aw.atop[5:0]"
 Toggle axi_in_data_accel_req_i.aw.atop "logic axi_in_data_accel_req_i.aw.atop[5:0]"
@@ -6184,7 +6185,7 @@ Toggle sys_axi_in_region_req.aw.atop "logic sys_axi_in_region_req.aw.atop[5:0]"
 Toggle sys_err_slv_req.aw.atop "logic sys_err_slv_req.aw.atop[5:0]"
 Toggle sep_axi_in_region_req.aw.atop "logic sep_axi_in_region_req.aw.atop[5:0]"
 Toggle sep_err_slv_req.aw.atop "logic sep_err_slv_req.aw.atop[5:0]"
-ANNOTATION: "SMC-ERR-SLV-CONST: an axi_err_slv response carries a zero user and a constant read data. Retired by an error slave that passes user or data through, or a RespData chosen per transaction."
+ANNOTATION: "SMC-ERR-SLV-CONST: {sys_err_slv_resp,sep_err_slv_resp}.r.user are zero (axi_err_slv.sv:195) and connected at smc_input_fabric.sv:590-602,648-660. {sys_err_slv_resp,sep_err_slv_resp}.r.data are the constant read-data parameter (axi_err_slv.sv:25,197) and connected at smc_input_fabric.sv:590-602,648-660. {sys_err_slv_resp,sep_err_slv_resp}.b.user are zero (axi_err_slv.sv:144) and connected at smc_input_fabric.sv:590-602,648-660. Retired by an error slave that passes user or data through, or a read-data value chosen per transaction."
 Toggle sys_err_slv_resp.r.user "logic sys_err_slv_resp.r.user[11:0]"
 Toggle sys_err_slv_resp.r.data "logic sys_err_slv_resp.r.data[63:0]"
 Toggle sys_err_slv_resp.b.user "logic sys_err_slv_resp.b.user[11:0]"
@@ -7794,7 +7795,7 @@ Toggle efuse_debug_bus_o [4:3] "logic efuse_debug_bus_o[15:0]"
 
 CHECKSUM: "1506416794 3323223258"
 MODULE: smc_local_fabric
-ANNOTATION: "SMC-ATOP-ZERO: bench scope: no initiator of this bench issues an atomic, so AWATOP stays zero. Retired by an initiator that issues atomics, or a bench port that drives AWATOP."
+ANNOTATION: "SMC-ATOP-ZERO: {input_axi_req_i,system_req_masked}.aw.atop carry the AWATOP of the system port, tied to zero (tb_top.sv:1086). {sep_in_axi_req_i,sep_in_req_masked}.aw.atop carry the AWATOP of the SEP port, tied to zero (tb_top.sv:1033). {local_axi_req_i,local_req_masked}.aw.atop carry the AWATOP of one of these sources: the JTAG port, tied to zero (tb_top.sv:1139); the CPU MMIO port, tied to zero (smc_4core_cpu.sv:523); the iDMA legalizer, a literal zero (idma_generated.sv:5924); the zeroer, tied to zero (zeroer.sv:408); the log port's converter, a zero default (axi_lite_to_axi.sv:46). {axi_front_port_req_o,axi_data_accel_ctrl_req_o}.aw.atop carry the AWATOP of one of these sources: the system port, tied to zero (tb_top.sv:1086); the SEP port, tied to zero (tb_top.sv:1033); the JTAG port, tied to zero (tb_top.sv:1139); the CPU MMIO port, tied to zero (smc_4core_cpu.sv:523); the iDMA legalizer, a literal zero (idma_generated.sv:5924); the zeroer, tied to zero (zeroer.sv:408); the log port's converter, a zero default (axi_lite_to_axi.sv:46). Retired by an initiator that issues atomics, or a bench port that drives AWATOP."
 Toggle input_axi_req_i.aw.atop "logic input_axi_req_i.aw.atop[5:0]"
 Toggle sep_in_axi_req_i.aw.atop "logic sep_in_axi_req_i.aw.atop[5:0]"
 Toggle local_axi_req_i.aw.atop "logic local_axi_req_i.aw.atop[5:0]"
@@ -7812,11 +7813,12 @@ Toggle sep_in_req_masked.ar.addr [30:28] "logic sep_in_req_masked.ar.addr[31:0]"
 Toggle sep_in_req_masked.aw.addr [30:28] "logic sep_in_req_masked.aw.addr[31:0]"
 Toggle local_req_masked.ar.addr [29:25] "logic local_req_masked.ar.addr[31:0]"
 Toggle local_req_masked.aw.addr [29:25] "logic local_req_masked.aw.addr[31:0]"
+ANNOTATION: "SMC-REGION-SIZE-CONST: Bits [29:0] of local_addr_base are the constant local base masked with the constant region size (smc_local_fabric.sv:122, smc_base_config_reg.sv:548-549). Retired by a writable region size or local base."
 Toggle local_addr_base [29:0] "logic local_addr_base[31:0]"
 
 CHECKSUM: "3776600721 4037824559"
 MODULE: smc_local_xbar
-ANNOTATION: "SMC-ATOP-ZERO: bench scope: no initiator of this bench issues an atomic, so AWATOP stays zero. Retired by an initiator that issues atomics, or a bench port that drives AWATOP."
+ANNOTATION: "SMC-ATOP-ZERO: {system_req_i,xbar_slv_req[0]}.aw.atop carry the AWATOP of the system port, tied to zero (tb_top.sv:1086). {sep_in_req_i,xbar_slv_req[1]}.aw.atop carry the AWATOP of the SEP port, tied to zero (tb_top.sv:1033). {local_in_req_i,xbar_slv_req[2]}.aw.atop carry the AWATOP of one of these sources: the JTAG port, tied to zero (tb_top.sv:1139); the CPU MMIO port, tied to zero (smc_4core_cpu.sv:523); the iDMA legalizer, a literal zero (idma_generated.sv:5924); the zeroer, tied to zero (zeroer.sv:408); the log port's converter, a zero default (axi_lite_to_axi.sv:46). {front_port_req_o,data_accel_ctrl_req_o,xbar_mst_req[0-4],xbar_out_local_reg_req,xbar_out_periph_reg_req,xbar_out_smc_dfd_reg_req}.aw.atop carry the AWATOP of one of these sources: the system port, tied to zero (tb_top.sv:1086); the SEP port, tied to zero (tb_top.sv:1033); the JTAG port, tied to zero (tb_top.sv:1139); the CPU MMIO port, tied to zero (smc_4core_cpu.sv:523); the iDMA legalizer, a literal zero (idma_generated.sv:5924); the zeroer, tied to zero (zeroer.sv:408); the log port's converter, a zero default (axi_lite_to_axi.sv:46). Retired by an initiator that issues atomics, or a bench port that drives AWATOP."
 Toggle system_req_i.aw.atop "logic system_req_i.aw.atop[5:0]"
 Toggle sep_in_req_i.aw.atop "logic sep_in_req_i.aw.atop[5:0]"
 Toggle local_in_req_i.aw.atop "logic local_in_req_i.aw.atop[5:0]"
@@ -7893,7 +7895,7 @@ Toggle smc_dfd_reg_req.paddr [1:0] "logic smc_dfd_reg_req.paddr[31:0]"
 
 CHECKSUM: "882773786 3076928804"
 MODULE: smc_misc_wrap
-ANNOTATION: "SMC-VERSION-ID-CONST: the version identifier comes from revision cells tied to constants. Retired by a version identifier driven from anything other than tied revision cells."
+ANNOTATION: "SMC-VERSION-ID-CONST: version_id is the output of the tied revision cells (smc_misc_wrap.sv:153, smc_version_id_wrap.sv:26-34). hwif_in.VERSION_HI.version_hi.next is the constant version word (smc_misc_wrap.sv:190, smc_version_id_wrap.sv:26-34). hwif_in.VERSION_LO.version_lo.next is the constant version word (smc_misc_wrap.sv:189, smc_version_id_wrap.sv:26-34). Retired by a version identifier driven from anything other than tied revision cells."
 Toggle version_id "logic version_id[63:0]"
 Toggle hwif_in.VERSION_HI.version_hi.next "logic hwif_in.VERSION_HI.version_hi.next[31:0]"
 Toggle hwif_in.VERSION_LO.version_lo.next "logic hwif_in.VERSION_LO.version_lo.next[31:0]"
@@ -7913,7 +7915,7 @@ Toggle ndm_hwif_in.NDMRESET_REQUEST.ndmreset_request.next [31:4] "logic ndm_hwif
 
 CHECKSUM: "3275535842 852427366"
 MODULE: smc_output_fabric
-ANNOTATION: "SMC-ATOP-ZERO: bench scope: no initiator of this bench issues an atomic, so AWATOP stays zero. Retired by an initiator that issues atomics, or a bench port that drives AWATOP."
+ANNOTATION: "SMC-ATOP-ZERO: {axi_req_i,axi_filtered_remapped_req_o,axi_remapped_to_filter_req,axi_filtered_req}.aw.atop and gen_remap.{axi_from_demux_req.filter.aw.atop,axi_from_demux_req.mmode.aw.atop,axi_from_demux_req.xvisor.aw.atop,axi_remap_out_req.filter.aw.atop,axi_remap_out_req.mmode.aw.atop,axi_remap_out_req.xvisor.aw.atop} carry the AWATOP of one of these sources: the JTAG port, tied to zero (tb_top.sv:1139); the CPU MMIO port, tied to zero (smc_4core_cpu.sv:523); the iDMA legalizer, a literal zero (idma_generated.sv:5924); the zeroer, tied to zero (zeroer.sv:408); the log port's converter, a zero default (axi_lite_to_axi.sv:46). Retired by an initiator that issues atomics, or a bench port that drives AWATOP."
 Toggle axi_req_i.aw.atop "logic axi_req_i.aw.atop[5:0]"
 Toggle axi_filtered_remapped_req_o.aw.atop "logic axi_filtered_remapped_req_o.aw.atop[5:0]"
 Toggle axi_remapped_to_filter_req.aw.atop "logic axi_remapped_to_filter_req.aw.atop[5:0]"
@@ -8406,14 +8408,14 @@ Toggle 1to0 axil_i3c_req_periph_clk_o.aw.addr [17:15] "logic axil_i3c_req_periph
 
 CHECKSUM: "391145669 1158815885"
 MODULE: smc_version_id_wrap
-ANNOTATION: "SMC-VERSION-ID-CONST: the version identifier comes from revision cells tied to constants. Retired by a version identifier driven from anything other than tied revision cells."
+ANNOTATION: "SMC-VERSION-ID-CONST: version_id_o selects tied sources of the revision cells (smc_version_id_wrap.sv:26-34, prim_rev_cell.sv:21-23). low is the tied-low source of the revision cells (smc_version_id_wrap.sv:27, prim_rev_cell.sv:21). high is the tied-high source of the revision cells (smc_version_id_wrap.sv:28, prim_rev_cell.sv:22). Retired by a version identifier driven from anything other than tied revision cells."
 Toggle version_id_o "logic version_id_o[63:0]"
 Toggle low "logic low[63:0]"
 Toggle high "logic high[63:0]"
 
 CHECKSUM: "3911080602 867598619"
 MODULE: smc_wrapper
-ANNOTATION: "SMC-ATOP-ZERO: bench scope: no initiator of this bench issues an atomic, so AWATOP stays zero. Retired by an initiator that issues atomics, or a bench port that drives AWATOP."
+ANNOTATION: "SMC-ATOP-ZERO: sys_axi_in_req_i.aw.atop carries the AWATOP of the system port, tied to zero (tb_top.sv:1086). jtag_axi_in_req_i.aw.atop carries the AWATOP of the JTAG port, tied to zero (tb_top.sv:1139). sep_axi_in_req_i.aw.atop carries the AWATOP of the SEP port, tied to zero (tb_top.sv:1033). output_axi_req_o.aw.atop carries the AWATOP of one of these sources: the JTAG port, tied to zero (tb_top.sv:1139); the CPU MMIO port, tied to zero (smc_4core_cpu.sv:523); the iDMA legalizer, a literal zero (idma_generated.sv:5924); the zeroer, tied to zero (zeroer.sv:408); the log port's converter, a zero default (axi_lite_to_axi.sv:46). Retired by an initiator that issues atomics, or a bench port that drives AWATOP."
 Toggle sys_axi_in_req_i.aw.atop "logic sys_axi_in_req_i.aw.atop[5:0]"
 Toggle jtag_axi_in_req_i.aw.atop "logic jtag_axi_in_req_i.aw.atop[5:0]"
 Toggle sep_axi_in_req_i.aw.atop "logic sep_axi_in_req_i.aw.atop[5:0]"
@@ -11282,5 +11284,5 @@ Toggle xtrigger_stretch_cntr_nxt [1][7:3] "logic [1:0][7:0]xtrigger_stretch_cntr
 
 CHECKSUM: "486893177 2201753091"
 MODULE: zeroer
-ANNOTATION: "SMC-ATOP-ZERO: bench scope: no initiator of this bench issues an atomic, so AWATOP stays zero. Retired by an initiator that issues atomics, or a bench port that drives AWATOP."
+ANNOTATION: "SMC-ATOP-ZERO: mst_axi_req_o.aw.atop carries the AWATOP of the zeroer, tied to zero (zeroer.sv:408). Retired by an initiator that issues atomics, or a bench port that drives AWATOP."
 Toggle mst_axi_req_o.aw.atop "logic mst_axi_req_o.aw.atop[5:0]"

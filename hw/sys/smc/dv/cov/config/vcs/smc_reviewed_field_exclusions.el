@@ -14,7 +14,7 @@
 
 CHECKSUM: "3911080602 867598619"
 INSTANCE: smc_uvm_top.u_dut
-ANNOTATION: "SMC-R3-SHELL-PASSTHROUGH: design engineering reviewed these pass-through ports of the SMC hierarchy shells as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R3-SHELL-PASSTHROUGH: design engineering reviewed these pass-through ports and wires of the SMC hierarchy shells as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle sys_axi_in_req_i.ar.size [2] "logic sys_axi_in_req_i.ar.size[2:0]"
 Toggle sys_axi_in_req_i.w.user [11:8] "logic sys_axi_in_req_i.w.user[11:0]"
 Toggle sys_axi_in_req_i.aw.size [2] "logic sys_axi_in_req_i.aw.size[2:0]"
@@ -90,13 +90,13 @@ Toggle axil_dtp_csr_resp_i.b_valid "logic axil_dtp_csr_resp_i.b_valid"
 Toggle axil_dtp_csr_resp_i.b.resp "logic axil_dtp_csr_resp_i.b.resp[1:0]"
 Toggle axil_dtp_csr_resp_i.w_ready "logic axil_dtp_csr_resp_i.w_ready"
 Toggle axil_dtp_csr_resp_i.aw_ready "logic axil_dtp_csr_resp_i.aw_ready"
-ANNOTATION: "SMC-R3-SHELL-PASSTHROUGH: design engineering reviewed these pass-through ports of the SMC hierarchy shells as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R3-SHELL-PASSTHROUGH: design engineering reviewed these pass-through ports and wires of the SMC hierarchy shells as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle output_axi_req_o.ar.burst [1] "logic output_axi_req_o.ar.burst[1:0]"
 Toggle output_axi_req_o.aw.burst [1] "logic output_axi_req_o.aw.burst[1:0]"
 
 CHECKSUM: "3519510731 3509150625"
 INSTANCE: smc_uvm_top.u_dut.u_smc
-ANNOTATION: "SMC-R3-SHELL-PASSTHROUGH: design engineering reviewed these pass-through ports of the SMC hierarchy shells as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R3-SHELL-PASSTHROUGH: design engineering reviewed these pass-through ports and wires of the SMC hierarchy shells as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle sys_axi_in_req_i.ar.size [2] "logic sys_axi_in_req_i.ar.size[2:0]"
 Toggle sys_axi_in_req_i.w.user [11:8] "logic sys_axi_in_req_i.w.user[11:0]"
 Toggle sys_axi_in_req_i.aw.size [2] "logic sys_axi_in_req_i.aw.size[2:0]"
@@ -182,7 +182,7 @@ Toggle trace_mem_resp_i[6].mem_rd_data [19] "logic trace_mem_resp_i[6].mem_rd_da
 Toggle trace_mem_resp_i[7].mem_rd_data [54:50] "logic trace_mem_resp_i[7].mem_rd_data[63:0]"
 Toggle trace_mem_resp_i[7].mem_rd_data [37] "logic trace_mem_resp_i[7].mem_rd_data[63:0]"
 Toggle trace_mem_resp_i[7].mem_rd_data [35] "logic trace_mem_resp_i[7].mem_rd_data[63:0]"
-ANNOTATION: "SMC-R3-SHELL-PASSTHROUGH: design engineering reviewed these pass-through ports of the SMC hierarchy shells as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R3-SHELL-PASSTHROUGH: design engineering reviewed these pass-through ports and wires of the SMC hierarchy shells as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle output_axi_req_o.ar.burst [1] "logic output_axi_req_o.ar.burst[1:0]"
 Toggle output_axi_req_o.aw.burst [1] "logic output_axi_req_o.aw.burst[1:0]"
 Toggle cpu_axi_mmio_port_req.ar.burst [1] "logic cpu_axi_mmio_port_req.ar.burst[1:0]"
@@ -190,7 +190,7 @@ Toggle cpu_axi_mmio_port_req.aw.burst [1] "logic cpu_axi_mmio_port_req.aw.burst[
 
 CHECKSUM: "2507865243 1971003648"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base
-ANNOTATION: "SMC-R3-SHELL-PASSTHROUGH: design engineering reviewed these pass-through ports of the SMC hierarchy shells as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R3-SHELL-PASSTHROUGH: design engineering reviewed these pass-through ports and wires of the SMC hierarchy shells as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle sys_axi_in_req_i.ar.size [2] "logic sys_axi_in_req_i.ar.size[2:0]"
 Toggle sys_axi_in_req_i.w.user [11:8] "logic sys_axi_in_req_i.w.user[11:0]"
 Toggle sys_axi_in_req_i.aw.size [2] "logic sys_axi_in_req_i.aw.size[2:0]"
@@ -297,7 +297,7 @@ Toggle trace_mem_resp_i[6].mem_rd_data [19] "logic trace_mem_resp_i[6].mem_rd_da
 Toggle trace_mem_resp_i[7].mem_rd_data [54:50] "logic trace_mem_resp_i[7].mem_rd_data[63:0]"
 Toggle trace_mem_resp_i[7].mem_rd_data [37] "logic trace_mem_resp_i[7].mem_rd_data[63:0]"
 Toggle trace_mem_resp_i[7].mem_rd_data [35] "logic trace_mem_resp_i[7].mem_rd_data[63:0]"
-ANNOTATION: "SMC-R3-SHELL-PASSTHROUGH: design engineering reviewed these pass-through ports of the SMC hierarchy shells as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R3-SHELL-PASSTHROUGH: design engineering reviewed these pass-through ports and wires of the SMC hierarchy shells as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle output_axi_req_o.ar.burst [1] "logic output_axi_req_o.ar.burst[1:0]"
 Toggle output_axi_req_o.aw.burst [1] "logic output_axi_req_o.aw.burst[1:0]"
 Toggle 1to0 cpu_axi_mmio_port_req_i.ar.burst [1] "logic cpu_axi_mmio_port_req_i.ar.burst[1:0]"
@@ -307,12 +307,12 @@ Toggle axi_data_accel_ctrl_req.aw.burst [1] "logic axi_data_accel_ctrl_req.aw.bu
 
 CHECKSUM: "663080928 2143618836"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_hang_det_data_accel
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle snoop_b_ready_i "logic snoop_b_ready_i"
 
 CHECKSUM: "4037433752 3854168278"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle outbound_filter_status_i[0].FILTER_CONFIG.data_bus_width.next "logic outbound_filter_status_i[0].FILTER_CONFIG.data_bus_width.next[2:0]"
 Toggle outbound_filter_status_i[1].FILTER_CONFIG.data_bus_width.next "logic outbound_filter_status_i[1].FILTER_CONFIG.data_bus_width.next[2:0]"
 Toggle outbound_filter_status_i[2].FILTER_CONFIG.data_bus_width.next "logic outbound_filter_status_i[2].FILTER_CONFIG.data_bus_width.next[2:0]"
@@ -434,7 +434,7 @@ Toggle trace_mem_resp_i[6].mem_rd_data [19] "logic trace_mem_resp_i[6].mem_rd_da
 Toggle trace_mem_resp_i[7].mem_rd_data [54:50] "logic trace_mem_resp_i[7].mem_rd_data[63:0]"
 Toggle trace_mem_resp_i[7].mem_rd_data [37] "logic trace_mem_resp_i[7].mem_rd_data[63:0]"
 Toggle trace_mem_resp_i[7].mem_rd_data [35] "logic trace_mem_resp_i[7].mem_rd_data[63:0]"
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle axil_dfx_csr_req_i.ar.addr [29:17] "logic axil_dfx_csr_req_i.ar.addr[31:0]"
 Toggle axil_dfx_csr_req_i.aw.addr [29:17] "logic axil_dfx_csr_req_i.aw.addr[31:0]"
 Toggle axil_dfx_csr_resp_o.r.resp [0] "logic axil_dfx_csr_resp_o.r.resp[1:0]"
@@ -450,7 +450,7 @@ Toggle axil_smc_base_config_resp_o.b.resp [0] "logic axil_smc_base_config_resp_o
 
 CHECKSUM: "3882717145 170010803"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.u_smc_base_config_wrap
-ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral (UART, I2C, GPIO, telemetry, mailbox, timer) bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral and control-register bits (UART, I2C, GPIO, AVS, telemetry, mailbox, timer, reset unit, chip configuration, alias remap, base configuration and DFX control) as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle axil_base_config_req_i.ar.addr [29:17] "logic axil_base_config_req_i.ar.addr[31:0]"
 Toggle axil_base_config_req_i.ar.addr [15:12] "logic axil_base_config_req_i.ar.addr[31:0]"
 Toggle axil_base_config_req_i.aw.addr [29:17] "logic axil_base_config_req_i.aw.addr[31:0]"
@@ -506,7 +506,7 @@ Toggle trace_mem_resp_i[7].mem_rd_data [35] "logic trace_mem_resp_i[7].mem_rd_da
 
 CHECKSUM: "1499973278 1569574914"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_internal_regs.u_smc_dfx_ctrl_status_wrap
-ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral (UART, I2C, GPIO, telemetry, mailbox, timer) bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral and control-register bits (UART, I2C, GPIO, AVS, telemetry, mailbox, timer, reset unit, chip configuration, alias remap, base configuration and DFX control) as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle axil_dfx_csr_req_i.ar.addr [29:17] "logic axil_dfx_csr_req_i.ar.addr[31:0]"
 Toggle axil_dfx_csr_req_i.aw.addr [29:17] "logic axil_dfx_csr_req_i.aw.addr[31:0]"
 Toggle axil_dfx_csr_resp_o.r.resp [0] "logic axil_dfx_csr_resp_o.r.resp[1:0]"
@@ -643,7 +643,7 @@ Toggle mst_axi_resp_i.b.id "logic mst_axi_resp_i.b.id[2:0]"
 
 CHECKSUM: "2474214902 1211332787"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle global_base_addr_i [55:40] "logic global_base_addr_i[55:0]"
 Toggle global_base_addr_i [34] "logic global_base_addr_i[55:0]"
 Toggle global_base_addr_i [27:0] "logic global_base_addr_i[55:0]"
@@ -876,7 +876,7 @@ Toggle inbound_filter_status_o[12].FILTER_CONFIG.data_bus_width.next "logic inbo
 Toggle inbound_filter_status_o[13].FILTER_CONFIG.data_bus_width.next "logic inbound_filter_status_o[13].FILTER_CONFIG.data_bus_width.next[2:0]"
 Toggle inbound_filter_status_o[14].FILTER_CONFIG.data_bus_width.next "logic inbound_filter_status_o[14].FILTER_CONFIG.data_bus_width.next[2:0]"
 Toggle inbound_filter_status_o[15].FILTER_CONFIG.data_bus_width.next "logic inbound_filter_status_o[15].FILTER_CONFIG.data_bus_width.next[2:0]"
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle axi_in_jtag_resp_o.r.user [7:5] "logic axi_in_jtag_resp_o.r.user[11:0]"
 Toggle axi_in_jtag_resp_o.r.user [1:0] "logic axi_in_jtag_resp_o.r.user[11:0]"
 Toggle 1to0 axi_in_jtag_resp_o.r.user [4:2] "logic axi_in_jtag_resp_o.r.user[11:0]"
@@ -938,7 +938,7 @@ Toggle 1to0 axi_filtered_remapped_resp_i.r.user [4:2] "logic axi_filtered_remapp
 
 CHECKSUM: "3191555602 1213834960"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_input_fabric
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle global_base_addr_i [55:40] "logic global_base_addr_i[55:0]"
 Toggle global_base_addr_i [34] "logic global_base_addr_i[55:0]"
 Toggle global_base_addr_i [27:0] "logic global_base_addr_i[55:0]"
@@ -1080,7 +1080,7 @@ Toggle filter_status_o[12].FILTER_CONFIG.data_bus_width.next "logic filter_statu
 Toggle filter_status_o[13].FILTER_CONFIG.data_bus_width.next "logic filter_status_o[13].FILTER_CONFIG.data_bus_width.next[2:0]"
 Toggle filter_status_o[14].FILTER_CONFIG.data_bus_width.next "logic filter_status_o[14].FILTER_CONFIG.data_bus_width.next[2:0]"
 Toggle filter_status_o[15].FILTER_CONFIG.data_bus_width.next "logic filter_status_o[15].FILTER_CONFIG.data_bus_width.next[2:0]"
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle axi_in_jtag_resp_o.r.user [7:5] "logic axi_in_jtag_resp_o.r.user[11:0]"
 Toggle axi_in_jtag_resp_o.r.user [1:0] "logic axi_in_jtag_resp_o.r.user[11:0]"
 Toggle 1to0 axi_in_jtag_resp_o.r.user [4:2] "logic axi_in_jtag_resp_o.r.user[11:0]"
@@ -1124,7 +1124,7 @@ Toggle filtered_sys_axi_out_req_o.w.user [7:0] "logic filtered_sys_axi_out_req_o
 
 CHECKSUM: "4202357155 4104736184"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_input_fabric.u_smc_alias_remap_wrap
-ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral (UART, I2C, GPIO, telemetry, mailbox, timer) bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral and control-register bits (UART, I2C, GPIO, AVS, telemetry, mailbox, timer, reset unit, chip configuration, alias remap, base configuration and DFX control) as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle axi_in_jtag_req_i.ar.size [2] "logic axi_in_jtag_req_i.ar.size[2:0]"
 Toggle axi_in_jtag_req_i.ar.id [3:2] "logic axi_in_jtag_req_i.ar.id[3:0]"
 Toggle axi_in_jtag_req_i.aw.size [2] "logic axi_in_jtag_req_i.aw.size[2:0]"
@@ -1359,7 +1359,7 @@ Toggle 1to0 axi_out_remapped_log_resp_i.b.user [4:1] "logic axi_out_remapped_log
 Toggle axi_out_remapped_log_resp_i.b_valid "logic axi_out_remapped_log_resp_i.b_valid"
 Toggle axi_out_remapped_log_resp_i.w_ready "logic axi_out_remapped_log_resp_i.w_ready"
 Toggle axi_out_remapped_log_resp_i.aw_ready "logic axi_out_remapped_log_resp_i.aw_ready"
-ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral (UART, I2C, GPIO, telemetry, mailbox, timer) bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral and control-register bits (UART, I2C, GPIO, AVS, telemetry, mailbox, timer, reset unit, chip configuration, alias remap, base configuration and DFX control) as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle axi_in_jtag_resp_o.r.user [7:5] "logic axi_in_jtag_resp_o.r.user[11:0]"
 Toggle axi_in_jtag_resp_o.r.user [1:0] "logic axi_in_jtag_resp_o.r.user[11:0]"
 Toggle 1to0 axi_in_jtag_resp_o.r.user [4:2] "logic axi_in_jtag_resp_o.r.user[11:0]"
@@ -1427,7 +1427,7 @@ Toggle 1to0 axi_out_remapped_log_resp_i.r.user [4:2] "logic axi_out_remapped_log
 
 CHECKSUM: "2934829334 2312311699"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_input_fabric.u_smc_alias_remap_wrap.u_smc_dma_alias_remap
-ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral (UART, I2C, GPIO, telemetry, mailbox, timer) bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral and control-register bits (UART, I2C, GPIO, AVS, telemetry, mailbox, timer, reset unit, chip configuration, alias remap, base configuration and DFX control) as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle axi_in_req_i.ar.user "logic axi_in_req_i.ar.user[11:0]"
 Toggle axi_in_req_i.ar.region "logic axi_in_req_i.ar.region[3:0]"
 Toggle axi_in_req_i.ar.qos "logic axi_in_req_i.ar.qos[3:0]"
@@ -1471,7 +1471,7 @@ Toggle axi_out_req_o.aw.id [2:0] "logic axi_out_req_o.aw.id[3:0]"
 
 CHECKSUM: "2934829334 2312311699"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_input_fabric.u_smc_alias_remap_wrap.u_smc_jtag_alias_remap
-ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral (UART, I2C, GPIO, telemetry, mailbox, timer) bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral and control-register bits (UART, I2C, GPIO, AVS, telemetry, mailbox, timer, reset unit, chip configuration, alias remap, base configuration and DFX control) as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle axi_in_req_i.ar.id [2] "logic axi_in_req_i.ar.id[3:0]"
 Toggle axi_in_req_i.aw.id [3:2] "logic axi_in_req_i.aw.id[3:0]"
 Toggle axi_out_req_o.ar.id [2] "logic axi_out_req_o.ar.id[3:0]"
@@ -1479,7 +1479,7 @@ Toggle axi_out_req_o.aw.id [3:2] "logic axi_out_req_o.aw.id[3:0]"
 
 CHECKSUM: "2934829334 2312311699"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_input_fabric.u_smc_alias_remap_wrap.u_smc_log_alias_remap
-ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral (UART, I2C, GPIO, telemetry, mailbox, timer) bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral and control-register bits (UART, I2C, GPIO, AVS, telemetry, mailbox, timer, reset unit, chip configuration, alias remap, base configuration and DFX control) as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle axi_in_req_i.r_ready "logic axi_in_req_i.r_ready"
 Toggle axi_in_req_i.ar.user "logic axi_in_req_i.ar.user[11:0]"
 Toggle axi_in_req_i.ar.region "logic axi_in_req_i.ar.region[3:0]"
@@ -1560,7 +1560,7 @@ Toggle axi_out_resp_i.aw_ready "logic axi_out_resp_i.aw_ready"
 
 CHECKSUM: "2934829334 2312311699"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_input_fabric.u_smc_alias_remap_wrap.u_smc_mmio_alias_remap
-ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral (UART, I2C, GPIO, telemetry, mailbox, timer) bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral and control-register bits (UART, I2C, GPIO, AVS, telemetry, mailbox, timer, reset unit, chip configuration, alias remap, base configuration and DFX control) as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle axi_in_req_i.ar.user "logic axi_in_req_i.ar.user[11:0]"
 Toggle axi_in_req_i.ar.region "logic axi_in_req_i.ar.region[3:0]"
 Toggle axi_in_req_i.ar.qos "logic axi_in_req_i.ar.qos[3:0]"
@@ -1612,7 +1612,7 @@ Toggle axi_out_req_o.aw.id [3] "logic axi_out_req_o.aw.id[3:0]"
 
 CHECKSUM: "1617802381 267237775"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_input_fabric.u_smc_sys_inbound_filter
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle filter_status_o[0].FILTER_CONFIG.data_bus_width.next "logic filter_status_o[0].FILTER_CONFIG.data_bus_width.next[2:0]"
 Toggle filter_status_o[1].FILTER_CONFIG.data_bus_width.next "logic filter_status_o[1].FILTER_CONFIG.data_bus_width.next[2:0]"
 Toggle filter_status_o[2].FILTER_CONFIG.data_bus_width.next "logic filter_status_o[2].FILTER_CONFIG.data_bus_width.next[2:0]"
@@ -1642,7 +1642,7 @@ Toggle axi_filtered_out_resp_i.b.user "logic axi_filtered_out_resp_i.b.user[11:0
 
 CHECKSUM: "1506416794 3323223258"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_local_fabric
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle local_base_addr_i "logic local_base_addr_i[55:0]"
 Toggle input_axi_req_i.ar.size [2] "logic input_axi_req_i.ar.size[2:0]"
 Toggle input_axi_req_i.w.user "logic input_axi_req_i.w.user[11:0]"
@@ -1739,7 +1739,7 @@ Toggle apb_smc_dfd_reg_req_o.paddr [29:21] "logic apb_smc_dfd_reg_req_o.paddr[31
 Toggle apb_smc_dfd_reg_req_o.paddr [19] "logic apb_smc_dfd_reg_req_o.paddr[31:0]"
 Toggle apb_smc_dfd_reg_req_o.paddr [16:14] "logic apb_smc_dfd_reg_req_o.paddr[31:0]"
 Toggle apb_smc_dfd_reg_req_o.paddr [1:0] "logic apb_smc_dfd_reg_req_o.paddr[31:0]"
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle 1to0 local_axi_rsp_o.b.id [4] "logic local_axi_rsp_o.b.id[5:0]"
 Toggle periph_reg_req_o.aw.addr [21:18] "logic periph_reg_req_o.aw.addr[31:0]"
 Toggle axil_smc_base_config_req_o.ar.addr [29:17] "logic axil_smc_base_config_req_o.ar.addr[31:0]"
@@ -1757,7 +1757,7 @@ Toggle axil_dfx_csr_resp_i.b.resp [0] "logic axil_dfx_csr_resp_i.b.resp[1:0]"
 
 CHECKSUM: "824229748 3426421187"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_local_fabric.u_smc_internal_axi_lite_xbar
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle local_in_req_i.ar.addr [29:18] "logic local_in_req_i.ar.addr[31:0]"
 Toggle local_in_req_i.aw.addr [29:18] "logic local_in_req_i.aw.addr[31:0]"
 Toggle aR_ctrl_req_o.ar.addr [29:17] "logic aR_ctrl_req_o.ar.addr[31:0]"
@@ -1809,7 +1809,7 @@ Toggle mailbox_req_o.aw.addr [29:18] "logic mailbox_req_o.aw.addr[31:0]"
 Toggle 1to0 mailbox_req_o.aw.addr [31:30] "logic mailbox_req_o.aw.addr[31:0]"
 Toggle mailbox_resp_i.r.resp [0] "logic mailbox_resp_i.r.resp[1:0]"
 Toggle mailbox_resp_i.b.resp [0] "logic mailbox_resp_i.b.resp[1:0]"
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle smc_base_config_req_o.ar.addr [29:17] "logic smc_base_config_req_o.ar.addr[31:0]"
 Toggle smc_base_config_req_o.ar.addr [15:12] "logic smc_base_config_req_o.ar.addr[31:0]"
 Toggle smc_base_config_req_o.aw.addr [29:17] "logic smc_base_config_req_o.aw.addr[31:0]"
@@ -1825,7 +1825,7 @@ Toggle dfx_csr_resp_i.b.resp [0] "logic dfx_csr_resp_i.b.resp[1:0]"
 
 CHECKSUM: "3776600721 4037824559"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_local_fabric.u_smc_local_xbar
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle system_req_i.ar.size [2] "logic system_req_i.ar.size[2:0]"
 Toggle system_req_i.ar.addr [29:28] "logic system_req_i.ar.addr[31:0]"
 Toggle system_req_i.w.user "logic system_req_i.w.user[11:0]"
@@ -1880,13 +1880,13 @@ Toggle smc_dfd_reg_req_o.paddr [29:21] "logic smc_dfd_reg_req_o.paddr[31:0]"
 Toggle smc_dfd_reg_req_o.paddr [19] "logic smc_dfd_reg_req_o.paddr[31:0]"
 Toggle smc_dfd_reg_req_o.paddr [16:14] "logic smc_dfd_reg_req_o.paddr[31:0]"
 Toggle smc_dfd_reg_req_o.paddr [1:0] "logic smc_dfd_reg_req_o.paddr[31:0]"
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle 1to0 local_in_resp_o.b.id [4] "logic local_in_resp_o.b.id[5:0]"
 Toggle periph_reg_req_o.aw.addr [21:18] "logic periph_reg_req_o.aw.addr[31:0]"
 
 CHECKSUM: "3275535842 852427366"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle global_base_addr_i [55:40] "logic global_base_addr_i[55:0]"
 Toggle global_base_addr_i [34] "logic global_base_addr_i[55:0]"
 Toggle global_base_addr_i [27:0] "logic global_base_addr_i[55:0]"
@@ -1934,7 +1934,7 @@ Toggle filter_status_o[12].FILTER_CONFIG.data_bus_width.next "logic filter_statu
 Toggle filter_status_o[13].FILTER_CONFIG.data_bus_width.next "logic filter_status_o[13].FILTER_CONFIG.data_bus_width.next[2:0]"
 Toggle filter_status_o[14].FILTER_CONFIG.data_bus_width.next "logic filter_status_o[14].FILTER_CONFIG.data_bus_width.next[2:0]"
 Toggle filter_status_o[15].FILTER_CONFIG.data_bus_width.next "logic filter_status_o[15].FILTER_CONFIG.data_bus_width.next[2:0]"
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle axi_resp_o.r.user [7:5] "logic axi_resp_o.r.user[11:0]"
 Toggle axi_resp_o.r.user [1:0] "logic axi_resp_o.r.user[11:0]"
 Toggle axi_filtered_remapped_req_o.ar.burst [1] "logic axi_filtered_remapped_req_o.ar.burst[1:0]"
@@ -1945,7 +1945,7 @@ Toggle 1to0 axi_filtered_remapped_resp_i.r.user [4:2] "logic axi_filtered_remapp
 
 CHECKSUM: "3347592333 393856329"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.gen_remap.u_mmode_addr_remap
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle axi_req_i.ar.size [2] "logic axi_req_i.ar.size[2:0]"
 Toggle axi_req_i.ar.id [3] "logic axi_req_i.ar.id[5:0]"
 Toggle axi_req_i.aw.size [2] "logic axi_req_i.aw.size[2:0]"
@@ -1975,7 +1975,7 @@ Toggle 1to0 axi_remapped_resp_i.b.user [7:6] "logic axi_remapped_resp_i.b.user[1
 Toggle 1to0 axi_remapped_resp_i.b.user [4] "logic axi_remapped_resp_i.b.user[11:0]"
 Toggle 1to0 axi_remapped_resp_i.b.id [4] "logic axi_remapped_resp_i.b.id[5:0]"
 Toggle 1to0 axi_remapped_resp_i.b.id [2] "logic axi_remapped_resp_i.b.id[5:0]"
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle axi_resp_o.r.user [7:5] "logic axi_resp_o.r.user[11:0]"
 Toggle axi_resp_o.r.user [1:0] "logic axi_resp_o.r.user[11:0]"
 Toggle 1to0 axi_resp_o.r.user [4:2] "logic axi_resp_o.r.user[11:0]"
@@ -1989,7 +1989,7 @@ Toggle 1to0 axi_remapped_resp_i.b.user [3:1] "logic axi_remapped_resp_i.b.user[1
 
 CHECKSUM: "3347592333 393856329"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.gen_remap.u_xvisor_addr_remap
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle axi_req_i.ar.size [2] "logic axi_req_i.ar.size[2:0]"
 Toggle axi_req_i.ar.id [3] "logic axi_req_i.ar.id[5:0]"
 Toggle axi_req_i.aw.size [2] "logic axi_req_i.aw.size[2:0]"
@@ -2021,7 +2021,7 @@ Toggle 1to0 axi_remapped_resp_i.b.user [7:6] "logic axi_remapped_resp_i.b.user[1
 Toggle 1to0 axi_remapped_resp_i.b.user [4:1] "logic axi_remapped_resp_i.b.user[11:0]"
 Toggle 1to0 axi_remapped_resp_i.b.id [4] "logic axi_remapped_resp_i.b.id[5:0]"
 Toggle 1to0 axi_remapped_resp_i.b.id [2] "logic axi_remapped_resp_i.b.id[5:0]"
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle axi_resp_o.r.user [7:5] "logic axi_resp_o.r.user[11:0]"
 Toggle axi_resp_o.r.user [1:0] "logic axi_resp_o.r.user[11:0]"
 Toggle 1to0 axi_resp_o.r.user [4:2] "logic axi_resp_o.r.user[11:0]"
@@ -2031,7 +2031,7 @@ Toggle 1to0 axi_remapped_resp_i.r.user [4:2] "logic axi_remapped_resp_i.r.user[1
 
 CHECKSUM: "1617802381 3795362747"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle filter_status_o[0].FILTER_CONFIG.data_bus_width.next "logic filter_status_o[0].FILTER_CONFIG.data_bus_width.next[2:0]"
 Toggle filter_status_o[1].FILTER_CONFIG.data_bus_width.next "logic filter_status_o[1].FILTER_CONFIG.data_bus_width.next[2:0]"
 Toggle filter_status_o[2].FILTER_CONFIG.data_bus_width.next "logic filter_status_o[2].FILTER_CONFIG.data_bus_width.next[2:0]"
@@ -2090,168 +2090,168 @@ Toggle 1to0 axi_filtered_out_resp_i.b.user [7:6] "logic axi_filtered_out_resp_i.
 Toggle 1to0 axi_filtered_out_resp_i.b.user [4:1] "logic axi_filtered_out_resp_i.b.user[11:0]"
 Toggle 1to0 axi_filtered_out_resp_i.b.id [4] "logic axi_filtered_out_resp_i.b.id[7:0]"
 Toggle 1to0 axi_filtered_out_resp_i.b.id [2] "logic axi_filtered_out_resp_i.b.id[7:0]"
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle err_slv_req.ar.burst [1] "logic err_slv_req.ar.burst[1:0]"
 Toggle err_slv_req.aw.burst [1] "logic err_slv_req.aw.burst[1:0]"
 
 CHECKSUM: "4268271618 3948953717"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter.gen_filter_config[0].u_read_traffic_filter
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle tx_group_id_i "logic tx_group_id_i[3:0]"
 
 CHECKSUM: "4268271618 3948953717"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter.gen_filter_config[0].u_write_traffic_filter
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle tx_group_id_i "logic tx_group_id_i[3:0]"
 
 CHECKSUM: "4268271618 3948953717"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter.gen_filter_config[10].u_read_traffic_filter
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle tx_group_id_i "logic tx_group_id_i[3:0]"
 
 CHECKSUM: "4268271618 3948953717"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter.gen_filter_config[10].u_write_traffic_filter
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle tx_group_id_i "logic tx_group_id_i[3:0]"
 
 CHECKSUM: "4268271618 3948953717"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter.gen_filter_config[11].u_read_traffic_filter
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle tx_group_id_i "logic tx_group_id_i[3:0]"
 
 CHECKSUM: "4268271618 3948953717"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter.gen_filter_config[11].u_write_traffic_filter
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle tx_group_id_i "logic tx_group_id_i[3:0]"
 
 CHECKSUM: "4268271618 3948953717"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter.gen_filter_config[12].u_read_traffic_filter
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle tx_group_id_i "logic tx_group_id_i[3:0]"
 
 CHECKSUM: "4268271618 3948953717"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter.gen_filter_config[12].u_write_traffic_filter
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle tx_group_id_i "logic tx_group_id_i[3:0]"
 
 CHECKSUM: "4268271618 3948953717"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter.gen_filter_config[13].u_read_traffic_filter
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle tx_group_id_i "logic tx_group_id_i[3:0]"
 
 CHECKSUM: "4268271618 3948953717"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter.gen_filter_config[13].u_write_traffic_filter
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle tx_group_id_i "logic tx_group_id_i[3:0]"
 
 CHECKSUM: "4268271618 3948953717"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter.gen_filter_config[14].u_read_traffic_filter
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle tx_group_id_i "logic tx_group_id_i[3:0]"
 
 CHECKSUM: "4268271618 3948953717"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter.gen_filter_config[14].u_write_traffic_filter
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle tx_group_id_i "logic tx_group_id_i[3:0]"
 
 CHECKSUM: "4268271618 3948953717"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter.gen_filter_config[15].u_read_traffic_filter
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle tx_group_id_i "logic tx_group_id_i[3:0]"
 
 CHECKSUM: "4268271618 3948953717"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter.gen_filter_config[15].u_write_traffic_filter
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle tx_group_id_i "logic tx_group_id_i[3:0]"
 
 CHECKSUM: "4268271618 3948953717"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter.gen_filter_config[1].u_read_traffic_filter
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle tx_group_id_i "logic tx_group_id_i[3:0]"
 
 CHECKSUM: "4268271618 3948953717"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter.gen_filter_config[1].u_write_traffic_filter
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle tx_group_id_i "logic tx_group_id_i[3:0]"
 
 CHECKSUM: "4268271618 3948953717"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter.gen_filter_config[2].u_read_traffic_filter
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle tx_group_id_i "logic tx_group_id_i[3:0]"
 
 CHECKSUM: "4268271618 3948953717"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter.gen_filter_config[2].u_write_traffic_filter
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle tx_group_id_i "logic tx_group_id_i[3:0]"
 
 CHECKSUM: "4268271618 3948953717"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter.gen_filter_config[3].u_read_traffic_filter
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle tx_group_id_i "logic tx_group_id_i[3:0]"
 
 CHECKSUM: "4268271618 3948953717"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter.gen_filter_config[3].u_write_traffic_filter
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle tx_group_id_i "logic tx_group_id_i[3:0]"
 
 CHECKSUM: "4268271618 3948953717"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter.gen_filter_config[4].u_read_traffic_filter
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle tx_group_id_i "logic tx_group_id_i[3:0]"
 
 CHECKSUM: "4268271618 3948953717"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter.gen_filter_config[4].u_write_traffic_filter
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle tx_group_id_i "logic tx_group_id_i[3:0]"
 
 CHECKSUM: "4268271618 3948953717"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter.gen_filter_config[5].u_read_traffic_filter
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle tx_group_id_i "logic tx_group_id_i[3:0]"
 
 CHECKSUM: "4268271618 3948953717"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter.gen_filter_config[5].u_write_traffic_filter
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle tx_group_id_i "logic tx_group_id_i[3:0]"
 
 CHECKSUM: "4268271618 3948953717"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter.gen_filter_config[6].u_read_traffic_filter
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle tx_group_id_i "logic tx_group_id_i[3:0]"
 
 CHECKSUM: "4268271618 3948953717"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter.gen_filter_config[6].u_write_traffic_filter
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle tx_group_id_i "logic tx_group_id_i[3:0]"
 
 CHECKSUM: "4268271618 3948953717"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter.gen_filter_config[7].u_read_traffic_filter
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle tx_group_id_i "logic tx_group_id_i[3:0]"
 
 CHECKSUM: "4268271618 3948953717"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter.gen_filter_config[7].u_write_traffic_filter
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle tx_group_id_i "logic tx_group_id_i[3:0]"
 
 CHECKSUM: "4268271618 3948953717"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter.gen_filter_config[8].u_read_traffic_filter
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle tx_group_id_i "logic tx_group_id_i[3:0]"
 
 CHECKSUM: "4268271618 3948953717"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter.gen_filter_config[8].u_write_traffic_filter
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle tx_group_id_i "logic tx_group_id_i[3:0]"
 
 CHECKSUM: "4268271618 3948953717"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter.gen_filter_config[9].u_read_traffic_filter
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle tx_group_id_i "logic tx_group_id_i[3:0]"
 
 CHECKSUM: "4268271618 3948953717"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_output_fabric.u_smc_sys_outbound_filter.gen_filter_config[9].u_write_traffic_filter
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle tx_group_id_i "logic tx_group_id_i[3:0]"
 
 CHECKSUM: "2839298026 548041798"
@@ -2774,7 +2774,7 @@ Toggle auto_in_d_bits_source [4] "logic auto_in_d_bits_source[14:0]"
 
 CHECKSUM: "3757572404 2464067758"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals
-ANNOTATION: "SMC-R3-SHELL-PASSTHROUGH: design engineering reviewed these pass-through ports of the SMC hierarchy shells as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R3-SHELL-PASSTHROUGH: design engineering reviewed these pass-through ports and wires of the SMC hierarchy shells as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle axil_peripherals_req_i.ar.addr [29:23] "logic axil_peripherals_req_i.ar.addr[31:0]"
 Toggle axil_peripherals_req_i.aw.addr [29:23] "logic axil_peripherals_req_i.aw.addr[31:0]"
 Toggle axil_log_engine_req_o.ar.prot [2] "logic axil_log_engine_req_o.ar.prot[2:0]"
@@ -2852,7 +2852,7 @@ Toggle 0to1 boot_stall_processed_o "logic boot_stall_processed_o"
 
 CHECKSUM: "2192796786 3793870930"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_avsbus_controller
-ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral (UART, I2C, GPIO, telemetry, mailbox, timer) bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral and control-register bits (UART, I2C, GPIO, AVS, telemetry, mailbox, timer, reset unit, chip configuration, alias remap, base configuration and DFX control) as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle axil_req_i.ar.addr [29:15] "logic axil_req_i.ar.addr[31:0]"
 Toggle axil_req_i.ar.addr [13:12] "logic axil_req_i.ar.addr[31:0]"
 Toggle 1to0 axil_req_i.ar.addr [31:30] "logic axil_req_i.ar.addr[31:0]"
@@ -2866,7 +2866,7 @@ Toggle axil_resp_o.b.resp [0] "logic axil_resp_o.b.resp[1:0]"
 
 CHECKSUM: "2730070563 2959350013"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_i2c_wrap
-ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral (UART, I2C, GPIO, telemetry, mailbox, timer) bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral and control-register bits (UART, I2C, GPIO, AVS, telemetry, mailbox, timer, reset unit, chip configuration, alias remap, base configuration and DFX control) as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle axil_req_i.ar.addr [29:15] "logic axil_req_i.ar.addr[31:0]"
 Toggle axil_req_i.ar.addr [13] "logic axil_req_i.ar.addr[31:0]"
 Toggle axil_req_i.aw.addr [29:15] "logic axil_req_i.aw.addr[31:0]"
@@ -2877,14 +2877,14 @@ Toggle 0to1 target_tx_ready_o [0] "logic target_tx_ready_o[2:0]"
 
 CHECKSUM: "2800612351 3050068737"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_i2c_wrap.gen_i2cs[0].u_i2c
-ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral (UART, I2C, GPIO, telemetry, mailbox, timer) bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral and control-register bits (UART, I2C, GPIO, AVS, telemetry, mailbox, timer, reset unit, chip configuration, alias remap, base configuration and DFX control) as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle axil_resp_o.r.resp [0] "logic axil_resp_o.r.resp[1:0]"
 Toggle axil_resp_o.b.resp [0] "logic axil_resp_o.b.resp[1:0]"
 Toggle 0to1 target_tx_ready_o "logic target_tx_ready_o"
 
 CHECKSUM: "491811458 1024278553"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_i2c_wrap.gen_i2cs[0].u_i2c.u_i2c_core
-ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral (UART, I2C, GPIO, telemetry, mailbox, timer) bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral and control-register bits (UART, I2C, GPIO, AVS, telemetry, mailbox, timer, reset unit, chip configuration, alias remap, base configuration and DFX control) as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle reg_out_i.TARGET_ACK_CTRL.NBYTES.value [8:2] "logic reg_out_i.TARGET_ACK_CTRL.NBYTES.value[8:0]"
 Toggle reg_in_o.ACQDATA.rd_data._reserved_31_11 "logic reg_in_o.ACQDATA.rd_data._reserved_31_11[20:0]"
 Toggle reg_in_o.TARGET_FIFO_STATUS.ACQLVL.next [11:7] "logic reg_in_o.TARGET_FIFO_STATUS.ACQLVL.next[11:0]"
@@ -2896,19 +2896,19 @@ Toggle 0to1 target_tx_ready_o "logic target_tx_ready_o"
 
 CHECKSUM: "1989976433 3472210096"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_i2c_wrap.gen_i2cs[0].u_i2c.u_i2c_core.u_i2c_controller_fsm
-ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral (UART, I2C, GPIO, telemetry, mailbox, timer) bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral and control-register bits (UART, I2C, GPIO, AVS, telemetry, mailbox, timer, reset unit, chip configuration, alias remap, base configuration and DFX control) as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle t_r_i [12:10] "logic t_r_i[12:0]"
 Toggle t_f_i [12:9] "logic t_f_i[12:0]"
 
 CHECKSUM: "1058375994 1481360174"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_i2c_wrap.gen_i2cs[0].u_i2c.u_i2c_core.u_i2c_target_fsm
-ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral (UART, I2C, GPIO, telemetry, mailbox, timer) bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral and control-register bits (UART, I2C, GPIO, AVS, telemetry, mailbox, timer, reset unit, chip configuration, alias remap, base configuration and DFX control) as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle t_r_i [12:10] "logic t_r_i[12:0]"
 Toggle tsu_dat_i [12:9] "logic tsu_dat_i[12:0]"
 
 CHECKSUM: "491811458 1024278553"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_i2c_wrap.gen_i2cs[1].u_i2c.u_i2c_core
-ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral (UART, I2C, GPIO, telemetry, mailbox, timer) bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral and control-register bits (UART, I2C, GPIO, AVS, telemetry, mailbox, timer, reset unit, chip configuration, alias remap, base configuration and DFX control) as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle reg_in_o.CONTROLLER_EVENTS.BUS_TIMEOUT.next "logic reg_in_o.CONTROLLER_EVENTS.BUS_TIMEOUT.next"
 Toggle reg_in_o.ACQDATA.rd_data._reserved_31_11 "logic reg_in_o.ACQDATA.rd_data._reserved_31_11[20:0]"
 Toggle reg_in_o.TARGET_FIFO_STATUS.ACQLVL.next [11:7] "logic reg_in_o.TARGET_FIFO_STATUS.ACQLVL.next[11:0]"
@@ -2919,19 +2919,19 @@ Toggle reg_in_o.RDATA.rd_data._reserved_31_8 "logic reg_in_o.RDATA.rd_data._rese
 
 CHECKSUM: "1989976433 3472210096"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_i2c_wrap.gen_i2cs[1].u_i2c.u_i2c_core.u_i2c_controller_fsm
-ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral (UART, I2C, GPIO, telemetry, mailbox, timer) bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral and control-register bits (UART, I2C, GPIO, AVS, telemetry, mailbox, timer, reset unit, chip configuration, alias remap, base configuration and DFX control) as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle t_r_i [12:10] "logic t_r_i[12:0]"
 Toggle t_f_i [12:9] "logic t_f_i[12:0]"
 
 CHECKSUM: "1058375994 1481360174"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_i2c_wrap.gen_i2cs[1].u_i2c.u_i2c_core.u_i2c_target_fsm
-ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral (UART, I2C, GPIO, telemetry, mailbox, timer) bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral and control-register bits (UART, I2C, GPIO, AVS, telemetry, mailbox, timer, reset unit, chip configuration, alias remap, base configuration and DFX control) as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle t_r_i [12:10] "logic t_r_i[12:0]"
 Toggle tsu_dat_i [12:9] "logic tsu_dat_i[12:0]"
 
 CHECKSUM: "3278995488 1791623960"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_efuse_wrapper.u_efuse_interface_controller
-ANNOTATION: "SMC-R1-EFUSE-FIELDS: design engineering reviewed these eFuse image and field-map bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R1-EFUSE-FIELDS: design engineering reviewed these eFuse register-interface, sense-response, program-response and security-disable bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle axil_req_i.ar.addr [29:23] "logic axil_req_i.ar.addr[31:0]"
 Toggle axil_req_i.ar.addr [21:16] "logic axil_req_i.ar.addr[31:0]"
 Toggle axil_req_i.aw.addr [29:23] "logic axil_req_i.aw.addr[31:0]"
@@ -2954,7 +2954,7 @@ Toggle security_disable_i "logic security_disable_i"
 
 CHECKSUM: "516735620 2731554054"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_efuse_wrapper.u_efuse_interface_controller.u_efuse_program_interface
-ANNOTATION: "SMC-R1-EFUSE-FIELDS: design engineering reviewed these eFuse image and field-map bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R1-EFUSE-FIELDS: design engineering reviewed these eFuse register-interface, sense-response, program-response and security-disable bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle program_read_back_data_o [21] "logic program_read_back_data_o[31:0]"
 Toggle program_read_back_data_o [12] "logic program_read_back_data_o[31:0]"
 Toggle fuse_command_resp_i.data [28] "logic fuse_command_resp_i.data[31:0]"
@@ -2965,18 +2965,18 @@ Toggle fuse_command_resp_i.data [12] "logic fuse_command_resp_i.data[31:0]"
 
 CHECKSUM: "2058941780 3831647152"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_efuse_wrapper.u_efuse_interface_controller.u_efuse_shadow_regs
-ANNOTATION: "SMC-R1-EFUSE-FIELDS: design engineering reviewed these eFuse image and field-map bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R1-EFUSE-FIELDS: design engineering reviewed these eFuse register-interface, sense-response, program-response and security-disable bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle security_disable_i "logic security_disable_i"
 
 CHECKSUM: "882773786 3076928804"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_misc_wrap
-ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral (UART, I2C, GPIO, telemetry, mailbox, timer) bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral and control-register bits (UART, I2C, GPIO, AVS, telemetry, mailbox, timer, reset unit, chip configuration, alias remap, base configuration and DFX control) as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle reg_axi_lite_req_i.ar.addr [29:16] "logic reg_axi_lite_req_i.ar.addr[31:0]"
 Toggle reg_axi_lite_req_i.aw.addr [29:16] "logic reg_axi_lite_req_i.aw.addr[31:0]"
 
 CHECKSUM: "1406256661 783728224"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_padring
-ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral (UART, I2C, GPIO, telemetry, mailbox, timer) bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral and control-register bits (UART, I2C, GPIO, AVS, telemetry, mailbox, timer, reset unit, chip configuration, alias remap, base configuration and DFX control) as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle axil_req_i.ar.addr [29:14] "logic axil_req_i.ar.addr[31:0]"
 Toggle axil_req_i.aw.addr [29:14] "logic axil_req_i.aw.addr[31:0]"
 Toggle axil_resp_o.r.data [30] "logic axil_resp_o.r.data[31:0]"
@@ -2988,7 +2988,7 @@ Toggle axil_resp_o.r.data [7:6] "logic axil_resp_o.r.data[31:0]"
 
 CHECKSUM: "2007194826 24738381"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_reset_unit
-ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral (UART, I2C, GPIO, telemetry, mailbox, timer) bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral and control-register bits (UART, I2C, GPIO, AVS, telemetry, mailbox, timer, reset unit, chip configuration, alias remap, base configuration and DFX control) as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle reg_axi_lite_req_i.ar.addr [29:14] "logic reg_axi_lite_req_i.ar.addr[31:0]"
 Toggle reg_axi_lite_req_i.ar.addr [12] "logic reg_axi_lite_req_i.ar.addr[31:0]"
 Toggle reg_axi_lite_req_i.aw.addr [29:14] "logic reg_axi_lite_req_i.aw.addr[31:0]"
@@ -2998,7 +2998,7 @@ Toggle reg_axi_lite_resp_o.b.resp [0] "logic reg_axi_lite_resp_o.b.resp[1:0]"
 
 CHECKSUM: "1828216225 927757466"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_system_timer_octs
-ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral (UART, I2C, GPIO, telemetry, mailbox, timer) bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral and control-register bits (UART, I2C, GPIO, AVS, telemetry, mailbox, timer, reset unit, chip configuration, alias remap, base configuration and DFX control) as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle axil_req_i.ar.addr [29:16] "logic axil_req_i.ar.addr[31:0]"
 Toggle axil_req_i.ar.addr [14] "logic axil_req_i.ar.addr[31:0]"
 Toggle axil_req_i.ar.addr [12] "logic axil_req_i.ar.addr[31:0]"
@@ -3011,12 +3011,12 @@ Toggle cur_credits_debug_o [8:5] "logic cur_credits_debug_o[8:0]"
 
 CHECKSUM: "2881994362 2910106892"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_system_timer_octs.u_timer_core
-ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral (UART, I2C, GPIO, telemetry, mailbox, timer) bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral and control-register bits (UART, I2C, GPIO, AVS, telemetry, mailbox, timer, reset unit, chip configuration, alias remap, base configuration and DFX control) as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle credit_expired_o [31:11] "logic credit_expired_o[31:0]"
 
 CHECKSUM: "4002201162 545303481"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_telemetry_receiver_wrap
-ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral (UART, I2C, GPIO, telemetry, mailbox, timer) bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral and control-register bits (UART, I2C, GPIO, AVS, telemetry, mailbox, timer, reset unit, chip configuration, alias remap, base configuration and DFX control) as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle axil_req_i.ar.addr [29:16] "logic axil_req_i.ar.addr[31:0]"
 Toggle axil_req_i.ar.addr [14:13] "logic axil_req_i.ar.addr[31:0]"
 Toggle 1to0 axil_req_i.ar.addr [31:30] "logic axil_req_i.ar.addr[31:0]"
@@ -3047,7 +3047,7 @@ Toggle atready_o "logic atready_o[2:0]"
 
 CHECKSUM: "1259786045 3548889988"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_uart_wrap.gen_uart_log_engine_wraps[0].u_uart_log_engine_wrap
-ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral (UART, I2C, GPIO, telemetry, mailbox, timer) bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral and control-register bits (UART, I2C, GPIO, AVS, telemetry, mailbox, timer, reset unit, chip configuration, alias remap, base configuration and DFX control) as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle csr_axil_req_i.ar.addr [29:16] "logic csr_axil_req_i.ar.addr[31:0]"
 Toggle csr_axil_req_i.ar.addr [12] "logic csr_axil_req_i.ar.addr[31:0]"
 Toggle csr_axil_req_i.aw.addr [29:16] "logic csr_axil_req_i.aw.addr[31:0]"
@@ -3069,7 +3069,7 @@ Toggle uart_err_o "logic uart_err_o"
 
 CHECKSUM: "2934829334 2312311699"
 MODULE: axi_alias_remap
-ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral (UART, I2C, GPIO, telemetry, mailbox, timer) bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral and control-register bits (UART, I2C, GPIO, AVS, telemetry, mailbox, timer, reset unit, chip configuration, alias remap, base configuration and DFX control) as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle remap_regions_i[0].offset [11:0] "logic remap_regions_i[0].offset[55:0]"
 Toggle remap_regions_i[0].region_end [11:0] "logic remap_regions_i[0].region_end[55:0]"
 Toggle remap_regions_i[0].region_start [11:0] "logic remap_regions_i[0].region_start[55:0]"
@@ -3125,7 +3125,7 @@ Toggle 1to0 axi_out_resp_i.b.user [4:1] "logic axi_out_resp_i.b.user[11:0]"
 
 CHECKSUM: "3670249104 2707096184"
 MODULE: axi_lite_mailbox_unit
-ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral (UART, I2C, GPIO, telemetry, mailbox, timer) bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R9-PERIPHERAL-FIELDS: design engineering reviewed these peripheral and control-register bits (UART, I2C, GPIO, AVS, telemetry, mailbox, timer, reset unit, chip configuration, alias remap, base configuration and DFX control) as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle mailbox_axi_req_i.ar.addr [29:18] "logic mailbox_axi_req_i.ar.addr[31:0]"
 Toggle mailbox_axi_req_i.aw.addr [29:18] "logic mailbox_axi_req_i.aw.addr[31:0]"
 Toggle 1to0 mailbox_axi_req_i.aw.addr [31:30] "logic mailbox_axi_req_i.aw.addr[31:0]"
@@ -3134,7 +3134,7 @@ Toggle mailbox_axi_resp_o.b.resp [0] "logic mailbox_axi_resp_o.b.resp[1:0]"
 
 CHECKSUM: "3191555602 1213834960"
 MODULE: smc_input_fabric
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle axi_mmio_port_req_prepend_id.ar.burst [1] "logic axi_mmio_port_req_prepend_id.ar.burst[1:0]"
 Toggle axi_mmio_port_req_prepend_id.aw.burst [1] "logic axi_mmio_port_req_prepend_id.aw.burst[1:0]"
 Toggle axi_to_input_mux_req.mmio.ar.burst [1] "logic axi_to_input_mux_req.mmio.ar.burst[1:0]"
@@ -3142,12 +3142,12 @@ Toggle axi_to_input_mux_req.mmio.aw.burst [1] "logic axi_to_input_mux_req.mmio.a
 
 CHECKSUM: "3776600721 4037824559"
 MODULE: smc_local_xbar
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle xbar_out_smc_dfd_reg_req.ar.burst [1] "logic xbar_out_smc_dfd_reg_req.ar.burst[1:0]"
 Toggle xbar_out_smc_dfd_reg_req.aw.burst [1] "logic xbar_out_smc_dfd_reg_req.aw.burst[1:0]"
 
 CHECKSUM: "3275535842 852427366"
 MODULE: smc_output_fabric
-ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
+ANNOTATION: "SMC-R2-FABRIC-WINDOWS: design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench. Retired by an enrolled leaf that covers the point, or design engineering withdrawing the review."
 Toggle axi_filtered_req.ar.burst [1] "logic axi_filtered_req.ar.burst[1:0]"
 Toggle axi_filtered_req.aw.burst [1] "logic axi_filtered_req.aw.burst[1:0]"

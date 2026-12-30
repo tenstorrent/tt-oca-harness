@@ -17,20 +17,22 @@
 // alert path a functional stimulus can raise.
 //
 // HIER-COPY (design): a pass-through copy of a memory wire graded on the ports of
-// smc_ip_integration. NOT waived: the wire on smc_ip_integration's ports, where the memory macros
-// sit, and every other port of the shells. Retired by logic between a copy and the graded port.
+// smc_ip_integration. NOT waived by this class: the wire on smc_ip_integration's ports, where the
+// memory macros sit, and every other net of its blocks. Retired by logic between a copy and the
+// graded port.
 //
 // AXI-SIDEBAND-CONST (design): an AXI sideband field a converter, a master or a user override
-// assigns a literal. NOT waived: addr, id and data, every field the source does not tie, the data
-// accelerator control path, every response user, the mailbox and log request prot, the local
-// crossbar and the mux output's AR size. Retired by a source that drives the field, or a stage
-// that no longer passes it through.
+// assigns a literal. Each group cites the source of its own fields: the iDMA legalizer, the data
+// accelerator mux, the initiator prot override, the log port converter or the cluster MMIO port.
+// Each text names only the nets its own block holds; the README.md row names the bits of the same
+// fields that move and are not in this class. Retired by a source that drives the field, or a
+// stage that no longer passes it through.
 //==================================================
 
 CHECKSUM: "3911080602 867598619"
 ANNOTATION: "ModuleName: smc_wrapper"
 INSTANCE: smc_uvm_top.u_dut
-ANNOTATION: "SMC-HIER-COPY: this net is a scratch RAM or I3C table memory wire graded on the ports of smc_ip_integration, where the memory macros sit (smc_ip_integration.sv:62-65,365-366 and smc_ip_integration.sv:97-102,519-587). smc_wrapper.sv:222-227,236-239 declare the wire and smc_wrapper.sv:391-401 and smc_wrapper.sv:446-462 only connect smc to smc_ip_integration; smc.sv:389-393,510-527 only pass the ports to u_smc_cpu_wrapper (smc.sv:786-787) and u_smc_peripherals (smc.sv:974-979); and smc_peripherals.sv:350-367 only pass them to the I3C wrapper (smc_peripherals.sv:1602-1607), so each copy records the transitions of the graded port. NOT waived: the wire on smc_ip_integration's ports, where the memory macros sit, and every other port of the shells. Retired by logic between a copy and the graded port."
+ANNOTATION: "SMC-HIER-COPY: this net is a scratch RAM or I3C table memory wire graded on the ports of smc_ip_integration, where the memory macros sit (smc_ip_integration.sv:62-65,365-366 and smc_ip_integration.sv:97-102,519-587). smc_wrapper.sv:222-227,236-239 declare the wire and smc_wrapper.sv:391-401 and smc_wrapper.sv:446-462 only connect smc to smc_ip_integration; smc.sv:389-393,510-527 only pass the ports to u_smc_cpu_wrapper (smc.sv:786-787) and u_smc_peripherals (smc.sv:974-979); and smc_peripherals.sv:350-367 only pass them to the I3C wrapper (smc_peripherals.sv:1602-1607), so each copy records the transitions of the graded port. NOT waived by this class: the wire on smc_ip_integration's ports, where the memory macros sit, and every other net of this block. Retired by logic between a copy and the graded port."
 Toggle i3c_dct_mem_src[0].rdata [127:104] "logic i3c_dct_mem_src[0].rdata[127:0]"
 Toggle 1to0 i3c_dct_mem_src[0].rdata [103] "logic i3c_dct_mem_src[0].rdata[127:0]"
 Toggle 0to1 i3c_dct_mem_src[0].rdata [102:101] "logic i3c_dct_mem_src[0].rdata[127:0]"
@@ -163,7 +165,7 @@ Toggle smc_scratch_ram_intf_req[31].wmask "logic smc_scratch_ram_intf_req[31].wm
 CHECKSUM: "3519510731 3509150625"
 ANNOTATION: "ModuleName: smc"
 INSTANCE: smc_uvm_top.u_dut.u_smc
-ANNOTATION: "SMC-HIER-COPY: this net is a scratch RAM or I3C table memory wire graded on the ports of smc_ip_integration, where the memory macros sit (smc_ip_integration.sv:62-65,365-366 and smc_ip_integration.sv:97-102,519-587). smc_wrapper.sv:222-227,236-239 declare the wire and smc_wrapper.sv:391-401 and smc_wrapper.sv:446-462 only connect smc to smc_ip_integration; smc.sv:389-393,510-527 only pass the ports to u_smc_cpu_wrapper (smc.sv:786-787) and u_smc_peripherals (smc.sv:974-979); and smc_peripherals.sv:350-367 only pass them to the I3C wrapper (smc_peripherals.sv:1602-1607), so each copy records the transitions of the graded port. NOT waived: the wire on smc_ip_integration's ports, where the memory macros sit, and every other port of the shells. Retired by logic between a copy and the graded port."
+ANNOTATION: "SMC-HIER-COPY: this net is a scratch RAM or I3C table memory wire graded on the ports of smc_ip_integration, where the memory macros sit (smc_ip_integration.sv:62-65,365-366 and smc_ip_integration.sv:97-102,519-587). smc_wrapper.sv:222-227,236-239 declare the wire and smc_wrapper.sv:391-401 and smc_wrapper.sv:446-462 only connect smc to smc_ip_integration; smc.sv:389-393,510-527 only pass the ports to u_smc_cpu_wrapper (smc.sv:786-787) and u_smc_peripherals (smc.sv:974-979); and smc_peripherals.sv:350-367 only pass them to the I3C wrapper (smc_peripherals.sv:1602-1607), so each copy records the transitions of the graded port. NOT waived by this class: the wire on smc_ip_integration's ports, where the memory macros sit, and every other net of this block. Retired by logic between a copy and the graded port."
 Toggle smc_scratch_ram_intf_req_o[0].wmask "logic smc_scratch_ram_intf_req_o[0].wmask[0:0]"
 Toggle smc_scratch_ram_intf_req_o[1].wmask "logic smc_scratch_ram_intf_req_o[1].wmask[0:0]"
 Toggle smc_scratch_ram_intf_req_o[2].wmask "logic smc_scratch_ram_intf_req_o[2].wmask[0:0]"
@@ -296,42 +298,24 @@ Toggle i3c_rlt_mem_sink_o[5].a_write "logic i3c_rlt_mem_sink_o[5].a_write"
 CHECKSUM: "2236113308 3805363865"
 ANNOTATION: "ModuleName: smc_data_accelerator_wrap"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_data_accelerator_wrap
-ANNOTATION: "SMC-AXI-SIDEBAND-CONST: idma_generated.sv:5884 and idma_generated.sv:5916 give the iDMA legalizer's AR and AW a size of OffsetWidth, 3 on the 64-bit backend (idma_backend_wrapper.sv:43,156), idma_generated.sv:5891 gives the AR user '0, the AW user copies the request's user field (idma_generated.sv:5626,5923), which the register front end leaves at its zero default (idma_generated.sv:30969), idma_axi_write.sv:306 gives its W user '0, idma_backend_wrapper.sv:237-253 carry the request to the port through an axi_cut, and smc_data_accelerator_wrap.sv:205 connects it to axi_mst_mux_req[0] (smc_pkg.sv:338, DMA = 0). NOT waived: addr, id and data, every field the source does not tie, the data accelerator control path, every response user, the mailbox and log request prot, the local crossbar and the mux output's AR size. Retired by a source that drives the field, or a stage that no longer passes it through."
+ANNOTATION: "SMC-AXI-SIDEBAND-CONST: Bit [2] of axi_mst_mux_req[0].ar.size holds zero because the iDMA legalizer issues a literal size of 3, the byte offset width of the 64-bit backend, and no other value than that or the idle zero (idma_generated.sv:5884, idma_backend_wrapper.sv:43,156,237-253, smc_data_accelerator_wrap.sv:205). Bit [2] of axi_mst_mux_req[0].aw.size holds zero because the iDMA legalizer issues a literal size of 3, the byte offset width of the 64-bit backend, and no other value than that or the idle zero (idma_generated.sv:5916, idma_backend_wrapper.sv:43,156,237-253, smc_data_accelerator_wrap.sv:205). Retired by a source that drives the net with another value, or a stage that no longer passes it through."
 Toggle axi_mst_mux_req[0].ar.size [2] "logic axi_mst_mux_req[0].ar.size[2:0]"
 Toggle axi_mst_mux_req[0].aw.size [2] "logic axi_mst_mux_req[0].aw.size[2:0]"
 
 CHECKSUM: "3191555602 1213834960"
 ANNOTATION: "ModuleName: smc_input_fabric"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_input_fabric
-ANNOTATION: "SMC-AXI-SIDEBAND-CONST: smc_data_accelerator_wrap.sv:249-279 mux the two ports onto mst_axi_req_o, so a field both hold at one value carries only that value: AW, AR and W user are zero on both (zeroer.sv:409-410,424; idma_generated.sv:5891; idma_axi_write.sv:306; the AW user copies the request's user field (idma_generated.sv:5626,5923), which the register front end leaves at its zero default (idma_generated.sv:30969)) and AW size is 3 on both (zeroer.sv:72,401 with AXI_DATA_WIDTH 64 from smc_data_accelerator_wrap.sv:220; idma_generated.sv:5916). smc_base.sv:545,778 and smc_fabric.sv:279 carry mst_axi_req_o to the input fabric's axi_in_data_accel_req_i unchanged, and axi_alias_remap.sv:134-170 pass size and user through to axi_to_input_mux_req.data_accel. NOT waived: addr, id and data, every field the source does not tie, the data accelerator control path, every response user, the mailbox and log request prot, the local crossbar and the mux output's AR size. Retired by a source that drives the field, or a stage that no longer passes it through."
+ANNOTATION: "SMC-AXI-SIDEBAND-CONST: Bit [2] of axi_to_input_mux_req.data_accel.aw.size holds zero because the two ports behind it issue size 3 or the idle zero: the zeroer (zeroer.sv:72,401, smc_data_accelerator_wrap.sv:220) and the iDMA (idma_generated.sv:5916), muxed at smc_data_accelerator_wrap.sv:249-279 and carried by smc_base.sv:545,778, smc_fabric.sv:279 and axi_alias_remap.sv:138. Retired by a source that drives the net with another value, or a stage that no longer passes it through."
 Toggle axi_to_input_mux_req.data_accel.aw.size [2] "logic axi_to_input_mux_req.data_accel.aw.size[2:0]"
-ANNOTATION: "SMC-AXI-SIDEBAND-CONST: idma_generated.sv:5884 and idma_generated.sv:5916 give the iDMA legalizer's AR and AW a size of OffsetWidth, 3 on the 64-bit backend (idma_backend_wrapper.sv:43,156), idma_generated.sv:5891 gives the AR user '0, the AW user copies the request's user field (idma_generated.sv:5626,5923), which the register front end leaves at its zero default (idma_generated.sv:30969), idma_axi_write.sv:306 gives its W user '0, idma_backend_wrapper.sv:237-253 carry the request to the port through an axi_cut, and smc_data_accelerator_wrap.sv:205 connects it to axi_mst_mux_req[0] (smc_pkg.sv:338, DMA = 0). NOT waived: addr, id and data, every field the source does not tie, the data accelerator control path, every response user, the mailbox and log request prot, the local crossbar and the mux output's AR size. Retired by a source that drives the field, or a stage that no longer passes it through."
+ANNOTATION: "SMC-AXI-SIDEBAND-CONST: Bits [2:1] of {axi_local_out_req_o,axi_out_req_o,axi_from_input_mux_req}.{ar.prot,aw.prot} and axi_from_demux_req.{output_fabric.ar.prot,output_fabric.aw.prot,local_fabric.ar.prot,local_fabric.aw.prot} hold zero because the input mux forwards one of the four requests, each of which carries the literal 3'b001 (smc_input_fabric.sv:281-282,286,289-290,293-294,339-369, smc_pkg.sv:306). axi_jtag_prot_req.{ar.prot,aw.prot} come from the literal 3'b001 of smc_pkg.sv:306 at smc_input_fabric.sv:281-282. axi_log_prot_req.ar.prot comes from the literal 3'b001 of smc_pkg.sv:306 at smc_input_fabric.sv:286. axi_mmio_prot_req.{ar.prot,aw.prot} come from the literal 3'b001 of smc_pkg.sv:306 at smc_input_fabric.sv:289-290. axi_data_accel_prot_req.{ar.prot,aw.prot} come from the literal 3'b001 of smc_pkg.sv:306 at smc_input_fabric.sv:293-294. axi_to_input_mux_req.{log.ar.prot,jtag.ar.prot,jtag.aw.prot,mmio.ar.prot,mmio.aw.prot} copy the same literal through the remap (axi_alias_remap.sv:142,167). Retired by a source that drives the net with another value, or a stage that no longer passes it through."
 Toggle axi_local_out_req_o.ar.prot [2:1] "logic axi_local_out_req_o.ar.prot[2:0]"
 Toggle axi_local_out_req_o.aw.prot [2:1] "logic axi_local_out_req_o.aw.prot[2:0]"
 Toggle axi_out_req_o.ar.prot [2:1] "logic axi_out_req_o.ar.prot[2:0]"
 Toggle axi_out_req_o.aw.prot [2:1] "logic axi_out_req_o.aw.prot[2:0]"
 Toggle axi_jtag_prot_req.ar.prot "logic axi_jtag_prot_req.ar.prot[2:0]"
 Toggle axi_jtag_prot_req.aw.prot "logic axi_jtag_prot_req.aw.prot[2:0]"
-Toggle axi_log_prot_req.ar.user [11:4] "logic axi_log_prot_req.ar.user[11:0]"
-Toggle axi_log_prot_req.ar.user [3:0] "logic axi_log_prot_req.ar.user[11:0]"
-Toggle axi_log_prot_req.ar.region "logic axi_log_prot_req.ar.region[3:0]"
-Toggle axi_log_prot_req.ar.qos "logic axi_log_prot_req.ar.qos[3:0]"
 Toggle axi_log_prot_req.ar.prot "logic axi_log_prot_req.ar.prot[2:0]"
-Toggle axi_log_prot_req.ar.cache "logic axi_log_prot_req.ar.cache[3:0]"
-Toggle axi_log_prot_req.ar.lock "logic axi_log_prot_req.ar.lock"
-Toggle axi_log_prot_req.ar.burst "logic axi_log_prot_req.ar.burst[1:0]"
-Toggle axi_log_prot_req.ar.size "logic axi_log_prot_req.ar.size[2:0]"
-Toggle axi_log_prot_req.ar.len "logic axi_log_prot_req.ar.len[7:0]"
-Toggle axi_log_prot_req.ar.id "logic axi_log_prot_req.ar.id[3:0]"
-Toggle axi_mmio_prot_req.ar.user [11:4] "logic axi_mmio_prot_req.ar.user[11:0]"
-Toggle axi_mmio_prot_req.ar.user [3:0] "logic axi_mmio_prot_req.ar.user[11:0]"
-Toggle axi_mmio_prot_req.ar.region "logic axi_mmio_prot_req.ar.region[3:0]"
 Toggle axi_mmio_prot_req.ar.prot "logic axi_mmio_prot_req.ar.prot[2:0]"
-Toggle axi_mmio_prot_req.w.user [11:4] "logic axi_mmio_prot_req.w.user[11:0]"
-Toggle axi_mmio_prot_req.w.user [3:0] "logic axi_mmio_prot_req.w.user[11:0]"
-Toggle axi_mmio_prot_req.aw.user [11:4] "logic axi_mmio_prot_req.aw.user[11:0]"
-Toggle axi_mmio_prot_req.aw.user [3:0] "logic axi_mmio_prot_req.aw.user[11:0]"
-Toggle axi_mmio_prot_req.aw.region "logic axi_mmio_prot_req.aw.region[3:0]"
 Toggle axi_mmio_prot_req.aw.prot "logic axi_mmio_prot_req.aw.prot[2:0]"
 Toggle axi_data_accel_prot_req.ar.prot "logic axi_data_accel_prot_req.ar.prot[2:0]"
 Toggle axi_data_accel_prot_req.aw.prot "logic axi_data_accel_prot_req.aw.prot[2:0]"
@@ -346,11 +330,31 @@ Toggle axi_from_demux_req.output_fabric.ar.prot [2:1] "logic axi_from_demux_req.
 Toggle axi_from_demux_req.output_fabric.aw.prot [2:1] "logic axi_from_demux_req.output_fabric.aw.prot[2:0]"
 Toggle axi_from_demux_req.local_fabric.ar.prot [2:1] "logic axi_from_demux_req.local_fabric.ar.prot[2:0]"
 Toggle axi_from_demux_req.local_fabric.aw.prot [2:1] "logic axi_from_demux_req.local_fabric.aw.prot[2:0]"
+ANNOTATION: "SMC-AXI-SIDEBAND-CONST: axi_log_prot_req.{ar.user,ar.region,ar.qos,ar.lock,ar.len,ar.id} take the zero default of the converter (axi_lite_to_axi.sv:63), copied at smc_input_fabric.sv:284. axi_log_prot_req.ar.cache takes the zero that smc_input_fabric.sv:265 connects (axi_lite_to_axi.sv:62), copied at smc_input_fabric.sv:284. axi_log_prot_req.{ar.burst,ar.size} take a literal of the converter (axi_lite_to_axi.sv:36,60-61), copied at smc_input_fabric.sv:284. Retired by a source that drives the net with another value, or a stage that no longer passes it through."
+Toggle axi_log_prot_req.ar.user [11:4] "logic axi_log_prot_req.ar.user[11:0]"
+Toggle axi_log_prot_req.ar.user [3:0] "logic axi_log_prot_req.ar.user[11:0]"
+Toggle axi_log_prot_req.ar.region "logic axi_log_prot_req.ar.region[3:0]"
+Toggle axi_log_prot_req.ar.qos "logic axi_log_prot_req.ar.qos[3:0]"
+Toggle axi_log_prot_req.ar.cache "logic axi_log_prot_req.ar.cache[3:0]"
+Toggle axi_log_prot_req.ar.lock "logic axi_log_prot_req.ar.lock"
+Toggle axi_log_prot_req.ar.burst "logic axi_log_prot_req.ar.burst[1:0]"
+Toggle axi_log_prot_req.ar.size "logic axi_log_prot_req.ar.size[2:0]"
+Toggle axi_log_prot_req.ar.len "logic axi_log_prot_req.ar.len[7:0]"
+Toggle axi_log_prot_req.ar.id "logic axi_log_prot_req.ar.id[3:0]"
+ANNOTATION: "SMC-AXI-SIDEBAND-CONST: axi_mmio_prot_req.{ar.user,ar.region,w.user,aw.user,aw.region} are tied to zero at smc_4core_cpu.sv:522,524-527 and carried by axi_isolate.sv:365, smc_cpu_wrapper.sv:287, smc.sv:674,774, smc_base.sv:543, smc_fabric.sv:277, prim_axi_id_prepend_wrap.sv:36-67 and smc_input_fabric.sv:288. Retired by a source that drives the net with another value, or a stage that no longer passes it through."
+Toggle axi_mmio_prot_req.ar.user [11:4] "logic axi_mmio_prot_req.ar.user[11:0]"
+Toggle axi_mmio_prot_req.ar.user [3:0] "logic axi_mmio_prot_req.ar.user[11:0]"
+Toggle axi_mmio_prot_req.ar.region "logic axi_mmio_prot_req.ar.region[3:0]"
+Toggle axi_mmio_prot_req.w.user [11:4] "logic axi_mmio_prot_req.w.user[11:0]"
+Toggle axi_mmio_prot_req.w.user [3:0] "logic axi_mmio_prot_req.w.user[11:0]"
+Toggle axi_mmio_prot_req.aw.user [11:4] "logic axi_mmio_prot_req.aw.user[11:0]"
+Toggle axi_mmio_prot_req.aw.user [3:0] "logic axi_mmio_prot_req.aw.user[11:0]"
+Toggle axi_mmio_prot_req.aw.region "logic axi_mmio_prot_req.aw.region[3:0]"
 
 CHECKSUM: "3757572404 2464067758"
 ANNOTATION: "ModuleName: smc_peripherals"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals
-ANNOTATION: "SMC-HIER-COPY: this net is a scratch RAM or I3C table memory wire graded on the ports of smc_ip_integration, where the memory macros sit (smc_ip_integration.sv:62-65,365-366 and smc_ip_integration.sv:97-102,519-587). smc_wrapper.sv:222-227,236-239 declare the wire and smc_wrapper.sv:391-401 and smc_wrapper.sv:446-462 only connect smc to smc_ip_integration; smc.sv:389-393,510-527 only pass the ports to u_smc_cpu_wrapper (smc.sv:786-787) and u_smc_peripherals (smc.sv:974-979); and smc_peripherals.sv:350-367 only pass them to the I3C wrapper (smc_peripherals.sv:1602-1607), so each copy records the transitions of the graded port. NOT waived: the wire on smc_ip_integration's ports, where the memory macros sit, and every other port of the shells. Retired by logic between a copy and the graded port."
+ANNOTATION: "SMC-HIER-COPY: this net is a scratch RAM or I3C table memory wire graded on the ports of smc_ip_integration, where the memory macros sit (smc_ip_integration.sv:62-65,365-366 and smc_ip_integration.sv:97-102,519-587). smc_wrapper.sv:222-227,236-239 declare the wire and smc_wrapper.sv:391-401 and smc_wrapper.sv:446-462 only connect smc to smc_ip_integration; smc.sv:389-393,510-527 only pass the ports to u_smc_cpu_wrapper (smc.sv:786-787) and u_smc_peripherals (smc.sv:974-979); and smc_peripherals.sv:350-367 only pass them to the I3C wrapper (smc_peripherals.sv:1602-1607), so each copy records the transitions of the graded port. NOT waived by this class: the wire on smc_ip_integration's ports, where the memory macros sit, and every other net of this block. Retired by logic between a copy and the graded port."
 Toggle i3c_dct_mem_src_i[0].rdata [127:104] "logic i3c_dct_mem_src_i[0].rdata[127:0]"
 Toggle 1to0 i3c_dct_mem_src_i[0].rdata [103] "logic i3c_dct_mem_src_i[0].rdata[127:0]"
 Toggle 0to1 i3c_dct_mem_src_i[0].rdata [102:101] "logic i3c_dct_mem_src_i[0].rdata[127:0]"
@@ -451,7 +455,7 @@ Toggle i3c_rlt_mem_sink_o[5].a_write "logic i3c_rlt_mem_sink_o[5].a_write"
 CHECKSUM: "2474214902 1211332787"
 ANNOTATION: "ModuleName: smc_fabric"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric
-ANNOTATION: "SMC-AXI-SIDEBAND-CONST: idma_generated.sv:5884 and idma_generated.sv:5916 give the iDMA legalizer's AR and AW a size of OffsetWidth, 3 on the 64-bit backend (idma_backend_wrapper.sv:43,156), idma_generated.sv:5891 gives the AR user '0, the AW user copies the request's user field (idma_generated.sv:5626,5923), which the register front end leaves at its zero default (idma_generated.sv:30969), idma_axi_write.sv:306 gives its W user '0, idma_backend_wrapper.sv:237-253 carry the request to the port through an axi_cut, and smc_data_accelerator_wrap.sv:205 connects it to axi_mst_mux_req[0] (smc_pkg.sv:338, DMA = 0). NOT waived: addr, id and data, every field the source does not tie, the data accelerator control path, every response user, the mailbox and log request prot, the local crossbar and the mux output's AR size. Retired by a source that drives the field, or a stage that no longer passes it through."
+ANNOTATION: "SMC-AXI-SIDEBAND-CONST: Bits [2:1] of {axi_local_out_req,axi_to_output_fabric_req}.{ar.prot,aw.prot} hold zero because the input mux forwards one of the four requests, each of which carries the literal 3'b001 (smc_input_fabric.sv:281-282,286,289-290,293-294,339-369, smc_pkg.sv:306), connected at smc_fabric.sv:283-285. Retired by a source that drives the net with another value, or a stage that no longer passes it through."
 Toggle axi_local_out_req.ar.prot [2:1] "logic axi_local_out_req.ar.prot[2:0]"
 Toggle axi_local_out_req.aw.prot [2:1] "logic axi_local_out_req.aw.prot[2:0]"
 Toggle axi_to_output_fabric_req.ar.prot [2:1] "logic axi_to_output_fabric_req.ar.prot[2:0]"
@@ -460,7 +464,7 @@ Toggle axi_to_output_fabric_req.aw.prot [2:1] "logic axi_to_output_fabric_req.aw
 CHECKSUM: "4202357155 4104736184"
 ANNOTATION: "ModuleName: smc_alias_remap_wrap"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_input_fabric.u_smc_alias_remap_wrap
-ANNOTATION: "SMC-AXI-SIDEBAND-CONST: idma_generated.sv:5884 and idma_generated.sv:5916 give the iDMA legalizer's AR and AW a size of OffsetWidth, 3 on the 64-bit backend (idma_backend_wrapper.sv:43,156), idma_generated.sv:5891 gives the AR user '0, the AW user copies the request's user field (idma_generated.sv:5626,5923), which the register front end leaves at its zero default (idma_generated.sv:30969), idma_axi_write.sv:306 gives its W user '0, idma_backend_wrapper.sv:237-253 carry the request to the port through an axi_cut, and smc_data_accelerator_wrap.sv:205 connects it to axi_mst_mux_req[0] (smc_pkg.sv:338, DMA = 0). NOT waived: addr, id and data, every field the source does not tie, the data accelerator control path, every response user, the mailbox and log request prot, the local crossbar and the mux output's AR size. Retired by a source that drives the field, or a stage that no longer passes it through."
+ANNOTATION: "SMC-AXI-SIDEBAND-CONST: axi_in_jtag_req_i.{ar.prot,aw.prot} come from the literal 3'b001 that smc_input_fabric.sv:281-282,289-290 writes on the request in front of the remap (smc_pkg.sv:306). Bit [1] of axi_in_mmio_req_i.{ar.prot,aw.prot} comes from the literal 3'b001 that smc_input_fabric.sv:281-282,289-290 writes on the request in front of the remap (smc_pkg.sv:306). axi_out_remapped_jtag_req_o.{ar.prot,aw.prot} copy the same literal through the remap (axi_alias_remap.sv:142,167). Bit [1] of axi_out_remapped_mmio_req_o.{ar.prot,aw.prot} copies the same literal through the remap (axi_alias_remap.sv:142,167). Retired by a source that drives the net with another value, or a stage that no longer passes it through."
 Toggle axi_in_jtag_req_i.ar.prot "logic axi_in_jtag_req_i.ar.prot[2:0]"
 Toggle axi_in_jtag_req_i.aw.prot "logic axi_in_jtag_req_i.aw.prot[2:0]"
 Toggle axi_in_mmio_req_i.ar.prot [1] "logic axi_in_mmio_req_i.ar.prot[2:0]"
@@ -473,7 +477,7 @@ Toggle axi_out_remapped_mmio_req_o.aw.prot [1] "logic axi_out_remapped_mmio_req_
 CHECKSUM: "2934829334 2312311699"
 ANNOTATION: "ModuleName: axi_alias_remap"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_input_fabric.u_smc_alias_remap_wrap.u_smc_jtag_alias_remap
-ANNOTATION: "SMC-AXI-SIDEBAND-CONST: idma_generated.sv:5884 and idma_generated.sv:5916 give the iDMA legalizer's AR and AW a size of OffsetWidth, 3 on the 64-bit backend (idma_backend_wrapper.sv:43,156), idma_generated.sv:5891 gives the AR user '0, the AW user copies the request's user field (idma_generated.sv:5626,5923), which the register front end leaves at its zero default (idma_generated.sv:30969), idma_axi_write.sv:306 gives its W user '0, idma_backend_wrapper.sv:237-253 carry the request to the port through an axi_cut, and smc_data_accelerator_wrap.sv:205 connects it to axi_mst_mux_req[0] (smc_pkg.sv:338, DMA = 0). NOT waived: addr, id and data, every field the source does not tie, the data accelerator control path, every response user, the mailbox and log request prot, the local crossbar and the mux output's AR size. Retired by a source that drives the field, or a stage that no longer passes it through."
+ANNOTATION: "SMC-AXI-SIDEBAND-CONST: axi_in_req_i.{ar.prot,aw.prot} come from the literal 3'b001 that smc_input_fabric.sv:281-282,289-290 writes on the request in front of the remap (smc_pkg.sv:306). axi_out_req_o.{ar.prot,aw.prot} copy the same literal through the remap (axi_alias_remap.sv:142,167). Retired by a source that drives the net with another value, or a stage that no longer passes it through."
 Toggle axi_in_req_i.ar.prot "logic axi_in_req_i.ar.prot[2:0]"
 Toggle axi_in_req_i.aw.prot "logic axi_in_req_i.aw.prot[2:0]"
 Toggle axi_out_req_o.ar.prot "logic axi_out_req_o.ar.prot[2:0]"
@@ -482,7 +486,7 @@ Toggle axi_out_req_o.aw.prot "logic axi_out_req_o.aw.prot[2:0]"
 CHECKSUM: "2934829334 2312311699"
 ANNOTATION: "ModuleName: axi_alias_remap"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_input_fabric.u_smc_alias_remap_wrap.u_smc_mmio_alias_remap
-ANNOTATION: "SMC-AXI-SIDEBAND-CONST: idma_generated.sv:5884 and idma_generated.sv:5916 give the iDMA legalizer's AR and AW a size of OffsetWidth, 3 on the 64-bit backend (idma_backend_wrapper.sv:43,156), idma_generated.sv:5891 gives the AR user '0, the AW user copies the request's user field (idma_generated.sv:5626,5923), which the register front end leaves at its zero default (idma_generated.sv:30969), idma_axi_write.sv:306 gives its W user '0, idma_backend_wrapper.sv:237-253 carry the request to the port through an axi_cut, and smc_data_accelerator_wrap.sv:205 connects it to axi_mst_mux_req[0] (smc_pkg.sv:338, DMA = 0). NOT waived: addr, id and data, every field the source does not tie, the data accelerator control path, every response user, the mailbox and log request prot, the local crossbar and the mux output's AR size. Retired by a source that drives the field, or a stage that no longer passes it through."
+ANNOTATION: "SMC-AXI-SIDEBAND-CONST: Bit [1] of axi_in_req_i.{ar.prot,aw.prot} comes from the literal 3'b001 that smc_input_fabric.sv:281-282,289-290 writes on the request in front of the remap (smc_pkg.sv:306). Bit [1] of axi_out_req_o.{ar.prot,aw.prot} copies the same literal through the remap (axi_alias_remap.sv:142,167). Retired by a source that drives the net with another value, or a stage that no longer passes it through."
 Toggle axi_in_req_i.ar.prot [1] "logic axi_in_req_i.ar.prot[2:0]"
 Toggle axi_in_req_i.aw.prot [1] "logic axi_in_req_i.aw.prot[2:0]"
 Toggle axi_out_req_o.ar.prot [1] "logic axi_out_req_o.ar.prot[2:0]"
@@ -491,7 +495,7 @@ Toggle axi_out_req_o.aw.prot [1] "logic axi_out_req_o.aw.prot[2:0]"
 CHECKSUM: "1506416794 3323223258"
 ANNOTATION: "ModuleName: smc_local_fabric"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_local_fabric
-ANNOTATION: "SMC-AXI-SIDEBAND-CONST: idma_generated.sv:5884 and idma_generated.sv:5916 give the iDMA legalizer's AR and AW a size of OffsetWidth, 3 on the 64-bit backend (idma_backend_wrapper.sv:43,156), idma_generated.sv:5891 gives the AR user '0, the AW user copies the request's user field (idma_generated.sv:5626,5923), which the register front end leaves at its zero default (idma_generated.sv:30969), idma_axi_write.sv:306 gives its W user '0, idma_backend_wrapper.sv:237-253 carry the request to the port through an axi_cut, and smc_data_accelerator_wrap.sv:205 connects it to axi_mst_mux_req[0] (smc_pkg.sv:338, DMA = 0). NOT waived: addr, id and data, every field the source does not tie, the data accelerator control path, every response user, the mailbox and log request prot, the local crossbar and the mux output's AR size. Retired by a source that drives the field, or a stage that no longer passes it through."
+ANNOTATION: "SMC-AXI-SIDEBAND-CONST: Bits [2:1] of {local_axi_req_i,local_req_masked}.{ar.prot,aw.prot} hold zero because the input mux forwards one of the four requests, each of which carries the literal 3'b001 (smc_input_fabric.sv:281-282,286,289-290,293-294,339-369, smc_pkg.sv:306), connected at smc_fabric.sv:283,331 and copied at smc_local_fabric.sv:134. Retired by a source that drives the net with another value, or a stage that no longer passes it through."
 Toggle local_axi_req_i.ar.prot [2:1] "logic local_axi_req_i.ar.prot[2:0]"
 Toggle local_axi_req_i.aw.prot [2:1] "logic local_axi_req_i.aw.prot[2:0]"
 Toggle local_req_masked.ar.prot [2:1] "logic local_req_masked.ar.prot[2:0]"
@@ -500,6 +504,6 @@ Toggle local_req_masked.aw.prot [2:1] "logic local_req_masked.aw.prot[2:0]"
 CHECKSUM: "3776600721 4037824559"
 ANNOTATION: "ModuleName: smc_local_xbar"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_base.u_smc_fabric.u_smc_local_fabric.u_smc_local_xbar
-ANNOTATION: "SMC-AXI-SIDEBAND-CONST: idma_generated.sv:5884 and idma_generated.sv:5916 give the iDMA legalizer's AR and AW a size of OffsetWidth, 3 on the 64-bit backend (idma_backend_wrapper.sv:43,156), idma_generated.sv:5891 gives the AR user '0, the AW user copies the request's user field (idma_generated.sv:5626,5923), which the register front end leaves at its zero default (idma_generated.sv:30969), idma_axi_write.sv:306 gives its W user '0, idma_backend_wrapper.sv:237-253 carry the request to the port through an axi_cut, and smc_data_accelerator_wrap.sv:205 connects it to axi_mst_mux_req[0] (smc_pkg.sv:338, DMA = 0). NOT waived: addr, id and data, every field the source does not tie, the data accelerator control path, every response user, the mailbox and log request prot, the local crossbar and the mux output's AR size. Retired by a source that drives the field, or a stage that no longer passes it through."
+ANNOTATION: "SMC-AXI-SIDEBAND-CONST: Bits [2:1] of local_in_req_i.{ar.prot,aw.prot} hold zero because the input mux forwards one of the four requests, each of which carries the literal 3'b001 (smc_input_fabric.sv:281-282,286,289-290,293-294,339-369, smc_pkg.sv:306), connected at smc_fabric.sv:283,331 and smc_local_fabric.sv:134,152. Retired by a source that drives the net with another value, or a stage that no longer passes it through."
 Toggle local_in_req_i.ar.prot [2:1] "logic local_in_req_i.ar.prot[2:0]"
 Toggle local_in_req_i.aw.prot [2:1] "logic local_in_req_i.aw.prot[2:0]"

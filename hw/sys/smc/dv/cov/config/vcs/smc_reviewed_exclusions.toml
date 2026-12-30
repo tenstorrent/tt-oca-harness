@@ -144,21 +144,21 @@ reviewer = "DE + DV peer"
 [[class]]
 id = "R1-EFUSE-FIELDS"
 file = "smc_reviewed_field_exclusions.el"
-fact = "design engineering reviewed these eFuse image and field-map bits as not exercised by the SMC bench."
+fact = "design engineering reviewed these eFuse register-interface, sense-response, program-response and security-disable bits as not exercised by the SMC bench."
 retired_by = "an enrolled leaf that covers the point, or design engineering withdrawing the review"
 reviewer = "DE + DV peer"
 
 [[class]]
 id = "R2-FABRIC-WINDOWS"
 file = "smc_reviewed_field_exclusions.el"
-fact = "design engineering reviewed these fabric, filter and remap window and configuration bits as not exercised by the SMC bench."
+fact = "design engineering reviewed these fabric, filter, remap, hang-detector and internal-register interface bits as not exercised by the SMC bench."
 retired_by = "an enrolled leaf that covers the point, or design engineering withdrawing the review"
 reviewer = "DE + DV peer"
 
 [[class]]
 id = "R3-SHELL-PASSTHROUGH"
 file = "smc_reviewed_field_exclusions.el"
-fact = "design engineering reviewed these pass-through ports of the SMC hierarchy shells as not exercised by the SMC bench."
+fact = "design engineering reviewed these pass-through ports and wires of the SMC hierarchy shells as not exercised by the SMC bench."
 retired_by = "an enrolled leaf that covers the point, or design engineering withdrawing the review"
 reviewer = "DE + DV peer"
 
@@ -200,7 +200,7 @@ reviewer = "DE + DV peer"
 [[class]]
 id = "R9-PERIPHERAL-FIELDS"
 file = "smc_reviewed_field_exclusions.el"
-fact = "design engineering reviewed these peripheral (UART, I2C, GPIO, telemetry, mailbox, timer) bits as not exercised by the SMC bench."
+fact = "design engineering reviewed these peripheral and control-register bits (UART, I2C, GPIO, AVS, telemetry, mailbox, timer, reset unit, chip configuration, alias remap, base configuration and DFX control) as not exercised by the SMC bench."
 retired_by = "an enrolled leaf that covers the point, or design engineering withdrawing the review"
 reviewer = "DE + DV peer"
 

@@ -268,7 +268,7 @@ Condition 7 "2549274228" "(dst_inst[0].trig_control_e == TRIG_TRACE_ON) 1 -1" (2
 Condition 8 "2297543608" "(dst_inst[0].trig_control_e == TRIG_TRACE_OFF) 1 -1" (2 "1")
 
 CHECKSUM: "2496313891 1220561261"
-ANNOTATION: "SMC-P6-LC-STATE-OFF: smc_efuse_wrapper instantiates the eFuse with HAS_LC_STATE = 0, so the lifecycle-state arms of the interface controller, the shadow registers, their access control and the guard are never entered and the RMA token comparisons they hold have no access that can reach them. The fuse-sense, security-disable and image-lock terms outside those arms stay graded."
+ANNOTATION: "SMC-P6-LC-STATE-OFF: the branch needs HAS_LC_STATE, which is 0 (smc_efuse_wrapper.sv:372, efuse_interface_controller.sv:913). Retired by an SMC build that sets HAS_LC_STATE."
 MODULE: efuse_guard
 Branch 2 "2899559061" "HAS_LC_STATE" (2) "HAS_LC_STATE 1,0,0"
 
@@ -1241,13 +1241,13 @@ Condition 28 "1510768139" "(incoming_packet | retry_data_packet_tx | retry_ts_pa
 CHECKSUM: "2215548681 2276335574"
 ANNOTATION: "ModuleName: pwm_reg_top"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_pwm_wrap.u_pwm.u_reg
-ANNOTATION: "SMC-RACL-OFF: the PWM register top is built with EnableRacl 0, its policy inputs are tied to zero and its RACL error output is open, so the policies, role vectors and error log fields are constant and no hit lacks its permission. Retired by a PWM instance with RACL enabled."
+ANNOTATION: "SMC-RACL-OFF: racl_addr_hit_read and racl_addr_hit_write copy addr_hit because RACL is not built (pwm_wrap.sv:149, pwm_reg_top.sv:959-960), so the row of pwm_reg_top.sv:967-968 that needs an address hit without a permitted hit cannot occur. Retired by a PWM instance with RACL enabled."
 Condition 23 "4218473242" "(((|addr_hit)) & ((reg_re & ((~|racl_addr_hit_read))) | (reg_we & ((~|racl_addr_hit_write))))) 1 -1" (3 "11")
 
 CHECKSUM: "3761532941 1815855212"
 ANNOTATION: "ModuleName: tlul_adapter_reg"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_pwm_wrap.u_pwm.u_reg.u_reg_if
-ANNOTATION: "SMC-TLUL-CONST: axi_lite_to_tlul issues one TL-UL request shape: word-aligned address, size 2, zero source, mask integrity and user fields, and opcodes GET, PUT_FULL and PUT_PARTIAL only; the register adapter echoes or ties the response fields and the integrity generators are off. Retired by a host that issues other sizes or opcodes, or integrity generation switched on."
+ANNOTATION: "SMC-TLUL-CONST: addr_align_err needs a write whose address is not word aligned, and axi_lite_to_tlul.sv:86 aligns each address. instr_error needs an instruction fetch, and axi_lite_to_tlul.sv:128 sends the literal MuBi4False. err_internal on a read without error_i or wr_req needs one of those or an illegal request, and axi_lite_to_tlul.sv:86,126-128,167-169 sends a read that is aligned, of size 2, with a full mask. On a write, axi_lite_to_tlul.sv:206-209 sends a full put only with a full strobe and a partial put otherwise, so no write is illegal either. So the rows of tlul_adapter_reg.sv:162,163,222 that need them cannot occur. Retired by a host that issues other sizes or opcodes, or the adapter's integrity generation switched on."
 Condition 3 "2201410814" "(error_i || err_internal || wr_req) 1 -1" (3 "010")
 Condition 4 "1341755016" "(error_i || err_internal) 1 -1" (2 "01")
 Condition 17 "2767874550" "(addr_align_err | tl_err | instr_error | intg_error) 1 -1" (3 "0010")
@@ -1256,7 +1256,7 @@ Condition 17 "2767874550" "(addr_align_err | tl_err | instr_error | intg_error) 
 CHECKSUM: "647191779 3885333473"
 ANNOTATION: "ModuleName: tlul_err"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_pwm_wrap.u_pwm.u_reg.u_reg_if.u_err
-ANNOTATION: "SMC-TLUL-CONST: axi_lite_to_tlul issues one TL-UL request shape: word-aligned address, size 2, zero source, mask integrity and user fields, and opcodes GET, PUT_FULL and PUT_PARTIAL only; the register adapter echoes or ties the response fields and the integrity generators are off. Retired by a host that issues other sizes or opcodes, or integrity generation switched on."
+ANNOTATION: "SMC-TLUL-CONST: the size is the literal 2 (axi_lite_to_tlul.sv:127), so the size-1 arm, which holds the two selects on address bit 1, does not run (tlul_err.sv:77-82). The instruction type is the literal MuBi4False (axi_lite_to_tlul.sv:128), so instr_wr_err and instr_type_err stay low. tl_i.a_opcode is GET, PUT_FULL_DATA or PUT_PARTIAL_DATA (axi_lite_to_tlul.sv:126,167,207,209), so opcode_allowed stays high. The address is word aligned (axi_lite_to_tlul.sv:86), so addr_sz_chk and mask_chk are high on each valid request. op_get comes with a full mask (axi_lite_to_tlul.sv:169) and a full write with each strobe set (axi_lite_to_tlul.sv:206-207), so fulldata_chk is low on neither. Retired by a host that issues other sizes or opcodes, or the adapter's integrity generation switched on."
 Condition 1 "4001409645" "(tl_i.a_address[1] ? ((~|(tl_i.a_mask & 4'b0011))) : ((~|(tl_i.a_mask & 4'b1100)))) 1 -1" (1 "0")
 Condition 1 "4001409645" "(tl_i.a_address[1] ? ((~|(tl_i.a_mask & 4'b0011))) : ((~|(tl_i.a_mask & 4'b1100)))) 1 -1" (2 "1")
 Condition 2 "1185432721" "(tl_i.a_address[1] ? ((&tl_i.a_mask[3:2])) : ((&tl_i.a_mask[1:0]))) 1 -1" (1 "0")
@@ -1273,14 +1273,14 @@ Condition 14 "2774296200" "(op_get | op_partial | fulldata_chk) 1 -1" (4 "100")
 CHECKSUM: "2058941780 3658152227"
 ANNOTATION: "ModuleName: efuse_shadow_regs"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_efuse_wrapper.u_efuse_interface_controller.gen_supplementary_shadow_regs.u_efuse_supplementary_shadow_regs
-ANNOTATION: "SMC-FIELD-LOCK-CONST: the supplementary eFuse map locks every field by WriteUnlock and ReadUnlock, and the main map has one WriteSetOnly field, so the other software lock bits stay zero and no supplementary write is setup-only. Retired by a map field with another lock kind."
+ANNOTATION: "SMC-FIELD-LOCK-CONST: write_setup_only is zero because no entry of the supplementary map is WriteSetOnly (smc_efuse_pkg.sv:314,318, efuse_shadow_reg_access_control.sv:111), so the rows of efuse_shadow_regs.sv:406-407 that need it high cannot occur. Retired by a map field with another lock kind."
 Condition 39 "1455868245" "(write_setup_only && ((!is_lc_state_access))) 1 -1" (3 "11")
 Condition 40 "2459622571" "(write_setup_only && is_lc_state_access) 1 -1" (2 "10")
 
 CHECKSUM: "1826608267 653161081"
 ANNOTATION: "ModuleName: efuse_shadow_reg_access_control"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_efuse_wrapper.u_efuse_interface_controller.gen_supplementary_shadow_regs.u_efuse_supplementary_shadow_regs.u_efuse_shadow_reg_access_control
-ANNOTATION: "SMC-FIELD-LOCK-CONST: the supplementary eFuse map locks every field by WriteUnlock and ReadUnlock, and the main map has one WriteSetOnly field, so the other software lock bits stay zero and no supplementary write is setup-only. Retired by a map field with another lock kind."
+ANNOTATION: "SMC-FIELD-LOCK-CONST: sw_lock_bits is zero because each entry of the supplementary map carries WriteUnlock and ReadUnlock or a zero lock (smc_efuse_pkg.sv:131,134,314,318), so the rows of efuse_shadow_reg_access_control.sv:111 that need 2'b10 on its bits [2:1] cannot occur. Retired by a map field with another lock kind."
 Condition 6 "1964532554" "(((!hw_write_locked)) && (sw_lock_bits[2:1] == 2'b10)) 1 -1" (1 "01")
 Condition 6 "1964532554" "(((!hw_write_locked)) && (sw_lock_bits[2:1] == 2'b10)) 1 -1" (3 "11")
 Condition 7 "1377365955" "(sw_lock_bits[2:1] == 2'b10) 1 -1" (2 "1")
@@ -1288,7 +1288,7 @@ Condition 7 "1377365955" "(sw_lock_bits[2:1] == 2'b10) 1 -1" (2 "1")
 CHECKSUM: "2496313891 3583452208"
 ANNOTATION: "ModuleName: efuse_guard"
 INSTANCE: smc_uvm_top.u_dut.u_smc.u_smc_peripherals.u_smc_efuse_wrapper.u_efuse_interface_controller.u_efuse_guard
-ANNOTATION: "SMC-P6-LC-STATE-OFF: smc_efuse_wrapper instantiates the eFuse with HAS_LC_STATE = 0, so the lifecycle-state arms of the interface controller, the shadow registers, their access control and the guard are never entered and the RMA token comparisons they hold have no access that can reach them. The fuse-sense, security-disable and image-lock terms outside those arms stay graded."
+ANNOTATION: "SMC-P6-LC-STATE-OFF: token_write_lock keeps its zero default (efuse_guard.sv:147,150) and sensed_rma_sip_level decodes the constant pair 2'b10 to zero (efuse_guard.sv:124-132, efuse_shadow_regs.sv:626), because HAS_LC_STATE is 0 (smc_efuse_wrapper.sv:372, efuse_interface_controller.sv:702,913), so the rows that need one of them high cannot occur. Retired by an SMC build that sets HAS_LC_STATE."
 Condition 13 "2245207315" "(field_write_lock || token_write_lock) 1 -1" (2 "01")
 Condition 15 "3358436520" "(sensed_rma_sip_level && ((!sensed_rma_sip_sigint))) 1 -1" (2 "10")
 Condition 15 "3358436520" "(sensed_rma_sip_level && ((!sensed_rma_sip_sigint))) 1 -1" (3 "11")
