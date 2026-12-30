@@ -88,7 +88,7 @@ transfer and keeps them for its later chunks. It takes
 `HARDWARE_HANDSHAKE_ENABLE`, `RANGE_VALID`, `ENABLED_MEMORY_RANGE_BASE` and
 `ENABLED_MEMORY_RANGE_LIMIT` at every start, so a range narrowed or locked
 between chunks bounds the next chunk. The upstream DMA takes all of them at the
-first start only. A start with `TOTAL_DATA_SIZE` above 2^32 minus the bytes per transaction ends in `ERROR_CODE.SIZE_ERROR`. If one side of a transfer has address-space ID `0x7` and the other side has a different ID, the start needs the whole buffer on the `0x7` side inside the enabled memory range, from `ENABLED_MEMORY_RANGE_BASE` to `ENABLED_MEMORY_RANGE_LIMIT` inclusive: `CHUNK_DATA_SIZE` bytes if that side has `WRAP` set, otherwise all bytes left of `TOTAL_DATA_SIZE`. If not, it ends in `ERROR_CODE.SRC_ADDR_ERROR` or `ERROR_CODE.DST_ADDR_ERROR`. No such start moves data.
+first start only. A start with `TOTAL_DATA_SIZE` above 2^32 minus the bytes per transaction ends in `ERROR_CODE.SIZE_ERROR`. If one side of a transfer has address-space ID `0x7` and the other side has a different ID, the start needs the whole buffer on the `0x7` side inside the enabled memory range, from `ENABLED_MEMORY_RANGE_BASE` to `ENABLED_MEMORY_RANGE_LIMIT` inclusive: `CHUNK_DATA_SIZE` bytes if that side has `WRAP` set, otherwise all bytes left of `TOTAL_DATA_SIZE`. If not, it ends in `ERROR_CODE.SRC_ADDR_ERROR` or `ERROR_CODE.DST_ADDR_ERROR`. If exactly one side has ID `0x7`, a start that ends in `ERROR_CODE.SIZE_ERROR` can also set the address error of that side. No such start moves data.
 
 [[sep-dma-no-bytes-left]]
 A start with no bytes left is a later-chunk start made once the bytes already
