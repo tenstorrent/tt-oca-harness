@@ -96,7 +96,7 @@ ports) may change in any release; the notes list what an adopter must change.
   `TOTAL_DATA_SIZE` above 2^32 minus the bytes per transaction, which the byte
   counters cannot reach, now ends the start in `SIZE_ERROR`; before, the
   transfer did not stop. Vendored OpenTitan takes the range and total size
-  changes of lowRISC/opentitan#33218.
+  changes of lowRISC/opentitan#33218 from tenstorrent/tt-opentitan#8 (#4754).
 - The SMC DV firmware driver returned only bits 7:0 of the Bus Error Unit
   `PHYS_ADDR` from `metal_buserror_get_event_address()`. It now returns the
   full address (#4662).
