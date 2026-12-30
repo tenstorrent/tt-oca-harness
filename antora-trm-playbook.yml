@@ -31,6 +31,10 @@ content:
       branches: HEAD
       start_path: doc/starting
       edit_url: false
+    - url: .
+      branches: HEAD
+      start_path: doc/verification
+      edit_url: false
 asciidoc:
   attributes:
     kroki-default-format: svg
