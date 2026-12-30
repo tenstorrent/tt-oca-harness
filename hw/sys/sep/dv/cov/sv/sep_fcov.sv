@@ -2908,7 +2908,9 @@ module sep_fcov (
       ((dgr_dasid != 4'h7) || (dma_reg2hw_i.dst_addr_hi.q == 32'h0));
   // Between a SoC space and OT internal, the OT buffer lies in the enabled
   // range: CHUNK_DATA_SIZE bytes if it wraps, else TOTAL_DATA_SIZE bytes
-  // (doc/theory_of_operation.md:298-308).
+  // (doc/theory_of_operation.md:298-308). The model takes the whole total from
+  // the programmed address. The engine takes the bytes left from its current
+  // address, which is the same only at the first start of a transfer.
   wire [32:0] dgr_src_end = dgr_src + 33'(dma_reg2hw_i.src_config.wrap.q ? dgr_chunk : dgr_total);
   wire [32:0] dgr_dst_end = dgr_dst + 33'(dma_reg2hw_i.dst_config.wrap.q ? dgr_chunk : dgr_total);
   wire        dgr_src_in = (dgr_src >= dgr_rbase) && (dgr_src_end <= dgr_rlimit + 33'd1);
