@@ -122,6 +122,17 @@ async def complete_read(dut) -> None:
     dut.snoop_r_last_i.value = 0
 
 
+async def uncomplete_read(dut) -> None:
+    """One read beat that is not the last: r_valid & r_ready with r_last low."""
+    dut.snoop_r_valid_i.value = 1
+    dut.snoop_r_ready_i.value = 1
+    dut.snoop_r_last_i.value = 0
+    await RisingEdge(dut.clk)
+    dut.snoop_r_valid_i.value = 0
+    dut.snoop_r_ready_i.value = 0
+    dut.snoop_r_last_i.value = 0
+
+
 async def issue_write(dut) -> None:
     """One outstanding write: a single rising edge on aw_valid (no ready needed)."""
     dut.snoop_aw_valid_i.value = 1
