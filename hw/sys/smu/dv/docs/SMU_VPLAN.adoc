@@ -13305,7 +13305,7 @@ These tests have no SV-UVM twin, because the `remote_bitbang` server that drives
 |`CHK-ABRMEM-NONVAC` |ordered simulation-time fence SETUP < KAT < PASS with a non-zero access count in each term, and every compare read at least one word
 |===
 
-The first checker that fails in an operation ends the run, because the state of the engine after a wrong answer is not defined. An access that does not answer OKAY and an expired status wait fail the checker of the operation in progress.
+The first checker that fails in an operation ends the run, because the state of the engine after a wrong answer is not defined. An access that does not answer OKAY and an expired status wait fail the checker of the operation in progress. The guard is evaluated on every exit, so after an early end it also names the channels that the skipped operations would have used; the checker of the failed operation is then the verdict.
 
 *Observations*:
 
