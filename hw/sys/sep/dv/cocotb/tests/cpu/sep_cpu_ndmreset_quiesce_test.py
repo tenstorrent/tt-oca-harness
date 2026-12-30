@@ -159,7 +159,10 @@ Checks:
                      ``anyhavereset`` read 1 after the restart and 0 after a
                      ``dmcontrol`` write with ``ackhavereset`` = 1, and
                      ``allrunning`` reads 1 after the restart (RISC-V External
-                     Debug Support 0.13.2, ``dmstatus``, ``dmcontrol``).
+                     Debug Support 0.13.2, ``dmstatus``, ``dmcontrol``). In
+                     legs Q and R both bits read 0 in the ``dmstatus`` read of
+                     CHK-NDM-HOLD, and 1 with ``allunavail`` and ``anyunavail``
+                     1 while the ``ndmreset`` core reset is asserted.
   CHK-NDM-SBA      : in each leg, after the restart a debug-module system-bus
                      write of a drawn word to the mailbox returns ``sberror``
                      0, and the mailbox records that word at its offset.
@@ -304,6 +307,7 @@ DMSTATUS_ALLRUNNING = 1 << 11
 DMSTATUS_ALLHALTED = 1 << 9
 DMSTATUS_ANYHALTED = 1 << 8
 UNAVAIL = DMSTATUS_ALLUNAVAIL | DMSTATUS_ANYUNAVAIL
+HAVERESET = DMSTATUS_ALLHAVERESET | DMSTATUS_ANYHAVERESET
 HALTED = DMSTATUS_ALLHALTED | DMSTATUS_ANYHALTED
 
 # cpu_ndmreset_probe_o bits.
@@ -657,10 +661,9 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
         st = await self.dmi.dmi_read(DM_DMSTATUS)
         await self.dmi.dmi_write(DM_DMCONTROL, DMCONTROL_DMACTIVE | DMCONTROL_ACKHAVERESET)
         ack = await self.dmi.dmi_read(DM_DMSTATUS)
-        both = DMSTATUS_ALLHAVERESET | DMSTATUS_ANYHAVERESET
         self._grade(
             "CHK-NDM-HAVERESET",
-            st & both == both and st & DMSTATUS_ALLRUNNING and not ack & both,
+            st & HAVERESET == HAVERESET and st & DMSTATUS_ALLRUNNING and not ack & HAVERESET,
             f"leg={label} dmstatus_after_restart=0x{st:08x} after_ack=0x{ack:08x} "
             "expect havereset=1/1 allrunning=1 then havereset=0/0",
         )
@@ -790,6 +793,13 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
             f"aw_no_w,w_no_b,writes,lsu_reads,ifu_reads)={inflight} halted_before_fall="
             f"{int(bool(halted_before))} valid_drops={drops[:4]} expect in_flight="
             f"{NOTHING_IN_FLIGHT} halted=1 drops=[]",
+        )
+        in_rst = await self.dmi.dmi_read(DM_DMSTATUS)
+        self._grade(
+            "CHK-NDM-HAVERESET",
+            not st & HAVERESET and in_rst & (UNAVAIL | HAVERESET) == UNAVAIL | HAVERESET,
+            f"leg={label} dmstatus_in_wait=0x{st:08x} in_core_reset=0x{in_rst:08x} expect "
+            "havereset=0/0 then havereset=1/1 unavail=1/1",
         )
         self._halt_pulses(label, [("request", set_clk, fall or self.clk, False)])
         await self._restart_and_sba(label, mark)
@@ -1226,7 +1236,7 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
             st = await self.dmi.dmi_read(DM_DMSTATUS)
             self._ctrl(
                 "CTRL-NDM-HAVERESET-ACK",
-                not st & (DMSTATUS_ALLHAVERESET | DMSTATUS_ANYHAVERESET),
+                not st & HAVERESET,
                 f"dmstatus=0x{st:08x}",
             )
             if self.forced_halt:

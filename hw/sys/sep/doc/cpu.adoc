@@ -379,9 +379,9 @@ again when the core leaves that reset. Until then, the request stays pending,
 the core reset waits and `dmstatus` reports the hart unavailable. The wait has
 no limit. A core with an access to a target that never answers does not halt,
 and `ndmreset` does not reset it. `dmstatus` also reports the hart unavailable
-while the core is in reset, so a debugger cannot tell a core that cannot halt
-from a core in reset. A write of `dmcontrol.dmactive` = 0 cancels the pending
-request, as described below.
+while the core is in reset. To tell the two apart, write `ackhavereset` = 1
+before `ndmreset`: `allhavereset` reads 0 until a core reset asserts, then 1. A
+write of `dmcontrol.dmactive` = 0 cancels the pending request (see below).
 
 The forced debug halt of the core is one exception. The core CSR `mfdht` enables
 it and sets its timeout; it is disabled after a core reset. When the timeout
