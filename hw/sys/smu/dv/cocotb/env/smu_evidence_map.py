@@ -2974,6 +2974,74 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "proof-path waits",
         ),
     ],
+    "smu_sep_abr_mem_kat_test": [
+        (
+            "CHK-ABRMEM-KEYGEN",
+            "CHK-ABRMEM-KEYGEN",
+            "ML-DSA-87 key generation from the ACVP seed: the 648 words of MLDSA_PUBKEY read over "
+            "ext_in equal the ACVP public key",
+        ),
+        (
+            "CHK-ABRMEM-SIGN",
+            "CHK-ABRMEM-SIGN",
+            "ML-DSA-87 deterministic external-mu signing with the ACVP private key: the 1157 "
+            "words of MLDSA_SIGNATURE equal the ACVP signature",
+        ),
+        (
+            "CHK-ABRMEM-VERIFY-ACCEPT",
+            "CHK-ABRMEM-VERIFY-ACCEPT",
+            "ML-DSA-87 verification of the ACVP valid case: the 16 words of MLDSA_VERIFY_RES "
+            "equal the leading 16 words of the submitted signature",
+        ),
+        (
+            "CHK-ABRMEM-VERIFY-READBACK",
+            "CHK-ABRMEM-VERIFY-READBACK",
+            "after the verification the 648 public key words and the 1157 signature words written "
+            "over ext_in read back as written",
+        ),
+        (
+            "CHK-ABRMEM-VERIFY-REJECT",
+            "CHK-ABRMEM-VERIFY-REJECT",
+            "ML-DSA-87 verification of an ACVP invalid case: MLDSA_VERIFY_RES differs from the "
+            "leading 16 words of the submitted signature",
+        ),
+        (
+            "CHK-ABRMEM-KEM-KEYGEN",
+            "CHK-ABRMEM-KEM-KEYGEN",
+            "ML-KEM-1024 key generation from the ACVP seeds: the encapsulation key and the "
+            "decapsulation key equal the ACVP words",
+        ),
+        (
+            "CHK-ABRMEM-KEM-ENCAPS",
+            "CHK-ABRMEM-KEM-ENCAPS",
+            "ML-KEM-1024 encapsulation of the ACVP message: the ciphertext and the shared key "
+            "equal the ACVP words",
+        ),
+        (
+            "CHK-ABRMEM-KEM-DECAPS",
+            "CHK-ABRMEM-KEM-DECAPS",
+            "ML-KEM-1024 decapsulation of the ACVP valid case: the shared key equals the ACVP "
+            "words",
+        ),
+        (
+            "CHK-ABRMEM-KEM-REJECT",
+            "CHK-ABRMEM-KEM-REJECT",
+            "ML-KEM-1024 decapsulation of an ACVP modified ciphertext: the shared key equals the "
+            "ACVP implicit-rejection words",
+        ),
+        (
+            "CHK-ABRMEM-TIMEOUT-PATHS",
+            "CHK-ABRMEM-TIMEOUT-PATHS",
+            "every bounded wait logs its bound, cycles used and last state, none expires, and the "
+            "sites per step and kind match the step list",
+        ),
+        (
+            "CHK-ABRMEM-NONVAC",
+            "CHK-ABRMEM-NONVAC",
+            "ordered simulation-time fence SETUP < KAT < PASS with accesses in each term, and "
+            "every known-answer checker read a non-zero number of words",
+        ),
+    ],
     "smu_sep_isolate_drain_test": [
         (
             "CHK-ISODRAIN-OTBN-HOLD",
