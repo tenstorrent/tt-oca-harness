@@ -111,7 +111,7 @@ ports) may change in any release; the notes list what an adopter must change.
   system bus. The wait has no limit, so a core with an access to a target that
   never answers needs a SEP reset. A forced debug halt (`mfdht`) abandons the
   accesses in progress and also needs a SEP reset.
-  Vendored VeeR EL2 pins tt-Cores-VeeR-EL2 `15d32ec2`, which carries the change
+  Vendored VeeR EL2 pins tt-Cores-VeeR-EL2 `555b4e90`, which carries the change
   (#4100).
 
 ## [0.8.1] - 2026-12-23 (Beta)

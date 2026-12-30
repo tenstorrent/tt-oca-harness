@@ -89,7 +89,8 @@ Legs DA and DR (request cleared by a debug-module reset). As leg Q up to the
 ``dbg_rstb_i`` = 0 for ``DBG_PULSE`` clocks (leg DR), releases the stall,
 watches the core for ``Q_HOLD`` clocks, writes ``dmcontrol`` = ``dmactive`` and
 reads ``dmstatus``. It then writes ``dmactive`` | ``ndmreset`` to reset the
-halted core, writes ``dmcontrol`` = ``dmactive`` and waits for the restart.
+halted core, writes ``dmcontrol`` = 0 (leg DA) or ``dmactive`` (leg DR) and waits
+for the restart. Leg DA writes ``dmactive`` after the reset release.
 
 Legs SP, SM, SZ and SI (core state). The bench holds no response. It brings the
 core into a state and then writes ``dmcontrol`` = ``dmactive`` | ``ndmreset``:
@@ -172,7 +173,10 @@ Checks:
                      ``allhalted`` and ``anyhalted`` 1 and ``allunavail`` and
                      ``anyunavail`` 0.
   CHK-NDM-RESTART  : in each leg, after the ``ndmreset`` clear the core reset
-                     releases and the routine stores ``BOOT`` and a count.
+                     releases and the routine stores ``BOOT`` and a count. In
+                     leg DA, where ``dmactive`` = 0 is the clear, the release
+                     comes as many clocks after the write strobe as in leg Q,
+                     so the core reset ends on a clock and not at once.
   CHK-NDM-HAVERESET: in each leg, ``dmstatus.allhavereset`` and
                      ``anyhavereset`` read 1 after the restart and 0 after a
                      ``dmcontrol`` write with ``ackhavereset`` = 1, and
@@ -765,20 +769,27 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
             f"ar=r_last>0 on one clock within {DRAIN_BOUND} clk_i cycles"
         )
 
-    async def _restart_and_sba(self, label: str, mark: int, after_clear=None) -> None:
+    async def _restart_and_sba(
+        self, label: str, mark: int, after_clear=None, clear: int = DMCONTROL_DMACTIVE
+    ) -> None:
         """Clear ndmreset; grade the restart, havereset, the system-bus write and stale responses."""
         c = self.core
         n_rise = len(c.rises)
-        clr = await self._dmcontrol(DMCONTROL_DMACTIVE)
+        clr = await self._dmcontrol(clear)
         if after_clear:
             await after_clear()
         rose = await self._clocks_until(lambda: len(c.rises) > n_rise, RISE_BOUND)
+        self.release_clks[label] = c.rises[-1] - clr if rose else None
+        on_clock = label != "DA" or self.release_clks["DA"] == self.release_clks["Q"]
+        if clear != DMCONTROL_DMACTIVE:
+            await self._dmcontrol(DMCONTROL_DMACTIVE)
         booted = rose and await self._boot(mark, f"leg {label} restart")
         self._grade(
             "CHK-NDM-RESTART",
-            booted,
-            f"leg={label} clear_strobe_clk={clr} reset_release_clk="
-            f"{c.rises[-1] if rose else 'none'} boot_and_count={int(booted)}",
+            booted and on_clock,
+            f"leg={label} clear=0x{clear:x} clear_strobe_clk={clr} reset_release_clk="
+            f"{c.rises[-1] if rose else 'none'} boot_and_count={int(booted)} "
+            f"release_clks={self.release_clks[label]}",
         )
         await self._havereset(label)
         ok, text = await self._sba_word()
@@ -1174,7 +1185,8 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
             f"leg={label} ndmreset of the halted core: set_strobe_clk={rec_clk} "
             f"core_rst_fall_clk={c.falls[n_fall] if fell else None}",
         )
-        await self._restart_and_sba(label, mark)
+        clear = 0 if label == "DA" else DMCONTROL_DMACTIVE
+        await self._restart_and_sba(label, mark, clear=clear)
 
     async def _leg_state(self, label: str) -> None:
         """Write ndmreset with the core in the state that the pin of ``STATES[label]`` causes."""
@@ -1312,6 +1324,8 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
         self.clk = 0
         self._stop = False
         self.strobes: list[int] = []
+        # Clocks from the strobe of the clearing write to the core reset release, for each leg.
+        self.release_clks: dict[str, int | None] = {}
         self.core = _Core()
         self.leg = "-"
         self.forced_halt = "sep_ndm_forced_halt" in cocotb.plusargs
