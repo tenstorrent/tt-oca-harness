@@ -3042,6 +3042,38 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "every known-answer checker read a non-zero number of words",
         ),
     ],
+    "smu_sep_otbn_mem_walk_test": [
+        (
+            "CHK-OTBNMEM-IDLE",
+            "CHK-OTBNMEM-IDLE",
+            "OTBN STATUS reads 0x00 (IDLE) after the entropy stack is up, and again after the "
+            "memory walk",
+        ),
+        (
+            "CHK-OTBNMEM-IMEM",
+            "CHK-OTBNMEM-IMEM",
+            "1024 seeded random words written to OTBN IMEM over ext_in read back OKAY and unchanged "
+            "after both memories were written",
+        ),
+        (
+            "CHK-OTBNMEM-DMEM",
+            "CHK-OTBNMEM-DMEM",
+            "2048 seeded random words written to OTBN DMEM over ext_in read back OKAY and unchanged "
+            "after both memories were written",
+        ),
+        (
+            "CHK-OTBNMEM-TIMEOUT-PATHS",
+            "CHK-OTBNMEM-TIMEOUT-PATHS",
+            "every bounded wait logs its bound, cycles used and last state, none expires, and the "
+            "sites per step and kind match the step list",
+        ),
+        (
+            "CHK-OTBNMEM-NONVAC",
+            "CHK-OTBNMEM-NONVAC",
+            "ordered simulation-time fence SETUP < WALK < PASS with accesses in each term, and both "
+            "memory checkers read a non-zero number of words",
+        ),
+    ],
     "smu_sep_isolate_drain_test": [
         (
             "CHK-ISODRAIN-OTBN-HOLD",

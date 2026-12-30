@@ -51,7 +51,7 @@ import sys
 from collections import Counter
 
 import cocotb
-from cocotb.triggers import ClockCycles, RisingEdge, with_timeout
+from cocotb.triggers import ClockCycles, RisingEdge, SimTimeoutError, with_timeout
 from ocah_axi_vip import RESP_OKAY, resp_name, worst_resp
 
 from seq_lib.smu_compose_helpers import hier
@@ -148,7 +148,6 @@ READY_BOUND = 100_000
 COMMAND_BOUND = 1_500_000
 POLL_GAP = 200
 KAT_ID = 0x30
-FENCE = ("SETUP", "KAT")
 LEGS = (
     "KEYGEN",
     "SIGN",
@@ -269,7 +268,18 @@ class _LegFailed(Exception):
 
 
 class smu_sep_abr_mem_kat_test_seq(smu_sep_reset_inflight_test_seq):
-    """ML-DSA-87 and ML-KEM-1024 known answers over ``ext_in``."""
+    """ML-DSA-87 and ML-KEM-1024 known answers over ``ext_in``.
+
+    ``smu_sep_otbn_mem_walk_test_seq`` replaces the class values below and ``_main``.
+    """
+
+    TAG = "ABRMEM"
+    PORTS = (("abr_mem_req_o", REQ_FIELDS), ("abr_mem_rsp_i", RSP_FIELDS))
+    ENABLES = (".we", ".re")
+    FENCE = ("SETUP", "KAT")
+    # The step list: wait sites of S2, and the checkers that compare words read back.
+    S2_SITES = Counter({kind: n * len(LEGS) for kind, n in LEG_SITES.items()})
+    WORD_CHECKERS = len(LEGS) + 1
 
     def __init__(self, test) -> None:
         super().__init__(test)
@@ -278,6 +288,7 @@ class smu_sep_abr_mem_kat_test_seq(smu_sep_reset_inflight_test_seq):
         self.kat_cyc = 0
         self.taps: tuple[_PortTap, ...] = ()
         self.compared: dict[str, int] = {}
+        self.leg = "SETUP"
 
     # ---- transport -----------------------------------------------------------------------
 
@@ -290,17 +301,18 @@ class smu_sep_abr_mem_kat_test_seq(smu_sep_reset_inflight_test_seq):
                 tap.sample()
 
     async def _finish_access(self, event, addr: int, nbytes: int, write: bool) -> tuple[int, ...]:
+        kind = "write" if write else "read"
         try:
             await with_timeout(event.wait(), round(EXT_IN_BOUND * self.period), "ns")
-        except Exception as exc:
-            self._site("ext_in", f"0x{addr:08x}", EXT_IN_BOUND, EXT_IN_BOUND, "no response", True)
-            raise AssertionError(f"no ext_in response at SEP-local 0x{addr:08x}") from exc
+        except SimTimeoutError:
+            self._expire("ext_in", f"0x{addr:08x}", EXT_IN_BOUND, EXT_IN_BOUND, "no response")
+            self._fail(self.leg, f"no response to the {kind} at SEP-local 0x{addr:08x}")
         self._count()
         resp = worst_resp(getattr(event.data, "resp", None))
         if resp != RESP_OKAY:
-            raise AssertionError(
-                f"ext_in {'write' if write else 'read'} at SEP-local 0x{addr:08x} answered "
-                f"{resp_name(resp)}, expected OKAY"
+            self._fail(
+                self.leg,
+                f"the {kind} at SEP-local 0x{addr:08x} answered {resp_name(resp)}, expected OKAY",
             )
         return () if write else _lanes(event.data.data, nbytes)
 
@@ -348,34 +360,49 @@ class smu_sep_abr_mem_kat_test_seq(smu_sep_reset_inflight_test_seq):
 
     # ---- one operation -------------------------------------------------------------------
 
-    async def _status(self, leg: str, engine: str, what: str, field: str, want: bool, bound: int):
-        """Poll STATUS until ``field`` has the wanted level; an expiry or ERROR fails the leg."""
-        _, addr, _, masks = ENGINES[engine]
+    def _expire(self, kind: str, label: str, bound: int, used: int, last: str) -> None:
+        """Record an expired wait; the caller fails the leg by its checker name."""
+        soft, self.soft = self.soft, True
+        try:
+            self._site(kind, label, bound, used, last, True)
+        finally:
+            self.soft = soft
+
+    async def _poll(self, leg: str, what: str, addr: int, reached, broken, bound: int) -> int:
+        """Read ``addr`` until ``reached``; ``broken`` or the bound fails the leg."""
         start = self.kat_cyc
         while True:
             value = await self._word(addr)
             used = self.kat_cyc - start
-            reached = bool(value & masks[field]) == want
-            error = bool(value & masks["ERROR"])
-            if error or reached or used >= bound:
+            if broken(value) or reached(value) or used >= bound:
                 break
             await ClockCycles(self.dut.clk_smu_i, POLL_GAP)
-        ok = reached and not error
-        soft, self.soft = self.soft, True
-        try:
-            self._site("status", f"{leg}_{what}", bound, used, f"STATUS=0x{value:08x}", not ok)
-        finally:
-            self.soft = soft
-        if not ok:
-            self._fail(leg, f"{what}: STATUS=0x{value:08x} after {used} clk_smu_i")
+        last = f"0x{value:08x}"
+        if broken(value) or not reached(value):
+            self._expire("status", f"{leg}_{what}", bound, used, last)
+            self._fail(leg, f"{what}: SEP-local 0x{addr:08x} reads {last} after {used} clk_smu_i")
+        self._site("status", f"{leg}_{what}", bound, used, last, False)
         return used
 
+    async def _status(self, leg: str, engine: str, what: str, field: str, want: bool, bound: int):
+        """Wait for one STATUS field; STATUS.ERROR fails the leg."""
+        _, addr, _, masks = ENGINES[engine]
+        return await self._poll(
+            leg,
+            what,
+            addr,
+            lambda value: bool(value & masks[field]) == want,
+            lambda value: bool(value & masks["ERROR"]),
+            bound,
+        )
+
     def _fail(self, leg: str, why: str) -> None:
-        self._verdict(f"CHK-ABRMEM-{leg}", f"CHK-ABRMEM-{leg}: {why}", False, True)
+        self._verdict(f"CHK-{self.TAG}-{leg}", f"CHK-{self.TAG}-{leg}: {why}", False, True)
         raise _LegFailed(leg)
 
     async def _operate(self, leg: str, engine: str, command: int, inputs) -> None:
         """READY, the inputs and fresh masking entropy, the command, VALID."""
+        self.leg = leg
         self._log(f"STEP S2 {leg} @{self._now():.1f}ns")
         await self._status(leg, engine, "ready", "READY", True, READY_BOUND)
         for base, words in inputs:
@@ -391,13 +418,13 @@ class smu_sep_abr_mem_kat_test_seq(smu_sep_reset_inflight_test_seq):
         await self._status(leg, engine, "zeroized", "READY", True, READY_BOUND)
         moved = sum(up + down for tap in self.taps for _, up, down in tap.by_field().values())
         self._log(
-            f"OBS-ABRMEM-TOGGLE: after {leg} cumulative port directions seen={moved} "
+            f"OBS-{self.TAG}-TOGGLE: after {leg} cumulative port directions seen={moved} "
             f"at cycle {self.kat_cyc}"
         )
 
     async def _answer(self, leg: str, parts, chk: str | None = None) -> None:
         """Read each window back and compare every word with its known answer."""
-        chk = chk or f"CHK-ABRMEM-{leg}"
+        chk = chk or f"CHK-{self.TAG}-{leg}"
         total, bad = 0, []
         for name, base, want in parts:
             got = await self._read_words(base, len(want))
@@ -491,7 +518,7 @@ class smu_sep_abr_mem_kat_test_seq(smu_sep_reset_inflight_test_seq):
             await self._answer(leg, [("shared key", KEM_SHARED_KEY, key)])
             await self._zeroize(leg, "kem")
 
-    async def _kat(self) -> None:
+    async def _main(self) -> None:
         self._enter("KAT", "S2", "ML-DSA-87 and ML-KEM-1024 known answers over ext_in")
         self._log(f"SEED: RANDOM_SEED={self.seed} (masking entropy only; no answer depends on it)")
         await self._dsa()
@@ -507,32 +534,31 @@ class smu_sep_abr_mem_kat_test_seq(smu_sep_reset_inflight_test_seq):
         total = 2 * sum(used for used, _, _ in fields.values())
         moved = sum(up + down for _, up, down in fields.values())
         for name, (used, up, down) in fields.items():
-            self._log(f"OBS-ABRMEM-TOGGLE: {name} bits={used} rose={up} fell={down}")
+            self._log(f"OBS-{self.TAG}-TOGGLE: {name} bits={used} rose={up} fell={down}")
         for tap in self.taps:
-            self._log(f"OBS-ABRMEM-TOGGLE: {tap.name} bits never seen to rise / fall={tap.quiet()}")
+            self._log(
+                f"OBS-{self.TAG}-TOGGLE: {tap.name} bits never seen to rise / fall={tap.quiet()}"
+            )
         self._log(
-            f"OBS-ABRMEM-TOGGLE: {moved} of {total} port directions seen at sep_dtp_wrap over "
+            f"OBS-{self.TAG}-TOGGLE: {moved} of {total} port directions seen at sep_dtp_wrap over "
             f"{self.kat_cyc} clk_smu_i; recorded, not compared"
         )
         idle = [
             name
             for name, counts in fields.items()
-            if name.endswith((".we", ".re")) and counts != (1, 1, 1)
+            if name.endswith(self.ENABLES) and counts != (1, 1, 1)
         ]
         if idle:
             self._guard_fail(
-                f"GUARD-ABRMEM-PORTS: enables that did not both rise and fall: {idle}; the known "
-                "answers do not cover these channels"
+                f"GUARD-{self.TAG}-PORTS: enables that did not both rise and fall: {idle}; the "
+                "compares do not cover these channels"
             )
         else:
-            self._log("GUARD-ABRMEM-PORTS: every write and read enable rose and fell")
+            self._log(f"GUARD-{self.TAG}-PORTS: every write and read enable rose and fell")
 
     def _close(self) -> None:
         self._ports()
-        plan = {
-            "S1": _site_plan()["S1"],
-            "S2": Counter({kind: n * len(LEGS) for kind, n in LEG_SITES.items()}),
-        }
+        plan = {"S1": _site_plan()["S1"], "S2": self.S2_SITES}
         seen = {
             step: Counter(r["kind"] for r in self.sites if r["step"] == step and r["kind"] != "dmi")
             for step in plan
@@ -542,24 +568,25 @@ class smu_sep_abr_mem_kat_test_seq(smu_sep_reset_inflight_test_seq):
         }
         expired = sum(rec["expired"] for rec in self.sites)
         self._verdict(
-            "CHK-ABRMEM-TIMEOUT-PATHS",
-            f"CHK-ABRMEM-TIMEOUT-PATHS: {len(self.sites)} waits, none expired, sites per step and "
-            "kind as the step list",
+            f"CHK-{self.TAG}-TIMEOUT-PATHS",
+            f"CHK-{self.TAG}-TIMEOUT-PATHS: {len(self.sites)} waits, none expired, sites per step "
+            "and kind as the step list",
             (expired, wrong),
             (0, {}),
         )
-        stamps = [self.terms.get(term, [None, 0]) for term in FENCE]
+        stamps = [self.terms.get(term, [None, 0]) for term in self.FENCE]
         times = [stamp[0] for stamp in stamps]
         self._verdict(
-            "CHK-ABRMEM-NONVAC",
-            f"CHK-ABRMEM-NONVAC: SETUP < KAT < PASS, words read per checker={self.compared}",
+            f"CHK-{self.TAG}-NONVAC",
+            f"CHK-{self.TAG}-NONVAC: {' < '.join(self.FENCE)} < PASS, words read per "
+            f"checker={self.compared}",
             (
                 None not in times and times == sorted(times),
                 all(count > 0 for _, count in stamps),
                 len(self.compared),
                 all(self.compared.values()),
             ),
-            (True, True, len(LEGS) + 1, True),
+            (True, True, self.WORD_CHECKERS, True),
         )
 
     async def run(self) -> None:
@@ -573,11 +600,11 @@ class smu_sep_abr_mem_kat_test_seq(smu_sep_reset_inflight_test_seq):
         scope = smu_scope(self.dut)
         self.taps = tuple(
             _PortTap(hier(scope, f"u_sep_dtp_wrap.{name}"), name, fields)
-            for name, fields in (("abr_mem_req_o", REQ_FIELDS), ("abr_mem_rsp_i", RSP_FIELDS))
+            for name, fields in self.PORTS
         )
         port_tap = cocotb.start_soon(self._port_tap())
         try:
-            await self._kat()
+            await self._main()
         except _LegFailed as exc:
             self._ports()
             raise AssertionError(f"leg {exc} failed: {self.failures}") from None
