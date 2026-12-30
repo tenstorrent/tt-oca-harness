@@ -25,14 +25,6 @@ Toggle smu_axi_out_req_o.aw.user [11:4] "logic smu_axi_out_req_o.aw.user[11:0]"
 Toggle smu_axi_out_resp_i.r.user "logic smu_axi_out_resp_i.r.user[11:0]"
 Toggle smu_axi_out_resp_i.b.user "logic smu_axi_out_resp_i.b.user[11:0]"
 
-ANNOTATION: "SMU-WRAPPER-TGL-AXI-DATA: AXI write data, write strobe and read data words. The crossbar and the ID converters pass the data path through untouched, and no SMU logic reads or drives the words. That is the whole ground: this record names no test that grades them. Address and id words stay graded, because the SMU decodes the one and remaps the other. Retired by an SMU unit that inspects or rewrites data or strobe."
-Toggle smu_axi_in_req_i.w.strb "logic smu_axi_in_req_i.w.strb[7:0]"
-Toggle smu_axi_in_req_i.w.data "logic smu_axi_in_req_i.w.data[63:0]"
-Toggle smu_axi_in_resp_o.r.data "logic smu_axi_in_resp_o.r.data[63:0]"
-Toggle smu_axi_out_req_o.w.strb "logic smu_axi_out_req_o.w.strb[7:0]"
-Toggle smu_axi_out_req_o.w.data "logic smu_axi_out_req_o.w.data[63:0]"
-Toggle smu_axi_out_resp_i.r.data "logic smu_axi_out_resp_i.r.data[63:0]"
-
 ANNOTATION: "SMU-WRAPPER-TGL-UNION-ALIAS: the `fields` view of the eFuse shadow map, except its lock and spare-tail fields, which stay graded. `efuse_map_t` is a packed union (smc_efuse_pkg.sv 151-155), so urg lists the same 2048 bits three times. The `values` view stays graded and carries every bit once. Retired by `efuse_map_t` ceasing to be a union."
 Toggle smc_shadow_regs_o.fields.jtag_public_identity.value "logic smc_shadow_regs_o.fields.jtag_public_identity.value[255:0]"
 Toggle smc_shadow_regs_o.fields.i2c_i3c_id[0].interface_id "logic smc_shadow_regs_o.fields.i2c_i3c_id[0].interface_id[63:0]"
@@ -63,7 +55,7 @@ Toggle sep_lockstep_ctrl_i.err_injection_en "logic sep_lockstep_ctrl_i.err_injec
 Toggle sep_lockstep_ctrl_i.disable_corruption_detection "logic sep_lockstep_ctrl_i.disable_corruption_detection"
 Toggle sep_lockstep_status_o.corruption_detected "logic sep_lockstep_status_o.corruption_detected"
 
-ANNOTATION: "SMU-WRAPPER-TGL-REGISTER-WIDTH: sep_cpu_ctrl SEP_REGION_SIZE carries its size in bits [31:0] and reserves [63:32] (the generated register description), so the 56-bit port is that field zero-extended and bits [55:32] cannot move. Retired by SEP_REGION_SIZE.size widening past bit 31."
+ANNOTATION: "SMU-WRAPPER-TGL-REGISTER-WIDTH: sep_cpu_ctrl SEP_REGION_SIZE carries its size in bits [31:0] and reserves [63:32] (hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl 206-220), so the 56-bit port is that field zero-extended and bits [55:32] cannot move. Retired by SEP_REGION_SIZE.size widening past bit 31."
 Toggle sep_region_size_o [55:32] "logic sep_region_size_o[55:0]"
 
 ANNOTATION: "SMU-WRAPPER-TGL-REGISTER-FIXED: sep_cpu_ctrl SEP_REGION_SIZE.size is read-only (sw = r, hw = r) with reset value 0x0100_0000 (hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl; hw/sys/sep/doc/fabric.adoc, Address Remapping: read-only at 16 MiB), so bits [31:0] of the port are a constant and no stimulus moves them. Retired by SEP_REGION_SIZE.size becoming software-writable."
