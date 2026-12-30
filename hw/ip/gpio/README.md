@@ -13,4 +13,5 @@ Authoritative description and register maps: `hw/ip/gpio/doc/` (published in the
 
 ## Verification
 
-No dedicated block TB in this tree; covered by SMC DV.
+Block-level bench of the pad shim on the unified DV flow: `dv/README.md`
+(`python3 tools/dv/run_dv.py --dut gpio_shim`). SMC DV covers the GPIO controller.
