@@ -3,8 +3,10 @@
 """smu_sep_sba_peripheral_test - SEP peripherals whose outputs cross the SMU.
 
 From the SEP debug system bus: every SEP-to-SMC mailbox interrupt, the SPI host
-in quad mode with its watermark trigger and event interrupt, the
-security-disable token match and mismatch, and a watchdog bite.
+in quad mode with its watermark trigger and event interrupt, the register-bridge
+fault and alert indications of ``sep_ras_o``, the secure DMA to the external
+aperture, the eFuse SHIM word over the SEP OTP bridge, the security-disable token
+match and mismatch, and a watchdog bite.
 
 CCACHE_DISABLE=1 python3 tools/dv/run_dv.py --dut smu \\
     --items smu_sep_sba_peripheral_test --target compile_smu_chiplet
@@ -19,7 +21,7 @@ from smu_base_test import smu_base_test
 
 @pyuvm.test()
 class smu_sep_sba_peripheral_test(smu_base_test):
-    """SEP mailbox, SPI host, security-disable and watchdog outputs; no Force."""
+    """SEP mailbox, SPI, RAS, DMA, OTP bridge, security-disable and watchdog; no Force."""
 
     use_shared_env = True
 

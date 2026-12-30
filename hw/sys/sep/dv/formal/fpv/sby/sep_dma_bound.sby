@@ -17,8 +17,8 @@
 # See ../../README.md.
 
 [tasks]
-ast_dma_bound_dst_922
-ast_dma_bound_src_935
+ast_dma_bound_dst_921
+ast_dma_bound_src_934
 tw_dma_bound_dst_above_limit
 tw_dma_bound_dst_below_base
 tw_dma_bound_dst_end_past_limit
@@ -55,8 +55,8 @@ cutpoint sep_dma_wrap/w:u_secure_dma.sha2_digest
 chformal -assume -remove t:$assume t:$check %u n:*asm_* %d
 select -assert-count 2 t:$assume t:$check %u n:*asm_* %i
 select -set asserts t:$assert t:$check %u
-ast_dma_bound_dst_922: select -set keep @asserts n:*ast_dma_bound_dst_922* %i
-ast_dma_bound_src_935: select -set keep @asserts n:*ast_dma_bound_src_935* %i
+ast_dma_bound_dst_921: select -set keep @asserts n:*ast_dma_bound_dst_921* %i
+ast_dma_bound_src_934: select -set keep @asserts n:*ast_dma_bound_src_934* %i
 tw_dma_bound_dst_above_limit: select -set keep @asserts n:*tw_dma_bound_dst_above_limit* %i
 tw_dma_bound_dst_below_base: select -set keep @asserts n:*tw_dma_bound_dst_below_base* %i
 tw_dma_bound_dst_end_past_limit: select -set keep @asserts n:*tw_dma_bound_dst_end_past_limit* %i

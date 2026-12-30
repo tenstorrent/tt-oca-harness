@@ -270,8 +270,14 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-SMCMAP-RESTORE",
             "CHK-SMCMAP-RESTORE",
-            "GLOBAL_BASE and REGION_SIZE written back to LOCAL_BASE and the RDL reset "
-            "reach the ports and read back",
+            "GLOBAL_BASE written back to LOCAL_BASE reaches its port and reads back, and "
+            "REGION_SIZE holds its RDL reset on its port and in its readback",
+        ),
+        (
+            "CHK-SMCMAP-RESTORE-ACCESS",
+            "CHK-SMCMAP-RESTORE-ACCESS",
+            "at the restored base an ext_in read of VERSION_LO returns its RDL reset value and a "
+            "write of SCRATCH_COLD reads back, all OKAY",
         ),
     ],
     "smu_axi_out_addr_len_size_test": [
@@ -2658,6 +2664,14 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "seed-drawn order, returns a non-zero sberror (code logged), after a read of the "
             "eFuse SHIM control word with sberror 0",
         ),
+        (
+            "CHK-SEP-SBA-SMC-MOVED",
+            "CHK-SEP-SBA-SMC-MOVED",
+            "with GLOBAL_BASE at the aligned 0xAA.. and 0x55.. patterns the port and the readback "
+            "hold the base, VERSION_LO and an SPM doubleword read through the alias region at the "
+            "moved window, an offset between the unit apertures returns a non-zero sberror, the "
+            "restored base serves VERSION_LO, and smu_axi_out sees no AW or AR handshake",
+        ),
     ],
     "smu_sep_external_irq_pins_test": [
         (
@@ -3325,6 +3339,42 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "INTR_ENABLE.ERROR set and cleared on the same path reads back each value, and "
             "INTR_STATE.SPI_EVENT and the interrupt stay "
             "high across a write to INTR_STATE and fall when EVENT_ENABLE.IDLE is cleared",
+        ),
+        (
+            "CHK-SEP-BUS-ERR-RAILS",
+            "CHK-SEP-BUS-ERR-RAILS",
+            "for each of the eight peripheral register bridges and the secure DMA a whole-word "
+            "write latches nothing, a refused write (one byte that misses an owned byte; for CSRNG "
+            "and EDN a word past the registers) returns a non-zero sberror and sets that block's "
+            "status bit and sep_ras_o bit alone, a one-byte write to CSRNG or EDN is refused and "
+            "latches nothing, and the write of the clear bit returns both to 0",
+        ),
+        (
+            "CHK-SEP-ALERT-RAILS",
+            "CHK-SEP-ALERT-RAILS",
+            "one fatal ALERT_TEST write to CSRNG, EDN and the secure DMA gives one clk_smu_i cycle "
+            "of csrng_fatal with crypto_alert, edn_fatal with crypto_alert, and dma_alert, and "
+            "none on the other indications",
+        ),
+        (
+            "CHK-SEP-EXTERNAL-REACH",
+            "CHK-SEP-EXTERNAL-REACH",
+            "each system-bus access to the external aperture and each secure DMA copy from or to "
+            "it gives one address handshake with its address on the SEP extension port, AW for a "
+            "write and AR for a read, and the copy inside SRAM gives none",
+        ),
+        (
+            "CHK-SEP-DMA-EXTERNAL",
+            "CHK-SEP-DMA-EXTERNAL",
+            "a secure DMA copy inside SEP SRAM moves the word, and a copy from and a copy to the "
+            "external aperture each end with the bus error code alone and latch host_path_err and "
+            "dma_host_intg_err alone until the clear",
+        ),
+        (
+            "CHK-SEP-OTP-SHIM-PATTERN",
+            "CHK-SEP-OTP-SHIM-PATTERN",
+            "the EFUSE_BANK_INIT_TIME word the system bus wrote, its complement, the word and the "
+            "RDL reset value read back over the JTAG SEP OTP bridge with SUCCESS",
         ),
         (
             "CHK-SEP-SECURITY-DISABLE",
@@ -6740,6 +6790,14 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "inject is consumed",
         ),
         (
+            "CHK-EXTERR-IDMA",
+            "CHK-EXTERR-IDMA",
+            "the iDMA copy with the errored beat retires once in DONE_0; the destination word of "
+            "an errored read beat holds the data the responder returned with the error, the word "
+            "of an errored write beat, which the responder does not store, keeps its cleared "
+            "value, and every other word holds the source image",
+        ),
+        (
             "CHK-EXTERR-NOXBAR",
             "CHK-EXTERR-NOXBAR",
             "with the hook disarmed the same access answers OKAY at the initiator with the bytes "
@@ -6772,8 +6830,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-TIMEOUT-PATHS",
             "every JTAG2AXI poll, system-bus wait, iDMA DONE poll and external-response wait "
             "records its use in the unit of its bound (polls, clk_smu_i cycles, ns) and finishes "
-            "inside it with a recorded last state, four tap waits per cell plus one; the iDMA "
-            "DONE window after an errored copy is logged, its expiry not graded",
+            "inside it with a recorded last state, four tap waits per cell plus one and two iDMA "
+            "DONE polls per iDMA cell",
         ),
     ],
     "smu_reset_retention_matrix_rand_test": [

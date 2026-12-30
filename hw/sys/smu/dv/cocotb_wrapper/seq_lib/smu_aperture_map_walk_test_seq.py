@@ -38,6 +38,12 @@ S3: at each setting the first address of the window is forwarded to the SMC,
     in SMC memories whose unwritten contents read X on a four-state simulator.
 S4: GLOBAL_BASE written back to LOCAL_BASE reaches the port and reads back, and
     REGION_SIZE is still at its RDL reset value on the port and over JTAG2AXI.
+    With the filter entry moved onto that window, an inbound read of VERSION_LO
+    and a write and readback of SCRATCH_COLD at LOCAL_BASE offsets complete OKAY
+    with the RDL reset value and the written word, so the crossbar forwards to
+    the restored window. Of the address bits above the window, all high at the
+    top base, only bits 31 and 30 are high in LOCAL_BASE: the others are driven
+    low again on the path into the SMC.
 """
 
 from __future__ import annotations
@@ -110,6 +116,8 @@ SEP_TOP = 1 << 24
 VERSION_OFF = VERSION_LO - LOCAL_BASE
 SCRATCH_OFF = SCRATCH_COLD - LOCAL_BASE
 SCRATCH_PATTERN = 0x5E00_0000
+# Differs from every word the walk writes, so the readback is that of the restored window's write.
+RESTORED_PATTERN = 0xA1FF_FFF0
 PORT_SETTLE_CYCLES = 64
 
 
@@ -411,20 +419,31 @@ class smu_aperture_map_walk_test_seq:
         )
         self.s3_ok = True
 
-        await self._j2a_wr(jtag, GLOBAL_BASE_REG, LOCAL_BASE, "RESTORE_GLOBAL_BASE")
-        await self._j2a_wr(jtag, smc_indexed_addr(_IN_CFG, FILTER_ENTRY), 0, "RESTORE_CFG")
-        await ClockCycles(dut.clk_smu_i, PORT_SETTLE_CYCLES)
-        restored = (
-            self._pin("smc_global_base_o"),
-            self._pin("smc_region_size_o"),
-            await self._j2a_rd(jtag, GLOBAL_BASE_REG, "RESTORE_GLOBAL_BASE_RB") & ADDR_MASK,
-            await self._j2a_rd32(jtag, REGION_SIZE_REG, "RESTORE_REGION_SIZE_RB"),
-        )
+        restored = await self._program(jtag, LOCAL_BASE, REGION_SIZE_RESET, "RESTORE")
         sb.expect_eq(
             "CHK-SMCMAP-RESTORE GLOBAL_BASE returns to LOCAL_BASE and REGION_SIZE holds the RDL reset",
             restored,
             (LOCAL_BASE, REGION_SIZE_RESET, LOCAL_BASE, REGION_SIZE_RESET),
             evidence="CHK-SMCMAP-RESTORE",
+        )
+        rd_resp, rd_data = await self._read(master, LOCAL_BASE + VERSION_OFF, "restored_version")
+        wr_resp = await self._write(
+            master, LOCAL_BASE + SCRATCH_OFF, RESTORED_PATTERN, "restored_scratch_wr"
+        )
+        rb_resp, rb_data = await self._read(master, LOCAL_BASE + SCRATCH_OFF, "restored_scratch_rb")
+        await self._j2a_wr(jtag, smc_indexed_addr(_IN_CFG, FILTER_ENTRY), 0, "RESTORE_CFG")
+        sb.expect_eq(
+            "CHK-SMCMAP-RESTORE-ACCESS the restored window serves VERSION_LO and SCRATCH_COLD "
+            "to ext_in",
+            (
+                resp_name(rd_resp),
+                rd_data & 0xFFFF_FFFF,
+                resp_name(wr_resp),
+                resp_name(rb_resp),
+                rb_data & 0xFFFF_FFFF,
+            ),
+            ("OKAY", VERSION_LO_RESET, "OKAY", "OKAY", RESTORED_PATTERN),
+            evidence="CHK-SMCMAP-RESTORE-ACCESS",
         )
         self._log(
             f"CHK-SMCMAP-WALK: {len(settings)} bases at REGION_SIZE 0x{REGION_SIZE_RESET:x}, "

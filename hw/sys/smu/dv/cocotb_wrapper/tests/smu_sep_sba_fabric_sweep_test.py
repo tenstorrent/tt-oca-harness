@@ -3,7 +3,8 @@
 """smu_sep_sba_fabric_sweep_test - SEP debug system bus over the paths that leave the SEP.
 
 The SMU aperture, the alias remap to every high address bit, responder errors,
-the SMC window and the external and TRNG apertures, each driven through the
+the SMC window, the external and TRNG apertures and the SMC window at two moved
+bases, each driven through the
 SEP debug module's system bus on the SEP=1 wrapper.
 
 CCACHE_DISABLE=1 python3 tools/dv/run_dv.py --dut smu \\
@@ -28,4 +29,4 @@ class smu_sep_sba_fabric_sweep_test(smu_base_test):
         seq = smu_sep_sba_fabric_sweep_test_seq(self)
         await seq.run()
         steps = (seq.s1_ok, seq.s2_ok, seq.s3_ok, *seq.steps.values())
-        assert all(steps), f"sep_sba_sweep incomplete s1..s8={steps}"
+        assert all(steps), f"sep_sba_sweep incomplete s1..s9={steps}"

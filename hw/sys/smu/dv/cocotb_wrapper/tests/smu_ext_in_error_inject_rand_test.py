@@ -20,6 +20,7 @@ class smu_ext_in_error_inject_rand_test(smu_base_test):
     use_shared_env = True
     required_evidence = (
         "CHK-EXTERR-BEAT",
+        "CHK-EXTERR-IDMA",
         "CHK-EXTERR-INBOUND",
         "CHK-EXTERR-NOXBAR",
         "CHK-EXTERR-RECOVER",
