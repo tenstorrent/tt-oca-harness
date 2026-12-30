@@ -532,7 +532,7 @@ reset landed.
 
 *Area*: Memory, boot, reset, WDT, clock
 
-*Run mode*: `no_cpu` (`lsu_stub_all_live` on Verilator; graded logs from `--target default` on VCS with the LSU force-splice), `+skip_fuse_sense`. The reason `dbg_rstb_i` isolation is not claimed (the pin has no netlist path to either reset observable) is shown for the stub build only. It is not checked for the full-CPU build that produces the graded logs.
+*Run mode*: `no_cpu` (`lsu_stub_all_live` on Verilator; graded logs from `--target default` on VCS with the LSU force-splice), `+skip_fuse_sense`. `dbg_rstb_i` isolation is not claimed on either build. The CPU stub does not read the pin. On the full-CPU build the pin resets the EL2 debug module and the run-request synchronizer, and the leaf does not pulse it after bring-up.
 
 *Source Module*: `sep_cpu_dbg_reset_independence_test`
 
@@ -540,7 +540,8 @@ reset landed.
 
 *Objective*: the CPU and system reset observables are released at rest, and the
 CPU observable is live under a real reset source. `dbg_rstb_i` isolation is not
-claimed: the pin has no netlist path to either observable in this build.
+claimed: `sep_debug_master_target_matrix_test` and
+`sep_cpu_reset_retention_test` grade it on the full-CPU build.
 
 *Test Coverage*: CPU and system reset observables at rest; CPU reset observable liveness under `wdt_rst_ni_i` (`dbg_rstb_i` isolation not claimed).
 
@@ -1542,7 +1543,7 @@ sense.
 *Test Procedure*:
 
 [arabic]
-. Print `INFO-SEED seed=<S>`. Draw `A1`, `A2`, the TCK period, the TRST width and `d`. Print one `INFO-DRAW` line for each.
+. Print `INFO-SEED seed=<S>`. Draw `A1`, `A2`, the TCK period, the TRST width, `d`, `dbg_w` and the order of the two persistence legs. Print one `INFO-DRAW` line for each of the first five values and one line for `dbg_w` and the order together.
 . Stage three code images by backdoor. The ROM image holds code at 0x1004_0000 that stores marker `M_ROM` to the outbound mailbox. The SRAM holds code at `A1` that stores `M1` and code at `A2` that stores `M2`. Every cold reset zeroes the SRAM (`doc/integrator/src/smu-sep.adoc:118-120`), so the SRAM images are written on the falling `clk_i` edge after each zeroing ends, before an SRAM fetch that waits for the zeroing completes. The three code sequences differ, so a marker names the code that ran. Each sequence ends in one common retention routine. The routine writes the address of the staged NMI handler to `SEP_NMI_VEC`, reads the register back and stores the value to the outbound mailbox (`CTRL-NMI-VEC-ARMED`). It then does four things in order. It reads the first register of each scratch bank, `WKUP_THOLD_LO` and `SEP_SW_DEBUG`, and stores the four words to the outbound mailbox. It writes a unique non-zero value to each of the four. It reads the four back in a loop, compares them with the written values, and stores a pass count to the outbound mailbox on each pass. It never stops.
 . Stage the `+sep_efuse_preload` image (a run without the plusarg, or with `+skip_fuse_sense`, fails the leaf). Drive `rst_vec_i` at its idle value. Start a sampler that records `cpu_trace_valid_o`, `cpu_trace_addr_o`, the `rom_req` and `ifu_req` taps, the `sep_cpu_reset_n_o` tap and `sep_fuse_sense_done_o` on every `clk_i` rising edge, and keep it running from the power-on reset to the end of the last graded step, through every cold reset and every `wdt_rst_ni` pulse. Run it again over the run-request 0 leg of step 13 (CHK-NO-EARLY-RETIRE, CHK-NO-EARLY-FETCH).
 . Run-request leg, first cold reset. Drive `mpc_reset_run_req` = 1 (the port default) from before the `rst_ni` fall to the end of the observation window. With `jtag_trst_ni` high and `jtag_tck_i` low, pulse `rst_ni` low and release it, with `ext_boot_seq_done_i` low. Power-on TAP reset: the core TAP is held in reset while `dbg_disable_o.stap_sep` is 1, and the hold releases on the second `jtag_tck_i` rise after the level falls (`hw/sys/sep/doc/cpu.adoc`, Reset Vector; `doc/programmer/src/dtp-programming.adoc:614-616`). Fuse sense and the debug level do not wait for `ext_boot_seq_done_i`, and the CPU reset does (`hw/sys/sep/doc/reset_controller.adoc`). Wait for `dbg_disable_stap_sep_o` to read 0 while the `sep_cpu_reset_n` tap reads 0 (a bounded wait of RISE_BOUND `clk_i` cycles; a timeout, or a `sep_cpu_reset_n` rise first, fails the leaf as a failed precondition). Give two `jtag_tck_i` rises with `jtag_tms_i` 1: the hold resets the TAP and the TDR (`hw/sys/sep/doc/cpu.adoc`, Reset Vector), and the hold releases. In the two main entries, shift the instruction 0x18 and `A1[31:1]` into the TDR and scan the TDR again: the capture is `A1` (`CTRL-POWERON-TDR`; any other value fails the leaf), so the TAP is out of the hold and the TDR is not at its default. Then drive `jtag_trst_ni` from 1 to 0, which resets the TAP and the TDR. Log `INFO-TAP power-on TAP reset`. Hold `ext_boot_seq_done_i` low for `d` `clk_i` cycles after the TRST fall and then raise it. `jtag_trst_ni` stays low to the end of this step and rises with TCK, TMS and TDI idle before step 5. The observation window is W_obs `clk_i` cycles from the `sep_cpu_reset_n` rise (an environment choice, fixed for the leaf and logged). Sample the trace port on every `clk_i` rising edge from the `rst_ni` fall to the end of the window. The first retired PC is 0x1004_0000 and the marker is `M_ROM` within the window (a bounded wait; a timeout fails the leaf as a failed precondition, `CTRL-RUNREQ`; the PC and the marker are graded by CHK-RSTVEC-DEFAULT).

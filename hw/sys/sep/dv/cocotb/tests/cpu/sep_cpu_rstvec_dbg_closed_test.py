@@ -4,8 +4,9 @@
 
 PROD fuse image with real fuse sense. The boot ROM image of this leaf stores 1
 to ``DEMOTE_1.demote`` and ``DEMOTE_2.demote`` before its marker, which opens
-SEP debug in PROD (``sep_lifecycle_ctrl``: both demotions release the debug
-bits that no fuse disables). While ``dbg_disable_stap_sep_o`` reads 0 the leaf
+SEP debug in PROD (``hw/sys/sep/doc/lifecycle_controller.adoc:425-430`` and
+``:857-859``: a demotion opens its debug group subject to the disable vectors, and
+the SEP debug path needs both groups). While ``dbg_disable_stap_sep_o`` reads 0 the leaf
 shifts ``A1`` into the reset-vector TDR (IR 0x18) under a CPU reset and sees
 the redirect at that CPU reset and at one more with no TCK edge. An ``rst_ni``
 cold reset then clears the demotions; the TAP gets

@@ -133,7 +133,8 @@ _SYS_DIS = 0x00FF_00FF_00FF_00FC
 # BREADY is held. A crossbar demux stops every request while four with one ID are
 # outstanding below it, and the inbound ID remap carries four IDs. The first eight
 # requests use IDs 4 to 7: their responses fill the eight slots above the ID remap
-# and free those IDs, so the requests with IDs 0 to 3 back up to the register block.
+# and free those IDs, so that the requests with IDs 0 to 3 can back up to the register
+# block. No control of this leaf measures that.
 _HS_REQUESTS = 48
 _HS_ID = [4 + k % 4 if k < 8 else k % 4 for k in range(_HS_REQUESTS)]
 # rsvd bits of the low DEMOTE word: write-1-to-set, one per write.
@@ -190,16 +191,16 @@ class sep_lcc_uvm_inbound_filter_gating_test(sep_base_test):
         return sum(b.clk < first for b in mon.since(mark, req))
 
     async def _check_lcc_handshake(self, feat_dbg: int) -> None:
-        """CHK-LCC-HS-READ / -WRITE / -WLEAD: the LCC register block under backpressure.
+        """CHK-LCC-HS-READ / -WRITE / -WLEAD: LCC register accesses with the response READY held.
 
         With the filter bypassed the external master reaches the lifecycle
         controller registers. The reads with RREADY held and the writes with
-        BREADY held use the ID order of _HS_ID, so the held responses back up to the
-        register block. Every read returns the FEAT_CTRL golden, or the
-        demote bit alone from a DEMOTE register. Every write sets DEMOTE_n.demote,
-        which is already set, and its own rsvd bit; both fields are write-1-to-set
-        (sep_lifecycle_ctrl.rdl), so the registers read back demote 1, lock 0 and
-        exactly the written rsvd bits.
+        BREADY held use the ID order of _HS_ID. The controls sample the m_axi pins,
+        so they do not show where in the path the held responses wait. Every read
+        returns the FEAT_CTRL golden, or the demote bit alone from a DEMOTE register.
+        Every write sets DEMOTE_n.demote, which is already set, and its own rsvd bit;
+        both fields are write-1-to-set (sep_lifecycle_ctrl.rdl), so the registers read
+        back demote 1, lock 0 and exactly the written rsvd bits.
         """
         drv = self.env.ext_axi_agent.driver.axi.driver
         mon = SepAxiChanMon("m_axi").start()
