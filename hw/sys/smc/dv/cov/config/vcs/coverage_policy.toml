@@ -41,9 +41,8 @@ args = ["-elfile", "{path}"]
 
 # Features the integration leaves out and the condition facts that follow from
 # them (the P, C and D classes, A2, A3, A11, C4, F3, and the condition rows of
-# RACL-OFF, TLUL-CONST and FIELD-LOCK-CONST), plus the bench's own B6, B8, B9 and
-# B12. README.md, "Exclusion files" and "Why these
-# exclusions".
+# RACL-OFF, TLUL-CONST and FIELD-LOCK-CONST), plus the bench's own B6 and B8.
+# README.md, "Exclusion files" and "Why these exclusions".
 [[native_files]]
 tool = "vcs"
 role = "exclude"
@@ -53,8 +52,8 @@ args = ["-elfile", "{path}"]
 
 # Toggle rows of the classes whose fact names a whole signal or a bit window,
 # split by scope: the module file holds the rows true of every instance of a
-# module, the instance file those true of one instance. T1 to T12, UNION-ALIAS,
-# EFUSE-IMAGE-COPY, EFUSE-FIELD-MAP-CONST, VERSION-ID-CONST, ERR-SLV-CONST,
+# module, the instance file those true of one instance. T1 to T12,
+# EFUSE-FIELD-MAP-CONST, VERSION-ID-CONST, ERR-SLV-CONST,
 # ATOP-ZERO, PARTIAL-VECTOR and the constant-net classes RACL-OFF to
 # FIELD-LOCK-CONST; README.md, "Toggle granularity"
 # and "Units graded on their ports", gives each class's fact and granularity.

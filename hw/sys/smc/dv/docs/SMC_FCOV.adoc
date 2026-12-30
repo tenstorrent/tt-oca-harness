@@ -1875,12 +1875,12 @@ the kind of fact the entry rests on.
 |===
 |Class family |Fact it rests on |Review
 |the A classes but A12 and A13, the C, D and P classes, F2 to F4, F6 to F9, X1, and the
-toggle classes UNION-ALIAS, EFUSE-IMAGE-COPY, EFUSE-FIELD-MAP-CONST,
+toggle classes EFUSE-FIELD-MAP-CONST,
 VERSION-ID-CONST, ERR-SLV-CONST, RACL-OFF, TLUL-CONST, REGION-SIZE-CONST,
 REMAP-LOW-BITS, RESERVED-READ-BITS, RESP-BIT0-CONST, SENSE-COMMAND-CONST,
 LOG-PORT-READ-ONLY and FIELD-LOCK-CONST |a design fact: generated-code structure,
 an elaboration constant, a tie in the RTL, or an XOR reduction |design review
-|B4, B6 to B9, B12, and the toggle classes ATOP-ZERO
+|B4, B6 to B8, and the toggle classes ATOP-ZERO
 and PARTIAL-VECTOR |a bench fact: what this testbench ties,
 drives or leaves undriven |DV review
 |T1 to T12, and the line and condition rows of the same units in
@@ -2032,10 +2032,10 @@ engineering reviewed"
 |README.md, "Exclusion files" and "Exclusions design engineering reviewed"
 |`smc_disabled_feature_exclusions.el` |the P, C and D classes, A2, A3, A11, C4,
 F3, the condition rows of RACL-OFF, TLUL-CONST and FIELD-LOCK-CONST, and the
-bench classes B6, B8, B9 and B12 |README.md, "Exclusion
+bench classes B6 and B8 |README.md, "Exclusion
 files" and "Why these exclusions"
 |`smc_toggle_module_exclusions.el`, `smc_toggle_instance_exclusions.el` |T1 to
-T12, UNION-ALIAS, EFUSE-IMAGE-COPY, EFUSE-FIELD-MAP-CONST, VERSION-ID-CONST,
+T12, EFUSE-FIELD-MAP-CONST, VERSION-ID-CONST,
 ERR-SLV-CONST, ATOP-ZERO, PARTIAL-VECTOR and the constant-net classes RACL-OFF
 to FIELD-LOCK-CONST |README.md, "Toggle
 granularity" and "Units graded on their ports"

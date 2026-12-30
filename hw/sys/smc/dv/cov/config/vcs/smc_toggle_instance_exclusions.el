@@ -103,19 +103,20 @@
 //
 // ATOP-ZERO (bench, whole signal): bench scope for the inbound ports: no AXI initiator in this
 // bench issues an atomic. hw/sys/smc/dv/tb/tb_top.sv ties AWATOP to zero on the SEP, system and
-// JTAG ports (:858, :911, :964), the CPU MMIO port ties it (smc_4core_cpu.sv:517), the iDMA
-// legalizer (idma_generated.sv:4025), the zeroer (zeroer.sv:420) and the log engine's
-// axi_lite_to_axi (axi_lite_to_axi.sv:40-47, default zero) issue none, and every SMC fabric is
-// built with ATOPs or AtopSupport at zero (smc_local_xbar.sv:171, smc_input_fabric.sv:317,
-// smc_output_fabric.sv:233). Retired by an initiator that issues atomics, or a bench port that
-// drives AWATOP.
+// JTAG ports (tb_top.sv:1033, tb_top.sv:1086, tb_top.sv:1139), the CPU MMIO port ties it
+// (smc_4core_cpu.sv:523), the iDMA legalizer (idma_generated.sv:5924), the zeroer
+// (zeroer.sv:408) and the log engine's axi_lite_to_axi (axi_lite_to_axi.sv:40-47, default zero)
+// issue none, and every SMC fabric is built with ATOPs or AtopSupport at zero
+// (smc_local_xbar.sv:185, smc_input_fabric.sv:404,561,595,619,653, smc_output_fabric.sv:242).
+// Retired by an initiator that issues atomics, or a bench port that drives AWATOP.
 //
-// ERR-SLV-CONST (design, whole signal): axi_err_slv.sv:143-146 and :194-202 assign err_resp.b and
-// err_resp.r '0 and then set only id, resp, data (the RespData parameter, 64'hCA11AB1EBADCAB1E by
-// default, which no SMC instance overrides), last and valid, so b.user and r.user are zero and
+// ERR-SLV-CONST (design, whole signal): axi_err_slv.sv:144-147 and axi_err_slv.sv:195-203 assign
+// err_resp.b and err_resp.r '0 and then set only id, resp, data (the RespData parameter, 64'hBADCAB1EBADCAB1E by
+// default, axi_err_slv.sv:25, which no SMC instance overrides), last and valid, so b.user and r.user are zero and
 // r.data is a constant on every net that carries the response unchanged: err_slv_resp in
-// axi_filter_wrap (axi_filter_wrap.sv:287-299) and sys_err_slv_resp and sep_err_slv_resp in
-// smc_input_fabric (smc_input_fabric.sv:506-518, :566-578). id, resp, last and valid stay graded.
+// axi_filter_wrap (axi_filter_wrap.sv:281-293) and sys_err_slv_resp and sep_err_slv_resp in
+// smc_input_fabric (smc_input_fabric.sv:590-602, smc_input_fabric.sv:648-660). id, resp, last and
+// valid stay graded.
 // Reviewer: DE. Retired by an error slave that passes user or data through, or a RespData chosen
 // per transaction.
 //
