@@ -90,12 +90,13 @@ ports) may change in any release; the notes list what an adopter must change.
   whose later chunk leaves the range still started. The limit is now inclusive,
   and a start needs the whole internal buffer inside the range:
   `CHUNK_DATA_SIZE` bytes if it wraps, otherwise all bytes left of
-  `TOTAL_DATA_SIZE`. This also applies to a zero fill with ID `0x7` on one side
-  only: it is refused at the start if a later chunk leaves the range; before, it
-  stopped at the first write outside the range. A `TOTAL_DATA_SIZE` above 2^32
-  minus the bytes per transaction, which the byte counters cannot reach, now
-  ends the start in `SIZE_ERROR`; before, the transfer did not stop. Vendored
-  OpenTitan takes the range and total size changes of lowRISC/opentitan#33218.
+  `TOTAL_DATA_SIZE`. This also applies to a zero fill with only one side in the
+  internal address space: it is refused at the start if a later chunk leaves the
+  range; before, it stopped at the first write outside the range. A
+  `TOTAL_DATA_SIZE` above 2^32 minus the bytes per transaction, which the byte
+  counters cannot reach, now ends the start in `SIZE_ERROR`; before, the
+  transfer did not stop. Vendored OpenTitan takes the range and total size
+  changes of lowRISC/opentitan#33218.
 - The SMC DV firmware driver returned only bits 7:0 of the Bus Error Unit
   `PHYS_ADDR` from `metal_buserror_get_event_address()`. It now returns the
   full address (#4662).

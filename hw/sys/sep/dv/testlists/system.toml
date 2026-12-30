@@ -742,7 +742,7 @@ run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
 
 [[tests]]
-# Shard 1 of 6 of sep_dma_irq_error_lock_rand_test: L1 and the L2 size-error kinds with their hash-width controls. The regression runs the
+# Shard 1 of 6 of sep_dma_irq_error_lock_rand_test: L1 and the L2 size-error kinds with their hash-width controls, and the maximum TOTAL_DATA_SIZE. The regression runs the
 # shards; the shards together grade every check of the whole leaf (env/sep_shard.py).
 name = "sep_dma_irq_error_lock_rand_test_shard1"
 module = "system.sep_dma_irq_error_lock_rand_test"
