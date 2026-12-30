@@ -164,15 +164,24 @@ Checkers:
 Coincident-access legs, on the sequence lane with the sample clock stopped between
 steps. Bits come from a second ``SepSeededRng`` stream (run seed XOR ``COIN_SALT``):
 words a, a2, b and c, each unequal to the others, to 0 and to 0xFFFFFFFF, and the
-fill value z. A NOISE_OBS_CTRL write is issued on the AXI master itself, and the
+fill value z. Every attempt and leg starts with the same restart: capture off, a lane
+change and back, FIFO empty, capture on, then word a2 in and out. The word moves RPTR
+off 0 where a lane change clears it, so a FLUSH that keeps RPTR fails; ``rptr_before``
+on the control lines logs RPTR and is not required (no text states what a lane change
+does to the pointers). A NOISE_OBS_CTRL write is issued on the AXI master itself, and the
 32nd sample edge of word b is placed d ``clk_i`` after it.
   CTRL-OBS-RAW-OFF-STIM  the RAW_ENABLE=0 write meets the strobe of the 32nd sample:
                     d is bisected from -3 to the measured B latency of the write, and
                     the leg keeps the first d with no word next to a d - 1 with one
-                    word (before the strobe the capture is still on).
+                    word (before the strobe the capture is still on). A lane change
+                    restarts the packer before every attempt (entropy_source.rdl
+                    LANE_SEL), so the result does not depend on the partly packed word.
   OBS-RAW-OFF-WORDS at that d, RAW_ENABLE set again and 32 samples of c: logs the
                     popped words. No text states whether clearing RAW_ENABLE discards
                     the samples already packed, so the words are not graded.
+                    Control ``CTRL-OBS-RAW-OFF-WORDS``: 31 + 1 and 32 sample edges
+                    and an OKAY write. LEVEL after the aim is logged, not required: a
+                    DUT that keeps the packed samples can hold a word there.
   CHK-OBS-FLUSH-PUSH with word a buffered, a FLUSH write at the same d (the 32nd sample
                     of b on the FLUSH cycle), then 32 samples of c: the popped words
                     are c alone, or b then c, so no buffered word is left, and
@@ -182,9 +191,9 @@ fill value z. A NOISE_OBS_CTRL write is issued on the AXI master itself, and the
                     word b was kept: no text states the fate of a word completed in
                     the FLUSH cycle. Control: LEVEL 1 before. Negative control
                     ``+sep_neg_esrc_obs_flush_push``: the aimed write has FLUSH 0.
-  CHK-OBS-FLUSH-FULL the same with the FIFO full of words of z (free-running sample
-                    clock until LEVEL 64, then capture off and on) and
-                    NOISE_OBS_OVERFLOW cleared: the popped words are c alone, or b then c.
+  CHK-OBS-FLUSH-FULL the same with the FIFO full of words of z (64 words of z,
+                    2048 sample edges) and NOISE_OBS_OVERFLOW cleared: the popped
+                    words are c alone, or b then c.
                     INFO-OBS-FLUSH-FULL-WORD logs NOISE_OBS_OVERFLOW after the FLUSH
                     (no text states whether a word offered in the FLUSH cycle of a
                     full FIFO overflows). Controls: LEVEL 64 and overflow 0 before.
@@ -227,10 +236,12 @@ observe FIFOs at LEVEL 0 with capture off, RDATA and LEVEL, WPTR and RPTR before
 after one RDATA read (no text states the result of a read of an empty observe FIFO).
 ``INFO-FAST``
 logs the lost and repeated samples of a 64-bit sequence at a sample period of
-``2 x clk_i + 2 ps`` (no stated maximum sample rate). ``OBS-LANESEL-SAME`` logs
-LEVEL before and after a ``LANE_SEL`` write that keeps lane 0 (the ``LANE_SEL`` text
-flushes on a lane change, the ``FLUSH`` text on a ``LANE_SEL`` change; they disagree
-here). Its control ``CTRL-OBS-LANESEL-SAME`` reads ``LANE_SEL`` back as written.
+``2 x clk_i + 2 ps`` (no stated maximum sample rate). Its control ``CTRL-OBS-FAST``:
+64 sample edges, ``RAW_ENABLE`` reads 1 and LEVEL reads 0 before the window.
+``OBS-LANESEL-SAME`` logs LEVEL before and after a ``LANE_SEL`` write that keeps lane 0
+(the ``LANE_SEL`` text flushes on a lane change, the ``FLUSH`` text on a ``LANE_SEL``
+change; they disagree here). Its control ``CTRL-OBS-LANESEL-SAME``: LEVEL is at least 4
+before the write, and ``LANE_SEL`` reads back as written.
 """
 
 from __future__ import annotations
@@ -1041,7 +1052,13 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         sel_rb = _get(await self._rd(ESRC_NOISE_OBS_CTRL), "NOISE_OBS_CTRL", "LANE_SEL")
         await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(0, sel))
         await self._pop_to_empty("noise")
-        self.chk.ctrl("OBS-LANESEL-SAME", sel_rb == sel, sel=sel, lane_sel_rb=sel_rb)
+        self.chk.ctrl(
+            "OBS-LANESEL-SAME",
+            ok4 and before >= WORDS_BEFORE_CHANGE and sel_rb == sel,
+            sel=sel,
+            lane_sel_rb=sel_rb,
+            level_before=before,
+        )
         fields = {
             "sel": sel,
             "lane_sel_rb": sel_rb,
@@ -1139,7 +1156,16 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         new, old = _word(1 - z), _word(z)
         olds = sum(1 for w in words if w == old)
         others = sum(1 for w in words if w != new)
-        self.chk.ctrl("OBS-FLUSH", ok_f and ok_n and new != old, level_at_change=lc, f=plan.f)
+        self.chk.ctrl(
+            "OBS-FLUSH",
+            ok_f and ok_n and new != old,
+            level_f_reached=int(ok_f),
+            level_new_reached=int(ok_n),
+            level_at_change=lc,
+            f=plan.f,
+            old=f"0x{old:08x}",
+            new=f"0x{new:08x}",
+        )
         fields = {
             "via": "flush",
             "lane": a,
@@ -1424,8 +1450,10 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             "OBS-LOCK",
             raw_rb == 1 and lock == 1 and ok2,
             fifo=fifo,
+            locked_at=1,
             raw_readback=raw_rb,
             lock=lock,
+            level_2_reached=int(ok2),
         )
         words: list[int] = []
         pop_ok = ok2 and okk
@@ -1608,6 +1636,16 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         self._release_stuck()
         got = [(w >> j) & 1 for w in fast["words"] for j in range(32)]
         lost, rep = _indel_align(got, plan.fast)
+        self.chk.ctrl(
+            "OBS-FAST",
+            fast["edges"] == len(plan.fast)
+            and fast["pre"]["raw_enable"] == 1
+            and fast["pre"]["level_before"] == 0,
+            lane=lane,
+            edges=fast["edges"],
+            raw_enable=fast["pre"]["raw_enable"],
+            level_before=fast["pre"]["level_before"],
+        )
         self.chk.info(
             "FAST",
             lane=lane,
@@ -2066,11 +2104,19 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         level = await self._level("noise")
         return [await self._pop("noise") for _ in range(min(level, FIFO_DEPTH_MAX))]
 
-    async def _restart_packer(self, lane: int) -> None:
-        """Capture off, FIFO empty, capture on: the next sample is bit 0 of a word."""
+    async def _restart_packer(self, lane: int) -> bool:
+        """Capture off, a lane change and back, FIFO empty, capture on, then word a2 in and out:
+        the next sample is bit 0 of a word (entropy_source.rdl LANE_SEL: "Changing lanes
+        restarts packing"), LEVEL is 0, and RPTR is not 0 where a lane change clears it.
+        Returns whether 32 sample edges were seen and the pop returned a2."""
+        await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(0, (lane + 1) % NUM_LANES))
         await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(0, lane))
         await self._pop_to_empty("noise")
         await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(1, lane))
+        # A word in and out moves RPTR off 0, so a FLUSH that does not clear RPTR leaves
+        # LEVEL above 0.
+        n = await self._edges(lane, self.coin.a2)
+        return await self._pop("noise") == _words(self.coin.a2)[0] and n == 32
 
     async def _coin_legs(self) -> None:
         """Coincident-access legs on the sequence lane (divide 0, external sample clock)."""
@@ -2102,13 +2148,13 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
     async def _raw_off_try(self, lane: int, d: int, *, fresh: bool = False) -> dict:
         """31 samples of b, then a RAW_ENABLE=0 write and the 32nd sample edge d clk_i after it."""
         p = self.coin
-        await self._restart_packer(lane)
+        restarted = await self._restart_packer(lane)
         n = await self._edges(lane, p.b[:31])
         seen, resp = await self._aimed(lane, p.b[31], d, ESRC_NOISE_OBS_CTRL, _noise_ctrl(0, lane))
         level = await self._level("noise")
         rec = {
             "d": d,
-            "valid": n == 31 and seen == 1 and resp == 0,
+            "valid": restarted and n == 31 and seen == 1 and resp == 0,
             "hit": level > 0,
             "level": level,
         }
@@ -2143,6 +2189,13 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             searched=f"[{COIN_D_LO},{hi}]",
         )
         rec = await self._raw_off_try(lane, d_star, fresh=True)
+        self.chk.ctrl(
+            "OBS-RAW-OFF-WORDS",
+            rec["valid"],
+            d=d_star,
+            edges_valid=int(rec["valid"]),
+            fresh_edges=rec["fresh_edges"],
+        )
         self.chk.obs(
             "RAW-OFF-WORDS",
             d=d_star,
@@ -2159,7 +2212,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         and the 32nd sample edge d clk_i after it; then 32 samples of c and every word
         popped."""
         p = self.coin
-        level_pre = await self._level("noise")
+        level_pre, _, rptr_pre = await self._status_fields("noise")
         n = await self._edges(lane, p.b[:31])
         seen, resp = await self._aimed(
             lane, p.b[31], d, ESRC_NOISE_OBS_CTRL, _noise_ctrl(1, lane, flush=flush)
@@ -2172,6 +2225,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         return {
             "valid": n == 31 and seen == 1 and resp == 0 and fresh == 32,
             "level_pre": level_pre,
+            "rptr_pre": rptr_pre,
             "level_post": level_post,
             "ovf_post": ovf,
             "words": words,
@@ -2211,15 +2265,16 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             self.chk.info(
                 "NEG-CONTROL", plusarg=NEG_FLUSH_PUSH, stimulus="aimed write with FLUSH 0"
             )
-        await self._restart_packer(lane)
+        restarted = await self._restart_packer(lane)
         n = await self._edges(lane, p.a)
         rec = await self._push_try(lane, d, flush=int(not neg))
-        rec["valid"] = rec["valid"] and n == 32
+        rec["valid"] = rec["valid"] and restarted and n == 32
         self.chk.ctrl(
             "OBS-FLUSH-PUSH-STIM",
             self.coin_d is not None and rec["valid"] and rec["level_pre"] == 1,
             d=d,
             level_before=rec["level_pre"],
+            rptr_before=rec["rptr_pre"],
         )
         self._grade_push("OBS-FLUSH-PUSH", self.coin_d, rec, {_words(p.a)[0]})
         await self._restart_packer(lane)
@@ -2227,37 +2282,30 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
     async def _flush_full_leg(self, lane: int, d: int) -> None:
         """CHK-OBS-FLUSH-FULL: a FLUSH on the strobe of the 32nd sample, FIFO full."""
         p = self.coin
-        dut = cocotb.top
         neg = NEG_FLUSH_FULL in cocotb.plusargs
         if neg:
             self.chk.info(
                 "NEG-CONTROL", plusarg=NEG_FLUSH_FULL, stimulus="aimed write with FLUSH 0"
             )
-        await self._restart_packer(lane)
-        dut.esrc_noise_stuck_val_i.value = p.z << lane
-        dut.esrc_noise_stuck_en_i.value = 1 << lane
-        self._start_samples()
-        bound = 2 * OBS_FIFO_DEPTH * OBS_WORD_CAP
-        ok, _, _ = await self._poll_level("noise", lambda x: x >= OBS_FIFO_DEPTH, bound)
-        await self._stop_samples()
-        # Capture off then on restarts the packer; the full FIFO keeps its words.
-        await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(0, lane))
-        await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(1, lane))
+        restarted = await self._restart_packer(lane)
+        # An exact count leaves no partly packed word behind the full FIFO.
+        fill = await self._edges(lane, (p.z,) * (32 * OBS_FIFO_DEPTH))
         await self._wr(ESRC_INTR_STATUS, NOISE_OVF)
         ovf_pre = int(bool(await self._rd(ESRC_INTR_STATUS) & NOISE_OVF))
         rec = await self._push_try(lane, d, flush=int(not neg))
+        rec["valid"] = rec["valid"] and restarted
         self.chk.ctrl(
             "OBS-FLUSH-FULL-STIM",
-            ok
+            fill == 32 * OBS_FIFO_DEPTH
             and self.coin_d is not None
             and rec["valid"]
             and rec["level_pre"] == OBS_FIFO_DEPTH
             and ovf_pre == 0,
             d=d,
             level_before=rec["level_pre"],
+            rptr_before=rec["rptr_pre"],
             noise_obs_overflow_before=ovf_pre,
-            fill_level_reached=int(ok),
-            fill_bound=bound,
+            fill_edges=fill,
         )
         self._grade_push("OBS-FLUSH-FULL", self.coin_d, rec, {_word(p.z)})
         await self._wr(ESRC_INTR_STATUS, NOISE_OVF)
@@ -2277,12 +2325,12 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         sample clock is stopped, so RAW_ENABLE captures nothing before ``fresh``.
         """
         dut = cocotb.top
-        await self._restart_packer(lane)
+        restarted = await self._restart_packer(lane)
         n = 0
         for bits in preload:
             n += await self._edges(lane, bits)
         await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(0, lane))
-        level_pre, _, _ = await self._status_fields("noise")
+        level_pre, _, rptr_pre = await self._status_fields("noise")
         raw_pre = raw_post = None
         if not preload:
             raw_pre = await self._read_raw("noise")
@@ -2307,13 +2355,15 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             await self._pop("noise")
         rec = {
             "s": s,
-            "valid": done
+            "valid": restarted
+            and done
             and n == 32 * len(preload)
             and level_pre == len(preload)
             and self._ev_resp(evw) == 0
             and self._ev_resp(evr) == 0,
             "rdata": self._ev_rdata(evr),
             "level_pre": level_pre,
+            "rptr_pre": rptr_pre,
             "raw_pre": raw_pre,
             "raw_post": raw_post,
             "level_post": level_post,
@@ -2417,6 +2467,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             s=s if s is not None else "none",
             rdata=f"0x{rec['rdata'] & ALL_ONES:08x}",
             head=f"0x{_words(p.a)[0]:08x}",
+            rptr_before=rec["rptr_pre"],
         )
         self._grade_pop("OBS-FLUSH-POP", s, rec)
         return s
@@ -2443,6 +2494,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             and rec["raw_post"] == 1,
             s=s if s is not None else "none",
             level_before=rec["level_pre"],
+            rptr_before=rec["rptr_pre"],
             raw_enable_before=rec["raw_pre"],
             raw_enable_after=rec["raw_post"],
         )
