@@ -4,9 +4,9 @@
 
 DIRECTED. The leaf programs the secure DMA over the CPU-LSU splice (no CPU) and
 keeps every buffer in SEP SRAM. Each leg runs a complete transfer or its first
-chunk, then makes a later-chunk start (GO=1, INITIAL_TRANSFER=0) that the engine
-refuses, in C-DONE, C-EQ and C-BELOW because the bytes already moved reach
-TOTAL_DATA_SIZE:
+chunk. In every case but C-NEXT it then makes a later-chunk start (GO=1,
+INITIAL_TRANSFER=0) that the engine refuses, in C-DONE, C-EQ and C-BELOW because
+the bytes already moved reach TOTAL_DATA_SIZE:
 
 * C-DONE: GO alone after DONE of a two-chunk transfer.
 * C-EQ: after chunk 1, TOTAL_DATA_SIZE is written to the bytes moved, then GO
@@ -17,6 +17,8 @@ TOTAL_DATA_SIZE:
 * C-WIDTH: after chunk 1, with bytes left, TRANSFER_WIDTH is written to the
   reserved value 3 or to a width that the next byte is not aligned to, then GO
   alone. The start ends in SIZE_ERROR or in both address errors.
+* C-NEXT: no refused start; the second chunk directly follows chunk 1, at another
+  TRANSFER_WIDTH.
 
 ``hw/sys/sep/doc/dma.adoc``, ``[[sep-dma-no-bytes-left]]``: whatever the
 OPCODE, a start with no bytes left ends in ERROR_CODE.SIZE_ERROR without a read
@@ -36,11 +38,12 @@ clocks later; SHA-256, SHA-384 and SHA-512 at width 4, each C-DONE and C-EQ;
 copy and SHA-256 at width 4, C-ASID; four C-WIDTH copies: width 4, then 3
 (refused), then 1; width 1, then 3 (refused), then 4; 6 bytes at width 1,
 then 4 (refused, the next byte is at offset 6), then 2; and 7 bytes at width 1,
-then 2 (refused, the next byte is at offset 7), then 1.
-After the later start of every leg but C-DONE, TOTAL_DATA_SIZE is written back to
-the whole transfer, SRC_ASID to its valid value and TRANSFER_WIDTH to the width of
-the second chunk, and GO is written alone, so the second chunk completes the copy
-or the hash.
+then 2 (refused, the next byte is at offset 7), then 1; copy at width 4, then 1,
+C-NEXT.
+After the later start of every leg but C-DONE, and after chunk 1 of C-NEXT,
+TOTAL_DATA_SIZE is written back to the whole transfer, SRC_ASID to its valid value
+and TRANSFER_WIDTH to the width of the second chunk, and GO is written alone, so
+the second chunk completes the copy or the hash.
 
 A later start that has neither ended (BUSY=0) nor raised ERROR ``END_BOUND``
 clocks after its GO write is logged ``hung=1`` and fails its check; the leaf
@@ -61,13 +64,14 @@ to the error of the leg alone (SIZE_ERROR; C-ASID: ASID_ERROR; C-WIDTH at a widt
 the next byte is not aligned to: both address errors), no AR and no AW on the tap from
 the GO write to the end of the window (``TAIL`` clocks after the ERROR read), and
 the destination with its guard words equal to their image before the GO.
-  CHK-DMA-NBL-COPY  the copy legs.
+  CHK-DMA-NBL-COPY  the copy legs but C-NEXT.
   CHK-DMA-NBL-HASH  the SHA-2 legs; also SHA2_DIGEST_VALID and every used
                     SHA2_DIGEST word equal to their values before the GO.
   CHK-DMA-NBL-COPY-CONT  each copy leg but C-DONE, after the later
-                    start: the continuation with the whole TOTAL_DATA_SIZE reads
-                    one beat per transfer width from the end of the first chunk
-                    to TOTAL_DATA_SIZE (AxADDR[31:2] of each beat)
+                    start (C-NEXT: after chunk 1): the continuation with
+                    the whole TOTAL_DATA_SIZE reads one beat per transfer
+                    width from the end of the first chunk to TOTAL_DATA_SIZE
+                    (AxADDR[31:2] of each beat)
                     and writes, on AxADDR[31:2] and on the bytes that WSTRB
                     selects, where the DST_CONFIG mode puts
                     the second chunk (WRAP 0: where the first chunk ended, at
@@ -194,7 +198,7 @@ class Leg:
     name: str
     opcode: int
     width_enc: int
-    case: str  # C-DONE, C-EQ, C-BELOW, C-ASID or C-WIDTH
+    case: str  # C-DONE, C-EQ, C-BELOW, C-ASID, C-WIDTH or C-NEXT
     dst_inc: bool = True
     dst_wrap: bool = False
     hs: bool = False
@@ -251,9 +255,11 @@ LEGS: tuple[Leg, ...] = (
     Leg("COPY-W4-C-ASID", OP_COPY, 2, "C-ASID"),
     Leg("SHA256-W4-C-ASID", OP_SHA256, 2, "C-ASID"),
     Leg("COPY-W4-C-WIDTH-W1", OP_COPY, 2, "C-WIDTH", cont_enc=0),
+    # Fails if the refused start captures its width: the reserved value 3 makes the next step 0.
     Leg("COPY-W1-C-WIDTH-W4", OP_COPY, 0, "C-WIDTH", cont_enc=2),
     Leg("COPY-W1-C-WIDTH-W2", OP_COPY, 0, "C-WIDTH", refused_enc=2, cont_enc=1, copy_total=12),
     Leg("COPY-W1-C-WIDTH-W1", OP_COPY, 0, "C-WIDTH", refused_enc=1, copy_total=14),
+    Leg("COPY-W4-C-NEXT-W1", OP_COPY, 2, "C-NEXT", cont_enc=0),
 )
 CHECKS = (
     "CHK-DMA-NBL-COPY",
@@ -264,6 +270,7 @@ CHECKS = (
     "CHK-DMA-NBL-HS-WAIT",
     "CHK-DMA-NBL-ZERO",
 )
+REFUSED_LEGS = sum(1 for leg in LEGS if leg.case != "C-NEXT")
 CONT_LEGS = sum(1 for leg in LEGS if leg.case != "C-DONE")
 
 
@@ -383,7 +390,7 @@ class sep_dma_no_bytes_left_start_test(sep_base_test):
             close_graded_window(self.logger)
             for w in (self.tap, self.trigger):
                 await w.stop()
-        expect = len(LEGS) + CONT_LEGS
+        expect = REFUSED_LEGS + CONT_LEGS
         if len(self.graded) != expect:
             self._ctrl("graded-count", False, f"graded={len(self.graded)} expect={expect}")
         fails = sorted(set(self.failed))
@@ -458,6 +465,10 @@ class sep_dma_no_bytes_left_start_test(sep_base_test):
                 f"total_readback={total_rb} expect={cut} moved={chunk}",
             )
 
+        if leg.case == "C-NEXT":
+            await self._continue(leg, data, src, hung=0)
+            await self._idle()
+            return
         if leg.case == "C-ASID":
             await ops.set_asid(ASID_RESERVED, ASID)
         if leg.case == "C-WIDTH":
@@ -582,8 +593,8 @@ class sep_dma_no_bytes_left_start_test(sep_base_test):
         return rise_clk
 
     async def _continue(self, leg: Leg, data: bytes, src: int, hung: int) -> None:
-        """CHK-DMA-NBL-COPY-CONT / CHK-DMA-NBL-HASH-CONT: after the refused start, the second
-        chunk resumes where the first ended and completes the transfer."""
+        """CHK-DMA-NBL-COPY-CONT / CHK-DMA-NBL-HASH-CONT: after the refused start, if any, the
+        second chunk resumes where the first ended and completes the transfer."""
         ops = self.ops
         chk = "CHK-DMA-NBL-HASH-CONT" if leg.is_hash else "CHK-DMA-NBL-COPY-CONT"
         w = WIDTH[leg.chunk_enc(1)]

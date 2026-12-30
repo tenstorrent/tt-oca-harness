@@ -98,9 +98,9 @@ below. Whatever the `OPCODE`, it ends in `ERROR_CODE.SIZE_ERROR` without a read
 of the source or a write of the destination; a hashing opcode passes no data to
 the SHA engine, and `STATUS.SHA2_DIGEST_VALID` and the digest keep their
 values. With `HARDWARE_HANDSHAKE_ENABLE` set, the error comes when the first
-trigger arrives.
-A start refused for any configuration error captures no address: after software
-corrects it, the next later-chunk start continues where the previous chunk ended. With incrementing addresses and `WRAP` clear, the next chunk continues at the next byte also when software changes `TRANSFER_WIDTH` between chunks. If that byte is not aligned to the new width, the start ends in `ERROR_CODE.SRC_ADDR_ERROR` or `ERROR_CODE.DST_ADDR_ERROR` and moves no data. Set `CHUNK_DATA_SIZE` to a multiple of the transfer width for every chunk but the last one. Otherwise the next chunk starts at the next multiple of that width, the bytes in between are not copied, and no error is reported.
+trigger arrives. A start refused for any configuration error captures no address: after software corrects it, the next later-chunk start continues where the previous chunk ended.
+
+With incrementing addresses and `WRAP` clear, the next chunk continues at the next byte also when software changes `TRANSFER_WIDTH` between chunks. If that byte is not aligned to the new width, the start ends in `ERROR_CODE.SRC_ADDR_ERROR` or `ERROR_CODE.DST_ADDR_ERROR` and moves no data. Such a chunk does not take its address from the address registers, so a misaligned value in them gives no address error. For every chunk but the last one, set `CHUNK_DATA_SIZE` to a multiple of the width that `TRANSFER_WIDTH` selects for that same chunk, not for the next one. Otherwise the chunk after it starts at the next multiple of that width, counted from the start address of that same chunk. The bytes in between are not copied, and no error reports this.
 
 [[sep-dma-zero-fill]]
 === Zero Fill

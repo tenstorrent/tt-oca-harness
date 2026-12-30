@@ -856,7 +856,7 @@ target = "lsu_stub_all_live"
 args = ["+skip_fuse_sense"]
 
 [[tests]]
-# Secure DMA later-chunk start with no bytes left for every opcode: copy at three widths, fixed and wrapping destination and hardware handshake, SHA-256/384/512 and zero fill; and with bytes left, a reserved SRC_ASID for a copy and SHA-256, and copies whose second chunk, at another or the same TRANSFER_WIDTH, follows a start refused for its TRANSFER_WIDTH. Directed.
+# Secure DMA later-chunk start with no bytes left for every opcode: copy at three widths, fixed and wrapping destination and hardware handshake, SHA-256/384/512 and zero fill; and with bytes left, a reserved SRC_ASID for a copy and SHA-256, and copies whose second chunk, at another or the same TRANSFER_WIDTH, follows a start refused for its TRANSFER_WIDTH; and a copy that changes TRANSFER_WIDTH with no refused start. Directed.
 name = "sep_dma_no_bytes_left_start_test"
 module = "system.sep_dma_no_bytes_left_start_test"
 seed = 1
