@@ -23,8 +23,20 @@ The bench EEPROM target answers the first leg; the second addresses a device
 that is not there.
 
 The controller's third ending, the automatic stop it makes when
-`CTRL.ENABLEHOST` is cleared with a transaction still open, is driven by
-`smc_i2c_controller_disable_stop_test`.
+`CTRL.ENABLEHOST` is cleared with a transaction still open, is driven on I2C0
+by `smc_i2c_controller_disable_stop_test`. This leaf adds the clear that lands
+after SCL has been released for a repeated START ("Clearing CTRL.ENABLEHOST" in
+`hw/ip/i2c/doc/index.adoc`: it "lets that SCL high period end, so the bus sees
+one more clock with SDA high before the STOP"), on each of the three instances.
+
+`+smc_i2c_shared_bus` puts I2C0, I2C1 and I2C2 on one open-drain bus, so the
+same legs run with I2C1 and then I2C2 as the controller: the read that
+continues, the clear before a repeated START and the clear inside and after a
+read address. On those two instances a second controller on the bus also gives
+a START inside the bus free time that follows its own STOP. `i2c.rdl`,
+`TIMING4.T_BUF`, has a controller with `CTRL.MULTI_CONTROLLER_MONITOR_EN` wait
+that time after every STOP, so an entry queued on the instance stays queued
+until the wait after the second STOP has run.
 """
 
 from __future__ import annotations
@@ -33,7 +45,20 @@ import cocotb
 from cocotb.triggers import ClockCycles, Timer
 
 from .smc_addr_map import I2C_CG_EN, smc_indexed_addr
-from .smc_csr_seq_utils import SmcCsrSeq
+from .smc_i2c_controller_disable_stop_test_seq import (
+    EEPROM_WRITE,
+    I2C0_HOST_FIFO_STATUS,
+    LEG_OFFSET,
+    PRE_START_TSU_STA,
+    READ_SETUP_ENTRIES,
+    TSU_STO,
+    _PadWatch,
+    smc_i2c_controller_disable_stop_test_seq,
+)
+from .smc_i2c_field_masks import (
+    I2C_CTRL_MULTI_CONTROLLER_MONITOR_EN,
+    I2C_HOST_FIFO_STATUS_FMTLVL_BM,
+)
 from .smc_i2c_master_target_test_seq import (
     CLOCK_GATE_CONTROL,
     I2C0_CONTROLLER_EVENTS,
@@ -66,7 +91,7 @@ from .smc_i2c_master_target_test_seq import (
     _pack_timing3,
     _pack_timing4,
 )
-from .smc_i2c_protocol_vip import SmcI2cEepromSlave
+from .smc_i2c_protocol_vip import SmcI2cEepromSlave, SmcI2cMasterVip, SmcI2cVipError
 
 EEPROM_ADDR = 0x50
 #: An address no device on the bench bus answers.
@@ -102,30 +127,80 @@ NACK_TIMEOUT_EN = _i2c_u32("I2C__HOST_NACK_HANDLER_TIMEOUT__EN_bm")
 #: NACK. Short, so the leg does not wait on it.
 NACK_HANDLER_CYCLES = 256
 
+#: I2C instances, and the ones that repeat the I2C0 endings as the controller.
+INSTANCES = (0, 1, 2)
+REPEAT_INSTANCES = (1, 2)
+I2C0_WINDOW = smc_indexed_addr("SMC_TOP_SMC_I2C_WRAP_I2C_INTR_STATE_BASE_ADDR", 0)
+I2C_STRIDE = smc_indexed_addr("SMC_TOP_SMC_I2C_WRAP_I2C_INTR_STATE_BASE_ADDR", 1) - I2C0_WINDOW
+I2C_WRAP_STRIDE = (
+    smc_indexed_addr("SMC_TOP_SMC_I2C_WRAP_I2C_CTRL_REGS_I2C_CTRL_BASE_ADDR", 1) - I2C0_WRAP_CTRL
+)
+I2C0_HOST_TIMEOUT_CTRL = smc_indexed_addr("SMC_TOP_SMC_I2C_WRAP_I2C_HOST_TIMEOUT_CTRL_BASE_ADDR", 0)
+#: The second controller of the bus-retaken leg. At this rate its longest quiet SCL high,
+#: 500 controller clocks, is far below RETAKE_HOST_TIMEOUT, and it gives its second START
+#: 250 controller clocks after its first STOP, far inside RETAKE_TBUF.
+RETAKE_SPEED = 400_000
+RETAKE_TBUF = 4000
+RETAKE_HOST_TIMEOUT = 3000
+RETAKE_BYTES = (0x21, 0x42)
+RETAKE_HOST_BYTE = 0x84
+RETAKE_WAIT_CYCLES = 100_000
+
 POLL_CYCLES = 200
 IDLE_POLLS = 2000
 EVENT_POLLS = 2000
 
 
-class smc_i2c_controller_exits_test_seq(SmcCsrSeq):
-    """A read that continues, and a NACK left unhandled."""
+class smc_i2c_controller_exits_test_seq(smc_i2c_controller_disable_stop_test_seq):
+    """A read that continues, a NACK left unhandled, and the endings of I2C1 and I2C2.
+
+    Every leg addresses the I2C0 registers; an access goes to the same register of
+    instance ``host``.
+    """
 
     def __init__(self, name: str = "smc_i2c_controller_exits_test_seq") -> None:
         super().__init__(name)
-        self.slave: SmcI2cEepromSlave | None = None
+        self.host = 0
+        self.restart_setup: list[int] = []
+        self.endings: list[int] = []
+        self.retaken: list[tuple[int, int]] = []
         self.retained: list[str] = []
         self.rcont = b""
         self.full_read = 0
 
-    async def _wait_hostidle(self, label: str) -> None:
-        for _ in range(IDLE_POLLS):
+    def _host_name(self, name: str) -> str:
+        return f"I2C{self.host}_{name}" if self.host else name
+
+    def _on_host(self, addr: int) -> int:
+        """The address on instance ``host`` of an I2C0 register; other addresses pass through."""
+        if addr == I2C0_WRAP_CTRL:
+            return addr + self.host * I2C_WRAP_STRIDE
+        if I2C0_WINDOW <= addr < I2C0_WINDOW + I2C_STRIDE:
+            return addr + self.host * I2C_STRIDE
+        return addr
+
+    async def csr_read(
+        self, name: str, addr: int, expected: int | None = None, length: int = 4, prot: int = 0
+    ) -> int:
+        return await super().csr_read(
+            self._host_name(name), self._on_host(addr), expected, length, prot
+        )
+
+    async def csr_write(
+        self, name: str, addr: int, data: int, length: int = 4, prot: int = 0
+    ) -> None:
+        await super().csr_write(self._host_name(name), self._on_host(addr), data, length, prot)
+
+    async def _wait_hostidle(self, label: str, polls: int = IDLE_POLLS) -> int:
+        for _ in range(polls):
             status = await self.csr_read(f"{label}_IDLE", I2C0_STATUS)
             if status & I2C_STATUS_HOSTIDLE:
-                return
+                return status
             await ClockCycles(cocotb.top.clk_smc_i, POLL_CYCLES)
         events = await self.csr_read(f"{label}_EVENTS", I2C0_CONTROLLER_EVENTS)
         raise AssertionError(
-            f"{label}: the controller never returned to idle (CONTROLLER_EVENTS=0x{events:08x})"
+            f"{label}: I2C{self.host}: the controller never returned to idle "
+            f"(CONTROLLER_EVENTS=0x{events:08x})"
         )
 
     async def _wait_busy(self, label: str) -> None:
@@ -357,6 +432,154 @@ class smc_i2c_controller_exits_test_seq(SmcCsrSeq):
         )
         await self._wait_hostidle(label)
 
+    async def _restart_setup_leg(self) -> None:
+        """Clear with SCL released for a repeated START, before SDA falls."""
+        assert self.slave is not None
+        label = "RESTART_SETUP"
+        self.slave.write_mem(LEG_OFFSET, b"\x00")
+        starts, stops, read_acks = self.slave.starts, self.slave.stops, self.slave.read_acks
+        watch = await self._start_transfer(
+            label,
+            (*READ_SETUP_ENTRIES, _fdata(1, I2C_FDATA_READB | I2C_FDATA_STOP)),
+            tsu_sta=PRE_START_TSU_STA,
+        )
+        # Rises 1 to 18 clock the address and offset bytes; rise 19 is the repeated START's.
+        await self._clear_at_rise(label, watch, 19)
+        setup_rise = watch.rise_cycles[18]
+        assert not [c for c in watch.sda_fall_cycles if c > setup_rise], (
+            f"{label}: placement missed: SDA fell at {watch.sda_fall_cycles}, after SCL was "
+            f"released for the repeated START at cycle {setup_rise}, before the clear completed"
+        )
+        end = await self._leg_end(label, watch, starts, stops, read_acks)
+        self._expect_stop(label, end, 20)
+        got = (end.target_starts, end.fmt_level, end.rx_data, end.events)
+        assert got == (1, 2, b"", 0), (
+            f"{label}: I2C{self.host}: the target saw {got[0]} STARTs, FMTLVL={got[1]}, RX FIFO "
+            f"{got[2].hex()}, CONTROLLER_EVENTS=0x{got[3]:08x}; the repeated START is not issued "
+            f"and the read entries stay"
+        )
+        await self._recover(label)
+        self.restart_setup.append(self.host)
+
+    async def _bus_retaken_leg(self) -> None:
+        """Another controller gives a START inside the bus free time after its own STOP."""
+        assert self.slave is not None
+        label = "BUS_RETAKEN"
+        await self._configure(label)
+        await self.csr_write(f"{label}_TIMING4", I2C0_TIMING4, _pack_timing4(TSU_STO, RETAKE_TBUF))
+        await self.csr_write(f"{label}_HOST_TIMEOUT", I2C0_HOST_TIMEOUT_CTRL, RETAKE_HOST_TIMEOUT)
+        await self.csr_write(
+            f"{label}_ENABLEHOST",
+            I2C0_CTRL,
+            I2C_CTRL_ENABLEHOST | I2C_CTRL_MULTI_CONTROLLER_MONITOR_EN,
+        )
+        # The monitor starts in Bus Busy and counts HOST_TIMEOUT_CTRL to Bus Free.
+        await ClockCycles(cocotb.top.clk_periph_i, 2 * RETAKE_HOST_TIMEOUT)
+        self.slave.write_mem(LEG_OFFSET, b"\x00\x00\x00")
+        starts, stops = self.slave.starts, self.slave.stops
+        watch = _PadWatch()
+        other = SmcI2cMasterVip(speed=RETAKE_SPEED, name="smc_i2c_other_controller")
+
+        async def _two_writes() -> str:
+            try:
+                for offset, data in enumerate(RETAKE_BYTES):
+                    await other.write(EEPROM_ADDR, bytes([LEG_OFFSET + offset, data]))
+            except SmcI2cVipError as exc:
+                return str(exc)
+            return ""
+
+        writes = cocotb.start_soon(_two_writes())
+        await self._wait_rise(label, watch, 2)
+        for index, word in enumerate(
+            (
+                _fdata(EEPROM_WRITE, I2C_FDATA_START),
+                _fdata(LEG_OFFSET + 2),
+                _fdata(RETAKE_HOST_BYTE, I2C_FDATA_STOP),
+            )
+        ):
+            await self.csr_write(f"{label}_FDATA{index}", I2C0_FDATA, word)
+        assert watch.stops == 0, (
+            f"{label}: placement missed: the entries are meant to be queued inside the other "
+            f"controller's first write, and its STOP is already on the pads"
+        )
+        error = await writes
+        fifo_status = await self.csr_read(f"{label}_FIFO_STATUS", I2C0_HOST_FIFO_STATUS)
+        queued = fifo_status & I2C_HOST_FIFO_STATUS_FMTLVL_BM
+        got = (error, self.slave.starts - starts, self.slave.stops - stops, queued)
+        assert got == ("", 2, 2, 3), (
+            f"{label}: I2C{self.host}: other controller error {got[0]!r}, {got[1]} STARTs and "
+            f"{got[2]} STOPs at the target, FMTLVL={got[3]}; the second START came inside the "
+            f"bus free time of the first STOP, so the bus is not free and the instance keeps "
+            f"its three entries until both writes have ended"
+        )
+        for _ in range(RETAKE_WAIT_CYCLES):
+            if watch.stops == 3:
+                break
+            await ClockCycles(cocotb.top.clk_periph_i, 1)
+        await self._wait_hostidle(label)
+        watch.stop()
+        events = await self.csr_read(f"{label}_EVENTS", I2C0_CONTROLLER_EVENTS)
+        held = self.slave.read_mem(LEG_OFFSET, 3)
+        want = bytes((*RETAKE_BYTES, RETAKE_HOST_BYTE))
+        got_end = (watch.starts, watch.stops, held, events)
+        assert got_end == (3, 3, want, 0), (
+            f"{label}: I2C{self.host}: {watch.starts} STARTs and {watch.stops} STOPs on the pads, "
+            f"target memory {held.hex()} (want {want.hex()}), CONTROLLER_EVENTS=0x{events:08x}; "
+            f"the queued write follows the other controller's two writes"
+        )
+        free = min(c for c in watch.sda_fall_cycles if c > watch.stop_cycles[1])
+        gap = free - watch.stop_cycles[1]
+        assert gap >= RETAKE_TBUF, (
+            f"{label}: I2C{self.host}: START {gap} controller clocks after the second STOP, "
+            f"inside TIMING4.T_BUF = {RETAKE_TBUF}"
+        )
+        await self.csr_write(f"{label}_HOST_TIMEOUT_OFF", I2C0_HOST_TIMEOUT_CTRL, 0)
+        await self._recover(label)
+        self.retaken.append((self.host, gap))
+
+    async def _take_host(self, host: int) -> None:
+        """Hand the bus to instance ``host``: the one before it is disabled and disconnected."""
+        await self.csr_write("CTRL_OFF", I2C0_CTRL, 0)
+        await self.csr_write("WRAP_OFF", I2C0_WRAP_CTRL, 0)
+        self.host = host
+        await self.csr_write("WRAP_HOST", I2C0_WRAP_CTRL, I2C_WRAP_ENABLE_CONTROLLER)
+        await ClockCycles(cocotb.top.clk_periph_i, POLL_CYCLES)
+        assert self._pads() == (1, 1), f"I2C{host}: the bus is not released before its legs"
+
+    async def _repeat_endings(self) -> None:
+        for host in REPEAT_INSTANCES:
+            await self._take_host(host)
+            cocotb.log.info("STEP I2C%d is the controller on the shared bus", host)
+            await self._read_continues_leg()
+            await self._restart_leg()
+            await self._restart_setup_leg()
+            await self._read_addr_leg()
+            self.endings.append(host)
+            await self._bus_retaken_leg()
+        assert tuple(self.restart_setup) == INSTANCES, self.restart_setup
+        assert tuple(self.endings) == REPEAT_INSTANCES, self.endings
+        assert tuple(h for h, _ in self.retaken) == REPEAT_INSTANCES, self.retaken
+        cocotb.log.info(
+            "CHK-I2C-CTRL-RESTART-SETUP-CLEAR: on I2C%s, CTRL.ENABLEHOST cleared with SCL "
+            "released for a repeated START and SDA still high let that SCL high end and drove "
+            "one STOP on the next: 20 SCL rises, one START, both read entries kept",
+            self.restart_setup,
+        )
+        cocotb.log.info(
+            "CHK-I2C-CTRL-INSTANCE-ENDINGS: on I2C%s, a read whose last byte carried no stop "
+            "went on with the entry behind it, a clear before a repeated START drove one STOP "
+            "and no START, and a clear inside or after a read address read one byte, NACKed it "
+            "and drove one STOP",
+            self.endings,
+        )
+        cocotb.log.info(
+            "CHK-I2C-CTRL-BUS-RETAKEN: with another controller's START inside TIMING4.T_BUF = "
+            "%d of its own STOP, the queued write stayed queued through that second write and "
+            "started after the second STOP; (instance, controller clocks after it) %s",
+            RETAKE_TBUF,
+            self.retaken,
+        )
+
     async def body(self) -> None:
         await self.prove_dut_i2c0_pins()
         cg = await self.csr_read("CLOCK_GATE_CONTROL", CLOCK_GATE_CONTROL)
@@ -383,3 +606,5 @@ class smc_i2c_controller_exits_test_seq(SmcCsrSeq):
             self.full_read,
         )
         await self._unhandled_nack_leg()
+        await self._restart_setup_leg()
+        await self._repeat_endings()

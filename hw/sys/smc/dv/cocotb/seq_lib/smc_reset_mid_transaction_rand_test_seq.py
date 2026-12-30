@@ -318,6 +318,7 @@ class _Pass:
         self.recovery = 0
         self.fate_item: SmcSysAxiItem | None = None
         self.dma_id = -1
+        self.zeroer_size = ZEROER_SIZE
         self.busy_at_assert: int | None = None
         self.added = False
         self.op_redraws = 0
@@ -558,9 +559,9 @@ class smc_reset_mid_transaction_rand_test_seq(SmcResetSeqBase, SmcCsrSeq):
             p.dma_id = await self._rd(f"P{p.index}_DMA_NEXT_ID", DMA_CTRL_NEXT_ID_0)
         else:
             dst = base + 0x4000
-            responder.write(dst, bytes([0xA5]) * ZEROER_SIZE)
+            responder.write(dst, bytes([0xA5]) * p.zeroer_size)
             await self._wr(f"P{p.index}_ZEROER_DEST", ZEROER_CTRL_DEST_ADDR, dst, 8)
-            await self._wr(f"P{p.index}_ZEROER_SIZE", ZEROER_CTRL_SIZE, ZEROER_SIZE, 8)
+            await self._wr(f"P{p.index}_ZEROER_SIZE", ZEROER_CTRL_SIZE, p.zeroer_size, 8)
             await self._wr(f"P{p.index}_ZEROER_START", ZEROER_CTRL_STATUS, ZEROER_START, 8)
         return None
 
@@ -714,12 +715,12 @@ class smc_reset_mid_transaction_rand_test_seq(SmcResetSeqBase, SmcCsrSeq):
                 f"release DONE_0 "
                 f"{done} STATUS_0 0x{status:x}, {copied} of {DMA_LENGTH} bytes copied"
             )
-        got = bytes(responder.read(base + 0x4000, ZEROER_SIZE))
+        got = bytes(responder.read(base + 0x4000, p.zeroer_size))
         zeroed = sum(1 for b in got if b == 0)
         status = await self._rd(f"P{p.index}_ZEROER_STATUS", ZEROER_CTRL_STATUS, 8)
         return (
             f"zeroer busy at {self._busy_when(p)} {p.busy_at_assert}; after release CTRL_STATUS "
-            f"0x{status:x}, {zeroed} of {ZEROER_SIZE} bytes zero"
+            f"0x{status:x}, {zeroed} of {p.zeroer_size} bytes zero"
         )
 
     @staticmethod
@@ -826,9 +827,7 @@ class smc_reset_mid_transaction_rand_test_seq(SmcResetSeqBase, SmcCsrSeq):
             await self._run_pass(self._add_spm_pass())
         drive_isolate_pin(dut, None)
         self._print_checkers()
-        kinds = [p.kind for p in self.passes]
-        assert PASSES <= len(self.passes) <= PASSES + SPM_EXTRA_MAX, f"{len(self.passes)} passes"
-        assert set(kinds[: len(KINDS)]) == set(KINDS), f"kinds {kinds}"
+        self._check_pass_set()
         bound = self.cfg.axi_timeout_ns
         self.waits.append(f"axi_access<={bound} ns per access ({self.accesses} accesses)")
         cocotb.log.info(
@@ -846,6 +845,11 @@ class smc_reset_mid_transaction_rand_test_seq(SmcResetSeqBase, SmcCsrSeq):
         )
         self._nonvac()
         self.done = True
+
+    def _check_pass_set(self) -> None:
+        kinds = [p.kind for p in self.passes]
+        assert PASSES <= len(self.passes) <= PASSES + SPM_EXTRA_MAX, f"{len(self.passes)} passes"
+        assert set(kinds[: len(KINDS)]) == set(KINDS), f"kinds {kinds}"
 
     async def _run_pass(self, p: _Pass) -> None:
         await self._program(p)

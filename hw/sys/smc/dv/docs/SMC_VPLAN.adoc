@@ -1328,7 +1328,7 @@ of 1 to bit 0 and sets with a zero hold count.
 |`smc_ss_reset_complete_test` |2 |Pin→CSR complete + SW warm SS0; not the FW handshake binary.
 |`smc_uart_fifo_basic_trigger_reset_test` |2 |UART0 loopback FIFO trigger levels + RX/TX FIFO reset.
 |`smc_ndm_process_extra_bits_test` |3 |PROCESS bits above the cluster count are stored, not driven.
-|`smc_reset_pin_deglitch_test` |3 |A 31-sample low pulse on the cold or cool pin is filtered out.
+|`smc_reset_pin_deglitch_test` |3 |A 31-sample low pulse on the cold or cool pin is filtered out and a 32-sample one asserts the reset.
 |`smc_reset_sync_async_assert_test` |3 |Resets assert asynchronously, release on their own clock.
 |`smc_scan_rst_test_mode_test` |3 |In test mode `scan_rst_ni` drives the five reset outputs in place of the reset chain, with the cold reset pad held low; in functional mode it changes nothing.
 |`smc_scratch_banks_test` |2 |Sixteen scratch registers reset to 0 and hold independent values.
@@ -1338,6 +1338,9 @@ of 1 to bit 0 and sets with a zero hold count.
 |`smc_warm_domain_access_during_reset_test` |2, held out |After a `SCRATCH_COLD_WARM` read during the warm reset, every read on the peripheral crossbar after the release must complete; the in-reset response is recorded. The leaf presents that AR in the reset on purpose, so `+smc_misc_warm_in_reset_assertoff` holds `u_misc_warm_axil_sva` off on the warm-reset cycles where that AR is presented; it grades the leg in full after the release.
 |`smc_spm_write_cut_by_warm_reset_test` |2, held out |An SPM write burst cut by the watchdog warm reset after its AW handshake must receive a B after the release, and a fresh SPM write and a `CPU_CTRL` write with its AXI ID bits [2:0] must complete OKAY.
 |`smc_flr_counter_timing_obs_test` |3, held out |FLR pre-delay N+1 and hold M graded on `clk_ref_i` for several counter values, and a second trigger edge in the pre-delay is ignored.
+|`smc_reset_inflight_phase_walk_test` |3 |Each reset kind asserted in each phase of
+each in-flight operation it is paired with (42 cells, and six SPM bursts completed before the
+assertion) resets exactly its domain's registers, and a further operation of that kind completes.
 |`smc_reset_mid_transaction_rand_test` |3 |Seeded cool-pin, FLR, cold and watchdog resets,
 asserted at a drawn cycle of a drawn in-flight operation after programming non-zero values, on
 every seed at least one inside an SPM burst (issued into the cluster, response not returned),
@@ -1529,7 +1532,7 @@ generated reset words and written patterns, with each measured period equal to t
 |`smc_cpu_boot_release_sequence_test` |2 |CPU reset release against fuse sense, ext boot and isolate.
 |`smc_cpu_ctrl_access_rules_test` |3 |CPU_CTRL zero, read-only, reserved-bit and AxPROT rules.
 |`smc_cpu_ctrl_dummy_rom_test` |2 |DUMMY_ROM line read and read-write storage with restore.
-|`smc_cpu_reset_vector_strap_test` |2 |Boot address straps select D or S per valid; readback, half-write merge, warm and cool resets; RESET_VECTOR_LOCK freezes every RESET_VECTOR across a warm reset until a cool reset clears it.
+|`smc_cpu_reset_vector_strap_test` |2 |Boot address straps select D, S or the complement of S per valid; readback, half-write merge, warm and cool resets; RESET_VECTOR_LOCK freezes every RESET_VECTOR across a warm reset until a cool reset clears it.
 |`smc_cpu_ctrl_mutex_all_test` |3 |MUTEX[0..3] hold, release, independence, back-to-back, stalled R.
 |`smc_cpu_ctrl_scratch_all_test` |3 |SCRATCH[0..15] isolation, walking entry and 32-bit storage.
 |`smc_cpu_ctrl_sema_test` |3 |SEMA[0..3] signed accumulate, independence, wrap and pipelined writes.
@@ -2007,8 +2010,8 @@ must report `SDA_UNSTABLE`, in a pulse the controller drives high it must report
 and the transfer is dropped.
 |`smc_uart_rbr_error_path_test` |3 |A character that arrives broken while the receive FIFO is off must carry its flags through the
 receiver buffer register.
-|`smc_i2c_controller_exits_test` |3 |Two endings of a controller transaction no other leaf produces, and `CONTROLLER_EVENTS` as a
-register rather than a flag.
+|`smc_i2c_controller_exits_test` |3 |Endings of a controller transaction no other leaf produces, on each of the three instances, and
+`CONTROLLER_EVENTS` as a register rather than a flag.
 |`smc_avsbus_frame_sequencing_test` |3 |How one AVSBus frame follows another, which the command mix decides.
 |`smc_i2c1_target_addr_stretch_test` |3 |The address-phase hold of card 232, on I2C1. Extends `smc_i2c0_target_addr_stretch_test` on I2C1.
 |`smc_i2c2_target_addr_stretch_test` |3 |The address-phase hold of card 232, on I2C2. Extends `smc_i2c0_target_addr_stretch_test` on I2C2.
@@ -19733,7 +19736,8 @@ at a third of a `clk_ref_i` period after a rising edge, and sampling the DUT out
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: A 31-sample low pulse on the cold or cool pin is filtered out.
+*Objective*: A 31-sample low pulse on the cold or cool pin is filtered out, and a 32-sample low
+pulse asserts the reset.
 
 *Test Coverage*:
 
@@ -19752,8 +19756,13 @@ draws nothing from the seed.
   de-glitcher: a held `rst_cool_ni` low asserts both primary reset outputs inside a bound and
   releases again, and a held `rst_cold_ni` low asserts `rst_cold_stable_ref_clk_no` and both
   primary reset outputs inside a bound and releases again after the cold-reset extension. The four
-  bounded legs are scoreboard `WAIT_STATE` handshakes with exact levels, and the leaf requires at
-  least four to have been booked.
+  bounded legs are scoreboard `WAIT_STATE` handshakes with exact levels.
+* The other side of the boundary: a low pulse of exactly 32 samples, measured the same way, is the
+  shortest the filter must pass, so on the cool pin it asserts both primary resets with the stable
+  cold reset released, and on the cold pin it asserts the stable cold reset and both primary
+  resets; each releases again. With the 31-sample legs this pins the filter at 32: a filter one
+  sample longer fails here and one sample shorter fails there. The four `WAIT_STATE` handshakes of
+  these legs and the four of the positive controls are booked, at least eight in all.
 * The sample count each hold window reports is the number of samples the window sent, and the
   leaf compares it with the window width.
 
@@ -19778,8 +19787,14 @@ draws nothing from the seed.
   released handshake. Then hold `rst_cold_ni` low, match a bounded `WAIT_STATE` on the stable
   cold reset and both primary resets asserted, release the pin and match the bounded released
   handshake.
-. Check the ordered fence: step stamps S1 < S2 < S3 strictly increasing and each checker line
-  printed after its step stamp, then print the non-vacuity line.
+. Raise `tb_fcov_gate`, drive `rst_cool_ni` low for exactly 32 `clk_ref_i` edges, match a bounded
+  `WAIT_STATE` on both primary resets asserted with the stable cold reset released, then on the
+  released state; lower the gate, stamp step S4 and print the checker line.
+. Drive `rst_cold_ni` low for exactly 32 `clk_ref_i` edges, match a bounded `WAIT_STATE` on the
+  stable cold reset and both primary resets asserted, then on the released state; stamp step S5 and
+  print the checker line.
+. Check the ordered fence: step stamps S1 < S2 < S3 < S4 < S5 strictly increasing and each checker
+  line printed after its step stamp, then print the non-vacuity line.
 
 *Checkers*:
 
@@ -19791,13 +19806,17 @@ draws nothing from the seed.
   samples of the window
 |`CHK-COOL-31-IGNORED` |With `rst_cool_ni` low for exactly 31 `clk_ref_i` samples, both primary
   resets and the stable cold reset stay released at all 100 samples of the window
-|`CHK-NONVAC` |The ordered fence holds: steps S1, S2 and S3 in order with strictly increasing
-  simulation-time stamps, and the two checker lines printed in order, each after its own step
+|`CHK-COOL-32-ASSERTS` |With `rst_cool_ni` low for exactly 32 `clk_ref_i` samples, both primary
+  resets assert with the stable cold reset released, and release again
+|`CHK-COLD-32-ASSERTS` |With `rst_cold_ni` low for exactly 32 `clk_ref_i` samples, the stable cold
+  reset and both primary resets assert, and release again
+|`CHK-NONVAC` |The ordered fence holds: steps S1 to S5 in order with strictly increasing
+  simulation-time stamps, and the four checker lines printed in order, each after its own step
 |===
 
-*Pass Criteria*: `CHK-COLD-31-IGNORED`, `CHK-COOL-31-IGNORED` and `CHK-NONVAC` hold; both pulses
-measure 31 samples, the hold windows check 400 and 100 samples, and the scoreboard books at least
-four reset `WAIT_STATE` checks. Enrolled in: `all`, `hosted`.
+*Pass Criteria*: `CHK-COLD-31-IGNORED`, `CHK-COOL-31-IGNORED`, `CHK-COOL-32-ASSERTS`,
+`CHK-COLD-32-ASSERTS` and `CHK-NONVAC` hold; the pulses measure 31 and 32 samples on each pin, the
+hold windows check 400 and 100 samples, and the scoreboard books at least eight reset `WAIT_STATE` checks. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: None stated.
 
@@ -21435,6 +21454,107 @@ have no four-state simulator (<<smc-vplan-phase3-blocked-legs>>). The mailbox pu
 the JTAG reset overrides and the power-good path are not
 drawn. This entry consolidates the cells of `smc_reset_recovery_matrix_test`
 and `smc_cool_reset_recovery_test`, which stay enrolled.
+
+'''''
+
+[[sec-634-smc_reset_inflight_phase_walk_test]]
+===== 634 `smc_reset_inflight_phase_walk_test`
+
+*Phase*: 3
+
+*Area*: RESET
+
+*Source Module*: `smc_reset_inflight_phase_walk_test`
+
+*BFM / Model*: that of `smc_reset_mid_transaction_rand_test` (section 556), with the channels of its
+two AXI models held by the sequence: AR, AW, W, R and B of the TB SYS_OUT responder
+(`cfg.sys_out_mem`), and W, BREADY and RREADY of the SEP_IN manager (`env.sys_axi_agent`). A tracker
+follows `s_axi_*`, `u_output_axi_if`, `tb_dma_busy` and `tb_zeroer_busy` at every `clk_smc_i` rise
+and stops at the first rise at which `rst_cold_ni`, `rst_cool_ni`, `tb_rst_cool_from_flr`,
+`tb_sep_wdt_reset_n`, the primary or the warm reset is low.
+
+*Run mode*: one testlist entry in `testlists/reset.toml`; groups `all`, `hosted`, `reset`;
+`run_modes` `smoke`; `timeout_sec` 1800; tags `ci`, `reset`, `flr`; seed 1; tool Verilator (cocotb).
+
+*Randomization*: RAND-NONE: directed, one pass per cell; the register patterns, holds and FLR
+counter values come from a constant in the sequence, and nothing is drawn from the seed.
+
+*Objective*: Each primary-reset kind asserted in each phase of each in-flight operation, and the SEP
+watchdog in each phase of the two engines, resets exactly its domain's registers. After a primary
+reset the interrupted operation, started again, completes; after the watchdog, which does not reset
+the engines, a second job completes. Extends
+`smc_reset_mid_transaction_rand_test`, which draws the kind, the operation and the assertion cycle
+and so reaches a phase by chance.
+
+*Test Coverage*:
+
+* 42 cells: the cool pin, the FLR cool reset and the cold reset, each against an SPM burst write, an
+  SPM burst read, a DMA copy of 4 KiB and a zeroer job of 8 KiB, and the SEP watchdog against the DMA
+  copy and the zeroer job, each before the address handshake, in the data phase and awaiting the
+  response. Six more passes assert the cool pin, the FLR and the cold reset after the SPM write or
+  read burst has completed, with no operation left in flight.
+* The phase is held, not timed. Before: the address is valid and not accepted (the SYS_OUT responder
+  gives no AWREADY, ARREADY or WREADY; on SEP_IN, register accesses of the burst's AXI ID whose responses the
+  manager does not take fill the fabric's bound for one ID, so the burst's address waits). Data: the
+  write address and at least one write beat are accepted and WVALID or WREADY is withheld from then
+  on, or RREADY is withheld after the first beat of a read. Awaiting: BREADY, RREADY or the responder's response is withheld, and the zeroer
+  job is one burst of 2 KiB, since a longer job goes on to its next burst's data. The withheld
+  handshake is given back once the primary or the warm reset is low.
+* The register retention per domain, the warm reset equation, the warm scratch register and the
+  register recovery of section 556, with its sources, in every pass.
+* An operation of the same kind, programmed after the reset, does what its registers ask: an SPM
+  burst reads back what it wrote, the DMA `DONE_0` reads the new transfer's id and the
+  destination equals the source (`dma.adoc`), the zeroer clears every byte (`zeroer.adoc`). The
+  destination never holds the expected data beforehand: the SPM burst writes the inverse of the
+  interrupted burst's data, and an engine's destination is filled with 0xEE (DMA) or 0xA5 (zeroer).
+
+*Test Procedure*:
+
+[arabic]
+. Wait for fuse sense. With BREADY, then RREADY, of SEP_IN held low, issue 64 accesses of one AXI ID
+  to `CPU_CTRL.SCRATCH[1]` and count those accepted before the address channel stops for 64 rises;
+  release, and require every access OKAY.
+. Per pass, program the registers of section 556 with distinct non-zero patterns and read them back;
+  hold the channels of the cell and start the operation.
+. Require the tracker to show the cell's operation and phase for 32 consecutive `clk_smc_i` rises
+  within 8192.
+. Error injection. Point: the reset source of the cell. Kind: asserted for at least 40 `clk_ref_i`
+  cycles with the operation held in its phase. Expected response: as in section 556. The tracker's
+  last state before the source fell must be the cell's operation and phase.
+. Give the held channels back once the primary or the warm reset is low, wait for the release, and
+  run the compares, the register recovery and the restore of section 556.
+. Run an operation of the same kind with no channel held, SPM data inverted, and compare its result.
+. A watchdog pass is followed by a pass of a primary-reset kind. After the last pass print the
+  checker lines and run the fence.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-RMT-PRIMARY-RESET-VALUES` |As in section 556, over the 42 cool-pin, FLR and cold passes
+|`CHK-RMT-COLD-ONLY-RETAIN` |As in section 556, over the 42 cool-pin, FLR and cold passes
+|`CHK-RMT-WARM-RETAIN` |As in section 556, over the 6 watchdog passes
+|`CHK-RMT-WARM-EQUATION` |As in section 556, over the 48 passes
+|`CHK-RMT-ALLZERO-X-FREE` |As in section 556, over the 48 passes
+|`CHK-RMT-RECOVERY` |As in section 556, over the 48 passes
+|`CHK-RMT-WARM-SCRATCH-RESET` |As in section 556, over the 48 passes
+|`CHK-RMT-OP-RERUN` |After every reset an operation of the interrupted kind completed: the SPM
+burst answered OKAY and read back what it wrote, the inverse of the interrupted data, the DMA `DONE_0` read the transfer's id and the
+4 KiB arrived, the zeroer went idle and its 8 KiB read 0
+|`CHK-NONVAC` |The step stamps are in increasing time order, and the operation and phase the tracker
+froze at each source's fall are the 48 distinct cells of the walk in order, every write in its data
+phase had a write beat accepted before the fall, and none a watchdog with an
+SPM operation; a control-flow and stimulus invariant, not a DUT compare
+|`CHK-TIMEOUT-PATHS` |Reports every bounded wait with its bound
+|===
+
+*Pass Criteria*: every checker line above is printed and every pass reaches its cell. Enrolled in:
+`all`, `hosted`, `reset`.
+
+*Scope limit*: The watchdog kind never meets an SPM operation; that case is
+`smc_spm_write_cut_by_warm_reset_test`. The data and responses of the interrupted operation are
+printed, not compared. The X-resolution leg of `CHK-RMT-ALLZERO-X-FREE` is as in section 556.
 
 '''''
 
@@ -28013,7 +28133,7 @@ core).
 
 *Randomization*: RAND-NONE: directed. The strapped vector S is the DUMMY_ROM_0 park loop, so the
 cores need no firmware image; the default D is the generated RESET_VECTOR reset value
-`0xC0040000`.
+`0xC0040000`; the vector C is S with all 56 bits inverted.
 
 *Objective*: The boot address straps select every core's reset vector: valid 0 selects D whatever
 the vector, valid 1 selects S; RESET_VECTOR reads the selected value until software writes it, a
@@ -28046,6 +28166,9 @@ value, and a cool reset clears it and returns every register to the straps.
   to RESET_VECTOR[0] still has no effect.
 * A cool reset with the straps unchanged clears the lock, returns RESET_VECTOR[0..3] and
   `core_reset_vector_o` to S, and a write of S + 8 to RESET_VECTOR[0] then lands.
+* Vector C applied under a held cool reset: with valid 0 RESET_VECTOR[0..3] and
+  `core_reset_vector_o` read D, and with valid 1 they read C; vector S applied under
+  the next cool reset returns them to S, so each strap bit is graded at 0 and at 1.
 
 *Test Procedure*:
 
@@ -28077,6 +28200,9 @@ value, and a cool reset clears it and returns every register to the straps.
   write S to RESET_VECTOR[0], read RESET_VECTOR[0..3] and core 0's parked history.
 . Pulse the cool reset with the straps unchanged; read the lock, RESET_VECTOR[0..3] and
   `core_reset_vector_o`; write S + 8 to RESET_VECTOR[0], read it and write S back.
+. Pulse the cool reset three times, driving valid 0 with vector C, valid 1 with vector C and
+  valid 1 with vector S while it is held; after each read RESET_VECTOR[0..3] and
+  `core_reset_vector_o`.
 
 Every leg runs to the end; the sequence then fails with every mismatch it recorded.
 
@@ -28115,23 +28241,34 @@ Every leg runs to the end; the sequence then fails with every mismatch it record
 |`CHK-CPU-RVS-LOCK-PRIMARY-CLEAR` |After the cool reset the lock must read 0, RESET_VECTOR[0..3]
   and `core_reset_vector_o` must read S on every core, and RESET_VECTOR[0] must read S + 8 after
   the write of S + 8.
+|`CHK-CPU-RVS-COMPLEMENT-UNUSED` |With valid 0 and vector C, RESET_VECTOR[0..3] and
+  `core_reset_vector_o` must read D on every core.
+|`CHK-CPU-RVS-COMPLEMENT-SELECT` |With valid 1 and vector C, RESET_VECTOR[0..3] and
+  `core_reset_vector_o` must read C on every core, all 56 bits: the register reads the strapped
+  address, and a core ignores bit 0 only when it starts.
+|`CHK-CPU-RVS-COMPLEMENT-RETURN` |After the cool reset that takes the vector from C to S with
+  valid 1, RESET_VECTOR[0..3] and `core_reset_vector_o` must read S on every core.
 |===
 
 *Pass Criteria*: Every checker above is emitted, no mismatch is recorded and every access answers
 OKAY.
 
-*Mutants*: two local RTL mutations of `smc_cpu_ctrl_wrap` and its register block, never committed,
+*Mutants*: six local RTL mutations of `smc_cpu_ctrl_wrap` and its register block, never committed,
 must each fail this leaf:
 
 * Lock ignored, so every RESET_VECTOR write loads: `CHK-CPU-RVS-LOCK-STRAP`,
   `CHK-CPU-RVS-LOCK-WRITE0`, `CHK-CPU-RVS-LOCK-WRITTEN` and `CHK-CPU-RVS-LOCK-WARM` fail.
 * Lock not cleared by a primary reset: `CHK-CPU-RVS-LOCK-WRITTEN`, `CHK-CPU-RVS-LOCK-WARM` and
   `CHK-CPU-RVS-LOCK-PRIMARY-CLEAR` fail.
+* Strap vector bit 40, 0 in S, stuck at 0: only `CHK-CPU-RVS-COMPLEMENT-SELECT` fails.
+* Strap vector bit 40 passed on while valid is 0: only `CHK-CPU-RVS-COMPLEMENT-UNUSED` fails.
+* Strap vector bit 0 dropped: only `CHK-CPU-RVS-COMPLEMENT-SELECT` fails.
+* Strap vector bit 40 kept at 1 once selected at 1: only `CHK-CPU-RVS-COMPLEMENT-RETURN` fails.
 
 *Scope limit*: The straps change only while primary reset is held, as the integration contract
 requires; a change while out of reset is the hold assertion's case on VCS and is not stimulated
-here. The strap vector is the one park-loop address and its offset S + 8, so the 56 vector bits
-are not walked.
+here. The strapped vectors are S and C: each bit is graded at both values, not one bit at a time.
+C is no memory address, so where a core fetches from is graded for S and S + 8 only.
 
 '''''
 
@@ -33095,10 +33232,11 @@ traffic
 `smoke`; `timeout_sec` 1800; tags `ci`; seed 1, `reseed` 3; tool Verilator (cocotb).
 
 *Randomization*: RAND-REP; the seed draws the order of the three blocks (program, read, zeroer);
-for each eFuse interface which of its two unused encodings (the 2-bit values its baseline
-operation never shows, `0b00` and `0b11`) is forced with no
-request outstanding and which concurrently with a live operation, and which of the two comes
-first; the injection cycle of the live corruption, an offset inside the request window the
+for each eFuse interface the order of its four injections: each of its two unused encodings (the
+2-bit values its baseline operation never shows, `0b00` and `0b11`) is forced once with no request
+outstanding and once concurrently with a live operation, the first two injections pairing one
+encoding idle with the other live and the last two swapping them, with which of each pair comes
+first drawn; the injection cycle of each live corruption, an offset inside the request window the
 baseline operation measured (the cycles `tb_efuse_*_req_valid` stays high, so the corruption
 lands while the operation is live and the request is seen valid on the cycle before the force);
 the order in which the legal read and the `REQ_ERROR` clear follow the two illegal-state
@@ -33111,8 +33249,8 @@ illegal Zeroer encodings; and the order of the eight live Zeroer legs (each ille
 injected in `ST_ISSUE_ADDR` and in `ST_ISSUE_DATA` of a clear); every encoding is walked in
 every run, from `IDLE` and both issue states on the Zeroer; each cell is graded by
 `CHK-STATE-FAULT` (on each
-eFuse interface the unused encoding injected live dropped a request that was valid one cycle
-earlier, and the one injected idle raised no request; the fail-closed state, the recovery and the
+eFuse interface both unused encodings injected live dropped a request that was valid one cycle
+earlier, and both injected idle raised no request; the fail-closed state, the recovery and the
 legal operation afterwards; its line carries the drawn cells), a Zeroer cell by its own `CHK-ZEROER-START-CONTROL` first (its line
 carries the drawn order); 3 seeds per regression (`reseed = 3`).
 
@@ -33133,11 +33271,10 @@ carries the drawn order); 3 seeds per regression (`reseed = 3`).
   operation never enters would be injected as unused, and the leaf then fails at the
   compares after the injection, unless that state reacts as an unused one does. The
   state taken as idle is tied to a document only through busy: at that sample the
-  busy output must be low (`program_busy`, `read_busy`: "in progress"). Per interface the seed assigns
-  one encoding to the idle injection and the other to the live one, and draws
-  which of the two comes first.
-* The same-cycle claim is the point of the live case -- the drawn live encoding
-  is forced at the drawn offset inside the request window of a legal operation
+  busy output must be low (`program_busy`, `read_busy`: "in progress"). Per interface every
+  run injects both encodings idle and both live, in the drawn order.
+* The same-cycle claim is the point of the live case -- each live encoding
+  is forced at its drawn offset inside the request window of a legal operation
   (the request seen valid on the cycle before the force), and the injector
   asserts the request line is suppressed in that same cycle rather than one
   cycle later.
@@ -33214,25 +33351,26 @@ records that.
   not the illegal-state sentinel; the cycles its request stays valid are the
   request window of the program path.
 . Error injection. Point: the program FSM state flops, through the
-  `tb_efuse_program_state_inject` hook. Kind: the drawn idle encoding (`0b00` or
+  `tb_efuse_program_state_inject` hook. Kind: an unused encoding (`0b00` or
   `0b11`), forced with no request outstanding. Expected response: the request
   stays low in the corrupted cycle, recovery reaches `IDLE` with done and error
   set, `EFUSE_PROGRAM_CTRL` reads done with status set and busy clear, and the
   read-back is the sentinel. Run a legal program and confirm it completes
   without error and its read-back is no longer the sentinel.
 . Error injection. Point: the program FSM state flops, through the
-  `tb_efuse_program_state_inject` hook. Kind: the drawn live encoding (the other
-  of `0b00` and `0b11`), armed at the drawn offset inside the request window of
+  `tb_efuse_program_state_inject` hook. Kind: an unused encoding (`0b00`
+  or `0b11`), armed at the drawn offset inside the request window of
   a legal program `GO`, the request seen valid on the cycle before the force.
   Expected response: the request is suppressed in the same cycle, then the same
   recovery as for the idle encoding. Confirm the same legal program completes
-  afterwards. Steps 3 and 4 run in the drawn order (idle first or live first).
+  afterwards. Steps 3 and 4 run twice, once per encoding each, in the
+  drawn order.
 . Error injection. Point: the read FSM state flops, through the
   `tb_efuse_read_state_inject` hook, and the eFuse interface response status,
-  through `tb_efuse_read_error_inject`. Kind: the drawn idle encoding forced
-  with no request outstanding and the drawn live encoding forced at the drawn
-  offset inside the request window of a legal read (measured on a legal read
-  first), in the drawn order, then the injected read errors. Expected response:
+  through `tb_efuse_read_error_inject`. Kind: each unused encoding
+  forced once with no request outstanding and once at a drawn offset inside the
+  request window of a legal read (measured on a legal read first), the four in
+  the drawn order, then the injected read errors. Expected response:
   after each injection the legal read and the `REQ_ERROR` clear run in the drawn
   recovery order (after the injected guard error the clear comes first and after
   the secure-test refusal the clear runs alone); each legal read completes
@@ -52998,15 +53136,15 @@ Enrolled in: `all`, `hosted`.
 
 *Source Module*: `smc_i2c_controller_exits_test`
 
-*BFM / Model*: `SmcI2cEepromSlave` on the `tb_i2c0_*` pads for the first leg; an address no device answers for the second
+*BFM / Model*: `SmcI2cEepromSlave` on the `tb_i2c0_*` pads, which `+smc_i2c_shared_bus` puts in front of all three instances; an address no device answers for the NACK leg; `SmcI2cMasterVip` on the same pads as the second controller; an edge log of the resolved SCL and SDA nets
 
 *Run mode*: one testlist entry in `testlists/i2c.toml`; groups `all`, `hosted`; `run_modes` `smoke`;
-`timeout_sec` 1800; tags `ci`, `i2c`; seed 1; tool Verilator (cocotb).
+`timeout_sec` 3600; tags `ci`, `i2c`; seed 1; args `+smc_i2c_shared_bus`; tool Verilator (cocotb).
 
 *Randomization*: RAND-NONE: directed, every stimulus value is pinned by the entry and the sequence
 draws nothing from the seed.
 
-*Objective*: Two endings of a controller transaction no other leaf produces, and `CONTROLLER_EVENTS` as a register rather than a flag.
+*Objective*: Endings of a controller transaction no other leaf produces, on each of the three instances, and `CONTROLLER_EVENTS` as a register rather than a flag.
 
 *Test Coverage*:
 
@@ -53016,7 +53154,9 @@ draws nothing from the seed.
 * A read count of zero. `i2c.rdl` gives `FBYTE` of zero with `READB` as a 256-byte read -- one more than any nonzero count can express, and four times the depth of the controller's receive FIFO, so software drains `RDATA` while it runs. The controller's bit period is shortened for this leg so the read costs a few hundred microseconds; the bench target samples on the SMC clock, far faster.
 * `CONTROLLER_EVENTS` clears on a written one, so two writes that must *not* clear it are made first: a word of zeros over a set bit, and a word with ones only in the events that are not set. The bit is read back set after each, and only a written one clears it. Both set fields are checked this way.
 
-The controller's third ending, the STOP it makes when `CTRL.ENABLEHOST` is cleared with a transaction still open, is driven by `smc_i2c_controller_disable_stop_test`.
+* `CTRL.ENABLEHOST` cleared after SCL has been released for a repeated START and before SDA falls. `hw/ip/i2c/doc/index.adoc` (Clearing CTRL.ENABLEHOST): the clear "lets that SCL high period end, so the bus sees one more clock with SDA high before the STOP". The pads carry that one clock and one STOP, no second START, and the entries behind it stay queued. Run on each of the three instances. The other placements of the clear are driven on I2C0 by `smc_i2c_controller_disable_stop_test`.
+* The same endings with I2C1 and then I2C2 as the controller: the read whose last byte carries no stop, a clear before a repeated START, a clear after the repeated START's SCL release and before SDA falls, and a clear inside and after a read address, which reads one byte, NACKs it and stops.
+* A bus taken again inside the bus free time. `i2c.rdl`, `TIMING4.T_BUF`, has a controller with `CTRL.MULTI_CONTROLLER_MONITOR_EN` wait that time after every STOP. A second controller gives a START well inside `T_BUF` of its own STOP while the instance has a write queued: the write stays queued through the second transfer and starts no earlier than `T_BUF` after the second STOP. Run on I2C1 and I2C2.
 
 *Test Procedure*:
 
@@ -53025,6 +53165,10 @@ The controller's third ending, the STOP it makes when `CTRL.ENABLEHOST` is clear
 . Queue a write of an offset, a repeated start and a one-byte read *without* a stop, then a further write with a stop. Require the byte read back, the later write at the target, and one stop.
 . Error injection. Point: the controller's format FIFO, with `HOST_NACK_HANDLER_TIMEOUT` armed. Kind: a write queued to an address no device answers, with the NACK left unhandled. Expected response: `CONTROLLER_EVENTS.NACK` and then `UNHANDLED_NACK_TIMEOUT` raised beside it.
 . For each set field: write zeros, read it back set; write ones in the events that are not set, read it back set; write a one, read it back clear.
+. Error injection. Point: `CTRL.ENABLEHOST`, on I2C0 with a write, a repeated START and a one-byte read queued and `TIMING2.TSU_STA` long. Kind: cleared at the SCL rise of the repeated START, SDA still high. Expected response: 20 SCL rises in all, one START, one STOP, the two read entries left in the format FIFO and no controller event.
+. Disable I2C0, make I2C1 the controller, and repeat on it the read that continues, the clear before a repeated START, step 5, and the clears inside and after a read address.
+. With `TIMING4.T_BUF` 4000 and `CTRL.MULTI_CONTROLLER_MONITOR_EN` set on that instance, start two writes from the second controller, the second START inside `T_BUF` of the first STOP; queue a write on the instance during the first. Require all three entries still queued when both writes have ended, then the write at the target, three STARTs and three STOPs on the pads, and at least `T_BUF` controller clocks between the second STOP and the instance's START.
+. Repeat steps 6 and 7 with I2C2 as the controller.
 
 *Checkers*:
 
@@ -53036,13 +53180,17 @@ The controller's third ending, the STOP it makes when `CTRL.ENABLEHOST` is clear
 |`CHK-I2C-CTRL-EVENTS-RETAIN` |Both set fields survived a word of zeros and a word with ones only in the events that were not set, and cleared on a written one
 |`CHK-I2C-CTRL-READ-RCONT` |A read split across two format entries, the first carrying `RCONT`, came back as one continuous read inside a single transaction
 |`CHK-I2C-CTRL-READ-256` |A read with a count of zero returned 256 bytes, the target's whole memory in order
+|`CHK-I2C-CTRL-RESTART-SETUP-CLEAR` |On each of the three instances, `CTRL.ENABLEHOST` cleared with SCL released for a repeated START let that SCL high end and drove one STOP on the next: 20 SCL rises, one START, both read entries kept
+|`CHK-I2C-CTRL-INSTANCE-ENDINGS` |On I2C1 and I2C2, a read whose last byte carried no stop went on with the entry behind it, a clear before a repeated START drove one STOP and no START, and a clear inside or after a read address read one byte, NACKed it and drove one STOP
+|`CHK-I2C-CTRL-BUS-RETAKEN` |On I2C1 and I2C2, with another controller's START inside `TIMING4.T_BUF` of its own STOP, the queued write stayed queued through that transfer and started at least `T_BUF` after the second STOP
 |===
 
-*Pass Criteria*: all three checkers hold after their compares and every sequence assert holds.
+*Pass Criteria*: all eight checkers hold after their compares and every sequence assert holds.
 Enrolled in: `all`, `hosted`.
 
-*Scope limit*: The controller's third ending, the STOP it makes when `CTRL.ENABLEHOST` is cleared
-with a transaction still open, is left to `smc_i2c_controller_disable_stop_test`.
+*Scope limit*: The other placements of a `CTRL.ENABLEHOST` clear inside an open transaction are
+driven on I2C0 only, by `smc_i2c_controller_disable_stop_test`; the unhandled NACK, the
+`CONTROLLER_EVENTS` clears, `FDATA.RCONT` and the 256-byte read run on I2C0 only.
 
 '''''
 
@@ -56429,6 +56577,10 @@ entry's `*Randomization*` field.
 |<<smc-vplan-area-reset,RESET>>
 |RANDCFG
 |the seed draws, for 6 passes, the reset kind (cool pin, FLR, cold, watchdog; the first four passes a permutation, so every kind runs on every seed), the in-flight operation (SPM burst write or read, DMA chunk, zeroer job; the watchdog kind never with an SPM operation), the assertion cycle in it, the hold length (at least 40 `clk_ref_i` cycles) and the non-zero patterns, with up to 3 cool-pin or cold SPM passes added until one burst is inside its reset (issued into the cluster, response not returned), one required per seed; the expected value of each register is a function of the reset kind
+|`smc_reset_inflight_phase_walk_test`
+|<<smc-vplan-area-reset,RESET>>
+|RAND-NONE
+|none; directed, one pass per reset kind, operation and phase; the register patterns, holds and FLR counters come from a constant in the sequence and nothing from the seed.
 |`smc_clk_smc_equal_ref_test`
 |<<smc-vplan-area-clock,CLOCK>>
 |RAND-NONE
@@ -56852,7 +57004,7 @@ entry's `*Randomization*` field.
 |`smc_state_fault_inject_test`
 |<<smc-vplan-area-efuse,EFUSE>>
 |RAND-REP
-|the seed draws the block order (program, read, zeroer), which unused encoding of each eFuse interface is forced idle and which live and which comes first, the live injection cycle inside the measured request window, the order of the legal read and the `REQ_ERROR` clear after the two illegal-state injections and the physical read error (the clear first after the guard error, alone after the secure-test refusal: a bench limit), and the order of the four Zeroer encodings; every encoding walked, the Zeroer injection from `IDLE`; graded by `CHK-STATE-FAULT`, a Zeroer cell by `CHK-ZEROER-START-CONTROL` first; 3 seeds per regression.
+|the seed draws the block order (program, read, zeroer), the order of the four injections of each eFuse interface (both unused encodings, each idle and each live), each live injection cycle inside the measured request window, the order of the legal read and the `REQ_ERROR` clear after the two illegal-state injections and the physical read error (the clear first after the guard error, alone after the secure-test refusal: a bench limit), and the order of the four Zeroer encodings; every encoding walked, the Zeroer injection from `IDLE`; graded by `CHK-STATE-FAULT`, a Zeroer cell by `CHK-ZEROER-START-CONTROL` first; 3 seeds per regression.
 |`smc_efuse_boundary_signals_test`
 |<<smc-vplan-area-efuse,EFUSE>>
 |RAND-NONE
@@ -58382,13 +58534,16 @@ behind the gate alone, `cp_glitch_len` at the gate's fall after the owner's watc
 seen after the glitch record: each of the power-good
 owner's windows, from after its idle baseline IRQ sample to after its watcher ruling, holds no SEP_IN access, no hook and no reset-source fall the reset group
 counts (its `powergood_i` low disables that group's samples and twins, and after the rise no
-operation is in flight), and no other owner drives `powergood_i` under its gate; the reset owner
-`smc_reset_mid_transaction_rand_test` is the only other owner that drives the cool pin or the FLR
-request under its gate, and since each of its windows carries an operation, its falls open no
-de-glitch cell. Drives no `smc_wrapper` port and changes no stimulus.
+operation is in flight), and no other owner drives `powergood_i` under its gate; the reset owners
+`smc_reset_mid_transaction_rand_test` and `smc_reset_inflight_phase_walk_test`
+drive the cool pin and the FLR request under the gate too, and since each of their windows carries
+an operation, their falls open no de-glitch cell. `smc_reset_pin_deglitch_test` raises the gate
+around one cool-pin pulse with no operation in flight, which is its own de-glitch cell.
+Drives no `smc_wrapper` port and changes no stimulus.
 |The `fcov_gate_i` inputs of `smc_dma_fcov`, `smc_reset_fcov`, `smc_filt_fcov`, `smc_fabric_fcov`,
 `smc_map_row_fcov` and `smc_efuse_ctrl_fcov` in `hw/sys/smc/dv/tb/tb_top.sv` (tied 0 under SV-UVM)
 |`smc_dma_transfer_matrix_rand_test`, `smc_reset_mid_transaction_rand_test`,
+`smc_reset_inflight_phase_walk_test`, `smc_reset_pin_deglitch_test`,
 `smc_infilt_rule_matrix_rand_test`, `smc_outfilt_rule_matrix_rand_test`,
 `smc_alias_remap_attr_rand_test`, `smc_sys_out_error_inject_rand_test`,
 `smc_axi_random_stress_test`, `smc_axi_channel_timing_ports_test`,
