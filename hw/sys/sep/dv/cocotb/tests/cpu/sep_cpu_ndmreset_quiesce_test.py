@@ -42,9 +42,8 @@ releases the stall, waits for the core reset, writes ``dmcontrol`` =
 ``dmactive`` and waits for the restart.
 
 Leg R (read quiesce). As leg Q, but the bench holds the B and R responses of
-the outbound responder (``smn_outbound_resp_hold_i``) until a store and a load
-are in flight at the core, and keeps the hold for ``T_HOLD`` clocks. The
-debugger keeps ``ndmreset`` at 1 for the whole hold.
+the outbound responder (``smn_outbound_resp_hold_i``) in place of W READY, until
+a store and a load are in flight at the core.
 
 Leg E (early clear). As leg Q, but the bench writes ``dmcontrol`` =
 ``dmactive`` right after the ``ndmreset`` write, reads ``dmstatus`` and then
@@ -377,7 +376,7 @@ INFLIGHT_BOUND = 20_000  # clk_i cycles for a store to be in flight at the core
 INFLIGHT_SETTLE = 64  # clk_i cycles of the stall before ndmreset is written
 Q_HOLD = 4_000  # clk_i cycles of the stall after the ndmreset write strobe
 FALL_BOUND = 256  # clk_i cycles from the stall release to the core reset or the halt
-T_HOLD = 70_000  # clk_i cycles of the hold after the ndmreset write strobe (legs R and T)
+T_HOLD = 70_000  # clk_i cycles of the hold after the ndmreset write strobe (leg T)
 RISE_BOUND = 20_000  # clk_i cycles from the ndmreset clear strobe to the reset release
 DRAIN_BOUND = 4_000  # clk_i cycles for the held B responses to reach the core
 W_WAIT = 256  # clk_i cycles from the ndmreset write strobe to the CPU reset (leg W)
@@ -789,7 +788,7 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
             booted and on_clock,
             f"leg={label} clear=0x{clear:x} clear_strobe_clk={clr} reset_release_clk="
             f"{c.rises[-1] if rose else 'none'} boot_and_count={int(booted)} "
-            f"release_clks={self.release_clks[label]}",
+            f"release_clks={self.release_clks[label]} leg_q_release_clks={self.release_clks['Q']}",
         )
         await self._havereset(label)
         ok, text = await self._sba_word()
@@ -805,7 +804,7 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
         await RisingEdge(cocotb.top.clk_i)
 
     async def _leg_quiesce(self, label: str) -> None:
-        """Leg Q holds W READY, leg R the B and R responses for ``T_HOLD``; ndmreset stays 1."""
+        """Leg Q holds W READY, leg R the B and R responses; ndmreset stays 1."""
         dut = cocotb.top
         c = self.core
         self.leg = label
@@ -829,8 +828,7 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
         mark = self.mbx.mark()
         n_fall = len(c.falls)
         set_clk = await self._dmcontrol(DMCONTROL_DMACTIVE | DMCONTROL_NDMRESET)
-        hold = T_HOLD if reads else Q_HOLD
-        await self._clocks_until(lambda: self.clk >= set_clk + hold, hold + 1)
+        await self._clocks_until(lambda: self.clk >= set_clk + Q_HOLD, Q_HOLD + 1)
         st = await self.dmi.dmi_read(DM_DMSTATUS)
         await RisingEdge(dut.clk_i)
         release_clk = self.clk

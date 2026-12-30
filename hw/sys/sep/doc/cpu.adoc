@@ -400,17 +400,17 @@ The core DMA slave port is reset with the core, and the halt does not wait for
 it to be idle, so the core reset also stops an inbound access in progress on
 that port. A write of `dmcontrol.dmactive` = 0, a `dbg_rstb_i` pulse, or the
 debug-module hold (SEP core debug disabled) during the wait clears the request,
-and the debug module does not reset the core. The core keeps the halt request:
-it enters Debug Mode when its LSU and IFU accesses complete and stays halted,
-although `dmcontrol.haltreq` is 0. This occurs only while an AXI access of the
-core, or of an abstract memory command, waits for its response, or while the
-core cannot halt for another reason. If the core reset is already asserted, a
-write of `dmactive` = 0 releases it on the next clock. The core reset lasts at
-least one `clk_i` cycle, except when a reset of the whole debug module, such as
-`dbg_rstb_i`, asserts on the same clock.
+and the debug module does not reset the core. It also drops an abstract memory
+command in progress; the access stays open in the SEP fabric. The core keeps the
+halt request: it enters Debug Mode when its LSU and IFU accesses complete and
+stays halted, although `dmcontrol.haltreq` is 0. This occurs only while an AXI
+access of the core, or of an abstract memory command, waits for its response, or
+while the core cannot halt for another reason. If the core reset is already
+asserted, a write of `dmactive` = 0 releases it on the next clock. The core reset
+lasts at least one `clk_i` cycle, except when a reset of the whole debug module,
+such as `dbg_rstb_i`, asserts on the same clock.
 
-A SEP reset is the only recovery of a core that cannot halt and of an access
-that the core reset cuts.
+Only a SEP reset recovers an access that the core reset cuts.
 
 [[alarm-aggregation-processor-agp-alarm-aggregation-processor-agp]]
 == Alarm Aggregation Processor (AGP)
