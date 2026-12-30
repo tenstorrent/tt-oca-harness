@@ -93,6 +93,7 @@ from cpu.sep_cpu_reset_entry_test import (
     entry_words,
     sep_cpu_reset_entry_test,
 )
+from env.sep_efuse_plan import ST_PROD, lc_state_class
 from env.sep_fabric_tap import SepFabricTap
 from env.sep_fcov_gate import close_graded_window
 from sep_reg_meta import SEP_LIFECYCLE_CTRL, sym
@@ -219,6 +220,11 @@ class sep_cpu_rstvec_dbg_closed_test(sep_cpu_reset_entry_test):
         self.rsp_tap = SepFabricTap("PR-OUT-RSP")
         self.tap_base = {}
         self._fuse_mode()
+        self.lc_state = lc_state_class(self._efuse_compare_image.lc_raw())
+        if self.lc_state != ST_PROD:
+            raise AssertionError(
+                f"this leaf needs a PROD fuse image, the staged image is {self.lc_state}"
+            )
         self._draw()
         # The staged store routine holds no store: this leaf runs no WDT store leg.
         self.store_accesses = ()
@@ -442,7 +448,8 @@ class sep_cpu_rstvec_dbg_closed_test(sep_cpu_reset_entry_test):
         pw.done = True
         self._grade_vector(
             "CHK-RSTVEC-DBG-CLOSED",
-            f"lc=PROD dbg_disable_stap_sep_o_not1={cw.dis_not1} tdr_written=0x{self.a1:08x} "
+            f"lc={self.lc_state} dbg_disable_stap_sep_o_not1={cw.dis_not1} "
+            f"tdr_written=0x{self.a1:08x} "
             f"reset={ep.kind} jtag_trst_n_not1={cw.trst_not1} tck_rises={cw.tck_rises} ",
             ep,
             pc,

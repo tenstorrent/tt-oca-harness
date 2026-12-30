@@ -2524,54 +2524,20 @@ def plan_jtag_access(seed: int) -> SepEfusePlan:
     return _make_plan(T_JTAG_ACCESS, seed, d, raw, sip, sys_, img, leg)
 
 
-_SDIS_CANDIDATES = tuple(
-    f
-    for f in FIELD_NAMES
-    if f in WIDE_FIELDS
-    or f
-    in (
-        "PUBK_REVOKE",
-        "STATUS_RPT",
-        "ROM_CTL",
-        "SYSCLK_FREQ_MHZ",
-        "REQUIRED_SIGNERS",
-        "REQUIRED_ALGS",
-    )
-)
-_SDIS_SPLIT = 0x200
-
-
 def plan_sec_dis_timing(seed: int) -> SepEfusePlan:
-    """Class (B or C), staged fields, pair; class B match offset k at runtime.
+    """Class (B or C) and the disable-vector pair; class B match offset k at runtime.
 
-    Staged fields: 4 to 8 fields hold their non-zero distinct values, at least one
-    below byte offset 0x200 and one at or above it; every other field is 0 except
-    ``LC_STATE`` and the pair. ``plan.leg["m"]`` counts the staged non-zero fields
+    The full image is staged: every field except ``LC_STATE``, the two lock fields,
+    ``SBOOT_DIS`` and ``TRANSIENT_RMA_EN`` holds a non-zero value, so a load of almost
+    any word changes the shadow. ``plan.leg["m"]`` counts the staged non-zero fields
     (``LC_STATE`` excepted).
     """
     d = SepEfuseDraws(seed)
     cls = d.choice("class", ("B", "C"))
-    count = d.randrange("staged_field_count", 4, 9)
-    lo = d.choice(
-        "staged_low_field", [f for f in _SDIS_CANDIDATES if field_offset(f) < _SDIS_SPLIT]
-    )
-    hi = d.choice(
-        "staged_high_field", [f for f in _SDIS_CANDIDATES if field_offset(f) >= _SDIS_SPLIT]
-    )
-    rest = d.sample(
-        "staged_other_fields", [f for f in _SDIS_CANDIDATES if f not in (lo, hi)], count - 2
-    )
-    staged = [lo, hi, *rest]
     sip, sys_ = draw_dis_pair(d)
-    full = build_image(lc_raw=LC_TEST_DEV, sip_dis=sip, sys_dis=sys_)
-    zero_pins = {
-        f: 0 for f in FIELD_NAMES if f not in staged and f not in ("LC_STATE", "SIP_DIS", "SYS_DIS")
-    }
-    img = build_image(lc_raw=LC_TEST_DEV, sip_dis=sip, sys_dis=sys_, pins=zero_pins)
-    for f in staged:
-        img.set_words(f, [full.words[field_word(f) + k] for k in range(field_n_words(f))])
-    m = sum(1 for f in FIELD_NAMES if f != "LC_STATE" and img.field_int(f) != 0)
-    leg = {"class": cls, "staged_fields": staged, "m": m}
+    img = build_image(lc_raw=LC_TEST_DEV, sip_dis=sip, sys_dis=sys_)
+    staged = [f for f in FIELD_NAMES if f != "LC_STATE" and img.field_int(f) != 0]
+    leg = {"class": cls, "staged_fields": staged, "m": len(staged)}
     return _make_plan(T_SEC_DIS_TIMING, seed, d, LC_TEST_DEV, sip, sys_, img, leg)
 
 

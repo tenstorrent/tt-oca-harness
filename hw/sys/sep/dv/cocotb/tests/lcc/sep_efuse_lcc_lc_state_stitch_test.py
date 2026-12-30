@@ -17,9 +17,10 @@ operation so the LC_STATE token gates authorize the OTP bit program. SIP_DIS
 and SYS_DIS are pinned to distinct non-zero vectors so the decoded FEAT_CTRL
 differs per state and the golden check cannot pass vacuously.
 
-The observed lc_state sequence is also validated against the LCC encoding /
-W1S-monotonic / valid-transition rules; the fixed monotonic chain covers the
-forward-only and terminal-stability properties.
+Each observed lc_state is also checked for a legal encoding and for a legal
+forward transition from the state observed before it. The walk tries no refused
+transition: sep_lcc_lc_state_transition_matrix_test grades set-only bits and the
+terminal INVALID state.
 
 After the initial TEST_DEV sense (TEST_EN strap = 0) the test raises the
 frontdoor ``test_en_strap_i``, re-senses, and proves the latched
@@ -27,13 +28,17 @@ frontdoor ``test_en_strap_i``, re-senses, and proves the latched
 golden (SECURE_TM does not qualify feature control). The same legs also
 score ``dbg_disable.dft_secure`` against Case 3 of the DTP gating ladder
 (hw/sys/sep/dv/docs/SEP_VPLAN.adoc, "Debug-disable gating ladder"): the strap
-is not a term, so the bit must not follow ``secure_tm``. With the strap high,
-two program attempts of the next LC_STATE bit are refused
-(CHK-SECURE-TM-PROG-BLOCK), and each completes with ``program_busy`` = 0,
-``program_done`` = 1 and ``program_status`` = 1 (CHK-STM-PROG-BLOCK-STATUS,
-``efuse_interface_ctrl.rdl:76``, ``:90``). The strap is then
-lowered; the rest of the walk runs at ``secure_tm=0`` so LC_STATE programming
-is not blocked by ``efuse_guard``.
+is not a term, so the bit must not follow ``secure_tm``. The last leg repeats the
+check in RMA_CHIPLET at strap 1, where Case 3 is open and the bit must be 0.
+With the strap high in TEST_DEV, two program attempts of the next LC_STATE bit
+are refused (CHK-SECURE-TM-PROG-BLOCK). The first completes from
+``program_done`` = 0 and ``program_status`` = 0 with ``program_busy`` = 0,
+``program_done`` = 1 and ``program_status`` = 1. After the second start the
+three fields read the same values, which does not prove a second completion, because
+``program_done`` was already set (CHK-STM-PROG-BLOCK-STATUS,
+``efuse_interface_ctrl.rdl:76``, ``:90``). The strap is then lowered; the rest of
+the walk runs at ``secure_tm=0`` so LC_STATE programming is not blocked by
+``efuse_guard``. The strap rises again after the release check.
 
 ``lc_sigint_err`` has no legal OTP stimulus -- sense regenerates ``{~raw, raw}``.
 The test injects a broken pair at the LCC decoder input through the tb_top
@@ -550,11 +555,15 @@ class sep_efuse_lcc_lc_state_stitch_test(sep_base_test):
                 # the LC_STATE shadow still equals the image without the bit.
                 # CHK-STM-PROG-BLOCK-STATUS: a blocked program start completes with
                 # an error without issuing a command (hw/ip/efuse/doc/architecture.adoc,
-                # Fuse Command Blocking), so each attempt ends with program_busy = 0,
-                # program_done = 1 and program_status = 1 (efuse_interface_ctrl.rdl:76).
+                # Fuse Command Blocking), so the first attempt ends with
+                # program_busy = 0, program_done = 1 and program_status = 1, and the
+                # same values hold after the second start (efuse_interface_ctrl.rdl:76).
                 # Both errors come from the block: the one-shot injection fails a bank
                 # write, and a blocked start writes nothing to the bank, so the
-                # injection fails the first real program after the strap drops.
+                # injection fails the first real program after the strap drops. Both
+                # attempts stay in one reset epoch: each reset arms the injection
+                # again, and it would then fail both programs of a DUT that does not
+                # block.
                 blocked = _lcc_otp_program_seq(_LC_STATE_BIT_BASE + 0, max_attempts=2)
                 try:
                     await self.start_seq(blocked)
@@ -579,15 +588,19 @@ class sep_efuse_lcc_lc_state_stitch_test(sep_base_test):
                         or any(end != done_err for end in ends)
                     ):
                         raise AssertionError(
-                            "CHK-STM-PROG-BLOCK-STATUS FAIL: both blocked attempts must "
-                            "complete with program_busy=0 program_done=1 program_status=1, "
-                            "the first from program_done=0 program_status=0; "
+                            "CHK-STM-PROG-BLOCK-STATUS FAIL: the first blocked attempt must "
+                            "complete from program_done=0 program_status=0 with "
+                            "program_busy=0 program_done=1 program_status=1, and the same "
+                            "values must hold after the second start; "
                             f"pre=[{pres}] status=[{statuses}] ({exc})"
                         )
                     self.logger.info(
-                        "CHK-STM-PROG-BLOCK-STATUS PASS: both blocked attempts completed "
-                        "with program_busy=0 program_done=1 program_status=1, the first "
-                        "from program_done=0 program_status=0; pre=[%s] status=[%s]",
+                        "CHK-STM-PROG-BLOCK-STATUS PASS: the first blocked attempt completed "
+                        "from program_done=0 program_status=0 with program_busy=0 "
+                        "program_done=1 program_status=1; after the second start they read "
+                        "program_busy=0 program_done=1 program_status=1 (program_done was "
+                        "already set, so this does not prove a second completion); "
+                        "pre=[%s] status=[%s]",
                         pres,
                         statuses,
                     )
@@ -715,6 +728,12 @@ class sep_efuse_lcc_lc_state_stitch_test(sep_base_test):
             probe,
             golden,
         )
+
+        # RMA_CHIPLET opens Case 3, so a strap term in dft_secure shows here: the
+        # bit must read 0 at secure_tm=1. TEST_DEV above has Case 3 closed.
+        cocotb.top.test_en_strap_i.value = 1
+        await self.resense(max_cycles=_MAX_SENSE_CYCLES)
+        await self._check_state(image, last_raw, secure_tm=1, prev_raw=prev_raw)
 
         assert self._total_program_retries >= 1, (
             "CHK-OTP-RETRY FAIL: OTP-program retry path never exercised: no program failures were "

@@ -3,13 +3,14 @@
 """A SEC_DIS match during or before sense holds the sensed shadow, and a cold reset
 under the match leaves every shadow field at its reset value.
 
-RAND-REP. no_cpu, real fuse sense, VCS only (reset values and the retained match
-need X on unreset flops). The seed draws the class (B or C), the staged image (4
-to 8 fields with non-zero distinct words, at least one below byte offset 0x200
-and one at or above it, every other field 0 except ``LC_STATE``) and the
-disable-vector pair (``env/sep_efuse_plan.py``, ``plan_sec_dis_timing``; the
-pre-sim hook stages the same image). Class B draws its match offset k at
-runtime from the bounds the control sense and the match latency give.
+RAND-REP. no_cpu, real fuse sense, VCS only (a four-state simulator shows an X on a
+compared match, shadow word or output that has no known value; a two-state simulator
+can resolve it to 0, the value that these checks expect). The seed draws the class (B
+or C) and the disable-vector pair (``env/sep_efuse_plan.py``, ``plan_sec_dis_timing``;
+the pre-sim hook stages the same image). Every field of the image except ``LC_STATE``,
+the two lock fields, ``SBOOT_DIS`` and ``TRANSIENT_RMA_EN`` is staged non-zero. Class B
+draws its match offset k at runtime from the bounds the control sense and the match
+latency give.
 
 Control sense (every leaf): the leaf samples sense done and the sensed-shadow
 probe on every clock from reset release, measures the sense time, the first and
@@ -17,11 +18,12 @@ the last load of a staged non-zero word, and the match latency L of a
 ``TOKEN_ZERO`` go, and reads a shadow-map word before sense done (SLVERR).
 
 Class B: a ``TOKEN_ZERO`` match lands during sense, after at least one staged
-non-zero word is loaded and before every one is. From the rise of
-``security_disable_o`` the probe equals its value at the rise for W clocks, and
-again for W clocks after the IC_RESET TDR releases the SEP reset; sense done stays
-low (``hw/sys/sep/doc/security_disable.adoc``, section Fuse Sensing and the Shadow
-Map). Class C: a match held over a cold reset is present from reset release; for W
+non-zero word is loaded and before every one is. The word after the highest loaded
+word is staged non-zero and still at reset, so one more load changes the probe. From
+the rise of ``security_disable_o`` the probe equals its value at the rise for W
+clocks, and again for W clocks after the IC_RESET TDR releases the SEP reset; sense
+done stays low (``hw/sys/sep/doc/security_disable.adoc``, section Fuse Sensing and
+the Shadow Map). Class C: a match held over a cold reset is present from reset release; for W
 clocks every probe bit of a field that declares a reset reads its RDL reset
 value (the same generated register header values as
 CHK-SDIS-RESET-VALUES; the other probe bits are logged as ``probe_unreset``) and no
@@ -44,14 +46,14 @@ a cold reset and a full sense recover the staged image; that recovery, the sense
 stop, the OKAY map read and the feature override are logged controls here.
 ``secure_tm_req_i`` stays 0 for the whole leaf.
 
-Class C also grades ``CHK-SDIS-FIRST-CYCLE`` on the first ``clk_i`` edge after
-the release of the cold reset under the match: ``security_disable_o`` = 1
+Class C also grades ``CHK-SDIS-FIRST-CYCLE`` at the release of the cold reset under
+the match and on the first ``clk_i`` edge after it: ``security_disable_o`` = 1
 (``hw/sys/sep/doc/security_disable.adoc:63-65``, a match established before a
 cold reset holds from cold-reset release), sense done 0 (``:64-65``, sensing does
 not start), and ``lc_state_o`` the ``4'b1111`` encoding
 (``hw/sys/sep/doc/otp_fuse_controller.adoc:81-82``, the logical ``LC_STATE``
 output stays ``4'b1111`` until sensing completes). The line also logs
-``lcc_feat_ctrl_probe_o`` on that edge and on the first edge with
+``lcc_feat_ctrl_probe_o`` at the release and on the first edge with
 ``security_disable_o`` = 1; no text states the feature-control value on those
 first cycles, so it is not graded. A class C seed adds ``CHK-SDIS-FIRST-CYCLE`` to
 the required evidence.
@@ -193,7 +195,7 @@ class _HoldMonitor:
 
     Mode ``"rise"`` (class B): waits for the rise of security_disable_o, takes the
     probe there as S, then counts every later clock where sense done is not 0,
-    security_disable_o is not 1 or the probe differs from S. Mode ``"zero"``
+    security_disable_o is not 1 or the probe holds an X/Z or differs from S. Mode ``"zero"``
     (class C): from its first clock, counts every clock where sense done is not 0,
     security_disable_o is not 1 or a compared probe bit (``_probe_reset``) is X/Z
     or differs from its RDL reset value. The probe bits outside the compared set
@@ -235,7 +237,7 @@ class _HoldMonitor:
             self.bad_sd += int(sd != "0")
             self.bad_sdis += int(sdis != "1")
             if self.mode == "rise":
-                self.bad_probe += int(val != self.s_val or xm != self.s_x)
+                self.bad_probe += int(val != self.s_val or xm != 0)
             else:
                 self.bad_probe += int(((val ^ self.r_exp) | xm) & self.r_mask != 0)
                 self.unreset_seen |= (val | xm) & ~self.r_mask
@@ -262,7 +264,7 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
         return self.rd_known(cocotb.top.sep_fuse_sense_done_o) & 1
 
     def _sdis(self) -> int:
-        return self.rd(cocotb.top.lcc_security_disable_probe_o, allow_unknown=True) & 1
+        return self.rd_known(cocotb.top.lcc_security_disable_probe_o) & 1
 
     async def _write_sdis_words(self, token: int) -> None:
         """The eight SEC_DIS words, SEC_DISABLE_TOKEN_I[0] to [7] in index order."""
@@ -292,8 +294,9 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
                 return
 
     async def _first_cycle(self, bound: int) -> dict:
-        """Samples on the first clk_i edge with rst_ni high after a low, and on the first
-        edge with security_disable_o = 1 within ``bound`` edges of it (-1: none)."""
+        """Samples at the reset release (the first clk_i edge that reads rst_ni high after
+        a low), on the first clk_i edge after it, and on the first edge with
+        security_disable_o = 1 within ``bound`` edges of the release (-1: none)."""
         dut = cocotb.top
         seen_low = False
         while True:
@@ -311,11 +314,20 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
             "rel_lc_port": sig_bits(dut.lc_state_probe_o),
             "sdis_at": -1,
             "sdis_feat": "na",
+            "edge1_sdis": "na",
+            "edge1_sense_done": "na",
+            "edge1_lc_port": "na",
         }
         for n in range(bound):
-            if sig_bits(dut.lcc_security_disable_probe_o) == "1":
+            sdis = sig_bits(dut.lcc_security_disable_probe_o)
+            if n == 1:
+                out["edge1_sdis"] = sdis
+                out["edge1_sense_done"] = sig_bits(dut.sep_fuse_sense_done_o)
+                out["edge1_lc_port"] = sig_bits(dut.lc_state_probe_o)
+            if sdis == "1" and out["sdis_at"] < 0:
                 out["sdis_at"] = n
                 out["sdis_feat"] = _hex(sig_bits(dut.lcc_feat_ctrl_probe_o))
+            if n >= 1 and out["sdis_at"] >= 0:
                 break
             await RisingEdge(dut.clk_i)
             await ReadOnly()
@@ -529,6 +541,7 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
                 "k": hold.get("k", "na"),
                 "n_loaded": hold.get("n_loaded", "na"),
                 "n_reset": hold.get("n_reset", "na"),
+                "next_word": hold.get("next_word", "na"),
                 "ctl_sense_done": int(hold["bad_sd"] == 0) ^ 1,
                 "ctl_sdis_o": int(hold["bad_sdis"] == 0),
                 "hold_map_resp": RESP_NAME.get(hold["map_resp"], str(hold["map_resp"])),
@@ -594,7 +607,7 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
                 "staged_nonzero": m,
                 "n_loaded": hold.get("n_loaded", "na"),
                 "all_reset_value": int(not bad),
-                "ctl_sense_done": 0,
+                "ctl_sense_done": int(any(sd for *_, sd in values)),
                 "rsvd": f"0x{rsvd:x}",
                 "lc_state": lc_word,
                 "first_bad": ",".join(bad[:4]) or "none",
@@ -663,6 +676,7 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
         open_graded_window(_NAME, self.logger)
         mon: _HoldMonitor | None = None
         n_loaded = 0
+        next_word = -1
         for attempt in range(1, _TRIES + 1):
             await rst_pulse(self)
             mon = _HoldMonitor("rise")
@@ -677,9 +691,18 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
             if mon.rise_at is None:
                 mon.stop = True
                 hook_fail(self.chk, reason="no_sdis_rise", attempt=attempt, k=k)
-            n_loaded = sum(1 for x in staged if _word(mon.s_val, x) == staged_val[x])
             n_reset = sum(1 for x in staged if _word(mon.s_val, x) == 0)
-            accepted = mon.rise_sd == 0 and n_loaded >= 1 and n_reset >= 1
+            loaded = [x for x in staged if _word(mon.s_val, x) == staged_val[x]]
+            n_loaded = len(loaded)
+            next_word = max(loaded) + 1 if loaded else -1
+            accepted = (
+                mon.rise_sd == 0
+                and mon.s_x == 0
+                and n_loaded >= 1
+                and n_reset >= 1
+                and next_word in staged_val
+                and _word(mon.s_val, next_word) == 0
+            )
             self.chk.info(
                 "SDIS-TRY",
                 attempt=attempt,
@@ -690,6 +713,7 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
                 sense_done=mon.rise_sd,
                 n_loaded=n_loaded,
                 n_reset=n_reset,
+                next_word=next_word,
                 accepted=int(accepted),
             )
             if accepted:
@@ -744,6 +768,7 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
             "k_ctl": k,
             "n_loaded": n_loaded,
             "n_reset": n_reset,
+            "next_word": next_word,
             "bad_sd": mon.bad_sd,
             "bad_sdis": mon.bad_sdis,
             "bad_probe": mon.bad_probe,
@@ -784,11 +809,19 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
         lc_val = int(lc_port, 2) if set(lc_port) <= {"0", "1"} else None
         self.chk.ok(
             "SDIS-FIRST-CYCLE",
-            fc["rel_sdis"] == "1" and fc["rel_sense_done"] == "0" and lc_val == want_lc,
+            fc["rel_sdis"] == "1"
+            and fc["rel_sense_done"] == "0"
+            and lc_val == want_lc
+            and fc["edge1_sdis"] == "1"
+            and fc["edge1_sense_done"] == "0"
+            and fc["edge1_lc_port"] == f"{want_lc:08b}",
             rel_secdis=fc["rel_sdis"],
             rel_sense_done=fc["rel_sense_done"],
             rel_lc_port=_hex(lc_port),
             exp_lc_port=f"0x{want_lc:02x}",
+            edge1_secdis=fc["edge1_sdis"],
+            edge1_sense_done=fc["edge1_sense_done"],
+            edge1_lc_port=_hex(fc["edge1_lc_port"]),
             rel_feat=fc["rel_feat"],
             secdis_first_at=fc["sdis_at"],
             secdis_first_feat=fc["sdis_feat"],

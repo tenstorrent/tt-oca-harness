@@ -14,8 +14,8 @@ names, not this one.
 The lifecycle stitch walk covers the OTP-program path: burn a fuse bit, re-sense,
 check the decode. This test covers the other writer of LC_STATE -- the frontdoor
 shadow write, whose setup phase computes the next lifecycle state in
-``hw/ip/efuse/rtl/efuse_shadow_regs.sv``. Nothing else in this tree drives that
-path, so nothing else can fail on a wrong next state.
+``hw/ip/efuse/rtl/efuse_shadow_regs.sv``. This test owns the
+token-gated writes and the terminal states of that path.
 
 The contract, from ``hw/sys/sep/doc/lifecycle_controller.adoc``, is three rules
 and no destination table:
@@ -30,9 +30,10 @@ and no destination table:
 What the chapter says about destinations follows from those three: INVALID is
 end-of-life and terminal, and from PROD_END every reachable set lands outside
 the named encodings -- the chapter's "the only permitted transition is to
-INVALID". Demotion is not a term: the chapter calls it volatile debug state,
-distinct from RMA "whose state transitions are hardware-ordered", so a demoted
-part must transition exactly like a non-demoted one.
+INVALID". Demotion is not a term: it is volatile, separate from the RMA
+transitions, and does not change the OTP state
+(``lifecycle_controller.adoc:72-73``), so a demoted part must transition exactly
+like a non-demoted one.
 
 The golden of every graded write cell is the chapter's: ``otp_fuse_controller.adoc``
 (Fuse Fields) gives LC_STATE as SW writable set-only under these rules, and
@@ -161,7 +162,9 @@ requires the s_axi W handshake to carry it with the lane strobe low.
                          (``otp_fuse_controller.adoc:283``); the check grades the
                          field description.
 ``CTRL-TOKEN-MATCH`` (each token match), ``CTRL-GATE-SIP-FAULT`` (the
-collapsed comparator code) and ``CTRL-TOKEN-SIP-HELD`` (the SIP match before
+collapsed comparator code), ``CTRL-GATE-SIP-FAULT-TOKEN`` (the same presentation
+reads the match code once the fault is released, so its token was valid) and
+``CTRL-TOKEN-SIP-HELD`` (the SIP match before
 CHK-INVALID-TERM) record the preconditions of the hold cells.
 ``CTRL-SEC-DIS-OFF`` records that the security-disable override
 (``lcc_security_disable_probe_o``) is 0 after sense, so no FEAT_CTRL check
@@ -539,7 +542,6 @@ class sep_lcc_lc_state_transition_matrix_test(sep_base_test):
         seq = SepLcShadowWriteSeq(
             full_wdata,
             expected,
-            None,
             sip_dis=SIP_DIS,
             sys_dis=SYS_DIS,
             demote_1=self._demote_1,
@@ -743,6 +745,17 @@ class sep_lcc_lc_state_transition_matrix_test(sep_base_test):
         self.logger.info("CTRL-GATE-SIP-FAULT LOG code=0x%02x", code)
         await self._cell(0x2, "CHK-GATE-SIP-FAULT")
         await self._set_token_inject(TOKEN_CMP_INJECT_OFF, TOKEN_CMP_SEL_SIP)
+        # The digest stays valid until a new start, so the released comparator
+        # reports whether the token presented under the fault was the right one
+        # (token_processing.adoc:51-53, :150-152).
+        sip = SepRmaTokenStatusSeq(TOKEN_RMA_SIP)
+        await self.start_seq(sip)
+        assert sip.match_code == TOKEN_MATCH, (
+            "CTRL-MISSING GATE-SIP-FAULT-TOKEN: RMA_SIP_TOKEN_MATCH reads "
+            f"0x{sip.match_code:02x} after the fault release, expected 0x{TOKEN_MATCH:02x}; "
+            "the token presented under the fault was not valid"
+        )
+        self.logger.info("CTRL-GATE-SIP-FAULT-TOKEN LOG code=0x%02x", sip.match_code)
 
         await self._match(TOKEN_RMA_SIP)
         await self._cell(0x0, "CHK-SIP-HELD-W1S")
@@ -850,10 +863,10 @@ class sep_lcc_lc_state_transition_matrix_test(sep_base_test):
         got = await self._cell(exit_wdata, "CHK-PROD-END-INVALID")
         await self._prove_upper_write()
         # The lifecycle bits the exit left clear: bits 1 and 2 after the bit-0
-        # exit, bits 0 and 2 after the bit-1 exit. Bit 0 is ungated, and with
-        # both tokens matched bits 1 and 2 are open too, so a DUT that treated
-        # INVALID as ordinary W1S would set them. The chapter's end-of-life rule
-        # holds them.
+        # exit, bits 0 and 2 after the bit-1 exit. With both tokens matched,
+        # bit 1 is open from 0x9 and bits 0 and 2 are open from 0xA, so a DUT
+        # that treated INVALID as ordinary W1S would move on either leaf. From
+        # 0x9 the ordering rule also holds bit 2, because bit 1 is clear.
         remaining = 0x7 & ~got
         await self._match(TOKEN_RMA_SIP)
         await self._match(TOKEN_RMA_CHIPLET)

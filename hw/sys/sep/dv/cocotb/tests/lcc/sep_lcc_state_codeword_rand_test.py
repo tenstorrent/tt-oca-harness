@@ -14,8 +14,9 @@ read part of leg C instead; its shadow word and token word come from a stream of
 the seed with its own salt, so the draws above keep their seed mapping.
 
 Contract (``hw/sys/sep/doc/lifecycle_controller.adoc``, sections Lifecycle States,
-Demotion, Overrides and Final Gates (SEC_DIS), Per-LC-state Feature Control Profile,
-Debug and Test Port Path Gating, row SEP OTP JTAG2AXIL path;
+In-Field Debug Demotion, Programming and Locking, Reset Behavior, Overrides and Final
+Gates (SEC_DIS), Per-LC-state Feature Control Profile, Debug and Test Port Path Gating,
+row SEP OTP JTAG2AXIL path;
 ``hw/sys/sep/doc/security_disable.adoc``, sections Token Activation, Implementation
 Requirements; ``doc/integrator/src/smu-sep.adoc``, ``dbg_disable_o`` polarity):
 
@@ -99,6 +100,10 @@ Requirements; ``doc/integrator/src/smu-sep.adoc``, ``dbg_disable_o`` polarity):
                     (``hw/sys/sep/doc/otp_fuse_controller.adoc:157-168``); the token word
                     writes, the token word reads, the go and the match read answer
                     OKAY, and each of the eight token words reads back the word written.
+                    The match register does not hold the golden before the go, and the
+                    first code after it that is not Idle, polled over JTAG, is the
+                    SHA-256 golden of ``TOKEN_OTHER`` (Mismatch, 0x2a,
+                    ``hw/sys/sep/doc/token_processing.adoc``, Token result encodings).
                     Control (``CTRL-JTAG-SIGINT-CONTROL``): the epoch without the
                     inject answers OKAY to the two
                     reads and to a JTAG write of the control bit and of c1, and the
@@ -164,7 +169,7 @@ import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
 from env.sep_chk_log import SepChkLog
-from env.sep_efuse_image import NUM_FUSE_WORDS
+from env.sep_efuse_image import NUM_FUSE_WORDS, SepEfuseImage
 from env.sep_efuse_plan import (
     CH_SIP,
     CODE_MATCH,
@@ -180,7 +185,9 @@ from env.sep_efuse_plan import (
     TOKEN_ZERO,
     feat_ctrl_profile,
     jtag_restricted,
+    match_code,
     plan,
+    poll_code,
     shadow_addr,
     token_words,
 )
@@ -941,7 +948,7 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
     async def _jtag(self, *, write: bool, addr: int, wdata: int = 0) -> tuple[int, int]:
         return await self.jtag_axil_op(write=write, addr=addr, wdata=wdata)
 
-    async def _leg_c(self, leg: dict, sip_staged: int) -> None:
+    async def _leg_c(self, leg: dict, sip_staged: int, image: SepEfuseImage) -> None:
         dut = cocotb.top
         word = leg["jtag_shadow_word"]
         shadow = SHADOW_BASE + 4 * word
@@ -1081,18 +1088,29 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
                 data=f"0x{rb:08x}",
                 exp_data=f"0x{words[k]:08x}",
             )
+        golden = match_code(CH_SIP, TOKEN_OTHER, image)
+        pre = await self.fd.rd(MATCH_ADDR[CH_SIP]) & MATCH_STATUS_MASK
         resp, _ = await self._jtag(write=True, addr=TOKEN_EOP_ADDR, wdata=GO_MASK[CH_SIP])
         line("eop", "wr", "allow", resp, True, addr=f"0x{TOKEN_EOP_ADDR:08x}")
-        await ClockCycles(dut.clk_i, 4)
-        resp, data = await self._jtag(write=False, addr=MATCH_ADDR[CH_SIP])
+        resps: list[int] = []
+
+        async def match_rd(addr: int) -> int:
+            resp, data = await self._jtag(write=False, addr=addr)
+            resps.append(resp)
+            return data
+
+        code, reads = await poll_code(match_rd, CH_SIP, max_reads=MATCH_READS)
         line(
             "match",
             "rd",
             "allow",
-            resp,
-            True,
+            next((r for r in resps if r != OKAY), OKAY),
+            code == golden and pre != golden,
             addr=f"0x{MATCH_ADDR[CH_SIP]:08x}",
-            data=f"0x{data & MATCH_STATUS_MASK:02x}",
+            data="none" if code is None else f"0x{code:02x}",
+            exp_data=f"0x{golden:02x}",
+            pre=f"0x{pre:02x}",
+            reads=reads,
         )
 
         close_graded_window(self.logger)
@@ -1226,7 +1244,7 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
         await self._legs_a_b(n, p.sip_dis, p.sys_dis)
 
         if leg_c:
-            await self._leg_c(p.leg, p.sip_dis)
+            await self._leg_c(p.leg, p.sip_dis, p.image)
         else:
             await self._leg_c_reads(n, seed)
         self.chk.finish(f" n=0x{n:x}")

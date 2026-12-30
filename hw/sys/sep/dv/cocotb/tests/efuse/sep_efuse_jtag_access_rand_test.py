@@ -170,9 +170,9 @@ Mechanism and Token Submission):
                     response waited on READY for at least the 64 cycles of the hold on
                     each channel, and after the release at least four R
                     and four B handshakes came on consecutive clocks: the APB bridge
-                    answers one access at a time, so the third and fourth come from
-                    the controller multiplexer spill. The target-side READY is not
-                    probed. ``INFO-EFUSE-JTAG-HOLD`` logs the R and B handshake
+                    answers one access at a time, so the third and fourth were held
+                    below the demultiplexer spill; the pins do not show in which
+                    register. The target-side READY is not probed. ``INFO-EFUSE-JTAG-HOLD`` logs the R and B handshake
                     clocks, and ``CTRL-EFUSE-JTAG-RESTORE`` requires the LSU read of
                     every touched token word to return its value from before the leg.
 
@@ -1326,7 +1326,7 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         ``INFO-EF-ARB-CONCURRENT`` logs the clock each read completes on and the command
         count at the post-guard tap: the specification does not state the arbitration of
         the two masters. ``CTRL-JTAG-CONCURRENT-OVERLAP`` requires that each read had
-        its AR handshake (``s_axi_ar*``, ``j_axi_ar*``) no later than the clock the
+        its AR handshake (``s_axi_ar*``, ``j_axi_ar*``) before the clock the
         other read completed on, so both requests were outstanding together.
         """
         dut = cocotb.top
@@ -1375,8 +1375,8 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
             "JTAG-CONCURRENT-OVERLAP",
             fd_ar is not None
             and jtag_ar is not None
-            and fd_ar <= done["jtag"]
-            and jtag_ar <= done["fd"],
+            and fd_ar < done["jtag"]
+            and jtag_ar < done["fd"],
             state=self.state,
             word=word,
             fd_ar_clk="none" if fd_ar is None else fd_ar,
