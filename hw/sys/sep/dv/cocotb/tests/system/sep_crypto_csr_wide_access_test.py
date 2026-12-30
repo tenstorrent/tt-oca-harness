@@ -105,9 +105,13 @@ required to change its content"
 (``vendor/lowRISC/opentitan/upstream/hw/ip/aes/data/aes.hjson`` lines 825-826),
 so the two complementary writes carry the same value, flipping
 ``KEY_TOUCH_FORCES_RESEED``, and the readback shows both landed;
-``CTRL_AUX_REGWEN`` resets to 1 (``aes.rdl`` lines 128-136). Every register is
-written back to its entry value from ``s_axi`` afterwards. RANDCFG: the
-sideband sets and the HMAC/KMAC values come from the run seed.
+``CTRL_AUX_REGWEN`` resets to 1 (``aes.rdl`` lines 128-136). Both AES writes
+carry 0, so ``m_axi`` first reads the register once with each read set and must
+get the non-zero entry value: a path that answers zeros or drops the writes
+fails one of the two pairs of reads. The two HMAC and the two KMAC values are
+all non-zero. Every register is written back to its entry value from ``s_axi``
+afterwards. RANDCFG: the sideband sets and the HMAC/KMAC values come from the
+run seed.
 
 Held-response legs (after the sideband leg). ``s_axi`` sends several 32-bit
 accesses to one aperture at once with W, then BREADY, and on reads RREADY,
@@ -182,15 +186,19 @@ Checkers:
                    whole-beat golden of that aperture's contract -- the same
                    integrity claim as CHK-WIDE-OUTSTANDING, carried to every
                    host path in the table rather than only the entropy source
-  CTRL-WIDE-SIDEBAND  the m_axi pins carried the drawn AW/W/AR fields at each
+  CTRL-WIDE-SIDEBAND  the m_axi pins carried the drawn AW/W/AR fields and the
+                   address, AxLEN 0 and AxSIZE 2 of the issued access at each
                    handshake
   CHK-WIDE-SIDEBAND-WR  each sideband write answers OKAY and the register then
                    reads the value written
-  CHK-WIDE-SIDEBAND-RD  each sideband read answers OKAY
+  CHK-WIDE-SIDEBAND-RD  each sideband read answers OKAY, and the two AES reads
+                   before the AES writes return the non-zero entry value
   CTRL-AES-ERRSLV-PIPE  on s_axi: an AW and no W while W was held, and at
                    least two writes without B at the end of the B hold, with
                    B stalled; the AW handshakes carry the issued AWID, AWADDR,
-                   AWLEN 0 and AWSIZE 2, each write once and no other
+                   AWLEN 0 and AWSIZE 2, each write once and no other, in
+                   issue order, and the W handshakes carry the issued data and
+                   strobes with WLAST 1, in issue order
   GUARD-AES-IDLE   AES STATUS.IDLE reads 1, after the entropy stack is up and
                    before the held-write legs
   CTRL-AES-IV-PRIME  IV_0..IV_3 read back the seeded odd values written
@@ -215,8 +223,9 @@ Checkers:
                    covering two past-extent words
   CTRL-TRNG-PIPE   on s_axi: at least two reads accepted before the first R
                    with R stalled, the write counts of CTRL-AES-ERRSLV-PIPE,
-                   and AR and AW handshakes that carry the issued ID, address,
-                   length 0 and size 2; at the TRNG port (tap PR-TRNG): the
+                   AR and AW handshakes that carry the issued ID, address,
+                   length 0 and size 2, in issue order, and the W handshakes of
+                   CTRL-AES-ERRSLV-PIPE; at the TRNG port (tap PR-TRNG): the
                    AR and AW handshakes carry the issued window offsets, each
                    once and no other, so the DECERR comes from the port and
                    not from a decode ahead of it
@@ -395,21 +404,25 @@ def _issued_ars(addrs: list[int]) -> list[tuple[int, int, int, int]]:
 
 
 class _AxPins:
-    """(ID, ADDR, LEN, SIZE) of each AR and AW handshake on ``bus`` until ``stop()``.
+    """The fields of each AR, AW and W handshake on ``bus`` until ``stop()``.
 
-    Sampled in ReadOnly after each clock edge. A field that holds X or Z is
-    recorded as None.
+    (ID, ADDR, LEN, SIZE) on AR and AW, and (DATA, STRB, LAST) on W, with the
+    data bytes that STRB leaves out read as 0. Sampled in ReadOnly after each
+    clock edge. A field that holds X or Z is recorded as None.
     """
+
+    FIELDS = {
+        "ar": ("id", "addr", "len", "size"),
+        "aw": ("id", "addr", "len", "size"),
+        "w": ("data", "strb", "last"),
+    }
 
     def __init__(self, bus: str) -> None:
         dut = cocotb.top
-        self.seen: dict[str, list[tuple[int | None, ...]]] = {"ar": [], "aw": []}
+        self.seen: dict[str, list[tuple[int | None, ...]]] = {ch: [] for ch in self.FIELDS}
         self._sigs = {
-            ch: [
-                getattr(dut, f"{bus}_{ch}{s}")
-                for s in ("valid", "ready", "id", "addr", "len", "size")
-            ]
-            for ch in self.seen
+            ch: [getattr(dut, f"{bus}_{ch}{s}") for s in ("valid", "ready", *fields)]
+            for ch, fields in self.FIELDS.items()
         }
         self._task = cocotb.start_soon(self._run())
 
@@ -423,18 +436,22 @@ class _AxPins:
             await ReadOnly()
             for ch, (valid, ready, *fields) in self._sigs.items():
                 if valid.value == 1 and ready.value == 1:
-                    self.seen[ch].append(
-                        tuple(int(f.value) if f.value.is_resolvable else None for f in fields)
-                    )
+                    beat = [int(f.value) if f.value.is_resolvable else None for f in fields]
+                    if ch == "w" and None not in beat[:2]:
+                        beat[0] &= sum(0xFF << 8 * k for k in range(8) if beat[1] >> k & 1)
+                    self.seen[ch].append(tuple(beat))
 
 
-def _ax_txt(axs: list[tuple[int | None, ...]]) -> str:
-    """One ``id<n>:<addr>/len<n>/size<n>`` item per address handshake."""
+def _pins_txt(ch: str, beats: list[tuple[int | None, ...]]) -> str:
+    """One ``id<n>:<addr>/len<n>/size<n>`` or ``<data>/strb<s>/last<n>`` item per handshake."""
+    form, specs = (
+        ("{}/strb{}/last{}", ("#018x", "#04x", "d"))
+        if ch == "w"
+        else ("id{}:{}/len{}/size{}", ("d", "#010x", "d", "d"))
+    )
     return ",".join(
-        "id{}:{}/len{}/size{}".format(
-            *("X" if v is None else f"0x{v:08x}" if k == 1 else v for k, v in enumerate(ax))
-        )
-        for ax in axs
+        form.format(*("X" if v is None else format(v, s) for v, s in zip(beat, specs, strict=True)))
+        for beat in beats
     )
 
 
@@ -863,9 +880,10 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
                 value = entry[addr] ^ blk.field_mask(reg, AES_AUX_FIELD)
                 plan.append((name, addr, [value, value]))
                 continue
+            # Neither value is zero, the data of a path that answers zeros.
             mask = blk.mask(reg)
-            v_a = entry[addr] & mask
-            while v_a == entry[addr] & mask:
+            v_a = 0
+            while v_a in (0, mask, entry[addr] & mask):
                 v_a = rng.getrandbits(32) & mask
             keep = entry[addr] & ~mask
             plan.append((name, addr, [keep | v_a, keep | (~v_a & mask)]))
@@ -880,6 +898,7 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
 
         await open_ext_window(self, min(addrs), max(addrs) + 3, write=True)
         lines: list[str] = []
+        entry_reads: list = []
         n_rd = 0
         try:
             for name, addr, values in plan:
@@ -887,6 +906,15 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
                 writes: list = []
                 reads: list = []
                 if values[0] == values[1]:
+                    # The update writes 0, so reads of the non-zero entry value come first.
+                    for sb in rd_sets:
+                        rd = await self._sideband_one("rd", addr, sb)
+                        if rd.rdata != entry[addr] or not entry[addr]:
+                            raise AssertionError(
+                                f"CHK-WIDE-SIDEBAND-RD FAIL: {name} {rd.describe()} before the "
+                                f"writes, expected the entry value 0x{entry[addr]:08x}, non-zero"
+                            )
+                        entry_reads.append(rd)
                     # Shadowed: both writes form one update, then both reads.
                     for sb, value in zip(wr_sets, values, strict=True):
                         writes.append(await self._sideband_one("wr", addr, sb, value))
@@ -917,9 +945,10 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
             )
 
         n_wr = 2 * len(plan)
+        n_rd += len(entry_reads)
         self.logger.info(
-            "CTRL-WIDE-SIDEBAND seen: %d writes and %d reads carried the drawn fields at the "
-            "m_axi handshake",
+            "CTRL-WIDE-SIDEBAND seen: %d writes and %d reads carried the issued address, "
+            "length 0, size 2 and the drawn fields at the m_axi handshake",
             n_wr,
             n_rd,
         )
@@ -930,8 +959,11 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
             " | ".join(lines),
         )
         self.logger.info(
-            "CHK-WIDE-SIDEBAND-RD PASS: %d reads with complementary sideband sets answered OKAY",
+            "CHK-WIDE-SIDEBAND-RD PASS: %d reads with complementary sideband sets answered OKAY; "
+            "before the AES writes %d of them returned the non-zero entry value: %s",
             n_rd,
+            len(entry_reads),
+            " ; ".join(a.describe() for a in entry_reads),
         )
 
     async def _sideband_one(self, op: str, addr: int, sb: dict[str, int], wdata: int = 0):
@@ -958,9 +990,9 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
     ) -> tuple[BusRecord, list, HeldWrites, str]:
         """32-bit ``reads`` with R held, then ``wsize`` ``writes`` with W and B held, on ``bus``.
 
-        The AR and AW handshakes on the pins must be the issued accesses, each
-        once and no other; else CTRL-MISSING ``tag``. The last item returned is
-        their text for the CTRL line.
+        The AR, AW and W handshakes on the pins must be the issued accesses, each
+        once and no other, in issue order; else CTRL-MISSING ``tag``. The last
+        item returned is their text for the CTRL line.
         """
         drv = SepAbrBus(self).driver(bus)
         watch = AbrBusWatch((bus,))
@@ -979,18 +1011,23 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
         finally:
             watch.stop()
             pins.stop()
+        strb = (1 << (1 << wsize)) - 1
         issued = {
             "ar": [(i, a, 0, SIZE_4B) for a, i in reads],
             "aw": [(i, a, 0, wsize) for a, i, _d in writes],
+            "w": [(d << 8 * (a % 8), strb << a % 8, 1) for a, _i, d in writes],
         }
         for ch, want in issued.items():
-            if Counter(pins.seen[ch]) != Counter(want):
+            got = pins.seen[ch]
+            if got != want:
                 raise AssertionError(
-                    f"CTRL-MISSING {tag}: {bus} {ch} handshakes [{_ax_txt(pins.seen[ch])}], "
-                    f"issued [{_ax_txt(want)}]"
+                    f"CTRL-MISSING {tag}: {bus} {ch} handshakes [{_pins_txt(ch, got)}], "
+                    f"issued [{_pins_txt(ch, want)}]"
                 )
-        ax_txt = " ".join(f"{bus}_{ch}=[{_ax_txt(got)}]" for ch, got in pins.seen.items() if got)
-        return rec, rd_evs, wr, ax_txt
+        pins_txt = " ".join(
+            f"{bus}_{ch}=[{_pins_txt(ch, got)}]" for ch, got in pins.seen.items() if got
+        )
+        return rec, rd_evs, wr, pins_txt
 
     @staticmethod
     def _held_ctrl(
@@ -1133,14 +1170,14 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
                 if bus == EXT_BUS:
                     await self._aes_wide_write_ctrl(rng, before)
                     ahead = _AesAwAhead()
-                rec, _rd, wr, ax_txt = await self._held(ctrl_tag, [], writes, wsize, bus)
+                rec, _rd, wr, pins_txt = await self._held(ctrl_tag, [], writes, wsize, bus)
                 if bus == EXT_BUS:
                     aw_ahead = ahead.stop()
             finally:
                 if bus == EXT_BUS:
                     await SepInboundFilter(self).disable_all()
             ctrl = self._held_ctrl(ctrl_tag, rec, wr, reads=False, aw_ahead=aw_ahead)
-            self.logger.info("CTRL-%s seen: %s %s", ctrl_tag, ctrl, ax_txt)
+            self.logger.info("CTRL-%s seen: %s %s", ctrl_tag, ctrl, pins_txt)
 
             after = [await self._rd(a, SIZE_4B) & WORD_MASK for a in snap]
             fails = [
@@ -1260,7 +1297,7 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
         port = taps["PR-TRNG"]
         mark = port.mark()
         try:
-            rec, rd_evs, wr, ax_txt = await self._held("TRNG-PIPE", reads, writes)
+            rec, rd_evs, wr, pins_txt = await self._held("TRNG-PIPE", reads, writes)
         finally:
             seen = mon.expected_decerr_seen - seen0
             mon.release_expected_decerr(n_err - seen)
@@ -1280,7 +1317,7 @@ class sep_crypto_csr_wide_access_test(sep_base_test):
                     f"[{','.join(f'0x{o:03x}' for o in want)}]"
                 )
             ctrl += f" port_{ch}={len(got)} port_{ch}_offsets={txt}"
-        self.logger.info("CTRL-TRNG-PIPE seen: %s %s", ctrl, ax_txt)
+        self.logger.info("CTRL-TRNG-PIPE seen: %s %s", ctrl, pins_txt)
 
         fails = []
         for (addr, aid), ev in zip(reads, rd_evs, strict=True):

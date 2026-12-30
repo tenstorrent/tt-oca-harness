@@ -60,7 +60,7 @@ word. These are readback controls, not goldens.
 The reset edges come from ``km_cpu_rst_n_o``, read on every ``clk_i`` edge from
 before the stage scan. The stage moves neither the select nor the selected input
 of the override mux, and the mux holds its output while the select alone moves
-(``hw/sys/dtp/doc/clk_rst.adoc``, Reset Architecture), so the stage and the
+(``hw/sys/dtp/doc/clk_rst.adoc``, IC_RESET Overrides), so the stage and the
 disable give no edge. An unknown sample fails the three checks.
 """
 

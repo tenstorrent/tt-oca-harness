@@ -1720,7 +1720,7 @@ class sep_km_mailbox_km_side_rand_test(sep_base_test):
             _h(r[5]),
         )
 
-    # Step 16.
+    # Step 18.
     async def _step_end(self) -> None:
         await self._wait((m.PH_END,), "the end of the script")
         self._ro_watch_on = False

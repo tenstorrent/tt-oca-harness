@@ -58,7 +58,10 @@ Checkers:
   CHK-OBS-UNGATED   failing startup: BOOT_PHASE_DONE 0 and noise LEVEL > 0, with the
                     capture enabled after the repetition test has failed. Controls:
                     HEALTH_TEST_STATUS bit 0 reads 1 before the capture is enabled
-                    (CTRL-OBS-UNGATED-FAIL), and BIW LEVEL 0 in the same trial. The
+                    (CTRL-OBS-UNGATED-FAIL), and BIW LEVEL 0 in the same trial with
+                    the BIW RAW_ENABLE read back 1 after the wait, before it is
+                    cleared: with a lost enable the level is 0 whether or not the
+                    boot gate is closed. The
                     first noise word must come within LATENCY_FACTOR word times of the
                     enable, a word time being 32 sample clocks, and the noise LEVEL is
                     read less than WINDOW strobes after the TRNG reset release
@@ -66,7 +69,8 @@ Checkers:
                     that closes on the failure and lets a word through at the window
                     wrap fails.
   CHK-OBS-LANE      LEVEL falls at an effective lane change; words 2 to 8 of the change
-                    equal the lane value.
+                    equal the lane value, and with the lane at the opposite value
+                    the second word equals that value.
   CHK-OBS-PACK      the first word after each lane change equals the lane value in all
                     32 bits.
   CHK-OBS-FLUSH     no word from before a FLUSH or a lane change is popped after it;
@@ -268,6 +272,7 @@ from seq_lib.sep_esrc_bringup_seq import (
 from seq_lib.sep_esrc_clean_start_seq import (
     BYPASS_ALL,
     LATENCY_FACTOR,
+    RESET_WINDOW,
     SepEsrcCleanStart,
     SepEsrcLeafSetup,
 )
@@ -282,13 +287,15 @@ ESRC_BIW_OBS_RDATA = sym("ENTROPY_SOURCE_BIW_OBS_RDATA_REG_ADDR")
 
 PARK = ("otbn", "aes", "hmac", "kmac", "abr")
 # Reset value of HEALTH_TEST_WINDOW_SIZE.SIZE, in strobes (entropy_source.rdl:332).
-WINDOW = 2048
+WINDOW = RESET_WINDOW
 LANE_SEL_VALUES = 16
 # entropy_source.adoc:825: values 0 to 11 select the lane, other values lane 0.
 LANE_SEL_SAME_AS_0 = (0, 12, 13, 14, 15)
 LANE_SEL_LANES = tuple(range(1, NUM_LANES))
 WORDS_BEFORE_CHANGE = 4
 WORDS_AFTER_CHANGE = 8
+# Words of the complement value per lane; the first may hold samples from before it.
+FLIP_WORDS = 2
 FLUSH_NEW_WORDS = 2
 LOCK_EXTRA_POPS = 2
 LOCK_FLUSH_WORDS = 4
@@ -947,14 +954,16 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         strobes = self.noise.words_since(self.release_mark)
         biw_level = await self._level("biw")
         close_graded_window(self.logger)
+        biw_raw = await self._read_raw("biw")
         self.noise.byte_check(False)
         bc1, bm1 = self.noise.byte_control()
         compared, mism = bc1 - bc0, bm1 - bm0
         self.chk.ctrl("NOISE-BYTES", mism == 0 and compared > 0, compared=compared, mismatched=mism)
         self.chk.ctrl(
             "OBS-UNGATED",
-            biw_level == 0 and strobes < WINDOW,
+            biw_level == 0 and biw_raw == 1 and strobes < WINDOW,
             ctrl_biw_obs_level=biw_level,
+            biw_raw_enable=biw_raw,
             window_strobes=strobes,
             window=WINDOW,
         )
@@ -997,7 +1006,14 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             if ok8:
                 self._learn("obs_8", c8)
             words = [await self._pop("noise") for _ in range(WORDS_AFTER_CHANGE)] if ok8 else []
-            self._grade_lane(v, cur, z, ok4, ok8, before, after, words, b4, b8)
+            # A lane input stuck at z passes the words above.
+            await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(0, v))
+            await self._pop_to_empty("noise")
+            self._drive(_effective(v), 1 - z)
+            await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(1, v))
+            ok2, _, _ = await self._poll_level("noise", lambda x: x >= FLIP_WORDS, b4)
+            flip = [await self._pop("noise") for _ in range(FLIP_WORDS)] if ok2 else []
+            self._grade_lane(v, cur, z, ok4, ok8, before, after, words, flip, b4, b8)
             cur = v
         await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(0, cur))
         close_graded_window(self.logger)
@@ -1021,7 +1037,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             fields["reason"] = f"timeout:level_before bound={b4}"
         self.chk.obs("LANESEL-SAME", **fields)
 
-    def _grade_lane(self, v, cur, z, ok4, ok8, before, after, words, b4, b8) -> None:
+    def _grade_lane(self, v, cur, z, ok4, ok8, before, after, words, flip, b4, b8) -> None:
         expect = _word(z)
         old = _word(1 - z)
         lane = _effective(v)
@@ -1046,12 +1062,19 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             "level_before": before,
             "level_after_change": after,
             "popped": [f"0x{w:08x}" for w in words],
+            "flip_word": f"0x{flip[1]:08x}" if flip else "none",
+            "flip_expect": f"0x{old:08x}",
         }
-        if reason:
-            fields["reason"] = reason
+        lane_reason = reason or ("" if flip else f"timeout:flip bound={b4}")
+        if lane_reason:
+            fields["reason"] = lane_reason
         self.chk.ok(
             "OBS-LANE",
-            not reason and len(rest) == WORDS_AFTER_CHANGE - 1 and mism == 0 and after < before,
+            not lane_reason
+            and len(rest) == WORDS_AFTER_CHANGE - 1
+            and mism == 0
+            and after < before
+            and flip[1:] == [old],
             **fields,
         )
         first = words[0] if words else None

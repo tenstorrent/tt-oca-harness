@@ -395,11 +395,11 @@ Neither bin depends on the seed. The leaf has no pass label: each sample point e
 |CHK-KM-LIVE
 |The KM left software reset: the ROM request count rises and KM SRAM word0 holds the smoke marker.
 |CHK-TDR-STAGE
-|`reset_control=0` with `reset_enable=1` does not stop the KM: the KM CPU reset does not fall from before the stage scan to the end of the count window (`falls=0 rises=0 unknown=0`), and the count still rises over 64 cycles that start 64 cycles after the Update-DR. The override mux holds its output while the select alone moves (`hw/sys/dtp/doc/clk_rst.adoc`, "Reset Architecture"), and a staged value moves neither the select nor the selected input. A reset pulse at the stage fails. The 64-cycle settle is bounded by CHK-TDR-RELEASE in the same leaf: a `reset_control` change on the same crossing reaches the KM within 64 cycles of its Update-DR, or that check fails. `CTRL-TDR-STAGED` shows the staged word took.
+|`reset_control=0` with `reset_enable=1` does not stop the KM: the KM CPU reset does not fall from before the stage scan to the end of the count window (`falls=0 rises=0 unknown=0`), and the count still rises over 64 cycles that start 64 cycles after the Update-DR. The override mux holds its output while the select alone moves (`hw/sys/dtp/doc/clk_rst.adoc`, "IC_RESET Overrides"), and a staged value moves neither the select nor the selected input. A reset pulse at the stage fails. The 64-cycle settle is bounded by CHK-TDR-RELEASE in the same leaf: a `reset_control` change on the same crossing reaches the KM within 64 cycles of its Update-DR, or that check fails. `CTRL-TDR-STAGED` shows the staged word took.
 |CHK-TDR-APPLY
 |`reset_enable=0`, `reset_control=0` holds the KM: the count does not move over 64 cycles. When the apply scan returns the KM CPU reset has not fallen (`falls_at_update=0`), so the apply Update-DR and not an earlier event stops the KM. At the end of the 64 cycles it has fallen once and not risen (`falls=1 rises=0 unknown=0`).
 |CHK-TDR-RELEASE
-|Releasing `reset_control` while the override remains enabled restarts the KM: a ROM request comes within 64 cycles of that Update-DR. When the release scan returns, the KM CPU reset has not risen (`rises_at_update=0`) and the ROM request count is the one read before the scan, so a KM that restarts during the scan fails. Returning `reset_enable` to 1 in a separate Update-DR does not stop the KM (`hw/sys/dtp/doc/clk_rst.adoc`, "Reset Architecture": the mux holds its output while the select alone moves): the count rises over the 64 cycles that start when that Update-DR is done, and from before the stage scan to the end of the fetch window the KM CPU reset falls once and rises once (`falls=1 rises=1 unknown=0`), so a reset pulse at the disable fails. The PASS line comes after the fetch window. `CTRL-TDR-RELEASED` and `CTRL-TDR-DISABLED` show both words took. The log gives the latency and both counter values.
+|Releasing `reset_control` while the override remains enabled restarts the KM: a ROM request comes within 64 cycles of that Update-DR. When the release scan returns, the KM CPU reset has not risen (`rises_at_update=0`) and the ROM request count is the one read before the scan, so a KM that restarts during the scan fails. Returning `reset_enable` to 1 in a separate Update-DR does not stop the KM (`hw/sys/dtp/doc/clk_rst.adoc`, "IC_RESET Overrides": the mux holds its output while the select alone moves): the count rises over the 64 cycles that start when that Update-DR is done, and from before the stage scan to the end of the fetch window the KM CPU reset falls once and rises once (`falls=1 rises=1 unknown=0`), so a reset pulse at the disable fails. The PASS line comes after the fetch window. `CTRL-TDR-RELEASED` and `CTRL-TDR-DISABLED` show both words took. The log gives the latency and both counter values.
 |CHK-KM-ROM-WINDOW
 |At least 64 ROM requests in the 4000-cycle window after the release. `noXOnCsI` grades the request on every cycle of it; a firing prints `Error:` and the run fails.
 |CHK-KM-ROM-KNOWN
@@ -3201,7 +3201,7 @@ Write-locked shadow word, after the graded window closes and before the secure t
 
 *Area*: Key Manager vault
 
-*Run mode*: `no_cpu` (`lsu_stub_all_live`), vehicle IMG-MBOX-KM with `+skip_fuse_sense`, 1 seed, Verilator and VCS. Testlist: groups `all` and `cpu_stub` in `hw/sys/sep/dv/testlists/km.toml`.
+*Run mode*: `no_cpu` (`lsu_stub_all_live`), vehicle IMG-MBOX-KM with `+skip_fuse_sense`, 1 seed, Verilator and VCS. Testlist: groups `all` and `cpu_stub` (`testlists/all.toml`), entry in `testlists/km.toml`.
 
 *Source Module*: `sep_km_mailbox_km_side_rand_test`
 
@@ -4050,11 +4050,11 @@ Each entry of this bucket is an extension leg of an open test. It runs in a test
 *Test Procedure*:
 
 [arabic]
-. Run steps 1 to 15 of the parent test. After the report of the KMCSR route control (step 14) and before the last host sync of the interrupt phase, the host reads `SEP_CTRL`, writes it back with `flush` = 1 and polls, bounded, until `flush` reads 0 (a timeout fails the leaf), requires `SEP_STATUS.outbound_empty` = 1, and reads `SEP_READ_DATA` with the outbound FIFO empty. The flush sets `KM_IRQ_STATUS.flushed_by_sep` and the read sets `KM_STATUS.outbound_underflow` (`hw/ip/key_manager/regs/km_mailbox_km.rdl`, both sticky, write 1 to clear). The host then starts the write watch on the KM AXI-adapter write capture.
+. Run steps 1 to 17 of the parent test. After the report of the KMCSR route control (step 15) and before the last host sync of the interrupt phase, the host reads `SEP_CTRL`, writes it back with `flush` = 1 and polls, bounded, until `flush` reads 0 (a timeout fails the leaf), requires `SEP_STATUS.outbound_empty` = 1, and reads `SEP_READ_DATA` with the outbound FIFO empty. The flush sets `KM_IRQ_STATUS.flushed_by_sep` and the read sets `KM_STATUS.outbound_underflow` (`hw/ip/key_manager/regs/km_mailbox_km.rdl`, both sticky, write 1 to clear). The host then starts the write watch on the KM AXI-adapter write capture.
 . At the end of the script, before `PH_END`, the image reads `KM_STATUS` (R1) and `KM_IRQ_STATUS` (R2), writes 1 to KMCSR `IRQ_STATUS.AXI_SLVERR` and `.AXI_DECERR` and reads `IRQ_STATUS` (R3, `CTRL-KMBOX-RO-WRITE-PRE`).
 . The image stores 0xFFFFFFFF to `KM_READ_DATA`, its only write to that address, and reads KMCSR `IRQ_STATUS` (R4, `INFO-KMBOX-RO-WRITE-RESP`).
 . The image writes 1 to the two error bits again, so the end state of the parent test stays clean, reads `KM_IRQ_STATUS` (R5) and `KM_STATUS` (R0), runs the KM_CTRL lane store (<<sep_km_mailbox_km_side_rand_test_p4_ctrl_lane_leg>>), and publishes `PH_END`.
-. The host stops the write watch and grades the sticky bits in R1 and R2 (`CTRL-KMBOX-RO-WRITE-STICKY`), R0 and R5 against R1 and R2 (`CHK-KMBOX-RO-WRITE`) and the watch (`CTRL-KMBOX-RO-WRITE-REACH`). Continue with step 16 of the parent test. CHK-NONVAC includes the three new controls.
+. The host stops the write watch and grades the sticky bits in R1 and R2 (`CTRL-KMBOX-RO-WRITE-STICKY`), R0 and R5 against R1 and R2 (`CHK-KMBOX-RO-WRITE`) and the watch (`CTRL-KMBOX-RO-WRITE-REACH`). Continue with step 18 of the parent test. CHK-NONVAC includes the three new controls.
 
 *Checkers*:
 

@@ -38,17 +38,23 @@ short name ``ToO`` below):
   the end of a segment.", ``ToO:484``), and each RX segment starts
   word-aligned in RXDATA ("The first byte for each read segment is always
   word-aligned in the RXFIFO", ``ToO:736``).
-* Data lane output enables per segment, on the lanes the segment uses: x1 TX
-  and x1 bidirectional drive lane 0 and not lane 1 (lanes 1:0 = 0b01); x2 TX
-  drives lanes 1:0; x4 TX drives lanes 3:0; x2 RX drives neither of lanes 1:0
-  and x4 RX no lane (a lane the host receives on is not driven); an x2 dummy
-  segment drives neither of lanes 1:0 and an x4 dummy segment no lane (a
-  dummy segment "Holds the bus in a high-impedance state for some number of
-  "dummy" clock cycles (neither side transmits)", ``ToO:63``). No source
-  states lanes 3:2 at x1 or x2; the leaf logs them as INFO-SPI-OE-UNUSED, and
-  no check grades them. An x1 RX-only and an x1 dummy segment do not drive
-  lane 1 ("`SD[1]` is always an input", ``ToO:29``; "neither side transmits",
-  ``ToO:63``). Lane 0 of these two is logged as INFO-SPI-OE-X1RX and
+* Data lane output enables per segment, on all four lanes: x1 TX and x1
+  bidirectional drive lane 0 only (0b0001: "transmitted in Standard-mode (only
+  on `SD[0]`)", ``ToO:196``; lanes 3:1 are ``z`` in the x1 TX segment of
+  ``ToO:77-79``, ``501-503`` and ``509-511``); x4 TX drives all four (0b1111,
+  ``ToO:77-79``, ``ToO:824``); x2 RX and x4 RX drive no lane (0b0000: "the
+  impedance of all data lines (`SD[3:0]`) must switch between TX and RX
+  segments", ``ToO:193``); an x2 dummy and an x4 dummy segment drive no lane
+  (0b0000: a dummy segment "Holds the bus in a high-impedance state for some
+  number of "dummy" clock cycles (neither side transmits)", ``ToO:63``). x2 TX
+  drives lanes 1:0 only (0b0011). No one sentence states that value; it is
+  derived: the host "Transmits instructions address or data on 2 or 4 data
+  lines" (``ToO:62``), in Dual-mode the shift register is "connected to
+  `sd_o[1:0]`" (``ToO:820``, ``ToO:823``), and a line on which nobody
+  transmits is high impedance (``ToO:63``). An x1 RX-only and an x1 dummy
+  segment do not drive lanes 3:1 ("`SD[1]` is always an input", ``ToO:29``; an
+  x1 command has data on `SD[0]` and `SD[1]` only, ``ToO:138``; "neither side
+  transmits", ``ToO:63``). Lane 0 of these two is logged as INFO-SPI-OE-X1RX and
   INFO-SPI-OE-DUMMY and not graded: ``ToO:29`` ("for Standard-mode commands
   `SD[0]` is always configured as an output") and ``ToO:63`` differ for the x1
   dummy, and ``ToO:31-33`` allows half-duplex Standard-mode commands with no
@@ -115,14 +121,13 @@ Checks:
   the same sample edges.
 * CHK-SPI-LANE-DATA: one line per data segment and direction, with its width
   and byte count, after the frame passed CHK-SPI-SB-FRAME: the TX line
-  compares the monitor decode and the RX line the RXDATA bytes with the seeded
-  bytes, both in the leaf's in-word byte order. A lane sampled as X or Z
-  fails. Control: x1, x2 and x4 are
-  each graded in both directions.
+  compares the monitor decode with the seeded bytes, and the RX line the
+  RXDATA bytes, taken in the leaf's in-word byte order. A lane sampled as X
+  or Z fails. Control: x1, x2 and x4 are each graded in both directions.
 * CHK-SPI-OE-SEG: in each graded frame, the data lane output enables at every
   sample edge of a segment equal the pattern of that segment. Control: every
   pattern row (x1 TX, x1 RX, x1 bidirectional, x2 TX, x2 RX, x4 TX, x4 RX,
-  x1 dummy, x2 dummy, x4 dummy) is graded; x1 RX and x1 dummy on lane 1 only,
+  x1 dummy, x2 dummy, x4 dummy) is graded; x1 RX and x1 dummy on lanes 3:1 only,
   with all lanes logged as INFO lines.
 * CHK-SPI-ILLEGAL: each of the 5 graded illegal cells sets ERROR_STATUS to
   CMDINVAL only, and a legal control command after the SPI clean state runs
@@ -286,21 +291,14 @@ def sck_expect(speed: int, direction: int, len_field: int) -> int:
 def oe_expect(speed: int, direction: int) -> tuple[int, int]:
     """The stated (pattern, graded lanes) of one segment's data lane enables.
 
-    Graded are lanes 1:0 at x1 and x2 and all four at x4, except an x1 RX-only
-    and an x1 dummy segment: lane 1 only, not driven (``ToO:29``, ``ToO:63``).
-    The leaf logs lane 0 of these two and lanes 3:2 at x1 and x2.
+    Graded are all four lanes, except lane 0 of an x1 RX-only and an x1 dummy
+    segment, which the leaf logs (``ToO:29``, ``ToO:63``).
     """
-    if speed == 0 and direction in (DIR_RX, DIR_DUMMY):
-        return (0b0000, 0b0010)
-    if direction == DIR_DUMMY:
-        return (0b0000, 0b0011 if speed == 1 else 0b1111)
-    if speed == 0:
-        return (0b0001, 0b0011)
-    if direction == DIR_RX:
-        return (0b0000, 0b0011 if speed == 1 else 0b1111)
+    if direction in (DIR_RX, DIR_DUMMY):
+        return (0b0000, 0b1110 if speed == 0 else 0b1111)
     if speed == 2:
         return (0b0011 if MUT_X4_TX_OE else 0b1111, 0b1111)
-    return (0b0011, 0b0011)
+    return (0b0001 if speed == 0 else 0b0011, 0b1111)
 
 
 def _long_partial(seg) -> bool:
@@ -719,22 +717,11 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
             if seg.speed == 0 and seg.direction in (DIR_RX, DIR_DUMMY):
                 rec = "INFO-SPI-OE-DUMMY" if seg.direction == DIR_DUMMY else "INFO-SPI-OE-X1RX"
                 self.logger.info("%s seed=%s %s seg=%d oe=%s", rec, seed, label, i, _fmt_oe(seen))
-            if used != 0b1111:
-                self.logger.info(
-                    "INFO-SPI-OE-UNUSED seed=%s %s seg=%d row=%s lanes_3_2=%s",
-                    seed,
-                    label,
-                    i,
-                    seg.oe_row,
-                    ",".join(sorted({"xx" if v is None else f"{(v >> 2) & 3:02b}" for v in seen})),
-                )
             if seg.direction == DIR_DUMMY:
                 continue
             if seg.is_tx:
                 wire = _decode(seg_beats, 0, seg.lanes, 0)
-                gold = self.order.tx_bytes(
-                    self._golden(seg, where, "tx", i == last), wire or b"", where=f"{label} seg={i}"
-                )
+                gold = self._golden(seg, where, "tx", i == last)
                 line = (
                     f"seed={seed} {label} seg={i} dir=tx width=x{seg.lanes} "
                     f"bytes={len(wire or b'')} expect_bytes={len(gold)} wire={_fmt_wire(wire)}"
