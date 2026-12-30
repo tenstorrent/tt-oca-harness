@@ -92,8 +92,9 @@ Requirements; ``doc/integrator/src/smu-sep.adoc``, ``dbg_disable_o`` polarity):
   CHK-JTAG-SIGINT   leg C (n = 0000): while ``jtag_filter_lc_sigint_err_probe_o`` = 1
                     under ``jtag_filter_lc_sigint_inject_i``, a JTAG read of a shadow
                     word and of ``EFUSE_PROGRAM_CTRL``, a JTAG write to ``SIP_DIS`` and
-                    a JTAG write to ``EFUSE_READ_REQ_TIMEOUT`` answer SLVERR and
-                    change nothing at the frontdoor (``hw/ip/efuse/doc/architecture.adoc:380-381``:
+                    a JTAG write to ``EFUSE_READ_REQ_TIMEOUT`` answer SLVERR,
+                    and a frontdoor read shows each written register unchanged
+                    (``hw/ip/efuse/doc/architecture.adoc:380-381``:
                     a decode integrity error is a restricted state, ``:406-408``: a SEP
                     JTAG access outside the MMR space in a restricted state is blocked
                     with an SLVERR response), and each denied read returns 0xBADCAB1E

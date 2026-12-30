@@ -1262,17 +1262,26 @@ Observation probe groups:
    CHK-OUT-DRAIN, CHK-XBAR-HELD, CHK-CHAIN-DRAIN, CHK-SAT-B-COUNT,
    CHK-SAT-R-COUNT, CHK-SYSIF-NO-OUTBOUND-PATH, CHK-ATTR-USER, CHK-SAT-SRC-ID,
    CTRL-DELAYS-HOLD-MET, CTRL-READY-STOP, CTRL-OUT-HOLD, CTRL-XBAR-HELD-STOP,
-   CTRL-CHAIN-STOP).
+   CTRL-CHAIN-STOP), `sep_cpu_rstvec_dbg_closed_test` (AW and W beats of the
+   mailbox marker), `sep_boot_rom_aperture_sweep_test`,
+   `sep_boot_rom_parity_test`, `sep_cpu_ndmreset_quiesce_test`,
+   `sep_cpu_bridge_fault_matrix_rand_test`,
+   `sep_cpu_ctrl_timeout_inert_rand_test` (CHK-STALL-REAL),
+   `sep_fabric_alias_remap_attr_rand_test`,
+   `sep_fabric_local_alias_offset_walk_test`,
+   `sep_fabric_remap_filter_csr_bank_test`,
+   `sep_outbound_contention_rand_test`, `sep_rom_boot_quiet_invariants_test`.
    Its replies (monitor PR-OUT-RSP): B (`resp`, `id`) and R (`resp`, `id`,
    `last`, `data`) on `smn_outbound_axi_resp_i`, with READY from the request net.
    Owners: `sep_cpu_bridge_fault_matrix_rand_test` (CHK-HOST, CHK-DMA-HOST-HOLD),
-   `sep_cpu_ctrl_timeout_inert_rand_test` (CHK-STALL-REAL),
    `sep_debug_master_target_matrix_test` (CTRL-DBG-REMAP-RSP),
    `sep_fabric_dma_endpoint_matrix_test` (the read legs of CHK-DMA-REMAP),
    `sep_cpu_reset_entry_test` (B count of its outbound stores before a reset),
    `sep_outbound_stall_saturation_test` (the B and R beats: CHK-DELAYS,
    CHK-XBAR-POSTDRAIN, CHK-SAT-B-COUNT, CHK-SAT-R-COUNT, CHK-HOLD-DRAIN,
-   CTRL-OUT-HOLD, CTRL-DELAYS-HOLD-MET).
+   CTRL-OUT-HOLD, CTRL-DELAYS-HOLD-MET), `sep_cpu_rstvec_dbg_closed_test`
+   (B count of its outbound stores before a reset),
+   `sep_cpu_ndmreset_quiesce_test`, `sep_outbound_contention_rand_test`.
 ** PR-SMC (`pr_smc_*`): `sep_ext_to_smc_axi_req_o`, the same AW and AR fields
    and W beats of data, strobe and last. Owners:
    `sep_fabric_smc_route_test`, `sep_fabric_dma_endpoint_matrix_test`.
@@ -1338,7 +1347,9 @@ Observation probe groups:
    AxCACHE, AxQOS and AxREGION taps are monitor only) and the response the
    demux returns (R `resp`, `id`, `last`, DECERR of the error responder
    included); tied to 0 on the CPU stub build.
-   Owners: `sep_cpu_reset_entry_test`, `sep_cpu_demux_unmapped_fetch_test`,
+   Owners: `sep_cpu_reset_entry_test`, `sep_cpu_rstvec_dbg_closed_test`
+   (AR address of the first fetch, CHK-RSTVEC-DBG-CLOSED),
+   `sep_boot_rom_parity_test` (R beats), `sep_cpu_demux_unmapped_fetch_test`,
    `sep_cpu_ifu_lsu_alias_remap_matrix_test` (AxLEN, CHK-IFU-SINGLE-BEAT;
    AR address, CHK-IFU-UBASE, CTRL-FETCH-CONTEND-OVERLAP and
    INFO-FETCH-CONTEND), `sep_cpu_rom_ar_contention_test` (AR address, CTRL-ROM-AR-STALL; every AR

@@ -14,8 +14,9 @@ rather than merely "no X"):
   * the LC_STATE shadow word reads back the differentially encoded ``{~raw, raw}``
     for the expected next state in bits [7:0]; it is published as ``observed_word``
     and the caller grades it, and
-  * the lifecycle controller's FEAT_CTRL decodes that same next state, which is
-    what proves the write reached the LCC rather than only the shadow storage.
+  * the lifecycle controller's FEAT_CTRL decodes that same next state. When the
+    write changes the profile, this proves that it reached the LCC and not only the
+    shadow storage; a write that keeps the profile leaves the same FEAT_CTRL value.
 
 The expected next state comes from ``lc_state_next`` in the LCC golden, which is
 derived from the lifecycle chapter and not from the RTL.

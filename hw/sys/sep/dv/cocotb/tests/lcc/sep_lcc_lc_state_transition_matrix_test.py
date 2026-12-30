@@ -50,8 +50,9 @@ no backdoor deposit anywhere on the lifecycle path.
 
 Both halves of every cell are value-checked: the LC_STATE shadow word (the
 differential ``{~raw, raw}``) and the LCC FEAT_CTRL decode of that same state.
-FEAT_CTRL is what proves the write reached the lifecycle controller rather than
-only the shadow storage -- and for a state outside the named set it must read 0
+In a cell whose profile changes, FEAT_CTRL proves that the write reached the
+lifecycle controller and not only the shadow storage. A hold cell and CHK-RMA-BIT0
+keep the same FEAT_CTRL value. For a state outside the named set it must read 0
 ("all features disabled by fail-closed default"), which no in-spec state
 produces under these disable vectors.
 
@@ -62,7 +63,7 @@ required checks; it grades nothing). Each walk names its required checks
 (``_REQUIRED``), and a leaf that misses one fails.
 
   1 (PROD)
-    * CHK-W1S-NO-CLEAR   a write of 0 clears nothing.
+    * CHK-W1S-NO-CLEAR   a write of 0 clears no lifecycle bit.
     * CHK-GATE-SIP       bit 1 without an RMA_SIP token match does not set.
     * CHK-GATE-CHIP-ORD  bit 2 with a CHIPLET match but no RMA_SIP does not set
                          -- the ordering gate, with the token gate already open.
@@ -100,15 +101,17 @@ required checks; it grades nothing). Each walk names its required checks
                            on INVALID 0xA, not on a named RMA state. FEAT_CTRL
                            fails closed to 0 on both exits.
     * CHK-INVALID-TERM     from that INVALID state, a write of the remaining
-                           lifecycle bits with both tokens matched changes
-                           nothing.
+                           lifecycle bits with both tokens matched leaves
+                           the state unchanged.
   8 + transient RMA
     * CTRL-TRANSIENT-EN-ARMED the TRANSIENT_RMA_EN shadow bit 0 reads 1 after
                              sense (``efuse_shadow_probe_o``), so both cells run armed.
     * CHK-TRANSIENT-NO-TOKEN with TRANSIENT_RMA_EN armed and no token presented,
                              the state holds at PROD_END.
-    * CHK-TRANSIENT-INVALID  the transient path applies the same W1S and token
-                             rules with no bus request, INVALID result included.
+    * CHK-TRANSIENT-INVALID  with the RMA_SIP token matched, the transient path
+                             sets bit 1 with no bus request, and the result is the
+                             INVALID code 0xA. ``sep_efuse_transient_rma_rand_test``
+                             grades the bit-2 rules of this path.
 
 Every graded cell grades LC_STATE[7:0] against ``{~raw, raw}`` of the golden
 state. Every write cell, graded or not, grades ``CHK-LC-WR-NIBBLE``: bits [7:4] of

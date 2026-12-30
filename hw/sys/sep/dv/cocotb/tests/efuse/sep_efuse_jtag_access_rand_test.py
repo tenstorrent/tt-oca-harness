@@ -545,8 +545,8 @@ def _field_bits(addr: int) -> int:
 @pyuvm.test()
 class sep_efuse_jtag_access_rand_test(sep_base_test):
     """In a restricted state JTAG reaches only the token block; a denied shadow or
-    interface-control access changes nothing; a shim-window, page or outside access
-    answers an error."""
+    interface-control access leaves its target unchanged; a shim-window, page or outside
+    access answers an error."""
 
     required_evidence = (
         "CHK-JTAG",
