@@ -59,7 +59,7 @@ readback (``km_irqset_fired_o``, ``km_cpuirq_fired_o``, ``km_par_fired_o`` with
 Checks (HOST-UNREC unless marked):
   CHK-PRE-KEYVALID   (both) at each fatal point with keys, km_engine_key_valid_o
                      equals the transfer mask V before the fault
-                     (``firmware.adoc:504-506,1811``).
+                     (``firmware.adoc:504-506,1813``).
   CHK-FATAL-WIPE     a KM_WIPE_CTRL write gives exactly one fault frame
                      0xFFFFFFFF and PIC bit 30 rises (HOST: control=1).
                      CHK-FATAL-WIPE, CHK-FLUSH-FIRST, CHK-FATAL-SET,
@@ -73,8 +73,10 @@ Checks (HOST-UNREC unless marked):
   CHK-SHRED-WITNESS  (control) the HMAC witness shows no key and the AES gives
                      no output within aes_w_clk after the report.
   CHK-NOSHRED-HOST   (HOST) with the ROM wipe off, the hardware wipe still clears
-                     the HMAC witness key.
-  CHK-NOSHRED-HOST-AES (HOST) and the AES gives no output within aes_w_clk.
+                     the HMAC witness key, and KM-VALID reads 0 for that bank in the
+                     clock of the bit-30 rise, before the wipe pulse of the trap.
+  CHK-NOSHRED-HOST-AES (HOST) and the AES gives no output within aes_w_clk, with
+                     the same KM-VALID sample for the AES bank.
   CHK-SHRED-FIRST-HOST (HOST) no bank key_valid and no shared key at the first
                      fault word of the real-wipe point (the wipe pulse).
   CHK-SK-AFTER-BOOT  (both) after a wipe, CMD_ABR_SK_TRANSFER of the pending
@@ -105,6 +107,9 @@ Checks (HOST-UNREC unless marked):
                      set after the trap.
   CHK-KPV-TRAP       (control) the KPV words and CTRL read 0 after the trap.
   CHK-PARITY         a parity flip sets the memory's parity bit and reports -2 or -3.
+                     A second frame that comes late here or at CHK-CPU-TRAP stays
+                     in the outbound FIFO through the warm reset and fails the
+                     next boot, where RESP_KM_READY must be the first frame.
   CHK-PARITY-VAC     a flip that the CPU did not check is redrawn, at most 8 times.
   CHK-KEYCRC         a corrupt key word gives 0xFE key_slot_crc, then failure.
   CHK-KEYCRC-OUTSIDE-NOWRITE  the faulted transfer to an engine outside the
@@ -122,6 +127,7 @@ Checks (HOST-UNREC unless marked):
                      read of that word (control: the HK-KPV count of the key-A
                      flip is above 0).
   CHK-CPU-TRAP       CPU lines 1 and 2 report -9 and -10 and rank above KMCSR.
+                     The next boot fails on a late second frame (CHK-PARITY).
                      (control CTRL-CPU-TRAP-CSR-SET: the KMCSR source of the
                      shared clock latched its IRQ_STATUS bit; for WIPE_STATE,
                      which the CPU trap sets itself, km_irqset_fired_o reads 1.)
@@ -1427,7 +1433,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             ok,
             contract=(
                 "key_manager/doc/firmware.adoc:940-942(0x56_RESP_ABR_SHARED_KEY_READY),"
-                ":1956-1959(Main_Event_Loop)"
+                ":1958-1961(Main_Event_Loop)"
             ),
             outbound_empty_pre=empty_pre,
             exp_outbound_empty_pre=1,
@@ -1544,7 +1550,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             hmac=hmac,
             aes=aes,
         )
-        # firmware.adoc:504-506,1811: a successful transfer sets key_valid of each
+        # firmware.adoc:504-506,1813: a successful transfer sets key_valid of each
         # returned engine; only a shred or a wipe clears it, and neither runs before
         # this sample. The bit order of km_engine_key_valid_o is the request mask.
         self.chk.ok(
@@ -1801,7 +1807,8 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             # the HK-IRQSET points grades the ROM shred. With KEY_VALID 0 an
             # automatic-mode AES does not start (OT aes theory_of_operation.md,
             # "System Key-Manager Interface"), so it gives no output within
-            # aes_w_clk.
+            # aes_w_clk. The CPU trap makes a second wipe pulse before the
+            # witness, so the line shows only that no key is left after the trap.
             self.chk.ok(
                 "SHRED-WITNESS",
                 pre.hmac == "key"
@@ -1817,13 +1824,32 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             )
         else:
             assert HMAC_MSG2 != HMAC_MSG
+            # The trap makes a second wipe pulse (architecture.adoc, "Wipe
+            # State": the rising edge of wipe_state_i | cpu_trap), and the
+            # witnesses run after it. KM-VALID in the clock of the bit-30 rise
+            # is the vector before that pulse, so a 0 there is the clear of the
+            # KM_WIPE_CTRL edge.
+            kv_rise = watch.kv_at_rise
+            kv_known = kv_rise is not None and not watch.kv_rise_unknown
+            kv_fields = dict(
+                keyvalid_before=_h2(pre.keyvalid),
+                keyvalid_at_rise="none" if kv_rise is None else _h2(kv_rise),
+                kv_unknown=watch.kv_rise_unknown,
+            )
             self.chk.ok(
                 "NOSHRED-HOST",
-                pre.hmac == "key" and rose and fault_frames >= 1 and hmac_after == "nokey",
+                pre.hmac == "key"
+                and rose
+                and fault_frames >= 1
+                and hmac_after == "nokey"
+                and (pre.keyvalid >> pl.HMAC) & 1 == 1
+                and kv_known
+                and (kv_rise >> pl.HMAC) & 1 == 0,
                 km_unrec_wipe=0,
                 hmac_before="golden" if pre.hmac == "key" else pre.hmac,
                 hmac_after=hmac_after,
                 msg_changed=1,
+                **kv_fields,
             )
             self.chk.info("NOSHRED-WRITES", writes_delta="none" if delta is None else delta)
             # The wipe pulse clears both shares and KEY_VALID of the AES
@@ -1833,11 +1859,17 @@ class sep_km_fault_inject_rand_test(sep_base_test):
             # within aes_w_clk.
             self.chk.ok(
                 "NOSHRED-HOST-AES",
-                pre.aes == "key" and aes_after == "none",
+                pre.aes == "key"
+                and rose
+                and aes_after == "none"
+                and (pre.keyvalid >> pl.AES) & 1 == 1
+                and kv_known
+                and (kv_rise >> pl.AES) & 1 == 0,
                 km_unrec_wipe=0,
                 aes_before="golden" if pre.aes == "key" else pre.aes,
                 aes_after=aes_after,
                 aes_w_clk=self.aes_w_clk,
+                **kv_fields,
             )
         self._shred_first(pre, watch, "real_wipe")
         # The wipe event (wipe_state_i | cpu_trap, architecture.adoc:513) sets the
@@ -2727,7 +2759,7 @@ class sep_km_fault_inject_rand_test(sep_base_test):
         # does not shred the sideload banks; the report and the trap are
         # outside that gate (firmware.adoc, "Error Recovery", lines 1131-1133).
         # The trap wipe clears the keys one edge after the bit-30 rise
-        # (architecture.adoc, "Wipe State", lines 512-515 and 532-533), so the
+        # (architecture.adoc, "Wipe State", lines 513-515 and 533-534), so the
         # rise sample holds the vector of the key transfer.
         kv_rise = watch.kv_at_rise
         self.chk.ok(
