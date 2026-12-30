@@ -20,8 +20,7 @@
 * ``SepSrcIdGrade`` and ``draw_src_users``: the grade of the SMU-path source
   ID against ``SEP_SOURCE_ID`` and of the reserved AxUSER[11:4] against 0, and
   the issued AxUSER pair that shows the replacement. The grade reads
-  AxUSER[3:0] under the "Source ID carrier" record
-  (``hw/sys/sep/dv/docs/SEP_TB_ARCH.adoc``, ``sep-standin-src-id-carrier``).
+  AxUSER[3:0] (``doc/integrator/src/smu-composition.adoc:215-217``).
 * ``lsu_attrs``: the AW/AR attributes of one CPU-LSU access on the no_cpu
   ``s_axi`` splice.
 * ``lsu_kw``: the driver ``init_read`` / ``init_write`` keyword arguments of
@@ -102,8 +101,7 @@ OUTBOUND_MBX_MAGIC: tuple[int, ...] = _outbound_mbx_magic()
 
 # AxUSER[3:0] carries the source ID that the filters match against src_id
 # (hw/ip/axi_filter/doc/index.adoc, "Match, Then Permit", names the source ID;
-# hw/sys/smc/doc/assets/smc-traffic-filters.svg names AxUSER[3:0], the
-# "Source ID carrier" record in hw/sys/sep/dv/docs/SEP_TB_ARCH.adoc).
+# doc/integrator/src/smu-composition.adoc:215-217 and :243-247 name AxUSER[3:0]).
 SRC_ID_MASK: int = 0xF
 # OTHERS is AxUSER zero, every bit of the field (hw/sys/sep/doc/fabric.adoc,
 # Transaction Routing).
@@ -191,8 +189,8 @@ class SepSrcIdGrade:
       issued OTHERS (0) shows the replacement on its own, because the output
       is not 0.
 
-    The source ID is AxUSER[3:0] (the "Source ID carrier" record,
-    ``hw/sys/sep/dv/docs/SEP_TB_ARCH.adoc``). ``chk_line`` gives the
+    The source ID is AxUSER[3:0]
+    (``doc/integrator/src/smu-composition.adoc:215-217``). ``chk_line`` gives the
     ``CHK-<tag>-SRC-ID`` PASS line with the observed values of AxUSER[3:0] and
     AxUSER[11:4] only when the per-beat and per-leaf grades pass, and raises
     the FAIL line otherwise. Each caller passes its own ``min_nonzero_issued``.

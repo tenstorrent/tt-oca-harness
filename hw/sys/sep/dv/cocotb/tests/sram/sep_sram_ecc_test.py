@@ -7,7 +7,7 @@ single-bit error and writes the corrected word back, a double-bit error answers
 SLVERR, a write with a partial strobe is a read-modify-write that leaves a
 double-bit-error word unchanged and answers SLVERR, and each error pulses
 ``sram_ecc_ce`` or ``sram_ecc_ue`` of ``sep_ras_o`` (``doc/integrator/src/smu-sep.adoc``,
-lines 101-106; ``hw/ip/memory_interface/README.adoc``, ECC; ``hw/sys/sep/rtl/sep_pkg.sv``,
+lines 111-116; ``hw/ip/memory_interface/README.adoc``, ECC; ``hw/sys/sep/rtl/sep_pkg.sv``,
 ``sep_ras_t`` field comments).
 
 Run mode: no_cpu with +skip_fuse_sense. Every access is a single-beat CPU-LSU access

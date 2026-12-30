@@ -112,21 +112,17 @@ class SidebandAccess:
     def resp_name(self) -> str:
         return RESP_NAME.get(self.resp, str(self.resp))
 
-    def presented(self) -> dict[str, int] | None:
-        """The compared address-channel fields at the handshake, or None if none was seen."""
-        return None if self.ax is None else {f: self.ax[f] for f in SIDEBAND_AX}
-
     def missing(self) -> str | None:
-        """Why the pins did not carry the drawn set, or None when they did."""
-        want = {f: self.sb[f] for f in SIDEBAND_AX}
-        seen = self.presented()
+        """Why the pins did not carry the issued access and the drawn set, or None when they did."""
+        want = {"addr": self.addr, "len": 0, "size": 2, **{f: self.sb[f] for f in SIDEBAND_AX}}
+        seen = None if self.ax is None else {f: self.ax[f] for f in want}
         wuser_ok = self.op == "rd" or self.wuser == [self.sb["wuser"]]
         if seen == want and wuser_ok:
             return None
         txt = f"{self.op} 0x{self.addr:08x}: {'aw' if self.op == 'wr' else 'ar'}={seen}"
         if self.op == "wr":
             txt += f" wuser={self.wuser}"
-        return f"{txt}, drawn {self.sb}"
+        return f"{txt}, drawn {self.sb}, addr 0x{self.addr:08x} len 0 size 2"
 
     def describe(self) -> str:
         sb = " ".join(f"{k}=0x{v:x}" for k, v in self.sb.items())

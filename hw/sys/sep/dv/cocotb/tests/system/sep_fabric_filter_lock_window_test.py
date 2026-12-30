@@ -4,9 +4,10 @@
 
 DIRECTED. Runs on the CPU-LSU AXI master (s_axi), on outbound filter entries 0
 and 1 and inbound filter entries 0 and 1, one leg per entry, every write on AXI
-ID 1. Each leg reads FILTER_CONFIG, START_ADDR and END_ADDR whole, then issues
-a lock write, whose W is held 20 clocks after its AW, together with two writes
-to the same entry; see ``seq_lib.sep_fabric_filter_lock_window_seq``.
+ID 1 with AWCACHE 0b0000 (Device), so AXI keeps the writes in issue order (Arm
+IHI 0022E, Table A6-1). Each leg reads FILTER_CONFIG, START_ADDR and END_ADDR
+whole, then issues a lock write, whose W is held 20 clocks after its AW,
+together with two writes to the same entry; see ``seq_lib.sep_fabric_filter_lock_window_seq``.
 
   entry 0 (issue)  4-byte write of the FILTER_CONFIG high word with only
                    locked set; 4-byte write of the FILTER_CONFIG low word at
@@ -26,7 +27,8 @@ Checkers:
                                   phase of each clock, the lock write's AW is
                                   the first AW handshake, and the AW of each
                                   queued write handshakes after it and before
-                                  the lock write's W handshake.
+                                  the lock write's W handshake. Every AW
+                                  carries AWCACHE 0b0000.
   CHK-FILTER-LOCK-WINDOW          the lock write answers OKAY and both queued
                                   writes answer SLVERR
                                   (hw/ip/axi_filter/regs/filter_ctrl.rdl:79-84
@@ -93,6 +95,7 @@ class sep_fabric_filter_lock_window_test(sep_base_test):
                 first_aw=f"0x{leg.aw_handshakes[0][1]:08x}" if leg.aw_handshakes else "none",
                 lock_aw=leg.aw_handshake(leg.lock_write),
                 queued_aw=[leg.aw_handshake(q) for q in leg.queued_writes],
+                awcache=[f"0b{c:04b}" for c in leg.aw_caches],
                 lock_w=leg.lock_w_handshake,
             )
             chk.info(

@@ -13,7 +13,9 @@ life cycle controller and the aon_timer registers).
 
 ``sep_reset_n`` targets graded: the SPI host, the DMA, the engine probes, the
 Key Manager cold domain (``KM_MAILBOX_SEP.SEP_IRQ_ENABLE``, the SEP-facing
-mailbox side) and the SRAM and boot ROM interfaces (their ``rst_ni`` taps).
+mailbox side), the ``sep_cpu_ctrl`` registers (``SEP_NMI_VEC``), the
+reset-controller register ``SW_RESET_N`` and the SRAM and boot ROM interfaces
+(their ``rst_ni`` taps).
 Targets graded outside that domain: the life cycle controller (``DEMOTE_2``), on
 ``rst_ni``, and the aon_timer registers (``WDOG_BARK_THOLD`` with the timer
 disabled), on the watchdog reset, which only ``rst_ni`` and ``wdt_rst_ni``
@@ -38,7 +40,9 @@ walking-zero enable vectors E, each with V all 0 and V all 1, and 8 drawn
 ``SW_RESET_N`` = 0x00. A pulse leg drives ``wdt_rst_ni_i`` under two overrides,
 a priority leg releases the software bit and the override in both orders on
 OTBN, AES, HMAC and KMAC, and a ``sep_reset_n`` leg forces the SEP reset low
-with ``rst_ni`` high. An ``rst_ni`` pulse is the control of the
+with ``rst_ni`` high. One more ``sep_reset_n`` override runs with one drawn
+engine bit of ``SW_RESET_N`` at 0, so the reset of that register shows. An
+``rst_ni`` pulse is the control of the
 ``sep_fuse_sense_done_o`` and ``aon_rst_n`` checks. A last TRST leg pulses the
 PTAP TRST of the IC_RESET TDR after fuse sense, first with the override idle
 (logged only), then with the ``sep_reset_n`` override applied (graded).
@@ -55,7 +59,8 @@ memory interfaces). Engine probe registers:
 ``CTRL_AUX_SHADOWED``, HMAC ``INTR_ENABLE``, KMAC ``ENTROPY_PERIOD``, CSRNG
 ``INTR_ENABLE`` for TRNG, Adams Bridge ``notif_cmd_done_intr_count_r``) and SPI
 ``CONFIGOPTS``, DMA ``SRC_ADDR_LO``. Override-leg registers:
-``KM_MAILBOX_SEP.SEP_IRQ_ENABLE``, ``SEP_LIFECYCLE_CTRL.DEMOTE_2`` (one 64-bit
+``KM_MAILBOX_SEP.SEP_IRQ_ENABLE``, ``SEP_CPU_CTRL.SEP_NMI_VEC`` (its lock stays
+clear), ``SEP_LIFECYCLE_CTRL.DEMOTE_2`` (one 64-bit
 access; ``rsvd`` is ``woset``, so each event sets one more drawn bit of
 ``[63:2]``) and ``WDT_TIMER.WDOG_BARK_THOLD``. Every expected register value is
 its RDL reset value or the value the leaf wrote and read back. Each arm of an
@@ -75,7 +80,11 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     that removes a pair returns the word that pair applied, so
                     the cells whose expected tap equals the no-override value
                     (E=1 V=1 in pass 1, E=1 V=0 in pass 2) had the word in the
-                    TDR update stage for the whole hold.
+                    TDR update stage for the whole hold. Control
+                    ``CTRL-OVR-CAPTURE-LIVE``, once per leaf: a word that differs
+                    from the applied one in every bit is shifted with no
+                    Capture-DR and no Update-DR before that readback, so a TDR
+                    that does not load on Capture-DR returns the other word.
   CHK-OVR-SKIP-ISO  per domain: the host-path isolate-complete bits stay 0 over
                     every pass 1 override of the domain. Control: the software
                     assert of the same domain raises them.
@@ -102,8 +111,13 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     high; the two memory-interface taps read 1 on the last
                     sample after the release.
   CHK-OVR-DOMAIN    after the ``sep_reset_n`` override SPI ``CONFIGOPTS``, DMA
-                    ``SRC_ADDR_LO``, the engine probes and
-                    ``KM_MAILBOX_SEP.SEP_IRQ_ENABLE`` read their RDL default.
+                    ``SRC_ADDR_LO``, the engine probes,
+                    ``KM_MAILBOX_SEP.SEP_IRQ_ENABLE`` and ``SEP_NMI_VEC`` read
+                    their RDL default. After the override with one engine bit
+                    of ``SW_RESET_N`` at 0, ``SW_RESET_N`` reads its RDL default
+                    (hw/sys/sep/doc/clk_rst.adoc, Reset Architecture: the reset
+                    feeds every ``sep_cpu_ctrl`` register and the
+                    reset-controller registers).
   CHK-OVR-KEEP      after the ``sep_reset_n`` override ``DEMOTE_2`` and
                     ``WDOG_BARK_THOLD`` read the value armed before it.
   CHK-OVR-SENSE     ``sep_fuse_sense_done_o`` is high on every cycle of the
@@ -181,7 +195,13 @@ from env.sep_reset_taps import SepResetTaps, iso_name
 from env.sep_seeded_rng import SepSeededRng
 from env.sep_shard import sep_shard
 from sep_base_test import sep_base_test
-from sep_reg_meta import KM_MAILBOX_SEP, SEP_LIFECYCLE_CTRL, SEP_RESET_CTRL, WDT_TIMER
+from sep_reg_meta import (
+    KM_MAILBOX_SEP,
+    SEP_CPU_CTRL,
+    SEP_LIFECYCLE_CTRL,
+    SEP_RESET_CTRL,
+    WDT_TIMER,
+)
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 from seq_lib.sep_reset_mid_transfer_seq import (
     PROBES,
@@ -231,6 +251,12 @@ KM_IRQ_EN = ResetProbe(
     KM_MAILBOX_SEP.addr("SEP_IRQ_ENABLE"),
     KM_MAILBOX_SEP.reset32("SEP_IRQ_ENABLE"),
     KM_MAILBOX_SEP.mask32("SEP_IRQ_ENABLE"),
+)
+NMI_VEC = ResetProbe(
+    "sep_nmi_vec",
+    SEP_CPU_CTRL.addr("SEP_NMI_VEC"),
+    SEP_CPU_CTRL.reset32("SEP_NMI_VEC"),
+    SEP_CPU_CTRL.mask32("SEP_NMI_VEC"),
 )
 WDT_BARK = ResetProbe(
     "wdog_bark_thold",
@@ -355,6 +381,15 @@ class Plan:
                 for ev in range(self.events)
             )
         )
+        self.nmi_vec: list[int] = []
+        for _ in range(self.events):
+            self.nmi_vec.append(
+                other_value(krng, NMI_VEC.mask, (NMI_VEC.reset, *self.nmi_vec[-1:]))
+            )
+        self.lines.append(f"DRAW {NMI_VEC.name}=" + ",".join(f"0x{x:08x}" for x in self.nmi_vec))
+        # A TRNG reset has a precondition on its host traffic; the other engines have none.
+        self.swrst_dom = krng.choice([d for d in DOMS if d != "trng"])
+        self.lines.append(f"DRAW swrst_event_dom={self.swrst_dom}")
 
 
 @pyuvm.test()
@@ -496,10 +531,13 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
         return int(seq.rdata) & DEMOTE2_STORE
 
     async def _arm_keep_targets(self, ev: int) -> None:
-        """Arm the KM, LCC and watchdog targets of override event ``ev`` and read them back."""
+        """Arm the KM, CPU control, LCC and watchdog targets of event ``ev``; read them back."""
         km = self.plan.km_irq[ev]
         await self.pd.write(KM_IRQ_EN, km)
         got_km = await self.pd.read(KM_IRQ_EN)
+        nmi = self.plan.nmi_vec[ev]
+        await self.pd.write(NMI_VEC, nmi)
+        got_nmi = await self.pd.read(NMI_VEC)
         bark = self.plan.bark[ev]
         got_bark = await self._wdt_bark(bark)
         self.demote2 |= 1 << self.plan.demote_bits[ev]
@@ -507,12 +545,14 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
         got_dem = await self._demote2(SepAxiOp.READ)
         line = (
             f"event={ev} {KM_IRQ_EN.name}=0x{got_km:02x}(armed 0x{km:02x} reset "
-            f"0x{KM_IRQ_EN.reset:02x}) {WDT_BARK.name}=0x{got_bark:08x}(armed 0x{bark:08x} reset "
+            f"0x{KM_IRQ_EN.reset:02x}) {NMI_VEC.name}=0x{got_nmi:08x}(armed 0x{nmi:08x} reset "
+            f"0x{NMI_VEC.reset:08x}) {WDT_BARK.name}=0x{got_bark:08x}(armed 0x{bark:08x} reset "
             f"0x{WDT_BARK.reset:08x}) DEMOTE_2=0x{got_dem:016x}(armed 0x{self.demote2:016x} "
             f"reset 0x{DEMOTE2_RESET:016x})"
         )
         if (
             not field_compare(got_km, km, KM_IRQ_EN.mask).ok
+            or not field_compare(got_nmi, nmi, NMI_VEC.mask).ok
             or not field_compare(got_bark, bark, WDT_BARK.mask).ok
             or got_dem != self.demote2
             or self.demote2 == DEMOTE2_RESET
@@ -596,6 +636,7 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
             await self._pass(2)
             await self._seprst_leg()
             await self._gate(False)
+            await self._seprst_swrst_event()
             await self._rst_ni_control()
             await self._trst_leg()
         finally:
@@ -649,7 +690,25 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
                     f"edges_from_apply={moved[d]}"
                 )
                 self._chk("CHK-OVR-IP", ok, vals)
+            decoy = None
+            if n == 1 and pair.idx == 0:
+                decoy = pair.word() ^ IC_RESET_IDLE
+                await self.tdr.shift_only(decoy)
             captured = await self._shift(IC_RESET_IDLE, f"pass{n} pair={pair.idx} remove")
+            if decoy is not None:
+                live = captured == pair.word()
+                cause = (
+                    ""
+                    if live
+                    else " (the shift-stage word means a dead Capture-DR; any other word means "
+                    "a lost or wrong Update-DR)"
+                )
+                self._ctl(
+                    "CTRL-OVR-CAPTURE-LIVE",
+                    live,
+                    f"shift_stage_before_capture=0x{decoy:05x} captured=0x{captured:05x} "
+                    f"applied=0x{pair.word():05x}{cause}",
+                )
             self._ctl(
                 "CTRL-OVR-APPLIED",
                 captured == pair.word(),
@@ -967,7 +1026,7 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
             for d in DOMS:
                 await self._wait_tap(d, 1, f"sep_reset_n override event={ev} release")
             n_ok = 0
-            regs = (*SEPRST_REGS, *(PROBE[d] for d in DOMS), KM_IRQ_EN)
+            regs = (*SEPRST_REGS, *(PROBE[d] for d in DOMS), KM_IRQ_EN, NMI_VEC)
             for p in regs:
                 got = await self._read_probe(p)
                 fc = field_compare(got, p.reset, p.mask)
@@ -1000,6 +1059,37 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
                 f"DEMOTE_2=0x{got_dem:016x} armed=0x{self.demote2:016x} "
                 f"reset=0x{DEMOTE2_RESET:016x}",
             )
+
+    async def _seprst_swrst_event(self) -> None:
+        """One ``sep_reset_n`` override with one engine bit of ``SW_RESET_N`` at 0."""
+        d = self.plan.swrst_dom
+        armed = SW_DEFAULT & ~(1 << IPRST[d])
+        await self._sw_write(armed)
+        await self._wait_tap(d, 0, "SW_RESET_N event set-up")
+        before = await self._sw_read() & SW_MASK
+        if before != armed:
+            raise AssertionError(
+                f"CTRL-MISSING OVR-ARM: SW_RESET_N=0x{before:02x} armed=0x{armed:02x}"
+            )
+        await self._shift(
+            tdr_word(apply=(SEP_RESET_PORT,), hold=(SEP_RESET_PORT,)),
+            "sep_reset_n override event=swrst",
+        )
+        await self.taps.resets["sep_reset_n"].wait_level(0, SEPRST_BOUND)
+        await self._cycles(self.plan.seprst_width)
+        await self._shift(IC_RESET_IDLE, "sep_reset_n override remove event=swrst")
+        await self.taps.resets["sep_reset_n"].wait_level(1, SEPRST_BOUND)
+        await self._cycles(SETTLE)
+        after = await self._sw_read() & SW_MASK
+        self._chk(
+            "CHK-OVR-DOMAIN",
+            after == SW_DEFAULT,
+            f"event=swrst dom={d} SW_RESET_N before=0x{before:02x} after=0x{after:02x} "
+            f"expected=0x{SW_DEFAULT:02x}",
+        )
+        self.sw = after
+        await self._wait_tap(d, 1, "SW_RESET_N event release")
+        await self._arm(d)
 
     # ---- step 10: PTAP TRST of the IC_RESET TDR ------------------------------
     async def _trst_window(self, what: str) -> tuple[list[tuple[int, int, int, int]], int, int]:

@@ -11,7 +11,11 @@ beat). Disabling the allow entry turns the same translated access DECERR
 (CHK-FILTER-DISABLE). Enabling the entry again reads back entry_enabled
 set and turns the same access OKAY (CHK-FILTER-REENABLE) before the DECERR
 probes, and a same-region neighbour outside the one-beat allow answers
-DECERR. CSR R/W stays in sep_fabric_remap_filter_csr_bank_test.
+DECERR. Last, the allow entry moves to the untranslated address of the
+invalid region and the same read of that region returns OKAY
+(CTRL-FILTER-DROP-PASSTHRU): the beat reaches the filter at its own address
+(``hw/ip/output_remap/regs/output_remap.rdl:29``).
+CSR R/W stays in sep_fabric_remap_filter_csr_bank_test.
 
 Run mode: no_cpu with +skip_fuse_sense: remap and the outbound filter do not depend on
 sense. Outbound filter skip is tied off in RTL.
@@ -20,7 +24,9 @@ sense. Outbound filter skip is tied off in RTL.
 from __future__ import annotations
 
 import pyuvm
+from env.sep_axi_agent import SepAxiOp
 from sep_base_test import sep_base_test
+from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 from seq_lib.sep_fabric_csr_bank_seq import F_ENTRY_ENABLED
 from seq_lib.sep_outbound_remap_seq import (
     N_REGIONS,
@@ -124,6 +130,29 @@ class sep_fabric_output_remap_datapath_proxy_test(sep_base_test):
             cfg.neighbor_expect,
             cfg.expect_addr,
         )
+        await remap.set_filter_window(cfg, cfg.forbidden_expect)
+        # The credit keeps a DECERR for the grade below; an answer without one returns it.
+        self.env.axi_monitor.arm_expected_decerr(1)
+        passthru = SepAxiAccessSeq(
+            "outremap_passthru_rd",
+            op=SepAxiOp.READ,
+            addr=cfg.forbidden_addr,
+            length=4,
+            size=2,
+            allow_ungraded_read_resp=True,
+        )
+        await self.start_seq(passthru)
+        if passthru.resp_code != RESP_DECERR:
+            self.env.axi_monitor.release_expected_decerr(1)
+        line = (
+            f"{cfg.bank} r{cfg.forbidden_region} valid=0 access 0x{cfg.forbidden_addr:08x} "
+            f"allow=0x{cfg.forbidden_expect:08x} resp={passthru.resp_code}/{RESP_OKAY}"
+        )
+        if passthru.resp_code != RESP_OKAY:
+            msg = f"CTRL-FILTER-DROP-PASSTHRU FAIL: {line}"
+            self.logger.error(msg)
+            raise AssertionError(msg)
+        self.logger.info("CTRL-FILTER-DROP-PASSTHRU PASS: %s", line)
         self.logger.info(
             "output-remap config: bank=%s region=%d of %d entry=%d of %d, seed %d",
             cfg.bank,
