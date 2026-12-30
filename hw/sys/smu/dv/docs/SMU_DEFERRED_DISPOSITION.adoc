@@ -690,7 +690,7 @@ run.
 [cols="2,3,3",options="header"]
 |===
 |Stand-in |Where it is |Tests on its scope
-|`+esrc_noise_force` |`tb/tb_wrapper_top.sv` (the `force` block in the SEP observation section), driver `cocotb_wrapper/seq_lib/esrc_noise.py` |`smu_sep_entropy_test`, `smu_sep_modules_test`, `smu_sep_aes_test`, and the four first-stage boot tests of the `secure_boot` group
+|`+esrc_noise_force` |`tb/tb_wrapper_top.sv` (the `force` block in the SEP observation section), driver `cocotb_wrapper/seq_lib/esrc_noise.py` |`smu_sep_entropy_test`, `smu_sep_modules_test`, `smu_sep_aes_test`, `smu_sep_otbn_mem_walk_test`, and the four first-stage boot tests of the `secure_boot` group
 |`+smc_manifest_ready_offset`, with `+smc_park_with_manifest` |`tb/tb_wrapper_top.sv` (the `smc_manifest_ready_deposit` block in the "SMU first-stage boot" section, and the `smc_scratch_preload_gates_auto_init` block that holds off the SMC SRAM zeroing under `+smc_scratch_ram_hex`) |`smu_secure_boot_bl1_smc_sram_test`, `smu_bl1_already_parked_test`, `smu_bl1_park_forced_test`, `smu_bl1_confirm_timeout_test`
 |`+smc_drop_park_request` |`tb/tb_wrapper_top.sv` (the `smc_drop_park_request` block in the same section) |`smu_bl1_park_forced_test`
 |`+lc_sigint_inject` LC_STATE pair fault inject |`tb/tb_wrapper_top.sv` (the "LC_STATE pair fault inject" block), driven by `lc_sigint_inject_i` from `cocotb_wrapper/seq_lib/smu_lc_sigint_fail_closed_seq.py` and `smu_lc_sec_dis_over_sigint_prod_test_seq.py` |`smu_lc_sigint_fail_closed_test`, `smu_lc_sec_dis_over_sigint_prod_test`
@@ -721,7 +721,7 @@ stale, and the entry -- not the run -- is what needs the edit.
 
 |`+esrc_noise_force`
 |`grep -c '\"+esrc_noise_force\",' hw/sys/smu/dv/testlists/all.toml`
-|`7` -- the seven entries the *Scope* field names, and no eighth.
+|`8` -- the eight entries the *Scope* field names, and no ninth.
 
 |`+lc_sigint_inject` LC_STATE pair fault inject
 |`grep -c '\"+lc_sigint_inject\",' hw/sys/smu/dv/testlists/all.toml` and `grep -n 'force u_dut\|release u_dut' hw/sys/smu/dv/tb/tb_wrapper_top.sv`
@@ -785,7 +785,7 @@ stale, and the entry -- not the run -- is what needs the edit.
 |Why the real path cannot be used
 |The ESRC ring oscillators rely on `#delay` feedback, which Verilator ignores, so the twelve noise lanes never toggle and no entropy is produced. The SEP DV bench takes the same exception at the same node.
 |Scope
-|Only under `+esrc_noise_force`; only the twelve `dcor.noise_i` lanes (`gen_ecmplx[0..11].u_generator.u_decorrelator.noise_i`), re-forced every `clk_smu_i` edge from `esrc_noise_ext_i`, which `SmuEsrcNoiseDriver` drives with twelve 16-bit LFSRs from the fixed seed `0xACE1`; every downstream tap is observe-only. The plusarg is carried by seven `testlists/all.toml` entries: `smu_sep_entropy_test` (its verdict requires `esrc_noise_took_o`), `smu_sep_modules_test` (its `entropy` stage), `smu_sep_aes_test` (a prerequisite outside its AES-128 known-answer claim), and the four first-stage boot tests of the `secure_boot` group, where the SEP Boot ROM and SEP BL1 draw on it and no check grades the entropy itself. Neither the SEP nor SMU bench forces downstream EDN responses.
+|Only under `+esrc_noise_force`; only the twelve `dcor.noise_i` lanes (`gen_ecmplx[0..11].u_generator.u_decorrelator.noise_i`), re-forced every `clk_smu_i` edge from `esrc_noise_ext_i`, which `SmuEsrcNoiseDriver` drives with twelve 16-bit LFSRs from the fixed seed `0xACE1`; every downstream tap is observe-only. The plusarg is carried by eight `testlists/all.toml` entries: `smu_sep_entropy_test` (its verdict requires `esrc_noise_took_o`), `smu_sep_modules_test` (its `entropy` stage), `smu_sep_aes_test` (a prerequisite outside its AES-128 known-answer claim), `smu_sep_otbn_mem_walk_test` (OTBN leaves its internal wipe only with random numbers from EDN; no check of the leaf grades them), and the four first-stage boot tests of the `secure_boot` group, where the SEP Boot ROM and SEP BL1 draw on it and no check grades the entropy itself. Neither the SEP nor SMU bench forces downstream EDN responses.
 |===
 
 === `+lc_sigint_inject` LC_STATE pair fault inject
