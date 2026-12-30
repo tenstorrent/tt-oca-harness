@@ -1087,9 +1087,9 @@ runs one seed per regression.
 
 *Randomization*: RANDCFG — the eFuse image is PROD with fixed `SIP_DIS` / `SYS_DIS`; the seed draws the other image fields, and every graded golden depends only on `LC_STATE`, `SIP_DIS` and `SYS_DIS`
 
-*Objective*: At the SEP boundary the `sep_reset_n` override input selects the JTAG value in place of the sense-gated reset (`hw/sys/sep/doc/reset_controller.adoc:45-46`); the token-match gate of the override is the `stap_sep` level in the SMU, outside SEP (`reset_controller.adoc:176-181`; `hw/sys/dtp/doc/clk_rst.adoc:114-120`; `hw/sys/sep/doc/security_disable.adoc:42-44`). So with no match the override input releases the SEP reset, and life-cycle control stays closed (`hw/sys/sep/doc/lifecycle_controller.adoc:147-148`). `hw/sys/sep/doc/reset_controller.adoc` says JTAG drives `sep_reset_n` through the SEP slice of the IC_RESET TDR. This leaf shifts `jtag_ic_reset_reg`, sized to `jtag_sep_reset_ctrl_t` and packed the way `jtag_ptap` packs the SEP slice. The TAP instruction that selects the TDR is outside this DUT. The per-port override pins stay 0. `SW_RESET_N` is in the `sep_reset_n` domain (`hw/sys/sep/rtl/sep_reset_ctrl.sv`). No token is written.
+*Objective*: At the SEP boundary the `sep_reset_n` override input selects the JTAG value in place of the sense-gated reset (`hw/sys/sep/doc/reset_controller.adoc:45-46`); the token-match gate of the override is the `stap_sep` level in the SMU, outside SEP (`reset_controller.adoc:176-181`; `hw/sys/dtp/doc/clk_rst.adoc:114-120`; `hw/sys/sep/doc/security_disable.adoc:42-44`). So with no match the override input releases the SEP reset, and life-cycle control stays closed (`hw/sys/sep/doc/lifecycle_controller.adoc:147-148`). `hw/sys/sep/doc/reset_controller.adoc` says JTAG drives `sep_reset_n` through the SEP slice of the IC_RESET TDR. This leaf shifts `jtag_ic_reset_reg`, sized to `jtag_sep_reset_ctrl_t` and packed the way `jtag_ptap` packs the SEP slice. The TAP instruction that selects the TDR is outside this DUT. The per-port override pins stay 0. `SW_RESET_N` is in the `sep_reset_n` domain (`hw/sys/sep/doc/reset_controller.adoc:45-48`). No token is written.
 
-*Test Coverage*: TDR reset value, control-then-enable programming, `SW_RESET_N` readback, closed feature control, TDR re-hold, sense completing the release, and `SW_RESET_N` readback after that release.
+*Test Coverage*: TDR reset value, `reset_control` moved alone, then a release that clears `reset_enable` and returns `reset_control` to 1 in one Update-DR, `SW_RESET_N` readback, the `SEP_FUSE_SENSE_STATUS` read while sensing is open, closed feature control, TDR re-hold, sense completing the release, and `SW_RESET_N` readback after that release. Not covered: a release in two steps, in which `reset_control` returns to 1 first and the next Update-DR then moves only `reset_enable` (`hw/sys/dtp/doc/clk_rst.adoc:96-99`).
 
 *Test Procedure*:
 
@@ -1099,6 +1099,7 @@ runs one seed per regression.
 . Capture-DR and shift in the reset value with `sep_reset_n` `reset_control` cleared. The shifted-out word is all ones. Update-DR leaves both probes at 0.
 . Shift the all-ones word in with no Capture-DR and no Update-DR. Then Capture-DR and shift again with `sep_reset_n` `reset_enable` cleared and `reset_control` at 1. The shifted-out word is the word written in step 3. Both probes read 1 while sensing is still open. The override pins stay 0.
 . Read `SW_RESET_N`. The access returns AXI OKAY and the register reset default.
+. Read `SEP_FUSE_SENSE_STATUS` with a 64-bit access. It returns AXI OKAY and `sep_fuse_sense_done` 0. Sense done reads 0 before and after the read.
 . `FEAT_CTRL` equals the withheld-map golden and `sec_dis` stays 0.
 . Shift the all-ones word again. Both probes read 0 while sensing is still open.
 . Wait for sense-done. With the TDR override off, both probes read 0 until sense-done and 1 after it.

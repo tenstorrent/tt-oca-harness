@@ -660,9 +660,9 @@
 // pulses it to 0 to exercise wdt_rst_ni -> sep_cpu_reset_n.
 `SEP_TB_IN(logic, wdt_rst_ni_i)
 // EL2 debugger reset INPUT to the DUT (sep.sv dbg_rstb_i, a real sep primary
-// input). Default-driven 1 (deasserted) by sep_base_test; the CPU debug-reset
-// isolation test pulses it to 0 to prove it does NOT disturb the system/CPU
-// reset domain.
+// input). sep_base_test pulses it low during the cold reset and then holds it
+// at 1. sep_debug_master_target_matrix_test (CHK-DBG-RST) pulses it to 0 and
+// grades that the CPU and SEP resets stay released.
 `SEP_TB_IN(logic, dbg_rstb_i)
 `SEP_TB_OUT(logic, o_cpu_run_ack_o)  // core run acknowledge (XMR-tapped)
 `SEP_TB_OUT(logic, cpu_trace_valid_o)  // retired-instruction valid

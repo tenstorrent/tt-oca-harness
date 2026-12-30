@@ -64,7 +64,6 @@ _RESET_SYNC_CYCLES = 32
 # before sensing completes.
 _WITHHELD_LC = 0xF
 # Fixed disable vectors, so the sensed PROD FEAT_CTRL is a known non-zero word.
-# SYS_DIS bit 0 stays clear.
 _SIP_DIS = 0x0F0F_0F0F_0F0F_0F0F
 _SYS_DIS = 0x00FF_00FF_00FF_00FF
 _SEP_RESET_N = ("sep_reset_n",)

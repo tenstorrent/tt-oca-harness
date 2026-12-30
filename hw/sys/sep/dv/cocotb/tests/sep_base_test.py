@@ -512,8 +512,8 @@ class sep_base_test(uvm_test):
         # WDT reset input deasserted by default (sep_cpu_reset_n then follows
         # sep_reset_n); the wdt-reset-path test pulses it low itself.
         self._set_if_exists(dut, "wdt_rst_ni_i", 1)
-        # EL2 debugger reset deasserted by default; the CPU debug-reset isolation
-        # test pulses it low itself.
+        # EL2 debugger reset deasserted by default; a debug-reset test pulses it
+        # low itself.
         self._set_if_exists(dut, "dbg_rstb_i", 1)
         self._set_if_exists(dut, "rst_vec_i", rst_vec)
         self._set_if_exists(dut, "esrc_noise_ext_i", 0)
