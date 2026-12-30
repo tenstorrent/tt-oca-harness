@@ -16,7 +16,8 @@ with the register values and the order of the SEP bench's driver
 (``hw/sys/sep/dv/fw/drivers/sep_entropy.h``); ``+esrc_noise_force`` drives the raw noise the ring
 oscillators do not produce in simulation. That part is stimulus and is not graded.
 
-S1  SETUP: the aperture, the egress filter and the SW_RESET_N read of the parent.
+S1  SETUP: the aperture, the egress filter, the SW_RESET_N read and the scratch-SRAM zeroing wait
+    of the parent.
 S2  WALK: the entropy stack, then OTBN STATUS IDLE (CHK-OTBNMEM-IDLE); seeded random words written
     over the first part of IMEM and of DMEM, both read back after both are written, each word
     equal to the one written (CHK-OTBNMEM-IMEM, CHK-OTBNMEM-DMEM); STATUS still IDLE.

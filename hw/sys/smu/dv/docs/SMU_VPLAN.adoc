@@ -13282,7 +13282,7 @@ These tests have no SV-UVM twin, because the `remote_bitbang` server that drives
 *Test Procedure*:
 
 [arabic]
-. Bring up the SEP STAP and the debug module, program the SEP aperture and the egress filter entry over the system bus.
+. Bring up the SEP STAP and the debug module, program the SEP aperture and the egress filter entry over the system bus, and wait out the scratch-SRAM zeroing (32768 `clk_smu_i` plus a 1024-cycle margin).
 . For each operation: wait for READY, write the inputs and the masking entropy, write the command, wait for VALID, read the answer and compare it, zeroize, wait for VALID low and READY.
 . Check that every write and read enable of the thirteen channels rose and fell; log the port directions seen; check the waits and the ordered fence.
 
@@ -13346,7 +13346,7 @@ The first checker that fails in an operation ends the run, because the state of 
 *Test Procedure*:
 
 [arabic]
-. Bring up the SEP STAP and the debug module, program the SEP aperture and the egress filter entry over the system bus.
+. Bring up the SEP STAP and the debug module, program the SEP aperture and the egress filter entry over the system bus, and wait out the scratch-SRAM zeroing (32768 `clk_smu_i` plus a 1024-cycle margin).
 . Program the entropy stack over `ext_in`, wait for the end of its boot phase, enable EDN, and wait for OTBN STATUS IDLE.
 . Write the IMEM words and the DMEM words; read both windows back and compare; read STATUS.
 . Check that every enable and write line rose and fell; log the port directions seen; check the waits and the ordered fence.

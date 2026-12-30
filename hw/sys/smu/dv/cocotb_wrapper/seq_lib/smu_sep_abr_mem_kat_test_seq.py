@@ -21,7 +21,9 @@ Sources of the expected values:
 * the flow: ``hw/sys/sep/doc/adams_bridge.adoc`` (64-bit access as two register accesses, any
   number outstanding, a zeroize between operations).
 
-S1  SETUP: the aperture, the egress filter and the SW_RESET_N read of the parent.
+S1  SETUP: the aperture, the egress filter and the SW_RESET_N read of the parent, then its wait of
+    32768 ``clk_smu_i`` plus a margin for the scratch-SRAM zeroing: the SMC harts fetch from that
+    SRAM in this bench, and an inbound read issued behind a stalled fetch waits with it.
 S2  KAT, one leg per operation, each compared word for word:
     CHK-ABRMEM-KEYGEN, -SIGN, -VERIFY-ACCEPT, -VERIFY-READBACK, -VERIFY-REJECT (ML-DSA-87) and
     CHK-ABRMEM-KEM-KEYGEN, -KEM-ENCAPS, -KEM-DECAPS, -KEM-REJECT (ML-KEM-1024).
@@ -54,11 +56,13 @@ import cocotb
 from cocotb.triggers import ClockCycles, RisingEdge, SimTimeoutError, with_timeout
 from ocah_axi_vip import RESP_OKAY, resp_name, worst_resp
 
-from seq_lib.smu_compose_helpers import hier
+from seq_lib.smu_compose_helpers import hier, sample
 from seq_lib.smu_dtp_sep_dm_dmi_test_seq import smu_dtp_sep_dm_dmi_test_seq
 from seq_lib.smu_sep_reset_inflight_test_seq import (
     _REPO,
     EXT_IN_BOUND,
+    SRAM_ZERO_MARGIN,
+    SRAM_ZERO_WORDS,
     _a,
     _a0,
     _lanes,
@@ -597,6 +601,10 @@ class smu_sep_abr_mem_kat_test_seq(smu_sep_reset_inflight_test_seq):
             await self._s1_setup(self.jtag)
         finally:
             setup_tap.cancel()
+        assert sample(self.dut.sep_reset_n_o, "sep_reset_n_o") == 1, "sep_reset_n_o is not released"
+        wait = SRAM_ZERO_WORDS + SRAM_ZERO_MARGIN
+        await ClockCycles(self.dut.clk_smu_i, wait)
+        self._log(f"OBSERVATION S1 scratch-SRAM zeroing wait: {wait} clk_smu_i")
         scope = smu_scope(self.dut)
         self.taps = tuple(
             _PortTap(hier(scope, f"u_sep_dtp_wrap.{name}"), name, fields)
