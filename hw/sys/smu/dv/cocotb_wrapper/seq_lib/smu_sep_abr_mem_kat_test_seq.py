@@ -5,8 +5,9 @@
 The Adams Bridge memories are not inside the SEP: the engine's thirteen memory channels leave
 the SEP as ``abr_mem_req_o`` / ``abr_mem_rsp_i``, cross ``sep_dtp_wrap`` and ``smu``, and end in
 the memory macros of ``sep_ip_integration``. The engine keeps its keys, coefficients, signature
-and public key there, so an answer is right only when each write arrives at the row and column
-it is read from.
+and public key there, so a port bit that is stuck, missing or crossed on one side of a channel
+changes an answer when an operation uses it. "What a known answer cannot tell" below lists the
+faults that change none.
 
 Bring-up and the aperture are those of ``smu_sep_reset_inflight_test``: TEST_DEV posture, the SEP
 debug module's system bus programs the SEP aperture, and ``ext_in`` carries every Adams Bridge
@@ -25,20 +26,25 @@ S1  SETUP: the aperture, the egress filter and the SW_RESET_N read of the parent
     32768 ``clk_smu_i`` plus a margin for the scratch-SRAM zeroing: the SMC harts fetch from that
     SRAM in this bench, and an inbound read issued behind a stalled fetch waits with it.
 S2  KAT, one leg per operation, each compared word for word:
-    CHK-ABRMEM-KEYGEN, -SIGN, -VERIFY-ACCEPT, -VERIFY-READBACK, -VERIFY-REJECT (ML-DSA-87) and
-    CHK-ABRMEM-KEM-KEYGEN, -KEM-ENCAPS, -KEM-DECAPS, -KEM-REJECT (ML-KEM-1024).
+    CHK-ABRMEM-KEYGEN, -SIGN, -VERIFY-READBACK, -VERIFY-ACCEPT, -REJECT-INPUTS, -VERIFY-REJECT
+    (ML-DSA-87) and CHK-ABRMEM-KEM-KEYGEN, -KEM-ENCAPS, -KEM-DECAPS, -KEM-REJECT (ML-KEM-1024).
+    VERIFY-REJECT requires a difference, which a lost input also gives. REJECT-INPUTS therefore
+    reads the public key and the signature of that leg back, and CTRL-VERIFY-MU-WRITTEN records
+    the delivery of mu, which is write-only. VERIFY-REJECT grades the verify result, not the
+    memory ports. Both compares of a verification are made before a failure ends the run.
     The first leg that fails ends the run: the engine's state after a wrong answer is not
     defined, and a later leg would add no information.
 S3  GUARD-ABRMEM-PORTS: a stimulus guard. Every write enable and read enable of the thirteen
-    channels was seen both low and high at ``sep_dtp_wrap``.
+    channels was seen both low and high at ``sep_dtp_wrap``. It fails when an operation does not
+    use a channel, and also when a fault holds an enable at one level.
     OBS-ABRMEM-TOGGLE: the port bits seen to rise and to fall at ``sep_dtp_wrap``, per field.
     Recorded, never compared.
     CHK-ABRMEM-TIMEOUT-PATHS, CHK-ABRMEM-NONVAC.
 
 What a known answer cannot tell. The two sides of one memory agree with each other when the same
 permutation is applied to the write and the read address, or to the write and the read data, so
-such a pair of faults returns the right answer. A read enable stuck high repeats the last read. The
-address bits above the depth of the INST0 and INST1 channels are constant 0 and unused. Bit 23 of
+such a pair of faults returns the right answer. ``mem_inst0_bank1.re`` stuck at 1 changed no
+answer when it was tried; only the guard reported it. The address bits above the depth of the INST0 and INST1 channels are constant 0 and unused. Bit 23 of
 each 24-bit coefficient lane was not seen to move: the ML-DSA modulus is below 2^23.
 
 CCACHE_DISABLE=1 python3 tools/dv/run_dv.py --dut smu \\
@@ -62,6 +68,7 @@ from seq_lib.smu_dtp_sep_dm_dmi_test_seq import smu_dtp_sep_dm_dmi_test_seq
 from seq_lib.smu_sep_reset_inflight_test_seq import (
     _REPO,
     EXT_IN_BOUND,
+    FENCE_GAP,
     SRAM_ZERO_MARGIN,
     SRAM_ZERO_WORDS,
     _a,
@@ -285,7 +292,8 @@ class smu_sep_abr_mem_kat_test_seq(smu_sep_reset_inflight_test_seq):
     FENCE = ("SETUP", "KAT")
     # The step list: wait sites of S2, and the checkers that compare words read back.
     S2_SITES = Counter({kind: n * len(LEGS) for kind, n in LEG_SITES.items()})
-    WORD_CHECKERS = len(LEGS) + 1
+    # One per operation, and the read-back of the inputs of the two verifications.
+    WORD_CHECKERS = len(LEGS) + 2
 
     def __init__(self, test) -> None:
         super().__init__(test)
@@ -295,6 +303,9 @@ class smu_sep_abr_mem_kat_test_seq(smu_sep_reset_inflight_test_seq):
         self.taps: tuple[_PortTap, ...] = ()
         self.compared: dict[str, int] = {}
         self.leg = "SETUP"
+        self.states: dict[str, str] = {}
+        self.accesses = 0
+        self.longest = 0
 
     # ---- transport -----------------------------------------------------------------------
 
@@ -308,12 +319,15 @@ class smu_sep_abr_mem_kat_test_seq(smu_sep_reset_inflight_test_seq):
 
     async def _finish_access(self, event, addr: int, nbytes: int, write: bool) -> tuple[int, ...]:
         kind = "write" if write else "read"
+        start = self.kat_cyc
         try:
             await with_timeout(event.wait(), round(EXT_IN_BOUND * self.period), "ns")
         except SimTimeoutError:
             self._expire("ext_in", f"0x{addr:08x}", EXT_IN_BOUND, EXT_IN_BOUND, "no response")
             self._fail(self.leg, f"no response to the {kind} at SEP-local 0x{addr:08x}")
         self._count()
+        self.accesses += 1
+        self.longest = max(self.longest, self.kat_cyc - start)
         resp = worst_resp(getattr(event.data, "resp", None))
         if resp != RESP_OKAY:
             self._fail(
@@ -329,8 +343,9 @@ class smu_sep_abr_mem_kat_test_seq(smu_sep_reset_inflight_test_seq):
         for i in range(0, words, 2):
             yield i, min(2, words - i)
 
-    async def _write_words(self, base: int, words) -> None:
-        pending = []
+    async def _write_words(self, base: int, words) -> int:
+        """Write ``words``; returns the number of accesses, each of which answered OKAY."""
+        pending, okay = [], 0
         for i, n in self._beats(base, len(words)):
             data = b"".join(w.to_bytes(4, "little") for w in words[i : i + n])
             addr = base + 4 * i
@@ -338,8 +353,11 @@ class smu_sep_abr_mem_kat_test_seq(smu_sep_reset_inflight_test_seq):
             pending.append((event, addr, 4 * n))
             if len(pending) == WINDOW:
                 await self._finish_access(*pending.pop(0), True)
+                okay += 1
         for item in pending:
             await self._finish_access(*item, True)
+            okay += 1
+        return okay
 
     async def _read_words(self, base: int, count: int) -> list[int]:
         pending, out = [], []
@@ -388,6 +406,7 @@ class smu_sep_abr_mem_kat_test_seq(smu_sep_reset_inflight_test_seq):
             self._expire("status", f"{leg}_{what}", bound, used, last)
             self._fail(leg, f"{what}: SEP-local 0x{addr:08x} reads {last} after {used} clk_smu_i")
         self._site("status", f"{leg}_{what}", bound, used, last, False)
+        self.states[what] = last
         return used
 
     async def _status(self, leg: str, engine: str, what: str, field: str, want: bool, bound: int):
@@ -406,17 +425,18 @@ class smu_sep_abr_mem_kat_test_seq(smu_sep_reset_inflight_test_seq):
         self._verdict(f"CHK-{self.TAG}-{leg}", f"CHK-{self.TAG}-{leg}: {why}", False, True)
         raise _LegFailed(leg)
 
-    async def _operate(self, leg: str, engine: str, command: int, inputs) -> None:
-        """READY, the inputs and fresh masking entropy, the command, VALID."""
+    async def _operate(self, leg: str, engine: str, command: int, inputs) -> dict[int, int]:
+        """READY, the inputs and fresh masking entropy, the command, VALID. Returns the number of
+        OKAY write accesses per input window."""
         self.leg = leg
         self._log(f"STEP S2 {leg} @{self._now():.1f}ns")
         await self._status(leg, engine, "ready", "READY", True, READY_BOUND)
-        for base, words in inputs:
-            await self._write_words(base, words)
+        okay = {base: await self._write_words(base, words) for base, words in inputs}
         await self._write_words(ENTROPY, [self.rng.getrandbits(32) for _ in range(ENTROPY_WORDS)])
         await self._word(ENGINES[engine][0], command)
         used = await self._status(leg, engine, "valid", "VALID", True, COMMAND_BOUND)
         self._log(f"OBSERVATION S2 {leg} VALID seen {used} clk_smu_i after the command")
+        return okay
 
     async def _zeroize(self, leg: str, engine: str) -> None:
         await self._word(ENGINES[engine][0], ENGINES[engine][2]["ZEROIZE"])
@@ -428,8 +448,8 @@ class smu_sep_abr_mem_kat_test_seq(smu_sep_reset_inflight_test_seq):
             f"at cycle {self.kat_cyc}"
         )
 
-    async def _answer(self, leg: str, parts, chk: str | None = None) -> None:
-        """Read each window back and compare every word with its known answer."""
+    async def _compare(self, leg: str, parts, chk: str | None = None) -> bool:
+        """Read each window back and compare every word with its known answer; True when equal."""
         chk = chk or f"CHK-{self.TAG}-{leg}"
         total, bad = 0, []
         for name, base, want in parts:
@@ -447,8 +467,29 @@ class smu_sep_abr_mem_kat_test_seq(smu_sep_reset_inflight_test_seq):
         self._verdict(
             chk, f"{chk}: {names} equal to the expected words; differences={bad}", bad, []
         )
-        if bad:
+        return not bad
+
+    async def _answer(self, leg: str, parts) -> None:
+        if not await self._compare(leg, parts):
             raise _LegFailed(leg)
+
+    async def _verify(self, leg: str, chk: str, pk, mu, sig) -> bool:
+        """One verification up to VALID, then the read-back of its inputs as checker ``chk``.
+
+        The host writes the public key and the signature a word at a time into 320-bit and
+        160-bit rows. MLDSA_EXTERNAL_MU is write-only (``abr_reg.rdl``), so its delivery rests on
+        the responses and on the gate: MLDSA_CTRL has the same ``swwe = abr_ready``, READY is 1
+        before the writes, and VALID after them shows that the command was taken.
+        """
+        inputs = [(PUBKEY, pk), (EXTERNAL_MU, mu), (SIGNATURE, sig)]
+        okay = await self._operate(leg, "dsa", DSA_VERIFY, inputs)
+        self._log(
+            f"CTRL-VERIFY-MU-WRITTEN: leg={leg} words={len(mu)} accesses okay="
+            f"{okay[EXTERNAL_MU]} gate=READY_before({self.states['ready']}),"
+            f"CTRL_taken(VALID {self.states['valid']})"
+        )
+        parts = [("written public key", PUBKEY, pk), ("written signature", SIGNATURE, sig)]
+        return await self._compare(leg, parts, chk)
 
     # ---- S2 ------------------------------------------------------------------------------
 
@@ -462,35 +503,34 @@ class smu_sep_abr_mem_kat_test_seq(smu_sep_reset_inflight_test_seq):
         await self._answer("SIGN", [("signature", SIGNATURE, DSA.NIST_SG_SIG)])
         await self._zeroize("SIGN", "dsa")
 
-        # MLDSA_VERIFY_RES equals the leading words of the submitted signature exactly when the
-        # signature verifies (FIPS 204 Verify compares the two commitment hashes).
+        # abr_reg.rdl, MLDSA_VERIFY_RES: "If this register is equal to the first part of the given
+        # signature, i.e. c~, the signature is verified."
+        leg = "VERIFY-ACCEPT"
         pk, mu, sig = DSA.NIST_SV_OK_PK, DSA.NIST_SV_OK_MU, DSA.NIST_SV_OK_SIG
-        inputs = [(PUBKEY, pk), (EXTERNAL_MU, mu), (SIGNATURE, sig)]
-        await self._operate("VERIFY-ACCEPT", "dsa", DSA_VERIFY, inputs)
-        await self._answer("VERIFY-ACCEPT", [("verify result", VERIFY_RES, sig[:VERIFY_RES_WORDS])])
-        # The host writes these two windows a word at a time into 320-bit and 160-bit rows, so
-        # the write strobes decide what the rows hold.
-        await self._answer(
-            "VERIFY-ACCEPT",
-            [("written public key", PUBKEY, pk), ("written signature", SIGNATURE, sig)],
-            chk="CHK-ABRMEM-VERIFY-READBACK",
-        )
-        await self._zeroize("VERIFY-ACCEPT", "dsa")
+        loaded = await self._verify(leg, "CHK-ABRMEM-VERIFY-READBACK", pk, mu, sig)
+        head = sig[:VERIFY_RES_WORDS]
+        if not await self._compare(leg, [("verify result", VERIFY_RES, head)]) or not loaded:
+            raise _LegFailed(leg)
+        await self._zeroize(leg, "dsa")
 
+        # The accepted result equals ``head``, compared above.
         leg = "VERIFY-REJECT"
         pk, mu, sig = DSA.NIST_SV_BAD_PK, DSA.NIST_SV_BAD_MU, DSA.NIST_SV_BAD_SIG
-        inputs = [(PUBKEY, pk), (EXTERNAL_MU, mu), (SIGNATURE, sig)]
-        await self._operate(leg, "dsa", DSA_VERIFY, inputs)
+        loaded = await self._verify(leg, "CHK-ABRMEM-REJECT-INPUTS", pk, mu, sig)
         got = await self._read_words(VERIFY_RES, VERIFY_RES_WORDS)
-        self.compared[f"CHK-ABRMEM-{leg}"] = len(got)
-        same = got == sig[:VERIFY_RES_WORDS]
+        chk = f"CHK-ABRMEM-{leg}"
+        self.compared[chk] = len(got)
+        same = (got == sig[:VERIFY_RES_WORDS], got == head)
         self._verdict(
-            f"CHK-ABRMEM-{leg}",
-            f"CHK-ABRMEM-{leg}: the verify result of ACVP tcId {DSA.NIST_SV_BAD_TCID} equals the "
-            f"commitment hash of the submitted signature={same} (must be False)",
+            chk,
+            f"{chk}: the verify result of ACVP tcId {DSA.NIST_SV_BAD_TCID} (first word "
+            f"0x{got[0]:08x}) equals the commitment hash of the submitted signature={same[0]}, "
+            f"equals the result of the accepted signature={same[1]} (both must be False)",
             same,
-            False,
+            (False, False),
         )
+        if any(same) or not loaded:
+            raise _LegFailed(leg)
         await self._zeroize(leg, "dsa")
 
     async def _kem(self) -> None:
@@ -557,13 +597,22 @@ class smu_sep_abr_mem_kat_test_seq(smu_sep_reset_inflight_test_seq):
         if idle:
             self._guard_fail(
                 f"GUARD-{self.TAG}-PORTS: enables that did not both rise and fall: {idle}; the "
-                "compares do not cover these channels"
+                "operations did not use these channels, or a fault holds the enable"
             )
         else:
             self._log(f"GUARD-{self.TAG}-PORTS: every write and read enable rose and fell")
 
-    def _close(self) -> None:
+    async def _close(self) -> None:
         self._ports()
+        for rec in self.sites:
+            self._log(
+                f"TIMEOUT-PATH {rec['step']} {rec['kind']} {rec['label']}: bound={rec['bound']} "
+                f"used={rec['used']} {'EXPIRED' if rec['expired'] else 'ok'} last={rec['last']}"
+            )
+        self._log(
+            f"TIMEOUT-PATH S2 ext_in: {self.accesses} accesses, not listed one by one: "
+            f"bound={EXT_IN_BOUND} longest={self.longest} clk_smu_i"
+        )
         plan = {"S1": _site_plan()["S1"], "S2": self.S2_SITES}
         seen = {
             step: Counter(r["kind"] for r in self.sites if r["step"] == step and r["kind"] != "dmi")
@@ -580,14 +629,15 @@ class smu_sep_abr_mem_kat_test_seq(smu_sep_reset_inflight_test_seq):
             (expired, wrong),
             (0, {}),
         )
+        await ClockCycles(self.dut.clk_smu_i, FENCE_GAP)
         stamps = [self.terms.get(term, [None, 0]) for term in self.FENCE]
-        times = [stamp[0] for stamp in stamps]
+        times = [stamp[0] for stamp in stamps] + [self._now()]
+        fence = " < ".join(f"{t}@{at}ns" for t, at in zip((*self.FENCE, "PASS"), times))
         self._verdict(
             f"CHK-{self.TAG}-NONVAC",
-            f"CHK-{self.TAG}-NONVAC: {' < '.join(self.FENCE)} < PASS, words read per "
-            f"checker={self.compared}",
+            f"CHK-{self.TAG}-NONVAC: {fence}, words read per checker={self.compared}",
             (
-                None not in times and times == sorted(times),
+                None not in times and all(a < b for a, b in zip(times, times[1:])),
                 all(count > 0 for _, count in stamps),
                 len(self.compared),
                 all(self.compared.values()),
@@ -620,7 +670,7 @@ class smu_sep_abr_mem_kat_test_seq(smu_sep_reset_inflight_test_seq):
             raise AssertionError(f"leg {exc} failed: {self.failures}") from None
         finally:
             port_tap.cancel()
-        self._close()
+        await self._close()
         if self.failures:
             raise AssertionError(f"{len(self.failures)} checker compare(s) failed: {self.failures}")
         self.done = True

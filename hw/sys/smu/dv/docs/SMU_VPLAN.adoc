@@ -561,7 +561,7 @@ read "3, parked", and none is); the Scenario column is the one-line intent.
 |`smu_sep_reset_inflight_test` |fabric |3 |The `ext_in` reads accepted before a SW_RESET_N domain reset complete across it, and the reset answers new accesses to the held domain SLVERR with 0x1501A7ED in each 32-bit word until the release, never isolates the Key Manager mailbox, eFuse, lifecycle and external TRNG ports, and leaves the other domains live; the JTAG `sep_reset_n` override and the SEP watchdog bite restart the SEP CPU with traffic outstanding, and whether the accesses after the bite complete is recorded.
 |`smu_sep_isolate_drain_test` |fabric |3 |With `ext_in` reads accepted by a crypto domain's host isolate unit and not yet answered when SW_RESET_N takes the domain to 0, the host path does not report isolated and the domain reset does not assert while the unit's read-pending counter is above zero; every read completes OKAY or SLVERR with 0x1501A7ED, and the 1 write releases the domain.
 |`smu_smc_reset_inflight_test` |fabric |3 |Primary-domain reads outstanding across an SMC warm reset complete with their data, the SMC registers keep or reset their values across the warm, pin cool and FLR-timed cool resets as the reset equations state, the warm reset follows every primary reset, the isolation latch sets and clears, and the RESET_CTRL core and uncore controls hold and release as specified, the uncore reset applying once a held read train drains; the accesses outstanding at a primary or warm reset and the read train are recorded.
-|`smu_sep_abr_mem_kat_test` |fabric |3 |The Adams Bridge memory channels, routed from the SEP through the SMU to the macros of the SEP integration wrapper, carry every row and column the engine uses: nine compares of ML-DSA-87 and ML-KEM-1024 operations driven over `ext_in` give the NIST ACVP answers, and the public key and signature windows return the words the host wrote.
+|`smu_sep_abr_mem_kat_test` |fabric |3 |The Adams Bridge memory channels, routed from the SEP through the SMU to the macros of the SEP integration wrapper, carry the data of the ML-DSA-87 and ML-KEM-1024 operations driven over `ext_in`: seven operations give their NIST ACVP answer, the verification of an invalid signature does not accept it, and the public key and signature windows return the words the host wrote. The scope limit of the entry lists the port faults that change no answer.
 |`smu_sep_otbn_mem_walk_test` |fabric |3 |The OTBN instruction and data memory ports, routed the same way, return every word of a seeded random pattern written to the first 1024 words of IMEM and the first 2048 words of DMEM over `ext_in`, and OTBN is idle before and after.
 |`smu_dtp_jtag2axi_smc_reset_inflight_test` |fabric |3 |JTAG2AXI accesses into the SMC fabric are launched inside a pin cool, FLR-timed cool and warm reset and across the pin release; the cool resets drop the accesses (no AW or AR at the bridge's port, the bridge in its reset state after the release), the warm-reset read completes OKAY with `dmactive` 1, and after the resets SS_CONFIG reads its reset value, ISOLATE_REQ_REG keeps its pattern and a fresh access completes.
 |`smu_periph_ext_window_test` |fabric |2 |The SMC peripheral crossbar's macro AXI-Lite window is reachable over JTAG2AXI, decodes its sub-windows, and stays inside the fixed SMC aperture when REGION_SIZE is written.
@@ -13270,20 +13270,22 @@ These tests have no SV-UVM twin, because the `remote_bitbang` server that drives
 
 *Randomization*: RAND-NONE for the graded values: the vectors are fixed. The seed draws the masking entropy written before each command, on which no answer depends, and the bench clock periods and reset timing (`randomize_timing` in the base test).
 
-*Objective*: The memories of Adams Bridge are outside the SEP. Its thirteen memory channels leave the SEP, cross `sep_dtp_wrap` and `smu`, and end in the macros of the SEP integration wrapper. The engine keeps its keys, coefficients, signature and public key there, so a wire that is stuck, missing or crossed on one side of a channel changes the answer. The leaf runs the ML-DSA-87 and ML-KEM-1024 operations with memories behind the routed ports and compares each answer with its NIST ACVP value.
+*Objective*: The memories of Adams Bridge are outside the SEP. Its thirteen memory channels leave the SEP, cross `sep_dtp_wrap` and `smu`, and end in the macros of the SEP integration wrapper. The engine keeps its keys, coefficients, signature and public key there, so a wire that is stuck, missing or crossed on one side of a channel changes the answer when an operation uses it. The leaf runs the ML-DSA-87 and ML-KEM-1024 operations with memories behind the routed ports and compares each answer with its NIST ACVP value.
 
 *Test Coverage*:
 
 * The expected values are the ACVP vectors of the SEP bench (`hw/sys/sep/dv/cocotb/env/sep_abr_nist.py` and `sep_abr_kem_nist.py`, which read the generated vector headers), loaded from there and not copied. The control and status fields are read from `abr_reg.rdl`.
 * ML-DSA-87: key generation, signing with an external mu, verification of a valid and of an invalid signature. ML-KEM-1024: key generation, encapsulation, decapsulation and decapsulation of an invalid ciphertext (implicit rejection).
-* The host writes the public key and the signature word by word into 320-bit and 160-bit rows. The write strobes of these two channels select the words, so the read-back of both windows grades the strobes.
+* The host writes the public key and the signature word by word into 320-bit and 160-bit rows. The write strobes of these two channels select the words. After each verification the leaf reads both windows back. In the accept leg this compares the rows as the host wrote them, so a strobe that writes a neighbour word is seen in the read-back; in the reject leg it shows that the invalid case was delivered. A public key strobe stuck at 1 from the start of the run is already seen by the compare of the key generation, because the engine writes the same rows.
+* `MLDSA_EXTERNAL_MU` is write-only (`abr_reg.rdl`) and cannot be read back. `CTRL-VERIFY-MU-WRITTEN` logs for each verification that every mu write answered OKAY, that READY was 1 before the writes, and that VALID followed the command, which has the same write gate.
+* The verification of the invalid signature requires a difference, which a lost input also gives. It grades the verify result, not the memory ports.
 * Accesses are 64 bits wide with at most eight outstanding (`hw/sys/sep/doc/adams_bridge.adoc` allows any number). Each operation ends with a zeroize.
 
 *Test Procedure*:
 
 [arabic]
 . Bring up the SEP STAP and the debug module, program the SEP aperture and the egress filter entry over the system bus, and wait out the scratch-SRAM zeroing (32768 `clk_smu_i` plus a 1024-cycle margin).
-. For each operation: wait for READY, write the inputs and the masking entropy, write the command, wait for VALID, read the answer and compare it, zeroize, wait for VALID low and READY.
+. For each operation: wait for READY, write the inputs and the masking entropy, write the command, wait for VALID, read the answer and compare it, zeroize, wait for VALID low and READY. A verification first reads back its public key and its signature.
 . Check that every write and read enable of the thirteen channels rose and fell; log the port directions seen; check the waits and the ordered fence.
 
 *Checkers*:
@@ -13291,21 +13293,22 @@ These tests have no SV-UVM twin, because the `remote_bitbang` server that drives
 [cols="1,2",options="header",]
 |===
 |Checker |Description
-|`GUARD-ABRMEM-PORTS` |a stimulus guard, not a DUT requirement: each write enable and each read enable of the thirteen channels rose and fell at `sep_dtp_wrap`; when it does not hold the leaf fails with a message that names a stimulus fault
+|`GUARD-ABRMEM-PORTS` |a stimulus guard, not a DUT requirement: each write enable and each read enable of the thirteen channels rose and fell at `sep_dtp_wrap`. It fails when the operations do not use a channel, and also when a fault holds an enable at one level; the message names the enable and not the cause
 |`CHK-ABRMEM-KEYGEN` |the ML-DSA-87 public key equals the ACVP value in every word
 |`CHK-ABRMEM-SIGN` |the signature equals the ACVP value in every word
+|`CHK-ABRMEM-VERIFY-READBACK` |after the verification of the valid signature, the public key and signature windows return the words written before it
 |`CHK-ABRMEM-VERIFY-ACCEPT` |the verify result of a valid signature equals the commitment hash at the head of the signature
-|`CHK-ABRMEM-VERIFY-READBACK` |the public key and signature windows return the words written before the verification
-|`CHK-ABRMEM-VERIFY-REJECT` |the verify result of an invalid signature differs from the commitment hash of that signature
+|`CHK-ABRMEM-REJECT-INPUTS` |after the verification of the invalid signature, the public key and signature windows return the words of the invalid case
+|`CHK-ABRMEM-VERIFY-REJECT` |the verify result of an invalid signature differs from the commitment hash of that signature and from the result of the valid signature; not a check of the memory ports
 |`CHK-ABRMEM-KEM-KEYGEN` |the ML-KEM-1024 encapsulation and decapsulation keys equal the ACVP values
 |`CHK-ABRMEM-KEM-ENCAPS` |the ciphertext and the shared key equal the ACVP values
 |`CHK-ABRMEM-KEM-DECAPS` |the shared key of a valid ciphertext equals the ACVP value
 |`CHK-ABRMEM-KEM-REJECT` |the shared key of an invalid ciphertext equals the ACVP implicit-rejection value
-|`CHK-ABRMEM-TIMEOUT-PATHS` |every wait is bounded, none expires, and the waits per step and kind match the step list (four status waits per operation)
+|`CHK-ABRMEM-TIMEOUT-PATHS` |each setup and status wait logs its bound, the clocks used and the last state, none expires, and the waits per step and kind match the step list (four status waits per operation). The `ext_in` accesses are bounded too (4000 `clk_smu_i`); one that expires fails the checker of its operation, and they give one summary line with their number and the longest wait
 |`CHK-ABRMEM-NONVAC` |ordered simulation-time fence SETUP < KAT < PASS with a non-zero access count in each term, and every compare read at least one word
 |===
 
-The first checker that fails in an operation ends the run, because the state of the engine after a wrong answer is not defined. An access that does not answer OKAY and an expired status wait fail the checker of the operation in progress. The guard is evaluated on every exit, so after an early end it also names the channels that the skipped operations would have used; the checker of the failed operation is then the verdict.
+An operation with a failed checker ends the run, because the state of the engine after a wrong answer is not defined. Both compares of a verification are made before the run ends. An access that does not answer OKAY and an expired status wait fail the checker of the operation in progress. The guard is evaluated on every exit, so after an early end it also names the channels that the skipped operations would have used; the checker of the failed operation is then the verdict.
 
 *Observations*:
 
@@ -13317,7 +13320,7 @@ The first checker that fails in an operation ends the run, because the state of 
 
 *Pass Criteria*: the guard and every checker above hold and the scoreboard reports zero errors. Enrolled in: `all`.
 
-*Scope limit*: a known answer grades each channel end to end, not each wire by name. The same permutation applied to the write and the read address of a channel, or to its write and read data, returns the right answer and is not detected. A read enable stuck at 1 is not expected to change an answer. The address bits above the depth of the INST0 and INST1 channels are constant 0 and are not counted. A bit that `OBS-ABRMEM-TOGGLE` reports as never moved is not graded: bit 23 of each 24-bit coefficient lane, because the ML-DSA modulus 8380417 is below 2^23.
+*Scope limit*: a known answer grades each channel end to end, not each wire by name. The same permutation applied to the write and the read address of a channel, or to its write and read data, returns the right answer and is not detected. `mem_inst0_bank1.re` stuck at 1 changed no answer when it was tried, and only the guard reported it; the other read enables were not tried. The address bits above the depth of the INST0 and INST1 channels are constant 0 and are not counted. A bit that `OBS-ABRMEM-TOGGLE` reports as never moved is not graded: bit 23 of each 24-bit coefficient lane, because the ML-DSA modulus 8380417 is below 2^23.
 
 '''''
 
@@ -13360,7 +13363,7 @@ The first checker that fails in an operation ends the run, because the state of 
 |`CHK-OTBNMEM-IDLE` |OTBN STATUS reaches IDLE (0x00, `otbn.rdl`) after the entropy stack is up, never reads LOCKED, and reads IDLE after the walk
 |`CHK-OTBNMEM-IMEM` |each of the 1024 IMEM words reads back as written, with response OKAY
 |`CHK-OTBNMEM-DMEM` |each of the 2048 DMEM words reads back as written, with response OKAY
-|`CHK-OTBNMEM-TIMEOUT-PATHS` |every wait is bounded, none expires, and the waits per step and kind match the step list (three status waits)
+|`CHK-OTBNMEM-TIMEOUT-PATHS` |each setup and status wait logs its bound, the clocks used and the last state, none expires, and the waits per step and kind match the step list (three status waits). The `ext_in` accesses are bounded and give one summary line, as in <<sec-237-smu_sep_abr_mem_kat_test>>
 |`CHK-OTBNMEM-NONVAC` |ordered simulation-time fence SETUP < WALK < PASS with a non-zero access count in each term, and both compares read at least one word
 |===
 

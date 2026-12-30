@@ -3000,10 +3000,16 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "over ext_in read back as written",
         ),
         (
+            "CHK-ABRMEM-REJECT-INPUTS",
+            "CHK-ABRMEM-REJECT-INPUTS",
+            "the public key and signature windows return the words of the ACVP invalid case after "
+            "its verification",
+        ),
+        (
             "CHK-ABRMEM-VERIFY-REJECT",
             "CHK-ABRMEM-VERIFY-REJECT",
             "ML-DSA-87 verification of an ACVP invalid case: MLDSA_VERIFY_RES differs from the "
-            "leading 16 words of the submitted signature",
+            "leading 16 words of the submitted signature and from the result of the accepted case",
         ),
         (
             "CHK-ABRMEM-KEM-KEYGEN",
@@ -3032,8 +3038,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-ABRMEM-TIMEOUT-PATHS",
             "CHK-ABRMEM-TIMEOUT-PATHS",
-            "every bounded wait logs its bound, cycles used and last state, none expires, and the "
-            "sites per step and kind match the step list",
+            "every status and setup wait logs its bound, cycles used and last state, none expires, "
+            "and the sites per step and kind match the step list; ext_in accesses are bounded and "
+            "give one summary line",
         ),
         (
             "CHK-ABRMEM-NONVAC",
@@ -3064,8 +3071,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-OTBNMEM-TIMEOUT-PATHS",
             "CHK-OTBNMEM-TIMEOUT-PATHS",
-            "every bounded wait logs its bound, cycles used and last state, none expires, and the "
-            "sites per step and kind match the step list",
+            "every status and setup wait logs its bound, cycles used and last state, none expires, "
+            "and the sites per step and kind match the step list; ext_in accesses are bounded and "
+            "give one summary line",
         ),
         (
             "CHK-OTBNMEM-NONVAC",
