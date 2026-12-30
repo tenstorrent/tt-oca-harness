@@ -173,7 +173,7 @@ addrmap secure_dma {
             may consist of multiple chunks of data as specified by the CHUNK_DATA_SIZE register.
 
             Minimum: 1 byte.
-            Maximum: May be restricted to a maximum pre-defined size based on OT DMA enabled memory space allocation.
+            Maximum: 2^32 minus the number of bytes per transaction, e.g. 0xFFFF_FFFC for 4-byte transactions; a larger size raises ERROR_CODE.size_error. May be further restricted to a maximum pre-defined size based on OT DMA enabled memory space allocation.
             Works in conjunction with the TRANSFER_WIDTH register.";
         } DATA_SIZE[31:0] = 0x0;
     } TOTAL_DATA_SIZE @ 0x38;
@@ -350,7 +350,7 @@ addrmap secure_dma {
         field {
             sw = r;
             hw = w;
-            desc = "TRANSFER_WIDTH encodes an invalid value, TOTAL_DATA_SIZE or CHUNK_SIZE are zero, inline hashing is not using 32-bit transfer width, or a start has no bytes left: the bytes already moved reach TOTAL_DATA_SIZE";
+            desc = "TRANSFER_WIDTH encodes an invalid value, TOTAL_DATA_SIZE or CHUNK_SIZE are zero, TOTAL_DATA_SIZE is above 2^32 minus the bytes per transaction, inline hashing is not using 32-bit transfer width, or a start has no bytes left: the bytes already moved reach TOTAL_DATA_SIZE";
         } SIZE_ERROR[3:3] = 0x0;
         field {
             sw = r;

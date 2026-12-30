@@ -2875,8 +2875,10 @@ module sep_fcov (
   wire        dgr_d_soc = dgr_dasid inside {4'h9, 4'hA};
   // SIZE_ERROR: TRANSFER_WIDTH 3 (rdl:202, :353).
   wire        dgr_ok_width = (dgr_width != 2'd3);
-  // SIZE_ERROR: TOTAL_DATA_SIZE or CHUNK_DATA_SIZE 0 (rdl:175, :188, :353).
-  wire        dgr_ok_size = (dgr_total != 32'h0) && (dgr_chunk != 32'h0);
+  // SIZE_ERROR: TOTAL_DATA_SIZE or CHUNK_DATA_SIZE 0, or TOTAL_DATA_SIZE above
+  // 2^32 minus the bytes per transaction (rdl:175-176, :188, :353).
+  wire        dgr_ok_size = (dgr_total != 32'h0) && (dgr_chunk != 32'h0) &&
+      (dgr_total <= ~32'(dgr_amask));
   // SIZE_ERROR: inline hashing below 4-byte transfers (rdl:353;
   // hw/sys/sep/doc/dma.adoc:33-34).
   wire        dgr_ok_hwidth = !dgr_hash || (dgr_width == 2'd2);
@@ -2901,13 +2903,16 @@ module sep_fcov (
   wire        dgr_ok_align = ((dgr_src[1:0] & dgr_amask) == 2'b00) &&
       ((dgr_dst[1:0] & dgr_amask) == 2'b00);
   // SRC_ADDR_ERROR, DST_ADDR_ERROR: OT internal with a nonzero upper word
-  // (doc/theory_of_operation.md:308-311; rdl:338, :343).
+  // (doc/theory_of_operation.md:313-316; rdl:338, :343).
   wire        dgr_ok_hi = ((dgr_sasid != 4'h7) || (dma_reg2hw_i.src_addr_hi.q == 32'h0)) &&
       ((dgr_dasid != 4'h7) || (dma_reg2hw_i.dst_addr_hi.q == 32'h0));
-  // Between a SoC space and OT internal, the OT pointer lies in the enabled
-  // range (doc/theory_of_operation.md:298-303).
-  wire        dgr_src_in = (dgr_src >= dgr_rbase) && (dgr_src <= dgr_rlimit);
-  wire        dgr_dst_in = (dgr_dst >= dgr_rbase) && (dgr_dst <= dgr_rlimit);
+  // Between a SoC space and OT internal, the OT buffer lies in the enabled
+  // range: CHUNK_DATA_SIZE bytes if it wraps, else TOTAL_DATA_SIZE bytes
+  // (doc/theory_of_operation.md:298-308).
+  wire [32:0] dgr_src_end = dgr_src + 33'(dma_reg2hw_i.src_config.wrap.q ? dgr_chunk : dgr_total);
+  wire [32:0] dgr_dst_end = dgr_dst + 33'(dma_reg2hw_i.dst_config.wrap.q ? dgr_chunk : dgr_total);
+  wire        dgr_src_in = (dgr_src >= dgr_rbase) && (dgr_src_end <= dgr_rlimit + 33'd1);
+  wire        dgr_dst_in = (dgr_dst >= dgr_rbase) && (dgr_dst_end <= dgr_rlimit + 33'd1);
   wire        dgr_ok_socrng = !(dgr_s_soc && (dgr_dasid == 4'h7) && !dgr_dst_in) &&
       !(dgr_d_soc && (dgr_sasid == 4'h7) && !dgr_src_in);
   // STATUS.ERROR is cleared before another transfer (doc/programmers_guide.md:106).

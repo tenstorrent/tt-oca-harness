@@ -434,7 +434,7 @@ This register is purely managed by hardware and only software readable.</ipxact:
 may consist of multiple chunks of data as specified by the CHUNK_DATA_SIZE register.
 
 Minimum: 1 byte.
-Maximum: May be restricted to a maximum pre-defined size based on OT DMA enabled memory space allocation.
+Maximum: 2^32 minus the number of bytes per transaction, e.g. 0xFFFF_FFFC for 4-byte transactions; a larger size raises ERROR_CODE.size_error. May be further restricted to a maximum pre-defined size based on OT DMA enabled memory space allocation.
 Works in conjunction with the TRANSFER_WIDTH register.</ipxact:description>
             <ipxact:bitOffset>0</ipxact:bitOffset>
             <ipxact:resets>
@@ -795,7 +795,7 @@ Cleared automatically by the hardware when starting the transfer of a new chunk.
           </ipxact:field>
           <ipxact:field>
             <ipxact:name>SIZE_ERROR</ipxact:name>
-            <ipxact:description>TRANSFER_WIDTH encodes an invalid value, TOTAL_DATA_SIZE or CHUNK_SIZE are zero, inline hashing is not using 32-bit transfer width, or a start has no bytes left: the bytes already moved reach TOTAL_DATA_SIZE</ipxact:description>
+            <ipxact:description>TRANSFER_WIDTH encodes an invalid value, TOTAL_DATA_SIZE or CHUNK_SIZE are zero, TOTAL_DATA_SIZE is above 2^32 minus the bytes per transaction, inline hashing is not using 32-bit transfer width, or a start has no bytes left: the bytes already moved reach TOTAL_DATA_SIZE</ipxact:description>
             <ipxact:bitOffset>3</ipxact:bitOffset>
             <ipxact:resets>
               <ipxact:reset>

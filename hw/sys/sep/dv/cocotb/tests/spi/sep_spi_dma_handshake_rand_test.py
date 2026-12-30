@@ -149,7 +149,7 @@ Checkers:
                   input is not asserted, the DMA controller will remain in its
                   Idle state awaiting instruction to proceed with the next chunk
                   of the transfer." (``vendor/lowRISC/opentitan/upstream/hw/ip/
-                  dma/doc/theory_of_operation.md:461,463``). Controls: the
+                  dma/doc/theory_of_operation.md:466,468``). Controls: the
                   trigger probe reads low before the second segment and rises in
                   it. Stop leg: after the GO clear the words after the moved
                   chunks keep their sentinel while the trigger probe is high,

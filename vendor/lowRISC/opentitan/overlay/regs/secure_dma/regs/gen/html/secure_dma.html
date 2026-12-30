@@ -135,7 +135,7 @@
 <h3 id="TOTAL_DATA_SIZE">TOTAL_DATA_SIZE</h3>
 <table>
 <tr><th>Bits</th><th>Field</th><th>Access</th><th>Reset</th><th>Description</th></tr>
-<tr><td>31:0</td><td>DATA_SIZE</td><td>RW</td><td>0x0</td><td>Total size (in bytes) of the data to be transferred. The complete transfer operation<br>may consist of multiple chunks of data as specified by the CHUNK_DATA_SIZE register.<br><br>Minimum: 1 byte.<br>Maximum: May be restricted to a maximum pre-defined size based on OT DMA enabled memory space allocation.<br>Works in conjunction with the TRANSFER_WIDTH register.</td></tr>
+<tr><td>31:0</td><td>DATA_SIZE</td><td>RW</td><td>0x0</td><td>Total size (in bytes) of the data to be transferred. The complete transfer operation<br>may consist of multiple chunks of data as specified by the CHUNK_DATA_SIZE register.<br><br>Minimum: 1 byte.<br>Maximum: 2^32 minus the number of bytes per transaction, e.g. 0xFFFF_FFFC for 4-byte transactions; a larger size raises ERROR_CODE.size_error. May be further restricted to a maximum pre-defined size based on OT DMA enabled memory space allocation.<br>Works in conjunction with the TRANSFER_WIDTH register.</td></tr>
 </table>
 <h3 id="CHUNK_DATA_SIZE">CHUNK_DATA_SIZE</h3>
 <table>
@@ -194,7 +194,7 @@
 <tr><td>6</td><td>RANGE_VALID_ERROR</td><td>R</td><td>0x0</td><td>The DMA enabled memory range is not configured.</td></tr>
 <tr><td>5</td><td>BASE_LIMIT_ERROR</td><td>R</td><td>0x0</td><td>The base and limit addresses contain an invalid value.</td></tr>
 <tr><td>4</td><td>BUS_ERROR</td><td>R</td><td>0x0</td><td>The bus transfer returned an error.</td></tr>
-<tr><td>3</td><td>SIZE_ERROR</td><td>R</td><td>0x0</td><td>TRANSFER_WIDTH encodes an invalid value, TOTAL_DATA_SIZE or CHUNK_SIZE are zero, inline hashing is not using 32-bit transfer width, or a start has no bytes left: the bytes already moved reach TOTAL_DATA_SIZE</td></tr>
+<tr><td>3</td><td>SIZE_ERROR</td><td>R</td><td>0x0</td><td>TRANSFER_WIDTH encodes an invalid value, TOTAL_DATA_SIZE or CHUNK_SIZE are zero, TOTAL_DATA_SIZE is above 2^32 minus the bytes per transaction, inline hashing is not using 32-bit transfer width, or a start has no bytes left: the bytes already moved reach TOTAL_DATA_SIZE</td></tr>
 <tr><td>2</td><td>OPCODE_ERROR</td><td>R</td><td>0x0</td><td>Opcode is invalid.</td></tr>
 <tr><td>1</td><td>DST_ADDR_ERROR</td><td>R</td><td>0x0</td><td>Destination address is invalid.</td></tr>
 <tr><td>0</td><td>SRC_ADDR_ERROR</td><td>R</td><td>0x0</td><td>Source address is invalid.</td></tr>

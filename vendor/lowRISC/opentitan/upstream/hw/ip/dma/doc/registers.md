@@ -392,7 +392,7 @@ Total size (in bytes) of the data to be transferred. The complete transfer opera
 may consist of multiple chunks of data as specified by the CHUNK_DATA_SIZE register.
 
 Minimum: 1 byte.
-Maximum: May be restricted to a maximum pre-defined size based on OT DMA enabled memory space allocation.
+Maximum: 2^32 minus the number of bytes per transaction, e.g. 0xFFFF_FFFC for 4-byte transactions; a larger size raises ERROR_CODE.size_error. May be further restricted to a maximum pre-defined size based on OT DMA enabled memory space allocation.
 Works in conjunction with the TRANSFER_WIDTH register.
 
 ## CHUNK_DATA_SIZE
@@ -603,7 +603,7 @@ The error is cleared by writing the RW1C STATUS.error register.
 |   6    |   ro   |   0x0   | range_valid_error | The DMA enabled memory range is not configured.                                                                                       |
 |   5    |   ro   |   0x0   | base_limit_error  | The base and limit addresses contain an invalid value.                                                                                |
 |   4    |   ro   |   0x0   | bus_error         | The bus transfer returned an error.                                                                                                   |
-|   3    |   ro   |   0x0   | size_error        | TRANSFER_WIDTH encodes an invalid value, TOTAL_DATA_SIZE or CHUNK_SIZE are zero, inline hashing is not using 32-bit transfer width, or a start has no bytes left: the bytes already moved reach TOTAL_DATA_SIZE |
+|   3    |   ro   |   0x0   | size_error        | TRANSFER_WIDTH encodes an invalid value, TOTAL_DATA_SIZE or CHUNK_SIZE are zero, TOTAL_DATA_SIZE is above 2^32 minus the bytes per transaction, inline hashing is not using 32-bit transfer width, or a start has no bytes left: the bytes already moved reach TOTAL_DATA_SIZE |
 |   2    |   ro   |   0x0   | opcode_error      | Opcode is invalid.                                                                                                                    |
 |   1    |   ro   |   0x0   | dst_addr_error    | Destination address is invalid.                                                                                                       |
 |   0    |   ro   |   0x0   | src_addr_error    | Source address is invalid.                                                                                                            |

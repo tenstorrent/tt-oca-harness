@@ -292,7 +292,7 @@ typedef union {
 // Total size (in bytes) of the data to be transferred. The complete transfer operation
 // may consist of multiple chunks of data as specified by the CHUNK_DATA_SIZE register.
 // Minimum: 1 byte.
-// Maximum: May be restricted to a maximum pre-defined size based on OT DMA enabled memory space allocation.
+// Maximum: 2^32 minus the number of bytes per transaction, e.g. 0xFFFF_FFFC for 4-byte transactions; a larger size raises ERROR_CODE.size_error. May be further restricted to a maximum pre-defined size based on OT DMA enabled memory space allocation.
 // Works in conjunction with the TRANSFER_WIDTH register.
 #define SECURE_DMA__TOTAL_DATA_SIZE__DATA_SIZE_bm 0xffffffff
 #define SECURE_DMA__TOTAL_DATA_SIZE__DATA_SIZE_bp 0
@@ -303,7 +303,7 @@ typedef union {
         // Total size (in bytes) of the data to be transferred. The complete transfer operation
         // may consist of multiple chunks of data as specified by the CHUNK_DATA_SIZE register.
         // Minimum: 1 byte.
-        // Maximum: May be restricted to a maximum pre-defined size based on OT DMA enabled memory space allocation.
+        // Maximum: 2^32 minus the number of bytes per transaction, e.g. 0xFFFF_FFFC for 4-byte transactions; a larger size raises ERROR_CODE.size_error. May be further restricted to a maximum pre-defined size based on OT DMA enabled memory space allocation.
         // Works in conjunction with the TRANSFER_WIDTH register.
         uint32_t DATA_SIZE :32;
     } f;
@@ -585,7 +585,7 @@ typedef union {
 #define SECURE_DMA__ERROR_CODE__OPCODE_ERROR_bp 2
 #define SECURE_DMA__ERROR_CODE__OPCODE_ERROR_bw 1
 #define SECURE_DMA__ERROR_CODE__OPCODE_ERROR_reset 0x0
-// TRANSFER_WIDTH encodes an invalid value, TOTAL_DATA_SIZE or CHUNK_SIZE are zero, inline hashing is not using 32-bit transfer width, or a start has no bytes left: the bytes already moved reach TOTAL_DATA_SIZE
+// TRANSFER_WIDTH encodes an invalid value, TOTAL_DATA_SIZE or CHUNK_SIZE are zero, TOTAL_DATA_SIZE is above 2^32 minus the bytes per transaction, inline hashing is not using 32-bit transfer width, or a start has no bytes left: the bytes already moved reach TOTAL_DATA_SIZE
 #define SECURE_DMA__ERROR_CODE__SIZE_ERROR_bm 0x8
 #define SECURE_DMA__ERROR_CODE__SIZE_ERROR_bp 3
 #define SECURE_DMA__ERROR_CODE__SIZE_ERROR_bw 1
@@ -618,7 +618,7 @@ typedef union {
         uint32_t DST_ADDR_ERROR :1;
         // Opcode is invalid.
         uint32_t OPCODE_ERROR :1;
-        // TRANSFER_WIDTH encodes an invalid value, TOTAL_DATA_SIZE or CHUNK_SIZE are zero, inline hashing is not using 32-bit transfer width, or a start has no bytes left: the bytes already moved reach TOTAL_DATA_SIZE
+        // TRANSFER_WIDTH encodes an invalid value, TOTAL_DATA_SIZE or CHUNK_SIZE are zero, TOTAL_DATA_SIZE is above 2^32 minus the bytes per transaction, inline hashing is not using 32-bit transfer width, or a start has no bytes left: the bytes already moved reach TOTAL_DATA_SIZE
         uint32_t SIZE_ERROR :1;
         // The bus transfer returned an error.
         uint32_t BUS_ERROR :1;

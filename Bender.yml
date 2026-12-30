@@ -21,7 +21,7 @@ vendor_package:
   # OpenTitan: prim, per-IP rtl/hjson, reference figures, and reggen/mubi.
   - name: opentitan
     target_dir: vendor/lowRISC/opentitan/upstream
-    upstream: { git: "https://github.com/tenstorrent/tt-opentitan.git", rev: "45513efbfe27de4bacd17cb67d65090b09bdcf52" }
+    upstream: { git: "https://github.com/tenstorrent/tt-opentitan.git", rev: "7ab4d9d270926926d600aae2160706415ee4f047" }
     include_from_upstream:
       # Core reference figures used by the TRM.
       - "hw/ip/aes/doc/aes_block_diagram.svg"

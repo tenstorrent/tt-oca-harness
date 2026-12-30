@@ -84,6 +84,18 @@ ports) may change in any release; the notes list what an adopter must change.
   misaligned value in an address register that the chunk does not use no longer
   gives an address error. Vendored OpenTitan takes the transaction width change
   of lowRISC/opentitan#33218 from tenstorrent/tt-opentitan#7 (#4742).
+- The enabled memory range check of the SEP secure DMA, for a transfer between an
+  internal and an external address space, refused a buffer whose last byte is
+  at `ENABLED_MEMORY_RANGE_LIMIT`, and looked at one chunk only, so a transfer
+  whose later chunk leaves the range still started. The limit is now inclusive,
+  and a start needs the whole internal buffer inside the range:
+  `CHUNK_DATA_SIZE` bytes if it wraps, otherwise all bytes left of
+  `TOTAL_DATA_SIZE`. This also applies to a zero fill with ID `0x7` on one side
+  only: it is refused at the start if a later chunk leaves the range; before, it
+  stopped at the first write outside the range. A `TOTAL_DATA_SIZE` above 2^32
+  minus the bytes per transaction, which the byte counters cannot reach, now
+  ends the start in `SIZE_ERROR`; before, the transfer did not stop. Vendored
+  OpenTitan takes the range and total size changes of lowRISC/opentitan#33218.
 - The SMC DV firmware driver returned only bits 7:0 of the Bus Error Unit
   `PHYS_ADDR` from `metal_buserror_get_event_address()`. It now returns the
   full address (#4662).
