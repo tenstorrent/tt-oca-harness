@@ -283,7 +283,7 @@ vendor_package:
   # VeeR EL2 core; config snapshots live in overlay/.
   - name: veer_el2
     target_dir: "vendor/chipsalliance/Cores-VeeR-EL2/upstream"
-    upstream: { git: "https://github.com/tenstorrent/tt-Cores-VeeR-EL2.git", rev: "555b4e9067bd9311a88cd1c3147989b92291b88f" }
+    upstream: { git: "https://github.com/tenstorrent/tt-Cores-VeeR-EL2.git", rev: "5099b164d56ed06da2c10fdd628db1c95e88483c" }
     include_from_upstream:
       - "design"
       - "configs"

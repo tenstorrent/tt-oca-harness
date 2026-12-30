@@ -308,10 +308,10 @@ import el2_pkg::*;
    assign dbg_dm_rst_l = dbg_rst_l & (dmcontrol_reg[0] | scan_mode);
    assign dbg_core_rst_l = ~ndmreset_core_rst | scan_mode;
 
-   // ndmreset first halts the core, so that the core reset cuts no AXI access: a halted core has none in
-   // flight on its LSU and IFU ports, and the reset also waits for an abstract memory command that is on
-   // the system bus. The exceptions are a forced halt (mfdht) and an MPC run request that overtakes an MPC
-   // halt. The wait has no limit, and a write of ndmreset = 0 does not end it.
+   // ndmreset first halts the core, so that the core reset cuts no AXI access of the core's own ports or of
+   // an abstract memory command: a halted core has none in flight on its LSU and IFU ports, and the reset also
+   // waits for such a command that is on the system bus. The exceptions are a forced halt (mfdht) and an MPC
+   // run request that overtakes an MPC halt. The wait has no limit, and a write of ndmreset = 0 does not end it.
    // The core holds the halt request until it halts, and a core reset drops it, so it is sent again when the
    // core leaves reset. It is one clock wide, as dbg_halt_req must be, and it is not sent on the clock after
    // the haltreq pulse of a dmcontrol write.
