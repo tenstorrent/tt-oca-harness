@@ -9,7 +9,9 @@ ovrd=1/val=1, ovrd=0/val=1 and idle, with the overridden reset both released
 and asserted by its own source where the bench can arrange that, and requires
 the reset that mux feeds, and only that one, to follow. The warm override is
 also driven asserted. The cool override is driven once more, released while the
-isolation sequence asserts the cool reset, which the sibling does not do. The
+isolation sequence asserts the cool reset, which the sibling does not do. That
+sequence takes the primary reset low, which clears the cold scratch register, so
+the register is read 0 and loaded again after the leg. The
 cold leg comes last: its override resets the whole
 SMC, so the leaf waits for the cold chain and the fuse sense to come back and
 reads the cold scratch register cleared. `SS_COLD_RESET_N` is written all ones
@@ -283,6 +285,9 @@ class smc_jtag_reset_ovrd_walk_test_seq(SmcCsrSeq):
         await self.csr_read("FLR_LATCH_CLEARED", FLR_LATCH, expected=0)
         await self.csr_restore("FLR_DELAY", FLR_DELAY)
         await self.csr_restore("FLR_HOLD", FLR_HOLD)
+        # clk_rst.adoc: the sequence's cool reset feeds the primary reset, which resets the
+        # cold scratch register.
+        await self.csr_read("SCRATCH_COLD_POST_COOL", SCRATCH_COLD_0, expected=0)
         self._sources_idle(dut)
         return rest + _PIN_BOUND
 
@@ -425,12 +430,17 @@ class smc_jtag_reset_ovrd_walk_test_seq(SmcCsrSeq):
             "CHK-JTAG-OVRD-WALK-COOL: with the isolation sequence asserting the cool reset, val=1 "
             "with ovrd=0 left rst_cool_no at 0 for %d edges, ovrd=1/val=1 raised it and held it "
             "at 1 for %d edges, and dropping ovrd returned it to 0, where the sequence held it "
-            "for another %d edges; ISOLATE_REQ_SMC_REG read 1 and was cleared",
+            "for another %d edges; ISOLATE_REQ_SMC_REG read 1 and was cleared, and SCRATCH_COLD_0 "
+            "0x%x→0",
             _PIN_BOUND,
             _PIN_BOUND,
             hold_left,
+            _COLD_PAT,
         )
 
+        # The cool leg left the register at 0. Without this reload it would read 0 after the
+        # cold leg whether or not the cold override cleared it.
+        await self.csr_write_readback("SCRATCH_COLD_PRE_COLD", SCRATCH_COLD_0, _COLD_PAT)
         await self.csr_write_readback("SCRATCH_WARM_PRE_COLD", SCRATCH_COLD_WARM_0, _WARM_PAT)
         # clk_rst.adoc: the primary reset clears SS_COLD_RESET_N. The register is moved off
         # its reset value first, so the return below is not the value it already held.
@@ -505,11 +515,13 @@ class smc_jtag_reset_ovrd_walk_test_seq(SmcCsrSeq):
             "delayed fuse_reset_n before the fuse sense finished; dropped %d edges after sense "
             "done (bench bound, no documented count), both stayed 1; the chain and sense came "
             "back, SS_COLD_RESET_N written 0x%x before the override read 0x%x after it with "
-            "tb_ss_cold_reset_n at the same value, and SCRATCH_COLD_0 read 0 then took 0x%x",
+            "tb_ss_cold_reset_n at the same value, and SCRATCH_COLD_0, loaded with 0x%x before the "
+            "override, read 0 then took 0x%x",
             early_rise,
             _FUSE_SETTLE,
             _SS_ALL_RELEASED,
             SS_COLD_RESET,
+            _COLD_PAT,
             _COLD_PAT,
         )
 

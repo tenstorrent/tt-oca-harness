@@ -12,7 +12,7 @@ Read-write registers of these blocks that are left out:
 * no single-bit control, only counts, thresholds, addresses or data: I2C HOST_FIFO_CONFIG,
   TARGET_FIFO_CONFIG, TIMING0 to TIMING4, TARGET_ID and HOST_TIMEOUT_CTRL; UART ECR and SCR; log
   engine LOG_REGION_SIZE, LOG_REGION_ADDR and LOG_WRITE_ADDR; EFUSE_PROGRAM_ADDR and
-  EFUSE_READ_ADDR. SCR and EFUSE_READ_ADDR serve as witnesses;
+  EFUSE_READ_ADDR. SCR, LOG_REGION_SIZE and EFUSE_READ_ADDR serve as witnesses;
 * GPIO DATA_CTRL: its bits drive the pads and enable interrupts;
 * EFUSE_PROGRAM_CTRL: its bits arm a fuse program.
 
@@ -37,9 +37,13 @@ compared. What is compared rests on the register descriptions alone:
   target.
 
 Each target gets a lane-off write that carries its set word while it holds the set word, and
-another while it holds the clear word. The data differ from the witness word both times.
+another while it holds the clear word. The witness word differs from the set word and from 0, the
+clear word, in a writable bit, so either word would show in the witness if it reached it.
 
-Fields the walk leaves at 0 in every write, and why:
+On the targets whose reset word is 0 the restored word equals the clear word, so the last read
+there shows nothing the clear read did not.
+
+Fields the walk leaves at 0 in every write to a target, and why:
 
 * ACCESS_FILTER requirements: with both at AxPROT 0, the AxPROT of every access here, an enabled
   filter still admits the walk.
@@ -86,6 +90,11 @@ class Target:
     witness_word: int
 
 
+def _mask(reg: RdlReg, *names: str) -> int:
+    fields = {field.name: field for field in reg.fields}
+    return sum(fields[name].mask for name in names)
+
+
 def _target(block: str, path: str, fields: tuple[str, ...], witness: str, value: int) -> Target:
     """A target whose set word fills `fields`; `value` goes to the witness.
 
@@ -98,7 +107,9 @@ def _target(block: str, path: str, fields: tuple[str, ...], witness: str, value:
     for name in fields:
         word |= by_name[name].mask
     assert value & ~other.rw_mask == 0, f"{witness}: {value:#x} is outside its read-write fields"
-    assert (word ^ value) & other.rw_mask, f"{path}: the written word would not show in {witness}"
+    # Either word written to the target must change the witness if it reached it.
+    for data in (word, 0):
+        assert (data ^ value) & other.rw_mask, f"{path}: {data:#x} equals its witness word"
     return Target(block, reg, word, other, value)
 
 
@@ -119,7 +130,8 @@ def build_targets() -> tuple[Target, ...]:
         filt = rdl_register(f"{base}/ACCESS_FILTER").reset_word
         add("GPIO", base, "DATA_CTRL_ENABLE", "ACCESS_FILTER", filt)
         requirements = ("awprot_requirement", "arprot_requirement")
-        add("GPIO", base, "ACCESS_FILTER", "DATA_CTRL_ENABLE", 0, skip=requirements)
+        enables = _mask(rdl_register(f"{base}/DATA_CTRL_ENABLE"), "use_reg_tx", "use_reg_rx")
+        add("GPIO", base, "ACCESS_FILTER", "DATA_CTRL_ENABLE", enables, skip=requirements)
     for i in range(I2C_NUM):
         base = f"smc_i2c_wrap/i2c[{i}]"
         for name in (
@@ -138,7 +150,9 @@ def build_targets() -> tuple[Target, ...]:
         ctrl = "smc_i2c_wrap/i2c_ctrl_regs"
         other = f"I2C_CTRL[{(i + 1) % I2C_NUM}]"
         skip = ("I2C_EN", "I2C_CONTROLLER_MODE_EN")
-        add("I2C-CTRL", ctrl, f"I2C_CTRL[{i}]", other, 0, skip=skip)
+        # The set word is SMBUS_EN alone. The pad direction routes nothing while I2C_EN is 0.
+        direction = _mask(rdl_register(f"{ctrl}/{other}"), "I2C_CONTROLLER_MODE_EN")
+        add("I2C-CTRL", ctrl, f"I2C_CTRL[{i}]", other, direction, skip=skip)
     for i in range(UART_NUM):
         base = f"smc_uart_wrap/uart_log_engine_wrap[{i}]/uart"
         # SCR keeps its offset while LCR.DLAB is set.
@@ -147,7 +161,8 @@ def build_targets() -> tuple[Target, ...]:
     for i in range(UART_NUM):
         base = f"smc_uart_wrap/uart_log_engine_wrap[{i}]/log_engine"
         add("LOG-ENGINE", base, "CTRL", "INTR_ENABLE", 0x10)
-        add("LOG-ENGINE", base, "INTR_ENABLE", "CTRL", 0x0)
+        # CTRL has one bit, too few for a witness.
+        add("LOG-ENGINE", base, "INTR_ENABLE", "LOG_REGION_SIZE", 0xA_5A42)
     for i in range(TELEMETRY_NUM):
         base = f"smc_telemetry_receiver_wrap/telemetry_receiver[{i}]"
         add("TELEMETRY", base, "INTR_ENABLE", "CTRL", 0x5A_3000)

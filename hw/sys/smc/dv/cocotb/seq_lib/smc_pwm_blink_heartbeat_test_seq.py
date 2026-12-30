@@ -19,9 +19,15 @@ number of steps and a step that is a whole number of used units, so every pulse 
 those sentences. pwm.rdl does not say what happens at the end of the range when the last step goes
 past B, or past the 16-bit range; those settings are driven and their widths logged.
 
+The constant settings take their A, B and Y from the same draw as the heartbeats, so a heartbeat or
+a blink that runs where it must not moves a pulse by at least one used unit within the recording.
+
 The recording of a setting starts before PWM_EN is written, while every channel idles. The enable
 lands anywhere in a period and cuts at most one pulse short, so the first duty cycle is held for X
-or X+1 whole pulses; every later run is held to its exact length.
+or X+1 whole pulses; every later run is held to its exact length. pwm.rdl does not say how a pulse
+counts whose leading edge falls on the clock of the enable. With CLK_DIV 0 and the leading edge in
+the last slice of the period that pulse is whole and comes on top of the X+1, so that phase is
+drawn only with CLK_DIV above 0, where the enable cuts the pulse short.
 
 PWM_PARAM.PHASE_DELAY is the "Phase delay of the PWM leading edge". The four channels share one
 phase counter, so with all four enabled each leading edge is graded by its distance from the
@@ -43,6 +49,7 @@ from .smc_pwm_sanity_test_seq import (
     ALERT_TEST,
     ALL_CH,
     FUSE_SENSE_MAX_CYCLES,
+    LOCKED_REGS,
     NUM_CH,
     PWM_CFG,
     PWM_CTRL,
@@ -53,6 +60,7 @@ from .smc_pwm_sanity_test_seq import (
     _cfg_word,
     _chan_addr,
     _pad_en,
+    _rw_mask,
 )
 
 CHK_ORDER = (
@@ -89,6 +97,9 @@ MAX_PERIOD = (CLK_DIV_RANGE[1] + 1) << (DC_RESN_RANGE[1] + 1)
 CLAIM_BOUND = 4 * MAX_PERIOD
 
 TARGET = "BLINK_PARAM_0"
+#: The data of the partial writes. Every byte lane differs from the pattern of every register that
+#: has writable bits in that lane, so a write that lands in writable bits of another register shows.
+STROBE_DATA = 0x9F9F_6060
 #: Strobes of the partial writes to TARGET; 0x0 enables no byte lane.
 STROBES = (0x0, 0x1, 0x2, 0x4, 0x8, 0x3, 0xC, 0x6, 0x7, 0xE)
 
@@ -159,12 +170,14 @@ class Setting:
         )
 
 
-def _draw_channel(rng: random.Random, kind: str, dc_resn: int, phased: bool) -> Channel:
+def _draw_channel(
+    rng: random.Random, kind: str, clk_div: int, dc_resn: int, phased: bool
+) -> Channel:
     unused = 15 - dc_resn
     top = (1 << (dc_resn + 1)) - 1
     low = rng.getrandbits(unused)
     x, y = rng.randint(0, 2), rng.randint(0, 2)
-    if kind in (HTBT_UP, HTBT_DOWN):
+    if kind not in (BLINK_UP, BLINK_DOWN):
         steps = rng.randint(2, min(4, top - 1))
         step = rng.randint(1, (top - 1) // steps)
         lo = rng.randint(1, top - steps * step)
@@ -179,7 +192,9 @@ def _draw_channel(rng: random.Random, kind: str, dc_resn: int, phased: bool) -> 
         words.reverse()
     if kind == HTBT_FLAT:
         words[1] = words[0]
-    phase = (rng.randint(1, top) << unused) | rng.getrandbits(unused) if phased else 0
+    # The module docstring says why the last slice needs CLK_DIV above 0.
+    last = top if clk_div else top - 1
+    phase = (rng.randint(1, last) << unused) | rng.getrandbits(unused) if phased else 0
     return Channel(kind, words[0], words[1], x, y, phase)
 
 
@@ -190,13 +205,14 @@ def draw_settings(rng: random.Random, kinds: tuple[str, ...], count: int) -> lis
     for k in range(count):
         half = (k // len(kinds)) & 1
         dc_resn = rng.randint(*DC_RESN_RANGE)
+        clk_div = rng.randint(*CLK_DIV_RANGE)
         settings.append(
             Setting(
-                rng.randint(*CLK_DIV_RANGE),
+                clk_div,
                 dc_resn,
                 invert ^ (ALL_CH if (k + half) & 1 else 0),
                 tuple(
-                    _draw_channel(rng, kinds[(ch + k) % len(kinds)], dc_resn, bool(half))
+                    _draw_channel(rng, kinds[(ch + k) % len(kinds)], clk_div, dc_resn, bool(half))
                     for ch in range(NUM_CH)
                 ),
             )
@@ -373,12 +389,19 @@ class smc_pwm_blink_heartbeat_test_seq(SmcCsrSeq):
             await self.csr_write_readback(f"{label}_LOAD", addr, pattern)
         addr, pattern = next((a, p) for label, a, p, _ in RW_ENTRIES if label == TARGET)
         others = [entry for entry in RW_ENTRIES if entry[0] != TARGET]
-        data = ~pattern & 0xFFFF_FFFF
-        assert all(data != p for _, _, p, _ in others), "a neighbour holds the written data"
+        for (label, _addr, held, _reset), (_label, reg, *_) in zip(RW_ENTRIES, LOCKED_REGS):
+            mask = _rw_mask(reg)
+            for lane in (0xFF << shift for shift in range(0, 32, 8)):
+                assert not mask & lane or (STROBE_DATA ^ held) & mask & lane, (
+                    f"{label} holds the strobed data on the lane {lane:#010x}"
+                )
+            assert held not in (0, 1 & mask), f"{label} holds an ALERT_TEST word"
         seen = []
         for wstrb in STROBES:
             await self.csr_write(f"{TARGET}_RELOAD", addr, pattern)
-            resp = await self.csr_write_observed(f"{TARGET}_S{wstrb:X}", addr, data, wstrb=wstrb)
+            resp = await self.csr_write_observed(
+                f"{TARGET}_S{wstrb:X}", addr, STROBE_DATA, wstrb=wstrb
+            )
             after = await self.csr_read(f"{TARGET}_S{wstrb:X}_RB", addr)
             seen.append(f"0b{wstrb:04b}: {RESP_NAME[resp]} read 0x{after:08x}")
             for label, other, held, _reset in others:
@@ -396,7 +419,7 @@ class smc_pwm_blink_heartbeat_test_seq(SmcCsrSeq):
             "not compared: %s",
             TARGET,
             pattern,
-            data,
+            STROBE_DATA,
             "; ".join(seen),
         )
         self._chk(

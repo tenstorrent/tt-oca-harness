@@ -951,7 +951,7 @@ feature rows.
 |`smc_default_reg_rd_test` |2 |Run a compact OSS-safe default-register read sweep.
 |`smc_ext_interrupts_pin_test` |2 |ext_interrupts_i[0] after prim_sync3.
 |`smc_fw_plic_claim_test` |2 |Firmware programs the cluster PLIC and claims ext_interrupts_i[0] through it; its handler's claim count reads 0 at the end of the quiet window, with the pins low, and 1 or more after they rise.
-|`smc_periph_lane_off_write_walk_test` |3 |Writes with the byte lane of the control bits off, to 197 control registers over every GPIO, I2C, UART, log-engine, telemetry-receiver and eFuse control instance: another register of the block keeps its word and the target still reads back full-width writes; the response and the target's word are logged.
+|`smc_periph_lane_off_write_walk_test` |3 |Writes with the byte lane of the control bits off, to 197 control registers over every GPIO, I2C, UART, log-engine, telemetry-receiver and eFuse control instance: one witness register per target keeps its word and the target still reads back full-width writes; the response and the target's word are logged.
 |`smc_periph_regblock_sweep_test` |3 |The peripheral register blocks no other leaf writes -- AVSBus, telemetry, system timer, eFuse interface, DMA configuration and the log-engine region registers -- cycled against their RDL contract and restored.
 |`smc_pwm_blink_heartbeat_test` |2 |PWM blink and heartbeat on pads 59 to 62 for seeded settings: every pulse of each channel at the width and with the phase delay `pwm.rdl` gives, up and down, at both `INVERT` levels; constant duty with `BLINK_EN` 0; strobed writes to one register and `ALERT_TEST` writes leave the other registers alone.
 |`smc_pwm_sanity_test` |2 |PWM register reset, read/write and decoded extent; channel i on GPIO pad 59+i while `PWM_CTRL.CTRL.PAD_EN[i]` is set, with period, active time and phase graded on the pads for seeded configurations, the `INVERT` idle level, software veto, `REGWEN` lock and release; Cool Reset Out sits on pad 64.
@@ -2877,7 +2877,8 @@ counter clock.
 
 *Randomization*: RAND-REP; the seed draws twelve settings: `CFG.CLK_DIV` 0 to 3, `CFG.DC_RESN` 2 to
 4, the `INVERT` bits, and per channel the duty cycles A and B (at least one used unit each), X and Y
-0 to 2 for a blink, the number and size of the steps for a heartbeat, and the phase. Which kind of
+0 to 2 for a blink, the number and size of the steps for a heartbeat and for a constant setting, and
+the phase. Which kind of
 modulation a channel runs in a setting is fixed, so every seed gives each channel every kind. The
 strobed writes and the heartbeats that pass their end are directed.
 
@@ -2888,9 +2889,10 @@ a phase delay.
 *Test Coverage*:
 
 * Fifteen registers (`CFG`, `PWM_EN`, `INVERT` and every `PWM_PARAM`, `DUTY_CYCLE` and `BLINK_PARAM`
-  instance) hold distinct patterns. `BLINK_PARAM_0` takes ten writes of its complement with WSTRB
+  instance) hold distinct patterns. `BLINK_PARAM_0` takes ten writes of 0x9F9F_6060 with WSTRB
   0x0, each single lane, 0x3, 0xC, 0x6, 0x7 and 0xE. The other fourteen registers must keep their
-  patterns after each. The response and the word `BLINK_PARAM_0` then reads are logged as
+  patterns after each. The data differ from every pattern in each byte lane where that register has
+  writable bits, so a write that lands in one of them shows. The response and the word `BLINK_PARAM_0` then reads are logged as
   `OBS-PWM-STROBE`: no document states how the PWM registers take a partial or a zero strobe.
   `ALERT_TEST` is written 1 and 0 and all fifteen patterns must hold; the SMC does not connect the
   PWM alert, so nothing else shows the write.
@@ -2905,7 +2907,10 @@ a phase delay.
   (`pwm.rdl`). B-A is a whole number of steps and a step is a whole number of used units, so each
   pulse has one expected width.
 * The first duty cycle is A. The enable cuts at most one pulse short, so it lasts X or X+1 whole
-  pulses, and with X 0 the first whole pulse may already be the second duty cycle.
+  pulses, and with X 0 the first whole pulse may already be the second duty cycle. `pwm.rdl` does not
+  say how a pulse counts whose leading edge falls on the clock of the enable. With `CLK_DIV` 0 and
+  the phase in the last slice of the period that pulse is whole and precedes X+1 more, so that phase
+  is drawn only with `CLK_DIV` above 0.
 * Phase: `PHASE_DELAY` is the "Phase delay of the PWM leading edge, in units of 2^(-16) PWM cycles"
   (`pwm.rdl`). The channels share one phase counter, so in each of the eight settings the leading
   edge of channels 1 to 3 must lie the difference of the used phase bits, in clocks, from that of
@@ -2913,6 +2918,8 @@ a phase delay.
 * Four settings give each channel `HTBT_EN` 1 with `BLINK_EN` 0, both 0 with B different from A, a
   heartbeat with A equal to B, and `BLINK_EN` 1 with `PWM_EN` 0. The first three hold A
   (`pwm.rdl`, `BLINK_EN`: "If cleared, the output duty cycle will remain constant at DUTY_CYCLE.A");
+  Y+1 is a whole number of used units there, so a heartbeat that ran would change the pulse width
+  after at most three pulses;
   the last holds the idle level `INVERT` selects (`periphs.adoc`, PWM Registers).
 * Heartbeats whose last step passes B, or passes 0 or 0xFFFF, run on every channel and their active
   clocks per period are logged as `OBS-PWM-HEARTBEAT-ENDS`: `pwm.rdl` does not state the duty cycle
@@ -2949,7 +2956,8 @@ holds. Enrolled in: `all`, `hosted`.
 *Scope limit*: The response to a partial or zero strobe, the word it leaves, and a heartbeat whose
 last step passes its end are logged, not compared. The PWM alert has no connection in the SMC, so
 an `ALERT_TEST` write is shown only to leave the other registers alone. The phase
-of channel 0 against the phase counter is not visible on a pad and is not graded. The length of the
+of channel 0 against the phase counter is not visible on a pad and is not graded. A phase in the last
+slice of the period is not run with `CLK_DIV` 0. The length of the
 period is graded by `smc_pwm_sanity_test`.
 
 '''''
@@ -19646,8 +19654,8 @@ Verilator (cocotb).
 * Per-subsystem legs are observed on `ss_reset_ctrl_o[i]` after the mux. The walked pin must move while the other 31 pins of the same vector hold their level, which fails on a wrong bit position in the DV-owned slice table, a swapped ovrd/val half or an override that reaches a neighbour. `SS_WARM_RESET_N` resets released, so the warm walk runs first against the reset value and then with the register asserting one subsystem at a time; `SS_COLD_RESET_N` resets asserted, so the cold walk runs first against the reset value and then with the register written all ones. Both registers are read unchanged across each walk, so the overrides do not write them, and both are restored.
 * The warm leg asserts the warm reset alone: `tb_rst_warm_smc_clk_n` drops while `rst_primary_smc_clk_no`, `rst_cool_no` and the delayed `fuse_reset_n` (`tb_fuse_reset_n`, the `smc_fuse_reset_n_delayed_o` port) stay released on each of 32 edges, twice the 16 stages of the delayed output, so the warm override acts downstream of the fuse reset.
 * The fuse leg moves every consumer of the fuse reset, because `smc_reset_unit` applies the fuse override once (`clk_rst.adoc`, Primary and Warm Reset): `tb_rst_warm_smc_clk_n` and the delayed `fuse_reset_n` both drop with ovrd=1/val=0 and both return with val=1, the delayed output at least 16 `clk_smc_i` edges after the assertion (its 16 stages) and at least 18 after the release (the deassertion is synchronised to `clk_smc_i` ahead of the 16 stages, and a synchroniser has at least two), while `rst_primary_smc_clk_no` and `rst_cool_no` stay released. `SCRATCH_COLD_WARM_0` clears and `SCRATCH_COLD_0` keeps its pattern after each of the two legs.
-* The cool leg runs before the cold leg. `ISOLATE_REQ_FLR_COUNTER_VALUE` and `ISOLATE_REQ_FLR_RESET_COUNTER_VALUE` are loaded and `isolate_sequence_trigger_i` is raised, so the isolation sequence asserts the cool reset and holds it for 0x800 reference clocks (`clk_rst.adoc`, Isolation Sequence and Cool Reset). Inside that hold `rst_cool_no` must stay 0 with val=1 and ovrd=0, rise with ovrd=1/val=1, and fall again when ovrd drops, which shows the sequence still asserted it; it then returns to 1 when the hold ends. `smc_jtag_reset_ctrl_test` drives this mux only with its source released. `ISOLATE_REQ_SMC_REG` reads 1 afterwards and is cleared, and both counts are restored to 0.
-* The cold leg comes last because it resets the whole SMC: `rst_cold_stable_ref_clk_no`, the primary and the warm reset assert with `powergood_stable_o` held and every reset source idle (`rst_cold_ni`, `rst_cool_ni`, `powergood_i`, `isolate_sequence_trigger_i`, `sep_wdt_reset_n_i`). After the override releases, the eFuse controller re-senses and holds the warm reset; the fuse override at val=1 releases the warm reset and then, at least 18 edges after the override, the delayed `fuse_reset_n`, with `tb_fuse_sense_done` still 0 when the delayed output rises, and is dropped once the sense completes. `SS_COLD_RESET_N` is written all ones and read back before the cold override, with the pins following; after the leg the register reads its reset value and the pins show it (`clk_rst.adoc`: "the primary reset clears `SS_COLD_RESET_N`, so each `ss_reset_ctrl_o[i].cold_reset_n` asserts"), and `SCRATCH_COLD_0` reads 0 and takes a pattern again.
+* The cool leg runs before the cold leg. `ISOLATE_REQ_FLR_COUNTER_VALUE` and `ISOLATE_REQ_FLR_RESET_COUNTER_VALUE` are loaded and `isolate_sequence_trigger_i` is raised, so the isolation sequence asserts the cool reset and holds it for 0x800 reference clocks (`clk_rst.adoc`, Isolation Sequence and Cool Reset). Inside that hold `rst_cool_no` must stay 0 with val=1 and ovrd=0, rise with ovrd=1/val=1, and fall again when ovrd drops, which shows the sequence still asserted it; it then returns to 1 when the hold ends. `smc_jtag_reset_ctrl_test` drives this mux only with its source released. `ISOLATE_REQ_SMC_REG` reads 1 afterwards and is cleared, and both counts are restored to 0. The sequence's cool reset feeds the primary reset (`clk_rst.adoc`), which resets the cold scratch register, so `SCRATCH_COLD_0` reads 0 after the leg.
+* The cold leg comes last because it resets the whole SMC: `rst_cold_stable_ref_clk_no`, the primary and the warm reset assert with `powergood_stable_o` held and every reset source idle (`rst_cold_ni`, `rst_cool_ni`, `powergood_i`, `isolate_sequence_trigger_i`, `sep_wdt_reset_n_i`). After the override releases, the eFuse controller re-senses and holds the warm reset; the fuse override at val=1 releases the warm reset and then, at least 18 edges after the override, the delayed `fuse_reset_n`, with `tb_fuse_sense_done` still 0 when the delayed output rises, and is dropped once the sense completes. `SS_COLD_RESET_N` is written all ones and read back before the cold override, with the pins following; after the leg the register reads its reset value and the pins show it (`clk_rst.adoc`: "the primary reset clears `SS_COLD_RESET_N`, so each `ss_reset_ctrl_o[i].cold_reset_n` asserts"), and `SCRATCH_COLD_0`, loaded again and read back before the override, reads 0 and takes a pattern again.
 * The cold mux is not asked to release a cold reset the pin asserts: the bench models clocked from `rst_cold_ni` would reset while the SMC kept running. Not DTP `IC_RESET`, the boot-stall JTAG override or any reset the pins drive.
 
 *Test Procedure*:
@@ -19657,8 +19665,8 @@ Verilator (cocotb).
 . For `ss_warm_reset_n[1..31]`: ovrd=1/val=0 drops that pin with the other 31 held 1; ovrd=1/val=1 returns it; ovrd=0/val=1 and then 0 hold the vector released. Then for `ss_warm_reset_n[0..31]`: write `SS_WARM_RESET_N` with that bit clear, require the pin low, ovrd=1/val=1 must raise it, ovrd=0 must drop it again; restore the register.
 . For `ss_cold_reset_n[0..31]` at the register reset: ovrd=1/val=1 raises only that pin and ovrd=0 drops it. Write `SS_COLD_RESET_N` all ones and repeat the released walk of step 2 over `ss_cold_reset_n[0..31]`; read the register unchanged and restore it, requiring the pins to follow.
 . Write patterns to `SCRATCH_COLD_0` and `SCRATCH_COLD_WARM_0`. Warm ovrd=1/val=0 must drop the SMC-clock warm reset with the primary reset, `rst_cool_no` and the delayed `fuse_reset_n` held 1; val=1 and the release must return it. Read the warm scratch cleared and the cold scratch kept. Rewrite the warm scratch; fuse ovrd=1/val=0 must drop the warm reset and, at least 16 edges after the write, the delayed `fuse_reset_n`, with the primary reset and `rst_cool_no` held 1; val=1 must return both, the delayed output at least 18 edges later; the release must hold both at 1. Read the warm scratch cleared and the cold scratch kept.
-. Load the two isolation counts and raise `isolate_sequence_trigger_i`. When `rst_cool_no` falls, cool ovrd=0/val=1 must leave it 0 for 64 edges, ovrd=1/val=1 must raise it and hold it for 64 edges, and ovrd=0 must drop it; with the packed override at 0 it stays 0 for 64 edges and then rises when the hold count ends. Lower the trigger, wait for the primary and warm resets and the fuse sense, read `ISOLATE_REQ_SMC_REG` 1, clear it and restore both counts.
-. Write `SS_COLD_RESET_N` all ones, read it back and require `ss_cold_reset_n[0..31]` to follow. Cold ovrd=1/val=0 must take `rst_cold_stable_ref_clk_no`, the primary and the warm reset low with `powergood_stable_o` held 1; val=1 must release the chain and the override is then dropped. Once the primary reset returns, `tb_fuse_sense_done`, the warm reset and the delayed `fuse_reset_n` must read 0; fuse ovrd=1/val=1 must raise the delayed `fuse_reset_n` at least 18 edges later with the warm reset already 1 and `tb_fuse_sense_done` still 0; wait for the sense, hold both at 1 for 64 further edges (a bench bound by which the fuse-control path has released its own reset, which no probe shows under the override; no document gives the count), drop the override, require `ss_cold_reset_n[0..31]` and a read of `SS_COLD_RESET_N` at the register reset value, then read both scratch registers cleared and write the cold scratch again.
+. Load the two isolation counts and raise `isolate_sequence_trigger_i`. When `rst_cool_no` falls, cool ovrd=0/val=1 must leave it 0 for 64 edges, ovrd=1/val=1 must raise it and hold it for 64 edges, and ovrd=0 must drop it; with the packed override at 0 it stays 0 for 64 edges and then rises when the hold count ends. Lower the trigger, wait for the primary and warm resets and the fuse sense, read `ISOLATE_REQ_SMC_REG` 1, clear it and restore both counts. Read `SCRATCH_COLD_0` 0.
+. Write patterns to both scratch registers and read them back. Write `SS_COLD_RESET_N` all ones, read it back and require `ss_cold_reset_n[0..31]` to follow. Cold ovrd=1/val=0 must take `rst_cold_stable_ref_clk_no`, the primary and the warm reset low with `powergood_stable_o` held 1; val=1 must release the chain and the override is then dropped. Once the primary reset returns, `tb_fuse_sense_done`, the warm reset and the delayed `fuse_reset_n` must read 0; fuse ovrd=1/val=1 must raise the delayed `fuse_reset_n` at least 18 edges later with the warm reset already 1 and `tb_fuse_sense_done` still 0; wait for the sense, hold both at 1 for 64 further edges (a bench bound by which the fuse-control path has released its own reset, which no probe shows under the override; no document gives the count), drop the override, require `ss_cold_reset_n[0..31]` and a read of `SS_COLD_RESET_N` at the register reset value, then read both scratch registers cleared and write the cold scratch again.
 
 *Checkers*:
 
@@ -19670,8 +19678,8 @@ Verilator (cocotb).
 |`CHK-JTAG-OVRD-WALK-SS-COLD` |At the register reset each `ss_cold_reset_n[0..31]` went 0→1→0 through ovrd=1/val=1 alone; with `SS_COLD_RESET_N` written all ones each went 1→0→1 through its own override with the other 31 pins held 1; the register read unchanged and the pins followed its restore
 |`CHK-JTAG-OVRD-WALK-WARM` |The warm override asserted and released only the warm reset, with the primary reset, `rst_cool_no` and the delayed `fuse_reset_n` at 1 on each of 32 edges; `SCRATCH_COLD_WARM_0` cleared and `SCRATCH_COLD_0` kept its pattern
 |`CHK-JTAG-OVRD-WALK-FUSE` |The fuse override asserted and released the warm reset and the delayed `fuse_reset_n`, the delayed output at least 16 edges after the assertion and at least 18 after the release, with the primary reset and `rst_cool_no` at 1; `SCRATCH_COLD_WARM_0` cleared and `SCRATCH_COLD_0` kept its pattern
-|`CHK-JTAG-OVRD-WALK-COOL` |With the isolation sequence asserting the cool reset, `rst_cool_no` stayed 0 with val=1 and ovrd=0, was 1 with ovrd=1/val=1, returned to 0 when ovrd dropped, and rose when the sequence's hold ended
-|`CHK-JTAG-OVRD-WALK-COLD` |The cold override took the cold chain, primary and warm resets low with `powergood_stable_o` and every source idle; after release the fuse override released the warm reset and the delayed `fuse_reset_n` before the fuse sense finished, the chain and sense recovered, `SS_COLD_RESET_N`, written all ones and read back before the override, read its reset value with the subsystem cold pins at that value, `SCRATCH_COLD_0` read 0 and accepted a pattern again
+|`CHK-JTAG-OVRD-WALK-COOL` |With the isolation sequence asserting the cool reset, `rst_cool_no` stayed 0 with val=1 and ovrd=0, was 1 with ovrd=1/val=1, returned to 0 when ovrd dropped, and rose when the sequence's hold ended; `SCRATCH_COLD_0`, which held its pattern before the leg, read 0
+|`CHK-JTAG-OVRD-WALK-COLD` |The cold override took the cold chain, primary and warm resets low with `powergood_stable_o` and every source idle; after release the fuse override released the warm reset and the delayed `fuse_reset_n` before the fuse sense finished, the chain and sense recovered, `SS_COLD_RESET_N`, written all ones and read back before the override, read its reset value with the subsystem cold pins at that value, `SCRATCH_COLD_0`, loaded with a pattern and read back before the override, read 0 and accepted a pattern again
 |`CHK-JTAG-OVRD-WALK-BASIC` |Ledger line: all six legs completed
 |===
 
@@ -50280,8 +50288,8 @@ Drive `smc_regblock_byte_lane_write_sweep_test_seq`. Each checker below is a nam
 draws nothing from the seed.
 
 *Objective*: On every instance of the GPIO, I2C, UART, log-engine, telemetry-receiver and eFuse
-control register blocks, a write with the byte lane of the control bits off leaves the other
-registers of the block alone and the block still takes and returns full-width writes.
+control register blocks, a write with the byte lane of the control bits off leaves one other register,
+the witness of that target, alone, and the target still takes and returns full-width writes.
 
 *Test Coverage*:
 
@@ -50294,7 +50302,8 @@ registers of the block alone and the block still takes and returns full-width wr
 * Each target is written its set word with every lane on and read back, then takes a lane-off write
   of that word. It is written 0 with every lane on and read back, and takes the same lane-off
   write again. It is then restored and read back. The full-width writes are compared over the plain
-  read-write fields of the generated map.
+  read-write fields of the generated map. On 128 targets the restored word is 0, the word the clear
+  write left, so the last read shows nothing there that the clear read did not.
 * These are the registers of the seven blocks that hold a single-bit plain read-write control.
   Read-write registers left out: I2C `HOST_FIFO_CONFIG`, `TARGET_FIFO_CONFIG`, `TIMING0` to
   `TIMING4`, `TARGET_ID` and `HOST_TIMEOUT_CTRL`, UART `ECR` and `SCR`, log-engine `LOG_REGION_SIZE`,
@@ -50306,14 +50315,16 @@ registers of the block alone and the block still takes and returns full-width wr
 * A lane-off write has WSTRB 0x0. On the eFuse block it has WSTRB 0x1, because the AXI-Lite to APB
   bridge in front of that block answers a write with WSTRB 0x0 itself and passes nothing on; the
   enable bits of the three eFuse targets are in lane 3.
-* A witness, another read-write register of the same block, holds a word that differs from the one
-  the lane-off writes carry. It must read that word after each lane-off write and after the restore.
+* Each target has one witness, another read-write register of the same block. It holds a word that
+  differs in a writable bit from the set word, which both lane-off writes carry, and from 0, the
+  clear word. It must read that word after each lane-off write and after the restore. The remaining
+  registers of the block are not read.
 * The response to a lane-off write and the word the target then reads are logged as
   `OBS-LANE-OFF-<block>`: the byte-lane rule of `hw/sys/smc/doc/memmap.adoc` (Generated Register
   Blocks) does not list these blocks, and `hw/ip/i2c/doc/memmap.adoc` asks for all four strobes.
-* Held at 0 in every write: the `ACCESS_FILTER` requirements, so an enabled filter still admits this
+* Held at 0 in every write to a target: the `ACCESS_FILTER` requirements, so an enabled filter still admits this
   leaf; I2C `ENABLEHOST` and `ENABLETARGET` and the wrapper's `I2C_EN` and `I2C_CONTROLLER_MODE_EN`,
-  so no controller starts; the write-only `INTR_TEST` bits, `SMBUS_CTRL.SMBALERT`, telemetry
+  so no controller starts (as a witness, `I2C_CTRL` holds `I2C_CONTROLLER_MODE_EN` 1 with `I2C_EN` 0); the write-only `INTR_TEST` bits, `SMBUS_CTRL.SMBALERT`, telemetry
   `BUFFER_POP` and `TELEMETRY_RX_FLUSH` and `efuse_read_go`, where a 1 starts an action. Telemetry
   `TELEMETRY_TX_FLUSH` is written and left out of the compares, since hardware clears it.
 * The I2C, UART and telemetry clock gates are opened first and `CLOCK_GATE_CONTROL` is restored last.
@@ -50331,7 +50342,7 @@ Drive `smc_periph_lane_off_write_walk_test_seq`. Each checker below is a named c
 |`CHK-LANE-OFF-I2C` |The same for the 24 controller targets, with `HOST_NACK_HANDLER_TIMEOUT` as the witness, and `TIMEOUT_CTRL` as its own
 |`CHK-LANE-OFF-I2C-CTRL` |The same for the 3 `I2C_CTRL` registers over `SMBUS_EN`, with the next `I2C_CTRL` as the witness
 |`CHK-LANE-OFF-UART` |The same for the 16 UART targets, `LCR` with `DLAB` set included, with `SCR` as the witness
-|`CHK-LANE-OFF-LOG-ENGINE` |The same for the 8 log-engine targets, with `INTR_ENABLE` as the witness of `CTRL` and the reverse
+|`CHK-LANE-OFF-LOG-ENGINE` |The same for the 8 log-engine targets, with `INTR_ENABLE` as the witness of `CTRL` and `LOG_REGION_SIZE` as that of `INTR_ENABLE`
 |`CHK-LANE-OFF-TELEMETRY` |The same for the 9 telemetry targets, with `CTRL` as the witness of `INTR_ENABLE`, and `INTR_ENABLE` of the other two
 |`CHK-LANE-OFF-EFUSE` |The same for the 3 eFuse targets, with `EFUSE_READ_ADDR` as the witness
 |`CHK-LANE-OFF-RESTORE` |Every GPIO target reads its generated reset word at the end, and `CLOCK_GATE_CONTROL` the word saved at the start
@@ -50342,7 +50353,8 @@ holds. Enrolled in: `all`, `hosted`.
 
 *Scope limit*: Whether a lane-off write leaves its own target unchanged, and its response, are
 logged, not compared, because no document gives them for these blocks. No document says either that
-such a write reaches the block, so a write that is dropped on the way passes. Partial strobes with some
+such a write reaches the block, so a write that is dropped on the way passes. A lane-off write that
+changes a register other than the witness passes too. Partial strobes with some
 lanes on are driven by `smc_regblock_byte_lane_write_sweep_test`.
 
 '''''
