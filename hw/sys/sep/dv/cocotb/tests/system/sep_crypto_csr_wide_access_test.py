@@ -25,11 +25,11 @@ Two contracts apply, one per kind of path:
   so the data-width conversion must return both words: a 64-bit read equals the
   two 32-bit reads of the same words (CHK-WIDE-SPLIT).
 
-`AxSIZE=3` is the whole stimulus. No burst is involved and none is possible:
+The graded 64-bit reads use `AxSIZE=3`; the sideband, held AES and held TRNG
+legs also use `AxSIZE=2`. No burst is involved and none is possible:
 `hw/sys/sep/doc/crypto.adoc` section "Single-Beat Access Only" states that any
 crypto access with a non-zero `AxLEN` is answered DECERR and reaches no
-accelerator. A single 64-bit beat is legal and is what software issues for a
-64-bit load.
+accelerator. A single 64-bit beat is legal.
 
 Golden. The 64-bit read is compared against the two 32-bit reads of the same
 two words, taken from the DUT's own single-beat path -- the path the rest of

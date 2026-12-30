@@ -54,11 +54,14 @@ short name ``ToO`` below):
   transmits is high impedance (``ToO:63``). An x1 RX-only and an x1 dummy
   segment do not drive lanes 3:1 ("`SD[1]` is always an input", ``ToO:29``; an
   x1 command has data on `SD[0]` and `SD[1]` only, ``ToO:138``; "neither side
-  transmits", ``ToO:63``). Lane 0 of these two is logged as INFO-SPI-OE-X1RX and
-  INFO-SPI-OE-DUMMY and not graded: ``ToO:29`` ("for Standard-mode commands
-  `SD[0]` is always configured as an output") and ``ToO:63`` differ for the x1
-  dummy, and ``ToO:31-33`` allows half-duplex Standard-mode commands with no
-  text on lane 0 of an x1 RX-only segment. Open item in the contract document.
+  transmits", ``ToO:63``). Lane 0 of an x1 RX-only and of an x1 dummy segment
+  is logged (INFO-SPI-OE-X1RX, INFO-SPI-OE-DUMMY) and not graded, because
+  OpenTitan gives no single output-enable value for it: for Standard-mode
+  commands `SD[0]` "is always configured as an output" (``ToO:29``), in a
+  dummy segment "neither side transmits" (``ToO:63``), the Standard-mode
+  figures draw `SD[0]` as ``x`` in both segments (``ToO:158``, ``ToO:181``),
+  and managing the impedance of `SD[0]` and `SD[1]` is "not strictly
+  necessary" (``ToO:192``). Open item in the contract document.
 
 The leaf walks the 10 legal SPEED x DIRECTION cells as single segments, then
 one TX cell per SPEED at a CLKDIV above 15, a dummy segment between FIFO
@@ -106,10 +109,10 @@ Checks:
 * CHK-SPI-CHAIN: a CSAAT chain of 2 to 6 segments shows one chip-select-low
   window, its sck count is the sum of the segment counts, and chip select is
   high at the end. Control: two back-to-back CSAAT=0 dummy commands show a
-  chip-select rise between them. Each seed runs a chain at one width, a chain
-  whose data segments change width, and a lane chain: an x1 command byte, an
-  x2 or x4 address of 3 bytes, a dummy segment and x4 data in one
-  chip-select window.
+  chip-select rise between them. Each seed runs a chain of two or more data
+  segments at one width, a chain whose data segments change width, and a lane
+  chain: an x1 command byte, an x2 or x4 address of 3 bytes, a dummy segment
+  and x4 data in one chip-select window.
 * CHK-SPI-SB-FRAME (``SepSpiScoreboard.expect_frame``): each graded frame
   (every legal cell, the dummy segment of the FIFO leg, every chain) has
   exactly the sample edges of its segments, and the monitor holds exactly one
@@ -161,8 +164,8 @@ Checks:
   is 1 (``spi_controller.rdl:124-127``), with the word counts.
 
 FCOV: after a frame passes, the leaf writes one ``spi_lane_fcov`` data record
-per width and direction it graded, and one chain record per chain (0 one
-width, 1 the data width changes).
+per width and direction it graded, and one chain record per chain (0 two or
+more data segments at one width, 1 the data width changes).
 
 Graded window: owner code of this test around each graded segment; closed for
 bring-up, the SPI clean state, the SW_RST helper and every control leg.
@@ -292,7 +295,7 @@ def oe_expect(speed: int, direction: int) -> tuple[int, int]:
     """The stated (pattern, graded lanes) of one segment's data lane enables.
 
     Graded are all four lanes, except lane 0 of an x1 RX-only and an x1 dummy
-    segment, which the leaf logs (``ToO:29``, ``ToO:63``).
+    segment, which the leaf logs (module docstring).
     """
     if direction in (DIR_RX, DIR_DUMMY):
         return (0b0000, 0b1110 if speed == 0 else 0b1111)
@@ -436,11 +439,7 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
         if seg.is_rx:
             seg.rx_bytes = bytes(rng.getrandbits(8) for _ in range(seg.nbytes))
 
-    def _draw_chain(
-        self, rng: SepSeededRng, cells: list[tuple[int, int]], pool: list[tuple[int, int]]
-    ) -> list[Seg]:
-        if all(c == cells[0] for c in cells):
-            cells[-1] = rng.choice([c for c in pool if c != cells[0]])
+    def _draw_chain(self, rng: SepSeededRng, cells: list[tuple[int, int]]) -> list[Seg]:
         segs = []
         for i, (speed, direction) in enumerate(cells):
             if direction == DIR_DUMMY:
@@ -521,7 +520,13 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
                 i, j = rng.sample(range(nseg), 2)
                 cells[i] = (0, rng.choice((DIR_RX, DIR_TX, DIR_BIDIR)))
                 cells[j] = (rng.choice((1, 2)), rng.choice((DIR_RX, DIR_TX)))
-            self.chains.append((clkdiv, width_changes, "chain", self._draw_chain(rng, cells, pool)))
+            if not width_changes:
+                # The width is shared only when the chain has two data segments.
+                data = [c for c in pool if c[1] != DIR_DUMMY]
+                if sum(c in data for c in cells) < 2 or len(set(cells)) < 2:
+                    i, j = rng.sample(range(nseg), 2)
+                    cells[i], cells[j] = rng.sample(data, 2)
+            self.chains.append((clkdiv, width_changes, "chain", self._draw_chain(rng, cells)))
 
         # Lane chain: x1 command byte, x2 or x4 address, dummy, x4 data.
         _, clkdiv = self._draw_clkdiv(rng)
@@ -1054,10 +1059,16 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
                 if (a.speed, a.direction) != (b.speed, b.direction)
             )
             data_speeds = {s.speed for s in segs if s.direction != DIR_DUMMY}
-            if len(segs) < 2 or changes < 1 or int(len(data_speeds) > 1) != width_changes:
+            n_data = sum(s.direction != DIR_DUMMY for s in segs)
+            if (
+                len(segs) < 2
+                or changes < 1
+                or n_data < 2
+                or int(len(data_speeds) > 1) != width_changes
+            ):
                 raise AssertionError(
                     f"CTRL-MISSING seed={seed} CHK-SPI-CHAIN: segs={len(segs)} changes={changes} "
-                    f"data_speeds={sorted(data_speeds)} width_changes={width_changes}"
+                    f"data_segs={n_data} data_speeds={sorted(data_speeds)} width_changes={width_changes}"
                 )
             self._ungraded()
             cfg_rd = await self._configopts(clkdiv)
@@ -1077,7 +1088,7 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
                 f"seed={seed} segs={len(segs)} sck_cycles_in_chain={got} expect={exp} "
                 f"cs_dropped_mid={len(wins) - 1} cs_high_after={cs_high_after} "
                 f"control_cs_rise_between_csaat0={rise} clkdiv={clkdiv} "
-                f"configopts_rd=0x{cfg_rd:08x} changes={changes} "
+                f"configopts_rd=0x{cfg_rd:08x} changes={changes} data_segs={n_data} "
                 f"width_changes={width_changes} chain={','.join(s.fmt() for s in segs)} "
                 f"rx_words={res['rx_read'] + len(drained_words)} "
                 f"err_status=0x{err.got & err.mask:02x} err_mask=0x{err.mask:02x}"
@@ -1121,7 +1132,8 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
         exp_wins = 1 + MUT_LONG_DUMMY_EXTRA_WIN
         line = (
             f"seed={seed} cycles={got} expect={LONG_DUMMY_CYCLES} windows={len(wins)} "
-            f"expect_windows={exp_wins}"
+            f"expect_windows={exp_wins} cs_oe_off={sum(w.cs_oe_off for w in wins)} "
+            f"sck_oe_off={sum(w.sck_oe_off for w in wins)}"
         )
         if len(wins) != exp_wins or got != LONG_DUMMY_CYCLES:
             raise AssertionError(f"CHK-SPI-LONGDUMMY FAIL {line}")
@@ -1179,8 +1191,6 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
             tag = "CTRL-SPI-ILLEGAL" if control else "CHK-SPI-ILLEGAL"
             if held_wins or not err.ok:
                 raise AssertionError(f"{tag} FAIL {line}")
-            if control:
-                self.logger.info("CTRL-SPI-ILLEGAL LOG %s", line)
             # Legal control command after the SPI clean state.
             await self.ops.wr(CONTROL, self.ctrl)
             flushed = await self.ops.read_status()
@@ -1201,21 +1211,17 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
                 f"control_windows={len(ctl_wins)} control_sck_cycles={ctl_sck} "
                 f"control_expect={ctl_len + 1}"
             )
-            if control:
-                if not (ctl.ok and ctl_ran):
-                    raise AssertionError(
-                        f"CTRL-SPI-ILLEGAL FAIL seed={seed} control_err_status=0x{ctl.got:02x} "
-                        f"{ctl_txt}"
-                    )
-                continue
             line += (
                 f" control_err_status=0x{ctl.got & ctl.mask:02x} {ctl_txt} "
                 f"spien0_legal_err_status=0x{pre.got & pre.mask:02x} "
                 f"len={self.illegal_lens[(speed, direction)]}"
             )
             if not ctl.ok or not ctl_ran:
-                raise AssertionError(f"CHK-SPI-ILLEGAL FAIL {line}")
-            self.logger.info("CHK-SPI-ILLEGAL PASS %s", line)
+                raise AssertionError(f"{tag} FAIL {line}")
+            if control:
+                self.logger.info("CTRL-SPI-ILLEGAL LOG %s", line)
+            else:
+                self.logger.info("CHK-SPI-ILLEGAL PASS %s", line)
         self.ran.add("CHK-SPI-ILLEGAL")
         await self._clean_state()
 

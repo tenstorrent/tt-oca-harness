@@ -89,6 +89,11 @@ Checkers:
                     after a write of RAW_ENABLE 1 that the lock refuses, LEVEL
                     stays 0. That write must get a B response of any code; the
                     code is logged as ``INFO-LOCK0-RESP`` and is not graded.
+                    Control: the noise write also carries a LANE_SEL of 12 to 15,
+                    which the lock does not hold and which keeps lane 0; it reads
+                    back as written, so the write reached the register.
+                    BIW_OBS_CTRL has no second field, so for the BIW FIFO the B
+                    response is the only sign of arrival.
   CHK-OBS-OFF       both RAW_ENABLE fields 0, the module running after the boot phase:
                     both LEVELs read 0 after a hold of 256 strobes and at least 4 x
                     the measured first-word time of each FIFO (entropy_source.adoc:792,
@@ -201,7 +206,10 @@ fill value z. A NOISE_OBS_CTRL write is issued on the AXI master itself, and the
                     ``+sep_neg_esrc_obs_flush_pop``: the write has FLUSH 0, so a2
                     stays.
   CHK-OBS-FLUSH-POP-EMPTY the same at the same s with the FIFO empty. Control: LEVEL 0
-                    before. Negative controls ``+sep_neg_esrc_obs_flush_pop_empty=<v>``,
+                    and RAW_ENABLE 0 before, and RAW_ENABLE 1 after: the FLUSH write
+                    also sets it, so the readback shows that the write landed. A
+                    FLUSH of an empty FIFO has no stated effect, so none is claimed.
+                    Negative controls ``+sep_neg_esrc_obs_flush_pop_empty=<v>``,
                     one per part of the check:
                     ``fresh`` (also the bare plusarg): 31 samples of c, so LEVEL 0
                     and no word after the fresh samples.
@@ -222,7 +230,7 @@ logs the lost and repeated samples of a 64-bit sequence at a sample period of
 ``2 x clk_i + 2 ps`` (no stated maximum sample rate). ``OBS-LANESEL-SAME`` logs
 LEVEL before and after a ``LANE_SEL`` write that keeps lane 0 (the ``LANE_SEL`` text
 flushes on a lane change, the ``FLUSH`` text on a ``LANE_SEL`` change; they disagree
-here).
+here). Its control ``CTRL-OBS-LANESEL-SAME`` reads ``LANE_SEL`` back as written.
 """
 
 from __future__ import annotations
@@ -1030,9 +1038,16 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         before = await self._level("noise")
         await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(1, sel))
         after = await self._level("noise")
+        sel_rb = _get(await self._rd(ESRC_NOISE_OBS_CTRL), "NOISE_OBS_CTRL", "LANE_SEL")
         await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(0, sel))
         await self._pop_to_empty("noise")
-        fields = {"sel": sel, "level_before": before, "level_after": after}
+        self.chk.ctrl("OBS-LANESEL-SAME", sel_rb == sel, sel=sel, lane_sel_rb=sel_rb)
+        fields = {
+            "sel": sel,
+            "lane_sel_rb": sel_rb,
+            "level_before": before,
+            "level_after": after,
+        }
         if not ok4:
             fields["reason"] = f"timeout:level_before bound={b4}"
         self.chk.obs("LANESEL-SAME", **fields)
@@ -1494,15 +1509,26 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
     async def _lock0(self, fifo: str, z: int, t_cap: int | None) -> None:
         await self._setup()
         self._drive(0, z)
-        raw0 = await self._read_raw(fifo)
+        noise = fifo == "noise"
+        addr, reg = (
+            (ESRC_NOISE_OBS_CTRL, "NOISE_OBS_CTRL")
+            if noise
+            else (ESRC_BIW_OBS_CTRL, "BIW_OBS_CTRL")
+        )
+        # LANE_SEL 12 to 15 keeps lane 0 and is not held by the lock, so its readback
+        # shows that the refused write reached the register. BIW_OBS_CTRL has no such field.
+        sel = self.plan.same_sel
+        ctrl0 = await self._rd(addr)
+        raw0 = _get(ctrl0, reg, "RAW_ENABLE")
         open_graded_window(TEST, self.logger)
         lock = await self._lock()
-        if fifo == "noise":
-            resp = await self.esrc.wr_locked(ESRC_NOISE_OBS_CTRL, _noise_ctrl(1, 0))
-        else:
-            resp = await self.esrc.wr_locked(ESRC_BIW_OBS_CTRL, _val("BIW_OBS_CTRL", RAW_ENABLE=1))
+        data = _noise_ctrl(1, sel) if noise else _val(reg, RAW_ENABLE=1)
+        resp = await self.esrc.wr_locked(addr, data)
         self.chk.info("LOCK0-RESP", fifo=fifo, b=resp_name(resp))
-        raw_rb = await self._read_raw(fifo)
+        ctrl_rb = await self._rd(addr)
+        raw_rb = _get(ctrl_rb, reg, "RAW_ENABLE")
+        sel0 = _get(ctrl0, reg, "LANE_SEL") if noise else "n/a"
+        sel_rb = _get(ctrl_rb, reg, "LANE_SEL") if noise else "n/a"
         wait = LOCK0_WAIT_FACTOR * t_cap if t_cap else 0
         if wait:
             await ClockCycles(cocotb.top.clk_i, wait)
@@ -1512,7 +1538,12 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         close_graded_window(self.logger)
         self.chk.ctrl(
             "OBS-LOCK",
-            t_cap is not None and raw0 == 0 and lock == 1 and resp >= 0 and raw_rb == 0,
+            t_cap is not None
+            and raw0 == 0
+            and lock == 1
+            and resp >= 0
+            and raw_rb == 0
+            and (not noise or (sel0 == 0 and sel_rb == sel)),
             fifo=fifo,
             locked_at=0,
             ctrl_locked1_capture_clk=t_cap if t_cap is not None else "none",
@@ -1520,6 +1551,9 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             lock=lock,
             b_seen=int(resp >= 0),
             post_lock_write_readback=raw_rb,
+            lane_sel_before=sel0,
+            lane_sel_after=sel_rb,
+            lane_sel_written=sel if noise else "n/a",
         )
         self.chk.ok(
             "OBS-LOCK",
@@ -2237,6 +2271,10 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
 
         ``neg`` names a value of NEG_FLUSH_POP_EMPTY; it adds the stimulus of that
         control and changes nothing that is graded.
+
+        With no preload the write also sets RAW_ENABLE, read before and directly after
+        the pair: the state of an empty FIFO does not show that the write landed. The
+        sample clock is stopped, so RAW_ENABLE captures nothing before ``fresh``.
         """
         dut = cocotb.top
         await self._restart_packer(lane)
@@ -2245,8 +2283,11 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             n += await self._edges(lane, bits)
         await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(0, lane))
         level_pre, _, _ = await self._status_fields("noise")
+        raw_pre = raw_post = None
+        if not preload:
+            raw_pre = await self._read_raw("noise")
         await RisingEdge(dut.clk_i)
-        ctrl = _noise_ctrl(0, lane, flush=flush)
+        ctrl = _noise_ctrl(int(not preload), lane, flush=flush)
         if s >= 0:
             evw = self._raw_write(ESRC_NOISE_OBS_CTRL, ctrl)
             if s:
@@ -2257,6 +2298,8 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             await ClockCycles(dut.clk_i, -s)
             evw = self._raw_write(ESRC_NOISE_OBS_CTRL, ctrl)
         done = await self._wait_events([evw, evr])
+        if not preload:
+            raw_post = await self._read_raw("noise")
         if neg == "flush":
             await self._capture(lane, fresh)
         level_post, w_post, r_post = await self._status_fields("noise")
@@ -2271,6 +2314,8 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
             and self._ev_resp(evr) == 0,
             "rdata": self._ev_rdata(evr),
             "level_pre": level_pre,
+            "raw_pre": raw_pre,
+            "raw_post": raw_post,
             "level_post": level_post,
             "ptr_post": (w_post - r_post) % OBS_FIFO_DEPTH,
         }
@@ -2391,8 +2436,14 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         rec = await self._pop_try(lane, 0 if s is None else s, (), fresh=fresh, neg=neg)
         self.chk.ctrl(
             "OBS-FLUSH-POP-EMPTY-STIM",
-            s is not None and rec["valid"] and rec["level_pre"] == 0,
+            s is not None
+            and rec["valid"]
+            and rec["level_pre"] == 0
+            and rec["raw_pre"] == 0
+            and rec["raw_post"] == 1,
             s=s if s is not None else "none",
             level_before=rec["level_pre"],
+            raw_enable_before=rec["raw_pre"],
+            raw_enable_after=rec["raw_post"],
         )
         self._grade_pop("OBS-FLUSH-POP-EMPTY", s, rec)
