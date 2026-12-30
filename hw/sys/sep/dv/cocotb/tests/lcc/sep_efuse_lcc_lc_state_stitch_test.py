@@ -17,8 +17,9 @@ operation so the LC_STATE token gates authorize the OTP bit program. SIP_DIS
 and SYS_DIS are pinned to distinct non-zero vectors so the decoded FEAT_CTRL
 differs per state and the golden check cannot pass vacuously.
 
-Each observed lc_state is also checked for a legal encoding and for a legal
-forward transition from the state observed before it. The walk tries no refused
+Each observed lc_state is also checked for a legal encoding and, from the second
+state read on, for a legal transition from the state observed before it (the same
+state is legal after a re-sense with no program). The walk tries no refused
 transition: sep_lcc_lc_state_transition_matrix_test grades set-only bits and the
 terminal INVALID state.
 
@@ -78,10 +79,12 @@ from env.sep_fcov_gate import (
     set_stitch_state_pass,
 )
 from env.sep_lcc_golden import (
+    CHIPLET_DBG_BIT,
     LC_PROD,
     LC_RMA_CHIP_1,
     LC_RMA_SIP_1,
     LC_TEST_DEV,
+    SEP_DBG_BIT,
     SIP_DBG_BIT,
     dbg_disable_expected,
     dbg_disable_sample,
@@ -133,9 +136,9 @@ _RMA_CHIPLET_TOKEN_I = sym("SEP_EFUSE_WRAP_EFUSE_MMR_RMA_CHIPLET_TOKEN_I_0__REG_
 _TOKEN_EOP = sym("SEP_EFUSE_WRAP_EFUSE_MMR_TOKEN_EOP_REG_ADDR")
 _RMA_SIP_TOKEN_MATCH = sym("SEP_EFUSE_WRAP_EFUSE_MMR_RMA_SIP_TOKEN_MATCH_REG_ADDR")
 _RMA_CHIPLET_TOKEN_MATCH = sym("SEP_EFUSE_WRAP_EFUSE_MMR_RMA_CHIPLET_TOKEN_MATCH_REG_ADDR")
-# Match-status encoding is a periphs.adoc value the RDL does not express; take the
-# shared DV-owned constant rather than a second copy of it. The field it lands in
-# is generated, so the mask comes from the export.
+# The match code is stated in hw/ip/efuse/regs/efuse_mmr.rdl:58 and
+# hw/sys/sep/doc/token_processing.adoc:120. The generated export has no symbol for
+# it, so take the shared DV-owned constant. The field mask comes from the export.
 _TOKEN_MATCH_STATUS = EFUSE_MMR.field_mask("TOKEN_MATCH", "token_match_status")
 
 _RMA_SIP_TOKEN_DIGEST = sym("SEP_EFUSE_WRAP_SEP_EFUSE_MAP_RMA_SIP_TOKEN_DIGEST_REG_ADDR")
@@ -346,7 +349,8 @@ class sep_efuse_lcc_lc_state_stitch_test(sep_base_test):
             assert got[name] == exp, (
                 f"CHK-DFT-SECURE FAIL: {tag}: dbg_disable.{name}={got[name]} expected {exp} for "
                 f"FEAT_CTRL=0x{feat_ctrl:016x} secure_tm={secure_tm} "
-                f"(sep_dbg={feat_ctrl & 1} chiplet_dbg={(feat_ctrl >> 1) & 1} "
+                f"(sep_dbg={(feat_ctrl >> SEP_DBG_BIT) & 1} "
+                f"chiplet_dbg={(feat_ctrl >> CHIPLET_DBG_BIT) & 1} "
                 f"sip_dbg={(feat_ctrl >> SIP_DBG_BIT) & 1})"
             )
         self.logger.info(
@@ -355,8 +359,8 @@ class sep_efuse_lcc_lc_state_stitch_test(sep_base_test):
             tag,
             got["dft_secure"],
             secure_tm,
-            feat_ctrl & 1,
-            (feat_ctrl >> 1) & 1,
+            (feat_ctrl >> SEP_DBG_BIT) & 1,
+            (feat_ctrl >> CHIPLET_DBG_BIT) & 1,
             (feat_ctrl >> SIP_DBG_BIT) & 1,
         )
 
@@ -466,16 +470,19 @@ class sep_efuse_lcc_lc_state_stitch_test(sep_base_test):
             f"CHK-LC-INPUT FAIL: DUT returned an illegal LC code 0x{observed:x} "
             f"(programmed {lc_state_name(raw)})"
         )
+        transition = "n/a (first state)"
         if prev_raw is not None:
             assert is_valid_lc_transition(prev_raw, observed), (
                 f"CHK-LC-INPUT FAIL: illegal LC transition {lc_state_name(prev_raw)} -> "
                 f"{lc_state_name(observed)} (as observed on the DUT)"
             )
+            transition = f"{lc_state_name(prev_raw)} -> {lc_state_name(observed)} legal"
         self.logger.info(
             "CHK-LC-INPUT PASS: %s observed LC code 0x%x reached the "
-            "controller (legal encoding, legal transition)",
+            "controller (legal encoding, transition %s)",
             lc_state_name(observed),
             observed,
+            transition,
         )
         self.logger.info(
             "CHK-GOLDEN PASS: %s FEAT_CTRL=0x%016x matches the golden decode",
@@ -584,14 +591,16 @@ class sep_efuse_lcc_lc_state_stitch_test(sep_base_test):
                     if (
                         len(pre) != 2
                         or pre[0] != 0
+                        or pre[1] != done_err
                         or len(ends) != 2
                         or any(end != done_err for end in ends)
                     ):
                         raise AssertionError(
                             "CHK-STM-PROG-BLOCK-STATUS FAIL: the first blocked attempt must "
                             "complete from program_done=0 program_status=0 with "
-                            "program_busy=0 program_done=1 program_status=1, and the same "
-                            "values must hold after the second start; "
+                            "program_busy=0 program_done=1 program_status=1, the second must "
+                            "start from program_done=1 program_status=1, and the same values "
+                            "must hold after it; "
                             f"pre=[{pres}] status=[{statuses}] ({exc})"
                         )
                     self.logger.info(

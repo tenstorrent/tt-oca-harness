@@ -1315,14 +1315,14 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
                 after=f"0x{after & mask:08x}",
             )
 
-    async def _concurrent_read(self, word: int, ignore_mask: int) -> None:
+    async def _concurrent_read(self, word: int) -> None:
         """A frontdoor read and a JTAG read of one shadow word, started on the same clock.
 
         CHK-JTAG-CONCURRENT: the JTAG read answers SLVERR
         (``hw/ip/efuse/doc/architecture.adoc:406-408``) with the read data ``DENY_RDATA``
         (``hw/sys/sep/doc/otp_fuse_controller.adoc:165-168``), and the
-        frontdoor read returns the staged word, outside ``ignore_mask`` (the bit c when
-        it shares the word). The frontdoor response code is logged in the same line.
+        frontdoor read returns the staged word. The frontdoor response code is logged in
+        the same line.
         ``INFO-EF-ARB-CONCURRENT`` logs the clock each read completes on and the command
         count at the post-guard tap: the specification does not state the arbitration of
         the two masters. ``CTRL-JTAG-CONCURRENT-OVERLAP`` requires that each read had
@@ -1386,10 +1386,9 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         )
         fd_rdata = fd_seq.rdata & M32
         staged = self.p.image.words[word]
-        keep = ~ignore_mask & M32
         self.chk.ok(
             "JTAG-CONCURRENT",
-            jtag_resp == DENY_RESP and jtag_data == DENY_RDATA and fd_rdata & keep == staged & keep,
+            jtag_resp == DENY_RESP and jtag_data == DENY_RDATA and fd_rdata == staged,
             state=self.state,
             word=word,
             jtag_resp=jtag_resp,
@@ -1397,7 +1396,6 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
             fd_resp=fd_seq.resp_code,
             fd_rdata=f"0x{fd_rdata:08x}",
             staged=f"0x{staged:08x}",
-            ignore=f"0x{ignore_mask:08x}",
         )
         self.chk.info(
             "EF-ARB-CONCURRENT",
@@ -1649,11 +1647,7 @@ class sep_efuse_jtag_access_rand_test(sep_base_test):
         await self._attr_leg()
         await self._bp_leg()
         await self._hold_leg()
-        p_word_idx = field_word(p_bit["field"]) + p_bit["word"]
-        c_word_idx = field_word(c_bit["field"]) + c_bit["word"]
-        await self._concurrent_read(
-            p_word_idx, (1 << c_bit["bit"]) if c_word_idx == p_word_idx else 0
-        )
+        await self._concurrent_read(field_word(p_bit["field"]) + p_bit["word"])
         await self._deny_write_controls(w)
         await self.shim.stop()
         self.chk.finish(f" state={self.state}")

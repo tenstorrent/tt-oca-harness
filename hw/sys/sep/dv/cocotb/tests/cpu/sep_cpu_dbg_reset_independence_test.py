@@ -3,9 +3,8 @@
 """Both reset observables are released at rest, and a watchdog reset drops the CPU reset.
 
 Proves both reset observables are released at rest and that the CPU observable is live under a
-real reset source. ``dbg_rstb_i`` isolation is not covered: in ``lsu_stub_all_live`` the pin (a
-``sep`` primary input that ``sep_base_test`` drives released) has no netlist path to either
-observable, so no isolation check is graded.
+real reset source. ``dbg_rstb_i`` isolation is not covered: ``sep_base_test`` pulses the pin in
+the cold reset and then holds it released, so no isolation check is graded.
 
 Checks (exact values; ``self.rd`` raises on X/Z, so an undriven reset tree fails):
   CHK-BASELINE : with dbg_rstb_i high, sep_reset_n and sep_cpu_reset_n are released.
@@ -69,7 +68,10 @@ class sep_cpu_dbg_reset_independence_test(sep_base_test):
         # CHK-BASELINE: dbg_rstb_i high -> system/CPU reset domain released.
         await self._check_reset(dut.dbg_sep_reset_n_o, "CHK-BASELINE sep_reset_n released", 1)
         await self._check_reset(dut.sep_cpu_reset_n_o, "CHK-BASELINE sep_cpu_reset_n released", 1)
-        self.logger.info("CHK-BASELINE PASS: both reset observables released with dbg_rstb_i high")
+        self.logger.info(
+            "CHK-BASELINE PASS: both reset observables released with dbg_rstb_i=%d",
+            self.rd(dut.dbg_rstb_i),
+        )
 
         # CHK-LIVE: a real reset source (wdt_rst_ni_i low) MUST drop sep_cpu_reset_n,
         # proving the observable is live rather than stuck at 1. The expected levels
@@ -81,7 +83,6 @@ class sep_cpu_dbg_reset_independence_test(sep_base_test):
         await self._check_reset(
             dut.sep_cpu_reset_n_o, "CHK-LIVE wdt_rst_ni=0 drops sep_cpu_reset_n", 0
         )
-        # The main SEP reset is CPU-reset-only-gated, so it stays released here.
         await self._check_reset(
             dut.dbg_sep_reset_n_o, "CHK-LIVE sep_reset_n level with wdt_rst_ni=0", 1
         )
