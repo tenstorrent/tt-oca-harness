@@ -81,7 +81,8 @@ required checks; it grades nothing). Each walk names its required checks
                            (CTRL-DEMOTE-NOSTROBE-LANDED).
     * CHK-DEMOTE-OPEN      DEMOTE_1+DEMOTE_2 in PROD is observable in FEAT_CTRL,
                            so the cell below cannot pass vacuously.
-    * CHK-DEMOTE-NO-BLOCK  the same PROD -> RMA_SIP advance succeeds demoted.
+    * CHK-DEMOTE-NO-BLOCK  the same PROD -> RMA_SIP advance succeeds demoted, and
+                           both DEMOTE registers read 1 after it.
   2 (RMA_SIP_0)
     * CHK-RMA-BIT0       bit 0 sets inside RMA_SIP (0x2 -> 0x3).
     * CHK-SIP-HELD-W1S   with the RMA_SIP match held, a write of 0 keeps bit 1:
@@ -820,6 +821,16 @@ class sep_lcc_lc_state_transition_matrix_test(sep_base_test):
         await self._prove_upper_write()
         await self._match(TOKEN_RMA_SIP)
         await self._cell(0x2, "CHK-DEMOTE-NO-BLOCK")
+        got = {}
+        for group, addr in ((1, LCC_DEMOTE_1), (2, LCC_DEMOTE_2)):
+            rd = SepAxiAccessSeq(f"demote{group}_after_advance", op=SepAxiOp.READ, addr=addr)
+            await self.start_seq(rd)
+            got[group] = (int(rd.resp_ok), rd.rdata & DEMOTE_FIELD_MASK)
+        line = " ".join(f"DEMOTE_{g}=0x{v:x} rd_ok={ok}" for g, (ok, v) in got.items())
+        assert all(v == (1, DEMOTE_BIT) for v in got.values()), (
+            f"CHK-DEMOTE-NO-BLOCK FAIL: after the advance {line}, want demote 1 lock 0"
+        )
+        self.logger.info("CHK-DEMOTE-NO-BLOCK PASS: after the advance %s", line)
 
     async def _walk_rma_sip(self) -> None:
         # Read the preloaded state first (see _walk_prod).

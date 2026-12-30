@@ -80,8 +80,9 @@ tags = ["lcc", "subsystem", "efuse", "lcc_gate_checks"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
 # count=1 fails the first bank write after each reset, the floor the retry check
-# needs. percent stays 0: a random failure looks the same as the secure-TM guard
-# refusal. The LFSR seed keeps the one-shot reproducible.
+# needs. A failed write reads the same status as the secure-TM refusal, so percent
+# stays 0 and the leaf counts the fuse commands of the blocked starts. The LFSR seed
+# keeps the one-shot reproducible.
 args = [
     "+sep_efuse_prog_fail_count=1",
     "+sep_efuse_prog_fail_percent=0",

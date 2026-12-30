@@ -120,6 +120,27 @@ class sep_sec_dis_reset_reach_test(sep_base_test):
                 f"at cycle {cycle} of {_RESET_SYNC_CYCLES}, want {want}/{want} throughout"
             )
 
+    async def _watch_held(self) -> int:
+        """Both probes read 0 on every clk_i edge up to the second Update-DR, which
+        clears reset_enable. Returns the edges watched."""
+        dut = cocotb.top
+        label = "CHK-TDR-RELEASE"
+        edges = updates = last = 0
+        while True:
+            await RisingEdge(dut.clk_i)
+            update = self.rd_known(dut.jtag_ic_reset_update_en_i)
+            updates += int(update == 1 and last == 0)
+            last = update
+            if updates == 2:
+                return edges
+            self._require_sense_open(label)
+            cpu_rst, fabric_rst = self._probes()
+            assert (cpu_rst, fabric_rst) == (0, 0), (
+                f"{label} FAIL: sep_cpu_reset_n_o={cpu_rst} dbg_sep_reset_n_o={fabric_rst} "
+                f"at edge {edges} before the Update-DR that clears reset_enable, want 0/0"
+            )
+            edges += 1
+
     async def _wait_sense_release(self, label: str) -> tuple[int, int]:
         """Started while sensing is open: both probes read 0 on every edge before
         sense-done and 1 within the release bound after it. Returns the edges watched
@@ -223,6 +244,7 @@ class sep_sec_dis_reset_reach_test(sep_base_test):
         )
 
         tdr = SepIcResetTdr(self.rd_known)
+        watch = cocotb.start_soon(self._watch_held())
         await tdr.reset_and_select()
         self._require_sense_open("CHK-TDR-IDLE")
         await self._hold_probes(0, "CHK-TDR-IDLE")
@@ -261,6 +283,7 @@ class sep_sec_dis_reset_reach_test(sep_base_test):
         assert shifted_out == ctrl_word, f"CTRL-MISSING TDR-DECOY-SHIFT: {line}"
         self.logger.info("CTRL-TDR-DECOY-SHIFT seen: %s", line)
         readback = await tdr.capture_shift_update(tdr_word(apply=_SEP_RESET_N))
+        held_edges = await watch
         self._require_sense_open("CHK-TDR-CTRL")
         assert decoy != ctrl_word and readback == ctrl_word, (
             f"CHK-TDR-CTRL FAIL: Capture-DR after the reset_control[{_SEP_RESET_N_PORT}]=0 "
@@ -283,9 +306,11 @@ class sep_sec_dis_reset_reach_test(sep_base_test):
         self._pins_stay_clear("CHK-TDR-RELEASE")
         self.logger.info(
             "CHK-TDR-RELEASE PASS: TDR reset_enable[%d]=0 reset_control[%d]=1 "
-            "sep_cpu_reset_n_o=1 dbg_sep_reset_n_o=1 sense_done=0, override pins 0",
+            "sep_cpu_reset_n_o=1 dbg_sep_reset_n_o=1 sense_done=0, override pins 0 "
+            "after 0/0 on %d edges up to the release Update-DR",
             _SEP_RESET_N_PORT,
             _SEP_RESET_N_PORT,
+            held_edges,
         )
 
         got = await self._read_sw_reset("CHK-REACH")

@@ -555,8 +555,8 @@
 // internal LSU bus, this path traverses the SEP inbound filter
 // (u_inbound_filter), which is block-by-default and is skipped
 // only when feat_ctrl.sep_debug=1. `sep_lcc_uvm_inbound_filter_gating_test` drives
-// it to prove external AXI is blocked (PROD) / allowed (PROD_DBG_1). Idle for
-// every other test (the agent drives these to a clean idle from t=0).
+// it to prove external AXI is blocked (PROD) / allowed (PROD_DBG_1). Idle
+// unless a test drives it (the agent drives these to a clean idle from t=0).
 // ------------------------------------------------------------------
 // Write address channel
 `SEP_TB_IN(logic [5:0], m_axi_awid)

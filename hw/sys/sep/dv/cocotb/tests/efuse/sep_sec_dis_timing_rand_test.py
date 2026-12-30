@@ -399,13 +399,23 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
                     ok &= got == staged_val[widx] and got != 0
         return ok
 
-    async def _read_shadow_map(self) -> list[tuple[str, int, int, int, int]]:
-        """Every shadow word: (field, word, data, response code, sense done at response)."""
+    async def _read_shadow_map(self) -> list[tuple[str, int, int, int, int, str]]:
+        """Every shadow word: (field, word, data, response code, sense done and lc_state_o
+        bits at response)."""
         out = []
         for name in FIELD_NAMES:
             for k in range(field_n_words(name)):
                 seq = await self.fd.access(SepAxiOp.READ, shadow_addr(name, k), ungraded_read=True)
-                out.append((name, k, seq.rdata & 0xFFFF_FFFF, seq.resp_code, self._sense_done()))
+                out.append(
+                    (
+                        name,
+                        k,
+                        seq.rdata & 0xFFFF_FFFF,
+                        seq.resp_code,
+                        self._sense_done(),
+                        sig_bits(cocotb.top.lc_state_probe_o),
+                    )
+                )
         return out
 
     # ------------------------------------------------------------------ scenario
@@ -524,6 +534,7 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
             hold["bad_probe"] == 0
             and hold.get("reads_in_window", 0) == 0
             and hold.get("rst_released", 1) == 1
+            and hold.get("rst_low", 0) == 0
             and (cls != "B" or (hold["n_loaded"] >= 1 and hold["n_reset"] >= 1))
             and controls_ok,
             **{
@@ -537,6 +548,7 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
                 "ctl_map_resp": ctl_map_resp,
                 "sep_rst_released": hold.get("rst_released", "na"),
                 "sep_rst_pre": hold.get("rst_pre", "na"),
+                "sep_rst_low_clocks": hold.get("rst_low", "na"),
                 "match_lat": lat,
                 "k": hold.get("k", "na"),
                 "n_loaded": hold.get("n_loaded", "na"),
@@ -560,7 +572,7 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
         staged_zero = True
         rsvd = 0
         lc_word = "na"
-        for name, k, data, resp, sd in values:
+        for name, k, data, resp, sd, _port in values:
             if name == "LC_STATE":
                 lc_word = f"0x{data:08x}"
             fields_read.add(name)
@@ -584,11 +596,12 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
                 f"test bug: LC_STATE RDL reset 0x{lc_reset:02x} is not INVALID "
                 f"0x{lc_encode(0xF):02x}"
             )
+        bad_port = sum(v[5] != f"{lc_reset:08b}" for v in values)
         port_val = int(lc_port, 2) if set(lc_port) <= {"0", "1"} else None
         close_graded_window(self.logger)
         self.chk.ok(
             "LC-STATE-PORT",
-            port_val == lc_reset and port_sd == 0 and port_sdis == 1,
+            port_val == lc_reset and bad_port == 0 and port_sd == 0 and port_sdis == 1,
             **{
                 "class": cls,
                 "got_port": _hex(lc_port),
@@ -596,6 +609,8 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
                 "shadow": lc_word,
                 "sense_done": port_sd,
                 "secdis": port_sdis,
+                "port_reads": len(values),
+                "bad_port_reads": bad_port,
             },
         )
         self.chk.ok(
@@ -607,7 +622,7 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
                 "staged_nonzero": m,
                 "n_loaded": hold.get("n_loaded", "na"),
                 "all_reset_value": int(not bad),
-                "ctl_sense_done": int(any(sd for *_, sd in values)),
+                "ctl_sense_done": int(any(v[4] for v in values)),
                 "rsvd": f"0x{rsvd:x}",
                 "lc_state": lc_word,
                 "first_bad": ",".join(bad[:4]) or "none",
@@ -630,6 +645,8 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
             raise AssertionError("recovery sense did not complete")
         await self.wait_fuse_sense()
         rec_cmds = len(self.shim.reads_since(rec_mark))
+        if cls == "C" and rec_cmds < 1:
+            hook_fail(self.chk, reason="recovery_sense_no_read_command")
         eq = True
         for name in FIELD_NAMES:
             for k in range(field_n_words(name)):
@@ -754,7 +771,10 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
                 released = int(rst_pre == 0)
                 break
         n_rel = mon.n
-        await mon.until(n_rel + w)
+        rst_low = 0
+        while mon.n < n_rel + w:
+            await RisingEdge(dut.clk_i)
+            rst_low += int(sig_bits(dut.dbg_sep_reset_n_o) != "1")
         await tdr.capture_shift_update(IC_RESET_IDLE)
         self._set_pin(dut, "jtag_ic_reset_tdr_en_i", 0)
         mon.stop = True
@@ -775,6 +795,7 @@ class sep_sec_dis_timing_rand_test(sep_base_test):
             "held": mon.held,
             "probe_unchanged": int(mon.bad_probe == 0),
             "rst_released": released,
+            "rst_low": rst_low,
             "rst_pre": rst_pre,
             "map_resp": map_seq.resp_code,
         }
