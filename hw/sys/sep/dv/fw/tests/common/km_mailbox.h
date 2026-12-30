@@ -215,4 +215,42 @@ static int km_release_reset(void) {
                : -1;
 }
 
+/*
+ * Load SEP-supplied key material into the KPV and transfer it to one or more
+ * destination engines' sideload ports. `key_words` is the plaintext key length
+ * in 32-bit words (1..10: a KEY_LOAD frame holds at most 12 payload words, two
+ * of them KEY_SIZE and DEST_VALID); the KM re-masks it into XOR shares on
+ * delivery. Returns 0 on success and, when handle_o != 0, stores the KPV key
+ * handle.
+ */
+static int km_load_and_transfer_key(const uint32_t *key, uint8_t key_words, uint8_t dest_mask,
+                                    uint8_t *handle_o) {
+    uint32_t load_payload[12];
+    uint32_t transfer_payload[2];
+    uint32_t result = 0u;
+
+    if (key_words == 0u || key_words > 10u) return -1;
+
+    load_payload[0] = (uint32_t)(key_words - 1u); /* KEY_SIZE = words - 1 */
+    load_payload[1] = dest_mask;
+    for (uint8_t i = 0; i < key_words; i++) load_payload[2u + i] = key[i];
+
+    if (km_command(KM_CMD_KEY_LOAD, load_payload, (uint8_t)(key_words + 2u), &result) != 0)
+        return -1;
+
+    if (handle_o != 0) *handle_o = (uint8_t)result;
+
+    transfer_payload[0] = (uint8_t)result;
+    transfer_payload[1] = dest_mask;
+    return km_command(KM_CMD_KEY_TRANSFER, transfer_payload, 2, &result);
+}
+
+/* Shred the sideload key(s) in the selected engine(s). */
+static int km_shred_engine(uint8_t dest_mask) {
+    uint32_t payload = dest_mask;
+    uint32_t result;
+
+    return km_command(KM_CMD_ENGINE_SHRED, &payload, 1, &result);
+}
+
 #endif /* KM_MAILBOX_H */
