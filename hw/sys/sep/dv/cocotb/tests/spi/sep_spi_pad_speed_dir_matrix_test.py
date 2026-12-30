@@ -133,14 +133,16 @@ Checks:
   x1 dummy, x2 dummy, x4 dummy) is graded; x1 RX and x1 dummy on lanes 3:1 only,
   with all lanes logged as INFO lines.
 * CHK-SPI-ILLEGAL: each of the 5 graded illegal cells sets ERROR_STATUS to
-  CMDINVAL only, and a legal control command after the SPI clean state runs
-  on the pad (one chip-select-low window of LEN+1 sck cycles) and reads
-  ERROR_STATUS 0. SPEED 3 with DIRECTION 2 runs as the control
-  ``CTRL-SPI-ILLEGAL LOG`` and prints no CHK line. The illegal COMMAND is written
-  with the core held (CONTROL.SPIEN=0): from before the SPIEN=0 write to the
-  write that sets SPIEN again, the pads show no chip-select-low window
-  (``spien0_windows=0``). The SW_RST of the SPI clean state empties the command
-  queue.
+  CMDINVAL only, and a legal control command, written after the SPI clean state
+  with SPIEN=0, runs on the pad after SPIEN=1 (one chip-select-low window of
+  LEN+1 sck cycles) and reads ERROR_STATUS 0. SPEED 3 with DIRECTION 2 runs as
+  the control ``CTRL-SPI-ILLEGAL LOG`` and prints no CHK line. The illegal COMMAND
+  is written with the core held (CONTROL.SPIEN=0): from before the SPIEN=0 write
+  to the write that sets SPIEN again, the pads show no chip-select-low window
+  (``spien0_windows=0``). The control command waits in that range, so a command
+  was pending while no window showed. The SW_RST of the SPI clean state empties
+  the command queue before the control command is written; a left-over command
+  gives a second window after SPIEN=1.
 * CHK-SPI-CLKDIV-PERIOD: on every seed, one TX cell per SPEED runs at a CLKDIV
   drawn from 16 up to the per-cell cap that keeps the cell within 65,536 core
   clocks (at most 9,361), and every sck period of its chip-select-low window is
@@ -1149,22 +1151,12 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
         for speed, direction in self.illegal_order:
             control = (speed, direction) == CONTROL_ILLEGAL
             await self._clean_state()
-            # The core is held (SPIEN=0) while the illegal COMMAND is written, so
-            # neither the legal control command nor the reserved cell runs on the
-            # pads. The SW_RST of the next clean state empties the command queue
-            # before the core is enabled again.
+            # The core is held (SPIEN=0) from here to the write of self.ctrl below,
+            # so neither the reserved cell nor the waiting control command runs on
+            # the pads. The SW_RST of the second clean state empties the command
+            # queue while the core is held.
             held = self.pads.mark()
             await self.ops.wr(CONTROL, self.ctrl & ~CTRL_SPIEN)
-            await self.ops.wait_ready()
-            # Control: a legal COMMAND written with SPIEN=0 raises no error, so
-            # the CMDINVAL below comes from the cell and not from SPIEN=0.
-            await self.ops.wr(COMMAND, Seg(0, DIR_DUMMY, 0).cmd)
-            pre = field_compare(await self._err_status(), 0, ERR_STATUS_MASK)
-            if not pre.ok:
-                raise AssertionError(
-                    f"CTRL-MISSING seed={seed} CHK-SPI-ILLEGAL: legal COMMAND with SPIEN=0 "
-                    f"gave err_status=0x{pre.got:02x}"
-                )
             await self.ops.wait_ready()
             if not control:
                 self._graded()
@@ -1182,26 +1174,36 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
             self._ungraded()
             err = field_compare(err_v, ERR_CMDINVAL, ERR_STATUS_MASK)
             await self._clean_state()
+            # Legal control command, written with SPIEN=0. It raises no error, so
+            # the CMDINVAL above comes from the cell and not from SPIEN=0. It runs
+            # only after SPIEN=1, so a command waited while the core was held.
+            ctl_len = self.illegal_ctl_lens[(speed, direction)]
+            flushed = await self.ops.issue_command(Seg(0, DIR_DUMMY, ctl_len).cmd)
+            wait_clk = self.pads.now()
+            pre = field_compare(await self._err_status(), 0, ERR_STATUS_MASK)
+            waiting = await self.ops.read_status()
             held_wins = self.pads.windows_since(held, complete_only=False)
+            mark = self.pads.mark()
             line = (
                 f"seed={seed} speed={speed} dir={direction} "
                 f"err_status=0x{err.got & err.mask:02x} err_mask=0x{err.mask:02x} "
-                f"spien0_windows={len(held_wins)}"
+                f"spien0_windows={len(held_wins)} spien0_hold_clks={mark.clk - wait_clk} "
+                f"spien0_cmdqd={waiting.cmdqd}"
             )
             tag = "CTRL-SPI-ILLEGAL" if control else "CHK-SPI-ILLEGAL"
             if held_wins or not err.ok:
                 raise AssertionError(f"{tag} FAIL {line}")
-            # Legal control command after the SPI clean state.
-            await self.ops.wr(CONTROL, self.ctrl)
-            flushed = await self.ops.read_status()
+            if not pre.ok:
+                raise AssertionError(
+                    f"CTRL-MISSING seed={seed} CHK-SPI-ILLEGAL: legal COMMAND with SPIEN=0 "
+                    f"gave err_status=0x{pre.got:02x}"
+                )
             if flushed.cmdqd or flushed.active:
                 raise AssertionError(
                     f"CTRL-MISSING seed={seed} CHK-SPI-ILLEGAL: command queue not empty "
                     f"after the SPI clean state ({flushed.fmt()})"
                 )
-            mark = self.pads.mark()
-            ctl_len = self.illegal_ctl_lens[(speed, direction)]
-            await self.ops.issue_command(Seg(0, DIR_DUMMY, ctl_len).cmd)
+            await self.ops.wr(CONTROL, self.ctrl)
             await self.ops.wait_segment_done(self.pads, mark, bound_clks=SEG_BOUND_CLKS)
             ctl_wins = self.pads.windows_since(mark, complete_only=False)
             ctl_sck = sum(w.leading_edges for w in ctl_wins)
@@ -1209,7 +1211,7 @@ class sep_spi_pad_speed_dir_matrix_test(sep_base_test):
             ctl_ran = len(ctl_wins) == 1 and ctl_sck == ctl_len + 1
             ctl_txt = (
                 f"control_windows={len(ctl_wins)} control_sck_cycles={ctl_sck} "
-                f"control_expect={ctl_len + 1}"
+                f"control_expect={ctl_len + 1} control_start_clks={ctl_wins[0].start - mark.clk}"
             )
             line += (
                 f" control_err_status=0x{ctl.got & ctl.mask:02x} {ctl_txt} "
