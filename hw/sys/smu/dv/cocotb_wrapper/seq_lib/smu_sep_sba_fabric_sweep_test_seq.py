@@ -75,16 +75,26 @@ S9: the SMC aperture at a moved base. The SMC aperture the SEP output fabric
     REGION_SIZE (``smc_base_config.rdl``). The system bus writes ``GLOBAL_BASE``
     through the SMC window with the 0xAA.. and then the 0x55.. pattern aligned
     to REGION_SIZE, so every base bit the alignment leaves free is driven to
-    both values on the SEP-to-SMC port. An alias region of REGION_SIZE at a SEP
-    address the local crossbar sends to the peripheral fabric adds the offset
-    from it to the moved window. At each base ``smc_global_base_o`` and the
-    readback of ``GLOBAL_BASE`` hold the base, VERSION_LO reads its RDL reset
-    value, an SPM doubleword reads back, and a write and a read at an offset
-    with address bits [23:21] set, which lies between the SMC unit apertures,
-    return a non-zero ``sberror`` (``hw/sys/smc/doc/memmap.adoc``: an address
-    between unit apertures answers ``DECERR``). No address handshake crosses the
-    outbound interface meanwhile. The base written back over the moved window
-    then serves VERSION_LO at the original address with the alias region off.
+    both values on the SEP-to-SMC port. An alias region of REGION_SIZE and one
+    page, at a SEP address the local crossbar sends to the peripheral fabric,
+    adds the offset from it to the moved window. Before the first write
+    ``smc_global_base_o`` holds the RDL reset value of ``GLOBAL_BASE``. At each
+    base ``smc_global_base_o`` and the readback of ``GLOBAL_BASE`` hold the
+    base, VERSION_LO reads its RDL reset value and an SPM doubleword reads back.
+    A write and a read at an offset with address bits [23:21] set, and at the
+    last doubleword of the window, lie between the SMC unit apertures, where an
+    access answers ``DECERR`` (``hw/sys/smc/doc/memmap.adoc``, "Address Space
+    Organization"). Each returns a non-zero ``sberror`` and crosses the
+    SEP-to-SMC port in one address handshake at its address with one ``DECERR``
+    response, so the error is the SMC's answer. The first doubleword past the
+    window matches neither aperture: the SEP sends an address at or above 4 GiB
+    outside the SMC aperture to the outbound path
+    (``hw/sys/sep/doc/fabric.adoc``) and the crossbar forwards it to ``ext_out``
+    (``hw/sys/smu/doc/index.adoc``), so a write and a read there cross the
+    outbound interface, not the SEP-to-SMC port, and the responder holds the
+    word. No other address handshake crosses the outbound interface meanwhile.
+    The RDL reset value written back over the moved window then serves
+    VERSION_LO at the original address with the alias region off.
 
 The order in which the free address bits of the SMU aperture (S4), the SMC SPM
 window (S7) and the external aperture and TRNG window (S8) are walked, and the
@@ -99,12 +109,14 @@ import random
 import cocotb
 from cocotb.triggers import ClockCycles, RisingEdge
 from env.smu_axi_monitor import expected_decerr
+from ocah_axi_vip import resp_name
 
 from seq_lib.smu_addr_map import (
     SMC_CHIP_CONFIG_VERSION_LO,
     SMC_CHIP_CONFIG_VERSION_LO_RESET,
     c_header_u32,
 )
+from seq_lib.smu_axi_smc_cool_reset_in_flight_test_seq import _Link
 from seq_lib.smu_boundary_regs import smc_base_config_u32
 from seq_lib.smu_dtp_sep_dm_dmi_test_seq import (
     DMI_OP_READ,
@@ -244,17 +256,20 @@ SMC_LOCAL_BASE = smc_base_config_u32("SMC_BASE_CONFIG__LOCAL_BASE__BASE_reset")
 SMC_SPM_BASE = c_header_u32(_SMC_ADDR_H, "SMC_TOP_SPM_MEMORY_BASE_ADDR")
 SMC_SPM_SIZE = c_header_u32(_SMC_ADDR_H, "SMC_TOP_SPM_MEMORY_SIZE")
 SMC_REGION_SIZE = smc_base_config_u32("SMC_BASE_CONFIG__REGION_SIZE__SIZE_reset")
+SMC_GLOBAL_BASE_RESET = smc_base_config_u32("SMC_BASE_CONFIG__GLOBAL_BASE__BASE_reset")
 SMC_GLOBAL_BASE_REG = c_header_u32(_SMC_ADDR_H, "SMC_TOP_SMC_BASE_CONFIG_GLOBAL_BASE_BASE_ADDR")
 # The two complementary patterns of the 56-bit GLOBAL_BASE, aligned to REGION_SIZE.
 SMC_MOVED_BASES = tuple(
     pattern & ADDR_MASK & ~(SMC_REGION_SIZE - 1)
     for pattern in (0xAA_AAAA_AAAA_AAAA, 0x55_5555_5555_5555)
 )
-# Offsets into the SMC window: an SPM doubleword, and an address with bits [23:21] set. The
+# Offsets into the SMC window: an SPM doubleword, an address with bits [23:21] set and the last
+# doubleword of the window; SMC_REGION_SIZE itself is the first offset past it. The
 # generated SMC map ends the external window at offset 0x7F_FFFF (hw/sys/smc/doc/memmap.adoc) and
 # places no unit between there and the end of the 16 MiB window.
 SMC_SPM_OFF = SMC_SPM_BASE - SMC_LOCAL_BASE + 0x200
 SMC_GAP_OFF = 0xE0_0000
+SMC_LAST_OFF = SMC_REGION_SIZE - 8
 
 # A doubleword inside the SMU aperture, clear of the firmware console word the
 # bench snoops at the aperture base.
@@ -312,6 +327,64 @@ class _CacheTap:
     def stop(self) -> None:
         if not self._task.done():
             self._task.cancel()
+
+
+class _SmcPortTap:
+    """AxADDR of every address handshake and the code of every response on the SEP-to-SMC port.
+
+    Only the valid and ready bits are resolved each clock, and an address or a response code only
+    at its handshake, so an unknown value outside a handshake is not an error.
+    """
+
+    _WRAP = "u_dut.u_smu.u_sep_dtp_wrap"
+
+    def __init__(self, dut) -> None:
+        self._clk = dut.clk_smu_i
+        self._pins = {
+            ch: tuple(getattr(dut, f"alias_{ch}{pin}_w") for pin in ("valid", "ready"))
+            for ch in ("aw", "ar", "b", "r")
+        }
+        self._addr = {ch: getattr(dut, f"alias_{ch}addr_w") for ch in ("aw", "ar")}
+        self._link = _Link(
+            dut,
+            "sep_to_smc",
+            f"{self._WRAP}.sep_ext_to_smc_axi_req",
+            f"{self._WRAP}.sep_ext_to_smc_axi_resp",
+        )
+        self._seen: dict[str, list[str]] = {ch: [] for ch in self._pins}
+        self._task = cocotb.start_soon(self._watch())
+
+    @staticmethod
+    def _int(handle, name: str) -> int:
+        val = handle.value
+        if not val.is_resolvable:
+            raise AssertionError(f"X/Z on the SEP-to-SMC port {name}: {val}")
+        return int(val)
+
+    def _payload(self, ch: str) -> str:
+        if ch in self._addr:
+            return hex(self._int(self._addr[ch], f"{ch}addr"))
+        code = self._link.field(str(self._link.resp.value), self._link.p[f"{ch}_resp"])
+        if code is None:
+            raise AssertionError(f"X/Z on the SEP-to-SMC port {ch}resp")
+        return resp_name(code)
+
+    async def _watch(self) -> None:
+        while True:
+            await RisingEdge(self._clk)
+            for ch, (valid, ready) in self._pins.items():
+                if self._int(valid, f"{ch}valid") and self._int(ready, f"{ch}ready"):
+                    self._seen[ch].append(self._payload(ch))
+
+    def take(self) -> dict[str, list[str]]:
+        """AWADDR, ARADDR, BRESP and RRESP of the handshakes since the last call, by channel."""
+        seen = {ch: values[:] for ch, values in self._seen.items() if values}
+        for values in self._seen.values():
+            values.clear()
+        return seen
+
+    def stop(self) -> None:
+        self._task.cancel()
 
 
 class smu_sep_sba_fabric_sweep_test_seq(smu_dtp_sep_dm_sba_test_seq):
@@ -650,13 +723,39 @@ class smu_sep_sba_fabric_sweep_test_seq(smu_dtp_sep_dm_sba_test_seq):
         )
         self.steps["s8"] = True
 
-    async def _moved_smc_window(self, jtag, sb, tap: _CacheTap) -> None:
+    async def _port_pair(
+        self, jtag, smc_port: _SmcPortTap, addr: int, data: int
+    ) -> tuple[int, tuple[int, int], tuple[dict, dict]]:
+        """Write and read one doubleword.
+
+        Returns the write ``sberror``, the read (``sberror``, data) and what the SEP-to-SMC port
+        took for the write and for the read.
+        """
+        await ClockCycles(self.dut.clk_smu_i, TAP_SETTLE_CYCLES)
+        smc_port.take()
+        werr, _ = await self._sb(jtag, addr, 3, data)
+        await ClockCycles(self.dut.clk_smu_i, TAP_SETTLE_CYCLES)
+        wport = smc_port.take()
+        read = await self._sb(jtag, addr, 3)
+        await ClockCycles(self.dut.clk_smu_i, TAP_SETTLE_CYCLES)
+        return werr, read, (wport, smc_port.take())
+
+    async def _moved_smc_window(self, jtag, sb, tap: _CacheTap, smc_port: _SmcPortTap) -> None:
         aw0, ar0 = len(tap.aw), len(tap.ar)
-        home = int(self.dut.smc_global_base_o.value)
+        home = SMC_GLOBAL_BASE_RESET
+        before = int(self.dut.smc_global_base_o.value)
+        self._log(f"CHK-SEP-SBA-SMC-RESET-BASE before the first move 0x{before:014x}")
+        sb.expect_eq(
+            "CHK-SEP-SBA-SMC-RESET-BASE smc_global_base_o holds the RDL reset value of GLOBAL_BASE "
+            "before the first move",
+            hex(before),
+            hex(home),
+            evidence="CHK-SEP-SBA-SMC-RESET-BASE",
+        )
         base_off = SMC_GLOBAL_BASE_REG - SMC_LOCAL_BASE
         version_off = SMC_CHIP_CONFIG_VERSION_LO - SMC_LOCAL_BASE
         await self._sb_ok(jtag, REMAP_START, 3, REMAP_LOCAL)
-        await self._sb_ok(jtag, REMAP_END, 3, REMAP_LOCAL + SMC_REGION_SIZE)
+        await self._sb_ok(jtag, REMAP_END, 3, REMAP_LOCAL + SMC_REGION_SIZE + REMAP_PAGE)
         observed, verdict, want = {}, {}, {}
         # SEP address of the window's first byte: direct at the base out of reset, then the alias.
         view = home
@@ -672,24 +771,34 @@ class smu_sep_sba_fabric_sweep_test_seq(smu_dtp_sep_dm_sba_test_seq):
             version = await self._sb(jtag, view + version_off, 2)
             spm_werr, _ = await self._sb(jtag, view + SMC_SPM_OFF, 3, value)
             spm = await self._sb(jtag, view + SMC_SPM_OFF, 3)
-            gap_werr, _ = await self._sb(jtag, view + SMC_GAP_OFF, 3, _pattern(710 + idx, 8))
-            gap_rerr, _ = await self._sb(jtag, view + SMC_GAP_OFF, 3)
             key = f"0x{base:014x}"
-            observed[key] = (port, readback, version, spm_werr, spm, gap_werr, gap_rerr)
-            verdict[key] = (
-                *observed[key][:5],
-                gap_werr != SB_NO_ERROR,
-                gap_rerr != SB_NO_ERROR,
-            )
+            observed[key] = verdict[key] = (port, readback, version, spm_werr, spm)
             want[key] = (
                 base,
                 (SB_NO_ERROR, base),
                 (SB_NO_ERROR, SMC_CHIP_CONFIG_VERSION_LO_RESET),
                 SB_NO_ERROR,
                 (SB_NO_ERROR, value),
-                True,
-                True,
             )
+            for name, off, tag in (("gap", SMC_GAP_OFF, 710), ("last", SMC_LAST_OFF, 720)):
+                werr, (rerr, _), crossed = await self._port_pair(
+                    jtag, smc_port, view + off, _pattern(tag + idx, 8)
+                )
+                observed[f"{key} {name}"] = (werr, rerr, crossed)
+                verdict[f"{key} {name}"] = (werr != SB_NO_ERROR, rerr != SB_NO_ERROR, crossed)
+                addr = hex(base + off)
+                want[f"{key} {name}"] = (
+                    True,
+                    True,
+                    ({"aw": [addr], "b": ["DECERR"]}, {"ar": [addr], "r": ["DECERR"]}),
+                )
+            value = _pattern(730 + idx, 8)
+            werr, read, crossed = await self._port_pair(
+                jtag, smc_port, view + SMC_REGION_SIZE, value
+            )
+            held = self.mem.read_int(base + SMC_REGION_SIZE, 8)
+            observed[f"{key} past"] = verdict[f"{key} past"] = (werr, read, held, crossed)
+            want[f"{key} past"] = (SB_NO_ERROR, (SB_NO_ERROR, value), value, ({}, {}))
         await self._sb_ok(jtag, view + base_off, 3, home)
         await self._sb_ok(jtag, REMAP_ATTRS, 3, 0)
         await ClockCycles(self.dut.clk_smu_i, TAP_SETTLE_CYCLES)
@@ -699,7 +808,8 @@ class smu_sep_sba_fabric_sweep_test_seq(smu_dtp_sep_dm_sba_test_seq):
         )
         want["restored"] = (home, (SB_NO_ERROR, SMC_CHIP_CONFIG_VERSION_LO_RESET))
         verdict["outbound aw/ar"] = await self._outbound_since(tap, aw0, ar0)
-        want["outbound aw/ar"] = ([], [])
+        past = [hex(base + SMC_REGION_SIZE) for base in SMC_MOVED_BASES]
+        want["outbound aw/ar"] = (past, past)
         self._log(f"CHK-SEP-SBA-SMC-MOVED {observed} outbound={verdict['outbound aw/ar']}")
         self._log(f"OBSERVATION sberror code between the SMC unit apertures {observed}")
         sb.expect_eq("CHK-SEP-SBA-SMC-MOVED", verdict, want, evidence="CHK-SEP-SBA-SMC-MOVED")
@@ -711,6 +821,7 @@ class smu_sep_sba_fabric_sweep_test_seq(smu_dtp_sep_dm_sba_test_seq):
         sb = self.test.env.scoreboard
         jtag = self.jtag
         tap = _CacheTap(self.dut)
+        smc_port = _SmcPortTap(self.dut)
         try:
             await self._smu_aperture(jtag, sb)
             await self._remap(jtag, sb, tap)
@@ -719,6 +830,7 @@ class smu_sep_sba_fabric_sweep_test_seq(smu_dtp_sep_dm_sba_test_seq):
                 await self._responder_errors(jtag, sb)
             await self._smc_window(jtag, sb, tap)
             await self._external_decerr(jtag, sb)
-            await self._moved_smc_window(jtag, sb, tap)
+            await self._moved_smc_window(jtag, sb, tap, smc_port)
         finally:
             tap.stop()
+            smc_port.stop()
