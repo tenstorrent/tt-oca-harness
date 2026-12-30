@@ -5781,7 +5781,7 @@ Each other checker grades its own contract independently. CHK-OBS-POP-LEVEL and 
 
 *Scope limit*: Only the new cells are graded; the owner of the open test keeps the rest. Not graded: the keep rule of the BIW observe FIFO (not driven: the leaf has no known BIW word sequence), whether a `LANE_SEL` write that keeps the effective lane flushes (blocked; driven once with words buffered and logged as `OBS-LANESEL-SAME`; the refused write of the locked-at-0 noise leg also keeps lane 0, with the FIFO empty), observe capture with SHA-256 conditioning on (the digest bursts make the count of a fixed window depend on its phase), the loss or repeat of samples at a sample period near two `clk_i` periods (`INFO-FAST`: no stated maximum sample rate), and the word values of the BIW observe FIFO (the specification states no BIW coefficient). The sequence legs use sample-clock divide 1 and the external sample clock; other divide values and the shared internal clock are not driven. The held value of the `RAW_ENABLE` fields under the lock and the writable `LANE_SEL` belong to `sep_esrc_fips_lock_test`. The startup gate of the main FIFO and of the BIW observe FIFO belongs to `sep_esrc_startup_gate_rand_test`. The result of a read of an empty observe FIFO is logged only (`INFO-OBS-EMPTY-READ`). CHK-OBS-NOISE-TO-DECOR compares one lane per seed, in the first sequence window only; the other lanes and the later windows of the leg are not compared.
 
-*Negative controls*: each observe-FIFO checker fails on a planted fault in the graded value, on VCS (2026-12-20). The faults sit in the test, so they change what the check reads and leave the RTL unchanged, except the CHK-OBS-MAIN, CHK-OBS-OVERFLOW and CHK-OBS-OVF-KEEP faults, which sit in a scratch copy of the RTL. Each row gives the check, the fault and the check's FAIL line shortened to its key values (hex values without leading zeros).
+*Negative controls*: each observe-FIFO checker fails on a planted fault in the graded value, on VCS (2026-12-20; CHK-OBS-MAIN, CHK-OBS-OVERFLOW and CHK-OBS-OVF-KEEP on 2026-12-30). The faults sit in the test, so they change what the check reads and leave the RTL unchanged, except the CHK-OBS-MAIN, CHK-OBS-OVERFLOW and CHK-OBS-OVF-KEEP faults, which sit in a scratch copy of the RTL. Each row gives the check, the fault and the check's FAIL line shortened to its key values (hex values without leading zeros).
 
 [cols="3,6,5",options="header"]
 |===
@@ -5835,7 +5835,7 @@ Each other checker grades its own contract independently. CHK-OBS-POP-LEVEL and 
 
 |CHK-OBS-OVF-KEEP
 |RTL fault: a noise observe FIFO overflow also sets `BIW_OBS_OVERFLOW`.
-|`CHK-OBS-OVF-KEEP FAIL: lane=2 seq_words=66 edges=2112 expect_edges=2112 overflow=1 biw_overflow=1 level=64 expect_level=64 popped=64 pack_offset=0 matches_oldest_dropped=0 bad_words=[]`
+|`CHK-OBS-OVF-KEEP FAIL: lane=7 seq_words=66 edges=2112 expect_edges=2112 overflow=1 biw_overflow=1 level=64 expect_level=64 popped=64 pack_offset=0 matches_oldest_dropped=0 bad_words=[]`
 
 |CHK-OBS-SEQ
 |The test flips bit 0 of word 0 of the slow sequence.
