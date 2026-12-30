@@ -385,7 +385,7 @@ Observation probe groups:
   which LSU and IFU beats the core has issued at that clock. Read-only; owner
   `sep_cpu_ndmreset_quiesce_test` (CHK-NDM-HOLD, CHK-NDM-QUIESCE,
   CHK-NDM-EARLY-CLEAR, CHK-NDM-LONG-WAIT, CHK-NDM-CPU-RESET, CHK-NDM-HALTREQ,
-  CHK-NDM-STATE, CHK-NDM-HALT-PULSE, CHK-NDM-DM-CLEAR, CHK-NDM-NO-STALE,
+  CHK-NDM-ABMEM, CHK-NDM-STATE, CHK-NDM-HALT-PULSE, CHK-NDM-DM-CLEAR, CHK-NDM-NO-STALE,
   CHK-NDM-FORCED-HALT-LIMIT, CHK-NDM-SEP-RESET). Also read by
   `sep_tcm_dma_aperture_ecc_test`, bit 6 only, once after bring-up
   (CTRL-TCM-RESET: the core reset reads 1 before the first DMA access to the
@@ -1348,7 +1348,8 @@ Observation probe groups:
    the `prot` field of each AR and AW record). Owners:
    `sep_debug_master_target_matrix_test` (CHK-DBG-SBA and the other system-bus
    checks; the AxPROT field: CHK-DBG-AXPROT), `sep_cpu_reset_entry_test`
-   (CHK-WDT-STORE-RESP, CHK-WDT-SB64-READ).
+   (CHK-WDT-STORE-RESP, CHK-WDT-SB64-READ), `sep_cpu_ndmreset_quiesce_test`
+   (CHK-NDM-ABMEM).
 ** PR-DBG-IN (`pr_dbg_in_*`) and PR-DBG-OUT (`pr_dbg_out_*`): the
    debug-module system-bus request at the input and at the output of the
    debug local alias remap (`sep_cpu.sv` `u_dbg_local_alias_remap`, nets
@@ -2272,7 +2273,8 @@ Exceptions (a closed set):
   `sep_cpu_ndmreset_quiesce_test` for `smn_outbound_resp_hold_i` (CHK-NDM-LONG-WAIT:
   the held B and R responses keep core accesses in progress, so the core does
   not halt until the release; CHK-NDM-HOLD and CHK-NDM-QUIESCE in leg R: a held load and store
-  keep the core from halting until the release; CHK-NDM-FORCED-HALT-LIMIT and
+  keep the core from halting until the release; CHK-NDM-ABMEM: the held response
+  keeps the access of an abstract memory command open; CHK-NDM-FORCED-HALT-LIMIT and
   CHK-NDM-SEP-RESET: the held responses keep accesses open over the forced halt
   and the core reset, and the hold ends in the `rst_ni` pulse).
   Request-side hooks, both 0 by default: `smn_outbound_ready_stall_i`

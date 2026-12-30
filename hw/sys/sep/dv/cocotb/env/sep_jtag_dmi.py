@@ -56,6 +56,7 @@ DMI_STATUS_BUSY = 3
 
 # Debug module registers (RISC-V Debug Specification 0.13, Debug Module).
 DM_DATA0 = 0x04
+DM_DATA1 = 0x05
 DM_DMCONTROL = 0x10
 DM_DMSTATUS = 0x11
 DM_HARTINFO = 0x12
@@ -77,13 +78,15 @@ SBCS_SBREADONDATA = 1 << 15
 SBCS_SBERROR_LSB = 12
 SBCS_SBERROR_MASK = 0x7 << SBCS_SBERROR_LSB
 
-# abstractcs fields and the Access Register abstract command (cmdtype 0).
+# abstractcs fields, the Access Register abstract command (cmdtype 0) and the 32-bit Access
+# Memory abstract command (cmdtype 2; address in data1, data in data0).
 ABSTRACTCS_BUSY = 1 << 12
 ABSTRACTCS_CMDERR_LSB = 8
 ABSTRACTCS_CMDERR_MASK = 0x7 << ABSTRACTCS_CMDERR_LSB
 COMMAND_AARSIZE_32 = 2 << 20
 COMMAND_TRANSFER = 1 << 17
 COMMAND_WRITE = 1 << 16
+COMMAND_ACCESS_MEMORY_32 = (2 << 24) | (2 << 20)
 
 # dmcontrol fields.
 DMCONTROL_DMACTIVE = 1 << 0

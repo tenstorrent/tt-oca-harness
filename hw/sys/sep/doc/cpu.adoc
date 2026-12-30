@@ -373,15 +373,17 @@ contents or any SEP state outside `sep_cpu`: the system and scratch registers,
 the secure DMA, the cryptographic engines, the Key Manager, the watchdog and
 their locks keep their state. The debug module first requests a debug halt and
 asserts the core reset when the core is halted, which occurs only after the LSU
-and the IFU have no AXI access in progress. A CPU reset in this wait, such as a
-watchdog reset, does not end the request: the debug module requests the halt
-again when the core leaves that reset. Until then, the request stays pending,
-the core reset waits and `dmstatus` reports the hart unavailable. The wait has
-no limit. A core with an access to a target that never answers does not halt,
-and `ndmreset` does not reset it. `dmstatus` also reports the hart unavailable
-while the core is in reset. To tell the two apart, write `ackhavereset` = 1
-before `ndmreset`: `allhavereset` reads 0 until a core reset asserts, then 1. A
-write of `dmcontrol.dmactive` = 0 cancels the pending request (see below).
+and the IFU have no AXI access in progress. If an abstract memory command is
+then on the system bus, the reset also waits until the command is complete. A
+CPU reset in this wait, such as a watchdog reset, does not end the request: the
+debug module requests the halt again when the core leaves that reset. Until
+then, the request stays pending, the core reset waits and `dmstatus` reports the
+hart unavailable. The wait has no limit. A core with an access to a target that
+never answers does not halt, and `ndmreset` does not reset it. `dmstatus` also
+reports the hart unavailable while the core is in reset. To tell the two apart,
+write `ackhavereset` = 1 before `ndmreset`: `allhavereset` reads 0 until a core
+reset asserts, then 1. A write of `dmcontrol.dmactive` = 0 cancels the pending
+request (see below).
 
 The forced debug halt of the core is one exception. The core CSR `mfdht` enables
 it and sets its timeout; it is disabled after a core reset. When the timeout
@@ -397,12 +399,12 @@ IFU read, can be in progress when the core reset asserts.
 The core DMA slave port is reset with the core, and the halt does not wait for
 it to be idle, so the core reset also stops an inbound access in progress on
 that port. A write of `dmcontrol.dmactive` = 0, a `dbg_rstb_i` pulse, or the
-debug-module hold (SEP core debug disabled) during the wait clears the
-request, and the debug module does not reset the core. The core keeps the halt
-request: it enters Debug Mode when its LSU and IFU accesses complete and stays
-halted, although `dmcontrol.haltreq` is 0. The request is pending only until the
-core halts, so this occurs only while the core cannot halt, for example while an
-AXI access of the core waits for its response.
+debug-module hold (SEP core debug disabled) during the wait clears the request,
+and the debug module does not reset the core. The core keeps the halt request:
+it enters Debug Mode when its LSU and IFU accesses complete and stays halted,
+although `dmcontrol.haltreq` is 0. This occurs only while an AXI access of the
+core, or of an abstract memory command, waits for its response, or while the
+core cannot halt for another reason.
 
 A SEP reset is the only recovery of a core that cannot halt and of an access
 that the core reset cuts.

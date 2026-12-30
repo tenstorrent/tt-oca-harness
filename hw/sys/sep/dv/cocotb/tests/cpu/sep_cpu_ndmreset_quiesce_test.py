@@ -4,12 +4,12 @@
 
 ``hw/sys/sep/doc/cpu.adoc`` (Debug): a write of ``dmcontrol.ndmreset`` = 1 first
 halts the core, and the core reset asserts when the core is halted, which occurs
-only after the LSU and the IFU have no AXI access in progress. The wait has no
-limit. A CPU reset in the wait makes the debug module request the halt again. A
-write of ``dmactive`` = 0 or a ``dbg_rstb_i`` pulse clears a pending request
-without a core reset, and the core then halts and stays halted. The core reset
-resets the LSU and IFU AXI masters, while the SEP fabric behind them keeps its
-state.
+only after the LSU and the IFU have no AXI access in progress. An abstract memory
+command on the system bus also holds the core reset. The wait has no limit. A CPU
+reset in the wait makes the debug module request the halt again. A write of
+``dmactive`` = 0 or a ``dbg_rstb_i`` pulse clears a pending request without a core
+reset, and the core then halts and stays halted. The core reset resets the LSU and
+IFU AXI masters, while the SEP fabric behind them keeps its state.
 
 The bench stages a boot ROM stub that jumps to a routine in the SEP SRAM
 (``env/sep_rv32_asm``, written by backdoor). The routine sets ``mrac`` to the
@@ -76,6 +76,14 @@ Leg H (haltreq with ndmreset). As leg Q, but one ``dmcontrol`` write sets
 ``W_WAIT`` clocks after the write and waits for the core reset. The clear
 write of the restart clears ``haltreq`` and ``ndmreset`` together.
 
+Legs MW and MR (abstract memory command). The debugger halts the core with
+``haltreq``. The bench holds the B and R responses of the outbound responder, and
+the debugger starts a 32-bit abstract memory write (MW) or read (MR) of the
+mailbox. When its request is accepted on the debug-module system-bus port
+(``pr_dbg_sb_*``), the debugger writes ``dmcontrol`` = ``dmactive`` |
+``ndmreset``. The bench releases the responses after ``Q_HOLD`` clocks and waits
+for the core reset.
+
 Legs DA and DR (request cleared by a debug-module reset). As leg Q up to the
 ``ndmreset`` write; then the bench writes ``dmcontrol`` = 0 (leg DA) or drives
 ``dbg_rstb_i`` = 0 for ``DBG_PULSE`` clocks (leg DR), releases the stall,
@@ -133,11 +141,21 @@ Checks:
                      stall release, then falls within ``FALL_BOUND`` clocks,
                      after ``dec_tlu_dbg_halted`` read 1, with nothing in
                      flight at the core and no VALID dropped.
+  CHK-NDM-ABMEM    : legs MW and MR, the core reset does not fall before the
+                     release and falls within ``FALL_BOUND`` clocks of it, with
+                     nothing in flight at the debug-module system-bus port or
+                     at the core; the core reads halted on every clock from the
+                     strobe to the reset, no VALID of that port or of the core
+                     fell without its handshake, and ``dmstatus`` read in the
+                     wait shows ``allunavail`` and ``anyunavail`` 1. After the
+                     reset ``abstractcs`` reads ``busy`` 0 and ``cmderr`` 0,
+                     and the mailbox has the written word (MW) or ``data0`` has
+                     the read data (MR).
   CHK-NDM-STATE    : legs SP, SM, SZ and SI, the core reset asserts within
                      ``FALL_BOUND`` clocks of the ``ndmreset`` write strobe,
                      after ``dec_tlu_dbg_halted`` read 1, with nothing in
                      flight at the core and no VALID dropped.
-  CHK-NDM-HALT-PULSE: legs Q, R, E, T, DA, DR, SP, SM, SZ and SI, one halt
+  CHK-NDM-HALT-PULSE: legs Q, R, E, T, MW, MR, DA, DR, SP, SM, SZ and SI, one halt
                      request (rising edge of the debug-module halt request)
                      from the ``ndmreset`` write strobe to the core reset (to
                      the end of the watch in legs DA and DR); leg W, one from
@@ -187,7 +205,8 @@ Checks:
                      balance as in CHK-NDM-BALANCE.
 Control: CTRL-NDM-INFLIGHT (in each leg except the core state legs a store, and
 in legs R, T and F also a load, is in flight at the core when ``ndmreset`` is
-written, and in leg Q its W is not accepted by the outbound responder);
+written, and in leg Q its W is not accepted by the outbound responder; in legs MW
+and MR only the access of the command is in flight);
 CTRL-NDM-DRAINED (before each leg sets its stall or hold, the core has no write
 in flight within ``INFLIGHT_BOUND`` clocks); CTRL-NDM-HAVERESET-ACK
 (``allhavereset`` reads 0 after the acknowledge before leg Q);
@@ -210,6 +229,7 @@ DTM cannot reach the debug module. Verilator and VCS.
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field
 
 import cocotb
@@ -217,6 +237,14 @@ import pyuvm
 from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
 from env.sep_fabric_tap import SepFabricTap
 from env.sep_jtag_dmi import (
+    ABSTRACTCS_BUSY,
+    ABSTRACTCS_CMDERR_MASK,
+    COMMAND_ACCESS_MEMORY_32,
+    COMMAND_WRITE,
+    DM_ABSTRACTCS,
+    DM_COMMAND,
+    DM_DATA0,
+    DM_DATA1,
     DM_DMCONTROL,
     DM_DMSTATUS,
     DMCONTROL_DMACTIVE,
@@ -326,6 +354,13 @@ VALID_READY = {
 }
 NOTHING_IN_FLIGHT = (0, 0, 0, 0, 0)
 
+# Legs MW and MR: the abstract memory command, and the accesses (writes, reads) that it
+# opens on the debug-module system-bus port (tap PR-DBG-SB).
+ABMEM = {
+    "MW": (COMMAND_ACCESS_MEMORY_32 | COMMAND_WRITE, (1, 0)),
+    "MR": (COMMAND_ACCESS_MEMORY_32, (0, 1)),
+}
+
 # Leg F: mfdht = enable (bit 0) and the exponent of the timeout in clocks (bits 5:1).
 FORCED_EXP = 8
 FORCED_CLKS = 1 << FORCED_EXP
@@ -373,6 +408,10 @@ class _Core:
     retired: list[int] = field(default_factory=list)
     inflight_at_fall: list[tuple[int, ...]] = field(default_factory=list)
     inflight_at_halt: list[tuple[int, ...]] = field(default_factory=list)
+    # Handshakes and last VALID and READY of the debug-module system-bus port, legs MW and MR.
+    dbg: Counter = field(default_factory=Counter)
+    dbg_prev: dict[str, tuple[int, int]] = field(default_factory=dict)
+    dbg_open_at_fall: list[tuple[int, int]] = field(default_factory=list)
     # Rising edges of the debug-module halt request and the clocks each stayed high.
     hr_rises: list[int] = field(default_factory=list)
     hr_widths: list[int] = field(default_factory=list)
@@ -395,6 +434,10 @@ class _Core:
             self.lar - self.lr,
             self.iar - self.ir,
         )
+
+    def dbg_open(self) -> tuple[int, int]:
+        """(writes, reads) in flight at the debug-module system-bus port."""
+        return max(self.dbg["aw"], self.dbg["w"]) - self.dbg["b"], self.dbg["ar"] - self.dbg["r"]
 
     def release(self) -> None:
         self.aw_since = 0
@@ -423,6 +466,7 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
         "CHK-NDM-LONG-WAIT",
         "CHK-NDM-CPU-RESET",
         "CHK-NDM-HALTREQ",
+        "CHK-NDM-ABMEM",
         "CHK-NDM-STATE",
         "CHK-NDM-HALT-PULSE",
         "CHK-NDM-DM-CLEAR",
@@ -506,6 +550,19 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
                 continue
             p = self.rd(dut.cpu_ndmreset_probe_o)
             self._sample(p, self.rd(dut.cpu_trace_valid_o), self.rd(dut.dmi_req_probe_o))
+            if self.leg in ABMEM:
+                self._sample_dbg_port()
+
+    def _sample_dbg_port(self) -> None:
+        c = self.core
+        for ch in ("aw", "w", "ar", "b", "r"):
+            valid, ready = (
+                self.rd(getattr(cocotb.top, f"pr_dbg_sb_{ch}{sig}_o")) for sig in ("valid", "ready")
+            )
+            if c.dbg_prev.get(ch) == (1, 0) and not valid:
+                c.drops.append((self.clk, f"dbg_{ch}"))
+            c.dbg_prev[ch] = (valid, ready)
+            c.dbg[ch] += valid & ready
 
     def _sample(self, p: int, retired: int, dmi_req: int) -> None:
         c = self.core
@@ -530,6 +587,7 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
         if c.prev_rst and not rst:
             c.falls.append(clk)
             c.inflight_at_fall.append(c.snap())
+            c.dbg_open_at_fall.append(c.dbg_open())
         if not c.prev_rst and rst:
             c.rises.append(clk)
             c.release()
@@ -984,6 +1042,73 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
         self._log_pulse_width("H", set_clk, fall or self.clk)
         await self._restart_and_sba("H", mark)
 
+    async def _leg_abstract_memory(self, label: str) -> None:
+        """Write ndmreset while an abstract memory command waits for its response."""
+        dut = cocotb.top
+        c = self.core
+        self.leg = label
+        command, opened = ABMEM[label]
+        await self._drained()
+        await self._dmcontrol(DMCONTROL_DMACTIVE | DMCONTROL_HALTREQ)
+        halted = await self._clocks_until(lambda: c.prev_halted, FALL_BOUND)
+        c.dbg.clear()
+        leg_clk = self.clk
+        mark, rsp_mark = self.mbx.mark(), self.rsp.mark()
+        dut.smn_outbound_resp_hold_i.value = 1
+        val = self.rng.randrange(1, 1 << 32)
+        await self.dmi.dmi_write(DM_DATA0, val)
+        await self.dmi.dmi_write(DM_DATA1, MBX + OFF_SBA)
+        await self.dmi.dmi_write(DM_COMMAND, command)
+        await ClockCycles(dut.clk_i, INFLIGHT_SETTLE)
+        self._ctrl(
+            "CTRL-NDM-INFLIGHT",
+            halted and c.dbg_open() == opened and c.snap() == NOTHING_IN_FLIGHT,
+            f"leg={label} core halted={int(halted)} in_flight={c.snap()} debug_port(writes,reads)="
+            f"{c.dbg_open()} expect {opened}",
+        )
+        n_fall = len(c.falls)
+        set_clk = await self._dmcontrol(DMCONTROL_DMACTIVE | DMCONTROL_NDMRESET)
+        await self._clocks_until(lambda: self.clk >= set_clk + Q_HOLD, Q_HOLD + 1)
+        st = await self.dmi.dmi_read(DM_DMSTATUS)
+        await RisingEdge(dut.clk_i)
+        release_clk = self.clk
+        held_falls = c.falls[n_fall:]
+        dut.smn_outbound_resp_hold_i.value = 0
+        fell = await self._clocks_until(lambda: len(c.falls) > n_fall, FALL_BOUND)
+        fall = c.falls[n_fall] if fell else self.clk
+        dbg_open = c.dbg_open_at_fall[n_fall] if fell else None
+        inflight = c.inflight_at_fall[n_fall] if fell else None
+        stayed = len([t for t in c.halted if set_clk <= t < fall]) == fall - set_clk
+        drops = self._drops(leg_clk, fall)
+        cs = await self.dmi.dmi_read(DM_ABSTRACTCS)
+        data0 = await self.dmi.dmi_read(DM_DATA0)
+        if label == "MW":
+            done = self.mbx.find(OFF_SBA, after=mark, val=val) is not None
+        else:
+            done = data0 in [b.fields["data"] & 0xFFFF_FFFF for b in self.rsp.since(rsp_mark, "r")]
+        self._grade(
+            "CHK-NDM-ABMEM",
+            set_clk > 0
+            and fell
+            and not held_falls
+            and dbg_open == (0, 0)
+            and inflight == NOTHING_IN_FLIGHT
+            and stayed
+            and not drops
+            and st & UNAVAIL == UNAVAIL
+            and not cs & (ABSTRACTCS_BUSY | ABSTRACTCS_CMDERR_MASK)
+            and done,
+            f"leg={label} set_strobe_clk={set_clk} release_clk={release_clk} "
+            f"core_rst_falls_in_hold={held_falls[:4]} core_rst_fall_clk={fall if fell else None} "
+            f"debug_port_in_flight_at_fall(writes,reads)={dbg_open} in_flight_at_fall={inflight} "
+            f"halted_to_fall={int(stayed)} valid_drops={drops[:4]} dmstatus=0x{st:08x} "
+            f"abstractcs=0x{cs:08x} data0=0x{data0:08x} access_done={int(done)} expect falls=[] "
+            f"in_flight=(0, 0) and {NOTHING_IN_FLIGHT} halted=1 drops=[] unavail=1/1 busy=0 "
+            "cmderr=0 access_done=1",
+        )
+        self._halt_pulses(label, [("request", set_clk, fall, False)])
+        await self._restart_and_sba(label, mark)
+
     async def _leg_dm_clear(self, label: str) -> None:
         """Leg DA clears a pending request with dmactive = 0, leg DR with a dbg_rstb_i pulse."""
         dut = cocotb.top
@@ -1168,6 +1293,8 @@ class sep_cpu_ndmreset_quiesce_test(sep_base_test):
         await self._leg_cpu_reset("W")
         await self._leg_cpu_reset("W2")
         await self._leg_haltreq()
+        for label in ABMEM:
+            await self._leg_abstract_memory(label)
         await self._leg_dm_clear("DA")
         await self._leg_dm_clear("DR")
         for label in STATES:
