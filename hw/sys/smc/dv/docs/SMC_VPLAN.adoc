@@ -61125,8 +61125,11 @@ reset level through the stream observer's `!== 1'b1` reset tap, counted as a res
 the observed sample), the `=== 1'b1` SYS_OUT AR and R handshake and RLAST taps of the stream
 observer behind `CHK-ULOG-CG-PHASE` and `CHK-NONVAC` (an unknown bit is read as no handshake or as
 not the last beat), the fuse `===` taps of `CHK-FUSE-SENSE-DONE` and the `*_KNOWN` rules of the AXI
-protocol assertions and `SMC_AXI_R_DATA_KNOWN`. On Verilator the rest of each check grades and
-the legs are a row of <<smc-vplan-phase3-blocked-legs>>.
+protocol assertions and `SMC_AXI_R_DATA_KNOWN`. No `CHK-*` record of this leaf has a working
+unknown-bit term on a response: the passive monitor does not fill `resp_xz`, so the stream observer's
+`any_resp_xz()` term cannot fire on any simulator, and on a four-state simulator
+`OCAH_AXI_R_PAYLOAD_KNOWN` and `OCAH_AXI_B_PAYLOAD_KNOWN` catch an unknown response bit. On Verilator the rest of each check grades and the legs are a row of
+<<smc-vplan-phase3-blocked-legs>>.
 Enrolled in `cg_uvm_extended` and `uvm_extended`, outside the `all` and `hosted` groups, without the `ci` tag;
 runs on Verilator or VCS.
 
@@ -62047,6 +62050,7 @@ member defined in `combined.toml`.
 |every leaf of `i2c.toml` |`u_i2c_enable_sync` (the LSIO mux enable, awaited on `tb_i2c0_enable` by `smc_csr_seq_utils.py`), `u_i2c_cg_en_sync` |downstream: I2C protocol traffic through the enabled mux
 |`smc_fw_i2c_sanity_test`, `smc_fw_i2c_target_sanity_test`, `smc_fw_i2c_acq_fifo_stretch_reset_test`, `smc_fw_i2c_p1_fifo_depth_xfer_test`, `smc_fw_i2c_tx_stretch_timeout_recovery_test`, `smc_fw_i2c_fifo_full_test` |`u_i2c_enable_sync`, `u_i2c_cg_en_sync`: the image writes `I2C_EN` itself instead of the bench doing it |downstream: the pad-bus traffic the bench decodes passes through the enabled mux
 |every leaf of `uart.toml` |`u_uart_enable_sync`, `u_uart_combined_irq_sync`, `u_uart_cg_en_sync` |downstream: UART protocol traffic and `peripheral_interrupts[21:18]`
+|`smc_uart_log_engine_clock_gate_test` |`u_uart_cg_en_sync` |downstream: the UART CSR read after ungate, and the payload bytes and `LOG_CTRL` completion after the gate request clears
 |`smc_fw_uart_log_engine_single_entry_test`, `smc_fw_uart_log_engine_boundary_backpressure_test`, `smc_fw_uart_log_engine_disable_during_xfer_test`, `smc_fw_uart_log_engine_fetch_err_test` |`u_uart_combined_irq_sync` |upstream: the only IRQ read is `tb_uart_irq_any` in `smc_fw_uart_log_engine_single_entry_test`, and `uart_interrupt_o` is `uart_irq_periph_clk`, the near side the crossing carries away; the other three read no IRQ, and no verdict reads `peripheral_interrupts[21:18]`
 |`smc_sideband_protocol_smoke_test`, `smc_avsbus_sanity_test`, `smc_avsbus_status_depth_test`, `smc_avsbus_clock_config_proxy_test`, `smc_octs_dual_sync_test` |`u_avsbus_irq_sync`, `u_avs_cg_en_periph_sync` |`tb_avsbus_irq` reads the crossing; the AVS state and CSR compares are downstream
 |`smc_i3c_to_fabric_test` |`u_i3c_irq_sync`, `u_i3c_cg_en_sync` |neither is read: the leaf is decode only
