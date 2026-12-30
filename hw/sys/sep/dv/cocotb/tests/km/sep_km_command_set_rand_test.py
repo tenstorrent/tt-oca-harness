@@ -9,9 +9,12 @@ exercises the interface that PRODUCES, MOVES and DESTROYS one. This leaf owns
 that surface: the SEP-facing KM mailbox command set, driven frontdoor against
 the real KM firmware, with the AES engine as the consume witness.
 
-Every command is framed by ``SepKmMailbox`` with a correct header CRC-8, a
-correct declared length and a correct payload CRC-32C, so a rejection is a
-verdict on the command ID or its arguments, never on framing.
+``SepKmMailbox`` builds every frame except the three of CHK-FRAME with a correct
+header CRC-8, a correct declared length and a correct payload CRC-32C, so a
+rejection of one of these frames is a verdict on the command ID or its
+arguments, never on framing. The refusal checks require the exact documented
+code, or, for CHK-NULL and CHK-REVOKE-TWICE, one of the two codes the
+specification allows, with the argument that belongs to it.
 
 Checkers:
   CHK-KM-READY rom_main boots on real entropy -> RESP_KM_READY
@@ -231,7 +234,8 @@ Checkers:
               IRQ_STATUS.otp_change reads 1 on every sample of a quiet window
               of OTP_QUIET_CLKS clocks while the KMCSR ISR entry count stays
               unchanged (firmware.adoc, "OTP Change Status"). The pulse itself
-              is the control: HK-IRQSET fired and the status bit rose. Runs
+              is the control: the status bit reads 0 before it, HK-IRQSET
+              fired and the status bit rose. Runs
               after every other key-command leg, since the bit stays set
   CHK-VAULT-WARM-LOAD
               with the vault still full, a KM warm reset (SW_RESET_N km bit
@@ -1204,14 +1208,17 @@ class sep_km_command_set_rand_test(sep_base_test):
             f"CHK-FRAME FAIL: a corrupt header CRC-8 returned rc={rc}, expected "
             f"{KM_RC_HEADER_CRC} (RC_HEADER_CRC)"
         )
-        assert (arg & 0xFF) == expected_crc, (
-            f"CHK-FRAME FAIL: RC_HEADER_CRC carried 0x{arg & 0xFF:02x}, expected "
-            f"CRC-8/ROHC 0x{expected_crc:02x} over [seq, cmd, len] "
+        # The argument is one 32-bit word (firmware.adoc, "0x00 - RESP_CMD",
+        # Word 3), so it is compared whole.
+        assert arg == expected_crc, (
+            f"CHK-FRAME FAIL: RC_HEADER_CRC carried 0x{arg:08x}, expected "
+            f"CRC-8/ROHC 0x{expected_crc:08x} over [seq, cmd, len] "
             "(hw/ip/key_manager/doc/firmware.adoc HEADER_CRC8 / CRC-8/ROHC table)"
         )
         self.logger.info(
-            "CHK-FRAME PASS: corrupt header CRC-8 refused RC_HEADER_CRC, KM computed 0x%02x",
-            arg & 0xFF,
+            "CHK-FRAME PASS: corrupt header CRC-8 refused RC_HEADER_CRC, arg=0x%08x golden=0x%08x",
+            arg,
+            expected_crc,
         )
         await self._check_alive("post-bad-header-crc")
 
@@ -1221,13 +1228,15 @@ class sep_km_command_set_rand_test(sep_base_test):
             f"CHK-FRAME FAIL: a wrong sequence number returned rc={rc}, expected "
             f"{KM_RC_CMD_NOSEQ} (RC_CMD_NOSEQ)"
         )
-        assert (arg & 0xFF) == expected_seq, (
-            f"CHK-FRAME FAIL: RC_CMD_NOSEQ reported expected sequence 0x{arg & 0xFF:02x}, "
-            f"but the host is at 0x{expected_seq:02x} -- the two counters disagree"
+        assert arg == expected_seq, (
+            f"CHK-FRAME FAIL: RC_CMD_NOSEQ carried 0x{arg:08x}, "
+            f"but the host is at 0x{expected_seq:08x} -- the two counters disagree"
         )
         self.logger.info(
-            "CHK-FRAME PASS: wrong sequence number refused RC_CMD_NOSEQ, KM expecting %d",
-            arg & 0xFF,
+            "CHK-FRAME PASS: wrong sequence number refused RC_CMD_NOSEQ, "
+            "arg=0x%08x expected=0x%08x",
+            arg,
+            expected_seq,
         )
         await self._check_alive("post-bad-seq")
 
@@ -1324,14 +1333,15 @@ class sep_km_command_set_rand_test(sep_base_test):
         self.km.reset_host_seq()
         words = await self.km.recv_unsolicited(KM_RESP_RECOVERABLE_FAULT)
         payload_len = (words[0] >> 16) & 0xFF
-        assert payload_len >= 1, (
-            f"CHK-RECOV FAIL: fault frame has no payload ({[hex(w) for w in words]})"
+        assert payload_len == 1, (
+            f"CHK-RECOV FAIL: fault frame payload_len={payload_len}, expected one fault-code "
+            f"word ({[hex(w) for w in words]})"
         )
-        fault_raw = words[1] & 0xFF
-        fault = fault_raw - 256 if fault_raw >= 128 else fault_raw
-        assert fault == _RFAULT_FLUSHED_BY_SEP, (
-            f"CHK-RECOV FAIL: fault code {fault}, expected {_RFAULT_FLUSHED_BY_SEP} "
-            "(FLUSHED_BY_SEP)"
+        fault_word = words[1]
+        exp_fault_word = _RFAULT_FLUSHED_BY_SEP & 0xFFFF_FFFF
+        assert fault_word == exp_fault_word, (
+            f"CHK-RECOV FAIL: fault word 0x{fault_word:08x}, expected 0x{exp_fault_word:08x} "
+            f"(FLUSHED_BY_SEP {_RFAULT_FLUSHED_BY_SEP}, sign-extended)"
         )
         await self.poll_internal_irq(_KM_RECOV, 1)
         rc, arg = await self.km.stat()
@@ -1348,9 +1358,11 @@ class sep_km_command_set_rand_test(sep_base_test):
         )
         await self.poll_internal_irq(_KM_RECOV, 0)
         self.logger.info(
-            "CHK-RECOV PASS: flush posted RESP_RECOVERABLE_FAULT code %d; "
+            "CHK-RECOV PASS: flush posted RESP_RECOVERABLE_FAULT word=0x%08x exp=0x%08x (code %d); "
             "CMD_RECOV_ACK cleared STAT bit 0 and aggregator [%d]",
-            fault,
+            fault_word,
+            exp_fault_word,
+            _RFAULT_FLUSHED_BY_SEP,
             _KM_RECOV,
         )
         irq_post = await self.km.read_irq_status()
@@ -1944,6 +1956,7 @@ class sep_km_command_set_rand_test(sep_base_test):
         """CHK-OTP-CHG-DORMANT: one OTP_CHANGE pulse enters no KMCSR ISR."""
         top = cocotb.top
         en_pre = self.rd_known(top.km_csr_irq_enable_o)
+        status_pre = self.rd_known(top.km_csr_irq_status_o) & OTP_CHANGE
         ent0 = self.rd_known(top.km_kmcsr_irq_entry_count_o)
         try:
             await RisingEdge(top.clk_i)
@@ -1967,8 +1980,9 @@ class sep_km_command_set_rand_test(sep_base_test):
             if self.rd_known(top.km_csr_irq_status_o) & OTP_CHANGE:
                 rose = True
                 break
-        assert fired == 1 and rose, (
-            f"CHK-OTP-CHG-DORMANT FAIL: the control pulse did not land: fired={fired} "
+        assert status_pre == 0 and fired == 1 and rose, (
+            f"CHK-OTP-CHG-DORMANT FAIL: no rise of the status bit on the control pulse: "
+            f"status_pre=0x{status_pre:x} exp_status_pre=0x0 fired={fired} "
             f"status_otp_change={int(rose)}"
         )
         low = 0
@@ -1991,11 +2005,11 @@ class sep_km_command_set_rand_test(sep_base_test):
             f"en_boot=0x{en_boot:03x} en_pre=0x{en_pre:03x} en_post=0x{en_post:03x} "
             f"exp_otp_change_en=0 samples={OTP_QUIET_CLKS} samples_low={low} "
             f"exp_samples_low=0 kmcsr_irq_entries={entries} exp_kmcsr_irq_entries=0 "
-            f"control_fired={fired} control_rose={int(rose)}"
+            f"status_pre=0x{status_pre:x} control_fired={fired} control_rose={int(rose)}"
         )
         assert ok, f"CHK-OTP-CHG-DORMANT FAIL: {fields}"
         self.logger.info(
-            "CHK-OTP-CHG-DORMANT PASS: contract=key_manager/doc/firmware.adoc:1624-1626"
+            "CHK-OTP-CHG-DORMANT PASS: contract=key_manager/doc/firmware.adoc:1626-1628"
             "(OTP_Change_Status) %s",
             fields,
         )

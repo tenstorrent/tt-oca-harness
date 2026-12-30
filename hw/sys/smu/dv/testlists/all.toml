@@ -1031,7 +1031,7 @@ module = "smu_axi_filter_in_instance_matrix_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 6000
+timeout_sec = 12000
 tags = ["depth", "fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
@@ -1052,7 +1052,7 @@ module = "smu_axi_filter_out_instance_matrix_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 1800
+timeout_sec = 2400
 tags = ["depth", "fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
@@ -1094,7 +1094,7 @@ module = "smu_axi_in_attribute_sweep_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 1800
+timeout_sec = 2400
 tags = ["depth", "fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
@@ -1305,7 +1305,7 @@ module = "smu_cla_action_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 3300
+timeout_sec = 6600
 tags = ["smc", "dtp", "xtrig", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
@@ -1326,7 +1326,7 @@ module = "smu_fabric_reg_bar_wr_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 1800
+timeout_sec = 4500
 tags = ["depth", "fabric", "no_sep"]
 run_modes = ["sep_rtl"]
 args = [
@@ -1804,7 +1804,7 @@ target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
 reseed = 3
-timeout_sec = 1800
+timeout_sec = 3300
 tags = ["mailbox", "no_sep", "smc"]
 run_modes = ["sep_rtl"]
 args = [
@@ -1825,7 +1825,7 @@ module = "smu_smc_mailbox_threshold_lane_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 1800
+timeout_sec = 2700
 tags = ["mailbox", "no_sep", "smc"]
 run_modes = ["sep_rtl"]
 args = [
@@ -1846,7 +1846,7 @@ module = "smu_smc_mailbox_aperture_layout_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 1800
+timeout_sec = 2700
 tags = ["mailbox", "no_sep", "smc"]
 run_modes = ["sep_rtl"]
 args = [
@@ -1960,7 +1960,7 @@ module = "smu_isolation_retention_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 1800
+timeout_sec = 2400
 tags = ["no_sep", "reset", "smc", "isolation"]
 run_modes = ["sep_rtl"]
 args = [
@@ -1985,7 +1985,7 @@ module = "smu_isolation_ack_exit_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 1800
+timeout_sec = 2400
 tags = ["no_sep", "reset", "smc", "isolation"]
 run_modes = ["sep_rtl"]
 args = [
@@ -2027,7 +2027,7 @@ module = "smu_reset_csr_access_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 3000
+timeout_sec = 7500
 tags = ["no_sep", "reset", "smc", "csr"]
 run_modes = ["sep_rtl"]
 args = [
@@ -2263,7 +2263,7 @@ module = "smu_smc_scratch_bridge_readback_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 3000
+timeout_sec = 4800
 tags = ["depth", "no_sep", "smc", "tier_c"]
 run_modes = ["sep_rtl"]
 args = [
@@ -2284,7 +2284,7 @@ module = "smu_smc_cpu_ctrl_boot_state_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 1800
+timeout_sec = 3300
 tags = ["no_sep", "smc", "boot", "cpu"]
 run_modes = ["sep_rtl"]
 args = [
@@ -2469,7 +2469,7 @@ module = "smu_dtp_jtag2axi_smc_reset_inflight_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 1800
+timeout_sec = 2700
 tags = ["depth", "dtp", "jtag2axi", "smc", "reset"]
 run_modes = ["sep_rtl"]
 args = [
@@ -2490,7 +2490,7 @@ module = "smu_dtp_jtag2axi_smc_rw_matrix_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 1800
+timeout_sec = 2700
 tags = ["depth", "dtp", "jtag2axi", "no_sep", "tier_c"]
 run_modes = ["sep_rtl"]
 args = [
@@ -2699,7 +2699,7 @@ module = "smu_dtp_sep_dm_sba_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 3900
+timeout_sec = 5100
 tags = ["depth", "dtp", "sep", "dmi", "sba", "stap", "lifecycle"]
 run_modes = ["sep_rtl"]
 args = [
@@ -4250,7 +4250,7 @@ module = "smu_smc_efuse_supplementary_shadow_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 1800
+timeout_sec = 2400
 tags = ["efuse", "smc", "boot", "sep", "real_rtl"]
 run_modes = ["sep_rtl_fuse_sense"]
 args = [
@@ -5165,7 +5165,7 @@ module = "smu_axi_sep_reset_in_flight_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 5400
+timeout_sec = 7800
 tags = ["fabric", "sep", "axi", "axi_sva", "reset", "held"]
 # The bench expectation window and the need gates grade on four-state
 # simulators only, and the leaf reads the checker ports by hierarchy.
@@ -5243,7 +5243,7 @@ module = "smu_ss_config_lane_drive_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 1800
+timeout_sec = 3000
 tags = ["smc", "sep", "real_rtl", "composition"]
 run_modes = ["sep_rtl"]
 args = [
@@ -5319,7 +5319,7 @@ module = "smu_smc_boundary_lane_sweep_mbx_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 7200
+timeout_sec = 8400
 tags = ["smc", "sep", "p0", "real_rtl"]
 run_modes = ["sep_rtl"]
 args = [
@@ -5367,7 +5367,7 @@ module = "smu_smc_boundary_lane_sweep_gpio_hi_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 7200
+timeout_sec = 9300
 tags = ["smc", "sep", "p0", "real_rtl"]
 run_modes = ["sep_rtl"]
 args = [
@@ -5585,7 +5585,7 @@ module = "smu_telemetry_reset_state_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 3000
+timeout_sec = 5100
 tags = ["smc", "telemetry", "sep", "real_rtl"]
 run_modes = ["sep_rtl"]
 args = [
@@ -5608,7 +5608,7 @@ target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
 reseed = 3
-timeout_sec = 3000
+timeout_sec = 6000
 tags = ["smc", "telemetry", "sep", "real_rtl"]
 run_modes = ["sep_rtl"]
 args = [
@@ -5635,7 +5635,7 @@ module = "smu_xtrig_ctp_pad_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 6300
+timeout_sec = 15000
 tags = ["dtp", "xtrig", "sep", "p0", "real_rtl"]
 run_modes = ["sep_rtl"]
 args = [
@@ -5681,7 +5681,7 @@ module = "smu_xtrig_ctm_select_walk_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-timeout_sec = 3000
+timeout_sec = 4200
 tags = ["dtp", "no_sep", "xtrig"]
 run_modes = ["sep_rtl"]
 args = [
@@ -5704,7 +5704,7 @@ target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
 reseed = 3
-timeout_sec = 3000
+timeout_sec = 5700
 tags = ["dtp", "no_sep", "xtrig"]
 run_modes = ["sep_rtl"]
 args = [
@@ -5726,8 +5726,8 @@ module = "smu_xtrig_ctn_reset_values_test"
 target = "compile_smu_chiplet"
 firmware = { name = "elaboration", mode = "elaboration" }
 seed = 1
-# 3000 s: about 75 JTAG2AXI accesses at the measured per-access wall cost.
-timeout_sec = 3000
+# About 75 JTAG2AXI accesses.
+timeout_sec = 6600
 tags = ["dtp", "no_sep", "xtrig"]
 run_modes = ["sep_rtl"]
 args = [

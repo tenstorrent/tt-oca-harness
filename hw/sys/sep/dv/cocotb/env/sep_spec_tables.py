@@ -190,7 +190,7 @@ MAILBOX_DEPTH = 8
 MAILBOX_EMPTY_SENTINEL = 0xFEEDDEAD
 MAILBOX_WRITE_DATA_RD_SENTINEL = 0xFEEDC0DE
 
-# From hw/sys/sep/doc/fabric.adoc ("Sixteen remap regions").
+# hw/ip/output_remap/regs/output_remap.rdl:24 ("SEP: 16 * 512KB regions").
 OUTPUT_REMAP_REGIONS = 16
 
 # Concurrency depth for the crypto CSR apertures: a DV-chosen stimulus depth, not

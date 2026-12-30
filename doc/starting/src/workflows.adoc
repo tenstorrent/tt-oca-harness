@@ -350,8 +350,9 @@ SystemVerilog (SV) support and is widely used in industry.
 
 === Testbench and Test Sequence
 
-Most components use Cocotb Python tests. Some DUTs also have a nonfree UVM
-test workflow using VCS. The testbench is run and configured using a Python
+Most components use Cocotb Python tests. Some DUTs also have a SystemVerilog
+UVM testbench, which `--framework uvm` selects. It runs on Verilator and on
+VCS. VCS needs a license. The testbench is run and configured using a Python
 script. Run the following command to see all available options:
 
 ```bash
@@ -385,7 +386,7 @@ Validating configs in hw/common/dv/configs
   smu (uvm)        OK
   ...
 
-Result: 22 DUT(s), 30 view(s): 30 OK, 0 FAILED
+Result: 30 DUT(s), 41 view(s): 41 OK, 0 FAILED
 ```
 
 Use the `--doctor` flag to check the testbench environment for an individual

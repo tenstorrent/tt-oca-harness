@@ -42,7 +42,8 @@ A transmit decode (the TX payload from the lanes, and every tx segment) also
 needs each beat's output enables on the lanes in use to equal the segment's
 pattern (x1 lanes 1:0 = 0b01, lane 1 being the input, ``ToO:29``; x2 lanes
 1:0 = 0b11; x4 lanes 3:0 = 0b1111); a beat with another pattern is a
-mismatch. Lanes 3:2 at x1 and x2 are not graded: no source states them.
+mismatch. Lanes 3:2 at x1 and x2 are not graded by this check;
+CHK-SPI-OE-SEG of ``sep_spi_pad_speed_dir_matrix_test`` grades them.
 Receive and dummy beats are not graded for their enables.
 
 With ``order`` (a ``SepSpiByteOrder``), the expected bytes of each TX

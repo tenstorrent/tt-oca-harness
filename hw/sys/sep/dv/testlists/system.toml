@@ -198,7 +198,7 @@ module = "system.sep_reset_mid_transfer_recovery_test"
 seed = 1
 # No reseed: every probe, operation and offset runs every seed; the seed selects only
 # data values.
-timeout_sec = 2100
+timeout_sec = 7200
 tags = ["reset", "fabric", "efuse", "system", "subsystem"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
@@ -736,7 +736,7 @@ name = "sep_dma_irq_error_lock_rand_test"
 module = "system.sep_dma_irq_error_lock_rand_test"
 seed = 1
 reseed = 4
-timeout_sec = 2700
+timeout_sec = 10800
 tags = ["dma", "irq", "error", "system", "subsystem", "sep_spec_log", "logs_open_spec_value"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"

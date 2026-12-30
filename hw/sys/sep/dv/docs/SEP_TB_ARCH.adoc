@@ -200,8 +200,13 @@ Observation probe groups:
   CTRL-SK-IRQ-WRITES, CTRL-SK-CTRL-WRITES, CTRL-KEYCSR-FULLWORD; also the
   address of an unmapped KM store, CTRL-KM-UNMAP-REACH), `sep_km_mailbox_km_side_rand_test` (the
   address, strobe and W data of the `KM_CTRL` lane store,
-  CTRL-KMBOX-CTRL-LANE-REACH),
+  CTRL-KMBOX-CTRL-LANE-REACH; the address and strobes of the five
+  `KM_WRITE_DATA` stores, CTRL-KMBOX-WSTRB-REACH; the address and strobes of
+  the `KM_READ_DATA` store, CTRL-KMBOX-RO-WRITE-REACH),
   `sep_km_kpv_rand_test` (CTRL-KPV-SUBWORD-LAND),
+  `sep_km_sram_scrambler_key_rand_test` (the address, strobes and W data of the
+  SCRAMBLER_CTRL and SCRAMBLER_KEY stores: CTRL-SSCR-LOCKED-CTRL-WR,
+  CTRL-SSCR-LOCK-KEYWR, CTRL-SSCR-SUBWORD-PRE, CTRL-SSCR-LOCK0-WR),
   `sep_km_kmcsr_reset_rand_test`, `sep_km_drbg_sampler_rand_test`. In the
   CHK-*-SUBWORD checks of `sep_km_key_bank_register_rand_test`,
   `sep_km_kpv_rand_test`, `sep_km_kmcsr_reset_rand_test` and
@@ -222,7 +227,11 @@ Observation probe groups:
   `sep_fabric_filter_match_priority_rand_test` (as PR-CSR, the AR and AW
   handshakes of each inbound probe: CHK-FILTER-CELL, CHK-RESET-DENY-IN,
   CHK-RESET-DENY-ARMED, CHK-RESET-DENY-CONTROL, CHK-GRANULE, CHK-FILT-GROUP,
-  CHK-FILT-PAGE), `sep_unmapped_access_policy_test` (the AR and AW addresses of
+  CHK-FILT-PAGE), `sep_fabric_inbound_filter_rule_matrix_test` (the AR and AW
+  addresses of each single-beat control and of each 2-beat INCR read and write:
+  two Lite singles when the filter passes the burst, none when it refuses it;
+  CTRL-BURST-LITE-LIVE, CHK-BURST-TO-SINGLE),
+  `sep_unmapped_access_policy_test` (the AR and AW addresses of
   each system-CSR hole and reserved-row probe on both masters,
   CHK-SYSCSR-HOLE-DECODE).
 * Local-crossbar `ext`-initiator handshakes (`xbar_ext_in_*`). Owner:
@@ -251,9 +260,15 @@ Observation probe groups:
 * DRBG lane-adapter channel packs (`drbg_csrng_axil_chan_o` /
   `drbg_edn_axil_chan_o`).
 * The KM internal AXI-Lite SVA bind.
-* eFuse read and program interface retirement outputs and bank-request valids
-  (`sep_efuse_window_decode_reset_test` samples `efuse_program_busy_o` and
-  `efuse_program_done_o` before each cold reset, CHK-SHIM-CUT-INFLIGHT);
+* eFuse read and program interface retirement outputs and bank-request valids.
+  `efuse_read_cmd_req_valid_o` and `efuse_program_cmd_req_valid_o` are the
+  command request valids of the two interfaces, ahead of the guard. Users:
+  `sep_efuse_illegal_state_fail_closed_test` and
+  `sep_km_crossbar_efuse_window_rand_test`, which counts their rises and
+  samples `efuse_read_done_o`, `efuse_read_busy_o`, `efuse_program_done_o` and
+  `efuse_program_busy_o` after its goes (CHK-EFW-TM, CTRL-EFW-TM).
+  `sep_efuse_window_decode_reset_test` samples `efuse_program_busy_o` and
+  `efuse_program_done_o` before each cold reset (CHK-SHIM-CUT-INFLIGHT);
   the read-interface outputs `efuse_read_error_o`, `efuse_read_done_o`,
   `efuse_read_busy_o` and `efuse_read_back_data_o`, assigned from the eFuse
   read interface, read only, no drive. Users:
@@ -311,9 +326,14 @@ Observation probe groups:
   `sep_crypto_per_ip_reset_isolation_test`, which reads the `ar` handshake and
   the first `ar` valid clock of stages 2 (`host_hmac`) and 4 (`host_abr`) and
   logs both, with the isolate request at each, for each drain read (an
-  observation; no check grades it), and `sep_km_isolate_termination_test` (the
+  observation; no check grades it) and, for the TRNG drain legs, the `ar` and
+  `r` handshakes and the R response of stages 5 (`trng_entropy_source`) and 6
+  (`trng_csrng`), which `CHK-TRNG-ISO-DRAIN-<P>` and
+  `CHK-TRNG-RST-ORDER-DRAIN-<P>` grade, and `sep_km_isolate_termination_test` (the
   B and R handshakes and responses of the Key Manager key stages, and the AR
-  and R handshakes and R responses of the drain legs).
+  and R handshakes and R responses of the drain legs), and
+  `sep_crypto_csr_wide_access_test` (the AW handshakes of stage 1, `host_aes`,
+  while the W channel is held; CTRL-AES-ERRSLV-PIPE-64).
 * Adams Bridge host-stage ID tap: `iso_abr_host_id_probe_o`, the AXI IDs of
   the AW, AR, B and R channels (six bits each, AW in the low bits) at the
   `slv_req_i` and `slv_resp_o` ports of `u_abr_host_isolate`, the one full
@@ -349,7 +369,9 @@ Observation probe groups:
   after the pin-or-TDR mux; owner `sep_ip_reset_override_matrix_test`.
   `mpc_run_sync_probe_o`, the output of the
   CPU run-request synchronizer (`u_sep_cpu.mpc_reset_run_req_sync`), tied to 0
-  on the CPU stub build; owner `sep_cpu_reset_retention_test`.
+  on the CPU stub build; owners `sep_cpu_reset_retention_test` and
+  `sep_secure_tm_strap_sampling_test` (the reach of the `dbg_rstb_i` pulse,
+  CTRL-STM-B-REACH).
   `dbg_rst_l_probe_o`, the debug reset input of the core wrapper
   (`u_sep_cpu.u_el2_veer_wrapper.dbg_rst_l`), tied to 1 on the CPU stub
   build; owner `sep_timer_clock_contract_test`, which reads it only on the
@@ -363,8 +385,12 @@ Observation probe groups:
   CHK-DM-HOLD-RESET),
   `sep_cpu_reset_entry_test` (the `dmcontrol` write strobe that ends the
   hold window of CHK-NDMRESET-RESTART), `sep_cpu_ndmreset_quiesce_test` (the
-  `dmcontrol` write strobe that starts the wait of CHK-NDM-HOLD and
-  CHK-NDM-LONG-WAIT).
+  `dmcontrol` write strobe, which starts the wait of CHK-NDM-HOLD,
+  CHK-NDM-EARLY-CLEAR and CHK-NDM-LONG-WAIT and bounds the windows of
+  CHK-NDM-CPU-RESET, CHK-NDM-HALTREQ, CHK-NDM-ABMEM, CHK-NDM-STATE,
+  CHK-NDM-HALT-PULSE, CHK-NDM-DM-CLEAR, CHK-NDM-RESTART,
+  CHK-NDM-FORCED-HALT-LIMIT, CTRL-NDM-CPU-RESET-WAIT, CTRL-NDM-WINDOW and
+  CTRL-NDM-STATE).
   `dmi_core_en_probe_o`, the DMI core enable that `sep_cpu` receives
   (`u_sep_cpu.dmi_core_enable_i`), which is the pin `dmi_core_enable_i` gated
   with `dbg_disable_o.stap_sep`; it exists on both CPU builds. While that level
@@ -407,9 +433,11 @@ Observation probe groups:
   request `wkup_intr_o` and bits 31:0 the low word of the wakeup count
   `wkup_count` of the watchdog AON timer core
   (`u_sep_wdt_wrap.u_wdt_aon_timer.u_core`), clocked by `clk_wdt_i`. No bus
-  read shows the count on the clock the request rises. Read-only. Owner:
+  read shows the count on the clock the request rises. Read-only. Users:
   `sep_wdt_aon_timer_internals_test`, which logs the count at the first
-  `clk_wdt_i` edge with the request high (INFO-WKUP-EXPIRE-COUNT).
+  `clk_wdt_i` edge with the request high (INFO-WKUP-EXPIRE-COUNT), and
+  `sep_timer_clock_contract_test`, which grades that the count is at or above
+  the threshold at the rise of the request (CHK-WKUP-WIDE).
 * `TIMEOUT_INTERRUPT` read-source tap (`timeout_interrupt_probe_o`): the
   hardware input `sep_cpu_ctrl_hwif_in.TIMEOUT_INTERRUPT.reserved.next` of
   the `SEP_CPU_CTRL` register block in `u_sep_system_csr`. The field has no
@@ -568,6 +596,9 @@ Observation probe groups:
   `efuse_shim_cmd_valid_o` for its no-command terms (CHK-READ-ERR-BLOCKED,
   CHK-READ-FAILCLOSED-REQ, CHK-PROGRAM-FAILCLOSED) and for its two live checks
   (CHK-READ-ALIVE, CHK-PROGRAM-ALIVE).
+  `sep_km_crossbar_efuse_window_rand_test` counts the commands after each
+  secure test go (CHK-EFW-TM) and the READ commands of each host OTP read of
+  CHK-EFW-PROG and CHK-EFW-DENY.
   `efuse_shim_resp_{valid,status,data}_o`, the shim response at the
   `sep` input `efuse_shim_command_resp_i`, after the sense-status inject.
   `efuse_shadow_resp_valid_o` and `efuse_shadow_sense_done_o`, the response
@@ -857,8 +888,9 @@ Observation probe groups:
    on a clock with valid and ready high; `instr` high marks an instruction
    fetch; `wstrb` 0 marks a read. Read-only. Users: `sep_km_command_set_rand_test`
    (CHK-BOOT-SRAM-LOCK-NOWR, CTRL-BOOT-FETCH-DECODE),
-   `sep_km_sram_scrambler_key_rand_test` (CTRL-SSCR-LOCKED-CTRL-WR: completed
-   stores to the `SCRAMBLER_CTRL` address).
+   `sep_km_sram_scrambler_key_rand_test` (CTRL-SSCR-LOCKED-CTRL-WR,
+   CTRL-SSCR-LOCK-KEYWR, CTRL-SSCR-SUBWORD-PRE and CTRL-SSCR-LOCK0-WR: completed
+   stores to the `SCRAMBLER_CTRL` and `SCRAMBLER_KEY` addresses).
 ** KM-WMAP (`km_sram_wmap_region_o[32*9-1:0]`, clear `km_sram_wmap_clr_i`):
    for each SRAM write-lock region of 256 words, the count of distinct
    logical word addresses (the KM CPU store address before the scrambler)
@@ -893,10 +925,13 @@ Observation probe groups:
   CTRL-KPV-CYCLE-WR, CTRL-KPV-RSVD-WR-LANDED, CTRL-KPV-CTRLW-LANDED and
   CTRL-KPV-RETIRED-LANDED),
   `sep_km_mailbox_km_side_rand_test` (`km_cpu_axi_port_aw_hs_o` and
-  `km_cpu_axi_port_w_hs_o` bit 3, in CTRL-KMBOX-ERR-WRITES and
-  CTRL-KMBOX-FLUSH-ZERO-WR), `sep_km_fault_inject_rand_test`,
+  `km_cpu_axi_port_w_hs_o` bit 3, in CTRL-KMBOX-ERR-WRITES,
+  CTRL-KMBOX-FLUSH-ZERO-WR and CTRL-KMBOX-RO-WRITE-REACH; the W handshake also
+  gives the KM write clock of CTRL-KMBOX-FLUSH-RACE), `sep_km_fault_inject_rand_test`,
   `sep_km_kmcsr_reset_rand_test` (`km_cpu_rst_n_o` only, in CHK-HOLD,
-  CHK-RST-WRONG and CTRL-RST-SOFT-WRST) and `sep_km_command_set_rand_test`
+  CHK-RST-WRONG and CTRL-RST-SOFT-WRST), `sep_km_ic_reset_release_test`
+  (`km_cpu_rst_n_o` only, in CHK-TDR-STAGE, CHK-TDR-APPLY and
+  CHK-TDR-RELEASE) and `sep_km_command_set_rand_test`
   (`km_cpu_rst_n_o` only, in CTRL-BOOT-FETCH-DECODE).
 * Key Manager sampler taps (KM-COV): the KM nets that only the coverage
   sampler `u_sep_fcov` reads, bound by hierarchical reference in the
@@ -1288,7 +1323,8 @@ Observation probe groups:
    `sep_sram_axi_shape_matrix_test`,
    `sep_cpu_demux_unmapped_fetch_test` and
    `sep_fabric_dma_endpoint_matrix_test` (PR-SRAM);
-   `sep_sram_datapath_breadth_test` and `sep_sram_axi_shape_matrix_test`
+   `sep_sram_datapath_breadth_test`, `sep_sram_axi_shape_matrix_test` and
+   `sep_sram_ecc_test` (`CHK-SRAM-ECC-RACE`, `CTRL-SRAM-ECC-RACE-WINDOW`)
    (PR-SRAM-MACRO);
    `sep_fabric_dma_endpoint_matrix_test`, `sep_cpu_reset_entry_test`,
    `sep_boot_rom_aperture_sweep_test`,
@@ -2270,10 +2306,12 @@ Exceptions (a closed set):
   (INFO-DMA-BEAT-HOLD, one logged run), `sep_dma_irq_error_lock_rand_test`
   for `smn_outbound_resp_hold_i` (the held write response of
   CHK-DMA-HASH-SLOW-B and CTRL-DMA-HASH-SLOW-B-AIM, entry `_tieoff_hash`), and
-  `sep_cpu_ndmreset_quiesce_test` for `smn_outbound_resp_hold_i` (CHK-NDM-LONG-WAIT:
-  the held B and R responses keep core accesses in progress, so the core does
-  not halt until the release; CHK-NDM-HOLD and CHK-NDM-QUIESCE in leg R: a held load and store
-  keep the core from halting until the release; CHK-NDM-ABMEM: the held response
+  `sep_cpu_ndmreset_quiesce_test` for `smn_outbound_resp_hold_i` (CHK-NDM-LONG-WAIT
+  and CHK-NDM-HALT-PULSE in leg T: the held B and R responses keep core accesses
+  in progress, so the core does not halt until the release; CHK-NDM-HOLD,
+  CHK-NDM-QUIESCE and CHK-NDM-HALT-PULSE in leg R: a held load and store
+  keep the core from halting until the release; CHK-NDM-ABMEM and
+  CHK-NDM-HALT-PULSE in legs MW and MR: the held response
   keeps the access of an abstract memory command open; CHK-NDM-FORCED-HALT-LIMIT and
   CHK-NDM-SEP-RESET: the held responses keep accesses open over the forced halt
   and the core reset, and the hold ends in the `rst_ni` pulse).
@@ -2296,7 +2334,8 @@ Exceptions (a closed set):
   responses for the hold window and grade the read data against the
   `{~a, a}` responder word),
   `sep_cpu_ndmreset_quiesce_test` (CHK-NDM-HOLD, CHK-NDM-QUIESCE,
-  CHK-NDM-EARLY-CLEAR, CHK-NDM-CPU-RESET, CHK-NDM-HALTREQ and CHK-NDM-DM-CLEAR: bit 1 of
+  CHK-NDM-EARLY-CLEAR, CHK-NDM-CPU-RESET, CHK-NDM-HALTREQ, CHK-NDM-HALT-PULSE
+  and CHK-NDM-DM-CLEAR: bit 1 of
   `smn_outbound_ready_stall_i` keeps core stores in progress while the debug
   module waits for the halt),
   `sep_outbound_stall_saturation_test` (every checker: the READY stall mask and
@@ -2597,71 +2636,6 @@ testlist entry passes `+sep_require_full_cpu`, so a CPU-stub build fails
 CTRL-FULL-CPU.
 |===
 
-[[sep-standin-src-id-carrier]]
-==== Source ID carrier: the filter compares `src_id` with AxUSER[3:0]
-
-[cols="1,4"]
-|===
-|Claim accepted
-|The source ID that an `axi_filter` instance compares with `src_id` is
-AxUSER[3:0] of the request. The figure
-`hw/sys/smc/doc/assets/smc-traffic-filters.svg` (TRM doc tree, description of
-`axi_filter_wrap`: `src_id` is 0 or equals the source ID in AxUSER[3:0]) is the
-accepted source for this until a TRM sentence states it.
-`hw/ip/axi_filter/doc/index.adoc` ("Match, Then Permit") names "the
-transaction's source ID" and states that the decode is the same in every
-instance, and `hw/sys/sep/doc/fabric.adoc` ("Transaction Routing") states that
-SEP outbound traffic carries the source ID in AxUSER, with no bit range.
-
-|Why the real path is not needed
-|The record replaces a missing sentence, not a missing mechanism: the DUT
-filter decides every graded cell, and the figure is the only document that
-names the bits.
-
-|Scope
-|The checks that read the source ID as AxUSER[3:0]:
-the inbound and outbound source-ID cells (CHK-FILTER-SRC) of
-`sep_fabric_filter_match_priority_rand_test`, through the filter reference
-model `cocotb/env/sep_filter_model.py`; the source-ID driver of
-`sep_mailbox_filter_type_matrix_test`, which sets AxUSER[3:0] of the external
-master to the admitted or refused source ID; the source-ID match and mismatch
-cells (CHK-SRC-ID) and their control CTRL-SRC-ID-CFG of
-`sep_fabric_inbound_filter_rule_matrix_test`, with the source-ID driver of
-`cocotb/seq_lib/sep_inbound_filter_rule_seq.py` that sets AxUSER[3:0] of the
-external master to the programmed or mismatched source ID; and the SMU-path
-source-ID grade
-`SepSrcIdGrade` (`cocotb/env/sep_fabric_common.py`) in
-`sep_fabric_filter_match_priority_rand_test`,
-`sep_fabric_outbound_route_attr_test`, `sep_fabric_dma_endpoint_matrix_test`,
-`sep_outbound_contention_rand_test` and `sep_outbound_stall_saturation_test`,
-which grades AxUSER[3:0] of every SMU-path beat against SEP's ID, 0xF
-(`doc/integrator/src/smu-composition.adoc`, SEP row of the outbound attributes
-table, which also names AxUSER[3:0] as the source ID on `smu_axi_out`), and
-gives the `CHK-<tag>-SRC-ID` PASS line of each of those tests (CHK-FILT-SRC-ID,
-CHK-OUT-SRC-ID, CHK-CPU-SRC-ID, CHK-ATTR-SRC-ID, CHK-SAT-SRC-ID), or logs the
-FAIL line at ERROR and fails the leaf there. The same record grades the
-reserved AxUSER[11:4] of every such beat as 0: "AxUSER[11:4] are reserved: the
-harness drives them as 0 on `smu_axi_out`"
-(`doc/integrator/src/smu-composition.adoc:237-238`, under the table that gives
-SEP's ID). A check that compares the
-whole AxUSER with a stated value (OTHERS, AxUSER zero, on the AP and STEE
-paths and from the secure DMA; the initiator's AxUSER on the SMC path) does
-not use this record.
-
-|Approved against
-|`hw/sys/smc/doc/assets/smc-traffic-filters.svg` with blob `05a7a2ac6`,
-`hw/ip/axi_filter/doc/index.adoc` with blob `b5ec812dd` and
-`hw/sys/sep/doc/fabric.adoc` with blob `ae073a06c` (`git hash-object`, which a
-squash merge does not change). Reviewed 2026-12-17; the approver is named in
-the pull request that changed this row.
-
-|Review and expiry
-|Review again when the blob of any of the three files above changes.
-Remove the record, and grade the source ID on the bits that the sentence
-names, when a TRM sentence (`.adoc` or RDL) states the carrier of the source
-ID.
-|===
-
 [[sep-standin-recheck]]
 ==== Re-confirming a stand-in
 
@@ -2683,13 +2657,6 @@ boots through the reset-vector TDR also carries the TEST_DEV
 |`python3 -c 'import sys; sys.path.insert(0, "hw/sys/sep/dv/cocotb"); from tests.system.sep_test_en_pin_inventory import GRADED_PINS as G; print(len(G), sum(c == "clock_gater" for _, c in G))'`,
 then `grep -n -e 'CTRL-FULL-CPU:' -e 'CTRL-PIN-WALK:'` in any log of `sep_test_en_pin_reach_test`
 |`1 1`, `CTRL-FULL-CPU: required=1 full_cpu=1` and `CTRL-PIN-WALK: graded=2 inventory=2 missing=0 class_mismatch=0 clock_gater=2 ...`; the CHK-TEST-EN-PINS line carries no `mubi4=`, `fail_mubi4=` or `mubi4_expect=` field.
-
-|Source ID carrier
-|`for f in hw/sys/smc/doc/assets/smc-traffic-filters.svg hw/ip/axi_filter/doc/index.adoc hw/sys/sep/doc/fabric.adoc; do git hash-object $f \| cut -c1-9; done`,
-then `grep -n 'AxUSER\[3:0\]' hw/sys/smc/doc/assets/smc-traffic-filters.svg`
-|`05a7a2ac6`, `b5ec812dd` and `ae073a06c` (a different hash is the review
-trigger of the entry), and the `axi_filter_wrap` description names
-AxUSER[3:0].
 |===
 
 === Environment Components
@@ -3106,8 +3073,8 @@ and no run gate on a percentage. Do not mix the two numbers.
 === Canonical RTL and Shim Selection
 
 Bender targets are `["sep", "sep_el2", "sep_wrapper"]` only — never
-`"simulation"`. Excluded for OSS hygiene: proprietary IPs in nonfree. They stay
-out of the filelist rather than being blackbox-stubbed. Verilator override
+`"simulation"`. The filelist holds open sources only and carries no blackbox
+stub of a proprietary IP. Verilator override
 shims under `shims/` are listed ahead of the Bender filelist so first-def-wins
 selects them (`sep_cpu` stub on no_cpu, entropy RO). Scoped `sep_public_scope.vlt` replaces global
 `--public-flat-rw` so AXI ready/valid cones stay optimizable.

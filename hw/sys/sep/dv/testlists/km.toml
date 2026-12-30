@@ -172,7 +172,8 @@ module = "km.sep_km_command_set_rand_test"
 firmware = { name = "rom_main", mode = "km_rom_main" }
 seed = 1
 # No reseed: every run walks both key sizes and every command. The sideload KATs fill
-# the four classic transfer cells; the seed adds one refused dest and two undefined IDs.
+# the four classic transfer cells; the seed adds one refused dest, two undefined IDs,
+# the generated key's gen_dest and refuse_dest, and the vault-fill sizes.
 # Wall budget covers VCS with coverage: rom_main + entropy + the shredded-engine
 # refuse window. CLI --timeout overrides this value.
 timeout_sec = 7200
@@ -796,9 +797,9 @@ target = "lsu_stub_all_live"
 args = ["+esrc_noise_force", "+km_rom_hex=rom_main.rom.parhex", "+verilator+error+limit+10000", "+km_host_walk=1"]
 
 [[tests]]
-# HOST walk 2 of sep_km_fault_inject_rand_test on the bench build: the clean boot, then six fixed HK-IRQSET points,
-# each a winner with one lower-ranked source, in place of the HOST points. The leaf resets the KM while its CPU
-# runs; the raised Verilator error limit keeps it running.
+# HOST walk 2 of sep_km_fault_inject_rand_test on the bench build: the clean boot, then eight fixed HK-IRQSET sets
+# and two CPU-line points in place of the HOST points. The leaf resets the KM while its CPU runs; the raised
+# Verilator error limit keeps it running.
 name = "sep_km_fault_inject_rand_test_host_walk2"
 module = "km.sep_km_fault_inject_rand_test"
 firmware = { name = "rom_main", mode = "km_rom_main" }

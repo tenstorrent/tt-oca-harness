@@ -397,7 +397,7 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
             name,
             good.match_code,
         )
-        # token_processing.adoc:52, :128: a new start clears validity, so a wrong-token
+        # token_processing.adoc:52: a new start clears validity, so a wrong-token
         # hash after the match revokes the program authorization.
         rehash = SepRmaTokenMatchSeq(kind, token ^ 1)
         await self.start_seq(rehash)

@@ -4,9 +4,10 @@
 
 Contract:
 
-  * ``feat_ctrl_o = ~(SIP_DIS | SYS_DIS)``; bit 0 is ``SEP_DBG``: 1 = inbound
-    traffic bypasses the filter, 0 = it is filtered
-    (``hw/sys/sep/doc/lifecycle_controller.adoc``, feature-control-vector-definition).
+  * ``feat_ctrl_o`` follows the per-state profile
+    (``hw/sys/sep/doc/lifecycle_controller.adoc``, feature-control-table). Bit 0 is
+    ``SEP_DBG`` (feature-control-vector-definition): 1 = inbound traffic bypasses
+    the filter, 0 = it is filtered.
   * The filter blocks traffic that matches no entry
     (``hw/sys/sep/doc/fabric.adoc``, sep-traffic-filter-decode) and terminates a
     blocked read with ``DECERR`` on ``RRESP``

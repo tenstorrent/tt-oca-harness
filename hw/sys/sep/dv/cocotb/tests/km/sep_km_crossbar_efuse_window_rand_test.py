@@ -63,9 +63,10 @@ Checks (anchor):
                   Delivery"; ``<eng>_wrapper_key.rdl`` ``KEY_SHARE0``) (POKE
                   readback), in the decode walk and again after a clean write of
                   a drawn non-zero word; that write makes exactly one AW
-                  handshake at the window's first word on the window's
-                  key-path port (``KM-BUS`` tap). The response class of these
-                  reads is logged
+                  handshake at the window's first word and exactly one W
+                  handshake, with the drawn word and all four strobes, on
+                  the window's key-path port (``KM-BUS`` tap). The response
+                  class of these reads is logged
   CHK-EFW-RD      40 KM reads of the eFuse maps equal the host reads of the same
                   register (KM readback vs host readback, staged fuse model);
                   each KM read of the read-locked field completes with SLVERR
@@ -106,7 +107,12 @@ Checks (anchor):
                   ``architecture.adoc:455-457``, and program_done states that
                   the status of the program is in program_status,
                   ``hw/ip/efuse/regs/efuse_interface_ctrl.rdl:90``,
-                  ``efuse_interface_ctrl.adoc:52``); each KM eFuse write
+                  ``efuse_interface_ctrl.adoc:52``); each go starts with
+                  efuse_req_error 0, read back through the path, and with its
+                  enable (and efuse_data for a program) read back as 1, so
+                  neither a pending error nor a clear control bit is what
+                  refuses it (``efuse_interface_ctrl.rdl:24``, ``:76``,
+                  ``:102``, ``:115``, ``:139``); each KM eFuse write
                   leaves on efuse_req_o in order, and each target shadow word
                   equals the model word (path readback, ``KM-BUS`` write
                   handshakes, ``efuse_read_cmd_req_valid_o``,
@@ -123,7 +129,8 @@ Checks (anchor):
                   ``hw/ip/efuse/doc/architecture.adoc:455-457``, read starts
                   complete with an error). The same document gives a refused
                   read start read data 0 (``architecture.adoc:465-467``),
-                  which CHK-EFW-TM grades. Control
+                  which CHK-EFW-TM grades with the efuse_req_error 0 before
+                  the go and the read_enable 1 after it. Control
                   (``CTRL-EFW-TM-READ-STATUS``): the boot-one reads of the
                   same paths, which issue their command, read read_done = 1
                   and read_status = 0 (``efuse_interface_ctrl.rdl:133``,
@@ -156,7 +163,7 @@ draw is logged on a ``DRAW`` line.
 
 Write-locked shadow word, after the boot-one checks and before the boot-two
 re-sense (``otp_fuse_controller.adoc:115-120``; ``hw/ip/key_manager/doc/
-architecture.adoc:925-929``, the KM eFuse path honors the native per-field
+architecture.adoc:928-932``, the KM eFuse path honors the native per-field
 locks): ``CHK-EFW-WLOCK-SHADOW`` grades that a KM write of a drawn value, which
 differs from the staged word in a used bit of the field (it sets a used bit
 that is 0, or clears a used bit when every used bit is 1), to a word of the
@@ -270,7 +277,8 @@ _SHARE_ZERO_KEYS = (
     "main:hmac_wrapper_key",
     "main:abr_wrapper_key",
 )
-# Key-path port index of each key window on ``km_key_aw_*`` (KM-BUS).
+WORD_STRB = 0xF  # strobes of a 32-bit word store
+# Key-path port index of each key window on ``km_key_aw_*`` and ``km_key_w_*`` (KM-BUS).
 _KEY_PORT = {
     "main:otbn_wrapper_key": 0,
     "main:aes_wrapper_key": 1,
@@ -977,7 +985,7 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
         A write-lock blocks shadow writes, and a write to a locked field
         completes with SLVERR and leaves the shadow unchanged
         (``otp_fuse_controller.adoc:115-120``); the KM eFuse path honors the
-        same per-field locks (``key_manager/doc/architecture.adoc:925-929``).
+        same per-field locks (``key_manager/doc/architecture.adoc:928-932``).
         The control writes a SW-writable spare word that is not a plan target
         (read-write, ``otp_fuse_controller.adoc:469-484,572-575``), so a KM path
         that drops every write fails the control first. A second control writes
@@ -1092,7 +1100,7 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
         self._fail("CHK-EFW-WLOCK-SHADOW", problems)
         self.logger.info("CHK-EFW-WLOCK-SHADOW PASS %s", line)
 
-    # --- steps 4 to 7: decode walk ------------------------------------------
+    # --- steps 4 to 8: decode walk ------------------------------------------
 
     async def _decode_walk(self, rng: SepSeededRng) -> _Walk:
         rows = list(_ROWS)
@@ -1118,9 +1126,11 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
     async def _efuse_forward_probe(self, walk: _Walk) -> dict:
         """KM-BUS: replay the graded eFuse-gap accesses with efuse_req_o watched.
 
-        memory_map.adoc: the KM forwards the whole eFuse window, so each of
-        these accesses drives one efuse_req_o handshake with the same address
-        bits [11:0], and the SEP eFuse controller answers it.
+        ``hw/ip/key_manager/doc/index.adoc:65-69``: the window keeps address bits
+        [11:0], replaces the upper bits and forwards the transaction, and the SEP
+        eFuse controller answers an offset outside its MAP, CTRL and MMR register
+        maps with SLVERR. So each of these accesses drives one efuse_req_o
+        handshake with the same address bits [11:0].
         """
         gap_cells = [
             (cell, op)
@@ -1178,11 +1188,11 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
 
     async def _share_write_read(
         self, rng: SepSeededRng
-    ) -> list[tuple[str, int, kp.PokeResult, kp.PokeResult, list[int]]]:
+    ) -> list[tuple[str, int, kp.PokeResult, kp.PokeResult, list[int], list[tuple[int, int]]]]:
         """KEY_SHARE0[0] of each key window: write a drawn non-zero word, then read it.
 
-        Each entry carries the AW addresses that the window's key-path port
-        (``KM-BUS``) handshook during the batch.
+        Each entry carries the AW addresses and the ``(data, strobe)`` W beats that
+        the window's key-path port (``KM-BUS``) handshook during the batch.
         """
         ops: list[kp.PokeOp] = []
         data: list[int] = []
@@ -1192,13 +1202,14 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
             data.append(d)
             ops += [kp.wr(_ROW[key]["base"], d), kp.rd(_ROW[key]["base"])]
         aw: list[tuple[int, int]] = []
-        mon = cocotb.start_soon(self._key_aw_monitor(aw))
+        w: list[tuple[int, int, int]] = []
+        mons = [
+            cocotb.start_soon(self._key_aw_monitor(aw)),
+            cocotb.start_soon(self._key_w_monitor(w)),
+        ]
         res = await self._run(ops, allow_unknown=True)
         await ClockCycles(cocotb.top.clk_i, 4)
-        if hasattr(mon, "cancel"):
-            mon.cancel()
-        else:
-            mon.kill()
+        self._stop_tasks(mons)
         return [
             (
                 key,
@@ -1206,6 +1217,7 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
                 res[2 * i],
                 res[2 * i + 1],
                 [a for p, a in aw if p == _KEY_PORT[key]],
+                [(wd, ws) for p, wd, ws in w if p == _KEY_PORT[key]],
             )
             for i, (key, d) in enumerate(zip(_SHARE_ZERO_KEYS, data, strict=True))
         ]
@@ -1376,18 +1388,22 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
         for d, name in (("rd", "load"), ("wr", "store")):
             if not vrom_graded[d]:
                 problems["CHK-XBAR-RSV"].append(f"no VROM {name} cell answered DECERR")
-        for key, data, wr, rd, aw in share_wr:
+        for key, data, wr, rd, aw, w in share_wr:
             base = _ROW[key]["base"]
             rd_txt = f"0x{rd.value:08x}" if rd.known else "X"
             aw_txt = ",".join(f"0x{a:08x}" for a in aw) or "none"
+            wd_txt = ",".join(f"0x{d:08x}" for d, _s in w) or "none"
+            ws_txt = ",".join(f"0x{s:x}" for _d, s in w) or "none"
             line = (
                 f"contract={_SHARE_ZERO_CONTRACT} win={_short(key)} off=0x{base:05x} "
                 f"kind=after_write wrote=0x{data:08x} wr_slv={wr.slv} wr_dec={wr.dec} "
                 f"aw_port={_KEY_PORT[key]} aw_hs={len(aw)} aw_addr={aw_txt} "
+                f"w_hs={len(w)} w_data={wd_txt} w_strb={ws_txt} "
                 f"rd={rd_txt} rd_slv={rd.slv} rd_dec={rd.dec} exp=0x00000000"
             )
             wr_ok = wr.known and wr.clean and (wr.slv, wr.dec) == (0, 0)
-            landed = len(aw) == 1 and (aw[0] & 0xFFF) == (base & 0xFFF)
+            # A word store of the drawn data: one W beat with all four strobes.
+            landed = len(aw) == 1 and (aw[0] & 0xFFF) == (base & 0xFFF) and w == [(data, WORD_STRB)]
             if wr_ok and landed and rd.known and rd.value == 0:
                 passes["CHK-XBAR-SHARE-ZERO"].append(f"seed={seed} {line}")
             else:
@@ -1412,7 +1428,7 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
             for p in passes[chk]:
                 self.logger.info("%s PASS %s", chk, p)
 
-    # --- steps 8 and 11: KM read against host read ---------------------------
+    # --- steps 9 and 12: KM read against host read ---------------------------
 
     def _rd_draws(self, rng: SepSeededRng, tm: int) -> list[tuple[str, int, int, int]]:
         """(map, KM address, SEP address, field mask) of the read draws."""
@@ -1531,6 +1547,23 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
                     for p in range(len(_KEY_PORT))
                     if (hs >> p) & 1
                 ]
+
+    async def _key_w_monitor(self, sink: list[tuple[int, int, int]]) -> None:
+        """``(port, data, strobe)`` of each W handshake on the five key-path ports (KM-BUS).
+
+        A clock with VALID or READY unknown counts in ``mon_xz`` and is no handshake.
+        Data and strobe are read only in the lane of the port that handshakes.
+        """
+        dut = cocotb.top
+        while True:
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            hs = self._known(dut.km_key_w_valid_o) & self._known(dut.km_key_w_ready_o)
+            for p in range(len(_KEY_PORT)):
+                if (hs >> p) & 1:
+                    data = self.rd(dut.km_key_w_data_o, WORD_MASK << (32 * p)) >> (32 * p)
+                    strb = self.rd(dut.km_key_w_strb_o, WORD_STRB << (4 * p)) >> (4 * p)
+                    sink.append((p, data, strb))
 
     def _known(self, sig) -> int:
         """``sig`` as int; an unknown bit counts one clock in ``mon_xz`` and reads 0."""
@@ -1717,7 +1750,7 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
         )
         self.logger.info("CHK-REMAP-BASE PASS base=0x%08x exp=0x%08x", base, exp)
 
-    # --- steps 9, 10 and 12: programs -----------------------------------------
+    # --- steps 10, 11 and 13: programs ----------------------------------------
 
     @staticmethod
     def _prog_addr(tgt: FuseTarget) -> int:
@@ -1784,6 +1817,8 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
             "done_before": _bit(res[3].value, PC_DONE),
             "done": _bit(pc, PC_DONE),
             "status": _bit(pc, PC_STATUS),
+            "program_enable": _bit(pc, PC_ENABLE),
+            "efuse_data": _bit(pc, PC_DATA),
             "busy": _bit(pc, PC_BUSY),
             "busy_seen": busy_seen,
             "req_err": _bit(st, ST_REQ_ERR),
@@ -1831,6 +1866,8 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
             "done_before": done_before,
             "done": _bit(pc, PC_DONE),
             "status": _bit(pc, PC_STATUS),
+            "program_enable": _bit(pc, PC_ENABLE),
+            "efuse_data": _bit(pc, PC_DATA),
             "busy": _bit(pc, PC_BUSY),
             "req_err": _bit(st, ST_REQ_ERR),
             "waited": waited,
@@ -1848,7 +1885,9 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
         the bounded wait ends at read_busy = 0 and read_done = 1 with at least
         one such command, so the data is the result of this go. Without
         ``need_done`` it ends at read_busy = 0 and ``rd_cmds`` is logged. ``addr``
-        is EFUSE_READ_ADDR read back after the go.
+        is EFUSE_READ_ADDR read back after the go. ``req_err_before`` is
+        efuse_req_error read right before the go and ``read_enable`` is the bit read
+        back after it.
         """
         rw = RC_ENABLE
         addr = _word_bit_addr(tgt)
@@ -1857,6 +1896,7 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
             await self._hw(R_PROG, 0)
             await self._hw(R_RADDR, self._read_addr(tgt))
             await self._hw(R_READ, rw)
+            req_before = _bit(await self._hr(R_STATUS), ST_REQ_ERR)
             mark = mon.mark()
             await self._hw(R_READ, rw | RC_GO)
             rc = 0
@@ -1879,12 +1919,14 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
             "done": _bit(rc, RC_DONE),
             "status": _bit(rc, RC_STATUS),
             "waited": waited,
+            "req_err_before": req_before,
+            "read_enable": _bit(rc, RC_ENABLE),
             "rd_cmds": rd_cmds,
             "addr": (raddr & RC_ADDR_MASK) >> RC_ADDR_LSB,
         }
 
     async def _km_otp_read(self, tgt: FuseTarget) -> dict:
-        """KM OTP read of the word that holds ``tgt``; ``addr`` as in ``_host_otp_read``."""
+        """KM OTP read of the word that holds ``tgt``; fields as in ``_host_otp_read``."""
         km = self._km
         rw = RC_ENABLE
         res = await self._run(
@@ -1892,6 +1934,7 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
                 kp.wr(km(R_PROG), 0),
                 kp.wr(km(R_RADDR), self._read_addr(tgt)),
                 kp.wr(km(R_READ), rw),
+                kp.rd(km(R_STATUS)),
                 kp.wr(km(R_READ), rw | RC_GO),
                 kp.poll(km(R_READ), RC_BUSY, 0, PROG_POLL_LOADS),
                 kp.rd(km(R_READ)),
@@ -1900,16 +1943,18 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
                 kp.wr(km(R_READ), 0),
             ]
         )
-        rc = res[5].value
-        rd = res[6]
+        rc = res[6].value
+        rd = res[7]
         okay = rd.clean and (rd.slv, rd.dec) == (0, 0)
         return {
             "word": rd.value,
             "rcls": "OKAY" if okay else f"slv={rd.slv},dec={rd.dec}",
             "done": _bit(rc, RC_DONE),
             "status": _bit(rc, RC_STATUS),
-            "waited": not res[4].data[0] & RC_BUSY,
-            "addr": (res[7].value & RC_ADDR_MASK) >> RC_ADDR_LSB,
+            "waited": not res[5].data[0] & RC_BUSY,
+            "req_err_before": _bit(res[3].value, ST_REQ_ERR),
+            "read_enable": _bit(rc, RC_ENABLE),
+            "addr": (res[8].value & RC_ADDR_MASK) >> RC_ADDR_LSB,
         }
 
     def _order(self, rng: SepSeededRng, name: str) -> tuple[str, str]:
@@ -2390,6 +2435,21 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
                 problems.append(f"path={path}: the bounded wait for read_busy=0 ran out")
             if r["req_err_before"]:
                 problems.append(f"path={path}: efuse_req_error read 1 after its clear (control)")
+            # A pending efuse_req_error masks program_enable and read_enable, and a
+            # go with its enable or efuse_data at 0 is refused with the same done and
+            # status (efuse_interface_ctrl.rdl:76, :102, :115, :139). With none of
+            # these present, secure test mode is what refuses each go.
+            if r["otp"]["req_err_before"]:
+                problems.append(
+                    f"path={path}: efuse_req_error read 1 before the read go, after its clear"
+                )
+            for src, name in (
+                (r["otp"], "read_enable"),
+                (r, "program_enable"),
+                (r, "efuse_data"),
+            ):
+                if src[name] != 1:
+                    problems.append(f"path={path}: {name} read back 0 after the go")
         # In secure test mode no fuse command is issued, and read and program
         # starts complete without issuing a command (architecture.adoc:455-457);
         # a blocked read returns all-zero data (architecture.adoc:465-467).
@@ -2555,7 +2615,8 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
             "CHK-EFW-TM PASS xz_cycles=%d km_host_equal=1 req_err=%d read_zero=%d read_reqs=%d,%d "
             "prog_reqs=%d,%d path_order=%s read_done_before=%d,%d prog_done_before=%d,%d "
             "read_done_rise=%d,%d prog_done_rise=%d,%d done_taps=1 busy_taps=0 "
-            "read_addr_echo=1,1 prog_status=%d,%d "
+            "read_addr_echo=1,1 prog_status=%d,%d prog_req_err_before=%d,%d "
+            "read_req_err_before=%d,%d program_enable=%d,%d efuse_data=%d,%d read_enable=%d,%d "
             "shim_cmds=0 ctrl_seen=1 km_word_eq_model=1 "
             "host_word_eq_model=1 control_landed=%d path_reset_secure_tm=%d secure_tm=%d "
             "km_writes=%d "
@@ -2574,6 +2635,11 @@ class sep_km_crossbar_efuse_window_rand_test(sep_base_test):
             *(min(tm_res[p]["prog_done_rises"], 1) for p in ("km", "host")),
             tm_res["km"]["status"],
             tm_res["host"]["status"],
+            *(tm_res[p]["req_err_before"] for p in ("km", "host")),
+            *(tm_res[p]["otp"]["req_err_before"] for p in ("km", "host")),
+            *(tm_res[p]["program_enable"] for p in ("km", "host")),
+            *(tm_res[p]["efuse_data"] for p in ("km", "host")),
+            *(tm_res[p]["otp"]["read_enable"] for p in ("km", "host")),
             control_landed,
             tm_res["path_reset_tm"],
             tm,
