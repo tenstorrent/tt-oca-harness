@@ -3088,20 +3088,21 @@ them.
 
 [[sep-tb-fail-names]]
 A bench wait that runs past its bound, or a bench precondition that fails,
-before a check can grade fails the leaf; it grades nothing on its own. The
-shared helpers give the causes in this table a `FAIL-<NAME>` line, first in the
-text of the exception; a caller can put its own text before it. Any other bench
-wait or precondition fails the leaf with its own text and no `FAIL-` name:
+before a check can grade fails the leaf; it grades nothing on its own. The SEP
+AXI agent, `SepAxiRegDriver`, `SepDmaOps` and `sep_base_test` give the causes in
+this table a `FAIL-<NAME>` line, first in the text of the exception; a caller can
+put its own text before it. Any other bench wait, precondition or helper fails
+the leaf with its own text. The names are:
 
 [cols="2,5",options="header"]
 |===
 |Name |Meaning
-|`FAIL-DMA-TIMEOUT` |A DMA transfer does not reach its end within the bound of the wait.
+|`FAIL-DMA-TIMEOUT` |A bounded poll of the Secure DMA STATUS through `SepDmaOps` does not see the state it waits for: the end of a transfer, or another state such as BUSY clear. The line gives the last STATUS value.
 |`FAIL-AXI-NO-RESP` |An access through the SEP AXI agent (`s_axi`, `m_axi`) or through `jtag_axil_op` (`j_axi`) gets no response within the bound of that access. The line gives the bus, the direction, the address and the bound.
 |`FAIL-REG-RESP` |An access through `SepAxiRegDriver` that must succeed gets a response other than OKAY. The line gives the driver, the address and the response code.
 |`FAIL-DMA-RESP` |A Secure DMA register access through `SepDmaOps` that must succeed gets a response other than OKAY. The line gives the address and the response code.
 |`FAIL-SRAM-INIT` |The SRAM interface stays in reset, or the reset zeroing of the SRAM does not end, within the bound.
-|`FAIL-ESRC-NO-SEED` |The entropy source gives no seed within the bound of the entropy bring-up.
+|`FAIL-ESRC-NO-SEED` |The entropy source gives no seed within the bound of `bring_up_entropy`.
 |===
 
 Machine records keep their own names: `RUN-IDENTITY*`, `EVIDENCE_SUMMARY`,

@@ -27,7 +27,8 @@ Definitions (shared rules of the DMA entries):
   wait (bounded) for a rise of ``dma_busy_probe_o`` after that write. The
   number of GO writes is returned as ``go_writes`` and is not graded here.
 * A wait for DONE has a bound that scales with the transfer size. An expired
-  bound logs and raises ``FAIL-DMA-TIMEOUT``.
+  bound logs and raises ``FAIL-DMA-TIMEOUT``; an expired ``poll_status`` raises
+  the same name.
 """
 
 from __future__ import annotations
@@ -349,7 +350,7 @@ class SepDmaOps:
             if pred(st):
                 return st
         raise AssertionError(
-            f"DMA wait '{what}' expired after {bound} STATUS reads "
+            f"FAIL-DMA-TIMEOUT: '{what}' not seen in {bound} STATUS reads "
             f"(last {st.fmt() if st else 'none'})"
         )
 

@@ -70,10 +70,14 @@ Checkers:
                     least once and no other probe bit changes (count logged);
                     probe bit k does not change from the p0 sample of the
                     ignored leg, or from the end of the previous gap, to the
-                    burst start (changes_outside); no probe bit is X or Z from
-                    there to the end of the gap (xz_episodes); and each change
-                    of bit k holds at least two clk_i cycles (min_hold_clk). A toggle
-                    needs a rising edge of the failure (last sentence of
+                    burst start (changes_outside); probe bit k does not change
+                    from the settle point of the burst, W + 1 strobes after its
+                    last stuck word is driven, to the end of the gap
+                    (changes_settled); no probe bit is X or Z from the start of
+                    the first of these spans to the end of the gap
+                    (xz_episodes); and each change of bit k holds at least
+                    two clk_i cycles (min_hold_clk). A toggle needs a rising
+                    edge of the failure (last sentence of
                     hw/ip/entropy_source/doc/architecture.adoc:73), the
                     failure is a clk_i signal (architecture.adoc:75, :94),
                     and two rising edges of one clk_i signal are at least two
@@ -164,7 +168,7 @@ expected value is the written word; an X or Z on a graded bit fails.
 Logged only: INFO-ESRC-ANY-FAIL-GEN, ALERT_SUMMARY_FAIL_COUNTS before and after
 each burst (no text states whether a generator failure counts in it).
 INFO-TUNE-DETUNE-AFTER, the probe bit k before each
-autotune burst and after its clean gap (no text states the detune after the
+autotune burst and after its clean gap (no text states the detune value after the
 failure ends).
 INFO-SCLK-ONE-ENABLE, with the graded window closed: only one of
 CTRL.MODULE_ENABLE and RING_OSC_ENABLE.ENABLE bit 0 is cleared, the lane 0 edges
@@ -703,11 +707,11 @@ class sep_esrc_autotune_detune_test(sep_base_test):
         lanes[self.plan.lane] = Stuck(1)
         return lanes
 
-    async def _burst(self, gap: int, what: str) -> tuple[int, int]:
+    async def _burst(self, gap: int, what: str) -> tuple[int, int, int]:
         """One window of stuck1 on lane k, then ``gap`` clean windows.
 
-        Returns the (since_ps, until_ps) of the burst start and the gap end. The
-        lane-byte control covers the burst and the gap.
+        Returns the times in ps of the burst start, the settle point and the gap
+        end. The lane-byte control covers the burst and the gap.
         """
         W = self.plan.window
         any_fail_before = await self._any_fail()
@@ -720,7 +724,12 @@ class sep_esrc_autotune_detune_test(sep_base_test):
             await self._words(1, f"{what}_start")
             await self._words(W - 1, f"{what}_stuck")
             self.noise.set_lanes(self.plan.balanced)
-            await self._words(gap * W + 1, f"{what}_gap")
+            # The next strobe samples the last stuck word, so the last window that can
+            # hold a stuck sample ends W strobes from here. One strobe more is the
+            # allowance for the path to the probe; no specification states that latency.
+            await self._words(W + 1, f"{what}_settle")
+            t_settle = _now_ps()
+            await self._words((gap - 1) * W, f"{what}_gap")
         finally:
             self.noise.byte_check(False)
             c1, m1 = self.noise.byte_control()
@@ -739,7 +748,7 @@ class sep_esrc_autotune_detune_test(sep_base_test):
             any_fail_before=any_fail_before,
             any_fail_after=await self._any_fail(),
         )
-        return t0, t1
+        return t0, t_settle, t1
 
     async def _any_fail(self) -> int:
         return (await self.esrc._rd(A_ANY_FAIL) & M_ANY_FAIL) >> _fbp(
@@ -767,7 +776,7 @@ class sep_esrc_autotune_detune_test(sep_base_test):
         )
         out: dict = {"pre_fail": pre_fail, "pre_gen": pre_gen, "reason": ""}
         try:
-            t0, t1 = await self._burst(plan.gaps[0], "off")
+            t0, _, t1 = await self._burst(plan.gaps[0], "off")
         except TrialTimeout as exc:
             out["reason"] = f"timeout:{exc.what} bound={exc.bound}"
             return out
@@ -838,7 +847,7 @@ class sep_esrc_autotune_detune_test(sep_base_test):
         )
         detune_before = await self._probe()
         try:
-            t0, t1 = await self._burst(plan.gaps[i], f"auto{i + 1}")
+            t0, t_settle, t1 = await self._burst(plan.gaps[i], f"auto{i + 1}")
         except TrialTimeout as exc:
             reason = f"timeout:{exc.what} bound={exc.bound}"
             for name in ("TUNE-TOGGLE", "TUNE-AUTO", "TUNE-IRQ", "TUNE-PIC16", "TUNE-W1C"):
@@ -852,6 +861,7 @@ class sep_esrc_autotune_detune_test(sep_base_test):
             self.first_toggle_ps.append(edges[0] - t0)
         quiet = self.quiet_since_ps
         outside = [t for t in self._bit_changes(quiet, t0, k) if quiet < t < t0]
+        settled = self._bit_changes(t_settle, t1, k)
         self.quiet_since_ps = t1
         sys_ps = self._sys_ps()
         holds = [(b - a) // sys_ps for a, b in zip(edges, [*edges[1:], t1])]
@@ -870,6 +880,7 @@ class sep_esrc_autotune_detune_test(sep_base_test):
             toggles >= 1
             and not moved
             and not outside
+            and not settled
             and not xz
             and min_hold is not None
             and min_hold >= TOGGLE_MIN_HOLD_CLK,
@@ -881,6 +892,8 @@ class sep_esrc_autotune_detune_test(sep_base_test):
             moved_lanes=moved or "none",
             changes_outside=len(outside),
             outside_ps=t0 - quiet,
+            changes_settled=len(settled),
+            settled_ps=t1 - t_settle,
             xz_episodes=len(xz),
             min_hold_clk="na" if min_hold is None else min_hold,
             want_min_hold_clk=TOGGLE_MIN_HOLD_CLK,
