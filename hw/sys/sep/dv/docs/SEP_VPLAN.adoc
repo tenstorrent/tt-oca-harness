@@ -4001,7 +4001,7 @@ item is blocked (<<sep-vplan-credit-rules>>).
 |Boot ROM macro request at `sep_boot_rom_req_o`
 |The boot ROM memory-interface request stream and response inside `sep`, and the request to the boot ROM macro (`sep_boot_rom_req_o`) and its read data (`sep_boot_rom_rsp_i`)
 |ACCEPT-PROBE
-|PR-ROM is an observation tap. The nets are the request stream inside `u_dut.u_sep.u_boot_rom_memory_interface`, and out of it the wrapper nets `u_dut.sep_boot_rom_req` (`req`, `addr`) and `u_dut.sep_boot_rom_rsp`. Checks that use it: the rom_src and rom_dst legs of CHK-DMA-NOTCONN in `sep_fabric_dma_endpoint_matrix_test`, CHK-NO-EARLY-FETCH of `sep_cpu_reset_entry_test`, CHK-ROM-PORT, CHK-ROM-STORE-WE and CHK-ROM-OTF of `sep_boot_rom_aperture_sweep_test`, and CHK-IFU-DECERR of `sep_cpu_demux_unmapped_fetch_test`. The data anchor covers the rom_src and dma_csr_src legs of CHK-DMA-NOTCONN. The rom_src and rom_dst legs also use PR-ROM, and the LSU read of the boot ROM base word is its PR-ROM control.
+|PR-ROM is an observation tap. The nets are the request stream inside `u_dut.u_sep.u_boot_rom_memory_interface`, and out of it the wrapper nets `u_dut.sep_boot_rom_req` (`req`, `addr`) and `u_dut.sep_boot_rom_rsp`. Checks that use it: the rom_src and rom_dst legs of CHK-DMA-NOTCONN in `sep_fabric_dma_endpoint_matrix_test`, CHK-NO-EARLY-FETCH of `sep_cpu_reset_entry_test`, CHK-ROM-PORT, CHK-ROM-STORE-WE and CHK-ROM-OTF of `sep_boot_rom_aperture_sweep_test`, CHK-IFU-DECERR of `sep_cpu_demux_unmapped_fetch_test`, CHK-ROM-PAR-CLEAN, CHK-ROM-PAR-DATA, CHK-ROM-PAR-PARITY, CHK-ROM-PAR-FETCH and CHK-ROM-PAR-LANES of `sep_boot_rom_parity_test`, and CHK-DBG-NC of `sep_debug_master_target_matrix_test`. The data anchor covers the rom_src and dma_csr_src legs of CHK-DMA-NOTCONN. The rom_src and rom_dst legs also use PR-ROM, and the LSU read of the boot ROM base word is its PR-ROM control.
 |<<sep-vplan-phase3-fabric-remap,Fabric and remap>>
 |CPU TCM request at `sep_cpu_tcm_req_o`
 |`clken`, `wren`, the address, the write data and the ECC fields of the CPU TCM request, and its response `sep_cpu_tcm_rsp_i`
@@ -4649,7 +4649,7 @@ The column "Tests that use it" names the entries whose checks read the tap.
 |PR-ROM
 |Read-only probe
 |The boot ROM memory-interface request stream and response inside `sep`: read intent, write enable and response. The ROM macro request out of the memory interface (`sep_boot_rom_req_o`: `req`, `addr`).
-|`sep_fabric_dma_endpoint_matrix_test` (CHK-DMA-NOTCONN, rom_src and rom_dst legs), `sep_cpu_reset_entry_test` (CHK-NO-EARLY-FETCH), `sep_boot_rom_aperture_sweep_test` (CHK-ROM-PORT, CHK-ROM-STORE, CHK-ROM-STORE-WE, CHK-ROM-PAST-EXTENT, CHK-ROM-OTF), `sep_cpu_demux_unmapped_fetch_test` (CHK-IFU-DECERR)
+|`sep_fabric_dma_endpoint_matrix_test` (CHK-DMA-NOTCONN, rom_src and rom_dst legs), `sep_cpu_reset_entry_test` (CHK-NO-EARLY-FETCH), `sep_boot_rom_aperture_sweep_test` (CHK-ROM-PORT, CHK-ROM-STORE, CHK-ROM-STORE-WE, CHK-ROM-PAST-EXTENT, CHK-ROM-OTF), `sep_cpu_demux_unmapped_fetch_test` (CHK-IFU-DECERR), `sep_boot_rom_parity_test` (CHK-ROM-PAR-CLEAN, CHK-ROM-PAR-DATA, CHK-ROM-PAR-PARITY, CHK-ROM-PAR-FETCH, CHK-ROM-PAR-LANES), `sep_debug_master_target_matrix_test` (CHK-DBG-NC)
 |<<sep-vplan-phase3-fabric-remap,Fabric and remap>>
 |PR-TCM
 |Read-only probe

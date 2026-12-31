@@ -31,11 +31,16 @@ Checks (each logs a PASS or FAIL line; the leaf fails once after the last leg):
                         0, and the macro word is unchanged.
   CHK-SRAM-ECC-RMW      a write with a partial strobe over a clean word answers OKAY,
                         raises neither field, stores the merged value with its check
-                        bits, and an 8-byte read returns the merged value with OKAY.
+                        bits, and an 8-byte read after that returns the merged value
+                        with OKAY and raises neither field.
   CHK-SRAM-ECC-RMW-CE   one data bit flipped in a byte the strobe does not select, then
                         a write with a partial strobe: OKAY, ``sram_ecc_ce`` rises once,
                         and the macro word is ``sram_ecc_word`` of the written value
                         merged with the new bytes, so the flipped bit is corrected.
+                        The word and both fields are sampled before the 8-byte read,
+                        which returns the merged value with OKAY and raises neither
+                        field, so a read that corrects the word does not pass for the
+                        write.
   CHK-SRAM-ECC-RACE     one data bit flipped, then an 8-byte read and an 8-byte write of a
                         new value to the word started on the CPU-LSU master together,
                         the write offset from the read by each of ``RACE_OFFSETS``
@@ -467,13 +472,17 @@ class sep_sram_ecc_test(sep_base_test):
             code = await self._write(
                 addr + p["offset"], p["data"], p["length"], expect_err=want_resp != OKAY
             )
-            if want_resp == OKAY:
-                rcode, rdata = await self._read(addr, expect_err=False)
-                code = max(code, rcode)
         await ClockCycles(cocotb.top.clk_i, SETTLE_CLOCKS)
         final = await self._stored(widx)
         rises = {f: self.ras.rises_since(mark, f) for f in RAS_FIELDS}
         highs = {f: self.ras.high_clocks_since(mark, f) for f in RAS_FIELDS}
+        read_rises = None
+        if leg in ("RMW", "RMW-CE"):
+            read_mark = self.ras.mark()
+            rcode, rdata = await self._read(addr, expect_err=False)
+            code = max(code, rcode)
+            await ClockCycles(cocotb.top.clk_i, SETTLE_CLOCKS)
+            read_rises = {f: self.ras.rises_since(read_mark, f) for f in RAS_FIELDS}
         self.leg_highs[leg] = highs
 
         want_ce = int(leg.startswith("CE-") or leg == "RMW-CE")
@@ -494,6 +503,7 @@ class sep_sram_ecc_test(sep_base_test):
             and rises == {"sram_ecc_ce": want_ce, "sram_ecc_ue": want_ue}
             and highs == rises
             and final == want_word
+            and (read_rises is None or not any(read_rises.values()))
         )
         line = (
             f"seed={self.seed} @0x{addr:08x} value=0x{value:016x} bits={p['bits']} "
@@ -509,6 +519,12 @@ class sep_sram_ecc_test(sep_base_test):
             f"ce_high={highs['sram_ecc_ce']} ue_high={highs['sram_ecc_ue']} "
             f"want_ce={want_ce} want_ue={want_ue} "
             f"stored=0x{stored:018x} final=0x{final:018x} want_final=0x{want_word:018x}"
+            + (
+                ""
+                if read_rises is None
+                else f" read_ce_rises={read_rises['sram_ecc_ce']} "
+                f"read_ue_rises={read_rises['sram_ecc_ue']} want_read_rises=0"
+            )
         )
         if ok:
             self.logger.info("CHK-SRAM-ECC-%s PASS: %s", leg, line)

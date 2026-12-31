@@ -87,7 +87,7 @@ from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_mbx_words import SepMbxWords
 from env.sep_mem_backdoor import sram_array, sram_ecc_word, wait_sram_init_done
 from env.sep_ras_map import check_tap_width, ras_bit
-from env.sep_rom_image import ROM_WORDS, SepRomImage, rom_flip
+from env.sep_rom_image import ROM_WORDS, SepRomImage, rom_flip, rom_parity
 from env.sep_rv32_asm import (
     A0,
     A1,
@@ -212,6 +212,22 @@ class _Plan:
                 words.append(w)
         self.w_clean, self.w_data, self.w_par, self.w_fetch = words
         self.img.place_insns(8 * self.w_fetch, [addi(A0, ZERO, FETCH_K), jalr(ZERO, RA, 0)])
+        # Parity bits 0 and 4 are equal in the stub and fetch words, so the clean word
+        # separates them; with it, each pair of parity bits differs in a word the CPU
+        # reads before the flips.
+        clean = self.img.word(self.w_clean)
+        parity = rom_parity(clean)
+        if parity & 1 == parity >> 4 & 1:
+            self.img.set_word(self.w_clean, clean ^ 1)
+        read = [rom_parity(self.img.word(w)) for w in (0, 1, self.w_fetch, self.w_clean)]
+        same = [
+            (i, j)
+            for i in range(LANES)
+            for j in range(i + 1, LANES)
+            if all(p >> i & 1 == p >> j & 1 for p in read)
+        ]
+        if same:
+            raise RuntimeError(f"parity bit pairs {same} are equal in every clean word read")
         half, lane0 = 32 * rng.randrange(2), rng.randrange(4)
         lane1 = (lane0 + 1 + rng.randrange(3)) % 4
         self.flips = {
@@ -509,6 +525,7 @@ class sep_boot_rom_parity_test(sep_base_test):
             and clean["tcnt"] == 0
             and clean["ncnt"] == 0,
             f"word={p.w_clean} data=0x{got:016x} want=0x{want:016x} "
+            f"parity=0x{rom_parity(want):02x} "
             f"rom_reqs_at_word={len(rom_clean)} lsu_rom_r={clean['lsu_r']} "
             f"parity_err_rises={clean['rises']} traps={clean['tcnt']} nmis={clean['ncnt']}",
         )

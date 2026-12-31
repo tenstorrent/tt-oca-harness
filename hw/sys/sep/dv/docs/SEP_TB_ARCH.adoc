@@ -1352,7 +1352,7 @@ Observation probe groups:
    `CHK-SRAM-INIT-RESTART`)
    (PR-SRAM-MACRO);
    `sep_fabric_dma_endpoint_matrix_test`, `sep_cpu_reset_entry_test`,
-   `sep_boot_rom_aperture_sweep_test`,
+   `sep_boot_rom_aperture_sweep_test`, `sep_boot_rom_parity_test`,
    `sep_cpu_demux_unmapped_fetch_test` and
    `sep_debug_master_target_matrix_test` (PR-ROM, CHK-DBG-NC).
 ** PR-TCM (`pr_tcm_*`): the ICCM and DCCM macro request (wrapper net
@@ -1384,6 +1384,7 @@ Observation probe groups:
    VALID, READY, address, ID, AxLEN, AxSIZE; W strobe and last; B and R
    response. Owners:
    `sep_boot_rom_aperture_sweep_test`, `sep_cpu_demux_unmapped_fetch_test`,
+   `sep_boot_rom_parity_test` (PR-LSU-ROM R beats),
    `sep_boot_rom_lsu_read_test` (PR-LSU-ROM AW, W strobe and B count,
    CTRL-ROM-WORD-STORE),
    `sep_reset_wdt_sanity_test` (PR-LSU-XBAR B response of its stores),

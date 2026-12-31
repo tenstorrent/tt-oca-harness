@@ -35,7 +35,9 @@ each reset the DMA registers read their RDL reset values and a fresh copy
 completes.
 
 Phase B lands ``rst_ni`` while fuse sensing runs, at every early cycle and at
-points across the measured sense time. It grades that each ``rst_ni`` returns
+points across the measured sense time. Offset k falls after k rising ``clk_i``
+edges from the release; offset 0 falls a quarter period after the release,
+before the first rising edge. It grades that each ``rst_ni`` returns
 the shadow registers to their reset value, and that the next sense completes
 and fills them with the staged image.
 
@@ -109,7 +111,15 @@ from __future__ import annotations
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles, FallingEdge, RisingEdge, SimTimeoutError, with_timeout
+from cocotb.triggers import (
+    ClockCycles,
+    FallingEdge,
+    RisingEdge,
+    SimTimeoutError,
+    Timer,
+    with_timeout,
+)
+from cocotb.utils import get_sim_time
 from env.sep_efuse_image import (
     LC_WORD_IDX,
     NUM_FUSE_WORDS,
@@ -708,12 +718,22 @@ class sep_reset_mid_transfer_recovery_test(sep_base_test):
         )
         full: list[int] = []
         mid: list[int] = []
+        high_ps: list[int] = []
+        period_ps = round(1000 * self.cfg.sys_clk_period_ns)
         for k in offsets:
             full.append(await self._reset_and_check_clear(f"offset {k}, after a completed sense"))
             top.rst_ni.value = 1
+            released = get_sim_time("ps")
             if k:
                 await ClockCycles(top.clk_i, k)
-            await FallingEdge(top.clk_i)
+                await FallingEdge(top.clk_i)
+            else:
+                await Timer(period_ps // 4, "ps")
+            high_ps.append(round(get_sim_time("ps") - released))
+            assert high_ps[-1] == k * period_ps if k else 0 < high_ps[-1] < period_ps // 2, (
+                f"CHK-SENSE-RESTART FAIL: offset {k}: rst_ni was high for {high_ps[-1]} ps, "
+                f"clk_i period {period_ps} ps"
+            )
             assert not self.rd_known(top.sep_fuse_sense_done_o), (
                 f"CHK-SENSE-RESTART FAIL: sense-done already high {k} cycles after "
                 f"release; the sense takes {sense} cycles"
@@ -747,11 +767,14 @@ class sep_reset_mid_transfer_recovery_test(sep_base_test):
         )
         self.logger.info(
             "CHK-SENSE-RESTART PASS: sense takes %d cycles from rst_ni release; rst_ni "
-            "landed with sense-done low at %d offsets %s, and every following sense "
+            "landed with sense-done low at %d offsets %s (rst_ni high for %s ps, clk_i "
+            "period %d ps), and every following sense "
             "started from the reset shadow and completed with all %d words matching "
             "the staged image",
             sense,
             len(offsets),
             offsets,
+            high_ps,
+            period_ps,
             NUM_FUSE_WORDS,
         )
