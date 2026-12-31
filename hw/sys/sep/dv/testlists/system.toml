@@ -967,9 +967,10 @@ target = "lsu_stub_all_live"
 args = ["+skip_fuse_sense"]
 
 [[tests]]
-# While test_en_i is high, scan_rst_ni replaces the SEP and watchdog reset synchronizer
-# outputs, the scan bypass muxes and the Key Manager reset conditioner outputs. With
-# test_en_i low it has no effect.
+# While test_en_i is high, scan_rst_ni replaces the SEP, watchdog, reference counter and
+# eFuse reset synchronizer outputs, the scan bypass muxes and the Key Manager reset
+# conditioner outputs, and the entropy-source rings stay off. With test_en_i low
+# scan_rst_ni has no effect.
 name = "sep_scan_reset_override_test"
 module = "system.sep_scan_reset_override_test"
 seed = 1
