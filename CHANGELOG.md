@@ -104,6 +104,15 @@ ports) may change in any release; the notes list what an adopter must change.
   launch started a second transfer that reused the ID of the accepted command,
   so two transfers showed one ID. A read while a launch is pending now starts
   nothing (#4699).
+- A debugger write of `dmcontrol.ndmreset` = 1 reset a SEP core that did not
+  halt within 65536 clock cycles, and cut the AXI accesses that were still open.
+  Their responses then reached the restarted core. The debug module now resets
+  the core only when the core is halted and no abstract memory command is on the
+  system bus. The wait has no limit, so `ndmreset` does not reset a core with an
+  access to a target that never answers. A forced debug halt (`mfdht`) abandons
+  the accesses in progress, and only a SEP reset recovers them.
+  Vendored VeeR EL2 pins tt-Cores-VeeR-EL2 `5099b164`, which carries the change
+  (#4100).
 
 ## [0.8.1] - 2026-12-23 (Beta)
 

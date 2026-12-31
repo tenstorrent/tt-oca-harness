@@ -30,8 +30,9 @@ create_reset -name SEP_RESET_N [cdc_inst "u_sep_reset_ctrl/sep_reset_no"] -both 
 create_reset -name SEP_CPU_RESET_N [cdc_inst "u_sep_reset_ctrl/sep_cpu_reset_no"] -both -type reset -value low -disable_assertions_db
 
 # VeeR debug-module ndmreset core reset (active high): set after a debugger write of
-# dmcontrol[1] once the core halts or the halt wait ends; it resets the core, including its
-# LSU and IFU AXI masters into the SEP fabric (core_rst_l in el2_veer).
+# dmcontrol[1] once the core is halted and no abstract memory command is on the
+# system bus; it resets the core, including its LSU and IFU AXI masters into the
+# SEP fabric (core_rst_l in el2_veer).
 create_reset -name SEP_DM_NDMRESET [cdc_inst "u_sep_cpu/u_el2_veer_wrapper/veer/dbg/ndmreset_core_rst_ff/genblock.dffs/dout/Q\[0\]"] -async -type reset -value high -disable_assertions_db
 
 # SEP core debug hold (dbg_disable stap_sep flop, clk_i, active high): resets the SEP CPU debug TAP
