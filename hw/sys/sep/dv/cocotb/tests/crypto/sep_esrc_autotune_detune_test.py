@@ -70,8 +70,9 @@ Checkers:
                     least once and no other probe bit changes (count logged);
                     probe bit k does not change from the p0 sample of the
                     ignored leg, or from the end of the previous gap, to the
-                    burst start (changes_outside); and each change of bit k
-                    holds at least two clk_i cycles (min_hold_clk). A toggle
+                    burst start (changes_outside); no probe bit is X or Z from
+                    there to the end of the gap (xz_episodes); and each change
+                    of bit k holds at least two clk_i cycles (min_hold_clk). A toggle
                     needs a rising edge of the failure (last sentence of
                     hw/ip/entropy_source/doc/architecture.adoc:73), the
                     failure is a clk_i signal (architecture.adoc:75, :94),
@@ -855,6 +856,7 @@ class sep_esrc_autotune_detune_test(sep_base_test):
         sys_ps = self._sys_ps()
         holds = [(b - a) // sys_ps for a, b in zip(edges, [*edges[1:], t1])]
         min_hold = min(holds, default=None)
+        xz = self.timer.xz_episodes(quiet, until_ps=t1)
         moved = [
             j
             for j in range(NUM_LANES)
@@ -868,6 +870,7 @@ class sep_esrc_autotune_detune_test(sep_base_test):
             toggles >= 1
             and not moved
             and not outside
+            and not xz
             and min_hold is not None
             and min_hold >= TOGGLE_MIN_HOLD_CLK,
             lane=k,
@@ -878,6 +881,7 @@ class sep_esrc_autotune_detune_test(sep_base_test):
             moved_lanes=moved or "none",
             changes_outside=len(outside),
             outside_ps=t0 - quiet,
+            xz_episodes=len(xz),
             min_hold_clk="na" if min_hold is None else min_hold,
             want_min_hold_clk=TOGGLE_MIN_HOLD_CLK,
         )
@@ -905,7 +909,7 @@ class sep_esrc_autotune_detune_test(sep_base_test):
             expect_pic16=1,
             autotune_fail=fail,
             intr_status=f"0x{intr:08x}",
-            intr_enable=f"0x{M_AUTOTUNE_EN:08x}",
+            want_intr_enable=f"0x{M_AUTOTUNE_EN:08x}",
         )
         self.chk.info(
             "TUNE-DETUNE-AFTER",
@@ -1002,7 +1006,7 @@ class sep_esrc_autotune_detune_test(sep_base_test):
             "pic16_disabled": off.get("pic16_disabled", "na"),
             "pf_after_clear": off.get("pf_clr", "na"),
             "pic16_after_clear": off.get("pic16_clr", "na"),
-            "intr_enable": f"0x{M_AUTOTUNE_EN:08x}",
+            "want_intr_enable": f"0x{M_AUTOTUNE_EN:08x}",
         }
         if off["reason"]:
             noirq["reason"] = off["reason"]

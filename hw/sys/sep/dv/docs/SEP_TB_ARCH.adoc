@@ -1005,7 +1005,10 @@ Observation probe groups:
   re-GO of each multi-chunk window; `spi_lsio_trigger_probe_o`: the trigger
   reads 1 before the handshake fill of CHK-DMA-ZERO-HS),
   `sep_dma_no_bytes_left_start_test` (`spi_lsio_trigger_probe_o`: the trigger
-  level at each GO of CHK-DMA-NBL-HS and CHK-DMA-NBL-HS-WAIT) and the FCOV
+  level at each GO of CHK-DMA-NBL-HS and CHK-DMA-NBL-HS-WAIT),
+  `sep_dma_zero_fill_continuation_test` (`spi_lsio_trigger_probe_o`: the trigger
+  reads 1 at the GO write of CHK-DMA-ZERO-CONT-HS, control
+  CTRL-DMA-ZERO-CONT-H.trigger_at_go) and the FCOV
   sampler (`u_sep_fcov`, which reads `spi_tx_qd_probe_o` and
   `dma_busy_probe_o`).
 * SPI host alert tap (`spi_alert_tx_probe_o[1:0]`): the `fatal_fault` alert
@@ -2260,7 +2263,12 @@ Exceptions (a closed set):
   `sep_dma_zero_fill_rand_test` (`dma_busy_probe_o`: the BUSY rise after a
   GO or re-GO, which bounds the chunk stops of CHK-DMA-ZERO-CHUNK-STOP, the
   abort point of CHK-DMA-ZERO-ABORT and the re-GO of each multi-chunk window;
-  `spi_lsio_trigger_probe_o` for CHK-DMA-ZERO-HS) and the FCOV sampler
+  `spi_lsio_trigger_probe_o` for CHK-DMA-ZERO-HS),
+  `sep_dma_no_bytes_left_start_test` (`spi_lsio_trigger_probe_o`: the trigger
+  level at each GO of CHK-DMA-NBL-HS and CHK-DMA-NBL-HS-WAIT),
+  `sep_dma_zero_fill_continuation_test` (`spi_lsio_trigger_probe_o`: the trigger
+  reads 1 at the GO write of CHK-DMA-ZERO-CONT-HS, control
+  CTRL-DMA-ZERO-CONT-H.trigger_at_go) and the FCOV sampler
   (`u_sep_fcov`, which reads `spi_tx_qd_probe_o` and `dma_busy_probe_o`).
 * *Secure DMA master and status taps* — the DMA master AR, AW, W and B
   channels after the DMA local-alias remap (`dma_axi_req_probe_o`) and the
@@ -3080,9 +3088,10 @@ them.
 
 [[sep-tb-fail-names]]
 A bench wait that runs past its bound, or a bench precondition that fails,
-before a check can grade fails the leaf with a `FAIL-<NAME>` line; it grades
-nothing on its own. The shared helpers raise these names, first in the text of
-the exception; a caller can put its own text before it:
+before a check can grade fails the leaf; it grades nothing on its own. The
+shared helpers give the causes in this table a `FAIL-<NAME>` line, first in the
+text of the exception; a caller can put its own text before it. Any other bench
+wait or precondition fails the leaf with its own text and no `FAIL-` name:
 
 [cols="2,5",options="header"]
 |===
