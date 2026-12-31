@@ -503,7 +503,8 @@ class sep_wdt_aon_timer_internals_test(sep_base_test):
         (``vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/README.md:32``), and the
         watchdog count "increments on every tick of the AON clock" (README.md:52).
         The tap and the edges are in one clock domain, so the check has no tolerance.
-        The steps number the settled stopped count ``count``.
+        The steps number the settled stopped count ``count``. The longer run (``tag`` b)
+        needs two steps or more, so that a step distance is graded.
         """
         steps = rec["steps"]
         bad_step = [(e, v) for i, (e, v) in enumerate(steps) if v != i + 1]
@@ -515,7 +516,8 @@ class sep_wdt_aon_timer_internals_test(sep_base_test):
             f"first_bad_gap={bad_gap[:1] or 'none'} bad_steps={len(bad_step)} "
             f"first_bad_step={bad_step[:1] or 'none'}"
         )
-        if len(gaps) < 1:
+        # The base run ends below one count when d is above its length.
+        if tag == "b" and not gaps:
             await self._grade(False, "CTRL-MISSING CHK-WDT-COUNT-TICK", line)
         await self._grade(
             not bad_step and not bad_gap and len(steps) == count, "CHK-WDT-COUNT-TICK", line

@@ -3994,6 +3994,10 @@ class sep_timer_clock_contract_test(sep_base_test):
         self.tcfg = cfg = _Cfg(seed, self.sys_ps, dbg_cell=self.dbg_cell)
         # A_c: the oldest count copy, in clk_wdt_i periods. Each copy waits for the
         # acknowledge of the one before it, so a delayed synchronizer adds a period.
+        # A count read that follows a set status keeps A as its early bound: the event is
+        # registered on the edge that takes the count from its compare value to the next
+        # one, so the live count is already threshold + 1, and a copy A + 1 periods old
+        # still reads threshold - A.
         self.cdc_extra = cdc_extra_cycles()
         self.copy_age = COUNT_ALLOW + self.cdc_extra
         self.logger.info(
