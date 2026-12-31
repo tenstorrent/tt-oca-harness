@@ -17,10 +17,11 @@ The port programmed is ``sep_reset_n`` from the integrator SEP-slice table.
 The TAP instruction that selects this TDR is outside this DUT. The per-port
 override pins stay 0, so a probe that rises is the register's output.
 
-``SW_RESET_N`` sits in the ``sep_reset_n`` domain. After the TDR enables
-the override with the reset value released, a read returns the register's
-reset default while sensing is still open. Restoring the TDR enable holds
-the reset again, graded on the reset probes. Feature control stays the
+``SW_RESET_N`` sits in the ``sep_reset_n`` domain. After the TDR enables the
+override with the reset value released, a read returns the register's reset
+default while sensing is still open. The reset stays released up to the
+Update-DR that restores the TDR enable, and that Update-DR holds the reset
+again; both are graded on the reset probes. Feature control stays the
 withheld profile. After sensing completes with the override off, the reset
 releases, the same read returns the reset default again, and FEAT_CTRL reads
 the PROD golden of the pinned image, so the withheld read is not a register
@@ -64,7 +65,6 @@ _RESET_SYNC_CYCLES = 32
 # before sensing completes.
 _WITHHELD_LC = 0xF
 # Fixed disable vectors, so the sensed PROD FEAT_CTRL is a known non-zero word.
-# SYS_DIS bit 0 stays clear.
 _SIP_DIS = 0x0F0F_0F0F_0F0F_0F0F
 _SYS_DIS = 0x00FF_00FF_00FF_00FF
 _SEP_RESET_N = ("sep_reset_n",)
@@ -120,6 +120,30 @@ class sep_sec_dis_reset_reach_test(sep_base_test):
                 f"{label} FAIL: sep_cpu_reset_n_o={cpu_rst} dbg_sep_reset_n_o={fabric_rst} "
                 f"at cycle {cycle} of {_RESET_SYNC_CYCLES}, want {want}/{want} throughout"
             )
+
+    async def _watch_level(self, want: int, updates: int, label: str, action: str) -> int:
+        """Both probes read ``want`` on every clk_i edge up to Update-DR number
+        ``updates`` from the call. Returns the edges watched.
+
+        The watch ends at the rise of the update strobe. The TDR outputs move on the
+        TCK fall after it, so the change that this Update-DR makes is never sampled.
+        """
+        dut = cocotb.top
+        edges = seen = last = 0
+        while True:
+            await RisingEdge(dut.clk_i)
+            update = self.rd_known(dut.jtag_ic_reset_update_en_i)
+            seen += int(update == 1 and last == 0)
+            last = update
+            if seen == updates:
+                return edges
+            self._require_sense_open(label)
+            cpu_rst, fabric_rst = self._probes()
+            assert (cpu_rst, fabric_rst) == (want, want), (
+                f"{label} FAIL: sep_cpu_reset_n_o={cpu_rst} dbg_sep_reset_n_o={fabric_rst} "
+                f"at edge {edges} before the Update-DR that {action}, want {want}/{want}"
+            )
+            edges += 1
 
     async def _wait_sense_release(self, label: str) -> tuple[int, int]:
         """Started while sensing is open: both probes read 0 on every edge before
@@ -224,6 +248,7 @@ class sep_sec_dis_reset_reach_test(sep_base_test):
         )
 
         tdr = SepIcResetTdr(self.rd_known)
+        watch = cocotb.start_soon(self._watch_level(0, 2, "CHK-TDR-RELEASE", "clears reset_enable"))
         await tdr.reset_and_select()
         self._require_sense_open("CHK-TDR-IDLE")
         await self._hold_probes(0, "CHK-TDR-IDLE")
@@ -262,6 +287,7 @@ class sep_sec_dis_reset_reach_test(sep_base_test):
         assert shifted_out == ctrl_word, f"CTRL-MISSING TDR-DECOY-SHIFT: {line}"
         self.logger.info("CTRL-TDR-DECOY-SHIFT seen: %s", line)
         readback = await tdr.capture_shift_update(tdr_word(apply=_SEP_RESET_N))
+        held_edges = await watch
         self._require_sense_open("CHK-TDR-CTRL")
         assert decoy != ctrl_word and readback == ctrl_word, (
             f"CHK-TDR-CTRL FAIL: Capture-DR after the reset_control[{_SEP_RESET_N_PORT}]=0 "
@@ -281,12 +307,17 @@ class sep_sec_dis_reset_reach_test(sep_base_test):
         )
         self._require_sense_open("CHK-TDR-RELEASE")
         await self._wait_probes(1, "CHK-TDR-RELEASE")
+        watch = cocotb.start_soon(
+            self._watch_level(1, 1, "CHK-TDR-REHOLD", "restores reset_enable")
+        )
         self._pins_stay_clear("CHK-TDR-RELEASE")
         self.logger.info(
             "CHK-TDR-RELEASE PASS: TDR reset_enable[%d]=0 reset_control[%d]=1 "
-            "sep_cpu_reset_n_o=1 dbg_sep_reset_n_o=1 sense_done=0, override pins 0",
+            "sep_cpu_reset_n_o=1 dbg_sep_reset_n_o=1 sense_done=0, override pins 0 "
+            "after 0/0 on %d edges up to the release Update-DR",
             _SEP_RESET_N_PORT,
             _SEP_RESET_N_PORT,
+            held_edges,
         )
 
         got = await self._read_sw_reset("CHK-REACH")
@@ -318,12 +349,15 @@ class sep_sec_dis_reset_reach_test(sep_base_test):
         )
 
         await tdr.capture_shift_update(IC_RESET_IDLE)
+        released_edges = await watch
         self._require_sense_open("CHK-TDR-REHOLD")
         await self._wait_probes(0, "CHK-TDR-REHOLD")
         self._pins_stay_clear("CHK-TDR-REHOLD")
         self.logger.info(
             "CHK-TDR-REHOLD PASS: TDR reset_enable restored, "
-            "sep_cpu_reset_n_o=0 dbg_sep_reset_n_o=0 sense_done=0"
+            "sep_cpu_reset_n_o=0 dbg_sep_reset_n_o=0 sense_done=0 "
+            "after 1/1 on %d edges up to the re-hold Update-DR",
+            released_edges,
         )
 
         release = cocotb.start_soon(self._wait_sense_release("CHK-SENSE-RELEASE"))

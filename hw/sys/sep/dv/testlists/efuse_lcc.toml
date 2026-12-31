@@ -80,8 +80,9 @@ tags = ["lcc", "subsystem", "efuse", "lcc_gate_checks"]
 run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
 # count=1 fails the first bank write after each reset, the floor the retry check
-# needs. percent stays 0: a random failure looks the same as the secure-TM guard
-# refusal. The LFSR seed keeps the one-shot reproducible.
+# needs. A failed write reads the same status as the secure-TM refusal, so percent
+# stays 0 and the leaf counts the fuse commands of the blocked starts. The LFSR seed
+# keeps the one-shot reproducible.
 args = [
     "+sep_efuse_prog_fail_count=1",
     "+sep_efuse_prog_fail_percent=0",
@@ -436,9 +437,9 @@ run_modes = ["no_cpu"]
 target = "lsu_stub_all_live"
 
 [[tests]]
-# Lifecycle integrity error: any corrupt state code word gives feature control 0 and the
-# error output, SEC_DIS overrides to all ones, and the JTAG lifecycle filter refuses
-# while its error flag is high. RAND-REP.
+# Lifecycle integrity error: a state code word with both rails at 0 or both at 1 on 1 to 4
+# pairs gives feature control 0 and the error output, SEC_DIS overrides to all ones, and the
+# JTAG lifecycle filter refuses while its error flag is high. RAND-REP.
 name = "sep_lcc_state_codeword_rand_test"
 module = "lcc.sep_lcc_state_codeword_rand_test"
 seed = 1
@@ -771,9 +772,10 @@ target = "lsu_stub_all_live"
 
 [[tests]]
 # SEC_DIS match before and during sense, shadow hold and reset values under the match.
-# VCS only: the reset values of unreset shadow words need X. The JTAG reset override
-# resets the crypto engines without isolation, so +sep_edn_jtag_reset_waive turns the
-# crypto EDN request-hold checks off. RAND-REP.
+# VCS only: a four-state simulator shows an X on a compared match, shadow word or output
+# that has no known value; a two-state simulator can resolve it to 0, the value that these
+# checks expect. The JTAG reset override resets the crypto engines without isolation, so
+# +sep_edn_jtag_reset_waive turns the crypto EDN request-hold checks off. RAND-REP.
 name = "sep_sec_dis_timing_rand_test"
 module = "efuse.sep_sec_dis_timing_rand_test"
 seed = 1

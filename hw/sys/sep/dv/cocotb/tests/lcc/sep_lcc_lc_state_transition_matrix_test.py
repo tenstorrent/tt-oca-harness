@@ -14,8 +14,8 @@ names, not this one.
 The lifecycle stitch walk covers the OTP-program path: burn a fuse bit, re-sense,
 check the decode. This test covers the other writer of LC_STATE -- the frontdoor
 shadow write, whose setup phase computes the next lifecycle state in
-``hw/ip/efuse/rtl/efuse_shadow_regs.sv``. Nothing else in this tree drives that
-path, so nothing else can fail on a wrong next state.
+``hw/ip/efuse/rtl/efuse_shadow_regs.sv``. This test owns the
+token-gated writes and the terminal states of that path.
 
 The contract, from ``hw/sys/sep/doc/lifecycle_controller.adoc``, is three rules
 and no destination table:
@@ -30,9 +30,10 @@ and no destination table:
 What the chapter says about destinations follows from those three: INVALID is
 end-of-life and terminal, and from PROD_END every reachable set lands outside
 the named encodings -- the chapter's "the only permitted transition is to
-INVALID". Demotion is not a term: the chapter calls it volatile debug state,
-distinct from RMA "whose state transitions are hardware-ordered", so a demoted
-part must transition exactly like a non-demoted one.
+INVALID". Demotion is not a term: it is volatile, separate from the RMA
+transitions, and does not change the OTP state
+(``lifecycle_controller.adoc:72-73``), so a demoted part must transition exactly
+like a non-demoted one.
 
 The golden of every graded write cell is the chapter's: ``otp_fuse_controller.adoc``
 (Fuse Fields) gives LC_STATE as SW writable set-only under these rules, and
@@ -49,8 +50,9 @@ no backdoor deposit anywhere on the lifecycle path.
 
 Both halves of every cell are value-checked: the LC_STATE shadow word (the
 differential ``{~raw, raw}``) and the LCC FEAT_CTRL decode of that same state.
-FEAT_CTRL is what proves the write reached the lifecycle controller rather than
-only the shadow storage -- and for a state outside the named set it must read 0
+In a cell whose profile changes, FEAT_CTRL proves that the write reached the
+lifecycle controller and not only the shadow storage. A hold cell and CHK-RMA-BIT0
+keep the same FEAT_CTRL value. For a state outside the named set it must read 0
 ("all features disabled by fail-closed default"), which no in-spec state
 produces under these disable vectors.
 
@@ -61,7 +63,7 @@ required checks; it grades nothing). Each walk names its required checks
 (``_REQUIRED``), and a leaf that misses one fails.
 
   1 (PROD)
-    * CHK-W1S-NO-CLEAR   a write of 0 clears nothing.
+    * CHK-W1S-NO-CLEAR   a write of 0 clears no lifecycle bit.
     * CHK-GATE-SIP       bit 1 without an RMA_SIP token match does not set.
     * CHK-GATE-CHIP-ORD  bit 2 with a CHIPLET match but no RMA_SIP does not set
                          -- the ordering gate, with the token gate already open.
@@ -79,7 +81,8 @@ required checks; it grades nothing). Each walk names its required checks
                            (CTRL-DEMOTE-NOSTROBE-LANDED).
     * CHK-DEMOTE-OPEN      DEMOTE_1+DEMOTE_2 in PROD is observable in FEAT_CTRL,
                            so the cell below cannot pass vacuously.
-    * CHK-DEMOTE-NO-BLOCK  the same PROD -> RMA_SIP advance succeeds demoted.
+    * CHK-DEMOTE-NO-BLOCK  the same PROD -> RMA_SIP advance succeeds demoted, and
+                           both DEMOTE registers read 1 after it.
   2 (RMA_SIP_0)
     * CHK-RMA-BIT0       bit 0 sets inside RMA_SIP (0x2 -> 0x3).
     * CHK-SIP-HELD-W1S   with the RMA_SIP match held, a write of 0 keeps bit 1:
@@ -99,15 +102,17 @@ required checks; it grades nothing). Each walk names its required checks
                            on INVALID 0xA, not on a named RMA state. FEAT_CTRL
                            fails closed to 0 on both exits.
     * CHK-INVALID-TERM     from that INVALID state, a write of the remaining
-                           lifecycle bits with both tokens matched changes
-                           nothing.
+                           lifecycle bits with both tokens matched leaves
+                           the state unchanged.
   8 + transient RMA
     * CTRL-TRANSIENT-EN-ARMED the TRANSIENT_RMA_EN shadow bit 0 reads 1 after
                              sense (``efuse_shadow_probe_o``), so both cells run armed.
     * CHK-TRANSIENT-NO-TOKEN with TRANSIENT_RMA_EN armed and no token presented,
                              the state holds at PROD_END.
-    * CHK-TRANSIENT-INVALID  the transient path applies the same W1S and token
-                             rules with no bus request, INVALID result included.
+    * CHK-TRANSIENT-INVALID  with the RMA_SIP token matched, the transient path
+                             sets bit 1 with no bus request, and the result is the
+                             INVALID code 0xA. ``sep_efuse_transient_rma_rand_test``
+                             grades the bit-2 rules of this path.
 
 Every graded cell grades LC_STATE[7:0] against ``{~raw, raw}`` of the golden
 state. Every write cell, graded or not, grades ``CHK-LC-WR-NIBBLE``: bits [7:4] of
@@ -161,7 +166,9 @@ requires the s_axi W handshake to carry it with the lane strobe low.
                          (``otp_fuse_controller.adoc:283``); the check grades the
                          field description.
 ``CTRL-TOKEN-MATCH`` (each token match), ``CTRL-GATE-SIP-FAULT`` (the
-collapsed comparator code) and ``CTRL-TOKEN-SIP-HELD`` (the SIP match before
+collapsed comparator code), ``CTRL-GATE-SIP-FAULT-TOKEN`` (the same presentation
+reads the match code once the fault is released, so its token was valid) and
+``CTRL-TOKEN-SIP-HELD`` (the SIP match before
 CHK-INVALID-TERM) record the preconditions of the hold cells.
 ``CTRL-SEC-DIS-OFF`` records that the security-disable override
 (``lcc_security_disable_probe_o``) is 0 after sense, so no FEAT_CTRL check
@@ -539,7 +546,6 @@ class sep_lcc_lc_state_transition_matrix_test(sep_base_test):
         seq = SepLcShadowWriteSeq(
             full_wdata,
             expected,
-            None,
             sip_dis=SIP_DIS,
             sys_dis=SYS_DIS,
             demote_1=self._demote_1,
@@ -743,6 +749,17 @@ class sep_lcc_lc_state_transition_matrix_test(sep_base_test):
         self.logger.info("CTRL-GATE-SIP-FAULT LOG code=0x%02x", code)
         await self._cell(0x2, "CHK-GATE-SIP-FAULT")
         await self._set_token_inject(TOKEN_CMP_INJECT_OFF, TOKEN_CMP_SEL_SIP)
+        # The digest stays valid until a new start, so the released comparator
+        # reports whether the token presented under the fault was the right one
+        # (token_processing.adoc:51-53, :150-152).
+        sip = SepRmaTokenStatusSeq(TOKEN_RMA_SIP)
+        await self.start_seq(sip)
+        assert sip.match_code == TOKEN_MATCH, (
+            "CTRL-MISSING GATE-SIP-FAULT-TOKEN: RMA_SIP_TOKEN_MATCH reads "
+            f"0x{sip.match_code:02x} after the fault release, expected 0x{TOKEN_MATCH:02x}; "
+            "the token presented under the fault was not valid"
+        )
+        self.logger.info("CTRL-GATE-SIP-FAULT-TOKEN LOG code=0x%02x", sip.match_code)
 
         await self._match(TOKEN_RMA_SIP)
         await self._cell(0x0, "CHK-SIP-HELD-W1S")
@@ -804,6 +821,16 @@ class sep_lcc_lc_state_transition_matrix_test(sep_base_test):
         await self._prove_upper_write()
         await self._match(TOKEN_RMA_SIP)
         await self._cell(0x2, "CHK-DEMOTE-NO-BLOCK")
+        got = {}
+        for group, addr in ((1, LCC_DEMOTE_1), (2, LCC_DEMOTE_2)):
+            rd = SepAxiAccessSeq(f"demote{group}_after_advance", op=SepAxiOp.READ, addr=addr)
+            await self.start_seq(rd)
+            got[group] = (int(rd.resp_ok), rd.rdata & DEMOTE_FIELD_MASK)
+        line = " ".join(f"DEMOTE_{g}=0x{v:x} rd_ok={ok}" for g, (ok, v) in got.items())
+        assert all(v == (1, DEMOTE_BIT) for v in got.values()), (
+            f"CHK-DEMOTE-NO-BLOCK FAIL: after the advance {line}, want demote 1 lock 0"
+        )
+        self.logger.info("CHK-DEMOTE-NO-BLOCK PASS: after the advance %s", line)
 
     async def _walk_rma_sip(self) -> None:
         # Read the preloaded state first (see _walk_prod).
@@ -850,10 +877,10 @@ class sep_lcc_lc_state_transition_matrix_test(sep_base_test):
         got = await self._cell(exit_wdata, "CHK-PROD-END-INVALID")
         await self._prove_upper_write()
         # The lifecycle bits the exit left clear: bits 1 and 2 after the bit-0
-        # exit, bits 0 and 2 after the bit-1 exit. Bit 0 is ungated, and with
-        # both tokens matched bits 1 and 2 are open too, so a DUT that treated
-        # INVALID as ordinary W1S would set them. The chapter's end-of-life rule
-        # holds them.
+        # exit, bits 0 and 2 after the bit-1 exit. With both tokens matched,
+        # bit 1 is open from 0x9 and bits 0 and 2 are open from 0xA, so a DUT
+        # that treated INVALID as ordinary W1S would move on either leaf. From
+        # 0x9 the ordering rule also holds bit 2, because bit 1 is clear.
         remaining = 0x7 & ~got
         await self._match(TOKEN_RMA_SIP)
         await self._match(TOKEN_RMA_CHIPLET)

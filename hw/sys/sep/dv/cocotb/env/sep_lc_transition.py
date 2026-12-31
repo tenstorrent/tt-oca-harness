@@ -27,9 +27,9 @@ from __future__ import annotations
 from sep_rma_token import SepRmaTokenCfg
 from sep_seeded_rng import SepSeededRng
 
-# Pinned non-zero disable vectors, so every decoded FEAT_CTRL in the walk is a
-# different non-trivial value and no golden check can pass vacuously. Same
-# vectors the lifecycle stitch walk uses.
+# Pinned non-zero disable vectors. Every named state decodes to a non-zero
+# FEAT_CTRL and INVALID decodes to 0. PROD and PROD_END decode to the same value;
+# the LC_STATE compare separates them. Same vectors the lifecycle stitch walk uses.
 SIP_DIS = 0x0F0F_0F0F_0F0F_0F0F
 SYS_DIS = 0x00FF_00FF_00FF_00FF
 
