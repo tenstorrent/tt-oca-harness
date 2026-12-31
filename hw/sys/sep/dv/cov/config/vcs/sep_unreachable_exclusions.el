@@ -17,7 +17,7 @@
 // Checksums come from `urg -dump full_exclusions tgl` on the merged VDB.
 //==================================================
 
-CHECKSUM: "273157280 2807605799"
+CHECKSUM: "962214741 467280771"
 
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap
 ANNOTATION: "SEP-DMA-LSIO-TIED: hw/sys/sep/rtl/sep.sv:1199 ties lsio_trigger[10:1] to zero; only bit 0 carries the SPI trigger (:1197). NOT waived: bit 0, which is a live peripheral request."
@@ -31,7 +31,7 @@ Toggle lsio_trigger_i [7] "logic lsio_trigger_i[10:0]"
 Toggle lsio_trigger_i [8] "logic lsio_trigger_i[10:0]"
 Toggle lsio_trigger_i [9] "logic lsio_trigger_i[10:0]"
 Toggle lsio_trigger_i [10] "logic lsio_trigger_i[10:0]"
-ANNOTATION: "SEP-DMA-CTN-TIED: the CTN TL-UL response is a constant in RTL. hw/sys/sep/rtl/sep_dma_wrap.sv:368-377 drives a_ready 1, d_valid 0, d_opcode ACCESS_ACK and every remaining field to zero, and the request side is unconnected at :170, so these bits cannot present a second value. NOT waived: the DMA's own host TL-UL port, which carries real traffic."
+ANNOTATION: "SEP-DMA-CTN-TIED: the CTN TL-UL response is a constant in RTL. hw/sys/sep/rtl/sep_dma_wrap.sv:377-386 drives a_ready 1, d_valid 0, d_opcode ACCESS_ACK and every remaining field to zero, and the request side is unconnected at :170, so these bits cannot present a second value. NOT waived: the DMA's own host TL-UL port, which carries real traffic."
 Toggle ctn_tl_d2h.a_ready "logic ctn_tl_d2h.a_ready"
 Toggle ctn_tl_d2h.d_error "logic ctn_tl_d2h.d_error"
 Toggle ctn_tl_d2h.d_user.data_intg "logic ctn_tl_d2h.d_user.data_intg[6:0]"
@@ -44,10 +44,10 @@ Toggle ctn_tl_d2h.d_param "logic ctn_tl_d2h.d_param[2:0]"
 Toggle ctn_tl_d2h.d_opcode "logic ctn_tl_d2h.d_opcode[2:0]"
 Toggle ctn_tl_d2h.d_valid "logic ctn_tl_d2h.d_valid"
 
-CHECKSUM: "273157280 2807605799"
+CHECKSUM: "962214741 467280771"
 
 INSTANCE: sep_uvm_top.u_dut.u_sep.u_sep_dma_wrap
-ANNOTATION: "SEP-DMA-ALERT-PING-TIED: hw/sys/sep/rtl/sep_dma_wrap.sv:391 ties ping_req_i to 1'b0 on every alert receiver, so the ping wires of the receiver's rx struct cannot move. NOT waived: alert_p and ack_p, which move when the DMA actually raises an alert -- that is a fault-injection gap, not dead logic."
+ANNOTATION: "SEP-DMA-ALERT-PING-TIED: hw/sys/sep/rtl/sep_dma_wrap.sv:400 ties ping_req_i to 1'b0 on every alert receiver, so the ping wires of the receiver's rx struct cannot move. NOT waived: alert_p and ack_p, which move when the DMA actually raises an alert -- that is a fault-injection gap, not dead logic."
 Toggle dma_alert_rx[0].ping_n "logic dma_alert_rx[0].ping_n"
 Toggle dma_alert_rx[0].ping_p "logic dma_alert_rx[0].ping_p"
 
