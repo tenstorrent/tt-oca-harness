@@ -8693,7 +8693,7 @@ sequence's own raise, outside the scoreboard
 
 *Pass Criteria*: every checker above holds and the scoreboard reports zero errors. Enrolled in: `all`, `dtp_under_smu`, `hosted`.
 
-*Scope limit*: open gap: no access of this test drives bits 55:32 or 29:23 of the 56-bit address of the SMC fabric bridge (`hw/sys/dtp/doc/jtag.adoc`) to 1, so a fault that holds one of these bits at 0 between the DTP and the SMC passes here.
+*Scope limit*: open gap: no access of this test drives bits 55:32 or 29:23 of the 56-bit address of the SMC fabric bridge (`hw/sys/dtp/doc/jtag.adoc`) to 1, so a fault that holds one of these bits at 0 between the DTP and the SMC passes here. A fault that holds bit 31 at 0 passes too: the SMC maps the same resources at `GLOBAL_BASE`, 0x4000_0000 by default (`doc/integrator/src/smu-smc.adoc`), and the walks of S2 and S3 compare window offsets.
 
 '''''
 
