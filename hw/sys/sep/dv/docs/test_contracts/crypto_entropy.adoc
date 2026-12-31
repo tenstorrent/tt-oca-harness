@@ -4900,7 +4900,7 @@ The large-threshold leg takes its planted fault from `+sep_neg_pf_large=thr_low|
 
 *Scope limit*: This test grades only the cells of its Test Coverage; `sep_esrc_fips_lock_test` keeps the stored readback of `AUTOTUNE_ENABLE` and `DETUNE` and their lock. Not claimed: the ring-oscillator lane lengths (no observation point); the number of toggles per failing window and whether a failure of one generator counts into `ANY_FAIL_COUNT` (blocked, see <<sep-vplan-phase3-blocked,Blocked features>>; the leaf logs the toggle count and grades the change of probe bit k, its hold and the absence of a change before a burst or after its settle point).
 
-*Negative controls*: each checker in this table fails on a planted fault in the graded value, on VCS (2026-12-20). The faults sit in the test, so they change what the check reads and leave the RTL unchanged. Each row gives the check, the fault and the check's FAIL line shortened to its key values (hex values without leading zeros).
+*Negative controls*: each checker in this table fails on a planted fault in the stimulus or in the graded value, on VCS, on 2026-12-20 except where the row gives its own date. The faults sit in the test, so they change what the check reads and leave the RTL unchanged. Each row gives the check, the fault and the check's FAIL line shortened to its key values (hex values without leading zeros).
 
 [cols="3,6,5",options="header"]
 |===
@@ -4955,6 +4955,10 @@ The large-threshold leg takes its planted fault from `+sep_neg_pf_large=thr_low|
 |CHK-TUNE-TOGGLE
 |The test adds one false change of the tuned bit to the changes seen before the burst.
 |`CHK-TUNE-TOGGLE FAIL: lane=0 burst=1 changes_ge1=1 others_unchanged=1 toggles=58 moved_lanes=none changes_outside=1 outside_ps=41063750 xz_episodes=0 min_hold_clk=64 want_min_hold_clk=2`
+
+|CHK-TUNE-TOGGLE, after the settle point
+|After the settle point of the first burst the test drives a second window of stuck words on the lane (2026-12-31).
+|`CHK-TUNE-TOGGLE FAIL: lane=0 burst=1 changes_ge1=1 others_unchanged=1 toggles=118 moved_lanes=none changes_outside=0 outside_ps=40988750 changes_settled=59 settled_ps=81920000 xz_episodes=0 min_hold_clk=64 want_min_hold_clk=2`
 
 |CHK-SCLK-DIV
 |The test adds 1 ps to every measured period of the closed-loop phase.
