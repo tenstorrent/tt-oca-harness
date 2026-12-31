@@ -4954,7 +4954,7 @@ The large-threshold leg takes its planted fault from `+sep_neg_pf_large=thr_low|
 
 |CHK-TUNE-TOGGLE
 |The test adds one false change of the tuned bit to the changes seen before the burst.
-|`CHK-TUNE-TOGGLE FAIL: lane=0 burst=1 changes_ge1=1 others_unchanged=1 toggles=58 moved_lanes=none changes_outside=1 outside_ps=41063750 xz_episodes=0 min_hold_clk=64 want_min_hold_clk=2`
+|`CHK-TUNE-TOGGLE FAIL: lane=0 burst=1 changes_ge1=1 others_unchanged=1 toggles=58 moved_lanes=none changes_outside=1 outside_ps=41063750 min_hold_clk=64 want_min_hold_clk=2`
 
 |CHK-TUNE-TOGGLE, after the settle point
 |After the settle point of the first burst the test drives a second window of stuck words on the lane (2026-12-31).
