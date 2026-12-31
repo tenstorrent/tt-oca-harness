@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""smu_dtp_jtag2axi_address_walk_test - every address bit of the three DTP JTAG2AXI bridges.
+"""smu_dtp_jtag2axi_address_walk_test - address walks through the three DTP JTAG2AXI bridges.
 
 The DTP's three JTAG2AXI bridges reach the SMC fabric, the SMC OTP controller
 and the SEP OTP controller through nets the SMU wires between u_dtp, u_smc and
@@ -9,6 +9,9 @@ the DTP CSR window through the SMC. A System Bus Access write strobes every
 byte of its access, so each write of the off-map, DTP CSR and OTP walks
 writes back the bytes that a read of the same address and size returned just
 before it.
+
+The OTP walks drive all 32 address bits of their bridges. No access through the
+SMC fabric bridge drives bits 55:32 or 29:23 of its 56-bit address to 1.
 
 Each walk records the address handshakes on the AXI-Lite link at the far end
 of the path, and every address issued has to arrive there, in order, on the
@@ -19,7 +22,8 @@ S1: SMC fabric bridge: a distinct byte written at byte offsets 1, 2 and 3 of
     reads back at its offset, and the word read afterwards holds all three
     bytes over the byte at offset 0; the register is then restored. A 4-byte
     read of 0x1000, outside the SMC map and inside the SEP aperture, and the
-    write-back of the word it returned both complete.
+    write-back of the word it returned both complete, and each arrives one time on
+    the DTP-to-SMC debug port with that address.
 S2: adopter window (smc_addr.h SMC_EXTERNAL, at 0xC040_0000):
     the SMC forwards every access to its AXI-Lite external bus except the
     eFuse SHIM range at the window base, which it diverts to the eFuse
@@ -81,6 +85,14 @@ RESET_BOUND = 20000
 RESET_HOLD = 64
 S1_BYTES = {1: 0x5A, 2: 0xC3, 3: 0x96}
 
+# DTP-to-SMC debug port, smc_pkg::smc_jtag_56_64_2_12_axi_req_t and _resp_t, LSB
+# first: r_ready, ar_valid, ar, b_ready, w_valid, w, aw_valid, aw; the response
+# has ar_ready and aw_ready as its two highest bits.
+DBG_REQ_BITS, DBG_RESP_BITS, DBG_ADDR_BITS = 294, 102, 56
+DBG_AR_VALID, DBG_AR_ADDR = 1, 43
+DBG_AW_VALID, DBG_AW_ADDR = 188, 236
+DBG_AR_READY, DBG_AW_READY = 100, 101
+
 
 def _bits_below(size: int) -> list[int]:
     return [1 << k for k in range(size.bit_length() - 1)]
@@ -95,9 +107,37 @@ def _aligned_size(addr: int, max_size: int) -> int:
     return size
 
 
+class _SmcDebugPortTap:
+    """Address handshakes on the DTP-to-SMC debug port, in arrival order."""
+
+    def __init__(self, req, resp, clk) -> None:
+        if (len(req), len(resp)) != (DBG_REQ_BITS, DBG_RESP_BITS):
+            raise AssertionError(f"{req._path} is {len(req)} bits, its response {len(resp)}")
+        self._req, self._resp, self._clk = req, resp, clk
+        self.seen: list[tuple[str, str]] = []
+        self._task = cocotb.start_soon(self._watch())
+
+    async def _watch(self) -> None:
+        while True:
+            await RisingEdge(self._clk)
+            # The first character is the highest bit. An idle payload can be X.
+            req, resp = str(self._req.value)[::-1], str(self._resp.value)[::-1]
+            for channel, valid, ready, lsb in (
+                ("w", DBG_AW_VALID, DBG_AW_READY, DBG_AW_ADDR),
+                ("r", DBG_AR_VALID, DBG_AR_READY, DBG_AR_ADDR),
+            ):
+                if req[valid] == "1" and resp[ready] == "1":
+                    addr = req[lsb : lsb + DBG_ADDR_BITS][::-1]
+                    resolved = set(addr) <= {"0", "1"}
+                    self.seen.append((channel, hex(int(addr, 2)) if resolved else addr))
+
+    def stop(self) -> None:
+        self._task.cancel()
+
+
 @pyuvm.test()
 class smu_dtp_jtag2axi_address_walk_test(smu_base_test):
-    """Every address bit of the SMC fabric and both OTP JTAG2AXI bridges reaches its target."""
+    """Walked addresses of the SMC fabric and both OTP JTAG2AXI bridges reach their targets."""
 
     use_shared_env = True
 
@@ -165,16 +205,24 @@ class smu_dtp_jtag2axi_address_walk_test(smu_base_test):
         await self._fab_data(
             jtag, True, SCRATCH, before << (8 * (SCRATCH & 4)), size=2, wstrb=0x0F << (SCRATCH & 4)
         )
+        port_tap = _SmcDebugPortTap(
+            hier(smu, "dtp_axi_smc_dbg_req"), hier(smu, "dtp_axi_smc_dbg_resp"), dut.clk_smu_i
+        )
         outside = await self._read_write_back(jtag, "smc_axi", SEP_APERTURE_ADDR, 2)
+        port_tap.stop()
         want_after = (before & 0xFF) | sum(b << (8 * o) for o, b in S1_BYTES.items())
-        self.logger.info(f"CHK-J2A-WALK-FABRIC bytes={s1} word=0x{after:08x} outside_map={outside}")
+        self.logger.info(
+            f"CHK-J2A-WALK-FABRIC bytes={s1} word=0x{after:08x} outside_map={outside} "
+            f"outside_map_arrived={port_tap.seen}"
+        )
         sb.expect_eq(
             "CHK-J2A-WALK-FABRIC",
-            (s1, after, J2A_STATUS_BUSY not in outside),
+            (s1, after, J2A_STATUS_BUSY not in outside, port_tap.seen),
             (
                 [(J2A_STATUS_SUCCESS, J2A_STATUS_SUCCESS, b) for b in S1_BYTES.values()],
                 want_after,
                 True,
+                [("r", hex(SEP_APERTURE_ADDR)), ("w", hex(SEP_APERTURE_ADDR))],
             ),
             evidence="CHK-J2A-WALK-FABRIC",
         )

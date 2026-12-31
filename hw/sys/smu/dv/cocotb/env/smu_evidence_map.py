@@ -3897,7 +3897,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-J2A-WALK-FABRIC",
             "CHK-J2A-WALK-FABRIC",
             "SMC fabric bridge bytes written at offsets 1-3 read back and land in the word; an "
-            "off-map read and its write-back complete",
+            "off-map read and its write-back complete, and each arrives one time on the "
+            "DTP-to-SMC debug port with its address",
         ),
         (
             "CHK-J2A-WALK-EXTERNAL",
