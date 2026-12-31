@@ -17,7 +17,8 @@ In each pass, and on each bridge in a seeded order:
   capture fails, and so does a write that is still in progress at the next Update-DR.
 * Status: a DMI read and a DMI write of sbaddress0 are each followed by a scan within
   DTP_DMI_BUSY_TCK cycles. That scan sets the busy status. The status stays 3 after the operation
-  is complete, until ``dmireset`` or ``op`` 3, as drawn, clears it. The write still takes effect.
+  is complete, until ``dmireset`` or ``op`` 3, as drawn, clears it. Two captures before each clear
+  show that a capture does not clear it. The write still takes effect.
   The read that shows this is captured exactly at the settle bound. This part starts no bus access.
 
 The scenario is serial, because the TAP scans one bridge at a time. The DTP bench overlaps accesses
@@ -388,6 +389,7 @@ class smu_dtp_jtag2axi_clock_ratio_test_seq:
         await self._idle(bridge.read_probe_idle_tck)
         observed["during read"], _ = await self._dmi_operation(0, 0, DtpDmiOp.NOP)
         observed["after read"], _ = await self._dmi_scan(0, 0, DtpDmiOp.NOP)
+        observed["before read clear"], _ = await self._dmi_scan(0, 0, DtpDmiOp.NOP)
         await self._clear_status(cfg, bridge.read_clear)
 
         observed["before write"], _ = await self._dmi_scan(
@@ -398,6 +400,7 @@ class smu_dtp_jtag2axi_clock_ratio_test_seq:
         await self._idle(1)
         await self._idle_to_settle_bound()
         observed["after write"], _ = await self._dmi_scan(0, 0, DtpDmiOp.NOP)
+        observed["before write clear"], _ = await self._dmi_scan(0, 0, DtpDmiOp.NOP)
         await self._clear_status(cfg, bridge.write_clear)
 
         observed["before readback"], _ = await self._dmi_operation(
@@ -413,8 +416,10 @@ class smu_dtp_jtag2axi_clock_ratio_test_seq:
                 "before read": DtpDmiStatus.SUCCESS,
                 "during read": DtpDmiStatus.BUSY,
                 "after read": DtpDmiStatus.BUSY,
+                "before read clear": DtpDmiStatus.BUSY,
                 "before write": DtpDmiStatus.SUCCESS,
                 "after write": DtpDmiStatus.BUSY,
+                "before write clear": DtpDmiStatus.BUSY,
                 "before readback": DtpDmiStatus.SUCCESS,
                 "after readback": DtpDmiStatus.SUCCESS,
                 "sbaddress0": hex(bridge.probe_address),

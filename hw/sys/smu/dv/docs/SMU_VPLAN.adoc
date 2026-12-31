@@ -13295,8 +13295,8 @@ These tests have no SV-UVM twin, because the `remote_bitbang` server that drives
 . Wait for `smc_init_mem_done_o`, because the SMC holds each access to the SPM until the zero-fill of the scratchpad ends.
 . For each pass, restart `clk_smu_i` and TCK with the drawn periods, reset the TAP, and measure both periods.
 . On each bridge, write the drawn words and read them back with System Bus Accesses, polling `sbcs` until each access completes.
-. On the same bridge, start a DMI read of `sbaddress0`, and capture the next scan during the read. Capture the status again after the settle bound, and clear it with the drawn method.
-. Start a DMI write of `sbaddress0`, and update a scan that shifts no bit during the write. Capture the status after the settle bound, clear it, and read `sbaddress0` back.
+. On the same bridge, start a DMI read of `sbaddress0`, and capture the next scan during the read. Capture the status two more times after the settle bound, and clear it with the drawn method.
+. Start a DMI write of `sbaddress0`, and update a scan that shifts no bit during the write. Capture the status two times after the settle bound, clear it, and read `sbaddress0` back.
 . Compare the activity on the port of the bridge with the accesses of step 3.
 
 *Checkers*:
@@ -13307,7 +13307,7 @@ These tests have no SV-UVM twin, because the `remote_bitbang` server that drives
 |`CHK-J2A-RATIO-CLOCK` |The measured periods of `jtag_tck` and `clk_smu_o` equal the drawn periods of the pass
 |`CHK-J2A-RATIO-ACCESS` |Every write completes without an error, and every read completes without an error and returns the word written to its address. Each DMI scan of an access captures status 0. A read that is still in progress at the next capture fails the check, and so does a write that is still in progress at the next Update-DR
 |`CHK-J2A-RATIO-PORT` |Each access reaches the port of its bridge one time, and nothing else does: the AW, AR, B and R handshake counts on the SMC debug port, and the addresses in order on each OTP link
-|`CHK-J2A-RATIO-STATUS` |A capture during the read and an update during the write leave status 3. The status is still 3 after the operation is complete, and 0 after the clear. A read of `sbaddress0`, captured exactly at the settle bound, returns status 0 and the written value
+|`CHK-J2A-RATIO-STATUS` |A capture during the read and an update during the write leave status 3. The status is still 3 in two captures after the operation is complete, and 0 after the clear. A read of `sbaddress0`, captured exactly at the settle bound, returns status 0 and the written value
 |===
 
 *Pass Criteria*: every checker above holds on each bridge in each pass, and the scoreboard reports zero errors. Enrolled in: `all`, `dtp_under_smu`, `hosted`.
