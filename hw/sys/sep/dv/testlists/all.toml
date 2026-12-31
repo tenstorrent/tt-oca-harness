@@ -30,21 +30,22 @@ tests = ["sep_axi_smoke_test"]
 
 [[groups]]
 # Every test this VPLAN grades. `cpu_stub` (CPU-stub target) and `cpu`
-# (full-CPU target) are disjoint and together hold every member except nine
-# entries. Seven are no_cpu entries on the full-CPU target
+# (full-CPU target) are disjoint and together hold every member except ten
+# entries. Eight are no_cpu entries on the full-CPU target
 # (sep_cpu_reset_retention_test_dbg, sep_timer_clock_contract_test_dbg,
 # sep_secure_tm_strap_sampling_test_dbg, sep_debug_master_target_matrix_test_sba,
 # sep_debug_master_target_matrix_test_sba_sepdbg_open,
-# sep_debug_master_target_matrix_test_sba_sepdbg_closed and
-# sep_tcm_dma_aperture_ecc_test), which are in `all` and
-# `phase3_memory_boot_reset` only. Two are long CPU-stub entries
+# sep_debug_master_target_matrix_test_sba_sepdbg_closed,
+# sep_tcm_dma_aperture_ecc_test and
+# sep_fabric_all_master_traffic_rand_test_sba); the last one is in `all` only,
+# the others are in `all` and `phase3_memory_boot_reset` only. Two are long CPU-stub entries
 # (sep_km_drbg_sampler_rand_test_sat and sep_esrc_health_pattern_rand_test_shard4,
 # each well over an hour on VCS with coverage), which are in `all` and their
 # phase3 group only, so a `cpu_stub` run stays short; `expected_count` pins
 # the size. `rom_fw` is not a member: it runs a third RTL target and states
 # firmware rather than hardware contracts. `all` is the coverage set.
 #
-# Twenty members are pinned to one simulator, so a single-simulator run of `all`
+# Twenty-one members are pinned to one simulator, so a single-simulator run of `all`
 # logs the members pinned to the other simulator as skipped_wrong_tool:
 # - sep_crypto_shadow_update_err_rand_test, VCS only (crypto.toml). It grades that the
 #   reads after an AES reset carry no X, which only a four-state simulator shows.
@@ -74,6 +75,8 @@ tests = ["sep_axi_smoke_test"]
 # - sep_tcm_dma_aperture_ecc_test, VCS only on the full-CPU `default` target
 #   (memory.toml), as its run mode states. It needs the TCM controller of the
 #   full CPU, which the CPU stub does not have.
+# - sep_fabric_all_master_traffic_rand_test_sba (system.toml, no_cpu on the full-CPU
+#   `default` target), VCS only. It needs the VeeR debug module.
 # - sep_drbg_regwen_lock_rand_test, VCS only (crypto.toml). Its reset reads must carry
 #   no X, which only a four-state simulator shows.
 # - sep_efuse_token_channel_rand_test, VCS only (efuse_lcc.toml). Its no-reset check
@@ -84,7 +87,7 @@ tests = ["sep_axi_smoke_test"]
 # - sep_km_otp_interface_rand_test, VCS only (km.toml `tools`). It grades the KM
 #   OTP integrity legs through the HK-OTP inject.
 name = "all"
-expected_count = 343
+expected_count = 345
 # Listed longest first by each entry's longest measured leaf time, over every
 # measured seed. An entry with no measured time is placed by its estimated time.
 # Place a new test by its runtime.
@@ -200,6 +203,7 @@ tests = [
     "sep_cpu_ndmreset_quiesce_test",
     "sep_mailbox_datapath_walk_test",
     "sep_debug_master_target_matrix_test_sba",
+    "sep_fabric_all_master_traffic_rand_test_sba",
     "sep_debug_master_target_matrix_test_sba_sepdbg_open",
     "sep_debug_master_target_matrix_test_sba_sepdbg_closed",
     "sep_abr_combined_cmd_kat_test",
@@ -308,6 +312,7 @@ tests = [
     "sep_km_ic_reset_release_test",
     "sep_km_crc_pcpi_kat_test",
     "sep_km_mailbox_km_side_rand_test",
+    "sep_fabric_all_master_traffic_rand_test",
     "sep_outbound_contention_rand_test",
     "sep_hello_world_test",
     "sep_abr_concurrent_rw_test",
@@ -722,6 +727,7 @@ tests = [
     "sep_mailbox_reset_clear_test",
     "sep_cpu_bridge_fault_matrix_rand_test",
     "sep_cpu_ctrl_timeout_inert_rand_test",
+    "sep_fabric_all_master_traffic_rand_test",
     "sep_outbound_contention_rand_test",
     "sep_outbound_stall_saturation_test",
     "sep_boot_release_terms_test",
