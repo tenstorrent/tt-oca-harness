@@ -117,9 +117,10 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     out the drawn spacing after the isolate request of the
                     domain before moves, and at that clock the requests of
                     the later domains read their old level.
-  CHK-SWRST-HOLD    last, with the Key Manager field at 1 and every domain field
-                    at 0, a word store of all ones to bits 63:32, with the
-                    complement of the fields on its unstrobed lanes (bits 6:0),
+  CHK-SWRST-HOLD    before the pipelined leg, with the Key Manager field at 1
+                    and every domain field at 0, a word store of all ones to
+                    bits 63:32, with the complement of the fields on its
+                    unstrobed lanes (bits 6:0),
                     leaves the 64-bit readback of bits 6:0 unchanged. Then a
                     halfword store of all ones to bits 31:16, which strobes no
                     byte of bits 6:0, leaves them unchanged too (one more
@@ -2636,7 +2637,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             f"dom={'+'.join(pd.victims)} isolated={self._names(rose)} expected={self._names(want)} "
             f"others_low={int(rose & ~want == 0)} baseline=0x{baseline:04x}",
         )
-        # CHK-ISO-DRAIN / INFO-ISO-DRAIN, from the s_axi handshakes.
+        # CHK-ISO-DRAIN / INFO-ISO-DRAIN, from the isolate-stage taps; the s_axi view is logged only.
         reqrise = view.req_rise(DRAIN_MASK[d])
         acc: dict[int, int] = {}
         for c, i, _ in view.beats("ar", TXN_IDS) + view.beats("aw", TXN_IDS):
@@ -2693,7 +2694,9 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         )
         if graded:
             if inflight == 0:
-                self.logger.error("CHK-ISO-DRAIN FAIL (precondition, no read in flight): %s", vals)
+                self.logger.error(
+                    "CHK-ISO-DRAIN FAIL (precondition, no transaction in flight): %s", vals
+                )
                 raise AssertionError(f"CHK-ISO-DRAIN precondition: {vals}")
             self._chk("CHK-ISO-DRAIN", completed == accepted, vals)
         else:

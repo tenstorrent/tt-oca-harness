@@ -971,7 +971,8 @@ Observation probe groups:
   memory interfaces (`u_sram_memory_interface`, `u_boot_rom_memory_interface`).
   Monitor only. Owner: `sep_cpu_reset_entry_test` (CHK-MEMIF-WDT-RST). Users:
   `sep_ip_reset_override_matrix_test` (CHK-OVR-AND: low in the `sep_reset_n`
-  override, 1 after it) and `sep_sram_axi_shape_matrix_test`
+  override, 1 after it), `sep_sram_ecc_test` (CHK-SRAM-INIT-TIME,
+  CHK-SRAM-INIT-KEEP, CHK-SRAM-INIT-RESTART) and `sep_sram_axi_shape_matrix_test`
   (CHK-SRAM-OTF-REFUSE: low while `rst_ni` holds the SEP in reset, when the
   abandoned words are read from the SRAM array).
 * SRAM init-done tap (`pr_sram_init_done_o`): `init_done_o` of
@@ -1347,7 +1348,8 @@ Observation probe groups:
    `sep_cpu_demux_unmapped_fetch_test` and
    `sep_fabric_dma_endpoint_matrix_test` (PR-SRAM);
    `sep_sram_datapath_breadth_test`, `sep_sram_axi_shape_matrix_test` and
-   `sep_sram_ecc_test` (`CHK-SRAM-ECC-RACE`, `CTRL-SRAM-ECC-RACE-WINDOW`)
+   `sep_sram_ecc_test` (`CHK-SRAM-ECC-RACE`, `CTRL-SRAM-ECC-RACE-WINDOW`,
+   `CHK-SRAM-INIT-RESTART`)
    (PR-SRAM-MACRO);
    `sep_fabric_dma_endpoint_matrix_test`, `sep_cpu_reset_entry_test`,
    `sep_boot_rom_aperture_sweep_test`,

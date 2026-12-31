@@ -95,7 +95,8 @@ cold reset inside a zeroing pass.
   CHK-SRAM-INIT-RESTART ``rst_ni`` falls a drawn number of clocks after a release, with init
                         done still 0, and every macro word gets a seeded nonzero codeword
                         while it is low: after the next release ``pr_sram_init_done_o``
-                        rises SRAM_WORDS ``clk_i`` edges after ``dbg_sep_reset_n_o`` and
+                        rises SRAM_WORDS ``clk_i`` edges after ``dbg_sep_reset_n_o``,
+                        the macro request at the release edge is a write of word 0, and
                         every word reads 72'h0, so the pass starts again at word 0.
 RAS outputs and reset (``doc/integrator/src/smu-sep.adoc``, lines 111-116: each error pulses
 its field; ``hw/ip/memory_interface/README.adoc``, Reset initialization):
@@ -366,6 +367,9 @@ class _InitWatch:
                     # (hw/ip/memory_interface/rtl/memory_interface.sv), so it is
                     # known at the release edge and an X here fails.
                     "done_at_release": rd(dut.pr_sram_init_done_o),
+                    "first_req": rd(dut.pr_sram_macro_req_o, allow_unknown=True),
+                    "first_we": rd(dut.pr_sram_macro_we_o, allow_unknown=True),
+                    "first_word": rd(dut.pr_sram_macro_addr_o),
                     "done": None,
                     "cpu_low_clocks": 0,
                     "t_done_ps": None,
@@ -853,6 +857,7 @@ class sep_sram_ecc_test(sep_base_test):
             and 0 < cut_clks < SRAM_WORDS
             and again["memif_rst_n"] == 1
             and again["done_at_release"] == 0
+            and (again["first_req"], again["first_we"], again["first_word"]) == (1, 1, 0)
             and clocks == SRAM_WORDS
             and not nonzero
         )
@@ -863,7 +868,9 @@ class sep_sram_ecc_test(sep_base_test):
             f"init_done_before_cut={int(cut['done'] is not None or cut['done_at_release'] != 0)} "
             f"restart_clocks={clocks} want={SRAM_WORDS} "
             f"done_at_release={again['done_at_release']} "
-            f"memif_rst_n_at_release={again['memif_rst_n']} words={SRAM_WORDS} "
+            f"memif_rst_n_at_release={again['memif_rst_n']} "
+            f"first_write_req={again['first_req']} first_write_we={again['first_we']} "
+            f"first_write_word={again['first_word']} words={SRAM_WORDS} "
             f"nonzero={len(nonzero)}" + "".join(f"/w{w}=0x{v:018x}" for w, v in nonzero[:4]),
         )
 

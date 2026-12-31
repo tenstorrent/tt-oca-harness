@@ -8,7 +8,7 @@ read with SLVERR and pulses ``boot_rom_parity_err`` of ``sep_ras_o``
 (``doc/integrator/src/smu-sep.adoc``, lines 122-128; ``hw/ip/memory_interface/README.adoc``,
 Parity). The CPU reports a load bus error as an NMI with ``mcause`` 0xF000_0001 and an
 instruction fetch error as an instruction access fault (``hw/sys/sep/doc/cpu.adoc``,
-lines 71-74). The VeeR EL2 PRM that ``cpu.adoc`` names, at tt-Cores-VeeR-EL2@bff442536,
+lines 73-76). The VeeR EL2 PRM that ``cpu.adoc`` names, at tt-Cores-VeeR-EL2@bff442536,
 gives the other values: ``mdseac`` holds the target address of the load
 (``docs/source/memory-map.md``, "D-Bus First Error Address Capture Register",
 lines 766-774), a fetch bus error is a precise instruction access fault
@@ -23,8 +23,9 @@ byte lane. The routine runs one
 leg per release flag that the bench sets, records each value to the outbound mailbox
 (PR-OUT, ``env/sep_mbx_words``), spins so that an imprecise NMI lands inside the leg,
 and records the trap and NMI counts at the end of the leg. Between leg 0 and leg 1 the
-bench flips one data bit of the data-flip word, one parity bit of the parity-flip word,
-one data bit of the fetch word, and in lane word ``i`` either one data bit of byte ``i``
+bench flips two data bits of the data-flip word, in two bytes of one 32-bit half (two
+failing bytes in one word), one parity bit of the parity-flip word, one data bit of the
+fetch word, and in lane word ``i`` either one data bit of byte ``i``
 or parity bit ``i``, with the ROM bit-flip hook (``rom_flip``).
 
 Checks (``boot_rom_parity_err`` is read on ``sep_ras_probe_o`` from before the
@@ -33,11 +34,12 @@ Checks (``boot_rom_parity_err`` is read on ``sep_ras_probe_o`` from before the
                       data; their PR-LSU-ROM R beats are OKAY; no NMI, no trap and
                       no ``boot_rom_parity_err`` rise in the leg.
   CHK-ROM-PAR-DATA  : leg 1, a 32-bit load of the half of the data-flip word that does
-                      not hold the flipped byte, so the error shows the whole word is
+                      not hold the two flipped bytes, so the error shows the whole word is
                       checked: one PR-ROM request at the word, its PR-LSU-ROM R beat
                       is SLVERR, one NMI with ``mcause`` 0xF000_0001 and ``mdseac`` at
                       the load address, no trap, and ``boot_rom_parity_err`` rises
-                      once for one clock.
+                      once for one clock. A check that cancels an even count of
+                      failing bytes answers OKAY.
   CHK-ROM-PAR-PARITY: leg 2, the same for the parity-flip word.
   CHK-ROM-PAR-FETCH : leg 3, a call to the fetch word: one trap with ``mcause`` 1 and
                       ``mepc`` at the word, ``a0`` keeps 0 (``addi`` never retires), no
@@ -210,8 +212,10 @@ class _Plan:
                 words.append(w)
         self.w_clean, self.w_data, self.w_par, self.w_fetch = words
         self.img.place_insns(8 * self.w_fetch, [addi(A0, ZERO, FETCH_K), jalr(ZERO, RA, 0)])
+        half, lane0 = 32 * rng.randrange(2), rng.randrange(4)
+        lane1 = (lane0 + 1 + rng.randrange(3)) % 4
         self.flips = {
-            self.w_data: 1 << rng.randrange(64),
+            self.w_data: sum(1 << (half + 8 * n + rng.randrange(8)) for n in (lane0, lane1)),
             self.w_par: 1 << (64 + rng.randrange(8)),
             self.w_fetch: 1 << rng.randrange(64),
         }
@@ -228,7 +232,7 @@ class _Plan:
         return ROM_BASE + 8 * word
 
     def load_addr(self, word: int) -> int:
-        """Address of the 32-bit half of ``word`` that does not hold the flipped byte."""
+        """Address of the 32-bit half of ``word`` that holds no flipped byte."""
         bit = self.flips[word].bit_length() - 1
         byte = bit // 8 if bit < 64 else bit - 64
         return self.addr(word) + (4 if byte < 4 else 0)

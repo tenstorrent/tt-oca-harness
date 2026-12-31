@@ -383,9 +383,9 @@ args = [
 ]
 
 [[tests]]
-# A boot ROM word with a flipped data or parity bit answers a CPU load with SLVERR (a
-# load bus-error NMI) and an instruction fetch with an instruction access fault, and
-# pulses boot_rom_parity_err (hw/ip/memory_interface/README.adoc, Parity).
+# A boot ROM word with flipped data bits or a flipped parity bit answers a CPU load with
+# SLVERR (a load bus-error NMI) and an instruction fetch with an instruction access
+# fault, and pulses boot_rom_parity_err (hw/ip/memory_interface/README.adoc, Parity).
 name = "sep_boot_rom_parity_test"
 module = "cpu.sep_boot_rom_parity_test"
 seed = 1

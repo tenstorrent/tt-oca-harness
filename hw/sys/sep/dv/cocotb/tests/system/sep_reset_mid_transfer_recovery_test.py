@@ -25,10 +25,12 @@ request beat; the last offset lands half a cycle before the response handshake
 shows on the pins.
 
 Phase C lands ``rst_ni`` while the secure DMA runs a memory copy. A copy
-with no reset measures the busy window on ``dma_busy_probe_o`` (an approved
-monitor probe, docs/SEP_TB_ARCH.adoc) from the end of the GO write to the
-fall of busy. The reset then lands on every cycle of that window, so it
-meets each request, wait and response state of the DMA host bridge. After
+with no reset measures the busy window: the falling ``clk_i`` edges that read
+``dma_busy_probe_o`` (an approved monitor probe, docs/SEP_TB_ARCH.adoc) high.
+The GO write goes out on the VIP master with its own AXI ID, so a reset that
+lands before its response abandons it. The reset then lands on every edge of
+that window, offset 0 on the first one, so it meets each request, wait and
+response state of the DMA host bridge. After
 each reset the DMA registers read their RDL reset values and a fresh copy
 completes.
 
@@ -56,9 +58,8 @@ Checks:
                    and the read each answer within half the AXI timeout.
   CHK-NO-STALE     no R or B beat with the abandoned access's ID appears after
                    the reset.
-  CTRL-DMA-MIDFLIGHT  at least one Phase C landing finds ``dma_busy_probe_o``
-                   high when the reset asserts, so the copy is in flight; a
-                   landing that finds it low grades recovery only.
+  CTRL-DMA-MIDFLIGHT  every Phase C landing finds ``dma_busy_probe_o`` high
+                   when the reset asserts, so the copy is in flight.
   CHK-DMA-RESET-VALUE  after each Phase C reset, the first DMA register reads
                    return OKAY and the RDL reset value of ``SRC_ADDR_LO``,
                    ``DST_ADDR_LO``, ``TOTAL_DATA_SIZE``, ``ENABLED_MEMORY_RANGE_LIMIT`` and
@@ -74,7 +75,9 @@ Checks:
                    and with sense-done low. For the LC_STATE word that is the
                    INVALID hold that ``hw/sys/sep/doc/otp_fuse_controller.adoc``
                    (Fuse Sensing and Boot Sequencing) gives before sensing
-                   completes, ``{~4'b1111, 4'b1111}``. The staged image differs from the
+                   completes; the shadow path carries it as a complementary code
+                   (``hw/sys/sep/doc/lifecycle_controller.adoc``, Lifecycle
+                   States), ``{~4'b1111, 4'b1111}``. The staged image differs from the
                    reset value in at least one word, so a shadow that keeps its
                    value through the reset fails this check. At least one reset
                    with sense-done low must find shadow words the partial sense
@@ -107,7 +110,6 @@ from __future__ import annotations
 import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, FallingEdge, RisingEdge, SimTimeoutError, with_timeout
-from env.sep_bit_watch import SepBitWatch
 from env.sep_efuse_image import (
     LC_WORD_IDX,
     NUM_FUSE_WORDS,
@@ -119,7 +121,15 @@ from env.sep_shard import sep_shard
 from ocah_axi_vip import worst_resp
 from sep_base_test import sep_base_test
 from sep_reg_meta import RegBlock, sym, word_reset
-from seq_lib.sep_dma_ops import SECURE_DMA, ST_DONE, STATUS, SepDmaOps, SepMemWords
+from seq_lib.sep_dma_ops import (
+    CONTROL,
+    SECURE_DMA,
+    ST_DONE,
+    STATUS,
+    SepDmaOps,
+    SepMemWords,
+    control_word,
+)
 from seq_lib.sep_reset_mid_transfer_seq import (
     PROBE_ID,
     PROBES,
@@ -280,6 +290,9 @@ class sep_reset_mid_transfer_recovery_test(sep_base_test):
         """Run the probe access with no reset; return its response window."""
         arm = other_value(self.rng, probe.mask, (probe.reset,))
         await self.drv.write(probe, arm)
+        # The same accesses come before the probe access as in ``_land``, so the
+        # measured window is the window of a landing.
+        await self.drv.read(probe)
         value = other_value(self.rng, probe.mask, (probe.reset, arm))
         ev, watch = await self.drv.run_probe(probe, op, value, land_at=None)
         await with_timeout(ev.wait(), 10_000, "ns")
@@ -350,8 +363,7 @@ class sep_reset_mid_transfer_recovery_test(sep_base_test):
             "CHK-MIDFLIGHT PASS: %s %s: rst_ni asserted at offsets %s of the "
             "%d-cycle calibrated window after the request handshake and before the "
             "response; the master abandoned all %d of those accesses. Offsets %s "
-            "came after the response (the window varies run to run) and grade "
-            "recovery only",
+            "came after the response and grade recovery only",
             probe.name,
             op,
             mid,
@@ -448,8 +460,8 @@ class sep_reset_mid_transfer_recovery_test(sep_base_test):
         )
         return arm, rv, post, outstanding
 
-    async def _dma_start(self, ops: SepDmaOps, mem: SepMemWords) -> list[int]:
-        """Program and start the Phase C copy; returns the source words."""
+    async def _dma_program(self, ops: SepDmaOps, mem: SepMemWords) -> list[int]:
+        """Program the Phase C copy up to its GO write; returns the source words."""
         src = [self.rng.getrandbits(32) for _ in range(_DMA_WORDS)]
         await mem.fill(_DMA_SRC, src)
         await mem.fill(_DMA_DST, [~w & 0xFFFF_FFFF for w in src])
@@ -463,12 +475,39 @@ class sep_reset_mid_transfer_recovery_test(sep_base_test):
             chunk=4 * _DMA_WORDS,
             width_enc=_DMA_WIDTH_WORD,
         )
-        await ops.go()
         return src
+
+    async def _dma_go(self, tag: str):
+        """Write GO and return on offset 0 of the busy window.
+
+        Offset 0 is the first falling ``clk_i`` edge that reads
+        ``dma_busy_probe_o`` high. The write goes to the VIP master with
+        ``PROBE_ID``, so a reset before its response abandons it. Returns its
+        completion event and the falling edges from the issue to offset 0.
+        """
+        top = cocotb.top
+        assert self.rd_known(top.dma_busy_probe_o) == 0, (
+            f"CTRL-DMA-MIDFLIGHT FAIL: {tag}: dma_busy_probe_o is high before the GO write"
+        )
+        ev = self.env.axi_agent.driver.axi.init_write(
+            address=CONTROL,
+            data=control_word(initial=1, go=1).to_bytes(4, "little"),
+            size=2,
+            awid=PROBE_ID,
+        )
+        for edges in range(1, _DMA_BUSY_BOUND + 1):
+            await FallingEdge(top.clk_i)
+            if self.rd_known(top.dma_busy_probe_o) == 1:
+                return ev, edges
+        raise AssertionError(
+            f"CTRL-DMA-MIDFLIGHT FAIL: {tag}: dma_busy_probe_o stayed low for "
+            f"{_DMA_BUSY_BOUND} cycles after the GO write"
+        )
 
     async def _dma_copy(self, ops: SepDmaOps, mem: SepMemWords, tag: str) -> None:
         """Run one Phase C copy with no reset and grade it (CHK-DMA-RECOVER)."""
-        src = await self._dma_start(ops, mem)
+        src = await self._dma_program(ops, mem)
+        await ops.go()
         await self._dma_check_copy(ops, mem, src, tag)
 
     async def _dma_walk(self, part: int | None) -> None:
@@ -480,30 +519,37 @@ class sep_reset_mid_transfer_recovery_test(sep_base_test):
         top = cocotb.top
         ops = SepDmaOps(self)
         mem = SepMemWords(self)
-        busy = SepBitWatch(top.dma_busy_probe_o).start()
-        mark = busy.mark()
-        src = await self._dma_start(ops, mem)
-        start = busy.clk
-        await busy.wait_rise(mark, _DMA_BUSY_BOUND)
-        fall = await busy.wait_level(0, _DMA_BUSY_BOUND)
+        src = await self._dma_program(ops, mem)
+        go, rise = await self._dma_go("calibration")
+        for window in range(1, _DMA_BUSY_BOUND + 1):
+            await FallingEdge(top.clk_i)
+            if self.rd_known(top.dma_busy_probe_o) == 0:
+                break
+        else:
+            raise AssertionError(
+                f"CTRL-DMA-MIDFLIGHT FAIL: calibration: dma_busy_probe_o stayed high for "
+                f"{_DMA_BUSY_BOUND} cycles"
+            )
+        await with_timeout(go.wait(), self.cfg.axi_timeout_ns, "ns")
+        code = worst_resp(getattr(go.data, "resp", None))
+        assert code == _RESP_OKAY, f"CHK-DMA-RECOVER FAIL: calibration: GO write resp={code}"
         await self._dma_check_copy(ops, mem, src, "calibration")
-        window = fall - start
-        assert window > 1, (
-            f"CTRL-DMA-MIDFLIGHT FAIL: busy fell {window} cycles after the GO write "
-            f"returned; no cycle to land a reset in"
-        )
-        offsets = list(range(window - 1))
+        offsets = list(range(window))
         landed = offsets if part is None else offsets[part::_DMA_SHARDS]
         expect = {n: SECURE_DMA.reset32(n) & SECURE_DMA.mask32(n) for n in _DMA_RESET_REGS}
-        late: list[int] = []
+        abandoned: list[int] = []
         for d in landed:
             tag = f"dma copy offset {d}"
-            await self._dma_start(ops, mem)
-            if d:
-                await ClockCycles(top.clk_i, d)
-            await FallingEdge(top.clk_i)
-            if busy.level() != 1:
-                late.append(d)
+            await self._dma_program(ops, mem)
+            go, _edges = await self._dma_go(tag)
+            for _ in range(d):
+                await FallingEdge(top.clk_i)
+            assert self.rd_known(top.dma_busy_probe_o) == 1, (
+                f"CTRL-DMA-MIDFLIGHT FAIL: {tag}: dma_busy_probe_o is low at the landing "
+                f"(calibrated window {window} cycles); the reset does not meet the copy"
+            )
+            if not go.is_set():
+                abandoned.append(d)
             top.rst_ni.value = 0
             await self.resense(hold_cycles=_HOLD, max_cycles=_MAX_SENSE_CYCLES)
             for name, want in expect.items():
@@ -513,20 +559,17 @@ class sep_reset_mid_transfer_recovery_test(sep_base_test):
                     f"0x{want:08x}"
                 )
             await self._dma_copy(ops, mem, tag)
-        await busy.stop()
-        mid = [d for d in landed if d not in late]
-        assert mid, (
-            f"CTRL-DMA-MIDFLIGHT FAIL: dma_busy_probe_o was 0 at every landing {landed}; "
-            f"no reset met the copy in flight (calibrated window {window} cycles)"
-        )
         self.logger.info(
             "CTRL-DMA-MIDFLIGHT PASS: rst_ni landed at offsets %s of the %d-cycle busy "
-            "window after the GO write; %d of them found dma_busy_probe_o high; offsets "
-            "%s found busy low and grade recovery only",
+            "window (busy rises %d cycles after the GO write issue and falls %d cycles "
+            "later); all %d landings found dma_busy_probe_o high; at offsets %s the GO "
+            "write had no response yet",
             landed,
             window,
-            len(mid),
-            late,
+            rise,
+            window,
+            len(landed),
+            abandoned,
         )
         self.logger.info(
             "CHK-DMA-RESET-VALUE PASS: after each of %d resets %s read OKAY at their "

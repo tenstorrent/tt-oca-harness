@@ -1558,7 +1558,7 @@ class sep_esrc_observe_fifo_rand_test(sep_base_test):
         await NextTimeStep()
         return words, None
 
-    # --- lock leg (steps 19-23) ------------------------------------------------------------
+    # --- lock leg (steps 21-26) ------------------------------------------------------------
     async def _write_raw(self, fifo: str, raw: int) -> None:
         if fifo == "noise":
             await self._wr(ESRC_NOISE_OBS_CTRL, _noise_ctrl(raw, 0))

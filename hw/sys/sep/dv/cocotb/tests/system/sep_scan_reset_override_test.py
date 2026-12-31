@@ -597,7 +597,6 @@ class sep_scan_reset_override_test(sep_base_test):
         self.clock_phases_ps = {"clk_wdt_i": WDT_PHASE_PCT * self.sys_ps // 100}
         self.pins_clk = SepPinEdgeCounter(("clk_i", "clk_wdt_i"), keep=1 << 14).start()
         self.test_en_toggles: dict[int, int] = {}
-        self.strap_toggles = 0
         self.pin_stuck: set[str] = set()
         self.fails: list[str] = []
 
@@ -630,7 +629,6 @@ class sep_scan_reset_override_test(sep_base_test):
         for v in (0, 1):
             await RisingEdge(dut.clk_i)
             dut.test_en_strap_i.value = v
-            self.strap_toggles += 1
             for _ in range(H):
                 await RisingEdge(dut.clk_i)
                 await ReadOnly()
