@@ -482,8 +482,14 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
 
     async def _apply(self, word: int, what: str) -> None:
         """Apply ``word``: the values in one Update-DR, the enables in the next."""
-        self.logger.info("TDR %s stage=0x%05x word=0x%05x", what, stage_word(word), word)
-        await self.tdr.apply_staged(word)
+        stage = stage_word(word)
+        self.logger.info("TDR %s stage=0x%05x word=0x%05x", what, stage, word)
+        captured = await self.tdr.apply_staged(word)
+        self._ctl(
+            "CTRL-OVR-STAGED",
+            captured == stage,
+            f"{what} captured=0x{captured:05x} stage=0x{stage:05x}",
+        )
 
     async def _remove(self, word: int, what: str) -> tuple[int, dict]:
         """Remove the applied ``word``: the enables in one Update-DR, the values in the next.
@@ -491,11 +497,17 @@ class sep_ip_reset_override_matrix_test(sep_base_test):
         Returns the word that the first scan captured, and the tap marks taken
         right after its Update-DR, which releases the overrides.
         """
-        self.logger.info("TDR %s stage=0x%05x word=0x%05x", what, stage_word(word), IC_RESET_IDLE)
+        stage = stage_word(word)
+        self.logger.info("TDR %s stage=0x%05x word=0x%05x", what, stage, IC_RESET_IDLE)
         captured = await self.tdr.release_enables(word)
         marks = self.taps.mark()
-        if stage_word(word) != IC_RESET_IDLE:
-            await self.tdr.capture_shift_update(IC_RESET_IDLE)
+        if stage != IC_RESET_IDLE:
+            held = await self.tdr.capture_shift_update(IC_RESET_IDLE)
+            self._ctl(
+                "CTRL-OVR-UNSTAGED",
+                held == stage,
+                f"{what} captured=0x{held:05x} stage=0x{stage:05x}",
+            )
         return captured, marks
 
     def _edges(self, d: str, marks: dict) -> int:

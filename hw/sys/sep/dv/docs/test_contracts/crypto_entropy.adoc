@@ -833,7 +833,7 @@ out of this subsystem.
 
 *Source Module*: `sep_trng_reset_recovery_test`
 
-*BFM / Model*: ocah_axi_vip, entropy golden
+*BFM / Model*: ocah_axi_vip; reset and isolate probes, SEP reset taps and the entropy-pool handshake tap (observation taps)
 
 *Objective*: Proves the one `SW_RESET_N` bit that resets ESRC, CSRNG and EDN
 together behaves as a single coordinated domain: the reset waits for all three

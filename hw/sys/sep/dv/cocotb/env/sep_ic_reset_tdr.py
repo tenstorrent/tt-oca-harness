@@ -163,15 +163,17 @@ class SepIcResetTdr:
         await ReadWrite()
         return captured
 
-    async def apply_staged(self, word: int) -> None:
+    async def apply_staged(self, word: int) -> int:
         """Load the values of ``word`` in one Update-DR, then its enables in the next.
 
         No override may be on. A word whose values are all idle needs one scan.
+        Returns the word that the enable scan captured: ``stage_word(word)`` when
+        the values were loaded before the enables.
         """
         stage = stage_word(word)
         if stage != IC_RESET_IDLE:
             await self.capture_shift_update(stage)
-        await self.capture_shift_update(word)
+        return await self.capture_shift_update(word)
 
     async def release_enables(self, word: int) -> int:
         """Clear every enable of the applied ``word`` and keep its values; returns the capture."""

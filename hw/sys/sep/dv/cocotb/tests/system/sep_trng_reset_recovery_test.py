@@ -1060,6 +1060,7 @@ class sep_trng_reset_recovery_test(sep_base_test):
                     await RisingEdge(cocotb.top.clk_i)
             waited = rec["wait_run"] >= _HOLD_WAIT
             before = rec["ar_hs"]
+            write_edge = rec["edges"]
             rec["armed"] = True
             if neg:
                 await resets.park()
@@ -1073,11 +1074,12 @@ class sep_trng_reset_recovery_test(sep_base_test):
             reads = await hr.results()
         await NextTimeStep()
         n = len(reads)
+        clear = None if rec["clear"] is None else rec["clear"] - write_edge
         stim = (
             f"pool level {level} before the held reads (want >= {_CLEAR_LEVEL}), {n} DATA "
             f"reads on {len(set(hr.ids))} AXI IDs, pool AR wait {rec['wait_max']} clocks (want >= "
-            f"{_HOLD_WAIT}), clear at clk_i edge {rec['clear']} (bound {_CLEAR_CYCLES} after "
-            f"the SW_RESET_N write), pool ARVALID,ARREADY at the clear {rec['clear_ar']} "
+            f"{_HOLD_WAIT}), clear {clear} clk_i edges after the start of the SW_RESET_N "
+            f"write (bound {_CLEAR_CYCLES} after its response), pool ARVALID,ARREADY at the clear {rec['clear_ar']} "
             f"(want (1, 0)), pool AR handshakes {before} before the SW_RESET_N write (want < "
             f"{level}) and {rec['ar_hs'] - before} from the write to the clear (want 0)"
         )

@@ -704,7 +704,7 @@ SV-UVM realization of a scenario keeps the cocotb name (<<sv-uvm-smoke>>).
 |<<sep_trng_reset_recovery_test,`sep_trng_reset_recovery_test`>>
 |2
 |no_cpu, +skip_fuse_sense, +esrc_noise_force
-|ocah_axi_vip, entropy golden
+|ocah_axi_vip; reset and isolate probes, SEP reset taps and the entropy-pool handshake tap (observation taps)
 |The counterpart for the one reset shared by ESRC, CSRNG and EDN: the pool is filled from the internal chain, every consumer is held, and the reset must wait for all three converted AXI-Lite paths to isolate before it asserts. Proves the downstream clear crosses into `clk_i` through two synchronizer stages, the pool scrubs its stale and half-packed data, the isolated paths answer SLVERR while the external source-select register stays outside the domain, and recovery is fresh-only and ordered — consumers are released only after fresh pool progress. A read that is outstanding at the isolation either completes OKAY or is refused with SLVERR and the data `0x1501A7ED`; at least one read is accepted by its isolate stage before the stage isolate request rises and answered after it, and each such read completes OKAY (CHK-TRNG-DRAIN; `hw/sys/sep/doc/reset_controller.adoc:145`); a new read of an isolated ESRC, CSRNG or EDN path returns SLVERR with the data `0x1501A7ED` (CHK-TRNG-SLVERR; `hw/sys/sep/doc/reset_controller.adoc:142-144`, `:158`). ESRC presents no seed between the clear of the JTAG override and the generator enable, and presents one after it (CHK-TRNG-NO-EARLY-SEED; `hw/sys/sep/doc/trng.adoc:197-199`). Before the reset the pool level reads at least 2 and a `DATA` pop then answers OKAY, so the reset clears a non-empty pool (CHK-TRNG-POOL-LIVE; `hw/sys/sep/doc/entropy_pool.adoc:31-33`). The coverage bin `cp_trng_drain[drained_slverr]` is seed-dependent: it needs a drain read that the isolate refuses, and the seed draws the issue slot of the CSRNG and EDN reads.
 |<<sep_abr_mldsa_keygen_kat_test,`sep_abr_mldsa_keygen_kat_test`>>
 |2
@@ -1662,7 +1662,7 @@ Also relevant, owned by <<phase2-mailbox-irq-pic,Mailbox, IRQ, PIC>>: <<sep_spi_
 |1
 |no_cpu, +skip_fuse_sense
 |ocah_axi_vip
-|Drives the watchdog reset input pin and proves it takes the SEP CPU-reset net low and releases it again, without disturbing the main SEP reset. The cocotb leaf also proves that the watchdog reset `sep_wdt_reset_n` releases on the second `clk_i` rising edge after a `wdt_rst_ni` rise placed off the `clk_i` edge, or on the third in the <<sep-vplan-cdc-mode,random synchronizer delay mode>> (CHK-WDT-RST-SYNC), and that on every `clk_i` edge from the end of bring-up to the end of the leaf `sep_cpu_reset_n` equals `sep_reset_n` AND `wdt_rst_ni` with `test_en_i` at 0, with the `wdt_rst_ni` pulse and the `rst_ni` pulse as live controls (CHK-CPU-RST-AND). It arms `WDOG_CTRL`, `WDOG_COUNT` and `INTR_STATE` to non-reset values and logs the response, the data and the timeout of a read of each while `wdt_rst_ni` is low (`INFO-WDT-RD-IN-RST`), with no verdict: the specification states the reset domains of the register path and of the timer registers, not the result of such a read. The UVM leaf runs neither check.
+|Drives the watchdog reset input pin and proves it takes the SEP CPU-reset net low and releases it again, without disturbing the main SEP reset. The cocotb leaf also proves that the watchdog reset `sep_wdt_reset_n` releases on the second `clk_i` rising edge after a `wdt_rst_ni` rise placed off the `clk_i` edge, or on the third in the <<sep-vplan-cdc-mode,random synchronizer delay mode>> (CHK-WDT-RST-SYNC), and that on every `clk_i` edge from the end of bring-up to the end of the leaf `sep_cpu_reset_n` equals `sep_reset_n` AND `wdt_rst_ni` with `test_en_i` at 0, with the `wdt_rst_ni` pulse and the `rst_ni` pulse as live controls (CHK-CPU-RST-AND). It arms `WDOG_CTRL`, `WDOG_COUNT` and `INTR_STATE` to non-reset values and logs the response, the data and the timeout of one read of each, one register per `wdt_rst_ni` hold, while `wdt_rst_ni` is low (`INFO-WDT-RD-IN-RST`), with no verdict: the specification states the reset domains of the register path and of the timer registers, not the result of such a read. The UVM leaf runs neither check.
 |<<sep_nmi_sanity_test,`sep_nmi_sanity_test`>>
 |1
 |cpu, +skip_fuse_sense
@@ -1920,7 +1920,7 @@ Also relevant, owned by <<phase2-mailbox-irq-pic,Mailbox, IRQ, PIC>>: <<sep_spi_
 |4
 |no_cpu, +skip_fuse_sense
 |ocah_axi_vip (LSU master), WDT alert sender inject (added hook, error inject), `wdt_alert_rx_probe_o`, `wdt_alert_rx_terms_o`, `wdt_alert_probe_o`, `sep_internal_interrupts_probe_o` (observation taps)
-|Proves that an integrity fail of the watchdog alert receiver, forced as a drawn 2'b00 or 2'b11 pair for a drawn 1 to 4 clocks, drives `wdt_alert` and PIC source 13 on every forced clock and 0 once the pair is legal again (`CHK-WDT-ALERT-INTEG`; `hw/sys/sep/doc/watchdog.adoc:23`, `hw/sys/sep/doc/interrupts.adoc:97-99`), and does not latch `PERIPH_BUS_ERR_STATUS.wdt` (`CHK-WDT-ALERT-INTEG-NOLATCH`; `sep_cpu_ctrl.rdl:403-409`). The receiver reports the integrity fail with no alert pulse on exactly the forced clocks (`CTRL-WDT-INTEG-TERM`).
+|Proves that an integrity fail of the watchdog alert receiver, forced as a drawn 2'b00 or 2'b11 pair for a drawn 1 to 4 clocks, drives `wdt_alert` and PIC source 13 on every forced clock and 0 once the pair is legal again (`CHK-WDT-ALERT-INTEG`; `hw/sys/sep/doc/watchdog.adoc:23`, `hw/sys/sep/doc/interrupts.adoc:97-99`), and does not latch `PERIPH_BUS_ERR_STATUS.wdt` (`CHK-WDT-ALERT-INTEG-NOLATCH`; `sep_cpu_ctrl.rdl:407-416`). The receiver reports the integrity fail with no alert pulse on exactly the forced clocks (`CTRL-WDT-INTEG-TERM`).
 |===
 
 [[sep-vplan-summary-6]]
@@ -3694,7 +3694,7 @@ feature, and the note says how the test treats the blocked leg.
 * The number of `clk_i` rising edges from the last of the release terms (`rst_ni`, `ext_boot_seq_done_i`, fuse-sense done) to the `sep_reset_n` release. `hw/sys/sep/doc/reset_controller.adoc` (SEP Reset Controller) states that the eFuse wrapper synchronizes the AND of the terms into `sep_intermediate_reset_n` with no stage count and that the 2-flop `u_sep_reset_sync` follows; `hw/sys/sep/doc/clk_rst.adoc` says only that the release is synchronized to `clk_i`. `sep_cold_reset_phase_test` logs the count (`INFO-RST-SYNC-EDGES`) and grades only that the release is on a `clk_i` edge after the last term (CHK-RST-SYNC).
 * Whether a write of 1 to `INTR_TEST.wdog_timer_bark` or `INTR_TEST.wkup_timer_expired` sets `WKUP_CAUSE.cause`. `vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/README.md` states that a bark event and a wakeup expiry raise the wakeup request, and `INTR_TEST` only forces the interrupt. `sep_timer_clock_contract_test` logs the cause after each forced write (`INFO-WDT-INTRTEST-WKUP-CAUSE`) and grades the forced status bits and the counts (CHK-WDT-INTRTEST-COUNT).
 * The watchdog count, status and bite request after the count passes 0xFFFF_FFFF. `vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/doc/theory_of_operation.md` states a 32-bit watchdog and no wrap rule. `sep_wdt_aon_timer_internals_test` logs them (`INFO-WDT-COUNT-WRAP`).
-* The response and data of a watchdog register read while `wdt_rst_ni` is low. `hw/sys/sep/doc/watchdog.adoc` puts the register path on `rst_ni` and the timer registers on the watchdog reset, and states no read result. `sep_clock_uvm_wdt_rst_input_reset_path_test` logs the reads of `WDOG_CTRL`, `WDOG_COUNT` and `INTR_STATE` (`INFO-WDT-RD-IN-RST`).
+* The response and data of a watchdog register read while `wdt_rst_ni` is low. `hw/sys/sep/doc/watchdog.adoc` puts the register path on `rst_ni` and the timer registers on the watchdog reset, and states no read result. `sep_clock_uvm_wdt_rst_input_reset_path_test` logs one read of `WDOG_CTRL`, `WDOG_COUNT` and `INTR_STATE`, each in its own `wdt_rst_ni` hold (`INFO-WDT-RD-IN-RST`).
 * Whether the trace port trap value of an exception equals the `mtval` of the same trap, and what it carries for an interrupt. The EL2 PRM names `trace_rv_i_tval_ip` only "Exception trap value". `sep_cpu_demux_unmapped_fetch_test` logs the pairs (`INFO-TRACE-TVAL`).
 * Whether the four secret shadow outputs keep the sensed words through a scan reset while `SECURE_TM` is 0. `hw/sys/sep/doc/otp_fuse_controller.adoc:22-25` states only that these fields read as zero downstream while `SECURE_TM` is 1. `sep_scan_mode_state_hold_test` logs the samples of the strap-0 leg that equal the staged words (`OBS-SCAN-SECRET0`).
 
@@ -5160,13 +5160,13 @@ use it" names the entries whose checks need the hook.
 |Existing bench hook
 |Bench pins of the JTAG `sep_reset_n` override and its value, used while the IC_RESET TDR select `jtag_ic_reset_tdr_en_i` is 0.
 |The `sep_reset_n` override and value fields of `jtag_sep_reset_ctrl_i`
-|`sep_ip_reset_override_matrix_test`, `sep_secure_tm_strap_sampling_test` (leg B), `sep_timer_clock_contract_test` (leg L)
+|`sep_secure_tm_strap_sampling_test` (leg B), `sep_timer_clock_contract_test` (leg L), `sep_sec_dis_override_test`, `sep_efuse_transient_rma_rand_test`
 |<<sep-vplan-phase3-mem-boot-reset,Memory, boot, reset>>
 |`jtag_<ip>_rst_hold_i`
 |Existing bench hook
 |Bench pins of the per-IP JTAG reset override of OTBN, AES, HMAC, KMAC, TRNG and Adams Bridge, used while `jtag_ic_reset_tdr_en_i` is 0.
 |The per-IP override fields of `jtag_sep_reset_ctrl_i`
-|`sep_ip_reset_override_matrix_test`
+|`sep_trng_reset_recovery_test`, `sep_crypto_per_ip_reset_isolation_test`, and the tests that park engines at bring-up (`sep_base_test`, `park`)
 |<<sep-vplan-phase3-mem-boot-reset,Memory, boot, reset>>
 |`jtag_ic_reset_*` with the `SepIcResetTdr` driver
 |Existing bench hook
@@ -5395,7 +5395,7 @@ test that owns the feature, or states why no pass or fail value exists.
 |`sep_crypto_per_ip_reset_isolation_test` and `sep_trng_reset_recovery_test`.
 |<<sep-vplan-phase3-crypto-entropy,Crypto and entropy>>
 |Reset and isolation are released together.
-|`sep_trng_reset_recovery_test` CHK-TRNG-CLEAR-SYNC and CHK-TRNG-JTAG.
+|`sep_sw_reset_isolation_matrix_test` CHK-ISO-REL.
 |<<sep-vplan-phase3-crypto-entropy,Crypto and entropy>>
 |The external TRNG CSR path is outside the internal TRNG reset and isolation boundary.
 |`sep_trng_reset_recovery_test` CHK-TRNG-EXTERNAL.

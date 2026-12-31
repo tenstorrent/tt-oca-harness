@@ -322,7 +322,12 @@ class SepKeyPathLegs:
             await self.stage(port)
         await self.at(self.tap.cycle + 1 if start is None else start)
         s0 = self.tap.cycle
-        await self.tdr.capture_shift_update(tdr_word(apply=(port,), hold=(port,)))
+        captured = await self.tdr.capture_shift_update(tdr_word(apply=(port,), hold=(port,)))
+        stage = tdr_word(hold=(port,))
+        line = f"port={port} captured=0x{captured:05x} stage=0x{stage:05x}"
+        if captured != stage:
+            raise AssertionError(f"CTRL-MISSING KOV-STAGED: {line}")
+        self.log.info("CTRL-KOV-STAGED: %s", line)
         return s0
 
     async def _trst(self) -> None:

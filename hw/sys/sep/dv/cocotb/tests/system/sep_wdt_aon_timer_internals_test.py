@@ -1683,15 +1683,21 @@ class sep_wdt_aon_timer_internals_test(sep_base_test):
         await self.wdt.write(WKUP_CAUSE, 0)
         rb = [await self.wdt.read(reg) for reg, _ in setup]
         intr = await self.wdt.read(INTR_STATE)
+        cause = await self.wdt.read(WKUP_CAUSE)
         regwen = await self.wdt.read(WDOG_REGWEN)
         (req0,) = await self._sample(dut.wdt_timer_rst_req_o)
         exp = [v for _, v in setup]
         await self._grade(
-            rb == exp and not intr & both and regwen & _REGWEN_MASK == _REGWEN_MASK and not req0,
+            rb == exp
+            and not intr & both
+            and not cause & WKUP_CAUSE_BIT
+            and regwen & _REGWEN_MASK == _REGWEN_MASK
+            and not req0,
             chk,
             f"precondition: setup read {[hex(v) for v in rb]} expected "
-            f"{[hex(v) for v in exp]}, INTR_STATE=0x{intr:08x} WDOG_REGWEN=0x{regwen:x} "
-            f"rst_req={req0}, expected status 0, regwen 1 and rst_req 0",
+            f"{[hex(v) for v in exp]}, INTR_STATE=0x{intr:08x} "
+            f"WKUP_CAUSE=0x{cause:x} WDOG_REGWEN=0x{regwen:x} rst_req={req0}, expected status 0, "
+            "cause 0, regwen 1 and rst_req 0",
         )
 
         mon = {"n": 0, "high": 0}
@@ -1863,11 +1869,11 @@ class sep_wdt_aon_timer_internals_test(sep_base_test):
         drawn 2'b00 or 2'b11 for a drawn 1 to 4 clocks (WDT alert sender inject,
         ``docs/SEP_TB_ARCH.adoc``). "Their alert pulses and integrity failures are
         ORed into ``wdt_alert_o``, which drives PIC source 13"
-        (``hw/sys/sep/doc/watchdog.adoc:23``; ``hw/sys/sep/doc/interrupts.adoc:96-98``),
+        (``hw/sys/sep/doc/watchdog.adoc:23``; ``hw/sys/sep/doc/interrupts.adoc:97-99``),
         so ``wdt_alert`` and vector bit 12 read 1 on every forced clock and 0 once the
         pair is legal again. A ``PERIPH_BUS_ERR_STATUS`` bit latches only on a TL-UL
         error response of its block, and only the spi bit also latches an alert
-        (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:403-409``), so the wdt
+        (``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:407-416``), so the wdt
         bit reads 0 after the inject. Runs last, after the final watchdog reset.
         """
         dut = cocotb.top

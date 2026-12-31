@@ -942,15 +942,6 @@ class sep_timer_clock_contract_test(sep_base_test):
                 return n
         raise AssertionError(f"{name} did not read 1 within {RESET_BOUND} clk_i cycles")
 
-    async def _sample_at_ar(self, sig) -> int:
-        """``sig`` at the next s_axi AR handshake (read-only phase)."""
-        dut = cocotb.top
-        while True:
-            await RisingEdge(dut.clk_i)
-            await ReadOnly()
-            if dut.s_axi_arvalid.value == 1 and dut.s_axi_arready.value == 1:
-                return self.rd(sig)
-
     async def _sample2_at_ar(self, sig_a, sig_b) -> tuple[int, int]:
         """``sig_a`` and ``sig_b`` at the next s_axi AR handshake (read-only phase)."""
         dut = cocotb.top
