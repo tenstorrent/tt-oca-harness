@@ -18,6 +18,7 @@ from pathlib import Path
 __all__ = [
     "OCD_SBA_POLLS",
     "OPENOCD_DIR",
+    "OPENOCD_RELEASE",
     "OPENOCD_SCRIPTS",
     "OcdAccess",
     "OcdBlock",
@@ -26,11 +27,14 @@ __all__ = [
     "openocd_command",
     "openocd_version",
     "parse_log",
+    "require_openocd_release",
     "write_params",
 ]
 
 OPENOCD_DIR = Path(__file__).resolve().parents[2] / "openocd"
 OPENOCD_SCRIPTS = ("dtp_jtag2axi.cfg", "dtp_jtag2axi_sba.tcl", "dtp_jtag2axi_session.tcl")
+# The release whose log messages the patterns below are validated with.
+OPENOCD_RELEASE = "0.12.0"
 # sbcs reads an OpenOCD access makes before the session fails. A bench that bounds the reads
 # of each access itself needs a bound below this one.
 OCD_SBA_POLLS = 64
@@ -172,6 +176,18 @@ def openocd_version(openocd: str) -> str:
         timeout=VERSION_TIMEOUT_S,
     )
     return result.stdout.splitlines()[0]
+
+
+def require_openocd_release(version: str) -> None:
+    """Raise an error unless ``version``, the line of ``openocd_version``, names the release.
+
+    A development build has a suffix, such as ``0.12.0+dev``, and can log other messages.
+    """
+    if OPENOCD_RELEASE not in version.split():
+        raise RuntimeError(
+            f"OpenOCD reports version {version!r}, and the log checks need release "
+            f"{OPENOCD_RELEASE}: install that release or select it"
+        )
 
 
 def _reports(lines: Sequence[str]) -> list[list[str]]:

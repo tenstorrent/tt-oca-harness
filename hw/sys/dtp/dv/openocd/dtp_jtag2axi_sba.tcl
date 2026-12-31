@@ -7,6 +7,10 @@
 # halves. Each access returns once sbbusy reads 0, so the next one never
 # meets an access in progress, with the sbcs value and the number of sbcs
 # reads that took.
+#
+# j2a_sba_write, j2a_sba_read, j2a_sba_load and j2a_sba_verify raise a Tcl error
+# if sberror is not 0 or sbbusyerror is 1. A script that catches the error calls
+# j2a_sba_clear_errors before the next access.
 
 # sbbusyerror and the three sberror bits. Each clears when 1 is written to it.
 set J2A_SBCS_ERRORS [expr { (1 << 22) | (7 << 12) }]
@@ -28,6 +32,19 @@ proc j2a_sba_wait { } {
 
 proc j2a_sba_has_error { sbcs } {
     return [expr { ($sbcs & $::J2A_SBCS_ERRORS) != 0 }]
+}
+
+# Returns result, whose first element is an sbcs value. If that value holds an
+# error, raises a Tcl error with the error code J2A_SBA followed by result.
+proc j2a_sba_require_no_error { result } {
+    set sbcs [lindex $result 0]
+    if { [j2a_sba_has_error $sbcs] } {
+        set sberror [expr { ($sbcs >> 12) & 7 }]
+        set sbbusyerror [expr { ($sbcs >> 22) & 1 }]
+        return -code error -errorcode [list J2A_SBA {*}$result] \
+            "System Bus Access failed: sberror $sberror, sbbusyerror $sbbusyerror, sbcs $sbcs"
+    }
+    return $result
 }
 
 # The bridge starts no access while sberror is not 0. Returns sbcs after the
@@ -68,7 +85,7 @@ proc j2a_sba_write { addr_hi addr_lo size data_hi data_lo } {
     riscv dmi_write 0x38 [expr { $size << 17 }]
     j2a_sba_address $addr_hi $addr_lo
     j2a_sba_write_data $size $data_hi $data_lo
-    return [j2a_sba_wait]
+    return [j2a_sba_require_no_error [j2a_sba_wait]]
 }
 
 # Returns sbcs after the read, the sbcs reads it took, and the high and low
@@ -76,7 +93,7 @@ proc j2a_sba_write { addr_hi addr_lo size data_hi data_lo } {
 proc j2a_sba_read { addr_hi addr_lo size } {
     riscv dmi_write 0x38 [expr { (1 << 20) | ($size << 17) }]
     j2a_sba_address $addr_hi $addr_lo
-    return [concat [j2a_sba_wait] [j2a_sba_read_data $size]]
+    return [j2a_sba_require_no_error [concat [j2a_sba_wait] [j2a_sba_read_data $size]]]
 }
 
 # Block write under sbautoincrement. words holds a high and a low data word for
@@ -95,7 +112,7 @@ proc j2a_sba_load { addr_hi addr_lo size words } {
         }
         incr written
     }
-    return [list $sbcs $written]
+    return [j2a_sba_require_no_error [list $sbcs $written]]
 }
 
 # Block read under sbreadonaddr, sbreadondata and sbautoincrement, compared with
@@ -124,5 +141,5 @@ proc j2a_sba_verify { addr_hi addr_lo size words } {
             incr matching
         }
     }
-    return [list $sbcs $matching [j2a_dmi_read 0x39]]
+    return [j2a_sba_require_no_error [list $sbcs $matching [j2a_dmi_read 0x39]]]
 }
