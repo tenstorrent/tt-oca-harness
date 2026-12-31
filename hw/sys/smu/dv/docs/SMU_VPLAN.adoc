@@ -582,6 +582,7 @@ read "3, parked", and none is); the Scenario column is the one-line intent.
 |`smu_jtag_reset_override_test` |reset |2 |IC_RESET TDR override of EXT/SMC slices
 |`smu_dtp_ptap_ir_walk_test` |dtp |3 |Every PTAP IR encoding decodes to its own bit, and the Pause and Exit2 TAP states reach the boundary
 |`smu_dtp_jtag2axi_address_walk_test` |dtp |3 |Every address bit of the SMC fabric and both OTP JTAG2AXI bridges, and of the adopter and DTP CSR windows behind the SMC, reaches its target
+|`smu_dtp_jtag2axi_clock_ratio_test` |dtp |3 |The three JTAG2AXI bridges complete each access with `clk_smu_i` faster and slower than TCK, and a scan during an operation leaves the busy status until a clear
 |`smu_smc_reset_ctrl_test` |reset |1 |primary/cold/periph reset release under the SMU wrapper
 |`smu_reset_release_sync_test` |reset |3 |Cold and primary reset deassertions land on a clock edge of the domain each output is synchronised to.
 |`smu_sram_auto_init_done_test` |reset |2 |With SRAM auto-initialisation enabled, a cold reset clears `smc_init_mem_done_o`, the zeroing sweep runs, and the output asserts and holds when it completes.
@@ -13253,6 +13254,70 @@ These tests have no SV-UVM twin, because the `remote_bitbang` server that drives
 
 '''''
 
+[[sec-237-smu_dtp_jtag2axi_clock_ratio_test]]
+===== 237 `smu_dtp_jtag2axi_clock_ratio_test`
+
+*Phase*: 3
+
+*Area*: JTAG
+
+*Source Module*: `smu_dtp_jtag2axi_clock_ratio_test` (`cocotb_wrapper/tests/`; the sequence `smu_dtp_jtag2axi_clock_ratio_test_seq` in `cocotb_wrapper/seq_lib/`)
+
+*BFM / Model*: `ocah_jtag_vip` on the primary TAP; the bench clock on `clk_smu_i`, which the test restarts with a new period; the handshake counters of the DTP-to-SMC debug port (`dtp_smc_dbg_aw_count_o`, `dtp_smc_dbg_ar_count_o`, `dtp_smc_dbg_b_count_o`, `dtp_smc_dbg_r_count_o`); address-handshake taps on both DTP-to-OTP links; `elaboration` firmware mode
+
+*Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `dtp_under_smu`, `hosted`, `all`; `timeout_sec` 3600; tags `depth`, `dtp`, `jtag2axi`, `no_sep`, `tier_c`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`; plusargs `+pll_sys_period_ns=10`, which sets `clk_smu_i` for the bring-up only.
+
+*Randomization*: RAND-REP: each run has one pass for each of the three ratio bands, so one seed covers each band. The seed draws these values:
+
+* The order of the bands, and the order of the three bridges in each pass.
+* The TCK period of each pass: an even value from 20 ns to 48 ns.
+* The `clk_smu_i` period of each pass: an even value in the band. The bands are 1/4 to 1, 1 to 3, and 3 to 8 TCK periods.
+* For each bridge, 2 or 3 write addresses, their data and the read order. On the SMC fabric bridge, also the size of each access.
+* The distance of each status probe, inside the 6 TCK cycles in which an operation is in progress at each clock ratio, and the method that clears the status.
+
+*Overlap*: `serial`. The primary TAP scans one bridge at a time. The DTP bench overlaps accesses on different bridges (`dtp_jtag2axi_isolation_test`).
+
+*Back-to-back*: `waits`. A bridge carries one access at a time, and an access that starts while `sbbusy` is 1 sets `sbbusyerror` (`hw/ip/jtag/jtag_ptap/doc/architecture.adoc`).
+
+*Objective*: the three JTAG2AXI bridges complete each access at each drawn ratio of `clk_smu_i` to TCK, also with `clk_smu_i` slower than TCK (`doc/integrator/src/smu-dtp.adoc`, "Constraints"). <<sec-050-smu_dtp_jtag2axi_smc_rw_matrix_test>> and the other JTAG2AXI tests run with `clk_smu_i` faster than TCK only.
+
+*Test Coverage*:
+
+* The bridges have no minimum ratio of `clk_smu_i` to TCK. With a slower `clk_smu_i`, a DMI operation needs more Run-Test/Idle cycles. The test gives each operation 24 TCK cycles, multiplied by the `clk_smu_i` period in TCK periods, rounded up. The DTP bench uses the same settle bound (`dtp_dmi_clock_scale`).
+* Each access of each pass is graded. No ratio is excluded.
+* SMC fabric bridge: naturally aligned accesses of 1, 2, 4 and 8 bytes in the upper half of the SPM. OTP bridges: 4-byte accesses to the first eight spare words of the SMC and SEP eFuse shadow maps.
+* The word that is written last is read last. The first read thus asks for a word that is not the write data in the bridge.
+* A DMI scan that arrives during an operation sets the status to 3. The status stays 3 after the operation is complete, until `dmireset` or `op` 3 clears it. The operation itself still completes.
+
+*Test Procedure*:
+
+[arabic]
+. Wait for `smc_init_mem_done_o`, because the SMC holds each access to the SPM until the zero-fill of the scratchpad ends.
+. For each pass, restart `clk_smu_i` and TCK with the drawn periods, reset the TAP, and measure both periods.
+. On each bridge, write the drawn words and read them back with System Bus Accesses, polling `sbcs` until each access completes.
+. On the same bridge, start a DMI read of `sbaddress0`, and capture the next scan during the read. Capture the status again after the settle bound, and clear it with the drawn method.
+. Start a DMI write of `sbaddress0`, and update a scan that shifts no bit during the write. Capture the status after the settle bound, clear it, and read `sbaddress0` back.
+. Compare the activity on the port of the bridge with the accesses of step 3.
+
+*Checkers*:
+
+[cols="1,2",options="header",]
+|===
+|Checker |Description
+|`CHK-J2A-RATIO-CLOCK` |The measured periods of `jtag_tck` and `clk_smu_o` equal the drawn periods of the pass
+|`CHK-J2A-RATIO-ACCESS` |Every write completes without an error, and every read completes without an error and returns the word written to its address. Each DMI scan of an access captures status 0. A read that is still in progress at the next capture fails the check, and so does a write that is still in progress at the next Update-DR
+|`CHK-J2A-RATIO-PORT` |Each access reaches the port of its bridge one time, and nothing else does: the AW, AR, B and R handshake counts on the SMC debug port, and the addresses in order on each OTP link
+|`CHK-J2A-RATIO-STATUS` |A capture during the read and an update during the write leave status 3. The status is still 3 after the operation is complete, and 0 after the clear. A read of `sbaddress0`, captured exactly at the settle bound, returns status 0 and the written value
+|===
+
+*Pass Criteria*: every checker above holds on each bridge in each pass, and the scoreboard reports zero errors. Enrolled in: `all`, `dtp_under_smu`, `hosted`.
+
+*Scope limit*: the test does not stop `clk_smu_i`. The DTP bench grades a stopped system clock (`dtp_jtag2axi_clock_stop_test`), and it probes the status at more distances from the Update-DR (`dtp_jtag2axi_clock_ratio_test`). The bridges are the same modules there.
+
+This test has no SV-UVM twin. In SV-UVM, the `pll_wrap` model makes `clk_smu_i` with a period of 1.25 ns or 10 ns. Both periods are shorter than each TCK period that the interface permits.
+
+'''''
+
 [[smu-vplan-phase3]]
 === Phase 3 Tests
 
@@ -13276,8 +13341,8 @@ An entry whose test does not exist yet carries `*Status*: planned (no test yet)`
 |36, 138 to 150
 |JTAG2AXI against SMN on one CSR; the DEBUG_CONTROL data register; OCTS reset state and the secondary-mode hold; SEP mailbox thresholds and SMC scratch words over the bridges; SMC aperture, telemetry and cross-trigger reset states; SS_CONFIG lanes; telemetry queue ends and threshold; the cross-trigger register sweeps, select walk, cold-reset clear and CTP status and reset corners.
 |JTAG
-|48, 50, 54, 59, 62, 151 to 153
-|Bridge error responses and the recovery after them; access-size widths and byte-lane merges; the reserved walk of the OTP map; TCK period reprogram; the OTP bridges under a closed fabric posture; the external IC_RESET slice under `reset_hold`, TRST and power-on reset; the IC_RESET layout and capability words; TRST and power-on reset of the primary TAP.
+|48, 50, 54, 59, 62, 151 to 153, 237
+|Bridge error responses and the recovery after them; access-size widths and byte-lane merges; bridge accesses with `clk_smu_i` slower than TCK; the reserved walk of the OTP map; TCK period reprogram; the OTP bridges under a closed fabric posture; the external IC_RESET slice under `reset_hold`, TRST and power-on reset; the IC_RESET layout and capability words; TRST and power-on reset of the primary TAP.
 |SEP
 |154, 155
 |The `secure_tm` latch window across a real second sense; a cold reset re-asserted inside a sense.
@@ -13440,6 +13505,10 @@ Every Phase 3 stimulus that has a legal matrix is a pure function of the run see
 |JTAG
 |RAND-NONE
 |none; directed: the sequence walks its whole cell set in every run (the four AxSIZE windows 1/2/4/8 bytes with fixed payload and outer patterns, then the fixed partial writes WSTRB 0x55/0xAA at SPM+0x280/+0x290); nothing is drawn and the seed selects only the bench clock periods and reset timing in the base test.
+|`smu_dtp_jtag2axi_clock_ratio_test` (237)
+|JTAG
+|RAND-REP
+|the order of the three ratio bands (each band one time in every run) and of the bridges; the TCK period and the `clk_smu_i` period of each pass; the address, size, data and read order of the accesses on each bridge; the distance of each status probe and the method that clears the status.
 |`smu_dtp_otp_smc_complete_rw_test` (54)
 |JTAG
 |RAND-NONE
@@ -13933,7 +14002,7 @@ The column "Tests that use it" names the entries whose checks read the tap.
 |DTP-to-SMC debug AXI handshake counters, response codes and the fabric-bridge gate tap
 |Existing bench observation outputs (`dtp_smc_dbg_aw_count_o`, `dtp_smc_dbg_ar_count_o`, `dtp_smc_dbg_b_count_o`, `dtp_smc_dbg_r_count_o`, `dtp_smc_dbg_bresp_o`, `dtp_smc_dbg_rresp_o`, `tb_smc_jtag2axi_security_disable`, `tb/tb_wrapper_top.sv`)
 |Whether a bridge operation launched on the SMC debug AXI port, the code of the last B and R on that port, and the open or closed posture of the SMC fabric bridge.
-|`smu_dtp_jtag2axi_smc_reset_inflight_test`, `smu_axi_out_addr_len_size_test`, `smu_ext_in_error_inject_rand_test`, `smu_smc_mailbox_aperture_layout_test`, `smu_smc_mailbox_status_error_test`, `smu_axi_sep_lsu_initiator_stall_test`, `smu_dtp_smc_dm_dmi_test`, `smu_otp_bridges_under_dbg_disable_test`, `smu_filter_lock_test`, `smu_out_filter_rule_matrix_test`, `smu_periph_ext_window_test`, the lifecycle leaves
+|`smu_dtp_jtag2axi_smc_reset_inflight_test`, `smu_dtp_jtag2axi_clock_ratio_test`, `smu_axi_out_addr_len_size_test`, `smu_ext_in_error_inject_rand_test`, `smu_smc_mailbox_aperture_layout_test`, `smu_smc_mailbox_status_error_test`, `smu_axi_sep_lsu_initiator_stall_test`, `smu_dtp_smc_dm_dmi_test`, `smu_otp_bridges_under_dbg_disable_test`, `smu_filter_lock_test`, `smu_out_filter_rule_matrix_test`, `smu_periph_ext_window_test`, the lifecycle leaves
 |SMU_WRAPPER
 |STAP host TMS and TDO-enable samplers
 |Existing bench observation outputs (`tb_stap_sep_tms`, `tb_stap_smc_tms`, the TDO-enable lanes)
@@ -14171,11 +14240,11 @@ block-level evidence, not SMU integration evidence.
 |`elaboration` |1 |The elaboration leaf alone
 |`fabric` |32 |The fabric and filter leaves; every member is in `hosted`
 |`smc_under_smu` |28 |The SMC-facing leaves reached through the SMU; every member is in `hosted`
-|`dtp_under_smu` |39 |The DTP-facing leaves reached through the SMU; every member is in `hosted` except `smu_dtp_jtag_chain_length_test`, which has no entry in this plan and takes no credit
+|`dtp_under_smu` |40 |The DTP-facing leaves reached through the SMU; every member is in `hosted` except `smu_dtp_jtag_chain_length_test`, which has no entry in this plan and takes no credit
 |`smoke` |2 |The PR gate: `sim.yml` runs `--items smoke` on every hardware diff. Toolchain-free by construction
-|`hosted` |176 |The toolchain-free nightly and weekly set (`regress.yml`); every leaf uses `elaboration` firmware. The name records the runner class the scheduled tiers run on, not a feature
+|`hosted` |177 |The toolchain-free nightly and weekly set (`regress.yml`); every leaf uses `elaboration` firmware. The name records the runner class the scheduled tiers run on, not a feature
 |`axi_sva` |13 |The group a VCS run of the AXI protocol checkers takes (no workflow schedules it, so its credit is conditional on a recorded run of the candidate): the leaves that drive the checked links, run with `--tool vcs`
-|`all` |225 |The regression, and the denominator of this plan's wrapper cards: every test in `testlists/all.toml` except the five `secure_boot` tests, the two OpenOCD tests and the two `test_rst_bypass` tests
+|`all` |226 |The regression, and the denominator of this plan's wrapper cards: every test in `testlists/all.toml` except the five `secure_boot` tests, the two OpenOCD tests and the two `test_rst_bypass` tests
 |`test_rst_bypass` |2 |The leaves of the build that sets `SMC_DM_TEST_RST_BYPASS_ENABLE` and `JTAG_TEST_RST_BYPASS_ENABLE`; the weekly run of `regress.yml` has a row for this group. Not in `all`, because the VCS coverage setup names one design database
 |`sep_real_fw` |14 |Wrapper leaves that boot real SEP DV firmware images
 |`sep_entropy` |1 |The firmware-driven entropy stack
@@ -14271,6 +14340,7 @@ emits; the map must not invent a checkbox the body cannot prove.
 |`smu_jtag_reset_override_test` |F3 |dtp_under_smu, hosted |`IC_RESET_DEFAULT`
 |`smu_dtp_ptap_ir_walk_test` |F3 |dtp_under_smu, hosted |`CHK-PTAP-IR-DECODE-WALK`
 |`smu_dtp_jtag2axi_address_walk_test` |F3 |dtp_under_smu, hosted |`CHK-J2A-WALK-SMC-OTP`
+|`smu_dtp_jtag2axi_clock_ratio_test` |F3 |dtp_under_smu, hosted |`CHK-J2A-RATIO-CLOCK`, `CHK-J2A-RATIO-ACCESS`, `CHK-J2A-RATIO-PORT`, `CHK-J2A-RATIO-STATUS`
 |`smu_axi_in_sep_aperture_test` |F4 |fabric, hosted |`CHK-AXIIN-SEP-ROUND-TRIP`
 |`smu_xbar_self_route_smc_test` |F4 |fabric, hosted |`CHK-XBAR-SELF-SMC-LOCAL`
 |`smu_xbar_self_route_sep_test` |F4 |fabric, hosted |`CHK-XBAR-SELF-SEP-DECERR`
@@ -14420,6 +14490,7 @@ The JTAG2AXI, OTP and filter depth tests are enrolled in `hosted`:
 
 * JTAG2AXI: `smu_smc_dtp_jtag2axi_smoke_test`,
   `smu_dtp_jtag2axi_smc_rw_matrix_test`,
+  `smu_dtp_jtag2axi_clock_ratio_test`,
   `smu_dtp_jtag_smc_cpu_register_test`,
   `smu_dtp_jtag2axi_back_to_back_error_ok_test`,
   `smu_jtag2axi_vs_smn_same_csr_race_test`

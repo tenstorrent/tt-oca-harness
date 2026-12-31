@@ -50,6 +50,7 @@ import pyuvm
 from cocotb.triggers import ClockCycles, RisingEdge
 from ocah_jtag_vip import OcahJtagState
 from seq_lib.smu_addr_map import smc_addr, smc_window_size
+from seq_lib.smu_axil_tap import AxilTap
 from seq_lib.smu_compose_helpers import hier, sample
 from seq_lib.smu_jtag_helpers import (
     J2A_OP_READ,
@@ -78,15 +79,6 @@ SEP_APERTURE_ADDR = 0x1000
 POLLS = 128
 RESET_BOUND = 20000
 RESET_HOLD = 64
-
-
-# AXI-Lite 32/32 request and response packing, LSB first: r_ready, ar_valid,
-# ar {prot, addr}, b_ready, w_valid, w {strb, data}, aw_valid, aw {prot, addr};
-# r_valid, r {resp, data}, ar_ready, b_valid, b, w_ready, aw_ready.
-AXIL_REQ_BITS = 111
-AR_VALID, AR_ADDR = 1, 5
-AW_VALID, AW_ADDR = 75, 79
-AR_READY, AW_READY = 35, 40
 S1_BYTES = {1: 0x5A, 2: 0xC3, 3: 0x96}
 
 
@@ -101,37 +93,6 @@ def _aligned_size(addr: int, max_size: int) -> int:
     while size < max_size and addr % (2 << size) == 0:
         size += 1
     return size
-
-
-class _AxilTap:
-    """Address handshakes on one AXI-Lite 32/32 link, in arrival order."""
-
-    def __init__(self, req, resp, clk, seen: list | None = None) -> None:
-        if len(req) != AXIL_REQ_BITS:
-            raise AssertionError(f"{req._path} is {len(req)} bits, not an AXI-Lite 32/32 request")
-        self._req, self._resp, self._clk = req, resp, clk
-        self.seen: list[tuple[str, int]] = [] if seen is None else seen
-        self._task = cocotb.start_soon(self._watch())
-
-    async def _watch(self) -> None:
-        while True:
-            await RisingEdge(self._clk)
-            req, resp = self._req.value, self._resp.value
-            if not (req.is_resolvable and resp.is_resolvable):
-                continue
-            req, resp = int(req), int(resp)
-            if (req >> AW_VALID) & 1 and (resp >> AW_READY) & 1:
-                self.seen.append(("w", (req >> AW_ADDR) & 0xFFFF_FFFF))
-            if (req >> AR_VALID) & 1 and (resp >> AR_READY) & 1:
-                self.seen.append(("r", (req >> AR_ADDR) & 0xFFFF_FFFF))
-
-    def take(self) -> list[tuple[str, int]]:
-        seen = list(self.seen)
-        self.seen.clear()
-        return seen
-
-    def stop(self) -> None:
-        self._task.cancel()
 
 
 @pyuvm.test()
@@ -222,7 +183,7 @@ class smu_dtp_jtag2axi_address_walk_test(smu_base_test):
         # control link rather than the external bus, so both feed one list.
         window: list[tuple[str, int]] = []
         taps = [
-            _AxilTap(req, resp, dut.clk_smu_i, window)
+            AxilTap(req, resp, dut.clk_smu_i, window)
             for req, resp in (
                 (dut.u_dut.smc_external_req, dut.u_dut.smc_external_resp),
                 (dut.u_dut.smc_efuse_bank_ctrl_req, dut.u_dut.smc_efuse_bank_ctrl_resp),
@@ -248,7 +209,7 @@ class smu_dtp_jtag2axi_address_walk_test(smu_base_test):
             evidence="CHK-J2A-WALK-EXTERNAL",
         )
 
-        tap = _AxilTap(
+        tap = AxilTap(
             hier(smu, "smc_axil_dtp_csr_req"), hier(smu, "smc_axil_dtp_csr_resp"), dut.clk_smu_i
         )
         s3, issued = [], []
@@ -272,7 +233,7 @@ class smu_dtp_jtag2axi_address_walk_test(smu_base_test):
             ("smc_otp", "dtp_axil_smc_otp_jtag", "CHK-J2A-WALK-SMC-OTP"),
             ("sep_otp", "u_sep_dtp_wrap.dtp_axil_sep_otp_jtag", "CHK-J2A-WALK-SEP-OTP"),
         ):
-            tap = _AxilTap(hier(smu, f"{net}_req"), hier(smu, f"{net}_resp"), dut.clk_smu_i)
+            tap = AxilTap(hier(smu, f"{net}_req"), hier(smu, f"{net}_resp"), dut.clk_smu_i)
             statuses, issued = [], []
             for addr in otp_addrs:
                 size = _aligned_size(addr, SMC_OTP_AXSIZE_4B)
