@@ -27,7 +27,8 @@ bench flips one data bit of the data-flip word, one parity bit of the parity-fli
 one data bit of the fetch word, and in lane word ``i`` either one data bit of byte ``i``
 or parity bit ``i``, with the ROM bit-flip hook (``rom_flip``).
 
-Checks (``boot_rom_parity_err`` is read on ``sep_ras_probe_o`` from before the boot):
+Checks (``boot_rom_parity_err`` is read on ``sep_ras_probe_o`` from before the
+``rst_ni`` release):
   CHK-ROM-PAR-CLEAN : leg 0, two 32-bit loads of the clean word return its image
                       data; their PR-LSU-ROM R beats are OKAY; no NMI, no trap and
                       no ``boot_rom_parity_err`` rise in the leg.
@@ -51,7 +52,10 @@ Checks (``boot_rom_parity_err`` is read on ``sep_ras_probe_o`` from before the b
                       in order, no trap, and eight one-clock rises of
                       ``boot_rom_parity_err``. A check that ignores one byte lane
                       answers OKAY for that lane word.
-  CHK-ROM-PAR-IDLE  : over the run, ``boot_rom_parity_err`` rises only in legs 1 to 4.
+  CHK-ROM-PAR-IDLE  : over the run, from before the ``rst_ni`` release,
+                      ``boot_rom_parity_err`` rises only in legs 1 to 4, and it is high
+                      on no ``clk_i`` cycle outside them, so a level that is already
+                      high in reset fails.
 Controls: CTRL-ROM-PAR-PRE (leg 0 also reads the data-flip and parity-flip words and
 calls the fetch word before the flips: image data, ``a0`` = K, no trap or NMI) and
 CTRL-ROM-PAR-INJECT (after the flips, each flipped macro word reads its image word with
@@ -509,7 +513,7 @@ class sep_boot_rom_parity_test(sep_base_test):
             await rom_flip(cocotb.top, w, m)
         self._inject()
         open_graded_window(TEST, self.logger)
-        err_rises = 0
+        err_rises = err_high = 0
         ncnt, tcnt = clean["ncnt"], clean["tcnt"]
         for k, leg in enumerate(LEGS[1:], start=1):
             res = await self._leg(k)
@@ -517,6 +521,7 @@ class sep_boot_rom_parity_test(sep_base_test):
             dn, dt = res["ncnt"] - ncnt, res["tcnt"] - tcnt
             ncnt, tcnt = res["ncnt"], res["tcnt"]
             err_rises += res["rises"]
+            err_high += res["high"]
             if leg in ("DATA", "PARITY"):
                 w = p.w_data if leg == "DATA" else p.w_par
                 at_word = [x for x in res["rom_words"] if x == w]
@@ -590,8 +595,11 @@ class sep_boot_rom_parity_test(sep_base_test):
                 )
         close_graded_window(self.logger)
         total = self.ras.rises_since(self.run_mark)
+        total_high = self.ras.high_clocks_since(self.run_mark)
         self._grade(
             "CHK-ROM-PAR-IDLE",
-            total == err_rises,
-            f"parity_err_rises_run={total} in_error_legs={err_rises} outside={total - err_rises}",
+            total == err_rises and total_high == err_high and err_high > 0,
+            f"parity_err_rises_run={total} in_error_legs={err_rises} outside={total - err_rises} "
+            f"parity_err_high_run={total_high} in_error_legs_high={err_high} "
+            f"outside_high={total_high - err_high}",
         )

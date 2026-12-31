@@ -11,10 +11,11 @@ domain isolates and drains its paths before its reset asserts
 and no software reset can reach the in-flight cases this test grades.
 
 Phase A walks one read-write probe register on each converted register port
-the CPU-LSU master reaches (``seq_lib/sep_reset_mid_transfer_seq.PROBES``), and
+the CPU-LSU master reaches (``seq_lib/sep_reset_mid_transfer_seq.PROBES``),
 ``EFUSE_BANK_INIT_TIME`` of the eFuse shim control block in the SEP external
 window (``hw/ip/efuse/dv/models/regs/efuse_shim_ctrl.rdl``), whose register
-resets on ``rst_ni``. For
+resets on ``rst_ni``, and ``START_ADDR`` of the last outbound filter entry
+(``hw/ip/axi_filter/regs/filter_ctrl.rdl``), which stays disabled. For
 each probe and each of read and write it first runs the probe access with no
 reset to measure the response window W: the cycles from the last request
 handshake to the response handshake on ``s_axi``. It then lands ``rst_ni`` at
@@ -51,7 +52,8 @@ Checks:
                    recovery only.
   CHK-RESET-VALUE  the first read after the reset returns OKAY and the RDL
                    reset value of the probe, within half the AXI timeout.
-  CHK-RECOVER      a write after the reset reads back exactly, OKAY.
+  CHK-RECOVER      a write after the reset reads back exactly, OKAY; the write
+                   and the read each answer within half the AXI timeout.
   CHK-NO-STALE     no R or B beat with the abandoned access's ID appears after
                    the reset.
   CTRL-DMA-MIDFLIGHT  at least one Phase C landing finds ``dma_busy_probe_o``
@@ -178,12 +180,22 @@ SHARD_EVIDENCE = {
 }
 
 _EFUSE_SHIM = RegBlock("SEP_EXTERNAL_EFUSE_SHIM_CTRL")
+_OUT_FILTER = RegBlock("OUTBOUND_FILTER_CTRL_WRAP_FILTER_CTRL_31_")
+# START_ADDR is graded from its granule bits up: the entry rounds the address bits
+# inside one granule, and the reset END_ADDR is the last byte of the first granule.
+_OUT_FILTER_GRANULE = _OUT_FILTER.reset32("END_ADDR") + 1
 _PROBES: tuple[ResetProbe, ...] = PROBES + (
     ResetProbe(
         "efuse_shim",
         _EFUSE_SHIM.addr("EFUSE_BANK_INIT_TIME"),
         _EFUSE_SHIM.reset32("EFUSE_BANK_INIT_TIME"),
         _EFUSE_SHIM.mask32("EFUSE_BANK_INIT_TIME"),
+    ),
+    ResetProbe(
+        "outbound_filter",
+        _OUT_FILTER.addr("START_ADDR"),
+        _OUT_FILTER.reset32("START_ADDR"),
+        _OUT_FILTER.mask32("START_ADDR") & ~(_OUT_FILTER_GRANULE - 1),
     ),
 )
 
@@ -240,20 +252,29 @@ class sep_reset_mid_transfer_recovery_test(sep_base_test):
         self.write_efuse_image(self.select_efuse_image())
         await self.bring_up_no_cpu(max_cycles=_MAX_SENSE_CYCLES)
         self.drv = SepResetProbeDriver(self)
+        # The last probe draws after Phase C, so the Phase C data of a seed does not
+        # depend on it.
+        total = 0
         if shard in (None, 1):
-            total = 0
-            for probe in _PROBES:
-                for op in ("read", "write"):
-                    total += await self._walk(probe, op)
+            total += await self._walk_probes(_PROBES[:-1])
+        if shard != 1:
+            await self._dma_walk(None if shard is None else shard - 2)
+        if shard in (None, 1):
+            total += await self._walk_probes(_PROBES[-1:])
             self.logger.info(
                 "Phase A PASS: %d resets landed mid-access over %d probes x 2 ops",
                 total,
                 len(_PROBES),
             )
-        if shard != 1:
-            await self._dma_walk(None if shard is None else shard - 2)
-        if shard in (None, 1):
             await self._sense_restart()
+
+    async def _walk_probes(self, probes: tuple[ResetProbe, ...]) -> int:
+        """Walk both ops of each probe; return the resets landed mid-access."""
+        total = 0
+        for probe in probes:
+            for op in ("read", "write"):
+                total += await self._walk(probe, op)
+        return total
 
     async def _calibrate(self, probe, op: str) -> int:
         """Run the probe access with no reset; return its response window."""
@@ -411,8 +432,10 @@ class sep_reset_mid_transfer_recovery_test(sep_base_test):
             f"0x{expect_reset:08x}"
         )
         post = other_value(self.rng, probe.mask, (probe.reset,))
-        await self.drv.write(probe, post)
-        rb = await self.drv.read(probe)
+        await self._recover_access(self.drv.write(probe, post), f"{tag}: post-reset write", probe)
+        rb = await self._recover_access(
+            self.drv.read(probe), f"{tag}: read after the post-reset write", probe
+        )
         assert rb == post, (
             f"CHK-RECOVER FAIL: {tag}: post-reset write 0x{post:08x} read back 0x{rb:08x}"
         )
@@ -569,6 +592,18 @@ class sep_reset_mid_transfer_recovery_test(sep_base_test):
             ) from None
         except AssertionError as exc:
             raise AssertionError(f"CHK-RESET-VALUE FAIL: {tag}: post-reset read: {exc}") from exc
+
+    async def _recover_access(self, access, what: str, probe):
+        """Run one CHK-RECOVER access, bounded like ``_first_read``."""
+        bound_ns = self.cfg.axi_timeout_ns // 2
+        try:
+            return await with_timeout(cocotb.start_soon(access), bound_ns, "ns")
+        except SimTimeoutError:
+            raise AssertionError(
+                f"CHK-RECOVER FAIL: {what} @0x{probe.addr:08x} got no response within {bound_ns} ns"
+            ) from None
+        except AssertionError as exc:
+            raise AssertionError(f"CHK-RECOVER FAIL: {what}: {exc}") from exc
 
     async def _sense_cycles(self) -> int:
         """Pulse rst_ni and count clk_i edges from release to sense-done."""
