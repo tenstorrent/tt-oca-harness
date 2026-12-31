@@ -29,15 +29,24 @@ set index 0
 foreach access $J2A_PLAN {
     lassign $access kind addr_hi addr_lo size
     set data [lrange $access 4 end]
-    switch $kind {
-        write { set result [j2a_sba_write $addr_hi $addr_lo $size {*}$data] }
-        read { set result [j2a_sba_read $addr_hi $addr_lo $size] }
-        load { set result [j2a_sba_load $addr_hi $addr_lo $size $data] }
-        verify { set result [j2a_sba_verify $addr_hi $addr_lo $size $data] }
-        default { error "unknown access kind $kind" }
+    set has_failed [catch {
+        switch $kind {
+            write { j2a_sba_write $addr_hi $addr_lo $size {*}$data }
+            read { j2a_sba_read $addr_hi $addr_lo $size }
+            load { j2a_sba_load $addr_hi $addr_lo $size $data }
+            verify { j2a_sba_verify $addr_hi $addr_lo $size $data }
+            default { error "unknown access kind $kind" }
+        }
+    } result options]
+    if { $has_failed } {
+        set error_code [dict get $options -errorcode]
+        if { [lindex $error_code 0] ne "J2A_SBA" } {
+            error $result [dict get $options -errorinfo]
+        }
+        set result [lrange $error_code 1 end]
     }
     j2a_report [string toupper $kind] $index {*}$result
-    if { [j2a_sba_has_error [lindex $result 0]] } {
+    if { $has_failed } {
         j2a_report CLEARED $index [j2a_sba_clear_errors]
     }
     incr index

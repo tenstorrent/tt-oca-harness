@@ -12,7 +12,8 @@ inside that beat. OpenOCD starts with no Run-Test/Idle cycles between DMI scans,
 first scans find operations in progress and its busy recovery, ``dmireset`` and a longer
 Run-Test/Idle, has to complete them.
 
-The OpenOCD executable comes from ``DTP_OPENOCD``, else from ``PATH``.
+The OpenOCD executable comes from ``DTP_OPENOCD``, else from ``PATH``. The checks read its log
+messages, so the test fails before the first session if OpenOCD is not release 0.12.0.
 ``DTP_J2A_OCD_NEGATIVE=1`` expects the target examined, so the run must fail.
 """
 
@@ -34,6 +35,7 @@ from env.dtp_openocd_session import (
     openocd_command,
     openocd_version,
     parse_log,
+    require_openocd_release,
     write_params,
 )
 from env.dtp_remote_bitbang import DtpRemoteBitbangServer, DtpRemoteBitbangStats
@@ -81,7 +83,9 @@ class dtp_jtag2axi_openocd_test_seq(dtp_jtag2axi_base_test_seq):
         openocd = os.environ.get(OPENOCD_ENV) or shutil.which("openocd")
         if not openocd:
             raise RuntimeError(f"no OpenOCD executable: set {OPENOCD_ENV} or put openocd on PATH")
-        self.log.info("OPENOCD version: %s", openocd_version(openocd))
+        version = openocd_version(openocd)
+        self.log.info("OPENOCD version: %s", version)
+        require_openocd_release(version)
         await self.enable_all_debug()
         targets = list(JTAG2AXI_TARGETS)
         rng = self.rng("openocd")

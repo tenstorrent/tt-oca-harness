@@ -575,7 +575,7 @@ seed.
 |JTAG2AXI back-pressure |On each bridge, give the responder's READY stalls and B and R delays seeded streams of no, short, and long stalls of up to two `sbcs` polls and a mix, every mode on every channel; write, read back, and write and read seeded lanes under each, and check that the port raised no request while one was open
 |JTAG2AXI debug disables |Make an access on each bridge under every combination of the three bridge disables; on a disabled bridge, read and write the Debug Module registers and make an alignment and a size error; set a bridge's disable while its port holds an access, change it in both directions at delays that close in on the cycle an access takes its side, and reset the system under a seeded mix of disables and under its complement
 |JTAG2AXI resets |On each bridge, reset the TAP by TRST, by five TMS-high clocks, and by power-on reset with the bridge idle, with an access held at its port, and with the sticky status set; assert the bridge reset in each phase of a read and of a write and during scans, release it with TCK stopped, and pulse `rst_n_i` and `scan_rst_ni` in test mode
-|JTAG2AXI OpenOCD |On each bridge, run OpenOCD 0.12 with the Programmer's Guide setup through a `remote_bitbang` server on the primary TAP pins, read DTMCS, and write and read at every access size through `riscv dmi_write` and `riscv dmi_read` in a seeded plan
+|JTAG2AXI OpenOCD |On each bridge, run OpenOCD 0.12.0 with the Programmer's Guide setup through a `remote_bitbang` server on the primary TAP pins, read DTMCS, and write and read at every access size through `riscv dmi_write` and `riscv dmi_read` in a seeded plan
 |===
 
 Additional stimulus categories cover STAP/3DCR, iJTAG, XTRIG CSR, CTP, CTM,

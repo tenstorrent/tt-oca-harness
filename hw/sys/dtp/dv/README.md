@@ -23,7 +23,7 @@ scenarios, knobs, evidence, and coverage modules.
 | Bender | the filelist stage | Must be on `PATH` |
 | VCS | `--framework uvm` | A licensed simulator, and the default tool of the DTP `uvm` view |
 | SymbiYosys (`sby`) | `--mode formal` | Yosys with the yosys-slang frontend and an SMT solver on the same `PATH` |
-| OpenOCD 0.12 | `dtp_jtag2axi_openocd_test` | On `PATH`, or named by `DTP_OPENOCD`. Neither the toolchain container nor CI carries it, so no testlist group lists the test |
+| OpenOCD 0.12.0 | `dtp_jtag2axi_openocd_test` | On `PATH`, or named by `DTP_OPENOCD`. The test fails on any other version, because its checks read the log messages of this release. Neither the toolchain container nor CI carries it, so no testlist group lists the test |
 
 Once `uv` and the submodule are in place,
 `python3 tools/dv/run_dv.py --doctor --dut dtp` checks the Python environment
