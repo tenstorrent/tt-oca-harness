@@ -1897,6 +1897,10 @@ module sep_uvm_top
         `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.u_reference_counter_counter.prstb_synced_rd,
         `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.u_reference_counter_counter.prstb_synced_write
     };
+    // Reset of the load-settled pulse synchronizer of the reference counter, on
+    // clk_i. Read-only XMR.
+    assign refcnt_settle_rst_n_probe_o =
+        `SEP_CORE.u_sep_system_peripherals.u_sep_system_csr.u_reference_counter_counter.u_sync_load_settled.u_dest.src_reset_n_reg_dst_clk;
     // Output of the eFuse interface reset synchronizer, the source of
     // sep_intermediate_reset_n. Read-only XMR.
     assign efuse_rst_sync_probe_o =
@@ -3894,6 +3898,37 @@ module sep_uvm_top
         `ESRC_NOISE_STUCK(9);  `ESRC_NOISE_STUCK(10); `ESRC_NOISE_STUCK(11);
     end
 `undef ESRC_NOISE_STUCK
+
+    // ------------------------------------------------------------------
+    // ESRC ring-output inject and ring control tap.
+    // ------------------------------------------------------------------
+    // While esrc_ring_noise_en_i is 1, the noise output port of the ring
+    // oscillator array is forced to esrc_ring_noise_val_i, bit i for ring i. The
+    // value passes the port connections from the array to the sampling flops,
+    // which the stuck-at inject above does not cover. The port is a variable, so
+    // the force covers all rings at once. The force is re-issued every clock and
+    // released once, when the enable drops. Default 0: no force and no release.
+`define ESRC_ROSC `SEP_CORE.u_sep_crypto.u_sep_trng.u_entropy_rosc_array
+    logic esrc_ring_noise_on = 1'b0;
+    always @(negedge clk_i) begin
+        if (esrc_ring_noise_en_i === 1'b1) begin
+            force `ESRC_ROSC.noise_o = esrc_ring_noise_val_i;
+            esrc_ring_noise_on = 1'b1;
+        end else if (esrc_ring_noise_on) begin
+            release `ESRC_ROSC.noise_o;
+            esrc_ring_noise_on = 1'b0;
+        end
+    end
+    // Enables and detunes at the input ports of the ring oscillator array,
+    // read-only.
+    assign esrc_ring_ctrl_probe_o = {
+        `ESRC_ROSC.shared_detune_i,
+        `ESRC_ROSC.shared_enable_i,
+        `ESRC_ROSC.noise_detune_i,
+        `ESRC_ROSC.noise_enable_i
+    };
+`undef ESRC_ROSC
+
     // Readback of the stuck-at inject and of the real noise path: the
     // synchronized noise bit of each lane, read-only.
 `define ESRC_NOISE_BIT_TAP(i) \
@@ -6927,6 +6962,8 @@ module sep_uvm_top
     assign esrc_cntr_inject_bit_i   = '0;
     assign esrc_noise_stuck_en_i    = '0;
     assign esrc_noise_stuck_val_i   = '0;
+    assign esrc_ring_noise_en_i     = 1'b0;
+    assign esrc_ring_noise_val_i    = '0;
     assign esrc_main_sm_err_inject_i = 1'b0;
     assign km_otp_flip_en_i         = 1'b0;
     assign km_otp_flip_mask_i       = '0;

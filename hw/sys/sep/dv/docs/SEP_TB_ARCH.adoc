@@ -448,6 +448,10 @@ Observation probe groups:
   counter (bit 1 `prstb_synced_rd` on `clk_ref_i`, bit 0 `prstb_synced_write`
   on `clk_i`, of `u_sep_system_csr.u_reference_counter_counter`); owners
   `sep_scan_reset_override_test` and `sep_scan_mode_state_hold_test`.
+  `refcnt_settle_rst_n_probe_o`, the synchronized reset of the load-settled
+  pulse synchronizer of the reference counter
+  (`u_sync_load_settled.u_dest.src_reset_n_reg_dst_clk`, on `clk_i`). No register
+  or DUT output shows this reset. Owner: `sep_scan_reset_override_test`.
   `efuse_rst_sync_probe_o`, the output of the eFuse interface reset
   synchronizer (`u_sep_efuse_wrapper.u_efuse_interface_controller.u_reset_n_sync.sync_rst_no`,
   the source of `sep_intermediate_reset_n`); owner
@@ -1099,6 +1103,13 @@ Observation probe groups:
 * Detune probe (`esrc_detune_o`): bit i is the effective ring-oscillator
   detune select of ESRC lane i (`u_generator.detune`). Users: the ESRC tuning
   entry of the crypto and entropy area.
+* Ring control probe (`esrc_ring_ctrl_probe_o`): the input ports of the ring
+  oscillator array (`u_sep_trng.u_entropy_rosc_array`): bit 25
+  `shared_detune_i`, bit 24 `shared_enable_i`, bits 23:12 `noise_detune_i`,
+  bits 11:0 `noise_enable_i`. Read-only. `esrc_ro_enable_o` and `esrc_detune_o`
+  sit inside `entropy_source`, before the wiring to the array. A register read
+  returns the stored value and does not show the port. Users: the ESRC tuning
+  entry of the crypto and entropy area and `sep_scan_reset_override_test`.
 * OTBN status probe (`otbn_status_probe_o`): `status_q` of the OTBN core on
   every clock. Users: the OTBN command entry of the crypto and entropy area,
   `sep_crypto_per_ip_reset_isolation_test` (CHK-OTBN-RST-RECOVER: the state at
@@ -1603,6 +1614,14 @@ Exceptions (a closed set):
   and the other registers the checkers read stay frontdoor. Readback:
   `esrc_noise_bit_o`. Users: the ESRC observe-FIFO entry of the crypto and
   entropy area of `docs/SEP_VPLAN.adoc`.
+* *ESRC ring-output inject* — while `esrc_ring_noise_en_i` is 1, the output port
+  `noise_o` of the ring oscillator array (`u_sep_trng.u_entropy_rosc_array`) is
+  forced to `esrc_ring_noise_val_i`, bit i for ring i. The value passes the
+  wiring from the array to the sampling flops, which the stuck-at inject does not
+  cover. Software cannot set a ring output. Both inputs are 0 by default; then
+  the hook issues no force, and it releases the port once when the enable drops.
+  The leaf keeps the stuck-at inject off meanwhile. Readback: `esrc_noise_bit_o`.
+  Users: the ESRC observe-FIFO entry of the crypto and entropy area.
 * *ESRC FIFO integrity inject* — two error injects on one ESRC FIFO, which
   the `tb_top` variable `esrc_fifo_inj_fifo` selects: 0 the main FIFO
   (`u_entropy_fifo`), 1 the BIW observe FIFO (`u_biw_obs_fifo`), 2 the
