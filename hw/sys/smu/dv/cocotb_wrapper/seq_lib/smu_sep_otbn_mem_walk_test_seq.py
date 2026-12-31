@@ -4,9 +4,9 @@
 
 The OTBN memories are outside the SEP like the Adams Bridge ones: their ports leave the SEP as
 ``sep_crypto_pka_{imem,dmem}_sram_req_o`` / ``_rsp_i`` and cross ``sep_dtp_wrap`` and ``smu`` to
-the macros of ``sep_ip_integration``. Each stored word is scrambled and carries check bits, so most
-single wrong port bits change the word that comes back or make the read fail. "What the walk cannot
-tell" below lists the others.
+the macros of ``sep_ip_integration``. Each stored word has 39 bits, all scrambled: 32 data bits and
+seven check bits. Most single wrong port bits change the 32-bit word that comes back. "What the walk
+cannot tell" below lists the others.
 
 Bring-up, the aperture, the ``ext_in`` transport and the port tap are those of
 ``smu_sep_abr_mem_kat_test``. No SEP firmware runs.
@@ -30,7 +30,11 @@ S3  GUARD-OTBNMEM-PORTS, OBS-OTBNMEM-TOGGLE, CHK-OTBNMEM-TIMEOUT-PATHS, CHK-OTBN
     the parent.
 
 What the walk cannot tell. Each memory has one address port for reads and writes, so two swapped
-address wires move a word and find it again. A stuck address bit is seen only when two walked
+address wires move a word and find it again. The rest of this list comes from a replay of the
+recorded port accesses with one bit stuck, and from reading the design. No fault run proves it. The
+check bits, [38:32] of each word, are not graded in the write data, the read data and the write
+mask: OTBN reports no memory error for a bus read, and the bridge to AXI passes on only the 32 data
+bits and the error flag. A stuck address bit is seen only when two walked
 words then share a row. That holds for every IMEM address bit and for DMEM address bits 0 to 7. The
 address scrambling gives DMEM bits 8 and 9 no such pair in the half of DMEM that the bus reaches,
 so a stuck one is not seen. The write mask of IMEM is all ones for every legal write, so a mask bit
@@ -138,8 +142,8 @@ OTBN_STATUS = _reg("OTBN_STATUS")
 STATUS_IDLE = 0x00
 STATUS_WIPE = 0x04
 STATUS_LOCKED = 0xFF
-# Words walked: half of IMEM and half of the bus-visible DMEM (256 rows of eight words). With 1024
-# words of IMEM the scrambled address bits 4, 10 and 11 had no two rows that differ only in them.
+# Words walked: half of IMEM and half of the bus-visible DMEM (256 rows of eight words). 2048 words
+# of IMEM give each of its scrambled address bits two rows that differ only in that bit.
 WALK = (("IMEM", _reg("OTBN_IMEM"), 2048), ("DMEM", _reg("OTBN_DMEM"), 2048))
 # Bench reach bounds in clk_smu_i, not specification times.
 BOOT_BOUND = 500_000

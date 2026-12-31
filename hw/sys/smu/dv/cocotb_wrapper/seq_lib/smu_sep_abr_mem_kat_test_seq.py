@@ -6,8 +6,8 @@ The Adams Bridge memories are not inside the SEP: the engine's thirteen memory c
 the SEP as ``abr_mem_req_o`` / ``abr_mem_rsp_i``, cross ``sep_dtp_wrap`` and ``smu``, and end in
 the memory macros of ``sep_ip_integration``. The engine keeps its keys, coefficients, signature
 and public key there, so most single port bits that are stuck, missing or crossed on one side of a
-channel change an answer or a word read back. "What a known answer cannot tell" below lists the
-faults that change none.
+channel change an answer or a word read back. "What a known answer cannot tell" below lists those
+that do not, and those for which nothing is claimed.
 
 Bring-up and the aperture are those of ``smu_sep_reset_inflight_test``: TEST_DEV posture, the SEP
 debug module's system bus programs the SEP aperture, and ``ext_in`` carries every Adams Bridge
@@ -34,7 +34,7 @@ Sources of the expected values:
 S1  SETUP: the aperture, the egress filter and the SW_RESET_N read of the parent, then its wait of
     32768 ``clk_smu_i`` plus a margin for the scratch-SRAM zeroing: the SMC harts fetch from that
     SRAM in this bench, and an inbound read issued behind a stalled fetch waits with it.
-S2  KAT, one leg per operation, each compared word for word:
+S2  KAT, one leg per operation, each compared word for word except VERIFY-REJECT:
     CHK-ABRMEM-KEYGEN, -SIGN, -VERIFY-READBACK, -VERIFY-ACCEPT, -REJECT-INPUTS, -VERIFY-REJECT
     (ML-DSA-87) and CHK-ABRMEM-KEM-KEYGEN, -KEM-ENCAPS, -KEM-DECAPS, -KEM-REJECT (ML-KEM-1024).
     VERIFY-REJECT requires a difference, which a lost input also gives. REJECT-INPUTS therefore
@@ -54,12 +54,19 @@ S3  GUARD-ABRMEM-PORTS: a stimulus guard. Every write enable and read enable of 
 
 What a known answer cannot tell. The two sides of one memory agree with each other when the same
 permutation is applied to the write and the read address, or to the write and the read data, so
-such a pair of faults returns the right answer. An enable stuck at 1 adds accesses;
-``mem_inst0_bank1.re`` stuck at 1 changed no answer when it was tried. Only the guard reports such a
-fault, and only when it is on the SEP side of the point where the bench samples the port. The
-address bits above the depth of the INST0 and INST1 channels are constant 0 and unused. Bit 23 of
-each 24-bit coefficient lane was not seen to move, because the ML-DSA modulus is below 2^23: stuck
-at 0 changes nothing.
+such a pair of faults returns the right answer. The rest of this list comes from a replay of the
+recorded port accesses with one bit stuck, and from reading the design, not from fault runs, except
+where it says so:
+
+* an enable stuck at 1 adds accesses. ``mem_inst0_bank1.re`` changed no answer in a fault run.
+  The other enables were not tried, and nothing is claimed for them. Only the guard reports such a
+  fault, and only when it is on the SEP side of the point where the bench samples the port;
+* the address bits above the depth of the INST0 and INST1 channels are constant 0 and unused;
+* bit 23 of each 24-bit coefficient lane (port bits 23, 47, 71 and 95, write and read data) stuck at
+  0 changes nothing on any coefficient channel, because the ML-DSA modulus is below 2^23;
+* the same bits stuck at 1 change nothing on ``mem_inst1``, ``mem_inst2`` and the four ``_masked``
+  channels, because every reader of these takes bits [22:0] of a lane or fewer. The secret key
+  encoder reads all 24 bits, from ``mem_inst0_bank0`` and ``mem_inst0_bank1`` only.
 
 CCACHE_DISABLE=1 python3 tools/dv/run_dv.py --dut smu \\
     --items smu_sep_abr_mem_kat_test --target compile_smu_chiplet
