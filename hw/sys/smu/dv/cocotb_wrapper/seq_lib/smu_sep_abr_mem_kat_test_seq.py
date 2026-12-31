@@ -68,10 +68,9 @@ from fault runs, except where it says so:
 * bit 23 of each 24-bit coefficient lane (port bits 23, 47, 71 and 95, write and read data) stuck at
   0 changes nothing on any coefficient channel, because the ML-DSA modulus is below 2^23;
 * the same bits stuck at 1 change nothing on ``mem_inst1``, ``mem_inst2`` and the four ``_masked``
-  channels, because every reader of these takes bits [22:0] of a lane or fewer. On
-  ``mem_inst0_bank0`` and ``mem_inst0_bank1`` the signature encoder takes all 24 bits, so there the
-  fault reaches the signature that CHK-ABRMEM-SIGN compares. The secret key encoder takes 24 bits
-  too, but no check reads the private key that it writes.
+  channels, because every reader of these takes bits [22:0] of a lane or fewer.
+  ``mem_inst0_bank0`` and ``mem_inst0_bank1`` are not in this list, because encoders of the engine
+  take all 24 bits there. No fault run was made for them.
 
 CCACHE_DISABLE=1 python3 tools/dv/run_dv.py --dut smu \\
     --items smu_sep_abr_mem_kat_test --target compile_smu_chiplet

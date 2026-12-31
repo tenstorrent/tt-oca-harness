@@ -11,9 +11,10 @@ cannot tell" below lists the others.
 Bring-up, the aperture, the ``ext_in`` transport and the port tap are those of
 ``smu_sep_abr_mem_kat_test``. No SEP firmware runs.
 
-The register text (``otbn.rdl``, STATUS) says OTBN is idle at 0 and starts in the internal secure
-wipe, which takes random numbers from EDN. The leaf therefore brings the entropy stack up first,
-with the register values and the order of the SEP bench's driver
+The register text (``otbn.rdl``, STATUS) gives the encodings, IDLE as 0, and the reset value, the
+internal secure wipe. That the wipe needs random numbers is in the OTBN theory of operation
+(OpenTitan). The leaf therefore brings the entropy stack up to EDN first, with the register values
+and the order of the SEP bench's driver
 (``hw/sys/sep/dv/fw/drivers/sep_entropy.h``). Two steps of that driver are omitted: the TRNG reset
 pulse in SW_RESET_N, and the first write after it, the reset value to CLOCK_GATE_CTRL.
 ``+esrc_noise_force`` drives the raw noise the ring oscillators do not produce in simulation. That
