@@ -47,8 +47,7 @@ the field maximum, the one enable (module or ring) of the one-enable step and
 its new divide value (0 to 5, at a ratio other than that of the last value), and
 the divide value of the guide step (0 to 5, at a ratio other than that of the
 one-enable value and of the value before it, so the guide ratio differs from
-the lane ratio before the guide write), and the one SAMPLE_CLK_ENABLE bit and the
-one SAMPLE_CLK_DETUNE bit of the ring wiring leg.
+the lane ratio before the guide write).
 
 Checkers:
   CHK-TUNE-MANUAL   probe == DETUNE readback == written mask for m1, 0, m2 (in that order,
@@ -144,13 +143,15 @@ expected value is the written word; an X or Z on a graded bit fails.
                     ones, 0 and each word with one bit set (entropy_source.rdl:563).
   CHK-RING-DETUNE   part=noise: the 12 noise ring detunes equal RING_OSC_TUNE.DETUNE
                     for the same words (entropy_source.rdl:579). part=shared: the
-                    shared ring detune is 0 with SAMPLE_CLK_DETUNE 0, 1 with one drawn
-                    bit set, and 0 again (entropy_source.rdl:585, "when any bit is
-                    set"); DETUNE is all ones at the two 0 steps and 0 at the 1 step,
-                    so a shared detune that follows DETUNE fails.
-  CHK-RING-SHARED-EN the shared ring enable is 0 with SAMPLE_CLK_ENABLE 0, 1 with one
-                    drawn bit set, and 0 again (entropy_source.rdl:569, "when any bit
-                    is set"), with ENABLE at the opposite value in the same way.
+                    shared ring detune is 0 with SAMPLE_CLK_DETUNE 0, 1 for each
+                    of the 12 words with one bit set, and 0 again
+                    (entropy_source.rdl:585, "when any bit is set"); DETUNE is all
+                    ones at the two 0 steps and 0 at the 1 steps, so a shared detune
+                    that follows DETUNE fails.
+  CHK-RING-SHARED-EN the shared ring enable is 0 with SAMPLE_CLK_ENABLE 0, 1 for each of
+                    the 12 words with one bit set, and 0 again (entropy_source.rdl:569,
+                    "when any bit is set"), with ENABLE at the opposite value in the
+                    same way.
                     In all three checks each register reads back the written word.
                     Control: CTRL-RING-WIRING reads AUTOTUNE_ENABLE 0 before the leg
                     (DETUNE acts only then) and the reset values of both registers
@@ -234,6 +235,13 @@ LABEL_HOLD_CLK = 2
 
 # Lane words of the ring wiring leg: all ones, 0, then each lane alone.
 RING_WORDS = (DETUNE_BITS, 0, *(1 << j for j in range(NUM_LANES)))
+# (wanted shared ring input, SAMPLE_CLK_* field, noise lane field) of each shared-ring
+# step: the noise lane field is at the opposite value.
+RING_SHARED_STEPS = (
+    ("0", 0, DETUNE_BITS),
+    *(("1", 1 << j, 0) for j in range(NUM_LANES)),
+    ("0", 0, DETUNE_BITS),
+)
 
 # CHK-TUNE-TOGGLE: least clk_i cycles between two changes of the lane detune.
 TOGGLE_MIN_HOLD_CLK = 2
@@ -383,8 +391,6 @@ class Plan:
     one_enable: str
     div_v2: int
     div_guide: int
-    shared_en_bit: int
-    shared_detune_bit: int
 
     @property
     def m3c(self) -> int:
@@ -400,8 +406,7 @@ class Plan:
             f"m1=0x{self.m1:03x} m2=0x{self.m2:03x} m3=0x{self.m3:03x} m3c=0x{self.m3c:03x} "
             f"{describe(self.balanced)} divide={list(self.div_values)} "
             f"one_enable={self.one_enable} divide_v2={self.div_v2} "
-            f"divide_guide={self.div_guide} shared_en_bit={self.shared_en_bit} "
-            f"shared_detune_bit={self.shared_detune_bit}"
+            f"divide_guide={self.div_guide}"
         )
 
 
@@ -445,8 +450,6 @@ def draw_plan(seed: int) -> Plan:
             if DIV_RATIOS[v] not in (DIV_RATIOS[div_v2], div_ratio(div_other))
         ]
     )
-    shared_en_bit = rng.randrange(NUM_LANES)
-    shared_detune_bit = rng.randrange(NUM_LANES)
     return Plan(
         seed,
         lane,
@@ -461,8 +464,6 @@ def draw_plan(seed: int) -> Plan:
         one_enable,
         div_v2,
         div_guide,
-        shared_en_bit,
-        shared_detune_bit,
     )
 
 
@@ -1273,14 +1274,13 @@ class sep_esrc_autotune_detune_test(sep_base_test):
         rb = await self.esrc._rd(addr) & mask
         return rb == value & mask, f"0x{rb:06x}", bits.strip()
 
-    def _grade_ring(self, name: str, part: str, field: slice, rows: list, **fields) -> None:
+    def _grade_ring(self, name: str, part: str, field: slice, rows: list) -> None:
         """Grade ``field`` of the probe of each row (want bits, step result)."""
         got = [bits[field] for _, (_, _, bits) in rows]
         self.chk.ok(
             name,
             all(ok and g == want for g, (want, (ok, _, _)) in zip(got, rows)),
             part=part,
-            **fields,
             want=[_hex_bits(want) for want, _ in rows],
             probe=[_hex_bits(g) for g in got],
             bad_steps=[i for i, (g, (want, _)) in enumerate(zip(got, rows)) if g != want],
@@ -1290,7 +1290,6 @@ class sep_esrc_autotune_detune_test(sep_base_test):
 
     async def _ring_wiring_leg(self) -> None:
         """CHK-RING-EN, CHK-RING-DETUNE and CHK-RING-SHARED-EN at the ring array inputs."""
-        plan = self.plan
         rd = self.esrc._rd
         await self._write_autotune(0)
         autotune = int(bool(await rd(A_CTRL) & M_AUTOTUNE_ENABLE))
@@ -1303,24 +1302,20 @@ class sep_esrc_autotune_detune_test(sep_base_test):
         rows = [(lanes(w), await self._ring_step("RING_OSC_ENABLE", ENABLE=w)) for w in RING_WORDS]
         self._grade_ring("RING-EN", "noise", slice(14, 26), rows)
 
-        def shared(bit: int) -> tuple[tuple[str, int, int], ...]:
-            """(want, shared field, lane field) of the three steps of a shared bit."""
-            return (("0", 0, DETUNE_BITS), ("1", 1 << bit, 0), ("0", 0, DETUNE_BITS))
-
         rows = [
             (want, await self._ring_step("RING_OSC_ENABLE", SAMPLE_CLK_ENABLE=s, ENABLE=n))
-            for want, s, n in shared(plan.shared_en_bit)
+            for want, s, n in RING_SHARED_STEPS
         ]
-        self._grade_ring("RING-SHARED-EN", "shared", slice(1, 2), rows, bit=plan.shared_en_bit)
+        self._grade_ring("RING-SHARED-EN", "shared", slice(1, 2), rows)
         enable = await self._ring_step("RING_OSC_ENABLE")
 
         rows = [(lanes(w), await self._ring_step("RING_OSC_TUNE", DETUNE=w)) for w in RING_WORDS]
         self._grade_ring("RING-DETUNE", "noise", slice(2, 14), rows)
         rows = [
             (want, await self._ring_step("RING_OSC_TUNE", SAMPLE_CLK_DETUNE=s, DETUNE=n))
-            for want, s, n in shared(plan.shared_detune_bit)
+            for want, s, n in RING_SHARED_STEPS
         ]
-        self._grade_ring("RING-DETUNE", "shared", slice(0, 1), rows, bit=plan.shared_detune_bit)
+        self._grade_ring("RING-DETUNE", "shared", slice(0, 1), rows)
         tune = await self._ring_step("RING_OSC_TUNE")
 
         self.chk.ctrl(
