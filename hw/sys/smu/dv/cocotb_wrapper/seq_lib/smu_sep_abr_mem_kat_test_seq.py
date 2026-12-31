@@ -41,32 +41,37 @@ S2  KAT, one leg per operation, each compared word for word except VERIFY-REJECT
     reads the public key and the signature of that leg back, and CTRL-VERIFY-MU-WRITTEN records
     the delivery of mu, which is write-only. That leg writes its windows downwards and the accept
     leg upwards, so a write strobe that is stuck at 1 is seen for every word of a row.
-    VERIFY-REJECT grades the verify result, not the memory ports. Both compares of a
-    verification are made before a failure ends the run.
+    VERIFY-REJECT grades the verify result, not the memory ports. A wrong word in one compare
+    of a verification does not stop the other compare. An access that fails stops both.
     The first leg that fails ends the run: the engine's state after a wrong answer is not
     defined, and a later leg would add no information.
 S3  GUARD-ABRMEM-PORTS: a stimulus guard. Every write enable and read enable of the thirteen
-    channels was seen both low and high at ``sep_dtp_wrap``. It fails when an operation does not
-    use a channel, and also when a fault holds an enable at one level.
-    OBS-ABRMEM-TOGGLE: the port bits seen to rise and to fall at ``sep_dtp_wrap``, per field.
-    Recorded, never compared.
+    channels rose and fell at ``sep_dtp_wrap``. It fails when an enable stays at one level. It does
+    not show that an operation used a channel: the zeroize after each operation writes every memory
+    and reads all of them but ``w1``, so only ``w1.re`` needs an operation (the signing) to move.
+    The use of the other channels rests on the answers.
+    OBS-ABRMEM-TOGGLE: the port bits seen to rise and to fall at ``sep_dtp_wrap``, per field, the
+    zeroize accesses included. Recorded; only the guard grades any of them, the enables.
     CHK-ABRMEM-TIMEOUT-PATHS, CHK-ABRMEM-NONVAC.
 
-What a known answer cannot tell. The two sides of one memory agree with each other when the same
-permutation is applied to the write and the read address, or to the write and the read data, so
-such a pair of faults returns the right answer. The rest of this list comes from a replay of the
-recorded port accesses with one bit stuck, and from reading the design, not from fault runs, except
-where it says so:
+What a known answer cannot tell. The two sides of one memory can agree with each other when the same
+permutation is applied to the write and the read address, or to the write and the read data. Such a
+pair of faults can return the right answer, and no detection is claimed. The rest of this list comes
+from a replay of the recorded port accesses with one bit stuck, and from reading the design, not
+from fault runs, except where it says so:
 
 * an enable stuck at 1 adds accesses. ``mem_inst0_bank1.re`` changed no answer in a fault run.
-  The other enables were not tried, and nothing is claimed for them. Only the guard reports such a
-  fault, and only when it is on the SEP side of the point where the bench samples the port;
+  The other enables were not tried, and for them nothing is claimed about the answers. The guard
+  reports such a fault only when it is on the SEP side of the point where the bench samples the
+  port;
 * the address bits above the depth of the INST0 and INST1 channels are constant 0 and unused;
 * bit 23 of each 24-bit coefficient lane (port bits 23, 47, 71 and 95, write and read data) stuck at
   0 changes nothing on any coefficient channel, because the ML-DSA modulus is below 2^23;
 * the same bits stuck at 1 change nothing on ``mem_inst1``, ``mem_inst2`` and the four ``_masked``
-  channels, because every reader of these takes bits [22:0] of a lane or fewer. The secret key
-  encoder reads all 24 bits, from ``mem_inst0_bank0`` and ``mem_inst0_bank1`` only.
+  channels, because every reader of these takes bits [22:0] of a lane or fewer. On
+  ``mem_inst0_bank0`` and ``mem_inst0_bank1`` the signature encoder takes all 24 bits, so there the
+  fault reaches the signature that CHK-ABRMEM-SIGN compares. The secret key encoder takes 24 bits
+  too, but no check reads the private key that it writes.
 
 CCACHE_DISABLE=1 python3 tools/dv/run_dv.py --dut smu \\
     --items smu_sep_abr_mem_kat_test --target compile_smu_chiplet
@@ -637,8 +642,8 @@ class smu_sep_abr_mem_kat_test_seq(smu_sep_reset_inflight_test_seq):
         ]
         if idle:
             self._guard_fail(
-                f"GUARD-{self.TAG}-PORTS: enables that did not both rise and fall: {idle}; the "
-                "operations did not use these channels, or a fault holds the enable"
+                f"GUARD-{self.TAG}-PORTS: enables that did not both rise and fall: {idle}; no "
+                "access moved them up to here, or a fault holds them"
             )
         else:
             self._log(f"GUARD-{self.TAG}-PORTS: every write and read enable rose and fell")

@@ -17,7 +17,8 @@ with the register values and the order of the SEP bench's driver
 (``hw/sys/sep/dv/fw/drivers/sep_entropy.h``). Two steps of that driver are omitted: the TRNG reset
 pulse in SW_RESET_N, and the first write after it, the reset value to CLOCK_GATE_CTRL.
 ``+esrc_noise_force`` drives the raw noise the ring oscillators do not produce in simulation. That
-part is stimulus and is not graded.
+part is stimulus and its random numbers are not graded. An entropy boot phase that does not end
+fails CHK-OTBNMEM-IDLE, because OTBN cannot become idle without it.
 
 S1  SETUP: the aperture, the egress filter, the SW_RESET_N read and the scratch-SRAM zeroing wait
     of the parent.
@@ -34,12 +35,13 @@ address wires move a word and find it again. The rest of this list comes from a 
 recorded port accesses with one bit stuck, and from reading the design. No fault run proves it. The
 check bits, [38:32] of each word, are not graded in the write data, the read data and the write
 mask: OTBN reports no memory error for a bus read, and the bridge to AXI passes on only the 32 data
-bits and the error flag. A stuck address bit is seen only when two walked
-words then share a row. That holds for every IMEM address bit and for DMEM address bits 0 to 7. The
-address scrambling gives DMEM bits 8 and 9 no such pair in the half of DMEM that the bus reaches,
-so a stuck one is not seen. The write mask of IMEM is all ones for every legal write, so a mask bit
-stuck at 1 changes nothing. An enable stuck at 1 adds reads; only the port guard reports it, and
-only when the fault is on the SEP side of the point where the bench samples the port.
+bits and the error flag. A stuck address bit is seen only when two walked words then share a row.
+That holds for every IMEM address bit and for DMEM address bits 0 to 7. The address scrambling gives
+DMEM bits 8 and 9 no such pair in the half of DMEM that the bus reaches, so a stuck one is not seen.
+The write mask of IMEM is all ones for every legal write, so a mask bit stuck at 1 changes nothing.
+An enable stuck at 1 adds reads. It was not tried, and nothing is claimed about the words read; the
+port guard reports it only when the fault is on the SEP side of the point where the bench samples
+the port.
 
 CCACHE_DISABLE=1 python3 tools/dv/run_dv.py --dut smu \\
     --items smu_sep_otbn_mem_walk_test --target compile_smu_chiplet
