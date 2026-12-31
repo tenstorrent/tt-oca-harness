@@ -41,7 +41,9 @@ Architecture); ``hw/sys/sep/regs/gen/adoc/blocks/sep_reset_ctrl.adoc``
 DECERR); ``hw/ip/key_manager/doc/index.adoc:63`` and
 ``hw/ip/key_manager/doc/architecture.adoc:625-626`` (an error sets
 ``AXI_SLVERR`` or ``AXI_DECERR`` in ``IRQ_STATUS``); ``km_csr.rdl``
-(``IRQ_STATUS.AXI_DECERR`` sticky, write 1 to clear; ``VERSION`` reset).
+(``IRQ_STATUS.AXI_DECERR`` sticky, write 1 to clear; ``VERSION`` reset);
+``hw/sys/smc/doc/dfd.adoc`` (External and SEP Lanes: the isolation sequencer states on
+the SEP debug bus).
 
 Stimulus. All accesses go out on the CPU-LSU master (``s_axi``). Leg A walks a
 drawn partition of the six engine domains (at least one step with two or more
@@ -90,7 +92,8 @@ request and isolate-complete vectors (``crypto_isolate_req_probe_o``,
 ``crypto_isolated_probe_o``), read in the bench index of
 ``env/sep_reset_taps.py``, and the slave-side handshakes of the 14 isolate
 stages (``iso_slv_{aw,ar,b,r}_hs_probe_o``, ``iso_slv_{b,r}resp_probe_o``,
-``iso_slv_{ar,aw}_valid_probe_o``). The handshakes of ``s_axi`` and its AWVALID and
+``iso_slv_{ar,aw}_valid_probe_o``). The DUT port ``ext_debug_bus_o`` carries the
+sequencer state of each domain on its lane 14. The handshakes of ``s_axi`` and its AWVALID and
 AWID are sampled on the same clock as the taps. Leg C also samples the Key Manager key-path AW channel
 (``km_key_aw_{valid,ready}_o``, KM-BUS) and reads the POKE results through
 ``km_sram_probe_o`` (KM-RESULT).
@@ -274,6 +277,16 @@ Checkers (log shape ``CHK-<ID> PASS|FAIL: ...``):
                     arrival stays logged only.
   CHK-ISO-PATHS     the isolate requests that rise from the baseline equal the
                     table set of the victims written.
+  CHK-ISO-DBG-STATE leg B, one line per domain: the 2-bit sequencer state of the
+                    domain on ``ext_debug_bus_o`` lane 14 (0 reset, 1 drain, 2 run),
+                    read on every ``clk_i`` edge. The first sample after bring-up is
+                    the RDL default of the ``SW_RESET_N`` field. In each pass that
+                    resets the domain the state steps 2, 1, 0, 2: to 1 after its
+                    assert write, to 0 by the start of the isolated window, and back
+                    to 2 after its release write. In every other pass it holds 2, or 0
+                    for the held Key Manager. The first Key Manager release steps
+                    0, 2. X, Z and the value 3 fail. Lane bits 15:14 are logged only
+                    (``INFO-ISO-DBG-LANE``).
   CHK-ISO-KEY-DRAIN leg C, every destination: every key-share write that the
                     slave side of the destination's key-path isolate stage
                     accepted before the isolate request rose has its B there
@@ -401,6 +414,14 @@ KEYP = {
     "trng": (),
     "km": ("km_otbn", "km_aes", "km_hmac", "km_kmac", "km_abr", "km_efuse"),
 }
+
+
+# hw/sys/smc/doc/dfd.adoc, External and SEP Lanes: SEP debug bus lane k is bits
+# [16k+15:16k] and shows on SMC lane 32+k. SMC lane 46 carries the isolation sequencer
+# states, 2 bits per domain in SW_RESET_N order.
+DBG_LANE = 46 - 32
+DBG_LANE_W = 16
+DBG_RESET, DBG_DRAIN, DBG_RUN = 0, 1, 2
 
 
 def _mask(names) -> int:
@@ -974,6 +995,56 @@ class IsoSlvLog:
         return bool((self.km_wait.get(tap_clk + off, 0) >> port) & 1)
 
 
+class IsoDbgLog:
+    """Per-clock record of the isolation sequencer states on ``ext_debug_bus_o``.
+
+    Reads the port on every rising edge of ``clk_i`` in the read-only phase and drives
+    nothing. ``chg[k]`` holds ``(clk, value)`` at the first sample and at each change of
+    the 2-bit field ``k`` of the lane, with None for a value that has an X or Z bit. Only
+    this lane is decoded, so an unknown bit elsewhere on the bus has no effect.
+    """
+
+    def __init__(self, dut) -> None:
+        self.dut = dut
+        self.clk = 0
+        self.chg: list[list[tuple[int, int | None]]] = [[] for _ in range(DBG_LANE_W // 2)]
+        self._task = None
+
+    async def _run(self) -> None:
+        d = self.dut
+        prev = None
+        while True:
+            await RisingEdge(d.clk_i)
+            await ReadOnly()
+            self.clk += 1
+            bits = str(d.ext_debug_bus_o.value)
+            top = len(bits) - DBG_LANE * DBG_LANE_W
+            lane = bits[top - DBG_LANE_W : top]
+            if lane == prev:
+                continue
+            prev = lane
+            for k, rec in enumerate(self.chg):
+                pair = lane[DBG_LANE_W - 2 * k - 2 : DBG_LANE_W - 2 * k]
+                val = int(pair, 2) if set(pair) <= {"0", "1"} else None
+                if not rec or rec[-1][1] != val:
+                    rec.append((self.clk, val))
+
+    def start(self) -> "IsoDbgLog":
+        self._task = cocotb.start_soon(self._run())
+        return self
+
+    async def stop(self) -> None:
+        if self._task is not None:
+            self._task.cancel()
+            self._task = None
+
+    def states(self, k: int, start: int, off: int) -> list[tuple[int, int | None]]:
+        """Field ``k`` at tap clock ``start`` and each change after it, in tap clocks."""
+        rec = [(c - off, v) for c, v in self.chg[k]]
+        held = [v for c, v in rec if c <= start]
+        return [(start, held[-1] if held else None)] + [(c, v) for c, v in rec if c > start]
+
+
 class PassView:
     """Queries over the shared tap and channel watchers from one mark, in tap clocks.
 
@@ -1086,6 +1157,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         "CHK-ISO-DRAIN",
         "CHK-ISO-DRAIN-RESP",
         "CHK-ISO-PATHS",
+        "CHK-ISO-DBG-STATE",
         "CHK-ISO-ACK-AFTER-DRAIN",
         "CHK-ISO-WR-SLVERR",
         "CHK-SWRST-HOLD",
@@ -1593,6 +1665,9 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         self.taps = SepResetTaps(dut).start()
         self.chan = SepAxiChanMon("s_axi", dut).start()
         self.isolog = IsoSlvLog(dut).start()
+        self.dbglog = IsoDbgLog(dut).start()
+        # domain -> one (ok, text) per leg B phase, for CHK-ISO-DBG-STATE
+        self.dbg_seen: dict[str, list[tuple[bool, str]]] = {v: [] for v in IPRST}
         self.taps.log_map(self.logger)
         self.late_fail: list[str] = []
         self.post_reach: dict[str, int] = {"hmac": 0, "kmac": 0, "abr": 0}
@@ -1616,6 +1691,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             await ReadOnly()
             self.off = self.chan.clk - self.taps.iso_req.clk
             self.iso_off = self.isolog.clk - self.taps.iso_req.clk
+            self.dbg_off = self.dbglog.clk - self.taps.iso_req.clk
             self.logger.info(
                 "INFO-CLOCKS: chan_mon_clk=%d tap_clk=%d offset=%d iso_stage_offset=%d",
                 self.chan.clk,
@@ -1636,6 +1712,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             await self.taps.stop()
             await self.chan.stop()
             await self.isolog.stop()
+            await self.dbglog.stop()
         self.logger.info(
             "INFO-ISO-DRAIN-POST-REACH: graded passes per domain %s",
             " ".join(f"{k}={v}" for k, v in self.post_reach.items()),
@@ -1968,10 +2045,12 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             for p in PROBES_B[d]:
                 if p.name not in self.armed:
                     await self._arm(p)
+        view = PassView(self.taps, self.chan, self.off)
         await self.start_seq(sep_km_release_seq("km_release"))
         self.sw = SW_RESET_N_RELEASE_KM & SW_FIELDS
         await self._wait_ip(IPRST["km"], 1, "Key Manager release")
         await self._wait_ack(KM_KEY_HKA, 0, "Key Manager key paths after release")
+        self._dbg_phase("km_release", view, {"km": (None, None, view.beats("aw")[0][0])})
         await self._calibrate_drain_placement()
         for name in ("otbn", "aes", "hmac", "kmac", "abr", "pair0", "pair1"):
             await self._pass(self.plan.passes[name])
@@ -1983,6 +2062,66 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         await self._pass(self.plan.passes["trng"], baseline=KM_SET)
         await self._sw_write_seq(self.sw | KM_BIT)
         await self._wait_ip(IPRST["km"], 1, "Key Manager release after TRNG")
+        self._grade_dbg_state()
+
+    def _dbg_phase(
+        self,
+        phase: str,
+        view: PassView,
+        moves: dict[str, tuple[int | None, int | None, int | None]],
+        held: tuple[str, ...] = (),
+    ) -> None:
+        """Record the debug-bus state steps of every domain from the mark of ``view`` to now.
+
+        ``moves`` gives, per domain written in the phase, the tap clocks of its assert write,
+        of the latest clock at which the state may still reach 0, and of its release write.
+        A domain with no assert write starts in reset. ``held`` names the domains in reset for
+        the whole phase; every other domain runs.
+        """
+        start = view.m["iso_req"].clk
+        for dom, k in IPRST.items():
+            seen = self.dbglog.states(k, start, self.dbg_off)
+            vals = [v for _, v in seen]
+            if dom not in moves:
+                want = [DBG_RESET if dom in held else DBG_RUN]
+                ok = vals == want
+                text = f"{phase}:steady"
+            else:
+                aw, low_by, rel_aw = moves[dom]
+                want = [DBG_RUN, DBG_DRAIN, DBG_RESET, DBG_RUN]
+                if aw is None:
+                    want = want[2:]
+                ok = vals == want and rel_aw is not None and seen[-1][0] > rel_aw
+                if ok and aw is not None:
+                    ok = seen[1][0] > aw and seen[2][0] <= low_by
+                text = f"{phase}:assert_aw={aw}/window={low_by}/release_aw={rel_aw}"
+            steps = ",".join(f"{'X' if v is None else v}@{c}" for c, v in seen[:8])
+            text += f"/states={steps}/want={','.join(map(str, want))}"
+            self.dbg_seen[dom].append((ok, text))
+
+    def _grade_dbg_state(self) -> None:
+        """CHK-ISO-DBG-STATE: one line per domain over every phase of leg B."""
+        n_phases = len(self.plan.passes) + 2  # the Key Manager release and its pass
+        for dom, k in IPRST.items():
+            want0 = DBG_RUN if (SW_DEFAULT >> k) & 1 else DBG_RESET
+            first = self.dbglog.chg[k][0][1] if self.dbglog.chg[k] else None
+            recs = self.dbg_seen[dom]
+            bad = [text for ok, text in recs if not ok]
+            moved = [text for ok, text in recs if ok and ":steady" not in text]
+            steady = sum(ok for ok, text in recs if ":steady" in text)
+            self._chk_late(
+                "CHK-ISO-DBG-STATE",
+                first == want0 and not bad and bool(moved) and len(recs) == n_phases,
+                f"dom={dom} ext_debug_bus_o[{DBG_LANE * DBG_LANE_W + 2 * k + 1}:"
+                f"{DBG_LANE * DBG_LANE_W + 2 * k}] first={first} want_first={want0} "
+                f"phases={len(recs)}/{n_phases} steady_ok={steady} bad={len(bad)} "
+                + "; ".join((bad or moved)[:3]),
+            )
+        self.logger.info(
+            "INFO-ISO-DBG-LANE: lane %d bits 15:14 values seen %s",
+            DBG_LANE,
+            sorted({str(v) for _, v in self.dbglog.chg[-1]}),
+        )
 
     async def _calibrate_drain_placement(self) -> None:
         """Latencies that place a host transaction at the isolate stage of OTBN, AES and EDN.
@@ -2638,6 +2777,15 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
             rise = view.ip_rise_after(IPRST[v], fall[v])
             falls = view.ack_falls(TABLE[v] & ~baseline, first_write - 1)
             rel[v] = (aw_c, rise, falls)
+        self._dbg_phase(
+            pd.name,
+            view,
+            {
+                v: (sw_aw[i][0] if i < len(sw_aw) else None, win["start_cyc"], rel[v][0])
+                for i, v in enumerate(pd.victims)
+            },
+            held=("km",) if baseline else (),
+        )
         # Post-release probe reads (control: the path answers again).
         post_ok: dict[str, list[tuple[bool, str]]] = {}
         for v in pd.victims:
@@ -2793,6 +2941,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         await self._resp(ev, "km pass assert write")
         self.sw &= ~KM_BIT
         await self._wait_ip(IPRST["km"], 0, "km pass reset")
+        low_by = view.cyc
         fall = view.ip_fall(IPRST["km"])
         while view.cyc < fall + self.plan.km_hold:
             await RisingEdge(dut.clk_i)
@@ -2822,6 +2971,7 @@ class sep_sw_reset_isolation_matrix_test(sep_base_test):
         rise = view.ip_rise_after(IPRST["km"], fall)
         falls = view.ack_falls(KM_SET, first_write - 1)
         rel_aw = aw[aw_idx][0] if aw_idx < len(aw) else None
+        self._dbg_phase("km", view, {"km": (first_write, low_by, rel_aw)})
         self._obs_skew("km", "km", rise, falls)
         self._chk(
             "CHK-ISO-REL",

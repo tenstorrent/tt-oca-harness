@@ -14,12 +14,12 @@ Contract (``hw/sys/sep/doc/port_table.adoc``, ``test_en_i``, ``scan_rst_ni``,
 Controller; ``hw/sys/sep/doc/clk_rst.adoc``, Reset Architecture;
 ``hw/sys/sep/doc/test_mode.adoc``, Entry and Exit):
 
-* While ``test_en_i`` is high, ``scan_rst_ni`` replaces the 16 nets
+* While ``test_en_i`` is high, ``scan_rst_ni`` replaces the 17 nets
   ``sep_reset_n``, ``sep_cpu_reset_n``, ``ip_rst_n[6:0]`` (each scan bypass
   mux), ``aon_rst_n``, ``km_cond_rst[1:0]``, ``refcnt_rst[1:0]``,
-  ``sep_wdt_reset_n`` and ``efuse_rst_sync``. The reset controller section
-  (``reset_controller.adoc:86``) lists all of them except ``refcnt_rst[1:0]``
-  and ``efuse_rst_sync``;
+  ``refcnt_settle_rst``, ``sep_wdt_reset_n`` and ``efuse_rst_sync``. The reset
+  controller section (``reset_controller.adoc:86``) lists all of them except
+  ``refcnt_rst[1:0]``, ``refcnt_settle_rst`` and ``efuse_rst_sync``;
   ``sep_wdt_reset_n`` is the output of the scan bypass
   ``u_sep_wdt_rst_scan_bypass``, and with ``test_en_i`` low it is the 2-flop
   capture of ``wdt_rst_ni``, which ``rst_ni`` resets. ``refcnt_rst[1:0]`` are the
@@ -28,7 +28,9 @@ Controller; ``hw/sys/sep/doc/clk_rst.adoc``, Reset Architecture;
   DFT") covers them. Their input reset is ``sep_reset_n``, which the scan
   reset also replaces, so they go low with or without the bypass; without it
   they rise only after their 16-flop synchronizer, which the check after the
-  release catches. ``efuse_rst_sync`` is the output of the eFuse interface
+  release catches. ``refcnt_settle_rst`` is the ``clk_i`` synchronizer output that
+  resets the load-settled pulse of the reference counter; the same port row covers
+  it. ``efuse_rst_sync`` is the output of the eFuse interface
   reset synchronizer; the same port row covers it, and
   ``hw/ip/efuse/doc/architecture.adoc:19-21`` states that while ``test_en_i``
   is high ``scan_rst_ni`` replaces that reset and its synchronizer flops. With
@@ -38,11 +40,20 @@ Controller; ``hw/sys/sep/doc/clk_rst.adoc``, Reset Architecture;
   not in the path). With ``test_en_i`` low, ``scan_rst_ni`` has no effect.
 * "Replaces" and "selects" (``reset_controller.adoc:85-87``,
   ``clk_rst.adoc:91-92``) make each net equal ``scan_rst_ni`` whatever its
-  functional reset is, so with ``scan_rst_ni`` = 1 and ``test_en_i`` = 1 the 16
+  functional reset is, so with ``scan_rst_ni`` = 1 and ``test_en_i`` = 1 the 17
   nets stay high while ``rst_ni``, which is in the functional cone of every one
   of them, is low.
 * ``test_en_i`` and ``secure_tm_req_i`` are separate ports: ``secure_tm_o``
   does not follow ``test_en_i``.
+* The entropy-source rings stay off while ``test_en_i`` is high
+  (``doc/integrator/src/smu-sep.adoc:173``;
+  ``hw/ip/entropy_source/doc/architecture.adoc:73``; ``port_table.adoc:44``). With
+  it low they follow ``RING_OSC_ENABLE``, whose RDL reset enables every ring.
+* While ``test_en_i`` is high, ``scan_rst_ni`` also resets the two flops of the
+  eFuse interface reset synchronizer, and ``test_en_i`` changes only while
+  ``scan_rst_ni`` is low and the functional resets are stable
+  (``hw/ip/efuse/doc/architecture.adoc:18-22``). So after ``test_en_i`` falls the
+  reset stays low until the second ``clk_i`` edge.
 
 ``clk_wdt_i`` runs at 8 ``clk_i`` periods with a fixed phase of 5 percent of a
 ``clk_i`` period after a ``clk_i`` rising edge, so a ``clk_wdt_i`` edge never
@@ -50,20 +61,34 @@ falls on a ``clk_i`` edge or on the drawn release point. The hold interval H
 (32 ``clk_i`` cycles, at least two ``clk_wdt_i`` periods) is a test parameter.
 
 Checkers:
-  CHK-SCAN-IDLE     test_en_i=0: the 16 nets stay high on every clk_i edge from
+  CHK-SCAN-IDLE     test_en_i=0: the 17 nets stay high on every clk_i edge from
                     the scan_rst_ni fall to the end of the hold after its rise.
-  CHK-SCAN-REPLACE  test_en_i=1: the 16 nets are low on every clk_i edge
+  CHK-SCAN-REPLACE  test_en_i=1: the 17 nets are low on every clk_i edge
                     while scan_rst_ni is low and high with scan_rst_ni=1;
                     sep_reset_n and aon_rst_n rise before the next clk_i and
                     clk_wdt_i edge. Other rise offsets: INFO-SCAN-OFFSET.
   CHK-STRAP-INDEP   secure_tm_o does not move across the test_en_i toggles, at
                     strap 1 and at strap 0.
-  CHK-SCAN-OVERRIDE test_en_i=1 and scan_rst_ni=1: the 16 nets are high on every
+  CHK-SCAN-OVERRIDE test_en_i=1 and scan_rst_ni=1: the 17 nets are high on every
                     clk_i edge from the rst_ni fall to the end of the hold
                     after its rise. Its control CTRL-SCAN-OVERRIDE-LIVE runs
                     first: with test_en_i=0 the same rst_ni pulse takes each of
-                    the 16 nets low on at least one edge, so a net that rst_ni
+                    the 17 nets low on at least one edge, so a net that rst_ni
                     does not move fails the leaf before the check.
+  CHK-RING-TEST-OFF the shared sample-clock enable and the 12 noise-ring enables at
+                    the ring array inputs (esrc_ring_ctrl_probe_o) read their RDL
+                    reset value, all 1, with test_en_i=0 before leg B and after the
+                    last cold reset, and all 0 on every clk_i edge of the hold with
+                    test_en_i=1 and scan_rst_ni=1. One line per point. The detunes at
+                    test_en_i=1 are logged only (INFO-RING-DETUNE).
+  CHK-SCAN-EXIT     test_en_i falls on a clk_i falling edge with scan_rst_ni=0 and
+                    the functional reset inputs high: efuse_rst_sync is 0 in that
+                    time step and after the first clk_i rising edge, and 1 after the
+                    second. Control CTRL-SCAN-EXIT: before the fall, test_en_i is 1,
+                    scan_rst_ni is 0, rst_ni, fuse sense done and
+                    ext_boot_seq_done_i are 1 and the net is 0.
+CHK-SCAN-REPLACE, CHK-RING-TEST-OFF and CHK-SCAN-EXIT log each FAIL line and the leaf
+fails after the last step.
 
 Each stimulus has a CTRL line read at the ``u_dut`` input ports: CTRL-STRAP-INDEP
 (the ``test_en_i`` values seen across each toggle sequence), CTRL-SCAN-IDLE and
@@ -82,8 +107,10 @@ nets low on an edge with ``rst_ni`` low).
 
 The graded window (owner code of this test) is open from the first test_en_i
 toggle to the end of leg B, and closed for the rst_ni pulse of the strap-0 boot,
-for the Key Manager release and the live rst_ni control, and for leg C. After leg C the leaf lowers
-test_en_i and takes a cold reset, so it ends in functional mode.
+for the Key Manager release and the live rst_ni control, and for the scan exit leg and
+leg C. After leg C the leaf lowers test_en_i with scan_rst_ni low and takes a cold reset, so
+it ends in functional mode. The test_en_i toggles of CHK-STRAP-INDEP and the rise before
+leg B keep scan_rst_ni high.
 """
 
 from __future__ import annotations
@@ -92,18 +119,19 @@ from typing import Any
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge, Timer
+from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge, Timer
 from cocotb.utils import get_sim_time
 from env.sep_edge_timer import SepEdgeTimer, SepPinEdgeCounter
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_seeded_rng import SepSeededRng
 from env.sep_test_en_walk import CLASS_NAMES, PIN_BOUND, pin_value, walk_test_en_pins
 from sep_base_test import sep_base_test
+from sep_reg_meta import RegBlock
 from seq_lib.sep_sw_reset_seq import SepSwReset
 
 TEST = "sep_scan_reset_override_test"
 
-# The 16 replaced nets and their tb_top taps (bit 0 of km_cond_rst_probe_o is
+# The 17 replaced nets and their tb_top taps (bit 0 of km_cond_rst_probe_o is
 # rst_warm_sync_n, bit 1 rst_cold_aasd_n; bit 0 of refcnt_rst_n_probe_o is the
 # clk_i side of the reference counter, bit 1 the clk_ref_i side).
 NETS: tuple[tuple[str, str, int | None], ...] = (
@@ -121,10 +149,27 @@ NETS: tuple[tuple[str, str, int | None], ...] = (
     ("km_cond_rst[1]", "km_cond_rst_probe_o", 1),
     ("refcnt_rst[0]", "refcnt_rst_n_probe_o", 0),
     ("refcnt_rst[1]", "refcnt_rst_n_probe_o", 1),
+    ("refcnt_settle_rst", "refcnt_settle_rst_n_probe_o", None),
     ("sep_wdt_reset_n", "sep_wdt_reset_n_probe_o", None),
     ("efuse_rst_sync", "efuse_rst_sync_probe_o", None),
 )
 N_NETS = len(NETS)
+
+# Enables at the ring array inputs, one character per bit: the shared sample-clock
+# enable, then noise enables 11 to 0. With test_en_i = 0 they carry the RDL reset of
+# RING_OSC_ENABLE, which this leaf never writes; the shared ring is on when any
+# SAMPLE_CLK_ENABLE bit is set (entropy_source.rdl:563-571).
+_ESRC = RegBlock("ENTROPY_SOURCE")
+N_RINGS = _ESRC.field_width("RING_OSC_ENABLE", "ENABLE")
+RING_ON = (
+    f"{int(_ESRC.field_reset('RING_OSC_ENABLE', 'SAMPLE_CLK_ENABLE') != 0)}"
+    f"{_ESRC.field_reset('RING_OSC_ENABLE', 'ENABLE'):0{N_RINGS}b}"
+)
+RING_OFF = "0" * (1 + N_RINGS)
+
+# clk_i rising edges from the test_en_i fall to the efuse_rst_sync release
+# (hw/ip/efuse/doc/architecture.adoc:18-22).
+EXIT_CLKS = 2
 
 H = 32  # hold interval in clk_i cycles (at least two clk_wdt_i periods)
 TEST_EN_SEQ = (0, 1, 0)  # test_en_i values of each toggle sequence
@@ -154,7 +199,15 @@ class sep_scan_reset_override_test(sep_base_test):
         "CHK-SCAN-REPLACE",
         "CHK-STRAP-INDEP",
         "CHK-SCAN-OVERRIDE",
+        "CHK-RING-TEST-OFF",
+        "CHK-SCAN-EXIT",
     )
+
+    def _fail(self, chk: str, text: str) -> None:
+        """Log a FAIL line; the leaf fails with every such line after the last step."""
+        msg = f"{chk} FAIL{text}"
+        self.logger.error(msg)
+        self.fails.append(msg)
 
     # -- taps -------------------------------------------------------------------
 
@@ -172,6 +225,28 @@ class sep_scan_reset_override_test(sep_base_test):
     def _net_names(rows: list[tuple[int, list[str]]]) -> str:
         """``net=`` field of a FAIL line: every net named in ``rows``."""
         return "net=" + ",".join(sorted({n for _t, names in rows for n in names}))
+
+    def _ring_sample(self) -> tuple[int, str]:
+        """``u_dut.test_en_i`` and the ring enables (``RING_ON`` form, X and Z kept)."""
+        dut = cocotb.top
+        bits = str(dut.esrc_ring_ctrl_probe_o.value)
+        shared = len(bits) - 1 - 2 * N_RINGS
+        return self.rd(dut.u_dut.test_en_i), bits[shared] + bits[len(bits) - N_RINGS :]
+
+    def _grade_ring(self, point: str, test_en: int, samples: list[tuple[int, str]]) -> None:
+        """CHK-RING-TEST-OFF at one point; ``samples`` are ``_ring_sample`` values."""
+        want = (test_en, RING_OFF if test_en else RING_ON)
+        bad = [x for x in samples if x != want]
+        te, got = bad[0] if bad else want
+        line = (
+            f": point={point} u_dut.test_en_i={te} shared_enable={got[0]} "
+            f"noise_enable=0b{got[1:]} expected test_en_i={test_en} shared_enable={want[1][0]} "
+            f"noise_enable=0b{want[1][1:]} samples={len(samples)} bad={len(bad)}"
+        )
+        if samples and not bad:
+            self.logger.info("CHK-RING-TEST-OFF PASS%s", line)
+        else:
+            self._fail("CHK-RING-TEST-OFF", line)
 
     async def _wait_tap(self, port: str, bound: int) -> int:
         sig = getattr(cocotb.top, port)
@@ -388,11 +463,75 @@ class sep_scan_reset_override_test(sep_base_test):
             "fell": fell,
         }
 
+    def _exit_sample(self) -> dict[str, str]:
+        """The scan exit controls and the efuse_rst_sync tap, X and Z kept."""
+        dut = cocotb.top
+        sigs = {
+            "test_en_i": dut.u_dut.test_en_i,
+            "scan_rst_ni": dut.u_dut.scan_rst_ni,
+            "rst_ni": dut.u_dut.rst_ni,
+            "sense_done": dut.sep_fuse_sense_done_o,
+            "ext_boot_seq_done_i": dut.ext_boot_seq_done_i,
+            "efuse_rst_sync": dut.efuse_rst_sync_probe_o,
+        }
+        return {name: str(sig.value) for name, sig in sigs.items()}
+
+    async def _scan_exit(self) -> None:
+        """CHK-SCAN-EXIT: lower test_en_i with scan_rst_ni low, then enter test mode again.
+
+        Entered and left with ``test_en_i`` = 1 and ``scan_rst_ni`` = 1. Every pin moves on a
+        ``clk_i`` falling edge, and the functional reset inputs stay high.
+        """
+        dut = cocotb.top
+        await FallingEdge(dut.clk_i)
+        dut.scan_rst_ni_i.value = 0
+        await RisingEdge(dut.clk_i)
+        await ReadOnly()
+        before = self._exit_sample()
+        held = {"scan_rst_ni": "0", "rst_ni": "1", "sense_done": "1", "ext_boot_seq_done_i": "1"}
+        ctrl = " ".join(f"{k}={v}" for k, v in before.items())
+        ctrl_ok = before == {"test_en_i": "1", **held, "efuse_rst_sync": "0"}
+        if ctrl_ok:
+            self.logger.info("CTRL-SCAN-EXIT: before the test_en_i fall %s", ctrl)
+        else:
+            self._fail("CTRL-SCAN-EXIT", f": before the test_en_i fall {ctrl}")
+        await FallingEdge(dut.clk_i)
+        dut.test_en_i.value = 0
+        await ReadOnly()
+        got = [self._exit_sample()]
+        for _ in range(EXIT_CLKS):
+            await RisingEdge(dut.clk_i)
+            await ReadOnly()
+            got.append(self._exit_sample())
+        await FallingEdge(dut.clk_i)
+        dut.test_en_i.value = 1
+        await FallingEdge(dut.clk_i)
+        dut.scan_rst_ni_i.value = 1
+        await RisingEdge(dut.clk_i)
+        want = ["0"] * EXIT_CLKS + ["1"]
+        net = [x["efuse_rst_sync"] for x in got]
+        moved = [
+            f"edge{n}:{k}={x[k]}"
+            for n, x in enumerate(got)
+            for k, v in {"test_en_i": "0", **held}.items()
+            if x[k] != v
+        ]
+        line = (
+            f": test_en_i fell with scan_rst_ni=0; efuse_rst_sync at the fall and after clk_i "
+            f"edges 1 to {EXIT_CLKS}={','.join(net)} expected={','.join(want)} "
+            f"inputs_moved=[{' '.join(moved)}]"
+        )
+        if ctrl_ok and net == want and not moved:
+            self.logger.info("CHK-SCAN-EXIT PASS%s", line)
+        else:
+            self._fail("CHK-SCAN-EXIT", line)
+
     # -- leaf -----------------------------------------------------------------------
 
     async def _release_baseline(self) -> None:
-        """Release the Key Manager, wait for the km_cond_rst, refcnt_rst and
-        efuse_rst_sync taps, and require all 16 nets high (INFO-SCAN-BASELINE)."""
+        """Release the Key Manager, wait for the km_cond_rst, refcnt_rst,
+        refcnt_settle_rst and efuse_rst_sync taps, and require all 17 nets high
+        (INFO-SCAN-BASELINE)."""
         dut = cocotb.top
         swrst = SepSwReset(self)
         swrst.value = await swrst.read_back()
@@ -412,6 +551,8 @@ class sep_scan_reset_override_test(sep_base_test):
             await ReadOnly()
             if self.rd(dut.refcnt_rst_n_probe_o, allow_unknown=True) == 0x3:
                 break
+        # refcnt_settle_rst follows the clk_ref_i side through its clk_i synchronizer.
+        await self._wait_tap("refcnt_settle_rst_n_probe_o", TAP_BOUND)
         # efuse_rst_sync needs fuse sense done, ext_boot_seq_done_i and rst_ni.
         await self._wait_tap("efuse_rst_sync_probe_o", TAP_BOUND)
         await ReadOnly()
@@ -458,6 +599,7 @@ class sep_scan_reset_override_test(sep_base_test):
         self.test_en_toggles: dict[int, int] = {}
         self.strap_toggles = 0
         self.pin_stuck: set[str] = set()
+        self.fails: list[str] = []
 
         # Step 2: boot with real fuse sense and the strap at 1.
         self.write_efuse_image(self.select_efuse_image())
@@ -540,7 +682,7 @@ class sep_scan_reset_override_test(sep_base_test):
         )
 
         # Step 7: release the Key Manager (set-up, window closed), then the live
-        # control: rst_ni low with test_en_i = 0 takes each of the 16 nets low, so
+        # control: rst_ni low with test_en_i = 0 takes each of the 17 nets low, so
         # CHK-SCAN-OVERRIDE grades nets that rst_ni moves. Then the release again.
         close_graded_window(self.logger)
         await self._release_baseline()
@@ -549,6 +691,9 @@ class sep_scan_reset_override_test(sep_base_test):
         for port in ("dbg_sep_reset_n_o", "sep_cpu_reset_n_o"):
             await self._wait_tap(port, TAP_BOUND)
         await self._release_baseline()
+        await ReadOnly()
+        self._grade_ring("before_leg_b", 0, [self._ring_sample()])
+        await RisingEdge(dut.clk_i)
 
         # Step 8: control A, test_en_i = 0.
         open_graded_window(TEST, self.logger)
@@ -570,50 +715,70 @@ class sep_scan_reset_override_test(sep_base_test):
         # Step 9: leg B, test_en_i = 1.
         await RisingEdge(dut.clk_i)
         dut.test_en_i.value = 1
+        names = [n[0] for n in NETS]
+        n_fails = len(self.fails)
         hold = []
+        ring = []
         for _ in range(H):
             await RisingEdge(dut.clk_i)
             await ReadOnly()
-            hold.append(self._nets())
-        bad = [v for v in hold if not all(v)]
-        assert not bad, f"CHK-SCAN-REPLACE FAIL: a net low with scan_rst_ni=1 test_en_i=1: {bad[0]}"
+            hold.append((int(get_sim_time("ps")), self._nets()))
+            ring.append(self._ring_sample())
+        low = [(t, [names[i] for i, v in enumerate(vals) if v != 1]) for t, vals in hold]
+        low = [x for x in low if x[1]]
+        if low:
+            self._fail(
+                "CHK-SCAN-REPLACE",
+                f" {self._net_names(low)}: net(s) low with scan_rst_ni=1 test_en_i=1 before "
+                f"the scan_rst_ni pulse: {low[:4]}",
+            )
+        self._grade_ring("hold_before_scan_rst_ni_pulse", 1, ring)
+        self.logger.info(
+            "INFO-RING-DETUNE: test_en_i=1 esrc_ring_ctrl_probe_o=0b%s",
+            str(dut.esrc_ring_ctrl_probe_o.value),
+        )
         await RisingEdge(dut.clk_i)
         b = await self._reset_pulse("scan_rst_ni", 1, "CHK-SCAN-REPLACE")
         close_graded_window(self.logger)
-        names = [n[0] for n in NETS]
         # Every clk_i edge from the scan_rst_ni fall to the last edge before the release.
         during = [(t, vals) for t, vals in b["samples"] if b["t_fall"] < t <= b["last_edge"]]
         high = [(t, [names[i] for i, v in enumerate(vals) if v != 0]) for t, vals in during]
         high = [x for x in high if x[1]]
-        assert len(during) == cfg.w and not high, (
-            f"CHK-SCAN-REPLACE FAIL {self._net_names(high)}: net(s) not low with scan_rst_ni=0 "
-            f"test_en_i=1 (edges={len(during)} expected={cfg.w}): {high[:4]}"
-        )
+        if len(during) != cfg.w or high:
+            self._fail(
+                "CHK-SCAN-REPLACE",
+                f" {self._net_names(high)}: net(s) not low with scan_rst_ni=0 test_en_i=1 "
+                f"(edges={len(during)} expected={cfg.w}): {high[:4]}",
+            )
         not_low = [names[i] for i, v in enumerate(b["before_release"]) if v != 0]
-        assert not not_low, (
-            f"CHK-SCAN-REPLACE FAIL net={','.join(not_low)}: net(s) not low on the last clk_i "
-            f"edge before the release (t={b['last_edge']} ps): {not_low}"
-        )
+        if not_low:
+            self._fail(
+                "CHK-SCAN-REPLACE",
+                f" net={','.join(not_low)}: net(s) not low on the last clk_i edge before the "
+                f"release (t={b['last_edge']} ps): {not_low}",
+            )
         after = [(t, vals) for t, vals in b["samples"] if t > b["t_rise"]]
         bad = [(t, [names[i] for i, v in enumerate(vals) if v != 1]) for t, vals in after]
         bad = [x for x in bad if x[1]]
-        assert after and not bad, (
-            f"CHK-SCAN-REPLACE FAIL {self._net_names(bad)}: net(s) not high with scan_rst_ni=1 "
-            f"test_en_i=1 after the release: {bad[:4]}"
-        )
+        if bad or not after:
+            self._fail(
+                "CHK-SCAN-REPLACE",
+                f" {self._net_names(bad)}: net(s) not high with scan_rst_ni=1 test_en_i=1 after "
+                f"the release (samples={len(after)}): {bad[:4]}",
+            )
         t_rise = b["t_rise"]
         clk_e = [t for t in self.pins_clk.edge_times("clk_i") if t > t_rise]
         wdt_e = [t for t in self.pins_clk.edge_times("clk_wdt_i") if t > t_rise]
-        assert clk_e and wdt_e, "CHK-SCAN-REPLACE FAIL: no clock edge recorded after the release"
-        nclk, nwdt = clk_e[0], wdt_e[0]
+        # With no recorded edge the bound is None and the compare below fails.
+        nclk, nwdt = (e[0] if e else None for e in (clk_e, wdt_e))
         r_sep, r_aon = b["rises"]["sep_reset_n"], b["rises"]["aon_rst_n"]
         line = (
             f"nets_low={N_NETS - len(not_low)}/{N_NETS} low_edges={len(during)}; scan_rst_ni rose t={t_rise} "
             f"sep_reset_n rose t={r_sep} next_clk_i_edge t={nclk} aon_rst_n rose t={r_aon} "
             f"next_clk_wdt_i_edge t={nwdt}"
         )
-        assert r_sep is not None and r_sep < nclk, f"CHK-SCAN-REPLACE FAIL: {line}"
-        assert r_aon is not None and r_aon < nwdt, f"CHK-SCAN-REPLACE FAIL: {line}"
+        if None in (r_sep, nclk, r_aon, nwdt) or r_sep >= nclk or r_aon >= nwdt:
+            self._fail("CHK-SCAN-REPLACE", f": {line}")
         for name in names:
             if name in ("sep_reset_n", "aon_rst_n"):
                 continue
@@ -624,9 +789,13 @@ class sep_scan_reset_override_test(sep_base_test):
                 r,
                 None if r is None else r - t_rise,
             )
-        self.logger.info("CHK-SCAN-REPLACE PASS: %s", line)
+        if not any(f.startswith("CHK-SCAN-REPLACE") for f in self.fails[n_fails:]):
+            self.logger.info("CHK-SCAN-REPLACE PASS: %s", line)
 
-        # Step 10: leg C, rst_ni low with test_en_i = 1 and scan_rst_ni = 1 (window
+        # Step 10: scan exit. No functional reset input has moved since step 7.
+        await self._scan_exit()
+
+        # Step 11: leg C, rst_ni low with test_en_i = 1 and scan_rst_ni = 1 (window
         # closed). Every net stays high on every edge.
         c = await self._reset_pulse("rst_ni", 1, "CHK-SCAN-OVERRIDE")
         low = [(t, [names[i] for i, v in enumerate(vals) if v != 1]) for t, vals in c["samples"]]
@@ -647,12 +816,28 @@ class sep_scan_reset_override_test(sep_base_test):
             len(c["samples"]),
         )
 
-        # Step 11: back to functional mode: test_en_i low, then a cold reset (not graded).
-        await RisingEdge(dut.clk_i)
+        # Step 12: back to functional mode: test_en_i low while scan_rst_ni is low, then a
+        # cold reset.
+        await FallingEdge(dut.clk_i)
+        dut.scan_rst_ni_i.value = 0
+        await FallingEdge(dut.clk_i)
         dut.test_en_i.value = 0
+        await ReadOnly()
+        self.logger.info(
+            "INFO-TEST-EN-EXIT: u_dut.test_en_i=%s with u_dut.scan_rst_ni=%s",
+            dut.u_dut.test_en_i.value,
+            dut.u_dut.scan_rst_ni.value,
+        )
+        await FallingEdge(dut.clk_i)
+        dut.scan_rst_ni_i.value = 1
         await self.pulse_rst_ni(
             hold_cycles=RST_PULSE, release_bound=TAP_BOUND, max_sense_cycles=SENSE_BOUND
         )
         for port in ("dbg_sep_reset_n_o", "sep_cpu_reset_n_o"):
             await self._wait_tap(port, TAP_BOUND)
+        await self._wait_tap("trng_gated_rst_n_probe_o", TAP_BOUND)
+        await ReadOnly()
+        self._grade_ring("after_cold_reset", 0, [self._ring_sample()])
+        if self.fails:
+            raise AssertionError("; ".join(self.fails))
         self.result_pass(TEST, seed, len(self.required_evidence))
