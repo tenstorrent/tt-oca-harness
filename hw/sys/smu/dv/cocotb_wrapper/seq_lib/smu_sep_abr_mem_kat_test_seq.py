@@ -5,8 +5,8 @@
 The Adams Bridge memories are not inside the SEP: the engine's thirteen memory channels leave
 the SEP as ``abr_mem_req_o`` / ``abr_mem_rsp_i``, cross ``sep_dtp_wrap`` and ``smu``, and end in
 the memory macros of ``sep_ip_integration``. The engine keeps its keys, coefficients, signature
-and public key there, so a port bit that is stuck, missing or crossed on one side of a channel
-changes an answer when an operation uses it. "What a known answer cannot tell" below lists the
+and public key there, so most single port bits that are stuck, missing or crossed on one side of a
+channel change an answer or a word read back. "What a known answer cannot tell" below lists the
 faults that change none.
 
 Bring-up and the aperture are those of ``smu_sep_reset_inflight_test``: TEST_DEV posture, the SEP
@@ -22,10 +22,14 @@ Sources of the expected values:
   signature, so its result is not the submitted hash. Its z is in range (largest coefficient 524047,
   bound 524168) and its hint is well formed, so the verification must compute the hash. Neither 0,
   nor the complement of the submitted hash, nor the result of the valid case is that hash. Every
-  other wrong value passes;
+  other wrong value passes. What 0 and the complement mean (no result written) is explained in
+  ``hw/sys/sep/bootrom/prod/doc/abr-mldsa-driver.adoc``: only the preload of the complement, the
+  verify datapath and the zeroize write MLDSA_VERIFY_RES;
 * the addresses: ``sep_addr.h``; the control and status fields: ``abr_reg.rdl``;
 * the flow: ``hw/sys/sep/doc/adams_bridge.adoc`` (64-bit access as two register accesses, any
-  number outstanding, a zeroize between operations).
+  number outstanding, a zeroize between operations);
+* the port types: ``hw/sys/sep/doc/port_table.adoc`` and ``hw/sys/smu/doc/port_table.adoc``
+  (``abr_mem_req_o``, ``abr_mem_rsp_i``). The field order below only locates a passive probe.
 
 S1  SETUP: the aperture, the egress filter and the SW_RESET_N read of the parent, then its wait of
     32768 ``clk_smu_i`` plus a margin for the scratch-SRAM zeroing: the SMC harts fetch from that
@@ -35,8 +39,10 @@ S2  KAT, one leg per operation, each compared word for word:
     (ML-DSA-87) and CHK-ABRMEM-KEM-KEYGEN, -KEM-ENCAPS, -KEM-DECAPS, -KEM-REJECT (ML-KEM-1024).
     VERIFY-REJECT requires a difference, which a lost input also gives. REJECT-INPUTS therefore
     reads the public key and the signature of that leg back, and CTRL-VERIFY-MU-WRITTEN records
-    the delivery of mu, which is write-only. VERIFY-REJECT grades the verify result, not the
-    memory ports. Both compares of a verification are made before a failure ends the run.
+    the delivery of mu, which is write-only. That leg writes its windows downwards and the accept
+    leg upwards, so a write strobe that is stuck at 1 is seen for every word of a row.
+    VERIFY-REJECT grades the verify result, not the memory ports. Both compares of a
+    verification are made before a failure ends the run.
     The first leg that fails ends the run: the engine's state after a wrong answer is not
     defined, and a later leg would add no information.
 S3  GUARD-ABRMEM-PORTS: a stimulus guard. Every write enable and read enable of the thirteen
@@ -48,10 +54,12 @@ S3  GUARD-ABRMEM-PORTS: a stimulus guard. Every write enable and read enable of 
 
 What a known answer cannot tell. The two sides of one memory agree with each other when the same
 permutation is applied to the write and the read address, or to the write and the read data, so
-such a pair of faults returns the right answer. ``mem_inst0_bank1.re`` stuck at 1 changed no
-answer when it was tried; only the guard reported it. The address bits above the depth of the INST0
-and INST1 channels are constant 0 and unused. Bit 23 of each 24-bit coefficient lane was not seen
-to move: the ML-DSA modulus is below 2^23.
+such a pair of faults returns the right answer. An enable stuck at 1 adds accesses;
+``mem_inst0_bank1.re`` stuck at 1 changed no answer when it was tried. Only the guard reports such a
+fault, and only when it is on the SEP side of the point where the bench samples the port. The
+address bits above the depth of the INST0 and INST1 channels are constant 0 and unused. Bit 23 of
+each 24-bit coefficient lane was not seen to move, because the ML-DSA modulus is below 2^23: stuck
+at 0 changes nothing.
 
 CCACHE_DISABLE=1 python3 tools/dv/run_dv.py --dut smu \\
     --items smu_sep_abr_mem_kat_test --target compile_smu_chiplet
@@ -180,8 +188,10 @@ LEGS = (
 # Each leg: READY before the command, VALID after it, and VALID low and READY after its zeroize.
 LEG_SITES = Counter(status=4)
 
-# sep_crypto_pkg::abr_mem_req_t and abr_mem_rsp_t, most significant field first. The total is
-# compared with the width of the port, so a layout change stops the run.
+# sep_crypto_pkg::abr_mem_req_t and abr_mem_rsp_t, the types the SEP and SMU port tables give for
+# abr_mem_req_o and abr_mem_rsp_i, most significant field first. The field order only locates a
+# passive probe; no expected value comes from it. The total is compared with the width of the port,
+# so a layout change stops the run.
 _CH = ("we", 1), ("waddr", 11), ("wdata", 96), ("re", 1), ("raddr", 11)
 _COEFF = tuple(
     f"mem_{inst}{mask}"
@@ -349,10 +359,15 @@ class smu_sep_abr_mem_kat_test_seq(smu_sep_reset_inflight_test_seq):
         for i in range(0, words, 2):
             yield i, min(2, words - i)
 
-    async def _write_words(self, base: int, words) -> int:
-        """Write ``words``; returns the number of accesses, each of which answered OKAY."""
+    async def _write_words(self, base: int, words, descending: bool = False) -> int:
+        """Write ``words``; returns the number of accesses, each of which answered OKAY.
+
+        ``descending`` issues the same accesses from the last one to the first. Each access still
+        writes its low word first (``adams_bridge.adoc``, ABR access size).
+        """
         pending, okay = [], 0
-        for i, n in self._beats(base, len(words)):
+        beats = list(self._beats(base, len(words)))
+        for i, n in reversed(beats) if descending else beats:
             data = b"".join(w.to_bytes(4, "little") for w in words[i : i + n])
             addr = base + 4 * i
             event = self.master.init_write(self._g(addr), data, size=1 + n, id=KAT_ID)
@@ -431,13 +446,15 @@ class smu_sep_abr_mem_kat_test_seq(smu_sep_reset_inflight_test_seq):
         self._verdict(f"CHK-{self.TAG}-{leg}", f"CHK-{self.TAG}-{leg}: {why}", False, True)
         raise _LegFailed(leg)
 
-    async def _operate(self, leg: str, engine: str, command: int, inputs) -> dict[int, int]:
+    async def _operate(
+        self, leg: str, engine: str, command: int, inputs, descending: bool = False
+    ) -> dict[int, int]:
         """READY, the inputs and fresh masking entropy, the command, VALID. Returns the number of
-        OKAY write accesses per input window."""
+        OKAY write accesses per input window. ``descending`` is the write order in each window."""
         self.leg = leg
         self._log(f"STEP S2 {leg} @{self._now():.1f}ns")
         await self._status(leg, engine, "ready", "READY", True, READY_BOUND)
-        okay = {base: await self._write_words(base, words) for base, words in inputs}
+        okay = {base: await self._write_words(base, words, descending) for base, words in inputs}
         await self._write_words(ENTROPY, [self.rng.getrandbits(32) for _ in range(ENTROPY_WORDS)])
         await self._word(ENGINES[engine][0], command)
         used = await self._status(leg, engine, "valid", "VALID", True, COMMAND_BOUND)
@@ -479,16 +496,19 @@ class smu_sep_abr_mem_kat_test_seq(smu_sep_reset_inflight_test_seq):
         if not await self._compare(leg, parts):
             raise _LegFailed(leg)
 
-    async def _verify(self, leg: str, chk: str, pk, mu, sig) -> bool:
+    async def _verify(self, leg: str, chk: str, pk, mu, sig, descending: bool = False) -> bool:
         """One verification up to VALID, then the read-back of its inputs as checker ``chk``.
 
         The host writes the public key and the signature a word at a time into 320-bit and
-        160-bit rows. MLDSA_EXTERNAL_MU is write-only (``abr_reg.rdl``), so its delivery rests on
+        160-bit rows. A strobe that is stuck at 1 damages its word at each write of another word of
+        the row, and the write of the word itself repairs it. The two verifications therefore write
+        in opposite orders, so that each word has a later write in its row in one of them.
+        MLDSA_EXTERNAL_MU is write-only (``abr_reg.rdl``), so its delivery rests on
         the responses and on the gate: MLDSA_CTRL has the same ``swwe = abr_ready``, READY is 1
         before the writes, and VALID after them shows that the command was taken.
         """
         inputs = [(PUBKEY, pk), (EXTERNAL_MU, mu), (SIGNATURE, sig)]
-        okay = await self._operate(leg, "dsa", DSA_VERIFY, inputs)
+        okay = await self._operate(leg, "dsa", DSA_VERIFY, inputs, descending)
         self._log(
             f"CTRL-VERIFY-MU-WRITTEN: leg={leg} words={len(mu)} accesses okay="
             f"{okay[EXTERNAL_MU]} gate=READY_before({self.states['ready']}),"
@@ -523,11 +543,11 @@ class smu_sep_abr_mem_kat_test_seq(smu_sep_reset_inflight_test_seq):
         # accepted result equals ``head``, compared above. 0 and ~c~ are refused on the basis of
         # FIPS 204: in ACVP tcId 151 z is in range (524047 < 524168) and the hint is well formed, so
         # the verification must compute the hash, and neither value is that hash. Explanation only:
-        # they are what the register can hold when no result was written. Every other wrong value
-        # passes.
+        # they are what the register holds when no result was written (abr-mldsa-driver.adoc, "Why a
+        # verify that never ran cannot pass"). Every other wrong value passes.
         leg = "VERIFY-REJECT"
         pk, mu, sig = DSA.NIST_SV_BAD_PK, DSA.NIST_SV_BAD_MU, DSA.NIST_SV_BAD_SIG
-        loaded = await self._verify(leg, "CHK-ABRMEM-REJECT-INPUTS", pk, mu, sig)
+        loaded = await self._verify(leg, "CHK-ABRMEM-REJECT-INPUTS", pk, mu, sig, True)
         got = await self._read_words(VERIFY_RES, VERIFY_RES_WORDS)
         chk = f"CHK-ABRMEM-{leg}"
         self.compared[chk] = len(got)

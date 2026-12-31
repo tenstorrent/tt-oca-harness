@@ -3010,7 +3010,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-ABRMEM-VERIFY-REJECT",
             "ML-DSA-87 verification of an ACVP invalid case: MLDSA_VERIFY_RES differs from the "
             "leading 16 words of the submitted signature and from the result of the accepted case, "
-            "and is neither 0 nor the complement of those 16 words (no result written)",
+            "and is neither 0 nor the complement of those 16 words (FIPS 204: the hash must be "
+            "computed for this vector, and neither value is that hash)",
         ),
         (
             "CHK-ABRMEM-KEM-KEYGEN",
@@ -3054,13 +3055,13 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-OTBNMEM-IDLE",
             "CHK-OTBNMEM-IDLE",
-            "OTBN STATUS reads 0x00 (IDLE) after the entropy stack is up, and again after the "
-            "memory walk",
+            "OTBN STATUS reads 0x04 (BUSY_SEC_WIPE_INT) before EDN is enabled, 0x00 (IDLE) after "
+            "the entropy stack is up, and 0x00 again after the memory walk",
         ),
         (
             "CHK-OTBNMEM-IMEM",
             "CHK-OTBNMEM-IMEM",
-            "1024 seeded random words written to OTBN IMEM over ext_in read back OKAY and unchanged "
+            "2048 seeded random words written to OTBN IMEM over ext_in read back OKAY and unchanged "
             "after both memories were written",
         ),
         (
@@ -3068,6 +3069,12 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-OTBNMEM-DMEM",
             "2048 seeded random words written to OTBN DMEM over ext_in read back OKAY and unchanged "
             "after both memories were written",
+        ),
+        (
+            "CHK-OTBNMEM-DESCENDING",
+            "CHK-OTBNMEM-DESCENDING",
+            "2048 new random words written to OTBN DMEM from the last word to the first read back "
+            "OKAY and unchanged",
         ),
         (
             "CHK-OTBNMEM-TIMEOUT-PATHS",
@@ -3079,8 +3086,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-OTBNMEM-NONVAC",
             "CHK-OTBNMEM-NONVAC",
-            "ordered simulation-time fence SETUP < WALK < PASS with accesses in each term, and both "
-            "memory checkers read a non-zero number of words",
+            "ordered simulation-time fence SETUP < WALK < PASS with accesses in each term, and the "
+            "three memory checkers read a non-zero number of words",
         ),
     ],
     "smu_sep_isolate_drain_test": [

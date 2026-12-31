@@ -562,7 +562,7 @@ read "3, parked", and none is); the Scenario column is the one-line intent.
 |`smu_sep_isolate_drain_test` |fabric |3 |With `ext_in` reads accepted by a crypto domain's host isolate unit and not yet answered when SW_RESET_N takes the domain to 0, the host path does not report isolated and the domain reset does not assert while the unit's read-pending counter is above zero; every read completes OKAY or SLVERR with 0x1501A7ED, and the 1 write releases the domain.
 |`smu_smc_reset_inflight_test` |fabric |3 |Primary-domain reads outstanding across an SMC warm reset complete with their data, the SMC registers keep or reset their values across the warm, pin cool and FLR-timed cool resets as the reset equations state, the warm reset follows every primary reset, the isolation latch sets and clears, and the RESET_CTRL core and uncore controls hold and release as specified, the uncore reset applying once a held read train drains; the accesses outstanding at a primary or warm reset and the read train are recorded.
 |`smu_sep_abr_mem_kat_test` |fabric |3 |The Adams Bridge memory channels, routed from the SEP through the SMU to the macros of the SEP integration wrapper, carry the data of the ML-DSA-87 and ML-KEM-1024 operations driven over `ext_in`: seven operations give their NIST ACVP answer, the verification of an invalid signature does not accept it, and the public key and signature windows return the words the host wrote. The scope limit of the entry lists the port faults that change no answer.
-|`smu_sep_otbn_mem_walk_test` |fabric |3 |The OTBN instruction and data memory ports, routed the same way, return every word of a seeded random pattern written to the first 1024 words of IMEM and the first 2048 words of DMEM over `ext_in`, and OTBN is idle before and after.
+|`smu_sep_otbn_mem_walk_test` |fabric |3 |The OTBN instruction and data memory ports, routed the same way, return every word of a seeded random pattern written to the first 2048 words of IMEM and the first 2048 words of DMEM over `ext_in`, and of a second pattern written to the same DMEM words in the opposite order; OTBN is in its internal wipe before EDN is enabled, and idle before and after the walk. The scope limit of the entry lists the port faults that are not seen.
 |`smu_dtp_jtag2axi_smc_reset_inflight_test` |fabric |3 |JTAG2AXI accesses into the SMC fabric are launched inside a pin cool, FLR-timed cool and warm reset and across the pin release; the cool resets drop the accesses (no AW or AR at the bridge's port, the bridge in its reset state after the release), the warm-reset read completes OKAY with `dmactive` 1, and after the resets SS_CONFIG reads its reset value, ISOLATE_REQ_REG keeps its pattern and a fresh access completes.
 |`smu_periph_ext_window_test` |fabric |2 |The SMC peripheral crossbar's macro AXI-Lite window is reachable over JTAG2AXI, decodes its sub-windows, and stays inside the fixed SMC aperture when REGION_SIZE is written.
 |`smu_alias_cache_reset_test` |fabric |3 |An alias hit carries the programmed cacheable value as AxCACHE on both channels, the AxCACHE of a miss is measured, and the alias remap is transparent after reset.
@@ -13270,15 +13270,15 @@ These tests have no SV-UVM twin, because the `remote_bitbang` server that drives
 
 *Randomization*: RAND-NONE for the graded values: the vectors are fixed. The seed draws the masking entropy written before each command, on which no answer depends, and the bench clock periods and reset timing (`randomize_timing` in the base test).
 
-*Objective*: The memories of Adams Bridge are outside the SEP. Its thirteen memory channels leave the SEP, cross `sep_dtp_wrap` and `smu`, and end in the macros of the SEP integration wrapper. The engine keeps its keys, coefficients, signature and public key there, so a wire that is stuck, missing or crossed on one side of a channel changes the answer when an operation uses it. The leaf runs the ML-DSA-87 and ML-KEM-1024 operations with memories behind the routed ports and compares each answer with its NIST ACVP value.
+*Objective*: The memories of Adams Bridge are outside the SEP. Its thirteen memory channels leave the SEP, cross `sep_dtp_wrap` and `smu`, and end in the macros of the SEP integration wrapper. The engine keeps its keys, coefficients, signature and public key there, so most single wires that are stuck, missing or crossed on one side of a channel change an answer or a word read back; the scope limit lists the others. The leaf runs the ML-DSA-87 and ML-KEM-1024 operations with memories behind the routed ports and compares each answer with its NIST ACVP value.
 
 *Test Coverage*:
 
 * The expected values are the ACVP vectors of the SEP bench (`hw/sys/sep/dv/cocotb/env/sep_abr_nist.py` and `sep_abr_kem_nist.py`, which read the generated vector headers), loaded from there and not copied. The control and status fields are read from `abr_reg.rdl`.
 * ML-DSA-87: key generation, signing with an external mu, verification of a valid and of an invalid signature. ML-KEM-1024: key generation, encapsulation, decapsulation and decapsulation of an invalid ciphertext (implicit rejection).
-* The host writes the public key and the signature word by word into 320-bit and 160-bit rows. The write strobes of these two channels select the words. After each verification the leaf reads both windows back. In the accept leg this compares the rows as the host wrote them, so a strobe that writes a neighbour word is seen in the read-back; in the reject leg it shows that the invalid case was delivered. A public key strobe stuck at 1 from the start of the run is already seen by the compare of the key generation, because the engine writes the same rows.
+* The host writes the public key and the signature word by word into 320-bit and 160-bit rows. The write strobes of these two channels select the words. After each verification the leaf reads both windows back. The read-back of the reject leg also shows that the invalid case was delivered. A strobe that is stuck at 1 damages its word at each write of another word of the row, and the write of the word itself repairs it. The accept leg therefore writes both windows upwards and the reject leg downwards, so every word has a later write in its row in one of the two legs. Accesses stay 64 bits wide: each one writes its low word first (`hw/sys/sep/doc/adams_bridge.adoc`), so in the downward pass the word written last is word 1 of a row, or word 0 in the signature rows that start on an odd word, and the upward pass covers these. The engine writes the public key in four parts of ten bytes, upwards, so the compare of the key generation sees a strobe stuck at 1 only for the first three parts.
 * `MLDSA_EXTERNAL_MU` is write-only (`abr_reg.rdl`) and cannot be read back. `CTRL-VERIFY-MU-WRITTEN` logs for each verification that every mu write answered OKAY, that READY was 1 before the writes, and that VALID followed the command, which has the same write gate.
-* The verification of the invalid signature requires a difference, which a lost input also gives. It grades the verify result, not the memory ports. The check also refuses 0 and the complement of the submitted hash. The basis is FIPS 204: in the vector (ACVP tcId 151) z is in range (largest coefficient 524047, bound 524168) and the hint is well formed, so the verification must compute the hash, and neither value is that hash. As an explanation only: they are what the result register can hold when no result was written. Every other wrong value passes.
+* The verification of the invalid signature requires a difference, which a lost input also gives. It grades the verify result, not the memory ports. The check also refuses 0 and the complement of the submitted hash. The basis is FIPS 204: in the vector (ACVP tcId 151) z is in range (largest coefficient 524047, bound 524168) and the hint is well formed, so the verification must compute the hash, and neither value is that hash. As an explanation only: they are what the result register holds when no result was written, because only the preload of the complement, the verify datapath and the zeroize write it (`hw/sys/sep/bootrom/prod/doc/abr-mldsa-driver.adoc`). Every other wrong value passes.
 * Accesses are 64 bits wide with at most eight outstanding (`hw/sys/sep/doc/adams_bridge.adoc` allows any number). Each operation ends with a zeroize.
 
 *Test Procedure*:
@@ -13320,7 +13320,7 @@ An operation with a failed checker ends the run, because the state of the engine
 
 *Pass Criteria*: the guard and every checker above hold and the scoreboard reports zero errors. Enrolled in: `all`.
 
-*Scope limit*: a known answer grades each channel end to end, not each wire by name. The same permutation applied to the write and the read address of a channel, or to its write and read data, returns the right answer and is not detected. `mem_inst0_bank1.re` stuck at 1 changed no answer when it was tried, and only the guard reported it; the other read enables were not tried. The address bits above the depth of the INST0 and INST1 channels are constant 0 and are not counted. A bit that `OBS-ABRMEM-TOGGLE` reports as never moved is not graded: bit 23 of each 24-bit coefficient lane, because the ML-DSA modulus 8380417 is below 2^23.
+*Scope limit*: a known answer grades each channel end to end, not each wire by name. The same permutation applied to the write and the read address of a channel, or to its write and read data, returns the right answer and is not detected. Of the single port bits stuck at 0 or at 1, these are not seen by a compare: an enable stuck at 1 (`mem_inst0_bank1.re` changed no answer when it was tried; the other enables were not tried), which only the guard reports, and only when the fault is on the SEP side of the point where the bench samples the port; bit 23 of each 24-bit coefficient lane stuck at 0, because the ML-DSA modulus 8380417 is below 2^23 and the bit is always 0; and the address bits above the depth of the INST0 and INST1 channels, which are constant 0, unused and not counted. For every other bit, a replay of the recorded port accesses with that bit stuck gives at least one read with wrong data: a compared host read for the write strobes stuck at 1, otherwise an engine read in a leg whose answer is compared. That a wrong engine read changes the answer is an inference, supported by the planted faults and not proven for each bit.
 
 '''''
 
@@ -13337,21 +13337,23 @@ An operation with a failed checker ends the run, because the state of the engine
 
 *Run mode*: one testlist entry (`testlists/all.toml`, `--dut smu`); groups `all`; `timeout_sec` 3600; tags `fabric`, `sep`, `crypto`, `entropy`, `memory`, `axi`; run mode `sep_rtl` (`+skip_fuse_sense` with the shadow preloads); firmware `elaboration` (mode `elaboration`); seed 1 (`reseed` 1, so one seed per regression); tool Verilator on `target = "compile_smu_chiplet"`; plusargs the `+smc_efuse_hex`, `+sep_efuse_hex`, `+sep_boot_rom_image`, `+sep_itcm_hex` and `+sep_dtcm_hex` default images, `+esrc_noise_force`, `+skip_fuse_sense`, `+smc_shadow_reg_preload=hw/sys/smc/dv/assets/default_efuse_shadow_reg.preload`, `+sep_shadow_reg_preload=hw/sys/smu/dv/assets/sep_efuse_shadow_lc_test_dev.preload` and `+pll_sys_period_ns=10`; no `+axi_sva_need_*` gate.
 
-*Randomization*: RAND-REP: the seed draws the 3072 words written. The address range and the order are fixed.
+*Randomization*: RAND-REP: the seed draws the 6144 words written (2048 for IMEM, twice 2048 for DMEM). The address range and the order are fixed.
 
-*Objective*: The OTBN memories are outside the SEP like those of Adams Bridge. Their ports cross `sep_dtp_wrap` and `smu` to the macros of the SEP integration wrapper. Each stored word is scrambled and carries check bits, so a port bit that is stuck or missing changes the word read back or makes the read fail.
+*Objective*: The OTBN memories are outside the SEP like those of Adams Bridge. Their ports cross `sep_dtp_wrap` and `smu` to the macros of the SEP integration wrapper. Each stored word is scrambled and carries check bits, so most single port bits that are stuck or missing change the word read back or make the read fail; the scope limit lists the others.
 
 *Test Coverage*:
 
 * OTBN starts in its internal secure wipe, which needs random numbers from EDN. The leaf writes the entropy source, CSRNG and EDN registers with the values and in the order of the SEP bench's driver (`hw/sys/sep/dv/fw/drivers/sep_entropy.h`), without two of its steps: the TRNG reset pulse in SW_RESET_N, and the first write after it, the reset value to CLOCK_GATE_CTRL. This is stimulus and is not graded, and the leaf gives no evidence for the entropy path.
-* 1024 words of IMEM and 2048 words of DMEM are written, then both are read back. All writes come before the first read, so two addresses that share a row are seen.
+* 2048 words of IMEM and 2048 words of DMEM are written, then both are read back. All writes come before the first read, so two addresses that share a row are seen. The addresses at the port are scrambled; with these ranges each IMEM address bit, and each of DMEM address bits 0 to 7, has rows in the walk that differ only in that bit.
+* The 2048 DMEM words are then written again with new random words, from the last one to the first, and read back. A DMEM row holds eight words, and a write mask bit that is stuck at 1 damages its word at each write of another word of the row; the upward pass repairs the last word, so only the downward pass sees its mask bits. An IMEM row holds one word, so no other write can damage it and one pass is enough.
+* STATUS is read once before EDN is enabled. After reset it is BUSY_SEC_WIPE_INT, and the wipe needs randomness (OpenTitan, OTBN theory of operation), so it cannot be IDLE yet.
 
 *Test Procedure*:
 
 [arabic]
 . Bring up the SEP STAP and the debug module, program the SEP aperture and the egress filter entry over the system bus, and wait out the scratch-SRAM zeroing (32768 `clk_smu_i` plus a 1024-cycle margin).
-. Program the entropy stack over `ext_in`, wait for the end of its boot phase, enable EDN, and wait for OTBN STATUS IDLE.
-. Write the IMEM words and the DMEM words; read both windows back and compare; read STATUS.
+. Program the entropy stack over `ext_in`, wait for the end of its boot phase, read OTBN STATUS, enable EDN, and wait for OTBN STATUS IDLE.
+. Write the IMEM words and the DMEM words; read both windows back and compare; write new DMEM words downwards, read back and compare; read STATUS.
 . Check that every enable and write line rose and fell; log the port directions seen; check the waits and the ordered fence.
 
 *Checkers*:
@@ -13360,11 +13362,12 @@ An operation with a failed checker ends the run, because the state of the engine
 |===
 |Checker |Description
 |`GUARD-OTBNMEM-PORTS` |a stimulus guard, not a DUT requirement: the enable and the write line of both ports rose and fell at `sep_dtp_wrap`
-|`CHK-OTBNMEM-IDLE` |OTBN STATUS reaches IDLE (0x00, `otbn.rdl`) after the entropy stack is up, never reads LOCKED, and reads IDLE after the walk
-|`CHK-OTBNMEM-IMEM` |each of the 1024 IMEM words reads back as written, with response OKAY
+|`CHK-OTBNMEM-IDLE` |OTBN STATUS reads BUSY_SEC_WIPE_INT (0x04, `otbn.rdl`) before EDN is enabled, reaches IDLE (0x00) after it, never reads LOCKED, and reads IDLE after the walk
+|`CHK-OTBNMEM-IMEM` |each of the 2048 IMEM words reads back as written, with response OKAY
 |`CHK-OTBNMEM-DMEM` |each of the 2048 DMEM words reads back as written, with response OKAY
+|`CHK-OTBNMEM-DESCENDING` |each of the 2048 new DMEM words, written from the last to the first, reads back as written, with response OKAY
 |`CHK-OTBNMEM-TIMEOUT-PATHS` |each setup and status wait logs its bound, the clocks used and the last state, none expires, and the waits per step and kind match the step list (three status waits). The `ext_in` accesses are bounded and give one summary line, as in <<sec-237-smu_sep_abr_mem_kat_test>>
-|`CHK-OTBNMEM-NONVAC` |ordered simulation-time fence SETUP < WALK < PASS with a non-zero access count in each term, and both compares read at least one word
+|`CHK-OTBNMEM-NONVAC` |ordered simulation-time fence SETUP < WALK < PASS with a non-zero access count in each term, and the three compares read at least one word
 |===
 
 *Observations*:
@@ -13377,7 +13380,7 @@ An operation with a failed checker ends the run, because the state of the engine
 
 *Pass Criteria*: the guard and every checker above hold and the scoreboard reports zero errors. Enrolled in: `all`.
 
-*Scope limit*: each memory has one address port for reads and writes, so two crossed address wires, and the same permutation of the write and the read data, are not detected. The write mask of IMEM is all ones for every legal write, so its bits rise once and are not seen to fall, and one of them stuck at 1 is not detected. The leaf executes no OTBN program. A bit that `OBS-OTBNMEM-TOGGLE` reports as never moved is not graded.
+*Scope limit*: each memory has one address port for reads and writes, so two crossed address wires, and the same permutation of the write and the read data, are not detected. Of the single port bits stuck at 0 or at 1, these are not detected: DMEM address bits 8 and 9, because the address scrambling leaves no two rows of the bus-visible half of DMEM that differ only in one of them, so no choice of bus addresses can detect them; the write mask bits of IMEM stuck at 1, because the mask is all ones for every legal write (they rise once and are not seen to fall); and the enable of a port stuck at 1, which only the guard reports, and only when the fault is on the SEP side of the point where the bench samples the port. The scrambling uses the default key and nonce of the design; other values can change which address bits have a pair of rows. The leaf executes no OTBN program. A bit that `OBS-OTBNMEM-TOGGLE` reports as never moved is not graded.
 
 '''''
 
@@ -13679,7 +13682,7 @@ Every Phase 3 stimulus that has a legal matrix is a pure function of the run see
 |`smu_sep_otbn_mem_walk_test` (238)
 |SMU_WRAPPER
 |RAND-REP
-|the seed draws the 3072 words written to IMEM and DMEM; every drawn word has the same stated outcome, the word read back. The address range and the order are fixed.
+|the seed draws the 6144 words written to IMEM and DMEM; every drawn word has the same stated outcome, the word read back. The address range and the order are fixed.
 |`smu_smc_boundary_lane_sweep_i2c_i3c_test` (228)
 |SMU_WRAPPER
 |RAND-NONE

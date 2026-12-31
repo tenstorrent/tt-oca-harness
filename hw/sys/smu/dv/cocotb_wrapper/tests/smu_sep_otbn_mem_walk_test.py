@@ -2,7 +2,8 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """smu_sep_otbn_mem_walk_test - OTBN memory walk through the SMU-routed memory ports.
 
-Steps S1-S3; CHK-OTBNMEM-IDLE, -IMEM, -DMEM and the stimulus guard GUARD-OTBNMEM-PORTS.
+Steps S1-S3; CHK-OTBNMEM-IDLE, -IMEM, -DMEM, -DESCENDING and the stimulus guard
+GUARD-OTBNMEM-PORTS.
 Spec: hw/sys/sep/doc/otbn.adoc and the OTBN register description (STATUS, IMEM, DMEM).
 
 CCACHE_DISABLE=1 python3 tools/dv/run_dv.py --dut smu \\
