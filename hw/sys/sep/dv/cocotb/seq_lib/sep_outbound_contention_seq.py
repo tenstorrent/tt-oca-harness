@@ -527,6 +527,7 @@ class Req:
     length: int | None
     user: int | None
     prot: int | None
+    burst: int | None
     t_ps: int
     unknown: bool
     t_done_ps: float = float("inf")
@@ -583,6 +584,7 @@ def port_view(layout: Layout, out_beats, rsp_beats) -> PortView:
             b.fields.get("len"),
             b.fields.get("user"),
             b.fields.get("prot"),
+            b.fields.get("burst"),
             b.t_ps,
             b.has_unknown(),
         )

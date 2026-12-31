@@ -115,6 +115,8 @@ Checkers (printed as ``CHK-<NAME>: <fields>`` after the exact comparison and
                     line gives the values seen and the request count.
   CHK-ATTR-PROT     AxPROT of every LSU and DMA request at PR-OUT: bits 0
                     and 2 as issued, NS 1 (the inverse of address bit 55).
+  CHK-ATTR-BURST    AxBURST of every DMA request at PR-OUT is INCR, on AW and
+                    on AR, with at least one request of each kind.
   CHK-LSU-DMA-OVERLAP
                     at least one LSU request and one DMA request outstanding
                     at the port at once (the reach of the concurrent phases);
@@ -191,6 +193,7 @@ from seq_lib.sep_dma_ops import (
     transfer_width_word,
 )
 from seq_lib.sep_outbound_contention_seq import (
+    BURST_INCR,
     DMA_DST,
     DMA_PROT,
     DMA_SRC,
@@ -280,6 +283,7 @@ CHECKS = (
     "CHK-RESP-ROUTE",
     "CHK-ATTR-USER",
     "CHK-ATTR-PROT",
+    "CHK-ATTR-BURST",
     "CHK-LSU-DMA-OVERLAP",
 )
 # Guards on the bench's own sequencing and wait bounds, with no DUT claim.
@@ -1175,6 +1179,14 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
             f"lsu_awprot={pf(lsu_aw)} lsu_arprot={pf(lsu_ar)} dma_awprot={pf(dma_aw)} "
             f"dma_arprot={pf(dma_ar)} crossings={cross_p}",
         )
+        dma_bursts = {
+            name: {r.burst for r in reqs if r.init == "dma" and r.kind == kind}
+            for name, kind in (("dma_awburst", "wr"), ("dma_arburst", "rd"))
+        }
+        burst_text = " ".join(f"{name}={_setfmt(seen)}" for name, seen in dma_bursts.items())
+        if any(seen != {BURST_INCR} for seen in dma_bursts.values()):
+            self._fail("CHK-ATTR-BURST", f"{burst_text} want={{{BURST_INCR}}} (INCR) on both")
+        self._emit("CHK-ATTR-BURST", burst_text)
         pairs, collisions, ids = id_overlap(whole, "CHK-LSU-DMA-OVERLAP")
         idline = (
             f"lsu_dma_outstanding_pairs={pairs} lsu_ids={_setfmt(ids['lsu'])} "

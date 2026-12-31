@@ -3535,7 +3535,7 @@ The open tests keep the rest. Functional coverage: `sep_filter_match_cg` (`cp_fa
 . Bursts. The SMN inbound master issues the drawn number of write and read INCR bursts of 2 to the drawn maximum beats; the CPU masters and the DMA issue single-beat transactions only (`hw/sys/sep/doc/fabric.adoc:38-39`). Each read burst returns its beats with RLAST on the last beat only (CHK-SYSIF-NO-OUTBOUND-PATH); the burst lengths, the B and R counts and the responses are logged (INFO-SYSIF-BURST).
 . Concurrent phases. Write, read and mixed phases with all three masters, then each pair, under the drawn READY stalls and response holds (CHK-CONC-ALL, CHK-RESP-ROUTE).
 . Same-ID phases. The LSU issues the drawn number of same-ID reads and writes, alone and beside the SMN inbound master; at least two same-ID reads are outstanding at the port at once (CHK-ID-ORDER).
-. Attributes and idle. Check that each LSU request carried its drawn AxUSER at the `s_axi` handshake (CTRL-ATTR-LSU-USER). Grade AxUSER (CHK-ATTR-USER, CHK-ATTR-SRC-ID) and AxPROT of every LSU and DMA request at PR-OUT, the LSU/DMA overlap, and the B and R counts after the idle window.
+. Attributes and idle. Check that each LSU request carried its drawn AxUSER at the `s_axi` handshake (CTRL-ATTR-LSU-USER). Grade AxUSER (CHK-ATTR-USER, CHK-ATTR-SRC-ID) and AxPROT of every LSU and DMA request at PR-OUT, AxBURST of every DMA request there (CHK-ATTR-BURST), the LSU/DMA overlap, and the B and R counts after the idle window.
 
 *Checkers*:
 
@@ -3562,6 +3562,8 @@ The open tests keep the rest. Functional coverage: `sep_filter_match_cg` (`cp_fa
 |The value line of the SMU-path source ID of the leaf: every LSU and DMA request at PR-OUT carries AxUSER[3:0] equal to SEP's ID, 0xF (`doc/integrator/src/smu-composition.adoc`, SEP row of the outbound attributes table). A request with another value fails CHK-ATTR-USER first. AxUSER[11:4] is 0 (reserved: "the harness drives them as 0 on `smu_axi_out`", `doc/integrator/src/smu-composition.adoc:237-238`); a beat with another value fails. The leaf requires the line. Evidence: `CHK-ATTR-SRC-ID PASS: path=smu src_id=0xf expected=0xf user_11_4={0x0} expected_11_4=0x0 issued_11_4={<h>,...} beats=<n>`.
 |CHK-ATTR-PROT
 |AxPROT of every LSU and DMA request at PR-OUT: bits 0 and 2 as issued, NS 1 (the inverse of address bit 55).
+|CHK-ATTR-BURST
+|AxBURST of every DMA request at PR-OUT is INCR, on AW and on AR, with at least one request of each kind (`hw/sys/sep/doc/dma.adoc`, master path). Evidence: `CHK-ATTR-BURST: dma_awburst={1} dma_arburst={1}`.
 |CHK-LSU-DMA-OVERLAP
 |At least one LSU request and one DMA request are outstanding at the port at once.
 |GUARD-NONVAC

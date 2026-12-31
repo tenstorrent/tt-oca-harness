@@ -162,6 +162,7 @@ _SMC_INITIATOR_PROT = 0b001
 _PROT_NS = 0b010
 assert not (_OUT_REGION >> 55) & 1
 _ARPROT_FETCH = _SMC_INITIATOR_PROT | _PROT_NS
+_BURST_INCR = 0b01
 
 # S11 bounds, in register reads.
 _RX_POLLS_PER_BYTE = 400
@@ -223,7 +224,7 @@ class _OutputAxiCapture:
     """Passive capture of AR and R handshakes on the SYS_OUT AXI port."""
 
     def __init__(self) -> None:
-        self.ars: list[tuple[int, int, int, int]] = []
+        self.ars: list[tuple[int, int, int, int, int]] = []
         self.r_beats: list[int] = []
         self.outstanding = 0
         self.max_outstanding = 0
@@ -243,7 +244,8 @@ class _OutputAxiCapture:
             ar = self._bit(ifc, "arvalid") and self._bit(ifc, "arready")
             r = self._bit(ifc, "rvalid") and self._bit(ifc, "rready")
             if ar:
-                fields = tuple(self._bit(ifc, f"ar{n}") for n in ("addr", "len", "size", "prot"))
+                names = ("addr", "len", "size", "prot", "burst")
+                fields = tuple(self._bit(ifc, f"ar{n}") for n in names)
                 self.ars.append(fields)
                 if self.outstanding:
                     self.overlapped += 1
@@ -767,11 +769,12 @@ class smc_log_engine_transfer_test_seq(SmcCsrSeq):
         assert sorted(ar[0] for ar in inside) == want, (
             f"S8: AR addresses {[hex(a[0]) for a in inside]}, slot words {[hex(a) for a in want]}"
         )
-        for addr, arlen, arsize, arprot in inside:
-            assert (arlen, arsize, arprot) == (0, 3, _ARPROT_FETCH), (
-                f"S8: AR 0x{addr:x} ARLEN {arlen} ARSIZE {arsize} ARPROT 0b{arprot:03b}; a fetch "
-                f"is one 8-byte beat with ARPROT 0b{_ARPROT_FETCH:03b} (SMC initiator 0x1, NS from "
-                f"the direct path)"
+        for addr, arlen, arsize, arprot, arburst in inside:
+            assert (arlen, arsize, arprot, arburst) == (0, 3, _ARPROT_FETCH, _BURST_INCR), (
+                f"S8: AR 0x{addr:x} ARLEN {arlen} ARSIZE {arsize} ARPROT 0b{arprot:03b} "
+                f"ARBURST {arburst}; a fetch is one 8-byte beat with ARPROT "
+                f"0b{_ARPROT_FETCH:03b} (SMC initiator 0x1, NS from the direct path) and "
+                f"ARBURST {_BURST_INCR} (INCR)"
             )
         assert capture.overlapped == 0 and capture.max_outstanding == 1, (
             f"S8: {capture.overlapped} AR(s) issued with a fetch outstanding "
@@ -780,9 +783,9 @@ class smc_log_engine_transfer_test_seq(SmcCsrSeq):
         assert all(resp == 0 for resp in capture.r_beats), f"S8: R responses {capture.r_beats}"
         self._term("OUTBOUND-FETCH")
         cocotb.log.info(
-            "CHK-LE-FETCH-OUTBOUND: wrapper 0, %d/%d AR ARLEN=0 ARSIZE=3 ARPROT=0b011 on slot "
-            "words, max outstanding %d, %d/%d bytes exact; region 0x%x, AR order %s, message "
-            "order %s, %d AR(s) outside the region",
+            "CHK-LE-FETCH-OUTBOUND: wrapper 0, %d/%d AR ARLEN=0 ARSIZE=3 ARPROT=0b011 "
+            "ARBURST=INCR on slot words, max outstanding %d, %d/%d bytes exact; region 0x%x, "
+            "AR order %s, message order %s, %d AR(s) outside the region",
             len(inside),
             len(want),
             capture.max_outstanding,

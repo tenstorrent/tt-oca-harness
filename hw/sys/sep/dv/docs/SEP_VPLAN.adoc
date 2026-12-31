@@ -1233,7 +1233,7 @@ SV-UVM realization of a scenario keeps the cocotb name (<<sv-uvm-smoke>>).
 |3
 |no_cpu, `+skip_fuse_sense`, `+sep_outbound_depth=64`
 |LSU and SMN inbound masters, Secure DMA, outbound responder with seeded READY stalls and response holds, PR-OUT, PR-OUT-RSP and PR-INFLT taps, the DMA master tap `dma_axi_req_probe_o` and the DMA master R handshake tap `dma_resp_r_hs_o` (observation taps)
-|Proves that the CPU LSU and the Secure DMA each reach one outbound window, singly and at the same time, under seeded target delays: one request per access, exactly one B per write and its beats per read, every response routed to its initiator, same-ID reads returned in port order, and AxUSER and AxPROT at the port as the specification states, with AxUSER[3:0] SEP's ID 0xF and the reserved AxUSER[11:4] 0 (`doc/integrator/src/smu-composition.adoc`, SEP row, `:237-238`; `CHK-ATTR-USER`, `CHK-ATTR-SRC-ID`); the SMN inbound master has no route to the outbound port.
+|Proves that the CPU LSU and the Secure DMA each reach one outbound window, singly and at the same time, under seeded target delays: one request per access, exactly one B per write and its beats per read, every response routed to its initiator, same-ID reads returned in port order, and AxUSER and AxPROT at the port as the specification states, with AxUSER[3:0] SEP's ID 0xF and the reserved AxUSER[11:4] 0 (`doc/integrator/src/smu-composition.adoc`, SEP row, `:237-238`; `CHK-ATTR-USER`, `CHK-ATTR-SRC-ID`), and AxBURST INCR on every Secure DMA request (`CHK-ATTR-BURST`); the SMN inbound master has no route to the outbound port.
 
 |<<sep_outbound_stall_saturation_test,`sep_outbound_stall_saturation_test`>>
 |3

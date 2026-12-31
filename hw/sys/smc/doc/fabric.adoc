@@ -38,7 +38,7 @@ image::smc-input-fabric.svg[alt="SMC input fabric: ID converters and alias remap
 <<smc-input-fabric-diagram>> has the six inputs of `smc_input_fabric` along
 the top and its four outputs along the bottom. The CPU MMIO and JTAG ports have
 their IDs widened to 4 bits and the log engine's AXI-Lite port is converted to
-AXI4. Each of the four SMC-internal initiators then passes its own alias remap;
+AXI4 single-beat INCR bursts. Each of the four SMC-internal initiators then passes its own alias remap;
 the four remaps share one table of eight regions with a 4 KiB granule. The
 input mux merges them, widens the ID to 6 bits and registers every channel. The
 demux behind it sends addresses inside the SMC window, at either the local or
