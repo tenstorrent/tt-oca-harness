@@ -833,7 +833,7 @@ out of this subsystem.
 
 *Source Module*: `sep_trng_reset_recovery_test`
 
-*BFM / Model*: ocah_axi_vip; reset and isolate probes, SEP reset taps and the entropy-pool handshake tap (observation taps)
+*BFM / Model*: ocah_axi_vip; reset and isolate probes, SEP reset taps and the entropy-pool handshake tap (observation taps); generator enable probe `esrc_ro_enable_o` (CHK-CHK1-RO-ENABLE)
 
 *Objective*: Proves the one `SW_RESET_N` bit that resets ESRC, CSRNG and EDN
 together behaves as a single coordinated domain: the reset waits for all three
@@ -848,21 +848,24 @@ path stays outside the domain, and recovery admits only fresh entropy.
 [arabic]
 . Bring the internal chain up and fill the fabric entropy pool through
   ESRC → CSRNG → EDN, recording the pool level and that `FIPS_LOCK` is set.
-. Write a source-select value that is not the RDL reset and confirm the write
-  took. That non-reset value is the pre-reset baseline the later check must
-  still see.
-. With EDN disabled and the packer parked on one 32-bit word, read the pool
-  level, then pop one `DATA` word, so the reset clears a non-empty pool and
-  `DATA` is the last pool offset read before it.
+. Hold every entropy consumer (KM, OTBN, AES, KMAC) and read `SW_RESET_N` back:
+  the four consumer bits read 0 and the TRNG bit reads 1
+  (CTRL-TRNG-CONSUMERS-HOLD, `CTRL-MISSING` otherwise).
+. Disable EDN with the packer parked on one 32-bit word, then write a
+  source-select value that is not the RDL reset and confirm the write took. That
+  non-reset value is the pre-reset baseline the later check must still see. Read
+  `EDN_CTRL` back: it reads the disable value (CTRL-TRNG-EDN-DISABLED,
+  `CTRL-MISSING` otherwise).
+. Read the pool level, then pop one `DATA` word, so the reset clears a non-empty
+  pool and `DATA` is the last pool offset read before it.
 . Wait for ESRC to present a seed to CSRNG; EDN is disabled, so no reseed
   consumes it, and the seed must still be pending on the last `clk_i` edge
   before the TRNG reset falls (CTRL-TRNG-SEED-PENDING).
-. Hold every entropy consumer (KM, OTBN, AES, KMAC), then request the TRNG reset
-  while concurrent reads are in flight on all three internal CSR ports. The ESRC
-  read goes out before the reset write; the seed draws for each of the CSRNG and
-  EDN reads an issue slot, before the reset write or 0 to 15 `clk_i` edges after
-  the write starts, so on some seeds a read meets the isolation request and is
-  refused. Open the graded window right before the three concurrent reads; it
+. Request the TRNG reset while concurrent reads are in flight on all three
+  internal CSR ports. The ESRC read goes out before the reset write; the seed
+  draws for each of the CSRNG and EDN reads an issue slot, before the reset
+  write or 0 to 15 `clk_i` edges after the write starts, so on some seeds a read
+  meets the isolation request and is refused. Open the graded window right before the three concurrent reads; it
   stays open to the end of the recovery check.
 . Through the reset, observe the isolate probe, the isolate request and the
   AR and R handshakes of each TRNG host isolate stage, the fate of the in-flight
@@ -870,9 +873,12 @@ path stays outside the domain, and recovery admits only fresh entropy.
 . With the domain in reset, read the three internal ports and the
   source-select register; then exercise the JTAG reset pair to hold and
   release the same coordinated reset.
-. Reinitialize ESRC, CSRNG and EDN with consumers still held. Watch the seed
-  valid output of ESRC from the clear of the JTAG override until the generators
-  are enabled: it stays low. Require a fresh seed after the enable and fresh pool
+. Reinitialize ESRC, CSRNG and EDN with consumers still held.
+  `RING_OSC_ENABLE` resets to generators on, so write the generators off and
+  require `ENABLE` 0 on the readback and on `esrc_ro_enable_o`
+  (CHK-CHK1-RO-ENABLE, `expect=0x000`) before the enable. Watch the seed
+  valid output of ESRC from the clear of the JTAG override until the enable
+  write: it stays low. Require a fresh seed after the enable and fresh pool
   progress, and only then restore the consumer resets.
 
 *Checkers*:
@@ -901,11 +907,11 @@ path stays outside the domain, and recovery admits only fresh entropy.
 |CHK-TRNG-CSR-RESET
 |After the reset `FIPS_LOCK` is clear, the CSRNG and EDN interrupt enables return to their register-map reset values (`CSRNG.reset("INTR_ENABLE")` and `EDN.reset("INTR_ENABLE")` on the implemented masks) from the full masks written before the reset, and reserved ESRC `CTRL[0]` reads zero before a write of 1 and still reads zero after — RAZ and WI, not write-ignore alone. The same write flips `DOWNSAMPLE_RATE` bit 0, and CTRL must read back exactly what was written except `RSVD0`, so the write is shown to land (control CTRL-TRNG-RSVD0-LANDED, else `CTRL-MISSING TRNG-RSVD0-LANDED`). CTRL is then restored. The interrupt enables are driven off reset first, so this is a 1->0 traversal rather than a read of two registers that were never written.
 |CHK-TRNG-POOL-LIVE
-|The pool level read after the half-word park is at least 2, and the `DATA` pop that follows it answers OKAY ("A read of `DATA` pops one 64-bit conditioned word. Reading an empty pool returns `SLVERR` rather than `OKAY`", `hw/sys/sep/doc/entropy_pool.adoc:31-33`). With EDN disabled and the packer holding one 32-bit word, nothing refills the pool, so at least one queued word remains for the reset to scrub, and `DATA` is the last pool offset read before the reset. The line logs the level, the pop response and the remaining word count. The popped data is entropy that no text fixes, so it is not graded.
+|The pool level read after the half-word park is at least 2, and the `DATA` pop that follows it answers OKAY ("A read of `DATA` pops one 64-bit conditioned word. Reading an empty pool returns `SLVERR` rather than `OKAY`", `hw/sys/sep/doc/entropy_pool.adoc:31-33`). With EDN disabled (CTRL-TRNG-EDN-DISABLED) and the packer holding one 32-bit word, nothing refills the pool, so at least one queued word remains for the reset to scrub, and `DATA` is the last pool offset read before the reset. The line logs the level, the pop response and the remaining word count. The popped data is entropy that no text fixes, so it is not graded.
 |CHK-TRNG-STALE
 |The pool level read after the half-word park is greater than 0, and one word fewer remains after the `CHK-TRNG-POOL-LIVE` pop, so the reset has queued words to scrub; a level of 0 there fails the leaf before the reset. With the pool level at 0 after the reset, a pop answers SLVERR ("Reading an empty pool returns `SLVERR` rather than `OKAY`", `hw/sys/sep/doc/entropy_pool.adoc:31-33`), so no pre-reset word is left to pop. No text states the read data of the refused pop, so the data is logged only (`INFO-TRNG-STALE-RDATA rdata=0x<d> resp=<r> chk=CHK-TRNG-STALE`; the response on that line is graded by `CHK-TRNG-STALE`). A DECERR here would mean the aperture had fallen into the reset domain, which is the opposite of what this proves, so the response is pinned rather than tested as any non-OKAY.
 |CHK-TRNG-NO-EARLY-SEED
-|ESRC does not present a seed (`drbg_seed_valid_o` high, an unknown value counts as high) between the clear of the JTAG override and the enable of the generators, that is, before the reinitialization: "after release the internal chain produces no data until ESRC, CSRNG and EDN are reinitialized" (`hw/sys/sep/doc/trng.adoc:198-199`). A DUT that keeps or restarts a seed through the reset fails on the zero count of seed-valid clocks, which the leaf grades before the generator enable. Positive probe in the PASS line: the watch window is non-empty, and a seed follows the enable (`seed_after_enable`). Control: before the graded window opens the leaf waits for `drbg_seed_valid_o` (EDN is disabled, so no reseed consumes the seed), and `drbg_seed_valid_o` reads 1 on the last `clk_i` edge before the TRNG gated reset falls (an unknown value counts as not pending), so the reset meets a pending seed and the keep case is exercised: `CTRL-TRNG-SEED-PENDING seen: seed_valid=1 at the TRNG reset fall`; otherwise `CTRL-MISSING TRNG-SEED-PENDING` fails the leaf. Graded twice in `hw/sys/sep/dv/cocotb/tests/system/sep_trng_reset_recovery_test.py`: the zero half before the generator enable, the full line after the seed. Evidence: `CHK-TRNG-NO-EARLY-SEED PASS seed_valid_high_clocks=0 watched_clocks=<w> seed_after_enable=1`.
+|ESRC does not present a seed (`drbg_seed_valid_o` high, an unknown value counts as high) between the clear of the JTAG override and the enable of the generators, that is, before the reinitialization: "after release the internal chain produces no data until ESRC, CSRNG and EDN are reinitialized" (`hw/sys/sep/doc/trng.adoc:198-199`). A DUT that keeps or restarts a seed through the reset fails on the zero count of seed-valid clocks, which the leaf grades before the generator enable. Positive probe in the PASS line: the watch window is non-empty, and a seed follows the enable (`seed_after_enable`); CHK-CHK1-RO-ENABLE reads the generators off right before it, so the enable write starts them. Control: before the graded window opens the leaf waits for `drbg_seed_valid_o` (EDN is disabled, so no reseed consumes the seed), and `drbg_seed_valid_o` reads 1 on the last `clk_i` edge before the TRNG gated reset falls (an unknown value counts as not pending), so the reset meets a pending seed and the keep case is exercised: `CTRL-TRNG-SEED-PENDING seen: seed_valid=1 at the TRNG reset fall`; otherwise `CTRL-MISSING TRNG-SEED-PENDING` fails the leaf. Graded twice in `hw/sys/sep/dv/cocotb/tests/system/sep_trng_reset_recovery_test.py`: the zero half before the generator enable, the full line after the seed. Evidence: `CHK-TRNG-NO-EARLY-SEED PASS: seed_valid_high_clocks=0 of watched_clocks=<w> from the JTAG override clear to the generator enable, seed_after_enable=1`.
 |CHK-TRNG-FRESH
 |ESRC produces a fresh seed, `FIPS_LOCK` sets again, and a pool read succeeds, all before the consumer resets are restored to their saved value.
 |CHK-TRNG-RECOVERY
@@ -914,7 +920,7 @@ path stays outside the domain, and recovery admits only fresh entropy.
 
 *Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
 
-*Functional Coverage*: owner window 746. The window opens right before the three drain reads and closes after `CHK-TRNG-FRESH`; a FAIL closes it first, and an assertion in the body closes it when the body ends. Every access inside the window is graded: the drain reads (`CHK-TRNG-DRAIN`), the packer probe (`CHK-TRNG-PACKER`), the isolated reads (`CHK-TRNG-SLVERR`), the select read (`CHK-TRNG-EXTERNAL`), the JTAG pair (`CHK-TRNG-JTAG`), the `SW_RESET_N` read (`CHK-TRNG-CONSUMERS-HELD`), the `FIPS_LOCK`, `INTR_ENABLE` and `CTRL` accesses (`CHK-TRNG-CSR-RESET`), the status polls and the empty pop (`CHK-TRNG-STALE`), and the reinitialization, the seed and the pool pop (`CHK-TRNG-NO-EARLY-SEED`, `CHK-TRNG-FRESH`). Bins: `cp_iso_order_per_domain[trng_fall]` is held at the TRNG reset fall with all three acknowledges set (`CHK-TRNG-ISOLATE-ALL`, the same compare) and sampled on the rise of `trng_drain_pass`, so a run that fails `CHK-TRNG-ISOLATE-ALL`, `CHK-TRNG-CLEAR-SYNC` or `CHK-TRNG-DRAIN` fills no cell; `cp_trng_drain[drained_okay, drained_slverr]` are held at the R beat of each drain read that is outstanding when the isolation sets, and sampled on the rise of the pass label `trng_drain_pass`, which the leaf writes right after `CHK-TRNG-DRAIN` passes and clears when the window closes; `cp_trng_reinit[fresh_seed]` samples only a seed rise that follows an OKAY write of `RING_OSC_ENABLE` with ENABLE not 0 since the TRNG fall, so a seed before the reinitialization never samples; `cp_trng_reinit[fips_lock_restored]` (`CHK-TRNG-CSR-RESET`, `CHK-TRNG-FRESH`) and `[pool_pop_okay]` (`CHK-TRNG-STALE`, `CHK-TRNG-FRESH`) sample the check reads. `cp_trng_drain[drained_slverr]` is seed-dependent: it needs a drain read that the LSU port accepted and the isolation then refused, and the seed draws the issue slot of the CSRNG and EDN reads around the reset write. A TRNG read whose AR follows the isolation set stops the count of drain answers, since its answer cannot be paired with a drain read.
+*Functional Coverage*: owner window 746. The window opens right before the three drain reads and closes after `CHK-TRNG-FRESH`; a FAIL closes it first, and an assertion in the body closes it when the body ends. Every access inside the window is graded: the drain reads (`CHK-TRNG-DRAIN`), the packer probe (`CHK-TRNG-PACKER`), the isolated reads (`CHK-TRNG-SLVERR`), the select read (`CHK-TRNG-EXTERNAL`), the JTAG pair (`CHK-TRNG-JTAG`), the `SW_RESET_N` read (`CHK-TRNG-CONSUMERS-HELD`), the `FIPS_LOCK`, `INTR_ENABLE` and `CTRL` accesses (`CHK-TRNG-CSR-RESET`), the status polls and the empty pop (`CHK-TRNG-STALE`), the `RING_OSC_ENABLE` read (`CHK-CHK1-RO-ENABLE`), and the reinitialization, the seed and the pool pop (`CHK-TRNG-NO-EARLY-SEED`, `CHK-TRNG-FRESH`). Bins: `cp_iso_order_per_domain[trng_fall]` is held at the TRNG reset fall with all three acknowledges set (`CHK-TRNG-ISOLATE-ALL`, the same compare) and sampled on the rise of `trng_drain_pass`, so a run that fails `CHK-TRNG-ISOLATE-ALL`, `CHK-TRNG-CLEAR-SYNC` or `CHK-TRNG-DRAIN` fills no cell; `cp_trng_drain[drained_okay, drained_slverr]` are held at the R beat of each drain read that is outstanding when the isolation sets, and sampled on the rise of the pass label `trng_drain_pass`, which the leaf writes right after `CHK-TRNG-DRAIN` passes and clears when the window closes; `cp_trng_reinit[fresh_seed]` samples only a seed rise that follows an OKAY write of `RING_OSC_ENABLE` with ENABLE not 0 since the TRNG fall, so a seed before the reinitialization never samples; `cp_trng_reinit[fips_lock_restored]` (`CHK-TRNG-CSR-RESET`, `CHK-TRNG-FRESH`) and `[pool_pop_okay]` (`CHK-TRNG-STALE`, `CHK-TRNG-FRESH`) sample the check reads. `cp_trng_drain[drained_slverr]` is seed-dependent: it needs a drain read that the LSU port accepted and the isolation then refused, and the seed draws the issue slot of the CSRNG and EDN reads around the reset write. A TRNG read whose AR follows the isolation set stops the count of drain answers, since its answer cannot be paired with a drain read.
 
 *Why the pool is checked from outside the domain*: the entropy pool's AXI
 responder is not in the TRNG reset domain, which is what makes the scrub
@@ -7742,12 +7748,12 @@ The `valid` term (both accesses of the pair answer OKAY) has no stimulus that br
 *Test Procedure*:
 
 [arabic]
-. Hold AES, KMAC, OTBN and the Key Manager in software reset.
+. Hold AES, KMAC, OTBN and the Key Manager in software reset, and read `SW_RESET_N` back: the four bits read 0 and the TRNG bit reads 1 (CTRL-TRNG-CONSUMERS-HOLD, `CTRL-MISSING` otherwise).
 . Poll `STATUS` every 20 clocks (at most 100 polls) until `fifo_level` is 24 or more.
 . Open inbound-filter entry 0 for `m_axi` reads of the pool page. Hold the `m_axi` RREADY at 0 for 1216 clocks. Issue 64-bit `DATA` reads on `m_axi` one at a time, rotating over AXI IDs 0 to 3, at most 17 reads, and watch 48 clocks after each; stop as soon as the pool AR port shows ARVALID 1 with ARREADY 0 for 16 clocks in a row. Count the pool AR handshakes on every clock.
 . Write `SW_RESET_N.trng` 0, and record ARVALID and ARREADY of the pool AR port in the first clock `trng_reset_active_probe_o` reads 1 (at most 2000 clocks). Wait for every held read to answer.
 . Inside the reset, read `STATUS` and `DATA` on `s_axi`, and read `trng_gated_rst_n_probe_o`.
-. Release `SW_RESET_N.trng`, wait for the gated reset and the clear to release, and read `STATUS` and `DATA` again. EDN is at its reset (disabled), so nothing refills the pool. The consumers stay held and the TRNG is not reconfigured.
+. Release `SW_RESET_N.trng`, wait for the gated reset and the clear to release, and read `STATUS` and `DATA` again. EDN is at its reset (disabled), so nothing refills the pool. The consumers stay held (CTRL-TRNG-CONSUMERS-HOLD, read again) and the TRNG is not reconfigured.
 
 *Checkers*:
 

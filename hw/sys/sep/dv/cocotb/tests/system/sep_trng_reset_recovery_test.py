@@ -89,6 +89,7 @@ from seq_lib.sep_entropy_pool_seq import (
 from seq_lib.sep_esrc_bringup_seq import (
     EDN_CTRL,
     EDN_CTRL_AUTO,
+    GENERATORS_OFF,
     SepEsrcConfigSeq,
     SepEsrcEnableEdnSeq,
     SepEsrcEnableGeneratorsSeq,
@@ -417,6 +418,7 @@ class sep_trng_reset_recovery_test(sep_base_test):
         saved = await resets.read_back()
         resets.value = saved
         await resets.park("aes", "kmac", "otbn", "km")
+        await self._consumers_held(resets, "before the TRNG reset")
 
         # Hold both at the reset: the 32->64 packer parked half full, and a sel
         # a post-reset read can distinguish from the RDL reset. EDN_ENABLE=False
@@ -427,6 +429,13 @@ class sep_trng_reset_recovery_test(sep_base_test):
             "test bug: parked source-select equals the RDL reset, so a "
             "post-reset match cannot prove the CSR is outside the domain"
         )
+        edn_ctrl = (await self._read(EDN_CTRL)).rdata & EDN.mask("CTRL")
+        line = f"EDN CTRL=0x{edn_ctrl:04x} after the park, expected 0x{EDN_CTRL_DISABLE:04x}"
+        if edn_ctrl != EDN_CTRL_DISABLE:
+            msg = f"CTRL-MISSING TRNG-EDN-DISABLED: {line}"
+            self.logger.error(msg)
+            raise AssertionError(msg)
+        self.logger.info("CTRL-TRNG-EDN-DISABLED seen: %s", line)
         # The park can pop the pool to free the packer, so read the level the
         # reset must scrub here, with EDN disabled and nothing left to pop.
         pre_reset_status = await self._read(POOL_STATUS)
@@ -947,6 +956,11 @@ class sep_trng_reset_recovery_test(sep_base_test):
 
         cfg = self.entropy_cfg
         await self.start_seq(SepEsrcConfigSeq("esrc_reconfig", cfg=cfg, reset_trng=False))
+        # RING_OSC_ENABLE resets to generators on, so the enable below starts them
+        # only when the generators-off write of this sequence landed.
+        await self.drbg_sb.grade_ro_enable(self, GENERATORS_OFF)
+        # The check returns in ReadOnly; a FAIL below writes the FCOV gate.
+        await NextTimeStep()
         seed_watch.kill()
         early_high, early_clocks = self._seed_high, self._seed_clocks
         if early_high:
@@ -1010,6 +1024,24 @@ class sep_trng_reset_recovery_test(sep_base_test):
         await self.start_seq(seq)
         return seq
 
+    async def _consumers_held(self, resets: SepSwReset, where: str) -> int:
+        """CTRL-TRNG-CONSUMERS-HOLD: SW_RESET_N reads the four consumer bits 0 and the
+        TRNG bit 1. A later TRNG write carries the consumer bits again, so a hold write
+        that is lost shows only in a read before it."""
+        value = await resets.read_back()
+        consumers = sum(1 << SW_RESET_N_BIT[c] for c in ("km", "otbn", "aes", "kmac"))
+        trng = 1 << SW_RESET_N_BIT["trng"]
+        line = f"{where} SW_RESET_N=0x{value:08x}"
+        if value & (consumers | trng) != trng:
+            msg = (
+                f"CTRL-MISSING TRNG-CONSUMERS-HOLD: {line}, expected bits 0x{consumers:x} = 0 "
+                f"and bit 0x{trng:x} = 1"
+            )
+            self.logger.error(msg)
+            raise AssertionError(msg)
+        self.logger.info("CTRL-TRNG-CONSUMERS-HOLD seen: %s", line)
+        return value
+
     async def _pool_status(self) -> tuple[int, int]:
         seq = await self._read(POOL_STATUS)
         return seq.resp_code, pool_level(seq.rdata)
@@ -1030,6 +1062,7 @@ class sep_trng_reset_recovery_test(sep_base_test):
                 _NEG_POOL_CLEAR,
             )
         await resets.park("aes", "kmac", "otbn", "km")
+        await self._consumers_held(resets, "before the held pool reads")
         level = 0
         for _ in range(_CLEAR_CYCLES // 20):
             _, level = await self._pool_status()
@@ -1078,8 +1111,8 @@ class sep_trng_reset_recovery_test(sep_base_test):
             f"pool level {level} before the held reads (want >= {_CLEAR_LEVEL}), {n} DATA "
             f"reads on {len(set(hr.ids))} AXI IDs, pool AR wait {rec['wait_max']} clocks (want >= "
             f"{_HOLD_WAIT}), clear {clear} clk_i edges after the start of the SW_RESET_N "
-            f"write (bound {_CLEAR_CYCLES} after its response), pool ARVALID,ARREADY at the clear {rec['clear_ar']} "
-            f"(want (1, 0)), pool AR handshakes {before} before the SW_RESET_N write (want < "
+            f"write (bound {_CLEAR_CYCLES} after its response), pool ARVALID,ARREADY at the "
+            f"clear {rec['clear_ar']} (want (1, 0)), pool AR handshakes {before} before the SW_RESET_N write (want < "
             f"{level}) and {rec['ar_hs'] - before} from the write to the clear (want 0)"
         )
         stim_ok = (
@@ -1166,6 +1199,9 @@ class sep_trng_reset_recovery_test(sep_base_test):
         )
         if not stim_ok:
             raise AssertionError(f"CTRL-MISSING TRNG-POOL-CLEAR-STIM: {stim}")
+        end = await self._consumers_held(resets, "at the end of the pool-clear leg")
         self.logger.info(
-            "INFO-TRNG-POOL-CLEAR-END: consumers stay held; TRNG released, not reconfigured"
+            "INFO-TRNG-POOL-CLEAR-END: consumers stay held; TRNG released, not reconfigured "
+            "(SW_RESET_N=0x%08x)",
+            end,
         )
