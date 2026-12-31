@@ -254,7 +254,7 @@ every lane selects the external sample clock.
                     a drawn word and its complement (phase=drive), the 12 words with
                     one bit set (phase=one_hot) and the 12 words with one bit clear
                     (phase=one_cold): ring i reaches the synchronized bit of lane i
-                    and of no other lane (architecture.adoc:73, :75). An X or Z on a
+                    and of no other lane (architecture.adoc:73, :75, :98). An X or Z on a
                     lane fails. Each word is read once, after two periods of the
                     sample clock divided by 32 and the synchronizer clocks; the
                     latency is not graded.
