@@ -61,7 +61,10 @@ Checks:
   CHK-NO-STALE     no R or B beat with the abandoned access's ID appears after
                    the reset.
   CTRL-DMA-MIDFLIGHT  every Phase C landing finds ``dma_busy_probe_o`` high
-                   when the reset asserts, so the copy is in flight.
+                   when the reset asserts, so the copy is in flight. The
+                   measured window is at least four cycles (two reads and two
+                   writes, one request at a time), and each of shards 2 to 4
+                   lands at least one reset.
   CHK-DMA-RESET-VALUE  after each Phase C reset, the first DMA register reads
                    return OKAY and the RDL reset value of ``SRC_ADDR_LO``,
                    ``DST_ADDR_LO``, ``TOTAL_DATA_SIZE``, ``ENABLED_MEMORY_RANGE_LIMIT`` and
@@ -170,6 +173,10 @@ _SRAM_SIZE = sym("SEP_SRAM_MEM_SIZE")
 _DMA_SRC = _SRAM_BASE + 0x100
 _DMA_DST = _SRAM_BASE + 0x200
 _DMA_WORDS = 2
+# The DMA has one read or one write request outstanding at a time
+# (README.md and doc/theory_of_operation.md in vendor/lowRISC/opentitan/upstream/hw/ip/dma):
+# a read and a write per word, each at least one clock.
+_DMA_MIN_WINDOW = 2 * _DMA_WORDS
 _DMA_ASID = 0x7
 _DMA_WIDTH_WORD = 2
 _DMA_BUSY_BOUND = 2_000
@@ -540,12 +547,19 @@ class sep_reset_mid_transfer_recovery_test(sep_base_test):
                 f"CTRL-DMA-MIDFLIGHT FAIL: calibration: dma_busy_probe_o stayed high for "
                 f"{_DMA_BUSY_BOUND} cycles"
             )
+        assert window >= _DMA_MIN_WINDOW, (
+            f"CTRL-DMA-MIDFLIGHT FAIL: calibration: busy window {window} cycles, minimum "
+            f"{_DMA_MIN_WINDOW}: {_DMA_WORDS} reads and {_DMA_WORDS} writes, one at a time"
+        )
         await with_timeout(go.wait(), self.cfg.axi_timeout_ns, "ns")
         code = worst_resp(getattr(go.data, "resp", None))
         assert code == _RESP_OKAY, f"CHK-DMA-RECOVER FAIL: calibration: GO write resp={code}"
         await self._dma_check_copy(ops, mem, src, "calibration")
         offsets = list(range(window))
         landed = offsets if part is None else offsets[part::_DMA_SHARDS]
+        assert landed, (
+            f"CTRL-DMA-MIDFLIGHT FAIL: part {part} lands no reset in the {window}-cycle busy window"
+        )
         expect = {n: SECURE_DMA.reset32(n) & SECURE_DMA.mask32(n) for n in _DMA_RESET_REGS}
         abandoned: list[int] = []
         for d in landed:

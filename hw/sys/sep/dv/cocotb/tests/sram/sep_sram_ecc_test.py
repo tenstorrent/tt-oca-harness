@@ -105,8 +105,9 @@ cold reset inside a zeroing pass.
                         every word reads 72'h0, so the pass starts again at word 0.
 RAS outputs and reset (``doc/integrator/src/smu-sep.adoc``, lines 111-116: each error pulses
 its field; ``hw/ip/memory_interface/README.adoc``, Reset initialization):
-  CHK-RAS-QUIET-RST     from the first ``clk_i`` edge with ``rst_ni`` low to the first ECC leg
-                        no word holds an error, and neither RAS field is high on any clock.
+  CHK-RAS-QUIET-RST     from the clock after the first ``clk_i`` edge with ``rst_ni`` low to
+                        the first ECC leg no word holds an error, and neither RAS field is
+                        high on any clock.
                         Control in the same check: the CE-DATA leg reads ``sram_ecc_ce`` high
                         and the UE-READ leg reads ``sram_ecc_ue`` high.
   CHK-RAS-PULSE-RST     once per field: ``rst_ni`` falls half a clock after the edge that
@@ -764,7 +765,7 @@ class sep_sram_ecc_test(sep_base_test):
         )
 
     async def _ras_from_reset(self) -> int:
-        """Start the RAS watch at the first ``clk_i`` edge with ``rst_ni`` low.
+        """Start the RAS watch after the first ``clk_i`` edge with ``rst_ni`` low.
 
         Sets ``quiet_mark`` there and returns the clocks watched with ``rst_ni`` still low.
         """
