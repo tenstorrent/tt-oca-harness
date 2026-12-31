@@ -6,7 +6,8 @@ RANDCFG. The CPU is held and the SMN inbound master (m_axi) is the only master
 in the graded traffic. Four write streams and four read streams run together.
 Each stream is a closed loop of single 4-byte accesses with its own AXI ID, a
 drawn gap of 0 to 3 clocks before each access, and a drawn bank (cold or warm)
-per access.
+per access. The first access of a stream has no gap and a fixed bank, so both
+banks get a write and a read at once.
 
 Data model. Write stream k and read stream k share two words in each bank. A
 stream never takes the word that its partner has open, and the other word of
@@ -35,14 +36,15 @@ Checkers:
                            (sep_scratch.rdl: sw=rw, reset 0).
   CTRL-SMN-SCRATCH-REACH   each stream accessed every word of its pairs.
   CTRL-SMN-SCRATCH-OVERLAP the m_axi pins show clocks with four writes and
-                           four reads open.
+                           four reads open, and clocks with a write and a read
+                           open in each bank.
 
 no_cpu / +skip_fuse_sense: the scratch banks hold no fuse content.
 """
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, deque
 from dataclasses import dataclass
 
 import cocotb
@@ -58,6 +60,7 @@ from seq_lib.sep_fabric_filter_bank_seq import SepFilterBank
 from seq_lib.sep_outbound_contention_seq import PinWatch
 
 BANKS = tuple(RegBlock(f"SEP_SCRATCH_WRAP_SCRATCH_{bank}") for bank in ("COLD", "WARM"))
+WARM_BASE = BANKS[1].addr("SCRATCH_0_")
 PAIRS = 4  # one write stream and one read stream each
 WORDS = 2 * PAIRS  # per bank
 ACCESSES = 5000  # per stream
@@ -80,25 +83,35 @@ class NoResponse(Exception):
     """The access on this AXI ID passed ``RESPONSE_CLKS``."""
 
 
-def full_overlap(pins: PinWatch) -> int:
-    """Clocks with ``PAIRS`` writes and ``PAIRS`` reads open on the pins.
+def overlap_clocks(pins: PinWatch) -> tuple[int, int]:
+    """Clocks with all streams' accesses open, and with a write and a read open in each bank.
 
     An access is open from its first VALID clock to its response handshake,
-    both included.
+    both included. The responses of an AXI ID answer its requests in order.
     """
+    steps: Counter[tuple[int, int, int]] = Counter()  # (clock, channel, bank) -> change
     channels = ((pins.aw, pins.aw_stalls, pins.b), (pins.ar, pins.ar_stalls, pins.r))
-    steps = (Counter(), Counter())
-    for step, (accepted, stalled, answered) in zip(steps, channels, strict=True):
-        step.update(rec[0] for rec in accepted)
-        step.update(rec[0] for rec in stalled)
-        step.subtract(rec[0] + 1 for rec in stalled)
-        step.subtract(rec[0] + 1 for rec in answered)
-    clocks = writes = reads = 0
+    for ch, (accepted, stalled, answered) in enumerate(channels):
+        banks: dict[int, deque[int]] = {}  # AXI ID -> banks of its accepted requests
+        for clk, axid, addr in accepted:
+            bank = int(addr >= WARM_BASE)
+            steps[clk, ch, bank] += 1
+            banks.setdefault(axid, deque()).append(bank)
+        for clk, _, addr in stalled:
+            bank = int(addr >= WARM_BASE)
+            steps[clk, ch, bank] += 1
+            steps[clk + 1, ch, bank] -= 1
+        for clk, axid, *_ in answered:
+            steps[clk + 1, ch, banks[axid].popleft()] -= 1
+    full = both_banks = 0
+    is_open: Counter[tuple[int, int]] = Counter()
     for clk in range(pins.cycles + 1):
-        writes += steps[0][clk]
-        reads += steps[1][clk]
-        clocks += writes == PAIRS and reads == PAIRS
-    return clocks
+        for ch in range(2):
+            for bank in range(2):
+                is_open[ch, bank] += steps[clk, ch, bank]
+        full += all(is_open[ch, 0] + is_open[ch, 1] == PAIRS for ch in range(2))
+        both_banks += min(is_open.values()) > 0
+    return full, both_banks
 
 
 @pyuvm.test()
@@ -167,11 +180,15 @@ class sep_fabric_smn_scratch_concurrent_rw_rand_test(sep_base_test):
             await self._access(word, False, 0)
 
     async def _stream(self, pair: int, wr: bool, axid: int, rng: SepSeededRng) -> None:
-        for _ in range(ACCESSES):
+        for n in range(ACCESSES):
             gap = rng.randrange(MAX_GAP_CLKS + 1)
+            bank = rng.choice(self.banks)
+            if n == 0:
+                # The first accesses go out together, with a write and a read in each bank.
+                gap, bank = 0, self.banks[pair % 2]
             if gap:
                 await ClockCycles(cocotb.top.clk_i, gap)
-            mine = rng.choice(self.banks)[pair::PAIRS]
+            mine = bank[pair::PAIRS]
             free = [w for w in mine if not w.held]
             word = rng.choice([w for w in free if w.unread != wr] or free)
             word.held = True
@@ -264,14 +281,15 @@ class sep_fabric_smn_scratch_concurrent_rw_rand_test(sep_base_test):
             stream_words=len(self.reached),
             exp=2 * words,
         )
-        clocks = full_overlap(self.pins)
+        clocks, both_banks = (0, 0) if self.pins.xz else overlap_clocks(self.pins)
         self.chk.ctrl(
             "SMN-SCRATCH-OVERLAP",
-            clocks > 0 and not self.pins.xz,
+            clocks > 0 and both_banks > 0 and not self.pins.xz,
             bus=SMN,
             writes=PAIRS,
             reads=PAIRS,
             clocks=clocks,
+            both_banks_clocks=both_banks,
             xz=self.pins.xz[:1],
         )
         self.chk.finish()

@@ -1254,7 +1254,7 @@ SV-UVM realization of a scenario keeps the cocotb name (<<sv-uvm-smoke>>).
 |3
 |no_cpu, `+skip_fuse_sense`
 |SMN inbound master, word model of the written data, handshake watch on the m_axi pins
-|Proves that four write streams and four read streams of the SMN inbound master, in flight together at the cold and warm scratch banks, all complete (`CHK-SMN-SCRATCH-DONE`) with OKAY (`CHK-SMN-SCRATCH-RESP`), and that every read returns the last value written to its word, or the RDL reset value before the first write (`CHK-SMN-SCRATCH-DATA`). Clocks with four writes and four reads open on the pins, and an access of each stream to each of its words, are controls (`CTRL-SMN-SCRATCH-OVERLAP`, `CTRL-SMN-SCRATCH-REACH`).
+|Proves that four write streams and four read streams of the SMN inbound master, in flight together at the cold and warm scratch banks, all complete (`CHK-SMN-SCRATCH-DONE`) with OKAY (`CHK-SMN-SCRATCH-RESP`), and that every read returns the last value written to its word, or the RDL reset value before the first write (`CHK-SMN-SCRATCH-DATA`). Clocks with four writes and four reads open on the pins, clocks with a write and a read open in each bank, and an access of each stream to each of its words, are controls (`CTRL-SMN-SCRATCH-OVERLAP`, `CTRL-SMN-SCRATCH-REACH`).
 
 |<<sep_fabric_filter_match_priority_rand_test_p4_leg,`sep_fabric_filter_match_priority_rand_test`>> (extension leg)
 |4

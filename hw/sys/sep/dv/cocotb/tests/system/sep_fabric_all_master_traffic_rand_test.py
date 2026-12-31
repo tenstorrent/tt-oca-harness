@@ -50,9 +50,11 @@ Checkers:
                       open requests and ends the leaf.
   CTRL-MM-OVERLAP     each round has a clock with an LSU request, an SMN write
                       and a DMA request open at the target, and one with an SMN
-                      read in place of the write; two reads of one ID are open
-                      at once on each bus; each debug access lies inside BUSY;
-                      each pair has a clock with both writes open at the word.
+                      read in place of the write; two reads of one ID that
+                      expect different data are open at once on each bus; each
+                      debug access lies inside BUSY; each pair has a clock with
+                      both writes open at the word, and each pair with the DMA
+                      has a read inside the copy.
 
 INFO-MM-LAT logs latencies and grant order; no specification states them.
 

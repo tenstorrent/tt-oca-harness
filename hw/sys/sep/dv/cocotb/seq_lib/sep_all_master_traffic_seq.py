@@ -5,7 +5,8 @@
 The first part of the module is pure: the plan drawn from the seed
 (``draw_plan``), the record types and the graders (``grade_bus``,
 ``grade_dma_beats``, ``grade_shared_dma``, ``round_overlap``,
-``pair_overlap``, ``debug_overlap``). It holds no simulator handle.
+``pair_overlap``, ``reads_in_copy``, ``debug_overlap``). It holds no
+simulator handle.
 The second part (``MmSampler``, ``AllMasterTraffic``) drives the DUT.
 
 Ownership. Every byte that the traffic writes has one owner master, and only the
@@ -186,6 +187,9 @@ class UnitPool:
     unit it just released never moves to another one. So a reader takes a unit
     that was written since its last read, and without one it joins the unit of
     the other reader, which leaves a unit free for the next write.
+    The second read of a round takes another unit than the first one. Both are
+    open at once on one AXI ID, so each round has two reads whose order shows
+    in the data.
     """
 
     def __init__(self, units: Sequence[Unit]) -> None:
@@ -204,7 +208,10 @@ class UnitPool:
             open_to = [u for u in self.units if u.free]
         else:
             idle = [u for u in self.units if not u.writing]
-            open_to = [u for u in idle if u.fresh] or [u for u in idle if u.readers] or idle
+            if sum(u.n[False] for u in self.units) == 1:
+                open_to = [u for u in idle if not u.readers]
+            else:
+                open_to = [u for u in idle if u.fresh] or [u for u in idle if u.readers] or idle
         if not open_to:
             raise AssertionError("no free unit: more workers than units")
         low = min(u.n[wr] for u in open_to)
@@ -305,13 +312,6 @@ class Plan:
             return self.lsu_lanes if bus == LSU else self.smn_slots
         owners = self.regs[target].lsu if bus == LSU else self.regs[target].smn
         return [Unit("reg", (a,)) for a in owners]
-
-    def cells(self) -> set[tuple[int, int]]:
-        """(point, index) of every functional-coverage cell the plan reaches."""
-        if self.sba:
-            return {(3, TARGETS.index(r.target)) for r in self.rounds}
-        out = {(1, target_dir_index(r, wr)) for r in self.rounds for wr in (False, True)}
-        return out | {(2, PAIRS.index(s.pair)) for s in self.shared}
 
 
 def target_dir_index(rnd: Round, wr: bool) -> int:
@@ -700,7 +700,7 @@ class BusGrade:
 
 
 def grade_bus(bus: str, reqs: list[Req], rec: BusRec) -> BusGrade:
-    """Rules R1 to R7 and the read data of one bus in one leg.
+    """Rules R1 to R6 and the read data of one bus in one leg.
 
     Fills ``vld``, ``ax``, ``end`` and ``got`` of every request.
     """
@@ -886,19 +886,17 @@ def dma_wins(rnd: Round, rec: DmaRec) -> list[Win]:
 
 
 def round_overlap(rnd: Round, reqs: dict[str, list[Req]], rec: DmaRec) -> dict[str, int]:
-    """Clocks of each reach term of a round (rules 1 and 2)."""
+    """Clocks of each reach term of a round (rules 1 and 2), and the read pairs of rule R6."""
     dma = cover(dma_wins(rnd, rec))
     lsu_dma = both(cover(req_wins(reqs[LSU], rnd.target)), dma)
     out = {
         "lsu_smn_wr_dma": clocks(both(lsu_dma, cover(req_wins(reqs[SMN], rnd.target, True)))),
         "lsu_smn_rd_dma": clocks(both(lsu_dma, cover(req_wins(reqs[SMN], rnd.target, False)))),
     }
-    for name, bus, axid in (
-        ("lsu_same_id_rd", LSU, rnd.lsu_ids[2]),
-        ("smn_same_id_rd", SMN, rnd.smn_ids[2]),
-    ):
+    for who, bus, axid in (("lsu", LSU, rnd.lsu_ids[2]), ("smn", SMN, rnd.smn_ids[2])):
         reads = [q for q in reqs[bus] if q.id == axid]
-        out[name] = clocks(cover(req_wins(reads, rnd.target, False), depth=2))
+        out[f"{who}_same_id_rd"] = clocks(cover(req_wins(reads, rnd.target, False), depth=2))
+        out[f"{who}_order_pairs"] = order_pairs(reads)
     return out
 
 
@@ -920,6 +918,16 @@ def pair_overlap(a: Iterable[Win | None], b: Iterable[Win | None]) -> int:
     return clocks(both(cover(a), cover(b)))
 
 
+def reads_in_copy(reads: Iterable[Req], rec: DmaRec) -> int:
+    """Reads after the first B and before the last write request of a copy.
+
+    Neither the value before the copy nor its last word is legal for them (rule S3).
+    """
+    if not rec.b or not rec.aw_vld:
+        return 0
+    return sum(1 for q in reads if q.win() and rec.b[0] < q.vld and q.end < rec.aw_vld[-1])
+
+
 def longest_gap(wins: Iterable[Win | None], span: Win) -> int:
     """Longest run of clocks inside ``span`` with no window open."""
     gap, at = 0, span[0]
@@ -930,12 +938,22 @@ def longest_gap(wins: Iterable[Win | None], span: Win) -> int:
 
 
 def order_pairs(reqs: Iterable[Req]) -> int:
-    """Same-ID reads issued while the read before was open, with other data expected (rule R6)."""
+    """Same-ID reads issued while the read before was open, with other data expected (rule R6).
+
+    The SRAM returns a whole 8-byte word for each beat, so two reads of equal
+    length at one word return the same beats, and the pair does not count.
+    """
     last: dict[int, Req] = {}
     pairs = 0
     for q in sorted((q for q in reqs if not q.wr and q.win()), key=lambda q: q.vld or 0):
         prev = last.get(q.id)
-        pairs += prev is not None and q.vld <= prev.end and q.exp != prev.exp
+        if prev is not None and q.vld <= prev.end and q.exp != prev.exp:
+            same_beats = (
+                at_target("sram", q.addr)
+                and q.beats == prev.beats
+                and q.addr // 8 == prev.addr // 8
+            )
+            pairs += not same_beats
         last[q.id] = q
     return pairs
 
@@ -1263,7 +1281,8 @@ class AllMasterTraffic:
         await ClockCycles(self.clk_i, 2)
         self._check_clocks()
         regwen = await self.ops.rd(_KMAC.addr("CFG_REGWEN"))
-        self.ctrl("MM-REGWEN", bool(regwen & 1), kmac_cfg_regwen=f"0x{regwen:08x}")
+        enabled = bool(regwen & _KMAC.field_mask("CFG_REGWEN", "en"))
+        self.ctrl("MM-REGWEN", enabled, kmac_cfg_regwen=f"0x{regwen:08x}")
         await self._open_filter()
         await self.ops.program_range(BUF_A, BUF_B + 4 * BUF_WORDS - 1)
         ot = dma_asid_codes()["OT_ADDR"]
@@ -1573,7 +1592,6 @@ class AllMasterTraffic:
             L=min(side, default=0),
             T=min((min(v, default=0) for v in size.values()), default=0),
             need=2 * g + 1,
-            order_pairs=[order_pairs(leg.reqs[bus]) for bus in BUSES],
             clk_per_dma_word=(busy[1] - busy[0] + 1) // rnd.copy.n,
             grants="".join(k for clk, k in grants if clk >= busy[0])[:48],
         )
@@ -1608,11 +1626,11 @@ class AllMasterTraffic:
     async def run_shared(self, s: SharedLeg) -> None:
         before = self.chk.failures
         if s.copy is None:
-            clks = await self._shared_lsu_smn(s)
+            seen = await self._shared_lsu_smn(s)
         else:
-            clks = await self._shared_dma(s, s.copy)
-        missing = [] if clks else [f"{s.pair}_writes"]
-        self.ctrl("MM-OVERLAP", bool(clks), round=s.name, missing=missing or "none", clocks=clks)
+            seen = await self._shared_dma(s, s.copy)
+        missing = [k for k, v in seen.items() if not v]
+        self.ctrl("MM-OVERLAP", not missing, round=s.name, missing=missing or "none", **seen)
         if self.chk.failures == before:
             await self._label(2, PAIRS.index(s.pair))
 
@@ -1622,7 +1640,7 @@ class AllMasterTraffic:
     def _word_read(self, s: SharedLeg, bus: str, parts: tuple[tuple[str, int, int], ...]) -> Req:
         return self.read_req(bus, s.ids[bus][1], s.word, 8, chk="MM-SHARED-WORD", parts=parts)
 
-    async def _shared_lsu_smn(self, s: SharedLeg) -> int:
+    async def _shared_lsu_smn(self, s: SharedLeg) -> dict[str, int]:
         """Both masters write their half in the same clock, then both read the word."""
         leg = self.begin(s.name)
         for _ in range(SHARED_STEPS):
@@ -1646,9 +1664,9 @@ class AllMasterTraffic:
             steps=SHARED_STEPS,
         )
         wins = {bus: [q.win() for q in leg.reqs[bus] if q.wr] for bus in BUSES}
-        return pair_overlap(wins[LSU], wins[SMN])
+        return {"clocks": pair_overlap(wins[LSU], wins[SMN])}
 
-    async def _shared_dma(self, s: SharedLeg, c: Copy) -> int:
+    async def _shared_dma(self, s: SharedLeg, c: Copy) -> dict[str, int]:
         """A fixed-destination copy into one half against writes of ``bus`` to the other."""
         bus = next(m for m in s.halves if m != "dma")
         off = s.halves[bus]
@@ -1687,7 +1705,10 @@ class AllMasterTraffic:
         )
         fails += await self._close_copy(c)
         self.report("MM-DMA", s.name, fails, c.n, mode="incr_to_fixed")
-        return pair_overlap([q.win() for q in leg.reqs[bus] if q.wr], rec.writes())
+        return {
+            "clocks": pair_overlap([q.win() for q in leg.reqs[bus] if q.wr], rec.writes()),
+            "reads_in_copy": reads_in_copy(reads, rec),
+        }
 
     # ---- final reads ---------------------------------------------------
     async def finish(self) -> None:
