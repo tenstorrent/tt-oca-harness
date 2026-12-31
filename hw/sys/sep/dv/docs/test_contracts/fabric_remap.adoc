@@ -5011,3 +5011,55 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 *Scope limit*: CSR layer only, on the CPU-LSU master. Writes on different AXI IDs, and writes to the unused word of the slot, are not issued behind the lock write here.
 
 '''''
+
+[[sep_fabric_smn_scratch_concurrent_rw_rand_test]]
+===== 2.60 `sep_fabric_smn_scratch_concurrent_rw_rand_test`
+
+*Phase*: 3
+
+*Area*: Fabric and remap
+
+*Run mode*: `no_cpu` (`lsu_stub_all_live`), `+skip_fuse_sense`, reseed 3. Verilator and VCS. Testlist groups `all`, `cpu_stub`, file `testlists/system.toml`.
+
+*Source Module*: `sep_fabric_smn_scratch_concurrent_rw_rand_test`
+
+*BFM / Model*: ocah_axi_vip as the SMN inbound master (`m_axi`, through the inbound filter); the CPU-LSU master programs the filter entry before the traffic and is idle after that; a word model that holds the reset value and then the last value written; handshake watch on the `m_axi` pins (`PinWatch`)
+
+*Randomization*: `SepSeededRng` from the run seed: per access, the bank, the word of the pair and the gap of 0 to 3 clocks before the access; the write data. Every stream runs on every seed.
+
+*Objective*: Single-beat reads and writes of the SMN inbound master that are in flight together at the two scratch register banks all complete with OKAY, and each read returns what its register holds. The inbound port serves the scratch register page (`hw/sys/sep/doc/memory_map.adoc:112-113`); each bank holds eight 32-bit software read/write fields that reset to 0 (`hw/sys/sep/doc/cpu.adoc:164-167`; `hw/sys/sep/regs/blocks/sep_scratch/sep_scratch.rdl:10-20`), the cold bank at offset 0 and the warm bank at offset 0x80 of the page (`hw/sys/sep/regs/blocks/sep_scratch_wrap/sep_scratch_wrap.rdl:18-19`). Read and write transactions have no order between them and may complete in any order (Arm IHI 0022C, 8.6), so no legal mix of them may stop the port.
+
+*Test Coverage*: All 16 scratch registers. Four write streams and four read streams of 5000 single 4-byte accesses each, one open access per stream, on AXI IDs 1 to 8. The bank is drawn per access, so reads and writes of both banks are open together.
+
+*Test Procedure*:
+
+[arabic]
+. Bring up with the CPU held. Program inbound filter entry 0 over the two banks with read and write allowed, and read it back (the filter driver fails the leaf on a mismatch).
+. For each of the 16 words in turn: read the reset value, write a drawn value, read it back (CHK-SMN-SCRATCH-RESP, CHK-SMN-SCRATCH-DATA).
+. Run the eight streams together. Write stream _k_ and read stream _k_ share words _k_ and _k_ + 4 of each bank. Before each access a stream waits the drawn gap, draws a bank, and draws one of its two words there that its partner does not have open; a write stream prefers a word that was read since its last write, and a read stream one that was not. With one access open per stream such a word always exists, so no stream waits for another one (CHK-SMN-SCRATCH-RESP, CHK-SMN-SCRATCH-DATA). An access with no response after 4000 clocks ends the leaf (CHK-SMN-SCRATCH-DONE).
+. Read all 16 words again (CHK-SMN-SCRATCH-DATA). Compare the number of completed accesses with the number of planned ones (CHK-SMN-SCRATCH-DONE), and check that each stream reached each of its words (CTRL-SMN-SCRATCH-REACH) and that the pins show four writes and four reads open together (CTRL-SMN-SCRATCH-OVERLAP).
+
+A read of a word never overlaps a write of it, so each read has one legal value whatever the arbitration. Every access carries AxCACHE 0b0000 (Device Non-bufferable), so the B response comes from the register (IHI 0022 Issue E, A4.4).
+
+*Checkers*:
+
+[cols="2,5",options="header"]
+|===
+|Checker |Contract
+|CHK-SMN-SCRATCH-DONE
+|Every access gets its response: the counts of completed writes and reads equal the planned counts. An access with no response after 4000 clocks fails the leaf at once, and the line gives the access, its age and every open access with its age. The limit is a bench limit, because no specification states a latency: at most eight accesses are open and no other master uses the banks, so it leaves 500 clocks for each of them even when they are served one after another. The longest access time is printed.
+|CHK-SMN-SCRATCH-RESP
+|Every write and every read of a scratch register answers OKAY (`hw/sys/sep/doc/memory_map.adoc:112-113`; IHI 0022 A3.4.4). A DUT that answers SLVERR or DECERR to one of them fails.
+|CHK-SMN-SCRATCH-DATA
+|Every read returns the last value written to its word, or the RDL reset value before the first write (`sep_scratch.rdl:10-20`, `sw=rw`). Every written value is drawn, not zero and used once in the run, so the next read fails after a lost write or a write that lands in another word, and a read that returns the data of another word fails. The final reads cover the last write of every word. A write that is replaced before any read of it is not graded; the line gives the number of such writes (`unread_writes`).
+|CTRL-SMN-SCRATCH-REACH
+|(Control) Each write stream and each read stream completed at least one access to each of its four words while the streams ran. A miss logs `CTRL-MISSING SMN-SCRATCH-REACH` and fails the leaf.
+|CTRL-SMN-SCRATCH-OVERLAP
+|(Control) On the `m_axi` pins, sampled in the read-only phase of each clock, at least one clock has four writes and four reads open, and no VALID, READY or handshake field is X or Z. An access is open from its first VALID clock to its response handshake. The line gives the number of such clocks. A miss logs `CTRL-MISSING SMN-SCRATCH-OVERLAP` and fails the leaf.
+|===
+
+*Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
+
+*Scope limit*: The SMN inbound master is the only master in the traffic, and the scratch banks are the only target. Bursts, held READY, resets during the traffic and the system CSR pages are outside this test.
+
+'''''

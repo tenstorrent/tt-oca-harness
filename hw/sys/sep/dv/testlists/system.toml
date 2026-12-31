@@ -1121,6 +1121,20 @@ args = [
 ]
 
 [[tests]]
+# Four write streams and four read streams of the SMN inbound master in flight together at
+# the cold and warm scratch banks: every access completes with OKAY and every read returns
+# the last value written. RANDCFG.
+name = "sep_fabric_smn_scratch_concurrent_rw_rand_test"
+module = "system.sep_fabric_smn_scratch_concurrent_rw_rand_test"
+seed = 1
+reseed = 3
+timeout_sec = 3600
+tags = ["fabric", "axi", "scratch", "system", "subsystem"]
+run_modes = ["no_cpu"]
+target = "lsu_stub_all_live"
+args = ["+skip_fuse_sense"]
+
+[[tests]]
 # CPU-LSU 4-byte single-beat accesses with the attributes the VeeR LSU issues
 # under the boot firmware's region setup: the reset controller and a scratch
 # register, eight targets and the extension port on two LSU IDs, and a
