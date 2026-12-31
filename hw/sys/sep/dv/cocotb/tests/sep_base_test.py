@@ -569,6 +569,8 @@ class sep_base_test(uvm_test):
             "esrc_cntr_inject_bit_i",
             "esrc_noise_stuck_en_i",
             "esrc_noise_stuck_val_i",
+            "esrc_ring_noise_en_i",
+            "esrc_ring_noise_val_i",
             "ext_trng_drive_en_i",
             "ext_trng_tvalid_i",
             "ext_trng_tdata_i",

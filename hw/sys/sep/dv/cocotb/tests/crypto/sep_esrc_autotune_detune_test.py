@@ -135,6 +135,27 @@ Checkers:
                     MODULE_ENABLE reads 1 while the field is clear, and after
                     the restore RING_OSC_ENABLE reads its reset value and the
                     DIVIDE readback is the guide value.
+Ring wiring leg, the last leg, with the graded window closed, AUTOTUNE_ENABLE 0 and
+MODULE_ENABLE 1. ``esrc_ring_ctrl_probe_o`` taps the enable and detune inputs of the
+ring oscillator array, which ``entropy_source`` drives (architecture.adoc:73). Each
+expected value is the written word; an X or Z on a graded bit fails.
+  CHK-RING-EN       the 12 noise ring enables equal RING_OSC_ENABLE.ENABLE for all
+                    ones, 0 and each word with one bit set (entropy_source.rdl:563).
+  CHK-RING-DETUNE   part=noise: the 12 noise ring detunes equal RING_OSC_TUNE.DETUNE
+                    for the same words (entropy_source.rdl:579). part=shared: the
+                    shared ring detune is 0 with SAMPLE_CLK_DETUNE 0, 1 for each
+                    of the 12 words with one bit set, and 0 again
+                    (entropy_source.rdl:585, "when any bit is set"); DETUNE is all
+                    ones at the two 0 steps and 0 at the 1 steps, so a shared detune
+                    that follows DETUNE fails.
+  CHK-RING-SHARED-EN the shared ring enable is 0 with SAMPLE_CLK_ENABLE 0, 1 for each of
+                    the 12 words with one bit set, and 0 again (entropy_source.rdl:569,
+                    "when any bit is set"), with ENABLE at the opposite value in the
+                    same way.
+                    In all three checks each register reads back the written word.
+                    Control: CTRL-RING-WIRING reads AUTOTUNE_ENABLE 0 before the leg
+                    (DETUNE acts only then) and the reset values of both registers
+                    after it.
 
 Logged only: INFO-ESRC-ANY-FAIL-GEN, ALERT_SUMMARY_FAIL_COUNTS before and after
 each burst (no text states whether a generator failure counts in it).
@@ -166,7 +187,7 @@ from dataclasses import dataclass
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles, Event, First, RisingEdge
+from cocotb.triggers import ClockCycles, Event, First, NextTimeStep, ReadOnly, RisingEdge
 from cocotb.utils import get_sim_time
 from env.sep_bit_watch import SepBitWatch
 from env.sep_chk_log import SepChkLog
@@ -212,6 +233,16 @@ PERIOD_STROBES = 8
 # Clocks the pass label stays 1, so the sampler sees its rise on a clk_i edge.
 LABEL_HOLD_CLK = 2
 
+# Lane words of the ring wiring leg: all ones, 0, then each lane alone.
+RING_WORDS = (DETUNE_BITS, 0, *(1 << j for j in range(NUM_LANES)))
+# (wanted shared ring input, SAMPLE_CLK_* field, noise lane field) of each shared-ring
+# step: the noise lane field is at the opposite value.
+RING_SHARED_STEPS = (
+    ("0", 0, DETUNE_BITS),
+    *(("1", 1 << j, 0) for j in range(NUM_LANES)),
+    ("0", 0, DETUNE_BITS),
+)
+
 # CHK-TUNE-TOGGLE: least clk_i cycles between two changes of the lane detune.
 TOGGLE_MIN_HOLD_CLK = 2
 
@@ -238,7 +269,8 @@ ONE_ENABLES = ("module", "ring")
 #    manual and off grades, then the sample-clock divide leg.
 # 2: the manual and ignored legs again as set-up, outside the graded window, so the
 #    bursts start from the same AUTOTUNE_ENABLE and DETUNE values as in the whole
-#    leaf, then bursts 1, 2 and 3 after that one AUTOTUNE_ENABLE rise.
+#    leaf, then bursts 1, 2 and 3 after that one AUTOTUNE_ENABLE rise, then the
+#    ring wiring leg.
 SHARD_EVIDENCE = {
     1: (
         "CHK-TUNE-MANUAL",
@@ -253,7 +285,16 @@ SHARD_EVIDENCE = {
         "CHK-SCLK-DIV",
         "CHK-SCLK-GUIDE",
     ),
-    2: ("CHK-TUNE-AUTO", "CHK-TUNE-TOGGLE", "CHK-TUNE-IRQ", "CHK-TUNE-PIC16", "CHK-TUNE-W1C"),
+    2: (
+        "CHK-TUNE-AUTO",
+        "CHK-TUNE-TOGGLE",
+        "CHK-TUNE-IRQ",
+        "CHK-TUNE-PIC16",
+        "CHK-TUNE-W1C",
+        "CHK-RING-EN",
+        "CHK-RING-DETUNE",
+        "CHK-RING-SHARED-EN",
+    ),
 }
 
 
@@ -306,6 +347,7 @@ ENABLE_RESET = ENTROPY_SOURCE.fields("RING_OSC_ENABLE")["ENABLE"]["reset"]
 # The lane 0 source select written once: the reset value with bit 0 clear.
 SELECT_EXT0 = SELECT_RESET & ~LANE0
 RING_OSC_ENABLE_RESET = ENTROPY_SOURCE.value("RING_OSC_ENABLE")
+M_AUTOTUNE_ENABLE = _fmask("CTRL", "AUTOTUNE_ENABLE")
 # Bit 0 of the generator status is the repetition-count failure (architecture.adoc:127).
 GEN_REP_BIT = 0x1
 
@@ -325,6 +367,13 @@ def div_ratio(v: int) -> int:
 
 def _periods(times: list[int]) -> list[int]:
     return [b - a for a, b in zip(times, times[1:])]
+
+
+def _hex_bits(bits: str) -> str:
+    """``bits`` in hex, or as they are when one of them is not 0 or 1."""
+    if any(c not in "01" for c in bits):
+        return bits
+    return f"0x{int(bits, 2):0{-(-len(bits) // 4)}x}"
 
 
 @dataclass(frozen=True)
@@ -442,6 +491,9 @@ class sep_esrc_autotune_detune_test(sep_base_test):
         "CHK-TUNE-W1C",
         "CHK-SCLK-DIV",
         "CHK-SCLK-GUIDE",
+        "CHK-RING-EN",
+        "CHK-RING-DETUNE",
+        "CHK-RING-SHARED-EN",
     )
 
     async def run_scenario(self) -> None:
@@ -516,6 +568,8 @@ class sep_esrc_autotune_detune_test(sep_base_test):
             await self._sclk_div_leg()
 
         await self.timer.stop()
+        if shard in (None, 2):
+            await self._ring_wiring_leg()
         await self.noise.stop()
         await self.clk.stop()
         self.chk.finish()
@@ -1203,3 +1257,71 @@ class sep_esrc_autotune_detune_test(sep_base_test):
         if ok and set_esrc_tune_pass(True, self.logger, bits=ESRC_TUNE_PASS_SCLK):
             await ClockCycles(cocotb.top.clk_i, LABEL_HOLD_CLK)
             set_esrc_tune_pass(False, self.logger, bits=ESRC_TUNE_PASS_SCLK)
+
+    # --- ring wiring leg ---------------------------------------------------------
+    async def _ring_step(self, reg: str, **fields: int) -> tuple[bool, str, str]:
+        """Write ``reg``, then return (readback equals the written word, readback,
+        the 26 bits of ``esrc_ring_ctrl_probe_o``, MSB first)."""
+        addr, mask = _addr(reg), ENTROPY_SOURCE.mask(reg)
+        value = ENTROPY_SOURCE.value(reg, **fields)
+        await self.esrc._wr(addr, value)
+        # The probe is combinational from the register, as esrc_detune_o is.
+        await ClockCycles(cocotb.top.clk_i, PROBE_SETTLE)
+        await ReadOnly()
+        probe = cocotb.top.esrc_ring_ctrl_probe_o.value
+        bits = getattr(probe, "binstr", None) or str(probe)
+        await NextTimeStep()
+        rb = await self.esrc._rd(addr) & mask
+        return rb == value & mask, f"0x{rb:06x}", bits.strip()
+
+    def _grade_ring(self, name: str, part: str, field: slice, rows: list) -> None:
+        """Grade ``field`` of the probe of each row (want bits, step result)."""
+        got = [bits[field] for _, (_, _, bits) in rows]
+        self.chk.ok(
+            name,
+            all(ok and g == want for g, (want, (ok, _, _)) in zip(got, rows)),
+            part=part,
+            want=[_hex_bits(want) for want, _ in rows],
+            probe=[_hex_bits(g) for g in got],
+            bad_steps=[i for i, (g, (want, _)) in enumerate(zip(got, rows)) if g != want],
+            reg=[rb for _, (_, rb, _) in rows],
+            bad_regs=[i for i, (_, (ok, _, _)) in enumerate(rows) if not ok],
+        )
+
+    async def _ring_wiring_leg(self) -> None:
+        """CHK-RING-EN, CHK-RING-DETUNE and CHK-RING-SHARED-EN at the ring array inputs."""
+        rd = self.esrc._rd
+        await self._write_autotune(0)
+        autotune = int(bool(await rd(A_CTRL) & M_AUTOTUNE_ENABLE))
+
+        # Probe bits [25] shared detune, [24] shared enable, [23:12] noise detune,
+        # [11:0] noise enable; the string has bit 25 first.
+        def lanes(word: int) -> str:
+            return f"{word:0{NUM_LANES}b}"
+
+        rows = [(lanes(w), await self._ring_step("RING_OSC_ENABLE", ENABLE=w)) for w in RING_WORDS]
+        self._grade_ring("RING-EN", "noise", slice(14, 26), rows)
+
+        rows = [
+            (want, await self._ring_step("RING_OSC_ENABLE", SAMPLE_CLK_ENABLE=s, ENABLE=n))
+            for want, s, n in RING_SHARED_STEPS
+        ]
+        self._grade_ring("RING-SHARED-EN", "shared", slice(1, 2), rows)
+        enable = await self._ring_step("RING_OSC_ENABLE")
+
+        rows = [(lanes(w), await self._ring_step("RING_OSC_TUNE", DETUNE=w)) for w in RING_WORDS]
+        self._grade_ring("RING-DETUNE", "noise", slice(2, 14), rows)
+        rows = [
+            (want, await self._ring_step("RING_OSC_TUNE", SAMPLE_CLK_DETUNE=s, DETUNE=n))
+            for want, s, n in RING_SHARED_STEPS
+        ]
+        self._grade_ring("RING-DETUNE", "shared", slice(0, 1), rows)
+        tune = await self._ring_step("RING_OSC_TUNE")
+
+        self.chk.ctrl(
+            "RING-WIRING",
+            autotune == 0 and enable[0] and tune[0],
+            autotune_enable=autotune,
+            ring_osc_enable_restored=enable[1],
+            ring_osc_tune_restored=tune[1],
+        )

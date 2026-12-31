@@ -8,7 +8,7 @@ read with SLVERR and pulses ``boot_rom_parity_err`` of ``sep_ras_o``
 (``doc/integrator/src/smu-sep.adoc``, lines 122-128; ``hw/ip/memory_interface/README.adoc``,
 Parity). The CPU reports a load bus error as an NMI with ``mcause`` 0xF000_0001 and an
 instruction fetch error as an instruction access fault (``hw/sys/sep/doc/cpu.adoc``,
-lines 71-74). The VeeR EL2 PRM that ``cpu.adoc`` names, at tt-Cores-VeeR-EL2@bff442536,
+lines 73-76). The VeeR EL2 PRM that ``cpu.adoc`` names, at tt-Cores-VeeR-EL2@bff442536,
 gives the other values: ``mdseac`` holds the target address of the load
 (``docs/source/memory-map.md``, "D-Bus First Error Address Capture Register",
 lines 766-774), a fetch bus error is a precise instruction access fault
@@ -23,20 +23,23 @@ byte lane. The routine runs one
 leg per release flag that the bench sets, records each value to the outbound mailbox
 (PR-OUT, ``env/sep_mbx_words``), spins so that an imprecise NMI lands inside the leg,
 and records the trap and NMI counts at the end of the leg. Between leg 0 and leg 1 the
-bench flips one data bit of the data-flip word, one parity bit of the parity-flip word,
-one data bit of the fetch word, and in lane word ``i`` either one data bit of byte ``i``
+bench flips two data bits of the data-flip word, in two bytes of one 32-bit half (two
+failing bytes in one word), one parity bit of the parity-flip word, one data bit of the
+fetch word, and in lane word ``i`` either one data bit of byte ``i``
 or parity bit ``i``, with the ROM bit-flip hook (``rom_flip``).
 
-Checks (``boot_rom_parity_err`` is read on ``sep_ras_probe_o`` from before the boot):
+Checks (``boot_rom_parity_err`` is read on ``sep_ras_probe_o`` from before the
+``rst_ni`` release):
   CHK-ROM-PAR-CLEAN : leg 0, two 32-bit loads of the clean word return its image
                       data; their PR-LSU-ROM R beats are OKAY; no NMI, no trap and
                       no ``boot_rom_parity_err`` rise in the leg.
   CHK-ROM-PAR-DATA  : leg 1, a 32-bit load of the half of the data-flip word that does
-                      not hold the flipped byte, so the error shows the whole word is
+                      not hold the two flipped bytes, so the error shows the whole word is
                       checked: one PR-ROM request at the word, its PR-LSU-ROM R beat
                       is SLVERR, one NMI with ``mcause`` 0xF000_0001 and ``mdseac`` at
                       the load address, no trap, and ``boot_rom_parity_err`` rises
-                      once for one clock.
+                      once for one clock. A check that cancels an even count of
+                      failing bytes answers OKAY.
   CHK-ROM-PAR-PARITY: leg 2, the same for the parity-flip word.
   CHK-ROM-PAR-FETCH : leg 3, a call to the fetch word: one trap with ``mcause`` 1 and
                       ``mepc`` at the word, ``a0`` keeps 0 (``addi`` never retires), no
@@ -51,7 +54,10 @@ Checks (``boot_rom_parity_err`` is read on ``sep_ras_probe_o`` from before the b
                       in order, no trap, and eight one-clock rises of
                       ``boot_rom_parity_err``. A check that ignores one byte lane
                       answers OKAY for that lane word.
-  CHK-ROM-PAR-IDLE  : over the run, ``boot_rom_parity_err`` rises only in legs 1 to 4.
+  CHK-ROM-PAR-IDLE  : over the run, from before the ``rst_ni`` release,
+                      ``boot_rom_parity_err`` rises only in legs 1 to 4, and it is high
+                      on no ``clk_i`` cycle outside them, so a level that is already
+                      high in reset fails.
 Controls: CTRL-ROM-PAR-PRE (leg 0 also reads the data-flip and parity-flip words and
 calls the fetch word before the flips: image data, ``a0`` = K, no trap or NMI) and
 CTRL-ROM-PAR-INJECT (after the flips, each flipped macro word reads its image word with
@@ -81,7 +87,7 @@ from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_mbx_words import SepMbxWords
 from env.sep_mem_backdoor import sram_array, sram_ecc_word, wait_sram_init_done
 from env.sep_ras_map import check_tap_width, ras_bit
-from env.sep_rom_image import ROM_WORDS, SepRomImage, rom_flip
+from env.sep_rom_image import ROM_WORDS, SepRomImage, rom_flip, rom_parity
 from env.sep_rv32_asm import (
     A0,
     A1,
@@ -206,8 +212,26 @@ class _Plan:
                 words.append(w)
         self.w_clean, self.w_data, self.w_par, self.w_fetch = words
         self.img.place_insns(8 * self.w_fetch, [addi(A0, ZERO, FETCH_K), jalr(ZERO, RA, 0)])
+        # Parity bits 0 and 4 are equal in the stub and fetch words, so the clean word
+        # separates them; with it, each pair of parity bits differs in a word the CPU
+        # reads before the flips.
+        clean = self.img.word(self.w_clean)
+        parity = rom_parity(clean)
+        if parity & 1 == parity >> 4 & 1:
+            self.img.set_word(self.w_clean, clean ^ 1)
+        read = [rom_parity(self.img.word(w)) for w in (0, 1, self.w_fetch, self.w_clean)]
+        same = [
+            (i, j)
+            for i in range(LANES)
+            for j in range(i + 1, LANES)
+            if all(p >> i & 1 == p >> j & 1 for p in read)
+        ]
+        if same:
+            raise RuntimeError(f"parity bit pairs {same} are equal in every clean word read")
+        half, lane0 = 32 * rng.randrange(2), rng.randrange(4)
+        lane1 = (lane0 + 1 + rng.randrange(3)) % 4
         self.flips = {
-            self.w_data: 1 << rng.randrange(64),
+            self.w_data: sum(1 << (half + 8 * n + rng.randrange(8)) for n in (lane0, lane1)),
             self.w_par: 1 << (64 + rng.randrange(8)),
             self.w_fetch: 1 << rng.randrange(64),
         }
@@ -224,7 +248,7 @@ class _Plan:
         return ROM_BASE + 8 * word
 
     def load_addr(self, word: int) -> int:
-        """Address of the 32-bit half of ``word`` that does not hold the flipped byte."""
+        """Address of the 32-bit half of ``word`` that holds no flipped byte."""
         bit = self.flips[word].bit_length() - 1
         byte = bit // 8 if bit < 64 else bit - 64
         return self.addr(word) + (4 if byte < 4 else 0)
@@ -501,6 +525,7 @@ class sep_boot_rom_parity_test(sep_base_test):
             and clean["tcnt"] == 0
             and clean["ncnt"] == 0,
             f"word={p.w_clean} data=0x{got:016x} want=0x{want:016x} "
+            f"parity=0x{rom_parity(want):02x} "
             f"rom_reqs_at_word={len(rom_clean)} lsu_rom_r={clean['lsu_r']} "
             f"parity_err_rises={clean['rises']} traps={clean['tcnt']} nmis={clean['ncnt']}",
         )
@@ -509,7 +534,7 @@ class sep_boot_rom_parity_test(sep_base_test):
             await rom_flip(cocotb.top, w, m)
         self._inject()
         open_graded_window(TEST, self.logger)
-        err_rises = 0
+        err_rises = err_high = 0
         ncnt, tcnt = clean["ncnt"], clean["tcnt"]
         for k, leg in enumerate(LEGS[1:], start=1):
             res = await self._leg(k)
@@ -517,6 +542,7 @@ class sep_boot_rom_parity_test(sep_base_test):
             dn, dt = res["ncnt"] - ncnt, res["tcnt"] - tcnt
             ncnt, tcnt = res["ncnt"], res["tcnt"]
             err_rises += res["rises"]
+            err_high += res["high"]
             if leg in ("DATA", "PARITY"):
                 w = p.w_data if leg == "DATA" else p.w_par
                 at_word = [x for x in res["rom_words"] if x == w]
@@ -590,8 +616,11 @@ class sep_boot_rom_parity_test(sep_base_test):
                 )
         close_graded_window(self.logger)
         total = self.ras.rises_since(self.run_mark)
+        total_high = self.ras.high_clocks_since(self.run_mark)
         self._grade(
             "CHK-ROM-PAR-IDLE",
-            total == err_rises,
-            f"parity_err_rises_run={total} in_error_legs={err_rises} outside={total - err_rises}",
+            total == err_rises and total_high == err_high and err_high > 0,
+            f"parity_err_rises_run={total} in_error_legs={err_rises} outside={total - err_rises} "
+            f"parity_err_high_run={total_high} in_error_legs_high={err_high} "
+            f"outside_high={total_high - err_high}",
         )

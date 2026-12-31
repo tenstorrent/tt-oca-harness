@@ -32,7 +32,9 @@ In the same released window, with sensing still open, a 64-bit read of
 reads 0 (CHK-SENSE-STATUS-PRE,
 hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:257-261: the field
 indicates the SEP fuse sense status). Sense done reads 0 before and after the
-read; otherwise the window closed and the check reports WINDOW-CLOSED.
+read; otherwise the window closed and the check reports WINDOW-CLOSED. After
+sensing completes, the same read answers OKAY and the field reads 1
+(CHK-SENSE-STATUS-LIVE, same RDL lines), so the 0 is not a field stuck at zero.
 """
 
 from __future__ import annotations
@@ -58,8 +60,9 @@ _MAX_SENSE_CYCLES = 20_000
 _SENSE_DONE_MASK = SEP_CPU_CTRL.field_mask("SEP_FUSE_SENSE_STATUS", "sep_fuse_sense_done")
 # hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:257-261: the field shows the
 # SEP fuse sense status. The polarity comes from the field name sep_fuse_sense_done
-# and its reset value 0, so it reads 0 while sensing runs.
+# and its reset value 0, so it reads 0 while sensing runs and 1 after sense-done.
 _SENSE_RUNNING_FIELD = 0
+_SENSE_COMPLETE_FIELD = _SENSE_DONE_MASK
 _RESET_SYNC_CYCLES = 32
 # hw/sys/sep/doc/lifecycle_controller.adoc: INVALID feature-control profile
 # before sensing completes.
@@ -74,6 +77,21 @@ _SEP_RESET_N_PORT = port_index("sep_reset_n")
 @pyuvm.test()
 class sep_sec_dis_reset_reach_test(sep_base_test):
     """An IC_RESET TDR write reaches SW_RESET_N before fuse sensing finishes."""
+
+    required_evidence = (
+        "CHK-TDR-IDLE",
+        "CHK-TDR-CAPTURE",
+        "CHK-TDR-CTRL",
+        "CHK-TDR-RELEASE",
+        "CHK-REACH",
+        "CHK-SENSE-STATUS-PRE",
+        "CHK-FEAT-CLOSED",
+        "CHK-TDR-REHOLD",
+        "CHK-SENSE-RELEASE",
+        "CHK-SENSE-REACH",
+        "CHK-SENSE-STATUS-LIVE",
+        "CHK-FEAT-SENSED",
+    )
 
     def _require_sense_open(self, label: str) -> None:
         dut = cocotb.top
@@ -200,6 +218,31 @@ class sep_sec_dis_reset_reach_test(sep_base_test):
         )
         return got
 
+    async def _read_sense_status(self, name: str) -> tuple[bool, int, str]:
+        """One 64-bit read of SEP_FUSE_SENSE_STATUS: (completed with OKAY, the
+        ``sep_fuse_sense_done`` field, the log text). A read that does not answer
+        within the AXI bound reports ``timed_out=1`` and is not OKAY."""
+        seq = SepAxiAccessSeq(
+            name,
+            op=SepAxiOp.READ,
+            addr=SEP_FUSE_SENSE_STATUS,
+            length=8,
+            size=3,
+            allow_ungraded_read_resp=True,
+            allow_timeout=True,
+        )
+        await self.start_seq(seq)
+        cpu_rst, fabric_rst = self._probes()
+        rdata = seq.rdata & ((1 << 64) - 1)
+        field = rdata & _SENSE_DONE_MASK
+        msg = (
+            f"SEP_FUSE_SENSE_STATUS @0x{SEP_FUSE_SENSE_STATUS:08x} resp={seq.resp_code} "
+            f"timed_out={int(seq.timed_out)} rdata=0x{rdata:016x} field=0x{field:x} "
+            f"sense_done={self.rd_known(cocotb.top.sep_fuse_sense_done_o)} "
+            f"sep_cpu_reset_n_o={cpu_rst} dbg_sep_reset_n_o={fabric_rst}"
+        )
+        return not seq.timed_out and seq.resp_code == RESP_OKAY, field, msg
+
     async def _check_sense_status_pre(self) -> None:
         """CHK-SENSE-STATUS-PRE: SEP_FUSE_SENSE_STATUS read while sensing runs.
 
@@ -210,28 +253,26 @@ class sep_sec_dis_reset_reach_test(sep_base_test):
         """
         label = "CHK-SENSE-STATUS-PRE"
         self._require_sense_open(label)
-        seq = SepAxiAccessSeq(
-            "sense_status_pre",
-            op=SepAxiOp.READ,
-            addr=SEP_FUSE_SENSE_STATUS,
-            length=8,
-            size=3,
-            allow_ungraded_read_resp=True,
-            allow_timeout=True,
-        )
-        await self.start_seq(seq)
+        okay, field, msg = await self._read_sense_status("sense_status_pre")
         self._require_sense_open(label)
-        cpu_rst, fabric_rst = self._probes()
-        rdata = seq.rdata & ((1 << 64) - 1)
-        field = rdata & _SENSE_DONE_MASK
-        msg = (
-            f"SEP_FUSE_SENSE_STATUS @0x{SEP_FUSE_SENSE_STATUS:08x} resp={seq.resp_code} "
-            f"timed_out={int(seq.timed_out)} rdata=0x{rdata:016x} field=0x{field:x} "
-            f"sense_done=0 sep_cpu_reset_n_o={cpu_rst} dbg_sep_reset_n_o={fabric_rst}"
-        )
         want = _SENSE_RUNNING_FIELD
-        assert not seq.timed_out and seq.resp_code == RESP_OKAY and field == want, (
+        assert okay and field == want, (
             f"{label} FAIL: {msg}; want resp=OKAY field=0x{want:x} while sense runs"
+        )
+        self.logger.info("%s PASS: %s", label, msg)
+
+    async def _check_sense_status_live(self) -> None:
+        """CHK-SENSE-STATUS-LIVE: SEP_FUSE_SENSE_STATUS read after sense-done.
+
+        The ``sep_fuse_sense_done`` field indicates the SEP fuse sense status
+        (sep_cpu_ctrl.rdl:257-261), so with sense done it reads 1. It shows that the
+        read of CHK-SENSE-STATUS-PRE can return a 1.
+        """
+        label = "CHK-SENSE-STATUS-LIVE"
+        okay, field, msg = await self._read_sense_status("sense_status_live")
+        want = _SENSE_COMPLETE_FIELD
+        assert okay and field == want, (
+            f"{label} FAIL: {msg}; want resp=OKAY field=0x{want:x} after sense-done"
         )
         self.logger.info("%s PASS: %s", label, msg)
 
@@ -377,6 +418,8 @@ class sep_sec_dis_reset_reach_test(sep_base_test):
             SEP_RESET_CTRL_SW_RESET_N,
             got,
         )
+
+        await self._check_sense_status_live()
 
         withheld = feat_ctrl_expected(_WITHHELD_LC, 0, 0, sec_dis=0)
         sensed = feat_ctrl_expected(LC_PROD, _SIP_DIS, _SYS_DIS, sec_dis=0)

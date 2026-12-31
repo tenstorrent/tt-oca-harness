@@ -65,7 +65,7 @@ Contract:
 Checkers:
   CTRL-SCAN-PRE         the 14 nets of CTRL-SCAN-REACH read 1 before the session
                         of each leg.
-  CTRL-SCAN-REACH        each pulse drives 14 of the 16 replaced reset nets of
+  CTRL-SCAN-REACH        each pulse drives 14 of the 17 replaced reset nets of
                         sep_scan_reset_override_test low on every clk_i edge
                         with scan_rst_ni low (all high before).
   CHK-SCAN-TM-HOLD      secure_tm_o keeps the leg strap value (0 and 1) on
@@ -232,7 +232,7 @@ from seq_lib.sep_sw_reset_seq import SepSwReset
 
 TEST = "sep_scan_mode_state_hold_test"
 
-# 14 of the 16 replaced nets of sep_scan_reset_override_test (all but
+# 14 of the 17 replaced nets of sep_scan_reset_override_test (all but refcnt_settle_rst,
 # sep_wdt_reset_n and efuse_rst_sync) and their tb_top taps (bit 0 of km_cond_rst_probe_o is
 # rst_warm_sync_n, bit 1 rst_cold_aasd_n; bit 0 of refcnt_rst_n_probe_o is the
 # clk_i side of the reference counter, bit 1 the clk_ref_i side).

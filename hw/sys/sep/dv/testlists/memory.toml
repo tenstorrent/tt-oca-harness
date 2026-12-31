@@ -73,7 +73,8 @@ args = ["+skip_fuse_sense"]
 [[tests]]
 # A stored SRAM single-bit error is corrected and written back, a double-bit error
 # answers SLVERR, and a partial-strobe write is a read-modify-write
-# (hw/ip/memory_interface/README.adoc, ECC).
+# (hw/ip/memory_interface/README.adoc, ECC). Every SEP reset zeroes the SRAM, also a
+# reset inside a zeroing pass, and the RAS error fields do not stay high into a reset.
 name = "sep_sram_ecc_test"
 module = "sram.sep_sram_ecc_test"
 seed = 1
@@ -174,7 +175,8 @@ args = ["+skip_fuse_sense", "+sep_require_full_cpu", "+sep_lsu_demux_underflow_w
 [[tests]]
 # A SW_RESET_N field resets exactly its domain after the domain paths report isolated.
 # Accepted host transactions drain, later ones answer SLVERR, and sibling domains keep
-# their state. The Key Manager leg uses the KM ROM image of the open Key Manager tests.
+# their state. The sequencer state of each domain shows on ext_debug_bus_o. The Key
+# Manager leg uses the KM ROM image of the open Key Manager tests.
 name = "sep_sw_reset_isolation_matrix_test"
 module = "system.sep_sw_reset_isolation_matrix_test"
 firmware = { name = "km_rom", mode = "km_rom_blob" }
@@ -381,9 +383,9 @@ args = [
 ]
 
 [[tests]]
-# A boot ROM word with a flipped data or parity bit answers a CPU load with SLVERR (a
-# load bus-error NMI) and an instruction fetch with an instruction access fault, and
-# pulses boot_rom_parity_err (hw/ip/memory_interface/README.adoc, Parity).
+# A boot ROM word with flipped data bits or a flipped parity bit answers a CPU load with
+# SLVERR (a load bus-error NMI) and an instruction fetch with an instruction access
+# fault, and pulses boot_rom_parity_err (hw/ip/memory_interface/README.adoc, Parity).
 name = "sep_boot_rom_parity_test"
 module = "cpu.sep_boot_rom_parity_test"
 seed = 1
