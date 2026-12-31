@@ -679,6 +679,10 @@ value `CHK-J2A-DM-RW`, `CHK-J2A-DM-CMD`, and `CHK-J2A-DM-RO` expect, and
 expects; a run with any of them
 set must fail. The
 same knob names are environment variables in cocotb and plusargs in SV-UVM.
+Three knobs exist in cocotb only, because `dtp_jtag2axi_openocd_test` does. Each
+makes the run fail. `DTP_J2A_OCD_NEGATIVE` makes `CHK-J2A-OCD-EXAMINE` expect an
+examined target. `DTP_J2A_OCD_IDCODE_NEGATIVE` gives OpenOCD a wrong IDCODE and
+`DTP_J2A_OCD_IRLEN_NEGATIVE=<bits>` a wrong IR length, for `CHK-J2A-OCD-CHAIN`.
 `+DTP_J2A_DM_SWEEP_CASE=<case>` is a plusarg in both realizations. It selects
 the reproducer that `dtp_jtag2axi_dm_csr_sweep_test` runs in place of its
 sweep, `sbcs_zero_field` or `sbdata1_absent`, and the entries of

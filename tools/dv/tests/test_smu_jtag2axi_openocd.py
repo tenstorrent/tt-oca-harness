@@ -132,7 +132,8 @@ class RunnerTest(unittest.TestCase):
             "drop_done": ("session", True),
             "late_error": ("session", True),
             "setup_error": ("session", True),
-            "found_idcode": ("ptap idcode", 0x1),
+            "found_idcode": ("scan chain", 0x1),
+            "ir_capture": ("scan chain", 0x41),
             "was_examined": ("examine", 1),
             "drop_examine_failure": ("examine", True),
             "dtmcs": ("dtmcs", 0x0000_5071),
@@ -147,6 +148,10 @@ class RunnerTest(unittest.TestCase):
                 status, record = self.run_runner("--bridge", "smc_axi", **{fault: value})
                 self.assertEqual(status, 1, self.stdout)
                 self.assertIn(check, self.failed_checks(record))
+
+    def test_setup_error_fails_the_chain_check(self) -> None:
+        _, record = self.run_runner("--bridge", "smc_axi", setup_error=True)
+        self.assertEqual(self.failed_checks(record), {"session", "scan chain"})
 
     def test_session_that_hangs_fails(self) -> None:
         status, record = self.run_runner(

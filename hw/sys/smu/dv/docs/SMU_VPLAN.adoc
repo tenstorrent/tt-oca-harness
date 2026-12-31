@@ -13139,7 +13139,7 @@ grade.
 *Test Coverage*:
 
 * The runner and its Tcl scripts are the ones that an emulation build uses. Only the adapter differs: here it is the bench's `remote_bitbang` server.
-* The runner starts one OpenOCD process for each bridge. Each process finds the IDCODE of the primary TAP, fails to examine the target, reads DTMCS and `sbcs`, and then runs its accesses.
+* The runner starts one OpenOCD process for each bridge. Each process finds the IDCODE and the IR capture value of the primary TAP, and fails to examine the target. It then reads DTMCS and `sbcs`, and runs its accesses.
 * Fabric bridge, TEST_DEV: a write and a read at each access size in SPM, at 1, 2 and 4 bytes in the `CPU_CTRL` SCRATCH[12] register, and a block write and a block read of the image with `sbautoincrement`.
 * OTP bridges, TEST_DEV: a read of SMC JTAG_PUBLIC_IDENTITY word 0 and of SEP LC_STATE, and a read, a write and a read of SMC SPARE[1] and of SEP SPARE0.
 * PROD_END: OpenOCD reads `sberror` 2 for each access to the fabric bridge and for each OTP access that the eFuse JTAG policy refuses, and a refused OTP read returns `0xBADCAB1E`. The Tcl procedure of the access raises an error. The session script catches the error, reports the access and clears `sberror`. The read of JTAG_PUBLIC_IDENTITY word 0 completes.
@@ -13160,7 +13160,7 @@ grade.
 |===
 |Checker |Description
 |`CHK-J2A-OCD-POSTURE` |`lc_state` and `dbg_disable.smc_jtag2axi` carry the state of the SEP image: TEST_DEV with the bridge enabled, or PROD_END with it disabled
-|`CHK-J2A-OCD-RUNNER` |The runner exits 0 with one session on each bridge and no failed check. Its checks are the IDCODE, the failed examine, DTMCS, the `sbcs` geometry, and `sberror`, `sbbusyerror` and the read data of each access
+|`CHK-J2A-OCD-RUNNER` |The runner exits 0 with one session on each bridge and no failed check. Its checks are the scan chain (IDCODE, IR capture value, and no warning or error), the failed examine, DTMCS, the `sbcs` geometry, and `sberror`, `sbbusyerror` and the read data of each access
 |`CHK-J2A-OCD-PORT-COUNT` |The AW and AR handshakes on the DTP-to-SMC debug port grow by the fabric writes and reads of the plan: by 0 in PROD_END
 |`CHK-J2A-OCD-OTP-SHADOW` |The SPARE[1] word of the SMC shadow registers is the word that OpenOCD wrote in TEST_DEV, and is unchanged in PROD_END
 |`CHK-J2A-OCD-IMAGE` |In TEST_DEV, SPM holds the image that OpenOCD loaded, read through `ext_in`
