@@ -203,7 +203,9 @@ module sep_system_csr (
     .NUM_RANGES     (sep_pkg::SystemCsrDemuxPorts),
     .RANGE_BASE     (SystemCsrWindowBase),
     .RANGE_SIZE     (SystemCsrWindowSize),
-    .MAX_TRANS      (16),
+    // One open read and one open write: axi_lite_demux orders B and R separately, and the target
+    // register blocks share one queue for both, so deeper values can deadlock.
+    .MAX_TRANS      (1),
     .aw_chan_t      (sep_pkg::sep_system_peripherals_system_csr_axi_lite_aw_chan_t),
     .w_chan_t       (sep_pkg::sep_system_peripherals_system_csr_axi_lite_w_chan_t),
     .b_chan_t       (sep_pkg::sep_system_peripherals_system_csr_axi_lite_b_chan_t),
