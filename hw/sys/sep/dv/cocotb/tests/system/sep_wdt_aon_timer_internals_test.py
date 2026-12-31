@@ -52,7 +52,7 @@ from __future__ import annotations
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles, NextTimeStep, ReadOnly, RisingEdge, Timer
+from cocotb.triggers import ClockCycles, FallingEdge, NextTimeStep, ReadOnly, RisingEdge, Timer
 from cocotb.utils import get_sim_time
 from env.sep_axi_agent import SepAxiOp
 from env.sep_cdc_mode import cdc_extra_cycles
@@ -523,6 +523,21 @@ class sep_wdt_aon_timer_internals_test(sep_base_test):
         )
         self.logger.info("CHK-WDT-COUNT-TICK PASS: %s", line)
 
+    async def _write_at_tick(self, reg: int, data: int) -> tuple[int, int]:
+        """Write ``reg`` after the next rising clk_wdt edge.
+
+        A rising clk_wdt edge is also a rising clk_i edge, and the order of the two
+        callbacks depends on the simulator. The write is issued at the falling clk_i
+        edge that follows, so the AXI driver always takes the same clk_i edge.
+        Return the time of the clk_wdt edge and the time from it to the write
+        response, in ps.
+        """
+        await RisingEdge(cocotb.top.clk_wdt_i)
+        t_tick = int(get_sim_time("ps"))
+        await FallingEdge(cocotb.top.clk_i)
+        await self.wdt.write(reg, data)
+        return t_tick, int(get_sim_time("ps")) - t_tick
+
     async def _stopped_run(
         self,
         chk: str,
@@ -535,21 +550,17 @@ class sep_wdt_aon_timer_internals_test(sep_base_test):
         """Run a counter for exactly ``ticks`` clk_wdt edges between two control writes.
 
         The counter is stopped on entry, its count preset by the caller. The enable write
-        and the stop write (0) to ``ctrl`` are issued at a rising clk_wdt edge,
-        ``ticks`` edges apart. Each control write is read back before the next
+        and the stop write (0) to ``ctrl`` follow two rising clk_wdt edges that are
+        ``ticks`` edges apart (``_write_at_tick``). Each control write is read back before the next
         step: a read back "will guarantee the completion of all previous
         writes" (``vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/doc/theory_of_operation.md:26-28``).
         A timer counts only while its enable is set (``theory_of_operation.md:4``),
         so after the stop write the count is fixed and ``_settled_count`` reads
         it. The return holds that count, the first read after the stop, and the
-        write response times in ps.
+        time from each of the two clk_wdt edges to its write response in ps.
         """
-        clk = cocotb.top.clk_wdt_i
         period = round(self.cfg.wdt_clk_period_ns * 1000)
-        await RisingEdge(clk)
-        t_on = int(get_sim_time("ps"))
-        await self.wdt.write(ctrl, enable)
-        on_resp = int(get_sim_time("ps")) - t_on
+        t_on, on_resp = await self._write_at_tick(ctrl, enable)
         rb_on = await self.wdt.read(ctrl)
         t_off = t_on + ticks * period
         now = int(get_sim_time("ps"))
@@ -557,7 +568,7 @@ class sep_wdt_aon_timer_internals_test(sep_base_test):
             rb_on == enable and now <= t_off - period,
             chk,
             f"precondition: enable readback 0x{rb_on:x} expected 0x{enable:x}, done at "
-            f"{now} ps, stop write due at {t_off} ps",
+            f"{now} ps, stop edge due at {t_off} ps",
         )
         if neg is not None:
             self.logger.info("INFO-NEG-CONTROL: +%s=%s in the run of %s", _NEG_COUNT_TICK, neg, chk)
@@ -569,15 +580,12 @@ class sep_wdt_aon_timer_internals_test(sep_base_test):
                 await self.wdt.write(count_reg, 0x1000)
             now = int(get_sim_time("ps"))
         await Timer(t_off - now - period // 2, units="ps")
-        await RisingEdge(clk)
-        t_stop = int(get_sim_time("ps"))
-        await self.wdt.write(ctrl, 0)
-        off_resp = int(get_sim_time("ps")) - t_stop
+        t_stop, off_resp = await self._write_at_tick(ctrl, 0)
         rb_off = await self.wdt.read(ctrl)
         await self._grade(
             rb_off == 0 and t_stop == t_off,
             chk,
-            f"precondition: stop readback 0x{rb_off:x} expected 0x0, stop write at "
+            f"precondition: stop readback 0x{rb_off:x} expected 0x0, stop edge at "
             f"{t_stop} ps expected {t_off} ps",
         )
         first, count = await self._settled_count(chk, count_reg)
