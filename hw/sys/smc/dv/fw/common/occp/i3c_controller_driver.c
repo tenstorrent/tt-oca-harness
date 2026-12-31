@@ -238,13 +238,13 @@ static void hci_program_od_timing(uint8_t id) {
     hw(id, R_T_F, 0);
     hw(id, R_T_SU_DAT, 2);
     hw(id, R_T_HD_DAT, 2);
-    /* OD SCL high/low are 8 cycles (the cocotb API uses 20-70) so ENTDAA runs several times
-     * faster in simulation; 8 still exceeds SU_DAT/HD_DAT = 2, and the target tracks it. */
+    /* OD SCL high is 8 cycles for simulation speed. OD SCL low is 40 cycles, the 200 ns
+     * tLOW_OD minimum of MIPI I3C Basic, for a core clock period of 5 ns or longer. */
     hw(id, R_T_HIGH, 14);
     hw(id, R_T_HIGH_OD, 8);
     hw(id, R_T_HIGH_INIT_OD, 8);
     hw(id, R_T_LOW, 14);
-    hw(id, R_T_LOW_OD, 8);
+    hw(id, R_T_LOW_OD, 40);
     hw(id, R_T_HD_STA, 13);
     hw(id, R_T_SU_STA, 9);
     hw(id, R_T_SU_STO, 8);
