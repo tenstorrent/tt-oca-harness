@@ -106,9 +106,10 @@ def is_w1s_superset(prev: int, cur: int) -> bool:
 
 
 def is_invalid_lc(raw: int) -> bool:
-    """INVALID: any encoding outside the named set ("All other values" in the
-    chapter's LC-state table). The chapter calls INVALID the end-of-life state --
-    "the chip is permanently inoperable" -- so it is the one terminal condition.
+    """INVALID: any encoding outside the named set.
+
+    The chapter makes every other encoding INVALID and permanent
+    (``lifecycle_controller.adoc:90-91``), so it is the one terminal condition.
     """
     return not is_legal_lc(raw)
 
@@ -125,14 +126,13 @@ def lc_state_next(
     The chapter gives three rules and no per-state destination table:
 
       * The shadow word is write-1-to-set, so a bit only ever goes 0 -> 1
-        ("only transition from 0 to 1, never from 1 to 0").
+        (``lifecycle_controller.adoc:87``).
       * RMA_SIP is ``4'b001X`` and RMA_CHIPLET is ``4'b011X``: bit 0 is a
         DON'T CARE inside either state, so setting it is a move within one
         state, not a transition out of it. Bit 3 (PROD_END) is likewise ungated.
       * The RMA ordering is hardware-enforced: bit 1 needs the RMA_SIP token,
         and bit 2 needs the RMA_CHIPLET token AND RMA_SIP already established
-        ("the device must first enter RMA_SIP via the RMA_SIP_TOKEN, then
-        transition to RMA_CHIPLET via the RMA_CHIPLET_TOKEN").
+        (``lifecycle_controller.adoc:88-90``, ``otp_fuse_controller.adoc:288-290``).
 
     Everything else follows from those three, including the destinations the
     chapter never names: from PROD_END every reachable set lands outside the

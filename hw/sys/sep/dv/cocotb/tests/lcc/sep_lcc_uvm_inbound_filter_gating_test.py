@@ -2,9 +2,6 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """sep_debug gates the inbound filter: external AXI gets DECERR in PROD and OKAY in PROD_DBG_1.
 
-OCAH provenance: ``sep_lcc_uvm_inbound_filter_gating_test`` checks
-lifecycle-controlled inbound-filter gating.
-
 Proves that ``feat_ctrl.sep_debug`` gates the SEP inbound filter:
 external AXI is BLOCKED in PROD (sep_debug=0, filter active) and ALLOWED in
 PROD_DBG_1 (sep_debug=1, filter bypassed). The allow/refuse rule and the DECERR
@@ -32,27 +29,35 @@ Two masters (both real DUT ports, no backdoor):
 Checkers (each logs positive evidence):
   * CHK-PROD-FEAT  FEAT_CTRL == golden(PROD), sep_debug==0 (scoreboard value-check).
   * CHK-PROD-BLOCK external probe blocked with the specific DECERR response
-    (resp=3); a timeout is a wedge and fails the test.
+    (resp=3), and an external DEMOTE_1 write answers DECERR and changes no bit; a
+    timeout is a wedge and fails the test.
   * CHK-DEMOTE-INDEP  DEMOTE_2 alone opens DBG_2 and leaves DBG_1 (and sep_debug)
-    closed; the external probe still answers DECERR.
+    closed; the external read and write still answer DECERR.
   * CHK-DEMOTE     DEMOTE_1.demote write -> read-back == 1.
   * CHK-DBG-FEAT   FEAT_CTRL == golden(PROD_DBG_1), sep_debug==1 (scoreboard).
   * CHK-DBG-ALLOW  external probe reads BOTH FEAT_CTRL halves OKAY and returns
     the distinctive golden value 0xf000f000_f000f003 (proves the external path
     actually reached the LCC, not merely returned OKAY/all-ones).
-  * CHK-IDENTITY   external access follows sep_debug: blocked@0, allowed@1 -- the
-    frontdoor (FEAT_CTRL[0]) identity with the filter skip.
-  * CHK-NONVAC     both block and allow outcomes observed (the A->B transition is
-    real, not a single stuck state).
-  * CHK-LCC-HS-READ / CHK-LCC-HS-WRITE  with the filter bypassed, six external
-    FEAT_CTRL reads with RREADY held and six DEMOTE writes of the demote bit with
-    BREADY held all complete OKAY after the release; the reads return the golden
-    and both DEMOTE registers still read demote 1, lock 0 (demote is
-    write-1-to-set). CTRL-LCC-HS-RHOLD / -BHOLD show a response waited on the
-    held READY.
+  * CHK-IDENTITY   an external read and an external write follow sep_debug:
+    blocked@0, allowed@1, and blocked again when a SIP_DIS shadow write closes
+    sep_debug alone while both demotes and the other open DBG_1 bits stay set, so a
+    bypass that follows another DBG_1 bit or the demote bit fails.
+  * CHK-NONVAC     a summary of CHK-PROD-BLOCK and CHK-DBG-ALLOW, which fail the
+    leaf: both the block and the allow outcome were observed.
+  * CHK-LCC-HS-READ / CHK-LCC-HS-WRITE  with the filter bypassed, 48 external
+    reads of FEAT_CTRL, DEMOTE_1 and DEMOTE_2 with RREADY held and 48 DEMOTE writes
+    with BREADY held all complete OKAY after the release. The reads return the
+    golden, and the demote bit alone from the low word of a DEMOTE register. Each
+    write also sets its own ``rsvd`` bit (write-1-to-set), and a 64-bit read of both
+    registers returns demote 1, lock 0, every written ``rsvd`` bit 1 and every other
+    bit 0, so a write that answers OKAY and is dropped fails. CTRL-LCC-HS-RHOLD /
+    -BHOLD show that a response waited on the held READY, that more than two requests
+    were accepted before the release and that the request channel was stalled at the
+    release.
   * CHK-LCC-HS-WLEAD  a DEMOTE_1 write with AW paused behind W completes OKAY with
-    one AW handshake and leaves the register unchanged (AXI IHI 0022 A3.3.1 allows
-    W before AW). CTRL-LCC-HS-AWPAUSE shows no AW handshake in the paused window.
+    one AW handshake and sets its own ``rsvd`` bit (AXI IHI 0022 A3.3.1 allows
+    W before AW). CTRL-LCC-HS-AWPAUSE requires WVALID high on at least one clock of
+    the paused window and no AW handshake in it.
   * CHK-DBG-REACH  with the filter bypassed, an external write and read-back of a
     Scratch SRAM word return OKAY and the written value, and the control bus
     reads the same value: the port reaches a unit the connectivity matrix
@@ -61,7 +66,15 @@ Checkers (each logs positive evidence):
     write of the first and last word of the Boot ROM, Reset Ctrl, ICCM, DCCM,
     PIC, AP remap and STEE remap regions each return DECERR, and the refused
     write to SW_RESET_N leaves it unchanged on the control bus. The filter is
-    not in the path, so the refusal is the fabric's: ``fabric.adoc``
+    not in the path, so the refusal is the fabric's. The outbound filter also
+    answers DECERR, so an outbound entry pair first admits the AP and STEE
+    regions, and CTRL-REMAP-OPEN shows that a control-bus read and write of each
+    graded AP and STEE word answers OKAY and leaves on the SMN outbound port with
+    the word address and, for the write, its data. The refused external accesses
+    then put no request and no write data on that port: the only transfers there up
+    to a closing control-bus read and write of the last STEE word are those two.
+    The external writes carry another value than the control-bus writes.
+    ``fabric.adoc``
     [[sep-axi-connectivity]] gives the System Interface initiator no path to
     these units, and ``memory_map.adoc:108-112`` (Units Unreachable from the
     Inbound Port) states that they answer DECERR to any external access.
@@ -76,9 +89,12 @@ from __future__ import annotations
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles, RisingEdge
+from cocotb.triggers import RisingEdge
 from env.sep_axi_agent import SepAxiOp
 from env.sep_axi_chan_mon import SepAxiChanMon, SepAxiReadyHold
+from env.sep_efuse_plan import shadow_addr
+from env.sep_efuse_test_lib import SepEfuseFd
+from env.sep_fabric_tap import SepFabricTap, TapMark
 from env.sep_lcc_golden import (
     DBG1_MASK,
     DBG2_MASK,
@@ -90,15 +106,17 @@ from env.sep_lcc_golden import (
 )
 from ocah_axi_vip import worst_resp
 from sep_base_test import sep_base_test
+from sep_reg_meta import SEP_LIFECYCLE_CTRL
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
+from seq_lib.sep_fabric_filter_bank_seq import SepFilterBank
 from seq_lib.sep_inbound_filter_rule_seq import ext_read_seq, ext_write_seq
 from seq_lib.sep_lcc_inbound_filter_gating_seq import (
     DEMOTE_BIT,
-    DEMOTE_LOCK_BIT,
     INBOUND_REACHABLE_SRAM,
     INBOUND_UNREACHABLE,
     LCC_FEAT_CTRL,
     RESP_DECERR,
+    SEP_DEBUG_MASK,
     SepExtAxiProbeSeq,
     SepLccDemoteSeq,
     SepLccFeatCtrlCheckSeq,
@@ -113,15 +131,24 @@ _MAX_SENSE_CYCLES = 20_000
 # vectors. Under the per-group decode a PROD demotion only relaxes its debug group to
 # honour SIP_DIS|SYS_DIS; it does not force the group open. A vector that
 # disables sep_debug would make this test's own property unreachable: DEMOTE_1 would
-# be honoured correctly and sep_debug would still read 0. Every other DIS bit stays
-# set, so the value remains distinctive rather than all-ones.
+# be honoured correctly and sep_debug would still read 0. Bits [1:0] and the top four
+# bits of each 16-bit group stay open and every other bit is closed, so the value is
+# distinctive (0xf000f000_f000f003) rather than all-ones.
 _SIP_DIS = 0x0F0F_0F0F_0F0F_0F0C
 _SYS_DIS = 0x00FF_00FF_00FF_00FC
 
 # Handshake leg: requests issued on the external master while its RREADY or
-# BREADY is held, more than the two the register block keeps in flight, so
-# later requests queue at the block's AXI-Lite port.
-_HS_REQUESTS = 6
+# BREADY is held. A crossbar demux stops every request while four with one ID are
+# outstanding below it, and the inbound ID remap carries four IDs. The first eight
+# requests use IDs 4 to 7: their responses fill the eight slots above the ID remap
+# and free those IDs, so that the requests with IDs 0 to 3 can back up to the register
+# block. No control of this leaf measures that.
+_HS_REQUESTS = 48
+_HS_ID = [4 + k % 4 if k < 8 else k % 4 for k in range(_HS_REQUESTS)]
+# rsvd bits of the low DEMOTE word: write-1-to-set, one per write.
+_HS_MARKS = [
+    1 << b for b in range(32) if SEP_LIFECYCLE_CTRL.field_mask("DEMOTE_1", "rsvd") >> b & 1
+]
 _HS_FILL_CAP = 2000
 _HS_DRAIN_CAP = 20000
 # Clocks the external AW channel stays paused after its W is offered.
@@ -130,6 +157,8 @@ _HS_W_LEAD = 64
 # Distinctive Scratch SRAM pattern for the reachable control: neither zero (the
 # power-up fill) nor all-ones.
 _SRAM_PATTERN = 0xA5C3_3C5A
+# Data of the external writes that must be refused.
+_REFUSED_PATTERN = ~_SRAM_PATTERN & 0xFFFF_FFFF
 
 
 @pyuvm.test()
@@ -143,6 +172,51 @@ class sep_lcc_uvm_inbound_filter_gating_test(sep_base_test):
             f"control-bus read 0x{addr:08x} resp={seq.resp_code} timed_out={seq.timed_out}"
         )
         return seq.rdata & 0xFFFF_FFFF
+
+    async def _outbound_access(self, addr: int) -> None:
+        """A control-bus read and write of a remap word; both must answer OKAY."""
+        await self._ctl_read(addr)
+        wr = SepAxiAccessSeq(
+            "ctl_wr", op=SepAxiOp.WRITE, addr=addr, wdata=_SRAM_PATTERN, length=4, size=2
+        )
+        await self.start_seq(wr)
+        assert wr.resp_code == 0 and not wr.timed_out, (
+            f"CTRL-MISSING REMAP-OPEN: control-bus write 0x{addr:08x} resp={wr.resp_code}"
+        )
+
+    @staticmethod
+    def _outbound_seen(tap: SepFabricTap, mark: TapMark, addrs: list[int]) -> tuple[bool, str]:
+        """Whether the outbound port carried one read and one pattern write per address, no more."""
+        ar, aw, w = (tap.since(mark, ch) for ch in ("ar", "aw", "w"))
+        ok = (
+            [b.addr for b in ar] == addrs
+            and [b.addr for b in aw] == addrs
+            and [b.strb for b in w] == [0xF << (a & 4) for a in addrs]
+            and all(
+                b.data is not None and b.data >> 8 * (a & 4) & 0xFFFF_FFFF == _SRAM_PATTERN
+                for a, b in zip(addrs, w)
+            )
+        )
+        beats = " ".join(f"{b.ch}[addr=0x{b.addr or 0:x}]" for b in ar + aw)
+        beats += "".join(f" {b.fmt()}" for b in w)
+        return ok, f"ar={len(ar)} aw={len(aw)} w={len(w)}: {beats or 'none'}"
+
+    async def _blocked_write(self, check: str, wdata: int) -> str:
+        """An external DEMOTE_1 write at sep_debug 0 answers DECERR and changes no bit."""
+        fd = SepEfuseFd(self)
+        before = await fd.rd64(LCC_DEMOTE_1)
+        wr = ext_write_seq(LCC_DEMOTE_1, wdata)
+        await self.start_ext_seq(wr)
+        after = await fd.rd64(LCC_DEMOTE_1)
+        line = (
+            f"external write 0x{wdata:08x} @0x{LCC_DEMOTE_1:08x} resp={wr.resp_code} "
+            f"timed_out={int(wr.timed_out)} DEMOTE_1 0x{before:016x} -> 0x{after:016x}"
+        )
+        assert wdata & ~before, f"test bug: {line}: the write would change no bit"
+        assert not wr.timed_out and wr.resp_code == RESP_DECERR and after == before, (
+            f"{check} FAIL: {line}, want resp={RESP_DECERR} and DEMOTE_1 unchanged"
+        )
+        return line
 
     def _hs_ctrl(self, name: str, seen: bool, line: str) -> None:
         if not seen:
@@ -165,38 +239,63 @@ class sep_lcc_uvm_inbound_filter_gating_test(sep_base_test):
             f"within {_HS_DRAIN_CAP} clocks"
         )
 
+    @staticmethod
+    def _accepted_while_held(mon: SepAxiChanMon, mark: int, req: str, rsp: str) -> int:
+        """Requests accepted before the first response handshake after ``mark``."""
+        first = mon.since(mark, rsp)[0].clk
+        return sum(b.clk < first for b in mon.since(mark, req))
+
     async def _check_lcc_handshake(self, feat_dbg: int) -> None:
-        """CHK-LCC-HS-READ / -WRITE / -WLEAD: the LCC register block under backpressure.
+        """CHK-LCC-HS-READ / -WRITE / -WLEAD: LCC register accesses with the response READY held.
 
         With the filter bypassed the external master reaches the lifecycle
-        controller registers. Six reads with RREADY held and six writes with
-        BREADY held exceed the two transactions the register block keeps in
-        flight, so requests queue at its AXI-Lite port. Every read returns the
-        FEAT_CTRL golden. Every write sets DEMOTE_n.demote, which is already set
-        and is write-1-to-set (sep_lifecycle_ctrl.rdl), so the register is
-        unchanged: demote reads 1 and lock reads 0.
+        controller registers. The reads with RREADY held and the writes with
+        BREADY held use the ID order of _HS_ID. The controls sample the m_axi pins,
+        so they do not show where in the path the held responses wait. Every read
+        returns the FEAT_CTRL golden, or the demote bit alone from the low word of a
+        DEMOTE register. Every write sets DEMOTE_n.demote, which is already set, and its
+        own rsvd bit; both fields are write-1-to-set (sep_lifecycle_ctrl.rdl), so a
+        64-bit read of the registers returns demote 1, lock 0 and exactly the written
+        rsvd bits.
         """
         drv = self.env.ext_axi_agent.driver.axi.driver
+        fd = SepEfuseFd(self)
         mon = SepAxiChanMon("m_axi").start()
         hold = SepAxiReadyHold(self, "m_axi")
-        exp = {LCC_FEAT_CTRL: feat_dbg & 0xFFFF_FFFF, LCC_FEAT_CTRL + 4: feat_dbg >> 32}
-        rd_addrs = [LCC_FEAT_CTRL + 4 * (k % 2) for k in range(_HS_REQUESTS)]
+        exp = {
+            LCC_FEAT_CTRL: feat_dbg & 0xFFFF_FFFF,
+            LCC_FEAT_CTRL + 4: feat_dbg >> 32,
+            LCC_DEMOTE_1: DEMOTE_BIT,
+            LCC_DEMOTE_2: DEMOTE_BIT,
+        }
+        rd_addrs = [tuple(exp)[k % len(exp)] for k in range(_HS_REQUESTS)]
         wr_addrs = [(LCC_DEMOTE_1, LCC_DEMOTE_2)[k % 2] for k in range(_HS_REQUESTS)]
+        wr_data = [DEMOTE_BIT | _HS_MARKS[k // 2] for k in range(_HS_REQUESTS)]
+        lead_mark = _HS_MARKS[_HS_REQUESTS // 2]
         try:
             # ---- reads with RREADY held ----
             r_wait0 = mon.waiting_clocks("r")
+            m = mon.mark()
             evs = await self.run_held_response_set(
                 mon,
                 hold,
                 "r",
-                lambda: [drv.init_read(a, 4, arid=k, size=2) for k, a in enumerate(rd_addrs)],
+                lambda: [
+                    drv.init_read(a, 4, arid=_HS_ID[k], size=2) for k, a in enumerate(rd_addrs)
+                ],
                 fill_cap=_HS_FILL_CAP,
                 queue_clocks=_HS_FILL_CAP // 8,
                 drain_cap=_HS_DRAIN_CAP,
                 guard="GUARD-LCC-HS-LIVE",
             )
             r_wait = mon.waiting_clocks("r") - r_wait0
-            self._hs_ctrl("LCC-HS-RHOLD", r_wait > 0, f"rvalid-without-rready clocks={r_wait}")
+            acc = self._accepted_while_held(mon, m, "ar", "r")
+            self._hs_ctrl(
+                "LCC-HS-RHOLD",
+                r_wait > 0 and 2 < acc < _HS_REQUESTS,
+                f"rvalid-without-rready clocks={r_wait} "
+                f"accepted={acc}/{_HS_REQUESTS} before the release",
+            )
             bad = []
             for a, ev in zip(rd_addrs, evs):
                 resp = worst_resp(ev.data.resp)
@@ -206,19 +305,20 @@ class sep_lcc_uvm_inbound_filter_gating_test(sep_base_test):
             self._hs_chk(
                 "LCC-HS-READ",
                 not bad,
-                f"{len(evs)} FEAT_CTRL reads with RREADY held {r_wait} clocks return OKAY "
-                f"and the golden" + (": " + "; ".join(bad) if bad else ""),
+                f"{len(evs)} FEAT_CTRL and DEMOTE reads with RREADY held {r_wait} clocks "
+                f"return OKAY and the golden" + (": " + "; ".join(bad) if bad else ""),
             )
 
             # ---- writes with BREADY held ----
             b_wait0 = mon.waiting_clocks("b")
+            m = mon.mark()
             evs = await self.run_held_response_set(
                 mon,
                 hold,
                 "b",
                 lambda: [
-                    drv.init_write(a, DEMOTE_BIT.to_bytes(4, "little"), awid=k, size=2)
-                    for k, a in enumerate(wr_addrs)
+                    drv.init_write(a, d.to_bytes(4, "little"), awid=_HS_ID[k], size=2)
+                    for k, (a, d) in enumerate(zip(wr_addrs, wr_data))
                 ],
                 fill_cap=_HS_FILL_CAP,
                 queue_clocks=_HS_FILL_CAP // 8,
@@ -226,19 +326,23 @@ class sep_lcc_uvm_inbound_filter_gating_test(sep_base_test):
                 guard="GUARD-LCC-HS-LIVE",
             )
             b_wait = mon.waiting_clocks("b") - b_wait0
-            self._hs_ctrl("LCC-HS-BHOLD", b_wait > 0, f"bvalid-without-bready clocks={b_wait}")
-            bresp = [worst_resp(ev.data.resp) for ev in evs]
-            regs = {a: await self._ctl_read(a) for a in (LCC_DEMOTE_1, LCC_DEMOTE_2)}
-            want = DEMOTE_BIT
-            ok = all(r == 0 for r in bresp) and all(
-                v & (DEMOTE_BIT | DEMOTE_LOCK_BIT) == want for v in regs.values()
+            acc = self._accepted_while_held(mon, m, "aw", "b")
+            self._hs_ctrl(
+                "LCC-HS-BHOLD",
+                b_wait > 0 and 2 < acc < _HS_REQUESTS,
+                f"bvalid-without-bready clocks={b_wait} "
+                f"accepted={acc}/{_HS_REQUESTS} before the release",
             )
+            bresp = [worst_resp(ev.data.resp) for ev in evs]
+            regs = {a: await fd.rd64(a) for a in (LCC_DEMOTE_1, LCC_DEMOTE_2)}
+            want = DEMOTE_BIT | sum(_HS_MARKS[: _HS_REQUESTS // 2])
+            ok = all(r == 0 for r in bresp) and all(v == want for v in regs.values())
             self._hs_chk(
                 "LCC-HS-WRITE",
                 ok,
                 f"{len(evs)} DEMOTE writes with BREADY held {b_wait} clocks: bresp={bresp}, "
-                + ", ".join(f"0x{a:08x}=0x{v:08x}" for a, v in regs.items())
-                + f", want demote|lock=0x{want:x}",
+                + ", ".join(f"0x{a:08x}=0x{v:016x}" for a, v in regs.items())
+                + f", want 0x{want:016x}",
             )
 
             # ---- W offered before AW ----
@@ -246,13 +350,18 @@ class sep_lcc_uvm_inbound_filter_gating_test(sep_base_test):
             m0 = mon.mark()
             aw.pause = True
             try:
-                ev = drv.init_write(LCC_DEMOTE_1, DEMOTE_BIT.to_bytes(4, "little"), awid=0, size=2)
-                await ClockCycles(cocotb.top.clk_i, _HS_W_LEAD)
+                ev = drv.init_write(
+                    LCC_DEMOTE_1, (DEMOTE_BIT | lead_mark).to_bytes(4, "little"), awid=0, size=2
+                )
+                w_offered = 0
+                for _ in range(_HS_W_LEAD):
+                    await RisingEdge(cocotb.top.clk_i)
+                    w_offered += self.rd_known(cocotb.top.m_axi_wvalid)
                 w_lead, aw_lead = mon.count(m0, "w"), mon.count(m0, "aw")
                 self._hs_ctrl(
                     "LCC-HS-AWPAUSE",
-                    aw_lead == 0,
-                    f"w={w_lead} aw={aw_lead} after {_HS_W_LEAD} clocks",
+                    aw_lead == 0 and w_offered > 0,
+                    f"wvalid_clocks={w_offered} w={w_lead} aw={aw_lead} after {_HS_W_LEAD} clocks",
                 )
             finally:
                 aw.pause = False
@@ -263,12 +372,12 @@ class sep_lcc_uvm_inbound_filter_gating_test(sep_base_test):
             )
             resp = worst_resp(ev.data.resp)
             aw_n = mon.count(m0, "aw")
-            v = await self._ctl_read(LCC_DEMOTE_1)
+            v = await fd.rd64(LCC_DEMOTE_1)
             self._hs_chk(
                 "LCC-HS-WLEAD",
-                resp == 0 and aw_n == 1 and v & (DEMOTE_BIT | DEMOTE_LOCK_BIT) == DEMOTE_BIT,
+                resp == 0 and aw_n == 1 and v == want | lead_mark,
                 f"write with AW held {_HS_W_LEAD} clocks behind W: bresp={resp}, aw={aw_n}, "
-                f"DEMOTE_1=0x{v:08x}, want demote|lock=0x{DEMOTE_BIT:x}",
+                f"DEMOTE_1=0x{v:016x}, want 0x{want | lead_mark:016x}",
             )
         finally:
             hold.release_all()
@@ -305,11 +414,28 @@ class sep_lcc_uvm_inbound_filter_gating_test(sep_base_test):
         rst_before = await self._ctl_read(SEP_RESET_CTRL_SW_RESET_N)
         # Toggle the OTBN reset bit: a write that lands moves the readback.
         rst_poke = rst_before ^ (1 << SW_RESET_N_BIT["otbn"])
+        # The outbound filter also answers DECERR. Admit the AP and STEE regions
+        # there, so a DECERR on the external port comes from the missing path.
+        remap = [a for u, a in INBOUND_UNREACHABLE if u in ("AP Remap Region", "STEE Remap Region")]
+        await SepFilterBank(self, "out").program_pair((0, 1), min(remap), max(remap) + 3)
+        out = SepFabricTap("PR-OUT").start()
+        mark = out.mark()
+        for addr in remap:
+            await self._outbound_access(addr)
+        seen, beats = self._outbound_seen(out, mark, remap)
+        assert seen, f"CTRL-MISSING REMAP-OPEN: outbound port carried {beats}"
+        self.logger.info(
+            "CTRL-REMAP-OPEN seen: %d AP/STEE words answer OKAY to a control-bus read and write, "
+            "and the outbound port carries each read and each write of 0x%08x",
+            len(remap),
+            _SRAM_PATTERN,
+        )
+        mark = out.mark()
         fails: list[str] = []
         for unit, addr in INBOUND_UNREACHABLE:
             rd = ext_read_seq(addr)
             await self.start_ext_seq(rd)
-            wdata = rst_poke if addr == SEP_RESET_CTRL_SW_RESET_N else _SRAM_PATTERN
+            wdata = rst_poke if addr == SEP_RESET_CTRL_SW_RESET_N else _REFUSED_PATTERN
             wr = ext_write_seq(addr, wdata)
             await self.start_ext_seq(wr)
             self.logger.info(
@@ -324,10 +450,22 @@ class sep_lcc_uvm_inbound_filter_gating_test(sep_base_test):
                 fails.append(f"{unit} read 0x{addr:08x} resp={rd.resp_code}")
             if wr.resp_code != RESP_DECERR or wr.timed_out:
                 fails.append(f"{unit} write 0x{addr:08x} resp={wr.resp_code}")
+        last_decerr = out.clk
         rst_after = await self._ctl_read(SEP_RESET_CTRL_SW_RESET_N)
         if rst_after != rst_before:
             fails.append(
                 f"refused external write moved SW_RESET_N 0x{rst_before:08x}->0x{rst_after:08x}"
+            )
+        # The window stays open for one more control-bus read and write through the port,
+        # so a refused access that lands after its DECERR shows too.
+        await self._outbound_access(remap[-1])
+        tail = out.clk - last_decerr
+        clean, beats = self._outbound_seen(out, mark, remap[-1:])
+        await out.stop()
+        if not clean:
+            fails.append(
+                f"outbound port carried {beats}, want only the closing control-bus read and "
+                f"write of 0x{remap[-1]:08x}"
             )
         assert not fails, (
             "CHK-DBG-UNREACHABLE FAIL: with the inbound filter bypassed, the SMN inbound "
@@ -336,12 +474,17 @@ class sep_lcc_uvm_inbound_filter_gating_test(sep_base_test):
         )
         self.logger.info(
             "CHK-DBG-UNREACHABLE PASS: %d external reads and %d writes over %d units "
-            "(%s) returned DECERR with the filter bypassed; SW_RESET_N held 0x%08x",
+            "(%s) returned DECERR with the filter bypassed; SW_RESET_N held 0x%08x; no refused "
+            "access (writes of 0x%08x) reached the outbound port up to %d clocks after the last "
+            "DECERR; the closing control-bus read and write are its only handshakes, %s",
             len(INBOUND_UNREACHABLE),
             len(INBOUND_UNREACHABLE),
             len({u for u, _a in INBOUND_UNREACHABLE}),
             ", ".join(dict.fromkeys(u for u, _a in INBOUND_UNREACHABLE)),
             rst_before,
+            _REFUSED_PATTERN,
+            tail,
+            beats,
         )
 
     async def run_scenario(self) -> None:
@@ -398,10 +541,14 @@ class sep_lcc_uvm_inbound_filter_gating_test(sep_base_test):
             f"PROD: external AXI must be blocked with DECERR (resp={RESP_DECERR}), "
             f"got resp={probe_prod.resp_code} (timed_out={probe_prod.timed_out})"
         )
+        wr_prod = await self._blocked_write("CHK-PROD-BLOCK", DEMOTE_BIT)
         self.logger.info(
-            "CHK-PROD-BLOCK PASS: external AXI @0x%08x blocked with DECERR (resp=%d)",
+            "CHK-PROD-BLOCK PASS: external AXI @0x%08x blocked with DECERR (resp=%d) "
+            "rdata=0x%08x; %s",
             LCC_FEAT_CTRL,
             probe_prod.resp_code,
+            probe_prod.rdata,
+            wr_prod,
         )
 
         # ---- CHK-DEMOTE-INDEP: DEMOTE_2 alone must open DBG_2 and NOT DBG_1 ----
@@ -447,9 +594,16 @@ class sep_lcc_uvm_inbound_filter_gating_test(sep_base_test):
             f"DEMOTE_2 alone must leave the inbound filter active (sep_debug=0), but the "
             f"external probe returned resp={probe_d2.resp_code}"
         )
+        assert probe_d2.rdata != feat_d2 & 0xFFFF_FFFF, (
+            f"CHK-DEMOTE-INDEP FAIL: refused external read under DEMOTE_2 alone returned the "
+            f"FEAT_CTRL value: resp={probe_d2.resp_code} rdata=0x{probe_d2.rdata:08x}"
+        )
+        wr_d2 = await self._blocked_write("CHK-DEMOTE-INDEP", DEMOTE_BIT)
         self.logger.info(
             "CHK-DEMOTE-INDEP PASS: external AXI still DECERR under DEMOTE_2 alone "
-            "(filter follows DBG_1, not DBG_2)"
+            "(filter follows DBG_1, not DBG_2) rdata=0x%08x; %s",
+            probe_d2.rdata,
+            wr_d2,
         )
 
         # ---- flip PROD -> PROD_DBG_1 via DEMOTE_1 ----
@@ -513,18 +667,36 @@ class sep_lcc_uvm_inbound_filter_gating_test(sep_base_test):
         await self._check_lcc_handshake(feat_dbg)
         await self._check_dbg_reach()
 
-        # ---- SEP_DBG identity + non-vacuity ----
-        assert (not probe_prod.resp_ok) and probe_lo.resp_ok, (
-            "CHK-NONVAC: did not observe BOTH a blocked (PROD, DECERR) and an "
-            "allowed (PROD_DBG_1, OKAY) external access"
+        # ---- CHK-IDENTITY: sep_debug alone closed, DEMOTE_1 and the rest of DBG_1 still set ----
+        sip_closed = _SIP_DIS | SEP_DEBUG_MASK
+        await SepEfuseFd(self).wr64(shadow_addr("SIP_DIS"), sip_closed)
+        feat_closed = feat_ctrl_expected(
+            LC_PROD, sip_closed, _SYS_DIS, demote_1=1, demote_2=1, sec_dis=sec_dis
         )
+        ctl_closed = SepLccFeatCtrlCheckSeq(feat_closed)
+        mark = self.sb_mark()
+        await self.start_seq(ctl_closed)
+        self.assert_sb_judged(mark, "CHK-IDENTITY FEAT_CTRL")
+        probe_closed = SepExtAxiProbeSeq(LCC_FEAT_CTRL)
+        await self.start_ext_seq(probe_closed)
+        wr_closed = await self._blocked_write("CHK-IDENTITY", DEMOTE_BIT | _HS_MARKS[25])
+        line = (
+            f"external read resp={probe_prod.resp_code} at sep_debug=0, {probe_lo.resp_code} at "
+            f"sep_debug=1, {probe_closed.resp_code} at sep_debug={ctl_closed.sep_debug} with only "
+            f"that bit closed (FEAT_CTRL 0x{feat_dbg:016x} -> 0x{ctl_closed.feat_ctrl:016x}) "
+            f"rdata=0x{probe_closed.rdata:08x}; {wr_closed}"
+        )
+        assert (
+            ctl_closed.feat_ctrl == feat_closed
+            and feat_dbg ^ feat_closed == SEP_DEBUG_MASK
+            and probe_closed.resp_code == RESP_DECERR
+            and probe_closed.rdata != feat_closed & 0xFFFF_FFFF
+        ), f"CHK-IDENTITY FAIL: {line}"
+        self.logger.info("CHK-IDENTITY PASS: %s", line)
         self.logger.info(
-            # The evidence is the external access flipping from DECERR to OKAY
-            # across the sep_debug change, a behavioural claim; no internal
-            # filter net is sampled.
-            "CHK-IDENTITY PASS: external inbound access follows feat_ctrl.sep_debug "
-            "(blocked@sep_debug=0 -> allowed@sep_debug=1)"
+            "CHK-NONVAC PASS: PROD resp=%d (CHK-PROD-BLOCK), PROD_DBG_1 resp=%d (CHK-DBG-ALLOW)",
+            probe_prod.resp_code,
+            probe_lo.resp_code,
         )
-        self.logger.info("CHK-NONVAC PASS: PROD blocked + PROD_DBG_1 allowed both observed")
         self.assert_sb_judged(scenario_mark, "SEP LCC inbound-filter-gating")
         self.logger.info("SEP LCC inbound-filter-gating test PASS")

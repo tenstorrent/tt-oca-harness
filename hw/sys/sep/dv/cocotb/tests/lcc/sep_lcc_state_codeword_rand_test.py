@@ -14,8 +14,9 @@ read part of leg C instead; its shadow word and token word come from a stream of
 the seed with its own salt, so the draws above keep their seed mapping.
 
 Contract (``hw/sys/sep/doc/lifecycle_controller.adoc``, sections Lifecycle States,
-Demotion, Overrides and Final Gates (SEC_DIS), Per-LC-state Feature Control Profile,
-Debug and Test Port Path Gating, row SEP OTP JTAG2AXIL path;
+In-Field Debug Demotion, Programming and Locking, Reset Behavior, Overrides and Final
+Gates (SEC_DIS), Per-LC-state Feature Control Profile, Debug and Test Port Path Gating,
+row SEP OTP JTAG2AXIL path;
 ``hw/sys/sep/doc/security_disable.adoc``, sections Token Activation, Implementation
 Requirements; ``doc/integrator/src/smu-sep.adoc``, ``dbg_disable_o`` polarity):
 
@@ -91,14 +92,19 @@ Requirements; ``doc/integrator/src/smu-sep.adoc``, ``dbg_disable_o`` polarity):
   CHK-JTAG-SIGINT   leg C (n = 0000): while ``jtag_filter_lc_sigint_err_probe_o`` = 1
                     under ``jtag_filter_lc_sigint_inject_i``, a JTAG read of a shadow
                     word and of ``EFUSE_PROGRAM_CTRL``, a JTAG write to ``SIP_DIS`` and
-                    a JTAG write to ``EFUSE_READ_REQ_TIMEOUT`` answer SLVERR and
-                    change nothing at the frontdoor (``hw/ip/efuse/doc/architecture.adoc:380-381``:
+                    a JTAG write to ``EFUSE_READ_REQ_TIMEOUT`` answer SLVERR,
+                    and a frontdoor read shows each written register unchanged
+                    (``hw/ip/efuse/doc/architecture.adoc:380-381``:
                     a decode integrity error is a restricted state, ``:406-408``: a SEP
                     JTAG access outside the MMR space in a restricted state is blocked
                     with an SLVERR response), and each denied read returns 0xBADCAB1E
                     (``hw/sys/sep/doc/otp_fuse_controller.adoc:157-168``); the token word
                     writes, the token word reads, the go and the match read answer
                     OKAY, and each of the eight token words reads back the word written.
+                    The match register does not hold the golden before the go, and the
+                    first code after it that is not Idle, polled over JTAG, is the
+                    SHA-256 golden of ``TOKEN_OTHER`` (Mismatch, 0x2a,
+                    ``hw/sys/sep/doc/token_processing.adoc``, Token result encodings).
                     Control (``CTRL-JTAG-SIGINT-CONTROL``): the epoch without the
                     inject answers OKAY to the two
                     reads and to a JTAG write of the control bit and of c1, and the
@@ -122,8 +128,14 @@ Requirements; ``doc/integrator/src/smu-sep.adoc``, ``dbg_disable_o`` polarity):
                     token read returns the seeded value in every nibble; in RMA_CHIPLET
                     (0110, 0111) all three answer OKAY (the image sets no read lock,
                     ``otp_fuse_controller.adoc``, Shadow Register and JTAG Access
-                    Control). In RMA_CHIPLET this is the positive probe of the SLVERR
-                    under the inject.
+                    Control), and the two reads return the staged word and the
+                    ``efuse_data`` bit that the leaf set over the CPU-LSU port before
+                    the reads and clears after them, so both values are not 0. The bit starts
+                    no program without the go bit, and it does not take the command path
+                    from a read (``hw/ip/efuse/doc/architecture.adoc``, Command-path
+                    ownership). ``CTRL-JTAG-PROGRAM-CTRL-SET`` shows the bit in a CPU-LSU
+                    read before the JTAG read. In RMA_CHIPLET this is the positive probe
+                    of the SLVERR under the inject.
   CHK-LC-PORT-SIGINT in each epoch, on every clock from the first clock the error
                     reads 1 until the inject falls, ``lc_state_o``
                     (``lc_state_probe_o``) reads the complementary shadow codeword
@@ -164,7 +176,7 @@ import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, ReadOnly, RisingEdge
 from env.sep_chk_log import SepChkLog
-from env.sep_efuse_image import NUM_FUSE_WORDS
+from env.sep_efuse_image import NUM_FUSE_WORDS, SepEfuseImage
 from env.sep_efuse_plan import (
     CH_SIP,
     CODE_MATCH,
@@ -180,7 +192,10 @@ from env.sep_efuse_plan import (
     TOKEN_ZERO,
     feat_ctrl_profile,
     jtag_restricted,
+    match_code,
     plan,
+    poll_code,
+    program_ctrl_word,
     shadow_addr,
     token_words,
 )
@@ -201,7 +216,7 @@ from env.sep_lcc_golden import (
 )
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
-from sep_reg_meta import EFUSE_INTERFACE_CTRL, SEP_LIFECYCLE_CTRL
+from sep_reg_meta import EFUSE_INTERFACE_CTRL, SEP_LIFECYCLE_CTRL, register_fields
 
 TEST = "sep_lcc_state_codeword_rand_test"
 
@@ -941,7 +956,7 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
     async def _jtag(self, *, write: bool, addr: int, wdata: int = 0) -> tuple[int, int]:
         return await self.jtag_axil_op(write=write, addr=addr, wdata=wdata)
 
-    async def _leg_c(self, leg: dict, sip_staged: int) -> None:
+    async def _leg_c(self, leg: dict, sip_staged: int, image: SepEfuseImage) -> None:
         dut = cocotb.top
         word = leg["jtag_shadow_word"]
         shadow = SHADOW_BASE + 4 * word
@@ -1081,18 +1096,29 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
                 data=f"0x{rb:08x}",
                 exp_data=f"0x{words[k]:08x}",
             )
+        golden = match_code(CH_SIP, TOKEN_OTHER, image)
+        pre = await self.fd.rd(MATCH_ADDR[CH_SIP]) & MATCH_STATUS_MASK
         resp, _ = await self._jtag(write=True, addr=TOKEN_EOP_ADDR, wdata=GO_MASK[CH_SIP])
         line("eop", "wr", "allow", resp, True, addr=f"0x{TOKEN_EOP_ADDR:08x}")
-        await ClockCycles(dut.clk_i, 4)
-        resp, data = await self._jtag(write=False, addr=MATCH_ADDR[CH_SIP])
+        resps: list[int] = []
+
+        async def match_rd(addr: int) -> int:
+            resp, data = await self._jtag(write=False, addr=addr)
+            resps.append(resp)
+            return data
+
+        code, reads = await poll_code(match_rd, CH_SIP, max_reads=MATCH_READS)
         line(
             "match",
             "rd",
             "allow",
-            resp,
-            True,
+            next((r for r in resps if r != OKAY), OKAY),
+            code == golden and pre != golden,
             addr=f"0x{MATCH_ADDR[CH_SIP]:08x}",
-            data=f"0x{data & MATCH_STATUS_MASK:02x}",
+            data="none" if code is None else f"0x{code:02x}",
+            exp_data=f"0x{golden:02x}",
+            pre=f"0x{pre:02x}",
+            reads=reads,
         )
 
         close_graded_window(self.logger)
@@ -1101,16 +1127,21 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
         await self._filter_grade(filter_st, filter_task)
         await self._cold_reset()
 
-    async def _leg_c_reads(self, n: int, seed: int) -> None:
+    async def _leg_c_reads(self, n: int, seed: int, image: SepEfuseImage) -> None:
         """The read part of leg C, in a leaf whose nibble is not 0000."""
         dut = cocotb.top
         rng = SepSeededRng(seed ^ _READS_SALT)
         word = rng.randrange(0, NUM_FUSE_WORDS)
         k = rng.randrange(0, len(TOKEN_ARRAY_ADDR[CH_SIP]))
-        shadow = SHADOW_BASE + 4 * word
         token = TOKEN_ARRAY_ADDR[CH_SIP][k]
         token_value = rng.getrandbits(32)
+        pg_word = program_ctrl_word(data=1, enable=0, go=0)
         restricted = jtag_restricted(n)
+        if not restricted:
+            # A zero word reads the same as a port that returns 0 with OKAY.
+            while image.shadow_word(word) == 0:
+                word = (word + 1) % NUM_FUSE_WORDS
+        shadow = SHADOW_BASE + 4 * word
         self.chk.info(
             "JTAG-SIGINT-READS",
             n=f"0x{n:x}",
@@ -1120,19 +1151,35 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
             token_value=f"0x{token_value:08x}",
         )
         await self.fd.wr(token, token_value)
+        await self.fd.wr(PROGRAM_CTRL_ADDR, pg_word)
+        pg_rb = await self.fd.rd(PROGRAM_CTRL_ADDR)
+
+        _width, pg_fields = register_fields(PROGRAM_CTRL_ADDR)
+        pg_mask = sum(((1 << f.width) - 1) << f.lsb for f in pg_fields)
+        self.chk.ctrl(
+            "JTAG-PROGRAM-CTRL-SET",
+            pg_rb & pg_mask == pg_word,
+            program_ctrl=f"0x{pg_rb:08x}",
+            exp_program_ctrl=f"0x{pg_word:08x}",
+        )
 
         # Control epoch, no inject.
         probe0 = bit(self, "jtag_filter_lc_sigint_err_probe_o")
         r_sh, d_sh = await self._jtag(write=False, addr=shadow)
         r_pg, d_pg = await self._jtag(write=False, addr=PROGRAM_CTRL_ADDR)
         r_tk, d_tk = await self._jtag(write=False, addr=token)
+        await self.fd.wr(PROGRAM_CTRL_ADDR, 0)
         exp = (RESP_SLVERR, RESP_SLVERR, OKAY) if restricted else (OKAY, OKAY, OKAY)
         ctl_ok = self.chk.ctrl("JTAG-SIGINT-CONTROL", probe0 == 0, n=f"0x{n:x}", filter_err=probe0)
+        want_sh = DENY_RDATA if restricted else image.shadow_word(word)
+        want_pg = DENY_RDATA if restricted else pg_word
+        pg_cmp = 0xFFFF_FFFF if restricted else pg_mask
         policy_ok = self.chk.ok(
             "JTAG-LC-POLICY",
             (r_sh, r_pg, r_tk) == exp
             and d_tk == token_value
-            and (not restricted or d_sh == d_pg == DENY_RDATA),
+            and d_sh == want_sh
+            and d_pg & pg_cmp == want_pg & pg_cmp,
             n=f"0x{n:x}",
             restricted=int(restricted),
             shadow_word=word,
@@ -1141,11 +1188,10 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
             resp_token=r_tk,
             exp=",".join(str(r) for r in exp),
             data_token=f"0x{d_tk:08x}",
-            **(
-                {"data_shadow": f"0x{d_sh:08x}", "data_program_ctrl": f"0x{d_pg:08x}"}
-                if restricted
-                else {}
-            ),
+            data_shadow=f"0x{d_sh:08x}",
+            exp_shadow=f"0x{want_sh:08x}",
+            data_program_ctrl=f"0x{d_pg:08x}",
+            exp_program_ctrl=f"0x{want_pg:08x}",
         )
 
         # Injection epoch.
@@ -1226,7 +1272,7 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
         await self._legs_a_b(n, p.sip_dis, p.sys_dis)
 
         if leg_c:
-            await self._leg_c(p.leg, p.sip_dis)
+            await self._leg_c(p.leg, p.sip_dis, p.image)
         else:
-            await self._leg_c_reads(n, seed)
+            await self._leg_c_reads(n, seed, p.image)
         self.chk.finish(f" n=0x{n:x}")
