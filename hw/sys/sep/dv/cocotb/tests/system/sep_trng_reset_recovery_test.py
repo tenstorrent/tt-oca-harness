@@ -16,16 +16,21 @@ When software clears SW_RESET_N.trng_sw_rst_n, the coordinator stops accepting
 new ESRC/CSRNG/EDN CSR traffic, drains accepted transactions on all three
 converted AXI-Lite paths, and asserts the shared reset only after every path
 reports isolated.
-Buffered post-mux and pool entropy is cleared with the reset. While held, new
-CSR accesses receive SLVERR. Setting trng_sw_rst_n releases the internal blocks,
-releases their isolation, and restores normal CSR traffic; firmware must
-reconfigure ESRC, CSRNG, and EDN before using entropy.
+The DRBG endpoint queues reset with the domain and the pool is cleared with it.
+While held, new CSR accesses receive SLVERR. Setting trng_sw_rst_n releases the
+internal blocks, releases their isolation, and restores normal CSR traffic;
+firmware must reconfigure ESRC, CSRNG, and EDN before using entropy.
 
-CHK-TRNG-DRAIN requires at least one drain read that its isolate stage
-accepted before the stage isolate request rose and answered after that rise,
-and each such read completes OKAY. A read the stage accepted strictly after its
-isolate request rose completes SLVERR with data 0x1501A7ED; a read accepted in
-the cycle the request rises is logged as INFO-TRNG-DRAIN-SAME-CYCLE only.
+The ESRC and EDN drain reads go out before the reset write on every seed; the seed
+draws the issue slot of the CSRNG read. CHK-TRNG-DRAIN: a drain read is drained when
+its isolate stage accepted it before the stage isolate request rose and answered it
+after that rise. The ESRC read is drained, each drained read completes OKAY, and its
+stage reports isolated only after the answer. CTRL-TRNG-DRAIN-OPEN: the EDN read is
+drained and its answer completes 2 or more clocks after the request, so a stage that
+does not wait for its open read reports isolated too early or cuts the answer. A
+read the stage accepted strictly after its isolate request rose completes SLVERR
+with data 0x1501A7ED; a read accepted in the cycle the request rises is logged as
+INFO-TRNG-DRAIN-SAME-CYCLE only.
 
 Pool-clear leg, after CHK-TRNG-RECOVERY: with the consumers held again and the
 pool at level 24 or more, the external SMN-inbound master issues 64-bit DATA
@@ -65,6 +70,7 @@ from cocotb.triggers import (
     NextTimeStep,
     ReadOnly,
     RisingEdge,
+    SimTimeoutError,
     Timer,
     with_timeout,
 )
@@ -166,14 +172,18 @@ _HOLD_SETTLE = 48
 _HOLD_WAIT = 16
 _HOLD_CLKS = _HOLD_READS * _HOLD_SETTLE + 400
 
-# Issue slot of the CSRNG and EDN drain reads, drawn from the seed: slot 0
-# issues the read before the SW_RESET_N write, as the ESRC read always is;
-# slot k > 0 issues it k - 1 clk_i edges after the reset write starts. Late
-# slots put the read near the isolation request, so the isolate either
-# accepts and drains it (OKAY) or refuses it (SLVERR); CHK-TRNG-DRAIN grades
-# whichever answer each read gets. DV-owned range: no text fixes the latency
-# from the write to the isolation request.
+# Issue slot of a drain read: slot 0 issues it before the SW_RESET_N write, as the
+# ESRC and EDN reads always are; slot k > 0 issues it k - 1 clk_i edges after the
+# reset write starts. The seed draws the slot of the CSRNG read from 1 to
+# _DRAIN_LATE_SLOTS. A late slot puts the read near the isolation request, so the
+# isolate either accepts and drains it (OKAY) or refuses it (SLVERR); CHK-TRNG-DRAIN
+# grades whichever answer it gets. DV-owned range: no text fixes the latency from the
+# write to the isolation request.
 _DRAIN_LATE_SLOTS = 16
+# Clocks from the isolate request to the answer of the EDN drain read that
+# CTRL-TRNG-DRAIN-OPEN needs. An answer one clock after the request completes before a
+# stage that ignores its open read can report isolated. Stimulus size, not a golden.
+_DRAIN_OPEN_CLKS = 2
 # Bench isolate stages of the ESRC, CSRNG and EDN host paths, in drain read
 # order: bit x of crypto_isolate_req_probe_o and of the iso_slv_* probes.
 _TRNG_STAGES = tuple(
@@ -186,7 +196,7 @@ _SYNC_EDGES = 2
 
 @pyuvm.test()
 class sep_trng_reset_recovery_test(sep_base_test):
-    """Prove pool scrub and fresh-only ordered TRNG recovery."""
+    """Prove pool scrub and ordered TRNG recovery."""
 
     def _grade(self, name: str, ok: bool, detail: str) -> None:
         """Log one PASS or FAIL line; a FAIL closes the graded window, then raises."""
@@ -216,35 +226,44 @@ class sep_trng_reset_recovery_test(sep_base_test):
         return 0
 
     async def _watch_seed(self) -> None:
-        """Count clk_i edges and the edges with drbg_seed_valid_o not 0 (X counts as set)."""
-        sig = cocotb.top.drbg_seed_valid_o
+        """Count clk_i edges, and the edges with drbg_seed_valid_o and with the valid of
+        each entropy stream (Key Manager, crypto, pool) not 0 (X counts as set)."""
+        top = cocotb.top
+        streams = (top.km_entropy_tvalid_o, top.axis1_tvalid_o, top.axis2_tvalid_o)
         while True:
             await RisingEdge(cocotb.top.clk_i)
             await ReadOnly()
             self._seed_clocks += 1
-            val = sig.value
+            val = top.drbg_seed_valid_o.value
             if not val.is_resolvable or int(val) != 0:
                 self._seed_high += 1
+            for i, sig in enumerate(streams):
+                val = sig.value
+                if not val.is_resolvable or int(val) != 0:
+                    self._stream_high[i] += 1
 
-    async def _seed_at_reset_fall(self) -> int | None:
-        """``drbg_seed_valid_o`` on the last clk_i edge before the TRNG gated reset
-        falls: 1 pending, 0 not pending, None unresolvable (X counts as not pending)."""
+    async def _seed_at_reset_fall(self) -> tuple[int | None, int | None]:
+        """``drbg_seed_valid_o`` and ``km_entropy_tvalid_o`` on the last clk_i edge before
+        the TRNG gated reset falls: 1 pending, 0 not pending, None unresolvable (X counts
+        as not pending)."""
         top = cocotb.top
-        last: int | None = None
+        last: tuple[int | None, int | None] = (None, None)
         while True:
             await RisingEdge(top.clk_i)
             await ReadOnly()
             if int(top.trng_gated_rst_n_probe_o.value) == 0:
                 return last
-            val = top.drbg_seed_valid_o.value
-            last = int(val) if val.is_resolvable else None
+            vals = (top.drbg_seed_valid_o.value, top.km_entropy_tvalid_o.value)
+            last = tuple(int(val) if val.is_resolvable else None for val in vals)
 
     async def _watch_drain_stages(self) -> None:
-        """Record per TRNG host isolate stage the clk_i cycles of its request, AR and R handshakes.
+        """Record per TRNG host isolate stage the clk_i cycles of its request, its isolate
+        complete, and its AR and R handshakes.
 
         Sampled one picosecond after each rising edge, so cycle c holds the values
         between edge c and edge c + 1, and a handshake seen at cycle c completes on
-        edge c + 1. ``req`` is the first cycle the isolate request of the stage is high.
+        edge c + 1. ``req`` and ``iso`` are the first cycles the isolate request and the
+        isolate complete of the stage are high.
         """
         top = cocotb.top
         mask = sum(1 << bit for bit in _TRNG_STAGES)
@@ -254,11 +273,14 @@ class sep_trng_reset_recovery_test(sep_base_test):
             await Timer(1, units="ps")
             cycle += 1
             req = self.rd_known(top.crypto_isolate_req_probe_o, mask)
+            iso = self.rd_known(top.crypto_isolated_probe_o, mask)
             ar = self.rd_known(top.iso_slv_ar_hs_probe_o, mask)
             r = self.rd_known(top.iso_slv_r_hs_probe_o, mask)
             for log, bit in zip(self._stage_log, _TRNG_STAGES, strict=True):
                 if req >> bit & 1 and log["req"] is None:
                     log["req"] = cycle
+                if iso >> bit & 1 and log["iso"] is None:
+                    log["iso"] = cycle
                 if ar >> bit & 1:
                     log["ar"].append(cycle)
                 if r >> bit & 1:
@@ -403,8 +425,8 @@ class sep_trng_reset_recovery_test(sep_base_test):
         rng = SepSeededRng(seed)
         self._drain_slots = (
             0,
-            rng.randrange(0, _DRAIN_LATE_SLOTS + 1),
-            rng.randrange(0, _DRAIN_LATE_SLOTS + 1),
+            rng.randrange(1, _DRAIN_LATE_SLOTS + 1),
+            0,
         )
         self.logger.info(
             "PLAN %s seed=%d drain_slots esrc=%d csrng=%d edn=%d "
@@ -518,15 +540,15 @@ class sep_trng_reset_recovery_test(sep_base_test):
         pre_reset_level: int,
     ) -> int:
         """TRNG reset, drain, isolation, JTAG hold and reinit; returns the fresh pool level."""
-        # Queue one access to each internal CSR aperture, before the SW reset
-        # write or at the seed-drawn slot after it starts (_DRAIN_LATE_SLOTS).
+        # Queue one access to each internal CSR aperture: ESRC and EDN before the SW
+        # reset write, CSRNG at the seed-drawn slot after it starts (_DRAIN_LATE_SLOTS).
         # The AXI master can have these reads outstanding together while the
         # coordinator drains all three isolates. Accepted reads complete; any
         # not yet accepted are terminated with SLVERR, and none may hang.
         axi_driver = self.env.axi_agent.driver
         drain_addrs = (ESRC_COMPONENT_ID, CSRNG_INTR_STATE, EDN_INTR_STATE)
         slots = self._drain_slots
-        self._stage_log = [{"req": None, "ar": [], "r": []} for _ in _TRNG_STAGES]
+        self._stage_log = [{"req": None, "iso": None, "ar": [], "r": []} for _ in _TRNG_STAGES]
         self._stage_watch_on = True
         stage_watch = cocotb.start_soon(self._watch_drain_stages())
         drain_reads = [
@@ -579,7 +601,7 @@ class sep_trng_reset_recovery_test(sep_base_test):
                 self.logger.info(
                     "CHK-TRNG-ISOLATE-ALL PASS: all three AXI-Lite paths reported "
                     "isolated before the shared TRNG reset asserted "
-                    "(%d drain read(s) still outstanding)",
+                    "(%d read(s) with no response yet at the AXI master)",
                     outstanding_at_isolate,
                 )
                 break
@@ -616,7 +638,7 @@ class sep_trng_reset_recovery_test(sep_base_test):
         # The watcher returns on the edge the gated reset first reads low, so it is
         # done here and the await does not resume this coroutine in ReadOnly.
         assert seed_at_fall.done(), "the reset-fall watcher did not see the TRNG reset fall"
-        pending = await seed_at_fall
+        pending, km_valid = await seed_at_fall
         if pending != 1:
             msg = (
                 f"CTRL-MISSING TRNG-SEED-PENDING: seed_valid={pending} on the last clk_i edge "
@@ -625,6 +647,14 @@ class sep_trng_reset_recovery_test(sep_base_test):
             self.logger.error(msg)
             raise AssertionError(msg)
         self.logger.info("CTRL-TRNG-SEED-PENDING seen: seed_valid=1 at the TRNG reset fall")
+        # The Key Manager is held and its stream selects the internal DRBG, so its endpoint
+        # queue meets the reset with words that CHK-TRNG-NO-EARLY-SEED must not see again.
+        line = f"km stream valid={km_valid} on the last clk_i edge before the reset"
+        if km_valid != 1:
+            msg = f"CTRL-MISSING TRNG-ENDPOINT-QUEUED: {line}, expected 1"
+            self.logger.error(msg)
+            raise AssertionError(msg)
+        self.logger.info("CTRL-TRNG-ENDPOINT-QUEUED seen: %s", line)
 
         await reset_task
         await late_task
@@ -633,8 +663,22 @@ class sep_trng_reset_recovery_test(sep_base_test):
         issue_order += [addr for _, addr in late]
         drain_reads = [drain_reads[issue_order.index(addr)] for addr in drain_addrs]
         drain_responses = []
-        for event in drain_reads:
-            await with_timeout(event.wait(), 10_000, "ns")
+        for name, event in zip(("esrc", "csrng", "edn"), drain_reads, strict=True):
+            try:
+                await with_timeout(event.wait(), 10_000, "ns")
+            except SimTimeoutError:
+                self._grade(
+                    "CHK-TRNG-DRAIN",
+                    False,
+                    f"slots={list(slots)} {name} read got no response in 10000 ns; stages=["
+                    + ", ".join(
+                        f"{stage}:req@{log['req']} ar@{log['ar']} r@{log['r']} iso@{log['iso']}"
+                        for stage, log in zip(
+                            ("esrc", "csrng", "edn"), self._stage_log, strict=True
+                        )
+                    )
+                    + "]",
+                )
             drain_responses.append(event.data)
         self._stage_watch_on = False
         await stage_watch
@@ -646,6 +690,7 @@ class sep_trng_reset_recovery_test(sep_base_test):
         stage_states = []
         stage_text = []
         stage_ar_req = []
+        iso_early = []
         for name, log in zip(("esrc", "csrng", "edn"), self._stage_log, strict=True):
             assert log["req"] is not None and len(log["ar"]) == 1 and len(log["r"]) == 1, (
                 f"{name} isolate stage: request cycle {log['req']}, AR handshakes {log['ar']}, "
@@ -660,7 +705,27 @@ class sep_trng_reset_recovery_test(sep_base_test):
                 state = "new"
             stage_states.append(state)
             stage_ar_req.append((ar, req))
-            stage_text.append(f"{name}:req@{req} ar@{ar} r@{r} {state}")
+            iso = log["iso"]
+            stage_text.append(f"{name}:req@{req} ar@{ar} r@{r} iso@{iso} {state}")
+            # "Each isolate unit drains its accepted transactions, then reports isolated"
+            # (reset_controller.adoc:145).
+            if state == "drained" and (iso is None or iso <= r):
+                iso_early.append(name)
+        # The loop ends on the EDN stage.
+        line = f"edn req@{req} ar@{ar} r@{r} {state}"
+        open_missing = ""
+        if state == "drained" and r >= req + _DRAIN_OPEN_CLKS:
+            self.logger.info(
+                "CTRL-TRNG-DRAIN-OPEN seen: %s, answer open %d or more clocks after the request",
+                line,
+                _DRAIN_OPEN_CLKS,
+            )
+        else:
+            open_missing = (
+                f"CTRL-MISSING TRNG-DRAIN-OPEN: {line}, expected drained with the answer "
+                f"{_DRAIN_OPEN_CLKS} or more clocks after the request"
+            )
+            self.logger.error(open_missing)
         drain_codes = [worst_resp(getattr(response, "resp", None)) for response in drain_responses]
         drained_codes = [
             code
@@ -724,6 +789,7 @@ class sep_trng_reset_recovery_test(sep_base_test):
             and len(drained_codes) > 0
             and esrc_drained
             and all(code == RESP_OKAY for code in drained_codes)
+            and not iso_early
             and all(data == ISO_DATA for data in refused_data)
             and not new_bad
             and not cid_bad,
@@ -732,15 +798,17 @@ class sep_trng_reset_recovery_test(sep_base_test):
             f"okay={drain_codes.count(RESP_OKAY)} slverr={len(refused_data)} "
             f"stages=[{', '.join(stage_text)}] "
             f"drained={len(drained_codes)} esrc_drained={int(esrc_drained)}/1 "
-            f"new_bad=[{', '.join(new_bad)}] "
+            f"iso_early=[{', '.join(iso_early)}] new_bad=[{', '.join(new_bad)}] "
             f"expected: 3 reads, each OKAY or SLVERR, at least one read drained "
             f"(stage AR before its isolate request rose, R after it), the ESRC read drained, "
-            f"each drained read OKAY, "
+            f"each drained read OKAY and answered before its stage reports isolated, "
             f"each new read (stage AR after its isolate request rose) SLVERR with data "
             f"0x{ISO_DATA:08x}, "
             f"each SLVERR with data 0x{ISO_DATA:08x}, "
             f"an OKAY ESRC COMPONENT_ID read with data 0x{cid_golden:08x}",
         )
+        if open_missing:
+            raise AssertionError(open_missing)
         set_trng_drain_pass(True, self.logger)
 
         await ClockCycles(cocotb.top.clk_i, 20)
@@ -809,6 +877,7 @@ class sep_trng_reset_recovery_test(sep_base_test):
         # (hw/sys/sep/doc/trng.adoc:198-199).
         self._seed_clocks = 0
         self._seed_high = 0
+        self._stream_high = [0, 0, 0]
         seed_watch = cocotb.start_soon(self._watch_seed())
         # The override bit reaches the mux through a 2-flop synchronizer
         # (hw/sys/sep/doc/reset_controller.adoc:62-66), clocked by clk_i, the clock
@@ -924,7 +993,8 @@ class sep_trng_reset_recovery_test(sep_base_test):
         )
         self.logger.info(
             "CHK-TRNG-CSR-RESET PASS: ESRC FIPS_LOCK cleared, CSRNG INTR_ENABLE "
-            "0x%x->0x%x and EDN 0x%x->0x%x returned to reset, CTRL[0] RAZ then WI on a landed write",
+            "0x%x->0x%x and EDN 0x%x->0x%x returned to reset, CTRL[0] RAZ then WI on a "
+            "landed write",
             csrng_ie_set,
             csrng_ie_after,
             edn_ie_set,
@@ -963,12 +1033,14 @@ class sep_trng_reset_recovery_test(sep_base_test):
         await NextTimeStep()
         seed_watch.kill()
         early_high, early_clocks = self._seed_high, self._seed_clocks
-        if early_high:
+        early_streams = list(self._stream_high)
+        if early_high or any(early_streams):
             self._grade(
                 "CHK-TRNG-NO-EARLY-SEED",
                 False,
-                f"seed_valid_high_clocks={early_high} of watched_clocks={early_clocks} "
-                "before the generator enable, expected 0",
+                f"seed_valid_high_clocks={early_high} stream_valid_high_clocks={early_streams} "
+                f"[km,crypto,pool] of watched_clocks={early_clocks} before the generator "
+                "enable, expected 0 and 0 on each stream",
             )
         await self.start_seq(SepEsrcEnableGeneratorsSeq("esrc_restart_gens"))
         fresh_seed = await self.wait_seed_ready()
@@ -977,10 +1049,11 @@ class sep_trng_reset_recovery_test(sep_base_test):
         assert fresh_seed, "ESRC did not produce a fresh seed after reset"
         self._grade(
             "CHK-TRNG-NO-EARLY-SEED",
-            early_high == 0 and early_clocks > 0 and fresh_seed,
-            f"seed_valid_high_clocks={early_high} of watched_clocks={early_clocks} from the "
+            early_high == 0 and not any(early_streams) and early_clocks > 0 and fresh_seed,
+            f"seed_valid_high_clocks={early_high} stream_valid_high_clocks={early_streams} "
+            f"[km,crypto,pool] of watched_clocks={early_clocks} from the "
             f"JTAG override clear to the generator enable, seed_after_enable={int(fresh_seed)}; "
-            "expected 0 high clocks, then a seed",
+            "expected 0 high clocks, 0 on each stream, then a seed",
         )
         await self.start_seq(SepEsrcEnableEdnSeq("edn_restart"))
         assert (await self._read(ESRC_FIPS_LOCK)).rdata & _FIPS_LOCK_BIT, (
@@ -1112,7 +1185,8 @@ class sep_trng_reset_recovery_test(sep_base_test):
             f"reads on {len(set(hr.ids))} AXI IDs, pool AR wait {rec['wait_max']} clocks (want >= "
             f"{_HOLD_WAIT}), clear {clear} clk_i edges after the start of the SW_RESET_N "
             f"write (bound {_CLEAR_CYCLES} after its response), pool ARVALID,ARREADY at the "
-            f"clear {rec['clear_ar']} (want (1, 0)), pool AR handshakes {before} before the SW_RESET_N write (want < "
+            f"clear {rec['clear_ar']} (want (1, 0)), pool AR handshakes {before} "
+            f"before the SW_RESET_N write (want < "
             f"{level}) and {rec['ar_hs'] - before} from the write to the clear (want 0)"
         )
         stim_ok = (
