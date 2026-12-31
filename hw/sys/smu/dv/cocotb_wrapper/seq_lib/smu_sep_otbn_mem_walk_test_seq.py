@@ -13,8 +13,10 @@ Bring-up, the aperture, the ``ext_in`` transport and the port tap are those of
 The register text (``otbn.rdl``, STATUS) says OTBN is idle at 0 and starts in the internal secure
 wipe, which takes random numbers from EDN. The leaf therefore brings the entropy stack up first,
 with the register values and the order of the SEP bench's driver
-(``hw/sys/sep/dv/fw/drivers/sep_entropy.h``); ``+esrc_noise_force`` drives the raw noise the ring
-oscillators do not produce in simulation. That part is stimulus and is not graded.
+(``hw/sys/sep/dv/fw/drivers/sep_entropy.h``). Two steps of that driver are omitted: the TRNG reset
+pulse in SW_RESET_N, and the first write after it, the reset value to CLOCK_GATE_CTRL.
+``+esrc_noise_force`` drives the raw noise the ring oscillators do not produce in simulation. That
+part is stimulus and is not graded.
 
 S1  SETUP: the aperture, the egress filter, the SW_RESET_N read and the scratch-SRAM zeroing wait
     of the parent.

@@ -13278,7 +13278,7 @@ These tests have no SV-UVM twin, because the `remote_bitbang` server that drives
 * ML-DSA-87: key generation, signing with an external mu, verification of a valid and of an invalid signature. ML-KEM-1024: key generation, encapsulation, decapsulation and decapsulation of an invalid ciphertext (implicit rejection).
 * The host writes the public key and the signature word by word into 320-bit and 160-bit rows. The write strobes of these two channels select the words. After each verification the leaf reads both windows back. In the accept leg this compares the rows as the host wrote them, so a strobe that writes a neighbour word is seen in the read-back; in the reject leg it shows that the invalid case was delivered. A public key strobe stuck at 1 from the start of the run is already seen by the compare of the key generation, because the engine writes the same rows.
 * `MLDSA_EXTERNAL_MU` is write-only (`abr_reg.rdl`) and cannot be read back. `CTRL-VERIFY-MU-WRITTEN` logs for each verification that every mu write answered OKAY, that READY was 1 before the writes, and that VALID followed the command, which has the same write gate.
-* The verification of the invalid signature requires a difference, which a lost input also gives. It grades the verify result, not the memory ports. Two values of the result register are "not written" values and also differ from the hash: 0, which the zeroize leaves, and the complement of the submitted hash, which the engine loads when the verification starts (`abr_ctrl.sv`). The check refuses both.
+* The verification of the invalid signature requires a difference, which a lost input also gives. It grades the verify result, not the memory ports. The check also refuses 0 and the complement of the submitted hash. The basis is FIPS 204: in the vector (ACVP tcId 151) z is in range (largest coefficient 524047, bound 524168) and the hint is well formed, so the verification must compute the hash, and neither value is that hash. As an explanation only: they are what the result register can hold when no result was written. Every other wrong value passes.
 * Accesses are 64 bits wide with at most eight outstanding (`hw/sys/sep/doc/adams_bridge.adoc` allows any number). Each operation ends with a zeroize.
 
 *Test Procedure*:
@@ -13299,7 +13299,7 @@ These tests have no SV-UVM twin, because the `remote_bitbang` server that drives
 |`CHK-ABRMEM-VERIFY-READBACK` |after the verification of the valid signature, the public key and signature windows return the words written before it
 |`CHK-ABRMEM-VERIFY-ACCEPT` |the verify result of a valid signature equals the commitment hash at the head of the signature
 |`CHK-ABRMEM-REJECT-INPUTS` |after the verification of the invalid signature, the public key and signature windows return the words of the invalid case
-|`CHK-ABRMEM-VERIFY-REJECT` |the verify result of an invalid signature differs from the commitment hash of that signature and from the result of the valid signature, and it is neither 0 nor the complement of the submitted hash, the two values the register has when no result was written; not a check of the memory ports
+|`CHK-ABRMEM-VERIFY-REJECT` |the verify result of an invalid signature differs from the commitment hash of that signature and from the result of the valid signature, and it is neither 0 nor the complement of the submitted hash, because FIPS 204 requires the hash to be computed for this vector and neither value is that hash; every other wrong value passes; not a check of the memory ports
 |`CHK-ABRMEM-KEM-KEYGEN` |the ML-KEM-1024 encapsulation and decapsulation keys equal the ACVP values
 |`CHK-ABRMEM-KEM-ENCAPS` |the ciphertext and the shared key equal the ACVP values
 |`CHK-ABRMEM-KEM-DECAPS` |the shared key of a valid ciphertext equals the ACVP value
@@ -13343,7 +13343,7 @@ An operation with a failed checker ends the run, because the state of the engine
 
 *Test Coverage*:
 
-* OTBN starts in its internal secure wipe, which needs random numbers from EDN. The leaf writes the entropy source, CSRNG and EDN registers with the values and in the order of the SEP bench's driver (`hw/sys/sep/dv/fw/drivers/sep_entropy.h`). This is stimulus and is not graded, and the leaf gives no evidence for the entropy path.
+* OTBN starts in its internal secure wipe, which needs random numbers from EDN. The leaf writes the entropy source, CSRNG and EDN registers with the values and in the order of the SEP bench's driver (`hw/sys/sep/dv/fw/drivers/sep_entropy.h`), without two of its steps: the TRNG reset pulse in SW_RESET_N, and the first write after it, the reset value to CLOCK_GATE_CTRL. This is stimulus and is not graded, and the leaf gives no evidence for the entropy path.
 * 1024 words of IMEM and 2048 words of DMEM are written, then both are read back. All writes come before the first read, so two addresses that share a row are seen.
 
 *Test Procedure*:

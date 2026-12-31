@@ -18,6 +18,11 @@ Sources of the expected values:
 * the answers: NIST ACVP ML-DSA-87 (FIPS 204) and ML-KEM-1024 (FIPS 203) vectors, read from the
   generated headers of the SEP bench through its own loaders (``sep_abr_nist``,
   ``sep_abr_kem_nist``), the ones the SEP known-answer tests use. Nothing is copied here;
+* the four values VERIFY-REJECT refuses: FIPS 204. The vector (ACVP tcId 151) is an invalid
+  signature, so its result is not the submitted hash. Its z is in range (largest coefficient 524047,
+  bound 524168) and its hint is well formed, so the verification must compute the hash. Neither 0,
+  nor the complement of the submitted hash, nor the result of the valid case is that hash. Every
+  other wrong value passes;
 * the addresses: ``sep_addr.h``; the control and status fields: ``abr_reg.rdl``;
 * the flow: ``hw/sys/sep/doc/adams_bridge.adoc`` (64-bit access as two register accesses, any
   number outstanding, a zeroize between operations).
@@ -515,9 +520,11 @@ class smu_sep_abr_mem_kat_test_seq(smu_sep_reset_inflight_test_seq):
         await self._zeroize(leg, "dsa")
 
         # An invalid signature gives a result that differs from its hash c~ (the same RDL rule). The
-        # accepted result equals ``head``, compared above. The last two values mean "not written":
-        # the zeroize before the leg leaves 0, and the engine loads ~c~ at the start of a
-        # verification (abr_ctrl.sv, ``set_verify_valid``). Both differ from c~ without a result.
+        # accepted result equals ``head``, compared above. 0 and ~c~ are refused on the basis of
+        # FIPS 204: in ACVP tcId 151 z is in range (524047 < 524168) and the hint is well formed, so
+        # the verification must compute the hash, and neither value is that hash. Explanation only:
+        # they are what the register can hold when no result was written. Every other wrong value
+        # passes.
         leg = "VERIFY-REJECT"
         pk, mu, sig = DSA.NIST_SV_BAD_PK, DSA.NIST_SV_BAD_MU, DSA.NIST_SV_BAD_SIG
         loaded = await self._verify(leg, "CHK-ABRMEM-REJECT-INPUTS", pk, mu, sig)
