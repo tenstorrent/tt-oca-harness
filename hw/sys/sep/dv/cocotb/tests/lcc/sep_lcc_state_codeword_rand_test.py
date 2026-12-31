@@ -126,11 +126,16 @@ Requirements; ``doc/integrator/src/smu-sep.adoc``, ``dbg_disable_o`` polarity):
                     RMA_SIP and PROD_END (nibbles 0001, 0010, 0011, 1000) the two
                     reads answer SLVERR with 0xBADCAB1E and the token read OKAY; the
                     token read returns the seeded value in every nibble; in RMA_CHIPLET
-                    (0110, 0111) all three answer OKAY, and the two reads return the
-                    staged word and the reset value (the image sets no read lock,
+                    (0110, 0111) all three answer OKAY (the image sets no read lock,
                     ``otp_fuse_controller.adoc``, Shadow Register and JTAG Access
-                    Control). In RMA_CHIPLET this is the positive probe of the SLVERR
-                    under the inject.
+                    Control), and the two reads return the staged word and the
+                    ``efuse_data`` bit that the leaf set over the CPU-LSU port before
+                    the reads and clears after them, so both values are not 0. The bit starts
+                    no program without the go bit, and it does not take the command path
+                    from a read (``hw/ip/efuse/doc/architecture.adoc``, Command-path
+                    ownership). ``CTRL-JTAG-PROGRAM-CTRL-SET`` shows the bit in a CPU-LSU
+                    read before the JTAG read. In RMA_CHIPLET this is the positive probe
+                    of the SLVERR under the inject.
   CHK-LC-PORT-SIGINT in each epoch, on every clock from the first clock the error
                     reads 1 until the inject falls, ``lc_state_o``
                     (``lc_state_probe_o``) reads the complementary shadow codeword
@@ -190,6 +195,7 @@ from env.sep_efuse_plan import (
     match_code,
     plan,
     poll_code,
+    program_ctrl_word,
     shadow_addr,
     token_words,
 )
@@ -210,7 +216,7 @@ from env.sep_lcc_golden import (
 )
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
-from sep_reg_meta import EFUSE_INTERFACE_CTRL, SEP_LIFECYCLE_CTRL, register_fields, word_reset
+from sep_reg_meta import EFUSE_INTERFACE_CTRL, SEP_LIFECYCLE_CTRL, register_fields
 
 TEST = "sep_lcc_state_codeword_rand_test"
 
@@ -1129,6 +1135,7 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
         k = rng.randrange(0, len(TOKEN_ARRAY_ADDR[CH_SIP]))
         token = TOKEN_ARRAY_ADDR[CH_SIP][k]
         token_value = rng.getrandbits(32)
+        pg_word = program_ctrl_word(data=1, enable=0, go=0)
         restricted = jtag_restricted(n)
         if not restricted:
             # A zero word reads the same as a port that returns 0 with OKAY.
@@ -1144,18 +1151,28 @@ class sep_lcc_state_codeword_rand_test(sep_base_test):
             token_value=f"0x{token_value:08x}",
         )
         await self.fd.wr(token, token_value)
+        await self.fd.wr(PROGRAM_CTRL_ADDR, pg_word)
+        pg_rb = await self.fd.rd(PROGRAM_CTRL_ADDR)
+
+        _width, pg_fields = register_fields(PROGRAM_CTRL_ADDR)
+        pg_mask = sum(((1 << f.width) - 1) << f.lsb for f in pg_fields)
+        self.chk.ctrl(
+            "JTAG-PROGRAM-CTRL-SET",
+            pg_rb & pg_mask == pg_word,
+            program_ctrl=f"0x{pg_rb:08x}",
+            exp_program_ctrl=f"0x{pg_word:08x}",
+        )
 
         # Control epoch, no inject.
         probe0 = bit(self, "jtag_filter_lc_sigint_err_probe_o")
         r_sh, d_sh = await self._jtag(write=False, addr=shadow)
         r_pg, d_pg = await self._jtag(write=False, addr=PROGRAM_CTRL_ADDR)
         r_tk, d_tk = await self._jtag(write=False, addr=token)
+        await self.fd.wr(PROGRAM_CTRL_ADDR, 0)
         exp = (RESP_SLVERR, RESP_SLVERR, OKAY) if restricted else (OKAY, OKAY, OKAY)
         ctl_ok = self.chk.ctrl("JTAG-SIGINT-CONTROL", probe0 == 0, n=f"0x{n:x}", filter_err=probe0)
-        _width, pg_fields = register_fields(PROGRAM_CTRL_ADDR)
-        pg_mask = sum(((1 << f.width) - 1) << f.lsb for f in pg_fields)
         want_sh = DENY_RDATA if restricted else image.shadow_word(word)
-        want_pg = DENY_RDATA if restricted else word_reset(PROGRAM_CTRL_ADDR)
+        want_pg = DENY_RDATA if restricted else pg_word
         pg_cmp = 0xFFFF_FFFF if restricted else pg_mask
         policy_ok = self.chk.ok(
             "JTAG-LC-POLICY",

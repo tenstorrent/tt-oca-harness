@@ -69,7 +69,12 @@ Checkers (each logs positive evidence):
     not in the path, so the refusal is the fabric's. The outbound filter also
     answers DECERR, so an outbound entry pair first admits the AP and STEE
     regions, and CTRL-REMAP-OPEN shows that a control-bus read and write of each
-    graded AP and STEE word answers OKAY. ``fabric.adoc``
+    graded AP and STEE word answers OKAY and leaves on the SMN outbound port with
+    the word address and, for the write, its data. The refused external accesses
+    then put no request and no write data on that port: the only transfers there up
+    to a closing control-bus read and write of the last STEE word are those two.
+    The external writes carry another value than the control-bus writes.
+    ``fabric.adoc``
     [[sep-axi-connectivity]] gives the System Interface initiator no path to
     these units, and ``memory_map.adoc:108-112`` (Units Unreachable from the
     Inbound Port) states that they answer DECERR to any external access.
@@ -89,6 +94,7 @@ from env.sep_axi_agent import SepAxiOp
 from env.sep_axi_chan_mon import SepAxiChanMon, SepAxiReadyHold
 from env.sep_efuse_plan import shadow_addr
 from env.sep_efuse_test_lib import SepEfuseFd
+from env.sep_fabric_tap import SepFabricTap, TapMark
 from env.sep_lcc_golden import (
     DBG1_MASK,
     DBG2_MASK,
@@ -151,6 +157,8 @@ _HS_W_LEAD = 64
 # Distinctive Scratch SRAM pattern for the reachable control: neither zero (the
 # power-up fill) nor all-ones.
 _SRAM_PATTERN = 0xA5C3_3C5A
+# Data of the external writes that must be refused.
+_REFUSED_PATTERN = ~_SRAM_PATTERN & 0xFFFF_FFFF
 
 
 @pyuvm.test()
@@ -164,6 +172,34 @@ class sep_lcc_uvm_inbound_filter_gating_test(sep_base_test):
             f"control-bus read 0x{addr:08x} resp={seq.resp_code} timed_out={seq.timed_out}"
         )
         return seq.rdata & 0xFFFF_FFFF
+
+    async def _outbound_access(self, addr: int) -> None:
+        """A control-bus read and write of a remap word; both must answer OKAY."""
+        await self._ctl_read(addr)
+        wr = SepAxiAccessSeq(
+            "ctl_wr", op=SepAxiOp.WRITE, addr=addr, wdata=_SRAM_PATTERN, length=4, size=2
+        )
+        await self.start_seq(wr)
+        assert wr.resp_code == 0 and not wr.timed_out, (
+            f"CTRL-MISSING REMAP-OPEN: control-bus write 0x{addr:08x} resp={wr.resp_code}"
+        )
+
+    @staticmethod
+    def _outbound_seen(tap: SepFabricTap, mark: TapMark, addrs: list[int]) -> tuple[bool, str]:
+        """Whether the outbound port carried one read and one pattern write per address, no more."""
+        ar, aw, w = (tap.since(mark, ch) for ch in ("ar", "aw", "w"))
+        ok = (
+            [b.addr for b in ar] == addrs
+            and [b.addr for b in aw] == addrs
+            and [b.strb for b in w] == [0xF << (a & 4) for a in addrs]
+            and all(
+                b.data is not None and b.data >> 8 * (a & 4) & 0xFFFF_FFFF == _SRAM_PATTERN
+                for a, b in zip(addrs, w)
+            )
+        )
+        beats = " ".join(f"{b.ch}[addr=0x{b.addr or 0:x}]" for b in ar + aw)
+        beats += "".join(f" {b.fmt()}" for b in w)
+        return ok, f"ar={len(ar)} aw={len(aw)} w={len(w)}: {beats or 'none'}"
 
     async def _blocked_write(self, check: str, wdata: int) -> str:
         """An external DEMOTE_1 write at sep_debug 0 answers DECERR and changes no bit."""
@@ -382,24 +418,24 @@ class sep_lcc_uvm_inbound_filter_gating_test(sep_base_test):
         # there, so a DECERR on the external port comes from the missing path.
         remap = [a for u, a in INBOUND_UNREACHABLE if u in ("AP Remap Region", "STEE Remap Region")]
         await SepFilterBank(self, "out").program_pair((0, 1), min(remap), max(remap) + 3)
+        out = SepFabricTap("PR-OUT").start()
+        mark = out.mark()
         for addr in remap:
-            await self._ctl_read(addr)
-            wr = SepAxiAccessSeq(
-                "ctl_wr", op=SepAxiOp.WRITE, addr=addr, wdata=_SRAM_PATTERN, length=4, size=2
-            )
-            await self.start_seq(wr)
-            assert wr.resp_code == 0 and not wr.timed_out, (
-                f"CTRL-MISSING REMAP-OPEN: control-bus write 0x{addr:08x} resp={wr.resp_code}"
-            )
+            await self._outbound_access(addr)
+        seen, beats = self._outbound_seen(out, mark, remap)
+        assert seen, f"CTRL-MISSING REMAP-OPEN: outbound port carried {beats}"
         self.logger.info(
-            "CTRL-REMAP-OPEN seen: %d AP/STEE words answer OKAY to a control-bus read and write",
+            "CTRL-REMAP-OPEN seen: %d AP/STEE words answer OKAY to a control-bus read and write, "
+            "and the outbound port carries each read and each write of 0x%08x",
             len(remap),
+            _SRAM_PATTERN,
         )
+        mark = out.mark()
         fails: list[str] = []
         for unit, addr in INBOUND_UNREACHABLE:
             rd = ext_read_seq(addr)
             await self.start_ext_seq(rd)
-            wdata = rst_poke if addr == SEP_RESET_CTRL_SW_RESET_N else _SRAM_PATTERN
+            wdata = rst_poke if addr == SEP_RESET_CTRL_SW_RESET_N else _REFUSED_PATTERN
             wr = ext_write_seq(addr, wdata)
             await self.start_ext_seq(wr)
             self.logger.info(
@@ -414,10 +450,22 @@ class sep_lcc_uvm_inbound_filter_gating_test(sep_base_test):
                 fails.append(f"{unit} read 0x{addr:08x} resp={rd.resp_code}")
             if wr.resp_code != RESP_DECERR or wr.timed_out:
                 fails.append(f"{unit} write 0x{addr:08x} resp={wr.resp_code}")
+        last_decerr = out.clk
         rst_after = await self._ctl_read(SEP_RESET_CTRL_SW_RESET_N)
         if rst_after != rst_before:
             fails.append(
                 f"refused external write moved SW_RESET_N 0x{rst_before:08x}->0x{rst_after:08x}"
+            )
+        # The window stays open for one more control-bus read and write through the port,
+        # so a refused access that lands after its DECERR shows too.
+        await self._outbound_access(remap[-1])
+        tail = out.clk - last_decerr
+        clean, beats = self._outbound_seen(out, mark, remap[-1:])
+        await out.stop()
+        if not clean:
+            fails.append(
+                f"outbound port carried {beats}, want only the closing control-bus read and "
+                f"write of 0x{remap[-1]:08x}"
             )
         assert not fails, (
             "CHK-DBG-UNREACHABLE FAIL: with the inbound filter bypassed, the SMN inbound "
@@ -426,12 +474,17 @@ class sep_lcc_uvm_inbound_filter_gating_test(sep_base_test):
         )
         self.logger.info(
             "CHK-DBG-UNREACHABLE PASS: %d external reads and %d writes over %d units "
-            "(%s) returned DECERR with the filter bypassed; SW_RESET_N held 0x%08x",
+            "(%s) returned DECERR with the filter bypassed; SW_RESET_N held 0x%08x; no refused "
+            "access (writes of 0x%08x) reached the outbound port up to %d clocks after the last "
+            "DECERR; the closing control-bus read and write are its only handshakes, %s",
             len(INBOUND_UNREACHABLE),
             len(INBOUND_UNREACHABLE),
             len({u for u, _a in INBOUND_UNREACHABLE}),
             ", ".join(dict.fromkeys(u for u, _a in INBOUND_UNREACHABLE)),
             rst_before,
+            _REFUSED_PATTERN,
+            tail,
+            beats,
         )
 
     async def run_scenario(self) -> None:

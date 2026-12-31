@@ -1260,6 +1260,8 @@ Observation probe groups:
    `sep_cpu_demux_unmapped_fetch_test`, `sep_debug_master_target_matrix_test`
    (CHK-DBG-REMAP), `sep_address_map_test` (CTRL-FABRIC-WALK-LOCAL),
    `sep_fabric_local_alias_datapath_test` (CTRL-VALID-GATE-LOCAL),
+   `sep_lcc_uvm_inbound_filter_gating_test` (CTRL-REMAP-OPEN,
+   CHK-DBG-UNREACHABLE),
    `sep_cpu_reset_entry_test` (AW and W beats of the mailbox marker,
    routine and NMI handler words; CHK-STORE-NO-ERR-NMI),
    `sep_outbound_stall_saturation_test` (CHK-DELAYS, CHK-HOLD-DRAIN,
