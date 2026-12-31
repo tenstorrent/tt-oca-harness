@@ -254,7 +254,7 @@ means that the record is stale, and the record is what needs the edit.
 |Multi-scenario / RAND-REP |One leaf test walks every required discrete cell in one invocation; do not silently ship a one-point stand-in for a matrix. A Phase 3 leaf walks only cheap, contract-critical cells and draws the other cells from its seed (<<sep-vplan-phase3-drawn>>)
 |Open-source files |PyUVM test under `cocotb/tests/`, stimulus in `cocotb/seq_lib/`, shared helpers on `sep_base_test` / `cocotb/env/`
 |Testlist enrollment |Leaf entry in the owning `testlists/*.toml` and in `testlists/all.toml`
-|Evidence |Every checker needs a positive log line naming the contract, as `CHK-<ID> PASS`
+|Evidence |Every checker needs a positive log line naming the contract, as `CHK-<ID> PASS`. A leaf that ends in a shared bench helper before its checks can grade can fail with a `FAIL-<NAME>` line (<<sep-tb-fail-names,names>>)
 |Evidence gate |A clean exit is not a pass: every graded contract logs `CHK-<ID> PASS`, and `sep_base_test` fails a leaf that emits no `CHK-<ID> PASS` record. The shared base-class records count toward that floor, so a leaf whose own checks sit beside them names them in `required_evidence`. <<sep-vplan-evidence-gate>> describes the mechanism, its `EVIDENCE_SUMMARY` line, the `min_evidence` / `required_evidence` knobs and the exemption list
 |===
 

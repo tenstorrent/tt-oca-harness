@@ -255,15 +255,23 @@ class SepDmaOps:
         await self.test.start_seq(seq)
         return seq
 
+    @staticmethod
+    def _resp_text(access: str, addr: int, seq: SepAxiAccessSeq) -> str:
+        """Failure text of a register access whose response is not OKAY."""
+        return (
+            f"FAIL-DMA-RESP {access} @0x{addr:08x} resp={seq.resp_code}, "
+            f"expected OKAY (0), seq={seq.get_name()}"
+        )
+
     async def wr(self, addr: int, data: int) -> None:
         seq = await self.access(SepAxiOp.WRITE, addr, data)
         if not seq.resp_ok:
-            raise AssertionError(f"DMA write @0x{addr:08x} resp={seq.resp_code}, not OKAY")
+            raise AssertionError(self._resp_text("write", addr, seq))
 
     async def rd(self, addr: int) -> int:
         seq = await self.access(SepAxiOp.READ, addr)
         if not seq.resp_ok:
-            raise AssertionError(f"DMA read @0x{addr:08x} resp={seq.resp_code}, not OKAY")
+            raise AssertionError(self._resp_text("read", addr, seq))
         return int(seq.rdata) & 0xFFFF_FFFF
 
     # ---- configuration -----------------------------------------------------

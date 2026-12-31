@@ -766,7 +766,7 @@ and STEE output-remap banks.
 
 |Read before `CHK-HMAC-STATUS-POR`
 |HMAC `STATUS` answers a read with an error.
-|`HMAC read @0x10911018 not OKAY`
+|`FAIL-REG-RESP HMAC read @0x10911018 resp=2, expected OKAY (0), data=0x<x>`
 
 |CTRL-GEN-OFF, disable write response
 |`RING_OSC_ENABLE` answers SLVERR to a write of 0.

@@ -77,9 +77,7 @@ Checkers:
                     failure is a clk_i signal (architecture.adoc:75, :94),
                     and two rising edges of one clk_i signal are at least two
                     cycles apart. The hold after the last change is counted
-                    to the end of the gap. The stimulus of a burst is one
-                    whole window of stuck1, so the APT and Markov failures of
-                    the lane rise at one window boundary (architecture.adoc:125).
+                    to the end of the gap.
   CHK-TUNE-OFF      after the autotune-off burst status k bit 0 = 1 and
                     AUTOTUNE_FAIL = 0. Control: CHK-TUNE-AUTO sets it.
   CHK-TUNE-IRQ      with INTR_ENABLE = AUTOTUNE_FAIL only, after each autotune
@@ -104,6 +102,11 @@ Checkers:
                     AUTOTUNE_FAIL reads it back 0 and PIC source 16 reads 0
                     (entropy_source.rdl:145-151, woclr). Control: the bit reads 1
                     after the generator status clear and before the write.
+  CTRL-TUNE-SETUP   shard 2 only, before the graded window opens: no wait of the
+                    ignored leg expired, both probe samples were taken and
+                    every DETUNE readback of the manual and ignored legs
+                    equals the written mask. A missing control fails the leaf
+                    and the graded window stays closed.
   CTRL-TUNE-PIC16-LIVE before the legs, with INTR_ENABLE = PERSISTENT_FAILURE
                     only, an INTR_TEST pulse of that source sets its status bit
                     and raises PIC source 16, and its write-one clear drops the
@@ -174,11 +177,12 @@ Functional coverage (owner code of this leaf, docs/SEP_FCOV.adoc): the
 tuning bins are held by the sampler and sampled only when the pass label
 ``esrc_tune_pass`` rises, which the leaf writes after every check and control
 of the tuning legs passed. In shard 2 the manual and ignored legs are set-up
-only, so the window opens at the first burst. ``cp_div_ratio`` holds the lane
-periods of the window that follows a passed CHK-SCLK-DIV of the same value, and
-samples them only when bit 1 of ``esrc_tune_pass`` rises, which the leaf writes
-after the in-window CHK-SCLK-DIV of that value passes. The window does not open
-again after the first FAIL or missing control of the run.
+only, so the window opens at the first burst, and only when CTRL-TUNE-SETUP is
+seen. ``cp_div_ratio`` holds the lane periods of the window that follows a
+passed CHK-SCLK-DIV of the same value, and samples them only when bit 1 of
+``esrc_tune_pass`` rises, which the leaf writes after the in-window CHK-SCLK-DIV
+of that value passes. The window does not open again after the first FAIL or
+missing control of the run.
 """
 
 from __future__ import annotations
@@ -543,7 +547,16 @@ class sep_esrc_autotune_detune_test(sep_base_test):
         manual = await self._manual_leg()
         off = await self._off_leg() if grades else None
         ignored = await self._ignored_leg(manual)
-        if not grades:
+        if not grades and self._ctrl(
+            "TUNE-SETUP",
+            not ignored["reason"]
+            and len(ignored["probes"]) == 2
+            and tuple(ignored["readbacks"]) == (plan.m3, plan.m3c)
+            and all(rb == mask for mask, rb, _ in manual["rows"]),
+            reason=ignored["reason"] or "none",
+            manual_regs=",".join(f"0x{rb:03x}" for _, rb, _ in manual["rows"]),
+            ignored_regs=",".join(f"0x{rb:03x}" for rb in ignored["readbacks"]) or "na",
+        ):
             open_graded_window(TEST, self.logger)
         bursts = {None: (0, 1, 2), 1: (0,), 2: (0, 1, 2)}[shard]
         toggles: list[int | None] = []
