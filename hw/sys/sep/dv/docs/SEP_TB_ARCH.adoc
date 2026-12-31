@@ -2253,6 +2253,10 @@ Exceptions (a closed set):
   Read-only; no force. Owner: `sep_spi_ot_dma_tx_test`. Users:
   `sep_dma_transfer_matrix_rand_test`, `sep_dma_irq_error_lock_rand_test`,
   `sep_dma_abort_recovery_rand_test`, `sep_spi_dma_handshake_rand_test`,
+  `sep_reset_mid_transfer_recovery_test` (`dma_busy_probe_o`: the busy window
+  of a DMA copy and the BUSY level at each `rst_ni` landing of
+  CTRL-DMA-MIDFLIGHT; a STATUS read takes several clocks, so it cannot place
+  the reset on a given clock of the window),
   `sep_dma_zero_fill_rand_test` (`dma_busy_probe_o`: the BUSY rise after a
   GO or re-GO, which bounds the chunk stops of CHK-DMA-ZERO-CHUNK-STOP, the
   abort point of CHK-DMA-ZERO-ABORT and the re-GO of each multi-chunk window;
