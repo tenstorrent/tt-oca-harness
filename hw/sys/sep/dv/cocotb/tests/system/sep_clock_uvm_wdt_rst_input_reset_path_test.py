@@ -12,7 +12,7 @@ Contract (``hw/sys/sep/doc/reset_controller.adoc``, SEP Reset Controller):
 scan bypass; ``sep_wdt_reset_no`` is ``wdt_rst_ni`` captured by the 2-flop
 ``u_wdt_rst_sync`` on ``clk_i``. ``test_en_i`` is 0, so both scan bypasses pass
 the functional reset. The tb observes the ``sep_cpu_reset_n_o`` tb_top probe,
-the real ``sep_reset_n_o`` output (``dbg_sep_reset_n_o``) and the
+the ``dbg_sep_reset_n_o`` probe of the internal ``sep_reset_n`` net and the
 ``sep_wdt_reset_n_probe_o`` tap of ``sep_wdt_reset_n``.
 
 Checks (each asserts an exact value, so a stuck or X reset net fails):

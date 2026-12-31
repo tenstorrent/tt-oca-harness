@@ -356,8 +356,7 @@ class Plan:
         self.lines.append(f"DRAW sep_reset_n_override_width={self.seprst_width}")
         self.events = rng.randrange(1, 4)
         self.lines.append(f"DRAW sep_reset_n_events={self.events}")
-        # Armed values: an entry n differs from the RDL reset and from entry n-1, so
-        # consecutive arms of one register write different values.
+        # Armed values: an entry n differs from the RDL reset and from entry n-1.
         self.values: dict[str, list[int]] = {}
         for p in PROBES:
             vals: list[int] = []

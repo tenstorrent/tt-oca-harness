@@ -7758,7 +7758,7 @@ The `valid` term (both accesses of the pair answer OKAY) has no stimulus that br
 |Stimulus control. A `DATA` read waited at the pool AR port for 16 clocks, the clear seen within the bound, ARVALID 1 and ARREADY 0 at the pool AR port in the first clock of the clear, fewer pool AR handshakes before the `SW_RESET_N` write than the `fifo_level` read before the held reads, and no pool AR handshake from the write to the clear: words are queued at the clear and a `DATA` read is presented. A miss logs `CTRL-MISSING TRNG-POOL-CLEAR-STIM` and fails the leaf.
 |Bench state.
 |CHK-TRNG-POOL-CLEAR-AR
-|Graded after CHK-TRNG-POOL-CLEAR; both lines print before a FAIL raises. Every held `m_axi` read answers (no timeout). With `a` pool AR handshakes before the `SW_RESET_N` write and `n` reads, at least `n - a` reads answer SLVERR and at most `a` answer OKAY: a read accepted at or after the clear finds the pool cleared. A `DATA` read that the pool accepts after the clear with a pre-clear word, or a responder that does not answer, fails. `INFO-TRNG-POOL-CLEAR-AR-RESP` logs the ID and response of each read; `INFO-TRNG-POOL-CLEAR-AR-DATA` logs the read data of each SLVERR (no text states it).
+|Graded after CHK-TRNG-POOL-CLEAR; both lines print before a FAIL raises. Every held `m_axi` read answers (no timeout). Each response is OKAY or SLVERR. With `a` pool AR handshakes before the `SW_RESET_N` write, each read after the first `a` reads in issue order, at least one, answers SLVERR: a read accepted at or after the clear finds the pool cleared. A `DATA` read that the pool accepts after the clear and answers OKAY with a pre-clear word, or a responder that does not answer, fails. `INFO-TRNG-POOL-CLEAR-AR-RESP` logs the ID and response of each read; `INFO-TRNG-POOL-CLEAR-AR-DATA` logs the read data of each SLVERR (no text states it).
 |`trng.adoc:182-185`; `entropy_pool.adoc:31-33`
 |CHK-TRNG-POOL-CLEAR
 |Inside the reset (the gated reset still low after the reads): `STATUS` OKAY with `fifo_level` 0, `DATA` SLVERR. After the release: `STATUS` OKAY with `fifo_level` 0, `DATA` SLVERR. A queued word that survives the clear, or a responder that does not answer inside the reset, fails. `INFO-TRNG-POOL-CLEAR-RDATA` logs both `DATA` read data (no text states it).
@@ -7767,7 +7767,7 @@ The `valid` term (both accesses of the pair answer OKAY) has no stimulus that br
 
 *Pass Criteria*: Every named checker PASSes. UVM_ERROR == 0.
 
-*Negative controls*: `+sep_neg_trng_pool_clear`: the `SW_RESET_N` write leaves the TRNG bit set, so no clear comes: `CTRL-MISSING TRNG-POOL-CLEAR-STIM`. The leaf logs both verdicts in this order before it raises: CHK-TRNG-POOL-CLEAR FAIL (`fifo_level` 1 or more, `DATA` OKAY), then CHK-TRNG-POOL-CLEAR-AR FAIL (the waiting reads take queued words: fewer than `n - a` SLVERR, more than `a` OKAY). Scratch runs only; no testlist entry carries the plusarg.
+*Negative controls*: `+sep_neg_trng_pool_clear`: the `SW_RESET_N` write leaves the TRNG bit set, so no clear comes: `CTRL-MISSING TRNG-POOL-CLEAR-STIM`. The leaf logs both verdicts in this order before it raises: CHK-TRNG-POOL-CLEAR FAIL (`fifo_level` 1 or more, `DATA` OKAY), then CHK-TRNG-POOL-CLEAR-AR FAIL (the waiting reads take queued words, so a read after the first `a` answers OKAY). Scratch runs only; no testlist entry carries the plusarg.
 
 '''''
 

@@ -309,7 +309,9 @@ Observation probe groups:
   `sep_km_isolate_termination_test` reads the KM reset, the Key Manager
   bits of both vectors and the gated resets of the five engines (the
   CHK-KM-ISO-* legs, CTRL-KM-ISO-ENGINE-RST, the drain checks and the
-  reset-order checks).
+  reset-order checks). `sep_trng_reset_recovery_test` (CHK-TRNG-DRAIN) and
+  `sep_crypto_per_ip_reset_isolation_test` read the TRNG bits of
+  `crypto_isolate_req_probe_o`.
 * Isolate-stage slave-side taps: `iso_slv_aw_hs_probe_o`,
   `iso_slv_ar_hs_probe_o`, `iso_slv_b_hs_probe_o`, `iso_slv_r_hs_probe_o`
   (one bit per isolate stage, valid and ready on the same clock),
@@ -322,7 +324,8 @@ Observation probe groups:
   as in `crypto_isolated_probe_o`. They show when a stage accepts a transaction and
   when it returns the response, the point where the specification drains a
   domain before its reset. No frontdoor shows the stage side of the fabric.
-  Owners `sep_sw_reset_isolation_matrix_test` and
+  Owners `sep_sw_reset_isolation_matrix_test`,
+  `sep_trng_reset_recovery_test` (the `ar` and `r` handshakes, CHK-TRNG-DRAIN) and
   `sep_crypto_per_ip_reset_isolation_test`, which reads the `ar` handshake and
   the first `ar` valid clock of stages 2 (`host_hmac`) and 4 (`host_abr`) and
   logs both, with the isolate request at each, for each drain read (an

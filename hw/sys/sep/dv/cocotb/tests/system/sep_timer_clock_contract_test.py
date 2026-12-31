@@ -53,8 +53,8 @@ this order, over the CPU-LSU master on ``s_axi``:
   ``WDOG_CTRL`` enable and ``pause_in_sleep`` both 1, the count advance over
   ``WDT_WAIT`` ``clk_wdt_i`` periods matches the ``clk_wdt_i`` edges between
   the two count reads within ``A_c`` (CHK-WDT-PAUSE-RUN; ``pause_in_sleep`` "has
-  no effect", ``hw/sys/sep/doc/watchdog.adoc:23``). The CPU is a stub in this
-  leaf, so no debug halt runs. Control CTRL-WDT-PAUSE-RUN: ``WDOG_CTRL`` reads
+  no effect", ``hw/sys/sep/doc/watchdog.adoc:23``). The CPU is held off
+  and the leaf requests no debug halt. Control CTRL-WDT-PAUSE-RUN: ``WDOG_CTRL`` reads
   both bits 1 before the first count read.
 * Leg H. The watchdog runs with ``clk_i`` held low past its bite threshold; the
   count advances by the ``clk_wdt_i`` edges of the hold (CHK-WDT-CLKSTOP-COUNT),
@@ -116,19 +116,19 @@ the 12-bit WKUP_CTRL.prescaler field."
 WDOG_BARK_THOLD" (``vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/README.md:55``). So:
 
 * CHK-WDT-RATE. In each watchdog run (``pause_in_sleep`` = 0), over the passes
-  after the count leaves its start value, ``|dcount - E_wdt| <= A``, where
+  after the count leaves its start value, ``|dcount - E_wdt| <= A_c``, where
   ``dcount`` is the difference of the first and last count reads and ``E_wdt``
-  the ``clk_wdt_i`` edges between them. ``A`` bounds the variation of the
+  the ``clk_wdt_i`` edges between them. ``A_c`` bounds the variation of the
   count-copy lag, so the bound holds for every healthy DUT by construction.
 * CHK-WDT-BARK-TIME. In the runs that start from a count of 0, the
   ``clk_wdt_i`` periods from the count start to the status read that first shows
-  the bark are at least ``WDOG_BARK_THOLD - A``, and the periods to the status
+  the bark are at least ``WDOG_BARK_THOLD - A_c``, and the periods to the status
   read of the pass before it are below ``WDOG_BARK_THOLD + A``. The count start
   is measured from the DUT: for each count read, its ``clk_wdt_i`` edge index
   minus the count read. Control: at least one status read before the bark
   (``bark_pass`` >= 1), else CTRL-MISSING, because the late bound needs that
   read.
-* CHK-WKUP-TIME. In each wakeup run, ``|dcount x (p + 1) - E_wdt| <= p + A``
+* CHK-WKUP-TIME. In each wakeup run, ``|dcount x (p + 1) - E_wdt| <= p + A_c``
   (``p``: the prescaler; ``p`` covers the tick phase at the two reads).
 * Exact early bound (CHK-WDT-ORDER, CHK-WDT-MAX, CHK-WKUP-WIDE). On the
   ``clk_i`` edge where the bark line, the bite request or the wakeup bit of
@@ -165,7 +165,7 @@ Legs L, P, K and C grade these sentences
 the timer returns a copy of the count from the clock-domain crossing ("Register
 reads via the TL-UL interface (SYS domain) are synchronized to the slow clock (AON
 domain)", ``<aon>/doc/theory_of_operation.md:25``). The copy is taken at or before
-the read and may lag the live count by up to the allowance ``A``: no sentence gives
+the read and may lag the live count by up to the allowance ``A_c``: no sentence gives
 its age. A read follows the landing of every earlier write: "If software needs to guarantee
 completion of a register write then it can read back the register value. This
 will guarantee the completion of all previous writes to the peripheral."
@@ -192,7 +192,7 @@ edges in (t0, t1].
   every status read up to one issued ``WDOG_BARK_THOLD + A + 1`` periods after
   the enable read-back, where an unpetted run barks (CHK-WDT-BARK-TIME).
   Controls: every count read of the hold window is below
-  ``WDOG_BARK_THOLD - A``, so the petted count stays clear of the threshold
+  ``WDOG_BARK_THOLD - A_c``, so the petted count stays clear of the threshold
   (CTRL-MISSING otherwise); CTRL-WDT-PET-BARK: the same run barks later, at a
   count of at least ``WDOG_BARK_THOLD - A``.
 * CHK-WDT-PET-BITE. A bite comes only "when the count is at least
@@ -349,8 +349,9 @@ CHK-WKUP-CARRY-READ use ``A_c`` for the age of the count copy.
 its random delay is armed (``env/sep_cdc_mode.py``: 0 or 1). It enters only the bounds
 that rest on the age of the count copy: the rate bound of CHK-WDT-RATE and
 CHK-WKUP-TIME, the early bound of CHK-WDT-BARK-TIME, CHK-WDT-INTRTEST-COUNT,
-CHK-WDT-PAUSE-RUN, the lower bounds of CHK-WKUP-CARRY-READ and, with the delay armed,
-the bracket of CHK-WKUP-PRESC-MAX. A late bound and a status crossing keep ``A``.
+CHK-WDT-PAUSE-RUN, the count controls of CHK-WDT-PET-HOLD and CHK-WDT-BARK-REARM, the
+lower bounds of CHK-WKUP-CARRY-READ and, with the delay armed, the bracket of
+CHK-WKUP-PRESC-MAX. A late bound and a status crossing keep ``A``.
 
 Leg H grades the count and the bite request. The timer core runs on
 ``clk_wdt_i`` (``hw/sys/sep/doc/clk_rst.adoc:25-26``;
@@ -2937,7 +2938,7 @@ class sep_timer_clock_contract_test(sep_base_test):
         await self._poll_eq("WDOG_REGWEN", WDOG_REGWEN, 0, REGWEN_FIELD, chk)
 
     async def _wdt_reset_event(self, rep: int) -> None:
-        """CHK-REGWEN-WDTRST, controls CTRL-REGWEN-WDTRST-ARMED and CTRL-WDTRST-PRELOAD.
+        """CHK-REGWEN-WDTRST, control CTRL-REGWEN-WDTRST-ARMED.
 
         A ``wdt_rst_ni_i`` pulse resets the watchdog timer and its registers
         (clk_rst.adoc:62; watchdog.adoc:23). Before the pulse the five lock

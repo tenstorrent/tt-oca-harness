@@ -38,11 +38,10 @@ The graded coverage window of this leaf is open only around the two locked
 threshold writes of CHK-REGWEN-LOCK and their readbacks; every other step runs
 with it closed.
 
-This test reads every counter frontdoor and clears with a full RW1C. Distinct from
-cpu/sep_nmi_sanity_test (bark -> NMI) and cpu/sep_reset_wdt_sanity_test
-(bark/pet/disable/re-bark and bite -> wdt_timer_rst_req_o): this test proves the
-other aon_timer internals (WKUP timer, REGWEN config-lock, plain counter/pet),
-not bark/bite/NMI.
+This test reads the counters frontdoor and on the count taps. It clears the expiry
+flags by RW1C and WKUP_CAUSE by a write of 0. The bark to the NMI and the bite to the
+reset are not claimed here: cpu/sep_nmi_sanity_test and cpu/sep_reset_wdt_sanity_test
+own those legs.
 
 This test runs clk_wdt at WDT_CLK_RATIO (8) core periods, so the counter waits
 and poll budgets are sized in core cycles accordingly. The block is always

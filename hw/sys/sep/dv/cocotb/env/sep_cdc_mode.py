@@ -17,6 +17,9 @@ _PLUSARG = "cdc_instrumentation_enabled"
 def cdc_extra_cycles() -> int:
     """Most extra destination cycles that one synchronizer can add in this run: 0 or 1.
 
+    The bound holds for a synchronizer input of which one bit changes, through
+    ``prim_flop_2sync``, ``prim_sync3`` or ``prim_sync4``.
+
     Raises on a plusarg value other than ``0`` or ``1``, and on the plusarg with no value.
     """
     value = cocotb.plusargs.get(_PLUSARG, "0")
