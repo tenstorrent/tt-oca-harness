@@ -5081,6 +5081,38 @@ In the rounds, each traffic word has one owner master, and only the owner writes
 |(`_sba` entry.) Logged only, no pass or fail. The response code of the debug-module read beat on PR-DBG-SB. The data and `sberror` of the read are graded.
 |===
 
+*Rule labels*: a FAIL line of a CHK-MM checker gives the broken rule as `rule=`. A FAIL line with `graded=0` and no `rule=` means that the checker had nothing to grade.
+
+[cols="1,2,5",options="header"]
+|===
+|Label |Checker |Rule
+|`D2` |CHK-MM-DATA |In a round at the SRAM, a read returns the last value written to the word
+|`D3` |CHK-MM-DATA |The same in a round at the `PREFIX` registers
+|`D4` |CHK-MM-DATA |The same in a round at the scratch banks
+|`D5` |CHK-MM-DATA |After the rounds, the final reads return the last value written, and the final DMA copy equals its source block. A final read by the debug module also needs `sberror` 0
+|`S1` |CHK-MM-SHARED-WORD |A read by the LSU or the SMN inbound master shows the half that the other of these two masters wrote
+|`S2` |CHK-MM-SHARED-WORD |A read by the LSU or the SMN inbound master shows the half that the reader wrote
+|`S3` |CHK-MM-SHARED-WORD |The DMA half of a read is a word of the copy, not older than the last one completed before the read and not newer than the last one issued before its end. The value before the copy is legal only while no write of the copy has completed
+|`R1` |CHK-MM-RESP |Each issued request has an address handshake, each address handshake belongs to an issued request, and each write gets a B
+|`R2` |CHK-MM-RESP |A read gets the number of beats that it asked for
+|`R3` |CHK-MM-RESP |RLAST is 1 on the last beat of a read
+|`R4` |CHK-MM-RESP |Each B and each R beat on `s_axi` and `m_axi` is OKAY
+|`R5` |CHK-MM-RESP |The ID of each B and R belongs to an open request
+|`R6` |CHK-MM-RESP |Reads of one ID return their data in request order
+|`R8` |CHK-MM-RESP |A DMA copy of N words has N handshakes on each of AR, R, AW, W and B, N RLAST, and AxLEN 0
+|`R9` |CHK-MM-RESP |Each DMA address is the one that the address mode gives
+|`XZ` |CHK-MM-RESP |No VALID, READY or handshake field sampled on `s_axi` or `m_axi` is X or Z, and no VALID, READY, RLAST or BUSY sampled on the DMA taps. In the `_sba` entry the same holds for the handshake signals of PR-DBG-SB. A FAIL from the DMA taps or from PR-DBG-SB prints `bus=dma`, and `why=` names the signal
+|`M1` |CHK-MM-DMA |At the end of a copy, `STATUS` reads DONE 1, BUSY 0, ERROR 0 and ABORTED 0
+|`M2` |CHK-MM-DMA |DONE reads 0 after a write of 1
+|`M3` |CHK-MM-DMA |In a round with incrementing source and destination, the destination equals the source
+|`M4` |CHK-MM-DMA |Fixed destination: each W beat carries the source word of its place, and in a round the register then reads the last word on both buses
+|`M5` |CHK-MM-DMA |Fixed source, incrementing destination: every destination word equals the source word
+|`B1` |CHK-MM-DBG |The word that the debug module wrote reads back equal from the LSU and the SMN inbound master
+|`B2` |CHK-MM-DBG |The debug read returns the value that the LSU staged
+|`B3` |CHK-MM-DBG |`sberror` is 0 after the debug write and after the debug read of a round
+|`B4` |CHK-MM-DBG |PR-DBG-SB shows one beat on each of AW, W, B, AR and R, and RLAST on the R beat
+|===
+
 *Functional coverage*: `sep_multi_master_cg`, owner window 794. The main entry fills `x_target_dir` (12 bins) and `cp_shared_word` (3 bins), and the `_sba` entry fills `cp_dbg_target` (3 bins), each on every seed that passes. A round or pair with a failed check or a missing control fills no bin.
 
 *Negative controls*: each CHK line, GUARD-MM-LIVE and CTRL-MM-OVERLAP fail on a planted fault on VCS. The faults sit in a copy of the test: they change the stimulus or the record that the check reads, and never an expected value. No planted fault is recorded for CTRL-MM-REACH, CTRL-MM-FILL, CTRL-MM-DMACFG, CTRL-MM-FILTER, CTRL-MM-REGWEN and CTRL-MM-DMACTIVE.
