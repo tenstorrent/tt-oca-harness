@@ -425,14 +425,16 @@ Observation probe groups:
   clocked by `clk_wdt_i`. A bus read of `WDOG_COUNT` needs `clk_i`, so no
   frontdoor shows the count while `clk_i` is stopped. Read-only. Users: the
   timer and clock contract entry of the memory, boot, reset, WDT and clock
-  area, and `sep_debug_master_target_matrix_test` (CHK-WDT-HALT-COUNT).
+  area, `sep_wdt_aon_timer_internals_test` (CHK-WDT-COUNT-TICK), and
+  `sep_debug_master_target_matrix_test` (CHK-WDT-HALT-COUNT).
 * AON wakeup tap (`aon_wkup_probe_o[32:0]`): bit 32 the wakeup interrupt
   request `wkup_intr_o` and bits 31:0 the low word of the wakeup count
   `wkup_count` of the watchdog AON timer core
   (`u_sep_wdt_wrap.u_wdt_aon_timer.u_core`), clocked by `clk_wdt_i`. No bus
   read shows the count on the clock the request rises. Read-only. Users:
   `sep_wdt_aon_timer_internals_test`, which logs the count at the first
-  `clk_wdt_i` edge with the request high (INFO-WKUP-EXPIRE-COUNT), and
+  `clk_wdt_i` edge with the request high (INFO-WKUP-EXPIRE-COUNT) and grades
+  the count steps (CHK-WDT-COUNT-TICK), and
   `sep_timer_clock_contract_test`, which grades that the count is at or above
   the threshold at the rise of the request (CHK-WKUP-WIDE).
 * `TIMEOUT_INTERRUPT` read-source tap (`timeout_interrupt_probe_o`): the
@@ -2518,6 +2520,24 @@ The CPU is held off (`mpc_reset_run_req=0`). Two masters can drive the DUT:
 `sep_axi_smoke_test` is the smallest no_cpu test. It reads
 `sep_cpu_ctrl.SEP_LOCAL_BASE_ADDR` (`+0x0C8`) for its reset value, then walks a
 masked write and readback of `SEP_SW_DEBUG`, `SEP_NMI_VEC` and `PKA_CTRL`.
+
+==== No-CPU AXI with random synchronizer delay (`run_modes.no_cpu_cdc`)
+
+The CPU ownership is that of `no_cpu`. `+cdc_instrumentation_enabled=1` arms
+the delay model `prim_cdc_rand_delay` in `prim_flop_2sync`, `prim_sync3` and
+`prim_sync4`: when an input bit changes, the synchronizer can take it one
+destination clock later (`doc/integrator/src/defines.adoc`). The mode gives the
+leaf seed to the simulator as `+ntb_random_seed` (VCS) and `+verilator+seed+`
+(Verilator), because the delay follows the simulator seed. No testlist entry
+names the mode; `--run-mode=no_cpu_cdc` selects it for a run.
+
+A check that counts destination clocks across a synchronizer takes its allowance
+from `cdc_extra_cycles()` in `cocotb/env/sep_cdc_mode.py`: 0 in `no_cpu`, 1 for
+each synchronizer in the path in `no_cpu_cdc`. The minimum latency of a crossing
+is the same in both modes. A bound that rests on the age of a synchronized copy
+takes the allowance on the side of the oldest copy. The command and the leaves
+outside the mode are in
+xref:SEP_VPLAN.adoc#sep-vplan-cdc-mode[SEP_VPLAN].
 
 ==== CPU firmware boot (`run_modes.cpu`)
 

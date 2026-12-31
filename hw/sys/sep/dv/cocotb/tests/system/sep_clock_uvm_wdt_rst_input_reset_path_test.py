@@ -27,8 +27,9 @@ Checks (each asserts an exact value, so a stuck or X reset net fails):
           rising edge; an offset within 1 ps fails the leaf). The
           ``sep_wdt_reset_n`` tap reads 0 before the rise and at the first
           ``clk_i`` rising edge after it, reads 1 at the second, and its rise
-          time is that second edge within 1 ps. An X/Z read at either edge
-          fails the check.
+          time is that second edge within 1 ps. With the synchronizer delay
+          armed (``+cdc_instrumentation_enabled=1``) the third edge is also
+          accepted. An X/Z read at a graded edge fails the check.
   CHK-CPU-RST-AND   on every ``clk_i`` rising edge from the end of bring-up to
           the end of the leaf, ``sep_cpu_reset_n_o`` equals
           ``dbg_sep_reset_n_o`` AND ``wdt_rst_ni_i``, and ``test_en_i`` reads 0.
@@ -64,6 +65,7 @@ import pyuvm
 from cocotb.triggers import ClockCycles, Edge, FallingEdge, First, ReadOnly, RisingEdge
 from cocotb.utils import get_sim_time
 from env.sep_axi_agent import SepAxiOp
+from env.sep_cdc_mode import cdc_extra_cycles
 from env.sep_edge_timer import SepEdgeTimer, SepPinEdgeCounter, nearest_edge_offset_ps
 from sep_base_test import sep_base_test
 from sep_reg_meta import WDT_TIMER
@@ -84,6 +86,8 @@ from seq_lib.sep_wdt_aon_seq import (
 _SETTLE = 5
 _WDT_RATIO = 8
 _EDGE_ALLOWANCE_PS = 1
+# clk_i edges from an input change to the output of the 2-flop u_wdt_rst_sync.
+_SYNC_EDGES = 2
 # Bound of each read while wdt_rst_ni is low, in clk_wdt_i periods.
 _RD_IN_RST_BOUND = 64
 
@@ -243,8 +247,10 @@ class sep_clock_uvm_wdt_rst_input_reset_path_test(sep_base_test):
         dut.wdt_rst_ni_i.value = 1
         t_rise = _now_ps()
         tap_before = self.wdt_t.value_at(t_rise - 1)
+        extra = cdc_extra_cycles()
+        last = _SYNC_EDGES + extra
         reads = []
-        for _ in range(2):
+        for _ in range(last):
             await RisingEdge(clk)
             t_edge = _now_ps()
             await ReadOnly()
@@ -264,19 +270,23 @@ class sep_clock_uvm_wdt_rst_input_reset_path_test(sep_base_test):
                 f"CTRL-MISSING WDT-RST-OFFEDGE: wdt_rst_ni rose t={t_rise} "
                 f"offset_to_clk_edge={off} ps is within {_EDGE_ALLOWANCE_PS} ps of a clk_i edge"
             )
-        (t1, v1), (t2, v2) = reads
         rises = self.wdt_t.rises(t_rise)
         t_tap = rises[0] if rises else None
+        vals = [v for _, v in reads]
+        # Edge number of the first read of 1; 0 when no graded edge reads 1.
+        rel = vals.index(1) + 1 if 1 in vals else 0
         ok = (
             tap_before == 0
-            and v1 == 0
-            and v2 == 1
+            and _SYNC_EDGES <= rel <= last
+            and vals == [0] * (rel - 1) + [1] * (last - rel + 1)
             and t_tap is not None
-            and abs(t_tap - t2) <= _EDGE_ALLOWANCE_PS
+            and abs(t_tap - reads[rel - 1][0]) <= _EDGE_ALLOWANCE_PS
         )
+        edges = " ".join(f"edge{n} t={t} tap={v}" for n, (t, v) in enumerate(reads, 1))
         values = (
-            f"wdt_rst_ni rose t={t_rise} tap_before={tap_before} edge1 t={t1} tap={v1} "
-            f"edge2 t={t2} tap={v2} tap_rose t={t_tap} allowance={_EDGE_ALLOWANCE_PS}"
+            f"wdt_rst_ni rose t={t_rise} tap_before={tap_before} {edges} tap_rose t={t_tap} "
+            f"allowance={_EDGE_ALLOWANCE_PS} released_on_edge={rel or 'none'} "
+            f"expected={_SYNC_EDGES} to {last} cdc_extra={extra}"
         )
         if not ok:
             raise AssertionError(f"CHK-WDT-RST-SYNC FAIL: {values}")
@@ -343,7 +353,8 @@ class sep_clock_uvm_wdt_rst_input_reset_path_test(sep_base_test):
         await self._reads_in_reset()
 
         # [C] release off a clk_i edge -> the watchdog reset releases on the
-        # second clk_i edge and the CPU reset deasserts again.
+        # second clk_i edge (or the third with the synchronizer delay armed) and
+        # the CPU reset deasserts again.
         await self._release_wdt_rst()
         await ClockCycles(dut.clk_i, _SETTLE)
         await self._check_reset(

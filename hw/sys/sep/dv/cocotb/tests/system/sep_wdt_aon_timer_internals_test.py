@@ -20,6 +20,12 @@ rule for the 32-bit watchdog count). CHK-WDT-COMBO runs the wakeup timer, the
 bark threshold, the bite threshold and a pet in one window, with WDOG_REGWEN
 locked or not by a seed draw (INFO-DRAW).
 
+CHK-WDT-COUNT-TICK reads the count taps on every clk_wdt edge of the paired stopped
+runs of CHK-WKUP-COUNT, CHK-WKUP-PRESCALE and CHK-WDOG-PET: consecutive counts are one
+prescaler period apart, with no tolerance in any run mode. The difference of the two
+stopped counts of a pair also holds the landing of four control writes, so with a random
+synchronizer delay armed (``env/sep_cdc_mode.py``) it has a tolerance of 2 ticks.
+
 Last, after the final watchdog reset, the bench forces the alert pair at the input of
 the watchdog alert receiver to a drawn 2'b00 or 2'b11 for a drawn 1 to 4 clocks (WDT
 alert sender inject). ``wdt_alert`` and PIC source 13 follow the integrity fail and
@@ -50,6 +56,7 @@ import pyuvm
 from cocotb.triggers import ClockCycles, NextTimeStep, ReadOnly, RisingEdge, Timer
 from cocotb.utils import get_sim_time
 from env.sep_axi_agent import SepAxiOp
+from env.sep_cdc_mode import cdc_extra_cycles
 from env.sep_fcov_gate import close_graded_window, open_graded_window
 from env.sep_pair_inject import SepPairInject
 from env.sep_seeded_rng import SepSeededRng
@@ -233,6 +240,10 @@ _PBE_WDT_CLR = SEP_CPU_CTRL.field_mask("PERIPH_BUS_ERR_CLEAR", "wdt")
 # testlist): legal = value 2'b01, alert = value 2'b10, off = no inject,
 # latch = a 1-byte write to WDOG_BARK_THOLD before the PERIPH_BUS_ERR_STATUS read.
 _NEG_WDT_INTEG = "sep_neg_wdt_integ"
+# Negative controls of CHK-WDT-COUNT-TICK (scratch runs only, never in a testlist), in the
+# longer run of each pair: gap = the enable is written 0 and back to 1 during the run,
+# step = the count is written during the run.
+_NEG_COUNT_TICK = "sep_neg_count_tick"
 
 
 class _TailDraws:
@@ -273,6 +284,7 @@ class sep_wdt_aon_timer_internals_test(sep_base_test):
     required_evidence = (
         "CHK-WKUP-COUNT",
         "CHK-WKUP-PRESCALE",
+        "CHK-WDT-COUNT-TICK",
         "CHK-WKUP-EXPIRE",
         "CHK-WKUP-CAUSE",
         "CHK-INTR-TEST",
@@ -471,8 +483,53 @@ class sep_wdt_aon_timer_internals_test(sep_base_test):
         )
         return first, prev
 
+    async def _count_steps(self, tap, out: dict) -> None:
+        """Record every change of the count ``tap`` with its clk_wdt edge index, until cancelled."""
+        clk = cocotb.top.clk_wdt_i
+        while True:
+            await RisingEdge(clk)
+            await ReadOnly()
+            v = tap()
+            if v != out["last"]:
+                out["steps"].append((out["edge"], v))
+                out["last"] = v
+            out["edge"] += 1
+
+    async def _grade_ticks(self, chk: str, tag: str, rec: dict, count: int, d: int) -> None:
+        """CHK-WDT-COUNT-TICK: the count tap steps by one every ``d`` clk_wdt edges.
+
+        "The number of cycles per tick is one more than the 12-bit
+        WKUP_CTRL.prescaler field"
+        (``vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/README.md:32``), and the
+        watchdog count "increments on every tick of the AON clock" (README.md:52).
+        The tap and the edges are in one clock domain, so the check has no tolerance.
+        The steps number the settled stopped count ``count``.
+        """
+        steps = rec["steps"]
+        bad_step = [(e, v) for i, (e, v) in enumerate(steps) if v != i + 1]
+        gaps = [b[0] - a[0] for a, b in zip(steps, steps[1:])]
+        bad_gap = [(i + 1, g) for i, g in enumerate(gaps) if g != d]
+        line = (
+            f"run_chk={chk} run={tag} steps={len(steps)} stopped_count={count} "
+            f"edges_per_count={d} gaps={len(gaps)} bad_gaps={len(bad_gap)} "
+            f"first_bad_gap={bad_gap[:1] or 'none'} bad_steps={len(bad_step)} "
+            f"first_bad_step={bad_step[:1] or 'none'}"
+        )
+        if len(gaps) < 1:
+            await self._grade(False, "CTRL-MISSING CHK-WDT-COUNT-TICK", line)
+        await self._grade(
+            not bad_step and not bad_gap and len(steps) == count, "CHK-WDT-COUNT-TICK", line
+        )
+        self.logger.info("CHK-WDT-COUNT-TICK PASS: %s", line)
+
     async def _stopped_run(
-        self, chk: str, ctrl: int, enable: int, count_reg: int, ticks: int
+        self,
+        chk: str,
+        ctrl: int,
+        enable: int,
+        count_reg: int,
+        ticks: int,
+        neg: str | None = None,
     ) -> dict[str, int]:
         """Run a counter for exactly ``ticks`` clk_wdt edges between two control writes.
 
@@ -501,6 +558,15 @@ class sep_wdt_aon_timer_internals_test(sep_base_test):
             f"precondition: enable readback 0x{rb_on:x} expected 0x{enable:x}, done at "
             f"{now} ps, stop write due at {t_off} ps",
         )
+        if neg is not None:
+            self.logger.info("INFO-NEG-CONTROL: +%s=%s in the run of %s", _NEG_COUNT_TICK, neg, chk)
+            if neg == "gap":
+                await self.wdt.write(ctrl, 0)
+                await self.wdt.read(ctrl)
+                await self.wdt.write(ctrl, enable)
+            else:
+                await self.wdt.write(count_reg, 0x1000)
+            now = int(get_sim_time("ps"))
         await Timer(t_off - now - period // 2, units="ps")
         await RisingEdge(clk)
         t_stop = int(get_sim_time("ps"))
@@ -523,7 +589,7 @@ class sep_wdt_aon_timer_internals_test(sep_base_test):
 
     async def _run_pair(
         self, chk: str, ctrl: int, enable: int, count_regs: tuple[int, ...], ticks: int, d: int
-    ) -> tuple[int, int, str]:
+    ) -> tuple[int, int, int, str]:
         """Count advance between two stopped runs of ``_RUN_BASE_TICKS`` and ``_RUN_BASE_TICKS + ticks``.
 
         Each run starts from a stopped counter at 0 (written and read back).
@@ -533,9 +599,19 @@ class sep_wdt_aon_timer_internals_test(sep_base_test):
         That latency is not stated, and the difference of the two stopped
         counts cancels it: with ``ticks`` a multiple of the divisor ``d`` and
         the prescaler count reset by each control write, the difference is
-        ``ticks / d`` exactly. Return the advance, ``ticks / d`` and a log
-        fragment with both runs.
+        ``ticks / d`` exactly. With a random synchronizer delay armed each control
+        write lands up to N = ``cdc_extra_cycles()`` ticks later, so the two run
+        lengths differ from ``ticks`` by up to 2N ticks, and the counts by up to
+        ceil(2N / d). The steps inside each run are graded with no tolerance on the
+        count tap (``_grade_ticks``). Return the advance, ``ticks / d``, that
+        tolerance and a log fragment with both runs.
         """
+        dut = cocotb.top
+        if ctrl == WDOG_CTRL:
+            tap = lambda: self.rd(dut.wdt_wdog_count_o)  # noqa: E731
+        else:
+            tap = lambda: self.rd(dut.aon_wkup_probe_o, 0xFFFF_FFFF)  # noqa: E731
+        neg = cocotb.plusargs.get(_NEG_COUNT_TICK)
         runs = []
         for w in (_RUN_BASE_TICKS, _RUN_BASE_TICKS + ticks):
             await self.wdt.write(ctrl, 0)
@@ -549,7 +625,15 @@ class sep_wdt_aon_timer_internals_test(sep_base_test):
                 f"precondition: stopped counter readback ctrl=0x{rb:x} count={zero}, "
                 f"expected 0 and 0",
             )
-            runs.append(await self._stopped_run(chk, ctrl, enable, count_regs[-1], w))
+            longer = w != _RUN_BASE_TICKS
+            rec: dict = {"edge": 0, "last": 0, "steps": []}
+            mon = cocotb.start_soon(self._count_steps(tap, rec))
+            run = await self._stopped_run(
+                chk, ctrl, enable, count_regs[-1], w, neg if longer else None
+            )
+            mon.cancel()
+            await self._grade_ticks(chk, "b" if longer else "a", rec, run["count"], d)
+            runs.append(run)
         ra, rb_ = runs
         await self._grade(
             ra["on_resp"] == rb_["on_resp"] and ra["off_resp"] == rb_["off_resp"],
@@ -559,9 +643,10 @@ class sep_wdt_aon_timer_internals_test(sep_base_test):
             f"{rb_['off_resp']} ps)",
         )
         adv = (rb_["count"] - ra["count"]) & 0xFFFF_FFFF
+        tol = -(-2 * cdc_extra_cycles() // d)
         frag = (
             f"runs {_RUN_BASE_TICKS}/{_RUN_BASE_TICKS + ticks} ticks stopped at "
-            f"{ra['count']}/{rb_['count']}"
+            f"{ra['count']}/{rb_['count']} tolerance={tol}"
         )
         for tag, w, r in (("a", _RUN_BASE_TICKS, ra), ("b", _RUN_BASE_TICKS + ticks, rb_)):
             self.logger.info(
@@ -576,11 +661,11 @@ class sep_wdt_aon_timer_internals_test(sep_base_test):
                 r["first"],
                 r["count"] - w // d,
             )
-        return adv, ticks // d, frag
+        return adv, ticks // d, tol, frag
 
     async def _wkup_pair(
         self, chk: str, prescaler: int, ticks: int, d: int
-    ) -> tuple[int, int, str]:
+    ) -> tuple[int, int, int, str]:
         """``_run_pair`` on the wakeup counter with ``prescaler``; the threshold stays high."""
         await self.wdt.write(WKUP_THOLD_HI, 0)
         await self.wdt.write(WKUP_THOLD_LO, self.cfg_wdt.wkup_high_thold)
@@ -599,14 +684,15 @@ class sep_wdt_aon_timer_internals_test(sep_base_test):
         The rate is "one more than the 12-bit WKUP_CTRL.prescaler field" cycles
         per count (``vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/README.md:32``),
         so at prescaler 0 two stopped runs ``_COUNT_WINDOW_TICKS`` edges apart in
-        length differ by exactly ``_COUNT_WINDOW_TICKS`` counts (``_run_pair``).
+        length differ by exactly ``_COUNT_WINDOW_TICKS`` counts (``_run_pair``, which
+        states the tolerance with a random synchronizer delay armed).
         ``INTR_STATE.wkup_expired`` stays 0 under the high threshold of both runs.
         """
-        adv, exp, frag = await self._wkup_pair(
+        adv, exp, tol, frag = await self._wkup_pair(
             "CHK-WKUP-COUNT", 0, _COUNT_WINDOW_TICKS, aon_timer_wkup_ticks_per_count(0)
         )
         await self._grade(
-            adv == exp,
+            abs(adv - exp) <= tol,
             "CHK-WKUP-COUNT",
             f"WKUP_COUNT advanced {adv} with prescaler 0 over {_COUNT_WINDOW_TICKS} more "
             f"ticks, expected {exp} ({frag})",
@@ -658,26 +744,27 @@ class sep_wdt_aon_timer_internals_test(sep_base_test):
         rate is carried by ``sep_spec_tables.aon_timer_wkup_ticks_per_count``.
         Two stopped runs whose lengths differ by W = _PRESCALE_STEPS_PER_P x P x D
         ticks, D = prescaler + 1, differ by exactly W / D counts (``_run_pair``);
-        the undivided pair differs by exactly W. A divisor of P gives 3 x (P + 1)
+        the undivided pair differs by exactly W (``_run_pair`` states the tolerance
+        with a random synchronizer delay armed). A divisor of P gives 3 x (P + 1)
         counts and a divisor of 2 x D gives 1.5 x P counts, so both fail.
         """
         presc = self.cfg_wdt.wkup_prescaler
         div = aon_timer_wkup_ticks_per_count(presc)
         window = _PRESCALE_STEPS_PER_P * presc * div
-        adv_fast, exp_fast, frag_fast = await self._wkup_pair(
+        adv_fast, exp_fast, tol_fast, frag_fast = await self._wkup_pair(
             "CHK-WKUP-PRESCALE", 0, window, aon_timer_wkup_ticks_per_count(0)
         )
         await self._grade(
-            adv_fast == exp_fast,
+            abs(adv_fast - exp_fast) <= tol_fast,
             "CHK-WKUP-PRESCALE",
             f"prescaler=0 advanced {adv_fast} over {window} more ticks, expected {exp_fast} "
             f"({frag_fast})",
         )
-        adv_slow, exp_slow, frag_slow = await self._wkup_pair(
+        adv_slow, exp_slow, tol_slow, frag_slow = await self._wkup_pair(
             "CHK-WKUP-PRESCALE", presc, window, div
         )
         await self._grade(
-            adv_slow == exp_slow,
+            abs(adv_slow - exp_slow) <= tol_slow,
             "CHK-WKUP-PRESCALE",
             f"prescaler={presc} advanced {adv_slow} over {window} more ticks, expected "
             f"{exp_slow} at {div} ticks per count ({frag_slow})",
@@ -1101,7 +1188,8 @@ class sep_wdt_aon_timer_internals_test(sep_base_test):
         clock" (``vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/README.md:52``),
         and petting is "resetting the count to zero" (README.md:58). Two stopped
         watchdog runs whose lengths differ by ``_PET_WINDOW_TICKS`` ticks differ
-        by exactly that many counts (``_run_pair``). The watchdog then runs
+        by exactly that many counts (``_run_pair``, which states the tolerance with a
+        random synchronizer delay armed). The watchdog then runs
         again from the stopped count of the longer run and is petted. The pet
         write lands in the AON domain after its issue and before the read that
         follows completes (a read back "will guarantee the completion of all
@@ -1112,11 +1200,11 @@ class sep_wdt_aon_timer_internals_test(sep_base_test):
         # REGWEN is 1 at reset (unlocked); set high thresholds so no bark/bite fires.
         await self.wdt.write(WDOG_BARK_THOLD, 0x00FF_FFFF)
         await self.wdt.write(WDOG_BITE_THOLD, 0x00FF_FFFF)
-        adv, exp, frag = await self._run_pair(
+        adv, exp, tol, frag = await self._run_pair(
             "CHK-WDOG-PET", WDOG_CTRL, WDOG_ENABLE, (WDOG_COUNT,), _PET_WINDOW_TICKS, 1
         )
         await self._grade(
-            adv == exp,
+            abs(adv - exp) <= tol,
             "CHK-WDOG-PET",
             f"WDOG_COUNT advanced {adv} over {_PET_WINDOW_TICKS} more ticks, expected "
             f"{exp} ({frag})",
@@ -1564,13 +1652,15 @@ class sep_wdt_aon_timer_internals_test(sep_base_test):
         end. Controls (CTRL-MISSING otherwise): at least one pass before each
         first status of 1, the count before the pet below Tb + G - ``_PET_MARGIN``,
         the clk_wdt edges of the window at least Tb + G + A (an unpetted count
-        would bite), the last count read below Tb + G - A, and both enables read
-        back at the end.
+        would bite), the last count read below Tb + G - A (one tick less with
+        a random synchronizer delay armed: the copy can be that much older),
+        and both enables read back at the end.
         """
         chk = "CHK-WDT-COMBO"
         dut = cocotb.top
         d = self.tail
         a = _COUNT_ALLOW
+        age = a + cdc_extra_cycles()  # the oldest count copy, in clk_wdt ticks
         tw, tb, bite = d.tw, d.tb, d.tb + d.g
         period = round(self.cfg.wdt_clk_period_ns * 1000)
         both = INTR_WDOG_BARK | INTR_WKUP_EXPIRED
@@ -1709,10 +1799,10 @@ class sep_wdt_aon_timer_internals_test(sep_base_test):
         await NextTimeStep()
         ctrl_txt = (
             f"window_clk_wdt_edges={edges} need>={bite + a} count_end={c_end} "
-            f"need<{bite - a} wkup_ctrl=0x{ctl[0]:x} wdog_ctrl=0x{ctl[1]:x}"
+            f"need<{bite - age} wkup_ctrl=0x{ctl[0]:x} wdog_ctrl=0x{ctl[1]:x}"
         )
         await self._grade(
-            edges >= bite + a and c_end < bite - a and ctl == [WKUP_ENABLE, WDOG_ENABLE],
+            edges >= bite + a and c_end < bite - age and ctl == [WKUP_ENABLE, WDOG_ENABLE],
             chk,
             f"CTRL-MISSING window: {ctrl_txt}",
         )

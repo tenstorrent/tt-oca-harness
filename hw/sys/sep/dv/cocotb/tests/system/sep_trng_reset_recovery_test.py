@@ -70,6 +70,7 @@ from cocotb.triggers import (
     with_timeout,
 )
 from env.sep_axi_agent import SepAxiOp
+from env.sep_cdc_mode import cdc_extra_cycles
 from env.sep_fcov_gate import close_graded_window, open_graded_window, set_trng_drain_pass
 from env.sep_reg_meta import CSRNG, EDN, ENTROPY_SOURCE, SEP_CPU_CTRL, sym
 from env.sep_reset_taps import ISO_BENCH
@@ -179,6 +180,9 @@ _TRNG_STAGES = tuple(
     ISO_BENCH.index(path) for path in ("trng_entropy_source", "trng_csrng", "trng_edn")
 )
 
+# clk_i edges from an input change to the output of a 2-flop synchronizer.
+_SYNC_EDGES = 2
+
 
 @pyuvm.test()
 class sep_trng_reset_recovery_test(sep_base_test):
@@ -200,6 +204,16 @@ class sep_trng_reset_recovery_test(sep_base_test):
         if failed:
             close_graded_window(self.logger)
             raise AssertionError("; ".join(f"{name} FAIL: {detail}" for name, detail in failed))
+
+    async def _first_edge_at(self, signal, level: int, last: int) -> int:
+        """First ``clk_i`` rising edge from now, 1 to ``last``, after which ``signal``
+        reads ``level``; 0 when it does not by edge ``last``."""
+        for edge in range(1, last + 1):
+            await RisingEdge(cocotb.top.clk_i)
+            await Timer(1, units="ps")
+            if int(signal.value) == level:
+                return edge
+        return 0
 
     async def _watch_seed(self) -> None:
         """Count clk_i edges and the edges with drbg_seed_valid_o not 0 (X counts as set)."""
@@ -572,21 +586,23 @@ class sep_trng_reset_recovery_test(sep_base_test):
         # rising clk_i edge after which the gated reset first reads low; the
         # first flop takes the asserted reset on edge 1 and the second flop on
         # edge 2, so the clear asserts after edge 2 and not on another edge.
+        # An armed synchronizer delay allows one more edge.
         # The release side below counts from the release edge the same way.
-        clear_expected = 2
-        clear_edge = 0
-        for edge in (1, 2, 3):
-            await RisingEdge(cocotb.top.clk_i)
-            await Timer(1, units="ps")
-            if int(cocotb.top.trng_reset_active_probe_o.value) == 1:
-                clear_edge = edge
-                break
+        cdc_extra = cdc_extra_cycles()
+        sync_last = _SYNC_EDGES + cdc_extra
+        sync_text = (
+            f"expected edge {_SYNC_EDGES} to {sync_last} "
+            f"(2-flop synchronizer, cdc_extra={cdc_extra})"
+        )
+        clear_edge = await self._first_edge_at(
+            cocotb.top.trng_reset_active_probe_o, 1, sync_last + 1
+        )
         self._grade(
             "CHK-TRNG-CLEAR-SYNC",
-            clear_edge == clear_expected,
+            _SYNC_EDGES <= clear_edge <= sync_last,
             f"clear low on the clk_i edge the gated reset fell, then asserted on edge "
-            f"{clear_edge or 'none'} after it (0 = still low after edge 3), expected edge "
-            f"{clear_expected} (2-flop synchronizer)",
+            f"{clear_edge or 'none'} after it (none = still low after edge {sync_last + 1}), "
+            f"{sync_text}",
         )
 
         # The watcher returns on the edge the gated reset first reads low, so it is
@@ -791,49 +807,42 @@ class sep_trng_reset_recovery_test(sep_base_test):
         # the Reset Controller releases its resets on (:45-48). The clear lands between
         # two rising edges, so the first flop takes it on the first edge after the
         # clear, the second flop on the second edge, and the gated reset releases
-        # on that second edge and not on another.
+        # on that second edge and not on another. An armed synchronizer delay allows
+        # one more edge here, and one more in the clear release that follows.
         await FallingEdge(cocotb.top.clk_i)
         jtag_reset.value = 0
         await Timer(1, units="ps")
         assert int(cocotb.top.trng_gated_rst_n_probe_o.value) == 0, (
-            "TRNG gated reset released before clk_i sampled the cleared JTAG override"
+            "CHK-TRNG-JTAG FAIL: TRNG gated reset released before clk_i sampled the cleared "
+            "JTAG override"
         )
-        await ClockCycles(cocotb.top.clk_i, 1)
-        await Timer(1, units="ps")
-        assert int(cocotb.top.trng_gated_rst_n_probe_o.value) == 0, (
-            "TRNG gated reset released on the first clk_i edge after the JTAG override cleared"
+        release_edge = await self._first_edge_at(
+            cocotb.top.trng_gated_rst_n_probe_o, 1, sync_last + 1
         )
-        release_edge = 0
-        for edge in (2, 3):
-            await ClockCycles(cocotb.top.clk_i, 1)
-            await Timer(1, units="ps")
-            if int(cocotb.top.trng_gated_rst_n_probe_o.value) == 1:
-                release_edge = edge
-                break
-        assert release_edge == 2, (
+        assert _SYNC_EDGES <= release_edge <= sync_last, (
             f"CHK-TRNG-JTAG FAIL: TRNG gated reset released on clk_i edge {release_edge or 'none'} "
-            "after the JTAG override cleared (0 = still held after edge 3), expected edge 2 "
-            "(2-flop synchronizer)"
+            f"after the JTAG override cleared (none = still held after edge {sync_last + 1}), "
+            f"{sync_text}"
         )
         assert int(cocotb.top.trng_reset_active_probe_o.value) == 1, (
-            "TRNG clear released in the same cycle the gated reset released"
+            "CHK-TRNG-JTAG FAIL: TRNG clear released in the same cycle the gated reset released"
         )
-        await ClockCycles(cocotb.top.clk_i, 1)
-        await Timer(1, units="ps")
-        assert int(cocotb.top.trng_reset_active_probe_o.value) == 1, (
-            "TRNG clear released before the second synchronizer edge"
+        clear_release_edge = await self._first_edge_at(
+            cocotb.top.trng_reset_active_probe_o, 0, sync_last + 1
         )
-        await ClockCycles(cocotb.top.clk_i, 1)
-        await Timer(1, units="ps")
-        assert int(cocotb.top.trng_reset_active_probe_o.value) == 0, (
-            "TRNG clear did not release after two synchronizer edges"
+        assert _SYNC_EDGES <= clear_release_edge <= sync_last, (
+            f"CHK-TRNG-JTAG FAIL: TRNG clear released on clk_i edge {clear_release_edge or 'none'} "
+            f"after the gated reset released (none = still set after edge {sync_last + 1}), "
+            f"{sync_text}"
         )
         self.logger.info(
             "CHK-TRNG-JTAG PASS: the JTAG override held the coordinated reset through a "
             "software release, isolation cleared under it, the gated reset released "
-            "on clk_i edge %d after the override cleared (expected 2), and clear released "
-            "on the second edge after that",
+            "on clk_i edge %d after the override cleared, and clear released on edge %d "
+            "after that; each %s",
             release_edge,
+            clear_release_edge,
+            sync_text,
         )
 
         held = await resets.read_back()

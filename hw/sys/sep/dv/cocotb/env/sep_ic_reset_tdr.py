@@ -73,6 +73,13 @@ def tdr_word(*, apply: tuple[str, ...] = (), hold: tuple[str, ...] = ()) -> int:
     return value
 
 
+def stage_word(word: int) -> int:
+    """``word`` with every ``reset_enable`` idle: the values are loaded, no override is on."""
+    for port in range(IC_RESET_PORTS):
+        word |= 1 << (2 * port + 1)
+    return word
+
+
 class SepIcResetTdr:
     """Drives the tb_top IC_RESET TDR pins."""
 
@@ -155,6 +162,20 @@ class SepIcResetTdr:
         self._set("jtag_ic_reset_select_i", 0)
         await ReadWrite()
         return captured
+
+    async def apply_staged(self, word: int) -> None:
+        """Load the values of ``word`` in one Update-DR, then its enables in the next.
+
+        No override may be on. A word whose values are all idle needs one scan.
+        """
+        stage = stage_word(word)
+        if stage != IC_RESET_IDLE:
+            await self.capture_shift_update(stage)
+        await self.capture_shift_update(word)
+
+    async def release_enables(self, word: int) -> int:
+        """Clear every enable of the applied ``word`` and keep its values; returns the capture."""
+        return await self.capture_shift_update(stage_word(word))
 
     async def shift_only(self, value: int) -> int:
         """Shift ``value`` LSB first with no Capture-DR and no Update-DR.
