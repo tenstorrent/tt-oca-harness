@@ -872,7 +872,7 @@ doc_kroki() {
   ensure_network "$NETWORK"
   KROKI_PORT="${OCAH_KROKI_PORT:-8001}"
   echo "docker-run: Kroki listening on http://localhost:${KROKI_PORT}; antora containers reach it at http://kroki:8001" >&2
-  PODMAN_RUN_FLAGS="$PODMAN_RUN_FLAGS -p ${KROKI_PORT}:8001" NETWORK_NAME=kroki run --net "$NETWORK" -it kroki
+  PODMAN_RUN_FLAGS="$PODMAN_RUN_FLAGS -p 127.0.0.1:${KROKI_PORT}:8001 -e KROKI_LISTEN=0.0.0.0:8001" NETWORK_NAME=kroki run --net "$NETWORK" -it kroki
 }
 
 case "${1:-}" in

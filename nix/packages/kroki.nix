@@ -67,7 +67,7 @@
     export KROKI_BLOCKDIAG_BIN_PATH=${blockdiag}/bin/blockdiag
     export KROKI_VEGA_BIN_PATH=${vega-cli}/bin/vg2svg
     export KROKI_WAVEDROM_BIN_PATH=${wavedrom}/bin/wavedrompy
-    export KROKI_PORT=${port}
+    export KROKI_LISTEN="''${KROKI_LISTEN:-127.0.0.1:${port}}"
 
     ${jre}/bin/java \
       -jar "$(dirname "$0")/../lib/kroki.jar" \

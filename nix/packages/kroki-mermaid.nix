@@ -65,8 +65,8 @@
         self.wfile.write(body)
 
     port = int(os.environ.get("KROKI_MERMAID_PORT", "${port}"))
-    print(f"kroki-mermaid listening on :{port}", flush=True)
-    http.server.ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
+    print(f"kroki-mermaid listening on 127.0.0.1:{port}", flush=True)
+    http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
   '';
 in
   stdenv.mkDerivation {
