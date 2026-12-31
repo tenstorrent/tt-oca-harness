@@ -30,17 +30,32 @@ from dtp_openocd_session import (  # noqa: E402
 
 SBCS_VERSION = 1 << 29
 SBCS_BUS_ERROR = 2 << 12
+SBCS_SBERROR_BITS = (1, 2, 4)
 SBCS_BUSY_ERROR = 1 << 22
 SBCS_BUSY = 1 << 21
 TCLSH_TIMEOUT_S = 30
 
-# Every register but sbcs reads 0x11, and sbcs reads the value under test.
+# sbcs starts with the value under test, and a 1 written to a bit of sbbusyerror or sberror
+# clears that bit. The first access to sbdata0 after a read of sbcs reads 0x11, and any other
+# one 0x0. Every other register reads 0x11.
 RISCV_STAND_IN = """
+set SBDATA0 0x0
 proc riscv { command address args } {
-    if { $address == 0x38 } {
-        return $::SBCS
+    if { $address == 0x3c } {
+        set value $::SBDATA0
+        set ::SBDATA0 0x0
+        return $value
     }
-    return 0x11
+    if { $address != 0x38 } {
+        return 0x11
+    }
+    if { $command eq "dmi_read" } {
+        set ::SBDATA0 0x11
+    } else {
+        set cleared [expr { [lindex $args 0] & ((1 << 22) | (7 << 12)) }]
+        set ::SBCS [format 0x%08x [expr { $::SBCS & ~$cleared }]]
+    }
+    return $::SBCS
 }
 """
 # The other OpenOCD commands that the session script calls.
@@ -60,6 +75,7 @@ ACCESSES = {
     "j2a_sba_read 0x0 0x1000 2": ("1 0x0 0x11", "1 0x0 0x11"),
     "j2a_sba_load 0x0 0x1000 2 {0x0 0x11 0x0 0x11}": ("2", "0"),
     "j2a_sba_verify 0x0 0x1000 2 {0x0 0x11 0x0 0x11}": ("2 0x11", "0 0x11"),
+    "j2a_sba_verify 0x0 0x1000 2 {0x0 0x12 0x0 0x11}": ("1 0x11", "0 0x11"),
 }
 
 
@@ -129,10 +145,8 @@ class SbaProcedureTest(unittest.TestCase):
                 self.assertEqual(result, f"0x{SBCS_VERSION:08x} {fields}")
 
     def test_failed_access_raises_an_error_with_its_result(self) -> None:
-        errors = {
-            SBCS_BUS_ERROR: "sberror 2, sbbusyerror 0",
-            SBCS_BUSY_ERROR: "sberror 0, sbbusyerror 1",
-        }
+        errors = {bit << 12: f"sberror {bit}, sbbusyerror 0" for bit in SBCS_SBERROR_BITS}
+        errors[SBCS_BUSY_ERROR] = "sberror 0, sbbusyerror 1"
         for access, (_, fields) in ACCESSES.items():
             for error, description in errors.items():
                 with self.subTest(access=access, error=description):
@@ -157,19 +171,20 @@ class SessionScriptTest(unittest.TestCase):
         )
 
     def test_access_error_is_reported_and_cleared(self) -> None:
-        sbcs = SBCS_VERSION | SBCS_BUS_ERROR
-        completed = self.run_session(sbcs)
-        self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertEqual(
-            completed.stdout.splitlines()[-5:],
-            [
-                f"J2A_OCD WRITE 0 0x{sbcs:08x} 1",
-                f"J2A_OCD CLEARED 0 0x{sbcs:08x}",
-                f"J2A_OCD READ 1 0x{sbcs:08x} 1 0x0 0x11",
-                f"J2A_OCD CLEARED 1 0x{sbcs:08x}",
-                "J2A_OCD DONE 2",
-            ],
-        )
+        for error in (SBCS_BUS_ERROR, SBCS_BUSY_ERROR, SBCS_BUS_ERROR | SBCS_BUSY_ERROR):
+            with self.subTest(error=f"0x{error:08x}"):
+                sbcs = SBCS_VERSION | error
+                completed = self.run_session(sbcs)
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                self.assertEqual(
+                    completed.stdout.splitlines()[-4:],
+                    [
+                        f"J2A_OCD WRITE 0 0x{sbcs:08x} 1",
+                        f"J2A_OCD CLEARED 0 0x{SBCS_VERSION:08x}",
+                        f"J2A_OCD READ 1 0x{SBCS_VERSION:08x} 1 0x0 0x11",
+                        "J2A_OCD DONE 2",
+                    ],
+                )
 
     def test_other_error_stops_the_session_and_names_its_origin(self) -> None:
         completed = self.run_session(SBCS_VERSION | SBCS_BUSY)
