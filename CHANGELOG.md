@@ -30,7 +30,7 @@ ports) may change in any release; the notes list what an adopter must change.
 
 - The SEP secure DMA and the SMC UART log engines sent their one-beat AXI
   requests with AxBURST = FIXED, so an external bridge that accepts only INCR
-  answered them with an error. Both now send AxBURST = INCR.
+  answered them with an error. Both now send AxBURST = INCR (#4772).
 - A write to an SMC or SEP register behind a 64-bit to 32-bit converter could
   get the DECERR or SLVERR response of an earlier write, also one of another
   manager, when at least three writes were in flight. In the SMC, a core store
