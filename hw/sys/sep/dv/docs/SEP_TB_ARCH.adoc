@@ -309,7 +309,8 @@ Observation probe groups:
   `sep_km_isolate_termination_test` reads the KM reset, the Key Manager
   bits of both vectors and the gated resets of the five engines (the
   CHK-KM-ISO-* legs, CTRL-KM-ISO-ENGINE-RST, the drain checks and the
-  reset-order checks). `sep_trng_reset_recovery_test` (CHK-TRNG-DRAIN) and
+  reset-order checks). `sep_trng_reset_recovery_test` (CHK-TRNG-DRAIN,
+  CHK-TRNG-RST-WAIT) and
   `sep_crypto_per_ip_reset_isolation_test` read the TRNG bits of both vectors.
 * Isolate-stage slave-side taps: `iso_slv_aw_hs_probe_o`,
   `iso_slv_ar_hs_probe_o`, `iso_slv_b_hs_probe_o`, `iso_slv_r_hs_probe_o`
@@ -543,7 +544,8 @@ Observation probe groups:
 * EDN and entropy-AXIS handshake probes (`crypto_edn_*`, `pool_edn_*`,
   `km_entropy_*`, `axis1_*`, `axis2_*`, `entropy_pool_packer_depth_o`).
   `sep_trng_reset_recovery_test` reads the valid of the three entropy streams
-  (CHK-TRNG-NO-EARLY-SEED, CTRL-TRNG-ENDPOINT-QUEUED).
+  (CHK-TRNG-NO-EARLY-SEED, CTRL-TRNG-ENDPOINT-QUEUED,
+  CTRL-TRNG-STREAM-HOLD).
   `km_entropy_tuser_o` is the `tuser` bit of the entropy stream that the
   source-select mux presents to the Key Manager
   (`u_sep_crypto.entropy_muxed_req[0].tuser`), valid on a clock with
@@ -1106,7 +1108,8 @@ Observation probe groups:
 * Internal DRBG endpoint probe (`drbg_int_tvalid_o`, `drbg_int_tready_o`,
   `drbg_int_tdata_o`, `drbg_int_tuser_o`): `u_sep_crypto.drbg_int_axis_req[i]`
   and `drbg_int_axis_rsp[i]`, the internal DRBG stream i before the source
-  mux. Users: the external stream entries of the crypto and entropy area.
+  mux. Users: the external stream entries of the crypto and entropy area and
+  `sep_trng_reset_recovery_test` (CTRL-TRNG-ENDPOINT-QUEUED, `drbg_int_tvalid_o`).
 * Detune probe (`esrc_detune_o`): bit i is the effective ring-oscillator
   detune select of ESRC lane i (`u_generator.detune`). Users: the ESRC tuning
   entry of the crypto and entropy area.
