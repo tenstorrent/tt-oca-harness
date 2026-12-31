@@ -5012,6 +5012,97 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 
 '''''
 
+[[sep_fabric_all_master_traffic_rand_test]]
+===== 2.59 `sep_fabric_all_master_traffic_rand_test`
+
+*Phase*: 3
+
+*Area*: Fabric and remap
+
+*Run mode*: `no_cpu` (`lsu_stub_all_live`), `+skip_fuse_sense`, reseed 3. Verilator and VCS. Testlist groups `all`, `cpu_stub`, file `testlists/system.toml`. The second entry `sep_fabric_all_master_traffic_rand_test_sba` runs the same module on the full-CPU build with the core held (`target = "default"`), on VCS only, reseed 3, group `all`, with `+skip_fuse_sense` and `+sep_shadow_reg_preload` of the TEST_DEV lifecycle image `tb/efuse_preloads/sep_efuse_lc_test_dev.hex`. The preload plusarg selects the debug-module legs; the leaf fails when it is given on a CPU-stub build.
+
+*Source Module*: `sep_fabric_all_master_traffic_rand_test` (plan, traffic, model and grading in `cocotb/seq_lib/sep_all_master_traffic_seq.py`)
+
+*BFM / Model*: ocah_axi_vip as the CPU-LSU master (`s_axi`) and as the SMN inbound master (`m_axi`, through the inbound filter); the Secure DMA, programmed over the CPU-LSU master; a byte model that holds the last value written to each byte, the words of a finished DMA copy included; handshake watch on the `s_axi` and `m_axi` pins (`PinWatch`); the DMA taps `dma_axi_req_probe_o`, `dma_axi_wdata_probe_o`, `dma_resp_r_hs_o` and `dma_busy_probe_o`. In the `_sba` entry also the JTAG DMI driver, the debug module of the core and the PR-DBG-SB tap.
+
+*Randomization*: `SepSeededRng` from the run seed: the order of the rounds and of the shared-word pairs, the register words of each owner, addresses, data, AXI IDs, SMN burst lengths, LSU access size and copy length (64 to 96 words); in the `_sba` entry the DMA side of each round and the TCK period and phase, with a fixed copy length of 512 words. Every round and every pair of an entry runs on every seed.
+
+*Objective*: Requests of the CPU LSU, the SMN inbound master and the Secure DMA that are in flight together at one target do not disturb each other: each word holds what its owner wrote, each response returns to its request, and each copy completes with the data of its address mode. In the `_sba` entry this also holds for the debug-module system bus. The paths are those of `hw/sys/sep/doc/assets/sep_axi_connectivity.svg` and `hw/sys/sep/doc/fabric.adoc:36-39`, `:61-77` and `:138-157`; the fabric retains the AXI IDs that the responses need (`:19-24`).
+
+*Test Coverage*: Three targets: the SRAM, the KMAC `PREFIX` registers and the scratch registers of the cold and warm banks. Of the 11 `PREFIX` registers and of the 16 scratch registers, each seed draws four for the LSU, four for the SMN inbound master and one for the DMA, and in the `_sba` entry two more for the debug module. The main entry runs each target as the DMA source and as the DMA destination, six rounds; the `_sba` entry runs one round for each target with a drawn DMA side. In the rounds: LSU single-beat reads and writes of 4 or 8 bytes in the SRAM, SMN INCR bursts of 1, 2, 4, 8 or 16 beats of 8 bytes in the SRAM, single 4-byte accesses of both at the registers, and 4-byte DMA beats. The final reads of both masters use INCR bursts of up to 16 beats of 8 bytes in the SRAM. The three pairs of these masters on the two halves of one 64-bit SRAM word (main entry only). One debug-module write and one read at each target inside a running copy (`_sba` entry only).
+
+*Test Procedure*:
+
+[arabic]
+. Bring up with the CPU held. Print the drawn plan (INFO-DRAW). Read `CFG_REGWEN` of the KMAC as 1 (CTRL-MM-REGWEN), so that the `PREFIX` registers take writes. Program five inbound filter entries and read each one back (CTRL-FILTER-READBACK, CTRL-MM-FILTER): the SMN window of the SRAM, the shared-word page, `PREFIX`, the scratch banks, and a read-only range over the other SRAM words of the test. Program the DMA memory range and address-space ID and read them back (CTRL-MM-DMACFG). In the `_sba` entry, print the drawn TCK (INFO-DRAW), take the core TAP pins and set `dmcontrol.dmactive`, which reads 1 (CTRL-MM-DMACTIVE). Each of the LSU and the SMN inbound master writes the first value of its traffic words and of its shared-word halves (CHK-MM-RESP). The LSU also writes the first value of the DMA halves, on AXI ID 0, which CHK-MM-RESP leaves out.
+. Rounds, in drawn order. Write the DMA source. When the destination is in the SRAM, fill it with words that differ from the copy golden and read the fill back (CTRL-MM-FILL). Program the transfer and read the registers back (CTRL-MM-DMACFG). Start two write workers and two read workers on each of `s_axi` and `m_axi`, each a closed loop on words of its own master at the target; the two read workers of a bus share one AXI ID. After the first response of every worker, write GO. The copy has the target as its source or destination, with an incrementing address in the SRAM and a fixed address at a register. The workers stop after BUSY falls and after every word unit of the round had a write and a read (CTRL-MM-REACH). Grade the pin and tap records (CHK-MM-RESP), the reads (CHK-MM-DATA), the overlap (CTRL-MM-OVERLAP), and the status and data of the copy (CHK-MM-DMA). Log the latencies (INFO-MM-LAT).
+. In the `_sba` entry, from the BUSY rise of the round: the debug module writes one 4-byte word at the target and then reads another one, which the LSU wrote before the round. After the copy, the LSU and the SMN inbound master read the written word (CHK-MM-DBG, INFO-MM-DBG-RRESP).
+. Shared-word leg, main entry only, for each pair of the LSU, the SMN inbound master and the DMA. LSU and SMN pair: eight steps in which both masters write their 32-bit half of one SRAM word at the same time and then both read the word. Pair with the DMA: a 32-word copy to the fixed address of one half, while the other master writes the other half and reads the whole word again and again, from the first DMA write request until BUSY falls; then both buses read the word (CHK-MM-SHARED-WORD, CTRL-MM-OVERLAP, CHK-MM-RESP, CHK-MM-DMA).
+. The DMA copies a 16-word block of the SMN window (CTRL-MM-DMACFG, CHK-MM-RESP, CHK-MM-DMA) and the LSU reads the copy (CHK-MM-DATA). Then the LSU and the SMN inbound master each read every word that the test wrote (CHK-MM-RESP, CHK-MM-DATA), and in the `_sba` entry the debug module reads one word of the SMN inbound master at each target (CHK-MM-DATA). Disable the filter entries and read them back (CTRL-FILTER-READBACK).
+
+In the rounds, each traffic word has one owner master, and only the owner writes it. One lock protects each word unit: one register, one SRAM lane of the LSU (four 8-byte words) or one 128-byte SRAM slot of the SMN inbound master. A write starts only when no access to its unit is open, and a read only when no write to it is open, so each read graded by CHK-MM-DATA has one legal value whatever the arbitration. In the shared-word leg each half has one owner, and CHK-MM-SHARED-WORD states the legal values of a read that overlaps a DMA write. The traffic accesses of the LSU and the SMN inbound master carry AxCACHE 0b0000 (Device Non-bufferable), so the B response comes from the target (IHI 0022 Issue E, A4.4). Every traffic access, copy and debug access is bounded (GUARD-MM-LIVE).
+
+*Checkers*:
+
+[cols="2,5",options="header"]
+|===
+|Checker |Contract
+|CHK-MM-DATA
+|Every read of an SRAM, `PREFIX` or scratch word by the LSU or the SMN inbound master, during the rounds and after them, returns the last value that the owner of the word wrote. The final reads cover every word that the test wrote, from both masters, and the DMA copy of an SMN block gives the words of the block. In the `_sba` entry a debug-module read of one SMN-owned word at each target also returns that value. (`hw/ip/memory_interface/README.adoc:242-245` for partial writes; `vendor/lowRISC/opentitan/overlay/regs/kmac/regs/kmac.rdl:390-396`; `hw/sys/sep/regs/blocks/sep_scratch/sep_scratch.rdl:10-20`, `sw=rw`.) Every value that the bench writes to these words is drawn, not zero and used once in the run, so a lost, misplaced or exchanged word that is read before its next write fails. A DMA copy writes the values of its source again, and a copy from a register writes one value to every destination word.
+|CHK-MM-SHARED-WORD
+|(Main entry.) When two masters write the two 32-bit halves of one 64-bit SRAM word at the same time, both halves hold the value of their writer: a write whose strobes do not cover the word is a read-modify-write (`hw/ip/memory_interface/README.adoc:242-245`), so it keeps the bytes of the other master. For a pair with the DMA, each read during the copy shows the other master's half as it wrote it and, in the DMA half, a word of the copy that is not older than the last one completed before the read and not newer than the last one issued before its end; the value before the copy is legal only while no write of the copy has completed. After the copy the DMA half holds the last word.
+|CHK-MM-RESP
+|On `s_axi` and `m_axi`, every write gets one B and every read gets the number of beats that the bench asked for, with RLAST on the last beat only, each OKAY and with the full ID of its request, and the reads of one ID return their data in request order (`hw/sys/sep/doc/fabric.adoc:19-24`; IHI 0022 Issue E, A3.4.4, A5.2 and A5.3). On the DMA taps, a copy of N words has N handshakes on each of AR, R, AW, W and B, RLAST on each R beat, AxLEN 0 (`fabric.adoc:38-39`), and the addresses of its address mode (`hw/sys/sep/doc/dma.adoc:29-36`). An X or Z on a sampled handshake field fails.
+|CHK-MM-DMA
+|Each copy ends with `STATUS` DONE 1, BUSY 0, ERROR 0 and ABORTED 0, and DONE reads 0 after a write of 1 (`vendor/lowRISC/opentitan/overlay/regs/secure_dma/regs/secure_dma.rdl:289-317`). Copy to a fixed address (a register in a round, or one half of a shared word): every W beat carries the source word of its place. In the rounds the destination is also read back: SRAM to SRAM, it equals the source; SRAM to a register, the register reads the last word on both buses; register to SRAM, every word equals the register value (`secure_dma.rdl:255-288`). CHK-MM-SHARED-WORD grades the read-back of a DMA half, and CHK-MM-DATA that of the final copy.
+|CHK-MM-DBG
+|(`_sba` entry.) At each target, the word that the debug module writes reads back equal from the LSU and the SMN inbound master, and the debug read returns the value that the LSU wrote to another word, so data left in `sbdata0` from the write fails. `sberror` is 0 after each access (RISC-V Debug Specification 0.13, `sbcs` and `sbdata0`; `hw/sys/sep/doc/cpu.adoc:310-311`), and PR-DBG-SB shows one beat on each of AW, W, B, AR and R, with RLAST on the R beat.
+|GUARD-MM-LIVE
+|(Guard, not a counted check, and no latency claim.) Every traffic access, copy and debug access ends inside a bench limit: 40000 clocks for an access, 200 clocks for each word of a copy, and for a debug access at most 1024 busy polls and 924672 clocks. The waits for the first response of every worker (80000 clocks), for the BUSY rise and for the first DMA write request are bounded in the same way. An expiry prints `GUARD-MM-LIVE FAIL` with the seed, the round or leg, the age, the limit and every other open item with its age. The name of a round gives its target; the first-write, shared-word and final legs name no target. The other fields depend on the kind. An access, the GO write included, gives the bus, the direction, the address and the ID. A copy gives the source, the destination and the number of words, and no ID. A debug access gives the direction and the address, and no ID. A wait for the start of a step gives the event, and no address or ID. A debug access that ends on a DMI error gives `reason=` in place of `limit=`. Then the leaf prints each earlier failure as `GUARD-MM-LIVE earlier failure` and ends. The PASS line at the end of the leaf gives the number and the worst age of each kind. A stall in a round at the scratch banks (target `sys_csr`) is the known RTL gap in the system CSR path, which <<sep_fabric_smn_scratch_concurrent_rw_rand_test,`sep_fabric_smn_scratch_concurrent_rw_rand_test`>> shows on its own. A stall at the SRAM or at the crypto target, or a FAIL of any CHK line, is not that gap: it is a new failure.
+|CTRL-MM-OVERLAP
+|(Control) A request is open from its first VALID clock to its last response handshake. Each round has a clock with an LSU request, an SMN write and a DMA request open at the target, a clock with an LSU request, an SMN read and a DMA request open there, and on each bus a clock with two reads of one ID open. In the `_sba` entry the debug write and the debug read each lie wholly inside DMA BUSY, with a clock where an LSU request and an SMN request are open at the target. In the shared-word leg each pair has a clock with both writes open at the word. The line gives the number of such clocks. A miss logs `CTRL-MISSING MM-OVERLAP` and fails the leaf, with no retry. The records are taken at the masters, so the control shows requests in flight together, not a grant order at the target.
+|CTRL-MM-REACH
+|(Control) In each round, every word unit of the LSU and of the SMN inbound master at the target had at least one write and one read. A miss logs `CTRL-MISSING MM-REACH` and fails the leaf.
+|CTRL-MM-FILL
+|(Control) In each round whose copy goes to the SRAM, the destination reads back the fill before GO, and no word of the fill equals the word that the copy must put there. A miss logs `CTRL-MISSING MM-FILL` and fails the leaf.
+|CTRL-MM-DMACFG
+|(Control) The DMA range and address-space ID registers read back as written, once at bring-up, and the transfer registers read back as written before each copy. A miss logs `CTRL-MISSING MM-DMACFG` and fails the leaf.
+|CTRL-MM-FILTER
+|(Control) `START_ADDR` and `END_ADDR` of each of the five inbound filter entries read back as programmed. A miss logs `CTRL-MISSING MM-FILTER` and fails the leaf. Before it, CTRL-FILTER-READBACK of the filter driver compares the configuration fields and the range, and a mismatch there ends the leaf.
+|CTRL-MM-REGWEN
+|(Control) KMAC `CFG_REGWEN` reads 1 before the first write of a `PREFIX` register. A miss logs `CTRL-MISSING MM-REGWEN` and fails the leaf.
+|CTRL-MM-DMACTIVE
+|(Control, `_sba` entry.) `dmcontrol.dmactive` reads 1 after the write of 1. A miss logs `CTRL-MISSING MM-DMACTIVE` and fails the leaf.
+|INFO-DRAW
+|Logged only, no pass or fail. The drawn round order, copy lengths, pair order, IDs and register owners, and in the `_sba` entry the TCK period and phase.
+|INFO-MM-LAT
+|Logged only, no pass or fail. For each round, the shortest and the longest access, and the longest time without an open request, of the LSU, of the SMN writes and of the SMN reads; the shortest DMA request at the target; the number of same-ID read pairs, the clocks per copied word and the first grants. No specification states an arbitration order, a latency or an outstanding limit.
+|INFO-MM-DBG-RRESP
+|(`_sba` entry.) Logged only, no pass or fail. The response code of the debug-module read beat on PR-DBG-SB. The data and `sberror` of the read are graded.
+|===
+
+*Functional coverage*: `sep_multi_master_cg`, owner window 794. The main entry fills `x_target_dir` (12 bins) and `cp_shared_word` (3 bins), and the `_sba` entry fills `cp_dbg_target` (3 bins), each on every seed that passes. A round or pair with a failed check or a missing control fills no bin.
+
+*Negative controls*: each CHK line, GUARD-MM-LIVE and CTRL-MM-OVERLAP fail on a planted fault on VCS. The faults sit in a copy of the test: they change the stimulus or the record that the check reads, and never an expected value. No planted fault is recorded for CTRL-MM-REACH, CTRL-MM-FILL, CTRL-MM-DMACFG, CTRL-MM-FILTER, CTRL-MM-REGWEN and CTRL-MM-DMACTIVE.
+
+[cols="2,5",options="header"]
+|===
+|Check |Planted fault
+|CHK-MM-DATA |One bit of one SMN word per target is flipped in every write; the reads of the round, at the SRAM and at the registers, and the final reads fail
+|CHK-MM-SHARED-WORD |The SMN write follows the LSU write and restores the old LSU half; after a copy, the SMN write puts the first word of the copy back into the DMA half
+|CHK-MM-RESP |One change each: an R beat dropped, RLAST cleared, an ID bit of a B flipped, two same-ID reads exchanged, a write to a read-only filter range (DECERR), a DMA RLAST cleared, a DMA B dropped, a DMA AW address moved by 4
+|CHK-MM-DMA |One source word inverted, for each address mode; the write of 1 to DONE left out; ERROR set in the status value read
+|CHK-MM-DBG |The debug write carries a flipped bit; the staged word carries a flipped bit; `sberror` read as 2; an R beat of PR-DBG-SB dropped
+|GUARD-MM-LIVE |RREADY of `m_axi` held low; GO not written
+|CTRL-MM-OVERLAP |The three masters run one after another; the two writes of a pair recorded apart; the debug window recorded after BUSY falls
+|===
+
+*Pass Criteria*: Every named checker of the entry PASSes. UVM_ERROR == 0.
+
+*Scope limit*: The crypto target is one register bank, KMAC `PREFIX`, with the KMAC engine idle. The completion order of writes that share an ID is not graded, because a B response names no request. Bursts at the registers, held READY, resets during the traffic, error responses and the outbound targets are outside this test. The instruction fetch master is idle, because the core is held.
+
+'''''
+
 [[sep_fabric_smn_scratch_concurrent_rw_rand_test]]
 ===== 2.60 `sep_fabric_smn_scratch_concurrent_rw_rand_test`
 

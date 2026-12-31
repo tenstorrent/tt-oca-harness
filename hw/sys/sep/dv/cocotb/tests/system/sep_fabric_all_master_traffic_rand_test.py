@@ -21,8 +21,9 @@ Two testlist entries use this module.
                this mode, and fails on a build without the full CPU.
 
 At the end every written word is read from both masters, and the DMA copies
-one block of the SMN window. Every word has one owner, and a read starts only
-when no write to its word is open, so each graded read has one legal value.
+one block of the SMN window. In the rounds every word has one owner, and a read
+starts only when no write to its word is open, so each read graded by
+CHK-MM-DATA has one legal value.
 
 Checkers:
   CHK-MM-DATA         every read of an SRAM, PREFIX or scratch word returns the

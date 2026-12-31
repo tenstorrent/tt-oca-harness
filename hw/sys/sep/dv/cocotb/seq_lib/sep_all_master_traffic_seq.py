@@ -11,9 +11,10 @@ The second part (``MmSampler``, ``AllMasterTraffic``) drives the DUT.
 Ownership. Every byte that the traffic writes has one owner master, and only the
 owner writes it. A 64-bit shared word has two owners, one per half. One lock per
 register word, SRAM lane or SRAM slot makes a write start only when no access to
-it is open, and a read only when no write to it is open. So a graded read has
-one legal value, whatever the arbitration. A write counts as written when its
-master takes an OKAY response.
+it is open, and a read only when no write to it is open. So a read graded by
+``CHK-MM-DATA`` has one legal value, whatever the arbitration. A read of the DMA
+half of a shared word can overlap DMA writes; ``grade_shared_dma`` holds its
+legal values. A write counts as written when its master takes an OKAY response.
 
 Rounds. In a round two write workers and two read workers run on each of
 ``s_axi`` (LSU) and ``m_axi`` (SMN inbound), each a closed loop on units of
