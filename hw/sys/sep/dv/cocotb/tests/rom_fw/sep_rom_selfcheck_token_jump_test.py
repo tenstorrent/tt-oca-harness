@@ -22,8 +22,9 @@ Checks: CHK-SELFCHECK-SKIPPED, CHK-RELEASED-BEFORE-MRET (STARTING_BL1 with the e
 one PMP write after the cold rule set before the mret), CHK-JUMP-OUTSIDE-EXEC (the first
 post-mret retirement is a trap at the entry XOR 0x8000_0000, which differs from the entry and
 lies outside the released region and the Boot ROM), the trap contract with an
-instruction-access fault (cause 1) at that address, and CHK-NO-BL1-RETIRE (no post-mret
-retirement in the released region).
+instruction-access fault (cause 1) at that address (CHK-TRAP, CHK-TRAP-HANDLER-REPORT,
+CHK-TRAP-ERROR-STATUS, CHK-TRAP-FAIL-VERDICT), and CHK-NO-BL1-RETIRE (no post-mret retirement
+in the released region).
 """
 
 from __future__ import annotations

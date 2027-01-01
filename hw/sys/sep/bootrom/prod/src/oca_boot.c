@@ -422,6 +422,18 @@ static uint32_t try_manifest_slot(uint32_t src_addr, bool from_spi, int64_t regi
     return 0u;
 }
 
+// Cleanup before the next SPI slot, after a failed slot or a skipped one (SPI controller init
+// failed): zero SEP SRAM so no staged byte survives into the next slot, then bring the flash
+// transport up again. Returns the error that ends the slot search when either step fails.
+static uint32_t prepare_next_slot(void) {
+    const uint32_t clr = rom_clear_sram_for_retry();
+    if (clr != 0u || harden_u32(clr) != 0u) {
+        return clr != 0u ? clr : OCA_BOOT_ERR_DMA;
+    }
+    // One ROM code for a failed bring-up, whichever code space the driver returns in.
+    return boot_flash_reinit() != 0u ? (uint32_t)ROM_ERR_SPI_INIT_FAILED : 0u;
+}
+
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
@@ -470,7 +482,7 @@ uint32_t rom_manifest_boot(const struct boot_straps *straps, uint32_t spi_status
     }
 
     uint32_t last_err = 0u;
-    bool clear_failed = false;
+    bool cleanup_failed = false;
 
     for (uint32_t retry = 0; retry <= num_retries; ++retry) {
         // rotate_update swaps which slot is tried first.
@@ -482,6 +494,12 @@ uint32_t rom_manifest_boot(const struct boot_straps *straps, uint32_t spi_status
 
         if (from_spi && retry == 0u && spi_status) {
             simputs("SPI init failed, using backup manifest\n");
+            const uint32_t cleanup = prepare_next_slot();
+            if (cleanup != 0u) {
+                last_err = cleanup;
+                cleanup_failed = true;
+                break;
+            }
             continue;
         }
 
@@ -513,16 +531,12 @@ uint32_t rom_manifest_boot(const struct boot_straps *straps, uint32_t spi_status
             simputshex32("MANIFEST_ERR=", err);
             last_err = err;
             if (from_spi && retry < num_retries) {
-                // SEP SRAM is zeroed between slots so a partially staged bad slot
-                // cannot be mistaken for the next one's bytes. If it cannot be
-                // cleared, no further slot is staged over it.
-                const uint32_t clr = rom_clear_sram_for_retry();
-                if (clr != 0u || harden_u32(clr) != 0u) {
-                    last_err = clr != 0u ? clr : OCA_BOOT_ERR_DMA;
-                    clear_failed = true;
+                const uint32_t cleanup = prepare_next_slot();
+                if (cleanup != 0u) {
+                    last_err = cleanup;
+                    cleanup_failed = true;
                     break;
                 }
-                boot_flash_reinit();
             }
             continue;
         }
@@ -539,7 +553,7 @@ uint32_t rom_manifest_boot(const struct boot_straps *straps, uint32_t spi_status
         report_status(STATUS_TYPE_ERROR, status_for_result((oca_result_t)(last_err & 0xFFu)));
     }
     report_status(STATUS_TYPE_ERROR, SEP_MSG_MANIFEST_LOAD_FAILED);
-    if (!clear_failed) {
+    if (!cleanup_failed) {
         simputs("MANIFEST_ALL_FAILED\n");
     }
     return last_err;

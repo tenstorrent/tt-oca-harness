@@ -3958,6 +3958,70 @@ args = [
 ]
 
 [[tests]]
+# PMP-010: a jump to 0x1003_FFFC, the last SEP SRAM word below the Boot ROM base, takes an
+# instruction access fault (cause 1) there; the trap ends in the CPU-070 status, FAIL and wfi.
+name = "sep_rom_pmp_fetch_sram_edge_test"
+module = "rom_fw.sep_rom_pmp_fetch_sram_edge_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 5400
+tags = ["boot", "rom", "cpu", "pmp", "trap", "fault", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
+]
+
+[[tests]]
+# PMP-010 on the memory-clear build: a jump to the zeroed ICCM base takes an instruction access
+# fault (cause 1) there; the trap ends in the CPU-070 status, FAIL and wfi.
+name = "sep_rom_pmp_fetch_iccm_test"
+module = "rom_fw.sep_rom_pmp_fetch_iccm_test"
+target = "rom_boot"
+firmware = { name = "boot_rom_clear", mode = "boot_rom_clear" }
+seed = 1
+timeout_sec = 7200
+tags = ["boot", "rom", "cpu", "pmp", "trap", "fault", "clear", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build_clear/boot_rom.vmem",
+  "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
+]
+
+[[tests]]
+# PMP-070: a load from the SEP SRAM alias at 0xD000_0000, which no rule covers, takes a precise
+# load access fault (cause 5); the trap ends in the CPU-070 status, FAIL and wfi.
+name = "sep_rom_pmp_unmatched_load_test"
+module = "rom_fw.sep_rom_pmp_unmatched_load_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 5400
+tags = ["boot", "rom", "cpu", "pmp", "trap", "fault", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
+]
+
+[[tests]]
+# CPU-070: a store to the Boot ROM in C code takes a store access fault (cause 7); the handler
+# writes the ERROR status and FAIL, offers the status to a valid ring and parks in wfi.
+name = "sep_rom_trap_c_fatal_test"
+module = "rom_fw.sep_rom_trap_c_fatal_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+seed = 1
+timeout_sec = 5400
+tags = ["boot", "rom", "cpu", "trap", "fault", "status", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_smc_mem_hex={repo_root}/hw/sys/sep/bootrom/prod/build/oca_smc_mem.hex",
+]
+
+[[tests]]
 # The PROD O5 demotion boot writes DEMOTE_1 only on a clk edge after all six fuse-secret
 # read-locks are set.
 name = "sep_rom_demote_after_lock_order_test"
@@ -4420,6 +4484,24 @@ firmware = { name = "boot_rom", mode = "boot_rom" }
 seed = 1
 timeout_sec = 7200
 tags = ["boot", "rom", "spi", "error", "cpu", "subsystem"]
+run_modes = ["cpu"]
+args = [
+  "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",
+  "+sep_boot_from_spi",
+]
+
+[[tests]]
+# STRAP-020, RETRY-020, RETRY-040: the failed [S21] bring-up of sep_rom_spi_init_fail_skip_test on
+# a poisoned SEP SRAM; before the backup attempt the ROM zeroes SEP SRAM and programs the SPI host
+# CONFIGOPTS, CSID and CONTROL again.
+name = "sep_rom_spi_init_fail_cleanup_test"
+module = "rom_fw.sep_rom_spi_init_fail_cleanup_test"
+target = "rom_boot"
+firmware = { name = "boot_rom", mode = "boot_rom" }
+tools = ["verilator"]
+seed = 1
+timeout_sec = 7200
+tags = ["boot", "rom", "spi", "error", "sram", "cpu", "subsystem"]
 run_modes = ["cpu"]
 args = [
   "+sep_boot_rom_image={repo_root}/hw/sys/sep/bootrom/prod/build/boot_rom.vmem",

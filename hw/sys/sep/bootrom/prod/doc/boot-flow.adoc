@@ -132,7 +132,10 @@ Errors detected by C code and the stub's stack-top check converge on
 error in `bl0_state` when available, publishes machine-readable status, writes
 the failure verdict, and enters a non-returning `wfi` loop.
 
-A trap takes a separate path. `trap_handler_c()` writes the failure verdict
-alone, so neither `bl0_state` nor the machine-readable status word records a
-trap-terminated boot. <<sep-prod-rom-status-errors>> describes both trap
-vectors.
+A trap takes a separate path that records nothing in `bl0_state`.
+`trap_handler_c()` first writes the `ERROR` status `SEP_MSG_GENERAL_EXCEPTION`
+to `cold_scratch[1]`, then reports the trap CSRs on the debug console and
+writes the failure verdict. For a trap after the C runtime init it then offers
+that status once to the status ring. It then writes the status to
+`cold_scratch[1]` again and stops in `wfi`. <<sep-prod-rom-status-errors>>
+describes both trap vectors.

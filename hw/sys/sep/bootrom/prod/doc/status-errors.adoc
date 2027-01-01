@@ -61,9 +61,14 @@ exception status followed by `mcause`, `mtval`, and `mepc`, then restores the
 decodable status word and writes the failure verdict. It uses only SEP scratch
 registers, so an early exception does not depend on external address decode.
 
-After the stack is valid, BL0 installs the C-capable trap vector. It reports
-the same CSRs through the debug console, writes the terminal failure verdict,
-and stops.
+After the stack is valid, BL0 installs the C-capable trap vector. Its handler
+first writes the `ERROR` status `SEP_MSG_GENERAL_EXCEPTION` to
+`cold_scratch[1]`, then reports the same CSRs through the debug console and
+writes the terminal failure verdict. For a trap after the C runtime init it
+then offers the status once to the SMC-SRAM ring, under the ring rules above; a
+trap taken during that offer does not offer again. It then writes the status to
+`cold_scratch[1]` again, so that it, not an invalid-ring report, is the last
+status word, and stops in `wfi`.
 
 === Error convergence
 
