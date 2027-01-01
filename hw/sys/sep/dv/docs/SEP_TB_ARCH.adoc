@@ -1005,7 +1005,10 @@ Observation probe groups:
   re-GO of each multi-chunk window; `spi_lsio_trigger_probe_o`: the trigger
   reads 1 before the handshake fill of CHK-DMA-ZERO-HS),
   `sep_dma_no_bytes_left_start_test` (`spi_lsio_trigger_probe_o`: the trigger
-  level at each GO of CHK-DMA-NBL-HS and CHK-DMA-NBL-HS-WAIT) and the FCOV
+  level at each GO of CHK-DMA-NBL-HS and CHK-DMA-NBL-HS-WAIT),
+  `sep_dma_zero_fill_continuation_test` (`spi_lsio_trigger_probe_o`: the trigger
+  reads 1 at the GO write of CHK-DMA-ZERO-CONT-HS, control
+  CTRL-DMA-ZERO-CONT-H.trigger_at_go) and the FCOV
   sampler (`u_sep_fcov`, which reads `spi_tx_qd_probe_o` and
   `dma_busy_probe_o`).
 * SPI host alert tap (`spi_alert_tx_probe_o[1:0]`): the `fatal_fault` alert
@@ -2260,7 +2263,12 @@ Exceptions (a closed set):
   `sep_dma_zero_fill_rand_test` (`dma_busy_probe_o`: the BUSY rise after a
   GO or re-GO, which bounds the chunk stops of CHK-DMA-ZERO-CHUNK-STOP, the
   abort point of CHK-DMA-ZERO-ABORT and the re-GO of each multi-chunk window;
-  `spi_lsio_trigger_probe_o` for CHK-DMA-ZERO-HS) and the FCOV sampler
+  `spi_lsio_trigger_probe_o` for CHK-DMA-ZERO-HS),
+  `sep_dma_no_bytes_left_start_test` (`spi_lsio_trigger_probe_o`: the trigger
+  level at each GO of CHK-DMA-NBL-HS and CHK-DMA-NBL-HS-WAIT),
+  `sep_dma_zero_fill_continuation_test` (`spi_lsio_trigger_probe_o`: the trigger
+  reads 1 at the GO write of CHK-DMA-ZERO-CONT-HS, control
+  CTRL-DMA-ZERO-CONT-H.trigger_at_go) and the FCOV sampler
   (`u_sep_fcov`, which reads `spi_tx_qd_probe_o` and `dma_busy_probe_o`).
 * *Secure DMA master and status taps* — the DMA master AR, AW, W and B
   channels after the DMA local-alias remap (`dma_axi_req_probe_o`) and the
@@ -3078,8 +3086,24 @@ them.
 |`INFO-<NAME>` |A bench record: a set-up value, a stimulus draw or redraw, a reference timing that sizes a bench window, a leg marker, or bookkeeping. No specification states a bench record. `INFO-` also covers a re-log of a DUT value that a named `CHK-` grades, in the same leaf or in another leaf; that line names its `CHK-`, and its leaf when the check is in another leaf. `INFO-` also covers a DUT value that no check of the leaf grades and that no open specification question of this leaf asks for: the specification states its golden but this leaf does not grade it; an `OBS-` line of another leaf holds the open question; or no specification states its golden, and no open question asks for it because the value changes no firmware, integration or security behaviour. The test contract says which values are not graded. When the line also prints a value that a `CHK-` of the same leaf compares, the line names that check as `chk=CHK-<NAME>` on those cells only. |no
 |===
 
-A bench wait that runs past its bound before a check can grade fails the
-leaf with `FAIL-DMA-TIMEOUT`; it grades nothing on its own.
+[[sep-tb-fail-names]]
+A bench wait that runs past its bound, or a bench precondition that fails,
+before a check can grade fails the leaf; it grades nothing on its own. The SEP
+AXI agent, `SepAxiRegDriver`, `SepDmaOps` and `sep_base_test` give the causes in
+this table a `FAIL-<NAME>` line, first in the text of the exception; a caller can
+put its own text before it. Any other bench wait, precondition or helper fails
+the leaf with its own text. The names are:
+
+[cols="2,5",options="header"]
+|===
+|Name |Meaning
+|`FAIL-DMA-TIMEOUT` |A wait on a Secure DMA transfer ends without the STATUS value or the data that it waits for: its bound expires, the transfer needs more GO writes than the test allows, or another failure ends the wait and the line gives the text of that failure in brackets. `SepDmaOps` uses the name for its STATUS polls and gives the last STATUS value. A test that has its own wait loop, or that puts its own text on a failed wait, can use the same name.
+|`FAIL-AXI-NO-RESP` |An access through the SEP AXI agent (`s_axi`, `m_axi`) or through `jtag_axil_op` (`j_axi`) gets no response within the bound of that access. The line gives the bus, the direction, the address and the bound.
+|`FAIL-REG-RESP` |An access through `SepAxiRegDriver` that must succeed gets a response other than OKAY. The line gives the driver, the address and the response code.
+|`FAIL-DMA-RESP` |A Secure DMA register access through `SepDmaOps` that must succeed gets a response other than OKAY. The line gives the address and the response code.
+|`FAIL-SRAM-INIT` |The SRAM interface stays in reset, or the reset zeroing of the SRAM does not end, within the bound.
+|`FAIL-ESRC-NO-SEED` |The entropy source gives no seed within the bound of `bring_up_entropy`.
+|===
 
 Machine records keep their own names: `RUN-IDENTITY*`, `EVIDENCE_SUMMARY`,
 `EVIDENCE-REQUIRED`, `FCOV-GATE`, `FCOV-QUIET`, `FW-CONSOLE`, `RESULT`, the
