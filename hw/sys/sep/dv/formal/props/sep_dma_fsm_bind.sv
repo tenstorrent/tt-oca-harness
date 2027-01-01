@@ -16,5 +16,7 @@ bind sep_dma_wrap sep_dma_fsm_props u_sep_dma_fsm_props (
   .control_q_i    (u_secure_dma.control_q),
   .src_addr_d_i   (u_secure_dma.src_addr_d),
   .dst_addr_d_i   (u_secure_dma.dst_addr_d),
-  .xfer_byte_q_i  (u_secure_dma.transfer_byte_q)
+  .xfer_byte_q_i  (u_secure_dma.transfer_byte_q),
+  .chunk_byte_q_i (u_secure_dma.chunk_byte_q),
+  .next_error_i   (u_secure_dma.next_error)
 );

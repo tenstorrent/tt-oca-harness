@@ -9,9 +9,13 @@ rather than a constant names its proof in its `ANNOTATION`: the task file under
 ("Unreachability exclusion lists") states when an entry needs one.
 The `csrng_dbg_en` labels of `sep_lcc_demote` back no entry: they prove for every
 input the relation that `CHK-CSRNG-LC-DBG-EN` grades in simulation.
-The `dma_start` labels of `sep_dma_wrap` back no entry either: they prove that
-the Secure DMA starts no transfer between an internal and an external address
-space unless the whole internal buffer is inside the enabled memory range.
+The `dma_start` labels of `sep_dma_wrap` back no entry either. They prove two
+claims on a Secure DMA start with one side in the internal address space and the
+other in a SoC one. The start goes to a request only if the whole internal buffer
+is inside the enabled memory range. A start without a size error sets the address
+error of the internal side if and only if the buffer is not inside the range, the
+engine address is not aligned to the transfer width, the upper address register
+is not zero, or the next write of a zero fill is not inside the range.
 
 The proofs use open tools only and follow
 `hw/common/dv/docs/formal-property-style.adoc`.

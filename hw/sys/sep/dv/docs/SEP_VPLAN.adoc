@@ -6212,9 +6212,15 @@ include::test_contracts/smoke_uvm.adoc[tag=sv-uvm-smoke]
 SEP has a SymbiYosys flow under `hw/sys/sep/dv/formal/` (`README.md` there):
 one `.sby` file per proof under `fpv/sby/`, its properties under `props/`, and
 `run_sep_fv.sh` to run them. The flow proves the design facts that coverage
-exclusions rest on; it does not replace a test. It also proves the enabled
-memory range check of a Secure DMA start (`sep_dma_wrap.sby`, the `dma_start`
-tasks), which `CHK-DMA-RANGE-EDGE` tests in directed cases. Each proof has `ast_` tasks
+exclusions rest on; it does not replace a test. The `dma_start` tasks of
+`sep_dma_wrap.sby` prove two claims on a Secure DMA start with one side in the
+internal address space and the other in a SoC one. The start goes to a request
+only if the whole internal buffer is inside the enabled memory range. A start
+without a size error sets the address error of the internal side if and only if
+the buffer is not inside the range, the engine address is not aligned to the
+transfer width, the upper address register is not zero, or the next write of a
+zero fill is not inside the range. `CHK-DMA-RANGE-EDGE` tests the range in
+directed cases. Each proof has `ast_` tasks
 that must PASS and `tw_` reachability twins that must FAIL with a replayed
 trace. <<sep-fcov-exclusion-lists>> states the rules, and
 <<sep-vplan-phase4-exclusions>> lists the Phase 4 rows that rest on a proof.

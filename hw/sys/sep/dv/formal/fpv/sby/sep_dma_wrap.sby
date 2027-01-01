@@ -43,8 +43,10 @@ tw_dma_chunk_done_seen
 tw_dma_busy_set
 tw_dma_busy_cleared
 ast_dma_start_in_range
+ast_dma_start_error_exact
 tw_dma_start_src
 tw_dma_start_dst
+tw_dma_start_fills_range
 tw_dma_start_below
 tw_dma_start_above
 tw_dma_start_past
@@ -102,8 +104,10 @@ tw_dma_chunk_done_seen: select -set keep @asserts n:*tw_dma_chunk_done_seen* %i
 tw_dma_busy_set: select -set keep @asserts n:*tw_dma_busy_set* %i
 tw_dma_busy_cleared: select -set keep @asserts n:*tw_dma_busy_cleared* %i
 ast_dma_start_in_range: select -set keep @asserts n:*ast_dma_start_in_range* %i
+ast_dma_start_error_exact: select -set keep @asserts n:*ast_dma_start_error_exact* %i
 tw_dma_start_src: select -set keep @asserts n:*tw_dma_start_src* %i
 tw_dma_start_dst: select -set keep @asserts n:*tw_dma_start_dst* %i
+tw_dma_start_fills_range: select -set keep @asserts n:*tw_dma_start_fills_range* %i
 tw_dma_start_below: select -set keep @asserts n:*tw_dma_start_below* %i
 tw_dma_start_above: select -set keep @asserts n:*tw_dma_start_above* %i
 tw_dma_start_past: select -set keep @asserts n:*tw_dma_start_past* %i
