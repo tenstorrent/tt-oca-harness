@@ -31,8 +31,8 @@ of this leaf reads the external port taps, the client request, acknowledge and w
 probes and
 ``trng_reset_active_probe_o`` after each falling edge, the phase of the driver.
 
-Randomization (``SepSeededRng`` from the run seed, drawn before the first
-stimulus): the reset moment (a fraction of the pool fill time), the extra reset
+Randomization (``SepSeededRng`` from the run seed, drawn before the first client
+operation): the reset moment (a fraction of the pool fill time), the extra reset
 hold (0 to 200 clocks), N (4 to 24 pairs), M (2 to 8 pairs), the client order of the
 pre-reset leg and of the trials, the trial delay (0 to 32 clocks), the unique
 non-zero beat words, the AES key row, plaintext and block count, the KMAC message,

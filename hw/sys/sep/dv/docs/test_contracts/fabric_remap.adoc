@@ -4093,7 +4093,7 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 |reach control
 |GUARD-INB-BP-LIVE
 |Every access of a hold completes within its bound after the release; no X or Z on a handshake.
-|IHI 0022E A3.2.1
+|bench guard; the bound is a bench choice
 |CTRL-INB-BP-PRIME
 |Before the write set, each register reads back, under its software mask, the complement of its final value written to it, so a held write that never lands cannot match; else `CTRL-MISSING INB-BP-PRIME`. Line: `CTRL-INB-BP-PRIME seen: <n> cell(s) primed off their final value`.
 |reach control
@@ -4203,7 +4203,7 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 |IHI 0022E A3.4.4 (one B per write burst), A3.4.1 (AxLEN + 1 beats per read burst), A3.2.2 (RLAST on the last beat)
 |GUARD-FWD-LIVE
 |Every access of the legs completes within its bound. Evidence: `GUARD-FWD-LIVE seen: waits=<n> closest_use=<u>/limit=20000 seed=<s>`, one line for all forward legs of `sep_outbound_contention_rand_test`.
-|IHI 0022E A3.2.1
+|bench guard; the bound is a bench choice
 |===
 
 *Logged, not graded*: INFO-FWD-HOL and INFO-FWD-DMA-HOL (scratch responses during the stall window; AXI does not order responses of different IDs).
@@ -4752,7 +4752,7 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 |IHI 0022E A3.4.3, A3.4.4, A5.1; `hw/sys/sep/regs/blocks/sep_scratch/sep_scratch.rdl`; `hw/sys/sep/doc/dma.adoc:143-149`
 |GUARD-FWD-LIVE
 |Every access of the leg completes within its bound. Evidence: `GUARD-FWD-LIVE seen: waits=<n> closest_use=<u>/limit=20000 seed=<s>`, one line for all forward legs of `sep_outbound_contention_rand_test`.
-|IHI 0022E A3.2.1
+|bench guard; the bound is a bench choice
 |===
 
 *Logged, not graded*: OBS-FWD-ORDER-HOLD, per half: the READY of the system-peripherals input before the LSU accesses and at the window end, and the LSU requests at PR-OUT and the LSU responses in the window. Open question: can an open Secure DMA access to one port of the system peripherals hold an LSU access to another port until the DMA access completes? INFO-FWD-ORDER: the clocks from the LSU accesses to the READY drop (`None` without a drop), and the READY-low clocks in the window.

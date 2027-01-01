@@ -279,8 +279,7 @@ FWD_SRAM = SRAM_BASE + 0x0003_0800
 # after the last one.
 FWD_GAP = 4
 FWD_SKEWS = tuple(range(-2, FWD_OUT_N + FWD_GAP + 2))
-# The skews that meet the control by construction: 1 to FWD_GAP + 1
-# (``_fwd_collide``).
+# The skews aimed to meet the control: 1 to FWD_GAP + 1 (``_fwd_collide``).
 FWD_COLL_MIN = FWD_GAP + 1
 # smn_outbound_ready_stall_i bits: [0] holds AW READY low, [2] AR READY.
 STALL_AW = 0b001
@@ -1632,10 +1631,10 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         issues the SRAM access so that its response is due ``skew`` clocks
         after the first outbound one. At skew 1 it can meet the second outbound
         response: whichever goes first, the other goes in the gap. At skews 2
-        to FWD_GAP + 1 it is due in the gap. So FWD_COLL_MIN skews per kind
-        meet the control for any order of the two responders; a tie with the
-        first or the last outbound response (skews 0 and FWD_GAP + 2) can also
-        meet it and is not relied on.
+        to FWD_GAP + 1 it is due in the gap. So FWD_COLL_MIN skews per kind are
+        aimed to meet the control. The aim uses the measured latencies, so a
+        trial can miss. A tie with the first or the last outbound response
+        (skews 0 and FWD_GAP + 2) can also meet the control, and counts.
         """
         pin = self.pin_s
         sram_lat = {}
