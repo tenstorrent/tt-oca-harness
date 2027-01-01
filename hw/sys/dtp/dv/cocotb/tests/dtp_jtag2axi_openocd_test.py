@@ -12,9 +12,10 @@ from seq_lib.dtp_jtag2axi_openocd_test_seq import dtp_jtag2axi_openocd_test_seq
 
 @pyuvm.test()
 class dtp_jtag2axi_openocd_test(dtp_base_test):
-    """On every bridge OpenOCD, set up as the Programmer's Guide gives, fails to examine the
-    target, reads DTMCS, recovers from busy DMI statuses, and completes System Bus Access
-    writes and reads at every access size through ``riscv dmi_write`` and ``riscv dmi_read``.
+    """On every bridge OpenOCD, set up as the Programmer's Guide gives, finds the scan
+    chain of its setup, fails to examine the target, reads DTMCS, recovers from busy DMI
+    statuses, and completes System Bus Access writes and reads at every access size through
+    ``riscv dmi_write`` and ``riscv dmi_read``.
     """
 
     use_axi_scoreboard = True
@@ -34,6 +35,7 @@ class dtp_jtag2axi_openocd_test(dtp_base_test):
         "CHK-J2A-BUS-REQ",
     )
     axi_checker_target_required_ids = (
+        "CHK-J2A-OCD-CHAIN",
         "CHK-J2A-OCD-SESSION",
         "CHK-J2A-OCD-EXAMINE",
         "CHK-J2A-OCD-DTMCS",

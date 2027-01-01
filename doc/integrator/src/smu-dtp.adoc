@@ -77,6 +77,25 @@ dtp #(
 == Constraints
 
 * JTAG interface: 10-50 MHz TCK frequency
+* The JTAG2AXI bridges need no minimum ratio of the system clock (`clk_i`, which
+  is `clk_smu_i` in the SMU) to TCK. The system clock can be slower than TCK, and
+  it can stop while TCK runs. A debugger sees the difference in the DMI
+  operations of a bridge:
+** System clock slower than TCK: an operation needs more Run-Test/Idle cycles
+   before the next DMI scan. The number of cycles grows with the ratio of the TCK
+   frequency to the system clock frequency.
+** System clock stopped: an operation stays in progress. It completes after the
+   system clock runs again. A DMI scan during the stop can read the busy status
+   (3).
+** The busy status stays 3 until a DTMCS scan with `dmireset` set or a DMI scan
+   with `op` 3 clears it. The debugger then uses more Run-Test/Idle cycles. For
+   the procedure, see
+ifdef::backend-html5[]
+xref:ocah-programmer-guide::index.adoc#dtp-jtag2axi-access[JTAG2AXI Bridge Access].
+endif::backend-html5[]
+ifdef::backend-pdf[]
+https://docs.tenstorrent.com/tt-oca-harness/ocah-programmer-guide/latest/index.html#dtp-jtag2axi-access[JTAG2AXI Bridge Access].
+endif::backend-pdf[]
 * JTAG pads: `pwr_on_rst_ni` (`powergood_stable` at the SMU) releases
   asynchronously to TCK, and every TAP must still be in Test-Logic-Reset on the
   next TCK edge after release. While no debugger drives the PTAP pins, hold:
@@ -100,7 +119,8 @@ dtp #(
   TDO retiming flop races the power-on release, which is harmless only because
   TDO is not driven in Test-Logic-Reset.
 * Cross trigger signals synchronized to system clock
-* DTP remains active during clock stop for debug access
+* DTP remains active during clock stop for debug access. The TAP runs on TCK, but
+  JTAG2AXI accesses wait until `clk_smu_i` runs again.
 * External CTP signals require pad ring integration with ESD protection
 
 [[stap-scan-chain-topology]]
