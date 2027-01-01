@@ -2604,7 +2604,7 @@ class sep_cpu_reset_entry_test(sep_base_test):
         mark = await self._scope_leg("TRST", "default", mark)
         ep, mark = await self._cpu_reset(_arm_a2)
         pc, marker, _ = await self._entry(ep, mark, "re-arm A2")
-        # Precondition of the last sub-leg: the TDR holds A2 before its TAP reset.
+        # Precondition of the ndmreset leg and of the last sub-leg: the TDR holds A2.
         armed = (pc, marker, ep.dis_at_rise) == (self.a2, "M2", 0) and self._fetch_covers(
             ep, self.a2
         )
