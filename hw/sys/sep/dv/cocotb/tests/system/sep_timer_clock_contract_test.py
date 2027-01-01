@@ -130,6 +130,14 @@ WDOG_BARK_THOLD" (``vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/README.md:
   read.
 * CHK-WKUP-TIME. In each wakeup run, ``|dcount x (p + 1) - E_wdt| <= p + A_c``
   (``p``: the prescaler; ``p`` covers the tick phase at the two reads).
+* CHK-WKUP-READ-SET. Paths are in ``vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/``.
+  The wakeup timer counts up (``README.md:13-15``), by one per ``p + 1`` ``clk_wdt_i``
+  ticks (``README.md:31-32``), and the ``WKUP_CTRL`` write that enables it resets the
+  prescaler count (``doc/registers.md:42``). Each hi/lo/hi count read of a wakeup run
+  (``doc/programmers_guide.md:30-46``) is at or above the read before it, the first one
+  at or above the preload, and at or below
+  ``preload + E(enable write issue, read done) // (p + 1)``. The upper bound takes
+  no allowance: a lagging copy is never above the live count.
 * Exact early bound (CHK-WDT-ORDER, CHK-WDT-MAX, CHK-WKUP-WIDE). On the
   ``clk_i`` edge where the bark line, the bite request or the wakeup bit of
   ``aon_wkup_probe_o`` first rises, the count tap (``wdt_wdog_count_o``, or the
@@ -407,7 +415,8 @@ bite request holds, a ``wdt_rst_ni_i`` pulse clears it (CHK-BITE-CLEAR).
 
 Checkers: CHK-REFCNT-RATE, CHK-REFCNT-PHASE, CHK-REFCNT-WRITE, CHK-REFCNT-LOW-CARRY,
 CHK-REFCNT-RESET, CHK-REFCNT-SPACED, CHK-WDT-ORDER, CHK-WDT-THOLD-MONO, CHK-WDT-MAX,
-CHK-WDT-INTRTEST, CHK-WKUP-WIDE, CHK-WKUP-LATER, CHK-WDT-SHAPE, CHK-WDT-COHERENT,
+CHK-WDT-INTRTEST, CHK-WKUP-WIDE, CHK-WKUP-LATER, CHK-WKUP-READ-SET,
+CHK-WDT-SHAPE, CHK-WDT-COHERENT,
 CHK-REGWEN-STICKY, CHK-REGWEN-HOLD, CHK-REGWEN-WDTRST, CHK-REGWEN-COLD, CHK-BITE-CLEAR,
 CHK-BITE-HOLD, CHK-WDT-RATE, CHK-WDT-BARK-TIME, CHK-WKUP-TIME, CHK-REGWEN-LOCK-SCOPE, CHK-WDT-PET,
 CHK-WDT-PET-HOLD, CHK-WDT-PET-BITE, CHK-WDT-THOLD-ZERO, CHK-WDT-THOLD-BELOW, CHK-WKUP-PRESC-MAX,
@@ -461,6 +470,7 @@ from env.sep_fcov_gate import (
 from env.sep_field_compare import field_compare
 from env.sep_seeded_rng import SepSeededRng
 from env.sep_spec_tables import agg_from_pic
+from env.sep_wkup_count_check import wkup_count_bounds
 from sep_base_test import sep_base_test
 from sep_reg_meta import SEP_CPU_CTRL, WDT_TIMER
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, capture_resp_handshake, take_handshake
@@ -794,6 +804,7 @@ class sep_timer_clock_contract_test(sep_base_test):
         "CHK-WDT-INTRTEST",
         "CHK-WKUP-WIDE",
         "CHK-WKUP-LATER",
+        "CHK-WKUP-READ-SET",
         "CHK-WDT-SHAPE",
         "CHK-WDT-COHERENT",
         "CHK-REGWEN-STICKY",
@@ -2553,6 +2564,7 @@ class sep_timer_clock_contract_test(sep_base_test):
         probe = cocotb.top.aon_wkup_probe_o
         events = {"wkup": (lambda: self.rd(probe, 1 << 32) >> 32, lambda: self.rd(probe, M32))}
         watch = cocotb.start_soon(self._rise_counts(rise, events))
+        t_wr = self._now()
         await self._wr(WKUP_CTRL, ctrl | WKUP_EN)
         t_en = self._now()
         passes = []
@@ -2565,7 +2577,13 @@ class sep_timer_clock_contract_test(sep_base_test):
             t_st = self._now()
             cnt, t_c = await self._wkup_count()
             passes.append({"st": int(bool(st & WKUP_BIT)), "count": cnt, "t": t_st, "tc": t_c})
-            assert cnt >= prev, f"{tag}: wakeup count fell 0x{prev:x} -> 0x{cnt:x}"
+            edges = self._edges("clk_wdt_i", t_wr, self._now())
+            low, top = wkup_count_bounds(prev, pre, edges, p)
+            if not low <= cnt <= top:
+                raise AssertionError(
+                    f"CHK-WKUP-READ-SET FAIL: run={tag} p={p} preload=0x{pre:x} "
+                    f"read={len(passes)} count=0x{cnt:x} bounds=[0x{low:x},0x{top:x}]"
+                )
             prev = cnt
             if passes[-1]["st"]:
                 break
@@ -2575,6 +2593,15 @@ class sep_timer_clock_contract_test(sep_base_test):
                     f"did not set within {limit} clk_i cycles (last count 0x{cnt:x})"
                 )
         watch.kill()
+        self.logger.info(
+            "CHK-WKUP-READ-SET PASS: run=%s p=%d preload=0x%x reads=%d last=0x%x last_bound=0x%x",
+            tag,
+            p,
+            pre,
+            len(passes),
+            prev,
+            top,
+        )
         counts = [x["count"] for x in passes]
         d_pass = max([b - a for a, b in zip(counts, counts[1:])] or [0])
         return {
