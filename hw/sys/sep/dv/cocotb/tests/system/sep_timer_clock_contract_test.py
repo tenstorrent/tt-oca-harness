@@ -138,7 +138,12 @@ WDOG_BARK_THOLD" (``vendor/lowRISC/opentitan/upstream/hw/ip/aon_timer/README.md:
   (``doc/programmers_guide.md:30-46``). It is at or above the read before it, the first one
   at or above the preload, and at or below
   ``preload + E(enable write issue, read done) // (p + 1)``. The upper bound takes
-  no allowance: a lagging copy is never above the live count.
+  no allowance: a lagging copy is never above the live count. A read above the upper
+  bound is the carry case when its high word equals the high word of the upper bound and
+  the count minus 2^32 is at or above the lower bound. It is logged as a FAIL and the
+  leaf goes on, so the later checks also run; the leaf fails at its end, or with the next
+  check that fails. No bound uses the value of that read. Every other read outside the
+  bounds ends the leaf at once.
 * Exact early bound (CHK-WDT-ORDER, CHK-WDT-MAX, CHK-WKUP-WIDE). On the
   ``clk_i`` edge where the bark line, the bite request or the wakeup bit of
   ``aon_wkup_probe_o`` first rises, the count tap (``wdt_wdog_count_o``, or the
@@ -2596,7 +2601,9 @@ class sep_timer_clock_contract_test(sep_base_test):
         await self._wr(WKUP_CTRL, ctrl | WKUP_EN)
         t_en = self._now()
         passes = []
-        rereads = 0
+        reads = rereads = 0
+        recorded = len(self.read_set_fails)
+        after_bad = False
         gap = thr - pre
         limit = (gap + 64) * (p + 1) * P_W * 8
         start = self.pins.count["clk_i"]
@@ -2605,38 +2612,59 @@ class sep_timer_clock_contract_test(sep_base_test):
             st = await self._rd(INTR_STATE)
             t_st = self._now()
             cnt, t_c, reread = await self._wkup_count()
+            reads += 1
             rereads += reread
-            passes.append({"st": int(bool(st & WKUP_BIT)), "count": cnt, "t": t_st, "tc": t_c})
             edges = self._edges("clk_wdt_i", t_wr, self._now())
             low, top = wkup_count_bounds(prev, pre, edges, p)
             if not low <= cnt <= top:
-                raise AssertionError(
+                msg = (
                     f"CHK-WKUP-READ-SET FAIL: run={tag} p={p} preload=0x{pre:x} "
-                    f"read={len(passes)} reread={int(reread)} count=0x{cnt:x} "
+                    f"read={reads} reread={int(reread)} count=0x{cnt:x} "
                     f"bounds=[0x{low:x},0x{top:x}]"
                 )
-            prev = cnt
-            if passes[-1]["st"]:
-                break
+                if not (low <= cnt - (1 << 32) and cnt >> 32 == top >> 32):
+                    raise AssertionError(msg)
+                # The pass is left out: ``prev``, the pass list and every bound made from
+                # it hold good counts only. The expired status is sticky, so the next
+                # pass still shows it.
+                self.logger.error(msg)
+                self.read_set_fails.append(msg)
+                after_bad = True
+            else:
+                passes.append(
+                    {
+                        "st": int(bool(st & WKUP_BIT)),
+                        "count": cnt,
+                        "t": t_st,
+                        "tc": t_c,
+                        "after_bad": after_bad,
+                    }
+                )
+                after_bad = False
+                prev = cnt
+                if passes[-1]["st"]:
+                    break
             if self.pins.count["clk_i"] - start > limit:
                 raise AssertionError(
                     f"CHK-WKUP-WIDE FAIL: run={tag} p={p} thr=0x{thr:x}: the expired status "
-                    f"did not set within {limit} clk_i cycles (last count 0x{cnt:x})"
+                    f"did not set within {limit} clk_i cycles (last count 0x{prev:x})"
                 )
         watch.kill()
-        self.logger.info(
-            "CHK-WKUP-READ-SET PASS: run=%s p=%d preload=0x%x reads=%d rereads=%d last=0x%x "
-            "last_bound=0x%x",
-            tag,
-            p,
-            pre,
-            len(passes),
-            rereads,
-            prev,
-            top,
-        )
-        counts = [x["count"] for x in passes]
-        d_pass = max([b - a for a, b in zip(counts, counts[1:])] or [0])
+        if len(self.read_set_fails) == recorded:
+            self.logger.info(
+                "CHK-WKUP-READ-SET PASS: run=%s p=%d preload=0x%x reads=%d rereads=%d last=0x%x "
+                "last_bound=0x%x",
+                tag,
+                p,
+                pre,
+                reads,
+                rereads,
+                prev,
+                top,
+            )
+        # A step over a pass that was left out spans two passes and is not one pass advance.
+        steps = [b["count"] - a["count"] for a, b in zip(passes, passes[1:]) if not b["after_bad"]]
+        d_pass = max(steps or [0])
         return {
             "rise": rise,
             "passes": passes,
@@ -4024,6 +4052,7 @@ class sep_timer_clock_contract_test(sep_base_test):
         self.dbg_cell = vcs and full_cpu
         self.n_dbg = 0
         self.n_bite_clear = 0
+        self.read_set_fails: list[str] = []
         # The full-CPU testlist entry passes +sep_require_full_cpu: there the dbg_rstb_i
         # cell is required, so a build or simulator without it fails the leaf.
         if "sep_require_full_cpu" in cocotb.plusargs and not self.dbg_cell:
@@ -4199,11 +4228,16 @@ class sep_timer_clock_contract_test(sep_base_test):
                 self.nospur_win[name] = (m0, (self.nospur_req.mark(), self.nospur_alert.mark()))
             await self._grade_no_spurious()
             self._grade_bite_hold()
-        except BaseException:
+            if self.read_set_fails:
+                raise AssertionError("; ".join(self.read_set_fails))
+        except BaseException as exc:
             # A failing leaf drops every held cell of its owner.
             await RisingEdge(cocotb.top.clk_i)
             self._tc_write(self._tc | TIMER_CONTRACT_PASS_DROP)
             self._gate(False)
+            recorded = "; ".join(self.read_set_fails)
+            if isinstance(exc, Exception) and recorded not in str(exc):
+                raise AssertionError(f"{str(exc) or repr(exc)}; recorded: {recorded}") from exc
             raise
         await self._tc_release()
         self._gate(False)
