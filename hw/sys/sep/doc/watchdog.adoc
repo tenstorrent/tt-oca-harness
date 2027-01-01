@@ -22,6 +22,8 @@ The `sep_wdt_wrap` module integrates the OpenTitan `aon_timer` IP as the watchdo
 
 The register path described above is reset by cold reset (`rst_ni`), like the crossbar that drives it. The `aon_timer`, including its registers, and its alert receivers are reset by the SEP watchdog reset (`rst_wdt_ni`, driven by `sep_wdt_reset_no` of the SEP Reset Controller), which asserts on cold reset and on every watchdog reset. A `prim_sync_reset` synchronizes it to the dedicated watchdog clock (`clk_wdt_i`) to produce the `rst_aon_ni` reset for the timer domain. SEP ties `wdt_debug_sleep_mode_i` low, so the timer keeps counting while the CPU is halted in debug and `WDOG_CTRL.pause_in_sleep` has no effect. Life-cycle escalation is tied to its inactive state. Alert receivers are initialized to the idle encoding to avoid spurious integrity errors. Their alert pulses and integrity failures are ORed into `wdt_alert_o`, which drives PIC source 13.
 
+An access to the watchdog registers that is in progress when the watchdog reset asserts, or that is issued while the watchdog reset is held, can receive no response. In that case, later accesses to these registers from every initiator that can reach them stall until the cold reset that must follow every watchdog reset.
+
 == Bark Interrupt and Bite Reset
 
 The wrapper exports two signals: `intr_wdog_timer_bark_o`, the watchdog bark interrupt, and `wdt_timer_rst_req_o`, the bite reset request. The bark and bite thresholds are independent: each fires once the watchdog count reaches its own threshold, whether or not the other has fired. Clearing the bark does not stop the bite; only resetting the watchdog count does.
