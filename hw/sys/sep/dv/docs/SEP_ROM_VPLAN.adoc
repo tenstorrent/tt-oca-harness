@@ -3310,7 +3310,7 @@ Where the specification contradicts itself or leaves a value undefined, the leaf
 [cols="3,2,5",options="header"]
 |===
 |Test |Checker |Contract
-|`sep_rom_observer_smoke_test` |`CHK-OBS-RETIRE` |The observer's retirement count equals the `cpu_trace_mon` count within one, and no trap is recorded.
+|`sep_rom_observer_smoke_test` |`CHK-OBS-RETIRE` |The observer's retirement count equals the `cpu_trace_mon` count within one, and the only traps recorded are the NMIs of the BL1 locked-fuse reads, one per `LOCK_RD_NMI=` line and all after the hand-off `mret`.
 |`sep_rom_observer_smoke_test` |`CHK-OBS-KEEP` |The keep filter retains stores, fences and SYSTEM instructions.
 |`sep_rom_observer_smoke_test` |`CHK-OBS-RESET-VECTOR` |The first retirement is at `_start` = 0x10040000, the Boot ROM base. Spec: "The core enters at `_start` in the Boot ROM."
 |`sep_rom_observer_smoke_test` |`CHK-OBS-STATUS-ENCODE` |More than five pre-mret words carry the STATUS_ENCODE BL0 layout, which proves the cold_scratch[1] lane. Spec: "every `STATUS_OUT()` encoded status word lands here".
