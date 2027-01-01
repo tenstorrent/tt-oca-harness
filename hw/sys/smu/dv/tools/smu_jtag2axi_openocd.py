@@ -8,8 +8,8 @@
         --tck-khz 1000 5000 10000 --memory-base 0xC0068000 --output-dir out
 
 One OpenOCD process runs for each bridge and each TCK rate, with the setup of the DTP
-Programmer's Guide. Each process checks the primary TAP's IDCODE, the failed examine, DTMCS
-and ``sbcs``, and then runs a seeded plan of System Bus Accesses:
+Programmer's Guide. Each process checks the scan chain, the failed examine, DTMCS and
+``sbcs``, and then runs a seeded plan of System Bus Accesses:
 
 * SMC fabric: a write and a read at each access size in memory and in one register, and a
   block that is loaded and read back. ``--fabric-disabled`` expects a bus error instead.
@@ -57,6 +57,7 @@ from dtp_openocd_session import (  # noqa: E402
 )
 from dtp_types import (  # noqa: E402
     DTP_EXPECTED_DTMCS,
+    DTP_IR_CAPTURE_PATTERN,
     DTP_IR_WIDTH,
     JTAG2AXI_TARGETS,
     unpack_dtmcs,
@@ -296,7 +297,15 @@ def session_checks(
             },
             {"returncode": 0, "accesses": step_count, "unexpected_errors": []},
         ),
-        Check("ptap idcode", {"idcode": log.ptap_idcode}, {"idcode": idcode}),
+        Check(
+            "scan chain",
+            {
+                "idcode": log.ptap_idcode,
+                "ir_capture": log.ptap_ir_capture,
+                "faults": log.chain_faults,
+            },
+            {"idcode": idcode, "ir_capture": DTP_IR_CAPTURE_PATTERN, "faults": []},
+        ),
         Check(
             "examine",
             {

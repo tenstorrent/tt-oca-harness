@@ -3999,9 +3999,9 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
         (
             "CHK-J2A-OCD-RUNNER",
             "CHK-J2A-OCD-RUNNER",
-            "the emulation runner exits 0 after one OpenOCD process on each bridge: IDCODE, the "
-            "failed examine, DTMCS, sbcs, and every planned access, the block load and the block "
-            "verify included, end as planned",
+            "the emulation runner exits 0 after one OpenOCD process on each bridge: the scan "
+            "chain, the failed examine, DTMCS, sbcs, and every planned access, the block load and "
+            "the block verify included, end as planned",
         ),
         (
             "CHK-J2A-OCD-PORT-COUNT",
