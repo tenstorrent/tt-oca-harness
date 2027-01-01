@@ -1067,9 +1067,9 @@ Observation probe groups:
   (the AR at the source word of CHK-DMA-KM-SRC, the AW or AR at the word of
   CHK-DMA-KM-MBOX, the AR or AW at each target of CHK-DMA-NOTCONN, the
   filter-write AW and B of CHK-DMA-FILT-WR, no AR, AW, W or B in the two edges
-  after the marks of each marker line for GUARD-DMA-EP-MARK, and the AR, AW, W
-  and B counts of each extension-port leg, logged in INFO-DMA-BEATS-AFTER-ERR),
-  `sep_dma_zero_fill_rand_test` (the AR, AW,
+  after the marks of each marker line for GUARD-DMA-EP-MARK, and, in the
+  `_slverr` entry, the AR, AW, W and B counts of each extension-port leg, logged
+  in INFO-DMA-BEATS-AFTER-ERR), `sep_dma_zero_fill_rand_test` (the AR, AW,
   W and B beats of each fill and copy window from GO to BUSY=0 for
   CHK-DMA-ZERO-BEAT, CHK-DMA-ZERO-WIN-ERR, CHK-DMA-ZERO-WIN-LOCK,
   CHK-DMA-ZERO-OPC, CHK-DMA-ZERO-HS, CHK-DMA-ALIAS-FORM and
@@ -2346,8 +2346,9 @@ Exceptions (a closed set):
   CHK-DMA-KM-SRC, the AW or AR at the word of CHK-DMA-KM-MBOX, the AR or AW at
   each target of CHK-DMA-NOTCONN, the filter-write AW and B of
   CHK-DMA-FILT-WR, no AR, AW, W or B in the two edges after the marks of each
-  marker line for GUARD-DMA-EP-MARK, and the AR, AW, W and B counts of each
-  extension-port leg, logged in INFO-DMA-BEATS-AFTER-ERR; status tap read for X/Z only),
+  marker line for GUARD-DMA-EP-MARK, and, in the `_slverr` entry, the AR, AW, W
+  and B counts of each extension-port leg, logged in INFO-DMA-BEATS-AFTER-ERR;
+  status tap read for X/Z only),
   `sep_dma_zero_fill_rand_test` (the master
   beats of each fill and copy window for CHK-DMA-ZERO-BEAT,
   CHK-DMA-ZERO-WIN-ERR, CHK-DMA-ZERO-WIN-LOCK, CHK-DMA-ZERO-OPC,

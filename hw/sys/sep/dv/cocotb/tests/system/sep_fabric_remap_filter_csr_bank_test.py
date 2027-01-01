@@ -6,9 +6,10 @@ Combined-per-group CSR sweep over the SEP System-block fabric banks on the CPU-L
 AXI master (no_cpu): local-master alias-remap, AP/STEE output-remap, and the
 inbound/outbound filter config banks. Proves field R/W + 64-bit upper-word access +
 the FILTER write-once-set lock (FILTER_CONFIG locked[63]) + the RO data_bus_width
-field. Every word the field sweep writes is read first, and the value written
-differs from that observed pre-write value, so each readback shows a change of
-DUT state on every seed; the alias START_lo write is also confined to its field.
+field. Every word the field sweep writes is read first, and the value of its
+first write differs from that observed pre-write value, so the readback of that
+write shows a change of DUT state on every seed; the alias START_lo write is
+also confined to its field.
 The alias-remap REGION_ATTRS valid[63] is plain R/W (clearable), not woset; only
 the filter locked bit is woset (CHK-VALID-RW vs CHK-WOSET). Last, every entry of
 both filter banks is locked (CHK-LOCK-ALL) and a cold reset that asserts
@@ -845,9 +846,10 @@ class sep_fabric_remap_filter_csr_bank_test(sep_base_test):
 
         AxLEN 0, INCR, lock 0, qos 0, AxUSER = SEP's ID, AxREGION = addr[31:28],
         AxPROT 0b001 (AXPROT_LSU), AxCACHE 0b0000, ID 0. The addresses used lie
-        outside region 12, which crt0 sets side-effect in mrac, so the LSU drives
-        AxCACHE 0b0000 on them (hw/sys/sep/doc/cpu.adoc, LSU AxCACHE). Returns the sequence and the (rresp, rid,
-        rlast) of every R beat the s_axi monitor saw during the access.
+        outside region 12. crt0 sets every other region side-effect in mrac, so the
+        LSU drives AxCACHE 0b0000 on them (hw/sys/sep/doc/cpu.adoc, LSU AxCACHE).
+        Returns the sequence and the (rresp, rid, rlast) of every R beat the s_axi
+        monitor saw during the access.
         """
         mon = self.env.axi_monitor
         seq = SepAxiAccessSeq(

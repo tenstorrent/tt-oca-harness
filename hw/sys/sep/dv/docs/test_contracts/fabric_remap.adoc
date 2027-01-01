@@ -274,7 +274,7 @@ INCR bursts of more than two beats are not driven.
 *Test Procedure*:
 
 [arabic]
-. Write each bank and require the readback to differ from the observed pre-write. Each written word is read first; when the seeded pattern equals that value under the word's R/W field mask, every R/W bit of the pattern is inverted, so a pattern equal to the reset value cannot hide a register that ignores the write. The `FILTER_CONFIG` R/W fields then take the complement of the written word and are read back.
+. Write each bank and require the readback to differ from the observed pre-write. Each written word is read first; when the seeded pattern equals that value under the word's R/W field mask, every R/W bit of the pattern is inverted, so a pattern equal to the reset value cannot hide a register that ignores the write. The `FILTER_CONFIG` R/W fields then take the complement of the written word and are read back. After their first writes and before the filter writes, the four AP and STEE words are read again, then each is written a second time with its own value, and all four are read after each of these writes (CHK-AP-STEE-RW).
 . Prove RO `data_bus_width` ignores writes on both filters. The same write inverts every bit of `group_id`; the R/W fields must read back as written, then the entry is written back to its pre-write value and read back (`CTRL-RO-RESTORE seen: <bank> e<n> pass=<first|graded> wrote=0x<v> read=0x<v> field_mask=0x<m>`; a readback other than the pre-write R/W fields logs `CTRL-MISSING RO-RESTORE` and fails the leaf).
 . Write a distinct pattern into every entry of each bank, then read all of them back, and require each to hold its own pattern.
 . Set and try to clear the alias `valid` bit; it clears.
@@ -3530,7 +3530,7 @@ The open tests keep the rest. Functional coverage: `sep_filter_match_cg` (`cp_fa
 *Test Procedure*:
 
 [arabic]
-. Print `SEED seed=<S>` and one `DRAW` line per drawn value. Bring up with the LSU splice. Program inbound filter entry 0 to admit the SMN inbound accesses (window, AxUSER source ID, NS).
+. Print `SEED seed=<S>` and the drawn settings in `DRAW` lines (the AxUSER values, the stall and hold percents, the longest hold, the transaction, burst and job counts, the longest burst, the offset range, the same-ID AxID and its count). The draws of each transaction (AxID, data, read or write, burst length, start delay) and of the responder delay stream have no `DRAW` line; the seed reproduces them. Bring up with the LSU splice. Program inbound filter entry 0 to admit the SMN inbound accesses (window, AxUSER source ID, NS).
 . Singles. The LSU, the DMA and the SMN inbound master each issue single accesses to their own slot of the outbound page (CHK-LSU-PATH, CHK-DMA-PATH, CHK-SYSIF-NO-OUTBOUND-PATH).
 . Bursts. The SMN inbound master issues the drawn number of write and read INCR bursts of 2 to the drawn maximum beats; the CPU masters and the DMA issue single-beat transactions only (`hw/sys/sep/doc/fabric.adoc:38-39`). Each read burst returns its beats with RLAST on the last beat only (CHK-SYSIF-NO-OUTBOUND-PATH); the burst lengths, the B and R counts and the responses are logged (INFO-SYSIF-BURST).
 . Concurrent phases. Write, read and mixed phases with all three masters, then each pair, under the drawn READY stalls and the opening response hold (CHK-CONC-ALL, CHK-RESP-ROUTE); the drawn response holds run too and are logged only, as clocks; each phase with both the LSU and the DMA has a request of each outstanding at the port at once (CHK-LSU-DMA-OVERLAP).
@@ -4093,7 +4093,7 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 |reach control
 |GUARD-INB-BP-LIVE
 |Every access of a hold completes within its bound after the release; no X or Z on a handshake.
-|IHI 0022 A3.2.1
+|IHI 0022E A3.2.1
 |CTRL-INB-BP-PRIME
 |Before the write set, each register reads back, under its software mask, the complement of its final value written to it, so a held write that never lands cannot match; else `CTRL-MISSING INB-BP-PRIME`. Line: `CTRL-INB-BP-PRIME seen: <n> cell(s) primed off their final value`.
 |reach control
@@ -4178,17 +4178,17 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 |Each request gets one response with its own ID, all OKAY. The ID-1 response comes after the release: the access carries AxCACHE 0b0000 (Device Non-bufferable), so its response comes from the final destination, which does not respond before it accepts the address. The ID-2 and ID-3 responses can come in the stall (INFO-FWD-HOL). The ID-1 store shows one AW and one W beat at PR-OUT, with its data and the strobes of its four bytes. The ID-1 read returns the outbound word and the ID-2 and ID-3 reads their scratch values; each scratch word reads back the value written to it. Evidence: `CHK-FWD-STALL PASS: one OKAY response per request on IDs 1..3, no ID-1 response before the release (b, r), ...; store at PR-OUT aw=[...] w=[...]; ...`.
 |IHI 0022E A3.4.4, A5.1, A4.4.1 (Device Non-bufferable: "The write response must be obtained from the final destination.", "Read data must be obtained from the final destination."), Table A4-5 (AxCACHE 0000) and A3.3.1 (no BVALID before AWREADY, no RVALID before ARREADY); `hw/sys/sep/doc/cpu.adoc:123-127` (the LSU drives AxCACHE 0b0000 to a side-effect region; SEP forwards it unchanged); `hw/sys/sep/doc/fabric.adoc:186-194` (outbound routing); `docs/SEP_TB_ARCH.adoc`, "Outbound responder response control", request-side hooks (responder read data); RDL software masks
 |CTRL-FWD-COLL
-|For reads and for writes, in at least 5 of the 11 trials the SRAM R (B) handshake at the `s_axi` pins falls between the first and the last outbound one. The 5 are skews 1 to 5: at skew 1 the SRAM response can meet the second outbound one and either order is a hit, and at skews 2 to 5 it is due in the gap before the third. Evidence: `CTRL-FWD-COLL seen: trials=22 r_interleaved=<n> b_interleaved=<n> min=5 r_hits_per_skew={...} b_hits_per_skew={...} ...`, each `<n>` 5 or more.
+|For reads and for writes, in at least 5 of the 11 trials the SRAM R (B) handshake at the `s_axi` pins falls between the first and the last outbound one. Skews 1 to 5 are aimed to meet this: at skew 1 the SRAM response can meet the second outbound one and either order is a hit, and at skews 2 to 5 it is due in the gap before the third. A hit at skew 0 or 6, a tie with the first or the last outbound response, also counts. Fewer than 5 hits for reads or for writes fail the leaf with `CTRL-MISSING FWD-COLL`: the leaf did not show the interleave, and the miss alone shows no design failure. Evidence: `CTRL-FWD-COLL seen: trials=22 r_interleaved=<n> b_interleaved=<n> min=5 r_hits_per_skew={...} b_hits_per_skew={...} ...`, each `<n>` 5 or more.
 |reach control
 |CHK-FWD-COLL
 |Every response of every trial, the calibration trials included, is OKAY and the count matches; each outbound read returns its own responder word, each SRAM read the SRAM value; the SRAM word reads back its last value.
-|IHI 0022 A3.4.4, A6
+|IHI 0022E A3.4.4, A5.1, A5.3.1, A6
 |CTRL-FWD-DMA-CONC
 |After the GO write PR-OUT shows AR VALID; over the stall window PR-OUT shows AR VALID and no AR handshake of the DMA source or the LSU outbound word, and PR-OUT-RSP no R beat; each of the three LSU loads is offered or taken at `s_axi` before the release; after the release PR-OUT shows both AR handshakes.
 |reach control
 |CHK-FWD-DMA
 |Every STATUS read of the poll answers OKAY, the last one reads DONE 1 and ERROR 0, and ERROR_CODE reads 0; after the RW1C write of DONE, STATUS reads DONE 0 and BUSY 0; the destination word holds the responder word of the source address.
-|IHI 0022 A3.4.4; `hw/sys/sep/doc/dma.adoc:146-149`; RDL `STATUS`, `ERROR_CODE`; `docs/SEP_TB_ARCH.adoc`, "Outbound responder response control", request-side hooks (responder read data)
+|IHI 0022E A3.4.4; `hw/sys/sep/doc/dma.adoc:146-149`; RDL `STATUS`, `ERROR_CODE`; `docs/SEP_TB_ARCH.adoc`, "Outbound responder response control", request-side hooks (responder read data)
 |GUARD-FWD-DMA-RANGE
 |The enabled memory range reads back valid and covers the source and destination words.
 |`vendor/lowRISC/opentitan/overlay/regs/secure_dma/regs/secure_dma.rdl:121`, `:129`, `:136` (`ENABLED_MEMORY_RANGE_BASE`, `ENABLED_MEMORY_RANGE_LIMIT` inclusive, `RANGE_VALID`)
@@ -4203,7 +4203,7 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 |IHI 0022E A3.4.4 (one B per write burst), A3.4.1 (AxLEN + 1 beats per read burst), A3.2.2 (RLAST on the last beat)
 |GUARD-FWD-LIVE
 |Every access of the legs completes within its bound. Evidence: `GUARD-FWD-LIVE seen: waits=<n> closest_use=<u>/limit=20000 seed=<s>`, one line for all forward legs of `sep_outbound_contention_rand_test`.
-|IHI 0022 A3.2.1
+|IHI 0022E A3.2.1
 |===
 
 *Logged, not graded*: INFO-FWD-HOL and INFO-FWD-DMA-HOL (scratch responses during the stall window; AXI does not order responses of different IDs).
@@ -4752,7 +4752,7 @@ Each entry of this bucket is an extension leg of an open test. It runs in the te
 |IHI 0022E A3.4.3, A3.4.4, A5.1; `hw/sys/sep/regs/blocks/sep_scratch/sep_scratch.rdl`; `hw/sys/sep/doc/dma.adoc:143-149`
 |GUARD-FWD-LIVE
 |Every access of the leg completes within its bound. Evidence: `GUARD-FWD-LIVE seen: waits=<n> closest_use=<u>/limit=20000 seed=<s>`, one line for all forward legs of `sep_outbound_contention_rand_test`.
-|IHI 0022 A3.2.1
+|IHI 0022E A3.2.1
 |===
 
 *Logged, not graded*: OBS-FWD-ORDER-HOLD, per half: the READY of the system-peripherals input before the LSU accesses and at the window end, and the LSU requests at PR-OUT and the LSU responses in the window. Open question: can an open Secure DMA access to one port of the system peripherals hold an LSU access to another port until the DMA access completes? INFO-FWD-ORDER: the clocks from the LSU accesses to the READY drop (`None` without a drop), and the READY-low clocks in the window.

@@ -92,7 +92,8 @@ Checkers:
                    each 256-bit OTBN RND value is a sent word, and the acknowledge and
                    word of the client lane read no X/Z; the AES and KMAC results equal
                    the goldens, and OTBN ``ERR_BITS`` reads 0 after each operation
-                   (``otbn/doc/theory_of_operation.md`` :137).
+                   (``otbn/doc/theory_of_operation.md`` :137). An OTBN client gets at
+                   least one acknowledge after its EXECUTE write.
   CHK-XRST-CLIENT-CLEAR  per client: the request pending in the clear stays 1 with no
                    acknowledge while the driver offers stream-1 words (tvalid = 1),
                    and both vectors read no X/Z there; after the release it is
@@ -929,13 +930,14 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
     async def _client_leg(self) -> None:
         """CHK-XRST-CLIENT: every accepted word and every OTBN RND word is a sent word;
         the AES ciphertext and the KMAC digest equal their goldens; OTBN ``ERR_BITS``
-        reads 0."""
+        reads 0; an OTBN client is acknowledged after its EXECUTE write."""
         open_graded_window(TEST, self.logger)
         for client in self.plan.pre_order:
             bit = CLIENT_BIT[client]
             self._start_feeder(1, self.sent_s)
             self.trace.begin()
             reason = ""
+            self.exec_clk = None
             res: dict = {"result": [], "golden_ok": False}
             try:
                 res = await self._op(client)
@@ -946,11 +948,16 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             words, xz = acked(rows, bit)
             checked = list(words) + list(res.get("rnd_words", []))
             members = sum(1 for w in checked if w in self.sent_s)
-            self.ack_before[client] = len(words)
+            # The OTBN secure wipe after reset also takes URND words, so an OTBN
+            # operation counts only the acknowledges after its EXECUTE write is queued.
+            x = self.exec_clk
+            op_acks = sum(r.cack[bit] == 1 for r in rows if x is None or r.clk > x)
+            self.ack_before[client] = op_acks
             fields = {
                 "client": client,
                 "words_in_sent_set": f"{members}/{len(checked)}",
                 "acks": len(words),
+                "op_acks": op_acks,
                 "xz": xz,
                 "result==golden": _golden_field(client, res),
                 "otbn_err_bits": _err_field(res),
@@ -960,7 +967,7 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             self.chk.ok(
                 "XRST-CLIENT",
                 not reason
-                and len(words) >= 1
+                and op_acks >= 1
                 and xz == 0
                 and members == len(checked)
                 and res["golden_ok"],
@@ -1032,7 +1039,6 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         packer_depth = self.rd(dut.entropy_pool_packer_depth_o)
         await RisingEdge(dut.clk_i)
         new = list(plan.new_pairs)
-        new_s: set[int] = set()
         rise_s1 = [self._next_word() for _ in range(RISE_BEATS)]
         self.sent_s.update(rise_s1)
         rise_s2 = [a0] + [a for a in plan.restart_pairs[1:] for _ in range(2)]
@@ -1064,7 +1070,6 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             await self.ext.source_reset(2)
             self.ext.send(2, [new[0]])
             w = self._next_word()
-            new_s.add(w)
             self.offered.add(w)
             self.ext.send(1, [w])
 
@@ -1101,7 +1106,6 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             self.ext.send(2, [a, a])
         for _ in range(3):
             w = self._next_word()
-            new_s.add(w)
             self.offered.add(w)
             self.ext.send(1, [w])
         done = await self._settle(2, 2 * plan.m_new - 1, SETTLE_CAP)
@@ -1207,7 +1211,7 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         await self._pool_inflight_info()
 
     async def _pool_inflight_info(self) -> None:
-        """A pool DATA read started with the TRNG reset write; its response is logged."""
+        """CHK-XRST-POOL-INFLIGHT: a pool DATA read started with the TRNG reset write."""
         dut = cocotb.top
         w = self._next_word()
         self.ext.send(2, [w, w])
