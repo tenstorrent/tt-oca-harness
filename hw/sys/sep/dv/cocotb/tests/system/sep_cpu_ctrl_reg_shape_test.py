@@ -34,8 +34,8 @@ Contract (``hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc``,
   registers ``TIMEOUT_INTERRUPT``, ``DMA_BUS_ERR_STATUS`` and
   ``PERIPH_BUS_ERR_STATUS`` leaves them at their RDL reset 0; no access of
   this leaf raises a bus fault. A read of each ``sw=w`` register
-  ``TIMEOUT_CLEAR`` and ``TIMEOUT_MODE`` must get a response; its code and data
-  are not graded.
+  ``TIMEOUT_CLEAR`` and ``TIMEOUT_MODE`` must get a response. Its data is not
+  graded; the ``s_axi`` scoreboard requires OKAY.
 * ``REFERENCE_COUNTER.rc`` (RW, 63:0): after a write, polling reads it back at
   or just above the written value ("Write once, then poll this register until
   the readback reflects the written value"). Two writes run: one with bits 63:32
@@ -55,10 +55,13 @@ Checkers:
                   ``hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc:364-369``).
   CHK-NMI-LOCK    ``SEP_NMI_VEC[31:0]`` after each of the 8 locked writes
                   (bits 31:1 the vector before the write, bit 0 zero), and
-                  ``lock`` after each of the 4 lock writes.
+                  ``lock`` after each of the 4 lock writes. At least 4 of the
+                  locked writes drive the low half and at least 4 drive
+                  non-zero bits 63:32.
   CHK-CC-INERT    bit 0 of both sense status registers after the complement
                   write; every write response arrives, the 16 timeout writes
-                  included.
+                  included, and the response of the read of ``TIMEOUT_CLEAR``
+                  and of ``TIMEOUT_MODE``.
   CHK-CC-TIMEOUT-INTR ``TIMEOUT_INTERRUPT[0]`` after the 16 timeout writes
                   equals its RDL reset 0 (``R``, "timeout interrupt status not
                   yet implemented";
@@ -81,7 +84,8 @@ Checkers:
                   ``TIMEOUT_COUNT_DMA``, and each register reads back its last
                   write under its RDL R/W mask. Both return to their RDL reset
                   afterwards. CTRL-CSR-CONC-OVERLAP proves at the master port
-                  that each pair was outstanding together.
+                  that each pair was outstanding together and that AR rose
+                  at its offset.
   CHK-SCR-RESET   both banks after each reset event, against the write model:
                   a ``wdt_rst_ni`` pulse clears the warm bank and the cold
                   bank retains its data; a cold reset clears both
@@ -93,8 +97,10 @@ Checkers:
   CHK-SCR-BYTE    each 1-byte read of a warm scratch register at offsets 1
                   and 3 against that byte of the written word, and the
                   64-bit readback after them against the written word.
-Controls (not counted): CTRL-NMI-STORE, CTRL-SCR-NEIGHBOUR, CTRL-CC-FIELDS-BASE (the
-status registers read their RDL reset before the field-vector leg writes them).
+Controls (not counted): CTRL-NMI-STORE (the vector stores each write before the
+lock; at least 4 of these writes drive bit 0 to 1 and at least 4 drive non-zero
+bits 63:32), CTRL-SCR-NEIGHBOUR, CTRL-CC-FIELDS-BASE (the status registers read
+their RDL reset before the field-vector leg writes them).
 
 The graded window (owner code of this test) is open around the graded
 writes and their readbacks only. The first reads, the writes before the lock,
@@ -188,6 +194,9 @@ N_WRITES = 8  # writes per register class (fixed by the entry)
 LANES = ("64", "lo", "hi")
 # The lanes that reach bit 0 of a register (a high-half write carries no field bit).
 LOW_LANES = ("64", "lo")
+# The lanes that carry bits 63:32.
+HIGH_LANES = ("64", "hi")
+MIN_CLASS_WRITES = 4  # SEP_NMI_VEC writes that carry each drawn class of data bits
 # Bounded waits (environment choices, logged).
 RESET_BOUND = 2_000  # clk_i cycles for a reset tap to read 1 after a pulse
 PULSE_CYCLES = 16  # low width of a wdt_rst_ni or rst_ni pulse
@@ -231,7 +240,7 @@ class _Cfg:
         ]
 
         # SEP_NMI_VEC before the lock: bit 0 set in at least 4 writes and bits
-        # 63:32 non-zero in at least 4.
+        # 63:32 non-zero in at least 4, each on a lane that carries those bits.
         idx = list(range(N_WRITES))
         rng.shuffle(idx)
         bit0 = set(idx[:4])
@@ -243,20 +252,26 @@ class _Cfg:
             if i in bit0:
                 v |= 1
             hi = rng.randrange(1, 1 << 32) if i in upper else 0
-            pre.append(((hi << 32) | v, rng.choice(LANES)))
+            lanes = [
+                x
+                for x in LANES
+                if (x in LOW_LANES or i not in bit0) and (x in HIGH_LANES or i not in upper)
+            ]
+            pre.append(((hi << 32) | v, rng.choice(lanes)))
         self.nmi_pre = pre
 
         # SEP_NMI_VEC after the lock: at least 4 writes on the 64-bit lane or the
-        # low half; bits 63:32 non-zero in at least 4. The low word is drawn
-        # against the stored vector when the leaf runs, so it always differs in
-        # bits 31:1 (``nmi_post_lo``).
+        # low half; bits 63:32 non-zero in at least 4 on a lane that carries
+        # them. The low word is drawn against the stored vector when the leaf
+        # runs, so it always differs in bits 31:1 (``nmi_post_lo``).
         rng.shuffle(idx)
         low_lane = set(idx[:4])
         rng.shuffle(idx)
         upper = set(idx[:4])
         self.nmi_post = []
         for i in range(N_WRITES):
-            lane = rng.choice(LOW_LANES) if i in low_lane else rng.choice(LANES)
+            lanes = LOW_LANES if i in low_lane else LANES
+            lane = rng.choice([x for x in lanes if x in HIGH_LANES or i not in upper])
             hi = rng.randrange(1, 1 << 32) if i in upper else rng.getrandbits(32)
             self.nmi_post.append((hi, rng.getrandbits(32), lane))
 
@@ -421,8 +436,6 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
             allow_unverified_write_resp=tolerant,
         )
         await self.start_seq(seq)
-        if seq.timed_out:
-            raise AssertionError(f"write @0x{a:08x} lane={lane} got no response")
         if not tolerant and not seq.resp_ok:
             raise AssertionError(f"write @0x{a:08x} lane={lane} resp={seq.resp_code}")
         self.responses += 1
@@ -484,10 +497,17 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
             line = f"write={i} lane={lane} wdata=0x{v:016x} {fc.fields()}"
             assert fc.ok, f"CTRL-NMI-STORE FAIL: {line}"
             self.logger.info("CTRL-NMI-STORE LOG: %s", line)
+        n_bit0 = sum(1 for v, lane in cfg.nmi_pre if v & NMI_RSVD0 and lane in LOW_LANES)
+        n_upper = sum(1 for v, lane in cfg.nmi_pre if v >> 32 and lane in HIGH_LANES)
+        counts = f"bit0_lane_writes={n_bit0} upper_lane_writes={n_upper}"
+        assert min(n_bit0, n_upper) >= MIN_CLASS_WRITES, (
+            f"CTRL-NMI-STORE FAIL: {counts}, at least {MIN_CLASS_WRITES} of each are needed"
+        )
         self.logger.info(
-            "CTRL-NMI-STORE: writes=%d bit0=0 bits31:1_exact model=0x%08x",
+            "CTRL-NMI-STORE: writes=%d bit0=0 bits31:1_exact model=0x%08x %s",
             len(cfg.nmi_pre),
             model,
+            counts,
         )
 
         # Step 5: lock (control: the readback shows both values).
@@ -516,6 +536,13 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
             line = f"write={i} lane={lane} wdata=0x{v:016x} resp={resp} {fc.fields()}"
             assert fc.ok, f"CHK-NMI-LOCK FAIL: locked vector write changed bits 31:0: {line}"
             self.logger.info("CHK-NMI-LOCK PASS: %s", line)
+        n_low = sum(1 for _hi, _lo, lane in cfg.nmi_post if lane in LOW_LANES)
+        n_upper = sum(1 for hi, _lo, lane in cfg.nmi_post if hi and lane in HIGH_LANES)
+        counts = f"low_lane_writes={n_low} upper_lane_writes={n_upper}"
+        assert min(n_low, n_upper) >= MIN_CLASS_WRITES, (
+            f"CHK-NMI-LOCK FAIL: locked writes {counts}, at least {MIN_CLASS_WRITES} of each "
+            f"are needed"
+        )
 
         # Step 7: lock write cases.
         n0 = n1 = 0
@@ -531,9 +558,10 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
             n1 += int(k == M64)
         close_graded_window(self.logger)
         self.logger.info(
-            "CHK-NMI-LOCK PASS: locked_writes=%d vec=0x%08x unchanged lock write-0 x%d and "
+            "CHK-NMI-LOCK PASS: locked_writes=%d %s vec=0x%08x unchanged lock write-0 x%d and "
             "all-ones x%d stay 1",
             len(cfg.nmi_post),
+            counts,
             vec,
             n0,
             n1,
@@ -651,13 +679,22 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
             f"CHK-CC-FIELDS FAIL: {self.cc_fields} register checks, expected {n_exp}"
         )
         self.logger.info("CHK-CC-FIELDS PASS: field-vector checks=%d", self.cc_fields)
+        n_wo = 0
         for name in WO_REGS:
             seq = SepAxiAccessSeq(
                 "ccshape_wo_rd", op=SepAxiOp.READ, addr=SEP_CPU_CTRL.addr(name), length=8, size=3
             )
             await self.start_seq(seq)
-            if seq.timed_out:
-                raise AssertionError(f"read of {name} got no response")
+            self.logger.info(
+                "CHK-CC-INERT PASS: reg=%s read response arrived resp=%d, rdata=0x%016x not graded",
+                name,
+                seq.resp_code,
+                seq.rdata,
+            )
+            n_wo += 1
+        line = f"write-only register read responses={n_wo}/{len(WO_REGS)}"
+        assert n_wo == len(WO_REGS), f"CHK-CC-INERT FAIL: {line}"
+        self.logger.info("CHK-CC-INERT PASS: %s", line)
 
     async def _csr_conc_rw(self) -> None:
         """CHK-CSR-CONC-RW on sep_cpu_ctrl_reg, with the graded window closed."""

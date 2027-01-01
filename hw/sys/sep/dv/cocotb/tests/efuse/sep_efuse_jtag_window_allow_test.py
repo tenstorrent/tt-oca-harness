@@ -31,9 +31,9 @@ the wrapper merges JTAG accesses to the shim window). JTAG writes of the complem
 the shim register value to the page words above and to 8-byte-aligned addresses outside
 the page and the shim window leave the JTAG read-back of ``EFUSE_BANK_INIT_TIME``
 unchanged (CHK-JTAG-OUTSIDE-NO-SHIM). The shim decodes address bits [2:0], so a write
-that reached it at one of these addresses would land on that register. Each JTAG read
-outside the page and the shim window answers SLVERR with read data ``0xBADCAB1E`` and
-each JTAG write there answers SLVERR (CHK-JTAG-OUTSIDE-RESP;
+that reached it at an 8-byte-aligned one of these addresses would land on that register.
+Each JTAG read outside the page and the shim window answers SLVERR with read data
+``0xBADCAB1E`` and each JTAG write there answers SLVERR (CHK-JTAG-OUTSIDE-RESP;
 ``hw/sys/sep/doc/otp_fuse_controller.adoc:46-50``: the wrapper answers any other JTAG
 access with SLVERR and ``0xBADCAB1E``).
 

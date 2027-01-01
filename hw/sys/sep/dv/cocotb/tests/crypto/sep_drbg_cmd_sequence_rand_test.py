@@ -625,6 +625,7 @@ from env.sep_axi_agent import SepAxiOp
 from env.sep_bit_watch import BitWatchTimeout, SepBitWatch
 from env.sep_chk_log import SepChkLog, word_digest
 from env.sep_ctr_drbg_golden import BLOCK_LEN, SepCtrDrbgGolden
+from env.sep_edn_word_tap import EdnWordTap
 from env.sep_fcov_gate import (
     close_graded_window,
     open_graded_window,
@@ -1236,37 +1237,6 @@ class _InstSeedWatch:
                     self.hold_break = self.clk
                     await FallingEdge(dut.clk_i)
                     close_graded_window(self.t.logger)
-
-
-class _EdnWordTap:
-    """Every word handed over on the EDN to CSRNG port (``edn_csrng_cmd_*``), in order.
-
-    A word counts at a clock with valid and ready both 1. ``stop`` ends the record at
-    the next clock edge and waits for the loop.
-    """
-
-    def __init__(self, test) -> None:
-        self.t = test
-        self.words: list[int] = []
-        self._run = True
-        self._task = cocotb.start_soon(self._watch())
-
-    async def _watch(self) -> None:
-        dut = cocotb.top
-        rd = self.t.rd
-        while True:
-            await RisingEdge(dut.clk_i)
-            if not self._run:
-                break
-            await ReadOnly()
-            if rd(dut.edn_csrng_cmd_valid_o, allow_unknown=True) and rd(
-                dut.edn_csrng_cmd_ready_o, allow_unknown=True
-            ):
-                self.words.append(rd(dut.edn_csrng_cmd_bus_o))
-
-    async def stop(self) -> None:
-        self._run = False
-        await self._task
 
 
 async def _capture_ext_prot(channel: str) -> int:
@@ -3870,7 +3840,7 @@ class sep_drbg_cmd_sequence_rand_test(sep_base_test):
         self.chk.info("EDN-SWCMD-INTERVAL", reseed_interval=interval, written=k)
         await r._wr(EDN_CTRL, _edn_ctrl(False, False, False, fifo_rst=True))
         await r._wr(EDN_CTRL, _edn_ctrl(False, False, True))
-        words = _EdnWordTap(self)
+        words = EdnWordTap(self)
         drain = _PoolDrain(self)
         sent: list[int] = []
         sts: dict[str, int] = {}

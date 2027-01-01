@@ -123,8 +123,9 @@ class sep_clock_gate_control_test(sep_base_test):
         # CHK-STORAGE, all-ones leg: drive all ones into both 32-bit halves. The
         # pka_cg_enable field must read 1. The Reserved bits 63:1 have no stated
         # access or read value, so their readback is not graded.
-        # No document states the response of these writes, so this leaf logs it;
-        # the pka_cg_enable readback below grades the field after both writes.
+        # No document states the response of these writes. The leaf logs it, and
+        # the ``s_axi`` scoreboard fails the leaf on a response other than OKAY.
+        # The pka_cg_enable readback below grades the field after both writes.
         # CTRL-CG-ALLONES-WR-LANDED requires each write to reach the register
         # block: one AW handshake on the system-CSR AXI-Lite port (PR-CSR) at
         # the lower-half address, then one at the upper-half address.

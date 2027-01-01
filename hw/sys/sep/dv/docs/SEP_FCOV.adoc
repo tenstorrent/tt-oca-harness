@@ -1040,7 +1040,7 @@ count values, not behaviour.
 |`sep_fabric_output_remap_datapath_proxy_test` |AP or STEE bank, region, outbound entry |None: `sep_fabric_outbound_remap_filter_walk_test` walks every region of both banks each seed, so a bank or index bin is deterministic and says nothing about this leaf
 |`sep_fabric_remap_filter_csr_bank_test`, `sep_fabric_local_alias_datapath_test` |Bank entry indices |None, for the same reason: the three entry-walk leaves write every entry each seed
 |`sep_pic_irq_source_map_delivery_test` |Order of the eight extra sources |None: every catalog source is delivered and graded on every seed, so a source bin would be full by construction. The 42-source map is Phase 2
-|`sep_hmac_sha_variant_rand_test` |Message length 1-16 words |None: one draw per regression, and only 3 of the 16 values need a second SHA-256 padding block
+|`sep_hmac_sha_variant_rand_test` |Message length 1-16 words |None: one draw per cell, 17 per seed. The digest compare of each cell grades its length, only 3 of the 16 values need a second SHA-256 padding block, and `sep_hmac_fifo_stream_rand_test` owns the length classes
 |`sep_km_key_policy_vault_test` |KPV slot, SRAM lock region, seal pair |None: the ROM writes KPV `CTRL` and `SRAM_LOCK` on the KM CPU bus, which the sampler does not see, and it walks slot 0, the pick and slot 63 every seed
 |`sep_lcc_demote_feat_ctrl_matrix_test` |Which DEMOTE register carries the lock proof |None: the lock proof is a refusal (Phase 2 `sep_lc_demote_lock_cg`)
 |`sep_locked_field_access_irq_path_test`, `sep_efuse_secure_tm_write_lock_test` |Locked and control spares |None: refusals and the interrupt-33 pulse are error paths (Phase 2 `sep_efuse_lock_policy_cg`)

@@ -214,6 +214,10 @@ class DmaTimeout(AssertionError):
     """A size-scaled wait for DONE expired (``FAIL-DMA-TIMEOUT``)."""
 
 
+class DmaGoCap(AssertionError):
+    """A transfer needs more GO writes than ``max_go`` (``FAIL-DMA-TIMEOUT``)."""
+
+
 @dataclass
 class DmaRunResult:
     status: DmaStatus
@@ -386,7 +390,7 @@ class SepDmaOps:
                 return DmaRunResult(st, go_writes, poll, statuses)
             if st.chunk_done and not st.busy:
                 if max_go is not None and go_writes >= max_go:
-                    raise AssertionError(
+                    raise DmaGoCap(
                         f"FAIL-DMA-TIMEOUT{tag}: CHUNK_DONE=1 DONE=0 BUSY=0 after "
                         f"{go_writes} GO writes (cap {max_go}); {st.fmt()}"
                     )

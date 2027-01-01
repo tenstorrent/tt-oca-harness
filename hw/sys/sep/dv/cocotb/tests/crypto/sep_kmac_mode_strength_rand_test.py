@@ -413,9 +413,9 @@ class sep_kmac_mode_strength_rand_test(sep_base_test):
         # without failing the leaf.
         try:
             await kmac._wait_idle("keylen-undef")
-        except AssertionError:
+        except AssertionError as exc:
             self.logger.info(
-                "INFO-KMAC-KEYLEN-UNDEF-SKIP key_len=%d: no idle before the run", key_len
+                "INFO-KMAC-KEYLEN-UNDEF-SKIP key_len=%d: no idle before the run: %s", key_len, exc
             )
             return
         await kmac._wr(KMAC_CMD, KMAC_CMD_START)

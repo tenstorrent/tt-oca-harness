@@ -27,8 +27,9 @@ ID 0, and BREADY and RREADY are never held low.
   AW is presented before the first B response.
 
 Pairs a and b run four times per block, with AR held 0, 1, 2 and 3 cycles
-after AW and W (``AR_OFFSETS``, a fixed sweep, not drawn). The hold comes from
-the master timing profile, so the offset is at the master port.
+after AW and W (``AR_OFFSETS``, a fixed sweep, not drawn). The offset is the
+distance at the master port from the first AWVALID and WVALID cycle to the
+first ARVALID cycle.
 
 On ``s_axi`` the CPU LSU holds a second access to an 8-byte word while one is
 outstanding to it, so A and B are registers in different 8-byte words there.
@@ -40,7 +41,9 @@ flight, so it is logged as INFO-CSR-CONC-RD and not graded.
 CTRL-CSR-CONC-OVERLAP is a reach control at the master port. For each pair the
 AR handshake comes before the B handshake and the AW handshake comes before
 the R handshake; for back-to-back writes the second AW handshake comes before
-the first B handshake. A master that serializes the accesses fails it.
+the first B handshake. A master that serializes the accesses fails it. ARVALID
+of each pair rises exactly the pair's offset after AWVALID and after WVALID;
+another distance fails.
 
 Values come from ``SepSeededRng`` inside each register's R/W mask, and each
 write differs from the value the register holds, so a write that does not land
@@ -218,7 +221,7 @@ def _hi(sig) -> bool:
 
 
 class _PortHandshakes:
-    """Handshake cycles of each channel at one AXI master port, while started."""
+    """First VALID and handshake cycles of each channel at one AXI master port."""
 
     _CHANNELS = (
         ("aw", "awvalid", "awready"),
@@ -235,6 +238,7 @@ class _PortHandshakes:
             for ch, v, r in self._CHANNELS
         }
         self.hs: dict[str, list[int]] = {ch: [] for ch, _, _ in self._CHANNELS}
+        self.first_valid: dict[str, int] = {}
         self._cycle = 0
         self._task = cocotb.start_soon(self._run())
 
@@ -243,8 +247,10 @@ class _PortHandshakes:
             await RisingEdge(cocotb.top.clk_i)
             self._cycle += 1
             for ch, (valid, ready) in self._sig.items():
-                if _hi(valid) and _hi(ready):
-                    self.hs[ch].append(self._cycle)
+                if _hi(valid):
+                    self.first_valid.setdefault(ch, self._cycle)
+                    if _hi(ready):
+                        self.hs[ch].append(self._cycle)
 
     def stop(self) -> None:
         self._task.kill()
@@ -302,11 +308,6 @@ class SepCsrConcRw:
         )
         start = self.test.start_seq if bus == LSU else self.test.start_ext_seq
         await start(seq)
-        if seq.timed_out:
-            raise AssertionError(
-                f"CHK-CSR-CONC-RW FAIL: {label} serial {op} of {reg.name} @0x{reg.addr:08x} "
-                f"on {bus} got no response"
-            )
         if seq.resp_code != RESP_OKAY:
             raise AssertionError(
                 f"CHK-CSR-CONC-RW FAIL: {label} serial {op} of {reg.name} @0x{reg.addr:08x} "
@@ -344,7 +345,9 @@ class SepCsrConcRw:
         mst, drv = self._master(blk.bus)
         tag = f"{blk.label} pair {kind} ar+{ar_offset}"
         ports = _PortHandshakes(blk.bus)
-        drv.set_timing(AxiTimingProfile(ar_delay=ar_offset))
+        # A non-zero ar_delay counts clock edges from this call. AWVALID and WVALID
+        # rise on the first one, so ARVALID rises ar_delay - 1 cycles after them.
+        drv.set_timing(AxiTimingProfile(ar_delay=ar_offset + 1 if ar_offset else 0))
         try:
             wr = cocotb.start_soon(
                 mst.write_bytes_result(
@@ -394,13 +397,21 @@ class SepCsrConcRw:
                 f"CTRL-CSR-CONC-OVERLAP FAIL: {tag}: master handshakes aw={aw} ar={ar} "
                 f"b={b} r={r}; the write and the read were not outstanding together"
             )
+        v_aw, v_w, v_ar = (ports.first_valid.get(ch) for ch in ("aw", "w", "ar"))
+        valids = f"first VALID aw={v_aw} w={v_w} ar={v_ar}"
+        if v_w != v_aw or v_ar - v_aw != ar_offset:
+            raise AssertionError(
+                f"CTRL-CSR-CONC-OVERLAP FAIL: {tag}: {valids}; ARVALID did not rise "
+                f"{ar_offset} cycles after AWVALID and WVALID"
+            )
         self.test.logger.info(
-            "CTRL-CSR-CONC-OVERLAP PASS: %s aw=%d ar=%d b=%d r=%d (ar<b and aw<r)",
+            "CTRL-CSR-CONC-OVERLAP PASS: %s aw=%d ar=%d b=%d r=%d (ar<b and aw<r) %s",
             tag,
             aw,
             ar,
             b,
             r,
+            valids,
         )
         overlap = f"{kind}{ar_offset}:aw={aw},ar={ar},b={b},r={r}"
         self.model[a.addr] = value
@@ -422,7 +433,7 @@ class SepCsrConcRw:
             )
         await self._readback(blk, a, f"after pair {kind} ar+{ar_offset}")
         self.pairs += 1
-        return f"{kind}{ar_offset}:{ar - aw}", overlap
+        return f"{kind}{ar_offset}:{v_ar - v_aw}", overlap
 
     async def _back_to_back(self, blk: CsrBlock) -> str:
         a, b = blk.wr_a, blk.wr_b
@@ -506,7 +517,7 @@ class SepCsrConcRw:
         self.test.logger.info(
             "CHK-CSR-CONC-RW PASS: %s on %s: pairs a/b at ar offsets %s and back-to-back "
             "writes, every response OKAY, %s, serial readback equals the last write (%s); "
-            "master AR-minus-AW handshake cycles %s",
+            "master AR-minus-AW VALID cycles %s",
             blk.label,
             blk.bus,
             ",".join(str(d) for d in AR_OFFSETS),

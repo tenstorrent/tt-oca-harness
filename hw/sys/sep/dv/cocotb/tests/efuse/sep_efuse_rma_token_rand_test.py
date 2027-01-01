@@ -1430,9 +1430,10 @@ class sep_efuse_rma_token_rand_test(sep_base_test):
             await self.resense(max_cycles=_MAX_SENSE_CYCLES, sram_init=False)
         except AssertionError as exc:
             sec = self.rd(cocotb.top.lcc_security_disable_probe_o, 0x1, allow_unknown=True)
+            held = "; a SEC_DIS match holds sensing off" if sec else ""
             raise AssertionError(
-                f"{label} FAIL: {name} offset {offset}: no fuse sense after the cut "
-                f"(lcc_security_disable_probe_o={sec}); a SEC_DIS match holds sensing off: {exc}"
+                f"{label} FAIL: {name} offset {offset}: re-sense after the cut failed "
+                f"(lcc_security_disable_probe_o={sec}){held}: {exc}"
             ) from exc
         st = SepRmaTokenStatusSeq(kind)
         await self.start_seq(st)

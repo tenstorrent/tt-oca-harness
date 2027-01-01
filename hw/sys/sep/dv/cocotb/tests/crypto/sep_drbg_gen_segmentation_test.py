@@ -22,10 +22,16 @@ the one-open-command CHK4 budget of a test that does not set it.
 
 What this proves:
   * ``gen_last`` is observed asserted at the end of a Generate command;
-  * every completed command carries exactly ``cfg.glen`` blocks -- a segment of
+  * the command carries exactly ``cfg.glen`` blocks -- a segment of
     any other length fails (the generate repeats until the ``glen`` count is
     matched, ``vendor/lowRISC/opentitan/upstream/hw/ip/csrng/doc/
     theory_of_operation.md``:44-46);
+  * EDN hands CSRNG exactly one Generate, the programmed ``BOOT_GEN_CMD``, from before
+    the EDN enable until ``SECOND_GEN_WINDOW`` clocks after the poll loop sees the
+    command complete. Boot-time request mode has "a single `generate` command"
+    (``vendor/lowRISC/opentitan/upstream/hw/ip/edn/data/edn.hjson``:107), and another one
+    "can only be issued after exiting boot-time request mode" (EDN
+    ``theory_of_operation.md``:37);
   * CHK1..CHK4 stay bit-exact at every stage of the entropy stack.
 
 Not proven here: bit-exactness *across* a trailing CTR_DRBG Update boundary.
@@ -36,7 +42,8 @@ from __future__ import annotations
 
 import cocotb
 import pyuvm
-from cocotb.triggers import ClockCycles
+from cocotb.triggers import ClockCycles, ReadOnly
+from env.sep_edn_word_tap import EdnWordTap
 from sep_base_test import sep_base_test
 from seq_lib.sep_esrc_bringup_seq import SepEntropyCfg
 from seq_lib.sep_km_mem_smoke_seq import sep_km_release_seq
@@ -45,12 +52,12 @@ from seq_lib.sep_km_mem_smoke_seq import sep_km_release_seq
 # so a command still spans multiple beats (glen=1 would make every beat a
 # boundary and hide an off-by-one in the countdown).
 SEGMENTATION_GLEN = 4
-# Poll window for completed Generate commands, sized with margin; the loop exits
-# once MIN_COMPLETED_COMMANDS retire.
+# Poll window for the completed Generate command, sized with margin; the loop exits
+# once the command retires.
 POLL_ITERATIONS = 400
 POLL_CYCLES = 200
-# One completed command is all this test reaches (see the class docstring).
-MIN_COMPLETED_COMMANDS = 1
+# clk_i cycles after the completed Generate in which EDN must send no other Generate.
+SECOND_GEN_WINDOW = 2_000
 
 
 @pyuvm.test()
@@ -60,8 +67,9 @@ class sep_drbg_gen_segmentation_test(sep_base_test):
     Not claimed: bit-exactness across a trailing CTR_DRBG Update boundary. The
     Update fires after the last block of a command and this test completes
     exactly one command, so no golden-compared block lands on its far side.
-    The limit is EDN issuing no second Generate, not the poll window. Reaching
-    the boundary needs a second Generate commanded, which this test does not do.
+    EDN stays in boot-time request mode, where it issues one Generate;
+    CHK-SEGMENTATION requires exactly one on the EDN command port. Reaching the
+    boundary needs a second Generate commanded, which this test does not do.
     """
 
     async def run_scenario(self) -> None:
@@ -76,6 +84,7 @@ class sep_drbg_gen_segmentation_test(sep_base_test):
             chk2_source=self.esrc_chk2_source(),
         )
 
+        tap = EdnWordTap(self)
         await self.bring_up_entropy(cfg=cfg, strict=True)
 
         # Release KM after the shared TRNG reset, matching the smoke test.
@@ -98,56 +107,50 @@ class sep_drbg_gen_segmentation_test(sep_base_test):
         # so the SRAM landing is a value check and not a liveness marker.
         self.check_km_sram_word_matches_consumed()
 
-        # Let the one boot Generate retire. A second command does
-        # not arrive however long the poll runs (see the class docstring), so
-        # this waits for completion, not for a boundary.
+        # Let the one boot Generate retire.
         sb = self.drbg_sb
-        # Poll window for the completed Generate command; the loop exits after
-        # MIN_COMPLETED_COMMANDS retire and their target block count is scored.
-        target_blocks = SEGMENTATION_GLEN * MIN_COMPLETED_COMMANDS
         for _ in range(POLL_ITERATIONS):
             if (
-                sb.results["CHK4_genbits"].dut_items >= target_blocks
-                and sum(sb.completed_generate_lengths().values()) >= MIN_COMPLETED_COMMANDS
+                sb.results["CHK4_genbits"].dut_items >= SEGMENTATION_GLEN
+                and sb.completed_generate_lengths()
             ):
                 break
             await ClockCycles(cocotb.top.clk_i, POLL_CYCLES)
 
+        await ClockCycles(cocotb.top.clk_i, SECOND_GEN_WINDOW)
+        # The tap samples in ReadOnly, so the last clock of the window is in its record.
+        await ReadOnly()
+        await tap.stop()
+
         await self.check_entropy_alerts_zero()
         await self.stop_fifo_drain()
 
-        seg_hist = sb.completed_generate_lengths()
-        completed = sum(seg_hist.values())
-        # The whole point of the test: if this is 0 the run proved nothing about
-        # segmentation, and CHK4's legality check silently did not execute.
-        assert completed > 0, (
-            f"no Generate command completed at glen={SEGMENTATION_GLEN} "
-            f"({sb.results['CHK4_genbits'].dut_items} genbits observed, "
-            f"{sb.open_generate_remaining()} left in the open command). gen_last was never "
-            f"seen asserted, so this test did not exercise what it exists for."
+        # clen is 0 in both boot commands, so every word on the port is a header; acmd is
+        # bits 3:0. A second Generate that stalls gives no genbits beat, so the commands
+        # are counted on the port and not from the scoreboard.
+        generate = cfg.edn_generate_cmd
+        gens = [w for w in tap.words if w & 0xF == generate & 0xF]
+        segments = dict(sb.completed_generate_lengths())
+        open_blocks = sb.open_generate_remaining()
+        genbits = sb.results["CHK4_genbits"].dut_items
+        fields = (
+            f"generate_commands={len(gens)} window_clk={SECOND_GEN_WINDOW} "
+            f"port_words={[f'0x{w:08x}' for w in tap.words]} "
+            f"expected_generate=0x{generate:08x} unknown_clocks={tap.unknown_clocks} "
+            f"blocks_per_command={segments} open_blocks={open_blocks} genbits={genbits} "
+            f"glen={SEGMENTATION_GLEN}"
         )
-        # A second completed command would put a golden-compared block on the far
-        # side of the trailing Update. This test does not reach one -- see
-        # MIN_COMPLETED_COMMANDS -- so the boundary is explicitly not claimed
-        # rather than silently assumed.
-        assert completed >= MIN_COMPLETED_COMMANDS, (
-            f"no Generate command completed in "
-            f"{POLL_ITERATIONS * POLL_CYCLES} cycles "
-            f"({sb.results['CHK4_genbits'].dut_items} genbits observed)"
-        )
-        # Every completed command must be exactly glen blocks. report() also
-        # checks this against legal_gen_lengths; assert here so the failure names
-        # the segmentation contract directly rather than a generic scoreboard error.
-        assert set(seg_hist) == {SEGMENTATION_GLEN}, (
-            f"Generate commands did not all carry glen={SEGMENTATION_GLEN} blocks: "
-            f"observed blocks/cmd {dict(sorted(seg_hist.items()))}"
-        )
+        assert (
+            gens == [generate]
+            and tap.unknown_clocks == 0
+            and segments == {SEGMENTATION_GLEN: 1}
+            and open_blocks == 0
+            and genbits == SEGMENTATION_GLEN
+        ), f"CHK-SEGMENTATION FAIL: {fields}"
         self.logger.info(
-            "CHK-SEGMENTATION PASS: %d Generate command(s) completed, each exactly "
-            "%d blocks. The trailing Update is NOT observed: no golden-compared "
-            "block lands on its far side in this test",
-            completed,
-            SEGMENTATION_GLEN,
+            "CHK-SEGMENTATION PASS: %s. The trailing Update is NOT observed: no "
+            "golden-compared block lands on its far side in this test",
+            fields,
         )
 
         # report() grades CHK1..CHK4 bit-exact on every block of the completed

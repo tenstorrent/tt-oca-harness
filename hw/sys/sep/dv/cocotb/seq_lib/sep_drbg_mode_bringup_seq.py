@@ -84,7 +84,7 @@ async def drbg_bring_up(
     if not await test.wait_seed_ready():
         await test.report_entropy_stall()
         await sb.stop()
-        raise AssertionError("DRBG-BRING-UP: ESRC never produced a seed (drbg_seed_valid_o)")
+        raise AssertionError("FAIL-ESRC-NO-SEED: no seed from ESRC (drbg_seed_valid_o)")
     await sb.grade_ro_enable(test, GENERATORS_ON)
     if edn_ctrl is not None:
         await test.start_seq(SepEdnCtrlWriteSeq("edn_ctrl_write", value=edn_ctrl))

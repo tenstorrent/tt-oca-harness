@@ -85,15 +85,17 @@ Checkers:
                    acknowledge while the driver offers stream-1 words (tvalid = 1),
                    and both vectors read no X/Z there; after the release it is
                    acknowledged with words sent after the clear; no client accepts
-                   a word offered before the set-up clear; the client lane reads
-                   no X/Z request or acknowledge before the rise and no X/Z
-                   acknowledge or word after the release, and no lane reads an
+                   a word offered before the set-up clear or a word that the
+                   source never offered, also in a trial that repeats; the client
+                   lane reads no X/Z request or acknowledge before the rise and no
+                   X/Z acknowledge or word after the release, and no lane reads an
                    X/Z acknowledge or word from the start of the stale-word
                    set-up on; the
-                   results equal the goldens. Controls: the same client was
-                   acknowledged in the pre-reset leg, the held beat shows on at
-                   least one clock of the clear, and at least one stale word is
-                   buffered at the set-up clear.
+                   results equal the goldens. A trial served before the clear repeats;
+                   its operation error, timeout or golden mismatch fails the check.
+                   Controls: the same client was acknowledged in the pre-reset leg,
+                   the held beat shows on at least one clock of the clear, and at
+                   least one stale word is buffered at the set-up clear.
   CHK-XRST-URNDFIRST  per OTBN RND trial: after the ``CMD`` = EXECUTE write the
                    first rise of ``crypto_edn_req_o[3]`` (OTBN URND) comes on a
                    clock strictly before the first rise of ``crypto_edn_req_o[2]``
@@ -1281,6 +1283,9 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         later = setup_rows[rise:] + rows
         later_acks = [acked(later, c) for c in range(len(CLIENTS))]
         stale_served = sum(1 for words, _ in later_acks for w in words if w in before_setup)
+        # A word that the source never offered, on any lane, in a counted or a served trial.
+        offered = before_setup | s_trial | q
+        unoffered_served = sum(1 for words, _ in later_acks for w in words if w not in offered)
         # An X/Z acknowledge or word on any lane hides a taken or a served stale word.
         stale_xz = sum(xz for _, xz in taken_acks + later_acks)
         if xz_pre or stale_xz:
@@ -1303,7 +1308,22 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
                     stale_served=stale_served, attempt=attempt, reason="stale_word_served",
                 )  # fmt: skip
                 return False
-            return True
+            if unoffered_served:
+                self.chk.ok(
+                    "XRST-CLIENT-CLEAR", False, client=client, unoffered_served=unoffered_served,
+                    attempt=attempt, reason="unoffered_word_served",
+                )  # fmt: skip
+            res = {"golden_ok": False} if t_end is None else task.result()
+            if not res["golden_ok"]:
+                why = (
+                    "timeout:client_done" if t_end is None else res.get("error", "golden_mismatch")
+                )
+                self.chk.ok(
+                    "XRST-CLIENT-CLEAR", False, client=client, attempt=attempt,
+                    reason=f"served_trial:{why}",
+                )  # fmt: skip
+                return False
+            return not unoffered_served
         reason = ""
         res: dict = {"result": [], "golden_ok": False}
         if t_end is None:
@@ -1343,6 +1363,7 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             "xz_post": xz_post,
             "stale_buffered": stale_buffered,
             "stale_served": stale_served,
+            "unoffered_served": unoffered_served,
             "ack_after_release": int(len(words) >= 1),
             "words_from_post_reset": int(fresh),
             "post_words": len(words),
@@ -1364,6 +1385,7 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             and xz_post == 0
             and stale_buffered >= 1
             and stale_served == 0
+            and unoffered_served == 0
             and words
             and fresh
             and res["golden_ok"],

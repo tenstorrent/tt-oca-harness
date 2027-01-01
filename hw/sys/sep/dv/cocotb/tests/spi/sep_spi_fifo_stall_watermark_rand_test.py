@@ -1302,8 +1302,8 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
         await self._write_control(tx_wm=1)
         try:
             st = await self._poll(lambda s: s.txwm == 1, 20_000, "TXWM=1", "CHK-SPI-WM")
-        except AssertionError:
-            self._ctrl_missing("CHK-SPI-WM", "TX_WATERMARK=1 never gave TXWM=1")
+        except AssertionError as exc:
+            self._ctrl_missing("CHK-SPI-WM", f"TX_WATERMARK=1 never gave TXWM=1: {exc}")
         if st.txqd != 0:
             self._ctrl_missing("CHK-SPI-WM", f"TXWM=1 read shows TXQD={st.txqd}, not 0")
         self.logger.info("CTRL-SPI-WM seed=%d side=tx wm=1 q=0 flag=1", self.seed)
@@ -1446,8 +1446,8 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
             st = await self._poll(
                 lambda s: s.active == 1 and s.txstall == 1, 20_000, "ACTIVE=1 and TXSTALL=1", chk
             )
-        except AssertionError:
-            self._ctrl_missing(chk, "the head segment is not held (ACTIVE=1, TXSTALL=1)")
+        except AssertionError as exc:
+            self._ctrl_missing(chk, f"the head segment is not held (ACTIVE=1, TXSTALL=1): {exc}")
         c0 = st.cmdqd
         prev = c0
         accepted = 0

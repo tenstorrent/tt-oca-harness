@@ -331,8 +331,8 @@ class sep_esrc_ht_watermark_arming_test(sep_base_test):
         if sel in SUPPORTED:
             try:
                 await ht.write_num(sel)
-            except AssertionError:
-                pass
+            except AssertionError as exc:
+                self.logger.info("source leg sel=%d: selector write failed: %s", sel, exc)
         else:
             await ht.write_unsupported(sel)
         sel_rb = await ht.read_num()

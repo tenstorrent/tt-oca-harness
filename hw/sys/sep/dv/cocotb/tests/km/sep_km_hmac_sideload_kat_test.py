@@ -268,17 +268,20 @@ class sep_km_hmac_sideload_kat_test(sep_base_test):
         # The decoy goes back into the KEY CSRs with KEY_VALID set, so a transfer
         # that lands in the KEY CSR storage, or a KEY write that displaces the
         # sideloaded key, leaves the decoy keying the graded MAC.
+        rewrite_error = {}
         try:
             await self.hmac.write_key(decoy)
             rewrite_ok = True
-        except AssertionError:
+        except AssertionError as exc:
             rewrite_ok = False
+            rewrite_error = {"reason": str(exc)}
         self.chk.ctrl(
             "DECOY-REWRITE",
             rewrite_ok,
             words=len(decoy),
             all_okay=int(rewrite_ok),
             key_sha=word_digest(decoy),
+            **rewrite_error,
         )
 
         # Keyed HMAC-SHA256 with the SIDELOAD key live and the decoy in the CSRs.

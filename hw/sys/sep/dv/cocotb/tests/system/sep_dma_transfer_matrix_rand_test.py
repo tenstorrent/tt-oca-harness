@@ -571,6 +571,7 @@ from seq_lib.sep_dma_ops import (
     ST_DONE,
     ST_ERROR,
     STATUS,
+    DmaGoCap,
     DmaStatus,
     DmaTimeout,
     SepDmaOps,
@@ -2958,12 +2959,9 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
                 max_go=k,
                 tag=f" {tag}",
             )
-        except DmaTimeout:
+        except DmaGoCap as exc:
+            self.logger.error("%s", exc)
             raise
-        except AssertionError as exc:
-            msg = f"FAIL-DMA-TIMEOUT {tag}: more than {k} GO writes ({exc})"
-            self.logger.error(msg)
-            raise DmaTimeout(msg) from exc
         if res.status.done:
             await self._wait_idle_done(tag)
         busy_reads = [s for s in res.statuses if s.busy]

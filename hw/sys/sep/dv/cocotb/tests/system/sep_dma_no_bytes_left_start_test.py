@@ -667,22 +667,25 @@ class sep_dma_no_bytes_left_start_test(sep_base_test):
         ops = self.ops
         m = self.tap.mark()
         await ops.abort()
+        abort_error = ""
         try:
             st = await self._wait(lambda s: bool(s.aborted), "ABORTED after ABORT")
             aborted = 1
-        except AssertionError:
+        except AssertionError as exc:
             st = await ops.read_status()
             aborted = 0
+            abort_error = f" abort_error=({exc})"
         await ClockCycles(cocotb.top.clk_i, TAIL)
         ev = self.tap.since(m)
-        out = f" abort: aborted={aborted} {st.fmt()} beats_after_abort={len(ev.ar) + len(ev.aw)}"
+        beats = len(ev.ar) + len(ev.aw)
+        out = f" abort: aborted={aborted} {st.fmt()} beats_after_abort={beats}{abort_error}"
         await ops.wr(CONTROL, 0)
         await ops.clean_state()
         try:
             await self._wait(lambda s: not s.busy, "BUSY=0 after ABORT")
-        except AssertionError:
+        except AssertionError as exc:
             idle = await ops.read_status()
-            return out + f" recovered=0 reason=busy_after_abort {idle.fmt()}"
+            return out + f" recovered=0 reason=busy_after_abort {idle.fmt()} ({exc})"
 
         await ops.set_asid(ASID, ASID)
         msg = FIPS_MSG if leg.is_hash else src_bytes(COPY_TOTAL)

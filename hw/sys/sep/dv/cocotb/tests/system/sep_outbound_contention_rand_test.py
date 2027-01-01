@@ -2057,9 +2057,10 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
             for bank, idx in (("obank", OUT_ENTRY), ("ibank", IN_ENTRY)):
                 if hasattr(self, bank):
                     await getattr(self, bank).set_enabled(idx, False)
-        except Exception:
+        except Exception as exc:
             if not failed:
                 raise
+            self.logger.error("closing filter disable failed after an earlier failure: %r", exc)
 
     async def _scenario(self, seed: int) -> None:
         c = self.c
