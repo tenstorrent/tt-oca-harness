@@ -35,8 +35,9 @@ word for each grant of any client.
 
 One SepKmacCfg object drives both the DUT programming (CFG, KEY_LEN, PREFIX, key,
 message tail) and the golden. The (mode, strength, key length) cells are walked on
-every seed. The seed sets only the message, the key and the key share split. The
-digest is read from STATE share0 ^ share1 (masking on).
+every seed. In the cell walk the seed sets only the message, the key and the key
+share split; it also picks the undefined ``KEY_LEN`` code, the message and the key
+of the last run. The digest is read from STATE share0 ^ share1 (masking on).
 
 Each KMAC cell writes a drawn non-zero word to every ``KEY_SHARE1`` register of its
 key length and the key word XOR that word to ``KEY_SHARE0``: the two shares
@@ -71,13 +72,15 @@ Checkers:
                  "Write 1 to trigger one alert event of this kind",
                  ``vendor/lowRISC/opentitan/overlay/regs/kmac/regs/gen/adoc/kmac.adoc``
                  lines 84-92): bit 5 or bit 6 rises within ``_ALERT_LIVE_CLK``
-                 clocks of the write, and over the two writes bit 5 and bit 6
+                 clocks of the write response (``clk=`` counts from just before
+                 the write is issued), and over the two writes bit 5 and bit 6
                  each rise at least once: the two KMAC alerts occupy the two
                  indices [6:5]. This is the control of CHK-KMAC-ALERT-QUIET: the
                  same watcher sees each of the two receivers live.
 
 Log-only: ``INFO-KMAC-ALERT-BIT`` logs, per ``ALERT_TEST`` field, the rises and
-high clocks of bit 5 and bit 6 in the ``_ALERT_LIVE_CLK`` window after the write,
+high clocks of bit 5 and bit 6 from just before the write is issued to
+``_ALERT_LIVE_CLK`` clocks after its response (``window_clk=`` is that length),
 and for ``fatal_fault_err`` also the rises up to the end of the KMAC reset that
 follows it. No text states which receiver index each field reaches, or whether
 the fatal sender repeats. ``INFO-KMAC-KEYLEN-UNDEF``, one KMAC-256 run after the walk with ``KEY_LEN``
@@ -172,7 +175,9 @@ assert any(
 # (vendor/lowRISC/opentitan/upstream/hw/ip/kmac/doc/registers.md lines 695-703).
 UNDEF_KEY_LEN_CODES = range(5, 8)
 _CMD_ERR_PROCESSED = KMAC.field_mask("CMD", "err_processed")
-# Outer limit, in clk_i cycles, of the squeeze-or-error wait of the undefined KEY_LEN run.
+# Outer limit of the squeeze-or-error wait of the undefined KEY_LEN run:
+# _UNDEF_BOUND_CLK / _POLL_CLK polls, each poll _POLL_CLK clk_i cycles plus two
+# register reads.
 _UNDEF_BOUND_CLK = 80_000
 _POLL_CLK = 20
 # Minimum scored CHK5_kmac beats of the walk (see the set_min_matches call).
@@ -183,8 +188,8 @@ _CHK5_KMAC_MIN = 3
 KMAC_ALERT_IDX = {"a5": 5, "a6": 6}
 _ALERT_TEST = KMAC.addr("ALERT_TEST")
 _ALERT_FIELDS = ("recov_operation_err", "fatal_fault_err")
-# Clocks after an ALERT_TEST write in which a receiver pulse must rise, and the
-# INFO-KMAC-ALERT-BIT window. A testbench bound, not a spec value.
+# Clocks after the response of an ALERT_TEST write in which a receiver pulse must
+# rise, and the end of the INFO-KMAC-ALERT-BIT window. A testbench bound, not a spec value.
 _ALERT_LIVE_CLK = 256
 _RESET_EDGE_CLK = 200
 # clk_i edges the pass label stays 1: the edge that registers the write and one
@@ -363,6 +368,7 @@ class sep_kmac_mode_strength_rand_test(sep_base_test):
             mark = alert.mark()
             await self.kmac._wr(_ALERT_TEST, KMAC.field_mask("ALERT_TEST", field))
             await ClockCycles(cocotb.top.clk_i, _ALERT_LIVE_CLK)
+            window = alert.clk - mark.clk
             a5 = alert.rise_clks_since(mark, "a5")
             a6 = alert.rise_clks_since(mark, "a6")
             a5_high = alert.high_clocks_since(mark, "a5")
@@ -391,7 +397,7 @@ class sep_kmac_mode_strength_rand_test(sep_base_test):
                 len(a6),
                 a5_high,
                 a6_high,
-                _ALERT_LIVE_CLK,
+                window,
                 to_reset,
             )
         bits = " ".join(f"{bit}_fields={','.join(f) or 'none'}" for bit, f in rose_by.items())

@@ -27,6 +27,7 @@ from env.sep_axi_agent import SepAxiOp
 # Shared SP800-185 encoders so the DUT PREFIX / KMAC right_encode(L) bytes match
 # the golden by construction.
 from env.sep_kmac_golden import encode_string, right_encode
+from ocah_axi_vip import RESP_OKAY
 from sep_reg_meta import KMAC, sym
 
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
@@ -393,7 +394,7 @@ class SepKmac(SepAxiRegDriver):
                 size=self._AXI_SIZE,
             )
             await self.test.start_seq(seq)
-            if not seq.resp_ok:
+            if seq.resp_code != RESP_OKAY:
                 raise AssertionError(self._resp_text("partial write", KMAC_MSG_FIFO, seq, val))
 
     async def run_family(

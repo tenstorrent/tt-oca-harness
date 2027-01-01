@@ -39,6 +39,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from env.sep_axi_agent import SepAxiOp
+from ocah_axi_vip import RESP_OKAY
 from sep_reg_meta import RegBlock, sym
 
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
@@ -270,12 +271,12 @@ class SepDmaOps:
 
     async def wr(self, addr: int, data: int) -> None:
         seq = await self.access(SepAxiOp.WRITE, addr, data)
-        if not seq.resp_ok:
+        if seq.resp_code != RESP_OKAY:
             raise AssertionError(self._resp_text("write", addr, seq))
 
     async def rd(self, addr: int) -> int:
         seq = await self.access(SepAxiOp.READ, addr)
-        if not seq.resp_ok:
+        if seq.resp_code != RESP_OKAY:
             raise AssertionError(self._resp_text("read", addr, seq))
         return int(seq.rdata) & 0xFFFF_FFFF
 
@@ -459,7 +460,7 @@ class SepMemWords:
             size=2 if n == 4 else 3,
         )
         await self.test.start_seq(seq)
-        if not seq.resp_ok:
+        if seq.resp_code != RESP_OKAY:
             raise AssertionError(
                 f"memory {op.value} @0x{addr:08x} len={n} resp={seq.resp_code}, not OKAY"
             )

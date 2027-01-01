@@ -3723,7 +3723,7 @@ class sep_dma_transfer_matrix_rand_test(sep_base_test):
         await self._set_range(x.src_base, limit, tag)
         await ops.program_transfer(src=0, dst=x.dst_base, total=x.total, chunk=x.total)
         await ops.go(opcode=OP_ZERO, initial=1)
-        # A STATUS write while ERROR=1 also clears ERROR_CODE: it is read first.
+        # A write of 1 to STATUS.ERROR also clears ERROR_CODE: it is read before any STATUS write.
         zst = await ops.poll_status(
             lambda s: bool(s.done or s.error),
             ops.done_bound(poll_size(x.total)),

@@ -91,7 +91,8 @@ Checkers (printed as ``CHK-<NAME>: <fields>`` after the exact comparison and
                     accepted read, and none after the idle window. The LSU B
                     and R counts are taken at the LSU master; the DMA B count
                     is taken at the DMA master (``dma_axi_req_probe_o``): per
-                    DMA job, per phase and over the run, one B handshake per
+                    DMA job, per phase and over the run up to the forward
+                    legs (CHK-FWD-DMA-COUNT counts those), one B handshake per
                     AW handshake of the DMA, and over the run at least as many
                     DMA master AWs as DMA AWs at the port. The DMA R count is
                     taken at the DMA master too (``dma_resp_r_hs_o``): per DMA
@@ -110,8 +111,9 @@ Checkers (printed as ``CHK-<NAME>: <fields>`` after the exact comparison and
                     ``r_to_dma`` the DMA master R count over the beats its ARs
                     ask for; ``r_words_dma`` the DMA read words equal to the
                     expected word at the destination over the DMA read words.
-  CHK-ATTR-USER     AxUSER[3:0] of every LSU and DMA request at PR-OUT is
-                    known, is not OTHERS (0) and is the same on every request,
+  CHK-ATTR-USER     AxUSER[3:0] of every LSU and DMA request at PR-OUT before
+                    the forward legs (CHK-FWD-ATTR grades those) is known, is
+                    not OTHERS (0) and is the same on every request,
                     although the LSU issues two distinct non-zero values, as
                     sampled at the ``s_axi`` handshake: the SMU path sets
                     SEP's ID. AxUSER[11:4] of every such request is 0,
@@ -124,8 +126,8 @@ Checkers (printed as ``CHK-<NAME>: <fields>`` after the exact comparison and
                     AxUSER[11:4] is 0 (reserved, driven as 0 on
                     ``smu_axi_out``, ``smu-composition.adoc:237-238``); the
                     line gives the values seen and the request count.
-  CHK-ATTR-PROT     AxPROT of every LSU and DMA request at PR-OUT: bits 0
-                    and 2 as issued, NS 1 (the inverse of address bit 55).
+  CHK-ATTR-PROT     AxPROT of the same requests: bits 0 and 2 as issued, NS 1
+                    (the inverse of address bit 55).
   CHK-LSU-DMA-OVERLAP
                     in the write, read, mixed and LSU+DMA pair phases, each, at
                     least one LSU request and one DMA request outstanding at
@@ -138,10 +140,13 @@ Bench guards, not counted as checks (a failed guard fails the leaf):
   GUARD-NONVAC      the ordered fence of the phases (bench sequencing, no
                     DUT claim).
   GUARD-TIMEOUT-PATHS
-                    each bounded wait (a transaction, a DMA DONE wait) logs
-                    its bound and raises on expiry; every one has a measured
-                    use and each use is within its bound. Fixed windows
-                    cannot expire and are logged as INFO-WAIT only.
+                    the transaction wait and the DMA DONE wait each log their
+                    bound and raise on expiry; each has a measured use and
+                    each use is within its bound. The opening hold of a
+                    concurrent phase ends at its bound without a raise;
+                    CHK-CONC-ALL and CHK-LSU-DMA-OVERLAP grade what it met.
+                    Fixed windows cannot expire and are logged as INFO-WAIT
+                    only.
   GUARD-FWD-LIVE    each wait for the accesses of the forward legs ends within
                     FWD_DRAIN clocks; one line gives the number of waits and
                     the longest.
@@ -176,6 +181,10 @@ each contract). The LSU accesses use distinct IDs, at most four in flight:
                     of the reads, the PR-OUT W beats of the stores and DMA STATUS
                     (``_fwd_order_run`` states each contract). Whether the LSU accesses wait for
                     the DMA response is logged only (OBS-FWD-ORDER-HOLD).
+  CHK-FWD-ATTR, CHK-FWD-DMA-COUNT
+                    over all forward legs: AxUSER and AxPROT of every request
+                    at PR-OUT, and the B and R handshakes of the Secure DMA
+                    (``_fwd_port_grade`` states each contract).
 """
 
 from __future__ import annotations
@@ -267,6 +276,8 @@ FWD_CHECKS = (
     "CHK-FWD-DMA-LSU",
     "CHK-FWD-ORDER-RD",
     "CHK-FWD-ORDER-WR",
+    "CHK-FWD-ATTR",
+    "CHK-FWD-DMA-COUNT",
 )
 # Salt of the forward legs' seed stream, apart from the other streams here.
 _FWD_SALT = 0x4657_444F
@@ -1917,10 +1928,12 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         words. The responder hold stays on for FWD_HOLD clocks after the LSU
         accesses. The read half runs first, then the write half.
 
-        CTRL-FWD-ORDER-RD (-WR): PR-OUT shows the DMA request once and no
-        request outside this leg, and PR-OUT-RSP no beat up to the end of the
-        FWD_HOLD window, so the DMA access is open for the whole window; in the
-        window the ID-0 LSU access handshakes at
+        CTRL-FWD-ORDER-RD (-WR): PR-OUT shows the DMA request once in the
+        window and, up to DMA DONE, no beat outside this leg: no request of the
+        other direction, no W beat in the read half and no address other than
+        the DMA word and the three outbound words. PR-OUT-RSP shows no B or R
+        beat up to the end of the FWD_HOLD window, so the DMA access is open
+        for the whole window; in the window the ID-0 LSU access handshakes at
         ``s_axi`` and at least one LSU request handshakes at the request input
         of the system peripherals (``pr_alias_in_*``); no watched bit reads X or
         Z.
@@ -2011,7 +2024,7 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
                 held = watch.handshakes
                 low = watch.low
                 out_ax = self.out.addrs(mo, ch)
-                out_rsp = self.rsp.count(mr, "b" if write else "r")
+                out_rsp = self.rsp.count(mr)
                 pin_rsp = len(pin.b[m[1] :] if write else pin.r[m[3] :])
                 lsu_ax = pin.aw[m[0] :] if write else pin.ar[m[2] :]
                 id0_taken = any(x[1] == 0 and x[2] == reg.addr for x in lsu_ax)
@@ -2024,18 +2037,26 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
                 st = await self._fwd_dma_poll(drv)
             finally:
                 watch.stop()
+            stray = [
+                b.fmt()
+                for b in self.out.since(mo)
+                if (b.ch == "w" and not write)
+                or (b.ch != "w" and (b.ch != ch or b.addr not in (dma_out, *outs)))
+            ]
+            out_hex = ["X" if a is None else hex(a) for a in out_ax]
             line = (
                 f"half={half} PR-OUT {ch} of the DMA after GO={n_go is not None} "
                 f"{ch}ready before={pre} at the window end={end_ready} "
                 f"ID-0 {ch} taken at s_axi={id0_taken} lsu {ch} at the input={held} "
-                f"PR-OUT {ch} before the release={[hex(a) for a in out_ax]} PR-OUT-RSP="
-                f"{out_rsp} pin responses={pin_rsp} unknown={watch.unknown} window={FWD_HOLD}"
+                f"PR-OUT {ch} before the release={out_hex} "
+                f"outside the leg={stray} PR-OUT-RSP={out_rsp} pin responses={pin_rsp} "
+                f"unknown={watch.unknown} window={FWD_HOLD}"
             )
             if (
                 n_go is None
                 or pre not in ("0", "1")
                 or out_ax.count(dma_out) != 1
-                or not set(out_ax) <= {dma_out, *outs}
+                or stray
                 or out_rsp
                 or not id0_taken
                 or not held
@@ -2137,6 +2158,74 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
                 bad.append(f"PR-OUT W 0x{addr:08x} data {got} strb {strb} want 0x{want:08x} 0xf")
         return bad
 
+    # ---- forward legs: attributes and DMA response counts at the end ----
+    def _fwd_port_grade(self, marks) -> None:
+        """The attributes and the DMA response counts of every forward leg since ``marks``.
+
+        CHK-FWD-ATTR: every AW and AR at PR-OUT is in the LSU or the DMA slot
+        and has no X or Z field; AxUSER[3:0] is SEP's ID 0xF and AxUSER[11:4]
+        is 0 (``doc/integrator/src/smu-composition.adoc``, SEP row and the
+        reserved bits); AxPROT bits 0 and 2 are as issued and NS is 1. At
+        least one read and one write of each of the two masters is graded. The
+        LSU issues AxUSER 0xF here, so a lost ID fails and a pass-through of
+        the LSU value does not; CHK-ATTR-USER shows the replacement.
+        CHK-FWD-DMA-COUNT: at the DMA master one B per AW, AxLEN + 1 R beats
+        and one RLAST per AR (IHI 0022); at the port one B per DMA AW and the
+        beats of each DMA AR, and no more DMA requests than the master issued.
+        """
+        view = port_view(self.layout, self.out.since(marks[0]), self.rsp.since(marks[1]))
+        want = {"lsu": out_prot(LSU_PROT), "dma": out_prot(DMA_PROT)}
+        grade = SepSrcIdGrade("FWD-ATTR")
+        bad: list[str] = []
+        for q in view.reqs:
+            req = f"init={q.init} {q.kind} addr={'X' if q.addr is None else hex(q.addr)}"
+            if q.init not in want:
+                bad.append(f"{req} outside the LSU and DMA slots")
+                continue
+            why = grade.note(q.user)
+            if why is not None:
+                bad.append(f"{req}: {why}")
+            if q.prot != want[q.init]:
+                got = "X" if q.prot is None else f"0b{q.prot:03b}"
+                bad.append(f"{req}: AxPROT={got} want 0b{want[q.init]:03b}")
+            if q.unknown:
+                bad.append(f"{req}: X or Z field")
+        seen = {f"{i}_{kind}": view.n_req(i, kind) for i in want for kind in ("wr", "rd")}
+        if not all(seen.values()):
+            bad.append("a master has no graded read or write")
+        if bad:
+            self._fwd_fail("CHK-FWD-ATTR", f"requests={seen} " + "; ".join(bad[:6]))
+        self.logger.info(
+            "CHK-FWD-ATTR PASS: requests=%s src_id=0x%x user_11_4=0x0 lsu_prot=0b%s dma_prot=0b%s",
+            seen,
+            grade.value(),
+            f"{want['lsu']:03b}",
+            f"{want['dma']:03b}",
+        )
+
+        ev, last = self.dma_tap.since(marks[4]), self.dma_r.window(marks[5])
+        n_aw, n_ar, want_r = len(ev.aw), len(ev.ar), _r_want(ev.ar)
+        p_aw, p_ar, p_beats = seen["dma_wr"], seen["dma_rd"], view.req_beats("dma", "rd")
+        p_b, p_r = view.b_by_init["dma"], view.r_beats_by_init["dma"]
+        line = (
+            f"dma_master_aw={n_aw} dma_master_b={len(ev.b)} dma_master_ar={n_ar} "
+            f"dma_master_r={len(last)} want_r={want_r} dma_master_rlast={sum(last)} "
+            f"dma_aw={p_aw} dma_port_b={p_b} dma_ar={p_ar} dma_port_r={p_r} "
+            f"want_port_r={p_beats} xz={self.dma_r.xz[:4]}"
+        )
+        if (
+            len(ev.b) != n_aw
+            or len(last) != want_r
+            or sum(last) != n_ar
+            or n_aw < p_aw
+            or n_ar < p_ar
+            or p_b != p_aw
+            or p_r != p_beats
+            or self.dma_r.xz
+        ):
+            self._fwd_fail("CHK-FWD-DMA-COUNT", line)
+        self.logger.info("CHK-FWD-DMA-COUNT PASS: %s", line)
+
     async def run_scenario(self) -> None:
         seed = self.random_seed()
         self.c = c = _Cfg(seed)
@@ -2204,9 +2293,11 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         await self._s6_to_s9()
         await self._s10_id_order()
         await self._s11_attr_idle()
+        fwd = self._marks()
         await self._fwd_legs(seed)
         await self._fwd_dma_leg(self._fwd_dma_run(seed))
         await self._fwd_dma_leg(self._fwd_order_run(seed))
+        self._fwd_port_grade(fwd)
         self._guard_seen(
             "GUARD-FWD-LIVE",
             f"waits={len(self.fwd_used)} closest_use={max(self.fwd_used)}/limit={FWD_DRAIN}",

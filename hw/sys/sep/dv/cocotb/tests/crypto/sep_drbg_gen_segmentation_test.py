@@ -41,7 +41,9 @@ What this proves:
   * the ``GENERATE_CMD`` FIFO holds one word at the end, the one the test writes
     ("Writing this register will fill a FIFO with up to 13 command words",
     ``vendor/lowRISC/opentitan/overlay/regs/edn/regs/gen/adoc/edn.adoc``:241);
-  * CHK1..CHK4 stay bit-exact at every stage of the entropy stack.
+  * CHK1..CHK4: the decorrelator, conditioning, seed and genbits stages are
+    bit-exact, each golden computed from the DUT stream at the input of its stage.
+    The BIW lane mix is not graded.
 
 Not proven here: bit-exactness *across* a trailing CTR_DRBG Update boundary.
 The test grades the one boot Generate; see the class docstring.

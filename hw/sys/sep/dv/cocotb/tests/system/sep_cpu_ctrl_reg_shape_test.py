@@ -71,12 +71,14 @@ Checkers:
                   ``hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc:116``).
                   At least one write to each register carries a 1 to bit 0
                   (CTRL-MISSING CC-TIMEOUT-ONE otherwise).
-  CHK-CC-FIELDS   the field bits of each register above after each write of
-                  the field-vector leg, against the write model: first the
-                  written register, then the other registers of the leg, so a
-                  write that also lands in one of them fails. Each line logs
-                  the response of its write (``resp=``), so an inert write is
-                  shown to have arrived.
+  CHK-CC-FIELDS   the field bits of each register above after each graded
+                  write of the field-vector leg, against the write model: first
+                  the written register, then the other registers of the leg, so a
+                  write that also lands in one of them fails. The ``sw=rw``
+                  registers hold 1 during the two lock writes of 0, so a landing
+                  of that 0 in one of them fails. Each line logs the response of
+                  its write (``resp=``), so an inert write is shown to have
+                  arrived.
   Each graded readback and response prints its own ``CHK-<name> PASS`` line.
   CHK-SCR-SHAPE   the low word of each written scratch register (64-bit
                   readback, and ``scratch_cold_probe_o`` for the cold bank);
@@ -217,8 +219,10 @@ RESET_BOUND = 2_000  # clk_i cycles for a reset tap to read 1 after a pulse
 PULSE_CYCLES = 16  # low width of a wdt_rst_ni or rst_ni pulse
 STATUS_GAP = 64  # idle gap between the two baseline status reads
 REFCNT_ALLOW = 2  # clk_ref_i edges a read may differ from the edge count
-# clk_ref_i edges after the write response within which a reload lands: the eight
-# periods of doc/programmer/src/sep-smc-common.adoc:526-529, plus the allowance.
+# Last clk_ref_i edge after the write response at which a read can still be the previous
+# count: the eight-period write spacing of doc/programmer/src/sep-smc-common.adoc:523-528,
+# which is a margin over the crossing time stated there, plus the allowance (environment
+# choice).
 REFCNT_LAND = 8 + REFCNT_ALLOW
 REFCNT_POLL = 400  # bound on the poll reads of one REFERENCE_COUNTER write
 BYTE_OFFSETS = (1, 3)  # byte offsets of the scratch byte reads
@@ -664,7 +668,7 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
     async def _fields_check(self, name: str, step: str, exp: int, resp: int) -> None:
         """Grade ``name`` after a write to it, then every other register of the leg.
 
-        The sweep runs after each write, because a later write of 0 can clear a
+        The sweep runs after each graded write, because a later write of 0 can clear a
         wrong landing of an earlier write of 1.
         """
         self.cc_model[name] = exp
@@ -695,6 +699,16 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
         resp = await self._write(SEP_CPU_CTRL.addr(name), value, lane, tolerant=False)
         await self._fields_check(name, step, exp, resp)
 
+    async def _write_rw_fields(self, bit: int) -> None:
+        """Write ``bit`` to every ``sw=rw`` field of the leg; the next sweep grades it."""
+        cfg = self.tcfg
+        for name in cfg.rw_order:
+            value = SEP_CPU_CTRL.mask_all(name) & M32 if bit else 0
+            lane1, lane0 = cfg.rw_lane[name]
+            lane = lane1 if bit else lane0
+            await self._write(SEP_CPU_CTRL.addr(name), value, lane, tolerant=False)
+            self.cc_model[name] = value
+
     async def _field_vectors(self) -> None:
         """Write 1, hold under a high-half write, write 0, hold again; locks, W1P, RO, WO."""
         cfg = self.tcfg
@@ -713,9 +727,12 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
             await self._fields_step(name, "hold1/hi", M64, "hi", ones)
             await self._fields_step(name, f"write0/{lane0}", 0, lane0, 0)
             await self._fields_step(name, "hold0/hi", M64, "hi", 0)
+        # The RW registers hold 1 during the lock writes, so a landing of the 0 shows.
+        await self._write_rw_fields(1)
         for name in LOCK_REGS:
             lane = cfg.lock0_lane[name]
             await self._fields_step(name, f"write0/{lane}", 0, lane, 0)
+        await self._write_rw_fields(0)
         await self._fields_step(KM_WIPE, "hold0/hi", M64, "hi", 0)
         for name in W1P_REGS:
             await self._fields_step(name, "write1/64", M64, "64", 0)

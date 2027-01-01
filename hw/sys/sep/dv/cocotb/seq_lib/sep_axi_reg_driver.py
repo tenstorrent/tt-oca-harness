@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import cocotb
 from env.sep_axi_agent import SepAxiOp
+from ocah_axi_vip import RESP_OKAY
 
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq, capture_addr_handshake, take_handshake
 
@@ -55,7 +56,7 @@ class SepAxiRegDriver:
             size=size,
         )
         await self.test.start_seq(seq)
-        if not seq.resp_ok:
+        if seq.resp_code != RESP_OKAY:
             raise AssertionError(self._resp_text("write", addr, seq, data))
 
     async def _read_access(self, addr: int, *, size: int | None, length: int) -> int:
@@ -67,7 +68,7 @@ class SepAxiRegDriver:
             size=size,
         )
         await self.test.start_seq(seq)
-        if not seq.resp_ok:
+        if seq.resp_code != RESP_OKAY:
             raise AssertionError(self._resp_text("read", addr, seq, seq.rdata))
         return seq.rdata
 
@@ -105,6 +106,6 @@ class SepAxiRegDriver:
         if ar is None or (ar["addr"], ar["len"], ar["size"]) != (addr, 0, 0):
             raise AssertionError(f"CTRL-MISSING READ-BYTE-AR: {line}")
         self.log.info("CTRL-READ-BYTE-AR seen: %s", line)
-        if not seq.resp_ok:
+        if seq.resp_code != RESP_OKAY:
             raise AssertionError(self._resp_text("1-byte read", addr, seq, seq.rdata))
         return seq.rdata & 0xFF

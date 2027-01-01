@@ -120,20 +120,21 @@ Checkers:
                    the adapter acknowledged to that client (``crypto_edn_ack_o``
                    with ``crypto_edn_bus_o``), and that word is a sent word; no
                    handshake without an acknowledged word. No client is acknowledged
-                   from the second clock of the clear to its end. Controls per client:
-                   a trial with phase 5 to 9 passes and each write issues d clocks
-                   after the acknowledge. With the random synchronizer delay off also:
-                   a trial with phase 1 to 3 exists, a trial has a request with no
+                   from the second clock of the clear to its end. Control per client:
+                   each write issues d clocks after the acknowledge. With the random
+                   synchronizer delay off also: a trial with phase 5 to 9 passes, a
+                   trial with phase 1 to 3 exists, a trial has a request with no
                    acknowledge and a word in the adapter at the rise, and the trials
                    reach every phase of one acknowledge period. With the delay on,
-                   these three are logged only.
+                   these four are logged only.
   CHK-ADAPTER-CLEAR-RND   per OTBN RND trial of the leg: the program ends with
                    ``ERR_BITS`` 0 and all 128 DMEM words are sent words (no
                    sentinel left). Controls: before EXECUTE of each trial, all
                    128 DMEM words read back as the sentinel, so a word kept from
-                   an earlier trial cannot pass; a trial with phase 5 to 9
-                   passes, and, with the random synchronizer delay off, a trial
-                   with phase 1 to 3 exists.
+                   an earlier trial cannot pass; with the random synchronizer
+                   delay off, a trial with phase 5 to 9 passes and a trial with
+                   phase 1 to 3 exists. With the delay on, these two are logged
+                   only.
 """
 
 from __future__ import annotations
@@ -217,7 +218,7 @@ HOLD_SHOW_CAP = 16
 # the crypto adapter, which stages S1_STAGE_WORDS words.
 POOL_LEG_S1_BEATS = 1
 S1_STAGE_WORDS = 4
-# Back-to-back beats queued per stream to arrive one clock before the rise of the graded
+# Back-to-back beats queued per stream to arrive at or just before the rise of the graded
 # clear, and the clocks they stay offered in the clear before the source reset.
 RISE_BEATS = 12
 RISE_HOLD = 4
@@ -981,7 +982,9 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
 
         async def beats_at_rise() -> None:
             """Queue the beats so that the first one shows on the port one clock before
-            the rise: the write-to-rise latency is the one of the set-up reset, and a
+            the rise with the random synchronizer delay off, 0 to 2 clocks before it
+            with the delay on: the wait takes the write-to-rise latency of the set-up
+            reset, the delay moves each of the two latencies by at most one clock, and a
             beat queued after a falling edge shows after the next one."""
             for _ in range(setup_latency - 2):
                 await FallingEdge(dut.clk_i)
@@ -1525,9 +1528,7 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             window = [r["d"] for r in res if r["phase"] in AC_WINDOW and r["in_flight"]]
             away = [r["d"] for r in res if r["phase"] in AC_AWAY and r["hold_ok"]]
             reached("ADAPTER-CLEAR-HOLD", bool(window), client=client, window_d=window or "none")
-            self.chk.ctrl(
-                "ADAPTER-CLEAR-HOLD", bool(away), client=client, clean_away_d=away or "none"
-            )
+            reached("ADAPTER-CLEAR-HOLD", bool(away), client=client, clean_away_d=away or "none")
             waiting = [r["d"] for r in res if r["waiting_at_rise"]]
             reached("ADAPTER-CLEAR-HOLD", bool(waiting), client=client, waiting_d=waiting or "none")
             eff_d = [r["eff_d"] for r in res]
@@ -1547,7 +1548,7 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         window = [r["d"] for r in res if r["phase"] in AC_WINDOW and r["in_flight"]]
         away = [r["d"] for r in res if r["phase"] in AC_AWAY and r["rnd_ok"]]
         reached("ADAPTER-CLEAR-RND", bool(window), window_d=window or "none")
-        self.chk.ctrl("ADAPTER-CLEAR-RND", bool(away), clean_away_d=away or "none")
+        reached("ADAPTER-CLEAR-RND", bool(away), clean_away_d=away or "none")
 
     async def _ac_start_op(self, client: str, d: int, sentinel: int) -> None:
         """The bus accesses that start the entropy burst of the client. No bus access

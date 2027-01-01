@@ -715,7 +715,8 @@ class sep_dma_no_bytes_left_start_test(sep_base_test):
         rst = res.status
         ec = await self._ec()
         copied = await self.mem.read(rdst, size // 4)
-        ok = rst.done and not rst.error and ec == 0 and copied == to_words(msg)
+        want = [0] * (size // 4) if leg.opcode == OP_ZERO else to_words(msg)
+        ok = rst.done and not rst.error and ec == 0 and copied == want
         if leg.is_hash:
             digest = await ops.read_digest(HASHES[leg.opcode][2])
             ok = ok and bool(rst.digest_valid) and digest == golden_digest(leg.opcode, msg)

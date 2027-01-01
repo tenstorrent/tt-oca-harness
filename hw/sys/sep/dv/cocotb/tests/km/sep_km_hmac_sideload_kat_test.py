@@ -24,11 +24,14 @@ CSRs (each write OKAY), and neither writes WIPE_SECRET (the register that
 clears the secret key, hmac.hjson) nor resets the HMAC domain before the graded
 MAC. The digest after the transfer must equal the golden of the KM key and
 differ from the goldens of both decoys, so an engine that takes the CSR key over
-the sideloaded key, a transfer that lands in the KEY CSR storage, or a KEY
-write that displaces the sideloaded key fails. At the end CMD_ENGINE_SHRED
-clears KEY_VALID and one more keyed MAC, with no further KEY write, must give
-the golden of the second decoy (CTRL-DECOY-REWRITE-LIVE), which proves the
-writes made with KEY_VALID set landed in the KEY CSRs.
+the sideloaded key, a transfer that lands in the KEY CSR storage instead of the
+sideload shares, or a KEY write that displaces the sideloaded key fails. Then
+CMD_ENGINE_SHRED clears KEY_VALID and one more keyed MAC, with no further KEY
+write, must give the golden of the second decoy (CTRL-DECOY-REWRITE-LIVE), which
+proves the writes made with KEY_VALID set landed in the KEY CSRs. Last, a second
+transfer and a second shred run with no KEY write after the transfer, and the
+keyed MAC must still give the golden of the second decoy (CHK-XFER-CSR), so a
+transfer that also writes the KEY CSRs fails.
 
 The key is known a priori and the digest is checked directly against the golden
 under key_word_rev=1, key_be=1, msg_be=0, so a truncated, word-swapped or
@@ -60,6 +63,11 @@ Checkers:
             read of 1 right before the write
   CTRL-DECOY-REWRITE-LIVE  after CMD_ENGINE_SHRED of HMAC, the keyed digest ==
             HMAC-SHA256(second decoy, msg) golden under the SW-key convention
+  CTRL-XFER-CSR-DELIVERED  after a second CMD_KEY_TRANSFER of the same handle,
+            the keyed digest == HMAC-SHA256(known_key, msg) golden
+  CHK-XFER-CSR  after that transfer, no KEY write and a second CMD_ENGINE_SHRED,
+            the keyed digest == HMAC-SHA256(second decoy, msg) golden under the
+            SW-key convention: the transfer left the KEY CSRs unchanged
   guard     check_status_clean asserts HMAC ERR_CODE == 0 and
             INTR_STATE.hmac_err == 0 at the end of the test; it is a guard,
             not a contract checker
@@ -289,8 +297,9 @@ class sep_km_hmac_sideload_kat_test(sep_base_test):
         )
 
         # The second decoy goes into the KEY CSRs with KEY_VALID set, so a transfer
-        # that lands in the KEY CSR storage, or a KEY write that displaces the
-        # sideloaded key, leaves this decoy keying the graded MAC.
+        # that lands in the KEY CSR storage instead of the sideload shares, or a KEY
+        # write that displaces the sideloaded key, leaves this decoy keying the graded
+        # MAC. A transfer that writes both is graded by CHK-XFER-CSR.
         rewrite_error = {}
         try:
             await self.hmac.write_key(decoy2)
@@ -345,6 +354,34 @@ class sep_km_hmac_sideload_kat_test(sep_base_test):
             **{
                 "digest==rewrite_sw_golden": int(after == rewrite_goldens["sw_key"]),
                 "digest==decoy_sw_golden": int(after == decoy_goldens["sw_key"]),
+            },
+        )
+
+        # CHK-XFER-CSR: the KEY CSRs hold the second decoy. No KEY write follows the
+        # second transfer, so after the shred the engine keys from the KEY CSRs as the
+        # transfer left them.
+        rc, _ = await self.km.key_transfer(handle=handle, dest=KM_DEST_HMAC)
+        await self.hmac.configure_keyed_256()
+        again = await self.hmac.run_keyed_mac(list(HMAC_MSG))
+        self.chk.ctrl(
+            "XFER-CSR-DELIVERED",
+            rc == 0 and again == golden,
+            rc_transfer=rc,
+            **{
+                "digest==golden": int(again == golden),
+                "digest==rewrite_sw_golden": int(again == rewrite_goldens["sw_key"]),
+            },
+        )
+        rc, _ = await self.km.engine_shred(dest=KM_DEST_HMAC)
+        await self.hmac.configure_keyed_256()
+        kept = await self.hmac.run_keyed_mac(list(HMAC_MSG))
+        self.chk.ok(
+            "XFER-CSR",
+            rc == 0 and kept == rewrite_goldens["sw_key"],
+            rc_shred=rc,
+            **{
+                "digest==rewrite_sw_golden": int(kept == rewrite_goldens["sw_key"]),
+                "digest==golden": int(kept == golden),
             },
         )
 

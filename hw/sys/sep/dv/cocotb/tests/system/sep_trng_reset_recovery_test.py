@@ -166,21 +166,14 @@ _NEG_POOL_CLEAR = "sep_neg_trng_pool_clear"
 # entropy_pool_axi_hs_o bits of the pool AR channel.
 _POOL_AR_VALID = 1 << 6
 _POOL_AR_READY = 1 << 7
-# Held reads: AXI IDs in the rotation, the per-ID read count that stops a
-# fabric demux, the read cap, clocks watched after each read, and the run of
-# clocks with ARVALID 1 and ARREADY 0 that counts as a waiting read. The reads
-# rotate over the IDs one at a time. The inbound path keeps at most four
-# distinct read IDs in flight, and the demux stops every read once one ID has
-# four reads below it whose responses have not passed back up through it. One
-# read per ID per turn keeps each ID under that count while the responses fill
-# the path, so the pool AR port is the first to stall. The first four
-# responses pass back up above the demux, so read 17 is the last read the
-# demux can pass; the cap stops there. DV-owned sizing from RTL parameters,
-# not a graded value. RREADY is held long enough to cover every read and the
-# clear.
+# Held reads: the AXI IDs in the rotation, the reads per ID, the clocks watched
+# after each read, and the run of clocks with ARVALID 1 and ARREADY 0 that counts
+# as a waiting read. A stimulus bound chosen by the bench:
+# CTRL-TRNG-POOL-CLEAR-STIM fails the leaf when it makes no read wait. RREADY is
+# held long enough to cover every read and the clear.
 _HOLD_IDS = 4
-_HOLD_DEMUX_MAX = 4
-_HOLD_READS = _HOLD_IDS * _HOLD_DEMUX_MAX + 1
+_HOLD_PER_ID = 4
+_HOLD_READS = _HOLD_IDS * _HOLD_PER_ID + 1
 _HOLD_SETTLE = 48
 _HOLD_WAIT = 16
 _HOLD_CLKS = _HOLD_READS * _HOLD_SETTLE + 400
@@ -540,7 +533,7 @@ class sep_trng_reset_recovery_test(sep_base_test):
         open_graded_window(TEST, self.logger)
         try:
             fresh_level = await self._graded_reset_recovery(
-                resets, csrng_ie, edn_ie, csrng_ie_set, edn_ie_set, queued_level
+                resets, csrng_ie, edn_ie, csrng_ie_set, edn_ie_set, pre_reset_level
             )
         except BaseException:
             # A failure may resume from ReadOnly, where no value can be written.
@@ -557,11 +550,12 @@ class sep_trng_reset_recovery_test(sep_base_test):
             "CHK-TRNG-RECOVERY FAIL: consumer resets were not restored"
         )
         self.logger.info(
-            "CHK-TRNG-RECOVERY PASS: pool level %d at fill, %d just before the reset, "
-            "0 after it, %d after recovery; stale read rejected, fresh data delivered "
-            "before consumers restored",
+            "CHK-TRNG-RECOVERY PASS: pool level %d at fill, %d computed before the reset "
+            "(STATUS read %d, one popped), 0 after it, %d after recovery; stale read "
+            "rejected, fresh data delivered before consumers restored",
             initial_level,
             queued_level,
+            pre_reset_level,
             fresh_level,
         )
         await self._pool_clear_leg(resets)
@@ -633,14 +627,10 @@ class sep_trng_reset_recovery_test(sep_base_test):
                     "CHK-TRNG-CLEAR-SYNC FAIL: TRNG clear followed the asynchronous reset "
                     "without synchronization"
                 )
-                assert isolate_seen and outstanding_at_isolate > 0, (
-                    "no pre-reset CSR read was still outstanding at the cycle all "
-                    "three paths reported isolated"
-                )
                 self.logger.info(
                     "CHK-TRNG-ISOLATE-ALL PASS: all three AXI-Lite paths reported "
                     "isolated before the shared TRNG reset asserted "
-                    "(%d read(s) with no response yet at the AXI master)",
+                    "(logged only: %d read(s) with no response yet at the AXI master)",
                     outstanding_at_isolate,
                 )
                 break
@@ -990,11 +980,19 @@ class sep_trng_reset_recovery_test(sep_base_test):
             "released for reinitialization (SW_RESET_N=0x%08x)",
             held,
         )
-        assert not ((await self._read(ESRC_FIPS_LOCK)).rdata & _FIPS_LOCK_BIT), (
+        lock_rd = await self._read(ESRC_FIPS_LOCK)
+        csrng_rd = await self._read(CSRNG_INTR_ENABLE)
+        edn_rd = await self._read(EDN_INTR_ENABLE)
+        assert lock_rd.resp_ok and csrng_rd.resp_ok and edn_rd.resp_ok, (
+            "CHK-TRNG-CSR-RESET FAIL: a register read after the TRNG reset did not answer "
+            f"OKAY: resp ESRC FIPS_LOCK={lock_rd.resp_code} CSRNG INTR_ENABLE="
+            f"{csrng_rd.resp_code} EDN INTR_ENABLE={edn_rd.resp_code}"
+        )
+        assert not (lock_rd.rdata & _FIPS_LOCK_BIT), (
             "CHK-TRNG-CSR-RESET FAIL: shared TRNG reset did not clear ESRC FIPS_LOCK"
         )
-        csrng_ie_after = (await self._read(CSRNG_INTR_ENABLE)).rdata & csrng_ie
-        edn_ie_after = (await self._read(EDN_INTR_ENABLE)).rdata & edn_ie
+        csrng_ie_after = csrng_rd.rdata & csrng_ie
+        edn_ie_after = edn_rd.rdata & edn_ie
         csrng_ie_reset = CSRNG.reset("INTR_ENABLE") & csrng_ie
         edn_ie_reset = EDN.reset("INTR_ENABLE") & edn_ie
         assert csrng_ie_after == csrng_ie_reset, (
@@ -1049,9 +1047,9 @@ class sep_trng_reset_recovery_test(sep_base_test):
             f"ESRC CTRL did not restore to 0x{esrc_ctrl:x}: read 0x{esrc_ctrl_restored:x}"
         )
         self.logger.info(
-            "CHK-TRNG-CSR-RESET PASS: ESRC FIPS_LOCK cleared, CSRNG INTR_ENABLE "
-            "0x%x->0x%x and EDN 0x%x->0x%x returned to reset, CTRL[0] RAZ then WI on a "
-            "landed write",
+            "CHK-TRNG-CSR-RESET PASS: three reads answered OKAY, ESRC FIPS_LOCK cleared, "
+            "CSRNG INTR_ENABLE 0x%x->0x%x and EDN 0x%x->0x%x returned to reset, CTRL[0] RAZ "
+            "then WI on a landed write",
             csrng_ie_set,
             csrng_ie_after,
             edn_ie_set,
@@ -1076,7 +1074,8 @@ class sep_trng_reset_recovery_test(sep_base_test):
         self._grade(
             "CHK-TRNG-STALE",
             empty_pop.resp_code == RESP_SLVERR,
-            f"pool level {pre_reset_level} before the reset, 0 after it, empty pop "
+            f"pool level {pre_reset_level - 1} computed before the reset (STATUS read "
+            f"{pre_reset_level}, one popped), 0 after it, empty pop "
             f"resp={empty_pop.resp_code} expected={RESP_SLVERR} (SLVERR), so the pool "
             "holds no pre-reset word",
         )

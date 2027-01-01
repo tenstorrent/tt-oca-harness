@@ -1062,7 +1062,8 @@ Observation probe groups:
   CHK-ERR-NOBEAT, and of each width copy with its WSTRB for CHK-WIDTH-BEATS),
   `sep_outbound_contention_rand_test`
   (the AR, AW and B handshakes of each DMA job, phase and run for CHK-B-COUNT,
-  CHK-R-COUNT and CHK-RESP-ROUTE), `sep_fabric_dma_endpoint_matrix_test`
+  CHK-R-COUNT and CHK-RESP-ROUTE, and of the forward legs for
+  CHK-FWD-DMA-COUNT), `sep_fabric_dma_endpoint_matrix_test`
   (the pool read of CHK-DMA-NOTCONN, the filter-write AW and B of
   CHK-DMA-FILT-WR), `sep_dma_zero_fill_rand_test` (the AR, AW, W and B beats
   of each fill and copy window from GO to BUSY=0 for CHK-DMA-ZERO-BEAT,
@@ -1333,7 +1334,11 @@ Observation probe groups:
    `sep_cpu_ndmreset_quiesce_test`, `sep_outbound_contention_rand_test`.
 ** PR-SMC (`pr_smc_*`): `sep_ext_to_smc_axi_req_o`, the same AW and AR fields
    and W beats of data, strobe and last. Owners:
-   `sep_fabric_smc_route_test`, `sep_fabric_dma_endpoint_matrix_test`.
+   `sep_fabric_smc_route_test`, `sep_fabric_dma_endpoint_matrix_test`,
+   `sep_fabric_remap_filter_csr_bank_test` (CHK-SMC-ONEBEAT,
+   CTRL-ONEBEAT-LAST), `sep_boot_release_terms_test` (log only,
+   INFO-SMC-PRESENSE-RESP), `sep_fabric_outbound_route_attr_test` (log only,
+   INFO-OUT-LOWADDR).
 ** PR-EXT (`pr_ext_*`): the AXI Extension port, wrapper net
    `u_dut.axi_extension_axi_req`, same fields; and its replies (monitor
    PR-EXT-RSP): B (`resp`, `id`) and R (`resp`, `id`, `last`, `data`) from
@@ -2324,6 +2329,10 @@ Exceptions (a closed set):
   CHK-DMA-ZERO-WIN checks, CHK-DMA-ZERO-OPC, CHK-DMA-ZERO-HS,
   CHK-DMA-ZERO-ABORT, CHK-DMA-ZERO-SRC-ASID, CHK-DMA-ALIAS-FORM and
   CHK-DMA-ZF-BASELIM; status tap read for X/Z only),
+  `sep_dma_no_bytes_left_start_test` (no AR or AW of a refused start, the AR
+  and AW offsets and WSTRB of CHK-DMA-NBL-COPY-CONT and CHK-DMA-NBL-HASH-CONT,
+  the AW count of its controls, and no ERROR rise in the wait of
+  CHK-DMA-NBL-HS-WAIT),
   `sep_fabric_all_master_traffic_rand_test` and its `_sba` entry (the DMA master
   handshakes of each copy for CHK-MM-RESP, CHK-MM-DMA, CHK-MM-SHARED-WORD and
   CTRL-MM-OVERLAP; status tap read for X/Z only).
@@ -2335,7 +2344,8 @@ Exceptions (a closed set):
   of `dma_resp_r_hs_o` high. No CSR shows the USER field of a response beat.
   Read-only; no force. Users: `sep_fabric_dma_endpoint_matrix_test`,
   `sep_outbound_contention_rand_test` (`dma_resp_r_hs_o`: the R handshakes
-  and RLASTs at the DMA master for CHK-R-COUNT and CHK-RESP-ROUTE),
+  and RLASTs at the DMA master for CHK-R-COUNT, CHK-RESP-ROUTE and
+  CHK-FWD-DMA-COUNT),
   `sep_fabric_all_master_traffic_rand_test` and its `_sba` entry
   (`dma_resp_r_hs_o`: the R handshakes and RLASTs of each copy for CHK-MM-RESP
   and the end of each DMA read for CTRL-MM-OVERLAP).
@@ -2414,7 +2424,8 @@ Exceptions (a closed set):
   CHK-R-COUNT, CHK-RESP-ROUTE, CHK-ATTR-USER, CHK-ATTR-PROT,
   CHK-LSU-DMA-OVERLAP, GUARD-NONVAC, GUARD-TIMEOUT-PATHS; its forward legs drive
   the stall and the hold directly: CHK-FWD-STALL, CHK-FWD-COLL, CHK-FWD-DMA,
-  CHK-FWD-DMA-LSU, GUARD-FWD-LIVE for all of these legs, and CHK-FWD-ORDER-RD
+  CHK-FWD-DMA-LSU, CHK-FWD-ATTR, CHK-FWD-DMA-COUNT and GUARD-FWD-LIVE for all
+  of these legs, and CHK-FWD-ORDER-RD
   and CHK-FWD-ORDER-WR (with CTRL-FWD-ORDER-RD, CTRL-FWD-ORDER-WR and
   OBS-FWD-ORDER-HOLD), which hold the
   responses for the hold window and grade the read data against the

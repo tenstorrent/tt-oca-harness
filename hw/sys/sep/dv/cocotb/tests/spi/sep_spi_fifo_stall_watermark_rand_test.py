@@ -268,8 +268,9 @@ Checkers:
                    one scoreboard expectation, and the session has at least one
                    frame (its ``tally`` difference) and one graded frame.
 
-Every CHK line of a per-width leg carries ``width=x1|x2|x4``; the TX
-watermark leg has no segment and no width.
+Every CHK line of a per-width leg carries ``width=x1|x2|x4``, except
+CHK-SPI-QD-IDLE (``where=``) and CHK-SPI-SB-FRAME (frame and byte counts); the
+TX watermark leg has no segment and no width.
 
 Not graded: TXQD while ACTIVE=1 outside the reads of CHK-SPI-TXQD-ACTIVE (logged
 with INFO-SPI-QD and INFO-SPI-TXQD-ACTIVE),
@@ -904,7 +905,7 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
         self.order.log_info(
             self.logger, self.seed, status_byteorder=self.ops.status_log[-1].byteorder
         )
-        self.result_pass(TEST, self.seed, 10)
+        self.result_pass(TEST, self.seed, len(self.required_evidence))
 
     def _lane_data(self) -> None:
         """CHK-SPI-SB-FRAME for every frame of the width, then CHK-SPI-LANE-DATA."""

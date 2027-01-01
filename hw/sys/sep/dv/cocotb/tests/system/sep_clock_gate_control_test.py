@@ -124,10 +124,13 @@ class sep_clock_gate_control_test(sep_base_test):
         # pka_cg_enable field must read 1. The Reserved bits 63:1 have no stated
         # access or read value, so their readback is not graded.
         # The lower-half write is a normal access to a sw=rw field, so its
-        # response is OKAY (AMBA IHI 0022 Issue E, A3.4.4). No document states the
-        # response of a write to the Reserved bits of the upper half. The leaf
-        # logs both, and the ``s_axi`` scoreboard fails the leaf on a response
-        # other than OKAY.
+        # response is OKAY (AMBA IHI 0022 Issue E, A3.4.4). The upper half holds
+        # only Reserved bits. A register block generated from SystemRDL answers
+        # SLVERR only past its last register and OKAY between its registers, where
+        # a write has no effect (doc/trm/src/memory_map.adoc, Responses Inside a
+        # Window; hw/sys/sep/regs/include/sep_memory_map.rdl:16), so the response
+        # of that write is OKAY too. The leaf logs both, and the ``s_axi``
+        # scoreboard fails the leaf on a response other than OKAY.
         # The pka_cg_enable readback below grades the field after both writes.
         # CTRL-CG-ALLONES-WR-LANDED requires each write to reach the register
         # block: one AW handshake on the system-CSR AXI-Lite port (PR-CSR) at

@@ -33,10 +33,14 @@ HT_WATERMARK :810-818; hw/ip/entropy_source/doc/architecture.adoc:131,133):
                    INFO-HT-WM-SOURCE logs it.
   INFO-HT-UNSUP-SEL the HT_WATERMARK_NUM readback after that write. Logged, not graded:
                    no text states the stored or read value of an unsupported selector.
-  CHK-LOW-FALL     a low-mode watermark arms 0xFFFF and falls from it once health
-                   tests run, within _FALL_TIMEOUT_CYCLES clk_i cycles of the
-                   start of the enable write, register reads included. The bound
-                   is a DV choice; no text states a latency. The arm line also
+  CHK-LOW-FALL     a low-mode watermark arms 0xFFFF and, once health tests run,
+                   falls to at most the reset HEALTH_TEST_WINDOW_SIZE, within
+                   _FALL_TIMEOUT_CYCLES clk_i cycles of the start of the enable
+                   write, register reads included. The low modes track per-lane
+                   counts (rdl:372, :419, :793, :795) in a window of
+                   HEALTH_TEST_WINDOW_SIZE words (rdl:330), so no count exceeds
+                   the window. The cycle bound is a DV choice; no text states a
+                   latency. The arm line also
                    grades that HT_WATERMARK_NUM reads back the low-mode selector
                    (rdl:802, sw = rw), so a dropped selector write that leaves
                    another low mode selected fails.
@@ -332,10 +336,10 @@ class sep_esrc_ht_watermark_arming_test(sep_base_test):
                 break
         self._grade(
             "CHK-LOW-FALL",
-            got < ARM_LOW and elapsed <= _FALL_TIMEOUT_CYCLES,
+            0 <= got <= _HT_WINDOW_WORDS and elapsed <= _FALL_TIMEOUT_CYCLES,
             f"{sel_name(sel)} HT_WATERMARK 0x{ARM_LOW:04x} -> 0x{got:04x} read {elapsed} "
-            f"cycles after the start of the ENABLE write (want below 0x{ARM_LOW:04x} within "
-            f"{_FALL_TIMEOUT_CYCLES})",
+            f"cycles after the start of the ENABLE write (want at most 0x{_HT_WINDOW_WORDS:04x}, "
+            f"the reset HEALTH_TEST_WINDOW_SIZE, within {_FALL_TIMEOUT_CYCLES})",
         )
 
     async def _observe_source(self, ht: SepHtWatermark, sel: int) -> None:

@@ -129,10 +129,11 @@ Isolation proof (both directions, then the remaining isolated bits):
                     OKAY -- so an earlier completed read cannot satisfy the
                     verdict. A read accepted on s_axi with the isolate
                     request up completes SLVERR with 0x1501A7ED, every SLVERR
-                    carries 0x1501A7ED, and no OKAY follows a SLVERR of the
-                    same ID. The first clock with ARVALID high and the AR
-                    handshake of each read on the slave port of the HMAC host
-                    isolate stage, and the isolate request at each, are logged
+                    carries 0x1501A7ED, every OKAY carries the held digest
+                    word, and no OKAY follows a SLVERR of the same ID. The
+                    first clock with ARVALID high and the AR handshake of each
+                    read on the slave port of the HMAC host isolate stage, and
+                    the isolate request at each, are logged
                     only (INFO-HOST-DRAIN-STAGE): no spec states where the
                     isolate stage accepts a read.
   * CHK-DRAIN-ARRIVAL  a further read is issued on the first cycle the isolate
@@ -159,9 +160,10 @@ Isolation proof (both directions, then the remaining isolated bits):
                     hang. The exact events still unretired when the isolate
                     request rises are recorded, and at least one of those
                     events must drain OKAY. The CHK-HOST-DRAIN s_axi timing
-                    and SLVERR data terms apply. The first ARVALID clock and the
-                    AR handshake of each read at the ABR host isolate stage are
-                    logged only (INFO-ABR-HOST-DRAIN-STAGE).
+                    and SLVERR data terms apply, and every OKAY carries
+                    MLKEM_STATUS with READY 1, VALID 0 and ERROR 0. The first
+                    ARVALID clock and the AR handshake of each read at the ABR
+                    host isolate stage are logged only (INFO-ABR-HOST-DRAIN-STAGE).
   * CHK-ABR-DRAIN-ARRIVAL  the CHK-DRAIN-ARRIVAL contract on the ABR full-AXI
                     isolate: the arrival AR is accepted on s_axi while the
                     request is up and the gated reset is released, and it
@@ -219,9 +221,11 @@ Isolation proof (both directions, then the remaining isolated bits):
   * CHK-EDN-PEND / CHK-EDN-PEND-AES  before EDN is enabled, OTBN URND and
                     AES each hold ``edn_req`` with ``edn_ack`` low.
   * CHK-EDN-FLUSH / CHK-EDN-FLUSH-AES  resetting that requester drops its
-                    ``edn_req`` and ``edn_ack`` stays low.
+                    ``edn_req`` and ``edn_ack`` stays low on every clock from
+                    the reset request.
   * CHK-EDN-FLUSH-KMAC  a KMAC reset while AES is requesting leaves the AES
-                    ``edn_req`` high and the AES ``edn_ack`` low.
+                    ``edn_req`` high and the AES ``edn_ack`` low on every clock
+                    from the reset request.
   * CHK-EDN-SIBLING  after entropy is up, with OTBN still in reset, AES
                     receives ``edn_ack`` and the OTBN URND handshake stays low.
   * CHK-EDN-REARM  releasing OTBN lets URND request again and receive
@@ -254,9 +258,10 @@ Isolation proof (both directions, then the remaining isolated bits):
                     the first cycle its paths report isolated to the
                     release are counted and logged, with the first
                     acknowledge of the same arm with no reset and the
-                    number of windows that hold it. The stimulus places no
-                    due acknowledge inside that window, so it is logged
-                    only (graded=none). The KMAC trials grade CHK-KMAC-DRAIN-ORDER on
+                    number of windows that hold it. The count is logged only
+                    (graded=none); CHK-EDN-DISCARD fails on an acknowledge in
+                    the window of a word committed before the cancel start.
+                    The KMAC trials grade CHK-KMAC-DRAIN-ORDER on
                     their reset edge. The bus of a cancelled endpoint has no stated
                     value and is logged (INFO-EDN-CANCEL-BUS).
   * CHK-EDN-DISCARD  a word committed to an endpoint and not yet
@@ -353,7 +358,12 @@ from env.sep_spec_tables import ot_rdl_table_code
 from ocah_axi_vip import worst_resp
 from sep_base_test import sep_base_test
 from sep_reg_meta import ENTROPY_SOURCE, KMAC, OTBN, register_fields, sym, word_reset
-from seq_lib.sep_abr_mlkem_seq import MLKEM_STATUS
+from seq_lib.sep_abr_mlkem_seq import (
+    KEM_ST_ERROR,
+    KEM_ST_READY,
+    KEM_ST_VALID,
+    MLKEM_STATUS,
+)
 from seq_lib.sep_aes_seq import (
     AES_CTRL_SHADOWED,
     AES_DATA_OUT_0,
@@ -1424,7 +1434,9 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             "and the domain reset is still released"
         )
 
-    async def _grade_host_drain(self, rec: dict, *, name: str, chk: str) -> None:
+    async def _grade_host_drain(
+        self, rec: dict, *, name: str, chk: str, golden: int, mask: int = 0xFFFF_FFFF
+    ) -> None:
         """Grade the drain reads that went out with the reset request.
 
         Golden: ``hw/sys/sep/doc/reset_controller.adoc:142-145``. Once isolation
@@ -1437,6 +1449,8 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
           transaction, so it completes SLVERR with 0x1501A7ED;
         * every SLVERR carries 0x1501A7ED (only a new transaction on an
           isolated path completes SLVERR here);
+        * every OKAY carries the register value ``golden`` on the ``mask`` bits:
+          the read drained to the engine, whose reset is still released;
         * the reads share one ARID and complete in order, and a read that the
           isolate unit saw as new makes every later read new, so no OKAY may
           follow a SLVERR;
@@ -1520,6 +1534,11 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                     f"{chk} FAIL: {name} {txt(row)}: a SLVERR drain read must carry the "
                     f"isolated read data 0x{ISO_DATA:08x}"
                 )
+            if row["code"] == RESP_OKAY:
+                assert row["rdata"] is not None and (row["rdata"] & mask) == golden, (
+                    f"{chk} FAIL: {name} {txt(row)}: an OKAY drain read must carry the "
+                    f"register value 0x{golden:08x} (mask 0x{mask:08x})"
+                )
         for prev, row in zip(rows, rows[1:]):
             assert not (prev["code"] == RESP_SLVERR and row["code"] == RESP_OKAY), (
                 f"{chk} FAIL: {name}: drain read {row['i']} completed OKAY after the "
@@ -1540,7 +1559,8 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             "%s PASS: %d of %d %s host reads were unretired when the isolate request "
             "arrived and resolved %s (no hang, no DECERR), at least one OKAY; %d accepted "
             "on s_axi after the request, each SLVERR with 0x%08x; every SLVERR carries "
-            "0x%08x and no OKAY follows a SLVERR; %s",
+            "0x%08x, every OKAY carries 0x%08x (mask 0x%08x) and no OKAY follows a "
+            "SLVERR; %s",
             chk,
             len(rec["outstanding"]),
             len(rows),
@@ -1549,6 +1569,8 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             sum(row["after"] for row in rows),
             ISO_DATA,
             ISO_DATA,
+            golden,
+            mask,
             detail,
         )
 
@@ -1698,6 +1720,27 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             await RisingEdge(cocotb.top.clk_i)
         return bus_live
 
+    def _require_no_edn_ack(self, chk: str, bit: int, start: int) -> int:
+        """Require no recorded acknowledge of client ``bit`` after cycle ``start``.
+
+        ``start`` is the recorder cycle before the reset request. EDN is
+        disabled, so no word exists for any request of the client, earlier ones
+        included, and no acknowledge is legal on any clock. Acknowledges of
+        other clients are not graded. Returns the number of clocks recorded.
+        """
+        clocks = self._edn_cycle - start
+        if clocks <= 0:
+            raise AssertionError(
+                f"CTRL-MISSING {chk}: the acknowledge recorder saw no clock after cycle {start}"
+            )
+        acks = [c for c, b, _w in self._edn_acked if b == bit and c > start]
+        if acks:
+            raise AssertionError(
+                f"{chk} FAIL: edn_ack bit {bit} high at cycle(s) {acks}, expected low on all "
+                f"{clocks} clocks after the reset request (cycle {start})"
+            )
+        return clocks
+
     async def _prove_edn_cancel_before_grant(self) -> None:
         """Cancel an EDN request that has not been granted.
 
@@ -1716,6 +1759,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         # CHK-OTBN-RST-RECOVER records the state each OTBN reset of this leg
         # is taken in; recovery is graded after the release with EDN live.
         fall = cocotb.start_soon(self._otbn_state_at_fall())
+        start = self._edn_cycle
         await self.rst.assert_reset(ENG_OTBN.rst_bit)
         await self._wait_edn_req(
             _EDN_URND, False, _EDN_DROP_CYCLES, "CHK-EDN-FLUSH OTBN drop", ack_low=True
@@ -1723,7 +1767,13 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         await self._sample_edn(
             _EDN_URND, req_high=False, cycles=_EDN_QUIET_CYCLES, what="CHK-EDN-FLUSH OTBN"
         )
-        self.logger.info("CHK-EDN-FLUSH PASS: OTBN reset dropped URND edn_req and edn_ack stayed 0")
+        clocks = self._require_no_edn_ack("CHK-EDN-FLUSH", _EDN_URND, start)
+        self.logger.info(
+            "CHK-EDN-FLUSH PASS: OTBN reset dropped URND edn_req and edn_ack stayed 0 on "
+            "all %d clocks after the reset request (cycle %d)",
+            clocks,
+            start,
+        )
         self._otbn_wipe_falls = [await fall]
         await self.rst.release_resets()
 
@@ -1738,6 +1788,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             "CHK-EDN-PEND-AES PASS: AES edn_req high and edn_ack low before EDN is enabled"
         )
 
+        start = self._edn_cycle
         await self.rst.assert_reset(ENG_KMAC.rst_bit)
         # The sibling window starts only once the KMAC gated reset has fallen,
         # and must end with it still asserted.
@@ -1752,13 +1803,17 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             raise AssertionError(
                 "CHK-EDN-FLUSH-KMAC FAIL: KMAC gated reset released inside the sibling window"
             )
+        clocks = self._require_no_edn_ack("CHK-EDN-FLUSH-KMAC", _EDN_AES, start)
         self.logger.info(
             "CHK-EDN-FLUSH-KMAC PASS: KMAC reset left the pending AES edn_req high "
-            "and AES edn_ack low"
+            "and AES edn_ack low on all %d clocks after the reset request (cycle %d)",
+            clocks,
+            start,
         )
         await self.rst.release_resets()
 
         await self._wait_edn_req(_EDN_AES, True, _EDN_DROP_CYCLES, "AES still pending")
+        start = self._edn_cycle
         await self.rst.assert_reset(ENG_AES.rst_bit)
         await self._wait_edn_req(
             _EDN_AES, False, _EDN_DROP_CYCLES, "CHK-EDN-FLUSH AES drop", ack_low=True
@@ -1766,8 +1821,12 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         await self._sample_edn(
             _EDN_AES, req_high=False, cycles=_EDN_QUIET_CYCLES, what="CHK-EDN-FLUSH AES"
         )
+        clocks = self._require_no_edn_ack("CHK-EDN-FLUSH-AES", _EDN_AES, start)
         self.logger.info(
-            "CHK-EDN-FLUSH-AES PASS: AES reset dropped AES edn_req and edn_ack stayed 0"
+            "CHK-EDN-FLUSH-AES PASS: AES reset dropped AES edn_req and edn_ack stayed 0 on "
+            "all %d clocks after the reset request (cycle %d)",
+            clocks,
+            start,
         )
         # Leave OTBN in reset across entropy bring-up. assert_reset restores
         # every other engine, including AES, to the released default.
@@ -2641,7 +2700,8 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         The cancel runs from the first cycle all of the engine's paths report
         isolated until its reset releases (hw/sys/sep/doc/reset_controller.adoc:164-166).
         An acknowledge of an endpoint in ``bits`` on any cycle of that window is
-        counted and logged (INFO-EDN-NOACK-WINDOW), not graded.
+        counted and logged (INFO-EDN-NOACK-WINDOW). CHK-EDN-DISCARD fails on one
+        that carries a word committed before the cancel start.
         A word an endpoint held with ``edn_ack`` low on the cycle before the
         cancel start, and that no client was acknowledged with before, is a
         word committed and not yet acknowledged; it joins the CHK-EDN-DISCARD
@@ -2819,8 +2879,8 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                 "iso": None if iso is None else tuple(self._edn_level(p) for p in iso),
             }
 
-        # The stimulus places no due acknowledge inside the cancel window, so
-        # an acknowledge there is counted and logged, not graded.
+        # An acknowledge inside the cancel window is counted and logged. When its word was
+        # committed before the cancel start, CHK-EDN-DISCARD fails on it.
         window_acks = [0]
 
         def count_acks(snap: dict) -> None:
@@ -2860,7 +2920,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
                 w = pre["bus"][b]
                 if pre["ack"][b] or not w:
                     continue
-                if any(a[2] == w for a in self._edn_acked):
+                if any(a[2] == w and a[0] <= pre["cyc"] for a in self._edn_acked):
                     continue
                 committed[b] = (pre["cyc"], w)
         start_bus = dict(window[0]["bus"])
@@ -2962,9 +3022,10 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         those trials runs once more with no reset, and the line logs the
         first acknowledge cycle of ``bit`` (counted the same way, up to the
         latest fall), the number of windows that hold it, and the acknowledges
-        seen in the cancel windows of this client's attempts. Logged only:
-        the stimulus places no due acknowledge inside a window, and no check
-        grades these values. The engine is then pulsed back to reset.
+        seen in the cancel windows of this client's attempts. These counts are
+        logged only; CHK-EDN-DISCARD fails on an acknowledge in a window of a
+        word committed before the cancel start. The engine is then pulsed back
+        to reset.
         """
         clk = cocotb.top.clk_i
         bound = max(fall for _c0, fall in windows)
@@ -3016,8 +3077,8 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         KMAC, AES, OTBN URND and OTBN RND are reset while the endpoint's EDN
         request is live; each needs ``_EDN_LEAD_TRIALS`` such resets. The
         acknowledges seen in each cancel window are counted and logged
-        (``INFO-EDN-NOACK-WINDOW``), because the stimulus places no due
-        acknowledge inside the window. Six more OTBN
+        (``INFO-EDN-NOACK-WINDOW``); CHK-EDN-DISCARD fails on one that carries a
+        word committed before the cancel start. Six more OTBN
         trials start at a different offset from a URND acknowledge each time,
         with the graded window closed. When none of these KMAC, AES and OTBN
         trials found a word committed and not yet acknowledged on any
@@ -3194,6 +3255,13 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         self.aes = SepAes(self)
         self.otbn = SepOtbn(self)
         set_iprst_edn_pass(False, self.logger)
+        self._edn_acked: list[tuple[int, int, int]] = []
+        self._edn_held: list[tuple[int, int, int]] = []
+        self._edn_committed: list[tuple[int, int, int]] = []
+        self._edn_cycle = 0
+        self._edn_window_acks = 0
+        self._edn_log_stop = False
+        ack_log = cocotb.start_soon(self._watch_edn_acks())
         await self._prove_edn_cancel_before_grant()
 
         # Entropy up so the AES masking-PRNG reseed is served.
@@ -3208,13 +3276,6 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         )
         assert await self.wait_genbits(), "CSRNG CTR_DRBG never produced genbits"
         self.start_fifo_drain()
-        self._edn_acked: list[tuple[int, int, int]] = []
-        self._edn_held: list[tuple[int, int, int]] = []
-        self._edn_committed: list[tuple[int, int, int]] = []
-        self._edn_cycle = 0
-        self._edn_window_acks = 0
-        self._edn_log_stop = False
-        ack_log = cocotb.start_soon(self._watch_edn_acks())
         await self._prove_edn_sibling_after_flush()
         wipe_reached = all(f == _OTBN_WIPE_INT for f in self._otbn_wipe_falls)
         self.logger.info(
@@ -3428,7 +3489,9 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             edge["t"],
         )
 
-        await self._grade_host_drain(rec, name="HMAC", chk="CHK-HOST-DRAIN")
+        await self._grade_host_drain(
+            rec, name="HMAC", chk="CHK-HOST-DRAIN", golden=sha256_digest_words(list(HMAC_MSG))[0]
+        )
 
         arrival_code, arrival_rdata = await self._arrival_beat(
             rec, name="HMAC", chk="CHK-DRAIN-ARRIVAL"
@@ -3799,7 +3862,15 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             edge["t"],
         )
 
-        await self._grade_host_drain(rec, name="ABR", chk="CHK-ABR-HOST-DRAIN")
+        # No ABR command runs in this leaf, so the core is ready and no result
+        # or error exists (abr_reg.rdl, MLKEM_STATUS field text).
+        await self._grade_host_drain(
+            rec,
+            name="ABR",
+            chk="CHK-ABR-HOST-DRAIN",
+            golden=KEM_ST_READY,
+            mask=KEM_ST_READY | KEM_ST_VALID | KEM_ST_ERROR,
+        )
 
         abr_arrival_code, abr_arrival_rdata = await self._arrival_beat(
             rec, name="ABR", chk="CHK-ABR-DRAIN-ARRIVAL"

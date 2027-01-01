@@ -43,8 +43,9 @@ the written RW fields (CHK-INFILT-SRCID).
 
 Distinct from sep_address_map_test (which only reads alias/AP remap words for
 decode reachability -- no field R/W, no 64-bit upper word, no woset, no filter
-banks) and from sep_fabric_inbound_filter_rule_matrix_test (real PROD fuse +
-external master; this is +skip_fuse_sense, CSR only).
+banks) and from sep_fabric_inbound_filter_rule_matrix_test, which grades the
+inbound filter verdicts with real PROD fuse sense; this entry grades no filter
+verdict.
 
 Run mode: no_cpu with +skip_fuse_sense, +axi_sva_need_smn and +axi_sva_need_smc.
 """

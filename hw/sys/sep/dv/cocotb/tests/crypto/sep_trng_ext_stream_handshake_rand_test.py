@@ -100,7 +100,12 @@ from env.sep_reg_meta import SEP_CPU_CTRL
 from env.sep_seeded_rng import SepSeededRng
 from sep_base_test import sep_base_test
 from sep_monitor_life import MonitorLife
-from seq_lib.sep_aes_seq import AES_TRIGGER, AES_TRIGGER_PRNG_RESEED, SepAes
+from seq_lib.sep_aes_seq import (
+    AES_STATUS_IDLE,
+    AES_TRIGGER,
+    AES_TRIGGER_PRNG_RESEED,
+    SepAes,
+)
 from seq_lib.sep_axi_access_seq import SepAxiAccessSeq
 from seq_lib.sep_axi_reg_driver import SepAxiRegDriver
 from seq_lib.sep_entropy_pool_seq import (
@@ -274,7 +279,7 @@ def draw_plan(seed: int) -> Plan:
         fill = words.take(rng.randrange(0, 33))
         n_ops = rng.randrange(20, 61)
         ops = tuple(rng.choice(("pop", "status", "feed")) for _ in range(n_ops))
-        # Feeds: the corner run (at most 34 - L + 1 feeds) plus the drawn feeds.
+        # Feeds: the corner run (34 - L feeds) plus the drawn feeds.
         feeds = words.take(POOL_DEPTH + 2 + n_ops)
         streams[i] = StreamPlan(
             i, d, s, pattern, xfer, gaps, strobe, ctrl_word, part, recov_word, drop, bp,
@@ -340,9 +345,9 @@ class _Trace:
     """Per-clock record of the stream taps and probes of this leaf.
 
     Samples after each falling edge of ``clk_i`` in the read-only phase, the phase of
-    the external stream monitor. Running counters (``ext_xfers``, ``stall`` and the
-    endpoint FIFO counters) update on every clock; ``rows`` fills only between
-    ``begin`` and ``end``.
+    the external stream monitor. Running counters (``ext_xfers``, ``sink_acks``,
+    ``stall`` and the endpoint FIFO counters) update on every clock; ``rows`` fills only
+    between ``begin`` and ``end``.
 
     Endpoint FIFO of internal stream i (``drbg_adapter_push_o`` bit i writes one
     word, a ``drbg_int`` handshake reads one): ``occ`` is the pushes minus the pops
@@ -358,6 +363,8 @@ class _Trace:
         self.rows: list[Row] = []
         self.recording = False
         self.ext_xfers = [0, 0, 0]
+        # Words acknowledged to AES (stream 1) and to the pool (stream 2).
+        self.sink_acks = [0, 0, 0]
         self.stall = [0, 0, 0]
         # Clocks since the last stream-2 transfer or pool EDN acknowledge.
         self.pool_quiet = 0
@@ -435,10 +442,13 @@ class _Trace:
                     self.stall[i] += 1
                 else:
                     self.stall[i] = 0
+            pack = _known(d.pool_edn_ack_o)
+            self.sink_acks[1] += int(_known(d.crypto_edn_ack_o, 1) == 1)
+            self.sink_acks[2] += int(pack == 1)
             pool_event = (
                 (_bit(ev, 2) == 1 and _bit(er, 2) == 1)
                 or (_known(d.axis2_tvalid_o) == 1 and _known(d.axis2_tready_o) == 1)
-                or _known(d.pool_edn_ack_o) != 0
+                or pack != 0
             )
             self.pool_quiet = 0 if pool_event else self.pool_quiet + 1
             iv = _known(d.drbg_int_tvalid_o)
@@ -463,7 +473,7 @@ class _Trace:
                     _known(d.crypto_edn_fips_o),
                     _known(d.crypto_edn_req_o),
                     _known(d.crypto_edn_bus_o, 32),
-                    _known(d.pool_edn_ack_o),
+                    pack,
                     _known(d.pool_edn_fips_o),
                     pu,
                 )
@@ -493,9 +503,9 @@ def _final_stall(rows: list[Row], i: int, min_len: int) -> int | None:
 class _Reg(SepAxiRegDriver):
     """Select and lock register access; ``bresp`` is the B response of the last write.
 
-    A write with ``locked`` set is one the lock refuses. No text states its B code,
-    so the scoreboard does not grade it and the write does not raise; ``bresp`` is
-    -1 when no B response came.
+    ``locked`` marks a select write that the lock refuses and a write of 0 to the set
+    lock. No text states the B code of either, so the scoreboard does not grade it and
+    the write does not raise; ``bresp`` is -1 when no B response came.
     """
 
     _DRIVER_TAG = "SEL"
@@ -772,23 +782,45 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
                 await self._clocks(gap)
         return True
 
+    async def _sink_done(self, i: int, xfers0: int, acks0: int) -> str:
+        """Wait until the sink of stream ``i`` takes no more of the words port ``i`` accepted
+        since the counter values ``xfers0`` and ``acks0``, then ``POOL_QUIET`` clocks, in
+        which an acknowledge too many still shows. Returns ``taken`` when the sink took
+        every word and none is offered; ``aes_idle`` when words stay in the adapter of
+        stream 1 and AES ``STATUS.IDLE`` is 1 (aes.rdl: 0 while a PRNG reseed runs), so AES
+        asks for no more; ``timeout`` at ``SETTLE_CAP`` clocks."""
+        t = self.trace
+        t0 = t.clk
+        end = "taken"
+        while self.ext.pending(i) or t.ext_xfers[i] - xfers0 > t.sink_acks[i] - acks0:
+            if t.clk - t0 > SETTLE_CAP:
+                return "timeout"
+            if i == 1 and await self.aes.read_status() >> AES_STATUS_IDLE & 1:
+                end = "aes_idle"
+                break
+            await self._clocks(1)
+        await self._clocks(POOL_QUIET)
+        return end
+
     async def _transfer_leg(self, sp: StreamPlan) -> None:
         """CHK-EXT-XFER: every beat that completes at the external port appears at the
-        post-mux probe in order and value; each accepted word has edn_fips = 1. On stream
-        1 AES is the only client out of reset and the adapter starts empty, so the words
-        AES is acknowledged with are the first words of the port, in order. On stream 2
-        the empty pool takes every beat with no stall. A pass releases the held full-beat
-        cell of the stream."""
+        post-mux probe in order and value; each accepted word has edn_fips = 1. The record
+        ends after the sink took its last word (``_sink_done``). On stream 1 AES is the
+        only client out of reset and the adapter starts empty, so the words AES is
+        acknowledged with are the first words of the port, in order. On stream 2 the empty
+        pool takes every beat with no stall, and each beat is one acknowledged word. A
+        pass releases the held full-beat cell of the stream."""
         i = sp.stream
         dut = cocotb.top
         self._open()
+        xfers0, acks0 = self.trace.ext_xfers[i], self.trace.sink_acks[i]
         self.trace.begin()
         if i == 1:
             await self.aes._wr(AES_TRIGGER, AES_TRIGGER_PRNG_RESEED)
             self.chk.info("EXT-AES-REQ", crypto_edn_req0=self.rd(dut.crypto_edn_req_o, 1))
         bound = len(sp.xfer_words) * (RANDOM_GAP_MAX + LONG_GAP + 16) + SETTLE_CAP
         done = await self._feed(i, sp.xfer_words, sp.xfer_gaps, sp.gap_pattern, bound)
-        await self._clocks(8)
+        record_end = await self._sink_done(i, xfers0, acks0)
         rows = self.trace.end()
         ext = ext_xfers(rows, i)
         post = post_xfers(rows, i)
@@ -805,7 +837,9 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
         self.xfer_seen[i] = len(ext)
         # Stream 2: the even count of 8 to 64 beats fits the empty 32-entry pool, so the
         # pool takes every beat and the feed never stalls.
-        all_taken = i != 2 or (done and len(ext) == len(sp.xfer_words))
+        all_taken = i != 2 or (done and len(ext) == len(sp.xfer_words) and len(fips) == len(ext))
+        if record_end == "timeout":
+            client_fields["reason"] = "timeout:sink_words"
         passed = self._grade(
             "EXT-XFER",
             len(ext) >= 1
@@ -813,7 +847,8 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
             and len(fips) >= 1
             and all(f == 1 for f in fips)
             and all_taken
-            and client_ok,
+            and client_ok
+            and record_end != "timeout",
             stream=i,
             beats=len(sp.xfer_words),
             xfers=len(ext),
@@ -823,6 +858,7 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
             fips_words=len(fips),
             gap=sp.gap_pattern,
             ended_by_stall=int(not done),
+            record_end=record_end,
             **client_fields,
         )
         if passed:
@@ -978,8 +1014,9 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
 
     async def _bp_leg(self, sp: StreamPlan) -> None:
         """CHK-EXT-BP (stream 2): with the pool full tready falls with a beat pending;
-        after the pops every pair appears once and in order. A pass releases the held
-        pool stall and pool pop cells."""
+        after the pops every pair appears once and in order. The pool then reads empty and
+        a marker pair {m, m} comes back alone and whole, so no pair and no half pair is
+        left behind the last pop. A pass releases the held pool stall and pool pop cells."""
         h = self.plan.hold
         await self._sel(sp.s)
         await self._trng_reset()
@@ -1013,6 +1050,21 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
             resp, data = await self._pop()
             bad_resp += int(resp != RESP_OKAY)
             pops.append(data)
+        level_end, end_reads = await self._status_settled()
+        marker = sp.bp_pairs[BP_PAIR_BOUND]
+        self.ext.send(2, [marker, marker])
+        marker_in = await self._settle_pairs(2, 2, SETTLE_CAP) is not None
+        level_marker, marker_reads = await self._status_settled()
+        marker_resp, marker_data = await self._pop()
+        marker_want = (marker << 32) | marker
+        drained = (
+            level_end == 0
+            and marker_in
+            and level_marker == 1
+            and marker_resp == RESP_OKAY
+            and marker_data == marker_want
+        )
+        reads = [settle_reads, end_reads, marker_reads]
         expect = [(a << 32) | a for a in sent]
         lost = sum(1 for e in expect if e not in pops)
         dup = len(pops) - len(set(pops))
@@ -1020,25 +1072,32 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
             "stream": 2,
             "tready_low_cycles": tready_low,
             "level_at_stall": level_at_stall,
-            "settle_reads": settle_reads,
+            "settle_reads": reads,
             "ncal": ncal,
             "pairs": len(sent),
             "lost": lost,
             "dup": dup,
             "order_ok": int(pops == expect),
             "bad_resp": bad_resp,
+            "level_end": level_end,
+            "marker_in": int(marker_in),
+            "level_marker": level_marker,
+            "marker_resp": marker_resp,
+            "marker_data": f"0x{marker_data:016x}",
+            "marker_expect": f"0x{marker_want:016x}",
         }
         if not stalled:
             fields["reason"] = f"no_stall_within_bound={BP_PAIR_BOUND}"
-        elif settle_reads < 0:
+        elif min(reads) < 0:
             fields["reason"] = "timeout:settle"
         if timeout:
             fields["reason"] = timeout
         passed = self._grade(
             "EXT-BP",
-            stalled and not timeout and settle_reads > 0 and level_at_stall == POOL_DEPTH
+            stalled and not timeout and min(reads) > 0 and level_at_stall == POOL_DEPTH
             and pops == expect
-            and bad_resp == 0,
+            and bad_resp == 0
+            and drained,
             **fields,
         )  # fmt: skip
         if passed:
@@ -1371,8 +1430,10 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
         ):  # fmt: skip
             await self._release(XHS_PASS_STALL[1] | XHS_PASS_POOL_POP)
         feeds = list(sp.feed_pairs)
-        # Corner run: feeds to model level 32, one feed offered at level 32, then a pop.
-        corner = ["feed"] * (POOL_DEPTH - expect) + ["feed_full", "pop"]
+        # Corner run: feeds to model level 32, one feed offered at level 32 and a pop that
+        # lets it in, a pop to 31, then a feed to 32 followed at once by a pop with no
+        # pair staged behind it.
+        corner = ["feed"] * (POOL_DEPTH - expect) + ["feed_full", "pop", "pop", "feed", "pop"]
         for k, op in enumerate(corner + list(sp.ops)):
             model = min(POOL_DEPTH, completed - pops)
             if op == "pop" and model == 0:
@@ -1469,15 +1530,20 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
             )
         close_graded_window(self.logger)
 
-    async def _lock(self, value: int) -> int:
-        await self.reg._wr(LOCK_ADDR, value)
+    async def _lock(self, value: int, *, locked: bool = False) -> int:
+        self.reg.locked = locked
+        try:
+            await self.reg._wr(LOCK_ADDR, value)
+        finally:
+            self.reg.locked = False
         return await self.reg._rd(LOCK_ADDR) & LOCK_MASK
 
     async def _lock_leg(self) -> None:
         """CHK-SEL-LOCK: after the lock write of 1, a write of 0 leaves it at 1, a
         select write leaves the old value, and a TRNG reset leaves the lock at 1. The
-        select write under the lock must get a B response of any code; the code is
-        logged as INFO-SEL-LOCK-RESP and is not graded.
+        write of 0 to the lock and the select write under the lock must each get a B
+        response of any code; the codes are logged (``write0_bresp``,
+        INFO-SEL-LOCK-RESP) and are not graded.
         Controls: the pre-lock write of a lands and a differs from the value held
         before it (the plan draws a away from that value); the TRNG reset probe rises
         and falls (clocks logged)."""
@@ -1493,8 +1559,8 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
         )
         await self._clocks(plan.idle_gap)
         lock1 = await self._lock(LOCK_MASK)
-        lock0 = await self._lock(0)
-        write0_bresp = resp_name(self.reg.bresp)
+        lock0 = await self._lock(0, locked=True)
+        write0_b = self.reg.bresp
         kept = await self._sel(plan.b, locked=True)
         sel_b = self.reg.bresp
         self.chk.info(
@@ -1511,9 +1577,10 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
         self.pre_global = (lock_r, sel_r)
         self._grade(
             "SEL-LOCK",
-            lock1 == LOCK_MASK and lock0 == LOCK_MASK and kept == plan.a and sel_b >= 0
-            and lock_r == LOCK_MASK and sel_r == plan.a,
-            lock=lock1, write0_lock=lock0, write0_bresp=write0_bresp, sel_kept=f"0x{kept:x}",
+            lock1 == LOCK_MASK and lock0 == LOCK_MASK and write0_b >= 0
+            and kept == plan.a and sel_b >= 0 and lock_r == LOCK_MASK and sel_r == plan.a,
+            lock=lock1, write0_lock=lock0, write0_b_seen=int(write0_b >= 0),
+            write0_bresp=resp_name(write0_b), sel_kept=f"0x{kept:x}",
             tried=f"0x{plan.b:x}", sel_write_b_seen=int(sel_b >= 0),
             after_trng_reset_lock=lock_r, ctrl_sel=f"0x{sel_r:x}", pre_lock_sel=f"0x{pre:x}",
         )  # fmt: skip
