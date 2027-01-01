@@ -4,7 +4,7 @@
 
 The first part of the module is pure: the plan drawn from the seed
 (``draw_plan``), the record types and the graders (``grade_bus``,
-``grade_dma_beats``, ``grade_shared_dma``, ``round_overlap``,
+``grade_dma_beats``, ``grade_copy_reads``, ``round_overlap``,
 ``pair_overlap``, ``reads_in_copy``, ``debug_overlap``). It holds no
 simulator handle.
 The second part (``MmSampler``, ``AllMasterTraffic``) drives the DUT.
@@ -14,13 +14,15 @@ owner writes it. A 64-bit shared word has two owners, one per half. One lock per
 register word, SRAM lane or SRAM slot makes a write start only when no access to
 it is open, and a read only when no write to it is open. So a read graded by
 ``CHK-MM-DATA`` has one legal value, whatever the arbitration. A read of the DMA
-half of a shared word can overlap DMA writes; ``grade_shared_dma`` holds its
-legal values. A write counts as written when its master takes an OKAY response.
+half of a shared word, or of the destination register of a copy, takes no lock
+and can overlap DMA writes; ``grade_copy_reads`` holds its legal values. A
+write counts as written when its master takes an OKAY response.
 
 Rounds. In a round two write workers and two read workers run on each of
 ``s_axi`` (LSU) and ``m_axi`` (SMN inbound), each a closed loop on units of
 its own master at one target, while one DMA copy reads from or writes to that
-target. The two read workers of a bus share one AXI ID. GO goes out after the
+target. When the copy goes to a register, one read worker of each bus also reads
+that register. The two read workers of a bus share one AXI ID. GO goes out after the
 first response of every worker, and the workers stop after BUSY falls.
 
 Clock. The pin watch of each bus, the DMA tap and ``MmSampler`` sample after
@@ -349,7 +351,7 @@ def _draw_copy(rng: SepSeededRng, values: Values, target: str, side: str, reg: i
     if target == "sram":
         return Copy(n, src, dst, True, True, tuple(values.words(n)), tuple(values.words(n)))
     if side == "dst":
-        return Copy(n, src, reg, True, False, tuple(values.words(n)))
+        return Copy(n, src, reg, True, False, tuple(values.words(n)), (values.word(),))
     return Copy(n, reg, dst, False, True, (values.word(),) * n, tuple(values.words(n)))
 
 
@@ -804,28 +806,36 @@ def grade_words(chk: str, rule: str, base: int, got: Sequence[int], exp: Sequenc
     ]
 
 
-def grade_shared_dma(reads: list[Req], half: int, copy: Copy, pre: int, rec: DmaRec) -> list[Fail]:
-    """Rule S3: the DMA half of each read is staged word k with lo <= k <= hi.
+def grade_copy_reads(
+    chk: str, rule: str, reads: list[Req], off: int, copy: Copy, pre: int, rec: DmaRec
+) -> list[Fail]:
+    """Rules S3 and M6: a read of the fixed destination gives staged word k with lo <= k <= hi.
+
+    ``off`` is the byte offset of the destination in the read data, ``pre`` its
+    value before the copy.
 
     lo is the last DMA write with its B before the first VALID clock of the
     read, hi the last one with its first VALID clock at or before the R
-    handshake. With no B before the read, the value before the copy is legal.
+    handshake. A read that ended before the first VALID clock of this read
+    raises lo to its own word (IHI 0022E A6.4). The value before the copy is
+    word -1.
     """
     fails = []
     index = {w: i for i, w in enumerate(copy.words)}
-    for q in reads:
-        if q.vld is None or q.end is None:
-            continue
+    index[pre] = -1
+    ended: list[tuple[int, int]] = []  # (end clock, word) of the reads that passed
+    done = [q for q in reads if q.vld is not None and q.end is not None]
+    for q in sorted(done, key=lambda q: q.vld):
         lo = sum(1 for c in rec.b if c < q.vld) - 1
+        lo = max([lo, *(word for end, word in ended if end < q.vld)])
         hi = sum(1 for c in rec.aw_vld if c <= q.end) - 1
-        got = None if q.got is None else int.from_bytes(q.got[half : half + 4], "little")
+        got = None if q.got is None else int.from_bytes(q.got[off : off + 4], "little")
         k = index.get(got)
-        if (k is not None and lo <= k <= hi) or (lo < 0 and got == pre):
+        if k is not None and lo <= k <= hi:
+            ended.append((q.end, k))
             continue
         show = "none" if got is None else f"0x{got:08x}"
-        fails.append(
-            _req_fail("MM-SHARED-WORD", "S3", q, clk=q.end, got=show, index=k, lo=lo, hi=hi)
-        )
+        fails.append(_req_fail(chk, rule, q, clk=q.end, got=show, index=k, lo=lo, hi=hi))
     return fails
 
 
@@ -886,7 +896,7 @@ def dma_wins(rnd: Round, rec: DmaRec) -> list[Win]:
 
 
 def round_overlap(rnd: Round, reqs: dict[str, list[Req]], rec: DmaRec) -> dict[str, int]:
-    """Clocks of each reach term of a round (rules 1 and 2), and the read pairs of rule R6."""
+    """Clocks of each reach term of a round (rules 1 and 2), and the reads of rules R6 and M6."""
     dma = cover(dma_wins(rnd, rec))
     lsu_dma = both(cover(req_wins(reqs[LSU], rnd.target)), dma)
     out = {
@@ -896,7 +906,9 @@ def round_overlap(rnd: Round, reqs: dict[str, list[Req]], rec: DmaRec) -> dict[s
     for who, bus, axid in (("lsu", LSU, rnd.lsu_ids[2]), ("smn", SMN, rnd.smn_ids[2])):
         reads = [q for q in reqs[bus] if q.id == axid]
         out[f"{who}_same_id_rd"] = clocks(cover(req_wins(reads, rnd.target, False), depth=2))
-        out[f"{who}_order_pairs"] = order_pairs(reads)
+        out[f"{who}_order_pairs"] = order_pairs(q for q in reads if q.chk == "MM-DATA")
+        if not rnd.copy.dst_inc:
+            out[f"{who}_reads_in_copy"] = reads_in_copy(dst_reads(reqs[bus]), rec)
     return out
 
 
@@ -918,10 +930,15 @@ def pair_overlap(a: Iterable[Win | None], b: Iterable[Win | None]) -> int:
     return clocks(both(cover(a), cover(b)))
 
 
+def dst_reads(reqs: Iterable[Req]) -> list[Req]:
+    """The reads of the destination register of a round during its traffic (rule M6)."""
+    return [q for q in reqs if not q.wr and q.chk == "MM-DMA"]
+
+
 def reads_in_copy(reads: Iterable[Req], rec: DmaRec) -> int:
     """Reads after the first B and before the last write request of a copy.
 
-    Neither the value before the copy nor its last word is legal for them (rule S3).
+    Neither the value before the copy nor its last word is legal for them (rules S3 and M6).
     """
     if not rec.b or not rec.aw_vld:
         return 0
@@ -1355,14 +1372,19 @@ class AllMasterTraffic:
             await self.ops.wr(c.src, c.words[0])
             self.model.write(c.src, c.words[0].to_bytes(4, "little"))
         if c.fill:
-            await self.fill(c.dst, c.fill)
-            got = await self.mem.read(c.dst, c.n)
-            stale = sum(1 for g, e in zip(got, c.words, strict=True) if g == e)
+            if c.dst_inc:
+                await self.fill(c.dst, c.fill)
+                got = await self.mem.read(c.dst, c.n)
+            else:
+                await self.ops.wr(c.dst, c.fill[0])
+                self.model.write(c.dst, c.fill[0].to_bytes(4, "little"))
+                got = [await self.ops.rd(c.dst)]
+            stale = sum(1 for g in got if g in c.words)
             self.ctrl(
                 "MM-FILL",
                 got == list(c.fill) and not stale,
                 round=leg,
-                words=c.n,
+                words=len(c.fill),
                 words_equal_to_golden=stale,
             )
         await self._program(leg, c)
@@ -1476,7 +1498,11 @@ class AllMasterTraffic:
     async def _worker(
         self, rnd: Round, bus: str, slot: int, stop: list[bool], first: list[int]
     ) -> None:
-        """One closed loop: slots 0 and 1 write, slots 2 and 3 read and share one ID."""
+        """One closed loop: slots 0 and 1 write, slots 2 and 3 read and share one ID.
+
+        When the copy goes to a register, every second access of slot 3 reads
+        that register instead of a unit of the pool.
+        """
         wr = slot < 2
         ids = rnd.lsu_ids if bus == LSU else rnd.smn_ids
         axid = ids[slot] if wr else ids[2]
@@ -1487,6 +1513,11 @@ class AllMasterTraffic:
         n = 0
         while not (stop[0] and (pool.reached(wr) or extra >= EXTRA_ACCESSES)):
             extra += stop[0]
+            if slot == 3 and n % 2 and not rnd.copy.dst_inc:
+                q = self.read_req(bus, axid, rnd.copy.dst, 4, chk="MM-DMA", parts=())
+                await self.access(q)
+                n += 1
+                continue
             unit = pool.acquire(wr, rng)
             shape = draw_shape(unit, not wr and n == 0, rng)
             if wr:
@@ -1534,12 +1565,15 @@ class AllMasterTraffic:
         rec = self.dma_records(mark)
         busy = (self.tap.busy_rise[rises], self.tap.busy_fall[falls] - 1)
         fails, _ = self._grade_leg(leg, (c, rec))
+        reads = [q for bus in BUSES for q in dst_reads(leg.reqs[bus])]
+        if not c.dst_inc:
+            fails += grade_copy_reads("MM-DMA", "M6", reads, 0, c, c.fill[0], rec)
         fails += await self._close_copy(c)
         self._grade_reach(rnd, pools)
         dbg_wins = self._debug_wins(dbg_mark) if dbg is not None else {}
         self._grade_overlap(rnd, leg, rec, dbg_wins)
         self._log_latency(rnd, leg, rec, busy)
-        await self._grade_copy(rnd, fails)
+        await self._grade_copy(rnd, fails, len(reads))
         if dbg is not None:
             await self._grade_debug(rnd, dbg_mark, dbg_out)
         if self.chk.failures == before:
@@ -1596,7 +1630,7 @@ class AllMasterTraffic:
             grants="".join(k for clk, k in grants if clk >= busy[0])[:48],
         )
 
-    async def _grade_copy(self, rnd: Round, fails: list[Fail]) -> None:
+    async def _grade_copy(self, rnd: Round, fails: list[Fail], reg_reads: int) -> None:
         """CHK-MM-DMA: status, write beats and the destination read back."""
         c = rnd.copy
         if c.dst_inc:
@@ -1609,7 +1643,7 @@ class AllMasterTraffic:
                 await self.access(self.read_req(bus, axid, c.dst, 4, chk="MM-DMA", rule="M4"))
             fails += self._grade_leg(leg)[0]
         mode = f"{'incr' if c.src_inc else 'fixed'}_to_{'incr' if c.dst_inc else 'fixed'}"
-        self.report("MM-DMA", rnd.name, fails, c.n, mode=mode)
+        self.report("MM-DMA", rnd.name, fails, c.n, mode=mode, reg_reads=reg_reads)
 
     async def _label(self, point: int, index: int) -> None:
         """Hold ``multi_master_pass`` two clocks at the value of a passing cell, then 0."""
@@ -1694,7 +1728,7 @@ class AllMasterTraffic:
         fails, graded = self._grade_leg(leg, (c, rec))
         reads = [q for b in BUSES for q in leg.reqs[b] if not q.wr]
         dma_half = s.halves["dma"]
-        fails += grade_shared_dma(reads, dma_half, c, s.pre["dma"], rec)
+        fails += grade_copy_reads("MM-SHARED-WORD", "S3", reads, dma_half, c, s.pre["dma"], rec)
         self.report(
             "MM-SHARED-WORD",
             leg.name,

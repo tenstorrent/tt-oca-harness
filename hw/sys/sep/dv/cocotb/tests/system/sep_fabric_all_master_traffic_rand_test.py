@@ -23,12 +23,14 @@ Two testlist entries use this module.
 At the end every written word is read from both masters, and the DMA copies
 one block of the SMN window. In the rounds every word has one owner, and a read
 starts only when no write to its word is open, so each read graded by
-CHK-MM-DATA has one legal value.
+CHK-MM-DATA has one legal value. Reads of the destination register of a copy
+take no lock; CHK-MM-DMA grades them.
 
 Checkers:
   CHK-MM-DATA         every read of an SRAM, PREFIX or scratch word returns the
-                      last value its owner wrote (fabric.adoc, Topology;
-                      kmac.hjson PREFIX; sep_scratch.rdl).
+                      last value its owner wrote, except the reads that
+                      CHK-MM-DMA grades (fabric.adoc, Topology; kmac.hjson
+                      PREFIX; sep_scratch.rdl).
   CHK-MM-SHARED-WORD  both halves of a word written by two masters hold the
                       value of their writer; the DMA half never returns to an
                       earlier word of the copy (memory_interface/README.adoc,
@@ -40,7 +42,10 @@ Checkers:
                       (fabric.adoc, IDs; dma.adoc).
   CHK-MM-DMA          DONE 1, BUSY 0, ERROR 0, ABORTED 0; DONE reads 0 after a
                       write of 1; the destination holds the data of the
-                      address mode (secure_dma.rdl).
+                      address mode, and each read of a destination register
+                      during the traffic returns a word of the copy inside
+                      the limits of rule M6; one lost word is not caught on
+                      every seed (secure_dma.rdl; IHI 0022E A6.4).
   CHK-MM-DBG          the word written by the debug module reads back from both
                       masters, its read returns the staged word, sberror is 0,
                       one request and one response each (RISC-V Debug
@@ -54,7 +59,8 @@ Checkers:
                       expect different data are open at once on each bus; each
                       debug access lies inside BUSY; each pair has a clock with
                       both writes open at the word, and each pair with the DMA
-                      has a read inside the copy.
+                      has a read inside the copy, and so has each bus in a
+                      round whose copy goes to a register.
 
 INFO-MM-LAT logs latencies and grant order; no specification states them.
 

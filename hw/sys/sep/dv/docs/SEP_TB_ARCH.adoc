@@ -1080,9 +1080,9 @@ Observation probe groups:
   refused start, and the AR and AW offsets of CHK-DMA-NBL-COPY-CONT and
   CHK-DMA-NBL-HASH-CONT), `sep_fabric_all_master_traffic_rand_test` and its
   `_sba` entry (the AR, AW, W and B handshakes, addresses and AxLEN of each
-  copy for CHK-MM-RESP, the W beats of CHK-MM-DMA, the open DMA requests of
-  CTRL-MM-OVERLAP, and in the main entry the DMA word range of
-  CHK-MM-SHARED-WORD).
+  copy for CHK-MM-RESP, the W beats of CHK-MM-DMA and the word range of its
+  register reads, the open DMA requests of CTRL-MM-OVERLAP, and in the main
+  entry the DMA word range of CHK-MM-SHARED-WORD).
 * Secure DMA status tap (`dma_status_probe_o`): the stored level of each
   STATUS bit (BUSY, DONE, ABORTED, ERROR, SHA2_DIGEST_VALID, CHUNK_DONE) on
   each clock. Owners: `sep_dma_transfer_matrix_rand_test`,
