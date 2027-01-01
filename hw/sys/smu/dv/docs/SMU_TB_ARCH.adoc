@@ -78,11 +78,12 @@ three primary resets, and measures the `pll_wrap` outputs against the
 `pll_wrap` model inside the wrapper (`hw/sys/smc/dv/models/pll_wrap.sv`, with
 `+pll_osc_bench` keeping its own generators off), so the wrapper's clock mux
 chain is in the path while the bench keeps the pre-edge sampling every cocotb
-driver relies on under Verilator.
+driver relies on under Verilator. A test can restart one of these clocks through
+`smu_base_test.clocks`. `smu_dtp_jtag2axi_clock_ratio_test` does so to run
+`clk_smu_i` slower than TCK, which no `pll_wrap` period gives.
 
-Clocks must be scheduled with `cocotb.start_soon(Clock(...).start())`. A bare
-`.start()` returns a coroutine nobody awaits: every clock stays dead, the
-simulation never advances, and the test ends early looking like a fast pass.
+`Clock(...).start()` starts the clock as a task of its own. Keep the `Clock`
+object: a restart with another period calls its `stop()` first.
 
 `--seed N` reaches the sequences as `RANDOM_SEED`;
 `SmuEnvCfg.randomize_timing(seed)` turns it into the JTAG and SEP watchdog

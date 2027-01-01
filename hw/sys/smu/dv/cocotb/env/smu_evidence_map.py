@@ -3897,7 +3897,8 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-J2A-WALK-FABRIC",
             "CHK-J2A-WALK-FABRIC",
             "SMC fabric bridge bytes written at offsets 1-3 read back and land in the word; an "
-            "off-map read and its write-back complete",
+            "off-map read and its write-back complete, and each arrives one time on the "
+            "DTP-to-SMC debug port with its address",
         ),
         (
             "CHK-J2A-WALK-EXTERNAL",
@@ -3927,6 +3928,33 @@ TEST_EVIDENCE: dict[str, list[tuple[str, str, str]]] = {
             "CHK-J2A-WALK-COLD-RESET",
             "CHK-J2A-WALK-COLD-RESET",
             "a cold reset takes the primary SMC reset low and releases it",
+        ),
+    ],
+    "smu_dtp_jtag2axi_clock_ratio_test": [
+        (
+            "CHK-J2A-RATIO-CLOCK",
+            "CHK-J2A-RATIO-CLOCK",
+            "the measured periods of jtag_tck and clk_smu_o equal the drawn periods of the pass",
+        ),
+        (
+            "CHK-J2A-RATIO-ACCESS",
+            "CHK-J2A-RATIO-ACCESS",
+            "on each bridge and at each clock ratio every write completes with SUCCESS, every "
+            "read returns SUCCESS and the word written to its address, and each DMI scan of an "
+            "access captures status 0",
+        ),
+        (
+            "CHK-J2A-RATIO-PORT",
+            "CHK-J2A-RATIO-PORT",
+            "the port of each bridge carries each access one time and nothing else: the "
+            "handshake counts on the SMC debug port, the addresses in order on each OTP link",
+        ),
+        (
+            "CHK-J2A-RATIO-STATUS",
+            "CHK-J2A-RATIO-STATUS",
+            "a scan during a DMI read or write leaves status 3, which stays 3 after the "
+            "operation completes until dmireset or op 3 clears it; the write of sbaddress0 "
+            "takes effect, and a read of it completes at the settle bound",
         ),
     ],
     "smu_dtp_ptap_ir_walk_test": [
