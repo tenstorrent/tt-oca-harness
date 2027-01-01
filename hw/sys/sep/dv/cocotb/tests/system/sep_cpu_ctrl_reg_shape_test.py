@@ -19,8 +19,13 @@ Contract (``hw/sys/sep/regs/gen/adoc/blocks/sep_cpu_ctrl.adoc``,
   leaves it at 1.
 * ``SEP_FUSE_SENSE_STATUS`` and ``SMC_FUSE_SENSE_STATUS`` (R) ignore a write
   of the complement of bit 0. Every access gets a response. No TT text states
-  the response code of these writes, so ``INFO-CC-WR-RESP`` logs the code of
-  each ``SEP_NMI_VEC_LOCK`` and timeout write.
+  the response code of these writes or of a write to the set
+  ``SEP_NMI_VEC_LOCK``, so the code is logged and not graded.
+* Each ``TIMEOUT_CLEAR`` and ``TIMEOUT_MODE`` write answers OKAY: software can
+  write the field (``sw=w``,
+  ``hw/sys/sep/regs/blocks/sep_cpu_ctrl/sep_cpu_ctrl.rdl:100-123``), and an
+  error code is a refusal of the access
+  (``doc/trm/src/memory_map.adoc:82-93``).
 * Each scratch register stores the low word of every write, for every write
   order and shape. Bits 63:32 have no field.
 * Each ``sw=rw`` field of ``PKA_CTRL``, ``TIMEOUT_ENABLE`` and the eight
@@ -64,9 +69,9 @@ Checkers:
                   locked writes drive the low half and at least 4 drive
                   non-zero bits 63:32.
   CHK-CC-INERT    bit 0 of both sense status registers after the complement
-                  write; every write response arrives, the 16 timeout writes
-                  included, and the response of the read of ``TIMEOUT_CLEAR``
-                  and of ``TIMEOUT_MODE``.
+                  write; every write response arrives, each of the 16 timeout
+                  writes answers OKAY, and the read of ``TIMEOUT_CLEAR`` and
+                  of ``TIMEOUT_MODE`` gets a response.
   CHK-CC-TIMEOUT-INTR ``TIMEOUT_INTERRUPT[0]`` after each of the 16 timeout
                   writes equals its RDL reset 0 (``R``, "timeout interrupt
                   status not yet implemented";
@@ -77,8 +82,12 @@ Checkers:
                   write of the field-vector leg, against the write model: first
                   the written register, then the other registers of the leg, so a
                   write that also lands in one of them fails. The ``sw=rw``
-                  registers hold 1 during the two lock writes of 0, so a landing
-                  of that 0 in one of them fails. Each line logs the response of
+                  registers hold 1 during one write of 0 to each of them
+                  (``write0_bg1``) and during the two lock writes of 0, so a
+                  landing of that 0 in one of them fails. A landing of a 0 in
+                  the locks, ``KM_WIPE_CTRL``, the clear or the status registers
+                  changes no field; the write of 1 on the same lane shows that
+                  decode for the ``sw=rw`` registers. Each line logs the response of
                   its write (``resp=``), so an inert write is shown to have
                   arrived.
   Each graded readback and response prints its own ``CHK-<name> PASS`` line.
@@ -438,8 +447,8 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
     ) -> int:
         """One full-strobe write on ``lane``. Returns the response code.
 
-        ``tolerant`` accepts any response code here: no TT text states the code
-        of these writes, so only their arrival is scored and the caller logs the
+        ``tolerant`` accepts any response code: no TT text states the code of
+        such a write, so only its arrival is scored and the caller logs the
         code. A missing response fails at the AXI response timeout
         of the agent. ``check`` names the check that owns the response.
         """
@@ -601,9 +610,14 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
         for name in WO_REGS:
             addr, field = SEP_CPU_CTRL.addr(name), SEP_CPU_CTRL.mask_all(name)
             for i, (v, lane) in enumerate(cfg.timeout[name]):
-                resp = await self._write(addr, v, lane, tolerant=True)
+                resp = await self._write(addr, v, lane, tolerant=False, check="CHK-CC-INERT")
                 self.logger.info(
-                    "INFO-CC-WR-RESP reg=%s wdata=0x%016x lane=%s resp=%d", name, v, lane, resp
+                    "CHK-CC-INERT PASS: reg=%s write=%d wdata=0x%016x lane=%s resp=%d expect=0",
+                    name,
+                    i,
+                    v,
+                    lane,
+                    resp,
                 )
                 ones[name] += int(lane in LOW_LANES and v & field != 0)
                 fc = field_compare(await self._read64(TIMEOUT_INTERRUPT), TI_RESET, TI_FIELD)
@@ -704,7 +718,9 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
         self.cc_sweep += len(seen)
 
     async def _fields_step(self, name: str, step: str, value: int, lane: str, exp: int) -> None:
-        resp = await self._write(SEP_CPU_CTRL.addr(name), value, lane, tolerant=False)
+        resp = await self._write(
+            SEP_CPU_CTRL.addr(name), value, lane, tolerant=False, check="CHK-CC-FIELDS"
+        )
         await self._fields_check(name, step, exp, resp)
 
     async def _write_rw_fields(self, bit: int) -> None:
@@ -718,7 +734,7 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
             self.cc_model[name] = value
 
     async def _field_vectors(self) -> None:
-        """Write 1, hold under a high-half write, write 0, hold again; locks, W1P, RO, WO."""
+        """Write 1, hold, write 0, hold; write 0 over a background of 1; locks, W1P, RO, WO."""
         cfg = self.tcfg
         self.cc_model = {name: SEP_CPU_CTRL.reset(name) for name in CC_REGS}
         for name in RO_STATUS_REGS:
@@ -735,8 +751,17 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
             await self._fields_step(name, "hold1/hi", M64, "hi", ones)
             await self._fields_step(name, f"write0/{lane0}", 0, lane0, 0)
             await self._fields_step(name, "hold0/hi", M64, "hi", 0)
-        # The RW registers hold 1 during the lock writes, so a landing of the 0 shows.
+        # The other RW registers hold 1 during each write of 0 to an RW register or a
+        # lock, so a landing of the 0 shows. The write back to 1 uses the same lane.
         await self._write_rw_fields(1)
+        for name in cfg.rw_order:
+            ones = SEP_CPU_CTRL.mask_all(name) & M32
+            lane0 = cfg.rw_lane[name][1]
+            await self._fields_step(name, f"write0_bg1/{lane0}", 0, lane0, 0)
+            await self._write(
+                SEP_CPU_CTRL.addr(name), ones, lane0, tolerant=False, check="CHK-CC-FIELDS"
+            )
+            self.cc_model[name] = ones
         for name in LOCK_REGS:
             lane = cfg.lock0_lane[name]
             await self._fields_step(name, f"write0/{lane}", 0, lane, 0)
@@ -752,7 +777,7 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
             )
             await self._fields_check(name, "write1/64", SEP_CPU_CTRL.reset(name), resp)
         close_graded_window(self.logger)
-        n_exp = 4 * len(RW_FIELD_REGS) + len(LOCK_REGS) + 1 + 2 * len(W1P_REGS)
+        n_exp = 5 * len(RW_FIELD_REGS) + len(LOCK_REGS) + 1 + 2 * len(W1P_REGS)
         n_exp += len(RO_STATUS_REGS)
         assert self.cc_fields == n_exp, (
             f"CHK-CC-FIELDS FAIL: {self.cc_fields} register checks, expected {n_exp}"

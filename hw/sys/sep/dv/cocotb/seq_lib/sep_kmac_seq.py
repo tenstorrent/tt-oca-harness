@@ -2,10 +2,12 @@
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
 """OpenTitan KMAC run-control driver (direct AXI on the SEP CPU-LSU bus).
 
-Runs one keyed KMAC-256 (cSHAKE, PREFIX="KMAC") over a message, with the key
-either from the KM sideload port (CFG.sideload=1) or the public KEY_SHARE CSRs
-(SW-key path, sideload=0). Direct AXI, like SepAes/SepHmac. Masking is enabled
-(EnMasking), so the digest is read as STATE share0 ^ share1. 32-bit beats (size=2).
+``keyed_mac`` runs one keyed KMAC-256 (cSHAKE, PREFIX="KMAC") over a message, with
+the key either from the KM sideload port (CFG.sideload=1) or the public KEY_SHARE
+CSRs (SW-key path, sideload=0). ``run_family`` runs one SHA3, SHAKE, cSHAKE or
+SW-key KMAC operation of any strength from a ``SepKmacCfg``. Direct AXI, like
+SepAes/SepHmac. Masking is enabled (EnMasking), so the digest is read as STATE
+share0 ^ share1. 32-bit beats (size=2).
 
 KMAC register map (base from the generated SEP header; offsets from kmac.adoc):
   CFG_SHADOWED @ 0x014 (shadowed: written twice)   CMD @ 0x018   STATUS @ 0x01C
@@ -366,8 +368,9 @@ class SepKmac(SepAxiRegDriver):
 
     async def _write_prefix(self, prefix: bytes) -> None:
         """Program PREFIX_0..10 from encode_string(N)||encode_string(S) bytes (LE
-        words); zero the unused registers (the encoded lengths self-delimit, so
-        trailing zero-padding of the last word is ignored by the HW)."""
+        words) and zero the unused registers. The engine uses PREFIX as written
+        (vendor/lowRISC/opentitan/upstream/hw/ip/kmac/doc/programmers_guide.md:18);
+        the zeros equal the zero padding of bytepad (NIST SP 800-185)."""
         words = [
             int.from_bytes(prefix[i : i + 4].ljust(4, b"\x00"), "little")
             for i in range(0, len(prefix), 4)

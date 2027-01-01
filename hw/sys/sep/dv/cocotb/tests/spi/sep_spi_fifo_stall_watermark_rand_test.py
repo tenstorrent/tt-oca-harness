@@ -213,7 +213,7 @@ Checkers:
                    cleared watermark. ``spi_cs_oe_o`` = ``spi_sck_oe_o`` = 1
                    also after the SW_RST release. Control: one pad sample before the
                    first CONTROL write that sets OUTPUT_EN reads cs_oe =
-                   sck_oe = 0 (``doc/integrator/src/smu-sep.adoc:427-428``:
+                   sck_oe = 0 (``doc/integrator/src/smu-sep.adoc:432-433``:
                    the host "drives no pad until software sets its
                    ``CONTROL.OUTPUT_EN``"), else CTRL-MISSING. One clean
                    frame (Tx then Rx, CSAAT) at the same width follows and is

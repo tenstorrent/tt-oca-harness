@@ -50,7 +50,10 @@ of each pair rises exactly the pair's offset after AWVALID and after WVALID;
 another distance fails.
 
 Values come from ``SepSeededRng`` inside each register's R/W mask, and each
-write differs from the value the register holds. A serial read, a write and a
+write differs from the value the register holds. The write of each pair differs
+from the last write of a separately read B, and the first back-to-back write
+from the second, in a bit that the compare of B covers, so B fails if it takes
+or returns the data of the other write. A serial read, a write and a
 serial readback of B and of A come first, so the held value is known and the
 concurrent reads of B are graded against a write that landed. The lone write
 before pair a, and the first back-to-back write on a one-word block, are
@@ -348,6 +351,8 @@ class SepCsrConcRw:
         held = self.model[a.addr]
         value = a.draw(self.rng, held)
         rd_exp = self.model[rd.addr] if blk.separate_read else None
+        while rd_exp is not None and (value ^ rd_exp) & rd.cmp_mask == 0:
+            value = a.draw(self.rng, held)
         mst, drv = self._master(blk.bus)
         tag = f"{blk.label} pair {kind} ar+{ar_offset}"
         ports = _PortHandshakes(blk.bus)
@@ -447,6 +452,17 @@ class SepCsrConcRw:
                 f"returned 0x{rdata:08x}, last write 0x{rd_exp:08x} (no access in flight "
                 f"writes it)"
             )
+        else:
+            self.test.logger.info(
+                "CHK-CSR-CONC-RW PASS: %s: concurrent read of %s returned 0x%08x, last write "
+                "0x%08x, write in flight 0x%08x (mask 0x%08x)",
+                tag,
+                rd.name,
+                rdata,
+                rd_exp,
+                value,
+                rd.cmp_mask,
+            )
         await self._readback(blk, a, f"after pair {kind} ar+{ar_offset}")
         self.pairs += 1
         return f"{kind}{ar_offset}:{v_ar - v_aw}", overlap
@@ -455,6 +471,8 @@ class SepCsrConcRw:
         a, b = blk.wr_a, blk.wr_b
         x1 = a.draw(self.rng, self.model[a.addr])
         x2 = b.draw(self.rng, x1 if b.addr == a.addr else self.model[b.addr])
+        while (x1 ^ x2) & b.cmp_mask == 0:
+            x1 = a.draw(self.rng, self.model[a.addr])
         mst, _drv = self._master(blk.bus)
         tag = f"{blk.label} back-to-back"
         ports = _PortHandshakes(blk.bus)

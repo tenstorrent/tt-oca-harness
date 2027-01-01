@@ -48,10 +48,11 @@ request the DUT leaks or adds at another address cannot drop out of the
 per-initiator counts.
 
 Printed as measured and never compared: the completion order of same-ID
-writes, the completion latency of each phase, the outbound ID encoding, the
-AxID of LSU and DMA requests outstanding at the port together
-(INFO-ATTR-ID-SHARE; no spec sentence states whether they must differ), and
-the acceptance point of a request the filters answer themselves.
+writes, the completion latency of each phase, the value of the outbound ID
+(CHK-ID-ORDER grades that the same-ID reads share one), the AxID of LSU and DMA
+requests outstanding at the port together (INFO-ATTR-ID-SHARE; no spec sentence
+states whether they must differ), and the acceptance point of a request the
+filters answer themselves.
 
 Checkers (printed as ``CHK-<NAME>: <fields>`` after the exact comparison and
 ``CHK-<NAME> PASS`` once every comparison of that checker is done):
@@ -82,7 +83,10 @@ Checkers (printed as ``CHK-<NAME>: <fields>`` after the exact comparison and
                     once, come back in the PR-OUT-RSP order. The LSU master
                     AR handshakes of the read phase all carry the drawn ID,
                     one per read (``pin_ar_ids``), and the LSU reads at PR-OUT
-                    all carry one ID (``port_ar_ids``).
+                    all carry one ID (``port_ar_ids``): the outbound mux widens
+                    the ID (``hw/sys/sep/doc/fabric.adoc:193-194``), and the
+                    bits an interconnect adds are unique to the master port
+                    (IHI 0022E A5.3.5).
                     ``cross_initiator_confusions`` repeats CHK-RESP-ROUTE,
                     which compares every LSU read word first and grades the
                     routing.
@@ -159,7 +163,8 @@ each contract). The LSU accesses use distinct IDs, at most four in flight:
                     responder, then ID-2 and ID-3 accesses to two scratch
                     words, each offered or taken at ``s_axi`` before the
                     release: one response per request with its own ID, code and
-                    data after the release, and the readback.
+                    data, the ID-1 response only after the release, the AW and
+                    the W beat of the store at PR-OUT, and the readback.
   CTRL-FWD-COLL, CHK-FWD-COLL
                     three held outbound responses released while one SEP SRAM
                     access is in flight, at seeded skews around the measured
@@ -1461,11 +1466,17 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         ``s_axi`` before the release. The scratch responses in the window are
         logged as INFO-FWD-HOL and not graded: AXI does not order different
         IDs.
-        CHK-FWD-STALL: after the release every request gets one response with
-        its own ID (IHI 0022 A5), all OKAY; the ID-1 read returns the outbound
-        word ({~a, a} of its address, the responder's read data) and the ID-2
-        and ID-3 reads the scratch values; each scratch word reads back the
-        value written to it.
+        CHK-FWD-STALL: every request gets one response with its own ID
+        (IHI 0022 A5), all OKAY. The ID-1 response comes after the release: the
+        access carries AxCACHE 0b0000 (Device Non-bufferable), so its response
+        comes from the final destination (IHI 0022E A4.4.1), which does not
+        respond before it accepts the address (A3.3.1). The ID-2 and ID-3
+        responses can come in the stall. The store shows one AW and one W beat
+        at PR-OUT, with its data and the strobes of its four bytes
+        (``hw/sys/sep/doc/fabric.adoc:186-194``). The ID-1 read returns the
+        outbound word ({~a, a} of its address, the responder's read data) and
+        the ID-2 and ID-3 reads the scratch values; each scratch word reads
+        back the value written to it.
         CTRL-FWD-COLL: three held outbound reads (writes) are released while
         one SEP SRAM read (write) is in flight, issued at a skew around the
         measured latencies; in at least one trial the SRAM R (B) handshake at
@@ -1533,7 +1544,9 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
                         )
                 waiting = await self._fwd_window(valid)
                 early = out_addr in self.out.addrs(mo, ch)
-                held = len(pin.b[m[1] :] if kind == "b" else pin.r[m[3] :])
+                in_stall = pin.b[m[1] :] if kind == "b" else pin.r[m[3] :]
+                held = len(in_stall)
+                own_early = [x[:3] for x in in_stall if x[1] == 1]
                 late = self._fwd_not_at_pins(ch, c0, [(2, regs[0].addr), (3, regs[1].addr)])
             finally:
                 self._fwd_stall(0)
@@ -1553,6 +1566,21 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
                 FWD_HOLD,
                 held,
             )
+            if own_early:
+                bad.append(f"{kind}: ID-1 response before the release {own_early}")
+            if kind == "b":
+                aws = self.out.since(mo, "aw")
+                ws = self.out.since(mo, "w")
+                store = f"aw={[b.fmt() for b in aws]} w={[b.fmt() for b in ws]}"
+                want_w = (~out_addr & 0xFFFF_FFFF, 0xF << (4 * ((out_addr >> 2) & 1)))
+                got_w = [
+                    (None if b.data is None else self._lane(b.data, out_addr), b.strb) for b in ws
+                ]
+                if [b.addr for b in aws] != [out_addr] or got_w != [want_w]:
+                    bad.append(
+                        f"b: PR-OUT {store}, want one aw 0x{out_addr:08x} and one w "
+                        f"data 0x{want_w[0]:08x} strb 0x{want_w[1]:02x}"
+                    )
             rsp = pin.b[m[1] :] if kind == "b" else pin.r[m[3] :]
             if sorted(x[1] for x in rsp) != [1, 2, 3] or any(x[2] != RESP_OKAY for x in rsp):
                 bad.append(f"{kind}: responses {[(x[1], x[2]) for x in rsp]}, want IDs 1..3 OKAY")
@@ -1574,8 +1602,10 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         if bad:
             self._fwd_fail("CHK-FWD-STALL", "; ".join(bad[:6]))
         self.logger.info(
-            "CHK-FWD-STALL PASS: one OKAY response per request on IDs 1..3 after the stall, "
-            "own read data (outbound word, scratch values); %d scratch words hold their values",
+            "CHK-FWD-STALL PASS: one OKAY response per request on IDs 1..3, no ID-1 response "
+            "before the release (b, r), own read data (outbound word, scratch values); store at "
+            "PR-OUT %s; %d scratch words hold their values",
+            store,
             len(regs),
         )
 

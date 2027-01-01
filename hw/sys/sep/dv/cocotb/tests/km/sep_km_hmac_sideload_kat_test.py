@@ -74,7 +74,7 @@ Checkers:
   guard     check_status_clean asserts HMAC ERR_CODE == 0 and
             INTR_STATE.hmac_err == 0 at the end of the test; it is a guard,
             not a contract checker
-  CHK1, CHK2_sha, CHK3 strict DRBG scoreboard stage checks + CHK5_km observed
+  CHK1, CHK2_sha, CHK3, CHK4 strict DRBG scoreboard stage checks + CHK5_km observed
             (the KM boot/load consumer); the PROD image leaves ENTROPY_DBG
             disabled, so CHK2_compress does not run (INFO-CHK2-FIFO-TRANSPORT).
             HMAC is not an EDN consumer, so no crypto EDN sink is scored.
@@ -153,8 +153,8 @@ class sep_km_hmac_sideload_kat_test(sep_base_test):
         # consumer; it stays parked through boot/load and is released only
         # before the transfer.
 
-        # Strict entropy bring-up: CHK1, CHK2_sha and CHK3 stage checks; CHK5_km observed
-        # (rom_main pull order is firmware-driven). No crypto EDN sink scored --
+        # Strict entropy bring-up: CHK1, CHK2_sha, CHK3 and CHK4 stage checks; CHK5_km
+        # observed (rom_main pull order is firmware-driven). No crypto EDN sink scored --
         # HMAC requests no entropy.
         await self.bring_up_entropy(strict=True, score_km="observe")
         assert await self.wait_genbits(), "CSRNG CTR_DRBG never produced genbits"
@@ -310,10 +310,11 @@ class sep_km_hmac_sideload_kat_test(sep_base_test):
             ctl_pub,
         )
 
-        # The second decoy and the upper words go into the KEY CSRs with KEY_VALID set,
-        # so a transfer that lands in the KEY CSR storage instead of the sideload shares,
-        # or a KEY write that displaces the sideloaded key, leaves the second decoy keying
-        # the graded MAC. A transfer that writes both is graded by CHK-XFER-CSR.
+        # The second decoy and the upper words go into the KEY CSRs with KEY_VALID set, so an
+        # engine that prefers the KEY CSRs, a transfer that leaves KEY_VALID clear, or a KEY
+        # write that takes the place of the sideloaded key leaves the second decoy keying the
+        # graded MAC (CHK-DECOY). Any other wrong key fails CHK-MAC. A transfer that writes
+        # both the shares and the KEY CSRs is graded by CHK-XFER-CSR.
         rewrite_error = {}
         try:
             await self.hmac.write_key(wide.key_words)

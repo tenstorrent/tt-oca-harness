@@ -127,7 +127,11 @@ Checkers:
                    the adapter acknowledged to that client (``crypto_edn_ack_o``
                    with ``crypto_edn_bus_o``), and that word is a sent word; no
                    handshake without an acknowledged word. No client is acknowledged
-                   from the second clock of the clear to its end. Control per client:
+                   from the second clock of the clear to its end. Every word that the
+                   adapter acknowledges after the clear transferred on stream 1 after
+                   it (``reset_controller.adoc``: the adapters clear their buffered
+                   state and the requests are serviced with fresh entropy), and the
+                   client of the trial gets at least one. Control per client:
                    each write issues d clocks after the acknowledge. With the random
                    synchronizer delay off also: a trial with phase 5 to 9 passes, a
                    trial with phase 1 to 3 exists, a trial has a request with no
@@ -526,6 +530,11 @@ class _ClearHoldMon:
 
     ``buffered`` is the number of words in the adapter: the stream-1 transfers minus the
     acknowledges since the last clear. The monitor starts on an empty adapter.
+
+    ``since_clear`` holds the words of the stream-1 transfers since the last clear. In
+    an armed trial each word that the adapter acknowledges to any client after the clear
+    is one of them. A beat that the source holds on the port across the clear transfers
+    after it, so it is one of them too.
     """
 
     def __init__(self, dut, sent: set[int]) -> None:
@@ -536,6 +545,7 @@ class _ClearHoldMon:
         self.last_ack: list[int | None] = [None] * len(CLIENTS)
         self.pending: list[list[int | None]] = [[] for _ in CLIENTS]
         self.buffered = 0
+        self.since_clear: set[int | None] = set()
         self.armed: int | None = None
         self.life = MonitorLife("ADAPTER-CLEAR-MON", lambda: self.clk)
         self._clear_trial()
@@ -557,6 +567,8 @@ class _ClearHoldMon:
         self.taken_after_clear = 0
         self.ack_in_clear = 0
         self.waiting_at_rise = 0
+        self.acks_after_clear = 0
+        self.stale: list[str] = []
 
     def start(self) -> "_ClearHoldMon":
         self.life.start(self._run())
@@ -601,6 +613,10 @@ class _ClearHoldMon:
             "ack_in_clear": self.ack_in_clear,
             # The armed client requests, has no acknowledge and a word is in the adapter.
             "waiting_at_rise": self.waiting_at_rise,
+            # Acknowledges of the armed client after the clear, and the acknowledges of
+            # any client after it with a word that did not transfer after it.
+            "acks_after_clear": self.acks_after_clear,
+            "stale": list(self.stale),
         }
         self.armed = None
         return out
@@ -623,6 +639,10 @@ class _ClearHoldMon:
                 _bit(_known(d.ext_trng_tvalid_o), 1) == 1
                 and _bit(_known(d.ext_trng_tready_o), 1) == 1
             )
+            if ta == 1:
+                self.since_clear.clear()
+            elif xfer:
+                self.since_clear.add(_lane(_bitstr(d.ext_trng_tdata_o), 1, 32))
             acks = sum(_lane(ack, c, 1) == 1 for c in range(len(CLIENTS)))
             if armed is not None and ta == 1 and self.prev_ta == 1:
                 self.ack_in_clear += sum(_lane(ack, c, 1) != 0 for c in range(len(CLIENTS)))
@@ -649,8 +669,13 @@ class _ClearHoldMon:
                     if taken is None or taken != want or want not in self.sent:
                         self.bad.append(f"{CLIENTS[c]}:taken={_hx(taken)}:acked={_hx(want)}")
                 if _lane(ack, c, 1) == 1:
-                    self.pending[c].append(_lane(bus, c, 32))
+                    word = _lane(bus, c, 32)
+                    self.pending[c].append(word)
                     self.last_ack[c] = self.clk
+                    if armed is not None and self.rise_clk is not None and ta != 1:
+                        self.acks_after_clear += int(c == armed)
+                        if word is None or word not in self.since_clear:
+                            self.stale.append(f"{CLIENTS[c]}:acked={_hx(word)}")
                     if c == armed:
                         self.ack_clks.append(self.clk)
                         if self.trig_clk is None:
@@ -1679,6 +1704,8 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             and not pr["bad"]
             and pr["xz"] == 0
             and pr["ack_in_clear"] == 0
+            and pr["acks_after_clear"] >= 1
+            and not pr["stale"]
             and "error" not in res
             and res.get("golden_ok")
             and res.get("err_bits") == 0
@@ -1692,6 +1719,8 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
             "first_bad": pr["bad"][0] if pr["bad"] else "none",
             "pending_at_clear": _na(pr["pending_at_clear"]), "in_flight": pr["in_flight"],
             "ack_in_clear": pr["ack_in_clear"], "waiting_at_rise": pr["waiting_at_rise"],
+            "acks_after_clear": pr["acks_after_clear"], "stale_after_clear": len(pr["stale"]),
+            "first_stale": pr["stale"][0] if pr["stale"] else "none",
             "client_golden_ok": int(bool(res.get("golden_ok"))),
             "client_err": _hx(res.get("err_bits")), "kmac_err": _na(res.get("kmac_err")),
         }  # fmt: skip

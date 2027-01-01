@@ -1064,12 +1064,15 @@ Observation probe groups:
   (the AR, AW and B handshakes of each DMA job, phase and run for CHK-B-COUNT,
   CHK-R-COUNT and CHK-RESP-ROUTE, and of the forward legs for
   CHK-FWD-DMA-COUNT), `sep_fabric_dma_endpoint_matrix_test`
-  (the pool read of CHK-DMA-NOTCONN, the filter-write AW and B of
-  CHK-DMA-FILT-WR), `sep_dma_zero_fill_rand_test` (the AR, AW, W and B beats
-  of each fill and copy window from GO to BUSY=0 for CHK-DMA-ZERO-BEAT,
-  CHK-DMA-ZERO-WIN-OK, CHK-DMA-ZERO-WIN-ERR, CHK-DMA-ZERO-WIN-EXACT,
-  CHK-DMA-ZERO-WIN-LOCK, CHK-DMA-ZERO-OPC, CHK-DMA-ZERO-HS,
-  CHK-DMA-ZERO-ABORT, CHK-DMA-ALIAS-FORM and CHK-DMA-ZF-BASELIM; no AR, AW
+  (the AR at the source word of CHK-DMA-KM-SRC, the AW or AR at the word of
+  CHK-DMA-KM-MBOX, the AR or AW at each target of CHK-DMA-NOTCONN, the
+  filter-write AW and B of CHK-DMA-FILT-WR, and no AR, AW, W or B after each
+  leg marker for GUARD-DMA-EP-MARK), `sep_dma_zero_fill_rand_test` (the AR, AW,
+  W and B beats of each fill and copy window from GO to BUSY=0 for
+  CHK-DMA-ZERO-BEAT, CHK-DMA-ZERO-WIN-ERR, CHK-DMA-ZERO-WIN-LOCK,
+  CHK-DMA-ZERO-OPC, CHK-DMA-ZERO-HS, CHK-DMA-ALIAS-FORM and
+  CHK-DMA-ZF-BASELIM; the AR and AW counts after the abort, logged in
+  INFO-DMA-ZERO-ABORT; no AR, AW
   or W of the rejected fill of CHK-DMA-ZERO-SRC-ASID, and the AW count of its
   control fill), `sep_dma_irq_error_lock_rand_test` (no AR, AW
   or W of CHK-DMA-ASID-ERR, CHK-DMA-ALIGN-ERR, CHK-DMA-ERR-MULTI and
@@ -1087,9 +1090,7 @@ Observation probe groups:
   fall of CTRL-DMA-CLR-WALK-RST), `sep_dma_zero_fill_continuation_test` (the AW
   addresses and WSTRB of each continuation beat of CHK-DMA-ZERO-CONT-LIMIT,
   CHK-DMA-ZERO-CONT-RANGE, CHK-DMA-ZERO-CONT-HS and CHK-DMA-ZERO-CONT-LOCK),
-  `sep_outbound_contention_rand_test` (the AW and B handshakes of each DMA
-  job, of each phase and of the run for CHK-B-COUNT, and `b_to_dma` of
-  CHK-RESP-ROUTE), `sep_dma_no_bytes_left_start_test` (no AR or AW of a
+  `sep_dma_no_bytes_left_start_test` (no AR or AW of a
   refused start, the AR and AW offsets of CHK-DMA-NBL-COPY-CONT and
   CHK-DMA-NBL-HASH-CONT, the WSTRB of each continuation beat, and the AW count
   of its controls), `sep_fabric_all_master_traffic_rand_test` and its
@@ -1102,16 +1103,16 @@ Observation probe groups:
   each clock. Owners: `sep_dma_transfer_matrix_rand_test`,
   `sep_dma_abort_recovery_rand_test`, `sep_dma_basic_test` (the ERROR rises
   that mark the refused commands of CHK-ERR-NOBEAT and locate the width copies
-  of CHK-WIDTH-BEATS), `sep_dma_zero_fill_rand_test`,
+  of CHK-WIDTH-BEATS),
   `sep_dma_irq_error_lock_rand_test` (the
   DONE rise of the CHK-DMA-TIEOFF-BOTH window and its control, and the DONE or
   ERROR rise that ends each run of CHK-DMA-HASH-SLOW-B),
   `sep_spi_dma_handshake_rand_test` (the BUSY rise of CTRL-DMA-CLR-BUS0),
   `sep_dma_no_bytes_left_start_test` (no ERROR rise in the wait of
-  CHK-DMA-NBL-HS-WAIT), `sep_fabric_all_master_traffic_rand_test` and its
-  `_sba` entry, `sep_outbound_contention_rand_test`,
-  `sep_dma_zero_fill_continuation_test` and
-  `sep_fabric_dma_endpoint_matrix_test` (read for X/Z only).
+  CHK-DMA-NBL-HS-WAIT) and, read for X/Z only, `sep_dma_zero_fill_rand_test`,
+  `sep_fabric_all_master_traffic_rand_test` and its `_sba` entry,
+  `sep_outbound_contention_rand_test`, `sep_dma_zero_fill_continuation_test` and
+  `sep_fabric_dma_endpoint_matrix_test`.
 * Crypto alert receiver probe (`crypto_alert_pulse_probe_o`): bit i is the
   alert pulse of receiver index i (`u_sep_crypto.crypto_alert_pulse`). Owners:
   `sep_pic_pending_map_walk_rand_test` (CHK-ALERT-IDX, CTRL-HOLD-WINDOW),
@@ -2337,17 +2338,19 @@ Exceptions (a closed set):
   `sep_spi_dma_handshake_rand_test`, `sep_dma_zero_fill_continuation_test`
   (status tap read for X/Z only), `sep_outbound_contention_rand_test` (the
   DMA master AR, AW and B handshakes of each DMA job, phase and run for
-  CHK-B-COUNT, CHK-R-COUNT and CHK-RESP-ROUTE; status tap read for X/Z only),
+  CHK-B-COUNT, CHK-R-COUNT and CHK-RESP-ROUTE, and of the forward legs for
+  CHK-FWD-DMA-COUNT; status tap read for X/Z only),
   `sep_fabric_dma_endpoint_matrix_test` (the AR at the source word of
   CHK-DMA-KM-SRC, the AW or AR at the word of CHK-DMA-KM-MBOX, the AR or AW at
-  each target of CHK-DMA-NOTCONN, and the filter-write AW and B of
-  CHK-DMA-FILT-WR; status
-  tap read for X/Z only),
+  each target of CHK-DMA-NOTCONN, the filter-write AW and B of
+  CHK-DMA-FILT-WR, and no AR, AW, W or B after each leg marker for
+  GUARD-DMA-EP-MARK; status tap read for X/Z only),
   `sep_dma_zero_fill_rand_test` (the master
-  beats of each fill and copy window for CHK-DMA-ZERO-BEAT, the
-  CHK-DMA-ZERO-WIN checks, CHK-DMA-ZERO-OPC, CHK-DMA-ZERO-HS,
-  CHK-DMA-ZERO-ABORT, CHK-DMA-ZERO-SRC-ASID, CHK-DMA-ALIAS-FORM and
-  CHK-DMA-ZF-BASELIM; status tap read for X/Z only),
+  beats of each fill and copy window for CHK-DMA-ZERO-BEAT,
+  CHK-DMA-ZERO-WIN-ERR, CHK-DMA-ZERO-WIN-LOCK, CHK-DMA-ZERO-OPC,
+  CHK-DMA-ZERO-HS, CHK-DMA-ZERO-SRC-ASID, CHK-DMA-ALIAS-FORM and
+  CHK-DMA-ZF-BASELIM; the AR and AW counts after the abort, logged in
+  INFO-DMA-ZERO-ABORT; status tap read for X/Z only),
   `sep_dma_no_bytes_left_start_test` (no AR or AW of a refused start, the AR
   and AW offsets and WSTRB of CHK-DMA-NBL-COPY-CONT and CHK-DMA-NBL-HASH-CONT,
   the AW count of its controls, and no ERROR rise in the wait of
