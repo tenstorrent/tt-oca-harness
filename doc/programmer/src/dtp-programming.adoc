@@ -524,9 +524,27 @@ DR is Idle
 @enduml
 ----
 
-Changing both in one Update-DR can pulse a reset on a port that neither source
-is resetting. Write `reset_hold` to 0 to keep the override asserted across
-Test-Logic-Reset; only TRST clears `reset_hold` itself. The
+To release an override:
+
+. Shift IC_RESET into the instruction register with an IR scan, if a different
+  instruction is current.
+. Set the port's `reset_enable` to 1 with a DR scan, leaving `reset_control`
+  unchanged, so that its Update-DR moves only the select. The port then follows
+  its functional reset.
+. Set `reset_control` to 1 in a second DR scan.
+
+Do not set `reset_control` to 1 first: while the override is enabled, that
+takes the port out of reset whatever its functional reset is.
+
+Release each override with these steps before you assert TRST, or enter
+Test-Logic-Reset with `reset_hold` at 1. Both return `reset_enable` and
+`reset_control` to 1 together, so a port whose functional reset is still
+asserted can leave reset for a short time.
+
+Changing `reset_enable` and `reset_control` in one Update-DR can pulse a reset on
+a port that neither source is resetting. Write `reset_hold` to 0 to keep the
+override asserted across Test-Logic-Reset; only TRST clears `reset_hold` itself.
+The
 ifdef::backend-html5[]
 xref:ocah-docs:dtp:clk_rst.adoc#dtp-ic-reset-overrides[IC_RESET override description]
 endif::backend-html5[]

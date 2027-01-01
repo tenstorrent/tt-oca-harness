@@ -690,6 +690,14 @@ these can leave an access hung until the cold reset:
 * A SEP DMA, debug or SMN access to the SEP CPU's ICCM or DCCM that is in
   flight when the reset asserts, or issued while the CPU is held in reset, is
   never answered.
+* An access to the SEP watchdog registers that is in flight when the reset
+  asserts, or issued while the reset is held, can receive no response. In that
+  case, every later access to these registers also hangs, and triage firmware
+  cannot program the watchdog again.
+* An access to the SEP warm scratch registers that is in flight when the reset
+  asserts, or issued in the first two or three SEP clock cycles after that, can
+  receive no response. In that case, later accesses to the SEP scratch, remap,
+  filter and CPU control registers also hang.
 
 Any of these can stop the triage image from completing. The
 ifdef::backend-html5[]

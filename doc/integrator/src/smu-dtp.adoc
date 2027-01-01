@@ -234,9 +234,12 @@ own paths. The external JTAG block must:
   operative in each lifecycle state.
 . Drive each new input from a flop whose reset value is its tie-off value, with
   a TCK and strobes that have no glitch on the TDR ports.
-. Change the `.val` bit of a reset override first, and its `.ovrd` bit in a
-  later update. Never change both in the same update: the override mux
-  (`prim_rst_mux2_hf_n`) has no glitch only while its select changes alone.
+. To assert a reset override, change its `.val` bit first, and set its `.ovrd`
+  bit in a later update. To release it, clear the `.ovrd` bit first, and restore
+  the `.val` bit in a later update. If `.val` is restored first, the port
+  leaves reset whatever its functional reset is. Never change both in the same
+  update: the override mux (`prim_rst_mux2_hf_n`) has no glitch only while its
+  select changes alone.
 . Implement the DTMCS TDR, and give the `dmireset` update (op 3) with the held
   address and data (`{dmi_tdr_o[40:2], 2'b11}`), as `jtag_dmi_tdr` does.
 . Synchronize `dtp_cla_clock_stop_o` to TCK before its DEBUG_CONTROL capture.
