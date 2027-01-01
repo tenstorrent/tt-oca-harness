@@ -272,6 +272,12 @@ Checkers:
   CHK-SPI-LANE-DATA One line per width with ``width=`` and the Tx and Rx frame
                    and byte counts, after CHK-SPI-SB-FRAME of the width passed.
                    Control: at least one Tx and one Rx frame.
+  CHK-SPI-WIRE     Every frame of the monitor sessions, in mode 0, keeps the
+                   wire rules of ``OcahSpiMonitor``: sck and lane edges, X/Z on
+                   every enabled lane, and the output-enable rules ``oe_idle``,
+                   ``oe_lanes`` and ``oe_ctrl``. The aborted segment of each
+                   SW_RST abort is outside the sessions. ``oe_data`` is not
+                   graded, because the frames are raw segments.
   CHK-SPI-SESSION-FRAMES Per monitor session: every frame the monitor saw has
                    one scoreboard expectation, and the session has at least one
                    frame (its ``tally`` difference) and one graded frame.
@@ -459,6 +465,7 @@ class sep_spi_fifo_stall_watermark_rand_test(sep_base_test):
         "CHK-SPI-DEPTH-RX",
         "CHK-SPI-SB-FRAME",
         "CHK-SPI-LANE-DATA",
+        "CHK-SPI-WIRE",
         "CHK-SPI-SESSION-FRAMES",
         "CHK-SPI-BYTEORDER",
     )

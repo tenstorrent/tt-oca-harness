@@ -1757,21 +1757,24 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         for name in XFER_REGS:
             await self._lsu_csr(drv, SECURE_DMA.addr(name), xfer[name])
 
-    async def _fwd_dma_poll(self, drv) -> int:
-        """STATUS after DONE or ERROR, or after FWD_DMA_POLLS reads."""
-        st = 0
+    async def _fwd_dma_poll(self, drv) -> tuple[int, int]:
+        """(resp, STATUS) after DONE, ERROR or a non-OKAY read, or after FWD_DMA_POLLS reads."""
+        resp, st = RESP_OKAY, 0
         for _ in range(FWD_DMA_POLLS):
-            _, st = await self._lsu_acc(drv, False, STATUS)
-            if st & (ST_DONE | ST_ERROR):
+            resp, st = await self._lsu_acc(drv, False, STATUS)
+            if resp != RESP_OKAY or st & (ST_DONE | ST_ERROR):
                 break
-        return st
+        return resp, st
 
-    async def _fwd_dma_done(self, drv, st: int) -> list[str]:
-        """Grade STATUS ``st``, ERROR_CODE and the RW1C clear of DONE; return the failures."""
+    async def _fwd_dma_done(self, drv, st_resp: int, st: int) -> list[str]:
+        """Grade the last poll read, ERROR_CODE and the RW1C clear of DONE; return the failures."""
         bad: list[str] = []
         done, err = int(bool(st & ST_DONE)), int(bool(st & ST_ERROR))
-        if done != 1 or err != 0:
-            bad.append(f"STATUS 0x{st:08x} done={done} error={err} want done=1 error=0")
+        if st_resp != RESP_OKAY or done != 1 or err != 0:
+            bad.append(
+                f"STATUS resp={st_resp} 0x{st:08x} done={done} error={err} "
+                f"want resp={RESP_OKAY} done=1 error=0"
+            )
         resp, code = await self._lsu_acc(drv, False, ERROR_CODE)
         if resp != RESP_OKAY or code != 0:
             bad.append(f"ERROR_CODE resp={resp} 0x{code:08x} want 0")
@@ -1793,7 +1796,8 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         taken at ``s_axi`` before the release; after the release PR-OUT shows
         both AR handshakes. The scratch responses in the window are
         logged as INFO-FWD-DMA-HOL and not graded.
-        CHK-FWD-DMA: after the release STATUS reads DONE 1 and ERROR 0 and
+        CHK-FWD-DMA: after the release every STATUS read of the poll answers
+        OKAY (IHI 0022 A3.4.4), the last one reads DONE 1 and ERROR 0, and
         ERROR_CODE reads 0 (``hw/sys/sep/doc/dma.adoc``, Completion
         Reporting); the RW1C write of DONE reads back DONE 0 and BUSY 0; the
         destination SRAM word holds the responder word of the source address
@@ -1855,7 +1859,7 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         finally:
             self._fwd_stall(0)
         await self._fwd_wait(evs, "DMA leg LSU loads")
-        st = await self._fwd_dma_poll(drv)
+        st_resp, st = await self._fwd_dma_poll(drv)
         out_ar = self.out.addrs(mo, "ar")
         line = (
             f"PR-OUT arvalid after GO={go_seen} arvalid clocks in the stall={waiting} "
@@ -1881,15 +1885,16 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
             held,
         )
 
-        bad = await self._fwd_dma_done(drv, st)
+        bad = await self._fwd_dma_done(drv, st_resp, st)
         resp, got = await self._lsu_acc(drv, False, dst)
         if resp != RESP_OKAY or got != want_dst:
             bad.append(f"dst 0x{dst:08x} resp={resp} read 0x{got:08x} want 0x{want_dst:08x}")
         if bad:
             self._fwd_fail("CHK-FWD-DMA", "; ".join(bad))
         self.logger.info(
-            "CHK-FWD-DMA PASS: STATUS done=1 error=0, ERROR_CODE 0, DONE and BUSY read 0 after the "
-            "RW1C write, dst 0x%08x holds 0x%08x (responder word of 0x%08x)",
+            "CHK-FWD-DMA PASS: STATUS resp=%d done=1 error=0, ERROR_CODE 0, DONE and BUSY read 0 "
+            "after the RW1C write, dst 0x%08x holds 0x%08x (responder word of 0x%08x)",
+            st_resp,
             dst,
             want_dst,
             dma_out,
@@ -1947,7 +1952,8 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
         to ID-3 loads the responder word of their address ({~a, a},
         ``docs/SEP_TB_ARCH.adoc``); PR-OUT shows one AR per outbound load and
         one for the DMA read;
-        STATUS reads DONE 1 and ERROR 0, ERROR_CODE 0 and the RW1C write of
+        every STATUS read of the poll answers OKAY (IHI 0022 A3.4.4) and the
+        last one reads DONE 1 and ERROR 0, ERROR_CODE 0 and the RW1C write of
         DONE reads back DONE 0 and BUSY 0 (``hw/sys/sep/doc/dma.adoc``,
         Completion Reporting); the destination SRAM word holds the responder
         word of the source.
@@ -2034,7 +2040,7 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
                 await self._fwd_wait(evs, f"ID-order {half} LSU accesses")
                 await ClockCycles(self.dut_clk, 4)
                 end = pin.mark()
-                st = await self._fwd_dma_poll(drv)
+                st_resp, st = await self._fwd_dma_poll(drv)
             finally:
                 watch.stop()
             stray = [
@@ -2084,7 +2090,7 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
                 low,
             )
             chk = f"CHK-FWD-ORDER-{half}"
-            bad = await self._fwd_dma_done(drv, st)
+            bad = await self._fwd_dma_done(drv, st_resp, st)
             if write:
                 bad += self._fwd_order_wr(m, end, mo, reg, val, outs, data, dma_out, word)
                 resp, got = await self._fwd_read(drv, reg.addr)
@@ -2099,11 +2105,12 @@ class sep_outbound_contention_rand_test(OutboundLeaf, sep_base_test):
                 self._fwd_fail(chk, "; ".join(bad[:6]))
             self.logger.info(
                 "%s PASS: one OKAY %s per ID 0..3 with its own data "
-                "(scratch %s, outbound words); DMA STATUS done=1 error=0, ERROR_CODE 0, cleared; "
-                "DMA word 0x%08x; PR-OUT %s per outbound address=%s",
+                "(scratch %s, outbound words); DMA STATUS resp=%d done=1 error=0, ERROR_CODE 0, "
+                "cleared; DMA word 0x%08x; PR-OUT %s per outbound address=%s",
                 chk,
                 "B" if write else "R",
                 reg.name,
+                st_resp,
                 word,
                 ch,
                 [self.out.addrs(mo, ch).count(a) for a in (*outs, dma_out)],

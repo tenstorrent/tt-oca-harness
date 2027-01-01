@@ -212,9 +212,11 @@ def build_kmac_cfg(*, mode: int, kstrength: int, kmac_en: bool, sideload: bool =
 class SepKmacCfg:
     """Single source of truth for one KMAC-engine cell: drives BOTH the DUT
     programming (CFG + KEY_LEN + PREFIX + key + message tail) AND the golden
-    (env/sep_kmac_golden.kmac_family_words). ``mode`` in {sha3,shake,cshake,kmac};
-    ``sec`` is the keccak strength (a KMAC_STRENGTH key); ``outlen_bytes`` the
-    digest size."""
+    (env/sep_kmac_golden.kmac_family_words). That golden does not apply to cSHAKE
+    with N and S empty: it gives SHAKE, and the engine keeps the cSHAKE construction
+    (vendor/lowRISC/opentitan/upstream/hw/ip/kmac/doc/programmers_guide.md:16).
+    ``mode`` in {sha3,shake,cshake,kmac}; ``sec`` is the keccak strength (a
+    KMAC_STRENGTH key); ``outlen_bytes`` the digest size."""
 
     mode: str
     sec: int
@@ -407,10 +409,10 @@ class SepKmac(SepAxiRegDriver):
     ) -> list[int]:
         """Run one KMAC-family op (sha3/shake/cshake/kmac SW-key) per ``cfg``;
         return the digest words (STATE share0 ^ share1, masking on). Proves the
-        INTR_STATE.kmac_done RW1C contract (observed set -> W1C -> reads 0) before
-        CmdDone. With ``check_done_low`` it also reads INTR_STATE after the message
-        and before CMD.process, and requires kmac_done = 0 there; the bit must be
-        clear, or KMAC just reset, when the op starts."""
+        INTR_STATE.kmac_done RW1C contract (set on two reads -> W1C -> reads 0)
+        before CmdDone. With ``check_done_low`` it also reads INTR_STATE after the
+        message and before CMD.process, and requires kmac_done = 0 there; the bit must
+        be clear, or KMAC just reset, when the op starts."""
         if cfg.kmac_en:
             await self._wr(KMAC_KEY_LEN, KMAC_KEYLEN[cfg.key_bits])
         await self._write_prefix(cfg.prefix_bytes())
@@ -470,9 +472,9 @@ class SepKmac(SepAxiRegDriver):
 
     async def _check_done_rw1c(self, tag: str, before: int | None) -> None:
         """CHK-DONE-RW1C: after the message is absorbed (squeeze ready) the
-        INTR_STATE.kmac_done status bit must be set; write 1 to clear it and prove
-        it reads back 0. kmac_done is a sticky RW1C status bit, independent of
-        INTR_ENABLE (INTR_STATE row, kmac_done[0] RW1C:
+        INTR_STATE.kmac_done status bit must be set and read 1 again; write 1 to
+        clear it and prove it reads back 0. kmac_done is a sticky RW1C status bit,
+        independent of INTR_ENABLE (INTR_STATE row, kmac_done[0] RW1C:
         vendor/lowRISC/opentitan/overlay/regs/kmac/regs/gen/adoc/kmac.adoc:57;
         integration/rdl/sep/kmac.rdl:13-18, onwrite = woclr), so it latches even
         though the no_cpu path leaves the PIC unreached. ``before`` is the
@@ -482,16 +484,25 @@ class SepKmac(SepAxiRegDriver):
         assert pre & KMAC_INTR_KMAC_DONE, (
             f"CHK-DONE-RW1C FAIL [{tag}]: INTR_STATE.kmac_done not set after absorb (0x{pre:08x})"
         )
+        # A read has no side effect on the bit (kmac.rdl: onwrite = woclr, no onread).
+        # Without this read a clear on read passes as the W1C.
+        held = await self._rd(KMAC_INTR_STATE)
+        assert held & KMAC_INTR_KMAC_DONE, (
+            f"CHK-DONE-RW1C FAIL [{tag}]: INTR_STATE.kmac_done not held until the W1C "
+            f"(0x{pre:08x} -> 0x{held:08x})"
+        )
         await self._wr(KMAC_INTR_STATE, KMAC_INTR_KMAC_DONE)
         post = await self._rd(KMAC_INTR_STATE)
         assert (post & KMAC_INTR_KMAC_DONE) == 0, (
             f"CHK-DONE-RW1C FAIL [{tag}]: INTR_STATE.kmac_done not cleared by W1C (0x{post:08x})"
         )
         self.log.info(
-            "CHK-DONE-RW1C PASS [%s]: INTR_STATE.kmac_done %sset (0x%08x) -> W1C -> reads 0 (0x%08x)",
+            "CHK-DONE-RW1C PASS [%s]: INTR_STATE.kmac_done %sset (0x%08x) -> held (0x%08x) "
+            "-> W1C -> reads 0 (0x%08x)",
             tag,
             "" if before is None else f"0 before CMD.process (0x{before:08x}) -> ",
             pre,
+            held,
             post,
         )
 

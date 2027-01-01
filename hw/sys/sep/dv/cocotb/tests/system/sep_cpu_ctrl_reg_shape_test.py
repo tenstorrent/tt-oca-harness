@@ -50,7 +50,9 @@ neighbours start from a snapshot read, and a ``REFERENCE_COUNTER`` read before
 the load crosses follows the count read before the write.
 
 Checkers:
-  CHK-CC-RO       ``SEP_VERSION_ID[31:0]`` after each of the 8 writes.
+  CHK-CC-RO       ``SEP_VERSION_ID[31:0]`` after each of the 8 writes. Control
+                  CTRL-CC-RO-FIRST: the read before the first write shows the
+                  reset value, else CTRL-MISSING.
   CHK-NMI-DEFAULT ``SEP_NMI_VEC[31:0]`` on the first read after reset, before
                   any write, equals the RDL reset (``nmi_vec[31:1] =
                   0x6000_0080``, vector 0xC000_0100, and ``rsvd`` 0;
@@ -478,8 +480,8 @@ class sep_cpu_ctrl_reg_shape_test(sep_base_test):
         cfg = self.tcfg
         first = await self._read64(VERSION_ID)
         fc = field_compare(first, VERSION_RESET, VERSION_FIELD)
-        assert fc.ok, f"CHK-CC-RO FAIL: first read before any write {fc.fields()}"
-        self.logger.info("INFO-CC-RO-FIRST: SEP_VERSION_ID %s", fc.fields())
+        assert fc.ok, f"CTRL-MISSING CC-RO-FIRST: SEP_VERSION_ID before any write {fc.fields()}"
+        self.logger.info("CTRL-CC-RO-FIRST seen: SEP_VERSION_ID before any write %s", fc.fields())
         open_graded_window(TEST, self.logger)
         for i, (v, lane) in enumerate(cfg.ver):
             resp = await self._write(VERSION_ID, v, lane, tolerant=True)

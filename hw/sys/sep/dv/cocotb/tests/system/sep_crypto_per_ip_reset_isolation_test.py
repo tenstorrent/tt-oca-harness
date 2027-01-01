@@ -64,8 +64,9 @@ Isolation proof (both directions, then the remaining isolated bits):
   * CHK-REVERSE     roles swapped (AES-victim then HMAC-victim): AES DATA_OUT
                     survives the HMAC pulse. HMAC DIGEST has no stated reset
                     value, so its value after the pulse is logged only.
-  * CHK-KMAC-SELF / CHK-KMAC-NEIGHBOR / CHK-OTBN  KMAC SHA3-256 STATE and
-                    OTBN DMEM hold across a neighbour pulse. KMAC's own pulse returns STATUS to its
+  * CHK-KMAC-SELF / CHK-KMAC-NEIGHBOR / CHK-OTBN  KMAC SHA3-256 STATE (the raw
+                    words 0..49 of both shares) and OTBN DMEM hold across a
+                    neighbour pulse. KMAC's own pulse returns STATUS to its
                     register-map reset on the fields with a stated reset
                     (sha3_idle, fifo_empty, the two alert bits); STATUS before
                     the pulse differs from that reset. sha3_absorb,
@@ -144,17 +145,22 @@ Isolation proof (both directions, then the remaining isolated bits):
                     with read data 0x1501A7ED.
                     CHK-ISOLATE-REOPEN, after release, shows that the path is
                     not wedged.
-  * CHK-KMAC-DRAIN-ORDER / CHK-KMAC-DRAIN-ARRIVAL  the same two contracts on the
-                    KMAC reset: it asserts only after the host and Key Manager
-                    paths both report isolated, and a read accepted in the
+  * CHK-KMAC-DRAIN-ORDER / CHK-KMAC-DRAIN-ARRIVAL  the KMAC reset asserts only
+                    after the host path reports isolated, with the Key Manager
+                    path isolated on the same edge, and a read accepted in the
                     drain window completes SLVERR with read data 0x1501A7ED.
-  * CHK-ABR-DRAIN-ORDER  the Adams Bridge reset does not assert until both
-                    paths its domain depends on report isolated: the full-AXI
-                    SEP host path and the shared Key Manager path. The host
+                    The Key Manager path is already isolated while the Key
+                    Manager is held at its reset default, so the graded order
+                    is the host term: a KMAC reset that does not wait for a
+                    busy Key Manager path passes.
+  * CHK-ABR-DRAIN-ORDER  the Adams Bridge reset does not assert until its
+                    full-AXI SEP host path reports isolated, with the shared
+                    Key Manager path isolated on the same edge. The host
                     isolate bit starts at 0 when the request is issued. The
                     shared Key Manager path is already isolated while the Key
                     Manager is held at its reset default, so the graded order
-                    is the host term.
+                    is the host term: an Adams Bridge reset that does not wait
+                    for a busy Key Manager path passes.
   * CHK-ABR-HOST-DRAIN  host reads issued in the same cycle as the ABR reset
                     request resolve OKAY or SLVERR, never DECERR and never a
                     hang. The exact events still unretired when the isolate
@@ -227,7 +233,9 @@ Isolation proof (both directions, then the remaining isolated bits):
                     ``edn_req`` high and the AES ``edn_ack`` low on every clock
                     from the reset request.
   * CHK-EDN-SIBLING  after entropy is up, with OTBN still in reset, AES
-                    receives ``edn_ack`` and the OTBN URND handshake stays low.
+                    receives ``edn_ack``, and URND ``edn_req`` and ``edn_ack``
+                    stay low on every clock from the OTBN hold, before EDN is
+                    enabled, to the end of the wait.
   * CHK-EDN-REARM  releasing OTBN lets URND request again and receive
                     ``edn_ack``.
   * CHK-EDN-EDGE  URND is granted, then a KMAC software reset is stepped
@@ -1602,12 +1610,13 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
     async def _drain_kmac(self) -> None:
         """Assert the KMAC reset and grade its drain window.
 
-        Two properties: the gated reset may not assert until both AXI-Lite
-        paths report isolated, and a beat accepted inside the drain window
-        resolves rather than hanging. The drain reads that go out with the
-        request only give the isolate traffic to work through; accepted-traffic
-        drain is not claimed on this domain. The Adams Bridge and HMAC legs
-        carry that property.
+        Two properties: the gated reset may not assert until the host AXI-Lite
+        path reports isolated, and a beat accepted inside the drain window
+        resolves rather than hanging. The Key Manager is held, so its path is
+        isolated before the request and its order is not graded. The drain
+        reads that go out with the request only give the isolate traffic to
+        work through; accepted-traffic drain is not claimed on this domain. The
+        Adams Bridge and HMAC legs carry that property.
         """
         rec = await self._drain_with_arrival(
             name="KMAC",
@@ -1625,9 +1634,10 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             "CHK-KMAC-DRAIN-ORDER",
             "KMAC reset asserted before its AXI-Lite paths isolated: "
             f"host_kmac={edge['host']} km_kmac={edge['km']}",
-            f"KMAC reset asserted at {edge['t']:.2f} ns only after the host and Key "
-            f"Manager paths both reported isolated (host_kmac={edge['host']} "
-            f"km_kmac={edge['km']}, sampled in the same cycle as the observed assert edge)",
+            f"KMAC reset asserted at {edge['t']:.2f} ns only after the host path reported "
+            f"isolated (host_kmac={edge['host']} km_kmac={edge['km']}, sampled in the same "
+            "cycle as the observed assert edge; the Key Manager is held, so the order of "
+            "its path is not graded)",
         )
         for event in rec["drain"]:
             await with_timeout(event.wait(), 10_000, "ns")
@@ -1725,10 +1735,13 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
     def _require_no_edn_ack(self, chk: str, bit: int, start: int) -> int:
         """Require no recorded acknowledge of client ``bit`` after cycle ``start``.
 
-        ``start`` is the recorder cycle before the reset request. EDN is
-        disabled, so no word exists for any request of the client, earlier ones
-        included, and no acknowledge is legal on any clock. Acknowledges of
-        other clients are not graded. Returns the number of clocks recorded.
+        No acknowledge is legal on any clock after ``start``. For the
+        CHK-EDN-FLUSH checks it is the recorder cycle before the reset request:
+        EDN is disabled, so no word exists for any request of the client,
+        earlier ones included. For CHK-EDN-SIBLING it is a cycle on which the
+        OTBN reset is held: the endpoints of OTBN are cancelled until its
+        release, also with EDN enabled. Acknowledges of other clients are not
+        graded. Returns the number of clocks recorded.
         """
         clocks = self._edn_cycle - start
         if clocks <= 0:
@@ -1739,7 +1752,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         if acks:
             raise AssertionError(
                 f"{chk} FAIL: edn_ack bit {bit} high at cycle(s) {acks}, expected low on all "
-                f"{clocks} clocks after the reset request (cycle {start})"
+                f"{clocks} clocks after cycle {start}"
             )
         return clocks
 
@@ -1836,11 +1849,13 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         await self.rst.assert_reset(ENG_OTBN.rst_bit)
         await self._wait_edn_req(_EDN_URND, False, _EDN_DROP_CYCLES, "OTBN held")
         self._otbn_wipe_falls.append(await fall)
+        self._edn_held_from = self._edn_cycle
 
     async def _prove_edn_sibling_after_flush(self) -> None:
         """With OTBN held in reset, AES must still be granted, and the cancelled
-        URND request must not be acknowledged. Releasing OTBN must let URND
-        request and be acknowledged again."""
+        URND request must not be acknowledged. The URND handshake is graded on
+        every recorded clock from the OTBN hold, the EDN enable included.
+        Releasing OTBN must let URND request and be acknowledged again."""
         await self.aes._wr(AES_TRIGGER, AES_TRIGGER_PRNG_RESEED)
         granted = False
         for _ in range(_EDN_ACK_CYCLES):
@@ -1864,8 +1879,18 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         await self._sample_edn(
             _EDN_URND, req_high=False, cycles=_EDN_QUIET_CYCLES, what="CHK-EDN-SIBLING"
         )
+        start = self._edn_held_from
+        if self._edn_urnd_req_at > start:
+            raise AssertionError(
+                f"CHK-EDN-SIBLING FAIL: URND edn_req high at cycle {self._edn_urnd_req_at} "
+                f"while OTBN is in reset (held from cycle {start})"
+            )
+        clocks = self._require_no_edn_ack("CHK-EDN-SIBLING", _EDN_URND, start)
         self.logger.info(
-            "CHK-EDN-SIBLING PASS: AES edn_ack while OTBN is in reset; URND edn_ack stayed 0"
+            "CHK-EDN-SIBLING PASS: AES edn_ack while OTBN is in reset; URND edn_req and "
+            "edn_ack stayed 0 on all %d clocks after cycle %d, EDN enable included",
+            clocks,
+            start,
         )
         await self.aes.wait_idle("edn-sibling-reseed")
 
@@ -2695,12 +2720,15 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
             await self.rst.release_resets()
 
     async def _watch_edn_acks(self) -> None:
-        """Record every crypto EDN acknowledge as ``(cycle, client, word)``."""
+        """Record every crypto EDN acknowledge as ``(cycle, client, word)``, and
+        the last cycle with URND ``edn_req`` high."""
         clk = cocotb.top.clk_i
         while not self._edn_log_stop:
             await RisingEdge(clk)
             await ReadOnly()
             self._edn_cycle += 1
+            if self._edn_req() & (1 << _EDN_URND):
+                self._edn_urnd_req_at = self._edn_cycle
             ack = self._edn_ack()
             for bit in range(4):
                 if ack & (1 << bit):
@@ -3118,9 +3146,9 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         every phase of one URND acknowledge period, from a fresh URND burst
         each time, until one finds such a word (the CHK-EDN-DISCARD minimum).
 
-        The KMAC trials also grade the reset order: the KMAC gated reset falls
-        only on a cycle where the host and Key Manager paths both report
-        isolated.
+        The KMAC trials also grade the reset order on the host path: the KMAC
+        gated reset falls only on a cycle where that path reports isolated. The
+        Key Manager is held, so its path is isolated before the request.
         """
         kmac_iso = (cocotb.top.kmac_host_isolated_probe_o, cocotb.top.kmac_km_isolated_probe_o)
         n_kmac = await self._edn_live_trials(
@@ -3291,6 +3319,7 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         self._edn_held: list[tuple[int, int, int]] = []
         self._edn_committed: list[tuple[int, int, int]] = []
         self._edn_cycle = 0
+        self._edn_urnd_req_at = 0
         self._edn_window_acks = 0
         self._edn_log_stop = False
         ack_log = cocotb.start_soon(self._watch_edn_acks())
@@ -3516,9 +3545,12 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         )
         self.logger.info(
             "CHK-DRAIN-ORDER PASS: HMAC reset asserted at %.2f ns only after the "
-            "host and Key Manager paths both reported isolated (sampled in the "
-            "same cycle as the observed assert edge)",
+            "host path reported isolated (host_hmac=%d km_hmac=%d, sampled in the "
+            "same cycle as the observed assert edge; the Key Manager is held, so the "
+            "order of its path is not graded)",
             edge["t"],
+            edge["host"],
+            edge["km"],
         )
 
         await self._grade_host_drain(
@@ -3713,13 +3745,37 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         )
 
         k_digest = await self._run_kmac("CHK-KMAC-POSTRST-DIGEST")
+        # Both shares are compared raw: the XOR of the shares hides a bit that
+        # changes in both.
+        n = _KECCAK_STATE_WORDS
+        state_regs = [s + i * 4 for s in (KMAC_STATE_S0, KMAC_STATE_S1) for i in range(n)]
+        held = [await self.kmac._rd(a) for a in state_regs]
+        unmasked = [s0 ^ s1 for s0, s1 in zip(held[:n], held[n:])]
+        n_dig = len(k_digest)
+        tail_live = sum(1 for i in range(n_dig, n) if held[i] or held[n + i])
+        if unmasked[:n_dig] != k_digest or not tail_live:
+            raise AssertionError(
+                "CTRL-MISSING CHK-KMAC-NEIGHBOR: STATE before the HMAC pulse: share0 ^ share1 "
+                f"words 0..{n_dig - 1} {[hex(w) for w in unmasked[:n_dig]]}, golden digest "
+                f"{[hex(w) for w in k_digest]}; {tail_live} of words {n_dig}..{n - 1} not 0, "
+                "expected 1 or more"
+            )
         await self._pulse_reset(ENG_HMAC.rst_bit)
-        kmac_survived = await self.kmac.read_digest()
-        assert kmac_survived == k_digest, (
-            "CHK-KMAC-NEIGHBOR FAIL: KMAC STATE disturbed by HMAC reset:\n"
-            f"  before={[hex(w) for w in k_digest]}\n  after={[hex(w) for w in kmac_survived]}"
+        after = [await self.kmac._rd(a) for a in state_regs]
+        moved = [
+            f"share{i // n}[{i % n}] 0x{h:08x}->0x{a:08x}"
+            for i, (h, a) in enumerate(zip(held, after))
+            if h != a
+        ]
+        self._grade(
+            not moved,
+            "CHK-KMAC-NEIGHBOR",
+            f"KMAC STATE disturbed by HMAC reset: {', '.join(moved)}",
+            f"HMAC reset left KMAC STATE bit-exact intact: raw words 0..{n - 1} of both shares, "
+            f"sha before={word_digest(held)} after={word_digest(after)}, share0[0]="
+            f"0x{after[0]:08x} share1[0]=0x{after[n]:08x}, {tail_live} of words "
+            f"{n_dig}..{n - 1} not 0",
         )
-        self.logger.info("CHK-KMAC-NEIGHBOR PASS: HMAC reset left KMAC STATE bit-exact intact")
 
         mark, dmem_mark = await self._otbn_hold_checksum_and_dmem()
         await self._pulse_reset(ENG_AES.rst_bit)
@@ -3889,9 +3945,12 @@ class sep_crypto_per_ip_reset_isolation_test(sep_base_test):
         )
         self.logger.info(
             "CHK-ABR-DRAIN-ORDER PASS: ABR reset asserted at %.2f ns only after the "
-            "full-AXI host path and the shared Key Manager path both reported "
-            "isolated (sampled in the same cycle as the observed assert edge)",
+            "full-AXI host path reported isolated (host_abr=%d km_abr=%d, sampled in the "
+            "same cycle as the observed assert edge; the Key Manager is held, so the order "
+            "of its path is not graded)",
             edge["t"],
+            edge["host"],
+            edge["km"],
         )
 
         # No ABR command runs in this leaf, so the core is ready and no result

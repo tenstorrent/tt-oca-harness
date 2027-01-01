@@ -52,8 +52,8 @@ Checkers:
   CHK-CELL       per cell (one log line): engine digest == independent
                  Keccak/SP800-185 golden
   CHK-DONE-RW1C  per cell (sep_kmac_seq.run_family): INTR_STATE.kmac_done reads 0
-                 before CMD.process -> set -> W1C -> reads 0. A bounded idle wait
-                 after CMD DONE fails the leaf; it has no check line.
+                 before CMD.process -> set -> held -> W1C -> reads 0. A bounded
+                 idle wait after CMD DONE fails the leaf; it has no check line.
   CHK-ERR        per cell: ERR_CODE == 0 and INTR_STATE.kmac_err == 0
   CHK1..CHK4     bit-exact entropy golden (strict scoreboard report); PASS line
                  ``CHK-ENTROPY-CHAIN`` with the match/mismatch count per stage

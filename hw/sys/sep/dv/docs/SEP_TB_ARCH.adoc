@@ -1109,7 +1109,9 @@ Observation probe groups:
   `sep_spi_dma_handshake_rand_test` (the BUSY rise of CTRL-DMA-CLR-BUS0),
   `sep_dma_no_bytes_left_start_test` (no ERROR rise in the wait of
   CHK-DMA-NBL-HS-WAIT), `sep_fabric_all_master_traffic_rand_test` and its
-  `_sba` entry (read for X/Z only).
+  `_sba` entry, `sep_outbound_contention_rand_test`,
+  `sep_dma_zero_fill_continuation_test` and
+  `sep_fabric_dma_endpoint_matrix_test` (read for X/Z only).
 * Crypto alert receiver probe (`crypto_alert_pulse_probe_o`): bit i is the
   alert pulse of receiver index i (`u_sep_crypto.crypto_alert_pulse`). Owners:
   `sep_pic_pending_map_walk_rand_test` (CHK-ALERT-IDX, CTRL-HOLD-WINDOW),
@@ -1177,6 +1179,17 @@ Observation probe groups:
   auto-mode and Generate segmentation entries of the crypto and entropy area and the FCOV
   sampler
   (`u_sep_fcov`, `sep_edn_mode_cg` `cp_auto_hw_cmd`).
+* CSRNG genbits port probe (`edn_csrng_genbits_valid_o`,
+  `edn_csrng_genbits_ready_o`, `edn_csrng_genbits_bus_o`): the 128-bit block
+  that CSRNG returns to EDN on the same application port (`edn_csrng_rsp` and
+  the ready of `edn_csrng_req` in the DRBG). A block transfers on a rising
+  edge of `clk_i` with valid and ready high. It is monitor-only: it drives
+  nothing and adds no force. `drbg_genbits_*` taps the CTR_DRBG output, before
+  the command stage of CSRNG, so it does not show a block that the command
+  stage loses or changes. Frontdoor alternative: none; the CSRNG `GENBITS`
+  register returns only the blocks of the software application interface, and
+  no register counts the blocks that EDN receives. User: CHK-SEGMENTATION of
+  `sep_drbg_gen_segmentation_test`.
 * DRBG stream-adapter push probe (`drbg_adapter_push_o`): bit i is the EDN
   endpoint acknowledge that writes one word into the endpoint FIFO of
   internal stream i of `drbg_edn_axis_adapter` (`edn_axis_endpoint_rsp[i].edn_ack`
@@ -2324,7 +2337,13 @@ Exceptions (a closed set):
   `sep_spi_dma_handshake_rand_test`, `sep_dma_zero_fill_continuation_test`
   (status tap read for X/Z only), `sep_outbound_contention_rand_test` (the
   DMA master AR, AW and B handshakes of each DMA job, phase and run for
-  CHK-B-COUNT, CHK-R-COUNT and CHK-RESP-ROUTE), `sep_dma_zero_fill_rand_test` (the master
+  CHK-B-COUNT, CHK-R-COUNT and CHK-RESP-ROUTE; status tap read for X/Z only),
+  `sep_fabric_dma_endpoint_matrix_test` (the AR at the source word of
+  CHK-DMA-KM-SRC, the AW or AR at the word of CHK-DMA-KM-MBOX, the AR or AW at
+  each target of CHK-DMA-NOTCONN, and the filter-write AW and B of
+  CHK-DMA-FILT-WR; status
+  tap read for X/Z only),
+  `sep_dma_zero_fill_rand_test` (the master
   beats of each fill and copy window for CHK-DMA-ZERO-BEAT, the
   CHK-DMA-ZERO-WIN checks, CHK-DMA-ZERO-OPC, CHK-DMA-ZERO-HS,
   CHK-DMA-ZERO-ABORT, CHK-DMA-ZERO-SRC-ASID, CHK-DMA-ALIAS-FORM and

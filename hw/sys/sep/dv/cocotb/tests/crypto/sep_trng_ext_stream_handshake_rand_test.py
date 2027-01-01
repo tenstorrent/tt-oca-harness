@@ -162,9 +162,9 @@ STREAMS = (0, 1, 2)
 # Words of the AXI-Stream FIFO that EDN fills per endpoint
 # (hw/sys/sep/doc/trng.adoc:30-31, "one 8-entry AXI-Stream FIFO per endpoint").
 ENDPOINT_FIFO_DEPTH = 8
-# Clocks after the select readback with the endpoint output held (tvalid 1, tready 0)
-# and no push before the FIFO count is graded (test parameter; the
-# cp_adapter_fifo_depth sampler uses the same bound).
+# Clocks with the endpoint output held (tvalid 1, tready 0) and no push: once before the
+# select write and once after the select readback, before the FIFO count is graded (test
+# parameter; the cp_adapter_fifo_depth sampler uses the same bound).
 ADAPTER_QUIET = 64
 # AES PRNG reseeds during the drain of a crypto endpoint, one per DRAIN_WINDOW /
 # DRAIN_RESEEDS clocks, so the crypto clients take the held words.
@@ -1242,8 +1242,8 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
         the post-mux probe of the stream and the first is the held word.
 
         CHK-EDN-FIFO-DEPTH (``_depth_check``): EDN fills one 8-entry FIFO per endpoint.
-        After the drain the leg selects the external source again, so the endpoint
-        output is held while the FIFO is full or EDN fills it."""
+        After the drain the leg waits until the queue is full and held, then selects the
+        external source again; the queue keeps its words across that select change."""
         i = sp.stream
         dut = cocotb.top
         # Bring-up of the internal chain; the bring-up writes the select itself.
@@ -1347,18 +1347,31 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
         return parts if i == 1 else 0
 
     async def _depth_check(self, i: int) -> None:
-        """CHK-EDN-FIFO-DEPTH: with the external source selected for stream i, the
-        endpoint output held (tvalid 1, tready 0) for ADAPTER_QUIET clocks with no push,
-        all of them after the select readback (``held_since_select``), holds
-        ENDPOINT_FIFO_DEPTH words, counted as the pushes minus the pops since the output
-        last read empty (hw/sys/sep/doc/trng.adoc:30-31). Positive probes in the same
-        line: at least ENDPOINT_FIFO_DEPTH pushes seen on the push tap, no pop since
-        the select write, the select reads 0x7. The wait is bounded by SETTLE_CAP; a
-        timeout or a pop fails. ``pushes_since_select`` is logged only: 0 shows that the
-        FIFO was full at the select. A pass releases the held depth cell of the stream."""
+        """CHK-EDN-FIFO-DEPTH: the endpoint queue of stream i holds ENDPOINT_FIFO_DEPTH
+        words (hw/sys/sep/doc/trng.adoc:30-31) and keeps them when the select goes from
+        internal to external (trng.adoc:106-110: an unselected internal endpoint "is
+        backpressured and retains queued data", with no automatic flush).
+
+        The select write waits for a full queue with its output held (tvalid 1, tready 0)
+        and no push for ADAPTER_QUIET clocks. From before that write to the end of the
+        hold: no pop, no push, and on every clock tvalid 1, tready 0 and the same known
+        head word. After the select readback the output stays held for ADAPTER_QUIET
+        clocks (``held_since_select``) and the count, the pushes minus the pops since the
+        output last read empty, is ENDPOINT_FIFO_DEPTH. Positive probes in the same line:
+        at least ENDPOINT_FIFO_DEPTH pushes seen on the push tap, the select reads 0x7.
+        Each wait is bounded by SETTLE_CAP and a timeout fails. A pass releases the held
+        depth cell of the stream."""
         t = self.trace
+        expect = ENDPOINT_FIFO_DEPTH
+        full = await self._until(
+            lambda: t.occ[i] >= expect and t.quiet[i] >= ADAPTER_QUIET, SETTLE_CAP
+        )
+        # Baselines before the write: a word can leave the queue on the clock of the
+        # select change, which is before the readback returns.
+        occ0, pops0, pushes0 = t.occ[i], t.pops[i], t.pushes[i]
+        t.begin()
         got = await self._sel(SEL_MASK)
-        pops0, pushes0, clk0 = t.pops[i], t.pushes[i], t.clk
+        clk0 = t.clk
 
         def held() -> int:
             return min(t.quiet[i], t.clk - clk0)
@@ -1366,27 +1379,41 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
         n = await self._until(lambda: held() >= ADAPTER_QUIET, SETTLE_CAP)
         await self._clocks(2)
         held_clk = held()
-        expect = ENDPOINT_FIFO_DEPTH
-        pops = t.pops[i] - pops0
+        rows = t.end()
+        pops, pushes = t.pops[i] - pops0, t.pushes[i] - pushes0
+        # An X or Z head word reads None and fails: None never matches.
+        head = _word(rows[0].idata, i) if rows else None
+        head_kept = head is not None and all(
+            _bit(r.iv, i) == 1 and _bit(r.ir, i) == 0 and _word(r.idata, i) == head for r in rows
+        )
         self.chk.info("EDN-PUSH-GAP", stream=i, max_push_gap=t.max_gap[i], quiet=ADAPTER_QUIET)
         fields = {
             "stream": i,
             "occ": t.occ[i],
             "expected": expect,
+            "occ_before_select": occ0,
             "pushes": t.run_push[i],
             "pops_since_select": pops,
             "quiet_clk": t.quiet[i],
             "held_since_select": held_clk,
-            "pushes_since_select": t.pushes[i] - pushes0,
+            "pushes_since_select": pushes,
+            "head": f"0x{head:08x}" if head is not None else "na",
+            "head_kept": int(head_kept),
+            "head_clk": len(rows),
             "sel": f"0x{got:x}",
         }
-        if pops:
+        if full is None:
+            fields["reason"] = f"timeout:full bound={SETTLE_CAP}"
+        elif pops:
             fields["reason"] = "hold_broken"
+        elif pushes or not head_kept:
+            fields["reason"] = "queue_changed"
         elif n is None:
             fields["reason"] = f"timeout:quiet bound={SETTLE_CAP}"
         ok = (
             "reason" not in fields
             and got == SEL_MASK
+            and occ0 == expect
             and t.occ[i] == expect
             and t.run_push[i] >= expect
             and t.quiet[i] >= ADAPTER_QUIET
@@ -1443,8 +1470,8 @@ class sep_trng_ext_stream_handshake_rand_test(sep_base_test):
             await self._release(XHS_PASS_STALL[1] | XHS_PASS_POOL_POP)
         feeds = list(sp.feed_pairs)
         # Corner run: feeds to model level 32, one feed offered at level 32 and a pop that
-        # lets it in, a pop to 31, then a feed to 32 followed at once by a pop with no
-        # pair staged behind it.
+        # lets it in, a pop to 31, then a feed to 32 and a pop as the next operation, with
+        # no pair staged behind that feed.
         corner = ["feed"] * (POOL_DEPTH - expect) + ["feed_full", "pop", "pop", "feed", "pop"]
         for k, op in enumerate(corner + list(sp.ops)):
             model = min(POOL_DEPTH, completed - pops)

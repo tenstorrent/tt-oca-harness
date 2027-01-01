@@ -36,8 +36,9 @@ stimulus): the reset moment (a fraction of the pool fill time), the extra reset
 hold (0 to 200 clocks), N (4 to 24 pairs), M (2 to 8 pairs), the client order of the
 pre-reset leg and of the trials, the trial delay (0 to 32 clocks), the unique
 non-zero beat words, the AES key row, plaintext and block count, the KMAC message,
-and the OTBN read counts. The adapter-clear leg is fixed: every seed runs the same
-sweep of write delays; only the beat words come from the seed.
+and the OTBN read counts. A reset moment, hold or delay of 0 clocks runs as 1 clock.
+The adapter-clear leg is fixed: every seed runs the same sweep of write delays; only
+the beat words come from the seed.
 
 Adapter-clear leg (after the consumer trials), for each client in (KMAC, OTBN RND,
 OTBN URND) and each write delay d in 0 to 9 clocks: the client starts an entropy
@@ -76,7 +77,9 @@ Checkers:
                    pool leg than the crypto adapter stages, so it has room at the
                    rise.
   CHK-XRST-RESUME  the first transfer of each active stream after the clear comes
-                   within 16 x t_xfer + 64 clocks, with no internal set-up.
+                   within 16 x t_xfer + 64 clocks, with no internal set-up. t_xfer
+                   is the handshake of the second fill beat, which follows no clear,
+                   so a late resume does not raise the bound.
   CHK-XRST-STALE   after the release fifo_level = M and the M pops return the new
                    pairs in order. Controls: pre_reset_level at least 1, and the
                    pool packer holds a half-packed word (one beat of a pair) when
@@ -952,11 +955,11 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
         t_start = self.trace.clk
         t_xfer = None
         for k, a in enumerate(plan.fill_pairs):
-            for _ in range(2):
+            for n in range(2):
                 t_offer = self.trace.clk
                 self.ext.send(2, [a])
                 if not await self._settle(2, 1, SETTLE_CAP):
-                    if k == 0 and t_xfer is None:
+                    if k == 0 and n == 0:
                         # The first fill beat after a clear fall is the resume the
                         # check names; a stall there is graded, not raised.
                         self.chk.ok(
@@ -965,7 +968,7 @@ class sep_trng_ext_sink_reset_rand_test(sep_base_test):
                         )  # fmt: skip
                         return
                     raise AssertionError(f"pool fill beat of pair {k} not taken in {SETTLE_CAP}")
-                if t_xfer is None:
+                if k == 0 and n == 1:
                     t_xfer = max(1, self.trace.clk - t_offer)
         t_fill = max(1, self.trace.clk - t_start)
         level_before = await self._status_settled()

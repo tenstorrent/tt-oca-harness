@@ -29,6 +29,11 @@ What this proves:
     any other length fails (the generate repeats until the ``glen`` count is
     matched, ``vendor/lowRISC/opentitan/upstream/hw/ip/csrng/doc/
     theory_of_operation.md``:44-46);
+  * CSRNG returns those blocks to EDN: the genbits port hands over exactly ``cfg.glen``
+    blocks, equal in order to the blocks that CHK4 grades at the CTR_DRBG output ("The
+    `glen` field defines how many 128-bit words are to be returned to the application
+    interface", CSRNG ``theory_of_operation.md``:247). A command stage that loses, repeats
+    or changes a block fails;
   * CSRNG acknowledges that Generate with status 0 ("an `ack` response and status will be
     returned to the application interface once the command has been completely
     processed", CSRNG ``theory_of_operation.md``:33): ``EDN.HW_CMD_STS`` reads
@@ -58,7 +63,7 @@ from __future__ import annotations
 import cocotb
 import pyuvm
 from cocotb.triggers import ClockCycles, ReadOnly
-from env.sep_edn_word_tap import EdnWordTap
+from env.sep_edn_word_tap import EdnWordTap, GenbitsTap
 from env.sep_reg_meta import EDN, sym
 from sep_base_test import sep_base_test
 from seq_lib.sep_axi_reg_driver import SepAxiRegDriver
@@ -112,6 +117,7 @@ class sep_drbg_gen_segmentation_test(sep_base_test):
         )
 
         tap = EdnWordTap(self)
+        blocks = GenbitsTap(self)
         await self.bring_up_entropy(cfg=cfg, strict=True)
 
         # Release KM after the shared TRNG reset, matching the smoke test.
@@ -152,9 +158,10 @@ class sep_drbg_gen_segmentation_test(sep_base_test):
             await ClockCycles(cocotb.top.clk_i, POLL_CYCLES)
 
         await ClockCycles(cocotb.top.clk_i, SECOND_GEN_WINDOW)
-        # The tap samples in ReadOnly, so the last clock of the window is in its record.
+        # The taps sample in ReadOnly, so the last clock of the window is in their records.
         await ReadOnly()
         await tap.stop()
+        await blocks.stop()
         # edn_cmd_fifo_depth_o[7:4] is the level of the GENERATE_CMD FIFO.
         generate_cmd_words = self.rd(cocotb.top.edn_cmd_fifo_depth_o, 0xF0) >> 4
 
@@ -177,6 +184,9 @@ class sep_drbg_gen_segmentation_test(sep_base_test):
             f"hw_cmd_type={_hw_sts(hw_sts, 'CMD_TYPE')} "
             f"hw_cmd_ack={_hw_sts(hw_sts, 'CMD_ACK')} hw_cmd_sts={_hw_sts(hw_sts, 'CMD_STS')} "
             f"blocks_per_command={segments} open_blocks={open_blocks} genbits={genbits} "
+            f"blocks_returned={len(blocks.returned)} "
+            f"returned_eq_made={int(blocks.returned == blocks.made)} "
+            f"returned_unknown_clocks={blocks.unknown_clocks} "
             f"glen={SEGMENTATION_GLEN} generate_cmd_glen={GENERATE_CMD_GLEN}"
         )
         assert (
@@ -190,6 +200,9 @@ class sep_drbg_gen_segmentation_test(sep_base_test):
             and segments == {SEGMENTATION_GLEN: 1}
             and open_blocks == 0
             and genbits == SEGMENTATION_GLEN
+            and len(blocks.returned) == SEGMENTATION_GLEN
+            and blocks.returned == blocks.made
+            and blocks.unknown_clocks == 0
         ), f"CHK-SEGMENTATION FAIL: {fields}"
         self.logger.info(
             "CHK-SEGMENTATION PASS: %s. The trailing Update is NOT observed: no "

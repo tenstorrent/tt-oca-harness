@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 Tenstorrent USA, Inc.
-"""Monitor of the command words that EDN hands to CSRNG."""
+"""Monitors of the EDN to CSRNG port: the command words and the returned genbits blocks."""
 
 from __future__ import annotations
 
@@ -54,4 +54,45 @@ class EdnWordTap:
 
     async def stop(self) -> None:
         self.halt()
+        await self._task
+
+
+class GenbitsTap:
+    """Genbits blocks of CSRNG, in order, at the two ends of the command stage.
+
+    ``made`` holds the blocks at the CTR_DRBG output (``drbg_genbits_*``), the stream that
+    CHK4 grades. ``returned`` holds the blocks handed to EDN (``edn_csrng_genbits_*``, valid
+    and ready both 1). ``unknown_clocks`` counts the clocks where an unknown valid or ready
+    can hide a returned block. An unknown bit in a block raises.
+    """
+
+    def __init__(self, test) -> None:
+        self.t = test
+        self.made: list[int] = []
+        self.returned: list[int] = []
+        self.unknown_clocks = 0
+        self._run = True
+        self._task = cocotb.start_soon(self._watch())
+
+    async def _watch(self) -> None:
+        dut = cocotb.top
+        rd = self.t.rd
+        while True:
+            await RisingEdge(dut.clk_i)
+            if not self._run:
+                break
+            await ReadOnly()
+            if rd(dut.drbg_genbits_vld_o, allow_unknown=True):
+                self.made.append(rd(dut.drbg_genbits_data_o))
+            valid = rd(dut.edn_csrng_genbits_valid_o, allow_unknown=True)
+            ready = rd(dut.edn_csrng_genbits_ready_o, allow_unknown=True)
+            if valid and ready:
+                self.returned.append(rd(dut.edn_csrng_genbits_bus_o))
+                continue
+            pins = (dut.edn_csrng_genbits_valid_o.value, dut.edn_csrng_genbits_ready_o.value)
+            if all(p != 0 for p in pins) and not all(p.is_resolvable for p in pins):
+                self.unknown_clocks += 1
+
+    async def stop(self) -> None:
+        self._run = False
         await self._task
